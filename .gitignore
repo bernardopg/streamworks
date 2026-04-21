@@ -1,18 +1,47 @@
-/data
-/.vscode
-/logs
-*.log
-*.tmp
-*.bak
-*.swp
-*.swo
-*.DS_Store
+# Project data and logs
+/data/
+/logs/
+
+# Node.js
 node_modules/
 dist/
 build/
 coverage/
+
+# Environment files
 .env
 *.env
 *.env.local
 *.env.development
 *.env.test
+
+# Python caches and build artifacts
+__pycache__/
+*.pyc
+*.pyo
+.mypy_cache/
+.pytest_cache/
+*.egg-info/
+.eggs/
+*.egg
+*.whl
+
+# Archives
+*.tar.gz
+*.zip
+
+# Editor and IDE
+.vscode/
+.idea/
+*.iml
+*.sublime-project
+*.sublime-workspace
+*.code-workspace
+
+# OS and temporary files
+*.DS_Store
+*.log
+*.tmp
+*.bak
+*.swp
+*.swo
