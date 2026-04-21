@@ -10,10 +10,11 @@ LOCK_DIR="/tmp/iptv-full-validation.lock"
 WORKERS="${IPTV_FULL_VALIDATION_WORKERS:-8}"
 TIMEOUT="${IPTV_FULL_VALIDATION_TIMEOUT:-12}"
 INPUT="${IPTV_FULL_VALIDATION_INPUT:-$ROOT/playlists/current/normalized.m3u}"
+PROGRESS_EVERY="${IPTV_FULL_VALIDATION_PROGRESS_EVERY:-50}"
 
 usage() {
   cat <<EOF
-Uso: $(basename "$0") [--workers N] [--timeout N] [--input FILE]
+Uso: $(basename "$0") [--workers N] [--timeout N] [--input FILE] [--progress-every N]
 
 Executa validacao completa da playlist atual, sem limite de entradas, e depois
 regenera perfis, dashboard e arquivo de historico.
@@ -22,6 +23,7 @@ Variaveis equivalentes:
   IPTV_FULL_VALIDATION_WORKERS=$WORKERS
   IPTV_FULL_VALIDATION_TIMEOUT=$TIMEOUT
   IPTV_FULL_VALIDATION_INPUT=$INPUT
+  IPTV_FULL_VALIDATION_PROGRESS_EVERY=$PROGRESS_EVERY
 
 Log:
   $LOG_FILE
@@ -40,6 +42,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --input)
       INPUT="${2:?valor ausente para --input}"
+      shift 2
+      ;;
+    --progress-every)
+      PROGRESS_EVERY="${2:?valor ausente para --progress-every}"
       shift 2
       ;;
     -h|--help)
@@ -75,6 +81,7 @@ fi
   echo "input=$INPUT"
   echo "workers=$WORKERS"
   echo "timeout=$TIMEOUT"
+  echo "progress_every=$PROGRESS_EVERY"
   echo
 
   echo "== validate =="
@@ -82,7 +89,8 @@ fi
     --input "$INPUT" \
     --workers "$WORKERS" \
     --timeout "$TIMEOUT" \
-    --limit 0
+    --limit 0 \
+    --progress-every "$PROGRESS_EVERY"
 
   echo
   echo "== profiles =="

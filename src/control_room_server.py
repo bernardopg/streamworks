@@ -5,6 +5,7 @@ import argparse
 import json
 import mimetypes
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -12,16 +13,20 @@ import time
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import unquote, urlparse
+from urllib.error import HTTPError, URLError
+from urllib.parse import parse_qs, quote, unquote, urljoin, urlparse
+from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 DASHBOARD_FILE = ROOT / "data" / "dashboard" / "index.html"
 MPV_SOCKET = Path(os.environ.get("IPTV_MPV_SOCKET", "/tmp/iptv-control-room-mpv.sock"))
+PROXY_TIMEOUT = int(os.environ.get("IPTV_HLS_PROXY_TIMEOUT", "20"))
+URI_ATTR_RE = re.compile(r'URI="([^"]+)"')
 
 if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 
-from iptv_pipeline import build_stats, render_dashboard  # noqa: E402
+from iptv_pipeline import CURRENT_DIR, USER_AGENT, build_stats, parse_playlist_file, render_dashboard  # noqa: E402
 
 
 class MpvController:
@@ -147,6 +152,82 @@ def ensure_dashboard() -> Path:
     return render_dashboard(build_stats())
 
 
+class HlsRelay:
+    def __init__(self) -> None:
+        self.library_mtime = 0.0
+        self.library_path: Path | None = None
+        self.allowed_urls: set[str] = set()
+        self.dynamic_urls: set[str] = set()
+
+    def _current_library(self) -> Path:
+        functional = CURRENT_DIR / "functional.m3u"
+        if functional.exists():
+            return functional
+        return CURRENT_DIR / "normalized.m3u"
+
+    def refresh(self) -> None:
+        path = self._current_library()
+        try:
+            mtime = path.stat().st_mtime
+        except FileNotFoundError:
+            mtime = 0.0
+        if self.library_path == path and self.library_mtime == mtime:
+            return
+        self.library_path = path
+        self.library_mtime = mtime
+        self.dynamic_urls.clear()
+        if not path.exists():
+            self.allowed_urls = set()
+            return
+        self.allowed_urls = {
+            entry.url.strip()
+            for entry in parse_playlist_file(path)
+            if self._is_http_url(entry.url.strip())
+        }
+
+    def _is_http_url(self, url: str) -> bool:
+        parsed = urlparse(url)
+        return parsed.scheme in {"http", "https"} and bool(parsed.netloc)
+
+    def is_allowed(self, url: str) -> bool:
+        url = url.strip()
+        if not self._is_http_url(url):
+            return False
+        self.refresh()
+        return url in self.allowed_urls or url in self.dynamic_urls
+
+    def remember(self, url: str) -> None:
+        if self._is_http_url(url):
+            self.dynamic_urls.add(url)
+
+    def proxy_path(self, url: str) -> str:
+        self.remember(url)
+        return "/hls-proxy?url=" + quote(url, safe="")
+
+    def rewrite_manifest(self, raw: bytes, base_url: str) -> bytes:
+        text = raw.decode("utf-8", errors="replace")
+        output: list[str] = []
+        for line in text.splitlines():
+            stripped = line.strip()
+            if not stripped:
+                output.append(line)
+                continue
+            if stripped.startswith("#"):
+                output.append(self._rewrite_uri_attributes(line, base_url))
+                continue
+            output.append(self.proxy_path(urljoin(base_url, stripped)))
+        return ("\n".join(output) + "\n").encode("utf-8")
+
+    def _rewrite_uri_attributes(self, line: str, base_url: str) -> str:
+        def replace(match: re.Match[str]) -> str:
+            uri = match.group(1)
+            if uri.startswith("data:"):
+                return match.group(0)
+            return f'URI="{self.proxy_path(urljoin(base_url, uri))}"'
+
+        return URI_ATTR_RE.sub(replace, line)
+
+
 def resolve_static(path: str) -> Path | None:
     relative = path.lstrip("/")
     if not relative:
@@ -170,7 +251,77 @@ def json_response(
     handler.wfile.write(raw)
 
 
-def make_handler(mpv: MpvController):
+def is_hls_manifest(url: str, content_type: str, raw: bytes) -> bool:
+    path = urlparse(url).path.lower()
+    return (
+        path.endswith((".m3u8", ".m3u"))
+        or content_type in {"application/vnd.apple.mpegurl", "audio/x-mpegurl"}
+        or raw.lstrip().startswith(b"#EXTM3U")
+    )
+
+
+def hls_proxy_response(handler: BaseHTTPRequestHandler, relay: HlsRelay, url: str) -> None:
+    url = url.strip()
+    if not relay.is_allowed(url):
+        json_response(
+            handler,
+            {"ok": False, "error": "url fora da biblioteca local ou manifest HLS autorizado"},
+            status=HTTPStatus.FORBIDDEN,
+        )
+        return
+
+    headers = {
+        "User-Agent": USER_AGENT,
+        "Accept": "*/*",
+    }
+    if range_header := handler.headers.get("Range"):
+        headers["Range"] = range_header
+
+    try:
+        request = Request(url, headers=headers)
+        with urlopen(request, timeout=PROXY_TIMEOUT) as response:
+            raw = response.read()
+            final_url = response.geturl() or url
+            content_type = response.headers.get_content_type() or "application/octet-stream"
+            status = getattr(response, "status", HTTPStatus.OK)
+            content_range = response.headers.get("Content-Range")
+            accept_ranges = response.headers.get("Accept-Ranges")
+    except HTTPError as exc:
+        json_response(
+            handler,
+            {"ok": False, "error": f"http upstream {exc.code}"},
+            status=HTTPStatus.BAD_GATEWAY,
+        )
+        return
+    except (TimeoutError, URLError, OSError) as exc:
+        json_response(
+            handler,
+            {"ok": False, "error": f"upstream indisponivel: {exc}"},
+            status=HTTPStatus.BAD_GATEWAY,
+        )
+        return
+
+    relay.remember(final_url)
+    if is_hls_manifest(final_url, content_type, raw):
+        raw = relay.rewrite_manifest(raw, final_url)
+        content_type = "application/vnd.apple.mpegurl"
+        status = HTTPStatus.OK
+        content_range = None
+        accept_ranges = None
+
+    handler.send_response(status)
+    handler.send_header("Content-Type", content_type)
+    handler.send_header("Content-Length", str(len(raw)))
+    handler.send_header("Cache-Control", "no-store")
+    if content_range:
+        handler.send_header("Content-Range", content_range)
+    if accept_ranges:
+        handler.send_header("Accept-Ranges", accept_ranges)
+    handler.end_headers()
+    handler.wfile.write(raw)
+
+
+def make_handler(mpv: MpvController, relay: HlsRelay):
     class Handler(BaseHTTPRequestHandler):
         server_version = "IPTVControlRoom/1.0"
 
@@ -183,8 +334,23 @@ def make_handler(mpv: MpvController):
                 ensure_dashboard()
                 json_response(
                     self,
-                    {"ok": True, "mpv": mpv.state(), "dashboard": str(DASHBOARD_FILE)},
+                    {
+                        "ok": True,
+                        "mpv": mpv.state(),
+                        "dashboard": str(DASHBOARD_FILE),
+                        "hls_proxy": True,
+                    },
                 )
+                return
+
+            if parsed.path == "/hls-proxy":
+                query = parse_qs(parsed.query)
+                hls_proxy_response(self, relay, query.get("url", [""])[0])
+                return
+
+            if parsed.path == "/favicon.ico":
+                self.send_response(HTTPStatus.NO_CONTENT)
+                self.end_headers()
                 return
 
             target: Path | None

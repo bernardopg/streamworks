@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import concurrent.futures as cf
 import csv
+import base64
 import html
 import json
 import os
@@ -864,6 +865,7 @@ def validate_playlist(
     timeout: int = DEFAULT_TIMEOUT,
     workers: int = DEFAULT_WORKERS,
     limit: int = DEFAULT_VALIDATION_LIMIT,
+    progress_every: int = 50,
 ) -> dict:
     today = today_str()
     input_file = input_file or (CURRENT_DIR / "normalized.m3u")
@@ -882,18 +884,29 @@ def validate_playlist(
         entries = entries[:limit]
 
     results: list[tuple[Entry, bool, str]] = []
+    valid_seen = 0
+    total_entries = len(entries)
     with cf.ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
         future_map = {
             pool.submit(validate_stream, entry.url, timeout, USER_AGENT): entry
             for entry in entries
         }
-        for fut in cf.as_completed(future_map):
+        for checked, fut in enumerate(cf.as_completed(future_map), 1):
             entry = future_map[fut]
             try:
                 ok, detail = fut.result()
             except Exception as exc:
                 ok, detail = False, f"exception: {exc}"
+            if ok:
+                valid_seen += 1
             results.append((entry, ok, detail))
+            if progress_every > 0 and (checked == 1 or checked % progress_every == 0 or checked == total_entries):
+                pct = round((checked / max(1, total_entries)) * 100, 2)
+                print(
+                    f"[validate] {checked}/{total_entries} ({pct}%) valid={valid_seen} invalid={checked - valid_seen}",
+                    file=sys.stderr,
+                    flush=True,
+                )
 
     results.sort(
         key=lambda item: (
@@ -1230,6 +1243,7 @@ def render_dashboard(stats: dict | None = None) -> Path:
         "entries": entries_to_cards(entries, limit=3000),
     }
     payload_json = json.dumps(payload, ensure_ascii=False)
+    payload_b64 = base64.b64encode(payload_json.encode("utf-8")).decode("ascii")
 
     html_text = f"""<!doctype html>
 <html lang="pt-BR">
@@ -1590,16 +1604,16 @@ th {{ color: var(--muted); font-weight: 600; }}
         </div>
         <div class="video-wrap">
           <video id="player" controls playsinline preload="none"></video>
-          <div id="videoEmpty" class="video-empty">Escolha um stream para testar playback direto no navegador. Quando o browser nao suportar o formato ou o servidor negar CORS, use a URL crua no player nativo.</div>
+          <div id="videoEmpty" class="video-empty">Escolha um stream e use mpv como player principal. O teste no navegador existe apenas para comparar suporte nativo e pode falhar por CORS.</div>
         </div>
         <div class="action-row">
-          <button id="playBtn" class="primary" type="button">Play in page</button>
-          <button id="mpvBtn" type="button" disabled>Play in mpv</button>
+          <button id="mpvBtn" class="primary" type="button" disabled>Play in mpv</button>
+          <button id="playBtn" type="button">Try browser player</button>
           <button id="stopMpvBtn" type="button" disabled>Stop mpv</button>
           <a id="openBtn" href="#" target="_blank" rel="noreferrer">Open raw URL</a>
           <button id="copyBtn" type="button">Copy URL</button>
         </div>
-        <div id="playerStatus" class="footer-note">Player local com suporte nativo do browser e fallback HLS.js para manifests HLS quando possivel. Quando servido pela control room, os botoes de mpv usam IPC local.</div>
+        <div id="playerStatus" class="footer-note">Use mpv para playback confiavel. O player do navegador e apenas um fallback e muitos HLS publicos bloqueiam CORS.</div>
       </div>
     </section>
   </section>
@@ -1623,9 +1637,9 @@ th {{ color: var(--muted); font-weight: 600; }}
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
-<script id="payload" type="application/json">{html.escape(payload_json)}</script>
+<script id="payload" type="application/json">{payload_b64}</script>
 <script>
-const data = JSON.parse(document.getElementById("payload").textContent);
+const data = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(document.getElementById("payload").textContent.trim()), (char) => char.charCodeAt(0))));
 const searchEl = document.getElementById("search");
 const groupFilterEl = document.getElementById("groupFilter");
 const sourceFilterEl = document.getElementById("sourceFilter");
@@ -1650,6 +1664,7 @@ let activeProfile = "";
 let selectedEntry = null;
 let activeHls = null;
 let backendAvailable = false;
+let mpvFallbackInFlight = false;
 
 const groups = [...new Set(data.entries.map((entry) => entry.group).filter(Boolean))].sort();
 const sources = [...new Set(data.entries.map((entry) => entry.source).filter(Boolean))].sort();
@@ -1780,6 +1795,7 @@ function renderEntries() {{
 }}
 
 function hydratePlayer(entry) {{
+  mpvFallbackInFlight = false;
   playerTitleEl.textContent = entry.display;
   playerMetaEl.innerHTML = `
     <span class="badge">${{entry.group || "sem grupo"}}</span>
@@ -1816,6 +1832,7 @@ async function callBackend(path, payload = {{}}, method = "POST") {{
 
 function playSelected() {{
   if (!selectedEntry) return;
+  mpvFallbackInFlight = false;
   stopPlayback();
   const url = selectedEntry.url;
   const looksHls = /\\.m3u8($|\\?)/i.test(url);
@@ -1825,24 +1842,41 @@ function playSelected() {{
     activeHls.attachMedia(playerEl);
     activeHls.on(Hls.Events.MANIFEST_PARSED, () => playerEl.play().catch(() => null));
     activeHls.on(Hls.Events.ERROR, (_, data) => {{
-      playerStatusEl.textContent = `HLS.js reportou: ${{data.details || data.type || "erro desconhecido"}}`;
+      const reason = data.details || data.type || "erro desconhecido";
+      if (backendAvailable && !mpvFallbackInFlight) {{
+        mpvFallbackInFlight = true;
+        playerStatusEl.textContent = `Browser bloqueou ou falhou no HLS (${{reason}}). Alternando para mpv.`;
+        playInMpv(`fallback automatico apos falha HLS: ${{reason}}`);
+        return;
+      }}
+      playerStatusEl.textContent = `Browser bloqueou ou falhou no HLS (${{reason}}). Use Play in mpv para contornar CORS.`;
     }});
-    playerStatusEl.textContent = "Playback via HLS.js.";
+    playerStatusEl.textContent = "Tentando playback via HLS.js; se aparecer CORS no console, use Play in mpv.";
     return;
   }}
   playerEl.src = url;
   playerEl.play().then(() => {{
     playerStatusEl.textContent = "Playback via suporte nativo do navegador.";
   }}).catch(() => {{
-    playerStatusEl.textContent = "O navegador recusou o stream. Abra a URL crua em um player nativo.";
+    if (backendAvailable && !mpvFallbackInFlight) {{
+      mpvFallbackInFlight = true;
+      playInMpv("fallback automatico apos recusa do navegador");
+      return;
+    }}
+    playerStatusEl.textContent = "O navegador recusou o stream. Use Play in mpv para playback nativo.";
   }});
 }}
 
-async function playInMpv() {{
-  if (!selectedEntry || !backendAvailable) return;
+async function playInMpv(reason = "") {{
+  if (!selectedEntry) return;
+  if (!backendAvailable) {{
+    playerStatusEl.textContent = "Backend local indisponivel. Abra com ./iptv-manager.sh serve para habilitar mpv.";
+    return;
+  }}
+  stopPlayback();
   try {{
     const data = await callBackend("/api/play", {{ url: selectedEntry.url, title: selectedEntry.display }});
-    playerStatusEl.textContent = `mpv ativo: ${{data.mpv.title || selectedEntry.display}}`;
+    playerStatusEl.textContent = `${{reason ? reason + ". " : ""}}mpv ativo: ${{data.mpv.title || selectedEntry.display}}`;
   }} catch (error) {{
     playerStatusEl.textContent = `Falha ao tocar no mpv: ${{error.message}}`;
   }}
@@ -1867,12 +1901,13 @@ async function detectBackend() {{
     if (data.mpv?.running && !data.mpv?.idle) {{
       playerStatusEl.textContent = `Control room online. mpv atual: ${{data.mpv.title || data.mpv.path || "ativo"}}`;
     }} else {{
-      playerStatusEl.textContent = "Control room online. mpv pronto para playback nativo.";
+      playerStatusEl.textContent = "Control room online. Use Play in mpv para evitar bloqueios CORS do navegador.";
     }}
   }} catch {{
     backendAvailable = false;
     mpvBtn.disabled = true;
     stopMpvBtn.disabled = true;
+    playerStatusEl.textContent = "Control room backend indisponivel. Inicie com ./iptv-manager.sh serve; sem isso, so o fallback do navegador fica ativo.";
   }}
 }}
 
@@ -2022,12 +2057,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT)
     p.add_argument("--workers", type=int, default=DEFAULT_WORKERS)
     p.add_argument("--limit", type=int, default=DEFAULT_VALIDATION_LIMIT)
+    p.add_argument("--progress-every", type=int, default=50)
     p.set_defaults(
         func=lambda args: validate_playlist(
             Path(args.input).expanduser() if args.input else None,
             args.timeout,
             args.workers,
             args.limit,
+            args.progress_every,
         )
     )
 

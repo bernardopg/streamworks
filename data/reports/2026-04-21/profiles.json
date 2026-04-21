@@ -5,23 +5,23 @@
       "slug": "latam-priority",
       "title": "LATAM Priority",
       "description": "Pacote focado em Brasil, Argentina e Colombia a partir das fontes principais.",
-      "input": "/home/bitter/iptv/playlists/current/normalized.m3u",
-      "entries": 452,
+      "input": "/home/bitter/iptv/playlists/current/functional.m3u",
+      "entries": 291,
       "output": "/home/bitter/iptv/playlists/current/profiles/latam-priority.m3u"
     },
     {
       "slug": "iberia-focus",
       "title": "Iberia Focus",
       "description": "Portugal e Espanha em uma playlist pronta para consumo.",
-      "input": "/home/bitter/iptv/playlists/current/normalized.m3u",
-      "entries": 30,
+      "input": "/home/bitter/iptv/playlists/current/functional.m3u",
+      "entries": 8,
       "output": "/home/bitter/iptv/playlists/current/profiles/iberia-focus.m3u"
     },
     {
       "slug": "news-and-docs",
       "title": "News and Docs",
       "description": "Recorte por palavras-chave para jornalismo e documentarios.",
-      "input": "/home/bitter/iptv/playlists/current/normalized.m3u",
+      "input": "/home/bitter/iptv/playlists/current/functional.m3u",
       "entries": 250,
       "output": "/home/bitter/iptv/playlists/current/profiles/news-and-docs.m3u"
     },
@@ -29,8 +29,8 @@
       "slug": "us-wide",
       "title": "US Wide",
       "description": "Pacote mais amplo para Estados Unidos.",
-      "input": "/home/bitter/iptv/playlists/current/normalized.m3u",
-      "entries": 607,
+      "input": "/home/bitter/iptv/playlists/current/functional.m3u",
+      "entries": 348,
       "output": "/home/bitter/iptv/playlists/current/profiles/us-wide.m3u"
     }
   ],

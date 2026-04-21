@@ -8119,28 +8119,297 @@
     "today": "2026-04-21",
     "input": "/home/bitter/iptv/playlists/current/normalized.m3u",
     "output": "/home/bitter/iptv/playlists/current/functional.m3u",
-    "total_checked": 20,
-    "valid": 5,
-    "invalid": 15,
-    "timeout": 12,
-    "workers": 6,
+    "total_checked": 12263,
+    "valid": 6691,
+    "invalid": 5572,
+    "timeout": 15,
+    "workers": 32,
     "source_ranking": [
       {
+        "source": "iptv-org-ar",
+        "total": 132,
+        "valid": 94,
+        "invalid": 38,
+        "success_rate": 71.21,
+        "score": 74.41
+      },
+      {
+        "source": "iptv-org-co",
+        "total": 113,
+        "valid": 79,
+        "invalid": 34,
+        "success_rate": 69.91,
+        "score": 72.91
+      },
+      {
+        "source": "disc-iptv-org-playlists-024",
+        "total": 12,
+        "valid": 8,
+        "invalid": 4,
+        "success_rate": 66.67,
+        "score": 70.17
+      },
+      {
+        "source": "disc-iptv-org-playlists-023",
+        "total": 562,
+        "valid": 356,
+        "invalid": 206,
+        "success_rate": 63.35,
+        "score": 66.85
+      },
+      {
+        "source": "disc-iptv-org-playlists-029",
+        "total": 4465,
+        "valid": 2692,
+        "invalid": 1773,
+        "success_rate": 60.29,
+        "score": 63.29
+      },
+      {
+        "source": "disc-iptv-org-playlists-002",
+        "total": 15,
+        "valid": 9,
+        "invalid": 6,
+        "success_rate": 60.0,
+        "score": 63.7
+      },
+      {
+        "source": "disc-iptv-org-playlists-018",
+        "total": 563,
+        "valid": 331,
+        "invalid": 232,
+        "success_rate": 58.79,
+        "score": 62.49
+      },
+      {
+        "source": "iptv-org-us",
+        "total": 607,
+        "valid": 348,
+        "invalid": 259,
+        "success_rate": 57.33,
+        "score": 60.53
+      },
+      {
+        "source": "disc-iptv-org-playlists-028",
+        "total": 28,
+        "valid": 16,
+        "invalid": 12,
+        "success_rate": 57.14,
+        "score": 60.64
+      },
+      {
+        "source": "iptv-org-br",
+        "total": 207,
+        "valid": 118,
+        "invalid": 89,
+        "success_rate": 57.0,
+        "score": 60.0
+      },
+      {
+        "source": "disc-iptv-org-playlists-005",
+        "total": 56,
+        "valid": 31,
+        "invalid": 25,
+        "success_rate": 55.36,
+        "score": 58.86
+      },
+      {
+        "source": "disc-iptv-org-playlists-008",
+        "total": 110,
+        "valid": 60,
+        "invalid": 50,
+        "success_rate": 54.55,
+        "score": 58.05
+      },
+      {
         "source": "disc-iptv-org-playlists-001",
-        "total": 20,
-        "valid": 5,
-        "invalid": 15,
-        "success_rate": 25.0,
-        "score": 28.5
+        "total": 65,
+        "valid": 35,
+        "invalid": 30,
+        "success_rate": 53.85,
+        "score": 57.55
+      },
+      {
+        "source": "disc-iptv-org-playlists-025",
+        "total": 160,
+        "valid": 86,
+        "invalid": 74,
+        "success_rate": 53.75,
+        "score": 57.25
+      },
+      {
+        "source": "disc-iptv-org-playlists-007",
+        "total": 140,
+        "valid": 72,
+        "invalid": 68,
+        "success_rate": 51.43,
+        "score": 55.13
+      },
+      {
+        "source": "disc-iptv-org-playlists-011",
+        "total": 35,
+        "valid": 18,
+        "invalid": 17,
+        "success_rate": 51.43,
+        "score": 55.13
+      },
+      {
+        "source": "disc-iptv-org-playlists-012",
+        "total": 2161,
+        "valid": 1095,
+        "invalid": 1066,
+        "success_rate": 50.67,
+        "score": 54.37
+      },
+      {
+        "source": "disc-iptv-org-playlists-010",
+        "total": 558,
+        "valid": 273,
+        "invalid": 285,
+        "success_rate": 48.92,
+        "score": 52.62
+      },
+      {
+        "source": "disc-iptv-org-playlists-020",
+        "total": 39,
+        "valid": 19,
+        "invalid": 20,
+        "success_rate": 48.72,
+        "score": 52.22
+      },
+      {
+        "source": "disc-iptv-org-playlists-019",
+        "total": 807,
+        "valid": 380,
+        "invalid": 427,
+        "success_rate": 47.09,
+        "score": 50.59
+      },
+      {
+        "source": "disc-iptv-org-playlists-004",
+        "total": 30,
+        "valid": 14,
+        "invalid": 16,
+        "success_rate": 46.67,
+        "score": 50.37
+      },
+      {
+        "source": "disc-iptv-org-playlists-017",
+        "total": 357,
+        "valid": 166,
+        "invalid": 191,
+        "success_rate": 46.5,
+        "score": 50.0
+      },
+      {
+        "source": "disc-iptv-org-playlists-015",
+        "total": 160,
+        "valid": 72,
+        "invalid": 88,
+        "success_rate": 45.0,
+        "score": 48.7
+      },
+      {
+        "source": "disc-iptv-org-playlists-003",
+        "total": 64,
+        "valid": 28,
+        "invalid": 36,
+        "success_rate": 43.75,
+        "score": 47.45
+      },
+      {
+        "source": "disc-iptv-org-playlists-014",
+        "total": 154,
+        "valid": 65,
+        "invalid": 89,
+        "success_rate": 42.21,
+        "score": 45.91
+      },
+      {
+        "source": "disc-iptv-org-playlists-016",
+        "total": 76,
+        "valid": 28,
+        "invalid": 48,
+        "success_rate": 36.84,
+        "score": 40.54
+      },
+      {
+        "source": "disc-iptv-org-playlists-009",
+        "total": 196,
+        "valid": 70,
+        "invalid": 126,
+        "success_rate": 35.71,
+        "score": 39.21
+      },
+      {
+        "source": "disc-iptv-org-playlists-026",
+        "total": 62,
+        "valid": 22,
+        "invalid": 40,
+        "success_rate": 35.48,
+        "score": 38.98
+      },
+      {
+        "source": "disc-iptv-org-playlists-027",
+        "total": 253,
+        "valid": 89,
+        "invalid": 164,
+        "success_rate": 35.18,
+        "score": 38.68
+      },
+      {
+        "source": "disc-iptv-org-playlists-021",
+        "total": 3,
+        "valid": 1,
+        "invalid": 2,
+        "success_rate": 33.33,
+        "score": 37.03
+      },
+      {
+        "source": "disc-iptv-org-playlists-022",
+        "total": 3,
+        "valid": 1,
+        "invalid": 2,
+        "success_rate": 33.33,
+        "score": 36.83
+      },
+      {
+        "source": "iptv-org-es",
+        "total": 29,
+        "valid": 8,
+        "invalid": 21,
+        "success_rate": 27.59,
+        "score": 30.59
+      },
+      {
+        "source": "disc-iptv-org-playlists-006",
+        "total": 27,
+        "valid": 7,
+        "invalid": 20,
+        "success_rate": 25.93,
+        "score": 29.63
+      },
+      {
+        "source": "disc-iptv-org-playlists-030",
+        "total": 13,
+        "valid": 0,
+        "invalid": 13,
+        "success_rate": 0.0,
+        "score": 3.5
+      },
+      {
+        "source": "iptv-org-pt",
+        "total": 1,
+        "valid": 0,
+        "invalid": 1,
+        "success_rate": 0.0,
+        "score": 3.2
       }
     ],
     "invalid_samples": [
-      "https://d3b73b34o7cvkq.cloudfront.net/v1/master/3722c60a815c199d9c0ef36c5b73da68a62b09d1/cc-gz2sgqzp076kf/adn.m3u8",
       "https://amg19223-amg19223c9-amgplt0019.playout.now3.amagi.tv/playlist/amg19223-amg19223c9-amgplt0019/playlist.m3u8",
       "https://pb-ioe9d0fpkd6pp.akamaized.net/playlist.m3u8",
       "https://amg02159-kcglobal-amg02159c1-samsung-in-521.playouts.now.amagi.tv/playlist/amg02159-kcglobal-animax-samsungin/playlist.m3u8",
-      "https://d1ujfw1zyymzyd.cloudfront.net/v1/master/3722c60a815c199d9c0ef36c5b73da68a62b09d1/cc-a6fukwkbxmex8/live/fast-channel-animevision-64527ec0/fast-channel-animevision-64527ec0.m3u8",
-      "https://d82pyvmcw2kdc.cloudfront.net/v1/master/3722c60a815c199d9c0ef36c5b73da68a62b09d1/cc-swfivzrzwamaq/live/fast-channel-animevisionclassics-efc8dc6d/fast-channel-animevisionclassics-efc8dc6d.m3u8",
       "https://d3f088nnrrvkwf.cloudfront.net/v1/amc_anime_x_hidive_1/samsungheadend_us/latest/main/hls/playlist.m3u8",
       "http://animezonetv.net/hls/stream.m3u8",
       "https://amg18481-amg18481c1-amgplt0352.playout.now3.amagi.tv/playlist/amg18481-amg18481c1-amgplt0352/playlist.m3u8",
@@ -8149,7 +8418,45 @@
       "https://amg01596-gongnetworks-gong-ono-vh5f2.amagi.tv/1080p-vtt/index.m3u8",
       "https://jmp2.uk/plu-6008ddf24ef92b00079d61cf.m3u8",
       "https://d21vn5eki5qsdi.cloudfront.net/playlist.m3u8",
-      "https://jmp2.uk/plu-65d5fc39a25d5e00082895c4.m3u8"
+      "https://viamotionhsi.netplus.ch/live/eds/bbc3cbbc/browser-HLS8/bbc3cbbc.m3u8",
+      "https://viamotionhsi.netplus.ch/live/eds/bbc4cbeebies/browser-HLS8/bbc4cbeebies.m3u8",
+      "https://amg00627-amg00627c31-rakuten-fr-3991.playouts.now.amagi.tv/playlist/amg00627-banijayfast-mrbeanfrcc-rakutenfr/playlist.m3u8",
+      "https://saran-live.ercdn.net/disneyjunior/index.m3u8",
+      "https://play-live-hls.jxtvcn.com.cn/live-city/tv_jxtv6.m3u8",
+      "https://d3s7x6kmqcnb6b.cloudfront.net/d/distro001a/D6NOXKW7TYP8TG7YMYZH/hls3/now,-1m/m.m3u8?ads.vf=yqk-v2F2pNi",
+      "https://amg00627-amg00627c23-samsung-au-4110.playouts.now.amagi.tv/playlist.m3u8",
+      "https://amg00627-amg00627c29-rakuten-it-3989.playouts.now.amagi.tv/playlist/amg00627-banijayfast-mrbeanitcc-rakutenit/playlist.m3u8",
+      "https://amg00627-amg00627c30-rakuten-es-3990.playouts.now.amagi.tv/playlist/amg00627-banijayfast-mrbeanescc-rakutenes/playlist.m3u8",
+      "https://void.greenhosting.ru/Multimania_Mpeg4/index.m3u8",
+      "http://195.64.140.147:10121/121",
+      "https://void.greenhosting.ru/PingviinEE_Mpeg4/index.m3u8",
+      "https://sl.vodep39240327.workers.dev/channel/SONY%20YAY.m3u8",
+      "https://shd-gcp-live.edgenextcdn.net/live/bitmovin-spacetoon/d8382fb9ab4b2307058f12c7ea90db54/index.m3u8",
+      "http://183.207.249.15/PLTV/4/224/3221225933/index.m3u8",
+      "http://223.110.245.145/ott.js.chinamobile.com/PLTV/3/224/3221226303/index.m3u8",
+      "https://d18fcxaqfnwjhj.cloudfront.net/CDN_Ingest/MCN6_MUSIC.smil/Playlist.m3u8",
+      "https://directes-tv-cat.3catdirectes.cat/live-content/super3-hls/master.m3u8",
+      "http://31.148.48.15/Fan/index.m3u8",
+      "http://100automoto.tv:1935/bgtv1/autotv/playlist.m3u8",
+      "https://jmp2.uk/plu-5e78faa05a0e200007a6f487.m3u8",
+      "https://d39g1vxj2ef6in.cloudfront.net/v1/master/3fec3e5cac39a52b2132f9c66c83dae043dc17d4/prod-rakuten-stitched/master.m3u8?ads.xumo_channelId=88883047",
+      "https://jmp2.uk/plu-5c12ba66eae03059cbdc77f2.m3u8",
+      "https://amg01258-raycomsports-powernationau-samsungau-18bwc.amagi.tv/playlist.m3u8",
+      "http://31.148.48.15/Avto_Plus/index.m3u8",
+      "https://30a-tv.com/feeds/xodglobal/30atv.m3u8",
+      "https://tdameritrade-vizio.amagi.tv/playlist.m3u8",
+      "https://86ebec83.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/UmFrdXRlblRWLWV1X0Jsb29tYmVyZ1RWUGx1c19ITFM/playlist.m3u8",
+      "https://pe-ak-lp01a-9c9media.akamaized.net/live/News1BNNDigi/p/dash/00000001/1bba52dc66e4c68e/manifest.mpd",
+      "http://123.175.209.52:9003/hls/2/index.m3u8",
+      "https://amg01314-amg01314c6-distrotv-us-10220.playouts.now.amagi.tv/playlist/amg01314-cgtn-cgtnglobalbiz-distrotvus/playlist.m3u8",
+      "https://amg14891-amg14891c5-amgplt0020.playout.now3.amagi.tv/playlist.m3u8",
+      "https://n18syndication.akamaized.net/bpk-tv/CNBC_Awaaz_NW18_MOB/output01/master.m3u8",
+      "https://n18syndication.akamaized.net/bpk-tv/CNBC_Bazaar_NW18_MOB/output01/master.m3u8",
+      "https://viamotionhsi.netplus.ch/live/eds/cnbc/browser-HLS8/cnbc.m3u8",
+      "https://live.cnbcindonesia.com/livecnbc/smil:cnbctv.smil/master.m3u8",
+      "https://n18syndication.akamaized.net/bpk-tv/CNBC_TV18_NW18_MOB/output01/index.m3u8",
+      "https://n18syndication.akamaized.net/bpk-tv/CNBC_Tv18_Prime_HD_NW18_MOB/output01/index.m3u8",
+      "https://tplay.live/out/bangladesh/ekhontv.index.m3u8"
     ]
   },
   "profiles": {
@@ -8159,23 +8466,23 @@
         "slug": "latam-priority",
         "title": "LATAM Priority",
         "description": "Pacote focado em Brasil, Argentina e Colombia a partir das fontes principais.",
-        "input": "/home/bitter/iptv/playlists/current/normalized.m3u",
-        "entries": 452,
+        "input": "/home/bitter/iptv/playlists/current/functional.m3u",
+        "entries": 291,
         "output": "/home/bitter/iptv/playlists/current/profiles/latam-priority.m3u"
       },
       {
         "slug": "iberia-focus",
         "title": "Iberia Focus",
         "description": "Portugal e Espanha em uma playlist pronta para consumo.",
-        "input": "/home/bitter/iptv/playlists/current/normalized.m3u",
-        "entries": 30,
+        "input": "/home/bitter/iptv/playlists/current/functional.m3u",
+        "entries": 8,
         "output": "/home/bitter/iptv/playlists/current/profiles/iberia-focus.m3u"
       },
       {
         "slug": "news-and-docs",
         "title": "News and Docs",
         "description": "Recorte por palavras-chave para jornalismo e documentarios.",
-        "input": "/home/bitter/iptv/playlists/current/normalized.m3u",
+        "input": "/home/bitter/iptv/playlists/current/functional.m3u",
         "entries": 250,
         "output": "/home/bitter/iptv/playlists/current/profiles/news-and-docs.m3u"
       },
@@ -8183,8 +8490,8 @@
         "slug": "us-wide",
         "title": "US Wide",
         "description": "Pacote mais amplo para Estados Unidos.",
-        "input": "/home/bitter/iptv/playlists/current/normalized.m3u",
-        "entries": 607,
+        "input": "/home/bitter/iptv/playlists/current/functional.m3u",
+        "entries": 348,
         "output": "/home/bitter/iptv/playlists/current/profiles/us-wide.m3u"
       }
     ],
@@ -8196,8 +8503,8 @@
     "raw_files": 506,
     "merged_entries": 12263,
     "normalized_entries": 12263,
-    "validated_entries": 5,
-    "checked_entries": 20,
+    "validated_entries": 6691,
+    "checked_entries": 12263,
     "profiles_total": 4
   }
 }
