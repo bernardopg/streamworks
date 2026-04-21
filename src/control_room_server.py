@@ -434,7 +434,9 @@ def main() -> int:
 
     ensure_dashboard()
     mpv = MpvController(MPV_SOCKET)
-    server = ThreadingHTTPServer((args.host, args.port), make_handler(mpv))
+    relay = HlsRelay()
+    relay.refresh()
+    server = ThreadingHTTPServer((args.host, args.port), make_handler(mpv, relay))
     url = f"http://{args.host}:{args.port}/"
     print(url)
     if args.open:
