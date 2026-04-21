@@ -1,0 +1,181 @@
+#EXTM3U
+# GENERATED: 2026-04-21T00:06:28-03:00
+# TITLE: News and Docs
+# SUBTITLE: Recorte por palavras-chave para jornalismo e documentarios.
+# PROFILE: news-and-docs
+# INPUT: /home/bitter/iptv/playlists/current/normalized.m3u
+
+# === america-south / iptv-org-ar ===
+#EXTINF:-1 group-title="america-south" iptv-group="america-south" iptv-notes="raw download" iptv-source="iptv-org-ar" tvg-id="247CanaldeNoticias.ar@SD" tvg-name="24/7 Canal de Noticias",24/7 Canal de Noticias • america-south • master • iptv-org-ar
+https://panel.host-live.com:19360/cn247tv/cn247tv.m3u8
+
+# === europe / iptv-org-es ===
+#EXTINF:-1 group-title="europe" iptv-group="europe" iptv-notes="raw download" iptv-source="iptv-org-es" tvg-id="Actualidad360.es@SD" tvg-name="Actualidad 360 (1080p) [Geo-blocked]",Actualidad 360 (1080p) [Geo-blocked] • europe • master • iptv-org-es
+https://amg01821-lovetv-amg01821c27-lg-es-6726.playouts.now.amagi.tv/playlist/amg01821-lovetvfast-lovenews-lges/playlist.m3u8
+
+# === america-north / iptv-org-us ===
+#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="BXCulture.us@SD" tvg-name="BX Culture (720p)",BX Culture (720p) • america-north • master • iptv-org-us
+https://reflect-stream-bronxnet.cablecast.tv/live-7/live/stream-3/live.m3u8
+
+# === europe / iptv-org-es ===
+#EXTINF:-1 group-title="europe" iptv-group="europe" iptv-notes="raw download" iptv-source="iptv-org-es" tvg-id="CanalSurNoticias.es@SD" tvg-name="Canal Sur Noticias",Canal Sur Noticias • europe • master • iptv-org-es
+https://cdnlive.codev8.net/rtvalive/smil:channel42.smil/playlist.m3u8
+
+# === america-north / iptv-org-us ===
+#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="CBNNews.us@SD" tvg-name="CBN News Channel (1080p)",CBN News Channel (1080p) • america-north • master • iptv-org-us
+https://fastly.live.brightcove.com/6380396819112/us-east-1/734546207001/eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJob3N0IjoiczFpM3ZpLmVncmVzcy50N2M3emwiLCJhY2NvdW50X2lkIjoiNzM0NTQ2MjA3MDAxIiwiZWhuIjoiZmFzdGx5LmxpdmUuYnJpZ2h0Y292ZS5jb20iLCJpc3MiOiJibGl2ZS1wbGF5YmFjay1zb3VyY2UtYXBpIiwic3ViIjoicGF0aG1hcHRva2VuIiwiYXVkIjpbIjczNDU0NjIwNzAwMSJdLCJqdGkiOiI2MzgwMzk2ODE5MTEyIn0.GDYp4IWtzwPkupEWeeOavnioVknO-Ev3UGlHvM1rE6I/playlist-hls.m3u8
+
+#EXTVLCOPT:http-referrer=https://www.newslive.com/business/cnbc-live-free.html
+#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="CNBC.us@SD" tvg-name="CNBC (720p)",CNBC (720p) • america-north • master • iptv-org-us
+https://stream.livenewsplay.com:9443/hls/cnbc/cnbcsd.m3u8
+
+# === america-south / iptv-org-br ===
+#EXTINF:-1 group-title="america-south" iptv-group="america-south" iptv-notes="raw download" iptv-source="iptv-org-br" tvg-id="CulturaPara.br@SD" tvg-name="Cultura Pará (480p) [Not 24/7]",Cultura Pará (480p) [Not 24/7] • america-south • master • iptv-org-br
+http://www.portalcultura.com.br/playerhtml/funtelpa/tv_funtelpa/playlist.m3u8
+
+# === america-north / iptv-org-us ===
+#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="DocumentaryPlus.us@US" tvg-name="Documentary+ (1080p)",Documentary+ (1080p) • america-north • master • iptv-org-us
+https://ef79b15c8c7c46c7a9de9d33001dbd07.mediatailor.us-west-2.amazonaws.com/v1/master/ba62fe743df0fe93366eba3a257d792884136c7f/LINEAR-859-DOCUMENTARYPLUS-DOCUMENTARYPLUS/mt/documentaryplus/859/hls/master/playlist.m3u8
+
+#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="DocumentaryPlus.us@International" tvg-name="Documentary+ International (1080p)",Documentary+ International (1080p) • america-north • master • iptv-org-us
+https://1d153317c8db4250b3789601274e2402.mediatailor.us-west-2.amazonaws.com/v1/master/ba62fe743df0fe93366eba3a257d792884136c7f/LINEAR-887-DOCUMENTARYINTERNATIONAL-DOCUMENTARYPLUS/mt/documentaryplus/887/hls/master/playlist.m3u8
+
+#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="FoxNewsChannel.us@SD" tvg-name="Fox News Channel (144p)",Fox News Channel (144p) • america-north • master • iptv-org-us
+http://247preview.foxnews.com/hls/live/2020027/fncv3preview/primary.m3u8
+
+#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="FoxNewsChannel.us@SD" tvg-name="Fox News Channel (480p)",Fox News Channel (480p) • america-north • master • iptv-org-us
+http://41.205.93.154/FOX-NEWS/index.m3u8
+
+#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="FoxNewsRadio.us@SD" tvg-name="Fox News Radio (720p)",Fox News Radio (720p) • america-north • master • iptv-org-us
+https://radiovid.foxnews.com/hls/live/661547/RADIOVID/index.m3u8
+
+#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="HMIPROMZNEWS.us@SD" tvg-name="HMI PROMZ NEWS (720p)",HMI PROMZ NEWS (720p) • america-north • master • iptv-org-us
+https://video1.getstreamhosting.com:1936/8326/8326/playlist.m3u8
+
+# === america-south / iptv-org-ar ===
+#EXTINF:-1 group-title="america-south" iptv-group="america-south" iptv-notes="raw download" iptv-source="iptv-org-ar" tvg-id="IPNoticias.ar@SD" tvg-name="IP Noticias (480p)",IP Noticias (480p) • america-south • master • iptv-org-ar
+http://201.217.246.42:44310/Live/3fcb6e26785fd8d415571b26dc3cf5d3/local-21_480.m3u8
+
+# === america-south / iptv-org-br ===
+#EXTINF:-1 group-title="america-south" iptv-group="america-south" iptv-notes="raw download" iptv-source="iptv-org-br" tvg-id="JovemPanNews.br@SD" tvg-name="Jovem Pan News (JP News) (1080p) [Not 24/7]",Jovem Pan News (JP News) (1080p) [Not 24/7] • america-south • master • iptv-org-br
+https://d6yfbj4xxtrod.cloudfront.net/out/v1/7836eb391ec24452b149f3dc6df15bbd/index.m3u8
+
+# === america-north / iptv-org-us ===
+#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="KCTV621.us@HD" tvg-name="KCTV-DT1 [Geo-blocked]",KCTV-DT1 [Geo-blocked] • america-north • master • iptv-org-us
+https://cdn-uw2-prod.tsv2.amagi.tv/linear/amg00312-graytelevisioni-kctv5news-vizious/playlist.m3u8
+
+#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="KMOV41.us@HD" tvg-name="KMOV-DT1 [Geo-blocked]",KMOV-DT1 [Geo-blocked] • america-north • master • iptv-org-us
+https://cdn-uw2-prod.tsv2.amagi.tv/linear/amg00312-graytelevisioni-kmovnews4stlouis-vizious/playlist.m3u8
+
+#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="LiveNOWfromFOX.us@SD" tvg-name="LiveNOW from FOX (720p)",LiveNOW from FOX (720p) • america-north • master • iptv-org-us
+https://fox-foxnewsnow-vizio.amagi.tv/playlist.m3u8
+
+#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="WMAQTV51.us@HD" tvg-name="NBC 5 Chicago Live News (1080p)",NBC 5 Chicago Live News (1080p) • america-north • master • iptv-org-us
+https://d368vp0qqzvkid.cloudfront.net/11603/88889704/hls/master.m3u8?ads.xumo_channelId=88889704a&ads.xumo_ifaType=&ads.xumo_providerId=3818&ads.xumo_providerName=NBCNCHI
+
+#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="NBCNewsNOW.us@SD" tvg-name="NBC News NOW (1080p)",NBC News NOW (1080p) • america-north • master • iptv-org-us
+https://d1bl6tskrpq9ze.cloudfront.net/hls/master.m3u8?ads.xumo_channelId=99984003
+
+#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="NBCNewsNOW.us@SD" tvg-name="NBC News NOW (1080p)",NBC News NOW (1080p) • america-north • master • iptv-org-us
+https://livehub-voidnet.onrender.com/cluster/streamcore/us/NBC_REDIS.m3u8
+
+#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="News12Bronx.us@SD" tvg-name="News12 Bronx [Geo-blocked]",News12 Bronx [Geo-blocked] • america-north • master • iptv-org-us
+https://mdc.ott.alticeusa.net/live4.ott.optimum.net/live4-uploads/N12XH_A1/index_new.m3u8?omap=https
+
+#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="News12Brooklyn.us@SD" tvg-name="News12 Brooklyn [Geo-blocked]",News12 Brooklyn [Geo-blocked] • america-north • master • iptv-org-us
+https://mdc.ott.alticeusa.net/live4.ott.optimum.net/live4-uploads/N12KH_A1/index_new.m3u8?omap=https
+
+#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="News12Conneticut.us@SD" tvg-name="News12 Conneticut [Geo-blocked]",News12 Conneticut [Geo-blocked] • america-north • master • iptv-org-us
+https://mdc.ott.alticeusa.net/live4.ott.optimum.net/live4-uploads/N12CH_FFLD_MILF_A1/index_new.m3u8?omap=https
+
+#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="News12HudsonValley.us@SD" tvg-name="News12 Hudson Valley [Geo-blocked]",News12 Hudson Valley [Geo-blocked] • america-north • master • iptv-org-us
+https://mdc.ott.alticeusa.net/live4.ott.optimum.net/live4-uploads/N12HH_A1/index_new.m3u8?omap=https
+
+#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="News12LongIsland.us@SD" tvg-name="News12 Long Island (1080p) [Geo-blocked]",News12 Long Island (1080p) [Geo-blocked] • america-north • master • iptv-org-us
+https://mdc.ott.alticeusa.net/live4.ott.optimum.net/live4-uploads/N12LH_WEST_A1/index_new.m3u8?omap=https
+
+#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="News12NewJersey.us@SD" tvg-name="News12 New Jersey [Geo-blocked]",News12 New Jersey [Geo-blocked] • america-north • master • iptv-org-us
+https://mdc.ott.alticeusa.net/live4.ott.optimum.net/live4-uploads/N12JH_CENT_A1/index_new.m3u8?omap=https
+
+#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="News12Westchester.us@SD" tvg-name="News12 Westchester [Geo-blocked]",News12 Westchester [Geo-blocked] • america-north • master • iptv-org-us
+https://mdc.ott.alticeusa.net/live4.ott.optimum.net/live4-uploads/N12WH_A1/index_new.m3u8?omap=https
+
+#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="News12PlusConnecticut.us@HD" tvg-name="News12+ Connecticut (1080p) [Geo-blocked]",News12+ Connecticut (1080p) [Geo-blocked] • america-north • master • iptv-org-us
+https://mdc.ott.alticeusa.net/live4.ott.optimum.net/live4-uploads/N12PLUS_H_CT_A1/index_new.m3u8
+
+#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="News12PlusHudsonValley.us@HD" tvg-name="News12+ Hudson Valley (1080p) [Geo-blocked]",News12+ Hudson Valley (1080p) [Geo-blocked] • america-north • master • iptv-org-us
+https://mdc.ott.alticeusa.net/live4.ott.optimum.net/live4-uploads/N12PLUS_H_WC_A1/index_new.m3u8
+
+#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="News12PlusLongIsland.us@HD" tvg-name="News12+ Long Island (1080p) [Geo-blocked]",News12+ Long Island (1080p) [Geo-blocked] • america-north • master • iptv-org-us
+https://mdc.ott.alticeusa.net/live4.ott.optimum.net/live4-uploads/N12PLUS_H_LI_A1/index_new.m3u8
+
+#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="News12PlusNewJersey.us@HD" tvg-name="News12+ New Jersey (1080p) [Geo-blocked]",News12+ New Jersey (1080p) [Geo-blocked] • america-north • master • iptv-org-us
+https://mdc.ott.alticeusa.net/live4.ott.optimum.net/live4-uploads/N12PLUS_H_NJ_A1/index_new.m3u8
+
+#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="News12PlusNewYork.us@HD" tvg-name="News12+ New York (1080p) [Geo-blocked]",News12+ New York (1080p) [Geo-blocked] • america-north • master • iptv-org-us
+https://mdc.ott.alticeusa.net/live4.ott.optimum.net/live4-uploads/N12PLUS_H_NYC_A1/index_new.m3u8
+
+#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="Newsmax2.us@SD" tvg-name="Newsmax 2 (720p)",Newsmax 2 (720p) • america-north • master • iptv-org-us
+https://nmxlive.akamaized.net/hls/live/529965/Live_1/index.m3u8
+
+#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="NewsmaxTV.us@SD" tvg-name="Newsmax TV (720p)",Newsmax TV (720p) • america-north • master • iptv-org-us
+https://nmx1ota.akamaized.net/hls/live/2107010/Live_1/index.m3u8
+
+#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="NewsNet.us@SD" tvg-name="NewsNet (720p) [Not 24/7]",NewsNet (720p) [Not 24/7] • america-north • master • iptv-org-us
+https://2-fss-2.streamhoster.com/pl_138/amlst:201950-1311088/playlist.m3u8
+
+#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="Newsy.us@SD" tvg-name="Newsy (1080p)",Newsy (1080p) • america-north • master • iptv-org-us
+https://547f72e6652371c3.mediapackage.us-east-1.amazonaws.com/out/v1/e3e6e29095844c4ba7d887f01e44a5ef/index.m3u8
+
+# === america-south / iptv-org-br ===
+#EXTINF:-1 group-title="america-south" iptv-group="america-south" iptv-notes="raw download" iptv-source="iptv-org-br" tvg-id="RecordNews.br@SD" tvg-name="Record News",Record News • america-south • master • iptv-org-br
+https://stream.ads.ottera.tv/playlist.m3u8?network_id=2116
+
+#EXTINF:-1 group-title="america-south" iptv-group="america-south" iptv-notes="raw download" iptv-source="iptv-org-br" tvg-id="RecordNews.br@SD" tvg-name="Record News (720p)",Record News (720p) • america-south • master • iptv-org-br
+https://rnw-rn.otteravision.com/rnw/rn/rnw_rn.m3u8
+
+#EXTINF:-1 group-title="america-south" iptv-group="america-south" iptv-notes="raw download" iptv-source="iptv-org-br" tvg-id="RecordNews.br@SD" tvg-name="Record News (720p) [Geo-blocked]",Record News (720p) [Geo-blocked] • america-south • master • iptv-org-br
+https://playplusnews-lh.akamaihd.net/i/pp_nws@377849/master.m3u8
+
+# === europe / iptv-org-pt ===
+#EXTVLCOPT:http-user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:93.0) Gecko/20100101 Firefox/93.0
+#EXTINF:-1 group-title="europe" iptv-group="europe" iptv-notes="raw download" iptv-source="iptv-org-pt" tvg-id="RTPNoticias.pt@SD" tvg-name="RTP Noticias (504p) [Not 24/7]",RTP Noticias (504p) [Not 24/7] • europe • master • iptv-org-pt
+https://streaming-live.rtp.pt/livetvhlsDVR/rtpndvr.smil/playlist.m3u8
+
+#EXTVLCOPT:http-user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:93.0) Gecko/20100101 Firefox/93.0
+#EXTINF:-1 group-title="europe" iptv-group="europe" iptv-notes="raw download" iptv-source="iptv-org-pt" tvg-id="RTPNoticias.pt@HD" tvg-name="RTP Noticias (720p) [Not 24/7]",RTP Noticias (720p) [Not 24/7] • europe • master • iptv-org-pt
+https://streaming-live.rtp.pt/livetvhlsDVR/rtpnHDdvr.smil/playlist.m3u8
+
+#EXTINF:-1 group-title="europe" iptv-group="europe" iptv-notes="raw download" iptv-source="iptv-org-pt" tvg-id="SICNoticias.pt@SD" tvg-name="SIC Notícias (1080p) [Geo-blocked]",SIC Notícias (1080p) [Geo-blocked] • europe • master • iptv-org-pt
+https://sicnot.live.impresa.pt/sicnot.m3u8
+
+# === america-south / iptv-org-br ===
+#EXTINF:-1 group-title="america-south" iptv-group="america-south" iptv-notes="raw download" iptv-source="iptv-org-br" tvg-id="TVCultura.br@SD" tvg-name="TV Cultura",TV Cultura • america-south • master • iptv-org-br
+https://player-tvcultura.stream.uol.com.br/live/tvcultura.m3u8
+
+#EXTINF:-1 group-title="america-south" iptv-group="america-south" iptv-notes="raw download" iptv-source="iptv-org-br" tvg-id="TVideoNews.br@SD" tvg-name="TVídeoNews (720p) [Not 24/7]",TVídeoNews (720p) [Not 24/7] • america-south • master • iptv-org-br
+https://video01.logicahost.com.br/tvideonews/tvideonews/playlist.m3u8
+
+# === america-north / iptv-org-us ===
+#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="W14DKD142.us@SD" tvg-name="W14DK-D 14.2 NEWSNET",W14DK-D 14.2 NEWSNET • america-north • master • iptv-org-us
+https://2-fss-2.streamhoster.com/pl_118/204972-1954106-1/playlist.m3u8
+
+#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="WBTV641.us@HD" tvg-name="WBTV-DT1 (720p)",WBTV-DT1 (720p) • america-north • master • iptv-org-us
+https://cdn-uw2-prod.tsv2.amagi.tv/linear/amg00312-graytelevisioni-wbtvnews-vizious/playlist.m3u8
+
+#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="WKCF22.us@SD" tvg-name="WKCF-DT2",WKCF-DT2 • america-north • master • iptv-org-us
+https://dvrfl03.bozztv.com/hondu-lxnews/index.m3u8
+
+#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="WOIO431.us@HD" tvg-name="WOIO-DT1 (720p)",WOIO-DT1 (720p) • america-north • master • iptv-org-us
+https://cdn-uw2-prod.tsv2.amagi.tv/linear/amg00312-graytelevisioni-cleveland19newsplus-vizious/playlist.m3u8
+
+#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="WSBDT1.us@SD" tvg-name="WSB-DT1 (1080p)",WSB-DT1 (1080p) • america-north • master • iptv-org-us
+https://cdn-ue1-prod.tsv2.amagi.tv/linear/amg00327-coxmediagroup-wsbbreakingnews-ono/playlist.m3u8
+
+#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="WXIXTV191.us@HD" tvg-name="WXIX-DT1 (720p)",WXIX-DT1 (720p) • america-north • master • iptv-org-us
+https://cdn-uw2-prod.tsv2.amagi.tv/linear/amg00312-graytelevisioni-wxixfox19news-vizious/playlist.m3u8
+
+#EXTVLCOPT:http-referrer=https://zoomnews.info/
+#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="ZoomNews.us@SD" tvg-name="Zoom TV Kurdish (720p)",Zoom TV Kurdish (720p) • america-north • master • iptv-org-us
+https://live.zoomnews.info/live/Zoom_playlist.m3u8
+

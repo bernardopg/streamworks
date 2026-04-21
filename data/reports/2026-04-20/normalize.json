@@ -1,0 +1,9 @@
+{
+  "today": "2026-04-20",
+  "input": "/home/bitter/iptv/playlists/current/master.m3u",
+  "output": "/home/bitter/iptv/playlists/current/normalized.m3u",
+  "entries_in": 1371,
+  "entries_out": 1371,
+  "dropped": 0,
+  "unique_urls": 1371
+}

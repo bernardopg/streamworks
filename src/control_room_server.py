@@ -1,0 +1,241 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import json
+import mimetypes
+import os
+import socket
+import subprocess
+import sys
+import time
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import unquote, urlparse
+
+ROOT = Path(__file__).resolve().parents[1]
+DASHBOARD_FILE = ROOT / "data" / "dashboard" / "index.html"
+MPV_SOCKET = Path(os.environ.get("IPTV_MPV_SOCKET", "/tmp/iptv-control-room-mpv.sock"))
+
+if str(ROOT / "src") not in sys.path:
+    sys.path.insert(0, str(ROOT / "src"))
+
+from iptv_pipeline import build_stats, render_dashboard  # noqa: E402
+
+
+class MpvController:
+    def __init__(self, socket_path: Path) -> None:
+        self.socket_path = socket_path
+
+    def exists(self) -> bool:
+        return self.socket_path.exists()
+
+    def _send(self, command: list[object]) -> dict[str, object]:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+            client.settimeout(2)
+            client.connect(str(self.socket_path))
+            client.sendall((json.dumps({"command": command}) + "\n").encode("utf-8"))
+            buffer = b""
+            while b"\n" not in buffer:
+                chunk = client.recv(8192)
+                if not chunk:
+                    break
+                buffer += chunk
+        if not buffer:
+            return {}
+        line = buffer.splitlines()[0].decode("utf-8", errors="ignore")
+        return json.loads(line or "{}")
+
+    def command(self, command: list[object]) -> dict[str, object]:
+        if not self.exists():
+            raise RuntimeError("mpv IPC indisponivel")
+        return self._send(command)
+
+    def ensure_started(self, url: str, title: str) -> None:
+        if self.exists():
+            return
+        self.socket_path.unlink(missing_ok=True)
+        mpv = shutil_which("mpv")
+        if not mpv:
+            raise RuntimeError("mpv nao encontrado")
+        subprocess.Popen(
+            [
+                mpv,
+                "--idle=yes",
+                "--force-window=yes",
+                f"--input-ipc-server={self.socket_path}",
+                "--title=IPTV Control Room",
+                "--force-media-title=" + title,
+                url,
+            ],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            stdin=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        deadline = time.time() + 6
+        while time.time() < deadline:
+            if self.exists():
+                return
+            time.sleep(0.1)
+        raise RuntimeError("mpv nao abriu o socket IPC a tempo")
+
+    def play(self, url: str, title: str) -> dict[str, object]:
+        self.ensure_started(url, title)
+        self.command(["loadfile", url, "replace"])
+        self.command(["set_property", "force-media-title", title])
+        self.command(["set_property", "pause", False])
+        return self.state()
+
+    def stop(self) -> dict[str, object]:
+        if not self.exists():
+            return {"running": False}
+        self.command(["stop"])
+        return self.state()
+
+    def state(self) -> dict[str, object]:
+        if not self.exists():
+            return {"running": False, "socket": str(self.socket_path)}
+        idle = self.command(["get_property", "idle-active"]).get("data")
+        title = self.command(["get_property", "media-title"]).get("data")
+        pause = self.command(["get_property", "pause"]).get("data")
+        filename = self.command(["get_property", "path"]).get("data")
+        return {
+            "running": True,
+            "idle": bool(idle),
+            "pause": bool(pause),
+            "title": title,
+            "path": filename,
+            "socket": str(self.socket_path),
+        }
+
+
+def shutil_which(binary: str) -> str | None:
+    from shutil import which
+
+    return which(binary)
+
+
+def ensure_dashboard() -> Path:
+    return render_dashboard(build_stats())
+
+
+def resolve_static(path: str) -> Path | None:
+    relative = path.lstrip("/")
+    if not relative:
+        return DASHBOARD_FILE
+    candidate = (ROOT / relative).resolve()
+    if ROOT not in candidate.parents and candidate != ROOT:
+        return None
+    if not candidate.is_file():
+        return None
+    return candidate
+
+
+def json_response(handler: BaseHTTPRequestHandler, payload: dict[str, object], status: int = 200) -> None:
+    raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    handler.send_response(status)
+    handler.send_header("Content-Type", "application/json; charset=utf-8")
+    handler.send_header("Content-Length", str(len(raw)))
+    handler.end_headers()
+    handler.wfile.write(raw)
+
+
+def make_handler(mpv: MpvController):
+    class Handler(BaseHTTPRequestHandler):
+        server_version = "IPTVControlRoom/1.0"
+
+        def log_message(self, format: str, *args) -> None:
+            return
+
+        def do_GET(self) -> None:
+            parsed = urlparse(self.path)
+            if parsed.path == "/api/state":
+                ensure_dashboard()
+                json_response(self, {"ok": True, "mpv": mpv.state(), "dashboard": str(DASHBOARD_FILE)})
+                return
+
+            if parsed.path == "/":
+                ensure_dashboard()
+                target = DASHBOARD_FILE
+            else:
+                target = resolve_static(unquote(parsed.path))
+
+            if not target:
+                self.send_error(HTTPStatus.NOT_FOUND, "not found")
+                return
+
+            data = target.read_bytes()
+            mime, _ = mimetypes.guess_type(target.name)
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", (mime or "application/octet-stream") + ("; charset=utf-8" if mime and mime.startswith("text/") else ""))
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_POST(self) -> None:
+            parsed = urlparse(self.path)
+            size = int(self.headers.get("Content-Length", "0") or 0)
+            raw = self.rfile.read(size) if size > 0 else b"{}"
+            try:
+                payload = json.loads(raw.decode("utf-8") or "{}")
+            except json.JSONDecodeError:
+                json_response(self, {"ok": False, "error": "json invalido"}, status=400)
+                return
+
+            try:
+                if parsed.path == "/api/play":
+                    url = str(payload.get("url", "")).strip()
+                    title = str(payload.get("title", "Canal")).strip() or "Canal"
+                    if not url:
+                        json_response(self, {"ok": False, "error": "url obrigatoria"}, status=400)
+                        return
+                    state = mpv.play(url, title)
+                    json_response(self, {"ok": True, "mpv": state})
+                    return
+
+                if parsed.path == "/api/stop":
+                    state = mpv.stop()
+                    json_response(self, {"ok": True, "mpv": state})
+                    return
+            except Exception as exc:
+                json_response(self, {"ok": False, "error": str(exc)}, status=500)
+                return
+
+            self.send_error(HTTPStatus.NOT_FOUND, "not found")
+
+    return Handler
+
+
+def maybe_open(url: str) -> None:
+    opener = shutil_which("xdg-open")
+    if opener:
+        subprocess.Popen([opener, url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Serve local control room with mpv IPC integration")
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=8472)
+    parser.add_argument("--open", action="store_true")
+    args = parser.parse_args()
+
+    ensure_dashboard()
+    mpv = MpvController(MPV_SOCKET)
+    server = ThreadingHTTPServer((args.host, args.port), make_handler(mpv))
+    url = f"http://{args.host}:{args.port}/"
+    print(url)
+    if args.open:
+        maybe_open(url)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        return 0
+    finally:
+        server.server_close()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

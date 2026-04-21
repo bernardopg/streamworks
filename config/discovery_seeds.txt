@@ -1,0 +1,6 @@
+# name|url|group|notes|mode
+iptv_org_repo|https://github.com/iptv-org/iptv|discovery|Repo principal do ecossistema iptv-org|crawl
+iptv_org_playlists|https://github.com/iptv-org/iptv/blob/master/PLAYLISTS.md|discovery|Indice oficial de playlists publicas|crawl
+iptv_org_index|https://iptv-org.github.io/iptv/index.m3u|discovery|Playlist principal publicada pelo projeto|fetch
+iptv_org_country_index|https://iptv-org.github.io/iptv/index.country.m3u|discovery|Indice oficial por pais|fetch
+iptv_org_category_index|https://iptv-org.github.io/iptv/index.category.m3u|discovery|Indice oficial por categoria|fetch

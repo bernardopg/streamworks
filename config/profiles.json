@@ -1,0 +1,38 @@
+[
+  {
+    "slug": "latam-priority",
+    "title": "LATAM Priority",
+    "description": "Pacote focado em Brasil, Argentina e Colombia a partir das fontes principais.",
+    "sources": ["iptv-org-br", "iptv-org-ar", "iptv-org-co"],
+    "groups": ["america-south"],
+    "prefer_validated": true,
+    "max_entries": 500
+  },
+  {
+    "slug": "iberia-focus",
+    "title": "Iberia Focus",
+    "description": "Portugal e Espanha em uma playlist pronta para consumo.",
+    "sources": ["iptv-org-pt", "iptv-org-es"],
+    "groups": ["europe"],
+    "prefer_validated": true,
+    "max_entries": 350
+  },
+  {
+    "slug": "news-and-docs",
+    "title": "News and Docs",
+    "description": "Recorte por palavras-chave para jornalismo e documentarios.",
+    "include": ["news", "noticias", "document", "documentary", "cultura", "culture"],
+    "exclude": ["adult", "xxx", "bet", "casino"],
+    "prefer_validated": true,
+    "max_entries": 250
+  },
+  {
+    "slug": "us-wide",
+    "title": "US Wide",
+    "description": "Pacote mais amplo para Estados Unidos.",
+    "sources": ["iptv-org-us"],
+    "groups": ["america-north"],
+    "prefer_validated": true,
+    "max_entries": 700
+  }
+]

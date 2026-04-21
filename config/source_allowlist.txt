@@ -1,0 +1,5 @@
+# Hosts permitidos para descoberta/crawl automatizado.
+# Mantenha apenas catálogos públicos e fontes que você realmente quer ingerir.
+iptv-org.github.io
+github.com
+raw.githubusercontent.com

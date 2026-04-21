@@ -1,0 +1,68 @@
+[
+  {
+    "name": "iptv_org_br",
+    "group": "america/south",
+    "url": "https://raw.githubusercontent.com/iptv-org/iptv/master/streams/br.m3u",
+    "file": "/home/bitter/iptv/data/raw/2026-04-21/america-south/iptv-org-br.m3u",
+    "status": "ok",
+    "bytes": 6421,
+    "detail": "http=200 type=text/plain; charset=utf-8",
+    "mode": "fetch",
+    "lines": 421
+  },
+  {
+    "name": "iptv_org_us",
+    "group": "america/north",
+    "url": "https://raw.githubusercontent.com/iptv-org/iptv/master/streams/us.m3u",
+    "file": "/home/bitter/iptv/data/raw/2026-04-21/america-north/iptv-org-us.m3u",
+    "status": "ok",
+    "bytes": 20069,
+    "detail": "http=200 type=text/plain; charset=utf-8",
+    "mode": "fetch",
+    "lines": 1220
+  },
+  {
+    "name": "iptv_org_pt",
+    "group": "europe",
+    "url": "https://raw.githubusercontent.com/iptv-org/iptv/master/streams/pt.m3u",
+    "file": "/home/bitter/iptv/data/raw/2026-04-21/europe/iptv-org-pt.m3u",
+    "status": "ok",
+    "bytes": 1752,
+    "detail": "http=200 type=text/plain; charset=utf-8",
+    "mode": "fetch",
+    "lines": 97
+  },
+  {
+    "name": "iptv_org_es",
+    "group": "europe",
+    "url": "https://raw.githubusercontent.com/iptv-org/iptv/master/streams/es.m3u",
+    "file": "/home/bitter/iptv/data/raw/2026-04-21/europe/iptv-org-es.m3u",
+    "status": "ok",
+    "bytes": 8359,
+    "detail": "http=200 type=text/plain; charset=utf-8",
+    "mode": "fetch",
+    "lines": 572
+  },
+  {
+    "name": "iptv_org_co",
+    "group": "america/south",
+    "url": "https://raw.githubusercontent.com/iptv-org/iptv/master/streams/co.m3u",
+    "file": "/home/bitter/iptv/data/raw/2026-04-21/america-south/iptv-org-co.m3u",
+    "status": "ok",
+    "bytes": 3706,
+    "detail": "http=200 type=text/plain; charset=utf-8",
+    "mode": "fetch",
+    "lines": 237
+  },
+  {
+    "name": "iptv_org_ar",
+    "group": "america/south",
+    "url": "https://raw.githubusercontent.com/iptv-org/iptv/master/streams/ar.m3u",
+    "file": "/home/bitter/iptv/data/raw/2026-04-21/america-south/iptv-org-ar.m3u",
+    "status": "ok",
+    "bytes": 4267,
+    "detail": "http=200 type=text/plain; charset=utf-8",
+    "mode": "fetch",
+    "lines": 273
+  }
+]

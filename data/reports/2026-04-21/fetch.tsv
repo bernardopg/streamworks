@@ -1,0 +1,7 @@
+name	group	status	lines	bytes	url	file	detail
+iptv_org_br	america/south	ok	421	6421	https://raw.githubusercontent.com/iptv-org/iptv/master/streams/br.m3u	/home/bitter/iptv/data/raw/2026-04-21/america-south/iptv-org-br.m3u	http=200 type=text/plain; charset=utf-8
+iptv_org_us	america/north	ok	1220	20069	https://raw.githubusercontent.com/iptv-org/iptv/master/streams/us.m3u	/home/bitter/iptv/data/raw/2026-04-21/america-north/iptv-org-us.m3u	http=200 type=text/plain; charset=utf-8
+iptv_org_pt	europe	ok	97	1752	https://raw.githubusercontent.com/iptv-org/iptv/master/streams/pt.m3u	/home/bitter/iptv/data/raw/2026-04-21/europe/iptv-org-pt.m3u	http=200 type=text/plain; charset=utf-8
+iptv_org_es	europe	ok	572	8359	https://raw.githubusercontent.com/iptv-org/iptv/master/streams/es.m3u	/home/bitter/iptv/data/raw/2026-04-21/europe/iptv-org-es.m3u	http=200 type=text/plain; charset=utf-8
+iptv_org_co	america/south	ok	237	3706	https://raw.githubusercontent.com/iptv-org/iptv/master/streams/co.m3u	/home/bitter/iptv/data/raw/2026-04-21/america-south/iptv-org-co.m3u	http=200 type=text/plain; charset=utf-8
+iptv_org_ar	america/south	ok	273	4267	https://raw.githubusercontent.com/iptv-org/iptv/master/streams/ar.m3u	/home/bitter/iptv/data/raw/2026-04-21/america-south/iptv-org-ar.m3u	http=200 type=text/plain; charset=utf-8

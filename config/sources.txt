@@ -1,0 +1,13 @@
+# name|url|group|notes
+# Use apenas listas que você tenha permissão para consumir e redistribuir.
+# O pipeline aceita qualquer URL .m3u pública que responda com conteúdo válido.
+
+iptv_org_br|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/br.m3u|america/south|iptv-org Brasil
+iptv_org_us|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/us.m3u|america/north|iptv-org Estados Unidos
+iptv_org_pt|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/pt.m3u|europe|iptv-org Portugal
+iptv_org_es|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/es.m3u|europe|iptv-org Espanha
+iptv_org_co|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/co.m3u|america/south|iptv-org Colômbia
+iptv_org_ar|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/ar.m3u|america/south|iptv-org Argentina
+
+# Exemplo de fonte adicional:
+# minha_fonte_01|https://exemplo.com/minha_lista.m3u|custom|substituir por URL real

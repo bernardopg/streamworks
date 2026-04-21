@@ -1,0 +1,38 @@
+{
+  "today": "2026-04-21",
+  "files": 6,
+  "entries": 1371,
+  "source_files": [
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/america-north/iptv-org-us.m3u",
+      "parsed": 607,
+      "kept": 607
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/america-south/iptv-org-ar.m3u",
+      "parsed": 132,
+      "kept": 132
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/america-south/iptv-org-br.m3u",
+      "parsed": 207,
+      "kept": 207
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/america-south/iptv-org-co.m3u",
+      "parsed": 113,
+      "kept": 113
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/europe/iptv-org-es.m3u",
+      "parsed": 269,
+      "kept": 269
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/europe/iptv-org-pt.m3u",
+      "parsed": 43,
+      "kept": 43
+    }
+  ],
+  "output": "/home/bitter/iptv/playlists/current/master.m3u"
+}

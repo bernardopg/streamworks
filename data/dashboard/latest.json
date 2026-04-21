@@ -1,0 +1,167 @@
+{
+  "today": "2026-04-21",
+  "fetch": [
+    {
+      "name": "iptv_org_br",
+      "group": "america/south",
+      "url": "https://raw.githubusercontent.com/iptv-org/iptv/master/streams/br.m3u",
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/america-south/iptv-org-br.m3u",
+      "status": "ok",
+      "bytes": 6421,
+      "detail": "http=200 type=text/plain; charset=utf-8",
+      "mode": "fetch",
+      "lines": 421
+    },
+    {
+      "name": "iptv_org_us",
+      "group": "america/north",
+      "url": "https://raw.githubusercontent.com/iptv-org/iptv/master/streams/us.m3u",
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/america-north/iptv-org-us.m3u",
+      "status": "ok",
+      "bytes": 20069,
+      "detail": "http=200 type=text/plain; charset=utf-8",
+      "mode": "fetch",
+      "lines": 1220
+    },
+    {
+      "name": "iptv_org_pt",
+      "group": "europe",
+      "url": "https://raw.githubusercontent.com/iptv-org/iptv/master/streams/pt.m3u",
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/europe/iptv-org-pt.m3u",
+      "status": "ok",
+      "bytes": 1752,
+      "detail": "http=200 type=text/plain; charset=utf-8",
+      "mode": "fetch",
+      "lines": 97
+    },
+    {
+      "name": "iptv_org_es",
+      "group": "europe",
+      "url": "https://raw.githubusercontent.com/iptv-org/iptv/master/streams/es.m3u",
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/europe/iptv-org-es.m3u",
+      "status": "ok",
+      "bytes": 8359,
+      "detail": "http=200 type=text/plain; charset=utf-8",
+      "mode": "fetch",
+      "lines": 572
+    },
+    {
+      "name": "iptv_org_co",
+      "group": "america/south",
+      "url": "https://raw.githubusercontent.com/iptv-org/iptv/master/streams/co.m3u",
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/america-south/iptv-org-co.m3u",
+      "status": "ok",
+      "bytes": 3706,
+      "detail": "http=200 type=text/plain; charset=utf-8",
+      "mode": "fetch",
+      "lines": 237
+    },
+    {
+      "name": "iptv_org_ar",
+      "group": "america/south",
+      "url": "https://raw.githubusercontent.com/iptv-org/iptv/master/streams/ar.m3u",
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/america-south/iptv-org-ar.m3u",
+      "status": "ok",
+      "bytes": 4267,
+      "detail": "http=200 type=text/plain; charset=utf-8",
+      "mode": "fetch",
+      "lines": 273
+    }
+  ],
+  "merge": {
+    "today": "2026-04-21",
+    "files": 6,
+    "entries": 1371,
+    "source_files": [
+      {
+        "file": "/home/bitter/iptv/data/raw/2026-04-21/america-north/iptv-org-us.m3u",
+        "parsed": 607,
+        "kept": 607
+      },
+      {
+        "file": "/home/bitter/iptv/data/raw/2026-04-21/america-south/iptv-org-ar.m3u",
+        "parsed": 132,
+        "kept": 132
+      },
+      {
+        "file": "/home/bitter/iptv/data/raw/2026-04-21/america-south/iptv-org-br.m3u",
+        "parsed": 207,
+        "kept": 207
+      },
+      {
+        "file": "/home/bitter/iptv/data/raw/2026-04-21/america-south/iptv-org-co.m3u",
+        "parsed": 113,
+        "kept": 113
+      },
+      {
+        "file": "/home/bitter/iptv/data/raw/2026-04-21/europe/iptv-org-es.m3u",
+        "parsed": 269,
+        "kept": 269
+      },
+      {
+        "file": "/home/bitter/iptv/data/raw/2026-04-21/europe/iptv-org-pt.m3u",
+        "parsed": 43,
+        "kept": 43
+      }
+    ],
+    "output": "/home/bitter/iptv/playlists/current/master.m3u"
+  },
+  "normalize": {
+    "today": "2026-04-21",
+    "input": "/home/bitter/iptv/playlists/current/master.m3u",
+    "output": "/home/bitter/iptv/playlists/current/normalized.m3u",
+    "entries_in": 1371,
+    "entries_out": 1371,
+    "dropped": 0,
+    "unique_urls": 1371
+  },
+  "validation": {},
+  "profiles": {
+    "today": "2026-04-21",
+    "profiles": [
+      {
+        "slug": "latam-priority",
+        "title": "LATAM Priority",
+        "description": "Pacote focado em Brasil, Argentina e Colombia a partir das fontes principais.",
+        "input": "/home/bitter/iptv/playlists/current/normalized.m3u",
+        "entries": 452,
+        "output": "/home/bitter/iptv/playlists/current/profiles/latam-priority.m3u"
+      },
+      {
+        "slug": "iberia-focus",
+        "title": "Iberia Focus",
+        "description": "Portugal e Espanha em uma playlist pronta para consumo.",
+        "input": "/home/bitter/iptv/playlists/current/normalized.m3u",
+        "entries": 312,
+        "output": "/home/bitter/iptv/playlists/current/profiles/iberia-focus.m3u"
+      },
+      {
+        "slug": "news-and-docs",
+        "title": "News and Docs",
+        "description": "Recorte por palavras-chave para jornalismo e documentarios.",
+        "input": "/home/bitter/iptv/playlists/current/normalized.m3u",
+        "entries": 52,
+        "output": "/home/bitter/iptv/playlists/current/profiles/news-and-docs.m3u"
+      },
+      {
+        "slug": "us-wide",
+        "title": "US Wide",
+        "description": "Pacote mais amplo para Estados Unidos.",
+        "input": "/home/bitter/iptv/playlists/current/normalized.m3u",
+        "entries": 607,
+        "output": "/home/bitter/iptv/playlists/current/profiles/us-wide.m3u"
+      }
+    ],
+    "output_dir": "/home/bitter/iptv/playlists/current/profiles",
+    "count": 4
+  },
+  "metrics": {
+    "sources_total": 86,
+    "raw_files": 6,
+    "merged_entries": 1371,
+    "normalized_entries": 1371,
+    "validated_entries": 0,
+    "checked_entries": 0,
+    "profiles_total": 4
+  }
+}

@@ -2,15 +2,15 @@
 set -euo pipefail
 
 BASE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-LISTA="$BASE_DIR/lista_completa_atualizada.m3u"
+LISTA="${1:-$BASE_DIR/playlists/current/functional.m3u}"
 KODI_USERDATA="$HOME/.kodi/userdata"
 ADDON_DATA="$KODI_USERDATA/addon_data/pvr.iptvsimple"
 
-mkdir -p "$ADDON_DATA"
+mkdir -p "$ADDON_DATA" "$KODI_USERDATA"
 
 if [[ ! -f "$LISTA" ]]; then
-  echo "Lista nao encontrada: $LISTA"
-  echo "Rode primeiro: $BASE_DIR/iptv-manager.sh update"
+  echo "Playlist não encontrada: $LISTA" >&2
+  echo "Rode primeiro: $BASE_DIR/iptv-manager.sh daily" >&2
   exit 1
 fi
 
@@ -28,8 +28,6 @@ cat > "$ADDON_DATA/settings.xml" <<EOF
 </settings>
 EOF
 
-mkdir -p "$KODI_USERDATA"
-if [[ ! -f "$KODI_USERDATA/sources.xml" ]]; then
 cat > "$KODI_USERDATA/sources.xml" <<EOF
 <sources>
   <programs>
@@ -44,8 +42,5 @@ cat > "$KODI_USERDATA/sources.xml" <<EOF
   </video>
 </sources>
 EOF
-fi
 
-echo "Kodi preparado."
-echo "Se o addon PVR IPTV Simple estiver instalado, a lista local sera: $LISTA"
-echo "Se o addon nao estiver instalado, use Kodi para abrir a playlist ou instale o addon via repositório oficial do Kodi/AUR."
+echo "Kodi addon configurado para: $LISTA"

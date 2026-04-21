@@ -1,0 +1,7 @@
+# Regex patterns usados para remover lixo, placeholders e fontes ruins
+token=\*\*\*
+example\.com
+localhost
+placeholder
+test\s*stream
+sample\s*stream
