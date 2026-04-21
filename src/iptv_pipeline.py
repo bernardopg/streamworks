@@ -41,6 +41,10 @@ USER_AGENT = os.environ.get(
 DEFAULT_TIMEOUT = int(os.environ.get("IPTV_TIMEOUT", "12"))
 DEFAULT_WORKERS = int(os.environ.get("IPTV_WORKERS", "6"))
 DEFAULT_VALIDATION_LIMIT = int(os.environ.get("VALIDATION_LIMIT", "0"))
+DEFAULT_FETCH_TIMEOUT = int(os.environ.get("IPTV_FETCH_TIMEOUT", "45"))
+DEFAULT_FETCH_WORKERS = int(os.environ.get("IPTV_FETCH_WORKERS", "16"))
+DEFAULT_FETCH_RETRIES = int(os.environ.get("IPTV_FETCH_RETRIES", "1"))
+DEFAULT_FETCH_LIMIT = int(os.environ.get("IPTV_FETCH_LIMIT", "0"))
 
 URL_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*://")
 DISCOVERY_RE = re.compile(
@@ -251,10 +255,16 @@ def http_text(url: str, timeout: int = 45) -> str:
         return resp.read().decode("utf-8", errors="ignore")
 
 
-def download_file(url: str, target: Path, timeout: int = 120) -> tuple[bool, str, int]:
+def download_file(
+    url: str,
+    target: Path,
+    timeout: int = DEFAULT_FETCH_TIMEOUT,
+    retries: int = DEFAULT_FETCH_RETRIES,
+) -> tuple[bool, str, int]:
     ensure_parent(target)
     curl = shutil.which("curl")
     if curl:
+        connect_timeout = max(5, min(20, timeout // 2 or 5))
         proc = subprocess.run(
             [
                 curl,
@@ -262,10 +272,10 @@ def download_file(url: str, target: Path, timeout: int = 120) -> tuple[bool, str
                 "-sS",
                 "--compressed",
                 "--retry",
-                "3",
+                str(max(0, retries)),
                 "--retry-all-errors",
                 "--connect-timeout",
-                "20",
+                str(connect_timeout),
                 "--max-time",
                 str(timeout),
                 "-A",
@@ -606,45 +616,101 @@ def discover_sources(max_links: int = 500) -> dict:
     }
 
 
-def fetch_sources() -> dict:
+def fetch_one_source(spec: SourceSpec, out_dir: Path, timeout: int) -> dict[str, object]:
+    target = out_dir / slugify(spec.group) / f"{slugify(spec.name)}.m3u"
+    ok, detail, size = download_file(spec.url, target, timeout=timeout)
+    entry: dict[str, object] = {
+        "name": spec.name,
+        "group": spec.group,
+        "url": spec.url,
+        "file": str(target),
+        "status": "ok" if ok and size > 0 else "fail",
+        "bytes": size,
+        "detail": detail,
+        "mode": spec.mode,
+    }
+    if ok and target.exists():
+        entry["lines"] = sum(
+            1 for _ in target.open("r", encoding="utf-8", errors="ignore")
+        )
+    else:
+        entry["lines"] = 0
+    return entry
+
+
+def fetch_sources(
+    timeout: int = DEFAULT_FETCH_TIMEOUT,
+    workers: int = DEFAULT_FETCH_WORKERS,
+    progress_every: int = 25,
+    limit: int = DEFAULT_FETCH_LIMIT,
+) -> dict:
     today = today_str()
     out_dir = RAW_DIR / today
     report_dir = REPORTS_DIR / today
     out_dir.mkdir(parents=True, exist_ok=True)
     report_dir.mkdir(parents=True, exist_ok=True)
 
-    manifest: list[dict[str, object]] = []
     specs = load_all_fetch_specs()
-    for spec in specs:
-        target = out_dir / slugify(spec.group) / f"{slugify(spec.name)}.m3u"
-        ok, detail, size = download_file(spec.url, target)
-        entry = {
-            "name": spec.name,
-            "group": spec.group,
-            "url": spec.url,
-            "file": str(target),
-            "status": "ok" if ok and size > 0 else "fail",
-            "bytes": size,
-            "detail": detail,
-            "mode": spec.mode,
-        }
-        if ok and target.exists():
-            entry["lines"] = sum(
-                1 for _ in target.open("r", encoding="utf-8", errors="ignore")
-            )
-        else:
-            entry["lines"] = 0
-        manifest.append(entry)
+    if limit > 0:
+        specs = specs[:limit]
+    manifest: list[dict[str, object] | None] = [None] * len(specs)
+    ok_seen = 0
+    fail_seen = 0
+    total = len(specs)
 
-    (report_dir / "fetch.json").write_text(
-        json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
+    print(
+        f"[fetch] total={total} workers={workers} timeout={timeout}",
+        file=sys.stderr,
+        flush=True,
     )
-    with (report_dir / "fetch.tsv").open("w", encoding="utf-8", newline="") as fh:
+    with cf.ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
+        future_map = {
+            pool.submit(fetch_one_source, spec, out_dir, timeout): (idx, spec)
+            for idx, spec in enumerate(specs)
+        }
+        for checked, fut in enumerate(cf.as_completed(future_map), 1):
+            idx, spec = future_map[fut]
+            try:
+                entry = fut.result()
+            except Exception as exc:
+                entry = {
+                    "name": spec.name,
+                    "group": spec.group,
+                    "url": spec.url,
+                    "file": str(out_dir / slugify(spec.group) / f"{slugify(spec.name)}.m3u"),
+                    "status": "fail",
+                    "bytes": 0,
+                    "detail": f"exception: {exc}",
+                    "mode": spec.mode,
+                    "lines": 0,
+                }
+            manifest[idx] = entry
+            if entry["status"] == "ok":
+                ok_seen += 1
+            else:
+                fail_seen += 1
+            if progress_every > 0 and (
+                checked == 1 or checked % progress_every == 0 or checked == total
+            ):
+                pct = round((checked / max(1, total)) * 100, 2)
+                print(
+                    f"[fetch] {checked}/{total} ({pct}%) ok={ok_seen} fail={fail_seen} last={entry['name']}",
+                    file=sys.stderr,
+                    flush=True,
+                )
+
+    complete_manifest = [item for item in manifest if item is not None]
+
+    report_stem = "fetch" if limit <= 0 else f"fetch-limit-{limit}"
+    (report_dir / f"{report_stem}.json").write_text(
+        json.dumps(complete_manifest, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    with (report_dir / f"{report_stem}.tsv").open("w", encoding="utf-8", newline="") as fh:
         writer = csv.writer(fh, delimiter="\t")
         writer.writerow(
             ["name", "group", "status", "lines", "bytes", "url", "file", "detail"]
         )
-        for item in manifest:
+        for item in complete_manifest:
             writer.writerow(
                 [
                     item["name"],
@@ -660,9 +726,12 @@ def fetch_sources() -> dict:
 
     return {
         "today": today,
-        "total": len(manifest),
-        "ok": sum(1 for m in manifest if m["status"] == "ok"),
-        "fail": sum(1 for m in manifest if m["status"] != "ok"),
+        "total": len(complete_manifest),
+        "ok": sum(1 for m in complete_manifest if m["status"] == "ok"),
+        "fail": sum(1 for m in complete_manifest if m["status"] != "ok"),
+        "workers": workers,
+        "timeout": timeout,
+        "limit": limit,
         "output": str(out_dir),
     }
 
@@ -2225,7 +2294,15 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=lambda args: discover_sources(args.max_links))
 
     p = sub.add_parser("fetch", help="baixa fontes diretas e descobertas")
-    p.set_defaults(func=lambda args: fetch_sources())
+    p.add_argument("--timeout", type=int, default=DEFAULT_FETCH_TIMEOUT)
+    p.add_argument("--workers", type=int, default=DEFAULT_FETCH_WORKERS)
+    p.add_argument("--progress-every", type=int, default=25)
+    p.add_argument("--limit", type=int, default=DEFAULT_FETCH_LIMIT)
+    p.set_defaults(
+        func=lambda args: fetch_sources(
+            args.timeout, args.workers, args.progress_every, args.limit
+        )
+    )
 
     p = sub.add_parser("merge", help="une as listas brutas em um master")
     p.add_argument("--input-dir", default="")

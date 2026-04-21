@@ -10,9 +10,9 @@ usage() {
 IPTV Manager
 
 Uso:
-  iptv-manager.sh update
+  iptv-manager.sh update [--workers N] [--timeout N] [--progress-every N]
   iptv-manager.sh discover [--max-links N]
-  iptv-manager.sh fetch
+  iptv-manager.sh fetch [--workers N] [--timeout N] [--progress-every N] [--limit N]
   iptv-manager.sh merge [--input-dir DIR]
   iptv-manager.sh normalize [--input FILE]
   iptv-manager.sh validate [--input FILE] [--timeout N] [--workers N] [--limit N]
