@@ -1256,142 +1256,246 @@ def render_dashboard(stats: dict | None = None) -> Path:
 <link href="https://fonts.googleapis.com/css2?family=Chivo:wght@400;700;900&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
 :root {{
-  --bg: #f2ede3;
-  --paper: #fffaf1;
-  --ink: #16120f;
-  --muted: #6a5e51;
-  --line: rgba(22, 18, 15, 0.15);
-  --accent: #b44622;
-  --accent-strong: #8d2f11;
-  --warm: #efe0c7;
-  --good: #2f6e42;
-  --bad: #8a2f2f;
-  --shadow: 0 22px 60px rgba(73, 46, 18, 0.12);
+  --bg: oklch(92% 0.027 82);
+  --paper: oklch(98% 0.018 78);
+  --paper-2: oklch(95% 0.026 78);
+  --ink: oklch(18% 0.015 58);
+  --muted: oklch(45% 0.028 64);
+  --line: color-mix(in oklch, var(--ink) 15%, transparent);
+  --line-strong: color-mix(in oklch, var(--ink) 28%, transparent);
+  --accent: oklch(51% 0.128 42);
+  --accent-strong: oklch(39% 0.126 38);
+  --signal: oklch(70% 0.116 82);
+  --olive: oklch(36% 0.055 125);
+  --good: oklch(45% 0.09 145);
+  --bad: oklch(45% 0.12 25);
+  --shadow: 0 28px 80px rgba(71, 51, 27, 0.14);
+  --shadow-tight: 0 12px 30px rgba(71, 51, 27, 0.10);
+  --radius-xl: 30px;
+  --radius-lg: 22px;
+  --radius-md: 14px;
 }}
 * {{ box-sizing: border-box; }}
-html, body {{ margin: 0; min-height: 100%; background:
-  radial-gradient(circle at top left, rgba(180, 70, 34, 0.10), transparent 28%),
-  linear-gradient(180deg, #f6f1e7 0%, #efe7d8 100%);
+html, body {{
+  margin: 0;
+  min-height: 100%;
+  background:
+    radial-gradient(circle at 14% -10%, color-mix(in oklch, var(--accent) 18%, transparent), transparent 30%),
+    radial-gradient(circle at 88% 8%, color-mix(in oklch, var(--signal) 20%, transparent), transparent 28%),
+    linear-gradient(180deg, oklch(96% 0.019 82) 0%, var(--bg) 48%, oklch(89% 0.025 82) 100%);
   color: var(--ink);
   font-family: "IBM Plex Sans", sans-serif;
+  text-rendering: geometricPrecision;
 }}
 body::before {{
   content: "";
   position: fixed;
   inset: 0;
   pointer-events: none;
-  background-image: linear-gradient(rgba(22,18,15,0.035) 1px, transparent 1px), linear-gradient(90deg, rgba(22,18,15,0.035) 1px, transparent 1px);
-  background-size: 24px 24px;
-  mask-image: linear-gradient(180deg, rgba(0,0,0,0.25), transparent 85%);
+  background:
+    linear-gradient(90deg, rgba(22,18,15,0.038) 1px, transparent 1px),
+    linear-gradient(rgba(22,18,15,0.026) 1px, transparent 1px);
+  background-size: 64px 64px, 16px 16px;
+  mask-image: linear-gradient(180deg, rgba(0,0,0,0.38), transparent 78%);
+}}
+body::after {{
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(255,250,241,0.25), transparent);
+  mix-blend-mode: soft-light;
 }}
 a {{ color: inherit; }}
 button, input, select {{ font: inherit; }}
-.shell {{ width: min(1600px, calc(100vw - 32px)); margin: 18px auto 28px; position: relative; }}
+.shell {{
+  width: min(1680px, calc(100vw - clamp(18px, 4vw, 56px)));
+  margin: clamp(18px, 3vw, 38px) auto 42px;
+  position: relative;
+}}
 .hero {{
   border: 1px solid var(--line);
-  background: linear-gradient(135deg, rgba(255,250,241,0.95), rgba(239,224,199,0.92));
+  background:
+    linear-gradient(135deg, rgba(255,250,241,0.98), rgba(245,235,216,0.94) 55%, rgba(229,204,169,0.72)),
+    radial-gradient(circle at 78% 18%, color-mix(in oklch, var(--accent) 18%, transparent), transparent 32%);
   box-shadow: var(--shadow);
-  border-radius: 28px;
-  padding: clamp(18px, 4vw, 34px);
+  border-radius: var(--radius-xl);
+  padding: clamp(22px, 3vw, 38px);
   overflow: hidden;
   position: relative;
+  isolation: isolate;
+  animation: panelIn 520ms cubic-bezier(.16, 1, .3, 1) both;
 }}
 .hero::after {{
   content: "";
   position: absolute;
-  right: -8%;
-  top: -25%;
-  width: 42%;
-  aspect-ratio: 1;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(180,70,34,0.20), transparent 65%);
+  inset: 18px;
+  border: 1px solid rgba(22,18,15,0.055);
+  border-radius: calc(var(--radius-xl) - 8px);
+  pointer-events: none;
+  z-index: -1;
+}}
+.hero::before {{
+  content: "";
+  position: absolute;
+  right: clamp(18px, 4vw, 64px);
+  top: clamp(18px, 4vw, 64px);
+  width: min(34vw, 430px);
+  height: 8px;
+  background: repeating-linear-gradient(90deg, var(--accent) 0 22px, transparent 22px 34px);
+  opacity: .72;
 }}
 .eyebrow {{
-  letter-spacing: 0.16em;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  letter-spacing: 0.18em;
   text-transform: uppercase;
-  font-size: 12px;
+  font-size: 11px;
   color: var(--accent-strong);
-  font-weight: 700;
+  font-weight: 900;
+}}
+.eyebrow::before {{
+  content: "";
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--good);
+  box-shadow: 0 0 0 6px color-mix(in oklch, var(--good) 16%, transparent);
 }}
 .hero-grid {{
   display: grid;
-  grid-template-columns: minmax(0, 1.3fr) minmax(320px, 0.9fr);
-  gap: 22px;
+  grid-template-columns: minmax(0, 1.04fr) minmax(360px, 0.8fr);
+  gap: clamp(24px, 4vw, 58px);
   align-items: end;
 }}
 .hero h1 {{
   font-family: "Chivo", sans-serif;
-  font-size: clamp(40px, 8vw, 88px);
-  line-height: 0.94;
-  margin: 12px 0 14px;
-  max-width: 10ch;
+  font-size: clamp(40px, 5vw, 76px);
+  line-height: 0.92;
+  letter-spacing: -0.065em;
+  margin: clamp(12px, 1.6vw, 18px) 0 14px;
+  max-width: 19ch;
 }}
 .lede {{
-  max-width: 64ch;
+  max-width: 70ch;
   color: var(--muted);
-  line-height: 1.6;
+  line-height: 1.65;
   margin: 0;
+  font-size: clamp(14px, 1.1vw, 16px);
 }}
 .stat-ribbon {{
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  gap: 10px;
+  padding: 10px;
+  border: 1px solid rgba(22,18,15,0.10);
+  border-radius: 26px;
+  background: rgba(255,250,241,0.48);
+  backdrop-filter: blur(10px);
 }}
 .stat {{
-  background: rgba(255,250,241,0.9);
-  border: 1px solid rgba(22,18,15,0.1);
+  min-height: 92px;
+  display: grid;
+  align-content: space-between;
+  background: color-mix(in oklch, var(--paper) 86%, transparent);
+  border: 1px solid rgba(22,18,15,0.09);
   border-radius: 18px;
-  padding: 14px 15px;
+  padding: 16px;
+  position: relative;
+  overflow: hidden;
+}}
+.stat::before {{
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 14px;
+  bottom: 14px;
+  width: 4px;
+  border-radius: 999px;
+  background: var(--accent);
 }}
 .stat b {{
   display: block;
   font-family: "Chivo", sans-serif;
-  font-size: clamp(24px, 4vw, 42px);
-  margin-bottom: 6px;
+  font-size: clamp(26px, 4vw, 48px);
+  letter-spacing: -0.045em;
+  margin-bottom: 4px;
 }}
 .stat span {{
   color: var(--muted);
-  font-size: 13px;
+  font-size: 12px;
+  line-height: 1.35;
 }}
 .meta-line {{
-  margin-top: 18px;
+  margin-top: 16px;
   display: flex;
   flex-wrap: wrap;
-  gap: 10px 16px;
+  gap: 8px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: 12px;
+}}
+.meta-line span {{
+  border: 1px solid rgba(22,18,15,0.08);
+  background: rgba(255,250,241,0.45);
+  border-radius: 999px;
+  padding: 7px 10px;
 }}
 .main-grid {{
   display: grid;
-  grid-template-columns: minmax(300px, 0.82fr) minmax(0, 1.4fr);
-  gap: 18px;
-  margin-top: 18px;
+  grid-template-columns: minmax(330px, 420px) minmax(0, 1fr);
+  gap: clamp(18px, 2.4vw, 30px);
+  margin-top: clamp(18px, 2.8vw, 34px);
+  align-items: start;
 }}
 .panel {{
-  background: rgba(255,250,241,0.94);
+  background: color-mix(in oklch, var(--paper) 91%, transparent);
   border: 1px solid var(--line);
-  border-radius: 24px;
-  padding: 18px;
-  box-shadow: var(--shadow);
+  border-radius: var(--radius-lg);
+  padding: clamp(16px, 1.8vw, 24px);
+  box-shadow: var(--shadow-tight);
+  animation: panelIn 520ms cubic-bezier(.16, 1, .3, 1) both;
 }}
 .panel h2, .panel h3 {{
   font-family: "Chivo", sans-serif;
-  margin: 0 0 10px;
+  margin: 0 0 8px;
+  letter-spacing: -0.035em;
+}}
+.panel h2 {{ font-size: clamp(22px, 2vw, 30px); }}
+.panel h3 {{ font-size: 16px; }}
+.panel > .panel {{
+  background: rgba(255,250,241,0.45);
+  box-shadow: none;
+  border-style: dashed;
 }}
 .stack {{
   display: grid;
-  gap: 18px;
+  gap: clamp(14px, 1.7vw, 22px);
+}}
+aside.panel {{
+  position: sticky;
+  top: 18px;
+  max-height: calc(100vh - 36px);
+  overflow: auto;
 }}
 .controls {{
   display: grid;
-  gap: 10px;
+  gap: 11px;
 }}
 .controls input, .controls select {{
   width: 100%;
   border: 1px solid var(--line);
-  background: rgba(255,255,255,0.8);
-  border-radius: 14px;
-  padding: 12px 14px;
+  background: rgba(255,250,241,0.82);
+  border-radius: 16px;
+  padding: 13px 14px;
+  color: var(--ink);
+  outline: none;
+  transition: border-color 160ms ease, box-shadow 160ms ease, background 160ms ease;
+}}
+.controls input:focus, .controls select:focus {{
+  border-color: var(--accent);
+  box-shadow: 0 0 0 4px color-mix(in oklch, var(--accent) 15%, transparent);
+  background: var(--paper);
 }}
 .profile-strip {{
   display: flex;
@@ -1400,50 +1504,54 @@ button, input, select {{ font: inherit; }}
 }}
 .profile-chip {{
   border: 1px solid var(--line);
-  background: transparent;
+  background: rgba(255,250,241,0.55);
   border-radius: 999px;
-  padding: 8px 12px;
+  padding: 8px 13px;
   cursor: pointer;
-  transition: transform 180ms ease, background 180ms ease, border-color 180ms ease;
+  transition: transform 180ms ease, background 180ms ease, border-color 180ms ease, color 180ms ease;
 }}
 .profile-chip:hover, .profile-chip.active {{
   background: var(--ink);
   color: var(--paper);
   border-color: var(--ink);
-  transform: translateY(-1px);
+  transform: translateY(-2px);
 }}
 .library-head {{
   display: flex;
   justify-content: space-between;
   gap: 12px;
   align-items: end;
-  margin-bottom: 12px;
+  margin-bottom: 14px;
 }}
 .muted {{ color: var(--muted); }}
 .list {{
   display: grid;
-  gap: 10px;
-  max-height: 640px;
+  gap: 8px;
+  max-height: min(52vh, 620px);
   overflow: auto;
-  padding-right: 4px;
+  padding-right: 6px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--accent) transparent;
 }}
 .entry {{
-  border: 1px solid rgba(22,18,15,0.08);
-  border-radius: 18px;
-  padding: 14px;
-  background: rgba(255,255,255,0.72);
+  border: 1px solid rgba(22,18,15,0.075);
+  border-radius: 17px;
+  padding: 13px 14px;
+  background: rgba(255,250,241,0.64);
   cursor: pointer;
-  transition: transform 180ms ease, border-color 180ms ease, background 180ms ease;
+  transition: transform 180ms ease, border-color 180ms ease, background 180ms ease, box-shadow 180ms ease;
 }}
 .entry:hover, .entry.active {{
   transform: translateY(-2px);
-  border-color: rgba(180,70,34,0.55);
-  background: rgba(239,224,199,0.68);
+  border-color: color-mix(in oklch, var(--accent) 55%, transparent);
+  background: color-mix(in oklch, var(--signal) 18%, var(--paper));
+  box-shadow: 0 10px 28px rgba(71,51,27,0.08);
 }}
 .entry strong {{
   display: block;
-  font-size: 15px;
-  line-height: 1.35;
+  font-size: 14px;
+  line-height: 1.32;
+  letter-spacing: -0.01em;
 }}
 .micro {{
   display: flex;
@@ -1451,7 +1559,7 @@ button, input, select {{ font: inherit; }}
   gap: 6px 10px;
   margin-top: 8px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 11px;
 }}
 .badge {{
   display: inline-flex;
@@ -1459,24 +1567,51 @@ button, input, select {{ font: inherit; }}
   gap: 6px;
   border-radius: 999px;
   border: 1px solid rgba(22,18,15,0.08);
-  padding: 4px 9px;
-  background: rgba(255,255,255,0.7);
+  padding: 4px 8px;
+  background: rgba(255,250,241,0.72);
+  white-space: nowrap;
 }}
 .player-shell {{
   display: grid;
   gap: 14px;
+  background:
+    linear-gradient(180deg, color-mix(in oklch, var(--paper) 95%, transparent), color-mix(in oklch, var(--paper-2) 92%, transparent)),
+    radial-gradient(circle at 100% 0%, color-mix(in oklch, var(--accent) 12%, transparent), transparent 30%);
+  position: relative;
+  overflow: hidden;
+}}
+.player-shell::before {{
+  content: "LIVE";
+  position: absolute;
+  right: 24px;
+  top: 22px;
+  font-family: "Chivo", sans-serif;
+  font-size: 11px;
+  letter-spacing: .18em;
+  color: var(--accent-strong);
+  border: 1px solid color-mix(in oklch, var(--accent) 42%, transparent);
+  border-radius: 999px;
+  padding: 6px 9px 5px;
+  background: rgba(255,250,241,.62);
 }}
 .video-wrap {{
-  background: #0f0d0b;
-  border-radius: 22px;
+  background:
+    radial-gradient(circle at 50% 15%, rgba(255,255,255,.08), transparent 34%),
+    #0f0d0b;
+  border-radius: 24px;
   overflow: hidden;
   position: relative;
-  min-height: 280px;
+  height: clamp(320px, 31vw, 520px);
+  min-height: 0;
+  border: 1px solid rgba(22,18,15,0.20);
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,0.08), 0 22px 55px rgba(34,24,14,0.20);
 }}
 video {{
   width: 100%;
-  aspect-ratio: 16 / 9;
+  height: 100%;
   background: #0f0d0b;
+  display: block;
+  object-fit: contain;
 }}
 .video-empty {{
   position: absolute;
@@ -1486,55 +1621,104 @@ video {{
   text-align: center;
   padding: 24px;
   color: rgba(255,250,241,0.78);
+  font-size: clamp(15px, 1.3vw, 19px);
 }}
 .action-row {{
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 9px;
+  align-items: center;
 }}
 .action-row button, .action-row a {{
   text-decoration: none;
   border-radius: 999px;
-  border: 1px solid var(--ink);
+  border: 1px solid var(--line-strong);
   padding: 10px 14px;
   cursor: pointer;
-  background: transparent;
+  background: rgba(255,250,241,0.55);
+  color: var(--ink);
+  transition: transform 160ms ease, background 160ms ease, color 160ms ease, border-color 160ms ease;
 }}
 .action-row .primary {{
   background: var(--ink);
   color: var(--paper);
+  border-color: var(--ink);
+  padding-inline: 18px;
+}}
+.action-row button:hover, .action-row a:hover {{
+  transform: translateY(-2px);
+  border-color: var(--accent);
+}}
+.action-row button:disabled {{
+  cursor: not-allowed;
+  opacity: .42;
+  transform: none;
 }}
 .insight-grid {{
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 18px;
-  margin-top: 18px;
+  gap: clamp(18px, 2.4vw, 30px);
+  margin-top: clamp(18px, 2.8vw, 34px);
 }}
 table {{
   width: 100%;
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: 12px;
 }}
 th, td {{
   text-align: left;
-  padding: 9px 0;
+  padding: 9px 8px 9px 0;
   border-bottom: 1px solid rgba(22,18,15,0.08);
   vertical-align: top;
 }}
-th {{ color: var(--muted); font-weight: 600; }}
+th {{
+  color: var(--muted);
+  font-weight: 700;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  font-size: 10px;
+}}
 .footer-note {{
-  margin-top: 14px;
   color: var(--muted);
   font-size: 12px;
   line-height: 1.5;
+  border-left: 3px solid var(--accent);
+  padding-left: 10px;
+}}
+code {{
+  font-family: "IBM Plex Sans", sans-serif;
+  background: color-mix(in oklch, var(--ink) 7%, transparent);
+  border-radius: 7px;
+  padding: 2px 5px;
+}}
+@keyframes panelIn {{
+  from {{ opacity: 0; transform: translateY(14px); }}
+  to {{ opacity: 1; transform: translateY(0); }}
 }}
 @media (max-width: 1100px) {{
   .hero-grid, .main-grid, .insight-grid {{
     grid-template-columns: 1fr;
   }}
+  aside.panel {{
+    position: relative;
+    top: auto;
+    max-height: none;
+  }}
+  .hero h1 {{ max-width: 14ch; }}
+}}
+@media (max-width: 720px) {{
+  .shell {{ width: min(100% - 22px, 1680px); margin-top: 12px; }}
+  .hero {{ padding: 22px; border-radius: 24px; }}
+  .hero::before {{ display: none; }}
+  .hero h1 {{ font-size: clamp(42px, 15vw, 72px); max-width: 11ch; }}
+  .stat-ribbon {{ grid-template-columns: 1fr 1fr; padding: 6px; }}
+  .stat {{ min-height: 92px; padding: 12px; }}
+  .library-head {{ align-items: start; flex-direction: column; }}
+  .video-wrap {{ min-height: 220px; }}
+  .action-row button, .action-row a {{ flex: 1 1 auto; text-align: center; }}
 }}
 @media (prefers-reduced-motion: reduce) {{
-  *, *::before, *::after {{ transition: none !important; scroll-behavior: auto !important; }}
+  *, *::before, *::after {{ transition: none !important; animation: none !important; scroll-behavior: auto !important; }}
 }}
 </style>
 </head>
@@ -1544,7 +1728,7 @@ th {{ color: var(--muted); font-weight: 600; }}
     <div class="hero-grid">
       <div>
         <div class="eyebrow">Broadcast Control Room</div>
-        <h1>IPTV workspace para operar, depurar e tocar.</h1>
+        <h1>Controle de sinal. Playback imediato.</h1>
         <p class="lede">A biblioteca abaixo usa <strong>{html.escape(library_label)}</strong> como base ativa, cruza os sinais de fetch, validacao e perfis, e entrega uma sala de controle local para busca, triagem e playback rapido.</p>
         <div class="meta-line">
           <span>Workspace: <code>{html.escape(str(ROOT))}</code></span>
@@ -1586,17 +1770,6 @@ th {{ color: var(--muted); font-weight: 600; }}
     </aside>
 
     <section class="stack">
-      <div class="panel">
-        <div class="library-head">
-          <div>
-            <h2>Biblioteca viva</h2>
-            <div id="libraryCount" class="muted"></div>
-          </div>
-          <div class="muted">Base ativa: <code>{html.escape(str(library_path))}</code></div>
-        </div>
-        <div id="entryList" class="list"></div>
-      </div>
-
       <div class="panel player-shell">
         <div>
           <h2 id="playerTitle">Selecione um item da biblioteca</h2>
@@ -1614,6 +1787,17 @@ th {{ color: var(--muted); font-weight: 600; }}
           <button id="copyBtn" type="button">Copy URL</button>
         </div>
         <div id="playerStatus" class="footer-note">Use mpv para playback confiavel. O player do navegador e apenas um fallback e muitos HLS publicos bloqueiam CORS.</div>
+      </div>
+
+      <div class="panel">
+        <div class="library-head">
+          <div>
+            <h2>Biblioteca viva</h2>
+            <div id="libraryCount" class="muted"></div>
+          </div>
+          <div class="muted">Base ativa: <code>{html.escape(str(library_path))}</code></div>
+        </div>
+        <div id="entryList" class="list"></div>
       </div>
     </section>
   </section>
@@ -1665,6 +1849,7 @@ let selectedEntry = null;
 let activeHls = null;
 let backendAvailable = false;
 let mpvFallbackInFlight = false;
+let hlsProxyAvailable = false;
 
 const groups = [...new Set(data.entries.map((entry) => entry.group).filter(Boolean))].sort();
 const sources = [...new Set(data.entries.map((entry) => entry.source).filter(Boolean))].sort();
@@ -1830,6 +2015,10 @@ async function callBackend(path, payload = {{}}, method = "POST") {{
   return data;
 }}
 
+function localHlsUrl(url) {{
+  return hlsProxyAvailable ? `/hls-proxy?url=${{encodeURIComponent(url)}}` : url;
+}}
+
 function playSelected() {{
   if (!selectedEntry) return;
   mpvFallbackInFlight = false;
@@ -1838,7 +2027,7 @@ function playSelected() {{
   const looksHls = /\\.m3u8($|\\?)/i.test(url);
   if (window.Hls && Hls.isSupported() && looksHls) {{
     activeHls = new Hls({{ enableWorker: true, lowLatencyMode: true }});
-    activeHls.loadSource(url);
+    activeHls.loadSource(localHlsUrl(url));
     activeHls.attachMedia(playerEl);
     activeHls.on(Hls.Events.MANIFEST_PARSED, () => playerEl.play().catch(() => null));
     activeHls.on(Hls.Events.ERROR, (_, data) => {{
@@ -1851,7 +2040,9 @@ function playSelected() {{
       }}
       playerStatusEl.textContent = `Browser bloqueou ou falhou no HLS (${{reason}}). Use Play in mpv para contornar CORS.`;
     }});
-    playerStatusEl.textContent = "Tentando playback via HLS.js; se aparecer CORS no console, use Play in mpv.";
+    playerStatusEl.textContent = hlsProxyAvailable
+      ? "Tentando playback via HLS.js com relay local para evitar CORS."
+      : "Tentando playback via HLS.js direto; se aparecer CORS no console, use Play in mpv.";
     return;
   }}
   playerEl.src = url;
@@ -1896,15 +2087,19 @@ async function detectBackend() {{
   try {{
     const data = await callBackend("/api/state", {{}}, "GET");
     backendAvailable = true;
+    hlsProxyAvailable = Boolean(data.hls_proxy);
     mpvBtn.disabled = false;
     stopMpvBtn.disabled = false;
     if (data.mpv?.running && !data.mpv?.idle) {{
       playerStatusEl.textContent = `Control room online. mpv atual: ${{data.mpv.title || data.mpv.path || "ativo"}}`;
     }} else {{
-      playerStatusEl.textContent = "Control room online. Use Play in mpv para evitar bloqueios CORS do navegador.";
+      playerStatusEl.textContent = hlsProxyAvailable
+        ? "Control room online. Browser HLS usa relay local; mpv continua sendo o playback mais confiavel."
+        : "Control room online. Use Play in mpv para evitar bloqueios CORS do navegador.";
     }}
   }} catch {{
     backendAvailable = false;
+    hlsProxyAvailable = false;
     mpvBtn.disabled = true;
     stopMpvBtn.disabled = true;
     playerStatusEl.textContent = "Control room backend indisponivel. Inicie com ./iptv-manager.sh serve; sem isso, so o fallback do navegador fica ativo.";

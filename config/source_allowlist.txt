@@ -3,3 +3,5 @@
 iptv-org.github.io
 github.com
 raw.githubusercontent.com
+telechancho.github.io
+m3u.cl

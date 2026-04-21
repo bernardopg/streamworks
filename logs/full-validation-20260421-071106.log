@@ -1,0 +1,10 @@
+== IPTV full validation ==
+started_at=2026-04-21T07:11:06-03:00
+root=/home/bitter/iptv
+input=/home/bitter/iptv/playlists/current/normalized.m3u
+workers=8
+timeout=12
+progress_every=50
+
+== validate ==
+[validate] 1/12263 (0.01%) valid=0 invalid=1
