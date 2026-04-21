@@ -1,0 +1,37 @@
+{
+  "today": "2026-04-21",
+  "input": "/home/bitter/iptv/playlists/current/normalized.m3u",
+  "output": "/home/bitter/iptv/playlists/current/functional.m3u",
+  "total_checked": 20,
+  "valid": 5,
+  "invalid": 15,
+  "timeout": 12,
+  "workers": 6,
+  "source_ranking": [
+    {
+      "source": "disc-iptv-org-playlists-001",
+      "total": 20,
+      "valid": 5,
+      "invalid": 15,
+      "success_rate": 25.0,
+      "score": 28.5
+    }
+  ],
+  "invalid_samples": [
+    "https://d3b73b34o7cvkq.cloudfront.net/v1/master/3722c60a815c199d9c0ef36c5b73da68a62b09d1/cc-gz2sgqzp076kf/adn.m3u8",
+    "https://amg19223-amg19223c9-amgplt0019.playout.now3.amagi.tv/playlist/amg19223-amg19223c9-amgplt0019/playlist.m3u8",
+    "https://pb-ioe9d0fpkd6pp.akamaized.net/playlist.m3u8",
+    "https://amg02159-kcglobal-amg02159c1-samsung-in-521.playouts.now.amagi.tv/playlist/amg02159-kcglobal-animax-samsungin/playlist.m3u8",
+    "https://d1ujfw1zyymzyd.cloudfront.net/v1/master/3722c60a815c199d9c0ef36c5b73da68a62b09d1/cc-a6fukwkbxmex8/live/fast-channel-animevision-64527ec0/fast-channel-animevision-64527ec0.m3u8",
+    "https://d82pyvmcw2kdc.cloudfront.net/v1/master/3722c60a815c199d9c0ef36c5b73da68a62b09d1/cc-swfivzrzwamaq/live/fast-channel-animevisionclassics-efc8dc6d/fast-channel-animevisionclassics-efc8dc6d.m3u8",
+    "https://d3f088nnrrvkwf.cloudfront.net/v1/amc_anime_x_hidive_1/samsungheadend_us/latest/main/hls/playlist.m3u8",
+    "http://animezonetv.net/hls/stream.m3u8",
+    "https://amg18481-amg18481c1-amgplt0352.playout.now3.amagi.tv/playlist/amg18481-amg18481c1-amgplt0352/playlist.m3u8",
+    "https://cloudvideo.servers10.com:8081/8138/index.m3u8",
+    "https://dvu7aia8rjlfm.cloudfront.net/master.m3u8",
+    "https://amg01596-gongnetworks-gong-ono-vh5f2.amagi.tv/1080p-vtt/index.m3u8",
+    "https://jmp2.uk/plu-6008ddf24ef92b00079d61cf.m3u8",
+    "https://d21vn5eki5qsdi.cloudfront.net/playlist.m3u8",
+    "https://jmp2.uk/plu-65d5fc39a25d5e00082895c4.m3u8"
+  ]
+}

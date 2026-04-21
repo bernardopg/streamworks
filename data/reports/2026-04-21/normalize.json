@@ -2,8 +2,8 @@
   "today": "2026-04-21",
   "input": "/home/bitter/iptv/playlists/current/master.m3u",
   "output": "/home/bitter/iptv/playlists/current/normalized.m3u",
-  "entries_in": 1371,
-  "entries_out": 1371,
+  "entries_in": 12263,
+  "entries_out": 12263,
   "dropped": 0,
-  "unique_urls": 1371
+  "unique_urls": 12263
 }

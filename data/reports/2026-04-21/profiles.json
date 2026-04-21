@@ -14,7 +14,7 @@
       "title": "Iberia Focus",
       "description": "Portugal e Espanha em uma playlist pronta para consumo.",
       "input": "/home/bitter/iptv/playlists/current/normalized.m3u",
-      "entries": 312,
+      "entries": 30,
       "output": "/home/bitter/iptv/playlists/current/profiles/iberia-focus.m3u"
     },
     {
@@ -22,7 +22,7 @@
       "title": "News and Docs",
       "description": "Recorte por palavras-chave para jornalismo e documentarios.",
       "input": "/home/bitter/iptv/playlists/current/normalized.m3u",
-      "entries": 52,
+      "entries": 250,
       "output": "/home/bitter/iptv/playlists/current/profiles/news-and-docs.m3u"
     },
     {

@@ -39,9 +39,12 @@ USER_AGENT = os.environ.get(
 )
 DEFAULT_TIMEOUT = int(os.environ.get("IPTV_TIMEOUT", "12"))
 DEFAULT_WORKERS = int(os.environ.get("IPTV_WORKERS", "6"))
+DEFAULT_VALIDATION_LIMIT = int(os.environ.get("VALIDATION_LIMIT", "0"))
 
 URL_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*://")
-DISCOVERY_RE = re.compile(r"https?://[^\s\"'<>]+?(?:\.m3u8?|\.m3u|\.pls)(?:\?[^\s\"'<>]*)?", re.I)
+DISCOVERY_RE = re.compile(
+    r"https?://[^\s\"'<>]+?(?:\.m3u8?|\.m3u|\.pls)(?:\?[^\s\"'<>]*)?", re.I
+)
 ATTR_RE = re.compile(r'([A-Za-z0-9_-]+)="([^"]*)"')
 HREF_RE = re.compile(r'href=["\']([^"\']+)["\']', re.I)
 BLOCK_PATTERNS = [
@@ -89,7 +92,10 @@ def load_filters() -> list[re.Pattern[str]]:
         except re.error:
             patterns.append(re.compile(re.escape(raw), re.I))
     if not patterns:
-        patterns = [re.compile(r"token=\*\*\*", re.I), re.compile(r"example\.com", re.I)]
+        patterns = [
+            re.compile(r"token=\*\*\*", re.I),
+            re.compile(r"example\.com", re.I),
+        ]
     return patterns
 
 
@@ -154,9 +160,27 @@ def load_specs(path: Path) -> list[SourceSpec]:
 
 def default_seed_specs() -> list[SourceSpec]:
     return [
-        SourceSpec("iptv_org_repo", "https://github.com/iptv-org/iptv", "discovery", "repo principal do ecossistema iptv-org", "crawl"),
-        SourceSpec("iptv_org_playlists", "https://github.com/iptv-org/iptv/blob/master/PLAYLISTS.md", "discovery", "indice oficial de playlists", "crawl"),
-        SourceSpec("iptv_org_index", "https://iptv-org.github.io/iptv/index.m3u", "discovery", "playlist principal publicada", "fetch"),
+        SourceSpec(
+            "iptv_org_repo",
+            "https://github.com/iptv-org/iptv",
+            "discovery",
+            "repo principal do ecossistema iptv-org",
+            "crawl",
+        ),
+        SourceSpec(
+            "iptv_org_playlists",
+            "https://github.com/iptv-org/iptv/blob/master/PLAYLISTS.md",
+            "discovery",
+            "indice oficial de playlists",
+            "crawl",
+        ),
+        SourceSpec(
+            "iptv_org_index",
+            "https://iptv-org.github.io/iptv/index.m3u",
+            "discovery",
+            "playlist principal publicada",
+            "fetch",
+        ),
     ]
 
 
@@ -197,13 +221,29 @@ def http_text(url: str, timeout: int = 45) -> str:
     curl = shutil.which("curl")
     if curl:
         proc = subprocess.run(
-            [curl, "-fsSL", "--compressed", "--retry", "3", "--retry-all-errors", "--connect-timeout", "15", "--max-time", str(timeout), "-A", USER_AGENT, url],
+            [
+                curl,
+                "-fsSL",
+                "--compressed",
+                "--retry",
+                "3",
+                "--retry-all-errors",
+                "--connect-timeout",
+                "15",
+                "--max-time",
+                str(timeout),
+                "-A",
+                USER_AGENT,
+                url,
+            ],
             capture_output=True,
             text=True,
         )
         if proc.returncode == 0:
             return proc.stdout
-        raise RuntimeError((proc.stderr or proc.stdout or f"curl failed for {url}").strip())
+        raise RuntimeError(
+            (proc.stderr or proc.stdout or f"curl failed for {url}").strip()
+        )
 
     req = Request(url, headers={"User-Agent": USER_AGENT})
     with urlopen(req, timeout=timeout) as resp:
@@ -239,8 +279,14 @@ def download_file(url: str, target: Path, timeout: int = 120) -> tuple[bool, str
             text=True,
         )
         if proc.returncode == 0:
-            http_code, size_download, content_type = (proc.stdout.strip().split("\t") + ["", "", ""])[0:3]
-            return True, f"http={http_code or '200'} type={content_type or 'unknown'}", int(size_download or 0)
+            http_code, size_download, content_type = (
+                proc.stdout.strip().split("\t") + ["", "", ""]
+            )[0:3]
+            return (
+                True,
+                f"http={http_code or '200'} type={content_type or 'unknown'}",
+                int(size_download or 0),
+            )
         target.unlink(missing_ok=True)
         return False, (proc.stderr or proc.stdout or "curl failed").strip(), 0
 
@@ -249,7 +295,11 @@ def download_file(url: str, target: Path, timeout: int = 120) -> tuple[bool, str
         with urlopen(req, timeout=timeout) as resp:
             data = resp.read()
             target.write_bytes(data)
-            return True, f"http={getattr(resp, 'status', 200)} type={resp.headers.get_content_type()}", len(data)
+            return (
+                True,
+                f"http={getattr(resp, 'status', 200)} type={resp.headers.get_content_type()}",
+                len(data),
+            )
     except Exception as exc:
         target.unlink(missing_ok=True)
         return False, str(exc), 0
@@ -263,7 +313,9 @@ def parse_extinf(line: str) -> tuple[dict[str, str], str]:
 
 
 def build_display_name(entry: Entry) -> str:
-    title = entry.title.strip() or urlparse(entry.url).path.rsplit("/", 1)[-1] or entry.url
+    title = (
+        entry.title.strip() or urlparse(entry.url).path.rsplit("/", 1)[-1] or entry.url
+    )
     parts = [title]
     group = entry.attrs.get("group-title") or entry.source_group
     if group and group.lower() not in title.lower():
@@ -278,12 +330,14 @@ def build_display_name(entry: Entry) -> str:
 
 
 def escape_attr(value: str) -> str:
-    return value.replace("\\", "\\\\").replace('"', r'\"')
+    return value.replace("\\", "\\\\").replace('"', r"\"")
 
 
 def render_extinf(entry: Entry, rich: bool = False) -> str:
     attrs = dict(entry.attrs)
-    base_title = entry.title.strip() or urlparse(entry.url).path.rsplit("/", 1)[-1] or entry.url
+    base_title = (
+        entry.title.strip() or urlparse(entry.url).path.rsplit("/", 1)[-1] or entry.url
+    )
     display = build_display_name(entry) if rich else base_title
     attrs.setdefault("tvg-name", display)
     attrs.setdefault("group-title", entry.source_group or "sem-grupo")
@@ -292,7 +346,9 @@ def render_extinf(entry: Entry, rich: bool = False) -> str:
     attrs.setdefault("iptv-notes", entry.source_notes[:120])
     if "tvg-id" not in attrs:
         attrs["tvg-id"] = slugify(f"{entry.source}-{base_title}-{entry.source_group}")
-    attr_text = " ".join(f'{k}="{escape_attr(v)}"' for k, v in sorted(attrs.items()) if v)
+    attr_text = " ".join(
+        f'{k}="{escape_attr(v)}"' for k, v in sorted(attrs.items()) if v
+    )
     return f"#EXTINF:-1 {attr_text},{display}".rstrip()
 
 
@@ -310,7 +366,11 @@ def parse_playlist_file(path: Path, source: SourceSpec | None = None) -> list[En
             pending_extinf = line
             pending_meta.append(line)
             continue
-        if line.startswith("#EXTVLCOPT") or line.startswith("#KODIPROP") or line.startswith("#EXTGRP"):
+        if (
+            line.startswith("#EXTVLCOPT")
+            or line.startswith("#KODIPROP")
+            or line.startswith("#EXTGRP")
+        ):
             pending_meta.append(line)
             continue
         if line.startswith("#"):
@@ -321,7 +381,9 @@ def parse_playlist_file(path: Path, source: SourceSpec | None = None) -> list[En
             if not title:
                 title = urlparse(line).path.rsplit("/", 1)[-1] or line
             derived_source = attrs.get("iptv-source") or source.name
-            derived_group = attrs.get("iptv-group") or attrs.get("group-title") or source.group
+            derived_group = (
+                attrs.get("iptv-group") or attrs.get("group-title") or source.group
+            )
             derived_notes = attrs.get("iptv-notes") or source.notes
             entries.append(
                 Entry(
@@ -419,7 +481,14 @@ def iter_playlist_files(root: Path) -> Iterable[Path]:
     yield from sorted(p for p in root.rglob("*.m3u") if p.is_file())
 
 
-def write_playlist(path: Path, entries: list[Entry], title: str, subtitle: str, rich_titles: bool = False, extra_comments: list[str] | None = None) -> None:
+def write_playlist(
+    path: Path,
+    entries: list[Entry],
+    title: str,
+    subtitle: str,
+    rich_titles: bool = False,
+    extra_comments: list[str] | None = None,
+) -> None:
     ensure_parent(path)
     with path.open("w", encoding="utf-8") as fh:
         fh.write("#EXTM3U\n")
@@ -452,12 +521,28 @@ def discover_sources(max_links: int = 500) -> dict:
 
     for seed in load_seed_specs():
         if not host_allowed(urlparse(seed.url).netloc, allowlist):
-            manifest.append({"seed": seed.name, "url": seed.url, "status": "skipped", "detail": "host fora da allowlist", "found": 0})
+            manifest.append(
+                {
+                    "seed": seed.name,
+                    "url": seed.url,
+                    "status": "skipped",
+                    "detail": "host fora da allowlist",
+                    "found": 0,
+                }
+            )
             continue
         try:
             page = http_text(seed.url, timeout=60)
         except Exception as exc:
-            manifest.append({"seed": seed.name, "url": seed.url, "status": "fail", "detail": str(exc), "found": 0})
+            manifest.append(
+                {
+                    "seed": seed.name,
+                    "url": seed.url,
+                    "status": "fail",
+                    "detail": str(exc),
+                    "found": 0,
+                }
+            )
             continue
 
         (out_dir / f"{slugify(seed.name)}.html").write_text(page, encoding="utf-8")
@@ -476,7 +561,9 @@ def discover_sources(max_links: int = 500) -> dict:
         added = 0
         for idx, url in enumerate(sorted(found), 1):
             parsed = urlparse(url)
-            if not parsed.scheme.startswith("http") or not host_allowed(parsed.netloc, allowlist):
+            if not parsed.scheme.startswith("http") or not host_allowed(
+                parsed.netloc, allowlist
+            ):
                 continue
             lowered_url = url.lower()
             if "/xxx.m3u" in lowered_url or "nsfw" in lowered_url:
@@ -492,7 +579,9 @@ def discover_sources(max_links: int = 500) -> dict:
             )
             added += 1
 
-        manifest.append({"seed": seed.name, "url": seed.url, "status": "ok", "found": added})
+        manifest.append(
+            {"seed": seed.name, "url": seed.url, "status": "ok", "found": added}
+        )
 
     discovered_file = out_dir / "discovered_sources.txt"
     with discovered_file.open("w", encoding="utf-8") as fh:
@@ -502,9 +591,18 @@ def discover_sources(max_links: int = 500) -> dict:
 
     latest = DISCOVERY_DIR / "latest"
     latest.mkdir(parents=True, exist_ok=True)
-    (latest / "discovered_sources.txt").write_text(discovered_file.read_text(encoding="utf-8"), encoding="utf-8")
-    (out_dir / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
-    return {"today": today, "seeds": len(load_seed_specs()), "discovered": len(discovered), "output": str(discovered_file)}
+    (latest / "discovered_sources.txt").write_text(
+        discovered_file.read_text(encoding="utf-8"), encoding="utf-8"
+    )
+    (out_dir / "manifest.json").write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    return {
+        "today": today,
+        "seeds": len(load_seed_specs()),
+        "discovered": len(discovered),
+        "output": str(discovered_file),
+    }
 
 
 def fetch_sources() -> dict:
@@ -530,17 +628,34 @@ def fetch_sources() -> dict:
             "mode": spec.mode,
         }
         if ok and target.exists():
-            entry["lines"] = sum(1 for _ in target.open("r", encoding="utf-8", errors="ignore"))
+            entry["lines"] = sum(
+                1 for _ in target.open("r", encoding="utf-8", errors="ignore")
+            )
         else:
             entry["lines"] = 0
         manifest.append(entry)
 
-    (report_dir / "fetch.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+    (report_dir / "fetch.json").write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
     with (report_dir / "fetch.tsv").open("w", encoding="utf-8", newline="") as fh:
         writer = csv.writer(fh, delimiter="\t")
-        writer.writerow(["name", "group", "status", "lines", "bytes", "url", "file", "detail"])
+        writer.writerow(
+            ["name", "group", "status", "lines", "bytes", "url", "file", "detail"]
+        )
         for item in manifest:
-            writer.writerow([item["name"], item["group"], item["status"], item["lines"], item["bytes"], item["url"], item["file"], str(item["detail"]).replace("\t", " ")])
+            writer.writerow(
+                [
+                    item["name"],
+                    item["group"],
+                    item["status"],
+                    item["lines"],
+                    item["bytes"],
+                    item["url"],
+                    item["file"],
+                    str(item["detail"]).replace("\t", " "),
+                ]
+            )
 
     return {
         "today": today,
@@ -563,7 +678,10 @@ def merge_playlists(input_root: Path | None = None) -> dict:
     file_stats: list[dict[str, object]] = []
 
     for file in files:
-        parsed = parse_playlist_file(file, SourceSpec(file.stem, str(file), file.parent.name, "raw download", "fetch"))
+        parsed = parse_playlist_file(
+            file,
+            SourceSpec(file.stem, str(file), file.parent.name, "raw download", "fetch"),
+        )
         kept = 0
         for entry in parsed:
             if entry.url in seen:
@@ -575,12 +693,33 @@ def merge_playlists(input_root: Path | None = None) -> dict:
 
     entries.sort(key=lambda e: (e.source_group, e.source, e.title.lower(), e.url))
     master_current = CURRENT_DIR / "master.m3u"
-    write_playlist(master_current, entries, "IPTV Master", "Lista unificada com metadados preservados", rich_titles=False)
-    write_playlist(out_dir / "master.m3u", entries, "IPTV Master", "Lista unificada com metadados preservados", rich_titles=False, extra_comments=[f"INPUT_ROOT: {input_root}"])
+    write_playlist(
+        master_current,
+        entries,
+        "IPTV Master",
+        "Lista unificada com metadados preservados",
+        rich_titles=False,
+    )
+    write_playlist(
+        out_dir / "master.m3u",
+        entries,
+        "IPTV Master",
+        "Lista unificada com metadados preservados",
+        rich_titles=False,
+        extra_comments=[f"INPUT_ROOT: {input_root}"],
+    )
 
-    report = {"today": today, "files": len(files), "entries": len(entries), "source_files": file_stats, "output": str(master_current)}
+    report = {
+        "today": today,
+        "files": len(files),
+        "entries": len(entries),
+        "source_files": file_stats,
+        "output": str(master_current),
+    }
     (report_dir := REPORTS_DIR / today).mkdir(parents=True, exist_ok=True)
-    (report_dir / "merge.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+    (report_dir / "merge.json").write_text(
+        json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
     with (report_dir / "merged.tsv").open("w", encoding="utf-8", newline="") as fh:
         writer = csv.writer(fh, delimiter="\t")
         writer.writerow(["source_group", "source", "title", "url"])
@@ -596,14 +735,21 @@ def normalize_playlist(input_file: Path | None = None) -> dict:
         raise FileNotFoundError(f"playlist nao encontrada: {input_file}")
 
     patterns = load_filters()
-    entries = parse_playlist_file(input_file, SourceSpec(input_file.stem, str(input_file), "current", "master", "merge"))
+    entries = parse_playlist_file(
+        input_file,
+        SourceSpec(input_file.stem, str(input_file), "current", "master", "merge"),
+    )
     seen: set[str] = set()
     normalized: list[Entry] = []
     dropped = 0
 
     for entry in entries:
-        text = "\n".join([entry.url, entry.title, entry.raw_extinf, entry.source, entry.source_group])
-        if any(p.search(text) for p in patterns) or any(p.search(text) for p in BLOCK_PATTERNS):
+        text = "\n".join(
+            [entry.url, entry.title, entry.raw_extinf, entry.source, entry.source_group]
+        )
+        if any(p.search(text) for p in patterns) or any(
+            p.search(text) for p in BLOCK_PATTERNS
+        ):
             dropped += 1
             continue
         if entry.url in seen:
@@ -612,15 +758,32 @@ def normalize_playlist(input_file: Path | None = None) -> dict:
         seen.add(entry.url)
         entry.attrs.setdefault("group-title", entry.source_group or "sem-grupo")
         entry.attrs.setdefault("tvg-name", entry.title)
-        entry.extra = [m for m in entry.extra if m.startswith("#EXTVLCOPT") or m.startswith("#KODIPROP")]
+        entry.extra = [
+            m
+            for m in entry.extra
+            if m.startswith("#EXTVLCOPT") or m.startswith("#KODIPROP")
+        ]
         normalized.append(entry)
 
     normalized.sort(key=lambda e: (e.source_group, e.source, e.title.lower(), e.url))
     normalized_current = CURRENT_DIR / "normalized.m3u"
     out_dir = NORMALIZED_DIR / today
     out_dir.mkdir(parents=True, exist_ok=True)
-    write_playlist(normalized_current, normalized, "IPTV Normalized", "Lista organizada com nomes ricos e filtros aplicados", rich_titles=True)
-    write_playlist(out_dir / "normalized.m3u", normalized, "IPTV Normalized", "Lista organizada com nomes ricos e filtros aplicados", rich_titles=True, extra_comments=[f"INPUT: {input_file}", f"DROPPED: {dropped}"])
+    write_playlist(
+        normalized_current,
+        normalized,
+        "IPTV Normalized",
+        "Lista organizada com nomes ricos e filtros aplicados",
+        rich_titles=True,
+    )
+    write_playlist(
+        out_dir / "normalized.m3u",
+        normalized,
+        "IPTV Normalized",
+        "Lista organizada com nomes ricos e filtros aplicados",
+        rich_titles=True,
+        extra_comments=[f"INPUT: {input_file}", f"DROPPED: {dropped}"],
+    )
 
     report = {
         "today": today,
@@ -631,7 +794,9 @@ def normalize_playlist(input_file: Path | None = None) -> dict:
         "dropped": dropped,
         "unique_urls": len(seen),
     }
-    (REPORTS_DIR / today / "normalize.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+    (REPORTS_DIR / today / "normalize.json").write_text(
+        json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
     return report
 
 
@@ -640,7 +805,21 @@ def validate_stream(url: str, timeout: int, user_agent: str) -> tuple[bool, str]
     if ffmpeg:
         try:
             proc = subprocess.run(
-                [ffmpeg, "-hide_banner", "-loglevel", "error", "-user_agent", user_agent, "-i", url, "-t", "2", "-f", "null", "-"],
+                [
+                    ffmpeg,
+                    "-hide_banner",
+                    "-loglevel",
+                    "error",
+                    "-user_agent",
+                    user_agent,
+                    "-i",
+                    url,
+                    "-t",
+                    "2",
+                    "-f",
+                    "null",
+                    "-",
+                ],
                 capture_output=True,
                 text=True,
                 timeout=timeout,
@@ -654,7 +833,20 @@ def validate_stream(url: str, timeout: int, user_agent: str) -> tuple[bool, str]
     if curl:
         try:
             proc = subprocess.run(
-                [curl, "-L", "-sS", "--max-time", str(timeout), "-A", user_agent, "-o", "/dev/null", "-w", "%{http_code}", url],
+                [
+                    curl,
+                    "-L",
+                    "-sS",
+                    "--max-time",
+                    str(timeout),
+                    "-A",
+                    user_agent,
+                    "-o",
+                    "/dev/null",
+                    "-w",
+                    "%{http_code}",
+                    url,
+                ],
                 capture_output=True,
                 text=True,
                 timeout=timeout + 3,
@@ -667,7 +859,12 @@ def validate_stream(url: str, timeout: int, user_agent: str) -> tuple[bool, str]
     return False, "ffmpeg/curl indisponiveis"
 
 
-def validate_playlist(input_file: Path | None = None, timeout: int = DEFAULT_TIMEOUT, workers: int = DEFAULT_WORKERS, limit: int = 0) -> dict:
+def validate_playlist(
+    input_file: Path | None = None,
+    timeout: int = DEFAULT_TIMEOUT,
+    workers: int = DEFAULT_WORKERS,
+    limit: int = DEFAULT_VALIDATION_LIMIT,
+) -> dict:
     today = today_str()
     input_file = input_file or (CURRENT_DIR / "normalized.m3u")
     if not input_file.exists():
@@ -675,13 +872,21 @@ def validate_playlist(input_file: Path | None = None, timeout: int = DEFAULT_TIM
     if not input_file.exists():
         raise FileNotFoundError(f"playlist nao encontrada: {input_file}")
 
-    entries = parse_playlist_file(input_file, SourceSpec(input_file.stem, str(input_file), "normalized", "validate", "validate"))
+    entries = parse_playlist_file(
+        input_file,
+        SourceSpec(
+            input_file.stem, str(input_file), "normalized", "validate", "validate"
+        ),
+    )
     if limit > 0:
         entries = entries[:limit]
 
     results: list[tuple[Entry, bool, str]] = []
     with cf.ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
-        future_map = {pool.submit(validate_stream, entry.url, timeout, USER_AGENT): entry for entry in entries}
+        future_map = {
+            pool.submit(validate_stream, entry.url, timeout, USER_AGENT): entry
+            for entry in entries
+        }
         for fut in cf.as_completed(future_map):
             entry = future_map[fut]
             try:
@@ -690,7 +895,14 @@ def validate_playlist(input_file: Path | None = None, timeout: int = DEFAULT_TIM
                 ok, detail = False, f"exception: {exc}"
             results.append((entry, ok, detail))
 
-    results.sort(key=lambda item: (item[0].source_group, item[0].source, item[0].title.lower(), item[0].url))
+    results.sort(
+        key=lambda item: (
+            item[0].source_group,
+            item[0].source,
+            item[0].title.lower(),
+            item[0].url,
+        )
+    )
     valid = [entry for entry, ok, _ in results if ok]
     invalid = [entry for entry, ok, _ in results if not ok]
 
@@ -710,28 +922,56 @@ def validate_playlist(input_file: Path | None = None, timeout: int = DEFAULT_TIM
 
     ranked_valid = sorted(
         valid,
-        key=lambda e: (-source_score.get(e.source, 0.0), e.source_group, e.source, e.title.lower(), e.url),
+        key=lambda e: (
+            -source_score.get(e.source, 0.0),
+            e.source_group,
+            e.source,
+            e.title.lower(),
+            e.url,
+        ),
     )
 
     validated_current = CURRENT_DIR / "functional.m3u"
     out_dir = VALIDATED_DIR / today
     out_dir.mkdir(parents=True, exist_ok=True)
-    write_playlist(validated_current, ranked_valid, "IPTV Functional", "Playlist validada, enriquecida e ranqueada", rich_titles=True)
-    write_playlist(out_dir / "functional.m3u", ranked_valid, "IPTV Functional", "Playlist validada, enriquecida e ranqueada", rich_titles=True, extra_comments=[f"INPUT: {input_file}", f"TIMEOUT: {timeout}", f"WORKERS: {workers}"])
+    write_playlist(
+        validated_current,
+        ranked_valid,
+        "IPTV Functional",
+        "Playlist validada, enriquecida e ranqueada",
+        rich_titles=True,
+    )
+    write_playlist(
+        out_dir / "functional.m3u",
+        ranked_valid,
+        "IPTV Functional",
+        "Playlist validada, enriquecida e ranqueada",
+        rich_titles=True,
+        extra_comments=[
+            f"INPUT: {input_file}",
+            f"TIMEOUT: {timeout}",
+            f"WORKERS: {workers}",
+        ],
+    )
 
     ranking_rows = []
-    for source, total in sorted(source_total.items(), key=lambda kv: (-source_ok.get(kv[0], 0) / max(1, kv[1]), -kv[1], kv[0])):
+    for source, total in sorted(
+        source_total.items(),
+        key=lambda kv: (-source_ok.get(kv[0], 0) / max(1, kv[1]), -kv[1], kv[0]),
+    ):
         valid_count = source_ok.get(source, 0)
         failure_count = total - valid_count
         success = round((valid_count / total) * 100, 2) if total else 0.0
-        ranking_rows.append({
-            "source": source,
-            "total": total,
-            "valid": valid_count,
-            "invalid": failure_count,
-            "success_rate": success,
-            "score": source_score.get(source, 0.0),
-        })
+        ranking_rows.append(
+            {
+                "source": source,
+                "total": total,
+                "valid": valid_count,
+                "invalid": failure_count,
+                "success_rate": success,
+                "score": source_score.get(source, 0.0),
+            }
+        )
 
     report = {
         "today": today,
@@ -745,18 +985,41 @@ def validate_playlist(input_file: Path | None = None, timeout: int = DEFAULT_TIM
         "source_ranking": ranking_rows,
         "invalid_samples": [e.url for e in invalid[:50]],
     }
-    (REPORTS_DIR / today / "validation.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
-    with (REPORTS_DIR / today / "ranking.csv").open("w", encoding="utf-8", newline="") as fh:
+    (REPORTS_DIR / today / "validation.json").write_text(
+        json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    with (REPORTS_DIR / today / "ranking.csv").open(
+        "w", encoding="utf-8", newline=""
+    ) as fh:
         writer = csv.writer(fh)
-        writer.writerow(["source", "total", "valid", "invalid", "success_rate", "score"])
+        writer.writerow(
+            ["source", "total", "valid", "invalid", "success_rate", "score"]
+        )
         for row in ranking_rows:
-            writer.writerow([row["source"], row["total"], row["valid"], row["invalid"], row["success_rate"], row["score"]])
+            writer.writerow(
+                [
+                    row["source"],
+                    row["total"],
+                    row["valid"],
+                    row["invalid"],
+                    row["success_rate"],
+                    row["score"],
+                ]
+            )
     return report
 
 
 def resolve_profile_input(profile: dict[str, Any]) -> Path:
     if profile.get("prefer_validated") and (CURRENT_DIR / "functional.m3u").exists():
-        return CURRENT_DIR / "functional.m3u"
+        validation_path = REPORTS_DIR / today_str() / "validation.json"
+        normalize_path = REPORTS_DIR / today_str() / "normalize.json"
+        if validation_path.exists() and normalize_path.exists():
+            validation = json.loads(validation_path.read_text(encoding="utf-8"))
+            normalize = json.loads(normalize_path.read_text(encoding="utf-8"))
+            if validation.get("total_checked", 0) >= normalize.get("entries_out", 0):
+                return CURRENT_DIR / "functional.m3u"
+        elif not (CURRENT_DIR / "normalized.m3u").exists():
+            return CURRENT_DIR / "functional.m3u"
     if (CURRENT_DIR / "normalized.m3u").exists():
         return CURRENT_DIR / "normalized.m3u"
     return CURRENT_DIR / "master.m3u"
@@ -785,23 +1048,39 @@ def build_profiles() -> dict:
             )
             continue
 
-        entries = parse_playlist_file(input_file, SourceSpec(input_file.stem, str(input_file), "profile", slug, "profile"))
+        entries = parse_playlist_file(
+            input_file,
+            SourceSpec(input_file.stem, str(input_file), "profile", slug, "profile"),
+        )
         matched = []
         for entry in entries:
             if not profile_matches(entry, profile):
                 continue
-            entry.extra = [item for item in entry.extra if item.startswith("#EXTVLCOPT") or item.startswith("#KODIPROP")]
+            entry.extra = [
+                item
+                for item in entry.extra
+                if item.startswith("#EXTVLCOPT") or item.startswith("#KODIPROP")
+            ]
             matched.append(entry)
         max_entries = int(profile.get("max_entries", 0) or 0)
         if max_entries > 0:
             matched = matched[:max_entries]
 
         title = str(profile.get("title", slug))
-        description = str(profile.get("description", "Playlist personalizada gerada pelo workspace"))
+        description = str(
+            profile.get("description", "Playlist personalizada gerada pelo workspace")
+        )
         current_path = PROFILE_CURRENT_DIR / f"{slug}.m3u"
         archive_path = out_dir / f"{slug}.m3u"
         write_playlist(current_path, matched, title, description, rich_titles=True)
-        write_playlist(archive_path, matched, title, description, rich_titles=True, extra_comments=[f"PROFILE: {slug}", f"INPUT: {input_file}"])
+        write_playlist(
+            archive_path,
+            matched,
+            title,
+            description,
+            rich_titles=True,
+            extra_comments=[f"PROFILE: {slug}", f"INPUT: {input_file}"],
+        )
         manifest.append(
             {
                 "slug": slug,
@@ -820,7 +1099,9 @@ def build_profiles() -> dict:
         "count": len(manifest),
     }
     (REPORTS_DIR / today).mkdir(parents=True, exist_ok=True)
-    (REPORTS_DIR / today / "profiles.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+    (REPORTS_DIR / today / "profiles.json").write_text(
+        json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
     return report
 
 
@@ -833,7 +1114,9 @@ def build_stats() -> dict:
     profiles_path = REPORTS_DIR / today / "profiles.json"
 
     def load_json(path: Path, default):
-        return json.loads(path.read_text(encoding="utf-8")) if path.exists() else default
+        return (
+            json.loads(path.read_text(encoding="utf-8")) if path.exists() else default
+        )
 
     stats = {
         "today": today,
@@ -845,7 +1128,11 @@ def build_stats() -> dict:
     }
     stats["metrics"] = {
         "sources_total": len(load_all_fetch_specs()),
-        "raw_files": len(list((RAW_DIR / today).rglob("*.m3u"))) if (RAW_DIR / today).exists() else 0,
+        "raw_files": (
+            len(list((RAW_DIR / today).rglob("*.m3u")))
+            if (RAW_DIR / today).exists()
+            else 0
+        ),
         "merged_entries": stats["merge"].get("entries", 0),
         "normalized_entries": stats["normalize"].get("entries_out", 0),
         "validated_entries": stats["validation"].get("valid", 0),
@@ -855,7 +1142,9 @@ def build_stats() -> dict:
     return stats
 
 
-def search_entries(query: str, input_file: Path | None = None, limit: int = 50) -> list[dict[str, str]]:
+def search_entries(
+    query: str, input_file: Path | None = None, limit: int = 50
+) -> list[dict[str, str]]:
     input_file = input_file or (CURRENT_DIR / "normalized.m3u")
     if not input_file.exists():
         input_file = CURRENT_DIR / "master.m3u"
@@ -863,16 +1152,30 @@ def search_entries(query: str, input_file: Path | None = None, limit: int = 50) 
         return []
     q = query.strip().lower()
     matches: list[dict[str, str]] = []
-    for entry in parse_playlist_file(input_file, SourceSpec(input_file.stem, str(input_file), "search", "search", "search")):
-        hay = " \n".join([entry.source, entry.source_group, entry.title, entry.url, entry.source_notes, entry.raw_extinf]).lower()
+    for entry in parse_playlist_file(
+        input_file,
+        SourceSpec(input_file.stem, str(input_file), "search", "search", "search"),
+    ):
+        hay = " \n".join(
+            [
+                entry.source,
+                entry.source_group,
+                entry.title,
+                entry.url,
+                entry.source_notes,
+                entry.raw_extinf,
+            ]
+        ).lower()
         if q in hay:
-            matches.append({
-                "source_group": entry.source_group,
-                "source": entry.source,
-                "title": entry.title,
-                "url": entry.url,
-                "display": build_display_name(entry),
-            })
+            matches.append(
+                {
+                    "source_group": entry.source_group,
+                    "source": entry.source,
+                    "title": entry.title,
+                    "url": entry.url,
+                    "display": build_display_name(entry),
+                }
+            )
         if len(matches) >= limit:
             break
     return matches
@@ -896,12 +1199,29 @@ def render_dashboard(stats: dict | None = None) -> Path:
     if not library_path.exists():
         library_path = CURRENT_DIR / "master.m3u"
         library_label = "master.m3u"
-    entries = parse_playlist_file(library_path, SourceSpec(library_path.stem, str(library_path), "dashboard", "dashboard", "dashboard")) if library_path.exists() else []
+    entries = (
+        parse_playlist_file(
+            library_path,
+            SourceSpec(
+                library_path.stem,
+                str(library_path),
+                "dashboard",
+                "dashboard",
+                "dashboard",
+            ),
+        )
+        if library_path.exists()
+        else []
+    )
 
     payload = {
         "generated_at": now_iso(),
         "workspace": str(ROOT),
-        "library": {"path": str(library_path), "label": library_label, "entries": len(entries)},
+        "library": {
+            "path": str(library_path),
+            "label": library_label,
+            "entries": len(entries),
+        },
         "metrics": metrics,
         "validation": validation,
         "profiles": profiles,
@@ -1608,7 +1928,9 @@ if (data.entries.length) {{
 </html>
 """
     path.write_text(html_text, encoding="utf-8")
-    (DASHBOARD_DIR / "latest.json").write_text(json.dumps(stats, ensure_ascii=False, indent=2), encoding="utf-8")
+    (DASHBOARD_DIR / "latest.json").write_text(
+        json.dumps(stats, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
     return path
 
 
@@ -1645,12 +1967,19 @@ def daily_refresh() -> dict:
     report["dashboard"] = str(render_dashboard(stats))
     report["archive"] = archive_outputs()
     (REPORTS_DIR / today_str()).mkdir(parents=True, exist_ok=True)
-    (REPORTS_DIR / today_str() / "daily.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+    (REPORTS_DIR / today_str() / "daily.json").write_text(
+        json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
     return report
 
 
 def parse_cli_playlist(input_file: Path) -> None:
-    entries = parse_playlist_file(input_file, SourceSpec(input_file.stem, str(input_file), input_file.parent.name, "", "parse"))
+    entries = parse_playlist_file(
+        input_file,
+        SourceSpec(
+            input_file.stem, str(input_file), input_file.parent.name, "", "parse"
+        ),
+    )
     writer = csv.writer(sys.stdout, delimiter="\t")
     writer.writerow(["group", "source", "title", "url"])
     for e in entries:
@@ -1670,18 +1999,37 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("merge", help="une as listas brutas em um master")
     p.add_argument("--input-dir", default="")
-    p.set_defaults(func=lambda args: merge_playlists(Path(args.input_dir).expanduser()) if args.input_dir else merge_playlists())
+    p.set_defaults(
+        func=lambda args: (
+            merge_playlists(Path(args.input_dir).expanduser())
+            if args.input_dir
+            else merge_playlists()
+        )
+    )
 
     p = sub.add_parser("normalize", help="filtra, deduplica e enriquece o master")
     p.add_argument("--input", default="")
-    p.set_defaults(func=lambda args: normalize_playlist(Path(args.input).expanduser()) if args.input else normalize_playlist())
+    p.set_defaults(
+        func=lambda args: (
+            normalize_playlist(Path(args.input).expanduser())
+            if args.input
+            else normalize_playlist()
+        )
+    )
 
     p = sub.add_parser("validate", help="valida streams e gera a playlist funcional")
     p.add_argument("--input", default="")
     p.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT)
     p.add_argument("--workers", type=int, default=DEFAULT_WORKERS)
-    p.add_argument("--limit", type=int, default=0)
-    p.set_defaults(func=lambda args: validate_playlist(Path(args.input).expanduser() if args.input else None, args.timeout, args.workers, args.limit))
+    p.add_argument("--limit", type=int, default=DEFAULT_VALIDATION_LIMIT)
+    p.set_defaults(
+        func=lambda args: validate_playlist(
+            Path(args.input).expanduser() if args.input else None,
+            args.timeout,
+            args.workers,
+            args.limit,
+        )
+    )
 
     p = sub.add_parser("stats", help="mostra estatísticas em JSON")
     p.set_defaults(func=lambda args: build_stats())
@@ -1692,7 +2040,9 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("daily", help="executa o fluxo completo diário")
     p.set_defaults(func=lambda args: daily_refresh())
 
-    p = sub.add_parser("profiles", help="gera playlists personalizadas a partir do catalogo atual")
+    p = sub.add_parser(
+        "profiles", help="gera playlists personalizadas a partir do catalogo atual"
+    )
     p.set_defaults(func=lambda args: build_profiles())
 
     p = sub.add_parser("archive", help="arquiva a saída atual")
@@ -1702,7 +2052,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--query", required=True)
     p.add_argument("--input", default="")
     p.add_argument("--limit", type=int, default=50)
-    p.set_defaults(func=lambda args: search_entries(args.query, Path(args.input).expanduser() if args.input else None, args.limit))
+    p.set_defaults(
+        func=lambda args: search_entries(
+            args.query,
+            Path(args.input).expanduser() if args.input else None,
+            args.limit,
+        )
+    )
 
     p = sub.add_parser("parse", help="imprime TSV da playlist para uso com fzf")
     p.add_argument("--input", default=str(CURRENT_DIR / "normalized.m3u"))

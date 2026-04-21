@@ -1,7 +1,7 @@
 {
   "today": "2026-04-21",
-  "files": 6,
-  "entries": 1371,
+  "files": 506,
+  "entries": 12263,
   "source_files": [
     {
       "file": "/home/bitter/iptv/data/raw/2026-04-21/america-north/iptv-org-us.m3u",
@@ -24,14 +24,2514 @@
       "kept": 113
     },
     {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-001.m3u",
+      "parsed": 79,
+      "kept": 65
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-002.m3u",
+      "parsed": 18,
+      "kept": 15
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-003.m3u",
+      "parsed": 72,
+      "kept": 64
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-004.m3u",
+      "parsed": 49,
+      "kept": 30
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-005.m3u",
+      "parsed": 66,
+      "kept": 56
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-006.m3u",
+      "parsed": 34,
+      "kept": 27
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-007.m3u",
+      "parsed": 166,
+      "kept": 140
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-008.m3u",
+      "parsed": 129,
+      "kept": 110
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-009.m3u",
+      "parsed": 235,
+      "kept": 196
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-010.m3u",
+      "parsed": 642,
+      "kept": 558
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-011.m3u",
+      "parsed": 52,
+      "kept": 35
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-012.m3u",
+      "parsed": 2399,
+      "kept": 2161
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-013.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-014.m3u",
+      "parsed": 222,
+      "kept": 154
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-015.m3u",
+      "parsed": 179,
+      "kept": 160
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-016.m3u",
+      "parsed": 94,
+      "kept": 76
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-017.m3u",
+      "parsed": 400,
+      "kept": 357
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-018.m3u",
+      "parsed": 638,
+      "kept": 563
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-019.m3u",
+      "parsed": 924,
+      "kept": 807
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-020.m3u",
+      "parsed": 53,
+      "kept": 39
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-021.m3u",
+      "parsed": 38,
+      "kept": 3
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-022.m3u",
+      "parsed": 6,
+      "kept": 3
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-023.m3u",
+      "parsed": 707,
+      "kept": 562
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-024.m3u",
+      "parsed": 20,
+      "kept": 12
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-025.m3u",
+      "parsed": 192,
+      "kept": 160
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-026.m3u",
+      "parsed": 77,
+      "kept": 62
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-027.m3u",
+      "parsed": 319,
+      "kept": 253
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-028.m3u",
+      "parsed": 46,
+      "kept": 28
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-029.m3u",
+      "parsed": 4639,
+      "kept": 4465
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-030.m3u",
+      "parsed": 16,
+      "kept": 13
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-032.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-033.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-034.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-035.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-036.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-037.m3u",
+      "parsed": 2,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-038.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-039.m3u",
+      "parsed": 3,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-040.m3u",
+      "parsed": 2,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-041.m3u",
+      "parsed": 3,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-042.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-043.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-044.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-045.m3u",
+      "parsed": 2,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-046.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-047.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-048.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-049.m3u",
+      "parsed": 2,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-050.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-051.m3u",
+      "parsed": 3,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-052.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-053.m3u",
+      "parsed": 2,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-054.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-055.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-056.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-057.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-058.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-059.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-060.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-061.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-062.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-063.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-064.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-065.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-066.m3u",
+      "parsed": 2,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-067.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-068.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-069.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-070.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-071.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-072.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-073.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-074.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-075.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-076.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-077.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-078.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-079.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-080.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-081.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-082.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-083.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-084.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-085.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-086.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-087.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-088.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-089.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-090.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-091.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-092.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-093.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-094.m3u",
+      "parsed": 3,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-095.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-096.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-097.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-098.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-099.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-100.m3u",
+      "parsed": 7,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-101.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-102.m3u",
+      "parsed": 2,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-103.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-104.m3u",
+      "parsed": 2,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-105.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-106.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-107.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-108.m3u",
+      "parsed": 2,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-109.m3u",
+      "parsed": 4,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-110.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-111.m3u",
+      "parsed": 2,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-112.m3u",
+      "parsed": 2,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-113.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-114.m3u",
+      "parsed": 2,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-115.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-116.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-117.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-118.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-119.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-120.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-121.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-122.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-123.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-124.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-125.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-126.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-127.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-128.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-129.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-130.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-131.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-132.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-133.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-134.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-135.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-136.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-137.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-138.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-139.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-140.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-141.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-142.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-143.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-144.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-145.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-146.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-147.m3u",
+      "parsed": 2,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-148.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-149.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-150.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-151.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-152.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-153.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-154.m3u",
+      "parsed": 2,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-155.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-156.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-157.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-158.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-159.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-160.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-161.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-162.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-163.m3u",
+      "parsed": 2,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-164.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-165.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-166.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-167.m3u",
+      "parsed": 2,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-168.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-169.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-170.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-171.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-172.m3u",
+      "parsed": 3,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-173.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-174.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-175.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-176.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-177.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-178.m3u",
+      "parsed": 3,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-179.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-180.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-181.m3u",
+      "parsed": 2,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-182.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-183.m3u",
+      "parsed": 2,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-184.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-185.m3u",
+      "parsed": 5,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-186.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-187.m3u",
+      "parsed": 2,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-188.m3u",
+      "parsed": 2,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-189.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-190.m3u",
+      "parsed": 3,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-191.m3u",
+      "parsed": 4,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-192.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-193.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-194.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-195.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-196.m3u",
+      "parsed": 2,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-197.m3u",
+      "parsed": 4,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-198.m3u",
+      "parsed": 3,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-199.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-200.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-201.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-202.m3u",
+      "parsed": 2,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-203.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-204.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-205.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-206.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-207.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-208.m3u",
+      "parsed": 2,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-209.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-210.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-211.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-212.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-213.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-214.m3u",
+      "parsed": 2,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-215.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-216.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-217.m3u",
+      "parsed": 2,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-218.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-219.m3u",
+      "parsed": 2,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-220.m3u",
+      "parsed": 2,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-221.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-222.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-223.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-224.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-225.m3u",
+      "parsed": 2,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-226.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-227.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-228.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-229.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-230.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-231.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-232.m3u",
+      "parsed": 2,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-233.m3u",
+      "parsed": 2,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-234.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-235.m3u",
+      "parsed": 3,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-236.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-237.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-238.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-239.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-240.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-241.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-242.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-243.m3u",
+      "parsed": 2,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-244.m3u",
+      "parsed": 2,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-245.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-246.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-247.m3u",
+      "parsed": 2,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-248.m3u",
+      "parsed": 2,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-249.m3u",
+      "parsed": 2,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-250.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-251.m3u",
+      "parsed": 4,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-252.m3u",
+      "parsed": 3,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-253.m3u",
+      "parsed": 5,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-254.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-255.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-256.m3u",
+      "parsed": 5,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-257.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-258.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-259.m3u",
+      "parsed": 3,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-260.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-261.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-262.m3u",
+      "parsed": 2,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-263.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-264.m3u",
+      "parsed": 3,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-265.m3u",
+      "parsed": 2,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-266.m3u",
+      "parsed": 5,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-267.m3u",
+      "parsed": 2,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-268.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-269.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-270.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-271.m3u",
+      "parsed": 3,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-272.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-273.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-274.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-275.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-276.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-277.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-278.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-279.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-280.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-281.m3u",
+      "parsed": 11,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-282.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-283.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-284.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-285.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-286.m3u",
+      "parsed": 2,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-287.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-288.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-289.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-290.m3u",
+      "parsed": 6,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-291.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-292.m3u",
+      "parsed": 3,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-293.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-294.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-295.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-296.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-297.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-298.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-299.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-300.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-301.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-302.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-303.m3u",
+      "parsed": 3,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-304.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-305.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-306.m3u",
+      "parsed": 2,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-307.m3u",
+      "parsed": 2,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-308.m3u",
+      "parsed": 2,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-309.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-310.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-311.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-312.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-313.m3u",
+      "parsed": 2,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-314.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-315.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-316.m3u",
+      "parsed": 4,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-317.m3u",
+      "parsed": 2,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-318.m3u",
+      "parsed": 2,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-319.m3u",
+      "parsed": 3,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-320.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-321.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-322.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-323.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-324.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-325.m3u",
+      "parsed": 3,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-326.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-327.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-328.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-329.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-330.m3u",
+      "parsed": 4,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-331.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-332.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-333.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-334.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-335.m3u",
+      "parsed": 2,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-336.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-337.m3u",
+      "parsed": 2,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-338.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-339.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-340.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-341.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-342.m3u",
+      "parsed": 2,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-343.m3u",
+      "parsed": 3,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-344.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-345.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-346.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-347.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-348.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-349.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-350.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-351.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-352.m3u",
+      "parsed": 3,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-353.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-354.m3u",
+      "parsed": 2,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-355.m3u",
+      "parsed": 3,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-356.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-357.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-358.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-359.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-360.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-361.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-362.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-363.m3u",
+      "parsed": 2,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-364.m3u",
+      "parsed": 10,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-365.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-366.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-367.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-368.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-369.m3u",
+      "parsed": 2,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-370.m3u",
+      "parsed": 2,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-371.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-372.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-373.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-374.m3u",
+      "parsed": 3,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-375.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-376.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-377.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-378.m3u",
+      "parsed": 3,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-379.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-380.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-381.m3u",
+      "parsed": 4,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-382.m3u",
+      "parsed": 2,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-383.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-384.m3u",
+      "parsed": 2,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-385.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-386.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-387.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-388.m3u",
+      "parsed": 3,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-389.m3u",
+      "parsed": 4,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-390.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-391.m3u",
+      "parsed": 3,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-392.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-393.m3u",
+      "parsed": 13,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-394.m3u",
+      "parsed": 3,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-395.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-396.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-397.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-398.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-399.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-400.m3u",
+      "parsed": 5,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-401.m3u",
+      "parsed": 3,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-402.m3u",
+      "parsed": 2,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-403.m3u",
+      "parsed": 3,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-404.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-405.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-406.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-407.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-408.m3u",
+      "parsed": 11,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-409.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-410.m3u",
+      "parsed": 2,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-411.m3u",
+      "parsed": 2,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-412.m3u",
+      "parsed": 3,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-413.m3u",
+      "parsed": 2,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-414.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-415.m3u",
+      "parsed": 2,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-416.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-417.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-418.m3u",
+      "parsed": 3,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-419.m3u",
+      "parsed": 3,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-420.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-421.m3u",
+      "parsed": 2,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-422.m3u",
+      "parsed": 5,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-423.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-424.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-425.m3u",
+      "parsed": 3,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-426.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-427.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-428.m3u",
+      "parsed": 3,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-429.m3u",
+      "parsed": 4,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-430.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-431.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-432.m3u",
+      "parsed": 2,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-433.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-434.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-435.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-436.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-437.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-438.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-439.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-440.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-441.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-442.m3u",
+      "parsed": 3,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-443.m3u",
+      "parsed": 3,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-444.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-445.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-446.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-447.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-448.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-449.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-450.m3u",
+      "parsed": 2,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-451.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-452.m3u",
+      "parsed": 5,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-453.m3u",
+      "parsed": 5,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-454.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-455.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-456.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-457.m3u",
+      "parsed": 3,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-458.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-459.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-460.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-461.m3u",
+      "parsed": 3,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-462.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-463.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-464.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-465.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-466.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-467.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-468.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-469.m3u",
+      "parsed": 2,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-470.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-471.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-472.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-473.m3u",
+      "parsed": 3,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-474.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-475.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-476.m3u",
+      "parsed": 2,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-477.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-478.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-479.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-480.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-481.m3u",
+      "parsed": 2,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-482.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-483.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-484.m3u",
+      "parsed": 2,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-485.m3u",
+      "parsed": 6,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-486.m3u",
+      "parsed": 2,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-487.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-488.m3u",
+      "parsed": 2,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-489.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-490.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-491.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-492.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-493.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-494.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-495.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-496.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-497.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-498.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-499.m3u",
+      "parsed": 3,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-playlists-500.m3u",
+      "parsed": 1,
+      "kept": 0
+    },
+    {
+      "file": "/home/bitter/iptv/data/raw/2026-04-21/discovery/disc-iptv-org-repo-001.m3u",
+      "parsed": 12127,
+      "kept": 0
+    },
+    {
       "file": "/home/bitter/iptv/data/raw/2026-04-21/europe/iptv-org-es.m3u",
       "parsed": 269,
-      "kept": 269
+      "kept": 29
     },
     {
       "file": "/home/bitter/iptv/data/raw/2026-04-21/europe/iptv-org-pt.m3u",
       "parsed": 43,
-      "kept": 43
+      "kept": 1
     }
   ],
   "output": "/home/bitter/iptv/playlists/current/master.m3u"

@@ -1,0 +1,24 @@
+#EXTM3U
+# GENERATED: 2026-04-21T00:43:49-03:00
+# TITLE: IPTV Functional
+# SUBTITLE: Playlist validada, enriquecida e ranqueada
+# INPUT: /home/bitter/iptv/playlists/current/normalized.m3u
+# TIMEOUT: 12
+# WORKERS: 6
+
+# === Animation / disc-iptv-org-playlists-001 ===
+#EXTINF:-1 group-title="Animation" iptv-group="Animation" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-001" tvg-id="EnerGeek.cl@SD" tvg-logo="https://cdn.energeek.cl/logos/EG-Retro-2025_pfp.png" tvg-name="EnerGeek (720p) [Not 24/7]",EnerGeek (720p) [Not 24/7] • Animation • disc-iptv-org-playlists-001
+https://backend.energeek.cl/webtv/egretroweb/index.m3u8?token=ZZDemoIPTVGH
+
+#EXTINF:-1 group-title="Animation" iptv-group="Animation" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-001" tvg-id="EnerGeekFAN.cl@SD" tvg-logo="https://cdn.energeek.cl/logos/EG-Fan-2025_pfp.png" tvg-name="EnerGeek Fan (1080p)",EnerGeek Fan (1080p) • Animation • disc-iptv-org-playlists-001
+https://backend.energeek.cl/webtv/egfanweb/index.m3u8?token=ZZDemoIPTVGH
+
+#EXTINF:-1 group-title="Animation" iptv-group="Animation" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-001" tvg-id="NarutoShippuden.us@LatAm" tvg-logo="https://images.pluto.tv/channels/64c92fea3c3344000869e8a9/colorLogoPNG.png" tvg-name="Naruto Shippuden",Naruto Shippuden • Animation • disc-iptv-org-playlists-001
+https://jmp2.uk/plu-64c92fea3c3344000869e8a9.m3u8
+
+#EXTINF:-1 group-title="Animation" iptv-group="Animation" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-001" tvg-id="Narutoenespanol.us@SD" tvg-logo="https://i.imgur.com/hG8F0RY.png" tvg-name="Naruto",Naruto • Animation • disc-iptv-org-playlists-001
+https://jmp2.uk/plu-5ee92e72fb286e0007285fec.m3u8
+
+#EXTINF:-1 group-title="Animation" iptv-group="Animation" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-001" tvg-id="Naruto.us@Brazil" tvg-logo="https://i.imgur.com/M8X3Kvc.png" tvg-name="Naruto",Naruto • Animation • disc-iptv-org-playlists-001
+https://jmp2.uk/plu-5f6df5a173d7340007c559f7.m3u8
+

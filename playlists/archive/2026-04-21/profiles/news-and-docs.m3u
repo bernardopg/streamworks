@@ -1,181 +1,800 @@
 #EXTM3U
-# GENERATED: 2026-04-21T00:06:28-03:00
+# GENERATED: 2026-04-21T00:44:47-03:00
 # TITLE: News and Docs
 # SUBTITLE: Recorte por palavras-chave para jornalismo e documentarios.
 # PROFILE: news-and-docs
 # INPUT: /home/bitter/iptv/playlists/current/normalized.m3u
 
-# === america-south / iptv-org-ar ===
-#EXTINF:-1 group-title="america-south" iptv-group="america-south" iptv-notes="raw download" iptv-source="iptv-org-ar" tvg-id="247CanaldeNoticias.ar@SD" tvg-name="24/7 Canal de Noticias",24/7 Canal de Noticias • america-south • master • iptv-org-ar
-https://panel.host-live.com:19360/cn247tv/cn247tv.m3u8
+# === Animation;Culture;Entertainment / disc-iptv-org-playlists-001 ===
+#EXTVLCOPT:http-referrer=https://giktv.com
+#EXTINF:-1 group-title="Animation;Culture;Entertainment" http-referrer="https://giktv.com" iptv-group="Animation;Culture;Entertainment" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-001" tvg-id="GikTVMX.mx@SD" tvg-logo="https://i.imgur.com/Gwz78jZ.png" tvg-name="GikTVMX (720p)",GikTVMX (720p) • Animation;Culture;Entertainment • disc-iptv-org-playlists-001
+https://pistream.ddns.net/hls/stream.m3u8
 
-# === europe / iptv-org-es ===
-#EXTINF:-1 group-title="europe" iptv-group="europe" iptv-notes="raw download" iptv-source="iptv-org-es" tvg-id="Actualidad360.es@SD" tvg-name="Actualidad 360 (1080p) [Geo-blocked]",Actualidad 360 (1080p) [Geo-blocked] • europe • master • iptv-org-es
-https://amg01821-lovetv-amg01821c27-lg-es-6726.playouts.now.amagi.tv/playlist/amg01821-lovetvfast-lovenews-lges/playlist.m3u8
+# === Business / disc-iptv-org-playlists-003 ===
+#EXTINF:-1 group-title="Business" iptv-group="Business" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-003" tvg-id="BilyonaryoNewsChannel.ph@SD" tvg-logo="https://i.imgur.com/iTH9Z0j.png" tvg-name="Bilyonaryo News Channel (1080p)",Bilyonaryo News Channel (1080p) • Business • disc-iptv-org-playlists-003
+https://streams.comclark.com/transcode/bilyonaryo/playlist.m3u8
 
-# === america-north / iptv-org-us ===
-#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="BXCulture.us@SD" tvg-name="BX Culture (720p)",BX Culture (720p) • america-north • master • iptv-org-us
-https://reflect-stream-bronxnet.cablecast.tv/live-7/live/stream-3/live.m3u8
+#EXTINF:-1 group-title="Business" iptv-group="Business" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-003" tvg-id="BNNBloomberg.ca@SD" tvg-logo="https://upload.wikimedia.org/wikipedia/commons/thumb/4/45/BNN_Bloomberg.svg/960px-BNN_Bloomberg.svg.png" tvg-name="BNN Bloomberg",BNN Bloomberg • Business • disc-iptv-org-playlists-003
+https://pe-ak-lp01a-9c9media.akamaized.net/live/News1BNNDigi/p/dash/00000001/1bba52dc66e4c68e/manifest.mpd
 
-# === europe / iptv-org-es ===
-#EXTINF:-1 group-title="europe" iptv-group="europe" iptv-notes="raw download" iptv-source="iptv-org-es" tvg-id="CanalSurNoticias.es@SD" tvg-name="Canal Sur Noticias",Canal Sur Noticias • europe • master • iptv-org-es
-https://cdnlive.codev8.net/rtvalive/smil:channel42.smil/playlist.m3u8
+# === Business;Culture;Lifestyle / disc-iptv-org-playlists-003 ===
+#EXTINF:-1 group-title="Business;Culture;Lifestyle" iptv-group="Business;Culture;Lifestyle" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-003" tvg-id="apartTV.lu@SD" tvg-logo="https://i.imgur.com/IBcMIcZ.png" tvg-name="apart TV (1080p)",apart TV (1080p) • Business;Culture;Lifestyle • disc-iptv-org-playlists-003
+https://2-fss-2.streamhoster.com/pl_124/206820-4338160-1/playlist.m3u8
 
-# === america-north / iptv-org-us ===
-#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="CBNNews.us@SD" tvg-name="CBN News Channel (1080p)",CBN News Channel (1080p) • america-north • master • iptv-org-us
-https://fastly.live.brightcove.com/6380396819112/us-east-1/734546207001/eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJob3N0IjoiczFpM3ZpLmVncmVzcy50N2M3emwiLCJhY2NvdW50X2lkIjoiNzM0NTQ2MjA3MDAxIiwiZWhuIjoiZmFzdGx5LmxpdmUuYnJpZ2h0Y292ZS5jb20iLCJpc3MiOiJibGl2ZS1wbGF5YmFjay1zb3VyY2UtYXBpIiwic3ViIjoicGF0aG1hcHRva2VuIiwiYXVkIjpbIjczNDU0NjIwNzAwMSJdLCJqdGkiOiI2MzgwMzk2ODE5MTEyIn0.GDYp4IWtzwPkupEWeeOavnioVknO-Ev3UGlHvM1rE6I/playlist-hls.m3u8
+# === Business;Documentary / disc-iptv-org-playlists-003 ===
+#EXTINF:-1 group-title="Business;Documentary" iptv-group="Business;Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-003" tvg-id="BloombergOriginals.us@Poland" tvg-logo="https://jiotvimages.cdn.jio.com/dare_images/images/Bloomberg_Originals.png" tvg-name="Bloomberg Originals",Bloomberg Originals • Business;Documentary • disc-iptv-org-playlists-003
+https://e96a7526.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/UmFrdXRlblRWLWV1X0Jsb29tYmVyZ09yaWdpbmFsc19ITFM/playlist.m3u8
 
-#EXTVLCOPT:http-referrer=https://www.newslive.com/business/cnbc-live-free.html
-#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="CNBC.us@SD" tvg-name="CNBC (720p)",CNBC (720p) • america-north • master • iptv-org-us
-https://stream.livenewsplay.com:9443/hls/cnbc/cnbcsd.m3u8
+# === Business;News / disc-iptv-org-playlists-003 ===
+#EXTINF:-1 group-title="Business;News" iptv-group="Business;News" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-003" tvg-id="100NEWS.ua@SD" tvg-logo="https://i.imgur.com/bSXKdK5.png" tvg-name="100% News (576p)",100% News (576p) • Business;News • disc-iptv-org-playlists-003
+http://85.238.112.40:8810/hls_sec/239.33.16.32-.m3u8
 
-# === america-south / iptv-org-br ===
-#EXTINF:-1 group-title="america-south" iptv-group="america-south" iptv-notes="raw download" iptv-source="iptv-org-br" tvg-id="CulturaPara.br@SD" tvg-name="Cultura Pará (480p) [Not 24/7]",Cultura Pará (480p) [Not 24/7] • america-south • master • iptv-org-br
-http://www.portalcultura.com.br/playerhtml/funtelpa/tv_funtelpa/playlist.m3u8
+#EXTINF:-1 group-title="Business;News" iptv-group="Business;News" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-003" tvg-id="AsharqNews.sa@SD" tvg-logo="https://i.imgur.com/bqRC3sl.png" tvg-name="Asharq News (1080p)",Asharq News (1080p) • Business;News • disc-iptv-org-playlists-003
+https://live-news.asharq.com/asharq.m3u8
 
-# === america-north / iptv-org-us ===
-#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="DocumentaryPlus.us@US" tvg-name="Documentary+ (1080p)",Documentary+ (1080p) • america-north • master • iptv-org-us
-https://ef79b15c8c7c46c7a9de9d33001dbd07.mediatailor.us-west-2.amazonaws.com/v1/master/ba62fe743df0fe93366eba3a257d792884136c7f/LINEAR-859-DOCUMENTARYPLUS-DOCUMENTARYPLUS/mt/documentaryplus/859/hls/master/playlist.m3u8
+#EXTINF:-1 group-title="Business;News" iptv-group="Business;News" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-003" tvg-id="AsharqRadio.sa@SD" tvg-logo="https://i.imgur.com/M6K8cD3.jpeg" tvg-name="Asharq Radio (1080p)",Asharq Radio (1080p) • Business;News • disc-iptv-org-playlists-003
+https://svs.itworkscdn.net/asharqradiovlive/asharqradiov/playlist.m3u8
 
-#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="DocumentaryPlus.us@International" tvg-name="Documentary+ International (1080p)",Documentary+ International (1080p) • america-north • master • iptv-org-us
-https://1d153317c8db4250b3789601274e2402.mediatailor.us-west-2.amazonaws.com/v1/master/ba62fe743df0fe93366eba3a257d792884136c7f/LINEAR-887-DOCUMENTARYINTERNATIONAL-DOCUMENTARYPLUS/mt/documentaryplus/887/hls/master/playlist.m3u8
+#EXTINF:-1 group-title="Business;News" iptv-group="Business;News" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-003" tvg-id="CNBCUK.uk@SD" tvg-logo="https://upload.wikimedia.org/wikipedia/commons/thumb/b/bc/CNBC_2025.svg/960px-CNBC_2025.svg.png" tvg-name="CNBC UK (1080p) [Geo-blocked]",CNBC UK (1080p) [Geo-blocked] • Business;News • disc-iptv-org-playlists-003
+https://amg01079-nbcuuk-amg01079c2-lg-gb-2030.playouts.now.amagi.tv/playlist.m3u8
 
-#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="FoxNewsChannel.us@SD" tvg-name="Fox News Channel (144p)",Fox News Channel (144p) • america-north • master • iptv-org-us
-http://247preview.foxnews.com/hls/live/2020027/fncv3preview/primary.m3u8
+#EXTVLCOPT:http-user-agent=Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/108.0.0.0 Safari/537.36
+#EXTINF:-1 group-title="Business;News" http-user-agent="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/108.0.0.0 Safari/537.36" iptv-group="Business;News" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-003" tvg-id="BFMBusiness.fr@SD" tvg-logo="https://i.imgur.com/psqIHn4.png" tvg-name="like Gecko) Chrome/108.0.0.0 Safari/537.36\\",like Gecko) Chrome/108.0.0.0 Safari/537.36" iptv-group="Business;News" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-003" tvg-id="BFMBusiness.fr@SD" tvg-logo="https://i.imgur.com/psqIHn4.png" tvg-name="like Gecko) Chrome/108.0.0.0 Safari/537.36\\",like Gecko) Chrome/108.0.0.0 Safari/537.36" iptv-group="Business;News" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-003" tvg-id="BFMBusiness.fr@SD" tvg-logo="https://i.imgur.com/psqIHn4.png" tvg-name="like Gecko) Chrome/108.0.0.0 Safari/537.36\" group-title=\"Business;News\",BFM Business (1080p)",like Gecko) Chrome/108.0.0.0 Safari/537.36" group-title="Business;News",BFM Business (1080p)
+https://ncdn-live-bfm.pfd.sfr.net/shls/LIVE$BFM_BUSINESS/index.m3u8?end=END&start=LIVE
 
-#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="FoxNewsChannel.us@SD" tvg-name="Fox News Channel (480p)",Fox News Channel (480p) • america-north • master • iptv-org-us
-http://41.205.93.154/FOX-NEWS/index.m3u8
+#EXTVLCOPT:http-user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/144.0.0.0 Safari/537.36
+#EXTINF:-1 group-title="Business;News" http-user-agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/144.0.0.0 Safari/537.36" iptv-group="Business;News" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-003" tvg-id="CNBCMongolia.mn@SD" tvg-logo="https://cnbc.mn/_next/image?url=%2F_next%2Fstatic%2Fmedia%2F07.5c42b114.png&w=828&q=75" tvg-name="like Gecko) Chrome/144.0.0.0 Safari/537.36\\",like Gecko) Chrome/144.0.0.0 Safari/537.36" iptv-group="Business;News" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-003" tvg-id="CNBCMongolia.mn@SD" tvg-logo="https://cnbc.mn/_next/image?url=%2F_next%2Fstatic%2Fmedia%2F07.5c42b114.png&w=828&q=75" tvg-name="like Gecko) Chrome/144.0.0.0 Safari/537.36\\",like Gecko) Chrome/144.0.0.0 Safari/537.36" iptv-group="Business;News" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-003" tvg-id="CNBCMongolia.mn@SD" tvg-logo="https://cnbc.mn/_next/image?url=%2F_next%2Fstatic%2Fmedia%2F07.5c42b114.png&w=828&q=75" tvg-name="like Gecko) Chrome/144.0.0.0 Safari/537.36\" group-title=\"Business;News\",CNBC Mongolia (720p)",like Gecko) Chrome/144.0.0.0 Safari/537.36" group-title="Business;News",CNBC Mongolia (720p)
+https://cdn4.skygo.mn/live/disk1/CNBC/HLSv3-FTA/CNBC.m3u8
 
-#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="FoxNewsRadio.us@SD" tvg-name="Fox News Radio (720p)",Fox News Radio (720p) • america-north • master • iptv-org-us
-https://radiovid.foxnews.com/hls/live/661547/RADIOVID/index.m3u8
+# === Classic;News / disc-iptv-org-playlists-004 ===
+#EXTINF:-1 group-title="Classic;News" iptv-group="Classic;News" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-004" tvg-id="ZillarBartaNews.in@HD" tvg-logo="https://jiotvimages.cdn.jio.com/dare_images/images/zillarbarta.png" tvg-name="ZillarBarta News",ZillarBarta News • Classic;News • disc-iptv-org-playlists-004
+https://server.zillarbarta.com/zillarbarta/index.m3u8
 
-#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="HMIPROMZNEWS.us@SD" tvg-name="HMI PROMZ NEWS (720p)",HMI PROMZ NEWS (720p) • america-north • master • iptv-org-us
-https://video1.getstreamhosting.com:1936/8326/8326/playlist.m3u8
+# === Culture / disc-iptv-org-playlists-007 ===
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="13C.cl@SD" tvg-logo="https://i.imgur.com/Zfe2f5j.png" tvg-name="13C (1080p)",13C (1080p) • Culture • disc-iptv-org-playlists-007
+https://origin.dpsgo.com/ssai/event/GI-9cp_bT8KcerLpZwkuhw/master.m3u8
 
-# === america-south / iptv-org-ar ===
-#EXTINF:-1 group-title="america-south" iptv-group="america-south" iptv-notes="raw download" iptv-source="iptv-org-ar" tvg-id="IPNoticias.ar@SD" tvg-name="IP Noticias (480p)",IP Noticias (480p) • america-south • master • iptv-org-ar
-http://201.217.246.42:44310/Live/3fcb6e26785fd8d415571b26dc3cf5d3/local-21_480.m3u8
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="2STV.sn@SD" tvg-logo="https://i.imgur.com/WByVBZf.png" tvg-name="2STV (720p)",2STV (720p) • Culture • disc-iptv-org-playlists-007
+http://69.64.57.208/2stv/playlist.m3u8
 
-# === america-south / iptv-org-br ===
-#EXTINF:-1 group-title="america-south" iptv-group="america-south" iptv-notes="raw download" iptv-source="iptv-org-br" tvg-id="JovemPanNews.br@SD" tvg-name="Jovem Pan News (JP News) (1080p) [Not 24/7]",Jovem Pan News (JP News) (1080p) [Not 24/7] • america-south • master • iptv-org-br
-https://d6yfbj4xxtrod.cloudfront.net/out/v1/7836eb391ec24452b149f3dc6df15bbd/index.m3u8
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="APlus.mx@SD" tvg-logo="https://i.imgur.com/TWk9gfd.png" tvg-name="A+ [Geo-blocked]",A+ [Geo-blocked] • Culture • disc-iptv-org-playlists-007
+https://mdstrm.com/live-stream-playlist/60b56be1000ea50835fa1e63.m3u8
 
-# === america-north / iptv-org-us ===
-#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="KCTV621.us@HD" tvg-name="KCTV-DT1 [Geo-blocked]",KCTV-DT1 [Geo-blocked] • america-north • master • iptv-org-us
-https://cdn-uw2-prod.tsv2.amagi.tv/linear/amg00312-graytelevisioni-kctv5news-vizious/playlist.m3u8
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="APlusIvoire.ci@SD" tvg-logo="https://i.imgur.com/yOW0vyP.png" tvg-name="A+ Ivoire (720p)",A+ Ivoire (720p) • Culture • disc-iptv-org-playlists-007
+http://69.64.57.208/atv/playlist.m3u8
 
-#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="KMOV41.us@HD" tvg-name="KMOV-DT1 [Geo-blocked]",KMOV-DT1 [Geo-blocked] • america-north • master • iptv-org-us
-https://cdn-uw2-prod.tsv2.amagi.tv/linear/amg00312-graytelevisioni-kmovnews4stlouis-vizious/playlist.m3u8
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="KIIOLD104.us@SD" tvg-logo="https://i.imgur.com/Spu4s89.png" tvg-name="AABC TV (480p)",AABC TV (480p) • Culture • disc-iptv-org-playlists-007
+https://streamer1.connectto.com/AABC_WEB_1201/index.m3u8
 
-#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="LiveNOWfromFOX.us@SD" tvg-name="LiveNOW from FOX (720p)",LiveNOW from FOX (720p) • america-north • master • iptv-org-us
-https://fox-foxnewsnow-vizio.amagi.tv/playlist.m3u8
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="AbaiTV.kz@SD" tvg-logo="https://i.imgur.com/Nw2R7Dq.png" tvg-name="Abai TV (720p)",Abai TV (720p) • Culture • disc-iptv-org-playlists-007
+https://abaitv-stream.qazcdn.com/abaitv/abaitv/playlist.m3u8
 
-#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="WMAQTV51.us@HD" tvg-name="NBC 5 Chicago Live News (1080p)",NBC 5 Chicago Live News (1080p) • america-north • master • iptv-org-us
-https://d368vp0qqzvkid.cloudfront.net/11603/88889704/hls/master.m3u8?ads.xumo_channelId=88889704a&ads.xumo_ifaType=&ads.xumo_providerId=3818&ads.xumo_providerName=NBCNCHI
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="AMP2.us@SD" tvg-logo="https://i.imgur.com/nfur3FR.png" tvg-name="Access Media Productions Community Channel (720p)",Access Media Productions Community Channel (720p) • Culture • disc-iptv-org-playlists-007
+https://dlttx48mxf9m3.cloudfront.net/vod_clients/amp/live/ch2/video.m3u8
 
-#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="NBCNewsNOW.us@SD" tvg-name="NBC News NOW (1080p)",NBC News NOW (1080p) • america-north • master • iptv-org-us
-https://d1bl6tskrpq9ze.cloudfront.net/hls/master.m3u8?ads.xumo_channelId=99984003
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="AfroMagicChannel.ci@SD" tvg-logo="https://i.imgur.com/yQzXErU.png" tvg-name="Afro Magic Channel",Afro Magic Channel • Culture • disc-iptv-org-playlists-007
+https://video1.getstreamhosting.com:1936/8306/8306/playlist.m3u8
 
-#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="NBCNewsNOW.us@SD" tvg-name="NBC News NOW (1080p)",NBC News NOW (1080p) • america-north • master • iptv-org-us
-https://livehub-voidnet.onrender.com/cluster/streamcore/us/NBC_REDIS.m3u8
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="AfrocultureTV.ci@SD" tvg-logo="https://i.imgur.com/bjaZ3kO.png" tvg-name="Afroculture TV",Afroculture TV • disc-iptv-org-playlists-007
+https://streamtv.cmediahosthosting.net:3836/live/myafroculturelive.m3u8
 
-#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="News12Bronx.us@SD" tvg-name="News12 Bronx [Geo-blocked]",News12 Bronx [Geo-blocked] • america-north • master • iptv-org-us
-https://mdc.ott.alticeusa.net/live4.ott.optimum.net/live4-uploads/N12XH_A1/index_new.m3u8?omap=https
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="AmaniTV.sn@SD" tvg-logo="https://i.imgur.com/0cY4K7G.png" tvg-name="Amani TV (1080p) [Not 24/7]",Amani TV (1080p) [Not 24/7] • Culture • disc-iptv-org-playlists-007
+https://goccn.cloud/hls/amanitv/index.m3u8
 
-#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="News12Brooklyn.us@SD" tvg-name="News12 Brooklyn [Geo-blocked]",News12 Brooklyn [Geo-blocked] • america-north • master • iptv-org-us
-https://mdc.ott.alticeusa.net/live4.ott.optimum.net/live4-uploads/N12KH_A1/index_new.m3u8?omap=https
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="AsiriTV.pe@SD" tvg-logo="https://i.imgur.com/7bGVFBa.png" tvg-name="AsiriTV (720p) [Not 24/7]",AsiriTV (720p) [Not 24/7] • Culture • disc-iptv-org-playlists-007
+https://video2.lhdserver.es/asiritv/live.m3u8
 
-#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="News12Conneticut.us@SD" tvg-name="News12 Conneticut [Geo-blocked]",News12 Conneticut [Geo-blocked] • america-north • master • iptv-org-us
-https://mdc.ott.alticeusa.net/live4.ott.optimum.net/live4-uploads/N12CH_FFLD_MILF_A1/index_new.m3u8?omap=https
+#EXTVLCOPT:http-user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:97.0) Gecko/20100101 Firefox/97.0
+#EXTINF:-1 group-title="Culture" http-user-agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:97.0) Gecko/20100101 Firefox/97.0" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="ATR.ua@SD" tvg-logo="https://i.imgur.com/lRJAXC7.png" tvg-name="ATR (720p)",ATR (720p) • Culture • disc-iptv-org-playlists-007
+https://atr-live.cdn-01.cosmonova.net.ua/hls/atr_ua_hi/index.m3u8
 
-#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="News12HudsonValley.us@SD" tvg-name="News12 Hudson Valley [Geo-blocked]",News12 Hudson Valley [Geo-blocked] • america-north • master • iptv-org-us
-https://mdc.ott.alticeusa.net/live4.ott.optimum.net/live4-uploads/N12HH_A1/index_new.m3u8?omap=https
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="AuroraArte.it@SD" tvg-logo="https://i.imgur.com/Y1Yq3iV.png" tvg-name="Aurora Arte (480p)",Aurora Arte (480p) • Culture • disc-iptv-org-playlists-007
+https://59d7d6f47d7fc.streamlock.net/auroraarte/auroraarte/playlist.m3u8
 
-#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="News12LongIsland.us@SD" tvg-name="News12 Long Island (1080p) [Geo-blocked]",News12 Long Island (1080p) [Geo-blocked] • america-north • master • iptv-org-us
-https://mdc.ott.alticeusa.net/live4.ott.optimum.net/live4-uploads/N12LH_WEST_A1/index_new.m3u8?omap=https
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="BaliTV.id@SD" tvg-logo="https://i.imgur.com/uH1Szme.png" tvg-name="Bali TV (540p)",Bali TV (540p) • Culture • disc-iptv-org-playlists-007
+https://cdn10jtedge.indihometv.com/atm/DASH/balitv/manifest.mpd
 
-#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="News12NewJersey.us@SD" tvg-name="News12 New Jersey [Geo-blocked]",News12 New Jersey [Geo-blocked] • america-north • master • iptv-org-us
-https://mdc.ott.alticeusa.net/live4.ott.optimum.net/live4-uploads/N12JH_CENT_A1/index_new.m3u8?omap=https
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="Bonairetv.bq@SD" tvg-logo="https://i.ibb.co/rG8pHh9/bonaire-tv-logo-596x150.png" tvg-name="Bonaire.tv (1080p) [Not 24/7]",Bonaire.tv (1080p) [Not 24/7] • Culture • disc-iptv-org-playlists-007
+https://media.streambrothers.com:1936/8506/8506/playlist.m3u8
 
-#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="News12Westchester.us@SD" tvg-name="News12 Westchester [Geo-blocked]",News12 Westchester [Geo-blocked] • america-north • master • iptv-org-us
-https://mdc.ott.alticeusa.net/live4.ott.optimum.net/live4-uploads/N12WH_A1/index_new.m3u8?omap=https
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="CMalayalamTV.ca@SD" tvg-logo="https://i.imgur.com/rpg0bQA.png" tvg-name="C Malayalam TV (1080p)",C Malayalam TV (1080p) • Culture • disc-iptv-org-playlists-007
+https://2-fss-2.streamhoster.com/pl_120/206508-3261972-1/playlist.m3u8
 
-#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="News12PlusConnecticut.us@HD" tvg-name="News12+ Connecticut (1080p) [Geo-blocked]",News12+ Connecticut (1080p) [Geo-blocked] • america-north • master • iptv-org-us
-https://mdc.ott.alticeusa.net/live4.ott.optimum.net/live4-uploads/N12PLUS_H_CT_A1/index_new.m3u8
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="Canal17RTVD.do@HD" tvg-logo="https://i.ibb.co/2YvKhjW4/Quisqueya-17-AZUL.png" tvg-name="Canal 17 RTVD (720p)",Canal 17 RTVD (720p) • Culture • disc-iptv-org-playlists-007
+https://protvradiostream.com:1936/rtvd17/ngrp:rtvd17_all/playlist.m3u8
 
-#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="News12PlusHudsonValley.us@HD" tvg-name="News12+ Hudson Valley (1080p) [Geo-blocked]",News12+ Hudson Valley (1080p) [Geo-blocked] • america-north • master • iptv-org-us
-https://mdc.ott.alticeusa.net/live4.ott.optimum.net/live4-uploads/N12PLUS_H_WC_A1/index_new.m3u8
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="CCTV8.cn@SD" tvg-logo="https://i.imgur.com/GyHaZ8X.png" tvg-name="CCTV-8 (2160p) [Geo-blocked]",CCTV-8 (2160p) [Geo-blocked] • Culture • disc-iptv-org-playlists-007
+http://123.175.209.52:9003/hls/9/index.m3u8
 
-#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="News12PlusLongIsland.us@HD" tvg-name="News12+ Long Island (1080p) [Geo-blocked]",News12+ Long Island (1080p) [Geo-blocked] • america-north • master • iptv-org-us
-https://mdc.ott.alticeusa.net/live4.ott.optimum.net/live4-uploads/N12PLUS_H_LI_A1/index_new.m3u8
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="ChannelS.uk@SD" tvg-logo="https://i.imgur.com/hJxFLvF.png" tvg-name="Channel S (576p)",Channel S (576p) • Culture • disc-iptv-org-playlists-007
+https://app.ncare.live/c3VydmVyX8RpbEU9Mi8xNy8yMDE0GIDU6RgzQ6NTAgdEoaeFzbF92YWxIZTO0U0ezN1IzMyfvcGVMZEJCTEFWeVN3PTOmdFsaWRtaW51aiPhnPTI/chsukoff.stream/playlist.m3u8
 
-#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="News12PlusNewJersey.us@HD" tvg-name="News12+ New Jersey (1080p) [Geo-blocked]",News12+ New Jersey (1080p) [Geo-blocked] • america-north • master • iptv-org-us
-https://mdc.ott.alticeusa.net/live4.ott.optimum.net/live4-uploads/N12PLUS_H_NJ_A1/index_new.m3u8
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="ChiloeRed25.cl@SD" tvg-logo="https://i.imgur.com/3tqrImm.png" tvg-name="Chiloe Red 25",Chiloe Red 25 • Culture • disc-iptv-org-playlists-007
+https://v2.tustreaming.cl/chiloered/index.m3u8
 
-#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="News12PlusNewYork.us@HD" tvg-name="News12+ New York (1080p) [Geo-blocked]",News12+ New York (1080p) [Geo-blocked] • america-north • master • iptv-org-us
-https://mdc.ott.alticeusa.net/live4.ott.optimum.net/live4-uploads/N12PLUS_H_NYC_A1/index_new.m3u8
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="CiracuTV.ec@SD" tvg-logo="https://i.imgur.com/mkf2TJ6.png" tvg-name="Ciracu TV (720p) [Not 24/7]",Ciracu TV (720p) [Not 24/7] • Culture • disc-iptv-org-playlists-007
+https://cloud37.ecuatel.com/ciracutv/live/manifest.m3u8
 
-#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="Newsmax2.us@SD" tvg-name="Newsmax 2 (720p)",Newsmax 2 (720p) • america-north • master • iptv-org-us
-https://nmxlive.akamaized.net/hls/live/529965/Live_1/index.m3u8
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="Condavision.es@SD" tvg-logo="https://i.imgur.com/dlrazec.png" tvg-name="Condavisión (1080p) [Not 24/7]",Condavisión (1080p) [Not 24/7] • Culture • disc-iptv-org-playlists-007
+https://5d8d85cf2c308.streamlock.net:1936/Condavision/endirecto/playlist.m3u8
 
-#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="NewsmaxTV.us@SD" tvg-name="Newsmax TV (720p)",Newsmax TV (720p) • america-north • master • iptv-org-us
-https://nmx1ota.akamaized.net/hls/live/2107010/Live_1/index.m3u8
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="DDBharati.in@SD" tvg-logo="https://i.imgur.com/4tfUIEo.png" tvg-name="DD Bharati (720p)",DD Bharati (720p) • Culture • disc-iptv-org-playlists-007
+http://103.213.31.109:90/DDBharati/playlist.m3u8
 
-#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="NewsNet.us@SD" tvg-name="NewsNet (720p) [Not 24/7]",NewsNet (720p) [Not 24/7] • america-north • master • iptv-org-us
-https://2-fss-2.streamhoster.com/pl_138/amlst:201950-1311088/playlist.m3u8
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="DDPunjabi.in@SD" tvg-logo="https://dtil.tmsimg.com/assets/s142800_ld_h15_aa.png?lock=720x540" tvg-name="DD Punjabi (504p)",DD Punjabi (504p) • Culture • disc-iptv-org-playlists-007
+https://d3qs3d2rkhfqrt.cloudfront.net/out/v1/da821c24a59d4e57960497aeaca8fb33/index.m3u8
 
-#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="Newsy.us@SD" tvg-name="Newsy (1080p)",Newsy (1080p) • america-north • master • iptv-org-us
-https://547f72e6652371c3.mediapackage.us-east-1.amazonaws.com/out/v1/e3e6e29095844c4ba7d887f01e44a5ef/index.m3u8
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="DikhTV.hu@SD" tvg-logo="https://i.imgur.com/aAcORTL.png" tvg-name="Dikh TV (576p)",Dikh TV (576p) • Culture • disc-iptv-org-playlists-007
+http://195.189.60.31:8003/play/a0gq/index.m3u8
 
-# === america-south / iptv-org-br ===
-#EXTINF:-1 group-title="america-south" iptv-group="america-south" iptv-notes="raw download" iptv-source="iptv-org-br" tvg-id="RecordNews.br@SD" tvg-name="Record News",Record News • america-south • master • iptv-org-br
-https://stream.ads.ottera.tv/playlist.m3u8?network_id=2116
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="DR2.dk@SD" tvg-logo="https://i.imgur.com/7bYtukP.png" tvg-name="DR2 (1080p) [Geo-blocked]",DR2 (1080p) [Geo-blocked] • Culture • disc-iptv-org-playlists-007
+https://drlivedr2hls.akamaized.net/hls/live/2113623/drlivedr2/master.m3u8
 
-#EXTINF:-1 group-title="america-south" iptv-group="america-south" iptv-notes="raw download" iptv-source="iptv-org-br" tvg-id="RecordNews.br@SD" tvg-name="Record News (720p)",Record News (720p) • america-south • master • iptv-org-br
-https://rnw-rn.otteravision.com/rnw/rn/rnw_rn.m3u8
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="DukhNivaran.ca@SD" tvg-logo="https://i.imgur.com/Zh60l1x.png" tvg-name="Dukh Nivaran (720p) [Not 24/7]",Dukh Nivaran (720p) [Not 24/7] • Culture • disc-iptv-org-playlists-007
+http://cdn12.henico.net:8080/live/dncal/index.m3u8
 
-#EXTINF:-1 group-title="america-south" iptv-group="america-south" iptv-notes="raw download" iptv-source="iptv-org-br" tvg-id="RecordNews.br@SD" tvg-name="Record News (720p) [Geo-blocked]",Record News (720p) [Geo-blocked] • america-south • master • iptv-org-br
-https://playplusnews-lh.akamaihd.net/i/pp_nws@377849/master.m3u8
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="EawazTV.ca@SD" tvg-logo="https://i.imgur.com/vB4yzen.png" tvg-name="Eawaz TV (720p) [Not 24/7]",Eawaz TV (720p) [Not 24/7] • Culture • disc-iptv-org-playlists-007
+https://streamer12.vdn.dstreamone.net/saazoawaz/saazoawaz/playlist.m3u8
 
-# === europe / iptv-org-pt ===
-#EXTVLCOPT:http-user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:93.0) Gecko/20100101 Firefox/93.0
-#EXTINF:-1 group-title="europe" iptv-group="europe" iptv-notes="raw download" iptv-source="iptv-org-pt" tvg-id="RTPNoticias.pt@SD" tvg-name="RTP Noticias (504p) [Not 24/7]",RTP Noticias (504p) [Not 24/7] • europe • master • iptv-org-pt
-https://streaming-live.rtp.pt/livetvhlsDVR/rtpndvr.smil/playlist.m3u8
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="EBS.us@HD" tvg-logo="https://i.imgur.com/zqbK2IB.png" tvg-name="EBS HD (1080p)",EBS HD (1080p) • Culture • disc-iptv-org-playlists-007
+https://rpn.bozztv.com/ebstv/ebstv/index.m3u8
 
-#EXTVLCOPT:http-user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:93.0) Gecko/20100101 Firefox/93.0
-#EXTINF:-1 group-title="europe" iptv-group="europe" iptv-notes="raw download" iptv-source="iptv-org-pt" tvg-id="RTPNoticias.pt@HD" tvg-name="RTP Noticias (720p) [Not 24/7]",RTP Noticias (720p) [Not 24/7] • europe • master • iptv-org-pt
-https://streaming-live.rtp.pt/livetvhlsDVR/rtpnHDdvr.smil/playlist.m3u8
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="EETTV.ca@SD" tvg-logo="https://i.imgur.com/rntSEDZ.png" tvg-name="EET TV (1080p) [Not 24/7]",EET TV (1080p) [Not 24/7] • Culture • disc-iptv-org-playlists-007
+https://eu.streamjo.com/eetlive/eettv.m3u8
 
-#EXTINF:-1 group-title="europe" iptv-group="europe" iptv-notes="raw download" iptv-source="iptv-org-pt" tvg-id="SICNoticias.pt@SD" tvg-name="SIC Notícias (1080p) [Geo-blocked]",SIC Notícias (1080p) [Geo-blocked] • europe • master • iptv-org-pt
-https://sicnot.live.impresa.pt/sicnot.m3u8
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="ElSonorense.mx@SD" tvg-logo="https://i.imgur.com/aKvPd4g.jpg" tvg-name="El Sonorense (1080p) [Not 24/7]",El Sonorense (1080p) [Not 24/7] • Culture • disc-iptv-org-playlists-007
+https://s5.mexside.net:1936/elsonorense/elsonorense/playlist.m3u8
 
-# === america-south / iptv-org-br ===
-#EXTINF:-1 group-title="america-south" iptv-group="america-south" iptv-notes="raw download" iptv-source="iptv-org-br" tvg-id="TVCultura.br@SD" tvg-name="TV Cultura",TV Cultura • america-south • master • iptv-org-br
-https://player-tvcultura.stream.uol.com.br/live/tvcultura.m3u8
+#EXTVLCOPT:http-referrer=https://fnx.org/
+#EXTINF:-1 group-title="Culture" http-referrer="https://fnx.org/" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="KVCRDT242.us@SD" tvg-logo="https://upload.wikimedia.org/wikipedia/commons/e/e8/FNX_Web_Logo.png" tvg-name="FNX [Geo-blocked]",FNX [Geo-blocked] • Culture • disc-iptv-org-playlists-007
+https://castus-vod-dev.s3.amazonaws.com/vod_clients/kvcr/live/ch1/video.m3u8
 
-#EXTINF:-1 group-title="america-south" iptv-group="america-south" iptv-notes="raw download" iptv-source="iptv-org-br" tvg-id="TVideoNews.br@SD" tvg-name="TVídeoNews (720p) [Not 24/7]",TVídeoNews (720p) [Not 24/7] • america-south • master • iptv-org-br
-https://video01.logicahost.com.br/tvideonews/tvideonews/playlist.m3u8
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="FoxSoul.us@SD" tvg-logo="https://i.imgur.com/YIamDGn.png" tvg-name="Fox Soul (1080p)",Fox Soul (1080p) • Culture • disc-iptv-org-playlists-007
+https://fox-foxsoul-samsungus.amagi.tv/playlist.m3u8
 
-# === america-north / iptv-org-us ===
-#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="W14DKD142.us@SD" tvg-name="W14DK-D 14.2 NEWSNET",W14DK-D 14.2 NEWSNET • america-north • master • iptv-org-us
-https://2-fss-2.streamhoster.com/pl_118/204972-1954106-1/playlist.m3u8
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="GarshomTV.uk@SD" tvg-logo="https://i.imgur.com/KnbwUyb.png" tvg-name="Garshom TV (360p) [Not 24/7]",Garshom TV (360p) [Not 24/7] • Culture • disc-iptv-org-playlists-007
+https://og2qd3aal7an-hls-live.5centscdn.com/garshomtv/d0dbe915091d400bd8ee7f27f0791303.sdp/playlist.m3u8
 
-#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="WBTV641.us@HD" tvg-name="WBTV-DT1 (720p)",WBTV-DT1 (720p) • america-north • master • iptv-org-us
-https://cdn-uw2-prod.tsv2.amagi.tv/linear/amg00312-graytelevisioni-wbtvnews-vizious/playlist.m3u8
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="GTV.si@SD" tvg-logo="https://i.imgur.com/LHChpid.png" tvg-name="GTV (360p) [Not 24/7]",GTV (360p) [Not 24/7] • Culture • disc-iptv-org-playlists-007
+http://91.220.221.60/gtv_hls/gtv_03.m3u8
 
-#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="WKCF22.us@SD" tvg-name="WKCF-DT2",WKCF-DT2 • america-north • master • iptv-org-us
-https://dvrfl03.bozztv.com/hondu-lxnews/index.m3u8
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="GuaymateTV.do@SD" tvg-logo="https://i.imgur.com/PBgQi9a.png" tvg-name="Guaymate TV (720p) [Not 24/7]",Guaymate TV (720p) [Not 24/7] • Culture • disc-iptv-org-playlists-007
+https://live20.bozztv.com/akamaissh101/ssh101/guaymatetv/playlist.m3u8
 
-#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="WOIO431.us@HD" tvg-name="WOIO-DT1 (720p)",WOIO-DT1 (720p) • america-north • master • iptv-org-us
-https://cdn-uw2-prod.tsv2.amagi.tv/linear/amg00312-graytelevisioni-cleveland19newsplus-vizious/playlist.m3u8
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="HamaikaTelebista.es@SD" tvg-logo="https://i.imgur.com/HR3G3Ie.png" tvg-name="Hamaika Telebista (1080p)",Hamaika Telebista (1080p) • Culture • disc-iptv-org-playlists-007
+https://cdn3.wowza.com/1/RERMR282dnU5eE5Z/OHY0dVFs/hls/live/playlist.m3u8
 
-#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="WSBDT1.us@SD" tvg-name="WSB-DT1 (1080p)",WSB-DT1 (1080p) • america-north • master • iptv-org-us
-https://cdn-ue1-prod.tsv2.amagi.tv/linear/amg00327-coxmediagroup-wsbbreakingnews-ono/playlist.m3u8
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="HarPalGeo.pk@SD" tvg-logo="https://i.imgur.com/NX3vvAX.png" tvg-name="HarPal Geo (360p)",HarPal Geo (360p) • Culture • disc-iptv-org-playlists-007
+https://jk3lz82elw79-hls-live.5centscdn.com/harPalGeo/955ad3298db330b5ee880c2c9e6f23a0.sdp/playlist.m3u8
 
-#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="WXIXTV191.us@HD" tvg-name="WXIX-DT1 (720p)",WXIX-DT1 (720p) • america-north • master • iptv-org-us
-https://cdn-uw2-prod.tsv2.amagi.tv/linear/amg00312-graytelevisioni-wxixfox19news-vizious/playlist.m3u8
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="HmongStarTV.us@SD" tvg-logo="https://i.imgur.com/dRsacao.png" tvg-name="Hmong Star TV (720p) [Not 24/7]",Hmong Star TV (720p) [Not 24/7] • Culture • disc-iptv-org-playlists-007
+https://livefta.malimarcdn.com/ftaedge00/hmongstartv.sdp/playlist.m3u8
 
-#EXTVLCOPT:http-referrer=https://zoomnews.info/
-#EXTINF:-1 group-title="america-north" iptv-group="america-north" iptv-notes="raw download" iptv-source="iptv-org-us" tvg-id="ZoomNews.us@SD" tvg-name="Zoom TV Kurdish (720p)",Zoom TV Kurdish (720p) • america-north • master • iptv-org-us
-https://live.zoomnews.info/live/Zoom_playlist.m3u8
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="HmongTVNetwork.us@SD" tvg-logo="https://yt3.googleusercontent.com/aj3kdBQTgfxP-bDnleou4m1ykjPRFexvfTZZuvWlNc75Hn9-NTqXYEdEJ_KOcTSsbKj24K1B9BM=s512-c-k-c0x00ffffff-no-rj" tvg-name="Hmong TV Network (720p)",Hmong TV Network (720p) • Culture • disc-iptv-org-playlists-007
+https://livefta.malimarcdn.com/ftaedge00/cvabroadcasting.stream/playlist.m3u8
+
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="HolvoetTV.cl@SD" tvg-logo="https://i.imgur.com/9JKRO3R.png" tvg-name="Holvoet TV (Copiapó) (720p) [Not 24/7]",Holvoet TV (Copiapó) (720p) [Not 24/7] • Culture • disc-iptv-org-playlists-007
+https://unlimited1-us.dps.live/holvoettv/holvoettv.smil/playlist.m3u8
+
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="HyderTV.ca@SD" tvg-logo="https://i.imgur.com/reHjjRZ.png" tvg-name="Hyder TV (720p)",Hyder TV (720p) • Culture • disc-iptv-org-playlists-007
+https://cdn.live247stream.com/hyder/tv/playlist.m3u8
+
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="ImaiTV.lk@SD" tvg-logo="https://i.imgur.com/9tODclu.png" tvg-name="Imai TV (1080p)",Imai TV (1080p) • Culture • disc-iptv-org-playlists-007
+https://live20.bozztv.com/akamaissh101/ssh101/imaitv/playlist.m3u8
+
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="IndigenousTV.tw@SD" tvg-logo="https://i.imgur.com/vmk4F9u.png" tvg-name="Indigenous TV (720p)",Indigenous TV (720p) • Culture • disc-iptv-org-playlists-007
+http://streamipcf.akamaized.net/live/_definst_/smil:liveabr.smil/playlist.m3u8
+
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="IRIB4.ir@SD" tvg-logo="https://upload.wikimedia.org/wikipedia/commons/thumb/f/fd/IRIB_TV4_logo.svg/960px-IRIB_TV4_logo.svg.png" tvg-name="IRIB4",IRIB4 • Culture • disc-iptv-org-playlists-007
+https://ncdn.telewebion.ir/tv4/live/playlist.m3u8
+
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="JinTV.nl@SD" tvg-logo="https://i.imgur.com/37ajg2j.png" tvg-name="Jin TV",Jin TV • Culture • disc-iptv-org-playlists-007
+https://live.jintv.org/medialive/jintv.m3u8
+
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="JOSTVHD.cg@SD" tvg-logo="https://i.imgur.com/Ai9kpuu.jpeg" tvg-name="JOS TV HD",JOS TV HD • Culture • disc-iptv-org-playlists-007
+https://stream.berosat.live:19360/jos-tv-stream/jos-tv-stream.m3u8
+
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="KalsanTV.uk@SD" tvg-logo="https://i.imgur.com/AqyY1bR.png" tvg-name="Kalsan TV (576p)",Kalsan TV (576p) • Culture • disc-iptv-org-playlists-007
+https://ap02.iqplay.tv:8082/iqb8002/ka1s0n/playlist.m3u8
+
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="KartuliTV.ge@SD" tvg-logo="https://i.imgur.com/k6kCnBZ.jpeg" tvg-name="Kartuli TV (480p)",Kartuli TV (480p) • Culture • disc-iptv-org-playlists-007
+http://dvrfl05.bozztv.com/gin-qartulitv/index.m3u8
+
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="KomalaTV.se@SD" tvg-logo="https://i.imgur.com/D6KBLB8.png" tvg-name="Komala TV",Komala TV • Culture • disc-iptv-org-playlists-007
+https://komhls.wns.live/hls/stream.m3u8
+
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="KTVArabe.kw@SD" tvg-logo="https://i.imgur.com/jg3VAxO.png" tvg-name="KTV Arabe (1080p)",KTV Arabe (1080p) • Culture • disc-iptv-org-playlists-007
+https://kwtktvata.cdn.mangomolo.com/ktva/smil:tktva.stream.smil/chunklist.m3u8
+
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="KulturMD.de@SD" tvg-logo="https://i.imgur.com/io7cJ1Z.png" tvg-name="KulturMD (1080p)",KulturMD (1080p) • Culture • disc-iptv-org-playlists-007
+http://58bd5b7a98e04.streamlock.net/medienasa-live/kulturmd_high/playlist.m3u8
+
+#EXTVLCOPT:http-user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/144.0.0.0 Safari/537.36
+#EXTINF:-1 group-title="Culture" http-user-agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/144.0.0.0 Safari/537.36" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="MalchinTV.mn@SD" tvg-logo="https://i.imgur.com/vCdEBZo.png" tvg-name="like Gecko) Chrome/144.0.0.0 Safari/537.36\\",like Gecko) Chrome/144.0.0.0 Safari/537.36" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="MalchinTV.mn@SD" tvg-logo="https://i.imgur.com/vCdEBZo.png" tvg-name="like Gecko) Chrome/144.0.0.0 Safari/537.36\\",like Gecko) Chrome/144.0.0.0 Safari/537.36" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="MalchinTV.mn@SD" tvg-logo="https://i.imgur.com/vCdEBZo.png" tvg-name="like Gecko) Chrome/144.0.0.0 Safari/537.36\" group-title=\"Culture\",Malchin TV (1080p)",like Gecko) Chrome/144.0.0.0 Safari/537.36" group-title="Culture",Malchin TV (1080p)
+https://cdn4.skygo.mn/live/disk1/Malchin/DASH-FTA/Malchin.mpd
+
+#EXTVLCOPT:http-user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36 Edg/145.0.0.0
+#EXTINF:-1 group-title="Culture" http-user-agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36 Edg/145.0.0.0" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="Nigbati.ng@SD" tvg-logo="https://www.lyngsat.com/logo/tv/nn/nigbati-ng.png" tvg-name="like Gecko) Chrome/145.0.0.0 Safari/537.36 Edg/145.0.0.0\\",like Gecko) Chrome/145.0.0.0 Safari/537.36 Edg/145.0.0.0" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="Nigbati.ng@SD" tvg-logo="https://www.lyngsat.com/logo/tv/nn/nigbati-ng.png" tvg-name="like Gecko) Chrome/145.0.0.0 Safari/537.36 Edg/145.0.0.0\\",like Gecko) Chrome/145.0.0.0 Safari/537.36 Edg/145.0.0.0" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="Nigbati.ng@SD" tvg-logo="https://www.lyngsat.com/logo/tv/nn/nigbati-ng.png" tvg-name="like Gecko) Chrome/145.0.0.0 Safari/537.36 Edg/145.0.0.0\" group-title=\"Culture\",Nigbati TV (1080p)",like Gecko) Chrome/145.0.0.0 Safari/537.36 Edg/145.0.0.0" group-title="Culture",Nigbati TV (1080p)
+https://d3s7x6kmqcnb6b.cloudfront.net/d/distro001a/ELXULYQ68MHDUFJXLJCP/hls3/now,-1m/m.m3u8?ads.vf=DcM9DUpIwqO
+
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="Manavision.ec@SD" tvg-logo="https://i.imgur.com/mZkW342.png" tvg-name="Manavisión (480p)",Manavisión (480p) • Culture • disc-iptv-org-playlists-007
+https://play.once.net.ec/play/Ily2oYdd3E1fi9wK2zORoRovFU9P5xM0g3CNVK2MT0M/.m3u8
+
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="MehranTV.pk@SD" tvg-logo="https://i.imgur.com/ma2bFXk.png" tvg-name="Mehran TV (576p)",Mehran TV (576p) • Culture • disc-iptv-org-playlists-007
+http://103.250.28.74:8000/play/a00m/index.m3u8
+
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="MidpenMediaCenterChannel30.us@SD" tvg-logo="https://i.imgur.com/RPJiolQ.png" tvg-name="Midpen Media Center Arts Issues and Lifestyles Channel 30 (720p)",Midpen Media Center Arts Issues and Lifestyles Channel 30 (720p) • Culture • disc-iptv-org-playlists-007
+https://5c2974786200d.streamlock.net/live-chan30/ngrp:ch30_all/playlist.m3u8
+
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="MidpenMediaCenterChannel75.us@SD" tvg-logo="https://i.imgur.com/RPJiolQ.png" tvg-name="Midpen Media Center Diversity and Culture Channel 75 (720p)",Midpen Media Center Diversity and Culture Channel 75 (720p) • disc-iptv-org-playlists-007
+https://5c2974786200d.streamlock.net/live-chan75/ngrp:ch75_all/playlist.m3u8
+
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="Miras.tm@SD" tvg-logo="https://i.imgur.com/pWbJzr9.png" tvg-name="Miras (406p) [Not 24/7]",Miras (406p) [Not 24/7] • Culture • disc-iptv-org-playlists-007
+https://alpha.tv.online.tm/hls/ch003.m3u8
+
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="MISTelevizija.au@SD" tvg-logo="https://i.imgur.com/qvrNVFg.png" tvg-name="MIS Televizija (720p) [Not 24/7]",MIS Televizija (720p) [Not 24/7] • Culture • disc-iptv-org-playlists-007
+https://5afd52b55ff79.streamlock.net/MISTV/myStream/playlist.m3u8
+
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="MontrealGreekTV.ca@SD" tvg-logo="https://i.imgur.com/Y5YnUit.png" tvg-name="Montreal Greek TV (480p)",Montreal Greek TV (480p) • Culture • disc-iptv-org-playlists-007
+http://live.greektv.ca/hls1/greektv.m3u8
+
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="MRT2.mk@SD" tvg-logo="https://i.imgur.com/YvOrUnN.png" tvg-name="MRT 2 [Geo-blocked]",MRT 2 [Geo-blocked] • Culture • disc-iptv-org-playlists-007
+https://vipottbpkstream.vip.hr/Content/onevip-hls/Live/Channel(MRT_2)/index.m3u8
+
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="MRTVNRC.mm@SD" tvg-logo="https://i.imgur.com/5aLFslk.jpg" tvg-name="MRTV NRC",MRTV NRC • Culture • disc-iptv-org-playlists-007
+https://mrtvott.com/cache/MRTV-NRC-HD/master.m3u8
+
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="MuseumTVFrench.fr@SD" tvg-logo="https://i.imgur.com/WbjURLo.png" tvg-name="Museum TV [Geo-blocked]",Museum TV [Geo-blocked] • Culture • disc-iptv-org-playlists-007
+https://cdn-ue1-prod.tsv2.amagi.tv/linear/amg01492-secomsasmediart-museumtv-eng-samsungit/playlist.m3u8
+
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="NaturalTV.tr@SD" tvg-logo="https://i.imgur.com/rfcJ674.png" tvg-name="Natural TV (720p) [Not 24/7]",Natural TV (720p) [Not 24/7] • Culture • disc-iptv-org-playlists-007
+http://broadcasttr.com:1935/naturaltv/bant1/playlist.m3u8
+
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="NeiMonggolTV2MongolianCultureChannel.cn@SD" tvg-logo="https://i.imgur.com/kpsjahG.png" tvg-name="Nei Monggol TV 2 Mongolian Culture Channel",Nei Monggol TV 2 Mongolian Culture Channel • disc-iptv-org-playlists-007
+http://1.24.190.98:10080/hls/40/index.m3u8
+
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="NTAInternational.ng@SD" tvg-logo="https://i.imgur.com/mN8j8CR.png" tvg-name="NTA International (576p) [Not 24/7]",NTA International (576p) [Not 24/7] • Culture • disc-iptv-org-playlists-007
+https://api.visionip.tv/live/ASHTTP/visiontvuk-entertainment-ntai-hsslive-25f-4x3-MB/playlist.m3u8
+
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="OdishaTV.in@SD" tvg-logo="https://dtil.tmsimg.com/assets/s143639_ld_h15_aa.png?lock=720x540" tvg-name="Odisha TV (720p)",Odisha TV (720p) • Culture • disc-iptv-org-playlists-007
+https://livetv.tarangplus.in/otv-origin/live/playlist.m3u8
+
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="OfoghTV.ir@SD" tvg-logo="https://upload.wikimedia.org/wikipedia/fa/thumb/f/fe/Ofogh_TV_logo.svg/960px-Ofogh_TV_logo.svg.png" tvg-name="Ofogh",Ofogh • Culture • disc-iptv-org-playlists-007
+https://ncdn.telewebion.ir/ofogh/live/playlist.m3u8
+
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="Olelo53.us@SD" tvg-logo="https://i.imgur.com/xDuUrj9.png" tvg-name="Olelo Community Media Channel 53 (720p)",Olelo Community Media Channel 53 (720p) • Culture • disc-iptv-org-playlists-007
+https://cdn3.wowza.com/5/V2Y2VmhqMEFDTUkx/olelo/G0125_011/playlist.m3u8
+
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="OmanTVCultural.om@SD" tvg-logo="https://i.imgur.com/b38wNPK.png" tvg-name="Oman Althakafia (1080p)",Oman Althakafia (1080p) • Culture • disc-iptv-org-playlists-007
+https://partwota.cdn.mgmlcdn.com/omcultural/smil:omcultural.stream.smil/chunklist.m3u8
+
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="OneNationTV.sn@SD" tvg-logo="https://i.imgur.com/RGHbkZU.png" tvg-name="One Nation TV (720p) [Not 24/7]",One Nation TV (720p) [Not 24/7] • Culture • disc-iptv-org-playlists-007
+https://endour.net/hls/One_nationtv/index.m3u8
+
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="ORFIII.at@HD" tvg-logo="https://upload.wikimedia.org/wikipedia/commons/thumb/e/ed/ORF_III_Logo_Monochrom.svg/960px-ORF_III_Logo_Monochrom.svg.png" tvg-name="ORF III HD (720p)",ORF III HD (720p) • Culture • disc-iptv-org-playlists-007
+https://orf3.mdn.ors.at/orf/orf3/qxa/manifest.m3u8
+
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="OrlerTV.it@SD" tvg-logo="https://i.imgur.com/Ia7iULa.png" tvg-name="Orler TV (420p) [Not 24/7]",Orler TV (420p) [Not 24/7] • Culture • disc-iptv-org-playlists-007
+https://w1.mediastreaming.it/orlertv/livestream/playlist.m3u8
+
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="PaciContemporaryChannel.it@SD" tvg-logo="https://i.imgur.com/RtOvD2M.png" tvg-name="Paci Contemporary Channel (720p)",Paci Contemporary Channel (720p) • Culture • disc-iptv-org-playlists-007
+https://5f22d76e220e1.streamlock.net/pacicontemporarychannel/pacicontemporarychannel/playlist.m3u8
+
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="PardesiTV.ca@SD" tvg-logo="https://i.imgur.com/CwAdPpZ.jpg" tvg-name="Pardesi TV (720p)",Pardesi TV (720p) • Culture • disc-iptv-org-playlists-007
+http://stream.pardesitv.online/pardesi/tracks-v1a1/mono.m3u8
+
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="PresumiendoMexico.mx@SD" tvg-logo="https://i.imgur.com/bFG4Rqz.png" tvg-name="Presumiendo México (720p)",Presumiendo México (720p) • Culture • disc-iptv-org-playlists-007
+https://60417ddeaf0d9.streamlock.net/telemetrika/smil:telemetrika.smil/playlist.m3u8
+
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="QausainTV.ng@SD" tvg-logo="https://i.ibb.co/N70QyQ7/Qausain-TV-logo.png" tvg-name="Qausain TV (720p)",Qausain TV (720p) • Culture • disc-iptv-org-playlists-007
+https://acasmedia3.acangroup.org/qausaintv/qausaintv_output/playlist.m3u8
+
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="Radio3.es@SD" tvg-logo="https://upload.wikimedia.org/wikipedia/commons/thumb/1/1b/RNE_Radio_3_2026.svg/500px-RNE_Radio_3_2026.svg.png" tvg-name="Radio 3 (720p)",Radio 3 (720p) • Culture • disc-iptv-org-playlists-007
+https://rtvelivestream.rtve.es/rtvesec/rne/rne3_main.m3u8
+
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="RTB3.bf@SD" tvg-logo="https://i.imgur.com/OFZm8ic.png" tvg-name="RTB 3",RTB 3 • Culture • disc-iptv-org-playlists-007
+https://edge13.vedge.infomaniak.com/livecast/ik:rtb3-1/manifest.m3u8
+
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="Salto2.nl@SD" tvg-logo="https://i.imgur.com/6H3ycdL.png" tvg-name="Salto 2 (720p)",Salto 2 (720p) • Culture • disc-iptv-org-playlists-007
+https://d11lnfpmek70tc.cloudfront.net/nlpo/clr-nlpo/bad78523/index.m3u8
+
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="SaudiThaqafiyaTV.sa@SD" tvg-logo="https://shahid.mbc.net/mediaObject/55f69983-5b4b-47c7-9c25-06ed5ad860a4?height=auto&width=512&croppingPoint=&version=1&type=jpeg" tvg-name="Saudi Thaqafiya TV (1080p)",Saudi Thaqafiya TV (1080p) • Culture • disc-iptv-org-playlists-007
+https://shd-gcp-live.edgenextcdn.net/live/bitmovin-thaqafeyyah/28c0d2a20dbf1dc049ce15d3973f494b/index.m3u8
+
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="StoryChannelTV.ma@SD" tvg-logo="https://i.imgur.com/ZBV6xph.png" tvg-name="StoryChannel TV (720p)",StoryChannel TV (720p) • Culture • disc-iptv-org-playlists-007
+https://136044159.r.cdnsun.net/storychannel.m3u8
+
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="SuspilneKultura.ua@SD" tvg-logo="https://i.imgur.com/hHMJV8e.png" tvg-name="Suspilne. Kultura (1080p) [Geo-blocked]",Suspilne. Kultura (1080p) [Geo-blocked] • Culture • disc-iptv-org-playlists-007
+https://ext.cdn.nashnet.tv/228.0.0.141/index.m3u8
+
+#EXTVLCOPT:http-referrer=https://suyaitv.cl
+#EXTINF:-1 group-title="Culture" http-referrer="https://suyaitv.cl" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="SuyaiTV.cl@SD" tvg-logo="https://suyaitv.cl/wp-content/uploads/2024/10/ico_Suyai_TV_512.png" tvg-name="Suyai TV (1080p)",Suyai TV (1080p) • Culture • disc-iptv-org-playlists-007
+https://signal.suyaitv.cl/live/35/playlist.m3u8?password=9PcdCnFxUe&username=ZZDemoIPTVGH
+
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="TrishulBroadcastingNetwork.sr@SD" tvg-logo="https://i.imgur.com/Fhl1dtY.jpg" tvg-name="TBN TV (720p) [Not 24/7]",TBN TV (720p) [Not 24/7] • Culture • disc-iptv-org-playlists-007
+https://live.suricloud.com/hls/tbntv/index.m3u8
+
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="TeatroTV.it@SD" tvg-logo="https://i.imgur.com/GbyLSc2.png" tvg-name="Teatro TV (720p)",Teatro TV (720p) • Culture • disc-iptv-org-playlists-007
+https://m.iostream.it/hls/teatrotv/teatrotv.m3u8
+
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="TVCuatro42.mx@SD" tvg-logo="https://i.imgur.com/Of044Jx.png" tvg-name="TV Cuatro 4.2 (1080p)",TV Cuatro 4.2 (1080p) • Culture • disc-iptv-org-playlists-007
+https://5f2c1b0d880e5.streamlock.net/tv42/tv42.smil/.m3u8
+
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="TVVita.sk@SD" tvg-logo="https://i.imgur.com/Cx1GLbo.png" tvg-name="TV Vita",TV Vita • Culture • disc-iptv-org-playlists-007
+https://dash3.antik.sk/live/test_vita/playlist.m3u8
+
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="TVRCultural.ro@SD" tvg-logo="https://i.imgur.com/U9i70C9.png" tvg-name="TVR Cultural",TVR Cultural • Culture • disc-iptv-org-playlists-007
+https://tvr-cultural.lg.mncdn.com/tvrcultural/smil:tvrcultural.smil/chunklist_b5160000.m3u8
+
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="UCL.uy@SD" tvg-logo="https://i.imgur.com/BzQphbw.png" tvg-name="UCL (720p)",UCL (720p) • Culture • disc-iptv-org-playlists-007
+https://livedelta.cdn.antel.net.uy/out/u/url_canalu.m3u8
+
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="UCVTV.cl@SD" tvg-logo="https://i.postimg.cc/jjGpZf4T/UCV-Logo.png" tvg-name="UCV TV (720p)",UCV TV (720p) • Culture • disc-iptv-org-playlists-007
+https://unlimited2-cl-isp.dps.live/ucvtv2/ucvtv2.smil/playlist.m3u8
+
+#EXTVLCOPT:http-referrer=https://usmptv.pe/
+#EXTINF:-1 group-title="Culture" http-referrer="https://usmptv.pe/" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="USMPTV.pe@SD" tvg-logo="https://i.imgur.com/9cmIv3q.png" tvg-name="USMPTV",USMPTV • Culture • disc-iptv-org-playlists-007
+https://streamusmptv.ddns.net/live/stream.m3u8
+
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="WeddingTV.it@SD" tvg-logo="https://i.imgur.com/dFCrfbk.png" tvg-name="Wedding TV",Wedding TV • Culture • disc-iptv-org-playlists-007
+https://stream.cp.ets-sistemi.it:1936/profservtv/profservtv/playlist.m3u8
+
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="YemenShababChannel.ye@SD" tvg-logo="https://i.imgur.com/H5Oi2NS.png" tvg-name="Yemen Shabab Channel (1080p)",Yemen Shabab Channel (1080p) • Culture • disc-iptv-org-playlists-007
+https://starmenajo.com/hls/yemenshabab/index.m3u8
+
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="Belarus3.by@SD" tvg-logo="https://i.imgur.com/JkcDycn.png" tvg-name="Беларусь 3 (1080p) [Not 24/7]",Беларусь 3 (1080p) [Not 24/7] • Culture • disc-iptv-org-playlists-007
+https://ngtrk.dc.beltelecom.by/ngtrk/smil:belarus3.smil/playlist.m3u8
+
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="NTVMir.ru@SD" tvg-logo="https://i.imgur.com/pUcV46F.png" tvg-name="НТВ Мир",НТВ Мир • Culture • disc-iptv-org-playlists-007
+https://streaming.thestream.cyou/live/213.m3u8
+
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="RussiaK.ru@SD" tvg-logo="https://upload.wikimedia.org/wikipedia/commons/thumb/4/45/Russia-Cultura.svg/960px-Russia-Cultura.svg.png" tvg-name="Россия К (1080p)",Россия К (1080p) • Culture • disc-iptv-org-playlists-007
+https://vgtrkregion-reg.cdnvideo.ru/vgtrk/0/kultura-hd/index.m3u8
+
+#EXTINF:-1 group-title="Culture" iptv-group="Culture" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="Teatr.ru@SD" tvg-logo="https://i.imgur.com/nc2ijCH.png" tvg-name="Театр (576p)",Театр (576p) • Culture • disc-iptv-org-playlists-007
+http://31.148.48.15/Sochi_HD/index.m3u8
+
+# === Culture;Documentary / disc-iptv-org-playlists-007 ===
+#EXTINF:-1 group-title="Culture;Documentary" iptv-group="Culture;Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="BBCFour.uk@UK" tvg-logo="https://upload.wikimedia.org/wikipedia/commons/thumb/6/6d/BBC_Four_logo_2021.svg/960px-BBC_Four_logo_2021.svg.png" tvg-name="BBC Four HD (1080p) [Geo-blocked]",BBC Four HD (1080p) [Geo-blocked] • Culture;Documentary • disc-iptv-org-playlists-007
+https://vs-cmaf-pushb-uk-live.akamaized.net/x=4/i=urn:bbc:pips:service:bbc_four_hd/iptv_mse_v0_hevc.mpd
+
+#EXTINF:-1 group-title="Culture;Documentary" iptv-group="Culture;Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="BBCFour.uk@UKHD" tvg-logo="https://upload.wikimedia.org/wikipedia/commons/thumb/6/6d/BBC_Four_logo_2021.svg/960px-BBC_Four_logo_2021.svg.png" tvg-name="BBC Four UK HD",BBC Four UK HD • Culture;Documentary • disc-iptv-org-playlists-007
+https://streamer.nexyl.uk/48559ccd-6400-457d-8acc-06b9e24c2ed8.m3u8
+
+#EXTINF:-1 group-title="Culture;Documentary" iptv-group="Culture;Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="DiscoveringChina.cn@SD" tvg-logo="https://i.imgur.com/wr2bLaA.png" tvg-name="Discovering China (1080p)",Discovering China (1080p) • Culture;Documentary • disc-iptv-org-playlists-007
+https://amg01314-amg01314c8-distrotv-us-10218.playouts.now.amagi.tv/playlist/amg01314-cgtn-cgtndiscoveringchina-distrotvus/playlist.m3u8
+
+#EXTINF:-1 group-title="Culture;Documentary" iptv-group="Culture;Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="HRT3.hr@HD" tvg-logo="https://i.imgur.com/4OrOJRx.png" tvg-name="HRT 3 HD (720p) [Geo-blocked]",HRT 3 HD (720p) [Geo-blocked] • Culture;Documentary • disc-iptv-org-playlists-007
+https://bpcdnmanprod.nexttv.ht.hr/bpk-tv/HRT3/default/index.mpd
+
+#EXTVLCOPT:http-user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/81.0.4044.138 Safari/537.36
+#EXTINF:-1 group-title="Culture;Documentary" http-user-agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/81.0.4044.138 Safari/537.36" iptv-group="Culture;Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="HRT3.hr@SD" tvg-logo="https://i.imgur.com/4OrOJRx.png" tvg-name="like Gecko) Chrome/81.0.4044.138 Safari/537.36\\",like Gecko) Chrome/81.0.4044.138 Safari/537.36" iptv-group="Culture;Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="HRT3.hr@SD" tvg-logo="https://i.imgur.com/4OrOJRx.png" tvg-name="like Gecko) Chrome/81.0.4044.138 Safari/537.36\\",like Gecko) Chrome/81.0.4044.138 Safari/537.36" iptv-group="Culture;Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="HRT3.hr@SD" tvg-logo="https://i.imgur.com/4OrOJRx.png" tvg-name="like Gecko) Chrome/81.0.4044.138 Safari/537.36\" group-title=\"Culture;Documentary\",HRT 3 (720p)",like Gecko) Chrome/81.0.4044.138 Safari/537.36" group-title="Culture;Documentary",HRT 3 (720p)
+https://webtvstream.bhtelecom.ba/hrt3.m3u8
+
+# === Culture;Documentary;Travel / disc-iptv-org-playlists-007 ===
+#EXTINF:-1 group-title="Culture;Documentary;Travel" iptv-group="Culture;Documentary;Travel" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="ChinaTravel.cn@SD" tvg-logo="https://i.imgur.com/vSgY3CD.png" tvg-name="China Travel (1080p)",China Travel (1080p) • Culture;Documentary;Travel • disc-iptv-org-playlists-007
+https://amg01314-amg01314c7-distrotv-us-10219.playouts.now.amagi.tv/playlist/amg01314-cgtn-cgtnchinatravel-distrotvus/playlist.m3u8
+
+# === Culture;Education / disc-iptv-org-playlists-007 ===
+#EXTINF:-1 group-title="Culture;Education" iptv-group="Culture;Education" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="JaliscoTV.mx@SD" tvg-logo="https://i.imgur.com/N4meE8I.png" tvg-name="Jalisco TV (720p)",Jalisco TV (720p) • Culture;Education • disc-iptv-org-playlists-007
+https://video0.rogohosting.com:19360/sisjalisciense/sisjalisciense.m3u8
+
+#EXTINF:-1 group-title="Culture;Education" iptv-group="Culture;Education" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="LiceumTV.hu@SD" tvg-logo="https://i.imgur.com/Hf122ZD.png" tvg-name="Liceum TV (576p)",Liceum TV (576p) • Culture;Education • disc-iptv-org-playlists-007
+http://193.225.32.62:8890/live.m3u8
+
+#EXTINF:-1 group-title="Culture;Education" iptv-group="Culture;Education" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="MCN6ArtsChannel.us@SD" tvg-logo="https://i.imgur.com/j6IiysJ.png" tvg-name="MCN6 Arts Channel (1080p) [Not 24/7]",MCN6 Arts Channel (1080p) [Not 24/7] • Culture;Education • disc-iptv-org-playlists-007
+https://d18fcxaqfnwjhj.cloudfront.net/CDN_Ingest/MCN6_COMEDY.smil/Playlist.m3u8
+
+#EXTINF:-1 group-title="Culture;Education" iptv-group="Culture;Education" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="ShanghaiEducationTelevisionStation.cn@SD" tvg-name="Shanghai Education Television Station",Shanghai Education Television Station • Culture;Education • disc-iptv-org-playlists-007
+http://223.166.234.114:7777/tsfile/live/1033_1.m3u8
+
+#EXTINF:-1 group-title="Culture;Education" iptv-group="Culture;Education" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="CiftciTV.tr@SD" tvg-logo="https://i.imgur.com/CLzP4vL.png" tvg-name="Çiftçi TV (1080p) [Not 24/7]",Çiftçi TV (1080p) [Not 24/7] • Culture;Education • disc-iptv-org-playlists-007
+http://stream.taksimbilisim.com:1935/ciftcitv/smil:ciftcitv.smil/playlist.m3u8
+
+# === Culture;Education;Entertainment / disc-iptv-org-playlists-007 ===
+#EXTINF:-1 group-title="Culture;Education;Entertainment" iptv-group="Culture;Education;Entertainment" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="ManasTV.kg@SD" tvg-logo="https://i.ibb.co/2Kvcj5Q/manas.jpg" tvg-name="Manas TV (1080p)",Manas TV (1080p) • Culture;Education;Entertainment • disc-iptv-org-playlists-007
+http://212.42.111.152:8080/hls/manas.m3u8
+
+# === Culture;Education;Lifestyle / disc-iptv-org-playlists-007 ===
+#EXTINF:-1 group-title="Culture;Education;Lifestyle" iptv-group="Culture;Education;Lifestyle" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="WomanTV.tr@SD" tvg-logo="https://i.imgur.com/f2zGoV3.png" tvg-name="Woman TV (1080p)",Woman TV (1080p) • Culture;Education;Lifestyle • disc-iptv-org-playlists-007
+https://embedlp.becdn.net/womantv.m3u8
+
+# === Culture;Education;News / disc-iptv-org-playlists-007 ===
+#EXTVLCOPT:http-referrer=https://tvu.umsa.bo/en-vivo
+#EXTINF:-1 group-title="Culture;Education;News" http-referrer="https://tvu.umsa.bo/en-vivo" iptv-group="Culture;Education;News" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="UMSATVULP.bo@SD" tvg-logo="https://tvu.umsa.bo/documents/780216/12171558/logo+tvu+icon.png/4367e79e-4541-d340-0e82-3943b73e7b18?t=1747686917412" tvg-name="UMSA TVU LP (720p)",UMSA TVU LP (720p) • Culture;Education;News • disc-iptv-org-playlists-007
+https://live.enhdtv.com:8081/8190/tracks-v1a1/mono.m3u8
+
+# === Culture;Entertainment / disc-iptv-org-playlists-007 ===
+#EXTINF:-1 group-title="Culture;Entertainment" iptv-group="Culture;Entertainment" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="Capital21.mx@SD" tvg-logo="https://i.imgur.com/8ign49i.png" tvg-name="Capital 21 (1080p) [Not 24/7]",Capital 21 (1080p) [Not 24/7] • Culture;Entertainment • disc-iptv-org-playlists-007
+https://video.cdmx.gob.mx/redes/stream.m3u8
+
+#EXTINF:-1 group-title="Culture;Entertainment" iptv-group="Culture;Entertainment" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="JayaMax.in@SD" tvg-logo="https://xstreamcp-assets-msp.streamready.in/assets/LIVETV/LIVECHANNEL/LIVETV_LIVETVCHANNEL_JAYA_MAX/images/LOGO_HD/image.png" tvg-name="Jaya Max (576p)",Jaya Max (576p) • Culture;Entertainment • disc-iptv-org-playlists-007
+http://103.154.3.101:5001/live/420.m3u8
+
+#EXTINF:-1 group-title="Culture;Entertainment" iptv-group="Culture;Entertainment" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="JayaPlus.in@SD" tvg-logo="https://xstreamcp-assets-msp.streamready.in/assets/LIVETV/LIVECHANNEL/LIVETV_LIVETVCHANNEL_JAYA_PLUS/images/LOGO_HD/image.png" tvg-name="Jaya Plus (576p)",Jaya Plus (576p) • Culture;Entertainment • disc-iptv-org-playlists-007
+https://mumbai-edge.smartplaytv.in/JayaPLus/index.m3u8
+
+#EXTINF:-1 group-title="Culture;Entertainment" iptv-group="Culture;Entertainment" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="JayaTV.in@HD" tvg-logo="https://xstreamcp-assets-msp.streamready.in/assets/LIVETV/LIVECHANNEL/LIVETV_LIVETVCHANNEL_JAYA_TV/images/LOGO_HD/image.png" tvg-name="Jaya TV (1080p)",Jaya TV (1080p) • Culture;Entertainment • disc-iptv-org-playlists-007
+http://103.154.3.101:5001/live/419.m3u8
+
+# === Culture;Entertainment;Music;News / disc-iptv-org-playlists-007 ===
+#EXTINF:-1 group-title="Culture;Entertainment;Music;News" iptv-group="Culture;Entertainment;Music;News" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="TraVinhTV.vn@HD" tvg-logo="https://i.imgur.com/F12VdKO.png" tvg-name="Vĩnh Long TV5 (1080p) [Geo-blocked]",Vĩnh Long TV5 (1080p) [Geo-blocked] • Culture;Entertainment;Music;News • disc-iptv-org-playlists-007
+https://live.fptplay53.net/epzsd1/vinhlong5_vhls.smil/chunklist.m3u8
+
+# === Culture;Family / disc-iptv-org-playlists-007 ===
+#EXTINF:-1 group-title="Culture;Family" iptv-group="Culture;Family" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="SuperscreenTV.ng@SD" tvg-logo="https://i.imgur.com/uTNmSWE.png" tvg-name="Superscreen TV (412p)",Superscreen TV (412p) • Culture;Family • disc-iptv-org-playlists-007
+https://video1.getstreamhosting.com:1936/8398/8398/playlist.m3u8
+
+# === Culture;General / disc-iptv-org-playlists-007 ===
+#EXTINF:-1 group-title="Culture;General" iptv-group="Culture;General" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="TCFTV.ca@SD" tvg-logo="https://i.imgur.com/lHsS6Lj.png" tvg-name="TCF TV",TCF TV • Culture;General • disc-iptv-org-playlists-007
+http://66.11.33.44:8081/live/TCF/playlist.m3u8
+
+#EXTVLCOPT:http-referrer=https://znth.tv
+#EXTINF:-1 group-title="Culture;General" http-referrer="https://znth.tv" iptv-group="Culture;General" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="zenith.fr@HD" tvg-logo="https://znth.tv/static/site_app/thy%20logo.svg" tvg-name="zenith (1080p)",zenith (1080p) • Culture;General • disc-iptv-org-playlists-007
+https://srv.zenith-tv.fr:8888/zenithwchl/index.m3u8
+
+# === Culture;General;Music;News / disc-iptv-org-playlists-007 ===
+#EXTINF:-1 group-title="Culture;General;Music;News" iptv-group="Culture;General;Music;News" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="OnlineTVNusantara.id@SD" tvg-logo="https://i.imgur.com/E9CCIpP.jpg" tvg-name="Online TV Nusantara (720p) [Not 24/7]",Online TV Nusantara (720p) [Not 24/7] • Culture;General;Music;News • disc-iptv-org-playlists-007
+https://5bf7b725107e5.streamlock.net/onlinetvnusantara/onlinetvnusantara/playlist.m3u8
+
+# === Culture;Kids / disc-iptv-org-playlists-007 ===
+#EXTINF:-1 group-title="Culture;Kids" iptv-group="Culture;Kids" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="ETV2.ee@SD" tvg-logo="https://i.imgur.com/fUjGHDa.png" tvg-name="ETV2 (720p)",ETV2 (720p) • Culture;Kids • disc-iptv-org-playlists-007
+https://sb.err.ee/live/etv2.m3u8
+
+# === Culture;Lifestyle / disc-iptv-org-playlists-007 ===
+#EXTINF:-1 group-title="Culture;Lifestyle" iptv-group="Culture;Lifestyle" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="SaliraTV.id@SD" tvg-logo="https://upload.wikimedia.org/wikipedia/commons/6/6b/Logo_Salira_TV.png" tvg-name="Salira TV (720p)",Salira TV (720p) • Culture;Lifestyle • disc-iptv-org-playlists-007
+https://live.salira.tv/p/3870/hybrid/play.m3u8
+
+# === Culture;Music / disc-iptv-org-playlists-007 ===
+#EXTINF:-1 group-title="Culture;Music" iptv-group="Culture;Music" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="PamirTV.ca@SD" tvg-logo="https://i.imgur.com/sCBbBOj.png" tvg-name="Pamir TV (1080p) [Not 24/7]",Pamir TV (1080p) [Not 24/7] • Culture;Music • disc-iptv-org-playlists-007
+http://live.stream.cdn.pamirtv.com/ptv/d0dbe915091d400bd8ee7f27f0791303.sdp/index.m3u8
+
+#EXTVLCOPT:http-referrer=https://radio.suyaitv.cl
+#EXTINF:-1 group-title="Culture;Music" http-referrer="https://radio.suyaitv.cl" iptv-group="Culture;Music" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="RadioSuyaiTV.cl@HD" tvg-name="Radio Suyai TV (1080p)",Radio Suyai TV (1080p) • Culture;Music • disc-iptv-org-playlists-007
+https://signal.suyaitv.cl/live/26/playlist.m3u8?password=9PcdCnFxUe&username=ZZDemoIPTVGH
+
+# === Culture;News / disc-iptv-org-playlists-007 ===
+#EXTINF:-1 group-title="Culture;News" iptv-group="Culture;News" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="ChannelOne.us@SD" tvg-logo="https://i.imgur.com/igskUo0.png" tvg-name="Channel One",Channel One • Culture;News • disc-iptv-org-playlists-007
+https://pemirateshls.persiana.live/hls/stream.m3u8
+
+#EXTINF:-1 group-title="Culture;News" iptv-group="Culture;News" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="DDMizoram.in@SD" tvg-logo="https://i.imgur.com/I5zT1DG.png" tvg-name="DD Mizoram (504p)",DD Mizoram (504p) • Culture;News • disc-iptv-org-playlists-007
+https://d2lk5u59tns74c.cloudfront.net/out/v1/eea48c6b61074052a2fa8532ff795ff1/index.m3u8
+
+#EXTINF:-1 group-title="Culture;News" iptv-group="Culture;News" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="KBPXLD465.us@SD" tvg-logo="https://upload.wikimedia.org/wikipedia/commons/thumb/e/e8/GEB_logo_blue.png/960px-GEB_logo_blue.png" tvg-name="Geb Tv (KBPX LD5) (1080p)",Geb Tv (KBPX LD5) (1080p) • Culture;News • disc-iptv-org-playlists-007
+https://edge1.lifestreamcdn.com/live/geb/playlist.m3u8
+
+#EXTINF:-1 group-title="Culture;News" iptv-group="Culture;News" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="KTV2.kw@SD" tvg-logo="https://i.imgur.com/hB57mNh.png" tvg-name="KTV 2 (1080p)",KTV 2 (1080p) • Culture;News • disc-iptv-org-playlists-007
+https://kwtktv2ta.cdn.mangomolo.com/ktv2/smil:ktv2.stream.smil/chunklist.m3u8
+
+#EXTINF:-1 group-title="Culture;News" iptv-group="Culture;News" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="NHKWorldJapan.jp@SD" tvg-logo="https://jiotvimages.cdn.jio.com/dare_images/images/NHK_World_Japan.png" tvg-name="NHK World-Japan (1080p)",NHK World-Japan (1080p) • Culture;News • disc-iptv-org-playlists-007
+https://livehub-voidnet.onrender.com/cluster/streamcore/jp/NHK_StreamOrchestrator.m3u8
+
+#EXTINF:-1 group-title="Culture;News" iptv-group="Culture;News" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="NHKWorldJapan.jp@HD" tvg-logo="https://jiotvimages.cdn.jio.com/dare_images/images/NHK_World_Japan.png" tvg-name="NHK World-Japan HD (1080p) [Geo-blocked]",NHK World-Japan HD (1080p) [Geo-blocked] • Culture;News • disc-iptv-org-playlists-007
+https://nhk.lls.pbs.org/index.m3u8
+
+# === Culture;Public / disc-iptv-org-playlists-007 ===
+#EXTINF:-1 group-title="Culture;Public" iptv-group="Culture;Public" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="El33.es@SD" tvg-logo="https://i.imgur.com/frKCBTN.png" tvg-name="El 33 (1080p) [Geo-blocked]",El 33 (1080p) [Geo-blocked] • Culture;Public • disc-iptv-org-playlists-007
+https://directes-tv-cat.3catdirectes.cat/live-content/c33-super3-hls/master.m3u8
+
+#EXTINF:-1 group-title="Culture;Public" iptv-group="Culture;Public" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="El33.es@Originals" tvg-logo="https://i.imgur.com/frKCBTN.png" tvg-name="El 33 Originals (1080p) [Not 24/7]",El 33 Originals (1080p) [Not 24/7] • Culture;Public • disc-iptv-org-playlists-007
+https://directes-tv-int.3catdirectes.cat/live-content/c33-super3-hls/master.m3u8
+
+#EXTVLCOPT:http-referrer=https://www.eitb.eus/
+#EXTINF:-1 group-title="Culture;Public" http-referrer="https://www.eitb.eus/" iptv-group="Culture;Public" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="ETBBasque.es@SD" tvg-logo="https://upload.wikimedia.org/wikipedia/commons/thumb/c/ca/ETB_Basque_2022_logo.svg/960px-ETB_Basque_2022_logo.svg.png" tvg-name="ETB Basque (720p)",ETB Basque (720p) • Culture;Public • disc-iptv-org-playlists-007
+https://multimedia.eitb.eus/live-content/etbbasqueeus-hls/master.m3u8
+
+# === Culture;Religious / disc-iptv-org-playlists-007 ===
+#EXTVLCOPT:http-user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36 Edg/145.0.0.0
+#EXTINF:-1 group-title="Culture;Religious" http-user-agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36 Edg/145.0.0.0" iptv-group="Culture;Religious" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="JewishLifeTelevision.us@SD" tvg-logo="https://yt3.googleusercontent.com/i6ETvgNzA8vvGCo-Ih6eo2XZUwz2VVMnstLyNZVXBlwa4uOeUIEl-3tzphB8phJaibe-FPQ5Fw=s512-c-k-c0x00ffffff-no-rj" tvg-name="like Gecko) Chrome/145.0.0.0 Safari/537.36 Edg/145.0.0.0\\",like Gecko) Chrome/145.0.0.0 Safari/537.36 Edg/145.0.0.0" iptv-group="Culture;Religious" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="JewishLifeTelevision.us@SD" tvg-logo="https://yt3.googleusercontent.com/i6ETvgNzA8vvGCo-Ih6eo2XZUwz2VVMnstLyNZVXBlwa4uOeUIEl-3tzphB8phJaibe-FPQ5Fw=s512-c-k-c0x00ffffff-no-rj" tvg-name="like Gecko) Chrome/145.0.0.0 Safari/537.36 Edg/145.0.0.0\\",like Gecko) Chrome/145.0.0.0 Safari/537.36 Edg/145.0.0.0" iptv-group="Culture;Religious" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="JewishLifeTelevision.us@SD" tvg-logo="https://yt3.googleusercontent.com/i6ETvgNzA8vvGCo-Ih6eo2XZUwz2VVMnstLyNZVXBlwa4uOeUIEl-3tzphB8phJaibe-FPQ5Fw=s512-c-k-c0x00ffffff-no-rj" tvg-name="like Gecko) Chrome/145.0.0.0 Safari/537.36 Edg/145.0.0.0\" group-title=\"Culture;Religious\",Jewish Life Television JLTV (1080p)",like Gecko) Chrome/145.0.0.0 Safari/537.36 Edg/145.0.0.0" group-title="Culture;Religious",Jewish Life Television JLTV (1080p)
+https://d35j504z0x2vu2.cloudfront.net/v1/master/0bc8e8376bd8417a1b6761138aa41c26c7309312/jewish-life-television-jltv/jltv.m3u8?ads.vf=sDqPiBzBf9O
+
+#EXTINF:-1 group-title="Culture;Religious" iptv-group="Culture;Religious" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="SanskarTV.in@SD" tvg-logo="https://xstreamcp-assets-msp.streamready.in/assets/LIVETV/LIVECHANNEL/LIVETV_LIVETVCHANNEL_SANSKAR/images/LOGO_HD/image.png" tvg-name="Sanskar TV (1080p)",Sanskar TV (1080p) • Culture;Religious • disc-iptv-org-playlists-007
+https://d26idhjf0y1p2g.cloudfront.net/out/v1/cd66dd25b9774cb29943bab54bbf3e2f/index.m3u8
+
+#EXTINF:-1 group-title="Culture;Religious" iptv-group="Culture;Religious" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="Telepace2.it@SD" tvg-logo="https://i.imgur.com/qvcf6QC.png" tvg-name="Telepace 2 (1080p)",Telepace 2 (1080p) • Culture;Religious • disc-iptv-org-playlists-007
+https://zkpywrbgdbeg-hls-live.mariatvcdn.it/teleradiopace2/254c9b5c52a73a94ef0f6169cbd05dc2.sdp/playlist.m3u8
+
+# === Culture;Sports / disc-iptv-org-playlists-007 ===
+#EXTINF:-1 group-title="Culture;Sports" iptv-group="Culture;Sports" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="LRTPlius.lt@SD" tvg-logo="https://upload.wikimedia.org/wikipedia/commons/thumb/6/61/LRT_Plius_Logo_2022.svg/960px-LRT_Plius_Logo_2022.svg.png" tvg-name="LRT Plius (1080p) [Geo-blocked]",LRT Plius (1080p) [Geo-blocked] • Culture;Sports • disc-iptv-org-playlists-007
+https://stream-live.lrt.lt/plius/master.m3u8
+
+# === Culture;Travel / disc-iptv-org-playlists-007 ===
+#EXTINF:-1 group-title="Culture;Travel" iptv-group="Culture;Travel" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-007" tvg-id="CostaRicaChannel.cr@SD" tvg-logo="https://i.imgur.com/N4pFVVF.png" tvg-name="Costa Rica Channel (576p) [Not 24/7]",Costa Rica Channel (576p) [Not 24/7] • Culture;Travel • disc-iptv-org-playlists-007
+https://video0.rogohosting.com:19360/8006/8006.m3u8
+
+# === Documentary / disc-iptv-org-playlists-008 ===
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="365daysTV.ru@SD" tvg-logo="https://i.imgur.com/NfnAiTR.png" tvg-name="365 Дней (576p)",365 Дней (576p) • Documentary • disc-iptv-org-playlists-008
+http://31.148.48.15/365_dney/index.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="AdventureEarth.de@SD" tvg-logo="https://d3b6luslimvglo.cloudfront.net/images/79/rlaxximages/channels-rescaled/icon-white/adventureearth_white.png" tvg-name="Adventure Earth (1080p)",Adventure Earth (1080p) • Documentary • disc-iptv-org-playlists-008
+https://a57e9c69976649b582a8d7604c00e69a.mediatailor.us-east-1.amazonaws.com/v1/master/44f73ba4d03e9607dcd9bebdcb8494d86964f1d8/RlaxxTV-eu_AdventureEarth/playlist.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="AlJazeeraDocumentary.qa@SD" tvg-logo="https://i.imgur.com/5dNJlLo.png" tvg-name="Al Jazeera Documentary (1080p) [Geo-blocked]",Al Jazeera Documentary (1080p) [Geo-blocked] • disc-iptv-org-playlists-008
+https://live-hls-apps-ajd-fa.getaj.net/AJD/index.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="AsharqDocumentary.sa@SD" tvg-logo="https://i.imgur.com/v6VsFEt.png" tvg-name="Asharq Documentary (1080p)",Asharq Documentary (1080p) • disc-iptv-org-playlists-008
+https://svs.itworkscdn.net/asharqdocumentarylive/asharqdocumentary.smil/playlist_dvr.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="AutenticHistory.de@SD" tvg-logo="https://d3b6luslimvglo.cloudfront.net/images/79/rlaxximages/channels-rescaled/icon-white/autentichistory_white.png" tvg-name="Autentic History (1080p)",Autentic History (1080p) • Documentary • disc-iptv-org-playlists-008
+https://9e754fa707344ccca6d84955c8fcaf36.mediatailor.us-east-1.amazonaws.com/v1/master/44f73ba4d03e9607dcd9bebdcb8494d86964f1d8/RlaxxTV-eu_AutenticHistory/playlist.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="Backstage.us@SD" tvg-logo="https://i.imgur.com/qcTNvNU.png" tvg-name="Backstage (1080p)",Backstage (1080p) • Documentary • disc-iptv-org-playlists-008
+https://d2ah48mnofquik.cloudfront.net/Backstage.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="BBCEarth.uk@US" tvg-logo="https://i.imgur.com/nGSsUd4.png" tvg-name="BBC Earth (1080p)",BBC Earth (1080p) • Documentary • disc-iptv-org-playlists-008
+https://amg00793-amg00793c6-xumo-us-2669.playouts.now.amagi.tv/BBCStudios-BBCEarthA-hls/playlist.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="BritBoxMysteries.us@SD" tvg-logo="https://i.imgur.com/PJdzoLN.png" tvg-name="BritBox Mysteries (1080p)",BritBox Mysteries (1080p) • Documentary • disc-iptv-org-playlists-008
+https://aegis-cloudfront-1.tubi.video/c95700f8-e51c-4a36-ad46-56f70fc9f1d9/playlist.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="CCTV9.cn@SD" tvg-logo="https://i.imgur.com/3tivvMm.png" tvg-name="CCTV-9 (2160p) [Geo-blocked]",CCTV-9 (2160p) [Geo-blocked] • Documentary • disc-iptv-org-playlists-008
+http://123.175.209.52:9003/hls/10/index.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="CETV4.cn@SD" tvg-logo="https://i.imgur.com/a1N6wB7.png" tvg-name="CETV-4",CETV-4 • Documentary • disc-iptv-org-playlists-008
+http://49.113.179.174:4022/udp/238.125.3.92:5140
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="CGTNDocumentary.tr@SD" tvg-logo="https://upload.wikimedia.org/wikipedia/commons/thumb/d/d6/CGTN_Documentary_logo.png/960px-CGTN_Documentary_logo.png" tvg-name="CGTN Documentary",CGTN Documentary • disc-iptv-org-playlists-008
+https://mn-nl.mncdn.com/dogusdyg_drone/cgtn/playlist.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="CGTNDocumentary.cn@SD" tvg-logo="https://i.imgur.com/JHv0WxM.png" tvg-name="CGTN Documentary (1080p)",CGTN Documentary (1080p) • disc-iptv-org-playlists-008
+https://amg00405-rakutentv-cgtndocumentary-rakuten-0ql8j.amagi.tv/master.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="ClickTVChile.cl@SD" tvg-logo="https://i.imgur.com/H0XNbMS.png" tvg-name="Click TV (Coronel) (720p)",Click TV (Coronel) (720p) • Documentary • disc-iptv-org-playlists-008
+https://v2.tustreaming.cl/clicktv/playlist.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="CNAOriginals.sg@SD" tvg-logo="https://upload.wikimedia.org/wikipedia/commons/thumb/8/83/CNA_new_logo.svg/500px-CNA_new_logo.svg.png" tvg-name="CNA Originals (1080p)",CNA Originals (1080p) • Documentary • disc-iptv-org-playlists-008
+https://amg01082-cna-amg01082c1-rlaxx-us-11304.playouts.now.amagi.tv/playlist.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="Crime360.us@SD" tvg-logo="https://i.imgur.com/IjtaG1m.png" tvg-name="Crime360 (1080p)",Crime360 (1080p) • Documentary • disc-iptv-org-playlists-008
+https://eb3933ec.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/Um9rdV9DcmltZTM2MF9ITFM/playlist.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="CrimenHistoria.es@SD" tvg-logo="https://images.pluto.tv/channels/64ddcbb14c5ed80008fad416/colorLogoPNG.png" tvg-name="Crimen & Historia (720p)",Crimen & Historia (720p) • Documentary • disc-iptv-org-playlists-008
+https://jmp2.uk/plu-64ddcbb14c5ed80008fad416.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="DangerTV.us@SD" tvg-logo="https://i.imgur.com/4aTk45R.png" tvg-name="DangerTV (720p)",DangerTV (720p) • Documentary • disc-iptv-org-playlists-008
+https://dk0n7jh428tzj.cloudfront.net/v1/dangertv/samsungheadend_us/latest/main/hls/playlist.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="DeadlyWomen.us@UK" tvg-logo="https://i.imgur.com/dDVZ5Vd.png" tvg-name="Deadly Women",Deadly Women • Documentary • disc-iptv-org-playlists-008
+https://jmp2.uk/plu-5ca1df0d50be2571e393ad31.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="Declassified.ca@SD" tvg-logo="https://images.pluto.tv/channels/62bdaf9cf1bdc500073a8bcb/colorLogoPNG.png" tvg-name="Declassified (720p)",Declassified (720p) • Documentary • disc-iptv-org-playlists-008
+https://jmp2.uk/plu-62bdaf9cf1bdc500073a8bcb.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="Docurama.us@SD" tvg-logo="https://i.imgur.com/2248nxX.png" tvg-name="Docurama (1080p)",Docurama (1080p) • Documentary • disc-iptv-org-playlists-008
+https://docurama-plex-ingest.cinedigm.com/playlist.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="Dokusat.de@SD" tvg-logo="https://i.imgur.com/GadfTwF.png" tvg-name="Dokusat (1080p)",Dokusat (1080p) • Documentary • disc-iptv-org-playlists-008
+https://muc3.iptv-playoutcenter.de/dokusat/dokusat1/playlist.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="Dvojka.sk@SD" tvg-logo="https://i.imgur.com/ft10wQn.png" tvg-name="Dvojka STV2 (720p) [Not 24/7]",Dvojka STV2 (720p) [Not 24/7] • Documentary • disc-iptv-org-playlists-008
+https://n5.stv.livebox.sk/stv-tv/addfd31846e34200883cc2b4e9e6c855/stv2.smil/playlist.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="Ecovision.do@SD" tvg-logo="https://imgur.com/Y4ahiYu.png" tvg-name="Ecovisión (720p)",Ecovisión (720p) • Documentary • disc-iptv-org-playlists-008
+https://streaming.grupomediosdelnorte.com:19360/ecovision/ecovision.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="EPlanetTV.ir@SD" tvg-name="EPlanet TV",EPlanet TV • Documentary • disc-iptv-org-playlists-008
+https://eplhls.wns.live/hls/stream.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="FBIFiles.us@UK" tvg-logo="https://i.imgur.com/vzYDSLo.png" tvg-name="FBI Files",FBI Files • Documentary • disc-iptv-org-playlists-008
+https://jmp2.uk/plu-5cb6f6f9a461406ffe4022cf.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="ForensicFiles.us@SD" tvg-logo="https://i.imgur.com/V5vvuLK.png" tvg-name="Forensic Files",Forensic Files • Documentary • disc-iptv-org-playlists-008
+https://jmp2.uk/plu-5bb1af6a268cae539bcedb0a.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="Francophonie24.fr@SD" tvg-logo="https://i.imgur.com/uM1v1sd.png" tvg-name="Francophonie24 (1080p)",Francophonie24 (1080p) • Documentary • disc-iptv-org-playlists-008
+https://5421175365ea3.streamlock.net/live/smil:switch.smil/playlist.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="GEMNature.tr@SD" tvg-logo="https://i.imgur.com/ENvOMDQ.png" tvg-name="GEM Nature",GEM Nature • Documentary • disc-iptv-org-playlists-008
+https://ca-rt.onetv.app/gemnature/index-0.m3u8?token=onetv202
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="HDL.ru@SD" tvg-logo="https://i.imgur.com/tKgmhxh.png" tvg-name="HDL (720p)",HDL (720p) • Documentary • disc-iptv-org-playlists-008
+http://31.148.48.15/HD_Life/index.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="History.si@HD" tvg-logo="https://upload.wikimedia.org/wikipedia/commons/thumb/0/01/History_%282021%29.svg/500px-History_%282021%29.svg.png" tvg-name="History Channel (1080p)",History Channel (1080p) • Documentary • disc-iptv-org-playlists-008
+https://streamer12.xploretv.si/__cl/cg:prod/__c/A1_SI_HISTORYHD_ott/__op/dash-default/__dci/__f/index.m3u8?admin=xploreTv_test_user&redirect=true
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="History.jp@SD" tvg-logo="https://upload.wikimedia.org/wikipedia/commons/thumb/0/01/History_%282021%29.svg/500px-History_%282021%29.svg.png" tvg-name="History Channel Japan (544p)",History Channel Japan (544p) • Documentary • disc-iptv-org-playlists-008
+http://cdns.jp-primehome.com:8000/zhongying/live/playlist.m3u8?cid=cs09
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="HistoryHit.uk@SD" tvg-logo="https://i.imgur.com/ulHoqlP.png" tvg-name="History Hit (1080p)",History Hit (1080p) • Documentary • disc-iptv-org-playlists-008
+https://lds-timeline-rakuten.amagi.tv/playlist.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="HistoryTV18.in@SD" tvg-logo="https://dtil.tmsimg.com/assets/s143132_ld_h15_aa.png?lock=720x540" tvg-name="History TV18 (576p)",History TV18 (576p) • Documentary • disc-iptv-org-playlists-008
+http://103.154.3.101:5001/live/1471.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="HistoryTV18.in@HD" tvg-logo="https://dtil.tmsimg.com/assets/s143133_ld_h15_aa.png?lock=720x540" tvg-name="History TV18 HD (1080p)",History TV18 HD (1080p) • Documentary • disc-iptv-org-playlists-008
+https://raw.githubusercontent.com/amazeyourself/adaptive-streams/refs/heads/main/streams/in/HistoryTV18HD.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="InkMaster.us@SD" tvg-logo="https://i.imgur.com/DiBojYh.png" tvg-name="Ink Master",Ink Master • Documentary • disc-iptv-org-playlists-008
+https://jmp2.uk/plu-60807fd5db701400078219c2.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="INWILD.nl@SD" tvg-logo="https://cdn.uc.assets.prezly.com/92770c71-9d6f-400f-8311-38e9cfec52c2/InWild_landscape-green.png" tvg-name="INWILD (1080p)",INWILD (1080p) • Documentary • disc-iptv-org-playlists-008
+https://amg00861-amg00861c7-stirr-us-8227.playouts.now.amagi.tv/playlist.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="kabeleinsDoku.de@SD" tvg-logo="https://upload.wikimedia.org/wikipedia/commons/thumb/0/07/Kabel_eins_Doku_Logo_2016.svg/960px-Kabel_eins_Doku_Logo_2016.svg.png" tvg-name="kabel eins Doku (576p)",kabel eins Doku (576p) • Documentary • disc-iptv-org-playlists-008
+http://79.232.88.203:9981/stream/channelid/81078517
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="KTOOTV33.us@HD" tvg-logo="https://i.imgur.com/ppn5oJy.png" tvg-name="KTOO 360TV 3 (FNX)",KTOO 360TV 3 (FNX) • Documentary • disc-iptv-org-playlists-008
+https://api.v3.invintus.com/StreamURI/persis/2147483647/KTOO360TV.stream/media.m3u8
+
+#EXTVLCOPT:http-user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36 Edg/145.0.0.0
+#EXTINF:-1 group-title="Documentary" http-user-agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36 Edg/145.0.0.0" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="LawCrime.us@SD" tvg-logo="https://yt3.googleusercontent.com/CRP3YudPa55QypbDnIvuh3erLZTsn2HK8ESR-2fJFFiLJVf7US2CKQELCKK_UowmHA3wCjAdxg=s512-c-k-c0x00ffffff-no-rj" tvg-name="like Gecko) Chrome/145.0.0.0 Safari/537.36 Edg/145.0.0.0\\",like Gecko) Chrome/145.0.0.0 Safari/537.36 Edg/145.0.0.0" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="LawCrime.us@SD" tvg-logo="https://yt3.googleusercontent.com/CRP3YudPa55QypbDnIvuh3erLZTsn2HK8ESR-2fJFFiLJVf7US2CKQELCKK_UowmHA3wCjAdxg=s512-c-k-c0x00ffffff-no-rj" tvg-name="like Gecko) Chrome/145.0.0.0 Safari/537.36 Edg/145.0.0.0\\",like Gecko) Chrome/145.0.0.0 Safari/537.36 Edg/145.0.0.0" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="LawCrime.us@SD" tvg-logo="https://yt3.googleusercontent.com/CRP3YudPa55QypbDnIvuh3erLZTsn2HK8ESR-2fJFFiLJVf7US2CKQELCKK_UowmHA3wCjAdxg=s512-c-k-c0x00ffffff-no-rj" tvg-name="like Gecko) Chrome/145.0.0.0 Safari/537.36 Edg/145.0.0.0\" group-title=\"Documentary\",Law & Crime (720p)",like Gecko) Chrome/145.0.0.0 Safari/537.36 Edg/145.0.0.0" group-title="Documentary",Law & Crime (720p)
+https://d35j504z0x2vu2.cloudfront.net/v1/master/0bc8e8376bd8417a1b6761138aa41c26c7309312/law-crime/playlist_scte.m3u8?ads.vf=uF_BpgvA1oi
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="LovePets.ca@US" tvg-logo="https://lovepetstv.com/wp-content/uploads/2022/12/LovePets_Logo_SecondaryColor.png" tvg-name="Love Pets (1080p)",Love Pets (1080p) • Documentary • disc-iptv-org-playlists-008
+https://amg01576-blueskyeenterta-lovepetsemea-samsungse-ctamh.amagi.tv/playlist/amg01576-blueskyeenterta-lovepetsemea-samsungse/playlist.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="LoveThePlanet.es@EN" tvg-logo="https://i.imgur.com/RBcD49X.png" tvg-name="Love The Planet (1080p) [Geo-blocked]",Love The Planet (1080p) [Geo-blocked] • Documentary • disc-iptv-org-playlists-008
+https://amg01821-lovetv-amg01821c8-xumo-us-3443.playouts.now.amagi.tv/playlist.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="LoveThePlanet.es@DE" tvg-logo="https://i.imgur.com/RBcD49X.png" tvg-name="Love The Planet DE (1080p) [Geo-blocked]",Love The Planet DE (1080p) [Geo-blocked] • Documentary • disc-iptv-org-playlists-008
+https://amg01821-amg01821c12-rlaxx-gb-10461.playouts.now.amagi.tv/playlist.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="LoveThePlanet.es@ES" tvg-logo="https://i.imgur.com/RBcD49X.png" tvg-name="Love The Planet ES (1080p) [Geo-blocked]",Love The Planet ES (1080p) [Geo-blocked] • Documentary • disc-iptv-org-playlists-008
+https://amg01821-lovetv-amg01821c9-rlaxx-gb-10458.playouts.now.amagi.tv/playlist.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="LoveThePlanet.es@IT" tvg-logo="https://i.imgur.com/RBcD49X.png" tvg-name="Love The Planet IT (1080p) [Geo-blocked]",Love The Planet IT (1080p) [Geo-blocked] • Documentary • disc-iptv-org-playlists-008
+https://amg01821-amg01821c11-rlaxx-gb-10459.playouts.now.amagi.tv/playlist.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="LuckyDog.us@SD" tvg-logo="https://i.imgur.com/1j4gwL3.png" tvg-name="Lucky Dog (720p)",Lucky Dog (720p) • Documentary • disc-iptv-org-playlists-008
+https://d3j95sejv6mybj.cloudfront.net/Lucky_Dog.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="MagellanTVNow.us@SD" tvg-logo="https://i.imgur.com/gEraSp5.png" tvg-name="MagellanTV Now (1080p)",MagellanTV Now (1080p) • Documentary • disc-iptv-org-playlists-008
+https://amg00376-magellan-amg00376c5-samsung-au-1708.playouts.now.amagi.tv/playlist/amg00376-magellantv-magellantvnowww-samsungau/playlist.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="N24Doku.de@SD" tvg-logo="https://upload.wikimedia.org/wikipedia/commons/thumb/3/3f/N24Doku.svg/960px-N24Doku.svg.png" tvg-name="N24 Doku",N24 Doku • Documentary • disc-iptv-org-playlists-008
+https://jmp2.uk/plu-60080e8a4bf36000076a81b1.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="NationalGeographic.tr@SD" tvg-logo="https://upload.wikimedia.org/wikipedia/commons/thumb/f/fc/Natgeologo.svg/960px-Natgeologo.svg.png" tvg-name="National Geographic (1080p) [Geo-blocked]",National Geographic (1080p) [Geo-blocked] • Documentary • disc-iptv-org-playlists-008
+https://saran-live.ercdn.net/natgeohd/index.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="NationalGeographic.fi@SD" tvg-logo="https://upload.wikimedia.org/wikipedia/commons/thumb/f/fc/Natgeologo.svg/960px-Natgeologo.svg.png" tvg-name="National Geographic (Finland) (720p) [Geo-blocked]",National Geographic (Finland) (720p) [Geo-blocked] • Documentary • disc-iptv-org-playlists-008
+https://live-fi.tvkaista.net/national-geographic/live.m3u8?hd=true
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="NationalGeographic.in@HD" tvg-logo="https://dtil.tmsimg.com/assets/s143574_ld_h15_aa.png?lock=720x540" tvg-name="National Geographic HD (1080p)",National Geographic HD (1080p) • Documentary • disc-iptv-org-playlists-008
+http://103.157.248.140:8000/play/a012/index.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="NationalGeographic.us@HDEast" tvg-logo="https://upload.wikimedia.org/wikipedia/commons/thumb/f/fc/Natgeologo.svg/960px-Natgeologo.svg.png" tvg-name="National Geographic HD East (720p) [Not 24/7]",National Geographic HD East (720p) [Not 24/7] • Documentary • disc-iptv-org-playlists-008
+https://tvpass.org/live/NationalGeographicEast/hd
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="NationalGeographic.jp@SD" tvg-logo="https://upload.wikimedia.org/wikipedia/commons/thumb/f/fc/Natgeologo.svg/960px-Natgeologo.svg.png" tvg-name="National Geographic Japan (1080p)",National Geographic Japan (1080p) • Documentary • disc-iptv-org-playlists-008
+http://cdns.jp-primehome.com:8000/zhongying/live/playlist.m3u8?cid=cs10
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="NationalGeographicWild.tr@SD" tvg-logo="https://upload.wikimedia.org/wikipedia/commons/thumb/2/27/National_Geographic_Wild_logo.svg/960px-National_Geographic_Wild_logo.svg.png" tvg-name="National Geographic Wild (1080p) [Geo-blocked]",National Geographic Wild (1080p) [Geo-blocked] • Documentary • disc-iptv-org-playlists-008
+https://saran-live.ercdn.net/natgeowild/index.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="NationalGeographicWild.in@HD" tvg-logo="https://xstreamcp-assets-msp.streamready.in/assets/LIVETV/LIVECHANNEL/LIVETV_LIVETVCHANNEL_NAT_GEO_WILD/images/LOGO_HD/image.png" tvg-name="National Geographic Wild HD (1080p)",National Geographic Wild HD (1080p) • Documentary • disc-iptv-org-playlists-008
+http://103.157.248.140:8000/play/a010/index.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="NationalGeographicWild.us@HDEast" tvg-logo="https://upload.wikimedia.org/wikipedia/commons/thumb/2/27/National_Geographic_Wild_logo.svg/960px-National_Geographic_Wild_logo.svg.png" tvg-name="National Geographic Wild HD East (720p) [Not 24/7]",National Geographic Wild HD East (720p) [Not 24/7] • Documentary • disc-iptv-org-playlists-008
+https://tvpass.org/live/NationalGeographicWildEast/hd
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="NatureTime.ca@UK" tvg-logo="https://i.imgur.com/72JmyjM.png" tvg-name="Nature Time (720p)",Nature Time (720p) • Documentary • disc-iptv-org-playlists-008
+https://jmp2.uk/plu-63d91c9c8795f30008678e62.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="NatureTime.ca@France" tvg-logo="https://i.imgur.com/72JmyjM.png" tvg-name="Nature Time France (1080p)",Nature Time France (1080p) • Documentary • disc-iptv-org-playlists-008
+https://bamusa-naturetime-emea-fra-rakuten.amagi.tv/playlist.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="NatureTime.ca@LATAM" tvg-logo="https://i.imgur.com/72JmyjM.png" tvg-name="NatureTime",NatureTime • Documentary • disc-iptv-org-playlists-008
+https://jmp2.uk/plu-681ba2729624e6275efe0044.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="NatureTime.ca@AU" tvg-logo="https://i.imgur.com/72JmyjM.png" tvg-name="NatureTime (1080p)",NatureTime (1080p) • Documentary • disc-iptv-org-playlists-008
+https://amg00090-blueantllc-lovenature-au-samsungau-wggcn.amagi.tv/playlist/amg00090-blueantllc-lovenature-au-samsungau/playlist.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="NatureTime.ca@ES" tvg-logo="https://i.imgur.com/72JmyjM.png" tvg-name="NatureTime (1080p)",NatureTime (1080p) • Documentary • disc-iptv-org-playlists-008
+https://shls-live-ak.akamaized.net/out/v1/b06a89a463764d3688cda337d40dc5bf/index.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="NatureTime.ca@SD" tvg-logo="https://i.imgur.com/72JmyjM.png" tvg-name="NatureTime Finland (1080p)",NatureTime Finland (1080p) • Documentary • disc-iptv-org-playlists-008
+https://bamusa-naturetime-emea-eng-rakuten.amagi.tv/playlist.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="OzbekistonTarixi.uz@SD" tvg-logo="https://i.imgur.com/iTTd3Ir.png" tvg-name="O'zbekiston Tarixi (1080p)",O'zbekiston Tarixi (1080p) • Documentary • disc-iptv-org-playlists-008
+https://stream8.cinerama.uz/1209/tracks-v1a1/playlist.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="OnTheCase.us@UK" tvg-logo="https://i.imgur.com/TAmVjUL.png" tvg-name="On The Case",On The Case • Documentary • disc-iptv-org-playlists-008
+https://jmp2.uk/plu-615af74dfe3d8e0007524511.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="PersianaDocs.fr@HD" tvg-logo="https://www.lyngsat.com/logo/tv/pp/persiana-docs-fr.png" tvg-name="Persiana Docs",Persiana Docs • Documentary • disc-iptv-org-playlists-008
+https://scihls.persiana.live/hls/stream.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="PersianaTravel.fr@SD" tvg-logo="https://www.lyngsat.com/logo/tv/pp/persiana-travel-fr.png" tvg-name="Persiana Travel",Persiana Travel • Documentary • disc-iptv-org-playlists-008
+https://ptravelhls.persiana.live/hls/stream.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="PlutoTVAnimals.us@Germany" tvg-logo="https://i.imgur.com/N00seOn.png" tvg-name="Pluto TV Animals",Pluto TV Animals • Documentary • disc-iptv-org-playlists-008
+https://jmp2.uk/plu-5d767ae7b456c8cf265ce922.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="PlutoTVAnimals.us@UK" tvg-logo="https://i.imgur.com/N00seOn.png" tvg-name="Pluto TV Animals",Pluto TV Animals • Documentary • disc-iptv-org-playlists-008
+https://jmp2.uk/plu-5ddf8ea0d000120009bcad83.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="PlutoTVCrime.us@UK" tvg-logo="https://i.imgur.com/QwEpDY9.png" tvg-name="Pluto TV Crime",Pluto TV Crime • Documentary • disc-iptv-org-playlists-008
+https://jmp2.uk/plu-5d767790d0438aceb41d03ae.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="PlutoTVCrime.us@Germany" tvg-logo="https://i.imgur.com/QwEpDY9.png" tvg-name="Pluto TV Crime",Pluto TV Crime • Documentary • disc-iptv-org-playlists-008
+https://jmp2.uk/plu-5e7b6c60fd20c50007910bf5.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="PlutoTVHistory.us@US" tvg-logo="https://i.imgur.com/XkQD5kM.png" tvg-name="Pluto TV History",Pluto TV History • Documentary • disc-iptv-org-playlists-008
+https://jmp2.uk/plu-5a4d35dfa5c02e717a234f86.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="PlutoTVHistory.us@UK" tvg-logo="https://i.imgur.com/XkQD5kM.png" tvg-name="Pluto TV History",Pluto TV History • Documentary • disc-iptv-org-playlists-008
+https://jmp2.uk/plu-5d4af1803e7983b391d73b13.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="PlutoTVHistory.us@Germany" tvg-logo="https://i.imgur.com/XkQD5kM.png" tvg-name="Pluto TV History",Pluto TV History • Documentary • disc-iptv-org-playlists-008
+https://jmp2.uk/plu-5d767b1c126c65d0a307355f.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="PlutoTVInvestigation.us@France" tvg-logo="https://i.imgur.com/8LdACfR.png" tvg-name="Pluto TV Investigation",Pluto TV Investigation • Documentary • disc-iptv-org-playlists-008
+https://jmp2.uk/plu-63808dc806aa4700075f319a.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="PlutoTVInvestigacao.us@Brazil" tvg-logo="https://i.imgur.com/JlQq0YJ.png" tvg-name="Pluto TV Investigação",Pluto TV Investigação • Documentary • disc-iptv-org-playlists-008
+https://jmp2.uk/plu-5f32cf37c9ff2b00082adbc8.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="PlutoTVParanormal.us@US" tvg-logo="https://i.imgur.com/ApN6nfw.png" tvg-name="Pluto TV Paranormal",Pluto TV Paranormal • Documentary • disc-iptv-org-playlists-008
+https://jmp2.uk/plu-5adf96e3e738977e2c31cb04.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="PlutoTVParanormal.us@UK" tvg-logo="https://i.imgur.com/ApN6nfw.png" tvg-name="Pluto TV Paranormal",Pluto TV Paranormal • Documentary • disc-iptv-org-playlists-008
+https://jmp2.uk/plu-5d4af2ffa9506ab29cf38c38.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="PlutoTVParanormal.us@Germany" tvg-logo="https://i.imgur.com/ApN6nfw.png" tvg-name="Pluto TV Paranormal",Pluto TV Paranormal • Documentary • disc-iptv-org-playlists-008
+https://jmp2.uk/plu-5f98487036af340008da1e37.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="Reelz.us@SD" tvg-logo="https://upload.wikimedia.org/wikipedia/commons/thumb/1/19/Reelz.svg/960px-Reelz.svg.png" tvg-name="REELZ Famous & Infamous (1080p)",REELZ Famous & Infamous (1080p) • Documentary • disc-iptv-org-playlists-008
+https://d3serb1fmh623s.cloudfront.net/playlist.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="RLPROTV.cd@SD" tvg-logo="https://i.imgur.com/PIBtCEN.jpeg" tvg-name="RL PRO TV",RL PRO TV • Documentary • disc-iptv-org-playlists-008
+https://stream.berosat.live:19360/rlpro-tv/rlpro-tv.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="RTDocumentary.ru@English" tvg-logo="https://i.imgur.com/aeu5zIC.png" tvg-name="RT Documentary English (1080p) [Geo-blocked]",RT Documentary English (1080p) [Geo-blocked] • disc-iptv-org-playlists-008
+https://rt-rtd.rttv.com/dvr/rtdoc/playlist.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="RTDocumentary.ru@Russian" tvg-logo="https://i.imgur.com/aeu5zIC.png" tvg-name="RT Documentary Russian (1080p)",RT Documentary Russian (1080p) • disc-iptv-org-playlists-008
+https://rt-doc.rttv.com/dvr/rtdru/playlist.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="SafariTV.in@SD" tvg-logo="https://xstreamcp-assets-msp.streamready.in/assets/LIVETV/LIVECHANNEL/LIVETV_LIVETVCHANNEL_SAFARI_TV/images/LOGO_HD/image.png" tvg-name="Safari TV (480p) [Not 24/7]",Safari TV (480p) [Not 24/7] • Documentary • disc-iptv-org-playlists-008
+https://j78dp346yq5r-hls-live.5centscdn.com/safari/live.stream/playlist.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="SensingMurder.us@UK" tvg-logo="https://i.imgur.com/HYEABSt.png" tvg-name="Sensing Murder",Sensing Murder • Documentary • disc-iptv-org-playlists-008
+https://jmp2.uk/plu-5e9ed47c26ebb000074af566.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="SonyBBCEarth.in@HD" tvg-logo="https://dtil.tmsimg.com/assets/s143800_ld_h15_aa.png?lock=720x540" tvg-name="Sony BBC Earth HD (1080p) [Geo-blocked]",Sony BBC Earth HD (1080p) [Geo-blocked] • Documentary • disc-iptv-org-playlists-008
+https://sl.vodep39240327.workers.dev/channel/SONY%20BBC%20EARTH%20HD.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="SpikePlutoTV.us@SD" tvg-logo="https://i.imgur.com/woY8Ecb.png" tvg-name="Spike Pluto TV",Spike Pluto TV • Documentary • disc-iptv-org-playlists-008
+https://jmp2.uk/plu-5812bcc8237a6ff45d16c407.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="StorieCriminali.es@IT" tvg-logo="https://images.pluto.tv/channels/66177d18c8311c0008d077d0/colorLogoPNG.png" tvg-name="Storie Criminali",Storie Criminali • Documentary • disc-iptv-org-playlists-008
+https://jmp2.uk/plu-66177d18c8311c0008d077d0.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="TeenMom.us@SD" tvg-logo="https://i.imgur.com/8o3ClCV.png" tvg-name="Teen Mom",Teen Mom • Documentary • disc-iptv-org-playlists-008
+https://jmp2.uk/plu-62d550d81054990007db7798.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="TERRA.ru@SD" tvg-logo="https://i.imgur.com/ZxUjCpF.png" tvg-name="Terra HD (720p)",Terra HD (720p) • Documentary • disc-iptv-org-playlists-008
+http://31.148.48.15/Terra_HD/index.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="TerraMaterWILD.de@German" tvg-logo="https://i.imgur.com/EbMK3Ph.png" tvg-name="Terra Mater WILD (1080p)",Terra Mater WILD (1080p) • Documentary • disc-iptv-org-playlists-008
+https://53ff3982.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/UmxheHhUVi1ldV9UZXJyYU1hdGVyV2lsZF9ITFM/playlist.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="TerraMaterWILD.de@English" tvg-logo="https://i.imgur.com/EbMK3Ph.png" tvg-name="Terra Mater WILD English (1080p)",Terra Mater WILD English (1080p) • Documentary • disc-iptv-org-playlists-008
+https://amg01775-amg01775c1-amgplt0343.playout.now3.amagi.tv/playlist/amg01775-amg01775c1-amgplt0343/playlist.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="TotalCrime.ca@CA" tvg-logo="https://images.pluto.tv/channels/62e93b8eb8e02600071f8b1d/colorLogoPNG_1731000193486.png" tvg-name="Total Crime (1080p)",Total Crime (1080p) • Documentary • disc-iptv-org-playlists-008
+https://aegis-cloudfront-1.tubi.video/b062c287-a170-47df-99e4-f5dcd441ee59/playlist.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="TRTBelgesel.tr@SD" tvg-logo="https://upload.wikimedia.org/wikipedia/commons/thumb/0/09/TRT_Belgesel_logo_%282019-%29.svg/960px-TRT_Belgesel_logo_%282019-%29.svg.png" tvg-name="TRT Belgesel (720p)",TRT Belgesel (720p) • Documentary • disc-iptv-org-playlists-008
+https://tv-trtbelgesel.medya.trt.com.tr/master.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="Unidentified.us@SD" tvg-logo="https://i.imgur.com/naYszow.jpg" tvg-name="Unidentified (1080p)",Unidentified (1080p) • Documentary • disc-iptv-org-playlists-008
+https://d3ify425qsio2d.cloudfront.net/playlist.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="ViasatExplore.tr@SD" tvg-logo="https://i.imgur.com/DyT5pKB.png" tvg-name="Viasat Explore",Viasat Explore • Documentary • disc-iptv-org-playlists-008
+https://tv.arectv29.sbs/live/viasathistory.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="IntoCrime.fr@SD" tvg-logo="https://i.imgur.com/43at4M2.png" tvg-name="Zylo Into Crime (1080p)",Zylo Into Crime (1080p) • Documentary • disc-iptv-org-playlists-008
+https://amg00711-zylo-amg00711c10-rakuten-fr-6731.playouts.now.amagi.tv/playlist.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="CT2.cz@SD" tvg-logo="https://upload.wikimedia.org/wikipedia/commons/thumb/0/08/%C4%8CT2_logo_2012.svg/960px-%C4%8CT2_logo_2012.svg.png" tvg-name="ČT 2",ČT 2 • Documentary • disc-iptv-org-playlists-008
+http://88.212.15.19/live/test_ct2_25p/playlist.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="Istoriya.ru@SD" tvg-logo="https://i.imgur.com/eEjPail.png" tvg-name="История (576p)",История (576p) • Documentary • disc-iptv-org-playlists-008
+http://31.148.48.15/Istoriya/index.m3u8
+
+#EXTINF:-1 group-title="Documentary" iptv-group="Documentary" iptv-notes="raw download" iptv-source="disc-iptv-org-playlists-008" tvg-id="Nano.ru@HD" tvg-logo="https://i.imgur.com/dYj3XDa.png" tvg-name="Нано ТВ HD (576p)",Нано ТВ HD (576p) • Documentary • disc-iptv-org-playlists-008
+http://s1.tv-nano.com/Nano_rec/index.m3u8
 

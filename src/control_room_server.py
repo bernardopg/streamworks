@@ -31,6 +31,18 @@ class MpvController:
     def exists(self) -> bool:
         return self.socket_path.exists()
 
+    def socket_alive(self) -> bool:
+        if not self.exists():
+            return False
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+                client.settimeout(0.5)
+                client.connect(str(self.socket_path))
+            return True
+        except OSError:
+            self.socket_path.unlink(missing_ok=True)
+            return False
+
     def _send(self, command: list[object]) -> dict[str, object]:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
             client.settimeout(2)
@@ -48,27 +60,35 @@ class MpvController:
         return json.loads(line or "{}")
 
     def command(self, command: list[object]) -> dict[str, object]:
-        if not self.exists():
+        if not self.socket_alive():
             raise RuntimeError("mpv IPC indisponivel")
-        return self._send(command)
+        try:
+            return self._send(command)
+        except OSError:
+            self.socket_path.unlink(missing_ok=True)
+            raise RuntimeError("mpv IPC indisponivel")
 
     def ensure_started(self, url: str, title: str) -> None:
-        if self.exists():
+        if self.socket_alive():
             return
         self.socket_path.unlink(missing_ok=True)
         mpv = shutil_which("mpv")
         if not mpv:
             raise RuntimeError("mpv nao encontrado")
+        args = [
+            mpv,
+            "--idle=yes",
+            f"--input-ipc-server={self.socket_path}",
+            "--title=IPTV Control Room",
+            "--force-media-title=" + title,
+        ]
+        if os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"):
+            args.extend(["--force-window=yes", url])
+        else:
+            # Keep mpv alive for server-side verification even without a GUI session.
+            args.extend(["--vo=null", "--ao=null", url])
         subprocess.Popen(
-            [
-                mpv,
-                "--idle=yes",
-                "--force-window=yes",
-                f"--input-ipc-server={self.socket_path}",
-                "--title=IPTV Control Room",
-                "--force-media-title=" + title,
-                url,
-            ],
+            args,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             stdin=subprocess.DEVNULL,
@@ -89,18 +109,24 @@ class MpvController:
         return self.state()
 
     def stop(self) -> dict[str, object]:
-        if not self.exists():
+        if not self.socket_alive():
             return {"running": False}
-        self.command(["stop"])
+        try:
+            self.command(["stop"])
+        except RuntimeError:
+            return {"running": False, "socket": str(self.socket_path)}
         return self.state()
 
     def state(self) -> dict[str, object]:
-        if not self.exists():
+        if not self.socket_alive():
             return {"running": False, "socket": str(self.socket_path)}
-        idle = self.command(["get_property", "idle-active"]).get("data")
-        title = self.command(["get_property", "media-title"]).get("data")
-        pause = self.command(["get_property", "pause"]).get("data")
-        filename = self.command(["get_property", "path"]).get("data")
+        try:
+            idle = self.command(["get_property", "idle-active"]).get("data")
+            title = self.command(["get_property", "media-title"]).get("data")
+            pause = self.command(["get_property", "pause"]).get("data")
+            filename = self.command(["get_property", "path"]).get("data")
+        except RuntimeError:
+            return {"running": False, "socket": str(self.socket_path)}
         return {
             "running": True,
             "idle": bool(idle),
@@ -133,7 +159,9 @@ def resolve_static(path: str) -> Path | None:
     return candidate
 
 
-def json_response(handler: BaseHTTPRequestHandler, payload: dict[str, object], status: int = 200) -> None:
+def json_response(
+    handler: BaseHTTPRequestHandler, payload: dict[str, object], status: int = 200
+) -> None:
     raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     handler.send_response(status)
     handler.send_header("Content-Type", "application/json; charset=utf-8")
@@ -153,9 +181,13 @@ def make_handler(mpv: MpvController):
             parsed = urlparse(self.path)
             if parsed.path == "/api/state":
                 ensure_dashboard()
-                json_response(self, {"ok": True, "mpv": mpv.state(), "dashboard": str(DASHBOARD_FILE)})
+                json_response(
+                    self,
+                    {"ok": True, "mpv": mpv.state(), "dashboard": str(DASHBOARD_FILE)},
+                )
                 return
 
+            target: Path | None
             if parsed.path == "/":
                 ensure_dashboard()
                 target = DASHBOARD_FILE
@@ -169,7 +201,11 @@ def make_handler(mpv: MpvController):
             data = target.read_bytes()
             mime, _ = mimetypes.guess_type(target.name)
             self.send_response(HTTPStatus.OK)
-            self.send_header("Content-Type", (mime or "application/octet-stream") + ("; charset=utf-8" if mime and mime.startswith("text/") else ""))
+            self.send_header(
+                "Content-Type",
+                (mime or "application/octet-stream")
+                + ("; charset=utf-8" if mime and mime.startswith("text/") else ""),
+            )
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
             self.wfile.write(data)
@@ -189,7 +225,9 @@ def make_handler(mpv: MpvController):
                     url = str(payload.get("url", "")).strip()
                     title = str(payload.get("title", "Canal")).strip() or "Canal"
                     if not url:
-                        json_response(self, {"ok": False, "error": "url obrigatoria"}, status=400)
+                        json_response(
+                            self, {"ok": False, "error": "url obrigatoria"}, status=400
+                        )
                         return
                     state = mpv.play(url, title)
                     json_response(self, {"ok": True, "mpv": state})
@@ -211,11 +249,18 @@ def make_handler(mpv: MpvController):
 def maybe_open(url: str) -> None:
     opener = shutil_which("xdg-open")
     if opener:
-        subprocess.Popen([opener, url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        subprocess.Popen(
+            [opener, url],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Serve local control room with mpv IPC integration")
+    parser = argparse.ArgumentParser(
+        description="Serve local control room with mpv IPC integration"
+    )
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8472)
     parser.add_argument("--open", action="store_true")
