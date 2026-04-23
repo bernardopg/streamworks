@@ -1,0 +1,24 @@
+{
+  "update": {
+    "workers": 16,
+    "timeout": 45,
+    "progress_every": 25,
+    "limit": 0
+  },
+  "validate": {
+    "workers": 6,
+    "timeout": 12,
+    "progress_every": 50,
+    "limit": 0
+  },
+  "full_validation": {
+    "workers": 8,
+    "timeout": 12,
+    "progress_every": 50,
+    "input": "/home/bitter/iptv/playlists/current/normalized.m3u"
+  },
+  "control_room": {
+    "host": "127.0.0.1",
+    "port": 8472
+  }
+}

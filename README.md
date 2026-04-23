@@ -1,63 +1,137 @@
 # IPTV Workspace
 
-Workspace para organizar, baixar, descobrir, unificar, validar e publicar listas M3U de forma limpa e previsível.
+Workspace local para descobrir, baixar, unificar, validar, recortar e publicar playlists M3U com uma operação previsível.
 
-## Objetivo
-- ingerir várias fontes de listas M3U definidas em `config/sources.txt`
-- descobrir novas playlists a partir de seeds controlados em `config/discovery_seeds.txt`
-- salvar snapshots brutos por data em `data/raw/<YYYY-MM-DD>/`
-- unificar tudo em uma playlist mestre em `playlists/current/master.m3u`
-- validar os streams e gerar `playlists/current/functional.m3u`
-- gerar playlists personalizadas em `playlists/current/profiles/`
-- manter histórico diário em `playlists/archive/<YYYY-MM-DD>/`
-- gerar relatórios em `data/reports/`
-- publicar um dashboard/player local em `data/dashboard/index.html`
+## O que este projeto faz
 
-## Estrutura criada
-- `config/` — fontes e parâmetros
-- `data/raw/` — downloads brutos diários
-- `data/merged/` — listas unificadas intermediárias
-- `data/normalized/` — listas padronizadas
-- `data/validated/` — listas aprovadas pelo validador
-- `data/reports/` — manifestos e estatísticas
-- `playlists/current/` — saída atual
-- `playlists/archive/` — histórico por dia
-- `playlists/current/profiles/` — playlists personalizadas por perfil
-- `scripts/` — rotinas antigas e materiais legados
-- `src/` — lógica central em Python
-- `src/iptv_ops.py` — comandos operacionais, player, Kodi, cron e systemd em Python
-- `src/webui/` — template, CSS e JS do control room
-- `iptv` — entrada principal da linha de comando em Python
-- `iptv-gui` — launcher desktop em Python
-- `logs/` — logs das rotinas
+O fluxo principal do projeto é:
 
-## Fluxo diário
-1. `src/iptv_pipeline.py discover` encontra playlists adicionais a partir de seeds e allowlist.
-2. `./iptv fetch` baixa todas as fontes declaradas.
-3. `src/iptv_pipeline.py merge` consolida e deduplica por URL.
-4. `src/iptv_pipeline.py validate` testa os links e gera a playlist funcional.
-5. `src/iptv_pipeline.py profiles` cria recortes personalizados.
-6. `./iptv daily` orquestra tudo, gera dashboard e arquiva o resultado.
+1. descobrir novas playlists públicas a partir de seeds controlados
+2. baixar fontes declaradas em `config/`
+3. consolidar tudo em uma biblioteca mestre
+4. normalizar e filtrar entradas inválidas ou indesejadas
+5. validar streams para gerar uma biblioteca funcional
+6. gerar perfis temáticos prontos para consumo
+7. publicar um dashboard/player local e arquivar o resultado diário
 
-## Comandos principais
+## Modos de uso
+
+### 1. GUI desktop
+
+Abra a interface gráfica:
+
 ```bash
 cd /home/bitter/iptv
-./iptv fetch
-python3 ./src/iptv_pipeline.py merge --input-dir ./data/raw/$(date +%F) --output ./playlists/current/master.m3u
-python3 ./src/iptv_pipeline.py validate --input ./playlists/current/master.m3u --output ./playlists/current/functional.m3u
-./iptv profiles
+./iptv-gui
+```
+
+A GUI agora tem:
+- barra de rolagem na coluna lateral para mostrar todas as ações
+- card de `Full validation`
+- presets de performance: `Rápido`, `Balanceado` e `Agressivo`
+- janela de configurações gráficas para editar parâmetros e arquivos em `config/`
+- ícone próprio do app em `assets/iptv-control-room.png`
+
+### 2. CLI operacional
+
+Comandos mais usados:
+
+```bash
+cd /home/bitter/iptv
+./iptv update
+./iptv validate
+./iptv full-validation
 ./iptv dashboard --open
-./iptv control-room --open
+./iptv control-room --no-open
+./iptv stats
 ./iptv daily
 ```
 
-## Observações
-- O pipeline preserva `#EXTINF` e linhas auxiliares como `#EXTVLCOPT`.
-- Os comandos operacionais agora vivem em `./iptv` e `src/iptv_ops.py`; os `.sh` antigos foram removidos.
-- A descoberta automatica deve ficar restrita a catalogos publicos e controlados; ajuste `config/source_allowlist.txt` e `config/discovery_seeds.txt` antes de ampliar o crawl.
-- A configuração inicial usa fontes públicas como exemplo; substitua ou adicione novas fontes em `config/sources.txt`.
-- A validação com `ffmpeg` pode ser pesada em listas grandes; ajuste `VALIDATION_LIMIT` e `VALIDATION_WORKERS` conforme necessário.
-- Perfis iniciais moram em `config/profiles.json` e podem ser refinados por fonte, grupo, host e palavras-chave.
-- Para abrir a interface completa com playback nativo via `mpv`, use `./iptv control-room --open`.
-- Para automação local sem cron, use `./iptv install-systemd-user`.
-- Para abrir a GUI desktop, use `./iptv-gui`.
+## Documentação organizada
+
+- `docs/PROJECT_MAP.md` — mapa do projeto, diretórios e arquivos principais
+- `docs/COMMANDS.md` — explicação de cada comando, com exemplos
+- `docs/CONFIGURATION.md` — o que faz cada arquivo dentro de `config/`
+- `docs/GUI.md` — como usar a GUI, a rolagem e a tela de configurações
+- `docs/legacy/` — material antigo mantido apenas como referência histórica
+
+## Estrutura principal
+
+- `config/` — fontes, filtros, perfis, allowlist, seeds e ajustes da GUI
+- `src/` — pipeline, helpers operacionais, GUI desktop, servidor web e assets web
+- `data/raw/<data>/` — downloads brutos por dia
+- `data/merged/<data>/` — biblioteca intermediária consolidada
+- `data/normalized/<data>/` — biblioteca limpa/normalizada
+- `data/validated/<data>/` — biblioteca validada
+- `data/reports/<data>/` — relatórios JSON/TSV/CSV do pipeline
+- `data/dashboard/` — dashboard HTML publicado localmente
+- `playlists/current/` — saídas atuais em uso
+- `playlists/archive/<data>/` — snapshots históricos
+- `logs/` — logs operacionais, incluindo full validation
+
+## Fluxo recomendado
+
+### Atualização rápida da biblioteca
+
+```bash
+./iptv update
+```
+
+Usa:
+- fetch
+- merge
+- normalize
+- profiles
+- refresh do dashboard
+
+### Validação rápida da biblioteca atual
+
+```bash
+./iptv validate
+```
+
+Usa a biblioteca atual, testa streams e gera:
+- `playlists/current/functional.m3u`
+- ranking por fonte em `data/reports/<data>/ranking.csv`
+- relatório em `data/reports/<data>/validation.json`
+
+### Validação completa com log dedicado
+
+```bash
+./iptv full-validation
+```
+
+Útil para rodadas mais pesadas e rastreáveis. Gera log em `logs/full-validation-*.log`.
+
+### Rotina diária completa
+
+```bash
+./iptv daily
+```
+
+Executa:
+- discover
+- fetch
+- merge
+- normalize
+- validate
+- profiles
+- dashboard
+- archive
+
+## Arquivos de saída mais importantes
+
+- `playlists/current/master.m3u` — biblioteca consolidada
+- `playlists/current/normalized.m3u` — biblioteca filtrada/normalizada
+- `playlists/current/functional.m3u` — streams aprovados na validação
+- `playlists/current/profiles/*.m3u` — recortes temáticos
+- `data/dashboard/index.html` — dashboard local
+- `data/dashboard/latest.json` — métricas consumidas pela GUI
+
+## Observações práticas
+
+- `./iptv` é a superfície principal para operação diária.
+- `src/iptv_pipeline.py` expõe comandos de baixo nível para trabalho mais granular.
+- a GUI consome e salva ajustes em `config/gui_settings.json`
+- os arquivos em `config/` podem ser editados manualmente ou pela GUI
+- o dashboard HTML é gerado em `data/dashboard/`, enquanto os assets-fonte vivem em `src/webui/`

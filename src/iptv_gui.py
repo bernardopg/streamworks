@@ -15,6 +15,7 @@ provides.
 from __future__ import annotations
 
 import os
+import json
 import queue
 import shlex
 import signal
@@ -24,6 +25,7 @@ import threading
 import time
 import tkinter as tk
 import webbrowser
+from copy import deepcopy
 from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog, ttk
 from typing import Callable, Iterable
@@ -62,9 +64,89 @@ FONT_SUB   = ("Inter", 11)
 FONT_MONO  = ("JetBrains Mono", 9)
 FONT_MICRO = ("Inter", 9)
 
-SERVER_HOST = "127.0.0.1"
-SERVER_PORT = 8472
-SERVER_URL  = f"http://{SERVER_HOST}:{SERVER_PORT}/"
+DEFAULT_SERVER_HOST = "127.0.0.1"
+DEFAULT_SERVER_PORT = 8472
+CONFIG_DIR = ROOT / "config"
+ASSETS_DIR = ROOT / "assets"
+APP_ICON_PNG = ASSETS_DIR / "iptv-control-room.png"
+APP_ICON_SVG = ASSETS_DIR / "iptv-control-room.svg"
+GUI_SETTINGS_FILE = CONFIG_DIR / "gui_settings.json"
+DEFAULT_GUI_SETTINGS = {
+    "update": {
+        "workers": 16,
+        "timeout": 45,
+        "progress_every": 25,
+        "limit": 0,
+    },
+    "validate": {
+        "workers": 6,
+        "timeout": 12,
+        "progress_every": 50,
+        "limit": 0,
+    },
+    "full_validation": {
+        "workers": 8,
+        "timeout": 12,
+        "progress_every": 50,
+        "input": str(ROOT / "playlists" / "current" / "normalized.m3u"),
+    },
+    "control_room": {
+        "host": DEFAULT_SERVER_HOST,
+        "port": DEFAULT_SERVER_PORT,
+    },
+}
+EDITABLE_CONFIGS: tuple[tuple[str, Path, str], ...] = (
+    ("sources", CONFIG_DIR / "sources.txt", "Fontes diretas consumidas pelo fetch."),
+    ("discovery", CONFIG_DIR / "discovery_seeds.txt", "Seeds usados pelo discover/crawl controlado."),
+    ("allowlist", CONFIG_DIR / "source_allowlist.txt", "Domínios/rotas permitidos para descoberta."),
+    ("filters", CONFIG_DIR / "filters.txt", "Regex que removem lixo, placeholders e streams ruins."),
+    ("profiles", CONFIG_DIR / "profiles.json", "Perfis temáticos gerados em playlists/current/profiles/."),
+)
+PRESET_SETTINGS: dict[str, dict] = {
+    "rapido": {
+        "label": "Rápido",
+        "description": "Menos carga e respostas rápidas para testar mudanças sem esquentar a máquina.",
+        "settings": {
+            "update": {"workers": 8, "timeout": 25, "progress_every": 20, "limit": 150},
+            "validate": {"workers": 4, "timeout": 8, "progress_every": 25, "limit": 200},
+            "full_validation": {"workers": 6, "timeout": 8, "progress_every": 25},
+            "control_room": {"host": DEFAULT_SERVER_HOST, "port": DEFAULT_SERVER_PORT},
+        },
+    },
+    "balanceado": {
+        "label": "Balanceado",
+        "description": "Bom ponto de partida para operação normal do workspace.",
+        "settings": deepcopy(DEFAULT_GUI_SETTINGS),
+    },
+    "agressivo": {
+        "label": "Agressivo",
+        "description": "Usa mais paralelismo para varrer mais fontes e validar mais rápido quando o hardware aguenta.",
+        "settings": {
+            "update": {"workers": 32, "timeout": 60, "progress_every": 50, "limit": 0},
+            "validate": {"workers": 12, "timeout": 12, "progress_every": 50, "limit": 0},
+            "full_validation": {"workers": 16, "timeout": 12, "progress_every": 50},
+            "control_room": {"host": DEFAULT_SERVER_HOST, "port": DEFAULT_SERVER_PORT},
+        },
+    },
+}
+
+
+def make_server_url(host: str, port: int) -> str:
+    return f"http://{host}:{port}/"
+
+
+def clone_default_settings() -> dict:
+    return deepcopy(DEFAULT_GUI_SETTINGS)
+
+
+def merge_settings(base: dict, overrides: dict) -> dict:
+    merged = deepcopy(base)
+    for key, value in overrides.items():
+        if isinstance(value, dict) and isinstance(merged.get(key), dict):
+            merged[key] = merge_settings(merged[key], value)
+        else:
+            merged[key] = value
+    return merged
 
 
 # --------------------------------------------------------------------------- theming
@@ -125,6 +207,13 @@ def apply_theme(root: tk.Tk) -> None:
     style.configure("Horizontal.TProgressbar", background=COLORS["accent"], troughcolor=COLORS["panel_alt"],
                     bordercolor=COLORS["line"], lightcolor=COLORS["accent"], darkcolor=COLORS["accent_soft"])
 
+    style.configure("TNotebook", background=COLORS["bg"], borderwidth=0)
+    style.configure("TNotebook.Tab", background=COLORS["panel_alt"], foreground=COLORS["ink_dim"],
+                    padding=(14, 8), borderwidth=0)
+    style.map("TNotebook.Tab",
+              background=[("selected", COLORS["panel"]), ("active", COLORS["panel_high"])],
+              foreground=[("selected", COLORS["ink"]), ("active", COLORS["ink"])])
+
     # scrollbars
     style.configure("Vertical.TScrollbar", background=COLORS["panel_alt"],
                     troughcolor=COLORS["bg"], bordercolor=COLORS["bg"],
@@ -154,11 +243,21 @@ class IptvGUI:
         self.root.minsize(920, 620)
         apply_theme(root)
 
+        self._icon_image: tk.PhotoImage | None = None
+        self.settings = self._load_settings()
+        self._settings_window: tk.Toplevel | None = None
+        self._settings_vars: dict[str, tk.StringVar] = {}
+        self._config_editors: dict[str, tk.Text] = {}
+        self._config_paths = {key: path for key, path, _ in EDITABLE_CONFIGS}
+        self._sidebar_mousewheel_bound = False
+
         self._q: queue.Queue[tuple[str, str]] = queue.Queue()
         self._worker: threading.Thread | None = None
         self._worker_proc: subprocess.Popen | None = None
         self._server_proc: subprocess.Popen | None = None
 
+        self._apply_window_icon(root)
+        self._bind_shortcuts()
         self._build_layout()
         self._tick_queue()
         self._refresh_status()
@@ -168,6 +267,59 @@ class IptvGUI:
             self._log("Aviso: ops/pipeline/servidor nao encontrados — verifique src/", tag="warn")
 
         root.protocol("WM_DELETE_WINDOW", self._on_close)
+
+    def _load_settings(self) -> dict:
+        settings = clone_default_settings()
+        if not GUI_SETTINGS_FILE.exists():
+            return settings
+        try:
+            raw = json.loads(GUI_SETTINGS_FILE.read_text(encoding="utf-8"))
+        except Exception:
+            return settings
+        if isinstance(raw, dict):
+            return merge_settings(settings, raw)
+        return settings
+
+    def _write_settings(self, settings: dict | None = None) -> None:
+        GUI_SETTINGS_FILE.parent.mkdir(parents=True, exist_ok=True)
+        GUI_SETTINGS_FILE.write_text(
+            json.dumps(settings or self.settings, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+
+    def _section(self, name: str) -> dict:
+        value = self.settings.get(name, {})
+        return value if isinstance(value, dict) else {}
+
+    def _control_room_host(self) -> str:
+        host = str(self._section("control_room").get("host", DEFAULT_SERVER_HOST)).strip()
+        return host or DEFAULT_SERVER_HOST
+
+    def _control_room_port(self) -> int:
+        raw = self._section("control_room").get("port", DEFAULT_SERVER_PORT)
+        try:
+            port = int(raw)
+        except (TypeError, ValueError):
+            return DEFAULT_SERVER_PORT
+        return port if 1 <= port <= 65535 else DEFAULT_SERVER_PORT
+
+    def _server_url(self) -> str:
+        return make_server_url(self._control_room_host(), self._control_room_port())
+
+    def _apply_window_icon(self, window: tk.Misc) -> None:
+        if not APP_ICON_PNG.exists():
+            return
+        try:
+            if self._icon_image is None:
+                self._icon_image = tk.PhotoImage(file=str(APP_ICON_PNG))
+            window.iconphoto(True, self._icon_image)
+        except tk.TclError:
+            pass
+
+    def _bind_shortcuts(self) -> None:
+        self.root.bind("<Control-comma>", lambda _event: self._open_settings_window())
+        self.root.bind("<F5>", lambda _event: self._on_update())
+        self.root.bind("<F6>", lambda _event: self._on_validate())
 
     # ---- layout -----------------------------------------------------------
     def _build_layout(self) -> None:
@@ -196,9 +348,24 @@ class IptvGUI:
         self._build_status_bar(self.status_bar)
 
         # left sidebar -------------------------------------------------
-        sidebar = ttk.Frame(outer, style="Panel.TFrame", padding=(14, 14))
-        sidebar.grid(row=1, column=0, sticky="nsew", padx=(0, 12))
+        sidebar_shell = ttk.Frame(outer, style="Panel.TFrame", padding=(0, 0))
+        sidebar_shell.grid(row=1, column=0, sticky="nsew", padx=(0, 12))
+        sidebar_shell.columnconfigure(0, weight=1)
+        sidebar_shell.rowconfigure(0, weight=1)
+
+        self.sidebar_canvas = tk.Canvas(sidebar_shell, bg=COLORS["panel"], highlightthickness=0, bd=0)
+        self.sidebar_canvas.grid(row=0, column=0, sticky="nsew")
+        sidebar_scroll = ttk.Scrollbar(sidebar_shell, orient="vertical", command=self.sidebar_canvas.yview)
+        sidebar_scroll.grid(row=0, column=1, sticky="ns")
+        self.sidebar_canvas.configure(yscrollcommand=sidebar_scroll.set)
+
+        sidebar = tk.Frame(self.sidebar_canvas, bg=COLORS["panel"], padx=14, pady=14)
+        self._sidebar_window = self.sidebar_canvas.create_window((0, 0), window=sidebar, anchor="nw")
         sidebar.columnconfigure(0, weight=1)
+        sidebar.bind("<Configure>", self._sync_sidebar_scroll)
+        self.sidebar_canvas.bind("<Configure>", self._resize_sidebar_window)
+        self.sidebar_canvas.bind("<Enter>", self._enable_sidebar_mousewheel)
+        self.sidebar_canvas.bind("<Leave>", self._disable_sidebar_mousewheel)
 
         ttk.Label(sidebar, text="AÇÕES", style="Eyebrow.TLabel",
                   background=COLORS["panel"]).grid(row=0, column=0, sticky="w")
@@ -207,13 +374,15 @@ class IptvGUI:
                   font=("Chivo", 14, "bold")).grid(row=1, column=0, sticky="w", pady=(2, 10))
 
         action_defs: list[tuple[str, str, Callable, str]] = [
-            ("Update lists",         "Baixa, unifica e normaliza (fetch + merge + normalize + profiles)",
-                self._on_update,   "accent"),
-            ("Validate streams",     "Valida toda a biblioteca e regenera funcional + perfis + dashboard",
+            ("Update lists", "Baixa, unifica e normaliza (fetch + merge + normalize + profiles)",
+                self._on_update, "accent"),
+            ("Validate streams", "Valida a biblioteca, gera functional.m3u, perfis e dashboard",
                 self._on_validate, "ghost"),
-            ("Daily refresh",        "Pipeline diario completo (discover → fetch → validate → archive)",
-                self._on_daily,    "ghost"),
-            ("Rebuild dashboard",    "Regenera data/dashboard/index.html a partir dos reports atuais",
+            ("Full validation", "Roda validação completa com lock, log e parâmetros ajustáveis",
+                self._on_full_validation, "ghost"),
+            ("Daily refresh", "Pipeline diário completo (discover → fetch → validate → archive)",
+                self._on_daily, "ghost"),
+            ("Rebuild dashboard", "Regenera data/dashboard/index.html a partir dos reports atuais",
                 self._on_dashboard, "ghost"),
         ]
         for i, (label, hint, cb, kind) in enumerate(action_defs, start=2):
@@ -221,30 +390,36 @@ class IptvGUI:
                 row=i, column=0, sticky="ew", pady=4)
 
         sep = tk.Frame(sidebar, bg=COLORS["line"], height=1)
-        sep.grid(row=10, column=0, sticky="ew", pady=(14, 10))
+        sep.grid(row=12, column=0, sticky="ew", pady=(14, 10))
 
         ttk.Label(sidebar, text="CONTROL ROOM", style="Eyebrow.TLabel",
-                  background=COLORS["panel"]).grid(row=11, column=0, sticky="w")
-        ttk.Label(sidebar, text="Playback e web",
+                  background=COLORS["panel"]).grid(row=13, column=0, sticky="w")
+        ttk.Label(sidebar, text="Playback, web e ajustes",
                   background=COLORS["panel"], foreground=COLORS["ink"],
-                  font=("Chivo", 14, "bold")).grid(row=12, column=0, sticky="w", pady=(2, 10))
+                  font=("Chivo", 14, "bold")).grid(row=14, column=0, sticky="w", pady=(2, 10))
 
         playback_defs: list[tuple[str, str, Callable, str]] = [
-            ("Iniciar web control room", "Sobe o servidor local em 127.0.0.1:8472 com proxy HLS e ponte mpv",
+            ("Iniciar web control room", "Sobe o servidor local com proxy HLS e ponte mpv usando o host/porta atuais",
                 self._on_serve_toggle, "accent"),
-            ("Abrir no navegador",       "Abre a URL do control room no navegador padrao do sistema",
+            ("Abrir no navegador", "Abre a URL do control room no navegador padrão do sistema",
                 self._on_open_browser, "ghost"),
-            ("Abrir playlist em mpv",    "Cola uma URL .m3u8/HTTP e roda em mpv fullscreen",
-                self._on_play_url,     "ghost"),
+            ("Abrir playlist em mpv", "Cole uma URL .m3u8/HTTP e rode em mpv fullscreen",
+                self._on_play_url, "ghost"),
             ("Abrir Kodi (IPTV Simple)", "Configura o addon Kodi com playlists/current/functional.m3u",
-                self._on_kodi,         "ghost"),
+                self._on_kodi, "ghost"),
+            ("Configurações gráficas", "Edite parâmetros de execução e arquivos do projeto sem sair da GUI",
+                self._open_settings_window, "ghost"),
         ]
-        for i, (label, hint, cb, kind) in enumerate(playback_defs, start=13):
+        for i, (label, hint, cb, kind) in enumerate(playback_defs, start=15):
             self._action_card(sidebar, label, hint, cb, primary=(kind == "accent")).grid(
                 row=i, column=0, sticky="ew", pady=4)
 
-        self._serve_card: ttk.Button  # set later by _action_card pattern
-        # quick-access footer
+        tip = tk.Label(sidebar,
+                       text="Use a barra de rolagem desta coluna para ver todas as ações e atalhos. Ctrl+, abre ajustes • F5 update • F6 validate.",
+                       bg=COLORS["panel"], fg=COLORS["muted"], font=FONT_MICRO,
+                       wraplength=280, justify="left")
+        tip.grid(row=25, column=0, sticky="ew", pady=(12, 0))
+
         foot = tk.Frame(sidebar, bg=COLORS["panel"])
         foot.grid(row=30, column=0, sticky="ew", pady=(14, 0))
         tk.Button(foot, text="Limpar log", command=self._clear_log,
@@ -255,6 +430,10 @@ class IptvGUI:
                   bg=COLORS["panel_alt"], fg=COLORS["ink_dim"], activebackground=COLORS["panel_high"],
                   activeforeground=COLORS["ink"], relief="flat", borderwidth=0,
                   font=FONT_MICRO, padx=12, pady=6).pack(side="left", padx=6)
+        tk.Button(foot, text="Configurações", command=self._open_settings_window,
+                  bg=COLORS["panel_alt"], fg=COLORS["accent"], activebackground=COLORS["panel_high"],
+                  activeforeground=COLORS["ink"], relief="flat", borderwidth=0,
+                  font=FONT_MICRO, padx=12, pady=6).pack(side="left")
         tk.Button(foot, text="Cancelar tarefa", command=self._cancel_worker,
                   bg=COLORS["panel_alt"], fg=COLORS["bad"], activebackground=COLORS["panel_high"],
                   activeforeground=COLORS["bad"], relief="flat", borderwidth=0,
@@ -274,7 +453,7 @@ class IptvGUI:
         tk.Label(header, text="Pipeline em tempo real",
                  bg=COLORS["panel"], fg=COLORS["ink"], font=("Chivo", 16, "bold")
                  ).grid(row=1, column=0, sticky="w")
-        tk.Label(header, text="Acione um cartao ao lado e acompanhe aqui. Use Cancelar para matar tarefas em curso.",
+        tk.Label(header, text="Acione um cartao ao lado e acompanhe aqui. Ctrl+, abre ajustes. F5 roda update e F6 roda validate.",
                  bg=COLORS["panel"], fg=COLORS["muted"], font=FONT_MICRO, wraplength=780, justify="left"
                  ).grid(row=2, column=0, sticky="w", pady=(2, 0))
 
@@ -400,6 +579,389 @@ class IptvGUI:
             w.bind("<Leave>", _leave)
         return card
 
+    def _sync_sidebar_scroll(self, _event=None) -> None:
+        self.sidebar_canvas.configure(scrollregion=self.sidebar_canvas.bbox("all"))
+
+    def _resize_sidebar_window(self, event: tk.Event) -> None:
+        self.sidebar_canvas.itemconfigure(self._sidebar_window, width=event.width)
+
+    def _enable_sidebar_mousewheel(self, _event=None) -> None:
+        if self._sidebar_mousewheel_bound:
+            return
+        self.root.bind_all("<MouseWheel>", self._on_sidebar_mousewheel)
+        self.root.bind_all("<Button-4>", self._on_sidebar_mousewheel)
+        self.root.bind_all("<Button-5>", self._on_sidebar_mousewheel)
+        self._sidebar_mousewheel_bound = True
+
+    def _disable_sidebar_mousewheel(self, _event=None) -> None:
+        if not self._sidebar_mousewheel_bound:
+            return
+        self.root.unbind_all("<MouseWheel>")
+        self.root.unbind_all("<Button-4>")
+        self.root.unbind_all("<Button-5>")
+        self._sidebar_mousewheel_bound = False
+
+    def _on_sidebar_mousewheel(self, event: tk.Event) -> None:
+        if getattr(event, "num", None) == 4:
+            delta = -1
+        elif getattr(event, "num", None) == 5:
+            delta = 1
+        else:
+            raw = getattr(event, "delta", 0)
+            delta = -1 if raw > 0 else 1
+        self.sidebar_canvas.yview_scroll(delta, "units")
+
+    def _open_settings_window(self) -> None:
+        if self._settings_window and self._settings_window.winfo_exists():
+            self._settings_window.deiconify()
+            self._settings_window.lift()
+            self._settings_window.focus_force()
+            return
+
+        win = tk.Toplevel(self.root)
+        self._settings_window = win
+        win.title("IPTV Control Room — Configurações")
+        win.geometry("1120x760")
+        win.minsize(920, 620)
+        apply_theme(win)
+        self._apply_window_icon(win)
+
+        outer = ttk.Frame(win, style="TFrame", padding=(18, 16))
+        outer.pack(fill="both", expand=True)
+
+        header = ttk.Frame(outer, style="Panel.TFrame", padding=(16, 12))
+        header.pack(fill="x", pady=(0, 12))
+        tk.Label(header, text="CONFIGURAÇÕES", bg=COLORS["panel"], fg=COLORS["accent"],
+                 font=("Inter", 9, "bold")).pack(anchor="w")
+        tk.Label(header, text="Ajustes de execução e arquivos editáveis", bg=COLORS["panel"], fg=COLORS["ink"],
+                 font=("Chivo", 16, "bold")).pack(anchor="w")
+        tk.Label(header,
+                 text="Aqui você ajusta workers, timeout, limites, host/porta do control room e os arquivos em config/ sem sair do ambiente gráfico.",
+                 bg=COLORS["panel"], fg=COLORS["muted"], font=FONT_MICRO,
+                 wraplength=980, justify="left").pack(anchor="w", pady=(4, 0))
+
+        notebook = ttk.Notebook(outer)
+        notebook.pack(fill="both", expand=True)
+
+        self._settings_vars = {}
+        self._build_runtime_settings_tab(notebook)
+        for key, path, description in EDITABLE_CONFIGS:
+            self._build_config_tab(notebook, key, path, description)
+
+        win.protocol("WM_DELETE_WINDOW", self._close_settings_window)
+
+    def _close_settings_window(self) -> None:
+        if self._settings_window and self._settings_window.winfo_exists():
+            self._settings_window.destroy()
+        self._settings_window = None
+        self._settings_vars = {}
+        self._config_editors = {}
+
+    def _build_runtime_settings_tab(self, notebook: ttk.Notebook) -> None:
+        tab = tk.Frame(notebook, bg=COLORS["panel"])
+        notebook.add(tab, text="Parâmetros")
+
+        shell = tk.Frame(tab, bg=COLORS["panel"])
+        shell.pack(fill="both", expand=True)
+        shell.columnconfigure(0, weight=1)
+        shell.rowconfigure(0, weight=1)
+
+        canvas = tk.Canvas(shell, bg=COLORS["panel"], highlightthickness=0, bd=0)
+        canvas.grid(row=0, column=0, sticky="nsew")
+        scrollbar = ttk.Scrollbar(shell, orient="vertical", command=canvas.yview)
+        scrollbar.grid(row=0, column=1, sticky="ns")
+        canvas.configure(yscrollcommand=scrollbar.set)
+
+        body = tk.Frame(canvas, bg=COLORS["panel"], padx=16, pady=16)
+        body.columnconfigure(0, weight=1)
+        window_id = canvas.create_window((0, 0), window=body, anchor="nw")
+        body.bind("<Configure>", lambda _e: canvas.configure(scrollregion=canvas.bbox("all")))
+        canvas.bind("<Configure>", lambda e: canvas.itemconfigure(window_id, width=e.width))
+
+        intro = tk.Label(body,
+                         text="Esses valores afetam os botões da GUI. Salve uma vez para persistir em config/gui_settings.json.",
+                         bg=COLORS["panel"], fg=COLORS["muted"], font=FONT_MICRO,
+                         wraplength=920, justify="left")
+        intro.grid(row=0, column=0, sticky="ew", pady=(0, 14))
+
+        presets = tk.Frame(body, bg=COLORS["panel_alt"], highlightthickness=1,
+                           highlightbackground=COLORS["line"], padx=16, pady=14)
+        presets.grid(row=1, column=0, sticky="ew", pady=6)
+        tk.Label(presets, text="Presets de performance", bg=COLORS["panel_alt"], fg=COLORS["ink"],
+                 font=("Chivo", 13, "bold")).pack(anchor="w")
+        tk.Label(presets,
+                 text="Troque rapidamente entre perfis de carga para comparar desempenho e estabilidade.",
+                 bg=COLORS["panel_alt"], fg=COLORS["muted"], font=FONT_MICRO,
+                 wraplength=860, justify="left").pack(anchor="w", pady=(2, 10))
+        preset_buttons = tk.Frame(presets, bg=COLORS["panel_alt"])
+        preset_buttons.pack(anchor="w")
+        for preset_key in ("rapido", "balanceado", "agressivo"):
+            meta = PRESET_SETTINGS[preset_key]
+            tk.Button(
+                preset_buttons,
+                text=f"{meta['label']} — {meta['description']}",
+                command=lambda key=preset_key: self._apply_preset(key),
+                bg=COLORS["panel_high"], fg=COLORS["ink_dim"], activebackground=COLORS["line_strong"],
+                activeforeground=COLORS["ink"], relief="flat", borderwidth=0,
+                font=FONT_MICRO, padx=12, pady=8,
+            ).pack(side="left", padx=(0, 8))
+
+        self._create_settings_section(
+            body,
+            row=2,
+            title="Update lists",
+            description="Controla fetch → merge → normalize → profiles.",
+            fields=[
+                ("Workers", "update", "workers", 10),
+                ("Timeout (s)", "update", "timeout", 10),
+                ("Progress every", "update", "progress_every", 10),
+                ("Limit", "update", "limit", 10),
+            ],
+        )
+        self._create_settings_section(
+            body,
+            row=3,
+            title="Validate streams",
+            description="Controla a validação rápida usada pelo card principal.",
+            fields=[
+                ("Workers", "validate", "workers", 10),
+                ("Timeout (s)", "validate", "timeout", 10),
+                ("Progress every", "validate", "progress_every", 10),
+                ("Limit", "validate", "limit", 10),
+            ],
+        )
+        self._create_settings_section(
+            body,
+            row=4,
+            title="Full validation",
+            description="Executa validação completa com lock, log dedicado e playlist de entrada configurável.",
+            fields=[
+                ("Workers", "full_validation", "workers", 10),
+                ("Timeout (s)", "full_validation", "timeout", 10),
+                ("Progress every", "full_validation", "progress_every", 10),
+                ("Input playlist", "full_validation", "input", 54),
+            ],
+            browse_key=("full_validation", "input"),
+        )
+        self._create_settings_section(
+            body,
+            row=5,
+            title="Control room",
+            description="Host/porta usados ao iniciar o servidor local pelo botão da GUI.",
+            fields=[
+                ("Host", "control_room", "host", 24),
+                ("Porta", "control_room", "port", 10),
+            ],
+        )
+
+        actions = tk.Frame(body, bg=COLORS["panel"])
+        actions.grid(row=6, column=0, sticky="ew", pady=(18, 0))
+        tk.Button(actions, text="Salvar ajustes", command=self._save_runtime_settings,
+                  bg=COLORS["accent"], fg=COLORS["accent_ink"], activebackground=COLORS["accent_soft"],
+                  activeforeground=COLORS["accent_ink"], relief="flat", borderwidth=0,
+                  font=FONT_UI_BOLD, padx=16, pady=8).pack(side="left")
+        tk.Button(actions, text="Recarregar do disco", command=self._reload_runtime_settings,
+                  bg=COLORS["panel_alt"], fg=COLORS["ink_dim"], activebackground=COLORS["panel_high"],
+                  activeforeground=COLORS["ink"], relief="flat", borderwidth=0,
+                  font=FONT_MICRO, padx=12, pady=8).pack(side="left", padx=6)
+        tk.Button(actions, text="Restaurar padrões", command=self._reset_runtime_settings,
+                  bg=COLORS["panel_alt"], fg=COLORS["warn"], activebackground=COLORS["panel_high"],
+                  activeforeground=COLORS["ink"], relief="flat", borderwidth=0,
+                  font=FONT_MICRO, padx=12, pady=8).pack(side="left")
+
+    def _create_settings_section(
+        self,
+        parent: tk.Widget,
+        *,
+        row: int,
+        title: str,
+        description: str,
+        fields: list[tuple[str, str, str, int]],
+        browse_key: tuple[str, str] | None = None,
+    ) -> None:
+        card = tk.Frame(parent, bg=COLORS["panel_alt"], highlightthickness=1,
+                        highlightbackground=COLORS["line"], padx=16, pady=14)
+        card.grid(row=row, column=0, sticky="ew", pady=6)
+        card.columnconfigure(1, weight=1)
+
+        tk.Label(card, text=title, bg=COLORS["panel_alt"], fg=COLORS["ink"],
+                 font=("Chivo", 13, "bold")).grid(row=0, column=0, columnspan=3, sticky="w")
+        tk.Label(card, text=description, bg=COLORS["panel_alt"], fg=COLORS["muted"],
+                 font=FONT_MICRO, wraplength=860, justify="left").grid(row=1, column=0, columnspan=3, sticky="w", pady=(2, 10))
+
+        for idx, (label, section, key, width) in enumerate(fields, start=2):
+            var_key = f"{section}.{key}"
+            initial = str(self._section(section).get(key, DEFAULT_GUI_SETTINGS.get(section, {}).get(key, "")))
+            var = tk.StringVar(value=initial)
+            self._settings_vars[var_key] = var
+
+            tk.Label(card, text=label, bg=COLORS["panel_alt"], fg=COLORS["ink_dim"],
+                     font=FONT_MICRO).grid(row=idx, column=0, sticky="w", pady=4)
+            entry = ttk.Entry(card, textvariable=var, width=width)
+            entry.grid(row=idx, column=1, sticky="ew", pady=4, padx=(12, 0))
+
+            if browse_key and browse_key == (section, key):
+                tk.Button(card, text="Selecionar arquivo", command=self._browse_full_validation_input,
+                          bg=COLORS["panel_high"], fg=COLORS["ink_dim"], activebackground=COLORS["line_strong"],
+                          activeforeground=COLORS["ink"], relief="flat", borderwidth=0,
+                          font=FONT_MICRO, padx=10, pady=6).grid(row=idx, column=2, sticky="w", padx=(10, 0))
+
+    def _browse_full_validation_input(self) -> None:
+        current = self._settings_vars.get("full_validation.input")
+        initialdir = str((ROOT / "playlists" / "current").resolve())
+        initialfile = current.get().strip() if current else ""
+        selected = filedialog.askopenfilename(
+            parent=self._settings_window,
+            title="Selecione a playlist de entrada",
+            initialdir=initialdir,
+            initialfile=initialfile,
+        )
+        if selected and current:
+            current.set(selected)
+
+    def _apply_preset(self, preset_key: str) -> None:
+        preset = PRESET_SETTINGS[preset_key]
+        merged = merge_settings(clone_default_settings(), preset.get("settings", {}))
+        for key, var in self._settings_vars.items():
+            section, field = key.split(".", 1)
+            var.set(str(merged.get(section, {}).get(field, "")))
+        self._log(f"Preset aplicado: {preset['label']}", tag="info")
+
+    def _collect_runtime_settings(self) -> dict:
+        settings = clone_default_settings()
+        int_fields = [
+            ("update", "workers", 1, None),
+            ("update", "timeout", 1, None),
+            ("update", "progress_every", 0, None),
+            ("update", "limit", 0, None),
+            ("validate", "workers", 1, None),
+            ("validate", "timeout", 1, None),
+            ("validate", "progress_every", 0, None),
+            ("validate", "limit", 0, None),
+            ("full_validation", "workers", 1, None),
+            ("full_validation", "timeout", 1, None),
+            ("full_validation", "progress_every", 0, None),
+            ("control_room", "port", 1, 65535),
+        ]
+        for section, key, minimum, maximum in int_fields:
+            raw = self._settings_vars[f"{section}.{key}"].get().strip()
+            try:
+                value = int(raw)
+            except ValueError as exc:
+                raise ValueError(f"{section}.{key} precisa ser inteiro.") from exc
+            if value < minimum or (maximum is not None and value > maximum):
+                if maximum is None:
+                    raise ValueError(f"{section}.{key} precisa ser >= {minimum}.")
+                raise ValueError(f"{section}.{key} precisa ficar entre {minimum} e {maximum}.")
+            settings[section][key] = value
+
+        host = self._settings_vars["control_room.host"].get().strip()
+        if not host:
+            raise ValueError("control_room.host não pode ficar vazio.")
+        settings["control_room"]["host"] = host
+
+        input_path = self._settings_vars["full_validation.input"].get().strip()
+        if not input_path:
+            raise ValueError("full_validation.input não pode ficar vazio.")
+        settings["full_validation"]["input"] = input_path
+        return settings
+
+    def _save_runtime_settings(self) -> None:
+        old_url = self._server_url()
+        try:
+            new_settings = self._collect_runtime_settings()
+        except ValueError as exc:
+            messagebox.showerror("Configurações inválidas", str(exc), parent=self._settings_window)
+            return
+        self.settings = new_settings
+        self._write_settings()
+        self._refresh_status()
+        self._log(f"Ajustes gráficos salvos em {GUI_SETTINGS_FILE}", tag="ok")
+        if self._server_proc and self._server_proc.poll() is None and self._server_url() != old_url:
+            self._log("Host/porta mudaram. Reinicie o servidor do control room para aplicar.", tag="warn")
+
+    def _reload_runtime_settings(self) -> None:
+        self.settings = self._load_settings()
+        for key, var in self._settings_vars.items():
+            section, field = key.split(".", 1)
+            var.set(str(self._section(section).get(field, DEFAULT_GUI_SETTINGS.get(section, {}).get(field, ""))))
+        self._refresh_status()
+        self._log("Ajustes recarregados de config/gui_settings.json.", tag="dim")
+
+    def _reset_runtime_settings(self) -> None:
+        defaults = clone_default_settings()
+        for key, var in self._settings_vars.items():
+            section, field = key.split(".", 1)
+            var.set(str(defaults.get(section, {}).get(field, "")))
+
+    def _build_config_tab(self, notebook: ttk.Notebook, key: str, path: Path, description: str) -> None:
+        tab = tk.Frame(notebook, bg=COLORS["panel"])
+        notebook.add(tab, text=path.name)
+
+        header = tk.Frame(tab, bg=COLORS["panel"])
+        header.pack(fill="x", padx=16, pady=(16, 10))
+        tk.Label(header, text=path.name, bg=COLORS["panel"], fg=COLORS["ink"],
+                 font=("Chivo", 14, "bold")).pack(anchor="w")
+        tk.Label(header, text=f"{description}\n{path}", bg=COLORS["panel"], fg=COLORS["muted"],
+                 font=FONT_MICRO, justify="left", wraplength=980).pack(anchor="w", pady=(4, 0))
+
+        actions = tk.Frame(tab, bg=COLORS["panel"])
+        actions.pack(fill="x", padx=16, pady=(0, 10))
+        tk.Button(actions, text="Salvar", command=lambda k=key: self._save_config_editor(k),
+                  bg=COLORS["accent"], fg=COLORS["accent_ink"], activebackground=COLORS["accent_soft"],
+                  activeforeground=COLORS["accent_ink"], relief="flat", borderwidth=0,
+                  font=FONT_UI_BOLD, padx=14, pady=8).pack(side="left")
+        tk.Button(actions, text="Recarregar", command=lambda k=key: self._reload_config_editor(k),
+                  bg=COLORS["panel_alt"], fg=COLORS["ink_dim"], activebackground=COLORS["panel_high"],
+                  activeforeground=COLORS["ink"], relief="flat", borderwidth=0,
+                  font=FONT_MICRO, padx=12, pady=8).pack(side="left", padx=6)
+
+        editor_wrap = tk.Frame(tab, bg=COLORS["panel_alt"], highlightthickness=1,
+                               highlightbackground=COLORS["line"])
+        editor_wrap.pack(fill="both", expand=True, padx=16, pady=(0, 16))
+        editor_wrap.rowconfigure(0, weight=1)
+        editor_wrap.columnconfigure(0, weight=1)
+
+        editor = tk.Text(editor_wrap, bg=COLORS["bg"], fg=COLORS["ink_dim"], insertbackground=COLORS["ink"],
+                         selectbackground=COLORS["accent"], selectforeground=COLORS["accent_ink"],
+                         relief="flat", borderwidth=0, padx=14, pady=12, wrap="none", font=FONT_MONO)
+        editor.grid(row=0, column=0, sticky="nsew")
+        scroll = ttk.Scrollbar(editor_wrap, orient="vertical", command=editor.yview)
+        scroll.grid(row=0, column=1, sticky="ns")
+        editor.configure(yscrollcommand=scroll.set)
+
+        self._config_editors[key] = editor
+        self._reload_config_editor(key)
+
+    def _reload_config_editor(self, key: str) -> None:
+        editor = self._config_editors.get(key)
+        path = self._config_paths[key]
+        if not editor:
+            return
+        content = path.read_text(encoding="utf-8") if path.exists() else ""
+        editor.delete("1.0", "end")
+        editor.insert("1.0", content)
+
+    def _save_config_editor(self, key: str) -> None:
+        editor = self._config_editors.get(key)
+        path = self._config_paths[key]
+        if not editor:
+            return
+        content = editor.get("1.0", "end-1c")
+        try:
+            if path.suffix == ".json":
+                parsed = json.loads(content or "{}")
+                payload = json.dumps(parsed, ensure_ascii=False, indent=2) + "\n"
+            else:
+                payload = content.rstrip() + "\n" if content.strip() else ""
+            path.write_text(payload, encoding="utf-8")
+        except json.JSONDecodeError as exc:
+            messagebox.showerror("JSON inválido", f"{path.name}: {exc}", parent=self._settings_window)
+            return
+        self._log(f"Arquivo salvo: {path}", tag="ok")
+        if key == "profiles":
+            self._reload_config_editor(key)
+
     # ---- log helpers ------------------------------------------------------
     def _log(self, text: str, tag: str | None = None) -> None:
         self.log.configure(state="normal")
@@ -520,14 +1082,48 @@ class IptvGUI:
         return [PY, str(OPS), *args]
 
     def _on_update(self) -> None:
+        update = self._section("update")
+
         def after(_code: int):
             self._log("Biblioteca atualizada. Dashboard em data/dashboard/index.html", tag="ok")
-        self._run_cmd("update (fetch → merge → normalize → profiles)",
-                       self._ops("update"),
-                       on_done=after)
+
+        self._run_cmd(
+            "update (fetch → merge → normalize → profiles)",
+            self._ops(
+                "update",
+                "--workers", str(update.get("workers", 16)),
+                "--timeout", str(update.get("timeout", 45)),
+                "--progress-every", str(update.get("progress_every", 25)),
+                "--limit", str(update.get("limit", 0)),
+            ),
+            on_done=after,
+        )
 
     def _on_validate(self) -> None:
-        self._run_cmd("validate", self._ops("validate"))
+        validate = self._section("validate")
+        self._run_cmd(
+            "validate",
+            self._ops(
+                "validate",
+                "--workers", str(validate.get("workers", 6)),
+                "--timeout", str(validate.get("timeout", 12)),
+                "--progress-every", str(validate.get("progress_every", 50)),
+                "--limit", str(validate.get("limit", 0)),
+            ),
+        )
+
+    def _on_full_validation(self) -> None:
+        full = self._section("full_validation")
+        self._run_cmd(
+            "full-validation",
+            self._ops(
+                "full-validation",
+                "--workers", str(full.get("workers", 8)),
+                "--timeout", str(full.get("timeout", 12)),
+                "--progress-every", str(full.get("progress_every", 50)),
+                "--input", str(full.get("input", ROOT / "playlists" / "current" / "normalized.m3u")),
+            ),
+        )
 
     def _on_daily(self) -> None:
         self._run_cmd("daily", self._ops("daily"))
@@ -542,6 +1138,7 @@ class IptvGUI:
         self._run_cmd("stats", self._ops("stats"))
 
     def _on_serve_toggle(self) -> None:
+        server_url = self._server_url()
         if self._server_proc and self._server_proc.poll() is None:
             try:
                 os.killpg(os.getpgid(self._server_proc.pid), signal.SIGTERM)
@@ -556,23 +1153,24 @@ class IptvGUI:
             return
         try:
             self._server_proc = subprocess.Popen(
-                [PY, str(SERVER), "--host", SERVER_HOST, "--port", str(SERVER_PORT)],
+                [PY, str(SERVER), "--host", self._control_room_host(), "--port", str(self._control_room_port())],
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                 stdin=subprocess.DEVNULL, start_new_session=True,
             )
-            self._log(f"Control room online em {SERVER_URL}", tag="ok")
+            self._log(f"Control room online em {server_url}", tag="ok")
             self._refresh_status()
             if messagebox.askyesno("Control room",
-                                    f"Servidor iniciado em {SERVER_URL}\n\nAbrir no navegador agora?"):
+                                    f"Servidor iniciado em {server_url}\n\nAbrir no navegador agora?"):
                 self._on_open_browser()
         except Exception as exc:
             self._log(f"Falha ao iniciar servidor: {exc}", tag="bad")
 
     def _on_open_browser(self) -> None:
+        server_url = self._server_url()
         # if server not up, still open dashboard file
         if self._server_proc and self._server_proc.poll() is None:
-            webbrowser.open(SERVER_URL)
-            self._log(f"Navegador aberto em {SERVER_URL}", tag="ok")
+            webbrowser.open(server_url)
+            self._log(f"Navegador aberto em {server_url}", tag="ok")
         else:
             dash = ROOT / "data" / "dashboard" / "index.html"
             if dash.exists():
@@ -614,21 +1212,21 @@ class IptvGUI:
 
     # ---- status refresh ---------------------------------------------------
     def _refresh_status(self) -> None:
+        server_url = self._server_url()
         # server dot
         if self._server_proc and self._server_proc.poll() is None:
             self._srv_dot.delete("all")
             self._srv_dot.create_oval(1, 1, 9, 9, fill=COLORS["good"], outline="")
-            self._srv_label.configure(text=f"servidor online ({SERVER_URL})", fg=COLORS["good"])
+            self._srv_label.configure(text=f"servidor online ({server_url})", fg=COLORS["good"])
         else:
             self._srv_dot.delete("all")
             self._srv_dot.create_oval(1, 1, 9, 9, fill=COLORS["muted"], outline="")
-            self._srv_label.configure(text="servidor offline", fg=COLORS["muted"])
+            self._srv_label.configure(text=f"servidor offline ({server_url})", fg=COLORS["muted"])
 
         # stat cards from data/dashboard/latest.json if present
         latest = ROOT / "data" / "dashboard" / "latest.json"
         try:
             if latest.exists():
-                import json
                 data = json.loads(latest.read_text(encoding="utf-8"))
                 metrics = data.get("metrics", {})
                 self.stat_vars["sources"].set(f"{metrics.get('sources_total', 0):,}".replace(",", "."))
