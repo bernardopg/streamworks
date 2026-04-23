@@ -3,8 +3,11 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import difflib
+import html
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -24,6 +27,10 @@ KODI_USERDATA = Path.home() / ".kodi" / "userdata"
 KODI_ADDON_DATA = KODI_USERDATA / "addon_data" / "pvr.iptvsimple"
 DEFAULT_KODI_LIST = ROOT / "playlists" / "current" / "functional.m3u"
 CONTROL_ROOM_URL = "http://127.0.0.1:8472/"
+DASHBOARD_DIR = ROOT / "data" / "dashboard"
+DASHBOARD_SNAPSHOTS_DIR = DASHBOARD_DIR / "snapshots"
+DASHBOARD_COMPARE_DIR = DASHBOARD_DIR / "comparisons"
+CRON_WORKSPACE_PATTERN = re.compile(r"^(?P<schedule>(?:\S+\s+){4}\S+)\s+cd '.*?' && '.*?/iptv_ops\.py' (?P<command>[\w-]+) >> '.*?/logs/cron\.log' 2>&1$")
 
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
@@ -362,6 +369,196 @@ def remove_cron_entry() -> dict[str, str]:
     return {"status": "removed"}
 
 
+def _extract_command_from_execstart(text: str) -> str:
+    match = re.search(r"iptv_ops\.py\s+([\w-]+)", text)
+    return match.group(1) if match else "daily"
+
+
+def get_systemd_user_status() -> dict[str, object]:
+    systemd_user_dir = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "systemd" / "user"
+    service_path = systemd_user_dir / "iptv-refresh.service"
+    timer_path = systemd_user_dir / "iptv-refresh.timer"
+    service_text = service_path.read_text(encoding="utf-8") if service_path.exists() else ""
+    timer_text = timer_path.read_text(encoding="utf-8") if timer_path.exists() else ""
+    command = _extract_command_from_execstart(service_text) if service_text else ""
+    calendar_match = re.search(r"^OnCalendar=(.+)$", timer_text, re.MULTILINE)
+    calendar = calendar_match.group(1).strip() if calendar_match else ""
+
+    enabled = False
+    active = False
+    systemctl = which("systemctl")
+    if systemctl and timer_path.exists():
+        enabled_proc = subprocess.run([systemctl, "--user", "is-enabled", timer_path.name], capture_output=True, text=True, check=False)
+        active_proc = subprocess.run([systemctl, "--user", "is-active", timer_path.name], capture_output=True, text=True, check=False)
+        enabled = enabled_proc.returncode == 0
+        active = active_proc.returncode == 0
+
+    return {
+        "installed": service_path.exists() and timer_path.exists(),
+        "enabled": enabled,
+        "active": active,
+        "command": command,
+        "calendar": calendar,
+        "service_path": str(service_path),
+        "timer_path": str(timer_path),
+    }
+
+
+def get_cron_status() -> dict[str, object]:
+    crontab = which("crontab")
+    if not crontab:
+        return {"installed": False, "available": False, "schedule": "", "command": "", "line": ""}
+    current = subprocess.run([crontab, "-l"], capture_output=True, text=True, check=False)
+    existing = current.stdout if current.returncode == 0 else ""
+    for line in existing.splitlines():
+        if str(SRC / "iptv_ops.py") not in line:
+            continue
+        match = CRON_WORKSPACE_PATTERN.match(line.strip())
+        return {
+            "installed": True,
+            "available": True,
+            "schedule": match.group("schedule") if match else "",
+            "command": match.group("command") if match else _extract_command_from_execstart(line),
+            "line": line.strip(),
+        }
+    return {"installed": False, "available": True, "schedule": "", "command": "", "line": ""}
+
+
+def _dashboard_snapshot_slug(label: str) -> str:
+    clean = re.sub(r"[^a-z0-9]+", "-", label.strip().lower())
+    return clean.strip("-")[:32]
+
+
+def create_dashboard_snapshot(label: str = "") -> dict[str, object]:
+    dashboard_path = render_dashboard(build_stats())
+    timestamp = time.strftime("%Y%m%d-%H%M%S")
+    suffix = _dashboard_snapshot_slug(label)
+    snap_name = f"{timestamp}-{suffix}" if suffix else timestamp
+    snap_dir = DASHBOARD_SNAPSHOTS_DIR / snap_name
+    snap_dir.mkdir(parents=True, exist_ok=True)
+
+    copied = []
+    for name in ("index.html", "styles.css", "app.js", "latest.json"):
+        src = DASHBOARD_DIR / name
+        if src.exists():
+            shutil.copy2(src, snap_dir / name)
+            copied.append(name)
+
+    stats = json.loads((DASHBOARD_DIR / "latest.json").read_text(encoding="utf-8")) if (DASHBOARD_DIR / "latest.json").exists() else build_stats()
+    metadata = {
+        "snapshot": snap_name,
+        "label": label.strip(),
+        "created_at": timestamp,
+        "source_dashboard": str(dashboard_path),
+        "metrics": stats.get("metrics", {}),
+    }
+    (snap_dir / "metadata.json").write_text(json.dumps(metadata, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return {"snapshot_dir": str(snap_dir), "files": copied, "metadata": metadata}
+
+
+def list_dashboard_snapshots() -> list[dict[str, object]]:
+    if not DASHBOARD_SNAPSHOTS_DIR.exists():
+        return []
+    snapshots = []
+    for snap_dir in sorted([p for p in DASHBOARD_SNAPSHOTS_DIR.iterdir() if p.is_dir()], reverse=True):
+        metadata_path = snap_dir / "metadata.json"
+        metadata = json.loads(metadata_path.read_text(encoding="utf-8")) if metadata_path.exists() else {"snapshot": snap_dir.name, "created_at": snap_dir.name}
+        metadata["path"] = str(snap_dir)
+        snapshots.append(metadata)
+    return snapshots
+
+
+def compare_dashboard_snapshots(left: str | None = None, right: str | None = None) -> dict[str, object]:
+    snapshots = list_dashboard_snapshots()
+    if len(snapshots) < 2 and (not left or not right):
+        raise FileNotFoundError("São necessários ao menos dois snapshots para comparar")
+
+    available = {Path(item["path"]).name: item for item in snapshots}
+    left_meta = available.get(left) if left else snapshots[1]
+    right_meta = available.get(right) if right else snapshots[0]
+    if not left_meta or not right_meta:
+        raise FileNotFoundError("Snapshot solicitado não encontrado")
+
+    left_dir = Path(str(left_meta["path"]))
+    right_dir = Path(str(right_meta["path"]))
+    left_json = (left_dir / "latest.json").read_text(encoding="utf-8") if (left_dir / "latest.json").exists() else "{}"
+    right_json = (right_dir / "latest.json").read_text(encoding="utf-8") if (right_dir / "latest.json").exists() else "{}"
+    left_stats = json.loads(left_json)
+    right_stats = json.loads(right_json)
+    left_metrics = left_stats.get("metrics", {})
+    right_metrics = right_stats.get("metrics", {})
+
+    metric_keys = sorted(set(left_metrics) | set(right_metrics))
+    rows = []
+    for key in metric_keys:
+        left_value = left_metrics.get(key, 0)
+        right_value = right_metrics.get(key, 0)
+        try:
+            delta = right_value - left_value
+        except TypeError:
+            delta = "n/a"
+        rows.append((key, left_value, right_value, delta))
+
+    diff_html = difflib.HtmlDiff(wrapcolumn=100).make_table(
+        left_json.splitlines(),
+        right_json.splitlines(),
+        fromdesc=html.escape(Path(left_dir).name),
+        todesc=html.escape(Path(right_dir).name),
+        context=True,
+        numlines=3,
+    )
+
+    DASHBOARD_COMPARE_DIR.mkdir(parents=True, exist_ok=True)
+    compare_path = DASHBOARD_COMPARE_DIR / f"compare-{Path(left_dir).name}-vs-{Path(right_dir).name}.html"
+    metrics_rows = "".join(
+        f"<tr><td>{html.escape(key)}</td><td>{left}</td><td>{right}</td><td>{delta}</td></tr>"
+        for key, left, right, delta in rows
+    )
+    compare_html = f"""<!doctype html>
+<html lang='pt-BR'>
+<head>
+<meta charset='utf-8'>
+<title>Dashboard snapshot compare</title>
+<style>
+body {{ font-family: Inter, system-ui, sans-serif; background:#0b0e14; color:#e7ecf5; margin:0; padding:24px; }}
+a {{ color:#ff9557; }}
+.grid {{ display:grid; grid-template-columns: 1fr 1fr; gap:16px; margin:20px 0; }}
+.card {{ background:#131a29; border:1px solid #253047; border-radius:16px; padding:16px; }}
+iframe {{ width:100%; height:540px; border:1px solid #253047; border-radius:12px; background:#fff; }}
+table {{ width:100%; border-collapse: collapse; margin-top:12px; }}
+th, td {{ border-bottom:1px solid #253047; padding:8px; text-align:left; }}
+.diff {{ overflow:auto; background:#131a29; border:1px solid #253047; border-radius:16px; padding:16px; }}
+</style>
+</head>
+<body>
+<h1>Comparador visual de snapshots do dashboard</h1>
+<p><strong>Esquerda:</strong> {html.escape(Path(left_dir).name)} · <strong>Direita:</strong> {html.escape(Path(right_dir).name)}</p>
+<div class='card'>
+  <table>
+    <thead><tr><th>Métrica</th><th>Anterior</th><th>Atual</th><th>Delta</th></tr></thead>
+    <tbody>{metrics_rows}</tbody>
+  </table>
+</div>
+<div class='grid'>
+  <div class='card'><h2>{html.escape(Path(left_dir).name)}</h2><iframe src='../snapshots/{html.escape(Path(left_dir).name)}/index.html'></iframe></div>
+  <div class='card'><h2>{html.escape(Path(right_dir).name)}</h2><iframe src='../snapshots/{html.escape(Path(right_dir).name)}/index.html'></iframe></div>
+</div>
+<div class='diff'>
+  <h2>Diff de latest.json</h2>
+  {diff_html}
+</div>
+</body>
+</html>
+"""
+    compare_path.write_text(compare_html, encoding="utf-8")
+    return {
+        "left": str(left_dir),
+        "right": str(right_dir),
+        "compare_path": str(compare_path),
+        "rows": rows,
+    }
+
+
 @dataclass
 class Tee:
     streams: tuple[object, ...]
@@ -568,6 +765,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--command", default="daily")
     p.set_defaults(func=lambda args: write_systemd_user_unit(args.dry_run, calendar=args.calendar, command=args.command))
 
+    p = sub.add_parser("status-systemd-user", help="mostra o status do timer systemd do workspace")
+    p.set_defaults(func=lambda args: get_systemd_user_status())
+
     p = sub.add_parser("remove-systemd-user", help="remove service/timer de usuario")
     p.set_defaults(func=lambda args: remove_systemd_user_unit())
 
@@ -578,8 +778,23 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--replace-existing", action="store_true")
     p.set_defaults(func=lambda args: write_cron_entry(args.schedule, command=args.command, dry_run=args.dry_run, replace_existing=args.replace_existing))
 
+    p = sub.add_parser("status-cron", help="mostra o status da entrada cron do workspace")
+    p.set_defaults(func=lambda args: get_cron_status())
+
     p = sub.add_parser("remove-cron", help="remove entradas cron do workspace IPTV")
     p.set_defaults(func=lambda args: remove_cron_entry())
+
+    p = sub.add_parser("dashboard-snapshot", help="captura um snapshot interno do dashboard")
+    p.add_argument("--label", default="")
+    p.set_defaults(func=lambda args: create_dashboard_snapshot(args.label))
+
+    p = sub.add_parser("dashboard-snapshots", help="lista snapshots internos do dashboard")
+    p.set_defaults(func=lambda args: list_dashboard_snapshots())
+
+    p = sub.add_parser("dashboard-compare", help="gera um comparador visual entre snapshots do dashboard")
+    p.add_argument("--left", default="")
+    p.add_argument("--right", default="")
+    p.set_defaults(func=lambda args: compare_dashboard_snapshots(args.left or None, args.right or None))
 
     return parser
 

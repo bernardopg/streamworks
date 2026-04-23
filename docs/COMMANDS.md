@@ -172,6 +172,9 @@ Exemplo:
 ./iptv install-systemd-user --calendar '*-*-* 05,17:00:00' --command daily
 ```
 
+### `./iptv status-systemd-user`
+Mostra o status do timer systemd do workspace.
+
 ### `./iptv remove-systemd-user`
 Remove o service/timer de usuário do workspace.
 
@@ -189,8 +192,27 @@ Exemplo:
 ./iptv install-cron --schedule '0 5 * * *' --command daily --replace-existing
 ```
 
+### `./iptv status-cron`
+Mostra o status da entrada cron do workspace.
+
 ### `./iptv remove-cron`
 Remove entradas cron relacionadas ao workspace IPTV.
+
+### `./iptv dashboard-snapshot`
+Captura um snapshot interno de `data/dashboard/`.
+
+Parâmetro útil:
+- `--label`
+
+### `./iptv dashboard-snapshots`
+Lista snapshots internos já capturados.
+
+### `./iptv dashboard-compare`
+Gera um comparador visual entre snapshots do dashboard.
+
+Parâmetros úteis:
+- `--left`
+- `--right`
 
 ## Camada avançada: `src/iptv_pipeline.py`
 

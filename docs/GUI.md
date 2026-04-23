@@ -45,19 +45,33 @@ Permite editar:
 - host e porta do `control room`
 
 Também possui presets prontos, calibrados conforme o hardware detectado:
+- `Econômico`
 - `Rápido`
 - `Balanceado`
 - `Agressivo`
+- `Laboratório`
+- `Overnight`
 
 Esses dados ficam salvos em:
 - `config/gui_settings.json`
+
+Também é possível:
+- exportar um bundle com `gui_settings.json` + arquivos de `config/`
+- importar esse bundle de volta pela GUI
 
 #### Aba `Automação`
 Permite configurar no ambiente gráfico:
 - timer `systemd --user`
 - entrada `crontab`
+- status real do que já está instalado
 - preview do conteúdo que será gravado
 - instalação e remoção de automação
+
+#### Aba `Snapshots`
+Permite:
+- capturar snapshots internos do dashboard atual
+- listar snapshots anteriores
+- abrir comparador visual entre os 2 snapshots mais recentes
 
 #### Abas de arquivos editáveis
 Você pode editar diretamente pela GUI:

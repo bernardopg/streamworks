@@ -45,6 +45,8 @@ Artefatos intermediários e relatórios.
 - `validated/<data>/` — bibliotecas aprovadas
 - `reports/<data>/` — relatórios JSON/TSV/CSV
 - `dashboard/` — `index.html`, `styles.css`, `app.js`, `latest.json`
+- `dashboard/snapshots/` — snapshots internos do dashboard
+- `dashboard/comparisons/` — comparadores visuais entre snapshots
 
 ### `playlists/`
 Saída pronta para consumo.

@@ -18,6 +18,7 @@ import os
 import json
 import queue
 import shlex
+import shutil
 import signal
 import subprocess
 import sys
@@ -102,7 +103,7 @@ EDITABLE_CONFIGS: tuple[tuple[str, Path, str], ...] = (
     ("filters", CONFIG_DIR / "filters.txt", "Regex que removem lixo, placeholders e streams ruins."),
     ("profiles", CONFIG_DIR / "profiles.json", "Perfis temáticos gerados em playlists/current/profiles/."),
 )
-PRESET_ORDER = ("rapido", "balanceado", "agressivo")
+PRESET_ORDER = ("economico", "rapido", "balanceado", "agressivo", "laboratorio", "overnight")
 
 
 def make_server_url(host: str, port: int) -> str:
@@ -141,6 +142,9 @@ def build_runtime_presets(hardware: dict[str, int | str]) -> dict[str, dict]:
     fast_update_workers = max(4, min(8, logical // 2 or 1))
     fast_validate_workers = max(3, min(4, logical // 3 or 1))
 
+    eco_update_workers = max(2, min(4, logical // 3 or 1))
+    eco_validate_workers = max(2, min(3, logical // 4 or 1))
+
     balanced_update_workers = max(10, min(18, logical + 4))
     balanced_validate_workers = max(5, min(8, max(4, logical // 2 + 1)))
 
@@ -148,12 +152,38 @@ def build_runtime_presets(hardware: dict[str, int | str]) -> dict[str, dict]:
     aggressive_validate_workers = max(balanced_validate_workers, min(10, logical - 1 if logical > 4 else logical))
     aggressive_full_workers = max(aggressive_validate_workers, min(12, logical))
 
+    laboratorio_update_workers = max(aggressive_update_workers, min(28, logical * 2 + 4))
+    laboratorio_validate_workers = max(aggressive_validate_workers, min(12, logical))
+    laboratorio_full_workers = max(aggressive_full_workers, min(14, logical + 2))
+
+    overnight_update_workers = max(6, min(10, logical // 2 + 2))
+    overnight_validate_workers = max(4, min(6, logical // 2))
+    overnight_full_workers = max(overnight_validate_workers, min(8, logical // 2 + 2))
+
     if memory_gib < 12:
         aggressive_update_workers = min(aggressive_update_workers, 16)
         aggressive_validate_workers = min(aggressive_validate_workers, 8)
         aggressive_full_workers = min(aggressive_full_workers, 8)
+        laboratorio_update_workers = min(laboratorio_update_workers, 18)
+        laboratorio_validate_workers = min(laboratorio_validate_workers, 8)
+        laboratorio_full_workers = min(laboratorio_full_workers, 8)
 
     return {
+        "economico": {
+            "label": "Econômico",
+            "description": f"Poupa CPU e bateria em {hardware['summary']} para ajustes rápidos e uso paralelo.",
+            "settings": {
+                "update": {"workers": eco_update_workers, "timeout": 18, "progress_every": 15, "limit": 80},
+                "validate": {"workers": eco_validate_workers, "timeout": 6, "progress_every": 20, "limit": 80},
+                "full_validation": {
+                    "workers": max(3, eco_validate_workers),
+                    "timeout": 6,
+                    "progress_every": 20,
+                    "input": str(ROOT / "playlists" / "current" / "normalized.m3u"),
+                },
+                "control_room": {"host": DEFAULT_SERVER_HOST, "port": DEFAULT_SERVER_PORT},
+            },
+        },
         "rapido": {
             "label": "Rápido",
             "description": f"Teste leve para esta máquina ({hardware['summary']}).",
@@ -194,6 +224,36 @@ def build_runtime_presets(hardware: dict[str, int | str]) -> dict[str, dict]:
                     "workers": aggressive_full_workers,
                     "timeout": 12,
                     "progress_every": 50,
+                    "input": str(ROOT / "playlists" / "current" / "normalized.m3u"),
+                },
+                "control_room": {"host": DEFAULT_SERVER_HOST, "port": DEFAULT_SERVER_PORT},
+            },
+        },
+        "laboratorio": {
+            "label": "Laboratório",
+            "description": f"Maximiza paralelismo para stress e comparação de throughput em {hardware['summary']}.",
+            "settings": {
+                "update": {"workers": laboratorio_update_workers, "timeout": 70, "progress_every": 60, "limit": 0},
+                "validate": {"workers": laboratorio_validate_workers, "timeout": 14, "progress_every": 60, "limit": 0},
+                "full_validation": {
+                    "workers": laboratorio_full_workers,
+                    "timeout": 14,
+                    "progress_every": 60,
+                    "input": str(ROOT / "playlists" / "current" / "normalized.m3u"),
+                },
+                "control_room": {"host": DEFAULT_SERVER_HOST, "port": DEFAULT_SERVER_PORT},
+            },
+        },
+        "overnight": {
+            "label": "Overnight",
+            "description": f"Rodada longa e estável para deixar trabalhando por horas em {hardware['summary']}.",
+            "settings": {
+                "update": {"workers": overnight_update_workers, "timeout": 90, "progress_every": 100, "limit": 0},
+                "validate": {"workers": overnight_validate_workers, "timeout": 18, "progress_every": 100, "limit": 0},
+                "full_validation": {
+                    "workers": overnight_full_workers,
+                    "timeout": 18,
+                    "progress_every": 100,
                     "input": str(ROOT / "playlists" / "current" / "normalized.m3u"),
                 },
                 "control_room": {"host": DEFAULT_SERVER_HOST, "port": DEFAULT_SERVER_PORT},
@@ -314,7 +374,10 @@ class IptvGUI:
         self._settings_window: tk.Toplevel | None = None
         self._settings_vars: dict[str, tk.StringVar] = {}
         self._automation_vars: dict[str, tk.StringVar] = {}
+        self._automation_status_vars: dict[str, tk.StringVar] = {}
         self._automation_preview: tk.Text | None = None
+        self._snapshot_listbox: tk.Listbox | None = None
+        self._snapshot_detail: tk.Text | None = None
         self._config_editors: dict[str, tk.Text] = {}
         self._config_paths = {key: path for key, path, _ in EDITABLE_CONFIGS}
         self._sidebar_mousewheel_bound = False
@@ -721,8 +784,10 @@ class IptvGUI:
 
         self._settings_vars = {}
         self._automation_vars = {}
+        self._automation_status_vars = {}
         self._build_runtime_settings_tab(notebook)
         self._build_automation_tab(notebook)
+        self._build_dashboard_snapshots_tab(notebook)
         for key, path, description in EDITABLE_CONFIGS:
             self._build_config_tab(notebook, key, path, description)
 
@@ -734,7 +799,10 @@ class IptvGUI:
         self._settings_window = None
         self._settings_vars = {}
         self._automation_vars = {}
+        self._automation_status_vars = {}
         self._automation_preview = None
+        self._snapshot_listbox = None
+        self._snapshot_detail = None
         self._config_editors = {}
 
     def _build_runtime_settings_tab(self, notebook: ttk.Notebook) -> None:
@@ -851,12 +919,20 @@ class IptvGUI:
                   bg=COLORS["panel_alt"], fg=COLORS["warn"], activebackground=COLORS["panel_high"],
                   activeforeground=COLORS["ink"], relief="flat", borderwidth=0,
                   font=FONT_MICRO, padx=12, pady=8).pack(side="left")
+        tk.Button(actions, text="Exportar bundle", command=self._export_config_bundle,
+                  bg=COLORS["panel_alt"], fg=COLORS["ink"], activebackground=COLORS["panel_high"],
+                  activeforeground=COLORS["ink"], relief="flat", borderwidth=0,
+                  font=FONT_MICRO, padx=12, pady=8).pack(side="left", padx=6)
+        tk.Button(actions, text="Importar bundle", command=self._import_config_bundle,
+                  bg=COLORS["panel_alt"], fg=COLORS["accent"], activebackground=COLORS["panel_high"],
+                  activeforeground=COLORS["ink"], relief="flat", borderwidth=0,
+                  font=FONT_MICRO, padx=12, pady=8).pack(side="left")
 
     def _build_automation_tab(self, notebook: ttk.Notebook) -> None:
         tab = tk.Frame(notebook, bg=COLORS["panel"])
         notebook.add(tab, text="Automação")
         tab.columnconfigure(0, weight=1)
-        tab.rowconfigure(2, weight=1)
+        tab.rowconfigure(3, weight=1)
 
         intro = tk.Frame(tab, bg=COLORS["panel_alt"], highlightthickness=1,
                          highlightbackground=COLORS["line"], padx=16, pady=14)
@@ -864,12 +940,19 @@ class IptvGUI:
         tk.Label(intro, text="Systemd + Cron cockpit", bg=COLORS["panel_alt"], fg=COLORS["ink"],
                  font=("Chivo", 13, "bold")).pack(anchor="w")
         tk.Label(intro,
-                 text="Programe o workspace sem sair da GUI. Use systemd para timers mais confiáveis e cron como fallback simples.",
+                 text="Programe o workspace sem sair da GUI. Use systemd para timers mais confiáveis e cron como fallback simples. O status abaixo é lido do sistema em tempo real.",
                  bg=COLORS["panel_alt"], fg=COLORS["muted"], font=FONT_MICRO,
                  wraplength=880, justify="left").pack(anchor="w", pady=(4, 0))
 
+        status_strip = tk.Frame(tab, bg=COLORS["panel"])
+        status_strip.grid(row=1, column=0, sticky="ew", padx=16, pady=(0, 10))
+        status_strip.columnconfigure(0, weight=1)
+        status_strip.columnconfigure(1, weight=1)
+        self._build_automation_status_card(status_strip, column=0, mode="systemd", title="Status systemd")
+        self._build_automation_status_card(status_strip, column=1, mode="cron", title="Status cron")
+
         grid = tk.Frame(tab, bg=COLORS["panel"])
-        grid.grid(row=1, column=0, sticky="ew", padx=16)
+        grid.grid(row=2, column=0, sticky="ew", padx=16)
         grid.columnconfigure(0, weight=1)
         grid.columnconfigure(1, weight=1)
 
@@ -903,7 +986,7 @@ class IptvGUI:
 
         preview_wrap = tk.Frame(tab, bg=COLORS["panel_alt"], highlightthickness=1,
                                 highlightbackground=COLORS["line"])
-        preview_wrap.grid(row=2, column=0, sticky="nsew", padx=16, pady=(12, 16))
+        preview_wrap.grid(row=3, column=0, sticky="nsew", padx=16, pady=(12, 16))
         preview_wrap.rowconfigure(0, weight=1)
         preview_wrap.columnconfigure(0, weight=1)
         self._automation_preview = tk.Text(preview_wrap, bg=COLORS["bg"], fg=COLORS["ink_dim"],
@@ -914,6 +997,25 @@ class IptvGUI:
         preview_scroll.grid(row=0, column=1, sticky="ns")
         self._automation_preview.configure(yscrollcommand=preview_scroll.set)
         self._set_automation_preview("Use os botões de preview para inspecionar o que será gravado em systemd ou cron.")
+        self._refresh_automation_status()
+
+    def _build_automation_status_card(self, parent: tk.Widget, *, column: int, mode: str, title: str) -> None:
+        card = tk.Frame(parent, bg=COLORS["panel_alt"], highlightthickness=1,
+                        highlightbackground=COLORS["line"], padx=14, pady=12)
+        card.grid(row=0, column=column, sticky="ew", padx=(0 if column == 0 else 8, 0))
+        title_var = tk.StringVar(value="—")
+        detail_var = tk.StringVar(value="Aguardando leitura")
+        hint_var = tk.StringVar(value="")
+        self._automation_status_vars[f"{mode}.title"] = title_var
+        self._automation_status_vars[f"{mode}.detail"] = detail_var
+        self._automation_status_vars[f"{mode}.hint"] = hint_var
+        tk.Label(card, text=title, bg=COLORS["panel_alt"], fg=COLORS["muted"], font=FONT_MICRO).pack(anchor="w")
+        tk.Label(card, textvariable=title_var, bg=COLORS["panel_alt"], fg=COLORS["ink"],
+                 font=("Chivo", 14, "bold")).pack(anchor="w", pady=(6, 0))
+        tk.Label(card, textvariable=detail_var, bg=COLORS["panel_alt"], fg=COLORS["ink_dim"],
+                 font=FONT_MICRO, justify="left", wraplength=380).pack(anchor="w", pady=(4, 0))
+        tk.Label(card, textvariable=hint_var, bg=COLORS["panel_alt"], fg=COLORS["accent"],
+                 font=FONT_MICRO, justify="left", wraplength=380).pack(anchor="w", pady=(4, 0))
 
     def _build_automation_card(self, parent: tk.Widget, *, title: str, description: str, mode: str) -> None:
         tk.Label(parent, text=title, bg=COLORS["panel_alt"], fg=COLORS["ink"],
@@ -949,6 +1051,10 @@ class IptvGUI:
                   bg=COLORS["panel_alt"], fg=COLORS["bad"], activebackground=COLORS["panel_high"],
                   activeforeground=COLORS["bad"], relief="flat", borderwidth=0,
                   font=FONT_MICRO, padx=12, pady=8).pack(side="left")
+        tk.Button(actions, text="Atualizar status", command=self._refresh_automation_status,
+                  bg=COLORS["panel_alt"], fg=COLORS["ink_dim"], activebackground=COLORS["panel_high"],
+                  activeforeground=COLORS["ink"], relief="flat", borderwidth=0,
+                  font=FONT_MICRO, padx=12, pady=8).pack(side="left", padx=6)
 
     def _automation_cmd(self, *args: str) -> list[str]:
         return [PY, str(OPS), *args]
@@ -960,6 +1066,37 @@ class IptvGUI:
         self._automation_preview.delete("1.0", "end")
         self._automation_preview.insert("1.0", text.strip() + "\n")
         self._automation_preview.configure(state="disabled")
+
+    def _refresh_automation_status(self) -> None:
+        try:
+            systemd = json.loads(subprocess.run(self._automation_cmd("status-systemd-user"), capture_output=True, text=True, check=True).stdout)
+            cron = json.loads(subprocess.run(self._automation_cmd("status-cron"), capture_output=True, text=True, check=True).stdout)
+        except Exception as exc:
+            self._log(f"Falha ao ler status de automação: {exc}", tag="bad")
+            return
+
+        self._automation_vars["systemd.command"].set(str(systemd.get("command") or "daily"))
+        self._automation_vars["systemd.calendar"].set(str(systemd.get("calendar") or "*-*-* 05,17:00:00"))
+        self._automation_vars["cron.command"].set(str(cron.get("command") or "daily"))
+        self._automation_vars["cron.schedule"].set(str(cron.get("schedule") or "0 5 * * *"))
+
+        self._automation_status_vars["systemd.title"].set("instalado" if systemd.get("installed") else "não instalado")
+        self._automation_status_vars["systemd.detail"].set(
+            f"command={systemd.get('command') or '—'} · calendar={systemd.get('calendar') or '—'}"
+        )
+        self._automation_status_vars["systemd.hint"].set(
+            "habilitado e ativo" if systemd.get("enabled") and systemd.get("active") else
+            "arquivo existe, mas o timer não está ativo" if systemd.get("installed") else
+            "nenhum timer do workspace foi encontrado"
+        )
+
+        self._automation_status_vars["cron.title"].set("instalado" if cron.get("installed") else "não instalado")
+        self._automation_status_vars["cron.detail"].set(
+            f"command={cron.get('command') or '—'} · schedule={cron.get('schedule') or '—'}"
+        )
+        self._automation_status_vars["cron.hint"].set(
+            cron.get("line") or ("crontab indisponível" if not cron.get("available", True) else "nenhuma linha do workspace encontrada")
+        )
 
     def _preview_automation(self, mode: str) -> None:
         try:
@@ -986,24 +1123,148 @@ class IptvGUI:
 
     def _install_automation(self, mode: str) -> None:
         command = self._automation_vars[f"{mode}.command"].get().strip()
+
+        def after(_code: int) -> None:
+            self._refresh_automation_status()
+
         if mode == "systemd":
             calendar = self._automation_vars["systemd.calendar"].get().strip()
             self._run_cmd(
                 "install-systemd-user",
                 self._automation_cmd("install-systemd-user", "--calendar", calendar, "--command", command),
+                on_done=after,
             )
             return
         schedule = self._automation_vars["cron.schedule"].get().strip()
         self._run_cmd(
             "install-cron",
             self._automation_cmd("install-cron", "--schedule", schedule, "--command", command, "--replace-existing"),
+            on_done=after,
         )
 
     def _remove_automation(self, mode: str) -> None:
+        def after(_code: int) -> None:
+            self._refresh_automation_status()
+
         if mode == "systemd":
-            self._run_cmd("remove-systemd-user", self._automation_cmd("remove-systemd-user"))
+            self._run_cmd("remove-systemd-user", self._automation_cmd("remove-systemd-user"), on_done=after)
             return
-        self._run_cmd("remove-cron", self._automation_cmd("remove-cron"))
+        self._run_cmd("remove-cron", self._automation_cmd("remove-cron"), on_done=after)
+
+    def _build_dashboard_snapshots_tab(self, notebook: ttk.Notebook) -> None:
+        tab = tk.Frame(notebook, bg=COLORS["panel"])
+        notebook.add(tab, text="Snapshots")
+        tab.columnconfigure(0, weight=1)
+        tab.columnconfigure(1, weight=1)
+        tab.rowconfigure(1, weight=1)
+
+        header = tk.Frame(tab, bg=COLORS["panel_alt"], highlightthickness=1,
+                          highlightbackground=COLORS["line"], padx=16, pady=14)
+        header.grid(row=0, column=0, columnspan=2, sticky="ew", padx=16, pady=(16, 10))
+        tk.Label(header, text="Snapshots internos do dashboard", bg=COLORS["panel_alt"], fg=COLORS["ink"],
+                 font=("Chivo", 13, "bold")).pack(anchor="w")
+        tk.Label(header,
+                 text="Capture o estado atual do control room e gere um comparador visual entre snapshots antigos e novos.",
+                 bg=COLORS["panel_alt"], fg=COLORS["muted"], font=FONT_MICRO,
+                 wraplength=900, justify="left").pack(anchor="w", pady=(4, 8))
+        actions = tk.Frame(header, bg=COLORS["panel_alt"])
+        actions.pack(anchor="w")
+        tk.Button(actions, text="Capturar snapshot", command=self._capture_dashboard_snapshot,
+                  bg=COLORS["accent"], fg=COLORS["accent_ink"], activebackground=COLORS["accent_soft"],
+                  activeforeground=COLORS["accent_ink"], relief="flat", borderwidth=0,
+                  font=FONT_UI_BOLD, padx=14, pady=8).pack(side="left")
+        tk.Button(actions, text="Atualizar lista", command=self._refresh_dashboard_snapshots,
+                  bg=COLORS["panel_high"], fg=COLORS["ink"], activebackground=COLORS["line_strong"],
+                  activeforeground=COLORS["ink"], relief="flat", borderwidth=0,
+                  font=FONT_MICRO, padx=12, pady=8).pack(side="left", padx=6)
+        tk.Button(actions, text="Comparar 2 mais recentes", command=self._compare_latest_dashboard_snapshots,
+                  bg=COLORS["panel_alt"], fg=COLORS["accent"], activebackground=COLORS["panel_high"],
+                  activeforeground=COLORS["ink"], relief="flat", borderwidth=0,
+                  font=FONT_MICRO, padx=12, pady=8).pack(side="left")
+
+        list_wrap = tk.Frame(tab, bg=COLORS["panel_alt"], highlightthickness=1,
+                             highlightbackground=COLORS["line"])
+        list_wrap.grid(row=1, column=0, sticky="nsew", padx=(16, 8), pady=(0, 16))
+        list_wrap.rowconfigure(0, weight=1)
+        list_wrap.columnconfigure(0, weight=1)
+        self._snapshot_listbox = tk.Listbox(list_wrap, bg=COLORS["bg"], fg=COLORS["ink"],
+                                            selectbackground=COLORS["accent"], selectforeground=COLORS["accent_ink"],
+                                            relief="flat", borderwidth=0, font=FONT_MONO)
+        self._snapshot_listbox.grid(row=0, column=0, sticky="nsew")
+        self._snapshot_listbox.bind("<<ListboxSelect>>", self._on_snapshot_selected)
+        snap_scroll = ttk.Scrollbar(list_wrap, orient="vertical", command=self._snapshot_listbox.yview)
+        snap_scroll.grid(row=0, column=1, sticky="ns")
+        self._snapshot_listbox.configure(yscrollcommand=snap_scroll.set)
+
+        detail_wrap = tk.Frame(tab, bg=COLORS["panel_alt"], highlightthickness=1,
+                               highlightbackground=COLORS["line"])
+        detail_wrap.grid(row=1, column=1, sticky="nsew", padx=(8, 16), pady=(0, 16))
+        detail_wrap.rowconfigure(0, weight=1)
+        detail_wrap.columnconfigure(0, weight=1)
+        self._snapshot_detail = tk.Text(detail_wrap, bg=COLORS["bg"], fg=COLORS["ink_dim"],
+                                        insertbackground=COLORS["ink"], relief="flat", borderwidth=0,
+                                        padx=14, pady=12, wrap="word", font=FONT_MONO)
+        self._snapshot_detail.grid(row=0, column=0, sticky="nsew")
+        detail_scroll = ttk.Scrollbar(detail_wrap, orient="vertical", command=self._snapshot_detail.yview)
+        detail_scroll.grid(row=0, column=1, sticky="ns")
+        self._snapshot_detail.configure(yscrollcommand=detail_scroll.set)
+        self._set_snapshot_detail("Sem snapshots carregados ainda.")
+        self._refresh_dashboard_snapshots()
+
+    def _set_snapshot_detail(self, text: str) -> None:
+        if not self._snapshot_detail:
+            return
+        self._snapshot_detail.configure(state="normal")
+        self._snapshot_detail.delete("1.0", "end")
+        self._snapshot_detail.insert("1.0", text.strip() + "\n")
+        self._snapshot_detail.configure(state="disabled")
+
+    def _refresh_dashboard_snapshots(self) -> None:
+        if not self._snapshot_listbox:
+            return
+        result = subprocess.run(self._automation_cmd("dashboard-snapshots"), capture_output=True, text=True, check=False)
+        snapshots = json.loads(result.stdout) if result.returncode == 0 and result.stdout.strip() else []
+        self._snapshot_listbox.delete(0, "end")
+        for item in snapshots:
+            label = item.get("label") or item.get("snapshot")
+            self._snapshot_listbox.insert("end", f"{item.get('created_at', '')} · {label}")
+        self._dashboard_snapshots_cache = snapshots
+        if snapshots:
+            self._snapshot_listbox.selection_set(0)
+            self._on_snapshot_selected()
+        else:
+            self._set_snapshot_detail("Nenhum snapshot interno encontrado. Capture o primeiro para começar.")
+
+    def _on_snapshot_selected(self, _event=None) -> None:
+        if not self._snapshot_listbox:
+            return
+        selection = self._snapshot_listbox.curselection()
+        if not selection:
+            return
+        index = selection[0]
+        item = getattr(self, "_dashboard_snapshots_cache", [])[index]
+        self._set_snapshot_detail(json.dumps(item, ensure_ascii=False, indent=2))
+
+    def _capture_dashboard_snapshot(self) -> None:
+        label = simpledialog.askstring("Snapshot do dashboard", "Rótulo opcional para este snapshot:", parent=self._settings_window) or ""
+        result = subprocess.run(self._automation_cmd("dashboard-snapshot", "--label", label), capture_output=True, text=True, check=False)
+        if result.returncode != 0:
+            self._log((result.stderr or result.stdout or "falha ao capturar snapshot").strip(), tag="bad")
+            return
+        self._log(f"Snapshot do dashboard criado: {label or 'sem rótulo'}", tag="ok")
+        self._refresh_dashboard_snapshots()
+
+    def _compare_latest_dashboard_snapshots(self) -> None:
+        result = subprocess.run(self._automation_cmd("dashboard-compare"), capture_output=True, text=True, check=False)
+        if result.returncode != 0:
+            self._log((result.stderr or result.stdout or "falha ao comparar snapshots").strip(), tag="bad")
+            return
+        payload = json.loads(result.stdout)
+        compare_path = payload.get("compare_path")
+        self._set_snapshot_detail(json.dumps(payload, ensure_ascii=False, indent=2))
+        if compare_path:
+            webbrowser.open(Path(compare_path).resolve().as_uri())
+            self._log(f"Comparador visual aberto: {compare_path}", tag="ok")
 
     def _create_settings_section(
         self,
@@ -1129,6 +1390,54 @@ class IptvGUI:
         for key, var in self._settings_vars.items():
             section, field = key.split(".", 1)
             var.set(str(defaults.get(section, {}).get(field, "")))
+
+    def _export_config_bundle(self) -> None:
+        target_dir = filedialog.askdirectory(parent=self._settings_window, title="Escolha a pasta para exportar o bundle")
+        if not target_dir:
+            return
+        export_dir = Path(target_dir) / f"iptv-config-export-{time.strftime('%Y%m%d-%H%M%S')}"
+        export_dir.mkdir(parents=True, exist_ok=True)
+        (export_dir / "gui_settings.json").write_text(
+            json.dumps(self._collect_runtime_settings(), ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        for _key, path, _description in EDITABLE_CONFIGS:
+            if path.exists():
+                shutil.copy2(path, export_dir / path.name)
+        metadata = {
+            "exported_at": time.strftime('%Y-%m-%dT%H:%M:%S'),
+            "workspace": str(ROOT),
+            "hardware": self.hardware,
+            "presets": self.preset_settings,
+        }
+        (export_dir / "metadata.json").write_text(json.dumps(metadata, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        self._log(f"Bundle exportado para {export_dir}", tag="ok")
+
+    def _import_config_bundle(self) -> None:
+        source_dir = filedialog.askdirectory(parent=self._settings_window, title="Escolha a pasta do bundle a importar")
+        if not source_dir:
+            return
+        source = Path(source_dir)
+        gui_settings = source / "gui_settings.json"
+        if not gui_settings.exists():
+            messagebox.showerror("Bundle inválido", "gui_settings.json não encontrado na pasta selecionada.", parent=self._settings_window)
+            return
+        if not messagebox.askyesno(
+            "Importar bundle",
+            "Isso vai sobrescrever gui_settings.json e os arquivos equivalentes em config/. Continuar?",
+            parent=self._settings_window,
+        ):
+            return
+        self.settings = merge_settings(clone_default_settings(), json.loads(gui_settings.read_text(encoding="utf-8")))
+        self._write_settings()
+        for _key, path, _description in EDITABLE_CONFIGS:
+            candidate = source / path.name
+            if candidate.exists():
+                path.write_text(candidate.read_text(encoding="utf-8"), encoding="utf-8")
+        self._reload_runtime_settings()
+        for key in self._config_editors:
+            self._reload_config_editor(key)
+        self._log(f"Bundle importado de {source}", tag="ok")
 
     def _build_config_tab(self, notebook: ttk.Notebook, key: str, path: Path, description: str) -> None:
         tab = tk.Frame(notebook, bg=COLORS["panel"])
