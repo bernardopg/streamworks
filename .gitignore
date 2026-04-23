@@ -45,3 +45,5 @@ __pycache__/
 *.bak
 *.swp
 *.swo
+
+/playlists/

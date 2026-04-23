@@ -228,16 +228,23 @@ class HlsRelay:
         return URI_ATTR_RE.sub(replace, line)
 
 
+STATIC_ROOTS = (
+    DASHBOARD_FILE.parent,  # so /styles.css and /app.js served next to index.html
+    ROOT,                   # so /playlists/current/profiles/foo.m3u keeps working
+)
+
+
 def resolve_static(path: str) -> Path | None:
     relative = path.lstrip("/")
     if not relative:
         return DASHBOARD_FILE
-    candidate = (ROOT / relative).resolve()
-    if ROOT not in candidate.parents and candidate != ROOT:
-        return None
-    if not candidate.is_file():
-        return None
-    return candidate
+    for base in STATIC_ROOTS:
+        candidate = (base / relative).resolve()
+        if base not in candidate.parents and candidate != base:
+            continue
+        if candidate.is_file():
+            return candidate
+    return None
 
 
 def json_response(

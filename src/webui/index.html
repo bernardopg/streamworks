@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IPTV Control Room</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Chivo:wght@500;700;800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="__STYLES_HREF__">
+</head>
+<body>
+<div class="shell">
+
+  <header class="topbar">
+    <div class="brand">
+      <div class="mark" aria-hidden="true"></div>
+      <div class="brand-text">
+        <b>IPTV Control Room</b>
+        <span>Broadcast desk — local workspace</span>
+      </div>
+    </div>
+    <div class="topbar-meta">
+      <span class="dot" aria-hidden="true"></span>
+      <span>online</span>
+      <span>·</span>
+      <code>__WORKSPACE__</code>
+      <span>·</span>
+      <span>atualizado em __GENERATED_AT__</span>
+    </div>
+  </header>
+
+  <section class="hero">
+    <div class="eyebrow">Broadcast Control Room</div>
+    <div class="hero-grid">
+      <div>
+        <h1>Controle de sinal. Playback imediato.</h1>
+        <p class="lede">A biblioteca ativa usa <strong>__LIBRARY_LABEL__</strong> como base, cruza sinais de fetch, validacao e perfis, e entrega uma sala de controle local para busca, triagem e playback rapido.</p>
+        <div class="meta-line">
+          <span>Base ativa: <code>__LIBRARY_LABEL__</code></span>
+          <span>Workspace: <code>__WORKSPACE__</code></span>
+          <span>Perfis ativos: __PROFILES_TOTAL__</span>
+        </div>
+      </div>
+      <div class="stat-ribbon">
+        <div class="stat"><b>__METRIC_SOURCES__</b><span>fontes na malha de ingestao</span></div>
+        <div class="stat"><b>__METRIC_MERGED__</b><span>entradas unicas no master</span></div>
+        <div class="stat"><b>__METRIC_VALIDATED__</b><span>links aprovados no funcional</span></div>
+        <div class="stat"><b>__METRIC_SUCCESS__%</b><span>taxa de sucesso da ultima validacao</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="summary-grid" aria-label="Resumo rapido">
+    <article class="summary-card">
+      <span>Biblioteca ativa</span>
+      <strong id="libraryMetric">__LIBRARY_ENTRIES__</strong>
+      <small id="libraryHint">__LIBRARY_LABEL__</small>
+    </article>
+    <article class="summary-card">
+      <span>Perfis publicados</span>
+      <strong id="profileMetric">__PROFILES_TOTAL__</strong>
+      <small id="profileHint">Recortes prontos para uso</small>
+    </article>
+    <article class="summary-card">
+      <span>Resultados visíveis</span>
+      <strong id="visibleMetric">—</strong>
+      <small id="visibleHint">Filtragem em tempo real</small>
+    </article>
+    <article class="summary-card">
+      <span>Selecionado agora</span>
+      <strong id="selectionMetric">—</strong>
+      <small id="selectionHint">Abra um item para tocar</small>
+    </article>
+  </section>
+
+  <section class="main-grid">
+    <aside class="panel stack">
+      <div>
+        <h2>Filtro e recorte</h2>
+        <p class="muted">Use perfis para recortes prontos ou refine a biblioteca por texto, grupo e fonte.</p>
+      </div>
+
+      <div class="controls">
+        <input id="search" type="search" placeholder="Buscar por canal, grupo, host ou fonte">
+        <select id="groupFilter"><option value="">Todos os grupos</option></select>
+        <select id="sourceFilter"><option value="">Todas as fontes</option></select>
+      </div>
+
+      <div>
+        <h3>Perfis</h3>
+        <div id="profileStrip" class="profile-strip"></div>
+      </div>
+
+      <div class="panel">
+        <h3>Pack atual</h3>
+        <div id="profileManifest" class="list" style="max-height:280px;"></div>
+      </div>
+    </aside>
+
+    <section class="stack">
+      <div class="panel player-shell">
+        <header>
+          <h2 id="playerTitle">Selecione um item da biblioteca</h2>
+          <div id="playerMeta" class="micro"></div>
+        </header>
+        <div class="video-wrap">
+          <video id="player" controls playsinline preload="none"></video>
+          <div id="videoEmpty" class="video-empty">Escolha um stream e use mpv como player principal. O teste no navegador existe apenas para comparar suporte nativo e pode falhar por CORS.</div>
+        </div>
+        <div class="action-row">
+          <button id="mpvBtn" class="primary" type="button" disabled>Play in mpv</button>
+          <button id="playBtn" type="button">Try browser player</button>
+          <button id="stopMpvBtn" type="button" disabled>Stop mpv</button>
+          <a id="openBtn" href="#" target="_blank" rel="noreferrer">Open raw URL</a>
+          <button id="copyBtn" type="button">Copy URL</button>
+        </div>
+        <div id="playerStatus" class="footer-note" aria-live="polite">Use mpv para playback confiavel. O player do navegador e apenas fallback — muitos HLS publicos bloqueiam CORS.</div>
+      </div>
+
+      <div class="panel">
+        <div class="library-head">
+          <div>
+            <h2>Biblioteca viva</h2>
+            <div id="libraryCount" class="muted"></div>
+          </div>
+          <div class="muted">Base ativa: <code>__LIBRARY_PATH__</code></div>
+        </div>
+        <div id="entryList" class="list"></div>
+      </div>
+    </section>
+  </section>
+
+  <section class="insight-grid">
+    <div class="panel">
+      <h2>Ranking de fontes</h2>
+      <table>
+        <thead><tr><th>Fonte</th><th>Validas</th><th>Invalidas</th><th>Score</th></tr></thead>
+        <tbody id="rankingTable"></tbody>
+      </table>
+    </div>
+    <div class="panel">
+      <h2>Ultimos downloads</h2>
+      <table>
+        <thead><tr><th>Grupo</th><th>Fonte</th><th>Status</th><th>Linhas</th></tr></thead>
+        <tbody id="fetchTable"></tbody>
+      </table>
+    </div>
+  </section>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+<script id="payload" type="application/json">__PAYLOAD_B64__</script>
+<script src="__APP_HREF__"></script>
+</body>
+</html>

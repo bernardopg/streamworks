@@ -23,35 +23,41 @@ Workspace para organizar, baixar, descobrir, unificar, validar e publicar listas
 - `playlists/current/` — saída atual
 - `playlists/archive/` — histórico por dia
 - `playlists/current/profiles/` — playlists personalizadas por perfil
-- `scripts/` — entrada operacional em shell
+- `scripts/` — rotinas antigas e materiais legados
 - `src/` — lógica central em Python
+- `src/iptv_ops.py` — comandos operacionais, player, Kodi, cron e systemd em Python
+- `src/webui/` — template, CSS e JS do control room
+- `iptv` — entrada principal da linha de comando em Python
+- `iptv-gui` — launcher desktop em Python
 - `logs/` — logs das rotinas
 
 ## Fluxo diário
 1. `src/iptv_pipeline.py discover` encontra playlists adicionais a partir de seeds e allowlist.
-2. `scripts/fetch_sources.sh` baixa todas as fontes declaradas.
+2. `./iptv fetch` baixa todas as fontes declaradas.
 3. `src/iptv_pipeline.py merge` consolida e deduplica por URL.
 4. `src/iptv_pipeline.py validate` testa os links e gera a playlist funcional.
 5. `src/iptv_pipeline.py profiles` cria recortes personalizados.
-6. `scripts/daily_refresh.sh` orquestra tudo, gera dashboard e arquiva o resultado.
+6. `./iptv daily` orquestra tudo, gera dashboard e arquiva o resultado.
 
 ## Comandos principais
 ```bash
 cd /home/bitter/iptv
-./scripts/fetch_sources.sh
+./iptv fetch
 python3 ./src/iptv_pipeline.py merge --input-dir ./data/raw/$(date +%F) --output ./playlists/current/master.m3u
 python3 ./src/iptv_pipeline.py validate --input ./playlists/current/master.m3u --output ./playlists/current/functional.m3u
-python3 ./src/iptv_pipeline.py profiles
-python3 ./src/iptv_pipeline.py dashboard
-./scripts/control_room.sh
-./scripts/daily_refresh.sh
+./iptv profiles
+./iptv dashboard --open
+./iptv control-room --open
+./iptv daily
 ```
 
 ## Observações
 - O pipeline preserva `#EXTINF` e linhas auxiliares como `#EXTVLCOPT`.
+- Os comandos operacionais agora vivem em `./iptv` e `src/iptv_ops.py`; os `.sh` antigos foram removidos.
 - A descoberta automatica deve ficar restrita a catalogos publicos e controlados; ajuste `config/source_allowlist.txt` e `config/discovery_seeds.txt` antes de ampliar o crawl.
 - A configuração inicial usa fontes públicas como exemplo; substitua ou adicione novas fontes em `config/sources.txt`.
 - A validação com `ffmpeg` pode ser pesada em listas grandes; ajuste `VALIDATION_LIMIT` e `VALIDATION_WORKERS` conforme necessário.
 - Perfis iniciais moram em `config/profiles.json` e podem ser refinados por fonte, grupo, host e palavras-chave.
-- Para abrir a interface completa com playback nativo via `mpv`, use `./iptv-manager.sh serve` ou `./scripts/control_room.sh`.
-- Para automação local sem cron, use `./scripts/install_systemd_user.sh`.
+- Para abrir a interface completa com playback nativo via `mpv`, use `./iptv control-room --open`.
+- Para automação local sem cron, use `./iptv install-systemd-user`.
+- Para abrir a GUI desktop, use `./iptv-gui`.
