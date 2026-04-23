@@ -28,8 +28,10 @@ cd /home/bitter/iptv
 A GUI agora tem:
 - barra de rolagem na coluna lateral para mostrar todas as ações
 - card de `Full validation`
-- presets de performance: `Rápido`, `Balanceado` e `Agressivo`
+- presets de performance ajustados ao hardware detectado: `Rápido`, `Balanceado` e `Agressivo`
 - janela de configurações gráficas para editar parâmetros e arquivos em `config/`
+- aba gráfica de automação para systemd/cron com preview, instalação e remoção
+- atalhos: `Ctrl+,`, `F5` e `F6`
 - ícone próprio do app em `assets/iptv-control-room.png`
 
 ### 2. CLI operacional

@@ -18,6 +18,8 @@
   const searchEl        = $("search");
   const groupFilterEl   = $("groupFilter");
   const sourceFilterEl  = $("sourceFilter");
+  const sortFilterEl    = $("sortFilter");
+  const clearFiltersBtn = $("clearFiltersBtn");
   const listEl          = $("entryList");
   const countEl         = $("libraryCount");
   const profileStripEl  = $("profileStrip");
@@ -29,6 +31,13 @@
   const libraryHintEl = $("libraryHint");
   const visibleHintEl = $("visibleHint");
   const selectionHintEl = $("selectionHint");
+  const backendBadgeEl = $("backendBadge");
+  const backendHintEl = $("backendHint");
+  const activeProfileNameEl = $("activeProfileName");
+  const activeProfileHintEl = $("activeProfileHint");
+  const activeSelectionNameEl = $("activeSelectionName");
+  const activeSelectionHintEl = $("activeSelectionHint");
+  const resultsToolbarEl = $("resultsToolbar");
   const rankingTableEl  = $("rankingTable");
   const fetchTableEl    = $("fetchTable");
   const playerEl        = $("player");
@@ -138,8 +147,9 @@
     const query   = searchEl.value.trim().toLowerCase();
     const group   = groupFilterEl.value;
     const source  = sourceFilterEl.value;
+    const sortBy  = sortFilterEl.value || "title";
     const profile = activeProfileConfig();
-    return data.entries.filter((entry) => {
+    const entries = data.entries.filter((entry) => {
       if (query) {
         const hay = [entry.display, entry.title, entry.group, entry.source, entry.host, entry.url]
           .join(" ").toLowerCase();
@@ -149,6 +159,13 @@
       if (source && entry.source !== source) return false;
       return entryMatchesProfile(entry, profile);
     });
+    const sorters = {
+      title: (a, b) => `${a.display || a.title}`.localeCompare(`${b.display || b.title}`, "pt-BR"),
+      group: (a, b) => `${a.group || ""}`.localeCompare(`${b.group || ""}`, "pt-BR") || `${a.display || a.title}`.localeCompare(`${b.display || b.title}`, "pt-BR"),
+      source: (a, b) => `${a.source || ""}`.localeCompare(`${b.source || ""}`, "pt-BR") || `${a.display || a.title}`.localeCompare(`${b.display || b.title}`, "pt-BR"),
+    };
+    entries.sort(sorters[sortBy] || sorters.title);
+    return entries;
   }
 
   function renderEntries() {
@@ -324,6 +341,10 @@
       hlsProxyAvailable = Boolean(data.hls_proxy);
       mpvBtn.disabled = false;
       stopMpvBtn.disabled = false;
+      backendBadgeEl.textContent = data.mpv?.running ? "online + mpv" : "online";
+      backendHintEl.textContent = hlsProxyAvailable
+        ? "Relay local e API /api ativos para playback híbrido."
+        : "API ativa, mas sem relay HLS local.";
       if (data.mpv?.running && !data.mpv?.idle) {
         playerStatusEl.textContent = `Control room online. mpv atual: ${data.mpv.title || data.mpv.path || "ativo"}`;
       } else {
@@ -336,12 +357,15 @@
       hlsProxyAvailable = false;
       mpvBtn.disabled = true;
       stopMpvBtn.disabled = true;
+      backendBadgeEl.textContent = "offline";
+      backendHintEl.textContent = "Inicie ./iptv control-room --open para habilitar API, relay e mpv.";
       playerStatusEl.textContent = "Control room backend indisponivel. Inicie com `./iptv control-room --open`; sem isso, so o fallback do navegador fica ativo.";
     }
   }
 
   function renderSummary() {
     const profile = activeProfileConfig();
+    const query = searchEl.value.trim();
     libraryMetricEl.textContent = Number(data.library?.entries || data.entries.length).toLocaleString("pt-BR");
     profileMetricEl.textContent = data.profiles.length.toLocaleString("pt-BR");
     visibleMetricEl.textContent = visibleEntryCount.toLocaleString("pt-BR");
@@ -351,6 +375,19 @@
     selectionHintEl.textContent = selectedEntry
       ? `${selectedEntry.group || "sem grupo"} · ${selectedEntry.source || "fonte"}`
       : "Abra um item para tocar";
+    activeProfileNameEl.textContent = profile ? profile.title : "Todos os perfis";
+    activeProfileHintEl.textContent = profile?.description || "Sem recorte forçado";
+    activeSelectionNameEl.textContent = selectedEntry ? selectedEntry.display : "Nenhum item selecionado";
+    activeSelectionHintEl.textContent = selectedEntry
+      ? `${selectedEntry.group || "sem grupo"} · ${selectedEntry.source || "fonte"}`
+      : "Escolha uma entrada para playback";
+    const chips = [];
+    if (query) chips.push(`busca: ${query}`);
+    if (groupFilterEl.value) chips.push(`grupo: ${groupFilterEl.value}`);
+    if (sourceFilterEl.value) chips.push(`fonte: ${sourceFilterEl.value}`);
+    if (profile) chips.push(`perfil: ${profile.title}`);
+    chips.push(`ordem: ${sortFilterEl.options[sortFilterEl.selectedIndex]?.textContent || "título"}`);
+    resultsToolbarEl.textContent = chips.join(" · ") || "Sem filtros ativos.";
   }
 
   // --- Rankings & fetch tables ------------------------------------------
@@ -414,12 +451,34 @@
       playerStatusEl.textContent = "Nao foi possivel copiar automaticamente.";
     }
   };
+  clearFiltersBtn.onclick = () => {
+    searchEl.value = "";
+    groupFilterEl.value = "";
+    sourceFilterEl.value = "";
+    sortFilterEl.value = "title";
+    activeProfile = "";
+    renderProfiles();
+    renderEntries();
+  };
   playBtn.onclick    = () => playSelected();
   mpvBtn.onclick     = () => playInMpv();
   stopMpvBtn.onclick = () => stopMpv();
   searchEl.oninput       = () => renderEntries();
   groupFilterEl.onchange = () => renderEntries();
   sourceFilterEl.onchange = () => renderEntries();
+  sortFilterEl.onchange = () => renderEntries();
+
+  window.addEventListener("keydown", (event) => {
+    if (event.key === "/" && document.activeElement !== searchEl) {
+      event.preventDefault();
+      searchEl.focus();
+      searchEl.select();
+    }
+    if (event.key.toLowerCase() === "p" && selectedEntry) {
+      event.preventDefault();
+      playInMpv();
+    }
+  });
 
   renderProfiles();
   renderProfileManifest();

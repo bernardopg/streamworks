@@ -61,6 +61,39 @@ def pipeline_cmd(*args: str) -> list[str]:
     return [PYTHON, str(PIPELINE), *args]
 
 
+ALLOWED_AUTOMATION_COMMANDS = {
+    "daily",
+    "update",
+    "validate",
+    "full-validation",
+    "fetch",
+    "merge",
+    "normalize",
+    "profiles",
+    "dashboard",
+}
+
+
+def normalize_automation_command(command: str) -> str:
+    command = command.strip()
+    if command not in ALLOWED_AUTOMATION_COMMANDS:
+        raise ValueError(f"Comando de automação não suportado: {command}")
+    return command
+
+
+def automation_exec_start(command: str) -> str:
+    command = normalize_automation_command(command)
+    return f"{PYTHON} {SRC / 'iptv_ops.py'} {command}"
+
+
+def automation_cron_line(schedule: str, command: str) -> str:
+    command = normalize_automation_command(command)
+    schedule = schedule.strip()
+    if not schedule:
+        raise ValueError("Agendamento cron vazio")
+    return f"{schedule} cd '{ROOT}' && '{PYTHON}' '{SRC / 'iptv_ops.py'}' {command} >> '{ROOT / 'logs' / 'cron.log'}' 2>&1"
+
+
 def open_url(url: str) -> None:
     opener = which("xdg-open")
     if opener:
@@ -195,28 +228,35 @@ def build_dashboard(open_browser: bool = False) -> Path:
     return path
 
 
-def write_systemd_user_unit(dry_run: bool = False) -> dict[str, str]:
+def write_systemd_user_unit(
+    dry_run: bool = False,
+    *,
+    calendar: str = "*-*-* 05,17:00:00",
+    command: str = "daily",
+) -> dict[str, str]:
+    command = normalize_automation_command(command)
+    calendar = calendar.strip() or "*-*-* 05,17:00:00"
     systemd_user_dir = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "systemd" / "user"
     service_path = systemd_user_dir / "iptv-refresh.service"
     timer_path = systemd_user_dir / "iptv-refresh.timer"
     service_text = textwrap.dedent(
         f"""\
         [Unit]
-        Description=IPTV daily refresh workflow
+        Description=IPTV automation workflow ({command})
 
         [Service]
         Type=oneshot
         WorkingDirectory={ROOT}
-        ExecStart={PYTHON} {SRC / "iptv_ops.py"} daily
+        ExecStart={automation_exec_start(command)}
         """
     ).strip()
     timer_text = textwrap.dedent(
-        """\
+        f"""\
         [Unit]
-        Description=Run IPTV refresh twice a day
+        Description=Run IPTV automation via systemd user timer
 
         [Timer]
-        OnCalendar=*-*-* 05,17:00:00
+        OnCalendar={calendar}
         Persistent=true
 
         [Install]
@@ -230,6 +270,8 @@ def write_systemd_user_unit(dry_run: bool = False) -> dict[str, str]:
             "service": service_text,
             "timer_path": str(timer_path),
             "timer": timer_text,
+            "command": command,
+            "calendar": calendar,
         }
 
     systemd_user_dir.mkdir(parents=True, exist_ok=True)
@@ -239,11 +281,35 @@ def write_systemd_user_unit(dry_run: bool = False) -> dict[str, str]:
     if systemctl:
         subprocess.run([systemctl, "--user", "daemon-reload"], check=False)
         subprocess.run([systemctl, "--user", "enable", "--now", timer_path.name], check=False)
-    return {"service_path": str(service_path), "timer_path": str(timer_path)}
+    return {
+        "service_path": str(service_path),
+        "timer_path": str(timer_path),
+        "command": command,
+        "calendar": calendar,
+    }
 
 
-def write_cron_entry() -> dict[str, str]:
-    cron_line = f"0 5 * * * cd '{ROOT}' && '{PYTHON}' '{SRC / 'iptv_ops.py'}' daily >> '{ROOT / 'logs' / 'cron.log'}' 2>&1"
+def remove_systemd_user_unit() -> dict[str, str]:
+    systemd_user_dir = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "systemd" / "user"
+    service_path = systemd_user_dir / "iptv-refresh.service"
+    timer_path = systemd_user_dir / "iptv-refresh.timer"
+    systemctl = which("systemctl")
+    if systemctl:
+        subprocess.run([systemctl, "--user", "disable", "--now", timer_path.name], check=False)
+        subprocess.run([systemctl, "--user", "daemon-reload"], check=False)
+    service_path.unlink(missing_ok=True)
+    timer_path.unlink(missing_ok=True)
+    return {"service_path": str(service_path), "timer_path": str(timer_path), "status": "removed"}
+
+
+def write_cron_entry(
+    schedule: str = "0 5 * * *",
+    *,
+    command: str = "daily",
+    dry_run: bool = False,
+    replace_existing: bool = False,
+) -> dict[str, str]:
+    cron_line = automation_cron_line(schedule, command)
     crontab = which("crontab")
     if not crontab:
         raise FileNotFoundError("crontab nao encontrado")
@@ -254,14 +320,46 @@ def write_cron_entry() -> dict[str, str]:
         check=False,
     )
     existing = current.stdout if current.returncode == 0 else ""
-    if str(SRC / "iptv_ops.py") in existing:
+    existing_lines = [line for line in existing.splitlines() if str(SRC / "iptv_ops.py") not in line]
+    had_existing = existing != "\n".join(existing_lines) + ("\n" if existing_lines else "")
+
+    if dry_run:
+        return {
+            "status": "preview",
+            "line": cron_line,
+            "command": normalize_automation_command(command),
+            "schedule": schedule.strip(),
+            "had_existing": str(had_existing).lower(),
+        }
+
+    if had_existing and not replace_existing:
         return {"status": "exists", "line": cron_line}
 
-    updated = (existing.rstrip("\n") + "\n" if existing.strip() else "") + cron_line + "\n"
+    updated_lines = existing_lines + [cron_line]
+    updated = "\n".join(updated_lines).strip() + "\n"
     proc = subprocess.run([crontab, "-"], input=updated, text=True, capture_output=True, check=False)
     if proc.returncode != 0:
         raise RuntimeError((proc.stderr or proc.stdout or "falha ao instalar cron").strip())
-    return {"status": "installed", "line": cron_line}
+    return {"status": "installed", "line": cron_line, "command": normalize_automation_command(command), "schedule": schedule.strip()}
+
+
+def remove_cron_entry() -> dict[str, str]:
+    crontab = which("crontab")
+    if not crontab:
+        raise FileNotFoundError("crontab nao encontrado")
+    current = subprocess.run(
+        [crontab, "-l"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    existing = current.stdout if current.returncode == 0 else ""
+    filtered = [line for line in existing.splitlines() if str(SRC / "iptv_ops.py") not in line]
+    updated = ("\n".join(filtered).strip() + "\n") if filtered else ""
+    proc = subprocess.run([crontab, "-"], input=updated, text=True, capture_output=True, check=False)
+    if proc.returncode != 0:
+        raise RuntimeError((proc.stderr or proc.stdout or "falha ao remover cron").strip())
+    return {"status": "removed"}
 
 
 @dataclass
@@ -466,10 +564,22 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("install-systemd-user", help="instala service/timer de usuario")
     p.add_argument("--dry-run", action="store_true")
-    p.set_defaults(func=lambda args: write_systemd_user_unit(args.dry_run))
+    p.add_argument("--calendar", default="*-*-* 05,17:00:00")
+    p.add_argument("--command", default="daily")
+    p.set_defaults(func=lambda args: write_systemd_user_unit(args.dry_run, calendar=args.calendar, command=args.command))
+
+    p = sub.add_parser("remove-systemd-user", help="remove service/timer de usuario")
+    p.set_defaults(func=lambda args: remove_systemd_user_unit())
 
     p = sub.add_parser("install-cron", help="instala uma entrada de cron para daily")
-    p.set_defaults(func=lambda args: write_cron_entry())
+    p.add_argument("--schedule", default="0 5 * * *")
+    p.add_argument("--command", default="daily")
+    p.add_argument("--dry-run", action="store_true")
+    p.add_argument("--replace-existing", action="store_true")
+    p.set_defaults(func=lambda args: write_cron_entry(args.schedule, command=args.command, dry_run=args.dry_run, replace_existing=args.replace_existing))
+
+    p = sub.add_parser("remove-cron", help="remove entradas cron do workspace IPTV")
+    p.set_defaults(func=lambda args: remove_cron_entry())
 
     return parser
 

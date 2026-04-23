@@ -44,13 +44,20 @@ Permite editar:
 - workers, timeout, progress e input do `full-validation`
 - host e porta do `control room`
 
-Também possui presets prontos:
+Também possui presets prontos, calibrados conforme o hardware detectado:
 - `Rápido`
 - `Balanceado`
 - `Agressivo`
 
 Esses dados ficam salvos em:
 - `config/gui_settings.json`
+
+#### Aba `Automação`
+Permite configurar no ambiente gráfico:
+- timer `systemd --user`
+- entrada `crontab`
+- preview do conteúdo que será gravado
+- instalação e remoção de automação
 
 #### Abas de arquivos editáveis
 Você pode editar diretamente pela GUI:
@@ -90,6 +97,11 @@ Se o arquivo for JSON, a GUI valida antes de gravar.
 ## Relação entre GUI e CLI
 
 A GUI não substitui a CLI; ela dispara os mesmos helpers internos.
+
+Atalhos adicionais:
+- `Ctrl+,` abre Configurações
+- `F5` executa `update`
+- `F6` executa `validate`
 
 Mapeamento principal:
 - `Update lists` -> `./iptv update`

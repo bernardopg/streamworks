@@ -162,11 +162,35 @@ Configura o addon e tenta abrir o Kodi.
 ### `./iptv install-systemd-user`
 Cria service/timer de usuário para refresh periódico.
 
-Parâmetro útil:
+Parâmetros úteis:
 - `--dry-run`
+- `--calendar`
+- `--command`
+
+Exemplo:
+```bash
+./iptv install-systemd-user --calendar '*-*-* 05,17:00:00' --command daily
+```
+
+### `./iptv remove-systemd-user`
+Remove o service/timer de usuário do workspace.
 
 ### `./iptv install-cron`
-Instala uma entrada de cron para a rotina diária.
+Instala uma entrada de cron para a rotina diária ou outro comando permitido.
+
+Parâmetros úteis:
+- `--schedule`
+- `--command`
+- `--dry-run`
+- `--replace-existing`
+
+Exemplo:
+```bash
+./iptv install-cron --schedule '0 5 * * *' --command daily --replace-existing
+```
+
+### `./iptv remove-cron`
+Remove entradas cron relacionadas ao workspace IPTV.
 
 ## Camada avançada: `src/iptv_pipeline.py`
 

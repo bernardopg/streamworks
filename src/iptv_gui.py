@@ -102,33 +102,7 @@ EDITABLE_CONFIGS: tuple[tuple[str, Path, str], ...] = (
     ("filters", CONFIG_DIR / "filters.txt", "Regex que removem lixo, placeholders e streams ruins."),
     ("profiles", CONFIG_DIR / "profiles.json", "Perfis temáticos gerados em playlists/current/profiles/."),
 )
-PRESET_SETTINGS: dict[str, dict] = {
-    "rapido": {
-        "label": "Rápido",
-        "description": "Menos carga e respostas rápidas para testar mudanças sem esquentar a máquina.",
-        "settings": {
-            "update": {"workers": 8, "timeout": 25, "progress_every": 20, "limit": 150},
-            "validate": {"workers": 4, "timeout": 8, "progress_every": 25, "limit": 200},
-            "full_validation": {"workers": 6, "timeout": 8, "progress_every": 25},
-            "control_room": {"host": DEFAULT_SERVER_HOST, "port": DEFAULT_SERVER_PORT},
-        },
-    },
-    "balanceado": {
-        "label": "Balanceado",
-        "description": "Bom ponto de partida para operação normal do workspace.",
-        "settings": deepcopy(DEFAULT_GUI_SETTINGS),
-    },
-    "agressivo": {
-        "label": "Agressivo",
-        "description": "Usa mais paralelismo para varrer mais fontes e validar mais rápido quando o hardware aguenta.",
-        "settings": {
-            "update": {"workers": 32, "timeout": 60, "progress_every": 50, "limit": 0},
-            "validate": {"workers": 12, "timeout": 12, "progress_every": 50, "limit": 0},
-            "full_validation": {"workers": 16, "timeout": 12, "progress_every": 50},
-            "control_room": {"host": DEFAULT_SERVER_HOST, "port": DEFAULT_SERVER_PORT},
-        },
-    },
-}
+PRESET_ORDER = ("rapido", "balanceado", "agressivo")
 
 
 def make_server_url(host: str, port: int) -> str:
@@ -137,6 +111,95 @@ def make_server_url(host: str, port: int) -> str:
 
 def clone_default_settings() -> dict:
     return deepcopy(DEFAULT_GUI_SETTINGS)
+
+
+def _detect_memory_gib() -> int:
+    try:
+        page_size = os.sysconf("SC_PAGE_SIZE")
+        total_pages = os.sysconf("SC_PHYS_PAGES")
+        if page_size > 0 and total_pages > 0:
+            return max(1, int((page_size * total_pages) / (1024 ** 3)))
+    except (AttributeError, ValueError, OSError):
+        pass
+    return 8
+
+
+def hardware_profile() -> dict[str, int | str]:
+    logical_cpus = max(1, os.cpu_count() or 1)
+    memory_gib = _detect_memory_gib()
+    return {
+        "logical_cpus": logical_cpus,
+        "memory_gib": memory_gib,
+        "summary": f"{logical_cpus} threads lógicos · {memory_gib} GiB RAM",
+    }
+
+
+def build_runtime_presets(hardware: dict[str, int | str]) -> dict[str, dict]:
+    logical = int(hardware["logical_cpus"])
+    memory_gib = int(hardware["memory_gib"])
+
+    fast_update_workers = max(4, min(8, logical // 2 or 1))
+    fast_validate_workers = max(3, min(4, logical // 3 or 1))
+
+    balanced_update_workers = max(10, min(18, logical + 4))
+    balanced_validate_workers = max(5, min(8, max(4, logical // 2 + 1)))
+
+    aggressive_update_workers = max(balanced_update_workers, min(24, logical * 2))
+    aggressive_validate_workers = max(balanced_validate_workers, min(10, logical - 1 if logical > 4 else logical))
+    aggressive_full_workers = max(aggressive_validate_workers, min(12, logical))
+
+    if memory_gib < 12:
+        aggressive_update_workers = min(aggressive_update_workers, 16)
+        aggressive_validate_workers = min(aggressive_validate_workers, 8)
+        aggressive_full_workers = min(aggressive_full_workers, 8)
+
+    return {
+        "rapido": {
+            "label": "Rápido",
+            "description": f"Teste leve para esta máquina ({hardware['summary']}).",
+            "settings": {
+                "update": {"workers": fast_update_workers, "timeout": 20, "progress_every": 20, "limit": 120},
+                "validate": {"workers": fast_validate_workers, "timeout": 8, "progress_every": 25, "limit": 120},
+                "full_validation": {
+                    "workers": max(4, fast_validate_workers + 1),
+                    "timeout": 8,
+                    "progress_every": 25,
+                    "input": str(ROOT / "playlists" / "current" / "normalized.m3u"),
+                },
+                "control_room": {"host": DEFAULT_SERVER_HOST, "port": DEFAULT_SERVER_PORT},
+            },
+        },
+        "balanceado": {
+            "label": "Balanceado",
+            "description": f"Ponto de operação recomendado para {hardware['summary']}.",
+            "settings": {
+                "update": {"workers": balanced_update_workers, "timeout": 40, "progress_every": 25, "limit": 0},
+                "validate": {"workers": balanced_validate_workers, "timeout": 10, "progress_every": 40, "limit": 0},
+                "full_validation": {
+                    "workers": max(balanced_validate_workers, min(10, logical)),
+                    "timeout": 10,
+                    "progress_every": 40,
+                    "input": str(ROOT / "playlists" / "current" / "normalized.m3u"),
+                },
+                "control_room": {"host": DEFAULT_SERVER_HOST, "port": DEFAULT_SERVER_PORT},
+            },
+        },
+        "agressivo": {
+            "label": "Agressivo",
+            "description": f"Explora o teto útil de {hardware['summary']} sem extrapolar muito a CPU U-series.",
+            "settings": {
+                "update": {"workers": aggressive_update_workers, "timeout": 55, "progress_every": 50, "limit": 0},
+                "validate": {"workers": aggressive_validate_workers, "timeout": 12, "progress_every": 50, "limit": 0},
+                "full_validation": {
+                    "workers": aggressive_full_workers,
+                    "timeout": 12,
+                    "progress_every": 50,
+                    "input": str(ROOT / "playlists" / "current" / "normalized.m3u"),
+                },
+                "control_room": {"host": DEFAULT_SERVER_HOST, "port": DEFAULT_SERVER_PORT},
+            },
+        },
+    }
 
 
 def merge_settings(base: dict, overrides: dict) -> dict:
@@ -244,9 +307,14 @@ class IptvGUI:
         apply_theme(root)
 
         self._icon_image: tk.PhotoImage | None = None
+        self._brand_image: tk.PhotoImage | None = None
+        self.hardware = hardware_profile()
+        self.preset_settings = build_runtime_presets(self.hardware)
         self.settings = self._load_settings()
         self._settings_window: tk.Toplevel | None = None
         self._settings_vars: dict[str, tk.StringVar] = {}
+        self._automation_vars: dict[str, tk.StringVar] = {}
+        self._automation_preview: tk.Text | None = None
         self._config_editors: dict[str, tk.Text] = {}
         self._config_paths = {key: path for key, path, _ in EDITABLE_CONFIGS}
         self._sidebar_mousewheel_bound = False
@@ -512,13 +580,18 @@ class IptvGUI:
         self.progress = ttk.Progressbar(statusbar, mode="indeterminate", length=160)
         # shown only while worker runs
 
-    def _make_brand_mark(self, parent: tk.Widget) -> tk.Canvas:
+    def _make_brand_mark(self, parent: tk.Widget) -> tk.Widget:
+        if APP_ICON_PNG.exists():
+            try:
+                if self._brand_image is None:
+                    self._brand_image = tk.PhotoImage(file=str(APP_ICON_PNG)).subsample(4, 4)
+                return tk.Label(parent, image=self._brand_image, bg=COLORS["panel"], bd=0, highlightthickness=0)
+            except tk.TclError:
+                pass
         c = tk.Canvas(parent, width=34, height=34, bg=COLORS["panel"],
                       highlightthickness=0, bd=0)
-        # soft amber square
         c.create_rectangle(1, 1, 33, 33, fill=COLORS["accent_soft"], outline="")
         c.create_rectangle(7, 7, 27, 27, fill=COLORS["bg"], outline="")
-        # play triangle
         c.create_polygon(13, 11, 13, 23, 23, 17, fill=COLORS["accent"], outline="")
         return c
 
@@ -533,6 +606,9 @@ class IptvGUI:
 
         tk.Label(parent, text=" · ", bg=COLORS["panel"], fg=COLORS["line_strong"], font=FONT_MICRO).pack(side="left")
         tk.Label(parent, text=f"workspace: {ROOT}", bg=COLORS["panel"], fg=COLORS["muted"],
+                 font=FONT_MICRO).pack(side="left", padx=(6, 0))
+        tk.Label(parent, text=" · ", bg=COLORS["panel"], fg=COLORS["line_strong"], font=FONT_MICRO).pack(side="left")
+        tk.Label(parent, text=f"hardware: {self.hardware['summary']}", bg=COLORS["panel"], fg=COLORS["accent"],
                  font=FONT_MICRO).pack(side="left", padx=(6, 0))
 
     def _action_card(self, parent: tk.Widget, label: str, hint: str,
@@ -644,7 +720,9 @@ class IptvGUI:
         notebook.pack(fill="both", expand=True)
 
         self._settings_vars = {}
+        self._automation_vars = {}
         self._build_runtime_settings_tab(notebook)
+        self._build_automation_tab(notebook)
         for key, path, description in EDITABLE_CONFIGS:
             self._build_config_tab(notebook, key, path, description)
 
@@ -655,6 +733,8 @@ class IptvGUI:
             self._settings_window.destroy()
         self._settings_window = None
         self._settings_vars = {}
+        self._automation_vars = {}
+        self._automation_preview = None
         self._config_editors = {}
 
     def _build_runtime_settings_tab(self, notebook: ttk.Notebook) -> None:
@@ -679,7 +759,10 @@ class IptvGUI:
         canvas.bind("<Configure>", lambda e: canvas.itemconfigure(window_id, width=e.width))
 
         intro = tk.Label(body,
-                         text="Esses valores afetam os botões da GUI. Salve uma vez para persistir em config/gui_settings.json.",
+                         text=(
+                             "Esses valores afetam os botões da GUI. Salve uma vez para persistir em config/gui_settings.json. "
+                             f"Hardware detectado: {self.hardware['summary']}."
+                         ),
                          bg=COLORS["panel"], fg=COLORS["muted"], font=FONT_MICRO,
                          wraplength=920, justify="left")
         intro.grid(row=0, column=0, sticky="ew", pady=(0, 14))
@@ -695,8 +778,8 @@ class IptvGUI:
                  wraplength=860, justify="left").pack(anchor="w", pady=(2, 10))
         preset_buttons = tk.Frame(presets, bg=COLORS["panel_alt"])
         preset_buttons.pack(anchor="w")
-        for preset_key in ("rapido", "balanceado", "agressivo"):
-            meta = PRESET_SETTINGS[preset_key]
+        for preset_key in PRESET_ORDER:
+            meta = self.preset_settings[preset_key]
             tk.Button(
                 preset_buttons,
                 text=f"{meta['label']} — {meta['description']}",
@@ -769,6 +852,159 @@ class IptvGUI:
                   activeforeground=COLORS["ink"], relief="flat", borderwidth=0,
                   font=FONT_MICRO, padx=12, pady=8).pack(side="left")
 
+    def _build_automation_tab(self, notebook: ttk.Notebook) -> None:
+        tab = tk.Frame(notebook, bg=COLORS["panel"])
+        notebook.add(tab, text="Automação")
+        tab.columnconfigure(0, weight=1)
+        tab.rowconfigure(2, weight=1)
+
+        intro = tk.Frame(tab, bg=COLORS["panel_alt"], highlightthickness=1,
+                         highlightbackground=COLORS["line"], padx=16, pady=14)
+        intro.grid(row=0, column=0, sticky="ew", padx=16, pady=(16, 10))
+        tk.Label(intro, text="Systemd + Cron cockpit", bg=COLORS["panel_alt"], fg=COLORS["ink"],
+                 font=("Chivo", 13, "bold")).pack(anchor="w")
+        tk.Label(intro,
+                 text="Programe o workspace sem sair da GUI. Use systemd para timers mais confiáveis e cron como fallback simples.",
+                 bg=COLORS["panel_alt"], fg=COLORS["muted"], font=FONT_MICRO,
+                 wraplength=880, justify="left").pack(anchor="w", pady=(4, 0))
+
+        grid = tk.Frame(tab, bg=COLORS["panel"])
+        grid.grid(row=1, column=0, sticky="ew", padx=16)
+        grid.columnconfigure(0, weight=1)
+        grid.columnconfigure(1, weight=1)
+
+        systemd_card = tk.Frame(grid, bg=COLORS["panel_alt"], highlightthickness=1,
+                                highlightbackground=COLORS["line"], padx=16, pady=14)
+        systemd_card.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
+        cron_card = tk.Frame(grid, bg=COLORS["panel_alt"], highlightthickness=1,
+                             highlightbackground=COLORS["line"], padx=16, pady=14)
+        cron_card.grid(row=0, column=1, sticky="nsew", padx=(8, 0))
+
+        for name, value in {
+            "systemd.command": "daily",
+            "systemd.calendar": "*-*-* 05,17:00:00",
+            "cron.command": "daily",
+            "cron.schedule": "0 5 * * *",
+        }.items():
+            self._automation_vars[name] = tk.StringVar(value=value)
+
+        self._build_automation_card(
+            systemd_card,
+            title="Timer systemd do usuário",
+            description="Escreve ~/.config/systemd/user/iptv-refresh.service e .timer, depois habilita o timer.",
+            mode="systemd",
+        )
+        self._build_automation_card(
+            cron_card,
+            title="Cron diário",
+            description="Escreve uma linha no crontab apontando para ./iptv daily ou outro comando permitido.",
+            mode="cron",
+        )
+
+        preview_wrap = tk.Frame(tab, bg=COLORS["panel_alt"], highlightthickness=1,
+                                highlightbackground=COLORS["line"])
+        preview_wrap.grid(row=2, column=0, sticky="nsew", padx=16, pady=(12, 16))
+        preview_wrap.rowconfigure(0, weight=1)
+        preview_wrap.columnconfigure(0, weight=1)
+        self._automation_preview = tk.Text(preview_wrap, bg=COLORS["bg"], fg=COLORS["ink_dim"],
+                                           insertbackground=COLORS["ink"], relief="flat", borderwidth=0,
+                                           padx=14, pady=12, wrap="word", font=FONT_MONO)
+        self._automation_preview.grid(row=0, column=0, sticky="nsew")
+        preview_scroll = ttk.Scrollbar(preview_wrap, orient="vertical", command=self._automation_preview.yview)
+        preview_scroll.grid(row=0, column=1, sticky="ns")
+        self._automation_preview.configure(yscrollcommand=preview_scroll.set)
+        self._set_automation_preview("Use os botões de preview para inspecionar o que será gravado em systemd ou cron.")
+
+    def _build_automation_card(self, parent: tk.Widget, *, title: str, description: str, mode: str) -> None:
+        tk.Label(parent, text=title, bg=COLORS["panel_alt"], fg=COLORS["ink"],
+                 font=("Chivo", 13, "bold")).grid(row=0, column=0, columnspan=2, sticky="w")
+        tk.Label(parent, text=description, bg=COLORS["panel_alt"], fg=COLORS["muted"],
+                 font=FONT_MICRO, wraplength=360, justify="left").grid(row=1, column=0, columnspan=2, sticky="w", pady=(4, 10))
+
+        command_var = self._automation_vars[f"{mode}.command"]
+        schedule_key = "calendar" if mode == "systemd" else "schedule"
+        schedule_label = "OnCalendar" if mode == "systemd" else "Cron expression"
+        schedule_var = self._automation_vars[f"{mode}.{schedule_key}"]
+
+        tk.Label(parent, text="Comando", bg=COLORS["panel_alt"], fg=COLORS["ink_dim"], font=FONT_MICRO).grid(row=2, column=0, sticky="w", pady=4)
+        combo = ttk.Combobox(parent, textvariable=command_var, state="readonly",
+                             values=("daily", "update", "validate", "full-validation", "fetch", "normalize", "profiles", "dashboard"))
+        combo.grid(row=3, column=0, sticky="ew", pady=(0, 8))
+
+        tk.Label(parent, text=schedule_label, bg=COLORS["panel_alt"], fg=COLORS["ink_dim"], font=FONT_MICRO).grid(row=4, column=0, sticky="w", pady=4)
+        ttk.Entry(parent, textvariable=schedule_var, width=28).grid(row=5, column=0, sticky="ew")
+        parent.columnconfigure(0, weight=1)
+
+        actions = tk.Frame(parent, bg=COLORS["panel_alt"])
+        actions.grid(row=6, column=0, sticky="ew", pady=(12, 0))
+        tk.Button(actions, text="Preview", command=lambda m=mode: self._preview_automation(m),
+                  bg=COLORS["panel_high"], fg=COLORS["ink"], activebackground=COLORS["line_strong"],
+                  activeforeground=COLORS["ink"], relief="flat", borderwidth=0,
+                  font=FONT_MICRO, padx=12, pady=8).pack(side="left")
+        tk.Button(actions, text="Instalar", command=lambda m=mode: self._install_automation(m),
+                  bg=COLORS["accent"], fg=COLORS["accent_ink"], activebackground=COLORS["accent_soft"],
+                  activeforeground=COLORS["accent_ink"], relief="flat", borderwidth=0,
+                  font=FONT_UI_BOLD, padx=14, pady=8).pack(side="left", padx=6)
+        tk.Button(actions, text="Remover", command=lambda m=mode: self._remove_automation(m),
+                  bg=COLORS["panel_alt"], fg=COLORS["bad"], activebackground=COLORS["panel_high"],
+                  activeforeground=COLORS["bad"], relief="flat", borderwidth=0,
+                  font=FONT_MICRO, padx=12, pady=8).pack(side="left")
+
+    def _automation_cmd(self, *args: str) -> list[str]:
+        return [PY, str(OPS), *args]
+
+    def _set_automation_preview(self, text: str) -> None:
+        if not self._automation_preview:
+            return
+        self._automation_preview.configure(state="normal")
+        self._automation_preview.delete("1.0", "end")
+        self._automation_preview.insert("1.0", text.strip() + "\n")
+        self._automation_preview.configure(state="disabled")
+
+    def _preview_automation(self, mode: str) -> None:
+        try:
+            cmd = self._automation_preview_command(mode)
+            result = subprocess.run(cmd, capture_output=True, text=True, check=False)
+            output = (result.stdout or result.stderr or "sem saída").strip()
+            if result.returncode != 0:
+                self._set_automation_preview(output)
+                self._log(f"Preview de automação falhou: {output}", tag="bad")
+                return
+            self._set_automation_preview(output)
+            self._log(f"Preview de {mode} atualizado.", tag="dim")
+        except Exception as exc:
+            self._set_automation_preview(str(exc))
+            self._log(f"Falha no preview de {mode}: {exc}", tag="bad")
+
+    def _automation_preview_command(self, mode: str) -> list[str]:
+        command = self._automation_vars[f"{mode}.command"].get().strip()
+        if mode == "systemd":
+            calendar = self._automation_vars["systemd.calendar"].get().strip()
+            return self._automation_cmd("install-systemd-user", "--dry-run", "--calendar", calendar, "--command", command)
+        schedule = self._automation_vars["cron.schedule"].get().strip()
+        return self._automation_cmd("install-cron", "--dry-run", "--schedule", schedule, "--command", command, "--replace-existing")
+
+    def _install_automation(self, mode: str) -> None:
+        command = self._automation_vars[f"{mode}.command"].get().strip()
+        if mode == "systemd":
+            calendar = self._automation_vars["systemd.calendar"].get().strip()
+            self._run_cmd(
+                "install-systemd-user",
+                self._automation_cmd("install-systemd-user", "--calendar", calendar, "--command", command),
+            )
+            return
+        schedule = self._automation_vars["cron.schedule"].get().strip()
+        self._run_cmd(
+            "install-cron",
+            self._automation_cmd("install-cron", "--schedule", schedule, "--command", command, "--replace-existing"),
+        )
+
+    def _remove_automation(self, mode: str) -> None:
+        if mode == "systemd":
+            self._run_cmd("remove-systemd-user", self._automation_cmd("remove-systemd-user"))
+            return
+        self._run_cmd("remove-cron", self._automation_cmd("remove-cron"))
+
     def _create_settings_section(
         self,
         parent: tk.Widget,
@@ -820,7 +1056,7 @@ class IptvGUI:
             current.set(selected)
 
     def _apply_preset(self, preset_key: str) -> None:
-        preset = PRESET_SETTINGS[preset_key]
+        preset = self.preset_settings[preset_key]
         merged = merge_settings(clone_default_settings(), preset.get("settings", {}))
         for key, var in self._settings_vars.items():
             section, field = key.split(".", 1)

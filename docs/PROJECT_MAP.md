@@ -82,6 +82,8 @@ Exemplo importante:
 -> dispara comandos do `src/iptv_ops.py`
 -> lê métricas de `data/dashboard/latest.json`
 -> pode iniciar `src/control_room_server.py`
+-> configura automação visual para systemd/cron
+-> usa presets calibrados para o hardware detectado
 
 ### Dashboard web
 

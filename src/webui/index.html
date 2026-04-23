@@ -85,6 +85,36 @@
         <input id="search" type="search" placeholder="Buscar por canal, grupo, host ou fonte">
         <select id="groupFilter"><option value="">Todos os grupos</option></select>
         <select id="sourceFilter"><option value="">Todas as fontes</option></select>
+        <select id="sortFilter">
+          <option value="title">Ordenar por título</option>
+          <option value="group">Ordenar por grupo</option>
+          <option value="source">Ordenar por fonte</option>
+        </select>
+        <div class="control-actions">
+          <button id="clearFiltersBtn" type="button">Limpar filtros</button>
+          <a class="ghost-link" href="../../playlists/current/functional.m3u">Abrir functional.m3u</a>
+        </div>
+      </div>
+
+      <div class="panel ops-panel">
+        <h3>Pulse / status operacional</h3>
+        <div class="ops-grid">
+          <div class="ops-item">
+            <span>Backend</span>
+            <strong id="backendBadge">offline</strong>
+            <small id="backendHint">Aguardando /api/state</small>
+          </div>
+          <div class="ops-item">
+            <span>Perfil ativo</span>
+            <strong id="activeProfileName">Todos os perfis</strong>
+            <small id="activeProfileHint">Sem recorte forçado</small>
+          </div>
+          <div class="ops-item wide">
+            <span>Seleção viva</span>
+            <strong id="activeSelectionName">Nenhum item selecionado</strong>
+            <small id="activeSelectionHint">Escolha uma entrada para playback</small>
+          </div>
+        </div>
       </div>
 
       <div>
@@ -124,7 +154,10 @@
             <h2>Biblioteca viva</h2>
             <div id="libraryCount" class="muted"></div>
           </div>
-          <div class="muted">Base ativa: <code>__LIBRARY_PATH__</code></div>
+          <div class="library-tools">
+            <div class="muted">Base ativa: <code>__LIBRARY_PATH__</code></div>
+            <div id="resultsToolbar" class="results-toolbar">Sem filtros ativos.</div>
+          </div>
         </div>
         <div id="entryList" class="list"></div>
       </div>
