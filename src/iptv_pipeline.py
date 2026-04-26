@@ -83,7 +83,13 @@ def slugify(text: str) -> str:
 def read_lines(path: Path) -> list[str]:
     if not path.exists():
         return []
-    return path.read_text(encoding="utf-8", errors="ignore").splitlines()
+    raw = path.read_bytes()
+    for enc in ("utf-8-sig", "utf-8", "latin-1"):
+        try:
+            return raw.decode(enc).splitlines()
+        except UnicodeDecodeError:
+            continue
+    return raw.decode("utf-8", errors="replace").splitlines()
 
 
 def read_json_file(path: Path, default):
@@ -276,7 +282,19 @@ def http_text(url: str, timeout: int = 45) -> str:
 
     req = Request(url, headers={"User-Agent": USER_AGENT})
     with urlopen(req, timeout=timeout) as resp:
-        return resp.read().decode("utf-8", errors="ignore")
+        raw = resp.read()
+        charset = resp.headers.get_content_charset()
+        if charset:
+            try:
+                return raw.decode(charset, errors="replace")
+            except (LookupError, UnicodeDecodeError):
+                pass
+        for enc in ("utf-8", "latin-1"):
+            try:
+                return raw.decode(enc)
+            except UnicodeDecodeError:
+                continue
+        return raw.decode("utf-8", errors="replace")
 
 
 def download_file(
@@ -670,9 +688,8 @@ def fetch_one_source(spec: SourceSpec, out_dir: Path, timeout: int) -> dict[str,
         "mode": spec.mode,
     }
     if ok and target.exists():
-        entry["lines"] = sum(
-            1 for _ in target.open("r", encoding="utf-8", errors="ignore")
-        )
+        with target.open("r", encoding="utf-8", errors="ignore") as fh:
+            entry["lines"] = sum(1 for _ in fh)
     else:
         entry["lines"] = 0
     return entry

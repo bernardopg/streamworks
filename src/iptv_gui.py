@@ -1601,39 +1601,44 @@ class IptvGUI:
         except Exception as exc:
             self._log(f"Falha ao cancelar: {exc}", tag="bad")
 
+    _TICK_BATCH = 40  # max mensagens por tick para não bloquear o event loop
+
     def _tick_queue(self) -> None:
-        try:
-            while True:
+        has_done = False
+        for _ in range(self._TICK_BATCH):
+            try:
                 kind, payload = self._q.get_nowait()
-                if kind == "line":
-                    self._log(payload)
-                elif kind == "bad":
-                    self._log(payload, tag="bad")
-                elif kind == "warn":
-                    self._log(payload, tag="warn")
-                elif kind == "ok":
-                    self._log(payload, tag="ok")
-                elif kind == "done":
-                    code = int(payload)
-                    if code == 0:
-                        self._log("✔ tarefa concluida", tag="ok")
-                    else:
-                        self._log(f"✖ tarefa falhou (exit {code})", tag="bad")
-                    self.status_var.set("Ocioso.")
-                    self.progress.stop()
-                    self.progress.forget()
-                    self._refresh_status()
-                elif kind == "callback":
-                    cb = getattr(self, "_on_done_cb", None)
-                    code = getattr(self, "_on_done_code", 0)
-                    if cb:
-                        try:
-                            cb(code)
-                        except Exception as exc:
-                            self._log(f"post-tarefa falhou: {exc}", tag="bad")
-                    self._on_done_cb = None
-        except queue.Empty:
-            pass
+            except queue.Empty:
+                break
+            if kind == "line":
+                self._log(payload)
+            elif kind == "bad":
+                self._log(payload, tag="bad")
+            elif kind == "warn":
+                self._log(payload, tag="warn")
+            elif kind == "ok":
+                self._log(payload, tag="ok")
+            elif kind == "done":
+                code = int(payload)
+                if code == 0:
+                    self._log("✔ tarefa concluida", tag="ok")
+                else:
+                    self._log(f"✖ tarefa falhou (exit {code})", tag="bad")
+                self.status_var.set("Ocioso.")
+                self.progress.stop()
+                self.progress.forget()
+                has_done = True
+            elif kind == "callback":
+                cb = getattr(self, "_on_done_cb", None)
+                code = getattr(self, "_on_done_code", 0)
+                if cb:
+                    try:
+                        cb(code)
+                    except Exception as exc:
+                        self._log(f"post-tarefa falhou: {exc}", tag="bad")
+                self._on_done_cb = None
+        if has_done:
+            self._refresh_status()
         self.root.after(120, self._tick_queue)
 
     # ---- actions ----------------------------------------------------------

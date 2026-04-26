@@ -778,10 +778,31 @@ def run_full_validation(
 
     if not input_file.exists():
         raise FileNotFoundError(f"Playlist de entrada nao encontrada: {input_file}")
+
+    pid_file = lock_dir / "pid"
     try:
         lock_dir.mkdir(exist_ok=False)
-    except FileExistsError as exc:
-        raise RuntimeError(f"Ja existe uma validacao completa rodando: {lock_dir}") from exc
+    except FileExistsError:
+        # verificar se o processo dono ainda está vivo (stale lock)
+        stale = True
+        try:
+            owner_pid = int(pid_file.read_text(encoding="utf-8").strip())
+            os.kill(owner_pid, 0)  # sinal 0 apenas verifica existência
+            stale = False
+        except (FileNotFoundError, ValueError, ProcessLookupError, PermissionError):
+            pass  # pid ausente ou processo morto → lock obsoleto
+
+        if stale:
+            with contextlib.suppress(OSError):
+                pid_file.unlink(missing_ok=True)
+                lock_dir.rmdir()
+            lock_dir.mkdir(exist_ok=False)
+        else:
+            raise RuntimeError(
+                f"Validacao completa ja rodando (PID {owner_pid}): {lock_dir}"
+            )
+
+    pid_file.write_text(str(os.getpid()), encoding="utf-8")
 
     try:
         with log_file.open("w", encoding="utf-8") as handle, contextlib.ExitStack() as stack:
@@ -810,7 +831,8 @@ def run_full_validation(
             print()
             print(f"finished_at={time.strftime('%Y-%m-%dT%H:%M:%S')}")
     finally:
-        with contextlib.suppress(FileNotFoundError):
+        with contextlib.suppress(OSError):
+            pid_file.unlink(missing_ok=True)
             lock_dir.rmdir()
 
     return {

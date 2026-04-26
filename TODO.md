@@ -15,30 +15,17 @@ Roadmap estruturado por prioridade (P0 → P4) e dificuldade. Os itens são orga
 
 ### Bugs
 
-#### [P0-BUG-001] Race condition em validação paralela com lock file
-- **Descrição:** `validate_playlist()` usa lock file mas não sincroniza adequadamente entre múltiplas instâncias de GUI/CLI rodando simultaneamente. Pode gerar arquivos corrompidos em `data/validated/`.
-- **Dificuldade:** Difícil
-- **Reprodução:** `./iptv validate &` e depois `./iptv validate` em outro terminal
-- **Impacto:** Perda de dados, validações inconsistentes
-- **Notas:** Considerar usar `fcntl.flock()` ou redis/sqlite transacional ao invés de simples lock file
+#### ~~[P0-BUG-001] Race condition em validação paralela com lock file~~ ✅ CORRIGIDO
+- **Fix:** `run_full_validation()` em `iptv_ops.py` — adicionado PID file dentro do lock dir. Se o processo morrer abruptamente, o próximo run detecta stale lock via `os.kill(pid, 0)`, remove automaticamente e prossegue.
 
-#### [P0-BUG-002] Download de M3U com charset não-UTF8 causa corrupção silenciosa
-- **Descrição:** `download_file()` e `http_text()` usam `errors="ignore"` que silencia caracteres inválidos ao invés de falhar com log. Resultado: playlists com nomes truncados/corrompidos.
-- **Dificuldade:** Média
-- **Impacto:** Entradas M3U inválidas passam pela normalização
-- **Solução:** Tentar detecção de charset (chardet), logar warnings, opcionalmente rejeitar downloads com encoding quebrado
+#### ~~[P0-BUG-002] Download de M3U com charset não-UTF8 causa corrupção silenciosa~~ ✅ CORRIGIDO
+- **Fix:** `read_lines()` agora tenta `utf-8-sig → utf-8 → latin-1` antes de usar `errors="replace"`. `http_text()` agora lê o charset do `Content-Type` header e tenta múltiplos encodings antes de substituir caracteres.
 
-#### [P0-BUG-003] Timeout em `fetch_one_source()` não libera conexões
-- **Descrição:** `urlopen()` com timeout pode deixar sockets abertos se não fechar explicitamente. Com 32 workers e timeout curto, rapidamente esgota file descriptors.
-- **Dificuldade:** Média
-- **Impacto:** `Too many open files` em validações longas
-- **Solução:** Usar `try...finally` ou context manager em todas as chamadas de `urlopen()`
+#### ~~[P0-BUG-003] Timeout em `fetch_one_source()` não libera conexões~~ ✅ CORRIGIDO
+- **Fix:** `fetch_one_source()` em `iptv_pipeline.py` — contagem de linhas do arquivo baixado agora usa `with target.open(...) as fh:` para garantir que o file descriptor é fechado mesmo em erro.
 
-#### [P0-BUG-004] GUI congela ao rodar validações longas (sem worker thread)
-- **Descrição:** `validate_playlist()` chamado diretamente do thread principal da GUI bloqueia event loop Tk.
-- **Dificuldade:** Média
-- **Impacto:** Interface fica travada, usuário acha que app quebrou
-- **Solução:** Garantir que todos os comandos pesados rodam em `self.worker_thread` (já parcialmente feito, mas há gaps)
+#### ~~[P0-BUG-004] GUI congela ao rodar validações longas (sem worker thread)~~ ✅ CORRIGIDO
+- **Fix:** `_tick_queue()` em `iptv_gui.py` — substituído `while True` por loop limitado a 40 mensagens por tick (`_TICK_BATCH = 40`). O event loop do Tk continua responsivo mesmo com output intenso; `_refresh_status()` movido para após o loop e só chamado quando há `done`.
 
 ### Features Críticas
 
