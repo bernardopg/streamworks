@@ -29,7 +29,7 @@ import webbrowser
 from copy import deepcopy
 from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog, ttk
-from typing import Callable, Iterable
+from typing import Callable
 
 ROOT = Path(__file__).resolve().parents[1]
 PY = sys.executable or "python3"
@@ -282,7 +282,7 @@ def apply_theme(root: tk.Tk) -> None:
     except tk.TclError:
         pass
 
-    base_opts = dict(background=COLORS["bg"], foreground=COLORS["ink"],
+    base_opts = dict(background=COLORS["bg"], foreground=COLORS["ink"],  # noqa: F841
                      fieldbackground=COLORS["panel_alt"],
                      lightcolor=COLORS["line"], darkcolor=COLORS["line"],
                      bordercolor=COLORS["line"], troughcolor=COLORS["panel"])

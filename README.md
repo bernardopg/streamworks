@@ -1,144 +1,113 @@
 # IPTV Workspace
 
-Workspace local para descobrir, baixar, unificar, validar, recortar e publicar playlists M3U com uma operação previsível.
+Workspace local para descobrir, baixar, unificar, validar, recortar e publicar playlists M3U com operação previsível e rastreável.
 
 ## O que este projeto faz
 
-O fluxo principal do projeto é:
+```
+seeds/fontes → fetch → merge → normalize → validate → profiles → dashboard → archive
+```
 
-1. descobrir novas playlists públicas a partir de seeds controlados
-2. baixar fontes declaradas em `config/`
-3. consolidar tudo em uma biblioteca mestre
-4. normalizar e filtrar entradas inválidas ou indesejadas
-5. validar streams para gerar uma biblioteca funcional
-6. gerar perfis temáticos prontos para consumo
-7. publicar um dashboard/player local e arquivar o resultado diário
+1. Descobrir novas playlists públicas a partir de seeds controlados
+2. Baixar fontes declaradas em `config/`
+3. Consolidar tudo em uma biblioteca mestre
+4. Normalizar e filtrar entradas inválidas
+5. Validar streams (cache de 24h — runs subsequentes 50-70% mais rápidos)
+6. Gerar perfis temáticos prontos para consumo
+7. Publicar dashboard local e arquivar resultado diário
+
+## Início rápido
+
+```bash
+cd /home/bitter/iptv
+
+# GUI desktop (recomendado para uso diário)
+./iptv-gui
+
+# Atualizar biblioteca (fetch → merge → normalize → profiles → dashboard)
+./iptv update
+
+# Validar streams e gerar functional.m3u
+./iptv validate
+
+# Rotina diária completa
+./iptv daily
+```
 
 ## Modos de uso
 
-### 1. GUI desktop
-
-Abra a interface gráfica:
+### GUI desktop
 
 ```bash
-cd /home/bitter/iptv
 ./iptv-gui
 ```
 
-A GUI agora tem:
-- barra de rolagem na coluna lateral para mostrar todas as ações
-- card de `Full validation`
-- presets de performance ajustados ao hardware detectado: `Econômico`, `Rápido`, `Balanceado`, `Agressivo`, `Laboratório` e `Overnight`
-- janela de configurações gráficas para editar parâmetros e arquivos em `config/`
-- import/export de bundle de configurações pela GUI
-- aba gráfica de automação para systemd/cron com status real, preview, instalação e remoção
-- aba de snapshots internos do dashboard com comparador visual
-- atalhos: `Ctrl+,`, `F5` e `F6`
-- ícone próprio do app em `assets/iptv-control-room.png`
+Dispara qualquer rotina com um clique, acompanha logs em tempo real, mostra métricas do workspace, configura automação (systemd/cron) e edita arquivos de config no ambiente gráfico.
 
-### 2. CLI operacional
+Atalhos: `Ctrl+,` (configurações) · `F5` (update) · `F6` (validate)
 
-Comandos mais usados:
+### CLI operacional
 
 ```bash
-cd /home/bitter/iptv
-./iptv update
-./iptv validate
-./iptv full-validation
-./iptv dashboard --open
-./iptv control-room --no-open
-./iptv stats
-./iptv daily
+./iptv <comando> [opções]
+./iptv --help
 ```
 
-## Documentação organizada
+Ver [docs/COMMANDS.md](docs/COMMANDS.md) para referência completa de comandos.
 
-- `docs/PROJECT_MAP.md` — mapa do projeto, diretórios e arquivos principais
-- `docs/COMMANDS.md` — explicação de cada comando, com exemplos
-- `docs/CONFIGURATION.md` — o que faz cada arquivo dentro de `config/`
-- `docs/GUI.md` — como usar a GUI, a rolagem e a tela de configurações
-- `docs/KODI.md` — instalação local do IPTV Simple Client e integração Kodi
-- `docs/legacy/` — material antigo mantido apenas como referência histórica
+## Estrutura de diretórios
 
-## Estrutura principal
-
-- `config/` — fontes, EPGs, filtros, perfis, allowlist, seeds e ajustes da GUI
-- `src/` — pipeline, helpers operacionais, GUI desktop, servidor web e assets web
-- `data/raw/<data>/` — downloads brutos por dia
-- `data/merged/<data>/` — biblioteca intermediária consolidada
-- `data/normalized/<data>/` — biblioteca limpa/normalizada
-- `data/validated/<data>/` — biblioteca validada
-- `data/reports/<data>/` — relatórios JSON/TSV/CSV do pipeline
-- `data/dashboard/` — dashboard HTML publicado localmente
-- `playlists/current/` — saídas atuais em uso
-- `playlists/archive/<data>/` — snapshots históricos
-- `logs/` — logs operacionais, incluindo full validation
-
-## Fluxo recomendado
-
-### Atualização rápida da biblioteca
-
-```bash
-./iptv update
+```
+config/          → fontes, EPGs, filtros, perfis, seeds, ajustes da GUI
+src/             → pipeline, CLI, GUI desktop, servidor web, assets web
+data/
+  raw/<data>/    → downloads brutos
+  merged/<data>/ → biblioteca consolidada intermediária
+  normalized/    → biblioteca limpa
+  validated/     → streams aprovados na validação
+  reports/<data>/→ relatórios JSON/TSV/CSV
+  dashboard/     → dashboard HTML publicado localmente
+  validation_cache.db → cache SQLite de resultados de validação
+playlists/
+  current/       → saídas em uso (master, normalized, functional, profiles/)
+  archive/<data>/→ snapshots históricos
+logs/            → logs de validação completa e cron
 ```
 
-Usa:
-- fetch
-- merge
-- normalize
-- profiles
-- refresh do dashboard
+## Saídas principais
 
-### Validação rápida da biblioteca atual
+| Arquivo | Descrição |
+|---------|-----------|
+| `playlists/current/master.m3u` | Biblioteca consolidada bruta |
+| `playlists/current/normalized.m3u` | Filtrada e normalizada |
+| `playlists/current/functional.m3u` | Streams que passaram na validação |
+| `playlists/current/profiles/*.m3u` | Recortes temáticos |
+| `data/dashboard/index.html` | Dashboard local |
+| `data/dashboard/latest.json` | Métricas em tempo real (lida pela GUI) |
 
-```bash
-./iptv validate
-```
+## Features recentes
 
-Usa a biblioteca atual, testa streams e gera:
-- `playlists/current/functional.m3u`
-- ranking por fonte em `data/reports/<data>/ranking.csv`
-- relatório em `data/reports/<data>/validation.json`
+| Feature | Como usar |
+|---------|-----------|
+| **Auth Basic/Bearer** | `http://user:senha@host/lista.m3u` no sources.txt, ou `IPTV_BEARER_HOST=token` |
+| **Cache de validação** | Ativo por padrão (TTL 24h). `./iptv validate --no-cache` para forçar re-teste |
+| **Rate limiting por host** | Padrão 4 conexões/host. Ajuste via `IPTV_HOST_CONCURRENCY` |
 
-### Validação completa com log dedicado
+## Documentação
 
-```bash
-./iptv full-validation
-```
-
-Útil para rodadas mais pesadas e rastreáveis. Gera log em `logs/full-validation-*.log`.
-
-### Rotina diária completa
-
-```bash
-./iptv daily
-```
-
-Executa:
-- discover
-- fetch
-- merge
-- normalize
-- validate
-- profiles
-- dashboard
-- archive
-
-## Arquivos de saída mais importantes
-
-- `playlists/current/master.m3u` — biblioteca consolidada
-- `playlists/current/normalized.m3u` — biblioteca filtrada/normalizada
-- `playlists/current/functional.m3u` — streams aprovados na validação
-- `playlists/current/profiles/*.m3u` — recortes temáticos
-- `data/dashboard/index.html` — dashboard local
-- `data/dashboard/latest.json` — métricas consumidas pela GUI
+| Documento | Conteúdo |
+|-----------|----------|
+| [docs/COMMANDS.md](docs/COMMANDS.md) | Referência completa de todos os comandos e flags |
+| [docs/CONFIGURATION.md](docs/CONFIGURATION.md) | Arquivos de config e variáveis de ambiente |
+| [docs/GUI.md](docs/GUI.md) | Interface gráfica, atalhos, presets e automação |
+| [docs/KODI.md](docs/KODI.md) | Integração com Kodi e IPTV Simple Client |
+| [docs/PROJECT_MAP.md](docs/PROJECT_MAP.md) | Mapa de arquivos e relação entre componentes |
+| [TODO.md](TODO.md) | Roadmap priorizado (P0–P4) com bugs e features |
 
 ## Observações práticas
 
-- `./iptv` é a superfície principal para operação diária; `./iptv-gui` abre a interface desktop (ambos são scripts Python puros, sem `.sh` intermediário).
-- `src/iptv_pipeline.py` expõe comandos de baixo nível para trabalho mais granular.
-- a GUI consome e salva ajustes em `config/gui_settings.json`
-- os arquivos em `config/` podem ser editados manualmente ou pela GUI
-- o dashboard HTML é gerado em `data/dashboard/`, enquanto os assets-fonte vivem em `src/webui/` (`index.html` como template com tokens `__NOME__`, `styles.css` e `app.js`) — basta editar esses arquivos e rodar `./iptv dashboard` para ver a mudança
-- tema visual do dashboard e da GUI compartilham a mesma paleta (`#0b0e14` base + accent amber `#ff9557`) para o produto parecer uma coisa só
-- `iptv-control-room.desktop` permite instalar o launcher no menu do sistema (copie para `~/.local/share/applications/`)
+- `./iptv` é a superfície principal; `./iptv-gui` abre a interface desktop
+- `src/iptv_pipeline.py` expõe comandos de baixo nível para trabalho granular
+- O dashboard usa tokens `__NOME__` no template em `src/webui/` — edite lá, rode `./iptv dashboard`
+- Tema visual: base `#0b0e14` + accent amber `#ff9557` (GUI e dashboard compartilham a mesma paleta)
+- `iptv-control-room.desktop` permite instalar o launcher no menu do sistema
