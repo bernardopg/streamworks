@@ -20,6 +20,7 @@
   const sourceFilterEl  = $("sourceFilter");
   const sortFilterEl    = $("sortFilter");
   const clearFiltersBtn = $("clearFiltersBtn");
+  const loadMoreBtn     = $("loadMoreBtn");
   const listEl          = $("entryList");
   const countEl         = $("libraryCount");
   const profileStripEl  = $("profileStrip");
@@ -33,6 +34,8 @@
   const selectionHintEl = $("selectionHint");
   const backendBadgeEl = $("backendBadge");
   const backendHintEl = $("backendHint");
+  const kodiBadgeEl = $("kodiBadge");
+  const kodiHintEl = $("kodiHint");
   const activeProfileNameEl = $("activeProfileName");
   const activeProfileHintEl = $("activeProfileHint");
   const activeSelectionNameEl = $("activeSelectionName");
@@ -50,8 +53,11 @@
   const playBtn         = $("playBtn");
   const mpvBtn          = $("mpvBtn");
   const stopMpvBtn      = $("stopMpvBtn");
+  const kodiSetupBtn    = $("kodiSetupBtn");
+  const kodiInputstreamsBtn = $("kodiInputstreamsBtn");
 
   // --- State -------------------------------------------------------------
+  const STORAGE_KEY = "iptv-control-room-state-v2";
   let activeProfile = "";
   let selectedEntry = null;
   let activeHls = null;
@@ -59,6 +65,9 @@
   let hlsProxyAvailable = false;
   let mpvFallbackInFlight = false;
   let visibleEntryCount = 0;
+  let renderLimit = 500;
+  const renderStep = 500;
+  let lastEntries = [];
 
   // --- Static option population -----------------------------------------
   const groups  = [...new Set(data.entries.map((e) => e.group).filter(Boolean))].sort();
@@ -74,13 +83,21 @@
     sourceFilterEl.appendChild(o);
   }
 
+  restoreUiState();
+
   // --- Profiles strip ----------------------------------------------------
   function renderProfiles() {
     const all = document.createElement("button");
     all.type = "button";
     all.className = "profile-chip" + (!activeProfile ? " active" : "");
     all.textContent = "Tudo";
-    all.onclick = () => { activeProfile = ""; renderProfiles(); renderEntries(); };
+    all.onclick = () => {
+      activeProfile = "";
+      renderLimit = renderStep;
+      saveUiState();
+      renderProfiles();
+      renderEntries();
+    };
     profileStripEl.replaceChildren(all);
 
     for (const profile of data.profiles) {
@@ -91,6 +108,8 @@
       button.title = profile.description || profile.title;
       button.onclick = () => {
         activeProfile = activeProfile === profile.slug ? "" : profile.slug;
+        renderLimit = renderStep;
+        saveUiState();
         renderProfiles();
         renderEntries();
       };
@@ -110,7 +129,7 @@
     }
     for (const profile of data.profiles) {
       const card = document.createElement("div");
-      card.className = "entry";
+      card.className = "profile-card";
       card.innerHTML = `
         <strong>${escapeHtml(profile.title)}</strong>
         <div class="micro">
@@ -133,28 +152,112 @@
 
   function entryMatchesProfile(entry, profile) {
     if (!profile) return true;
-    const hay = [entry.display, entry.title, entry.group, entry.source, entry.host, entry.url]
-      .join(" ").toLowerCase();
+    const hay = entrySearchText(entry);
     if (profile.sources?.length && !profile.sources.includes(entry.source)) return false;
     if (profile.groups?.length  && !profile.groups.includes(entry.group))   return false;
     if (profile.hosts?.length   && !profile.hosts.includes(entry.host))     return false;
-    if (profile.include?.length && !profile.include.some((t) => hay.includes(String(t).toLowerCase()))) return false;
-    if (profile.exclude?.length &&  profile.exclude.some((t) => hay.includes(String(t).toLowerCase()))) return false;
+    if (profile.include?.length && !profile.include.some((t) => hay.includes(normalizeText(t)))) return false;
+    if (profile.exclude?.length &&  profile.exclude.some((t) => hay.includes(normalizeText(t)))) return false;
+    return true;
+  }
+
+  function normalizeText(value) {
+    return String(value ?? "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase();
+  }
+
+  function entrySearchText(entry) {
+    if (!entry._searchText) {
+      entry._searchText = normalizeText([
+        entry.display,
+        entry.title,
+        entry.group,
+        entry.source,
+        entry.host,
+        entry.url,
+        entry.tvg_id,
+        entry.tvg_name,
+      ].join(" "));
+    }
+    return entry._searchText;
+  }
+
+  function entryLogo(entry) {
+    const logo = String(entry.logo || "").trim();
+    return /^https?:\/\//i.test(logo) ? logo : "";
+  }
+
+  function channelInitial(entry) {
+    const label = String(entry.title || entry.display || "?").trim();
+    return normalizeText(label).replace(/[^a-z0-9]/g, "").slice(0, 2).toUpperCase() || "?";
+  }
+
+  function setSearch(value) {
+    searchEl.value = value;
+    renderLimit = renderStep;
+    saveUiState();
+    renderEntries();
+    searchEl.focus();
+  }
+
+  function parseQuery(value) {
+    const result = {
+      include: [],
+      exclude: [],
+      fields: [],
+    };
+    for (const rawToken of normalizeText(value).split(/\s+/).filter(Boolean)) {
+      const negative = rawToken.startsWith("-");
+      const token = negative ? rawToken.slice(1) : rawToken;
+      if (!token) continue;
+      const fieldMatch = token.match(/^([a-z]+):(.*)$/);
+      if (fieldMatch) {
+        result.fields.push({ key: fieldMatch[1], value: fieldMatch[2], negative });
+      } else if (negative) {
+        result.exclude.push(token);
+      } else {
+        result.include.push(token);
+      }
+    }
+    return result;
+  }
+
+  function fieldValue(entry, key) {
+    const fields = {
+      title: `${entry.display || ""} ${entry.title || ""}`,
+      group: entry.group,
+      source: entry.source,
+      host: entry.host,
+      id: entry.tvg_id,
+      tvg: `${entry.tvg_id || ""} ${entry.tvg_name || ""}`,
+      url: entry.url,
+    };
+    if (key === "logo") return entryLogo(entry) ? "yes true logo" : "no false";
+    return fields[key] ?? "";
+  }
+
+  function entryMatchesQuery(entry, parsedQuery) {
+    const hay = entrySearchText(entry);
+    if (parsedQuery.include.length && !parsedQuery.include.every((token) => hay.includes(token))) return false;
+    if (parsedQuery.exclude.some((token) => hay.includes(token))) return false;
+    for (const field of parsedQuery.fields) {
+      const value = normalizeText(fieldValue(entry, field.key));
+      const matched = value.includes(field.value);
+      if (field.negative ? matched : !matched) return false;
+    }
     return true;
   }
 
   function filteredEntries() {
-    const query   = searchEl.value.trim().toLowerCase();
+    const parsedQuery = parseQuery(searchEl.value.trim());
     const group   = groupFilterEl.value;
     const source  = sourceFilterEl.value;
     const sortBy  = sortFilterEl.value || "title";
     const profile = activeProfileConfig();
     const entries = data.entries.filter((entry) => {
-      if (query) {
-        const hay = [entry.display, entry.title, entry.group, entry.source, entry.host, entry.url]
-          .join(" ").toLowerCase();
-        if (!hay.includes(query)) return false;
-      }
+      if (!entryMatchesQuery(entry, parsedQuery)) return false;
       if (group  && entry.group  !== group)  return false;
       if (source && entry.source !== source) return false;
       return entryMatchesProfile(entry, profile);
@@ -170,6 +273,7 @@
 
   function renderEntries() {
     const entries = filteredEntries();
+    lastEntries = entries;
     visibleEntryCount = entries.length;
     countEl.textContent =
       `${entries.length.toLocaleString("pt-BR")} de ${data.entries.length.toLocaleString("pt-BR")} entradas · ${profileLabel(activeProfileConfig())}`;
@@ -177,6 +281,7 @@
 
     if (!entries.length) {
       resetPlayer("Nenhum resultado para o recorte atual.");
+      loadMoreBtn.hidden = true;
       const empty = document.createElement("div");
       empty.className = "empty-state";
       empty.innerHTML = `
@@ -196,25 +301,43 @@
     }
 
     const frag = document.createDocumentFragment();
-    entries.slice(0, 400).forEach((entry) => {
+    entries.slice(0, renderLimit).forEach((entry) => {
       const row = document.createElement("article");
       row.className = "entry" + (selectedEntry?.url === entry.url ? " active" : "");
+      const logo = entryLogo(entry);
       row.innerHTML = `
-        <strong>${escapeHtml(entry.display)}</strong>
-        <div class="micro">
-          <span class="badge">${escapeHtml(entry.group || "sem grupo")}</span>
-          <span class="badge">${escapeHtml(entry.source)}</span>
-          <span class="badge">${escapeHtml(entry.host || "-")}</span>
+        <div class="channel-logo ${logo ? "" : "logo-fallback"}">
+          ${logo ? `<img src="${escapeHtml(logo)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<span>${escapeHtml(channelInitial(entry))}</span>`}
+        </div>
+        <div class="entry-body">
+          <strong>${escapeHtml(entry.display)}</strong>
+          <div class="micro">
+            <span class="badge">${escapeHtml(entry.group || "sem grupo")}</span>
+            <span class="badge">${escapeHtml(entry.source)}</span>
+            <span class="badge">${escapeHtml(entry.host || "-")}</span>
+          </div>
         </div>
       `;
       row.onclick = () => {
         selectedEntry = entry;
         hydratePlayer(entry);
+        saveUiState();
         renderEntries();
       };
+      const img = row.querySelector(".channel-logo img");
+      if (img) {
+        img.onerror = () => {
+          const box = row.querySelector(".channel-logo");
+          if (!box) return;
+          box.classList.add("logo-fallback");
+          box.innerHTML = `<span>${escapeHtml(channelInitial(entry))}</span>`;
+        };
+      }
       frag.appendChild(row);
     });
     listEl.appendChild(frag);
+    loadMoreBtn.hidden = entries.length <= renderLimit;
+    loadMoreBtn.textContent = `Mostrar mais ${Math.min(renderStep, Math.max(0, entries.length - renderLimit)).toLocaleString("pt-BR")} canais`;
     renderSummary();
   }
 
@@ -222,7 +345,9 @@
   function hydratePlayer(entry) {
     mpvFallbackInFlight = false;
     playerTitleEl.textContent = entry.display;
+    const logo = entryLogo(entry);
     playerMetaEl.innerHTML = `
+      ${logo ? `<span class="badge logo-badge"><img src="${escapeHtml(logo)}" alt="" loading="lazy" referrerpolicy="no-referrer"> logo</span>` : ""}
       <span class="badge">${escapeHtml(entry.group || "sem grupo")}</span>
       <span class="badge">${escapeHtml(entry.source)}</span>
       <span class="badge">${escapeHtml(entry.host || "-")}</span>
@@ -334,6 +459,71 @@
     }
   }
 
+  async function detectKodi() {
+    if (!backendAvailable) {
+      kodiBadgeEl.textContent = "offline";
+      kodiHintEl.textContent = "Backend local indisponivel.";
+      kodiSetupBtn.disabled = true;
+      kodiInputstreamsBtn.disabled = true;
+      return;
+    }
+    try {
+      const data = await callBackend("/api/kodi/status", {}, "GET");
+      const status = data.kodi || {};
+      const missing = status.pvr_iptvsimple !== "installed";
+      const missingInputs = status.missing_inputstreams || [];
+      kodiBadgeEl.textContent = missing ? "addon ausente" : missingInputs.length ? "deps pendentes" : "pronto";
+      kodiHintEl.textContent = missing
+        ? "Instale/ative PVR IPTV Simple Client no Kodi."
+        : missingInputs.length
+        ? `Instale no Kodi: ${missingInputs.join(", ")}.`
+        : `${status.default_playlist_exists ? "Playlist pronta" : "Playlist ausente"} · ${status.default_playlist || ""}`;
+      kodiSetupBtn.disabled = false;
+      kodiInputstreamsBtn.disabled = missing || !missingInputs.length;
+    } catch (error) {
+      kodiBadgeEl.textContent = "erro";
+      kodiHintEl.textContent = error.message;
+      kodiSetupBtn.disabled = true;
+      kodiInputstreamsBtn.disabled = true;
+    }
+  }
+
+  async function openKodi() {
+    if (!backendAvailable) return;
+    try {
+      const data = await callBackend("/api/kodi/setup", {});
+      const status = data.kodi || {};
+      kodiBadgeEl.textContent = status.pvr_iptvsimple === "missing" ? "addon ausente" : "abrindo";
+      kodiHintEl.textContent = status.pvr_iptvsimple === "missing"
+        ? "Kodi abriu, mas falta instalar o PVR IPTV Simple Client."
+        : `Kodi ${status.kodi || "acionado"} com ${status.playlist || "playlist"}.`;
+      playerStatusEl.textContent = kodiHintEl.textContent;
+    } catch (error) {
+      kodiBadgeEl.textContent = "erro";
+      kodiHintEl.textContent = error.message;
+    }
+  }
+
+  async function installKodiInputstreams() {
+    if (!backendAvailable) return;
+    kodiInputstreamsBtn.disabled = true;
+    kodiHintEl.textContent = "Instalando dependencias inputstream...";
+    try {
+      const data = await callBackend("/api/kodi/install-inputstreams", {});
+      const status = data.kodi?.status || {};
+      const missingInputs = status.missing_inputstreams || [];
+      kodiBadgeEl.textContent = missingInputs.length ? "deps pendentes" : "pronto";
+      kodiHintEl.textContent = missingInputs.length
+        ? `Ainda faltam: ${missingInputs.join(", ")}.`
+        : "Dependencias Kodi instaladas e habilitadas.";
+      playerStatusEl.textContent = kodiHintEl.textContent;
+      await detectKodi();
+    } catch (error) {
+      kodiBadgeEl.textContent = "erro";
+      kodiHintEl.textContent = error.message;
+    }
+  }
+
   async function detectBackend() {
     try {
       const data = await callBackend("/api/state", {}, "GET");
@@ -352,6 +542,7 @@
           ? "Control room online. Browser usa relay local; mpv continua sendo o playback mais confiavel."
           : "Control room online. Use Play in mpv para evitar bloqueios CORS.";
       }
+      await detectKodi();
     } catch {
       backendAvailable = false;
       hlsProxyAvailable = false;
@@ -359,6 +550,10 @@
       stopMpvBtn.disabled = true;
       backendBadgeEl.textContent = "offline";
       backendHintEl.textContent = "Inicie ./iptv control-room --open para habilitar API, relay e mpv.";
+      kodiBadgeEl.textContent = "offline";
+      kodiHintEl.textContent = "Inicie o Control Room para diagnosticar o Kodi.";
+      kodiSetupBtn.disabled = true;
+      kodiInputstreamsBtn.disabled = true;
       playerStatusEl.textContent = "Control room backend indisponivel. Inicie com `./iptv control-room --open`; sem isso, so o fallback do navegador fica ativo.";
     }
   }
@@ -441,6 +636,55 @@
       .replaceAll("'", "&#39;");
   }
 
+  function saveUiState() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({
+        search: searchEl.value,
+        group: groupFilterEl.value,
+        source: sourceFilterEl.value,
+        sort: sortFilterEl.value,
+        profile: activeProfile,
+        selectedUrl: selectedEntry?.url || "",
+      }));
+    } catch {
+      // localStorage may be unavailable when opened as a strict local file.
+    }
+  }
+
+  function restoreUiState() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+      searchEl.value = saved.search || "";
+      if (saved.group && groups.includes(saved.group)) groupFilterEl.value = saved.group;
+      if (saved.source && sources.includes(saved.source)) sourceFilterEl.value = saved.source;
+      if (saved.sort) sortFilterEl.value = saved.sort;
+      if (saved.profile && data.profiles.some((profile) => profile.slug === saved.profile)) {
+        activeProfile = saved.profile;
+      }
+      if (saved.selectedUrl) {
+        selectedEntry = data.entries.find((entry) => entry.url === saved.selectedUrl) || null;
+      }
+    } catch {
+      return;
+    }
+  }
+
+  function selectEntryByOffset(offset) {
+    if (!lastEntries.length) return;
+    const currentIndex = Math.max(0, lastEntries.findIndex((entry) => entry.url === selectedEntry?.url));
+    const nextIndex = Math.min(lastEntries.length - 1, Math.max(0, currentIndex + offset));
+    selectedEntry = lastEntries[nextIndex];
+    if (nextIndex >= renderLimit) {
+      renderLimit = Math.ceil((nextIndex + 1) / renderStep) * renderStep;
+    }
+    hydratePlayer(selectedEntry);
+    saveUiState();
+    renderEntries();
+    requestAnimationFrame(() => {
+      listEl.querySelector(".entry.active")?.scrollIntoView({ block: "nearest" });
+    });
+  }
+
   // --- Wiring ------------------------------------------------------------
   copyBtn.onclick = async () => {
     if (!selectedEntry) return;
@@ -457,22 +701,52 @@
     sourceFilterEl.value = "";
     sortFilterEl.value = "title";
     activeProfile = "";
+    renderLimit = renderStep;
+    saveUiState();
     renderProfiles();
+    renderEntries();
+  };
+  loadMoreBtn.onclick = () => {
+    renderLimit += renderStep;
     renderEntries();
   };
   playBtn.onclick    = () => playSelected();
   mpvBtn.onclick     = () => playInMpv();
   stopMpvBtn.onclick = () => stopMpv();
-  searchEl.oninput       = () => renderEntries();
-  groupFilterEl.onchange = () => renderEntries();
-  sourceFilterEl.onchange = () => renderEntries();
-  sortFilterEl.onchange = () => renderEntries();
+  kodiSetupBtn.onclick = () => openKodi();
+  kodiInputstreamsBtn.onclick = () => installKodiInputstreams();
+  searchEl.oninput = () => { renderLimit = renderStep; saveUiState(); renderEntries(); };
+  groupFilterEl.onchange = () => { renderLimit = renderStep; saveUiState(); renderEntries(); };
+  sourceFilterEl.onchange = () => { renderLimit = renderStep; saveUiState(); renderEntries(); };
+  sortFilterEl.onchange = () => { renderLimit = renderStep; saveUiState(); renderEntries(); };
+  document.querySelectorAll("[data-search]").forEach((button) => {
+    button.addEventListener("click", () => setSearch(button.dataset.search || ""));
+  });
 
   window.addEventListener("keydown", (event) => {
+    const active = document.activeElement;
+    const isTyping = active && (
+      active === searchEl ||
+      ["INPUT", "SELECT", "TEXTAREA"].includes(active.tagName) ||
+      active.isContentEditable
+    );
+    if (isTyping) return;
     if (event.key === "/" && document.activeElement !== searchEl) {
       event.preventDefault();
       searchEl.focus();
       searchEl.select();
+    }
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      selectEntryByOffset(1);
+    }
+    if (event.key === "ArrowUp") {
+      event.preventDefault();
+      selectEntryByOffset(-1);
+    }
+    if (event.key === "Enter" && selectedEntry) {
+      event.preventDefault();
+      playSelected();
     }
     if (event.key.toLowerCase() === "p" && selectedEntry) {
       event.preventDefault();

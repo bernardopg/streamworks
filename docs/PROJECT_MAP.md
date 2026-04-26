@@ -18,6 +18,7 @@ Arquivos de entrada e parâmetros do pipeline.
 - `discovery_seeds.txt` — seeds para descoberta controlada
 - `source_allowlist.txt` — domínios/rotas autorizados no discover/crawl
 - `filters.txt` — regex que removem lixo/placeholders
+- `epgs.txt` — guias XMLTV/EPG adicionados ao cabeçalho das playlists
 - `profiles.json` — definição dos perfis temáticos
 - `gui_settings.json` — parâmetros persistidos pela GUI
 

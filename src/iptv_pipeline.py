@@ -51,6 +51,7 @@ DISCOVERY_RE = re.compile(
     r"https?://[^\s\"'<>]+?(?:\.m3u8?|\.m3u|\.pls)(?:\?[^\s\"'<>]*)?", re.I
 )
 ATTR_RE = re.compile(r'([A-Za-z0-9_-]+)="([^"]*)"')
+TVG_ID_QUALITY_SUFFIX_RE = re.compile(r"@(?:SD|HD|FHD|UHD|4K)$", re.IGNORECASE)
 HREF_RE = re.compile(r'href=["\']([^"\']+)["\']', re.I)
 BLOCK_PATTERNS = [
     re.compile(r"token=\*\*\*", re.I),
@@ -85,6 +86,15 @@ def read_lines(path: Path) -> list[str]:
     return path.read_text(encoding="utf-8", errors="ignore").splitlines()
 
 
+def read_json_file(path: Path, default):
+    if not path.exists():
+        return default
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return default
+
+
 def load_filters() -> list[re.Pattern[str]]:
     filters_file = CONFIG_DIR / "filters.txt"
     patterns: list[re.Pattern[str]] = []
@@ -112,6 +122,20 @@ def load_allowlist() -> list[str]:
         if raw and not raw.startswith("#"):
             hosts.append(raw)
     return hosts
+
+
+def load_epg_specs() -> list[SourceSpec]:
+    return load_specs(CONFIG_DIR / "epgs.txt")
+
+
+def load_epg_urls() -> list[str]:
+    urls: list[str] = []
+    seen: set[str] = set()
+    for spec in load_epg_specs():
+        if spec.url and spec.url not in seen:
+            seen.add(spec.url)
+            urls.append(spec.url)
+    return urls
 
 
 def host_allowed(host: str, allowlist: list[str] | None = None) -> bool:
@@ -344,6 +368,10 @@ def escape_attr(value: str) -> str:
     return value.replace("\\", "\\\\").replace('"', r"\"")
 
 
+def normalize_tvg_id(tvg_id: str) -> str:
+    return TVG_ID_QUALITY_SUFFIX_RE.sub("", tvg_id.strip())
+
+
 def render_extinf(entry: Entry, rich: bool = False) -> str:
     attrs = dict(entry.attrs)
     base_title = (
@@ -357,6 +385,8 @@ def render_extinf(entry: Entry, rich: bool = False) -> str:
     attrs.setdefault("iptv-notes", entry.source_notes[:120])
     if "tvg-id" not in attrs:
         attrs["tvg-id"] = slugify(f"{entry.source}-{base_title}-{entry.source_group}")
+    else:
+        attrs["tvg-id"] = normalize_tvg_id(attrs["tvg-id"])
     attr_text = " ".join(
         f'{k}="{escape_attr(v)}"' for k, v in sorted(attrs.items()) if v
     )
@@ -439,9 +469,9 @@ def entry_text_blob(entry: Entry) -> str:
 
 def load_profiles() -> list[dict[str, Any]]:
     profiles_file = CONFIG_DIR / "profiles.json"
-    if not profiles_file.exists():
+    data = read_json_file(profiles_file, [])
+    if not isinstance(data, list):
         return []
-    data = json.loads(profiles_file.read_text(encoding="utf-8"))
     return [item for item in data if isinstance(item, dict) and item.get("slug")]
 
 
@@ -483,6 +513,9 @@ def entries_to_cards(entries: list[Entry], limit: int = 3000) -> list[dict[str, 
                 "source": entry.source,
                 "host": entry_host(entry),
                 "url": entry.url,
+                "logo": entry.attrs.get("tvg-logo", ""),
+                "tvg_id": entry.attrs.get("tvg-id", ""),
+                "tvg_name": entry.attrs.get("tvg-name", ""),
             }
         )
     return cards
@@ -501,11 +534,18 @@ def write_playlist(
     extra_comments: list[str] | None = None,
 ) -> None:
     ensure_parent(path)
+    epg_urls = load_epg_urls()
     with path.open("w", encoding="utf-8") as fh:
-        fh.write("#EXTM3U\n")
+        if epg_urls:
+            epg_attr = ",".join(epg_urls)
+            fh.write(f'#EXTM3U url-tvg="{epg_attr}" x-tvg-url="{epg_attr}"\n')
+        else:
+            fh.write("#EXTM3U\n")
         fh.write(f"# GENERATED: {now_iso()}\n")
         fh.write(f"# TITLE: {title}\n")
         fh.write(f"# SUBTITLE: {subtitle}\n")
+        for epg_url in epg_urls:
+            fh.write(f"# EPG: {epg_url}\n")
         for comment in extra_comments or []:
             fh.write(f"# {comment}\n")
         fh.write("\n")
@@ -864,7 +904,9 @@ def normalize_playlist(input_file: Path | None = None) -> dict:
         "dropped": dropped,
         "unique_urls": len(seen),
     }
-    (REPORTS_DIR / today / "normalize.json").write_text(
+    report_dir = REPORTS_DIR / today
+    report_dir.mkdir(parents=True, exist_ok=True)
+    (report_dir / "normalize.json").write_text(
         json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
     )
     return report
@@ -1067,12 +1109,12 @@ def validate_playlist(
         "source_ranking": ranking_rows,
         "invalid_samples": [e.url for e in invalid[:50]],
     }
-    (REPORTS_DIR / today / "validation.json").write_text(
+    report_dir = REPORTS_DIR / today
+    report_dir.mkdir(parents=True, exist_ok=True)
+    (report_dir / "validation.json").write_text(
         json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
     )
-    with (REPORTS_DIR / today / "ranking.csv").open(
-        "w", encoding="utf-8", newline=""
-    ) as fh:
+    with (report_dir / "ranking.csv").open("w", encoding="utf-8", newline="") as fh:
         writer = csv.writer(fh)
         writer.writerow(
             ["source", "total", "valid", "invalid", "success_rate", "score"]
@@ -1096,8 +1138,8 @@ def resolve_profile_input(profile: dict[str, Any]) -> Path:
         validation_path = REPORTS_DIR / today_str() / "validation.json"
         normalize_path = REPORTS_DIR / today_str() / "normalize.json"
         if validation_path.exists() and normalize_path.exists():
-            validation = json.loads(validation_path.read_text(encoding="utf-8"))
-            normalize = json.loads(normalize_path.read_text(encoding="utf-8"))
+            validation = read_json_file(validation_path, {})
+            normalize = read_json_file(normalize_path, {})
             if validation.get("total_checked", 0) >= normalize.get("entries_out", 0):
                 return CURRENT_DIR / "functional.m3u"
         elif not (CURRENT_DIR / "normalized.m3u").exists():
@@ -1195,18 +1237,13 @@ def build_stats() -> dict:
     validation_path = REPORTS_DIR / today / "validation.json"
     profiles_path = REPORTS_DIR / today / "profiles.json"
 
-    def load_json(path: Path, default):
-        return (
-            json.loads(path.read_text(encoding="utf-8")) if path.exists() else default
-        )
-
     stats = {
         "today": today,
-        "fetch": load_json(fetch_path, []),
-        "merge": load_json(merge_path, {}),
-        "normalize": load_json(normalize_path, {}),
-        "validation": load_json(validation_path, {}),
-        "profiles": load_json(profiles_path, {}),
+        "fetch": read_json_file(fetch_path, []),
+        "merge": read_json_file(merge_path, {}),
+        "normalize": read_json_file(normalize_path, {}),
+        "validation": read_json_file(validation_path, {}),
+        "profiles": read_json_file(profiles_path, {}),
     }
     stats["metrics"] = {
         "sources_total": len(load_all_fetch_specs()),
@@ -1316,7 +1353,7 @@ def render_dashboard(stats: dict | None = None) -> Path:
         "profiles": profiles,
         "ranking": ranking[:25],
         "fetch": fetch_rows[:18],
-        "entries": entries_to_cards(entries, limit=3000),
+        "entries": entries_to_cards(entries, limit=30000),
     }
     payload_json = json.dumps(payload, ensure_ascii=False)
     payload_b64 = base64.b64encode(payload_json.encode("utf-8")).decode("ascii")
@@ -1342,7 +1379,7 @@ def render_dashboard(stats: dict | None = None) -> Path:
         "__GENERATED_AT__":      html.escape(now_iso()),
         "__LIBRARY_LABEL__":     html.escape(library_label),
         "__LIBRARY_PATH__":      html.escape(str(library_path)),
-        "__LIBRARY_ENTRIES__":   str(len(entries)),
+        "__LIBRARY_ENTRIES__":   f"{len(entries):,}".replace(",", "."),
         "__PROFILES_TOTAL__":    str(metrics.get("profiles_total", 0)),
         "__METRIC_SOURCES__":    str(metrics.get("sources_total", 0)),
         "__METRIC_MERGED__":     str(metrics.get("merged_entries", 0)),

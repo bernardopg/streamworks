@@ -57,11 +57,12 @@ cd /home/bitter/iptv
 - `docs/COMMANDS.md` — explicação de cada comando, com exemplos
 - `docs/CONFIGURATION.md` — o que faz cada arquivo dentro de `config/`
 - `docs/GUI.md` — como usar a GUI, a rolagem e a tela de configurações
+- `docs/KODI.md` — instalação local do IPTV Simple Client e integração Kodi
 - `docs/legacy/` — material antigo mantido apenas como referência histórica
 
 ## Estrutura principal
 
-- `config/` — fontes, filtros, perfis, allowlist, seeds e ajustes da GUI
+- `config/` — fontes, EPGs, filtros, perfis, allowlist, seeds e ajustes da GUI
 - `src/` — pipeline, helpers operacionais, GUI desktop, servidor web e assets web
 - `data/raw/<data>/` — downloads brutos por dia
 - `data/merged/<data>/` — biblioteca intermediária consolidada
@@ -134,8 +135,10 @@ Executa:
 
 ## Observações práticas
 
-- `./iptv` é a superfície principal para operação diária.
+- `./iptv` é a superfície principal para operação diária; `./iptv-gui` abre a interface desktop (ambos são scripts Python puros, sem `.sh` intermediário).
 - `src/iptv_pipeline.py` expõe comandos de baixo nível para trabalho mais granular.
 - a GUI consome e salva ajustes em `config/gui_settings.json`
 - os arquivos em `config/` podem ser editados manualmente ou pela GUI
-- o dashboard HTML é gerado em `data/dashboard/`, enquanto os assets-fonte vivem em `src/webui/`
+- o dashboard HTML é gerado em `data/dashboard/`, enquanto os assets-fonte vivem em `src/webui/` (`index.html` como template com tokens `__NOME__`, `styles.css` e `app.js`) — basta editar esses arquivos e rodar `./iptv dashboard` para ver a mudança
+- tema visual do dashboard e da GUI compartilham a mesma paleta (`#0b0e14` base + accent amber `#ff9557`) para o produto parecer uma coisa só
+- `iptv-control-room.desktop` permite instalar o launcher no menu do sistema (copie para `~/.local/share/applications/`)

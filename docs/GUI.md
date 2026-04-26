@@ -79,6 +79,7 @@ Você pode editar diretamente pela GUI:
 - `discovery_seeds.txt`
 - `source_allowlist.txt`
 - `filters.txt`
+- `epgs.txt`
 - `profiles.json`
 
 ## Como usar

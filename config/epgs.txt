@@ -1,0 +1,13 @@
+# name|url|group|notes
+# Guias XMLTV/EPG usados no cabecalho url-tvg das playlists geradas.
+# O Kodi usa o primeiro EPG ativo como epgPath padrao.
+
+br-iptv-epg-org|https://iptv-epg.org/files/epg-br.xml.gz|country/br|EPG Brasil XMLTV compactado
+pt-iptv-epg-org|https://iptv-epg.org/files/epg-pt.xml.gz|country/pt|EPG Portugal XMLTV compactado
+iptv-org-community-worker|https://worker-9dd4.onrender.com/guide.xml|global|EPG comunitario listado atualmente no GUIDES.md do iptv-org/epg
+
+# Exemplos antigos citados do iptv-org/epg. Em 2026-04-26 estes URLs retornaram 404.
+# Reative apenas se o upstream voltar a publica-los.
+# br-iptv-org-meuguia|https://iptv-org.github.io/epg/guides/pt/meuguia.tv.epg.xml.gz|country/br|EPG meuguia.tv via iptv-org
+# br-iptv-org-claro|https://iptv-org.github.io/epg/guides/pt/claro.com.br.epg.xml.gz|country/br|EPG claro.com.br via iptv-org
+# br-iptv-org-mi-tv|https://iptv-org.github.io/epg/guides/pt/mi.tv.epg.xml.gz|country/br|EPG mi.tv via iptv-org

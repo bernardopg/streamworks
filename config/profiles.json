@@ -1,38 +1,186 @@
 [
   {
-    "slug": "latam-priority",
-    "title": "LATAM Priority",
-    "description": "Pacote focado em Brasil, Argentina e Colombia a partir das fontes principais.",
-    "sources": ["iptv-org-br", "iptv-org-ar", "iptv-org-co"],
-    "groups": ["america-south"],
+    "slug": "brasil-todos",
+    "title": "Brasil - Todos",
+    "description": "Todas as fontes brasileiras preservadas, sem recorte por categoria.",
+    "sources": [
+      "iptv-org-br",
+      "br",
+      "br-pluto",
+      "br-samsung",
+      "br-m3u-cl",
+      "br-rcrodrigues1301-github",
+      "br-iptv-com-github",
+      "br-plextv-koyeb",
+      "br-billy-krek-unificado-github",
+      "br-billy-krek-unificado-duplicate-github",
+      "br-tenorioabsgit-github",
+      "br-pandonet-mayores-github",
+      "br-cinefilovadios-github",
+      "br-cinedos-github",
+      "br-ratata326-github",
+      "br-pandonet-brasil-github",
+      "br-brasiliptv-github",
+      "br-pasiondelhincha-github",
+      "br-telechancho-github",
+      "br-ramys-canais-01-github",
+      "br-ramys-canais-02-github",
+      "br-ramys-canais-03-github",
+      "br-ramys-canais-04-github",
+      "br-ramys-canais-05-github",
+      "br-ramys-canais-06-github",
+      "br-ramys-index-github",
+      "joaoguidugli-github"
+    ],
+    "prefer_validated": true,
+    "max_entries": 0
+  },
+  {
+    "slug": "brasil-oficiais",
+    "title": "Brasil - Oficiais e FAST",
+    "description": "Brasil via iptv-org, Pluto TV, Samsung TV Plus e M3U.CL.",
+    "sources": ["iptv-org-br", "br", "br-pluto", "br-samsung", "br-m3u-cl"],
+    "prefer_validated": true,
+    "max_entries": 800
+  },
+  {
+    "slug": "brasil-comunidade",
+    "title": "Brasil - Comunidade",
+    "description": "Listas brasileiras comunitarias separadas das fontes oficiais.",
+    "sources": [
+      "br-rcrodrigues1301-github",
+      "br-iptv-com-github",
+      "br-plextv-koyeb",
+      "br-billy-krek-unificado-github",
+      "br-billy-krek-unificado-duplicate-github",
+      "br-tenorioabsgit-github",
+      "br-pandonet-mayores-github",
+      "br-cinefilovadios-github",
+      "br-cinedos-github",
+      "br-ratata326-github",
+      "br-pandonet-brasil-github",
+      "br-brasiliptv-github",
+      "br-pasiondelhincha-github",
+      "br-telechancho-github"
+    ],
+    "prefer_validated": true,
+    "max_entries": 0
+  },
+  {
+    "slug": "brasil-ramys",
+    "title": "Brasil - Ramys",
+    "description": "Todas as listas Ramys brasileiras e indice preservado com fontes unicas.",
+    "sources": [
+      "br-ramys-canais-01-github",
+      "br-ramys-canais-02-github",
+      "br-ramys-canais-03-github",
+      "br-ramys-canais-04-github",
+      "br-ramys-canais-05-github",
+      "br-ramys-canais-06-github",
+      "br-ramys-index-github"
+    ],
+    "prefer_validated": true,
+    "max_entries": 0
+  },
+  {
+    "slug": "brasil-noticias",
+    "title": "Brasil - Noticias",
+    "description": "Canais brasileiros de jornalismo e noticias.",
+    "sources": ["iptv-org-br", "br", "br-pluto", "br-samsung", "br-m3u-cl", "br-tenorioabsgit-github", "br-pandonet-brasil-github", "br-brasiliptv-github", "br-telechancho-github"],
+    "include": ["noticia", "noticias", "news", "jornal", "cnn", "bandnews", "record news", "jp news", "globonews", "br noticias"],
+    "exclude": ["adult", "xxx", "erotico", "erótico"],
+    "prefer_validated": true,
+    "max_entries": 400
+  },
+  {
+    "slug": "brasil-esportes",
+    "title": "Brasil - Esportes",
+    "description": "Canais brasileiros de esporte, futebol e eventos.",
+    "sources": ["iptv-org-br", "br", "br-pluto", "br-m3u-cl", "br-tenorioabsgit-github", "br-pandonet-brasil-github", "br-brasiliptv-github", "br-telechancho-github"],
+    "include": ["esporte", "esportes", "sport", "sports", "futebol", "premiere", "sportv", "espn", "fox sports", "combate", "ufc"],
+    "exclude": ["adult", "xxx", "casino"],
     "prefer_validated": true,
     "max_entries": 500
+  },
+  {
+    "slug": "brasil-filmes-series",
+    "title": "Brasil - Filmes e Series",
+    "description": "Canais brasileiros de filmes, series, cinema e blocos 24h.",
+    "sources": ["br-pluto", "br-samsung", "br-m3u-cl", "br-tenorioabsgit-github", "br-pandonet-mayores-github", "br-cinefilovadios-github", "br-cinedos-github", "br-pandonet-brasil-github", "br-brasiliptv-github"],
+    "include": ["filme", "filmes", "series", "séries", "serie", "cinema", "cine", "movie", "movies", "telecine", "hbo", "24h"],
+    "exclude": ["adult", "xxx", "erotico", "erótico"],
+    "prefer_validated": true,
+    "max_entries": 900
+  },
+  {
+    "slug": "brasil-infantil",
+    "title": "Brasil - Infantil",
+    "description": "Canais infantis, desenhos e animacao em portugues.",
+    "sources": ["iptv-org-br", "br", "br-pluto", "br-samsung", "br-m3u-cl", "br-tenorioabsgit-github", "br-pandonet-brasil-github", "br-brasiliptv-github"],
+    "include": ["kids", "infantil", "crianca", "criança", "desenho", "desenhos", "cartoon", "animation", "animacao", "animação"],
+    "exclude": ["adult", "xxx"],
+    "prefer_validated": true,
+    "max_entries": 400
+  },
+  {
+    "slug": "brasil-musica",
+    "title": "Brasil - Musica",
+    "description": "Canais de musica e videoclipes.",
+    "sources": ["iptv-org-br", "br", "br-pluto", "br-samsung", "br-m3u-cl", "br-tenorioabsgit-github", "br-pandonet-brasil-github", "br-brasiliptv-github"],
+    "include": ["music", "musica", "música", "clipe", "videoclipe", "mtv", "kiss", "sertanejo"],
+    "exclude": ["adult", "xxx"],
+    "prefer_validated": true,
+    "max_entries": 300
+  },
+  {
+    "slug": "brasil-religiosos",
+    "title": "Brasil - Religiosos",
+    "description": "Canais religiosos do Brasil.",
+    "sources": ["iptv-org-br", "br", "br-pluto", "br-samsung", "br-m3u-cl", "br-tenorioabsgit-github", "br-pandonet-brasil-github", "br-brasiliptv-github"],
+    "include": ["religious", "religioso", "religiosos", "igreja", "evangel", "catol", "gospel", "aparecida", "vida"],
+    "exclude": ["adult", "xxx"],
+    "prefer_validated": true,
+    "max_entries": 300
+  },
+  {
+    "slug": "latam-priority",
+    "title": "LATAM Priority",
+    "description": "Brasil, Argentina e Colombia em fontes oficiais e comunitarias confiaveis.",
+    "sources": ["iptv-org-br", "br", "br-pluto", "br-samsung", "br-m3u-cl", "iptv-org-ar", "ar", "ar-m3u-cl", "iptv-org-co", "co"],
+    "prefer_validated": true,
+    "max_entries": 1500
+  },
+  {
+    "slug": "portugues",
+    "title": "Portugues - Brasil e Portugal",
+    "description": "Conteudo em portugues separado de Espanha e EUA.",
+    "sources": ["iptv-org-br", "br", "br-pluto", "br-samsung", "br-m3u-cl", "iptv-org-pt", "pt"],
+    "prefer_validated": true,
+    "max_entries": 1200
   },
   {
     "slug": "iberia-focus",
     "title": "Iberia Focus",
     "description": "Portugal e Espanha em uma playlist pronta para consumo.",
-    "sources": ["iptv-org-pt", "iptv-org-es"],
-    "groups": ["europe"],
+    "sources": ["iptv-org-pt", "pt", "iptv-org-es", "es"],
     "prefer_validated": true,
-    "max_entries": 350
+    "max_entries": 500
   },
   {
     "slug": "news-and-docs",
     "title": "News and Docs",
-    "description": "Recorte por palavras-chave para jornalismo e documentarios.",
-    "include": ["news", "noticias", "document", "documentary", "cultura", "culture"],
-    "exclude": ["adult", "xxx", "bet", "casino"],
+    "description": "Recorte geral por palavras-chave para jornalismo e documentarios.",
+    "include": ["news", "noticias", "notícia", "document", "documentary", "documentario", "documentário", "cultura", "culture"],
+    "exclude": ["adult", "xxx", "casino"],
     "prefer_validated": true,
-    "max_entries": 250
+    "max_entries": 500
   },
   {
     "slug": "us-wide",
     "title": "US Wide",
     "description": "Pacote mais amplo para Estados Unidos.",
-    "sources": ["iptv-org-us"],
-    "groups": ["america-north"],
+    "sources": ["iptv-org-us", "us-pluto"],
     "prefer_validated": true,
-    "max_entries": 700
+    "max_entries": 900
   }
 ]

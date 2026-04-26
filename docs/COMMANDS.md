@@ -154,8 +154,23 @@ Exemplo:
 ### `./iptv kodi-addon`
 Escreve a configuração do addon IPTV Simple apontando para a playlist atual.
 
+### `./iptv kodi-install-addon`
+Instala no perfil local do Kodi o `pvr.iptvsimple` compilado em
+`/home/bitter/git-clones/xbmc/addons-omega/pvr.iptvsimple`, regrava a configuração M3U/EPG
+e marca o add-on como habilitado no banco local do Kodi.
+
+### `./iptv kodi-install-inputstreams`
+Instala no perfil local do Kodi os add-ons compilados `inputstream.ffmpegdirect`,
+`inputstream.adaptive` e `inputstream.rtmp`, e marca os três como habilitados no
+banco local do Kodi. O padrão usa `/home/bitter/git-clones/xbmc/addons-omega`,
+compatível com o Kodi 21.3 instalado nesta máquina.
+
 ### `./iptv kodi-setup`
 Configura o addon e tenta abrir o Kodi.
+
+### `./iptv kodi-status`
+Mostra diagnóstico do Kodi, do `pvr.iptvsimple`, playlist padrão e dependências
+`inputstream.*`.
 
 ## Automação
 

@@ -54,6 +54,19 @@ Quando editar:
 - entradas poluídas estão passando para `normalized.m3u`
 - você quer bloquear padrões específicos
 
+### `config/epgs.txt`
+Lista de guias XMLTV/EPG que entram no cabeçalho `url-tvg` das playlists geradas.
+
+Formato:
+```text
+name|url|group|notes
+```
+
+Uso:
+- todas as playlists escritas pelo pipeline passam a sair com `#EXTM3U url-tvg="..."`
+- o comando `./iptv kodi-addon` usa o primeiro EPG ativo como `epgPath`
+- URLs comentadas ficam documentadas, mas não entram nas playlists
+
 ### `config/profiles.json`
 Define os perfis temáticos gerados em `playlists/current/profiles/`.
 
@@ -120,6 +133,7 @@ Depois de alterar:
 ## Dica prática
 
 - mudou `sources.txt` ou `discovery_seeds.txt` -> rode `update` ou `daily`
+- mudou `epgs.txt` -> rode `profiles`, `normalize`, `update` ou qualquer comando que reescreva playlists
 - mudou `filters.txt` -> rode `normalize` ou `update`
 - mudou `profiles.json` -> rode `profiles` ou `update`
 - mudou `gui_settings.json` -> reabra a GUI ou recarregue as configurações na própria janela

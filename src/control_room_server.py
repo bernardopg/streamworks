@@ -26,6 +26,7 @@ URI_ATTR_RE = re.compile(r'URI="([^"]+)"')
 if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 
+from iptv_ops import install_kodi_inputstreams, install_kodi_iptv_simple, kodi_status, launch_kodi  # noqa: E402
 from iptv_pipeline import CURRENT_DIR, USER_AGENT, build_stats, parse_playlist_file, render_dashboard  # noqa: E402
 
 
@@ -62,7 +63,10 @@ class MpvController:
         if not buffer:
             return {}
         line = buffer.splitlines()[0].decode("utf-8", errors="ignore")
-        return json.loads(line or "{}")
+        try:
+            return json.loads(line or "{}")
+        except json.JSONDecodeError:
+            return {}
 
     def command(self, command: list[object]) -> dict[str, object]:
         if not self.socket_alive():
@@ -350,6 +354,10 @@ def make_handler(mpv: MpvController, relay: HlsRelay):
                 )
                 return
 
+            if parsed.path == "/api/kodi/status":
+                json_response(self, {"ok": True, "kodi": kodi_status()})
+                return
+
             if parsed.path == "/hls-proxy":
                 query = parse_qs(parsed.query)
                 hls_proxy_response(self, relay, query.get("url", [""])[0])
@@ -409,6 +417,28 @@ def make_handler(mpv: MpvController, relay: HlsRelay):
                 if parsed.path == "/api/stop":
                     state = mpv.stop()
                     json_response(self, {"ok": True, "mpv": state})
+                    return
+
+                if parsed.path == "/api/kodi/setup":
+                    list_path_raw = str(payload.get("list_path", "")).strip()
+                    epg_url = str(payload.get("epg_url", "")).strip() or None
+                    list_path = Path(list_path_raw).expanduser() if list_path_raw else None
+                    state = launch_kodi(list_path, epg_url)
+                    json_response(self, {"ok": True, "kodi": state})
+                    return
+
+                if parsed.path == "/api/kodi/install-addon":
+                    source_raw = str(payload.get("source", "")).strip()
+                    source = Path(source_raw).expanduser() if source_raw else Path("/home/bitter/git-clones/xbmc/addons-omega/pvr.iptvsimple")
+                    state = install_kodi_iptv_simple(source)
+                    json_response(self, {"ok": True, "kodi": state})
+                    return
+
+                if parsed.path == "/api/kodi/install-inputstreams":
+                    source_raw = str(payload.get("source_root", "")).strip()
+                    source_root = Path(source_raw).expanduser() if source_raw else Path("/home/bitter/git-clones/xbmc/addons-omega")
+                    state = install_kodi_inputstreams(source_root)
+                    json_response(self, {"ok": True, "kodi": state})
                     return
             except Exception as exc:
                 json_response(self, {"ok": False, "error": str(exc)}, status=500)

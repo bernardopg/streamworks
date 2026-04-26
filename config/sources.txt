@@ -1,36 +1,55 @@
 # name|url|group|notes
 # Use apenas listas que você tenha permissão para consumir e redistribuir.
-# O pipeline aceita qualquer URL .m3u pública que responda com conteúdo válido.
+# Grupos seguem o padrão: country/<codigo>/<familia> ou global/<familia>.
 
-iptv_org_br|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/br.m3u|america/south|iptv-org Brasil
-iptv_org_us|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/us.m3u|america/north|iptv-org Estados Unidos
-iptv_org_pt|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/pt.m3u|europe|iptv-org Portugal
-iptv_org_es|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/es.m3u|europe|iptv-org Espanha
-iptv_org_co|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/co.m3u|america/south|iptv-org Colômbia
-iptv_org_ar|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/ar.m3u|america/south|iptv-org Argentina
-br|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/br.m3u|america/south|BRASIL - Canais Abertos
-br_pluto|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/br_pluto.m3u|america/south|BRASIL - Pluto TV (Gratis)
-br_samsung|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/br_samsung.m3u|america/south|BRASIL - Samsung TV Plus (Gratis)
-us_pluto|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/us_pluto.m3u|america/north|USA - Pluto TV
-pt|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/pt.m3u|europe|PORTUGAL - Canais Abertos
-es|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/es.m3u|europe|ESPANHA - Canais Abertos
-co|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/co.m3u|america/south|COLOMBIA - Canais Abertos
-ar|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/ar.m3u|america/south|ARGENTINA - Canais Abertos
-br_rcrodrigues1301_github|https://raw.githubusercontent.com/Rcrodrigues1301/IPTV-Brasil-m3u/refs/heads/main/IPTV-teste-01.m3u|brasil|BRASIL - Rcrodrigues1301 (Github)
-br_iptv_com_github|https://raw.githubusercontent.com/iptv-com/iptv/refs/heads/main/lists/brazil.m3u|brasil|BRASIL - iptv-com (Github)
-br_plextv_koyeb|https://raw.githubusercontent.com/Eletrovision373iptv/plextv-koyeb/refs/heads/main/lista_brasil.m3u|brasil|BRASIL - Plextv Koyeb (Gratis)
-br_billy_krek_unificado_github|https://raw.githubusercontent.com/Billy-KreK/iptv-publico/refs/heads/main/Canais%20Unificado|brasil|BRASIL - Billy-KreK (Github)
-br_tenorioabsgit_github|https://raw.githubusercontent.com/tenorioabsgit/IPTV/refs/heads/main/playlist.m3u|brasil|BRASIL - tenorioabsgit (Github)
-br_pandonet_mayores_github|https://github.com/Pandonet/supreme-tribb/raw/refs/heads/main/mayoresiptv.m3u|brasil|BRASIL - Pandonet mayoresiptv (Github)
-br_cinefilovadios_github|https://raw.githubusercontent.com/Pandonet/supreme-tribb/refs/heads/main/cinefilovadios.m3u|brasil|BRASIL - Cinefilovadios (Github)
-br_cinedos_github|https://github.com/Pandonet/supreme-tribb/raw/refs/heads/main/cinedos.m3u|brasil|BRASIL - Cinedos (Github)
-br_ratata326_github|https://raw.githubusercontent.com/Ratata326/ListaArabica.m3u/refs/heads/main/index.html|brasil|BRASIL - Ratata326 (Github)
-br_pandonet_brasil_github|https://raw.githubusercontent.com/Pandonet/supreme-tribb/refs/heads/main/brasil.m3u|brasil|BRASIL - Pandonet brasil (Github)
-br_brasiliptv_github|https://raw.githubusercontent.com/Pandonet/supreme-tribb/refs/heads/main/brasiliptv.m3u|brasil|BRASIL - Brasiliptv (Github)
-br_billy_krek_unificado_duplicate_github|https://raw.githubusercontent.com/Billy-KreK/iptv-publico/refs/heads/main/Canais%20Unificado|brasil|BRASIL - Billy-KreK duplicada preservada (Github)
-br_pasiondelhincha_github|https://raw.githubusercontent.com/pasiondelhincha/toritotv/387c17775d48e8d16d23dceec2826eaaa9582b47/BRASIL|brasil|BRASIL - pasiondelhincha (Github)
-br_m3u_cl|https://www.m3u.cl/lista/BR.m3u|brasil|BRASIL - M3U.CL
-br_telechancho_github|https://telechancho.github.io/telechancho-iptv/telechancho-infinity.m3u|brasil|BRASIL - Telechancho (Github)
-ar_m3u_cl|https://www.m3u.cl/lista/AR.m3u|argentina|ARGENTINA - M3U.CL
-# Exemplo de fonte adicional:
-# minha_fonte_01|https://exemplo.com/minha_lista.m3u|custom|substituir por URL real
+# Brasil - bases principais e catálogos oficiais
+iptv-org-br|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/br.m3u|country/br/official|BRASIL - iptv-org canais abertos
+br|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/br.m3u|country/br/official|BRASIL - Canais Abertos
+br-pluto|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/br_pluto.m3u|country/br/fast|BRASIL - Pluto TV gratis
+br-samsung|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/br_samsung.m3u|country/br/fast|BRASIL - Samsung TV Plus gratis
+br-m3u-cl|https://www.m3u.cl/lista/BR.m3u|country/br/community|BRASIL - M3U.CL
+
+# Brasil - listas comunitarias preservadas
+br-rcrodrigues1301-github|https://raw.githubusercontent.com/Rcrodrigues1301/IPTV-Brasil-m3u/refs/heads/main/IPTV-teste-01.m3u|country/br/community|BRASIL - Rcrodrigues1301 GitHub
+br-iptv-com-github|https://raw.githubusercontent.com/iptv-com/iptv/refs/heads/main/lists/brazil.m3u|country/br/community|BRASIL - iptv-com GitHub
+br-plextv-koyeb|https://raw.githubusercontent.com/Eletrovision373iptv/plextv-koyeb/refs/heads/main/lista_brasil.m3u|country/br/community|BRASIL - Plextv Koyeb gratis
+br-billy-krek-unificado-github|https://raw.githubusercontent.com/Billy-KreK/iptv-publico/refs/heads/main/Canais%20Unificado|country/br/community|BRASIL - Billy-KreK GitHub
+br-billy-krek-unificado-duplicate-github|https://raw.githubusercontent.com/Billy-KreK/iptv-publico/refs/heads/main/Canais%20Unificado|country/br/community|BRASIL - Billy-KreK duplicada preservada
+br-tenorioabsgit-github|https://raw.githubusercontent.com/tenorioabsgit/IPTV/refs/heads/main/playlist.m3u|country/br/community|BRASIL - tenorioabsgit GitHub
+br-pandonet-mayores-github|https://github.com/Pandonet/supreme-tribb/raw/refs/heads/main/mayoresiptv.m3u|country/br/community|BRASIL - Pandonet mayoresiptv GitHub
+br-cinefilovadios-github|https://raw.githubusercontent.com/Pandonet/supreme-tribb/refs/heads/main/cinefilovadios.m3u|country/br/community|BRASIL - Cinefilovadios GitHub
+br-cinedos-github|https://github.com/Pandonet/supreme-tribb/raw/refs/heads/main/cinedos.m3u|country/br/community|BRASIL - Cinedos GitHub
+br-ratata326-github|https://raw.githubusercontent.com/Ratata326/ListaArabica.m3u/refs/heads/main/index.html|country/br/community|BRASIL - Ratata326 GitHub
+br-pandonet-brasil-github|https://raw.githubusercontent.com/Pandonet/supreme-tribb/refs/heads/main/brasil.m3u|country/br/community|BRASIL - Pandonet brasil GitHub
+br-brasiliptv-github|https://raw.githubusercontent.com/Pandonet/supreme-tribb/refs/heads/main/brasiliptv.m3u|country/br/community|BRASIL - Brasiliptv GitHub
+br-pasiondelhincha-github|https://raw.githubusercontent.com/pasiondelhincha/toritotv/387c17775d48e8d16d23dceec2826eaaa9582b47/BRASIL|country/br/community|BRASIL - pasiondelhincha GitHub
+br-telechancho-github|https://telechancho.github.io/telechancho-iptv/telechancho-infinity.m3u|country/br/community|BRASIL - Telechancho GitHub
+joaoguidugli-github|https://github.com/joaoguidugli/FTA-IPTV-Brasil/raw/refs/heads/master/playlist.m3u8|country/br/community|BRASIL - joaoguidugli GitHub
+
+# Brasil - Ramys preservado com nomes unicos para evitar sobrescrita no fetch
+br-ramys-canais-01-github|https://raw.githubusercontent.com/Ramys/Iptv-Brasil-2026/refs/heads/master/CanaisBR01.m3u8|country/br/ramys|BRASIL - Ramys CanaisBR01 GitHub
+br-ramys-canais-02-github|https://raw.githubusercontent.com/Ramys/Iptv-Brasil-2026/refs/heads/master/CanaisBR02.m3u8|country/br/ramys|BRASIL - Ramys CanaisBR02 GitHub
+br-ramys-canais-03-github|https://raw.githubusercontent.com/Ramys/Iptv-Brasil-2026/refs/heads/master/CanaisBR03.m3u8|country/br/ramys|BRASIL - Ramys CanaisBR03 GitHub
+br-ramys-canais-04-github|https://raw.githubusercontent.com/Ramys/Iptv-Brasil-2026/refs/heads/master/CanaisBR04.m3u8|country/br/ramys|BRASIL - Ramys CanaisBR04 GitHub
+br-ramys-canais-05-github|https://raw.githubusercontent.com/Ramys/Iptv-Brasil-2026/refs/heads/master/CanaisBR05.m3u8|country/br/ramys|BRASIL - Ramys CanaisBR05 GitHub
+br-ramys-canais-06-github|https://raw.githubusercontent.com/Ramys/Iptv-Brasil-2026/refs/heads/master/CanaisBR06.m3u8|country/br/ramys|BRASIL - Ramys CanaisBR06 GitHub
+br-ramys-mundial-01-github|https://raw.githubusercontent.com/Ramys/Iptv-Brasil-2026/refs/heads/master/Lista%20Mundial01.m3u8|global/ramys|BRASIL - Ramys Lista Mundial01 GitHub
+br-ramys-mundial-02-github|https://raw.githubusercontent.com/Ramys/Iptv-Brasil-2026/refs/heads/master/Lista%20Mundial02.m3u8|global/ramys|BRASIL - Ramys Lista Mundial02 GitHub
+br-ramys-index-github|https://raw.githubusercontent.com/Ramys/Iptv-Brasil-2026/refs/heads/master/.github/Listas.m3u8|country/br/ramys|BRASIL - Ramys indice de listas GitHub
+
+# America Latina
+iptv-org-ar|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/ar.m3u|country/ar/official|ARGENTINA - iptv-org canais abertos
+ar|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/ar.m3u|country/ar/official|ARGENTINA - Canais Abertos
+ar-m3u-cl|https://www.m3u.cl/lista/AR.m3u|country/ar/community|ARGENTINA - M3U.CL
+iptv-org-co|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/co.m3u|country/co/official|COLOMBIA - iptv-org canais abertos
+co|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/co.m3u|country/co/official|COLOMBIA - Canais Abertos
+
+# America do Norte
+iptv-org-us|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/us.m3u|country/us/official|USA - iptv-org
+us-pluto|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/us_pluto.m3u|country/us/fast|USA - Pluto TV
+
+# Europa lusofona e iberica
+iptv-org-pt|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/pt.m3u|country/pt/official|PORTUGAL - iptv-org canais abertos
+pt|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/pt.m3u|country/pt/official|PORTUGAL - Canais Abertos
+iptv-org-es|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/es.m3u|country/es/official|ESPANHA - iptv-org canais abertos
+es|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/es.m3u|country/es/official|ESPANHA - Canais Abertos

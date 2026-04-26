@@ -82,7 +82,14 @@
       </div>
 
       <div class="controls">
-        <input id="search" type="search" placeholder="Buscar por canal, grupo, host ou fonte">
+        <input id="search" type="search" placeholder="Buscar: globo, sport -xxx, source:br-pluto, group:noticias">
+        <div class="search-tools" aria-label="Atalhos de busca">
+          <button type="button" data-search="globo">Globo</button>
+          <button type="button" data-search="sport">Esportes</button>
+          <button type="button" data-search="notic">Noticias</button>
+          <button type="button" data-search="filme">Filmes</button>
+          <button type="button" data-search="infantil">Infantil</button>
+        </div>
         <select id="groupFilter"><option value="">Todos os grupos</option></select>
         <select id="sourceFilter"><option value="">Todas as fontes</option></select>
         <select id="sortFilter">
@@ -103,6 +110,11 @@
             <span>Backend</span>
             <strong id="backendBadge">offline</strong>
             <small id="backendHint">Aguardando /api/state</small>
+          </div>
+          <div class="ops-item">
+            <span>Kodi</span>
+            <strong id="kodiBadge">desconhecido</strong>
+            <small id="kodiHint">Aguardando diagnostico</small>
           </div>
           <div class="ops-item">
             <span>Perfil ativo</span>
@@ -142,6 +154,8 @@
           <button id="mpvBtn" class="primary" type="button" disabled>Play in mpv</button>
           <button id="playBtn" type="button">Try browser player</button>
           <button id="stopMpvBtn" type="button" disabled>Stop mpv</button>
+          <button id="kodiSetupBtn" type="button" disabled>Open in Kodi</button>
+          <button id="kodiInputstreamsBtn" type="button" disabled>Fix Kodi inputs</button>
           <a id="openBtn" href="#" target="_blank" rel="noreferrer">Open raw URL</a>
           <button id="copyBtn" type="button">Copy URL</button>
         </div>
@@ -160,6 +174,7 @@
           </div>
         </div>
         <div id="entryList" class="list"></div>
+        <button id="loadMoreBtn" class="load-more" type="button">Mostrar mais canais</button>
       </div>
     </section>
   </section>

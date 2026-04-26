@@ -101,6 +101,7 @@ EDITABLE_CONFIGS: tuple[tuple[str, Path, str], ...] = (
     ("discovery", CONFIG_DIR / "discovery_seeds.txt", "Seeds usados pelo discover/crawl controlado."),
     ("allowlist", CONFIG_DIR / "source_allowlist.txt", "Domínios/rotas permitidos para descoberta."),
     ("filters", CONFIG_DIR / "filters.txt", "Regex que removem lixo, placeholders e streams ruins."),
+    ("epgs", CONFIG_DIR / "epgs.txt", "Guias XMLTV/EPG usados no cabeçalho url-tvg das playlists."),
     ("profiles", CONFIG_DIR / "profiles.json", "Perfis temáticos gerados em playlists/current/profiles/."),
 )
 PRESET_ORDER = ("economico", "rapido", "balanceado", "agressivo", "laboratorio", "overnight")
@@ -1223,7 +1224,11 @@ class IptvGUI:
         if not self._snapshot_listbox:
             return
         result = subprocess.run(self._automation_cmd("dashboard-snapshots"), capture_output=True, text=True, check=False)
-        snapshots = json.loads(result.stdout) if result.returncode == 0 and result.stdout.strip() else []
+        try:
+            snapshots = json.loads(result.stdout) if result.returncode == 0 and result.stdout.strip() else []
+        except json.JSONDecodeError:
+            snapshots = []
+            self._log("Falha ao ler lista de snapshots do dashboard.", tag="warn")
         self._snapshot_listbox.delete(0, "end")
         for item in snapshots:
             label = item.get("label") or item.get("snapshot")
@@ -1259,7 +1264,11 @@ class IptvGUI:
         if result.returncode != 0:
             self._log((result.stderr or result.stdout or "falha ao comparar snapshots").strip(), tag="bad")
             return
-        payload = json.loads(result.stdout)
+        try:
+            payload = json.loads(result.stdout)
+        except json.JSONDecodeError:
+            self._log("Resposta inválida ao comparar snapshots do dashboard.", tag="bad")
+            return
         compare_path = payload.get("compare_path")
         self._set_snapshot_detail(json.dumps(payload, ensure_ascii=False, indent=2))
         if compare_path:
@@ -1428,7 +1437,12 @@ class IptvGUI:
             parent=self._settings_window,
         ):
             return
-        self.settings = merge_settings(clone_default_settings(), json.loads(gui_settings.read_text(encoding="utf-8")))
+        try:
+            bundle_settings = json.loads(gui_settings.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            messagebox.showerror("Bundle inválido", f"gui_settings.json inválido: {exc}", parent=self._settings_window)
+            return
+        self.settings = merge_settings(clone_default_settings(), bundle_settings)
         self._write_settings()
         for _key, path, _description in EDITABLE_CONFIGS:
             candidate = source / path.name

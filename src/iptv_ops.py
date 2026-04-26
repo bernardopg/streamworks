@@ -9,11 +9,13 @@ import json
 import os
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 import textwrap
 import time
 import webbrowser
+import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable
@@ -25,6 +27,17 @@ CONTROL_ROOM = SRC / "control_room_server.py"
 PIPELINE = SRC / "iptv_pipeline.py"
 KODI_USERDATA = Path.home() / ".kodi" / "userdata"
 KODI_ADDON_DATA = KODI_USERDATA / "addon_data" / "pvr.iptvsimple"
+KODI_ADDON_BACKUPS = Path.home() / ".kodi" / "addon-backups"
+KODI_IPTV_SIMPLE_ADDON_DIRS = (
+    Path.home() / ".kodi" / "addons" / "pvr.iptvsimple",
+    Path("/usr/lib/kodi/addons/pvr.iptvsimple"),
+    Path("/usr/share/kodi/addons/pvr.iptvsimple"),
+)
+KODI_REQUIRED_INPUTSTREAMS = (
+    "inputstream.ffmpegdirect",
+    "inputstream.adaptive",
+    "inputstream.rtmp",
+)
 DEFAULT_KODI_LIST = ROOT / "playlists" / "current" / "functional.m3u"
 CONTROL_ROOM_URL = "http://127.0.0.1:8472/"
 DASHBOARD_DIR = ROOT / "data" / "dashboard"
@@ -41,6 +54,7 @@ from iptv_pipeline import (  # noqa: E402
     build_stats,
     daily_refresh,
     fetch_sources,
+    load_epg_urls,
     merge_playlists,
     normalize_playlist,
     render_dashboard,
@@ -62,6 +76,15 @@ def as_text(value: object) -> str:
 
 def print_json(value: object) -> None:
     print(json.dumps(value, ensure_ascii=False, indent=2))
+
+
+def read_json_file(path: Path, default):
+    if not path.exists():
+        return default
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return default
 
 
 def pipeline_cmd(*args: str) -> list[str]:
@@ -145,10 +168,126 @@ def launch_player(url: str, player: str = "mpv", title: str = "Canal") -> None:
     )
 
 
-def setup_kodi_addon(list_path: Path | None = None) -> Path:
+def kodi_iptv_simple_installed() -> bool:
+    return any(path.exists() for path in KODI_IPTV_SIMPLE_ADDON_DIRS)
+
+
+def kodi_addon_dirs(addon_id: str) -> list[Path]:
+    return [
+        Path.home() / ".kodi" / "addons" / addon_id,
+        Path("/usr/lib/kodi/addons") / addon_id,
+        Path("/usr/share/kodi/addons") / addon_id,
+    ]
+
+
+def kodi_addon_installed(addon_id: str) -> bool:
+    return any(path.exists() for path in kodi_addon_dirs(addon_id))
+
+
+def enable_kodi_addon_db(addon_id: str) -> None:
+    db_path = KODI_USERDATA / "Database" / "Addons33.db"
+    if not db_path.exists():
+        return
+    with sqlite3.connect(db_path) as conn:
+        conn.execute(
+            """
+            insert into installed(addonID, enabled, installDate, lastUpdated, lastUsed, origin, disabledReason)
+            values(?, 1, datetime('now'), datetime('now'), '', '', 0)
+            on conflict(addonID) do update set
+              enabled = 1,
+              disabledReason = 0,
+              lastUpdated = datetime('now')
+            """,
+            (addon_id,),
+        )
+        conn.commit()
+
+
+def install_kodi_addon_from_build(addon_id: str, source_dir: Path) -> dict[str, str]:
+    source_dir = source_dir.expanduser().resolve()
+    if not (source_dir / "addon.xml").exists():
+        raise FileNotFoundError(f"addon.xml nao encontrado em {source_dir}")
+    if not any(source_dir.glob(f"{addon_id}.so*")):
+        raise FileNotFoundError(f"biblioteca {addon_id}.so nao encontrada em {source_dir}")
+
+    target_dir = Path.home() / ".kodi" / "addons" / addon_id
+    target_dir.parent.mkdir(parents=True, exist_ok=True)
+    backup = ""
+    if target_dir.exists():
+        KODI_ADDON_BACKUPS.mkdir(parents=True, exist_ok=True)
+        backup_path = KODI_ADDON_BACKUPS / f"{target_dir.name}.backup-{time.strftime('%Y%m%d-%H%M%S')}"
+        shutil.move(str(target_dir), str(backup_path))
+        backup = str(backup_path)
+    shutil.copytree(source_dir, target_dir)
+    enable_kodi_addon_db(addon_id)
+    return {
+        "addon": addon_id,
+        "installed": str(target_dir),
+        "source": str(source_dir),
+        "backup": backup,
+    }
+
+
+def install_kodi_inputstreams(
+    source_root: Path = Path("/home/bitter/git-clones/xbmc/addons-omega"),
+) -> dict[str, object]:
+    source_root = source_root.expanduser().resolve()
+    installed = [
+        install_kodi_addon_from_build(addon_id, source_root / addon_id)
+        for addon_id in KODI_REQUIRED_INPUTSTREAMS
+    ]
+    return {
+        "installed": installed,
+        "status": kodi_status(),
+    }
+
+
+def install_kodi_iptv_simple(
+    source_dir: Path = Path("/home/bitter/git-clones/xbmc/addons-omega/pvr.iptvsimple"),
+    list_path: Path | None = None,
+    epg_url: str | None = None,
+) -> dict[str, object]:
+    source_dir = source_dir.expanduser().resolve()
+    if not (source_dir / "addon.xml").exists():
+        raise FileNotFoundError(f"addon.xml nao encontrado em {source_dir}")
+    if not any(source_dir.glob("pvr.iptvsimple.so*")):
+        raise FileNotFoundError(f"biblioteca pvr.iptvsimple.so nao encontrada em {source_dir}")
+
+    target_dir = Path.home() / ".kodi" / "addons" / "pvr.iptvsimple"
+    target_dir.parent.mkdir(parents=True, exist_ok=True)
+    backup = ""
+    if target_dir.exists():
+        KODI_ADDON_BACKUPS.mkdir(parents=True, exist_ok=True)
+        backup_path = KODI_ADDON_BACKUPS / f"{target_dir.name}.backup-{time.strftime('%Y%m%d-%H%M%S')}"
+        shutil.move(str(target_dir), str(backup_path))
+        backup = str(backup_path)
+    shutil.copytree(source_dir, target_dir)
+
+    setup_kodi_addon(list_path, epg_url)
+    enable_kodi_addon_db("pvr.iptvsimple")
+
+    return {
+        "installed": str(target_dir),
+        "source": str(source_dir),
+        "backup": backup,
+        "settings": str(KODI_ADDON_DATA / "settings.xml"),
+        "status": kodi_status(),
+    }
+
+
+def setup_kodi_addon(list_path: Path | None = None, epg_url: str | None = None) -> Path:
     playlist = (list_path or DEFAULT_KODI_LIST).expanduser().resolve()
     if not playlist.exists():
         raise FileNotFoundError(f"Playlist nao encontrada: {playlist}")
+
+    configured_epg = epg_url or next(iter(load_epg_urls()), "")
+    epg_is_remote = configured_epg.startswith(("http://", "https://"))
+    epg_path_type = "1" if epg_is_remote else "0"
+    epg_path = "" if epg_is_remote else configured_epg
+    epg_remote_url = configured_epg if epg_is_remote else ""
+    playlist_attr = html.escape(str(playlist), quote=True)
+    epg_path_attr = html.escape(epg_path, quote=True)
+    epg_remote_url_attr = html.escape(epg_remote_url, quote=True)
 
     KODI_ADDON_DATA.mkdir(parents=True, exist_ok=True)
     KODI_USERDATA.mkdir(parents=True, exist_ok=True)
@@ -157,10 +296,12 @@ def setup_kodi_addon(list_path: Path | None = None) -> Path:
         textwrap.dedent(
             f"""\
             <settings>
-              <setting id="m3uPathType" value="1" />
-              <setting id="m3uPath" value="{playlist}" />
-              <setting id="epgPathType" value="0" />
-              <setting id="epgPath" value="" />
+              <setting id="m3uPathType" value="0" />
+              <setting id="m3uPath" value="{playlist_attr}" />
+              <setting id="m3uUrl" value="" />
+              <setting id="epgPathType" value="{epg_path_type}" />
+              <setting id="epgPath" value="{epg_path_attr}" />
+              <setting id="epgUrl" value="{epg_remote_url_attr}" />
               <setting id="logoPathType" value="0" />
               <setting id="logoPath" value="" />
               <setting id="startGroupChannelNumberFromOne" value="true" />
@@ -172,6 +313,35 @@ def setup_kodi_addon(list_path: Path | None = None) -> Path:
         + "\n",
         encoding="utf-8",
     )
+
+    instance_settings = KODI_ADDON_DATA / "instance-settings-1.xml"
+    if instance_settings.exists():
+        tree = ET.parse(instance_settings)
+        root = tree.getroot()
+    else:
+        root = ET.Element("settings", {"version": "2"})
+        tree = ET.ElementTree(root)
+
+    def set_instance_value(setting_id: str, value: str) -> None:
+        node = root.find(f"./setting[@id='{setting_id}']")
+        if node is None:
+            node = ET.SubElement(root, "setting", {"id": setting_id})
+        node.attrib.pop("default", None)
+        node.text = value
+
+    set_instance_value("kodi_addon_instance_name", "IPTV")
+    set_instance_value("kodi_addon_instance_enabled", "true")
+    set_instance_value("m3uPathType", "0")
+    set_instance_value("m3uPath", str(playlist))
+    set_instance_value("m3uUrl", "")
+    set_instance_value("epgPathType", epg_path_type)
+    set_instance_value("epgPath", epg_path)
+    set_instance_value("epgUrl", epg_remote_url)
+    set_instance_value("logoPathType", "0")
+    set_instance_value("logoPath", "")
+    set_instance_value("useFFmpegReconnect", "true")
+    ET.indent(tree, space="    ")
+    tree.write(instance_settings, encoding="utf-8", xml_declaration=False)
 
     (KODI_USERDATA / "sources.xml").write_text(
         textwrap.dedent(
@@ -197,8 +367,8 @@ def setup_kodi_addon(list_path: Path | None = None) -> Path:
     return playlist
 
 
-def launch_kodi(list_path: Path | None = None) -> dict[str, str]:
-    playlist = setup_kodi_addon(list_path)
+def launch_kodi(list_path: Path | None = None, epg_url: str | None = None) -> dict[str, str]:
+    playlist = setup_kodi_addon(list_path, epg_url)
     kodi = which("kodi")
     if kodi:
         subprocess.Popen(
@@ -211,6 +381,26 @@ def launch_kodi(list_path: Path | None = None) -> dict[str, str]:
     return {
         "playlist": str(playlist),
         "kodi": "started" if kodi else "not-found",
+        "pvr_iptvsimple": "installed" if kodi_iptv_simple_installed() else "missing",
+        "settings": str(KODI_ADDON_DATA / "settings.xml"),
+    }
+
+
+def kodi_status() -> dict[str, object]:
+    missing_inputstreams = [
+        addon_id
+        for addon_id in KODI_REQUIRED_INPUTSTREAMS
+        if not kodi_addon_installed(addon_id)
+    ]
+    return {
+        "kodi_binary": which("kodi") or "",
+        "pvr_iptvsimple": "installed" if kodi_iptv_simple_installed() else "missing",
+        "checked_addon_dirs": [str(path) for path in KODI_IPTV_SIMPLE_ADDON_DIRS],
+        "missing_inputstreams": missing_inputstreams,
+        "settings_file": str(KODI_ADDON_DATA / "settings.xml"),
+        "settings_exists": (KODI_ADDON_DATA / "settings.xml").exists(),
+        "default_playlist": str(DEFAULT_KODI_LIST),
+        "default_playlist_exists": DEFAULT_KODI_LIST.exists(),
     }
 
 
@@ -444,7 +634,7 @@ def create_dashboard_snapshot(label: str = "") -> dict[str, object]:
             shutil.copy2(src, snap_dir / name)
             copied.append(name)
 
-    stats = json.loads((DASHBOARD_DIR / "latest.json").read_text(encoding="utf-8")) if (DASHBOARD_DIR / "latest.json").exists() else build_stats()
+    stats = read_json_file(DASHBOARD_DIR / "latest.json", build_stats())
     metadata = {
         "snapshot": snap_name,
         "label": label.strip(),
@@ -462,7 +652,7 @@ def list_dashboard_snapshots() -> list[dict[str, object]]:
     snapshots = []
     for snap_dir in sorted([p for p in DASHBOARD_SNAPSHOTS_DIR.iterdir() if p.is_dir()], reverse=True):
         metadata_path = snap_dir / "metadata.json"
-        metadata = json.loads(metadata_path.read_text(encoding="utf-8")) if metadata_path.exists() else {"snapshot": snap_dir.name, "created_at": snap_dir.name}
+        metadata = read_json_file(metadata_path, {"snapshot": snap_dir.name, "created_at": snap_dir.name})
         metadata["path"] = str(snap_dir)
         snapshots.append(metadata)
     return snapshots
@@ -481,10 +671,10 @@ def compare_dashboard_snapshots(left: str | None = None, right: str | None = Non
 
     left_dir = Path(str(left_meta["path"]))
     right_dir = Path(str(right_meta["path"]))
-    left_json = (left_dir / "latest.json").read_text(encoding="utf-8") if (left_dir / "latest.json").exists() else "{}"
-    right_json = (right_dir / "latest.json").read_text(encoding="utf-8") if (right_dir / "latest.json").exists() else "{}"
-    left_stats = json.loads(left_json)
-    right_stats = json.loads(right_json)
+    left_stats = read_json_file(left_dir / "latest.json", {})
+    right_stats = read_json_file(right_dir / "latest.json", {})
+    left_json = json.dumps(left_stats, ensure_ascii=False, indent=2)
+    right_json = json.dumps(right_stats, ensure_ascii=False, indent=2)
     left_metrics = left_stats.get("metrics", {})
     right_metrics = right_stats.get("metrics", {})
 
@@ -673,11 +863,50 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("kodi-addon", help="configura o addon Kodi para a playlist atual")
     p.add_argument("--list", dest="list_path", default=str(DEFAULT_KODI_LIST))
-    p.set_defaults(func=lambda args: setup_kodi_addon(Path(args.list_path).expanduser()))
+    p.add_argument("--epg", dest="epg_url", default="")
+    p.set_defaults(
+        func=lambda args: setup_kodi_addon(
+            Path(args.list_path).expanduser(), args.epg_url or None
+        )
+    )
+
+    p = sub.add_parser("kodi-install-addon", help="instala pvr.iptvsimple compilado no perfil local do Kodi")
+    p.add_argument(
+        "--source",
+        default="/home/bitter/git-clones/xbmc/addons-omega/pvr.iptvsimple",
+        help="diretorio compilado contendo addon.xml e pvr.iptvsimple.so",
+    )
+    p.add_argument("--list", dest="list_path", default=str(DEFAULT_KODI_LIST))
+    p.add_argument("--epg", dest="epg_url", default="")
+    p.set_defaults(
+        func=lambda args: install_kodi_iptv_simple(
+            Path(args.source),
+            Path(args.list_path).expanduser(),
+            args.epg_url or None,
+        )
+    )
+
+    p = sub.add_parser("kodi-install-inputstreams", help="instala dependencias inputstream compiladas no perfil local do Kodi")
+    p.add_argument(
+        "--source-root",
+        default="/home/bitter/git-clones/xbmc/addons-omega",
+        help="diretorio contendo inputstream.ffmpegdirect, inputstream.adaptive e inputstream.rtmp",
+    )
+    p.set_defaults(
+        func=lambda args: install_kodi_inputstreams(Path(args.source_root))
+    )
 
     p = sub.add_parser("kodi-setup", help="configura o Kodi e tenta iniciá-lo")
     p.add_argument("--list", dest="list_path", default=str(DEFAULT_KODI_LIST))
-    p.set_defaults(func=lambda args: launch_kodi(Path(args.list_path).expanduser()))
+    p.add_argument("--epg", dest="epg_url", default="")
+    p.set_defaults(
+        func=lambda args: launch_kodi(
+            Path(args.list_path).expanduser(), args.epg_url or None
+        )
+    )
+
+    p = sub.add_parser("kodi-status", help="diagnostica instalacao/configuracao do Kodi IPTV Simple")
+    p.set_defaults(func=lambda args: kodi_status())
 
     p = sub.add_parser("control-room", help="inicia o servidor local do control room")
     p.add_argument("--host", default="127.0.0.1")
