@@ -49,6 +49,7 @@ if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
 from iptv_pipeline import (  # noqa: E402
+    ValidationCache,
     archive_outputs,
     build_profiles,
     build_stats,
@@ -977,6 +978,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--workers", type=int, default=6)
     p.add_argument("--limit", type=int, default=0)
     p.add_argument("--progress-every", type=int, default=50)
+    p.add_argument("--no-cache", action="store_true", help="ignora e descarta o cache de validacao")
     p.set_defaults(
         func=lambda args: validate_playlist(
             Path(args.input).expanduser() if args.input else None,
@@ -984,8 +986,15 @@ def build_parser() -> argparse.ArgumentParser:
             args.workers,
             args.limit,
             args.progress_every,
+            use_cache=not args.no_cache,
         )
     )
+
+    p = sub.add_parser("cache-stats", help="mostra estatísticas do cache de validacao")
+    p.set_defaults(func=lambda args: print_json(ValidationCache().stats()))
+
+    p = sub.add_parser("cache-purge", help="remove entradas expiradas do cache de validacao")
+    p.set_defaults(func=lambda args: print_json({"removed": ValidationCache().purge_expired()}))
 
     p = sub.add_parser("profiles", help="gera playlists personalizadas")
     p.set_defaults(func=lambda args: build_profiles())

@@ -29,7 +29,7 @@ Roadmap estruturado por prioridade (P0 → P4) e dificuldade. Os itens são orga
 
 ### Features Críticas
 
-#### [P0-FEAT-001] Suporte a autenticação de fontes (Basic Auth, Bearer tokens)
+#### ~~[P0-FEAT-001] Suporte a autenticação de fontes (Basic Auth, Bearer tokens)~~ ✅ IMPLEMENTADO
 - **Descrição:** Alguns feeds M3U exigem autenticação. Pipeline ignora completamente Basic Auth ou Bearer tokens em URLs.
 - **Dificuldade:** Média
 - **Exemplos:** Fontes privadas com `http://user:pass@host/playlist.m3u`
@@ -74,13 +74,13 @@ Roadmap estruturado por prioridade (P0 → P4) e dificuldade. Os itens são orga
 
 ### Features Essenciais
 
-#### [P1-FEAT-002] Caching de validações por stream
+#### ~~[P1-FEAT-002] Caching de validações por stream~~ ✅ IMPLEMENTADO
 - **Descrição:** Validação re-testa streams já testados 10 vezes. Com 10k streams, é desperdício. Implementar cache TTL (24h por padrão).
 - **Dificuldade:** Média
 - **Solução:** Cache em SQLite com (url, timestamp, status, latency). `validate_playlist()` consulta cache primeiro, só testa se TTL expirou.
 - **Benefício:** 50-70% mais rápido em runs subsequentes
 
-#### [P1-FEAT-003] Rate limiting inteligente durante fetch/validate
+#### ~~[P1-FEAT-003] Rate limiting inteligente durante fetch/validate~~ ✅ IMPLEMENTADO
 - **Descrição:** Alguns servidores dropp conexões se recebem muitos requests em paralelo. Implementar backoff exponencial e per-host concurrency limits.
 - **Dificuldade:** Difícil
 - **Solução:** Rastrear per-host `requests_in_flight`, respeitarminWaitBetweenRequests por host, rejeitar se 429 (Too Many Requests)

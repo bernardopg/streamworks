@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures as cf
+import contextlib
 import csv
 import base64
 import html
@@ -10,8 +11,11 @@ import json
 import os
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
+import threading
+import time
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -46,6 +50,14 @@ DEFAULT_FETCH_WORKERS = int(os.environ.get("IPTV_FETCH_WORKERS", "32"))
 DEFAULT_FETCH_RETRIES = int(os.environ.get("IPTV_FETCH_RETRIES", "1"))
 DEFAULT_FETCH_LIMIT = int(os.environ.get("IPTV_FETCH_LIMIT", "0"))
 
+# Feature: validation cache (IPTV_CACHE_TTL=0 desativa)
+VALIDATION_CACHE_PATH = DATA_DIR / "validation_cache.db"
+DEFAULT_CACHE_TTL = int(os.environ.get("IPTV_CACHE_TTL", "86400"))
+
+# Feature: per-host rate limiting
+DEFAULT_HOST_CONCURRENCY = int(os.environ.get("IPTV_HOST_CONCURRENCY", "4"))
+DEFAULT_HOST_DELAY_MS = int(os.environ.get("IPTV_HOST_DELAY_MS", "0"))
+
 URL_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*://")
 DISCOVERY_RE = re.compile(
     r"https?://[^\s\"'<>]+?(?:\.m3u8?|\.m3u|\.pls)(?:\?[^\s\"'<>]*)?", re.I
@@ -61,6 +73,150 @@ BLOCK_PATTERNS = [
     re.compile(r"sample\s*stream", re.I),
     re.compile(r"test\s*stream", re.I),
 ]
+
+_CREDENTIALS_RE = re.compile(r"^(https?://)([^@/:]+:[^@/]+)@(.+)$")
+
+
+# ──────────────────────────────────────────────────────────── Feature: Auth ──
+
+def extract_auth(url: str) -> tuple[str, str | None]:
+    """Extrai credenciais de URL (user:pass@host) ou lê Bearer de env.
+
+    Retorna (url_sem_credenciais, valor_do_header_Authorization).
+    A senha nunca aparece em logs — use a url retornada para logar.
+    Env: IPTV_BEARER_<HOST_EM_MAIUSCULAS_COM_UNDERSCORE> para Bearer tokens.
+    """
+    m = _CREDENTIALS_RE.match(url)
+    if m:
+        scheme, credentials, rest = m.groups()
+        token = base64.b64encode(credentials.encode()).decode()
+        return f"{scheme}{rest}", f"Basic {token}"
+    host_key = (urlparse(url).hostname or "").upper().replace(".", "_").replace("-", "_")
+    bearer = os.environ.get(f"IPTV_BEARER_{host_key}")
+    if bearer:
+        return url, f"Bearer {bearer}"
+    return url, None
+
+
+# ─────────────────────────────────────────────── Feature: Validation Cache ──
+
+class ValidationCache:
+    """Cache SQLite thread-safe para resultados de validação de streams."""
+
+    def __init__(
+        self,
+        path: Path = VALIDATION_CACHE_PATH,
+        ttl: int = DEFAULT_CACHE_TTL,
+    ) -> None:
+        self._path = path
+        self._ttl = ttl
+        self._lock = threading.Lock()
+        if ttl > 0:
+            self._init_db()
+
+    def _connect(self) -> sqlite3.Connection:
+        conn = sqlite3.connect(str(self._path), check_same_thread=False)
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA synchronous=NORMAL")
+        return conn
+
+    def _init_db(self) -> None:
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        with self._lock, self._connect() as conn:
+            conn.execute(
+                """CREATE TABLE IF NOT EXISTS stream_cache (
+                    url       TEXT PRIMARY KEY,
+                    ok        INTEGER NOT NULL,
+                    detail    TEXT NOT NULL,
+                    checked_at REAL NOT NULL
+                )"""
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_checked_at ON stream_cache(checked_at)"
+            )
+
+    def get(self, url: str) -> tuple[bool, str] | None:
+        if self._ttl <= 0:
+            return None
+        with self._lock, self._connect() as conn:
+            row = conn.execute(
+                "SELECT ok, detail, checked_at FROM stream_cache WHERE url = ?", (url,)
+            ).fetchone()
+        if not row:
+            return None
+        ok, detail, checked_at = row
+        if time.time() - checked_at > self._ttl:
+            return None
+        return bool(ok), detail
+
+    def set(self, url: str, ok: bool, detail: str) -> None:
+        if self._ttl <= 0:
+            return
+        with self._lock, self._connect() as conn:
+            conn.execute(
+                "INSERT OR REPLACE INTO stream_cache (url, ok, detail, checked_at) "
+                "VALUES (?, ?, ?, ?)",
+                (url, int(ok), detail, time.time()),
+            )
+
+    def purge_expired(self) -> int:
+        if self._ttl <= 0:
+            return 0
+        cutoff = time.time() - self._ttl
+        with self._lock, self._connect() as conn:
+            cur = conn.execute(
+                "DELETE FROM stream_cache WHERE checked_at < ?", (cutoff,)
+            )
+            return cur.rowcount
+
+    def stats(self) -> dict[str, int]:
+        if self._ttl <= 0:
+            return {"total": 0, "valid": 0, "invalid": 0}
+        with self._lock, self._connect() as conn:
+            total = conn.execute("SELECT COUNT(*) FROM stream_cache").fetchone()[0]
+            valid = conn.execute(
+                "SELECT COUNT(*) FROM stream_cache WHERE ok = 1"
+            ).fetchone()[0]
+        return {"total": total, "valid": valid, "invalid": total - valid}
+
+
+# ──────────────────────────────────────────────── Feature: Host Rate Limiter ──
+
+class HostRateLimiter:
+    """Limita concorrência e frequência de requests por hostname."""
+
+    def __init__(
+        self,
+        max_per_host: int = DEFAULT_HOST_CONCURRENCY,
+        delay_ms: int = DEFAULT_HOST_DELAY_MS,
+    ) -> None:
+        self._max = max(1, max_per_host)
+        self._delay = delay_ms / 1000.0
+        self._sems: dict[str, threading.Semaphore] = {}
+        self._last: dict[str, float] = {}
+        self._lock = threading.Lock()
+
+    def _semaphore(self, host: str) -> threading.Semaphore:
+        with self._lock:
+            if host not in self._sems:
+                self._sems[host] = threading.Semaphore(self._max)
+            return self._sems[host]
+
+    @contextlib.contextmanager
+    def borrow(self, url: str):
+        host = urlparse(url).hostname or url
+        sem = self._semaphore(host)
+        sem.acquire()
+        try:
+            if self._delay > 0:
+                with self._lock:
+                    wait = self._delay - (time.monotonic() - self._last.get(host, 0.0))
+                    if wait > 0:
+                        time.sleep(wait)
+                    self._last[host] = time.monotonic()
+            yield
+        finally:
+            sem.release()
 
 
 def now_iso() -> str:
@@ -253,34 +409,37 @@ def load_all_fetch_specs() -> list[SourceSpec]:
 
 
 def http_text(url: str, timeout: int = 45) -> str:
+    clean_url, auth = extract_auth(url)
     curl = shutil.which("curl")
     if curl:
-        proc = subprocess.run(
-            [
-                curl,
-                "-fsSL",
-                "--compressed",
-                "--retry",
-                "3",
-                "--retry-all-errors",
-                "--connect-timeout",
-                "15",
-                "--max-time",
-                str(timeout),
-                "-A",
-                USER_AGENT,
-                url,
-            ],
-            capture_output=True,
-            text=True,
-        )
+        cmd = [
+            curl,
+            "-fsSL",
+            "--compressed",
+            "--retry",
+            "3",
+            "--retry-all-errors",
+            "--connect-timeout",
+            "15",
+            "--max-time",
+            str(timeout),
+            "-A",
+            USER_AGENT,
+        ]
+        if auth:
+            cmd += ["-H", f"Authorization: {auth}"]
+        cmd.append(clean_url)
+        proc = subprocess.run(cmd, capture_output=True, text=True)
         if proc.returncode == 0:
             return proc.stdout
         raise RuntimeError(
-            (proc.stderr or proc.stdout or f"curl failed for {url}").strip()
+            (proc.stderr or proc.stdout or f"curl failed for {clean_url}").strip()
         )
 
-    req = Request(url, headers={"User-Agent": USER_AGENT})
+    headers = {"User-Agent": USER_AGENT}
+    if auth:
+        headers["Authorization"] = auth
+    req = Request(clean_url, headers=headers)
     with urlopen(req, timeout=timeout) as resp:
         raw = resp.read()
         charset = resp.headers.get_content_charset()
@@ -304,33 +463,29 @@ def download_file(
     retries: int = DEFAULT_FETCH_RETRIES,
 ) -> tuple[bool, str, int]:
     ensure_parent(target)
+    clean_url, auth = extract_auth(url)
     curl = shutil.which("curl")
     if curl:
         connect_timeout = max(5, min(20, timeout // 2 or 5))
-        proc = subprocess.run(
-            [
-                curl,
-                "-L",
-                "-sS",
-                "--compressed",
-                "--retry",
-                str(max(0, retries)),
-                "--retry-all-errors",
-                "--connect-timeout",
-                str(connect_timeout),
-                "--max-time",
-                str(timeout),
-                "-A",
-                USER_AGENT,
-                url,
-                "-o",
-                str(target),
-                "-w",
-                "%{http_code}\t%{size_download}\t%{content_type}",
-            ],
-            capture_output=True,
-            text=True,
-        )
+        cmd = [
+            curl,
+            "-L",
+            "-sS",
+            "--compressed",
+            "--retry",
+            str(max(0, retries)),
+            "--retry-all-errors",
+            "--connect-timeout",
+            str(connect_timeout),
+            "--max-time",
+            str(timeout),
+            "-A",
+            USER_AGENT,
+        ]
+        if auth:
+            cmd += ["-H", f"Authorization: {auth}"]
+        cmd += [clean_url, "-o", str(target), "-w", "%{http_code}\t%{size_download}\t%{content_type}"]
+        proc = subprocess.run(cmd, capture_output=True, text=True)
         if proc.returncode == 0:
             http_code, size_download, content_type = (
                 proc.stdout.strip().split("\t") + ["", "", ""]
@@ -343,7 +498,10 @@ def download_file(
         target.unlink(missing_ok=True)
         return False, (proc.stderr or proc.stdout or "curl failed").strip(), 0
 
-    req = Request(url, headers={"User-Agent": USER_AGENT})
+    headers = {"User-Agent": USER_AGENT}
+    if auth:
+        headers["Authorization"] = auth
+    req = Request(clean_url, headers=headers)
     try:
         with urlopen(req, timeout=timeout) as resp:
             data = resp.read()
@@ -674,9 +832,18 @@ def discover_sources(max_links: int = 500) -> dict:
     }
 
 
-def fetch_one_source(spec: SourceSpec, out_dir: Path, timeout: int) -> dict[str, object]:
+def fetch_one_source(
+    spec: SourceSpec,
+    out_dir: Path,
+    timeout: int,
+    limiter: HostRateLimiter | None = None,
+) -> dict[str, object]:
     target = out_dir / slugify(spec.group) / f"{slugify(spec.name)}.m3u"
-    ok, detail, size = download_file(spec.url, target, timeout=timeout)
+    if limiter:
+        with limiter.borrow(spec.url):
+            ok, detail, size = download_file(spec.url, target, timeout=timeout)
+    else:
+        ok, detail, size = download_file(spec.url, target, timeout=timeout)
     entry: dict[str, object] = {
         "name": spec.name,
         "group": spec.group,
@@ -715,14 +882,16 @@ def fetch_sources(
     fail_seen = 0
     total = len(specs)
 
+    limiter = HostRateLimiter()
     print(
-        f"[fetch] total={total} workers={workers} timeout={timeout}",
+        f"[fetch] total={total} workers={workers} timeout={timeout} "
+        f"host_concurrency={DEFAULT_HOST_CONCURRENCY}",
         file=sys.stderr,
         flush=True,
     )
     with cf.ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
         future_map = {
-            pool.submit(fetch_one_source, spec, out_dir, timeout): (idx, spec)
+            pool.submit(fetch_one_source, spec, out_dir, timeout, limiter): (idx, spec)
             for idx, spec in enumerate(specs)
         }
         for checked, fut in enumerate(cf.as_completed(future_map), 1):
@@ -929,61 +1098,77 @@ def normalize_playlist(input_file: Path | None = None) -> dict:
     return report
 
 
-def validate_stream(url: str, timeout: int, user_agent: str) -> tuple[bool, str]:
-    ffmpeg = shutil.which("ffmpeg")
-    if ffmpeg:
-        try:
-            proc = subprocess.run(
-                [
-                    ffmpeg,
-                    "-hide_banner",
-                    "-loglevel",
-                    "error",
-                    "-user_agent",
-                    user_agent,
-                    "-i",
-                    url,
-                    "-t",
-                    "2",
-                    "-f",
-                    "null",
-                    "-",
-                ],
-                capture_output=True,
-                text=True,
-                timeout=timeout,
-            )
-            detail = (proc.stderr or proc.stdout or "ok").strip().replace("\n", " | ")
-            return proc.returncode == 0, detail[:500]
-        except subprocess.TimeoutExpired:
-            return False, "timeout"
+def validate_stream(
+    url: str,
+    timeout: int,
+    user_agent: str,
+    *,
+    auth: str | None = None,
+    limiter: HostRateLimiter | None = None,
+) -> tuple[bool, str]:
+    clean_url, url_auth = extract_auth(url)
+    effective_auth = auth or url_auth
 
-    curl = shutil.which("curl")
-    if curl:
-        try:
-            proc = subprocess.run(
-                [
-                    curl,
-                    "-L",
-                    "-sS",
-                    "--max-time",
-                    str(timeout),
-                    "-A",
-                    user_agent,
-                    "-o",
-                    "/dev/null",
-                    "-w",
-                    "%{http_code}",
-                    url,
-                ],
-                capture_output=True,
-                text=True,
-                timeout=timeout + 3,
-            )
-            code = (proc.stdout or "").strip()
-            return code.startswith("2") or code.startswith("3"), f"http={code or '000'}"
-        except subprocess.TimeoutExpired:
-            return False, "timeout"
+    ctx = limiter.borrow(clean_url) if limiter else contextlib.nullcontext()
+    with ctx:
+        ffmpeg = shutil.which("ffmpeg")
+        if ffmpeg:
+            # ffmpeg não suporta Authorization header diretamente; usa -headers
+            headers_opt = []
+            if effective_auth:
+                headers_opt = ["-headers", f"Authorization: {effective_auth}\r\n"]
+            try:
+                proc = subprocess.run(
+                    [
+                        ffmpeg,
+                        "-hide_banner",
+                        "-loglevel",
+                        "error",
+                        "-user_agent",
+                        user_agent,
+                        *headers_opt,
+                        "-i",
+                        clean_url,
+                        "-t",
+                        "2",
+                        "-f",
+                        "null",
+                        "-",
+                    ],
+                    capture_output=True,
+                    text=True,
+                    timeout=timeout,
+                )
+                detail = (proc.stderr or proc.stdout or "ok").strip().replace("\n", " | ")
+                return proc.returncode == 0, detail[:500]
+            except subprocess.TimeoutExpired:
+                return False, "timeout"
+
+        curl = shutil.which("curl")
+        if curl:
+            cmd = [
+                curl,
+                "-L",
+                "-sS",
+                "--max-time",
+                str(timeout),
+                "-A",
+                user_agent,
+            ]
+            if effective_auth:
+                cmd += ["-H", f"Authorization: {effective_auth}"]
+            cmd += ["-o", "/dev/null", "-w", "%{http_code}", clean_url]
+            try:
+                proc = subprocess.run(
+                    cmd,
+                    capture_output=True,
+                    text=True,
+                    timeout=timeout + 3,
+                )
+                code = (proc.stdout or "").strip()
+                return code.startswith("2") or code.startswith("3"), f"http={code or '000'}"
+            except subprocess.TimeoutExpired:
+                return False, "timeout"
 
     return False, "ffmpeg/curl indisponiveis"
 
@@ -994,6 +1179,7 @@ def validate_playlist(
     workers: int = DEFAULT_WORKERS,
     limit: int = DEFAULT_VALIDATION_LIMIT,
     progress_every: int = 50,
+    use_cache: bool = True,
 ) -> dict:
     today = today_str()
     input_file = input_file or (CURRENT_DIR / "normalized.m3u")
@@ -1011,27 +1197,60 @@ def validate_playlist(
     if limit > 0:
         entries = entries[:limit]
 
+    cache = ValidationCache() if use_cache else ValidationCache(ttl=0)
+    limiter = HostRateLimiter()
+
+    # Separar entradas com resultado em cache das que precisam ser testadas
     results: list[tuple[Entry, bool, str]] = []
-    valid_seen = 0
+    to_test: list[Entry] = []
+    cache_hits = 0
+    for entry in entries:
+        cached = cache.get(entry.url)
+        if cached is not None:
+            ok, detail = cached
+            results.append((entry, ok, f"[cache] {detail}"))
+            cache_hits += 1
+        else:
+            to_test.append(entry)
+
+    valid_seen = sum(1 for _, ok, _ in results if ok)
     total_entries = len(entries)
+    checked_so_far = cache_hits
+
+    if cache_hits:
+        print(
+            f"[validate] cache: {cache_hits}/{total_entries} entradas resolvidas",
+            file=sys.stderr,
+            flush=True,
+        )
+
     with cf.ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
         future_map = {
-            pool.submit(validate_stream, entry.url, timeout, USER_AGENT): entry
-            for entry in entries
+            pool.submit(
+                validate_stream, entry.url, timeout, USER_AGENT, limiter=limiter
+            ): entry
+            for entry in to_test
         }
-        for checked, fut in enumerate(cf.as_completed(future_map), 1):
+        for fut in cf.as_completed(future_map):
             entry = future_map[fut]
             try:
                 ok, detail = fut.result()
             except Exception as exc:
                 ok, detail = False, f"exception: {exc}"
+            cache.set(entry.url, ok, detail)
             if ok:
                 valid_seen += 1
             results.append((entry, ok, detail))
-            if progress_every > 0 and (checked == 1 or checked % progress_every == 0 or checked == total_entries):
-                pct = round((checked / max(1, total_entries)) * 100, 2)
+            checked_so_far += 1
+            if progress_every > 0 and (
+                checked_so_far == 1
+                or checked_so_far % progress_every == 0
+                or checked_so_far == total_entries
+            ):
+                pct = round((checked_so_far / max(1, total_entries)) * 100, 2)
                 print(
-                    f"[validate] {checked}/{total_entries} ({pct}%) valid={valid_seen} invalid={checked - valid_seen}",
+                    f"[validate] {checked_so_far}/{total_entries} ({pct}%) "
+                    f"valid={valid_seen} invalid={checked_so_far - valid_seen}",
                     file=sys.stderr,
                     flush=True,
                 )
@@ -1121,6 +1340,8 @@ def validate_playlist(
         "total_checked": len(results),
         "valid": len(valid),
         "invalid": len(invalid),
+        "cache_hits": cache_hits,
+        "cache_ttl": DEFAULT_CACHE_TTL,
         "timeout": timeout,
         "workers": workers,
         "source_ranking": ranking_rows,
