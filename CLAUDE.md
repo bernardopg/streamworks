@@ -11,7 +11,7 @@ Core flow:
 2. Fetch declared sources
 3. Consolidate into a master library
 4. Normalize and filter invalid entries
-5. Validate streams via HTTP HEAD/GET
+5. Validate streams via ffmpeg/curl with SQLite cache (TTL 24h) and per-host rate limiting
 6. Generate thematic profiles
 7. Publish local dashboard and archive daily results
 
@@ -64,6 +64,15 @@ Many commands accept:
 - `--limit N` — process only N items (0 = no limit, default: 0)
 - `--progress-every N` — log progress every N items
 - `--input <path>` — input playlist file (for validate, normalize, etc.)
+- `--no-cache` — (validate only) skip and discard the SQLite validation cache
+
+### Cache and rate limiting commands
+
+```bash
+./iptv cache-stats          # show cache hit counts from data/validation_cache.db
+./iptv cache-purge          # remove expired entries from the cache
+./iptv validate --no-cache  # force re-test of all streams
+```
 
 Example:
 ```bash
@@ -73,14 +82,19 @@ Example:
 
 ### Environment Variables
 
-These control behavior:
-- `IPTV_USER_AGENT` — HTTP User-Agent for downloads
-- `IPTV_TIMEOUT` — default validation timeout (seconds)
-- `IPTV_WORKERS` — default worker thread count
-- `IPTV_FETCH_TIMEOUT` — fetch operation timeout
-- `IPTV_FETCH_WORKERS` — fetch concurrency
-- `IPTV_FETCH_RETRIES` — retry count for fetch failures
-- `VALIDATION_LIMIT` — items to validate (0 = all)
+| Variable | Default | Scope |
+|----------|---------|-------|
+| `IPTV_USER_AGENT` | Chrome 124 UA | fetch + validate |
+| `IPTV_TIMEOUT` | `20` | validation timeout (seconds) |
+| `IPTV_WORKERS` | `32` | validation thread count |
+| `IPTV_FETCH_TIMEOUT` | `45` | fetch timeout (seconds) |
+| `IPTV_FETCH_WORKERS` | `32` | fetch thread count |
+| `IPTV_FETCH_RETRIES` | `1` | fetch retry count |
+| `VALIDATION_LIMIT` | `0` | items to validate (0 = all) |
+| `IPTV_CACHE_TTL` | `86400` | validation cache TTL in seconds (0 = disabled) |
+| `IPTV_HOST_CONCURRENCY` | `4` | max simultaneous connections per hostname |
+| `IPTV_HOST_DELAY_MS` | `0` | min delay between requests to same host (ms) |
+| `IPTV_BEARER_<HOST>` | — | Bearer token for a specific host (HOST in UPPER_SNAKE) |
 
 ## Architecture
 

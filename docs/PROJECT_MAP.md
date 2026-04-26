@@ -1,108 +1,225 @@
-# Project Map
+# Mapa do Projeto
 
 ## Visão geral
 
-Este repositório é um workspace local de IPTV dividido em quatro áreas:
+```
+iptv/
+├── config/        → configuração de fontes, filtros, perfis e GUI
+├── src/           → todo o código Python + assets do dashboard web
+├── data/          → artefatos intermediários e relatórios (gerado pelo pipeline)
+├── playlists/     → saídas prontas para consumo e arquivo histórico
+├── logs/          → logs de validações completas e cron
+├── assets/        → ícones do app
+└── docs/          → documentação
+```
 
-1. configuração (`config/`)
-2. código-fonte (`src/`)
-3. artefatos gerados (`data/`, `playlists/`, `logs/`)
-4. documentação (`README.md`, `docs/`, `docs/legacy/`)
+---
 
-## Diretórios importantes
+## Componentes e relação entre eles
 
-### `config/`
-Arquivos de entrada e parâmetros do pipeline.
+### Entrada principal
 
-- `sources.txt` — fontes diretas para fetch
-- `discovery_seeds.txt` — seeds para descoberta controlada
-- `source_allowlist.txt` — domínios/rotas autorizados no discover/crawl
-- `filters.txt` — regex que removem lixo/placeholders
-- `epgs.txt` — guias XMLTV/EPG adicionados ao cabeçalho das playlists
-- `profiles.json` — definição dos perfis temáticos
-- `gui_settings.json` — parâmetros persistidos pela GUI
+```
+./iptv                → src/iptv_ops.py       → src/iptv_pipeline.py
+./iptv-gui            → src/iptv_gui.py       → src/iptv_ops.py (via subprocess)
+```
 
-### `src/`
-Código Python e assets do dashboard.
+### Pipeline interno
 
-- `iptv_pipeline.py` — pipeline bruto: discover, fetch, merge, normalize, validate, profiles, dashboard, archive
-- `iptv_ops.py` — camada operacional/CLI `./iptv`
-- `iptv_gui.py` — interface desktop Tk
-- `control_room_server.py` — servidor HTTP local do control room
-- `webui/` — template HTML/CSS/JS do dashboard/control room
-
-### `assets/`
-Assets visuais do app.
-
-- `iptv-control-room.png` — ícone principal usado pela janela Tk e pelo launcher desktop
-- `iptv-control-room.svg` — versão vetorial do ícone
-
-### `data/`
-Artefatos intermediários e relatórios.
-
-- `raw/<data>/` — downloads brutos
-- `merged/<data>/` — bibliotecas consolidadas intermediárias
-- `normalized/<data>/` — bibliotecas limpas
-- `validated/<data>/` — bibliotecas aprovadas
-- `reports/<data>/` — relatórios JSON/TSV/CSV
-- `dashboard/` — `index.html`, `styles.css`, `app.js`, `latest.json`
-- `dashboard/snapshots/` — snapshots internos do dashboard
-- `dashboard/comparisons/` — comparadores visuais entre snapshots
-
-### `playlists/`
-Saída pronta para consumo.
-
-- `current/master.m3u`
-- `current/normalized.m3u`
-- `current/functional.m3u`
-- `current/profiles/*.m3u`
-- `archive/<data>/...`
-
-### `logs/`
-Logs de rotinas mais pesadas.
-
-Exemplo importante:
-- `logs/full-validation-YYYYMMDD-HHMMSS.log`
-
-## Entradas executáveis
-
-- `./iptv` — frontend CLI principal
-- `./iptv-gui` — frontend gráfico principal
-- `iptv-control-room.desktop` — launcher desktop apontando para a GUI com ícone dedicado
-
-## Relação entre os componentes
-
-### CLI
-
-`./iptv`
--> importa `src/iptv_ops.py`
--> chama funções do `src/iptv_pipeline.py`
+```
+src/iptv_pipeline.py
+  discover_sources()     → data/discovered/
+  fetch_sources()        → data/raw/<data>/
+    fetch_one_source()   → download_file() → HostRateLimiter, extract_auth()
+  merge_playlists()      → playlists/current/master.m3u
+  normalize_playlist()   → playlists/current/normalized.m3u
+  validate_playlist()    → ValidationCache + HostRateLimiter
+    validate_stream()    → playlists/current/functional.m3u
+  build_profiles()       → playlists/current/profiles/*.m3u
+  render_dashboard()     → data/dashboard/index.html + latest.json
+  archive_outputs()      → playlists/archive/<data>/
+```
 
 ### GUI
 
-`./iptv-gui`
--> importa `src/iptv_gui.py`
--> dispara comandos do `src/iptv_ops.py`
--> lê métricas de `data/dashboard/latest.json`
--> pode iniciar `src/control_room_server.py`
--> configura automação visual para systemd/cron
--> usa presets calibrados para o hardware detectado
+```
+src/iptv_gui.py
+  IptvGUI (Tk)
+    _run_cmd()           → subprocess.Popen (worker thread, não bloqueia UI)
+    _tick_queue()        → drena mensagens (max 40/tick × 120ms)
+    _refresh_status()    → lê data/dashboard/latest.json
+    Sidebar: cards de ação, log pane, métricas
+    Configurações: Parâmetros, Automação, Snapshots, arquivos editáveis
+```
+
+### Control room web
+
+```
+src/control_room_server.py
+  HTTP em 127.0.0.1:8472
+  Serve data/dashboard/ + endpoints de API
+  Iniciado pela GUI ou por ./iptv control-room
+```
 
 ### Dashboard web
 
-`src/iptv_pipeline.py::render_dashboard()`
--> usa `src/webui/`
--> gera `data/dashboard/index.html`
--> atualiza `data/dashboard/latest.json`
+```
+render_dashboard() em iptv_pipeline.py
+  lê src/webui/index.html   (template com tokens __NOME__)
+  lê src/webui/styles.css
+  lê src/webui/app.js
+  gera data/dashboard/index.html
+  gera data/dashboard/latest.json   ← lido pela GUI e pelo browser
+```
+
+---
+
+## Fluxo de dados completo
+
+```
+config/sources.txt         ─┐
+config/discovery_seeds.txt  ├─ fetch_sources() ─→ data/raw/<data>/
+data/discovered/            ─┘
+
+data/raw/<data>/   ─→ merge_playlists() ─→ playlists/current/master.m3u
+
+playlists/current/master.m3u ─→ normalize_playlist() ─→ playlists/current/normalized.m3u
+  config/filters.txt (filtros)
+  BLOCK_PATTERNS (hardcoded)
+
+playlists/current/normalized.m3u ─→ validate_playlist()
+  data/validation_cache.db (cache SQLite TTL 24h)
+  HostRateLimiter (concorrência por host)
+  ─→ playlists/current/functional.m3u
+  ─→ data/reports/<data>/validation.json
+  ─→ data/reports/<data>/ranking.csv
+
+playlists/current/functional.m3u ─→ build_profiles()
+  config/profiles.json
+  ─→ playlists/current/profiles/*.m3u
+
+build_stats() + render_dashboard() ─→ data/dashboard/index.html + latest.json
+archive_outputs() ─→ playlists/archive/<data>/
+```
+
+---
+
+## Estrutura de `config/`
+
+| Arquivo | Formato | Função |
+|---------|---------|--------|
+| `sources.txt` | `name\|url\|group\|notes\|mode` | Fontes diretas de fetch |
+| `discovery_seeds.txt` | `name\|url\|group\|notes\|mode` | Seeds para crawl automático |
+| `source_allowlist.txt` | um domínio por linha | Whitelist do crawler |
+| `filters.txt` | regex, um por linha | Rejeição durante normalize |
+| `epgs.txt` | `name\|url\|group\|notes` | Guias EPG/XMLTV |
+| `profiles.json` | JSON array | Definição dos perfis temáticos |
+| `gui_settings.json` | JSON object | Estado persistido pela GUI |
+
+---
+
+## Estrutura de `data/`
+
+```
+data/
+  raw/<data>/              → downloads brutos por data
+  merged/<data>/           → master consolidado por data
+  normalized/<data>/       → biblioteca limpa por data
+  validated/<data>/        → functional por data
+  reports/<data>/
+    fetch.json / fetch.tsv
+    merge.json / merged.tsv
+    normalize.json
+    validation.json        → resultados + cache_hits + ranking
+    ranking.csv
+  dashboard/
+    index.html             → dashboard publicado
+    styles.css + app.js    → assets copiados de src/webui/
+    latest.json            → métricas ao vivo (lido pela GUI)
+    snapshots/             → snapshots internos
+    comparisons/           → comparadores visuais
+  discovered/<data>/       → resultados do discover
+    discovered_sources.txt
+    manifest.json
+    *.html (cache de páginas crawladas)
+  discovered/latest/       → symlink para o discover mais recente
+  validation_cache.db      → cache SQLite de resultados de validação
+```
+
+---
+
+## Estrutura de `playlists/`
+
+```
+playlists/
+  current/
+    master.m3u             → biblioteca consolidada bruta
+    normalized.m3u         → filtrada e normalizada
+    functional.m3u         → validada e ranqueada
+    profiles/
+      *.m3u                → recortes temáticos
+  archive/
+    <data>/
+      master.m3u
+      normalized.m3u
+      functional.m3u
+      profiles/
+```
+
+---
+
+## Entradas executáveis
+
+| Executável | Descrição |
+|-----------|-----------|
+| `./iptv` | CLI principal (Python puro, sem shell script) |
+| `./iptv-gui` | GUI desktop Tk (Python puro) |
+| `iptv-control-room.desktop` | Launcher para menu do sistema |
+
+---
 
 ## Arquivos-chave para manutenção
 
-Se quiser entender rapidamente o projeto, leia nesta ordem:
+Leia nesta ordem para entender o projeto rapidamente:
 
 1. `README.md`
 2. `docs/COMMANDS.md`
 3. `docs/CONFIGURATION.md`
-4. `src/iptv_ops.py`
-5. `src/iptv_pipeline.py`
-6. `src/iptv_gui.py`
-7. `src/control_room_server.py`
+4. `src/iptv_ops.py` — entry points da CLI, Kodi, automação
+5. `src/iptv_pipeline.py` — pipeline, cache, rate limiting, auth
+6. `src/iptv_gui.py` — GUI Tk
+7. `src/control_room_server.py` — servidor HTTP
+
+---
+
+## Classes e funções principais
+
+### `src/iptv_pipeline.py`
+
+| Símbolo | Tipo | Descrição |
+|---------|------|-----------|
+| `SourceSpec` | dataclass | Declaração de fonte (name, url, group, notes, mode) |
+| `Entry` | dataclass | Entrada de playlist (source, url, title, attrs, extra) |
+| `ValidationCache` | class | Cache SQLite thread-safe com TTL configurável |
+| `HostRateLimiter` | class | Semáforo por hostname + delay mínimo entre requests |
+| `extract_auth(url)` | função | Extrai Basic Auth ou lê Bearer de env — retorna (url_limpa, header) |
+| `fetch_sources()` | função | Download paralelo com rate limiting |
+| `merge_playlists()` | função | Consolida raw em master |
+| `normalize_playlist()` | função | Aplica filtros e deduplicação |
+| `validate_playlist()` | função | Valida streams com cache + limiter |
+| `validate_stream()` | função | Testa um stream (ffmpeg → curl → fallback) |
+| `build_profiles()` | função | Gera perfis temáticos |
+| `render_dashboard()` | função | Gera HTML + JSON do dashboard |
+| `archive_outputs()` | função | Copia saídas para archive |
+| `daily_refresh()` | função | Pipeline completo |
+
+### `src/iptv_ops.py`
+
+| Símbolo | Tipo | Descrição |
+|---------|------|-----------|
+| `launch_player()` | função | Abre URL em mpv/vlc/ffplay |
+| `launch_kodi()` | função | Configura e abre o Kodi |
+| `run_full_validation()` | função | Validação completa com lock de PID e log |
+| `automation_cron_line()` | função | Formata linha de cron |
+| `automation_exec_start()` | função | Formata ExecStart para systemd |
+| `build_parser()` | função | Define todos os subcomandos do CLI |

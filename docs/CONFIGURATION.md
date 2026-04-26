@@ -1,139 +1,319 @@
-# Configuration Guide
+# Guia de Configuração
 
 ## Visão geral
 
-Toda a configuração funcional do projeto fica em `config/`.
-
-## Arquivos
-
-### `config/sources.txt`
-Lista de fontes diretas consumidas pelo fetch.
-
-Formato:
-```text
-name|url|group|notes
+```
+config/
+  sources.txt           → fontes diretas de M3U
+  discovery_seeds.txt   → seeds para descoberta automática
+  source_allowlist.txt  → domínios autorizados no crawler
+  filters.txt           → regex de rejeição
+  epgs.txt              → guias XMLTV/EPG
+  profiles.json         → perfis temáticos
+  gui_settings.json     → parâmetros persistidos pela GUI
 ```
 
-Campos:
-- `name` — identificador da fonte
-- `url` — URL da playlist
-- `group` — grupo lógico da fonte
-- `notes` — descrição livre
+Altere pela GUI (`./iptv-gui → Configurações`) ou diretamente no editor. Após mudança manual, rode o comando correspondente (ver tabela ao final).
 
-Quando editar:
-- adicionar/remover fontes fixas
-- renomear grupos
-- documentar melhor a origem de uma lista
+---
 
-### `config/discovery_seeds.txt`
-Seeds usadas para descoberta controlada.
+## `config/sources.txt`
 
-Formato atual:
-```text
+Fontes diretas baixadas pelo fetch.
+
+### Formato
+
+```
 name|url|group|notes|mode
 ```
 
-Campo importante:
-- `mode` pode direcionar se a seed será tratada como `crawl` ou `fetch`
+| Campo | Obrigatório | Descrição |
+|-------|-------------|-----------|
+| `name` | sim | Identificador único da fonte |
+| `url` | sim | URL da playlist (M3U, M3U8) |
+| `group` | não | Grupo lógico (aparece em relatórios) |
+| `notes` | não | Descrição livre |
+| `mode` | não | `fetch` (padrão) ou `crawl` |
 
-Quando editar:
-- mudar a superfície de descoberta
-- reduzir ou expandir o universo monitorado
+### Autenticação
 
-### `config/source_allowlist.txt`
-Allowlist de domínios/rotas permitidos durante a descoberta.
+Credenciais embutidas na URL (a senha **não** aparece em logs):
 
-Quando editar:
-- autorizar novas famílias de fontes
-- endurecer a descoberta para evitar crawling indesejado
+```
+minha-fonte|http://usuario:senha@servidor.tv/lista.m3u|brasil|fonte privada
+```
 
-### `config/filters.txt`
-Regex para remover placeholders, lixo e streams claramente inválidos.
+Bearer token via variável de ambiente (o hostname é convertido para `MAIUSCULAS_COM_UNDERLINE`):
 
-Quando editar:
-- entradas poluídas estão passando para `normalized.m3u`
-- você quer bloquear padrões específicos
+```bash
+export IPTV_BEARER_SERVIDOR_TV="meu-token-secreto"
+```
 
-### `config/epgs.txt`
-Lista de guias XMLTV/EPG que entram no cabeçalho `url-tvg` das playlists geradas.
+Então no sources.txt:
+```
+minha-fonte|https://servidor.tv/lista.m3u|brasil|autenticada via env
+```
 
-Formato:
-```text
+### Exemplos
+
+```
+# Fonte pública simples
+globo-ao-vivo|https://host.tv/globo.m3u|brasil|canais Globo
+
+# Fonte com autenticação Basic Auth
+servidor-privado|http://user:pass@iptv.example.com/lista.m3u|pago|plano premium
+
+# Fonte em modo crawl (descobre links M3U dentro da página)
+agregador|https://agregador.tv/lists|discovery|crawl automático|crawl
+
+# Linha comentada (ignorada)
+# fonte-desativada|https://antigo.tv/lista.m3u|brasil
+```
+
+---
+
+## `config/discovery_seeds.txt`
+
+Seeds para descoberta automática de novas fontes. O crawler visita cada seed e extrai URLs de M3U encontrados no HTML ou links.
+
+### Formato
+
+Mesmo formato de `sources.txt`. Campo `mode` deve ser `crawl`.
+
+```
+nome|url|grupo|notas|crawl
+```
+
+### Quando editar
+
+- Expandir a superfície de descoberta (novos repositórios, agregadores)
+- Restringir fontes de descoberta ruidosas
+- Adicionar seeds específicos por categoria (esportes, filmes, etc.)
+
+---
+
+## `config/source_allowlist.txt`
+
+Domínios ou sufixos de domínio autorizados durante o crawl. Um por linha. Comentários com `#`.
+
+```
+github.com
+gitlab.com
+iptv-org.github.io
+```
+
+Se o arquivo estiver vazio, **todos** os domínios são permitidos. Adicione domínios para endurecer a descoberta e evitar crawl indesejado.
+
+---
+
+## `config/filters.txt`
+
+Regex aplicados durante `normalize`. Entradas que casem com qualquer padrão são descartadas.
+
+```
+# Placeholders e tokens inválidos
+token=\*\*\*
+example\.com
+
+# Streams de teste
+test\s*stream
+sample\s*stream
+```
+
+### Quando adicionar filtros
+
+- Entradas poluídas aparecem em `playlists/current/normalized.m3u`
+- Determinado domínio ou padrão de título está contaminando a biblioteca
+- Fontes com muitos streams quebrados com padrão identificável
+
+### Atenção
+
+Regex inválido faz fallback silencioso para string literal. Valide com Python antes de adicionar:
+```bash
+python3 -c "import re; re.compile('seu-regex')"
+```
+
+---
+
+## `config/epgs.txt`
+
+Guias de programação XMLTV adicionados ao cabeçalho `url-tvg` das playlists geradas.
+
+### Formato
+
+```
 name|url|group|notes
 ```
 
-Uso:
-- todas as playlists escritas pelo pipeline passam a sair com `#EXTM3U url-tvg="..."`
-- o comando `./iptv kodi-addon` usa o primeiro EPG ativo como `epgPath`
-- URLs comentadas ficam documentadas, mas não entram nas playlists
+### Comportamento
 
-### `config/profiles.json`
-Define os perfis temáticos gerados em `playlists/current/profiles/`.
+- Todas as playlists escritas pelo pipeline saem com `#EXTM3U url-tvg="..."`
+- O comando `./iptv kodi-addon` usa o **primeiro** EPG ativo como `epgPath`
+- Linhas comentadas com `#` ficam documentadas mas não entram nas playlists
 
-Campos comuns por perfil:
-- `slug`
-- `title`
-- `description`
-- `sources`
-- `groups`
-- `include`
-- `exclude`
-- `prefer_validated`
-- `max_entries`
+### Exemplos
 
-Quando editar:
-- criar novos recortes temáticos
-- ajustar limites por perfil
-- dar preferência à biblioteca validada
-
-### `config/gui_settings.json`
-Parâmetros persistidos pela GUI.
-
-Atualmente controla:
-- `update.workers`
-- `update.timeout`
-- `update.progress_every`
-- `update.limit`
-- `validate.workers`
-- `validate.timeout`
-- `validate.progress_every`
-- `validate.limit`
-- `full_validation.workers`
-- `full_validation.timeout`
-- `full_validation.progress_every`
-- `full_validation.input`
-- `control_room.host`
-- `control_room.port`
-
-Esse arquivo é atualizado automaticamente pela tela de configurações da GUI.
-
-## Como editar com segurança
-
-### Pela GUI
-
-Abra:
-```bash
-./iptv-gui
+```
+epg-br|https://iptv-epg.org/files/epg-br.xml.gz|brasil|EPG brasileiro
+epg-global|https://github.com/iptv-org/epg/releases/latest/download/guide.xml.gz|global|guia global
+# epg-desativado|https://antigo.tv/guide.xml|antigo|desativado temporariamente
 ```
 
-Depois:
-- use o card ou botão `Configurações`
-- ajuste parâmetros na aba `Parâmetros`
-- edite os arquivos nas abas individuais
-- salve pelo próprio ambiente gráfico
+---
 
-### Manualmente
+## `config/profiles.json`
 
-Você também pode editar os arquivos com seu editor preferido.
+Define os perfis temáticos gerados em `playlists/current/profiles/`.
 
-Depois de alterar:
-- rode `./iptv stats` para conferir o estado atual
-- rode `./iptv update` ou `./iptv validate` conforme o tipo de mudança
+### Campos por perfil
 
-## Dica prática
+| Campo | Tipo | Descrição |
+|-------|------|-----------|
+| `slug` | string | Nome do arquivo de saída (`slug.m3u`) |
+| `title` | string | Título da playlist |
+| `description` | string | Descrição livre |
+| `sources` | lista | Filtrar por nome de fonte (parcial, case-insensitive) |
+| `groups` | lista | Filtrar por `group-title` da entrada |
+| `include` | lista | Tokens que devem estar presentes no nome do canal |
+| `exclude` | lista | Tokens que descartam a entrada |
+| `prefer_validated` | bool | Preferir `functional.m3u` como entrada |
+| `max_entries` | int | Limite de entradas no perfil |
 
-- mudou `sources.txt` ou `discovery_seeds.txt` -> rode `update` ou `daily`
-- mudou `epgs.txt` -> rode `profiles`, `normalize`, `update` ou qualquer comando que reescreva playlists
-- mudou `filters.txt` -> rode `normalize` ou `update`
-- mudou `profiles.json` -> rode `profiles` ou `update`
-- mudou `gui_settings.json` -> reabra a GUI ou recarregue as configurações na própria janela
+### Exemplo de perfil
+
+```json
+[
+  {
+    "slug": "brasil-esportes",
+    "title": "Brasil — Esportes",
+    "description": "Canais esportivos brasileiros",
+    "groups": ["sports", "esportes", "sport"],
+    "include": ["sport", "esporte", "futebol", "globo esporte", "sbt sports"],
+    "exclude": ["adult", "+18"],
+    "prefer_validated": true,
+    "max_entries": 500
+  }
+]
+```
+
+---
+
+## `config/gui_settings.json`
+
+Parâmetros persistidos pela GUI. Atualizado automaticamente pela tela de Configurações.
+
+### Estrutura
+
+```json
+{
+  "update":          { "workers": 16, "timeout": 45, "progress_every": 25, "limit": 0 },
+  "validate":        { "workers": 6,  "timeout": 12, "progress_every": 50, "limit": 0 },
+  "full_validation": { "workers": 8,  "timeout": 12, "progress_every": 50, "input": "" },
+  "control_room":    { "host": "127.0.0.1", "port": 8472 }
+}
+```
+
+Edite pela GUI ou manualmente. A GUI recarrega ao abrir.
+
+---
+
+## Variáveis de ambiente
+
+Todas sobrescrevem os padrões do código sem alterar arquivos de config.
+
+### Fetch e download
+
+| Variável | Padrão | Descrição |
+|----------|--------|-----------|
+| `IPTV_FETCH_TIMEOUT` | `45` | Timeout HTTP para download de fontes (segundos) |
+| `IPTV_FETCH_WORKERS` | `32` | Threads de download paralelo |
+| `IPTV_FETCH_RETRIES` | `1` | Tentativas em caso de falha |
+| `IPTV_FETCH_LIMIT` | `0` | Baixar só N fontes (0 = todas) |
+| `IPTV_USER_AGENT` | Chrome 124 | User-Agent enviado nas requisições |
+
+### Validação
+
+| Variável | Padrão | Descrição |
+|----------|--------|-----------|
+| `IPTV_TIMEOUT` | `20` | Timeout por stream durante validação (segundos) |
+| `IPTV_WORKERS` | `32` | Threads de validação paralela |
+| `VALIDATION_LIMIT` | `0` | Validar só N streams (0 = todos) |
+
+### Cache de validação
+
+| Variável | Padrão | Descrição |
+|----------|--------|-----------|
+| `IPTV_CACHE_TTL` | `86400` | Validade do cache em segundos (24h). `0` desativa o cache |
+
+O cache fica em `data/validation_cache.db` (SQLite, WAL mode, thread-safe).
+
+### Rate limiting por host
+
+| Variável | Padrão | Descrição |
+|----------|--------|-----------|
+| `IPTV_HOST_CONCURRENCY` | `4` | Máximo de conexões simultâneas por hostname |
+| `IPTV_HOST_DELAY_MS` | `0` | Delay mínimo entre requests ao mesmo host (ms) |
+
+### Autenticação Bearer
+
+| Variável | Padrão | Descrição |
+|----------|--------|-----------|
+| `IPTV_BEARER_<HOST>` | — | Bearer token para o host especificado |
+
+O hostname é convertido para maiúsculas com underlines (`.` e `-` → `_`):
+- `servidor.tv` → `IPTV_BEARER_SERVIDOR_TV`
+- `my-iptv.host.com` → `IPTV_BEARER_MY_IPTV_HOST_COM`
+
+```bash
+export IPTV_BEARER_SERVIDOR_TV="eyJhbGciOiJIUzI1..."
+```
+
+---
+
+## Exemplos práticos de configuração
+
+### Aumentar agressividade de fetch
+
+```bash
+IPTV_FETCH_WORKERS=64 IPTV_FETCH_TIMEOUT=30 ./iptv fetch
+```
+
+### Validação conservadora (redes lentas)
+
+```bash
+IPTV_HOST_CONCURRENCY=2 IPTV_HOST_DELAY_MS=500 ./iptv validate --timeout 30 --workers 4
+```
+
+### Desativar cache para comparação limpa
+
+```bash
+./iptv validate --no-cache
+# ou globalmente
+IPTV_CACHE_TTL=0 ./iptv validate
+```
+
+### Fonte privada com Bearer token
+
+```bash
+# Em ~/.bashrc ou em um .env carregado antes do ./iptv:
+export IPTV_BEARER_MINHA_TV="token-secreto"
+```
+
+```
+# config/sources.txt:
+minha-tv|https://minha.tv/lista.m3u|privado|autenticada via IPTV_BEARER_MINHA_TV
+```
+
+---
+
+## Tabela de ação após mudança de config
+
+| Arquivo alterado | Comando para aplicar |
+|-----------------|----------------------|
+| `sources.txt` | `./iptv update` ou `./iptv fetch && ./iptv merge` |
+| `discovery_seeds.txt` | `./iptv daily` (inclui discover) |
+| `source_allowlist.txt` | `./iptv fetch` (filtra no próximo fetch) |
+| `filters.txt` | `./iptv normalize` |
+| `epgs.txt` | `./iptv normalize` ou `./iptv update` |
+| `profiles.json` | `./iptv profiles` |
+| `gui_settings.json` | Reabra a GUI ou clique em recarregar |

@@ -1,136 +1,200 @@
-# GUI Guide
+# Interface Gráfica (GUI)
 
-## Objetivo da GUI
+## Visão geral
 
-A GUI `./iptv-gui` é a mesa de operação local do projeto.
-
-Ela serve para:
-- disparar as rotinas mais importantes sem decorar comandos
-- acompanhar logs em tempo real
-- ver métricas consolidadas do workspace
-- iniciar o control room web
-- abrir mpv/Kodi
-- editar parâmetros e arquivos de configuração no ambiente gráfico
-
-## O que mudou
-
-### 1. Barra de rolagem na coluna lateral
-A coluna da esquerda agora é rolável.
-
-Isso resolve o problema em que parte dos cards e atalhos ficava fora da área visível quando a janela não comportava todo o conteúdo.
-
-Agora você pode:
-- ver todos os cards da sidebar
-- alcançar os atalhos do rodapé
-- continuar usando a interface mesmo em janelas menores
-
-### 2. Card `Full validation`
-Foi adicionado um card específico para a validação completa, com lock e log dedicado.
-
-Útil para:
-- testes mais controlados
-- comparação entre parâmetros
-- rastreamento de execuções mais pesadas
-
-### 3. Janela de configurações gráficas
-A GUI agora abre uma janela própria para ajustes.
-
-Ela tem duas categorias principais:
-
-#### Aba `Parâmetros`
-Permite editar:
-- workers, timeout, progress e limit do `update`
-- workers, timeout, progress e limit do `validate`
-- workers, timeout, progress e input do `full-validation`
-- host e porta do `control room`
-
-Também possui presets prontos, calibrados conforme o hardware detectado:
-- `Econômico`
-- `Rápido`
-- `Balanceado`
-- `Agressivo`
-- `Laboratório`
-- `Overnight`
-
-Esses dados ficam salvos em:
-- `config/gui_settings.json`
-
-Também é possível:
-- exportar um bundle com `gui_settings.json` + arquivos de `config/`
-- importar esse bundle de volta pela GUI
-
-#### Aba `Automação`
-Permite configurar no ambiente gráfico:
-- timer `systemd --user`
-- entrada `crontab`
-- status real do que já está instalado
-- preview do conteúdo que será gravado
-- instalação e remoção de automação
-
-#### Aba `Snapshots`
-Permite:
-- capturar snapshots internos do dashboard atual
-- listar snapshots anteriores
-- abrir comparador visual entre os 2 snapshots mais recentes
-
-#### Abas de arquivos editáveis
-Você pode editar diretamente pela GUI:
-- `sources.txt`
-- `discovery_seeds.txt`
-- `source_allowlist.txt`
-- `filters.txt`
-- `epgs.txt`
-- `profiles.json`
-
-## Como usar
-
-### Abrir a GUI
 ```bash
 cd /home/bitter/iptv
 ./iptv-gui
 ```
 
-### Abrir as configurações
-Na sidebar, use:
-- o card `Configurações gráficas`
-ou
-- o botão `Configurações` no rodapé
+A GUI é a mesa de operação do workspace. Dispara qualquer rotina com um clique, acompanha logs em tempo real, mostra métricas do workspace e edita arquivos de configuração — tudo sem precisar decorar comandos.
 
-### Salvar parâmetros
-Na aba `Parâmetros`:
-1. altere os valores
-2. clique em `Salvar ajustes`
-3. a GUI grava `config/gui_settings.json`
+---
 
-### Editar arquivos de config
-1. abra a aba do arquivo desejado
-2. edite o conteúdo
-3. clique em `Salvar`
+## Layout
 
-Se o arquivo for JSON, a GUI valida antes de gravar.
+```
+┌─────────────────────────────────────────────────────────────┐
+│  IPTV Control Room                              [métricas]  │
+├──────────────┬──────────────────────────────────────────────┤
+│              │                                              │
+│   Sidebar    │   Painel de log / conteúdo                  │
+│   (ações)    │                                              │
+│              │                                              │
+├──────────────┴──────────────────────────────────────────────┤
+│  [status servidor]              [barra de progresso] [ações]│
+└─────────────────────────────────────────────────────────────┘
+```
 
-## Relação entre GUI e CLI
+A sidebar é rolável — todos os cards ficam acessíveis mesmo em janelas menores.
 
-A GUI não substitui a CLI; ela dispara os mesmos helpers internos.
+---
 
-Atalhos adicionais:
-- `Ctrl+,` abre Configurações
-- `F5` executa `update`
-- `F6` executa `validate`
+## Ações disponíveis na sidebar
 
-Mapeamento principal:
-- `Update lists` -> `./iptv update`
-- `Validate streams` -> `./iptv validate`
-- `Full validation` -> `./iptv full-validation`
-- `Daily refresh` -> `./iptv daily`
-- `Rebuild dashboard` -> `./iptv dashboard`
-- `Stats (JSON)` -> `./iptv stats`
+| Card / Botão | Equivalente CLI |
+|-------------|-----------------|
+| `Update lists` | `./iptv update` |
+| `Validate streams` | `./iptv validate` |
+| `Full validation` | `./iptv full-validation` |
+| `Daily refresh` | `./iptv daily` |
+| `Rebuild dashboard` | `./iptv dashboard` |
+| `Stats (JSON)` | `./iptv stats` |
+| `Start control room` | `./iptv control-room` |
+| `Open Kodi` | `./iptv kodi-setup` |
+| `Configurações gráficas` | — |
+
+---
+
+## Atalhos de teclado
+
+| Atalho | Ação |
+|--------|------|
+| `F5` | Update lists |
+| `F6` | Validate streams |
+| `Ctrl+,` | Abrir janela de configurações |
+
+---
+
+## Janela de configurações
+
+Abra com `Ctrl+,` ou pelo card `Configurações gráficas` na sidebar.
+
+### Aba Parâmetros
+
+Edita os parâmetros de execução de cada comando:
+
+| Seção | Parâmetros |
+|-------|-----------|
+| Update | workers, timeout, progress_every, limit |
+| Validate | workers, timeout, progress_every, limit |
+| Full validation | workers, timeout, progress_every, input |
+| Control room | host, porta |
+
+#### Presets de performance
+
+Calibrados automaticamente para o hardware detectado (CPUs + RAM):
+
+| Preset | Perfil de uso |
+|--------|--------------|
+| `Econômico` | Máquina fraca ou pouca banda — baixa concorrência, timeouts curtos |
+| `Rápido` | Uso cotidiano com recursos limitados |
+| `Balanceado` | Padrão recomendado para uso geral |
+| `Agressivo` | Hardware bom — alta concorrência, timeouts maiores |
+| `Laboratório` | Máxima agressividade para testes controlados |
+| `Overnight` | Runs longos sem pressa — conservador, sem limite de entradas |
+
+Selecione o preset e clique em `Aplicar preset` para sobrescrever os parâmetros atuais.
+
+#### Import/Export de bundle
+
+- `Exportar bundle` — cria um `.zip` com `gui_settings.json` + todos os arquivos de `config/`
+- `Importar bundle` — restaura um bundle exportado anteriormente
+
+### Aba Automação
+
+Configura e monitora agendamento sem precisar de terminal.
+
+| Elemento | Descrição |
+|----------|-----------|
+| Tipo de automação | systemd timer ou crontab |
+| Comando | `daily`, `update`, `validate`, etc. |
+| Agendamento | Expressão systemd calendar ou cron |
+| Preview | Mostra o conteúdo exato que será gravado |
+| Status real | Verifica se a automação já está instalada e ativa |
+| Instalar / Remover | Botões de ação com confirmação |
+
+### Aba Snapshots
+
+| Ação | Descrição |
+|------|-----------|
+| `Capturar snapshot` | Salva o estado atual de `data/dashboard/` |
+| Lista de snapshots | Mostra todos os snapshots gravados com timestamp e label |
+| `Comparar` | Abre um comparador visual HTML entre os 2 snapshots mais recentes |
+
+Snapshots ficam em `data/dashboard/snapshots/`.
+Comparadores em `data/dashboard/comparisons/`.
+
+### Abas de arquivos editáveis
+
+Edite diretamente pela GUI:
+
+| Aba | Arquivo |
+|-----|---------|
+| Fontes | `config/sources.txt` |
+| Seeds | `config/discovery_seeds.txt` |
+| Allowlist | `config/source_allowlist.txt` |
+| Filtros | `config/filters.txt` |
+| EPGs | `config/epgs.txt` |
+| Perfis | `config/profiles.json` |
+
+Se o arquivo for JSON (`profiles.json`), a GUI valida antes de gravar.
+
+---
+
+## Métricas do workspace
+
+O painel superior direito exibe em tempo real:
+
+| Métrica | Fonte |
+|---------|-------|
+| Fontes | `latest.json → metrics.sources_total` |
+| Entradas master | `latest.json → metrics.merged_entries` |
+| Validados | `latest.json → metrics.validated_entries` |
+| Perfis | `latest.json → metrics.profiles_total` |
+
+Atualizado automaticamente após cada operação que chama `./iptv dashboard`.
+
+---
+
+## Painel de log
+
+- Exibe saída em tempo real do processo em execução
+- Rolagem automática com buffer de texto
+- Distingue linhas de log normais, avisos (`warn`) e erros (`bad`)
+- Máximo de 40 mensagens processadas por tick (120ms) para manter a GUI responsiva
+
+---
+
+## Control room web
+
+O botão `Start control room` sobe um servidor HTTP em `http://127.0.0.1:8472/`.
+
+- O servidor roda em background — a GUI continua responsiva
+- Clique `Open browser` para abrir o dashboard web
+- Altere host/porta em Configurações → Control room
+- Se mudar host/porta com o servidor já ativo, clique `Stop` e `Start` novamente
+
+---
+
+## Playback
+
+O botão `Play URL` abre uma caixa de diálogo para digitar uma URL e escolher o player:
+
+| Player | Notas |
+|--------|-------|
+| `mpv` | Recomendado — inicia em fullscreen |
+| `vlc` | Alternativa |
+| `ffplay` | Debug — mostra informações técnicas |
+
+---
+
+## Launcher desktop
+
+O arquivo `iptv-control-room.desktop` permite instalar o app no menu do sistema:
+
+```bash
+cp iptv-control-room.desktop ~/.local/share/applications/
+```
+
+Ícone em: `assets/iptv-control-room.png`
+
+---
 
 ## Observações práticas
 
-- se mudar host/porta do control room com o servidor já aberto, reinicie o servidor pela GUI para aplicar
-- o painel de log continua com rolagem própria
-- as métricas da área direita continuam sendo lidas de `data/dashboard/latest.json`
-- a janela de configurações foi pensada para teste fino sem precisar sair do fluxo gráfico
-- o ícone do app fica em `assets/iptv-control-room.png`
-- o launcher desktop gerado no repositório é `iptv-control-room.desktop`
+- A GUI dispara os mesmos subprocessos que `./iptv` — o comportamento é idêntico
+- Só uma tarefa pesada pode rodar por vez (a GUI exibe aviso se tentar sobrepor)
+- O botão `Cancelar` envia SIGTERM para o subprocesso em execução
+- Parâmetros salvos em `config/gui_settings.json` — edite manualmente se necessário
+- O log não tem limite de linhas mas pode ser limpo a qualquer momento
