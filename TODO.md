@@ -70,10 +70,8 @@ Roadmap estruturado por prioridade (P0 → P4) e dificuldade. Os itens são orga
 - **Dificuldade:** Difícil
 - **Solução:** Rastrear per-host `requests_in_flight`, respeitarminWaitBetweenRequests por host, rejeitar se 429 (Too Many Requests)
 
-#### [P1-FEAT-004] Suporte a playlist em formatos além de M3U (XSPF, PLS, JSON)
-- **Descrição:** Algumas fontes servem XSPF ou PLS. Pipeline só parseia M3U.
-- **Dificuldade:** Média
-- **Solução:** Detectar MIME type ou extensão, implementar `parse_xspf()` e `parse_pls()`, converter para Entry.
+#### ~~[P1-FEAT-004] Suporte a playlist em formatos além de M3U (XSPF, PLS, JSON)~~ ✅ IMPLEMENTADO
+- **Fix:** `detect_playlist_format()` detecta formato por extensão e primeiras linhas (XML `<` → XSPF, `[playlist]` → PLS, demais → M3U). `parse_xspf()` usa `xml.etree.ElementTree` com suporte a namespace. `parse_pls()` usa `configparser`. `parse_playlist_file()` vira dispatcher; M3U vai para `_parse_m3u_file()`. Todos os formatos convertem para `Entry` uniforme.
 
 #### [P1-FEAT-005] Geração de relatório HTML visual (não só JSON/CSV)
 - **Descrição:** `data/reports/<date>/validation.json` é máquina-legível. Falta dashboard de relatórios em HTML renderizado dinamicamente mostrando streams por status, fonte, latência, etc.
@@ -88,16 +86,11 @@ Roadmap estruturado por prioridade (P0 → P4) e dificuldade. Os itens são orga
 #### ~~[P1-TEST-001] Testes unitários para `parse_extinf()`~~ ✅ IMPLEMENTADO
 - **Fix:** `tests/test_parse_extinf.py` — 36 testes cobrindo `parse_extinf()`, `parse_playlist_file()` e `render_extinf()`. Casos: ordem de attrs, aspas simples vs duplas, Unicode, BOM, vírgulas no título, linha vazia, title fallback, EXTVLCOPT, escape de aspas em attrs. Todos passando.
 
-#### [P1-TEST-002] Testes para `validate_playlist()` com mock HTTP
-- **Descrição:** Validação paralela é difícil testar com HTTP real. Mock com respostas prefixadas acelera testes.
-- **Dificuldade:** Média
-- **Setup:** Mock `urlopen`, simular sucesso/falha/timeout, validar saída
-- **Cobertura alvo:** 80%+ dos caminhos
+#### ~~[P1-TEST-002] Testes para `validate_playlist()` com mock HTTP~~ ✅ IMPLEMENTADO
+- **Fix:** `tests/test_validate_pipeline.py` — 19 testes com `validate_stream` mockado. Cobre: sucesso total, falhas parciais, limite, outputs (functional.m3u, validation.json, ranking.csv), cache hit/miss, escrita de resultados no cache, exceção em validate_stream, fallback para master.m3u.
 
-#### [P1-TEST-003] Testes de integração: fetch → merge → normalize → validate
-- **Descrição:** Testar fluxo completo com playlists pequenas (100-500 entradas).
-- **Dificuldade:** Média
-- **Setup:** Fixtures com M3U conhecidas, validar outputs esperados
+#### ~~[P1-TEST-003] Testes de integração: fetch → merge → normalize → validate~~ ✅ IMPLEMENTADO
+- **Fix:** `tests/test_integration.py` — 19 testes cobrindo merge_playlists (8), normalize_playlist (8) e pipeline completo (3). Cobre dedup, filtros, sort, outputs JSON/CSV, edge cases (dir vazio, ausência de arquivo).
 
 ---
 
@@ -168,10 +161,8 @@ Roadmap estruturado por prioridade (P0 → P4) e dificuldade. Os itens são orga
 - **Ferramentas:** `cProfile`, `line_profiler`
 - **Alvo:** <2 min para descobrimento com 10 seeds
 
-#### [P2-IMP-007] Suporte a proxy HTTP em variável de ambiente
-- **Descrição:** Alguns usuários estão atrás de proxy corporativo.
-- **Dificuldade:** Fácil
-- **Solução:** Ler `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` (padrão urllib) e passer para `urlopen()` via `urllib.request.ProxyHandler`
+#### ~~[P2-IMP-007] Suporte a proxy HTTP em variável de ambiente~~ ✅ IMPLEMENTADO
+- **Fix:** `_build_urllib_opener()` constrói um `urllib.request.ProxyHandler` com `HTTP_PROXY` / `HTTPS_PROXY` / `NO_PROXY` quando configurados. `http_text()` e `download_file()` usam o opener customizado. curl já lê essas variáveis automaticamente do ambiente. Sem proxy configurado, comportamento idêntico ao anterior.
 
 #### [P2-IMP-008] Melhorias de UX na GUI (atalhos de teclado, drag-and-drop)
 - **Descrição:** GUI não tem atalhos além de Ctrl+, F5, F6. Adicionar F1 para help, Ctrl+S para salvar settings, drag-and-drop para importar config.
@@ -331,7 +322,7 @@ Roadmap estruturado por prioridade (P0 → P4) e dificuldade. Os itens são orga
 
 | Métrica | Alvo | Status |
 |---------|------|--------|
-| Cobertura de testes | 80%+ | ⚠️ 36 testes (parse_extinf) |
+| Cobertura de testes | 80%+ | ⚠️ 72 testes (parse, validate, integração) |
 | Type hints | 100% | ⚠️ 40% |
 | Bugs P0 abertos | 0 | ✅ 0 |
 | Bugs P1 abertos | 0-2 | ✅ 0 |

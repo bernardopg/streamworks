@@ -21,7 +21,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Iterable
 from urllib.parse import urljoin, urlparse
-from urllib.request import Request, urlopen
+from urllib.request import ProxyHandler, Request, build_opener, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG_DIR = ROOT / "config"
@@ -42,6 +42,31 @@ USER_AGENT = os.environ.get(
     "IPTV_USER_AGENT",
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
 )
+
+# Suporte a proxy HTTP — lido das variáveis de ambiente padrão
+_HTTP_PROXY = os.environ.get("HTTP_PROXY") or os.environ.get("http_proxy") or ""
+_HTTPS_PROXY = os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy") or ""
+_NO_PROXY = os.environ.get("NO_PROXY") or os.environ.get("no_proxy") or ""
+
+
+def _proxy_env_args() -> list[str]:
+    """Retorna argumentos de proxy para curl (-x flag).  Lista vazia se sem proxy."""
+    # curl usa a primeira variável de ambiente configurada; basta passar explicitamente
+    # só se precisar sobrescrever o que curl leria automaticamente.
+    return []
+
+
+def _build_urllib_opener():
+    """Constrói um opener urllib com ProxyHandler se proxy estiver configurado."""
+    proxies: dict[str, str] = {}
+    if _HTTP_PROXY:
+        proxies["http"] = _HTTP_PROXY
+    if _HTTPS_PROXY:
+        proxies["https"] = _HTTPS_PROXY
+    if proxies or _NO_PROXY:
+        handler = ProxyHandler(proxies)
+        return build_opener(handler)
+    return None  # usa o opener global padrão (que já lê env vars)
 DEFAULT_TIMEOUT = int(os.environ.get("IPTV_TIMEOUT", "20"))
 DEFAULT_WORKERS = int(os.environ.get("IPTV_WORKERS", "32"))
 DEFAULT_VALIDATION_LIMIT = int(os.environ.get("VALIDATION_LIMIT", "0"))
@@ -109,13 +134,14 @@ class ValidationCache:
 
     def __init__(
         self,
-        path: Path = VALIDATION_CACHE_PATH,
-        ttl: int = DEFAULT_CACHE_TTL,
+        path: Path | None = None,
+        ttl: int | None = None,
     ) -> None:
-        self._path = path
-        self._ttl = ttl
+        # Resolvidos em tempo de chamada para que patches de teste funcionem
+        self._path = path if path is not None else VALIDATION_CACHE_PATH
+        self._ttl = ttl if ttl is not None else DEFAULT_CACHE_TTL
         self._lock = threading.Lock()
-        if ttl > 0:
+        if self._ttl > 0:
             self._init_db()
 
     def _connect(self) -> sqlite3.Connection:
@@ -478,6 +504,7 @@ def http_text(url: str, timeout: int = 45) -> str:
         ]
         if auth:
             cmd += ["-H", f"Authorization: {auth}"]
+        # curl lê HTTP_PROXY / HTTPS_PROXY / NO_PROXY automaticamente do ambiente
         cmd.append(clean_url)
         proc = subprocess.run(cmd, capture_output=True, text=True)
         if proc.returncode == 0:
@@ -490,7 +517,9 @@ def http_text(url: str, timeout: int = 45) -> str:
     if auth:
         headers["Authorization"] = auth
     req = Request(clean_url, headers=headers)
-    with urlopen(req, timeout=timeout) as resp:
+    opener = _build_urllib_opener()
+    open_fn = opener.open if opener else urlopen
+    with open_fn(req, timeout=timeout) as resp:
         raw = resp.read()
         charset = resp.headers.get_content_charset()
         if charset:
@@ -552,8 +581,10 @@ def download_file(
     if auth:
         headers["Authorization"] = auth
     req = Request(clean_url, headers=headers)
+    opener = _build_urllib_opener()
+    open_fn = opener.open if opener else urlopen
     try:
-        with urlopen(req, timeout=timeout) as resp:
+        with open_fn(req, timeout=timeout) as resp:
             data = resp.read()
             target.write_bytes(data)
             return (
@@ -619,7 +650,7 @@ def render_extinf(entry: Entry, rich: bool = False) -> str:
     return f"#EXTINF:-1 {attr_text},{display}".rstrip()
 
 
-def parse_playlist_file(path: Path, source: SourceSpec | None = None) -> list[Entry]:
+def _parse_m3u_file(path: Path, source: SourceSpec | None = None) -> list[Entry]:
     source = source or SourceSpec(path.stem, str(path), path.parent.name)
     entries: list[Entry] = []
     pending_meta: list[str] = []
@@ -673,8 +704,106 @@ def parse_playlist_file(path: Path, source: SourceSpec | None = None) -> list[En
     return entries
 
 
-def entry_host(entry: Entry) -> str:
-    return urlparse(entry.url).netloc.lower()
+def _make_entry(source: SourceSpec, url: str, title: str, attrs: dict[str, str] | None = None) -> Entry:
+    return Entry(
+        source=source.name,
+        source_url=source.url,
+        source_group=source.group,
+        source_notes=source.notes,
+        url=url,
+        title=title or urlparse(url).path.rsplit("/", 1)[-1] or url,
+        attrs=dict(attrs or {}),
+        extra=[],
+        raw_extinf="",
+    )
+
+
+def parse_xspf(path: Path, source: SourceSpec) -> list[Entry]:
+    """Parseia playlist XSPF (XML Shareable Playlist Format) para lista de Entry."""
+    try:
+        tree = ET.parse(path)
+    except ET.ParseError as exc:
+        feedback(f"parse_xspf: falha ao parsear {path}: {exc}", level="warn")
+        return []
+    root = tree.getroot()
+    # Namespace XSPF (versão 0 ou 1)
+    ns_match = re.match(r"\{([^}]+)\}", root.tag or "")
+    ns = f"{{{ns_match.group(1)}}}" if ns_match else ""
+    entries: list[Entry] = []
+    for track in root.iter(f"{ns}track"):
+        location = track.findtext(f"{ns}location") or ""
+        if not location or not URL_RE.match(location):
+            continue
+        title = (track.findtext(f"{ns}title") or "").strip()
+        image = track.findtext(f"{ns}image") or ""
+        creator = track.findtext(f"{ns}creator") or ""
+        attrs: dict[str, str] = {}
+        if image:
+            attrs["tvg-logo"] = image
+        if creator:
+            attrs["tvg-name"] = creator
+        entries.append(_make_entry(source, location, title or creator, attrs))
+    return entries
+
+
+def parse_pls(path: Path, source: SourceSpec) -> list[Entry]:
+    """Parseia playlist PLS (formato INI usado por Winamp/VLC)."""
+    import configparser
+    cfg = configparser.RawConfigParser()
+    try:
+        cfg.read_string(path.read_text(encoding="utf-8", errors="replace"))
+    except Exception as exc:
+        feedback(f"parse_pls: falha ao ler {path}: {exc}", level="warn")
+        return []
+    if not cfg.has_section("playlist"):
+        return []
+    entries: list[Entry] = []
+    count = cfg.getint("playlist", "numberofentries", fallback=0)
+    if count == 0:
+        # Fallback: achar chaves File<N> manualmente
+        keys = [k for k in cfg.options("playlist") if k.startswith("file")]
+        count = len(keys)
+    for i in range(1, max(count, 1000) + 1):
+        url = cfg.get("playlist", f"file{i}", fallback="").strip()
+        if not url:
+            break
+        if not URL_RE.match(url):
+            continue
+        title = cfg.get("playlist", f"title{i}", fallback="").strip()
+        entries.append(_make_entry(source, url, title))
+    return entries
+
+
+def detect_playlist_format(path: Path) -> str:
+    """Retorna 'm3u', 'xspf' ou 'pls' baseado no conteúdo e extensão."""
+    ext = path.suffix.lower()
+    if ext == ".xspf":
+        return "xspf"
+    if ext == ".pls":
+        return "pls"
+    # Inspeciona as primeiras linhas não vazias
+    try:
+        for raw in path.open(encoding="utf-8", errors="replace"):
+            line = raw.strip()
+            if not line:
+                continue
+            if line.startswith("<"):
+                return "xspf"
+            if line.lower() == "[playlist]":
+                return "pls"
+            return "m3u"
+    except OSError:
+        pass
+    return "m3u"
+
+
+def parse_playlist_file(path: Path, source: SourceSpec | None = None) -> list[Entry]:
+    fmt = detect_playlist_format(path)
+    if fmt == "xspf":
+        return parse_xspf(path, source or SourceSpec(path.stem, str(path), path.parent.name))
+    if fmt == "pls":
+        return parse_pls(path, source or SourceSpec(path.stem, str(path), path.parent.name))
+    return _parse_m3u_file(path, source)
 
 
 def entry_text_blob(entry: Entry) -> str:
