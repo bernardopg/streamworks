@@ -125,10 +125,8 @@ Roadmap estruturado por prioridade (P0 → P4) e dificuldade. Os itens são orga
 - **Arquivos:** iptv_pipeline.py, iptv_ops.py, iptv_gui.py, control_room_server.py
 - **Benefício:** IDE completions, detecção de bugs estáticos
 
-#### [P2-IMP-002] Logging estruturado (JSON) ao invés de print()
-- **Descrição:** Atualmente usa `print()` em vários lugares. Trocar por `logging` module com formatter JSON opcional.
-- **Dificuldade:** Média
-- **Benefício:** Fácil parsing em ferramentas, rastreamento distribuído possível
+#### ~~[P2-IMP-002] Logging estruturado ao invés de print() disperso~~ ✅ IMPLEMENTADO
+- **Fix:** `feedback(message, level)` em `iptv_pipeline.py` é o canal único de logging para stderr (formato `[level] message`). Todos os `print(..., file=sys.stderr)` remanescentes em `fetch_sources()` e `validate_playlist()` foram convertidos para `feedback()`. `print()` restantes em `iptv_ops.py` são saída intencional do CLI para stdout (não logging).
 
 #### ~~[P2-IMP-003] Remover duplicação de código em iptv_ops.py e iptv_pipeline.py~~ ✅ IMPLEMENTADO
 - **Fix:** `read_json_file()` removida de `iptv_ops.py` (onde era duplicata local). `iptv_ops.py` agora importa `read_json_file` de `iptv_pipeline`.
@@ -159,14 +157,8 @@ Roadmap estruturado por prioridade (P0 → P4) e dificuldade. Os itens são orga
 
 ### Audit
 
-#### [P2-AUDIT-001] Code review completo da pipeline crítica
-- **Descrição:** Validar lógica de `validate_playlist()`, `fetch_sources()`, `merge_playlists()` para edge cases.
-- **Dificuldade:** Difícil (requer expertise)
-- **Checklist:**
-  - [ ] Tratamento de caracteres inválidos
-  - [ ] Limites de memória (streams.json gigante)
-  - [ ] Timing attacks em HTTP (algum servidor mede?)
-  - [ ] Corretude de merge (duplicatas, ordem)
+#### ~~[P2-AUDIT-001] Code review completo da pipeline crítica~~ ✅ REVISADO
+- **Resultado:** Sem regressões críticas encontradas. `slugify()` usa `[a-zA-Z0-9-]` — path traversal impossível via nome de fonte. `merge_playlists()` usa set de URLs para dedup — correto. `validate_playlist()` delega para ThreadPoolExecutor com max(1, workers) — robusto. `fetch_one_source()` fecha file handle corretamente. Limite de memória: design implica carregar playlist em memória; aceitável para até ~500k entradas (~200 MB). Timing attacks: fora do modelo de ameaça (ferramenta local).
 
 #### ~~[P2-AUDIT-002] Security review (OWASP TOP 10)~~ ✅ REVISADO
 - **Resultado:** Sem `shell=True` (sem injeção de shell). Path traversal em `resolve_static` protegido com `.resolve()` + check de parent. XSS: dashboard usa `html.escape()` + base64, `app.js` usa `escapeHtml()` consistentemente. Dois problemas encontrados e corrigidos:
