@@ -1162,11 +1162,9 @@ def fetch_sources(
     total = len(specs)
 
     limiter = HostRateLimiter()
-    print(
-        f"[fetch] total={total} workers={workers} timeout={timeout} "
-        f"host_concurrency={DEFAULT_HOST_CONCURRENCY}",
-        file=sys.stderr,
-        flush=True,
+    feedback(
+        f"fetch: total={total} workers={workers} timeout={timeout} "
+        f"host_concurrency={DEFAULT_HOST_CONCURRENCY}"
     )
     with cf.ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
         future_map = {
@@ -1198,10 +1196,8 @@ def fetch_sources(
                 checked == 1 or checked % progress_every == 0 or checked == total
             ):
                 pct = round((checked / max(1, total)) * 100, 2)
-                print(
-                    f"[fetch] {checked}/{total} ({pct}%) ok={ok_seen} fail={fail_seen} last={entry['name']}",
-                    file=sys.stderr,
-                    flush=True,
+                feedback(
+                    f"fetch: {checked}/{total} ({pct}%) ok={ok_seen} fail={fail_seen} last={entry['name']}"
                 )
 
     complete_manifest = [item for item in manifest if item is not None]
@@ -1607,11 +1603,7 @@ def validate_playlist(
     checked_so_far = cache_hits
 
     if cache_hits:
-        print(
-            f"[validate] cache: {cache_hits}/{total_entries} entradas resolvidas",
-            file=sys.stderr,
-            flush=True,
-        )
+        feedback(f"validate: cache: {cache_hits}/{total_entries} entradas resolvidas")
 
     with cf.ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
         future_map = {
@@ -1649,11 +1641,9 @@ def validate_playlist(
                 or checked_so_far == total_entries
             ):
                 pct = round((checked_so_far / max(1, total_entries)) * 100, 2)
-                print(
-                    f"[validate] {checked_so_far}/{total_entries} ({pct}%) "
-                    f"valid={valid_seen} invalid={checked_so_far - valid_seen}",
-                    file=sys.stderr,
-                    flush=True,
+                feedback(
+                    f"validate: {checked_so_far}/{total_entries} ({pct}%) "
+                    f"valid={valid_seen} invalid={checked_so_far - valid_seen}"
                 )
 
     results.sort(
