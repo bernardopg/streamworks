@@ -112,10 +112,8 @@ Roadmap estruturado por prioridade (P0 → P4) e dificuldade. Os itens são orga
 - **Dificuldade:** Difícil
 - **Requisitos:** video.js ou hls.js, CORS headers no servidor
 
-#### [P2-FEAT-011] Export de playlists com subcódigos de região/idioma
-- **Descrição:** Ex: `profiles/pt-br-sports.m3u` contendo só canais em português esportivos.
-- **Dificuldade:** Média
-- **Solução:** Estender `config/profiles.json` com tags de idioma/região, filtrar por elas
+#### ~~[P2-FEAT-011] Export de playlists com subcódigos de região/idioma~~ ✅ IMPLEMENTADO
+- **Fix:** `profile_matches()` agora suporta `languages` (filtra por `tvg-language`) e `regions` (filtra por `tvg-country`) em perfis. Matching case-insensitive e parcial (ex: "Portuguese" bate "Portuguese (Brazil)"). Perfis existentes não são afetados. Para criar `pt-br-sports.m3u` basta adicionar `{"slug":"pt-br-sports","languages":["portuguese"],"regions":["br"],"include":["sport","futebol"]}` em `config/profiles.json`. 21 testes em `tests/test_profiles.py`.
 
 ### Improvements
 
@@ -296,7 +294,7 @@ Roadmap estruturado por prioridade (P0 → P4) e dificuldade. Os itens são orga
 
 | Métrica | Alvo | Status |
 |---------|------|--------|
-| Cobertura de testes | 80%+ | ⚠️ 90 testes (parse, validate, integração, reports) |
+| Cobertura de testes | 80%+ | ⚠️ 111 testes (parse, validate, integração, reports, profiles) |
 | Type hints | 100% | ⚠️ 40% |
 | Bugs P0 abertos | 0 | ✅ 0 |
 | Bugs P1 abertos | 0-2 | ✅ 0 |

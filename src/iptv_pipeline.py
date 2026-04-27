@@ -851,6 +851,8 @@ def profile_matches(entry: Entry, profile: dict[str, Any]) -> bool:
     hosts = {item.lower() for item in profile.get("hosts", [])}
     include = [item.lower() for item in profile.get("include", [])]
     exclude = [item.lower() for item in profile.get("exclude", [])]
+    languages = {item.lower() for item in profile.get("languages", [])}
+    regions = {item.lower() for item in profile.get("regions", [])}
 
     if sources and entry.source.lower() not in sources:
         return False
@@ -862,6 +864,14 @@ def profile_matches(entry: Entry, profile: dict[str, Any]) -> bool:
         return False
     if exclude and any(token in text for token in exclude):
         return False
+    if languages:
+        entry_lang = entry.attrs.get("tvg-language", "").lower()
+        if not any(lang in entry_lang for lang in languages):
+            return False
+    if regions:
+        entry_region = entry.attrs.get("tvg-country", "").lower()
+        if not any(reg in entry_region for reg in regions):
+            return False
     return True
 
 
