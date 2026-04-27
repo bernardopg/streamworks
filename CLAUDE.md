@@ -1,279 +1,441 @@
-# CLAUDE.md
+# CLAUDE.md — Guia de Desenvolvimento
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+Este arquivo fornece contexto completo para o Claude Code trabalhar com este repositório.
 
-## Project Overview
+---
 
-**IPTV Workspace** — a local workspace for discovering, downloading, consolidating, normalizing, validating, and publishing M3U playlists with a predictable operation flow. The main pipeline is driven by Python and has both CLI and desktop GUI interfaces.
+## Visão Geral do Projeto
 
-Core flow:
-1. Discover new playlists from controlled seeds
-2. Fetch declared sources
-3. Consolidate into a master library
-4. Normalize and filter invalid entries
-5. Validate streams via ffmpeg/curl with SQLite cache (TTL 24h) and per-host rate limiting
-6. Generate thematic profiles
-7. Publish local dashboard and archive daily results
+**IPTV Workspace** — workspace local para descobrir, baixar, consolidar, normalizar, validar e publicar playlists M3U. O pipeline é puramente Python, com interface CLI e GUI desktop.
 
-## Common Commands
+### Fluxo principal
 
-### Daily Operation
+```
+discover → fetch → merge → normalize → validate → profiles → dashboard → archive
+```
+
+| Etapa | Entrada | Saída |
+|-------|---------|-------|
+| `discover` | seeds + allowlist | `data/discovered/` |
+| `fetch` | sources.txt + discovered | `data/raw/<data>/` |
+| `merge` | `data/raw/<data>/` | `playlists/current/master.m3u` |
+| `normalize` | `master.m3u` | `playlists/current/normalized.m3u` |
+| `validate` | `normalized.m3u` + cache SQLite | `playlists/current/functional.m3u` |
+| `profiles` | `functional.m3u` + profiles.json | `playlists/current/profiles/*.m3u` |
+| `dashboard` | `latest.json` + templates | `data/dashboard/index.html` |
+| `archive` | `playlists/current/` | `playlists/archive/<data>/` |
+
+---
+
+## Comandos Diários
 
 ```bash
 cd /home/bitter/iptv
 
-# Quick library update (fetch → merge → normalize → profiles → dashboard)
+./iptv update               # fetch → merge → normalize → profiles → dashboard
+./iptv validate             # testa streams, gera functional.m3u
+./iptv validate --preset fast       # 64 workers, 5s timeout
+./iptv validate --preset moderate   # 32 workers, 15s timeout (padrão equilibrado)
+./iptv validate --preset thorough   # 16 workers, 30s timeout
+./iptv validate --preset overnight  # 8 workers, 60s timeout (sem pressa)
+./iptv full-validation      # validate completo com lock de PID e log dedicado
+./iptv daily                # ciclo completo (discover → ... → archive)
+./iptv dashboard --open     # regenera dashboard e abre no browser
+
+./iptv report-html --date 2026-04-26 --open  # abre relatório HTML da validação
+./iptv compare --date-a 2026-04-25 --date-b 2026-04-26  # diff entre dois relatórios
+./iptv cache-stats          # estatísticas do cache SQLite
+./iptv cache-purge          # remove entradas expiradas
+./iptv validate --no-cache  # ignora e descarta o cache
+
+./iptv-gui                  # abre GUI desktop
+```
+
+### Pipeline granular (baixo nível)
+
+```bash
+python3 src/iptv_pipeline.py discover --max-links 500 --workers 8
+python3 src/iptv_pipeline.py fetch --workers 32 --timeout 45
+python3 src/iptv_pipeline.py merge
+python3 src/iptv_pipeline.py normalize
+python3 src/iptv_pipeline.py validate --workers 16 --timeout 12 --preset fast
+python3 src/iptv_pipeline.py compare --date-a 2026-04-25 --date-b 2026-04-26
+python3 src/iptv_pipeline.py profiles
+python3 src/iptv_pipeline.py dashboard
+python3 src/iptv_pipeline.py archive
+python3 src/iptv_pipeline.py daily
+python3 src/iptv_pipeline.py search --query "globo" --limit 20
+python3 src/iptv_pipeline.py parse   # TSV para uso com fzf
+```
+
+---
+
+## Testes
+
+O projeto tem **suite de testes automatizados** com pytest.
+
+```bash
+python3 -m pytest tests/              # todos os testes (111+)
+python3 -m pytest tests/ -v           # verbose com nome de cada teste
+python3 -m pytest tests/test_reports.py -v   # arquivo específico
+python3 -m pytest tests/ -k "validate"       # filtro por nome
+python3 -m pytest tests/ -q --tb=short       # saída compacta
+```
+
+### Estrutura de testes
+
+| Arquivo | Escopo | Testes |
+|---------|--------|--------|
+| `tests/conftest.py` | Fixtures: `project_env`, `make_m3u` | — |
+| `tests/test_parse_extinf.py` | `parse_extinf`, `parse_playlist_file`, `render_extinf` | 36 |
+| `tests/test_validate_pipeline.py` | `validate_playlist` com mock HTTP | 19 |
+| `tests/test_integration.py` | `merge_playlists`, `normalize_playlist`, pipeline completo | 19 |
+| `tests/test_reports.py` | `render_validation_report_html`, `compare_validations` | 18 |
+| `tests/test_profiles.py` | `profile_matches` com sources/groups/languages/regions | 21 |
+
+### Padrão de isolamento
+
+O `conftest.py` usa `monkeypatch` para redirecionar **todas** as globais de path do pipeline para diretórios temporários:
+
+```python
+# conftest.py — fixture project_env
+monkeypatch.setattr(iptv_pipeline, "CONFIG_DIR", tmp_config)
+monkeypatch.setattr(iptv_pipeline, "REPORTS_DIR", tmp_reports)
+monkeypatch.setattr(iptv_pipeline, "VALIDATION_CACHE_PATH", tmp_cache)
+# ... todas as demais
+```
+
+**Armadilha conhecida:** argumentos default de funções e `__init__` capturados na definição da classe **não** são afetados por monkeypatch. A `ValidationCache` usa `path: Path | None = None` com resolução tardia no body — esse padrão deve ser mantido em qualquer nova cache.
+
+Para mockar `validate_stream`:
+```python
+from unittest.mock import patch
+with patch.object(iptv_pipeline, "validate_stream", side_effect=minha_funcao):
+    validate_playlist(...)
+```
+
+---
+
+## Variáveis de Ambiente
+
+### Fetch e download
+
+| Variável | Padrão | Descrição |
+|----------|--------|-----------|
+| `IPTV_USER_AGENT` | Chrome 124 UA | User-Agent nas requisições |
+| `IPTV_FETCH_TIMEOUT` | `45` | Timeout HTTP por fonte (segundos) |
+| `IPTV_FETCH_WORKERS` | `32` | Threads de download paralelo |
+| `IPTV_FETCH_RETRIES` | `1` | Tentativas em caso de falha |
+| `IPTV_FETCH_LIMIT` | `0` | Baixar só N fontes (0 = todas) |
+| `HTTP_PROXY` / `HTTPS_PROXY` | — | Proxy HTTP padrão POSIX |
+| `NO_PROXY` | — | Hosts excluídos do proxy |
+
+### Validação
+
+| Variável | Padrão | Descrição |
+|----------|--------|-----------|
+| `IPTV_TIMEOUT` | `20` | Timeout por stream (segundos) |
+| `IPTV_WORKERS` | `32` | Threads de validação paralela |
+| `VALIDATION_LIMIT` | `0` | Validar só N streams (0 = todos) |
+| `IPTV_CACHE_TTL` | `86400` | Validade do cache em segundos (0 = desativa) |
+| `IPTV_HOST_CONCURRENCY` | `4` | Máximo de conexões simultâneas por hostname |
+| `IPTV_HOST_DELAY_MS` | `0` | Delay mínimo entre requests ao mesmo host (ms) |
+
+### Autenticação
+
+| Variável | Padrão | Descrição |
+|----------|--------|-----------|
+| `IPTV_BEARER_<HOST>` | — | Bearer token para host específico (HOST em MAIÚSCULAS_COM_UNDERLINE) |
+
+### Descoberta
+
+| Variável | Padrão | Descrição |
+|----------|--------|-----------|
+| `IPTV_DISCOVER_WORKERS` | `8` | Threads para crawl paralelo |
+| `IPTV_DISCOVER_CACHE_TTL` | `86400` | Cache TTL de páginas crawladas (segundos) |
+
+### Alertas e debug
+
+| Variável | Padrão | Descrição |
+|----------|--------|-----------|
+| `IPTV_ALERT_DROP_PCT` | `30` | Queda em pp que dispara alerta de falha em massa |
+| `IPTV_ALERT_MIN_ENTRIES` | `50` | Volume mínimo para avaliar alerta |
+| `IPTV_DEBUG` | — | `1` para imprimir tracebacks completos no stderr |
+
+---
+
+## Arquitetura
+
+### Layout de componentes
+
+```
+src/iptv_pipeline.py   ← pipeline puro (todas as funções de dados)
+        ↑
+src/iptv_ops.py        ← CLI wrapper (./iptv), integração Kodi, automação
+        ↑
+./iptv                 ← entry point executável
+
+src/iptv_gui.py        ← GUI Tk (dark theme, worker thread, log pane)
+        ↓
+src/control_room_server.py  ← HTTP server (localhost:8472, mpv IPC, HLS proxy)
+
+src/webui/             ← templates HTML/CSS/JS do dashboard
+```
+
+### Camadas e responsabilidades
+
+- **`iptv_pipeline.py`** — toda a lógica de dados: parse, cache, rate limiting, autenticação, validação, HTML reports, comparação histórica. Sem dependências de GUI ou I/O de usuário.
+- **`iptv_ops.py`** — CLI e integração com sistemas externos (Kodi, systemd, cron, mpv). Importa de `iptv_pipeline` e despacha subcomandos.
+- **`iptv_gui.py`** — dispara subprocessos do `./iptv` via `subprocess.Popen`, drena stdout para o painel de log. Não chama o pipeline diretamente.
+- **`control_room_server.py`** — servidor HTTP local com endpoints para play/stop mpv, status Kodi, HLS proxy reverso. Importa de `iptv_pipeline` e `iptv_ops`.
+
+### Fluxo de dados detalhado
+
+```
+config/sources.txt ──┐
+config/discovery/    ├─→ fetch_sources() ─→ data/raw/<data>/<grupo>/<nome>.m3u
+data/discovered/   ──┘
+
+data/raw/<data>/  ─→ merge_playlists()  ─→ playlists/current/master.m3u
+                                           data/reports/<data>/merge.json
+
+master.m3u ─→ normalize_playlist()  ─→ playlists/current/normalized.m3u
+               config/filters.txt           ↑ filtra esquemas não-media
+               BLOCK_PATTERNS               ↑ rejeita javascript:, file:// etc.
+               config/filters.txt (regex)   data/reports/<data>/normalize.json
+
+normalized.m3u ─→ validate_playlist()
+                   data/validation_cache.db (SQLite TTL 24h)
+                   HostRateLimiter (semáforo por hostname + delay)
+                   validate_stream() via ffmpeg → curl → HTTP
+                   _compute_validation_baseline() (alerta queda ≥ 30pp)
+                   render_validation_report_html()
+                   ─→ playlists/current/functional.m3u
+                   ─→ data/reports/<data>/validation.json
+                   ─→ data/reports/<data>/ranking.csv
+                   ─→ data/reports/<data>/report.html
+
+functional.m3u ─→ build_profiles()
+                   config/profiles.json (sources, groups, include/exclude,
+                                         languages, regions)
+                   ─→ playlists/current/profiles/*.m3u
+
+compare_validations(date_a, date_b)
+  ─→ data/reports/<date_b>/compare_<a>_vs_<b>.json
+
+build_stats() + render_dashboard()
+  ─→ data/dashboard/index.html + latest.json
+
+archive_outputs()
+  ─→ playlists/archive/<data>/
+```
+
+---
+
+## Classes e Funções Principais
+
+### `src/iptv_pipeline.py`
+
+#### Estruturas de dados
+
+| Símbolo | Tipo | Descrição |
+|---------|------|-----------|
+| `SourceSpec` | dataclass | Fonte declarada: `name, url, group, notes, mode` |
+| `Entry` | dataclass | Entrada de playlist: `source, url, title, attrs, extra, raw_extinf` |
+
+#### Classes de infraestrutura
+
+| Símbolo | Tipo | Descrição |
+|---------|------|-----------|
+| `ValidationCache` | class | Cache SQLite thread-safe, TTL configurável. `path=None` resolve em tempo de chamada (necessário para monkeypatch) |
+| `HostRateLimiter` | class | Semáforo por hostname + delay mínimo entre requests. `borrow(url)` é context manager |
+
+#### Parse e serialização
+
+| Símbolo | Descrição |
+|---------|-----------|
+| `parse_extinf(line)` | Parseia linha `#EXTINF` → `(attrs_dict, title)` |
+| `render_extinf(entry, rich)` | Gera linha `#EXTINF` com attrs ordenados e escaped |
+| `parse_playlist_file(path, source)` | Dispatcher: detecta formato (M3U/XSPF/PLS) e delega |
+| `parse_xspf(path, source)` | Parseia XSPF via ElementTree com suporte a namespace |
+| `parse_pls(path, source)` | Parseia PLS via configparser |
+| `_parse_m3u_file(path, source)` | Parseia M3U/M3U8 linha a linha |
+| `detect_playlist_format(path)` | Detecta formato por extensão e conteúdo das primeiras linhas |
+| `write_playlist(path, entries, ...)` | Serializa lista de Entry para arquivo M3U |
+
+#### Pipeline
+
+| Símbolo | Descrição |
+|---------|-----------|
+| `discover_sources(max_links, workers)` | Crawla seeds em paralelo, extrai URLs M3U |
+| `fetch_sources(timeout, workers, ...)` | Download paralelo com rate limiting e auth |
+| `fetch_one_source(spec, out_dir, ...)` | Baixa uma fonte, retorna dict com status |
+| `merge_playlists(input_root)` | Consolida raw → master (dedup por URL) |
+| `normalize_playlist(input_file)` | Aplica filtros, rejeita esquemas não-media, dedup |
+| `validate_playlist(input_file, ...)` | Valida streams com cache + limiter, gera relatório |
+| `validate_stream(url, timeout, ...)` | Testa um stream via ffmpeg → curl → HTTP |
+| `build_profiles()` | Gera recortes temáticos segundo profiles.json |
+| `profile_matches(entry, profile)` | Testa se entry bate critérios: sources, groups, hosts, include, exclude, languages, regions |
+| `render_dashboard(stats)` | Gera HTML + JSON do dashboard a partir de templates |
+| `archive_outputs(today)` | Copia saídas correntes para arquivo histórico |
+| `daily_refresh()` | Executa pipeline completo em sequência |
+
+#### Relatórios e análise
+
+| Símbolo | Descrição |
+|---------|-----------|
+| `render_validation_report_html(report, dir)` | Gera `report.html` dark-theme com métricas, ranking e falhas |
+| `compare_validations(date_a, date_b)` | Diff entre dois validation.json; salva JSON e retorna dict |
+| `_compute_validation_baseline(today, ranking)` | Compara com últimos 7 dias, emite alerta se queda ≥ threshold |
+| `build_stats()` | Agrega métricas de todos os relatórios para latest.json |
+
+#### Utilitários
+
+| Símbolo | Descrição |
+|---------|-----------|
+| `feedback(message, level)` | Canal único de logging → stderr `[level] message` |
+| `extract_auth(url)` | Extrai Basic Auth ou lê Bearer de env → `(url_limpa, header)` |
+| `read_json_file(path, default)` | Lê JSON com fallback seguro |
+| `read_lines(path)` | Lê arquivo com detecção automática de encoding |
+| `slugify(text)` | Sanitiza para `[a-zA-Z0-9-]` (path-safe) |
+| `VALIDATION_PRESETS` | Dict com presets fast/moderate/thorough/overnight |
+
+### `src/iptv_ops.py`
+
+| Símbolo | Descrição |
+|---------|-----------|
+| `run_full_validation()` | Validate completo com lock PID, log dedicado, dashboard de fallback |
+| `launch_player(url, player)` | Abre URL em mpv/vlc/ffplay |
+| `launch_kodi(list_path, epg_url)` | Configura e abre o Kodi |
+| `write_systemd_user_unit()` | Instala systemd timer; verifica linger se daemon não ativo |
+| `build_parser()` | Define todos os subcomandos do CLI |
+
+---
+
+## Segurança
+
+Pontos validados (P2-AUDIT-002):
+
+- **Injeção de shell:** zero `shell=True` em todo o codebase. Todos os `subprocess.run()` usam listas.
+- **Path traversal:** `resolve_static()` em `control_room_server.py` usa `.resolve()` + verificação de parent. `slugify()` permite só `[a-zA-Z0-9-]`.
+- **XSS:** `render_validation_report_html()` usa `html.escape()` em todo conteúdo dinâmico. Dashboard usa `html.escape()` para tokens e base64 para payload. `app.js` usa `escapeHtml()` em todos os `innerHTML`.
+- **URLs maliciosas:** `normalize_playlist()` rejeita entradas com esquema não-media (bloqueia `javascript:`, `file://`, etc.). `openBtn.href` em `app.js` valida `https?://` antes de atribuir.
+- **CSRF:** não aplicável (servidor local sem autenticação nem side-effects externos).
+
+---
+
+## Padrões de Design
+
+1. **Config → Pipeline → Output** — arquivos de config são a única fonte de verdade; saídas são determinísticas e reprodutíveis.
+2. **Staged data** — cada etapa escreve arquivos intermediários; re-executar uma etapa não exige re-fetch.
+3. **Concorrência via ThreadPoolExecutor** — fetch e validate usam `concurrent.futures` com worker count configurável.
+4. **M3U como transporte** — playlists são o formato canônico; todos os parsers (M3U/XSPF/PLS) produzem `Entry` uniforme.
+5. **Logging via `feedback()`** — canal único para stderr: `[info]`, `[warn]`, `[error]`. Nunca `print(..., file=sys.stderr)` diretamente no pipeline.
+6. **CLI-first, GUI-optional** — toda lógica em `iptv_pipeline.py`; GUI é wrapper sobre subprocessos `./iptv`.
+7. **Snapshots diários determinísticos** — cada run cria artefatos em `data/<etapa>/<data>/` e arquiva em `playlists/archive/<data>/`.
+8. **Monkeypatch-friendly** — globais de path (`CONFIG_DIR`, `REPORTS_DIR`, etc.) e `VALIDATION_CACHE_PATH` são sempre resolvidos em tempo de chamada, não em tempo de definição.
+
+---
+
+## Fluxo de Trabalho para Desenvolvimento
+
+### Adicionar nova fonte
+
+```bash
+echo "nome|https://host.tv/lista.m3u|grupo|notas" >> config/sources.txt
 ./iptv update
+grep "host.tv" playlists/current/master.m3u | head -5
+```
 
-# Validate current library (tests stream URLs, outputs functional.m3u)
+### Adicionar filtro de limpeza
+
+```bash
+echo "padrao-ruido" >> config/filters.txt
+python3 -c "import re; re.compile('padrao-ruido')"  # validar regex
+./iptv normalize
+```
+
+### Criar perfil temático
+
+Adicionar a `config/profiles.json`:
+```json
+{
+  "slug": "pt-br-esportes",
+  "title": "Brasil — Esportes",
+  "languages": ["portuguese"],
+  "regions": ["br"],
+  "include": ["esporte", "futebol", "sport"],
+  "exclude": ["+18", "adult"],
+  "prefer_validated": true,
+  "max_entries": 500
+}
+```
+```bash
+./iptv profiles
+ls playlists/current/profiles/
+```
+
+### Comparar validações de dois dias
+
+```bash
+./iptv compare --date-a 2026-04-25 --date-b 2026-04-26
+cat data/reports/2026-04-26/compare_2026-04-25_vs_2026-04-26.json | python3 -m json.tool
+```
+
+### Gerar e abrir relatório HTML
+
+```bash
 ./iptv validate
-
-# Full validation with dedicated log and lock
-./iptv full-validation
-
-# Complete daily cycle (discover → fetch → merge → normalize → validate → profiles → dashboard → archive)
-./iptv daily
-
-# Open dashboard in browser
-./iptv dashboard --open
-
-# Open desktop GUI
-./iptv-gui
+./iptv report-html --date $(date +%Y-%m-%d) --open
 ```
 
-### Low-level Pipeline Steps
-
-Each step can be run independently via `src/iptv_pipeline.py`:
+### Agendar automação
 
 ```bash
-python3 src/iptv_pipeline.py discover      # crawl discovery seeds
-python3 src/iptv_pipeline.py fetch         # download sources
-python3 src/iptv_pipeline.py merge         # consolidate playlists
-python3 src/iptv_pipeline.py normalize     # filter/clean
-python3 src/iptv_pipeline.py validate      # test streams (can be slow)
-python3 src/iptv_pipeline.py profiles      # generate thematic profiles
-python3 src/iptv_pipeline.py dashboard     # render web UI
-python3 src/iptv_pipeline.py archive       # snapshot daily output
-```
-
-### Useful Parameters
-
-Many commands accept:
-- `--workers N` — concurrency level (default: 32 for fetch, 32 for validation)
-- `--timeout N` — HTTP timeout in seconds (default: 20 for validation, 45 for fetch)
-- `--limit N` — process only N items (0 = no limit, default: 0)
-- `--progress-every N` — log progress every N items
-- `--input <path>` — input playlist file (for validate, normalize, etc.)
-- `--no-cache` — (validate only) skip and discard the SQLite validation cache
-
-### Cache and rate limiting commands
-
-```bash
-./iptv cache-stats          # show cache hit counts from data/validation_cache.db
-./iptv cache-purge          # remove expired entries from the cache
-./iptv validate --no-cache  # force re-test of all streams
-```
-
-Example:
-```bash
-./iptv validate --workers 12 --timeout 10 --limit 500
-./iptv update --workers 24 --timeout 60 --progress-every 50
-```
-
-### Environment Variables
-
-| Variable | Default | Scope |
-|----------|---------|-------|
-| `IPTV_USER_AGENT` | Chrome 124 UA | fetch + validate |
-| `IPTV_TIMEOUT` | `20` | validation timeout (seconds) |
-| `IPTV_WORKERS` | `32` | validation thread count |
-| `IPTV_FETCH_TIMEOUT` | `45` | fetch timeout (seconds) |
-| `IPTV_FETCH_WORKERS` | `32` | fetch thread count |
-| `IPTV_FETCH_RETRIES` | `1` | fetch retry count |
-| `VALIDATION_LIMIT` | `0` | items to validate (0 = all) |
-| `IPTV_CACHE_TTL` | `86400` | validation cache TTL in seconds (0 = disabled) |
-| `IPTV_HOST_CONCURRENCY` | `4` | max simultaneous connections per hostname |
-| `IPTV_HOST_DELAY_MS` | `0` | min delay between requests to same host (ms) |
-| `IPTV_BEARER_<HOST>` | — | Bearer token for a specific host (HOST in UPPER_SNAKE) |
-| `IPTV_DISCOVER_WORKERS` | `8` | parallel threads for seed crawling |
-| `IPTV_DISCOVER_CACHE_TTL` | `86400` | cache TTL for crawled seed pages (0 = disabled) |
-| `IPTV_DEBUG` | — | set to `1` to print full tracebacks on error |
-| `IPTV_ALERT_DROP_PCT` | `30` | success-rate drop (pp) that triggers mass-failure alert |
-| `IPTV_ALERT_MIN_ENTRIES` | `50` | minimum entries before alert is evaluated |
-
-## Architecture
-
-### Component Layout
-
-```
-iptv_pipeline.py  — Pure pipeline: discover, fetch, merge, normalize, validate, profiles, dashboard, archive
-    ↑
-iptv_ops.py       — CLI wrapper: parses ./iptv commands, calls pipeline, handles Kodi/player integration
-    ↑
-./iptv            — Entry point (Python wrapper script)
-
-iptv_gui.py       — Tk desktop GUI (dark theme, threaded commands, log pane)
-    ↓
-control_room_server.py  — HTTP server for web dashboard (local port 8472)
-
-webui/            — HTML/CSS/JS templates for dashboard (index.html, styles.css, app.js)
-```
-
-### Data Flow
-
-**Inputs:**
-- `config/sources.txt` — direct URLs to fetch
-- `config/discovery_seeds.txt` — seeds for crawling (iptv-org repo, GitHub searches, etc.)
-- `config/source_allowlist.txt` — domain whitelist for crawler
-- `config/filters.txt` — regex patterns to reject noise/placeholders
-- `config/profiles.json` — thematic profile definitions
-- `config/epgs.txt` — EPG/XMLTV sources to inject in playlist headers
-- `config/gui_settings.json` — GUI state (persisted by iptv_gui.py)
-
-**Processing:**
-1. `data/raw/<date>/` — raw downloads from fetch
-2. `data/merged/<date>/` — consolidated master library
-3. `data/normalized/<date>/` — filtered/cleaned library
-4. `data/validated/<date>/` — streams that passed validation
-
-**Outputs:**
-- `playlists/current/master.m3u` — raw consolidated
-- `playlists/current/normalized.m3u` — filtered
-- `playlists/current/functional.m3u` — validated streams only
-- `playlists/current/profiles/*.m3u` — thematic cuts
-- `data/dashboard/index.html` — rendered web UI
-- `data/dashboard/latest.json` — metrics consumed by GUI and web UI
-- `data/reports/<date>/validation.json` — detailed validation results
-- `data/reports/<date>/ranking.csv` — source ranking by working streams
-- `playlists/archive/<date>/` — historical snapshots
-
-### Key Classes and Functions
-
-**iptv_pipeline.py:**
-- `SourceSpec` — source declaration (name, URL, group, mode)
-- `Entry` — playlist entry (source, URL, title, attributes)
-- `fetch_sources(specs, ...)` — download playlists with retry/concurrency
-- `merge_playlists(...)` — consolidate to master
-- `normalize_playlist(...)` — apply filters
-- `validate_playlist(...)` — test streams in parallel
-- `build_profiles(...)` — generate thematic outputs
-- `render_dashboard(...)` — generate HTML/JSON dashboard
-- `daily_refresh(...)` — full pipeline in sequence
-
-**iptv_ops.py:**
-- `launch_player(url, player=mpv|vlc)` — play URL in external player
-- `launch_kodi(...)` — configure IPTV Simple Client addon
-- `automation_cron_line(schedule, command)` — format cron entries
-- `automation_exec_start(command)` — systemd ExecStart format
-
-**iptv_gui.py:**
-- `Tk` GUI with dark theme (#0b0e14 base, #ff9557 accent amber)
-- Actions: update, validate, serve, Kodi setup, play ad-hoc URL
-- Worker thread for long-running commands with integrated log pane
-- Hardware-aware performance presets: Econômico, Rápido, Balanceado, Agressivo, Laboratório, Overnight
-- Automation tab for systemd/cron scheduling with real-time status
-
-**control_room_server.py:**
-- Flask/WSGI HTTP server on port 8472
-- Exposes API endpoints for GUI and web dashboard
-- Streaming output from running commands
-
-### Validation Logic
-
-The `validate_playlist()` function in iptv_pipeline.py:
-- Reads M3U entries
-- Tests each URL via HTTP HEAD request (fast) or GET (fallback)
-- Filters out entries that timeout or fail
-- Tracks per-source success rate for ranking
-- Outputs functional.m3u and reports
-
-Performance scales with `--workers` and `--timeout`:
-- High workers + low timeout = aggressive (fast, may miss slow streams)
-- Low workers + high timeout = conservative (slow, catches more)
-
-## File Navigation
-
-For quick onboarding:
-1. **README.md** — user-facing overview and quick start
-2. **docs/COMMANDS.md** — command reference with examples
-3. **docs/CONFIGURATION.md** — config file descriptions
-4. **src/iptv_ops.py** — CLI entry points and Kodi integration
-5. **src/iptv_pipeline.py** — core pipeline, data structures, validation
-6. **src/iptv_gui.py** — desktop GUI implementation
-7. **src/control_room_server.py** — HTTP server for web UI
-8. **src/webui/** — HTML/CSS/JS templates (use tokens like `__LATEST_JSON__`)
-
-## Common Workflows
-
-### Adding a New Source
-
-1. Edit `config/sources.txt` with format: `name | url | group | notes | mode`
-   - mode = `fetch` (download directly) or `crawl` (discover links within)
-2. Run `./iptv update` to pull the new source
-3. Check `playlists/current/master.m3u` for the entries
-
-### Adjusting Validation Aggressiveness
-
-- Edit `config/gui_settings.json` → `validation_preset` or use GUI presets
-- Presets auto-scale `--workers` and `--timeout` based on hardware
-- Run `./iptv validate --workers X --timeout Y` to override
-
-### Scheduling Automation
-
-Via GUI Automation tab:
-- Select command (daily, update, validate, etc.)
-- Enter cron schedule (e.g., `0 2 * * *` for 2 AM daily)
-- Click install → systemd timer or cron entry created
-- Logs go to `logs/cron.log`
-
-Via command line:
-```bash
+# Via CLI
 python3 src/iptv_ops.py automation-install daily "0 2 * * *"
+
+# Via systemd
+./iptv install-systemd-user --calendar '*-*-* 02:00:00' --command daily
+./iptv status-systemd-user
 ```
 
-### Publishing for Kodi
+---
 
-1. Run `./iptv validate` to generate `playlists/current/functional.m3u`
-2. In GUI or via `./iptv kodi-link`, configure addon path
-3. Kodi's IPTV Simple Client reads the M3U + EPG from playlist headers
+## Performance
 
-### Web Dashboard
+| Etapa | Bottleneck | Escala com |
+|-------|-----------|-----------|
+| `fetch` | Banda e servidores upstream | `--workers`, `--timeout` |
+| `normalize` | CPU (regex) | Single-thread; ~instante para <100k entradas |
+| `validate` | I/O de rede | `--workers`, `--timeout`; preset `fast` = 64w/5s |
+| `discover` | Banda + parse HTML | `IPTV_DISCOVER_WORKERS`, cache TTL |
+| `dashboard` | Negligível | ~100ms para 10k entradas |
 
-- Static HTML generated at `data/dashboard/index.html`
-- Consumes live metrics from `data/dashboard/latest.json` (updated by each command)
-- Templates in `src/webui/` use Python string placeholders like `__LATEST_JSON__` or `__TIMESTAMP__`
-- Theme: dark base (#0b0e14) with amber accent (#ff9557)
-- Edit `src/webui/index.html`, `styles.css`, or `app.js` then run `./iptv dashboard` to regenerate
+### Presets de validação
 
-## Testing
+| Preset | Workers | Timeout | Uso recomendado |
+|--------|---------|---------|-----------------|
+| `fast` | 64 | 5s | Triagem rápida, banda boa |
+| `moderate` | 32 | 15s | Uso cotidiano |
+| `thorough` | 16 | 30s | Validação cuidadosa |
+| `overnight` | 8 | 60s | Run noturno sem pressa |
 
-No automated test suite in the repo. For manual testing:
+---
 
-```bash
-# Test a single source
-./iptv fetch --input config/sources.txt --limit 1
+## Navegação de Arquivos
 
-# Validate a subset to verify filters
-./iptv validate --input playlists/current/normalized.m3u --limit 100
-
-# Check filter behavior
-python3 src/iptv_pipeline.py normalize --input data/merged/$(date +%Y-%m-%d)/master.m3u --dry-run
-```
-
-## Performance Notes
-
-- **Fetch** scales with `--workers` and `--timeout`; network bandwidth and upstream server limits are the bottleneck
-- **Validate** is I/O-bound; 32 workers handles most cases; increase timeout if your network is slow
-- **Normalize** is regex-bound; single-threaded, usually instant for &lt;100k entries
-- **Discover** crawls GitHub and iptv-org repo; can take several minutes depending on bandwidth and allowlist size
-- Dashboard rendering (HTML + JSON) is negligible (~100ms for 10k entries)
-
-## Design Patterns
-
-1. **Config → Pipeline → Output** — Config files drive pipeline behavior; outputs are deterministic and reproducible
-2. **Staged data** — Each pipeline stage outputs intermediate files so you can re-run downstream steps without re-fetching
-3. **Concurrency via ThreadPoolExecutor** — fetch and validate use `concurrent.futures` with configurable worker count
-4. **M3U as transport** — Playlists are the canonical data format; all tools consume and produce M3U
-5. **Reports + Metrics** — JSON and CSV reports for analysis; `latest.json` is consumed by GUI/web dashboard for live updates
-6. **CLI-first, GUI-optional** — Core logic in iptv_pipeline.py, CLI wrapper in iptv_ops.py, GUI is a thin layer over ops
-7. **Deterministic daily snapshots** — Each `./iptv daily` or manual run creates timestamped outputs under `data/` and archives to `playlists/archive/`
+| Arquivo | Leia quando quiser... |
+|---------|----------------------|
+| `README.md` | Visão geral de usuário |
+| `docs/COMMANDS.md` | Referência completa de comandos |
+| `docs/CONFIGURATION.md` | Formato de cada arquivo de config |
+| `docs/PROJECT_MAP.md` | Mapa de componentes e fluxo de dados |
+| `docs/GUI.md` | Interface gráfica e atalhos |
+| `docs/KODI.md` | Integração com Kodi |
+| `src/iptv_pipeline.py` | Pipeline, cache, auth, validação, relatórios |
+| `src/iptv_ops.py` | CLI, Kodi, automação |
+| `src/iptv_gui.py` | GUI Tk dark-theme |
+| `src/control_room_server.py` | Servidor HTTP local |
+| `src/webui/` | Templates HTML/CSS/JS |
+| `tests/` | Suite de testes (pytest) |
