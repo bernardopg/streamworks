@@ -77,6 +77,10 @@ BLOCK_PATTERNS = [
 _CREDENTIALS_RE = re.compile(r"^(https?://)([^@/:]+:[^@/]+)@(.+)$")
 
 
+def feedback(message: str, *, level: str = "info") -> None:
+    print(f"[{level}] {message}", file=sys.stderr, flush=True)
+
+
 # ──────────────────────────────────────────────────────────── Feature: Auth ──
 
 def extract_auth(url: str) -> tuple[str, str | None]:
@@ -115,14 +119,32 @@ class ValidationCache:
             self._init_db()
 
     def _connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(str(self._path), check_same_thread=False)
-        conn.execute("PRAGMA journal_mode=WAL")
-        conn.execute("PRAGMA synchronous=NORMAL")
-        return conn
+        try:
+            conn = sqlite3.connect(str(self._path), check_same_thread=False)
+            conn.execute("PRAGMA journal_mode=WAL")
+            conn.execute("PRAGMA synchronous=NORMAL")
+            return conn
+        except sqlite3.Error as exc:
+            parent = self._path.parent
+            raise RuntimeError(
+                "falha ao abrir cache SQLite: "
+                f"path={self._path} parent_exists={parent.exists()} "
+                f"parent_writable={os.access(parent, os.W_OK) if parent.exists() else False} "
+                f"cwd={Path.cwd()} error={exc}"
+            ) from exc
+
+    @contextlib.contextmanager
+    def _connection(self) -> Iterable[sqlite3.Connection]:
+        conn = self._connect()
+        try:
+            with conn:
+                yield conn
+        finally:
+            conn.close()
 
     def _init_db(self) -> None:
         self._path.parent.mkdir(parents=True, exist_ok=True)
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             conn.execute(
                 """CREATE TABLE IF NOT EXISTS stream_cache (
                     url       TEXT PRIMARY KEY,
@@ -138,7 +160,7 @@ class ValidationCache:
     def get(self, url: str) -> tuple[bool, str] | None:
         if self._ttl <= 0:
             return None
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             row = conn.execute(
                 "SELECT ok, detail, checked_at FROM stream_cache WHERE url = ?", (url,)
             ).fetchone()
@@ -152,7 +174,7 @@ class ValidationCache:
     def set(self, url: str, ok: bool, detail: str) -> None:
         if self._ttl <= 0:
             return
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             conn.execute(
                 "INSERT OR REPLACE INTO stream_cache (url, ok, detail, checked_at) "
                 "VALUES (?, ?, ?, ?)",
@@ -163,7 +185,7 @@ class ValidationCache:
         if self._ttl <= 0:
             return 0
         cutoff = time.time() - self._ttl
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             cur = conn.execute(
                 "DELETE FROM stream_cache WHERE checked_at < ?", (cutoff,)
             )
@@ -172,7 +194,7 @@ class ValidationCache:
     def stats(self) -> dict[str, int]:
         if self._ttl <= 0:
             return {"total": 0, "valid": 0, "invalid": 0}
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             total = conn.execute("SELECT COUNT(*) FROM stream_cache").fetchone()[0]
             valid = conn.execute(
                 "SELECT COUNT(*) FROM stream_cache WHERE ok = 1"
@@ -1182,11 +1204,23 @@ def validate_playlist(
     use_cache: bool = True,
 ) -> dict:
     today = today_str()
+    requested_input = input_file
     input_file = input_file or (CURRENT_DIR / "normalized.m3u")
     if not input_file.exists():
+        if requested_input is not None:
+            raise FileNotFoundError(f"playlist de entrada nao encontrada: {input_file}")
+        feedback(
+            f"playlist principal nao encontrada, tentando fallback: {CURRENT_DIR / 'master.m3u'}",
+            level="warn",
+        )
         input_file = CURRENT_DIR / "master.m3u"
     if not input_file.exists():
         raise FileNotFoundError(f"playlist nao encontrada: {input_file}")
+
+    feedback(
+        f"validate: lendo playlist input={input_file} timeout={timeout}s "
+        f"workers={workers} limit={limit or 'sem limite'} cache={'on' if use_cache else 'off'}"
+    )
 
     entries = parse_playlist_file(
         input_file,
@@ -1196,22 +1230,50 @@ def validate_playlist(
     )
     if limit > 0:
         entries = entries[:limit]
+    feedback(f"validate: {len(entries)} entradas carregadas")
 
-    cache = ValidationCache() if use_cache else ValidationCache(ttl=0)
+    cache: ValidationCache | None
+    if use_cache:
+        try:
+            cache = ValidationCache()
+            feedback(
+                f"validate: cache SQLite ativo path={VALIDATION_CACHE_PATH} ttl={DEFAULT_CACHE_TTL}s"
+            )
+        except RuntimeError as exc:
+            feedback(f"validate: cache desativado; {exc}", level="error")
+            cache = None
+    else:
+        cache = None
+        feedback("validate: cache desativado por parametro")
     limiter = HostRateLimiter()
 
     # Separar entradas com resultado em cache das que precisam ser testadas
     results: list[tuple[Entry, bool, str]] = []
     to_test: list[Entry] = []
     cache_hits = 0
+    cache_lookup_failed = False
     for entry in entries:
-        cached = cache.get(entry.url)
+        cached = None
+        if cache is not None:
+            try:
+                cached = cache.get(entry.url)
+            except RuntimeError as exc:
+                if not cache_lookup_failed:
+                    feedback(
+                        f"validate: erro lendo cache; seguindo sem cache. {exc}",
+                        level="error",
+                    )
+                    cache_lookup_failed = True
+                cache = None
         if cached is not None:
             ok, detail = cached
             results.append((entry, ok, f"[cache] {detail}"))
             cache_hits += 1
         else:
             to_test.append(entry)
+    feedback(
+        f"validate: cache_hits={cache_hits} pendentes_para_teste={len(to_test)}"
+    )
 
     valid_seen = sum(1 for _, ok, _ in results if ok)
     total_entries = len(entries)
@@ -1237,7 +1299,19 @@ def validate_playlist(
                 ok, detail = fut.result()
             except Exception as exc:
                 ok, detail = False, f"exception: {exc}"
-            cache.set(entry.url, ok, detail)
+                feedback(
+                    f"validate: excecao validando url={entry.url} error={exc}",
+                    level="error",
+                )
+            if cache is not None:
+                try:
+                    cache.set(entry.url, ok, detail)
+                except RuntimeError as exc:
+                    feedback(
+                        f"validate: erro gravando cache; cache sera ignorado. {exc}",
+                        level="error",
+                    )
+                    cache = None
             if ok:
                 valid_seen += 1
             results.append((entry, ok, detail))
@@ -1265,6 +1339,25 @@ def validate_playlist(
     )
     valid = [entry for entry, ok, _ in results if ok]
     invalid = [entry for entry, ok, _ in results if not ok]
+    failure_reasons: dict[str, int] = {}
+    for _, ok, detail in results:
+        if ok:
+            continue
+        reason = detail.split("|", 1)[0].strip()[:120] or "sem detalhe"
+        failure_reasons[reason] = failure_reasons.get(reason, 0) + 1
+    top_failures = sorted(
+        failure_reasons.items(), key=lambda item: (-item[1], item[0])
+    )[:10]
+    feedback(
+        f"validate: concluido total={len(results)} valid={len(valid)} "
+        f"invalid={len(invalid)} cache_hits={cache_hits}"
+    )
+    if top_failures:
+        feedback(
+            "validate: principais falhas: "
+            + "; ".join(f"{reason}={count}" for reason, count in top_failures[:5]),
+            level="warn",
+        )
 
     source_total: dict[str, int] = {}
     source_ok: dict[str, int] = {}
@@ -1346,6 +1439,9 @@ def validate_playlist(
         "workers": workers,
         "source_ranking": ranking_rows,
         "invalid_samples": [e.url for e in invalid[:50]],
+        "top_failures": [
+            {"detail": detail, "count": count} for detail, count in top_failures
+        ],
     }
     report_dir = REPORTS_DIR / today
     report_dir.mkdir(parents=True, exist_ok=True)

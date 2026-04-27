@@ -14,6 +14,7 @@ import subprocess
 import sys
 import textwrap
 import time
+import traceback
 import webbrowser
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
@@ -54,6 +55,7 @@ from iptv_pipeline import (  # noqa: E402
     build_profiles,
     build_stats,
     daily_refresh,
+    feedback,
     fetch_sources,
     load_epg_urls,
     merge_playlists,
@@ -805,6 +807,24 @@ def run_full_validation(
 
     pid_file.write_text(str(os.getpid()), encoding="utf-8")
 
+    def run_stage(name: str, action):
+        started = time.monotonic()
+        print(f"== {name} ==", flush=True)
+        try:
+            result = action()
+        except Exception as exc:
+            elapsed = time.monotonic() - started
+            feedback(
+                f"full-validation: etapa '{name}' falhou apos {elapsed:.1f}s: "
+                f"{type(exc).__name__}: {exc}",
+                level="error",
+            )
+            raise
+        elapsed = time.monotonic() - started
+        feedback(f"full-validation: etapa '{name}' concluida em {elapsed:.1f}s")
+        print()
+        return result
+
     try:
         with log_file.open("w", encoding="utf-8") as handle, contextlib.ExitStack() as stack:
             stack.enter_context(contextlib.redirect_stdout(Tee((sys.stdout, handle))))
@@ -818,18 +838,13 @@ def run_full_validation(
             print(f"progress_every={progress_every}")
             print()
 
-            print("== validate ==")
-            validate_playlist(input_file, timeout, workers, 0, progress_every)
-            print()
-            print("== profiles ==")
-            build_profiles()
-            print()
-            print("== dashboard ==")
-            render_dashboard(build_stats())
-            print()
-            print("== archive ==")
-            archive_outputs()
-            print()
+            run_stage(
+                "validate",
+                lambda: validate_playlist(input_file, timeout, workers, 0, progress_every),
+            )
+            run_stage("profiles", build_profiles)
+            run_stage("dashboard", lambda: render_dashboard(build_stats()))
+            run_stage("archive", archive_outputs)
             print(f"finished_at={time.strftime('%Y-%m-%dT%H:%M:%S')}")
     finally:
         with contextlib.suppress(OSError):
@@ -1062,7 +1077,18 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: Iterable[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(list(argv) if argv is not None else None)
-    result = args.func(args)
+    try:
+        result = args.func(args)
+    except KeyboardInterrupt:
+        feedback("comando interrompido pelo usuario", level="error")
+        return 130
+    except Exception as exc:
+        feedback(f"comando falhou: {type(exc).__name__}: {exc}", level="error")
+        if os.environ.get("IPTV_DEBUG") == "1":
+            traceback.print_exc()
+        else:
+            feedback("use IPTV_DEBUG=1 para ver traceback completo", level="info")
+        return 1
     if isinstance(result, Path):
         print(result)
     elif isinstance(result, (dict, list)):
