@@ -317,13 +317,36 @@ def load_epg_specs() -> list[SourceSpec]:
     return load_specs(CONFIG_DIR / "epgs.txt")
 
 
+def _validate_epg_url(url: str) -> str | None:
+    """Retorna None se URL for válida, ou string com motivo se inválida."""
+    if not url:
+        return "URL vazia"
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https"):
+        return f"esquema invalido: {parsed.scheme!r} (esperado http ou https)"
+    if not parsed.netloc:
+        return "hostname ausente"
+    if " " in url or "\t" in url:
+        return "URL contem espacos"
+    return None
+
+
 def load_epg_urls() -> list[str]:
     urls: list[str] = []
     seen: set[str] = set()
     for spec in load_epg_specs():
-        if spec.url and spec.url not in seen:
-            seen.add(spec.url)
-            urls.append(spec.url)
+        url = spec.url
+        if not url or url in seen:
+            continue
+        reason = _validate_epg_url(url)
+        if reason:
+            feedback(
+                f"load_epg_urls: EPG ignorado ({reason}): {url!r}",
+                level="warn",
+            )
+            continue
+        seen.add(url)
+        urls.append(url)
     return urls
 
 
@@ -1292,6 +1315,73 @@ def validate_stream(
     return False, "ffmpeg/curl indisponiveis"
 
 
+_ALERT_DROP_THRESHOLD = float(os.environ.get("IPTV_ALERT_DROP_PCT", "30"))
+_ALERT_MIN_ENTRIES = int(os.environ.get("IPTV_ALERT_MIN_ENTRIES", "50"))
+_ALERT_HISTORY_DAYS = 7
+
+
+def _compute_validation_baseline(today: str, source_ranking: list[dict]) -> None:
+    """Compara resultados de hoje com baseline histórico e emite alertas se necessário."""
+    if not source_ranking:
+        return
+
+    # Taxa de sucesso global desta rodada
+    total_checked = sum(r["total"] for r in source_ranking)
+    if total_checked < _ALERT_MIN_ENTRIES:
+        return
+    total_valid = sum(r["valid"] for r in source_ranking)
+    current_rate = (total_valid / total_checked) * 100
+
+    # Coleta histórico dos últimos N dias (excluindo hoje)
+    historical_rates: list[float] = []
+    from datetime import date, timedelta
+    base_date = date.fromisoformat(today)
+    for delta in range(1, _ALERT_HISTORY_DAYS + 1):
+        day = (base_date - timedelta(days=delta)).isoformat()
+        path = REPORTS_DIR / day / "validation.json"
+        if not path.exists():
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            checked = data.get("total_checked", 0)
+            valid = data.get("valid", 0)
+            if checked >= _ALERT_MIN_ENTRIES:
+                historical_rates.append((valid / checked) * 100)
+        except (OSError, json.JSONDecodeError, ZeroDivisionError):
+            continue
+
+    if len(historical_rates) < 2:
+        return
+
+    baseline = sum(historical_rates) / len(historical_rates)
+    drop = baseline - current_rate
+    if drop >= _ALERT_DROP_THRESHOLD:
+        feedback(
+            f"ALERTA: taxa de sucesso caiu {drop:.1f}pp em relacao ao baseline "
+            f"(hoje={current_rate:.1f}% baseline={baseline:.1f}% "
+            f"historico={len(historical_rates)} dias threshold={_ALERT_DROP_THRESHOLD}pp)",
+            level="error",
+        )
+        # Alertas por fonte: queda acima do threshold com volume mínimo
+        for row in source_ranking:
+            if row["total"] < max(10, _ALERT_MIN_ENTRIES // 5):
+                continue
+            src_rate = row["success_rate"]
+            src_drop = baseline - src_rate
+            if src_drop >= _ALERT_DROP_THRESHOLD * 1.5:
+                feedback(
+                    f"ALERTA fonte={row['source']!r} success_rate={src_rate:.1f}% "
+                    f"(queda estimada de {src_drop:.1f}pp vs baseline global)",
+                    level="error",
+                )
+    elif drop >= _ALERT_DROP_THRESHOLD * 0.6:
+        feedback(
+            f"AVISO: taxa de sucesso {drop:.1f}pp abaixo do baseline "
+            f"(hoje={current_rate:.1f}% baseline={baseline:.1f}%)",
+            level="warn",
+        )
+
+
 def validate_playlist(
     input_file: Path | None = None,
     timeout: int = DEFAULT_TIMEOUT,
@@ -1561,6 +1651,8 @@ def validate_playlist(
                     row["score"],
                 ]
             )
+
+    _compute_validation_baseline(today, ranking_rows)
     return report
 
 

@@ -98,6 +98,8 @@ Example:
 | `IPTV_DISCOVER_WORKERS` | `8` | parallel threads for seed crawling |
 | `IPTV_DISCOVER_CACHE_TTL` | `86400` | cache TTL for crawled seed pages (0 = disabled) |
 | `IPTV_DEBUG` | — | set to `1` to print full tracebacks on error |
+| `IPTV_ALERT_DROP_PCT` | `30` | success-rate drop (pp) that triggers mass-failure alert |
+| `IPTV_ALERT_MIN_ENTRIES` | `50` | minimum entries before alert is evaluated |
 
 ## Architecture
 

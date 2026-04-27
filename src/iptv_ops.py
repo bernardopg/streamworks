@@ -477,16 +477,68 @@ def write_systemd_user_unit(
     systemd_user_dir.mkdir(parents=True, exist_ok=True)
     service_path.write_text(service_text + "\n", encoding="utf-8")
     timer_path.write_text(timer_text + "\n", encoding="utf-8")
+
     systemctl = which("systemctl")
+    warnings: list[str] = []
+
     if systemctl:
         subprocess.run([systemctl, "--user", "daemon-reload"], check=False)
-        subprocess.run([systemctl, "--user", "enable", "--now", timer_path.name], check=False)
-    return {
+        enable_proc = subprocess.run(
+            [systemctl, "--user", "enable", "--now", timer_path.name],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if enable_proc.returncode != 0:
+            err = (enable_proc.stderr or enable_proc.stdout or "").strip()
+            warnings.append(
+                f"systemctl enable falhou (returncode={enable_proc.returncode}): {err}"
+            )
+
+        # Detecta se o timer ficou realmente ativo
+        active_proc = subprocess.run(
+            [systemctl, "--user", "is-active", timer_path.name],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        timer_active = active_proc.returncode == 0
+
+        if not timer_active:
+            # Verifica se o daemon do usuario esta rodando
+            daemon_proc = subprocess.run(
+                [systemctl, "--user", "status"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            daemon_ok = daemon_proc.returncode == 0
+
+            if not daemon_ok:
+                user = os.environ.get("USER", os.environ.get("LOGNAME", "$(whoami)"))
+                warnings.append(
+                    "systemd --user nao esta ativo: o timer nao iniciara automaticamente "
+                    f"no proximo boot. Execute: loginctl enable-linger {user}"
+                )
+            else:
+                warnings.append(
+                    "timer nao ficou ativo apos enable; verifique: "
+                    f"systemctl --user status {timer_path.name}"
+                )
+    else:
+        warnings.append("systemctl nao encontrado; timer nao foi ativado")
+
+    result: dict[str, object] = {
         "service_path": str(service_path),
         "timer_path": str(timer_path),
         "command": command,
         "calendar": calendar,
     }
+    if warnings:
+        for w in warnings:
+            feedback(f"write_systemd_user_unit: {w}", level="warn")
+        result["warnings"] = warnings
+    return result
 
 
 def remove_systemd_user_unit() -> dict[str, str]:
