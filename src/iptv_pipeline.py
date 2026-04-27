@@ -21,7 +21,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Iterable
 from urllib.parse import urljoin, urlparse
-from urllib.request import ProxyHandler, Request, build_opener, urlopen
+from urllib.request import OpenerDirector, ProxyHandler, Request, build_opener, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG_DIR = ROOT / "config"
@@ -56,7 +56,7 @@ def _proxy_env_args() -> list[str]:
     return []
 
 
-def _build_urllib_opener():
+def _build_urllib_opener() -> OpenerDirector | None:
     """Constrói um opener urllib com ProxyHandler se proxy estiver configurado."""
     proxies: dict[str, str] = {}
     if _HTTP_PROXY:
@@ -259,7 +259,7 @@ class HostRateLimiter:
             return self._sems[host]
 
     @contextlib.contextmanager
-    def borrow(self, url: str):
+    def borrow(self, url: str) -> contextlib.AbstractContextManager[None]:
         host = urlparse(url).hostname or url
         sem = self._semaphore(host)
         sem.acquire()
@@ -304,7 +304,7 @@ def read_lines(path: Path) -> list[str]:
     return raw.decode("utf-8", errors="replace").splitlines()
 
 
-def read_json_file(path: Path, default):
+def read_json_file(path: Path, default: Any) -> Any:
     if not path.exists():
         return default
     try:

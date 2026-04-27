@@ -19,7 +19,7 @@ import webbrowser
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable
+from typing import Any, Callable, Iterable
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src"
@@ -858,7 +858,7 @@ def run_full_validation(
 
     pid_file.write_text(str(os.getpid()), encoding="utf-8")
 
-    def run_stage(name: str, action):
+    def run_stage(name: str, action: Callable[[], Any]) -> Any:
         started = time.monotonic()
         print(f"== {name} ==", flush=True)
         try:
@@ -956,7 +956,7 @@ def run_update(**kwargs: object) -> None:
     render_dashboard(build_stats())
 
 
-def _cmd_report_html(args) -> dict:
+def _cmd_report_html(args: argparse.Namespace) -> dict[str, str]:
     date = args.date.strip() or today_str()
     report_dir = REPORTS_DIR / date
     validation_path = report_dir / "validation.json"
