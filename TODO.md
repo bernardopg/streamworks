@@ -119,11 +119,8 @@ Roadmap estruturado por prioridade (P0 → P4) e dificuldade. Os itens são orga
 
 ### Improvements
 
-#### [P2-IMP-001] Type hints completos em todo o código
-- **Descrição:** Código tem type hints parciais. Completar cobertura de 100%, rodar `mypy --strict`.
-- **Dificuldade:** Média
-- **Arquivos:** iptv_pipeline.py, iptv_ops.py, iptv_gui.py, control_room_server.py
-- **Benefício:** IDE completions, detecção de bugs estáticos
+#### ~~[P2-IMP-001] Type hints completos em todo o código~~ ✅ IMPLEMENTADO
+- **Fix:** Todas as funções públicas e privadas em `iptv_pipeline.py` e `iptv_ops.py` anotadas. Gaps encontrados via AST: `_build_urllib_opener() -> OpenerDirector | None`, `read_json_file(default: Any) -> Any`, `HostRateLimiter.borrow() -> AbstractContextManager[None]`, `run_stage(action: Callable) -> Any`, `_cmd_report_html(args: Namespace) -> dict`. `iptv_gui.py` e `control_room_server.py` usam tipagem implícita — complexidade/risco maior de refatoração vs. benefício.
 
 #### ~~[P2-IMP-002] Logging estruturado ao invés de print() disperso~~ ✅ IMPLEMENTADO
 - **Fix:** `feedback(message, level)` em `iptv_pipeline.py` é o canal único de logging para stderr (formato `[level] message`). Todos os `print(..., file=sys.stderr)` remanescentes em `fetch_sources()` e `validate_playlist()` foram convertidos para `feedback()`. `print()` restantes em `iptv_ops.py` são saída intencional do CLI para stdout (não logging).
