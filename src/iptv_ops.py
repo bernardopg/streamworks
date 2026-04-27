@@ -825,6 +825,7 @@ def run_full_validation(
         print()
         return result
 
+    dashboard_ran = False
     try:
         with log_file.open("w", encoding="utf-8") as handle, contextlib.ExitStack() as stack:
             stack.enter_context(contextlib.redirect_stdout(Tee((sys.stdout, handle))))
@@ -844,8 +845,23 @@ def run_full_validation(
             )
             run_stage("profiles", build_profiles)
             run_stage("dashboard", lambda: render_dashboard(build_stats()))
+            dashboard_ran = True
             run_stage("archive", archive_outputs)
             print(f"finished_at={time.strftime('%Y-%m-%dT%H:%M:%S')}")
+    except Exception:
+        if not dashboard_ran:
+            try:
+                render_dashboard(build_stats())
+                feedback(
+                    "full-validation: latest.json atualizado com estado parcial apos falha",
+                    level="warn",
+                )
+            except Exception as exc2:
+                feedback(
+                    f"full-validation: nao foi possivel atualizar latest.json: {exc2}",
+                    level="error",
+                )
+        raise
     finally:
         with contextlib.suppress(OSError):
             pid_file.unlink(missing_ok=True)

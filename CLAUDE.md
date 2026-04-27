@@ -95,6 +95,9 @@ Example:
 | `IPTV_HOST_CONCURRENCY` | `4` | max simultaneous connections per hostname |
 | `IPTV_HOST_DELAY_MS` | `0` | min delay between requests to same host (ms) |
 | `IPTV_BEARER_<HOST>` | — | Bearer token for a specific host (HOST in UPPER_SNAKE) |
+| `IPTV_DISCOVER_WORKERS` | `8` | parallel threads for seed crawling |
+| `IPTV_DISCOVER_CACHE_TTL` | `86400` | cache TTL for crawled seed pages (0 = disabled) |
+| `IPTV_DEBUG` | — | set to `1` to print full tracebacks on error |
 
 ## Architecture
 

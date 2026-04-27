@@ -42,35 +42,24 @@ Roadmap estruturado por prioridade (P0 → P4) e dificuldade. Os itens são orga
 
 ### Bugs
 
-#### [P1-BUG-005] Descoberta (discover) muito lenta para lista grande de seeds
-- **Descrição:** `discover_sources()` crawla GitHub com requests sequencial + parsing HTML regex. Com 10+ seeds, leva minutos. Sem indicação de progresso.
-- **Dificuldade:** Difícil
-- **Impacto:** UX ruim, usuários desistem de rodar `./iptv daily`
-- **Solução:**
-  1. Paralelizar crawl com ThreadPoolExecutor
-  2. Adicionar logging de progresso com `--progress-every`
-  3. Considerar cache de descobertas por 24h
-  4. Implementar early exit se atingir `max_links`
+#### ~~[P1-BUG-005] Descoberta (discover) muito lenta para lista grande de seeds~~ ✅ CORRIGIDO
+- **Fix:** `discover_sources()` agora usa `ThreadPoolExecutor` com até 8 workers (configurável via `IPTV_DISCOVER_WORKERS`). Cada seed é baixada em paralelo. Cache de 24h para páginas já baixadas (`IPTV_DISCOVER_CACHE_TTL`). Progresso impresso no stderr via `feedback()` a cada seed concluída. Subcomando `discover` aceita `--workers N`.
 
 #### [P1-BUG-006] EPG parsing aceita malformed XMLTV sem erro
 - **Descrição:** `load_epg_urls()` lê lista de URLs mas não valida se os EPGs são XMLTV válidos até render do dashboard. Dashboard quebra silenciosamente se EPG mal-formado.
 - **Dificuldade:** Média
 - **Solução:** Validar EPG ao carregar (schema XSD ou regex simples), logar erros, skip EPG quebrado
 
-#### [P1-BUG-007] Filtros em regex inválido causam crash em normalize
-- **Descrição:** User edita `config/filters.txt` com regex quebrado → `load_filters()` faz fallback silencioso para `re.escape()`. Mas se regex é intenção, silenciosamente vira literal.
-- **Dificuldade:** Fácil
-- **Solução:** Adicionar validação ao carregar, logar warning se houver fallback, opcionalmente mostrar na GUI
+#### ~~[P1-BUG-007] Filtros em regex inválido causam crash em normalize~~ ✅ CORRIGIDO
+- **Fix:** `load_filters()` emite `feedback(..., level="warn")` ao fazer fallback de regex inválido para literal via `re.escape()`. O warning inclui o padrão problemático e a mensagem de erro do `re.error`.
 
 #### [P1-BUG-008] Cron automation não sobrevive reboot (systemd falha silenciosamente)
 - **Descrição:** `write_systemd_user_unit()` cria timer em `~/.config/systemd/user/` mas user daemons não iniciam automaticamente. Timer fica inativo até usuário fazer login.
 - **Dificuldade:** Fácil (docs) → Média (implementação)
 - **Solução:** Logar aviso se `systemd --user status` falhar. Oferecer fallback para cron. Documentar que systemd-logind deve estar ativo.
 
-#### [P1-BUG-009] Dashboard `latest.json` fica desatualizado após erro no pipeline
-- **Descrição:** Se `validate` falha no meio, `latest.json` não é regenerado. GUI mostra métricas antigas como se fossem recentes.
-- **Dificuldade:** Fácil
-- **Solução:** Sempre regenerar `latest.json` antes de finalizar, mesmo em erro. Ou adicionar timestamp de validade.
+#### ~~[P1-BUG-009] Dashboard `latest.json` fica desatualizado após erro no pipeline~~ ✅ CORRIGIDO
+- **Fix:** `run_full_validation()` em `iptv_ops.py` detecta se `render_dashboard` foi executado. Se qualquer etapa anterior falhar, o bloco `except` chama `render_dashboard(build_stats())` com o estado parcial disponível, garantindo que `latest.json` sempre reflete a última execução (mesmo incompleta).
 
 ### Features Essenciais
 
@@ -357,9 +346,9 @@ Roadmap estruturado por prioridade (P0 → P4) e dificuldade. Os itens são orga
 |---------|------|--------|
 | Cobertura de testes | 80%+ | ❌ 0% (nenhum teste automatizado) |
 | Type hints | 100% | ⚠️ 40% |
-| Bugs P0 abertos | 0 | ❌ 4 |
-| Bugs P1 abertos | 0-2 | ❌ 5 |
-| Performance (discover) | <2 min | ❌ 5-10 min |
+| Bugs P0 abertos | 0 | ✅ 0 |
+| Bugs P1 abertos | 0-2 | ⚠️ 2 (BUG-006, BUG-008) |
+| Performance (discover) | <2 min | ✅ paralelo (8 workers + cache) |
 | Performance (validate 10k) | <10 min | ⚠️ 15-20 min |
 | Uptime dashoboard | 99%+ | ⚠️ 95% |
 | Documentação | 100% funções públicas | ⚠️ 30% |

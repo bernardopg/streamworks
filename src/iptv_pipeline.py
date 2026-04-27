@@ -288,7 +288,12 @@ def load_filters() -> list[re.Pattern[str]]:
             continue
         try:
             patterns.append(re.compile(raw, re.I))
-        except re.error:
+        except re.error as exc:
+            feedback(
+                f"load_filters: regex invalido em filters.txt (tratado como literal): "
+                f"{raw!r} — {exc}",
+                level="warn",
+            )
             patterns.append(re.compile(re.escape(raw), re.I))
     if not patterns:
         patterns = [
@@ -760,77 +765,165 @@ def write_playlist(
             fh.write(entry.url + "\n\n")
 
 
-def discover_sources(max_links: int = 500) -> dict:
+_DISCOVER_CACHE_TTL = int(os.environ.get("IPTV_DISCOVER_CACHE_TTL", "86400"))
+_DISCOVER_WORKERS = int(os.environ.get("IPTV_DISCOVER_WORKERS", "8"))
+
+
+def _discover_fetch_seed(
+    seed: SourceSpec,
+    allowlist: list[str],
+    out_dir: Path,
+    cache_dir: Path,
+) -> tuple[SourceSpec, str | None, str | None]:
+    """Faz download de uma seed e retorna (seed, texto_da_pagina, mensagem_de_erro)."""
+    if not host_allowed(urlparse(seed.url).netloc, allowlist):
+        return seed, None, "host fora da allowlist"
+
+    slug = slugify(seed.name)
+    cache_file = cache_dir / f"{slug}.html"
+    cache_meta = cache_dir / f"{slug}.meta"
+
+    if _DISCOVER_CACHE_TTL > 0 and cache_file.exists() and cache_meta.exists():
+        try:
+            cached_at = float(cache_meta.read_text(encoding="utf-8").strip())
+            if time.time() - cached_at < _DISCOVER_CACHE_TTL:
+                page = cache_file.read_text(encoding="utf-8")
+                return seed, page, None
+        except (OSError, ValueError):
+            pass
+
+    try:
+        page = http_text(seed.url, timeout=60)
+    except Exception as exc:
+        return seed, None, str(exc)
+
+    try:
+        cache_file.write_text(page, encoding="utf-8")
+        cache_meta.write_text(str(time.time()), encoding="utf-8")
+    except OSError:
+        pass
+
+    (out_dir / f"{slug}.html").write_text(page, encoding="utf-8")
+    return seed, page, None
+
+
+def _discover_extract_links(
+    seed: SourceSpec,
+    page: str,
+    max_links: int,
+    allowlist: list[str],
+) -> tuple[set[str], int]:
+    """Extrai URLs de playlist de uma página HTML."""
+    found: set[str] = set()
+    for match in DISCOVERY_RE.finditer(page):
+        candidate = match.group(0).rstrip(').,;]}">')
+        if candidate:
+            found.add(candidate)
+    for href in HREF_RE.findall(page):
+        absolute = urljoin(seed.url, href)
+        if re.search(r"\.(?:m3u8?|pls)(?:\?|$)", absolute, re.I):
+            found.add(absolute)
+    if len(found) > max_links:
+        found = set(sorted(found)[:max_links])
+
+    valid: set[str] = set()
+    for url in found:
+        parsed = urlparse(url)
+        if not parsed.scheme.startswith("http"):
+            continue
+        if not host_allowed(parsed.netloc, allowlist):
+            continue
+        lowered = url.lower()
+        if "/xxx.m3u" in lowered or "nsfw" in lowered:
+            continue
+        valid.add(url)
+    return valid, len(found)
+
+
+def discover_sources(max_links: int = 500, workers: int = _DISCOVER_WORKERS) -> dict:
     today = today_str()
     out_dir = DISCOVERY_DIR / today
+    cache_dir = DISCOVERY_DIR / "_cache"
     out_dir.mkdir(parents=True, exist_ok=True)
+    cache_dir.mkdir(parents=True, exist_ok=True)
+
+    allowlist = load_allowlist()
+    seeds = load_seed_specs()
+    workers = max(1, workers)
+    feedback(
+        f"discover: iniciando com {len(seeds)} seeds "
+        f"workers={workers} cache_ttl={_DISCOVER_CACHE_TTL}s"
+    )
+
     discovered: dict[str, SourceSpec] = {}
     manifest: list[dict[str, object]] = []
-    allowlist = load_allowlist()
 
-    for seed in load_seed_specs():
-        if not host_allowed(urlparse(seed.url).netloc, allowlist):
+    with cf.ThreadPoolExecutor(max_workers=workers) as pool:
+        futures = {
+            pool.submit(_discover_fetch_seed, seed, allowlist, out_dir, cache_dir): seed
+            for seed in seeds
+        }
+        done_count = 0
+        for fut in cf.as_completed(futures):
+            done_count += 1
+            seed, page, error = fut.result()
+            if error == "host fora da allowlist":
+                manifest.append(
+                    {
+                        "seed": seed.name,
+                        "url": seed.url,
+                        "status": "skipped",
+                        "detail": error,
+                        "found": 0,
+                    }
+                )
+                feedback(
+                    f"discover: [{done_count}/{len(seeds)}] {seed.name} ignorado (allowlist)"
+                )
+                continue
+            if error is not None:
+                manifest.append(
+                    {
+                        "seed": seed.name,
+                        "url": seed.url,
+                        "status": "fail",
+                        "detail": error,
+                        "found": 0,
+                    }
+                )
+                feedback(
+                    f"discover: [{done_count}/{len(seeds)}] {seed.name} falhou: {error}",
+                    level="warn",
+                )
+                continue
+
+            valid_urls, raw_count = _discover_extract_links(seed, page, max_links, allowlist)
+            added = 0
+            for idx, url in enumerate(sorted(valid_urls), 1):
+                if url in discovered:
+                    continue
+                discovered[url] = SourceSpec(
+                    name=f"disc_{slugify(seed.name)}_{idx:03d}",
+                    url=url,
+                    group=seed.group or "discovered",
+                    notes=f"seed={seed.name};host={urlparse(url).netloc}",
+                    mode="fetch",
+                )
+                added += 1
+
             manifest.append(
                 {
                     "seed": seed.name,
                     "url": seed.url,
-                    "status": "skipped",
-                    "detail": "host fora da allowlist",
-                    "found": 0,
+                    "status": "ok",
+                    "raw_links": raw_count,
+                    "found": added,
                 }
             )
-            continue
-        try:
-            page = http_text(seed.url, timeout=60)
-        except Exception as exc:
-            manifest.append(
-                {
-                    "seed": seed.name,
-                    "url": seed.url,
-                    "status": "fail",
-                    "detail": str(exc),
-                    "found": 0,
-                }
+            feedback(
+                f"discover: [{done_count}/{len(seeds)}] {seed.name} "
+                f"links_brutos={raw_count} novos={added}"
             )
-            continue
-
-        (out_dir / f"{slugify(seed.name)}.html").write_text(page, encoding="utf-8")
-        found: set[str] = set()
-        for match in DISCOVERY_RE.finditer(page):
-            candidate = match.group(0).rstrip(').,;]}">')
-            if candidate:
-                found.add(candidate)
-        for href in HREF_RE.findall(page):
-            absolute = urljoin(seed.url, href)
-            if re.search(r"\.(?:m3u8?|pls)(?:\?|$)", absolute, re.I):
-                found.add(absolute)
-        if len(found) > max_links:
-            found = set(sorted(found)[:max_links])
-
-        added = 0
-        for idx, url in enumerate(sorted(found), 1):
-            parsed = urlparse(url)
-            if not parsed.scheme.startswith("http") or not host_allowed(
-                parsed.netloc, allowlist
-            ):
-                continue
-            lowered_url = url.lower()
-            if "/xxx.m3u" in lowered_url or "nsfw" in lowered_url:
-                continue
-            if url in discovered:
-                continue
-            discovered[url] = SourceSpec(
-                name=f"disc_{slugify(seed.name)}_{idx:03d}",
-                url=url,
-                group=seed.group or "discovered",
-                notes=f"seed={seed.name};host={urlparse(url).netloc}",
-                mode="fetch",
-            )
-            added += 1
-
-        manifest.append(
-            {"seed": seed.name, "url": seed.url, "status": "ok", "found": added}
-        )
 
     discovered_file = out_dir / "discovered_sources.txt"
     with discovered_file.open("w", encoding="utf-8") as fh:
@@ -846,9 +939,13 @@ def discover_sources(max_links: int = 500) -> dict:
     (out_dir / "manifest.json").write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
     )
+    feedback(
+        f"discover: concluido seeds={len(seeds)} descobertos={len(discovered)} "
+        f"output={discovered_file}"
+    )
     return {
         "today": today,
-        "seeds": len(load_seed_specs()),
+        "seeds": len(seeds),
         "discovered": len(discovered),
         "output": str(discovered_file),
     }
@@ -1790,7 +1887,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("discover", help="descobre novas fontes M3U a partir dos seeds")
     p.add_argument("--max-links", type=int, default=500)
-    p.set_defaults(func=lambda args: discover_sources(args.max_links))
+    p.add_argument("--workers", type=int, default=_DISCOVER_WORKERS)
+    p.set_defaults(func=lambda args: discover_sources(args.max_links, args.workers))
 
     p = sub.add_parser("fetch", help="baixa fontes diretas e descobertas")
     p.add_argument("--timeout", type=int, default=DEFAULT_FETCH_TIMEOUT)
