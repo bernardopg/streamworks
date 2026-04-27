@@ -50,17 +50,22 @@ if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
 from iptv_pipeline import (  # noqa: E402
+    REPORTS_DIR,
     ValidationCache,
     archive_outputs,
     build_profiles,
     build_stats,
+    compare_validations,
     daily_refresh,
     feedback,
     fetch_sources,
     load_epg_urls,
     merge_playlists,
     normalize_playlist,
+    read_json_file,
     render_dashboard,
+    render_validation_report_html,
+    today_str,
     validate_playlist,
 )
 
@@ -81,13 +86,6 @@ def print_json(value: object) -> None:
     print(json.dumps(value, ensure_ascii=False, indent=2))
 
 
-def read_json_file(path: Path, default):
-    if not path.exists():
-        return default
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return default
 
 
 def pipeline_cmd(*args: str) -> list[str]:
@@ -957,6 +955,23 @@ def run_update(**kwargs: object) -> None:
     render_dashboard(build_stats())
 
 
+def _cmd_report_html(args) -> dict:
+    date = args.date.strip() or today_str()
+    report_dir = REPORTS_DIR / date
+    validation_path = report_dir / "validation.json"
+    if not validation_path.exists():
+        raise FileNotFoundError(
+            f"validation.json nao encontrado para {date}: {validation_path}"
+        )
+    import json as _json
+    report_data = _json.loads(validation_path.read_text(encoding="utf-8"))
+    out = render_validation_report_html(report_data, report_dir)
+    if getattr(args, "open", False):
+        import webbrowser
+        webbrowser.open(out.as_uri())
+    return {"report_html": str(out), "date": date}
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="IPTV workspace helpers")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -1023,6 +1038,16 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("dashboard", help="gera o dashboard local")
     p.add_argument("--open", action="store_true")
     p.set_defaults(func=lambda args: build_dashboard(args.open))
+
+    p = sub.add_parser("report-html", help="gera relatório HTML da última validação")
+    p.add_argument("--date", default="", help="data YYYY-MM-DD (padrão: hoje)")
+    p.add_argument("--open", action="store_true", help="abre no browser após gerar")
+    p.set_defaults(func=lambda args: _cmd_report_html(args))
+
+    p = sub.add_parser("compare", help="compara dois relatórios de validação")
+    p.add_argument("--date-a", required=True, metavar="YYYY-MM-DD")
+    p.add_argument("--date-b", required=True, metavar="YYYY-MM-DD")
+    p.set_defaults(func=lambda args: compare_validations(args.date_a, args.date_b))
 
     p = sub.add_parser("daily", help="executa o fluxo diário completo")
     p.set_defaults(func=lambda args: daily_refresh())

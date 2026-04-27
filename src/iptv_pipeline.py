@@ -1782,7 +1782,216 @@ def validate_playlist(
             )
 
     _compute_validation_baseline(today, ranking_rows)
+    report_html = render_validation_report_html(report, report_dir)
+    report["report_html"] = str(report_html)
     return report
+
+
+def render_validation_report_html(report: dict, report_dir: Path) -> Path:
+    """Gera relatório HTML visual de validação em report_dir/report.html."""
+    today = report.get("today", today_str())
+    total = max(1, report.get("total_checked", 1))
+    valid = report.get("valid", 0)
+    invalid = report.get("invalid", 0)
+    cache_hits = report.get("cache_hits", 0)
+    success_pct = round((valid / total) * 100, 1)
+    color_pct = "#4caf82" if success_pct >= 70 else ("#ff9557" if success_pct >= 40 else "#e05252")
+    ranking = report.get("source_ranking", [])
+    top_failures = report.get("top_failures", [])
+    invalid_samples = report.get("invalid_samples", [])
+
+    def esc(s: str) -> str:
+        return html.escape(str(s))
+
+    # ── tabela de fontes ──────────────────────────────────────────────────────
+    ranking_rows_html = ""
+    for row in ranking:
+        rate = row.get("success_rate", 0)
+        bar_color = "#4caf82" if rate >= 70 else ("#ff9557" if rate >= 40 else "#e05252")
+        bar = (
+            f'<div style="background:{bar_color};width:{rate:.0f}%;height:6px;'
+            f'border-radius:3px;min-width:2px"></div>'
+        )
+        ranking_rows_html += (
+            f"<tr>"
+            f"<td>{esc(row.get('source',''))}</td>"
+            f"<td class='num'>{row.get('total',0)}</td>"
+            f"<td class='num' style='color:#4caf82'>{row.get('valid',0)}</td>"
+            f"<td class='num' style='color:#e05252'>{row.get('invalid',0)}</td>"
+            f"<td class='num' style='color:{bar_color}'><b>{rate:.1f}%</b>{bar}</td>"
+            f"</tr>\n"
+        )
+
+    # ── tabela de falhas ──────────────────────────────────────────────────────
+    failures_html = ""
+    for item in top_failures[:10]:
+        count = item.get("count", 0)
+        pct_f = round((count / max(1, invalid)) * 100, 1)
+        bar = (
+            f'<div style="background:#e05252;width:{min(100,pct_f):.0f}%;height:6px;'
+            f'border-radius:3px;min-width:2px"></div>'
+        )
+        failures_html += (
+            f"<tr>"
+            f"<td><code>{esc(item.get('detail',''))}</code></td>"
+            f"<td class='num'>{count}</td>"
+            f"<td class='num'>{pct_f}%{bar}</td>"
+            f"</tr>\n"
+        )
+
+    # ── amostras de URLs inválidas ────────────────────────────────────────────
+    samples_html = "".join(
+        f"<li><code>{esc(u)}</code></li>\n" for u in invalid_samples[:30]
+    )
+
+    cache_note = f" ({cache_hits} do cache)" if cache_hits else ""
+
+    page = f"""<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Relatório de Validação — {esc(today)}</title>
+<style>
+*{{box-sizing:border-box;margin:0;padding:0}}
+body{{font-family:'Segoe UI',system-ui,sans-serif;background:#0b0e14;color:#c9d1d9;padding:24px;font-size:14px}}
+h1{{color:#ff9557;font-size:1.5rem;margin-bottom:4px}}
+h2{{color:#ff9557;font-size:1rem;margin:24px 0 8px;text-transform:uppercase;letter-spacing:.05em}}
+.sub{{color:#8b949e;font-size:.85rem;margin-bottom:20px}}
+.cards{{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:24px}}
+.card{{background:#161b22;border:1px solid #30363d;border-radius:8px;padding:16px 20px;min-width:120px}}
+.card .val{{font-size:2rem;font-weight:700;line-height:1}}
+.card .lbl{{color:#8b949e;font-size:.8rem;margin-top:4px}}
+table{{width:100%;border-collapse:collapse;background:#161b22;border-radius:8px;overflow:hidden;margin-bottom:24px}}
+th{{background:#1c2128;color:#8b949e;font-size:.78rem;text-transform:uppercase;letter-spacing:.04em;padding:8px 12px;text-align:left;border-bottom:1px solid #30363d}}
+td{{padding:7px 12px;border-bottom:1px solid #21262d;vertical-align:middle}}
+tr:last-child td{{border-bottom:none}}
+tr:hover td{{background:#1c2128}}
+.num{{text-align:right;font-variant-numeric:tabular-nums}}
+code{{background:#1c2128;border:1px solid #30363d;border-radius:4px;padding:1px 5px;font-size:.82rem;color:#79c0ff;word-break:break-all}}
+ul{{list-style:none;padding:0}}
+li{{padding:3px 0;border-bottom:1px solid #21262d}}
+li:last-child{{border-bottom:none}}
+.footer{{color:#484f58;font-size:.78rem;margin-top:32px;text-align:center}}
+</style>
+</head>
+<body>
+<h1>Relatório de Validação</h1>
+<p class="sub">{esc(today)} · {esc(report.get('input',''))} · timeout={report.get('timeout',0)}s · workers={report.get('workers',0)}</p>
+
+<div class="cards">
+  <div class="card"><div class="val">{total:,}</div><div class="lbl">verificados{esc(cache_note)}</div></div>
+  <div class="card"><div class="val" style="color:#4caf82">{valid:,}</div><div class="lbl">válidos</div></div>
+  <div class="card"><div class="val" style="color:#e05252">{invalid:,}</div><div class="lbl">inválidos</div></div>
+  <div class="card"><div class="val" style="color:{color_pct}">{success_pct}%</div><div class="lbl">taxa de sucesso</div></div>
+  <div class="card"><div class="val" style="color:#8b949e">{cache_hits:,}</div><div class="lbl">cache hits</div></div>
+</div>
+
+<h2>Ranking por fonte ({len(ranking)} fontes)</h2>
+<table>
+<thead><tr><th>Fonte</th><th class="num">Total</th><th class="num">Válidos</th><th class="num">Inválidos</th><th class="num">Taxa</th></tr></thead>
+<tbody>{ranking_rows_html}</tbody>
+</table>
+
+<h2>Principais causas de falha</h2>
+{"<table><thead><tr><th>Detalhe</th><th class='num'>Ocorrências</th><th class='num'>% do inválido</th></tr></thead><tbody>" + failures_html + "</tbody></table>" if failures_html else "<p style='color:#484f58'>Nenhuma falha registrada.</p>"}
+
+<h2>Amostras de URLs inválidas ({len(invalid_samples)} total)</h2>
+{"<ul>" + samples_html + "</ul>" if samples_html else "<p style='color:#484f58'>Nenhuma URL inválida.</p>"}
+
+<p class="footer">Gerado em {esc(now_iso())} · IPTV Workspace</p>
+</body>
+</html>"""
+
+    out = report_dir / "report.html"
+    out.write_text(page, encoding="utf-8")
+    return out
+
+
+def _load_validation(date: str) -> dict:
+    path = REPORTS_DIR / date / "validation.json"
+    if not path.exists():
+        raise FileNotFoundError(f"validation.json nao encontrado para {date}: {path}")
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def compare_validations(date_a: str, date_b: str) -> dict:
+    """Compara dois relatórios de validação e retorna diff estruturado."""
+    a = _load_validation(date_a)
+    b = _load_validation(date_b)
+
+    def pct(r: dict) -> float:
+        total = max(1, r.get("total_checked", 1))
+        return round((r.get("valid", 0) / total) * 100, 2)
+
+    rate_a, rate_b = pct(a), pct(b)
+    delta_pct = round(rate_b - rate_a, 2)
+    delta_valid = b.get("valid", 0) - a.get("valid", 0)
+    delta_invalid = b.get("invalid", 0) - a.get("invalid", 0)
+    delta_total = b.get("total_checked", 0) - a.get("total_checked", 0)
+
+    # Por fonte: intersecção e novidades
+    sources_a = {r["source"]: r for r in a.get("source_ranking", [])}
+    sources_b = {r["source"]: r for r in b.get("source_ranking", [])}
+    all_sources = sorted(sources_a.keys() | sources_b.keys())
+
+    source_diff: list[dict] = []
+    for src in all_sources:
+        ra = sources_a.get(src)
+        rb = sources_b.get(src)
+        if ra and rb:
+            d_rate = round(rb["success_rate"] - ra["success_rate"], 2)
+            source_diff.append({
+                "source": src,
+                "rate_a": ra["success_rate"],
+                "rate_b": rb["success_rate"],
+                "delta_rate": d_rate,
+                "total_a": ra["total"],
+                "total_b": rb["total"],
+                "status": "improved" if d_rate > 5 else ("regressed" if d_rate < -5 else "stable"),
+            })
+        elif rb:
+            source_diff.append({"source": src, "rate_a": None, "rate_b": rb["success_rate"],
+                                 "delta_rate": None, "status": "new"})
+        else:
+            source_diff.append({"source": src, "rate_a": ra["success_rate"], "rate_b": None,
+                                 "delta_rate": None, "status": "removed"})
+
+    source_diff.sort(key=lambda r: (
+        0 if r["status"] == "regressed" else (1 if r["status"] == "improved" else 2),
+        -(abs(r["delta_rate"] or 0)),
+        r["source"],
+    ))
+
+    trend = "melhora" if delta_pct > 2 else ("queda" if delta_pct < -2 else "estavel")
+    result = {
+        "date_a": date_a,
+        "date_b": date_b,
+        "trend": trend,
+        "rate_a": rate_a,
+        "rate_b": rate_b,
+        "delta_pct": delta_pct,
+        "delta_valid": delta_valid,
+        "delta_invalid": delta_invalid,
+        "delta_total": delta_total,
+        "total_a": a.get("total_checked", 0),
+        "total_b": b.get("total_checked", 0),
+        "source_diff": source_diff,
+        "regressions": [r for r in source_diff if r["status"] == "regressed"],
+        "improvements": [r for r in source_diff if r["status"] == "improved"],
+    }
+
+    # Salva o resultado lado a lado do relatório mais recente
+    later = max(date_a, date_b)
+    out_dir = REPORTS_DIR / later
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out_json = out_dir / f"compare_{date_a}_vs_{date_b}.json"
+    out_json.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+    feedback(
+        f"compare: {date_a} vs {date_b} trend={trend} "
+        f"delta={delta_pct:+.1f}pp valid_a={a.get('valid',0)} valid_b={b.get('valid',0)}"
+    )
+    return result
 
 
 def resolve_profile_input(profile: dict[str, Any]) -> Path:
@@ -2163,6 +2372,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("dashboard", help="gera o dashboard HTML local")
     p.set_defaults(func=lambda args: render_dashboard(build_stats()))
+
+    p = sub.add_parser("compare", help="compara dois relatórios de validação")
+    p.add_argument("--date-a", required=True, metavar="YYYY-MM-DD")
+    p.add_argument("--date-b", required=True, metavar="YYYY-MM-DD")
+    p.set_defaults(func=lambda args: compare_validations(args.date_a, args.date_b))
 
     p = sub.add_parser("daily", help="executa o fluxo completo diário")
     p.set_defaults(func=lambda args: daily_refresh())

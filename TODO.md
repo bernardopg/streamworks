@@ -73,10 +73,8 @@ Roadmap estruturado por prioridade (P0 → P4) e dificuldade. Os itens são orga
 #### ~~[P1-FEAT-004] Suporte a playlist em formatos além de M3U (XSPF, PLS, JSON)~~ ✅ IMPLEMENTADO
 - **Fix:** `detect_playlist_format()` detecta formato por extensão e primeiras linhas (XML `<` → XSPF, `[playlist]` → PLS, demais → M3U). `parse_xspf()` usa `xml.etree.ElementTree` com suporte a namespace. `parse_pls()` usa `configparser`. `parse_playlist_file()` vira dispatcher; M3U vai para `_parse_m3u_file()`. Todos os formatos convertem para `Entry` uniforme.
 
-#### [P1-FEAT-005] Geração de relatório HTML visual (não só JSON/CSV)
-- **Descrição:** `data/reports/<date>/validation.json` é máquina-legível. Falta dashboard de relatórios em HTML renderizado dinamicamente mostrando streams por status, fonte, latência, etc.
-- **Dificuldade:** Média
-- **Solução:** Template HTML + Jinja2 ou f-strings, gera `data/reports/<date>/report.html`. GUI abre em browser.
+#### ~~[P1-FEAT-005] Geração de relatório HTML visual (não só JSON/CSV)~~ ✅ IMPLEMENTADO
+- **Fix:** `render_validation_report_html(report, report_dir)` em `iptv_pipeline.py` gera `report_dir/report.html` com tema dark (#0b0e14/#ff9557). Inclui cards de métricas, tabela de ranking por fonte com barras de sucesso coloridas, top causas de falha com barras de porcentagem e amostras de URLs inválidas. Escapa todo conteúdo com `html.escape()`. Chamado automaticamente ao final de `validate_playlist()`. Subcomando `report-html --date --open` em `iptv_ops.py` abre o relatório no browser.
 
 #### ~~[P1-FEAT-006] Alertas ao encontrar streams quebrados em massa~~ ✅ IMPLEMENTADO
 - **Fix:** `_compute_validation_baseline()` chamada ao final de `validate_playlist()`. Compara taxa de sucesso atual com média dos últimos 7 dias (`data/reports/`). Se queda ≥ 30pp (configurável via `IPTV_ALERT_DROP_PCT`), emite `feedback(level="error")` com delta e baseline. Para volumes < 50 streams (`IPTV_ALERT_MIN_ENTRIES`), alerta é suprimido. Também alerta por fonte com queda acima de 1.5× o threshold.
@@ -107,10 +105,8 @@ Roadmap estruturado por prioridade (P0 → P4) e dificuldade. Os itens são orga
   - `test-thorough`: 16 workers, 30s timeout
 - **Locais:** `config/test_presets.json` ou embutido em `gui_settings.json`
 
-#### [P2-FEAT-008] Histórico de validações comparáveis
-- **Descrição:** Manter snapshots de validação e permitir comparar "quantos streams quebraram desde segunda?"
-- **Dificuldade:** Média
-- **Solução:** Serializar resultados de validação por data em banco (ou JSON estruturado), adicionar "compare" na GUI
+#### ~~[P2-FEAT-008] Histórico de validações comparáveis~~ ✅ IMPLEMENTADO
+- **Fix:** `compare_validations(date_a, date_b)` em `iptv_pipeline.py` carrega dois `validation.json`, computa deltas globais (taxa de sucesso, válidos, inválidos, total), diff por fonte com status (improved/regressed/stable/new/removed), salva `compare_{a}_vs_{b}.json` no diretório da data mais recente. Subcomandos `compare --date-a --date-b` em `iptv_pipeline.py` e `iptv_ops.py`. 18 testes em `tests/test_reports.py`.
 
 #### [P2-FEAT-009] Suporte a Kodi via UPNP/DLNA (além de local filesystem)
 - **Descrição:** Playlist pode ficar em NAS/servidor remoto ao invés de só local.
@@ -140,10 +136,8 @@ Roadmap estruturado por prioridade (P0 → P4) e dificuldade. Os itens são orga
 - **Dificuldade:** Média
 - **Benefício:** Fácil parsing em ferramentas, rastreamento distribuído possível
 
-#### [P2-IMP-003] Remover duplicação de código em iptv_ops.py e iptv_pipeline.py
-- **Descrição:** Funções como `read_json_file()`, `read_lines()` estão em ambos. Mover para módulo `iptv_common.py`.
-- **Dificuldade:** Fácil
-- **Impacto:** ~200 linhas de DRY violação
+#### ~~[P2-IMP-003] Remover duplicação de código em iptv_ops.py e iptv_pipeline.py~~ ✅ IMPLEMENTADO
+- **Fix:** `read_json_file()` removida de `iptv_ops.py` (onde era duplicata local). `iptv_ops.py` agora importa `read_json_file` de `iptv_pipeline`.
 
 #### [P2-IMP-004] Refatoração do GUI em componentes menores
 - **Descrição:** `iptv_gui.py` tem 1800+ linhas, uma mega-classe. Dividir em classes menores: `LogPane`, `ActionButtons`, `SettingsPanel`, etc.
@@ -322,7 +316,7 @@ Roadmap estruturado por prioridade (P0 → P4) e dificuldade. Os itens são orga
 
 | Métrica | Alvo | Status |
 |---------|------|--------|
-| Cobertura de testes | 80%+ | ⚠️ 72 testes (parse, validate, integração) |
+| Cobertura de testes | 80%+ | ⚠️ 90 testes (parse, validate, integração, reports) |
 | Type hints | 100% | ⚠️ 40% |
 | Bugs P0 abertos | 0 | ✅ 0 |
 | Bugs P1 abertos | 0-2 | ✅ 0 |
