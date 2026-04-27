@@ -1319,6 +1319,9 @@ def normalize_playlist(input_file: Path | None = None) -> dict:
     dropped = 0
 
     for entry in entries:
+        if not entry.url.startswith(("http://", "https://", "rtmp://", "rtmps://", "rtp://", "udp://")):
+            dropped += 1
+            continue
         text = "\n".join(
             [entry.url, entry.title, entry.raw_extinf, entry.source, entry.source_group]
         )

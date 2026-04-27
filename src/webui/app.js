@@ -352,7 +352,7 @@
       <span class="badge">${escapeHtml(entry.source)}</span>
       <span class="badge">${escapeHtml(entry.host || "-")}</span>
     `;
-    openBtn.href = entry.url;
+    openBtn.href = /^https?:\/\//i.test(entry.url) ? entry.url : "#";
     videoEmptyEl.style.display = "none";
     playerStatusEl.textContent = `URL ativa: ${entry.url}`;
     renderSummary();

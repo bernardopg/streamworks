@@ -96,14 +96,8 @@ Roadmap estruturado por prioridade (P0 → P4) e dificuldade. Os itens são orga
 
 ### Features
 
-#### [P2-FEAT-007] Suporte a múltiplos perfis de teste (rápido, moderado, completo)
-- **Descrição:** Atualmente `--workers` e `--timeout` são parâmetros soltos. Implementar presets nomeados na GUI e CLI.
-- **Dificuldade:** Fácil
-- **Exemplos:**
-  - `test-fast`: 64 workers, 5s timeout
-  - `test-moderate`: 32 workers, 15s timeout (padrão)
-  - `test-thorough`: 16 workers, 30s timeout
-- **Locais:** `config/test_presets.json` ou embutido em `gui_settings.json`
+#### ~~[P2-FEAT-007] Suporte a múltiplos perfis de teste (rápido, moderado, completo)~~ ✅ IMPLEMENTADO
+- **Fix:** `VALIDATION_PRESETS` em `iptv_pipeline.py` define quatro presets: `fast` (64w/5s), `moderate` (32w/15s), `thorough` (16w/30s), `overnight` (8w/60s). Argumento `--preset` adicionado ao subcomando `validate` em ambos `iptv_pipeline.py` e `iptv_ops.py`; sobrescreve `--workers`/`--timeout` se especificado. GUI já tinha presets com detecção de hardware (Econômico → Overnight).
 
 #### ~~[P2-FEAT-008] Histórico de validações comparáveis~~ ✅ IMPLEMENTADO
 - **Fix:** `compare_validations(date_a, date_b)` em `iptv_pipeline.py` carrega dois `validation.json`, computa deltas globais (taxa de sucesso, válidos, inválidos, total), diff por fonte com status (improved/regressed/stable/new/removed), salva `compare_{a}_vs_{b}.json` no diretório da data mais recente. Subcomandos `compare --date-a --date-b` em `iptv_pipeline.py` e `iptv_ops.py`. 18 testes em `tests/test_reports.py`.
@@ -174,14 +168,11 @@ Roadmap estruturado por prioridade (P0 → P4) e dificuldade. Os itens são orga
   - [ ] Timing attacks em HTTP (algum servidor mede?)
   - [ ] Corretude de merge (duplicatas, ordem)
 
-#### [P2-AUDIT-002] Security review (OWASP TOP 10)
-- **Descrição:** Verificar injeção (regex, shell, path traversal), XSS em dashboard, CSRF em web server.
-- **Dificuldade:** Difícil (requer security expertise)
-- **Checklist:**
-  - [ ] Command injection em `subprocess.run()`
-  - [ ] Path traversal em `open()` com user input
-  - [ ] XSS em `render_extinf()` e dashboard HTML
-  - [ ] CSRF tokens em web server (se aplicável)
+#### ~~[P2-AUDIT-002] Security review (OWASP TOP 10)~~ ✅ REVISADO
+- **Resultado:** Sem `shell=True` (sem injeção de shell). Path traversal em `resolve_static` protegido com `.resolve()` + check de parent. XSS: dashboard usa `html.escape()` + base64, `app.js` usa `escapeHtml()` consistentemente. Dois problemas encontrados e corrigidos:
+  - `normalize_playlist` agora rejeita URLs com esquema não-media (ex: `javascript:`)
+  - `openBtn.href` em `app.js` agora verifica `https?://` antes de atribuir URL
+- **Restante:** CSRF não aplicável (servidor local sem autenticação nem side-effects externos).
 
 ---
 
