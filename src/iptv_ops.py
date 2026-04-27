@@ -57,6 +57,7 @@ from iptv_pipeline import (  # noqa: E402
     build_stats,
     compare_validations,
     daily_refresh,
+    VALIDATION_PRESETS,
     feedback,
     fetch_sources,
     load_epg_urls,
@@ -1087,16 +1088,23 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--limit", type=int, default=0)
     p.add_argument("--progress-every", type=int, default=50)
     p.add_argument("--no-cache", action="store_true", help="ignora e descarta o cache de validacao")
-    p.set_defaults(
-        func=lambda args: validate_playlist(
+    p.add_argument(
+        "--preset", choices=list(VALIDATION_PRESETS), default=None,
+        help="aplica preset de workers/timeout (fast|moderate|thorough|overnight); "
+             "sobrescreve --workers e --timeout se especificado",
+    )
+    def _run_validate_ops(args: "argparse.Namespace") -> object:
+        workers, timeout = args.workers, args.timeout
+        if args.preset:
+            pr = VALIDATION_PRESETS[args.preset]
+            workers, timeout = pr["workers"], pr["timeout"]
+            feedback(f"preset={args.preset} workers={workers} timeout={timeout}s")
+        return validate_playlist(
             Path(args.input).expanduser() if args.input else None,
-            args.timeout,
-            args.workers,
-            args.limit,
-            args.progress_every,
+            timeout, workers, args.limit, args.progress_every,
             use_cache=not args.no_cache,
         )
-    )
+    p.set_defaults(func=_run_validate_ops)
 
     p = sub.add_parser("cache-stats", help="mostra estatísticas do cache de validacao")
     p.set_defaults(func=lambda args: print_json(ValidationCache().stats()))

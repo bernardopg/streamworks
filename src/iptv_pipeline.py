@@ -70,6 +70,14 @@ def _build_urllib_opener():
 DEFAULT_TIMEOUT = int(os.environ.get("IPTV_TIMEOUT", "20"))
 DEFAULT_WORKERS = int(os.environ.get("IPTV_WORKERS", "32"))
 DEFAULT_VALIDATION_LIMIT = int(os.environ.get("VALIDATION_LIMIT", "0"))
+
+# Presets de validação nomeados: --preset fast|moderate|thorough|overnight
+VALIDATION_PRESETS: dict[str, dict[str, int]] = {
+    "fast":     {"workers": 64, "timeout": 5},
+    "moderate": {"workers": 32, "timeout": 15},
+    "thorough": {"workers": 16, "timeout": 30},
+    "overnight": {"workers": 8,  "timeout": 60},
+}
 DEFAULT_FETCH_TIMEOUT = int(os.environ.get("IPTV_FETCH_TIMEOUT", "45"))
 DEFAULT_FETCH_WORKERS = int(os.environ.get("IPTV_FETCH_WORKERS", "32"))
 DEFAULT_FETCH_RETRIES = int(os.environ.get("IPTV_FETCH_RETRIES", "1"))
@@ -2357,15 +2365,22 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--workers", type=int, default=DEFAULT_WORKERS)
     p.add_argument("--limit", type=int, default=DEFAULT_VALIDATION_LIMIT)
     p.add_argument("--progress-every", type=int, default=50)
-    p.set_defaults(
-        func=lambda args: validate_playlist(
-            Path(args.input).expanduser() if args.input else None,
-            args.timeout,
-            args.workers,
-            args.limit,
-            args.progress_every,
-        )
+    p.add_argument(
+        "--preset", choices=list(VALIDATION_PRESETS), default=None,
+        help="aplica preset de workers/timeout (fast|moderate|thorough|overnight); "
+             "sobrescreve --workers e --timeout se especificado",
     )
+    def _run_validate(args: "argparse.Namespace") -> object:
+        workers, timeout = args.workers, args.timeout
+        if args.preset:
+            p = VALIDATION_PRESETS[args.preset]
+            workers, timeout = p["workers"], p["timeout"]
+            feedback(f"preset={args.preset} workers={workers} timeout={timeout}s")
+        return validate_playlist(
+            Path(args.input).expanduser() if args.input else None,
+            timeout, workers, args.limit, args.progress_every,
+        )
+    p.set_defaults(func=_run_validate)
 
     p = sub.add_parser("stats", help="mostra estatísticas em JSON")
     p.set_defaults(func=lambda args: build_stats())
