@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Launcher do IPTV Studio (desktop Netflix-style)
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+APP_DIR="$SCRIPT_DIR/app"
+
+if [[ ! -d "$APP_DIR/node_modules" ]]; then
+  echo "[iptv-app] Instalando dependências (primeira vez)..."
+  cd "$APP_DIR" && npm install
+fi
+
+cd "$APP_DIR"
+
+# Dev mode se passar --dev
+if [[ "${1:-}" == "--dev" ]]; then
+  exec npm run dev
+fi
+
+# Build + run
+if [[ ! -d "$APP_DIR/out" ]]; then
+  echo "[iptv-app] Compilando app..."
+  npm run build
+fi
+
+exec npm start
