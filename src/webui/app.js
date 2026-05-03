@@ -153,11 +153,19 @@
   function entryMatchesProfile(entry, profile) {
     if (!profile) return true;
     const hay = entrySearchText(entry);
-    if (profile.sources?.length && !profile.sources.includes(entry.source)) return false;
-    if (profile.groups?.length  && !profile.groups.includes(entry.group))   return false;
-    if (profile.hosts?.length   && !profile.hosts.includes(entry.host))     return false;
+    if (profile.sources?.length && !profile.sources.map(normalizeText).includes(normalizeText(entry.source))) return false;
+    if (profile.groups?.length  && !profile.groups.map(normalizeText).includes(normalizeText(entry.group)))   return false;
+    if (profile.hosts?.length   && !profile.hosts.map(normalizeText).includes(normalizeText(entry.host)))     return false;
     if (profile.include?.length && !profile.include.some((t) => hay.includes(normalizeText(t)))) return false;
     if (profile.exclude?.length &&  profile.exclude.some((t) => hay.includes(normalizeText(t)))) return false;
+    if (profile.languages?.length) {
+      const lang = normalizeText(entry.language || "");
+      if (!lang || !profile.languages.some((l) => lang.includes(normalizeText(l)))) return false;
+    }
+    if (profile.regions?.length) {
+      const country = normalizeText(entry.country || entry.group || "");
+      if (!country || !profile.regions.some((r) => country.includes(normalizeText(r)))) return false;
+    }
     return true;
   }
 
@@ -179,6 +187,8 @@
         entry.url,
         entry.tvg_id,
         entry.tvg_name,
+        entry.language,
+        entry.country,
       ].join(" "));
     }
     return entry._searchText;
@@ -226,13 +236,16 @@
 
   function fieldValue(entry, key) {
     const fields = {
-      title: `${entry.display || ""} ${entry.title || ""}`,
-      group: entry.group,
-      source: entry.source,
-      host: entry.host,
-      id: entry.tvg_id,
-      tvg: `${entry.tvg_id || ""} ${entry.tvg_name || ""}`,
-      url: entry.url,
+      title:    `${entry.display || ""} ${entry.title || ""}`,
+      group:    entry.group,
+      source:   entry.source,
+      host:     entry.host,
+      id:       entry.tvg_id,
+      tvg:      `${entry.tvg_id || ""} ${entry.tvg_name || ""}`,
+      url:      entry.url,
+      language: entry.language,
+      lang:     entry.language,
+      country:  entry.country,
     };
     if (key === "logo") return entryLogo(entry) ? "yes true logo" : "no false";
     return fields[key] ?? "";
@@ -351,6 +364,8 @@
       <span class="badge">${escapeHtml(entry.group || "sem grupo")}</span>
       <span class="badge">${escapeHtml(entry.source)}</span>
       <span class="badge">${escapeHtml(entry.host || "-")}</span>
+      ${entry.language ? `<span class="badge">${escapeHtml(entry.language)}</span>` : ""}
+      ${entry.country  ? `<span class="badge">${escapeHtml(entry.country)}</span>`  : ""}
     `;
     openBtn.href = /^https?:\/\//i.test(entry.url) ? entry.url : "#";
     videoEmptyEl.style.display = "none";
@@ -590,16 +605,19 @@
     rankingTableEl.replaceChildren();
     if (!data.ranking.length) {
       const tr = document.createElement("tr");
-      tr.innerHTML = '<td colspan="4" class="muted">Sem dados de validacao ainda.</td>';
+      tr.innerHTML = '<td colspan="5" class="muted">Sem dados de validação ainda.</td>';
       rankingTableEl.appendChild(tr);
       return;
     }
     for (const row of data.ranking) {
+      const rate = typeof row.success_rate === "number" ? row.success_rate : 0;
+      const rateColor = rate >= 70 ? "#4caf82" : rate >= 40 ? "#ff9557" : "#e05252";
       const tr = document.createElement("tr");
       tr.innerHTML = `
         <td><code>${escapeHtml(row.source || "")}</code></td>
-        <td><span class="pill pill-good">${row.valid}</span></td>
-        <td><span class="pill pill-bad">${row.invalid}</span></td>
+        <td><span class="pill pill-good">${row.valid ?? 0}</span></td>
+        <td><span class="pill pill-bad">${row.invalid ?? 0}</span></td>
+        <td style="color:${rateColor};font-weight:600">${rate.toFixed(1)}%</td>
         <td>${row.score ?? ""}</td>`;
       rankingTableEl.appendChild(tr);
     }
@@ -613,15 +631,16 @@
       fetchTableEl.appendChild(tr);
       return;
     }
-    for (const row of data.fetch) {
+    const sorted = [...data.fetch].sort((a, b) => (b.lines || 0) - (a.lines || 0));
+    for (const row of sorted) {
       const status = String(row.status || "").toLowerCase();
-      const pill = status === "ok" ? "pill-good" : status.startsWith("err") ? "pill-bad" : "pill-warn";
+      const pill = status === "ok" ? "pill-good" : status.startsWith("fail") ? "pill-bad" : "pill-warn";
       const tr = document.createElement("tr");
       tr.innerHTML = `
         <td>${escapeHtml(row.group || "")}</td>
         <td><code>${escapeHtml(row.name || "")}</code></td>
         <td><span class="pill ${pill}">${escapeHtml(row.status || "-")}</span></td>
-        <td>${row.lines || 0}</td>`;
+        <td>${(row.lines || 0).toLocaleString("pt-BR")}</td>`;
       fetchTableEl.appendChild(tr);
     }
   }

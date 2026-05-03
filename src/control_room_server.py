@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import mimetypes
 import os
@@ -9,6 +10,7 @@ import re
 import socket
 import subprocess
 import sys
+import threading
 import time
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -19,6 +21,7 @@ from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 DASHBOARD_FILE = ROOT / "data" / "dashboard" / "index.html"
+PROFILES_PATH = ROOT / "config" / "profiles.json"
 MPV_SOCKET = Path(os.environ.get("IPTV_MPV_SOCKET", "/tmp/iptv-control-room-mpv.sock"))
 PROXY_TIMEOUT = int(os.environ.get("IPTV_HLS_PROXY_TIMEOUT", "20"))
 URI_ATTR_RE = re.compile(r'URI="([^"]+)"')
@@ -28,6 +31,324 @@ if str(ROOT / "src") not in sys.path:
 
 from iptv_ops import install_kodi_inputstreams, install_kodi_iptv_simple, kodi_status, launch_kodi  # noqa: E402
 from iptv_pipeline import CURRENT_DIR, USER_AGENT, build_stats, parse_playlist_file, render_dashboard  # noqa: E402
+
+
+# ---------------------------------------------------------------------------
+# Channel catalog — organized by category for the Netflix-style UI
+# ---------------------------------------------------------------------------
+
+_CATEGORY_MAP: dict[str, str] = {
+    # Brasil por categoria
+    "brasil-esportes": "esportes",
+    "brasil-noticias": "noticias",
+    "brasil-filmes-series": "filmes-series",
+    "brasil-infantil": "infantil",
+    "brasil-musica": "musica",
+    "brasil-religiosos": "religiosos",
+    "brasil-todos": "todos",
+    "brasil-oficiais": "oficiais",
+    "brasil-comunidade": "todos",
+    "brasil-ramys": "todos",
+    # LATAM por país
+    "mexico": "latam",
+    "mexico-noticias": "noticias",
+    "mexico-esportes": "esportes",
+    "argentina": "latam",
+    "chile": "latam",
+    "colombia": "latam",
+    "venezuela": "latam",
+    "peru": "latam",
+    "latam-sul": "latam",
+    "latam-central-caribe": "latam",
+    # LATAM agregados
+    "latam-priority": "latam",
+    "latam-esportes": "esportes",
+    "latam-noticias": "noticias",
+    # Língua / região
+    "portugues": "portugues",
+    "iberia-focus": "portugues",
+    # Internacional
+    "us-wide": "internacional",
+    "north-america": "internacional",
+    "europa": "internacional",
+    "global-fast": "internacional",
+    "worldwide-ramys": "internacional",
+    # Global por tema
+    "news-and-docs": "noticias",
+}
+
+_CATEGORY_LABELS: dict[str, str] = {
+    "destaque": "Em Destaque",
+    "esportes": "Esportes",
+    "noticias": "Notícias",
+    "filmes-series": "Filmes e Séries",
+    "infantil": "Infantil",
+    "musica": "Música",
+    "religiosos": "Religiosos",
+    "oficiais": "Canais Oficiais",
+    "todos": "Todos os Canais",
+    "latam": "América Latina",
+    "portugues": "Em Português",
+    "internacional": "Internacional",
+}
+
+_PREFERRED_ORDER = [
+    "destaque", "esportes", "noticias", "filmes-series",
+    "infantil", "musica", "religiosos", "oficiais",
+    "latam", "portugues", "internacional", "todos",
+]
+
+
+_TITLE_BULLET_RE = re.compile(r'\s+[•·]\s+.+$')
+_TITLE_PIPE_CC_RE = re.compile(r'\s+\|\s+[A-Z]{2,3}\s*$')
+_CODEC_SUFFIX_RE = re.compile(r'\s*\(H\.?26[45]\)\s*$|\s*\(HEVC\)\s*$|\s*HEVC\s*$', re.IGNORECASE)
+_GARBAGE_MARKERS = ("chrome/", "mozilla/", "gecko)", "tvg-id=", "iptv-group=", "tvg-logo=", "tvg-name=")
+
+
+def _channel_id(url: str) -> str:
+    return hashlib.md5(url.encode()).hexdigest()[:12]
+
+
+def _is_garbage_title(title: str) -> bool:
+    if len(title) > 250:
+        return True
+    tl = title.lower()
+    return any(m in tl for m in _GARBAGE_MARKERS)
+
+
+def _fix_mojibake(s: str) -> str:
+    for enc in ("cp1252", "latin-1"):
+        try:
+            fixed = s.encode(enc).decode("utf-8")
+            if fixed != s:
+                return fixed
+        except (UnicodeDecodeError, UnicodeEncodeError):
+            continue
+    return s
+
+
+def _clean_title(title: str) -> str:
+    t = _TITLE_BULLET_RE.sub('', title).strip()
+    t = _TITLE_PIPE_CC_RE.sub('', t).strip()
+    t = _CODEC_SUFFIX_RE.sub('', t).strip()
+    t = re.sub(r'\s{2,}', ' ', t).strip()
+    # Attempt to fix common mojibake (UTF-8 read as Latin-1)
+    fixed = _fix_mojibake(t)
+    if fixed != t and '�' not in fixed:
+        t = fixed
+    return t or title.strip()
+
+
+def _detect_quality(title: str) -> str:
+    t = title.lower()
+    if any(k in t for k in ("4k", "uhd", "2160")):
+        return "4K"
+    if any(k in t for k in ("fhd", "1080")):
+        return "FHD"
+    if any(k in t for k in ("hd", "720")):
+        return "HD"
+    return "SD"
+
+
+def _profile_matches_channel(channel: dict, profile: dict) -> bool:
+    title_lower = channel["title"].lower()
+    group_lower = channel["group"].lower()
+    source = channel.get("source", "")
+
+    sources = profile.get("sources", [])
+    if sources and source not in sources:
+        return False
+
+    include = [kw.lower() for kw in profile.get("include", [])]
+    if include and not any(kw in title_lower or kw in group_lower for kw in include):
+        return False
+
+    exclude = [kw.lower() for kw in profile.get("exclude", [])]
+    if exclude and any(kw in title_lower or kw in group_lower for kw in exclude):
+        return False
+
+    return True
+
+
+class ChannelStore:
+    """Thread-safe in-memory channel catalog backed by functional.m3u / normalized.m3u."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._channels: list[dict] = []
+        self._by_category: dict[str, list[dict]] = {}
+        self._categories: list[dict] = []
+        self._mtime: float = 0.0
+        self._path: Path | None = None
+
+    def _playlist_path(self) -> Path:
+        functional = CURRENT_DIR / "functional.m3u"
+        if functional.exists():
+            return functional
+        return CURRENT_DIR / "normalized.m3u"
+
+    def _load_profiles(self) -> list[dict]:
+        try:
+            data = json.loads(PROFILES_PATH.read_text(encoding="utf-8"))
+            return data if isinstance(data, list) else []
+        except Exception:
+            return []
+
+    def refresh(self) -> None:
+        path = self._playlist_path()
+        try:
+            mtime = path.stat().st_mtime if path.exists() else 0.0
+        except OSError:
+            mtime = 0.0
+
+        with self._lock:
+            if self._path == path and self._mtime == mtime:
+                return
+            self._path = path
+            self._mtime = mtime
+
+            if not path.exists():
+                self._channels = []
+                self._by_category = {}
+                self._categories = []
+                return
+
+            entries = list(parse_playlist_file(path))
+            profiles = self._load_profiles()
+
+            channels: list[dict] = []
+            for entry in entries:
+                url = (entry.url or "").strip()
+                if not url or not url.startswith(("http://", "https://", "rtmp://", "rtsp://")):
+                    continue
+                attrs = entry.attrs or {}
+                raw_title = (
+                    entry.title
+                    or attrs.get("tvg-name")
+                    or "Canal"
+                ).strip()
+                if _is_garbage_title(raw_title):
+                    continue
+                clean = _clean_title(raw_title)
+                channels.append({
+                    "id": _channel_id(url),
+                    "title": clean,
+                    "raw_title": raw_title,
+                    "url": url,
+                    "logo": attrs.get("tvg-logo", ""),
+                    "group": attrs.get("group-title", ""),
+                    "source": entry.source or "",
+                    "quality": _detect_quality(raw_title),
+                    "tvg_id": attrs.get("tvg-id", ""),
+                })
+
+            by_category: dict[str, list[dict]] = {}
+            seen_ids_per_cat: dict[str, set[str]] = {}
+            seen_titles_per_cat: dict[str, set[str]] = {}
+
+            for profile in profiles:
+                slug = profile.get("slug", "")
+                cat = _CATEGORY_MAP.get(slug)
+                if not cat:
+                    continue
+                if cat not in by_category:
+                    by_category[cat] = []
+                    seen_ids_per_cat[cat] = set()
+                    seen_titles_per_cat[cat] = set()
+
+                max_entries = int(profile.get("max_entries") or 0)
+                for ch in channels:
+                    if max_entries and len(by_category[cat]) >= max_entries:
+                        break
+                    if ch["id"] in seen_ids_per_cat[cat]:
+                        continue
+                    title_key = ch["title"].lower()
+                    if title_key in seen_titles_per_cat[cat]:
+                        # Duplicate title: replace only if this one has a logo and the existing doesn't
+                        existing_idx = next(
+                            (i for i, x in enumerate(by_category[cat]) if x["title"].lower() == title_key),
+                            None,
+                        )
+                        if existing_idx is not None and not by_category[cat][existing_idx]["logo"] and ch["logo"]:
+                            seen_ids_per_cat[cat].discard(by_category[cat][existing_idx]["id"])
+                            by_category[cat][existing_idx] = ch
+                            seen_ids_per_cat[cat].add(ch["id"])
+                        continue
+                    if _profile_matches_channel(ch, profile):
+                        by_category[cat].append(ch)
+                        seen_ids_per_cat[cat].add(ch["id"])
+                        seen_titles_per_cat[cat].add(title_key)
+
+            # Build featured "destaque" — prefer channels with logos
+            featured: list[dict] = []
+            featured_seen: set[str] = set()
+            for cat in ("esportes", "noticias", "filmes-series", "infantil", "musica", "religiosos"):
+                cat_chs = by_category.get(cat) or []
+                with_logo = [c for c in cat_chs if c["logo"]]
+                pool_feat = with_logo[:4] if with_logo else cat_chs[:4]
+                for ch in pool_feat:
+                    if ch["id"] not in featured_seen:
+                        featured.append(ch)
+                        featured_seen.add(ch["id"])
+            if featured:
+                by_category["destaque"] = featured[:24]
+
+            # Build ordered category list
+            ordered_cats = sorted(
+                by_category.keys(),
+                key=lambda s: (_PREFERRED_ORDER.index(s) if s in _PREFERRED_ORDER else 99),
+            )
+            categories = [
+                {
+                    "slug": cat,
+                    "title": _CATEGORY_LABELS.get(cat, cat.replace("-", " ").title()),
+                    "count": len(by_category[cat]),
+                }
+                for cat in ordered_cats
+                if by_category[cat]
+            ]
+
+            self._channels = channels
+            self._by_category = by_category
+            self._categories = categories
+
+    def get_categories(self) -> list[dict]:
+        self.refresh()
+        with self._lock:
+            return list(self._categories)
+
+    def get_channels(
+        self,
+        category: str = "",
+        query: str = "",
+        limit: int = 50,
+        offset: int = 0,
+    ) -> dict:
+        self.refresh()
+        with self._lock:
+            if category and category in self._by_category:
+                pool = self._by_category[category]
+            else:
+                pool = self._channels
+
+            if query:
+                q = query.lower()
+                pool = [
+                    ch for ch in pool
+                    if q in ch["title"].lower()
+                    or q in ch["group"].lower()
+                    or q in ch.get("source", "").lower()
+                ]
+
+            total = len(pool)
+            limit = min(max(1, limit), 200)
+            offset = max(0, offset)
+            # Strip internal fields before returning
+            page = [
+                {k: v for k, v in ch.items() if k != "raw_title"}
+                for ch in pool[offset: offset + limit]
+            ]
+            return {"total": total, "offset": offset, "limit": limit, "channels": page}
 
 
 class MpvController:
@@ -251,6 +572,32 @@ def resolve_static(path: str) -> Path | None:
     return None
 
 
+_LOGO_ALLOWED_SCHEMES = {"http", "https"}
+_LOGO_TIMEOUT = 8
+
+
+def _logo_proxy_response(handler: BaseHTTPRequestHandler, url: str) -> None:
+    parsed = urlparse(url)
+    if not url or parsed.scheme not in _LOGO_ALLOWED_SCHEMES or not parsed.netloc:
+        handler.send_error(HTTPStatus.BAD_REQUEST, "invalid url")
+        return
+    try:
+        req = Request(url, headers={"User-Agent": USER_AGENT, "Accept": "image/*,*/*"})
+        with urlopen(req, timeout=_LOGO_TIMEOUT) as resp:
+            data = resp.read()
+            ct = resp.headers.get_content_type() or "image/png"
+    except Exception:
+        handler.send_error(HTTPStatus.BAD_GATEWAY, "logo upstream error")
+        return
+    handler.send_response(HTTPStatus.OK)
+    handler.send_header("Content-Type", ct)
+    handler.send_header("Content-Length", str(len(data)))
+    handler.send_header("Cache-Control", "public, max-age=86400")
+    handler.send_header("Access-Control-Allow-Origin", "*")
+    handler.end_headers()
+    handler.wfile.write(data)
+
+
 def json_response(
     handler: BaseHTTPRequestHandler, payload: dict[str, object], status: int = 200
 ) -> None:
@@ -258,6 +605,7 @@ def json_response(
     handler.send_response(status)
     handler.send_header("Content-Type", "application/json; charset=utf-8")
     handler.send_header("Content-Length", str(len(raw)))
+    handler.send_header("Access-Control-Allow-Origin", "*")
     handler.end_headers()
     handler.wfile.write(raw)
 
@@ -332,12 +680,22 @@ def hls_proxy_response(handler: BaseHTTPRequestHandler, relay: HlsRelay, url: st
     handler.wfile.write(raw)
 
 
-def make_handler(mpv: MpvController, relay: HlsRelay):
+def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
     class Handler(BaseHTTPRequestHandler):
         server_version = "IPTVControlRoom/1.0"
 
         def log_message(self, format: str, *args) -> None:
             return
+
+        def send_cors_headers(self) -> None:
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type")
+
+        def do_OPTIONS(self) -> None:
+            self.send_response(HTTPStatus.NO_CONTENT)
+            self.send_cors_headers()
+            self.end_headers()
 
         def do_GET(self) -> None:
             parsed = urlparse(self.path)
@@ -354,6 +712,24 @@ def make_handler(mpv: MpvController, relay: HlsRelay):
                 )
                 return
 
+            if parsed.path == "/api/categories":
+                categories = store.get_categories()
+                json_response(self, {"ok": True, "categories": categories})
+                return
+
+            if parsed.path == "/api/channels":
+                query = parse_qs(parsed.query)
+                cat = query.get("category", [""])[0].strip()
+                q = query.get("q", [""])[0].strip()
+                try:
+                    limit = min(int(query.get("limit", ["50"])[0]), 200)
+                    offset = max(int(query.get("offset", ["0"])[0]), 0)
+                except (ValueError, IndexError):
+                    limit, offset = 50, 0
+                result = store.get_channels(category=cat, query=q, limit=limit, offset=offset)
+                json_response(self, {"ok": True, **result})
+                return
+
             if parsed.path == "/api/kodi/status":
                 json_response(self, {"ok": True, "kodi": kodi_status()})
                 return
@@ -366,6 +742,12 @@ def make_handler(mpv: MpvController, relay: HlsRelay):
             if parsed.path == "/favicon.ico":
                 self.send_response(HTTPStatus.NO_CONTENT)
                 self.end_headers()
+                return
+
+            if parsed.path == "/api/logo-proxy":
+                query = parse_qs(parsed.query)
+                logo_url = query.get("url", [""])[0].strip()
+                _logo_proxy_response(self, logo_url)
                 return
 
             target: Path | None
@@ -473,7 +855,9 @@ def main() -> int:
     mpv = MpvController(MPV_SOCKET)
     relay = HlsRelay()
     relay.refresh()
-    server = ThreadingHTTPServer((args.host, args.port), make_handler(mpv, relay))
+    store = ChannelStore()
+    threading.Thread(target=store.refresh, daemon=True).start()
+    server = ThreadingHTTPServer((args.host, args.port), make_handler(mpv, relay, store))
     url = f"http://{args.host}:{args.port}/"
     print(url)
     if args.open:

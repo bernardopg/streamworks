@@ -15,6 +15,9 @@ Roadmap estruturado por prioridade (P0 → P4) e dificuldade. Os itens são orga
 
 ### Bugs
 
+#### ~~[P0-BUG-005] `NameError: name 'ET' is not defined` em `parse_xspf`~~ ✅ CORRIGIDO (2026-05-02)
+- **Fix:** `import xml.etree.ElementTree as ET` estava ausente em `iptv_pipeline.py`. Adicionado na posição correta (alfabética, antes dos `from` imports). Função `parse_xspf` já estava implementada mas dependia do import ausente, causando falha em todo `merge_playlists` ao encontrar fontes XSPF.
+
 #### ~~[P0-BUG-001] Race condition em validação paralela com lock file~~ ✅ CORRIGIDO
 - **Fix:** `run_full_validation()` em `iptv_ops.py` — adicionado PID file dentro do lock dir. Se o processo morrer abruptamente, o próximo run detecta stale lock via `os.kill(pid, 0)`, remove automaticamente e prossegue.
 
@@ -102,6 +105,9 @@ Roadmap estruturado por prioridade (P0 → P4) e dificuldade. Os itens são orga
 #### ~~[P2-FEAT-008] Histórico de validações comparáveis~~ ✅ IMPLEMENTADO
 - **Fix:** `compare_validations(date_a, date_b)` em `iptv_pipeline.py` carrega dois `validation.json`, computa deltas globais (taxa de sucesso, válidos, inválidos, total), diff por fonte com status (improved/regressed/stable/new/removed), salva `compare_{a}_vs_{b}.json` no diretório da data mais recente. Subcomandos `compare --date-a --date-b` em `iptv_pipeline.py` e `iptv_ops.py`. 18 testes em `tests/test_reports.py`.
 
+#### ~~[P2-FEAT-014] Perfis "Kodi Ready" e "Brasil - TV Aberta"~~ ✅ IMPLEMENTADO (2026-05-02)
+- **Fix:** Adicionados dois perfis em `config/profiles.json`: `kodi-ready` (máx 500 canais brasileiros validados, ideal para Kodi) e `brasil-abertos` (TV aberta: Globo, SBT, Record, Band, máx 300).
+
 #### [P2-FEAT-009] Suporte a Kodi via UPNP/DLNA (além de local filesystem)
 - **Descrição:** Playlist pode ficar em NAS/servidor remoto ao invés de só local.
 - **Dificuldade:** Difícil
@@ -125,6 +131,21 @@ Roadmap estruturado por prioridade (P0 → P4) e dificuldade. Os itens são orga
 
 #### ~~[P2-IMP-003] Remover duplicação de código em iptv_ops.py e iptv_pipeline.py~~ ✅ IMPLEMENTADO
 - **Fix:** `read_json_file()` removida de `iptv_ops.py` (onde era duplicata local). `iptv_ops.py` agora importa `read_json_file` de `iptv_pipeline`.
+
+#### ~~[P2-IMP-009] Remover código morto `_proxy_env_args()`~~ ✅ IMPLEMENTADO (2026-05-02)
+- **Fix:** Função `_proxy_env_args()` em `iptv_pipeline.py` retornava sempre `[]` (dead code). Removida. curl já lê as variáveis de ambiente `HTTP_PROXY`/`HTTPS_PROXY` automaticamente.
+
+#### ~~[P2-IMP-010] Adicionar `--no-cache` ao subparser `validate` em `iptv_pipeline.py`~~ ✅ IMPLEMENTADO (2026-05-02)
+- **Fix:** O subparser `validate` de `iptv_pipeline.py` não tinha a flag `--no-cache`, embora `iptv_ops.py` já a tivesse. Adicionada e conectada a `use_cache=not args.no_cache` na chamada de `validate_playlist`.
+
+#### ~~[P2-IMP-011] `full-validation` — suporte a `--preset` e defaults mais equilibrados~~ ✅ IMPLEMENTADO (2026-05-02)
+- **Fix:** `full-validation` agora aceita `--preset fast|moderate|thorough|overnight` que sobrescreve workers/timeout. Default mudou de 8w/12s para 16w/15s (equivalente a um preset "moderate-light"). `run_full_validation()` recebe `preset: str | None`.
+
+#### ~~[P2-IMP-012] `update` — default workers corrigido para 32~~ ✅ IMPLEMENTADO (2026-05-02)
+- **Fix:** Subparser `update` em `iptv_ops.py` usava default de 16 workers, inconsistente com o default de 32 de `fetch_sources`. Corrigido para 32.
+
+#### ~~[P2-IMP-013] UI — acentuação e ranking de fontes melhorado~~ ✅ IMPLEMENTADO (2026-05-02)
+- **Fix:** `index.html` template corrigido com acentuação completa ("ingestão", "únicas", "rápido", "última validação", "Válidas", "Inválidas", "Últimos downloads"). Tabela de ranking agora tem coluna "Taxa %" com cor semântica (verde ≥70%, laranja ≥40%, vermelho <40%). Fetch table agora ordenada por linhas (maior volume no topo). Adicionados atalhos de busca: Música, Record, SBT.
 
 #### [P2-IMP-004] Refatoração do GUI em componentes menores
 - **Descrição:** `iptv_gui.py` tem 1800+ linhas, uma mega-classe. Dividir em classes menores: `LogPane`, `ActionButtons`, `SettingsPanel`, etc.
@@ -295,13 +316,15 @@ Roadmap estruturado por prioridade (P0 → P4) e dificuldade. Os itens são orga
 | Métrica | Alvo | Status |
 |---------|------|--------|
 | Cobertura de testes | 80%+ | ⚠️ 111 testes (parse, validate, integração, reports, profiles) |
-| Type hints | 100% | ⚠️ 40% |
-| Bugs P0 abertos | 0 | ✅ 0 |
+| Type hints | 100% | ✅ 100% em `iptv_pipeline.py` e `iptv_ops.py` |
+| Bugs P0 abertos | 0 | ✅ 0 (ET import bug corrigido 2026-05-02) |
 | Bugs P1 abertos | 0-2 | ✅ 0 |
 | Performance (discover) | <2 min | ✅ paralelo (8 workers + cache) |
-| Performance (validate 10k) | <10 min | ⚠️ 15-20 min |
-| Uptime dashoboard | 99%+ | ⚠️ 95% |
-| Documentação | 100% funções públicas | ⚠️ 30% |
+| Performance (validate 10k) | <10 min | ⚠️ ~15 min (preset `moderate` com cache) |
+| Uptime dashboard | 99%+ | ✅ rebuild automático em cada update |
+| Documentação | 100% funções públicas | ⚠️ 40% |
+| Perfis configurados | — | ✅ 28 perfis (BR, LATAM, EU, US, temáticos) |
+| Dead code | 0 | ✅ `_proxy_env_args()` removido |
 
 ---
 

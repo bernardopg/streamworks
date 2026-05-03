@@ -35,7 +35,7 @@
     <div class="hero-grid">
       <div>
         <h1>Controle de sinal. Playback imediato.</h1>
-        <p class="lede">A biblioteca ativa usa <strong>__LIBRARY_LABEL__</strong> como base, cruza sinais de fetch, validacao e perfis, e entrega uma sala de controle local para busca, triagem e playback rapido.</p>
+        <p class="lede">A biblioteca ativa usa <strong>__LIBRARY_LABEL__</strong> como base, cruza sinais de fetch, validação e perfis, e entrega uma sala de controle local para busca, triagem e playback rápido.</p>
         <div class="meta-line">
           <span>Base ativa: <code>__LIBRARY_LABEL__</code></span>
           <span>Workspace: <code>__WORKSPACE__</code></span>
@@ -43,15 +43,15 @@
         </div>
       </div>
       <div class="stat-ribbon">
-        <div class="stat"><b>__METRIC_SOURCES__</b><span>fontes na malha de ingestao</span></div>
-        <div class="stat"><b>__METRIC_MERGED__</b><span>entradas unicas no master</span></div>
+        <div class="stat"><b>__METRIC_SOURCES__</b><span>fontes na malha de ingestão</span></div>
+        <div class="stat"><b>__METRIC_MERGED__</b><span>entradas únicas no master</span></div>
         <div class="stat"><b>__METRIC_VALIDATED__</b><span>links aprovados no funcional</span></div>
-        <div class="stat"><b>__METRIC_SUCCESS__%</b><span>taxa de sucesso da ultima validacao</span></div>
+        <div class="stat"><b>__METRIC_SUCCESS__%</b><span>taxa de sucesso da última validação</span></div>
       </div>
     </div>
   </section>
 
-  <section class="summary-grid" aria-label="Resumo rapido">
+  <section class="summary-grid" aria-label="Resumo rápido">
     <article class="summary-card">
       <span>Biblioteca ativa</span>
       <strong id="libraryMetric">__LIBRARY_ENTRIES__</strong>
@@ -78,17 +78,19 @@
     <aside class="panel stack">
       <div>
         <h2>Filtro e recorte</h2>
-        <p class="muted">Use perfis para recortes prontos ou refine a biblioteca por texto, grupo e fonte.</p>
       </div>
 
       <div class="controls">
-        <input id="search" type="search" placeholder="Buscar: globo, sport -xxx, source:br-pluto, group:noticias">
+        <input id="search" type="search" placeholder="globo, sport -xxx, source:br-pluto, group:news, language:portuguese, country:br">
         <div class="search-tools" aria-label="Atalhos de busca">
           <button type="button" data-search="globo">Globo</button>
           <button type="button" data-search="sport">Esportes</button>
-          <button type="button" data-search="notic">Noticias</button>
+          <button type="button" data-search="news">Notícias</button>
           <button type="button" data-search="filme">Filmes</button>
           <button type="button" data-search="infantil">Infantil</button>
+          <button type="button" data-search="music">Música</button>
+          <button type="button" data-search="record">Record</button>
+          <button type="button" data-search="sbt">SBT</button>
         </div>
         <select id="groupFilter"><option value="">Todos os grupos</option></select>
         <select id="sourceFilter"><option value="">Todas as fontes</option></select>
@@ -136,7 +138,7 @@
 
       <div class="panel">
         <h3>Pack atual</h3>
-        <div id="profileManifest" class="list" style="max-height:280px;"></div>
+        <div id="profileManifest" class="list" style="max-height:180px;"></div>
       </div>
     </aside>
 
@@ -183,12 +185,12 @@
     <div class="panel">
       <h2>Ranking de fontes</h2>
       <table>
-        <thead><tr><th>Fonte</th><th>Validas</th><th>Invalidas</th><th>Score</th></tr></thead>
+        <thead><tr><th>Fonte</th><th>Válidas</th><th>Inválidas</th><th>Taxa %</th><th>Score</th></tr></thead>
         <tbody id="rankingTable"></tbody>
       </table>
     </div>
     <div class="panel">
-      <h2>Ultimos downloads</h2>
+      <h2>Últimos downloads</h2>
       <table>
         <thead><tr><th>Grupo</th><th>Fonte</th><th>Status</th><th>Linhas</th></tr></thead>
         <tbody id="fetchTable"></tbody>

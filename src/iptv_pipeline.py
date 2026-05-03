@@ -16,10 +16,11 @@ import subprocess
 import sys
 import threading
 import time
+import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Generator, Iterable
 from urllib.parse import urljoin, urlparse
 from urllib.request import OpenerDirector, ProxyHandler, Request, build_opener, urlopen
 
@@ -47,13 +48,6 @@ USER_AGENT = os.environ.get(
 _HTTP_PROXY = os.environ.get("HTTP_PROXY") or os.environ.get("http_proxy") or ""
 _HTTPS_PROXY = os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy") or ""
 _NO_PROXY = os.environ.get("NO_PROXY") or os.environ.get("no_proxy") or ""
-
-
-def _proxy_env_args() -> list[str]:
-    """Retorna argumentos de proxy para curl (-x flag).  Lista vazia se sem proxy."""
-    # curl usa a primeira variável de ambiente configurada; basta passar explicitamente
-    # só se precisar sobrescrever o que curl leria automaticamente.
-    return []
 
 
 def _build_urllib_opener() -> OpenerDirector | None:
@@ -658,11 +652,19 @@ def render_extinf(entry: Entry, rich: bool = False) -> str:
     return f"#EXTINF:-1 {attr_text},{display}".rstrip()
 
 
-def _parse_m3u_file(path: Path, source: SourceSpec | None = None) -> list[Entry]:
+_PARSE_PROGRESS_EVERY = 100_000  # reportar a cada N entradas em arquivos grandes
+
+
+def _parse_m3u_file(
+    path: Path,
+    source: SourceSpec | None = None,
+    max_entries: int = 0,
+) -> list[Entry]:
     source = source or SourceSpec(path.stem, str(path), path.parent.name)
     entries: list[Entry] = []
     pending_meta: list[str] = []
     pending_extinf = ""
+    _progress_milestone = _PARSE_PROGRESS_EVERY
 
     for raw in read_lines(path):
         line = raw.strip("\ufeff\r\n")
@@ -706,10 +708,86 @@ def _parse_m3u_file(path: Path, source: SourceSpec | None = None) -> list[Entry]
             )
             pending_meta = []
             pending_extinf = ""
+            n = len(entries)
+            if n == _progress_milestone:
+                feedback(f"parse: {path.name} \u2014 {n:,} entradas lidas...")
+                _progress_milestone += _PARSE_PROGRESS_EVERY
+            if max_entries > 0 and n >= max_entries:
+                break
         else:
             pending_meta = []
             pending_extinf = ""
     return entries
+
+
+def _iter_m3u_file(
+    path: Path,
+    source: SourceSpec | None = None,
+) -> Generator[Entry, None, None]:
+    """Gerador: itera entries de um arquivo M3U sem carregar tudo em memória."""
+    source = source or SourceSpec(path.stem, str(path), path.parent.name)
+    pending_meta: list[str] = []
+    pending_extinf = ""
+
+    for raw in read_lines(path):
+        line = raw.strip("﻿\r\n")
+        if not line or line == "#EXTM3U":
+            continue
+        if line.startswith("#EXTINF:"):
+            pending_extinf = line
+            pending_meta.append(line)
+            continue
+        if (
+            line.startswith("#EXTVLCOPT")
+            or line.startswith("#KODIPROP")
+            or line.startswith("#EXTGRP")
+        ):
+            pending_meta.append(line)
+            continue
+        if line.startswith("#"):
+            pending_meta.append(line)
+            continue
+        if URL_RE.match(line):
+            attrs, title = parse_extinf(pending_extinf)
+            if not title:
+                title = urlparse(line).path.rsplit("/", 1)[-1] or line
+            derived_source = attrs.get("iptv-source") or source.name
+            derived_group = (
+                attrs.get("iptv-group") or attrs.get("group-title") or source.group
+            )
+            derived_notes = attrs.get("iptv-notes") or source.notes
+            yield Entry(
+                source=derived_source,
+                source_url=source.url,
+                source_group=derived_group,
+                source_notes=derived_notes,
+                url=line,
+                title=title,
+                attrs=attrs,
+                extra=[m for m in pending_meta if m != pending_extinf],
+                raw_extinf=pending_extinf,
+            )
+            pending_meta = []
+            pending_extinf = ""
+        else:
+            pending_meta = []
+            pending_extinf = ""
+
+
+def iter_playlist_file(
+    path: Path,
+    source: SourceSpec | None = None,
+) -> Generator[Entry, None, None]:
+    """Dispatcher gerador: detecta formato e itera entries sem carregar em memória."""
+    fmt = detect_playlist_format(path)
+    src = source or SourceSpec(path.stem, str(path), path.parent.name)
+    if fmt == "xspf":
+        yield from parse_xspf(path, src)
+        return
+    if fmt == "pls":
+        yield from parse_pls(path, src)
+        return
+    yield from _iter_m3u_file(path, source)
 
 
 def _make_entry(source: SourceSpec, url: str, title: str, attrs: dict[str, str] | None = None) -> Entry:
@@ -805,13 +883,17 @@ def detect_playlist_format(path: Path) -> str:
     return "m3u"
 
 
-def parse_playlist_file(path: Path, source: SourceSpec | None = None) -> list[Entry]:
+def parse_playlist_file(
+    path: Path,
+    source: SourceSpec | None = None,
+    max_entries: int = 0,
+) -> list[Entry]:
     fmt = detect_playlist_format(path)
     if fmt == "xspf":
         return parse_xspf(path, source or SourceSpec(path.stem, str(path), path.parent.name))
     if fmt == "pls":
         return parse_pls(path, source or SourceSpec(path.stem, str(path), path.parent.name))
-    return _parse_m3u_file(path, source)
+    return _parse_m3u_file(path, source, max_entries=max_entries)
 
 
 def entry_text_blob(entry: Entry) -> str:
@@ -842,6 +924,14 @@ def match_tokens(text: str, tokens: list[str]) -> bool:
     if not tokens:
         return True
     return any(token.lower() in text for token in tokens)
+
+
+def entry_host(entry: Entry) -> str:
+    try:
+        from urllib.parse import urlparse
+        return urlparse(entry.url).hostname or ""
+    except Exception:
+        return ""
 
 
 def profile_matches(entry: Entry, profile: dict[str, Any]) -> bool:
@@ -889,6 +979,8 @@ def entries_to_cards(entries: list[Entry], limit: int = 3000) -> list[dict[str, 
                 "logo": entry.attrs.get("tvg-logo", ""),
                 "tvg_id": entry.attrs.get("tvg-id", ""),
                 "tvg_name": entry.attrs.get("tvg-name", ""),
+                "language": entry.attrs.get("tvg-language", ""),
+                "country": entry.attrs.get("tvg-country", ""),
             }
         )
     return cards
@@ -1258,7 +1350,8 @@ def merge_playlists(input_root: Path | None = None) -> dict:
     seen: set[str] = set()
     file_stats: list[dict[str, object]] = []
 
-    for file in files:
+    feedback(f"merge: {len(files)} arquivos em {input_root}")
+    for i, file in enumerate(files, 1):
         parsed = parse_playlist_file(
             file,
             SourceSpec(file.stem, str(file), file.parent.name, "raw download", "fetch"),
@@ -1271,6 +1364,8 @@ def merge_playlists(input_root: Path | None = None) -> dict:
             entries.append(entry)
             kept += 1
         file_stats.append({"file": str(file), "parsed": len(parsed), "kept": kept})
+        if i == 1 or i % 100 == 0 or i == len(files):
+            feedback(f"merge: {i}/{len(files)} arquivos processados, {len(entries)} entradas únicas")
 
     entries.sort(key=lambda e: (e.source_group, e.source, e.title.lower(), e.url))
     master_current = CURRENT_DIR / "master.m3u"
@@ -1316,15 +1411,19 @@ def normalize_playlist(input_file: Path | None = None) -> dict:
         raise FileNotFoundError(f"playlist nao encontrada: {input_file}")
 
     patterns = load_filters()
+    feedback(f"normalize: lendo {input_file}")
     entries = parse_playlist_file(
         input_file,
         SourceSpec(input_file.stem, str(input_file), "current", "master", "merge"),
     )
+    total_in = len(entries)
+    feedback(f"normalize: {total_in:,} entradas no master, aplicando filtros...")
     seen: set[str] = set()
     normalized: list[Entry] = []
     dropped = 0
+    _norm_milestone = 250_000
 
-    for entry in entries:
+    for i, entry in enumerate(entries, 1):
         if not entry.url.startswith(("http://", "https://", "rtmp://", "rtmps://", "rtp://", "udp://")):
             dropped += 1
             continue
@@ -1348,7 +1447,12 @@ def normalize_playlist(input_file: Path | None = None) -> dict:
             if m.startswith("#EXTVLCOPT") or m.startswith("#KODIPROP")
         ]
         normalized.append(entry)
+        if i == _norm_milestone:
+            pct = round(i / total_in * 100)
+            feedback(f"normalize: {i:,}/{total_in:,} ({pct}%) mantidas={len(normalized):,} descartadas={dropped:,}")
+            _norm_milestone += 250_000
 
+    feedback(f"normalize: {len(normalized):,} entradas mantidas, {dropped:,} descartadas")
     normalized.sort(key=lambda e: (e.source_group, e.source, e.title.lower(), e.url))
     normalized_current = CURRENT_DIR / "normalized.m3u"
     out_dir = NORMALIZED_DIR / today
@@ -1560,10 +1664,9 @@ def validate_playlist(
         SourceSpec(
             input_file.stem, str(input_file), "normalized", "validate", "validate"
         ),
+        max_entries=limit,
     )
-    if limit > 0:
-        entries = entries[:limit]
-    feedback(f"validate: {len(entries)} entradas carregadas")
+    feedback(f"validate: {len(entries):,} entradas carregadas")
 
     cache: ValidationCache | None
     if use_cache:
@@ -1585,7 +1688,8 @@ def validate_playlist(
     to_test: list[Entry] = []
     cache_hits = 0
     cache_lookup_failed = False
-    for entry in entries:
+    total_entries = len(entries)
+    for i, entry in enumerate(entries):
         cached = None
         if cache is not None:
             try:
@@ -1604,17 +1708,20 @@ def validate_playlist(
             cache_hits += 1
         else:
             to_test.append(entry)
+        if total_entries >= 2000 and (i + 1) % 2000 == 0:
+            feedback(f"validate: cache lookup {i + 1}/{total_entries} ({cache_hits} hits até agora)...")
+
     feedback(
-        f"validate: cache_hits={cache_hits} pendentes_para_teste={len(to_test)}"
+        f"validate: cache_hits={cache_hits}/{total_entries} pendentes_para_teste={len(to_test)}"
     )
 
     valid_seen = sum(1 for _, ok, _ in results if ok)
-    total_entries = len(entries)
     checked_so_far = cache_hits
 
-    if cache_hits:
-        feedback(f"validate: cache: {cache_hits}/{total_entries} entradas resolvidas")
-
+    active_tests = len(to_test)
+    active_done = 0
+    if active_tests > 0:
+        feedback(f"validate: iniciando {active_tests} testes ativos (workers={workers} timeout={timeout}s)")
     with cf.ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
         future_map = {
             pool.submit(
@@ -1629,7 +1736,7 @@ def validate_playlist(
             except Exception as exc:
                 ok, detail = False, f"exception: {exc}"
                 feedback(
-                    f"validate: excecao validando url={entry.url} error={exc}",
+                    f"validate: excecao url={entry.url} error={exc}",
                     level="error",
                 )
             if cache is not None:
@@ -1637,7 +1744,7 @@ def validate_playlist(
                     cache.set(entry.url, ok, detail)
                 except RuntimeError as exc:
                     feedback(
-                        f"validate: erro gravando cache; cache sera ignorado. {exc}",
+                        f"validate: erro gravando cache; seguindo sem cache. {exc}",
                         level="error",
                     )
                     cache = None
@@ -1645,15 +1752,17 @@ def validate_playlist(
                 valid_seen += 1
             results.append((entry, ok, detail))
             checked_so_far += 1
+            active_done += 1
             if progress_every > 0 and (
-                checked_so_far == 1
-                or checked_so_far % progress_every == 0
-                or checked_so_far == total_entries
+                active_done == 1
+                or active_done % progress_every == 0
+                or active_done == active_tests
             ):
                 pct = round((checked_so_far / max(1, total_entries)) * 100, 2)
                 feedback(
                     f"validate: {checked_so_far}/{total_entries} ({pct}%) "
-                    f"valid={valid_seen} invalid={checked_so_far - valid_seen}"
+                    f"valid={valid_seen} invalid={checked_so_far - valid_seen} "
+                    f"[ativos {active_done}/{active_tests}]"
                 )
 
     results.sort(
@@ -2006,18 +2115,12 @@ def compare_validations(date_a: str, date_b: str) -> dict:
 
 
 def resolve_profile_input(profile: dict[str, Any]) -> Path:
-    if profile.get("prefer_validated") and (CURRENT_DIR / "functional.m3u").exists():
-        validation_path = REPORTS_DIR / today_str() / "validation.json"
-        normalize_path = REPORTS_DIR / today_str() / "normalize.json"
-        if validation_path.exists() and normalize_path.exists():
-            validation = read_json_file(validation_path, {})
-            normalize = read_json_file(normalize_path, {})
-            if validation.get("total_checked", 0) >= normalize.get("entries_out", 0):
-                return CURRENT_DIR / "functional.m3u"
-        elif not (CURRENT_DIR / "normalized.m3u").exists():
-            return CURRENT_DIR / "functional.m3u"
-    if (CURRENT_DIR / "normalized.m3u").exists():
-        return CURRENT_DIR / "normalized.m3u"
+    functional = CURRENT_DIR / "functional.m3u"
+    normalized = CURRENT_DIR / "normalized.m3u"
+    if profile.get("prefer_validated") and functional.exists() and functional.stat().st_size > 200:
+        return functional
+    if normalized.exists():
+        return normalized
     return CURRENT_DIR / "master.m3u"
 
 
@@ -2143,7 +2246,7 @@ def search_entries(
         return []
     q = query.strip().lower()
     matches: list[dict[str, str]] = []
-    for entry in parse_playlist_file(
+    for entry in iter_playlist_file(
         input_file,
         SourceSpec(input_file.stem, str(input_file), "search", "search", "search"),
     ):
@@ -2185,7 +2288,7 @@ def render_dashboard(stats: dict | None = None) -> Path:
     ranking = validation.get("source_ranking", [])
     metrics = stats.get("metrics", {})
     fetch_rows = stats.get("fetch", [])
-    profiles = stats.get("profiles", {}).get("profiles", [])
+    profiles_manifest = stats.get("profiles", {}).get("profiles", [])
     DASHBOARD_DIR.mkdir(parents=True, exist_ok=True)
     out_path = DASHBOARD_DIR / "index.html"
 
@@ -2197,6 +2300,8 @@ def render_dashboard(stats: dict | None = None) -> Path:
     if not library_path.exists():
         library_path = CURRENT_DIR / "master.m3u"
         library_label = "master.m3u"
+    # Limit parse for safety when library_path is a large file (normalized/master)
+    _library_parse_limit = 0 if library_label == "functional.m3u" else 30_000
     entries = (
         parse_playlist_file(
             library_path,
@@ -2207,10 +2312,35 @@ def render_dashboard(stats: dict | None = None) -> Path:
                 "dashboard",
                 "dashboard",
             ),
+            max_entries=_library_parse_limit,
         )
         if library_path.exists()
         else []
     )
+
+    # Enrich manifest entries with filter fields from the raw profile config so
+    # the JS client can apply profile filtering without a server round-trip.
+    raw_profile_cfg: dict[str, dict] = {
+        slugify(str(p.get("slug", ""))): p for p in load_profiles()
+    }
+    enriched_profiles: list[dict] = []
+    for m in profiles_manifest:
+        slug = m.get("slug", "")
+        cfg = raw_profile_cfg.get(slug, {})
+        enriched_profiles.append({
+            "slug": slug,
+            "title": m.get("title", slug),
+            "description": m.get("description", ""),
+            "entries": m.get("entries", 0),
+            "status": m.get("status", "ok"),
+            "sources":   list(cfg.get("sources", [])),
+            "groups":    list(cfg.get("groups", [])),
+            "hosts":     list(cfg.get("hosts", [])),
+            "include":   list(cfg.get("include", [])),
+            "exclude":   list(cfg.get("exclude", [])),
+            "languages": list(cfg.get("languages", [])),
+            "regions":   list(cfg.get("regions", [])),
+        })
 
     payload = {
         "generated_at": now_iso(),
@@ -2222,9 +2352,9 @@ def render_dashboard(stats: dict | None = None) -> Path:
         },
         "metrics": metrics,
         "validation": validation,
-        "profiles": profiles,
-        "ranking": ranking[:25],
-        "fetch": fetch_rows[:18],
+        "profiles": enriched_profiles,
+        "ranking": ranking[:30],
+        "fetch": fetch_rows[:50],
         "entries": entries_to_cards(entries, limit=30000),
     }
     payload_json = json.dumps(payload, ensure_ascii=False)
@@ -2310,15 +2440,14 @@ def daily_refresh() -> dict:
 
 
 def parse_cli_playlist(input_file: Path) -> None:
-    entries = parse_playlist_file(
+    writer = csv.writer(sys.stdout, delimiter="\t")
+    writer.writerow(["group", "source", "title", "url"])
+    for e in iter_playlist_file(
         input_file,
         SourceSpec(
             input_file.stem, str(input_file), input_file.parent.name, "", "parse"
         ),
-    )
-    writer = csv.writer(sys.stdout, delimiter="\t")
-    writer.writerow(["group", "source", "title", "url"])
-    for e in entries:
+    ):
         writer.writerow([e.source_group, e.source, e.title, e.url])
 
 
@@ -2368,6 +2497,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--workers", type=int, default=DEFAULT_WORKERS)
     p.add_argument("--limit", type=int, default=DEFAULT_VALIDATION_LIMIT)
     p.add_argument("--progress-every", type=int, default=50)
+    p.add_argument("--no-cache", action="store_true", help="ignora e descarta o cache de validacao")
     p.add_argument(
         "--preset", choices=list(VALIDATION_PRESETS), default=None,
         help="aplica preset de workers/timeout (fast|moderate|thorough|overnight); "
@@ -2382,6 +2512,7 @@ def build_parser() -> argparse.ArgumentParser:
         return validate_playlist(
             Path(args.input).expanduser() if args.input else None,
             timeout, workers, args.limit, args.progress_every,
+            use_cache=not args.no_cache,
         )
     p.set_defaults(func=_run_validate)
 

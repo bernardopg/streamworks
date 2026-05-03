@@ -823,7 +823,12 @@ def run_full_validation(
     timeout: int,
     input_file: Path,
     progress_every: int,
+    preset: str | None = None,
 ) -> dict[str, object]:
+    if preset:
+        pr = VALIDATION_PRESETS[preset]
+        workers, timeout = pr["workers"], pr["timeout"]
+        feedback(f"full-validation: preset={preset} workers={workers} timeout={timeout}s")
     log_dir = ROOT / "logs"
     log_dir.mkdir(parents=True, exist_ok=True)
     run_id = time.strftime("%Y%m%d-%H%M%S")
@@ -928,32 +933,50 @@ def run_full_validation(
 
 
 def run_update(**kwargs: object) -> None:
+    t0 = time.monotonic()
+
+    def stage(name: str) -> None:
+        feedback(f"update: ── {name} ──")
+
+    stage("fetch")
     fetch_result = fetch_sources(
         int(kwargs.get("timeout", 45)),
-        int(kwargs.get("workers", 16)),
+        int(kwargs.get("workers", 32)),
         int(kwargs.get("progress_every", 25)),
         int(kwargs.get("limit", 0)),
     )
-    print("== fetch ==")
-    print_json(fetch_result)
-    print()
+    feedback(
+        f"update: fetch concluído — ok={fetch_result['ok']} fail={fetch_result['fail']} "
+        f"total={fetch_result['total']} ({time.monotonic() - t0:.1f}s)"
+    )
 
+    t1 = time.monotonic()
+    stage("merge")
     merge_result = merge_playlists()
-    print("== merge ==")
-    print_json(merge_result)
-    print()
+    feedback(
+        f"update: merge concluído — {merge_result['entries']} entradas em {merge_result['files']} arquivos "
+        f"({time.monotonic() - t1:.1f}s)"
+    )
 
+    t2 = time.monotonic()
+    stage("normalize")
     normalize_result = normalize_playlist()
-    print("== normalize ==")
-    print_json(normalize_result)
-    print()
+    feedback(
+        f"update: normalize concluído — {normalize_result['entries_out']} entradas "
+        f"(descartadas: {normalize_result['dropped']}) ({time.monotonic() - t2:.1f}s)"
+    )
 
+    t3 = time.monotonic()
+    stage("profiles")
     profiles_result = build_profiles()
-    print("== profiles ==")
-    print_json(profiles_result)
-    print()
+    feedback(
+        f"update: profiles concluído — {profiles_result.get('count', 0)} perfis gerados "
+        f"({time.monotonic() - t3:.1f}s)"
+    )
 
+    stage("dashboard")
     render_dashboard(build_stats())
+    feedback(f"update: concluído em {time.monotonic() - t0:.1f}s no total")
 
 
 def _cmd_report_html(args: argparse.Namespace) -> dict[str, str]:
@@ -1054,7 +1077,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=lambda args: daily_refresh())
 
     p = sub.add_parser("update", help="fetch -> merge -> normalize -> profiles")
-    p.add_argument("--workers", type=int, default=16)
+    p.add_argument("--workers", type=int, default=32)
     p.add_argument("--timeout", type=int, default=45)
     p.add_argument("--progress-every", type=int, default=25)
     p.add_argument("--limit", type=int, default=0)
@@ -1062,7 +1085,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("fetch", help="baixa fontes diretas e descobertas")
     p.add_argument("--timeout", type=int, default=45)
-    p.add_argument("--workers", type=int, default=16)
+    p.add_argument("--workers", type=int, default=32)
     p.add_argument("--progress-every", type=int, default=25)
     p.add_argument("--limit", type=int, default=0)
     p.set_defaults(
@@ -1083,8 +1106,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("validate", help="valida streams e gera a playlist funcional")
     p.add_argument("--input", default="")
-    p.add_argument("--timeout", type=int, default=12)
-    p.add_argument("--workers", type=int, default=6)
+    p.add_argument("--timeout", type=int, default=15)
+    p.add_argument("--workers", type=int, default=32)
     p.add_argument("--limit", type=int, default=0)
     p.add_argument("--progress-every", type=int, default=50)
     p.add_argument("--no-cache", action="store_true", help="ignora e descarta o cache de validacao")
@@ -1122,18 +1145,24 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=lambda args: archive_outputs())
 
     p = sub.add_parser("full-validation", help="executa validacao completa com log e lock")
-    p.add_argument("--workers", type=int, default=8)
-    p.add_argument("--timeout", type=int, default=12)
+    p.add_argument("--workers", type=int, default=16)
+    p.add_argument("--timeout", type=int, default=15)
     p.add_argument("--input", default=str(ROOT / "playlists" / "current" / "normalized.m3u"))
     p.add_argument("--progress-every", type=int, default=50)
-    p.set_defaults(
-        func=lambda args: run_full_validation(
+    p.add_argument(
+        "--preset", choices=list(VALIDATION_PRESETS), default=None,
+        help="aplica preset de workers/timeout (fast|moderate|thorough|overnight); "
+             "sobrescreve --workers e --timeout se especificado",
+    )
+    def _run_full_validation_cmd(args: "argparse.Namespace") -> object:
+        return run_full_validation(
             workers=args.workers,
             timeout=args.timeout,
             input_file=Path(args.input).expanduser(),
             progress_every=args.progress_every,
+            preset=args.preset or None,
         )
-    )
+    p.set_defaults(func=_run_full_validation_cmd)
 
     p = sub.add_parser("install-systemd-user", help="instala service/timer de usuario")
     p.add_argument("--dry-run", action="store_true")
