@@ -47,4 +47,8 @@ __pycache__/
 *.swo
 
 /playlists/
-.gitnexus
+.gitnexus/
+.claude/
+.claude-flow/
+.swarm/
+.mcp.json

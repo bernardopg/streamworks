@@ -41,22 +41,24 @@ from iptv_ops import launch_kodi, launch_player  # noqa: E402
 
 # --------------------------------------------------------------------------- theme
 COLORS = {
-    "bg":          "#0b0e14",
-    "panel":       "#131a29",
-    "panel_alt":   "#1a2235",
-    "panel_high":  "#212b42",
-    "line":        "#253047",
-    "line_strong": "#334060",
-    "ink":         "#e7ecf5",
-    "ink_dim":     "#b6c0d4",
-    "muted":       "#8794ac",
-    "accent":      "#ff9557",
-    "accent_soft": "#ff7a2a",
-    "accent_ink":  "#0b0e14",
-    "good":        "#4ade80",
-    "warn":        "#f4c261",
-    "bad":         "#ef4444",
-    "chip":        "#1f2a40",
+    "bg":            "#090d13",
+    "panel":         "#111827",
+    "panel_alt":     "#182238",
+    "panel_high":    "#202c46",
+    "panel_lift":    "#24314d",
+    "line":          "#293650",
+    "line_strong":   "#3b4968",
+    "ink":           "#edf2fb",
+    "ink_dim":       "#bdc8dc",
+    "muted":         "#92a0b8",
+    "accent":        "#ff9557",
+    "accent_soft":   "#ff7a2a",
+    "accent_subtle": "#38281f",
+    "accent_ink":    "#10141d",
+    "good":          "#3ddc84",
+    "warn":          "#f5c56a",
+    "bad":           "#ff6464",
+    "chip":          "#202b42",
 }
 FONT_UI    = ("Inter", 10)
 FONT_UI_BOLD = ("Inter", 10, "bold")
@@ -74,20 +76,20 @@ APP_ICON_SVG = ASSETS_DIR / "iptv-control-room.svg"
 GUI_SETTINGS_FILE = CONFIG_DIR / "gui_settings.json"
 DEFAULT_GUI_SETTINGS = {
     "update": {
-        "workers": 16,
+        "workers": 32,
         "timeout": 45,
         "progress_every": 25,
         "limit": 0,
     },
     "validate": {
-        "workers": 6,
-        "timeout": 12,
+        "workers": 32,
+        "timeout": 15,
         "progress_every": 50,
         "limit": 0,
     },
     "full_validation": {
-        "workers": 8,
-        "timeout": 12,
+        "workers": 16,
+        "timeout": 15,
         "progress_every": 50,
         "input": str(ROOT / "playlists" / "current" / "normalized.m3u"),
     },
@@ -105,6 +107,13 @@ EDITABLE_CONFIGS: tuple[tuple[str, Path, str], ...] = (
     ("profiles", CONFIG_DIR / "profiles.json", "Perfis temáticos gerados em playlists/current/profiles/."),
 )
 PRESET_ORDER = ("economico", "rapido", "balanceado", "agressivo", "laboratorio", "overnight")
+WINDOW_GEOMETRY = "1180x720"
+WINDOW_MIN_SIZE = (980, 620)
+SETTINGS_GEOMETRY = "1080x700"
+SETTINGS_MIN_SIZE = (920, 600)
+SIDEBAR_WIDE = 332
+SIDEBAR_NARROW = 292
+STAT_STACK_BREAKPOINT = 780
 
 
 def make_server_url(host: str, port: int) -> str:
@@ -300,13 +309,15 @@ def apply_theme(root: tk.Tk) -> None:
     style.configure("StatSub.TLabel", background=COLORS["panel_alt"], foreground=COLORS["muted"], font=FONT_MICRO)
 
     style.configure("Accent.TButton", background=COLORS["accent"], foreground=COLORS["accent_ink"],
-                    font=FONT_UI_BOLD, padding=(18, 10), relief="flat", borderwidth=0)
+                    font=FONT_UI_BOLD, padding=(18, 10), relief="flat", borderwidth=0,
+                    focuscolor=COLORS["accent"])
     style.map("Accent.TButton",
               background=[("active", COLORS["accent_soft"]), ("disabled", COLORS["panel_alt"])],
               foreground=[("disabled", COLORS["muted"])])
 
     style.configure("Ghost.TButton", background=COLORS["panel_alt"], foreground=COLORS["ink"],
-                    font=FONT_UI, padding=(14, 9), relief="flat", borderwidth=1)
+                    font=FONT_UI, padding=(14, 9), relief="flat", borderwidth=1,
+                    focuscolor=COLORS["accent"])
     style.map("Ghost.TButton",
               background=[("active", COLORS["panel_high"])],
               bordercolor=[("active", COLORS["accent"])])
@@ -340,9 +351,13 @@ def apply_theme(root: tk.Tk) -> None:
 
     # scrollbars
     style.configure("Vertical.TScrollbar", background=COLORS["panel_alt"],
-                    troughcolor=COLORS["bg"], bordercolor=COLORS["bg"],
-                    arrowcolor=COLORS["muted"])
+                    troughcolor=COLORS["panel"], bordercolor=COLORS["panel"],
+                    arrowcolor=COLORS["muted"], relief="flat", width=12)
     style.map("Vertical.TScrollbar", background=[("active", COLORS["panel_high"])])
+    style.configure("Horizontal.TScrollbar", background=COLORS["panel_alt"],
+                    troughcolor=COLORS["panel"], bordercolor=COLORS["panel"],
+                    arrowcolor=COLORS["muted"], relief="flat", width=12)
+    style.map("Horizontal.TScrollbar", background=[("active", COLORS["panel_high"])])
 
 
 # --------------------------------------------------------------------------- helpers
@@ -363,8 +378,8 @@ class IptvGUI:
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
         self.root.title("IPTV Control Room")
-        self.root.geometry("1180x760")
-        self.root.minsize(920, 620)
+        self.root.geometry(WINDOW_GEOMETRY)
+        self.root.minsize(*WINDOW_MIN_SIZE)
         apply_theme(root)
 
         self._icon_image: tk.PhotoImage | None = None
@@ -382,6 +397,8 @@ class IptvGUI:
         self._config_editors: dict[str, tk.Text] = {}
         self._config_paths = {key: path for key, path, _ in EDITABLE_CONFIGS}
         self._sidebar_mousewheel_bound = False
+        self._last_compact_layout: bool | None = None
+        self._stat_cards: list[tk.Frame] = []
 
         self._q: queue.Queue[tuple[str, str]] = queue.Queue()
         self._worker: threading.Thread | None = None
@@ -450,20 +467,78 @@ class IptvGUI:
 
     def _bind_shortcuts(self) -> None:
         self.root.bind("<Control-comma>", lambda _event: self._open_settings_window())
-        self.root.bind("<F5>", lambda _event: self._on_update())
-        self.root.bind("<F6>", lambda _event: self._on_validate())
+        self.root.bind("<F1>",            lambda _event: self._show_help())
+        self.root.bind("<F5>",            lambda _event: self._on_update())
+        self.root.bind("<F6>",            lambda _event: self._on_validate())
+        self.root.bind("<F7>",            lambda _event: self._on_full_validation())
+        self.root.bind("<F8>",            lambda _event: self._on_daily())
+        self.root.bind("<Escape>",        lambda _event: self._cancel_worker())
+        self.root.bind("<Control-o>",     lambda _event: self._on_play_url())
+
+    def _show_help(self) -> None:
+        if hasattr(self, "_help_window") and self._help_window and self._help_window.winfo_exists():
+            self._help_window.lift()
+            self._help_window.focus_force()
+            return
+        win = tk.Toplevel(self.root)
+        self._help_window = win
+        win.title("Atalhos de teclado — IPTV Control Room")
+        win.geometry("500x400")
+        win.minsize(420, 320)
+        win.resizable(True, True)
+        apply_theme(win)
+        self._apply_window_icon(win)
+
+        outer = tk.Frame(win, bg=COLORS["panel"])
+        outer.pack(fill="both", expand=True, padx=18, pady=16)
+
+        tk.Label(outer, text="ATALHOS DE TECLADO", bg=COLORS["panel"], fg=COLORS["accent"],
+                 font=("Inter", 9, "bold")).pack(anchor="w")
+        tk.Label(outer, text="Referência rápida", bg=COLORS["panel"], fg=COLORS["ink"],
+                 font=("Chivo", 15, "bold")).pack(anchor="w", pady=(0, 12))
+
+        shortcuts = [
+            ("F1",      "Esta janela de ajuda"),
+            ("F5",      "Update — fetch → merge → normalize → profiles"),
+            ("F6",      "Validate — testa streams, gera functional.m3u"),
+            ("F7",      "Full-validation — validação longa com lock PID"),
+            ("F8",      "Daily — ciclo completo (discover → … → archive)"),
+            ("Escape",  "Cancelar tarefa em andamento"),
+            ("Ctrl+,",  "Abrir painel de configurações"),
+            ("Ctrl+S",  "Salvar configurações (quando painel aberto)"),
+            ("Ctrl+O",  "Abrir stream ad-hoc no mpv"),
+        ]
+        table = tk.Frame(outer, bg=COLORS["panel"])
+        table.pack(fill="both", expand=True)
+        for i, (key, desc) in enumerate(shortcuts):
+            row_bg = COLORS["panel_alt"] if i % 2 == 0 else COLORS["panel"]
+            row = tk.Frame(table, bg=row_bg)
+            row.pack(fill="x")
+            tk.Label(row, text=key, bg=row_bg, fg=COLORS["accent"],
+                     font=("JetBrains Mono", 10, "bold"), width=12, anchor="w",
+                     padx=10, pady=6).pack(side="left")
+            tk.Label(row, text=desc, bg=row_bg, fg=COLORS["ink_dim"],
+                     font=("Inter", 10), anchor="w", padx=8, pady=6).pack(side="left", fill="x", expand=True)
+
+        btn = tk.Button(outer, text="Fechar", bg=COLORS["accent"], fg=COLORS["accent_ink"],
+                        font=("Inter", 10, "bold"), relief="flat", padx=16, pady=6,
+                        command=win.destroy, cursor="hand2")
+        btn.pack(side="right", pady=(12, 0))
+        win.bind("<Escape>", lambda _e: win.destroy())
+        win.bind("<Return>", lambda _e: win.destroy())
+        win.focus_force()
 
     # ---- layout -----------------------------------------------------------
     def _build_layout(self) -> None:
-        outer = ttk.Frame(self.root, style="TFrame", padding=(18, 16))
+        outer = ttk.Frame(self.root, style="TFrame", padding=(14, 12))
         outer.pack(fill="both", expand=True)
-        outer.columnconfigure(0, weight=1)
-        outer.columnconfigure(1, weight=3)
+        outer.columnconfigure(0, weight=0, minsize=SIDEBAR_WIDE)
+        outer.columnconfigure(1, weight=1)
         outer.rowconfigure(1, weight=1)
 
         # top bar -------------------------------------------------------
-        top = ttk.Frame(outer, style="Panel.TFrame", padding=(16, 12))
-        top.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 14))
+        top = ttk.Frame(outer, style="Panel.TFrame", padding=(14, 10))
+        top.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 12))
         top.columnconfigure(1, weight=1)
         brand = tk.Frame(top, bg=COLORS["panel"])
         brand.grid(row=0, column=0, sticky="w")
@@ -480,18 +555,20 @@ class IptvGUI:
         self._build_status_bar(self.status_bar)
 
         # left sidebar -------------------------------------------------
-        sidebar_shell = ttk.Frame(outer, style="Panel.TFrame", padding=(0, 0))
+        sidebar_shell = ttk.Frame(outer, style="Panel.TFrame", padding=(0, 0), width=SIDEBAR_WIDE)
+        self._sidebar_shell = sidebar_shell
         sidebar_shell.grid(row=1, column=0, sticky="nsew", padx=(0, 12))
+        sidebar_shell.grid_propagate(False)
         sidebar_shell.columnconfigure(0, weight=1)
         sidebar_shell.rowconfigure(0, weight=1)
 
-        self.sidebar_canvas = tk.Canvas(sidebar_shell, bg=COLORS["panel"], highlightthickness=0, bd=0)
+        self.sidebar_canvas = tk.Canvas(sidebar_shell, bg=COLORS["panel"], highlightthickness=0, bd=0, takefocus=1)
         self.sidebar_canvas.grid(row=0, column=0, sticky="nsew")
         sidebar_scroll = ttk.Scrollbar(sidebar_shell, orient="vertical", command=self.sidebar_canvas.yview)
         sidebar_scroll.grid(row=0, column=1, sticky="ns")
         self.sidebar_canvas.configure(yscrollcommand=sidebar_scroll.set)
 
-        sidebar = tk.Frame(self.sidebar_canvas, bg=COLORS["panel"], padx=14, pady=14)
+        sidebar = tk.Frame(self.sidebar_canvas, bg=COLORS["panel"], padx=12, pady=12)
         self._sidebar_window = self.sidebar_canvas.create_window((0, 0), window=sidebar, anchor="nw")
         sidebar.columnconfigure(0, weight=1)
         sidebar.bind("<Configure>", self._sync_sidebar_scroll)
@@ -506,15 +583,15 @@ class IptvGUI:
                   font=("Chivo", 14, "bold")).grid(row=1, column=0, sticky="w", pady=(2, 10))
 
         action_defs: list[tuple[str, str, Callable, str]] = [
-            ("Update lists", "Baixa, unifica e normaliza (fetch + merge + normalize + profiles)",
+            ("Atualizar listas", "Fetch, merge, normalize e perfis sem validar streams",
                 self._on_update, "accent"),
-            ("Validate streams", "Valida a biblioteca, gera functional.m3u, perfis e dashboard",
+            ("Validar streams", "Gera functional.m3u, perfis e dashboard",
                 self._on_validate, "ghost"),
-            ("Full validation", "Roda validação completa com lock, log e parâmetros ajustáveis",
+            ("Validação completa", "Roda com lock, log dedicado e parâmetros ajustáveis",
                 self._on_full_validation, "ghost"),
-            ("Daily refresh", "Pipeline diário completo (discover → fetch → validate → archive)",
+            ("Rotina diária", "Discover, fetch, validate e archive",
                 self._on_daily, "ghost"),
-            ("Rebuild dashboard", "Regenera data/dashboard/index.html a partir dos reports atuais",
+            ("Regerar dashboard", "Atualiza data/dashboard/index.html e latest.json",
                 self._on_dashboard, "ghost"),
         ]
         for i, (label, hint, cb, kind) in enumerate(action_defs, start=2):
@@ -531,15 +608,15 @@ class IptvGUI:
                   font=("Chivo", 14, "bold")).grid(row=14, column=0, sticky="w", pady=(2, 10))
 
         playback_defs: list[tuple[str, str, Callable, str]] = [
-            ("Iniciar web control room", "Sobe o servidor local com proxy HLS e ponte mpv usando o host/porta atuais",
+            ("Iniciar web control room", "Servidor local com proxy HLS e ponte mpv",
                 self._on_serve_toggle, "accent"),
             ("Abrir no navegador", "Abre a URL do control room no navegador padrão do sistema",
                 self._on_open_browser, "ghost"),
             ("Abrir playlist em mpv", "Cole uma URL .m3u8/HTTP e rode em mpv fullscreen",
                 self._on_play_url, "ghost"),
-            ("Abrir Kodi (IPTV Simple)", "Configura o addon Kodi com playlists/current/functional.m3u",
+            ("Abrir Kodi", "Configura IPTV Simple com functional.m3u",
                 self._on_kodi, "ghost"),
-            ("Configurações gráficas", "Edite parâmetros de execução e arquivos do projeto sem sair da GUI",
+            ("Configurações", "Parâmetros, automação e arquivos em config/",
                 self._open_settings_window, "ghost"),
         ]
         for i, (label, hint, cb, kind) in enumerate(playback_defs, start=15):
@@ -547,35 +624,36 @@ class IptvGUI:
                 row=i, column=0, sticky="ew", pady=4)
 
         tip = tk.Label(sidebar,
-                       text="Use a barra de rolagem desta coluna para ver todas as ações e atalhos. Ctrl+, abre ajustes • F5 update • F6 validate.",
+                       text="Atalhos: Ctrl+, ajustes · F5 atualizar · F6 validar.",
                        bg=COLORS["panel"], fg=COLORS["muted"], font=FONT_MICRO,
-                       wraplength=280, justify="left")
+                       wraplength=260, justify="left")
         tip.grid(row=25, column=0, sticky="ew", pady=(12, 0))
 
         foot = tk.Frame(sidebar, bg=COLORS["panel"])
-        foot.grid(row=30, column=0, sticky="ew", pady=(14, 0))
+        foot.grid(row=30, column=0, sticky="ew", pady=(12, 0))
+        foot.columnconfigure(0, weight=1)
+        foot.columnconfigure(1, weight=1)
+        foot.columnconfigure(2, weight=1)
         tk.Button(foot, text="Limpar log", command=self._clear_log,
                   bg=COLORS["panel_alt"], fg=COLORS["ink_dim"], activebackground=COLORS["panel_high"],
                   activeforeground=COLORS["ink"], relief="flat", borderwidth=0,
-                  font=FONT_MICRO, padx=12, pady=6).pack(side="left")
+                  font=FONT_MICRO, padx=10, pady=7).grid(row=0, column=0, sticky="ew", padx=(0, 4))
         tk.Button(foot, text="Stats (JSON)", command=self._on_stats,
                   bg=COLORS["panel_alt"], fg=COLORS["ink_dim"], activebackground=COLORS["panel_high"],
                   activeforeground=COLORS["ink"], relief="flat", borderwidth=0,
-                  font=FONT_MICRO, padx=12, pady=6).pack(side="left", padx=6)
-        tk.Button(foot, text="Configurações", command=self._open_settings_window,
-                  bg=COLORS["panel_alt"], fg=COLORS["accent"], activebackground=COLORS["panel_high"],
-                  activeforeground=COLORS["ink"], relief="flat", borderwidth=0,
-                  font=FONT_MICRO, padx=12, pady=6).pack(side="left")
+                  font=FONT_MICRO, padx=10, pady=7).grid(row=0, column=1, sticky="ew", padx=4)
         tk.Button(foot, text="Cancelar tarefa", command=self._cancel_worker,
                   bg=COLORS["panel_alt"], fg=COLORS["bad"], activebackground=COLORS["panel_high"],
                   activeforeground=COLORS["bad"], relief="flat", borderwidth=0,
-                  font=FONT_MICRO, padx=12, pady=6).pack(side="right")
+                  font=FONT_MICRO, padx=10, pady=7).grid(row=0, column=2, sticky="ew", padx=(4, 0))
 
         # right workspace ---------------------------------------------
         right = ttk.Frame(outer, style="Panel.TFrame", padding=(16, 14))
         right.grid(row=1, column=1, sticky="nsew")
         right.columnconfigure(0, weight=1)
         right.rowconfigure(2, weight=1)
+        right.bind("<Configure>", self._on_workspace_resize)
+        self.root.bind("<Configure>", self._on_root_resize, add="+")
 
         header = tk.Frame(right, bg=COLORS["panel"])
         header.grid(row=0, column=0, sticky="ew")
@@ -585,14 +663,16 @@ class IptvGUI:
         tk.Label(header, text="Pipeline em tempo real",
                  bg=COLORS["panel"], fg=COLORS["ink"], font=("Chivo", 16, "bold")
                  ).grid(row=1, column=0, sticky="w")
-        tk.Label(header, text="Acione um cartao ao lado e acompanhe aqui. Ctrl+, abre ajustes. F5 roda update e F6 roda validate.",
+        tk.Label(header, text="Controle rápido da ingestão, validação, publicação e playback local.",
                  bg=COLORS["panel"], fg=COLORS["muted"], font=FONT_MICRO, wraplength=780, justify="left"
                  ).grid(row=2, column=0, sticky="w", pady=(2, 0))
 
         # stat strip
         stats = tk.Frame(right, bg=COLORS["panel"])
         stats.grid(row=1, column=0, sticky="ew", pady=(14, 12))
+        self._stats_frame = stats
         self.stat_vars: dict[str, tk.StringVar] = {}
+        self._stat_cards = []
         for idx, (key, label) in enumerate([
             ("sources",     "Fontes"),
             ("master",      "Entradas no master"),
@@ -602,8 +682,9 @@ class IptvGUI:
             var = tk.StringVar(value="—")
             card = tk.Frame(stats, bg=COLORS["panel_alt"], highlightthickness=1,
                             highlightbackground=COLORS["line"], padx=14, pady=12)
-            card.grid(row=0, column=idx, sticky="nsew", padx=(0 if idx == 0 else 8, 0))
+            card.grid(row=0, column=idx, sticky="nsew", padx=(0 if idx == 0 else 8, 0), pady=0)
             stats.columnconfigure(idx, weight=1)
+            self._stat_cards.append(card)
             tk.Label(card, textvariable=var, bg=COLORS["panel_alt"], fg=COLORS["ink"],
                      font=("Chivo", 20, "bold"), anchor="w").pack(anchor="w")
             tk.Label(card, text=label, bg=COLORS["panel_alt"], fg=COLORS["muted"],
@@ -614,17 +695,21 @@ class IptvGUI:
         logwrap = tk.Frame(right, bg=COLORS["panel"], highlightthickness=1,
                            highlightbackground=COLORS["line"])
         logwrap.grid(row=2, column=0, sticky="nsew")
-        logwrap.rowconfigure(0, weight=1)
+        logwrap.rowconfigure(1, weight=1)
         logwrap.columnconfigure(0, weight=1)
+        console_head = tk.Frame(logwrap, bg=COLORS["bg"])
+        console_head.grid(row=0, column=0, columnspan=2, sticky="ew")
+        tk.Label(console_head, text="LOG OPERACIONAL", bg=COLORS["bg"], fg=COLORS["muted"],
+                 font=("Inter", 8, "bold")).pack(side="left", padx=12, pady=(10, 0))
 
         self.log = tk.Text(logwrap, bg=COLORS["bg"], fg=COLORS["ink_dim"],
                            insertbackground=COLORS["ink"],
                            selectbackground=COLORS["accent"], selectforeground=COLORS["accent_ink"],
                            relief="flat", borderwidth=0, padx=14, pady=12,
                            wrap="word", font=FONT_MONO, state="disabled")
-        self.log.grid(row=0, column=0, sticky="nsew")
+        self.log.grid(row=1, column=0, sticky="nsew")
         scroll = ttk.Scrollbar(logwrap, orient="vertical", command=self.log.yview)
-        scroll.grid(row=0, column=1, sticky="ns")
+        scroll.grid(row=1, column=1, sticky="ns")
         self.log.configure(yscrollcommand=scroll.set)
         for tag, color in (
             ("ok",   COLORS["good"]),
@@ -668,42 +753,47 @@ class IptvGUI:
         self._srv_label = tk.Label(parent, text="servidor offline", bg=COLORS["panel"], fg=COLORS["muted"], font=FONT_MICRO)
         self._srv_label.pack(side="left", padx=(0, 14))
 
-        tk.Label(parent, text=" · ", bg=COLORS["panel"], fg=COLORS["line_strong"], font=FONT_MICRO).pack(side="left")
-        tk.Label(parent, text=f"workspace: {ROOT}", bg=COLORS["panel"], fg=COLORS["muted"],
-                 font=FONT_MICRO).pack(side="left", padx=(6, 0))
-        tk.Label(parent, text=" · ", bg=COLORS["panel"], fg=COLORS["line_strong"], font=FONT_MICRO).pack(side="left")
+        tk.Label(parent, text="workspace", bg=COLORS["panel"], fg=COLORS["muted"],
+                 font=FONT_MICRO).pack(side="left", padx=(0, 6))
+        tk.Label(parent, text=ROOT.name, bg=COLORS["chip"], fg=COLORS["ink_dim"],
+                 font=FONT_MICRO, padx=8, pady=2).pack(side="left")
+        tk.Label(parent, text=" · ", bg=COLORS["panel"], fg=COLORS["line_strong"], font=FONT_MICRO).pack(side="left", padx=(8, 2))
         tk.Label(parent, text=f"hardware: {self.hardware['summary']}", bg=COLORS["panel"], fg=COLORS["accent"],
-                 font=FONT_MICRO).pack(side="left", padx=(6, 0))
+                 font=FONT_MICRO).pack(side="left")
 
     def _action_card(self, parent: tk.Widget, label: str, hint: str,
                      cmd: Callable, *, primary: bool = False) -> tk.Frame:
-        bg = COLORS["accent"] if primary else COLORS["panel_alt"]
-        fg = COLORS["accent_ink"] if primary else COLORS["ink"]
-        hint_fg = "#000000" if primary else COLORS["muted"]
+        bg = COLORS["panel_high"] if primary else COLORS["panel_alt"]
+        fg = COLORS["ink"]
+        hint_fg = COLORS["ink_dim"] if primary else COLORS["muted"]
+        rail_bg = COLORS["accent"] if primary else COLORS["line_strong"]
 
         card = tk.Frame(parent, bg=bg, highlightthickness=1,
                         highlightbackground=COLORS["accent"] if primary else COLORS["line"],
-                        cursor="hand2")
-        inner = tk.Frame(card, bg=bg, padx=14, pady=11)
-        inner.pack(fill="both", expand=True)
+                        cursor="hand2", takefocus=True)
+        rail = tk.Frame(card, bg=rail_bg, width=4)
+        rail.pack(side="left", fill="y")
+        inner = tk.Frame(card, bg=bg, padx=13, pady=10)
+        inner.pack(side="left", fill="both", expand=True)
         lbl = tk.Label(inner, text=label, bg=bg, fg=fg,
                        font=("Inter", 11, "bold"), anchor="w", justify="left")
         lbl.pack(anchor="w")
         sub = tk.Label(inner, text=hint, bg=bg, fg=hint_fg,
-                       font=FONT_MICRO, anchor="w", justify="left", wraplength=260)
+                       font=FONT_MICRO, anchor="w", justify="left", wraplength=246)
         sub.pack(anchor="w", pady=(4, 0))
 
         def _click(_event=None):
             cmd()
 
         def _enter(_e):
-            new_bg = COLORS["accent_soft"] if primary else COLORS["panel_high"]
+            new_bg = COLORS["panel_lift"] if primary else COLORS["panel_high"]
             card.configure(highlightbackground=COLORS["accent"])
             for w in (card, inner, lbl, sub):
                 try:
                     w.configure(bg=new_bg)
                 except tk.TclError:
                     pass
+            rail.configure(bg=COLORS["accent_soft"])
 
         def _leave(_e):
             for w in (card, inner, lbl, sub):
@@ -711,13 +801,53 @@ class IptvGUI:
                     w.configure(bg=bg)
                 except tk.TclError:
                     pass
+            rail.configure(bg=rail_bg)
             card.configure(highlightbackground=COLORS["accent"] if primary else COLORS["line"])
 
-        for w in (card, inner, lbl, sub):
+        def _focus(_e):
+            card.configure(highlightbackground=COLORS["accent"])
+
+        def _blur(_e):
+            card.configure(highlightbackground=COLORS["accent"] if primary else COLORS["line"])
+
+        for w in (card, rail, inner, lbl, sub):
             w.bind("<Button-1>", _click)
             w.bind("<Enter>", _enter)
             w.bind("<Leave>", _leave)
+        card.bind("<Return>", _click)
+        card.bind("<space>", _click)
+        card.bind("<FocusIn>", _focus)
+        card.bind("<FocusOut>", _blur)
         return card
+
+    def _on_workspace_resize(self, event: tk.Event) -> None:
+        compact = event.width < STAT_STACK_BREAKPOINT
+        if compact == self._last_compact_layout:
+            return
+        self._last_compact_layout = compact
+        self._layout_stat_cards(compact=compact)
+
+    def _on_root_resize(self, event: tk.Event) -> None:
+        if event.widget is not self.root or not hasattr(self, "_sidebar_shell"):
+            return
+        target = SIDEBAR_NARROW if event.width < 1120 else SIDEBAR_WIDE
+        if self._sidebar_shell.cget("width") != target:
+            self._sidebar_shell.configure(width=target)
+
+    def _layout_stat_cards(self, *, compact: bool) -> None:
+        if not hasattr(self, "_stats_frame"):
+            return
+        columns = 2 if compact else 4
+        for col in range(4):
+            self._stats_frame.columnconfigure(col, weight=1 if col < columns else 0)
+        for idx, card in enumerate(self._stat_cards):
+            row, col = divmod(idx, columns)
+            card.grid_configure(
+                row=row,
+                column=col,
+                padx=(0 if col == 0 else 8, 0),
+                pady=(0 if row == 0 else 8, 0),
+            )
 
     def _sync_sidebar_scroll(self, _event=None) -> None:
         self.sidebar_canvas.configure(scrollregion=self.sidebar_canvas.bbox("all"))
@@ -728,17 +858,18 @@ class IptvGUI:
     def _enable_sidebar_mousewheel(self, _event=None) -> None:
         if self._sidebar_mousewheel_bound:
             return
-        self.root.bind_all("<MouseWheel>", self._on_sidebar_mousewheel)
-        self.root.bind_all("<Button-4>", self._on_sidebar_mousewheel)
-        self.root.bind_all("<Button-5>", self._on_sidebar_mousewheel)
+        self.sidebar_canvas.focus_set()
+        self.sidebar_canvas.bind("<MouseWheel>", self._on_sidebar_mousewheel)
+        self.sidebar_canvas.bind("<Button-4>", self._on_sidebar_mousewheel)
+        self.sidebar_canvas.bind("<Button-5>", self._on_sidebar_mousewheel)
         self._sidebar_mousewheel_bound = True
 
     def _disable_sidebar_mousewheel(self, _event=None) -> None:
         if not self._sidebar_mousewheel_bound:
             return
-        self.root.unbind_all("<MouseWheel>")
-        self.root.unbind_all("<Button-4>")
-        self.root.unbind_all("<Button-5>")
+        self.sidebar_canvas.unbind("<MouseWheel>")
+        self.sidebar_canvas.unbind("<Button-4>")
+        self.sidebar_canvas.unbind("<Button-5>")
         self._sidebar_mousewheel_bound = False
 
     def _on_sidebar_mousewheel(self, event: tk.Event) -> None:
@@ -761,24 +892,24 @@ class IptvGUI:
         win = tk.Toplevel(self.root)
         self._settings_window = win
         win.title("IPTV Control Room — Configurações")
-        win.geometry("1120x760")
-        win.minsize(920, 620)
+        win.geometry(SETTINGS_GEOMETRY)
+        win.minsize(*SETTINGS_MIN_SIZE)
         apply_theme(win)
         self._apply_window_icon(win)
 
-        outer = ttk.Frame(win, style="TFrame", padding=(18, 16))
+        outer = ttk.Frame(win, style="TFrame", padding=(14, 12))
         outer.pack(fill="both", expand=True)
 
-        header = ttk.Frame(outer, style="Panel.TFrame", padding=(16, 12))
-        header.pack(fill="x", pady=(0, 12))
+        header = ttk.Frame(outer, style="Panel.TFrame", padding=(14, 10))
+        header.pack(fill="x", pady=(0, 10))
         tk.Label(header, text="CONFIGURAÇÕES", bg=COLORS["panel"], fg=COLORS["accent"],
                  font=("Inter", 9, "bold")).pack(anchor="w")
         tk.Label(header, text="Ajustes de execução e arquivos editáveis", bg=COLORS["panel"], fg=COLORS["ink"],
                  font=("Chivo", 16, "bold")).pack(anchor="w")
         tk.Label(header,
-                 text="Aqui você ajusta workers, timeout, limites, host/porta do control room e os arquivos em config/ sem sair do ambiente gráfico.",
+                 text="Workers, timeouts, automação e arquivos em config/ no mesmo painel.",
                  bg=COLORS["panel"], fg=COLORS["muted"], font=FONT_MICRO,
-                 wraplength=980, justify="left").pack(anchor="w", pady=(4, 0))
+                 wraplength=880, justify="left").pack(anchor="w", pady=(4, 0))
 
         notebook = ttk.Notebook(outer)
         notebook.pack(fill="both", expand=True)
@@ -793,6 +924,10 @@ class IptvGUI:
             self._build_config_tab(notebook, key, path, description)
 
         win.protocol("WM_DELETE_WINDOW", self._close_settings_window)
+        win.bind("<Control-s>", lambda _event: self._save_runtime_settings())
+        win.bind("<Escape>",    lambda _event: (
+            None if isinstance(win.focus_get(), tk.Text) else self._close_settings_window()
+        ))
 
     def _close_settings_window(self) -> None:
         if self._settings_window and self._settings_window.winfo_exists():
@@ -821,7 +956,7 @@ class IptvGUI:
         scrollbar.grid(row=0, column=1, sticky="ns")
         canvas.configure(yscrollcommand=scrollbar.set)
 
-        body = tk.Frame(canvas, bg=COLORS["panel"], padx=16, pady=16)
+        body = tk.Frame(canvas, bg=COLORS["panel"], padx=14, pady=14)
         body.columnconfigure(0, weight=1)
         window_id = canvas.create_window((0, 0), window=body, anchor="nw")
         body.bind("<Configure>", lambda _e: canvas.configure(scrollregion=canvas.bbox("all")))
@@ -833,35 +968,38 @@ class IptvGUI:
                              f"Hardware detectado: {self.hardware['summary']}."
                          ),
                          bg=COLORS["panel"], fg=COLORS["muted"], font=FONT_MICRO,
-                         wraplength=920, justify="left")
+                         wraplength=820, justify="left")
         intro.grid(row=0, column=0, sticky="ew", pady=(0, 14))
 
         presets = tk.Frame(body, bg=COLORS["panel_alt"], highlightthickness=1,
-                           highlightbackground=COLORS["line"], padx=16, pady=14)
+                           highlightbackground=COLORS["line"], padx=14, pady=12)
         presets.grid(row=1, column=0, sticky="ew", pady=6)
+        presets.columnconfigure(0, weight=1)
         tk.Label(presets, text="Presets de performance", bg=COLORS["panel_alt"], fg=COLORS["ink"],
                  font=("Chivo", 13, "bold")).pack(anchor="w")
         tk.Label(presets,
                  text="Troque rapidamente entre perfis de carga para comparar desempenho e estabilidade.",
                  bg=COLORS["panel_alt"], fg=COLORS["muted"], font=FONT_MICRO,
-                 wraplength=860, justify="left").pack(anchor="w", pady=(2, 10))
+                 wraplength=820, justify="left").pack(anchor="w", pady=(2, 10))
         preset_buttons = tk.Frame(presets, bg=COLORS["panel_alt"])
-        preset_buttons.pack(anchor="w")
-        for preset_key in PRESET_ORDER:
+        preset_buttons.pack(fill="x")
+        for col in range(3):
+            preset_buttons.columnconfigure(col, weight=1)
+        for idx, preset_key in enumerate(PRESET_ORDER):
             meta = self.preset_settings[preset_key]
             tk.Button(
                 preset_buttons,
-                text=f"{meta['label']} — {meta['description']}",
+                text=meta["label"],
                 command=lambda key=preset_key: self._apply_preset(key),
-                bg=COLORS["panel_high"], fg=COLORS["ink_dim"], activebackground=COLORS["line_strong"],
+                bg=COLORS["panel_high"], fg=COLORS["ink"], activebackground=COLORS["line_strong"],
                 activeforeground=COLORS["ink"], relief="flat", borderwidth=0,
-                font=FONT_MICRO, padx=12, pady=8,
-            ).pack(side="left", padx=(0, 8))
+                font=FONT_UI_BOLD, padx=12, pady=8,
+            ).grid(row=idx // 3, column=idx % 3, sticky="ew", padx=(0 if idx % 3 == 0 else 8, 0), pady=(0 if idx < 3 else 8, 0))
 
         self._create_settings_section(
             body,
             row=2,
-            title="Update lists",
+            title="Atualizar listas",
             description="Controla fetch → merge → normalize → profiles.",
             fields=[
                 ("Workers", "update", "workers", 10),
@@ -873,7 +1011,7 @@ class IptvGUI:
         self._create_settings_section(
             body,
             row=3,
-            title="Validate streams",
+            title="Validar streams",
             description="Controla a validação rápida usada pelo card principal.",
             fields=[
                 ("Workers", "validate", "workers", 10),
@@ -885,7 +1023,7 @@ class IptvGUI:
         self._create_settings_section(
             body,
             row=4,
-            title="Full validation",
+            title="Validação completa",
             description="Executa validação completa com lock, log dedicado e playlist de entrada configurável.",
             fields=[
                 ("Workers", "full_validation", "workers", 10),
@@ -1286,14 +1424,14 @@ class IptvGUI:
         browse_key: tuple[str, str] | None = None,
     ) -> None:
         card = tk.Frame(parent, bg=COLORS["panel_alt"], highlightthickness=1,
-                        highlightbackground=COLORS["line"], padx=16, pady=14)
+                        highlightbackground=COLORS["line"], padx=14, pady=12)
         card.grid(row=row, column=0, sticky="ew", pady=6)
         card.columnconfigure(1, weight=1)
 
         tk.Label(card, text=title, bg=COLORS["panel_alt"], fg=COLORS["ink"],
                  font=("Chivo", 13, "bold")).grid(row=0, column=0, columnspan=3, sticky="w")
         tk.Label(card, text=description, bg=COLORS["panel_alt"], fg=COLORS["muted"],
-                 font=FONT_MICRO, wraplength=860, justify="left").grid(row=1, column=0, columnspan=3, sticky="w", pady=(2, 10))
+                 font=FONT_MICRO, wraplength=780, justify="left").grid(row=1, column=0, columnspan=3, sticky="w", pady=(2, 10))
 
         for idx, (label, section, key, width) in enumerate(fields, start=2):
             var_key = f"{section}.{key}"
@@ -1655,7 +1793,7 @@ class IptvGUI:
             "update (fetch → merge → normalize → profiles)",
             self._ops(
                 "update",
-                "--workers", str(update.get("workers", 16)),
+                "--workers", str(update.get("workers", DEFAULT_GUI_SETTINGS["update"]["workers"])),
                 "--timeout", str(update.get("timeout", 45)),
                 "--progress-every", str(update.get("progress_every", 25)),
                 "--limit", str(update.get("limit", 0)),
@@ -1669,8 +1807,8 @@ class IptvGUI:
             "validate",
             self._ops(
                 "validate",
-                "--workers", str(validate.get("workers", 6)),
-                "--timeout", str(validate.get("timeout", 12)),
+                "--workers", str(validate.get("workers", DEFAULT_GUI_SETTINGS["validate"]["workers"])),
+                "--timeout", str(validate.get("timeout", DEFAULT_GUI_SETTINGS["validate"]["timeout"])),
                 "--progress-every", str(validate.get("progress_every", 50)),
                 "--limit", str(validate.get("limit", 0)),
             ),
@@ -1682,8 +1820,8 @@ class IptvGUI:
             "full-validation",
             self._ops(
                 "full-validation",
-                "--workers", str(full.get("workers", 8)),
-                "--timeout", str(full.get("timeout", 12)),
+                "--workers", str(full.get("workers", DEFAULT_GUI_SETTINGS["full_validation"]["workers"])),
+                "--timeout", str(full.get("timeout", DEFAULT_GUI_SETTINGS["full_validation"]["timeout"])),
                 "--progress-every", str(full.get("progress_every", 50)),
                 "--input", str(full.get("input", ROOT / "playlists" / "current" / "normalized.m3u")),
             ),
@@ -1742,7 +1880,7 @@ class IptvGUI:
                 self._log("Servidor offline — abrindo index.html diretamente no navegador.", tag="warn")
             else:
                 messagebox.showwarning("Sem dashboard",
-                                       "Rode 'Rebuild dashboard' ou 'Update lists' primeiro.")
+                                       "Rode 'Regerar dashboard' ou 'Atualizar listas' primeiro.")
 
     def _on_play_url(self) -> None:
         url = simpledialog.askstring("Abrir stream",

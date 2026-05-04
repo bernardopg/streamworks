@@ -113,10 +113,8 @@ Roadmap estruturado por prioridade (P0 → P4) e dificuldade. Os itens são orga
 - **Dificuldade:** Difícil
 - **Requisitos:** UPNP/DLNA client, SMB/NFS mounting
 
-#### [P2-FEAT-010] Player integrado no web dashboard (sem mpv externo)
-- **Descrição:** Clicar em stream no dashboard abre player no browser (HLS/DASH).
-- **Dificuldade:** Difícil
-- **Requisitos:** video.js ou hls.js, CORS headers no servidor
+#### ~~[P2-FEAT-010] Player integrado no web dashboard (sem mpv externo)~~ ✅ IMPLEMENTADO (2026-05-04)
+- **Fix:** Player browser agora é o destino principal. Clicar em um canal dispara autoplay imediato via HLS.js + relay `/hls-proxy` local (evita CORS). Spinner de loading durante conexão. Quando proxy disponível, tenta HLS.js para todos os streams (proxy detecta se é HLS e faz rewrite do manifest, ou encaminha stream direto). Fallback em cascata: HLS.js → video nativo → mensagem para usar mpv. mpv continua disponível como opção secundária. Botões reorganizados: "Assistir" é primário, "Abrir em mpv" é secundário. Autoplay só ocorre após interação explícita do usuário (flag `_userSelectedChannel`), evitando play indesejado no carregamento da página.
 
 #### ~~[P2-FEAT-011] Export de playlists com subcódigos de região/idioma~~ ✅ IMPLEMENTADO
 - **Fix:** `profile_matches()` agora suporta `languages` (filtra por `tvg-language`) e `regions` (filtra por `tvg-country`) em perfis. Matching case-insensitive e parcial (ex: "Portuguese" bate "Portuguese (Brazil)"). Perfis existentes não são afetados. Para criar `pt-br-sports.m3u` basta adicionar `{"slug":"pt-br-sports","languages":["portuguese"],"regions":["br"],"include":["sport","futebol"]}` em `config/profiles.json`. 21 testes em `tests/test_profiles.py`.
@@ -152,10 +150,8 @@ Roadmap estruturado por prioridade (P0 → P4) e dificuldade. Os itens são orga
 - **Dificuldade:** Difícil
 - **Benefício:** Testabilidade, manutenibilidade
 
-#### [P2-IMP-005] Documentação de funções com docstrings
-- **Descrição:** Funções principais carecem de docstrings. Adicionar para que type checkers e IDE geren completions automáticas.
-- **Dificuldade:** Média
-- **Cobertura alvo:** 100% de funções públicas
+#### ~~[P2-IMP-005] Documentação de funções com docstrings~~ ✅ IMPLEMENTADO (2026-05-04)
+- **Fix:** Docstrings adicionadas nas funções públicas de `iptv_pipeline.py`: pipeline (discover, fetch, merge, normalize, validate, build_profiles, build_stats, archive, daily), parsers (parse_extinf, render_extinf, parse_playlist_file, write_playlist), utilitários (feedback, slugify, read_lines, read_json_file, http_text, download_file, ensure_parent), métodos de classe (ValidationCache.get/set/purge_expired/stats, HostRateLimiter.borrow), e auxiliares (entries_to_cards, profile_matches, entry_host, iter_playlist_files, resolve_profile_input). Cobertura: 45/66 (68%) — restantes são funções CLI internas (build_parser, main), loaders com nome autoexplicativo (load_filters, today_str…) e lambdas auxiliares (esc, pct).
 
 #### [P2-IMP-006] Performance profiling de `discover_sources()`
 - **Descrição:** Identificar bottlenecks (crawl, regex parsing, I/O) e otimizar.
@@ -166,10 +162,8 @@ Roadmap estruturado por prioridade (P0 → P4) e dificuldade. Os itens são orga
 #### ~~[P2-IMP-007] Suporte a proxy HTTP em variável de ambiente~~ ✅ IMPLEMENTADO
 - **Fix:** `_build_urllib_opener()` constrói um `urllib.request.ProxyHandler` com `HTTP_PROXY` / `HTTPS_PROXY` / `NO_PROXY` quando configurados. `http_text()` e `download_file()` usam o opener customizado. curl já lê essas variáveis automaticamente do ambiente. Sem proxy configurado, comportamento idêntico ao anterior.
 
-#### [P2-IMP-008] Melhorias de UX na GUI (atalhos de teclado, drag-and-drop)
-- **Descrição:** GUI não tem atalhos além de Ctrl+, F5, F6. Adicionar F1 para help, Ctrl+S para salvar settings, drag-and-drop para importar config.
-- **Dificuldade:** Média
-- **Benefício:** Experiência mais fluida
+#### ~~[P2-IMP-008] Melhorias de UX na GUI (atalhos de teclado)~~ ✅ IMPLEMENTADO (2026-05-04)
+- **Fix:** Novos atalhos em `iptv_gui.py`: F1 (dialog de ajuda com tabela de atalhos), F7 (full-validation), F8 (daily), Escape (cancelar worker), Ctrl+O (abrir stream no mpv). Na janela de settings: Ctrl+S (salvar configurações), Escape (fechar — exceto quando editor de texto está focado). Dialog F1 lista todos os atalhos em tabela com zebra striping e fecha com Enter/Escape.
 
 ### Audit
 
@@ -293,21 +287,21 @@ Roadmap estruturado por prioridade (P0 → P4) e dificuldade. Os itens são orga
 
 ### Sprint Curto (1-2 semanas)
 
-1. **P0-BUG-001** (Race condition) — Bloqueador crítico
-2. **P0-BUG-003** (File descriptors) — Impacto alto
-3. **P1-BUG-005** (Discover lento) — UX crítica
+1. **P2-FEAT-009** (Kodi via UPNP/DLNA) — destrava uso fora do filesystem local
+2. **P2-FEAT-010** (Player integrado no dashboard) — fecha a experiência web sem player externo
+3. **P2-IMP-004** (Refatoração da GUI) — reduz risco antes de novas features visuais
 
 ### Sprint Médio (1 mês)
 
-1. **P1-FEAT-002** (Caching) — Alto benefício, médio esforço
-2. **P1-TEST-001** + **P1-TEST-002** (Testes unitários) — Infra crítica
-3. **P2-IMP-001** (Type hints) — Qualidade de código
+1. **P2-IMP-005** (Docstrings públicas) — melhora manutenção e descoberta por IDE
+2. **P2-IMP-006** (Profiling de discover) — confirma gargalos após paralelização/cache
+3. **P2-IMP-008** (UX da GUI) — atalhos e importação mais fluida
 
 ### Sprint Longo (2-3 meses)
 
-1. **P2-FEAT-007** + **P2-FEAT-008** (Histórico) — Featureset completo
-2. **P2-AUDIT-001** + **P2-AUDIT-002** (Code review) — Antes de Release 1.0
-3. **P3-IMP-004** (Refatoração GUI) — Facilita features futuras
+1. **P3-FEAT-012** (Gráficos no dashboard) — evolução natural dos relatórios históricos
+2. **P3-FEAT-014** (Gerenciador visual de perfis) — reduz edição manual de JSON
+3. **P3-TEST-004** + **P3-TEST-005** (Coverage e benchmark) — base para release mais previsível
 
 ---
 
@@ -322,7 +316,7 @@ Roadmap estruturado por prioridade (P0 → P4) e dificuldade. Os itens são orga
 | Performance (discover) | <2 min | ✅ paralelo (8 workers + cache) |
 | Performance (validate 10k) | <10 min | ⚠️ ~15 min (preset `moderate` com cache) |
 | Uptime dashboard | 99%+ | ✅ rebuild automático em cada update |
-| Documentação | 100% funções públicas | ⚠️ 40% |
+| Documentação | 100% funções públicas | ⚠️ 68% (45/66 em iptv_pipeline.py) |
 | Perfis configurados | — | ✅ 28 perfis (BR, LATAM, EU, US, temáticos) |
 | Dead code | 0 | ✅ `_proxy_env_args()` removido |
 
@@ -344,6 +338,8 @@ P2-IMP-001 (Type hints)
 P2-AUDIT-001 (Code review)
 ```
 
+Esta cadeia histórica já foi concluída até `P2-AUDIT-001`; mantenha-a apenas como registro do caminho crítico que estabilizou a pipeline.
+
 Ou alternativamente, trabalhar em paralelo:
 - **Thread A:** P0 bugs
 - **Thread B:** P1 features (Caching, Rate limiting)
@@ -359,4 +355,3 @@ Ou alternativamente, trabalhar em paralelo:
 - **Documentação:** Cada feature P1+ deve ter docs.
 - **Reviews:** Código crítico (validate, fetch) requer review por dois olhares antes de merge.
 - **Performance:** Baseline antes de otimizar. Usar `cProfile` + benchmark fixtures.
-

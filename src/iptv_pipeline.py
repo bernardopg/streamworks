@@ -105,6 +105,7 @@ _CREDENTIALS_RE = re.compile(r"^(https?://)([^@/:]+:[^@/]+)@(.+)$")
 
 
 def feedback(message: str, *, level: str = "info") -> None:
+    """Emite uma linha de log para stderr no formato `[level] message`."""
     print(f"[{level}] {message}", file=sys.stderr, flush=True)
 
 
@@ -186,6 +187,7 @@ class ValidationCache:
             )
 
     def get(self, url: str) -> tuple[bool, str] | None:
+        """Retorna `(ok, detalhe)` do cache se TTL não expirou; None se ausente ou expirado."""
         if self._ttl <= 0:
             return None
         with self._lock, self._connection() as conn:
@@ -200,6 +202,7 @@ class ValidationCache:
         return bool(ok), detail
 
     def set(self, url: str, ok: bool, detail: str) -> None:
+        """Grava ou substitui resultado no cache com timestamp atual."""
         if self._ttl <= 0:
             return
         with self._lock, self._connection() as conn:
@@ -210,6 +213,7 @@ class ValidationCache:
             )
 
     def purge_expired(self) -> int:
+        """Remove entradas expiradas; retorna número de linhas apagadas."""
         if self._ttl <= 0:
             return 0
         cutoff = time.time() - self._ttl
@@ -220,6 +224,7 @@ class ValidationCache:
             return cur.rowcount
 
     def stats(self) -> dict[str, int]:
+        """Retorna `{total, valid, invalid}` contando entradas na tabela de cache."""
         if self._ttl <= 0:
             return {"total": 0, "valid": 0, "invalid": 0}
         with self._lock, self._connection() as conn:
@@ -254,6 +259,7 @@ class HostRateLimiter:
 
     @contextlib.contextmanager
     def borrow(self, url: str) -> contextlib.AbstractContextManager[None]:
+        """Context manager que adquire o semáforo do host e aplica o delay mínimo configurado."""
         host = urlparse(url).hostname or url
         sem = self._semaphore(host)
         sem.acquire()
@@ -278,15 +284,18 @@ def today_str() -> str:
 
 
 def ensure_parent(path: Path) -> None:
+    """Cria o diretório pai de *path* se não existir."""
     path.parent.mkdir(parents=True, exist_ok=True)
 
 
 def slugify(text: str) -> str:
+    """Converte texto em slug path-safe `[a-zA-Z0-9-]`."""
     slug = re.sub(r"[^a-zA-Z0-9]+", "-", text.lower()).strip("-")
     return slug or "item"
 
 
 def read_lines(path: Path) -> list[str]:
+    """Lê arquivo detectando encoding (utf-8-sig → utf-8 → latin-1 → replace)."""
     if not path.exists():
         return []
     raw = path.read_bytes()
@@ -299,6 +308,7 @@ def read_lines(path: Path) -> list[str]:
 
 
 def read_json_file(path: Path, default: Any) -> Any:
+    """Lê JSON de *path*; retorna *default* se ausente ou inválido."""
     if not path.exists():
         return default
     try:
@@ -487,6 +497,7 @@ def load_all_fetch_specs() -> list[SourceSpec]:
 
 
 def http_text(url: str, timeout: int = 45) -> str:
+    """Baixa URL como texto via curl (fallback urllib); detecta charset do Content-Type."""
     clean_url, auth = extract_auth(url)
     curl = shutil.which("curl")
     if curl:
@@ -543,6 +554,7 @@ def download_file(
     timeout: int = DEFAULT_FETCH_TIMEOUT,
     retries: int = DEFAULT_FETCH_RETRIES,
 ) -> tuple[bool, str, int]:
+    """Baixa *url* para *target* via curl (fallback urllib); retorna `(ok, detalhe, bytes)`."""
     ensure_parent(target)
     clean_url, auth = extract_auth(url)
     curl = shutil.which("curl")
@@ -600,6 +612,7 @@ def download_file(
 
 
 def parse_extinf(line: str) -> tuple[dict[str, str], str]:
+    """Parseia linha `#EXTINF` → `(attrs_dict, title)`."""
     body = line[8:] if line.startswith("#EXTINF:") else line
     attrs = {k: v for k, v in ATTR_RE.findall(body)}
     title = body.split(",", 1)[1].strip() if "," in body else ""
@@ -607,6 +620,7 @@ def parse_extinf(line: str) -> tuple[dict[str, str], str]:
 
 
 def build_display_name(entry: Entry) -> str:
+    """Compõe nome de exibição enriquecido: título • grupo • fonte (sem duplicatas)."""
     title = (
         entry.title.strip() or urlparse(entry.url).path.rsplit("/", 1)[-1] or entry.url
     )
@@ -624,14 +638,17 @@ def build_display_name(entry: Entry) -> str:
 
 
 def escape_attr(value: str) -> str:
+    """Escapa `\\` e `"` para uso seguro em atributos EXTINF."""
     return value.replace("\\", "\\\\").replace('"', r"\"")
 
 
 def normalize_tvg_id(tvg_id: str) -> str:
+    """Remove sufixos de qualidade (HD, FHD, 4K…) do tvg-id."""
     return TVG_ID_QUALITY_SUFFIX_RE.sub("", tvg_id.strip())
 
 
 def render_extinf(entry: Entry, rich: bool = False) -> str:
+    """Serializa uma Entry em linha `#EXTINF` com atributos ordenados e escapados."""
     attrs = dict(entry.attrs)
     base_title = (
         entry.title.strip() or urlparse(entry.url).path.rsplit("/", 1)[-1] or entry.url
@@ -888,6 +905,7 @@ def parse_playlist_file(
     source: SourceSpec | None = None,
     max_entries: int = 0,
 ) -> list[Entry]:
+    """Parseia playlist detectando formato (M3U / XSPF / PLS) → lista de Entry."""
     fmt = detect_playlist_format(path)
     if fmt == "xspf":
         return parse_xspf(path, source or SourceSpec(path.stem, str(path), path.parent.name))
@@ -897,6 +915,7 @@ def parse_playlist_file(
 
 
 def entry_text_blob(entry: Entry) -> str:
+    """Concatena todos os campos textuais da Entry em minúsculas para busca/filtro."""
     return " \n".join(
         [
             entry.source,
@@ -913,6 +932,7 @@ def entry_text_blob(entry: Entry) -> str:
 
 
 def load_profiles() -> list[dict[str, Any]]:
+    """Carrega `config/profiles.json`; retorna lista de dicts com campo `slug`."""
     profiles_file = CONFIG_DIR / "profiles.json"
     data = read_json_file(profiles_file, [])
     if not isinstance(data, list):
@@ -927,6 +947,7 @@ def match_tokens(text: str, tokens: list[str]) -> bool:
 
 
 def entry_host(entry: Entry) -> str:
+    """Retorna o hostname da URL da Entry (vazio em caso de erro de parse)."""
     try:
         from urllib.parse import urlparse
         return urlparse(entry.url).hostname or ""
@@ -935,6 +956,7 @@ def entry_host(entry: Entry) -> str:
 
 
 def profile_matches(entry: Entry, profile: dict[str, Any]) -> bool:
+    """Retorna True se a Entry satisfaz todos os critérios do perfil (sources/groups/hosts/include/exclude/languages/regions)."""
     text = entry_text_blob(entry)
     sources = {item.lower() for item in profile.get("sources", [])}
     groups = {item.lower() for item in profile.get("groups", [])}
@@ -966,6 +988,7 @@ def profile_matches(entry: Entry, profile: dict[str, Any]) -> bool:
 
 
 def entries_to_cards(entries: list[Entry], limit: int = 3000) -> list[dict[str, str]]:
+    """Converte lista de Entry em dicts JSON-serializáveis para o dashboard/payload."""
     cards: list[dict[str, str]] = []
     for entry in entries[:limit]:
         cards.append(
@@ -987,6 +1010,7 @@ def entries_to_cards(entries: list[Entry], limit: int = 3000) -> list[dict[str, 
 
 
 def iter_playlist_files(root: Path) -> Iterable[Path]:
+    """Itera recursivamente todos os `.m3u` dentro de *root*, ordenados por path."""
     yield from sorted(p for p in root.rglob("*.m3u") if p.is_file())
 
 
@@ -998,6 +1022,7 @@ def write_playlist(
     rich_titles: bool = False,
     extra_comments: list[str] | None = None,
 ) -> None:
+    """Serializa lista de Entry para arquivo M3U com cabeçalho EPG, seções por fonte e títulos enriquecidos opcionais."""
     ensure_parent(path)
     epg_urls = load_epg_urls()
     with path.open("w", encoding="utf-8") as fh:
@@ -1103,6 +1128,7 @@ def _discover_extract_links(
 
 
 def discover_sources(max_links: int = 500, workers: int = _DISCOVER_WORKERS) -> dict:
+    """Crawla seeds em paralelo, extrai URLs M3U e salva em `data/discovered/<data>/`."""
     today = today_str()
     out_dir = DISCOVERY_DIR / today
     cache_dir = DISCOVERY_DIR / "_cache"
@@ -1219,6 +1245,7 @@ def fetch_one_source(
     timeout: int,
     limiter: HostRateLimiter | None = None,
 ) -> dict[str, object]:
+    """Baixa uma fonte e salva em *out_dir*; retorna dict com status, bytes e linhas."""
     target = out_dir / slugify(spec.group) / f"{slugify(spec.name)}.m3u"
     if limiter:
         with limiter.borrow(spec.url):
@@ -1249,6 +1276,7 @@ def fetch_sources(
     progress_every: int = 25,
     limit: int = DEFAULT_FETCH_LIMIT,
 ) -> dict:
+    """Download paralelo de todas as fontes configuradas → `data/raw/<data>/`."""
     today = today_str()
     out_dir = RAW_DIR / today
     report_dir = REPORTS_DIR / today
@@ -1340,6 +1368,7 @@ def fetch_sources(
 
 
 def merge_playlists(input_root: Path | None = None) -> dict:
+    """Consolida todos os arquivos de `data/raw/<data>/` em `playlists/current/master.m3u` com dedup por URL."""
     today = today_str()
     input_root = input_root or (RAW_DIR / today)
     out_dir = MERGED_DIR / today
@@ -1405,6 +1434,7 @@ def merge_playlists(input_root: Path | None = None) -> dict:
 
 
 def normalize_playlist(input_file: Path | None = None) -> dict:
+    """Aplica filtros/regex, rejeita esquemas não-media e dedup; gera `normalized.m3u`."""
     today = today_str()
     input_file = input_file or (CURRENT_DIR / "master.m3u")
     if not input_file.exists():
@@ -1498,6 +1528,7 @@ def validate_stream(
     auth: str | None = None,
     limiter: HostRateLimiter | None = None,
 ) -> tuple[bool, str]:
+    """Testa um stream via ffmpeg → curl → HTTP HEAD; retorna `(ok, detalhe_falha)`."""
     clean_url, url_auth = extract_auth(url)
     effective_auth = auth or url_auth
 
@@ -1640,6 +1671,7 @@ def validate_playlist(
     progress_every: int = 50,
     use_cache: bool = True,
 ) -> dict:
+    """Valida streams em paralelo com cache SQLite e rate limiter; gera `functional.m3u` e `report.html`."""
     today = today_str()
     requested_input = input_file
     input_file = input_file or (CURRENT_DIR / "normalized.m3u")
@@ -2115,6 +2147,7 @@ def compare_validations(date_a: str, date_b: str) -> dict:
 
 
 def resolve_profile_input(profile: dict[str, Any]) -> Path:
+    """Escolhe a melhor playlist de entrada para o perfil: functional → normalized → master."""
     functional = CURRENT_DIR / "functional.m3u"
     normalized = CURRENT_DIR / "normalized.m3u"
     if profile.get("prefer_validated") and functional.exists() and functional.stat().st_size > 200:
@@ -2125,6 +2158,7 @@ def resolve_profile_input(profile: dict[str, Any]) -> Path:
 
 
 def build_profiles() -> dict:
+    """Gera recortes temáticos de `functional.m3u` conforme `config/profiles.json`."""
     today = today_str()
     profiles = load_profiles()
     PROFILE_CURRENT_DIR.mkdir(parents=True, exist_ok=True)
@@ -2205,6 +2239,7 @@ def build_profiles() -> dict:
 
 
 def build_stats() -> dict:
+    """Agrega métricas de todos os relatórios do dia para o `latest.json` do dashboard."""
     today = today_str()
     fetch_path = REPORTS_DIR / today / "fetch.json"
     merge_path = REPORTS_DIR / today / "merge.json"
@@ -2401,6 +2436,7 @@ def render_dashboard(stats: dict | None = None) -> Path:
 
 
 def archive_outputs(today: str | None = None) -> dict:
+    """Copia saídas correntes (master, normalized, functional, profiles) para `playlists/archive/<data>/`."""
     today = today or today_str()
     dest = ARCHIVE_DIR / today
     dest.mkdir(parents=True, exist_ok=True)
@@ -2420,6 +2456,7 @@ def archive_outputs(today: str | None = None) -> dict:
 
 
 def daily_refresh() -> dict:
+    """Executa o pipeline completo em sequência: discover → fetch → merge → normalize → validate → profiles → dashboard → archive."""
     report = {
         "discover": discover_sources(),
         "fetch": fetch_sources(),

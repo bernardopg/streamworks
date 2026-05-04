@@ -6,6 +6,7 @@
 iptv/
 ├── config/        → configuração de fontes, filtros, perfis e GUI
 ├── src/           → todo o código Python + assets do dashboard web
+├── app/           → app desktop Electron/React (IPTV Studio)
 ├── data/          → artefatos intermediários e relatórios (gerado pelo pipeline)
 ├── playlists/     → saídas prontas para consumo e arquivo histórico
 ├── logs/          → logs de validações completas e cron
@@ -22,6 +23,7 @@ iptv/
 ```
 ./iptv                → src/iptv_ops.py       → src/iptv_pipeline.py
 ./iptv-gui            → src/iptv_gui.py       → src/iptv_ops.py (via subprocess)
+./iptv-app            → app/                  → Electron/React IPTV Studio
 ```
 
 ### Pipeline interno
@@ -70,6 +72,20 @@ render_dashboard() em iptv_pipeline.py
   lê src/webui/app.js
   gera data/dashboard/index.html
   gera data/dashboard/latest.json   ← lido pela GUI e pelo browser
+```
+
+### IPTV Studio (Electron)
+
+```
+app/
+  package.json              → scripts dev/build/preview/start
+  src/main/index.ts         → processo principal Electron
+  src/preload/index.ts      → ponte segura para o renderer
+  src/renderer/src/App.tsx  → interface React
+  src/renderer/src/components/
+    VideoPlayer.tsx         → reprodução HLS via hls.js
+    ChannelCard.tsx         → cards e ações por canal
+    Sidebar.tsx             → navegação e filtros
 ```
 
 ---
@@ -174,6 +190,7 @@ playlists/
 |-----------|-----------|
 | `./iptv` | CLI principal (Python puro, sem shell script) |
 | `./iptv-gui` | GUI desktop Tk (Python puro) |
+| `./iptv-app` | App desktop Electron/React em `app/` |
 | `iptv-control-room.desktop` | Launcher para menu do sistema |
 
 ---
@@ -189,6 +206,7 @@ Leia nesta ordem para entender o projeto rapidamente:
 5. `src/iptv_pipeline.py` — pipeline, cache, rate limiting, auth
 6. `src/iptv_gui.py` — GUI Tk
 7. `src/control_room_server.py` — servidor HTTP
+8. `app/src/renderer/src/App.tsx` — app Electron/React
 
 ---
 

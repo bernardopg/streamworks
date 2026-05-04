@@ -65,7 +65,7 @@ Atualiza a biblioteca sem validar. Fluxo: fetch → merge → normalize → prof
 
 | Flag | Padrão | Descrição |
 |------|--------|-----------|
-| `--workers` | `16` | Threads de download paralelo |
+| `--workers` | `32` | Threads de download paralelo |
 | `--timeout` | `45` | Timeout HTTP em segundos |
 | `--progress-every` | `25` | Log a cada N fontes |
 | `--limit` | `0` | Processar só N fontes (0 = todas) |
@@ -81,26 +81,38 @@ Atualiza a biblioteca sem validar. Fluxo: fetch → merge → normalize → prof
 Testa cada URL da biblioteca atual. Usa cache SQLite (TTL 24h por padrão).
 
 ```bash
-./iptv validate [--input <path>] [--timeout N] [--workers N] [--limit N] [--progress-every N] [--no-cache]
+./iptv validate [--input <path>] [--timeout N] [--workers N] [--limit N] [--progress-every N] [--no-cache] [--preset fast|moderate|thorough|overnight]
 ```
 
 | Flag | Padrão | Descrição |
 |------|--------|-----------|
 | `--input` | `playlists/current/normalized.m3u` | Playlist de entrada |
-| `--timeout` | `12` | Timeout por stream (segundos) |
-| `--workers` | `6` | Threads de validação paralela |
+| `--timeout` | `15` | Timeout por stream (segundos) |
+| `--workers` | `32` | Threads de validação paralela |
 | `--limit` | `0` | Validar só N streams (0 = todos) |
 | `--progress-every` | `50` | Log a cada N streams |
 | `--no-cache` | `false` | Ignora e descarta o cache de validação |
+| `--preset` | — | Aplica preset de workers/timeout e sobrescreve `--workers`/`--timeout` |
+
+Presets de validação:
+
+| Preset | Workers | Timeout | Uso |
+|--------|---------|---------|-----|
+| `fast` | `64` | `5s` | Amostra rápida em rede boa |
+| `moderate` | `32` | `15s` | Padrão equilibrado |
+| `thorough` | `16` | `30s` | Mais tolerante com streams lentos |
+| `overnight` | `8` | `60s` | Rodadas longas e conservadoras |
 
 Saídas geradas:
 - `playlists/current/functional.m3u` — streams aprovados, ranqueados por fonte
 - `data/reports/<data>/validation.json` — resultados detalhados (inclui `cache_hits`)
 - `data/reports/<data>/ranking.csv` — ranking de fontes por taxa de sucesso
+- `data/reports/<data>/report.html` — relatório visual da validação
 
 ```bash
 ./iptv validate --workers 12 --timeout 10
 ./iptv validate --no-cache --timeout 15 --workers 8
+./iptv validate --preset thorough
 ./iptv validate --input playlists/current/master.m3u --limit 500
 ```
 
@@ -111,15 +123,16 @@ Saídas geradas:
 Validação completa com lock de processo (evita rodadas simultâneas) e log dedicado em `logs/`.
 
 ```bash
-./iptv full-validation [--workers N] [--timeout N] [--input <path>] [--progress-every N]
+./iptv full-validation [--workers N] [--timeout N] [--input <path>] [--progress-every N] [--preset fast|moderate|thorough|overnight]
 ```
 
 | Flag | Padrão | Descrição |
 |------|--------|-----------|
-| `--workers` | `8` | Threads de validação |
-| `--timeout` | `12` | Timeout por stream |
+| `--workers` | `16` | Threads de validação |
+| `--timeout` | `15` | Timeout por stream |
 | `--input` | `playlists/current/normalized.m3u` | Playlist de entrada |
 | `--progress-every` | `50` | Frequência de log |
+| `--preset` | — | Aplica preset de workers/timeout e sobrescreve `--workers`/`--timeout` |
 
 Sequência interna: validate → profiles → dashboard → archive.
 Log gravado em `logs/full-validation-YYYYMMDD-HHMMSS.log`.
@@ -150,7 +163,7 @@ Baixa apenas as fontes (diretas + descobertas). Saída em `data/raw/<data>/`.
 
 | Flag | Padrão | Descrição |
 |------|--------|-----------|
-| `--workers` | `16` | Threads de download |
+| `--workers` | `32` | Threads de download |
 | `--timeout` | `45` | Timeout por fonte |
 | `--progress-every` | `25` | Log a cada N fontes |
 | `--limit` | `0` | Baixar só N fontes |
@@ -231,6 +244,33 @@ Copia as saídas atuais para `playlists/archive/<data>/`.
 ```
 
 O cache fica em `data/validation_cache.db`. TTL configurável via `IPTV_CACHE_TTL` (padrão: `86400` segundos = 24h).
+
+---
+
+## Relatórios de validação
+
+### `report-html`
+
+Gera ou abre o relatório visual de uma validação existente em `data/reports/<data>/report.html`.
+
+```bash
+./iptv report-html [--date YYYY-MM-DD] [--open]
+```
+
+| Flag | Padrão | Descrição |
+|------|--------|-----------|
+| `--date` | hoje | Data do relatório a regenerar/abrir |
+| `--open` | `false` | Abre o relatório no navegador |
+
+### `compare`
+
+Compara dois `validation.json` históricos e grava um JSON de diff no diretório da data mais recente.
+
+```bash
+./iptv compare --date-a YYYY-MM-DD --date-b YYYY-MM-DD
+```
+
+Saída: `data/reports/<data-mais-recente>/compare_<date-a>_vs_<date-b>.json`
 
 ---
 
@@ -346,9 +386,10 @@ python3 src/iptv_pipeline.py discover --max-links 500
 python3 src/iptv_pipeline.py fetch --workers 16 --timeout 45
 python3 src/iptv_pipeline.py merge
 python3 src/iptv_pipeline.py normalize
-python3 src/iptv_pipeline.py validate --workers 6 --timeout 12
+python3 src/iptv_pipeline.py validate --preset moderate
 python3 src/iptv_pipeline.py stats
 python3 src/iptv_pipeline.py dashboard
+python3 src/iptv_pipeline.py compare --date-a 2026-05-01 --date-b 2026-05-02
 python3 src/iptv_pipeline.py archive
 python3 src/iptv_pipeline.py daily
 python3 src/iptv_pipeline.py search --query "globo" --limit 20

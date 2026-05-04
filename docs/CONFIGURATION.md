@@ -172,10 +172,13 @@ Define os perfis temáticos gerados em `playlists/current/profiles/`.
 | `slug` | string | Nome do arquivo de saída (`slug.m3u`) |
 | `title` | string | Título da playlist |
 | `description` | string | Descrição livre |
-| `sources` | lista | Filtrar por nome de fonte (parcial, case-insensitive) |
-| `groups` | lista | Filtrar por `group-title` da entrada |
+| `sources` | lista | Filtrar por nome de fonte (exato, case-insensitive) |
+| `groups` | lista | Filtrar pelo grupo de origem da fonte (exato, case-insensitive) |
+| `hosts` | lista | Filtrar pelo hostname da URL do stream |
 | `include` | lista | Tokens que devem estar presentes no nome do canal |
 | `exclude` | lista | Tokens que descartam a entrada |
+| `languages` | lista | Filtrar por `tvg-language` (parcial, case-insensitive) |
+| `regions` | lista | Filtrar por `tvg-country` (parcial, case-insensitive) |
 | `prefer_validated` | bool | Preferir `functional.m3u` como entrada |
 | `max_entries` | int | Limite de entradas no perfil |
 
@@ -190,11 +193,15 @@ Define os perfis temáticos gerados em `playlists/current/profiles/`.
     "groups": ["sports", "esportes", "sport"],
     "include": ["sport", "esporte", "futebol", "globo esporte", "sbt sports"],
     "exclude": ["adult", "+18"],
+    "languages": ["portuguese"],
+    "regions": ["br"],
     "prefer_validated": true,
     "max_entries": 500
   }
 ]
 ```
+
+`sources`, `groups` e `hosts` exigem correspondência exata após normalização para minúsculas. `include`, `exclude`, `languages` e `regions` aceitam correspondência parcial.
 
 ---
 
@@ -282,6 +289,13 @@ IPTV_FETCH_WORKERS=64 IPTV_FETCH_TIMEOUT=30 ./iptv fetch
 
 ```bash
 IPTV_HOST_CONCURRENCY=2 IPTV_HOST_DELAY_MS=500 ./iptv validate --timeout 30 --workers 4
+```
+
+### Validação por preset
+
+```bash
+./iptv validate --preset fast
+./iptv full-validation --preset overnight
 ```
 
 ### Desativar cache para comparação limpa

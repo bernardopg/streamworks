@@ -48,6 +48,7 @@
   const playerMetaEl    = $("playerMeta");
   const playerStatusEl  = $("playerStatus");
   const videoEmptyEl    = $("videoEmpty");
+  const playerLoadingEl = $("playerLoading");
   const openBtn         = $("openBtn");
   const copyBtn         = $("copyBtn");
   const playBtn         = $("playBtn");
@@ -68,6 +69,7 @@
   let renderLimit = 500;
   const renderStep = 500;
   let lastEntries = [];
+  let _userSelectedChannel = false;   // autoplay só após interação explícita do usuário
 
   // --- Static option population -----------------------------------------
   const groups  = [...new Set(data.entries.map((e) => e.group).filter(Boolean))].sort();
@@ -332,6 +334,7 @@
         </div>
       `;
       row.onclick = () => {
+        _userSelectedChannel = true;
         selectedEntry = entry;
         hydratePlayer(entry);
         saveUiState();
@@ -355,6 +358,15 @@
   }
 
   // --- Player ------------------------------------------------------------
+  function setPlayerLoading(loading) {
+    if (loading) {
+      playerLoadingEl.hidden = false;
+      videoEmptyEl.style.display = "none";
+    } else {
+      playerLoadingEl.hidden = true;
+    }
+  }
+
   function hydratePlayer(entry) {
     mpvFallbackInFlight = false;
     playerTitleEl.textContent = entry.display;
@@ -369,11 +381,14 @@
     `;
     openBtn.href = /^https?:\/\//i.test(entry.url) ? entry.url : "#";
     videoEmptyEl.style.display = "none";
-    playerStatusEl.textContent = `URL ativa: ${entry.url}`;
+    playerStatusEl.textContent = `Pronto: ${entry.display}`;
     renderSummary();
+    if (_userSelectedChannel) {
+      playSelected();
+    }
   }
 
-  function resetPlayer(message = "Escolha um stream e use mpv como player principal.") {
+  function resetPlayer(message = "Selecione um canal para começar.") {
     selectedEntry = null;
     playerTitleEl.textContent = "Selecione um item da biblioteca";
     playerMetaEl.replaceChildren();
@@ -390,6 +405,7 @@
     playerEl.pause();
     playerEl.removeAttribute("src");
     playerEl.load();
+    setPlayerLoading(false);
   }
 
   async function callBackend(path, payload = {}, method = "POST") {
@@ -405,48 +421,65 @@
     return data;
   }
 
-  function localHlsUrl(url) {
+  function _proxiedUrl(url) {
     return hlsProxyAvailable ? `/hls-proxy?url=${encodeURIComponent(url)}` : url;
+  }
+
+  function _tryNativeVideo(url) {
+    setPlayerLoading(true);
+    playerEl.src = url;
+    playerEl.play().then(() => {
+      setPlayerLoading(false);
+      playerStatusEl.textContent = "Playback via suporte nativo do navegador.";
+    }).catch(() => {
+      setPlayerLoading(false);
+      playerStatusEl.textContent = "O navegador não conseguiu tocar o stream. Use Abrir em mpv para playback confiável.";
+    });
   }
 
   function playSelected() {
     if (!selectedEntry) return;
     mpvFallbackInFlight = false;
     stopPlayback();
+    setPlayerLoading(true);
+
     const url = selectedEntry.url;
     const looksHls = /\.m3u8($|\?)/i.test(url);
+    // Quando proxy disponível, tentar HLS.js para todos os streams — o proxy
+    // detecta se é HLS e faz rewrite do manifest, ou encaminha o stream direto.
+    const useHlsJs = window.Hls && Hls.isSupported() && (hlsProxyAvailable || looksHls);
+    const src = _proxiedUrl(url);
 
-    if (window.Hls && Hls.isSupported() && looksHls) {
+    if (useHlsJs) {
       activeHls = new Hls({ enableWorker: true, lowLatencyMode: true });
-      activeHls.loadSource(localHlsUrl(url));
+      activeHls.loadSource(src);
       activeHls.attachMedia(playerEl);
-      activeHls.on(Hls.Events.MANIFEST_PARSED, () => playerEl.play().catch(() => null));
+      activeHls.on(Hls.Events.MANIFEST_PARSED, () => {
+        setPlayerLoading(false);
+        playerEl.play().catch(() => null);
+      });
       activeHls.on(Hls.Events.ERROR, (_, info) => {
+        if (!info.fatal) return;
+        setPlayerLoading(false);
         const reason = info.details || info.type || "erro desconhecido";
-        if (backendAvailable && !mpvFallbackInFlight) {
-          mpvFallbackInFlight = true;
-          playerStatusEl.textContent = `Browser bloqueou ou falhou no HLS (${reason}). Alternando para mpv.`;
-          playInMpv(`fallback automatico apos falha HLS: ${reason}`);
+        // Se proxy disponível e HLS.js falhou por não ser HLS, tentar video nativo via proxy
+        if (hlsProxyAvailable && info.type === Hls.ErrorTypes.NETWORK_ERROR && !looksHls) {
+          activeHls?.destroy();
+          activeHls = null;
+          playerStatusEl.textContent = `Tentando player nativo (stream pode não ser HLS)…`;
+          _tryNativeVideo(src);
           return;
         }
-        playerStatusEl.textContent = `Browser bloqueou ou falhou no HLS (${reason}). Use Play in mpv para contornar CORS.`;
+        playerStatusEl.textContent = `Falha no browser (${reason}). Use Abrir em mpv para playback confiável.`;
       });
       playerStatusEl.textContent = hlsProxyAvailable
-        ? "Tentando playback via HLS.js com relay local para evitar CORS."
-        : "Tentando playback via HLS.js direto; use Play in mpv caso apareça CORS.";
+        ? "Conectando via relay HLS local…"
+        : "Conectando via HLS.js…";
       return;
     }
-    playerEl.src = url;
-    playerEl.play().then(() => {
-      playerStatusEl.textContent = "Playback via suporte nativo do navegador.";
-    }).catch(() => {
-      if (backendAvailable && !mpvFallbackInFlight) {
-        mpvFallbackInFlight = true;
-        playInMpv("fallback automatico apos recusa do navegador");
-        return;
-      }
-      playerStatusEl.textContent = "O navegador recusou o stream. Use Play in mpv para playback nativo.";
-    });
+
+    // Fallback direto para video nativo (sem HLS.js)
+    _tryNativeVideo(src);
   }
 
   async function playInMpv(reason = "") {
@@ -551,11 +584,11 @@
         ? "Relay local e API /api ativos para playback híbrido."
         : "API ativa, mas sem relay HLS local.";
       if (data.mpv?.running && !data.mpv?.idle) {
-        playerStatusEl.textContent = `Control room online. mpv atual: ${data.mpv.title || data.mpv.path || "ativo"}`;
+        playerStatusEl.textContent = `Control room online. mpv ativo: ${data.mpv.title || data.mpv.path || "tocando"}`;
       } else {
         playerStatusEl.textContent = hlsProxyAvailable
-          ? "Control room online. Browser usa relay local; mpv continua sendo o playback mais confiavel."
-          : "Control room online. Use Play in mpv para evitar bloqueios CORS.";
+          ? "Control room online com relay HLS local. Clique em um canal para assistir diretamente no browser."
+          : "Control room online. Clique em um canal para assistir — sem relay HLS, use mpv se aparecer CORS.";
       }
       await detectKodi();
     } catch {
@@ -564,7 +597,7 @@
       mpvBtn.disabled = true;
       stopMpvBtn.disabled = true;
       backendBadgeEl.textContent = "offline";
-      backendHintEl.textContent = "Inicie ./iptv control-room --open para habilitar API, relay e mpv.";
+      backendHintEl.textContent = "Inicie ./iptv control-room --open para habilitar relay HLS e mpv.";
       kodiBadgeEl.textContent = "offline";
       kodiHintEl.textContent = "Inicie o Control Room para diagnosticar o Kodi.";
       kodiSetupBtn.disabled = true;
@@ -696,6 +729,7 @@
     if (nextIndex >= renderLimit) {
       renderLimit = Math.ceil((nextIndex + 1) / renderStep) * renderStep;
     }
+    // Autoplay ao navegar por setas somente se o usuário já iniciou playback
     hydratePlayer(selectedEntry);
     saveUiState();
     renderEntries();
@@ -729,7 +763,7 @@
     renderLimit += renderStep;
     renderEntries();
   };
-  playBtn.onclick    = () => playSelected();
+  playBtn.onclick    = () => { _userSelectedChannel = true; playSelected(); };
   mpvBtn.onclick     = () => playInMpv();
   stopMpvBtn.onclick = () => stopMpv();
   kodiSetupBtn.onclick = () => openKodi();
@@ -765,6 +799,7 @@
     }
     if (event.key === "Enter" && selectedEntry) {
       event.preventDefault();
+      _userSelectedChannel = true;
       playSelected();
     }
     if (event.key.toLowerCase() === "p" && selectedEntry) {

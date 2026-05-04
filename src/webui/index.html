@@ -150,18 +150,22 @@
         </header>
         <div class="video-wrap">
           <video id="player" controls playsinline preload="none"></video>
-          <div id="videoEmpty" class="video-empty">Escolha um stream e use mpv como player principal. O teste no navegador existe apenas para comparar suporte nativo e pode falhar por CORS.</div>
+          <div id="playerLoading" class="player-loading" hidden>
+            <div class="player-spinner"></div>
+            <span>Conectando ao stream…</span>
+          </div>
+          <div id="videoEmpty" class="video-empty">Selecione um canal — o player tenta o browser primeiro, com fallback para mpv se o stream bloquear CORS.</div>
         </div>
         <div class="action-row">
-          <button id="mpvBtn" class="primary" type="button" disabled>Play in mpv</button>
-          <button id="playBtn" type="button">Try browser player</button>
-          <button id="stopMpvBtn" type="button" disabled>Stop mpv</button>
-          <button id="kodiSetupBtn" type="button" disabled>Open in Kodi</button>
+          <button id="playBtn" class="primary" type="button">Assistir</button>
+          <button id="mpvBtn" type="button" disabled>Abrir em mpv</button>
+          <button id="stopMpvBtn" type="button" disabled>Parar mpv</button>
+          <button id="kodiSetupBtn" type="button" disabled>Abrir no Kodi</button>
           <button id="kodiInputstreamsBtn" type="button" disabled>Fix Kodi inputs</button>
-          <a id="openBtn" href="#" target="_blank" rel="noreferrer">Open raw URL</a>
-          <button id="copyBtn" type="button">Copy URL</button>
+          <a id="openBtn" href="#" target="_blank" rel="noreferrer">URL original</a>
+          <button id="copyBtn" type="button">Copiar URL</button>
         </div>
-        <div id="playerStatus" class="footer-note" aria-live="polite">Use mpv para playback confiavel. O player do navegador e apenas fallback — muitos HLS publicos bloqueiam CORS.</div>
+        <div id="playerStatus" class="footer-note" aria-live="polite">Selecione um canal para começar. O relay HLS local evita bloqueios CORS quando o backend está ativo.</div>
       </div>
 
       <div class="panel">

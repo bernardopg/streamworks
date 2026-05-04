@@ -34,15 +34,15 @@ A sidebar é rolável — todos os cards ficam acessíveis mesmo em janelas meno
 
 | Card / Botão | Equivalente CLI |
 |-------------|-----------------|
-| `Update lists` | `./iptv update` |
-| `Validate streams` | `./iptv validate` |
-| `Full validation` | `./iptv full-validation` |
-| `Daily refresh` | `./iptv daily` |
-| `Rebuild dashboard` | `./iptv dashboard` |
+| `Atualizar listas` | `./iptv update` |
+| `Validar streams` | `./iptv validate` |
+| `Validação completa` | `./iptv full-validation` |
+| `Rotina diária` | `./iptv daily` |
+| `Regerar dashboard` | `./iptv dashboard` |
 | `Stats (JSON)` | `./iptv stats` |
-| `Start control room` | `./iptv control-room` |
-| `Open Kodi` | `./iptv kodi-setup` |
-| `Configurações gráficas` | — |
+| `Iniciar web control room` | `./iptv control-room` |
+| `Abrir Kodi` | `./iptv kodi-setup` |
+| `Configurações` | — |
 
 ---
 
@@ -50,15 +50,15 @@ A sidebar é rolável — todos os cards ficam acessíveis mesmo em janelas meno
 
 | Atalho | Ação |
 |--------|------|
-| `F5` | Update lists |
-| `F6` | Validate streams |
+| `F5` | Atualizar listas |
+| `F6` | Validar streams |
 | `Ctrl+,` | Abrir janela de configurações |
 
 ---
 
 ## Janela de configurações
 
-Abra com `Ctrl+,` ou pelo card `Configurações gráficas` na sidebar.
+Abra com `Ctrl+,` ou pelo card `Configurações` na sidebar.
 
 ### Aba Parâmetros
 
@@ -66,9 +66,9 @@ Edita os parâmetros de execução de cada comando:
 
 | Seção | Parâmetros |
 |-------|-----------|
-| Update | workers, timeout, progress_every, limit |
-| Validate | workers, timeout, progress_every, limit |
-| Full validation | workers, timeout, progress_every, input |
+| Atualizar listas | workers, timeout, progress_every, limit |
+| Validar streams | workers, timeout, progress_every, limit |
+| Validação completa | workers, timeout, progress_every, input |
 | Control room | host, porta |
 
 #### Presets de performance
@@ -185,9 +185,12 @@ O arquivo `iptv-control-room.desktop` permite instalar o app no menu do sistema:
 
 ```bash
 cp iptv-control-room.desktop ~/.local/share/applications/
+mkdir -p ~/.local/share/icons/hicolor/256x256/apps
+cp assets/iptv-control-room.png ~/.local/share/icons/hicolor/256x256/apps/iptv-control-room.png
+gtk-update-icon-cache ~/.local/share/icons/hicolor 2>/dev/null || true
 ```
 
-Ícone em: `assets/iptv-control-room.png`
+O launcher usa `Icon=iptv-control-room`; por isso o PNG precisa estar instalado no tema de ícones local ou o arquivo `.desktop` precisa ser ajustado para apontar para um caminho absoluto.
 
 ---
 
