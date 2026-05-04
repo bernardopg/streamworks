@@ -78,10 +78,11 @@ Atualiza a biblioteca sem validar. Fluxo: fetch → merge → normalize → prof
 
 ### `validate`
 
-Testa cada URL da biblioteca atual. Usa cache SQLite (TTL 24h por padrão).
+Testa cada URL da biblioteca atual. Usa cache SQLite (TTL 7 dias por padrão),
+preflight HTTP rápido e host-prefilter para reduzir tempo em hosts massivamente ruins.
 
 ```bash
-./iptv validate [--input <path>] [--timeout N] [--workers N] [--limit N] [--progress-every N] [--no-cache] [--preset fast|moderate|thorough|overnight]
+./iptv validate [--input <path>] [--timeout N] [--workers N] [--limit N] [--progress-every N] [--no-cache] [--preset fast|turbo|max|moderate|thorough|overnight]
 ```
 
 | Flag | Padrão | Descrição |
@@ -99,6 +100,8 @@ Presets de validação:
 | Preset | Workers | Timeout | Uso |
 |--------|---------|---------|-----|
 | `fast` | `64` | `5s` | Amostra rápida em rede boa |
+| `turbo` | `96` | `4s` | Melhor custo/benefício para listas muito grandes |
+| `max` | `128` | `4s` | Máxima velocidade para hardware e rede fortes |
 | `moderate` | `32` | `15s` | Padrão equilibrado |
 | `thorough` | `16` | `30s` | Mais tolerante com streams lentos |
 | `overnight` | `8` | `60s` | Rodadas longas e conservadoras |
@@ -123,7 +126,7 @@ Saídas geradas:
 Validação completa com lock de processo (evita rodadas simultâneas) e log dedicado em `logs/`.
 
 ```bash
-./iptv full-validation [--workers N] [--timeout N] [--input <path>] [--progress-every N] [--preset fast|moderate|thorough|overnight]
+./iptv full-validation [--workers N] [--timeout N] [--input <path>] [--progress-every N] [--preset fast|turbo|max|moderate|thorough|overnight] [--lock-dir <path>]
 ```
 
 | Flag | Padrão | Descrição |
@@ -133,12 +136,15 @@ Validação completa com lock de processo (evita rodadas simultâneas) e log ded
 | `--input` | `playlists/current/normalized.m3u` | Playlist de entrada |
 | `--progress-every` | `50` | Frequência de log |
 | `--preset` | — | Aplica preset de workers/timeout e sobrescreve `--workers`/`--timeout` |
+| `--lock-dir` | `/tmp/iptv-full-validation.lock` | Diretório de lock para evitar concorrência entre rodadas |
 
 Sequência interna: validate → profiles → dashboard → archive.
 Log gravado em `logs/full-validation-YYYYMMDD-HHMMSS.log`.
 
 ```bash
 ./iptv full-validation --workers 12 --timeout 15
+./iptv full-validation --preset max
+./iptv full-validation --preset max --lock-dir /tmp/iptv-full-validation-test.lock
 ```
 
 ---
@@ -243,7 +249,7 @@ Copia as saídas atuais para `playlists/archive/<data>/`.
 ./iptv cache-purge    # remove entradas expiradas do cache SQLite
 ```
 
-O cache fica em `data/validation_cache.db`. TTL configurável via `IPTV_CACHE_TTL` (padrão: `86400` segundos = 24h).
+O cache fica em `data/validation_cache.db`. TTL configurável via `IPTV_CACHE_TTL` (padrão: `604800` segundos = 7 dias).
 
 ---
 

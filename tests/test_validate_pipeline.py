@@ -279,3 +279,38 @@ class TestValidateRobustness:
             report = validate_playlist(None, timeout=5, workers=1, use_cache=False)
 
         assert report["total_checked"] == 1
+
+
+class TestValidateSpeedFeatures:
+    def test_host_prefilter_skips_dead_high_volume_host(self, project_env):
+        current = project_env["current"]
+        dead_urls = [f"http://dead.big.provider.net/ch{i}.m3u8" for i in range(10)]
+        good_urls = [f"http://live.good.provider.net/ch{i}.m3u8" for i in range(2)]
+        _write_input(current, dead_urls + good_urls)
+        calls: list[str] = []
+
+        def selective_validate(url, timeout, user_agent, *, auth=None, limiter=None):
+            calls.append(url)
+            if "dead.big.provider.net" in url:
+                return False, "http=404"
+            return True, "http=200"
+
+        with (
+            patch.object(iptv_pipeline, "DEFAULT_HOST_PREFILTER", True),
+            patch.object(iptv_pipeline, "DEFAULT_HOST_PREFILTER_MIN_URLS", 5),
+            patch.object(iptv_pipeline, "DEFAULT_HOST_PREFILTER_SAMPLE", 3),
+            patch.object(iptv_pipeline, "DEFAULT_HOST_PREFILTER_MIN_SUCCESS_PCT", 1.0),
+            patch.object(iptv_pipeline, "DEFAULT_HOST_PREFILTER_TIMEOUT", 2),
+            patch.object(iptv_pipeline, "validate_stream", side_effect=selective_validate),
+        ):
+            report = validate_playlist(
+                current / "normalized.m3u",
+                timeout=5,
+                workers=2,
+                use_cache=False,
+            )
+
+        assert report["host_prefilter_skipped"] == len(dead_urls)
+        assert report["valid"] == len(good_urls)
+        assert report["invalid"] == len(dead_urls)
+        assert len(calls) == 3 + len(good_urls)

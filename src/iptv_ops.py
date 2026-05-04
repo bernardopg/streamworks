@@ -824,6 +824,7 @@ def run_full_validation(
     input_file: Path,
     progress_every: int,
     preset: str | None = None,
+    lock_dir: Path | None = None,
 ) -> dict[str, object]:
     if preset:
         pr = VALIDATION_PRESETS[preset]
@@ -833,7 +834,9 @@ def run_full_validation(
     log_dir.mkdir(parents=True, exist_ok=True)
     run_id = time.strftime("%Y%m%d-%H%M%S")
     log_file = log_dir / f"full-validation-{run_id}.log"
-    lock_dir = Path("/tmp/iptv-full-validation.lock")
+    lock_dir = lock_dir or Path(
+        os.environ.get("IPTV_FULL_VALIDATION_LOCK_DIR", "/tmp/iptv-full-validation.lock")
+    )
 
     if not input_file.exists():
         raise FileNotFoundError(f"Playlist de entrada nao encontrada: {input_file}")
@@ -999,6 +1002,11 @@ def _cmd_report_html(args: argparse.Namespace) -> dict[str, str]:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="IPTV workspace helpers")
     sub = parser.add_subparsers(dest="cmd", required=True)
+    preset_names = "|".join(VALIDATION_PRESETS)
+    preset_help = (
+        f"aplica preset de workers/timeout ({preset_names}); "
+        "sobrescreve --workers e --timeout se especificado"
+    )
 
     p = sub.add_parser("play", help="abre uma URL em mpv, vlc ou ffplay")
     p.add_argument("url")
@@ -1113,8 +1121,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--no-cache", action="store_true", help="ignora e descarta o cache de validacao")
     p.add_argument(
         "--preset", choices=list(VALIDATION_PRESETS), default=None,
-        help="aplica preset de workers/timeout (fast|moderate|thorough|overnight); "
-             "sobrescreve --workers e --timeout se especificado",
+        help=preset_help,
     )
     def _run_validate_ops(args: "argparse.Namespace") -> object:
         workers, timeout = args.workers, args.timeout
@@ -1150,9 +1157,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--input", default=str(ROOT / "playlists" / "current" / "normalized.m3u"))
     p.add_argument("--progress-every", type=int, default=50)
     p.add_argument(
+        "--lock-dir",
+        default="",
+        help="diretorio do lock de execucao (padrao: /tmp/iptv-full-validation.lock)",
+    )
+    p.add_argument(
         "--preset", choices=list(VALIDATION_PRESETS), default=None,
-        help="aplica preset de workers/timeout (fast|moderate|thorough|overnight); "
-             "sobrescreve --workers e --timeout se especificado",
+        help=preset_help,
     )
     def _run_full_validation_cmd(args: "argparse.Namespace") -> object:
         return run_full_validation(
@@ -1161,6 +1172,7 @@ def build_parser() -> argparse.ArgumentParser:
             input_file=Path(args.input).expanduser(),
             progress_every=args.progress_every,
             preset=args.preset or None,
+            lock_dir=Path(args.lock_dir).expanduser() if args.lock_dir else None,
         )
     p.set_defaults(func=_run_full_validation_cmd)
 

@@ -104,7 +104,7 @@ playlists/current/master.m3u ─→ normalize_playlist() ─→ playlists/curren
   BLOCK_PATTERNS (hardcoded)
 
 playlists/current/normalized.m3u ─→ validate_playlist()
-  data/validation_cache.db (cache SQLite TTL 24h)
+  data/validation_cache.db (cache SQLite TTL 7 dias)
   HostRateLimiter (concorrência por host)
   ─→ playlists/current/functional.m3u
   ─→ data/reports/<data>/validation.json

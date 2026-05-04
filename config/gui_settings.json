@@ -1,20 +1,20 @@
 {
   "update": {
     "workers": 64,
-    "timeout": 20,
-    "progress_every": 25,
+    "timeout": 90,
+    "progress_every": 100,
     "limit": 0
   },
   "validate": {
     "workers": 64,
-    "timeout": 10,
-    "progress_every": 50,
+    "timeout": 18,
+    "progress_every": 100,
     "limit": 0
   },
   "full_validation": {
     "workers": 64,
-    "timeout": 10,
-    "progress_every": 25,
+    "timeout": 18,
+    "progress_every": 100,
     "input": "/home/bitter/iptv/playlists/current/normalized.m3u"
   },
   "control_room": {

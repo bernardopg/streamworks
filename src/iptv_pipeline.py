@@ -61,13 +61,24 @@ def _build_urllib_opener() -> OpenerDirector | None:
         handler = ProxyHandler(proxies)
         return build_opener(handler)
     return None  # usa o opener global padrão (que já lê env vars)
+
+
+def _env_flag(name: str, default: bool) -> bool:
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    return raw.strip().lower() not in {"0", "false", "no", "off"}
+
+
 DEFAULT_TIMEOUT = int(os.environ.get("IPTV_TIMEOUT", "20"))
 DEFAULT_WORKERS = int(os.environ.get("IPTV_WORKERS", "32"))
 DEFAULT_VALIDATION_LIMIT = int(os.environ.get("VALIDATION_LIMIT", "0"))
 
-# Presets de validação nomeados: --preset fast|moderate|thorough|overnight
+# Presets de validação nomeados
 VALIDATION_PRESETS: dict[str, dict[str, int]] = {
     "fast":     {"workers": 64, "timeout": 5},
+    "turbo":    {"workers": 96, "timeout": 4},
+    "max":      {"workers": 128, "timeout": 4},
     "moderate": {"workers": 32, "timeout": 15},
     "thorough": {"workers": 16, "timeout": 30},
     "overnight": {"workers": 8,  "timeout": 60},
@@ -79,11 +90,22 @@ DEFAULT_FETCH_LIMIT = int(os.environ.get("IPTV_FETCH_LIMIT", "0"))
 
 # Feature: validation cache (IPTV_CACHE_TTL=0 desativa)
 VALIDATION_CACHE_PATH = DATA_DIR / "validation_cache.db"
-DEFAULT_CACHE_TTL = int(os.environ.get("IPTV_CACHE_TTL", "86400"))
+DEFAULT_CACHE_TTL = int(os.environ.get("IPTV_CACHE_TTL", "604800"))
 
 # Feature: per-host rate limiting
-DEFAULT_HOST_CONCURRENCY = int(os.environ.get("IPTV_HOST_CONCURRENCY", "4"))
+DEFAULT_HOST_CONCURRENCY = int(os.environ.get("IPTV_HOST_CONCURRENCY", "48"))
 DEFAULT_HOST_DELAY_MS = int(os.environ.get("IPTV_HOST_DELAY_MS", "0"))
+
+# Feature: preflight rápido antes da validação pesada
+DEFAULT_HTTP_PREFLIGHT = _env_flag("IPTV_HTTP_PREFLIGHT", True)
+DEFAULT_HTTP_PREFLIGHT_TIMEOUT = int(os.environ.get("IPTV_HTTP_PREFLIGHT_TIMEOUT", "4"))
+DEFAULT_HOST_PREFILTER = _env_flag("IPTV_HOST_PREFILTER", True)
+DEFAULT_HOST_PREFILTER_MIN_URLS = int(os.environ.get("IPTV_HOST_PREFILTER_MIN_URLS", "5000"))
+DEFAULT_HOST_PREFILTER_SAMPLE = int(os.environ.get("IPTV_HOST_PREFILTER_SAMPLE", "25"))
+DEFAULT_HOST_PREFILTER_MIN_SUCCESS_PCT = float(
+    os.environ.get("IPTV_HOST_PREFILTER_MIN_SUCCESS_PCT", "2")
+)
+DEFAULT_HOST_PREFILTER_TIMEOUT = int(os.environ.get("IPTV_HOST_PREFILTER_TIMEOUT", "5"))
 
 URL_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*://")
 DISCOVERY_RE = re.compile(
@@ -1528,12 +1550,51 @@ def validate_stream(
     auth: str | None = None,
     limiter: HostRateLimiter | None = None,
 ) -> tuple[bool, str]:
-    """Testa um stream via ffmpeg → curl → HTTP HEAD; retorna `(ok, detalhe_falha)`."""
+    """Testa um stream com preflight HTTP rápido e validação ativa; retorna `(ok, detalhe_falha)`."""
     clean_url, url_auth = extract_auth(url)
     effective_auth = auth or url_auth
+    parsed = urlparse(clean_url)
+    scheme = parsed.scheme.lower()
 
     ctx = limiter.borrow(clean_url) if limiter else contextlib.nullcontext()
     with ctx:
+        curl = shutil.which("curl")
+        preflight_code: str | None = None
+        if (
+            curl
+            and DEFAULT_HTTP_PREFLIGHT
+            and scheme in {"http", "https"}
+        ):
+            preflight_timeout = max(1, min(timeout, DEFAULT_HTTP_PREFLIGHT_TIMEOUT))
+            pre_cmd = [
+                curl,
+                "-L",
+                "-sS",
+                "--max-time",
+                str(preflight_timeout),
+                "--connect-timeout",
+                str(min(3, preflight_timeout)),
+                "-A",
+                user_agent,
+            ]
+            if effective_auth:
+                pre_cmd += ["-H", f"Authorization: {effective_auth}"]
+            pre_cmd += ["-o", "/dev/null", "-w", "%{http_code}", clean_url]
+            try:
+                pre = subprocess.run(
+                    pre_cmd,
+                    capture_output=True,
+                    text=True,
+                    timeout=preflight_timeout + 2,
+                )
+                preflight_code = (pre.stdout or "").strip()
+                if not (
+                    preflight_code.startswith("2") or preflight_code.startswith("3")
+                ):
+                    return False, f"preflight_http={preflight_code or '000'}"
+            except subprocess.TimeoutExpired:
+                return False, "preflight_timeout"
+
         ffmpeg = shutil.which("ffmpeg")
         if ffmpeg:
             # ffmpeg não suporta Authorization header diretamente; usa -headers
@@ -1567,8 +1628,9 @@ def validate_stream(
             except subprocess.TimeoutExpired:
                 return False, "timeout"
 
-        curl = shutil.which("curl")
         if curl:
+            if preflight_code is not None:
+                return True, f"http={preflight_code}"
             cmd = [
                 curl,
                 "-L",
@@ -1747,8 +1809,78 @@ def validate_playlist(
         f"validate: cache_hits={cache_hits}/{total_entries} pendentes_para_teste={len(to_test)}"
     )
 
+    host_prefilter_skipped = 0
+    host_prefilter_hosts: list[dict[str, Any]] = []
+    if to_test and DEFAULT_HOST_PREFILTER:
+        by_host: dict[str, list[Entry]] = {}
+        for entry in to_test:
+            host = urlparse(entry.url).hostname
+            if not host:
+                continue
+            by_host.setdefault(host, []).append(entry)
+
+        blocked_hosts: dict[str, float] = {}
+        probe_timeout = max(1, min(timeout, DEFAULT_HOST_PREFILTER_TIMEOUT))
+        sample_size_default = max(1, DEFAULT_HOST_PREFILTER_SAMPLE)
+        for host, host_entries in sorted(
+            by_host.items(), key=lambda item: len(item[1]), reverse=True
+        ):
+            if len(host_entries) < DEFAULT_HOST_PREFILTER_MIN_URLS:
+                continue
+            sample_size = min(sample_size_default, len(host_entries))
+            sample_ok = 0
+            for sample_entry in host_entries[:sample_size]:
+                ok, _ = validate_stream(
+                    sample_entry.url,
+                    probe_timeout,
+                    USER_AGENT,
+                    limiter=limiter,
+                )
+                if ok:
+                    sample_ok += 1
+            success_pct = (sample_ok / sample_size) * 100
+            host_prefilter_hosts.append(
+                {
+                    "host": host,
+                    "sample_size": sample_size,
+                    "sample_success": sample_ok,
+                    "sample_success_pct": round(success_pct, 2),
+                    "entries": len(host_entries),
+                }
+            )
+            if success_pct < DEFAULT_HOST_PREFILTER_MIN_SUCCESS_PCT:
+                blocked_hosts[host] = success_pct
+                feedback(
+                    f"validate: host-prefilter host={host} "
+                    f"sample_success={success_pct:.2f}% "
+                    f"(sample={sample_size} total={len(host_entries)}) -> pulando host",
+                    level="warn",
+                )
+
+        if blocked_hosts:
+            remaining: list[Entry] = []
+            for entry in to_test:
+                host = urlparse(entry.url).hostname or ""
+                if host in blocked_hosts:
+                    host_prefilter_skipped += 1
+                    results.append(
+                        (
+                            entry,
+                            False,
+                            f"[host-prefilter] host={host} sample_success={blocked_hosts[host]:.2f}%",
+                        )
+                    )
+                else:
+                    remaining.append(entry)
+            to_test = remaining
+            feedback(
+                f"validate: host-prefilter removeu {host_prefilter_skipped} URLs "
+                f"de {len(blocked_hosts)} host(s) com baixa saude",
+                level="warn",
+            )
+
     valid_seen = sum(1 for _, ok, _ in results if ok)
-    checked_so_far = cache_hits
+    checked_so_far = len(results)
 
     active_tests = len(to_test)
     active_done = 0
@@ -1905,6 +2037,14 @@ def validate_playlist(
         "cache_ttl": DEFAULT_CACHE_TTL,
         "timeout": timeout,
         "workers": workers,
+        "http_preflight_enabled": DEFAULT_HTTP_PREFLIGHT,
+        "http_preflight_timeout": DEFAULT_HTTP_PREFLIGHT_TIMEOUT,
+        "host_prefilter_enabled": DEFAULT_HOST_PREFILTER,
+        "host_prefilter_min_urls": DEFAULT_HOST_PREFILTER_MIN_URLS,
+        "host_prefilter_sample": DEFAULT_HOST_PREFILTER_SAMPLE,
+        "host_prefilter_min_success_pct": DEFAULT_HOST_PREFILTER_MIN_SUCCESS_PCT,
+        "host_prefilter_skipped": host_prefilter_skipped,
+        "host_prefilter_hosts": host_prefilter_hosts,
         "source_ranking": ranking_rows,
         "invalid_samples": [e.url for e in invalid[:50]],
         "top_failures": [
@@ -2491,6 +2631,11 @@ def parse_cli_playlist(input_file: Path) -> None:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="IPTV workspace pipeline")
     sub = parser.add_subparsers(dest="cmd", required=True)
+    preset_names = "|".join(VALIDATION_PRESETS)
+    preset_help = (
+        f"aplica preset de workers/timeout ({preset_names}); "
+        "sobrescreve --workers e --timeout se especificado"
+    )
 
     p = sub.add_parser("discover", help="descobre novas fontes M3U a partir dos seeds")
     p.add_argument("--max-links", type=int, default=500)
@@ -2537,8 +2682,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--no-cache", action="store_true", help="ignora e descarta o cache de validacao")
     p.add_argument(
         "--preset", choices=list(VALIDATION_PRESETS), default=None,
-        help="aplica preset de workers/timeout (fast|moderate|thorough|overnight); "
-             "sobrescreve --workers e --timeout se especificado",
+        help=preset_help,
     )
     def _run_validate(args: "argparse.Namespace") -> object:
         workers, timeout = args.workers, args.timeout

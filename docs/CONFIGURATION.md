@@ -245,12 +245,13 @@ Todas sobrescrevem os padrões do código sem alterar arquivos de config.
 | `IPTV_TIMEOUT` | `20` | Timeout por stream durante validação (segundos) |
 | `IPTV_WORKERS` | `32` | Threads de validação paralela |
 | `VALIDATION_LIMIT` | `0` | Validar só N streams (0 = todos) |
+| `IPTV_FULL_VALIDATION_LOCK_DIR` | `/tmp/iptv-full-validation.lock` | Diretório de lock usado pelo comando `full-validation` |
 
 ### Cache de validação
 
 | Variável | Padrão | Descrição |
 |----------|--------|-----------|
-| `IPTV_CACHE_TTL` | `86400` | Validade do cache em segundos (24h). `0` desativa o cache |
+| `IPTV_CACHE_TTL` | `604800` | Validade do cache em segundos (7 dias). `0` desativa o cache |
 
 O cache fica em `data/validation_cache.db` (SQLite, WAL mode, thread-safe).
 
@@ -258,8 +259,20 @@ O cache fica em `data/validation_cache.db` (SQLite, WAL mode, thread-safe).
 
 | Variável | Padrão | Descrição |
 |----------|--------|-----------|
-| `IPTV_HOST_CONCURRENCY` | `4` | Máximo de conexões simultâneas por hostname |
+| `IPTV_HOST_CONCURRENCY` | `48` | Máximo de conexões simultâneas por hostname |
 | `IPTV_HOST_DELAY_MS` | `0` | Delay mínimo entre requests ao mesmo host (ms) |
+
+### Preflight e host-prefilter (aceleração)
+
+| Variável | Padrão | Descrição |
+|----------|--------|-----------|
+| `IPTV_HTTP_PREFLIGHT` | `1` | Faz um probe HTTP rápido antes da validação pesada (`ffmpeg`) |
+| `IPTV_HTTP_PREFLIGHT_TIMEOUT` | `4` | Timeout do probe HTTP rápido (segundos) |
+| `IPTV_HOST_PREFILTER` | `1` | Amostra hosts de alto volume e pula os claramente “mortos” |
+| `IPTV_HOST_PREFILTER_MIN_URLS` | `5000` | Só aplica host-prefilter acima desse volume por host |
+| `IPTV_HOST_PREFILTER_SAMPLE` | `25` | Quantidade de URLs usadas na amostra por host |
+| `IPTV_HOST_PREFILTER_MIN_SUCCESS_PCT` | `2` | Se a amostra ficar abaixo desse % de sucesso, host é pulado |
+| `IPTV_HOST_PREFILTER_TIMEOUT` | `5` | Timeout por URL durante a amostragem do host-prefilter |
 
 ### Autenticação Bearer
 
@@ -295,6 +308,8 @@ IPTV_HOST_CONCURRENCY=2 IPTV_HOST_DELAY_MS=500 ./iptv validate --timeout 30 --wo
 
 ```bash
 ./iptv validate --preset fast
+./iptv validate --preset turbo
+./iptv validate --preset max
 ./iptv full-validation --preset overnight
 ```
 

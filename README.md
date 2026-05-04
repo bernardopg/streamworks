@@ -12,7 +12,7 @@ seeds/fontes → fetch → merge → normalize → validate → profiles → das
 2. Baixar fontes declaradas em `config/`
 3. Consolidar tudo em uma biblioteca mestre
 4. Normalizar e filtrar entradas inválidas
-5. Validar streams (cache de 24h — runs subsequentes 50-70% mais rápidos)
+5. Validar streams (cache de 7 dias — runs subsequentes 50-70% mais rápidos)
 6. Gerar perfis temáticos prontos para consumo
 7. Publicar dashboard local e arquivar resultado diário
 
@@ -90,9 +90,10 @@ logs/            → logs de validação completa e cron
 | Feature | Como usar |
 |---------|-----------|
 | **Auth Basic/Bearer** | `http://user:senha@host/lista.m3u` no sources.txt, ou `IPTV_BEARER_HOST=token` |
-| **Cache de validação** | Ativo por padrão (TTL 24h). `./iptv validate --no-cache` para forçar re-teste |
-| **Rate limiting por host** | Padrão 4 conexões/host. Ajuste via `IPTV_HOST_CONCURRENCY` |
-| **Presets de validação** | `./iptv validate --preset fast|moderate|thorough|overnight` |
+| **Cache de validação** | Ativo por padrão (TTL 7 dias). `./iptv validate --no-cache` para forçar re-teste |
+| **Rate limiting por host** | Padrão 48 conexões/host. Ajuste via `IPTV_HOST_CONCURRENCY` |
+| **Preflight + Host Prefilter** | Probe rápido por URL e amostragem por host para pular provedores claramente offline |
+| **Presets de validação** | `./iptv validate --preset fast|turbo|max|moderate|thorough|overnight` |
 | **Relatórios HTML e comparação** | `./iptv report-html --open` e `./iptv compare --date-a ... --date-b ...` |
 
 ## Documentação
