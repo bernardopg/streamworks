@@ -85,6 +85,9 @@ _CATEGORY_MAP: dict[str, str] = {
     "worldwide-ramys": "internacional",
     # Global por tema
     "news-and-docs": "noticias",
+    # Canais abertos e prontos para Kodi
+    "kodi-ready": "oficiais",
+    "brasil-abertos": "oficiais",
 }
 
 _CATEGORY_LABELS: dict[str, str] = {
@@ -202,12 +205,15 @@ def _profile_matches_channel(channel: dict, profile: dict) -> bool:
 class ChannelStore:
     """Thread-safe in-memory channel catalog backed by functional.m3u / normalized.m3u."""
 
+    _PROFILES_DIR = ROOT / "playlists" / "current" / "profiles"
+
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._channels: list[dict] = []
         self._by_category: dict[str, list[dict]] = {}
         self._categories: list[dict] = []
         self._mtime: float = 0.0
+        self._profiles_mtime: float = 0.0
         self._path: Path | None = None
 
     def _playlist_path(self) -> Path:
@@ -215,6 +221,18 @@ class ChannelStore:
         if functional.exists():
             return functional
         return CURRENT_DIR / "normalized.m3u"
+
+    def _get_profiles_mtime(self) -> float:
+        """Retorna o mtime mais recente entre os arquivos de perfil gerados."""
+        try:
+            mtimes = [
+                p.stat().st_mtime
+                for p in self._PROFILES_DIR.glob("*.m3u")
+                if p.is_file()
+            ]
+            return max(mtimes) if mtimes else 0.0
+        except OSError:
+            return 0.0
 
     def _load_profiles(self) -> list[dict]:
         try:
@@ -225,16 +243,18 @@ class ChannelStore:
 
     def refresh(self) -> None:
         path = self._playlist_path()
+        profiles_mtime = self._get_profiles_mtime()
         try:
             mtime = path.stat().st_mtime if path.exists() else 0.0
         except OSError:
             mtime = 0.0
 
         with self._lock:
-            if self._path == path and self._mtime == mtime:
+            if self._path == path and self._mtime == mtime and self._profiles_mtime == profiles_mtime:
                 return
             self._path = path
             self._mtime = mtime
+            self._profiles_mtime = profiles_mtime
 
             if not path.exists():
                 self._channels = []
@@ -317,6 +337,25 @@ class ChannelStore:
                         by_category[cat].append(ch)
                         seen_ids_per_cat[cat].add(ch["id"])
                         seen_titles_per_cat[cat].add(title_key)
+
+            # Catch-all: garante que todo canal validado aparece em pelo menos "todos"
+            categorized_ids: set[str] = {
+                ch["id"] for cat_chs in by_category.values() for ch in cat_chs
+            }
+            uncategorized = [ch for ch in channels if ch["id"] not in categorized_ids]
+            if uncategorized:
+                if "todos" not in by_category:
+                    by_category["todos"] = []
+                    seen_ids_per_cat["todos"] = set()
+                    seen_titles_per_cat["todos"] = set()
+                for ch in uncategorized:
+                    if ch["id"] in seen_ids_per_cat["todos"]:
+                        continue
+                    title_key = ch["title"].lower()
+                    if title_key not in seen_titles_per_cat["todos"]:
+                        by_category["todos"].append(ch)
+                        seen_ids_per_cat["todos"].add(ch["id"])
+                        seen_titles_per_cat["todos"].add(title_key)
 
             # Build featured "destaque" — prefer channels with logos
             featured: list[dict] = []

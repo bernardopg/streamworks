@@ -2689,7 +2689,7 @@ def render_dashboard(stats: dict | None = None) -> Path:
         "profiles": enriched_profiles,
         "ranking": ranking[:30],
         "fetch": fetch_rows[:50],
-        "entries": entries_to_cards(entries, limit=30000),
+        "entries": entries_to_cards(entries, limit=len(entries)),
     }
     payload_json = json.dumps(payload, ensure_ascii=False)
     payload_b64 = base64.b64encode(payload_json.encode("utf-8")).decode("ascii")
