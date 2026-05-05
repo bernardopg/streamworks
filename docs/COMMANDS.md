@@ -17,6 +17,7 @@ python3 src/iptv_pipeline.py ← camada de baixo nível
 ```
 fetch → merge → normalize → profiles → dashboard
 ```
+
 ```bash
 ./iptv update
 ```
@@ -26,6 +27,7 @@ fetch → merge → normalize → profiles → dashboard
 ```
 [normalized.m3u] → validate (cache + rate limit) → functional.m3u + ranking.csv
 ```
+
 ```bash
 ./iptv validate
 ```
@@ -35,6 +37,7 @@ fetch → merge → normalize → profiles → dashboard
 ```
 discover → fetch → merge → normalize → validate → profiles → dashboard → archive
 ```
+
 ```bash
 ./iptv daily
 ```
@@ -63,12 +66,12 @@ Atualiza a biblioteca sem validar. Fluxo: fetch → merge → normalize → prof
 ./iptv update [--workers N] [--timeout N] [--progress-every N] [--limit N]
 ```
 
-| Flag | Padrão | Descrição |
-|------|--------|-----------|
-| `--workers` | `32` | Threads de download paralelo |
-| `--timeout` | `45` | Timeout HTTP em segundos |
-| `--progress-every` | `25` | Log a cada N fontes |
-| `--limit` | `0` | Processar só N fontes (0 = todas) |
+| Flag               | Padrão | Descrição                         |
+| ------------------ | ------ | --------------------------------- |
+| `--workers`        | `32`   | Threads de download paralelo      |
+| `--timeout`        | `45`   | Timeout HTTP em segundos          |
+| `--progress-every` | `25`   | Log a cada N fontes               |
+| `--limit`          | `0`    | Processar só N fontes (0 = todas) |
 
 ```bash
 ./iptv update --workers 24 --timeout 60 --limit 200
@@ -85,28 +88,29 @@ preflight HTTP rápido e host-prefilter para reduzir tempo em hosts massivamente
 ./iptv validate [--input <path>] [--timeout N] [--workers N] [--limit N] [--progress-every N] [--no-cache] [--preset fast|turbo|max|moderate|thorough|overnight]
 ```
 
-| Flag | Padrão | Descrição |
-|------|--------|-----------|
-| `--input` | `playlists/current/normalized.m3u` | Playlist de entrada |
-| `--timeout` | `15` | Timeout por stream (segundos) |
-| `--workers` | `32` | Threads de validação paralela |
-| `--limit` | `0` | Validar só N streams (0 = todos) |
-| `--progress-every` | `50` | Log a cada N streams |
-| `--no-cache` | `false` | Ignora e descarta o cache de validação |
-| `--preset` | — | Aplica preset de workers/timeout e sobrescreve `--workers`/`--timeout` |
+| Flag               | Padrão                             | Descrição                                                              |
+| ------------------ | ---------------------------------- | ---------------------------------------------------------------------- |
+| `--input`          | `playlists/current/normalized.m3u` | Playlist de entrada                                                    |
+| `--timeout`        | `15`                               | Timeout por stream (segundos)                                          |
+| `--workers`        | `32`                               | Threads de validação paralela                                          |
+| `--limit`          | `0`                                | Validar só N streams (0 = todos)                                       |
+| `--progress-every` | `50`                               | Log a cada N streams                                                   |
+| `--no-cache`       | `false`                            | Ignora e descarta o cache de validação                                 |
+| `--preset`         | —                                  | Aplica preset de workers/timeout e sobrescreve `--workers`/`--timeout` |
 
 Presets de validação:
 
-| Preset | Workers | Timeout | Uso |
-|--------|---------|---------|-----|
-| `fast` | `64` | `5s` | Amostra rápida em rede boa |
-| `turbo` | `96` | `4s` | Melhor custo/benefício para listas muito grandes |
-| `max` | `128` | `4s` | Máxima velocidade para hardware e rede fortes |
-| `moderate` | `32` | `15s` | Padrão equilibrado |
-| `thorough` | `16` | `30s` | Mais tolerante com streams lentos |
-| `overnight` | `8` | `60s` | Rodadas longas e conservadoras |
+| Preset      | Workers | Timeout | Uso                                              |
+| ----------- | ------- | ------- | ------------------------------------------------ |
+| `fast`      | `64`    | `5s`    | Amostra rápida em rede boa                       |
+| `turbo`     | `96`    | `4s`    | Melhor custo/benefício para listas muito grandes |
+| `max`       | `128`   | `4s`    | Máxima velocidade para hardware e rede fortes    |
+| `moderate`  | `32`    | `15s`   | Padrão equilibrado                               |
+| `thorough`  | `16`    | `30s`   | Mais tolerante com streams lentos                |
+| `overnight` | `8`     | `60s`   | Rodadas longas e conservadoras                   |
 
 Saídas geradas:
+
 - `playlists/current/functional.m3u` — streams aprovados, ranqueados por fonte
 - `data/reports/<data>/validation.json` — resultados detalhados (inclui `cache_hits`)
 - `data/reports/<data>/ranking.csv` — ranking de fontes por taxa de sucesso
@@ -126,20 +130,24 @@ Saídas geradas:
 Validação completa com lock de processo (evita rodadas simultâneas) e log dedicado em `logs/`.
 
 ```bash
-./iptv full-validation [--workers N] [--timeout N] [--input <path>] [--progress-every N] [--preset fast|turbo|max|moderate|thorough|overnight] [--lock-dir <path>]
+./iptv full-validation [--workers N] [--timeout N] [--input <path>] [--progress-every N] [--preset fast|turbo|max|moderate|thorough|overnight] [--lock-dir <path>] [--pre-normalize|--no-pre-normalize]
 ```
 
-| Flag | Padrão | Descrição |
-|------|--------|-----------|
-| `--workers` | `16` | Threads de validação |
-| `--timeout` | `15` | Timeout por stream |
-| `--input` | `playlists/current/normalized.m3u` | Playlist de entrada |
-| `--progress-every` | `50` | Frequência de log |
-| `--preset` | — | Aplica preset de workers/timeout e sobrescreve `--workers`/`--timeout` |
-| `--lock-dir` | `/tmp/iptv-full-validation.lock` | Diretório de lock para evitar concorrência entre rodadas |
+| Flag                 | Padrão                             | Descrição                                                              |
+| -------------------- | ---------------------------------- | ---------------------------------------------------------------------- |
+| `--workers`          | `16`                               | Threads de validação                                                   |
+| `--timeout`          | `15`                               | Timeout por stream                                                     |
+| `--input`            | `playlists/current/normalized.m3u` | Playlist de entrada                                                    |
+| `--progress-every`   | `50`                               | Frequência de log                                                      |
+| `--preset`           | —                                  | Aplica preset de workers/timeout e sobrescreve `--workers`/`--timeout` |
+| `--lock-dir`         | `/tmp/iptv-full-validation.lock`   | Diretório de lock para evitar concorrência entre rodadas               |
+| `--pre-normalize`    | ligado                             | Executa `merge` + `normalize` antes de `validate`                      |
+| `--no-pre-normalize` | desligado                          | Usa diretamente o `--input` sem atualizar a normalização               |
 
-Sequência interna: validate → profiles → dashboard → archive.
+Sequência interna (padrão): merge → normalize → validate → profiles → dashboard → archive.
 Log gravado em `logs/full-validation-YYYYMMDD-HHMMSS.log`.
+
+Quando `--pre-normalize` está ligado e não existe `data/raw/<hoje>`, o comando usa automaticamente o snapshot `data/raw/` mais recente que tenha arquivos `.m3u`.
 
 ```bash
 ./iptv full-validation --workers 12 --timeout 15
@@ -167,12 +175,12 @@ Baixa apenas as fontes (diretas + descobertas). Saída em `data/raw/<data>/`.
 ./iptv fetch [--workers N] [--timeout N] [--progress-every N] [--limit N]
 ```
 
-| Flag | Padrão | Descrição |
-|------|--------|-----------|
-| `--workers` | `32` | Threads de download |
-| `--timeout` | `45` | Timeout por fonte |
-| `--progress-every` | `25` | Log a cada N fontes |
-| `--limit` | `0` | Baixar só N fontes |
+| Flag               | Padrão | Descrição           |
+| ------------------ | ------ | ------------------- |
+| `--workers`        | `32`   | Threads de download |
+| `--timeout`        | `45`   | Timeout por fonte   |
+| `--progress-every` | `25`   | Log a cada N fontes |
+| `--limit`          | `0`    | Baixar só N fontes  |
 
 ---
 
@@ -251,6 +259,11 @@ Copia as saídas atuais para `playlists/archive/<data>/`.
 
 O cache fica em `data/validation_cache.db`. TTL configurável via `IPTV_CACHE_TTL` (padrão: `604800` segundos = 7 dias).
 
+Opcionalmente, use TTL separado por resultado:
+
+- `IPTV_CACHE_TTL_VALID` (sucessos)
+- `IPTV_CACHE_TTL_INVALID` (falhas)
+
 ---
 
 ## Relatórios de validação
@@ -263,10 +276,10 @@ Gera ou abre o relatório visual de uma validação existente em `data/reports/<
 ./iptv report-html [--date YYYY-MM-DD] [--open]
 ```
 
-| Flag | Padrão | Descrição |
-|------|--------|-----------|
-| `--date` | hoje | Data do relatório a regenerar/abrir |
-| `--open` | `false` | Abre o relatório no navegador |
+| Flag     | Padrão  | Descrição                           |
+| -------- | ------- | ----------------------------------- |
+| `--date` | hoje    | Data do relatório a regenerar/abrir |
+| `--open` | `false` | Abre o relatório no navegador       |
 
 ### `compare`
 
@@ -290,11 +303,11 @@ Sobe o servidor HTTP local do control room em `http://127.0.0.1:8472/`.
 ./iptv control-room [--host HOST] [--port N] [--no-open]
 ```
 
-| Flag | Padrão | Descrição |
-|------|--------|-----------|
-| `--host` | `127.0.0.1` | Interface de escuta |
-| `--port` | `8472` | Porta TCP |
-| `--no-open` | `false` | Não abre o browser |
+| Flag        | Padrão      | Descrição           |
+| ----------- | ----------- | ------------------- |
+| `--host`    | `127.0.0.1` | Interface de escuta |
+| `--port`    | `8472`      | Porta TCP           |
+| `--no-open` | `false`     | Não abre o browser  |
 
 ---
 
@@ -328,13 +341,13 @@ Abre uma URL diretamente em um player externo.
 
 ## Integração com Kodi
 
-| Comando | Descrição |
-|---------|-----------|
-| `./iptv kodi-status` | Diagnóstico do Kodi e add-ons |
-| `./iptv kodi-addon` | Regravar config M3U/EPG do pvr.iptvsimple |
-| `./iptv kodi-install-addon` | Instalar pvr.iptvsimple compilado no perfil local |
-| `./iptv kodi-install-inputstreams` | Instalar inputstream.* compilados |
-| `./iptv kodi-setup` | Configurar e abrir o Kodi |
+| Comando                            | Descrição                                         |
+| ---------------------------------- | ------------------------------------------------- |
+| `./iptv kodi-status`               | Diagnóstico do Kodi e add-ons                     |
+| `./iptv kodi-addon`                | Regravar config M3U/EPG do pvr.iptvsimple         |
+| `./iptv kodi-install-addon`        | Instalar pvr.iptvsimple compilado no perfil local |
+| `./iptv kodi-install-inputstreams` | Instalar inputstream.\* compilados                |
+| `./iptv kodi-setup`                | Configurar e abrir o Kodi                         |
 
 Ver [KODI.md](KODI.md) para detalhes de compilação e recuperação.
 
@@ -350,11 +363,11 @@ Ver [KODI.md](KODI.md) para detalhes de compilação e recuperação.
 ./iptv remove-systemd-user
 ```
 
-| Flag | Padrão | Descrição |
-|------|--------|-----------|
+| Flag         | Padrão              | Descrição                  |
+| ------------ | ------------------- | -------------------------- |
 | `--calendar` | `*-*-* 05,17:00:00` | Expressão systemd calendar |
-| `--command` | `daily` | Comando a executar |
-| `--dry-run` | `false` | Mostra o que seria gravado |
+| `--command`  | `daily`             | Comando a executar         |
+| `--dry-run`  | `false`             | Mostra o que seria gravado |
 
 ```bash
 ./iptv install-systemd-user --calendar '*-*-* 05:00:00' --command daily
@@ -368,12 +381,12 @@ Ver [KODI.md](KODI.md) para detalhes de compilação e recuperação.
 ./iptv remove-cron
 ```
 
-| Flag | Padrão | Descrição |
-|------|--------|-----------|
-| `--schedule` | `0 5 * * *` | Expressão cron |
-| `--command` | `daily` | Comando a executar |
-| `--replace-existing` | `false` | Substitui entrada existente |
-| `--dry-run` | `false` | Mostra o que seria gravado |
+| Flag                 | Padrão      | Descrição                   |
+| -------------------- | ----------- | --------------------------- |
+| `--schedule`         | `0 5 * * *` | Expressão cron              |
+| `--command`          | `daily`     | Comando a executar          |
+| `--replace-existing` | `false`     | Substitui entrada existente |
+| `--dry-run`          | `false`     | Mostra o que seria gravado  |
 
 ```bash
 ./iptv install-cron --schedule '0 5 * * *' --command daily --replace-existing
@@ -406,11 +419,11 @@ python3 src/iptv_pipeline.py parse  # TSV para uso com fzf
 
 ## Regra prática
 
-| Situação | Comando |
-|----------|---------|
-| Operação normal | `./iptv update` ou `./iptv daily` |
-| Testar streams rapidamente | `./iptv validate --limit 200` |
-| Forçar re-teste ignorando cache | `./iptv validate --no-cache` |
-| Depurar etapa específica | `python3 src/iptv_pipeline.py <etapa>` |
-| Comparar antes/depois | `./iptv dashboard-snapshot` + `./iptv dashboard-compare` |
-| Interface visual | `./iptv-gui` |
+| Situação                        | Comando                                                  |
+| ------------------------------- | -------------------------------------------------------- |
+| Operação normal                 | `./iptv update` ou `./iptv daily`                        |
+| Testar streams rapidamente      | `./iptv validate --limit 200`                            |
+| Forçar re-teste ignorando cache | `./iptv validate --no-cache`                             |
+| Depurar etapa específica        | `python3 src/iptv_pipeline.py <etapa>`                   |
+| Comparar antes/depois           | `./iptv dashboard-snapshot` + `./iptv dashboard-compare` |
+| Interface visual                | `./iptv-gui`                                             |

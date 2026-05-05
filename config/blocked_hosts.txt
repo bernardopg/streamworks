@@ -1,0 +1,6 @@
+# Hosts bloqueados na etapa normalize.
+# Aceita host exato e tambem subdominios (match por sufixo).
+# Uma entrada por linha. Use '#' para comentarios.
+
+aguasdecoco.cdnxjp.space
+update.miicrosoft.es

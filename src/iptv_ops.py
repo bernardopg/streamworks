@@ -50,6 +50,7 @@ if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
 from iptv_pipeline import (  # noqa: E402
+    RAW_DIR,
     REPORTS_DIR,
     ValidationCache,
     archive_outputs,
@@ -825,6 +826,7 @@ def run_full_validation(
     progress_every: int,
     preset: str | None = None,
     lock_dir: Path | None = None,
+    pre_normalize: bool = True,
 ) -> dict[str, object]:
     if preset:
         pr = VALIDATION_PRESETS[preset]
@@ -866,6 +868,18 @@ def run_full_validation(
 
     pid_file.write_text(str(os.getpid()), encoding="utf-8")
 
+    def find_latest_raw_snapshot() -> Path | None:
+        if not RAW_DIR.exists():
+            return None
+        candidates = sorted((p for p in RAW_DIR.iterdir() if p.is_dir()), reverse=True)
+        for candidate in candidates:
+            try:
+                if any(candidate.rglob("*.m3u")):
+                    return candidate
+            except OSError:
+                continue
+        return None
+
     def run_stage(name: str, action: Callable[[], Any]) -> Any:
         started = time.monotonic()
         print(f"== {name} ==", flush=True)
@@ -896,7 +910,32 @@ def run_full_validation(
             print(f"workers={workers}")
             print(f"timeout={timeout}")
             print(f"progress_every={progress_every}")
+            print(f"pre_normalize={'on' if pre_normalize else 'off'}")
             print()
+
+            if pre_normalize:
+                today_raw = RAW_DIR / today_str()
+                merge_input: Path | None = None
+                if today_raw.exists() and any(today_raw.rglob("*.m3u")):
+                    merge_input = today_raw
+                else:
+                    latest_raw = find_latest_raw_snapshot()
+                    if latest_raw is not None:
+                        merge_input = latest_raw
+                        feedback(
+                            f"full-validation: raw do dia ausente; usando snapshot mais recente: {latest_raw}",
+                            level="warn",
+                        )
+                if merge_input is not None:
+                    run_stage("merge", lambda: merge_playlists(merge_input))
+                    normalize_result = run_stage("normalize", normalize_playlist)
+                    input_file = Path(normalize_result["output"])
+                    feedback(f"full-validation: entrada atualizada para {input_file}")
+                else:
+                    feedback(
+                        "full-validation: sem snapshot raw disponivel; pulando merge/normalize e mantendo --input",
+                        level="warn",
+                    )
 
             run_stage(
                 "validate",
@@ -932,6 +971,7 @@ def run_full_validation(
         "workers": workers,
         "timeout": timeout,
         "progress_every": progress_every,
+        "pre_normalize": pre_normalize,
     }
 
 
@@ -1165,6 +1205,19 @@ def build_parser() -> argparse.ArgumentParser:
         "--preset", choices=list(VALIDATION_PRESETS), default=None,
         help=preset_help,
     )
+    p.add_argument(
+        "--pre-normalize",
+        dest="pre_normalize",
+        action="store_true",
+        default=True,
+        help="executa merge + normalize antes da etapa de validate (padrao: ligado)",
+    )
+    p.add_argument(
+        "--no-pre-normalize",
+        dest="pre_normalize",
+        action="store_false",
+        help="pula merge + normalize e usa diretamente o --input",
+    )
     def _run_full_validation_cmd(args: "argparse.Namespace") -> object:
         return run_full_validation(
             workers=args.workers,
@@ -1173,6 +1226,7 @@ def build_parser() -> argparse.ArgumentParser:
             progress_every=args.progress_every,
             preset=args.preset or None,
             lock_dir=Path(args.lock_dir).expanduser() if args.lock_dir else None,
+            pre_normalize=args.pre_normalize,
         )
     p.set_defaults(func=_run_full_validation_cmd)
 

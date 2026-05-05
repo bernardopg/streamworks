@@ -76,12 +76,12 @@ DEFAULT_VALIDATION_LIMIT = int(os.environ.get("VALIDATION_LIMIT", "0"))
 
 # Presets de validação nomeados
 VALIDATION_PRESETS: dict[str, dict[str, int]] = {
-    "fast":     {"workers": 64, "timeout": 5},
-    "turbo":    {"workers": 96, "timeout": 4},
-    "max":      {"workers": 128, "timeout": 4},
+    "fast": {"workers": 64, "timeout": 5},
+    "turbo": {"workers": 96, "timeout": 4},
+    "max": {"workers": 128, "timeout": 4},
     "moderate": {"workers": 32, "timeout": 15},
     "thorough": {"workers": 16, "timeout": 30},
-    "overnight": {"workers": 8,  "timeout": 60},
+    "overnight": {"workers": 8, "timeout": 60},
 }
 DEFAULT_FETCH_TIMEOUT = int(os.environ.get("IPTV_FETCH_TIMEOUT", "45"))
 DEFAULT_FETCH_WORKERS = int(os.environ.get("IPTV_FETCH_WORKERS", "32"))
@@ -91,6 +91,12 @@ DEFAULT_FETCH_LIMIT = int(os.environ.get("IPTV_FETCH_LIMIT", "0"))
 # Feature: validation cache (IPTV_CACHE_TTL=0 desativa)
 VALIDATION_CACHE_PATH = DATA_DIR / "validation_cache.db"
 DEFAULT_CACHE_TTL = int(os.environ.get("IPTV_CACHE_TTL", "604800"))
+DEFAULT_CACHE_TTL_VALID = int(
+    os.environ.get("IPTV_CACHE_TTL_VALID", str(DEFAULT_CACHE_TTL))
+)
+DEFAULT_CACHE_TTL_INVALID = int(
+    os.environ.get("IPTV_CACHE_TTL_INVALID", str(min(DEFAULT_CACHE_TTL, 86400)))
+)
 
 # Feature: per-host rate limiting
 DEFAULT_HOST_CONCURRENCY = int(os.environ.get("IPTV_HOST_CONCURRENCY", "48"))
@@ -100,8 +106,16 @@ DEFAULT_HOST_DELAY_MS = int(os.environ.get("IPTV_HOST_DELAY_MS", "0"))
 DEFAULT_HTTP_PREFLIGHT = _env_flag("IPTV_HTTP_PREFLIGHT", True)
 DEFAULT_HTTP_PREFLIGHT_TIMEOUT = int(os.environ.get("IPTV_HTTP_PREFLIGHT_TIMEOUT", "4"))
 DEFAULT_HOST_PREFILTER = _env_flag("IPTV_HOST_PREFILTER", True)
-DEFAULT_HOST_PREFILTER_MIN_URLS = int(os.environ.get("IPTV_HOST_PREFILTER_MIN_URLS", "5000"))
+DEFAULT_HOST_PREFILTER_MIN_URLS = int(
+    os.environ.get("IPTV_HOST_PREFILTER_MIN_URLS", "5000")
+)
 DEFAULT_HOST_PREFILTER_SAMPLE = int(os.environ.get("IPTV_HOST_PREFILTER_SAMPLE", "25"))
+DEFAULT_HOST_PREFILTER_SAMPLE_LARGE = int(
+    os.environ.get("IPTV_HOST_PREFILTER_SAMPLE_LARGE", "100")
+)
+DEFAULT_HOST_PREFILTER_LARGE_HOST_URLS = int(
+    os.environ.get("IPTV_HOST_PREFILTER_LARGE_HOST_URLS", "100000")
+)
 DEFAULT_HOST_PREFILTER_MIN_SUCCESS_PCT = float(
     os.environ.get("IPTV_HOST_PREFILTER_MIN_SUCCESS_PCT", "2")
 )
@@ -133,6 +147,7 @@ def feedback(message: str, *, level: str = "info") -> None:
 
 # ──────────────────────────────────────────────────────────── Feature: Auth ──
 
+
 def extract_auth(url: str) -> tuple[str, str | None]:
     """Extrai credenciais de URL (user:pass@host) ou lê Bearer de env.
 
@@ -145,7 +160,9 @@ def extract_auth(url: str) -> tuple[str, str | None]:
         scheme, credentials, rest = m.groups()
         token = base64.b64encode(credentials.encode()).decode()
         return f"{scheme}{rest}", f"Basic {token}"
-    host_key = (urlparse(url).hostname or "").upper().replace(".", "_").replace("-", "_")
+    host_key = (
+        (urlparse(url).hostname or "").upper().replace(".", "_").replace("-", "_")
+    )
     bearer = os.environ.get(f"IPTV_BEARER_{host_key}")
     if bearer:
         return url, f"Bearer {bearer}"
@@ -153,6 +170,7 @@ def extract_auth(url: str) -> tuple[str, str | None]:
 
 
 # ─────────────────────────────────────────────── Feature: Validation Cache ──
+
 
 class ValidationCache:
     """Cache SQLite thread-safe para resultados de validação de streams."""
@@ -164,9 +182,12 @@ class ValidationCache:
     ) -> None:
         # Resolvidos em tempo de chamada para que patches de teste funcionem
         self._path = path if path is not None else VALIDATION_CACHE_PATH
-        self._ttl = ttl if ttl is not None else DEFAULT_CACHE_TTL
+        self._ttl_valid = ttl if ttl is not None else DEFAULT_CACHE_TTL_VALID
+        self._ttl_invalid = ttl if ttl is not None else DEFAULT_CACHE_TTL_INVALID
+        # TTL legado para entradas antigas sem expires_at
+        self._ttl_legacy = ttl if ttl is not None else DEFAULT_CACHE_TTL
         self._lock = threading.Lock()
-        if self._ttl > 0:
+        if self._ttl_valid > 0 or self._ttl_invalid > 0 or self._ttl_legacy > 0:
             self._init_db()
 
     def _connect(self) -> sqlite3.Connection:
@@ -196,58 +217,81 @@ class ValidationCache:
     def _init_db(self) -> None:
         self._path.parent.mkdir(parents=True, exist_ok=True)
         with self._lock, self._connection() as conn:
-            conn.execute(
-                """CREATE TABLE IF NOT EXISTS stream_cache (
+            conn.execute("""CREATE TABLE IF NOT EXISTS stream_cache (
                     url       TEXT PRIMARY KEY,
                     ok        INTEGER NOT NULL,
                     detail    TEXT NOT NULL,
-                    checked_at REAL NOT NULL
-                )"""
-            )
+                    checked_at REAL NOT NULL,
+                    expires_at REAL
+                )""")
+            cols = {
+                row[1]
+                for row in conn.execute("PRAGMA table_info(stream_cache)").fetchall()
+            }
+            if "expires_at" not in cols:
+                conn.execute("ALTER TABLE stream_cache ADD COLUMN expires_at REAL")
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_checked_at ON stream_cache(checked_at)"
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_expires_at ON stream_cache(expires_at)"
             )
 
     def get(self, url: str) -> tuple[bool, str] | None:
         """Retorna `(ok, detalhe)` do cache se TTL não expirou; None se ausente ou expirado."""
-        if self._ttl <= 0:
+        if self._ttl_valid <= 0 and self._ttl_invalid <= 0 and self._ttl_legacy <= 0:
             return None
         with self._lock, self._connection() as conn:
             row = conn.execute(
-                "SELECT ok, detail, checked_at FROM stream_cache WHERE url = ?", (url,)
+                "SELECT ok, detail, checked_at, expires_at FROM stream_cache WHERE url = ?",
+                (url,),
             ).fetchone()
         if not row:
             return None
-        ok, detail, checked_at = row
-        if time.time() - checked_at > self._ttl:
+        ok, detail, checked_at, expires_at = row
+        now = time.time()
+        if expires_at is not None and now > float(expires_at):
+            return None
+        # Compatibilidade com entradas antigas sem expires_at
+        if (
+            expires_at is None
+            and self._ttl_legacy > 0
+            and now - checked_at > self._ttl_legacy
+        ):
             return None
         return bool(ok), detail
 
     def set(self, url: str, ok: bool, detail: str) -> None:
         """Grava ou substitui resultado no cache com timestamp atual."""
-        if self._ttl <= 0:
+        ttl = self._ttl_valid if ok else self._ttl_invalid
+        if ttl <= 0:
             return
+        now = time.time()
         with self._lock, self._connection() as conn:
             conn.execute(
-                "INSERT OR REPLACE INTO stream_cache (url, ok, detail, checked_at) "
-                "VALUES (?, ?, ?, ?)",
-                (url, int(ok), detail, time.time()),
+                "INSERT OR REPLACE INTO stream_cache (url, ok, detail, checked_at, expires_at) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (url, int(ok), detail, now, now + ttl),
             )
 
     def purge_expired(self) -> int:
         """Remove entradas expiradas; retorna número de linhas apagadas."""
-        if self._ttl <= 0:
+        if self._ttl_valid <= 0 and self._ttl_invalid <= 0 and self._ttl_legacy <= 0:
             return 0
-        cutoff = time.time() - self._ttl
+        now = time.time()
+        cutoff_legacy = now - self._ttl_legacy if self._ttl_legacy > 0 else 0
         with self._lock, self._connection() as conn:
             cur = conn.execute(
-                "DELETE FROM stream_cache WHERE checked_at < ?", (cutoff,)
+                "DELETE FROM stream_cache "
+                "WHERE (expires_at IS NOT NULL AND expires_at < ?) "
+                "   OR (expires_at IS NULL AND checked_at < ?)",
+                (now, cutoff_legacy),
             )
             return cur.rowcount
 
     def stats(self) -> dict[str, int]:
         """Retorna `{total, valid, invalid}` contando entradas na tabela de cache."""
-        if self._ttl <= 0:
+        if self._ttl_valid <= 0 and self._ttl_invalid <= 0 and self._ttl_legacy <= 0:
             return {"total": 0, "valid": 0, "invalid": 0}
         with self._lock, self._connection() as conn:
             total = conn.execute("SELECT COUNT(*) FROM stream_cache").fetchone()[0]
@@ -258,6 +302,7 @@ class ValidationCache:
 
 
 # ──────────────────────────────────────────────── Feature: Host Rate Limiter ──
+
 
 class HostRateLimiter:
     """Limita concorrência e frequência de requests por hostname."""
@@ -280,7 +325,7 @@ class HostRateLimiter:
             return self._sems[host]
 
     @contextlib.contextmanager
-    def borrow(self, url: str) -> contextlib.AbstractContextManager[None]:
+    def borrow(self, url: str) -> Generator[None, None, None]:
         """Context manager que adquire o semáforo do host e aplica o delay mínimo configurado."""
         host = urlparse(url).hostname or url
         sem = self._semaphore(host)
@@ -371,6 +416,16 @@ def load_allowlist() -> list[str]:
         if raw and not raw.startswith("#"):
             hosts.append(raw)
     return hosts
+
+
+def load_blocked_hosts() -> set[str]:
+    blocked_file = CONFIG_DIR / "blocked_hosts.txt"
+    blocked: set[str] = set()
+    for line in read_lines(blocked_file):
+        raw = line.strip().lower().strip(".")
+        if raw and not raw.startswith("#"):
+            blocked.add(raw)
+    return blocked
 
 
 def load_epg_specs() -> list[SourceSpec]:
@@ -599,7 +654,13 @@ def download_file(
         ]
         if auth:
             cmd += ["-H", f"Authorization: {auth}"]
-        cmd += [clean_url, "-o", str(target), "-w", "%{http_code}\t%{size_download}\t%{content_type}"]
+        cmd += [
+            clean_url,
+            "-o",
+            str(target),
+            "-w",
+            "%{http_code}\t%{size_download}\t%{content_type}",
+        ]
         proc = subprocess.run(cmd, capture_output=True, text=True)
         if proc.returncode == 0:
             http_code, size_download, content_type = (
@@ -829,7 +890,9 @@ def iter_playlist_file(
     yield from _iter_m3u_file(path, source)
 
 
-def _make_entry(source: SourceSpec, url: str, title: str, attrs: dict[str, str] | None = None) -> Entry:
+def _make_entry(
+    source: SourceSpec, url: str, title: str, attrs: dict[str, str] | None = None
+) -> Entry:
     return Entry(
         source=source.name,
         source_url=source.url,
@@ -874,6 +937,7 @@ def parse_xspf(path: Path, source: SourceSpec) -> list[Entry]:
 def parse_pls(path: Path, source: SourceSpec) -> list[Entry]:
     """Parseia playlist PLS (formato INI usado por Winamp/VLC)."""
     import configparser
+
     cfg = configparser.RawConfigParser()
     try:
         cfg.read_string(path.read_text(encoding="utf-8", errors="replace"))
@@ -930,9 +994,13 @@ def parse_playlist_file(
     """Parseia playlist detectando formato (M3U / XSPF / PLS) → lista de Entry."""
     fmt = detect_playlist_format(path)
     if fmt == "xspf":
-        return parse_xspf(path, source or SourceSpec(path.stem, str(path), path.parent.name))
+        return parse_xspf(
+            path, source or SourceSpec(path.stem, str(path), path.parent.name)
+        )
     if fmt == "pls":
-        return parse_pls(path, source or SourceSpec(path.stem, str(path), path.parent.name))
+        return parse_pls(
+            path, source or SourceSpec(path.stem, str(path), path.parent.name)
+        )
     return _parse_m3u_file(path, source, max_entries=max_entries)
 
 
@@ -972,6 +1040,7 @@ def entry_host(entry: Entry) -> str:
     """Retorna o hostname da URL da Entry (vazio em caso de erro de parse)."""
     try:
         from urllib.parse import urlparse
+
         return urlparse(entry.url).hostname or ""
     except Exception:
         return ""
@@ -1207,7 +1276,9 @@ def discover_sources(max_links: int = 500, workers: int = _DISCOVER_WORKERS) -> 
                 )
                 continue
 
-            valid_urls, raw_count = _discover_extract_links(seed, page, max_links, allowlist)
+            valid_urls, raw_count = _discover_extract_links(
+                seed, page, max_links, allowlist
+            )
             added = 0
             for idx, url in enumerate(sorted(valid_urls), 1):
                 if url in discovered:
@@ -1332,7 +1403,9 @@ def fetch_sources(
                     "name": spec.name,
                     "group": spec.group,
                     "url": spec.url,
-                    "file": str(out_dir / slugify(spec.group) / f"{slugify(spec.name)}.m3u"),
+                    "file": str(
+                        out_dir / slugify(spec.group) / f"{slugify(spec.name)}.m3u"
+                    ),
                     "status": "fail",
                     "bytes": 0,
                     "detail": f"exception: {exc}",
@@ -1358,7 +1431,9 @@ def fetch_sources(
     (report_dir / f"{report_stem}.json").write_text(
         json.dumps(complete_manifest, ensure_ascii=False, indent=2), encoding="utf-8"
     )
-    with (report_dir / f"{report_stem}.tsv").open("w", encoding="utf-8", newline="") as fh:
+    with (report_dir / f"{report_stem}.tsv").open(
+        "w", encoding="utf-8", newline=""
+    ) as fh:
         writer = csv.writer(fh, delimiter="\t")
         writer.writerow(
             ["name", "group", "status", "lines", "bytes", "url", "file", "detail"]
@@ -1416,7 +1491,9 @@ def merge_playlists(input_root: Path | None = None) -> dict:
             kept += 1
         file_stats.append({"file": str(file), "parsed": len(parsed), "kept": kept})
         if i == 1 or i % 100 == 0 or i == len(files):
-            feedback(f"merge: {i}/{len(files)} arquivos processados, {len(entries)} entradas únicas")
+            feedback(
+                f"merge: {i}/{len(files)} arquivos processados, {len(entries)} entradas únicas"
+            )
 
     entries.sort(key=lambda e: (e.source_group, e.source, e.title.lower(), e.url))
     master_current = CURRENT_DIR / "master.m3u"
@@ -1463,6 +1540,7 @@ def normalize_playlist(input_file: Path | None = None) -> dict:
         raise FileNotFoundError(f"playlist nao encontrada: {input_file}")
 
     patterns = load_filters()
+    blocked_hosts = load_blocked_hosts()
     feedback(f"normalize: lendo {input_file}")
     entries = parse_playlist_file(
         input_file,
@@ -1473,11 +1551,26 @@ def normalize_playlist(input_file: Path | None = None) -> dict:
     seen: set[str] = set()
     normalized: list[Entry] = []
     dropped = 0
+    dropped_blocked_host = 0
     _norm_milestone = 250_000
 
     for i, entry in enumerate(entries, 1):
-        if not entry.url.startswith(("http://", "https://", "rtmp://", "rtmps://", "rtp://", "udp://")):
+        if not entry.url.startswith(
+            ("http://", "https://", "rtmp://", "rtmps://", "rtp://", "udp://")
+        ):
             dropped += 1
+            continue
+        host = (urlparse(entry.url).hostname or "").lower().strip(".")
+        if (
+            host
+            and blocked_hosts
+            and any(
+                host == blocked or host.endswith(f".{blocked}")
+                for blocked in blocked_hosts
+            )
+        ):
+            dropped += 1
+            dropped_blocked_host += 1
             continue
         text = "\n".join(
             [entry.url, entry.title, entry.raw_extinf, entry.source, entry.source_group]
@@ -1501,10 +1594,15 @@ def normalize_playlist(input_file: Path | None = None) -> dict:
         normalized.append(entry)
         if i == _norm_milestone:
             pct = round(i / total_in * 100)
-            feedback(f"normalize: {i:,}/{total_in:,} ({pct}%) mantidas={len(normalized):,} descartadas={dropped:,}")
+            feedback(
+                f"normalize: {i:,}/{total_in:,} ({pct}%) mantidas={len(normalized):,} descartadas={dropped:,}"
+            )
             _norm_milestone += 250_000
 
-    feedback(f"normalize: {len(normalized):,} entradas mantidas, {dropped:,} descartadas")
+    feedback(
+        f"normalize: {len(normalized):,} entradas mantidas, {dropped:,} descartadas "
+        f"(blocked_hosts={dropped_blocked_host:,})"
+    )
     normalized.sort(key=lambda e: (e.source_group, e.source, e.title.lower(), e.url))
     normalized_current = CURRENT_DIR / "normalized.m3u"
     out_dir = NORMALIZED_DIR / today
@@ -1532,6 +1630,8 @@ def normalize_playlist(input_file: Path | None = None) -> dict:
         "entries_in": len(entries),
         "entries_out": len(normalized),
         "dropped": dropped,
+        "dropped_blocked_host": dropped_blocked_host,
+        "blocked_hosts_count": len(blocked_hosts),
         "unique_urls": len(seen),
     }
     report_dir = REPORTS_DIR / today
@@ -1560,11 +1660,7 @@ def validate_stream(
     with ctx:
         curl = shutil.which("curl")
         preflight_code: str | None = None
-        if (
-            curl
-            and DEFAULT_HTTP_PREFLIGHT
-            and scheme in {"http", "https"}
-        ):
+        if curl and DEFAULT_HTTP_PREFLIGHT and scheme in {"http", "https"}:
             preflight_timeout = max(1, min(timeout, DEFAULT_HTTP_PREFLIGHT_TIMEOUT))
             pre_cmd = [
                 curl,
@@ -1623,7 +1719,9 @@ def validate_stream(
                     text=True,
                     timeout=timeout,
                 )
-                detail = (proc.stderr or proc.stdout or "ok").strip().replace("\n", " | ")
+                detail = (
+                    (proc.stderr or proc.stdout or "ok").strip().replace("\n", " | ")
+                )
                 return proc.returncode == 0, detail[:500]
             except subprocess.TimeoutExpired:
                 return False, "timeout"
@@ -1651,7 +1749,10 @@ def validate_stream(
                     timeout=timeout + 3,
                 )
                 code = (proc.stdout or "").strip()
-                return code.startswith("2") or code.startswith("3"), f"http={code or '000'}"
+                return (
+                    code.startswith("2") or code.startswith("3"),
+                    f"http={code or '000'}",
+                )
             except subprocess.TimeoutExpired:
                 return False, "timeout"
 
@@ -1678,6 +1779,7 @@ def _compute_validation_baseline(today: str, source_ranking: list[dict]) -> None
     # Coleta histórico dos últimos N dias (excluindo hoje)
     historical_rates: list[float] = []
     from datetime import date, timedelta
+
     base_date = date.fromisoformat(today)
     for delta in range(1, _ALERT_HISTORY_DAYS + 1):
         day = (base_date - timedelta(days=delta)).isoformat()
@@ -1767,7 +1869,8 @@ def validate_playlist(
         try:
             cache = ValidationCache()
             feedback(
-                f"validate: cache SQLite ativo path={VALIDATION_CACHE_PATH} ttl={DEFAULT_CACHE_TTL}s"
+                f"validate: cache SQLite ativo path={VALIDATION_CACHE_PATH} "
+                f"ttl_valid={DEFAULT_CACHE_TTL_VALID}s ttl_invalid={DEFAULT_CACHE_TTL_INVALID}s"
             )
         except RuntimeError as exc:
             feedback(f"validate: cache desativado; {exc}", level="error")
@@ -1803,7 +1906,9 @@ def validate_playlist(
         else:
             to_test.append(entry)
         if total_entries >= 2000 and (i + 1) % 2000 == 0:
-            feedback(f"validate: cache lookup {i + 1}/{total_entries} ({cache_hits} hits até agora)...")
+            feedback(
+                f"validate: cache lookup {i + 1}/{total_entries} ({cache_hits} hits até agora)..."
+            )
 
     feedback(
         f"validate: cache_hits={cache_hits}/{total_entries} pendentes_para_teste={len(to_test)}"
@@ -1822,12 +1927,20 @@ def validate_playlist(
         blocked_hosts: dict[str, float] = {}
         probe_timeout = max(1, min(timeout, DEFAULT_HOST_PREFILTER_TIMEOUT))
         sample_size_default = max(1, DEFAULT_HOST_PREFILTER_SAMPLE)
+        sample_size_large = max(
+            sample_size_default, DEFAULT_HOST_PREFILTER_SAMPLE_LARGE
+        )
         for host, host_entries in sorted(
             by_host.items(), key=lambda item: len(item[1]), reverse=True
         ):
             if len(host_entries) < DEFAULT_HOST_PREFILTER_MIN_URLS:
                 continue
-            sample_size = min(sample_size_default, len(host_entries))
+            desired_sample = (
+                sample_size_large
+                if len(host_entries) >= DEFAULT_HOST_PREFILTER_LARGE_HOST_URLS
+                else sample_size_default
+            )
+            sample_size = min(desired_sample, len(host_entries))
             sample_ok = 0
             for sample_entry in host_entries[:sample_size]:
                 ok, _ = validate_stream(
@@ -1885,7 +1998,9 @@ def validate_playlist(
     active_tests = len(to_test)
     active_done = 0
     if active_tests > 0:
-        feedback(f"validate: iniciando {active_tests} testes ativos (workers={workers} timeout={timeout}s)")
+        feedback(
+            f"validate: iniciando {active_tests} testes ativos (workers={workers} timeout={timeout}s)"
+        )
     with cf.ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
         future_map = {
             pool.submit(
@@ -2035,6 +2150,8 @@ def validate_playlist(
         "invalid": len(invalid),
         "cache_hits": cache_hits,
         "cache_ttl": DEFAULT_CACHE_TTL,
+        "cache_ttl_valid": DEFAULT_CACHE_TTL_VALID,
+        "cache_ttl_invalid": DEFAULT_CACHE_TTL_INVALID,
         "timeout": timeout,
         "workers": workers,
         "http_preflight_enabled": DEFAULT_HTTP_PREFLIGHT,
@@ -2042,6 +2159,8 @@ def validate_playlist(
         "host_prefilter_enabled": DEFAULT_HOST_PREFILTER,
         "host_prefilter_min_urls": DEFAULT_HOST_PREFILTER_MIN_URLS,
         "host_prefilter_sample": DEFAULT_HOST_PREFILTER_SAMPLE,
+        "host_prefilter_sample_large": DEFAULT_HOST_PREFILTER_SAMPLE_LARGE,
+        "host_prefilter_large_host_urls": DEFAULT_HOST_PREFILTER_LARGE_HOST_URLS,
         "host_prefilter_min_success_pct": DEFAULT_HOST_PREFILTER_MIN_SUCCESS_PCT,
         "host_prefilter_skipped": host_prefilter_skipped,
         "host_prefilter_hosts": host_prefilter_hosts,
@@ -2087,7 +2206,11 @@ def render_validation_report_html(report: dict, report_dir: Path) -> Path:
     invalid = report.get("invalid", 0)
     cache_hits = report.get("cache_hits", 0)
     success_pct = round((valid / total) * 100, 1)
-    color_pct = "#4caf82" if success_pct >= 70 else ("#ff9557" if success_pct >= 40 else "#e05252")
+    color_pct = (
+        "#4caf82"
+        if success_pct >= 70
+        else ("#ff9557" if success_pct >= 40 else "#e05252")
+    )
     ranking = report.get("source_ranking", [])
     top_failures = report.get("top_failures", [])
     invalid_samples = report.get("invalid_samples", [])
@@ -2099,7 +2222,9 @@ def render_validation_report_html(report: dict, report_dir: Path) -> Path:
     ranking_rows_html = ""
     for row in ranking:
         rate = row.get("success_rate", 0)
-        bar_color = "#4caf82" if rate >= 70 else ("#ff9557" if rate >= 40 else "#e05252")
+        bar_color = (
+            "#4caf82" if rate >= 70 else ("#ff9557" if rate >= 40 else "#e05252")
+        )
         bar = (
             f'<div style="background:{bar_color};width:{rate:.0f}%;height:6px;'
             f'border-radius:3px;min-width:2px"></div>'
@@ -2233,27 +2358,53 @@ def compare_validations(date_a: str, date_b: str) -> dict:
         rb = sources_b.get(src)
         if ra and rb:
             d_rate = round(rb["success_rate"] - ra["success_rate"], 2)
-            source_diff.append({
-                "source": src,
-                "rate_a": ra["success_rate"],
-                "rate_b": rb["success_rate"],
-                "delta_rate": d_rate,
-                "total_a": ra["total"],
-                "total_b": rb["total"],
-                "status": "improved" if d_rate > 5 else ("regressed" if d_rate < -5 else "stable"),
-            })
+            source_diff.append(
+                {
+                    "source": src,
+                    "rate_a": ra["success_rate"],
+                    "rate_b": rb["success_rate"],
+                    "delta_rate": d_rate,
+                    "total_a": ra["total"],
+                    "total_b": rb["total"],
+                    "status": (
+                        "improved"
+                        if d_rate > 5
+                        else ("regressed" if d_rate < -5 else "stable")
+                    ),
+                }
+            )
         elif rb:
-            source_diff.append({"source": src, "rate_a": None, "rate_b": rb["success_rate"],
-                                 "delta_rate": None, "status": "new"})
+            source_diff.append(
+                {
+                    "source": src,
+                    "rate_a": None,
+                    "rate_b": rb["success_rate"],
+                    "delta_rate": None,
+                    "status": "new",
+                }
+            )
         else:
-            source_diff.append({"source": src, "rate_a": ra["success_rate"], "rate_b": None,
-                                 "delta_rate": None, "status": "removed"})
+            source_diff.append(
+                {
+                    "source": src,
+                    "rate_a": ra["success_rate"],
+                    "rate_b": None,
+                    "delta_rate": None,
+                    "status": "removed",
+                }
+            )
 
-    source_diff.sort(key=lambda r: (
-        0 if r["status"] == "regressed" else (1 if r["status"] == "improved" else 2),
-        -(abs(r["delta_rate"] or 0)),
-        r["source"],
-    ))
+    source_diff.sort(
+        key=lambda r: (
+            (
+                0
+                if r["status"] == "regressed"
+                else (1 if r["status"] == "improved" else 2)
+            ),
+            -(abs(r["delta_rate"] or 0)),
+            r["source"],
+        )
+    )
 
     trend = "melhora" if delta_pct > 2 else ("queda" if delta_pct < -2 else "estavel")
     result = {
@@ -2278,7 +2429,9 @@ def compare_validations(date_a: str, date_b: str) -> dict:
     out_dir = REPORTS_DIR / later
     out_dir.mkdir(parents=True, exist_ok=True)
     out_json = out_dir / f"compare_{date_a}_vs_{date_b}.json"
-    out_json.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+    out_json.write_text(
+        json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
     feedback(
         f"compare: {date_a} vs {date_b} trend={trend} "
         f"delta={delta_pct:+.1f}pp valid_a={a.get('valid',0)} valid_b={b.get('valid',0)}"
@@ -2290,7 +2443,11 @@ def resolve_profile_input(profile: dict[str, Any]) -> Path:
     """Escolhe a melhor playlist de entrada para o perfil: functional → normalized → master."""
     functional = CURRENT_DIR / "functional.m3u"
     normalized = CURRENT_DIR / "normalized.m3u"
-    if profile.get("prefer_validated") and functional.exists() and functional.stat().st_size > 200:
+    if (
+        profile.get("prefer_validated")
+        and functional.exists()
+        and functional.stat().st_size > 200
+    ):
         return functional
     if normalized.exists():
         return normalized
@@ -2502,20 +2659,22 @@ def render_dashboard(stats: dict | None = None) -> Path:
     for m in profiles_manifest:
         slug = m.get("slug", "")
         cfg = raw_profile_cfg.get(slug, {})
-        enriched_profiles.append({
-            "slug": slug,
-            "title": m.get("title", slug),
-            "description": m.get("description", ""),
-            "entries": m.get("entries", 0),
-            "status": m.get("status", "ok"),
-            "sources":   list(cfg.get("sources", [])),
-            "groups":    list(cfg.get("groups", [])),
-            "hosts":     list(cfg.get("hosts", [])),
-            "include":   list(cfg.get("include", [])),
-            "exclude":   list(cfg.get("exclude", [])),
-            "languages": list(cfg.get("languages", [])),
-            "regions":   list(cfg.get("regions", [])),
-        })
+        enriched_profiles.append(
+            {
+                "slug": slug,
+                "title": m.get("title", slug),
+                "description": m.get("description", ""),
+                "entries": m.get("entries", 0),
+                "status": m.get("status", "ok"),
+                "sources": list(cfg.get("sources", [])),
+                "groups": list(cfg.get("groups", [])),
+                "hosts": list(cfg.get("hosts", [])),
+                "include": list(cfg.get("include", [])),
+                "exclude": list(cfg.get("exclude", [])),
+                "languages": list(cfg.get("languages", [])),
+                "regions": list(cfg.get("regions", [])),
+            }
+        )
 
     payload = {
         "generated_at": now_iso(),
@@ -2547,22 +2706,24 @@ def render_dashboard(stats: dict | None = None) -> Path:
     for asset in ("styles.css", "app.js"):
         src = webui_src / asset
         if src.exists():
-            (DASHBOARD_DIR / asset).write_text(src.read_text(encoding="utf-8"), encoding="utf-8")
+            (DASHBOARD_DIR / asset).write_text(
+                src.read_text(encoding="utf-8"), encoding="utf-8"
+            )
 
     replacements = {
-        "__STYLES_HREF__":       "styles.css",
-        "__APP_HREF__":          "app.js",
-        "__WORKSPACE__":         html.escape(str(ROOT)),
-        "__GENERATED_AT__":      html.escape(now_iso()),
-        "__LIBRARY_LABEL__":     html.escape(library_label),
-        "__LIBRARY_PATH__":      html.escape(str(library_path)),
-        "__LIBRARY_ENTRIES__":   f"{len(entries):,}".replace(",", "."),
-        "__PROFILES_TOTAL__":    str(metrics.get("profiles_total", 0)),
-        "__METRIC_SOURCES__":    str(metrics.get("sources_total", 0)),
-        "__METRIC_MERGED__":     str(metrics.get("merged_entries", 0)),
-        "__METRIC_VALIDATED__":  str(metrics.get("validated_entries", 0)),
-        "__METRIC_SUCCESS__":    str(success_pct),
-        "__PAYLOAD_B64__":       payload_b64,
+        "__STYLES_HREF__": "styles.css",
+        "__APP_HREF__": "app.js",
+        "__WORKSPACE__": html.escape(str(ROOT)),
+        "__GENERATED_AT__": html.escape(now_iso()),
+        "__LIBRARY_LABEL__": html.escape(library_label),
+        "__LIBRARY_PATH__": html.escape(str(library_path)),
+        "__LIBRARY_ENTRIES__": f"{len(entries):,}".replace(",", "."),
+        "__PROFILES_TOTAL__": str(metrics.get("profiles_total", 0)),
+        "__METRIC_SOURCES__": str(metrics.get("sources_total", 0)),
+        "__METRIC_MERGED__": str(metrics.get("merged_entries", 0)),
+        "__METRIC_VALIDATED__": str(metrics.get("validated_entries", 0)),
+        "__METRIC_SUCCESS__": str(success_pct),
+        "__PAYLOAD_B64__": payload_b64,
     }
     for token, value in replacements.items():
         template = template.replace(token, value)
@@ -2572,7 +2733,6 @@ def render_dashboard(stats: dict | None = None) -> Path:
         json.dumps(stats, ensure_ascii=False, indent=2), encoding="utf-8"
     )
     return out_path
-
 
 
 def archive_outputs(today: str | None = None) -> dict:
@@ -2679,11 +2839,16 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--workers", type=int, default=DEFAULT_WORKERS)
     p.add_argument("--limit", type=int, default=DEFAULT_VALIDATION_LIMIT)
     p.add_argument("--progress-every", type=int, default=50)
-    p.add_argument("--no-cache", action="store_true", help="ignora e descarta o cache de validacao")
     p.add_argument(
-        "--preset", choices=list(VALIDATION_PRESETS), default=None,
+        "--no-cache", action="store_true", help="ignora e descarta o cache de validacao"
+    )
+    p.add_argument(
+        "--preset",
+        choices=list(VALIDATION_PRESETS),
+        default=None,
         help=preset_help,
     )
+
     def _run_validate(args: "argparse.Namespace") -> object:
         workers, timeout = args.workers, args.timeout
         if args.preset:
@@ -2692,9 +2857,13 @@ def build_parser() -> argparse.ArgumentParser:
             feedback(f"preset={args.preset} workers={workers} timeout={timeout}s")
         return validate_playlist(
             Path(args.input).expanduser() if args.input else None,
-            timeout, workers, args.limit, args.progress_every,
+            timeout,
+            workers,
+            args.limit,
+            args.progress_every,
             use_cache=not args.no_cache,
         )
+
     p.set_defaults(func=_run_validate)
 
     p = sub.add_parser("stats", help="mostra estatísticas em JSON")

@@ -133,6 +133,21 @@ Regex inválido faz fallback silencioso para string literal. Valide com Python a
 python3 -c "import re; re.compile('seu-regex')"
 ```
 
+## `config/blocked_hosts.txt`
+
+Lista de hostnames bloqueados diretamente na etapa `normalize`.
+
+- Um host por linha
+- Comentários com `#`
+- Match por sufixo (bloqueia host exato e subdomínios)
+
+Exemplo:
+
+```
+aguasdecoco.cdnxjp.space
+update.miicrosoft.es
+```
+
 ---
 
 ## `config/epgs.txt`
@@ -252,6 +267,8 @@ Todas sobrescrevem os padrões do código sem alterar arquivos de config.
 | Variável | Padrão | Descrição |
 |----------|--------|-----------|
 | `IPTV_CACHE_TTL` | `604800` | Validade do cache em segundos (7 dias). `0` desativa o cache |
+| `IPTV_CACHE_TTL_VALID` | `604800` | TTL para resultados válidos (sucessos) |
+| `IPTV_CACHE_TTL_INVALID` | `86400` | TTL para resultados inválidos (falhas), reduzindo persistência de falhas antigas |
 
 O cache fica em `data/validation_cache.db` (SQLite, WAL mode, thread-safe).
 
@@ -271,6 +288,8 @@ O cache fica em `data/validation_cache.db` (SQLite, WAL mode, thread-safe).
 | `IPTV_HOST_PREFILTER` | `1` | Amostra hosts de alto volume e pula os claramente “mortos” |
 | `IPTV_HOST_PREFILTER_MIN_URLS` | `5000` | Só aplica host-prefilter acima desse volume por host |
 | `IPTV_HOST_PREFILTER_SAMPLE` | `25` | Quantidade de URLs usadas na amostra por host |
+| `IPTV_HOST_PREFILTER_SAMPLE_LARGE` | `100` | Tamanho de amostra para hosts muito grandes |
+| `IPTV_HOST_PREFILTER_LARGE_HOST_URLS` | `100000` | A partir desse volume, usa a amostra grande |
 | `IPTV_HOST_PREFILTER_MIN_SUCCESS_PCT` | `2` | Se a amostra ficar abaixo desse % de sucesso, host é pulado |
 | `IPTV_HOST_PREFILTER_TIMEOUT` | `5` | Timeout por URL durante a amostragem do host-prefilter |
 
@@ -343,6 +362,7 @@ minha-tv|https://minha.tv/lista.m3u|privado|autenticada via IPTV_BEARER_MINHA_TV
 | `discovery_seeds.txt` | `./iptv daily` (inclui discover) |
 | `source_allowlist.txt` | `./iptv fetch` (filtra no próximo fetch) |
 | `filters.txt` | `./iptv normalize` |
+| `blocked_hosts.txt` | `./iptv normalize` |
 | `epgs.txt` | `./iptv normalize` ou `./iptv update` |
 | `profiles.json` | `./iptv profiles` |
 | `gui_settings.json` | Reabra a GUI ou clique em recarregar |
