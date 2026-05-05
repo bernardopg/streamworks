@@ -24,20 +24,25 @@ protocol.registerSchemesAsPrivileged([
 ]);
 if (process.platform === "linux") {
   app.commandLine.appendSwitch("disable-gpu-memory-buffer-video-frames");
-  app.commandLine.appendSwitch("disable-features", "VaapiVideoDecoder,VaapiVideoEncoder");
+  app.commandLine.appendSwitch(
+    "disable-features",
+    "VaapiVideoDecoder,VaapiVideoEncoder"
+  );
   app.commandLine.appendSwitch("enable-features", "PlatformHEVCDecoderSupport");
 }
 const BACKEND_PORT = 8472;
 const BACKEND_HOST = "127.0.0.1";
+const STREAM_PROBE_TIMEOUT_MS = 8e3;
 const ROOT = join(__dirname$1, "..", "..", "..");
 const SERVER_SCRIPT = join(ROOT, "src", "control_room_server.py");
 let mainWindow = null;
 let pythonServer = null;
+let cachedMpvPath;
 const UPSTREAM_HEADERS = {
   "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-  "Accept": "*/*",
+  Accept: "*/*",
   "Accept-Encoding": "identity",
-  "Connection": "keep-alive"
+  Connection: "keep-alive"
 };
 function resolveSegmentUrl(segment, base) {
   try {
@@ -71,7 +76,8 @@ function setupIptvProtocol() {
     try {
       const parsed = new URL(request.url);
       const urlParam = parsed.searchParams.get("url");
-      if (!urlParam) return new Response("Missing url parameter", { status: 400 });
+      if (!urlParam)
+        return new Response("Missing url parameter", { status: 400 });
       targetUrl = urlParam;
     } catch {
       return new Response("Bad request", { status: 400 });
@@ -91,10 +97,16 @@ function setupIptvProtocol() {
         const text = await resp.text();
         const rewritten = rewriteHlsManifest(text, targetUrl);
         outHeaders["Content-Type"] = "application/vnd.apple.mpegurl; charset=utf-8";
-        return new Response(rewritten, { status: resp.status, headers: outHeaders });
+        return new Response(rewritten, {
+          status: resp.status,
+          headers: outHeaders
+        });
       }
       outHeaders["Content-Type"] = contentType || "application/octet-stream";
-      return new Response(resp.body, { status: resp.status, headers: outHeaders });
+      return new Response(resp.body, {
+        status: resp.status,
+        headers: outHeaders
+      });
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       console.error("[iptv-proto] upstream error:", msg);
@@ -104,15 +116,31 @@ function setupIptvProtocol() {
   console.log("[proto] iptv:// handler registrado");
 }
 function startPythonServer() {
+  if (pythonServer) return;
   if (!existsSync(SERVER_SCRIPT)) {
     console.warn("[main] server script not found:", SERVER_SCRIPT);
     return;
   }
-  pythonServer = spawn("python3", [SERVER_SCRIPT, "--host", BACKEND_HOST, "--port", String(BACKEND_PORT)], {
-    cwd: ROOT,
-    stdio: ["ignore", "pipe", "pipe"],
-    detached: false
-  });
+  pythonServer = spawn(
+    "python3",
+    [
+      "-u",
+      SERVER_SCRIPT,
+      "--host",
+      BACKEND_HOST,
+      "--port",
+      String(BACKEND_PORT)
+    ],
+    {
+      cwd: ROOT,
+      stdio: ["ignore", "pipe", "pipe"],
+      detached: false,
+      env: {
+        ...process.env,
+        PYTHONUNBUFFERED: "1"
+      }
+    }
+  );
   pythonServer.stdout?.on("data", (data) => {
     const line = data.toString().trim();
     if (line) console.log("[server]", line);
@@ -130,6 +158,61 @@ function stopPythonServer() {
   if (pythonServer) {
     pythonServer.kill("SIGTERM");
     pythonServer = null;
+  }
+}
+async function findMpvPath() {
+  if (cachedMpvPath !== void 0) return cachedMpvPath;
+  const candidates = ["/usr/bin/mpv", "/bin/mpv", "/usr/local/bin/mpv"];
+  for (const candidate of candidates) {
+    if (existsSync(candidate)) {
+      cachedMpvPath = candidate;
+      return candidate;
+    }
+  }
+  cachedMpvPath = await new Promise((resolve) => {
+    execFile("which", ["mpv"], (err, stdout) => {
+      const found = stdout.toString().trim();
+      resolve(err || !found ? null : found);
+    });
+  });
+  return cachedMpvPath;
+}
+async function probeStream(url) {
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return { ok: false, error: "URL inválida" };
+  }
+  if (!["http:", "https:"].includes(parsed.protocol)) {
+    return { ok: true };
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), STREAM_PROBE_TIMEOUT_MS);
+  try {
+    const resp = await net.fetch(url, {
+      bypassCustomProtocolHandlers: true,
+      headers: {
+        ...UPSTREAM_HEADERS,
+        Range: "bytes=0-0"
+      },
+      signal: controller.signal
+    });
+    const status = resp.status;
+    const contentType = resp.headers.get("content-type") ?? "";
+    return {
+      ok: status >= 200 && status < 400 || status === 206,
+      status,
+      contentType
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    return {
+      ok: false,
+      error: msg.includes("abort") || msg.includes("Abort") ? "timeout ao conectar na origem" : msg
+    };
+  } finally {
+    clearTimeout(timer);
   }
 }
 function createWindow() {
@@ -179,18 +262,32 @@ app.on("window-all-closed", () => {
 });
 app.on("before-quit", () => stopPythonServer());
 ipcMain.handle("mpv:play", async (_event, url, title) => {
-  spawn("mpv", ["--title=" + title, "--force-media-title=" + title, url], {
-    detached: true,
-    stdio: "ignore"
-  }).unref();
-  return { ok: true };
+  const mpvPath = await findMpvPath();
+  if (!mpvPath)
+    return {
+      ok: false,
+      error: "mpv não encontrado no PATH nem nos caminhos padrão do sistema"
+    };
+  try {
+    const child = spawn(
+      mpvPath,
+      ["--title=" + title, "--force-media-title=" + title, url],
+      {
+        detached: true,
+        stdio: "ignore"
+      }
+    );
+    child.unref();
+    return { ok: true };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    return { ok: false, error: msg };
+  }
 });
-ipcMain.handle(
-  "mpv:check",
-  () => new Promise((resolve) => {
-    execFile("which", ["mpv"], (err) => resolve({ available: !err }));
-  })
-);
+ipcMain.handle("mpv:check", async () => ({
+  available: Boolean(await findMpvPath())
+}));
+ipcMain.handle("stream:probe", async (_event, url) => probeStream(url));
 ipcMain.handle("shell:open", async (_event, url) => {
   shell.openExternal(url);
   return { ok: true };

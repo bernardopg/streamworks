@@ -36,7 +36,8 @@ export default function SearchOverlay({ onClose, onPlay }: Props) {
         setTotal(res.total)
       }
     } catch {
-      // ignore
+      setResults([])
+      setTotal(0)
     } finally {
       setLoading(false)
     }
@@ -130,15 +131,17 @@ interface ResultProps {
 }
 
 function SearchResult({ channel, query, onPlay }: ResultProps) {
-  const { isFavorite, toggleFavorite } = useAppContext()
+  const { isFavorite, toggleFavorite, mpvAvailable } = useAppContext()
   const fav = isFavorite(channel.id)
 
   const highlight = (text: string) => {
     if (!query.trim()) return text
-    const re = new RegExp(`(${query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi')
+    const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    const re = new RegExp(`(${escaped})`, 'gi')
+    const normalized = query.trim().toLowerCase()
     const parts = text.split(re)
     return parts.map((p, i) =>
-      re.test(p)
+      p.toLowerCase() === normalized
         ? <mark key={i} className="bg-violet-500/30 text-violet-200 rounded px-0.5 not-italic">{p}</mark>
         : p
     )
@@ -146,9 +149,19 @@ function SearchResult({ channel, query, onPlay }: ResultProps) {
 
   return (
     <div
+      role="button"
+      tabIndex={0}
+      aria-label={`Reproduzir ${channel.title}`}
       className="flex items-center gap-4 px-3 py-3 rounded-xl hover:bg-bg-elevated cursor-pointer
-                 transition-all duration-150 group border border-transparent hover:border-violet-600/10"
+                 transition-all duration-150 group border border-transparent hover:border-violet-600/10
+                 focus:outline-none focus:ring-2 focus:ring-violet-500/35"
       onClick={() => onPlay(channel)}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault()
+          onPlay(channel)
+        }
+      }}
     >
       {/* Logo */}
       <div className="w-12 h-12 rounded-lg overflow-hidden border border-violet-600/15 flex-shrink-0">
@@ -178,24 +191,29 @@ function SearchResult({ channel, query, onPlay }: ResultProps) {
         <button
           onClick={e => { e.stopPropagation(); toggleFavorite(channel) }}
           title={fav ? 'Remover favorito' : 'Favoritar'}
-          className={`w-7 h-7 rounded-md border flex items-center justify-center text-xs transition-all
+          aria-label={fav ? `Remover ${channel.title} dos favoritos` : `Adicionar ${channel.title} aos favoritos`}
+          className={`flex h-7 w-7 items-center justify-center rounded-md border text-xs transition-all focus:outline-none focus:ring-2 focus:ring-red-500/30
             ${fav ? 'text-red-400 border-red-500/40 bg-red-500/15' : 'text-ink-500 border-ink-700 bg-bg-elevated hover:text-red-400'}`}
         >
           {fav ? '♥' : '♡'}
         </button>
         <button
           onClick={e => { e.stopPropagation(); onPlay(channel, 'inline') }}
-          className="w-7 h-7 rounded-md bg-violet-600/80 flex items-center justify-center text-white text-xs hover:bg-violet-500"
+          aria-label={`Reproduzir ${channel.title} no player interno`}
+          className="flex h-7 w-7 items-center justify-center rounded-md bg-violet-600/80 text-xs text-white transition-colors hover:bg-violet-500 focus:outline-none focus:ring-2 focus:ring-violet-500/35"
         >
           ▶
         </button>
-        <button
-          onClick={e => { e.stopPropagation(); onPlay(channel, 'mpv') }}
-          title="mpv"
-          className="w-7 h-7 rounded-md bg-bg-elevated border border-ink-700 flex items-center justify-center text-ink-400 text-xs hover:text-emerald-400"
-        >
-          ⧉
-        </button>
+        {mpvAvailable && (
+          <button
+            onClick={e => { e.stopPropagation(); onPlay(channel, 'mpv') }}
+            title="Abrir no mpv"
+            aria-label={`Abrir ${channel.title} no mpv`}
+            className="flex h-7 w-7 items-center justify-center rounded-md border border-ink-700 bg-bg-elevated text-xs text-ink-400 transition-colors hover:text-emerald-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+          >
+            ⧉
+          </button>
+        )}
       </div>
     </div>
   )

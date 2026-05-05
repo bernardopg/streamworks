@@ -3,6 +3,7 @@ import type { Channel } from '@/types'
 import ChannelLogo from './ChannelLogo'
 import QualityBadge from './QualityBadge'
 import { fetchChannels } from '@/api/client'
+import { useAppContext } from '@/context/AppContext'
 
 interface Props {
   channel: Channel
@@ -12,6 +13,7 @@ interface Props {
 export default function Hero({ channel: initial, onPlay }: Props) {
   const [featured, setFeatured] = useState<Channel[]>([initial])
   const [current, setCurrent] = useState(0)
+  const { mpvAvailable } = useAppContext()
 
   useEffect(() => {
     fetchChannels({ category: 'destaque', limit: 8 }).then(res => {
@@ -22,101 +24,93 @@ export default function Hero({ channel: initial, onPlay }: Props) {
     }).catch(() => {})
   }, [])
 
-  // Auto-cycle every 12s
   useEffect(() => {
     if (featured.length <= 1) return
-    const t = setInterval(() => {
-      setCurrent(i => (i + 1) % featured.length)
-    }, 12000)
+    const t = setInterval(() => setCurrent(i => (i + 1) % featured.length), 12000)
     return () => clearInterval(t)
   }, [featured.length])
 
   const channel = featured[current] ?? initial
 
   return (
-    <div className="relative w-full h-80 md:h-96 overflow-hidden flex-shrink-0">
-      {/* Background: logo as blurred bg */}
+    <section className="relative min-h-[330px] overflow-hidden border-b border-white/5 bg-[#07070D]">
       <div className="absolute inset-0">
-        <div
-          className="absolute inset-0 scale-110 blur-2xl opacity-20"
-          style={{
-            backgroundImage: channel.logo ? `url(${channel.logo})` : undefined,
-            backgroundSize: 'cover',
-            backgroundPosition: 'center',
-          }}
-        />
-        <div className="absolute inset-0 bg-gradient-to-r from-bg-base via-bg-base/70 to-transparent" />
-        <div className="absolute inset-0 bg-gradient-to-t from-bg-base via-transparent to-transparent" />
-        {/* Violet glow accent */}
-        <div className="absolute bottom-0 left-0 w-96 h-48 bg-violet-glow opacity-30" />
+        <div className="absolute -left-32 top-0 h-96 w-96 rounded-full bg-violet-600/20 blur-3xl" />
+        <div className="absolute right-10 top-10 h-72 w-72 rounded-full bg-emerald-500/10 blur-3xl" />
+        <div className="absolute inset-0 bg-[linear-gradient(115deg,rgba(7,7,13,0.98)_0%,rgba(7,7,13,0.86)_43%,rgba(19,19,40,0.42)_100%)]" />
+        <div className="absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-bg-base to-transparent" />
       </div>
 
-      {/* Content */}
-      <div className="relative h-full flex items-end px-8 pb-8">
-        <div className="flex items-end gap-6">
-          {/* Channel logo */}
-          <div className="w-24 h-24 md:w-28 md:h-28 rounded-2xl overflow-hidden shadow-card flex-shrink-0
-                          border border-violet-600/20 animate-fade-in">
-            <ChannelLogo channel={channel} className="w-full h-full" size="lg" />
+      <div className="relative grid min-h-[330px] grid-cols-1 gap-6 px-7 pb-10 pt-8 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-end">
+        <div className="max-w-3xl animate-slide-up">
+          <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.035] px-3 py-1.5 text-[10px] font-black uppercase tracking-[0.24em] text-ink-400">
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+            Control room · catálogo validado pelo Python
           </div>
 
-          {/* Info */}
-          <div className="pb-1 animate-slide-up">
-            <div className="flex items-center gap-2 mb-1.5">
-              <QualityBadge quality={channel.quality} />
-              {channel.group && (
-                <span className="text-xs text-ink-500 font-medium truncate max-w-[160px]">
-                  {channel.group}
-                </span>
-              )}
-            </div>
-
-            <h1 className="text-2xl md:text-3xl font-bold text-white mb-1 line-clamp-2 max-w-md">
-              {channel.title}
-            </h1>
-
-            {channel.source && (
-              <div className="text-xs text-ink-500 font-mono mb-4">
-                via <span className="text-violet-400">{channel.source}</span>
-              </div>
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <QualityBadge quality={channel.quality} />
+            {channel.group && (
+              <span className="rounded-md border border-white/10 bg-black/20 px-2 py-1 text-xs font-semibold text-ink-300">
+                {channel.group}
+              </span>
             )}
+            {channel.source && (
+              <span className="rounded-md border border-violet-400/15 bg-violet-400/10 px-2 py-1 font-mono text-xs text-violet-200">
+                {channel.source}
+              </span>
+            )}
+          </div>
 
-            <div className="flex items-center gap-3">
-              <button
-                onClick={() => onPlay(channel, 'inline')}
-                className="btn-violet flex items-center gap-2"
-              >
-                <span>▶</span>
-                Assistir
-              </button>
+          <h1 className="mb-4 max-w-2xl text-4xl font-black leading-[0.95] tracking-[-0.04em] text-white md:text-6xl">
+            {channel.title}
+          </h1>
+
+          <p className="mb-6 max-w-xl text-sm leading-relaxed text-ink-400">
+            Abra no player interno quando a origem estiver saudável. Se o source for instável, use mpv para confirmar antes de descartar a lista.
+          </p>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              onClick={() => onPlay(channel, 'inline')}
+              className="btn-violet inline-flex items-center gap-2 text-sm"
+            >
+              <span>▶</span>
+              Assistir agora
+            </button>
+            {mpvAvailable && (
               <button
                 onClick={() => onPlay(channel, 'mpv')}
-                className="btn-ghost flex items-center gap-2"
+                className="btn-ghost inline-flex items-center gap-2 text-sm"
               >
                 <span>⧉</span>
-                Abrir mpv
+                Abrir no mpv
               </button>
-            </div>
+            )}
           </div>
         </div>
 
-        {/* Dot indicators */}
-        {featured.length > 1 && (
-          <div className="absolute bottom-6 right-8 flex gap-1.5">
-            {featured.map((_, i) => (
-              <button
-                key={i}
-                onClick={() => setCurrent(i)}
-                className={`h-1 rounded-full transition-all duration-300 ${
-                  i === current
-                    ? 'w-6 bg-violet-400'
-                    : 'w-1.5 bg-ink-600 hover:bg-ink-400'
-                }`}
-              />
-            ))}
+        <div className="hidden justify-self-end lg:block">
+          <div className="relative h-64 w-64 overflow-hidden rounded-[2rem] border border-white/10 bg-bg-elevated shadow-card">
+            <ChannelLogo channel={channel} className="h-full w-full" size="lg" />
+            <div className="absolute inset-0 rounded-[2rem] ring-1 ring-inset ring-white/10" />
           </div>
-        )}
+          {featured.length > 1 && (
+            <div className="mt-4 flex justify-center gap-1.5">
+              {featured.map((_, i) => (
+                <button
+                  key={i}
+                  onClick={() => setCurrent(i)}
+                  aria-label={`Selecionar destaque ${i + 1}`}
+                  className={`h-1.5 rounded-full transition-all duration-300 ${
+                    i === current ? 'w-8 bg-violet-300' : 'w-2 bg-white/20 hover:bg-white/40'
+                  }`}
+                />
+              ))}
+            </div>
+          )}
+        </div>
       </div>
-    </div>
+    </section>
   )
 }

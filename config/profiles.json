@@ -39,7 +39,12 @@
     "slug": "brasil-oficiais",
     "title": "Brasil - Oficiais e FAST",
     "description": "Brasil via iptv-org, Pluto TV, Samsung TV Plus e M3U.CL.",
-    "sources": ["iptv-org-br", "br-pluto", "br-samsung", "br-m3u-cl"],
+    "sources": [
+      "iptv-org-br",
+      "br-pluto",
+      "br-samsung",
+      "br-m3u-cl"
+    ],
     "prefer_validated": true,
     "max_entries": 800
   },
@@ -66,7 +71,7 @@
       "br-memorygame"
     ],
     "prefer_validated": true,
-    "max_entries": 0
+    "max_entries": 800
   },
   {
     "slug": "brasil-ramys",
@@ -89,12 +94,36 @@
     "title": "Brasil - Notícias",
     "description": "Canais brasileiros de jornalismo e notícias.",
     "sources": [
-      "iptv-org-br", "br-pluto", "br-samsung", "br-m3u-cl",
-      "br-tenorioabs", "br-pandonet-br", "br-brasiliptv", "br-telechancho",
-      "br-rcrodrigues", "br-iptv-com", "br-billy-krek"
+      "iptv-org-br",
+      "br-pluto",
+      "br-samsung",
+      "br-m3u-cl",
+      "br-tenorioabs",
+      "br-pandonet-br",
+      "br-brasiliptv",
+      "br-telechancho",
+      "br-rcrodrigues",
+      "br-iptv-com",
+      "br-billy-krek"
     ],
-    "include": ["noticia", "noticias", "news", "jornal", "cnn", "bandnews", "record news", "jp news", "globonews", "br noticias"],
-    "exclude": ["adult", "xxx", "erotico", "erótico"],
+    "include": [
+      "noticia",
+      "noticias",
+      "news",
+      "jornal",
+      "cnn",
+      "bandnews",
+      "record news",
+      "jp news",
+      "globonews",
+      "br noticias"
+    ],
+    "exclude": [
+      "adult",
+      "xxx",
+      "erotico",
+      "erótico"
+    ],
     "prefer_validated": true,
     "max_entries": 400
   },
@@ -103,14 +132,41 @@
     "title": "Brasil - Esportes",
     "description": "Canais brasileiros de esporte, futebol e eventos.",
     "sources": [
-      "iptv-org-br", "br-pluto", "br-m3u-cl",
-      "br-tenorioabs", "br-pandonet-br", "br-brasiliptv", "br-telechancho",
-      "br-rcrodrigues", "br-iptv-com", "br-billy-krek",
-      "br-ramys-01", "br-ramys-02", "br-ramys-03",
-      "br-ramys-04", "br-ramys-05", "br-ramys-06"
+      "iptv-org-br",
+      "br-pluto",
+      "br-m3u-cl",
+      "br-tenorioabs",
+      "br-pandonet-br",
+      "br-brasiliptv",
+      "br-telechancho",
+      "br-rcrodrigues",
+      "br-iptv-com",
+      "br-billy-krek",
+      "br-ramys-01",
+      "br-ramys-02",
+      "br-ramys-03",
+      "br-ramys-04",
+      "br-ramys-05",
+      "br-ramys-06"
     ],
-    "include": ["esporte", "esportes", "sport", "sports", "futebol", "premiere", "sportv", "espn", "fox sports", "combate", "ufc"],
-    "exclude": ["adult", "xxx", "casino"],
+    "include": [
+      "esporte",
+      "esportes",
+      "sport",
+      "sports",
+      "futebol",
+      "premiere",
+      "sportv",
+      "espn",
+      "fox sports",
+      "combate",
+      "ufc"
+    ],
+    "exclude": [
+      "adult",
+      "xxx",
+      "casino"
+    ],
     "prefer_validated": true,
     "max_entries": 500
   },
@@ -119,14 +175,43 @@
     "title": "Brasil - Filmes e Séries",
     "description": "Canais brasileiros de filmes, séries, cinema e blocos 24h.",
     "sources": [
-      "br-pluto", "br-samsung", "br-m3u-cl",
-      "br-tenorioabs", "br-pandonet-mayores", "br-cinefilovadios", "br-cinedos",
-      "br-pandonet-br", "br-brasiliptv", "br-billy-krek",
-      "br-ramys-01", "br-ramys-02", "br-ramys-03",
-      "br-ramys-04", "br-ramys-05", "br-ramys-06"
+      "br-pluto",
+      "br-samsung",
+      "br-m3u-cl",
+      "br-tenorioabs",
+      "br-pandonet-mayores",
+      "br-cinefilovadios",
+      "br-cinedos",
+      "br-pandonet-br",
+      "br-brasiliptv",
+      "br-billy-krek",
+      "br-ramys-01",
+      "br-ramys-02",
+      "br-ramys-03",
+      "br-ramys-04",
+      "br-ramys-05",
+      "br-ramys-06"
     ],
-    "include": ["filme", "filmes", "series", "séries", "serie", "cinema", "cine", "movie", "movies", "telecine", "hbo", "24h"],
-    "exclude": ["adult", "xxx", "erotico", "erótico"],
+    "include": [
+      "filme",
+      "filmes",
+      "series",
+      "séries",
+      "serie",
+      "cinema",
+      "cine",
+      "movie",
+      "movies",
+      "telecine",
+      "hbo",
+      "24h"
+    ],
+    "exclude": [
+      "adult",
+      "xxx",
+      "erotico",
+      "erótico"
+    ],
     "prefer_validated": true,
     "max_entries": 900
   },
@@ -135,11 +220,31 @@
     "title": "Brasil - Infantil",
     "description": "Canais infantis, desenhos e animação em português.",
     "sources": [
-      "iptv-org-br", "br-pluto", "br-samsung", "br-m3u-cl",
-      "br-tenorioabs", "br-pandonet-br", "br-brasiliptv", "br-billy-krek"
+      "iptv-org-br",
+      "br-pluto",
+      "br-samsung",
+      "br-m3u-cl",
+      "br-tenorioabs",
+      "br-pandonet-br",
+      "br-brasiliptv",
+      "br-billy-krek"
     ],
-    "include": ["kids", "infantil", "crianca", "criança", "desenho", "desenhos", "cartoon", "animation", "animacao", "animação"],
-    "exclude": ["adult", "xxx"],
+    "include": [
+      "kids",
+      "infantil",
+      "crianca",
+      "criança",
+      "desenho",
+      "desenhos",
+      "cartoon",
+      "animation",
+      "animacao",
+      "animação"
+    ],
+    "exclude": [
+      "adult",
+      "xxx"
+    ],
     "prefer_validated": true,
     "max_entries": 400
   },
@@ -148,11 +253,29 @@
     "title": "Brasil - Música",
     "description": "Canais de música e videoclipes.",
     "sources": [
-      "iptv-org-br", "br-pluto", "br-samsung", "br-m3u-cl",
-      "br-tenorioabs", "br-pandonet-br", "br-brasiliptv", "br-billy-krek"
+      "iptv-org-br",
+      "br-pluto",
+      "br-samsung",
+      "br-m3u-cl",
+      "br-tenorioabs",
+      "br-pandonet-br",
+      "br-brasiliptv",
+      "br-billy-krek"
     ],
-    "include": ["music", "musica", "música", "clipe", "videoclipe", "mtv", "kiss", "sertanejo"],
-    "exclude": ["adult", "xxx"],
+    "include": [
+      "music",
+      "musica",
+      "música",
+      "clipe",
+      "videoclipe",
+      "mtv",
+      "kiss",
+      "sertanejo"
+    ],
+    "exclude": [
+      "adult",
+      "xxx"
+    ],
     "prefer_validated": true,
     "max_entries": 300
   },
@@ -161,20 +284,44 @@
     "title": "Brasil - Religiosos",
     "description": "Canais religiosos do Brasil.",
     "sources": [
-      "iptv-org-br", "br-pluto", "br-samsung", "br-m3u-cl",
-      "br-tenorioabs", "br-pandonet-br", "br-brasiliptv", "br-billy-krek"
+      "iptv-org-br",
+      "br-pluto",
+      "br-samsung",
+      "br-m3u-cl",
+      "br-tenorioabs",
+      "br-pandonet-br",
+      "br-brasiliptv",
+      "br-billy-krek"
     ],
-    "include": ["religious", "religioso", "religiosos", "igreja", "evangel", "catol", "gospel", "aparecida", "vida"],
-    "exclude": ["adult", "xxx"],
+    "include": [
+      "religious",
+      "religioso",
+      "religiosos",
+      "igreja",
+      "evangel",
+      "catol",
+      "gospel",
+      "aparecida",
+      "vida"
+    ],
+    "exclude": [
+      "adult",
+      "xxx"
+    ],
     "prefer_validated": true,
     "max_entries": 300
   },
-
   {
     "slug": "mexico",
     "title": "México - Todos",
     "description": "Todas as fontes mexicanas: iptv-org, Pluto TV, Tubi, Samsung e M3U.CL.",
-    "sources": ["iptv-org-mx", "mx-pluto", "mx-tubi", "mx-samsung", "mx-m3u-cl"],
+    "sources": [
+      "iptv-org-mx",
+      "mx-pluto",
+      "mx-tubi",
+      "mx-samsung",
+      "mx-m3u-cl"
+    ],
     "prefer_validated": true,
     "max_entries": 0
   },
@@ -182,9 +329,26 @@
     "slug": "mexico-noticias",
     "title": "México - Notícias",
     "description": "Canais mexicanos de jornalismo e notícias.",
-    "sources": ["iptv-org-mx", "mx-pluto", "mx-tubi", "mx-samsung", "mx-m3u-cl"],
-    "include": ["noticia", "noticias", "news", "canal 10", "aztecanews", "foro tv", "milenio"],
-    "exclude": ["adult", "xxx"],
+    "sources": [
+      "iptv-org-mx",
+      "mx-pluto",
+      "mx-tubi",
+      "mx-samsung",
+      "mx-m3u-cl"
+    ],
+    "include": [
+      "noticia",
+      "noticias",
+      "news",
+      "canal 10",
+      "aztecanews",
+      "foro tv",
+      "milenio"
+    ],
+    "exclude": [
+      "adult",
+      "xxx"
+    ],
     "prefer_validated": true,
     "max_entries": 300
   },
@@ -192,69 +356,114 @@
     "slug": "mexico-esportes",
     "title": "México - Esportes",
     "description": "Canais mexicanos de esporte e futebol.",
-    "sources": ["iptv-org-mx", "mx-pluto", "mx-tubi", "mx-samsung", "mx-m3u-cl"],
-    "include": ["sport", "sports", "esporte", "esportes", "futbol", "futebol", "espn", "fox sports", "claro sports", "tdn"],
-    "exclude": ["adult", "xxx"],
+    "sources": [
+      "iptv-org-mx",
+      "mx-pluto",
+      "mx-tubi",
+      "mx-samsung",
+      "mx-m3u-cl"
+    ],
+    "include": [
+      "sport",
+      "sports",
+      "esporte",
+      "esportes",
+      "futbol",
+      "futebol",
+      "espn",
+      "fox sports",
+      "claro sports",
+      "tdn"
+    ],
+    "exclude": [
+      "adult",
+      "xxx"
+    ],
     "prefer_validated": true,
     "max_entries": 300
   },
-
   {
     "slug": "argentina",
     "title": "Argentina - Todos",
     "description": "Todas as fontes argentinas: iptv-org, Pluto TV e M3U.CL.",
-    "sources": ["iptv-org-ar", "ar-pluto", "ar-m3u-cl"],
+    "sources": [
+      "iptv-org-ar",
+      "ar-pluto",
+      "ar-m3u-cl"
+    ],
     "prefer_validated": true,
     "max_entries": 0
   },
-
   {
     "slug": "chile",
     "title": "Chile - Todos",
     "description": "Todas as fontes chilenas: iptv-org, Pluto TV, Samsung e M3U.CL.",
-    "sources": ["iptv-org-cl", "cl-pluto", "cl-samsung", "cl-m3u-cl"],
+    "sources": [
+      "iptv-org-cl",
+      "cl-pluto",
+      "cl-samsung",
+      "cl-m3u-cl"
+    ],
     "prefer_validated": true,
     "max_entries": 0
   },
-
   {
     "slug": "colombia",
     "title": "Colômbia - Todos",
     "description": "Todas as fontes colombianas: iptv-org, Pluto TV e M3U.CL.",
-    "sources": ["iptv-org-co", "co-pluto", "co-m3u-cl"],
+    "sources": [
+      "iptv-org-co",
+      "co-pluto",
+      "co-m3u-cl"
+    ],
     "prefer_validated": true,
     "max_entries": 0
   },
-
   {
     "slug": "venezuela",
     "title": "Venezuela - Todos",
     "description": "Fontes venezuelanas: iptv-org e M3U.CL.",
-    "sources": ["iptv-org-ve", "ve-m3u-cl"],
+    "sources": [
+      "iptv-org-ve",
+      "ve-m3u-cl"
+    ],
     "prefer_validated": true,
     "max_entries": 0
   },
-
   {
     "slug": "peru",
     "title": "Peru - Todos",
     "description": "Fontes peruanas: iptv-org e M3U.CL.",
-    "sources": ["iptv-org-pe", "pe-m3u-cl"],
+    "sources": [
+      "iptv-org-pe",
+      "pe-m3u-cl"
+    ],
     "prefer_validated": true,
     "max_entries": 0
   },
-
   {
     "slug": "latam-sul",
     "title": "América do Sul",
     "description": "Todos os países da América do Sul em fontes oficiais.",
     "sources": [
-      "iptv-org-br", "br-pluto", "br-samsung", "br-m3u-cl",
-      "iptv-org-ar", "ar-pluto", "ar-m3u-cl",
-      "iptv-org-cl", "cl-pluto", "cl-samsung", "cl-m3u-cl",
-      "iptv-org-co", "co-pluto", "co-m3u-cl",
-      "iptv-org-ve", "ve-m3u-cl",
-      "iptv-org-pe", "pe-m3u-cl",
+      "iptv-org-br",
+      "br-pluto",
+      "br-samsung",
+      "br-m3u-cl",
+      "iptv-org-ar",
+      "ar-pluto",
+      "ar-m3u-cl",
+      "iptv-org-cl",
+      "cl-pluto",
+      "cl-samsung",
+      "cl-m3u-cl",
+      "iptv-org-co",
+      "co-pluto",
+      "co-m3u-cl",
+      "iptv-org-ve",
+      "ve-m3u-cl",
+      "iptv-org-pe",
+      "pe-m3u-cl",
       "iptv-org-uy",
       "iptv-org-py",
       "iptv-org-ec",
@@ -268,9 +477,16 @@
     "title": "América Central e Caribe",
     "description": "América Central e Caribe em fontes iptv-org.",
     "sources": [
-      "iptv-org-cr", "iptv-org-pa", "iptv-org-hn", "iptv-org-gt",
-      "iptv-org-sv", "iptv-org-ni", "iptv-org-cu",
-      "iptv-org-do", "iptv-org-pr", "iptv-org-jm",
+      "iptv-org-cr",
+      "iptv-org-pa",
+      "iptv-org-hn",
+      "iptv-org-gt",
+      "iptv-org-sv",
+      "iptv-org-ni",
+      "iptv-org-cu",
+      "iptv-org-do",
+      "iptv-org-pr",
+      "iptv-org-jm",
       "mx-m3u-cl"
     ],
     "prefer_validated": true,
@@ -281,10 +497,21 @@
     "title": "LATAM Priority",
     "description": "Brasil, Argentina, México e Colômbia em fontes oficiais e comunitárias confiáveis.",
     "sources": [
-      "iptv-org-br", "br-pluto", "br-samsung", "br-m3u-cl",
-      "iptv-org-ar", "ar-pluto", "ar-m3u-cl",
-      "iptv-org-mx", "mx-pluto", "mx-tubi", "mx-samsung", "mx-m3u-cl",
-      "iptv-org-co", "co-pluto", "co-m3u-cl"
+      "iptv-org-br",
+      "br-pluto",
+      "br-samsung",
+      "br-m3u-cl",
+      "iptv-org-ar",
+      "ar-pluto",
+      "ar-m3u-cl",
+      "iptv-org-mx",
+      "mx-pluto",
+      "mx-tubi",
+      "mx-samsung",
+      "mx-m3u-cl",
+      "iptv-org-co",
+      "co-pluto",
+      "co-m3u-cl"
     ],
     "prefer_validated": true,
     "max_entries": 1500
@@ -294,16 +521,48 @@
     "title": "LATAM - Esportes",
     "description": "Canais esportivos de toda a América Latina.",
     "sources": [
-      "iptv-org-br", "br-pluto", "br-m3u-cl",
-      "iptv-org-ar", "ar-pluto", "ar-m3u-cl",
-      "iptv-org-mx", "mx-pluto", "mx-tubi", "mx-m3u-cl",
-      "iptv-org-co", "co-pluto", "co-m3u-cl",
-      "iptv-org-cl", "cl-pluto", "cl-m3u-cl",
-      "iptv-org-ve", "ve-m3u-cl",
-      "iptv-org-pe", "pe-m3u-cl"
+      "iptv-org-br",
+      "br-pluto",
+      "br-m3u-cl",
+      "iptv-org-ar",
+      "ar-pluto",
+      "ar-m3u-cl",
+      "iptv-org-mx",
+      "mx-pluto",
+      "mx-tubi",
+      "mx-m3u-cl",
+      "iptv-org-co",
+      "co-pluto",
+      "co-m3u-cl",
+      "iptv-org-cl",
+      "cl-pluto",
+      "cl-m3u-cl",
+      "iptv-org-ve",
+      "ve-m3u-cl",
+      "iptv-org-pe",
+      "pe-m3u-cl"
     ],
-    "include": ["esporte", "esportes", "sport", "sports", "futbol", "futebol", "espn", "fox sports", "premiere", "sportv", "claro sports", "tdn", "directv sports", "golTV"],
-    "exclude": ["adult", "xxx", "casino"],
+    "include": [
+      "esporte",
+      "esportes",
+      "sport",
+      "sports",
+      "futbol",
+      "futebol",
+      "espn",
+      "fox sports",
+      "premiere",
+      "sportv",
+      "claro sports",
+      "tdn",
+      "directv sports",
+      "golTV"
+    ],
+    "exclude": [
+      "adult",
+      "xxx",
+      "casino"
+    ],
     "prefer_validated": true,
     "max_entries": 600
   },
@@ -312,27 +571,58 @@
     "title": "LATAM - Notícias",
     "description": "Canais jornalísticos de toda a América Latina.",
     "sources": [
-      "iptv-org-br", "br-pluto", "br-m3u-cl",
-      "iptv-org-ar", "ar-pluto", "ar-m3u-cl",
-      "iptv-org-mx", "mx-pluto", "mx-tubi", "mx-m3u-cl",
-      "iptv-org-co", "co-pluto", "co-m3u-cl",
-      "iptv-org-cl", "cl-pluto", "cl-m3u-cl",
-      "iptv-org-ve", "ve-m3u-cl",
-      "iptv-org-pe", "pe-m3u-cl"
+      "iptv-org-br",
+      "br-pluto",
+      "br-m3u-cl",
+      "iptv-org-ar",
+      "ar-pluto",
+      "ar-m3u-cl",
+      "iptv-org-mx",
+      "mx-pluto",
+      "mx-tubi",
+      "mx-m3u-cl",
+      "iptv-org-co",
+      "co-pluto",
+      "co-m3u-cl",
+      "iptv-org-cl",
+      "cl-pluto",
+      "cl-m3u-cl",
+      "iptv-org-ve",
+      "ve-m3u-cl",
+      "iptv-org-pe",
+      "pe-m3u-cl"
     ],
-    "include": ["noticia", "noticias", "news", "jornal", "cnn", "telesur", "dw", "rt", "france 24", "bbc"],
-    "exclude": ["adult", "xxx", "casino"],
+    "include": [
+      "noticia",
+      "noticias",
+      "news",
+      "jornal",
+      "cnn",
+      "telesur",
+      "dw",
+      "rt",
+      "france 24",
+      "bbc"
+    ],
+    "exclude": [
+      "adult",
+      "xxx",
+      "casino"
+    ],
     "prefer_validated": true,
     "max_entries": 400
   },
-
   {
     "slug": "portugues",
     "title": "Português - Brasil e Portugal",
     "description": "Conteúdo em português separado de Espanha e EUA.",
     "sources": [
-      "iptv-org-br", "br-pluto", "br-samsung", "br-m3u-cl",
-      "iptv-org-pt", "pt-m3u-cl"
+      "iptv-org-br",
+      "br-pluto",
+      "br-samsung",
+      "br-m3u-cl",
+      "iptv-org-pt",
+      "pt-m3u-cl"
     ],
     "prefer_validated": true,
     "max_entries": 1200
@@ -341,16 +631,26 @@
     "slug": "iberia-focus",
     "title": "Ibéria Focus",
     "description": "Portugal e Espanha em uma playlist pronta para consumo.",
-    "sources": ["iptv-org-pt", "pt-m3u-cl", "iptv-org-es", "es-samsung", "es-m3u-cl"],
+    "sources": [
+      "iptv-org-pt",
+      "pt-m3u-cl",
+      "iptv-org-es",
+      "es-samsung",
+      "es-m3u-cl"
+    ],
     "prefer_validated": true,
     "max_entries": 500
   },
-
   {
     "slug": "us-wide",
     "title": "USA Wide",
     "description": "Pacote mais amplo para Estados Unidos: iptv-org, Pluto, Samsung e Tubi.",
-    "sources": ["iptv-org-us", "us-pluto", "us-samsung", "us-tubi"],
+    "sources": [
+      "iptv-org-us",
+      "us-pluto",
+      "us-samsung",
+      "us-tubi"
+    ],
     "prefer_validated": true,
     "max_entries": 900
   },
@@ -359,49 +659,80 @@
     "title": "América do Norte",
     "description": "Estados Unidos e Canadá em fontes oficiais e FAST.",
     "sources": [
-      "iptv-org-us", "us-pluto", "us-samsung", "us-tubi",
-      "iptv-org-ca", "ca-tubi", "ca-samsung"
+      "iptv-org-us",
+      "us-pluto",
+      "us-samsung",
+      "us-tubi",
+      "iptv-org-ca",
+      "ca-tubi",
+      "ca-samsung"
     ],
     "prefer_validated": true,
     "max_entries": 1200
   },
-
   {
     "slug": "europa",
     "title": "Europa",
     "description": "Principais países europeus via iptv-org e serviços FAST.",
     "sources": [
-      "iptv-org-gb", "gb-samsung", "gb-pluto",
-      "iptv-org-de", "de-samsung", "de-pluto",
-      "iptv-org-fr", "fr-samsung", "fr-pluto",
-      "iptv-org-it", "it-samsung", "it-pluto",
-      "iptv-org-es", "es-samsung", "es-m3u-cl",
-      "iptv-org-pt", "pt-m3u-cl",
-      "iptv-org-nl", "nl-samsung",
-      "iptv-org-pl", "iptv-org-se", "iptv-org-no",
-      "iptv-org-dk", "iptv-org-be", "iptv-org-at",
-      "iptv-org-ch", "iptv-org-tr"
+      "iptv-org-gb",
+      "gb-samsung",
+      "gb-pluto",
+      "iptv-org-de",
+      "de-samsung",
+      "de-pluto",
+      "iptv-org-fr",
+      "fr-samsung",
+      "fr-pluto",
+      "iptv-org-it",
+      "it-samsung",
+      "it-pluto",
+      "iptv-org-es",
+      "es-samsung",
+      "es-m3u-cl",
+      "iptv-org-pt",
+      "pt-m3u-cl",
+      "iptv-org-nl",
+      "nl-samsung",
+      "iptv-org-pl",
+      "iptv-org-se",
+      "iptv-org-no",
+      "iptv-org-dk",
+      "iptv-org-be",
+      "iptv-org-at",
+      "iptv-org-ch",
+      "iptv-org-tr"
     ],
     "prefer_validated": true,
     "max_entries": 2000
   },
-
   {
     "slug": "global-fast",
     "title": "Global FAST",
     "description": "Todos os canais FAST gratuitos (Pluto, Tubi, Samsung) de todos os países.",
     "sources": [
-      "br-pluto", "br-samsung",
-      "mx-pluto", "mx-tubi", "mx-samsung",
+      "br-pluto",
+      "br-samsung",
+      "mx-pluto",
+      "mx-tubi",
+      "mx-samsung",
       "ar-pluto",
-      "cl-pluto", "cl-samsung",
+      "cl-pluto",
+      "cl-samsung",
       "co-pluto",
-      "us-pluto", "us-samsung", "us-tubi",
-      "ca-tubi", "ca-samsung",
-      "gb-samsung", "gb-pluto",
-      "de-samsung", "de-pluto",
-      "fr-samsung", "fr-pluto",
-      "it-samsung", "it-pluto",
+      "us-pluto",
+      "us-samsung",
+      "us-tubi",
+      "ca-tubi",
+      "ca-samsung",
+      "gb-samsung",
+      "gb-pluto",
+      "de-samsung",
+      "de-pluto",
+      "fr-samsung",
+      "fr-pluto",
+      "it-samsung",
+      "it-pluto",
       "es-samsung",
       "nl-samsung"
     ],
@@ -412,46 +743,100 @@
     "slug": "worldwide-ramys",
     "title": "Mundial Ramys",
     "description": "Listas mundiais da coleção Ramys com canais de múltiplos países.",
-    "sources": ["ramys-mundial-01", "ramys-mundial-02"],
+    "sources": [
+      "ramys-mundial-01",
+      "ramys-mundial-02"
+    ],
     "prefer_validated": true,
     "max_entries": 0
   },
-
   {
     "slug": "news-and-docs",
     "title": "News & Docs",
     "description": "Recorte global por palavras-chave para jornalismo e documentários.",
-    "include": ["news", "noticias", "notícia", "document", "documentary", "documentario", "documentário", "cultura", "culture"],
-    "exclude": ["adult", "xxx", "casino"],
+    "include": [
+      "news",
+      "noticias",
+      "notícia",
+      "document",
+      "documentary",
+      "documentario",
+      "documentário",
+      "cultura",
+      "culture"
+    ],
+    "exclude": [
+      "adult",
+      "xxx",
+      "casino"
+    ],
     "prefer_validated": true,
     "max_entries": 500
   },
-
   {
     "slug": "kodi-ready",
     "title": "Kodi Ready",
     "description": "Seleção compacta e validada de canais brasileiros para uso direto no Kodi: notícias, esportes, abertos e FAST.",
     "sources": [
-      "iptv-org-br", "br-pluto", "br-samsung", "br-m3u-cl",
-      "br-tenorioabs", "br-pandonet-br", "br-brasiliptv", "br-billy-krek",
-      "br-rcrodrigues", "br-iptv-com"
+      "iptv-org-br",
+      "br-pluto",
+      "br-samsung",
+      "br-m3u-cl",
+      "br-tenorioabs",
+      "br-pandonet-br",
+      "br-brasiliptv",
+      "br-billy-krek",
+      "br-rcrodrigues",
+      "br-iptv-com"
     ],
-    "exclude": ["adult", "xxx", "erotico", "erótico", "casino", "18+"],
+    "exclude": [
+      "adult",
+      "xxx",
+      "erotico",
+      "erótico",
+      "casino",
+      "18+"
+    ],
     "prefer_validated": true,
     "max_entries": 500
   },
-
   {
     "slug": "brasil-abertos",
     "title": "Brasil - TV Aberta",
     "description": "Canais da TV aberta brasileira: Globo, SBT, Record, Band, Cultura e afiliadas.",
     "sources": [
-      "iptv-org-br", "br-pluto", "br-samsung", "br-m3u-cl",
-      "br-tenorioabs", "br-pandonet-br", "br-brasiliptv", "br-billy-krek",
-      "br-rcrodrigues", "br-iptv-com", "br-ramys-01", "br-ramys-02"
+      "iptv-org-br",
+      "br-pluto",
+      "br-samsung",
+      "br-m3u-cl",
+      "br-tenorioabs",
+      "br-pandonet-br",
+      "br-brasiliptv",
+      "br-billy-krek",
+      "br-rcrodrigues",
+      "br-iptv-com",
+      "br-ramys-01",
+      "br-ramys-02"
     ],
-    "include": ["globo", "sbt", "record", "band", "cultura", "cbn", "gazeta", "manchete", "tv brasil", "educativa", "futura", "multishow"],
-    "exclude": ["adult", "xxx", "casino"],
+    "include": [
+      "globo",
+      "sbt",
+      "record",
+      "band",
+      "cultura",
+      "cbn",
+      "gazeta",
+      "manchete",
+      "tv brasil",
+      "educativa",
+      "futura",
+      "multishow"
+    ],
+    "exclude": [
+      "adult",
+      "xxx",
+      "casino"
+    ],
     "prefer_validated": true,
     "max_entries": 300
   }

@@ -14,9 +14,9 @@ interface AppContextValue {
 export const AppContext = createContext<AppContextValue>({
   favorites: [],
   isFavorite: () => false,
-  toggleFavorite: () => {},
+  toggleFavorite: () => { },
   history: [],
-  pushHistory: () => {},
+  pushHistory: () => { },
   nowPlaying: null,
   mpvAvailable: false,
 })

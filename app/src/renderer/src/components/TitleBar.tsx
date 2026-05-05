@@ -6,28 +6,28 @@ interface Props {
 
 export default function TitleBar({ nowPlaying }: Props) {
   return (
-    <div className="drag-region flex items-center justify-between h-9 bg-bg-base border-b border-violet-600/10 flex-shrink-0 px-4">
-      {/* Left: brand */}
-      <div className="no-drag flex items-center gap-2">
-        <div className="w-2 h-2 rounded-full bg-violet-500 animate-pulse-violet" />
-        <span className="text-xs font-bold text-violet-300 tracking-widest uppercase select-none">
-          IPTV Studio
-        </span>
+    <div className="drag-region flex h-10 flex-shrink-0 items-center justify-between border-b border-white/10 bg-[#050508]/95 px-4 backdrop-blur-xl">
+      <div className="no-drag flex items-center gap-3">
+        <div className="relative flex h-5 w-5 items-center justify-center rounded-md border border-violet-400/25 bg-violet-400/10">
+          <div className="h-1.5 w-1.5 rounded-full bg-violet-300 shadow-violet-sm" />
+        </div>
+        <div className="select-none">
+          <span className="text-[11px] font-black uppercase tracking-[0.28em] text-white">IPTV</span>
+          <span className="ml-2 text-[11px] font-semibold uppercase tracking-[0.22em] text-violet-300">Studio</span>
+        </div>
       </div>
 
-      {/* Center: now playing */}
       {nowPlaying && (
-        <div className="no-drag flex items-center gap-2 max-w-xs">
-          <div className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse flex-shrink-0" />
-          <span className="text-xs text-ink-400 truncate">
-            <span className="text-emerald-400 font-medium">Tocando: </span>
+        <div className="no-drag hidden max-w-sm items-center gap-2 rounded-full border border-emerald-400/15 bg-emerald-400/10 px-3 py-1 md:flex">
+          <div className="h-1.5 w-1.5 flex-shrink-0 rounded-full bg-emerald-300 animate-pulse" />
+          <span className="truncate text-xs text-emerald-100">
+            <span className="font-black uppercase tracking-wider text-emerald-300">Ao vivo </span>
             {nowPlaying.title}
           </span>
         </div>
       )}
 
-      {/* Right: version */}
-      <div className="no-drag text-[10px] font-mono text-ink-700 select-none">v1.0</div>
+      <div className="no-drag select-none rounded-full border border-white/10 px-2.5 py-1 font-mono text-[10px] text-ink-600">local</div>
     </div>
   )
 }

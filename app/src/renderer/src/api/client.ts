@@ -1,9 +1,24 @@
-import type { ChannelsResponse, CategoriesResponse } from '@/types'
+import type {
+  BackendStateResponse,
+  CategoriesResponse,
+  ChannelsResponse,
+  KodiStatusResponse,
+} from '@/types'
 
 const PYTHON_API = 'http://127.0.0.1:8472'
 
 async function get<T>(path: string): Promise<T> {
   const res = await fetch(`${PYTHON_API}${path}`)
+  if (!res.ok) throw new Error(`HTTP ${res.status}`)
+  return res.json()
+}
+
+async function post<T>(path: string, payload?: unknown): Promise<T> {
+  const res = await fetch(`${PYTHON_API}${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: payload == null ? undefined : JSON.stringify(payload),
+  })
   if (!res.ok) throw new Error(`HTTP ${res.status}`)
   return res.json()
 }
@@ -27,16 +42,20 @@ export async function fetchChannels(opts: {
   return get(`/api/channels${qs ? '?' + qs : ''}`)
 }
 
+export async function fetchBackendState(): Promise<BackendStateResponse> {
+  return get('/api/state')
+}
+
+export async function fetchKodiStatus(): Promise<KodiStatusResponse> {
+  return get('/api/kodi/status')
+}
+
 export async function apiPlay(url: string, title: string): Promise<void> {
-  await fetch(`${PYTHON_API}/api/play`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ url, title }),
-  })
+  await post('/api/play', { url, title })
 }
 
 export async function apiStop(): Promise<void> {
-  await fetch(`${PYTHON_API}/api/stop`, { method: 'POST' })
+  await post('/api/stop')
 }
 
 // Roteia o stream pelo handler nativo iptv:// registrado no processo principal.

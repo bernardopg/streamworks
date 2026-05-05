@@ -25,102 +25,102 @@ export default function ChannelCard({ channel, onPlay }: Props) {
     onPlay(channel, 'mpv')
   }
 
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault()
+      onPlay(channel, 'inline')
+    }
+  }
+
   return (
     <div
+      role="button"
+      tabIndex={0}
+      aria-label={`Assistir ${channel.title}`}
       className={`
-        relative flex-shrink-0 w-44 rounded-xl overflow-hidden cursor-pointer
-        bg-bg-card border transition-all duration-200 group select-none
+        group relative w-48 flex-shrink-0 cursor-pointer select-none overflow-hidden rounded-2xl
+        border bg-[#0B0B17] shadow-card transition-all duration-200
+        focus:outline-none focus:ring-2 focus:ring-violet-500/50 focus:ring-offset-2 focus:ring-offset-bg-base
         ${isNowPlaying
-          ? 'border-emerald-500/60 shadow-emerald'
+          ? 'border-emerald-400/60 shadow-emerald'
           : hovered
-            ? 'border-violet-500/50 shadow-card-hover scale-[1.04] -translate-y-1.5'
-            : 'border-transparent shadow-card'
+            ? 'border-violet-400/40 shadow-card-hover -translate-y-1'
+            : 'border-white/[0.08] hover:border-white/15'
         }
       `}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
       onClick={() => onPlay(channel, 'inline')}
+      onKeyDown={handleKeyDown}
     >
-      {/* Logo area */}
-      <div className="relative h-28 w-full bg-bg-elevated overflow-hidden">
-        <ChannelLogo channel={channel} className="w-full h-full" />
+      <div className="relative h-32 w-full overflow-hidden bg-gradient-to-br from-bg-elevated to-black">
+        <ChannelLogo channel={channel} className="h-full w-full" />
+        <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/10 to-transparent opacity-90" />
+        <div className="absolute inset-0 bg-violet-500/0 transition group-hover:bg-violet-500/10" />
 
-        {/* Dark overlay on hover */}
-        <div
-          className={`absolute inset-0 bg-bg-base transition-opacity duration-200
-            ${hovered ? 'opacity-55' : 'opacity-0'}`}
-        />
-
-        {/* Play button */}
-        <div
-          className={`absolute inset-0 flex items-center justify-center transition-all duration-200
-            ${hovered ? 'opacity-100 scale-100' : 'opacity-0 scale-75'}`}
-        >
-          <div className="w-11 h-11 rounded-full bg-violet-600/90 flex items-center justify-center
-                          shadow-violet border border-violet-400/30">
-            <span className="text-white text-base ml-0.5">▶</span>
-          </div>
-        </div>
-
-        {/* Badges row */}
-        <div className="absolute top-2 left-2 flex items-center gap-1">
+        <div className="absolute left-2 top-2 flex items-center gap-1.5">
           <QualityBadge quality={channel.quality} />
           {isNowPlaying && (
-            <span className="quality-badge bg-emerald-500/20 border-emerald-500/50 text-emerald-300">
-              ▶
+            <span className="quality-badge border-emerald-500/50 bg-emerald-500/20 text-emerald-300">
+              ON
             </span>
           )}
         </div>
 
-        {/* Favorite button */}
         <button
           onClick={handleFav}
-          className={`absolute top-2 right-2 w-6 h-6 rounded-md flex items-center justify-center
-                      transition-all duration-150 text-sm
-                      ${fav
-                        ? 'text-red-400 bg-red-500/20 border border-red-500/40'
-                        : 'text-ink-500 bg-bg-glass border border-ink-700/40 opacity-0 group-hover:opacity-100'
-                      }`}
+          className={`absolute right-2 top-2 flex h-8 w-8 items-center justify-center rounded-xl border text-sm backdrop-blur-md transition-all duration-150 focus:outline-none focus:ring-2 focus:ring-red-400/40 ${
+            fav
+              ? 'border-red-400/40 bg-red-500/20 text-red-300'
+              : 'border-white/10 bg-black/35 text-ink-400 opacity-0 group-hover:opacity-100 group-focus:opacity-100 hover:text-white'
+          }`}
           title={fav ? 'Remover favorito' : 'Adicionar favorito'}
+          aria-label={fav ? 'Remover favorito' : 'Adicionar favorito'}
         >
           {fav ? '♥' : '♡'}
         </button>
+
+        <div className={`absolute inset-0 flex items-center justify-center transition-all duration-200 ${hovered ? 'opacity-100' : 'opacity-0 group-focus:opacity-100'}`}>
+          <div className="flex h-12 w-12 items-center justify-center rounded-full border border-white/20 bg-white/15 shadow-card backdrop-blur-xl">
+            <span className="ml-0.5 text-lg text-white">▶</span>
+          </div>
+        </div>
       </div>
 
-      {/* Info */}
-      <div className="px-3 py-2.5">
-        <div className="text-sm font-semibold text-ink-100 truncate mb-0.5 group-hover:text-white transition-colors leading-snug">
+      <div className="space-y-2 px-3.5 py-3">
+        <div className="line-clamp-2 min-h-[38px] text-sm font-black leading-tight tracking-[-0.01em] text-ink-100 transition-colors group-hover:text-white">
           {channel.title}
         </div>
-        {channel.group && (
-          <div className="text-[11px] text-ink-500 truncate">{channel.group}</div>
-        )}
+        <div className="flex items-center justify-between gap-2 text-[11px]">
+          <span className="min-w-0 truncate text-ink-500">{channel.group || 'Sem grupo'}</span>
+          {channel.source && (
+            <span className="max-w-[74px] truncate rounded-md border border-white/[0.08] bg-white/[0.035] px-1.5 py-0.5 font-mono text-[10px] text-violet-300">
+              {channel.source}
+            </span>
+          )}
+        </div>
       </div>
 
-      {/* Hover action bar */}
-      <div
-        className={`absolute bottom-0 inset-x-0 flex items-center justify-between px-2.5 py-1.5
-                    bg-gradient-to-t from-bg-base to-transparent transition-all duration-200
-                    ${hovered ? 'opacity-100' : 'opacity-0'}`}
-      >
-        <span className="text-[10px] text-violet-400 font-mono truncate max-w-[72px]">
-          {channel.source}
-        </span>
+      <div className={`absolute inset-x-0 bottom-0 flex items-center justify-between bg-gradient-to-t from-black/95 via-black/65 to-transparent px-3 py-2 transition-all duration-200 ${hovered ? 'translate-y-0 opacity-100' : 'translate-y-2 opacity-0 group-focus-within:translate-y-0 group-focus-within:opacity-100'}`}>
+        <button
+          onClick={(e) => { e.stopPropagation(); onPlay(channel, 'inline') }}
+          className="rounded-lg bg-violet-500 px-3 py-1.5 text-xs font-black text-white transition hover:bg-violet-400"
+        >
+          Assistir
+        </button>
         {mpvAvailable && (
           <button
             onClick={handleMpv}
             title="Abrir no mpv"
-            className="text-ink-400 hover:text-emerald-400 transition-colors text-sm leading-none"
+            aria-label={`Abrir ${channel.title} no mpv`}
+            className="rounded-lg border border-white/15 px-2.5 py-1.5 text-xs font-bold text-ink-300 transition hover:border-emerald-400/40 hover:text-emerald-300 focus:outline-none focus:ring-2 focus:ring-emerald-400/30"
           >
-            ⧉
+            mpv
           </button>
         )}
       </div>
 
-      {/* Now playing bottom glow */}
-      {isNowPlaying && (
-        <div className="absolute inset-x-0 bottom-0 h-0.5 bg-emerald-500" />
-      )}
+      {isNowPlaying && <div className="absolute inset-x-0 bottom-0 h-0.5 bg-emerald-400" />}
     </div>
   )
 }

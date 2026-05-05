@@ -29,9 +29,19 @@ URI_ATTR_RE = re.compile(r'URI="([^"]+)"')
 if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 
-from iptv_ops import install_kodi_inputstreams, install_kodi_iptv_simple, kodi_status, launch_kodi  # noqa: E402
-from iptv_pipeline import CURRENT_DIR, USER_AGENT, build_stats, parse_playlist_file, render_dashboard  # noqa: E402
-
+from iptv_ops import (
+    install_kodi_inputstreams,
+    install_kodi_iptv_simple,
+    kodi_status,
+    launch_kodi,
+)  # noqa: E402
+from iptv_pipeline import (
+    CURRENT_DIR,
+    USER_AGENT,
+    build_stats,
+    parse_playlist_file,
+    render_dashboard,
+)  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Channel catalog — organized by category for the Netflix-style UI
@@ -93,16 +103,35 @@ _CATEGORY_LABELS: dict[str, str] = {
 }
 
 _PREFERRED_ORDER = [
-    "destaque", "esportes", "noticias", "filmes-series",
-    "infantil", "musica", "religiosos", "oficiais",
-    "latam", "portugues", "internacional", "todos",
+    "destaque",
+    "esportes",
+    "noticias",
+    "filmes-series",
+    "infantil",
+    "musica",
+    "religiosos",
+    "oficiais",
+    "latam",
+    "portugues",
+    "internacional",
+    "todos",
 ]
 
 
-_TITLE_BULLET_RE = re.compile(r'\s+[•·]\s+.+$')
-_TITLE_PIPE_CC_RE = re.compile(r'\s+\|\s+[A-Z]{2,3}\s*$')
-_CODEC_SUFFIX_RE = re.compile(r'\s*\(H\.?26[45]\)\s*$|\s*\(HEVC\)\s*$|\s*HEVC\s*$', re.IGNORECASE)
-_GARBAGE_MARKERS = ("chrome/", "mozilla/", "gecko)", "tvg-id=", "iptv-group=", "tvg-logo=", "tvg-name=")
+_TITLE_BULLET_RE = re.compile(r"\s+[•·]\s+.+$")
+_TITLE_PIPE_CC_RE = re.compile(r"\s+\|\s+[A-Z]{2,3}\s*$")
+_CODEC_SUFFIX_RE = re.compile(
+    r"\s*\(H\.?26[45]\)\s*$|\s*\(HEVC\)\s*$|\s*HEVC\s*$", re.IGNORECASE
+)
+_GARBAGE_MARKERS = (
+    "chrome/",
+    "mozilla/",
+    "gecko)",
+    "tvg-id=",
+    "iptv-group=",
+    "tvg-logo=",
+    "tvg-name=",
+)
 
 
 def _channel_id(url: str) -> str:
@@ -128,13 +157,13 @@ def _fix_mojibake(s: str) -> str:
 
 
 def _clean_title(title: str) -> str:
-    t = _TITLE_BULLET_RE.sub('', title).strip()
-    t = _TITLE_PIPE_CC_RE.sub('', t).strip()
-    t = _CODEC_SUFFIX_RE.sub('', t).strip()
-    t = re.sub(r'\s{2,}', ' ', t).strip()
+    t = _TITLE_BULLET_RE.sub("", title).strip()
+    t = _TITLE_PIPE_CC_RE.sub("", t).strip()
+    t = _CODEC_SUFFIX_RE.sub("", t).strip()
+    t = re.sub(r"\s{2,}", " ", t).strip()
     # Attempt to fix common mojibake (UTF-8 read as Latin-1)
     fixed = _fix_mojibake(t)
-    if fixed != t and '�' not in fixed:
+    if fixed != t and "�" not in fixed:
         t = fixed
     return t or title.strip()
 
@@ -219,28 +248,28 @@ class ChannelStore:
             channels: list[dict] = []
             for entry in entries:
                 url = (entry.url or "").strip()
-                if not url or not url.startswith(("http://", "https://", "rtmp://", "rtsp://")):
+                if not url or not url.startswith(
+                    ("http://", "https://", "rtmp://", "rtsp://")
+                ):
                     continue
                 attrs = entry.attrs or {}
-                raw_title = (
-                    entry.title
-                    or attrs.get("tvg-name")
-                    or "Canal"
-                ).strip()
+                raw_title = (entry.title or attrs.get("tvg-name") or "Canal").strip()
                 if _is_garbage_title(raw_title):
                     continue
                 clean = _clean_title(raw_title)
-                channels.append({
-                    "id": _channel_id(url),
-                    "title": clean,
-                    "raw_title": raw_title,
-                    "url": url,
-                    "logo": attrs.get("tvg-logo", ""),
-                    "group": attrs.get("group-title", ""),
-                    "source": entry.source or "",
-                    "quality": _detect_quality(raw_title),
-                    "tvg_id": attrs.get("tvg-id", ""),
-                })
+                channels.append(
+                    {
+                        "id": _channel_id(url),
+                        "title": clean,
+                        "raw_title": raw_title,
+                        "url": url,
+                        "logo": attrs.get("tvg-logo", ""),
+                        "group": attrs.get("group-title", ""),
+                        "source": entry.source or "",
+                        "quality": _detect_quality(raw_title),
+                        "tvg_id": attrs.get("tvg-id", ""),
+                    }
+                )
 
             by_category: dict[str, list[dict]] = {}
             seen_ids_per_cat: dict[str, set[str]] = {}
@@ -266,11 +295,21 @@ class ChannelStore:
                     if title_key in seen_titles_per_cat[cat]:
                         # Duplicate title: replace only if this one has a logo and the existing doesn't
                         existing_idx = next(
-                            (i for i, x in enumerate(by_category[cat]) if x["title"].lower() == title_key),
+                            (
+                                i
+                                for i, x in enumerate(by_category[cat])
+                                if x["title"].lower() == title_key
+                            ),
                             None,
                         )
-                        if existing_idx is not None and not by_category[cat][existing_idx]["logo"] and ch["logo"]:
-                            seen_ids_per_cat[cat].discard(by_category[cat][existing_idx]["id"])
+                        if (
+                            existing_idx is not None
+                            and not by_category[cat][existing_idx]["logo"]
+                            and ch["logo"]
+                        ):
+                            seen_ids_per_cat[cat].discard(
+                                by_category[cat][existing_idx]["id"]
+                            )
                             by_category[cat][existing_idx] = ch
                             seen_ids_per_cat[cat].add(ch["id"])
                         continue
@@ -282,7 +321,14 @@ class ChannelStore:
             # Build featured "destaque" — prefer channels with logos
             featured: list[dict] = []
             featured_seen: set[str] = set()
-            for cat in ("esportes", "noticias", "filmes-series", "infantil", "musica", "religiosos"):
+            for cat in (
+                "esportes",
+                "noticias",
+                "filmes-series",
+                "infantil",
+                "musica",
+                "religiosos",
+            ):
                 cat_chs = by_category.get(cat) or []
                 with_logo = [c for c in cat_chs if c["logo"]]
                 pool_feat = with_logo[:4] if with_logo else cat_chs[:4]
@@ -296,7 +342,9 @@ class ChannelStore:
             # Build ordered category list
             ordered_cats = sorted(
                 by_category.keys(),
-                key=lambda s: (_PREFERRED_ORDER.index(s) if s in _PREFERRED_ORDER else 99),
+                key=lambda s: (
+                    _PREFERRED_ORDER.index(s) if s in _PREFERRED_ORDER else 99
+                ),
             )
             categories = [
                 {
@@ -334,7 +382,8 @@ class ChannelStore:
             if query:
                 q = query.lower()
                 pool = [
-                    ch for ch in pool
+                    ch
+                    for ch in pool
                     if q in ch["title"].lower()
                     or q in ch["group"].lower()
                     or q in ch.get("source", "").lower()
@@ -346,7 +395,7 @@ class ChannelStore:
             # Strip internal fields before returning
             page = [
                 {k: v for k, v in ch.items() if k != "raw_title"}
-                for ch in pool[offset: offset + limit]
+                for ch in pool[offset : offset + limit]
             ]
             return {"total": total, "offset": offset, "limit": limit, "channels": page}
 
@@ -555,7 +604,7 @@ class HlsRelay:
 
 STATIC_ROOTS = (
     DASHBOARD_FILE.parent,  # so /styles.css and /app.js served next to index.html
-    ROOT,                   # so /playlists/current/profiles/foo.m3u keeps working
+    ROOT,  # so /playlists/current/profiles/foo.m3u keeps working
 )
 
 
@@ -606,8 +655,14 @@ def json_response(
     handler.send_header("Content-Type", "application/json; charset=utf-8")
     handler.send_header("Content-Length", str(len(raw)))
     handler.send_header("Access-Control-Allow-Origin", "*")
-    handler.end_headers()
-    handler.wfile.write(raw)
+    try:
+        handler.end_headers()
+        handler.wfile.write(raw)
+    except (BrokenPipeError, ConnectionResetError):
+        # Client disconnected after headers were prepared (for example a short
+        # health check that closes the socket early). The response contract is
+        # unchanged for connected clients; avoid noisy tracebacks in the server.
+        return
 
 
 def is_hls_manifest(url: str, content_type: str, raw: bytes) -> bool:
@@ -619,12 +674,17 @@ def is_hls_manifest(url: str, content_type: str, raw: bytes) -> bool:
     )
 
 
-def hls_proxy_response(handler: BaseHTTPRequestHandler, relay: HlsRelay, url: str) -> None:
+def hls_proxy_response(
+    handler: BaseHTTPRequestHandler, relay: HlsRelay, url: str
+) -> None:
     url = url.strip()
     if not relay.is_allowed(url):
         json_response(
             handler,
-            {"ok": False, "error": "url fora da biblioteca local ou manifest HLS autorizado"},
+            {
+                "ok": False,
+                "error": "url fora da biblioteca local ou manifest HLS autorizado",
+            },
             status=HTTPStatus.FORBIDDEN,
         )
         return
@@ -632,6 +692,7 @@ def hls_proxy_response(handler: BaseHTTPRequestHandler, relay: HlsRelay, url: st
     headers = {
         "User-Agent": USER_AGENT,
         "Accept": "*/*",
+        "Accept-Encoding": "identity",
     }
     if range_header := handler.headers.get("Range"):
         headers["Range"] = range_header
@@ -641,7 +702,9 @@ def hls_proxy_response(handler: BaseHTTPRequestHandler, relay: HlsRelay, url: st
         with urlopen(request, timeout=PROXY_TIMEOUT) as response:
             raw = response.read()
             final_url = response.geturl() or url
-            content_type = response.headers.get_content_type() or "application/octet-stream"
+            content_type = (
+                response.headers.get_content_type() or "application/octet-stream"
+            )
             status = getattr(response, "status", HTTPStatus.OK)
             content_range = response.headers.get("Content-Range")
             accept_ranges = response.headers.get("Accept-Ranges")
@@ -668,16 +731,24 @@ def hls_proxy_response(handler: BaseHTTPRequestHandler, relay: HlsRelay, url: st
         content_range = None
         accept_ranges = None
 
-    handler.send_response(status)
-    handler.send_header("Content-Type", content_type)
-    handler.send_header("Content-Length", str(len(raw)))
-    handler.send_header("Cache-Control", "no-store")
-    if content_range:
-        handler.send_header("Content-Range", content_range)
-    if accept_ranges:
-        handler.send_header("Accept-Ranges", accept_ranges)
-    handler.end_headers()
-    handler.wfile.write(raw)
+    try:
+        handler.send_response(status)
+        handler.send_header("Content-Type", content_type)
+        handler.send_header("Content-Length", str(len(raw)))
+        handler.send_header("Cache-Control", "no-store")
+        handler.send_header("Access-Control-Allow-Origin", "*")
+        handler.send_header("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS")
+        if content_range:
+            handler.send_header("Content-Range", content_range)
+        if accept_ranges:
+            handler.send_header("Accept-Ranges", accept_ranges)
+        handler.end_headers()
+        handler.wfile.write(raw)
+    except (BrokenPipeError, ConnectionResetError):
+        # HLS/MPEG-TS players routinely abort in-flight segment requests when
+        # switching rendition, retrying, closing the player, or falling back to
+        # another loader. Treat that as normal client disconnect noise.
+        return
 
 
 def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
@@ -726,7 +797,9 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                     offset = max(int(query.get("offset", ["0"])[0]), 0)
                 except (ValueError, IndexError):
                     limit, offset = 50, 0
-                result = store.get_channels(category=cat, query=q, limit=limit, offset=offset)
+                result = store.get_channels(
+                    category=cat, query=q, limit=limit, offset=offset
+                )
                 json_response(self, {"ok": True, **result})
                 return
 
@@ -804,21 +877,33 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                 if parsed.path == "/api/kodi/setup":
                     list_path_raw = str(payload.get("list_path", "")).strip()
                     epg_url = str(payload.get("epg_url", "")).strip() or None
-                    list_path = Path(list_path_raw).expanduser() if list_path_raw else None
+                    list_path = (
+                        Path(list_path_raw).expanduser() if list_path_raw else None
+                    )
                     state = launch_kodi(list_path, epg_url)
                     json_response(self, {"ok": True, "kodi": state})
                     return
 
                 if parsed.path == "/api/kodi/install-addon":
                     source_raw = str(payload.get("source", "")).strip()
-                    source = Path(source_raw).expanduser() if source_raw else Path("/home/bitter/git-clones/xbmc/addons-omega/pvr.iptvsimple")
+                    source = (
+                        Path(source_raw).expanduser()
+                        if source_raw
+                        else Path(
+                            "/home/bitter/git-clones/xbmc/addons-omega/pvr.iptvsimple"
+                        )
+                    )
                     state = install_kodi_iptv_simple(source)
                     json_response(self, {"ok": True, "kodi": state})
                     return
 
                 if parsed.path == "/api/kodi/install-inputstreams":
                     source_raw = str(payload.get("source_root", "")).strip()
-                    source_root = Path(source_raw).expanduser() if source_raw else Path("/home/bitter/git-clones/xbmc/addons-omega")
+                    source_root = (
+                        Path(source_raw).expanduser()
+                        if source_raw
+                        else Path("/home/bitter/git-clones/xbmc/addons-omega")
+                    )
                     state = install_kodi_inputstreams(source_root)
                     json_response(self, {"ok": True, "kodi": state})
                     return
@@ -857,7 +942,9 @@ def main() -> int:
     relay.refresh()
     store = ChannelStore()
     threading.Thread(target=store.refresh, daemon=True).start()
-    server = ThreadingHTTPServer((args.host, args.port), make_handler(mpv, relay, store))
+    server = ThreadingHTTPServer(
+        (args.host, args.port), make_handler(mpv, relay, store)
+    )
     url = f"http://{args.host}:{args.port}/"
     print(url)
     if args.open:

@@ -3,17 +3,17 @@ import ChannelLogo from './ChannelLogo'
 
 const CATEGORY_ICONS: Record<string, string> = {
   __favorites__:   '♥',
-  __history__:     '◷',
+  __history__:     '↺',
   destaque:        '✦',
-  esportes:        '⚽',
-  noticias:        '📡',
-  'filmes-series': '🎬',
-  infantil:        '🎠',
-  musica:          '🎵',
-  religiosos:      '✝',
-  latam:           '🌎',
-  portugues:       '🇧🇷',
-  internacional:   '🌐',
+  esportes:        '●',
+  noticias:        '◆',
+  'filmes-series': '▣',
+  infantil:        '◇',
+  musica:          '♪',
+  religiosos:      '✚',
+  latam:           '◌',
+  portugues:       'BR',
+  internacional:   '◎',
   oficiais:        '✓',
   todos:           '▤',
 }
@@ -26,52 +26,45 @@ interface Props {
   nowPlaying: Channel | null
 }
 
+function compactCount(count: number): string {
+  if (count > 9999) return `${Math.round(count / 1000)}k`
+  if (count > 999) return `${(count / 1000).toFixed(1)}k`
+  return String(count)
+}
+
 export default function Sidebar({ categories, activeCategory, onSelectCategory, onSearch, nowPlaying }: Props) {
   const hasFavorites = categories.some(c => c.slug === '__favorites__')
   const hasHistory = categories.some(c => c.slug === '__history__')
   const regularCats = categories.filter(c => !c.slug.startsWith('__'))
 
   return (
-    <aside className="w-56 flex-shrink-0 flex flex-col bg-bg-base border-r border-violet-600/10 overflow-y-auto">
-      {/* Brand */}
-      <div className="px-4 pt-5 pb-3">
-        <div className="flex items-center gap-2.5">
-          <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-violet-600 to-violet-800 flex items-center justify-center shadow-violet-sm flex-shrink-0">
-            <span className="text-white text-[11px] font-black">IP</span>
+    <aside className="flex w-64 flex-shrink-0 flex-col overflow-y-auto border-r border-white/10 bg-[#07070D]/82 backdrop-blur-xl">
+      <div className="px-4 pb-4 pt-5">
+        <div className="mb-4 rounded-2xl border border-white/10 bg-white/[0.035] p-3">
+          <div className="mb-1 flex items-center gap-2">
+            <div className="flex h-8 w-8 items-center justify-center rounded-xl border border-violet-400/25 bg-violet-400/10 text-[11px] font-black text-violet-100 shadow-violet-sm">
+              IP
+            </div>
+            <div className="min-w-0">
+              <div className="text-sm font-black leading-tight tracking-tight text-white">IPTV Studio</div>
+              <div className="text-[10px] font-bold uppercase tracking-[0.18em] text-emerald-300">local control</div>
+            </div>
           </div>
-          <div>
-            <div className="text-sm font-bold text-ink-100 leading-tight">IPTV Studio</div>
-            <div className="text-[10px] text-emerald-400 font-medium">● ONLINE</div>
-          </div>
+          <button
+            onClick={onSearch}
+            className="mt-3 flex w-full items-center gap-2.5 rounded-xl border border-white/10 bg-black/25 px-3 py-2.5 text-sm text-ink-400 transition hover:border-violet-400/25 hover:bg-violet-400/10 hover:text-white focus:outline-none focus:ring-2 focus:ring-violet-500/40"
+          >
+            <span className="text-violet-300">⌕</span>
+            <span className="flex-1 text-left text-xs font-semibold">Buscar canais</span>
+            <kbd className="rounded border border-white/10 bg-white/[0.035] px-1.5 py-0.5 font-mono text-[10px] text-ink-500">/</kbd>
+          </button>
         </div>
       </div>
 
-      {/* Search */}
-      <div className="px-3 mb-3">
-        <button
-          onClick={onSearch}
-          className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg
-                     bg-bg-elevated text-ink-500 text-sm hover:text-ink-300
-                     hover:bg-bg-hover transition-all duration-150 group border border-transparent
-                     hover:border-violet-600/15"
-        >
-          <span className="text-sm group-hover:text-violet-400 transition-colors">🔍</span>
-          <span className="flex-1 text-left text-xs">Buscar canais...</span>
-          <kbd className="text-[10px] border border-ink-700 rounded px-1 py-0.5 text-ink-700 font-mono">/</kbd>
-        </button>
-      </div>
-
-      <div className="px-3 mb-2">
-        <div className="h-px bg-violet-600/10" />
-      </div>
-
-      {/* Virtual categories (favorites + history) */}
       {(hasFavorites || hasHistory) && (
-        <>
-          <nav className="px-2 space-y-0.5 mb-1">
-            <div className="px-1 mb-1.5">
-              <span className="text-[10px] font-semibold text-ink-700 uppercase tracking-widest">Pessoal</span>
-            </div>
+        <nav className="px-3 pb-3">
+          <SectionTitle>Pessoal</SectionTitle>
+          <div className="space-y-1">
             {hasFavorites && (
               <SidebarItem
                 slug="__favorites__"
@@ -90,57 +83,55 @@ export default function Sidebar({ categories, activeCategory, onSelectCategory, 
                 onClick={() => onSelectCategory('__history__')}
               />
             )}
-          </nav>
-          <div className="px-3 mb-2">
-            <div className="h-px bg-violet-600/10" />
           </div>
-        </>
+        </nav>
       )}
 
-      {/* Main categories */}
-      <nav className="flex-1 px-2 space-y-0.5">
-        <div className="px-1 mb-1.5">
-          <span className="text-[10px] font-semibold text-ink-700 uppercase tracking-widest">Categorias</span>
+      <nav className="flex-1 px-3 pb-4">
+        <SectionTitle>Categorias</SectionTitle>
+        <div className="space-y-1">
+          {regularCats.map(cat => (
+            <SidebarItem
+              key={cat.slug}
+              slug={cat.slug}
+              title={cat.title}
+              count={cat.count}
+              active={activeCategory === cat.slug}
+              onClick={() => onSelectCategory(cat.slug)}
+            />
+          ))}
         </div>
-        {regularCats.map(cat => (
-          <SidebarItem
-            key={cat.slug}
-            slug={cat.slug}
-            title={cat.title}
-            count={cat.count}
-            active={activeCategory === cat.slug}
-            onClick={() => onSelectCategory(cat.slug)}
-          />
-        ))}
       </nav>
 
-      {/* Now playing mini indicator */}
-      {nowPlaying && (
-        <div className="px-3 py-3 border-t border-violet-600/10 flex-shrink-0">
-          <div className="flex items-center gap-2.5 px-2 py-2 rounded-lg bg-bg-elevated border border-emerald-500/20">
-            <div className="w-8 h-8 rounded-md overflow-hidden flex-shrink-0 border border-emerald-500/20">
-              <ChannelLogo channel={nowPlaying} className="w-full h-full" size="sm" />
+      {nowPlaying ? (
+        <div className="flex-shrink-0 border-t border-white/10 p-3">
+          <div className="rounded-2xl border border-emerald-400/20 bg-emerald-400/10 p-2.5">
+            <div className="mb-2 flex items-center gap-1.5 text-[10px] font-black uppercase tracking-[0.18em] text-emerald-300">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-300 animate-pulse" />
+              Ao vivo
             </div>
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1 mb-0.5">
-                <div className="w-1 h-1 rounded-full bg-emerald-400 animate-pulse" />
-                <span className="text-[9px] text-emerald-400 font-semibold uppercase tracking-wider">Tocando</span>
+            <div className="flex items-center gap-2.5">
+              <div className="h-10 w-10 flex-shrink-0 overflow-hidden rounded-xl border border-emerald-400/20">
+                <ChannelLogo channel={nowPlaying} className="h-full w-full" size="sm" />
               </div>
-              <div className="text-[11px] text-ink-200 font-medium truncate">{nowPlaying.title}</div>
+              <div className="min-w-0 flex-1 text-xs font-bold leading-snug text-white line-clamp-2">{nowPlaying.title}</div>
             </div>
           </div>
         </div>
-      )}
-
-      {/* Footer */}
-      {!nowPlaying && (
-        <div className="px-4 py-3 border-t border-violet-600/10 flex-shrink-0">
-          <div className="text-[10px] text-ink-700 font-mono">
-            :8472
-          </div>
+      ) : (
+        <div className="flex-shrink-0 border-t border-white/10 px-4 py-3 font-mono text-[10px] text-ink-700">
+          backend 127.0.0.1:8472
         </div>
       )}
     </aside>
+  )
+}
+
+function SectionTitle({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="mb-2 px-2 text-[10px] font-black uppercase tracking-[0.22em] text-ink-700">
+      {children}
+    </div>
   )
 }
 
@@ -157,16 +148,25 @@ function SidebarItem({ slug, title, count, active, onClick }: SidebarItemProps) 
   return (
     <button
       onClick={onClick}
-      className={`sidebar-item w-full ${active ? 'active' : ''}`}
+      className={`group flex w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-sm font-semibold transition focus:outline-none focus:ring-2 focus:ring-violet-500/35 ${
+        active
+          ? 'border-violet-400/25 bg-violet-400/[0.14] text-white shadow-violet-sm'
+          : 'border-transparent text-ink-500 hover:border-white/10 hover:bg-white/[0.035] hover:text-ink-200'
+      }`}
     >
-      <span className="text-sm w-5 text-center leading-none flex-shrink-0">{icon}</span>
-      <span className="flex-1 truncate text-left">{title}</span>
+      <span className={`flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-lg border text-[10px] font-black ${
+        active ? 'border-violet-300/30 bg-violet-300/15 text-violet-100' : 'border-white/10 bg-black/20 text-ink-500 group-hover:text-violet-300'
+      }`}>
+        {icon}
+      </span>
+      <span className="min-w-0 flex-1 truncate text-left">{title}</span>
       {count > 0 && (
-        <span className={`text-[10px] font-mono flex-shrink-0 ${active ? 'text-violet-400' : 'text-ink-700'}`}>
-          {count > 999 ? '999+' : count}
+        <span className={`flex-shrink-0 rounded-md px-1.5 py-0.5 font-mono text-[10px] ${
+          active ? 'bg-black/25 text-violet-100' : 'bg-white/[0.035] text-ink-700 group-hover:text-ink-500'
+        }`}>
+          {compactCount(count)}
         </span>
       )}
-      <span className="dot flex-shrink-0" />
     </button>
   )
 }

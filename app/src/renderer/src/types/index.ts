@@ -1,46 +1,89 @@
 export interface Channel {
-  id: string
-  title: string
-  url: string
-  logo: string
-  group: string
-  source: string
-  quality: 'SD' | 'HD' | 'FHD' | '4K'
-  tvg_id: string
+  id: string;
+  title: string;
+  url: string;
+  logo: string;
+  group: string;
+  source: string;
+  quality: "SD" | "HD" | "FHD" | "4K";
+  tvg_id: string;
 }
 
 export interface Category {
-  slug: string
-  title: string
-  count: number
+  slug: string;
+  title: string;
+  count: number;
 }
 
 export interface ChannelsResponse {
-  ok: boolean
-  total: number
-  offset: number
-  limit: number
-  channels: Channel[]
+  ok: boolean;
+  total: number;
+  offset: number;
+  limit: number;
+  channels: Channel[];
 }
 
 export interface CategoriesResponse {
-  ok: boolean
-  categories: Category[]
+  ok: boolean;
+  categories: Category[];
+}
+
+export interface MpvState {
+  running: boolean;
+  socket: string;
+  idle?: boolean;
+  pause?: boolean;
+  title?: string;
+  path?: string;
+}
+
+export interface BackendStateResponse {
+  ok: boolean;
+  mpv: MpvState;
+  dashboard: string;
+  hls_proxy: boolean;
+}
+
+export interface KodiStatus {
+  kodi_binary: string;
+  pvr_iptvsimple: "installed" | "missing" | string;
+  checked_addon_dirs: string[];
+  missing_inputstreams: string[];
+  settings_file: string;
+  settings_exists: boolean;
+  default_playlist: string;
+  default_playlist_exists: boolean;
+}
+
+export interface KodiStatusResponse {
+  ok: boolean;
+  kodi: KodiStatus;
+}
+
+export interface StreamProbeResult {
+  ok: boolean;
+  status?: number;
+  contentType?: string;
+  error?: string;
 }
 
 export interface PlayerState {
-  channel: Channel | null
-  isOpen: boolean
-  mode: 'inline' | 'mpv'
+  channel: Channel | null;
+  isOpen: boolean;
+  mode: "inline" | "mpv";
 }
 
 declare global {
   interface Window {
     electron?: {
-      mpvPlay: (url: string, title: string) => Promise<{ ok: boolean }>
-      mpvCheck: () => Promise<{ available: boolean }>
-      shellOpen: (url: string) => Promise<{ ok: boolean }>
-      platform: string
-    }
+      mpvPlay: (
+        url: string,
+        title: string,
+      ) => Promise<{ ok: boolean; error?: string }>;
+      mpvCheck: () => Promise<{ available: boolean }>;
+      shellOpen: (url: string) => Promise<{ ok: boolean }>;
+      streamProbe: (url: string) => Promise<StreamProbeResult>;
+      platform: string;
+    };
   }
 }
