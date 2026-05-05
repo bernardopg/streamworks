@@ -1,7 +1,7 @@
-import { nativeTheme, app, BrowserWindow, ipcMain, shell } from "electron";
+import { nativeTheme, protocol, app, BrowserWindow, ipcMain, shell, session, net } from "electron";
 import { dirname, join } from "path";
 import { fileURLToPath } from "url";
-import { spawn } from "child_process";
+import { spawn, execFile } from "child_process";
 import { existsSync } from "fs";
 import __cjs_mod__ from "node:module";
 const __filename = import.meta.filename;
@@ -9,39 +9,121 @@ const __dirname = import.meta.dirname;
 const require2 = __cjs_mod__.createRequire(import.meta.url);
 const __dirname$1 = dirname(fileURLToPath(import.meta.url));
 nativeTheme.themeSource = "dark";
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: "iptv",
+    privileges: {
+      secure: true,
+      standard: true,
+      stream: true,
+      corsEnabled: true,
+      supportFetchAPI: true,
+      bypassCSP: true
+    }
+  }
+]);
+if (process.platform === "linux") {
+  app.commandLine.appendSwitch("disable-gpu-memory-buffer-video-frames");
+  app.commandLine.appendSwitch("disable-features", "VaapiVideoDecoder,VaapiVideoEncoder");
+  app.commandLine.appendSwitch("enable-features", "PlatformHEVCDecoderSupport");
+}
 const BACKEND_PORT = 8472;
 const BACKEND_HOST = "127.0.0.1";
 const ROOT = join(__dirname$1, "..", "..", "..");
 const SERVER_SCRIPT = join(ROOT, "src", "control_room_server.py");
 let mainWindow = null;
 let pythonServer = null;
-function startPythonServer() {
-  return new Promise((resolve) => {
-    if (!existsSync(SERVER_SCRIPT)) {
-      console.error("[main] server script not found:", SERVER_SCRIPT);
-      resolve();
-      return;
+const UPSTREAM_HEADERS = {
+  "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+  "Accept": "*/*",
+  "Accept-Encoding": "identity",
+  "Connection": "keep-alive"
+};
+function resolveSegmentUrl(segment, base) {
+  try {
+    return new URL(segment, base).toString();
+  } catch {
+    return segment;
+  }
+}
+function rewriteHlsManifest(manifest, baseUrl) {
+  let base;
+  try {
+    base = new URL(baseUrl);
+  } catch {
+    return manifest;
+  }
+  const proxyBase = "iptv://stream?url=";
+  return manifest.split("\n").map((line) => {
+    const trimmed = line.trim();
+    if (trimmed === "") return line;
+    if (trimmed.startsWith("#")) {
+      return line.replace(/URI="([^"]+)"/g, (_m, uri) => {
+        return `URI="${proxyBase}${encodeURIComponent(resolveSegmentUrl(uri, base))}"`;
+      });
     }
-    pythonServer = spawn("python3", [SERVER_SCRIPT, "--host", BACKEND_HOST, "--port", String(BACKEND_PORT)], {
-      cwd: ROOT,
-      stdio: ["ignore", "pipe", "pipe"],
-      detached: false
-    });
-    pythonServer.stdout?.on("data", (data) => {
-      const line = data.toString().trim();
-      if (line.startsWith("http")) {
-        resolve();
+    return proxyBase + encodeURIComponent(resolveSegmentUrl(trimmed, base));
+  }).join("\n");
+}
+function setupIptvProtocol() {
+  session.defaultSession.protocol.handle("iptv", async (request) => {
+    let targetUrl;
+    try {
+      const parsed = new URL(request.url);
+      const urlParam = parsed.searchParams.get("url");
+      if (!urlParam) return new Response("Missing url parameter", { status: 400 });
+      targetUrl = urlParam;
+    } catch {
+      return new Response("Bad request", { status: 400 });
+    }
+    try {
+      const resp = await net.fetch(targetUrl, {
+        bypassCustomProtocolHandlers: true,
+        headers: UPSTREAM_HEADERS
+      });
+      const contentType = resp.headers.get("content-type") ?? "";
+      const isHls = contentType.includes("mpegurl") || /\.m3u8($|\?)/i.test(targetUrl);
+      const outHeaders = {
+        "Access-Control-Allow-Origin": "*",
+        "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS"
+      };
+      if (isHls) {
+        const text = await resp.text();
+        const rewritten = rewriteHlsManifest(text, targetUrl);
+        outHeaders["Content-Type"] = "application/vnd.apple.mpegurl; charset=utf-8";
+        return new Response(rewritten, { status: resp.status, headers: outHeaders });
       }
-    });
-    pythonServer.stderr?.on("data", (data) => {
-      const text = data.toString().trim();
-      if (text) console.log("[server]", text);
-    });
-    pythonServer.on("close", (code) => {
-      console.log(`[main] server exited (code ${code})`);
-      pythonServer = null;
-    });
-    setTimeout(resolve, 3e3);
+      outHeaders["Content-Type"] = contentType || "application/octet-stream";
+      return new Response(resp.body, { status: resp.status, headers: outHeaders });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error("[iptv-proto] upstream error:", msg);
+      return new Response(`Proxy error: ${msg}`, { status: 502 });
+    }
+  });
+  console.log("[proto] iptv:// handler registrado");
+}
+function startPythonServer() {
+  if (!existsSync(SERVER_SCRIPT)) {
+    console.warn("[main] server script not found:", SERVER_SCRIPT);
+    return;
+  }
+  pythonServer = spawn("python3", [SERVER_SCRIPT, "--host", BACKEND_HOST, "--port", String(BACKEND_PORT)], {
+    cwd: ROOT,
+    stdio: ["ignore", "pipe", "pipe"],
+    detached: false
+  });
+  pythonServer.stdout?.on("data", (data) => {
+    const line = data.toString().trim();
+    if (line) console.log("[server]", line);
+  });
+  pythonServer.stderr?.on("data", (data) => {
+    const text = data.toString().trim();
+    if (text) console.log("[server]", text);
+  });
+  pythonServer.on("close", (code) => {
+    console.log(`[main] server exited (code ${code})`);
+    pythonServer = null;
   });
 }
 function stopPythonServer() {
@@ -68,14 +150,11 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       webSecurity: false
-      // allow localhost API calls
     },
     show: false,
     icon: existsSync(join(ROOT, "assets", "icon.png")) ? join(ROOT, "assets", "icon.png") : void 0
   });
-  mainWindow.once("ready-to-show", () => {
-    mainWindow?.show();
-  });
+  mainWindow.once("ready-to-show", () => mainWindow?.show());
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     shell.openExternal(url);
     return { action: "deny" };
@@ -86,33 +165,32 @@ function createWindow() {
     mainWindow.loadFile(join(__dirname$1, "..", "renderer", "index.html"));
   }
 }
-app.whenReady().then(async () => {
-  await startPythonServer();
+app.whenReady().then(() => {
+  setupIptvProtocol();
+  startPythonServer();
   createWindow();
   app.on("activate", () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      createWindow();
-    }
+    if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
 });
 app.on("window-all-closed", () => {
   stopPythonServer();
-  if (process.platform !== "darwin") {
-    app.quit();
-  }
+  if (process.platform !== "darwin") app.quit();
 });
-app.on("before-quit", () => {
-  stopPythonServer();
-});
+app.on("before-quit", () => stopPythonServer());
 ipcMain.handle("mpv:play", async (_event, url, title) => {
-  const mpvArgs = [
-    "--title=" + title,
-    "--force-media-title=" + title,
-    url
-  ];
-  spawn("mpv", mpvArgs, { detached: true, stdio: "ignore" }).unref();
+  spawn("mpv", ["--title=" + title, "--force-media-title=" + title, url], {
+    detached: true,
+    stdio: "ignore"
+  }).unref();
   return { ok: true };
 });
+ipcMain.handle(
+  "mpv:check",
+  () => new Promise((resolve) => {
+    execFile("which", ["mpv"], (err) => resolve({ available: !err }));
+  })
+);
 ipcMain.handle("shell:open", async (_event, url) => {
   shell.openExternal(url);
   return { ok: true };

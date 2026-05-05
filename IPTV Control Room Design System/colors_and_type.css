@@ -1,0 +1,284 @@
+/* ==========================================================================
+   IPTV Control Room — design tokens
+   --------------------------------------------------------------------------
+   This file holds the canonical colors, type and motion tokens for the
+   IPTV Control Room project. Two product surfaces share these tokens:
+
+     • iptv-app/      — Electron + React desktop app ("IPTV Studio")
+                        violet accent over near-black canvas
+     • iptv-webui/    — Python-served local control room
+                        amber accent over indigo-black canvas
+     • iptv-gui/      — Tk desktop launcher (matches webui amber palette)
+
+   Both surfaces are dark-only. Use the appropriate scope for each surface.
+   The shared tokens (--ink-*, --good, --warn, --bad, type, motion) live
+   on :root and apply everywhere.
+   ========================================================================== */
+
+/* ---- Shared tokens ------------------------------------------------------ */
+:root {
+  color-scheme: dark;
+
+  /* Status colors (shared) */
+  --good: #4ade80;
+  --good-dim: rgba(74, 222, 128, 0.15);
+  --warn: #f4c261;
+  --warn-dim: rgba(244, 194, 97, 0.15);
+  --bad: #ef4444;
+  --bad-dim: rgba(239, 68, 68, 0.15);
+  --signal: #ffd66a;
+
+  /* Neutral ink scale (shared, mostly app-driven) */
+  --ink-50: #f9fafb;
+  --ink-100: #f3f4f6;
+  --ink-200: #e5e7eb;
+  --ink-300: #d1d5db;
+  --ink-400: #9ca3af;
+  --ink-500: #6b7280;
+  --ink-600: #4b5563;
+  --ink-700: #374151;
+  --ink-800: #1f2937;
+  --ink-900: #111827;
+
+  /* Type families */
+  --font-display:
+    "Chivo", "Inter", system-ui, sans-serif; /* webui + gui headlines */
+  --font-sans:
+    "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Type — semantic (use these in components) */
+  --h1: 800 clamp(26px, 2.6vw, 38px) / 1.05 var(--font-display);
+  --h2: 700 clamp(18px, 1.8vw, 22px) / 1.15 var(--font-display);
+  --h3: 700 14px / 1.2 var(--font-display);
+  --eyebrow: 700 10px / 1 var(--font-sans);
+  --body: 400 15px / 1.6 var(--font-sans);
+  --body-sm: 400 13px / 1.5 var(--font-sans);
+  --label: 600 11px / 1.3 var(--font-sans);
+  --code: 500 12.5px / 1.5 var(--font-mono);
+  --kbd: 500 10px / 1 var(--font-mono);
+
+  /* Letter-spacing tokens */
+  --track-tight: -0.03em;
+  --track-display: -0.025em;
+  --track-body: -0.005em;
+  --track-eyebrow: 0.22em; /* uppercase eyebrows / quality badges */
+  --track-label: 0.14em; /* small caps labels */
+  --track-mono: 0.04em;
+
+  /* Spacing scale (used loosely; flex/grid `gap` based) */
+  --space-1: 4px;
+  --space-2: 6px;
+  --space-3: 8px;
+  --space-4: 10px;
+  --space-5: 12px;
+  --space-6: 14px;
+  --space-7: 16px;
+  --space-8: 20px;
+  --space-9: 24px;
+  --space-10: 32px;
+  --space-12: 44px;
+
+  /* Radii */
+  --radius-sm: 9px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 22px;
+  --radius-pill: 999px;
+
+  /* Motion */
+  --ease-emphasized: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-standard: ease-out;
+  --dur-fast: 140ms;
+  --dur-base: 200ms;
+  --dur-slow: 300ms;
+  --dur-panel: 520ms;
+}
+
+/* =========================================================================
+   SURFACE A — iptv-app (Electron React) "IPTV Studio"
+   Dark violet broadcast theme. Use class .surface-app to scope.
+   ========================================================================= */
+.surface-app,
+:root.surface-app {
+  /* Backgrounds */
+  --bg-base: #07070d;
+  --bg-surface: #0d0d1a;
+  --bg-elevated: #131328;
+  --bg-card: #0f0f22;
+  --bg-hover: #1a1a38;
+  --bg-glass: rgba(13, 13, 26, 0.85);
+
+  /* Violet accent scale — primary brand color */
+  --violet-50: #f5f0ff;
+  --violet-100: #ede0ff;
+  --violet-200: #d9bfff;
+  --violet-300: #c19eff;
+  --violet-400: #a77bff;
+  --violet-500: #8b5cf6;
+  --violet-600: #7c3aed; /* primary */
+  --violet-700: #6d28d9;
+  --violet-800: #5b21b6;
+  --violet-900: #4c1d95;
+  --violet-950: #2e1065;
+  --violet-glow: rgba(124, 58, 237, 0.35);
+
+  /* Emerald — used for "now playing" / live status */
+  --emerald-300: #6ee7b7;
+  --emerald-400: #34d399;
+  --emerald-500: #10b981;
+  --emerald-glow: rgba(16, 185, 129, 0.3);
+
+  /* Quality badge palette */
+  --q-4k-bg: rgba(124, 58, 237, 0.2);
+  --q-4k-fg: var(--violet-300);
+  --q-fhd-bg: rgba(16, 185, 129, 0.2);
+  --q-fhd-fg: var(--emerald-300);
+  --q-hd-bg: rgba(59, 130, 246, 0.2);
+  --q-hd-fg: #93c5fd;
+  --q-sd-bg: rgba(55, 65, 81, 0.4);
+  --q-sd-fg: var(--ink-400);
+
+  /* Semantic */
+  --fg: var(--ink-100);
+  --fg-dim: var(--ink-300);
+  --fg-muted: var(--ink-400);
+  --fg-faint: var(--ink-700);
+  --accent: var(--violet-600);
+  --accent-fg: #ffffff;
+  --border: rgba(124, 58, 237, 0.1);
+  --border-strong: rgba(124, 58, 237, 0.4);
+
+  /* Shadows */
+  --shadow-card: 0 4px 24px rgba(0, 0, 0, 0.6);
+  --shadow-card-hover: 0 8px 40px rgba(0, 0, 0, 0.8);
+  --shadow-violet: 0 0 20px rgba(124, 58, 237, 0.4);
+  --shadow-violet-sm: 0 0 8px rgba(124, 58, 237, 0.3);
+  --shadow-emerald: 0 0 20px rgba(16, 185, 129, 0.4);
+
+  /* Gradients */
+  --grad-hero-overlay: linear-gradient(
+    90deg,
+    rgba(7, 7, 13, 0.95) 0%,
+    rgba(7, 7, 13, 0.7) 50%,
+    rgba(7, 7, 13, 0.1) 100%
+  );
+  --grad-card-overlay: linear-gradient(
+    0deg,
+    rgba(7, 7, 13, 0.95) 0%,
+    rgba(7, 7, 13, 0.5) 60%,
+    transparent 100%
+  );
+  --grad-violet-glow: radial-gradient(
+    ellipse at center,
+    rgba(124, 58, 237, 0.2) 0%,
+    transparent 70%
+  );
+  --grad-text-violet: linear-gradient(135deg, #c19eff 0%, #7c3aed 100%);
+}
+
+/* =========================================================================
+   SURFACE B — iptv-webui + iptv-gui  "Control Room"
+   Indigo-black canvas with warm broadcast amber. Use .surface-webui to scope.
+   ========================================================================= */
+.surface-webui,
+:root.surface-webui {
+  /* Backgrounds */
+  --bg-base: #0b0e14;
+  --bg-2: #101522;
+  --bg-3: #151c2c;
+  --panel: #131a29;
+  --panel-2: #1a2235;
+  --panel-3: #212b42;
+
+  /* Lines + chips */
+  --line: #253047;
+  --line-strong: #334060;
+  --chip: rgba(255, 255, 255, 0.04);
+  --chip-strong: rgba(255, 255, 255, 0.08);
+
+  /* Type colors (this surface uses dimmer ink) */
+  --ink: #e7ecf5;
+  --ink-dim: #b6c0d4;
+  --muted: #8794ac;
+  --muted-2: #667287;
+
+  /* Amber accent scale — warm broadcast signal */
+  --amber-200: #ffd2a8;
+  --amber-300: #ffbd84;
+  --amber-400: #ff9557; /* primary */
+  --amber-500: #ff7a2a;
+  --amber-ink: #0b0e14; /* text on amber */
+  --amber-glow: rgba(255, 149, 87, 0.18);
+  --amber-soft: rgba(255, 149, 87, 0.08);
+
+  /* Semantic */
+  --fg: var(--ink);
+  --fg-dim: var(--ink-dim);
+  --fg-muted: var(--muted);
+  --fg-faint: var(--muted-2);
+  --accent: var(--amber-400);
+  --accent-strong: var(--amber-500);
+  --accent-fg: var(--amber-ink);
+  --border: var(--line);
+  --border-strong: var(--line-strong);
+
+  /* Shadows */
+  --shadow: 0 24px 80px rgba(0, 0, 0, 0.45);
+  --shadow-tight: 0 10px 28px rgba(0, 0, 0, 0.35);
+  --shadow-amber: 0 8px 22px rgba(255, 122, 42, 0.35);
+
+  /* Gradients */
+  --grad-canvas:
+    radial-gradient(
+      1200px 520px at 12% -8%,
+      rgba(255, 149, 87, 0.1),
+      transparent 60%
+    ),
+    radial-gradient(
+      900px 440px at 92% 6%,
+      rgba(255, 214, 106, 0.08),
+      transparent 55%
+    ),
+    linear-gradient(180deg, #0b0e14 0%, #0a0d13 38%, #080b10 100%);
+  --grad-panel: linear-gradient(180deg, var(--panel), var(--panel-2));
+  --grad-amber: linear-gradient(180deg, var(--amber-400), var(--amber-500));
+  --grad-grid:
+    linear-gradient(rgba(255, 255, 255, 0.015) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.015) 1px, transparent 1px);
+}
+
+/* =========================================================================
+   Element-level styles — minimal, classless when possible
+   ========================================================================= */
+body {
+  font: var(--body);
+  color: var(--fg);
+  -webkit-font-smoothing: antialiased;
+}
+h1 {
+  font: var(--h1);
+  letter-spacing: var(--track-tight);
+  margin: 0;
+}
+h2 {
+  font: var(--h2);
+  letter-spacing: var(--track-display);
+  margin: 0;
+}
+h3 {
+  font: var(--h3);
+  letter-spacing: var(--track-label);
+  text-transform: uppercase;
+  color: var(--fg-muted);
+  margin: 0;
+}
+code,
+kbd {
+  font: var(--code);
+}
+.eyebrow {
+  font: var(--eyebrow);
+  letter-spacing: var(--track-eyebrow);
+  text-transform: uppercase;
+}

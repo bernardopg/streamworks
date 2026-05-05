@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="pt-BR">
+
+<head>
+  <meta charset="utf-8">
+  <title>IPTV Control Room — Sala de controle</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+  <div class="shell">
+
+    <!-- Topbar -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="mark"></div>
+        <div class="brand-name">
+          <b>IPTV Control Room</b>
+          <span>Broadcast desk · local workspace</span>
+        </div>
+      </div>
+      <nav>
+        <a href="#" class="is-active">Biblioteca</a>
+        <a href="#">Validação</a>
+        <a href="#">Pipeline</a>
+        <a href="#">Logs</a>
+      </nav>
+      <div class="pulse">
+        <span class="tag"><span class="dot"></span> online</span>
+        <code class="kbd-chip">/home/bitter/iptv</code>
+        <code class="kbd-chip">:8472</code>
+        <span class="kbd-chip">⌘K</span>
+      </div>
+    </header>
+
+    <!-- Hero -->
+    <section class="hero">
+      <div class="eyebrow-row">
+        <span class="tag">Broadcast control room</span>
+        <span class="tag live">seleção viva</span>
+        <span class="tag">atualizado em 12:42</span>
+      </div>
+      <h1>Controle de sinal.<br><em>Playback imediato.</em></h1>
+      <p>A biblioteca ativa usa <strong>normalized.m3u</strong> como base, cruza sinais de fetch, validação e perfis, e
+        entrega uma sala de controle local para busca, triagem e playback rápido.</p>
+      <div class="hero-meta">
+        <div class="stat">
+          <div class="num">2 481</div>
+          <div class="lbl">Canais ativos</div>
+          <div class="delta">+18 desde última varredura</div>
+        </div>
+        <div class="stat">
+          <div class="num">96.3%</div>
+          <div class="lbl">Functional</div>
+          <div class="delta">+0.4% vs ontem</div>
+        </div>
+        <div class="stat">
+          <div class="num">0:42</div>
+          <div class="lbl">Tempo médio de resolução</div>
+          <div class="delta" style="color:var(--warn)">+0:08 piorou</div>
+        </div>
+        <div class="stat">
+          <div class="num">7</div>
+          <div class="lbl">Fontes monitoradas</div>
+          <div class="delta">3 ok · 4 atrasadas</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Workspace -->
+    <main class="workspace">
+
+      <!-- Filter column -->
+      <aside class="filter-col">
+        <div class="panel">
+          <h3>Filtro e recorte</h3>
+          <div class="field">
+            <label>Buscar</label>
+            <input value="globo, sport -xxx, source:br-pluto" type="text">
+          </div>
+          <div class="field">
+            <label>Grupo</label>
+            <select>
+              <option>Todos os grupos</option>
+              <option>esportes</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Fonte</label>
+            <select>
+              <option>Todas as fontes</option>
+            </select>
+          </div>
+        </div>
+        <div class="panel">
+          <h3>Perfil ativo</h3>
+          <div class="chip-row">
+            <span class="chip is-active">Tudo</span>
+            <span class="chip">esportes</span>
+            <span class="chip">noticias</span>
+            <span class="chip">filmes</span>
+            <span class="chip">infantil</span>
+            <span class="chip">música</span>
+            <span class="chip">brasil</span>
+            <span class="chip">internacional</span>
+          </div>
+        </div>
+        <div class="panel">
+          <h3>Qualidade</h3>
+          <div class="chip-row">
+            <span class="chip">4K</span>
+            <span class="chip is-active">FHD</span>
+            <span class="chip is-active">HD</span>
+            <span class="chip">SD</span>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Entry list -->
+      <section class="list-col">
+        <div class="panel">
+          <h3>Biblioteca · 24 de 2 481 — ordenado por sinal</h3>
+          <div class="entry-list">
+
+            <div class="entry is-active">
+              <div class="entry-logo">GL</div>
+              <div class="entry-meta">
+                <strong>Globo Rio HD</strong>
+                <div class="entry-tags">
+                  <span class="entry-tag live">● ao vivo</span>
+                  <span class="entry-tag">esportes</span>
+                  <span class="entry-tag">portugues</span>
+                  <span class="entry-tag">br-pluto</span>
+                </div>
+              </div>
+              <span class="entry-q fhd">FHD</span>
+            </div>
+
+            <div class="entry">
+              <div class="entry-logo">SP</div>
+              <div class="entry-meta">
+                <strong>SporTV 1</strong>
+                <div class="entry-tags">
+                  <span class="entry-tag">esportes</span>
+                  <span class="entry-tag">portugues</span>
+                  <span class="entry-tag">br-cable</span>
+                </div>
+              </div>
+              <span class="entry-q hd">HD</span>
+            </div>
+
+            <div class="entry">
+              <div class="entry-logo">BD</div>
+              <div class="entry-meta">
+                <strong>Band News HD</strong>
+                <div class="entry-tags">
+                  <span class="entry-tag">noticias</span>
+                  <span class="entry-tag">portugues</span>
+                </div>
+              </div>
+              <span class="entry-q fhd">FHD</span>
+            </div>
+
+            <div class="entry">
+              <div class="entry-logo">CN</div>
+              <div class="entry-meta">
+                <strong>CNN Brasil</strong>
+                <div class="entry-tags">
+                  <span class="entry-tag">noticias</span>
+                  <span class="entry-tag">portugues</span>
+                </div>
+              </div>
+              <span class="entry-q hd">HD</span>
+            </div>
+
+            <div class="entry">
+              <div class="entry-logo">SBT</div>
+              <div class="entry-meta">
+                <strong>SBT São Paulo</strong>
+                <div class="entry-tags">
+                  <span class="entry-tag">brasil</span>
+                  <span class="entry-tag">portugues</span>
+                </div>
+              </div>
+              <span class="entry-q sd">SD</span>
+            </div>
+
+            <div class="entry">
+              <div class="entry-logo">RC</div>
+              <div class="entry-meta">
+                <strong>Record News 4K</strong>
+                <div class="entry-tags">
+                  <span class="entry-tag">noticias</span>
+                  <span class="entry-tag">br-iptv</span>
+                </div>
+              </div>
+              <span class="entry-q k4">4K</span>
+            </div>
+
+            <div class="entry">
+              <div class="entry-logo">TV</div>
+              <div class="entry-meta">
+                <strong>TV Cultura</strong>
+                <div class="entry-tags">
+                  <span class="entry-tag">brasil</span>
+                  <span class="entry-tag">cultural</span>
+                </div>
+              </div>
+              <span class="entry-q hd">HD</span>
+            </div>
+
+          </div>
+        </div>
+      </section>
+
+      <!-- Player column -->
+      <aside class="player-col">
+        <div class="player">
+          <div class="player-screen">
+            <div class="channel-bug"><span class="live-dot"></span> Globo Rio HD</div>
+            <div class="play-glyph"></div>
+          </div>
+          <div class="player-controls">
+            <div class="ico">▶</div>
+            <div class="ico">↺</div>
+            <div class="scrub"></div>
+            <span class="ts">ao vivo</span>
+            <div class="ico">⊡</div>
+          </div>
+        </div>
+
+        <div class="panel now-playing" style="margin-top:14px">
+          <div class="head">
+            <h2>Globo Rio HD</h2>
+            <span class="src">br-pluto</span>
+          </div>
+          <div class="actions">
+            <button class="btn btn-primary">Assistir</button>
+            <button class="btn">Reabrir no mpv</button>
+            <button class="btn">Copiar URL</button>
+          </div>
+          <div class="meta-grid">
+            <div class="meta-cell">
+              <div class="k">Manifest</div>
+              <div class="v">m3u8 / hls</div>
+            </div>
+            <div class="meta-cell">
+              <div class="k">Bitrate</div>
+              <div class="v">5.4 Mb/s</div>
+            </div>
+            <div class="meta-cell">
+              <div class="k">Última checagem</div>
+              <div class="v">12:41:07</div>
+            </div>
+            <div class="meta-cell">
+              <div class="k">Latência</div>
+              <div class="v">218 ms</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel" style="margin-top:14px">
+          <h3>Atalhos</h3>
+          <div style="display:flex;flex-direction:column;gap:8px;font-size:12.5px;color:var(--ink-dim)">
+            <div style="display:flex;align-items:center;gap:10px"><code class="kbd-chip">/</code> focar busca</div>
+            <div style="display:flex;align-items:center;gap:10px"><code class="kbd-chip">↵</code> abrir canal</div>
+            <div style="display:flex;align-items:center;gap:10px"><code class="kbd-chip">m</code> alternar para mpv
+            </div>
+            <div style="display:flex;align-items:center;gap:10px"><code class="kbd-chip">esc</code> limpar seleção</div>
+          </div>
+        </div>
+      </aside>
+    </main>
+
+  </div>
+</body>
+
+</html>

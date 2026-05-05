@@ -1,0 +1,70 @@
+/* Shared card styles. Each preview card is a single artboard ~700px wide. */
+@import url("https://fonts.googleapis.com/css2?family=Chivo:wght@500;700;800&family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap");
+@import url("../colors_and_type.css");
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  font-family: "Inter", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  color: #e7ecf5;
+}
+.card {
+  width: 700px;
+  padding: 20px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.card.app    { background: #07070D; color: #F3F4F6; }
+.card.webui  { background: #0b0e14; color: #e7ecf5; }
+.card.neutral { background: #0f0f15; color: #e7ecf5; }
+
+.row { display: flex; gap: 8px; align-items: stretch; flex-wrap: wrap; }
+.col { display: flex; flex-direction: column; gap: 6px; }
+
+.swatch {
+  flex: 1;
+  min-width: 0;
+  height: 80px;
+  border-radius: 12px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding: 10px;
+  font-family: "JetBrains Mono", monospace;
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  color: #fff;
+  border: 1px solid rgba(255,255,255,0.06);
+}
+.swatch b { font-family: "Inter", sans-serif; font-size: 11.5px; font-weight: 700; letter-spacing: 0; }
+.swatch .hex { opacity: 0.75; }
+.swatch.dark { color: #0b0e14; }
+
+.label {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.18em;
+  color: #8794ac;
+  font-weight: 700;
+}
+
+.token {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 14px;
+  align-items: center;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: rgba(255,255,255,0.03);
+  border: 1px solid rgba(255,255,255,0.06);
+  font-size: 12px;
+}
+.token code {
+  font-family: "JetBrains Mono", monospace;
+  font-size: 11px;
+  color: #b6c0d4;
+}

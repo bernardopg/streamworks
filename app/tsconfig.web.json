@@ -1,5 +1,7 @@
 {
-  "include": ["src/renderer/src/**/*"],
+  "include": [
+    "src/renderer/src/**/*"
+  ],
   "compilerOptions": {
     "composite": true,
     "target": "ESNext",
@@ -12,10 +14,17 @@
     "moduleDetection": "force",
     "allowImportingTsExtensions": false,
     "skipLibCheck": true,
-    "lib": ["ESNext", "DOM", "DOM.Iterable"],
+    "lib": [
+      "ESNext",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "ignoreDeprecations": "6.0",
     "baseUrl": ".",
     "paths": {
-      "@/*": ["src/renderer/src/*"]
+      "@/*": [
+        "src/renderer/src/*"
+      ]
     }
   }
 }

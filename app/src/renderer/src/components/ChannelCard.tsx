@@ -11,7 +11,7 @@ interface Props {
 
 export default function ChannelCard({ channel, onPlay }: Props) {
   const [hovered, setHovered] = useState(false)
-  const { isFavorite, toggleFavorite, nowPlaying } = useAppContext()
+  const { isFavorite, toggleFavorite, nowPlaying, mpvAvailable } = useAppContext()
   const fav = isFavorite(channel.id)
   const isNowPlaying = nowPlaying?.id === channel.id
 
@@ -22,11 +22,7 @@ export default function ChannelCard({ channel, onPlay }: Props) {
 
   const handleMpv = (e: React.MouseEvent) => {
     e.stopPropagation()
-    if (window.electron) {
-      window.electron.mpvPlay(channel.url, channel.title)
-    } else {
-      onPlay(channel, 'mpv')
-    }
+    onPlay(channel, 'mpv')
   }
 
   return (
@@ -110,13 +106,15 @@ export default function ChannelCard({ channel, onPlay }: Props) {
         <span className="text-[10px] text-violet-400 font-mono truncate max-w-[72px]">
           {channel.source}
         </span>
-        <button
-          onClick={handleMpv}
-          title="Abrir no mpv"
-          className="text-ink-400 hover:text-emerald-400 transition-colors text-sm leading-none"
-        >
-          ⧉
-        </button>
+        {mpvAvailable && (
+          <button
+            onClick={handleMpv}
+            title="Abrir no mpv"
+            className="text-ink-400 hover:text-emerald-400 transition-colors text-sm leading-none"
+          >
+            ⧉
+          </button>
+        )}
       </div>
 
       {/* Now playing bottom glow */}

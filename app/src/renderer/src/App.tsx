@@ -37,6 +37,13 @@ export default function App() {
   const [searchOpen, setSearchOpen] = useState(false)
   const [backendReady, setBackendReady] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [mpvAvailable, setMpvAvailable] = useState(false)
+
+  useEffect(() => {
+    window.electron?.mpvCheck()
+      .then((r) => setMpvAvailable(r.available))
+      .catch(() => setMpvAvailable(false))
+  }, [])
 
   useEffect(() => {
     const init = async () => {
@@ -138,6 +145,7 @@ export default function App() {
       history,
       pushHistory,
       nowPlaying: player.channel,
+      mpvAvailable,
     }}>
       <div className="flex flex-col h-full bg-bg-base overflow-hidden">
         <TitleBar nowPlaying={player.channel} />

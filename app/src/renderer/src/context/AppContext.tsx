@@ -8,6 +8,7 @@ interface AppContextValue {
   history: Channel[]
   pushHistory: (channel: Channel) => void
   nowPlaying: Channel | null
+  mpvAvailable: boolean
 }
 
 export const AppContext = createContext<AppContextValue>({
@@ -17,6 +18,7 @@ export const AppContext = createContext<AppContextValue>({
   history: [],
   pushHistory: () => {},
   nowPlaying: null,
+  mpvAvailable: false,
 })
 
 export const useAppContext = () => useContext(AppContext)

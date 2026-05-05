@@ -38,6 +38,7 @@ declare global {
   interface Window {
     electron?: {
       mpvPlay: (url: string, title: string) => Promise<{ ok: boolean }>
+      mpvCheck: () => Promise<{ available: boolean }>
       shellOpen: (url: string) => Promise<{ ok: boolean }>
       platform: string
     }
