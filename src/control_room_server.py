@@ -26,6 +26,16 @@ MPV_SOCKET = Path(os.environ.get("IPTV_MPV_SOCKET", "/tmp/iptv-control-room-mpv.
 PROXY_TIMEOUT = int(os.environ.get("IPTV_HLS_PROXY_TIMEOUT", "20"))
 URI_ATTR_RE = re.compile(r'URI="([^"]+)"')
 
+_update_state: dict = {
+    "running": False,
+    "started": None,
+    "preset": None,
+    "log": [],
+    "exitcode": None,
+}
+_update_lock = threading.Lock()
+_update_proc: subprocess.Popen | None = None
+
 if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 
@@ -664,6 +674,30 @@ _LOGO_ALLOWED_SCHEMES = {"http", "https"}
 _LOGO_TIMEOUT = 8
 
 
+def _write_binary_response(
+    handler: BaseHTTPRequestHandler,
+    data: bytes,
+    *,
+    content_type: str,
+    status: int = HTTPStatus.OK,
+    cache_control: str | None = None,
+) -> None:
+    handler.send_response(status)
+    handler.send_header("Content-Type", content_type)
+    handler.send_header("Content-Length", str(len(data)))
+    if cache_control:
+        handler.send_header("Cache-Control", cache_control)
+    handler.send_header("Access-Control-Allow-Origin", "*")
+    try:
+        handler.end_headers()
+        handler.wfile.write(data)
+    except (BrokenPipeError, ConnectionResetError):
+        # Browsers/media players often close image/static requests when the UI
+        # refreshes, a component unmounts, or a stream is retried. That should
+        # not produce noisy tracebacks in the local control-room server.
+        return
+
+
 def _logo_proxy_response(handler: BaseHTTPRequestHandler, url: str) -> None:
     parsed = urlparse(url)
     if not url or parsed.scheme not in _LOGO_ALLOWED_SCHEMES or not parsed.netloc:
@@ -677,13 +711,12 @@ def _logo_proxy_response(handler: BaseHTTPRequestHandler, url: str) -> None:
     except Exception:
         handler.send_error(HTTPStatus.BAD_GATEWAY, "logo upstream error")
         return
-    handler.send_response(HTTPStatus.OK)
-    handler.send_header("Content-Type", ct)
-    handler.send_header("Content-Length", str(len(data)))
-    handler.send_header("Cache-Control", "public, max-age=86400")
-    handler.send_header("Access-Control-Allow-Origin", "*")
-    handler.end_headers()
-    handler.wfile.write(data)
+    _write_binary_response(
+        handler,
+        data,
+        content_type=ct,
+        cache_control="public, max-age=86400",
+    )
 
 
 def json_response(
@@ -790,6 +823,65 @@ def hls_proxy_response(
         return
 
 
+def _playlist_status_data() -> dict:
+    functional = CURRENT_DIR / "functional.m3u"
+    normalized = CURRENT_DIR / "normalized.m3u"
+    mtime = 0.0
+    age = -1
+    if functional.exists():
+        mtime = functional.stat().st_mtime
+        age = int(time.time() - mtime)
+    return {
+        "functional_exists": functional.exists(),
+        "normalized_exists": normalized.exists(),
+        "mtime": mtime,
+        "age_seconds": age,
+    }
+
+
+def _start_validate(preset: str = "fast") -> tuple[bool, str]:
+    global _update_proc
+    with _update_lock:
+        if _update_state["running"]:
+            return False, "Validação já em andamento"
+        _update_state.update({"running": True, "started": time.time(), "preset": preset, "log": [], "exitcode": None})
+
+    iptv = ROOT / "iptv"
+
+    def _run() -> None:
+        global _update_proc
+        try:
+            proc = subprocess.Popen(
+                [str(iptv), "validate", "--preset", preset],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                cwd=str(ROOT),
+            )
+            with _update_lock:
+                _update_proc = proc
+            for line in (proc.stdout or []):
+                stripped = line.rstrip()
+                with _update_lock:
+                    _update_state["log"].append(stripped)
+                    if len(_update_state["log"]) > 200:
+                        _update_state["log"] = _update_state["log"][-200:]
+            proc.wait()
+            with _update_lock:
+                _update_state["exitcode"] = proc.returncode
+                _update_state["running"] = False
+                _update_proc = None
+        except Exception as exc:
+            with _update_lock:
+                _update_state["log"].append(f"[erro] {exc}")
+                _update_state["running"] = False
+                _update_proc = None
+                _update_state["exitcode"] = -1
+
+    threading.Thread(target=_run, daemon=True, name="iptv-validate").start()
+    return True, "ok"
+
+
 def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
     class Handler(BaseHTTPRequestHandler):
         server_version = "IPTVControlRoom/1.0"
@@ -862,6 +954,17 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                 _logo_proxy_response(self, logo_url)
                 return
 
+            if parsed.path == "/api/playlist-status":
+                json_response(self, {"ok": True, **_playlist_status_data()})
+                return
+
+            if parsed.path == "/api/validate/status":
+                with _update_lock:
+                    snap = dict(_update_state)
+                    snap["log"] = list(snap["log"])
+                json_response(self, {"ok": True, **snap})
+                return
+
             target: Path | None
             if parsed.path == "/":
                 ensure_dashboard()
@@ -875,15 +978,10 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
 
             data = target.read_bytes()
             mime, _ = mimetypes.guess_type(target.name)
-            self.send_response(HTTPStatus.OK)
-            self.send_header(
-                "Content-Type",
-                (mime or "application/octet-stream")
-                + ("; charset=utf-8" if mime and mime.startswith("text/") else ""),
+            content_type = (mime or "application/octet-stream") + (
+                "; charset=utf-8" if mime and mime.startswith("text/") else ""
             )
-            self.send_header("Content-Length", str(len(data)))
-            self.end_headers()
-            self.wfile.write(data)
+            _write_binary_response(self, data, content_type=content_type)
 
         def do_POST(self) -> None:
             parsed = urlparse(self.path)
@@ -945,6 +1043,14 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                     )
                     state = install_kodi_inputstreams(source_root)
                     json_response(self, {"ok": True, "kodi": state})
+                    return
+
+                if parsed.path == "/api/validate":
+                    preset = str(payload.get("preset", "fast")).strip()
+                    if preset not in {"fast", "moderate", "thorough", "overnight"}:
+                        preset = "fast"
+                    ok, msg = _start_validate(preset)
+                    json_response(self, {"ok": ok, "message": msg})
                     return
             except Exception as exc:
                 json_response(self, {"ok": False, "error": str(exc)}, status=500)

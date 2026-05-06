@@ -4,7 +4,7 @@ import mpegts from 'mpegts.js'
 import type { Channel, StreamProbeResult } from '@/types'
 import ChannelLogo from './ChannelLogo'
 import QualityBadge from './QualityBadge'
-import { proxyUrl } from '@/api/client'
+import { proxyUrl, fetchChannels } from '@/api/client'
 import { useAppContext } from '@/context/AppContext'
 
 interface Props {
@@ -12,10 +12,11 @@ interface Props {
   mode: 'inline' | 'mpv'
   onClose: () => void
   onSwitchMode: (mode: 'inline' | 'mpv') => void
+  onPlay: (channel: Channel, mode?: 'inline' | 'mpv') => void
 }
 
 type Status = 'probing' | 'loading' | 'playing' | 'error' | 'mpv'
-type StreamKind = 'hls' | 'mpegts' | 'progressive' | 'external' | 'unknown'
+type StreamKind = 'hls' | 'mpegts' | 'progressive' | 'external' | 'dash' | 'unknown'
 
 function urlPath(url: string): string {
   try {
@@ -43,7 +44,7 @@ function looksMpegTs(url: string): boolean {
 }
 
 function looksProgressive(url: string): boolean {
-  return hasAnySuffix(url, ['.mp4', '.m4v', '.webm', '.mov', '.mkv', '.avi', '.mpg', '.mpeg', '.flv', '.3gp'])
+  return hasAnySuffix(url, ['.mp4', '.m4v', '.webm', '.mov', '.mkv', '.avi', '.mpg', '.mpeg', '.3gp'])
 }
 
 function detectKind(url: string): StreamKind {
@@ -52,7 +53,20 @@ function detectKind(url: string): StreamKind {
   if (looksHls(trimmed)) return 'hls'
   if (looksMpegTs(trimmed)) return 'mpegts'
   if (looksProgressive(trimmed)) return 'progressive'
+  if (hasAnySuffix(url, ['.mpd'])) return 'dash'
   return 'unknown'
+}
+
+/** Refina o kind usando o Content-Type real retornado pelo servidor (mais confiável que extensão). */
+function detectKindFromContentType(ct: string): StreamKind | null {
+  if (!ct) return null
+  const base = ct.toLowerCase().split(';')[0].trim()
+  if (base === 'application/vnd.apple.mpegurl' || base === 'application/x-mpegurl' || base === 'audio/x-mpegurl') return 'hls'
+  if (base === 'video/mp2t' || base === 'video/mpeg' || base === 'audio/mp2t') return 'mpegts'
+  if (base === 'video/mp4' || base === 'application/mp4' || base === 'video/x-m4v' || base === 'video/x-mp4') return 'progressive'
+  if (base === 'video/webm' || base === 'video/ogg') return 'progressive'
+  if (base === 'application/dash+xml') return 'dash'
+  return null
 }
 
 function kindLabel(kind: StreamKind): string {
@@ -61,6 +75,7 @@ function kindLabel(kind: StreamKind): string {
     case 'mpegts': return 'MPEG-TS live'
     case 'progressive': return 'Vídeo progressivo'
     case 'external': return 'Player externo'
+    case 'dash': return 'DASH (requer player externo)'
     default: return 'Stream detectado'
   }
 }
@@ -68,23 +83,40 @@ function kindLabel(kind: StreamKind): string {
 function probeFailureMessage(probe: StreamProbeResult, kind: StreamKind): string {
   if (probe.status) {
     if (probe.status >= 500) {
-      return `A origem respondeu HTTP ${probe.status} antes do player carregar. Este source provavelmente está fora do ar agora; tente outro canal/source ou abra no mpv para confirmar.`
+      const jsonHint = probe.status === 500
+        ? ' (servidor retornou JSON de erro — pode ser limite de conexões ou credenciais expiradas)'
+        : ''
+      return `Servidor retornou HTTP ${probe.status}${jsonHint}. O source está fora do ar ou a assinatura expirou. Tente outro canal ou rode uma nova validação.`
     }
-    if (probe.status === 401 || probe.status === 403) {
-      return `A origem recusou acesso com HTTP ${probe.status}. O link pode exigir token, referer ou estar bloqueado para este ambiente.`
+    if (probe.status === 401) {
+      return `HTTP 401 — autenticação necessária. O link exige credenciais ou token. Verifique se a assinatura IPTV está ativa.`
     }
-    if (probe.status === 404 || probe.status === 410) {
-      return `A origem respondeu HTTP ${probe.status}. O link parece removido ou expirado.`
+    if (probe.status === 403) {
+      return `HTTP 403 — acesso negado. O servidor bloqueou este IP, referer ou ambiente. Alguns servidores bloqueiam acessos que não vêm de um STB físico.`
     }
-    return `A origem respondeu HTTP ${probe.status}. O player não vai insistir para evitar o loop de conecta/desconecta.`
+    if (probe.status === 404) {
+      return `HTTP 404 — link não encontrado. O canal foi removido ou o ID expirou. Rode uma nova validação para atualizar.`
+    }
+    if (probe.status === 410) {
+      return `HTTP 410 — link permanentemente removido. Rode uma nova validação.`
+    }
+    return `Servidor respondeu HTTP ${probe.status}. O player não vai insistir para evitar loop de conecta/desconecta.`
   }
   if (probe.error) {
-    return `Não consegui validar a origem (${probe.error}). ${kind === 'mpegts' ? 'Streams MPEG-TS live costumam cair quando a fonte está instável.' : 'A fonte pode estar instável ou bloqueada.'}`
+    const code = (probe as StreamProbeResult & { errorCode?: string }).errorCode
+    if (code === 'timeout') return `Timeout — a origem não respondeu em ${PROBE_TIMEOUT_LABEL}. O servidor pode estar sobrecarregado ou geograficamente distante.`
+    if (code === 'refused') return `Conexão recusada — o servidor não está respondendo na porta do stream. O serviço pode estar fora do ar.`
+    if (code === 'dns') return `Host não encontrado — falha de DNS. O domínio pode ter mudado ou estar fora do ar.`
+    if (code === 'reset') return `Conexão resetada pelo servidor antes de entregar dados.`
+    if (code === 'tls') return `Erro de certificado TLS. O servidor HTTPS tem certificado inválido ou expirado.`
+    return `Falha de rede ao validar a origem: ${probe.error}. ${kind === 'mpegts' ? 'Streams live costumam cair quando a fonte está instável.' : ''}`
   }
-  return 'A fonte não respondeu de forma reproduzível agora.'
+  return 'A fonte não respondeu de forma reproduzível.'
 }
 
-export default function VideoPlayer({ channel, mode, onClose, onSwitchMode }: Props) {
+const PROBE_TIMEOUT_LABEL = '8s'
+
+export default function VideoPlayer({ channel, mode, onClose, onSwitchMode, onPlay }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const hlsRef = useRef<Hls | null>(null)
   const mpegtsRef = useRef<mpegts.Player | null>(null)
@@ -95,6 +127,10 @@ export default function VideoPlayer({ channel, mode, onClose, onSwitchMode }: Pr
   const [volume, setVolume] = useState(1)
   const [muted, setMuted] = useState(false)
   const [fullscreen, setFullscreen] = useState(false)
+  const [hlsLevels, setHlsLevels] = useState<Array<{height: number, bitrate: number}>>([])
+  const [hlsCurrentLevel, setHlsCurrentLevel] = useState<number>(-1)
+  const [currentBitrate, setCurrentBitrate] = useState<number>(0)
+  const [altSources, setAltSources] = useState<Channel[]>([])
   const { mpvAvailable } = useAppContext()
   const streamKind = detectKind(channel.url)
 
@@ -107,6 +143,9 @@ export default function VideoPlayer({ channel, mode, onClose, onSwitchMode }: Pr
       video.removeAttribute('src')
       video.load()
     }
+    setHlsLevels([])
+    setHlsCurrentLevel(-1)
+    setCurrentBitrate(0)
   }, [])
 
   const loadInline = useCallback(async () => {
@@ -146,6 +185,8 @@ export default function VideoPlayer({ channel, mode, onClose, onSwitchMode }: Pr
       return
     }
 
+    // Probe: valida se a origem responde e descobre o Content-Type real
+    let effectiveKind: StreamKind = kind
     if (window.electron?.streamProbe) {
       const probe = await window.electron.streamProbe(url).catch((err): StreamProbeResult => ({
         ok: false,
@@ -156,8 +197,20 @@ export default function VideoPlayer({ channel, mode, onClose, onSwitchMode }: Pr
         showError(probeFailureMessage(probe, kind))
         return
       }
+
+      // Content-Type do servidor é mais confiável que a extensão da URL
+      // Ex: URL termina em .ts mas servidor responde video/mp4 → usar player nativo
+      if (probe.contentType) {
+        const ctKind = detectKindFromContentType(probe.contentType)
+        if (ctKind && ctKind !== kind) {
+          effectiveKind = ctKind
+        }
+      }
+
       const statusLabel = probe.status ? `HTTP ${probe.status}` : 'origem respondeu'
-      setConnectionNote(`${kindLabel(kind)} · ${statusLabel}${probe.contentType ? ` · ${probe.contentType.split(';')[0]}` : ''}`)
+      const ctLabel = probe.contentType ? ` · ${probe.contentType.split(';')[0]}` : ''
+      const kindInfo = effectiveKind !== kind ? ` → detectado como ${kindLabel(effectiveKind)}` : ''
+      setConnectionNote(`${kindLabel(kind)} · ${statusLabel}${ctLabel}${kindInfo}`)
     } else {
       setConnectionNote(`${kindLabel(kind)} · sem probe nativo`)
     }
@@ -165,10 +218,12 @@ export default function VideoPlayer({ channel, mode, onClose, onSwitchMode }: Pr
     if (!stillCurrent()) return
     setStatus('loading')
 
-    const finalError = () => showError(
-      mpvAvailable
-        ? `Não consegui estabilizar este ${kindLabel(kind)} no player embutido. Se a origem estiver viva, o mpv costuma lidar melhor com streams live instáveis.`
-        : `Não consegui estabilizar este ${kindLabel(kind)} no player embutido. A fonte pode estar fora do ar ou exigir um player externo.`
+    const finalError = (reason?: string) => showError(
+      reason ?? (
+        mpvAvailable
+          ? `Não consegui estabilizar este ${kindLabel(effectiveKind)} no player embutido. Se a origem estiver viva, o mpv costuma lidar melhor com streams live instáveis.`
+          : `Não consegui estabilizar este ${kindLabel(effectiveKind)} no player embutido. A fonte pode estar fora do ar ou exigir um player externo.`
+      )
     )
 
     const markReady = () => {
@@ -229,9 +284,16 @@ export default function VideoPlayer({ channel, mode, onClose, onSwitchMode }: Pr
       hlsRef.current = hls
       hls.loadSource(src)
       hls.attachMedia(video)
-      hls.on(Hls.Events.MANIFEST_PARSED, () => {
+      hls.on(Hls.Events.MANIFEST_PARSED, (_e, data) => {
+        setHlsLevels(data.levels.map(l => ({ height: l.height ?? 0, bitrate: l.bitrate ?? 0 })))
+        setHlsCurrentLevel(-1)
         video.play().catch(() => {})
         markReady()
+      })
+      hls.on(Hls.Events.LEVEL_SWITCHED, (_e, data) => {
+        setHlsCurrentLevel(data.level)
+        const level = hls.levels[data.level]
+        if (level) setCurrentBitrate(level.bitrate)
       })
       hls.on(Hls.Events.ERROR, (_e, data) => {
         if (data.fatal) failOnce()
@@ -253,14 +315,24 @@ export default function VideoPlayer({ channel, mode, onClose, onSwitchMode }: Pr
       video.play().catch(() => {})
     }
 
-    if (kind === 'hls') {
+    if (effectiveKind === 'dash') {
+      // DASH não é suportado pelo player embutido; exige player externo
+      finalError(
+        mpvAvailable
+          ? 'DASH (MPD) não é suportado pelo player embutido. Abra no mpv que suporta DASH nativamente.'
+          : 'DASH (MPD) requer player externo. Instale o mpv para reproduzir este tipo de stream.'
+      )
+    } else if (effectiveKind === 'hls') {
       tryHls(proxied, finalError)
-    } else if (kind === 'mpegts') {
+    } else if (effectiveKind === 'mpegts') {
       tryMpegTs(proxied, finalError)
-    } else if (kind === 'progressive') {
+    } else if (effectiveKind === 'progressive') {
+      // Vídeo progressivo (MP4, WebM) — player nativo do Chromium
       tryNative(proxied, finalError)
     } else {
-      tryHls(proxied, () => tryMpegTs(proxied, () => tryNative(proxied, finalError)))
+      // Kind desconhecido: para IPTV, MPEG-TS é mais comum em URLs sem extensão
+      // Tenta mpegts → hls → nativo
+      tryMpegTs(proxied, () => tryHls(proxied, () => tryNative(proxied, finalError)))
     }
   }, [channel.url, destroyPlayers, mpvAvailable, onSwitchMode])
 
@@ -294,6 +366,15 @@ export default function VideoPlayer({ channel, mode, onClose, onSwitchMode }: Pr
       destroyPlayers()
     }
   }, [mode, channel.id, loadInline, openMpv, destroyPlayers])
+
+  useEffect(() => {
+    if (status !== 'error') { setAltSources([]); return }
+    fetchChannels({ q: channel.title, limit: 10 }).then(res => {
+      if (res.ok) {
+        setAltSources(res.channels.filter(c => c.id !== channel.id && c.title.toLowerCase() === channel.title.toLowerCase()).slice(0, 4))
+      }
+    }).catch(() => {})
+  }, [status, channel.title, channel.id])
 
   const handleVolume = (v: number) => {
     setVolume(v)
@@ -359,6 +440,20 @@ export default function VideoPlayer({ channel, mode, onClose, onSwitchMode }: Pr
           <div className="mb-1 text-[10px] font-black uppercase tracking-[0.18em] text-ink-500">Conexão</div>
           <div className="text-sm leading-relaxed text-ink-300">{connectionNote || kindLabel(streamKind)}</div>
         </div>
+
+        {status === 'playing' && hlsLevels.length > 0 && (
+          <div className="mb-3 rounded-xl border border-white/10 bg-black/20 p-2 text-xs text-ink-400">
+            <span className="font-bold text-ink-300">Qualidade: </span>
+            {hlsCurrentLevel === -1 ? 'Auto' : hlsLevels[hlsCurrentLevel]?.height > 0
+              ? `${hlsLevels[hlsCurrentLevel].height}p`
+              : 'Manual'}
+            {currentBitrate > 0 && <span className="ml-2 font-mono text-ink-500">
+              {currentBitrate >= 1_000_000
+                ? `${(currentBitrate / 1_000_000).toFixed(1)} Mbps`
+                : `${Math.round(currentBitrate / 1000)} kbps`}
+            </span>}
+          </div>
+        )}
 
         <div className="mt-auto grid gap-2">
           <button onClick={() => void loadInline()} className="btn-violet justify-center text-sm">
@@ -440,6 +535,25 @@ export default function VideoPlayer({ channel, mode, onClose, onSwitchMode }: Pr
                       {mpvAvailable && <button onClick={() => onSwitchMode('mpv')} className="btn-violet text-sm">Abrir no mpv</button>}
                       <button onClick={onClose} className="rounded-lg border border-white/10 px-5 py-2.5 text-sm font-semibold text-ink-300 transition hover:border-white/25 hover:text-white">Escolher outro canal</button>
                     </div>
+                    {altSources.length > 0 && (
+                      <div className="mt-5 w-full">
+                        <div className="mb-2 text-[10px] font-black uppercase tracking-[0.16em] text-ink-600">
+                          Mesma emissora em outras fontes
+                        </div>
+                        <div className="flex flex-wrap justify-center gap-2">
+                          {altSources.map(alt => (
+                            <button
+                              key={alt.id}
+                              onClick={() => { onClose(); setTimeout(() => onPlay(alt, 'inline'), 50) }}
+                              className="rounded-lg border border-white/10 bg-bg-elevated px-3 py-1.5 text-xs text-ink-300 transition hover:border-violet-400/30 hover:text-white"
+                              title={`${alt.source} · ${alt.url.slice(0, 60)}`}
+                            >
+                              {alt.source || 'fonte alternativa'}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </div>
               )}
@@ -457,6 +571,30 @@ export default function VideoPlayer({ channel, mode, onClose, onSwitchMode }: Pr
                     aria-label="Volume"
                   />
                   <div className="min-w-0 flex-1 truncate text-xs text-ink-300">{connectionNote}</div>
+                  {hlsLevels.length > 1 && (
+                    <div className="flex items-center gap-1">
+                      <button
+                        onClick={() => { if (hlsRef.current) { hlsRef.current.currentLevel = -1; setHlsCurrentLevel(-1) } }}
+                        className={`rounded px-2 py-1 text-xs font-bold transition ${hlsCurrentLevel === -1 ? 'bg-violet-500 text-white' : 'text-ink-400 hover:text-white'}`}
+                      >Auto</button>
+                      {hlsLevels.map((lvl, i) => (
+                        <button
+                          key={i}
+                          onClick={() => { if (hlsRef.current) { hlsRef.current.currentLevel = i; setHlsCurrentLevel(i) } }}
+                          className={`rounded px-2 py-1 text-xs font-bold transition ${hlsCurrentLevel === i ? 'bg-violet-500 text-white' : 'text-ink-400 hover:text-white'}`}
+                        >
+                          {lvl.height > 0 ? `${lvl.height}p` : `${Math.round(lvl.bitrate / 1000)}k`}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {currentBitrate > 0 && (
+                    <span className="text-[10px] font-mono text-ink-600">
+                      {currentBitrate >= 1_000_000
+                        ? `${(currentBitrate / 1_000_000).toFixed(1)} Mbps`
+                        : `${Math.round(currentBitrate / 1000)} kbps`}
+                    </span>
+                  )}
                   <button onClick={toggleFullscreen} className="rounded-lg border border-white/15 px-3 py-1.5 text-sm text-white" aria-label="Tela cheia">
                     {fullscreen ? 'Sair da tela cheia' : 'Tela cheia'}
                   </button>

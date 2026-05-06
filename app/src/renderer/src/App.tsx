@@ -139,6 +139,10 @@ export default function App() {
     setPlayer(p => ({ ...p, isOpen: false, channel: null }))
   }, [])
 
+  const switchPlayerMode = useCallback((mode: 'inline' | 'mpv') => {
+    setPlayer(p => p.mode === mode ? p : { ...p, mode })
+  }, [])
+
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -227,6 +231,21 @@ export default function App() {
                   backendReady={backendReady}
                   mpvAvailable={mpvAvailable}
                   activeCategory={activeCategory}
+                  onPlaylistUpdated={() => {
+                    requestedCategorySlugs.current.clear()
+                    setCategoryData(new Map())
+                    void fetchCategories().then(res => {
+                      if (res.ok) {
+                        const sorted = [...res.categories].sort((a, b) => {
+                          const ia = CATEGORY_ORDER.indexOf(a.slug)
+                          const ib = CATEGORY_ORDER.indexOf(b.slug)
+                          if (ia === -1 && ib === -1) return a.title.localeCompare(b.title, 'pt-BR')
+                          return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib)
+                        })
+                        setCategories(sorted)
+                      }
+                    }).catch(() => {})
+                  }}
                 />
 
                 <div className="space-y-9 px-7 py-7">
@@ -285,7 +304,8 @@ export default function App() {
             channel={player.channel}
             mode={player.mode}
             onClose={closePlayer}
-            onSwitchMode={(mode) => setPlayer(p => ({ ...p, mode }))}
+            onSwitchMode={switchPlayerMode}
+            onPlay={openPlayer}
           />
         )}
 

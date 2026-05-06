@@ -1,4 +1,6 @@
+import { useState } from 'react'
 import type { BackendStateResponse, Category } from '@/types'
+import { usePlaylistRefresh } from '@/hooks/usePlaylistRefresh'
 
 interface Props {
   categories: Category[]
@@ -6,10 +8,20 @@ interface Props {
   backendReady: boolean
   mpvAvailable: boolean
   activeCategory: string
+  onPlaylistUpdated?: () => void
 }
 
 function formatCount(value: number): string {
   return new Intl.NumberFormat('pt-BR', { notation: value > 9999 ? 'compact' : 'standard', maximumFractionDigits: 1 }).format(value)
+}
+
+function formatAge(seconds: number): { label: string; stale: boolean; critical: boolean } {
+  if (seconds < 0) return { label: '—', stale: false, critical: false }
+  const h = seconds / 3600
+  if (h < 1) return { label: `${Math.round(seconds / 60)}min atrás`, stale: false, critical: false }
+  if (h < 24) return { label: `${Math.floor(h)}h atrás`, stale: h > 12, critical: false }
+  const d = Math.floor(h / 24)
+  return { label: `${d}d atrás`, stale: true, critical: h > 72 }
 }
 
 function Pill({ ok, label }: { ok: boolean; label: string }) {
@@ -34,27 +46,121 @@ function Metric({ value, label }: { value: string; label: string }) {
   )
 }
 
-export default function StatusOverview({ categories, backendState, backendReady, mpvAvailable, activeCategory }: Props) {
+const PRESETS = [
+  { id: 'fast', label: 'Rápido', hint: '64w · 5s' },
+  { id: 'moderate', label: 'Moderado', hint: '32w · 15s' },
+  { id: 'thorough', label: 'Completo', hint: '16w · 30s' },
+] as const
+
+export default function StatusOverview({ categories, backendState, backendReady, mpvAvailable, activeCategory, onPlaylistUpdated }: Props) {
   const totalChannels = categories.find(cat => cat.slug === 'todos')?.count
     ?? categories.reduce((sum, cat) => sum + (cat.slug === 'destaque' ? 0 : cat.count), 0)
   const active = categories.find(cat => cat.slug === activeCategory)
   const mpvRunning = Boolean(backendState?.mpv?.running)
   const hlsProxy = Boolean(backendState?.hls_proxy)
 
+  const [showLog, setShowLog] = useState(false)
+  const [preset, setPreset] = useState<'fast' | 'moderate' | 'thorough'>('fast')
+
+  const { status, validateStatus, isRefreshing, startRefresh } = usePlaylistRefresh(onPlaylistUpdated)
+
+  const age = status ? formatAge(status.age_seconds) : { label: '…', stale: false, critical: false }
+
+  const lastLines = validateStatus?.log.slice(-6) ?? []
+
   return (
     <section className="mx-7 -mt-5 rounded-2xl border border-white/10 bg-[#0A0A14]/88 p-3 shadow-card backdrop-blur-2xl">
-      <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <Pill ok={backendReady} label={backendReady ? 'backend ativo' : 'backend iniciando'} />
-          <Pill ok={hlsProxy} label={hlsProxy ? 'proxy pronto' : 'proxy aguardando'} />
-          <Pill ok={mpvAvailable} label={mpvAvailable ? 'mpv disponível' : 'mpv não detectado'} />
-          {mpvRunning && backendState?.mpv?.title && (
-            <span className="min-w-0 truncate rounded-full border border-emerald-400/20 bg-emerald-400/10 px-2.5 py-1 text-xs font-semibold text-emerald-200">
-              Tocando no mpv: {backendState.mpv.title}
+      <div className="flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
+        {/* Left: status pills */}
+        <div className="flex min-w-0 flex-col gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Pill ok={backendReady} label={backendReady ? 'backend ativo' : 'backend iniciando'} />
+            <Pill ok={hlsProxy} label={hlsProxy ? 'proxy pronto' : 'proxy aguardando'} />
+            <Pill ok={mpvAvailable} label={mpvAvailable ? 'mpv disponível' : 'mpv não detectado'} />
+            {mpvRunning && backendState?.mpv?.title && (
+              <span className="min-w-0 truncate rounded-full border border-emerald-400/20 bg-emerald-400/10 px-2.5 py-1 text-xs font-semibold text-emerald-200">
+                No mpv: {backendState.mpv.title}
+              </span>
+            )}
+          </div>
+
+          {/* Staleness indicator + refresh controls */}
+          <div className="flex flex-wrap items-center gap-2">
+            <span className={`inline-flex items-center gap-2 rounded-full border px-2.5 py-1 text-[10px] font-black uppercase tracking-[0.16em] ${
+              age.critical ? 'border-red-400/30 bg-red-400/10 text-red-300'
+              : age.stale ? 'border-amber-400/20 bg-amber-400/10 text-amber-300'
+              : 'border-emerald-400/20 bg-emerald-400/10 text-emerald-300'
+            }`}>
+              <span className={`h-1.5 w-1.5 rounded-full ${age.critical ? 'bg-red-400' : age.stale ? 'bg-amber-300' : 'bg-emerald-300'}`} />
+              Lista: {age.label}
             </span>
+
+            {/* Preset selector (hidden while refreshing) */}
+            {!isRefreshing && (
+              <div className="flex items-center gap-1">
+                {PRESETS.map(p => (
+                  <button
+                    key={p.id}
+                    onClick={() => setPreset(p.id)}
+                    title={p.hint}
+                    className={`rounded-full border px-2 py-0.5 text-[10px] font-bold transition ${
+                      preset === p.id
+                        ? 'border-violet-400/40 bg-violet-400/15 text-violet-200'
+                        : 'border-white/10 text-ink-600 hover:text-ink-400'
+                    }`}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <button
+              onClick={() => void startRefresh(preset)}
+              disabled={isRefreshing || !backendReady}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[10px] font-black uppercase tracking-[0.16em] transition ${
+                isRefreshing
+                  ? 'cursor-not-allowed border-violet-400/20 bg-violet-400/10 text-violet-400'
+                  : 'border-violet-400/25 bg-violet-400/10 text-violet-200 hover:bg-violet-400/20'
+              }`}
+            >
+              {isRefreshing ? (
+                <>
+                  <span className="h-2 w-2 rounded-full border border-violet-400 border-t-transparent animate-spin" />
+                  Validando…
+                </>
+              ) : (
+                <>&#8635; Atualizar lista</>
+              )}
+            </button>
+
+            {validateStatus && !isRefreshing && validateStatus.exitcode !== null && (
+              <span className={`text-[10px] font-bold ${validateStatus.exitcode === 0 ? 'text-emerald-400' : 'text-red-400'}`}>
+                {validateStatus.exitcode === 0 ? '✓ concluído' : '✗ falhou'}
+              </span>
+            )}
+
+            {isRefreshing && (
+              <button
+                onClick={() => setShowLog(v => !v)}
+                className="text-[10px] text-ink-600 hover:text-ink-400 underline"
+              >
+                {showLog ? 'ocultar log' : 'ver log'}
+              </button>
+            )}
+          </div>
+
+          {/* Log panel */}
+          {showLog && isRefreshing && lastLines.length > 0 && (
+            <div className="rounded-xl border border-white/10 bg-black/30 p-2 font-mono text-[10px] text-ink-500 space-y-0.5 max-h-28 overflow-y-auto">
+              {lastLines.map((line, i) => (
+                <div key={i} className="truncate">{line}</div>
+              ))}
+            </div>
           )}
         </div>
 
+        {/* Right: metrics */}
         <div className="flex flex-wrap items-center gap-5">
           <Metric value={formatCount(totalChannels)} label="canais" />
           <Metric value={formatCount(categories.length)} label="categorias" />

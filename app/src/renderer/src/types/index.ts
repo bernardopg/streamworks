@@ -65,6 +65,7 @@ export interface StreamProbeResult {
   status?: number;
   contentType?: string;
   error?: string;
+  errorCode?: string;
 }
 
 export interface PlayerState {

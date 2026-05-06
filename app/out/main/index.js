@@ -35,6 +35,11 @@ const BACKEND_HOST = "127.0.0.1";
 const STREAM_PROBE_TIMEOUT_MS = 8e3;
 const ROOT = join(__dirname$1, "..", "..", "..");
 const SERVER_SCRIPT = join(ROOT, "src", "control_room_server.py");
+function getPreloadPath() {
+  const mjsPreload = join(__dirname$1, "..", "preload", "index.mjs");
+  if (existsSync(mjsPreload)) return mjsPreload;
+  return join(__dirname$1, "..", "preload", "index.js");
+}
 let mainWindow = null;
 let pythonServer = null;
 let cachedMpvPath;
@@ -88,14 +93,17 @@ function setupIptvProtocol() {
         headers: UPSTREAM_HEADERS
       });
       const contentType = resp.headers.get("content-type") ?? "";
-      const isHls = contentType.includes("mpegurl") || /\.m3u8($|\?)/i.test(targetUrl);
+      const responseUrl = resp.url || targetUrl;
+      const isHls = contentType.includes("mpegurl") || /\.m3u8?($|\?)/i.test(targetUrl) || // .m3u8 e .m3u
+      /\.m3u8?($|\?)/i.test(responseUrl) || // redirects podem trocar host/path
+      contentType.includes("x-mpegurl");
       const outHeaders = {
         "Access-Control-Allow-Origin": "*",
         "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS"
       };
       if (isHls) {
         const text = await resp.text();
-        const rewritten = rewriteHlsManifest(text, targetUrl);
+        const rewritten = rewriteHlsManifest(text, responseUrl);
         outHeaders["Content-Type"] = "application/vnd.apple.mpegurl; charset=utf-8";
         return new Response(rewritten, {
           status: resp.status,
@@ -182,7 +190,7 @@ async function probeStream(url) {
   try {
     parsed = new URL(url);
   } catch {
-    return { ok: false, error: "URL inválida" };
+    return { ok: false, error: "URL malformada — impossível conectar", errorCode: "bad_url" };
   }
   if (!["http:", "https:"].includes(parsed.protocol)) {
     return { ok: true };
@@ -192,25 +200,33 @@ async function probeStream(url) {
   try {
     const resp = await net.fetch(url, {
       bypassCustomProtocolHandlers: true,
-      headers: {
-        ...UPSTREAM_HEADERS,
-        Range: "bytes=0-0"
-      },
+      headers: UPSTREAM_HEADERS,
       signal: controller.signal
     });
     const status = resp.status;
     const contentType = resp.headers.get("content-type") ?? "";
-    return {
-      ok: status >= 200 && status < 400 || status === 206,
-      status,
-      contentType
-    };
+    controller.abort();
+    const alive = status >= 200 && status < 400 || status === 416 || status === 405;
+    return { ok: alive, status, contentType };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    return {
-      ok: false,
-      error: msg.includes("abort") || msg.includes("Abort") ? "timeout ao conectar na origem" : msg
-    };
+    const lower = msg.toLowerCase();
+    if (lower.includes("abort") || lower.includes("timed out")) {
+      return { ok: false, error: "Timeout — origem não respondeu no prazo", errorCode: "timeout" };
+    }
+    if (lower.includes("econnrefused") || lower.includes("connection refused")) {
+      return { ok: false, error: "Conexão recusada — servidor não está ouvindo nessa porta", errorCode: "refused" };
+    }
+    if (lower.includes("enotfound") || lower.includes("getaddrinfo") || lower.includes("dns")) {
+      return { ok: false, error: "Host não encontrado — falha de DNS ou domínio inválido", errorCode: "dns" };
+    }
+    if (lower.includes("econnreset") || lower.includes("connection reset")) {
+      return { ok: false, error: "Conexão resetada pelo servidor", errorCode: "reset" };
+    }
+    if (lower.includes("certificate") || lower.includes("ssl") || lower.includes("tls")) {
+      return { ok: false, error: "Erro de certificado TLS — servidor com HTTPS inválido", errorCode: "tls" };
+    }
+    return { ok: false, error: msg, errorCode: "network" };
   } finally {
     clearTimeout(timer);
   }
@@ -229,7 +245,7 @@ function createWindow() {
       height: 36
     },
     webPreferences: {
-      preload: join(__dirname$1, "..", "preload", "index.js"),
+      preload: getPreloadPath(),
       contextIsolation: true,
       nodeIntegration: false,
       webSecurity: false

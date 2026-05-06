@@ -7,6 +7,8 @@
   "scripts": {
     "dev": "electron-vite dev",
     "build": "electron-vite build",
+    "typecheck": "tsc --noEmit --pretty false -p tsconfig.node.json --tsBuildInfoFile /tmp/iptv-ts-node.tsbuildinfo && tsc --noEmit --pretty false -p tsconfig.web.json --tsBuildInfoFile /tmp/iptv-ts-web.tsbuildinfo",
+    "test": "npm run typecheck",
     "preview": "electron-vite preview",
     "start": "electron ."
   },

@@ -7,7 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from control_room_server import hls_proxy_response, json_response  # noqa: E402
+from control_room_server import _write_binary_response, hls_proxy_response, json_response  # noqa: E402
 
 
 class _MemoryWriter:
@@ -112,6 +112,20 @@ def test_json_response_writes_utf8_json_with_existing_contract() -> None:
     assert ("Access-Control-Allow-Origin", "*") in handler.headers
     payload = json.loads(writer.data.decode("utf-8"))
     assert payload == {"ok": True, "titulo": "Ação 🇧🇷"}
+
+
+def test_binary_response_ignores_client_disconnect() -> None:
+    handler = _DummyHandler(_BrokenWriter())
+
+    _write_binary_response(
+        handler,
+        b"static-bytes",
+        content_type="application/octet-stream",
+        cache_control="public, max-age=60",
+    )
+
+    assert handler.status == 200
+    assert handler.ended is True
 
 
 def test_json_response_ignores_client_disconnect_after_headers() -> None:

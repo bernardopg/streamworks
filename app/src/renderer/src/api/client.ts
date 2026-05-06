@@ -63,3 +63,32 @@ export async function apiStop(): Promise<void> {
 export function proxyUrl(url: string): string {
   return `iptv://stream?url=${encodeURIComponent(url)}`
 }
+
+export interface PlaylistStatusResponse {
+  ok: boolean;
+  functional_exists: boolean;
+  normalized_exists: boolean;
+  mtime: number;
+  age_seconds: number;
+}
+
+export interface ValidateStatusResponse {
+  ok: boolean;
+  running: boolean;
+  started?: number;
+  preset?: string;
+  log: string[];
+  exitcode?: number;
+}
+
+export async function fetchPlaylistStatus(): Promise<PlaylistStatusResponse> {
+  return get('/api/playlist-status')
+}
+
+export async function startValidate(preset = 'fast'): Promise<{ ok: boolean; message?: string }> {
+  return post('/api/validate', { preset })
+}
+
+export async function fetchValidateStatus(): Promise<ValidateStatusResponse> {
+  return get('/api/validate/status')
+}
