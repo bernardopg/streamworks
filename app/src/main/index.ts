@@ -39,7 +39,7 @@ if (process.platform === "linux") {
   app.commandLine.appendSwitch("disable-gpu-memory-buffer-video-frames");
   app.commandLine.appendSwitch(
     "disable-features",
-    "VaapiVideoDecoder,VaapiVideoEncoder",
+    "VaapiVideoDecoder,VaapiVideoEncoder,Vulkan",
   );
   app.commandLine.appendSwitch("enable-features", "PlatformHEVCDecoderSupport");
 }
