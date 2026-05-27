@@ -1,4 +1,5 @@
 """P1-TEST-003: Testes de integração merge → normalize → validate."""
+
 from __future__ import annotations
 
 import sys
@@ -13,8 +14,8 @@ from conftest import make_m3u
 import iptv_pipeline
 from iptv_pipeline import merge_playlists, normalize_playlist, validate_playlist
 
-
 # ─────────────────────────────── helpers ─────────────────────────────────────
+
 
 def _raw_source(raw_dir: Path, name: str, entries: list[tuple[str, str, str]]) -> Path:
     src_dir = raw_dir / name
@@ -51,10 +52,14 @@ class TestMergePlaylists:
     def test_multiple_sources(self, project_env):
         raw = project_env["raw"] / iptv_pipeline.today_str()
         _raw_source(raw, "src1", [("id1", "Canal 1", "http://a.example.com/1.m3u8")])
-        _raw_source(raw, "src2", [
-            ("id2", "Canal 2", "http://b.example.com/2.m3u8"),
-            ("id3", "Canal 3", "http://b.example.com/3.m3u8"),
-        ])
+        _raw_source(
+            raw,
+            "src2",
+            [
+                ("id2", "Canal 2", "http://b.example.com/2.m3u8"),
+                ("id3", "Canal 3", "http://b.example.com/3.m3u8"),
+            ],
+        )
 
         report = merge_playlists(raw)
 
@@ -97,6 +102,7 @@ class TestMergePlaylists:
         report = merge_playlists(raw)
 
         import json
+
         today = iptv_pipeline.today_str()
         path = project_env["reports"] / today / "merge.json"
         assert path.exists()
@@ -133,7 +139,9 @@ class TestNormalizePlaylist:
 
     def test_basic_normalization(self, project_env):
         current = project_env["current"]
-        self._make_master(current, [("id1", "Canal 1", "http://ok.legit-host.net/1.m3u8")])
+        self._make_master(
+            current, [("id1", "Canal 1", "http://ok.legit-host.net/1.m3u8")]
+        )
 
         report = normalize_playlist(current / "master.m3u")
 
@@ -143,11 +151,22 @@ class TestNormalizePlaylist:
     def test_block_patterns_applied(self, project_env):
         current = project_env["current"]
         # BLOCK_PATTERNS inclui "example.com" e "placeholder"
-        self._make_master(current, [
-            ("id1", "Ok Channel", "http://ok.real-stream.net/live.m3u8"),
-            ("id2", "Bad", "http://ok.example.com/token=***"),  # token=*** bloqueado
-            ("id3", "Bad2", "http://placeholder.example.com/stream.m3u8"),  # placeholder
-        ])
+        self._make_master(
+            current,
+            [
+                ("id1", "Ok Channel", "http://ok.real-stream.net/live.m3u8"),
+                (
+                    "id2",
+                    "Bad",
+                    "http://ok.example.com/token=***",
+                ),  # token=*** bloqueado
+                (
+                    "id3",
+                    "Bad2",
+                    "http://placeholder.example.com/stream.m3u8",
+                ),  # placeholder
+            ],
+        )
 
         report = normalize_playlist(current / "master.m3u")
 
@@ -159,10 +178,13 @@ class TestNormalizePlaylist:
     def test_dedup_same_url(self, project_env):
         current = project_env["current"]
         url = "http://unique.example.net/stream.m3u8"
-        self._make_master(current, [
-            ("id1", "Canal A", url),
-            ("id2", "Canal A Dup", url),
-        ])
+        self._make_master(
+            current,
+            [
+                ("id1", "Canal A", url),
+                ("id2", "Canal A Dup", url),
+            ],
+        )
 
         report = normalize_playlist(current / "master.m3u")
 
@@ -183,10 +205,13 @@ class TestNormalizePlaylist:
         current = project_env["current"]
         config = project_env["config"]
         (config / "filters.txt").write_text("blocked-host\n", encoding="utf-8")
-        self._make_master(current, [
-            ("id1", "Good", "http://good.net/s.m3u8"),
-            ("id2", "Bad", "http://blocked-host.net/s.m3u8"),
-        ])
+        self._make_master(
+            current,
+            [
+                ("id1", "Good", "http://good.net/s.m3u8"),
+                ("id2", "Bad", "http://blocked-host.net/s.m3u8"),
+            ],
+        )
 
         report = normalize_playlist(current / "master.m3u")
 
@@ -195,6 +220,7 @@ class TestNormalizePlaylist:
 
     def test_normalize_report_json_written(self, project_env):
         import json
+
         current = project_env["current"]
         self._make_master(current, [("id1", "Canal", "http://ok.net/s.m3u8")])
 
@@ -215,11 +241,14 @@ class TestNormalizePlaylist:
     def test_output_sorted(self, project_env):
         current = project_env["current"]
         # Entradas fora de ordem; normalize deve ordenar por (group, source, title)
-        self._make_master(current, [
-            ("id3", "Zebra", "http://z.net/z.m3u8"),
-            ("id1", "Alpha", "http://a.net/a.m3u8"),
-            ("id2", "Mango", "http://m.net/m.m3u8"),
-        ])
+        self._make_master(
+            current,
+            [
+                ("id3", "Zebra", "http://z.net/z.m3u8"),
+                ("id1", "Alpha", "http://a.net/a.m3u8"),
+                ("id2", "Mango", "http://m.net/m.m3u8"),
+            ],
+        )
 
         normalize_playlist(current / "master.m3u")
 
@@ -235,15 +264,23 @@ class TestFullPipeline:
     def test_merge_normalize_validate_chain(self, project_env):
         """Fluxo completo: raw files → master → normalized → functional."""
         raw = project_env["raw"] / iptv_pipeline.today_str()
-        _raw_source(raw, "src1", [
-            ("id1", "Canal A", "http://good.net/a.m3u8"),
-            ("id2", "Canal B", "http://good.net/b.m3u8"),
-            ("id3", "Canal Dead", "http://dead.net/x.m3u8"),
-        ])
-        _raw_source(raw, "src2", [
-            ("id4", "Canal C", "http://good.net/c.m3u8"),
-            ("id5", "Canal A Dup", "http://good.net/a.m3u8"),  # URL duplicada
-        ])
+        _raw_source(
+            raw,
+            "src1",
+            [
+                ("id1", "Canal A", "http://good.net/a.m3u8"),
+                ("id2", "Canal B", "http://good.net/b.m3u8"),
+                ("id3", "Canal Dead", "http://dead.net/x.m3u8"),
+            ],
+        )
+        _raw_source(
+            raw,
+            "src2",
+            [
+                ("id4", "Canal C", "http://good.net/c.m3u8"),
+                ("id5", "Canal A Dup", "http://good.net/a.m3u8"),  # URL duplicada
+            ],
+        )
 
         merge_report = merge_playlists(raw)
         assert merge_report["entries"] == 4  # dup removido
@@ -254,7 +291,9 @@ class TestFullPipeline:
         def selective_validate(url, timeout, user_agent, *, auth=None, limiter=None):
             return ("dead" not in url), "ok" if "dead" not in url else "http=503"
 
-        with patch.object(iptv_pipeline, "validate_stream", side_effect=selective_validate):
+        with patch.object(
+            iptv_pipeline, "validate_stream", side_effect=selective_validate
+        ):
             val_report = validate_playlist(
                 project_env["current"] / "normalized.m3u",
                 timeout=5,

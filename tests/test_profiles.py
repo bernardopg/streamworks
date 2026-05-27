@@ -1,4 +1,5 @@
 """Testes para profile_matches e build_profiles."""
+
 from __future__ import annotations
 
 import sys
@@ -103,16 +104,27 @@ class TestProfileMatchesLanguageRegion:
 
     def test_combined_language_and_region(self):
         e = _entry(attrs={"tvg-language": "Portuguese", "tvg-country": "BR"})
-        assert profile_matches(e, {"languages": ["portuguese"], "regions": ["br"]}) is True
+        assert (
+            profile_matches(e, {"languages": ["portuguese"], "regions": ["br"]}) is True
+        )
 
     def test_combined_fails_on_wrong_region(self):
         e = _entry(attrs={"tvg-language": "Portuguese", "tvg-country": "PT"})
-        assert profile_matches(e, {"languages": ["portuguese"], "regions": ["br"]}) is False
+        assert (
+            profile_matches(e, {"languages": ["portuguese"], "regions": ["br"]})
+            is False
+        )
 
     def test_language_and_include_combined(self):
         e = _entry(title="Futebol", attrs={"tvg-language": "Portuguese"})
-        assert profile_matches(e, {"languages": ["portuguese"], "include": ["futebol"]}) is True
+        assert (
+            profile_matches(e, {"languages": ["portuguese"], "include": ["futebol"]})
+            is True
+        )
 
     def test_language_and_include_rejects_wrong_title(self):
         e = _entry(title="Notícias", attrs={"tvg-language": "Portuguese"})
-        assert profile_matches(e, {"languages": ["portuguese"], "include": ["futebol"]}) is False
+        assert (
+            profile_matches(e, {"languages": ["portuguese"], "include": ["futebol"]})
+            is False
+        )

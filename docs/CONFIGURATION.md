@@ -27,13 +27,13 @@ Fontes diretas baixadas pelo fetch.
 name|url|group|notes|mode
 ```
 
-| Campo | Obrigatório | Descrição |
-|-------|-------------|-----------|
-| `name` | sim | Identificador único da fonte |
-| `url` | sim | URL da playlist (M3U, M3U8) |
-| `group` | não | Grupo lógico (aparece em relatórios) |
-| `notes` | não | Descrição livre |
-| `mode` | não | `fetch` (padrão) ou `crawl` |
+| Campo   | Obrigatório | Descrição                            |
+| ------- | ----------- | ------------------------------------ |
+| `name`  | sim         | Identificador único da fonte         |
+| `url`   | sim         | URL da playlist (M3U, M3U8)          |
+| `group` | não         | Grupo lógico (aparece em relatórios) |
+| `notes` | não         | Descrição livre                      |
+| `mode`  | não         | `fetch` (padrão) ou `crawl`          |
 
 ### Autenticação
 
@@ -50,6 +50,7 @@ export IPTV_BEARER_SERVIDOR_TV="meu-token-secreto"
 ```
 
 Então no sources.txt:
+
 ```
 minha-fonte|https://servidor.tv/lista.m3u|brasil|autenticada via env
 ```
@@ -129,6 +130,7 @@ sample\s*stream
 ### Atenção
 
 Regex inválido faz fallback silencioso para string literal. Valide com Python antes de adicionar:
+
 ```bash
 python3 -c "import re; re.compile('seu-regex')"
 ```
@@ -182,20 +184,20 @@ Define os perfis temáticos gerados em `playlists/current/profiles/`.
 
 ### Campos por perfil
 
-| Campo | Tipo | Descrição |
-|-------|------|-----------|
-| `slug` | string | Nome do arquivo de saída (`slug.m3u`) |
-| `title` | string | Título da playlist |
-| `description` | string | Descrição livre |
-| `sources` | lista | Filtrar por nome de fonte (exato, case-insensitive) |
-| `groups` | lista | Filtrar pelo grupo de origem da fonte (exato, case-insensitive) |
-| `hosts` | lista | Filtrar pelo hostname da URL do stream |
-| `include` | lista | Tokens que devem estar presentes no nome do canal |
-| `exclude` | lista | Tokens que descartam a entrada |
-| `languages` | lista | Filtrar por `tvg-language` (parcial, case-insensitive) |
-| `regions` | lista | Filtrar por `tvg-country` (parcial, case-insensitive) |
-| `prefer_validated` | bool | Preferir `functional.m3u` como entrada |
-| `max_entries` | int | Limite de entradas no perfil |
+| Campo              | Tipo   | Descrição                                                       |
+| ------------------ | ------ | --------------------------------------------------------------- |
+| `slug`             | string | Nome do arquivo de saída (`slug.m3u`)                           |
+| `title`            | string | Título da playlist                                              |
+| `description`      | string | Descrição livre                                                 |
+| `sources`          | lista  | Filtrar por nome de fonte (exato, case-insensitive)             |
+| `groups`           | lista  | Filtrar pelo grupo de origem da fonte (exato, case-insensitive) |
+| `hosts`            | lista  | Filtrar pelo hostname da URL do stream                          |
+| `include`          | lista  | Tokens que devem estar presentes no nome do canal               |
+| `exclude`          | lista  | Tokens que descartam a entrada                                  |
+| `languages`        | lista  | Filtrar por `tvg-language` (parcial, case-insensitive)          |
+| `regions`          | lista  | Filtrar por `tvg-country` (parcial, case-insensitive)           |
+| `prefer_validated` | bool   | Preferir `functional.m3u` como entrada                          |
+| `max_entries`      | int    | Limite de entradas no perfil                                    |
 
 ### Exemplo de perfil
 
@@ -228,10 +230,15 @@ Parâmetros persistidos pela GUI. Atualizado automaticamente pela tela de Config
 
 ```json
 {
-  "update":          { "workers": 16, "timeout": 45, "progress_every": 25, "limit": 0 },
-  "validate":        { "workers": 6,  "timeout": 12, "progress_every": 50, "limit": 0 },
-  "full_validation": { "workers": 8,  "timeout": 12, "progress_every": 50, "input": "" },
-  "control_room":    { "host": "127.0.0.1", "port": 8472 }
+  "update": { "workers": 16, "timeout": 45, "progress_every": 25, "limit": 0 },
+  "validate": { "workers": 6, "timeout": 12, "progress_every": 50, "limit": 0 },
+  "full_validation": {
+    "workers": 8,
+    "timeout": 12,
+    "progress_every": 50,
+    "input": ""
+  },
+  "control_room": { "host": "127.0.0.1", "port": 8472 }
 }
 ```
 
@@ -245,61 +252,62 @@ Todas sobrescrevem os padrões do código sem alterar arquivos de config.
 
 ### Fetch e download
 
-| Variável | Padrão | Descrição |
-|----------|--------|-----------|
-| `IPTV_FETCH_TIMEOUT` | `45` | Timeout HTTP para download de fontes (segundos) |
-| `IPTV_FETCH_WORKERS` | `32` | Threads de download paralelo |
-| `IPTV_FETCH_RETRIES` | `1` | Tentativas em caso de falha |
-| `IPTV_FETCH_LIMIT` | `0` | Baixar só N fontes (0 = todas) |
-| `IPTV_USER_AGENT` | Chrome 124 | User-Agent enviado nas requisições |
+| Variável             | Padrão     | Descrição                                       |
+| -------------------- | ---------- | ----------------------------------------------- |
+| `IPTV_FETCH_TIMEOUT` | `45`       | Timeout HTTP para download de fontes (segundos) |
+| `IPTV_FETCH_WORKERS` | `32`       | Threads de download paralelo                    |
+| `IPTV_FETCH_RETRIES` | `1`        | Tentativas em caso de falha                     |
+| `IPTV_FETCH_LIMIT`   | `0`        | Baixar só N fontes (0 = todas)                  |
+| `IPTV_USER_AGENT`    | Chrome 124 | User-Agent enviado nas requisições              |
 
 ### Validação
 
-| Variável | Padrão | Descrição |
-|----------|--------|-----------|
-| `IPTV_TIMEOUT` | `20` | Timeout por stream durante validação (segundos) |
-| `IPTV_WORKERS` | `32` | Threads de validação paralela |
-| `VALIDATION_LIMIT` | `0` | Validar só N streams (0 = todos) |
+| Variável                        | Padrão                           | Descrição                                              |
+| ------------------------------- | -------------------------------- | ------------------------------------------------------ |
+| `IPTV_TIMEOUT`                  | `20`                             | Timeout por stream durante validação (segundos)        |
+| `IPTV_WORKERS`                  | `32`                             | Threads de validação paralela                          |
+| `VALIDATION_LIMIT`              | `0`                              | Validar só N streams (0 = todos)                       |
 | `IPTV_FULL_VALIDATION_LOCK_DIR` | `/tmp/iptv-full-validation.lock` | Diretório de lock usado pelo comando `full-validation` |
 
 ### Cache de validação
 
-| Variável | Padrão | Descrição |
-|----------|--------|-----------|
-| `IPTV_CACHE_TTL` | `604800` | Validade do cache em segundos (7 dias). `0` desativa o cache |
-| `IPTV_CACHE_TTL_VALID` | `604800` | TTL para resultados válidos (sucessos) |
-| `IPTV_CACHE_TTL_INVALID` | `86400` | TTL para resultados inválidos (falhas), reduzindo persistência de falhas antigas |
+| Variável                 | Padrão   | Descrição                                                                        |
+| ------------------------ | -------- | -------------------------------------------------------------------------------- |
+| `IPTV_CACHE_TTL`         | `604800` | Validade do cache em segundos (7 dias). `0` desativa o cache                     |
+| `IPTV_CACHE_TTL_VALID`   | `604800` | TTL para resultados válidos (sucessos)                                           |
+| `IPTV_CACHE_TTL_INVALID` | `86400`  | TTL para resultados inválidos (falhas), reduzindo persistência de falhas antigas |
 
 O cache fica em `data/validation_cache.db` (SQLite, WAL mode, thread-safe).
 
 ### Rate limiting por host
 
-| Variável | Padrão | Descrição |
-|----------|--------|-----------|
-| `IPTV_HOST_CONCURRENCY` | `48` | Máximo de conexões simultâneas por hostname |
-| `IPTV_HOST_DELAY_MS` | `0` | Delay mínimo entre requests ao mesmo host (ms) |
+| Variável                | Padrão | Descrição                                      |
+| ----------------------- | ------ | ---------------------------------------------- |
+| `IPTV_HOST_CONCURRENCY` | `48`   | Máximo de conexões simultâneas por hostname    |
+| `IPTV_HOST_DELAY_MS`    | `0`    | Delay mínimo entre requests ao mesmo host (ms) |
 
 ### Preflight e host-prefilter (aceleração)
 
-| Variável | Padrão | Descrição |
-|----------|--------|-----------|
-| `IPTV_HTTP_PREFLIGHT` | `1` | Faz um probe HTTP rápido antes da validação pesada (`ffmpeg`) |
-| `IPTV_HTTP_PREFLIGHT_TIMEOUT` | `4` | Timeout do probe HTTP rápido (segundos) |
-| `IPTV_HOST_PREFILTER` | `1` | Amostra hosts de alto volume e pula os claramente “mortos” |
-| `IPTV_HOST_PREFILTER_MIN_URLS` | `5000` | Só aplica host-prefilter acima desse volume por host |
-| `IPTV_HOST_PREFILTER_SAMPLE` | `25` | Quantidade de URLs usadas na amostra por host |
-| `IPTV_HOST_PREFILTER_SAMPLE_LARGE` | `100` | Tamanho de amostra para hosts muito grandes |
-| `IPTV_HOST_PREFILTER_LARGE_HOST_URLS` | `100000` | A partir desse volume, usa a amostra grande |
-| `IPTV_HOST_PREFILTER_MIN_SUCCESS_PCT` | `2` | Se a amostra ficar abaixo desse % de sucesso, host é pulado |
-| `IPTV_HOST_PREFILTER_TIMEOUT` | `5` | Timeout por URL durante a amostragem do host-prefilter |
+| Variável                              | Padrão   | Descrição                                                     |
+| ------------------------------------- | -------- | ------------------------------------------------------------- |
+| `IPTV_HTTP_PREFLIGHT`                 | `1`      | Faz um probe HTTP rápido antes da validação pesada (`ffmpeg`) |
+| `IPTV_HTTP_PREFLIGHT_TIMEOUT`         | `4`      | Timeout do probe HTTP rápido (segundos)                       |
+| `IPTV_HOST_PREFILTER`                 | `1`      | Amostra hosts de alto volume e pula os claramente “mortos”    |
+| `IPTV_HOST_PREFILTER_MIN_URLS`        | `5000`   | Só aplica host-prefilter acima desse volume por host          |
+| `IPTV_HOST_PREFILTER_SAMPLE`          | `25`     | Quantidade de URLs usadas na amostra por host                 |
+| `IPTV_HOST_PREFILTER_SAMPLE_LARGE`    | `100`    | Tamanho de amostra para hosts muito grandes                   |
+| `IPTV_HOST_PREFILTER_LARGE_HOST_URLS` | `100000` | A partir desse volume, usa a amostra grande                   |
+| `IPTV_HOST_PREFILTER_MIN_SUCCESS_PCT` | `2`      | Se a amostra ficar abaixo desse % de sucesso, host é pulado   |
+| `IPTV_HOST_PREFILTER_TIMEOUT`         | `5`      | Timeout por URL durante a amostragem do host-prefilter        |
 
 ### Autenticação Bearer
 
-| Variável | Padrão | Descrição |
-|----------|--------|-----------|
-| `IPTV_BEARER_<HOST>` | — | Bearer token para o host especificado |
+| Variável             | Padrão | Descrição                             |
+| -------------------- | ------ | ------------------------------------- |
+| `IPTV_BEARER_<HOST>` | —      | Bearer token para o host especificado |
 
 O hostname é convertido para maiúsculas com underlines (`.` e `-` → `_`):
+
 - `servidor.tv` → `IPTV_BEARER_SERVIDOR_TV`
 - `my-iptv.host.com` → `IPTV_BEARER_MY_IPTV_HOST_COM`
 
@@ -356,13 +364,13 @@ minha-tv|https://minha.tv/lista.m3u|privado|autenticada via IPTV_BEARER_MINHA_TV
 
 ## Tabela de ação após mudança de config
 
-| Arquivo alterado | Comando para aplicar |
-|-----------------|----------------------|
-| `sources.txt` | `./iptv update` ou `./iptv fetch && ./iptv merge` |
-| `discovery_seeds.txt` | `./iptv daily` (inclui discover) |
-| `source_allowlist.txt` | `./iptv fetch` (filtra no próximo fetch) |
-| `filters.txt` | `./iptv normalize` |
-| `blocked_hosts.txt` | `./iptv normalize` |
-| `epgs.txt` | `./iptv normalize` ou `./iptv update` |
-| `profiles.json` | `./iptv profiles` |
-| `gui_settings.json` | Reabra a GUI ou clique em recarregar |
+| Arquivo alterado       | Comando para aplicar                              |
+| ---------------------- | ------------------------------------------------- |
+| `sources.txt`          | `./iptv update` ou `./iptv fetch && ./iptv merge` |
+| `discovery_seeds.txt`  | `./iptv daily` (inclui discover)                  |
+| `source_allowlist.txt` | `./iptv fetch` (filtra no próximo fetch)          |
+| `filters.txt`          | `./iptv normalize`                                |
+| `blocked_hosts.txt`    | `./iptv normalize`                                |
+| `epgs.txt`             | `./iptv normalize` ou `./iptv update`             |
+| `profiles.json`        | `./iptv profiles`                                 |
+| `gui_settings.json`    | Reabra a GUI ou clique em recarregar              |

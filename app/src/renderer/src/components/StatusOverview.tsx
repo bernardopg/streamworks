@@ -1,5 +1,6 @@
-import { useState } from 'react'
-import type { BackendStateResponse, Category } from '@/types'
+import { useEffect, useState } from 'react'
+import type { BackendStateResponse, Category, ValidationPreset } from '@/types'
+import { fetchValidationPresets } from '@/api/client'
 import { usePlaylistRefresh } from '@/hooks/usePlaylistRefresh'
 
 interface Props {
@@ -46,11 +47,13 @@ function Metric({ value, label }: { value: string; label: string }) {
   )
 }
 
-const PRESETS = [
+type PresetOption = Pick<ValidationPreset, 'id' | 'label' | 'hint'>
+
+const FALLBACK_PRESETS: PresetOption[] = [
   { id: 'fast', label: 'Rápido', hint: '64w · 5s' },
   { id: 'moderate', label: 'Moderado', hint: '32w · 15s' },
   { id: 'thorough', label: 'Completo', hint: '16w · 30s' },
-] as const
+]
 
 export default function StatusOverview({ categories, backendState, backendReady, mpvAvailable, activeCategory, onPlaylistUpdated }: Props) {
   const totalChannels = categories.find(cat => cat.slug === 'todos')?.count
@@ -60,9 +63,32 @@ export default function StatusOverview({ categories, backendState, backendReady,
   const hlsProxy = Boolean(backendState?.hls_proxy)
 
   const [showLog, setShowLog] = useState(false)
-  const [preset, setPreset] = useState<'fast' | 'moderate' | 'thorough'>('fast')
+  const [preset, setPreset] = useState('fast')
+  const [presets, setPresets] = useState<PresetOption[]>(FALLBACK_PRESETS)
 
   const { status, validateStatus, isRefreshing, startRefresh } = usePlaylistRefresh(onPlaylistUpdated)
+
+  useEffect(() => {
+    if (!backendReady) return
+    let cancelled = false
+
+    fetchValidationPresets()
+      .then(response => {
+        if (cancelled || !response.ok || response.presets.length === 0) return
+        const options = response.presets.map(({ id, label, hint }) => ({ id, label, hint }))
+        setPresets(options)
+        setPreset(current => options.some(option => option.id === current)
+          ? current
+          : options.find(option => option.id === response.default)?.id || options[0].id)
+      })
+      .catch(() => {
+        /* backend may still be warming up */
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [backendReady])
 
   const age = status ? formatAge(status.age_seconds) : { label: '…', stale: false, critical: false }
 
@@ -98,7 +124,7 @@ export default function StatusOverview({ categories, backendState, backendReady,
             {/* Preset selector (hidden while refreshing) */}
             {!isRefreshing && (
               <div className="flex items-center gap-1">
-                {PRESETS.map(p => (
+                {presets.map(p => (
                   <button
                     key={p.id}
                     onClick={() => setPreset(p.id)}

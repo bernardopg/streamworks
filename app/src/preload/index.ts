@@ -6,5 +6,6 @@ contextBridge.exposeInMainWorld("electron", {
   mpvCheck: () => ipcRenderer.invoke("mpv:check"),
   shellOpen: (url: string) => ipcRenderer.invoke("shell:open", url),
   streamProbe: (url: string) => ipcRenderer.invoke("stream:probe", url),
+  controlToken: process.env.IPTV_CONTROL_TOKEN ?? "",
   platform: process.platform,
 });

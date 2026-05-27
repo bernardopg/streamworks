@@ -1,4 +1,5 @@
 """Testes unitários para o servidor local do Control Room."""
+
 from __future__ import annotations
 
 import json
@@ -7,7 +8,18 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from control_room_server import _write_binary_response, hls_proxy_response, json_response  # noqa: E402
+from control_room_server import (  # noqa: E402
+    CONTROL_TOKEN,
+    CONTROL_TOKEN_HEADER,
+    _authorized_mutation,
+    _logo_proxy_response,
+    _validation_presets_payload,
+    _write_binary_response,
+    hls_proxy_response,
+    json_response,
+    resolve_static,
+)
+from iptv_pipeline import VALIDATION_PRESETS  # noqa: E402
 
 
 class _MemoryWriter:
@@ -25,23 +37,6 @@ class _BrokenWriter:
 
 
 class _DummyHandler:
-    def __init__(self, writer) -> None:
-        self.wfile = writer
-        self.status: int | None = None
-        self.headers: list[tuple[str, str]] = []
-        self.ended = False
-
-    def send_response(self, status: int) -> None:
-        self.status = status
-
-    def send_header(self, key: str, value: str) -> None:
-        self.headers.append((key, value))
-
-    def end_headers(self) -> None:
-        self.ended = True
-
-
-class _ProxyHandler:
     def __init__(self, writer, request_headers: dict[str, str] | None = None) -> None:
         self.wfile = writer
         self.headers = request_headers or {}
@@ -57,6 +52,29 @@ class _ProxyHandler:
 
     def end_headers(self) -> None:
         self.ended = True
+
+
+class _ProxyHandler:
+    def __init__(self, writer, request_headers: dict[str, str] | None = None) -> None:
+        self.wfile = writer
+        self.headers = request_headers or {}
+        self.status: int | None = None
+        self.sent_headers: list[tuple[str, str]] = []
+        self.ended = False
+        self.error: tuple[int, str] | None = None
+
+    def send_response(self, status: int) -> None:
+        self.status = status
+
+    def send_header(self, key: str, value: str) -> None:
+        self.sent_headers.append((key, value))
+
+    def end_headers(self) -> None:
+        self.ended = True
+
+    def send_error(self, status: int, message: str = "") -> None:
+        self.status = status
+        self.error = (status, message)
 
 
 class _FakeRelay:
@@ -88,14 +106,20 @@ class _FakeResponse:
     status = 200
     headers = _FakeHeaders()
 
+    def __init__(
+        self, chunks: list[bytes] | None = None, content_type: str = "video/mp2t"
+    ) -> None:
+        self._chunks = list(chunks or [b"segment-data"])
+        self.headers = _FakeHeaders(content_type)
+
     def __enter__(self):
         return self
 
     def __exit__(self, *_exc) -> None:
         return None
 
-    def read(self) -> bytes:
-        return b"segment-data"
+    def read(self, _size: int = -1) -> bytes:
+        return self._chunks.pop(0) if self._chunks else b""
 
     def geturl(self) -> str:
         return "http://example.test/live/seg.ts"
@@ -108,8 +132,11 @@ def test_json_response_writes_utf8_json_with_existing_contract() -> None:
     json_response(handler, {"ok": True, "titulo": "Ação 🇧🇷"}, status=201)
 
     assert handler.status == 201
-    assert ("Content-Type", "application/json; charset=utf-8") in handler.headers
-    assert ("Access-Control-Allow-Origin", "*") in handler.headers
+    assert ("Content-Type", "application/json; charset=utf-8") in handler.sent_headers
+    assert (
+        "Access-Control-Allow-Origin",
+        "http://127.0.0.1:8472",
+    ) in handler.sent_headers
     payload = json.loads(writer.data.decode("utf-8"))
     assert payload == {"ok": True, "titulo": "Ação 🇧🇷"}
 
@@ -138,7 +165,9 @@ def test_json_response_ignores_client_disconnect_after_headers() -> None:
 
 
 def test_hls_proxy_response_adds_cors_and_writes_segment(monkeypatch) -> None:
-    monkeypatch.setattr("control_room_server.urlopen", lambda *_args, **_kwargs: _FakeResponse())
+    monkeypatch.setattr(
+        "control_room_server.urlopen", lambda *_args, **_kwargs: _FakeResponse()
+    )
     writer = _MemoryWriter()
     handler = _ProxyHandler(writer)
     relay = _FakeRelay()
@@ -148,16 +177,87 @@ def test_hls_proxy_response_adds_cors_and_writes_segment(monkeypatch) -> None:
     assert handler.status == 200
     assert handler.ended is True
     assert writer.data == b"segment-data"
-    assert ("Access-Control-Allow-Origin", "*") in handler.sent_headers
+    assert (
+        "Access-Control-Allow-Origin",
+        "http://127.0.0.1:8472",
+    ) in handler.sent_headers
     assert ("Cache-Control", "no-store") in handler.sent_headers
     assert relay.remembered == ["http://example.test/live/seg.ts"]
 
 
 def test_hls_proxy_response_ignores_player_disconnect(monkeypatch) -> None:
-    monkeypatch.setattr("control_room_server.urlopen", lambda *_args, **_kwargs: _FakeResponse())
+    monkeypatch.setattr(
+        "control_room_server.urlopen", lambda *_args, **_kwargs: _FakeResponse()
+    )
     handler = _ProxyHandler(_BrokenWriter())
 
     hls_proxy_response(handler, _FakeRelay(), "http://example.test/live/seg.ts")
 
     assert handler.status == 200
     assert handler.ended is True
+
+
+def test_static_resolver_does_not_serve_config_files() -> None:
+    assert resolve_static("/config/sources.txt") is None
+
+
+def test_mutating_api_requires_control_token() -> None:
+    handler = _ProxyHandler(_MemoryWriter())
+
+    assert _authorized_mutation(handler, "/api/play") is False
+    assert handler.status == 401
+
+
+def test_mutating_api_accepts_valid_control_token() -> None:
+    handler = _ProxyHandler(
+        _MemoryWriter(),
+        request_headers={CONTROL_TOKEN_HEADER: CONTROL_TOKEN},
+    )
+
+    assert _authorized_mutation(handler, "/api/play") is True
+    assert handler.status is None
+
+
+def test_validation_presets_payload_uses_pipeline_contract() -> None:
+    payload = _validation_presets_payload()
+    preset_ids = [preset["id"] for preset in payload["presets"]]
+
+    assert payload["default"] == "fast"
+    assert preset_ids == list(VALIDATION_PRESETS)
+    for preset in payload["presets"]:
+        source = VALIDATION_PRESETS[preset["id"]]
+        assert preset["workers"] == source["workers"]
+        assert preset["timeout"] == source["timeout"]
+        assert preset["hint"] == f"{source['workers']}w · {source['timeout']}s"
+
+
+class _FakeStore:
+    def __init__(self, allowed: bool) -> None:
+        self.allowed = allowed
+
+    def logo_allowed(self, _url: str) -> bool:
+        return self.allowed
+
+
+def test_logo_proxy_rejects_urls_outside_catalog() -> None:
+    handler = _ProxyHandler(_MemoryWriter())
+
+    _logo_proxy_response(handler, _FakeStore(False), "https://cdn.example/logo.png")
+
+    assert handler.status == 403
+
+
+def test_logo_proxy_accepts_catalog_image(monkeypatch) -> None:
+    monkeypatch.setattr(
+        "control_room_server._is_private_network_host", lambda _host: False
+    )
+    monkeypatch.setattr(
+        "control_room_server.urlopen",
+        lambda *_args, **_kwargs: _FakeResponse([b"png"], "image/png"),
+    )
+    handler = _ProxyHandler(_MemoryWriter())
+
+    _logo_proxy_response(handler, _FakeStore(True), "https://cdn.example/logo.png")
+
+    assert handler.status == 200
+    assert handler.wfile.data == b"png"

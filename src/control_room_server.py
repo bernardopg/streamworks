@@ -3,10 +3,12 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import ipaddress
 import json
 import mimetypes
 import os
 import re
+import secrets
 import socket
 import subprocess
 import sys
@@ -24,6 +26,12 @@ DASHBOARD_FILE = ROOT / "data" / "dashboard" / "index.html"
 PROFILES_PATH = ROOT / "config" / "profiles.json"
 MPV_SOCKET = Path(os.environ.get("IPTV_MPV_SOCKET", "/tmp/iptv-control-room-mpv.sock"))
 PROXY_TIMEOUT = int(os.environ.get("IPTV_HLS_PROXY_TIMEOUT", "20"))
+PROXY_CHUNK_SIZE = int(os.environ.get("IPTV_HLS_PROXY_CHUNK_SIZE", "65536"))
+PROXY_MANIFEST_LIMIT = int(os.environ.get("IPTV_HLS_PROXY_MANIFEST_LIMIT", "2097152"))
+LOGO_MAX_BYTES = int(os.environ.get("IPTV_LOGO_PROXY_MAX_BYTES", "1048576"))
+CONTROL_TOKEN = os.environ.get("IPTV_CONTROL_TOKEN") or secrets.token_urlsafe(32)
+CONTROL_TOKEN_COOKIE = "iptv_control_token"
+CONTROL_TOKEN_HEADER = "X-IPTV-Control-Token"
 URI_ATTR_RE = re.compile(r'URI="([^"]+)"')
 
 _update_state: dict = {
@@ -35,6 +43,14 @@ _update_state: dict = {
 }
 _update_lock = threading.Lock()
 _update_proc: subprocess.Popen | None = None
+_VALIDATION_PRESET_LABELS = {
+    "fast": "Rápido",
+    "turbo": "Turbo",
+    "max": "Máximo",
+    "moderate": "Moderado",
+    "thorough": "Completo",
+    "overnight": "Overnight",
+}
 
 if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
@@ -48,6 +64,7 @@ from iptv_ops import (
 from iptv_pipeline import (
     CURRENT_DIR,
     USER_AGENT,
+    VALIDATION_PRESETS,
     build_stats,
     parse_playlist_file,
     render_dashboard,
@@ -260,7 +277,11 @@ class ChannelStore:
             mtime = 0.0
 
         with self._lock:
-            if self._path == path and self._mtime == mtime and self._profiles_mtime == profiles_mtime:
+            if (
+                self._path == path
+                and self._mtime == mtime
+                and self._profiles_mtime == profiles_mtime
+            ):
                 return
             self._path = path
             self._mtime = mtime
@@ -447,6 +468,18 @@ class ChannelStore:
                 for ch in pool[offset : offset + limit]
             ]
             return {"total": total, "offset": offset, "limit": limit, "channels": page}
+
+    def logo_allowed(self, logo_url: str) -> bool:
+        """Return True only for remote logos present in the loaded channel catalog."""
+        normalized = normalize_logo_url(logo_url)
+        if not normalized:
+            return False
+        self.refresh()
+        with self._lock:
+            return any(
+                normalize_logo_url(ch.get("logo", "")) == normalized
+                for ch in self._channels
+            )
 
 
 class MpvController:
@@ -651,9 +684,9 @@ class HlsRelay:
         return URI_ATTR_RE.sub(replace, line)
 
 
-STATIC_ROOTS = (
-    DASHBOARD_FILE.parent,  # so /styles.css and /app.js served next to index.html
-    ROOT,  # so /playlists/current/profiles/foo.m3u keeps working
+STATIC_ALIASES = (
+    ("", DASHBOARD_FILE.parent),  # /styles.css, /app.js, snapshots, comparisons
+    ("playlists/current", CURRENT_DIR),  # public generated playlists only
 )
 
 
@@ -661,8 +694,18 @@ def resolve_static(path: str) -> Path | None:
     relative = path.lstrip("/")
     if not relative:
         return DASHBOARD_FILE
-    for base in STATIC_ROOTS:
-        candidate = (base / relative).resolve()
+    for prefix, base in STATIC_ALIASES:
+        if prefix:
+            if relative != prefix and not relative.startswith(prefix + "/"):
+                continue
+            mapped = relative.removeprefix(prefix).lstrip("/")
+        else:
+            if relative.startswith(
+                ("config/", ".git/", "src/", "app/", "docs/", "tests/")
+            ):
+                continue
+            mapped = relative
+        candidate = (base / mapped).resolve()
         if base not in candidate.parents and candidate != base:
             continue
         if candidate.is_file():
@@ -672,6 +715,55 @@ def resolve_static(path: str) -> Path | None:
 
 _LOGO_ALLOWED_SCHEMES = {"http", "https"}
 _LOGO_TIMEOUT = 8
+
+
+def normalize_logo_url(url: str) -> str:
+    value = str(url or "").strip()
+    if value.startswith("//"):
+        value = "https:" + value
+    parsed = urlparse(value)
+    if parsed.scheme not in _LOGO_ALLOWED_SCHEMES or not parsed.netloc:
+        return ""
+    return value
+
+
+def _is_private_network_host(hostname: str) -> bool:
+    try:
+        infos = socket.getaddrinfo(hostname, None, type=socket.SOCK_STREAM)
+    except socket.gaierror:
+        return True
+    addresses = {info[4][0] for info in infos}
+    if not addresses:
+        return True
+    for raw in addresses:
+        try:
+            ip = ipaddress.ip_address(raw)
+        except ValueError:
+            return True
+        if (
+            ip.is_private
+            or ip.is_loopback
+            or ip.is_link_local
+            or ip.is_multicast
+            or ip.is_reserved
+            or ip.is_unspecified
+        ):
+            return True
+    return False
+
+
+def _read_limited_response(response, limit: int) -> bytes:
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk = response.read(min(PROXY_CHUNK_SIZE, limit + 1 - total))
+        if not chunk:
+            break
+        chunks.append(chunk)
+        total += len(chunk)
+        if total > limit:
+            raise ValueError("response too large")
+    return b"".join(chunks)
 
 
 def _write_binary_response(
@@ -687,7 +779,8 @@ def _write_binary_response(
     handler.send_header("Content-Length", str(len(data)))
     if cache_control:
         handler.send_header("Cache-Control", cache_control)
-    handler.send_header("Access-Control-Allow-Origin", "*")
+    _send_cors_headers(handler)
+    _set_control_cookie(handler)
     try:
         handler.end_headers()
         handler.wfile.write(data)
@@ -698,16 +791,119 @@ def _write_binary_response(
         return
 
 
-def _logo_proxy_response(handler: BaseHTTPRequestHandler, url: str) -> None:
+_LOCAL_ORIGIN_HOSTS = {"127.0.0.1", "localhost", "::1"}
+_MUTATING_PATHS = {
+    "/api/play",
+    "/api/stop",
+    "/api/kodi/setup",
+    "/api/kodi/install-addon",
+    "/api/kodi/install-inputstreams",
+    "/api/validate",
+}
+
+
+def _split_host(value: str) -> str:
+    parsed = urlparse("//" + value.strip())
+    return (parsed.hostname or "").lower()
+
+
+def _is_local_origin(origin: str) -> bool:
+    if not origin:
+        return True
+    if origin in {"null", "file://"}:
+        return True
+    parsed = urlparse(origin)
+    return (
+        parsed.scheme in {"http", "https"}
+        and (parsed.hostname or "").lower() in _LOCAL_ORIGIN_HOSTS
+    )
+
+
+def _request_host_allowed(handler: BaseHTTPRequestHandler) -> bool:
+    host = handler.headers.get("Host", "")
+    if not host:
+        return True
+    return _split_host(host) in _LOCAL_ORIGIN_HOSTS
+
+
+def _send_cors_headers(handler: BaseHTTPRequestHandler) -> None:
+    headers = getattr(handler, "headers", {})
+    origin = headers.get("Origin", "")
+    if _is_local_origin(origin):
+        handler.send_header(
+            "Access-Control-Allow-Origin", origin or "http://127.0.0.1:8472"
+        )
+        handler.send_header("Vary", "Origin")
+        handler.send_header("Access-Control-Allow-Credentials", "true")
+
+
+def _set_control_cookie(handler: BaseHTTPRequestHandler) -> None:
+    handler.send_header(
+        "Set-Cookie",
+        f"{CONTROL_TOKEN_COOKIE}={CONTROL_TOKEN}; Path=/; SameSite=Lax; HttpOnly",
+    )
+
+
+def _cookie_token(handler: BaseHTTPRequestHandler) -> str:
+    raw = getattr(handler, "headers", {}).get("Cookie", "")
+    for part in raw.split(";"):
+        name, sep, value = part.strip().partition("=")
+        if sep and name == CONTROL_TOKEN_COOKIE:
+            return value
+    return ""
+
+
+def _request_token(handler: BaseHTTPRequestHandler) -> str:
+    return getattr(handler, "headers", {}).get(
+        CONTROL_TOKEN_HEADER, ""
+    ) or _cookie_token(handler)
+
+
+def _authorized_mutation(handler: BaseHTTPRequestHandler, path: str) -> bool:
+    if path not in _MUTATING_PATHS:
+        return True
+    if not _is_local_origin(getattr(handler, "headers", {}).get("Origin", "")):
+        json_response(
+            handler,
+            {"ok": False, "error": "origin nao autorizado"},
+            status=HTTPStatus.FORBIDDEN,
+        )
+        return False
+    if not secrets.compare_digest(_request_token(handler), CONTROL_TOKEN):
+        json_response(
+            handler,
+            {"ok": False, "error": "token de controle ausente ou invalido"},
+            status=HTTPStatus.UNAUTHORIZED,
+        )
+        return False
+    return True
+
+
+def _logo_proxy_response(
+    handler: BaseHTTPRequestHandler, store: ChannelStore, url: str
+) -> None:
+    url = normalize_logo_url(url)
     parsed = urlparse(url)
-    if not url or parsed.scheme not in _LOGO_ALLOWED_SCHEMES or not parsed.netloc:
+    if not url or not parsed.hostname:
         handler.send_error(HTTPStatus.BAD_REQUEST, "invalid url")
+        return
+    if not store.logo_allowed(url):
+        handler.send_error(HTTPStatus.FORBIDDEN, "logo fora do catalogo local")
+        return
+    if _is_private_network_host(parsed.hostname):
+        handler.send_error(HTTPStatus.FORBIDDEN, "logo host bloqueado")
         return
     try:
         req = Request(url, headers={"User-Agent": USER_AGENT, "Accept": "image/*,*/*"})
         with urlopen(req, timeout=_LOGO_TIMEOUT) as resp:
-            data = resp.read()
             ct = resp.headers.get_content_type() or "image/png"
+            if not ct.startswith("image/"):
+                handler.send_error(HTTPStatus.BAD_GATEWAY, "logo upstream nao e imagem")
+                return
+            data = _read_limited_response(resp, LOGO_MAX_BYTES)
+    except ValueError:
+        handler.send_error(HTTPStatus.BAD_GATEWAY, "logo upstream excede limite")
+        return
     except Exception:
         handler.send_error(HTTPStatus.BAD_GATEWAY, "logo upstream error")
         return
@@ -726,7 +922,8 @@ def json_response(
     handler.send_response(status)
     handler.send_header("Content-Type", "application/json; charset=utf-8")
     handler.send_header("Content-Length", str(len(raw)))
-    handler.send_header("Access-Control-Allow-Origin", "*")
+    _send_cors_headers(handler)
+    _set_control_cookie(handler)
     try:
         handler.end_headers()
         handler.wfile.write(raw)
@@ -744,6 +941,45 @@ def is_hls_manifest(url: str, content_type: str, raw: bytes) -> bool:
         or content_type in {"application/vnd.apple.mpegurl", "audio/x-mpegurl"}
         or raw.lstrip().startswith(b"#EXTM3U")
     )
+
+
+def _looks_like_hls_manifest(url: str, content_type: str) -> bool:
+    path = urlparse(url).path.lower()
+    return path.endswith((".m3u8", ".m3u")) or content_type in {
+        "application/vnd.apple.mpegurl",
+        "audio/x-mpegurl",
+    }
+
+
+def _send_upstream_stream(
+    handler: BaseHTTPRequestHandler,
+    response,
+    *,
+    status: int,
+    content_type: str,
+    content_range: str | None,
+    accept_ranges: str | None,
+) -> None:
+    try:
+        handler.send_response(status)
+        handler.send_header("Content-Type", content_type)
+        if length := response.headers.get("Content-Length"):
+            handler.send_header("Content-Length", length)
+        handler.send_header("Cache-Control", "no-store")
+        _send_cors_headers(handler)
+        handler.send_header("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS")
+        if content_range:
+            handler.send_header("Content-Range", content_range)
+        if accept_ranges:
+            handler.send_header("Accept-Ranges", accept_ranges)
+        handler.end_headers()
+        while True:
+            chunk = response.read(PROXY_CHUNK_SIZE)
+            if not chunk:
+                break
+            handler.wfile.write(chunk)
+    except (BrokenPipeError, ConnectionResetError):
+        return
 
 
 def hls_proxy_response(
@@ -772,7 +1008,6 @@ def hls_proxy_response(
     try:
         request = Request(url, headers=headers)
         with urlopen(request, timeout=PROXY_TIMEOUT) as response:
-            raw = response.read()
             final_url = response.geturl() or url
             content_type = (
                 response.headers.get_content_type() or "application/octet-stream"
@@ -780,6 +1015,20 @@ def hls_proxy_response(
             status = getattr(response, "status", HTTPStatus.OK)
             content_range = response.headers.get("Content-Range")
             accept_ranges = response.headers.get("Accept-Ranges")
+            relay.remember(final_url)
+
+            if _looks_like_hls_manifest(final_url, content_type):
+                raw = _read_limited_response(response, PROXY_MANIFEST_LIMIT)
+            else:
+                _send_upstream_stream(
+                    handler,
+                    response,
+                    status=status,
+                    content_type=content_type,
+                    content_range=content_range,
+                    accept_ranges=accept_ranges,
+                )
+                return
     except HTTPError as exc:
         json_response(
             handler,
@@ -794,8 +1043,14 @@ def hls_proxy_response(
             status=HTTPStatus.BAD_GATEWAY,
         )
         return
+    except ValueError:
+        json_response(
+            handler,
+            {"ok": False, "error": "manifest upstream excede limite"},
+            status=HTTPStatus.BAD_GATEWAY,
+        )
+        return
 
-    relay.remember(final_url)
     if is_hls_manifest(final_url, content_type, raw):
         raw = relay.rewrite_manifest(raw, final_url)
         content_type = "application/vnd.apple.mpegurl"
@@ -808,7 +1063,7 @@ def hls_proxy_response(
         handler.send_header("Content-Type", content_type)
         handler.send_header("Content-Length", str(len(raw)))
         handler.send_header("Cache-Control", "no-store")
-        handler.send_header("Access-Control-Allow-Origin", "*")
+        _send_cors_headers(handler)
         handler.send_header("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS")
         if content_range:
             handler.send_header("Content-Range", content_range)
@@ -839,12 +1094,37 @@ def _playlist_status_data() -> dict:
     }
 
 
+def _validation_presets_payload() -> dict:
+    presets = []
+    for preset_id, config in VALIDATION_PRESETS.items():
+        workers = int(config["workers"])
+        timeout = int(config["timeout"])
+        presets.append(
+            {
+                "id": preset_id,
+                "label": _VALIDATION_PRESET_LABELS.get(preset_id, preset_id.title()),
+                "workers": workers,
+                "timeout": timeout,
+                "hint": f"{workers}w · {timeout}s",
+            }
+        )
+    return {"presets": presets, "default": "fast"}
+
+
 def _start_validate(preset: str = "fast") -> tuple[bool, str]:
     global _update_proc
     with _update_lock:
         if _update_state["running"]:
             return False, "Validação já em andamento"
-        _update_state.update({"running": True, "started": time.time(), "preset": preset, "log": [], "exitcode": None})
+        _update_state.update(
+            {
+                "running": True,
+                "started": time.time(),
+                "preset": preset,
+                "log": [],
+                "exitcode": None,
+            }
+        )
 
     iptv = ROOT / "iptv"
 
@@ -860,7 +1140,7 @@ def _start_validate(preset: str = "fast") -> tuple[bool, str]:
             )
             with _update_lock:
                 _update_proc = proc
-            for line in (proc.stdout or []):
+            for line in proc.stdout or []:
                 stripped = line.rstrip()
                 with _update_lock:
                     _update_state["log"].append(stripped)
@@ -890,16 +1170,28 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
             return
 
         def send_cors_headers(self) -> None:
-            self.send_header("Access-Control-Allow-Origin", "*")
+            _send_cors_headers(self)
             self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-            self.send_header("Access-Control-Allow-Headers", "Content-Type")
+            self.send_header(
+                "Access-Control-Allow-Headers",
+                f"Content-Type, {CONTROL_TOKEN_HEADER}",
+            )
+            self.send_header("Access-Control-Allow-Credentials", "true")
 
         def do_OPTIONS(self) -> None:
+            if not _request_host_allowed(self) or not _is_local_origin(
+                self.headers.get("Origin", "")
+            ):
+                self.send_error(HTTPStatus.FORBIDDEN, "forbidden")
+                return
             self.send_response(HTTPStatus.NO_CONTENT)
             self.send_cors_headers()
             self.end_headers()
 
         def do_GET(self) -> None:
+            if not _request_host_allowed(self):
+                self.send_error(HTTPStatus.FORBIDDEN, "forbidden")
+                return
             parsed = urlparse(self.path)
             if parsed.path == "/api/state":
                 ensure_dashboard()
@@ -951,11 +1243,15 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
             if parsed.path == "/api/logo-proxy":
                 query = parse_qs(parsed.query)
                 logo_url = query.get("url", [""])[0].strip()
-                _logo_proxy_response(self, logo_url)
+                _logo_proxy_response(self, store, logo_url)
                 return
 
             if parsed.path == "/api/playlist-status":
                 json_response(self, {"ok": True, **_playlist_status_data()})
+                return
+
+            if parsed.path == "/api/presets":
+                json_response(self, {"ok": True, **_validation_presets_payload()})
                 return
 
             if parsed.path == "/api/validate/status":
@@ -984,7 +1280,12 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
             _write_binary_response(self, data, content_type=content_type)
 
         def do_POST(self) -> None:
+            if not _request_host_allowed(self):
+                self.send_error(HTTPStatus.FORBIDDEN, "forbidden")
+                return
             parsed = urlparse(self.path)
+            if not _authorized_mutation(self, parsed.path):
+                return
             size = int(self.headers.get("Content-Length", "0") or 0)
             raw = self.rfile.read(size) if size > 0 else b"{}"
             try:
@@ -1047,7 +1348,7 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
 
                 if parsed.path == "/api/validate":
                     preset = str(payload.get("preset", "fast")).strip()
-                    if preset not in {"fast", "moderate", "thorough", "overnight"}:
+                    if preset not in VALIDATION_PRESETS:
                         preset = "fast"
                     ok, msg = _start_validate(preset)
                     json_response(self, {"ok": ok, "message": msg})

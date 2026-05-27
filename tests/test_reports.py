@@ -1,4 +1,5 @@
 """Testes para relatório HTML de validação e comparação histórica."""
+
 from __future__ import annotations
 
 import json
@@ -12,8 +13,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 import iptv_pipeline
 from iptv_pipeline import compare_validations, render_validation_report_html
 
-
 # ─────────────────────────────── helpers ─────────────────────────────────────
+
 
 def _make_validation_report(
     date: str,
@@ -22,17 +23,19 @@ def _make_validation_report(
     sources: list[tuple[str, int, int]] | None = None,  # (name, total, valid)
 ) -> dict:
     ranking = []
-    for src, stotal, svalid in (sources or [("src_default", total, valid)]):
+    for src, stotal, svalid in sources or [("src_default", total, valid)]:
         sinvalid = stotal - svalid
         rate = round((svalid / max(1, stotal)) * 100, 2)
-        ranking.append({
-            "source": src,
-            "total": stotal,
-            "valid": svalid,
-            "invalid": sinvalid,
-            "success_rate": rate,
-            "score": rate,
-        })
+        ranking.append(
+            {
+                "source": src,
+                "total": stotal,
+                "valid": svalid,
+                "invalid": sinvalid,
+                "success_rate": rate,
+                "score": rate,
+            }
+        )
     return {
         "today": date,
         "input": "/playlists/current/normalized.m3u",
@@ -45,7 +48,9 @@ def _make_validation_report(
         "timeout": 10,
         "workers": 8,
         "source_ranking": ranking,
-        "invalid_samples": [f"http://dead.net/stream{i}.m3u8" for i in range(min(5, total - valid))],
+        "invalid_samples": [
+            f"http://dead.net/stream{i}.m3u8" for i in range(min(5, total - valid))
+        ],
         "top_failures": [{"detail": "http=404", "count": total - valid}],
     }
 
@@ -82,9 +87,9 @@ class TestRenderValidationReportHtml:
         report = _make_validation_report("2026-01-15", 200, 150)
         out = render_validation_report_html(report, tmp_path)
         content = out.read_text(encoding="utf-8")
-        assert "200" in content   # total
-        assert "150" in content   # valid
-        assert "50" in content    # invalid
+        assert "200" in content  # total
+        assert "150" in content  # valid
+        assert "50" in content  # invalid
         assert "75.0%" in content  # success_pct
 
     def test_source_ranking_rows(self, tmp_path):
@@ -121,8 +126,9 @@ class TestRenderValidationReportHtml:
         report = _make_validation_report("2026-01-15", 100, 80)
         out = render_validation_report_html(report, tmp_path)
         content = out.read_text(encoding="utf-8")
-        assert "#0b0e14" in content   # dark background
-        assert "#ff9557" in content   # accent amber
+        assert "#07070d" in content  # Electron dark background
+        assert "#a78bfa" in content  # neon violet accent
+        assert "#34d399" in content  # emerald success
 
 
 # ──────────────────────────── compare_validations ────────────────────────────
@@ -166,8 +172,12 @@ class TestCompareValidations:
         rd = project_env["reports"]
         sources_a = [("canalA", 100, 50), ("canalB", 50, 40)]
         sources_b = [("canalA", 100, 90), ("canalB", 50, 42)]
-        _write_report(rd, "2026-01-10", _make_validation_report("2026-01-10", 150, 90, sources_a))
-        _write_report(rd, "2026-01-11", _make_validation_report("2026-01-11", 150, 132, sources_b))
+        _write_report(
+            rd, "2026-01-10", _make_validation_report("2026-01-10", 150, 90, sources_a)
+        )
+        _write_report(
+            rd, "2026-01-11", _make_validation_report("2026-01-11", 150, 132, sources_b)
+        )
 
         result = compare_validations("2026-01-10", "2026-01-11")
 
@@ -180,8 +190,12 @@ class TestCompareValidations:
         rd = project_env["reports"]
         sources_a = [("canalA", 100, 90)]
         sources_b = [("canalA", 100, 20)]
-        _write_report(rd, "2026-01-10", _make_validation_report("2026-01-10", 100, 90, sources_a))
-        _write_report(rd, "2026-01-11", _make_validation_report("2026-01-11", 100, 20, sources_b))
+        _write_report(
+            rd, "2026-01-10", _make_validation_report("2026-01-10", 100, 90, sources_a)
+        )
+        _write_report(
+            rd, "2026-01-11", _make_validation_report("2026-01-11", 100, 20, sources_b)
+        )
 
         result = compare_validations("2026-01-10", "2026-01-11")
 
@@ -190,10 +204,18 @@ class TestCompareValidations:
 
     def test_new_source_detected(self, project_env):
         rd = project_env["reports"]
-        _write_report(rd, "2026-01-10", _make_validation_report("2026-01-10", 100, 80,
-                                                                  [("old_src", 100, 80)]))
-        _write_report(rd, "2026-01-11", _make_validation_report("2026-01-11", 150, 120,
-                                                                  [("old_src", 100, 80), ("new_src", 50, 40)]))
+        _write_report(
+            rd,
+            "2026-01-10",
+            _make_validation_report("2026-01-10", 100, 80, [("old_src", 100, 80)]),
+        )
+        _write_report(
+            rd,
+            "2026-01-11",
+            _make_validation_report(
+                "2026-01-11", 150, 120, [("old_src", 100, 80), ("new_src", 50, 40)]
+            ),
+        )
 
         result = compare_validations("2026-01-10", "2026-01-11")
 
@@ -203,10 +225,18 @@ class TestCompareValidations:
 
     def test_removed_source_detected(self, project_env):
         rd = project_env["reports"]
-        _write_report(rd, "2026-01-10", _make_validation_report("2026-01-10", 150, 120,
-                                                                  [("src1", 100, 80), ("removed", 50, 40)]))
-        _write_report(rd, "2026-01-11", _make_validation_report("2026-01-11", 100, 80,
-                                                                  [("src1", 100, 80)]))
+        _write_report(
+            rd,
+            "2026-01-10",
+            _make_validation_report(
+                "2026-01-10", 150, 120, [("src1", 100, 80), ("removed", 50, 40)]
+            ),
+        )
+        _write_report(
+            rd,
+            "2026-01-11",
+            _make_validation_report("2026-01-11", 100, 80, [("src1", 100, 80)]),
+        )
 
         result = compare_validations("2026-01-10", "2026-01-11")
 

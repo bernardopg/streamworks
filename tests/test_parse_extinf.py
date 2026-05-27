@@ -1,4 +1,5 @@
 """P1-TEST-001: Testes unitários para parse_extinf() e funções auxiliares do parser M3U."""
+
 from __future__ import annotations
 
 import sys
@@ -9,8 +10,13 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from iptv_pipeline import Entry, SourceSpec, parse_extinf, parse_playlist_file, render_extinf
-
+from iptv_pipeline import (
+    Entry,
+    SourceSpec,
+    parse_extinf,
+    parse_playlist_file,
+    render_extinf,
+)
 
 # ─────────────────────────────────────────── parse_extinf ────────────────────
 
@@ -105,7 +111,7 @@ class TestParseExtinf:
         line = (
             '#EXTINF:-1 tvg-id="id1" tvg-name="Name" tvg-logo="http://logo.png" '
             'group-title="Group" tvg-country="BR" tvg-language="pt" tvg-shift="0",'
-            'Canal Name'
+            "Canal Name"
         )
         attrs, title = parse_extinf(line)
         assert attrs["tvg-country"] == "BR"
@@ -163,10 +169,7 @@ class TestParsePlaylistFile:
         assert entries[1].title == "ESPN"
 
     def test_entry_without_extinf(self):
-        path = self._write_m3u(
-            "#EXTM3U\n"
-            "http://example.com/plain.m3u8\n"
-        )
+        path = self._write_m3u("#EXTM3U\n" "http://example.com/plain.m3u8\n")
         entries = parse_playlist_file(path)
         assert len(entries) == 1
         assert entries[0].url == "http://example.com/plain.m3u8"
@@ -175,7 +178,7 @@ class TestParsePlaylistFile:
         path = self._write_m3u(
             "#EXTM3U\n"
             "# This is a comment\n"
-            '#EXTINF:-1,Canal\n'
+            "#EXTINF:-1,Canal\n"
             "http://example.com/canal.m3u8\n"
         )
         entries = parse_playlist_file(path)
@@ -183,9 +186,7 @@ class TestParsePlaylistFile:
 
     def test_bom_stripped(self):
         path = self._write_m3u(
-            "﻿#EXTM3U\n"
-            '#EXTINF:-1,Canal BOM\n'
-            "http://example.com/bom.m3u8\n"
+            "﻿#EXTM3U\n" "#EXTINF:-1,Canal BOM\n" "http://example.com/bom.m3u8\n"
         )
         entries = parse_playlist_file(path)
         assert len(entries) == 1
@@ -198,9 +199,7 @@ class TestParsePlaylistFile:
 
     def test_title_fallback_to_url_path(self):
         path = self._write_m3u(
-            "#EXTM3U\n"
-            "#EXTINF:-1,\n"
-            "http://example.com/stream/canal.m3u8\n"
+            "#EXTM3U\n" "#EXTINF:-1,\n" "http://example.com/stream/canal.m3u8\n"
         )
         entries = parse_playlist_file(path)
         assert len(entries) == 1
@@ -220,7 +219,7 @@ class TestParsePlaylistFile:
     def test_extra_vlc_opts_captured(self):
         path = self._write_m3u(
             "#EXTM3U\n"
-            '#EXTINF:-1,Canal\n'
+            "#EXTINF:-1,Canal\n"
             "#EXTVLCOPT:network-caching=1000\n"
             "http://example.com/canal.m3u8\n"
         )
@@ -230,7 +229,7 @@ class TestParsePlaylistFile:
     def test_unicode_content(self):
         path = self._write_m3u(
             "#EXTM3U\n"
-            '#EXTINF:-1,Rede Globo — Ao Vivo 🇧🇷\n'
+            "#EXTINF:-1,Rede Globo — Ao Vivo 🇧🇷\n"
             "http://example.com/globo.m3u8\n"
         )
         entries = parse_playlist_file(path)
@@ -238,20 +237,14 @@ class TestParsePlaylistFile:
 
     def test_https_url_accepted(self):
         path = self._write_m3u(
-            "#EXTM3U\n"
-            "#EXTINF:-1,Secure\n"
-            "https://secure.example.com/stream.m3u8\n"
+            "#EXTM3U\n" "#EXTINF:-1,Secure\n" "https://secure.example.com/stream.m3u8\n"
         )
         entries = parse_playlist_file(path)
         assert len(entries) == 1
         assert entries[0].url.startswith("https://")
 
     def test_non_url_line_ignored(self):
-        path = self._write_m3u(
-            "#EXTM3U\n"
-            "#EXTINF:-1,Canal\n"
-            "not-a-url\n"
-        )
+        path = self._write_m3u("#EXTM3U\n" "#EXTINF:-1,Canal\n" "not-a-url\n")
         entries = parse_playlist_file(path)
         assert len(entries) == 0
 
@@ -309,7 +302,7 @@ class TestRenderExtinf:
     def test_special_chars_escaped_in_attrs(self):
         entry = self._entry(attrs={"tvg-name": 'Canal "Especial"'})
         result = render_extinf(entry)
-        assert r'\"Especial\"' in result or "Canal" in result
+        assert r"\"Especial\"" in result or "Canal" in result
 
     def test_no_empty_attr_in_output(self):
         entry = self._entry(attrs={"tvg-id": "", "tvg-name": "X"})

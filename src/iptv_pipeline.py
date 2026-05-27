@@ -14,6 +14,7 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import xml.etree.ElementTree as ET
@@ -73,6 +74,9 @@ def _env_flag(name: str, default: bool) -> bool:
 DEFAULT_TIMEOUT = int(os.environ.get("IPTV_TIMEOUT", "20"))
 DEFAULT_WORKERS = int(os.environ.get("IPTV_WORKERS", "32"))
 DEFAULT_VALIDATION_LIMIT = int(os.environ.get("VALIDATION_LIMIT", "0"))
+DEFAULT_VALIDATION_INFLIGHT_FACTOR = int(
+    os.environ.get("IPTV_VALIDATION_INFLIGHT_FACTOR", "4")
+)
 
 # Presets de validação nomeados
 VALIDATION_PRESETS: dict[str, dict[str, int]] = {
@@ -361,17 +365,33 @@ def slugify(text: str) -> str:
     return slug or "item"
 
 
+def _detect_text_encoding(path: Path, sample_bytes: int = 131_072) -> str:
+    with path.open("rb") as fh:
+        sample = fh.read(sample_bytes)
+    for enc in ("utf-8-sig", "utf-8"):
+        try:
+            sample.decode(enc)
+            return enc
+        except UnicodeDecodeError:
+            continue
+    return "latin-1"
+
+
+def iter_text_lines(path: Path) -> Generator[str, None, None]:
+    """Itera linhas de texto detectando encoding sem carregar o arquivo inteiro."""
+    if not path.exists():
+        return
+    encoding = _detect_text_encoding(path)
+    with path.open("r", encoding=encoding, errors="replace") as fh:
+        for line in fh:
+            yield line.rstrip("\n")
+
+
 def read_lines(path: Path) -> list[str]:
     """Lê arquivo detectando encoding (utf-8-sig → utf-8 → latin-1 → replace)."""
     if not path.exists():
         return []
-    raw = path.read_bytes()
-    for enc in ("utf-8-sig", "utf-8", "latin-1"):
-        try:
-            return raw.decode(enc).splitlines()
-        except UnicodeDecodeError:
-            continue
-    return raw.decode("utf-8", errors="replace").splitlines()
+    return list(iter_text_lines(path))
 
 
 def read_json_file(path: Path, default: Any) -> Any:
@@ -573,11 +593,46 @@ def load_all_fetch_specs() -> list[SourceSpec]:
     return result
 
 
+def _charset_from_content_type(content_type: str) -> str | None:
+    match = re.search(r'charset\s*=\s*"?([^";\s]+)', content_type, re.I)
+    return match.group(1).strip() if match else None
+
+
+def _last_content_type(headers: str) -> str:
+    content_type = ""
+    for line in headers.splitlines():
+        name, sep, value = line.partition(":")
+        if sep and name.strip().lower() == "content-type":
+            content_type = value.strip()
+    return content_type
+
+
+def _decode_http_bytes(raw: bytes, content_type: str = "") -> str:
+    declared = _charset_from_content_type(content_type)
+    if declared:
+        try:
+            return raw.decode(declared, errors="replace")
+        except LookupError:
+            pass
+    for encoding in ("utf-8-sig", "utf-8"):
+        try:
+            return raw.decode(encoding)
+        except UnicodeDecodeError:
+            continue
+    return raw.decode("latin-1", errors="replace")
+
+
 def http_text(url: str, timeout: int = 45) -> str:
     """Baixa URL como texto via curl (fallback urllib); detecta charset do Content-Type."""
     clean_url, auth = extract_auth(url)
     curl = shutil.which("curl")
     if curl:
+        with tempfile.NamedTemporaryFile(
+            prefix="iptv-http-",
+            suffix=".headers",
+            delete=False,
+        ) as header_file:
+            header_path = Path(header_file.name)
         cmd = [
             curl,
             "-fsSL",
@@ -589,6 +644,8 @@ def http_text(url: str, timeout: int = 45) -> str:
             "15",
             "--max-time",
             str(timeout),
+            "-D",
+            str(header_path),
             "-A",
             USER_AGENT,
         ]
@@ -596,12 +653,19 @@ def http_text(url: str, timeout: int = 45) -> str:
             cmd += ["-H", f"Authorization: {auth}"]
         # curl lê HTTP_PROXY / HTTPS_PROXY / NO_PROXY automaticamente do ambiente
         cmd.append(clean_url)
-        proc = subprocess.run(cmd, capture_output=True, text=True)
-        if proc.returncode == 0:
-            return proc.stdout
-        raise RuntimeError(
-            (proc.stderr or proc.stdout or f"curl failed for {clean_url}").strip()
-        )
+        try:
+            proc = subprocess.run(cmd, capture_output=True)
+            if proc.returncode == 0:
+                header_text = _decode_http_bytes(
+                    header_path.read_bytes(),
+                    "text/plain; charset=iso-8859-1",
+                )
+                return _decode_http_bytes(proc.stdout, _last_content_type(header_text))
+            detail = _decode_http_bytes(proc.stderr or proc.stdout).strip()
+            raise RuntimeError(detail or f"curl failed for {clean_url}")
+        finally:
+            with contextlib.suppress(OSError):
+                header_path.unlink()
 
     headers = {"User-Agent": USER_AGENT}
     if auth:
@@ -611,18 +675,7 @@ def http_text(url: str, timeout: int = 45) -> str:
     open_fn = opener.open if opener else urlopen
     with open_fn(req, timeout=timeout) as resp:
         raw = resp.read()
-        charset = resp.headers.get_content_charset()
-        if charset:
-            try:
-                return raw.decode(charset, errors="replace")
-            except (LookupError, UnicodeDecodeError):
-                pass
-        for enc in ("utf-8", "latin-1"):
-            try:
-                return raw.decode(enc)
-            except UnicodeDecodeError:
-                continue
-        return raw.decode("utf-8", errors="replace")
+        return _decode_http_bytes(raw, resp.headers.get("Content-Type", ""))
 
 
 def download_file(
@@ -766,7 +819,7 @@ def _parse_m3u_file(
     pending_extinf = ""
     _progress_milestone = _PARSE_PROGRESS_EVERY
 
-    for raw in read_lines(path):
+    for raw in iter_text_lines(path):
         line = raw.strip("\ufeff\r\n")
         if not line or line == "#EXTM3U":
             continue
@@ -829,7 +882,7 @@ def _iter_m3u_file(
     pending_meta: list[str] = []
     pending_extinf = ""
 
-    for raw in read_lines(path):
+    for raw in iter_text_lines(path):
         line = raw.strip("﻿\r\n")
         if not line or line == "#EXTM3U":
             continue
@@ -1107,7 +1160,7 @@ def iter_playlist_files(root: Path) -> Iterable[Path]:
 
 def write_playlist(
     path: Path,
-    entries: list[Entry],
+    entries: Iterable[Entry],
     title: str,
     subtitle: str,
     rich_titles: bool = False,
@@ -1478,18 +1531,22 @@ def merge_playlists(input_root: Path | None = None) -> dict:
 
     feedback(f"merge: {len(files)} arquivos em {input_root}")
     for i, file in enumerate(files, 1):
-        parsed = parse_playlist_file(
-            file,
-            SourceSpec(file.stem, str(file), file.parent.name, "raw download", "fetch"),
+        source = SourceSpec(
+            file.stem, str(file), file.parent.name, "raw download", "fetch"
         )
+        parsed_count = 0
         kept = 0
-        for entry in parsed:
+        for entry in iter_playlist_file(
+            file,
+            source,
+        ):
+            parsed_count += 1
             if entry.url in seen:
                 continue
             seen.add(entry.url)
             entries.append(entry)
             kept += 1
-        file_stats.append({"file": str(file), "parsed": len(parsed), "kept": kept})
+        file_stats.append({"file": str(file), "parsed": parsed_count, "kept": kept})
         if i == 1 or i % 100 == 0 or i == len(files):
             feedback(
                 f"merge: {i}/{len(files)} arquivos processados, {len(entries)} entradas únicas"
@@ -1542,19 +1599,20 @@ def normalize_playlist(input_file: Path | None = None) -> dict:
     patterns = load_filters()
     blocked_hosts = load_blocked_hosts()
     feedback(f"normalize: lendo {input_file}")
-    entries = parse_playlist_file(
+    entry_iter = iter_playlist_file(
         input_file,
         SourceSpec(input_file.stem, str(input_file), "current", "master", "merge"),
     )
-    total_in = len(entries)
-    feedback(f"normalize: {total_in:,} entradas no master, aplicando filtros...")
+    feedback("normalize: aplicando filtros em streaming...")
     seen: set[str] = set()
     normalized: list[Entry] = []
+    total_in = 0
     dropped = 0
     dropped_blocked_host = 0
     _norm_milestone = 250_000
 
-    for i, entry in enumerate(entries, 1):
+    for i, entry in enumerate(entry_iter, 1):
+        total_in = i
         if not entry.url.startswith(
             ("http://", "https://", "rtmp://", "rtmps://", "rtp://", "udp://")
         ):
@@ -1593,9 +1651,8 @@ def normalize_playlist(input_file: Path | None = None) -> dict:
         ]
         normalized.append(entry)
         if i == _norm_milestone:
-            pct = round(i / total_in * 100)
             feedback(
-                f"normalize: {i:,}/{total_in:,} ({pct}%) mantidas={len(normalized):,} descartadas={dropped:,}"
+                f"normalize: {i:,} entradas processadas, mantidas={len(normalized):,} descartadas={dropped:,}"
             )
             _norm_milestone += 250_000
 
@@ -1627,7 +1684,7 @@ def normalize_playlist(input_file: Path | None = None) -> dict:
         "today": today,
         "input": str(input_file),
         "output": str(normalized_current),
-        "entries_in": len(entries),
+        "entries_in": total_in,
         "entries_out": len(normalized),
         "dropped": dropped,
         "dropped_blocked_host": dropped_blocked_host,
@@ -1854,15 +1911,11 @@ def validate_playlist(
         f"validate: lendo playlist input={input_file} timeout={timeout}s "
         f"workers={workers} limit={limit or 'sem limite'} cache={'on' if use_cache else 'off'}"
     )
-
-    entries = parse_playlist_file(
-        input_file,
-        SourceSpec(
-            input_file.stem, str(input_file), "normalized", "validate", "validate"
-        ),
-        max_entries=limit,
+    entry_source = SourceSpec(
+        input_file.stem, str(input_file), "normalized", "validate", "validate"
     )
-    feedback(f"validate: {len(entries):,} entradas carregadas")
+    entries = iter_playlist_file(input_file, entry_source)
+    feedback("validate: lendo entradas em streaming")
 
     cache: ValidationCache | None
     if use_cache:
@@ -1883,10 +1936,18 @@ def validate_playlist(
     # Separar entradas com resultado em cache das que precisam ser testadas
     results: list[tuple[Entry, bool, str]] = []
     to_test: list[Entry] = []
+    source_richness: dict[str, float] = {}
     cache_hits = 0
     cache_lookup_failed = False
-    total_entries = len(entries)
-    for i, entry in enumerate(entries):
+    total_entries = 0
+    for i, entry in enumerate(entries, 1):
+        if limit > 0 and i > limit:
+            break
+        total_entries = i
+        richness = min(10.0, len(entry.attrs) * 0.5 + len(entry.extra) * 0.2)
+        source_richness[entry.source] = max(
+            source_richness.get(entry.source, 0.0), richness
+        )
         cached = None
         if cache is not None:
             try:
@@ -1905,9 +1966,9 @@ def validate_playlist(
             cache_hits += 1
         else:
             to_test.append(entry)
-        if total_entries >= 2000 and (i + 1) % 2000 == 0:
+        if i % 2000 == 0:
             feedback(
-                f"validate: cache lookup {i + 1}/{total_entries} ({cache_hits} hits até agora)..."
+                f"validate: cache lookup {i}/{total_entries} ({cache_hits} hits até agora)..."
             )
 
     feedback(
@@ -1997,52 +2058,78 @@ def validate_playlist(
 
     active_tests = len(to_test)
     active_done = 0
+    max_inflight = max(1, max(1, workers) * max(1, DEFAULT_VALIDATION_INFLIGHT_FACTOR))
+    max_inflight = min(max_inflight, active_tests) if active_tests else 0
     if active_tests > 0:
         feedback(
-            f"validate: iniciando {active_tests} testes ativos (workers={workers} timeout={timeout}s)"
+            f"validate: iniciando {active_tests} testes ativos "
+            f"(workers={workers} timeout={timeout}s max_inflight={max_inflight})"
         )
     with cf.ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
-        future_map = {
-            pool.submit(
-                validate_stream, entry.url, timeout, USER_AGENT, limiter=limiter
-            ): entry
-            for entry in to_test
-        }
-        for fut in cf.as_completed(future_map):
-            entry = future_map[fut]
+        pending_iter = iter(to_test)
+        future_map: dict[cf.Future[tuple[bool, str]], Entry] = {}
+
+        def submit_next() -> bool:
             try:
-                ok, detail = fut.result()
-            except Exception as exc:
-                ok, detail = False, f"exception: {exc}"
-                feedback(
-                    f"validate: excecao url={entry.url} error={exc}",
-                    level="error",
+                next_entry = next(pending_iter)
+            except StopIteration:
+                return False
+            future_map[
+                pool.submit(
+                    validate_stream,
+                    next_entry.url,
+                    timeout,
+                    USER_AGENT,
+                    limiter=limiter,
                 )
-            if cache is not None:
+            ] = next_entry
+            return True
+
+        for _ in range(max_inflight):
+            submit_next()
+
+        while future_map:
+            done, _pending = cf.wait(
+                future_map,
+                return_when=cf.FIRST_COMPLETED,
+            )
+            for fut in done:
+                entry = future_map.pop(fut)
+                submit_next()
                 try:
-                    cache.set(entry.url, ok, detail)
-                except RuntimeError as exc:
+                    ok, detail = fut.result()
+                except Exception as exc:
+                    ok, detail = False, f"exception: {exc}"
                     feedback(
-                        f"validate: erro gravando cache; seguindo sem cache. {exc}",
+                        f"validate: excecao url={entry.url} error={exc}",
                         level="error",
                     )
-                    cache = None
-            if ok:
-                valid_seen += 1
-            results.append((entry, ok, detail))
-            checked_so_far += 1
-            active_done += 1
-            if progress_every > 0 and (
-                active_done == 1
-                or active_done % progress_every == 0
-                or active_done == active_tests
-            ):
-                pct = round((checked_so_far / max(1, total_entries)) * 100, 2)
-                feedback(
-                    f"validate: {checked_so_far}/{total_entries} ({pct}%) "
-                    f"valid={valid_seen} invalid={checked_so_far - valid_seen} "
-                    f"[ativos {active_done}/{active_tests}]"
-                )
+                if cache is not None:
+                    try:
+                        cache.set(entry.url, ok, detail)
+                    except RuntimeError as exc:
+                        feedback(
+                            f"validate: erro gravando cache; seguindo sem cache. {exc}",
+                            level="error",
+                        )
+                        cache = None
+                if ok:
+                    valid_seen += 1
+                results.append((entry, ok, detail))
+                checked_so_far += 1
+                active_done += 1
+                if progress_every > 0 and (
+                    active_done == 1
+                    or active_done % progress_every == 0
+                    or active_done == active_tests
+                ):
+                    pct = round((checked_so_far / max(1, total_entries)) * 100, 2)
+                    feedback(
+                        f"validate: {checked_so_far}/{total_entries} ({pct}%) "
+                        f"valid={valid_seen} invalid={checked_so_far - valid_seen} "
+                        f"[ativos {active_done}/{active_tests}]"
+                    )
+    to_test.clear()
 
     results.sort(
         key=lambda item: (
@@ -2053,11 +2140,15 @@ def validate_playlist(
         )
     )
     valid = [entry for entry, ok, _ in results if ok]
-    invalid = [entry for entry, ok, _ in results if not ok]
+    invalid_samples: list[str] = []
+    invalid_count = 0
     failure_reasons: dict[str, int] = {}
-    for _, ok, detail in results:
+    for entry, ok, detail in results:
         if ok:
             continue
+        invalid_count += 1
+        if len(invalid_samples) < 50:
+            invalid_samples.append(entry.url)
         reason = detail.split("|", 1)[0].strip()[:120] or "sem detalhe"
         failure_reasons[reason] = failure_reasons.get(reason, 0) + 1
     top_failures = sorted(
@@ -2065,7 +2156,7 @@ def validate_playlist(
     )[:10]
     feedback(
         f"validate: concluido total={len(results)} valid={len(valid)} "
-        f"invalid={len(invalid)} cache_hits={cache_hits}"
+        f"invalid={invalid_count} cache_hits={cache_hits}"
     )
     if top_failures:
         feedback(
@@ -2082,11 +2173,13 @@ def validate_playlist(
         if ok:
             source_ok[entry.source] = source_ok.get(entry.source, 0) + 1
 
-    for entry in entries:
-        total = max(1, source_total.get(entry.source, 0))
-        ok_count = source_ok.get(entry.source, 0)
-        richness = min(10.0, len(entry.attrs) * 0.5 + len(entry.extra) * 0.2)
-        source_score[entry.source] = round((ok_count / total) * 100 + richness, 2)
+    for source, total_count in source_total.items():
+        ok_count = source_ok.get(source, 0)
+        richness = source_richness.get(source, 0.0)
+        source_score[source] = round(
+            (ok_count / max(1, total_count)) * 100 + richness,
+            2,
+        )
 
     ranked_valid = sorted(
         valid,
@@ -2147,13 +2240,15 @@ def validate_playlist(
         "output": str(validated_current),
         "total_checked": len(results),
         "valid": len(valid),
-        "invalid": len(invalid),
+        "invalid": invalid_count,
         "cache_hits": cache_hits,
         "cache_ttl": DEFAULT_CACHE_TTL,
         "cache_ttl_valid": DEFAULT_CACHE_TTL_VALID,
         "cache_ttl_invalid": DEFAULT_CACHE_TTL_INVALID,
         "timeout": timeout,
         "workers": workers,
+        "max_inflight": max_inflight,
+        "validation_inflight_factor": DEFAULT_VALIDATION_INFLIGHT_FACTOR,
         "http_preflight_enabled": DEFAULT_HTTP_PREFLIGHT,
         "http_preflight_timeout": DEFAULT_HTTP_PREFLIGHT_TIMEOUT,
         "host_prefilter_enabled": DEFAULT_HOST_PREFILTER,
@@ -2165,7 +2260,7 @@ def validate_playlist(
         "host_prefilter_skipped": host_prefilter_skipped,
         "host_prefilter_hosts": host_prefilter_hosts,
         "source_ranking": ranking_rows,
-        "invalid_samples": [e.url for e in invalid[:50]],
+        "invalid_samples": invalid_samples,
         "top_failures": [
             {"detail": detail, "count": count} for detail, count in top_failures
         ],
@@ -2207,9 +2302,9 @@ def render_validation_report_html(report: dict, report_dir: Path) -> Path:
     cache_hits = report.get("cache_hits", 0)
     success_pct = round((valid / total) * 100, 1)
     color_pct = (
-        "#4caf82"
+        "#34d399"
         if success_pct >= 70
-        else ("#ff9557" if success_pct >= 40 else "#e05252")
+        else ("#fbbf24" if success_pct >= 40 else "#fb7185")
     )
     ranking = report.get("source_ranking", [])
     top_failures = report.get("top_failures", [])
@@ -2223,7 +2318,7 @@ def render_validation_report_html(report: dict, report_dir: Path) -> Path:
     for row in ranking:
         rate = row.get("success_rate", 0)
         bar_color = (
-            "#4caf82" if rate >= 70 else ("#ff9557" if rate >= 40 else "#e05252")
+            "#34d399" if rate >= 70 else ("#fbbf24" if rate >= 40 else "#fb7185")
         )
         bar = (
             f'<div style="background:{bar_color};width:{rate:.0f}%;height:6px;'
@@ -2233,8 +2328,8 @@ def render_validation_report_html(report: dict, report_dir: Path) -> Path:
             f"<tr>"
             f"<td>{esc(row.get('source',''))}</td>"
             f"<td class='num'>{row.get('total',0)}</td>"
-            f"<td class='num' style='color:#4caf82'>{row.get('valid',0)}</td>"
-            f"<td class='num' style='color:#e05252'>{row.get('invalid',0)}</td>"
+            f"<td class='num' style='color:#34d399'>{row.get('valid',0)}</td>"
+            f"<td class='num' style='color:#fb7185'>{row.get('invalid',0)}</td>"
             f"<td class='num' style='color:{bar_color}'><b>{rate:.1f}%</b>{bar}</td>"
             f"</tr>\n"
         )
@@ -2245,7 +2340,7 @@ def render_validation_report_html(report: dict, report_dir: Path) -> Path:
         count = item.get("count", 0)
         pct_f = round((count / max(1, invalid)) * 100, 1)
         bar = (
-            f'<div style="background:#e05252;width:{min(100,pct_f):.0f}%;height:6px;'
+            f'<div style="background:#fb7185;width:{min(100,pct_f):.0f}%;height:6px;'
             f'border-radius:3px;min-width:2px"></div>'
         )
         failures_html += (
@@ -2271,25 +2366,25 @@ def render_validation_report_html(report: dict, report_dir: Path) -> Path:
 <title>Relatório de Validação — {esc(today)}</title>
 <style>
 *{{box-sizing:border-box;margin:0;padding:0}}
-body{{font-family:'Segoe UI',system-ui,sans-serif;background:#0b0e14;color:#c9d1d9;padding:24px;font-size:14px}}
-h1{{color:#ff9557;font-size:1.5rem;margin-bottom:4px}}
-h2{{color:#ff9557;font-size:1rem;margin:24px 0 8px;text-transform:uppercase;letter-spacing:.05em}}
-.sub{{color:#8b949e;font-size:.85rem;margin-bottom:20px}}
+body{{font-family:'Segoe UI',system-ui,sans-serif;background:radial-gradient(900px 420px at 10% -10%,rgba(124,58,237,.22),transparent 60%),radial-gradient(760px 360px at 100% 0%,rgba(52,211,153,.1),transparent 55%),#07070d;color:#f4f2ff;padding:24px;font-size:14px}}
+h1{{color:#c4b5fd;font-size:1.5rem;margin-bottom:4px;text-shadow:0 0 24px rgba(124,58,237,.38)}}
+h2{{color:#a78bfa;font-size:1rem;margin:24px 0 8px;text-transform:uppercase;letter-spacing:.05em}}
+.sub{{color:#928bb2;font-size:.85rem;margin-bottom:20px}}
 .cards{{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:24px}}
-.card{{background:#161b22;border:1px solid #30363d;border-radius:8px;padding:16px 20px;min-width:120px}}
+.card{{background:rgba(13,13,26,.82);border:1px solid rgba(167,139,250,.18);border-radius:8px;padding:16px 20px;min-width:120px;box-shadow:0 16px 44px rgba(0,0,0,.35);backdrop-filter:blur(18px)}}
 .card .val{{font-size:2rem;font-weight:700;line-height:1}}
-.card .lbl{{color:#8b949e;font-size:.8rem;margin-top:4px}}
-table{{width:100%;border-collapse:collapse;background:#161b22;border-radius:8px;overflow:hidden;margin-bottom:24px}}
-th{{background:#1c2128;color:#8b949e;font-size:.78rem;text-transform:uppercase;letter-spacing:.04em;padding:8px 12px;text-align:left;border-bottom:1px solid #30363d}}
-td{{padding:7px 12px;border-bottom:1px solid #21262d;vertical-align:middle}}
+.card .lbl{{color:#928bb2;font-size:.8rem;margin-top:4px}}
+table{{width:100%;border-collapse:collapse;background:rgba(13,13,26,.82);border:1px solid rgba(255,255,255,.1);border-radius:8px;overflow:hidden;margin-bottom:24px;backdrop-filter:blur(18px)}}
+th{{background:rgba(124,58,237,.12);color:#c9c3e8;font-size:.78rem;text-transform:uppercase;letter-spacing:.04em;padding:8px 12px;text-align:left;border-bottom:1px solid rgba(167,139,250,.18)}}
+td{{padding:7px 12px;border-bottom:1px solid rgba(255,255,255,.08);vertical-align:middle}}
 tr:last-child td{{border-bottom:none}}
-tr:hover td{{background:#1c2128}}
+tr:hover td{{background:rgba(167,139,250,.08)}}
 .num{{text-align:right;font-variant-numeric:tabular-nums}}
-code{{background:#1c2128;border:1px solid #30363d;border-radius:4px;padding:1px 5px;font-size:.82rem;color:#79c0ff;word-break:break-all}}
+code{{background:rgba(255,255,255,.055);border:1px solid rgba(167,139,250,.18);border-radius:4px;padding:1px 5px;font-size:.82rem;color:#22d3ee;word-break:break-all}}
 ul{{list-style:none;padding:0}}
-li{{padding:3px 0;border-bottom:1px solid #21262d}}
+li{{padding:3px 0;border-bottom:1px solid rgba(255,255,255,.08)}}
 li:last-child{{border-bottom:none}}
-.footer{{color:#484f58;font-size:.78rem;margin-top:32px;text-align:center}}
+.footer{{color:#6f6988;font-size:.78rem;margin-top:32px;text-align:center}}
 </style>
 </head>
 <body>
@@ -2298,8 +2393,8 @@ li:last-child{{border-bottom:none}}
 
 <div class="cards">
   <div class="card"><div class="val">{total:,}</div><div class="lbl">verificados{esc(cache_note)}</div></div>
-  <div class="card"><div class="val" style="color:#4caf82">{valid:,}</div><div class="lbl">válidos</div></div>
-  <div class="card"><div class="val" style="color:#e05252">{invalid:,}</div><div class="lbl">inválidos</div></div>
+  <div class="card"><div class="val" style="color:#34d399">{valid:,}</div><div class="lbl">válidos</div></div>
+  <div class="card"><div class="val" style="color:#fb7185">{invalid:,}</div><div class="lbl">inválidos</div></div>
   <div class="card"><div class="val" style="color:{color_pct}">{success_pct}%</div><div class="lbl">taxa de sucesso</div></div>
   <div class="card"><div class="val" style="color:#8b949e">{cache_hits:,}</div><div class="lbl">cache hits</div></div>
 </div>
@@ -2311,10 +2406,10 @@ li:last-child{{border-bottom:none}}
 </table>
 
 <h2>Principais causas de falha</h2>
-{"<table><thead><tr><th>Detalhe</th><th class='num'>Ocorrências</th><th class='num'>% do inválido</th></tr></thead><tbody>" + failures_html + "</tbody></table>" if failures_html else "<p style='color:#484f58'>Nenhuma falha registrada.</p>"}
+{"<table><thead><tr><th>Detalhe</th><th class='num'>Ocorrências</th><th class='num'>% do inválido</th></tr></thead><tbody>" + failures_html + "</tbody></table>" if failures_html else "<p style='color:#6f6988'>Nenhuma falha registrada.</p>"}
 
 <h2>Amostras de URLs inválidas ({len(invalid_samples)} total)</h2>
-{"<ul>" + samples_html + "</ul>" if samples_html else "<p style='color:#484f58'>Nenhuma URL inválida.</p>"}
+{"<ul>" + samples_html + "</ul>" if samples_html else "<p style='color:#6f6988'>Nenhuma URL inválida.</p>"}
 
 <p class="footer">Gerado em {esc(now_iso())} · IPTV Workspace</p>
 </body>

@@ -9,21 +9,25 @@
   "use strict";
 
   const payloadEl = document.getElementById("payload");
-  const data = JSON.parse(new TextDecoder().decode(
-    Uint8Array.from(atob(payloadEl.textContent.trim()), (c) => c.charCodeAt(0)),
-  ));
+  const data = JSON.parse(
+    new TextDecoder().decode(
+      Uint8Array.from(atob(payloadEl.textContent.trim()), (c) =>
+        c.charCodeAt(0),
+      ),
+    ),
+  );
 
   // --- DOM handles -------------------------------------------------------
   const $ = (id) => document.getElementById(id);
-  const searchEl        = $("search");
-  const groupFilterEl   = $("groupFilter");
-  const sourceFilterEl  = $("sourceFilter");
-  const sortFilterEl    = $("sortFilter");
+  const searchEl = $("search");
+  const groupFilterEl = $("groupFilter");
+  const sourceFilterEl = $("sourceFilter");
+  const sortFilterEl = $("sortFilter");
   const clearFiltersBtn = $("clearFiltersBtn");
-  const loadMoreBtn     = $("loadMoreBtn");
-  const listEl          = $("entryList");
-  const countEl         = $("libraryCount");
-  const profileStripEl  = $("profileStrip");
+  const loadMoreBtn = $("loadMoreBtn");
+  const listEl = $("entryList");
+  const countEl = $("libraryCount");
+  const profileStripEl = $("profileStrip");
   const profileManifestEl = $("profileManifest");
   const libraryMetricEl = $("libraryMetric");
   const profileMetricEl = $("profileMetric");
@@ -41,20 +45,20 @@
   const activeSelectionNameEl = $("activeSelectionName");
   const activeSelectionHintEl = $("activeSelectionHint");
   const resultsToolbarEl = $("resultsToolbar");
-  const rankingTableEl  = $("rankingTable");
-  const fetchTableEl    = $("fetchTable");
-  const playerEl        = $("player");
-  const playerTitleEl   = $("playerTitle");
-  const playerMetaEl    = $("playerMeta");
-  const playerStatusEl  = $("playerStatus");
-  const videoEmptyEl    = $("videoEmpty");
+  const rankingTableEl = $("rankingTable");
+  const fetchTableEl = $("fetchTable");
+  const playerEl = $("player");
+  const playerTitleEl = $("playerTitle");
+  const playerMetaEl = $("playerMeta");
+  const playerStatusEl = $("playerStatus");
+  const videoEmptyEl = $("videoEmpty");
   const playerLoadingEl = $("playerLoading");
-  const openBtn         = $("openBtn");
-  const copyBtn         = $("copyBtn");
-  const playBtn         = $("playBtn");
-  const mpvBtn          = $("mpvBtn");
-  const stopMpvBtn      = $("stopMpvBtn");
-  const kodiSetupBtn    = $("kodiSetupBtn");
+  const openBtn = $("openBtn");
+  const copyBtn = $("copyBtn");
+  const playBtn = $("playBtn");
+  const mpvBtn = $("mpvBtn");
+  const stopMpvBtn = $("stopMpvBtn");
+  const kodiSetupBtn = $("kodiSetupBtn");
   const kodiInputstreamsBtn = $("kodiInputstreamsBtn");
 
   // --- State -------------------------------------------------------------
@@ -69,19 +73,25 @@
   let renderLimit = 500;
   const renderStep = 500;
   let lastEntries = [];
-  let _userSelectedChannel = false;   // autoplay só após interação explícita do usuário
+  let _userSelectedChannel = false; // autoplay só após interação explícita do usuário
 
   // --- Static option population -----------------------------------------
-  const groups  = [...new Set(data.entries.map((e) => e.group).filter(Boolean))].sort();
-  const sources = [...new Set(data.entries.map((e) => e.source).filter(Boolean))].sort();
+  const groups = [
+    ...new Set(data.entries.map((e) => e.group).filter(Boolean)),
+  ].sort();
+  const sources = [
+    ...new Set(data.entries.map((e) => e.source).filter(Boolean)),
+  ].sort();
   for (const group of groups) {
     const o = document.createElement("option");
-    o.value = group; o.textContent = group;
+    o.value = group;
+    o.textContent = group;
     groupFilterEl.appendChild(o);
   }
   for (const source of sources) {
     const o = document.createElement("option");
-    o.value = source; o.textContent = source;
+    o.value = source;
+    o.textContent = source;
     sourceFilterEl.appendChild(o);
   }
 
@@ -105,7 +115,8 @@
     for (const profile of data.profiles) {
       const button = document.createElement("button");
       button.type = "button";
-      button.className = "profile-chip" + (activeProfile === profile.slug ? " active" : "");
+      button.className =
+        "profile-chip" + (activeProfile === profile.slug ? " active" : "");
       button.textContent = profile.title;
       button.title = profile.description || profile.title;
       button.onclick = () => {
@@ -155,18 +166,46 @@
   function entryMatchesProfile(entry, profile) {
     if (!profile) return true;
     const hay = entrySearchText(entry);
-    if (profile.sources?.length && !profile.sources.map(normalizeText).includes(normalizeText(entry.source))) return false;
-    if (profile.groups?.length  && !profile.groups.map(normalizeText).includes(normalizeText(entry.group)))   return false;
-    if (profile.hosts?.length   && !profile.hosts.map(normalizeText).includes(normalizeText(entry.host)))     return false;
-    if (profile.include?.length && !profile.include.some((t) => hay.includes(normalizeText(t)))) return false;
-    if (profile.exclude?.length &&  profile.exclude.some((t) => hay.includes(normalizeText(t)))) return false;
+    if (
+      profile.sources?.length &&
+      !profile.sources.map(normalizeText).includes(normalizeText(entry.source))
+    )
+      return false;
+    if (
+      profile.groups?.length &&
+      !profile.groups.map(normalizeText).includes(normalizeText(entry.group))
+    )
+      return false;
+    if (
+      profile.hosts?.length &&
+      !profile.hosts.map(normalizeText).includes(normalizeText(entry.host))
+    )
+      return false;
+    if (
+      profile.include?.length &&
+      !profile.include.some((t) => hay.includes(normalizeText(t)))
+    )
+      return false;
+    if (
+      profile.exclude?.length &&
+      profile.exclude.some((t) => hay.includes(normalizeText(t)))
+    )
+      return false;
     if (profile.languages?.length) {
       const lang = normalizeText(entry.language || "");
-      if (!lang || !profile.languages.some((l) => lang.includes(normalizeText(l)))) return false;
+      if (
+        !lang ||
+        !profile.languages.some((l) => lang.includes(normalizeText(l)))
+      )
+        return false;
     }
     if (profile.regions?.length) {
       const country = normalizeText(entry.country || entry.group || "");
-      if (!country || !profile.regions.some((r) => country.includes(normalizeText(r)))) return false;
+      if (
+        !country ||
+        !profile.regions.some((r) => country.includes(normalizeText(r)))
+      )
+        return false;
     }
     return true;
   }
@@ -180,18 +219,20 @@
 
   function entrySearchText(entry) {
     if (!entry._searchText) {
-      entry._searchText = normalizeText([
-        entry.display,
-        entry.title,
-        entry.group,
-        entry.source,
-        entry.host,
-        entry.url,
-        entry.tvg_id,
-        entry.tvg_name,
-        entry.language,
-        entry.country,
-      ].join(" "));
+      entry._searchText = normalizeText(
+        [
+          entry.display,
+          entry.title,
+          entry.group,
+          entry.source,
+          entry.host,
+          entry.url,
+          entry.tvg_id,
+          entry.tvg_name,
+          entry.language,
+          entry.country,
+        ].join(" "),
+      );
     }
     return entry._searchText;
   }
@@ -203,7 +244,12 @@
 
   function channelInitial(entry) {
     const label = String(entry.title || entry.display || "?").trim();
-    return normalizeText(label).replace(/[^a-z0-9]/g, "").slice(0, 2).toUpperCase() || "?";
+    return (
+      normalizeText(label)
+        .replace(/[^a-z0-9]/g, "")
+        .slice(0, 2)
+        .toUpperCase() || "?"
+    );
   }
 
   function setSearch(value) {
@@ -226,7 +272,11 @@
       if (!token) continue;
       const fieldMatch = token.match(/^([a-z]+):(.*)$/);
       if (fieldMatch) {
-        result.fields.push({ key: fieldMatch[1], value: fieldMatch[2], negative });
+        result.fields.push({
+          key: fieldMatch[1],
+          value: fieldMatch[2],
+          negative,
+        });
       } else if (negative) {
         result.exclude.push(token);
       } else {
@@ -238,16 +288,16 @@
 
   function fieldValue(entry, key) {
     const fields = {
-      title:    `${entry.display || ""} ${entry.title || ""}`,
-      group:    entry.group,
-      source:   entry.source,
-      host:     entry.host,
-      id:       entry.tvg_id,
-      tvg:      `${entry.tvg_id || ""} ${entry.tvg_name || ""}`,
-      url:      entry.url,
+      title: `${entry.display || ""} ${entry.title || ""}`,
+      group: entry.group,
+      source: entry.source,
+      host: entry.host,
+      id: entry.tvg_id,
+      tvg: `${entry.tvg_id || ""} ${entry.tvg_name || ""}`,
+      url: entry.url,
       language: entry.language,
-      lang:     entry.language,
-      country:  entry.country,
+      lang: entry.language,
+      country: entry.country,
     };
     if (key === "logo") return entryLogo(entry) ? "yes true logo" : "no false";
     return fields[key] ?? "";
@@ -255,7 +305,11 @@
 
   function entryMatchesQuery(entry, parsedQuery) {
     const hay = entrySearchText(entry);
-    if (parsedQuery.include.length && !parsedQuery.include.every((token) => hay.includes(token))) return false;
+    if (
+      parsedQuery.include.length &&
+      !parsedQuery.include.every((token) => hay.includes(token))
+    )
+      return false;
     if (parsedQuery.exclude.some((token) => hay.includes(token))) return false;
     for (const field of parsedQuery.fields) {
       const value = normalizeText(fieldValue(entry, field.key));
@@ -267,20 +321,34 @@
 
   function filteredEntries() {
     const parsedQuery = parseQuery(searchEl.value.trim());
-    const group   = groupFilterEl.value;
-    const source  = sourceFilterEl.value;
-    const sortBy  = sortFilterEl.value || "title";
+    const group = groupFilterEl.value;
+    const source = sourceFilterEl.value;
+    const sortBy = sortFilterEl.value || "title";
     const profile = activeProfileConfig();
     const entries = data.entries.filter((entry) => {
       if (!entryMatchesQuery(entry, parsedQuery)) return false;
-      if (group  && entry.group  !== group)  return false;
+      if (group && entry.group !== group) return false;
       if (source && entry.source !== source) return false;
       return entryMatchesProfile(entry, profile);
     });
     const sorters = {
-      title: (a, b) => `${a.display || a.title}`.localeCompare(`${b.display || b.title}`, "pt-BR"),
-      group: (a, b) => `${a.group || ""}`.localeCompare(`${b.group || ""}`, "pt-BR") || `${a.display || a.title}`.localeCompare(`${b.display || b.title}`, "pt-BR"),
-      source: (a, b) => `${a.source || ""}`.localeCompare(`${b.source || ""}`, "pt-BR") || `${a.display || a.title}`.localeCompare(`${b.display || b.title}`, "pt-BR"),
+      title: (a, b) =>
+        `${a.display || a.title}`.localeCompare(
+          `${b.display || b.title}`,
+          "pt-BR",
+        ),
+      group: (a, b) =>
+        `${a.group || ""}`.localeCompare(`${b.group || ""}`, "pt-BR") ||
+        `${a.display || a.title}`.localeCompare(
+          `${b.display || b.title}`,
+          "pt-BR",
+        ),
+      source: (a, b) =>
+        `${a.source || ""}`.localeCompare(`${b.source || ""}`, "pt-BR") ||
+        `${a.display || a.title}`.localeCompare(
+          `${b.display || b.title}`,
+          "pt-BR",
+        ),
     };
     entries.sort(sorters[sortBy] || sorters.title);
     return entries;
@@ -290,8 +358,7 @@
     const entries = filteredEntries();
     lastEntries = entries;
     visibleEntryCount = entries.length;
-    countEl.textContent =
-      `${entries.length.toLocaleString("pt-BR")} de ${data.entries.length.toLocaleString("pt-BR")} entradas · ${profileLabel(activeProfileConfig())}`;
+    countEl.textContent = `${entries.length.toLocaleString("pt-BR")} de ${data.entries.length.toLocaleString("pt-BR")} entradas · ${profileLabel(activeProfileConfig())}`;
     listEl.replaceChildren();
 
     if (!entries.length) {
@@ -318,7 +385,8 @@
     const frag = document.createDocumentFragment();
     entries.slice(0, renderLimit).forEach((entry) => {
       const row = document.createElement("article");
-      row.className = "entry" + (selectedEntry?.url === entry.url ? " active" : "");
+      row.className =
+        "entry" + (selectedEntry?.url === entry.url ? " active" : "");
       const logo = entryLogo(entry);
       row.innerHTML = `
         <div class="channel-logo ${logo ? "" : "logo-fallback"}">
@@ -377,7 +445,7 @@
       <span class="badge">${escapeHtml(entry.source)}</span>
       <span class="badge">${escapeHtml(entry.host || "-")}</span>
       ${entry.language ? `<span class="badge">${escapeHtml(entry.language)}</span>` : ""}
-      ${entry.country  ? `<span class="badge">${escapeHtml(entry.country)}</span>`  : ""}
+      ${entry.country ? `<span class="badge">${escapeHtml(entry.country)}</span>` : ""}
     `;
     openBtn.href = /^https?:\/\//i.test(entry.url) ? entry.url : "#";
     videoEmptyEl.style.display = "none";
@@ -401,14 +469,17 @@
   }
 
   function stopPlayback() {
-    if (activeHls) { activeHls.destroy(); activeHls = null; }
+    if (activeHls) {
+      activeHls.destroy();
+      activeHls = null;
+    }
     playerEl.pause();
     playerEl.removeAttribute("src");
     playerEl.load();
     setPlayerLoading(false);
   }
 
-  async function callBackend(path, payload = {}, method = "POST") {
+  (async function callBackend(path, payload = {}, method = "POST") {
     const response = await fetch(path, {
       method,
       headers: { "Content-Type": "application/json" },
@@ -419,22 +490,29 @@
       throw new Error(data.error || `backend ${method} ${path} falhou`);
     }
     return data;
-  }
+  });
 
   function _proxiedUrl(url) {
-    return hlsProxyAvailable ? `/hls-proxy?url=${encodeURIComponent(url)}` : url;
+    return hlsProxyAvailable
+      ? `/hls-proxy?url=${encodeURIComponent(url)}`
+      : url;
   }
 
   function _tryNativeVideo(url) {
     setPlayerLoading(true);
     playerEl.src = url;
-    playerEl.play().then(() => {
-      setPlayerLoading(false);
-      playerStatusEl.textContent = "Playback via suporte nativo do navegador.";
-    }).catch(() => {
-      setPlayerLoading(false);
-      playerStatusEl.textContent = "O navegador não conseguiu tocar o stream. Use Abrir em mpv para playback confiável.";
-    });
+    playerEl
+      .play()
+      .then(() => {
+        setPlayerLoading(false);
+        playerStatusEl.textContent =
+          "Playback via suporte nativo do navegador.";
+      })
+      .catch(() => {
+        setPlayerLoading(false);
+        playerStatusEl.textContent =
+          "O navegador não conseguiu tocar o stream. Use Abrir em mpv para playback confiável.";
+      });
   }
 
   function playSelected() {
@@ -447,7 +525,8 @@
     const looksHls = /\.m3u8($|\?)/i.test(url);
     // Quando proxy disponível, tentar HLS.js para todos os streams — o proxy
     // detecta se é HLS e faz rewrite do manifest, ou encaminha o stream direto.
-    const useHlsJs = window.Hls && Hls.isSupported() && (hlsProxyAvailable || looksHls);
+    const useHlsJs =
+      window.Hls && Hls.isSupported() && (hlsProxyAvailable || looksHls);
     const src = _proxiedUrl(url);
 
     if (useHlsJs) {
@@ -463,7 +542,11 @@
         setPlayerLoading(false);
         const reason = info.details || info.type || "erro desconhecido";
         // Se proxy disponível e HLS.js falhou por não ser HLS, tentar video nativo via proxy
-        if (hlsProxyAvailable && info.type === Hls.ErrorTypes.NETWORK_ERROR && !looksHls) {
+        if (
+          hlsProxyAvailable &&
+          info.type === Hls.ErrorTypes.NETWORK_ERROR &&
+          !looksHls
+        ) {
           activeHls?.destroy();
           activeHls = null;
           playerStatusEl.textContent = `Tentando player nativo (stream pode não ser HLS)…`;
@@ -482,22 +565,26 @@
     _tryNativeVideo(src);
   }
 
-  async function playInMpv(reason = "") {
+  (async function playInMpv(reason = "") {
     if (!selectedEntry) return;
     if (!backendAvailable) {
-      playerStatusEl.textContent = "Backend local indisponivel. Rode `./iptv control-room --open` para habilitar mpv.";
+      playerStatusEl.textContent =
+        "Backend local indisponivel. Rode `./iptv control-room --open` para habilitar mpv.";
       return;
     }
     stopPlayback();
     try {
-      const data = await callBackend("/api/play", { url: selectedEntry.url, title: selectedEntry.display });
+      const data = await callBackend("/api/play", {
+        url: selectedEntry.url,
+        title: selectedEntry.display,
+      });
       playerStatusEl.textContent = `${reason ? reason + ". " : ""}mpv ativo: ${data.mpv.title || selectedEntry.display}`;
     } catch (error) {
       playerStatusEl.textContent = `Falha ao tocar no mpv: ${error.message}`;
     }
-  }
+  });
 
-  async function stopMpv() {
+  (async function stopMpv() {
     if (!backendAvailable) return;
     try {
       await callBackend("/api/stop", {});
@@ -505,9 +592,9 @@
     } catch (error) {
       playerStatusEl.textContent = `Falha ao parar mpv: ${error.message}`;
     }
-  }
+  });
 
-  async function detectKodi() {
+  (async function detectKodi() {
     if (!backendAvailable) {
       kodiBadgeEl.textContent = "offline";
       kodiHintEl.textContent = "Backend local indisponivel.";
@@ -520,12 +607,16 @@
       const status = data.kodi || {};
       const missing = status.pvr_iptvsimple !== "installed";
       const missingInputs = status.missing_inputstreams || [];
-      kodiBadgeEl.textContent = missing ? "addon ausente" : missingInputs.length ? "deps pendentes" : "pronto";
+      kodiBadgeEl.textContent = missing
+        ? "addon ausente"
+        : missingInputs.length
+          ? "deps pendentes"
+          : "pronto";
       kodiHintEl.textContent = missing
         ? "Instale/ative PVR IPTV Simple Client no Kodi."
         : missingInputs.length
-        ? `Instale no Kodi: ${missingInputs.join(", ")}.`
-        : `${status.default_playlist_exists ? "Playlist pronta" : "Playlist ausente"} · ${status.default_playlist || ""}`;
+          ? `Instale no Kodi: ${missingInputs.join(", ")}.`
+          : `${status.default_playlist_exists ? "Playlist pronta" : "Playlist ausente"} · ${status.default_playlist || ""}`;
       kodiSetupBtn.disabled = false;
       kodiInputstreamsBtn.disabled = missing || !missingInputs.length;
     } catch (error) {
@@ -534,25 +625,27 @@
       kodiSetupBtn.disabled = true;
       kodiInputstreamsBtn.disabled = true;
     }
-  }
+  });
 
-  async function openKodi() {
+  (async function openKodi() {
     if (!backendAvailable) return;
     try {
       const data = await callBackend("/api/kodi/setup", {});
       const status = data.kodi || {};
-      kodiBadgeEl.textContent = status.pvr_iptvsimple === "missing" ? "addon ausente" : "abrindo";
-      kodiHintEl.textContent = status.pvr_iptvsimple === "missing"
-        ? "Kodi abriu, mas falta instalar o PVR IPTV Simple Client."
-        : `Kodi ${status.kodi || "acionado"} com ${status.playlist || "playlist"}.`;
+      kodiBadgeEl.textContent =
+        status.pvr_iptvsimple === "missing" ? "addon ausente" : "abrindo";
+      kodiHintEl.textContent =
+        status.pvr_iptvsimple === "missing"
+          ? "Kodi abriu, mas falta instalar o PVR IPTV Simple Client."
+          : `Kodi ${status.kodi || "acionado"} com ${status.playlist || "playlist"}.`;
       playerStatusEl.textContent = kodiHintEl.textContent;
     } catch (error) {
       kodiBadgeEl.textContent = "erro";
       kodiHintEl.textContent = error.message;
     }
-  }
+  });
 
-  async function installKodiInputstreams() {
+  (async function installKodiInputstreams() {
     if (!backendAvailable) return;
     kodiInputstreamsBtn.disabled = true;
     kodiHintEl.textContent = "Instalando dependencias inputstream...";
@@ -560,7 +653,9 @@
       const data = await callBackend("/api/kodi/install-inputstreams", {});
       const status = data.kodi?.status || {};
       const missingInputs = status.missing_inputstreams || [];
-      kodiBadgeEl.textContent = missingInputs.length ? "deps pendentes" : "pronto";
+      kodiBadgeEl.textContent = missingInputs.length
+        ? "deps pendentes"
+        : "pronto";
       kodiHintEl.textContent = missingInputs.length
         ? `Ainda faltam: ${missingInputs.join(", ")}.`
         : "Dependencias Kodi instaladas e habilitadas.";
@@ -570,16 +665,18 @@
       kodiBadgeEl.textContent = "erro";
       kodiHintEl.textContent = error.message;
     }
-  }
+  });
 
-  async function detectBackend() {
+  (async function detectBackend() {
     try {
       const data = await callBackend("/api/state", {}, "GET");
       backendAvailable = true;
       hlsProxyAvailable = Boolean(data.hls_proxy);
       mpvBtn.disabled = false;
       stopMpvBtn.disabled = false;
-      backendBadgeEl.textContent = data.mpv?.running ? "online + mpv" : "online";
+      backendBadgeEl.textContent = data.mpv?.running
+        ? "online + mpv"
+        : "online";
       backendHintEl.textContent = hlsProxyAvailable
         ? "Relay local e API /api ativos para playback híbrido."
         : "API ativa, mas sem relay HLS local.";
@@ -597,30 +694,42 @@
       mpvBtn.disabled = true;
       stopMpvBtn.disabled = true;
       backendBadgeEl.textContent = "offline";
-      backendHintEl.textContent = "Inicie ./iptv control-room --open para habilitar relay HLS e mpv.";
+      backendHintEl.textContent =
+        "Inicie ./iptv control-room --open para habilitar relay HLS e mpv.";
       kodiBadgeEl.textContent = "offline";
-      kodiHintEl.textContent = "Inicie o Control Room para diagnosticar o Kodi.";
+      kodiHintEl.textContent =
+        "Inicie o Control Room para diagnosticar o Kodi.";
       kodiSetupBtn.disabled = true;
       kodiInputstreamsBtn.disabled = true;
-      playerStatusEl.textContent = "Control room backend indisponivel. Inicie com `./iptv control-room --open`; sem isso, so o fallback do navegador fica ativo.";
+      playerStatusEl.textContent =
+        "Control room backend indisponivel. Inicie com `./iptv control-room --open`; sem isso, so o fallback do navegador fica ativo.";
     }
-  }
+  });
 
   function renderSummary() {
     const profile = activeProfileConfig();
     const query = searchEl.value.trim();
-    libraryMetricEl.textContent = Number(data.library?.entries || data.entries.length).toLocaleString("pt-BR");
+    libraryMetricEl.textContent = Number(
+      data.library?.entries || data.entries.length,
+    ).toLocaleString("pt-BR");
     profileMetricEl.textContent = data.profiles.length.toLocaleString("pt-BR");
     visibleMetricEl.textContent = visibleEntryCount.toLocaleString("pt-BR");
-    selectionMetricEl.textContent = selectedEntry ? selectedEntry.display : "Nenhum";
+    selectionMetricEl.textContent = selectedEntry
+      ? selectedEntry.display
+      : "Nenhum";
     libraryHintEl.textContent = `${data.library?.label || "biblioteca"} · ${data.generated_at.slice(0, 10)}`;
     visibleHintEl.textContent = profileLabel(profile);
     selectionHintEl.textContent = selectedEntry
       ? `${selectedEntry.group || "sem grupo"} · ${selectedEntry.source || "fonte"}`
       : "Abra um item para tocar";
-    activeProfileNameEl.textContent = profile ? profile.title : "Todos os perfis";
-    activeProfileHintEl.textContent = profile?.description || "Sem recorte forçado";
-    activeSelectionNameEl.textContent = selectedEntry ? selectedEntry.display : "Nenhum item selecionado";
+    activeProfileNameEl.textContent = profile
+      ? profile.title
+      : "Todos os perfis";
+    activeProfileHintEl.textContent =
+      profile?.description || "Sem recorte forçado";
+    activeSelectionNameEl.textContent = selectedEntry
+      ? selectedEntry.display
+      : "Nenhum item selecionado";
     activeSelectionHintEl.textContent = selectedEntry
       ? `${selectedEntry.group || "sem grupo"} · ${selectedEntry.source || "fonte"}`
       : "Escolha uma entrada para playback";
@@ -629,7 +738,9 @@
     if (groupFilterEl.value) chips.push(`grupo: ${groupFilterEl.value}`);
     if (sourceFilterEl.value) chips.push(`fonte: ${sourceFilterEl.value}`);
     if (profile) chips.push(`perfil: ${profile.title}`);
-    chips.push(`ordem: ${sortFilterEl.options[sortFilterEl.selectedIndex]?.textContent || "título"}`);
+    chips.push(
+      `ordem: ${sortFilterEl.options[sortFilterEl.selectedIndex]?.textContent || "título"}`,
+    );
     resultsToolbarEl.textContent = chips.join(" · ") || "Sem filtros ativos.";
   }
 
@@ -638,13 +749,15 @@
     rankingTableEl.replaceChildren();
     if (!data.ranking.length) {
       const tr = document.createElement("tr");
-      tr.innerHTML = '<td colspan="5" class="muted">Sem dados de validação ainda.</td>';
+      tr.innerHTML =
+        '<td colspan="5" class="muted">Sem dados de validação ainda.</td>';
       rankingTableEl.appendChild(tr);
       return;
     }
     for (const row of data.ranking) {
       const rate = typeof row.success_rate === "number" ? row.success_rate : 0;
-      const rateColor = rate >= 70 ? "#4caf82" : rate >= 40 ? "#ff9557" : "#e05252";
+      const rateColor =
+        rate >= 70 ? "#4caf82" : rate >= 40 ? "#ff9557" : "#e05252";
       const tr = document.createElement("tr");
       tr.innerHTML = `
         <td><code>${escapeHtml(row.source || "")}</code></td>
@@ -660,14 +773,22 @@
     fetchTableEl.replaceChildren();
     if (!data.fetch.length) {
       const tr = document.createElement("tr");
-      tr.innerHTML = '<td colspan="4" class="muted">Sem downloads registrados.</td>';
+      tr.innerHTML =
+        '<td colspan="4" class="muted">Sem downloads registrados.</td>';
       fetchTableEl.appendChild(tr);
       return;
     }
-    const sorted = [...data.fetch].sort((a, b) => (b.lines || 0) - (a.lines || 0));
+    const sorted = [...data.fetch].sort(
+      (a, b) => (b.lines || 0) - (a.lines || 0),
+    );
     for (const row of sorted) {
       const status = String(row.status || "").toLowerCase();
-      const pill = status === "ok" ? "pill-good" : status.startsWith("fail") ? "pill-bad" : "pill-warn";
+      const pill =
+        status === "ok"
+          ? "pill-good"
+          : status.startsWith("fail")
+            ? "pill-bad"
+            : "pill-warn";
       const tr = document.createElement("tr");
       tr.innerHTML = `
         <td>${escapeHtml(row.group || "")}</td>
@@ -690,14 +811,17 @@
 
   function saveUiState() {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({
-        search: searchEl.value,
-        group: groupFilterEl.value,
-        source: sourceFilterEl.value,
-        sort: sortFilterEl.value,
-        profile: activeProfile,
-        selectedUrl: selectedEntry?.url || "",
-      }));
+      localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({
+          search: searchEl.value,
+          group: groupFilterEl.value,
+          source: sourceFilterEl.value,
+          sort: sortFilterEl.value,
+          profile: activeProfile,
+          selectedUrl: selectedEntry?.url || "",
+        }),
+      );
     } catch {
       // localStorage may be unavailable when opened as a strict local file.
     }
@@ -707,14 +831,20 @@
     try {
       const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
       searchEl.value = saved.search || "";
-      if (saved.group && groups.includes(saved.group)) groupFilterEl.value = saved.group;
-      if (saved.source && sources.includes(saved.source)) sourceFilterEl.value = saved.source;
+      if (saved.group && groups.includes(saved.group))
+        groupFilterEl.value = saved.group;
+      if (saved.source && sources.includes(saved.source))
+        sourceFilterEl.value = saved.source;
       if (saved.sort) sortFilterEl.value = saved.sort;
-      if (saved.profile && data.profiles.some((profile) => profile.slug === saved.profile)) {
+      if (
+        saved.profile &&
+        data.profiles.some((profile) => profile.slug === saved.profile)
+      ) {
         activeProfile = saved.profile;
       }
       if (saved.selectedUrl) {
-        selectedEntry = data.entries.find((entry) => entry.url === saved.selectedUrl) || null;
+        selectedEntry =
+          data.entries.find((entry) => entry.url === saved.selectedUrl) || null;
       }
     } catch {
       return;
@@ -723,8 +853,14 @@
 
   function selectEntryByOffset(offset) {
     if (!lastEntries.length) return;
-    const currentIndex = Math.max(0, lastEntries.findIndex((entry) => entry.url === selectedEntry?.url));
-    const nextIndex = Math.min(lastEntries.length - 1, Math.max(0, currentIndex + offset));
+    const currentIndex = Math.max(
+      0,
+      lastEntries.findIndex((entry) => entry.url === selectedEntry?.url),
+    );
+    const nextIndex = Math.min(
+      lastEntries.length - 1,
+      Math.max(0, currentIndex + offset),
+    );
     selectedEntry = lastEntries[nextIndex];
     if (nextIndex >= renderLimit) {
       renderLimit = Math.ceil((nextIndex + 1) / renderStep) * renderStep;
@@ -734,7 +870,9 @@
     saveUiState();
     renderEntries();
     requestAnimationFrame(() => {
-      listEl.querySelector(".entry.active")?.scrollIntoView({ block: "nearest" });
+      listEl
+        .querySelector(".entry.active")
+        ?.scrollIntoView({ block: "nearest" });
     });
   }
 
@@ -763,26 +901,47 @@
     renderLimit += renderStep;
     renderEntries();
   };
-  playBtn.onclick    = () => { _userSelectedChannel = true; playSelected(); };
-  mpvBtn.onclick     = () => playInMpv();
+  playBtn.onclick = () => {
+    _userSelectedChannel = true;
+    playSelected();
+  };
+  mpvBtn.onclick = () => playInMpv();
   stopMpvBtn.onclick = () => stopMpv();
   kodiSetupBtn.onclick = () => openKodi();
   kodiInputstreamsBtn.onclick = () => installKodiInputstreams();
-  searchEl.oninput = () => { renderLimit = renderStep; saveUiState(); renderEntries(); };
-  groupFilterEl.onchange = () => { renderLimit = renderStep; saveUiState(); renderEntries(); };
-  sourceFilterEl.onchange = () => { renderLimit = renderStep; saveUiState(); renderEntries(); };
-  sortFilterEl.onchange = () => { renderLimit = renderStep; saveUiState(); renderEntries(); };
+  searchEl.oninput = () => {
+    renderLimit = renderStep;
+    saveUiState();
+    renderEntries();
+  };
+  groupFilterEl.onchange = () => {
+    renderLimit = renderStep;
+    saveUiState();
+    renderEntries();
+  };
+  sourceFilterEl.onchange = () => {
+    renderLimit = renderStep;
+    saveUiState();
+    renderEntries();
+  };
+  sortFilterEl.onchange = () => {
+    renderLimit = renderStep;
+    saveUiState();
+    renderEntries();
+  };
   document.querySelectorAll("[data-search]").forEach((button) => {
-    button.addEventListener("click", () => setSearch(button.dataset.search || ""));
+    button.addEventListener("click", () =>
+      setSearch(button.dataset.search || ""),
+    );
   });
 
   window.addEventListener("keydown", (event) => {
     const active = document.activeElement;
-    const isTyping = active && (
-      active === searchEl ||
-      ["INPUT", "SELECT", "TEXTAREA"].includes(active.tagName) ||
-      active.isContentEditable
-    );
+    const isTyping =
+      active &&
+      (active === searchEl ||
+        ["INPUT", "SELECT", "TEXTAREA"].includes(active.tagName) ||
+        active.isContentEditable);
     if (isTyping) return;
     if (event.key === "/" && document.activeElement !== searchEl) {
       event.preventDefault();

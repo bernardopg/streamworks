@@ -1,33 +1,33 @@
 /* ==========================================================================
    IPTV Control Room — web UI
-   Dark broadcast control theme. Typography, color and rhythm match the
+   Electron-aligned control theme. Dark neon glassmorphism shared with the
    desktop GUI (src/iptv_gui.py) so both feel like the same product.
    ========================================================================== */
 
 :root {
-  --bg: #0b0e14;
-  --bg-2: #101522;
-  --bg-3: #151c2c;
-  --panel: #131a29;
-  --panel-2: #1a2235;
-  --panel-3: #212b42;
-  --line: #253047;
-  --line-strong: #334060;
-  --ink: #e7ecf5;
-  --ink-dim: #b6c0d4;
-  --muted: #8794ac;
-  --muted-2: #667287;
-  --accent: #ff9557; /* warm broadcast amber */
-  --accent-strong: #ff7a2a;
-  --accent-ink: #0b0e14;
-  --signal: #ffd66a;
-  --good: #4ade80;
-  --warn: #f4c261;
-  --bad: #ef4444;
-  --chip: rgba(255, 255, 255, 0.04);
-  --chip-strong: rgba(255, 255, 255, 0.08);
-  --shadow: 0 24px 80px rgba(0, 0, 0, 0.45);
-  --shadow-tight: 0 10px 28px rgba(0, 0, 0, 0.35);
+  --bg: #07070d;
+  --bg-2: #0b0b16;
+  --bg-3: #111126;
+  --panel: rgba(12, 12, 26, 0.82);
+  --panel-2: rgba(17, 17, 39, 0.72);
+  --panel-3: rgba(26, 24, 55, 0.78);
+  --line: rgba(255, 255, 255, 0.1);
+  --line-strong: rgba(167, 139, 250, 0.28);
+  --ink: #f4f2ff;
+  --ink-dim: #c9c3e8;
+  --muted: #928bb2;
+  --muted-2: #6f6988;
+  --accent: #a78bfa;
+  --accent-strong: #7c3aed;
+  --accent-ink: #080712;
+  --signal: #22d3ee;
+  --good: #34d399;
+  --warn: #fbbf24;
+  --bad: #fb7185;
+  --chip: rgba(255, 255, 255, 0.055);
+  --chip-strong: rgba(167, 139, 250, 0.14);
+  --shadow: 0 28px 90px rgba(0, 0, 0, 0.52);
+  --shadow-tight: 0 14px 36px rgba(0, 0, 0, 0.38);
   --radius-xl: 22px;
   --radius-lg: 16px;
   --radius-md: 12px;
@@ -46,15 +46,15 @@ body {
   background:
     radial-gradient(
       1200px 520px at 12% -8%,
-      rgba(255, 149, 87, 0.1),
+      rgba(124, 58, 237, 0.2),
       transparent 60%
     ),
     radial-gradient(
       900px 440px at 92% 6%,
-      rgba(255, 214, 106, 0.08),
+      rgba(52, 211, 153, 0.1),
       transparent 55%
     ),
-    linear-gradient(180deg, #0b0e14 0%, #0a0d13 38%, #080b10 100%);
+    linear-gradient(180deg, #07070d 0%, #090913 42%, #050508 100%);
   color: var(--ink);
   font-family:
     "Inter",
@@ -109,6 +109,8 @@ textarea {
   border-radius: var(--radius-lg);
   background: linear-gradient(180deg, var(--panel), var(--panel-2));
   box-shadow: var(--shadow-tight);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
 }
 .brand {
   display: flex;
@@ -122,13 +124,13 @@ textarea {
   border-radius: 10px;
   background: radial-gradient(
     circle at 30% 30%,
-    #ffbd84 0%,
+    #c4b5fd 0%,
     var(--accent) 45%,
     var(--accent-strong) 100%
   );
   box-shadow:
     0 0 0 1px rgba(255, 255, 255, 0.06),
-    0 8px 22px rgba(255, 122, 42, 0.35);
+    0 8px 26px rgba(124, 58, 237, 0.45);
   position: relative;
 }
 .brand .mark::after {
@@ -136,7 +138,7 @@ textarea {
   position: absolute;
   inset: 8px;
   border-radius: 4px;
-  background: #0b0e14;
+  background: #07070d;
 }
 .brand .mark::before {
   content: "";
@@ -201,11 +203,13 @@ textarea {
   background:
     radial-gradient(
       700px 260px at 100% 0%,
-      rgba(255, 149, 87, 0.08),
+      rgba(124, 58, 237, 0.16),
       transparent 55%
     ),
     linear-gradient(180deg, var(--panel), var(--panel-2));
   box-shadow: var(--shadow);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
   overflow: hidden;
   animation: panelIn 520ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }

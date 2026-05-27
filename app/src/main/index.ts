@@ -12,10 +12,13 @@ import { join, dirname } from "path";
 import { fileURLToPath } from "url";
 import { spawn, execFile, ChildProcess } from "child_process";
 import { existsSync } from "fs";
+import { randomBytes } from "crypto";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
 nativeTheme.themeSource = "dark";
+const CONTROL_TOKEN = randomBytes(32).toString("base64url");
+process.env.IPTV_CONTROL_TOKEN = CONTROL_TOKEN;
 
 // Registrar esquema privilegiado ANTES de app.whenReady()
 protocol.registerSchemesAsPrivileged([
@@ -27,7 +30,6 @@ protocol.registerSchemesAsPrivileged([
       stream: true,
       corsEnabled: true,
       supportFetchAPI: true,
-      bypassCSP: true,
     },
   },
 ]);
@@ -47,6 +49,34 @@ const BACKEND_HOST = "127.0.0.1";
 const STREAM_PROBE_TIMEOUT_MS = 8000;
 const ROOT = join(__dirname, "..", "..", "..");
 const SERVER_SCRIPT = join(ROOT, "src", "control_room_server.py");
+
+function safeHttpUrl(raw: string): string | null {
+  try {
+    const parsed = new URL(raw);
+    if (!["http:", "https:"].includes(parsed.protocol)) return null;
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
+function safePlaybackUrl(raw: string): string | null {
+  try {
+    const parsed = new URL(raw);
+    if (!["http:", "https:", "rtmp:", "rtmps:", "rtsp:", "udp:"].includes(parsed.protocol)) {
+      return null;
+    }
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
+function openExternalSafe(raw: string): Promise<void> {
+  const url = safeHttpUrl(raw);
+  if (!url) return Promise.reject(new Error("URL externa bloqueada"));
+  return shell.openExternal(url);
+}
 
 function getPreloadPath(): string {
   const mjsPreload = join(__dirname, "..", "preload", "index.mjs");
@@ -110,7 +140,10 @@ function setupIptvProtocol(): void {
       const urlParam = parsed.searchParams.get("url");
       if (!urlParam)
         return new Response("Missing url parameter", { status: 400 });
-      targetUrl = urlParam;
+      const safeUrl = safeHttpUrl(urlParam);
+      if (!safeUrl)
+        return new Response("Unsupported upstream protocol", { status: 400 });
+      targetUrl = safeUrl;
     } catch {
       return new Response("Bad request", { status: 400 });
     }
@@ -187,6 +220,7 @@ function startPythonServer(): void {
       env: {
         ...process.env,
         PYTHONUNBUFFERED: "1",
+        IPTV_CONTROL_TOKEN: CONTROL_TOKEN,
       },
     },
   );
@@ -324,7 +358,7 @@ function createWindow(): void {
       preload: getPreloadPath(),
       contextIsolation: true,
       nodeIntegration: false,
-      webSecurity: false,
+      webSecurity: true,
     },
     show: false,
     icon: existsSync(join(ROOT, "assets", "icon.png"))
@@ -335,7 +369,9 @@ function createWindow(): void {
   mainWindow.once("ready-to-show", () => mainWindow?.show());
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    shell.openExternal(url);
+    void openExternalSafe(url).catch((err) => {
+      console.warn("[main] blocked external URL:", err.message);
+    });
     return { action: "deny" };
   });
 
@@ -368,6 +404,10 @@ app.on("before-quit", () => stopPythonServer());
 // ── IPC handlers ───────────────────────────────────────────────────────────
 
 ipcMain.handle("mpv:play", async (_event, url: string, title: string) => {
+  const playbackUrl = safePlaybackUrl(url);
+  if (!playbackUrl) {
+    return { ok: false, error: "protocolo de playback bloqueado" };
+  }
   const mpvPath = await findMpvPath();
   if (!mpvPath)
     return {
@@ -378,7 +418,7 @@ ipcMain.handle("mpv:play", async (_event, url: string, title: string) => {
   try {
     const child = spawn(
       mpvPath,
-      ["--title=" + title, "--force-media-title=" + title, url],
+      ["--title=" + title, "--force-media-title=" + title, playbackUrl],
       {
         detached: true,
         stdio: "ignore",
@@ -399,6 +439,11 @@ ipcMain.handle("mpv:check", async () => ({
 ipcMain.handle("stream:probe", async (_event, url: string) => probeStream(url));
 
 ipcMain.handle("shell:open", async (_event, url: string) => {
-  shell.openExternal(url);
-  return { ok: true };
+  try {
+    await openExternalSafe(url);
+    return { ok: true };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    return { ok: false, error: msg };
+  }
 });

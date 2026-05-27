@@ -122,15 +122,15 @@ archive_outputs() ─→ playlists/archive/<data>/
 
 ## Estrutura de `config/`
 
-| Arquivo | Formato | Função |
-|---------|---------|--------|
-| `sources.txt` | `name\|url\|group\|notes\|mode` | Fontes diretas de fetch |
-| `discovery_seeds.txt` | `name\|url\|group\|notes\|mode` | Seeds para crawl automático |
-| `source_allowlist.txt` | um domínio por linha | Whitelist do crawler |
-| `filters.txt` | regex, um por linha | Rejeição durante normalize |
-| `epgs.txt` | `name\|url\|group\|notes` | Guias EPG/XMLTV |
-| `profiles.json` | JSON array | Definição dos perfis temáticos |
-| `gui_settings.json` | JSON object | Estado persistido pela GUI |
+| Arquivo                | Formato                         | Função                         |
+| ---------------------- | ------------------------------- | ------------------------------ |
+| `sources.txt`          | `name\|url\|group\|notes\|mode` | Fontes diretas de fetch        |
+| `discovery_seeds.txt`  | `name\|url\|group\|notes\|mode` | Seeds para crawl automático    |
+| `source_allowlist.txt` | um domínio por linha            | Whitelist do crawler           |
+| `filters.txt`          | regex, um por linha             | Rejeição durante normalize     |
+| `epgs.txt`             | `name\|url\|group\|notes`       | Guias EPG/XMLTV                |
+| `profiles.json`        | JSON array                      | Definição dos perfis temáticos |
+| `gui_settings.json`    | JSON object                     | Estado persistido pela GUI     |
 
 ---
 
@@ -186,12 +186,12 @@ playlists/
 
 ## Entradas executáveis
 
-| Executável | Descrição |
-|-----------|-----------|
-| `./iptv` | CLI principal (Python puro, sem shell script) |
-| `./iptv-gui` | GUI desktop Tk (Python puro) |
-| `./iptv-app` | App desktop Electron/React em `app/` |
-| `iptv-control-room.desktop` | Launcher para menu do sistema |
+| Executável                  | Descrição                                     |
+| --------------------------- | --------------------------------------------- |
+| `./iptv`                    | CLI principal (Python puro, sem shell script) |
+| `./iptv-gui`                | GUI desktop Tk (Python puro)                  |
+| `./iptv-app`                | App desktop Electron/React em `app/`          |
+| `iptv-control-room.desktop` | Launcher para menu do sistema                 |
 
 ---
 
@@ -214,30 +214,30 @@ Leia nesta ordem para entender o projeto rapidamente:
 
 ### `src/iptv_pipeline.py`
 
-| Símbolo | Tipo | Descrição |
-|---------|------|-----------|
-| `SourceSpec` | dataclass | Declaração de fonte (name, url, group, notes, mode) |
-| `Entry` | dataclass | Entrada de playlist (source, url, title, attrs, extra) |
-| `ValidationCache` | class | Cache SQLite thread-safe com TTL configurável |
-| `HostRateLimiter` | class | Semáforo por hostname + delay mínimo entre requests |
-| `extract_auth(url)` | função | Extrai Basic Auth ou lê Bearer de env — retorna (url_limpa, header) |
-| `fetch_sources()` | função | Download paralelo com rate limiting |
-| `merge_playlists()` | função | Consolida raw em master |
-| `normalize_playlist()` | função | Aplica filtros e deduplicação |
-| `validate_playlist()` | função | Valida streams com cache + limiter |
-| `validate_stream()` | função | Testa um stream (ffmpeg → curl → fallback) |
-| `build_profiles()` | função | Gera perfis temáticos |
-| `render_dashboard()` | função | Gera HTML + JSON do dashboard |
-| `archive_outputs()` | função | Copia saídas para archive |
-| `daily_refresh()` | função | Pipeline completo |
+| Símbolo                | Tipo      | Descrição                                                           |
+| ---------------------- | --------- | ------------------------------------------------------------------- |
+| `SourceSpec`           | dataclass | Declaração de fonte (name, url, group, notes, mode)                 |
+| `Entry`                | dataclass | Entrada de playlist (source, url, title, attrs, extra)              |
+| `ValidationCache`      | class     | Cache SQLite thread-safe com TTL configurável                       |
+| `HostRateLimiter`      | class     | Semáforo por hostname + delay mínimo entre requests                 |
+| `extract_auth(url)`    | função    | Extrai Basic Auth ou lê Bearer de env — retorna (url_limpa, header) |
+| `fetch_sources()`      | função    | Download paralelo com rate limiting                                 |
+| `merge_playlists()`    | função    | Consolida raw em master                                             |
+| `normalize_playlist()` | função    | Aplica filtros e deduplicação                                       |
+| `validate_playlist()`  | função    | Valida streams com cache + limiter                                  |
+| `validate_stream()`    | função    | Testa um stream (ffmpeg → curl → fallback)                          |
+| `build_profiles()`     | função    | Gera perfis temáticos                                               |
+| `render_dashboard()`   | função    | Gera HTML + JSON do dashboard                                       |
+| `archive_outputs()`    | função    | Copia saídas para archive                                           |
+| `daily_refresh()`      | função    | Pipeline completo                                                   |
 
 ### `src/iptv_ops.py`
 
-| Símbolo | Tipo | Descrição |
-|---------|------|-----------|
-| `launch_player()` | função | Abre URL em mpv/vlc/ffplay |
-| `launch_kodi()` | função | Configura e abre o Kodi |
-| `run_full_validation()` | função | Validação completa com lock de PID e log |
-| `automation_cron_line()` | função | Formata linha de cron |
-| `automation_exec_start()` | função | Formata ExecStart para systemd |
-| `build_parser()` | função | Define todos os subcomandos do CLI |
+| Símbolo                   | Tipo   | Descrição                                |
+| ------------------------- | ------ | ---------------------------------------- |
+| `launch_player()`         | função | Abre URL em mpv/vlc/ffplay               |
+| `launch_kodi()`           | função | Configura e abre o Kodi                  |
+| `run_full_validation()`   | função | Validação completa com lock de PID e log |
+| `automation_cron_line()`  | função | Formata linha de cron                    |
+| `automation_exec_start()` | função | Formata ExecStart para systemd           |
+| `build_parser()`          | função | Define todos os subcomandos do CLI       |

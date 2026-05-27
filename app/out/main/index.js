@@ -1,14 +1,17 @@
-import { nativeTheme, protocol, app, BrowserWindow, ipcMain, shell, session, net } from "electron";
+import { nativeTheme, protocol, app, BrowserWindow, ipcMain, session, net, shell } from "electron";
 import { dirname, join } from "path";
 import { fileURLToPath } from "url";
 import { spawn, execFile } from "child_process";
 import { existsSync } from "fs";
+import { randomBytes } from "crypto";
 import __cjs_mod__ from "node:module";
 const __filename = import.meta.filename;
 const __dirname = import.meta.dirname;
 const require2 = __cjs_mod__.createRequire(import.meta.url);
 const __dirname$1 = dirname(fileURLToPath(import.meta.url));
 nativeTheme.themeSource = "dark";
+const CONTROL_TOKEN = randomBytes(32).toString("base64url");
+process.env.IPTV_CONTROL_TOKEN = CONTROL_TOKEN;
 protocol.registerSchemesAsPrivileged([
   {
     scheme: "iptv",
@@ -17,8 +20,7 @@ protocol.registerSchemesAsPrivileged([
       standard: true,
       stream: true,
       corsEnabled: true,
-      supportFetchAPI: true,
-      bypassCSP: true
+      supportFetchAPI: true
     }
   }
 ]);
@@ -35,6 +37,31 @@ const BACKEND_HOST = "127.0.0.1";
 const STREAM_PROBE_TIMEOUT_MS = 8e3;
 const ROOT = join(__dirname$1, "..", "..", "..");
 const SERVER_SCRIPT = join(ROOT, "src", "control_room_server.py");
+function safeHttpUrl(raw) {
+  try {
+    const parsed = new URL(raw);
+    if (!["http:", "https:"].includes(parsed.protocol)) return null;
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+function safePlaybackUrl(raw) {
+  try {
+    const parsed = new URL(raw);
+    if (!["http:", "https:", "rtmp:", "rtmps:", "rtsp:", "udp:"].includes(parsed.protocol)) {
+      return null;
+    }
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+function openExternalSafe(raw) {
+  const url = safeHttpUrl(raw);
+  if (!url) return Promise.reject(new Error("URL externa bloqueada"));
+  return shell.openExternal(url);
+}
 function getPreloadPath() {
   const mjsPreload = join(__dirname$1, "..", "preload", "index.mjs");
   if (existsSync(mjsPreload)) return mjsPreload;
@@ -83,7 +110,10 @@ function setupIptvProtocol() {
       const urlParam = parsed.searchParams.get("url");
       if (!urlParam)
         return new Response("Missing url parameter", { status: 400 });
-      targetUrl = urlParam;
+      const safeUrl = safeHttpUrl(urlParam);
+      if (!safeUrl)
+        return new Response("Unsupported upstream protocol", { status: 400 });
+      targetUrl = safeUrl;
     } catch {
       return new Response("Bad request", { status: 400 });
     }
@@ -145,7 +175,8 @@ function startPythonServer() {
       detached: false,
       env: {
         ...process.env,
-        PYTHONUNBUFFERED: "1"
+        PYTHONUNBUFFERED: "1",
+        IPTV_CONTROL_TOKEN: CONTROL_TOKEN
       }
     }
   );
@@ -248,14 +279,16 @@ function createWindow() {
       preload: getPreloadPath(),
       contextIsolation: true,
       nodeIntegration: false,
-      webSecurity: false
+      webSecurity: true
     },
     show: false,
     icon: existsSync(join(ROOT, "assets", "icon.png")) ? join(ROOT, "assets", "icon.png") : void 0
   });
   mainWindow.once("ready-to-show", () => mainWindow?.show());
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    shell.openExternal(url);
+    void openExternalSafe(url).catch((err) => {
+      console.warn("[main] blocked external URL:", err.message);
+    });
     return { action: "deny" };
   });
   if (process.env.ELECTRON_RENDERER_URL) {
@@ -278,6 +311,10 @@ app.on("window-all-closed", () => {
 });
 app.on("before-quit", () => stopPythonServer());
 ipcMain.handle("mpv:play", async (_event, url, title) => {
+  const playbackUrl = safePlaybackUrl(url);
+  if (!playbackUrl) {
+    return { ok: false, error: "protocolo de playback bloqueado" };
+  }
   const mpvPath = await findMpvPath();
   if (!mpvPath)
     return {
@@ -287,7 +324,7 @@ ipcMain.handle("mpv:play", async (_event, url, title) => {
   try {
     const child = spawn(
       mpvPath,
-      ["--title=" + title, "--force-media-title=" + title, url],
+      ["--title=" + title, "--force-media-title=" + title, playbackUrl],
       {
         detached: true,
         stdio: "ignore"
@@ -305,6 +342,11 @@ ipcMain.handle("mpv:check", async () => ({
 }));
 ipcMain.handle("stream:probe", async (_event, url) => probeStream(url));
 ipcMain.handle("shell:open", async (_event, url) => {
-  shell.openExternal(url);
-  return { ok: true };
+  try {
+    await openExternalSafe(url);
+    return { ok: true };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    return { ok: false, error: msg };
+  }
 });

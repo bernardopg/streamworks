@@ -44,7 +44,9 @@ CONTROL_ROOM_URL = "http://127.0.0.1:8472/"
 DASHBOARD_DIR = ROOT / "data" / "dashboard"
 DASHBOARD_SNAPSHOTS_DIR = DASHBOARD_DIR / "snapshots"
 DASHBOARD_COMPARE_DIR = DASHBOARD_DIR / "comparisons"
-CRON_WORKSPACE_PATTERN = re.compile(r"^(?P<schedule>(?:\S+\s+){4}\S+)\s+cd '.*?' && '.*?/iptv_ops\.py' (?P<command>[\w-]+) >> '.*?/logs/cron\.log' 2>&1$")
+CRON_WORKSPACE_PATTERN = re.compile(
+    r"^(?P<schedule>(?:\S+\s+){4}\S+)\s+cd '.*?' && '.*?/iptv_ops\.py' (?P<command>[\w-]+) >> '.*?/logs/cron\.log' 2>&1$"
+)
 
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
@@ -86,8 +88,6 @@ def as_text(value: object) -> str:
 
 def print_json(value: object) -> None:
     print(json.dumps(value, ensure_ascii=False, indent=2))
-
-
 
 
 def pipeline_cmd(*args: str) -> list[str]:
@@ -149,10 +149,14 @@ def launch_player(url: str, player: str = "mpv", title: str = "Canal") -> None:
     match player:
         case "mpv":
             binary = which("mpv")
-            args = [binary, "--fs", f'--force-media-title={title}', url] if binary else None
+            args = (
+                [binary, "--fs", f"--force-media-title={title}", url]
+                if binary
+                else None
+            )
         case "vlc":
             binary = which("vlc")
-            args = [binary, f'--meta-title={title}', url] if binary else None
+            args = [binary, f"--meta-title={title}", url] if binary else None
         case "ffplay":
             binary = which("ffplay")
             args = [binary, "-fs", "-window_title", title, url] if binary else None
@@ -211,14 +215,19 @@ def install_kodi_addon_from_build(addon_id: str, source_dir: Path) -> dict[str, 
     if not (source_dir / "addon.xml").exists():
         raise FileNotFoundError(f"addon.xml nao encontrado em {source_dir}")
     if not any(source_dir.glob(f"{addon_id}.so*")):
-        raise FileNotFoundError(f"biblioteca {addon_id}.so nao encontrada em {source_dir}")
+        raise FileNotFoundError(
+            f"biblioteca {addon_id}.so nao encontrada em {source_dir}"
+        )
 
     target_dir = Path.home() / ".kodi" / "addons" / addon_id
     target_dir.parent.mkdir(parents=True, exist_ok=True)
     backup = ""
     if target_dir.exists():
         KODI_ADDON_BACKUPS.mkdir(parents=True, exist_ok=True)
-        backup_path = KODI_ADDON_BACKUPS / f"{target_dir.name}.backup-{time.strftime('%Y%m%d-%H%M%S')}"
+        backup_path = (
+            KODI_ADDON_BACKUPS
+            / f"{target_dir.name}.backup-{time.strftime('%Y%m%d-%H%M%S')}"
+        )
         shutil.move(str(target_dir), str(backup_path))
         backup = str(backup_path)
     shutil.copytree(source_dir, target_dir)
@@ -254,14 +263,19 @@ def install_kodi_iptv_simple(
     if not (source_dir / "addon.xml").exists():
         raise FileNotFoundError(f"addon.xml nao encontrado em {source_dir}")
     if not any(source_dir.glob("pvr.iptvsimple.so*")):
-        raise FileNotFoundError(f"biblioteca pvr.iptvsimple.so nao encontrada em {source_dir}")
+        raise FileNotFoundError(
+            f"biblioteca pvr.iptvsimple.so nao encontrada em {source_dir}"
+        )
 
     target_dir = Path.home() / ".kodi" / "addons" / "pvr.iptvsimple"
     target_dir.parent.mkdir(parents=True, exist_ok=True)
     backup = ""
     if target_dir.exists():
         KODI_ADDON_BACKUPS.mkdir(parents=True, exist_ok=True)
-        backup_path = KODI_ADDON_BACKUPS / f"{target_dir.name}.backup-{time.strftime('%Y%m%d-%H%M%S')}"
+        backup_path = (
+            KODI_ADDON_BACKUPS
+            / f"{target_dir.name}.backup-{time.strftime('%Y%m%d-%H%M%S')}"
+        )
         shutil.move(str(target_dir), str(backup_path))
         backup = str(backup_path)
     shutil.copytree(source_dir, target_dir)
@@ -296,8 +310,7 @@ def setup_kodi_addon(list_path: Path | None = None, epg_url: str | None = None) 
     KODI_USERDATA.mkdir(parents=True, exist_ok=True)
 
     (KODI_ADDON_DATA / "settings.xml").write_text(
-        textwrap.dedent(
-            f"""\
+        textwrap.dedent(f"""\
             <settings>
               <setting id="m3uPathType" value="0" />
               <setting id="m3uPath" value="{playlist_attr}" />
@@ -311,9 +324,7 @@ def setup_kodi_addon(list_path: Path | None = None, epg_url: str | None = None) 
               <setting id="useProviderChannelNumbers" value="false" />
               <setting id="sepinateGroups" value="true" />
             </settings>
-            """
-        ).strip()
-        + "\n",
+            """).strip() + "\n",
         encoding="utf-8",
     )
 
@@ -347,8 +358,7 @@ def setup_kodi_addon(list_path: Path | None = None, epg_url: str | None = None) 
     tree.write(instance_settings, encoding="utf-8", xml_declaration=False)
 
     (KODI_USERDATA / "sources.xml").write_text(
-        textwrap.dedent(
-            f"""\
+        textwrap.dedent(f"""\
             <sources>
               <programs>
                 <default pathversion="1"></default>
@@ -361,16 +371,16 @@ def setup_kodi_addon(list_path: Path | None = None, epg_url: str | None = None) 
                 </source>
               </video>
             </sources>
-            """
-        ).strip()
-        + "\n",
+            """).strip() + "\n",
         encoding="utf-8",
     )
 
     return playlist
 
 
-def launch_kodi(list_path: Path | None = None, epg_url: str | None = None) -> dict[str, str]:
+def launch_kodi(
+    list_path: Path | None = None, epg_url: str | None = None
+) -> dict[str, str]:
     playlist = setup_kodi_addon(list_path, epg_url)
     kodi = which("kodi")
     if kodi:
@@ -407,7 +417,9 @@ def kodi_status() -> dict[str, object]:
     }
 
 
-def open_control_room(host: str = "127.0.0.1", port: int = 8472, open_browser: bool = True) -> dict[str, object]:
+def open_control_room(
+    host: str = "127.0.0.1", port: int = 8472, open_browser: bool = True
+) -> dict[str, object]:
     proc = subprocess.Popen(
         [PYTHON, str(CONTROL_ROOM), "--host", host, "--port", str(port)],
         stdout=subprocess.DEVNULL,
@@ -436,11 +448,14 @@ def write_systemd_user_unit(
 ) -> dict[str, str]:
     command = normalize_automation_command(command)
     calendar = calendar.strip() or "*-*-* 05,17:00:00"
-    systemd_user_dir = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "systemd" / "user"
+    systemd_user_dir = (
+        Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
+        / "systemd"
+        / "user"
+    )
     service_path = systemd_user_dir / "iptv-refresh.service"
     timer_path = systemd_user_dir / "iptv-refresh.timer"
-    service_text = textwrap.dedent(
-        f"""\
+    service_text = textwrap.dedent(f"""\
         [Unit]
         Description=IPTV automation workflow ({command})
 
@@ -448,10 +463,8 @@ def write_systemd_user_unit(
         Type=oneshot
         WorkingDirectory={ROOT}
         ExecStart={automation_exec_start(command)}
-        """
-    ).strip()
-    timer_text = textwrap.dedent(
-        f"""\
+        """).strip()
+    timer_text = textwrap.dedent(f"""\
         [Unit]
         Description=Run IPTV automation via systemd user timer
 
@@ -461,8 +474,7 @@ def write_systemd_user_unit(
 
         [Install]
         WantedBy=timers.target
-        """
-    ).strip()
+        """).strip()
 
     if dry_run:
         return {
@@ -542,16 +554,26 @@ def write_systemd_user_unit(
 
 
 def remove_systemd_user_unit() -> dict[str, str]:
-    systemd_user_dir = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "systemd" / "user"
+    systemd_user_dir = (
+        Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
+        / "systemd"
+        / "user"
+    )
     service_path = systemd_user_dir / "iptv-refresh.service"
     timer_path = systemd_user_dir / "iptv-refresh.timer"
     systemctl = which("systemctl")
     if systemctl:
-        subprocess.run([systemctl, "--user", "disable", "--now", timer_path.name], check=False)
+        subprocess.run(
+            [systemctl, "--user", "disable", "--now", timer_path.name], check=False
+        )
         subprocess.run([systemctl, "--user", "daemon-reload"], check=False)
     service_path.unlink(missing_ok=True)
     timer_path.unlink(missing_ok=True)
-    return {"service_path": str(service_path), "timer_path": str(timer_path), "status": "removed"}
+    return {
+        "service_path": str(service_path),
+        "timer_path": str(timer_path),
+        "status": "removed",
+    }
 
 
 def write_cron_entry(
@@ -572,8 +594,12 @@ def write_cron_entry(
         check=False,
     )
     existing = current.stdout if current.returncode == 0 else ""
-    existing_lines = [line for line in existing.splitlines() if str(SRC / "iptv_ops.py") not in line]
-    had_existing = existing != "\n".join(existing_lines) + ("\n" if existing_lines else "")
+    existing_lines = [
+        line for line in existing.splitlines() if str(SRC / "iptv_ops.py") not in line
+    ]
+    had_existing = existing != "\n".join(existing_lines) + (
+        "\n" if existing_lines else ""
+    )
 
     if dry_run:
         return {
@@ -589,10 +615,19 @@ def write_cron_entry(
 
     updated_lines = existing_lines + [cron_line]
     updated = "\n".join(updated_lines).strip() + "\n"
-    proc = subprocess.run([crontab, "-"], input=updated, text=True, capture_output=True, check=False)
+    proc = subprocess.run(
+        [crontab, "-"], input=updated, text=True, capture_output=True, check=False
+    )
     if proc.returncode != 0:
-        raise RuntimeError((proc.stderr or proc.stdout or "falha ao instalar cron").strip())
-    return {"status": "installed", "line": cron_line, "command": normalize_automation_command(command), "schedule": schedule.strip()}
+        raise RuntimeError(
+            (proc.stderr or proc.stdout or "falha ao instalar cron").strip()
+        )
+    return {
+        "status": "installed",
+        "line": cron_line,
+        "command": normalize_automation_command(command),
+        "schedule": schedule.strip(),
+    }
 
 
 def remove_cron_entry() -> dict[str, str]:
@@ -606,11 +641,17 @@ def remove_cron_entry() -> dict[str, str]:
         check=False,
     )
     existing = current.stdout if current.returncode == 0 else ""
-    filtered = [line for line in existing.splitlines() if str(SRC / "iptv_ops.py") not in line]
+    filtered = [
+        line for line in existing.splitlines() if str(SRC / "iptv_ops.py") not in line
+    ]
     updated = ("\n".join(filtered).strip() + "\n") if filtered else ""
-    proc = subprocess.run([crontab, "-"], input=updated, text=True, capture_output=True, check=False)
+    proc = subprocess.run(
+        [crontab, "-"], input=updated, text=True, capture_output=True, check=False
+    )
     if proc.returncode != 0:
-        raise RuntimeError((proc.stderr or proc.stdout or "falha ao remover cron").strip())
+        raise RuntimeError(
+            (proc.stderr or proc.stdout or "falha ao remover cron").strip()
+        )
     return {"status": "removed"}
 
 
@@ -620,10 +661,16 @@ def _extract_command_from_execstart(text: str) -> str:
 
 
 def get_systemd_user_status() -> dict[str, object]:
-    systemd_user_dir = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "systemd" / "user"
+    systemd_user_dir = (
+        Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
+        / "systemd"
+        / "user"
+    )
     service_path = systemd_user_dir / "iptv-refresh.service"
     timer_path = systemd_user_dir / "iptv-refresh.timer"
-    service_text = service_path.read_text(encoding="utf-8") if service_path.exists() else ""
+    service_text = (
+        service_path.read_text(encoding="utf-8") if service_path.exists() else ""
+    )
     timer_text = timer_path.read_text(encoding="utf-8") if timer_path.exists() else ""
     command = _extract_command_from_execstart(service_text) if service_text else ""
     calendar_match = re.search(r"^OnCalendar=(.+)$", timer_text, re.MULTILINE)
@@ -633,8 +680,18 @@ def get_systemd_user_status() -> dict[str, object]:
     active = False
     systemctl = which("systemctl")
     if systemctl and timer_path.exists():
-        enabled_proc = subprocess.run([systemctl, "--user", "is-enabled", timer_path.name], capture_output=True, text=True, check=False)
-        active_proc = subprocess.run([systemctl, "--user", "is-active", timer_path.name], capture_output=True, text=True, check=False)
+        enabled_proc = subprocess.run(
+            [systemctl, "--user", "is-enabled", timer_path.name],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        active_proc = subprocess.run(
+            [systemctl, "--user", "is-active", timer_path.name],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
         enabled = enabled_proc.returncode == 0
         active = active_proc.returncode == 0
 
@@ -652,8 +709,16 @@ def get_systemd_user_status() -> dict[str, object]:
 def get_cron_status() -> dict[str, object]:
     crontab = which("crontab")
     if not crontab:
-        return {"installed": False, "available": False, "schedule": "", "command": "", "line": ""}
-    current = subprocess.run([crontab, "-l"], capture_output=True, text=True, check=False)
+        return {
+            "installed": False,
+            "available": False,
+            "schedule": "",
+            "command": "",
+            "line": "",
+        }
+    current = subprocess.run(
+        [crontab, "-l"], capture_output=True, text=True, check=False
+    )
     existing = current.stdout if current.returncode == 0 else ""
     for line in existing.splitlines():
         if str(SRC / "iptv_ops.py") not in line:
@@ -663,10 +728,20 @@ def get_cron_status() -> dict[str, object]:
             "installed": True,
             "available": True,
             "schedule": match.group("schedule") if match else "",
-            "command": match.group("command") if match else _extract_command_from_execstart(line),
+            "command": (
+                match.group("command")
+                if match
+                else _extract_command_from_execstart(line)
+            ),
             "line": line.strip(),
         }
-    return {"installed": False, "available": True, "schedule": "", "command": "", "line": ""}
+    return {
+        "installed": False,
+        "available": True,
+        "schedule": "",
+        "command": "",
+        "line": "",
+    }
 
 
 def _dashboard_snapshot_slug(label: str) -> str:
@@ -697,7 +772,9 @@ def create_dashboard_snapshot(label: str = "") -> dict[str, object]:
         "source_dashboard": str(dashboard_path),
         "metrics": stats.get("metrics", {}),
     }
-    (snap_dir / "metadata.json").write_text(json.dumps(metadata, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    (snap_dir / "metadata.json").write_text(
+        json.dumps(metadata, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
     return {"snapshot_dir": str(snap_dir), "files": copied, "metadata": metadata}
 
 
@@ -705,15 +782,21 @@ def list_dashboard_snapshots() -> list[dict[str, object]]:
     if not DASHBOARD_SNAPSHOTS_DIR.exists():
         return []
     snapshots = []
-    for snap_dir in sorted([p for p in DASHBOARD_SNAPSHOTS_DIR.iterdir() if p.is_dir()], reverse=True):
+    for snap_dir in sorted(
+        [p for p in DASHBOARD_SNAPSHOTS_DIR.iterdir() if p.is_dir()], reverse=True
+    ):
         metadata_path = snap_dir / "metadata.json"
-        metadata = read_json_file(metadata_path, {"snapshot": snap_dir.name, "created_at": snap_dir.name})
+        metadata = read_json_file(
+            metadata_path, {"snapshot": snap_dir.name, "created_at": snap_dir.name}
+        )
         metadata["path"] = str(snap_dir)
         snapshots.append(metadata)
     return snapshots
 
 
-def compare_dashboard_snapshots(left: str | None = None, right: str | None = None) -> dict[str, object]:
+def compare_dashboard_snapshots(
+    left: str | None = None, right: str | None = None
+) -> dict[str, object]:
     snapshots = list_dashboard_snapshots()
     if len(snapshots) < 2 and (not left or not right):
         raise FileNotFoundError("São necessários ao menos dois snapshots para comparar")
@@ -754,7 +837,10 @@ def compare_dashboard_snapshots(left: str | None = None, right: str | None = Non
     )
 
     DASHBOARD_COMPARE_DIR.mkdir(parents=True, exist_ok=True)
-    compare_path = DASHBOARD_COMPARE_DIR / f"compare-{Path(left_dir).name}-vs-{Path(right_dir).name}.html"
+    compare_path = (
+        DASHBOARD_COMPARE_DIR
+        / f"compare-{Path(left_dir).name}-vs-{Path(right_dir).name}.html"
+    )
     metrics_rows = "".join(
         f"<tr><td>{html.escape(key)}</td><td>{left}</td><td>{right}</td><td>{delta}</td></tr>"
         for key, left, right, delta in rows
@@ -831,13 +917,17 @@ def run_full_validation(
     if preset:
         pr = VALIDATION_PRESETS[preset]
         workers, timeout = pr["workers"], pr["timeout"]
-        feedback(f"full-validation: preset={preset} workers={workers} timeout={timeout}s")
+        feedback(
+            f"full-validation: preset={preset} workers={workers} timeout={timeout}s"
+        )
     log_dir = ROOT / "logs"
     log_dir.mkdir(parents=True, exist_ok=True)
     run_id = time.strftime("%Y%m%d-%H%M%S")
     log_file = log_dir / f"full-validation-{run_id}.log"
     lock_dir = lock_dir or Path(
-        os.environ.get("IPTV_FULL_VALIDATION_LOCK_DIR", "/tmp/iptv-full-validation.lock")
+        os.environ.get(
+            "IPTV_FULL_VALIDATION_LOCK_DIR", "/tmp/iptv-full-validation.lock"
+        )
     )
 
     if not input_file.exists():
@@ -900,7 +990,10 @@ def run_full_validation(
 
     dashboard_ran = False
     try:
-        with log_file.open("w", encoding="utf-8") as handle, contextlib.ExitStack() as stack:
+        with (
+            log_file.open("w", encoding="utf-8") as handle,
+            contextlib.ExitStack() as stack,
+        ):
             stack.enter_context(contextlib.redirect_stdout(Tee((sys.stdout, handle))))
             stack.enter_context(contextlib.redirect_stderr(Tee((sys.stderr, handle))))
             print("== IPTV full validation ==")
@@ -939,7 +1032,9 @@ def run_full_validation(
 
             run_stage(
                 "validate",
-                lambda: validate_playlist(input_file, timeout, workers, 0, progress_every),
+                lambda: validate_playlist(
+                    input_file, timeout, workers, 0, progress_every
+                ),
             )
             run_stage("profiles", build_profiles)
             run_stage("dashboard", lambda: render_dashboard(build_stats()))
@@ -1031,10 +1126,12 @@ def _cmd_report_html(args: argparse.Namespace) -> dict[str, str]:
             f"validation.json nao encontrado para {date}: {validation_path}"
         )
     import json as _json
+
     report_data = _json.loads(validation_path.read_text(encoding="utf-8"))
     out = render_validation_report_html(report_data, report_dir)
     if getattr(args, "open", False):
         import webbrowser
+
         webbrowser.open(out.as_uri())
     return {"report_html": str(out), "date": date}
 
@@ -1054,7 +1151,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("title", nargs="?", default="Canal")
     p.set_defaults(func=lambda args: launch_player(args.url, args.player, args.title))
 
-    p = sub.add_parser("kodi-addon", help="configura o addon Kodi para a playlist atual")
+    p = sub.add_parser(
+        "kodi-addon", help="configura o addon Kodi para a playlist atual"
+    )
     p.add_argument("--list", dest="list_path", default=str(DEFAULT_KODI_LIST))
     p.add_argument("--epg", dest="epg_url", default="")
     p.set_defaults(
@@ -1063,7 +1162,10 @@ def build_parser() -> argparse.ArgumentParser:
         )
     )
 
-    p = sub.add_parser("kodi-install-addon", help="instala pvr.iptvsimple compilado no perfil local do Kodi")
+    p = sub.add_parser(
+        "kodi-install-addon",
+        help="instala pvr.iptvsimple compilado no perfil local do Kodi",
+    )
     p.add_argument(
         "--source",
         default="/home/bitter/git-clones/xbmc/addons-omega/pvr.iptvsimple",
@@ -1079,15 +1181,16 @@ def build_parser() -> argparse.ArgumentParser:
         )
     )
 
-    p = sub.add_parser("kodi-install-inputstreams", help="instala dependencias inputstream compiladas no perfil local do Kodi")
+    p = sub.add_parser(
+        "kodi-install-inputstreams",
+        help="instala dependencias inputstream compiladas no perfil local do Kodi",
+    )
     p.add_argument(
         "--source-root",
         default="/home/bitter/git-clones/xbmc/addons-omega",
         help="diretorio contendo inputstream.ffmpegdirect, inputstream.adaptive e inputstream.rtmp",
     )
-    p.set_defaults(
-        func=lambda args: install_kodi_inputstreams(Path(args.source_root))
-    )
+    p.set_defaults(func=lambda args: install_kodi_inputstreams(Path(args.source_root)))
 
     p = sub.add_parser("kodi-setup", help="configura o Kodi e tenta iniciá-lo")
     p.add_argument("--list", dest="list_path", default=str(DEFAULT_KODI_LIST))
@@ -1098,14 +1201,18 @@ def build_parser() -> argparse.ArgumentParser:
         )
     )
 
-    p = sub.add_parser("kodi-status", help="diagnostica instalacao/configuracao do Kodi IPTV Simple")
+    p = sub.add_parser(
+        "kodi-status", help="diagnostica instalacao/configuracao do Kodi IPTV Simple"
+    )
     p.set_defaults(func=lambda args: kodi_status())
 
     p = sub.add_parser("control-room", help="inicia o servidor local do control room")
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8472)
     p.add_argument("--no-open", action="store_true")
-    p.set_defaults(func=lambda args: open_control_room(args.host, args.port, not args.no_open))
+    p.set_defaults(
+        func=lambda args: open_control_room(args.host, args.port, not args.no_open)
+    )
 
     p = sub.add_parser("dashboard", help="gera o dashboard local")
     p.add_argument("--open", action="store_true")
@@ -1129,7 +1236,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--timeout", type=int, default=45)
     p.add_argument("--progress-every", type=int, default=25)
     p.add_argument("--limit", type=int, default=0)
-    p.set_defaults(func=lambda args: run_update(workers=args.workers, timeout=args.timeout, progress_every=args.progress_every, limit=args.limit))
+    p.set_defaults(
+        func=lambda args: run_update(
+            workers=args.workers,
+            timeout=args.timeout,
+            progress_every=args.progress_every,
+            limit=args.limit,
+        )
+    )
 
     p = sub.add_parser("fetch", help="baixa fontes diretas e descobertas")
     p.add_argument("--timeout", type=int, default=45)
@@ -1137,19 +1251,29 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--progress-every", type=int, default=25)
     p.add_argument("--limit", type=int, default=0)
     p.set_defaults(
-        func=lambda args: fetch_sources(args.timeout, args.workers, args.progress_every, args.limit)
+        func=lambda args: fetch_sources(
+            args.timeout, args.workers, args.progress_every, args.limit
+        )
     )
 
     p = sub.add_parser("merge", help="une as listas brutas em um master")
     p.add_argument("--input-dir", default="")
     p.set_defaults(
-        func=lambda args: merge_playlists(Path(args.input_dir).expanduser()) if args.input_dir else merge_playlists()
+        func=lambda args: (
+            merge_playlists(Path(args.input_dir).expanduser())
+            if args.input_dir
+            else merge_playlists()
+        )
     )
 
     p = sub.add_parser("normalize", help="filtra, deduplica e enriquece o master")
     p.add_argument("--input", default="")
     p.set_defaults(
-        func=lambda args: normalize_playlist(Path(args.input).expanduser()) if args.input else normalize_playlist()
+        func=lambda args: (
+            normalize_playlist(Path(args.input).expanduser())
+            if args.input
+            else normalize_playlist()
+        )
     )
 
     p = sub.add_parser("validate", help="valida streams e gera a playlist funcional")
@@ -1158,11 +1282,16 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--workers", type=int, default=32)
     p.add_argument("--limit", type=int, default=0)
     p.add_argument("--progress-every", type=int, default=50)
-    p.add_argument("--no-cache", action="store_true", help="ignora e descarta o cache de validacao")
     p.add_argument(
-        "--preset", choices=list(VALIDATION_PRESETS), default=None,
+        "--no-cache", action="store_true", help="ignora e descarta o cache de validacao"
+    )
+    p.add_argument(
+        "--preset",
+        choices=list(VALIDATION_PRESETS),
+        default=None,
         help=preset_help,
     )
+
     def _run_validate_ops(args: "argparse.Namespace") -> object:
         workers, timeout = args.workers, args.timeout
         if args.preset:
@@ -1171,16 +1300,24 @@ def build_parser() -> argparse.ArgumentParser:
             feedback(f"preset={args.preset} workers={workers} timeout={timeout}s")
         return validate_playlist(
             Path(args.input).expanduser() if args.input else None,
-            timeout, workers, args.limit, args.progress_every,
+            timeout,
+            workers,
+            args.limit,
+            args.progress_every,
             use_cache=not args.no_cache,
         )
+
     p.set_defaults(func=_run_validate_ops)
 
     p = sub.add_parser("cache-stats", help="mostra estatísticas do cache de validacao")
     p.set_defaults(func=lambda args: print_json(ValidationCache().stats()))
 
-    p = sub.add_parser("cache-purge", help="remove entradas expiradas do cache de validacao")
-    p.set_defaults(func=lambda args: print_json({"removed": ValidationCache().purge_expired()}))
+    p = sub.add_parser(
+        "cache-purge", help="remove entradas expiradas do cache de validacao"
+    )
+    p.set_defaults(
+        func=lambda args: print_json({"removed": ValidationCache().purge_expired()})
+    )
 
     p = sub.add_parser("profiles", help="gera playlists personalizadas")
     p.set_defaults(func=lambda args: build_profiles())
@@ -1191,10 +1328,14 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("archive", help="arquiva a saída atual")
     p.set_defaults(func=lambda args: archive_outputs())
 
-    p = sub.add_parser("full-validation", help="executa validacao completa com log e lock")
+    p = sub.add_parser(
+        "full-validation", help="executa validacao completa com log e lock"
+    )
     p.add_argument("--workers", type=int, default=16)
     p.add_argument("--timeout", type=int, default=15)
-    p.add_argument("--input", default=str(ROOT / "playlists" / "current" / "normalized.m3u"))
+    p.add_argument(
+        "--input", default=str(ROOT / "playlists" / "current" / "normalized.m3u")
+    )
     p.add_argument("--progress-every", type=int, default=50)
     p.add_argument(
         "--lock-dir",
@@ -1202,7 +1343,9 @@ def build_parser() -> argparse.ArgumentParser:
         help="diretorio do lock de execucao (padrao: /tmp/iptv-full-validation.lock)",
     )
     p.add_argument(
-        "--preset", choices=list(VALIDATION_PRESETS), default=None,
+        "--preset",
+        choices=list(VALIDATION_PRESETS),
+        default=None,
         help=preset_help,
     )
     p.add_argument(
@@ -1218,6 +1361,7 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_false",
         help="pula merge + normalize e usa diretamente o --input",
     )
+
     def _run_full_validation_cmd(args: "argparse.Namespace") -> object:
         return run_full_validation(
             workers=args.workers,
@@ -1228,15 +1372,22 @@ def build_parser() -> argparse.ArgumentParser:
             lock_dir=Path(args.lock_dir).expanduser() if args.lock_dir else None,
             pre_normalize=args.pre_normalize,
         )
+
     p.set_defaults(func=_run_full_validation_cmd)
 
     p = sub.add_parser("install-systemd-user", help="instala service/timer de usuario")
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--calendar", default="*-*-* 05,17:00:00")
     p.add_argument("--command", default="daily")
-    p.set_defaults(func=lambda args: write_systemd_user_unit(args.dry_run, calendar=args.calendar, command=args.command))
+    p.set_defaults(
+        func=lambda args: write_systemd_user_unit(
+            args.dry_run, calendar=args.calendar, command=args.command
+        )
+    )
 
-    p = sub.add_parser("status-systemd-user", help="mostra o status do timer systemd do workspace")
+    p = sub.add_parser(
+        "status-systemd-user", help="mostra o status do timer systemd do workspace"
+    )
     p.set_defaults(func=lambda args: get_systemd_user_status())
 
     p = sub.add_parser("remove-systemd-user", help="remove service/timer de usuario")
@@ -1247,25 +1398,45 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--command", default="daily")
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--replace-existing", action="store_true")
-    p.set_defaults(func=lambda args: write_cron_entry(args.schedule, command=args.command, dry_run=args.dry_run, replace_existing=args.replace_existing))
+    p.set_defaults(
+        func=lambda args: write_cron_entry(
+            args.schedule,
+            command=args.command,
+            dry_run=args.dry_run,
+            replace_existing=args.replace_existing,
+        )
+    )
 
-    p = sub.add_parser("status-cron", help="mostra o status da entrada cron do workspace")
+    p = sub.add_parser(
+        "status-cron", help="mostra o status da entrada cron do workspace"
+    )
     p.set_defaults(func=lambda args: get_cron_status())
 
     p = sub.add_parser("remove-cron", help="remove entradas cron do workspace IPTV")
     p.set_defaults(func=lambda args: remove_cron_entry())
 
-    p = sub.add_parser("dashboard-snapshot", help="captura um snapshot interno do dashboard")
+    p = sub.add_parser(
+        "dashboard-snapshot", help="captura um snapshot interno do dashboard"
+    )
     p.add_argument("--label", default="")
     p.set_defaults(func=lambda args: create_dashboard_snapshot(args.label))
 
-    p = sub.add_parser("dashboard-snapshots", help="lista snapshots internos do dashboard")
+    p = sub.add_parser(
+        "dashboard-snapshots", help="lista snapshots internos do dashboard"
+    )
     p.set_defaults(func=lambda args: list_dashboard_snapshots())
 
-    p = sub.add_parser("dashboard-compare", help="gera um comparador visual entre snapshots do dashboard")
+    p = sub.add_parser(
+        "dashboard-compare",
+        help="gera um comparador visual entre snapshots do dashboard",
+    )
     p.add_argument("--left", default="")
     p.add_argument("--right", default="")
-    p.set_defaults(func=lambda args: compare_dashboard_snapshots(args.left or None, args.right or None))
+    p.set_defaults(
+        func=lambda args: compare_dashboard_snapshots(
+            args.left or None, args.right or None
+        )
+    )
 
     return parser
 

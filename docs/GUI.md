@@ -32,26 +32,26 @@ A sidebar é rolável — todos os cards ficam acessíveis mesmo em janelas meno
 
 ## Ações disponíveis na sidebar
 
-| Card / Botão | Equivalente CLI |
-|-------------|-----------------|
-| `Atualizar listas` | `./iptv update` |
-| `Validar streams` | `./iptv validate` |
-| `Validação completa` | `./iptv full-validation` |
-| `Rotina diária` | `./iptv daily` |
-| `Regerar dashboard` | `./iptv dashboard` |
-| `Stats (JSON)` | `./iptv stats` |
-| `Iniciar web control room` | `./iptv control-room` |
-| `Abrir Kodi` | `./iptv kodi-setup` |
-| `Configurações` | — |
+| Card / Botão               | Equivalente CLI          |
+| -------------------------- | ------------------------ |
+| `Atualizar listas`         | `./iptv update`          |
+| `Validar streams`          | `./iptv validate`        |
+| `Validação completa`       | `./iptv full-validation` |
+| `Rotina diária`            | `./iptv daily`           |
+| `Regerar dashboard`        | `./iptv dashboard`       |
+| `Stats (JSON)`             | `./iptv stats`           |
+| `Iniciar web control room` | `./iptv control-room`    |
+| `Abrir Kodi`               | `./iptv kodi-setup`      |
+| `Configurações`            | —                        |
 
 ---
 
 ## Atalhos de teclado
 
-| Atalho | Ação |
-|--------|------|
-| `F5` | Atualizar listas |
-| `F6` | Validar streams |
+| Atalho   | Ação                          |
+| -------- | ----------------------------- |
+| `F5`     | Atualizar listas              |
+| `F6`     | Validar streams               |
 | `Ctrl+,` | Abrir janela de configurações |
 
 ---
@@ -64,25 +64,25 @@ Abra com `Ctrl+,` ou pelo card `Configurações` na sidebar.
 
 Edita os parâmetros de execução de cada comando:
 
-| Seção | Parâmetros |
-|-------|-----------|
-| Atualizar listas | workers, timeout, progress_every, limit |
-| Validar streams | workers, timeout, progress_every, limit |
+| Seção              | Parâmetros                              |
+| ------------------ | --------------------------------------- |
+| Atualizar listas   | workers, timeout, progress_every, limit |
+| Validar streams    | workers, timeout, progress_every, limit |
 | Validação completa | workers, timeout, progress_every, input |
-| Control room | host, porta |
+| Control room       | host, porta                             |
 
 #### Presets de performance
 
 Calibrados automaticamente para o hardware detectado (CPUs + RAM):
 
-| Preset | Perfil de uso |
-|--------|--------------|
-| `Econômico` | Máquina fraca ou pouca banda — baixa concorrência, timeouts curtos |
-| `Rápido` | Uso cotidiano com recursos limitados |
-| `Balanceado` | Padrão recomendado para uso geral |
-| `Agressivo` | Hardware bom — alta concorrência, timeouts maiores |
-| `Laboratório` | Máxima agressividade para testes controlados |
-| `Overnight` | Runs longos sem pressa — conservador, sem limite de entradas |
+| Preset        | Perfil de uso                                                      |
+| ------------- | ------------------------------------------------------------------ |
+| `Econômico`   | Máquina fraca ou pouca banda — baixa concorrência, timeouts curtos |
+| `Rápido`      | Uso cotidiano com recursos limitados                               |
+| `Balanceado`  | Padrão recomendado para uso geral                                  |
+| `Agressivo`   | Hardware bom — alta concorrência, timeouts maiores                 |
+| `Laboratório` | Máxima agressividade para testes controlados                       |
+| `Overnight`   | Runs longos sem pressa — conservador, sem limite de entradas       |
 
 Selecione o preset e clique em `Aplicar preset` para sobrescrever os parâmetros atuais.
 
@@ -95,22 +95,22 @@ Selecione o preset e clique em `Aplicar preset` para sobrescrever os parâmetros
 
 Configura e monitora agendamento sem precisar de terminal.
 
-| Elemento | Descrição |
-|----------|-----------|
-| Tipo de automação | systemd timer ou crontab |
-| Comando | `daily`, `update`, `validate`, etc. |
-| Agendamento | Expressão systemd calendar ou cron |
-| Preview | Mostra o conteúdo exato que será gravado |
-| Status real | Verifica se a automação já está instalada e ativa |
-| Instalar / Remover | Botões de ação com confirmação |
+| Elemento           | Descrição                                         |
+| ------------------ | ------------------------------------------------- |
+| Tipo de automação  | systemd timer ou crontab                          |
+| Comando            | `daily`, `update`, `validate`, etc.               |
+| Agendamento        | Expressão systemd calendar ou cron                |
+| Preview            | Mostra o conteúdo exato que será gravado          |
+| Status real        | Verifica se a automação já está instalada e ativa |
+| Instalar / Remover | Botões de ação com confirmação                    |
 
 ### Aba Snapshots
 
-| Ação | Descrição |
-|------|-----------|
-| `Capturar snapshot` | Salva o estado atual de `data/dashboard/` |
-| Lista de snapshots | Mostra todos os snapshots gravados com timestamp e label |
-| `Comparar` | Abre um comparador visual HTML entre os 2 snapshots mais recentes |
+| Ação                | Descrição                                                         |
+| ------------------- | ----------------------------------------------------------------- |
+| `Capturar snapshot` | Salva o estado atual de `data/dashboard/`                         |
+| Lista de snapshots  | Mostra todos os snapshots gravados com timestamp e label          |
+| `Comparar`          | Abre um comparador visual HTML entre os 2 snapshots mais recentes |
 
 Snapshots ficam em `data/dashboard/snapshots/`.
 Comparadores em `data/dashboard/comparisons/`.
@@ -119,14 +119,14 @@ Comparadores em `data/dashboard/comparisons/`.
 
 Edite diretamente pela GUI:
 
-| Aba | Arquivo |
-|-----|---------|
-| Fontes | `config/sources.txt` |
-| Seeds | `config/discovery_seeds.txt` |
+| Aba       | Arquivo                       |
+| --------- | ----------------------------- |
+| Fontes    | `config/sources.txt`          |
+| Seeds     | `config/discovery_seeds.txt`  |
 | Allowlist | `config/source_allowlist.txt` |
-| Filtros | `config/filters.txt` |
-| EPGs | `config/epgs.txt` |
-| Perfis | `config/profiles.json` |
+| Filtros   | `config/filters.txt`          |
+| EPGs      | `config/epgs.txt`             |
+| Perfis    | `config/profiles.json`        |
 
 Se o arquivo for JSON (`profiles.json`), a GUI valida antes de gravar.
 
@@ -136,12 +136,12 @@ Se o arquivo for JSON (`profiles.json`), a GUI valida antes de gravar.
 
 O painel superior direito exibe em tempo real:
 
-| Métrica | Fonte |
-|---------|-------|
-| Fontes | `latest.json → metrics.sources_total` |
-| Entradas master | `latest.json → metrics.merged_entries` |
-| Validados | `latest.json → metrics.validated_entries` |
-| Perfis | `latest.json → metrics.profiles_total` |
+| Métrica         | Fonte                                     |
+| --------------- | ----------------------------------------- |
+| Fontes          | `latest.json → metrics.sources_total`     |
+| Entradas master | `latest.json → metrics.merged_entries`    |
+| Validados       | `latest.json → metrics.validated_entries` |
+| Perfis          | `latest.json → metrics.profiles_total`    |
 
 Atualizado automaticamente após cada operação que chama `./iptv dashboard`.
 
@@ -171,10 +171,10 @@ O botão `Start control room` sobe um servidor HTTP em `http://127.0.0.1:8472/`.
 
 O botão `Play URL` abre uma caixa de diálogo para digitar uma URL e escolher o player:
 
-| Player | Notas |
-|--------|-------|
-| `mpv` | Recomendado — inicia em fullscreen |
-| `vlc` | Alternativa |
+| Player   | Notas                               |
+| -------- | ----------------------------------- |
+| `mpv`    | Recomendado — inicia em fullscreen  |
+| `vlc`    | Alternativa                         |
 | `ffplay` | Debug — mostra informações técnicas |
 
 ---

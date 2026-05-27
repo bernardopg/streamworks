@@ -60,6 +60,20 @@ export interface KodiStatusResponse {
   kodi: KodiStatus;
 }
 
+export interface ValidationPreset {
+  id: string;
+  label: string;
+  workers: number;
+  timeout: number;
+  hint: string;
+}
+
+export interface PresetsResponse {
+  ok: boolean;
+  default: string;
+  presets: ValidationPreset[];
+}
+
 export interface StreamProbeResult {
   ok: boolean;
   status?: number;
@@ -82,8 +96,9 @@ declare global {
         title: string,
       ) => Promise<{ ok: boolean; error?: string }>;
       mpvCheck: () => Promise<{ available: boolean }>;
-      shellOpen: (url: string) => Promise<{ ok: boolean }>;
+      shellOpen: (url: string) => Promise<{ ok: boolean; error?: string }>;
       streamProbe: (url: string) => Promise<StreamProbeResult>;
+      controlToken: string;
       platform: string;
     };
   }

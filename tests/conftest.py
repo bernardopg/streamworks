@@ -1,4 +1,5 @@
 """Fixtures compartilhadas pelos testes do pipeline IPTV."""
+
 from __future__ import annotations
 
 import sys
@@ -52,7 +53,14 @@ def project_env(tmp_path, monkeypatch):
     reports_dir = data_dir / "reports"
     dashboard_dir = data_dir / "dashboard"
 
-    for d in (raw_dir, merged_dir, normalized_dir, validated_dir, reports_dir, dashboard_dir):
+    for d in (
+        raw_dir,
+        merged_dir,
+        normalized_dir,
+        validated_dir,
+        reports_dir,
+        dashboard_dir,
+    ):
         d.mkdir(parents=True)
 
     cache_path = data_dir / "validation_cache.db"

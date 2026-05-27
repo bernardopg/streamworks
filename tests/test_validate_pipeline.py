@@ -1,4 +1,5 @@
 """P1-TEST-002: Testes para validate_playlist() com validate_stream mockado."""
+
 from __future__ import annotations
 
 import json
@@ -13,7 +14,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from conftest import make_m3u
 import iptv_pipeline
 from iptv_pipeline import validate_playlist, ValidationCache
-
 
 # ─────────────────────────────────── helpers ─────────────────────────────────
 
@@ -50,7 +50,9 @@ class TestValidatePlaylistBasic:
         _write_input(current, GOOD_URLS)
 
         with patch.object(iptv_pipeline, "validate_stream", side_effect=_mock_validate):
-            report = validate_playlist(current / "normalized.m3u", timeout=5, workers=2, use_cache=False)
+            report = validate_playlist(
+                current / "normalized.m3u", timeout=5, workers=2, use_cache=False
+            )
 
         assert report["valid"] == len(GOOD_URLS)
         assert report["invalid"] == 0
@@ -61,7 +63,9 @@ class TestValidatePlaylistBasic:
         _write_input(current, GOOD_URLS + BAD_URLS)
 
         with patch.object(iptv_pipeline, "validate_stream", side_effect=_mock_validate):
-            report = validate_playlist(current / "normalized.m3u", timeout=5, workers=2, use_cache=False)
+            report = validate_playlist(
+                current / "normalized.m3u", timeout=5, workers=2, use_cache=False
+            )
 
         assert report["valid"] == len(GOOD_URLS)
         assert report["invalid"] == len(BAD_URLS)
@@ -71,7 +75,9 @@ class TestValidatePlaylistBasic:
         _write_input(current, BAD_URLS)
 
         with patch.object(iptv_pipeline, "validate_stream", side_effect=_mock_validate):
-            report = validate_playlist(current / "normalized.m3u", timeout=5, workers=2, use_cache=False)
+            report = validate_playlist(
+                current / "normalized.m3u", timeout=5, workers=2, use_cache=False
+            )
 
         assert report["valid"] == 0
         assert report["invalid"] == len(BAD_URLS)
@@ -93,10 +99,35 @@ class TestValidatePlaylistBasic:
         _write_input(current, urls)
 
         with patch.object(iptv_pipeline, "validate_stream", side_effect=_mock_validate):
-            report = validate_playlist(current / "normalized.m3u", timeout=5, workers=2,
-                                       limit=4, use_cache=False)
+            report = validate_playlist(
+                current / "normalized.m3u",
+                timeout=5,
+                workers=2,
+                limit=4,
+                use_cache=False,
+            )
 
         assert report["total_checked"] == 4
+
+    def test_active_validation_reports_bounded_inflight(self, project_env):
+        current = project_env["current"]
+        urls = [f"http://stream.example.com/ch{i}.m3u8" for i in range(10)]
+        _write_input(current, urls)
+
+        with (
+            patch.object(iptv_pipeline, "DEFAULT_VALIDATION_INFLIGHT_FACTOR", 1),
+            patch.object(iptv_pipeline, "validate_stream", side_effect=_mock_validate),
+        ):
+            report = validate_playlist(
+                current / "normalized.m3u",
+                timeout=5,
+                workers=2,
+                use_cache=False,
+            )
+
+        assert report["total_checked"] == 10
+        assert report["max_inflight"] == 2
+        assert report["validation_inflight_factor"] == 1
 
 
 # ─────────────────────────────── outputs gerados ─────────────────────────────
@@ -108,7 +139,9 @@ class TestValidateOutputFiles:
         _write_input(current, GOOD_URLS + BAD_URLS)
 
         with patch.object(iptv_pipeline, "validate_stream", side_effect=_mock_validate):
-            validate_playlist(current / "normalized.m3u", timeout=5, workers=2, use_cache=False)
+            validate_playlist(
+                current / "normalized.m3u", timeout=5, workers=2, use_cache=False
+            )
 
         functional = current / "functional.m3u"
         assert functional.exists(), "functional.m3u deve ser criado"
@@ -125,7 +158,9 @@ class TestValidateOutputFiles:
         _write_input(current, GOOD_URLS)
 
         with patch.object(iptv_pipeline, "validate_stream", side_effect=_mock_validate):
-            report = validate_playlist(current / "normalized.m3u", timeout=5, workers=2, use_cache=False)
+            report = validate_playlist(
+                current / "normalized.m3u", timeout=5, workers=2, use_cache=False
+            )
 
         today = iptv_pipeline.today_str()
         report_path = project_env["reports"] / today / "validation.json"
@@ -139,7 +174,9 @@ class TestValidateOutputFiles:
         _write_input(current, GOOD_URLS + BAD_URLS)
 
         with patch.object(iptv_pipeline, "validate_stream", side_effect=_mock_validate):
-            validate_playlist(current / "normalized.m3u", timeout=5, workers=2, use_cache=False)
+            validate_playlist(
+                current / "normalized.m3u", timeout=5, workers=2, use_cache=False
+            )
 
         today = iptv_pipeline.today_str()
         csv_path = project_env["reports"] / today / "ranking.csv"
@@ -153,19 +190,25 @@ class TestValidateOutputFiles:
         _write_input(current, GOOD_URLS + BAD_URLS)
 
         with patch.object(iptv_pipeline, "validate_stream", side_effect=_mock_validate):
-            report = validate_playlist(current / "normalized.m3u", timeout=5, workers=2, use_cache=False)
+            report = validate_playlist(
+                current / "normalized.m3u", timeout=5, workers=2, use_cache=False
+            )
 
         assert "source_ranking" in report
         assert len(report["source_ranking"]) > 0
         row = report["source_ranking"][0]
-        assert all(k in row for k in ("source", "total", "valid", "invalid", "success_rate"))
+        assert all(
+            k in row for k in ("source", "total", "valid", "invalid", "success_rate")
+        )
 
     def test_top_failures_in_report(self, project_env):
         current = project_env["current"]
         _write_input(current, GOOD_URLS + BAD_URLS)
 
         with patch.object(iptv_pipeline, "validate_stream", side_effect=_mock_validate):
-            report = validate_playlist(current / "normalized.m3u", timeout=5, workers=2, use_cache=False)
+            report = validate_playlist(
+                current / "normalized.m3u", timeout=5, workers=2, use_cache=False
+            )
 
         assert "top_failures" in report
         # Deve ter pelo menos uma razão de falha (http=404)
@@ -191,12 +234,17 @@ class TestValidateCache:
         for url in GOOD_URLS:
             cache.set(url, True, "pre-cached")
 
-        with patch.object(iptv_pipeline, "validate_stream", side_effect=counting_validate):
+        with patch.object(
+            iptv_pipeline, "validate_stream", side_effect=counting_validate
+        ):
             with patch.object(iptv_pipeline, "ValidationCache", return_value=cache):
-                report = validate_playlist(current / "normalized.m3u", timeout=5, workers=2,
-                                           use_cache=True)
+                report = validate_playlist(
+                    current / "normalized.m3u", timeout=5, workers=2, use_cache=True
+                )
 
-        assert call_count == 0, "validate_stream não deve ser chamado para URLs em cache"
+        assert (
+            call_count == 0
+        ), "validate_stream não deve ser chamado para URLs em cache"
         assert report["cache_hits"] == len(GOOD_URLS)
         assert report["valid"] == len(GOOD_URLS)
 
@@ -210,8 +258,12 @@ class TestValidateCache:
             call_count += 1
             return True, "http=200"
 
-        with patch.object(iptv_pipeline, "validate_stream", side_effect=counting_validate):
-            validate_playlist(current / "normalized.m3u", timeout=5, workers=2, use_cache=False)
+        with patch.object(
+            iptv_pipeline, "validate_stream", side_effect=counting_validate
+        ):
+            validate_playlist(
+                current / "normalized.m3u", timeout=5, workers=2, use_cache=False
+            )
 
         assert call_count == len(GOOD_URLS)
 
@@ -220,15 +272,21 @@ class TestValidateCache:
         _write_input(current, GOOD_URLS + BAD_URLS)
 
         with patch.object(iptv_pipeline, "validate_stream", side_effect=_mock_validate):
-            validate_playlist(current / "normalized.m3u", timeout=5, workers=2, use_cache=True)
+            validate_playlist(
+                current / "normalized.m3u", timeout=5, workers=2, use_cache=True
+            )
 
         cache = ValidationCache(path=project_env["cache"])
         for url in GOOD_URLS:
             result = cache.get(url)
-            assert result is not None and result[0] is True, f"{url} deve estar em cache como válido"
+            assert (
+                result is not None and result[0] is True
+            ), f"{url} deve estar em cache como válido"
         for url in BAD_URLS:
             result = cache.get(url)
-            assert result is not None and result[0] is False, f"{url} deve estar em cache como inválido"
+            assert (
+                result is not None and result[0] is False
+            ), f"{url} deve estar em cache como inválido"
 
     def test_cache_miss_tested(self, project_env):
         current = project_env["current"]
@@ -240,8 +298,12 @@ class TestValidateCache:
             tested.append(url)
             return True, "http=200"
 
-        with patch.object(iptv_pipeline, "validate_stream", side_effect=recording_validate):
-            validate_playlist(current / "normalized.m3u", timeout=5, workers=2, use_cache=True)
+        with patch.object(
+            iptv_pipeline, "validate_stream", side_effect=recording_validate
+        ):
+            validate_playlist(
+                current / "normalized.m3u", timeout=5, workers=2, use_cache=True
+            )
 
         assert sorted(tested) == sorted(urls)
 
@@ -257,8 +319,12 @@ class TestValidateRobustness:
         def exploding_validate(url, timeout, user_agent, *, auth=None, limiter=None):
             raise ConnectionResetError("connection reset")
 
-        with patch.object(iptv_pipeline, "validate_stream", side_effect=exploding_validate):
-            report = validate_playlist(current / "normalized.m3u", timeout=5, workers=1, use_cache=False)
+        with patch.object(
+            iptv_pipeline, "validate_stream", side_effect=exploding_validate
+        ):
+            report = validate_playlist(
+                current / "normalized.m3u", timeout=5, workers=1, use_cache=False
+            )
 
         assert report["invalid"] == 2
         assert report["valid"] == 0
@@ -301,7 +367,9 @@ class TestValidateSpeedFeatures:
             patch.object(iptv_pipeline, "DEFAULT_HOST_PREFILTER_SAMPLE", 3),
             patch.object(iptv_pipeline, "DEFAULT_HOST_PREFILTER_MIN_SUCCESS_PCT", 1.0),
             patch.object(iptv_pipeline, "DEFAULT_HOST_PREFILTER_TIMEOUT", 2),
-            patch.object(iptv_pipeline, "validate_stream", side_effect=selective_validate),
+            patch.object(
+                iptv_pipeline, "validate_stream", side_effect=selective_validate
+            ),
         ):
             report = validate_playlist(
                 current / "normalized.m3u",

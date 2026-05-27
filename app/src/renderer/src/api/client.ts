@@ -3,12 +3,20 @@ import type {
   CategoriesResponse,
   ChannelsResponse,
   KodiStatusResponse,
+  PresetsResponse,
 } from '@/types'
 
 const PYTHON_API = 'http://127.0.0.1:8472'
 
+function controlHeaders(): HeadersInit {
+  const token = window.electron?.controlToken
+  return token ? { 'X-IPTV-Control-Token': token } : {}
+}
+
 async function get<T>(path: string): Promise<T> {
-  const res = await fetch(`${PYTHON_API}${path}`)
+  const res = await fetch(`${PYTHON_API}${path}`, {
+    headers: controlHeaders(),
+  })
   if (!res.ok) throw new Error(`HTTP ${res.status}`)
   return res.json()
 }
@@ -16,7 +24,7 @@ async function get<T>(path: string): Promise<T> {
 async function post<T>(path: string, payload?: unknown): Promise<T> {
   const res = await fetch(`${PYTHON_API}${path}`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...controlHeaders() },
     body: payload == null ? undefined : JSON.stringify(payload),
   })
   if (!res.ok) throw new Error(`HTTP ${res.status}`)
@@ -48,6 +56,10 @@ export async function fetchBackendState(): Promise<BackendStateResponse> {
 
 export async function fetchKodiStatus(): Promise<KodiStatusResponse> {
   return get('/api/kodi/status')
+}
+
+export async function fetchValidationPresets(): Promise<PresetsResponse> {
+  return get('/api/presets')
 }
 
 export async function apiPlay(url: string, title: string): Promise<void> {
