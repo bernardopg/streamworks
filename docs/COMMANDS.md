@@ -349,6 +349,19 @@ Abre uma URL diretamente em um player externo.
 | `./iptv kodi-install-inputstreams` | Instalar inputstream.\* compilados                |
 | `./iptv kodi-setup`                | Configurar e abrir o Kodi                         |
 
+Opções de playlist:
+
+```bash
+# modo local, arquivo no filesystem da máquina
+./iptv kodi-addon --list playlists/current/functional.m3u
+
+# modo remoto explícito para NAS/servidor HTTP/SMB/NFS/UPnP
+./iptv kodi-addon --url smb://nas.local/media/iptv/functional.m3u
+
+# modo remoto via Control Room HTTP; útil para Kodi em outra máquina da rede
+./iptv kodi-setup --remote --control-room-url http://192.168.1.10:8472/
+```
+
 Ver [KODI.md](KODI.md) para detalhes de compilação e recuperação.
 
 ---

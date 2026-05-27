@@ -202,11 +202,12 @@ Roadmap estruturado por prioridade (P0 → P4) e dificuldade. Os itens são orga
 
 - **Fix:** Adicionados dois perfis em `config/profiles.json`: `kodi-ready` (máx 500 canais brasileiros validados, ideal para Kodi) e `brasil-abertos` (TV aberta: Globo, SBT, Record, Band, máx 300).
 
-#### [P2-FEAT-009] Suporte a Kodi via UPNP/DLNA (além de local filesystem)
+#### ~~[P2-FEAT-009] Suporte a Kodi via UPNP/DLNA (além de local filesystem)~~ ✅ IMPLEMENTADO (2026-05-27)
 
 - **Descrição:** Playlist pode ficar em NAS/servidor remoto ao invés de só local.
 - **Dificuldade:** Difícil
 - **Requisitos:** UPNP/DLNA client, SMB/NFS mounting
+- **Fix:** `kodi-addon`, `kodi-setup` e `kodi-install-addon` aceitam `--url` para playlists remotas `http/https/smb/nfs/upnp` e `--remote --control-room-url` para apontar o Kodi à playlist pública servida pelo Control Room. `setup_kodi_addon()` grava `m3uPathType=1`/`m3uUrl` em modo remoto e mantém `m3uPathType=0` para arquivo local. `sources.xml` recebe a raiz remota para NAS/UPnP. Documentação atualizada em `docs/KODI.md` e `docs/COMMANDS.md`; testes cobrem local, SMB remoto, Control Room remoto e rejeição de esquema inseguro.
 
 #### ~~[P2-FEAT-010] Player integrado no web dashboard (sem mpv externo)~~ ✅ IMPLEMENTADO (2026-05-04)
 
@@ -294,13 +295,14 @@ Roadmap estruturado por prioridade (P0 → P4) e dificuldade. Os itens são orga
 - **Critério de aceite:** Teste com payload Latin-1 e `Content-Type` com charset passa; descoberta não corrompe texto acentuado.
 - **Fix:** `http_text()` captura `curl` como bytes, grava headers em arquivo temporário via `-D`, extrai o último `Content-Type` após redirects e decodifica por charset declarado com fallback `utf-8-sig → utf-8 → latin-1`. Testes cobrem ISO-8859-1 declarado e fallback Latin-1 sem header.
 
-#### [P2-IMP-019] Limpar artefatos gerados versionados
+#### ~~[P2-IMP-019] Limpar artefatos gerados versionados~~ ✅ IMPLEMENTADO (2026-05-27)
 
 - **Origem:** Auditoria 2026-05-27
 - **Descrição:** `app/out/*`, `app/tsconfig.web.tsbuildinfo` e `ruvector.db` aparecem em `git ls-files`, apesar de `app/out/` estar no `.gitignore`.
 - **Dificuldade:** Fácil
 - **Solução:** Decidir se cada arquivo é fonte ou artefato. Provável ação: remover `app/out` e `tsconfig.web.tsbuildinfo` do índice, manter build reproduzível via `npm run build`, e documentar/remover `ruvector.db` se for cache local.
 - **Critério de aceite:** `git ls-files` não contém artefatos gerados desnecessários; `npm run build` recria `app/out`; documentação explica qualquer DB versionado remanescente.
+- **Fix:** `app/out/`, `*.tsbuildinfo` e `ruvector.db` foram removidos do índice e adicionados ao `.gitignore`. `README.md` e `docs/PROJECT_MAP.md` documentam que `app/out/` é build reproduzível, `*.tsbuildinfo` é cache do TypeScript e `ruvector.db` é cache binário local de indexação/análise. Teste `test_repo_hygiene.py` impede regressão via `git ls-files`.
 
 #### ~~[P2-IMP-020] Unificar interfaces no padrão visual Electron dark/neon/glassmorphism~~ ✅ IMPLEMENTADO (2026-05-27)
 
@@ -481,13 +483,13 @@ Roadmap estruturado por prioridade (P0 → P4) e dificuldade. Os itens são orga
 
 ### Sprint Curto (1-2 semanas)
 
-1. **P2-IMP-019** — limpar artefatos gerados versionados
+1. **P3-FEAT-012** (Gráficos no dashboard) — evolução natural dos relatórios históricos
 
 ### Sprint Médio (1 mês)
 
-1. **P2-FEAT-009** (Kodi via UPNP/DLNA) — destrava uso fora do filesystem local
-2. **P3-FEAT-012** (Gráficos no dashboard) — evolução natural dos relatórios históricos
-3. **P3-FEAT-014** (Gerenciador visual de perfis) — reduz edição manual de JSON
+1. **P3-FEAT-014** (Gerenciador visual de perfis) — reduz edição manual de JSON
+2. **P3-TEST-004** (Coverage.py) — medir cobertura real antes de ampliar release
+3. **P3-TEST-005** (benchmarks) — medir tempo/memória com fixtures grandes
 
 ### Sprint Longo (2-3 meses)
 
@@ -501,7 +503,7 @@ Roadmap estruturado por prioridade (P0 → P4) e dificuldade. Os itens são orga
 
 | Métrica                    | Alvo                  | Status                                                                                                       |
 | -------------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------ |
-| Cobertura de testes        | 80%+                  | ⚠️ 137 testes (parse, validate, integração, reports, profiles, Control Room, regressões Electron, HTTP text, visual theme) |
+| Cobertura de testes        | 80%+                  | ⚠️ 142 testes (parse, validate, integração, reports, profiles, Control Room, regressões Electron, HTTP text, visual theme, repo hygiene, Kodi network) |
 | Type hints                 | 100%                  | ✅ 100% em `iptv_pipeline.py` e `iptv_ops.py`                                                                |
 | Bugs P0 abertos            | 0                     | ✅ 0 bugs conhecidos; 0 auditorias críticas abertas                                                          |
 | Bugs P1 abertos            | 0-2                   | ✅ 0 bugs conhecidos; 0 auditorias altas abertas                                                             |

@@ -20,6 +20,7 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Iterable
+from urllib.parse import urljoin, urlparse
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src"
@@ -41,6 +42,7 @@ KODI_REQUIRED_INPUTSTREAMS = (
 )
 DEFAULT_KODI_LIST = ROOT / "playlists" / "current" / "functional.m3u"
 CONTROL_ROOM_URL = "http://127.0.0.1:8472/"
+KODI_REMOTE_PLAYLIST_SCHEMES = {"http", "https", "smb", "nfs", "upnp"}
 DASHBOARD_DIR = ROOT / "data" / "dashboard"
 DASHBOARD_SNAPSHOTS_DIR = DASHBOARD_DIR / "snapshots"
 DASHBOARD_COMPARE_DIR = DASHBOARD_DIR / "comparisons"
@@ -254,10 +256,55 @@ def install_kodi_inputstreams(
     }
 
 
+def kodi_control_room_playlist_url(control_room_url: str = CONTROL_ROOM_URL) -> str:
+    base = control_room_url.rstrip("/") + "/"
+    return urljoin(base, "playlists/current/functional.m3u")
+
+
+def _validate_kodi_remote_playlist(url: str) -> str:
+    value = url.strip()
+    parsed = urlparse(value)
+    if parsed.scheme.lower() not in KODI_REMOTE_PLAYLIST_SCHEMES or not parsed.netloc:
+        allowed = ", ".join(sorted(KODI_REMOTE_PLAYLIST_SCHEMES))
+        raise ValueError(f"URL remota Kodi invalida; esquemas aceitos: {allowed}")
+    return value
+
+
+def _kodi_source_root(reference: str, is_remote: bool) -> str:
+    if not is_remote:
+        return f"{ROOT}/"
+    parsed = urlparse(reference)
+    path = parsed.path.rsplit("/", 1)[0]
+    root_path = f"{path}/" if path else "/"
+    return parsed._replace(path=root_path, params="", query="", fragment="").geturl()
+
+
+def resolve_kodi_playlist_reference(
+    list_path: Path | None = None,
+    playlist_url: str | None = None,
+    *,
+    prefer_remote: bool = False,
+    control_room_url: str = CONTROL_ROOM_URL,
+) -> tuple[str, bool]:
+    if playlist_url:
+        return _validate_kodi_remote_playlist(playlist_url), True
+
+    playlist = (list_path or DEFAULT_KODI_LIST).expanduser().resolve()
+    if not playlist.exists():
+        raise FileNotFoundError(f"Playlist nao encontrada: {playlist}")
+
+    if prefer_remote:
+        return kodi_control_room_playlist_url(control_room_url), True
+    return str(playlist), False
+
+
 def install_kodi_iptv_simple(
     source_dir: Path = Path("/home/bitter/git-clones/xbmc/addons-omega/pvr.iptvsimple"),
     list_path: Path | None = None,
     epg_url: str | None = None,
+    playlist_url: str | None = None,
+    prefer_remote: bool = False,
+    control_room_url: str = CONTROL_ROOM_URL,
 ) -> dict[str, object]:
     source_dir = source_dir.expanduser().resolve()
     if not (source_dir / "addon.xml").exists():
@@ -280,31 +327,55 @@ def install_kodi_iptv_simple(
         backup = str(backup_path)
     shutil.copytree(source_dir, target_dir)
 
-    setup_kodi_addon(list_path, epg_url)
+    playlist_ref = setup_kodi_addon(
+        list_path,
+        epg_url,
+        playlist_url=playlist_url,
+        prefer_remote=prefer_remote,
+        control_room_url=control_room_url,
+    )
     enable_kodi_addon_db("pvr.iptvsimple")
 
     return {
         "installed": str(target_dir),
         "source": str(source_dir),
         "backup": backup,
+        "playlist": str(playlist_ref),
         "settings": str(KODI_ADDON_DATA / "settings.xml"),
         "status": kodi_status(),
     }
 
 
-def setup_kodi_addon(list_path: Path | None = None, epg_url: str | None = None) -> Path:
-    playlist = (list_path or DEFAULT_KODI_LIST).expanduser().resolve()
-    if not playlist.exists():
-        raise FileNotFoundError(f"Playlist nao encontrada: {playlist}")
-
+def setup_kodi_addon(
+    list_path: Path | None = None,
+    epg_url: str | None = None,
+    *,
+    playlist_url: str | None = None,
+    prefer_remote: bool = False,
+    control_room_url: str = CONTROL_ROOM_URL,
+) -> str:
+    playlist_ref, playlist_is_remote = resolve_kodi_playlist_reference(
+        list_path,
+        playlist_url,
+        prefer_remote=prefer_remote,
+        control_room_url=control_room_url,
+    )
     configured_epg = epg_url or next(iter(load_epg_urls()), "")
     epg_is_remote = configured_epg.startswith(("http://", "https://"))
     epg_path_type = "1" if epg_is_remote else "0"
     epg_path = "" if epg_is_remote else configured_epg
     epg_remote_url = configured_epg if epg_is_remote else ""
-    playlist_attr = html.escape(str(playlist), quote=True)
+    playlist_path_type = "1" if playlist_is_remote else "0"
+    playlist_path = "" if playlist_is_remote else playlist_ref
+    playlist_url_value = playlist_ref if playlist_is_remote else ""
+    playlist_path_attr = html.escape(playlist_path, quote=True)
+    playlist_url_attr = html.escape(playlist_url_value, quote=True)
     epg_path_attr = html.escape(epg_path, quote=True)
     epg_remote_url_attr = html.escape(epg_remote_url, quote=True)
+    source_root = html.escape(
+        _kodi_source_root(playlist_ref, playlist_is_remote),
+        quote=True,
+    )
 
     KODI_ADDON_DATA.mkdir(parents=True, exist_ok=True)
     KODI_USERDATA.mkdir(parents=True, exist_ok=True)
@@ -312,9 +383,9 @@ def setup_kodi_addon(list_path: Path | None = None, epg_url: str | None = None) 
     (KODI_ADDON_DATA / "settings.xml").write_text(
         textwrap.dedent(f"""\
             <settings>
-              <setting id="m3uPathType" value="0" />
-              <setting id="m3uPath" value="{playlist_attr}" />
-              <setting id="m3uUrl" value="" />
+              <setting id="m3uPathType" value="{playlist_path_type}" />
+              <setting id="m3uPath" value="{playlist_path_attr}" />
+              <setting id="m3uUrl" value="{playlist_url_attr}" />
               <setting id="epgPathType" value="{epg_path_type}" />
               <setting id="epgPath" value="{epg_path_attr}" />
               <setting id="epgUrl" value="{epg_remote_url_attr}" />
@@ -345,9 +416,9 @@ def setup_kodi_addon(list_path: Path | None = None, epg_url: str | None = None) 
 
     set_instance_value("kodi_addon_instance_name", "IPTV")
     set_instance_value("kodi_addon_instance_enabled", "true")
-    set_instance_value("m3uPathType", "0")
-    set_instance_value("m3uPath", str(playlist))
-    set_instance_value("m3uUrl", "")
+    set_instance_value("m3uPathType", playlist_path_type)
+    set_instance_value("m3uPath", playlist_path)
+    set_instance_value("m3uUrl", playlist_url_value)
     set_instance_value("epgPathType", epg_path_type)
     set_instance_value("epgPath", epg_path)
     set_instance_value("epgUrl", epg_remote_url)
@@ -367,7 +438,7 @@ def setup_kodi_addon(list_path: Path | None = None, epg_url: str | None = None) 
                 <default pathversion="1"></default>
                 <source>
                   <name>IPTV</name>
-                  <path pathversion="1">{ROOT}/</path>
+                  <path pathversion="1">{source_root}</path>
                 </source>
               </video>
             </sources>
@@ -375,13 +446,24 @@ def setup_kodi_addon(list_path: Path | None = None, epg_url: str | None = None) 
         encoding="utf-8",
     )
 
-    return playlist
+    return playlist_ref
 
 
 def launch_kodi(
-    list_path: Path | None = None, epg_url: str | None = None
+    list_path: Path | None = None,
+    epg_url: str | None = None,
+    *,
+    playlist_url: str | None = None,
+    prefer_remote: bool = False,
+    control_room_url: str = CONTROL_ROOM_URL,
 ) -> dict[str, str]:
-    playlist = setup_kodi_addon(list_path, epg_url)
+    playlist = setup_kodi_addon(
+        list_path,
+        epg_url,
+        playlist_url=playlist_url,
+        prefer_remote=prefer_remote,
+        control_room_url=control_room_url,
+    )
     kodi = which("kodi")
     if kodi:
         subprocess.Popen(
@@ -413,6 +495,7 @@ def kodi_status() -> dict[str, object]:
         "settings_file": str(KODI_ADDON_DATA / "settings.xml"),
         "settings_exists": (KODI_ADDON_DATA / "settings.xml").exists(),
         "default_playlist": str(DEFAULT_KODI_LIST),
+        "default_playlist_url": kodi_control_room_playlist_url(),
         "default_playlist_exists": DEFAULT_KODI_LIST.exists(),
     }
 
@@ -1155,10 +1238,26 @@ def build_parser() -> argparse.ArgumentParser:
         "kodi-addon", help="configura o addon Kodi para a playlist atual"
     )
     p.add_argument("--list", dest="list_path", default=str(DEFAULT_KODI_LIST))
+    p.add_argument(
+        "--url",
+        dest="playlist_url",
+        default="",
+        help="usa playlist remota HTTP/SMB/NFS/UPnP no Kodi em vez de arquivo local",
+    )
+    p.add_argument(
+        "--remote",
+        action="store_true",
+        help="configura o Kodi para consumir a playlist via Control Room HTTP",
+    )
+    p.add_argument("--control-room-url", default=CONTROL_ROOM_URL)
     p.add_argument("--epg", dest="epg_url", default="")
     p.set_defaults(
         func=lambda args: setup_kodi_addon(
-            Path(args.list_path).expanduser(), args.epg_url or None
+            Path(args.list_path).expanduser(),
+            args.epg_url or None,
+            playlist_url=args.playlist_url or None,
+            prefer_remote=args.remote,
+            control_room_url=args.control_room_url,
         )
     )
 
@@ -1172,12 +1271,27 @@ def build_parser() -> argparse.ArgumentParser:
         help="diretorio compilado contendo addon.xml e pvr.iptvsimple.so",
     )
     p.add_argument("--list", dest="list_path", default=str(DEFAULT_KODI_LIST))
+    p.add_argument(
+        "--url",
+        dest="playlist_url",
+        default="",
+        help="usa playlist remota HTTP/SMB/NFS/UPnP no Kodi em vez de arquivo local",
+    )
+    p.add_argument(
+        "--remote",
+        action="store_true",
+        help="configura o Kodi para consumir a playlist via Control Room HTTP",
+    )
+    p.add_argument("--control-room-url", default=CONTROL_ROOM_URL)
     p.add_argument("--epg", dest="epg_url", default="")
     p.set_defaults(
         func=lambda args: install_kodi_iptv_simple(
             Path(args.source),
             Path(args.list_path).expanduser(),
             args.epg_url or None,
+            playlist_url=args.playlist_url or None,
+            prefer_remote=args.remote,
+            control_room_url=args.control_room_url,
         )
     )
 
@@ -1194,10 +1308,26 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("kodi-setup", help="configura o Kodi e tenta iniciá-lo")
     p.add_argument("--list", dest="list_path", default=str(DEFAULT_KODI_LIST))
+    p.add_argument(
+        "--url",
+        dest="playlist_url",
+        default="",
+        help="usa playlist remota HTTP/SMB/NFS/UPnP no Kodi em vez de arquivo local",
+    )
+    p.add_argument(
+        "--remote",
+        action="store_true",
+        help="configura o Kodi para consumir a playlist via Control Room HTTP",
+    )
+    p.add_argument("--control-room-url", default=CONTROL_ROOM_URL)
     p.add_argument("--epg", dest="epg_url", default="")
     p.set_defaults(
         func=lambda args: launch_kodi(
-            Path(args.list_path).expanduser(), args.epg_url or None
+            Path(args.list_path).expanduser(),
+            args.epg_url or None,
+            playlist_url=args.playlist_url or None,
+            prefer_remote=args.remote,
+            control_room_url=args.control_room_url,
         )
     )
 

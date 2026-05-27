@@ -86,7 +86,20 @@ app/
     VideoPlayer.tsx         → reprodução HLS via hls.js
     ChannelCard.tsx         → cards e ações por canal
     Sidebar.tsx             → navegação e filtros
+  out/                      → gerado por npm run build; não versionado
 ```
+
+### Artefatos locais não versionados
+
+```
+app/out/                    → build Electron/Vite reproduzível
+app/*.tsbuildinfo           → cache incremental do TypeScript
+ruvector.db                 → cache binário local de indexação/análise
+```
+
+Esses arquivos não são fonte do projeto. Uma instalação limpa recria `app/out/`
+com `cd app && npm run build`; os caches podem ser removidos sem afetar o
+pipeline, a GUI ou o Control Room.
 
 ---
 

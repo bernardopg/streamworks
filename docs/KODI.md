@@ -82,6 +82,26 @@ cd /home/bitter/iptv
 ./iptv kodi-addon
 ```
 
+Usar uma playlist em NAS/servidor remoto, sem depender do filesystem local do
+host que roda o Kodi:
+
+```bash
+cd /home/bitter/iptv
+./iptv kodi-addon --url smb://nas.local/media/iptv/functional.m3u
+```
+
+Usar o Control Room como origem HTTP da playlist para um Kodi em outra máquina da
+rede. O servidor precisa estar acessível pelo IP informado:
+
+```bash
+cd /home/bitter/iptv
+./iptv control-room --host 0.0.0.0 --no-open
+./iptv kodi-setup --remote --control-room-url http://192.168.1.10:8472/
+```
+
+No modo remoto, o add-on recebe `m3uPathType=1` e `m3uUrl=<URL>`. Esquemas
+aceitos: `http`, `https`, `smb`, `nfs` e `upnp`.
+
 Configurar e abrir o Kodi:
 
 ```bash

@@ -112,5 +112,6 @@ logs/            → logs de validação completa e cron
 - `./iptv` é a superfície principal; `./iptv-gui` abre a interface desktop
 - `src/iptv_pipeline.py` expõe comandos de baixo nível para trabalho granular
 - O dashboard usa tokens `__NOME__` no template em `src/webui/` — edite lá, rode `./iptv dashboard`
-- Tema visual: base `#0b0e14` + accent amber `#ff9557` (GUI e dashboard compartilham a mesma paleta)
+- Tema visual: padrão Electron dark/neon/glassmorphism, com base `#07070d`, acento violeta `#a78bfa` e estados emerald/rose
+- Artefatos gerados não ficam versionados: `app/out/` é recriado por `npm run build`, `*.tsbuildinfo` é cache do TypeScript e `ruvector.db` é cache binário local de indexação/análise, não dependência de runtime
 - `iptv-control-room.desktop` permite instalar o launcher no menu do sistema
