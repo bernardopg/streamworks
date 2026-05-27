@@ -35,10 +35,14 @@ related to:
 - **Pick a surface first.** A design is either app-violet or webui-amber.
   Don't blend palettes within one screen. The only shared palette is the
   status family (good / warn / bad).
+- If the user requests a component intended for both surfaces, provide
+  agnostic HTML structures and explicitly tag which `.surface-app` or
+  `.surface-webui` CSS classes must be applied to adapt it.
 - **Use existing tokens.** Compose from `--bg-*`, `--ink-*`, `--violet-*`,
   `--amber-*`, `--good`/`--warn`/`--bad`, plus the semantic aliases (`--fg`,
-  `--accent`, `--border`). Never introduce a new hex code without first
-  trying the scale.
+  `--accent`, `--border`). Strictly use existing tokens. Never introduce a
+  new hex code; if a specific color is missing, select the closest alternative
+  from the provided scales.
 - **Match copy voice.** Operator-imperative, Brazilian Portuguese, sentence
   case, code chips for paths/ports/filenames, no marketing language, no
   emoji in body copy. See README's **Voice** section.
@@ -56,6 +60,7 @@ related to:
   initial-letter monogram, or the brand mark.
 - The Electron app side ships only `Inter`. Chivo and JetBrains Mono are
   webui-only — keep that asymmetry unless the user explicitly opts in.
-- Both surfaces are dark-only by design.
+- Both surfaces are dark-only by design. If the user requests a light mode,
+  politely decline and remind them that the system only supports dark mode.
 - Source codebase was Brazilian Portuguese; keep new copy in `pt-BR`
   unless the user requests another language.

@@ -14,16 +14,16 @@ Este arquivo fornece contexto completo para o Claude Code trabalhar com este rep
 discover → fetch → merge → normalize → validate → profiles → dashboard → archive
 ```
 
-| Etapa | Entrada | Saída |
-|-------|---------|-------|
-| `discover` | seeds + allowlist | `data/discovered/` |
-| `fetch` | sources.txt + discovered | `data/raw/<data>/` |
-| `merge` | `data/raw/<data>/` | `playlists/current/master.m3u` |
-| `normalize` | `master.m3u` | `playlists/current/normalized.m3u` |
-| `validate` | `normalized.m3u` + cache SQLite | `playlists/current/functional.m3u` |
-| `profiles` | `functional.m3u` + profiles.json | `playlists/current/profiles/*.m3u` |
-| `dashboard` | `latest.json` + templates | `data/dashboard/index.html` |
-| `archive` | `playlists/current/` | `playlists/archive/<data>/` |
+| Etapa       | Entrada                          | Saída                              |
+| ----------- | -------------------------------- | ---------------------------------- |
+| `discover`  | seeds + allowlist                | `data/discovered/`                 |
+| `fetch`     | sources.txt + discovered         | `data/raw/<data>/`                 |
+| `merge`     | `data/raw/<data>/`               | `playlists/current/master.m3u`     |
+| `normalize` | `master.m3u`                     | `playlists/current/normalized.m3u` |
+| `validate`  | `normalized.m3u` + cache SQLite  | `playlists/current/functional.m3u` |
+| `profiles`  | `functional.m3u` + profiles.json | `playlists/current/profiles/*.m3u` |
+| `dashboard` | `latest.json` + templates        | `data/dashboard/index.html`        |
+| `archive`   | `playlists/current/`             | `playlists/archive/<data>/`        |
 
 ---
 
@@ -86,14 +86,14 @@ python3 -m pytest tests/ -q --tb=short       # saída compacta
 
 ### Estrutura de testes
 
-| Arquivo | Escopo | Testes |
-|---------|--------|--------|
-| `tests/conftest.py` | Fixtures: `project_env`, `make_m3u` | — |
-| `tests/test_parse_extinf.py` | `parse_extinf`, `parse_playlist_file`, `render_extinf` | 36 |
-| `tests/test_validate_pipeline.py` | `validate_playlist` com mock HTTP | 19 |
-| `tests/test_integration.py` | `merge_playlists`, `normalize_playlist`, pipeline completo | 19 |
-| `tests/test_reports.py` | `render_validation_report_html`, `compare_validations` | 18 |
-| `tests/test_profiles.py` | `profile_matches` com sources/groups/languages/regions | 21 |
+| Arquivo                           | Escopo                                                     | Testes |
+| --------------------------------- | ---------------------------------------------------------- | ------ |
+| `tests/conftest.py`               | Fixtures: `project_env`, `make_m3u`                        | —      |
+| `tests/test_parse_extinf.py`      | `parse_extinf`, `parse_playlist_file`, `render_extinf`     | 36     |
+| `tests/test_validate_pipeline.py` | `validate_playlist` com mock HTTP                          | 19     |
+| `tests/test_integration.py`       | `merge_playlists`, `normalize_playlist`, pipeline completo | 19     |
+| `tests/test_reports.py`           | `render_validation_report_html`, `compare_validations`     | 18     |
+| `tests/test_profiles.py`          | `profile_matches` com sources/groups/languages/regions     | 21     |
 
 ### Padrão de isolamento
 
@@ -110,6 +110,7 @@ monkeypatch.setattr(iptv_pipeline, "VALIDATION_CACHE_PATH", tmp_cache)
 **Armadilha conhecida:** argumentos default de funções e `__init__` capturados na definição da classe **não** são afetados por monkeypatch. A `ValidationCache` usa `path: Path | None = None` com resolução tardia no body — esse padrão deve ser mantido em qualquer nova cache.
 
 Para mockar `validate_stream`:
+
 ```python
 from unittest.mock import patch
 with patch.object(iptv_pipeline, "validate_stream", side_effect=minha_funcao):
@@ -122,47 +123,47 @@ with patch.object(iptv_pipeline, "validate_stream", side_effect=minha_funcao):
 
 ### Fetch e download
 
-| Variável | Padrão | Descrição |
-|----------|--------|-----------|
-| `IPTV_USER_AGENT` | Chrome 124 UA | User-Agent nas requisições |
-| `IPTV_FETCH_TIMEOUT` | `45` | Timeout HTTP por fonte (segundos) |
-| `IPTV_FETCH_WORKERS` | `32` | Threads de download paralelo |
-| `IPTV_FETCH_RETRIES` | `1` | Tentativas em caso de falha |
-| `IPTV_FETCH_LIMIT` | `0` | Baixar só N fontes (0 = todas) |
-| `HTTP_PROXY` / `HTTPS_PROXY` | — | Proxy HTTP padrão POSIX |
-| `NO_PROXY` | — | Hosts excluídos do proxy |
+| Variável                     | Padrão        | Descrição                         |
+| ---------------------------- | ------------- | --------------------------------- |
+| `IPTV_USER_AGENT`            | Chrome 124 UA | User-Agent nas requisições        |
+| `IPTV_FETCH_TIMEOUT`         | `45`          | Timeout HTTP por fonte (segundos) |
+| `IPTV_FETCH_WORKERS`         | `32`          | Threads de download paralelo      |
+| `IPTV_FETCH_RETRIES`         | `1`           | Tentativas em caso de falha       |
+| `IPTV_FETCH_LIMIT`           | `0`           | Baixar só N fontes (0 = todas)    |
+| `HTTP_PROXY` / `HTTPS_PROXY` | —             | Proxy HTTP padrão POSIX           |
+| `NO_PROXY`                   | —             | Hosts excluídos do proxy          |
 
 ### Validação
 
-| Variável | Padrão | Descrição |
-|----------|--------|-----------|
-| `IPTV_TIMEOUT` | `20` | Timeout por stream (segundos) |
-| `IPTV_WORKERS` | `32` | Threads de validação paralela |
-| `VALIDATION_LIMIT` | `0` | Validar só N streams (0 = todos) |
-| `IPTV_CACHE_TTL` | `86400` | Validade do cache em segundos (0 = desativa) |
-| `IPTV_HOST_CONCURRENCY` | `4` | Máximo de conexões simultâneas por hostname |
-| `IPTV_HOST_DELAY_MS` | `0` | Delay mínimo entre requests ao mesmo host (ms) |
+| Variável                | Padrão  | Descrição                                      |
+| ----------------------- | ------- | ---------------------------------------------- |
+| `IPTV_TIMEOUT`          | `20`    | Timeout por stream (segundos)                  |
+| `IPTV_WORKERS`          | `32`    | Threads de validação paralela                  |
+| `VALIDATION_LIMIT`      | `0`     | Validar só N streams (0 = todos)               |
+| `IPTV_CACHE_TTL`        | `86400` | Validade do cache em segundos (0 = desativa)   |
+| `IPTV_HOST_CONCURRENCY` | `4`     | Máximo de conexões simultâneas por hostname    |
+| `IPTV_HOST_DELAY_MS`    | `0`     | Delay mínimo entre requests ao mesmo host (ms) |
 
 ### Autenticação
 
-| Variável | Padrão | Descrição |
-|----------|--------|-----------|
-| `IPTV_BEARER_<HOST>` | — | Bearer token para host específico (HOST em MAIÚSCULAS_COM_UNDERLINE) |
+| Variável             | Padrão | Descrição                                                            |
+| -------------------- | ------ | -------------------------------------------------------------------- |
+| `IPTV_BEARER_<HOST>` | —      | Bearer token para host específico (HOST em MAIÚSCULAS_COM_UNDERLINE) |
 
 ### Descoberta
 
-| Variável | Padrão | Descrição |
-|----------|--------|-----------|
-| `IPTV_DISCOVER_WORKERS` | `8` | Threads para crawl paralelo |
+| Variável                  | Padrão  | Descrição                                 |
+| ------------------------- | ------- | ----------------------------------------- |
+| `IPTV_DISCOVER_WORKERS`   | `8`     | Threads para crawl paralelo               |
 | `IPTV_DISCOVER_CACHE_TTL` | `86400` | Cache TTL de páginas crawladas (segundos) |
 
 ### Alertas e debug
 
-| Variável | Padrão | Descrição |
-|----------|--------|-----------|
-| `IPTV_ALERT_DROP_PCT` | `30` | Queda em pp que dispara alerta de falha em massa |
-| `IPTV_ALERT_MIN_ENTRIES` | `50` | Volume mínimo para avaliar alerta |
-| `IPTV_DEBUG` | — | `1` para imprimir tracebacks completos no stderr |
+| Variável                 | Padrão | Descrição                                        |
+| ------------------------ | ------ | ------------------------------------------------ |
+| `IPTV_ALERT_DROP_PCT`    | `30`   | Queda em pp que dispara alerta de falha em massa |
+| `IPTV_ALERT_MIN_ENTRIES` | `50`   | Volume mínimo para avaliar alerta                |
+| `IPTV_DEBUG`             | —      | `1` para imprimir tracebacks completos no stderr |
 
 ---
 
@@ -240,77 +241,77 @@ archive_outputs()
 
 #### Estruturas de dados
 
-| Símbolo | Tipo | Descrição |
-|---------|------|-----------|
-| `SourceSpec` | dataclass | Fonte declarada: `name, url, group, notes, mode` |
-| `Entry` | dataclass | Entrada de playlist: `source, url, title, attrs, extra, raw_extinf` |
+| Símbolo      | Tipo      | Descrição                                                           |
+| ------------ | --------- | ------------------------------------------------------------------- |
+| `SourceSpec` | dataclass | Fonte declarada: `name, url, group, notes, mode`                    |
+| `Entry`      | dataclass | Entrada de playlist: `source, url, title, attrs, extra, raw_extinf` |
 
 #### Classes de infraestrutura
 
-| Símbolo | Tipo | Descrição |
-|---------|------|-----------|
+| Símbolo           | Tipo  | Descrição                                                                                                         |
+| ----------------- | ----- | ----------------------------------------------------------------------------------------------------------------- |
 | `ValidationCache` | class | Cache SQLite thread-safe, TTL configurável. `path=None` resolve em tempo de chamada (necessário para monkeypatch) |
-| `HostRateLimiter` | class | Semáforo por hostname + delay mínimo entre requests. `borrow(url)` é context manager |
+| `HostRateLimiter` | class | Semáforo por hostname + delay mínimo entre requests. `borrow(url)` é context manager                              |
 
 #### Parse e serialização
 
-| Símbolo | Descrição |
-|---------|-----------|
-| `parse_extinf(line)` | Parseia linha `#EXTINF` → `(attrs_dict, title)` |
-| `render_extinf(entry, rich)` | Gera linha `#EXTINF` com attrs ordenados e escaped |
-| `parse_playlist_file(path, source)` | Dispatcher: detecta formato (M3U/XSPF/PLS) e delega |
-| `parse_xspf(path, source)` | Parseia XSPF via ElementTree com suporte a namespace |
-| `parse_pls(path, source)` | Parseia PLS via configparser |
-| `_parse_m3u_file(path, source)` | Parseia M3U/M3U8 linha a linha |
-| `detect_playlist_format(path)` | Detecta formato por extensão e conteúdo das primeiras linhas |
-| `write_playlist(path, entries, ...)` | Serializa lista de Entry para arquivo M3U |
+| Símbolo                              | Descrição                                                    |
+| ------------------------------------ | ------------------------------------------------------------ |
+| `parse_extinf(line)`                 | Parseia linha `#EXTINF` → `(attrs_dict, title)`              |
+| `render_extinf(entry, rich)`         | Gera linha `#EXTINF` com attrs ordenados e escaped           |
+| `parse_playlist_file(path, source)`  | Dispatcher: detecta formato (M3U/XSPF/PLS) e delega          |
+| `parse_xspf(path, source)`           | Parseia XSPF via ElementTree com suporte a namespace         |
+| `parse_pls(path, source)`            | Parseia PLS via configparser                                 |
+| `_parse_m3u_file(path, source)`      | Parseia M3U/M3U8 linha a linha                               |
+| `detect_playlist_format(path)`       | Detecta formato por extensão e conteúdo das primeiras linhas |
+| `write_playlist(path, entries, ...)` | Serializa lista de Entry para arquivo M3U                    |
 
 #### Pipeline
 
-| Símbolo | Descrição |
-|---------|-----------|
-| `discover_sources(max_links, workers)` | Crawla seeds em paralelo, extrai URLs M3U |
-| `fetch_sources(timeout, workers, ...)` | Download paralelo com rate limiting e auth |
-| `fetch_one_source(spec, out_dir, ...)` | Baixa uma fonte, retorna dict com status |
-| `merge_playlists(input_root)` | Consolida raw → master (dedup por URL) |
-| `normalize_playlist(input_file)` | Aplica filtros, rejeita esquemas não-media, dedup |
-| `validate_playlist(input_file, ...)` | Valida streams com cache + limiter, gera relatório |
-| `validate_stream(url, timeout, ...)` | Testa um stream via ffmpeg → curl → HTTP |
-| `build_profiles()` | Gera recortes temáticos segundo profiles.json |
-| `profile_matches(entry, profile)` | Testa se entry bate critérios: sources, groups, hosts, include, exclude, languages, regions |
-| `render_dashboard(stats)` | Gera HTML + JSON do dashboard a partir de templates |
-| `archive_outputs(today)` | Copia saídas correntes para arquivo histórico |
-| `daily_refresh()` | Executa pipeline completo em sequência |
+| Símbolo                                | Descrição                                                                                   |
+| -------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `discover_sources(max_links, workers)` | Crawla seeds em paralelo, extrai URLs M3U                                                   |
+| `fetch_sources(timeout, workers, ...)` | Download paralelo com rate limiting e auth                                                  |
+| `fetch_one_source(spec, out_dir, ...)` | Baixa uma fonte, retorna dict com status                                                    |
+| `merge_playlists(input_root)`          | Consolida raw → master (dedup por URL)                                                      |
+| `normalize_playlist(input_file)`       | Aplica filtros, rejeita esquemas não-media, dedup                                           |
+| `validate_playlist(input_file, ...)`   | Valida streams com cache + limiter, gera relatório                                          |
+| `validate_stream(url, timeout, ...)`   | Testa um stream via ffmpeg → curl → HTTP                                                    |
+| `build_profiles()`                     | Gera recortes temáticos segundo profiles.json                                               |
+| `profile_matches(entry, profile)`      | Testa se entry bate critérios: sources, groups, hosts, include, exclude, languages, regions |
+| `render_dashboard(stats)`              | Gera HTML + JSON do dashboard a partir de templates                                         |
+| `archive_outputs(today)`               | Copia saídas correntes para arquivo histórico                                               |
+| `daily_refresh()`                      | Executa pipeline completo em sequência                                                      |
 
 #### Relatórios e análise
 
-| Símbolo | Descrição |
-|---------|-----------|
-| `render_validation_report_html(report, dir)` | Gera `report.html` dark-theme com métricas, ranking e falhas |
-| `compare_validations(date_a, date_b)` | Diff entre dois validation.json; salva JSON e retorna dict |
+| Símbolo                                        | Descrição                                                     |
+| ---------------------------------------------- | ------------------------------------------------------------- |
+| `render_validation_report_html(report, dir)`   | Gera `report.html` dark-theme com métricas, ranking e falhas  |
+| `compare_validations(date_a, date_b)`          | Diff entre dois validation.json; salva JSON e retorna dict    |
 | `_compute_validation_baseline(today, ranking)` | Compara com últimos 7 dias, emite alerta se queda ≥ threshold |
-| `build_stats()` | Agrega métricas de todos os relatórios para latest.json |
+| `build_stats()`                                | Agrega métricas de todos os relatórios para latest.json       |
 
 #### Utilitários
 
-| Símbolo | Descrição |
-|---------|-----------|
-| `feedback(message, level)` | Canal único de logging → stderr `[level] message` |
-| `extract_auth(url)` | Extrai Basic Auth ou lê Bearer de env → `(url_limpa, header)` |
-| `read_json_file(path, default)` | Lê JSON com fallback seguro |
-| `read_lines(path)` | Lê arquivo com detecção automática de encoding |
-| `slugify(text)` | Sanitiza para `[a-zA-Z0-9-]` (path-safe) |
-| `VALIDATION_PRESETS` | Dict com presets fast/moderate/thorough/overnight |
+| Símbolo                         | Descrição                                                     |
+| ------------------------------- | ------------------------------------------------------------- |
+| `feedback(message, level)`      | Canal único de logging → stderr `[level] message`             |
+| `extract_auth(url)`             | Extrai Basic Auth ou lê Bearer de env → `(url_limpa, header)` |
+| `read_json_file(path, default)` | Lê JSON com fallback seguro                                   |
+| `read_lines(path)`              | Lê arquivo com detecção automática de encoding                |
+| `slugify(text)`                 | Sanitiza para `[a-zA-Z0-9-]` (path-safe)                      |
+| `VALIDATION_PRESETS`            | Dict com presets fast/moderate/thorough/overnight             |
 
 ### `src/iptv_ops.py`
 
-| Símbolo | Descrição |
-|---------|-----------|
-| `run_full_validation()` | Validate completo com lock PID, log dedicado, dashboard de fallback |
-| `launch_player(url, player)` | Abre URL em mpv/vlc/ffplay |
-| `launch_kodi(list_path, epg_url)` | Configura e abre o Kodi |
-| `write_systemd_user_unit()` | Instala systemd timer; verifica linger se daemon não ativo |
-| `build_parser()` | Define todos os subcomandos do CLI |
+| Símbolo                           | Descrição                                                           |
+| --------------------------------- | ------------------------------------------------------------------- |
+| `run_full_validation()`           | Validate completo com lock PID, log dedicado, dashboard de fallback |
+| `launch_player(url, player)`      | Abre URL em mpv/vlc/ffplay                                          |
+| `launch_kodi(list_path, epg_url)` | Configura e abre o Kodi                                             |
+| `write_systemd_user_unit()`       | Instala systemd timer; verifica linger se daemon não ativo          |
+| `build_parser()`                  | Define todos os subcomandos do CLI                                  |
 
 ---
 
@@ -360,6 +361,7 @@ python3 -c "import re; re.compile('padrao-ruido')"  # validar regex
 ### Criar perfil temático
 
 Adicionar a `config/profiles.json`:
+
 ```json
 {
   "slug": "pt-br-esportes",
@@ -372,6 +374,7 @@ Adicionar a `config/profiles.json`:
   "max_entries": 500
 }
 ```
+
 ```bash
 ./iptv profiles
 ls playlists/current/profiles/
@@ -406,140 +409,38 @@ python3 src/iptv_ops.py automation-install daily "0 2 * * *"
 
 ## Performance
 
-| Etapa | Bottleneck | Escala com |
-|-------|-----------|-----------|
-| `fetch` | Banda e servidores upstream | `--workers`, `--timeout` |
-| `normalize` | CPU (regex) | Single-thread; ~instante para <100k entradas |
-| `validate` | I/O de rede | `--workers`, `--timeout`; preset `fast` = 64w/5s |
-| `discover` | Banda + parse HTML | `IPTV_DISCOVER_WORKERS`, cache TTL |
-| `dashboard` | Negligível | ~100ms para 10k entradas |
+| Etapa       | Bottleneck                  | Escala com                                       |
+| ----------- | --------------------------- | ------------------------------------------------ |
+| `fetch`     | Banda e servidores upstream | `--workers`, `--timeout`                         |
+| `normalize` | CPU (regex)                 | Single-thread; ~instante para <100k entradas     |
+| `validate`  | I/O de rede                 | `--workers`, `--timeout`; preset `fast` = 64w/5s |
+| `discover`  | Banda + parse HTML          | `IPTV_DISCOVER_WORKERS`, cache TTL               |
+| `dashboard` | Negligível                  | ~100ms para 10k entradas                         |
 
 ### Presets de validação
 
-| Preset | Workers | Timeout | Uso recomendado |
-|--------|---------|---------|-----------------|
-| `fast` | 64 | 5s | Triagem rápida, banda boa |
-| `moderate` | 32 | 15s | Uso cotidiano |
-| `thorough` | 16 | 30s | Validação cuidadosa |
-| `overnight` | 8 | 60s | Run noturno sem pressa |
+| Preset      | Workers | Timeout | Uso recomendado           |
+| ----------- | ------- | ------- | ------------------------- |
+| `fast`      | 64      | 5s      | Triagem rápida, banda boa |
+| `moderate`  | 32      | 15s     | Uso cotidiano             |
+| `thorough`  | 16      | 30s     | Validação cuidadosa       |
+| `overnight` | 8       | 60s     | Run noturno sem pressa    |
 
 ---
 
 ## Navegação de Arquivos
 
-| Arquivo | Leia quando quiser... |
-|---------|----------------------|
-| `README.md` | Visão geral de usuário |
-| `docs/COMMANDS.md` | Referência completa de comandos |
-| `docs/CONFIGURATION.md` | Formato de cada arquivo de config |
-| `docs/PROJECT_MAP.md` | Mapa de componentes e fluxo de dados |
-| `docs/GUI.md` | Interface gráfica e atalhos |
-| `docs/KODI.md` | Integração com Kodi |
-| `src/iptv_pipeline.py` | Pipeline, cache, auth, validação, relatórios |
-| `src/iptv_ops.py` | CLI, Kodi, automação |
-| `src/iptv_gui.py` | GUI Tk dark-theme |
-| `src/control_room_server.py` | Servidor HTTP local |
-| `src/webui/` | Templates HTML/CSS/JS |
-| `tests/` | Suite de testes (pytest) |
-
-<!-- gitnexus:start -->
-# GitNexus — Code Intelligence
-
-This project is indexed by GitNexus as **iptv** (1163 symbols, 3084 relationships, 94 execution flows). Use the GitNexus MCP tools to understand code, assess impact, and navigate safely.
-
-> If any GitNexus tool warns the index is stale, run `npx gitnexus analyze` in terminal first.
-
-## Always Do
-
-- **MUST run impact analysis before editing any symbol.** Before modifying a function, class, or method, run `gitnexus_impact({target: "symbolName", direction: "upstream"})` and report the blast radius (direct callers, affected processes, risk level) to the user.
-- **MUST run `gitnexus_detect_changes()` before committing** to verify your changes only affect expected symbols and execution flows.
-- **MUST warn the user** if impact analysis returns HIGH or CRITICAL risk before proceeding with edits.
-- When exploring unfamiliar code, use `gitnexus_query({query: "concept"})` to find execution flows instead of grepping. It returns process-grouped results ranked by relevance.
-- When you need full context on a specific symbol — callers, callees, which execution flows it participates in — use `gitnexus_context({name: "symbolName"})`.
-
-## When Debugging
-
-1. `gitnexus_query({query: "<error or symptom>"})` — find execution flows related to the issue
-2. `gitnexus_context({name: "<suspect function>"})` — see all callers, callees, and process participation
-3. `READ gitnexus://repo/iptv/process/{processName}` — trace the full execution flow step by step
-4. For regressions: `gitnexus_detect_changes({scope: "compare", base_ref: "main"})` — see what your branch changed
-
-## When Refactoring
-
-- **Renaming**: MUST use `gitnexus_rename({symbol_name: "old", new_name: "new", dry_run: true})` first. Review the preview — graph edits are safe, text_search edits need manual review. Then run with `dry_run: false`.
-- **Extracting/Splitting**: MUST run `gitnexus_context({name: "target"})` to see all incoming/outgoing refs, then `gitnexus_impact({target: "target", direction: "upstream"})` to find all external callers before moving code.
-- After any refactor: run `gitnexus_detect_changes({scope: "all"})` to verify only expected files changed.
-
-## Never Do
-
-- NEVER edit a function, class, or method without first running `gitnexus_impact` on it.
-- NEVER ignore HIGH or CRITICAL risk warnings from impact analysis.
-- NEVER rename symbols with find-and-replace — use `gitnexus_rename` which understands the call graph.
-- NEVER commit changes without running `gitnexus_detect_changes()` to check affected scope.
-
-## Tools Quick Reference
-
-| Tool | When to use | Command |
-|------|-------------|---------|
-| `query` | Find code by concept | `gitnexus_query({query: "auth validation"})` |
-| `context` | 360-degree view of one symbol | `gitnexus_context({name: "validateUser"})` |
-| `impact` | Blast radius before editing | `gitnexus_impact({target: "X", direction: "upstream"})` |
-| `detect_changes` | Pre-commit scope check | `gitnexus_detect_changes({scope: "staged"})` |
-| `rename` | Safe multi-file rename | `gitnexus_rename({symbol_name: "old", new_name: "new", dry_run: true})` |
-| `cypher` | Custom graph queries | `gitnexus_cypher({query: "MATCH ..."})` |
-
-## Impact Risk Levels
-
-| Depth | Meaning | Action |
-|-------|---------|--------|
-| d=1 | WILL BREAK — direct callers/importers | MUST update these |
-| d=2 | LIKELY AFFECTED — indirect deps | Should test |
-| d=3 | MAY NEED TESTING — transitive | Test if critical path |
-
-## Resources
-
-| Resource | Use for |
-|----------|---------|
-| `gitnexus://repo/iptv/context` | Codebase overview, check index freshness |
-| `gitnexus://repo/iptv/clusters` | All functional areas |
-| `gitnexus://repo/iptv/processes` | All execution flows |
-| `gitnexus://repo/iptv/process/{name}` | Step-by-step execution trace |
-
-## Self-Check Before Finishing
-
-Before completing any code modification task, verify:
-1. `gitnexus_impact` was run for all modified symbols
-2. No HIGH/CRITICAL risk warnings were ignored
-3. `gitnexus_detect_changes()` confirms changes match expected scope
-4. All d=1 (WILL BREAK) dependents were updated
-
-## Keeping the Index Fresh
-
-After committing code changes, the GitNexus index becomes stale. Re-run analyze to update it:
-
-```bash
-npx gitnexus analyze
-```
-
-If the index previously included embeddings, preserve them by adding `--embeddings`:
-
-```bash
-npx gitnexus analyze --embeddings
-```
-
-To check whether embeddings exist, inspect `.gitnexus/meta.json` — the `stats.embeddings` field shows the count (0 means no embeddings). **Running analyze without `--embeddings` will delete any previously generated embeddings.**
-
-> Claude Code users: A PostToolUse hook handles this automatically after `git commit` and `git merge`.
-
-## CLI
-
-| Task | Read this skill file |
-|------|---------------------|
-| Understand architecture / "How does X work?" | `.claude/skills/gitnexus/gitnexus-exploring/SKILL.md` |
-| Blast radius / "What breaks if I change X?" | `.claude/skills/gitnexus/gitnexus-impact-analysis/SKILL.md` |
-| Trace bugs / "Why is X failing?" | `.claude/skills/gitnexus/gitnexus-debugging/SKILL.md` |
-| Rename / extract / split / refactor | `.claude/skills/gitnexus/gitnexus-refactoring/SKILL.md` |
-| Tools, resources, schema reference | `.claude/skills/gitnexus/gitnexus-guide/SKILL.md` |
-| Index, status, clean, wiki CLI commands | `.claude/skills/gitnexus/gitnexus-cli/SKILL.md` |
-
-<!-- gitnexus:end -->
+| Arquivo                      | Leia quando quiser...                        |
+| ---------------------------- | -------------------------------------------- |
+| `README.md`                  | Visão geral de usuário                       |
+| `docs/COMMANDS.md`           | Referência completa de comandos              |
+| `docs/CONFIGURATION.md`      | Formato de cada arquivo de config            |
+| `docs/PROJECT_MAP.md`        | Mapa de componentes e fluxo de dados         |
+| `docs/GUI.md`                | Interface gráfica e atalhos                  |
+| `docs/KODI.md`               | Integração com Kodi                          |
+| `src/iptv_pipeline.py`       | Pipeline, cache, auth, validação, relatórios |
+| `src/iptv_ops.py`            | CLI, Kodi, automação                         |
+| `src/iptv_gui.py`            | GUI Tk dark-theme                            |
+| `src/control_room_server.py` | Servidor HTTP local                          |
+| `src/webui/`                 | Templates HTML/CSS/JS                        |
+| `tests/`                     | Suite de testes (pytest)                     |
