@@ -38,7 +38,7 @@ export default function Sidebar({ categories, activeCategory, onSelectCategory, 
   const regularCats = categories.filter(c => !c.slug.startsWith('__'))
 
   return (
-    <aside className="flex w-64 flex-shrink-0 flex-col overflow-y-auto border-r border-white/10 bg-[#07070D]/82 backdrop-blur-xl">
+    <aside className="flex w-72 flex-shrink-0 flex-col overflow-y-auto border-r border-white/10 bg-[#07070D]/88 backdrop-blur-xl" aria-label="Navegação da biblioteca">
       <div className="px-4 pb-4 pt-5">
         <div className="mb-4 rounded-2xl border border-white/10 bg-white/[0.035] p-3">
           <div className="mb-1 flex items-center gap-2">
@@ -52,11 +52,17 @@ export default function Sidebar({ categories, activeCategory, onSelectCategory, 
           </div>
           <button
             onClick={onSearch}
-            className="mt-3 flex w-full items-center gap-2.5 rounded-xl border border-white/10 bg-black/25 px-3 py-2.5 text-sm text-ink-400 transition hover:border-violet-400/25 hover:bg-violet-400/10 hover:text-white focus:outline-none focus:ring-2 focus:ring-violet-500/40"
+            className="mt-3 flex min-h-11 w-full items-center gap-2.5 rounded-xl border border-white/10 bg-black/25 px-3 py-2.5 text-sm text-ink-400 transition hover:border-violet-400/25 hover:bg-violet-400/10 hover:text-white focus:outline-none focus:ring-2 focus:ring-violet-500/40"
+            aria-label="Abrir busca global de canais"
+            title="Buscar (/)"
           >
             <span className="text-violet-300">⌕</span>
             <span className="flex-1 text-left text-xs font-semibold">Buscar canais</span>
-            <kbd className="rounded border border-white/10 bg-white/[0.035] px-1.5 py-0.5 font-mono text-[10px] text-ink-500">/</kbd>
+            <div className="flex items-center gap-1">
+              <kbd className="rounded border border-white/10 bg-white/[0.035] px-1.5 py-0.5 font-mono text-[10px] text-ink-500">/</kbd>
+              <span className="text-[10px] text-ink-700">ou</span>
+              <kbd className="rounded border border-white/10 bg-white/[0.035] px-1.5 py-0.5 font-mono text-[10px] text-ink-500">Ctrl K</kbd>
+            </div>
           </button>
         </div>
       </div>
@@ -148,7 +154,7 @@ function SidebarItem({ slug, title, count, active, onClick }: SidebarItemProps) 
   return (
     <button
       onClick={onClick}
-      className={`group flex w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-sm font-semibold transition focus:outline-none focus:ring-2 focus:ring-violet-500/35 ${
+      className={`group flex min-h-11 w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-sm font-semibold transition focus:outline-none focus:ring-2 focus:ring-violet-500/35 ${
         active
           ? 'border-violet-400/25 bg-violet-400/[0.14] text-white shadow-violet-sm'
           : 'border-transparent text-ink-500 hover:border-white/10 hover:bg-white/[0.035] hover:text-ink-200'

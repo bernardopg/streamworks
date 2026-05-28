@@ -63,7 +63,7 @@ export default function CategoryRow({ category, channels: initialChannels, onPla
   const isVirtual = category.slug.startsWith('__')
 
   return (
-    <section className="animate-fade-in">
+    <section className="animate-fade-in" aria-labelledby={`row-${category.slug}`}>
       {/* Row header */}
       <div className="mb-3 flex items-center justify-between">
         <div className="flex min-w-0 items-center gap-2">
@@ -73,7 +73,7 @@ export default function CategoryRow({ category, channels: initialChannels, onPla
           {isVirtual && (
             <div className="h-5 w-1 flex-shrink-0 rounded-full bg-gradient-to-b from-emerald-400 to-emerald-700" />
           )}
-          <h2 className={`truncate text-sm font-bold transition-colors ${
+          <h2 id={`row-${category.slug}`} className={`truncate text-sm font-bold transition-colors ${
             isActive && !isVirtual ? 'text-violet-300'
             : isVirtual ? 'text-emerald-300'
             : 'text-ink-300'
@@ -89,7 +89,7 @@ export default function CategoryRow({ category, channels: initialChannels, onPla
           {hasMore && !loadingMore && (
             <button
               onClick={() => void loadMore()}
-              className="mr-1 rounded-md px-2 py-1 text-[11px] font-medium text-violet-400 transition-colors hover:bg-violet-500/10 hover:text-violet-300 focus:outline-none focus:ring-2 focus:ring-violet-500/30"
+              className="mr-1 min-h-10 rounded-md px-3 py-2 text-[11px] font-medium text-violet-400 transition-colors hover:bg-violet-500/10 hover:text-violet-300 focus:outline-none focus:ring-2 focus:ring-violet-500/30"
             >
               Ver mais
             </button>
@@ -99,14 +99,14 @@ export default function CategoryRow({ category, channels: initialChannels, onPla
           )}
           <button
             onClick={() => scroll('left')}
-            className="flex h-7 w-7 items-center justify-center rounded-md border border-ink-800 bg-bg-elevated text-xs text-ink-500 transition-all hover:border-violet-700/50 hover:text-violet-300 focus:outline-none focus:ring-2 focus:ring-violet-500/30"
+            className="flex h-11 w-11 items-center justify-center rounded-md border border-ink-800 bg-bg-elevated text-base text-ink-500 transition-all hover:border-violet-700/50 hover:text-violet-300 focus:outline-none focus:ring-2 focus:ring-violet-500/30"
             aria-label={`Rolar ${category.title} para a esquerda`}
           >
             ‹
           </button>
           <button
             onClick={() => scroll('right')}
-            className="flex h-7 w-7 items-center justify-center rounded-md border border-ink-800 bg-bg-elevated text-xs text-ink-500 transition-all hover:border-violet-700/50 hover:text-violet-300 focus:outline-none focus:ring-2 focus:ring-violet-500/30"
+            className="flex h-11 w-11 items-center justify-center rounded-md border border-ink-800 bg-bg-elevated text-base text-ink-500 transition-all hover:border-violet-700/50 hover:text-violet-300 focus:outline-none focus:ring-2 focus:ring-violet-500/30"
             aria-label={`Rolar ${category.title} para a direita`}
           >
             ›
@@ -119,6 +119,8 @@ export default function CategoryRow({ category, channels: initialChannels, onPla
         ref={scrollRef}
         className="channels-scroll"
         onScroll={handleScroll}
+        role="list"
+        aria-label={category.title}
       >
         {channels.map(channel => (
           <ChannelCard key={channel.id} channel={channel} onPlay={onPlay} />

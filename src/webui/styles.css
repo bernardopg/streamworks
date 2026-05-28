@@ -19,6 +19,7 @@
   --muted-2: #6f6988;
   --accent: #a78bfa;
   --accent-strong: #7c3aed;
+  --accent-soft: #c4b5fd;
   --accent-ink: #080712;
   --signal: #22d3ee;
   --good: #34d399;
@@ -26,6 +27,7 @@
   --bad: #fb7185;
   --chip: rgba(255, 255, 255, 0.055);
   --chip-strong: rgba(167, 139, 250, 0.14);
+  --panel-high: rgba(255, 255, 255, 0.08);
   --shadow: 0 28px 90px rgba(0, 0, 0, 0.52);
   --shadow-tight: 0 14px 36px rgba(0, 0, 0, 0.38);
   --radius-xl: 22px;
@@ -37,10 +39,15 @@
 * {
   box-sizing: border-box;
 }
+*:focus-visible {
+  outline: 2px solid rgba(167, 139, 250, 0.92);
+  outline-offset: 3px;
+}
 html,
 body {
   margin: 0;
   min-height: 100%;
+  overflow-x: hidden;
 }
 body {
   background:
@@ -197,6 +204,8 @@ textarea {
   border-radius: 7px;
   padding: 3px 7px;
   color: var(--ink-dim);
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 /* ---------- Hero stats ---------- */
@@ -303,6 +312,8 @@ textarea {
   background: var(--chip);
   border-radius: 999px;
   padding: 6px 10px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 .stat-ribbon {
   display: grid;
@@ -356,13 +367,14 @@ textarea {
 .summary-card {
   position: relative;
   overflow: hidden;
+  min-width: 0;
   padding: 12px 14px;
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
   background:
     radial-gradient(
       220px 120px at 100% 0%,
-      rgba(255, 149, 87, 0.08),
+      rgba(167, 139, 250, 0.08),
       transparent 58%
     ),
     linear-gradient(180deg, var(--panel), var(--panel-2));
@@ -376,8 +388,8 @@ textarea {
   width: 72px;
   height: 72px;
   border-radius: 50%;
-  border: 1px solid rgba(255, 149, 87, 0.2);
-  background: rgba(255, 149, 87, 0.08);
+  border: 1px solid rgba(167, 139, 250, 0.2);
+  background: rgba(167, 139, 250, 0.08);
 }
 .summary-card span {
   display: block;
@@ -398,6 +410,7 @@ textarea {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 #selectionMetric {
   white-space: normal;
@@ -469,6 +482,22 @@ aside.panel {
 aside.panel > *:not(:last-child) {
   margin-bottom: 12px;
 }
+aside.panel::-webkit-scrollbar,
+.list::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+aside.panel::-webkit-scrollbar-track,
+.list::-webkit-scrollbar-track {
+  background: transparent;
+}
+aside.panel::-webkit-scrollbar-thumb,
+.list::-webkit-scrollbar-thumb {
+  background: var(--line-strong);
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background-clip: content-box;
+}
 
 /* ---------- Controls ---------- */
 .controls {
@@ -478,7 +507,7 @@ aside.panel > *:not(:last-child) {
 .controls input,
 .controls select {
   width: 100%;
-  height: 40px;
+  min-height: 44px;
   padding: 0 12px;
   border: 1px solid var(--line);
   background: var(--bg-2);
@@ -496,7 +525,7 @@ aside.panel > *:not(:last-child) {
 .controls input:focus,
 .controls select:focus {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(255, 149, 87, 0.18);
+  box-shadow: 0 0 0 3px rgba(167, 139, 250, 0.18);
   background: var(--bg-3);
 }
 .controls select {
@@ -521,6 +550,7 @@ aside.panel > *:not(:last-child) {
   background: rgba(255, 255, 255, 0.03);
   color: var(--ink-dim);
   border-radius: 999px;
+  min-height: 36px;
   padding: 6px 10px;
   cursor: pointer;
   font-size: 11px;
@@ -534,7 +564,7 @@ aside.panel > *:not(:last-child) {
   transform: translateY(-1px);
   border-color: var(--accent);
   color: var(--ink);
-  background: rgba(255, 149, 87, 0.08);
+  background: rgba(167, 139, 250, 0.08);
 }
 .control-actions {
   display: flex;
@@ -546,7 +576,7 @@ aside.panel > *:not(:last-child) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 38px;
+  min-height: 44px;
   padding: 0 12px;
   border-radius: 999px;
   border: 1px solid var(--line);
@@ -569,7 +599,7 @@ aside.panel > *:not(:last-child) {
   background:
     linear-gradient(
       180deg,
-      rgba(255, 149, 87, 0.08),
+      rgba(167, 139, 250, 0.08),
       rgba(255, 255, 255, 0.02)
     ),
     var(--panel-2);
@@ -656,6 +686,10 @@ aside.panel > *:not(:last-child) {
   color: var(--ink);
   font-weight: 600;
 }
+.profile-description {
+  margin-top: 6px;
+  font-size: 11px;
+}
 
 .library-head {
   display: flex;
@@ -702,7 +736,8 @@ aside.panel > *:not(:last-child) {
   display: none;
 }
 .btn-ghost-sm {
-  padding: 4px 10px;
+  min-height: 36px;
+  padding: 6px 10px;
   border: 1px solid var(--line-strong);
   border-radius: 999px;
   background: var(--chip);
@@ -716,7 +751,8 @@ aside.panel > *:not(:last-child) {
   color: var(--ink);
 }
 .btn-accent-sm {
-  padding: 4px 12px;
+  min-height: 36px;
+  padding: 6px 12px;
   border: none;
   border-radius: 999px;
   background: var(--accent);
@@ -731,8 +767,8 @@ aside.panel > *:not(:last-child) {
 }
 .entry .entry-checkbox {
   flex-shrink: 0;
-  width: 16px;
-  height: 16px;
+  width: 18px;
+  height: 18px;
   margin-right: 8px;
   cursor: pointer;
   accent-color: var(--accent);
@@ -751,15 +787,6 @@ aside.panel > *:not(:last-child) {
 .profile-manifest-list {
   max-height: 180px;
 }
-.list::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
-}
-.list::-webkit-scrollbar-thumb {
-  background: var(--line-strong);
-  border-radius: 8px;
-}
-
 .entry {
   display: grid;
   grid-template-columns: 20px 44px minmax(0, 1fr);
@@ -816,7 +843,7 @@ aside.panel > *:not(:last-child) {
   background:
     linear-gradient(
       135deg,
-      rgba(255, 149, 87, 0.12),
+      rgba(167, 139, 250, 0.12),
       rgba(255, 255, 255, 0.03)
     ),
     var(--panel-2);
@@ -898,7 +925,7 @@ aside.panel > *:not(:last-child) {
 .load-more:hover {
   transform: translateY(-1px);
   border-color: var(--accent);
-  background: rgba(255, 149, 87, 0.08);
+  background: rgba(167, 139, 250, 0.08);
   color: var(--ink);
 }
 .load-more[hidden] {
@@ -921,10 +948,10 @@ aside.panel > *:not(:last-child) {
   font-size: 10px;
   letter-spacing: 0.22em;
   color: var(--accent);
-  border: 1px solid rgba(255, 149, 87, 0.4);
+  border: 1px solid rgba(167, 139, 250, 0.4);
   border-radius: 999px;
   padding: 4px 8px;
-  background: rgba(255, 149, 87, 0.08);
+  background: rgba(167, 139, 250, 0.08);
   z-index: 2;
 }
 .player-shell > header {
@@ -978,7 +1005,7 @@ video {
 .player-spinner {
   width: 38px;
   height: 38px;
-  border: 3px solid rgba(255, 149, 87, 0.18);
+  border: 3px solid rgba(167, 139, 250, 0.18);
   border-top-color: var(--accent);
   border-radius: 50%;
   animation: spin 0.75s linear infinite;
@@ -1120,6 +1147,18 @@ td code {
   color: var(--warn);
   border: 1px solid rgba(244, 194, 97, 0.3);
 }
+.rate-cell {
+  font-weight: 700;
+}
+.rate-good {
+  color: var(--good);
+}
+.rate-warn {
+  color: var(--warn);
+}
+.rate-bad {
+  color: var(--bad);
+}
 
 code {
   font-family: "JetBrains Mono", ui-monospace, monospace;
@@ -1182,9 +1221,11 @@ code {
   .stat {
     padding: 10px 10px 10px 14px;
   }
-  .summary-grid,
+  .summary-grid {
+    grid-template-columns: 1fr;
+  }
   .ops-grid {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: 1fr;
   }
   .video-wrap {
     height: 200px;

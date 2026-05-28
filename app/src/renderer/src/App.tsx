@@ -145,11 +145,19 @@ export default function App() {
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
+      // Allow browser default when typing.
+      const t = e.target
+      if (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement) return
+
       if (e.key === 'Escape') {
         if (player.isOpen) { closePlayer(); return }
         if (searchOpen) { setSearchOpen(false); return }
       }
       if (e.key === '/' && !player.isOpen && !searchOpen) {
+        e.preventDefault()
+        setSearchOpen(true)
+      }
+      if ((e.key === 'k' || e.key === 'K') && (e.ctrlKey || e.metaKey) && !player.isOpen && !searchOpen) {
         e.preventDefault()
         setSearchOpen(true)
       }
@@ -204,7 +212,7 @@ export default function App() {
       mpvAvailable,
     }}>
       <div className="relative flex h-full flex-col overflow-hidden bg-[#07070D] text-ink-100">
-        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_12%_8%,rgba(124,58,237,0.16),transparent_30%),radial-gradient(circle_at_88%_12%,rgba(16,185,129,0.08),transparent_28%)]" />
+        <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,rgba(124,58,237,0.10),transparent_22%),linear-gradient(90deg,rgba(255,255,255,0.025)_1px,transparent_1px),linear-gradient(180deg,rgba(255,255,255,0.018)_1px,transparent_1px)] bg-[length:auto,44px_44px,44px_44px]" />
         <TitleBar nowPlaying={player.channel} />
 
         <div className="relative flex flex-1 overflow-hidden">
@@ -216,7 +224,7 @@ export default function App() {
             nowPlaying={player.channel}
           />
 
-          <main className="flex-1 overflow-y-auto overflow-x-hidden scroll-smooth bg-black/[0.10]">
+          <main className="flex-1 overflow-y-auto overflow-x-hidden scroll-smooth bg-black/[0.10]" aria-label="Biblioteca IPTV">
             {!backendReady ? (
               <LoadingState />
             ) : (

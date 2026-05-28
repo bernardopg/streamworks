@@ -15,17 +15,29 @@ export default function SearchOverlay({ onClose, onPlay }: Props) {
   const [results, setResults] = useState<Channel[]>([])
   const [loading, setLoading] = useState(false)
   const [total, setTotal] = useState(0)
+  const [activeIndex, setActiveIndex] = useState(0)
   const inputRef = useRef<HTMLInputElement>(null)
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const hintId = 'search-hint'
 
   useEffect(() => {
     inputRef.current?.focus()
+  }, [])
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) {
+        clearTimeout(timerRef.current)
+        timerRef.current = null
+      }
+    }
   }, [])
 
   const search = useCallback(async (q: string) => {
     if (!q.trim()) {
       setResults([])
       setTotal(0)
+      setActiveIndex(0)
       return
     }
     setLoading(true)
@@ -34,10 +46,12 @@ export default function SearchOverlay({ onClose, onPlay }: Props) {
       if (res.ok) {
         setResults(res.channels)
         setTotal(res.total)
+        setActiveIndex(0)
       }
     } catch {
       setResults([])
       setTotal(0)
+      setActiveIndex(0)
     } finally {
       setLoading(false)
     }
@@ -49,22 +63,84 @@ export default function SearchOverlay({ onClose, onPlay }: Props) {
     timerRef.current = setTimeout(() => search(v), 280)
   }
 
-  const handlePlay = (channel: Channel, mode: 'inline' | 'mpv' = 'inline') => {
+  const handlePlay = useCallback((channel: Channel, mode: 'inline' | 'mpv' = 'inline') => {
     onPlay(channel, mode)
     onClose()
-  }
+  }, [onClose, onPlay])
+
+  // Keyboard: ESC closes; arrows navigate; Enter plays; Cmd/Ctrl+Enter opens in mpv.
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const t = e.target
+      // Avoid hijacking regular typing, but keep navigation keys working.
+      if (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement) {
+        if (!['Escape', 'ArrowDown', 'ArrowUp', 'Enter'].includes(e.key)) return
+      }
+
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        onClose()
+        return
+      }
+
+      if (e.key === 'ArrowDown') {
+        if (results.length === 0) return
+        e.preventDefault()
+        setActiveIndex((i) => (i + 1) % results.length)
+        if (document.activeElement === inputRef.current) {
+          // Keep focus in the input while navigating.
+          inputRef.current?.focus()
+        }
+        return
+      }
+
+      if (e.key === 'ArrowUp') {
+        if (results.length === 0) return
+        e.preventDefault()
+        setActiveIndex((i) => (i - 1 + results.length) % results.length)
+        if (document.activeElement === inputRef.current) {
+          inputRef.current?.focus()
+        }
+        return
+      }
+
+      if (e.key === 'Enter') {
+        // When focus is not on the search input, let the focused element handle Enter.
+        if (document.activeElement && document.activeElement !== inputRef.current) return
+        const channel = results[activeIndex]
+        if (!channel) return
+        e.preventDefault()
+        const wantsMpv = (e.ctrlKey || e.metaKey)
+        handlePlay(channel, wantsMpv ? 'mpv' : 'inline')
+      }
+    }
+
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [activeIndex, handlePlay, onClose, results])
+
+  useEffect(() => {
+    const el = document.getElementById(`search-result-${activeIndex}`)
+    el?.scrollIntoView({ block: 'nearest' })
+  }, [activeIndex])
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="search-title"
       className="fixed inset-0 z-50 bg-bg-base/95 backdrop-blur-md flex flex-col animate-fade-in"
       onClick={(e) => { if (e.target === e.currentTarget) onClose() }}
     >
       {/* Search bar */}
       <div className="flex items-center gap-4 px-6 py-5 border-b border-violet-600/15 flex-shrink-0">
-        <span className="text-violet-400 text-lg">🔍</span>
+        <h2 id="search-title" className="sr-only">Buscar canais</h2>
+        <span className="text-violet-400 text-lg" aria-hidden="true">⌕</span>
         <input
           ref={inputRef}
           type="text"
+          aria-label="Buscar por canal, grupo ou fonte"
+          aria-describedby={hintId}
           placeholder="Buscar canais, grupos, fontes..."
           value={query}
           onChange={e => handleChange(e.target.value)}
@@ -76,10 +152,15 @@ export default function SearchOverlay({ onClose, onPlay }: Props) {
         )}
         <button
           onClick={onClose}
-          className="text-ink-500 hover:text-ink-200 transition-colors text-sm border border-ink-700 rounded px-2 py-1 font-mono"
+          className="min-h-11 rounded border border-ink-700 px-3 py-2 font-mono text-sm text-ink-500 transition-colors hover:text-ink-200 focus:outline-none focus:ring-2 focus:ring-violet-500/40"
+          aria-label="Fechar busca"
         >
           ESC
         </button>
+      </div>
+
+      <div id={hintId} className="px-6 pt-3 text-[11px] text-ink-600">
+        <span className="font-mono">↑↓</span> navegar · <span className="font-mono">Enter</span> reproduzir · <span className="font-mono">Ctrl/⌘+Enter</span> mpv · <span className="font-mono">ESC</span> fechar
       </div>
 
       {/* Results */}
@@ -98,11 +179,13 @@ export default function SearchOverlay({ onClose, onPlay }: Props) {
             </div>
 
             <div className="grid grid-cols-1 gap-1">
-              {results.map(channel => (
+              {results.map((channel, i) => (
                 <SearchResult
                   key={channel.id}
+                  id={`search-result-${i}`}
                   channel={channel}
                   query={query}
+                  active={channel.id === results[activeIndex]?.id}
                   onPlay={handlePlay}
                 />
               ))}
@@ -125,12 +208,14 @@ export default function SearchOverlay({ onClose, onPlay }: Props) {
 }
 
 interface ResultProps {
+  id: string
   channel: Channel
   query: string
+  active: boolean
   onPlay: (channel: Channel, mode?: 'inline' | 'mpv') => void
 }
 
-function SearchResult({ channel, query, onPlay }: ResultProps) {
+function SearchResult({ id, channel, query, active, onPlay }: ResultProps) {
   const { isFavorite, toggleFavorite, mpvAvailable } = useAppContext()
   const fav = isFavorite(channel.id)
 
@@ -149,17 +234,30 @@ function SearchResult({ channel, query, onPlay }: ResultProps) {
 
   return (
     <div
+      id={id}
       role="button"
       tabIndex={0}
       aria-label={`Reproduzir ${channel.title}`}
-      className="flex items-center gap-4 px-3 py-3 rounded-xl hover:bg-bg-elevated cursor-pointer
-                 transition-all duration-150 group border border-transparent hover:border-violet-600/10
-                 focus:outline-none focus:ring-2 focus:ring-violet-500/35"
+      className={`flex min-h-16 items-center gap-4 rounded-xl px-3 py-3 cursor-pointer
+        transition-all duration-150 group border focus:outline-none focus:ring-2 focus:ring-violet-500/35
+        ${active
+          ? 'border-violet-400/25 bg-violet-400/10'
+          : 'border-transparent hover:border-violet-600/10 hover:bg-bg-elevated'
+        }`}
       onClick={() => onPlay(channel)}
       onKeyDown={(event) => {
-        if (event.key === 'Enter' || event.key === ' ') {
+        if (event.key === 'Enter') {
           event.preventDefault()
-          onPlay(channel)
+          const wantsMpv = (event.ctrlKey || event.metaKey)
+          if (wantsMpv && mpvAvailable) {
+            onPlay(channel, 'mpv')
+          } else {
+            onPlay(channel, 'inline')
+          }
+        }
+        if (event.key === ' ') {
+          event.preventDefault()
+          onPlay(channel, 'inline')
         }
       }}
     >
@@ -187,29 +285,33 @@ function SearchResult({ channel, query, onPlay }: ResultProps) {
       </div>
 
       {/* Actions */}
-      <div className="flex gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
+      <div className="flex gap-1.5 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
         <button
+          type="button"
           onClick={e => { e.stopPropagation(); toggleFavorite(channel) }}
           title={fav ? 'Remover favorito' : 'Favoritar'}
           aria-label={fav ? `Remover ${channel.title} dos favoritos` : `Adicionar ${channel.title} aos favoritos`}
-          className={`flex h-7 w-7 items-center justify-center rounded-md border text-xs transition-all focus:outline-none focus:ring-2 focus:ring-red-500/30
+          aria-pressed={fav ? 'true' : 'false'}
+          className={`flex h-11 w-11 items-center justify-center rounded-md border text-sm transition-all focus:outline-none focus:ring-2 focus:ring-red-500/30
             ${fav ? 'text-red-400 border-red-500/40 bg-red-500/15' : 'text-ink-500 border-ink-700 bg-bg-elevated hover:text-red-400'}`}
         >
           {fav ? '♥' : '♡'}
         </button>
         <button
+          type="button"
           onClick={e => { e.stopPropagation(); onPlay(channel, 'inline') }}
           aria-label={`Reproduzir ${channel.title} no player interno`}
-          className="flex h-7 w-7 items-center justify-center rounded-md bg-violet-600/80 text-xs text-white transition-colors hover:bg-violet-500 focus:outline-none focus:ring-2 focus:ring-violet-500/35"
+          className="flex h-11 w-11 items-center justify-center rounded-md bg-violet-600/80 text-sm text-white transition-colors hover:bg-violet-500 focus:outline-none focus:ring-2 focus:ring-violet-500/35"
         >
           ▶
         </button>
         {mpvAvailable && (
           <button
+            type="button"
             onClick={e => { e.stopPropagation(); onPlay(channel, 'mpv') }}
             title="Abrir no mpv"
             aria-label={`Abrir ${channel.title} no mpv`}
-            className="flex h-7 w-7 items-center justify-center rounded-md border border-ink-700 bg-bg-elevated text-xs text-ink-400 transition-colors hover:text-emerald-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+            className="flex h-11 w-11 items-center justify-center rounded-md border border-ink-700 bg-bg-elevated text-sm text-ink-400 transition-colors hover:text-emerald-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
           >
             ⧉
           </button>

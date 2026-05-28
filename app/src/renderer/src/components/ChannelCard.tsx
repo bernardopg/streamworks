@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import type { Channel } from '@/types'
 import { useAppContext } from '@/context/AppContext'
 import ChannelLogo from './ChannelLogo'
@@ -10,7 +9,6 @@ interface Props {
 }
 
 export default function ChannelCard({ channel, onPlay }: Props) {
-  const [hovered, setHovered] = useState(false)
   const { isFavorite, toggleFavorite, nowPlaying, mpvAvailable } = useAppContext()
   const fav = isFavorite(channel.id)
   const isNowPlaying = nowPlaying?.id === channel.id
@@ -32,24 +30,21 @@ export default function ChannelCard({ channel, onPlay }: Props) {
     }
   }
 
+  const cardState = isNowPlaying
+    ? 'border-emerald-400/60 shadow-emerald hover:-translate-y-1'
+    : 'border-white/[0.08] hover:border-violet-400/40 hover:shadow-card-hover hover:-translate-y-1'
+
   return (
     <div
       role="button"
       tabIndex={0}
       aria-label={`Assistir ${channel.title}`}
       className={`
-        group relative w-48 flex-shrink-0 cursor-pointer select-none overflow-hidden rounded-2xl
-        border bg-[#0B0B17] shadow-card transition-all duration-200
+        group relative w-52 flex-shrink-0 snap-start cursor-pointer select-none overflow-hidden rounded-xl
+        border bg-[#0B0B17] shadow-card transition-all duration-200 will-change-transform
         focus:outline-none focus:ring-2 focus:ring-violet-500/50 focus:ring-offset-2 focus:ring-offset-bg-base
-        ${isNowPlaying
-          ? 'border-emerald-400/60 shadow-emerald'
-          : hovered
-            ? 'border-violet-400/40 shadow-card-hover -translate-y-1'
-            : 'border-white/[0.08] hover:border-white/15'
-        }
+        ${cardState}
       `}
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
       onClick={() => onPlay(channel, 'inline')}
       onKeyDown={handleKeyDown}
     >
@@ -68,11 +63,13 @@ export default function ChannelCard({ channel, onPlay }: Props) {
         </div>
 
         <button
+          type="button"
           onClick={handleFav}
-          className={`absolute right-2 top-2 flex h-8 w-8 items-center justify-center rounded-xl border text-sm backdrop-blur-md transition-all duration-150 focus:outline-none focus:ring-2 focus:ring-red-400/40 ${
+          aria-pressed={fav ? 'true' : 'false'}
+          className={`absolute right-2 top-2 flex h-11 w-11 items-center justify-center rounded-xl border text-base backdrop-blur-md transition-all duration-150 focus:outline-none focus:ring-2 focus:ring-red-400/40 ${
             fav
               ? 'border-red-400/40 bg-red-500/20 text-red-300'
-              : 'border-white/10 bg-black/35 text-ink-400 opacity-0 group-hover:opacity-100 group-focus:opacity-100 hover:text-white'
+              : 'border-white/10 bg-black/45 text-ink-400 hover:text-white'
           }`}
           title={fav ? 'Remover favorito' : 'Adicionar favorito'}
           aria-label={fav ? 'Remover favorito' : 'Adicionar favorito'}
@@ -80,7 +77,7 @@ export default function ChannelCard({ channel, onPlay }: Props) {
           {fav ? '♥' : '♡'}
         </button>
 
-        <div className={`absolute inset-0 flex items-center justify-center transition-all duration-200 ${hovered ? 'opacity-100' : 'opacity-0 group-focus:opacity-100'}`}>
+        <div className="absolute inset-0 flex items-center justify-center opacity-0 transition-all duration-200 group-hover:opacity-100 group-focus-within:opacity-100">
           <div className="flex h-12 w-12 items-center justify-center rounded-full border border-white/20 bg-white/15 shadow-card backdrop-blur-xl">
             <span className="ml-0.5 text-lg text-white">▶</span>
           </div>
@@ -101,10 +98,10 @@ export default function ChannelCard({ channel, onPlay }: Props) {
         </div>
       </div>
 
-      <div className={`absolute inset-x-0 bottom-0 flex items-center justify-between bg-gradient-to-t from-black/95 via-black/65 to-transparent px-3 py-2 transition-all duration-200 ${hovered ? 'translate-y-0 opacity-100' : 'translate-y-2 opacity-0 group-focus-within:translate-y-0 group-focus-within:opacity-100'}`}>
+      <div className="absolute inset-x-0 bottom-0 flex items-center justify-between bg-gradient-to-t from-black/95 via-black/65 to-transparent px-3 py-2 opacity-0 translate-y-2 transition-all duration-200 group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:translate-y-0 group-focus-within:opacity-100">
         <button
           onClick={(e) => { e.stopPropagation(); onPlay(channel, 'inline') }}
-          className="rounded-lg bg-violet-500 px-3 py-1.5 text-xs font-black text-white transition hover:bg-violet-400"
+          className="min-h-11 rounded-lg bg-violet-500 px-4 py-2 text-xs font-black text-white transition hover:bg-violet-400 focus:outline-none focus:ring-2 focus:ring-violet-300/60"
         >
           Assistir
         </button>
@@ -113,7 +110,7 @@ export default function ChannelCard({ channel, onPlay }: Props) {
             onClick={handleMpv}
             title="Abrir no mpv"
             aria-label={`Abrir ${channel.title} no mpv`}
-            className="rounded-lg border border-white/15 px-2.5 py-1.5 text-xs font-bold text-ink-300 transition hover:border-emerald-400/40 hover:text-emerald-300 focus:outline-none focus:ring-2 focus:ring-emerald-400/30"
+            className="min-h-11 rounded-lg border border-white/15 px-3 py-2 text-xs font-bold text-ink-300 transition hover:border-emerald-400/40 hover:text-emerald-300 focus:outline-none focus:ring-2 focus:ring-emerald-400/30"
           >
             mpv
           </button>

@@ -117,6 +117,7 @@ function probeFailureMessage(probe: StreamProbeResult, kind: StreamKind): string
 const PROBE_TIMEOUT_LABEL = '8s'
 
 export default function VideoPlayer({ channel, mode, onClose, onSwitchMode, onPlay }: Props) {
+  const containerRef = useRef<HTMLDivElement>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
   const hlsRef = useRef<Hls | null>(null)
   const mpegtsRef = useRef<mpegts.Player | null>(null)
@@ -376,33 +377,115 @@ export default function VideoPlayer({ channel, mode, onClose, onSwitchMode, onPl
     }).catch(() => {})
   }, [status, channel.title, channel.id])
 
-  const handleVolume = (v: number) => {
+  const handleVolume = useCallback((v: number) => {
+    const video = videoRef.current
     setVolume(v)
-    if (videoRef.current) videoRef.current.volume = v
-  }
+    if (!video) return
 
-  const toggleMute = () => {
+    video.volume = v
+    if (v > 0 && video.muted) {
+      video.muted = false
+      setMuted(false)
+    }
+  }, [])
+
+  const toggleMute = useCallback(() => {
     const v = videoRef.current
     if (!v) return
     v.muted = !v.muted
     setMuted(v.muted)
-  }
+  }, [])
 
-  const toggleFullscreen = () => {
-    const container = document.getElementById('player-container')
+  useEffect(() => {
+    const v = videoRef.current
+    if (!v) return
+    const onVol = () => {
+      setMuted(v.muted)
+      setVolume(v.volume)
+    }
+    // Sync initial state when a new channel mounts.
+    onVol()
+    v.addEventListener('volumechange', onVol)
+    return () => v.removeEventListener('volumechange', onVol)
+  }, [channel.id])
+
+  const toggleFullscreen = useCallback(() => {
+    const container = containerRef.current
     if (!container) return
+
     if (!document.fullscreenElement) {
       void container.requestFullscreen()
-      setFullscreen(true)
     } else {
       void document.exitFullscreen()
-      setFullscreen(false)
     }
-  }
+  }, [])
+
+  const handleClose = useCallback(() => {
+    if (document.fullscreenElement) {
+      void document.exitFullscreen().catch(() => {})
+    }
+    onClose()
+  }, [onClose])
+
+  useEffect(() => {
+    const onFsChange = () => setFullscreen(Boolean(document.fullscreenElement))
+    document.addEventListener('fullscreenchange', onFsChange)
+    return () => document.removeEventListener('fullscreenchange', onFsChange)
+  }, [])
+
+  // Keyboard shortcuts (when player is open):
+  // Space = play/pause, M = mute, F = fullscreen.
+  useEffect(() => {
+    if (mode !== 'inline') return
+    const onKeyDown = (e: KeyboardEvent) => {
+      const key = e.key
+      if (key === 'Escape') {
+        e.preventDefault()
+        handleClose()
+        return
+      }
+      if (key === 'm' || key === 'M') {
+        e.preventDefault()
+        toggleMute()
+        return
+      }
+      if (key === 'f' || key === 'F') {
+        e.preventDefault()
+        toggleFullscreen()
+        return
+      }
+      if (key === ' ') {
+        const target = e.target
+        if (target instanceof HTMLInputElement || target instanceof HTMLButtonElement) return
+        e.preventDefault()
+        const v = videoRef.current
+        if (!v) return
+        if (v.paused) {
+          void v.play().catch(() => {})
+        } else {
+          v.pause()
+        }
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [handleClose, mode, toggleFullscreen, toggleMute])
+
+  useEffect(() => {
+    return () => {
+      if (document.fullscreenElement) {
+        void document.exitFullscreen().catch(() => {})
+      }
+    }
+  }, [])
 
   return (
     <div
       id="player-container"
+      ref={containerRef}
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Player — ${channel.title}`}
       className="fixed inset-0 z-50 flex bg-[#050508]/98 text-ink-100 animate-fade-in"
     >
       <aside className="hidden w-80 flex-shrink-0 flex-col border-r border-white/10 bg-bg-surface/80 p-5 backdrop-blur-xl lg:flex">
@@ -411,8 +494,8 @@ export default function VideoPlayer({ channel, mode, onClose, onSwitchMode, onPl
             Playback
           </span>
           <button
-            onClick={onClose}
-            className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/10 text-ink-400 transition hover:border-white/25 hover:text-white focus:outline-none focus:ring-2 focus:ring-violet-500/40"
+            onClick={handleClose}
+            className="flex h-11 w-11 items-center justify-center rounded-xl border border-white/10 text-ink-400 transition hover:border-white/25 hover:text-white focus:outline-none focus:ring-2 focus:ring-violet-500/40"
             aria-label="Fechar player"
           >
             ✕
@@ -476,7 +559,7 @@ export default function VideoPlayer({ channel, mode, onClose, onSwitchMode, onPl
             <div className="truncate text-sm font-bold text-white">{channel.title}</div>
             <div className="truncate text-xs text-ink-500">{connectionNote || kindLabel(streamKind)}</div>
           </div>
-          <button onClick={onClose} className="ml-3 flex h-9 w-9 items-center justify-center rounded-xl border border-white/10 text-ink-300" aria-label="Fechar player">✕</button>
+          <button onClick={handleClose} className="ml-3 flex h-11 w-11 items-center justify-center rounded-xl border border-white/10 text-ink-300 focus:outline-none focus:ring-2 focus:ring-violet-500/40" aria-label="Fechar player">✕</button>
         </div>
 
         <div className="relative flex-1 overflow-hidden bg-black">
@@ -506,6 +589,7 @@ export default function VideoPlayer({ channel, mode, onClose, onSwitchMode, onPl
                 controls={false}
                 playsInline
                 muted={muted}
+                aria-label={`Vídeo — ${channel.title}`}
                 onPlay={() => setStatus('playing')}
               />
 
@@ -560,7 +644,7 @@ export default function VideoPlayer({ channel, mode, onClose, onSwitchMode, onPl
 
               {status === 'playing' && (
                 <div className="absolute inset-x-0 bottom-0 flex items-center gap-4 bg-gradient-to-t from-black/80 to-transparent p-4 opacity-0 transition-opacity duration-300 hover:opacity-100 focus-within:opacity-100">
-                  <button onClick={toggleMute} className="w-8 text-center text-sm text-white" aria-label="Alternar mudo">
+                  <button onClick={toggleMute} title="M" className="flex h-11 w-11 items-center justify-center rounded-lg text-center text-sm text-white hover:bg-white/10 focus:outline-none focus:ring-2 focus:ring-violet-500/40" aria-label="Alternar mudo">
                     {muted ? '🔇' : volume > 0.5 ? '🔊' : '🔉'}
                   </button>
                   <input
@@ -575,13 +659,13 @@ export default function VideoPlayer({ channel, mode, onClose, onSwitchMode, onPl
                     <div className="flex items-center gap-1">
                       <button
                         onClick={() => { if (hlsRef.current) { hlsRef.current.currentLevel = -1; setHlsCurrentLevel(-1) } }}
-                        className={`rounded px-2 py-1 text-xs font-bold transition ${hlsCurrentLevel === -1 ? 'bg-violet-500 text-white' : 'text-ink-400 hover:text-white'}`}
+                        className={`min-h-9 rounded px-3 py-1 text-xs font-bold transition ${hlsCurrentLevel === -1 ? 'bg-violet-500 text-white' : 'text-ink-400 hover:text-white'}`}
                       >Auto</button>
                       {hlsLevels.map((lvl, i) => (
                         <button
                           key={i}
                           onClick={() => { if (hlsRef.current) { hlsRef.current.currentLevel = i; setHlsCurrentLevel(i) } }}
-                          className={`rounded px-2 py-1 text-xs font-bold transition ${hlsCurrentLevel === i ? 'bg-violet-500 text-white' : 'text-ink-400 hover:text-white'}`}
+                          className={`min-h-9 rounded px-3 py-1 text-xs font-bold transition ${hlsCurrentLevel === i ? 'bg-violet-500 text-white' : 'text-ink-400 hover:text-white'}`}
                         >
                           {lvl.height > 0 ? `${lvl.height}p` : `${Math.round(lvl.bitrate / 1000)}k`}
                         </button>
@@ -595,7 +679,7 @@ export default function VideoPlayer({ channel, mode, onClose, onSwitchMode, onPl
                         : `${Math.round(currentBitrate / 1000)} kbps`}
                     </span>
                   )}
-                  <button onClick={toggleFullscreen} className="rounded-lg border border-white/15 px-3 py-1.5 text-sm text-white" aria-label="Tela cheia">
+                  <button onClick={toggleFullscreen} className="min-h-11 rounded-lg border border-white/15 px-4 py-2 text-sm text-white hover:bg-white/10 focus:outline-none focus:ring-2 focus:ring-violet-500/40" aria-label="Tela cheia">
                     {fullscreen ? 'Sair da tela cheia' : 'Tela cheia'}
                   </button>
                 </div>

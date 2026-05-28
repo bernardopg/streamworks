@@ -155,7 +155,7 @@
           <span class="badge">${profile.entries} itens</span>
           <a class="badge" href="../../playlists/current/profiles/${encodeURIComponent(profile.slug)}.m3u">.m3u</a>
         </div>
-        <div class="muted" style="margin-top:6px;font-size:11px;">${escapeHtml(profile.description || "Playlist personalizada")}</div>
+        <div class="profile-description muted">${escapeHtml(profile.description || "Playlist personalizada")}</div>
       `;
       profileManifestEl.appendChild(card);
     }
@@ -890,14 +890,14 @@
     }
     for (const row of data.ranking) {
       const rate = typeof row.success_rate === "number" ? row.success_rate : 0;
-      const rateColor =
-        rate >= 70 ? "#4caf82" : rate >= 40 ? "#ff9557" : "#e05252";
+      const rateClass =
+        rate >= 70 ? "rate-good" : rate >= 40 ? "rate-warn" : "rate-bad";
       const tr = document.createElement("tr");
       tr.innerHTML = `
         <td><code>${escapeHtml(row.source || "")}</code></td>
         <td><span class="pill pill-good">${row.valid ?? 0}</span></td>
         <td><span class="pill pill-bad">${row.invalid ?? 0}</span></td>
-        <td style="color:${rateColor};font-weight:600">${rate.toFixed(1)}%</td>
+        <td class="rate-cell ${rateClass}">${rate.toFixed(1)}%</td>
         <td>${row.score ?? ""}</td>`;
       rankingTableEl.appendChild(tr);
     }

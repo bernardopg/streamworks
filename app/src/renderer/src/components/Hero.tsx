@@ -33,11 +33,10 @@ export default function Hero({ channel: initial, onPlay }: Props) {
   const channel = featured[current] ?? initial
 
   return (
-    <section className="relative min-h-[330px] overflow-hidden border-b border-white/5 bg-[#07070D]">
+    <section className="relative min-h-[330px] overflow-hidden border-b border-white/5 bg-[#07070D]" aria-label="Canal em destaque">
       <div className="absolute inset-0">
-        <div className="absolute -left-32 top-0 h-96 w-96 rounded-full bg-violet-600/20 blur-3xl" />
-        <div className="absolute right-10 top-10 h-72 w-72 rounded-full bg-emerald-500/10 blur-3xl" />
-        <div className="absolute inset-0 bg-[linear-gradient(115deg,rgba(7,7,13,0.98)_0%,rgba(7,7,13,0.86)_43%,rgba(19,19,40,0.42)_100%)]" />
+        <div className="absolute inset-0 bg-[linear-gradient(115deg,rgba(7,7,13,0.98)_0%,rgba(7,7,13,0.88)_48%,rgba(19,19,40,0.54)_100%)]" />
+        <div className="absolute inset-x-7 top-6 h-px bg-gradient-to-r from-violet-300/0 via-violet-300/50 to-violet-300/0" />
         <div className="absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-bg-base to-transparent" />
       </div>
 
@@ -45,7 +44,7 @@ export default function Hero({ channel: initial, onPlay }: Props) {
         <div className="max-w-3xl animate-slide-up">
           <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.035] px-3 py-1.5 text-[10px] font-black uppercase tracking-[0.24em] text-ink-400">
             <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-            Control room · catálogo validado pelo Python
+            Destaque operacional · pronto para teste
           </div>
 
           <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -62,12 +61,12 @@ export default function Hero({ channel: initial, onPlay }: Props) {
             )}
           </div>
 
-          <h1 className="mb-4 max-w-2xl text-4xl font-black leading-[0.95] tracking-[-0.04em] text-white md:text-6xl">
+          <h1 className="mb-4 max-w-2xl text-4xl font-black leading-[0.95] tracking-[-0.02em] text-white md:text-6xl">
             {channel.title}
           </h1>
 
           <p className="mb-6 max-w-xl text-sm leading-relaxed text-ink-400">
-            Abra no player interno quando a origem estiver saudável. Se o source for instável, use mpv para confirmar antes de descartar a lista.
+            Primeiro teste no player interno. Se o stream cair, confirme no mpv antes de descartar a fonte.
           </p>
 
           <div className="flex flex-wrap items-center gap-3">
@@ -91,9 +90,9 @@ export default function Hero({ channel: initial, onPlay }: Props) {
         </div>
 
         <div className="hidden justify-self-end lg:block">
-          <div className="relative h-64 w-64 overflow-hidden rounded-[2rem] border border-white/10 bg-bg-elevated shadow-card">
+          <div className="relative h-64 w-64 overflow-hidden rounded-2xl border border-white/10 bg-bg-elevated shadow-card">
             <ChannelLogo channel={channel} className="h-full w-full" size="lg" />
-            <div className="absolute inset-0 rounded-[2rem] ring-1 ring-inset ring-white/10" />
+            <div className="absolute inset-0 rounded-2xl ring-1 ring-inset ring-white/10" />
           </div>
           {featured.length > 1 && (
             <div className="mt-4 flex justify-center gap-1.5">
@@ -102,10 +101,12 @@ export default function Hero({ channel: initial, onPlay }: Props) {
                   key={i}
                   onClick={() => setCurrent(i)}
                   aria-label={`Selecionar destaque ${i + 1}`}
-                  className={`h-1.5 rounded-full transition-all duration-300 ${
-                    i === current ? 'w-8 bg-violet-300' : 'w-2 bg-white/20 hover:bg-white/40'
+                  className={`flex h-8 items-center justify-center rounded-full px-1 transition-all duration-300 ${
+                    i === current ? 'w-10 bg-violet-300/15' : 'w-8 hover:bg-white/10'
                   }`}
-                />
+                >
+                  <span className={`h-1.5 rounded-full ${i === current ? 'w-8 bg-violet-300' : 'w-2 bg-white/25'}`} />
+                </button>
               ))}
             </div>
           )}

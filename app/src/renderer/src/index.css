@@ -36,6 +36,16 @@
     overflow: hidden;
   }
 
+  ::selection {
+    background: rgba(124, 58, 237, 0.35);
+    color: #fff;
+  }
+
+  :focus-visible {
+    outline: 2px solid rgba(167, 139, 250, 0.9);
+    outline-offset: 3px;
+  }
+
   /* Custom scrollbar */
   ::-webkit-scrollbar {
     width: 4px;
@@ -88,6 +98,7 @@
            hover:bg-violet-500 active:bg-violet-700
            transition-all duration-150 shadow-violet-sm
            hover:shadow-violet focus:outline-none focus:ring-2 focus:ring-violet-500/50;
+    min-height: 44px;
   }
 
   /* Ghost button */
@@ -96,6 +107,7 @@
            hover:border-violet-500 hover:bg-violet-600/10 hover:text-violet-200
            active:bg-violet-600/20 transition-all duration-150
            focus:outline-none focus:ring-2 focus:ring-violet-500/50;
+    min-height: 44px;
   }
 
   /* Quality badge */
@@ -134,11 +146,24 @@
 
   /* Category row scroll */
   .channels-scroll {
-    @apply flex gap-4 overflow-x-auto pb-2;
+    @apply flex gap-4 overflow-x-auto pb-2 snap-x snap-proximity;
+    scroll-padding-inline: 1rem;
+    overscroll-behavior-x: contain;
     scrollbar-width: none;
   }
   .channels-scroll::-webkit-scrollbar {
     display: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.001ms !important;
+      animation-iteration-count: 1 !important;
+      scroll-behavior: auto !important;
+      transition-duration: 0.001ms !important;
+    }
   }
 }
 

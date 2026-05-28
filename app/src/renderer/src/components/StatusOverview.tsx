@@ -129,7 +129,7 @@ export default function StatusOverview({ categories, backendState, backendReady,
                     key={p.id}
                     onClick={() => setPreset(p.id)}
                     title={p.hint}
-                    className={`rounded-full border px-2 py-0.5 text-[10px] font-bold transition ${
+                    className={`min-h-9 rounded-full border px-3 py-1 text-[10px] font-bold transition ${
                       preset === p.id
                         ? 'border-violet-400/40 bg-violet-400/15 text-violet-200'
                         : 'border-white/10 text-ink-600 hover:text-ink-400'
@@ -144,11 +144,12 @@ export default function StatusOverview({ categories, backendState, backendReady,
             <button
               onClick={() => void startRefresh(preset)}
               disabled={isRefreshing || !backendReady}
-              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[10px] font-black uppercase tracking-[0.16em] transition ${
+              className={`inline-flex min-h-11 items-center gap-1.5 rounded-full border px-4 py-2 text-[10px] font-black uppercase tracking-[0.16em] transition ${
                 isRefreshing
                   ? 'cursor-not-allowed border-violet-400/20 bg-violet-400/10 text-violet-400'
                   : 'border-violet-400/25 bg-violet-400/10 text-violet-200 hover:bg-violet-400/20'
               }`}
+              title={backendReady ? `Executar validação (${preset})` : 'Aguardando backend'}
             >
               {isRefreshing ? (
                 <>
@@ -169,7 +170,7 @@ export default function StatusOverview({ categories, backendState, backendReady,
             {isRefreshing && (
               <button
                 onClick={() => setShowLog(v => !v)}
-                className="text-[10px] text-ink-600 hover:text-ink-400 underline"
+                className="min-h-9 rounded px-2 text-[10px] text-ink-600 underline hover:text-ink-400 focus:outline-none focus:ring-2 focus:ring-violet-500/30"
               >
                 {showLog ? 'ocultar log' : 'ver log'}
               </button>
@@ -178,7 +179,7 @@ export default function StatusOverview({ categories, backendState, backendReady,
 
           {/* Log panel */}
           {showLog && isRefreshing && lastLines.length > 0 && (
-            <div className="rounded-xl border border-white/10 bg-black/30 p-2 font-mono text-[10px] text-ink-500 space-y-0.5 max-h-28 overflow-y-auto">
+            <div className="max-h-28 space-y-0.5 overflow-y-auto rounded-xl border border-white/10 bg-black/30 p-2 font-mono text-[10px] text-ink-500" aria-live="polite">
               {lastLines.map((line, i) => (
                 <div key={i} className="truncate">{line}</div>
               ))}
