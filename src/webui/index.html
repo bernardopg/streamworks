@@ -98,13 +98,13 @@
             <button type="button" data-search="record">Record</button>
             <button type="button" data-search="sbt">SBT</button>
           </div>
-          <select id="groupFilter">
+          <select id="groupFilter" aria-label="Filtrar por grupo" title="Filtrar por grupo">
             <option value="">Todos os grupos</option>
           </select>
-          <select id="sourceFilter">
+          <select id="sourceFilter" aria-label="Filtrar por fonte" title="Filtrar por fonte">
             <option value="">Todas as fontes</option>
           </select>
-          <select id="sortFilter">
+          <select id="sortFilter" aria-label="Ordenar biblioteca" title="Ordenar biblioteca">
             <option value="title">Ordenar por título</option>
             <option value="group">Ordenar por grupo</option>
             <option value="source">Ordenar por fonte</option>
@@ -148,7 +148,7 @@
 
         <div class="panel">
           <h3>Pack atual</h3>
-          <div id="profileManifest" class="list" style="max-height:180px;"></div>
+          <div id="profileManifest" class="list profile-manifest-list"></div>
         </div>
       </aside>
 
@@ -159,7 +159,7 @@
             <div id="playerMeta" class="micro"></div>
           </header>
           <div class="video-wrap">
-            <video id="player" controls playsinline preload="none"></video>
+            <video id="player" controls preload="none"></video>
             <div id="playerLoading" class="player-loading" hidden>
               <div class="player-spinner"></div>
               <span>Conectando ao stream…</span>
