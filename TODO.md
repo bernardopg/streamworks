@@ -411,6 +411,12 @@ Roadmap estruturado por prioridade (P0 → P4) e dificuldade. Os itens são orga
 - **Dificuldade:** Fácil
 - **Fix:** `feedback()` em `iptv_pipeline.py` detecta `JOURNAL_STREAM` no ambiente (set automaticamente pelo systemd) e adiciona prefixo de prioridade SD_JOURNAL (`<3>`/`<4>`/`<6>`/`<7>`) a cada linha. Sem overhead quando não está sob systemd. Zero dependências externas.
 
+#### ~~[P3-IMP-015] Acessibilidade avançada e cancelamento no Electron~~ ✅ IMPLEMENTADO (2026-05-28)
+
+- **Descrição:** Refinar o app Electron para navegação por teclado mais previsível, menos movimento automático e controle explícito de validações longas.
+- **Dificuldade:** Média
+- **Fix:** Search overlay e player agora têm focus trap, restauração de foco e atalhos seguros para IME; cards evitam acionamento duplicado por eventos de filhos; sidebar marca item ativo com `aria-current`; carrossel/scroll respeitam `prefers-reduced-motion`. Control Room adicionou POST `/api/cancel` protegido por token, que envia SIGINT ao job atual; o Electron expõe botão "cancelar" durante validação e mantém polling até o backend confirmar o fim do processo.
+
 ### Tests
 
 #### ~~[P3-TEST-004] Testes de cobertura (Coverage.py)~~ ✅ IMPLEMENTADO (2026-05-27)
@@ -510,20 +516,20 @@ Roadmap estruturado por prioridade (P0 → P4) e dificuldade. Os itens são orga
 
 ## Métricas
 
-| Métrica                    | Alvo                  | Status                                                                                                                                                 |
-| -------------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Métrica                    | Alvo                  | Status                                                                                                                                                                                                          |
+| -------------------------- | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Cobertura de testes        | 80%+                  | ⚠️ 186 testes / 57% coverage no escopo exercitado (parse, validate, integração, reports, profiles, Control Room, regressões Electron, HTTP text, visual theme, repo hygiene, Kodi network, fuzzing, benchmarks) |
-| Type hints                 | 100%                  | ✅ 100% em `iptv_pipeline.py` e `iptv_ops.py`                                                                                                          |
-| Bugs P0 abertos            | 0                     | ✅ 0 bugs conhecidos; 0 auditorias críticas abertas                                                                                                    |
-| Bugs P1 abertos            | 0-2                   | ✅ 0 bugs conhecidos; 0 auditorias altas abertas                                                                                                       |
-| Performance (discover)     | <2 min                | ✅ paralelo (8 workers + cache)                                                                                                                        |
-| Performance (validate 10k) | <10 min               | ⚠️ ~15 min (preset `moderate` com cache)                                                                                                               |
-| Uptime dashboard           | 99%+                  | ✅ rebuild automático em cada update                                                                                                                   |
-| Documentação               | 100% funções públicas | ⚠️ 68% (45/66 em iptv_pipeline.py)                                                                                                                     |
-| Perfis configurados        | —                     | ✅ 28 perfis (BR, LATAM, EU, US, temáticos)                                                                                                            |
-| Dead code                  | 0                     | ✅ `_proxy_env_args()` removido                                                                                                                        |
-| Electron prod audit        | 0 high/moderate       | ✅ `npm audit --omit=dev` limpo em 2026-05-27                                                                                                          |
-| Electron dev/build audit   | 0 high/moderate       | ✅ `npm audit` limpo em 2026-05-27                                                                                                                     |
+| Type hints                 | 100%                  | ✅ 100% em `iptv_pipeline.py` e `iptv_ops.py`                                                                                                                                                                   |
+| Bugs P0 abertos            | 0                     | ✅ 0 bugs conhecidos; 0 auditorias críticas abertas                                                                                                                                                             |
+| Bugs P1 abertos            | 0-2                   | ✅ 0 bugs conhecidos; 0 auditorias altas abertas                                                                                                                                                                |
+| Performance (discover)     | <2 min                | ✅ paralelo (8 workers + cache)                                                                                                                                                                                 |
+| Performance (validate 10k) | <10 min               | ⚠️ ~15 min (preset `moderate` com cache)                                                                                                                                                                        |
+| Uptime dashboard           | 99%+                  | ✅ rebuild automático em cada update                                                                                                                                                                            |
+| Documentação               | 100% funções públicas | ⚠️ 68% (45/66 em iptv_pipeline.py)                                                                                                                                                                              |
+| Perfis configurados        | —                     | ✅ 28 perfis (BR, LATAM, EU, US, temáticos)                                                                                                                                                                     |
+| Dead code                  | 0                     | ✅ `_proxy_env_args()` removido                                                                                                                                                                                 |
+| Electron prod audit        | 0 high/moderate       | ✅ `npm audit --omit=dev` limpo em 2026-05-27                                                                                                                                                                   |
+| Electron dev/build audit   | 0 high/moderate       | ✅ `npm audit` limpo em 2026-05-27                                                                                                                                                                              |
 
 ---
 

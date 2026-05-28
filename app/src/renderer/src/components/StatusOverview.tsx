@@ -66,7 +66,7 @@ export default function StatusOverview({ categories, backendState, backendReady,
   const [preset, setPreset] = useState('fast')
   const [presets, setPresets] = useState<PresetOption[]>(FALLBACK_PRESETS)
 
-  const { status, validateStatus, isRefreshing, startRefresh } = usePlaylistRefresh(onPlaylistUpdated)
+  const { status, validateStatus, isRefreshing, startRefresh, cancelRefresh } = usePlaylistRefresh(onPlaylistUpdated)
 
   useEffect(() => {
     if (!backendReady) return
@@ -168,12 +168,21 @@ export default function StatusOverview({ categories, backendState, backendReady,
             )}
 
             {isRefreshing && (
-              <button
-                onClick={() => setShowLog(v => !v)}
-                className="min-h-9 rounded px-2 text-[10px] text-ink-600 underline hover:text-ink-400 focus:outline-none focus:ring-2 focus:ring-violet-500/30"
-              >
-                {showLog ? 'ocultar log' : 'ver log'}
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => setShowLog(v => !v)}
+                  className="min-h-9 rounded px-2 text-[10px] text-ink-600 underline hover:text-ink-400 focus:outline-none focus:ring-2 focus:ring-violet-500/30"
+                >
+                  {showLog ? 'ocultar log' : 'ver log'}
+                </button>
+                <button
+                  onClick={cancelRefresh}
+                  className="min-h-9 rounded px-2 text-[10px] text-red-400 underline hover:text-red-300 focus:outline-none focus:ring-2 focus:ring-red-500/30"
+                  title="Cancelar validação"
+                >
+                  cancelar
+                </button>
+              </div>
             )}
           </div>
 

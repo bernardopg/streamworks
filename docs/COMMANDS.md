@@ -333,16 +333,17 @@ Sobe o servidor HTTP local do control room em `http://127.0.0.1:8472/`.
 
 Endpoints operacionais:
 
-| Endpoint                         | Método | Ação                                                |
-| -------------------------------- | ------ | --------------------------------------------------- |
-| `/api/status`                    | `GET`  | Estado do job em background e últimas linhas de log |
-| `/api/update`                    | `POST` | Dispara `./iptv update`                             |
-| `/api/fetch`                     | `POST` | Dispara `./iptv fetch`                              |
-| `/api/merge`                     | `POST` | Dispara `./iptv merge`                              |
-| `/api/normalize`                 | `POST` | Dispara `./iptv normalize`                          |
-| `/api/profiles`                  | `POST` | Dispara `./iptv profiles`                           |
-| `/api/archive`                   | `POST` | Dispara `./iptv archive`                            |
-| `/api/dashboard`                 | `POST` | Dispara `./iptv dashboard`                          |
+| Endpoint         | Método | Ação                                                |
+| ---------------- | ------ | --------------------------------------------------- |
+| `/api/status`    | `GET`  | Estado do job em background e últimas linhas de log |
+| `/api/update`    | `POST` | Dispara `./iptv update`                             |
+| `/api/fetch`     | `POST` | Dispara `./iptv fetch`                              |
+| `/api/merge`     | `POST` | Dispara `./iptv merge`                              |
+| `/api/normalize` | `POST` | Dispara `./iptv normalize`                          |
+| `/api/profiles`  | `POST` | Dispara `./iptv profiles`                           |
+| `/api/archive`   | `POST` | Dispara `./iptv archive`                            |
+| `/api/dashboard` | `POST` | Dispara `./iptv dashboard`                          |
+| `/api/cancel`    | `POST` | Solicita cancelamento do job atual via SIGINT       |
 
 Só um job de pipeline roda por vez; se houver operação em curso, o endpoint retorna `{"ok": false, "message": "Outra operação já está em andamento"}`.
 

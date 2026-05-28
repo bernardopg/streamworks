@@ -274,6 +274,7 @@ export default function SearchOverlay({ onClose, onPlay }: Props) {
                   channel={channel}
                   query={query}
                   active={channel.id === results[activeIndex]?.id}
+                  onSetActive={() => setActiveIndex(i)}
                   onPlay={handlePlay}
                 />
               ))}
@@ -300,10 +301,11 @@ interface ResultProps {
   channel: Channel
   query: string
   active: boolean
+  onSetActive?: () => void
   onPlay: (channel: Channel, mode?: 'inline' | 'mpv') => void
 }
 
-function SearchResult({ id, channel, query, active, onPlay }: ResultProps) {
+function SearchResult({ id, channel, query, active, onSetActive, onPlay }: ResultProps) {
   const { isFavorite, toggleFavorite, mpvAvailable } = useAppContext()
   const fav = isFavorite(channel.id)
 
@@ -331,8 +333,10 @@ function SearchResult({ id, channel, query, active, onPlay }: ResultProps) {
         ${active
           ? 'border-violet-400/25 bg-violet-400/10'
           : 'border-transparent hover:border-violet-600/10 hover:bg-bg-elevated'
-        }`}
+      }`}
       onClick={() => onPlay(channel)}
+      onMouseEnter={onSetActive}
+      onFocus={onSetActive}
       onKeyDown={(event) => {
         if (event.currentTarget !== event.target) return
         if (event.key === 'Enter') {

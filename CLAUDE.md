@@ -95,7 +95,7 @@ python3 -m pytest tests/ -q --tb=short       # saída compacta
 | `tests/test_reports.py`           | `render_validation_report_html`, `compare_validations`     | 18     |
 | `tests/test_profiles.py`          | `profile_matches` com sources/groups/languages/regions     | 21     |
 | `tests/test_fuzzing.py`           | Robustez do parser com M3U malformado e aleatório          | 39     |
-| `tests/test_benchmarks.py`        | Baselines de parse, merge e normalize com fixtures grandes  | 5      |
+| `tests/test_benchmarks.py`        | Baselines de parse, merge e normalize com fixtures grandes | 5      |
 
 ### Padrão de isolamento
 
@@ -137,14 +137,14 @@ with patch.object(iptv_pipeline, "validate_stream", side_effect=minha_funcao):
 
 ### Validação
 
-| Variável                | Padrão  | Descrição                                      |
-| ----------------------- | ------- | ---------------------------------------------- |
-| `IPTV_TIMEOUT`          | `20`    | Timeout por stream (segundos)                  |
-| `IPTV_WORKERS`          | `32`    | Threads de validação paralela                  |
-| `VALIDATION_LIMIT`      | `0`     | Validar só N streams (0 = todos)               |
-| `IPTV_CACHE_TTL`        | `604800` | Validade do cache em segundos (0 = desativa)  |
-| `IPTV_HOST_CONCURRENCY` | `48`     | Máximo de conexões simultâneas por hostname   |
-| `IPTV_HOST_DELAY_MS`    | `0`     | Delay mínimo entre requests ao mesmo host (ms) |
+| Variável                | Padrão   | Descrição                                      |
+| ----------------------- | -------- | ---------------------------------------------- |
+| `IPTV_TIMEOUT`          | `20`     | Timeout por stream (segundos)                  |
+| `IPTV_WORKERS`          | `32`     | Threads de validação paralela                  |
+| `VALIDATION_LIMIT`      | `0`      | Validar só N streams (0 = todos)               |
+| `IPTV_CACHE_TTL`        | `604800` | Validade do cache em segundos (0 = desativa)   |
+| `IPTV_HOST_CONCURRENCY` | `48`     | Máximo de conexões simultâneas por hostname    |
+| `IPTV_HOST_DELAY_MS`    | `0`      | Delay mínimo entre requests ao mesmo host (ms) |
 
 ### Alertas e execução headless
 
@@ -276,22 +276,22 @@ archive_outputs()
 
 #### Pipeline
 
-| Símbolo                                | Descrição                                                                                   |
-| -------------------------------------- | ------------------------------------------------------------------------------------------- |
-| `discover_sources(max_links, workers)` | Crawla seeds em paralelo, extrai URLs M3U                                                   |
-| `fetch_sources(timeout, workers, ...)` | Download paralelo com rate limiting e auth                                                  |
-| `fetch_one_source(spec, out_dir, ...)` | Baixa uma fonte, retorna dict com status                                                    |
-| `merge_playlists(input_root)`          | Consolida raw → master (dedup por URL)                                                      |
-| `normalize_playlist(input_file)`       | Aplica filtros, rejeita esquemas não-media, dedup                                           |
-| `validate_playlist(input_file, ...)`   | Valida streams com cache + limiter, gera relatório                                          |
-| `validate_stream(url, timeout, ...)`   | Testa um stream via ffmpeg → curl → HTTP                                                    |
-| `build_profiles()`                     | Gera recortes temáticos segundo profiles.json                                               |
-| `profile_matches(entry, profile)`      | Testa se entry bate critérios: sources, groups, hosts, include, exclude, languages, regions |
-| `build_stats()`                        | Consolida métricas e histórico de validações para o dashboard                               |
-| `render_dashboard(stats)`              | Gera HTML + JSON do dashboard a partir de templates                                         |
-| `archive_outputs(today)`               | Copia saídas correntes para arquivo histórico                                               |
-| `compress_old_data(min_age_days, dry_run)` | Comprime reports/archive antigos em `tar.gz`                                             |
-| `daily_refresh()`                      | Executa pipeline completo em sequência                                                      |
+| Símbolo                                    | Descrição                                                                                   |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------- |
+| `discover_sources(max_links, workers)`     | Crawla seeds em paralelo, extrai URLs M3U                                                   |
+| `fetch_sources(timeout, workers, ...)`     | Download paralelo com rate limiting e auth                                                  |
+| `fetch_one_source(spec, out_dir, ...)`     | Baixa uma fonte, retorna dict com status                                                    |
+| `merge_playlists(input_root)`              | Consolida raw → master (dedup por URL)                                                      |
+| `normalize_playlist(input_file)`           | Aplica filtros, rejeita esquemas não-media, dedup                                           |
+| `validate_playlist(input_file, ...)`       | Valida streams com cache + limiter, gera relatório                                          |
+| `validate_stream(url, timeout, ...)`       | Testa um stream via ffmpeg → curl → HTTP                                                    |
+| `build_profiles()`                         | Gera recortes temáticos segundo profiles.json                                               |
+| `profile_matches(entry, profile)`          | Testa se entry bate critérios: sources, groups, hosts, include, exclude, languages, regions |
+| `build_stats()`                            | Consolida métricas e histórico de validações para o dashboard                               |
+| `render_dashboard(stats)`                  | Gera HTML + JSON do dashboard a partir de templates                                         |
+| `archive_outputs(today)`                   | Copia saídas correntes para arquivo histórico                                               |
+| `compress_old_data(min_age_days, dry_run)` | Comprime reports/archive antigos em `tar.gz`                                                |
+| `daily_refresh()`                          | Executa pipeline completo em sequência                                                      |
 
 #### Relatórios e análise
 

@@ -134,7 +134,6 @@ const PROBE_TIMEOUT_LABEL = '8s'
 export default function VideoPlayer({ channel, mode, onClose, onSwitchMode, onPlay }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
   const prevActiveRef = useRef<HTMLElement | null>(null)
-  const composingRef = useRef(false)
   const videoRef = useRef<HTMLVideoElement>(null)
   const hlsRef = useRef<Hls | null>(null)
   const mpegtsRef = useRef<mpegts.Player | null>(null)
@@ -398,6 +397,11 @@ export default function VideoPlayer({ channel, mode, onClose, onSwitchMode, onPl
   }, [])
 
   useEffect(() => {
+    // Move focus into the dialog so Tab trapping works reliably.
+    containerRef.current?.focus()
+  }, [])
+
+  useEffect(() => {
     if (status !== 'error') { setAltSources([]); return }
     fetchChannels({ q: channel.title, limit: 10 }).then(res => {
       if (res.ok) {
@@ -468,7 +472,7 @@ export default function VideoPlayer({ channel, mode, onClose, onSwitchMode, onPl
     if (mode !== 'inline') return
     const onKeyDown = (e: KeyboardEvent) => {
       // If an IME is composing, don't treat Escape/Space as player shortcuts.
-      if (e.isComposing || composingRef.current || e.key === 'Process') return
+      if (e.isComposing || e.key === 'Process') return
 
       const key = e.key
       if (key === 'Escape') {
@@ -522,8 +526,6 @@ export default function VideoPlayer({ channel, mode, onClose, onSwitchMode, onPl
       aria-busy={status === 'probing' || status === 'loading'}
       className="fixed inset-0 z-50 flex bg-[#050508]/98 text-ink-100 animate-fade-in"
       onKeyDown={(e) => {
-        if (e.type === 'compositionstart') composingRef.current = true
-        if (e.type === 'compositionend') composingRef.current = false
         if (e.key !== 'Tab') return
         const root = containerRef.current
         if (!root) return

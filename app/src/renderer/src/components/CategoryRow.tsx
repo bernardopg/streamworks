@@ -25,7 +25,8 @@ export default function CategoryRow({ category, channels: initialChannels, onPla
   }, [category.slug, category.count, initialChannels])
 
   const scroll = (dir: 'left' | 'right') => {
-    scrollRef.current?.scrollBy({ left: dir === 'right' ? 720 : -720, behavior: 'smooth' })
+    const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    scrollRef.current?.scrollBy({ left: dir === 'right' ? 720 : -720, behavior: prefersReduced ? 'auto' : 'smooth' })
   }
 
   const loadMore = useCallback(async () => {

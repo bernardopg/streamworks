@@ -9,6 +9,7 @@ import mimetypes
 import os
 import re
 import secrets
+import signal
 import socket
 import subprocess
 import sys
@@ -799,6 +800,7 @@ _MUTATING_PATHS = {
     "/api/kodi/install-addon",
     "/api/kodi/install-inputstreams",
     "/api/validate",
+    "/api/cancel",
 }
 
 
@@ -1216,6 +1218,31 @@ def _start_pipeline_cmd(cmd: list[str], label: str) -> tuple[bool, str]:
     return True, "ok"
 
 
+def _cancel_current_job() -> tuple[bool, str]:
+    """Best-effort cancellation for the current background pipeline job."""
+    global _update_proc
+    with _update_lock:
+        proc = _update_proc
+        if not _update_state.get("running") or proc is None:
+            return False, "Nenhuma operação em andamento"
+
+    try:
+        # Prefer SIGINT so the CLI can shutdown cleanly.
+        if proc.poll() is None:
+            proc.send_signal(signal.SIGINT)
+        with _update_lock:
+            _update_state["log"].append("[info] cancel solicitado (SIGINT)")
+            if len(_update_state["log"]) > 500:
+                _update_state["log"] = _update_state["log"][-500:]
+        return True, "cancel solicitado"
+    except Exception as exc:
+        with _update_lock:
+            _update_state["log"].append(f"[warn] cancel falhou: {exc}")
+            if len(_update_state["log"]) > 500:
+                _update_state["log"] = _update_state["log"][-500:]
+        return False, "cancel falhou"
+
+
 def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
     class Handler(BaseHTTPRequestHandler):
         server_version = "IPTVControlRoom/1.0"
@@ -1424,6 +1451,11 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                     if preset not in VALIDATION_PRESETS:
                         preset = "fast"
                     ok, msg = _start_validate(preset)
+                    json_response(self, {"ok": ok, "message": msg})
+                    return
+
+                if parsed.path == "/api/cancel":
+                    ok, msg = _cancel_current_job()
                     json_response(self, {"ok": ok, "message": msg})
                     return
 

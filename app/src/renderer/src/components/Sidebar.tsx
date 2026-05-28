@@ -154,6 +154,7 @@ function SidebarItem({ slug, title, count, active, onClick }: SidebarItemProps) 
   return (
     <button
       onClick={onClick}
+      aria-current={active ? 'page' : undefined}
       className={`group flex min-h-11 w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-sm font-semibold transition focus:outline-none focus:ring-2 focus:ring-violet-500/35 ${
         active
           ? 'border-violet-400/25 bg-violet-400/[0.14] text-white shadow-violet-sm'

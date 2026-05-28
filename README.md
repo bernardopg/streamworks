@@ -87,18 +87,18 @@ logs/            → logs de validação completa e cron
 
 ## Features recentes
 
-| Feature                          | Como usar                                                                                           |
-| -------------------------------- | --------------------------------------------------------------------------------------------------- |
-| **Auth Basic/Bearer**            | `http://user:senha@host/lista.m3u` no `sources.txt`, ou `IPTV_BEARER_HOST=token`                    |
-| **Cache de validação**           | Ativo por padrão (TTL 7 dias). `./iptv validate --no-cache` força re-teste                          |
-| **Rate limiting por host**       | Padrão 48 conexões/host. Ajuste via `IPTV_HOST_CONCURRENCY`                                         |
-| **Preflight + Host Prefilter**   | Probe rápido por URL e amostragem por host para pular provedores claramente offline                 |
-| **Presets de validação**         | `./iptv validate --preset fast`, `turbo`, `max`, `moderate`, `thorough` ou `overnight`               |
-| **Relatórios HTML e comparação** | `./iptv report-html --open` e `./iptv compare --date-a ... --date-b ...`                            |
-| **Dashboard com gráficos**       | `./iptv dashboard` inclui histórico de sucesso e streams válidos quando há relatórios anteriores    |
-| **REST local do Control Room**   | `GET /api/status` e `POST /api/update`, `/api/fetch`, `/api/merge`, `/api/normalize`, `/api/profiles`, `/api/archive`, `/api/dashboard` |
-| **Compressão histórica**         | `./iptv compress-old --min-age-days 7 --dry-run` revisa reports/archives antes de comprimir         |
-| **Empacotamento local**          | `pip install -e .` expõe `iptv-workspace` e `iptv-gui` no ambiente Python atual                     |
+| Feature                          | Como usar                                                                                                                               |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| **Auth Basic/Bearer**            | `http://user:senha@host/lista.m3u` no `sources.txt`, ou `IPTV_BEARER_HOST=token`                                                        |
+| **Cache de validação**           | Ativo por padrão (TTL 7 dias). `./iptv validate --no-cache` força re-teste                                                              |
+| **Rate limiting por host**       | Padrão 48 conexões/host. Ajuste via `IPTV_HOST_CONCURRENCY`                                                                             |
+| **Preflight + Host Prefilter**   | Probe rápido por URL e amostragem por host para pular provedores claramente offline                                                     |
+| **Presets de validação**         | `./iptv validate --preset fast`, `turbo`, `max`, `moderate`, `thorough` ou `overnight`                                                  |
+| **Relatórios HTML e comparação** | `./iptv report-html --open` e `./iptv compare --date-a ... --date-b ...`                                                                |
+| **Dashboard com gráficos**       | `./iptv dashboard` inclui histórico de sucesso e streams válidos quando há relatórios anteriores                                        |
+| **REST local do Control Room**   | `GET /api/status` e `POST /api/update`, `/api/fetch`, `/api/merge`, `/api/normalize`, `/api/profiles`, `/api/archive`, `/api/dashboard`, `/api/cancel` |
+| **Compressão histórica**         | `./iptv compress-old --min-age-days 7 --dry-run` revisa reports/archives antes de comprimir                                             |
+| **Empacotamento local**          | `pip install -e .` expõe `iptv-workspace` e `iptv-gui` no ambiente Python atual                                                         |
 
 ## Documentação
 

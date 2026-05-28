@@ -104,3 +104,7 @@ export async function startValidate(preset = 'fast'): Promise<{ ok: boolean; mes
 export async function fetchValidateStatus(): Promise<ValidateStatusResponse> {
   return get('/api/validate/status')
 }
+
+export async function cancelJob(): Promise<{ ok: boolean; message?: string }> {
+  return post('/api/cancel')
+}

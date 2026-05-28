@@ -148,6 +148,8 @@ export default function App() {
       // Allow browser default when typing.
       const t = e.target
       if (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement) return
+      // If a modal or control already handled it, don't double-handle.
+      if (e.defaultPrevented) return
 
       if (e.key === 'Escape') {
         if (player.isOpen) { closePlayer(); return }

@@ -50,7 +50,7 @@ A sidebar é rolável — todos os cards ficam acessíveis mesmo em janelas meno
 
 | Atalho   | Ação                          |
 | -------- | ----------------------------- |
-| `F1`     | Abrir ajuda de atalhos         |
+| `F1`     | Abrir ajuda de atalhos        |
 | `F5`     | Atualizar listas              |
 | `F6`     | Validar streams               |
 | `F7`     | Validação completa            |
@@ -146,14 +146,14 @@ Se o arquivo for JSON (`profiles.json`), a GUI valida antes de gravar.
 
 Editor estruturado para `config/profiles.json`, sem precisar editar JSON manualmente.
 
-| Controle             | Função                                                 |
-| -------------------- | ------------------------------------------------------ |
-| Novo / Duplicar      | Cria um perfil vazio ou copia o perfil selecionado     |
-| Mover para cima/baixo | Reordena a saída de `profiles.json`                    |
-| Remover              | Exclui o perfil selecionado                            |
-| Formulário           | Edita slug, título, descrição, fontes, filtros e limite |
-| Salvar JSON          | Grava `config/profiles.json` validado                  |
-| Recarregar           | Descarta alterações não salvas e relê o arquivo        |
+| Controle              | Função                                                  |
+| --------------------- | ------------------------------------------------------- |
+| Novo / Duplicar       | Cria um perfil vazio ou copia o perfil selecionado      |
+| Mover para cima/baixo | Reordena a saída de `profiles.json`                     |
+| Remover               | Exclui o perfil selecionado                             |
+| Formulário            | Edita slug, título, descrição, fontes, filtros e limite |
+| Salvar JSON           | Grava `config/profiles.json` validado                   |
+| Recarregar            | Descarta alterações não salvas e relê o arquivo         |
 
 ---
 

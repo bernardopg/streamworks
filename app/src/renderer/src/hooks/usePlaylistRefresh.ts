@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
-import { fetchPlaylistStatus, fetchValidateStatus, startValidate } from '@/api/client'
+import { cancelJob, fetchPlaylistStatus, fetchValidateStatus, startValidate } from '@/api/client'
 import type { PlaylistStatusResponse, ValidateStatusResponse } from '@/api/client'
 
 export interface PlaylistRefreshState {
@@ -54,9 +54,16 @@ export function usePlaylistRefresh(onComplete?: () => void): PlaylistRefreshStat
   }, [isRefreshing, stopPoll, fetchStatus, onComplete])
 
   const cancelRefresh = useCallback(() => {
-    stopPoll()
-    setIsRefreshing(false)
-  }, [stopPoll])
+    if (!isRefreshing) return
+    void cancelJob().catch(() => {})
+    // Keep polling so UI reflects the actual process exit.
+    setValidateStatus((prev) => {
+      if (!prev) return prev
+      const last = prev.log[prev.log.length - 1] || ''
+      if (last.includes('cancel solicitado')) return prev
+      return { ...prev, log: [...prev.log, '[info] cancel solicitado'] }
+    })
+  }, [isRefreshing])
 
   useEffect(() => () => stopPoll(), [stopPoll])
 

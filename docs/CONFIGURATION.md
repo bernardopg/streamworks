@@ -328,9 +328,9 @@ export IPTV_BEARER_SERVIDOR_TV="eyJhbGciOiJIUzI1..."
 
 ### Notificações e journal
 
-| Variável         | Padrão | Descrição                                                    |
-| ---------------- | ------ | ------------------------------------------------------------ |
-| `IPTV_NO_NOTIFY` | —      | `1` desativa notificações desktop via `notify-send`          |
+| Variável         | Padrão | Descrição                                                     |
+| ---------------- | ------ | ------------------------------------------------------------- |
+| `IPTV_NO_NOTIFY` | —      | `1` desativa notificações desktop via `notify-send`           |
 | `JOURNAL_STREAM` | —      | Quando definido pelo systemd, logs recebem prioridade journal |
 
 ---

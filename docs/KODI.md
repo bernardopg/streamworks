@@ -196,6 +196,6 @@ mv ~/.kodi/addon-backups/pvr.iptvsimple.backup-YYYYMMDD-HHMMSS ~/.kodi/addons/pv
 
 ## Referências
 
-- Kodi Wiki: https://kodi.wiki/view/Add-on:PVR_IPTV_Simple_Client
-- Add-on oficial: https://kodi.tv/addons/omega/pvr.iptvsimple/
-- Fonte usada no clone: https://github.com/kodi-pvr/pvr.iptvsimple
+- Kodi Wiki: <https://kodi.wiki/view/Add-on:PVR_IPTV_Simple_Client>
+- Add-on oficial: <https://kodi.tv/addons/omega/pvr.iptvsimple/>
+- Fonte usada no clone: <https://github.com/kodi-pvr/pvr.iptvsimple>

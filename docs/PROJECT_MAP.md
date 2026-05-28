@@ -247,7 +247,7 @@ Leia nesta ordem para entender o projeto rapidamente:
 | `build_stats()`        | função    | Consolida métricas e histórico para dashboard                       |
 | `render_dashboard()`   | função    | Gera HTML + JSON do dashboard                                       |
 | `archive_outputs()`    | função    | Copia saídas para archive                                           |
-| `compress_old_data()`  | função    | Comprime reports e archives antigos                                |
+| `compress_old_data()`  | função    | Comprime reports e archives antigos                                 |
 | `daily_refresh()`      | função    | Pipeline completo                                                   |
 
 ### `src/iptv_ops.py`

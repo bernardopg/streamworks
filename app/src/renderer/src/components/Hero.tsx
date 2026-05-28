@@ -26,6 +26,7 @@ export default function Hero({ channel: initial, onPlay }: Props) {
 
   useEffect(() => {
     if (featured.length <= 1) return
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
     const t = setInterval(() => setCurrent(i => (i + 1) % featured.length), 12000)
     return () => clearInterval(t)
   }, [featured.length])
