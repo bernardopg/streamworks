@@ -250,6 +250,28 @@ Copia as saídas atuais para `playlists/archive/<data>/`.
 
 ---
 
+### `compress-old`
+
+Comprime diretórios antigos de `data/reports/` e `playlists/archive/` em `tar.gz`.
+
+```bash
+./iptv compress-old [--min-age-days N] [--dry-run]
+```
+
+| Flag             | Padrão  | Descrição                                         |
+| ---------------- | ------- | ------------------------------------------------- |
+| `--min-age-days` | `7`     | Idade mínima do diretório antes de comprimir      |
+| `--dry-run`      | `false` | Mostra candidatos e economia estimada sem remover |
+
+Use `--dry-run` antes de uma compressão real:
+
+```bash
+./iptv compress-old --min-age-days 30 --dry-run
+./iptv compress-old --min-age-days 30
+```
+
+---
+
 ## Cache de validação
 
 ```bash
@@ -308,6 +330,21 @@ Sobe o servidor HTTP local do control room em `http://127.0.0.1:8472/`.
 | `--host`    | `127.0.0.1` | Interface de escuta |
 | `--port`    | `8472`      | Porta TCP           |
 | `--no-open` | `false`     | Não abre o browser  |
+
+Endpoints operacionais:
+
+| Endpoint                         | Método | Ação                                                |
+| -------------------------------- | ------ | --------------------------------------------------- |
+| `/api/status`                    | `GET`  | Estado do job em background e últimas linhas de log |
+| `/api/update`                    | `POST` | Dispara `./iptv update`                             |
+| `/api/fetch`                     | `POST` | Dispara `./iptv fetch`                              |
+| `/api/merge`                     | `POST` | Dispara `./iptv merge`                              |
+| `/api/normalize`                 | `POST` | Dispara `./iptv normalize`                          |
+| `/api/profiles`                  | `POST` | Dispara `./iptv profiles`                           |
+| `/api/archive`                   | `POST` | Dispara `./iptv archive`                            |
+| `/api/dashboard`                 | `POST` | Dispara `./iptv dashboard`                          |
+
+Só um job de pipeline roda por vez; se houver operação em curso, o endpoint retorna `{"ok": false, "message": "Outra operação já está em andamento"}`.
 
 ---
 
@@ -414,7 +451,8 @@ Comandos permitidos para automação: `daily`, `update`, `validate`, `full-valid
 Use para trabalho granular ou depuração etapa a etapa.
 
 ```bash
-python3 src/iptv_pipeline.py discover --max-links 500
+python3 src/iptv_pipeline.py discover --max-links 500 --workers 8
+python3 src/iptv_pipeline.py discover --profile discover_profile.prof
 python3 src/iptv_pipeline.py fetch --workers 16 --timeout 45
 python3 src/iptv_pipeline.py merge
 python3 src/iptv_pipeline.py normalize
@@ -440,3 +478,25 @@ python3 src/iptv_pipeline.py parse  # TSV para uso com fzf
 | Depurar etapa específica        | `python3 src/iptv_pipeline.py <etapa>`                   |
 | Comparar antes/depois           | `./iptv dashboard-snapshot` + `./iptv dashboard-compare` |
 | Interface visual                | `./iptv-gui`                                             |
+
+---
+
+## Code Review (CodeRabbit)
+
+Este repositório é local e não tem remoto. Para usar o CodeRabbit CLI:
+
+```bash
+# Configuração única (já feita, salva em .git/config)
+git config coderabbit.baseBranch main
+
+# Review do último commit
+coderabbit review --agent -t all
+
+# Review de um intervalo de commits
+coderabbit review --from HEAD~3 --to HEAD
+
+# Review de arquivo específico
+coderabbit review src/iptv_pipeline.py
+```
+
+> **Nota:** Sem remoto, o CodeRabbit usa o branch local `main` como base de comparação.

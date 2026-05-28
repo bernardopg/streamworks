@@ -50,8 +50,13 @@ A sidebar é rolável — todos os cards ficam acessíveis mesmo em janelas meno
 
 | Atalho   | Ação                          |
 | -------- | ----------------------------- |
+| `F1`     | Abrir ajuda de atalhos         |
 | `F5`     | Atualizar listas              |
 | `F6`     | Validar streams               |
+| `F7`     | Validação completa            |
+| `F8`     | Rotina diária                 |
+| `Escape` | Cancelar tarefa em execução   |
+| `Ctrl+O` | Abrir URL no player externo   |
 | `Ctrl+,` | Abrir janela de configurações |
 
 ---
@@ -70,6 +75,13 @@ Edita os parâmetros de execução de cada comando:
 | Validar streams    | workers, timeout, progress_every, limit |
 | Validação completa | workers, timeout, progress_every, input |
 | Control room       | host, porta                             |
+
+Também inclui:
+
+| Seção             | Parâmetros                                                        |
+| ----------------- | ----------------------------------------------------------------- |
+| Tema              | `dark` ou `light` (salva em `config/gui_settings.json`)           |
+| Proxy / VPN / Tor | `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` para subprocessos pesados |
 
 #### Presets de performance
 
@@ -130,6 +142,19 @@ Edite diretamente pela GUI:
 
 Se o arquivo for JSON (`profiles.json`), a GUI valida antes de gravar.
 
+### Aba Perfis (editor)
+
+Editor estruturado para `config/profiles.json`, sem precisar editar JSON manualmente.
+
+| Controle             | Função                                                 |
+| -------------------- | ------------------------------------------------------ |
+| Novo / Duplicar      | Cria um perfil vazio ou copia o perfil selecionado     |
+| Mover para cima/baixo | Reordena a saída de `profiles.json`                    |
+| Remover              | Exclui o perfil selecionado                            |
+| Formulário           | Edita slug, título, descrição, fontes, filtros e limite |
+| Salvar JSON          | Grava `config/profiles.json` validado                  |
+| Recarregar           | Descarta alterações não salvas e relê o arquivo        |
+
 ---
 
 ## Métricas do workspace
@@ -164,6 +189,7 @@ O botão `Start control room` sobe um servidor HTTP em `http://127.0.0.1:8472/`.
 - Clique `Open browser` para abrir o dashboard web
 - Altere host/porta em Configurações → Control room
 - Se mudar host/porta com o servidor já ativo, clique `Stop` e `Start` novamente
+- O Control Room expõe `GET /api/status` e `POST /api/update|fetch|merge|normalize|profiles|archive|dashboard` para automação local
 
 ---
 

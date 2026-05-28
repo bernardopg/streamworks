@@ -21,7 +21,7 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Generator, Iterable
+from typing import Any, Generator, Iterable, Iterator
 from urllib.parse import urljoin, urlparse
 from urllib.request import OpenerDirector, ProxyHandler, Request, build_opener, urlopen
 
@@ -144,9 +144,53 @@ BLOCK_PATTERNS = [
 _CREDENTIALS_RE = re.compile(r"^(https?://)([^@/:]+:[^@/]+)@(.+)$")
 
 
+_SD_PRIORITY = {"error": "<3>", "warn": "<4>", "info": "<6>", "debug": "<7>"}
+_USE_JOURNAL: bool | None = None
+
+
 def feedback(message: str, *, level: str = "info") -> None:
-    """Emite uma linha de log para stderr no formato `[level] message`."""
-    print(f"[{level}] {message}", file=sys.stderr, flush=True)
+    """Emite uma linha de log para stderr no formato `[level] message`.
+
+    Quando executado sob systemd (JOURNAL_STREAM presente no ambiente),
+    adiciona prefixo de prioridade SD_JOURNAL para nível correto no journal.
+    """
+    global _USE_JOURNAL
+    if _USE_JOURNAL is None:
+        _USE_JOURNAL = "JOURNAL_STREAM" in os.environ
+    if _USE_JOURNAL:
+        prefix = _SD_PRIORITY.get(level, "<6>")
+        print(f"{prefix}[{level}] {message}", file=sys.stderr, flush=True)
+    else:
+        print(f"[{level}] {message}", file=sys.stderr, flush=True)
+
+
+def notify_desktop(
+    title: str,
+    body: str = "",
+    *,
+    urgency: str = "normal",
+    icon: str = "dialog-information",
+) -> bool:
+    """Envia notificação desktop via notify-send se disponível e não suprimida.
+
+    Retorna True se enviou, False se notify-send não encontrado ou IPTV_NO_NOTIFY=1.
+    Urgency: low | normal | critical.
+    """
+    if os.environ.get("IPTV_NO_NOTIFY") == "1":
+        return False
+    binary = shutil.which("notify-send")
+    if not binary:
+        return False
+    try:
+        subprocess.run(
+            [binary, f"--urgency={urgency}", f"--icon={icon}", title, body],
+            check=False,
+            capture_output=True,
+            timeout=5,
+        )
+        return True
+    except Exception:
+        return False
 
 
 # ──────────────────────────────────────────────────────────── Feature: Auth ──
@@ -210,7 +254,7 @@ class ValidationCache:
             ) from exc
 
     @contextlib.contextmanager
-    def _connection(self) -> Iterable[sqlite3.Connection]:
+    def _connection(self) -> Iterator[sqlite3.Connection]:
         conn = self._connect()
         try:
             with conn:
@@ -220,7 +264,7 @@ class ValidationCache:
 
     def _init_db(self) -> None:
         self._path.parent.mkdir(parents=True, exist_ok=True)
-        with self._lock, self._connection() as conn:
+        with self._lock, self._connection() as conn:  # type: ignore[var-annotated]
             conn.execute("""CREATE TABLE IF NOT EXISTS stream_cache (
                     url       TEXT PRIMARY KEY,
                     ok        INTEGER NOT NULL,
@@ -245,7 +289,7 @@ class ValidationCache:
         """Retorna `(ok, detalhe)` do cache se TTL não expirou; None se ausente ou expirado."""
         if self._ttl_valid <= 0 and self._ttl_invalid <= 0 and self._ttl_legacy <= 0:
             return None
-        with self._lock, self._connection() as conn:
+        with self._lock, self._connection() as conn:  # type: ignore[var-annotated]
             row = conn.execute(
                 "SELECT ok, detail, checked_at, expires_at FROM stream_cache WHERE url = ?",
                 (url,),
@@ -271,7 +315,7 @@ class ValidationCache:
         if ttl <= 0:
             return
         now = time.time()
-        with self._lock, self._connection() as conn:
+        with self._lock, self._connection() as conn:  # type: ignore[var-annotated]
             conn.execute(
                 "INSERT OR REPLACE INTO stream_cache (url, ok, detail, checked_at, expires_at) "
                 "VALUES (?, ?, ?, ?, ?)",
@@ -284,7 +328,7 @@ class ValidationCache:
             return 0
         now = time.time()
         cutoff_legacy = now - self._ttl_legacy if self._ttl_legacy > 0 else 0
-        with self._lock, self._connection() as conn:
+        with self._lock, self._connection() as conn:  # type: ignore[var-annotated]
             cur = conn.execute(
                 "DELETE FROM stream_cache "
                 "WHERE (expires_at IS NOT NULL AND expires_at < ?) "
@@ -297,7 +341,7 @@ class ValidationCache:
         """Retorna `{total, valid, invalid}` contando entradas na tabela de cache."""
         if self._ttl_valid <= 0 and self._ttl_invalid <= 0 and self._ttl_legacy <= 0:
             return {"total": 0, "valid": 0, "invalid": 0}
-        with self._lock, self._connection() as conn:
+        with self._lock, self._connection() as conn:  # type: ignore[var-annotated]
             total = conn.execute("SELECT COUNT(*) FROM stream_cache").fetchone()[0]
             valid = conn.execute(
                 "SELECT COUNT(*) FROM stream_cache WHERE ok = 1"
@@ -1329,6 +1373,7 @@ def discover_sources(max_links: int = 500, workers: int = _DISCOVER_WORKERS) -> 
                 )
                 continue
 
+            assert page is not None
             valid_urls, raw_count = _discover_extract_links(
                 seed, page, max_links, allowlist
             )
@@ -2479,6 +2524,7 @@ def compare_validations(date_a: str, date_b: str) -> dict:
                 }
             )
         else:
+            assert ra is not None
             source_diff.append(
                 {
                     "source": src,
@@ -2660,6 +2706,30 @@ def build_stats() -> dict:
         "checked_entries": stats["validation"].get("total_checked", 0),
         "profiles_total": len(stats["profiles"].get("profiles", [])),
     }
+
+    # Histórico dos últimos 30 dias para gráficos do dashboard
+    history: list[dict[str, Any]] = []
+    if REPORTS_DIR.exists():
+        date_dirs = sorted(
+            [p for p in REPORTS_DIR.iterdir() if p.is_dir() and p.name[:4].isdigit()],
+            reverse=True,
+        )[:30]
+        for d in reversed(date_dirs):
+            v = read_json_file(d / "validation.json", {})
+            m = read_json_file(d / "merge.json", {})
+            if v:
+                total = v.get("total_checked", 0)
+                valid = v.get("valid", 0)
+                history.append(
+                    {
+                        "date": d.name,
+                        "success_rate": round(valid / total * 100, 1) if total else 0,
+                        "valid": valid,
+                        "total": total,
+                        "merged": m.get("entries", 0),
+                    }
+                )
+    stats["history"] = history
     return stats
 
 
@@ -2850,9 +2920,67 @@ def archive_outputs(today: str | None = None) -> dict:
     return {"archived_to": str(dest), "files": copied}
 
 
+def compress_old_data(min_age_days: int = 7, dry_run: bool = False) -> dict[str, Any]:
+    """Comprime dirs antigos de reports e archive em tar.gz; remove dir original.
+
+    Diretórios com menos de `min_age_days` dias são ignorados.
+    Retorna dict com listas `compressed`, `skipped`, `errors` e `saved_bytes`.
+    """
+    import tarfile
+
+    cutoff = time.time() - min_age_days * 86400
+    result: dict[str, Any] = {"compressed": [], "skipped": [], "errors": [], "saved_bytes": 0}
+
+    targets: list[Path] = []
+    for root in (REPORTS_DIR, ARCHIVE_DIR):
+        if root.exists():
+            targets.extend(p for p in root.iterdir() if p.is_dir())
+
+    for target in sorted(targets):
+        mtime = target.stat().st_mtime
+        if mtime > cutoff:
+            result["skipped"].append(str(target))
+            continue
+        archive_path = target.with_suffix(".tar.gz")
+        if archive_path.exists():
+            result["skipped"].append(str(target))
+            continue
+        try:
+            original_size = sum(f.stat().st_size for f in target.rglob("*") if f.is_file())
+            if not dry_run:
+                with tarfile.open(archive_path, "w:gz") as tar:
+                    tar.add(target, arcname=target.name)
+                compressed_size = archive_path.stat().st_size
+                shutil.rmtree(target)
+                saved = original_size - compressed_size
+            else:
+                compressed_size = 0
+                saved = original_size
+            result["compressed"].append(
+                {
+                    "path": str(target),
+                    "archive": str(archive_path),
+                    "original_bytes": original_size,
+                    "compressed_bytes": compressed_size,
+                    "saved_bytes": saved,
+                    "dry_run": dry_run,
+                }
+            )
+            result["saved_bytes"] += saved
+            feedback(
+                f"compress: {'[dry-run] ' if dry_run else ''}{target.name} "
+                f"({original_size // 1024}KB → {compressed_size // 1024}KB)"
+            )
+        except Exception as exc:
+            result["errors"].append({"path": str(target), "error": str(exc)})
+            feedback(f"compress: erro em {target}: {exc}", level="warn")
+
+    return result
+
+
 def daily_refresh() -> dict:
     """Executa o pipeline completo em sequência: discover → fetch → merge → normalize → validate → profiles → dashboard → archive."""
-    report = {
+    report: dict[str, Any] = {
         "discover": discover_sources(),
         "fetch": fetch_sources(),
         "merge": merge_playlists(),
@@ -2895,7 +3023,21 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("discover", help="descobre novas fontes M3U a partir dos seeds")
     p.add_argument("--max-links", type=int, default=500)
     p.add_argument("--workers", type=int, default=_DISCOVER_WORKERS)
-    p.set_defaults(func=lambda args: discover_sources(args.max_links, args.workers))
+    p.add_argument("--profile", metavar="FILE", default="", help="salva dump cProfile em FILE (.prof)")
+
+    def _run_discover(args: argparse.Namespace) -> object:
+        if args.profile:
+            import cProfile
+            pr = cProfile.Profile()
+            pr.enable()
+            result = discover_sources(args.max_links, args.workers)
+            pr.disable()
+            pr.dump_stats(args.profile)
+            feedback(f"profile: dump cProfile salvo em {args.profile}")
+            return result
+        return discover_sources(args.max_links, args.workers)
+
+    p.set_defaults(func=_run_discover)
 
     p = sub.add_parser("fetch", help="baixa fontes diretas e descobertas")
     p.add_argument("--timeout", type=int, default=DEFAULT_FETCH_TIMEOUT)

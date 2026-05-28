@@ -60,6 +60,11 @@
   const stopMpvBtn = $("stopMpvBtn");
   const kodiSetupBtn = $("kodiSetupBtn");
   const kodiInputstreamsBtn = $("kodiInputstreamsBtn");
+  const batchToolbarEl = $("batchToolbar");
+  const batchCountEl = $("batchCount");
+  const batchSelectAllBtn = $("batchSelectAll");
+  const batchClearBtn = $("batchClear");
+  const batchExportBtn = $("batchExport");
 
   // --- State -------------------------------------------------------------
   const STORAGE_KEY = "iptv-control-room-state-v2";
@@ -74,6 +79,7 @@
   const renderStep = 500;
   let lastEntries = [];
   let _userSelectedChannel = false; // autoplay só após interação explícita do usuário
+  const checkedEntries = new Set(); // URLs marcadas para batch
 
   // --- Static option population -----------------------------------------
   const groups = [
@@ -354,6 +360,56 @@
     return entries;
   }
 
+  // --- Batch selection ---------------------------------------------------
+  function updateBatchToolbar() {
+    const n = checkedEntries.size;
+    if (batchToolbarEl) batchToolbarEl.hidden = n === 0;
+    if (batchCountEl) batchCountEl.textContent = `${n} selecionado${n !== 1 ? "s" : ""}`;
+  }
+
+  function exportBatchM3u() {
+    const entries = data.entries.filter((e) => checkedEntries.has(e.url));
+    if (!entries.length) return;
+    const lines = ["#EXTM3U"];
+    for (const e of entries) {
+      const attrs = [];
+      if (e.tvg_id) attrs.push(`tvg-id="${escapeAttr(e.tvg_id)}"`);
+      if (e.tvg_name) attrs.push(`tvg-name="${escapeAttr(e.tvg_name)}"`);
+      if (e.group) attrs.push(`group-title="${escapeAttr(e.group)}"`);
+      if (e.logo) attrs.push(`tvg-logo="${escapeAttr(e.logo)}"`);
+      lines.push(`#EXTINF:-1 ${attrs.join(" ")},${(e.display || e.title || "").replace(/,/g, " ")}`);
+      lines.push(e.url);
+    }
+    const blob = new Blob([lines.join("\n") + "\n"], { type: "application/x-mpegurl" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `iptv-selecao-${entries.length}.m3u`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
+
+  function escapeAttr(s) {
+    return String(s).replace(/"/g, "&quot;");
+  }
+
+  if (batchSelectAllBtn) {
+    batchSelectAllBtn.onclick = () => {
+      lastEntries.slice(0, renderLimit).forEach((e) => checkedEntries.add(e.url));
+      updateBatchToolbar();
+      renderEntries();
+    };
+  }
+  if (batchClearBtn) {
+    batchClearBtn.onclick = () => {
+      checkedEntries.clear();
+      updateBatchToolbar();
+      renderEntries();
+    };
+  }
+  if (batchExportBtn) {
+    batchExportBtn.onclick = exportBatchM3u;
+  }
+
   function renderEntries() {
     const entries = filteredEntries();
     lastEntries = entries;
@@ -385,10 +441,14 @@
     const frag = document.createDocumentFragment();
     entries.slice(0, renderLimit).forEach((entry) => {
       const row = document.createElement("article");
+      const isChecked = checkedEntries.has(entry.url);
       row.className =
-        "entry" + (selectedEntry?.url === entry.url ? " active" : "");
+        "entry" +
+        (selectedEntry?.url === entry.url ? " active" : "") +
+        (isChecked ? " batch-checked" : "");
       const logo = entryLogo(entry);
       row.innerHTML = `
+        <input type="checkbox" class="entry-checkbox" aria-label="Selecionar ${escapeHtml(entry.display)}" ${isChecked ? "checked" : ""}>
         <div class="channel-logo ${logo ? "" : "logo-fallback"}">
           ${logo ? `<img src="${escapeHtml(logo)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<span>${escapeHtml(channelInitial(entry))}</span>`}
         </div>
@@ -401,7 +461,19 @@
           </div>
         </div>
       `;
-      row.onclick = () => {
+      const cb = row.querySelector(".entry-checkbox");
+      cb.onchange = (ev) => {
+        ev.stopPropagation();
+        if (cb.checked) {
+          checkedEntries.add(entry.url);
+        } else {
+          checkedEntries.delete(entry.url);
+        }
+        row.classList.toggle("batch-checked", cb.checked);
+        updateBatchToolbar();
+      };
+      row.onclick = (ev) => {
+        if (ev.target === cb) return;
         _userSelectedChannel = true;
         selectedEntry = entry;
         hydratePlayer(entry);
@@ -744,6 +816,68 @@
     resultsToolbarEl.textContent = chips.join(" · ") || "Sem filtros ativos.";
   }
 
+  // --- Historical charts -------------------------------------------------
+  let _chartInstances = {};
+  function renderCharts() {
+    if (typeof Chart === "undefined") return;
+    const history = Array.isArray(data.history) ? data.history : [];
+    if (!history.length) return;
+
+    const labels = history.map((h) => h.date);
+    const successRates = history.map((h) => h.success_rate ?? 0);
+    const validCounts = history.map((h) => h.valid ?? 0);
+
+    const baseOptions = {
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: { duration: 400 },
+      plugins: { legend: { display: false } },
+      scales: {
+        x: {
+          ticks: { color: "#9da8bb", font: { size: 11 }, maxTicksLimit: 10 },
+          grid: { color: "rgba(255,255,255,0.05)" },
+        },
+        y: {
+          ticks: { color: "#9da8bb", font: { size: 11 } },
+          grid: { color: "rgba(255,255,255,0.05)" },
+        },
+      },
+    };
+
+    function mkChart(id, type, datasetColor, borderColor, values, yLabel) {
+      const canvas = document.getElementById(id);
+      if (!canvas) return;
+      if (_chartInstances[id]) {
+        _chartInstances[id].destroy();
+      }
+      _chartInstances[id] = new Chart(canvas, {
+        type,
+        data: {
+          labels,
+          datasets: [{
+            data: values,
+            backgroundColor: datasetColor,
+            borderColor,
+            borderWidth: 2,
+            pointRadius: 3,
+            tension: 0.3,
+            fill: type === "line",
+          }],
+        },
+        options: {
+          ...baseOptions,
+          scales: {
+            ...baseOptions.scales,
+            y: { ...baseOptions.scales.y, title: { display: !!yLabel, text: yLabel, color: "#9da8bb" } },
+          },
+        },
+      });
+    }
+
+    mkChart("successRateChart", "line", "rgba(167,139,250,0.15)", "#a78bfa", successRates, "%");
+    mkChart("validStreamsChart", "bar", "rgba(52,211,153,0.55)", "#34d399", validCounts, "streams");
+  }
+
   // --- Rankings & fetch tables ------------------------------------------
   function renderRanking() {
     rankingTableEl.replaceChildren();
@@ -971,6 +1105,7 @@
   renderProfileManifest();
   renderRanking();
   renderFetch();
+  renderCharts();
   renderEntries();
   detectBackend();
 

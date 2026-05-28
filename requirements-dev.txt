@@ -1,0 +1,9 @@
+# Dependências de desenvolvimento — não necessárias em produção
+# Instalar: pip install -r requirements-dev.txt
+coverage>=7.0
+mypy>=2.0
+ruff>=0.5
+pytest>=9.0
+pytest-mock>=3.0
+rich>=13.0
+rich-argparse>=1.4

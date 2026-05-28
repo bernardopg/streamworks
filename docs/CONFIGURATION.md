@@ -230,6 +230,7 @@ Parâmetros persistidos pela GUI. Atualizado automaticamente pela tela de Config
 
 ```json
 {
+  "theme": "dark",
   "update": { "workers": 16, "timeout": 45, "progress_every": 25, "limit": 0 },
   "validate": { "workers": 6, "timeout": 12, "progress_every": 50, "limit": 0 },
   "full_validation": {
@@ -238,9 +239,16 @@ Parâmetros persistidos pela GUI. Atualizado automaticamente pela tela de Config
     "progress_every": 50,
     "input": ""
   },
-  "control_room": { "host": "127.0.0.1", "port": 8472 }
+  "control_room": { "host": "127.0.0.1", "port": 8472 },
+  "proxy": {
+    "http_proxy": "",
+    "https_proxy": "",
+    "no_proxy": ""
+  }
 }
 ```
+
+`theme` aceita `dark` ou `light`; reinicie a GUI após alterar. A seção `proxy` injeta `HTTP_PROXY`, `HTTPS_PROXY` e `NO_PROXY` nos subprocessos `update`, `validate`, `full-validation` e `daily`; deixe campos vazios para herdar o ambiente do sistema.
 
 Edite pela GUI ou manualmente. A GUI recarrega ao abrir.
 
@@ -259,6 +267,9 @@ Todas sobrescrevem os padrões do código sem alterar arquivos de config.
 | `IPTV_FETCH_RETRIES` | `1`        | Tentativas em caso de falha                     |
 | `IPTV_FETCH_LIMIT`   | `0`        | Baixar só N fontes (0 = todas)                  |
 | `IPTV_USER_AGENT`    | Chrome 124 | User-Agent enviado nas requisições              |
+| `HTTP_PROXY`         | —          | Proxy HTTP para downloads                       |
+| `HTTPS_PROXY`        | —          | Proxy HTTPS para downloads                      |
+| `NO_PROXY`           | —          | Hosts que devem ignorar proxy                   |
 
 ### Validação
 
@@ -314,6 +325,13 @@ O hostname é convertido para maiúsculas com underlines (`.` e `-` → `_`):
 ```bash
 export IPTV_BEARER_SERVIDOR_TV="eyJhbGciOiJIUzI1..."
 ```
+
+### Notificações e journal
+
+| Variável         | Padrão | Descrição                                                    |
+| ---------------- | ------ | ------------------------------------------------------------ |
+| `IPTV_NO_NOTIFY` | —      | `1` desativa notificações desktop via `notify-send`          |
+| `JOURNAL_STREAM` | —      | Quando definido pelo systemd, logs recebem prioridade journal |
 
 ---
 

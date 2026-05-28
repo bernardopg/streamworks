@@ -1,0 +1,3 @@
+[lint]
+[lint.per-file-ignores]
+"src/control_room_server.py" = ["E402"]

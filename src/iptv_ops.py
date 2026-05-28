@@ -2,6 +2,10 @@
 from __future__ import annotations
 
 import argparse
+try:
+    from rich_argparse import RichHelpFormatter as _HelpFormatter
+except ImportError:
+    _HelpFormatter = argparse.HelpFormatter  # type: ignore[assignment,misc]
 import contextlib
 import difflib
 import html
@@ -19,7 +23,7 @@ import webbrowser
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Iterable
+from typing import IO, Any, Callable, Iterable
 from urllib.parse import urljoin, urlparse
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -61,6 +65,7 @@ from iptv_pipeline import (  # noqa: E402
     build_profiles,
     build_stats,
     compare_validations,
+    compress_old_data,
     daily_refresh,
     VALIDATION_PRESETS,
     feedback,
@@ -68,6 +73,7 @@ from iptv_pipeline import (  # noqa: E402
     load_epg_urls,
     merge_playlists,
     normalize_playlist,
+    notify_desktop,
     read_json_file,
     render_dashboard,
     render_validation_report_html,
@@ -89,7 +95,12 @@ def as_text(value: object) -> str:
 
 
 def print_json(value: object) -> None:
-    print(json.dumps(value, ensure_ascii=False, indent=2))
+    raw = json.dumps(value, ensure_ascii=False, indent=2)
+    try:
+        from rich import print_json as _rich_print_json
+        _rich_print_json(raw)
+    except ImportError:
+        print(raw)
 
 
 def pipeline_cmd(*args: str) -> list[str]:
@@ -528,7 +539,7 @@ def write_systemd_user_unit(
     *,
     calendar: str = "*-*-* 05,17:00:00",
     command: str = "daily",
-) -> dict[str, str]:
+) -> dict[str, object]:
     command = normalize_automation_command(command)
     calendar = calendar.strip() or "*-*-* 05,17:00:00"
     systemd_user_dir = (
@@ -861,7 +872,7 @@ def create_dashboard_snapshot(label: str = "") -> dict[str, object]:
     return {"snapshot_dir": str(snap_dir), "files": copied, "metadata": metadata}
 
 
-def list_dashboard_snapshots() -> list[dict[str, object]]:
+def list_dashboard_snapshots() -> list[dict[str, Any]]:
     if not DASHBOARD_SNAPSHOTS_DIR.exists():
         return []
     snapshots = []
@@ -879,7 +890,7 @@ def list_dashboard_snapshots() -> list[dict[str, object]]:
 
 def compare_dashboard_snapshots(
     left: str | None = None, right: str | None = None
-) -> dict[str, object]:
+) -> dict[str, Any]:
     snapshots = list_dashboard_snapshots()
     if len(snapshots) < 2 and (not left or not right):
         raise FileNotFoundError("São necessários ao menos dois snapshots para comparar")
@@ -975,7 +986,7 @@ th, td {{ border-bottom:1px solid #253047; padding:8px; text-align:left; }}
 
 @dataclass
 class Tee:
-    streams: tuple[object, ...]
+    streams: tuple[IO[str], ...]
 
     def write(self, data: str) -> int:
         for stream in self.streams:
@@ -1124,7 +1135,19 @@ def run_full_validation(
             dashboard_ran = True
             run_stage("archive", archive_outputs)
             print(f"finished_at={time.strftime('%Y-%m-%dT%H:%M:%S')}")
+            notify_desktop(
+                "IPTV — Validação concluída",
+                "full-validation terminou com sucesso.",
+                urgency="normal",
+                icon="dialog-information",
+            )
     except Exception:
+        notify_desktop(
+            "IPTV — Erro na validação",
+            "full-validation falhou. Verifique o log.",
+            urgency="critical",
+            icon="dialog-error",
+        )
         if not dashboard_ran:
             try:
                 render_dashboard(build_stats())
@@ -1153,7 +1176,7 @@ def run_full_validation(
     }
 
 
-def run_update(**kwargs: object) -> None:
+def run_update(**kwargs: Any) -> None:
     t0 = time.monotonic()
 
     def stage(name: str) -> None:
@@ -1197,7 +1220,14 @@ def run_update(**kwargs: object) -> None:
 
     stage("dashboard")
     render_dashboard(build_stats())
-    feedback(f"update: concluído em {time.monotonic() - t0:.1f}s no total")
+    elapsed = time.monotonic() - t0
+    feedback(f"update: concluído em {elapsed:.1f}s no total")
+    notify_desktop(
+        "IPTV — Update concluído",
+        f"Pipeline update terminou em {elapsed:.0f}s.",
+        urgency="low",
+        icon="dialog-information",
+    )
 
 
 def _cmd_report_html(args: argparse.Namespace) -> dict[str, str]:
@@ -1219,8 +1249,18 @@ def _cmd_report_html(args: argparse.Namespace) -> dict[str, str]:
     return {"report_html": str(out), "date": date}
 
 
+_HAS_RICH_ARGPARSE = _HelpFormatter is not argparse.HelpFormatter
+
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="IPTV workspace helpers")
+    desc = (
+        "[bold]IPTV workspace helpers[/bold] — pipeline de playlists M3U"
+        if _HAS_RICH_ARGPARSE
+        else "IPTV workspace helpers — pipeline de playlists M3U"
+    )
+    parser = argparse.ArgumentParser(
+        description=desc,
+        formatter_class=_HelpFormatter,
+    )
     sub = parser.add_subparsers(dest="cmd", required=True)
     preset_names = "|".join(VALIDATION_PRESETS)
     preset_help = (
@@ -1457,6 +1497,27 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("archive", help="arquiva a saída atual")
     p.set_defaults(func=lambda args: archive_outputs())
+
+    p = sub.add_parser(
+        "compress-old",
+        help="comprime dirs antigos de reports e archive em tar.gz",
+    )
+    p.add_argument(
+        "--min-age-days",
+        type=int,
+        default=7,
+        help="mínimo de dias para comprimir (padrão: 7)",
+    )
+    p.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="mostra o que seria comprimido sem executar",
+    )
+    p.set_defaults(
+        func=lambda args: compress_old_data(
+            min_age_days=args.min_age_days, dry_run=args.dry_run
+        )
+    )
 
     p = sub.add_parser(
         "full-validation", help="executa validacao completa com log e lock"

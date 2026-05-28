@@ -42,7 +42,7 @@ cd /home/bitter/iptv
 ./iptv-gui
 ```
 
-Dispara qualquer rotina com um clique, acompanha logs em tempo real, mostra métricas do workspace, configura automação (systemd/cron) e edita arquivos de config no ambiente gráfico.
+Dispara qualquer rotina com um clique, acompanha logs em tempo real, mostra métricas do workspace, configura automação (systemd/cron), ajusta proxy/VPN/Tor, alterna tema claro/escuro e edita fontes, filtros e perfis no ambiente gráfico.
 
 Atalhos: `Ctrl+,` (configurações) · `F5` (update) · `F6` (validate)
 
@@ -87,14 +87,18 @@ logs/            → logs de validação completa e cron
 
 ## Features recentes
 
-| Feature                          | Como usar                                                                           |
-| -------------------------------- | ----------------------------------------------------------------------------------- | ----- | --- | -------- | -------- | ---------- |
-| **Auth Basic/Bearer**            | `http://user:senha@host/lista.m3u` no sources.txt, ou `IPTV_BEARER_HOST=token`      |
-| **Cache de validação**           | Ativo por padrão (TTL 7 dias). `./iptv validate --no-cache` para forçar re-teste    |
-| **Rate limiting por host**       | Padrão 48 conexões/host. Ajuste via `IPTV_HOST_CONCURRENCY`                         |
-| **Preflight + Host Prefilter**   | Probe rápido por URL e amostragem por host para pular provedores claramente offline |
-| **Presets de validação**         | `./iptv validate --preset fast                                                      | turbo | max | moderate | thorough | overnight` |
-| **Relatórios HTML e comparação** | `./iptv report-html --open` e `./iptv compare --date-a ... --date-b ...`            |
+| Feature                          | Como usar                                                                                           |
+| -------------------------------- | --------------------------------------------------------------------------------------------------- |
+| **Auth Basic/Bearer**            | `http://user:senha@host/lista.m3u` no `sources.txt`, ou `IPTV_BEARER_HOST=token`                    |
+| **Cache de validação**           | Ativo por padrão (TTL 7 dias). `./iptv validate --no-cache` força re-teste                          |
+| **Rate limiting por host**       | Padrão 48 conexões/host. Ajuste via `IPTV_HOST_CONCURRENCY`                                         |
+| **Preflight + Host Prefilter**   | Probe rápido por URL e amostragem por host para pular provedores claramente offline                 |
+| **Presets de validação**         | `./iptv validate --preset fast`, `turbo`, `max`, `moderate`, `thorough` ou `overnight`               |
+| **Relatórios HTML e comparação** | `./iptv report-html --open` e `./iptv compare --date-a ... --date-b ...`                            |
+| **Dashboard com gráficos**       | `./iptv dashboard` inclui histórico de sucesso e streams válidos quando há relatórios anteriores    |
+| **REST local do Control Room**   | `GET /api/status` e `POST /api/update`, `/api/fetch`, `/api/merge`, `/api/normalize`, `/api/profiles`, `/api/archive`, `/api/dashboard` |
+| **Compressão histórica**         | `./iptv compress-old --min-age-days 7 --dry-run` revisa reports/archives antes de comprimir         |
+| **Empacotamento local**          | `pip install -e .` expõe `iptv-workspace` e `iptv-gui` no ambiente Python atual                     |
 
 ## Documentação
 
@@ -113,5 +117,6 @@ logs/            → logs de validação completa e cron
 - `src/iptv_pipeline.py` expõe comandos de baixo nível para trabalho granular
 - O dashboard usa tokens `__NOME__` no template em `src/webui/` — edite lá, rode `./iptv dashboard`
 - Tema visual: padrão Electron dark/neon/glassmorphism, com base `#07070d`, acento violeta `#a78bfa` e estados emerald/rose
+- Para silenciar notificações desktop em automação/headless, use `IPTV_NO_NOTIFY=1`
 - Artefatos gerados não ficam versionados: `app/out/` é recriado por `npm run build`, `*.tsbuildinfo` é cache do TypeScript e `ruvector.db` é cache binário local de indexação/análise, não dependência de runtime
 - `iptv-control-room.desktop` permite instalar o launcher no menu do sistema

@@ -10,7 +10,6 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-import iptv_pipeline
 from iptv_pipeline import compare_validations, render_validation_report_html
 
 # ─────────────────────────────── helpers ─────────────────────────────────────

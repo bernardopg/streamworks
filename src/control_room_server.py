@@ -1162,6 +1162,60 @@ def _start_validate(preset: str = "fast") -> tuple[bool, str]:
     return True, "ok"
 
 
+def _start_pipeline_cmd(cmd: list[str], label: str) -> tuple[bool, str]:
+    """Launch an arbitrary `./iptv` sub-command in a background thread.
+
+    Reuses _update_state/_update_lock so only one pipeline job runs at a time.
+    `cmd` must be a list without shell=True, e.g. [str(ROOT/"iptv"), "fetch"].
+    """
+    global _update_proc
+    with _update_lock:
+        if _update_state["running"]:
+            return False, "Outra operação já está em andamento"
+        _update_state.update(
+            {
+                "running": True,
+                "started": time.time(),
+                "preset": label,
+                "log": [],
+                "exitcode": None,
+            }
+        )
+
+    def _run() -> None:
+        global _update_proc
+        try:
+            proc = subprocess.Popen(
+                cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                cwd=str(ROOT),
+            )
+            with _update_lock:
+                _update_proc = proc
+            for line in proc.stdout or []:
+                stripped = line.rstrip()
+                with _update_lock:
+                    _update_state["log"].append(stripped)
+                    if len(_update_state["log"]) > 500:
+                        _update_state["log"] = _update_state["log"][-500:]
+            proc.wait()
+            with _update_lock:
+                _update_state["exitcode"] = proc.returncode
+                _update_state["running"] = False
+                _update_proc = None
+        except Exception as exc:
+            with _update_lock:
+                _update_state["log"].append(f"[erro] {exc}")
+                _update_state["running"] = False
+                _update_proc = None
+                _update_state["exitcode"] = -1
+
+    threading.Thread(target=_run, daemon=True, name=f"iptv-{label}").start()
+    return True, "ok"
+
+
 def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
     class Handler(BaseHTTPRequestHandler):
         server_version = "IPTVControlRoom/1.0"
@@ -1255,6 +1309,13 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                 return
 
             if parsed.path == "/api/validate/status":
+                with _update_lock:
+                    snap = dict(_update_state)
+                    snap["log"] = list(snap["log"])
+                json_response(self, {"ok": True, **snap})
+                return
+
+            if parsed.path == "/api/status":
                 with _update_lock:
                     snap = dict(_update_state)
                     snap["log"] = list(snap["log"])
@@ -1365,6 +1426,23 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                     ok, msg = _start_validate(preset)
                     json_response(self, {"ok": ok, "message": msg})
                     return
+
+                _iptv = str(ROOT / "iptv")
+                _pipeline_cmds: dict[str, tuple[list[str], str]] = {
+                    "/api/update": ([_iptv, "update"], "update"),
+                    "/api/fetch": ([_iptv, "fetch"], "fetch"),
+                    "/api/merge": ([_iptv, "merge"], "merge"),
+                    "/api/normalize": ([_iptv, "normalize"], "normalize"),
+                    "/api/profiles": ([_iptv, "profiles"], "profiles"),
+                    "/api/archive": ([_iptv, "archive"], "archive"),
+                    "/api/dashboard": ([_iptv, "dashboard"], "dashboard"),
+                }
+                if parsed.path in _pipeline_cmds:
+                    cmd, label = _pipeline_cmds[parsed.path]
+                    ok, msg = _start_pipeline_cmd(cmd, label)
+                    json_response(self, {"ok": ok, "message": msg})
+                    return
+
             except Exception as exc:
                 json_response(self, {"ok": False, "error": str(exc)}, status=500)
                 return

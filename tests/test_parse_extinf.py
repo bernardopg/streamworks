@@ -6,13 +6,11 @@ import sys
 import tempfile
 from pathlib import Path
 
-import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from iptv_pipeline import (
     Entry,
-    SourceSpec,
     parse_extinf,
     parse_playlist_file,
     render_extinf,

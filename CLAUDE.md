@@ -77,7 +77,7 @@ python3 src/iptv_pipeline.py parse   # TSV para uso com fzf
 O projeto tem **suite de testes automatizados** com pytest.
 
 ```bash
-python3 -m pytest tests/              # todos os testes (111+)
+python3 -m pytest tests/              # todos os testes (186)
 python3 -m pytest tests/ -v           # verbose com nome de cada teste
 python3 -m pytest tests/test_reports.py -v   # arquivo específico
 python3 -m pytest tests/ -k "validate"       # filtro por nome
@@ -94,6 +94,8 @@ python3 -m pytest tests/ -q --tb=short       # saída compacta
 | `tests/test_integration.py`       | `merge_playlists`, `normalize_playlist`, pipeline completo | 19     |
 | `tests/test_reports.py`           | `render_validation_report_html`, `compare_validations`     | 18     |
 | `tests/test_profiles.py`          | `profile_matches` com sources/groups/languages/regions     | 21     |
+| `tests/test_fuzzing.py`           | Robustez do parser com M3U malformado e aleatório          | 39     |
+| `tests/test_benchmarks.py`        | Baselines de parse, merge e normalize com fixtures grandes  | 5      |
 
 ### Padrão de isolamento
 
@@ -140,9 +142,15 @@ with patch.object(iptv_pipeline, "validate_stream", side_effect=minha_funcao):
 | `IPTV_TIMEOUT`          | `20`    | Timeout por stream (segundos)                  |
 | `IPTV_WORKERS`          | `32`    | Threads de validação paralela                  |
 | `VALIDATION_LIMIT`      | `0`     | Validar só N streams (0 = todos)               |
-| `IPTV_CACHE_TTL`        | `86400` | Validade do cache em segundos (0 = desativa)   |
-| `IPTV_HOST_CONCURRENCY` | `4`     | Máximo de conexões simultâneas por hostname    |
+| `IPTV_CACHE_TTL`        | `604800` | Validade do cache em segundos (0 = desativa)  |
+| `IPTV_HOST_CONCURRENCY` | `48`     | Máximo de conexões simultâneas por hostname   |
 | `IPTV_HOST_DELAY_MS`    | `0`     | Delay mínimo entre requests ao mesmo host (ms) |
+
+### Alertas e execução headless
+
+| Variável         | Padrão | Descrição                                           |
+| ---------------- | ------ | --------------------------------------------------- |
+| `IPTV_NO_NOTIFY` | —      | `1` desativa notificações desktop via `notify-send` |
 
 ### Autenticação
 
@@ -178,7 +186,7 @@ src/iptv_ops.py        ← CLI wrapper (./iptv), integração Kodi, automação
         ↑
 ./iptv                 ← entry point executável
 
-src/iptv_gui.py        ← GUI Tk (dark theme, worker thread, log pane)
+src/iptv_gui.py        ← GUI Tk (dark/light theme, worker thread, log pane)
         ↓
 src/control_room_server.py  ← HTTP server (localhost:8472, mpv IPC, HLS proxy)
 
@@ -189,8 +197,8 @@ src/webui/             ← templates HTML/CSS/JS do dashboard
 
 - **`iptv_pipeline.py`** — toda a lógica de dados: parse, cache, rate limiting, autenticação, validação, HTML reports, comparação histórica. Sem dependências de GUI ou I/O de usuário.
 - **`iptv_ops.py`** — CLI e integração com sistemas externos (Kodi, systemd, cron, mpv). Importa de `iptv_pipeline` e despacha subcomandos.
-- **`iptv_gui.py`** — dispara subprocessos do `./iptv` via `subprocess.Popen`, drena stdout para o painel de log. Não chama o pipeline diretamente.
-- **`control_room_server.py`** — servidor HTTP local com endpoints para play/stop mpv, status Kodi, HLS proxy reverso. Importa de `iptv_pipeline` e `iptv_ops`.
+- **`iptv_gui.py`** — dispara subprocessos do `./iptv` via `subprocess.Popen`, drena stdout para o painel de log, persiste tema/proxy e edita perfis. Não chama o pipeline diretamente.
+- **`control_room_server.py`** — servidor HTTP local com endpoints para play/stop mpv, status Kodi, HLS proxy reverso e jobs REST (`/api/status`, `/api/update`, `/api/fetch`, `/api/merge`, `/api/normalize`, `/api/profiles`, `/api/archive`, `/api/dashboard`). Importa de `iptv_pipeline` e `iptv_ops`.
 
 ### Fluxo de dados detalhado
 
@@ -279,8 +287,10 @@ archive_outputs()
 | `validate_stream(url, timeout, ...)`   | Testa um stream via ffmpeg → curl → HTTP                                                    |
 | `build_profiles()`                     | Gera recortes temáticos segundo profiles.json                                               |
 | `profile_matches(entry, profile)`      | Testa se entry bate critérios: sources, groups, hosts, include, exclude, languages, regions |
+| `build_stats()`                        | Consolida métricas e histórico de validações para o dashboard                               |
 | `render_dashboard(stats)`              | Gera HTML + JSON do dashboard a partir de templates                                         |
 | `archive_outputs(today)`               | Copia saídas correntes para arquivo histórico                                               |
+| `compress_old_data(min_age_days, dry_run)` | Comprime reports/archive antigos em `tar.gz`                                             |
 | `daily_refresh()`                      | Executa pipeline completo em sequência                                                      |
 
 #### Relatórios e análise
@@ -311,6 +321,7 @@ archive_outputs()
 | `launch_player(url, player)`      | Abre URL em mpv/vlc/ffplay                                          |
 | `launch_kodi(list_path, epg_url)` | Configura e abre o Kodi                                             |
 | `write_systemd_user_unit()`       | Instala systemd timer; verifica linger se daemon não ativo          |
+| `run_update()`                    | Executa fetch → merge → normalize → profiles → dashboard            |
 | `build_parser()`                  | Define todos os subcomandos do CLI                                  |
 
 ---
@@ -440,7 +451,7 @@ python3 src/iptv_ops.py automation-install daily "0 2 * * *"
 | `docs/KODI.md`               | Integração com Kodi                          |
 | `src/iptv_pipeline.py`       | Pipeline, cache, auth, validação, relatórios |
 | `src/iptv_ops.py`            | CLI, Kodi, automação                         |
-| `src/iptv_gui.py`            | GUI Tk dark-theme                            |
+| `src/iptv_gui.py`            | GUI Tk dark/light-theme                      |
 | `src/control_room_server.py` | Servidor HTTP local                          |
 | `src/webui/`                 | Templates HTML/CSS/JS                        |
 | `tests/`                     | Suite de testes (pytest)                     |

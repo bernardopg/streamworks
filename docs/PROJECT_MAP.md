@@ -38,8 +38,10 @@ src/iptv_pipeline.py
   validate_playlist()    → ValidationCache + HostRateLimiter
     validate_stream()    → playlists/current/functional.m3u
   build_profiles()       → playlists/current/profiles/*.m3u
+  build_stats()          → latest.json + histórico para gráficos
   render_dashboard()     → data/dashboard/index.html + latest.json
   archive_outputs()      → playlists/archive/<data>/
+  compress_old_data()    → compacta reports/archive antigos em tar.gz
 ```
 
 ### GUI
@@ -47,11 +49,12 @@ src/iptv_pipeline.py
 ```
 src/iptv_gui.py
   IptvGUI (Tk)
+    _WorkerMixin         → worker thread, log pane e cancelamento
     _run_cmd()           → subprocess.Popen (worker thread, não bloqueia UI)
     _tick_queue()        → drena mensagens (max 40/tick × 120ms)
     _refresh_status()    → lê data/dashboard/latest.json
     Sidebar: cards de ação, log pane, métricas
-    Configurações: Parâmetros, Automação, Snapshots, arquivos editáveis
+    Configurações: Parâmetros, Proxy/VPN/Tor, Automação, Snapshots, editor de perfis e arquivos editáveis
 ```
 
 ### Control room web
@@ -60,6 +63,7 @@ src/iptv_gui.py
 src/control_room_server.py
   HTTP em 127.0.0.1:8472
   Serve data/dashboard/ + endpoints de API
+  GET /api/status + POST /api/update|fetch|merge|normalize|profiles|archive|dashboard
   Iniciado pela GUI ou por ./iptv control-room
 ```
 
@@ -240,8 +244,10 @@ Leia nesta ordem para entender o projeto rapidamente:
 | `validate_playlist()`  | função    | Valida streams com cache + limiter                                  |
 | `validate_stream()`    | função    | Testa um stream (ffmpeg → curl → fallback)                          |
 | `build_profiles()`     | função    | Gera perfis temáticos                                               |
+| `build_stats()`        | função    | Consolida métricas e histórico para dashboard                       |
 | `render_dashboard()`   | função    | Gera HTML + JSON do dashboard                                       |
 | `archive_outputs()`    | função    | Copia saídas para archive                                           |
+| `compress_old_data()`  | função    | Comprime reports e archives antigos                                |
 | `daily_refresh()`      | função    | Pipeline completo                                                   |
 
 ### `src/iptv_ops.py`

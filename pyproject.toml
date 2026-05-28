@@ -1,0 +1,59 @@
+[build-system]
+requires = ["setuptools>=61", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "iptv-workspace"
+version = "0.1.0"
+description = "Pipeline local para descobrir, baixar, consolidar, validar e publicar playlists M3U"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "Bernardo Pinto Gomes" }]
+keywords = ["iptv", "m3u", "playlist", "streaming"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Environment :: Console",
+  "Intended Audience :: End Users/Desktop",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "Topic :: Multimedia :: Video",
+]
+
+# Dependências runtime mínimas (stdlib-only por padrão — rich e rich-argparse opcionais)
+dependencies = []
+
+[project.optional-dependencies]
+rich = ["rich>=13.0", "rich-argparse>=1.4"]
+dev = [
+  "coverage>=7.0",
+  "mypy>=2.0",
+  "ruff>=0.5",
+  "pytest>=9.0",
+  "pytest-mock>=3.0",
+  "rich>=13.0",
+  "rich-argparse>=1.4",
+]
+
+[project.scripts]
+iptv-workspace = "iptv_ops:main"
+iptv-gui = "iptv_gui:main"
+
+[project.urls]
+Repository = "https://github.com/bernardo-pinto-gomes/iptv-workspace"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-dir]
+"" = "src"
+
+[tool.setuptools]
+py-modules = ["control_room_server", "iptv_gui", "iptv_ops", "iptv_pipeline"]
+
+[tool.setuptools.package-data]
+"*" = ["*.txt", "*.json", "*.html", "*.css", "*.js"]

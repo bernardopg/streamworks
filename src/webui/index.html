@@ -191,6 +191,12 @@
               <div id="resultsToolbar" class="results-toolbar">Sem filtros ativos.</div>
             </div>
           </div>
+          <div id="batchToolbar" class="batch-toolbar" hidden>
+            <span id="batchCount">0 selecionados</span>
+            <button id="batchSelectAll" type="button" class="btn-ghost-sm">Todos visíveis</button>
+            <button id="batchClear" type="button" class="btn-ghost-sm">Limpar</button>
+            <button id="batchExport" type="button" class="btn-accent-sm">Exportar M3U</button>
+          </div>
           <div id="entryList" class="list"></div>
           <button id="loadMoreBtn" class="load-more" type="button">Mostrar mais canais</button>
         </div>
@@ -229,9 +235,25 @@
       </div>
     </section>
 
+    <section class="charts-grid" aria-label="Histórico de validações">
+      <div class="panel chart-panel">
+        <h2>Taxa de sucesso histórica (%)</h2>
+        <div class="chart-wrap">
+          <canvas id="successRateChart" aria-label="Gráfico de taxa de sucesso ao longo do tempo"></canvas>
+        </div>
+      </div>
+      <div class="panel chart-panel">
+        <h2>Streams válidos por dia</h2>
+        <div class="chart-wrap">
+          <canvas id="validStreamsChart" aria-label="Gráfico de streams válidos por dia"></canvas>
+        </div>
+      </div>
+    </section>
+
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
   <script id="payload" type="application/json">__PAYLOAD_B64__</script>
   <script src="__APP_HREF__"></script>
 </body>

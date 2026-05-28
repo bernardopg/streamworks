@@ -41,7 +41,7 @@ SERVER = ROOT / "src" / "control_room_server.py"
 from iptv_ops import launch_kodi, launch_player  # noqa: E402
 
 # --------------------------------------------------------------------------- theme
-COLORS = {
+_DARK_COLORS: dict[str, str] = {
     "bg": "#07070d",
     "panel": "#0d0d1a",
     "panel_alt": "#121226",
@@ -61,6 +61,33 @@ COLORS = {
     "bad": "#fb7185",
     "chip": "#1b1933",
 }
+_LIGHT_COLORS: dict[str, str] = {
+    "bg": "#f5f4fb",
+    "panel": "#ffffff",
+    "panel_alt": "#ede9fb",
+    "panel_high": "#ddd6f7",
+    "panel_lift": "#c9bff2",
+    "line": "#cdc7e8",
+    "line_strong": "#9d8dd4",
+    "ink": "#1a1535",
+    "ink_dim": "#3d3560",
+    "muted": "#6b639a",
+    "accent": "#7c3aed",
+    "accent_soft": "#5b21b6",
+    "accent_subtle": "#ede9fb",
+    "accent_ink": "#f5f4fb",
+    "good": "#059669",
+    "warn": "#d97706",
+    "bad": "#e11d48",
+    "chip": "#e8e2fa",
+}
+COLORS: dict[str, str] = dict(_DARK_COLORS)
+
+
+def _apply_palette(palette: str) -> None:
+    """Update global COLORS dict in-place from named palette."""
+    source = _LIGHT_COLORS if palette == "light" else _DARK_COLORS
+    COLORS.update(source)
 FONT_UI = ("Inter", 10)
 FONT_UI_BOLD = ("Inter", 10, "bold")
 FONT_HEAD = ("Chivo", 18, "bold")
@@ -76,6 +103,7 @@ APP_ICON_PNG = ASSETS_DIR / "iptv-control-room.png"
 APP_ICON_SVG = ASSETS_DIR / "iptv-control-room.svg"
 GUI_SETTINGS_FILE = CONFIG_DIR / "gui_settings.json"
 DEFAULT_GUI_SETTINGS = {
+    "theme": "dark",
     "update": {
         "workers": 32,
         "timeout": 45,
@@ -97,6 +125,11 @@ DEFAULT_GUI_SETTINGS = {
     "control_room": {
         "host": DEFAULT_SERVER_HOST,
         "port": DEFAULT_SERVER_PORT,
+    },
+    "proxy": {
+        "http_proxy": "",
+        "https_proxy": "",
+        "no_proxy": "",
     },
 }
 EDITABLE_CONFIGS: tuple[tuple[str, Path, str], ...] = (
@@ -401,15 +434,6 @@ def apply_theme(root: tk.Tk) -> None:
     except tk.TclError:
         pass
 
-    base_opts = dict(
-        background=COLORS["bg"],
-        foreground=COLORS["ink"],  # noqa: F841
-        fieldbackground=COLORS["panel_alt"],
-        lightcolor=COLORS["line"],
-        darkcolor=COLORS["line"],
-        bordercolor=COLORS["line"],
-        troughcolor=COLORS["panel"],
-    )
     style.configure("TFrame", background=COLORS["bg"])
     style.configure("Panel.TFrame", background=COLORS["panel"])
     style.configure("PanelAlt.TFrame", background=COLORS["panel_alt"])
@@ -599,8 +623,148 @@ def run_detached(cmd: list[str], env: dict | None = None) -> subprocess.Popen:
     return subprocess.Popen(cmd, **kwargs)
 
 
+# --------------------------------------------------------------------------- worker mixin
+class _WorkerMixin:
+    """Worker-thread and log-pane methods shared by IptvGUI.
+
+    Expects subclass to define on __init__:
+        self.root        — tk.Tk
+        self.log         — tk.Text (log pane)
+        self.status_var  — tk.StringVar
+        self.progress    — ttk.Progressbar
+        self._q          — queue.Queue[tuple[str, str]]
+        self._worker     — threading.Thread | None
+        self._worker_proc — subprocess.Popen | None
+    """
+
+    _TICK_BATCH = 40  # max messages per tick so event loop stays responsive
+
+    def _log(self, text: str, tag: str | None = None) -> None:
+        self.log.configure(state="normal")
+        ts = time.strftime("%H:%M:%S")
+        prefix = f"[{ts}] "
+        self.log.insert("end", prefix, "dim")
+        if tag:
+            self.log.insert("end", text + "\n", tag)
+        else:
+            self.log.insert("end", text + "\n")
+        self.log.see("end")
+        self.log.configure(state="disabled")
+
+    def _clear_log(self) -> None:
+        self.log.configure(state="normal")
+        self.log.delete("1.0", "end")
+        self.log.configure(state="disabled")
+        self._log("Log limpo.", tag="dim")
+
+    def _run_cmd(
+        self,
+        title: str,
+        cmd: list[str],
+        *,
+        env: dict | None = None,
+        on_done: Callable[[int], None] | None = None,
+    ) -> None:
+        if self._worker and self._worker.is_alive():
+            messagebox.showinfo(
+                "Tarefa em curso", "Ja existe uma tarefa rodando. Aguarde ou cancele."
+            )
+            return
+
+        self._log(f"▶ {title}", tag="info")
+        self._log("  " + " ".join(shlex.quote(c) for c in cmd), tag="dim")
+        self.status_var.set(f"executando: {title}")
+        self.progress.pack(side="right")
+        self.progress.start(12)
+
+        def worker():
+            try:
+                full_env = {**os.environ, **(env or {})}
+                proc = subprocess.Popen(
+                    cmd,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    bufsize=1,
+                    text=True,
+                    env=full_env,
+                    start_new_session=True,
+                )
+                self._worker_proc = proc
+                assert proc.stdout is not None
+                for line in proc.stdout:
+                    self._q.put(("line", line.rstrip("\n")))
+                code = proc.wait()
+            except FileNotFoundError as exc:
+                self._q.put(("bad", f"executavel nao encontrado: {exc}"))
+                code = 127
+            except Exception as exc:
+                self._q.put(("bad", f"erro ao rodar: {exc}"))
+                code = 1
+            finally:
+                self._worker_proc = None
+            self._q.put(("done", str(code)))
+            if on_done:
+                self._q.put(("callback", ""))
+                self._on_done_cb = on_done
+                self._on_done_code = code
+
+        self._worker = threading.Thread(target=worker, daemon=True)
+        self._worker.start()
+
+    def _cancel_worker(self) -> None:
+        proc = self._worker_proc
+        if not proc:
+            self._log("Nada a cancelar.", tag="dim")
+            return
+        try:
+            os.killpg(os.getpgid(proc.pid), signal.SIGTERM)
+            self._log("Enviado SIGTERM para a tarefa em curso.", tag="warn")
+        except ProcessLookupError:
+            self._log("Tarefa ja encerrou.", tag="dim")
+        except Exception as exc:
+            self._log(f"Falha ao cancelar: {exc}", tag="bad")
+
+    def _tick_queue(self) -> None:
+        has_done = False
+        for _ in range(self._TICK_BATCH):
+            try:
+                kind, payload = self._q.get_nowait()
+            except queue.Empty:
+                break
+            if kind == "line":
+                self._log(payload)
+            elif kind == "bad":
+                self._log(payload, tag="bad")
+            elif kind == "warn":
+                self._log(payload, tag="warn")
+            elif kind == "ok":
+                self._log(payload, tag="ok")
+            elif kind == "done":
+                code = int(payload)
+                if code == 0:
+                    self._log("✔ tarefa concluida", tag="ok")
+                else:
+                    self._log(f"✖ tarefa falhou (exit {code})", tag="bad")
+                self.status_var.set("Ocioso.")
+                self.progress.stop()
+                self.progress.forget()
+                has_done = True
+            elif kind == "callback":
+                cb = getattr(self, "_on_done_cb", None)
+                code = getattr(self, "_on_done_code", 0)
+                if cb:
+                    try:
+                        cb(code)
+                    except Exception as exc:
+                        self._log(f"post-tarefa falhou: {exc}", tag="bad")
+                self._on_done_cb = None
+        if has_done:
+            self._refresh_status()
+        self.root.after(120, self._tick_queue)
+
+
 # --------------------------------------------------------------------------- main window
-class IptvGUI:
+class IptvGUI(_WorkerMixin):
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
         self.root.title("IPTV Control Room")
@@ -622,6 +786,7 @@ class IptvGUI:
         self._snapshot_detail: tk.Text | None = None
         self._config_editors: dict[str, tk.Text] = {}
         self._config_paths = {key: path for key, path, _ in EDITABLE_CONFIGS}
+        self._pe: dict = {}  # profile editor state
         self._sidebar_mousewheel_bound = False
         self._last_compact_layout: bool | None = None
         self._stat_cards: list[tk.Frame] = []
@@ -668,6 +833,21 @@ class IptvGUI:
     def _section(self, name: str) -> dict:
         value = self.settings.get(name, {})
         return value if isinstance(value, dict) else {}
+
+    def _proxy_env(self) -> dict[str, str]:
+        """Return env overrides for proxy settings (empty dict if none configured)."""
+        proxy = self._section("proxy")
+        env: dict[str, str] = {}
+        for key, env_var in [
+            ("http_proxy", "HTTP_PROXY"),
+            ("https_proxy", "HTTPS_PROXY"),
+            ("no_proxy", "NO_PROXY"),
+        ]:
+            val = str(proxy.get(key, "")).strip()
+            if val:
+                env[env_var] = val
+                env[env_var.lower()] = val
+        return env
 
     def _control_room_host(self) -> str:
         host = str(
@@ -1446,6 +1626,7 @@ class IptvGUI:
         self._build_runtime_settings_tab(notebook)
         self._build_automation_tab(notebook)
         self._build_dashboard_snapshots_tab(notebook)
+        self._build_profiles_editor_tab(notebook)
         for key, path, description in EDITABLE_CONFIGS:
             self._build_config_tab(notebook, key, path, description)
 
@@ -1471,6 +1652,7 @@ class IptvGUI:
         self._snapshot_listbox = None
         self._snapshot_detail = None
         self._config_editors = {}
+        self._pe: dict = {}  # profile editor state
 
     def _build_runtime_settings_tab(self, notebook: ttk.Notebook) -> None:
         tab = tk.Frame(notebook, bg=COLORS["panel"])
@@ -1511,6 +1693,48 @@ class IptvGUI:
         )
         intro.grid(row=0, column=0, sticky="ew", pady=(0, 14))
 
+        # theme selector
+        theme_frame = tk.Frame(
+            body,
+            bg=COLORS["panel_alt"],
+            highlightthickness=1,
+            highlightbackground=COLORS["line"],
+            padx=14,
+            pady=12,
+        )
+        theme_frame.grid(row=1, column=0, sticky="ew", pady=(0, 6))
+        tk.Label(
+            theme_frame,
+            text="Tema da interface",
+            bg=COLORS["panel_alt"],
+            fg=COLORS["ink"],
+            font=("Chivo", 13, "bold"),
+        ).pack(anchor="w")
+        tk.Label(
+            theme_frame,
+            text="Muda cor de fundo e elementos. Reinicie a GUI para aplicar.",
+            bg=COLORS["panel_alt"],
+            fg=COLORS["muted"],
+            font=FONT_MICRO,
+        ).pack(anchor="w", pady=(2, 8))
+        theme_var = tk.StringVar(value=self.settings.get("theme", "dark"))
+        self._settings_vars["theme"] = theme_var
+        theme_btn_row = tk.Frame(theme_frame, bg=COLORS["panel_alt"])
+        theme_btn_row.pack(anchor="w")
+        for label, value in [("Escuro", "dark"), ("Claro", "light")]:
+            tk.Radiobutton(
+                theme_btn_row,
+                text=label,
+                variable=theme_var,
+                value=value,
+                bg=COLORS["panel_alt"],
+                fg=COLORS["ink"],
+                selectcolor=COLORS["panel_high"],
+                activebackground=COLORS["panel_alt"],
+                activeforeground=COLORS["ink"],
+                font=FONT_UI,
+            ).pack(side="left", padx=(0, 16))
+
         presets = tk.Frame(
             body,
             bg=COLORS["panel_alt"],
@@ -1519,7 +1743,7 @@ class IptvGUI:
             padx=14,
             pady=12,
         )
-        presets.grid(row=1, column=0, sticky="ew", pady=6)
+        presets.grid(row=2, column=0, sticky="ew", pady=6)
         presets.columnconfigure(0, weight=1)
         tk.Label(
             presets,
@@ -1566,7 +1790,7 @@ class IptvGUI:
 
         self._create_settings_section(
             body,
-            row=2,
+            row=3,
             title="Atualizar listas",
             description="Controla fetch → merge → normalize → profiles.",
             fields=[
@@ -1578,7 +1802,7 @@ class IptvGUI:
         )
         self._create_settings_section(
             body,
-            row=3,
+            row=4,
             title="Validar streams",
             description="Controla a validação rápida usada pelo card principal.",
             fields=[
@@ -1590,7 +1814,7 @@ class IptvGUI:
         )
         self._create_settings_section(
             body,
-            row=4,
+            row=5,
             title="Validação completa",
             description="Executa validação completa com lock, log dedicado e playlist de entrada configurável.",
             fields=[
@@ -1603,7 +1827,7 @@ class IptvGUI:
         )
         self._create_settings_section(
             body,
-            row=5,
+            row=6,
             title="Control room",
             description="Host/porta usados ao iniciar o servidor local pelo botão da GUI.",
             fields=[
@@ -1611,9 +1835,24 @@ class IptvGUI:
                 ("Porta", "control_room", "port", 10),
             ],
         )
+        self._create_settings_section(
+            body,
+            row=7,
+            title="Proxy / VPN / Tor",
+            description=(
+                "Proxy HTTP(S) ou SOCKS5 injetado nas operações de rede (update, validate, daily).\n"
+                "Exemplos: http://proxy:3128   socks5h://127.0.0.1:9050 (Tor)\n"
+                "Deixe em branco para usar as variáveis de ambiente do sistema."
+            ),
+            fields=[
+                ("HTTP_PROXY", "proxy", "http_proxy", 40),
+                ("HTTPS_PROXY", "proxy", "https_proxy", 40),
+                ("NO_PROXY", "proxy", "no_proxy", 40),
+            ],
+        )
 
         actions = tk.Frame(body, bg=COLORS["panel"])
-        actions.grid(row=6, column=0, sticky="ew", pady=(18, 0))
+        actions.grid(row=8, column=0, sticky="ew", pady=(18, 0))
         tk.Button(
             actions,
             text="Salvar ajustes",
@@ -2505,6 +2744,15 @@ class IptvGUI:
         if not input_path:
             raise ValueError("full_validation.input não pode ficar vazio.")
         settings["full_validation"]["input"] = input_path
+
+        for field in ("http_proxy", "https_proxy", "no_proxy"):
+            var = self._settings_vars.get(f"proxy.{field}")
+            if var:
+                settings.setdefault("proxy", {})[field] = var.get().strip()
+
+        theme = self._settings_vars.get("theme")
+        if theme:
+            settings["theme"] = theme.get() if theme.get() in ("dark", "light") else "dark"
         return settings
 
     def _save_runtime_settings(self) -> None:
@@ -2516,10 +2764,13 @@ class IptvGUI:
                 "Configurações inválidas", str(exc), parent=self._settings_window
             )
             return
+        old_theme = self.settings.get("theme", "dark")
         self.settings = new_settings
         self._write_settings()
         self._refresh_status()
         self._log(f"Ajustes gráficos salvos em {GUI_SETTINGS_FILE}", tag="ok")
+        if new_settings.get("theme", "dark") != old_theme:
+            self._log("Tema alterado — reinicie a GUI para aplicar.", tag="warn")
         if (
             self._server_proc
             and self._server_proc.poll() is None
@@ -2533,6 +2784,9 @@ class IptvGUI:
     def _reload_runtime_settings(self) -> None:
         self.settings = self._load_settings()
         for key, var in self._settings_vars.items():
+            if "." not in key:
+                var.set(str(self.settings.get(key, DEFAULT_GUI_SETTINGS.get(key, ""))))
+                continue
             section, field = key.split(".", 1)
             var.set(
                 str(
@@ -2547,6 +2801,9 @@ class IptvGUI:
     def _reset_runtime_settings(self) -> None:
         defaults = clone_default_settings()
         for key, var in self._settings_vars.items():
+            if "." not in key:
+                var.set(str(defaults.get(key, DEFAULT_GUI_SETTINGS.get(key, ""))))
+                continue
             section, field = key.split(".", 1)
             var.set(str(defaults.get(section, {}).get(field, "")))
 
@@ -2619,6 +2876,390 @@ class IptvGUI:
         for key in self._config_editors:
             self._reload_config_editor(key)
         self._log(f"Bundle importado de {source}", tag="ok")
+
+    # ---- profiles editor tab -------------------------------------------------
+
+    def _build_profiles_editor_tab(self, notebook: ttk.Notebook) -> None:
+        """Visual editor for config/profiles.json — no JSON hand-editing needed."""
+        PROFILES_PATH = CONFIG_DIR / "profiles.json"
+
+        tab = tk.Frame(notebook, bg=COLORS["panel"])
+        notebook.add(tab, text="Perfis (editor)")
+
+        tab.columnconfigure(0, weight=0)
+        tab.columnconfigure(1, weight=1)
+        tab.rowconfigure(1, weight=1)
+
+        # ---- header
+        hdr = tk.Frame(tab, bg=COLORS["panel"])
+        hdr.grid(row=0, column=0, columnspan=2, sticky="ew", padx=16, pady=(14, 8))
+        tk.Label(
+            hdr, text="Editor de perfis", bg=COLORS["panel"], fg=COLORS["ink"],
+            font=("Chivo", 14, "bold"),
+        ).pack(side="left")
+        tk.Label(
+            hdr,
+            text=f"  {PROFILES_PATH}",
+            bg=COLORS["panel"], fg=COLORS["muted"], font=FONT_MICRO,
+        ).pack(side="left", padx=(8, 0))
+
+        # ---- left panel: profile list
+        lp = tk.Frame(tab, bg=COLORS["panel_alt"], width=220)
+        lp.grid(row=1, column=0, sticky="nsew", padx=(16, 0), pady=(0, 16))
+        lp.pack_propagate(False)
+
+        list_hdr = tk.Frame(lp, bg=COLORS["panel_alt"])
+        list_hdr.pack(fill="x", padx=8, pady=(10, 4))
+        tk.Label(
+            list_hdr, text="Perfis", bg=COLORS["panel_alt"],
+            fg=COLORS["ink_dim"], font=FONT_MICRO,
+        ).pack(side="left")
+
+        lb_frame = tk.Frame(lp, bg=COLORS["panel_alt"])
+        lb_frame.pack(fill="both", expand=True, padx=8)
+        lb_sb = tk.Scrollbar(lb_frame)
+        lb_sb.pack(side="right", fill="y")
+        lb = tk.Listbox(
+            lb_frame,
+            yscrollcommand=lb_sb.set,
+            bg=COLORS["panel_alt"],
+            fg=COLORS["ink"],
+            selectbackground=COLORS["accent_subtle"],
+            selectforeground=COLORS["accent"],
+            activestyle="none",
+            borderwidth=0,
+            highlightthickness=0,
+            font=FONT_MICRO,
+        )
+        lb.pack(side="left", fill="both", expand=True)
+        lb_sb.configure(command=lb.yview)
+
+        btns_lp = tk.Frame(lp, bg=COLORS["panel_alt"])
+        btns_lp.pack(fill="x", padx=8, pady=(6, 10))
+
+        def _btn(parent, text, cmd, accent=False):
+            fg = COLORS["accent_ink"] if accent else COLORS["ink_dim"]
+            bg = COLORS["accent"] if accent else COLORS["chip"]
+            abg = COLORS["accent_soft"] if accent else COLORS["panel_high"]
+            return tk.Button(
+                parent, text=text, command=cmd,
+                bg=bg, fg=fg, activebackground=abg, activeforeground=fg,
+                relief="flat", borderwidth=0, font=FONT_MICRO, padx=8, pady=4,
+            )
+
+        state = self._pe  # shared mutable dict for this editor's lifetime
+        state.clear()
+        state["profiles"] = []
+        state["selected_idx"] = -1
+
+        # ---- right panel: form
+        rp = tk.Frame(tab, bg=COLORS["panel"])
+        rp.grid(row=1, column=1, sticky="nsew", padx=16, pady=(0, 16))
+        rp.columnconfigure(1, weight=1)
+
+        def _label(row, text):
+            tk.Label(
+                rp, text=text, bg=COLORS["panel"], fg=COLORS["muted"],
+                font=FONT_MICRO, anchor="e",
+            ).grid(row=row, column=0, sticky="e", padx=(0, 8), pady=3)
+
+        _label(0, "slug")
+        slug_var = tk.StringVar()
+        tk.Entry(
+            rp, textvariable=slug_var,
+            bg=COLORS["panel_alt"], fg=COLORS["ink"],
+            insertbackground=COLORS["ink"], relief="flat",
+            font=FONT_MONO, bd=4,
+        ).grid(row=0, column=1, sticky="ew", pady=3)
+
+        _label(1, "title")
+        title_var = tk.StringVar()
+        tk.Entry(
+            rp, textvariable=title_var,
+            bg=COLORS["panel_alt"], fg=COLORS["ink"],
+            insertbackground=COLORS["ink"], relief="flat",
+            font=FONT_UI, bd=4,
+        ).grid(row=1, column=1, sticky="ew", pady=3)
+
+        _label(2, "description")
+        desc_text = tk.Text(
+            rp, height=2, bg=COLORS["panel_alt"], fg=COLORS["ink"],
+            insertbackground=COLORS["ink"], relief="flat",
+            font=FONT_MICRO, bd=4, wrap="word",
+        )
+        desc_text.grid(row=2, column=1, sticky="ew", pady=3)
+
+        _label(3, "sources")
+        src_frame = tk.Frame(rp, bg=COLORS["panel"])
+        src_frame.grid(row=3, column=1, sticky="ew", pady=3)
+        src_frame.columnconfigure(0, weight=1)
+        src_sb = tk.Scrollbar(src_frame)
+        src_sb.grid(row=0, column=1, sticky="ns")
+        src_lb = tk.Listbox(
+            src_frame, yscrollcommand=src_sb.set, height=5,
+            bg=COLORS["panel_alt"], fg=COLORS["ink"],
+            selectbackground=COLORS["accent_subtle"], selectforeground=COLORS["accent"],
+            activestyle="none", borderwidth=0, highlightthickness=0,
+            font=FONT_MONO, exportselection=False,
+        )
+        src_lb.grid(row=0, column=0, sticky="ew")
+        src_sb.configure(command=src_lb.yview)
+
+        src_entry = tk.Entry(
+            src_frame, bg=COLORS["panel_alt"], fg=COLORS["ink"],
+            insertbackground=COLORS["ink"], relief="flat", font=FONT_MONO, bd=4,
+        )
+        src_entry.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(2, 0))
+        src_btns = tk.Frame(src_frame, bg=COLORS["panel"])
+        src_btns.grid(row=2, column=0, columnspan=2, sticky="w", pady=(2, 0))
+
+        def _src_add():
+            val = src_entry.get().strip()
+            if val and val not in src_lb.get(0, "end"):
+                src_lb.insert("end", val)
+                src_entry.delete(0, "end")
+
+        def _src_remove():
+            sel = src_lb.curselection()
+            for i in reversed(sel):
+                src_lb.delete(i)
+
+        _btn(src_btns, "Adicionar", _src_add).pack(side="left", padx=(0, 4))
+        _btn(src_btns, "Remover selecionado", _src_remove).pack(side="left")
+
+        _label(4, "include")
+        include_var = tk.StringVar()
+        tk.Entry(
+            rp, textvariable=include_var,
+            bg=COLORS["panel_alt"], fg=COLORS["ink"],
+            insertbackground=COLORS["ink"], relief="flat",
+            font=FONT_MONO, bd=4,
+        ).grid(row=4, column=1, sticky="ew", pady=3)
+        tk.Label(
+            rp, text="(termos separados por vírgula)",
+            bg=COLORS["panel"], fg=COLORS["muted"], font=FONT_MICRO,
+        ).grid(row=5, column=1, sticky="w")
+
+        _label(6, "exclude")
+        exclude_var = tk.StringVar()
+        tk.Entry(
+            rp, textvariable=exclude_var,
+            bg=COLORS["panel_alt"], fg=COLORS["ink"],
+            insertbackground=COLORS["ink"], relief="flat",
+            font=FONT_MONO, bd=4,
+        ).grid(row=6, column=1, sticky="ew", pady=3)
+        tk.Label(
+            rp, text="(termos separados por vírgula)",
+            bg=COLORS["panel"], fg=COLORS["muted"], font=FONT_MICRO,
+        ).grid(row=7, column=1, sticky="w")
+
+        _label(8, "prefer_validated")
+        pv_var = tk.BooleanVar(value=True)
+        tk.Checkbutton(
+            rp, variable=pv_var, text="Preferir streams validados",
+            bg=COLORS["panel"], fg=COLORS["ink"], selectcolor=COLORS["panel_alt"],
+            activebackground=COLORS["panel"], activeforeground=COLORS["ink"],
+            font=FONT_MICRO,
+        ).grid(row=8, column=1, sticky="w", pady=3)
+
+        _label(9, "max_entries")
+        max_var = tk.IntVar(value=0)
+        tk.Spinbox(
+            rp, from_=0, to=99999, textvariable=max_var, width=8,
+            bg=COLORS["panel_alt"], fg=COLORS["ink"],
+            insertbackground=COLORS["ink"], relief="flat",
+            font=FONT_MONO, buttonbackground=COLORS["panel_high"],
+        ).grid(row=9, column=1, sticky="w", pady=3)
+        tk.Label(
+            rp, text="(0 = sem limite)",
+            bg=COLORS["panel"], fg=COLORS["muted"], font=FONT_MICRO,
+        ).grid(row=10, column=1, sticky="w")
+
+        # form action row
+        form_btns = tk.Frame(rp, bg=COLORS["panel"])
+        form_btns.grid(row=11, column=0, columnspan=2, sticky="ew", pady=(12, 0))
+
+        # ---- helpers
+        def _parse_csv(s: str) -> list[str]:
+            return [x.strip() for x in s.split(",") if x.strip()]
+
+        def _join_csv(lst: list) -> str:
+            return ", ".join(lst)
+
+        def _load_form(p: dict):
+            slug_var.set(p.get("slug", ""))
+            title_var.set(p.get("title", ""))
+            desc_text.delete("1.0", "end")
+            desc_text.insert("1.0", p.get("description", ""))
+            src_lb.delete(0, "end")
+            for s in p.get("sources", []):
+                src_lb.insert("end", s)
+            include_var.set(_join_csv(p.get("include", [])))
+            exclude_var.set(_join_csv(p.get("exclude", [])))
+            pv_var.set(bool(p.get("prefer_validated", True)))
+            max_var.set(int(p.get("max_entries", 0)))
+
+        def _collect_form() -> dict:
+            return {
+                "slug": slug_var.get().strip(),
+                "title": title_var.get().strip(),
+                "description": desc_text.get("1.0", "end").strip(),
+                "sources": list(src_lb.get(0, "end")),
+                "include": _parse_csv(include_var.get()),
+                "exclude": _parse_csv(exclude_var.get()),
+                "prefer_validated": pv_var.get(),
+                "max_entries": max_var.get(),
+            }
+
+        def _refresh_listbox():
+            lb.delete(0, "end")
+            for p in state["profiles"]:
+                lb.insert("end", f"  {p.get('title', p.get('slug', '?'))}")
+
+        def _on_lb_select(event=None):
+            sel = lb.curselection()
+            if not sel:
+                return
+            idx = sel[0]
+            if state["selected_idx"] >= 0 and state["selected_idx"] < len(state["profiles"]):
+                state["profiles"][state["selected_idx"]] = _collect_form()
+            state["selected_idx"] = idx
+            _load_form(state["profiles"][idx])
+
+        lb.bind("<<ListboxSelect>>", _on_lb_select)
+
+        def _new_profile():
+            if state["selected_idx"] >= 0 and state["selected_idx"] < len(state["profiles"]):
+                state["profiles"][state["selected_idx"]] = _collect_form()
+            p = {"slug": "novo-perfil", "title": "Novo perfil", "description": "",
+                 "sources": [], "include": [], "exclude": [],
+                 "prefer_validated": True, "max_entries": 0}
+            state["profiles"].append(p)
+            _refresh_listbox()
+            lb.selection_clear(0, "end")
+            lb.selection_set("end")
+            lb.see("end")
+            state["selected_idx"] = len(state["profiles"]) - 1
+            _load_form(p)
+
+        def _duplicate_profile():
+            if state["selected_idx"] < 0:
+                return
+            if state["selected_idx"] < len(state["profiles"]):
+                state["profiles"][state["selected_idx"]] = _collect_form()
+            p = dict(state["profiles"][state["selected_idx"]])
+            p["slug"] = p.get("slug", "perfil") + "-copia"
+            p["title"] = p.get("title", "Perfil") + " (cópia)"
+            state["profiles"].append(p)
+            _refresh_listbox()
+            lb.selection_clear(0, "end")
+            lb.selection_set("end")
+            lb.see("end")
+            state["selected_idx"] = len(state["profiles"]) - 1
+            _load_form(p)
+
+        def _delete_profile():
+            idx = state["selected_idx"]
+            if idx < 0 or idx >= len(state["profiles"]):
+                return
+            name = state["profiles"][idx].get("title", state["profiles"][idx].get("slug", "?"))
+            if not messagebox.askyesno("Confirmar", f"Remover perfil '{name}'?"):
+                return
+            state["profiles"].pop(idx)
+            state["selected_idx"] = -1
+            _refresh_listbox()
+            if state["profiles"]:
+                new_idx = min(idx, len(state["profiles"]) - 1)
+                lb.selection_set(new_idx)
+                state["selected_idx"] = new_idx
+                _load_form(state["profiles"][new_idx])
+
+        def _move_up():
+            idx = state["selected_idx"]
+            if idx <= 0:
+                return
+            if idx < len(state["profiles"]):
+                state["profiles"][idx] = _collect_form()
+            state["profiles"][idx], state["profiles"][idx - 1] = (
+                state["profiles"][idx - 1], state["profiles"][idx]
+            )
+            state["selected_idx"] = idx - 1
+            _refresh_listbox()
+            lb.selection_clear(0, "end")
+            lb.selection_set(idx - 1)
+            lb.see(idx - 1)
+
+        def _move_down():
+            idx = state["selected_idx"]
+            if idx < 0 or idx >= len(state["profiles"]) - 1:
+                return
+            if idx < len(state["profiles"]):
+                state["profiles"][idx] = _collect_form()
+            state["profiles"][idx], state["profiles"][idx + 1] = (
+                state["profiles"][idx + 1], state["profiles"][idx]
+            )
+            state["selected_idx"] = idx + 1
+            _refresh_listbox()
+            lb.selection_clear(0, "end")
+            lb.selection_set(idx + 1)
+            lb.see(idx + 1)
+
+        def _save_profiles():
+            if state["selected_idx"] >= 0 and state["selected_idx"] < len(state["profiles"]):
+                state["profiles"][state["selected_idx"]] = _collect_form()
+            # strip empty optional fields to keep JSON tidy
+            out = []
+            for p in state["profiles"]:
+                entry: dict = {"slug": p.get("slug", ""), "title": p.get("title", "")}
+                if p.get("description"):
+                    entry["description"] = p["description"]
+                if p.get("sources"):
+                    entry["sources"] = p["sources"]
+                if p.get("include"):
+                    entry["include"] = p["include"]
+                if p.get("exclude"):
+                    entry["exclude"] = p["exclude"]
+                entry["prefer_validated"] = bool(p.get("prefer_validated", True))
+                entry["max_entries"] = int(p.get("max_entries", 0))
+                out.append(entry)
+            try:
+                PROFILES_PATH.write_text(
+                    json.dumps(out, ensure_ascii=False, indent=4) + "\n",
+                    encoding="utf-8",
+                )
+                self._log(f"profiles.json salvo — {len(out)} perfis.", tag="ok")
+                # refresh raw config editor if open
+                if "profiles" in self._config_editors:
+                    self._reload_config_editor("profiles")
+            except Exception as exc:
+                messagebox.showerror("Erro ao salvar", str(exc))
+
+        def _reload_profiles():
+            try:
+                raw = json.loads(PROFILES_PATH.read_text(encoding="utf-8"))
+                if not isinstance(raw, list):
+                    raise ValueError("JSON raiz deve ser uma lista")
+                state["profiles"] = raw
+                state["selected_idx"] = -1
+                _refresh_listbox()
+                _load_form({})
+                self._log("profiles.json recarregado.", tag="dim")
+            except Exception as exc:
+                messagebox.showerror("Erro ao carregar", str(exc))
+
+        # list panel buttons
+        _btn(btns_lp, "Novo", _new_profile, accent=True).pack(side="left", padx=(0, 4))
+        _btn(btns_lp, "Duplicar", _duplicate_profile).pack(side="left", padx=(0, 4))
+        _btn(btns_lp, "▲", _move_up).pack(side="left", padx=(0, 2))
+        _btn(btns_lp, "▼", _move_down).pack(side="left", padx=(0, 4))
+        _btn(btns_lp, "Remover", _delete_profile).pack(side="left")
+
+        # form buttons
+        _btn(form_btns, "Salvar JSON", _save_profiles, accent=True).pack(side="left", padx=(0, 8))
+        _btn(form_btns, "Recarregar", _reload_profiles).pack(side="left")
+
+        # initial load
+        _reload_profiles()
 
     def _build_config_tab(
         self, notebook: ttk.Notebook, key: str, path: Path, description: str
@@ -2739,133 +3380,6 @@ class IptvGUI:
         if key == "profiles":
             self._reload_config_editor(key)
 
-    # ---- log helpers ------------------------------------------------------
-    def _log(self, text: str, tag: str | None = None) -> None:
-        self.log.configure(state="normal")
-        ts = time.strftime("%H:%M:%S")
-        prefix = f"[{ts}] "
-        self.log.insert("end", prefix, "dim")
-        if tag:
-            self.log.insert("end", text + "\n", tag)
-        else:
-            self.log.insert("end", text + "\n")
-        self.log.see("end")
-        self.log.configure(state="disabled")
-
-    def _clear_log(self) -> None:
-        self.log.configure(state="normal")
-        self.log.delete("1.0", "end")
-        self.log.configure(state="disabled")
-        self._log("Log limpo.", tag="dim")
-
-    # ---- worker management ------------------------------------------------
-    def _run_cmd(
-        self,
-        title: str,
-        cmd: list[str],
-        *,
-        env: dict | None = None,
-        on_done: Callable[[int], None] | None = None,
-    ) -> None:
-        if self._worker and self._worker.is_alive():
-            messagebox.showinfo(
-                "Tarefa em curso", "Ja existe uma tarefa rodando. Aguarde ou cancele."
-            )
-            return
-
-        self._log(f"▶ {title}", tag="info")
-        self._log("  " + " ".join(shlex.quote(c) for c in cmd), tag="dim")
-        self.status_var.set(f"executando: {title}")
-        self.progress.pack(side="right")
-        self.progress.start(12)
-
-        def worker():
-            try:
-                full_env = {**os.environ, **(env or {})}
-                proc = subprocess.Popen(
-                    cmd,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.STDOUT,
-                    bufsize=1,
-                    text=True,
-                    env=full_env,
-                    start_new_session=True,
-                )
-                self._worker_proc = proc
-                assert proc.stdout is not None
-                for line in proc.stdout:
-                    self._q.put(("line", line.rstrip("\n")))
-                code = proc.wait()
-            except FileNotFoundError as exc:
-                self._q.put(("bad", f"executavel nao encontrado: {exc}"))
-                code = 127
-            except Exception as exc:
-                self._q.put(("bad", f"erro ao rodar: {exc}"))
-                code = 1
-            finally:
-                self._worker_proc = None
-            self._q.put(("done", str(code)))
-            if on_done:
-                self._q.put(("callback", ""))
-                self._on_done_cb = on_done
-                self._on_done_code = code
-
-        self._worker = threading.Thread(target=worker, daemon=True)
-        self._worker.start()
-
-    def _cancel_worker(self) -> None:
-        proc = self._worker_proc
-        if not proc:
-            self._log("Nada a cancelar.", tag="dim")
-            return
-        try:
-            os.killpg(os.getpgid(proc.pid), signal.SIGTERM)
-            self._log("Enviado SIGTERM para a tarefa em curso.", tag="warn")
-        except ProcessLookupError:
-            self._log("Tarefa ja encerrou.", tag="dim")
-        except Exception as exc:
-            self._log(f"Falha ao cancelar: {exc}", tag="bad")
-
-    _TICK_BATCH = 40  # max mensagens por tick para não bloquear o event loop
-
-    def _tick_queue(self) -> None:
-        has_done = False
-        for _ in range(self._TICK_BATCH):
-            try:
-                kind, payload = self._q.get_nowait()
-            except queue.Empty:
-                break
-            if kind == "line":
-                self._log(payload)
-            elif kind == "bad":
-                self._log(payload, tag="bad")
-            elif kind == "warn":
-                self._log(payload, tag="warn")
-            elif kind == "ok":
-                self._log(payload, tag="ok")
-            elif kind == "done":
-                code = int(payload)
-                if code == 0:
-                    self._log("✔ tarefa concluida", tag="ok")
-                else:
-                    self._log(f"✖ tarefa falhou (exit {code})", tag="bad")
-                self.status_var.set("Ocioso.")
-                self.progress.stop()
-                self.progress.forget()
-                has_done = True
-            elif kind == "callback":
-                cb = getattr(self, "_on_done_cb", None)
-                code = getattr(self, "_on_done_code", 0)
-                if cb:
-                    try:
-                        cb(code)
-                    except Exception as exc:
-                        self._log(f"post-tarefa falhou: {exc}", tag="bad")
-                self._on_done_cb = None
-        if has_done:
-            self._refresh_status()
-        self.root.after(120, self._tick_queue)
-
     # ---- actions ----------------------------------------------------------
     def _ops(self, *args: str) -> list[str]:
         return [PY, str(OPS), *args]
@@ -2892,6 +3406,7 @@ class IptvGUI:
                 "--limit",
                 str(update.get("limit", 0)),
             ),
+            env=self._proxy_env() or None,
             on_done=after,
         )
 
@@ -2914,6 +3429,7 @@ class IptvGUI:
                 "--limit",
                 str(validate.get("limit", 0)),
             ),
+            env=self._proxy_env() or None,
         )
 
     def _on_full_validation(self) -> None:
@@ -2944,7 +3460,7 @@ class IptvGUI:
         )
 
     def _on_daily(self) -> None:
-        self._run_cmd("daily", self._ops("daily"))
+        self._run_cmd("daily", self._ops("daily"), env=self._proxy_env() or None)
 
     def _on_dashboard(self) -> None:
         def after(code: int):
@@ -3110,6 +3626,12 @@ def main() -> int:
     # make the module importable siblings
     if str(ROOT / "src") not in sys.path:
         sys.path.insert(0, str(ROOT / "src"))
+    # apply palette before building any widgets
+    try:
+        raw = json.loads(GUI_SETTINGS_FILE.read_text(encoding="utf-8"))
+        _apply_palette(raw.get("theme", "dark"))
+    except Exception:
+        pass
     root = tk.Tk()
     IptvGUI(root)
     root.mainloop()
