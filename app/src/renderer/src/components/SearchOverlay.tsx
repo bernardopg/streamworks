@@ -5,12 +5,29 @@ import { useAppContext } from '@/context/AppContext'
 import ChannelLogo from './ChannelLogo'
 import QualityBadge from './QualityBadge'
 
+const FOCUSABLE_SELECTOR = [
+  'a[href]',
+  'button:not([disabled])',
+  'textarea:not([disabled])',
+  'input:not([disabled])',
+  'select:not([disabled])',
+  '[tabindex]:not([tabindex="-1"])',
+].join(',')
+
+function getFocusableElements(root: HTMLElement): HTMLElement[] {
+  return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR))
+    .filter(el => el.tabIndex >= 0)
+    // Hide elements that are not rendered (display:none, etc.)
+    .filter(el => el.getClientRects().length > 0)
+}
+
 interface Props {
   onClose: () => void
   onPlay: (channel: Channel, mode?: 'inline' | 'mpv') => void
 }
 
 export default function SearchOverlay({ onClose, onPlay }: Props) {
+  const dialogRef = useRef<HTMLDivElement>(null)
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<Channel[]>([])
   const [loading, setLoading] = useState(false)
@@ -18,9 +35,24 @@ export default function SearchOverlay({ onClose, onPlay }: Props) {
   const [activeIndex, setActiveIndex] = useState(0)
   const inputRef = useRef<HTMLInputElement>(null)
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const requestSeqRef = useRef(0)
+  const prevActiveRef = useRef<HTMLElement | null>(null)
+  const restoreFocusRef = useRef(true)
+  const composingRef = useRef(false)
   const hintId = 'search-hint'
+  const listboxId = 'search-results'
+  const srStatus = loading
+    ? 'Buscando canais…'
+    : query.trim()
+      ? (total === 0
+        ? 'Nenhum resultado.'
+        : `${total > 60 ? `60+ de ${total}` : total} resultado${total !== 1 ? 's' : ''}.`)
+      : ''
 
   useEffect(() => {
+    prevActiveRef.current = document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null
     inputRef.current?.focus()
   }, [])
 
@@ -30,30 +62,36 @@ export default function SearchOverlay({ onClose, onPlay }: Props) {
         clearTimeout(timerRef.current)
         timerRef.current = null
       }
+      // Restore focus to wherever the user was before opening the overlay.
+      if (restoreFocusRef.current) prevActiveRef.current?.focus()
     }
   }, [])
 
   const search = useCallback(async (q: string) => {
+    const seq = ++requestSeqRef.current
     if (!q.trim()) {
       setResults([])
       setTotal(0)
       setActiveIndex(0)
+      setLoading(false)
       return
     }
     setLoading(true)
     try {
       const res = await fetchChannels({ q: q.trim(), limit: 60 })
+      if (requestSeqRef.current !== seq) return
       if (res.ok) {
         setResults(res.channels)
         setTotal(res.total)
         setActiveIndex(0)
       }
     } catch {
+      if (requestSeqRef.current !== seq) return
       setResults([])
       setTotal(0)
       setActiveIndex(0)
     } finally {
-      setLoading(false)
+      if (requestSeqRef.current === seq) setLoading(false)
     }
   }, [])
 
@@ -64,6 +102,8 @@ export default function SearchOverlay({ onClose, onPlay }: Props) {
   }
 
   const handlePlay = useCallback((channel: Channel, mode: 'inline' | 'mpv' = 'inline') => {
+    // Don't steal focus back from the player when a result is selected.
+    restoreFocusRef.current = false
     onPlay(channel, mode)
     onClose()
   }, [onClose, onPlay])
@@ -71,6 +111,9 @@ export default function SearchOverlay({ onClose, onPlay }: Props) {
   // Keyboard: ESC closes; arrows navigate; Enter plays; Cmd/Ctrl+Enter opens in mpv.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      // While an IME is composing text, let it handle arrows/enter/escape.
+      if (e.isComposing || composingRef.current || e.key === 'Process') return
+
       const t = e.target
       // Avoid hijacking regular typing, but keep navigation keys working.
       if (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement) {
@@ -126,12 +169,50 @@ export default function SearchOverlay({ onClose, onPlay }: Props) {
 
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-labelledby="search-title"
+      tabIndex={-1}
+      aria-busy={loading}
       className="fixed inset-0 z-50 bg-bg-base/95 backdrop-blur-md flex flex-col animate-fade-in"
       onClick={(e) => { if (e.target === e.currentTarget) onClose() }}
+      onKeyDown={(e) => {
+        if (e.key !== 'Tab') return
+        const root = dialogRef.current
+        if (!root) return
+
+        const focusables = getFocusableElements(root)
+        if (focusables.length === 0) {
+          e.preventDefault()
+          root.focus()
+          return
+        }
+
+        const first = focusables[0]
+        const last = focusables[focusables.length - 1]
+        const active = document.activeElement instanceof HTMLElement ? document.activeElement : null
+
+        if (!active || !root.contains(active)) {
+          e.preventDefault()
+          ;(e.shiftKey ? last : first).focus()
+          return
+        }
+
+        if (e.shiftKey) {
+          if (active === first || active === root) {
+            e.preventDefault()
+            last.focus()
+          }
+        } else {
+          if (active === last) {
+            e.preventDefault()
+            first.focus()
+          }
+        }
+      }}
     >
+      <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">{srStatus}</div>
       {/* Search bar */}
       <div className="flex items-center gap-4 px-6 py-5 border-b border-violet-600/15 flex-shrink-0">
         <h2 id="search-title" className="sr-only">Buscar canais</h2>
@@ -141,9 +222,12 @@ export default function SearchOverlay({ onClose, onPlay }: Props) {
           type="text"
           aria-label="Buscar por canal, grupo ou fonte"
           aria-describedby={hintId}
+          aria-controls={listboxId}
           placeholder="Buscar canais, grupos, fontes..."
           value={query}
           onChange={e => handleChange(e.target.value)}
+          onCompositionStart={() => { composingRef.current = true }}
+          onCompositionEnd={() => { composingRef.current = false }}
           className="flex-1 bg-transparent text-lg text-ink-100 placeholder:text-ink-600
                      focus:outline-none caret-violet-400"
         />
@@ -178,7 +262,11 @@ export default function SearchOverlay({ onClose, onPlay }: Props) {
               {total > 60 ? `60+ de ${total}` : total} resultado{total !== 1 ? 's' : ''}
             </div>
 
-            <div className="grid grid-cols-1 gap-1">
+            <div
+              id={listboxId}
+              aria-label="Resultados de busca"
+              className="grid grid-cols-1 gap-1"
+            >
               {results.map((channel, i) => (
                 <SearchResult
                   key={channel.id}
@@ -246,6 +334,7 @@ function SearchResult({ id, channel, query, active, onPlay }: ResultProps) {
         }`}
       onClick={() => onPlay(channel)}
       onKeyDown={(event) => {
+        if (event.currentTarget !== event.target) return
         if (event.key === 'Enter') {
           event.preventDefault()
           const wantsMpv = (event.ctrlKey || event.metaKey)

@@ -7,6 +7,21 @@ import QualityBadge from './QualityBadge'
 import { proxyUrl, fetchChannels } from '@/api/client'
 import { useAppContext } from '@/context/AppContext'
 
+const FOCUSABLE_SELECTOR = [
+  'a[href]',
+  'button:not([disabled])',
+  'textarea:not([disabled])',
+  'input:not([disabled])',
+  'select:not([disabled])',
+  '[tabindex]:not([tabindex="-1"])',
+].join(',')
+
+function getFocusableElements(root: HTMLElement): HTMLElement[] {
+  return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR))
+    .filter(el => el.tabIndex >= 0)
+    .filter(el => el.getClientRects().length > 0)
+}
+
 interface Props {
   channel: Channel
   mode: 'inline' | 'mpv'
@@ -118,6 +133,8 @@ const PROBE_TIMEOUT_LABEL = '8s'
 
 export default function VideoPlayer({ channel, mode, onClose, onSwitchMode, onPlay }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
+  const prevActiveRef = useRef<HTMLElement | null>(null)
+  const composingRef = useRef(false)
   const videoRef = useRef<HTMLVideoElement>(null)
   const hlsRef = useRef<Hls | null>(null)
   const mpegtsRef = useRef<mpegts.Player | null>(null)
@@ -357,6 +374,12 @@ export default function VideoPlayer({ channel, mode, onClose, onSwitchMode, onPl
   }, [channel, destroyPlayers])
 
   useEffect(() => {
+    prevActiveRef.current = document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null
+  }, [channel.id])
+
+  useEffect(() => {
     if (mode === 'mpv') {
       void openMpv()
     } else {
@@ -367,6 +390,12 @@ export default function VideoPlayer({ channel, mode, onClose, onSwitchMode, onPl
       destroyPlayers()
     }
   }, [mode, channel.id, loadInline, openMpv, destroyPlayers])
+
+  useEffect(() => {
+    return () => {
+      prevActiveRef.current?.focus()
+    }
+  }, [])
 
   useEffect(() => {
     if (status !== 'error') { setAltSources([]); return }
@@ -438,6 +467,9 @@ export default function VideoPlayer({ channel, mode, onClose, onSwitchMode, onPl
   useEffect(() => {
     if (mode !== 'inline') return
     const onKeyDown = (e: KeyboardEvent) => {
+      // If an IME is composing, don't treat Escape/Space as player shortcuts.
+      if (e.isComposing || composingRef.current || e.key === 'Process') return
+
       const key = e.key
       if (key === 'Escape') {
         e.preventDefault()
@@ -486,7 +518,45 @@ export default function VideoPlayer({ channel, mode, onClose, onSwitchMode, onPl
       role="dialog"
       aria-modal="true"
       aria-label={`Player — ${channel.title}`}
+      tabIndex={-1}
+      aria-busy={status === 'probing' || status === 'loading'}
       className="fixed inset-0 z-50 flex bg-[#050508]/98 text-ink-100 animate-fade-in"
+      onKeyDown={(e) => {
+        if (e.type === 'compositionstart') composingRef.current = true
+        if (e.type === 'compositionend') composingRef.current = false
+        if (e.key !== 'Tab') return
+        const root = containerRef.current
+        if (!root) return
+
+        const focusables = getFocusableElements(root)
+        if (focusables.length === 0) {
+          e.preventDefault()
+          root.focus()
+          return
+        }
+
+        const first = focusables[0]
+        const last = focusables[focusables.length - 1]
+        const active = document.activeElement instanceof HTMLElement ? document.activeElement : null
+
+        if (!active || !root.contains(active)) {
+          e.preventDefault()
+          ;(e.shiftKey ? last : first).focus()
+          return
+        }
+
+        if (e.shiftKey) {
+          if (active === first || active === root) {
+            e.preventDefault()
+            last.focus()
+          }
+        } else {
+          if (active === last) {
+            e.preventDefault()
+            first.focus()
+          }
+        }
+      }}
     >
       <aside className="hidden w-80 flex-shrink-0 flex-col border-r border-white/10 bg-bg-surface/80 p-5 backdrop-blur-xl lg:flex">
         <div className="mb-5 flex items-center justify-between">

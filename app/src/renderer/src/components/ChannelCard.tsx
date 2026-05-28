@@ -24,6 +24,8 @@ export default function ChannelCard({ channel, onPlay }: Props) {
   }
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    // Avoid triggering playback when interacting with nested buttons.
+    if (e.currentTarget !== e.target) return
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault()
       onPlay(channel, 'inline')
