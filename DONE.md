@@ -457,5 +457,13 @@ Histórico de itens concluídos, organizados por prioridade original.
 
 ---
 
-*Última atualização: 2026-05-28 — 88 itens concluídos.*
+#### ~~[P4-FEAT-022] Modo móvel da GUI (web responsive)~~ ✅ IMPLEMENTADO (2026-05-28)
+
+- **Descrição:** Control Room web agora tem modo móvel real para smartphone, não só grid encolhido.
+- **Fix:** `viewport-fit=cover`, navegação sticky `.mobile-dock` com atalhos Busca/Player/Lista, safe-area para notch/home indicator, targets mínimos de 44px e breakpoint compacto de 480px para ações, chips e player.
+- **Testes:** `tests/test_visual_theme_contract.py::test_webui_mobile_mode_has_touch_first_navigation`.
+
+---
+
+*Última atualização: 2026-05-28 — 89 itens concluídos.*
 

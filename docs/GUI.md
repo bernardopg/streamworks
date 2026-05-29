@@ -190,6 +190,7 @@ O botão `Start control room` sobe um servidor HTTP em `http://127.0.0.1:8472/`.
 - Altere host/porta em Configurações → Control room
 - Se mudar host/porta com o servidor já ativo, clique `Stop` e `Start` novamente
 - O Control Room expõe `GET /api/status` e `POST /api/update|fetch|merge|normalize|profiles|archive|dashboard` para automação local
+- Em telas móveis, o web UI ativa dock inferior com atalhos para `Buscar`, `Player` e `Lista`, respeitando safe-area de smartphones
 
 ---
 

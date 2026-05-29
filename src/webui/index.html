@@ -3,7 +3,7 @@
 
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>IPTV Control Room</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -33,6 +33,12 @@
         <span>atualizado em __GENERATED_AT__</span>
       </div>
     </header>
+
+    <nav class="mobile-dock" aria-label="Navegação móvel rápida">
+      <a href="#search">Buscar</a>
+      <a href="#player">Player</a>
+      <a href="#library">Lista</a>
+    </nav>
 
     <section class="hero">
       <div class="eyebrow">Broadcast Control Room</div>
@@ -180,7 +186,7 @@
             local evita bloqueios CORS quando o backend está ativo.</div>
         </div>
 
-        <div class="panel">
+        <div id="library" class="panel">
           <div class="library-head">
             <div>
               <h2>Biblioteca viva</h2>

@@ -20,8 +20,8 @@ Todo o backlog P0, P1 e P2 foi concluído em 2026-05-28. Ver DONE.md.
 
 ### Próximos passos
 
-1. Continuar aumentando cobertura de testes (atual: 238 testes; cobertura estimada ainda abaixo de 80%)
-2. P4 restante: ML preditivo, livestreams, cloud sync, mobile web — ver PLAN.md
+1. Continuar aumentando cobertura de testes (atual: 240 testes; cobertura estimada ainda abaixo de 80%)
+2. P4 restante: ML preditivo, livestreams e cloud sync — ver PLAN.md
 
 ---
 
@@ -29,7 +29,7 @@ Todo o backlog P0, P1 e P2 foi concluído em 2026-05-28. Ver DONE.md.
 
 | Métrica                    | Alvo                  | Status                                                                                                                                                                                                                |
 | -------------------------- | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Cobertura de testes        | 80%+                  | ⚠️ 233 testes / ~65% estimado — `tests/test_pipeline_coverage.py` adicionado com 47 testes novos (2026-05-28)                                                                                                         |
+| Cobertura de testes        | 80%+                  | ⚠️ 240 testes / ~65% estimado — `tests/test_pipeline_coverage.py` adicionado com 47 testes novos (2026-05-28)                                                                                                         |
 | Type hints                 | 100%                  | ✅ 100% em `iptv_pipeline.py` e `iptv_ops.py`                                                                                                                                                                         |
 | Bugs P0 abertos            | 0                     | ✅ 0 — P0-BUG-006/007/008 corrigidos em 2026-05-28                                                                                                                                                                    |
 | Bugs P1 abertos            | 0-2                   | ✅ 0 — P1-BUG-010/011/012 e P1-AUDIT-010/011 corrigidos em 2026-05-28                                                                                                                                                 |

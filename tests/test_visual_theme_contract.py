@@ -21,6 +21,21 @@ def test_webui_uses_electron_neon_glass_palette() -> None:
     assert "#ff7a2a" not in source
 
 
+def test_webui_mobile_mode_has_touch_first_navigation() -> None:
+    css = WEB_CSS.read_text(encoding="utf-8")
+    html = (ROOT / "src" / "webui" / "index.html").read_text(encoding="utf-8")
+
+    assert "viewport-fit=cover" in html
+    assert 'class="mobile-dock"' in html
+    assert 'href="#search"' in html
+    assert 'href="#player"' in html
+    assert 'href="#library"' in html
+    assert "@media (max-width: 480px)" in css
+    assert ".mobile-dock" in css
+    assert "env(safe-area-inset-bottom)" in css
+    assert "min-height: 44px" in css
+
+
 def test_tk_gui_uses_same_primary_palette() -> None:
     source = GUI_PY.read_text(encoding="utf-8")
 

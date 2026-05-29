@@ -29,10 +29,11 @@ Roadmap de longo prazo, backlog exploratório e dependências de tarefas.
 - **Descrição:** Sincronizar config e validated lists entre PC/laptop/NAS via rclone, S3 ou similar.
 - **Dificuldade:** Muito Difícil
 
-#### [P4-FEAT-022] Modo móvel da GUI (web responsive)
+#### ~~[P4-FEAT-022] Modo móvel da GUI (web responsive)~~ ✅ IMPLEMENTADO (2026-05-28)
 
-- **Descrição:** Acessar control room de smartphone — UI responsiva para telas pequenas.
-- **Dificuldade:** Difícil
+- **Descrição:** Acessar Control Room pelo smartphone com navegação rápida touch-first e layout compacto.
+- **Implementação:** `src/webui/index.html` e `src/webui/styles.css` com viewport safe-area, dock móvel sticky, anchors rápidos para busca/player/lista e breakpoints de 720/480px.
+- **Teste:** `tests/test_visual_theme_contract.py`.
 
 #### [P4-IMP-015] Rewrite em linguagem compiled (Rust/Go)
 
