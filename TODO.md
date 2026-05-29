@@ -20,8 +20,8 @@ Todo o backlog P0, P1 e P2 foi concluído em 2026-05-28. Ver DONE.md.
 
 ### Próximos passos
 
-1. Continuar aumentando cobertura de testes (atual: ~65% estimado após novos 47 testes)
-2. P4: Machine Learning / clustering de streams — ver PLAN.md
+1. Continuar aumentando cobertura de testes (atual: 238 testes; cobertura estimada ainda abaixo de 80%)
+2. P4 restante: ML preditivo, livestreams, cloud sync, mobile web — ver PLAN.md
 
 ---
 

@@ -124,8 +124,10 @@ playlists/current/normalized.m3u ─→ validate_playlist()
   data/validation_cache.db (cache SQLite TTL 7 dias)
   HostRateLimiter (concorrência por host)
   ─→ playlists/current/functional.m3u
+  ─→ playlists/current/qos_best.m3u
   ─→ data/reports/<data>/validation.json
   ─→ data/reports/<data>/ranking.csv
+  ─→ data/reports/<data>/qos.json
 
 playlists/current/functional.m3u ─→ build_profiles()
   config/profiles.json
@@ -163,7 +165,8 @@ data/
     fetch.json / fetch.tsv
     merge.json / merged.tsv
     normalize.json
-    validation.json        → resultados + cache_hits + ranking
+    validation.json        → resultados + cache_hits + ranking + resumo QoS
+    qos.json               → score/tier por stream + recomendações
     ranking.csv
   dashboard/
     index.html             → dashboard publicado
@@ -189,6 +192,7 @@ playlists/
     master.m3u             → biblioteca consolidada bruta
     normalized.m3u         → filtrada e normalizada
     functional.m3u         → validada e ranqueada
+    qos_best.m3u           → deduplicada por melhor QoS/canal
     profiles/
       *.m3u                → recortes temáticos
   archive/

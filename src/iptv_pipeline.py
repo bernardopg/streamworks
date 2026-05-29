@@ -270,7 +270,8 @@ class ValidationCache:
                     ok        INTEGER NOT NULL,
                     detail    TEXT NOT NULL,
                     checked_at REAL NOT NULL,
-                    expires_at REAL
+                    expires_at REAL,
+                    latency_ms REAL
                 )""")
             cols = {
                 row[1]
@@ -278,6 +279,9 @@ class ValidationCache:
             }
             if "expires_at" not in cols:
                 conn.execute("ALTER TABLE stream_cache ADD COLUMN expires_at REAL")
+            # P4-FEAT-019: coluna de latência para QoS; migração in-place idempotente.
+            if "latency_ms" not in cols:
+                conn.execute("ALTER TABLE stream_cache ADD COLUMN latency_ms REAL")
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_checked_at ON stream_cache(checked_at)"
             )
@@ -309,18 +313,35 @@ class ValidationCache:
             return None
         return bool(ok), detail
 
-    def set(self, url: str, ok: bool, detail: str) -> None:
-        """Grava ou substitui resultado no cache com timestamp atual."""
+    def set(self, url: str, ok: bool, detail: str, latency_ms: float | None = None) -> None:
+        """Grava ou substitui resultado no cache com timestamp atual.
+
+        `latency_ms` (P4-FEAT-019) é a latência observada do teste ativo, usada
+        posteriormente pela análise de QoS. Pode ser None quando não medida.
+        """
         ttl = self._ttl_valid if ok else self._ttl_invalid
         if ttl <= 0:
             return
         now = time.time()
         with self._lock, self._connection() as conn:  # type: ignore[var-annotated]
             conn.execute(
-                "INSERT OR REPLACE INTO stream_cache (url, ok, detail, checked_at, expires_at) "
-                "VALUES (?, ?, ?, ?, ?)",
-                (url, int(ok), detail, now, now + ttl),
+                "INSERT OR REPLACE INTO stream_cache (url, ok, detail, checked_at, expires_at, latency_ms) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (url, int(ok), detail, now, now + ttl, latency_ms),
             )
+
+    def get_latency(self, url: str) -> float | None:
+        """Retorna a latência (ms) em cache para a URL, ou None se ausente."""
+        if self._ttl_valid <= 0 and self._ttl_invalid <= 0 and self._ttl_legacy <= 0:
+            return None
+        with self._lock, self._connection() as conn:  # type: ignore[var-annotated]
+            row = conn.execute(
+                "SELECT latency_ms FROM stream_cache WHERE url = ?",
+                (url,),
+            ).fetchone()
+        if not row or row[0] is None:
+            return None
+        return float(row[0])
 
     def purge_expired(self) -> int:
         """Remove entradas expiradas; retorna número de linhas apagadas."""
@@ -1861,6 +1882,28 @@ def validate_stream(
     return False, "ffmpeg/curl indisponiveis"
 
 
+def validate_stream_timed(
+    url: str,
+    timeout: int,
+    user_agent: str,
+    *,
+    auth: str | None = None,
+    limiter: HostRateLimiter | None = None,
+) -> tuple[bool, str, float]:
+    """Wrapper de `validate_stream` que mede latência de parede em ms (P4-FEAT-019).
+
+    Mantém `validate_stream` com assinatura/retorno `(ok, detail)` intactos para
+    não quebrar mocks e chamadas existentes; aqui apenas cronometramos a chamada.
+    `time.monotonic()` é usado por ser imune a ajustes do relógio de parede.
+    """
+    start = time.monotonic()
+    ok, detail = validate_stream(
+        url, timeout, user_agent, auth=auth, limiter=limiter
+    )
+    latency_ms = round((time.monotonic() - start) * 1000.0, 2)
+    return ok, detail, latency_ms
+
+
 _ALERT_DROP_THRESHOLD = float(os.environ.get("IPTV_ALERT_DROP_PCT", "30"))
 _ALERT_MIN_ENTRIES = int(os.environ.get("IPTV_ALERT_MIN_ENTRIES", "50"))
 _ALERT_HISTORY_DAYS = 7
@@ -1982,6 +2025,8 @@ def validate_playlist(
     results: list[tuple[Entry, bool, str]] = []
     to_test: list[Entry] = []
     source_richness: dict[str, float] = {}
+    # P4-FEAT-019: latência observada por URL (ms), p/ análise de QoS.
+    latency_map: dict[str, float] = {}
     cache_hits = 0
     cache_lookup_failed = False
     total_entries = 0
@@ -2009,6 +2054,13 @@ def validate_playlist(
             ok, detail = cached
             results.append((entry, ok, f"[cache] {detail}"))
             cache_hits += 1
+            if cache is not None:
+                try:
+                    cached_latency = cache.get_latency(entry.url)
+                except RuntimeError:
+                    cached_latency = None
+                if cached_latency is not None:
+                    latency_map[entry.url] = cached_latency
         else:
             to_test.append(entry)
         if i % 2000 == 0:
@@ -2112,7 +2164,7 @@ def validate_playlist(
         )
     with cf.ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
         pending_iter = iter(to_test)
-        future_map: dict[cf.Future[tuple[bool, str]], Entry] = {}
+        future_map: dict[cf.Future[tuple[bool, str, float]], Entry] = {}
 
         def submit_next() -> bool:
             try:
@@ -2121,7 +2173,7 @@ def validate_playlist(
                 return False
             future_map[
                 pool.submit(
-                    validate_stream,
+                    validate_stream_timed,
                     next_entry.url,
                     timeout,
                     USER_AGENT,
@@ -2141,17 +2193,20 @@ def validate_playlist(
             for fut in done:
                 entry = future_map.pop(fut)
                 submit_next()
+                latency_ms: float | None
                 try:
-                    ok, detail = fut.result()
+                    ok, detail, latency_ms = fut.result()
                 except Exception as exc:
-                    ok, detail = False, f"exception: {exc}"
+                    ok, detail, latency_ms = False, f"exception: {exc}", None
                     feedback(
                         f"validate: excecao url={entry.url} error={exc}",
                         level="error",
                     )
+                if latency_ms is not None:
+                    latency_map[entry.url] = latency_ms
                 if cache is not None:
                     try:
-                        cache.set(entry.url, ok, detail)
+                        cache.set(entry.url, ok, detail, latency_ms)
                     except RuntimeError as exc:
                         feedback(
                             f"validate: erro gravando cache; seguindo sem cache. {exc}",
@@ -2312,9 +2367,6 @@ def validate_playlist(
     }
     report_dir = REPORTS_DIR / today
     report_dir.mkdir(parents=True, exist_ok=True)
-    (report_dir / "validation.json").write_text(
-        json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
     with (report_dir / "ranking.csv").open("w", encoding="utf-8", newline="") as fh:
         writer = csv.writer(fh)
         writer.writerow(
@@ -2333,8 +2385,40 @@ def validate_playlist(
             )
 
     _compute_validation_baseline(today, ranking_rows)
+
+    # P4-FEAT-019: análise de QoS por stream (latência + histórico) e clustering
+    # em tiers. Isolada em iptv_qos para manter validate_playlist focado.
+    qos_summary: dict[str, Any] = {}
+    try:
+        import iptv_qos
+
+        qos_summary = iptv_qos.build_qos_report(
+            today=today,
+            results=results,
+            latency_map=latency_map,
+            reports_dir=REPORTS_DIR,
+        )
+        iptv_qos.write_qos_report(qos_summary, today, REPORTS_DIR)
+        qos_playlist = iptv_qos.write_qos_playlist(
+            qos_summary,
+            results,
+            CURRENT_DIR / "qos_best.m3u",
+        )
+        report["qos_playlist"] = str(qos_playlist)
+        feedback(
+            f"validate: QoS scored={qos_summary.get('scored', 0)} "
+            f"tiers={qos_summary.get('tiers', {})} "
+            f"recs={len(qos_summary.get('recommendations', []))}"
+        )
+    except Exception as exc:  # QoS é best-effort; nunca deve quebrar a validação
+        feedback(f"validate: analise de QoS falhou (ignorando): {exc}", level="warn")
+    report["qos"] = qos_summary
+
     report_html = render_validation_report_html(report, report_dir)
     report["report_html"] = str(report_html)
+    (report_dir / "validation.json").write_text(
+        json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
     return report
 
 
@@ -2401,6 +2485,28 @@ def render_validation_report_html(report: dict, report_dir: Path) -> Path:
         f"<li><code>{esc(u)}</code></li>\n" for u in invalid_samples[:30]
     )
 
+    qos = report.get("qos") if isinstance(report.get("qos"), dict) else {}
+    qos_html = ""
+    if qos:
+        tiers = qos.get("tiers", {}) if isinstance(qos.get("tiers"), dict) else {}
+        latency_stats = (
+            qos.get("latency_stats", {})
+            if isinstance(qos.get("latency_stats"), dict)
+            else {}
+        )
+        qos_html = f"""
+<h2>QoS por stream</h2>
+<div class="cards">
+  <div class="card"><div class="val">{int(qos.get('scored', 0) or 0):,}</div><div class="lbl">streams pontuados</div></div>
+  <div class="card"><div class="val" style="color:#34d399">{int(tiers.get('excellent', 0) or 0):,}</div><div class="lbl">excellent</div></div>
+  <div class="card"><div class="val" style="color:#a78bfa">{int(tiers.get('good', 0) or 0):,}</div><div class="lbl">good</div></div>
+  <div class="card"><div class="val" style="color:#fbbf24">{int(tiers.get('marginal', 0) or 0):,}</div><div class="lbl">marginal</div></div>
+  <div class="card"><div class="val" style="color:#22d3ee">{latency_stats.get('p50', 'n/a')} ms</div><div class="lbl">latência p50</div></div>
+  <div class="card"><div class="val" style="color:#fb7185">{latency_stats.get('p90', 'n/a')} ms</div><div class="lbl">latência p90</div></div>
+</div>
+<p class="sub">Playlist recomendada: <code>{esc(report.get('qos_playlist', ''))}</code> · recomendações={len(qos.get('recommendations', []) or [])}</p>
+"""
+
     cache_note = f" ({cache_hits} do cache)" if cache_hits else ""
 
     page = f"""<!DOCTYPE html>
@@ -2449,6 +2555,8 @@ li:last-child{{border-bottom:none}}
 <thead><tr><th>Fonte</th><th class="num">Total</th><th class="num">Válidos</th><th class="num">Inválidos</th><th class="num">Taxa</th></tr></thead>
 <tbody>{ranking_rows_html}</tbody>
 </table>
+
+{qos_html}
 
 <h2>Principais causas de falha</h2>
 {"<table><thead><tr><th>Detalhe</th><th class='num'>Ocorrências</th><th class='num'>% do inválido</th></tr></thead><tbody>" + failures_html + "</tbody></table>" if failures_html else "<p style='color:#6f6988'>Nenhuma falha registrada.</p>"}
@@ -2684,6 +2792,7 @@ def build_stats() -> dict:
     normalize_path = REPORTS_DIR / today / "normalize.json"
     validation_path = REPORTS_DIR / today / "validation.json"
     profiles_path = REPORTS_DIR / today / "profiles.json"
+    qos_path = REPORTS_DIR / today / "qos.json"
 
     stats = {
         "today": today,
@@ -2692,7 +2801,12 @@ def build_stats() -> dict:
         "normalize": read_json_file(normalize_path, {}),
         "validation": read_json_file(validation_path, {}),
         "profiles": read_json_file(profiles_path, {}),
+        "qos": read_json_file(qos_path, {}),
     }
+    qos_tiers = stats["qos"].get("tiers", {}) if isinstance(stats["qos"], dict) else {}
+    qos_recommendations = (
+        stats["qos"].get("recommendations", []) if isinstance(stats["qos"], dict) else []
+    )
     stats["metrics"] = {
         "sources_total": len(load_all_fetch_specs()),
         "raw_files": (
@@ -2705,6 +2819,8 @@ def build_stats() -> dict:
         "validated_entries": stats["validation"].get("valid", 0),
         "checked_entries": stats["validation"].get("total_checked", 0),
         "profiles_total": len(stats["profiles"].get("profiles", [])),
+        "qos_recommendations": len(qos_recommendations),
+        "qos_excellent": int(qos_tiers.get("excellent", 0) or 0),
     }
 
     # Histórico dos últimos 30 dias para gráficos do dashboard

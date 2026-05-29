@@ -121,6 +121,25 @@ class TestRenderValidationReportHtml:
         assert "<script>" not in content
         assert "&lt;script&gt;" in content
 
+    def test_qos_summary_shown_when_present(self, tmp_path):
+        report = _make_validation_report("2026-01-15", 100, 80)
+        report["qos"] = {
+            "scored": 80,
+            "with_latency": 75,
+            "tiers": {"excellent": 12, "good": 20, "marginal": 30, "poor": 18},
+            "latency_stats": {"p50": 420.5, "p90": 1500.25},
+            "recommendations": [{"best_url": "http://best.example/a.m3u8"}],
+        }
+        report["qos_playlist"] = "/playlists/current/qos_best.m3u"
+
+        out = render_validation_report_html(report, tmp_path)
+        content = out.read_text(encoding="utf-8")
+
+        assert "QoS por stream" in content
+        assert "qos_best.m3u" in content
+        assert "12" in content
+        assert "420.5 ms" in content
+
     def test_dark_theme_colors_present(self, tmp_path):
         report = _make_validation_report("2026-01-15", 100, 80)
         out = render_validation_report_html(report, tmp_path)

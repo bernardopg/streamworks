@@ -12,10 +12,12 @@ Roadmap de longo prazo, backlog exploratório e dependências de tarefas.
 - **Dificuldade:** Muito Difícil
 - **Custo-benefício:** Baixo no curto prazo; útil quando histórico de validações for > 6 meses.
 
-#### [P4-FEAT-019] Clustering de streams por QoS (latência, jitter)
+#### ~~[P4-FEAT-019] Clustering de streams por QoS (latência, disponibilidade, host)~~ ✅ IMPLEMENTADO (2026-05-28)
 
-- **Descrição:** Agrupar streams por qualidade observada, recomendar melhor baseado em histórico de latência e disponibilidade.
-- **Dificuldade:** Difícil
+- **Descrição:** Agrupa streams válidos por score QoS determinístico, recomenda melhor stream por canal/`tvg-id` e gera playlist deduplicada.
+- **Implementação:** `src/iptv_qos.py`, latência em `ValidationCache`, integração em `validate_playlist()`.
+- **Saídas:** `data/reports/<data>/qos.json`, `playlists/current/qos_best.m3u`, campos `qos`/`qos_playlist` em `validation.json`, métricas QoS em `latest.json`.
+- **Teste:** `tests/test_qos.py`.
 
 #### [P4-FEAT-020] Suporte a livestreams (não só VOD)
 

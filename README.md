@@ -81,6 +81,7 @@ logs/            → logs de validação completa e cron
 | `playlists/current/master.m3u`     | Biblioteca consolidada bruta           |
 | `playlists/current/normalized.m3u` | Filtrada e normalizada                 |
 | `playlists/current/functional.m3u` | Streams que passaram na validação      |
+| `playlists/current/qos_best.m3u`   | Melhor stream por canal segundo QoS    |
 | `playlists/current/profiles/*.m3u` | Recortes temáticos                     |
 | `data/dashboard/index.html`        | Dashboard local                        |
 | `data/dashboard/latest.json`       | Métricas em tempo real (lida pela GUI) |
@@ -95,6 +96,7 @@ logs/            → logs de validação completa e cron
 | **Preflight + Host Prefilter**   | Probe rápido por URL e amostragem por host para pular provedores claramente offline                                                     |
 | **Presets de validação**         | `./iptv validate --preset fast`, `turbo`, `max`, `moderate`, `thorough` ou `overnight`                                                  |
 | **Relatórios HTML e comparação** | `./iptv report-html --open` e `./iptv compare --date-a ... --date-b ...`                                                                |
+| **QoS por stream**                | `./iptv validate` mede latência, gera `data/reports/<data>/qos.json` e `playlists/current/qos_best.m3u`                                  |
 | **Dashboard com gráficos**       | `./iptv dashboard` inclui histórico de sucesso e streams válidos quando há relatórios anteriores                                        |
 | **REST local do Control Room**   | `GET /api/status` e `POST /api/update`, `/api/fetch`, `/api/merge`, `/api/normalize`, `/api/profiles`, `/api/archive`, `/api/dashboard`, `/api/cancel` |
 | **Compressão histórica**         | `./iptv compress-old --min-age-days 7 --dry-run` revisa reports/archives antes de comprimir                                             |

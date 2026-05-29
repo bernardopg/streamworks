@@ -445,4 +445,17 @@ Histórico de itens concluídos, organizados por prioridade original.
 
 ---
 
-*Última atualização: 2026-05-28 — 87 itens concluídos.*
+---
+
+## P4 — Exploração / Backlog Distante
+
+#### ~~[P4-FEAT-019] Clustering de streams por QoS~~ ✅ IMPLEMENTADO (2026-05-28)
+
+- **Descrição:** Validação mede latência por stream, persiste em `ValidationCache`, computa score QoS determinístico por disponibilidade histórica, latência e confiabilidade do host, classifica tiers (`excellent/good/marginal/poor`) e recomenda o melhor stream por canal/`tvg-id`.
+- **Saídas:** `data/reports/<data>/qos.json`, `playlists/current/qos_best.m3u`, `validation.json["qos"]`, `validation.json["qos_playlist"]`, métricas QoS em `data/dashboard/latest.json`.
+- **Testes:** `tests/test_qos.py` cobre scoring, recomendações, playlist deduplicada, load resiliente, integração com `validate_playlist()` e cache de latência.
+
+---
+
+*Última atualização: 2026-05-28 — 88 itens concluídos.*
+

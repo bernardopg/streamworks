@@ -112,9 +112,15 @@ Presets de validação:
 Saídas geradas:
 
 - `playlists/current/functional.m3u` — streams aprovados, ranqueados por fonte
-- `data/reports/<data>/validation.json` — resultados detalhados (inclui `cache_hits`)
+- `playlists/current/qos_best.m3u` — melhor stream por canal/`tvg-id` segundo QoS
+- `data/reports/<data>/validation.json` — resultados detalhados (inclui `cache_hits` e resumo `qos`)
+- `data/reports/<data>/qos.json` — score por stream, tiers (`excellent/good/marginal/poor`), latência e recomendações
 - `data/reports/<data>/ranking.csv` — ranking de fontes por taxa de sucesso
 - `data/reports/<data>/report.html` — relatório visual da validação
+
+
+QoS é best-effort: falha de leitura histórica ou geração do relatório não quebra a validação.
+O score combina disponibilidade histórica (14 dias), latência observada e confiabilidade do host na rodada atual.
 
 ```bash
 ./iptv validate --workers 12 --timeout 10
