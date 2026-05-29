@@ -141,9 +141,12 @@ export default function VideoPlayer({ channel, mode, onClose, onSwitchMode, onPl
   const [status, setStatus] = useState<Status>('loading')
   const [errorMsg, setErrorMsg] = useState('')
   const [connectionNote, setConnectionNote] = useState('')
-  const [volume, setVolume] = useState(1)
-  const [muted, setMuted] = useState(false)
+  const [volume, setVolume] = useState(() => {
+    try { return parseFloat(localStorage.getItem('iptv_volume') ?? '1') || 1 } catch { return 1 }
+  })
+  const [muted, setMuted] = useState(() => localStorage.getItem('iptv_muted') === '1')
   const [fullscreen, setFullscreen] = useState(false)
+  const [showShortcuts, setShowShortcuts] = useState(false)
   const [hlsLevels, setHlsLevels] = useState<Array<{height: number, bitrate: number}>>([])
   const [hlsCurrentLevel, setHlsCurrentLevel] = useState<number>(-1)
   const [currentBitrate, setCurrentBitrate] = useState<number>(0)
@@ -271,11 +274,21 @@ export default function VideoPlayer({ channel, mode, onClose, onSwitchMode, onPl
       )
       mpegtsRef.current = player
       player.attachMediaElement(video)
-      player.on(mpegts.Events.ERROR, failOnce)
+      player.on(mpegts.Events.ERROR, () => {
+        video.removeEventListener('canplay', markReady)
+        video.removeEventListener('playing', markReady)
+        failOnce()
+      })
       video.addEventListener('canplay', markReady, { once: true })
       video.addEventListener('playing', markReady, { once: true })
       player.load()
-      video.play().catch(() => {})
+      video.play().catch((err) => {
+        if (!stillCurrent()) return
+        const msg = err instanceof Error ? err.message : String(err)
+        if (!msg.includes('AbortError')) {
+          setConnectionNote(prev => prev + ' · autoplay bloqueado, clique no vídeo para iniciar')
+        }
+      })
     }
 
     const tryHls = (src: string, onFail: () => void) => {
@@ -413,12 +426,13 @@ export default function VideoPlayer({ channel, mode, onClose, onSwitchMode, onPl
   const handleVolume = useCallback((v: number) => {
     const video = videoRef.current
     setVolume(v)
+    try { localStorage.setItem('iptv_volume', String(v)) } catch { /* ignore */ }
     if (!video) return
-
     video.volume = v
     if (v > 0 && video.muted) {
       video.muted = false
       setMuted(false)
+      try { localStorage.setItem('iptv_muted', '0') } catch { /* ignore */ }
     }
   }, [])
 
@@ -427,19 +441,22 @@ export default function VideoPlayer({ channel, mode, onClose, onSwitchMode, onPl
     if (!v) return
     v.muted = !v.muted
     setMuted(v.muted)
+    try { localStorage.setItem('iptv_muted', v.muted ? '1' : '0') } catch { /* ignore */ }
   }, [])
 
   useEffect(() => {
     const v = videoRef.current
     if (!v) return
+    // Apply persisted volume/mute on each new channel
+    v.volume = volume
+    v.muted = muted
     const onVol = () => {
       setMuted(v.muted)
       setVolume(v.volume)
     }
-    // Sync initial state when a new channel mounts.
-    onVol()
     v.addEventListener('volumechange', onVol)
     return () => v.removeEventListener('volumechange', onVol)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [channel.id])
 
   const toggleFullscreen = useCallback(() => {
@@ -488,6 +505,21 @@ export default function VideoPlayer({ channel, mode, onClose, onSwitchMode, onPl
       if (key === 'f' || key === 'F') {
         e.preventDefault()
         toggleFullscreen()
+        return
+      }
+      if (key === '?') {
+        e.preventDefault()
+        setShowShortcuts(v => !v)
+        return
+      }
+      if (key === 'ArrowUp') {
+        e.preventDefault()
+        handleVolume(Math.min(1, volume + 0.1))
+        return
+      }
+      if (key === 'ArrowDown') {
+        e.preventDefault()
+        handleVolume(Math.max(0, volume - 0.1))
         return
       }
       if (key === ' ') {
@@ -754,6 +786,43 @@ export default function VideoPlayer({ channel, mode, onClose, onSwitchMode, onPl
                   <button onClick={toggleFullscreen} className="min-h-11 rounded-lg border border-white/15 px-4 py-2 text-sm text-white hover:bg-white/10 focus:outline-none focus:ring-2 focus:ring-violet-500/40" aria-label="Tela cheia">
                     {fullscreen ? 'Sair da tela cheia' : 'Tela cheia'}
                   </button>
+                  <button
+                    onClick={() => setShowShortcuts(v => !v)}
+                    className="min-h-11 rounded-lg border border-white/10 px-3 py-2 text-xs text-ink-400 hover:text-white focus:outline-none focus:ring-2 focus:ring-violet-500/40"
+                    title="Atalhos de teclado (?)"
+                    aria-label="Ver atalhos de teclado"
+                  >
+                    ?
+                  </button>
+                </div>
+              )}
+
+              {/* Painel de atalhos de teclado */}
+              {showShortcuts && (
+                <div className="absolute right-4 bottom-16 z-10 rounded-2xl border border-white/15 bg-black/85 p-4 text-xs backdrop-blur-xl" role="dialog" aria-label="Atalhos de teclado">
+                  <div className="mb-3 flex items-center justify-between gap-6">
+                    <span className="font-black uppercase tracking-wider text-white">Atalhos</span>
+                    <button onClick={() => setShowShortcuts(false)} className="text-ink-500 hover:text-white">✕</button>
+                  </div>
+                  <table className="w-full border-collapse">
+                    <tbody className="space-y-0">
+                      {[
+                        ['Space', 'Play / Pause'],
+                        ['M', 'Mudo'],
+                        ['F', 'Tela cheia'],
+                        ['↑ / ↓', 'Volume +10% / −10%'],
+                        ['?', 'Mostrar atalhos'],
+                        ['Esc', 'Fechar player'],
+                      ].map(([key, desc]) => (
+                        <tr key={key} className="border-b border-white/5 last:border-0">
+                          <td className="py-1.5 pr-4">
+                            <kbd className="rounded border border-white/15 bg-white/8 px-2 py-0.5 font-mono text-[10px] text-violet-200">{key}</kbd>
+                          </td>
+                          <td className="py-1.5 text-ink-300">{desc}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
               )}
             </>

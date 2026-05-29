@@ -7,6 +7,8 @@ interface AppContextValue {
   toggleFavorite: (channel: Channel) => void
   history: Channel[]
   pushHistory: (channel: Channel) => void
+  removeHistory: (id: string) => void
+  clearHistory: () => void
   nowPlaying: Channel | null
   mpvAvailable: boolean
 }
@@ -17,6 +19,8 @@ export const AppContext = createContext<AppContextValue>({
   toggleFavorite: () => { },
   history: [],
   pushHistory: () => { },
+  removeHistory: () => { },
+  clearHistory: () => { },
   nowPlaying: null,
   mpvAvailable: false,
 })

@@ -23,6 +23,7 @@ interface Props {
   activeCategory: string
   onSelectCategory: (slug: string) => void
   onSearch: () => void
+  onClearHistory?: () => void
   nowPlaying: Channel | null
 }
 
@@ -32,7 +33,7 @@ function compactCount(count: number): string {
   return String(count)
 }
 
-export default function Sidebar({ categories, activeCategory, onSelectCategory, onSearch, nowPlaying }: Props) {
+export default function Sidebar({ categories, activeCategory, onSelectCategory, onSearch, onClearHistory, nowPlaying }: Props) {
   const hasFavorites = categories.some(c => c.slug === '__favorites__')
   const hasHistory = categories.some(c => c.slug === '__history__')
   const regularCats = categories.filter(c => !c.slug.startsWith('__'))
@@ -81,13 +82,27 @@ export default function Sidebar({ categories, activeCategory, onSelectCategory, 
               />
             )}
             {hasHistory && (
-              <SidebarItem
-                slug="__history__"
-                title="Recentes"
-                count={categories.find(c => c.slug === '__history__')?.count ?? 0}
-                active={activeCategory === '__history__'}
-                onClick={() => onSelectCategory('__history__')}
-              />
+              <div className="flex items-center gap-1">
+                <div className="flex-1">
+                  <SidebarItem
+                    slug="__history__"
+                    title="Recentes"
+                    count={categories.find(c => c.slug === '__history__')?.count ?? 0}
+                    active={activeCategory === '__history__'}
+                    onClick={() => onSelectCategory('__history__')}
+                  />
+                </div>
+                {onClearHistory && (
+                  <button
+                    onClick={onClearHistory}
+                    title="Limpar histórico"
+                    aria-label="Limpar histórico de reprodução"
+                    className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg text-ink-700 transition hover:bg-red-500/10 hover:text-red-400 focus:outline-none focus:ring-2 focus:ring-red-500/30"
+                  >
+                    ✕
+                  </button>
+                )}
+              </div>
             )}
           </div>
         </nav>

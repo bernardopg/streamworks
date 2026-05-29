@@ -25,5 +25,13 @@ export function useHistory() {
     );
   }, []);
 
-  return { history, push };
+  const remove = useCallback((id: string) => {
+    setHistory((prev) => prev.filter((c) => c.id !== id));
+  }, []);
+
+  const clear = useCallback(() => {
+    setHistory([]);
+  }, []);
+
+  return { history, push, remove, clear };
 }

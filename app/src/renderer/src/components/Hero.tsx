@@ -87,6 +87,16 @@ export default function Hero({ channel: initial, onPlay }: Props) {
                 Abrir no mpv
               </button>
             )}
+            <button
+              onClick={() => {
+                navigator.clipboard.writeText(channel.url).catch(() => {})
+              }}
+              className="btn-ghost inline-flex items-center gap-2 text-sm"
+              title="Copiar URL do stream"
+            >
+              <span>⎘</span>
+              Copiar URL
+            </button>
           </div>
         </div>
 

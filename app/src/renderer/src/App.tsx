@@ -29,7 +29,7 @@ const VIRTUAL_HISTORY: Category = { slug: '__history__', title: 'Assistido Recen
 
 export default function App() {
   const { favorites, isFavorite, toggle: toggleFavorite } = useFavorites()
-  const { history, push: pushHistory } = useHistory()
+  const { history, push: pushHistory, remove: removeHistory, clear: clearHistory } = useHistory()
 
   const [categories, setCategories] = useState<Category[]>([])
   const [activeCategory, setActiveCategory] = useState<string>('destaque')
@@ -210,12 +210,14 @@ export default function App() {
       toggleFavorite,
       history,
       pushHistory,
+      removeHistory,
+      clearHistory,
       nowPlaying: player.channel,
       mpvAvailable,
     }}>
       <div className="relative flex h-full flex-col overflow-hidden bg-[#07070D] text-ink-100">
         <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,rgba(124,58,237,0.10),transparent_22%),linear-gradient(90deg,rgba(255,255,255,0.025)_1px,transparent_1px),linear-gradient(180deg,rgba(255,255,255,0.018)_1px,transparent_1px)] bg-[length:auto,44px_44px,44px_44px]" />
-        <TitleBar nowPlaying={player.channel} />
+        <TitleBar nowPlaying={player.channel} onSearch={() => setSearchOpen(true)} />
 
         <div className="relative flex flex-1 overflow-hidden">
           <Sidebar
@@ -223,6 +225,7 @@ export default function App() {
             activeCategory={activeCategory}
             onSelectCategory={setActiveCategory}
             onSearch={() => setSearchOpen(true)}
+            onClearHistory={clearHistory}
             nowPlaying={player.channel}
           />
 

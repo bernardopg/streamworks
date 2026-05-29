@@ -107,16 +107,29 @@ export default function ChannelCard({ channel, onPlay }: Props) {
         >
           Assistir
         </button>
-        {mpvAvailable && (
+        <div className="flex items-center gap-1">
+          {mpvAvailable && (
+            <button
+              onClick={handleMpv}
+              title="Abrir no mpv"
+              aria-label={`Abrir ${channel.title} no mpv`}
+              className="min-h-11 rounded-lg border border-white/15 px-3 py-2 text-xs font-bold text-ink-300 transition hover:border-emerald-400/40 hover:text-emerald-300 focus:outline-none focus:ring-2 focus:ring-emerald-400/30"
+            >
+              mpv
+            </button>
+          )}
           <button
-            onClick={handleMpv}
-            title="Abrir no mpv"
-            aria-label={`Abrir ${channel.title} no mpv`}
-            className="min-h-11 rounded-lg border border-white/15 px-3 py-2 text-xs font-bold text-ink-300 transition hover:border-emerald-400/40 hover:text-emerald-300 focus:outline-none focus:ring-2 focus:ring-emerald-400/30"
+            onClick={(e) => {
+              e.stopPropagation()
+              navigator.clipboard.writeText(channel.url).catch(() => {})
+            }}
+            title="Copiar URL do stream"
+            aria-label={`Copiar URL de ${channel.title}`}
+            className="flex h-11 w-9 items-center justify-center rounded-lg border border-white/10 text-ink-500 transition hover:border-violet-400/30 hover:text-violet-300 focus:outline-none focus:ring-2 focus:ring-violet-500/30"
           >
-            mpv
+            ⎘
           </button>
-        )}
+        </div>
       </div>
 
       {isNowPlaying && <div className="absolute inset-x-0 bottom-0 h-0.5 bg-emerald-400" />}

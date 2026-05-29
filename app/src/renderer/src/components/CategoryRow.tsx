@@ -12,6 +12,9 @@ interface Props {
 
 export default function CategoryRow({ category, channels: initialChannels, onPlay, isActive }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null)
+  const dragRef = useRef<{ dragging: boolean; startX: number; scrollLeft: number }>({
+    dragging: false, startX: 0, scrollLeft: 0,
+  })
   const [channels, setChannels] = useState(initialChannels)
   const [loadingMore, setLoadingMore] = useState(false)
   const [hasMore, setHasMore] = useState(
@@ -122,6 +125,29 @@ export default function CategoryRow({ category, channels: initialChannels, onPla
         onScroll={handleScroll}
         role="list"
         aria-label={category.title}
+        onMouseDown={(e) => {
+          const el = scrollRef.current
+          if (!el) return
+          dragRef.current = { dragging: true, startX: e.pageX - el.offsetLeft, scrollLeft: el.scrollLeft }
+          el.style.cursor = 'grabbing'
+          el.style.userSelect = 'none'
+        }}
+        onMouseMove={(e) => {
+          const d = dragRef.current
+          if (!d.dragging) return
+          const el = scrollRef.current
+          if (!el) return
+          const x = e.pageX - el.offsetLeft
+          el.scrollLeft = d.scrollLeft - (x - d.startX)
+        }}
+        onMouseUp={() => {
+          dragRef.current.dragging = false
+          if (scrollRef.current) { scrollRef.current.style.cursor = ''; scrollRef.current.style.userSelect = '' }
+        }}
+        onMouseLeave={() => {
+          dragRef.current.dragging = false
+          if (scrollRef.current) { scrollRef.current.style.cursor = ''; scrollRef.current.style.userSelect = '' }
+        }}
       >
         {channels.map(channel => (
           <ChannelCard key={channel.id} channel={channel} onPlay={onPlay} />
