@@ -473,5 +473,13 @@ Histórico de itens concluídos, organizados por prioridade original.
 
 ---
 
-*Última atualização: 2026-05-28 — 90 itens concluídos.*
+#### ~~[P4-FEAT-020] Suporte a livestreams (não só VOD)~~ ✅ IMPLEMENTADO (2026-05-29)
+
+- **Descrição:** Validação detecta streams ao vivo válidos por heurísticas auditáveis (Ao Vivo/Live, esportes, notícias e URLs HLS), exclui VOD óbvio, consolida duplicatas por canal e gera guia rolling.
+- **Fix:** Novo `src/iptv_live.py`; `validate_playlist()` grava `data/reports/<data>/live_guide.json`, `playlists/current/live.m3u`, `validation.json["live_guide"]` e `validation.json["live_playlist"]`; `build_stats()` expõe métricas `live_streams`, `live_channels`, `live_programs_now`; payload do dashboard inclui `live_guide`.
+- **Testes:** `tests/test_live_guide.py` cobre classificação, slots dinâmicos, playlist live, integração com validação e métricas `latest.json`.
+
+---
+
+*Última atualização: 2026-05-29 — 91 itens concluídos.*
 

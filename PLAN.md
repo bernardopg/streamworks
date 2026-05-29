@@ -19,10 +19,12 @@ Roadmap de longo prazo, backlog exploratório e dependências de tarefas.
 - **Saídas:** `data/reports/<data>/qos.json`, `playlists/current/qos_best.m3u`, campos `qos`/`qos_playlist` em `validation.json`, métricas QoS em `latest.json`.
 - **Teste:** `tests/test_qos.py`.
 
-#### [P4-FEAT-020] Suporte a livestreams (não só VOD)
+#### ~~[P4-FEAT-020] Suporte a livestreams (não só VOD)~~ ✅ IMPLEMENTADO (2026-05-29)
 
-- **Descrição:** Detectar e rastrear streams ao vivo (ex: transmissões de futebol), gerar guia de programação dinâmico.
-- **Dificuldade:** Muito Difícil
+- **Descrição:** Detecta streams ao vivo válidos, separa VOD, consolida canais duplicados e gera guia dinâmico rolling.
+- **Implementação:** `src/iptv_live.py`, integração best-effort em `validate_playlist()`, métricas em `build_stats()` e payload do dashboard.
+- **Saídas:** `data/reports/<data>/live_guide.json`, `playlists/current/live.m3u`, campos `live_guide`/`live_playlist` em `validation.json`, métricas `live_streams`, `live_channels`, `live_programs_now` em `latest.json`.
+- **Teste:** `tests/test_live_guide.py`.
 
 #### ~~[P4-FEAT-021] Sincronização de playlists em múltiplas máquinas (cloud sync)~~ ✅ IMPLEMENTADO (2026-05-28)
 
@@ -72,20 +74,20 @@ Esta cadeia histórica foi concluída até `P2-AUDIT-001`. Mantida como registro
 
 ```
 P2-TEST-009 (cobertura funções críticas)
-  depende de: nenhum — pode iniciar agora
+  status: em progresso contínuo — 246 testes; meta 80% ainda pendente
   bloqueia: meta de 80% coverage
 
-P2-TEST-010 (HostRateLimiter concorrência)
-  depende de: nenhum — pode iniciar agora
-  bloqueia: confiança em validate paralelo
+P4-FEAT-018 (ML preditivo)
+  depende de: histórico real amplo de validações (> 6 meses)
+  bloqueia: predição probabilística de quebra futura
 
-P2-AUDIT-003 (COMMANDS.md completo)
-  depende de: nenhum — trabalho mecânico
-  bloqueia: documentação 100%
+P4-IMP-015 (rewrite Rust/Go)
+  depende de: validação recorrente de 100k+ streams ou gargalo Python comprovado
+  bloqueia: ganho estrutural de performance em escala maior
 
-P2-AUDIT-004 (env vars em CONFIGURATION.md)
-  depende de: nenhum — trivial
-  bloqueia: documentação 100%
+P4-AUDIT-003 (auditoria externa)
+  depende de: intenção de distribuição pública/produção
+  bloqueia: validação independente de segurança
 ```
 
 ---

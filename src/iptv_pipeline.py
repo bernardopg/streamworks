@@ -2414,6 +2414,31 @@ def validate_playlist(
         feedback(f"validate: analise de QoS falhou (ignorando): {exc}", level="warn")
     report["qos"] = qos_summary
 
+    # P4-FEAT-020: detecção heurística de livestreams e guia dinâmico rolling.
+    # Best-effort como QoS: falha não invalida playlist funcional.
+    live_guide_summary: dict[str, Any] = {}
+    try:
+        import iptv_live
+
+        live_guide_summary = iptv_live.build_live_guide_report(
+            today=today,
+            results=results,
+        )
+        iptv_live.write_live_guide_report(live_guide_summary, today, REPORTS_DIR)
+        live_playlist = iptv_live.write_live_playlist(
+            live_guide_summary,
+            results,
+            CURRENT_DIR / "live.m3u",
+        )
+        report["live_playlist"] = str(live_playlist)
+        feedback(
+            f"validate: live_guide streams={live_guide_summary.get('live_count', 0)} "
+            f"channels={live_guide_summary.get('channels', 0)}"
+        )
+    except Exception as exc:
+        feedback(f"validate: guia live falhou (ignorando): {exc}", level="warn")
+    report["live_guide"] = live_guide_summary
+
     report_html = render_validation_report_html(report, report_dir)
     report["report_html"] = str(report_html)
     (report_dir / "validation.json").write_text(
@@ -2793,6 +2818,7 @@ def build_stats() -> dict:
     validation_path = REPORTS_DIR / today / "validation.json"
     profiles_path = REPORTS_DIR / today / "profiles.json"
     qos_path = REPORTS_DIR / today / "qos.json"
+    live_guide_path = REPORTS_DIR / today / "live_guide.json"
 
     stats = {
         "today": today,
@@ -2802,11 +2828,18 @@ def build_stats() -> dict:
         "validation": read_json_file(validation_path, {}),
         "profiles": read_json_file(profiles_path, {}),
         "qos": read_json_file(qos_path, {}),
+        "live_guide": read_json_file(live_guide_path, {}),
     }
     qos_tiers = stats["qos"].get("tiers", {}) if isinstance(stats["qos"], dict) else {}
     qos_recommendations = (
         stats["qos"].get("recommendations", []) if isinstance(stats["qos"], dict) else []
     )
+    live_guide = stats["live_guide"] if isinstance(stats["live_guide"], dict) else {}
+    live_slots = live_guide.get("slots", []) if isinstance(live_guide, dict) else []
+    live_programs_now = 0
+    if live_slots:
+        first_slot = live_slots[0] if isinstance(live_slots[0], dict) else {}
+        live_programs_now = len(first_slot.get("programs", []) or [])
     stats["metrics"] = {
         "sources_total": len(load_all_fetch_specs()),
         "raw_files": (
@@ -2821,6 +2854,9 @@ def build_stats() -> dict:
         "profiles_total": len(stats["profiles"].get("profiles", [])),
         "qos_recommendations": len(qos_recommendations),
         "qos_excellent": int(qos_tiers.get("excellent", 0) or 0),
+        "live_streams": int(live_guide.get("live_count", 0) or 0),
+        "live_channels": int(live_guide.get("channels", 0) or 0),
+        "live_programs_now": live_programs_now,
     }
 
     # Histórico dos últimos 30 dias para gráficos do dashboard
@@ -2970,6 +3006,8 @@ def render_dashboard(stats: dict | None = None) -> Path:
         "profiles": enriched_profiles,
         "ranking": ranking[:30],
         "fetch": fetch_rows[:50],
+        "qos": stats.get("qos", {}),
+        "live_guide": stats.get("live_guide", {}),
         "entries": entries_to_cards(entries, limit=len(entries)),
     }
     payload_json = json.dumps(payload, ensure_ascii=False)
