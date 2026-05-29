@@ -2414,6 +2414,35 @@ def validate_playlist(
         feedback(f"validate: analise de QoS falhou (ignorando): {exc}", level="warn")
     report["qos"] = qos_summary
 
+    # P4-FEAT-018: predição determinística de streams propensos a quebrar.
+    # Best-effort como QoS: falha não invalida playlist funcional.
+    predictions_summary: dict[str, Any] = {}
+    try:
+        import iptv_predictive
+
+        predictions_summary = iptv_predictive.build_prediction_report(
+            today=today,
+            results=results,
+            latency_map=latency_map,
+            reports_dir=REPORTS_DIR,
+            archive_dir=ARCHIVE_DIR,
+        )
+        iptv_predictive.write_prediction_report(predictions_summary, today, REPORTS_DIR)
+        at_risk_playlist = iptv_predictive.write_at_risk_playlist(
+            predictions_summary,
+            results,
+            CURRENT_DIR / "at_risk.m3u",
+        )
+        report["at_risk_playlist"] = str(at_risk_playlist)
+        feedback(
+            f"validate: predictions scored={predictions_summary.get('scored', 0)} "
+            f"risk_tiers={predictions_summary.get('risk_tiers', {})} "
+            f"at_risk={len(predictions_summary.get('at_risk', []) or [])}"
+        )
+    except Exception as exc:
+        feedback(f"validate: predicao de falha falhou (ignorando): {exc}", level="warn")
+    report["predictions"] = predictions_summary
+
     # P4-FEAT-020: detecção heurística de livestreams e guia dinâmico rolling.
     # Best-effort como QoS: falha não invalida playlist funcional.
     live_guide_summary: dict[str, Any] = {}
@@ -2532,6 +2561,28 @@ def render_validation_report_html(report: dict, report_dir: Path) -> Path:
 <p class="sub">Playlist recomendada: <code>{esc(report.get('qos_playlist', ''))}</code> · recomendações={len(qos.get('recommendations', []) or [])}</p>
 """
 
+    predictions = (
+        report.get("predictions") if isinstance(report.get("predictions"), dict) else {}
+    )
+    prediction_html = ""
+    if predictions:
+        risk_tiers = (
+            predictions.get("risk_tiers", {})
+            if isinstance(predictions.get("risk_tiers"), dict)
+            else {}
+        )
+        prediction_html = f"""
+<h2>Predição de falha</h2>
+<div class="cards">
+  <div class="card"><div class="val">{int(predictions.get('scored', 0) or 0):,}</div><div class="lbl">streams avaliados</div></div>
+  <div class="card"><div class="val" style="color:#fb7185">{int(risk_tiers.get('high', 0) or 0):,}</div><div class="lbl">alto risco</div></div>
+  <div class="card"><div class="val" style="color:#fbbf24">{int(risk_tiers.get('medium', 0) or 0):,}</div><div class="lbl">risco médio</div></div>
+  <div class="card"><div class="val" style="color:#34d399">{int(risk_tiers.get('low', 0) or 0):,}</div><div class="lbl">baixo risco</div></div>
+  <div class="card"><div class="val" style="color:#22d3ee">{len(predictions.get('at_risk', []) or []):,}</div><div class="lbl">em observação</div></div>
+</div>
+<p class="sub">Playlist de observação: <code>{esc(report.get('at_risk_playlist', ''))}</code></p>
+"""
+
     cache_note = f" ({cache_hits} do cache)" if cache_hits else ""
 
     page = f"""<!DOCTYPE html>
@@ -2582,6 +2633,7 @@ li:last-child{{border-bottom:none}}
 </table>
 
 {qos_html}
+{prediction_html}
 
 <h2>Principais causas de falha</h2>
 {"<table><thead><tr><th>Detalhe</th><th class='num'>Ocorrências</th><th class='num'>% do inválido</th></tr></thead><tbody>" + failures_html + "</tbody></table>" if failures_html else "<p style='color:#6f6988'>Nenhuma falha registrada.</p>"}
@@ -2818,6 +2870,7 @@ def build_stats() -> dict:
     validation_path = REPORTS_DIR / today / "validation.json"
     profiles_path = REPORTS_DIR / today / "profiles.json"
     qos_path = REPORTS_DIR / today / "qos.json"
+    predictions_path = REPORTS_DIR / today / "predictions.json"
     live_guide_path = REPORTS_DIR / today / "live_guide.json"
 
     stats = {
@@ -2828,6 +2881,7 @@ def build_stats() -> dict:
         "validation": read_json_file(validation_path, {}),
         "profiles": read_json_file(profiles_path, {}),
         "qos": read_json_file(qos_path, {}),
+        "predictions": read_json_file(predictions_path, {}),
         "live_guide": read_json_file(live_guide_path, {}),
     }
     qos_tiers = stats["qos"].get("tiers", {}) if isinstance(stats["qos"], dict) else {}
@@ -2835,6 +2889,13 @@ def build_stats() -> dict:
         stats["qos"].get("recommendations", []) if isinstance(stats["qos"], dict) else []
     )
     live_guide = stats["live_guide"] if isinstance(stats["live_guide"], dict) else {}
+    predictions = stats["predictions"] if isinstance(stats["predictions"], dict) else {}
+    prediction_tiers = (
+        predictions.get("risk_tiers", {}) if isinstance(predictions.get("risk_tiers"), dict) else {}
+    )
+    prediction_at_risk = (
+        predictions.get("at_risk", []) if isinstance(predictions.get("at_risk"), list) else []
+    )
     live_slots = live_guide.get("slots", []) if isinstance(live_guide, dict) else []
     live_programs_now = 0
     if live_slots:
@@ -2854,6 +2915,8 @@ def build_stats() -> dict:
         "profiles_total": len(stats["profiles"].get("profiles", [])),
         "qos_recommendations": len(qos_recommendations),
         "qos_excellent": int(qos_tiers.get("excellent", 0) or 0),
+        "predicted_high_risk": int(prediction_tiers.get("high", 0) or 0),
+        "predicted_at_risk": len(prediction_at_risk),
         "live_streams": int(live_guide.get("live_count", 0) or 0),
         "live_channels": int(live_guide.get("channels", 0) or 0),
         "live_programs_now": live_programs_now,
@@ -3007,6 +3070,7 @@ def render_dashboard(stats: dict | None = None) -> Path:
         "ranking": ranking[:30],
         "fetch": fetch_rows[:50],
         "qos": stats.get("qos", {}),
+        "predictions": stats.get("predictions", {}),
         "live_guide": stats.get("live_guide", {}),
         "entries": entries_to_cards(entries, limit=len(entries)),
     }

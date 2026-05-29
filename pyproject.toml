@@ -53,7 +53,7 @@ where = ["src"]
 "" = "src"
 
 [tool.setuptools]
-py-modules = ["control_room_server", "iptv_gui", "iptv_ops", "iptv_pipeline"]
+py-modules = ["control_room_server", "iptv_gui", "iptv_live", "iptv_ops", "iptv_pipeline", "iptv_predictive", "iptv_qos"]
 
 [tool.setuptools.package-data]
 "*" = ["*.txt", "*.json", "*.html", "*.css", "*.js"]

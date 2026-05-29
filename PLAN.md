@@ -6,11 +6,12 @@ Roadmap de longo prazo, backlog exploratório e dependências de tarefas.
 
 ## P4 — Exploração / Backlog Distante
 
-#### [P4-FEAT-018] Machine Learning para detecção de streams quebrados
+#### ~~[P4-FEAT-018] Machine Learning para detecção de streams quebrados~~ ✅ IMPLEMENTADO (2026-05-29)
 
-- **Descrição:** Treinar modelo para prever qual stream vai quebrar baseado em padrões históricos (latência, taxa de falha, horário, fonte).
-- **Dificuldade:** Muito Difícil
-- **Custo-benefício:** Baixo no curto prazo; útil quando histórico de validações for > 6 meses.
+- **Descrição:** Prediz quais streams válidos têm maior probabilidade de quebrar no futuro usando sinais históricos e operacionais auditáveis.
+- **Implementação:** `src/iptv_predictive.py`, modelo determinístico stdlib-only com disponibilidade histórica, latência, confiabilidade do host e taxa de sucesso da fonte. Integrado em `validate_playlist()`, `build_stats()`, payload do dashboard e relatório HTML.
+- **Saídas:** `data/reports/<data>/predictions.json`, `playlists/current/at_risk.m3u`, campos `predictions`/`at_risk_playlist` em `validation.json`, métricas `predicted_high_risk` e `predicted_at_risk` em `latest.json`.
+- **Teste:** `tests/test_predictive_failures.py` e `tests/test_reports.py::TestRenderValidationReportHtml::test_prediction_summary_shown_when_present`.
 
 #### ~~[P4-FEAT-019] Clustering de streams por QoS (latência, disponibilidade, host)~~ ✅ IMPLEMENTADO (2026-05-28)
 
@@ -73,13 +74,9 @@ Esta cadeia histórica foi concluída até `P2-AUDIT-001`. Mantida como registro
 ### Dependências abertas
 
 ```
-P2-TEST-009 (cobertura funções críticas)
-  status: em progresso contínuo — 246 testes; meta 80% ainda pendente
-  bloqueia: meta de 80% coverage
-
-P4-FEAT-018 (ML preditivo)
-  depende de: histórico real amplo de validações (> 6 meses)
-  bloqueia: predição probabilística de quebra futura
+P2-TEST-011 (cobertura 80% real)
+  status: aberto — 251 testes; coverage precisa ser instalado/medido no ambiente atual
+  bloqueia: meta formal de 80% coverage
 
 P4-IMP-015 (rewrite Rust/Go)
   depende de: validação recorrente de 100k+ streams ou gargalo Python comprovado

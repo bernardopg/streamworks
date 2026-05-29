@@ -481,5 +481,14 @@ Histórico de itens concluídos, organizados por prioridade original.
 
 ---
 
-*Última atualização: 2026-05-29 — 91 itens concluídos.*
+#### ~~[P4-FEAT-018] Machine Learning para detecção de streams quebrados~~ ✅ IMPLEMENTADO (2026-05-29)
+
+- **Descrição:** Predição determinística e auditável de streams válidos com maior risco de quebrar futuramente.
+- **Fix:** Novo `src/iptv_predictive.py`; `validate_playlist()` grava `data/reports/<data>/predictions.json`, `playlists/current/at_risk.m3u`, `validation.json["predictions"]` e `validation.json["at_risk_playlist"]`; `build_stats()` expõe métricas `predicted_high_risk` e `predicted_at_risk`; dashboard payload e relatório HTML incluem predição.
+- **Modelo:** stdlib-only; combina disponibilidade histórica em `playlists/archive/*/functional.m3u`, latência atual, confiabilidade do host e taxa de sucesso da fonte; sem dependências ML pesadas.
+- **Testes:** `tests/test_predictive_failures.py` cobre score de risco, playlist `at_risk.m3u`, integração com validação e métricas; `tests/test_reports.py` cobre bloco HTML.
+
+---
+
+*Última atualização: 2026-05-29 — 92 itens concluídos.*
 

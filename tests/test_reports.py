@@ -140,6 +140,22 @@ class TestRenderValidationReportHtml:
         assert "12" in content
         assert "420.5 ms" in content
 
+    def test_prediction_summary_shown_when_present(self, tmp_path):
+        report = _make_validation_report("2026-01-15", 100, 80)
+        report["predictions"] = {
+            "scored": 80,
+            "risk_tiers": {"high": 3, "medium": 7, "low": 70},
+            "at_risk": [{"url": "http://risky.example/a.m3u8"}],
+        }
+        report["at_risk_playlist"] = "/playlists/current/at_risk.m3u"
+
+        out = render_validation_report_html(report, tmp_path)
+        content = out.read_text(encoding="utf-8")
+
+        assert "Predição de falha" in content
+        assert "at_risk.m3u" in content
+        assert "alto risco" in content
+
     def test_dark_theme_colors_present(self, tmp_path):
         report = _make_validation_report("2026-01-15", 100, 80)
         out = render_validation_report_html(report, tmp_path)
