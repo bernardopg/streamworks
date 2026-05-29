@@ -2,6 +2,11 @@
   "include": [
     "src/renderer/src/**/*"
   ],
+  "exclude": [
+    "src/renderer/src/**/*.test.ts",
+    "src/renderer/src/**/*.test.tsx",
+    "src/renderer/test/**/*"
+  ],
   "compilerOptions": {
     "composite": true,
     "target": "ESNext",

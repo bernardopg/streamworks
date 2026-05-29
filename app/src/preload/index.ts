@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from "electron";
+import type { IpcRendererEvent } from "electron";
 
 contextBridge.exposeInMainWorld("electron", {
   mpvPlay: (url: string, title: string) =>
@@ -6,6 +7,15 @@ contextBridge.exposeInMainWorld("electron", {
   mpvCheck: () => ipcRenderer.invoke("mpv:check"),
   shellOpen: (url: string) => ipcRenderer.invoke("shell:open", url),
   streamProbe: (url: string) => ipcRenderer.invoke("stream:probe", url),
+  // Logs para o painel Debug: snapshot + assinatura ao stream live.
+  getServerLogs: () => ipcRenderer.invoke("logs:get"),
+  clearServerLogs: () => ipcRenderer.invoke("logs:clear"),
+  onServerLog: (cb: (entry: unknown) => void) => {
+    const listener = (_e: IpcRendererEvent, entry: unknown): void => cb(entry);
+    ipcRenderer.on("server:log", listener);
+    // Retorna unsubscribe para o renderer remover no cleanup do effect.
+    return () => ipcRenderer.removeListener("server:log", listener);
+  },
   controlToken: process.env.IPTV_CONTROL_TOKEN ?? "",
   platform: process.platform,
 });

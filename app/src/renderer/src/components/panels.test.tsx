@@ -1,0 +1,100 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { render, screen, waitFor } from '@testing-library/react'
+import { AppContext } from '@/context/AppContext'
+import type { Channel } from '@/types'
+
+// Mock do api client — painéis chamam fetchStats/getConfig.
+vi.mock('@/api/client', () => ({
+  fetchStats: vi.fn().mockResolvedValue({
+    ok: true,
+    generated: true,
+    stats: {
+      today: '2026-05-29',
+      metrics: {
+        sources_total: 587, raw_files: 0, merged_entries: 1000,
+        normalized_entries: 900, validated_entries: 400, checked_entries: 900,
+        profiles_total: 5, qos_recommendations: 0, qos_excellent: 3,
+        predicted_high_risk: 2, predicted_at_risk: 1,
+        live_streams: 0, live_channels: 10, live_programs_now: 0,
+      },
+      history: [
+        { date: '2026-05-28', success_rate: 47.4, valid: 400, total: 900, merged: 1000 },
+        { date: '2026-05-29', success_rate: 50.0, valid: 450, total: 900, merged: 1000 },
+      ],
+    },
+    latest_validation: {
+      total_checked: 900, valid: 450,
+      source_ranking: [{ source: 'br-test', valid: 100, total: 200, success_rate: 50 }],
+    },
+  }),
+  getConfig: vi.fn().mockResolvedValue({ ok: true, name: 'filters', format: 'text', content: 'padrao1\n' }),
+  saveConfig: vi.fn().mockResolvedValue({ ok: true, name: 'filters', bytes: 10 }),
+}))
+
+import StatsPanel from './StatsPanel'
+import DebugPanel from './DebugPanel'
+import SettingsPanel from './SettingsPanel'
+import ProfilePanel from './ProfilePanel'
+
+const sampleChannel: Channel = {
+  id: 'c1', title: 'ESPN HD', url: 'http://x/y.m3u8', logo: '',
+  group: 'Esportes', source: 'br-test', quality: 'HD', tvg_id: 'espn',
+}
+
+function withContext(node: React.ReactNode, overrides = {}) {
+  const value = {
+    favorites: [sampleChannel],
+    isFavorite: () => true,
+    toggleFavorite: vi.fn(),
+    history: [sampleChannel],
+    pushHistory: vi.fn(),
+    removeHistory: vi.fn(),
+    clearHistory: vi.fn(),
+    nowPlaying: null,
+    mpvAvailable: true,
+    ...overrides,
+  }
+  return render(<AppContext.Provider value={value}>{node}</AppContext.Provider>)
+}
+
+beforeEach(() => {
+  // @ts-expect-error — mock parcial do bridge electron.
+  window.electron = undefined
+})
+
+describe('StatsPanel', () => {
+  it('monta e renderiza métricas do backend', async () => {
+    render(<StatsPanel backendReady={true} />)
+    expect(screen.getByText('Estatísticas')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByText('587')).toBeInTheDocument()) // sources_total
+    expect(screen.getByText(/Ranking de fontes/i)).toBeInTheDocument()
+  })
+})
+
+describe('DebugPanel', () => {
+  it('monta mesmo sem ponte IPC (window.electron undefined)', () => {
+    render(<DebugPanel />)
+    expect(screen.getByText(/Debug · Logs/i)).toBeInTheDocument()
+    expect(screen.getByText(/Ponte IPC indisponível/i)).toBeInTheDocument()
+  })
+})
+
+describe('SettingsPanel', () => {
+  it('monta com abas e carrega config de texto', async () => {
+    render(<SettingsPanel backendReady={true} />)
+    expect(screen.getByText('Configurações')).toBeInTheDocument()
+    expect(screen.getByText('Pipeline')).toBeInTheDocument()
+    expect(screen.getByText('Fontes')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('textbox')).not.toBeDisabled())
+  })
+})
+
+describe('ProfilePanel', () => {
+  it('monta e agrega favoritos/histórico do contexto', () => {
+    withContext(<ProfilePanel />)
+    // "Favoritos" aparece em mais de um lugar (StatTile + seção backup).
+    expect(screen.getAllByText(/Favoritos/i).length).toBeGreaterThan(0)
+    // gosto computado: grupo "Esportes" aparece no pill + na linha do histórico
+    expect(screen.getAllByText(/Esportes/i).length).toBeGreaterThan(0)
+  })
+})

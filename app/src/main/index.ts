@@ -20,6 +20,39 @@ nativeTheme.themeSource = "dark";
 const CONTROL_TOKEN = randomBytes(32).toString("base64url");
 process.env.IPTV_CONTROL_TOKEN = CONTROL_TOKEN;
 
+// ── Ring buffer de logs do servidor (para o painel Debug do renderer) ────────
+interface LogEntry {
+  ts: number;
+  level: "info" | "warn" | "error";
+  source: "server" | "main";
+  text: string;
+}
+const LOG_RING_MAX = 500;
+const logRing: LogEntry[] = [];
+
+function classifyLevel(text: string): LogEntry["level"] {
+  const lower = text.toLowerCase();
+  if (lower.includes("[error]") || lower.includes("error") || lower.includes("traceback"))
+    return "error";
+  if (lower.includes("[warn]") || lower.includes("warning")) return "warn";
+  return "info";
+}
+
+function pushLog(source: LogEntry["source"], text: string, level?: LogEntry["level"]): void {
+  const entry: LogEntry = {
+    ts: Date.now(),
+    level: level ?? classifyLevel(text),
+    source,
+    text,
+  };
+  logRing.push(entry);
+  if (logRing.length > LOG_RING_MAX) logRing.splice(0, logRing.length - LOG_RING_MAX);
+  // Empurra para todas as janelas abertas (renderer assina via window.electron.onServerLog).
+  for (const win of BrowserWindow.getAllWindows()) {
+    win.webContents.send("server:log", entry);
+  }
+}
+
 // Registrar esquema privilegiado ANTES de app.whenReady()
 protocol.registerSchemesAsPrivileged([
   {
@@ -130,6 +163,44 @@ function rewriteHlsManifest(manifest: string, baseUrl: string): string {
     .join("\n");
 }
 
+// net.fetch NÃO popula resp.url com a URL final após redirects (vem vazio).
+// Sem a URL final, segmentos com path absoluto (/hls/seg.ts) num manifest que
+// foi redirecionado resolvem contra o HOST ERRADO (origem em vez do destino),
+// retornam 403 e o vídeo fica preto. net.request expõe a URL final no evento
+// 'redirect'. Resolvemos a cadeia uma vez e usamos como base do rewrite.
+function resolveFinalUrl(url: string): Promise<string> {
+  return new Promise((resolve) => {
+    let last = url;
+    let settled = false;
+    const done = (): void => {
+      if (settled) return;
+      settled = true;
+      resolve(last);
+    };
+    try {
+      const req = net.request({ url, redirect: "follow" });
+      for (const [k, v] of Object.entries(UPSTREAM_HEADERS)) req.setHeader(k, v);
+      req.on("redirect", (_status, _method, redirectUrl) => {
+        last = redirectUrl;
+        req.followRedirect();
+      });
+      req.on("response", (res) => {
+        // Já temos a URL final nos headers; não precisamos do corpo aqui.
+        res.on("data", () => {});
+        res.on("end", done);
+        res.on("error", done);
+        // Aborta cedo: streams live nunca terminam o 'end' sozinhos.
+        try { req.abort(); } catch { /* noop */ }
+        done();
+      });
+      req.on("error", done);
+      req.end();
+    } catch {
+      done();
+    }
+  });
+}
+
 // ── iptv:// protocol handler (native Electron, usa net.fetch) ─────────────
 
 function setupIptvProtocol(): void {
@@ -155,27 +226,62 @@ function setupIptvProtocol(): void {
       } as RequestInit);
 
       const contentType = resp.headers.get("content-type") ?? "";
+      const ctBase = contentType.toLowerCase().split(";")[0].trim();
       const responseUrl = resp.url || targetUrl;
-      const isHls =
-        contentType.includes("mpegurl") ||
-        /\.m3u8?($|\?)/i.test(targetUrl) || // .m3u8 e .m3u
-        /\.m3u8?($|\?)/i.test(responseUrl) || // redirects podem trocar host/path
-        contentType.includes("x-mpegurl");
+
+      // Content-Type binário de mídia tem prioridade absoluta: alguns servidores
+      // entregam MPEG-TS cru numa URL terminada em .m3u8 (ex: shorteners que
+      // redirecionam para video/mp2t). Reescrever esses bytes como texto de
+      // manifest os corrompe → tela preta. Nunca tratar como HLS nesse caso.
+      const BINARY_MEDIA_CT = new Set([
+        "video/mp2t",
+        "video/mpeg",
+        "audio/mp2t",
+        "video/mp4",
+        "application/mp4",
+        "video/webm",
+        "video/ogg",
+      ]);
+      const ctIsBinaryMedia = BINARY_MEDIA_CT.has(ctBase);
+      const ctIsHls =
+        ctBase.includes("mpegurl") || ctBase.includes("x-mpegurl");
 
       const outHeaders: Record<string, string> = {
         "Access-Control-Allow-Origin": "*",
         "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
       };
 
-      if (isHls) {
-        const text = await resp.text();
-        const rewritten = rewriteHlsManifest(text, responseUrl);
-        outHeaders["Content-Type"] =
-          "application/vnd.apple.mpegurl; charset=utf-8";
-        return new Response(rewritten, {
-          status: resp.status,
-          headers: outHeaders,
-        });
+      // Heurística por extensão só vale quando o servidor não declarou um
+      // content-type de mídia binária explícito.
+      const extLooksHls =
+        /\.m3u8?($|\?)/i.test(targetUrl) || /\.m3u8?($|\?)/i.test(responseUrl);
+      const maybeHls = !ctIsBinaryMedia && (ctIsHls || extLooksHls);
+
+      if (maybeHls) {
+        // Confirma por sniff dos primeiros bytes: HLS real começa com #EXTM3U.
+        // Evita reescrever binário que escapou da checagem de content-type.
+        const buf = Buffer.from(await resp.arrayBuffer());
+        const head = buf.subarray(0, 16).toString("utf-8").trimStart();
+        if (head.startsWith("#EXTM3U")) {
+          // net.fetch deixa resp.url vazio; sem a URL final, segmentos com path
+          // absoluto resolvem no host errado → 403 → tela preta. Resolve a
+          // cadeia de redirects para obter a base correta do rewrite.
+          let baseUrl = responseUrl;
+          if (!resp.url) {
+            const finalUrl = await resolveFinalUrl(targetUrl);
+            if (finalUrl) baseUrl = finalUrl;
+          }
+          const rewritten = rewriteHlsManifest(buf.toString("utf-8"), baseUrl);
+          outHeaders["Content-Type"] =
+            "application/vnd.apple.mpegurl; charset=utf-8";
+          return new Response(rewritten, {
+            status: resp.status,
+            headers: outHeaders,
+          });
+        }
+        // Não era manifest — repassa os bytes já lidos sem corromper.
+        outHeaders["Content-Type"] = contentType || "application/octet-stream";
+        return new Response(buf, { status: resp.status, headers: outHeaders });
       }
 
       outHeaders["Content-Type"] = contentType || "application/octet-stream";
@@ -227,14 +333,22 @@ function startPythonServer(): void {
 
   pythonServer.stdout?.on("data", (data) => {
     const line = data.toString().trim();
-    if (line) console.log("[server]", line);
+    if (line) {
+      console.log("[server]", line);
+      pushLog("server", line);
+    }
   });
   pythonServer.stderr?.on("data", (data) => {
     const text = data.toString().trim();
-    if (text) console.log("[server]", text);
+    if (text) {
+      console.log("[server]", text);
+      // stderr do pipeline traz [info]/[warn]/[error] — classifyLevel resolve.
+      pushLog("server", text);
+    }
   });
   pythonServer.on("close", (code) => {
     console.log(`[main] server exited (code ${code})`);
+    pushLog("main", `server exited (code ${code})`, "warn");
     pythonServer = null;
   });
 }
@@ -359,6 +473,11 @@ function createWindow(): void {
       contextIsolation: true,
       nodeIntegration: false,
       webSecurity: true,
+      // Preload é ESM (.mjs); preloads sandboxed precisam ser CommonJS.
+      // Sem isto o preload falha ao carregar → window.electron fica undefined
+      // (causa do "sem probe nativo" e da perda do controlToken).
+      // contextIsolation segue ativo: o main world não recebe Node cru.
+      sandbox: false,
     },
     show: false,
     icon: existsSync(join(ROOT, "assets", "icon.png"))
@@ -446,4 +565,11 @@ ipcMain.handle("shell:open", async (_event, url: string) => {
     const msg = err instanceof Error ? err.message : String(err);
     return { ok: false, error: msg };
   }
+});
+
+// Snapshot do ring buffer — usado pelo painel Debug ao montar (antes do stream live).
+ipcMain.handle("logs:get", async () => logRing.slice());
+ipcMain.handle("logs:clear", async () => {
+  logRing.length = 0;
+  return { ok: true };
 });

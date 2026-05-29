@@ -1,0 +1,88 @@
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { AppContext } from '@/context/AppContext'
+import { fetchChannels } from '@/api/client'
+import type { Channel } from '@/types'
+import SearchOverlay from './SearchOverlay'
+
+vi.mock('@/api/client', () => ({
+  fetchChannels: vi.fn(),
+}))
+
+function channel(id: string, title: string): Channel {
+  return {
+    id,
+    title,
+    url: `http://example.test/${id}.m3u8`,
+    logo: '',
+    group: 'Esportes',
+    source: 'test',
+    quality: 'HD',
+    tvg_id: id,
+  }
+}
+
+function renderSearch(overrides = {}) {
+  const value = {
+    favorites: [],
+    isFavorite: vi.fn().mockReturnValue(false),
+    toggleFavorite: vi.fn(),
+    history: [],
+    pushHistory: vi.fn(),
+    removeHistory: vi.fn(),
+    clearHistory: vi.fn(),
+    nowPlaying: null,
+    mpvAvailable: true,
+    ...overrides,
+  }
+  const onClose = vi.fn()
+  const onPlay = vi.fn()
+  render(
+    <AppContext.Provider value={value}>
+      <SearchOverlay onClose={onClose} onPlay={onPlay} />
+    </AppContext.Provider>,
+  )
+  return { value, onClose, onPlay }
+}
+
+describe('SearchOverlay', () => {
+  beforeEach(() => {
+    vi.resetAllMocks()
+    vi.mocked(fetchChannels).mockResolvedValue({
+      ok: true,
+      total: 2,
+      offset: 0,
+      limit: 60,
+      channels: [channel('espn', 'ESPN HD'), channel('sportv', 'SporTV 2')],
+    })
+  })
+
+  it('busca com debounce e reproduz o resultado ativo pelo teclado', async () => {
+    const { onClose, onPlay } = renderSearch()
+
+    fireEvent.change(screen.getByLabelText(/buscar por canal/i), { target: { value: 'sport' } })
+
+    await waitFor(() => expect(screen.getAllByRole('button', { name: /reproduzir sportv 2/i }).length).toBeGreaterThan(0))
+    expect(fetchChannels).toHaveBeenCalledWith({ q: 'sport', limit: 60 })
+
+    fireEvent.keyDown(window, { key: 'ArrowDown' })
+    fireEvent.keyDown(window, { key: 'Enter' })
+
+    expect(onPlay).toHaveBeenCalledWith(expect.objectContaining({ id: 'sportv' }), 'inline')
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('aciona favorito e mpv sem fechar por clique no item', async () => {
+    const { value, onPlay, onClose } = renderSearch({ isFavorite: vi.fn().mockReturnValue(true) })
+
+    fireEvent.change(screen.getByLabelText(/buscar por canal/i), { target: { value: 'espn' } })
+    await waitFor(() => expect(screen.getAllByRole('button', { name: /reproduzir espn hd/i }).length).toBeGreaterThan(0))
+
+    fireEvent.click(screen.getByRole('button', { name: /remover espn hd dos favoritos/i }))
+    fireEvent.click(screen.getByRole('button', { name: /abrir espn hd no mpv/i }))
+
+    expect(value.toggleFavorite).toHaveBeenCalledWith(expect.objectContaining({ id: 'espn' }))
+    expect(onPlay).toHaveBeenCalledWith(expect.objectContaining({ id: 'espn' }), 'mpv')
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+})

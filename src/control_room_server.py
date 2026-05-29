@@ -24,7 +24,21 @@ from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 DASHBOARD_FILE = ROOT / "data" / "dashboard" / "index.html"
+LATEST_STATS_FILE = ROOT / "data" / "dashboard" / "latest.json"
+REPORTS_DIR = ROOT / "data" / "reports"
+CONFIG_DIR = ROOT / "config"
 PROFILES_PATH = ROOT / "config" / "profiles.json"
+
+# Whitelist de arquivos de config editáveis pela UI. Cada entrada mapeia um
+# nome lógico → (caminho, formato). Nada fora deste dict pode ser lido/escrito,
+# evitando path traversal e escrita arbitrária no filesystem.
+EDITABLE_CONFIGS: dict[str, tuple[Path, str]] = {
+    "gui_settings": (CONFIG_DIR / "gui_settings.json", "json"),
+    "sources": (CONFIG_DIR / "sources.txt", "text"),
+    "filters": (CONFIG_DIR / "filters.txt", "text"),
+    "blocked_hosts": (CONFIG_DIR / "blocked_hosts.txt", "text"),
+    "epgs": (CONFIG_DIR / "epgs.txt", "text"),
+}
 MPV_SOCKET = Path(os.environ.get("IPTV_MPV_SOCKET", "/tmp/iptv-control-room-mpv.sock"))
 PROXY_TIMEOUT = int(os.environ.get("IPTV_HLS_PROXY_TIMEOUT", "20"))
 PROXY_CHUNK_SIZE = int(os.environ.get("IPTV_HLS_PROXY_CHUNK_SIZE", "65536"))
@@ -803,6 +817,7 @@ _MUTATING_PATHS = {
     "/api/kodi/install-inputstreams",
     "/api/validate",
     "/api/cancel",
+    "/api/config/save",
 }
 
 
@@ -947,9 +962,29 @@ def is_hls_manifest(url: str, content_type: str, raw: bytes) -> bool:
     )
 
 
+# Content-Types de mídia binária: têm prioridade sobre a extensão da URL.
+# Alguns servidores entregam MPEG-TS cru numa URL .m3u8 (shorteners que
+# redirecionam). Tratar como "manifest" trunca o stream live em
+# PROXY_MANIFEST_LIMIT bytes → playback quebra. Nunca bufferizar esses.
+_BINARY_MEDIA_CONTENT_TYPES = frozenset(
+    {
+        "video/mp2t",
+        "video/mpeg",
+        "audio/mp2t",
+        "video/mp4",
+        "application/mp4",
+        "video/webm",
+        "video/ogg",
+    }
+)
+
+
 def _looks_like_hls_manifest(url: str, content_type: str) -> bool:
+    ct = (content_type or "").lower().split(";")[0].strip()
+    if ct in _BINARY_MEDIA_CONTENT_TYPES:
+        return False
     path = urlparse(url).path.lower()
-    return path.endswith((".m3u8", ".m3u")) or content_type in {
+    return path.endswith((".m3u8", ".m3u")) or ct in {
         "application/vnd.apple.mpegurl",
         "audio/x-mpegurl",
     }
@@ -1352,6 +1387,17 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                 json_response(self, {"ok": True, **snap})
                 return
 
+            if parsed.path == "/api/stats":
+                payload = _stats_payload()
+                payload["latest_validation"] = _latest_validation_report()
+                json_response(self, payload)
+                return
+
+            if parsed.path.startswith("/api/config/"):
+                name = parsed.path[len("/api/config/"):].strip("/")
+                json_response(self, _config_payload(name))
+                return
+
             target: Path | None
             if parsed.path == "/":
                 ensure_dashboard()
@@ -1466,6 +1512,15 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                     json_response(self, {"ok": ok, "message": msg})
                     return
 
+                if parsed.path == "/api/config/save":
+                    name = str(payload.get("name", "")).strip()
+                    result = _save_config(
+                        name, payload.get("content"), payload.get("format")
+                    )
+                    status = 200 if result.get("ok") else 400
+                    json_response(self, result, status=status)
+                    return
+
                 _iptv = str(ROOT / "iptv")
                 _pipeline_cmds: dict[str, tuple[list[str], str]] = {
                     "/api/update": ([_iptv, "update"], "update"),
@@ -1489,6 +1544,113 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
             self.send_error(HTTPStatus.NOT_FOUND, "not found")
 
     return Handler
+
+
+def _config_payload(name: str) -> dict:
+    """Lê um arquivo de config da whitelist. JSON é parseado; texto vai cru."""
+    entry = EDITABLE_CONFIGS.get(name)
+    if entry is None:
+        return {"ok": False, "error": "config desconhecida"}
+    path, fmt = entry
+    if not path.exists():
+        return {"ok": True, "name": name, "format": fmt, "content": "" if fmt == "text" else {}}
+    raw = path.read_text(encoding="utf-8")
+    if fmt == "json":
+        try:
+            return {"ok": True, "name": name, "format": "json", "content": json.loads(raw)}
+        except json.JSONDecodeError as exc:
+            return {"ok": False, "error": f"json invalido no arquivo: {exc}"}
+    return {"ok": True, "name": name, "format": "text", "content": raw}
+
+
+def _validate_sources_text(text: str) -> str | None:
+    """Valida o formato `nome|url|grupo|notas` do sources.txt.
+
+    Retorna mensagem de erro com o número da linha, ou None se tudo válido.
+    Linhas em branco e comentários (#) são ignorados.
+    """
+    for i, raw in enumerate(text.splitlines(), start=1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split("|")
+        if len(parts) < 2:
+            return f"linha {i}: formato invalido, esperado nome|url|grupo|notas"
+        name_field, url_field = parts[0].strip(), parts[1].strip()
+        if not name_field:
+            return f"linha {i}: nome vazio"
+        if not re.match(r"^https?://", url_field, re.IGNORECASE):
+            return f"linha {i}: url deve comecar com http:// ou https://"
+    return None
+
+
+def _save_config(name: str, content: object, fmt_hint: str | None = None) -> dict:
+    """Grava um arquivo da whitelist com validação por formato. Faz backup .bak."""
+    entry = EDITABLE_CONFIGS.get(name)
+    if entry is None:
+        return {"ok": False, "error": "config desconhecida ou nao editavel"}
+    path, fmt = entry
+    if fmt == "json":
+        # Valida que serializa e re-grava com indentação estável.
+        if isinstance(content, str):
+            try:
+                content = json.loads(content)
+            except json.JSONDecodeError as exc:
+                return {"ok": False, "error": f"json invalido: {exc}"}
+        try:
+            text = json.dumps(content, ensure_ascii=False, indent=2) + "\n"
+        except (TypeError, ValueError) as exc:
+            return {"ok": False, "error": f"nao serializa para json: {exc}"}
+    else:
+        if not isinstance(content, str):
+            return {"ok": False, "error": "config de texto exige string"}
+        # sources.txt tem formato estruturado; valida antes de gravar lixo.
+        if name == "sources":
+            err = _validate_sources_text(content)
+            if err:
+                return {"ok": False, "error": err}
+        text = content if content.endswith("\n") else content + "\n"
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists():
+        try:
+            path.with_suffix(path.suffix + ".bak").write_text(
+                path.read_text(encoding="utf-8"), encoding="utf-8"
+            )
+        except OSError:
+            pass  # backup é best-effort; não bloqueia o save
+    path.write_text(text, encoding="utf-8")
+    return {"ok": True, "name": name, "bytes": len(text.encode("utf-8"))}
+
+
+def _stats_payload() -> dict:
+    """Retorna o latest.json agregado pelo build_stats(). Vazio se ainda não gerado."""
+    if not LATEST_STATS_FILE.exists():
+        return {"ok": True, "stats": {}, "generated": False}
+    try:
+        data = json.loads(LATEST_STATS_FILE.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        return {"ok": False, "error": "latest.json corrompido"}
+    return {"ok": True, "stats": data, "generated": True}
+
+
+def _latest_validation_report() -> dict:
+    """Lê o validation.json mais recente em data/reports/<date>/ para ranking de fontes."""
+    if not REPORTS_DIR.exists():
+        return {}
+    dated = sorted(
+        (p for p in REPORTS_DIR.iterdir() if p.is_dir()),
+        key=lambda p: p.name,
+        reverse=True,
+    )
+    for day in dated:
+        report = day / "validation.json"
+        if report.exists():
+            try:
+                return json.loads(report.read_text(encoding="utf-8"))
+            except json.JSONDecodeError:
+                continue
+    return {}
 
 
 def maybe_open(url: str) -> None:

@@ -20,6 +20,9 @@ STATUS_OVERVIEW_TSX = (
 API_CLIENT_TS = ROOT / "app" / "src" / "renderer" / "src" / "api" / "client.ts"
 WEB_TSCONFIG = ROOT / "app" / "tsconfig.web.json"
 PACKAGE_JSON = ROOT / "app" / "package.json"
+WEBUI_APP_JS = ROOT / "src" / "webui" / "app.js"
+SERVER_PY = ROOT / "src" / "control_room_server.py"
+VIDEOPLAYER_TSX = ROOT / "app" / "src" / "renderer" / "src" / "components" / "VideoPlayer.tsx"
 
 
 def test_app_uses_stable_player_mode_switch_callback() -> None:
@@ -42,7 +45,10 @@ def test_hls_manifest_rewrite_uses_response_url_after_redirects() -> None:
     source = MAIN_TS.read_text(encoding="utf-8")
 
     assert "const responseUrl = resp.url || targetUrl" in source
-    assert "rewriteHlsManifest(text, responseUrl)" in source
+    # O rewrite usa baseUrl, que parte de responseUrl mas é corrigido via
+    # resolveFinalUrl quando resp.url vem vazio (host final pós-redirect).
+    assert 'rewriteHlsManifest(buf.toString("utf-8"), baseUrl)' in source
+    assert "let baseUrl = responseUrl" in source
     assert "targetUrl) ||" in source
     assert "responseUrl)" in source
 
@@ -54,6 +60,39 @@ def test_main_keeps_electron_security_preferences_enabled() -> None:
     assert "webSecurity: true" in source
     assert "nodeIntegration: false" in source
     assert "contextIsolation: true" in source
+
+
+def test_main_resolves_final_url_for_redirected_hls() -> None:
+    """net.fetch deixa resp.url vazio após redirects. Sem resolver a URL final,
+    segmentos com path absoluto (/hls/seg.ts) num manifest redirecionado vão
+    para o host de origem → 403 → tela preta. resolveFinalUrl (net.request)
+    obtém o host final pós-redirect para servir de base ao rewrite."""
+    source = MAIN_TS.read_text(encoding="utf-8")
+    assert "function resolveFinalUrl" in source
+    assert "net.request" in source
+    assert 'req.on("redirect"' in source
+    # O fluxo HLS usa a URL resolvida quando resp.url vem vazio.
+    assert "if (!resp.url)" in source
+    assert "resolveFinalUrl(targetUrl)" in source
+
+
+def test_main_disables_sandbox_for_esm_preload() -> None:
+    """Preload é ESM (.mjs). Preloads sandboxed precisam ser CommonJS — com
+    sandbox ligado o preload falha e window.electron some (causa do
+    'sem probe nativo' e perda do controlToken). contextIsolation segue true."""
+    source = MAIN_TS.read_text(encoding="utf-8")
+    assert "sandbox: false" in source
+    assert "contextIsolation: true" in source  # isolamento permanece
+
+
+def test_main_bridges_server_logs_to_renderer() -> None:
+    """O painel Debug depende do ring buffer + IPC de logs."""
+    source = MAIN_TS.read_text(encoding="utf-8")
+    preload = (ROOT / "app" / "src" / "preload" / "index.ts").read_text(encoding="utf-8")
+    assert 'win.webContents.send("server:log"' in source
+    assert 'ipcMain.handle("logs:get"' in source
+    assert "onServerLog" in preload
+    assert "getServerLogs" in preload
 
 
 def test_main_validates_external_and_protocol_urls() -> None:
@@ -87,6 +126,69 @@ def test_electron_loads_validation_presets_from_backend_contract() -> None:
     assert "fetchValidationPresets()" in status_overview
     assert "response.presets.map" in status_overview
     assert "const PRESETS" not in status_overview
+
+
+def test_iptv_proto_prioritizes_binary_content_type_over_extension() -> None:
+    """Streams MPEG-TS crus servidos numa URL .m3u8 (shorteners que
+    redirecionam para video/mp2t) não podem ser reescritos como manifest —
+    isso corrompe os bytes binários e causa tela preta no player."""
+    source = MAIN_TS.read_text(encoding="utf-8")
+
+    assert "video/mp2t" in source
+    assert "ctIsBinaryMedia" in source
+    # Decisão de tratar como HLS exige NÃO ser mídia binária.
+    assert "!ctIsBinaryMedia" in source
+    # Confirmação final por sniff dos primeiros bytes do corpo.
+    assert '#EXTM3U' in source
+
+
+def test_server_hls_detection_skips_binary_media_content_types() -> None:
+    """O relay HLS Python não pode bufferizar (e truncar) um stream live
+    MPEG-TS só porque a URL termina em .m3u8."""
+    source = SERVER_PY.read_text(encoding="utf-8")
+
+    assert "_BINARY_MEDIA_CONTENT_TYPES" in source
+    assert "video/mp2t" in source
+    # _looks_like_hls_manifest deve retornar False para mídia binária.
+    assert "if ct in _BINARY_MEDIA_CONTENT_TYPES:" in source
+
+
+def test_webui_does_not_call_detectBackend_in_outer_scope() -> None:
+    """detectBackend é uma IIFE com nome interno; chamá-la no escopo do init
+    lança ReferenceError e aborta a inicialização do dashboard."""
+    source = WEBUI_APP_JS.read_text(encoding="utf-8")
+
+    # A definição/auto-execução continua existindo…
+    assert "(async function detectBackend()" in source
+    # …mas não pode haver chamada solta `detectBackend();` no init.
+    assert "\n  detectBackend();" not in source
+
+
+def test_videoplayer_supports_dash_internally() -> None:
+    """DASH (.mpd) deve tocar no player embutido via dash.js, não exigir mpv.
+    Tenta URL direta (MPDs de CDN têm CORS aberto) e cai no proxy se falhar."""
+    source = VIDEOPLAYER_TSX.read_text(encoding="utf-8")
+    pkg = json.loads(PACKAGE_JSON.read_text(encoding="utf-8"))
+    assert "dashjs" in pkg.get("dependencies", {})
+    # dash.js é carregado sob demanda (dynamic import) para code-split do bundle.
+    assert "import('dashjs')" in source
+    assert "const tryDash" in source
+    assert "dashjs.MediaPlayer().create()" in source
+    # dash não deve mais ser hard-fail para player externo.
+    assert "tryDash(url, () => tryDash(proxied" in source
+    assert "dashRef.current.destroy()" in source
+
+
+def test_videoplayer_lazy_loads_players_for_bundle_split() -> None:
+    """hls.js/mpegts.js/dashjs são carregados por dynamic import para tirar
+    ~2MB do bundle inicial (cada um vira chunk próprio sob demanda)."""
+    source = VIDEOPLAYER_TSX.read_text(encoding="utf-8")
+    assert "import('hls.js')" in source
+    assert "import('mpegts.js')" in source
+    assert "import('dashjs')" in source
+    # Imports estáticos devem ser apenas de tipo (não trazem o código no bundle).
+    assert "import type Hls from 'hls.js'" in source
+    assert "import type mpegts from 'mpegts.js'" in source
 
 
 def test_frontend_typecheck_script_uses_supported_tsconfig() -> None:

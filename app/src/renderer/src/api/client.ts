@@ -173,3 +173,76 @@ export async function apiKodiInstallInputstreams(opts: {
 } = {}): Promise<KodiActionResponse> {
   return post('/api/kodi/install-inputstreams', opts)
 }
+
+// ── Estatísticas ─────────────────────────────────────────────────────────────
+
+export interface StatsMetrics {
+  sources_total: number;
+  raw_files: number;
+  merged_entries: number;
+  normalized_entries: number;
+  validated_entries: number;
+  checked_entries: number;
+  profiles_total: number;
+  qos_recommendations: number;
+  qos_excellent: number;
+  predicted_high_risk: number;
+  predicted_at_risk: number;
+  live_streams: number;
+  live_channels: number;
+  live_programs_now: number;
+}
+
+export interface StatsHistoryPoint {
+  date: string;
+  success_rate: number;
+  valid: number;
+  total: number;
+  merged: number;
+}
+
+export interface StatsResponse {
+  ok: boolean;
+  generated: boolean;
+  stats: {
+    today?: string;
+    metrics?: StatsMetrics;
+    history?: StatsHistoryPoint[];
+    [k: string]: unknown;
+  };
+  latest_validation?: {
+    today?: string;
+    total_checked?: number;
+    valid?: number;
+    invalid?: number;
+    source_ranking?: Array<{ source: string; valid: number; total: number; success_rate?: number }>;
+    [k: string]: unknown;
+  };
+}
+
+export async function fetchStats(): Promise<StatsResponse> {
+  return get('/api/stats')
+}
+
+// ── Config (leitura + escrita whitelisted) ───────────────────────────────────
+
+export type ConfigName = 'gui_settings' | 'sources' | 'filters' | 'blocked_hosts' | 'epgs'
+
+export interface ConfigResponse {
+  ok: boolean;
+  name?: string;
+  format?: 'json' | 'text';
+  content?: unknown;
+  error?: string;
+}
+
+export async function getConfig(name: ConfigName): Promise<ConfigResponse> {
+  return get(`/api/config/${name}`)
+}
+
+export async function saveConfig(
+  name: ConfigName,
+  content: unknown,
+): Promise<{ ok: boolean; name?: string; bytes?: number; error?: string }> {
+  return post('/api/config/save', { name, content })
+}

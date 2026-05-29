@@ -1,7 +1,14 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
-import Hls from 'hls.js'
-import mpegts from 'mpegts.js'
+import type Hls from 'hls.js'
+import type mpegts from 'mpegts.js'
+import type * as dashjs from 'dashjs'
 import type { Channel, StreamProbeResult } from '@/types'
+
+// Players carregados sob demanda (dynamic import) para tirar ~2MB do bundle
+// inicial — só baixam quando um stream do tipo correspondente é tocado.
+const loadHls = () => import('hls.js').then(m => m.default)
+const loadMpegts = () => import('mpegts.js').then(m => m.default)
+const loadDashjs = () => import('dashjs')
 import ChannelLogo from './ChannelLogo'
 import QualityBadge from './QualityBadge'
 import { proxyUrl, fetchChannels } from '@/api/client'
@@ -90,9 +97,27 @@ function kindLabel(kind: StreamKind): string {
     case 'mpegts': return 'MPEG-TS live'
     case 'progressive': return 'Vídeo progressivo'
     case 'external': return 'Player externo'
-    case 'dash': return 'DASH (requer player externo)'
+    case 'dash': return 'DASH (MPD)'
     default: return 'Stream detectado'
   }
+}
+
+/** Pill de estado do playback no topo do painel lateral. */
+function StatusPill({ status }: { status: Status }) {
+  const map: Record<Status, { label: string; cls: string; dot: string; pulse?: boolean }> = {
+    probing: { label: 'Verificando', cls: 'border-amber-400/25 bg-amber-400/10 text-amber-200', dot: 'bg-amber-300', pulse: true },
+    loading: { label: 'Conectando', cls: 'border-violet-400/25 bg-violet-400/10 text-violet-200', dot: 'bg-violet-300', pulse: true },
+    playing: { label: 'Ao vivo', cls: 'border-emerald-400/25 bg-emerald-400/10 text-emerald-200', dot: 'bg-emerald-300', pulse: true },
+    error: { label: 'Falha', cls: 'border-red-400/25 bg-red-400/10 text-red-300', dot: 'bg-red-400' },
+    mpv: { label: 'No mpv', cls: 'border-sky-400/25 bg-sky-400/10 text-sky-200', dot: 'bg-sky-300' },
+  }
+  const s = map[status]
+  return (
+    <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[10px] font-black uppercase tracking-[0.22em] ${s.cls}`}>
+      <span className={`h-1.5 w-1.5 rounded-full ${s.dot} ${s.pulse ? 'animate-pulse' : ''}`} />
+      {s.label}
+    </span>
+  )
 }
 
 function probeFailureMessage(probe: StreamProbeResult, kind: StreamKind): string {
@@ -111,6 +136,9 @@ function probeFailureMessage(probe: StreamProbeResult, kind: StreamKind): string
     }
     if (probe.status === 404) {
       return `HTTP 404 — link não encontrado. O canal foi removido ou o ID expirou. Rode uma nova validação para atualizar.`
+    }
+    if (probe.status === 406) {
+      return `HTTP 406 — token de sessão expirado ou inválido. Estes links usam tokens rotativos que vencem rápido; a entrada na playlist está velha. Rode uma nova validação/atualização para renovar os tokens.`
     }
     if (probe.status === 410) {
       return `HTTP 410 — link permanentemente removido. Rode uma nova validação.`
@@ -137,6 +165,7 @@ export default function VideoPlayer({ channel, mode, onClose, onSwitchMode, onPl
   const videoRef = useRef<HTMLVideoElement>(null)
   const hlsRef = useRef<Hls | null>(null)
   const mpegtsRef = useRef<mpegts.Player | null>(null)
+  const dashRef = useRef<dashjs.MediaPlayerClass | null>(null)
   const loadSeqRef = useRef(0)
   const [status, setStatus] = useState<Status>('loading')
   const [errorMsg, setErrorMsg] = useState('')
@@ -157,6 +186,7 @@ export default function VideoPlayer({ channel, mode, onClose, onSwitchMode, onPl
   const destroyPlayers = useCallback(() => {
     if (hlsRef.current) { hlsRef.current.destroy(); hlsRef.current = null }
     if (mpegtsRef.current) { mpegtsRef.current.destroy(); mpegtsRef.current = null }
+    if (dashRef.current) { dashRef.current.destroy(); dashRef.current = null }
     const video = videoRef.current
     if (video) {
       video.pause()
@@ -251,7 +281,9 @@ export default function VideoPlayer({ channel, mode, onClose, onSwitchMode, onPl
       setStatus('playing')
     }
 
-    const tryMpegTs = (src: string, onFail: () => void) => {
+    const tryMpegTs = async (src: string, onFail: () => void) => {
+      const mpegts = await loadMpegts()
+      if (!stillCurrent()) return
       if (!mpegts.isSupported()) {
         onFail(); return
       }
@@ -266,10 +298,16 @@ export default function VideoPlayer({ channel, mode, onClose, onSwitchMode, onPl
         { type: 'mpegts', url: src, isLive: true },
         {
           enableWorker: true,
-          liveBufferLatencyChasing: true,
+          // Latency chasing pula/acelera quando o buffer cresce → stutter.
+          // Desligado: prioriza playback liso sobre latência mínima.
+          liveBufferLatencyChasing: false,
           lazyLoad: false,
           reuseRedirectedURL: true,
           autoCleanupSourceBuffer: true,
+          // Buffer maior absorve jitter do relay local (net.fetch single-pass).
+          stashInitialSize: 1024 * 384,
+          autoCleanupMaxBackwardDuration: 30,
+          autoCleanupMinBackwardDuration: 15,
         },
       )
       mpegtsRef.current = player
@@ -291,7 +329,9 @@ export default function VideoPlayer({ channel, mode, onClose, onSwitchMode, onPl
       })
     }
 
-    const tryHls = (src: string, onFail: () => void) => {
+    const tryHls = async (src: string, onFail: () => void) => {
+      const Hls = await loadHls()
+      if (!stillCurrent()) return
       if (!Hls.isSupported()) { onFail(); return }
       let failed = false
       const failOnce = () => {
@@ -302,13 +342,16 @@ export default function VideoPlayer({ channel, mode, onClose, onSwitchMode, onPl
       }
       const hls = new Hls({
         enableWorker: true,
-        lowLatencyMode: true,
-        maxBufferLength: 18,
-        backBufferLength: 12,
-        liveSyncDurationCount: 3,
-        manifestLoadingMaxRetry: 1,
-        levelLoadingMaxRetry: 1,
-        fragLoadingMaxRetry: 1,
+        // Low-latency mantém o player na borda do buffer → trava com jitter.
+        // Desligado + buffer maior = playback liso (não precisamos de latência mínima).
+        lowLatencyMode: false,
+        maxBufferLength: 30,
+        backBufferLength: 30,
+        liveSyncDurationCount: 4,
+        // Retries maiores: segmentos pelo relay local podem demorar; não desistir no 1º erro.
+        manifestLoadingMaxRetry: 4,
+        levelLoadingMaxRetry: 4,
+        fragLoadingMaxRetry: 6,
         xhrSetup: (xhr) => { xhr.withCredentials = false },
       })
       hlsRef.current = hls
@@ -345,13 +388,52 @@ export default function VideoPlayer({ channel, mode, onClose, onSwitchMode, onPl
       video.play().catch(() => {})
     }
 
+    const tryDash = async (src: string, onFail: () => void) => {
+      const dashjs = await loadDashjs()
+      if (!stillCurrent()) return
+      let failed = false
+      const failOnce = () => {
+        if (failed || !stillCurrent()) return
+        failed = true
+        if (dashRef.current) { dashRef.current.destroy(); dashRef.current = null }
+        onFail()
+      }
+      try {
+        const player = dashjs.MediaPlayer().create()
+        dashRef.current = player
+        player.updateSettings({
+          streaming: {
+            // Buffer generoso para absorver jitter do relay local (igual aos outros players).
+            buffer: { bufferTimeAtTopQuality: 30, bufferToKeep: 30, stableBufferTime: 20 },
+            // Live: começa perto da borda mas sem perseguir latência (evita stutter).
+            delay: { liveDelay: 8 },
+            retryAttempts: { MPD: 4, MediaSegment: 6, InitializationSegment: 4 },
+          },
+        })
+        player.on(dashjs.MediaPlayer.events.STREAM_INITIALIZED, () => {
+          markReady()
+          video.play().catch(() => {})
+        })
+        player.on(dashjs.MediaPlayer.events.PLAYBACK_METADATA_LOADED, () => markReady())
+        player.on(dashjs.MediaPlayer.events.ERROR, () => failOnce())
+        player.on(dashjs.MediaPlayer.events.PLAYBACK_ERROR, () => failOnce())
+        // autoplay=true; dash.js cuida do attach e do fetch (passa pelo proxy iptv://).
+        player.initialize(video, src, true)
+      } catch {
+        failOnce()
+      }
+    }
+
     if (effectiveKind === 'dash') {
-      // DASH não é suportado pelo player embutido; exige player externo
-      finalError(
-        mpvAvailable
-          ? 'DASH (MPD) não é suportado pelo player embutido. Abra no mpv que suporta DASH nativamente.'
-          : 'DASH (MPD) requer player externo. Instale o mpv para reproduzir este tipo de stream.'
+      // MPDs de CDN normalmente já mandam Access-Control-Allow-Origin: *, então
+      // tentamos a URL direta primeiro (dash.js resolve segmentos relativos
+      // contra a base real). Se CORS bloquear, cai no proxy iptv://.
+      // Muitos MPDs brasileiros usam Widevine (cbcs/pssh) — sem CDM/licença não
+      // tocam em player nenhum, nem no mpv; a mensagem de erro avisa.
+      const dashFail = () => finalError(
+        'DASH falhou no player embutido. Se o MPD usa DRM (Widevine/cbcs), não há como reproduzir sem licença — nem o mpv toca esses.'
       )
+      tryDash(url, () => tryDash(proxied, dashFail))
     } else if (effectiveKind === 'hls') {
       tryHls(proxied, finalError)
     } else if (effectiveKind === 'mpegts') {
@@ -594,9 +676,7 @@ export default function VideoPlayer({ channel, mode, onClose, onSwitchMode, onPl
     >
       <aside className="hidden w-80 flex-shrink-0 flex-col border-r border-white/10 bg-bg-surface/80 p-5 backdrop-blur-xl lg:flex">
         <div className="mb-5 flex items-center justify-between">
-          <span className="rounded-full border border-violet-500/25 bg-violet-500/10 px-3 py-1 text-[10px] font-black uppercase tracking-[0.24em] text-violet-200">
-            Playback
-          </span>
+          <StatusPill status={status} />
           <button
             onClick={handleClose}
             className="flex h-11 w-11 items-center justify-center rounded-xl border border-white/10 text-ink-400 transition hover:border-white/25 hover:text-white focus:outline-none focus:ring-2 focus:ring-violet-500/40"
@@ -644,16 +724,18 @@ export default function VideoPlayer({ channel, mode, onClose, onSwitchMode, onPl
 
         <div className="mt-auto grid gap-2">
           <button onClick={() => void loadInline()} className="btn-violet justify-center text-sm">
-            Testar no player interno
+            {status === 'playing' ? 'Recarregar stream' : status === 'error' ? 'Tentar novamente' : 'Testar no player interno'}
           </button>
           {mpvAvailable && (
             <button onClick={() => onSwitchMode('mpv')} className="btn-ghost justify-center text-sm">
               Abrir no mpv
             </button>
           )}
-          <p className="pt-2 text-xs leading-relaxed text-ink-600">
-            Se vários canais falharem, a lista precisa de nova validação. O app agora para em HTTP 4xx/5xx para não insistir em source morto.
-          </p>
+          {status === 'error' && (
+            <p className="pt-2 text-xs leading-relaxed text-ink-600">
+              Falha persistente costuma ser source morto. Rode uma nova validação para limpar a lista.
+            </p>
+          )}
         </div>
       </aside>
 

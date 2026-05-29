@@ -16,7 +16,21 @@ const CATEGORY_ICONS: Record<string, string> = {
   internacional:   '◎',
   oficiais:        '✓',
   todos:           '▤',
+  __stats__:       '◷',
+  __debug__:       '⛏',
+  __settings__:    '⚙',
+  __profile__:     '◐',
 }
+
+// Itens do grupo "Sistema" — seções dedicadas (não-categorias) renderizadas no
+// painel central via slugs virtuais, igual a __favorites__/__history__.
+export const SYSTEM_ITEMS: { slug: string; title: string }[] = [
+  { slug: '__stats__', title: 'Estatísticas' },
+  { slug: '__debug__', title: 'Debug' },
+  { slug: '__settings__', title: 'Configurações' },
+  { slug: '__profile__', title: 'Perfil' },
+]
+export const SYSTEM_SLUGS = SYSTEM_ITEMS.map(i => i.slug)
 
 interface Props {
   categories: Category[]
@@ -119,6 +133,22 @@ export default function Sidebar({ categories, activeCategory, onSelectCategory, 
               count={cat.count}
               active={activeCategory === cat.slug}
               onClick={() => onSelectCategory(cat.slug)}
+            />
+          ))}
+        </div>
+      </nav>
+
+      <nav className="px-3 pb-4">
+        <SectionTitle>Sistema</SectionTitle>
+        <div className="space-y-1">
+          {SYSTEM_ITEMS.map(item => (
+            <SidebarItem
+              key={item.slug}
+              slug={item.slug}
+              title={item.title}
+              count={0}
+              active={activeCategory === item.slug}
+              onClick={() => onSelectCategory(item.slug)}
             />
           ))}
         </div>

@@ -1107,7 +1107,6 @@
   renderFetch();
   renderCharts();
   renderEntries();
-  detectBackend();
 
   if (!data.entries.length) {
     resetPlayer();

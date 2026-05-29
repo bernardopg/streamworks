@@ -1,0 +1,177 @@
+import { useState, useEffect, useCallback } from 'react'
+import { fetchStats } from '@/api/client'
+import type { StatsResponse, StatsHistoryPoint } from '@/api/client'
+
+interface Props {
+  backendReady: boolean
+}
+
+function MetricCard({ label, value, hint, tone = 'violet' }: {
+  label: string
+  value: string | number
+  hint?: string
+  tone?: 'violet' | 'emerald' | 'amber' | 'ink'
+}) {
+  const tones: Record<string, string> = {
+    violet: 'border-violet-400/20 bg-violet-400/[0.06]',
+    emerald: 'border-emerald-400/20 bg-emerald-400/[0.06]',
+    amber: 'border-amber-400/20 bg-amber-400/[0.06]',
+    ink: 'border-white/10 bg-white/[0.03]',
+  }
+  return (
+    <div className={`rounded-2xl border p-4 ${tones[tone]}`}>
+      <div className="text-[10px] font-bold uppercase tracking-wider text-ink-500">{label}</div>
+      <div className="mt-1.5 text-2xl font-black tabular-nums text-ink-50">{value}</div>
+      {hint && <div className="mt-0.5 text-[11px] text-ink-500">{hint}</div>}
+    </div>
+  )
+}
+
+/** Gráfico de barras SVG leve para a série histórica de taxa de sucesso (sem deps). */
+function SuccessTrend({ history }: { history: StatsHistoryPoint[] }) {
+  const points = history.slice(-30)
+  if (points.length === 0) {
+    return <div className="py-8 text-center text-sm text-ink-500">Sem histórico de validação ainda.</div>
+  }
+  const max = Math.max(...points.map(p => p.success_rate), 1)
+  const W = 100
+  const gap = 1.5
+  const bw = (W - gap * (points.length - 1)) / points.length
+  return (
+    <div>
+      <svg viewBox={`0 0 ${W} 40`} preserveAspectRatio="none" className="h-32 w-full">
+        {points.map((p, i) => {
+          const h = (p.success_rate / max) * 36
+          const x = i * (bw + gap)
+          const color = p.success_rate >= 50 ? '#34D399' : p.success_rate >= 25 ? '#FBBF24' : '#F87171'
+          return (
+            <rect
+              key={p.date + i}
+              x={x}
+              y={40 - h}
+              width={bw}
+              height={Math.max(h, 0.5)}
+              rx={0.6}
+              fill={color}
+              opacity={0.85}
+            >
+              <title>{`${p.date}: ${p.success_rate.toFixed(1)}% (${p.valid}/${p.total})`}</title>
+            </rect>
+          )
+        })}
+      </svg>
+      <div className="mt-1.5 flex justify-between text-[10px] text-ink-600">
+        <span>{points[0]?.date}</span>
+        <span>último: {points[points.length - 1]?.success_rate.toFixed(1)}%</span>
+        <span>{points[points.length - 1]?.date}</span>
+      </div>
+    </div>
+  )
+}
+
+export default function StatsPanel({ backendReady }: Props) {
+  const [data, setData] = useState<StatsResponse | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [err, setErr] = useState<string | null>(null)
+
+  const refresh = useCallback(async () => {
+    if (!backendReady) return
+    setLoading(true)
+    setErr(null)
+    try {
+      const res = await fetchStats()
+      setData(res)
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e))
+    } finally {
+      setLoading(false)
+    }
+  }, [backendReady])
+
+  useEffect(() => { void refresh() }, [refresh])
+
+  const metrics = data?.stats?.metrics
+  const history = data?.stats?.history ?? []
+  const ranking = data?.latest_validation?.source_ranking ?? []
+  const lastVal = data?.latest_validation
+
+  return (
+    <section className="mx-7 my-7 space-y-6">
+      <header className="flex items-center justify-between">
+        <div>
+          <h1 className="text-xl font-black tracking-tight text-ink-50">Estatísticas</h1>
+          <p className="text-sm text-ink-500">
+            Métricas do pipeline {data?.stats?.today ? `· snapshot ${data.stats.today}` : ''}
+          </p>
+        </div>
+        <button onClick={() => void refresh()} className="btn-ghost text-xs" disabled={loading}>
+          {loading ? 'Atualizando…' : 'Atualizar'}
+        </button>
+      </header>
+
+      {err && (
+        <div className="rounded-xl border border-red-400/20 bg-red-400/[0.06] px-4 py-3 text-sm text-red-300">
+          Falha ao carregar estatísticas: {err}
+        </div>
+      )}
+
+      {!data?.generated && !loading && !err && (
+        <div className="rounded-xl border border-amber-400/20 bg-amber-400/[0.06] px-4 py-3 text-sm text-amber-200">
+          Nenhum snapshot gerado ainda. Rode o dashboard/validação para popular os dados.
+        </div>
+      )}
+
+      {metrics && (
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
+          <MetricCard label="Fontes" value={metrics.sources_total} tone="violet" />
+          <MetricCard label="Entradas mescladas" value={metrics.merged_entries.toLocaleString('pt-BR')} tone="ink" />
+          <MetricCard label="Normalizadas" value={metrics.normalized_entries.toLocaleString('pt-BR')} tone="ink" />
+          <MetricCard label="Validadas (vivas)" value={metrics.validated_entries.toLocaleString('pt-BR')} tone="emerald" />
+          <MetricCard label="Perfis" value={metrics.profiles_total} tone="violet" />
+          <MetricCard label="QoS excelentes" value={metrics.qos_excellent} tone="emerald" />
+          <MetricCard label="Risco alto previsto" value={metrics.predicted_high_risk} tone="amber" />
+          <MetricCard label="Canais ao vivo" value={metrics.live_channels} tone="ink" />
+        </div>
+      )}
+
+      <div className="rounded-2xl border border-white/10 bg-[#0A0A14]/88 p-5 shadow-card backdrop-blur-2xl">
+        <div className="mb-3 flex items-center justify-between">
+          <h2 className="text-[11px] font-bold uppercase tracking-wider text-ink-400">
+            Taxa de sucesso · últimos 30 dias
+          </h2>
+          {lastVal?.total_checked != null && (
+            <span className="text-[11px] text-ink-500">
+              última validação: {lastVal.valid ?? 0}/{lastVal.total_checked} vivos
+            </span>
+          )}
+        </div>
+        <SuccessTrend history={history} />
+      </div>
+
+      {ranking.length > 0 && (
+        <div className="rounded-2xl border border-white/10 bg-[#0A0A14]/88 p-5 shadow-card backdrop-blur-2xl">
+          <h2 className="mb-3 text-[11px] font-bold uppercase tracking-wider text-ink-400">
+            Ranking de fontes · validação mais recente
+          </h2>
+          <div className="max-h-80 space-y-1 overflow-y-auto pr-1">
+            {ranking.slice(0, 40).map((r, i) => {
+              const rate = r.success_rate ?? (r.total ? (r.valid / r.total) * 100 : 0)
+              return (
+                <div key={r.source + i} className="flex items-center gap-3 rounded-lg px-2 py-1.5 hover:bg-white/[0.03]">
+                  <span className="w-6 text-right text-[11px] tabular-nums text-ink-600">{i + 1}</span>
+                  <span className="flex-1 truncate text-sm text-ink-200" title={r.source}>{r.source}</span>
+                  <span className="text-[11px] tabular-nums text-ink-500">{r.valid}/{r.total}</span>
+                  <span className={`w-14 text-right text-xs font-bold tabular-nums ${
+                    rate >= 50 ? 'text-emerald-300' : rate >= 25 ? 'text-amber-300' : 'text-red-300'
+                  }`}>
+                    {rate.toFixed(0)}%
+                  </span>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      )}
+    </section>
+  )
+}

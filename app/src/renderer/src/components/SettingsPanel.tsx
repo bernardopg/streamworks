@@ -1,0 +1,197 @@
+import { useState, useEffect, useCallback } from 'react'
+import { getConfig, saveConfig } from '@/api/client'
+import type { ConfigName } from '@/api/client'
+
+interface Props {
+  backendReady: boolean
+}
+
+type Tab = 'geral' | 'fontes' | 'filtros' | 'bloqueados' | 'player'
+
+const TABS: { id: Tab; label: string; config?: ConfigName; format: 'json' | 'text' }[] = [
+  { id: 'geral', label: 'Pipeline', config: 'gui_settings', format: 'json' },
+  { id: 'fontes', label: 'Fontes', config: 'sources', format: 'text' },
+  { id: 'filtros', label: 'Filtros', config: 'filters', format: 'text' },
+  { id: 'bloqueados', label: 'Hosts bloqueados', config: 'blocked_hosts', format: 'text' },
+  { id: 'player', label: 'Player', format: 'text' },
+]
+
+const PLAYER_KEYS = {
+  volume: 'iptv_volume',
+  muted: 'iptv_muted',
+  displayName: 'iptv_display_name',
+}
+
+/** Editor genérico para um arquivo de config (json ou texto cru). */
+function ConfigEditor({ config, format, backendReady }: { config: ConfigName; format: 'json' | 'text'; backendReady: boolean }) {
+  const [text, setText] = useState('')
+  const [loaded, setLoaded] = useState(false)
+  const [dirty, setDirty] = useState(false)
+  const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null)
+  const [saving, setSaving] = useState(false)
+
+  const load = useCallback(async () => {
+    if (!backendReady) return
+    setMsg(null)
+    try {
+      const res = await getConfig(config)
+      if (res.ok) {
+        const content = format === 'json'
+          ? JSON.stringify(res.content ?? {}, null, 2)
+          : String(res.content ?? '')
+        setText(content)
+        setLoaded(true)
+        setDirty(false)
+      } else {
+        setMsg({ text: res.error ?? 'Falha ao ler config', ok: false })
+      }
+    } catch (e) {
+      setMsg({ text: e instanceof Error ? e.message : String(e), ok: false })
+    }
+  }, [config, format, backendReady])
+
+  useEffect(() => { void load() }, [load])
+
+  const save = useCallback(async () => {
+    setSaving(true)
+    setMsg(null)
+    // Valida JSON localmente antes de enviar para feedback imediato.
+    let payload: unknown = text
+    if (format === 'json') {
+      try {
+        payload = JSON.parse(text)
+      } catch (e) {
+        setMsg({ text: `JSON inválido: ${e instanceof Error ? e.message : String(e)}`, ok: false })
+        setSaving(false)
+        return
+      }
+    }
+    try {
+      const res = await saveConfig(config, payload)
+      if (res.ok) {
+        setMsg({ text: `Salvo (${res.bytes} bytes). Backup .bak criado.`, ok: true })
+        setDirty(false)
+      } else {
+        setMsg({ text: res.error ?? 'Falha ao salvar', ok: false })
+      }
+    } catch (e) {
+      setMsg({ text: e instanceof Error ? e.message : String(e), ok: false })
+    } finally {
+      setSaving(false)
+    }
+  }, [config, format, text])
+
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center justify-between">
+        <span className="text-[11px] text-ink-500">
+          config/{config}.{format === 'json' ? 'json' : 'txt'} {dirty && <span className="text-amber-300">· não salvo</span>}
+        </span>
+        <div className="flex gap-2">
+          <button onClick={() => void load()} className="btn-ghost text-xs" disabled={saving}>Recarregar</button>
+          <button
+            onClick={() => void save()}
+            disabled={saving || !dirty}
+            className={`rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
+              dirty
+                ? 'border-violet-400/30 bg-violet-400/15 text-violet-100 hover:bg-violet-400/25'
+                : 'border-white/10 bg-white/[0.03] text-ink-600 cursor-not-allowed'
+            }`}
+          >
+            {saving ? 'Salvando…' : 'Salvar'}
+          </button>
+        </div>
+      </div>
+
+      <textarea
+        value={text}
+        onChange={e => { setText(e.target.value); setDirty(true) }}
+        spellCheck={false}
+        disabled={!loaded}
+        className="h-[460px] w-full resize-none rounded-xl border border-white/10 bg-black/40 p-3 font-mono text-[12px] leading-relaxed text-ink-200 outline-none focus:border-violet-400/40"
+        placeholder={loaded ? '' : 'Carregando…'}
+      />
+
+      {msg && (
+        <div className={`rounded-lg border px-3 py-2 text-sm ${
+          msg.ok ? 'border-emerald-400/20 bg-emerald-400/[0.06] text-emerald-200' : 'border-red-400/20 bg-red-400/[0.06] text-red-300'
+        }`}>
+          {msg.text}
+        </div>
+      )}
+
+      {format === 'text' && config === 'sources' && (
+        <p className="text-[11px] text-ink-600">
+          Formato por linha: <span className="font-mono text-ink-400">nome|url|grupo|notas</span>. Linhas com # são comentários.
+        </p>
+      )}
+    </div>
+  )
+}
+
+function PlayerSettings() {
+  const [volume, setVolume] = useState(() => Number(localStorage.getItem(PLAYER_KEYS.volume) ?? '1'))
+  const [muted, setMuted] = useState(() => localStorage.getItem(PLAYER_KEYS.muted) === '1')
+  const [name, setName] = useState(() => localStorage.getItem(PLAYER_KEYS.displayName) ?? '')
+
+  useEffect(() => { localStorage.setItem(PLAYER_KEYS.volume, String(volume)) }, [volume])
+  useEffect(() => { localStorage.setItem(PLAYER_KEYS.muted, muted ? '1' : '0') }, [muted])
+  useEffect(() => { localStorage.setItem(PLAYER_KEYS.displayName, name) }, [name])
+
+  return (
+    <div className="max-w-md space-y-5">
+      <div>
+        <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-ink-500">
+          Volume padrão · {Math.round(volume * 100)}%
+        </label>
+        <input type="range" min={0} max={1} step={0.05} value={volume}
+          onChange={e => setVolume(Number(e.target.value))} className="w-full accent-violet-500" />
+      </div>
+      <label className="flex items-center gap-2.5 text-sm text-ink-200">
+        <input type="checkbox" checked={muted} onChange={e => setMuted(e.target.checked)} className="accent-violet-500" />
+        Iniciar mudo
+      </label>
+      <div>
+        <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-ink-500">Nome de exibição</label>
+        <input value={name} onChange={e => setName(e.target.value)} placeholder="Você"
+          className="w-full rounded-lg border border-white/10 bg-black/40 px-3 py-2 text-sm text-ink-200 outline-none focus:border-violet-400/40" />
+      </div>
+      <p className="text-[11px] text-ink-600">Preferências do player ficam no navegador (localStorage), aplicadas na próxima reprodução.</p>
+    </div>
+  )
+}
+
+export default function SettingsPanel({ backendReady }: Props) {
+  const [tab, setTab] = useState<Tab>('geral')
+  const current = TABS.find(t => t.id === tab)!
+
+  return (
+    <section className="mx-7 my-7 space-y-5">
+      <header>
+        <h1 className="text-xl font-black tracking-tight text-ink-50">Configurações</h1>
+        <p className="text-sm text-ink-500">Edite a config do pipeline, fontes e filtros. Alterações gravam direto nos arquivos (com backup).</p>
+      </header>
+
+      <div className="rounded-2xl border border-white/10 bg-[#0A0A14]/88 shadow-card backdrop-blur-2xl">
+        <div className="flex flex-wrap items-center gap-0.5 border-b border-white/8 px-3 pt-2">
+          {TABS.map(t => (
+            <button
+              key={t.id}
+              onClick={() => setTab(t.id)}
+              className={`rounded-t-lg px-3 py-2 text-[11px] font-bold uppercase tracking-wider transition ${
+                tab === t.id ? 'border-b-2 border-violet-400 text-violet-100' : 'text-ink-500 hover:text-ink-300'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+        <div className="p-4">
+          {tab === 'player'
+            ? <PlayerSettings />
+            : current.config && <ConfigEditor config={current.config} format={current.format} backendReady={backendReady} />}
+        </div>
+      </div>
+    </section>
+  )
+}

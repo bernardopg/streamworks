@@ -1,0 +1,84 @@
+import { act, renderHook, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { usePlaylistRefresh } from './usePlaylistRefresh'
+import {
+  cancelJob,
+  fetchPlaylistStatus,
+  fetchValidateStatus,
+  startValidate,
+} from '@/api/client'
+
+vi.mock('@/api/client', () => ({
+  cancelJob: vi.fn(),
+  fetchPlaylistStatus: vi.fn(),
+  fetchValidateStatus: vi.fn(),
+  startValidate: vi.fn(),
+}))
+
+const playlistStatus = {
+  ok: true,
+  functional_exists: true,
+  normalized_exists: true,
+  mtime: 123,
+  age_seconds: 5,
+}
+
+async function flushAsyncWork() {
+  await act(async () => {
+    await Promise.resolve()
+    await Promise.resolve()
+  })
+}
+
+describe('usePlaylistRefresh', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.mocked(fetchPlaylistStatus).mockResolvedValue(playlistStatus)
+    vi.mocked(startValidate).mockResolvedValue({ ok: true })
+    vi.mocked(fetchValidateStatus).mockResolvedValue({ ok: true, running: false, log: ['done'], exitcode: 0 })
+    vi.mocked(cancelJob).mockResolvedValue({ ok: true })
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.resetAllMocks()
+  })
+
+  it('busca status inicial e conclui o polling da validação', async () => {
+    const onComplete = vi.fn()
+    const { result } = renderHook(() => usePlaylistRefresh(onComplete))
+
+    await flushAsyncWork()
+    expect(result.current.status).toEqual(playlistStatus)
+
+    await act(async () => {
+      await result.current.startRefresh('deep')
+    })
+    expect(startValidate).toHaveBeenCalledWith('deep')
+    expect(result.current.isRefreshing).toBe(true)
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1500)
+    })
+
+    expect(result.current.isRefreshing).toBe(false)
+    expect(result.current.validateStatus?.running).toBe(false)
+    expect(onComplete).toHaveBeenCalledTimes(1)
+  })
+
+  it('não inicia outro job enquanto uma validação já está rodando', async () => {
+    const { result } = renderHook(() => usePlaylistRefresh())
+    await flushAsyncWork()
+
+    await act(async () => {
+      await result.current.startRefresh()
+    })
+    expect(result.current.isRefreshing).toBe(true)
+
+    await act(async () => {
+      await result.current.startRefresh()
+    })
+
+    expect(startValidate).toHaveBeenCalledTimes(1)
+  })
+})

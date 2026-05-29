@@ -4,13 +4,17 @@ import type { BackendStateResponse, Category, Channel, PlayerState } from '@/typ
 import { AppContext } from '@/context/AppContext'
 import { useFavorites } from '@/hooks/useFavorites'
 import { useHistory } from '@/hooks/useHistory'
-import Sidebar from '@/components/Sidebar'
+import Sidebar, { SYSTEM_SLUGS } from '@/components/Sidebar'
 import Hero from '@/components/Hero'
 import CategoryRow from '@/components/CategoryRow'
 import VideoPlayer from '@/components/VideoPlayer'
 import SearchOverlay from '@/components/SearchOverlay'
 import TitleBar from '@/components/TitleBar'
 import StatusOverview from '@/components/StatusOverview'
+import StatsPanel from '@/components/StatsPanel'
+import DebugPanel from '@/components/DebugPanel'
+import SettingsPanel from '@/components/SettingsPanel'
+import ProfilePanel from '@/components/ProfilePanel'
 
 interface CategoryData {
   category: Category
@@ -232,6 +236,13 @@ export default function App() {
           <main className="flex-1 overflow-y-auto overflow-x-hidden scroll-smooth bg-black/[0.10]" aria-label="Biblioteca IPTV">
             {!backendReady ? (
               <LoadingState />
+            ) : SYSTEM_SLUGS.includes(activeCategory) ? (
+              <>
+                {activeCategory === '__stats__' && <StatsPanel backendReady={backendReady} />}
+                {activeCategory === '__debug__' && <DebugPanel />}
+                {activeCategory === '__settings__' && <SettingsPanel backendReady={backendReady} />}
+                {activeCategory === '__profile__' && <ProfilePanel />}
+              </>
             ) : (
               <>
                 {heroChannel && activeCategory !== '__favorites__' && activeCategory !== '__history__' && (

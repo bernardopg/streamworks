@@ -88,6 +88,13 @@ export interface PlayerState {
   mode: "inline" | "mpv";
 }
 
+export interface LogEntry {
+  ts: number;
+  level: "info" | "warn" | "error";
+  source: "server" | "main" | "renderer";
+  text: string;
+}
+
 declare global {
   interface Window {
     electron?: {
@@ -98,6 +105,9 @@ declare global {
       mpvCheck: () => Promise<{ available: boolean }>;
       shellOpen: (url: string) => Promise<{ ok: boolean; error?: string }>;
       streamProbe: (url: string) => Promise<StreamProbeResult>;
+      getServerLogs: () => Promise<LogEntry[]>;
+      clearServerLogs: () => Promise<{ ok: boolean }>;
+      onServerLog: (cb: (entry: LogEntry) => void) => () => void;
       controlToken: string;
       platform: string;
     };
