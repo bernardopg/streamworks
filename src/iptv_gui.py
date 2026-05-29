@@ -803,11 +803,25 @@ class IptvGUI(_WorkerMixin):
         self._refresh_status()
         # polite greeting
         self._log("IPTV Control Room pronto.", tag="ok")
-        if not (OPS.exists() and PIPELINE.exists() and SERVER.exists()):
+        missing = [str(p) for p in (OPS, PIPELINE, SERVER) if not p.exists()]
+        if missing:
             self._log(
-                "Aviso: ops/pipeline/servidor nao encontrados — verifique src/",
-                tag="warn",
+                f"ERRO: arquivos ausentes em src/ — ações do pipeline desabilitadas: {', '.join(missing)}",
+                tag="bad",
             )
+            for card in getattr(self, "_pipeline_cards", []):
+                try:
+                    card.configure(cursor="arrow")
+                    for w in card.winfo_children():
+                        try:
+                            w.configure(state="disabled")
+                        except tk.TclError:
+                            pass
+                    card.unbind("<Button-1>")
+                    card.unbind("<Return>")
+                    card.unbind("<space>")
+                except tk.TclError:
+                    pass
 
         root.protocol("WM_DELETE_WINDOW", self._on_close)
 
@@ -1081,16 +1095,19 @@ class IptvGUI(_WorkerMixin):
                 "ghost",
             ),
             (
-                "Regerar dashboard",
+                "Regenerar dashboard",
                 "Atualiza data/dashboard/index.html e latest.json",
                 self._on_dashboard,
                 "ghost",
             ),
         ]
+        self._pipeline_cards: list[tk.Frame] = []
         for i, (label, hint, cb, kind) in enumerate(action_defs, start=2):
-            self._action_card(
+            card = self._action_card(
                 sidebar, label, hint, cb, primary=(kind == "accent")
-            ).grid(row=i, column=0, sticky="ew", pady=4)
+            )
+            card.grid(row=i, column=0, sticky="ew", pady=4)
+            self._pipeline_cards.append(card)
 
         sep = tk.Frame(sidebar, bg=COLORS["line"], height=1)
         sep.grid(row=12, column=0, sticky="ew", pady=(14, 10))
@@ -2553,7 +2570,10 @@ class IptvGUI(_WorkerMixin):
         if not selection:
             return
         index = selection[0]
-        item = getattr(self, "_dashboard_snapshots_cache", [])[index]
+        cache = getattr(self, "_dashboard_snapshots_cache", [])
+        if index >= len(cache):
+            return
+        item = cache[index]
         self._set_snapshot_detail(json.dumps(item, ensure_ascii=False, indent=2))
 
     def _capture_dashboard_snapshot(self) -> None:
@@ -3478,7 +3498,7 @@ class IptvGUI(_WorkerMixin):
             try:
                 os.killpg(os.getpgid(self._server_proc.pid), signal.SIGTERM)
                 self._log("Servidor encerrado.", tag="warn")
-            except ProcessLookupError:
+            except (ProcessLookupError, OSError):
                 pass
             self._server_proc = None
             self._refresh_status()
@@ -3528,7 +3548,7 @@ class IptvGUI(_WorkerMixin):
             else:
                 messagebox.showwarning(
                     "Sem dashboard",
-                    "Rode 'Regerar dashboard' ou 'Atualizar listas' primeiro.",
+                    "Rode 'Regenerar dashboard' ou 'Atualizar listas' primeiro.",
                 )
 
     def _on_play_url(self) -> None:
@@ -3611,7 +3631,7 @@ class IptvGUI(_WorkerMixin):
         if self._server_proc and self._server_proc.poll() is None:
             try:
                 os.killpg(os.getpgid(self._server_proc.pid), signal.SIGTERM)
-            except ProcessLookupError:
+            except (ProcessLookupError, OSError):
                 pass
         self.root.destroy()
 

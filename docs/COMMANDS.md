@@ -250,6 +250,64 @@ Copia as saídas atuais para `playlists/archive/<data>/`.
 
 ---
 
+### `discover`
+
+Crawla os seeds configurados em `config/discovery_seeds.txt` e descobre novas URLs M3U.
+
+```bash
+./iptv discover [--max-links N] [--workers N]
+```
+
+| Flag           | Padrão | Descrição                               |
+| -------------- | ------ | --------------------------------------- |
+| `--max-links`  | `500`  | Máximo de links a extrair por seed      |
+| `--workers`    | `8`    | Threads de crawl paralelo               |
+
+Saída em `data/discovered/<data>/discovered_sources.txt`. O cache de páginas dura `IPTV_DISCOVER_CACHE_TTL` segundos (padrão 86400).
+
+---
+
+### `search`
+
+Busca entradas por texto em qualquer campo (título, URL, fonte, grupo).
+
+```bash
+./iptv search <query> [--input <path>] [--limit N]
+```
+
+| Flag        | Padrão           | Descrição                                     |
+| ----------- | ---------------- | --------------------------------------------- |
+| `--input`   | `normalized.m3u` | Playlist de entrada (padrão: current/normalized.m3u) |
+| `--limit`   | `50`             | Máximo de resultados retornados               |
+
+```bash
+./iptv search globo --limit 20
+./iptv search "tv cultura" --input playlists/current/functional.m3u
+```
+
+Saída em JSON com campos `source_group`, `source`, `title`, `url`, `display`.
+
+---
+
+### `parse`
+
+Imprime as entradas da playlist em TSV (`group`, `source`, `title`, `url`) para uso com `fzf` ou outros filtros.
+
+```bash
+./iptv parse [--input <path>]
+```
+
+| Flag      | Padrão           | Descrição            |
+| --------- | ---------------- | -------------------- |
+| `--input` | `normalized.m3u` | Playlist de entrada  |
+
+```bash
+# Selecionar canal interativamente com fzf e abrir no mpv
+./iptv parse | fzf | awk '{print $4}' | xargs -I{} ./iptv play {}
+```
+
+---
+
 ### `compress-old`
 
 Comprime diretórios antigos de `data/reports/` e `playlists/archive/` em `tar.gz`.
@@ -274,17 +332,37 @@ Use `--dry-run` antes de uma compressão real:
 
 ## Cache de validação
 
+O cache fica em `data/validation_cache.db` (SQLite, WAL, thread-safe). TTL configurável via `IPTV_CACHE_TTL` (padrão: `604800` s = 7 dias).
+
+TTLs separados por resultado:
+
+- `IPTV_CACHE_TTL_VALID` — TTL para sucessos (padrão: 7 dias)
+- `IPTV_CACHE_TTL_INVALID` — TTL para falhas (padrão: 1 dia)
+
+### `cache-stats`
+
+Mostra estatísticas do cache SQLite: total de entradas, válidas e inválidas.
+
 ```bash
-./iptv cache-stats    # {"total": 4821, "valid": 3100, "invalid": 1721}
-./iptv cache-purge    # remove entradas expiradas do cache SQLite
+./iptv cache-stats
+# {"total": 305829, "valid": 49228, "invalid": 256601}
 ```
 
-O cache fica em `data/validation_cache.db`. TTL configurável via `IPTV_CACHE_TTL` (padrão: `604800` segundos = 7 dias).
+### `cache-purge`
 
-Opcionalmente, use TTL separado por resultado:
+Remove entradas expiradas do cache (com base no TTL configurado).
 
-- `IPTV_CACHE_TTL_VALID` (sucessos)
-- `IPTV_CACHE_TTL_INVALID` (falhas)
+```bash
+./iptv cache-purge
+# {"removed": 1234}
+```
+
+Para ignorar o cache completamente em uma validação:
+
+```bash
+./iptv validate --no-cache
+./iptv full-validation --no-cache
+```
 
 ---
 
@@ -351,13 +429,43 @@ Só um job de pipeline roda por vez; se houver operação em curso, o endpoint r
 
 ## Snapshots do dashboard
 
+### `dashboard-snapshot`
+
+Captura um snapshot imutável do estado atual do dashboard (HTML, JS, CSS, latest.json).
+
 ```bash
-./iptv dashboard-snapshot [--label "texto"]   # captura snapshot atual
-./iptv dashboard-snapshots                     # lista snapshots gravados
-./iptv dashboard-compare [--left SLUG] [--right SLUG]  # comparador visual
+./iptv dashboard-snapshot [--label "texto"]
 ```
 
-Snapshots ficam em `data/dashboard/snapshots/`. Comparadores em `data/dashboard/comparisons/`.
+| Flag      | Padrão | Descrição                              |
+| --------- | ------ | -------------------------------------- |
+| `--label` | `""`   | Rótulo legível para identificar o snap |
+
+Snapshots ficam em `data/dashboard/snapshots/<timestamp>[-label>/`.
+
+### `dashboard-snapshots`
+
+Lista todos os snapshots capturados com metadados (timestamp, label, métricas).
+
+```bash
+./iptv dashboard-snapshots
+```
+
+### `dashboard-compare`
+
+Gera um HTML comparador side-by-side entre dois snapshots com diff de `latest.json`.
+
+```bash
+./iptv dashboard-compare [--left SLUG] [--right SLUG] [--open]
+```
+
+| Flag      | Padrão           | Descrição                                 |
+| --------- | ---------------- | ----------------------------------------- |
+| `--left`  | penúltimo snap   | Slug do snapshot da esquerda (anterior)   |
+| `--right` | último snap      | Slug do snapshot da direita (atual)       |
+| `--open`  | `false`          | Abre o comparador no navegador            |
+
+Saída em `data/dashboard/comparisons/compare-<left>-vs-<right>.html`.
 
 ---
 
@@ -379,24 +487,66 @@ Abre uma URL diretamente em um player externo.
 
 ## Integração com Kodi
 
-| Comando                            | Descrição                                         |
-| ---------------------------------- | ------------------------------------------------- |
-| `./iptv kodi-status`               | Diagnóstico do Kodi e add-ons                     |
-| `./iptv kodi-addon`                | Regravar config M3U/EPG do pvr.iptvsimple         |
-| `./iptv kodi-install-addon`        | Instalar pvr.iptvsimple compilado no perfil local |
-| `./iptv kodi-install-inputstreams` | Instalar inputstream.\* compilados                |
-| `./iptv kodi-setup`                | Configurar e abrir o Kodi                         |
+### `kodi-status`
 
-Opções de playlist:
+Diagnóstico completo: binário do Kodi, pvr.iptvsimple, inputstreams, settings.xml e playlist padrão.
 
 ```bash
-# modo local, arquivo no filesystem da máquina
+./iptv kodi-status
+```
+
+### `kodi-addon`
+
+Regravar a configuração M3U/EPG do pvr.iptvsimple sem reinstalar o add-on.
+
+```bash
+./iptv kodi-addon [--list PATH] [--url URL] [--remote] [--epg URL] [--control-room-url URL]
+```
+
+| Flag                 | Padrão                          | Descrição                                             |
+| -------------------- | ------------------------------- | ----------------------------------------------------- |
+| `--list`             | `playlists/current/functional.m3u` | Caminho local da playlist                          |
+| `--url`              | `""`                            | URL remota `http/https/smb/nfs/upnp` (sobrescreve `--list`) |
+| `--remote`           | `false`                         | Aponta Kodi para playlist via Control Room HTTP       |
+| `--epg`              | `""`                            | URL do guia EPG                                       |
+| `--control-room-url` | `http://127.0.0.1:8472/`       | URL do Control Room (só com `--remote`)               |
+
+### `kodi-install-addon`
+
+Instala `pvr.iptvsimple` compilado no perfil local do Kodi (`~/.kodi/addons/pvr.iptvsimple`). Faz backup automático da versão anterior.
+
+```bash
+./iptv kodi-install-addon [--source DIR] [--list PATH] [--url URL] [--remote] [--epg URL]
+```
+
+| Flag       | Padrão                                                         | Descrição                         |
+| ---------- | -------------------------------------------------------------- | --------------------------------- |
+| `--source` | `/home/bitter/git-clones/xbmc/addons-omega/pvr.iptvsimple`    | Dir compilado com `addon.xml`     |
+
+### `kodi-install-inputstreams`
+
+Instala `inputstream.ffmpegdirect`, `inputstream.adaptive` e `inputstream.rtmp` compilados.
+
+```bash
+./iptv kodi-install-inputstreams [--source-root DIR]
+```
+
+### `kodi-setup`
+
+Configura o pvr.iptvsimple e tenta abrir o Kodi.
+
+```bash
+./iptv kodi-setup [--list PATH] [--url URL] [--remote] [--epg URL] [--control-room-url URL]
+```
+
+```bash
+# modo local
 ./iptv kodi-addon --list playlists/current/functional.m3u
 
-# modo remoto explícito para NAS/servidor HTTP/SMB/NFS/UPnP
+# modo remoto NAS
 ./iptv kodi-addon --url smb://nas.local/media/iptv/functional.m3u
 
-# modo remoto via Control Room HTTP; útil para Kodi em outra máquina da rede
+# modo remoto via Control Room (Kodi em outra máquina da rede)
 ./iptv kodi-setup --remote --control-room-url http://192.168.1.10:8472/
 ```
 

@@ -60,6 +60,7 @@ if str(SRC) not in sys.path:
 from iptv_pipeline import (  # noqa: E402
     RAW_DIR,
     REPORTS_DIR,
+    CURRENT_DIR,
     ValidationCache,
     archive_outputs,
     build_profiles,
@@ -67,6 +68,9 @@ from iptv_pipeline import (  # noqa: E402
     compare_validations,
     compress_old_data,
     daily_refresh,
+    discover_sources,
+    parse_cli_playlist,
+    search_entries,
     VALIDATION_PRESETS,
     feedback,
     fetch_sources,
@@ -1004,6 +1008,8 @@ def run_full_validation(
     timeout: int,
     input_file: Path,
     progress_every: int,
+    limit: int = 0,
+    use_cache: bool = True,
     preset: str | None = None,
     lock_dir: Path | None = None,
     pre_normalize: bool = True,
@@ -1096,6 +1102,8 @@ def run_full_validation(
             print(f"input={input_file}")
             print(f"workers={workers}")
             print(f"timeout={timeout}")
+            print(f"limit={limit}")
+            print(f"use_cache={use_cache}")
             print(f"progress_every={progress_every}")
             print(f"pre_normalize={'on' if pre_normalize else 'off'}")
             print()
@@ -1127,7 +1135,8 @@ def run_full_validation(
             run_stage(
                 "validate",
                 lambda: validate_playlist(
-                    input_file, timeout, workers, 0, progress_every
+                    input_file, timeout, workers, limit, progress_every,
+                    use_cache=use_cache,
                 ),
             )
             run_stage("profiles", build_profiles)
@@ -1171,6 +1180,8 @@ def run_full_validation(
         "input": str(input_file),
         "workers": workers,
         "timeout": timeout,
+        "limit": limit,
+        "use_cache": use_cache,
         "progress_every": progress_every,
         "pre_normalize": pre_normalize,
     }
@@ -1247,6 +1258,13 @@ def _cmd_report_html(args: argparse.Namespace) -> dict[str, str]:
 
         webbrowser.open(out.as_uri())
     return {"report_html": str(out), "date": date}
+
+
+def _cmd_dashboard_compare(args: argparse.Namespace) -> dict[str, Any]:
+    result = compare_dashboard_snapshots(args.left or None, args.right or None)
+    if getattr(args, "open", False):
+        open_url(Path(result["compare_path"]).as_uri())
+    return result
 
 
 _HAS_RICH_ARGPARSE = _HelpFormatter is not argparse.HelpFormatter
@@ -1528,6 +1546,10 @@ def build_parser() -> argparse.ArgumentParser:
         "--input", default=str(ROOT / "playlists" / "current" / "normalized.m3u")
     )
     p.add_argument("--progress-every", type=int, default=50)
+    p.add_argument("--limit", type=int, default=0, help="validar só N streams (0 = todos)")
+    p.add_argument(
+        "--no-cache", action="store_true", help="ignora e descarta o cache de validacao"
+    )
     p.add_argument(
         "--lock-dir",
         default="",
@@ -1559,6 +1581,8 @@ def build_parser() -> argparse.ArgumentParser:
             timeout=args.timeout,
             input_file=Path(args.input).expanduser(),
             progress_every=args.progress_every,
+            limit=args.limit,
+            use_cache=not args.no_cache,
             preset=args.preset or None,
             lock_dir=Path(args.lock_dir).expanduser() if args.lock_dir else None,
             pre_normalize=args.pre_normalize,
@@ -1623,11 +1647,37 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--left", default="")
     p.add_argument("--right", default="")
+    p.add_argument("--open", action="store_true", help="abre o comparador no browser após gerar")
     p.set_defaults(
-        func=lambda args: compare_dashboard_snapshots(
-            args.left or None, args.right or None
+        func=lambda args: _cmd_dashboard_compare(args)
+    )
+
+    p = sub.add_parser("discover", help="descobre novas fontes M3U a partir dos seeds")
+    p.add_argument("--max-links", type=int, default=500)
+    p.add_argument("--workers", type=int, default=8)
+    p.set_defaults(
+        func=lambda args: discover_sources(args.max_links, args.workers)
+    )
+
+    p = sub.add_parser("search", help="busca entradas nas playlists atuais")
+    p.add_argument("query")
+    p.add_argument("--input", default="", help="playlist de entrada (padrão: normalized.m3u)")
+    p.add_argument("--limit", type=int, default=50)
+    p.set_defaults(
+        func=lambda args: search_entries(
+            args.query,
+            Path(args.input).expanduser() if args.input else None,
+            args.limit,
         )
     )
+
+    p = sub.add_parser("parse", help="imprime TSV da playlist para uso com fzf")
+    p.add_argument(
+        "--input",
+        default=str(CURRENT_DIR / "normalized.m3u"),
+        help="playlist de entrada",
+    )
+    p.set_defaults(func=lambda args: parse_cli_playlist(Path(args.input).expanduser()))
 
     return parser
 

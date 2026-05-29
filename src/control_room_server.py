@@ -707,7 +707,9 @@ def resolve_static(path: str) -> Path | None:
                 continue
             mapped = relative
         candidate = (base / mapped).resolve()
-        if base not in candidate.parents and candidate != base:
+        try:
+            candidate.relative_to(base)
+        except ValueError:
             continue
         if candidate.is_file():
             return candidate
@@ -1039,9 +1041,10 @@ def hls_proxy_response(
         )
         return
     except (TimeoutError, URLError, OSError) as exc:
+        print(f"[warn] hls_proxy: upstream error: {exc}", file=sys.stderr)
         json_response(
             handler,
-            {"ok": False, "error": f"upstream indisponivel: {exc}"},
+            {"ok": False, "error": "upstream indisponivel"},
             status=HTTPStatus.BAD_GATEWAY,
         )
         return
@@ -1385,7 +1388,11 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
             try:
                 if parsed.path == "/api/play":
                     url = str(payload.get("url", "")).strip()
-                    title = str(payload.get("title", "Canal")).strip() or "Canal"
+                    title = (
+                        str(payload.get("title", "Canal"))
+                        .replace("\n", " ").replace("\r", " ").replace("\0", "")
+                        .strip() or "Canal"
+                    )
                     if not url:
                         json_response(
                             self, {"ok": False, "error": "url obrigatoria"}, status=400

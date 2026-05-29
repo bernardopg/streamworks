@@ -333,6 +333,27 @@ export IPTV_BEARER_SERVIDOR_TV="eyJhbGciOiJIUzI1..."
 | `IPTV_NO_NOTIFY` | —      | `1` desativa notificações desktop via `notify-send`           |
 | `JOURNAL_STREAM` | —      | Quando definido pelo systemd, logs recebem prioridade journal |
 
+### Alertas de queda de qualidade
+
+| Variável                | Padrão | Descrição                                                                                         |
+| ----------------------- | ------ | ------------------------------------------------------------------------------------------------- |
+| `IPTV_ALERT_DROP_PCT`   | `30`   | Queda em pontos percentuais na taxa de sucesso que dispara alerta de falha em massa               |
+| `IPTV_ALERT_MIN_ENTRIES`| `50`   | Volume mínimo de streams testados para que o alerta seja avaliado (evita falsos positivos em runs pequenos) |
+
+O alerta é emitido via `feedback(level="error")` ao final de `validate_playlist()`, comparando com a média dos últimos 7 dias de `data/reports/`.
+
+### Descoberta de fontes
+
+| Variável                   | Padrão  | Descrição                                                                              |
+| -------------------------- | ------- | -------------------------------------------------------------------------------------- |
+| `IPTV_DISCOVER_WORKERS`    | `8`     | Threads paralelas para crawl de seeds durante `./iptv discover`                        |
+| `IPTV_DISCOVER_CACHE_TTL`  | `86400` | TTL em segundos do cache de páginas crawladas (1 dia). `0` desativa o cache de crawl   |
+
+```bash
+# Crawl mais agressivo sem cache
+IPTV_DISCOVER_WORKERS=16 IPTV_DISCOVER_CACHE_TTL=0 ./iptv discover --max-links 1000
+```
+
 ---
 
 ## Exemplos práticos de configuração

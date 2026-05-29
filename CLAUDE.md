@@ -35,12 +35,17 @@ cd /home/bitter/iptv
 ./iptv update               # fetch → merge → normalize → profiles → dashboard
 ./iptv validate             # testa streams, gera functional.m3u
 ./iptv validate --preset fast       # 64 workers, 5s timeout
+./iptv validate --preset turbo      # 96 workers, 4s timeout
+./iptv validate --preset max        # 128 workers, 4s timeout
 ./iptv validate --preset moderate   # 32 workers, 15s timeout (padrão equilibrado)
 ./iptv validate --preset thorough   # 16 workers, 30s timeout
 ./iptv validate --preset overnight  # 8 workers, 60s timeout (sem pressa)
 ./iptv full-validation      # validate completo com lock de PID e log dedicado (16w/15s)
 ./iptv full-validation --preset fast       # full-validation com preset rápido (64w/5s)
+./iptv full-validation --preset turbo      # full-validation turbo (96w/4s)
+./iptv full-validation --preset max        # full-validation máximo (128w/4s)
 ./iptv full-validation --preset moderate   # full-validation moderado (32w/15s)
+./iptv full-validation --no-cache          # ignora cache na validação
 ./iptv daily                # ciclo completo (discover → ... → archive)
 ./iptv dashboard --open     # regenera dashboard e abre no browser
 
@@ -49,6 +54,10 @@ cd /home/bitter/iptv
 ./iptv cache-stats          # estatísticas do cache SQLite
 ./iptv cache-purge          # remove entradas expiradas
 ./iptv validate --no-cache  # ignora e descarta o cache
+
+./iptv discover             # crawla seeds e descobre novas fontes M3U
+./iptv search "globo"       # busca entradas nas playlists atuais
+./iptv parse                # imprime TSV da playlist (uso com fzf)
 
 ./iptv-gui                  # abre GUI desktop
 ```
@@ -311,7 +320,7 @@ archive_outputs()
 | `read_json_file(path, default)` | Lê JSON com fallback seguro                                   |
 | `read_lines(path)`              | Lê arquivo com detecção automática de encoding                |
 | `slugify(text)`                 | Sanitiza para `[a-zA-Z0-9-]` (path-safe)                      |
-| `VALIDATION_PRESETS`            | Dict com presets fast/moderate/thorough/overnight             |
+| `VALIDATION_PRESETS`            | Dict com presets fast/turbo/max/moderate/thorough/overnight   |
 
 ### `src/iptv_ops.py`
 
@@ -408,8 +417,8 @@ cat data/reports/2026-04-26/compare_2026-04-25_vs_2026-04-26.json | python3 -m j
 ### Agendar automação
 
 ```bash
-# Via CLI
-python3 src/iptv_ops.py automation-install daily "0 2 * * *"
+# Via cron
+./iptv install-cron --schedule "0 2 * * *" --command daily
 
 # Via systemd
 ./iptv install-systemd-user --calendar '*-*-* 02:00:00' --command daily
@@ -430,12 +439,14 @@ python3 src/iptv_ops.py automation-install daily "0 2 * * *"
 
 ### Presets de validação
 
-| Preset      | Workers | Timeout | Uso recomendado           |
-| ----------- | ------- | ------- | ------------------------- |
-| `fast`      | 64      | 5s      | Triagem rápida, banda boa |
-| `moderate`  | 32      | 15s     | Uso cotidiano             |
-| `thorough`  | 16      | 30s     | Validação cuidadosa       |
-| `overnight` | 8       | 60s     | Run noturno sem pressa    |
+| Preset      | Workers | Timeout | Uso recomendado                             |
+| ----------- | ------- | ------- | ------------------------------------------- |
+| `fast`      | 64      | 5s      | Triagem rápida, banda boa                   |
+| `turbo`     | 96      | 4s      | Melhor custo/benefício para listas grandes  |
+| `max`       | 128     | 4s      | Máxima velocidade, hardware/rede robustos   |
+| `moderate`  | 32      | 15s     | Uso cotidiano                               |
+| `thorough`  | 16      | 30s     | Validação cuidadosa                         |
+| `overnight` | 8       | 60s     | Run noturno sem pressa                      |
 
 ---
 

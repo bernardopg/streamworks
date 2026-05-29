@@ -627,7 +627,7 @@ def load_all_fetch_specs() -> list[SourceSpec]:
     result: list[SourceSpec] = []
     allowlist = load_allowlist()
     for spec in specs:
-        host = urlparse(spec.url).netloc
+        host = urlparse(spec.url).hostname or ""
         if host and not host_allowed(host, allowlist):
             continue
         if spec.url in seen:
@@ -984,7 +984,7 @@ def iter_playlist_file(
     if fmt == "pls":
         yield from parse_pls(path, src)
         return
-    yield from _iter_m3u_file(path, source)
+    yield from _iter_m3u_file(path, src)
 
 
 def _make_entry(
@@ -1049,7 +1049,7 @@ def parse_pls(path: Path, source: SourceSpec) -> list[Entry]:
         # Fallback: achar chaves File<N> manualmente
         keys = [k for k in cfg.options("playlist") if k.startswith("file")]
         count = len(keys)
-    for i in range(1, max(count, 1000) + 1):
+    for i in range(1, min(count, 1000) + 1):
         url = cfg.get("playlist", f"file{i}", fallback="").strip()
         if not url:
             break
@@ -1138,7 +1138,7 @@ def entry_host(entry: Entry) -> str:
     try:
         from urllib.parse import urlparse
 
-        return urlparse(entry.url).hostname or ""
+        return (urlparse(entry.url).hostname or "").lower()
     except Exception:
         return ""
 

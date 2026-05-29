@@ -52,6 +52,9 @@ def project_env(tmp_path, monkeypatch):
     validated_dir = data_dir / "validated"
     reports_dir = data_dir / "reports"
     dashboard_dir = data_dir / "dashboard"
+    discovery_dir = data_dir / "discovered"
+    archive_dir = playlist_dir / "archive"
+    profile_current_dir = current_dir / "profiles"
 
     for d in (
         raw_dir,
@@ -60,6 +63,9 @@ def project_env(tmp_path, monkeypatch):
         validated_dir,
         reports_dir,
         dashboard_dir,
+        discovery_dir,
+        archive_dir,
+        profile_current_dir,
     ):
         d.mkdir(parents=True)
 
@@ -75,6 +81,9 @@ def project_env(tmp_path, monkeypatch):
     monkeypatch.setattr(pip, "REPORTS_DIR", reports_dir)
     monkeypatch.setattr(pip, "DASHBOARD_DIR", dashboard_dir)
     monkeypatch.setattr(pip, "CURRENT_DIR", current_dir)
+    monkeypatch.setattr(pip, "DISCOVERY_DIR", discovery_dir)
+    monkeypatch.setattr(pip, "ARCHIVE_DIR", archive_dir)
+    monkeypatch.setattr(pip, "PROFILE_CURRENT_DIR", profile_current_dir)
     monkeypatch.setattr(pip, "VALIDATION_CACHE_PATH", cache_path)
 
     return {
@@ -87,5 +96,8 @@ def project_env(tmp_path, monkeypatch):
         "validated": validated_dir,
         "reports": reports_dir,
         "current": current_dir,
+        "archive": archive_dir,
+        "profile_current": profile_current_dir,
+        "discovery": discovery_dir,
         "cache": cache_path,
     }
