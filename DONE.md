@@ -465,5 +465,13 @@ Histórico de itens concluídos, organizados por prioridade original.
 
 ---
 
-*Última atualização: 2026-05-28 — 89 itens concluídos.*
+#### ~~[P4-FEAT-021] Sincronização de playlists em múltiplas máquinas (cloud sync)~~ ✅ IMPLEMENTADO (2026-05-28)
+
+- **Descrição:** Export/import seguro de estado portátil para replicar config, playlists atuais, perfis e dashboard entre máquinas.
+- **Fix:** `cloud-sync-export` gera ZIP com `sync-manifest.json` e SHA-256 por arquivo; `cloud-sync-import` restaura apenas caminhos permitidos (`config/`, `playlists/current/`, `data/dashboard/`) e bloqueia Zip Slip; `cloud-sync-push` envia bundle para remoto rclone com `--dry-run`.
+- **Testes:** `tests/test_cloud_sync.py` cobre manifesto, arquivos centrais, rejeição de path traversal e comando rclone.
+
+---
+
+*Última atualização: 2026-05-28 — 90 itens concluídos.*
 

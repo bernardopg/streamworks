@@ -24,10 +24,11 @@ Roadmap de longo prazo, backlog exploratório e dependências de tarefas.
 - **Descrição:** Detectar e rastrear streams ao vivo (ex: transmissões de futebol), gerar guia de programação dinâmico.
 - **Dificuldade:** Muito Difícil
 
-#### [P4-FEAT-021] Sincronização de playlists em múltiplas máquinas (cloud sync)
+#### ~~[P4-FEAT-021] Sincronização de playlists em múltiplas máquinas (cloud sync)~~ ✅ IMPLEMENTADO (2026-05-28)
 
-- **Descrição:** Sincronizar config e validated lists entre PC/laptop/NAS via rclone, S3 ou similar.
-- **Dificuldade:** Muito Difícil
+- **Descrição:** Sincronizar config e playlists atuais entre PC/laptop/NAS com bundle ZIP portátil e envio opcional via rclone/S3.
+- **Implementação:** `cloud-sync-export`, `cloud-sync-import` e `cloud-sync-push` em `src/iptv_ops.py`, com manifesto SHA-256 e proteção contra Zip Slip.
+- **Teste:** `tests/test_cloud_sync.py`.
 
 #### ~~[P4-FEAT-022] Modo móvel da GUI (web responsive)~~ ✅ IMPLEMENTADO (2026-05-28)
 

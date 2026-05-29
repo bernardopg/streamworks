@@ -100,6 +100,7 @@ logs/            → logs de validação completa e cron
 | **Dashboard com gráficos**       | `./iptv dashboard` inclui histórico de sucesso e streams válidos quando há relatórios anteriores                                        |
 | **REST local do Control Room**   | `GET /api/status` e `POST /api/update`, `/api/fetch`, `/api/merge`, `/api/normalize`, `/api/profiles`, `/api/archive`, `/api/dashboard`, `/api/cancel` |
 | **Control Room móvel**           | Web UI responsivo com dock touch-first para busca, player e lista em smartphones |
+| **Cloud sync portátil**          | `cloud-sync-export/import/push` replica config, playlists atuais e dashboard via ZIP/rclone |
 | **Compressão histórica**         | `./iptv compress-old --min-age-days 7 --dry-run` revisa reports/archives antes de comprimir                                             |
 | **Empacotamento local**          | `pip install -e .` expõe `iptv-workspace` e `iptv-gui` no ambiente Python atual                                                         |
 

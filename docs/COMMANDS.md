@@ -336,6 +336,33 @@ Use `--dry-run` antes de uma compressão real:
 
 ---
 
+### `cloud-sync-export` / `cloud-sync-import` / `cloud-sync-push`
+
+Sincroniza estado portátil entre máquinas: arquivos de `config/`, playlists atuais (`master.m3u`, `normalized.m3u`, `functional.m3u`, `qos_best.m3u`, perfis) e dashboard (`latest.json`, HTML/CSS/JS).
+
+```bash
+./iptv cloud-sync-export [--output-dir DIR]
+./iptv cloud-sync-import BUNDLE.zip [--dry-run]
+./iptv cloud-sync-push remote:iptv [--bundle BUNDLE.zip] [--dry-run]
+```
+
+| Comando             | Descrição                                                                 |
+| ------------------- | ------------------------------------------------------------------------- |
+| `cloud-sync-export` | Gera `data/sync/iptv-cloud-sync-<timestamp>.zip` com `sync-manifest.json` |
+| `cloud-sync-import` | Restaura apenas caminhos permitidos; bloqueia path traversal/Zip Slip     |
+| `cloud-sync-push`   | Envia bundle existente ou recém-criado para destino `rclone copy`         |
+
+Exemplos:
+
+```bash
+./iptv cloud-sync-export
+./iptv cloud-sync-import data/sync/iptv-cloud-sync-20260528-120000.zip --dry-run
+./iptv cloud-sync-push gdrive:iptv --dry-run
+./iptv cloud-sync-push s3:meu-bucket/iptv --bundle data/sync/iptv-cloud-sync-20260528-120000.zip
+```
+
+---
+
 ## Cache de validação
 
 O cache fica em `data/validation_cache.db` (SQLite, WAL, thread-safe). TTL configurável via `IPTV_CACHE_TTL` (padrão: `604800` s = 7 dias).

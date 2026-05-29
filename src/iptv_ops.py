@@ -8,6 +8,7 @@ except ImportError:
     _HelpFormatter = argparse.HelpFormatter  # type: ignore[assignment,misc]
 import contextlib
 import difflib
+import hashlib
 import html
 import json
 import os
@@ -20,6 +21,7 @@ import textwrap
 import time
 import traceback
 import webbrowser
+import zipfile
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path
@@ -1267,6 +1269,106 @@ def _cmd_dashboard_compare(args: argparse.Namespace) -> dict[str, Any]:
     return result
 
 
+def _cloud_sync_candidate_files() -> list[Path]:
+    config_dir = ROOT / "config"
+    candidates: list[Path] = []
+    if config_dir.exists():
+        candidates.extend(p for p in sorted(config_dir.rglob("*")) if p.is_file())
+    for rel in (
+        "master.m3u",
+        "normalized.m3u",
+        "functional.m3u",
+        "qos_best.m3u",
+    ):
+        candidates.append(CURRENT_DIR / rel)
+    profiles_dir = CURRENT_DIR / "profiles"
+    if profiles_dir.exists():
+        candidates.extend(p for p in sorted(profiles_dir.rglob("*.m3u")) if p.is_file())
+    for rel in ("latest.json", "index.html", "styles.css", "app.js"):
+        candidates.append(DASHBOARD_DIR / rel)
+    seen: set[Path] = set()
+    files: list[Path] = []
+    for path in candidates:
+        resolved = path.resolve()
+        if path.exists() and path.is_file() and resolved not in seen:
+            seen.add(resolved)
+            files.append(path)
+    return files
+
+
+def create_cloud_sync_bundle(target_dir: Path | str | None = None) -> dict[str, Any]:
+    """Cria bundle ZIP portátil para sincronizar config + saídas atuais."""
+    target = Path(target_dir).expanduser() if target_dir is not None else ROOT / "data" / "sync"
+    target.mkdir(parents=True, exist_ok=True)
+    timestamp = time.strftime("%Y%m%d-%H%M%S")
+    bundle = target / f"iptv-cloud-sync-{timestamp}.zip"
+    files = _cloud_sync_candidate_files()
+    manifest_files: dict[str, dict[str, object]] = {}
+
+    with zipfile.ZipFile(bundle, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for path in files:
+            rel = path.resolve().relative_to(ROOT.resolve()).as_posix()
+            data = path.read_bytes()
+            zf.writestr(rel, data)
+            manifest_files[rel] = {"bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+        manifest = {
+            "schema": "iptv-cloud-sync/v1",
+            "created_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+            "workspace": str(ROOT),
+            "files": manifest_files,
+        }
+        zf.writestr("sync-manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
+
+    return {"bundle": str(bundle), "files": len(files), "bytes": bundle.stat().st_size}
+
+
+def _validate_cloud_sync_member(name: str) -> Path:
+    rel = Path(name)
+    if name.startswith("/") or ".." in rel.parts:
+        raise ValueError(f"caminho inseguro no bundle: {name}")
+    allowed_prefixes = ("config/", "playlists/current/", "data/dashboard/")
+    if name == "sync-manifest.json":
+        return rel
+    if not any(name.startswith(prefix) for prefix in allowed_prefixes):
+        raise ValueError(f"caminho não permitido no bundle: {name}")
+    return rel
+
+
+def import_cloud_sync_bundle(bundle_path: Path | str, *, dry_run: bool = False) -> dict[str, Any]:
+    """Importa bundle de sync com proteção contra Zip Slip e escopo restrito."""
+    bundle = Path(bundle_path).expanduser()
+    imported: list[str] = []
+    with zipfile.ZipFile(bundle) as zf:
+        for info in zf.infolist():
+            rel = _validate_cloud_sync_member(info.filename)
+            if info.is_dir() or rel.as_posix() == "sync-manifest.json":
+                continue
+            target = ROOT / rel
+            imported.append(rel.as_posix())
+            if dry_run:
+                continue
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(zf.read(info.filename))
+    return {"bundle": str(bundle), "imported": imported, "dry_run": dry_run}
+
+
+def push_cloud_sync_bundle(remote: str, bundle_path: Path | str, *, dry_run: bool = False) -> dict[str, Any]:
+    """Envia bundle para remoto rclone/S3 compatível."""
+    bundle = Path(bundle_path).expanduser()
+    cmd = ["rclone", "copy", str(bundle), remote]
+    if dry_run:
+        cmd.append("--dry-run")
+    proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    if proc.returncode != 0:
+        raise RuntimeError(proc.stderr.strip() or proc.stdout.strip() or "rclone copy falhou")
+    return {"remote": remote, "bundle": str(bundle), "dry_run": dry_run, "stdout": proc.stdout.strip()}
+
+
+def _cmd_cloud_sync_push(args: argparse.Namespace) -> dict[str, Any]:
+    bundle = Path(args.bundle).expanduser() if args.bundle else Path(create_cloud_sync_bundle()["bundle"])
+    return push_cloud_sync_bundle(args.remote, bundle, dry_run=args.dry_run)
+
+
 _HAS_RICH_ARGPARSE = _HelpFormatter is not argparse.HelpFormatter
 
 def build_parser() -> argparse.ArgumentParser:
@@ -1515,6 +1617,23 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("archive", help="arquiva a saída atual")
     p.set_defaults(func=lambda args: archive_outputs())
+
+    p = sub.add_parser("cloud-sync-export", help="gera bundle ZIP de sync config + playlists atuais")
+    p.add_argument("--output-dir", default="", help="diretório de saída (padrão: data/sync)")
+    p.set_defaults(
+        func=lambda args: create_cloud_sync_bundle(Path(args.output_dir).expanduser() if args.output_dir else None)
+    )
+
+    p = sub.add_parser("cloud-sync-import", help="importa bundle ZIP de sync com escopo seguro")
+    p.add_argument("bundle")
+    p.add_argument("--dry-run", action="store_true")
+    p.set_defaults(func=lambda args: import_cloud_sync_bundle(Path(args.bundle).expanduser(), dry_run=args.dry_run))
+
+    p = sub.add_parser("cloud-sync-push", help="envia bundle de sync para remoto rclone")
+    p.add_argument("remote", help="destino rclone, ex: remote:iptv")
+    p.add_argument("--bundle", default="", help="bundle existente; se omitido, gera um novo")
+    p.add_argument("--dry-run", action="store_true")
+    p.set_defaults(func=_cmd_cloud_sync_push)
 
     p = sub.add_parser(
         "compress-old",
