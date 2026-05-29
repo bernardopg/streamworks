@@ -108,3 +108,68 @@ export async function fetchValidateStatus(): Promise<ValidateStatusResponse> {
 export async function cancelJob(): Promise<{ ok: boolean; message?: string }> {
   return post('/api/cancel')
 }
+
+// ── Pipeline steps ─────────────────────────────────────────────────────────
+
+export interface PipelineJobResponse {
+  ok: boolean;
+  message?: string;
+}
+
+export async function apiUpdate(): Promise<PipelineJobResponse> {
+  return post('/api/update')
+}
+
+export async function apiFetch(): Promise<PipelineJobResponse> {
+  return post('/api/fetch')
+}
+
+export async function apiMerge(): Promise<PipelineJobResponse> {
+  return post('/api/merge')
+}
+
+export async function apiNormalize(): Promise<PipelineJobResponse> {
+  return post('/api/normalize')
+}
+
+export async function apiProfiles(): Promise<PipelineJobResponse> {
+  return post('/api/profiles')
+}
+
+export async function apiArchive(): Promise<PipelineJobResponse> {
+  return post('/api/archive')
+}
+
+export async function apiDashboard(): Promise<PipelineJobResponse> {
+  return post('/api/dashboard')
+}
+
+// ── Kodi ───────────────────────────────────────────────────────────────────
+
+export interface KodiActionResponse {
+  ok: boolean;
+  kodi?: import('@/types').KodiStatus;
+  message?: string;
+}
+
+export async function apiKodiSetup(opts: {
+  list_path?: string;
+  playlist_url?: string;
+  remote?: boolean;
+  control_room_url?: string;
+  epg_url?: string;
+} = {}): Promise<KodiActionResponse> {
+  return post('/api/kodi/setup', opts)
+}
+
+export async function apiKodiInstallAddon(opts: {
+  source?: string;
+} = {}): Promise<KodiActionResponse> {
+  return post('/api/kodi/install-addon', opts)
+}
+
+export async function apiKodiInstallInputstreams(opts: {
+  source_root?: string;
+} = {}): Promise<KodiActionResponse> {
+  return post('/api/kodi/install-inputstreams', opts)
+}

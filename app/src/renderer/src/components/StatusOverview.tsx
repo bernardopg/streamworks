@@ -2,6 +2,10 @@ import { useEffect, useState } from 'react'
 import type { BackendStateResponse, Category, ValidationPreset } from '@/types'
 import { fetchValidationPresets } from '@/api/client'
 import { usePlaylistRefresh } from '@/hooks/usePlaylistRefresh'
+import PipelinePanel from './PipelinePanel'
+import KodiPanel from './KodiPanel'
+
+type Tab = 'validate' | 'pipeline' | 'kodi'
 
 interface Props {
   categories: Category[]
@@ -65,6 +69,7 @@ export default function StatusOverview({ categories, backendState, backendReady,
   const [showLog, setShowLog] = useState(false)
   const [preset, setPreset] = useState('fast')
   const [presets, setPresets] = useState<PresetOption[]>(FALLBACK_PRESETS)
+  const [activeTab, setActiveTab] = useState<Tab>('validate')
 
   const { status, validateStatus, isRefreshing, startRefresh, cancelRefresh } = usePlaylistRefresh(onPlaylistUpdated)
 
@@ -94,110 +99,36 @@ export default function StatusOverview({ categories, backendState, backendReady,
 
   const lastLines = validateStatus?.log.slice(-6) ?? []
 
+  const TAB_LABELS: Record<Tab, string> = {
+    validate: 'Validar',
+    pipeline: 'Pipeline',
+    kodi: 'Kodi',
+  }
+
   return (
-    <section className="mx-7 -mt-5 rounded-2xl border border-white/10 bg-[#0A0A14]/88 p-3 shadow-card backdrop-blur-2xl">
-      <div className="flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
-        {/* Left: status pills */}
-        <div className="flex min-w-0 flex-col gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <Pill ok={backendReady} label={backendReady ? 'backend ativo' : 'backend iniciando'} />
-            <Pill ok={hlsProxy} label={hlsProxy ? 'proxy pronto' : 'proxy aguardando'} />
-            <Pill ok={mpvAvailable} label={mpvAvailable ? 'mpv disponível' : 'mpv não detectado'} />
-            {mpvRunning && backendState?.mpv?.title && (
-              <span className="min-w-0 truncate rounded-full border border-emerald-400/20 bg-emerald-400/10 px-2.5 py-1 text-xs font-semibold text-emerald-200">
-                No mpv: {backendState.mpv.title}
-              </span>
-            )}
-          </div>
-
-          {/* Staleness indicator + refresh controls */}
-          <div className="flex flex-wrap items-center gap-2">
-            <span className={`inline-flex items-center gap-2 rounded-full border px-2.5 py-1 text-[10px] font-black uppercase tracking-[0.16em] ${
-              age.critical ? 'border-red-400/30 bg-red-400/10 text-red-300'
-              : age.stale ? 'border-amber-400/20 bg-amber-400/10 text-amber-300'
-              : 'border-emerald-400/20 bg-emerald-400/10 text-emerald-300'
-            }`}>
-              <span className={`h-1.5 w-1.5 rounded-full ${age.critical ? 'bg-red-400' : age.stale ? 'bg-amber-300' : 'bg-emerald-300'}`} />
-              Lista: {age.label}
+    <section className="mx-7 -mt-5 rounded-2xl border border-white/10 bg-[#0A0A14]/88 shadow-card backdrop-blur-2xl">
+      {/* Top bar: pills + metrics */}
+      <div className="flex flex-col gap-2 p-3 xl:flex-row xl:items-center xl:justify-between">
+        <div className="flex flex-wrap items-center gap-2">
+          <Pill ok={backendReady} label={backendReady ? 'backend ativo' : 'backend iniciando'} />
+          <Pill ok={hlsProxy} label={hlsProxy ? 'proxy pronto' : 'proxy aguardando'} />
+          <Pill ok={mpvAvailable} label={mpvAvailable ? 'mpv disponível' : 'mpv não detectado'} />
+          {mpvRunning && backendState?.mpv?.title && (
+            <span className="min-w-0 truncate rounded-full border border-emerald-400/20 bg-emerald-400/10 px-2.5 py-1 text-xs font-semibold text-emerald-200">
+              No mpv: {backendState.mpv.title}
             </span>
-
-            {/* Preset selector (hidden while refreshing) */}
-            {!isRefreshing && (
-              <div className="flex items-center gap-1">
-                {presets.map(p => (
-                  <button
-                    key={p.id}
-                    onClick={() => setPreset(p.id)}
-                    title={p.hint}
-                    className={`min-h-9 rounded-full border px-3 py-1 text-[10px] font-bold transition ${
-                      preset === p.id
-                        ? 'border-violet-400/40 bg-violet-400/15 text-violet-200'
-                        : 'border-white/10 text-ink-600 hover:text-ink-400'
-                    }`}
-                  >
-                    {p.label}
-                  </button>
-                ))}
-              </div>
-            )}
-
-            <button
-              onClick={() => void startRefresh(preset)}
-              disabled={isRefreshing || !backendReady}
-              className={`inline-flex min-h-11 items-center gap-1.5 rounded-full border px-4 py-2 text-[10px] font-black uppercase tracking-[0.16em] transition ${
-                isRefreshing
-                  ? 'cursor-not-allowed border-violet-400/20 bg-violet-400/10 text-violet-400'
-                  : 'border-violet-400/25 bg-violet-400/10 text-violet-200 hover:bg-violet-400/20'
-              }`}
-              title={backendReady ? `Executar validação (${preset})` : 'Aguardando backend'}
-            >
-              {isRefreshing ? (
-                <>
-                  <span className="h-2 w-2 rounded-full border border-violet-400 border-t-transparent animate-spin" />
-                  Validando…
-                </>
-              ) : (
-                <>&#8635; Atualizar lista</>
-              )}
-            </button>
-
-            {validateStatus && !isRefreshing && validateStatus.exitcode !== null && (
-              <span className={`text-[10px] font-bold ${validateStatus.exitcode === 0 ? 'text-emerald-400' : 'text-red-400'}`}>
-                {validateStatus.exitcode === 0 ? '✓ concluído' : '✗ falhou'}
-              </span>
-            )}
-
-            {isRefreshing && (
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={() => setShowLog(v => !v)}
-                  className="min-h-9 rounded px-2 text-[10px] text-ink-600 underline hover:text-ink-400 focus:outline-none focus:ring-2 focus:ring-violet-500/30"
-                >
-                  {showLog ? 'ocultar log' : 'ver log'}
-                </button>
-                <button
-                  onClick={cancelRefresh}
-                  className="min-h-9 rounded px-2 text-[10px] text-red-400 underline hover:text-red-300 focus:outline-none focus:ring-2 focus:ring-red-500/30"
-                  title="Cancelar validação"
-                >
-                  cancelar
-                </button>
-              </div>
-            )}
-          </div>
-
-          {/* Log panel */}
-          {showLog && isRefreshing && lastLines.length > 0 && (
-            <div className="max-h-28 space-y-0.5 overflow-y-auto rounded-xl border border-white/10 bg-black/30 p-2 font-mono text-[10px] text-ink-500" aria-live="polite">
-              {lastLines.map((line, i) => (
-                <div key={i} className="truncate">{line}</div>
-              ))}
-            </div>
           )}
+          <span className={`inline-flex items-center gap-2 rounded-full border px-2.5 py-1 text-[10px] font-black uppercase tracking-[0.16em] ${
+            age.critical ? 'border-red-400/30 bg-red-400/10 text-red-300'
+            : age.stale ? 'border-amber-400/20 bg-amber-400/10 text-amber-300'
+            : 'border-emerald-400/20 bg-emerald-400/10 text-emerald-300'
+          }`}>
+            <span className={`h-1.5 w-1.5 rounded-full ${age.critical ? 'bg-red-400' : age.stale ? 'bg-amber-300' : 'bg-emerald-300'}`} />
+            Lista: {age.label}
+          </span>
         </div>
 
-        {/* Right: metrics */}
-        <div className="flex flex-wrap items-center gap-5">
+        <div className="flex flex-wrap items-center gap-4">
           <Metric value={formatCount(totalChannels)} label="canais" />
           <Metric value={formatCount(categories.length)} label="categorias" />
           <Metric value={active ? formatCount(active.count) : '—'} label="na seção" />
@@ -211,6 +142,115 @@ export default function StatusOverview({ categories, backendState, backendReady,
             Dashboard ↗
           </a>
         </div>
+      </div>
+
+      {/* Tab bar */}
+      <div className="flex items-center gap-0.5 border-t border-white/8 px-3 pt-1">
+        {(Object.keys(TAB_LABELS) as Tab[]).map(tab => (
+          <button
+            key={tab}
+            onClick={() => setActiveTab(tab)}
+            className={`px-3 py-2 text-[11px] font-bold uppercase tracking-wider transition-colors ${
+              activeTab === tab
+                ? 'border-b-2 border-violet-400 text-violet-200'
+                : 'text-ink-600 hover:text-ink-300'
+            }`}
+          >
+            {TAB_LABELS[tab]}
+          </button>
+        ))}
+      </div>
+
+      {/* Tab content */}
+      <div className="p-3 pt-2">
+        {/* ── Validar tab ── */}
+        {activeTab === 'validate' && (
+          <div className="flex flex-col gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {/* Preset selector */}
+              {!isRefreshing && (
+                <div className="flex items-center gap-1">
+                  {presets.map(p => (
+                    <button
+                      key={p.id}
+                      onClick={() => setPreset(p.id)}
+                      title={p.hint}
+                      className={`min-h-9 rounded-full border px-3 py-1 text-[10px] font-bold transition ${
+                        preset === p.id
+                          ? 'border-violet-400/40 bg-violet-400/15 text-violet-200'
+                          : 'border-white/10 text-ink-600 hover:text-ink-400'
+                      }`}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <button
+                onClick={() => void startRefresh(preset)}
+                disabled={isRefreshing || !backendReady}
+                className={`inline-flex min-h-11 items-center gap-1.5 rounded-full border px-4 py-2 text-[10px] font-black uppercase tracking-[0.16em] transition ${
+                  isRefreshing
+                    ? 'cursor-not-allowed border-violet-400/20 bg-violet-400/10 text-violet-400'
+                    : 'border-violet-400/25 bg-violet-400/10 text-violet-200 hover:bg-violet-400/20 disabled:opacity-40 disabled:cursor-not-allowed'
+                }`}
+                title={backendReady ? `Executar validação (${preset})` : 'Aguardando backend'}
+              >
+                {isRefreshing ? (
+                  <>
+                    <span className="h-2 w-2 rounded-full border border-violet-400 border-t-transparent animate-spin" />
+                    Validando…
+                  </>
+                ) : (
+                  <>&#8635; Validar lista</>
+                )}
+              </button>
+
+              {validateStatus && !isRefreshing && validateStatus.exitcode !== null && (
+                <span className={`text-[10px] font-bold ${validateStatus.exitcode === 0 ? 'text-emerald-400' : 'text-red-400'}`}>
+                  {validateStatus.exitcode === 0 ? '✓ concluído' : '✗ falhou'}
+                </span>
+              )}
+
+              {isRefreshing && (
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => setShowLog(v => !v)}
+                    className="min-h-9 rounded px-2 text-[10px] text-ink-600 underline hover:text-ink-400 focus:outline-none focus:ring-2 focus:ring-violet-500/30"
+                  >
+                    {showLog ? 'ocultar log' : 'ver log'}
+                  </button>
+                  <button
+                    onClick={cancelRefresh}
+                    className="min-h-9 rounded px-2 text-[10px] text-red-400 underline hover:text-red-300 focus:outline-none focus:ring-2 focus:ring-red-500/30"
+                    title="Cancelar validação"
+                  >
+                    cancelar
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {showLog && isRefreshing && lastLines.length > 0 && (
+              <div className="max-h-28 space-y-0.5 overflow-y-auto rounded-xl border border-white/10 bg-black/30 p-2 font-mono text-[10px] text-ink-500" aria-live="polite">
+                {lastLines.map((line, i) => (
+                  <div key={i} className="truncate">{line}</div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ── Pipeline tab ── */}
+        {activeTab === 'pipeline' && (
+          <PipelinePanel onJobComplete={onPlaylistUpdated} />
+        )}
+
+        {/* ── Kodi tab ── */}
+        {activeTab === 'kodi' && (
+          <KodiPanel backendReady={backendReady} />
+        )}
       </div>
     </section>
   )
