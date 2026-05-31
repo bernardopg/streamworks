@@ -3,7 +3,7 @@ requires = ["setuptools>=61", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "iptv-workspace"
+name = "streamworks"
 version = "0.1.0"
 description = "Pipeline local para descobrir, baixar, consolidar, validar e publicar playlists M3U"
 readme = "README.md"
@@ -40,11 +40,12 @@ dev = [
 ]
 
 [project.scripts]
+streamworks = "iptv_ops:main"
 iptv-workspace = "iptv_ops:main"
 iptv-gui = "iptv_gui:main"
 
 [project.urls]
-Repository = "https://github.com/bernardo-pinto-gomes/iptv-workspace"
+Repository = "https://gitlab.com/bernardopg/streamworks"
 
 [tool.setuptools.packages.find]
 where = ["src"]

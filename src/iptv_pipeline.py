@@ -2641,7 +2641,7 @@ li:last-child{{border-bottom:none}}
 <h2>Amostras de URLs inválidas ({len(invalid_samples)} total)</h2>
 {"<ul>" + samples_html + "</ul>" if samples_html else "<p style='color:#6f6988'>Nenhuma URL inválida.</p>"}
 
-<p class="footer">Gerado em {esc(now_iso())} · IPTV Workspace</p>
+<p class="footer">Gerado em {esc(now_iso())} · StreamWorks</p>
 </body>
 </html>"""
 

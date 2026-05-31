@@ -1,4 +1,4 @@
-# TODO.md — IPTV Workspace
+# TODO.md — StreamWorks
 
 Itens pendentes apenas. Histórico concluído em [DONE.md](DONE.md). Backlog exploratório e dependências em [PLAN.md](PLAN.md).
 

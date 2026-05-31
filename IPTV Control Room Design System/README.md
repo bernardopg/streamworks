@@ -1,6 +1,6 @@
 # IPTV Control Room — Design System
 
-A self-contained design system for the **IPTV Workspace** project — a local-first
+A self-contained design system for the **StreamWorks** project — a local-first
 toolchain for discovering, validating, and playing IPTV streams. The product is
 operator-facing: it looks and feels like a broadcast control room, not a
 consumer streaming app.
@@ -10,7 +10,7 @@ spacing, motion) but diverge sharply on color and tone:
 
 | Surface          | Where                                                     | Identity                                    | Accent                          |
 | ---------------- | --------------------------------------------------------- | ------------------------------------------- | ------------------------------- |
-| **IPTV Studio**  | Electron desktop app (`app/`)                             | Living-room media browser, "Netflix-y" rows | Violet `#7C3AED` over `#07070D` |
+| **StreamWorks**  | Electron desktop app (`app/`)                             | Living-room media browser, "Netflix-y" rows | Violet `#7C3AED` over `#07070D` |
 | **Control Room** | Python web UI (`src/webui/`) + Tk GUI (`src/iptv_gui.py`) | Broadcast desk, operator console            | Amber `#FF9557` over `#0b0e14`  |
 
 Both are dark-only. Both target a single power user, not a mass audience.
@@ -20,7 +20,7 @@ Both are dark-only. Both target a single power user, not a mass audience.
 This design system was reverse-engineered from a working codebase. The sources:
 
 - **Codebase mount**: `iptv/` — Python pipeline + Electron app + web UI
-  - `iptv/app/` — Electron + Vite + React + Tailwind ("IPTV Studio")
+  - `iptv/app/` — Electron + Vite + React + Tailwind ("StreamWorks")
   - `iptv/app/tailwind.config.ts` — primary token source for the violet surface
   - `iptv/app/src/renderer/src/index.css` — component primitives (`.btn-violet`, `.quality-badge`, etc.)
   - `iptv/app/src/renderer/src/components/` — 9 React components (Hero, Sidebar, ChannelCard, VideoPlayer, SearchOverlay, …)
@@ -81,7 +81,7 @@ When generating new copy for this brand, default to Brazilian Portuguese.
 | Hero lede (webui)          | "A biblioteca ativa usa **normalized.m3u** como base, cruza sinais de fetch, validação e perfis, e entrega uma sala de controle local para busca, triagem e playback rápido." |
 | Empty state (webui)        | "Selecione um canal — o player tenta o browser primeiro, com fallback para mpv se o stream bloquear CORS."                                                                    |
 | Error (app)                | "Servidor IPTV indisponível. Verifique se o backend está rodando na porta 8472."                                                                                              |
-| Sidebar header (app)       | "IPTV Studio · ● ONLINE"                                                                                                                                                      |
+| Sidebar header (app)       | "StreamWorks · ● ONLINE"                                                                                                                                                      |
 | Search placeholder (webui) | "globo, sport -xxx, source:br-pluto, group:news, language:portuguese, country:br"                                                                                             |
 
 ### Casing and punctuation
@@ -120,7 +120,7 @@ indifferent to anyone else. Lean into competence and quietness, not delight.
 
 Two parallel palettes share the same neutral ink scale and status colors.
 
-**Surface A — iptv-app ("IPTV Studio")**
+**Surface A — iptv-app ("StreamWorks")**
 
 - Canvas: near-black `#07070D` → elevated `#131328` → card `#0F0F22`
 - Accent: violet, anchored at `#7C3AED` (`violet-600`); hover at `violet-500`,

@@ -76,7 +76,7 @@ export default function Sidebar({
               IP
             </div>
             <div className="min-w-0">
-              <div className="text-sm font-black leading-tight tracking-tight text-white">IPTV Studio</div>
+              <div className="text-sm font-black leading-tight tracking-tight text-white">StreamWorks</div>
               <div className="text-[10px] font-bold uppercase tracking-[0.18em] text-emerald-300">local control</div>
             </div>
           </div>

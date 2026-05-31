@@ -1,6 +1,6 @@
 # IPTV Control Room — Design System Skill
 
-A self-contained design system for the **IPTV Workspace** project, an
+A self-contained design system for the **StreamWorks** project, an
 operator-facing local toolchain for IPTV stream discovery, validation and
 playback.
 
@@ -9,7 +9,7 @@ playback.
 Invoke this skill when the user asks for design or implementation work
 related to:
 
-- The **IPTV Studio** Electron desktop app (violet broadcast theme)
+- The **StreamWorks** Electron desktop app (violet broadcast theme)
 - The **IPTV Control Room** local web UI / Tk launcher (amber broadcast desk)
 - New screens, components, or copy that should match either surface
 - Brazilian-Portuguese operator-tool copywriting in this style

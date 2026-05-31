@@ -6,7 +6,7 @@
 iptv/
 ├── config/        → configuração de fontes, filtros, perfis e GUI
 ├── src/           → todo o código Python + assets do dashboard web
-├── app/           → app desktop Electron/React (IPTV Studio)
+├── app/           → app desktop Electron/React (StreamWorks)
 ├── data/          → artefatos intermediários e relatórios (gerado pelo pipeline)
 ├── playlists/     → saídas prontas para consumo e arquivo histórico
 ├── logs/          → logs de validações completas e cron
@@ -23,7 +23,7 @@ iptv/
 ```
 ./iptv                → src/iptv_ops.py       → src/iptv_pipeline.py
 ./iptv-gui            → src/iptv_gui.py       → src/iptv_ops.py (via subprocess)
-./iptv-app            → app/                  → Electron/React IPTV Studio
+./iptv-app            → app/                  → Electron/React StreamWorks
 ```
 
 ### Pipeline interno
@@ -78,7 +78,7 @@ render_dashboard() em iptv_pipeline.py
   gera data/dashboard/latest.json   ← lido pela GUI e pelo browser
 ```
 
-### IPTV Studio (Electron)
+### StreamWorks (Electron)
 
 ```
 app/

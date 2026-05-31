@@ -1,4 +1,4 @@
-# DONE.md — IPTV Workspace
+# DONE.md — StreamWorks
 
 Histórico de itens concluídos, organizados por prioridade original.
 
@@ -362,7 +362,7 @@ Histórico de itens concluídos, organizados por prioridade original.
 
 #### ~~[P3-IMP-010] Empacotamento como wheel/exe~~ ✅ IMPLEMENTADO (2026-05-27)
 
-- **Fix:** `pyproject.toml` criado com entry points `iptv-workspace = "iptv_ops:main"` e `iptv-gui = "iptv_gui:main"`. Instalável via `pip install -e .`.
+- **Fix:** `pyproject.toml` criado com entry points `streamworks = "iptv_ops:main"`, `iptv-workspace = "iptv_ops:main"` e `iptv-gui = "iptv_gui:main"`. Instalável via `pip install -e .`.
 
 #### ~~[P3-IMP-011] Suporte a modo light theme~~ ✅ IMPLEMENTADO (2026-05-27)
 
@@ -491,4 +491,3 @@ Histórico de itens concluídos, organizados por prioridade original.
 ---
 
 *Última atualização: 2026-05-29 — 92 itens concluídos.*
-

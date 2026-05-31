@@ -1,4 +1,4 @@
-# PLAN.md — IPTV Workspace
+# PLAN.md — StreamWorks
 
 Roadmap de longo prazo, backlog exploratório e dependências de tarefas.
 

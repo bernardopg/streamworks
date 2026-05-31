@@ -40,7 +40,7 @@ describe('Sidebar', () => {
       />,
     )
 
-    expect(screen.getByText('IPTV Studio')).toBeInTheDocument()
+    expect(screen.getByText('StreamWorks')).toBeInTheDocument()
     expect(screen.getByText('Favoritos')).toBeInTheDocument()
     expect(screen.getByText('Recentes')).toBeInTheDocument()
     expect(screen.getByText('12k')).toBeInTheDocument()

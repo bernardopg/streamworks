@@ -1,7 +1,7 @@
 {
-  "name": "iptv-studio",
+  "name": "streamworks",
   "version": "1.0.0",
-  "description": "IPTV Studio — Netflix-style desktop app",
+  "description": "StreamWorks — desktop IPTV control room",
   "type": "module",
   "main": "out/main/index.js",
   "scripts": {
@@ -45,8 +45,8 @@
     "vitest": "^3.2.4"
   },
   "build": {
-    "appId": "com.iptv.studio",
-    "productName": "IPTV Studio",
+    "appId": "com.streamworks.app",
+    "productName": "StreamWorks",
     "linux": {
       "target": "AppImage",
       "category": "AudioVideo"

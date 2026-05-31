@@ -6,7 +6,7 @@ Este arquivo fornece contexto completo para o Claude Code trabalhar com este rep
 
 ## Visão Geral do Projeto
 
-**IPTV Workspace** — workspace local para descobrir, baixar, consolidar, normalizar, validar e publicar playlists M3U. O pipeline é puramente Python, com interface CLI e GUI desktop.
+**StreamWorks** — workspace local para descobrir, baixar, consolidar, normalizar, validar e publicar playlists M3U. O pipeline é puramente Python, com interface CLI e GUI desktop.
 
 ### Fluxo principal
 

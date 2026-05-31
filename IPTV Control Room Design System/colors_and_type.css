@@ -4,7 +4,7 @@
    This file holds the canonical colors, type and motion tokens for the
    IPTV Control Room project. Two product surfaces share these tokens:
 
-     • iptv-app/      — Electron + React desktop app ("IPTV Studio")
+     • iptv-app/      — Electron + React desktop app ("StreamWorks")
                         violet accent over near-black canvas
      • iptv-webui/    — Python-served local control room
                         amber accent over indigo-black canvas
@@ -96,7 +96,7 @@
 }
 
 /* =========================================================================
-   SURFACE A — iptv-app (Electron React) "IPTV Studio"
+   SURFACE A — iptv-app (Electron React) "StreamWorks"
    Dark violet broadcast theme. Use class .surface-app to scope.
    ========================================================================= */
 .surface-app,

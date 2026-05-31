@@ -1,4 +1,4 @@
-# IPTV Workspace
+# StreamWorks
 
 Workspace local para descobrir, baixar, unificar, validar, recortar e publicar playlists M3U com operação previsível e rastreável.
 
@@ -102,7 +102,7 @@ logs/            → logs de validação completa e cron
 | **Control Room móvel**           | Web UI responsivo com dock touch-first para busca, player e lista em smartphones |
 | **Cloud sync portátil**          | `cloud-sync-export/import/push` replica config, playlists atuais e dashboard via ZIP/rclone |
 | **Compressão histórica**         | `./iptv compress-old --min-age-days 7 --dry-run` revisa reports/archives antes de comprimir                                             |
-| **Empacotamento local**          | `pip install -e .` expõe `iptv-workspace` e `iptv-gui` no ambiente Python atual                                                         |
+| **Empacotamento local**          | `pip install -e .` expõe `streamworks`, `iptv-workspace` e `iptv-gui` no ambiente Python atual                                           |
 
 ## Documentação
 
