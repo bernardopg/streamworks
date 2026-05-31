@@ -1,4 +1,26 @@
-# Streamworks
+<p align="center">
+  <img src="assets/streamworks.svg" width="132" alt="Streamworks logo">
+</p>
+
+<h1 align="center">Streamworks</h1>
+
+<p align="center">
+  <strong>Cockpit local para descoberta, validação, playback e publicação de playlists IPTV.</strong>
+</p>
+
+<p align="center">
+  <a href="#início-rápido">Início rápido</a> ·
+  <a href="#comandos-essenciais">Comandos</a> ·
+  <a href="#identidade-visual">Identidade visual</a> ·
+  <a href="#documentação">Documentação</a>
+</p>
+
+<p align="center">
+  <img alt="Python" src="https://img.shields.io/badge/Python-3.11%2B-7c3aed?style=flat-square">
+  <img alt="Electron" src="https://img.shields.io/badge/Electron-React-a78bfa?style=flat-square">
+  <img alt="Local first" src="https://img.shields.io/badge/local--first-operations-34d399?style=flat-square">
+  <img alt="License" src="https://img.shields.io/badge/license-MIT-111126?style=flat-square">
+</p>
 
 Streamworks é um workspace local para descobrir, baixar, consolidar, validar,
 organizar e consumir playlists M3U com visibilidade operacional. O projeto junta
@@ -8,6 +30,13 @@ integração Kodi, automação e relatórios de qualidade em uma única base.
 O foco é operação prática: saber de onde cada stream veio, quais links ainda
 funcionam, quais fontes pioraram, quais canais têm melhor QoS e quais saídas
 estão prontas para consumo.
+
+```text
+┌──────────────────────────── Streamworks ────────────────────────────┐
+│  descobrir fontes  ->  validar sinal  ->  escolher melhor stream     │
+│  publicar perfis   ->  operar dashboard -> reproduzir no app/Kodi    │
+└──────────────────────────────────────────────────────────────────────┘
+```
 
 ## Fluxo Principal
 
@@ -155,7 +184,29 @@ O dashboard web é gerado a partir de `src/webui/` e publicado em
 
 ## Identidade Visual
 
-A marca atual é Streamworks. O ícone oficial fica em:
+Streamworks usa uma identidade dark, técnica e cinematográfica: base quase
+preta, violeta como assinatura principal, emerald para sinais saudáveis e
+geometria inspirada em roteamento de streams. A marca deve parecer uma mesa de
+operação de mídia, não um painel SaaS genérico.
+
+<p align="center">
+  <img src="assets/streamworks.png" width="96" alt="Streamworks app icon">
+</p>
+
+| Elemento | Valor | Uso |
+| --- | --- | --- |
+| Base | `#07070D` | Canvas principal, app e dashboard |
+| Surface | `#111126` | Painéis, cards e áreas elevadas |
+| Violet | `#7C3AED` | Ação principal, foco, assinatura de marca |
+| Soft violet | `#A78BFA` | Estados ativos, links e realces leves |
+| Emerald | `#34D399` | Online, saudável, stream ativo |
+| Rose | `#FB7185` | Falhas, riscos e alertas críticos |
+
+O símbolo combina trilhas de sinal, roteamento e um núcleo de playback. Ele foi
+desenhado para continuar legível em tamanhos pequenos, incluindo titlebar,
+launcher desktop e sidebar do app.
+
+Assets oficiais:
 
 - `assets/streamworks.svg`
 - `assets/streamworks.png`
