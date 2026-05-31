@@ -1,31 +1,33 @@
 import { useRef, useState, useCallback, useEffect } from 'react'
-import type { Category, Channel } from '@/types'
-import { fetchChannels } from '@/api/client'
+import type { Category, Channel, ChannelGroup, ChannelVariant } from '@/types'
+import { fetchChannelGroups } from '@/api/client'
 import ChannelCard from './ChannelCard'
+import { useArrowNav } from '@/hooks/useArrowNav'
 
 interface Props {
   category: Category
-  channels: Channel[]
-  onPlay: (channel: Channel, mode?: 'inline' | 'mpv') => void
+  groups: ChannelGroup[]
+  onPlay: (channel: Channel, mode?: 'inline' | 'mpv', variants?: ChannelVariant[]) => void
   isActive: boolean
 }
 
-export default function CategoryRow({ category, channels: initialChannels, onPlay, isActive }: Props) {
+export default function CategoryRow({ category, groups: initialGroups, onPlay, isActive }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null)
+  const onArrowNav = useArrowNav('row')
   const dragRef = useRef<{ dragging: boolean; startX: number; scrollLeft: number }>({
     dragging: false, startX: 0, scrollLeft: 0,
   })
-  const [channels, setChannels] = useState(initialChannels)
+  const [groups, setGroups] = useState(initialGroups)
   const [loadingMore, setLoadingMore] = useState(false)
   const [hasMore, setHasMore] = useState(
-    !category.slug.startsWith('__') && category.count > initialChannels.length
+    !category.slug.startsWith('__') && category.count > initialGroups.length
   )
 
   useEffect(() => {
-    setChannels(initialChannels)
-    setHasMore(!category.slug.startsWith('__') && category.count > initialChannels.length)
+    setGroups(initialGroups)
+    setHasMore(!category.slug.startsWith('__') && category.count > initialGroups.length)
     scrollRef.current?.scrollTo({ left: 0 })
-  }, [category.slug, category.count, initialChannels])
+  }, [category.slug, category.count, initialGroups])
 
   const scroll = (dir: 'left' | 'right') => {
     const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -36,15 +38,15 @@ export default function CategoryRow({ category, channels: initialChannels, onPla
     if (loadingMore || !hasMore) return
     setLoadingMore(true)
     try {
-      const currentLength = channels.length
-      const res = await fetchChannels({
+      const currentLength = groups.length
+      const res = await fetchChannelGroups({
         category: category.slug,
         limit: 40,
         offset: currentLength,
       })
-      if (res.ok && res.channels.length > 0) {
-        setChannels(prev => [...prev, ...res.channels])
-        setHasMore(currentLength + res.channels.length < res.total)
+      if (res.ok && res.groups.length > 0) {
+        setGroups(prev => [...prev, ...res.groups])
+        setHasMore(currentLength + res.groups.length < res.total)
       } else {
         setHasMore(false)
       }
@@ -53,7 +55,7 @@ export default function CategoryRow({ category, channels: initialChannels, onPla
     } finally {
       setLoadingMore(false)
     }
-  }, [category.slug, channels.length, hasMore, loadingMore])
+  }, [category.slug, groups.length, hasMore, loadingMore])
 
   // Load more when scroll reaches end
   const handleScroll = useCallback(() => {
@@ -85,7 +87,7 @@ export default function CategoryRow({ category, channels: initialChannels, onPla
             {category.title}
           </h2>
           <span className="font-mono text-xs text-ink-700">
-            {channels.length}{hasMore ? '+' : ''}
+            {groups.length}{hasMore ? '+' : ''}
           </span>
         </div>
 
@@ -103,14 +105,14 @@ export default function CategoryRow({ category, channels: initialChannels, onPla
           )}
           <button
             onClick={() => scroll('left')}
-            className="flex h-11 w-11 items-center justify-center rounded-md border border-ink-800 bg-bg-elevated text-base text-ink-500 transition-all hover:border-violet-700/50 hover:text-violet-300 focus:outline-none focus:ring-2 focus:ring-violet-500/30"
+            className="hidden h-11 w-11 items-center justify-center rounded-md border border-ink-800 bg-bg-elevated text-base text-ink-500 transition-all hover:border-violet-700/50 hover:text-violet-300 focus:outline-none focus:ring-2 focus:ring-violet-500/30 sm:flex"
             aria-label={`Rolar ${category.title} para a esquerda`}
           >
             ‹
           </button>
           <button
             onClick={() => scroll('right')}
-            className="flex h-11 w-11 items-center justify-center rounded-md border border-ink-800 bg-bg-elevated text-base text-ink-500 transition-all hover:border-violet-700/50 hover:text-violet-300 focus:outline-none focus:ring-2 focus:ring-violet-500/30"
+            className="hidden h-11 w-11 items-center justify-center rounded-md border border-ink-800 bg-bg-elevated text-base text-ink-500 transition-all hover:border-violet-700/50 hover:text-violet-300 focus:outline-none focus:ring-2 focus:ring-violet-500/30 sm:flex"
             aria-label={`Rolar ${category.title} para a direita`}
           >
             ›
@@ -123,7 +125,7 @@ export default function CategoryRow({ category, channels: initialChannels, onPla
         ref={scrollRef}
         className="channels-scroll"
         onScroll={handleScroll}
-        role="list"
+        onKeyDown={onArrowNav}
         aria-label={category.title}
         onMouseDown={(e) => {
           const el = scrollRef.current
@@ -149,8 +151,8 @@ export default function CategoryRow({ category, channels: initialChannels, onPla
           if (scrollRef.current) { scrollRef.current.style.cursor = ''; scrollRef.current.style.userSelect = '' }
         }}
       >
-        {channels.map(channel => (
-          <ChannelCard key={channel.id} channel={channel} onPlay={onPlay} />
+        {groups.map(group => (
+          <ChannelCard key={group.key} group={group} onPlay={onPlay} />
         ))}
 
         {/* Loading skeleton cards */}

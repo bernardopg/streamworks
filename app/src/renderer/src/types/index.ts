@@ -15,6 +15,33 @@ export interface Category {
   count: number;
 }
 
+/** Uma fonte/qualidade específica de um canal. É um Channel + rótulo do popup. */
+export interface ChannelVariant extends Channel {
+  label: string;
+}
+
+/** Canal agrupado: um nome-base (ex: "ESPN 2") com N variantes (fonte/qualidade). */
+export interface ChannelGroup {
+  key: string;
+  display_name: string;
+  brand: string;
+  logo: string;
+  group: string;
+  quality: Channel["quality"];
+  qualities: Channel["quality"][];
+  variant_count: number;
+  primary: ChannelVariant;
+  variants: ChannelVariant[];
+}
+
+export interface ChannelGroupsResponse {
+  ok: boolean;
+  total: number;
+  offset: number;
+  limit: number;
+  groups: ChannelGroup[];
+}
+
 export interface ChannelsResponse {
   ok: boolean;
   total: number;
@@ -86,6 +113,8 @@ export interface PlayerState {
   channel: Channel | null;
   isOpen: boolean;
   mode: "inline" | "mpv";
+  /** Variantes (fonte/qualidade) do mesmo canal, para troca ao vivo no player. */
+  variants?: ChannelVariant[];
 }
 
 export interface LogEntry {

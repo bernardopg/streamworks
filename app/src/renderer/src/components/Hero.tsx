@@ -1,24 +1,25 @@
 import { useState, useEffect } from 'react'
-import type { Channel } from '@/types'
+import type { Channel, ChannelGroup, ChannelVariant } from '@/types'
 import ChannelLogo from './ChannelLogo'
 import QualityBadge from './QualityBadge'
-import { fetchChannels } from '@/api/client'
+import { fetchChannelGroups } from '@/api/client'
+import { channelToGroup } from '@/lib/groups'
 import { useAppContext } from '@/context/AppContext'
 
 interface Props {
   channel: Channel
-  onPlay: (channel: Channel, mode?: 'inline' | 'mpv') => void
+  onPlay: (channel: Channel, mode?: 'inline' | 'mpv', variants?: ChannelVariant[]) => void
 }
 
 export default function Hero({ channel: initial, onPlay }: Props) {
-  const [featured, setFeatured] = useState<Channel[]>([initial])
+  const [featured, setFeatured] = useState<ChannelGroup[]>([channelToGroup(initial)])
   const [current, setCurrent] = useState(0)
   const { mpvAvailable } = useAppContext()
 
   useEffect(() => {
-    fetchChannels({ category: 'destaque', limit: 8 }).then(res => {
-      if (res.ok && res.channels.length > 0) {
-        setFeatured(res.channels)
+    fetchChannelGroups({ category: 'destaque', limit: 8 }).then(res => {
+      if (res.ok && res.groups.length > 0) {
+        setFeatured(res.groups)
         setCurrent(0)
       }
     }).catch(() => {})
@@ -31,7 +32,10 @@ export default function Hero({ channel: initial, onPlay }: Props) {
     return () => clearInterval(t)
   }, [featured.length])
 
-  const channel = featured[current] ?? initial
+  const group = featured[current] ?? channelToGroup(initial)
+  const channel = group.primary
+  const play = (mode: 'inline' | 'mpv') =>
+    onPlay(channel, mode, group.variant_count > 1 ? group.variants : undefined)
 
   return (
     <section className="relative min-h-[330px] overflow-hidden border-b border-white/5 bg-[#07070D]" aria-label="Canal em destaque">
@@ -41,7 +45,7 @@ export default function Hero({ channel: initial, onPlay }: Props) {
         <div className="absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-bg-base to-transparent" />
       </div>
 
-      <div className="relative grid min-h-[330px] grid-cols-1 gap-6 px-7 pb-10 pt-8 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-end">
+      <div className="relative grid min-h-[330px] grid-cols-1 gap-6 px-4 pb-10 pt-8 sm:px-6 md:grid-cols-[minmax(0,1fr)_240px] md:items-end lg:grid-cols-[minmax(0,1fr)_340px] lg:px-7">
         <div className="max-w-3xl animate-slide-up">
           <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.035] px-3 py-1.5 text-[10px] font-black uppercase tracking-[0.24em] text-ink-400">
             <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
@@ -62,8 +66,8 @@ export default function Hero({ channel: initial, onPlay }: Props) {
             )}
           </div>
 
-          <h1 className="mb-4 max-w-2xl text-4xl font-black leading-[0.95] tracking-[-0.02em] text-white md:text-6xl">
-            {channel.title}
+          <h1 className="mb-4 max-w-2xl text-3xl font-black leading-[0.95] tracking-[-0.02em] text-white sm:text-5xl md:text-6xl">
+            {group.display_name}
           </h1>
 
           <p className="mb-6 max-w-xl text-sm leading-relaxed text-ink-400">
@@ -72,7 +76,7 @@ export default function Hero({ channel: initial, onPlay }: Props) {
 
           <div className="flex flex-wrap items-center gap-3">
             <button
-              onClick={() => onPlay(channel, 'inline')}
+              onClick={() => play('inline')}
               className="btn-violet inline-flex items-center gap-2 text-sm"
             >
               <span>▶</span>
@@ -80,7 +84,7 @@ export default function Hero({ channel: initial, onPlay }: Props) {
             </button>
             {mpvAvailable && (
               <button
-                onClick={() => onPlay(channel, 'mpv')}
+                onClick={() => play('mpv')}
                 className="btn-ghost inline-flex items-center gap-2 text-sm"
               >
                 <span>⧉</span>
@@ -100,8 +104,8 @@ export default function Hero({ channel: initial, onPlay }: Props) {
           </div>
         </div>
 
-        <div className="hidden justify-self-end lg:block">
-          <div className="relative h-64 w-64 overflow-hidden rounded-2xl border border-white/10 bg-bg-elevated shadow-card">
+        <div className="hidden justify-self-end md:block">
+          <div className="relative h-48 w-48 overflow-hidden rounded-2xl border border-white/10 bg-bg-elevated shadow-card lg:h-64 lg:w-64">
             <ChannelLogo channel={channel} className="h-full w-full" size="lg" />
             <div className="absolute inset-0 rounded-2xl ring-1 ring-inset ring-white/10" />
           </div>

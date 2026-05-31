@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
+import { Play, Pause, Volume2, Volume1, VolumeX, Menu, X, Maximize, Minimize, Keyboard, ChevronRight } from 'lucide-react'
 import type Hls from 'hls.js'
 import type mpegts from 'mpegts.js'
 import type * as dashjs from 'dashjs'
-import type { Channel, StreamProbeResult } from '@/types'
+import type { Channel, ChannelVariant, StreamProbeResult } from '@/types'
 
 // Players carregados sob demanda (dynamic import) para tirar ~2MB do bundle
 // inicial — só baixam quando um stream do tipo correspondente é tocado.
@@ -32,9 +33,10 @@ function getFocusableElements(root: HTMLElement): HTMLElement[] {
 interface Props {
   channel: Channel
   mode: 'inline' | 'mpv'
+  variants?: ChannelVariant[]
   onClose: () => void
   onSwitchMode: (mode: 'inline' | 'mpv') => void
-  onPlay: (channel: Channel, mode?: 'inline' | 'mpv') => void
+  onPlay: (channel: Channel, mode?: 'inline' | 'mpv', variants?: ChannelVariant[]) => void
 }
 
 type Status = 'probing' | 'loading' | 'playing' | 'error' | 'mpv'
@@ -159,7 +161,7 @@ function probeFailureMessage(probe: StreamProbeResult, kind: StreamKind): string
 
 const PROBE_TIMEOUT_LABEL = '8s'
 
-export default function VideoPlayer({ channel, mode, onClose, onSwitchMode, onPlay }: Props) {
+export default function VideoPlayer({ channel, mode, variants, onClose, onSwitchMode, onPlay }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
   const prevActiveRef = useRef<HTMLElement | null>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -180,8 +182,31 @@ export default function VideoPlayer({ channel, mode, onClose, onSwitchMode, onPl
   const [hlsCurrentLevel, setHlsCurrentLevel] = useState<number>(-1)
   const [currentBitrate, setCurrentBitrate] = useState<number>(0)
   const [altSources, setAltSources] = useState<Channel[]>([])
+  const [drawerOpen, setDrawerOpen] = useState(false)
+  const [controlsVisible, setControlsVisible] = useState(true)
+  const [paused, setPaused] = useState(false)
+  const hideTimerRef = useRef<number | null>(null)
   const { mpvAvailable } = useAppContext()
   const streamKind = detectKind(channel.url)
+
+  // Auto-hide dos controles (estilo YouTube/Netflix): mostra ao mexer o mouse,
+  // some após 3s parado. Fica fixo enquanto pausado, drawer aberto ou hover nos controles.
+  const keepControls = drawerOpen || paused || showShortcuts || status !== 'playing'
+  const revealControls = useCallback(() => {
+    setControlsVisible(true)
+    if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current)
+    hideTimerRef.current = window.setTimeout(() => setControlsVisible(false), 3000)
+  }, [])
+
+  useEffect(() => {
+    if (keepControls) {
+      if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current)
+      setControlsVisible(true)
+      return
+    }
+    revealControls()
+    return () => { if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current) }
+  }, [keepControls, revealControls, channel.id])
 
   const destroyPlayers = useCallback(() => {
     if (hlsRef.current) { hlsRef.current.destroy(); hlsRef.current = null }
@@ -526,6 +551,27 @@ export default function VideoPlayer({ channel, mode, onClose, onSwitchMode, onPl
     try { localStorage.setItem('iptv_muted', v.muted ? '1' : '0') } catch { /* ignore */ }
   }, [])
 
+  const togglePlay = useCallback(() => {
+    const v = videoRef.current
+    if (!v) return
+    if (v.paused) void v.play().catch(() => {})
+    else v.pause()
+  }, [])
+
+  // Sincroniza estado pausado com o elemento de vídeo.
+  useEffect(() => {
+    const v = videoRef.current
+    if (!v) return
+    const onPause = () => setPaused(true)
+    const onPlaying = () => setPaused(false)
+    v.addEventListener('pause', onPause)
+    v.addEventListener('playing', onPlaying)
+    return () => {
+      v.removeEventListener('pause', onPause)
+      v.removeEventListener('playing', onPlaying)
+    }
+  }, [channel.id, mode])
+
   useEffect(() => {
     const v = videoRef.current
     if (!v) return
@@ -576,6 +622,8 @@ export default function VideoPlayer({ channel, mode, onClose, onSwitchMode, onPl
       const key = e.key
       if (key === 'Escape') {
         e.preventDefault()
+        if (showShortcuts) { setShowShortcuts(false); return }
+        if (drawerOpen) { setDrawerOpen(false); return }
         handleClose()
         return
       }
@@ -619,7 +667,7 @@ export default function VideoPlayer({ channel, mode, onClose, onSwitchMode, onPl
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [handleClose, mode, toggleFullscreen, toggleMute])
+  }, [handleClose, mode, toggleFullscreen, toggleMute, drawerOpen, showShortcuts])
 
   useEffect(() => {
     return () => {
@@ -674,15 +722,29 @@ export default function VideoPlayer({ channel, mode, onClose, onSwitchMode, onPl
         }
       }}
     >
-      <aside className="hidden w-80 flex-shrink-0 flex-col border-r border-white/10 bg-bg-surface/80 p-5 backdrop-blur-xl lg:flex">
+      {/* Drawer flutuante (esquerda) — info do canal + fontes. Some por padrão. */}
+      {drawerOpen && (
+        <button
+          onClick={() => setDrawerOpen(false)}
+          aria-label="Fechar painel"
+          className="absolute inset-0 z-30 bg-black/40 backdrop-blur-[2px] animate-fade-in"
+        />
+      )}
+      <aside
+        className={`absolute inset-y-0 left-0 z-40 flex w-80 max-w-[88vw] flex-col overflow-y-auto border-r border-white/10 bg-bg-surface/95 p-5 shadow-card backdrop-blur-2xl transition-transform duration-200 ${
+          drawerOpen ? 'translate-x-0' : '-translate-x-full'
+        }`}
+        aria-hidden={!drawerOpen}
+      >
         <div className="mb-5 flex items-center justify-between">
           <StatusPill status={status} />
           <button
-            onClick={handleClose}
+            onClick={() => setDrawerOpen(false)}
             className="flex h-11 w-11 items-center justify-center rounded-xl border border-white/10 text-ink-400 transition hover:border-white/25 hover:text-white focus:outline-none focus:ring-2 focus:ring-violet-500/40"
-            aria-label="Fechar player"
+            aria-label="Fechar painel"
+            tabIndex={drawerOpen ? 0 : -1}
           >
-            ✕
+            <X size={18} />
           </button>
         </div>
 
@@ -708,6 +770,40 @@ export default function VideoPlayer({ channel, mode, onClose, onSwitchMode, onPl
           <div className="text-sm leading-relaxed text-ink-300">{connectionNote || kindLabel(streamKind)}</div>
         </div>
 
+        {variants && variants.length > 1 && (
+          <div className="mb-5 rounded-2xl border border-white/10 bg-black/20 p-3">
+            <div className="mb-2 text-[10px] font-black uppercase tracking-[0.18em] text-ink-500">
+              Fontes & qualidade
+            </div>
+            <div className="grid max-h-56 gap-1.5 overflow-y-auto pr-1">
+              {variants.map(v => {
+                const current = v.id === channel.id
+                return (
+                  <button
+                    key={v.id}
+                    onClick={() => { if (!current) onPlay(v, 'inline', variants) }}
+                    aria-current={current ? 'true' : undefined}
+                    tabIndex={drawerOpen ? 0 : -1}
+                    className={`flex items-center gap-2 rounded-lg border px-2.5 py-2 text-left transition focus:outline-none focus:ring-2 focus:ring-violet-500/40 ${
+                      current
+                        ? 'border-emerald-400/40 bg-emerald-500/10'
+                        : 'border-white/[0.06] bg-white/[0.02] hover:border-violet-400/40 hover:bg-violet-500/10'
+                    }`}
+                  >
+                    <QualityBadge quality={v.quality} />
+                    <span className="min-w-0 flex-1 truncate text-[11px] font-mono text-ink-300">
+                      {v.source || 'fonte'}
+                    </span>
+                    {current
+                      ? <span className="text-[10px] font-black text-emerald-300">ATUAL</span>
+                      : <ChevronRight size={14} className="text-violet-300" />}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        )}
+
         {status === 'playing' && hlsLevels.length > 0 && (
           <div className="mb-3 rounded-xl border border-white/10 bg-black/20 p-2 text-xs text-ink-400">
             <span className="font-bold text-ink-300">Qualidade: </span>
@@ -723,11 +819,11 @@ export default function VideoPlayer({ channel, mode, onClose, onSwitchMode, onPl
         )}
 
         <div className="mt-auto grid gap-2">
-          <button onClick={() => void loadInline()} className="btn-violet justify-center text-sm">
+          <button onClick={() => void loadInline()} className="btn-violet justify-center text-sm" tabIndex={drawerOpen ? 0 : -1}>
             {status === 'playing' ? 'Recarregar stream' : status === 'error' ? 'Tentar novamente' : 'Testar no player interno'}
           </button>
           {mpvAvailable && (
-            <button onClick={() => onSwitchMode('mpv')} className="btn-ghost justify-center text-sm">
+            <button onClick={() => onSwitchMode('mpv')} className="btn-ghost justify-center text-sm" tabIndex={drawerOpen ? 0 : -1}>
               Abrir no mpv
             </button>
           )}
@@ -739,16 +835,37 @@ export default function VideoPlayer({ channel, mode, onClose, onSwitchMode, onPl
         </div>
       </aside>
 
-      <main className="flex min-w-0 flex-1 flex-col">
-        <div className="flex flex-shrink-0 items-center justify-between border-b border-white/10 bg-bg-base/90 px-4 py-3 lg:hidden">
-          <div className="min-w-0">
-            <div className="truncate text-sm font-bold text-white">{channel.title}</div>
-            <div className="truncate text-xs text-ink-500">{connectionNote || kindLabel(streamKind)}</div>
+      {/* Área de vídeo — ocupa toda a tela */}
+      <main
+        className={`relative flex-1 overflow-hidden bg-black ${controlsVisible || keepControls ? '' : 'cursor-none'}`}
+        onMouseMove={revealControls}
+      >
+        {/* Barra superior flutuante (auto-hide): hambúrguer + título + fechar */}
+        <div className={`pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center gap-3 bg-gradient-to-b from-black/80 to-transparent px-4 py-3 transition-opacity duration-300 ${
+          controlsVisible || keepControls ? 'opacity-100' : 'opacity-0'
+        }`}>
+          <button
+            onClick={() => setDrawerOpen(o => !o)}
+            aria-label="Abrir/fechar painel do canal"
+            aria-expanded={drawerOpen}
+            className="pointer-events-auto flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-xl border border-white/15 bg-black/40 text-white backdrop-blur-md transition hover:bg-white/10 focus:outline-none focus:ring-2 focus:ring-violet-500/40"
+          >
+            <Menu size={20} />
+          </button>
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-sm font-black text-white drop-shadow">{channel.title}</div>
+            <div className="truncate text-[11px] text-ink-300">{connectionNote || kindLabel(streamKind)}</div>
           </div>
-          <button onClick={handleClose} className="ml-3 flex h-11 w-11 items-center justify-center rounded-xl border border-white/10 text-ink-300 focus:outline-none focus:ring-2 focus:ring-violet-500/40" aria-label="Fechar player">✕</button>
+          <button
+            onClick={handleClose}
+            aria-label="Fechar player"
+            className="pointer-events-auto flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-xl border border-white/15 bg-black/40 text-white backdrop-blur-md transition hover:border-white/30 hover:bg-white/10 focus:outline-none focus:ring-2 focus:ring-violet-500/40"
+          >
+            <X size={18} />
+          </button>
         </div>
 
-        <div className="relative flex-1 overflow-hidden bg-black">
+        <div className="absolute inset-0 overflow-hidden bg-black">
           {mode === 'mpv' ? (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-5 bg-[radial-gradient(circle_at_center,rgba(16,185,129,0.12),transparent_45%),#050508] px-6 text-center">
               <div className="h-24 w-24 overflow-hidden rounded-3xl border border-emerald-500/25 shadow-emerald">
@@ -777,7 +894,21 @@ export default function VideoPlayer({ channel, mode, onClose, onSwitchMode, onPl
                 muted={muted}
                 aria-label={`Vídeo — ${channel.title}`}
                 onPlay={() => setStatus('playing')}
+                onClick={togglePlay}
               />
+
+              {/* Indicador central de pausa (clique no vídeo alterna play/pause) */}
+              {status === 'playing' && paused && (
+                <button
+                  onClick={togglePlay}
+                  aria-label="Continuar"
+                  className="absolute inset-0 z-10 flex items-center justify-center bg-black/30 transition"
+                >
+                  <span className="flex h-20 w-20 items-center justify-center rounded-full border border-white/20 bg-black/50 text-white backdrop-blur-md">
+                    <Play size={32} className="ml-1" fill="currentColor" />
+                  </span>
+                </button>
+              )}
 
               {(status === 'probing' || status === 'loading') && (
                 <div className="absolute inset-0 flex items-center justify-center bg-[radial-gradient(circle_at_center,rgba(124,58,237,0.16),transparent_42%),rgba(5,5,8,0.94)] px-6">
@@ -810,10 +941,11 @@ export default function VideoPlayer({ channel, mode, onClose, onSwitchMode, onPl
                         <div className="mb-2 text-[10px] font-black uppercase tracking-[0.16em] text-ink-600">
                           Mesma emissora em outras fontes
                         </div>
-                        <div className="flex flex-wrap justify-center gap-2">
+                        <div className="flex flex-wrap justify-center gap-2" role="list" aria-label="Fontes alternativas">
                           {altSources.map(alt => (
                             <button
                               key={alt.id}
+                              role="listitem"
                               onClick={() => { onClose(); setTimeout(() => onPlay(alt, 'inline'), 50) }}
                               className="rounded-lg border border-white/10 bg-bg-elevated px-3 py-1.5 text-xs text-ink-300 transition hover:border-violet-400/30 hover:text-white"
                               title={`${alt.source} · ${alt.url.slice(0, 60)}`}
@@ -829,9 +961,14 @@ export default function VideoPlayer({ channel, mode, onClose, onSwitchMode, onPl
               )}
 
               {status === 'playing' && (
-                <div className="absolute inset-x-0 bottom-0 flex items-center gap-4 bg-gradient-to-t from-black/80 to-transparent p-4 opacity-0 transition-opacity duration-300 hover:opacity-100 focus-within:opacity-100">
-                  <button onClick={toggleMute} title="M" className="flex h-11 w-11 items-center justify-center rounded-lg text-center text-sm text-white hover:bg-white/10 focus:outline-none focus:ring-2 focus:ring-violet-500/40" aria-label="Alternar mudo">
-                    {muted ? '🔇' : volume > 0.5 ? '🔊' : '🔉'}
+                <div className={`absolute inset-x-0 bottom-0 z-20 flex items-center gap-3 bg-gradient-to-t from-black/85 via-black/40 to-transparent p-4 transition-opacity duration-300 ${
+                  controlsVisible || keepControls ? 'opacity-100' : 'pointer-events-none opacity-0'
+                }`}>
+                  <button onClick={togglePlay} title="Espaço" className="flex h-11 w-11 items-center justify-center rounded-lg text-white hover:bg-white/10 focus:outline-none focus:ring-2 focus:ring-violet-500/40" aria-label={paused ? 'Reproduzir' : 'Pausar'}>
+                    {paused ? <Play size={20} fill="currentColor" /> : <Pause size={20} fill="currentColor" />}
+                  </button>
+                  <button onClick={toggleMute} title="M" className="flex h-11 w-11 items-center justify-center rounded-lg text-white hover:bg-white/10 focus:outline-none focus:ring-2 focus:ring-violet-500/40" aria-label="Alternar mudo">
+                    {muted ? <VolumeX size={20} /> : volume > 0.5 ? <Volume2 size={20} /> : <Volume1 size={20} />}
                   </button>
                   <input
                     type="range" min={0} max={1} step={0.05}
@@ -865,16 +1002,16 @@ export default function VideoPlayer({ channel, mode, onClose, onSwitchMode, onPl
                         : `${Math.round(currentBitrate / 1000)} kbps`}
                     </span>
                   )}
-                  <button onClick={toggleFullscreen} className="min-h-11 rounded-lg border border-white/15 px-4 py-2 text-sm text-white hover:bg-white/10 focus:outline-none focus:ring-2 focus:ring-violet-500/40" aria-label="Tela cheia">
-                    {fullscreen ? 'Sair da tela cheia' : 'Tela cheia'}
+                  <button onClick={toggleFullscreen} className="flex h-11 w-11 items-center justify-center rounded-lg border border-white/15 text-white hover:bg-white/10 focus:outline-none focus:ring-2 focus:ring-violet-500/40" aria-label={fullscreen ? 'Sair da tela cheia' : 'Tela cheia'} title={fullscreen ? 'Sair da tela cheia (F)' : 'Tela cheia (F)'}>
+                    {fullscreen ? <Minimize size={18} /> : <Maximize size={18} />}
                   </button>
                   <button
                     onClick={() => setShowShortcuts(v => !v)}
-                    className="min-h-11 rounded-lg border border-white/10 px-3 py-2 text-xs text-ink-400 hover:text-white focus:outline-none focus:ring-2 focus:ring-violet-500/40"
+                    className="flex h-11 w-11 items-center justify-center rounded-lg border border-white/10 text-ink-400 hover:text-white focus:outline-none focus:ring-2 focus:ring-violet-500/40"
                     title="Atalhos de teclado (?)"
                     aria-label="Ver atalhos de teclado"
                   >
-                    ?
+                    <Keyboard size={18} />
                   </button>
                 </div>
               )}
@@ -884,7 +1021,7 @@ export default function VideoPlayer({ channel, mode, onClose, onSwitchMode, onPl
                 <div className="absolute right-4 bottom-16 z-10 rounded-2xl border border-white/15 bg-black/85 p-4 text-xs backdrop-blur-xl" role="dialog" aria-label="Atalhos de teclado">
                   <div className="mb-3 flex items-center justify-between gap-6">
                     <span className="font-black uppercase tracking-wider text-white">Atalhos</span>
-                    <button onClick={() => setShowShortcuts(false)} className="text-ink-500 hover:text-white">✕</button>
+                    <button onClick={() => setShowShortcuts(false)} className="text-ink-500 hover:text-white" aria-label="Fechar atalhos"><X size={14} /></button>
                   </div>
                   <table className="w-full border-collapse">
                     <tbody className="space-y-0">

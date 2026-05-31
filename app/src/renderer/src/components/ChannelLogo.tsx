@@ -74,6 +74,7 @@ export default function ChannelLogo({ channel, className = '', size = 'md' }: Pr
   if (!src || failed) {
     return (
       <div
+        role="img"
         className={`flex items-center justify-center bg-gradient-to-br ${gradient}
                     font-bold text-white select-none ${textSize} ${className}`}
         aria-label={channel.title}

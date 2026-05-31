@@ -1,12 +1,13 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
-import type { Category, Channel } from '@/types'
+import type { Category, Channel, ChannelGroup } from '@/types'
+import { channelToGroup } from '@/lib/groups'
 import CategoryRow from './CategoryRow'
-import { fetchChannels } from '@/api/client'
+import { fetchChannelGroups } from '@/api/client'
 
 vi.mock('@/api/client', () => ({
-  fetchChannels: vi.fn(),
+  fetchChannelGroups: vi.fn(),
 }))
 
 function channel(id: string, title = `Canal ${id}`): Channel {
@@ -22,19 +23,23 @@ function channel(id: string, title = `Canal ${id}`): Channel {
   }
 }
 
+function group(id: string, title = `Canal ${id}`): ChannelGroup {
+  return channelToGroup(channel(id, title))
+}
+
 describe('CategoryRow', () => {
-  it('renderiza canais iniciais e carrega mais itens da categoria', async () => {
+  it('renderiza grupos iniciais e carrega mais itens da categoria', async () => {
     const user = userEvent.setup()
     const category: Category = { slug: 'esportes', title: 'Esportes', count: 3 }
-    vi.mocked(fetchChannels).mockResolvedValue({
+    vi.mocked(fetchChannelGroups).mockResolvedValue({
       ok: true,
       total: 3,
       offset: 1,
       limit: 40,
-      channels: [channel('2', 'SporTV'), channel('3', 'ESPN')],
+      groups: [group('2', 'SporTV'), group('3', 'ESPN')],
     })
 
-    render(<CategoryRow category={category} channels={[channel('1', 'Bandsports')]} onPlay={vi.fn()} isActive />)
+    render(<CategoryRow category={category} groups={[group('1', 'Bandsports')]} onPlay={vi.fn()} isActive />)
 
     expect(screen.getByRole('heading', { name: 'Esportes' })).toBeInTheDocument()
     expect(screen.getByText('1+')).toBeInTheDocument()
@@ -42,7 +47,7 @@ describe('CategoryRow', () => {
     await user.click(screen.getByRole('button', { name: 'Ver mais' }))
 
     await waitFor(() => expect(screen.getByText('SporTV')).toBeInTheDocument())
-    expect(fetchChannels).toHaveBeenCalledWith({ category: 'esportes', limit: 40, offset: 1 })
+    expect(fetchChannelGroups).toHaveBeenCalledWith({ category: 'esportes', limit: 40, offset: 1 })
     expect(screen.getByText('3')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Ver mais' })).not.toBeInTheDocument()
   })
@@ -50,7 +55,7 @@ describe('CategoryRow', () => {
   it('não exibe paginação para categorias virtuais', () => {
     const category: Category = { slug: '__favorites__', title: 'Favoritos', count: 10 }
 
-    render(<CategoryRow category={category} channels={[channel('fav')]} onPlay={vi.fn()} isActive={false} />)
+    render(<CategoryRow category={category} groups={[group('fav')]} onPlay={vi.fn()} isActive={false} />)
 
     expect(screen.getByRole('heading', { name: 'Favoritos' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Ver mais' })).not.toBeInTheDocument()

@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { fetchStats } from '@/api/client'
 import type { StatsResponse, StatsHistoryPoint } from '@/api/client'
+import { CardGridSkeleton, BlockSkeleton } from './PanelSkeleton'
 
 interface Props {
   backendReady: boolean
@@ -96,7 +97,7 @@ export default function StatsPanel({ backendReady }: Props) {
   const lastVal = data?.latest_validation
 
   return (
-    <section className="mx-7 my-7 space-y-6">
+    <section className="mx-4 my-6 space-y-6 sm:mx-6 lg:mx-7 lg:my-7" aria-busy={loading}>
       <header className="flex items-center justify-between">
         <div>
           <h1 className="text-xl font-black tracking-tight text-ink-50">Estatísticas</h1>
@@ -118,6 +119,13 @@ export default function StatsPanel({ backendReady }: Props) {
       {!data?.generated && !loading && !err && (
         <div className="rounded-xl border border-amber-400/20 bg-amber-400/[0.06] px-4 py-3 text-sm text-amber-200">
           Nenhum snapshot gerado ainda. Rode o dashboard/validação para popular os dados.
+        </div>
+      )}
+
+      {loading && !data && (
+        <div className="space-y-6">
+          <CardGridSkeleton cards={8} />
+          <BlockSkeleton height="h-44" />
         </div>
       )}
 

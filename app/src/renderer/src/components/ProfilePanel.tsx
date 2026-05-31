@@ -71,7 +71,7 @@ export default function ProfilePanel(): React.JSX.Element {
   const initial = (name.trim() || 'V')[0].toUpperCase()
 
   return (
-    <section className="mx-7 my-7 space-y-6">
+    <section className="mx-4 my-6 space-y-6 sm:mx-6 lg:mx-7 lg:my-7">
       <header className="flex items-center gap-4">
         <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-violet-500 to-violet-700 text-2xl font-black text-white shadow-glow">
           {initial}
@@ -132,7 +132,7 @@ export default function ProfilePanel(): React.JSX.Element {
               <div key={ch.id} className="flex items-center gap-3 rounded-lg px-2 py-1.5 hover:bg-white/[0.03]">
                 <span className="flex-1 truncate text-sm text-ink-200">{ch.title}</span>
                 <span className="text-[11px] text-ink-600">{ch.group}</span>
-                <button onClick={() => removeHistory(ch.id)} className="text-ink-700 hover:text-red-300" aria-label="Remover">✕</button>
+                <button onClick={() => removeHistory(ch.id)} className="text-ink-700 hover:text-red-300" aria-label={`Remover ${ch.title} do histórico`}>✕</button>
               </div>
             ))}
           </div>

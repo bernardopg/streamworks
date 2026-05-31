@@ -106,9 +106,9 @@ export default function StatusOverview({ categories, backendState, backendReady,
   }
 
   return (
-    <section className="mx-7 -mt-5 rounded-2xl border border-white/10 bg-[#0A0A14]/88 shadow-card backdrop-blur-2xl">
+    <section className="mx-4 -mt-5 rounded-2xl border border-white/10 bg-[#0A0A14]/88 shadow-card backdrop-blur-2xl sm:mx-6 lg:mx-7">
       {/* Top bar: pills + metrics */}
-      <div className="flex flex-col gap-2 p-3 xl:flex-row xl:items-center xl:justify-between">
+      <div className="flex flex-col gap-3 p-3 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex flex-wrap items-center gap-2">
           <Pill ok={backendReady} label={backendReady ? 'backend ativo' : 'backend iniciando'} />
           <Pill ok={hlsProxy} label={hlsProxy ? 'proxy pronto' : 'proxy aguardando'} />

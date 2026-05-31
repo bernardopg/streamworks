@@ -1,12 +1,15 @@
-import { useState, useEffect, useCallback, useRef } from 'react'
-import { fetchBackendState, fetchCategories, fetchChannels } from '@/api/client'
-import type { BackendStateResponse, Category, Channel, PlayerState } from '@/types'
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
+import { fetchBackendState, fetchCategories, fetchChannelGroups, fetchCategoryBrands } from '@/api/client'
+import type { BackendStateResponse, Category, Channel, ChannelGroup, PlayerState } from '@/types'
+import { channelToGroup } from '@/lib/groups'
 import { AppContext } from '@/context/AppContext'
 import { useFavorites } from '@/hooks/useFavorites'
 import { useHistory } from '@/hooks/useHistory'
 import Sidebar, { SYSTEM_SLUGS } from '@/components/Sidebar'
 import Hero from '@/components/Hero'
 import CategoryRow from '@/components/CategoryRow'
+import CategoryGrid from '@/components/CategoryGrid'
+import EmptyState from '@/components/EmptyState'
 import VideoPlayer from '@/components/VideoPlayer'
 import SearchOverlay from '@/components/SearchOverlay'
 import TitleBar from '@/components/TitleBar'
@@ -18,7 +21,7 @@ import ProfilePanel from '@/components/ProfilePanel'
 
 interface CategoryData {
   category: Category
-  channels: Channel[]
+  groups: ChannelGroup[]
   loaded: boolean
 }
 
@@ -37,6 +40,9 @@ export default function App() {
 
   const [categories, setCategories] = useState<Category[]>([])
   const [activeCategory, setActiveCategory] = useState<string>('destaque')
+  const [activeBrand, setActiveBrand] = useState<string | null>(null)
+  const [sidebarOpen, setSidebarOpen] = useState(false)
+  const [fullBrands, setFullBrands] = useState<Record<string, { brand: string; count: number }[]>>({})
   const [categoryData, setCategoryData] = useState<Map<string, CategoryData>>(new Map())
   const [player, setPlayer] = useState<PlayerState>({ channel: null, isOpen: false, mode: 'inline' })
   const [searchOpen, setSearchOpen] = useState(false)
@@ -106,11 +112,11 @@ export default function App() {
 
     requestedCategorySlugs.current.add(slug)
     try {
-      const res = await fetchChannels({ category: slug, limit: 40 })
+      const res = await fetchChannelGroups({ category: slug, limit: 40 })
       if (res.ok) {
         setCategoryData(prev => {
           const next = new Map(prev)
-          next.set(slug, { category: cat, channels: res.channels, loaded: true })
+          next.set(slug, { category: cat, groups: res.groups, loaded: true })
           return next
         })
       } else {
@@ -134,8 +140,19 @@ export default function App() {
     void loadCategory(activeCategory)
   }, [activeCategory, backendReady, loadCategory])
 
-  const openPlayer = useCallback((channel: Channel, mode: 'inline' | 'mpv' = 'inline') => {
-    setPlayer({ channel, isOpen: true, mode })
+  // Lista COMPLETA de marcas da categoria focada (a sidebar usa isto em vez de
+  // derivar só da 1ª página de grupos carregada).
+  useEffect(() => {
+    if (!backendReady || activeCategory.startsWith('__') || fullBrands[activeCategory]) return
+    let cancelled = false
+    fetchCategoryBrands(activeCategory)
+      .then(res => { if (!cancelled && res.ok) setFullBrands(prev => ({ ...prev, [activeCategory]: res.brands })) })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [activeCategory, backendReady, fullBrands])
+
+  const openPlayer = useCallback((channel: Channel, mode: 'inline' | 'mpv' = 'inline', variants?: import('@/types').ChannelVariant[]) => {
+    setPlayer({ channel, isOpen: true, mode, variants })
     pushHistory(channel)
   }, [pushHistory])
 
@@ -172,8 +189,8 @@ export default function App() {
     return () => window.removeEventListener('keydown', handler)
   }, [player.isOpen, searchOpen, closePlayer])
 
-  const featuredChannels = categoryData.get('destaque')?.channels ?? []
-  const heroChannel = featuredChannels[0] ?? null
+  const featuredGroups = categoryData.get('destaque')?.groups ?? []
+  const heroChannel = featuredGroups[0]?.primary ?? null
   const activeData = categoryData.get(activeCategory)
   const showFocusedSkeleton = backendReady
     && !activeCategory.startsWith('__')
@@ -183,7 +200,7 @@ export default function App() {
     && !activeCategory.startsWith('__')
     && activeCategory !== 'destaque'
     && activeData?.loaded
-    && activeData.channels.length === 0
+    && activeData.groups.length === 0
 
   if (error) {
     return (
@@ -207,6 +224,35 @@ export default function App() {
     ...categories,
   ]
 
+  // Marcas (emissoras) por categoria, derivadas dos grupos já carregados.
+  // Ex: esportes -> [{brand:'ESPN', count:6}, {brand:'PREMIERE', count:5}, ...]
+  const brandsByCategory = useMemo(() => {
+    const map: Record<string, { brand: string; count: number }[]> = {}
+    for (const [slug, data] of categoryData) {
+      if (slug.startsWith('__')) continue
+      // Lista completa do backend tem prioridade; senão deriva da 1ª página.
+      if (fullBrands[slug]) { map[slug] = fullBrands[slug]; continue }
+      const counts = new Map<string, number>()
+      for (const g of data.groups) counts.set(g.brand, (counts.get(g.brand) ?? 0) + 1)
+      map[slug] = [...counts.entries()]
+        .map(([brand, count]) => ({ brand, count }))
+        .sort((a, b) => b.count - a.count || a.brand.localeCompare(b.brand, 'pt-BR'))
+    }
+    return map
+  }, [categoryData, fullBrands])
+
+  const selectCategory = useCallback((slug: string) => {
+    setActiveCategory(slug)
+    setActiveBrand(null)
+    setSidebarOpen(false)
+  }, [])
+
+  const selectBrand = useCallback((slug: string, brand: string) => {
+    setActiveCategory(slug)
+    setActiveBrand(prev => (prev === brand ? null : brand))
+    setSidebarOpen(false)
+  }, [])
+
   return (
     <AppContext.Provider value={{
       favorites,
@@ -221,19 +267,38 @@ export default function App() {
     }}>
       <div className="relative flex h-full flex-col overflow-hidden bg-[#07070D] text-ink-100">
         <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,rgba(124,58,237,0.10),transparent_22%),linear-gradient(90deg,rgba(255,255,255,0.025)_1px,transparent_1px),linear-gradient(180deg,rgba(255,255,255,0.018)_1px,transparent_1px)] bg-[length:auto,44px_44px,44px_44px]" />
-        <TitleBar nowPlaying={player.channel} onSearch={() => setSearchOpen(true)} />
+        <TitleBar
+          nowPlaying={player.channel}
+          onSearch={() => setSearchOpen(true)}
+          onToggleSidebar={() => setSidebarOpen(o => !o)}
+        />
 
         <div className="relative flex flex-1 overflow-hidden">
-          <Sidebar
-            categories={allSidebarCategories}
-            activeCategory={activeCategory}
-            onSelectCategory={setActiveCategory}
-            onSearch={() => setSearchOpen(true)}
-            onClearHistory={clearHistory}
-            nowPlaying={player.channel}
-          />
+          {/* Overlay para fechar o drawer em janelas estreitas */}
+          {sidebarOpen && (
+            <button
+              onClick={() => setSidebarOpen(false)}
+              aria-label="Fechar menu lateral"
+              className="absolute inset-0 z-30 bg-black/60 backdrop-blur-sm lg:hidden"
+            />
+          )}
+          <div className={`absolute inset-y-0 left-0 z-40 transition-transform duration-200 lg:static lg:z-auto lg:translate-x-0 ${
+            sidebarOpen ? 'translate-x-0' : '-translate-x-full'
+          }`}>
+            <Sidebar
+              categories={allSidebarCategories}
+              activeCategory={activeCategory}
+              activeBrand={activeBrand}
+              brandsByCategory={brandsByCategory}
+              onSelectCategory={selectCategory}
+              onSelectBrand={selectBrand}
+              onSearch={() => { setSearchOpen(true); setSidebarOpen(false) }}
+              onClearHistory={clearHistory}
+              nowPlaying={player.channel}
+            />
+          </div>
 
-          <main className="flex-1 overflow-y-auto overflow-x-hidden scroll-smooth bg-black/[0.10]" aria-label="Biblioteca IPTV">
+          <main className="flex-1 overflow-y-auto overflow-x-hidden scroll-smooth bg-black/[0.10]" aria-label="Biblioteca IPTV" aria-busy={!backendReady || showFocusedSkeleton}>
             {!backendReady ? (
               <LoadingState />
             ) : SYSTEM_SLUGS.includes(activeCategory) ? (
@@ -272,14 +337,23 @@ export default function App() {
                   }}
                 />
 
-                <div className="space-y-9 px-7 py-7">
+                <div className="space-y-8 px-4 py-6 sm:px-6 lg:space-y-9 lg:px-7 lg:py-7">
                   {/* Favoritos (virtual row) */}
                   {favorites.length > 0 && (activeCategory === '__favorites__' || activeCategory === 'destaque') && (
                     <CategoryRow
                       category={{ ...VIRTUAL_FAVORITES, count: favorites.length }}
-                      channels={favorites}
+                      groups={favorites.map(channelToGroup)}
                       onPlay={openPlayer}
                       isActive={activeCategory === '__favorites__'}
+                    />
+                  )}
+                  {favorites.length === 0 && activeCategory === '__favorites__' && (
+                    <EmptyState
+                      icon="♥"
+                      title="Nenhum favorito ainda"
+                      message="Clique no coração de um canal para salvá-lo aqui e ter acesso rápido depois."
+                      actionLabel="Explorar canais"
+                      onAction={() => selectCategory('destaque')}
                     />
                   )}
 
@@ -287,24 +361,49 @@ export default function App() {
                   {history.length > 0 && (activeCategory === '__history__' || activeCategory === 'destaque') && (
                     <CategoryRow
                       category={{ ...VIRTUAL_HISTORY, count: history.length }}
-                      channels={history}
+                      groups={history.map(channelToGroup)}
                       onPlay={openPlayer}
                       isActive={activeCategory === '__history__'}
                     />
                   )}
+                  {history.length === 0 && activeCategory === '__history__' && (
+                    <EmptyState
+                      icon="↺"
+                      title="Nada assistido ainda"
+                      message="Os canais que você abrir aparecem aqui para você retomar de onde parou."
+                      actionLabel="Explorar canais"
+                      onAction={() => selectCategory('destaque')}
+                    />
+                  )}
 
-                  {/* Category rows */}
-                  {categories.map(cat => {
-                    if (activeCategory !== 'destaque' && activeCategory !== cat.slug) return null
+                  {/* Em Destaque: fileiras horizontais (preview por categoria) */}
+                  {activeCategory === 'destaque' && categories.map(cat => {
                     const data = categoryData.get(cat.slug)
-                    if (!data?.loaded || data.channels.length === 0) return null
+                    if (!data?.loaded || data.groups.length === 0) return null
                     return (
                       <CategoryRow
                         key={cat.slug}
                         category={cat}
-                        channels={data.channels}
+                        groups={data.groups}
                         onPlay={openPlayer}
-                        isActive={activeCategory === cat.slug}
+                        isActive={false}
+                      />
+                    )
+                  })}
+
+                  {/* Categoria focada: grid em grade + filtro de marca */}
+                  {activeCategory !== 'destaque' && categories.map(cat => {
+                    if (activeCategory !== cat.slug) return null
+                    const data = categoryData.get(cat.slug)
+                    if (!data?.loaded || data.groups.length === 0) return null
+                    return (
+                      <CategoryGrid
+                        key={cat.slug}
+                        category={cat}
+                        groups={data.groups}
+                        brandFilter={activeBrand}
+                        onPlay={openPlayer}
+                        onClearBrand={() => setActiveBrand(null)}
                       />
                     )
                   })}
@@ -327,6 +426,7 @@ export default function App() {
           <VideoPlayer
             channel={player.channel}
             mode={player.mode}
+            variants={player.variants}
             onClose={closePlayer}
             onSwitchMode={switchPlayerMode}
             onPlay={openPlayer}

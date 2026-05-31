@@ -1,0 +1,132 @@
+import { useRef, useState, useCallback, useEffect, useMemo } from 'react'
+import type { Category, Channel, ChannelGroup, ChannelVariant } from '@/types'
+import { fetchChannelGroups } from '@/api/client'
+import ChannelCard from './ChannelCard'
+import EmptyState from './EmptyState'
+import { useArrowNav } from '@/hooks/useArrowNav'
+
+const GRID_STYLE: React.CSSProperties = {
+  gridTemplateColumns: 'repeat(auto-fill, minmax(clamp(150px, 22vw, 190px), 1fr))',
+}
+
+interface Props {
+  category: Category
+  groups: ChannelGroup[]
+  brandFilter: string | null
+  onPlay: (channel: Channel, mode?: 'inline' | 'mpv', variants?: ChannelVariant[]) => void
+  onClearBrand: () => void
+}
+
+export default function CategoryGrid({ category, groups: initialGroups, brandFilter, onPlay, onClearBrand }: Props) {
+  const sentinelRef = useRef<HTMLDivElement>(null)
+  const onArrowNav = useArrowNav('grid')
+  const [groups, setGroups] = useState(initialGroups)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [hasMore, setHasMore] = useState(category.count > initialGroups.length)
+
+  useEffect(() => {
+    setGroups(initialGroups)
+    setHasMore(category.count > initialGroups.length)
+  }, [category.slug, category.count, initialGroups])
+
+  const loadMore = useCallback(async () => {
+    if (loadingMore || !hasMore) return
+    setLoadingMore(true)
+    try {
+      const currentLength = groups.length
+      const res = await fetchChannelGroups({ category: category.slug, limit: 60, offset: currentLength })
+      if (res.ok && res.groups.length > 0) {
+        setGroups(prev => [...prev, ...res.groups])
+        setHasMore(currentLength + res.groups.length < res.total)
+      } else {
+        setHasMore(false)
+      }
+    } catch {
+      setHasMore(false)
+    } finally {
+      setLoadingMore(false)
+    }
+  }, [category.slug, groups.length, hasMore, loadingMore])
+
+  // Auto-carrega ao chegar perto do fim (IntersectionObserver no sentinela).
+  useEffect(() => {
+    const el = sentinelRef.current
+    if (!el || !hasMore) return
+    const io = new IntersectionObserver(
+      entries => { if (entries[0]?.isIntersecting) void loadMore() },
+      { rootMargin: '600px' },
+    )
+    io.observe(el)
+    return () => io.disconnect()
+  }, [hasMore, loadMore])
+
+  const visible = useMemo(
+    () => (brandFilter ? groups.filter(g => g.brand === brandFilter) : groups),
+    [groups, brandFilter],
+  )
+
+  // Filtro de marca pode esconder tudo que está carregado: puxa mais até achar ou esgotar.
+  useEffect(() => {
+    if (brandFilter && visible.length === 0 && hasMore && !loadingMore) void loadMore()
+  }, [brandFilter, visible.length, hasMore, loadingMore, loadMore])
+
+  return (
+    <section className="mx-auto w-full max-w-[1600px] animate-fade-in" aria-label={category.title}>
+      <div className="mb-4 flex items-center gap-3">
+        <div className="h-5 w-1 flex-shrink-0 rounded-full bg-gradient-to-b from-violet-400 to-violet-700" />
+        <h2 className="text-base font-black tracking-tight text-white">{category.title}</h2>
+        {brandFilter ? (
+          <button
+            onClick={onClearBrand}
+            className="flex items-center gap-1.5 rounded-full border border-violet-400/30 bg-violet-500/15 px-3 py-1 text-xs font-bold text-violet-100 transition hover:bg-violet-500/25 focus:outline-none focus:ring-2 focus:ring-violet-500/40"
+          >
+            {brandFilter}
+            <span className="text-violet-300">✕</span>
+          </button>
+        ) : (
+          <span className="font-mono text-xs text-ink-700">{visible.length}{hasMore ? '+' : ''}</span>
+        )}
+      </div>
+
+      <div
+        className="grid gap-3 sm:gap-4"
+        style={GRID_STYLE}
+        aria-busy={loadingMore}
+        onKeyDown={onArrowNav}
+      >
+        {visible.map(group => (
+          <ChannelCard key={group.key} group={group} onPlay={onPlay} layout="grid" />
+        ))}
+
+        {loadingMore && [1, 2, 3, 4, 5, 6].map(i => (
+          <div key={i} className="skeleton h-[224px] w-full rounded-xl" aria-hidden="true" />
+        ))}
+      </div>
+
+      {brandFilter && visible.length === 0 && !loadingMore && (
+        <EmptyState
+          icon="⊘"
+          title={`Sem canais da marca ${brandFilter}`}
+          message="Nenhum canal dessa emissora carregado nesta seção. Limpe o filtro para ver todos."
+          actionLabel="Limpar filtro"
+          onAction={onClearBrand}
+        />
+      )}
+
+      {/* Sentinela p/ scroll infinito */}
+      <div ref={sentinelRef} className="h-1 w-full" />
+
+      {hasMore && !loadingMore && (
+        <div className="mt-6 flex justify-center">
+          <button
+            onClick={() => void loadMore()}
+            aria-label={`Carregar mais canais de ${category.title}`}
+            className="rounded-xl border border-violet-400/25 bg-violet-500/10 px-5 py-2.5 text-sm font-bold text-violet-200 transition hover:bg-violet-500/20 focus:outline-none focus:ring-2 focus:ring-violet-500/40"
+          >
+            Carregar mais canais
+          </button>
+        </div>
+      )}
+    </section>
+  )
+}

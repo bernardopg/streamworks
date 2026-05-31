@@ -3,12 +3,22 @@ import type { Channel } from '@/types'
 interface Props {
   nowPlaying?: Channel | null
   onSearch?: () => void
+  onToggleSidebar?: () => void
 }
 
-export default function TitleBar({ nowPlaying, onSearch }: Props) {
+export default function TitleBar({ nowPlaying, onSearch, onToggleSidebar }: Props) {
   return (
     <div className="drag-region flex h-10 flex-shrink-0 items-center justify-between border-b border-white/10 bg-[#050508]/95 px-4 backdrop-blur-xl">
       <div className="no-drag flex items-center gap-3">
+        {onToggleSidebar && (
+          <button
+            onClick={onToggleSidebar}
+            className="flex h-7 w-7 items-center justify-center rounded-lg border border-white/10 text-ink-300 transition hover:border-violet-400/30 hover:text-white focus:outline-none focus:ring-2 focus:ring-violet-500/40 lg:hidden"
+            aria-label="Abrir/fechar menu lateral"
+          >
+            ☰
+          </button>
+        )}
         <div className="relative flex h-5 w-5 items-center justify-center rounded-md border border-violet-400/25 bg-violet-400/10">
           <div className="h-1.5 w-1.5 rounded-full bg-violet-300 shadow-violet-sm" />
         </div>

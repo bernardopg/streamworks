@@ -1,5 +1,8 @@
+import { useState, useEffect } from 'react'
 import type { Category, Channel } from '@/types'
 import ChannelLogo from './ChannelLogo'
+
+export interface BrandEntry { brand: string; count: number }
 
 const CATEGORY_ICONS: Record<string, string> = {
   __favorites__:   '♥',
@@ -35,7 +38,10 @@ export const SYSTEM_SLUGS = SYSTEM_ITEMS.map(i => i.slug)
 interface Props {
   categories: Category[]
   activeCategory: string
+  activeBrand?: string | null
+  brandsByCategory?: Record<string, BrandEntry[]>
   onSelectCategory: (slug: string) => void
+  onSelectBrand?: (slug: string, brand: string) => void
   onSearch: () => void
   onClearHistory?: () => void
   nowPlaying: Channel | null
@@ -47,13 +53,22 @@ function compactCount(count: number): string {
   return String(count)
 }
 
-export default function Sidebar({ categories, activeCategory, onSelectCategory, onSearch, onClearHistory, nowPlaying }: Props) {
+export default function Sidebar({
+  categories, activeCategory, activeBrand, brandsByCategory = {},
+  onSelectCategory, onSelectBrand, onSearch, onClearHistory, nowPlaying,
+}: Props) {
   const hasFavorites = categories.some(c => c.slug === '__favorites__')
   const hasHistory = categories.some(c => c.slug === '__history__')
   const regularCats = categories.filter(c => !c.slug.startsWith('__'))
+  const [expanded, setExpanded] = useState<string | null>(activeCategory)
+
+  // Mantém a categoria ativa expandida quando trocada por fora (ex: busca, hero).
+  useEffect(() => {
+    if (!activeCategory.startsWith('__')) setExpanded(activeCategory)
+  }, [activeCategory])
 
   return (
-    <aside className="flex w-72 flex-shrink-0 flex-col overflow-y-auto border-r border-white/10 bg-[#07070D]/88 backdrop-blur-xl" aria-label="Navegação da biblioteca">
+    <aside className="flex h-full w-72 max-w-[85vw] flex-shrink-0 flex-col overflow-y-auto border-r border-white/10 bg-[#07070D]/95 backdrop-blur-xl lg:bg-[#07070D]/88" aria-label="Navegação da biblioteca">
       <div className="px-4 pb-4 pt-5">
         <div className="mb-4 rounded-2xl border border-white/10 bg-white/[0.035] p-3">
           <div className="mb-1 flex items-center gap-2">
@@ -126,13 +141,16 @@ export default function Sidebar({ categories, activeCategory, onSelectCategory, 
         <SectionTitle>Categorias</SectionTitle>
         <div className="space-y-1">
           {regularCats.map(cat => (
-            <SidebarItem
+            <CategoryNavItem
               key={cat.slug}
-              slug={cat.slug}
-              title={cat.title}
-              count={cat.count}
+              category={cat}
               active={activeCategory === cat.slug}
-              onClick={() => onSelectCategory(cat.slug)}
+              expanded={expanded === cat.slug}
+              brands={brandsByCategory[cat.slug] ?? []}
+              activeBrand={activeCategory === cat.slug ? activeBrand ?? null : null}
+              onSelect={() => { onSelectCategory(cat.slug); setExpanded(cat.slug) }}
+              onToggle={() => setExpanded(prev => (prev === cat.slug ? null : cat.slug))}
+              onSelectBrand={brand => onSelectBrand?.(cat.slug, brand)}
             />
           ))}
         </div>
@@ -192,6 +210,94 @@ interface SidebarItemProps {
   count: number
   active: boolean
   onClick: () => void
+}
+
+interface CategoryNavItemProps {
+  category: Category
+  active: boolean
+  expanded: boolean
+  brands: BrandEntry[]
+  activeBrand: string | null
+  onSelect: () => void
+  onToggle: () => void
+  onSelectBrand: (brand: string) => void
+}
+
+function CategoryNavItem({
+  category, active, expanded, brands, activeBrand, onSelect, onToggle, onSelectBrand,
+}: CategoryNavItemProps) {
+  const icon = CATEGORY_ICONS[category.slug] ?? '◉'
+  // Só vale a pena dropdown quando há marca com >1 canal (senão é lista plana de 1:1).
+  const meaningfulBrands = brands.filter(b => b.count > 1)
+  const canExpand = brands.length > 1
+  const open = expanded && canExpand
+
+  return (
+    <div>
+      <div className={`group flex min-h-11 w-full items-center gap-2 rounded-xl border pl-3 pr-1.5 transition ${
+        active
+          ? 'border-violet-400/25 bg-violet-400/[0.14] text-white shadow-violet-sm'
+          : 'border-transparent text-ink-500 hover:border-white/10 hover:bg-white/[0.035] hover:text-ink-200'
+      }`}>
+        <button
+          onClick={onSelect}
+          aria-current={active ? 'page' : undefined}
+          className="flex min-h-11 flex-1 items-center gap-3 py-2.5 text-sm font-semibold focus:outline-none"
+        >
+          <span className={`flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-lg border text-[10px] font-black ${
+            active ? 'border-violet-300/30 bg-violet-300/15 text-violet-100' : 'border-white/10 bg-black/20 text-ink-500 group-hover:text-violet-300'
+          }`}>
+            {icon}
+          </span>
+          <span className="min-w-0 flex-1 truncate text-left">{category.title}</span>
+          {category.count > 0 && (
+            <span className={`flex-shrink-0 rounded-md px-1.5 py-0.5 font-mono text-[10px] ${
+              active ? 'bg-black/25 text-violet-100' : 'bg-white/[0.035] text-ink-700 group-hover:text-ink-500'
+            }`}>
+              {compactCount(category.count)}
+            </span>
+          )}
+        </button>
+        {canExpand && (
+          <button
+            onClick={onToggle}
+            aria-label={open ? `Recolher ${category.title}` : `Expandir ${category.title}`}
+            aria-expanded={open}
+            className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg text-ink-600 transition hover:bg-white/10 hover:text-violet-300 focus:outline-none focus:ring-2 focus:ring-violet-500/35"
+          >
+            <span className={`text-[10px] transition-transform duration-200 ${open ? 'rotate-90' : ''}`}>▶</span>
+          </button>
+        )}
+      </div>
+
+      {open && (
+        <div className="mb-1 ml-5 mt-1 space-y-0.5 border-l border-white/10 pl-2 animate-fade-in">
+          {(meaningfulBrands.length > 0 ? meaningfulBrands : brands).map(b => {
+            const on = activeBrand === b.brand
+            return (
+              <button
+                key={b.brand}
+                onClick={() => onSelectBrand(b.brand)}
+                aria-pressed={on}
+                className={`flex min-h-9 w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium transition focus:outline-none focus:ring-2 focus:ring-violet-500/30 ${
+                  on
+                    ? 'bg-violet-500/20 text-violet-100'
+                    : 'text-ink-500 hover:bg-white/[0.04] hover:text-ink-200'
+                }`}
+              >
+                <span className="min-w-0 flex-1 truncate text-left">{b.brand}</span>
+                <span className={`flex-shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px] ${
+                  on ? 'bg-black/25 text-violet-100' : 'bg-white/[0.04] text-ink-700'
+                }`}>
+                  {b.count}
+                </span>
+              </button>
+            )
+          })}
+        </div>
+      )}
+    </div>
+  )
 }
 
 function SidebarItem({ slug, title, count, active, onClick }: SidebarItemProps) {

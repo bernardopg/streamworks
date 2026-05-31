@@ -59,11 +59,17 @@ export default function KodiPanel({ backendReady }: Props) {
   return (
     <div className="space-y-4">
       {/* Status summary */}
-      <div className="flex flex-wrap gap-2">
-        <StatusBadge ok={Boolean(kodiBinary)} label={kodiBinary ? 'kodi instalado' : 'kodi não encontrado'} />
-        <StatusBadge ok={pvrInstalled} label={pvrInstalled ? 'pvr.iptvsimple ok' : 'pvr.iptvsimple ausente'} />
-        <StatusBadge ok={inputstreamsOk} label={inputstreamsOk ? 'inputstreams ok' : `${missingInputstreams.length} inputstream(s) faltando`} />
-      </div>
+      {status === null && backendReady ? (
+        <div className="flex flex-wrap gap-2" aria-hidden="true">
+          {[1, 2, 3].map(i => <div key={i} className="skeleton h-6 w-32 rounded-full" />)}
+        </div>
+      ) : (
+        <div className="flex flex-wrap gap-2">
+          <StatusBadge ok={Boolean(kodiBinary)} label={kodiBinary ? 'kodi instalado' : 'kodi não encontrado'} />
+          <StatusBadge ok={pvrInstalled} label={pvrInstalled ? 'pvr.iptvsimple ok' : 'pvr.iptvsimple ausente'} />
+          <StatusBadge ok={inputstreamsOk} label={inputstreamsOk ? 'inputstreams ok' : `${missingInputstreams.length} inputstream(s) faltando`} />
+        </div>
+      )}
 
       {/* Missing inputstreams detail */}
       {missingInputstreams.length > 0 && (

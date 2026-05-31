@@ -2,13 +2,15 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
-import { fetchBackendState, fetchCategories, fetchChannels } from '@/api/client'
-import type { Category, Channel } from '@/types'
+import { fetchBackendState, fetchCategories, fetchChannelGroups, fetchCategoryBrands } from '@/api/client'
+import type { Category, Channel, ChannelGroup } from '@/types'
+import { channelToGroup } from '@/lib/groups'
 
 vi.mock('@/api/client', () => ({
   fetchBackendState: vi.fn(),
   fetchCategories: vi.fn(),
-  fetchChannels: vi.fn(),
+  fetchChannelGroups: vi.fn(),
+  fetchCategoryBrands: vi.fn(),
 }))
 
 function channel(id: string, title: string): Channel {
@@ -22,6 +24,10 @@ function channel(id: string, title: string): Channel {
     quality: 'HD',
     tvg_id: id,
   }
+}
+
+function groupOf(id: string, title: string): ChannelGroup {
+  return channelToGroup(channel(id, title))
 }
 
 const categories: Category[] = [
@@ -63,11 +69,11 @@ vi.mock('@/components/Hero', () => ({
 }))
 
 vi.mock('@/components/CategoryRow', () => ({
-  default: ({ category, channels, onPlay }: { category: Category; channels: Channel[]; onPlay: (channel: Channel) => void }) => (
+  default: ({ category, groups, onPlay }: { category: Category; groups: ChannelGroup[]; onPlay: (channel: Channel) => void }) => (
     <section aria-label={`row ${category.slug}`}>
       <div>{category.title}</div>
-      {channels.map(channel => (
-        <button key={channel.id} onClick={() => onPlay(channel)}>{channel.title}</button>
+      {groups.map(group => (
+        <button key={group.key} onClick={() => onPlay(group.primary)}>{group.display_name}</button>
       ))}
     </section>
   ),
@@ -123,13 +129,14 @@ describe('App', () => {
       mpv: { running: false, socket: '' },
     })
     vi.mocked(fetchCategories).mockResolvedValue({ ok: true, categories })
-    vi.mocked(fetchChannels).mockImplementation(async opts => ({
+    vi.mocked(fetchChannelGroups).mockImplementation(async opts => ({
       ok: true,
       total: 1,
       offset: opts.offset ?? 0,
       limit: opts.limit ?? 40,
-      channels: [channel(opts.category ?? 'generic', `${opts.category ?? 'Generic'} Canal`)],
+      groups: [groupOf(opts.category ?? 'generic', `${opts.category ?? 'Generic'} Canal`)],
     }))
+    vi.mocked(fetchCategoryBrands).mockResolvedValue({ ok: true, category: '', brands: [] })
   })
 
   it('carrega categorias, abre player pela hero e fecha pelo Escape', async () => {

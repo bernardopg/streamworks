@@ -15,6 +15,7 @@ import subprocess
 import sys
 import threading
 import time
+import unicodedata
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -224,6 +225,174 @@ def _detect_quality(title: str) -> str:
     return "SD"
 
 
+# ---------------------------------------------------------------------------
+# Channel grouping — collapse source/quality variants of the same channel into
+# a single group so the UI shows "ESPN 2" once and offers the feeds in a popup.
+# ---------------------------------------------------------------------------
+
+# Ordem de qualidade para ranquear variantes (maior = melhor).
+_QUALITY_RANK: dict[str, int] = {"4K": 4, "FHD": 3, "HD": 2, "SD": 1}
+
+# Tokens de qualidade removidos ao derivar o nome-base.
+_QUALITY_TOKEN_RE = re.compile(
+    r"\b(?:4K|UHD|2160P?|FHD|FULL\s*HD|1080P?|HD|720P?|SD|480P?|HQ|HEVC|H\.?26[45])\b",
+    re.IGNORECASE,
+)
+# Tags de variante/feed alternativo: [ALTER], (ALT), (BACKUP), (SAMSUNGTV) etc.
+_VARIANT_TAG_RE = re.compile(r"\s*[\[\(][^\[\]\(\)]*[\]\)]")
+# Sufixo de feed alternativo via dígito sobrescrito (¹²³⁴…) ou "²" colado.
+_SUPERSCRIPT_RE = re.compile(r"[¹²³⁰-⁹]+")
+# Ruído de pontuação/separadores nas pontas.
+_EDGE_NOISE_RE = re.compile(r"^[\s\-\|•·:]+|[\s\-\|•·:]+$")
+# Número de canal colado ao nome: "ESPN2" -> "ESPN 2" (só quando há letra antes).
+_GLUED_NUM_RE = re.compile(r"([A-Za-z])(\d{1,2})$")
+
+
+def _strip_accents(text: str) -> str:
+    return "".join(
+        c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c)
+    )
+
+
+def _channel_base_name(clean_title: str) -> str:
+    """Deriva uma chave de agrupamento estável a partir do título limpo.
+
+    Preserva o NÚMERO do canal (ESPN 2 ≠ ESPN), mas remove qualidade
+    (HD/SD/FHD/4K), tags de feed alternativo ([ALTER], superscript, device) e
+    normaliza espaçamento/acentos para que "ESPN2 HD" e "ESPN 2 HD [ALTER]"
+    caiam no mesmo grupo "ESPN 2".
+    """
+    t = clean_title
+    t = _SUPERSCRIPT_RE.sub("", t)           # COMBATE HD² -> COMBATE HD
+    t = _VARIANT_TAG_RE.sub("", t)           # remove [ALTER], (TCL TV)…
+    t = _QUALITY_TOKEN_RE.sub(" ", t)        # remove tokens de qualidade
+    t = _EDGE_NOISE_RE.sub("", t)
+    t = re.sub(r"\s{2,}", " ", t).strip()
+    t = _strip_accents(t).upper()
+    # "ESPN2" -> "ESPN 2" para casar com "ESPN 2"
+    t = _GLUED_NUM_RE.sub(r"\1 \2", t)
+    t = re.sub(r"\s{2,}", " ", t).strip()
+    return t or _strip_accents(clean_title).upper().strip()
+
+
+def _channel_brand(clean_title: str) -> str:
+    """Marca/emissora do canal: nome-base SEM o número final.
+
+    Agrupa famílias: ESPN/ESPN 2/ESPN 6 -> 'ESPN'; SPORTV/SPORTV 2 -> 'SPORTV';
+    PREMIERE 3/PREMIERE CLUBES -> 'PREMIERE'. Usado para filtros na sidebar.
+    """
+    base = _channel_base_name(clean_title)
+    # Remove um número de canal no final ("ESPN 2" -> "ESPN").
+    brand = re.sub(r"\s+\d{1,3}$", "", base).strip()
+    return brand or base
+
+
+def _channel_display_name(clean_title: str) -> str:
+    """Nome humano do canal para o card: remove só qualidade e tags de feed,
+    preservando acentuação e capitalização originais."""
+    t = _SUPERSCRIPT_RE.sub("", clean_title)
+    t = _VARIANT_TAG_RE.sub("", t)
+    t = _QUALITY_TOKEN_RE.sub(" ", t)
+    t = _EDGE_NOISE_RE.sub("", t)
+    t = re.sub(r"\s{2,}", " ", t).strip()
+    # normaliza "ESPN2" -> "ESPN 2" mantendo o resto
+    t = _GLUED_NUM_RE.sub(r"\1 \2", t)
+    t = re.sub(r"\s{2,}", " ", t).strip()
+    return t or clean_title.strip()
+
+
+def _variant_label(channel: dict) -> str:
+    """Rótulo curto da variante para o popup: 'FHD · br-rcrodrigues [ALTER]'."""
+    quality = channel.get("quality", "SD")
+    source = channel.get("source", "") or "fonte"
+    title = channel.get("title", "")
+    tag_match = _VARIANT_TAG_RE.search(title)
+    tag = tag_match.group(0).strip() if tag_match else ""
+    sup = _SUPERSCRIPT_RE.search(title)
+    extra = ""
+    if tag:
+        extra = f" {tag}"
+    elif sup:
+        extra = f" alt{sup.group(0)}"
+    return f"{quality} · {source}{extra}"
+
+
+def _build_channel_groups(channels: list[dict]) -> list[dict]:
+    """Agrupa canais por nome-base, preservando variantes (fonte/qualidade).
+
+    Mantém a ordem de primeira aparição dos grupos (a lista de entrada já vem
+    ordenada pelo profile). Variantes ordenadas por qualidade desc e fonte.
+    Variantes com mesma URL são deduplicadas.
+    """
+    groups: dict[str, dict] = {}
+    order: list[str] = []
+    for ch in channels:
+        key = _channel_base_name(ch["title"])
+        grp = groups.get(key)
+        if grp is None:
+            grp = {
+                "key": key,
+                "display_name": _channel_display_name(ch["title"]),
+                "brand": _channel_brand(ch["title"]),
+                "logo": ch.get("logo", ""),
+                "group": ch.get("group", ""),
+                "_seen_urls": set(),
+                "variants": [],
+            }
+            groups[key] = grp
+            order.append(key)
+        url = ch.get("url", "")
+        if url in grp["_seen_urls"]:
+            continue
+        grp["_seen_urls"].add(url)
+        if not grp["logo"] and ch.get("logo"):
+            grp["logo"] = ch["logo"]
+        grp["variants"].append(
+            {
+                "id": ch["id"],
+                "title": ch["title"],
+                "url": url,
+                "logo": ch.get("logo", ""),
+                "group": ch.get("group", ""),
+                "source": ch.get("source", ""),
+                "quality": ch.get("quality", "SD"),
+                "tvg_id": ch.get("tvg_id", ""),
+                "label": _variant_label(ch),
+            }
+        )
+
+    result: list[dict] = []
+    for key in order:
+        grp = groups[key]
+        variants = sorted(
+            grp["variants"],
+            key=lambda v: (
+                -_QUALITY_RANK.get(v["quality"], 0),
+                v["source"],
+                v["title"],
+            ),
+        )
+        qualities = sorted(
+            {v["quality"] for v in variants},
+            key=lambda q: -_QUALITY_RANK.get(q, 0),
+        )
+        result.append(
+            {
+                "key": key,
+                "display_name": grp["display_name"],
+                "brand": grp["brand"],
+                "logo": grp["logo"],
+                "group": grp["group"],
+                "quality": qualities[0] if qualities else "SD",
+                "qualities": qualities,
+                "variant_count": len(variants),
+                "primary": variants[0],
+                "variants": variants,
+            }
+        )
+    return result
+
+
 def _profile_matches_channel(channel: dict, profile: dict) -> bool:
     title_lower = channel["title"].lower()
     group_lower = channel["group"].lower()
@@ -253,6 +422,7 @@ class ChannelStore:
         self._lock = threading.Lock()
         self._channels: list[dict] = []
         self._by_category: dict[str, list[dict]] = {}
+        self._by_category_groups: dict[str, list[dict]] = {}
         self._categories: list[dict] = []
         self._mtime: float = 0.0
         self._profiles_mtime: float = 0.0
@@ -305,6 +475,7 @@ class ChannelStore:
             if not path.exists():
                 self._channels = []
                 self._by_category = {}
+                self._by_category_groups = {}
                 self._categories = []
                 return
 
@@ -338,7 +509,11 @@ class ChannelStore:
                 )
 
             by_category: dict[str, list[dict]] = {}
+            # Variante completa por categoria (só dedup por id, mantém fontes/qualidades).
+            # Usado para agrupar canais e oferecer as variantes no popup da UI.
+            by_category_raw: dict[str, list[dict]] = {}
             seen_ids_per_cat: dict[str, set[str]] = {}
+            seen_raw_ids_per_cat: dict[str, set[str]] = {}
             seen_titles_per_cat: dict[str, set[str]] = {}
 
             for profile in profiles:
@@ -348,13 +523,22 @@ class ChannelStore:
                     continue
                 if cat not in by_category:
                     by_category[cat] = []
+                    by_category_raw[cat] = []
                     seen_ids_per_cat[cat] = set()
+                    seen_raw_ids_per_cat[cat] = set()
                     seen_titles_per_cat[cat] = set()
 
                 max_entries = int(profile.get("max_entries") or 0)
                 for ch in channels:
                     if max_entries and len(by_category[cat]) >= max_entries:
                         break
+                    # Raw: mantém todas as variantes que casam o profile (id-dedup).
+                    if (
+                        ch["id"] not in seen_raw_ids_per_cat[cat]
+                        and _profile_matches_channel(ch, profile)
+                    ):
+                        by_category_raw[cat].append(ch)
+                        seen_raw_ids_per_cat[cat].add(ch["id"])
                     if ch["id"] in seen_ids_per_cat[cat]:
                         continue
                     title_key = ch["title"].lower()
@@ -392,9 +576,14 @@ class ChannelStore:
             if uncategorized:
                 if "todos" not in by_category:
                     by_category["todos"] = []
+                    by_category_raw["todos"] = []
                     seen_ids_per_cat["todos"] = set()
+                    seen_raw_ids_per_cat["todos"] = set()
                     seen_titles_per_cat["todos"] = set()
                 for ch in uncategorized:
+                    if ch["id"] not in seen_raw_ids_per_cat["todos"]:
+                        by_category_raw["todos"].append(ch)
+                        seen_raw_ids_per_cat["todos"].add(ch["id"])
                     if ch["id"] in seen_ids_per_cat["todos"]:
                         continue
                     title_key = ch["title"].lower()
@@ -423,8 +612,35 @@ class ChannelStore:
                         featured_seen.add(ch["id"])
             if featured:
                 by_category["destaque"] = featured[:24]
+                # Destaque raw: para cada canal em destaque, junta todas as
+                # variantes (mesmo nome-base) vindas dos pools raw de origem.
+                feat_base = {_channel_base_name(ch["title"]) for ch in featured[:24]}
+                dest_raw: list[dict] = []
+                dest_seen: set[str] = set()
+                for ch in featured[:24]:
+                    if ch["id"] not in dest_seen:
+                        dest_raw.append(ch)
+                        dest_seen.add(ch["id"])
+                for cat in (
+                    "esportes", "noticias", "filmes-series",
+                    "infantil", "musica", "religiosos",
+                ):
+                    for ch in by_category_raw.get(cat, []):
+                        if (
+                            ch["id"] not in dest_seen
+                            and _channel_base_name(ch["title"]) in feat_base
+                        ):
+                            dest_raw.append(ch)
+                            dest_seen.add(ch["id"])
+                by_category_raw["destaque"] = dest_raw
 
-            # Build ordered category list
+            # Pré-computa grupos por categoria (nome-base + variantes).
+            by_category_groups: dict[str, list[dict]] = {
+                cat: _build_channel_groups(by_category_raw.get(cat, []))
+                for cat in by_category
+            }
+
+            # Build ordered category list — count = nº de grupos (o que a UI mostra)
             ordered_cats = sorted(
                 by_category.keys(),
                 key=lambda s: (
@@ -435,7 +651,7 @@ class ChannelStore:
                 {
                     "slug": cat,
                     "title": _CATEGORY_LABELS.get(cat, cat.replace("-", " ").title()),
-                    "count": len(by_category[cat]),
+                    "count": len(by_category_groups.get(cat) or by_category[cat]),
                 }
                 for cat in ordered_cats
                 if by_category[cat]
@@ -443,6 +659,7 @@ class ChannelStore:
 
             self._channels = channels
             self._by_category = by_category
+            self._by_category_groups = by_category_groups
             self._categories = categories
 
     def get_categories(self) -> list[dict]:
@@ -483,6 +700,57 @@ class ChannelStore:
                 for ch in pool[offset : offset + limit]
             ]
             return {"total": total, "offset": offset, "limit": limit, "channels": page}
+
+    def get_channel_groups(
+        self,
+        category: str = "",
+        query: str = "",
+        limit: int = 40,
+        offset: int = 0,
+    ) -> dict:
+        """Retorna grupos de canais (nome-base + variantes), paginados por GRUPO."""
+        self.refresh()
+        with self._lock:
+            if category and category in self._by_category_groups:
+                pool = self._by_category_groups[category]
+            else:
+                # Sem categoria: agrupa o catálogo inteiro (mais caro; usado raro).
+                pool = _build_channel_groups(self._channels)
+
+            if query:
+                q = query.lower()
+                pool = [
+                    g
+                    for g in pool
+                    if q in g["display_name"].lower()
+                    or q in g.get("group", "").lower()
+                    or any(q in v.get("source", "").lower() for v in g["variants"])
+                ]
+
+            total = len(pool)
+            limit = min(max(1, limit), 200)
+            offset = max(0, offset)
+            page = [
+                {k: v for k, v in g.items() if not k.startswith("_")}
+                for g in pool[offset : offset + limit]
+            ]
+            return {"total": total, "offset": offset, "limit": limit, "groups": page}
+
+    def get_category_brands(self, category: str) -> dict:
+        """Lista completa de marcas (emissoras) de uma categoria, com contagem
+        de grupos. Usado pela sidebar para o dropdown de filtro."""
+        self.refresh()
+        with self._lock:
+            groups = self._by_category_groups.get(category, [])
+            counts: dict[str, int] = {}
+            for g in groups:
+                brand = g.get("brand") or g.get("display_name", "")
+                counts[brand] = counts.get(brand, 0) + 1
+        brands = [
+            {"brand": b, "count": c}
+            for b, c in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
+        ]
+        return {"category": category, "brands": brands}
 
     def logo_allowed(self, logo_url: str) -> bool:
         """Return True only for remote logos present in the loaded channel catalog."""
@@ -1343,6 +1611,27 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                     category=cat, query=q, limit=limit, offset=offset
                 )
                 json_response(self, {"ok": True, **result})
+                return
+
+            if parsed.path == "/api/channel-groups":
+                query = parse_qs(parsed.query)
+                cat = query.get("category", [""])[0].strip()
+                q = query.get("q", [""])[0].strip()
+                try:
+                    limit = min(int(query.get("limit", ["40"])[0]), 200)
+                    offset = max(int(query.get("offset", ["0"])[0]), 0)
+                except (ValueError, IndexError):
+                    limit, offset = 40, 0
+                result = store.get_channel_groups(
+                    category=cat, query=q, limit=limit, offset=offset
+                )
+                json_response(self, {"ok": True, **result})
+                return
+
+            if parsed.path == "/api/category-brands":
+                query = parse_qs(parsed.query)
+                cat = query.get("category", [""])[0].strip()
+                json_response(self, {"ok": True, **store.get_category_brands(cat)})
                 return
 
             if parsed.path == "/api/kodi/status":

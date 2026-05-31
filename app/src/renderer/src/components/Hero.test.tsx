@@ -2,12 +2,13 @@ import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppContext } from '@/context/AppContext'
-import { fetchChannels } from '@/api/client'
+import { fetchChannelGroups } from '@/api/client'
+import { channelToGroup } from '@/lib/groups'
 import type { Channel } from '@/types'
 import Hero from './Hero'
 
 vi.mock('@/api/client', () => ({
-  fetchChannels: vi.fn(),
+  fetchChannelGroups: vi.fn(),
 }))
 
 function channel(id: string, title: string): Channel {
@@ -47,12 +48,12 @@ function renderHero(mpvAvailable = true) {
 describe('Hero', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    vi.mocked(fetchChannels).mockResolvedValue({
+    vi.mocked(fetchChannelGroups).mockResolvedValue({
       ok: true,
       total: 2,
       offset: 0,
       limit: 8,
-      channels: [channel('one', 'Canal Um'), channel('two', 'Canal Dois')],
+      groups: [channelToGroup(channel('one', 'Canal Um')), channelToGroup(channel('two', 'Canal Dois'))],
     })
   })
 
@@ -71,9 +72,9 @@ describe('Hero', () => {
     await user.click(screen.getByRole('button', { name: /abrir no mpv/i }))
     await user.click(screen.getByRole('button', { name: /copiar url/i }))
 
-    expect(fetchChannels).toHaveBeenCalledWith({ category: 'destaque', limit: 8 })
-    expect(onPlay).toHaveBeenNthCalledWith(1, expect.objectContaining({ id: 'one' }), 'inline')
-    expect(onPlay).toHaveBeenNthCalledWith(2, expect.objectContaining({ id: 'one' }), 'mpv')
+    expect(fetchChannelGroups).toHaveBeenCalledWith({ category: 'destaque', limit: 8 })
+    expect(onPlay).toHaveBeenNthCalledWith(1, expect.objectContaining({ id: 'one' }), 'inline', undefined)
+    expect(onPlay).toHaveBeenNthCalledWith(2, expect.objectContaining({ id: 'one' }), 'mpv', undefined)
     expect(writeText).toHaveBeenCalledWith('http://example.test/one.m3u8')
   })
 
@@ -88,6 +89,6 @@ describe('Hero', () => {
     expect(screen.getByRole('heading', { name: 'Canal Dois' })).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: /assistir agora/i }))
-    expect(onPlay).toHaveBeenCalledWith(expect.objectContaining({ id: 'two' }), 'inline')
+    expect(onPlay).toHaveBeenCalledWith(expect.objectContaining({ id: 'two' }), 'inline', undefined)
   })
 })

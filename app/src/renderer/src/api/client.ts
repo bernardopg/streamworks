@@ -1,6 +1,7 @@
 import type {
   BackendStateResponse,
   CategoriesResponse,
+  ChannelGroupsResponse,
   ChannelsResponse,
   KodiStatusResponse,
   PresetsResponse,
@@ -48,6 +49,31 @@ export async function fetchChannels(opts: {
   if (opts.offset != null) params.set('offset', String(opts.offset))
   const qs = params.toString()
   return get(`/api/channels${qs ? '?' + qs : ''}`)
+}
+
+export async function fetchChannelGroups(opts: {
+  category?: string
+  q?: string
+  limit?: number
+  offset?: number
+} = {}): Promise<ChannelGroupsResponse> {
+  const params = new URLSearchParams()
+  if (opts.category) params.set('category', opts.category)
+  if (opts.q) params.set('q', opts.q)
+  if (opts.limit != null) params.set('limit', String(opts.limit))
+  if (opts.offset != null) params.set('offset', String(opts.offset))
+  const qs = params.toString()
+  return get(`/api/channel-groups${qs ? '?' + qs : ''}`)
+}
+
+export interface CategoryBrandsResponse {
+  ok: boolean
+  category: string
+  brands: { brand: string; count: number }[]
+}
+
+export async function fetchCategoryBrands(category: string): Promise<CategoryBrandsResponse> {
+  return get(`/api/category-brands?category=${encodeURIComponent(category)}`)
 }
 
 export async function fetchBackendState(): Promise<BackendStateResponse> {

@@ -103,14 +103,16 @@ function ConfigEditor({ config, format, backendReady }: { config: ConfigName; fo
         </div>
       </div>
 
-      <textarea
-        value={text}
-        onChange={e => { setText(e.target.value); setDirty(true) }}
-        spellCheck={false}
-        disabled={!loaded}
-        className="h-[460px] w-full resize-none rounded-xl border border-white/10 bg-black/40 p-3 font-mono text-[12px] leading-relaxed text-ink-200 outline-none focus:border-violet-400/40"
-        placeholder={loaded ? '' : 'Carregando…'}
-      />
+      {loaded ? (
+        <textarea
+          value={text}
+          onChange={e => { setText(e.target.value); setDirty(true) }}
+          spellCheck={false}
+          className="h-[460px] w-full resize-none rounded-xl border border-white/10 bg-black/40 p-3 font-mono text-[12px] leading-relaxed text-ink-200 outline-none focus:border-violet-400/40"
+        />
+      ) : (
+        <div className="skeleton h-[460px] w-full rounded-xl" aria-label="Carregando configuração" />
+      )}
 
       {msg && (
         <div className={`rounded-lg border px-3 py-2 text-sm ${
@@ -166,7 +168,7 @@ export default function SettingsPanel({ backendReady }: Props) {
   const current = TABS.find(t => t.id === tab)!
 
   return (
-    <section className="mx-7 my-7 space-y-5">
+    <section className="mx-4 my-6 space-y-5 sm:mx-6 lg:mx-7 lg:my-7">
       <header>
         <h1 className="text-xl font-black tracking-tight text-ink-50">Configurações</h1>
         <p className="text-sm text-ink-500">Edite a config do pipeline, fontes e filtros. Alterações gravam direto nos arquivos (com backup).</p>
