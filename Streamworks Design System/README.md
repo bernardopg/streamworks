@@ -1,17 +1,17 @@
-# IPTV Control Room — Design System
+# Streamworks — Design System
 
-A self-contained design system for the **StreamWorks** project — a local-first
+A self-contained design system for the **Streamworks** project — a local-first
 toolchain for discovering, validating, and playing IPTV streams. The product is
-operator-facing: it looks and feels like a broadcast control room, not a
+operator-facing: it looks and feels like a broadcast operations desk, not a
 consumer streaming app.
 
-There are **two distinct visual surfaces** that share fundamentals (typography,
-spacing, motion) but diverge sharply on color and tone:
+There are **two product surfaces** that share the same Streamworks identity and
+diverge only in density and task focus:
 
 | Surface          | Where                                                     | Identity                                    | Accent                          |
 | ---------------- | --------------------------------------------------------- | ------------------------------------------- | ------------------------------- |
-| **StreamWorks**  | Electron desktop app (`app/`)                             | Living-room media browser, "Netflix-y" rows | Violet `#7C3AED` over `#07070D` |
-| **Control Room** | Python web UI (`src/webui/`) + Tk GUI (`src/iptv_gui.py`) | Broadcast desk, operator console            | Amber `#FF9557` over `#0b0e14`  |
+| **Streamworks app** | Electron desktop app (`app/`) | Living-room media browser, "Netflix-y" rows | Violet `#7C3AED` over `#07070D` |
+| **Streamworks operations** | Python web UI (`src/webui/`) + Tk GUI (`src/iptv_gui.py`) | Broadcast desk, operator console | Violet `#A78BFA` over `#07070D` |
 
 Both are dark-only. Both target a single power user, not a mass audience.
 
@@ -20,14 +20,14 @@ Both are dark-only. Both target a single power user, not a mass audience.
 This design system was reverse-engineered from a working codebase. The sources:
 
 - **Codebase mount**: `iptv/` — Python pipeline + Electron app + web UI
-  - `iptv/app/` — Electron + Vite + React + Tailwind ("StreamWorks")
+  - `iptv/app/` — Electron + Vite + React + Tailwind ("Streamworks")
   - `iptv/app/tailwind.config.ts` — primary token source for the violet surface
   - `iptv/app/src/renderer/src/index.css` — component primitives (`.btn-violet`, `.quality-badge`, etc.)
   - `iptv/app/src/renderer/src/components/` — 9 React components (Hero, Sidebar, ChannelCard, VideoPlayer, SearchOverlay, …)
-  - `iptv/src/webui/styles.css` — primary token source for the amber surface (899 lines, fully token-driven)
-  - `iptv/src/webui/index.html` — control room shell layout
+  - `iptv/src/webui/styles.css` — primary token source for the operations surface
+  - `iptv/src/webui/index.html` — Streamworks shell layout
   - `iptv/src/iptv_gui.py` — Tk desktop launcher (matches webui palette)
-  - `iptv/assets/iptv-control-room.svg` — official mark
+  - `iptv/assets/streamworks.svg` — official mark
   - `iptv/CLAUDE.md`, `iptv/README.md` — copy + tone reference (Brazilian Portuguese)
 
 No Figma was supplied. No external brand guidelines. The codebase is the
@@ -45,7 +45,7 @@ ui_kits/
   iptv-app/                   ← React (JSX) recreations of the Electron app
     index.html                ← interactive demo (browse → play)
     Sidebar.jsx, ChannelCard.jsx, Hero.jsx, …
-  iptv-webui/                 ← React recreations of the Control Room
+  iptv-webui/                 ← React recreations of the operations surface
     index.html                ← interactive demo (filter → select → play)
     TopBar.jsx, Hero.jsx, FilterPanel.jsx, EntryList.jsx, Player.jsx, …
 ```
@@ -81,13 +81,13 @@ When generating new copy for this brand, default to Brazilian Portuguese.
 | Hero lede (webui)          | "A biblioteca ativa usa **normalized.m3u** como base, cruza sinais de fetch, validação e perfis, e entrega uma sala de controle local para busca, triagem e playback rápido." |
 | Empty state (webui)        | "Selecione um canal — o player tenta o browser primeiro, com fallback para mpv se o stream bloquear CORS."                                                                    |
 | Error (app)                | "Servidor IPTV indisponível. Verifique se o backend está rodando na porta 8472."                                                                                              |
-| Sidebar header (app)       | "StreamWorks · ● ONLINE"                                                                                                                                                      |
+| Sidebar header (app)       | "Streamworks · ● ONLINE"                                                                                                                                                      |
 | Search placeholder (webui) | "globo, sport -xxx, source:br-pluto, group:news, language:portuguese, country:br"                                                                                             |
 
 ### Casing and punctuation
 
 - **Eyebrows / micro-labels** are `UPPERCASE` with wide tracking (`0.14em–0.22em`):
-  `BROADCAST CONTROL ROOM`, `PESSOAL`, `CATEGORIAS`, `TOCANDO`.
+  `STREAMWORKS`, `PESSOAL`, `CATEGORIAS`, `TOCANDO`.
 - **Headings** use sentence-case in Portuguese (only the first word and proper
   nouns capitalized): "Controle de sinal", "Filtro e recorte", "Biblioteca viva".
 - **Buttons** are sentence-case verbs: `Assistir`, `Limpar filtros`,
@@ -120,7 +120,7 @@ indifferent to anyone else. Lean into competence and quietness, not delight.
 
 Two parallel palettes share the same neutral ink scale and status colors.
 
-**Surface A — iptv-app ("StreamWorks")**
+**Surface A — iptv-app ("Streamworks")**
 
 - Canvas: near-black `#07070D` → elevated `#131328` → card `#0F0F22`
 - Accent: violet, anchored at `#7C3AED` (`violet-600`); hover at `violet-500`,
@@ -128,13 +128,13 @@ Two parallel palettes share the same neutral ink scale and status colors.
 - Live/now-playing accent: emerald `#10B981` (used as a _secondary_ signal,
   never primary)
 
-**Surface B — iptv-webui ("Control Room")**
+**Surface B — iptv-webui ("Streamworks operations")**
 
-- Canvas: indigo-black `#0b0e14` with subtle radial amber glow top-left
+- Canvas: deep black `#07070D` with subtle radial violet glow top-left
 - Panels: layered `#131a29` → `#1a2235` → `#212b42`
-- Accent: warm broadcast amber `#FF9557` → `#FF7A2A`, against signal-yellow
+- Accent: Streamworks violet `#A78BFA` → `#7C3AED`, with emerald signal states
   `#FFD66A` for highlights
-- Status: emerald `#4ade80`, amber-warn `#f4c261`, red `#ef4444`
+- Status: emerald `#4ade80`, amber warning `#f4c261`, red `#ef4444`
 
 **Status colors are shared across both surfaces.** Pills (`.pill-good`,
 `.pill-bad`, `.pill-warn`) use `rgba(color, 0.12)` fill + `rgba(color, 0.30)`
@@ -167,7 +167,7 @@ gutters are fluid: `clamp(12px, 1.8vw, 22px)`.
 - **Subtle texture**: the webui paints a 44px x 44px white-grid overlay at
   `1.5% alpha`, masked out toward the bottom — it reads as a faint tech-grid,
   not a pattern.
-- **Radial accent glows** at canvas corners (top-left amber, top-right
+- **Radial accent glows** at canvas corners (top-left violet, top-right
   signal-yellow on webui; bottom-left violet on the app hero).
 - **Channel-logo blur backdrop** on the Hero — same logo blown up, blurred,
   20% opacity, with a horizontal-gradient curtain on top.
@@ -239,8 +239,8 @@ to fade content into the canvas at card edges and hero bottoms.
 ### Imagery vibe
 
 There **is no photography** in this brand. Channel logos are functional
-assets, not stylized. The only "image" is the SVG control-room mark
-(`assets/iptv-control-room.svg`) — flat, geometric, amber-on-dark. If a
+assets, not stylized. The only "image" is the SVG Streamworks mark
+(`assets/streamworks.svg`) — geometric, violet-on-dark. If a
 mock needs an image, prefer the SVG mark, channel-logo style placeholders,
 or pure CSS gradients. Treat photographs as out-of-brand.
 
@@ -280,7 +280,7 @@ frequently — its scale is one notch tighter than the webui's.
 
 ## ICONOGRAPHY
 
-The IPTV Control Room project is **icon-light**. There is no icon font, no
+The Streamworks project is **icon-light**. There is no icon font, no
 shipped SVG sprite, no Lucide/Heroicons import. Iconography is a deliberate
 mix of:
 
@@ -292,7 +292,7 @@ mix of:
    (`⚽` esportes, `🎬` filmes, `🎠` infantil, `🎵` música, `✝` religiosos,
    `🌎` latam, `🇧🇷` portugues, `🌐` internacional, `📡` notícias).
 3. **Inline SVG, hand-rolled** — only the brand mark
-   (`assets/iptv-control-room.svg`) and a CSS-shape-built triangle
+   (`assets/streamworks.svg`) and a CSS-shape-built triangle
    (`brand .mark::before` in webui) form the play-glyph in the corner.
 4. **Channel logos** — external bitmap/SVG fetched from M3U `tvg-logo`
    attributes, proxied through `/api/logo-proxy`. Initials fallback in a
@@ -307,7 +307,7 @@ mix of:
 - **No new icon library** unless asked. If you must, **Lucide** (stroke
   1.5–2px, rounded join) is the closest match to the broadcast-mark
   geometry. Tabler is acceptable. Heroicons reads slightly too "consumer".
-- **Logos**: copy `assets/iptv-control-room.svg` for the brand mark.
+- **Logos**: copy `assets/streamworks.svg` for the brand mark.
   Channel logos are out-of-system — render them as dark-bg + `object-contain`
   - lazy-load + initials fallback.
 

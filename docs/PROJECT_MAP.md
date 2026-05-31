@@ -1,4 +1,4 @@
-# Mapa do Projeto
+# Mapa Do Projeto
 
 ## Visão geral
 
@@ -6,11 +6,12 @@
 iptv/
 ├── config/        → configuração de fontes, filtros, perfis e GUI
 ├── src/           → todo o código Python + assets do dashboard web
-├── app/           → app desktop Electron/React (StreamWorks)
+├── app/           → app desktop Electron/React (Streamworks)
 ├── data/          → artefatos intermediários e relatórios (gerado pelo pipeline)
 ├── playlists/     → saídas prontas para consumo e arquivo histórico
 ├── logs/          → logs de validações completas e cron
-├── assets/        → ícones do app
+├── assets/        → ícones oficiais Streamworks
+├── Streamworks Design System/ → tokens, guidelines e previews visuais
 └── docs/          → documentação
 ```
 
@@ -22,8 +23,9 @@ iptv/
 
 ```
 ./iptv                → src/iptv_ops.py       → src/iptv_pipeline.py
+./streamworks         → src/iptv_ops.py       → src/iptv_pipeline.py
 ./iptv-gui            → src/iptv_gui.py       → src/iptv_ops.py (via subprocess)
-./iptv-app            → app/                  → Electron/React StreamWorks
+./iptv-app            → app/                  → Electron/React Streamworks
 ```
 
 ### Pipeline interno
@@ -57,7 +59,7 @@ src/iptv_gui.py
     Configurações: Parâmetros, Proxy/VPN/Tor, Automação, Snapshots, editor de perfis e arquivos editáveis
 ```
 
-### Control room web
+### Servidor Streamworks
 
 ```
 src/control_room_server.py
@@ -78,7 +80,7 @@ render_dashboard() em iptv_pipeline.py
   gera data/dashboard/latest.json   ← lido pela GUI e pelo browser
 ```
 
-### StreamWorks (Electron)
+### Streamworks (Electron)
 
 ```
 app/
@@ -103,7 +105,7 @@ ruvector.db                 → cache binário local de indexação/análise
 
 Esses arquivos não são fonte do projeto. Uma instalação limpa recria `app/out/`
 com `cd app && npm run build`; os caches podem ser removidos sem afetar o
-pipeline, a GUI ou o Control Room.
+pipeline, a GUI ou o Streamworks.
 
 ---
 
@@ -210,9 +212,10 @@ playlists/
 | Executável                  | Descrição                                     |
 | --------------------------- | --------------------------------------------- |
 | `./iptv`                    | CLI principal (Python puro, sem shell script) |
+| `./streamworks`             | Alias local com o nome público do projeto     |
 | `./iptv-gui`                | GUI desktop Tk (Python puro)                  |
 | `./iptv-app`                | App desktop Electron/React em `app/`          |
-| `iptv-control-room.desktop` | Launcher para menu do sistema                 |
+| `streamworks.desktop`       | Launcher para menu do sistema                 |
 
 ---
 

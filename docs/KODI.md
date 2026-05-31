@@ -1,4 +1,4 @@
-# Kodi IPTV Simple Setup
+# Streamworks + Kodi IPTV Simple
 
 Este projeto centraliza a configuração do Kodi para consumir a playlist validada em:
 
@@ -90,7 +90,7 @@ cd /home/bitter/iptv
 ./iptv kodi-addon --url smb://nas.local/media/iptv/functional.m3u
 ```
 
-Usar o Control Room como origem HTTP da playlist para um Kodi em outra máquina da
+Usar o Streamworks como origem HTTP da playlist para um Kodi em outra máquina da
 rede. O servidor precisa estar acessível pelo IP informado:
 
 ```bash

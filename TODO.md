@@ -1,10 +1,11 @@
-# TODO.md — StreamWorks
+# TODO.md — Streamworks
 
 Itens pendentes apenas. Histórico concluído em [DONE.md](DONE.md). Backlog exploratório e dependências em [PLAN.md](PLAN.md).
 
-Estado verificado em 2026-05-29:
+Estado verificado em 2026-05-31:
 
-- Testes: `251 passed`
+- Testes Python: `314 passed`
+- Testes Electron: `36 passed` após typecheck
 - Backlog P0/P1/P2/P3: concluído
 - P4 implementado nesta rodada: predição determinística de falhas de streams
 - Pendências restantes: cobertura mensurada/80%, rewrite Rust/Go condicionado, auditoria externa condicionada
@@ -42,7 +43,7 @@ Estado verificado em 2026-05-29:
 
 | Métrica | Alvo | Status |
 | --- | --- | --- |
-| Testes automatizados | Verde | ✅ 251 testes passando (`python3 -m pytest tests/ -q --tb=short`) |
+| Testes automatizados | Verde | ✅ 314 testes Python + 36 testes Electron passando |
 | Cobertura de testes | 80%+ | ⚠️ Pendente de medição real; `coverage` não está instalado no ambiente atual |
 | Bugs P0 abertos | 0 | ✅ 0 |
 | Bugs P1 abertos | 0-2 | ✅ 0 |
@@ -51,7 +52,7 @@ Estado verificado em 2026-05-29:
 | P4-FEAT-019 QoS | Implementado | ✅ `src/iptv_qos.py` |
 | P4-FEAT-020 Live guide | Implementado | ✅ `src/iptv_live.py` |
 | P4-FEAT-021 Cloud sync | Implementado | ✅ comandos cloud-sync |
-| P4-FEAT-022 Mobile web | Implementado | ✅ Control Room responsivo |
+| P4-FEAT-022 Mobile web | Implementado | ✅ Streamworks responsivo |
 | Performance validate 10k | <10 min | ⚠️ ~15 min em preset `moderate`; rewrite só se benchmark justificar |
 | Segurança high+ aberta | 0 | ✅ 0 conhecido; auditoria externa ainda condicionada |
 | Documentação de comandos | 100% subcomandos | ✅ 37/37 documentados |

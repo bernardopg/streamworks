@@ -90,7 +90,7 @@ export default function KodiPanel({ backendReady }: Props) {
             onChange={e => setUseRemote(e.target.checked)}
             className="accent-violet-500"
           />
-          Usar playlist via Control Room HTTP (remoto)
+          Usar playlist via Streamworks HTTP (remoto)
         </label>
 
         <div className="flex items-center gap-2">

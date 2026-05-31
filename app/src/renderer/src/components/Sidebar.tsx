@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import type { Category, Channel } from '@/types'
 import ChannelLogo from './ChannelLogo'
+import BrandMark from './BrandMark'
 
 export interface BrandEntry { brand: string; count: number }
 
@@ -72,11 +73,9 @@ export default function Sidebar({
       <div className="px-4 pb-4 pt-5">
         <div className="mb-4 rounded-2xl border border-white/10 bg-white/[0.035] p-3">
           <div className="mb-1 flex items-center gap-2">
-            <div className="flex h-8 w-8 items-center justify-center rounded-xl border border-violet-400/25 bg-violet-400/10 text-[11px] font-black text-violet-100 shadow-violet-sm">
-              IP
-            </div>
+            <BrandMark className="h-8 w-8" />
             <div className="min-w-0">
-              <div className="text-sm font-black leading-tight tracking-tight text-white">StreamWorks</div>
+              <div className="text-sm font-black leading-tight tracking-tight text-white">Streamworks</div>
               <div className="text-[10px] font-bold uppercase tracking-[0.18em] text-emerald-300">local control</div>
             </div>
           </div>

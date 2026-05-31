@@ -40,7 +40,7 @@ EDITABLE_CONFIGS: dict[str, tuple[Path, str]] = {
     "blocked_hosts": (CONFIG_DIR / "blocked_hosts.txt", "text"),
     "epgs": (CONFIG_DIR / "epgs.txt", "text"),
 }
-MPV_SOCKET = Path(os.environ.get("IPTV_MPV_SOCKET", "/tmp/iptv-control-room-mpv.sock"))
+MPV_SOCKET = Path(os.environ.get("IPTV_MPV_SOCKET", "/tmp/streamworks-mpv.sock"))
 PROXY_TIMEOUT = int(os.environ.get("IPTV_HLS_PROXY_TIMEOUT", "20"))
 PROXY_CHUNK_SIZE = int(os.environ.get("IPTV_HLS_PROXY_CHUNK_SIZE", "65536"))
 PROXY_MANIFEST_LIMIT = int(os.environ.get("IPTV_HLS_PROXY_MANIFEST_LIMIT", "2097152"))
@@ -823,7 +823,7 @@ class MpvController:
             mpv,
             "--idle=yes",
             f"--input-ipc-server={self.socket_path}",
-            "--title=IPTV Control Room",
+            "--title=Streamworks",
             "--force-media-title=" + title,
         ]
         if os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"):
@@ -1072,7 +1072,7 @@ def _write_binary_response(
     except (BrokenPipeError, ConnectionResetError):
         # Browsers/media players often close image/static requests when the UI
         # refreshes, a component unmounts, or a stream is retried. That should
-        # not produce noisy tracebacks in the local control-room server.
+        # not produce noisy tracebacks in the local Streamworks server.
         return
 
 
@@ -1955,7 +1955,7 @@ def maybe_open(url: str) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Serve local control room with mpv IPC integration"
+        description="Serve local Streamworks server with mpv IPC integration"
     )
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8472)

@@ -1373,9 +1373,9 @@ _HAS_RICH_ARGPARSE = _HelpFormatter is not argparse.HelpFormatter
 
 def build_parser() -> argparse.ArgumentParser:
     desc = (
-        "[bold]IPTV workspace helpers[/bold] — pipeline de playlists M3U"
+        "[bold]Streamworks helpers[/bold] — pipeline de playlists M3U"
         if _HAS_RICH_ARGPARSE
-        else "IPTV workspace helpers — pipeline de playlists M3U"
+        else "Streamworks helpers — pipeline de playlists M3U"
     )
     parser = argparse.ArgumentParser(
         description=desc,
@@ -1407,7 +1407,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--remote",
         action="store_true",
-        help="configura o Kodi para consumir a playlist via Control Room HTTP",
+        help="configura o Kodi para consumir a playlist via Streamworks HTTP",
     )
     p.add_argument("--control-room-url", default=CONTROL_ROOM_URL)
     p.add_argument("--epg", dest="epg_url", default="")
@@ -1440,7 +1440,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--remote",
         action="store_true",
-        help="configura o Kodi para consumir a playlist via Control Room HTTP",
+        help="configura o Kodi para consumir a playlist via Streamworks HTTP",
     )
     p.add_argument("--control-room-url", default=CONTROL_ROOM_URL)
     p.add_argument("--epg", dest="epg_url", default="")
@@ -1477,7 +1477,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--remote",
         action="store_true",
-        help="configura o Kodi para consumir a playlist via Control Room HTTP",
+        help="configura o Kodi para consumir a playlist via Streamworks HTTP",
     )
     p.add_argument("--control-room-url", default=CONTROL_ROOM_URL)
     p.add_argument("--epg", dest="epg_url", default="")
@@ -1496,7 +1496,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.set_defaults(func=lambda args: kodi_status())
 
-    p = sub.add_parser("control-room", help="inicia o servidor local do control room")
+    p = sub.add_parser("control-room", help="inicia o servidor local do Streamworks")
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8472)
     p.add_argument("--no-open", action="store_true")

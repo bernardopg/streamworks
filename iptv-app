@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Launcher do StreamWorks (desktop Netflix-style)
+# Launcher do Streamworks (desktop Netflix-style)
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

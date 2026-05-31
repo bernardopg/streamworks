@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "streamworks"
 version = "0.1.0"
-description = "Pipeline local para descobrir, baixar, consolidar, validar e publicar playlists M3U"
+description = "Streamworks: pipeline local para descobrir, validar e consumir playlists M3U"
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }

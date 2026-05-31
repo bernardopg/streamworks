@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""IPTV Control Room — desktop GUI.
+"""Streamworks — desktop GUI.
 
 Pure-Python Tk application that replaces the old shell/zenity launcher.
 It exposes the same actions (update, validate, serve, Kodi, play)
@@ -8,7 +8,7 @@ worker thread, and streams their output into an integrated log pane so
 the operator never has to juggle terminals.
 
 The GUI is intentionally self-contained — it can launch the web server,
-open the browser-based control room, or play an ad-hoc URL via mpv, all
+open the browser-based Streamworks, or play an ad-hoc URL via mpv, all
 without shelling out to auxiliary scripts beyond what Python itself
 provides.
 """
@@ -99,8 +99,8 @@ DEFAULT_SERVER_HOST = "127.0.0.1"
 DEFAULT_SERVER_PORT = 8472
 CONFIG_DIR = ROOT / "config"
 ASSETS_DIR = ROOT / "assets"
-APP_ICON_PNG = ASSETS_DIR / "iptv-control-room.png"
-APP_ICON_SVG = ASSETS_DIR / "iptv-control-room.svg"
+APP_ICON_PNG = ASSETS_DIR / "streamworks.png"
+APP_ICON_SVG = ASSETS_DIR / "streamworks.svg"
 GUI_SETTINGS_FILE = CONFIG_DIR / "gui_settings.json"
 DEFAULT_GUI_SETTINGS = {
     "theme": "dark",
@@ -767,7 +767,7 @@ class _WorkerMixin:
 class IptvGUI(_WorkerMixin):
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
-        self.root.title("IPTV Control Room")
+        self.root.title("Streamworks")
         self.root.geometry(WINDOW_GEOMETRY)
         self.root.minsize(*WINDOW_MIN_SIZE)
         apply_theme(root)
@@ -802,7 +802,7 @@ class IptvGUI(_WorkerMixin):
         self._tick_queue()
         self._refresh_status()
         # polite greeting
-        self._log("IPTV Control Room pronto.", tag="ok")
+        self._log("Streamworks pronto.", tag="ok")
         missing = [str(p) for p in (OPS, PIPELINE, SERVER) if not p.exists()]
         if missing:
             self._log(
@@ -911,7 +911,7 @@ class IptvGUI(_WorkerMixin):
             return
         win = tk.Toplevel(self.root)
         self._help_window = win
-        win.title("Atalhos de teclado — IPTV Control Room")
+        win.title("Atalhos de teclado — Streamworks")
         win.geometry("500x400")
         win.minsize(420, 320)
         win.resizable(True, True)
@@ -1011,7 +1011,7 @@ class IptvGUI(_WorkerMixin):
         brandtext.pack(side="left", anchor="w")
         tk.Label(
             brandtext,
-            text="IPTV CONTROL ROOM",
+            text="STREAMWORKS",
             bg=COLORS["panel"],
             fg=COLORS["ink"],
             font=("Chivo", 12, "bold"),
@@ -1114,7 +1114,7 @@ class IptvGUI(_WorkerMixin):
 
         ttk.Label(
             sidebar,
-            text="CONTROL ROOM",
+            text="STREAMWORKS",
             style="Eyebrow.TLabel",
             background=COLORS["panel"],
         ).grid(row=13, column=0, sticky="w")
@@ -1128,14 +1128,14 @@ class IptvGUI(_WorkerMixin):
 
         playback_defs: list[tuple[str, str, Callable, str]] = [
             (
-                "Iniciar web control room",
+                "Iniciar Streamworks web",
                 "Servidor local com proxy HLS e ponte mpv",
                 self._on_serve_toggle,
                 "accent",
             ),
             (
                 "Abrir no navegador",
-                "Abre a URL do control room no navegador padrão do sistema",
+                "Abre a URL do Streamworks no navegador padrão do sistema",
                 self._on_open_browser,
                 "ghost",
             ),
@@ -1599,7 +1599,7 @@ class IptvGUI(_WorkerMixin):
 
         win = tk.Toplevel(self.root)
         self._settings_window = win
-        win.title("IPTV Control Room — Configurações")
+        win.title("Streamworks — Configurações")
         win.geometry(SETTINGS_GEOMETRY)
         win.minsize(*SETTINGS_MIN_SIZE)
         apply_theme(win)
@@ -1845,7 +1845,7 @@ class IptvGUI(_WorkerMixin):
         self._create_settings_section(
             body,
             row=6,
-            title="Control room",
+            title="Streamworks",
             description="Host/porta usados ao iniciar o servidor local pelo botão da GUI.",
             fields=[
                 ("Host", "control_room", "host", 24),
@@ -2413,7 +2413,7 @@ class IptvGUI(_WorkerMixin):
         ).pack(anchor="w")
         tk.Label(
             header,
-            text="Capture o estado atual do control room e gere um comparador visual entre snapshots antigos e novos.",
+            text="Capture o estado atual do Streamworks e gere um comparador visual entre snapshots antigos e novos.",
             bg=COLORS["panel_alt"],
             fg=COLORS["muted"],
             font=FONT_MICRO,
@@ -2797,7 +2797,7 @@ class IptvGUI(_WorkerMixin):
             and self._server_url() != old_url
         ):
             self._log(
-                "Host/porta mudaram. Reinicie o servidor do control room para aplicar.",
+                "Host/porta mudaram. Reinicie o servidor do Streamworks para aplicar.",
                 tag="warn",
             )
 
@@ -3521,10 +3521,10 @@ class IptvGUI(_WorkerMixin):
                 stdin=subprocess.DEVNULL,
                 start_new_session=True,
             )
-            self._log(f"Control room online em {server_url}", tag="ok")
+            self._log(f"Streamworks online em {server_url}", tag="ok")
             self._refresh_status()
             if messagebox.askyesno(
-                "Control room",
+                "Streamworks",
                 f"Servidor iniciado em {server_url}\n\nAbrir no navegador agora?",
             ):
                 self._on_open_browser()

@@ -3,7 +3,7 @@
 
 This module keeps live-guide logic deterministic, stdlib-only and independent
 from GUI/CLI layers. It consumes validation results and emits JSON/playlist
-artifacts usable by dashboard/Kodi/control-room surfaces.
+artifacts usable by dashboard/Kodi/Streamworks surfaces.
 """
 from __future__ import annotations
 

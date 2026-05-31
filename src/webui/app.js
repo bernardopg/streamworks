@@ -1,4 +1,4 @@
-/* IPTV Control Room — client app
+/* Streamworks — client app
  *
  * Consumes a base64-encoded JSON payload embedded in the page as
  * <script id="payload">, talks to the local server at /api/* for mpv
@@ -67,7 +67,7 @@
   const batchExportBtn = $("batchExport");
 
   // --- State -------------------------------------------------------------
-  const STORAGE_KEY = "iptv-control-room-state-v2";
+  const STORAGE_KEY = "streamworks-state-v1";
   let activeProfile = "";
   let selectedEntry = null;
   let activeHls = null;
@@ -753,11 +753,11 @@
         ? "Relay local e API /api ativos para playback híbrido."
         : "API ativa, mas sem relay HLS local.";
       if (data.mpv?.running && !data.mpv?.idle) {
-        playerStatusEl.textContent = `Control room online. mpv ativo: ${data.mpv.title || data.mpv.path || "tocando"}`;
+        playerStatusEl.textContent = `Streamworks online. mpv ativo: ${data.mpv.title || data.mpv.path || "tocando"}`;
       } else {
         playerStatusEl.textContent = hlsProxyAvailable
-          ? "Control room online com relay HLS local. Clique em um canal para assistir diretamente no browser."
-          : "Control room online. Clique em um canal para assistir — sem relay HLS, use mpv se aparecer CORS.";
+          ? "Streamworks online com relay HLS local. Clique em um canal para assistir diretamente no browser."
+          : "Streamworks online. Clique em um canal para assistir — sem relay HLS, use mpv se aparecer CORS.";
       }
       await detectKodi();
     } catch {
@@ -770,11 +770,11 @@
         "Inicie ./iptv control-room --open para habilitar relay HLS e mpv.";
       kodiBadgeEl.textContent = "offline";
       kodiHintEl.textContent =
-        "Inicie o Control Room para diagnosticar o Kodi.";
+        "Inicie o Streamworks para diagnosticar o Kodi.";
       kodiSetupBtn.disabled = true;
       kodiInputstreamsBtn.disabled = true;
       playerStatusEl.textContent =
-        "Control room backend indisponivel. Inicie com `./iptv control-room --open`; sem isso, so o fallback do navegador fica ativo.";
+        "Streamworks backend indisponivel. Inicie com `./iptv control-room --open`; sem isso, so o fallback do navegador fica ativo.";
     }
   });
 

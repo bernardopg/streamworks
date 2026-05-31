@@ -1,4 +1,4 @@
-# DONE.md — StreamWorks
+# DONE.md — Streamworks
 
 Histórico de itens concluídos, organizados por prioridade original.
 
@@ -58,12 +58,12 @@ Histórico de itens concluídos, organizados por prioridade original.
 
 ### Audit
 
-#### ~~[P0-AUDIT-004] Control Room serve arquivos internos do repositório inteiro~~ ✅ IMPLEMENTADO (2026-05-27)
+#### ~~[P0-AUDIT-004] Streamworks serve arquivos internos do repositório inteiro~~ ✅ IMPLEMENTADO (2026-05-27)
 
 - **Severidade:** Crítica
 - **Categoria:** Segurança / exposição local / CORS
 - **Local:** `src/control_room_server.py` (`STATIC_ROOTS` inclui `ROOT`; `resolve_static()` aceita qualquer arquivo dentro dele)
-- **Problema:** O servidor local em `127.0.0.1:8472` pode servir arquivos como `config/sources.txt`, docs internas, snapshots, playlists e outros artefatos do workspace. As respostas usam `Access-Control-Allow-Origin: *`, então uma página maliciosa aberta no navegador pode tentar ler esses arquivos via localhost enquanto o Control Room estiver ativo.
+- **Problema:** O servidor local em `127.0.0.1:8472` pode servir arquivos como `config/sources.txt`, docs internas, snapshots, playlists e outros artefatos do workspace. As respostas usam `Access-Control-Allow-Origin: *`, então uma página maliciosa aberta no navegador pode tentar ler esses arquivos via localhost enquanto o Streamworks estiver ativo.
 - **Fix:** `resolve_static()` agora usa aliases públicos explícitos para `data/dashboard/` e `playlists/current/`; `ROOT` deixou de ser raiz estática. Teste cobre bloqueio de `config/sources.txt`.
 
 #### ~~[P0-AUDIT-005] APIs com side effects sem autenticação nem verificação de Origin~~ ✅ IMPLEMENTADO (2026-05-27)
@@ -72,7 +72,7 @@ Histórico de itens concluídos, organizados por prioridade original.
 - **Categoria:** Segurança / CSRF local / controle de processo
 - **Local:** `src/control_room_server.py` (`do_POST`, `send_cors_headers`, endpoints `/api/play`, `/api/kodi/*`, `/api/validate`)
 - **Problema:** Qualquer site pode enviar POSTs para o servidor local se ele estiver rodando. Os endpoints disparam mpv, Kodi, instalação de addons e validação de playlist sem token por sessão, sem checagem de `Origin` e com CORS amplo.
-- **Fix:** Control Room gera/recebe `IPTV_CONTROL_TOKEN`, exige header/cookie em endpoints mutáveis, restringe CORS a origens locais e rejeita `Host` não-local. Electron injeta o token via preload; dashboard usa cookie SameSite=Lax.
+- **Fix:** Streamworks gera/recebe `IPTV_CONTROL_TOKEN`, exige header/cookie em endpoints mutáveis, restringe CORS a origens locais e rejeita `Host` não-local. Electron injeta o token via preload; dashboard usa cookie SameSite=Lax.
 
 #### ~~[P0-AUDIT-006] `/api/logo-proxy` funciona como proxy arbitrário/SSRF~~ ✅ IMPLEMENTADO (2026-05-27)
 
@@ -219,7 +219,7 @@ Histórico de itens concluídos, organizados por prioridade original.
 
 #### ~~[P2-FEAT-009] Suporte a Kodi via UPNP/DLNA (além de local filesystem)~~ ✅ IMPLEMENTADO (2026-05-27)
 
-- **Fix:** `kodi-addon`, `kodi-setup` e `kodi-install-addon` aceitam `--url` para playlists remotas `http/https/smb/nfs/upnp` e `--remote --control-room-url` para apontar o Kodi à playlist pública servida pelo Control Room.
+- **Fix:** `kodi-addon`, `kodi-setup` e `kodi-install-addon` aceitam `--url` para playlists remotas `http/https/smb/nfs/upnp` e `--remote --control-room-url` para apontar o Kodi à playlist pública servida pelo Streamworks.
 
 #### ~~[P2-FEAT-010] Player integrado no web dashboard (sem mpv externo)~~ ✅ IMPLEMENTADO (2026-05-04)
 
@@ -291,7 +291,7 @@ Histórico de itens concluídos, organizados por prioridade original.
 
 - **Fix:** `iter_text_lines()` substitui o caminho `read_bytes()`. Parsing M3U usa iteradores. `validate_playlist()` usa janela bounded (`max_inflight = workers * IPTV_VALIDATION_INFLIGHT_FACTOR`, padrão 4).
 
-#### ~~[P2-IMP-017] Centralizar contrato de presets entre pipeline, Control Room e Electron~~ ✅ IMPLEMENTADO (2026-05-27)
+#### ~~[P2-IMP-017] Centralizar contrato de presets entre pipeline, Streamworks e Electron~~ ✅ IMPLEMENTADO (2026-05-27)
 
 - **Fix:** `control_room_server.py` importa `VALIDATION_PRESETS`, expõe `/api/presets` e valida `/api/validate` contra o mesmo contrato do pipeline. Electron consome `fetchValidationPresets()`.
 
@@ -382,7 +382,7 @@ Histórico de itens concluídos, organizados por prioridade original.
 
 #### ~~[P3-IMP-015] Acessibilidade avançada e cancelamento no Electron~~ ✅ IMPLEMENTADO (2026-05-28)
 
-- **Fix:** Focus trap, restauração de foco, `prefers-reduced-motion`. Control Room adicionou POST `/api/cancel` com SIGINT ao job atual.
+- **Fix:** Focus trap, restauração de foco, `prefers-reduced-motion`. Streamworks adicionou POST `/api/cancel` com SIGINT ao job atual.
 
 ### Tests
 
@@ -459,7 +459,7 @@ Histórico de itens concluídos, organizados por prioridade original.
 
 #### ~~[P4-FEAT-022] Modo móvel da GUI (web responsive)~~ ✅ IMPLEMENTADO (2026-05-28)
 
-- **Descrição:** Control Room web agora tem modo móvel real para smartphone, não só grid encolhido.
+- **Descrição:** Streamworks web agora tem modo móvel real para smartphone, não só grid encolhido.
 - **Fix:** `viewport-fit=cover`, navegação sticky `.mobile-dock` com atalhos Busca/Player/Lista, safe-area para notch/home indicator, targets mínimos de 44px e breakpoint compacto de 480px para ações, chips e player.
 - **Testes:** `tests/test_visual_theme_contract.py::test_webui_mobile_mode_has_touch_first_navigation`.
 

@@ -1,10 +1,10 @@
 [Desktop Entry]
 Version=1.0
 Type=Application
-Name=IPTV Control Room
+Name=Streamworks
 Comment=Workspace local para operar o pipeline IPTV
 Exec=/home/bitter/iptv/iptv-gui
-Icon=iptv-control-room
+Icon=streamworks
 Terminal=false
 Categories=AudioVideo;Player;Video;
 StartupNotify=true

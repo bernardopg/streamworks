@@ -43,7 +43,7 @@ describe('KodiPanel', () => {
     expect(screen.getByText('pvr.iptvsimple ausente')).toBeInTheDocument()
     expect(screen.getByText('inputstream.adaptive')).toBeInTheDocument()
 
-    await user.click(screen.getByLabelText(/usar playlist via control room/i))
+    await user.click(screen.getByLabelText(/usar playlist via streamworks http/i))
     await user.type(screen.getByPlaceholderText(/url do epg/i), 'http://epg.test/guide.xml')
     await user.click(screen.getByRole('button', { name: /configurar e abrir kodi/i }))
 

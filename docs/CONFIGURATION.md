@@ -1,4 +1,4 @@
-# Guia de Configuração
+# Guia De Configuração
 
 ## Visão geral
 
@@ -7,6 +7,7 @@ config/
   sources.txt           → fontes diretas de M3U
   discovery_seeds.txt   → seeds para descoberta automática
   source_allowlist.txt  → domínios autorizados no crawler
+  blocked_hosts.txt     → hosts bloqueados no normalize
   filters.txt           → regex de rejeição
   epgs.txt              → guias XMLTV/EPG
   profiles.json         → perfis temáticos
@@ -338,7 +339,7 @@ export IPTV_BEARER_SERVIDOR_TV="eyJhbGciOiJIUzI1..."
 | Variável                | Padrão | Descrição                                                                                         |
 | ----------------------- | ------ | ------------------------------------------------------------------------------------------------- |
 | `IPTV_ALERT_DROP_PCT`   | `30`   | Queda em pontos percentuais na taxa de sucesso que dispara alerta de falha em massa               |
-| `IPTV_ALERT_MIN_ENTRIES`| `50`   | Volume mínimo de streams testados para que o alerta seja avaliado (evita falsos positivos em runs pequenos) |
+| `IPTV_ALERT_MIN_ENTRIES` | `50`   | Volume mínimo de streams testados para que o alerta seja avaliado (evita falsos positivos em runs pequenos) |
 
 O alerta é emitido via `feedback(level="error")` ao final de `validate_playlist()`, comparando com a média dos últimos 7 dias de `data/reports/`.
 

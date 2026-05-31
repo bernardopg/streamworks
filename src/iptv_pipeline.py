@@ -2641,7 +2641,7 @@ li:last-child{{border-bottom:none}}
 <h2>Amostras de URLs inválidas ({len(invalid_samples)} total)</h2>
 {"<ul>" + samples_html + "</ul>" if samples_html else "<p style='color:#6f6988'>Nenhuma URL inválida.</p>"}
 
-<p class="footer">Gerado em {esc(now_iso())} · StreamWorks</p>
+<p class="footer">Gerado em {esc(now_iso())} · Streamworks</p>
 </body>
 </html>"""
 
@@ -2988,7 +2988,7 @@ def search_entries(
 
 
 def render_dashboard(stats: dict | None = None) -> Path:
-    """Render the local dashboard/control-room page.
+    """Render the local dashboard/Streamworks page.
 
     The HTML, CSS and JS live in ``src/webui/`` so iteration on the UI
     does not require touching Python code. The template uses
@@ -3085,7 +3085,7 @@ def render_dashboard(stats: dict | None = None) -> Path:
 
     # Copy the CSS/JS alongside the generated page so the dashboard stays
     # portable (opening index.html directly in a browser still works) and
-    # the control room server can serve them as plain static files.
+    # the Streamworks server can serve them as plain static files.
     for asset in ("styles.css", "app.js"):
         src = webui_src / asset
         if src.exists():
@@ -3230,7 +3230,7 @@ def parse_cli_playlist(input_file: Path) -> None:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="IPTV workspace pipeline")
+    parser = argparse.ArgumentParser(description="Streamworks pipeline")
     sub = parser.add_subparsers(dest="cmd", required=True)
     preset_names = "|".join(VALIDATION_PRESETS)
     preset_help = (

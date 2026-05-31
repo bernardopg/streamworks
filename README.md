@@ -1,126 +1,214 @@
-# StreamWorks
+# Streamworks
 
-Workspace local para descobrir, baixar, unificar, validar, recortar e publicar playlists M3U com operação previsível e rastreável.
+Streamworks é um workspace local para descobrir, baixar, consolidar, validar,
+organizar e consumir playlists M3U com visibilidade operacional. O projeto junta
+pipeline Python, GUI Tk, app desktop Electron/React, dashboard web local,
+integração Kodi, automação e relatórios de qualidade em uma única base.
 
-## O que este projeto faz
+O foco é operação prática: saber de onde cada stream veio, quais links ainda
+funcionam, quais fontes pioraram, quais canais têm melhor QoS e quais saídas
+estão prontas para consumo.
 
+## Fluxo Principal
+
+```text
+seeds/fontes -> fetch -> merge -> normalize -> validate -> profiles -> dashboard -> archive
 ```
-seeds/fontes → fetch → merge → normalize → validate → profiles → dashboard → archive
-```
 
-1. Descobrir novas playlists públicas a partir de seeds controlados
-2. Baixar fontes declaradas em `config/`
-3. Consolidar tudo em uma biblioteca mestre
-4. Normalizar e filtrar entradas inválidas
-5. Validar streams (cache de 7 dias — runs subsequentes 50-70% mais rápidos)
-6. Gerar perfis temáticos prontos para consumo
-7. Publicar dashboard local e arquivar resultado diário
+1. `discover` encontra novas fontes M3U a partir de seeds controlados.
+2. `fetch` baixa fontes diretas e descobertas para `data/raw/<data>/`.
+3. `merge` consolida a biblioteca em `playlists/current/master.m3u`.
+4. `normalize` remove ruído, bloqueia hosts, deduplica URLs e preserva metadados.
+5. `validate` testa streams com cache, preflight HTTP, rate limit por host e score QoS.
+6. `profiles` gera recortes temáticos em `playlists/current/profiles/`.
+7. `dashboard` publica o painel local e métricas em `data/dashboard/`.
+8. `archive` guarda snapshots históricos das saídas prontas.
 
-## Início rápido
+## Superfícies De Uso
+
+| Superfície | Comando | Uso principal |
+| --- | --- | --- |
+| App desktop | `./iptv-app` | Experiência Electron/React para navegar, buscar e reproduzir canais |
+| GUI operacional | `./iptv-gui` | Operar pipeline, logs, presets, automação e edição de config |
+| CLI | `./iptv <comando>` | Rotinas rápidas, automação e debug granular |
+| CLI nomeada | `./streamworks <comando>` | Alias local com o nome público do projeto |
+| Web local | `./iptv control-room` | Dashboard/API em `http://127.0.0.1:8472/` |
+| Python instalado | `streamworks` | Entry point criado por `pip install -e .` |
+
+`./iptv` continua existindo como launcher curto e compatível com o histórico do
+workspace; o nome público do projeto é Streamworks.
+
+## Início Rápido
 
 ```bash
 cd /home/bitter/iptv
 
-# GUI desktop (recomendado para uso diário)
+# App desktop moderno
+./iptv-app
+
+# GUI operacional clássica
 ./iptv-gui
 
-# Atualizar biblioteca (fetch → merge → normalize → profiles → dashboard)
+# Atualizar biblioteca sem validação pesada
 ./iptv update
 
-# Validar streams e gerar functional.m3u
+# Validar streams e gerar functional.m3u + qos_best.m3u
 ./iptv validate
 
 # Rotina diária completa
 ./iptv daily
 ```
 
-## Modos de uso
-
-### GUI desktop
+Para instalar os entry points Python no ambiente atual:
 
 ```bash
-./iptv-gui
+pip install -e .
+streamworks --help
+iptv-workspace --help  # alias compatível
 ```
 
-Dispara qualquer rotina com um clique, acompanha logs em tempo real, mostra métricas do workspace, configura automação (systemd/cron), ajusta proxy/VPN/Tor, alterna tema claro/escuro e edita fontes, filtros e perfis no ambiente gráfico.
+Dependências opcionais de desenvolvimento ficam em `requirements-dev.txt` e no
+`app/package.json`.
 
-Atalhos: `Ctrl+,` (configurações) · `F5` (update) · `F6` (validate)
+## Saídas Importantes
 
-### CLI operacional
+| Caminho | Descrição |
+| --- | --- |
+| `playlists/current/master.m3u` | Biblioteca consolidada bruta |
+| `playlists/current/normalized.m3u` | Biblioteca limpa, filtrada e deduplicada |
+| `playlists/current/functional.m3u` | Streams aprovados na validação |
+| `playlists/current/qos_best.m3u` | Melhor stream por canal segundo QoS |
+| `playlists/current/profiles/*.m3u` | Recortes temáticos configuráveis |
+| `data/reports/<data>/validation.json` | Resultado detalhado da validação |
+| `data/reports/<data>/qos.json` | Latência, tier e score por stream |
+| `data/reports/<data>/ranking.csv` | Ranking de fontes por taxa de sucesso |
+| `data/dashboard/index.html` | Dashboard publicado localmente |
+| `data/dashboard/latest.json` | Métricas lidas pela GUI, app e web UI |
+
+`data/`, `logs/`, `playlists/`, `app/out/`, `*.tsbuildinfo`, caches Python e
+`ruvector.db` são artefatos locais e não fazem parte da fonte versionada.
+
+## Comandos Essenciais
+
+| Comando | O que faz |
+| --- | --- |
+| `./iptv update` | `fetch -> merge -> normalize -> profiles -> dashboard` |
+| `./iptv validate --preset fast` | Validação rápida com cache e QoS |
+| `./iptv full-validation --preset overnight` | Validação completa com lock, log e archive |
+| `./iptv search globo --limit 20` | Busca canais nas playlists atuais |
+| `./iptv report-html --open` | Gera/abre relatório visual da última validação |
+| `./iptv compare --date-a A --date-b B` | Compara validações históricas |
+| `./iptv dashboard-snapshot --label antes` | Captura snapshot do dashboard |
+| `./iptv cloud-sync-export` | Cria bundle ZIP portátil de config + saídas |
+| `./iptv kodi-setup` | Configura playlist/EPG no Kodi e tenta abrir o app |
+
+Presets de validação disponíveis: `fast`, `turbo`, `max`, `moderate`,
+`thorough` e `overnight`.
+
+## Configuração
+
+| Arquivo | Função |
+| --- | --- |
+| `config/sources.txt` | Fontes diretas de M3U |
+| `config/discovery_seeds.txt` | Seeds para descoberta automática |
+| `config/source_allowlist.txt` | Domínios permitidos durante crawl |
+| `config/blocked_hosts.txt` | Hosts bloqueados no normalize |
+| `config/filters.txt` | Regex de rejeição |
+| `config/epgs.txt` | Guias XMLTV/EPG usados no cabeçalho das playlists |
+| `config/profiles.json` | Perfis temáticos gerados em `profiles/` |
+| `config/gui_settings.json` | Preferências, presets e proxy da GUI |
+
+Autenticação suportada:
+
+- Basic Auth embutido na URL, como `http://user:senha@host/lista.m3u`.
+- Bearer por host via `IPTV_BEARER_<HOST>`, por exemplo
+  `IPTV_BEARER_SERVIDOR_TV`.
+
+Variáveis de maior impacto:
+
+| Variável | Uso |
+| --- | --- |
+| `IPTV_FETCH_WORKERS`, `IPTV_FETCH_TIMEOUT` | Concorrência e timeout de download |
+| `IPTV_WORKERS`, `IPTV_TIMEOUT` | Concorrência e timeout de validação |
+| `IPTV_CACHE_TTL`, `IPTV_CACHE_TTL_VALID`, `IPTV_CACHE_TTL_INVALID` | TTL do cache SQLite |
+| `IPTV_HOST_CONCURRENCY`, `IPTV_HOST_DELAY_MS` | Limite por host |
+| `IPTV_HTTP_PREFLIGHT`, `IPTV_HOST_PREFILTER` | Aceleração e descarte de hosts ruins |
+| `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` | Proxy para subprocessos pesados |
+| `IPTV_NO_NOTIFY=1` | Desativa notificações desktop |
+
+Veja [docs/CONFIGURATION.md](docs/CONFIGURATION.md) para formatos e exemplos.
+
+## App, GUI E Dashboard
+
+O app Electron é a experiência visual principal: navegação por categorias,
+busca, favoritos, histórico, player HLS/MPEG-TS, painéis de status/debug/config e
+filtro por marca/canal agrupado. O app inicia o backend local em `127.0.0.1:8472`
+e usa a API do servidor Python.
+
+A GUI Tk é a mesa operacional para rodar tarefas pesadas, acompanhar logs,
+editar arquivos de configuração, alternar proxy/VPN/Tor, instalar automação e
+gerenciar snapshots. Ela usa os mesmos comandos da CLI.
+
+O dashboard web é gerado a partir de `src/webui/` e publicado em
+`data/dashboard/`. Edite os templates em `src/webui/index.html`,
+`src/webui/styles.css` e `src/webui/app.js`; depois rode `./iptv dashboard`.
+
+## Identidade Visual
+
+A marca atual é Streamworks. O ícone oficial fica em:
+
+- `assets/streamworks.svg`
+- `assets/streamworks.png`
+- `assets/icon.png` para o Electron
+- `Streamworks Design System/assets/streamworks.svg`
+
+O launcher desktop é `streamworks.desktop` e usa `Icon=streamworks`.
+Para instalar no menu local:
 
 ```bash
-./iptv <comando> [opções]
-./iptv --help
+cp streamworks.desktop ~/.local/share/applications/
+mkdir -p ~/.local/share/icons/hicolor/512x512/apps
+cp assets/streamworks.png ~/.local/share/icons/hicolor/512x512/apps/streamworks.png
+gtk-update-icon-cache ~/.local/share/icons/hicolor 2>/dev/null || true
 ```
 
-Ver [docs/COMMANDS.md](docs/COMMANDS.md) para referência completa de comandos.
+## Estrutura Do Repositório
 
-## Estrutura de diretórios
-
+```text
+config/                       configuração editável
+src/                          pipeline Python, GUI Tk, servidor e web UI
+app/                          app Electron/React
+assets/                       ícones oficiais
+docs/                         documentação operacional
+Streamworks Design System/    tokens, guidelines e previews visuais
+tests/                        testes Python
+tools/                        utilitários auxiliares
 ```
-config/          → fontes, EPGs, filtros, perfis, seeds, ajustes da GUI
-src/             → pipeline, CLI, GUI desktop, servidor web, assets web
-data/
-  raw/<data>/    → downloads brutos
-  merged/<data>/ → biblioteca consolidada intermediária
-  normalized/    → biblioteca limpa
-  validated/     → streams aprovados na validação
-  reports/<data>/→ relatórios JSON/TSV/CSV
-  dashboard/     → dashboard HTML publicado localmente
-  validation_cache.db → cache SQLite de resultados de validação
-playlists/
-  current/       → saídas em uso (master, normalized, functional, profiles/)
-  archive/<data>/→ snapshots históricos
-logs/            → logs de validação completa e cron
-```
-
-## Saídas principais
-
-| Arquivo                            | Descrição                              |
-| ---------------------------------- | -------------------------------------- |
-| `playlists/current/master.m3u`     | Biblioteca consolidada bruta           |
-| `playlists/current/normalized.m3u` | Filtrada e normalizada                 |
-| `playlists/current/functional.m3u` | Streams que passaram na validação      |
-| `playlists/current/qos_best.m3u`   | Melhor stream por canal segundo QoS    |
-| `playlists/current/profiles/*.m3u` | Recortes temáticos                     |
-| `data/dashboard/index.html`        | Dashboard local                        |
-| `data/dashboard/latest.json`       | Métricas em tempo real (lida pela GUI) |
-
-## Features recentes
-
-| Feature                          | Como usar                                                                                                                               |
-| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| **Auth Basic/Bearer**            | `http://user:senha@host/lista.m3u` no `sources.txt`, ou `IPTV_BEARER_HOST=token`                                                        |
-| **Cache de validação**           | Ativo por padrão (TTL 7 dias). `./iptv validate --no-cache` força re-teste                                                              |
-| **Rate limiting por host**       | Padrão 48 conexões/host. Ajuste via `IPTV_HOST_CONCURRENCY`                                                                             |
-| **Preflight + Host Prefilter**   | Probe rápido por URL e amostragem por host para pular provedores claramente offline                                                     |
-| **Presets de validação**         | `./iptv validate --preset fast`, `turbo`, `max`, `moderate`, `thorough` ou `overnight`                                                  |
-| **Relatórios HTML e comparação** | `./iptv report-html --open` e `./iptv compare --date-a ... --date-b ...`                                                                |
-| **QoS por stream**                | `./iptv validate` mede latência, gera `data/reports/<data>/qos.json` e `playlists/current/qos_best.m3u`                                  |
-| **Dashboard com gráficos**       | `./iptv dashboard` inclui histórico de sucesso e streams válidos quando há relatórios anteriores                                        |
-| **REST local do Control Room**   | `GET /api/status` e `POST /api/update`, `/api/fetch`, `/api/merge`, `/api/normalize`, `/api/profiles`, `/api/archive`, `/api/dashboard`, `/api/cancel` |
-| **Control Room móvel**           | Web UI responsivo com dock touch-first para busca, player e lista em smartphones |
-| **Cloud sync portátil**          | `cloud-sync-export/import/push` replica config, playlists atuais e dashboard via ZIP/rclone |
-| **Compressão histórica**         | `./iptv compress-old --min-age-days 7 --dry-run` revisa reports/archives antes de comprimir                                             |
-| **Empacotamento local**          | `pip install -e .` expõe `streamworks`, `iptv-workspace` e `iptv-gui` no ambiente Python atual                                           |
 
 ## Documentação
 
-| Documento                                      | Conteúdo                                         |
-| ---------------------------------------------- | ------------------------------------------------ |
-| [docs/COMMANDS.md](docs/COMMANDS.md)           | Referência completa de todos os comandos e flags |
-| [docs/CONFIGURATION.md](docs/CONFIGURATION.md) | Arquivos de config e variáveis de ambiente       |
-| [docs/GUI.md](docs/GUI.md)                     | Interface gráfica, atalhos, presets e automação  |
-| [docs/KODI.md](docs/KODI.md)                   | Integração com Kodi e IPTV Simple Client         |
-| [docs/PROJECT_MAP.md](docs/PROJECT_MAP.md)     | Mapa de arquivos e relação entre componentes     |
-| [TODO.md](TODO.md)                             | Roadmap priorizado (P0–P4) com bugs e features   |
+| Documento | Conteúdo |
+| --- | --- |
+| [docs/COMMANDS.md](docs/COMMANDS.md) | Referência completa de comandos e flags |
+| [docs/CONFIGURATION.md](docs/CONFIGURATION.md) | Arquivos de config e variáveis de ambiente |
+| [docs/GUI.md](docs/GUI.md) | GUI, atalhos, automação, snapshots e launcher |
+| [docs/KODI.md](docs/KODI.md) | Integração Kodi/IPTV Simple Client |
+| [docs/PROJECT_MAP.md](docs/PROJECT_MAP.md) | Mapa técnico de módulos e artefatos |
+| [Streamworks Design System](Streamworks%20Design%20System/README.md) | Identidade visual, tokens e regras de UI |
+| [TODO.md](TODO.md) | Backlog priorizado |
+| [DONE.md](DONE.md) | Histórico de entregas |
 
-## Observações práticas
+## Validação De Mudanças
 
-- `./iptv` é a superfície principal; `./iptv-gui` abre a interface desktop
-- `src/iptv_pipeline.py` expõe comandos de baixo nível para trabalho granular
-- O dashboard usa tokens `__NOME__` no template em `src/webui/` — edite lá, rode `./iptv dashboard`
-- Tema visual: padrão Electron dark/neon/glassmorphism, com base `#07070d`, acento violeta `#a78bfa` e estados emerald/rose
-- Para silenciar notificações desktop em automação/headless, use `IPTV_NO_NOTIFY=1`
-- Artefatos gerados não ficam versionados: `app/out/` é recriado por `npm run build`, `*.tsbuildinfo` é cache do TypeScript e `ruvector.db` é cache binário local de indexação/análise, não dependência de runtime
-- `iptv-control-room.desktop` permite instalar o launcher no menu do sistema
+```bash
+pytest -q
+npm --prefix app run test
+./iptv --help
+```
+
+Para mudanças visuais no app, rode também:
+
+```bash
+npm --prefix app run build
+./iptv-app --dev
+```

@@ -1,4 +1,5 @@
 import type { Channel } from '@/types'
+import BrandMark from './BrandMark'
 
 interface Props {
   nowPlaying?: Channel | null
@@ -19,12 +20,10 @@ export default function TitleBar({ nowPlaying, onSearch, onToggleSidebar }: Prop
             ☰
           </button>
         )}
-        <div className="relative flex h-5 w-5 items-center justify-center rounded-md border border-violet-400/25 bg-violet-400/10">
-          <div className="h-1.5 w-1.5 rounded-full bg-violet-300 shadow-violet-sm" />
-        </div>
+        <BrandMark className="h-5 w-5 rounded-md" />
         <div className="select-none">
-          <span className="text-[11px] font-black uppercase tracking-[0.28em] text-white">IPTV</span>
-          <span className="ml-2 text-[11px] font-semibold uppercase tracking-[0.22em] text-violet-300">Studio</span>
+          <span className="text-[11px] font-black uppercase tracking-[0.24em] text-white">Streamworks</span>
+          <span className="ml-2 text-[11px] font-semibold uppercase tracking-[0.2em] text-violet-300">Control</span>
         </div>
       </div>
 

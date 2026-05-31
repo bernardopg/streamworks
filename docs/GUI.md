@@ -15,7 +15,7 @@ A GUI é a mesa de operação do workspace. Dispara qualquer rotina com um cliqu
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│  IPTV Control Room                              [métricas]  │
+│  Streamworks                                         [métricas] │
 ├──────────────┬──────────────────────────────────────────────┤
 │              │                                              │
 │   Sidebar    │   Painel de log / conteúdo                  │
@@ -40,7 +40,7 @@ A sidebar é rolável — todos os cards ficam acessíveis mesmo em janelas meno
 | `Rotina diária`            | `./iptv daily`           |
 | `Regerar dashboard`        | `./iptv dashboard`       |
 | `Stats (JSON)`             | `./iptv stats`           |
-| `Iniciar web control room` | `./iptv control-room`    |
+| `Iniciar Streamworks web` | `./iptv control-room`    |
 | `Abrir Kodi`               | `./iptv kodi-setup`      |
 | `Configurações`            | —                        |
 
@@ -74,7 +74,7 @@ Edita os parâmetros de execução de cada comando:
 | Atualizar listas   | workers, timeout, progress_every, limit |
 | Validar streams    | workers, timeout, progress_every, limit |
 | Validação completa | workers, timeout, progress_every, input |
-| Control room       | host, porta                             |
+| Streamworks       | host, porta                             |
 
 Também inclui:
 
@@ -181,15 +181,15 @@ Atualizado automaticamente após cada operação que chama `./iptv dashboard`.
 
 ---
 
-## Control room web
+## Streamworks web
 
-O botão `Start control room` sobe um servidor HTTP em `http://127.0.0.1:8472/`.
+O botão `Start Streamworks` sobe um servidor HTTP em `http://127.0.0.1:8472/`.
 
 - O servidor roda em background — a GUI continua responsiva
 - Clique `Open browser` para abrir o dashboard web
-- Altere host/porta em Configurações → Control room
+- Altere host/porta em Configurações → Streamworks
 - Se mudar host/porta com o servidor já ativo, clique `Stop` e `Start` novamente
-- O Control Room expõe `GET /api/status` e `POST /api/update|fetch|merge|normalize|profiles|archive|dashboard` para automação local
+- O Streamworks expõe `GET /api/status` e `POST /api/update|fetch|merge|normalize|profiles|archive|dashboard` para automação local
 - Em telas móveis, o web UI ativa dock inferior com atalhos para `Buscar`, `Player` e `Lista`, respeitando safe-area de smartphones
 
 ---
@@ -208,16 +208,16 @@ O botão `Play URL` abre uma caixa de diálogo para digitar uma URL e escolher o
 
 ## Launcher desktop
 
-O arquivo `iptv-control-room.desktop` permite instalar o app no menu do sistema:
+O arquivo `streamworks.desktop` permite instalar o app no menu do sistema:
 
 ```bash
-cp iptv-control-room.desktop ~/.local/share/applications/
-mkdir -p ~/.local/share/icons/hicolor/256x256/apps
-cp assets/iptv-control-room.png ~/.local/share/icons/hicolor/256x256/apps/iptv-control-room.png
+cp streamworks.desktop ~/.local/share/applications/
+mkdir -p ~/.local/share/icons/hicolor/512x512/apps
+cp assets/streamworks.png ~/.local/share/icons/hicolor/512x512/apps/streamworks.png
 gtk-update-icon-cache ~/.local/share/icons/hicolor 2>/dev/null || true
 ```
 
-O launcher usa `Icon=iptv-control-room`; por isso o PNG precisa estar instalado no tema de ícones local ou o arquivo `.desktop` precisa ser ajustado para apontar para um caminho absoluto.
+O launcher usa `Icon=streamworks`; por isso o PNG precisa estar instalado no tema de ícones local ou o arquivo `.desktop` precisa ser ajustado para apontar para um caminho absoluto.
 
 ---
 

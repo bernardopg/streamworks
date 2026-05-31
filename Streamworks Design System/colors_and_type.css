@@ -1,14 +1,14 @@
 /* ==========================================================================
-   IPTV Control Room — design tokens
+   Streamworks — design tokens
    --------------------------------------------------------------------------
    This file holds the canonical colors, type and motion tokens for the
-   IPTV Control Room project. Two product surfaces share these tokens:
+   Streamworks project. Two product surfaces share these tokens:
 
-     • iptv-app/      — Electron + React desktop app ("StreamWorks")
+     • iptv-app/      — Electron + React desktop app ("Streamworks")
                         violet accent over near-black canvas
-     • iptv-webui/    — Python-served local control room
-                        amber accent over indigo-black canvas
-     • iptv-gui/      — Tk desktop launcher (matches webui amber palette)
+     • iptv-webui/    — Python-served local Streamworks server
+                        violet accent over deep-black canvas
+     • iptv-gui/      — Tk desktop launcher (matches the Streamworks palette)
 
    Both surfaces are dark-only. Use the appropriate scope for each surface.
    The shared tokens (--ink-*, --good, --warn, --bad, type, motion) live
@@ -96,7 +96,7 @@
 }
 
 /* =========================================================================
-   SURFACE A — iptv-app (Electron React) "StreamWorks"
+   SURFACE A — iptv-app (Electron React) "Streamworks"
    Dark violet broadcast theme. Use class .surface-app to scope.
    ========================================================================= */
 .surface-app,
@@ -178,8 +178,8 @@
 }
 
 /* =========================================================================
-   SURFACE B — iptv-webui + iptv-gui  "Control Room"
-   Indigo-black canvas with warm broadcast amber. Use .surface-webui to scope.
+   SURFACE B — iptv-webui + iptv-gui "Streamworks operations"
+   Deep-black canvas with violet broadcast signal. Use .surface-webui to scope.
    ========================================================================= */
 .surface-webui,
 :root.surface-webui {
@@ -203,14 +203,14 @@
   --muted: #8794ac;
   --muted-2: #667287;
 
-  /* Amber accent scale — warm broadcast signal */
-  --amber-200: #ffd2a8;
-  --amber-300: #ffbd84;
-  --amber-400: #ff9557; /* primary */
-  --amber-500: #ff7a2a;
-  --amber-ink: #0b0e14; /* text on amber */
-  --amber-glow: rgba(255, 149, 87, 0.18);
-  --amber-soft: rgba(255, 149, 87, 0.08);
+  /* Violet accent scale — Streamworks signal */
+  --amber-200: #ddd6fe;
+  --amber-300: #c4b5fd;
+  --amber-400: #a78bfa; /* primary */
+  --amber-500: #7c3aed;
+  --amber-ink: #080712; /* text on violet */
+  --amber-glow: rgba(124, 58, 237, 0.22);
+  --amber-soft: rgba(167, 139, 250, 0.12);
 
   /* Semantic */
   --fg: var(--ink);
@@ -226,18 +226,18 @@
   /* Shadows */
   --shadow: 0 24px 80px rgba(0, 0, 0, 0.45);
   --shadow-tight: 0 10px 28px rgba(0, 0, 0, 0.35);
-  --shadow-amber: 0 8px 22px rgba(255, 122, 42, 0.35);
+  --shadow-amber: 0 8px 22px rgba(124, 58, 237, 0.35);
 
   /* Gradients */
   --grad-canvas:
     radial-gradient(
       1200px 520px at 12% -8%,
-      rgba(255, 149, 87, 0.1),
+      rgba(124, 58, 237, 0.2),
       transparent 60%
     ),
     radial-gradient(
       900px 440px at 92% 6%,
-      rgba(255, 214, 106, 0.08),
+      rgba(52, 211, 153, 0.1),
       transparent 55%
     ),
     linear-gradient(180deg, #0b0e14 0%, #0a0d13 38%, #080b10 100%);

@@ -6,7 +6,7 @@ Este arquivo fornece contexto completo para o Claude Code trabalhar com este rep
 
 ## Visão Geral do Projeto
 
-**StreamWorks** — workspace local para descobrir, baixar, consolidar, normalizar, validar e publicar playlists M3U. O pipeline é puramente Python, com interface CLI e GUI desktop.
+**Streamworks** — workspace local para descobrir, baixar, consolidar, normalizar, validar e publicar playlists M3U. O pipeline é puramente Python, com interface CLI e GUI desktop.
 
 ### Fluxo principal
 
@@ -86,7 +86,7 @@ python3 src/iptv_pipeline.py parse   # TSV para uso com fzf
 O projeto tem **suite de testes automatizados** com pytest.
 
 ```bash
-python3 -m pytest tests/              # todos os testes (186)
+python3 -m pytest tests/              # todos os testes Python (314 em 2026-05-31)
 python3 -m pytest tests/ -v           # verbose com nome de cada teste
 python3 -m pytest tests/test_reports.py -v   # arquivo específico
 python3 -m pytest tests/ -k "validate"       # filtro por nome

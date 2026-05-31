@@ -1,4 +1,4 @@
-# PLAN.md — StreamWorks
+# PLAN.md — Streamworks
 
 Roadmap de longo prazo, backlog exploratório e dependências de tarefas.
 
@@ -35,7 +35,7 @@ Roadmap de longo prazo, backlog exploratório e dependências de tarefas.
 
 #### ~~[P4-FEAT-022] Modo móvel da GUI (web responsive)~~ ✅ IMPLEMENTADO (2026-05-28)
 
-- **Descrição:** Acessar Control Room pelo smartphone com navegação rápida touch-first e layout compacto.
+- **Descrição:** Acessar Streamworks pelo smartphone com navegação rápida touch-first e layout compacto.
 - **Implementação:** `src/webui/index.html` e `src/webui/styles.css` com viewport safe-area, dock móvel sticky, anchors rápidos para busca/player/lista e breakpoints de 720/480px.
 - **Teste:** `tests/test_visual_theme_contract.py`.
 
@@ -93,7 +93,7 @@ P4-AUDIT-003 (auditoria externa)
 
 - **Config → Pipeline → Output** — arquivos de config são a única fonte de verdade; saídas são determinísticas e reprodutíveis.
 - **Monkeypatch-friendly** — globais de path (`CONFIG_DIR`, `REPORTS_DIR`, etc.) e `VALIDATION_CACHE_PATH` sempre resolvidos em tempo de chamada, não em tempo de definição.
-- **CLI-first, GUI-optional** — toda lógica em `iptv_pipeline.py`; GUI é wrapper sobre subprocessos `./iptv`; Control Room importa do pipeline.
+- **CLI-first, GUI-optional** — toda lógica em `iptv_pipeline.py`; GUI é wrapper sobre subprocessos `./iptv`; Streamworks importa do pipeline.
 - **Testes:** P0-P1 bugs devem ter testes antes de close.
 - **Performance:** Baseline antes de otimizar. Usar `cProfile` + benchmark fixtures.
 - **Reviews:** Código crítico (validate, fetch) requer review por dois olhares antes de merge.

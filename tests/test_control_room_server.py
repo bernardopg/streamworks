@@ -1,4 +1,4 @@
-"""Testes unitários para o servidor local do Control Room."""
+"""Testes unitários para o servidor local do Streamworks."""
 
 from __future__ import annotations
 

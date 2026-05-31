@@ -1,10 +1,12 @@
-# Referência de Comandos
+# Referência De Comandos
 
 ## Visão geral
 
 ```
 ./iptv <comando> [opções]    ← interface principal (uso diário)
 ./iptv-gui                   ← interface gráfica
+./iptv-app                   ← app desktop Streamworks
+streamworks                  ← entry point instalado via pip install -e .
 python3 src/iptv_pipeline.py ← camada de baixo nível
 ```
 
@@ -136,7 +138,7 @@ O score combina disponibilidade histórica (14 dias), latência observada e conf
 Validação completa com lock de processo (evita rodadas simultâneas) e log dedicado em `logs/`.
 
 ```bash
-./iptv full-validation [--workers N] [--timeout N] [--input <path>] [--progress-every N] [--preset fast|turbo|max|moderate|thorough|overnight] [--lock-dir <path>] [--pre-normalize|--no-pre-normalize]
+./iptv full-validation [--workers N] [--timeout N] [--input <path>] [--progress-every N] [--limit N] [--no-cache] [--preset fast|turbo|max|moderate|thorough|overnight] [--lock-dir <path>] [--pre-normalize|--no-pre-normalize]
 ```
 
 | Flag                 | Padrão                             | Descrição                                                              |
@@ -145,6 +147,8 @@ Validação completa com lock de processo (evita rodadas simultâneas) e log ded
 | `--timeout`          | `15`                               | Timeout por stream                                                     |
 | `--input`            | `playlists/current/normalized.m3u` | Playlist de entrada                                                    |
 | `--progress-every`   | `50`                               | Frequência de log                                                      |
+| `--limit`            | `0`                                | Validar só N streams (0 = todos)                                       |
+| `--no-cache`         | `false`                            | Ignora e descarta o cache de validação                                 |
 | `--preset`           | —                                  | Aplica preset de workers/timeout e sobrescreve `--workers`/`--timeout` |
 | `--lock-dir`         | `/tmp/iptv-full-validation.lock`   | Diretório de lock para evitar concorrência entre rodadas               |
 | `--pre-normalize`    | ligado                             | Executa `merge` + `normalize` antes de `validate`                      |
@@ -426,11 +430,11 @@ Saída: `data/reports/<data-mais-recente>/compare_<date-a>_vs_<date-b>.json`
 
 ---
 
-## Control room e dashboard web
+## Streamworks e dashboard web
 
 ### `control-room`
 
-Sobe o servidor HTTP local do control room em `http://127.0.0.1:8472/`.
+Sobe o servidor HTTP local do Streamworks em `http://127.0.0.1:8472/`.
 
 ```bash
 ./iptv control-room [--host HOST] [--port N] [--no-open]
@@ -474,7 +478,7 @@ Captura um snapshot imutável do estado atual do dashboard (HTML, JS, CSS, lates
 | --------- | ------ | -------------------------------------- |
 | `--label` | `""`   | Rótulo legível para identificar o snap |
 
-Snapshots ficam em `data/dashboard/snapshots/<timestamp>[-label>/`.
+Snapshots ficam em `data/dashboard/snapshots/<timestamp>[-label]/`.
 
 ### `dashboard-snapshots`
 
@@ -540,9 +544,9 @@ Regravar a configuração M3U/EPG do pvr.iptvsimple sem reinstalar o add-on.
 | -------------------- | ------------------------------- | ----------------------------------------------------- |
 | `--list`             | `playlists/current/functional.m3u` | Caminho local da playlist                          |
 | `--url`              | `""`                            | URL remota `http/https/smb/nfs/upnp` (sobrescreve `--list`) |
-| `--remote`           | `false`                         | Aponta Kodi para playlist via Control Room HTTP       |
+| `--remote`           | `false`                         | Aponta Kodi para playlist via Streamworks HTTP       |
 | `--epg`              | `""`                            | URL do guia EPG                                       |
-| `--control-room-url` | `http://127.0.0.1:8472/`       | URL do Control Room (só com `--remote`)               |
+| `--control-room-url` | `http://127.0.0.1:8472/`       | URL do Streamworks HTTP (só com `--remote`)               |
 
 ### `kodi-install-addon`
 
@@ -579,7 +583,7 @@ Configura o pvr.iptvsimple e tenta abrir o Kodi.
 # modo remoto NAS
 ./iptv kodi-addon --url smb://nas.local/media/iptv/functional.m3u
 
-# modo remoto via Control Room (Kodi em outra máquina da rede)
+# modo remoto via Streamworks HTTP (Kodi em outra máquina da rede)
 ./iptv kodi-setup --remote --control-room-url http://192.168.1.10:8472/
 ```
 
