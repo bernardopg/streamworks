@@ -1,0 +1,98 @@
+package com.streamworks.android.catalog
+
+import kotlinx.serialization.Serializable
+
+/** Fonte declarada em sources.txt: `name|url|group|notes`. */
+data class SourceSpec(
+    val name: String,
+    val url: String,
+    val group: String = "",
+    val notes: String = "",
+)
+
+/** Perfil temático de profiles.json. Campos não usados são ignorados. */
+@Serializable
+data class Profile(
+    val slug: String = "",
+    val title: String = "",
+    val sources: List<String> = emptyList(),
+    val include: List<String> = emptyList(),
+    val exclude: List<String> = emptyList(),
+    val languages: List<String> = emptyList(),
+    val regions: List<String> = emptyList(),
+    val max_entries: Int = 0,
+)
+
+/** Entrada bruta parseada de uma playlist M3U. */
+data class Entry(
+    val source: String,
+    val sourceGroup: String,
+    val url: String,
+    val title: String,
+    val attrs: Map<String, String>,
+    val rawExtinf: String = "",
+)
+
+/** Canal já limpo e classificado (espelha o dict `channel` do backend Python). */
+@Serializable
+data class Channel(
+    val id: String,
+    val title: String,
+    val url: String,
+    val logo: String = "",
+    val group: String = "",
+    val source: String = "",
+    val quality: String = "SD",
+    val tvg_id: String = "",
+)
+
+/** Variante = Channel + rótulo curto para o popup de seleção. */
+@Serializable
+data class ChannelVariant(
+    val id: String,
+    val title: String,
+    val url: String,
+    val logo: String = "",
+    val group: String = "",
+    val source: String = "",
+    val quality: String = "SD",
+    val tvg_id: String = "",
+    val label: String = "",
+)
+
+/** Grupo de canais (nome-base + variantes). Espelha /api/channel-groups. */
+@Serializable
+data class ChannelGroup(
+    val key: String,
+    val display_name: String,
+    val brand: String,
+    val logo: String = "",
+    val group: String = "",
+    val quality: String = "SD",
+    val qualities: List<String> = emptyList(),
+    val variant_count: Int = 1,
+    val primary: ChannelVariant,
+    val variants: List<ChannelVariant>,
+)
+
+/** Categoria com contagem de grupos. Espelha /api/categories. */
+@Serializable
+data class Category(
+    val slug: String,
+    val title: String,
+    val count: Int,
+)
+
+/** Snapshot completo do catálogo, serializável para cache em disco. */
+@Serializable
+data class CatalogSnapshot(
+    val builtAt: Long,
+    val sourceCount: Int,
+    val channelCount: Int,
+    val categories: List<Category>,
+    val groupsByCategory: Map<String, List<ChannelGroup>>,
+    val brandsByCategory: Map<String, List<Brand>>,
+)
+
+@Serializable
+data class Brand(val brand: String, val count: Int)

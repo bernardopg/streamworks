@@ -1,0 +1,292 @@
+package com.streamworks.android.ui
+
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
+import coil3.compose.SubcomposeAsyncImage
+import com.streamworks.android.catalog.ChannelGroup
+
+// ---- Logo / fallback -----------------------------------------------------
+
+private fun initials(name: String): String {
+    val words = name.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+    return words.take(2).joinToString("") { it.first().uppercase() }.ifBlank { "SW" }
+}
+
+@Composable
+fun ChannelLogo(logo: String, name: String, fallbackKey: String, modifier: Modifier = Modifier) {
+    val colors = SW.brandColors(fallbackKey)
+    Box(modifier, contentAlignment = Alignment.Center) {
+        // Camada base: gradiente de marca + iniciais (sempre visível por trás).
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Brush.linearGradient(colors)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                initials(name),
+                color = Color.White.copy(alpha = 0.92f),
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+        if (logo.isNotBlank() && logo.startsWith("http")) {
+            AsyncImage(
+                model = logo,
+                contentDescription = name,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(10.dp),
+            )
+        }
+    }
+}
+
+// ---- Badges --------------------------------------------------------------
+
+@Composable
+fun QualityBadge(quality: String, modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(SW.Emerald.copy(alpha = 0.16f))
+            .padding(horizontal = 7.dp, vertical = 3.dp),
+    ) {
+        Text(quality, color = SW.Emerald, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+    }
+}
+
+// ---- Poster card ---------------------------------------------------------
+
+private val POSTER_W = 150.dp
+
+@Composable
+fun PosterCard(
+    group: ChannelGroup,
+    isFavorite: Boolean,
+    onClick: (ChannelGroup) -> Unit,
+    onToggleFavorite: (ChannelGroup) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (pressed) 0.955f else 1f, tween(150), label = "press")
+    val multi = group.variant_count > 1
+
+    Column(
+        modifier
+            .width(POSTER_W)
+            .scale(scale)
+            .clickable(interactionSource = interaction, indication = null) { onClick(group) },
+        verticalArrangement = Arrangement.spacedBy(7.dp),
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(16f / 10f)
+                .clip(RoundedCornerShape(14.dp))
+                .then(if (pressed) Modifier.neonGlow(SW.Violet, 14, 0.5f) else Modifier)
+                .background(SW.Elevated),
+        ) {
+            ChannelLogo(group.logo, group.display_name, group.key, Modifier.fillMaxSize())
+            // Véu inferior para legibilidade dos badges.
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0.55f to Color.Transparent,
+                            1f to Color(0xCC06060B),
+                        ),
+                    ),
+            )
+            QualityBadge(
+                group.quality,
+                Modifier.align(Alignment.BottomStart).padding(7.dp),
+            )
+            if (multi) {
+                Box(
+                    Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(7.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .glassSurface(6)
+                        .padding(horizontal = 6.dp, vertical = 3.dp),
+                ) {
+                    Text("${group.variant_count} fontes", color = SW.TextSecondary, style = MaterialTheme.typography.labelSmall)
+                }
+            }
+            // Favorito (ação secundária, canto superior).
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(6.dp)
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(Color(0x6606060B))
+                    .clickable { onToggleFavorite(group) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                    contentDescription = "Favorito",
+                    tint = if (isFavorite) SW.Rose else Color.White,
+                    modifier = Modifier.size(15.dp),
+                )
+            }
+        }
+        Text(
+            group.display_name,
+            color = SW.TextPrimary,
+            style = MaterialTheme.typography.titleMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            group.brand.ifBlank { group.primary.source.ifBlank { "StreamWorks" } },
+            color = SW.TextMuted,
+            style = MaterialTheme.typography.labelMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+// ---- Category rail -------------------------------------------------------
+
+@Composable
+fun CategoryRail(
+    title: String,
+    groups: List<ChannelGroup>,
+    isFavorite: (String) -> Boolean,
+    onClick: (ChannelGroup) -> Unit,
+    onToggleFavorite: (ChannelGroup) -> Unit,
+    accent: Color = SW.VioletSoft,
+) {
+    if (groups.isEmpty()) return
+    Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(9.dp),
+        ) {
+            Box(Modifier.size(4.dp, 17.dp).clip(RoundedCornerShape(2.dp)).background(accent))
+            Text(title, color = SW.TextPrimary, style = MaterialTheme.typography.titleLarge)
+        }
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 18.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            items(groups, key = { it.key }) { g ->
+                PosterCard(
+                    group = g,
+                    isFavorite = isFavorite(g.primary.id),
+                    onClick = onClick,
+                    onToggleFavorite = onToggleFavorite,
+                )
+            }
+        }
+    }
+}
+
+// ---- Category chips ------------------------------------------------------
+
+@Composable
+fun CategoryChip(label: String, count: Int, selected: Boolean, onClick: () -> Unit) {
+    val bg = if (selected) SW.Violet else SW.GlassFill
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(11.dp))
+            .then(if (selected) Modifier.neonGlow(SW.Violet, 11, 0.35f) else Modifier)
+            .background(bg, RoundedCornerShape(11.dp))
+            .then(if (selected) Modifier else Modifier.glassSurface(11))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 9.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                label,
+                color = if (selected) Color.White else SW.TextSecondary,
+                style = MaterialTheme.typography.labelLarge,
+            )
+            Text(
+                "$count",
+                color = if (selected) Color.White.copy(alpha = 0.7f) else SW.TextFaint,
+                style = MaterialTheme.typography.labelMedium,
+            )
+        }
+    }
+}
+
+// ---- Shimmer skeleton ----------------------------------------------------
+
+@Composable
+fun ShimmerRail(label: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
+        Box(
+            Modifier
+                .padding(horizontal = 18.dp)
+                .width(140.dp)
+                .height(18.dp)
+                .clip(RoundedCornerShape(5.dp))
+                .shimmer(),
+        )
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 18.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            userScrollEnabled = false,
+        ) {
+            items(5) {
+                Column(Modifier.width(POSTER_W), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Box(Modifier.fillMaxWidth().aspectRatio(16f / 10f).clip(RoundedCornerShape(14.dp)).shimmer())
+                    Box(Modifier.fillMaxWidth(0.8f).height(13.dp).clip(RoundedCornerShape(4.dp)).shimmer())
+                    Box(Modifier.fillMaxWidth(0.5f).height(11.dp).clip(RoundedCornerShape(4.dp)).shimmer())
+                }
+            }
+        }
+    }
+}

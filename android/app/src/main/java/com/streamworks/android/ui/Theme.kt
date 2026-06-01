@@ -1,0 +1,122 @@
+package com.streamworks.android.ui
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.unit.dp
+
+/**
+ * Design system "Cinema OLED" — fiel ao app Electron (.impeccable.md).
+ * Camadas dark profundas levemente tingidas de violeta, glass com intenção,
+ * violeta neon de assinatura, emerald para saudável/qualidade, rose para erro.
+ */
+object SW {
+    // Camadas (nunca preto puro — tudo tingido de violeta frio).
+    val Ink = Color(0xFF06060B)          // background
+    val Surface = Color(0xFF0D0D18)      // superfície base
+    val Elevated = Color(0xFF15152A)     // cards elevados
+    val GlassFill = Color(0x14FFFFFF)    // preenchimento de vidro (branco α 8%)
+    val GlassFillStrong = Color(0x1FFFFFFF)
+    val Stroke = Color(0x267C7AE0)       // borda violeta sutil
+    val StrokeStrong = Color(0x4D8B7BF5)
+
+    // Acentos.
+    val Violet = Color(0xFF7C3AED)
+    val VioletSoft = Color(0xFFA78BFA)
+    val VioletDeep = Color(0xFF3B1F74)
+    val Emerald = Color(0xFF34D399)
+    val EmeraldDeep = Color(0xFF065F46)
+    val Rose = Color(0xFFFB7185)
+    val Amber = Color(0xFFFBBF24)
+
+    // Texto (neutros tingidos de violeta).
+    val TextPrimary = Color(0xFFF6F4FF)
+    val TextSecondary = Color(0xFFCDC6E8)
+    val TextMuted = Color(0xFF8E86B0)
+    val TextFaint = Color(0xFF5B5580)
+
+    // Gradientes de fundo para fallback de logo (por marca).
+    val brandGradients = listOf(
+        listOf(Color(0xFF7C3AED), Color(0xFF3B1F74)),
+        listOf(Color(0xFF2563EB), Color(0xFF11224F)),
+        listOf(Color(0xFF0EA5A4), Color(0xFF0A3B3A)),
+        listOf(Color(0xFFDB2777), Color(0xFF59102E)),
+        listOf(Color(0xFFEA580C), Color(0xFF5C220A)),
+        listOf(Color(0xFF8B5CF6), Color(0xFF1E1B4B)),
+        listOf(Color(0xFF14B8A6), Color(0xFF0F2E2B)),
+        listOf(Color(0xFFE11D48), Color(0xFF4C0519)),
+    )
+
+    fun brandColors(key: String): List<Color> {
+        val i = (key.hashCode().rem(brandGradients.size) + brandGradients.size) % brandGradients.size
+        return brandGradients[i]
+    }
+
+    // Fundo cinematográfico do app.
+    val appBackground = Brush.verticalGradient(
+        0f to Color(0xFF12102A),
+        0.32f to Ink,
+        1f to Color(0xFF050509),
+    )
+
+    val titleShadow = Shadow(color = Color(0xCC000000), offset = Offset(0f, 2f), blurRadius = 12f)
+}
+
+/** Superfície de vidro: preenchimento translúcido + borda violeta sutil. */
+fun Modifier.glassSurface(
+    radius: Int = 18,
+    strong: Boolean = false,
+): Modifier = this
+    .background(
+        if (strong) SW.GlassFillStrong else SW.GlassFill,
+        RoundedCornerShape(radius.dp),
+    )
+    .border(
+        BorderStroke(1.dp, if (strong) SW.StrokeStrong else SW.Stroke),
+        RoundedCornerShape(radius.dp),
+    )
+
+/** Glow neon sutil atrás de um elemento (elevação por brilho, não drop-shadow). */
+fun Modifier.neonGlow(color: Color = SW.Violet, radius: Int = 22, alpha: Float = 0.45f): Modifier =
+    this.drawBehind {
+        drawRoundRect(
+            brush = Brush.radialGradient(
+                colors = listOf(color.copy(alpha = alpha), Color.Transparent),
+                center = Offset(size.width / 2f, size.height / 2f),
+                radius = size.maxDimension * 0.75f,
+            ),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(radius.dp.toPx()),
+        )
+    }
+
+@Composable
+fun StreamworksTheme(content: @Composable () -> Unit) {
+    val colors = darkColorScheme(
+        background = SW.Ink,
+        surface = SW.Surface,
+        surfaceVariant = SW.Elevated,
+        primary = SW.Violet,
+        secondary = SW.Emerald,
+        error = SW.Rose,
+        onBackground = SW.TextPrimary,
+        onSurface = SW.TextPrimary,
+        onPrimary = SW.TextPrimary,
+        onSecondary = SW.Ink,
+        outline = SW.StrokeStrong,
+    )
+    MaterialTheme(
+        colorScheme = colors,
+        typography = streamworksTypography(),
+        content = content,
+    )
+}

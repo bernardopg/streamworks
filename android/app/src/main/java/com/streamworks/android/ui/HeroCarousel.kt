@@ -1,0 +1,193 @@
+package com.streamworks.android.ui
+
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
+import com.streamworks.android.catalog.ChannelGroup
+import kotlinx.coroutines.delay
+
+/**
+ * Hero cinematográfico: destaque rotativo no topo. Backdrop = logo borrado e
+ * tingido como textura, gradiente do Ink subindo, nome em display, CTA assistir.
+ */
+@Composable
+fun HeroCarousel(
+    items: List<ChannelGroup>,
+    isFavorite: (String) -> Boolean,
+    onPlay: (ChannelGroup) -> Unit,
+    onToggleFavorite: (ChannelGroup) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (items.isEmpty()) return
+    val pool = remember(items) { items.take(6) }
+    var index by remember(pool) { mutableIntStateOf(0) }
+
+    LaunchedEffect(pool) {
+        while (true) {
+            delay(5200)
+            index = (index + 1) % pool.size
+        }
+    }
+
+    val current = pool[index]
+    val brand = SW.brandColors(current.key)
+
+    Box(
+        modifier
+            .fillMaxWidth()
+            .aspectRatio(16f / 13f)
+            .clip(RoundedCornerShape(bottomStart = 26.dp, bottomEnd = 26.dp)),
+    ) {
+        Crossfade(targetState = current, animationSpec = tween(700), label = "hero") { g ->
+            Box(Modifier.fillMaxSize()) {
+                // Backdrop tingido pela marca.
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(brand)))
+                if (g.logo.isNotBlank() && g.logo.startsWith("http")) {
+                    AsyncImage(
+                        model = g.logo,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize().blur(34.dp).clip(RoundedCornerShape(0.dp)),
+                    )
+                }
+                // Escurecimento + foco inferior.
+                Box(
+                    Modifier.fillMaxSize().background(
+                        Brush.verticalGradient(
+                            0f to Color(0x3306060B),
+                            0.5f to Color(0x9906060B),
+                            1f to SW.Ink,
+                        ),
+                    ),
+                )
+            }
+        }
+
+        // Logo nítido sobreposto (cartaz central).
+        Box(
+            Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 38.dp)
+                .size(150.dp)
+                .clip(RoundedCornerShape(20.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            ChannelLogo(current.logo, current.display_name, current.key, Modifier.fillMaxSize())
+        }
+
+        // Conteúdo inferior.
+        Column(
+            Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                "EM DESTAQUE",
+                color = SW.VioletSoft,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                current.display_name,
+                color = SW.TextPrimary,
+                style = MaterialTheme.typography.displayMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                QualityBadge(current.quality)
+                Text(
+                    listOf(current.brand, "${current.variant_count} fonte(s)")
+                        .filter { it.isNotBlank() }.joinToString("  ·  "),
+                    color = SW.TextSecondary,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                // CTA assistir.
+                Row(
+                    Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .neonGlow(SW.Violet, 12, 0.4f)
+                        .background(SW.Violet)
+                        .clickable { onPlay(current) }
+                        .padding(horizontal = 22.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+                    Text("Assistir", color = Color.White, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                }
+                // Favorito.
+                Box(
+                    Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .glassSurface(22)
+                        .clickable { onToggleFavorite(current) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val fav = isFavorite(current.primary.id)
+                    Icon(
+                        if (fav) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                        contentDescription = "Favorito",
+                        tint = if (fav) SW.Rose else SW.TextPrimary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+            // Indicadores.
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                pool.forEachIndexed { i, _ ->
+                    Box(
+                        Modifier
+                            .height(3.dp)
+                            .width(if (i == index) 22.dp else 7.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(if (i == index) SW.VioletSoft else SW.TextFaint),
+                    )
+                }
+            }
+        }
+    }
+}

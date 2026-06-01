@@ -1,0 +1,229 @@
+# name|url|group|notes
+# Regra: nomes únicos, URLs raw (não blob), sem duplicatas de URL.
+# Grupos: country/<cc>/<familia> | global/<familia>
+# -------------------------------------------------------------------
+
+# ════════════════════════════════════════════════════════════════════
+# BRASIL — Oficiais, FAST e Curadoria
+# ════════════════════════════════════════════════════════════════════
+
+iptv-org-br|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/br.m3u|country/br/official|BRASIL — iptv-org canais abertos
+# br-pluto|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/br_pluto.m3u|country/br/fast|BRASIL — Pluto TV (quarentena: 0% válido 2026-05-27)
+br-samsung|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/br_samsung.m3u|country/br/fast|BRASIL — Samsung TV Plus (grátis)
+br-m3u-cl|https://www.m3u.cl/lista/BR.m3u|country/br/community|BRASIL — M3U.CL curadoria
+
+# Brasil — Comunidade GitHub
+br-billy-krek|https://raw.githubusercontent.com/Billy-KreK/iptv-publico/refs/heads/main/Canais%20Unificado|country/br/community|BRASIL — Billy-KreK Unificado
+br-tenorioabs|https://raw.githubusercontent.com/tenorioabsgit/IPTV/refs/heads/main/playlist.m3u|country/br/community|BRASIL — tenorioabsgit
+br-pandonet-br|https://raw.githubusercontent.com/Pandonet/supreme-tribb/refs/heads/main/brasil.m3u|country/br/community|BRASIL — Pandonet brasil
+br-brasiliptv|https://raw.githubusercontent.com/Pandonet/supreme-tribb/refs/heads/main/brasiliptv.m3u|country/br/community|BRASIL — Brasiliptv
+# br-pandonet-mayores|https://github.com/Pandonet/supreme-tribb/raw/refs/heads/main/mayoresiptv.m3u|country/br/community|BRASIL — Pandonet mayores (quarentena: 0% válido 2026-05-27)
+# br-cinefilovadios|https://raw.githubusercontent.com/Pandonet/supreme-tribb/refs/heads/main/cinefilovadios.m3u|country/br/community|BRASIL — Cinefilovadios (quarentena: 0% válido 2026-05-27)
+# br-cinedos|https://github.com/Pandonet/supreme-tribb/raw/refs/heads/main/cinedos.m3u|country/br/community|BRASIL — Cinedos (quarentena: 0% válido 2026-05-27)
+br-pasiondelhincha|https://raw.githubusercontent.com/pasiondelhincha/toritotv/387c17775d48e8d16d23dceec2826eaaa9582b47/BRASIL|country/br/community|BRASIL — pasiondelhincha
+br-telechancho|https://telechancho.github.io/telechancho-iptv/telechancho-infinity.m3u|country/br/community|BRASIL — Telechancho
+br-rcrodrigues|https://raw.githubusercontent.com/Rcrodrigues1301/IPTV-Brasil-m3u/refs/heads/main/IPTV-teste-01.m3u|country/br/community|BRASIL — Rcrodrigues1301
+br-iptv-com|https://raw.githubusercontent.com/iptv-com/iptv/refs/heads/main/lists/brazil.m3u|country/br/community|BRASIL — iptv-com
+# br-joaoguidugli|https://github.com/joaoguidugli/FTA-IPTV-Brasil/raw/refs/heads/master/playlist.m3u8|country/br/community|BRASIL — joaoguidugli FTA (quarentena: 0% válido 2026-05-27)
+# br-25011966v|https://raw.githubusercontent.com/25011966V/iptv/refs/heads/master/Teste|country/br/community|BRASIL — 25011966V (quarentena: 0% válido 2026-05-27)
+br-iptvbrazil|https://raw.githubusercontent.com/iptvbrazil/iptvbrazil/refs/heads/main/Lista-Suprema.m3u|country/br/community|BRASIL — iptvbrazil Lista Suprema
+# br-memorygame|https://raw.githubusercontent.com/Memorygamepro/iptv-brasil-2026/refs/heads/main/lista.m3u8|country/br/community|BRASIL — Memorygamepro (quarentena: 0% válido 2026-05-27)
+br-plextv|https://raw.githubusercontent.com/Eletrovision373iptv/plextv-koyeb/refs/heads/main/lista_brasil.m3u|country/br/community|BRASIL — Plextv lista
+
+# Brasil — Ramys (coleção preservada com nomes únicos)
+# br-ramys-01|https://raw.githubusercontent.com/Ramys/Iptv-Brasil-2026/refs/heads/master/CanaisBR01.m3u8|country/br/ramys|BRASIL — Ramys CanaisBR01 (quarentena: 197k streams, 0% válido — host-prefilter bloqueou tudo 2026-05-27)
+# br-ramys-02|https://raw.githubusercontent.com/Ramys/Iptv-Brasil-2026/refs/heads/master/CanaisBR02.m3u8|country/br/ramys|BRASIL — Ramys CanaisBR02 (quarentena: baixa taxa de sucesso)
+# br-ramys-03|https://raw.githubusercontent.com/Ramys/Iptv-Brasil-2026/refs/heads/master/CanaisBR03.m3u8|country/br/ramys|BRASIL — Ramys CanaisBR03 (quarentena: baixa taxa de sucesso)
+# br-ramys-04|https://raw.githubusercontent.com/Ramys/Iptv-Brasil-2026/refs/heads/master/CanaisBR04.m3u8|country/br/ramys|BRASIL — Ramys CanaisBR04 (quarentena: 0% válido 2026-05-27)
+# br-ramys-05|https://raw.githubusercontent.com/Ramys/Iptv-Brasil-2026/refs/heads/master/CanaisBR05.m3u8|country/br/ramys|BRASIL — Ramys CanaisBR05 (quarentena: baixa taxa de sucesso)
+# br-ramys-06|https://raw.githubusercontent.com/Ramys/Iptv-Brasil-2026/refs/heads/master/CanaisBR06.m3u8|country/br/ramys|BRASIL — Ramys CanaisBR06 (quarentena: baixa taxa de sucesso)
+# br-ramys-index|https://raw.githubusercontent.com/Ramys/Iptv-Brasil-2026/refs/heads/master/.github/Listas.m3u8|country/br/ramys|BRASIL — Ramys índice de listas (quarentena: 0% válido 2026-05-27)
+
+# ════════════════════════════════════════════════════════════════════
+# GLOBAL — Ramys listas mundiais
+# ════════════════════════════════════════════════════════════════════
+
+# ramys-mundial-01|https://raw.githubusercontent.com/Ramys/Iptv-Brasil-2026/refs/heads/master/Lista%20Mundial01.m3u8|global/ramys|RAMYS — Lista Mundial 01 (quarentena: baixa taxa de sucesso)
+# ramys-mundial-02|https://raw.githubusercontent.com/Ramys/Iptv-Brasil-2026/refs/heads/master/Lista%20Mundial02.m3u8|global/ramys|RAMYS — Lista Mundial 02 (removido: 404)
+
+# ════════════════════════════════════════════════════════════════════
+# MÉXICO
+# ════════════════════════════════════════════════════════════════════
+
+iptv-org-mx|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/mx.m3u|country/mx/official|MÉXICO — iptv-org canais abertos
+mx-pluto|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/mx_pluto.m3u|country/mx/fast|MÉXICO — Pluto TV
+# mx-tubi|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/mx_tubi.m3u|country/mx/fast|MÉXICO — Tubi TV (removido: 404)
+mx-samsung|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/mx_samsung.m3u|country/mx/fast|MÉXICO — Samsung TV Plus
+mx-m3u-cl|https://www.m3u.cl/lista/MX.m3u|country/mx/community|MÉXICO — M3U.CL
+
+# ════════════════════════════════════════════════════════════════════
+# ARGENTINA
+# ════════════════════════════════════════════════════════════════════
+
+iptv-org-ar|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/ar.m3u|country/ar/official|ARGENTINA — iptv-org canais abertos
+# ar-pluto|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/ar_pluto.m3u|country/ar/fast|ARGENTINA — Pluto TV (removido: 404)
+ar-m3u-cl|https://www.m3u.cl/lista/AR.m3u|country/ar/community|ARGENTINA — M3U.CL
+
+# ════════════════════════════════════════════════════════════════════
+# CHILE
+# ════════════════════════════════════════════════════════════════════
+
+iptv-org-cl|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/cl.m3u|country/cl/official|CHILE — iptv-org canais abertos
+# cl-pluto|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/cl_pluto.m3u|country/cl/fast|CHILE — Pluto TV (removido: 404)
+# cl-samsung|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/cl_samsung.m3u|country/cl/fast|CHILE — Samsung TV Plus (removido: 404)
+cl-m3u-cl|https://www.m3u.cl/lista/CL.m3u|country/cl/community|CHILE — M3U.CL
+
+# ════════════════════════════════════════════════════════════════════
+# COLÔMBIA
+# ════════════════════════════════════════════════════════════════════
+
+iptv-org-co|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/co.m3u|country/co/official|COLÔMBIA — iptv-org canais abertos
+# co-pluto|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/co_pluto.m3u|country/co/fast|COLÔMBIA — Pluto TV (removido: 404)
+co-m3u-cl|https://www.m3u.cl/lista/CO.m3u|country/co/community|COLÔMBIA — M3U.CL
+
+# ════════════════════════════════════════════════════════════════════
+# VENEZUELA
+# ════════════════════════════════════════════════════════════════════
+
+iptv-org-ve|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/ve.m3u|country/ve/official|VENEZUELA — iptv-org canais abertos
+ve-m3u-cl|https://www.m3u.cl/lista/VE.m3u|country/ve/community|VENEZUELA — M3U.CL
+
+# ════════════════════════════════════════════════════════════════════
+# PERU
+# ════════════════════════════════════════════════════════════════════
+
+iptv-org-pe|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/pe.m3u|country/pe/official|PERU — iptv-org canais abertos
+pe-m3u-cl|https://www.m3u.cl/lista/PE.m3u|country/pe/community|PERU — M3U.CL
+
+# ════════════════════════════════════════════════════════════════════
+# RESTO DA AMÉRICA LATINA
+# ════════════════════════════════════════════════════════════════════
+
+iptv-org-uy|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/uy.m3u|country/uy/official|URUGUAI — iptv-org
+iptv-org-py|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/py.m3u|country/py/official|PARAGUAI — iptv-org
+iptv-org-ec|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/ec.m3u|country/ec/official|EQUADOR — iptv-org
+iptv-org-bo|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/bo.m3u|country/bo/official|BOLÍVIA — iptv-org
+iptv-org-cr|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/cr.m3u|country/cr/official|COSTA RICA — iptv-org
+iptv-org-pa|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/pa.m3u|country/pa/official|PANAMÁ — iptv-org
+iptv-org-hn|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/hn.m3u|country/hn/official|HONDURAS — iptv-org
+iptv-org-gt|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/gt.m3u|country/gt/official|GUATEMALA — iptv-org
+iptv-org-sv|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/sv.m3u|country/sv/official|EL SALVADOR — iptv-org
+iptv-org-ni|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/ni.m3u|country/ni/official|NICARÁGUA — iptv-org
+iptv-org-cu|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/cu.m3u|country/cu/official|CUBA — iptv-org
+iptv-org-do|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/do.m3u|country/do/official|REP. DOMINICANA — iptv-org
+iptv-org-pr|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/pr.m3u|country/pr/official|PORTO RICO — iptv-org
+iptv-org-jm|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/jm.m3u|country/jm/official|JAMAICA — iptv-org
+
+# ════════════════════════════════════════════════════════════════════
+# ESTADOS UNIDOS
+# ════════════════════════════════════════════════════════════════════
+
+iptv-org-us|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/us.m3u|country/us/official|USA — iptv-org canais abertos
+us-pluto|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/us_pluto.m3u|country/us/fast|USA — Pluto TV
+us-samsung|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/us_samsung.m3u|country/us/fast|USA — Samsung TV Plus
+us-tubi|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/us_tubi.m3u|country/us/fast|USA — Tubi TV
+
+# ════════════════════════════════════════════════════════════════════
+# CANADA
+# ════════════════════════════════════════════════════════════════════
+
+iptv-org-ca|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/ca.m3u|country/ca/official|CANADÁ — iptv-org
+# ca-tubi|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/ca_tubi.m3u|country/ca/fast|CANADÁ — Tubi TV (removido: 404)
+ca-samsung|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/ca_samsung.m3u|country/ca/fast|CANADÁ — Samsung TV Plus
+
+# ════════════════════════════════════════════════════════════════════
+# PORTUGAL
+# ════════════════════════════════════════════════════════════════════
+
+iptv-org-pt|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/pt.m3u|country/pt/official|PORTUGAL — iptv-org canais abertos
+pt-m3u-cl|https://www.m3u.cl/lista/PT.m3u|country/pt/community|PORTUGAL — M3U.CL
+
+# ════════════════════════════════════════════════════════════════════
+# ESPANHA
+# ════════════════════════════════════════════════════════════════════
+
+iptv-org-es|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/es.m3u|country/es/official|ESPANHA — iptv-org canais abertos
+es-samsung|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/es_samsung.m3u|country/es/fast|ESPANHA — Samsung TV Plus
+es-m3u-cl|https://www.m3u.cl/lista/ES.m3u|country/es/community|ESPANHA — M3U.CL
+
+# ════════════════════════════════════════════════════════════════════
+# RESTO DA EUROPA
+# ════════════════════════════════════════════════════════════════════
+
+iptv-org-fr|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/fr.m3u|country/fr/official|FRANÇA — iptv-org
+fr-samsung|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/fr_samsung.m3u|country/fr/fast|FRANÇA — Samsung TV Plus
+fr-pluto|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/fr_pluto.m3u|country/fr/fast|FRANÇA — Pluto TV
+
+iptv-org-it|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/it.m3u|country/it/official|ITÁLIA — iptv-org
+it-samsung|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/it_samsung.m3u|country/it/fast|ITÁLIA — Samsung TV Plus
+it-pluto|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/it_pluto.m3u|country/it/fast|ITÁLIA — Pluto TV
+
+# iptv-org-gb|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/gb.m3u|country/gb/official|REINO UNIDO — iptv-org (removido: 404)
+# gb-samsung|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/gb_samsung.m3u|country/gb/fast|REINO UNIDO — Samsung TV Plus (removido: 404)
+# gb-pluto|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/gb_pluto.m3u|country/gb/fast|REINO UNIDO — Pluto TV (removido: 404)
+
+iptv-org-de|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/de.m3u|country/de/official|ALEMANHA — iptv-org
+de-samsung|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/de_samsung.m3u|country/de/fast|ALEMANHA — Samsung TV Plus
+de-pluto|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/de_pluto.m3u|country/de/fast|ALEMANHA — Pluto TV
+
+iptv-org-nl|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/nl.m3u|country/nl/official|PAÍSES BAIXOS — iptv-org
+nl-samsung|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/nl_samsung.m3u|country/nl/fast|PAÍSES BAIXOS — Samsung TV Plus
+
+iptv-org-pl|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/pl.m3u|country/pl/official|POLÔNIA — iptv-org
+iptv-org-se|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/se.m3u|country/se/official|SUÉCIA — iptv-org
+iptv-org-no|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/no.m3u|country/no/official|NORUEGA — iptv-org
+iptv-org-dk|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/dk.m3u|country/dk/official|DINAMARCA — iptv-org
+iptv-org-be|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/be.m3u|country/be/official|BÉLGICA — iptv-org
+iptv-org-at|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/at.m3u|country/at/official|ÁUSTRIA — iptv-org
+iptv-org-ch|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/ch.m3u|country/ch/official|SUÍÇA — iptv-org
+iptv-org-tr|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/tr.m3u|country/tr/official|TURQUIA — iptv-org
+
+
+# ════════════════════════════════════════════════════════════════════
+# NOVAS FONTES — adicionadas em 2026-05-27
+# ════════════════════════════════════════════════════════════════════
+
+# ─── REINO UNIDO (substitui GB 404) ───
+iptv-org-uk|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/uk.m3u|country/uk/official|REINO UNIDO — iptv-org canais abertos
+uk-samsung|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/uk_samsung.m3u|country/uk/fast|REINO UNIDO — Samsung TV Plus
+uk-pluto|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/uk_pluto.m3u|country/uk/fast|REINO UNIDO — Pluto TV
+
+# ─── NOVAS — Brasil ───
+br-dsgeletrobancada|https://github.com/dsgeletrobancada-dotcom/iptv-brasil/raw/refs/heads/main/lista.m3u|country/br/community|BRASIL — dsgeletrobancada
+br-junges-channel|https://github.com/jungesfrancisco-dev/iptvBrasil/raw/refs/heads/main/channel_list.m3u|country/br/community|BRASIL — jungesfrancisco channel_list
+br-junges-list|https://github.com/jungesfrancisco-dev/iptvBrasil/raw/refs/heads/main/list-brasil.m3u|country/br/community|BRASIL — jungesfrancisco list
+
+# ─── NOVAS — Global ───
+# global-zbds|https://live.zbds.top/tv/iptv4.m3u|global/zbds|GLOBAL — ZBDS iptv4 (quarentena: host play.dnsrot.vip 1% sucesso — bloqueou 197k streams 2026-05-27)
+global-cs3306|https://raw.githubusercontent.com/cs3306/IPTV-Sources/main/data/output/iptv_collection.m3u|global/collection|GLOBAL — CS3306 curated collection
+global-vbskycn-ipv4|https://github.com/vbskycn/iptv/raw/refs/heads/master/tv/iptv4.m3u|global/vbskycn|GLOBAL — vbskycn IPv4
+# global-vbskycn-ipv6|https://github.com/vbskycn/iptv/raw/refs/heads/master/tv/iptv6.m3u|global/vbskycn|GLOBAL — vbskycn IPv6 (quarentena: 0% válido 2026-05-27)
+
+# ════════════════════════════════════════════════════════════════════
+# BRASIL — Novas fontes adicionadas em 2026-05-27 (varredura)
+# ════════════════════════════════════════════════════════════════════
+
+# ─── Free-TV / forks ───
+br-free-tv-iptv|https://raw.githubusercontent.com/Free-TV/IPTV/master/playlists/playlist_brazil.m3u8|country/br/community|BRASIL — Free-TV/IPTV playlist_brazil (canais abertos legais)
+br-glotovpa|https://raw.githubusercontent.com/glotovpa/Free-TV-IPTV/master/playlists/playlist_brazil.m3u8|country/br/community|BRASIL — glotovpa Free-TV fork playlist_brazil
+# br-imerl|https://raw.githubusercontent.com/iMerl/Free-IPTV/master/playlists/playlist_brazil.m3u8|country/br/community|BRASIL — iMerl Free-IPTV playlist_brazil (quarentena: 0% válido 2026-05-27)
+
+# ─── Maurovsky ───
+br-maurovsky-main|https://raw.githubusercontent.com/Maurovsky/IPTV_BR/main/IPTV_BR.m3u|country/br/community|BRASIL — Maurovsky IPTV_BR principal
+br-maurovsky-tchello|https://raw.githubusercontent.com/Maurovsky/IPTV_BR/main/Tchello_TV.m3u|country/br/community|BRASIL — Maurovsky Tchello_TV
+# br-maurovsky-mauro|https://raw.githubusercontent.com/Maurovsky/IPTV_BR/main/Mauro.m3u8|country/br/community|BRASIL — Maurovsky Mauro curadoria (quarentena: 0% válido 2026-05-27)
+
+# ─── mariosanthos ───
+br-mariosanthos-lista1|https://raw.githubusercontent.com/mariosanthos/IPTV/main/lista%20m3u|country/br/community|BRASIL — mariosanthos lista1 canais locais
+# br-mariosanthos-lista2|https://raw.githubusercontent.com/mariosanthos/IPTV/main/lista2%20m3u|country/br/community|BRASIL — mariosanthos lista2 canais locais (quarentena: 4% válido 2026-05-27)
+
+# ─── iprtl ───
+br-iprtl-freetv|https://raw.githubusercontent.com/iprtl/m3u/live/Freetv.m3u|country/br/community|BRASIL — iprtl Freetv (canais públicos BR+PT)
+br-iprtl-pluto|https://raw.githubusercontent.com/iprtl/m3u/live/Pluto.m3u|country/br/community|BRASIL — iprtl Pluto BR (novelas/infantil via Pluto)
+
+# ─── Agregadores por idioma ───
+br-iptv-org-por|https://iptv-org.github.io/iptv/languages/por.m3u|country/br/aggregator|BRASIL/PT — iptv-org por idioma português
+
+# ─── Curadoria legal ───
+br-meutedio|https://tv.meuted.io/iptvlegal.m3u|country/br/community|BRASIL — TV Meu Tédio lista legal atualizada
+# br-fabioam-gist|https://gist.github.com/fabioam/f8ea4c23b77ee43118df500f2c907fcd/raw|country/br/community|BRASIL — fabioam gist canais nacionais abertos (quarentena: 0% válido 2026-05-27)

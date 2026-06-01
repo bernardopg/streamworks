@@ -1,0 +1,206 @@
+package com.streamworks.android.catalog
+
+import android.content.Context
+import android.util.Base64
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.async
+import kotlinx.serialization.json.Json
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.File
+import java.net.URI
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * Repositório standalone do catálogo: baixa as fontes M3U embarcadas, parseia,
+ * normaliza, agrupa e categoriza no próprio dispositivo. Espelha o pipeline
+ * fetch → merge → normalize → (categorização do ChannelStore) do backend.
+ *
+ * Resultado é cacheado em filesDir/catalog.json para abertura offline.
+ */
+class CatalogRepository(private val context: Context) {
+
+    private val json = Json { ignoreUnknownKeys = true }
+    private val cacheFile = File(context.filesDir, "catalog.json")
+
+    private val userAgent =
+        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+
+    private val httpClient = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(45, TimeUnit.SECONDS)
+        .callTimeout(60, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .followSslRedirects(true)
+        .build()
+
+    private val _snapshot = MutableStateFlow<CatalogSnapshot?>(null)
+    val snapshot: StateFlow<CatalogSnapshot?> = _snapshot.asStateFlow()
+
+    private val _progress = MutableStateFlow(SyncProgress.idle())
+    val progress: StateFlow<SyncProgress> = _progress.asStateFlow()
+
+    /** Carrega o snapshot do cache em disco, se existir. Retorna true se carregou. */
+    suspend fun loadCached(): Boolean = withContext(Dispatchers.IO) {
+        if (!cacheFile.exists()) return@withContext false
+        runCatching {
+            val snap = json.decodeFromString<CatalogSnapshot>(cacheFile.readText())
+            _snapshot.value = snap
+            true
+        }.getOrElse { false }
+    }
+
+    /**
+     * Sincroniza o catálogo: baixa todas as fontes, parseia e reconstrói.
+     * Emite progresso via [progress]. Persiste o resultado em disco.
+     */
+    suspend fun sync(concurrency: Int = 12): Result<CatalogSnapshot> = withContext(Dispatchers.IO) {
+        runCatching {
+            val sources = SourcesLoader.loadSources(context)
+            val profiles = SourcesLoader.loadProfiles(context)
+            val customFilters = SourcesLoader.loadFilters(context)
+
+            _progress.value = SyncProgress(
+                phase = SyncPhase.FETCHING,
+                total = sources.size,
+                done = 0,
+                ok = 0,
+                failed = 0,
+            )
+
+            val semaphore = Semaphore(concurrency)
+            val doneCount = AtomicInteger(0)
+            val okCount = AtomicInteger(0)
+            val failCount = AtomicInteger(0)
+
+            val perSourceEntries: List<List<Entry>> = coroutineScope {
+                sources.map { spec ->
+                    async {
+                        val entries = semaphore.withPermit { fetchAndParse(spec) }
+                        val d = doneCount.incrementAndGet()
+                        if (entries.isEmpty()) failCount.incrementAndGet() else okCount.incrementAndGet()
+                        _progress.value = _progress.value.copy(
+                            done = d,
+                            ok = okCount.get(),
+                            failed = failCount.get(),
+                        )
+                        entries
+                    }
+                }.map { it.await() }
+            }
+
+            _progress.value = _progress.value.copy(phase = SyncPhase.BUILDING)
+
+            // Merge + normalize (dedup global por URL).
+            val merged = perSourceEntries.flatten()
+            val normalized = M3uParser.normalize(merged, customFilters)
+
+            // Canais limpos (espelha ChannelStore.refresh).
+            val channels = ArrayList<Channel>(normalized.size)
+            val schemes = listOf("http://", "https://", "rtmp://", "rtsp://")
+            for (e in normalized) {
+                val url = e.url.trim()
+                if (schemes.none { url.startsWith(it, ignoreCase = true) }) continue
+                val rawTitle = e.title.ifBlank { e.attrs["tvg-name"].orEmpty() }.ifBlank { "Canal" }.trim()
+                if (ChannelGrouping.isGarbageTitle(rawTitle)) continue
+                channels.add(
+                    Channel(
+                        id = ChannelGrouping.channelId(url),
+                        title = ChannelGrouping.cleanTitle(rawTitle),
+                        url = url,
+                        logo = e.attrs["tvg-logo"].orEmpty(),
+                        group = e.attrs["group-title"].orEmpty(),
+                        source = e.source,
+                        quality = ChannelGrouping.detectQuality(rawTitle),
+                        tvg_id = e.attrs["tvg-id"].orEmpty(),
+                    ),
+                )
+            }
+
+            android.util.Log.i("Streamworks", "merge=${merged.size} normalized=${normalized.size} channels=${channels.size}")
+            val t0 = System.currentTimeMillis()
+            val result = Categorizer.build(channels, profiles)
+            android.util.Log.i("Streamworks", "categorize ${System.currentTimeMillis() - t0}ms cats=${result.categories.size}")
+            val snap = CatalogSnapshot(
+                builtAt = System.currentTimeMillis(),
+                sourceCount = sources.size,
+                channelCount = result.channelCount,
+                categories = result.categories,
+                groupsByCategory = result.groupsByCategory,
+                brandsByCategory = result.brandsByCategory,
+            )
+
+            cacheFile.writeText(json.encodeToString(snap))
+            _snapshot.value = snap
+            _progress.value = SyncProgress(
+                phase = SyncPhase.DONE,
+                total = sources.size,
+                done = sources.size,
+                ok = okCount.get(),
+                failed = failCount.get(),
+            )
+            snap
+        }.onFailure {
+            _progress.value = _progress.value.copy(phase = SyncPhase.ERROR, error = it.message)
+        }
+    }
+
+    private fun fetchAndParse(spec: SourceSpec): List<Entry> {
+        val (cleanUrl, auth) = extractAuth(spec.url)
+        return runCatching {
+            val builder = Request.Builder()
+                .url(cleanUrl)
+                .header("User-Agent", userAgent)
+                .header("Accept", "*/*")
+            if (auth != null) builder.header("Authorization", auth)
+            httpClient.newCall(builder.build()).execute().use { resp ->
+                if (!resp.isSuccessful) return emptyList()
+                val body = resp.body?.string().orEmpty()
+                if (body.isBlank()) return emptyList()
+                M3uParser.parseM3u(body, spec)
+            }
+        }.getOrElse { emptyList() }
+    }
+
+    /** Porte de extract_auth: Basic Auth embutido na URL → header + URL limpa. */
+    private fun extractAuth(url: String): Pair<String, String?> {
+        return runCatching {
+            val uri = URI(url)
+            val userInfo = uri.userInfo
+            if (userInfo != null && userInfo.contains(":")) {
+                val token = Base64.encodeToString(userInfo.toByteArray(), Base64.NO_WRAP)
+                val clean = URI(
+                    uri.scheme, null, uri.host, uri.port, uri.path, uri.query, uri.fragment,
+                ).toString()
+                clean to "Basic $token"
+            } else {
+                url to null
+            }
+        }.getOrElse { url to null }
+    }
+}
+
+enum class SyncPhase { IDLE, FETCHING, BUILDING, DONE, ERROR }
+
+data class SyncProgress(
+    val phase: SyncPhase,
+    val total: Int = 0,
+    val done: Int = 0,
+    val ok: Int = 0,
+    val failed: Int = 0,
+    val error: String? = null,
+) {
+    val fraction: Float get() = if (total == 0) 0f else done.toFloat() / total
+
+    companion object {
+        fun idle() = SyncProgress(SyncPhase.IDLE)
+    }
+}

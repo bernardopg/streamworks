@@ -1,0 +1,130 @@
+package com.streamworks.android
+
+import com.streamworks.android.catalog.Categorizer
+import com.streamworks.android.catalog.Channel
+import com.streamworks.android.catalog.ChannelGrouping
+import com.streamworks.android.catalog.M3uParser
+import com.streamworks.android.catalog.Profile
+import com.streamworks.android.catalog.SourceSpec
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class CatalogLogicTest {
+
+    private val src = SourceSpec(name = "br-main", url = "http://x", group = "country/br")
+
+    @Test
+    fun parseExtinf_extractsAttrsAndTitle() {
+        val line = """#EXTINF:-1 tvg-id="espn2.br" tvg-logo="http://l/e.png" group-title="Sports",ESPN 2 FHD"""
+        val (attrs, title) = M3uParser.parseExtinf(line)
+        assertEquals("espn2.br", attrs["tvg-id"])
+        assertEquals("http://l/e.png", attrs["tvg-logo"])
+        assertEquals("Sports", attrs["group-title"])
+        assertEquals("ESPN 2 FHD", title)
+    }
+
+    @Test
+    fun parseM3u_pairsExtinfWithUrl() {
+        val content = """
+            #EXTM3U
+            #EXTINF:-1 tvg-name="Globo",Globo HD
+            http://host/globo.m3u8
+            #EXTINF:-1,SporTV
+            http://host/sportv.ts
+        """.trimIndent()
+        val entries = M3uParser.parseM3u(content, src)
+        assertEquals(2, entries.size)
+        assertEquals("Globo HD", entries[0].title)
+        assertEquals("http://host/globo.m3u8", entries[0].url)
+        assertEquals("br-main", entries[0].source)
+    }
+
+    @Test
+    fun normalize_rejectsBadSchemesAndDedups() {
+        val entries = M3uParser.parseM3u(
+            """
+            #EXTINF:-1,JS
+            javascript:alert(1)
+            #EXTINF:-1,Good
+            http://host/a.m3u8
+            #EXTINF:-1,Dup
+            http://host/a.m3u8
+            #EXTINF:-1,Local
+            http://localhost/x.m3u8
+            """.trimIndent(),
+            src,
+        )
+        val out = M3uParser.normalize(entries, emptyList())
+        assertEquals(1, out.size)
+        assertEquals("http://host/a.m3u8", out[0].url)
+    }
+
+    @Test
+    fun baseName_groupsVariantsTogether() {
+        // "ESPN2 HD" e "ESPN 2 FHD [ALTER]" → mesma chave "ESPN 2".
+        assertEquals("ESPN 2", ChannelGrouping.channelBaseName("ESPN2 HD"))
+        assertEquals("ESPN 2", ChannelGrouping.channelBaseName("ESPN 2 FHD [ALTER]"))
+        assertEquals("ESPN", ChannelGrouping.channelBaseName("ESPN HD"))
+    }
+
+    @Test
+    fun brand_stripsTrailingNumber() {
+        assertEquals("ESPN", ChannelGrouping.channelBrand("ESPN 2 FHD"))
+        assertEquals("SPORTV", ChannelGrouping.channelBrand("SporTV 3 HD"))
+    }
+
+    @Test
+    fun quality_detectedFromTitle() {
+        assertEquals("4K", ChannelGrouping.detectQuality("Canal UHD 2160"))
+        assertEquals("FHD", ChannelGrouping.detectQuality("Globo 1080"))
+        assertEquals("HD", ChannelGrouping.detectQuality("Globo HD"))
+        assertEquals("SD", ChannelGrouping.detectQuality("Globo"))
+    }
+
+    @Test
+    fun garbageTitle_filtersUserAgents() {
+        assertTrue(ChannelGrouping.isGarbageTitle("Mozilla/5.0 Chrome/124.0"))
+        assertFalse(ChannelGrouping.isGarbageTitle("ESPN 2"))
+    }
+
+    @Test
+    fun stripAccents_viaBaseName() {
+        assertEquals("NOTICIAS", ChannelGrouping.channelBaseName("Notícias"))
+    }
+
+    @Test
+    fun buildGroups_collapsesAndSortsByQuality() {
+        val chans = listOf(
+            Channel(id = ChannelGrouping.channelId("u1"), title = "ESPN 2 HD", url = "u1", source = "a", quality = "HD"),
+            Channel(id = ChannelGrouping.channelId("u2"), title = "ESPN2 FHD", url = "u2", source = "b", quality = "FHD"),
+            Channel(id = ChannelGrouping.channelId("u3"), title = "ESPN HD", url = "u3", source = "a", quality = "HD"),
+        )
+        val groups = ChannelGrouping.buildChannelGroups(chans)
+        assertEquals(2, groups.size)
+        val espn2 = groups.first { it.key == "ESPN 2" }
+        assertEquals(2, espn2.variant_count)
+        // Primary = melhor qualidade (FHD).
+        assertEquals("FHD", espn2.primary.quality)
+    }
+
+    @Test
+    fun categorizer_assignsViaProfileAndDestaque() {
+        val chans = listOf(
+            Channel(id = "a1", title = "ESPN", url = "http://h/espn.m3u8", source = "br-main", quality = "HD", logo = "http://l/e.png"),
+            Channel(id = "a2", title = "Globo News", url = "http://h/gn.m3u8", source = "br-news", quality = "HD", logo = "http://l/g.png"),
+        )
+        val profiles = listOf(
+            Profile(slug = "brasil-esportes", sources = listOf("br-main"), include = listOf("espn")),
+            Profile(slug = "brasil-noticias", sources = listOf("br-news"), include = listOf("news", "globo")),
+        )
+        val result = Categorizer.build(chans, profiles)
+        val slugs = result.categories.map { it.slug }
+        assertTrue("esportes" in slugs)
+        assertTrue("noticias" in slugs)
+        // Destaque criado a partir das categorias com canais.
+        assertTrue("destaque" in slugs)
+        assertTrue(result.groupsByCategory["esportes"]!!.any { it.display_name.contains("ESPN") })
+    }
+}
