@@ -1,0 +1,109 @@
+package com.streamworks.android.ui
+
+import android.app.ActivityManager
+import android.content.Context
+import android.os.Build
+import android.view.HapticFeedbackConstants
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalView
+
+enum class DeviceTier { LOW, MID, HIGH }
+
+data class DeviceProfile(
+    val tier: DeviceTier,
+    val posterColumns: Int,
+    val heroBlurRadius: Int,
+    val richBackdrop: Boolean,
+    val animationsScale: Float,
+)
+
+val LocalDeviceProfile = staticCompositionLocalOf {
+    DeviceProfile(DeviceTier.MID, 1, 22, true, 1f)
+}
+
+fun resolveDeviceProfile(context: Context, widthDp: Int): DeviceProfile {
+    val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+    val totalMemMb = runCatching {
+        val mi = ActivityManager.MemoryInfo()
+        am?.getMemoryInfo(mi)
+        mi.totalMem / (1024 * 1024)
+    }.getOrDefault(2048L)
+    val lowRam = am?.isLowRamDevice == true
+    val cores = Runtime.getRuntime().availableProcessors()
+
+    val tier = when {
+        lowRam || totalMemMb < 3072 || cores <= 4 -> DeviceTier.LOW
+        totalMemMb >= 6144 && cores >= 8 -> DeviceTier.HIGH
+        else -> DeviceTier.MID
+    }
+
+    val posterColumns = when {
+        widthDp >= 1100 -> 5
+        widthDp >= 840 -> 4
+        widthDp >= 600 -> 3
+        else -> 1
+    }
+
+    return when (tier) {
+        DeviceTier.LOW -> DeviceProfile(tier, posterColumns, 0, richBackdrop = false, animationsScale = 0.7f)
+        DeviceTier.MID -> DeviceProfile(tier, posterColumns, 24, richBackdrop = true, animationsScale = 1f)
+        DeviceTier.HIGH -> DeviceProfile(tier, posterColumns, 36, richBackdrop = true, animationsScale = 1f)
+    }
+}
+
+@Composable
+fun rememberHaptics(): () -> Unit {
+    val view = LocalView.current
+    return remember(view) {
+        {
+            val const = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                HapticFeedbackConstants.CONFIRM
+            } else {
+                HapticFeedbackConstants.KEYBOARD_TAP
+            }
+            view.performHapticFeedback(const)
+        }
+    }
+}
+
+fun Modifier.pressableScale(
+    interaction: MutableInteractionSource,
+    pressed: Float = 0.955f,
+): Modifier = composed {
+    val isPressed by interaction.collectIsPressedAsState()
+    val profile = LocalDeviceProfile.current
+    val target = if (isPressed) pressed else 1f
+    val animated by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = target,
+        animationSpec = androidx.compose.animation.core.spring(
+            dampingRatio = 0.55f,
+            stiffness = 620f,
+        ),
+        label = "pressScale",
+    )
+    val s = 1f - (1f - animated) * profile.animationsScale
+    scale(s)
+}
+
+fun Modifier.focusHalo(radius: Int = 14): Modifier = composed {
+    val focused = remember { mutableStateOf(false) }
+    onFocusChanged { focused.value = it.isFocused }
+        .then(
+            if (focused.value) Modifier.border(1.5.dp, SW.VioletSoft, RoundedCornerShape(radius.dp))
+            else Modifier,
+        )
+}

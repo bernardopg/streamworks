@@ -1,9 +1,12 @@
 package com.streamworks.android.ui
 
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -58,10 +61,15 @@ fun HeroCarousel(
     modifier: Modifier = Modifier,
 ) {
     if (items.isEmpty()) return
+    val profile = LocalDeviceProfile.current
+    val haptic = rememberHaptics()
     val pool = remember(items) { items.take(6) }
     var index by remember(pool) { mutableIntStateOf(0) }
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
 
-    LaunchedEffect(pool) {
+    LaunchedEffect(pool, pressed) {
+        if (pressed || pool.size <= 1) return@LaunchedEffect
         while (true) {
             delay(5200)
             index = (index + 1) % pool.size
@@ -75,18 +83,19 @@ fun HeroCarousel(
         modifier
             .fillMaxWidth()
             .aspectRatio(16f / 13f)
-            .clip(RoundedCornerShape(bottomStart = 26.dp, bottomEnd = 26.dp)),
+            .clip(RoundedCornerShape(bottomStart = 26.dp, bottomEnd = 26.dp))
+            .clickable(interactionSource = interaction, indication = null) {},
     ) {
         Crossfade(targetState = current, animationSpec = tween(700), label = "hero") { g ->
             Box(Modifier.fillMaxSize()) {
                 // Backdrop tingido pela marca.
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(brand)))
-                if (g.logo.isNotBlank() && g.logo.startsWith("http")) {
+                if (profile.richBackdrop && g.logo.isNotBlank() && g.logo.startsWith("http")) {
                     AsyncImage(
                         model = g.logo,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize().blur(34.dp).clip(RoundedCornerShape(0.dp)),
+                        modifier = Modifier.fillMaxSize().blur(profile.heroBlurRadius.dp).clip(RoundedCornerShape(0.dp)),
                     )
                 }
                 // Escurecimento + foco inferior.
@@ -150,7 +159,7 @@ fun HeroCarousel(
                         .clip(RoundedCornerShape(12.dp))
                         .neonGlow(SW.Violet, 12, 0.4f)
                         .background(SW.Violet)
-                        .clickable { onPlay(current) }
+                        .clickable { haptic(); onPlay(current) }
                         .padding(horizontal = 22.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(7.dp),
@@ -164,7 +173,7 @@ fun HeroCarousel(
                         .size(44.dp)
                         .clip(CircleShape)
                         .glassSurface(22)
-                        .clickable { onToggleFavorite(current) },
+                        .clickable { haptic(); onToggleFavorite(current) },
                     contentAlignment = Alignment.Center,
                 ) {
                     val fav = isFavorite(current.primary.id)
@@ -179,12 +188,14 @@ fun HeroCarousel(
             // Indicadores.
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 pool.forEachIndexed { i, _ ->
+                    val active = i == index
+                    val w by animateDpAsState(if (active) 22.dp else 7.dp, tween(320), label = "dot")
                     Box(
                         Modifier
                             .height(3.dp)
-                            .width(if (i == index) 22.dp else 7.dp)
+                            .width(w)
                             .clip(RoundedCornerShape(2.dp))
-                            .background(if (i == index) SW.VioletSoft else SW.TextFaint),
+                            .background(if (active) SW.VioletSoft else SW.TextFaint),
                     )
                 }
             }

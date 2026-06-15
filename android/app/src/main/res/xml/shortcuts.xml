@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="favorites"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/sc_fav_short"
+        android:shortcutLongLabel="@string/sc_fav_long">
+        <intent
+            android:action="com.streamworks.android.OPEN_FAVORITES"
+            android:targetPackage="com.streamworks.android"
+            android:targetClass="com.streamworks.android.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="sports"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/sc_sports_short"
+        android:shortcutLongLabel="@string/sc_sports_long">
+        <intent
+            android:action="com.streamworks.android.OPEN_CATEGORY"
+            android:targetPackage="com.streamworks.android"
+            android:targetClass="com.streamworks.android.MainActivity">
+            <extra android:name="category" android:value="esportes" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="recent"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/sc_recent_short"
+        android:shortcutLongLabel="@string/sc_recent_long">
+        <intent
+            android:action="com.streamworks.android.OPEN_RECENTS"
+            android:targetPackage="com.streamworks.android"
+            android:targetClass="com.streamworks.android.MainActivity" />
+    </shortcut>
+</shortcuts>

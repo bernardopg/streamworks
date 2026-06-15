@@ -14,6 +14,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.text.Normalizer
+import java.util.Locale
 
 class CatalogViewModel(app: Application) : AndroidViewModel(app) {
 
@@ -25,15 +27,28 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
 
     val favorites = prefs.favorites
     val history = prefs.history
+    val searchHistory = prefs.searchHistory
+    val reportedUrls = prefs.reportedUrls
 
     private val _selectedCategory = MutableStateFlow<String?>(null)
     val selectedCategory: StateFlow<String?> = _selectedCategory.asStateFlow()
 
+    private val _selectedSection = MutableStateFlow<String?>(null)
+    val selectedSection: StateFlow<String?> = _selectedSection.asStateFlow()
+
     private val _query = MutableStateFlow("")
     val query: StateFlow<String> = _query.asStateFlow()
 
+    private val _qualityFilter = MutableStateFlow<String?>(null)
+    val qualityFilter: StateFlow<String?> = _qualityFilter.asStateFlow()
+
+    fun setQualityFilter(q: String?) { _qualityFilter.value = q }
+
     private val _nowPlaying = MutableStateFlow<PlayerRequest?>(null)
     val nowPlaying: StateFlow<PlayerRequest?> = _nowPlaying.asStateFlow()
+
+    private val _details = MutableStateFlow<ChannelGroup?>(null)
+    val details: StateFlow<ChannelGroup?> = _details.asStateFlow()
 
     private val _searchOpen = MutableStateFlow(false)
     val searchOpen: StateFlow<Boolean> = _searchOpen.asStateFlow()
@@ -57,12 +72,21 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { repo.sync() }
     }
 
-    fun selectCategory(slug: String?) { _selectedCategory.value = slug }
+    fun selectCategory(slug: String?) {
+        _selectedCategory.value = slug
+        _selectedSection.value = null
+    }
+
+    fun selectSection(title: String?) { _selectedSection.value = title }
     fun setQuery(q: String) { _query.value = q }
+    fun submitSearch() { prefs.pushSearch(_query.value) }
+    fun clearSearchHistory() = prefs.clearSearchHistory()
+    fun reportBadSource(url: String) = prefs.reportBadSource(url)
 
     fun play(group: ChannelGroup) {
-        _nowPlaying.value = PlayerRequest(group = group, variant = group.primary)
-        prefs.pushHistory(group.primary.toChannel())
+        val best = group.variants.firstOrNull { !prefs.isReported(it.url) } ?: group.primary
+        _nowPlaying.value = PlayerRequest(group = group, variant = best)
+        prefs.pushHistory(best.toChannel())
     }
 
     fun playVariant(group: ChannelGroup, variantUrl: String) {
@@ -73,25 +97,130 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
 
     fun closePlayer() { _nowPlaying.value = null }
 
+    fun openDetails(group: ChannelGroup) { _details.value = group }
+    fun closeDetails() { _details.value = null }
+    fun playFromDetails(group: ChannelGroup) { _details.value = null; play(group) }
+
     fun toggleFavorite(channel: Channel) = prefs.toggleFavorite(channel)
     fun isFavorite(id: String) = prefs.isFavorite(id)
 
-    /** Busca global em todos os grupos do catálogo (usado quando query != ""). */
     fun searchGroups(snap: CatalogSnapshot, q: String): List<ChannelGroup> {
-        val needle = q.lowercase()
+        val needle = normalizeText(q)
+        val quality = _qualityFilter.value
         val seen = HashSet<String>()
         val out = ArrayList<ChannelGroup>()
         for (groups in snap.groupsByCategory.values) {
             for (g in groups) {
                 if (g.key in seen) continue
-                val match = g.display_name.lowercase().contains(needle) ||
-                    g.group.lowercase().contains(needle) ||
-                    g.variants.any { it.source.lowercase().contains(needle) }
-                if (match) { seen.add(g.key); out.add(g) }
+                if (quality != null && quality !in g.qualities) continue
+                if (fuzzyScore(g, needle) > 0) { seen.add(g.key); out.add(g) }
             }
         }
+        out.sortByDescending { fuzzyScore(it, needle) }
         return out
     }
+
+    private fun fuzzyScore(g: ChannelGroup, needle: String): Int {
+        val exact = searchScore(g, needle)
+        if (exact > 0) return exact
+        if (needle.length < 3) return 0
+        val name = normalizeText(g.display_name)
+        return if (subsequenceMatch(name, needle)) 5 else 0
+    }
+
+    private fun subsequenceMatch(haystack: String, needle: String): Boolean {
+        var i = 0
+        for (c in haystack) {
+            if (i < needle.length && c == needle[i]) i++
+            if (i == needle.length) return true
+        }
+        return i == needle.length
+    }
+
+    private fun searchScore(g: ChannelGroup, needle: String): Int {
+        if (needle.isBlank()) return 0
+        val name = normalizeText(g.display_name)
+        val brand = normalizeText(g.brand)
+        val group = normalizeText(g.group)
+        return when {
+            name == needle -> 100
+            name.startsWith(needle) -> 80
+            brand.startsWith(needle) -> 70
+            name.contains(needle) -> 50
+            brand.contains(needle) -> 40
+            group.contains(needle) -> 25
+            g.variants.any { normalizeText(it.source).contains(needle) } -> 10
+            else -> 0
+        }
+    }
+
+    fun sectionsFor(slug: String, groups: List<ChannelGroup>): List<Pair<String, List<ChannelGroup>>> {
+        val rules = SECTION_RULES[slug] ?: return listOf("" to groups)
+        val buckets = LinkedHashMap<String, MutableList<ChannelGroup>>()
+        rules.forEach { buckets[it.title] = ArrayList() }
+        val others = ArrayList<ChannelGroup>()
+        for (g in groups) {
+            val hay = normalizeText("${g.display_name} ${g.brand} ${g.group}")
+            val rule = rules.firstOrNull { r -> r.keywords.any { it in hay } }
+            if (rule != null) buckets[rule.title]!!.add(g) else others.add(g)
+        }
+        val out = ArrayList<Pair<String, List<ChannelGroup>>>()
+        for (r in rules) {
+            val items = buckets[r.title]!!
+            if (items.isNotEmpty()) out.add(r.title to items)
+        }
+        if (others.isNotEmpty()) out.add("Outros" to others)
+        return out
+    }
+
+    private data class SectionRule(val title: String, val keywords: List<String>)
+
+    private companion object {
+        val SECTION_RULES: Map<String, List<SectionRule>> = mapOf(
+            "esportes" to listOf(
+                SectionRule("ESPN", listOf("espn")),
+                SectionRule("SporTV", listOf("sportv", "sport tv")),
+                SectionRule("Premiere", listOf("premiere")),
+                SectionRule("Combate", listOf("combate")),
+                SectionRule("UFC", listOf("ufc", "fight pass")),
+                SectionRule("Band Sports", listOf("bandsport", "band sport")),
+                SectionRule("Canal Off", listOf("canal off", "off")),
+                SectionRule("TNT Sports", listOf("tnt sport", "tnt sports", "esporte interativo")),
+                SectionRule("DAZN", listOf("dazn")),
+                SectionRule("NBA / Basquete", listOf("nba", "basquete", "basketball")),
+                SectionRule("Futebol", listOf("futebol", "football", "soccer", "liga", "league", "champions", "copa", "cup")),
+                SectionRule("Fórmula / Motor", listOf("f1", "formula", "motor", "moto", "nascar", "wec")),
+                SectionRule("Luta", listOf("wwe", "boxing", "boxe", "mma", "wrestling")),
+            ),
+            "noticias" to listOf(
+                SectionRule("GloboNews", listOf("globonews", "globo news")),
+                SectionRule("CNN", listOf("cnn")),
+                SectionRule("Band News", listOf("bandnews", "band news")),
+                SectionRule("Record News", listOf("record news")),
+                SectionRule("Jovem Pan", listOf("jovem pan", "jp news")),
+                SectionRule("Internacional", listOf("bbc", "euronews", "france 24", "al jazeera", "sky news", "dw")),
+            ),
+            "infantil" to listOf(
+                SectionRule("Cartoon / Boomerang", listOf("cartoon", "boomerang")),
+                SectionRule("Disney", listOf("disney")),
+                SectionRule("Nickelodeon", listOf("nick", "nickelodeon")),
+                SectionRule("Discovery Kids", listOf("discovery kids", "discoverykids")),
+                SectionRule("Gloob", listOf("gloob")),
+            ),
+            "filmes-series" to listOf(
+                SectionRule("Telecine", listOf("telecine")),
+                SectionRule("HBO / Max", listOf("hbo", "max")),
+                SectionRule("Megapix", listOf("megapix")),
+                SectionRule("Universal / Studio", listOf("universal", "studio", "warner", "sony", "paramount", "fox", "axn", "tnt")),
+                SectionRule("Space / TBS", listOf("space", "tbs")),
+            ),
+        )
+    }
+
+    private fun normalizeText(s: String): String =
+        Normalizer.normalize(s.lowercase(Locale.ROOT), Normalizer.Form.NFKD)
+            .replace(Regex("\\p{Mn}+"), "")
+            .trim()
 
     val isSyncing: Boolean
         get() = progress.value.phase == SyncPhase.FETCHING || progress.value.phase == SyncPhase.BUILDING

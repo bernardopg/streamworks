@@ -54,7 +54,7 @@ object M3uParser {
         var pendingExtinf = ""
 
         for (rawLine in content.lineSequence()) {
-            val line = rawLine.removePrefix("﻿").trimEnd('\r', '\n').trim()
+            val line = rawLine.removePrefix("\uFEFF").trimEnd('\r', '\n').trim()
             if (line.isEmpty() || line == "#EXTM3U") continue
 
             when {

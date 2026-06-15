@@ -1,12 +1,10 @@
 package com.streamworks.android.ui
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,7 +35,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -45,7 +42,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
-import coil3.compose.SubcomposeAsyncImage
 import com.streamworks.android.catalog.ChannelGroup
 
 // ---- Logo / fallback -----------------------------------------------------
@@ -114,14 +110,15 @@ fun PosterCard(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed) 0.955f else 1f, tween(150), label = "press")
+    val haptic = rememberHaptics()
     val multi = group.variant_count > 1
 
     Column(
         modifier
             .width(POSTER_W)
-            .scale(scale)
-            .clickable(interactionSource = interaction, indication = null) { onClick(group) },
+            .pressableScale(interaction)
+            .focusHalo(16)
+            .clickable(interactionSource = interaction, indication = null) { haptic(); onClick(group) },
         verticalArrangement = Arrangement.spacedBy(7.dp),
     ) {
         Box(
@@ -168,7 +165,7 @@ fun PosterCard(
                     .size(28.dp)
                     .clip(CircleShape)
                     .background(Color(0x6606060B))
-                    .clickable { onToggleFavorite(group) },
+                    .clickable { haptic(); onToggleFavorite(group) },
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -193,6 +190,85 @@ fun PosterCard(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+    }
+}
+
+@Composable
+fun SearchResultRow(
+    group: ChannelGroup,
+    isFavorite: Boolean,
+    onClick: () -> Unit,
+    onToggleFavorite: () -> Unit,
+) {
+    val haptic = rememberHaptics()
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 18.dp, vertical = 5.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .glassSurface(18, strong = true)
+            .focusHalo(18)
+            .clickable { haptic(); onClick() }
+            .padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        ChannelLogo(
+            logo = group.logo,
+            name = group.display_name,
+            fallbackKey = group.key,
+            modifier = Modifier.size(64.dp).clip(RoundedCornerShape(14.dp)),
+        )
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                group.display_name,
+                color = SW.TextPrimary,
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                listOf(group.brand, group.group, "${group.variant_count} fonte(s)")
+                    .filter { it.isNotBlank() }
+                    .joinToString("  ·  "),
+                color = SW.TextMuted,
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+                QualityBadge(group.quality)
+                if (group.qualities.size > 1) {
+                    Text(group.qualities.joinToString("/"), color = SW.TextFaint, style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
+        Box(
+            Modifier
+                .size(38.dp)
+                .clip(CircleShape)
+                .background(Color(0x3306060B))
+                .clickable { haptic(); onToggleFavorite() },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                contentDescription = "Favorito",
+                tint = if (isFavorite) SW.Rose else SW.TextSecondary,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        Box(
+            Modifier
+                .size(42.dp)
+                .clip(CircleShape)
+                .neonGlow(SW.Violet, 21, 0.35f)
+                .background(SW.Violet)
+                .clickable { haptic(); onClick() },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.Filled.PlayArrow, contentDescription = "Assistir", tint = Color.White, modifier = Modifier.size(22.dp))
+        }
     }
 }
 
@@ -233,10 +309,85 @@ fun CategoryRail(
     }
 }
 
+@Composable
+fun PosterGrid(
+    title: String,
+    groups: List<ChannelGroup>,
+    columns: Int,
+    isFavorite: (String) -> Boolean,
+    onClick: (ChannelGroup) -> Unit,
+    onToggleFavorite: (ChannelGroup) -> Unit,
+    accent: Color = SW.VioletSoft,
+) {
+    if (groups.isEmpty()) return
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(9.dp),
+        ) {
+            Box(Modifier.size(4.dp, 17.dp).clip(RoundedCornerShape(2.dp)).background(accent))
+            Text(title, color = SW.TextPrimary, style = MaterialTheme.typography.titleLarge)
+        }
+        groups.chunked(columns).forEach { rowItems ->
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 18.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                rowItems.forEach { g ->
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
+                        PosterCard(
+                            group = g,
+                            isFavorite = isFavorite(g.primary.id),
+                            onClick = onClick,
+                            onToggleFavorite = onToggleFavorite,
+                        )
+                    }
+                }
+                repeat(columns - rowItems.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+}
+
+@Composable
+fun EmptyState(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier
+            .fillMaxWidth()
+            .padding(horizontal = 32.dp, vertical = 56.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
+            Modifier
+                .size(64.dp)
+                .clip(CircleShape)
+                .glassSurface(32),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, contentDescription = null, tint = SW.VioletSoft, modifier = Modifier.size(28.dp))
+        }
+        Text(title, color = SW.TextPrimary, style = MaterialTheme.typography.titleLarge)
+        Text(
+            subtitle,
+            color = SW.TextMuted,
+            style = MaterialTheme.typography.bodyMedium,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
+    }
+}
+
 // ---- Category chips ------------------------------------------------------
 
 @Composable
 fun CategoryChip(label: String, count: Int, selected: Boolean, onClick: () -> Unit) {
+    val haptic = rememberHaptics()
     val bg = if (selected) SW.Violet else SW.GlassFill
     Box(
         Modifier
@@ -244,7 +395,8 @@ fun CategoryChip(label: String, count: Int, selected: Boolean, onClick: () -> Un
             .then(if (selected) Modifier.neonGlow(SW.Violet, 11, 0.35f) else Modifier)
             .background(bg, RoundedCornerShape(11.dp))
             .then(if (selected) Modifier else Modifier.glassSurface(11))
-            .clickable(onClick = onClick)
+            .focusHalo(11)
+            .clickable { haptic(); onClick() }
             .padding(horizontal = 14.dp, vertical = 9.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -253,11 +405,13 @@ fun CategoryChip(label: String, count: Int, selected: Boolean, onClick: () -> Un
                 color = if (selected) Color.White else SW.TextSecondary,
                 style = MaterialTheme.typography.labelLarge,
             )
-            Text(
-                "$count",
-                color = if (selected) Color.White.copy(alpha = 0.7f) else SW.TextFaint,
-                style = MaterialTheme.typography.labelMedium,
-            )
+            if (count > 0) {
+                Text(
+                    "$count",
+                    color = if (selected) Color.White.copy(alpha = 0.7f) else SW.TextFaint,
+                    style = MaterialTheme.typography.labelMedium,
+                )
+            }
         }
     }
 }

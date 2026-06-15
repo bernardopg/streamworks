@@ -1,5 +1,6 @@
 package com.streamworks.android.catalog
 
+import android.app.ActivityManager
 import android.content.Context
 import android.util.Base64
 import kotlinx.coroutines.Dispatchers
@@ -62,7 +63,18 @@ class CatalogRepository(private val context: Context) {
      * Sincroniza o catálogo: baixa todas as fontes, parseia e reconstrói.
      * Emite progresso via [progress]. Persiste o resultado em disco.
      */
-    suspend fun sync(concurrency: Int = 12): Result<CatalogSnapshot> = withContext(Dispatchers.IO) {
+    private fun defaultConcurrency(): Int {
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        val cores = Runtime.getRuntime().availableProcessors()
+        return when {
+            am?.isLowRamDevice == true || cores <= 4 -> 6
+            cores >= 8 -> 16
+            else -> 12
+        }
+    }
+
+    suspend fun sync(concurrency: Int? = null): Result<CatalogSnapshot> = withContext(Dispatchers.IO) {
+        val effectiveConcurrency = concurrency ?: defaultConcurrency()
         runCatching {
             val sources = SourcesLoader.loadSources(context)
             val profiles = SourcesLoader.loadProfiles(context)
@@ -76,7 +88,7 @@ class CatalogRepository(private val context: Context) {
                 failed = 0,
             )
 
-            val semaphore = Semaphore(concurrency)
+            val semaphore = Semaphore(effectiveConcurrency)
             val doneCount = AtomicInteger(0)
             val okCount = AtomicInteger(0)
             val failCount = AtomicInteger(0)

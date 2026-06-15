@@ -1,4 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Streamworks</string>
+    <string name="sc_fav_short">Favoritos</string>
+    <string name="sc_fav_long">Abrir favoritos</string>
+    <string name="sc_sports_short">Esportes</string>
+    <string name="sc_sports_long">Abrir esportes</string>
+    <string name="sc_recent_short">Recentes</string>
+    <string name="sc_recent_long">Continuar assistindo</string>
 </resources>

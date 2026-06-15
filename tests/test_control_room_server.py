@@ -13,6 +13,7 @@ from control_room_server import (  # noqa: E402
     CONTROL_TOKEN_HEADER,
     _authorized_mutation,
     _logo_proxy_response,
+    _request_host_allowed,
     _validation_presets_payload,
     _write_binary_response,
     hls_proxy_response,
@@ -216,6 +217,12 @@ def test_mutating_api_accepts_valid_control_token() -> None:
 
     assert _authorized_mutation(handler, "/api/play") is True
     assert handler.status is None
+
+
+def test_request_host_allows_android_emulator_loopback_alias() -> None:
+    handler = _ProxyHandler(_MemoryWriter(), request_headers={"Host": "10.0.2.2:8472"})
+
+    assert _request_host_allowed(handler) is True
 
 
 def test_validation_presets_payload_uses_pipeline_contract() -> None:

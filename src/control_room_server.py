@@ -1076,7 +1076,7 @@ def _write_binary_response(
         return
 
 
-_LOCAL_ORIGIN_HOSTS = {"127.0.0.1", "localhost", "::1"}
+_LOCAL_ORIGIN_HOSTS = {"127.0.0.1", "localhost", "::1", "10.0.2.2"}
 _MUTATING_PATHS = {
     "/api/play",
     "/api/stop",
