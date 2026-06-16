@@ -17,8 +17,9 @@ object DiagnosticsShare {
                     .setType("application/zip")
                     .putExtra(Intent.EXTRA_STREAM, uri)
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                val chooser = Intent.createChooser(send, "Exportar diagnostico")
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                context.startActivity(Intent.createChooser(send, "Exportar diagnostico"))
+                context.startActivity(chooser)
             }
             .onFailure { error ->
                 DiagnosticsLogger.logError("diagnostics", "export_failed", error)
