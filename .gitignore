@@ -47,6 +47,10 @@ __pycache__/
 *.swp
 *.swo
 
+# Local tooling state
+.serena/
+headroom_memory.db
+
 /playlists/
 .gitnexus/
 .claude/

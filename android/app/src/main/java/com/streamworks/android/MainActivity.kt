@@ -10,6 +10,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.streamworks.android.data.CrashLogger
+import com.streamworks.android.data.DiagnosticsLogger
 
 class MainActivity : ComponentActivity() {
 
@@ -21,6 +22,11 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val startup = parseStartup(intent)
+        DiagnosticsLogger.log(
+            "app",
+            "main_activity_created",
+            mapOf("startup" to (startup ?: "")),
+        )
         setContent {
             StreamworksApp(startup, pipState.value)
         }
@@ -32,6 +38,11 @@ class MainActivity : ComponentActivity() {
     ) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         pipState.value = isInPictureInPictureMode
+        DiagnosticsLogger.log(
+            "player",
+            "pip_changed",
+            mapOf("active" to isInPictureInPictureMode.toString()),
+        )
     }
 
     override fun onUserLeaveHint() {
@@ -46,6 +57,7 @@ class MainActivity : ComponentActivity() {
                         .setAspectRatio(Rational(16, 9))
                         .build(),
                 )
+                DiagnosticsLogger.log("player", "pip_requested")
             }
         }
     }

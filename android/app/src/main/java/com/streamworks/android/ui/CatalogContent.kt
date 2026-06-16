@@ -1,0 +1,333 @@
+package com.streamworks.android.ui
+
+import android.app.Activity
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BugReport
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.streamworks.android.catalog.Category
+import com.streamworks.android.catalog.CatalogSnapshot
+import com.streamworks.android.catalog.Channel
+import com.streamworks.android.catalog.ChannelGroup
+import com.streamworks.android.catalog.ChannelVariant
+import com.streamworks.android.catalog.SyncPhase
+import com.streamworks.android.catalog.SyncProgress
+import com.streamworks.android.player.PipState
+import com.streamworks.android.player.PlaybackController
+import com.streamworks.android.player.PlayerState
+import com.streamworks.android.player.StreamPlayer
+import com.streamworks.android.player.rememberPlaybackController
+// ---- Home content (LazyColumn scope) -------------------------------------
+
+fun LazyListScope.homeContent(
+    vm: CatalogViewModel,
+    snap: CatalogSnapshot,
+    selectedCategory: String?,
+    selectedSection: String?,
+    favorites: List<Channel>,
+    history: List<Channel>,
+    syncing: Boolean,
+    columns: Int,
+) {
+    // Hero cinematográfico.
+    val hero = vm.heroItems(snap)
+    if (hero.isNotEmpty() && selectedCategory == null) {
+        item(key = "hero") {
+            HeroCarousel(
+                items = hero,
+                isFavorite = { vm.isFavorite(it) },
+                onPlay = vm::play,
+                onToggleFavorite = { vm.toggleFavorite(it.primary.toChannel()) },
+            )
+        }
+    }
+
+    // Chips de categoria.
+    item(key = "chips") {
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 18.dp),
+            horizontalArrangement = Arrangement.spacedBy(9.dp),
+        ) {
+            item(key = "chip-all") {
+                CategoryChip("Todos", snap.categories.sumOf { it.count }, selectedCategory == null) {
+                    vm.selectCategory(null)
+                }
+            }
+            items(snap.categories, key = { "chip-" + it.slug }) { cat ->
+                CategoryChip(cat.title, cat.count, selectedCategory == cat.slug) {
+                    vm.selectCategory(cat.slug)
+                }
+            }
+        }
+    }
+
+    // Skeleton enquanto sincroniza sem dados ainda nas categorias.
+    if (syncing && snap.channelCount == 0) {
+        items(3, key = { "shimmer-$it" }) { ShimmerRail("") }
+        return
+    }
+
+    // Favoritos / Recentes (só sem filtro de categoria).
+    if (selectedCategory == null) {
+        if (favorites.isNotEmpty()) {
+            item(key = "favs") {
+                CategoryRail(
+                    title = "Favoritos",
+                    groups = favorites.map { it.asGroup() },
+                    isFavorite = { vm.isFavorite(it) },
+                    onClick = vm::openDetails,
+                    onToggleFavorite = { vm.toggleFavorite(it.primary.toChannel()) },
+                    accent = SW.Rose,
+                )
+            }
+        }
+        if (history.isNotEmpty()) {
+            item(key = "recent") {
+                CategoryRail(
+                    title = "Continue assistindo",
+                    groups = history.map { it.asGroup() },
+                    isFavorite = { vm.isFavorite(it) },
+                    onClick = vm::openDetails,
+                    onToggleFavorite = { vm.toggleFavorite(it.primary.toChannel()) },
+                    accent = SW.Emerald,
+                )
+            }
+        }
+    }
+
+    val cats = if (selectedCategory == null) snap.categories
+    else snap.categories.filter { it.slug == selectedCategory }
+    for (cat in cats) {
+        val groups = snap.groupsByCategory[cat.slug].orEmpty()
+        val allSections = if (selectedCategory != null) vm.sectionsFor(cat.slug, groups) else listOf(cat.title to groups)
+
+        if (selectedCategory != null && allSections.size > 1) {
+            item(key = "sectionchips-${cat.slug}") {
+                SectionChipRow(
+                    sections = allSections,
+                    selected = selectedSection,
+                    onSelect = vm::selectSection,
+                )
+            }
+        }
+
+        val sections = if (selectedSection != null) allSections.filter { it.first == selectedSection } else allSections
+        items(sections, key = { "cat-${cat.slug}-${it.first}" }) { section ->
+            val title = section.first.ifBlank { cat.title }
+            val sectionGroups = section.second
+            if (columns > 1 && selectedCategory != null) {
+                PosterGrid(
+                    title = title,
+                    groups = sectionGroups,
+                    columns = columns,
+                    isFavorite = { vm.isFavorite(it) },
+                    onClick = vm::openDetails,
+                    onToggleFavorite = { vm.toggleFavorite(it.primary.toChannel()) },
+                )
+            } else {
+                CategoryRail(
+                    title = title,
+                    groups = sectionGroups,
+                    isFavorite = { vm.isFavorite(it) },
+                    onClick = vm::openDetails,
+                    onToggleFavorite = { vm.toggleFavorite(it.primary.toChannel()) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SuggestionChip(label: String, onClick: () -> Unit) {
+    val haptic = rememberHaptics()
+    Text(
+        label,
+        color = SW.TextSecondary,
+        style = MaterialTheme.typography.labelLarge,
+        modifier = Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .glassSurface(12)
+            .clickable { haptic(); onClick() }
+            .padding(horizontal = 14.dp, vertical = 9.dp),
+    )
+}
+
+@Composable
+private fun SectionChipRow(
+    sections: List<Pair<String, List<ChannelGroup>>>,
+    selected: String?,
+    onSelect: (String?) -> Unit,
+) {
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 18.dp),
+        horizontalArrangement = Arrangement.spacedBy(9.dp),
+    ) {
+        item(key = "section-all") {
+            CategoryChip("Tudo", sections.sumOf { it.second.size }, selected == null) { onSelect(null) }
+        }
+        items(sections, key = { "section-" + it.first }) { s ->
+            CategoryChip(s.first, s.second.size, selected == s.first) { onSelect(s.first) }
+        }
+    }
+}
+
+// ---- Search content (LazyColumn scope) -----------------------------------
+
+fun LazyListScope.searchContent(
+    vm: CatalogViewModel,
+    snap: CatalogSnapshot,
+    query: String,
+    qualityFilter: String?,
+    searchHistory: List<String>,
+) {
+    if (query.isBlank()) {
+        if (searchHistory.isNotEmpty()) {
+            item(key = "search-recent-head") {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Buscas recentes", color = SW.TextPrimary, style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Limpar",
+                        color = SW.VioletSoft,
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.clickable { vm.clearSearchHistory() }.padding(6.dp),
+                    )
+                }
+            }
+            item(key = "search-recent-chips") {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 18.dp),
+                    horizontalArrangement = Arrangement.spacedBy(9.dp),
+                ) {
+                    items(searchHistory, key = { "rec-$it" }) { term ->
+                        SuggestionChip(term) { vm.setQuery(term) }
+                    }
+                }
+            }
+        }
+        item(key = "search-hint") {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 18.dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .glassSurface(22, strong = true)
+                    .padding(22.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text("Sugestões", color = SW.TextPrimary, style = MaterialTheme.typography.titleMedium)
+                listOf("ESPN", "SporTV", "Premiere", "UFC", "Combate", "GloboNews", "Telecine").let { sugg ->
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                        items(sugg, key = { "sg-$it" }) { s -> SuggestionChip(s) { vm.setQuery(s) } }
+                    }
+                }
+            }
+        }
+        return
+    }
+    item(key = "search-filters") {
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 18.dp),
+            horizontalArrangement = Arrangement.spacedBy(9.dp),
+        ) {
+            item(key = "qf-all") { CategoryChip("Tudo", 0, qualityFilter == null) { vm.setQualityFilter(null) } }
+            items(listOf("4K", "FHD", "HD", "SD"), key = { "qf-$it" }) { q ->
+                CategoryChip(q, 0, qualityFilter == q) { vm.setQualityFilter(if (qualityFilter == q) null else q) }
+            }
+        }
+    }
+    val results = vm.searchGroups(snap, query)
+    if (results.isEmpty()) {
+        item(key = "search-empty") {
+            EmptyState(
+                icon = Icons.Filled.Search,
+                title = "Nenhum canal encontrado",
+                subtitle = "Tente outro nome, marca, fonte ou categoria.",
+            )
+        }
+        return
+    }
+    item(key = "search-count") {
+        Text(
+            "${results.size} ${if (results.size == 1) "resultado" else "resultados"}",
+            color = SW.TextMuted,
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 2.dp),
+            style = MaterialTheme.typography.labelMedium,
+        )
+    }
+    items(results, key = { "sr-" + it.key }) { g ->
+        SearchResultRow(
+            group = g,
+            isFavorite = vm.isFavorite(g.primary.id),
+            onClick = { vm.openDetails(g) },
+            onToggleFavorite = { vm.toggleFavorite(g.primary.toChannel()) },
+        )
+    }
+}
+
+

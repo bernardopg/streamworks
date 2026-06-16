@@ -9,8 +9,8 @@ import java.util.Date
 import java.util.Locale
 
 object CrashLogger {
-
     fun install(context: Context) {
+        DiagnosticsLogger.install(context)
         val dir = File(context.filesDir, "crash").apply { mkdirs() }
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
@@ -20,6 +20,12 @@ object CrashLogger {
                 val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
                 File(dir, "crash-$stamp.txt").writeText(
                     "thread=${thread.name}\ntime=$stamp\n\n$sw",
+                )
+                DiagnosticsLogger.logError(
+                    category = "crash",
+                    event = "uncaught_exception",
+                    throwable = throwable,
+                    fields = mapOf("thread" to thread.name),
                 )
                 trim(dir)
             }

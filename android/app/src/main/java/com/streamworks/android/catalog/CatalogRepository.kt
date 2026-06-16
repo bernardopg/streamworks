@@ -3,6 +3,7 @@ package com.streamworks.android.catalog
 import android.app.ActivityManager
 import android.content.Context
 import android.util.Base64
+import com.streamworks.android.data.DiagnosticsLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -55,8 +56,20 @@ class CatalogRepository(private val context: Context) {
         runCatching {
             val snap = json.decodeFromString<CatalogSnapshot>(cacheFile.readText())
             _snapshot.value = snap
+            DiagnosticsLogger.log(
+                "catalog",
+                "cache_loaded",
+                mapOf(
+                    "sources" to snap.sourceCount.toString(),
+                    "channels" to snap.channelCount.toString(),
+                    "age_ms" to (System.currentTimeMillis() - snap.builtAt).toString(),
+                ),
+            )
             true
-        }.getOrElse { false }
+        }.getOrElse {
+            DiagnosticsLogger.logError("catalog", "cache_load_failed", it)
+            false
+        }
     }
 
     /**
@@ -79,6 +92,16 @@ class CatalogRepository(private val context: Context) {
             val sources = SourcesLoader.loadSources(context)
             val profiles = SourcesLoader.loadProfiles(context)
             val customFilters = SourcesLoader.loadFilters(context)
+            DiagnosticsLogger.log(
+                "catalog",
+                "sync_started",
+                mapOf(
+                    "sources" to sources.size.toString(),
+                    "profiles" to profiles.size.toString(),
+                    "filters" to customFilters.size.toString(),
+                    "concurrency" to effectiveConcurrency.toString(),
+                ),
+            )
 
             _progress.value = SyncProgress(
                 phase = SyncPhase.FETCHING,
@@ -138,9 +161,26 @@ class CatalogRepository(private val context: Context) {
             }
 
             android.util.Log.i("Streamworks", "merge=${merged.size} normalized=${normalized.size} channels=${channels.size}")
+            DiagnosticsLogger.log(
+                "catalog",
+                "sync_merged",
+                mapOf(
+                    "merged" to merged.size.toString(),
+                    "normalized" to normalized.size.toString(),
+                    "channels" to channels.size.toString(),
+                ),
+            )
             val t0 = System.currentTimeMillis()
             val result = Categorizer.build(channels, profiles)
             android.util.Log.i("Streamworks", "categorize ${System.currentTimeMillis() - t0}ms cats=${result.categories.size}")
+            DiagnosticsLogger.log(
+                "catalog",
+                "categorized",
+                mapOf(
+                    "duration_ms" to (System.currentTimeMillis() - t0).toString(),
+                    "categories" to result.categories.size.toString(),
+                ),
+            )
             val snap = CatalogSnapshot(
                 builtAt = System.currentTimeMillis(),
                 sourceCount = sources.size,
@@ -152,6 +192,16 @@ class CatalogRepository(private val context: Context) {
 
             cacheFile.writeText(json.encodeToString(snap))
             _snapshot.value = snap
+            DiagnosticsLogger.log(
+                "catalog",
+                "sync_finished",
+                mapOf(
+                    "sources" to sources.size.toString(),
+                    "ok" to okCount.get().toString(),
+                    "failed" to failCount.get().toString(),
+                    "channels" to snap.channelCount.toString(),
+                ),
+            )
             _progress.value = SyncProgress(
                 phase = SyncPhase.DONE,
                 total = sources.size,
@@ -162,6 +212,7 @@ class CatalogRepository(private val context: Context) {
             snap
         }.onFailure {
             _progress.value = _progress.value.copy(phase = SyncPhase.ERROR, error = it.message)
+            DiagnosticsLogger.logError("catalog", "sync_failed", it)
         }
     }
 
@@ -174,12 +225,54 @@ class CatalogRepository(private val context: Context) {
                 .header("Accept", "*/*")
             if (auth != null) builder.header("Authorization", auth)
             httpClient.newCall(builder.build()).execute().use { resp ->
-                if (!resp.isSuccessful) return emptyList()
+                if (!resp.isSuccessful) {
+                    DiagnosticsLogger.log(
+                        "catalog",
+                        "source_failed",
+                        mapOf(
+                            "source" to spec.name,
+                            "group" to spec.group,
+                            "status" to resp.code.toString(),
+                            "host" to safeHost(cleanUrl),
+                        ),
+                    )
+                    return emptyList()
+                }
                 val body = resp.body?.string().orEmpty()
-                if (body.isBlank()) return emptyList()
-                M3uParser.parseM3u(body, spec)
+                if (body.isBlank()) {
+                    DiagnosticsLogger.log(
+                        "catalog",
+                        "source_empty",
+                        mapOf(
+                            "source" to spec.name,
+                            "group" to spec.group,
+                            "host" to safeHost(cleanUrl),
+                        ),
+                    )
+                    return emptyList()
+                }
+                M3uParser.parseM3u(body, spec).also { entries ->
+                    DiagnosticsLogger.log(
+                        "catalog",
+                        "source_loaded",
+                        mapOf(
+                            "source" to spec.name,
+                            "group" to spec.group,
+                            "host" to safeHost(cleanUrl),
+                            "entries" to entries.size.toString(),
+                        ),
+                    )
+                }
             }
-        }.getOrElse { emptyList() }
+        }.getOrElse {
+            DiagnosticsLogger.logError(
+                "catalog",
+                "source_exception",
+                it,
+                mapOf("source" to spec.name, "group" to spec.group, "host" to safeHost(cleanUrl)),
+            )
+            emptyList()
+        }
     }
 
     /** Porte de extract_auth: Basic Auth embutido na URL → header + URL limpa. */
@@ -198,6 +291,9 @@ class CatalogRepository(private val context: Context) {
             }
         }.getOrElse { url to null }
     }
+
+    private fun safeHost(url: String): String =
+        runCatching { URI(url).host.orEmpty() }.getOrElse { "" }
 }
 
 enum class SyncPhase { IDLE, FETCHING, BUILDING, DONE, ERROR }

@@ -1,6 +1,7 @@
 package com.streamworks.android.player
 
 import android.view.ViewGroup
+import android.os.SystemClock
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -13,6 +14,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
+import com.streamworks.android.data.DiagnosticsLogger
 
 private const val UA =
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
@@ -44,6 +46,7 @@ fun StreamPlayer(
     onIsPlayingChanged: (Boolean) -> Unit = {},
 ) {
     val activePlayer = controller.activePlayer
+    val mediaStartedAtMs = remember(url) { SystemClock.elapsedRealtime() }
 
     LaunchedEffect(controller) {
         onPlayerReady(controller.localPlayer)
@@ -51,6 +54,11 @@ fun StreamPlayer(
 
     LaunchedEffect(url, title, subtitle) {
         onState(PlayerState.BUFFERING)
+        DiagnosticsLogger.log(
+            "player",
+            "media_loading",
+            mapOf("title" to title, "subtitle" to subtitle, "url_hash" to url.hashCode().toString()),
+        )
         controller.setMedia(url, title, subtitle)
     }
 
@@ -58,8 +66,21 @@ fun StreamPlayer(
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
                 when (state) {
-                    Player.STATE_BUFFERING -> onState(PlayerState.BUFFERING)
-                    Player.STATE_READY -> onState(PlayerState.PLAYING)
+                    Player.STATE_BUFFERING -> {
+                        onState(PlayerState.BUFFERING)
+                        DiagnosticsLogger.log("player", "buffering", mapOf("url_hash" to url.hashCode().toString()))
+                    }
+                    Player.STATE_READY -> {
+                        onState(PlayerState.PLAYING)
+                        DiagnosticsLogger.log(
+                            "player",
+                            "ready",
+                            mapOf(
+                                "url_hash" to url.hashCode().toString(),
+                                "first_ready_ms" to (SystemClock.elapsedRealtime() - mediaStartedAtMs).toString(),
+                            ),
+                        )
+                    }
                     else -> {}
                 }
             }
@@ -70,6 +91,12 @@ fun StreamPlayer(
 
             override fun onPlayerError(error: PlaybackException) {
                 onState(PlayerState.ERROR)
+                DiagnosticsLogger.logError(
+                    "player",
+                    "playback_error",
+                    error,
+                    mapOf("code" to error.errorCodeName, "url_hash" to url.hashCode().toString()),
+                )
                 onError(playbackErrorMessage(error))
             }
         }

@@ -9,6 +9,8 @@ import com.streamworks.android.catalog.Channel
 import com.streamworks.android.catalog.ChannelGroup
 import com.streamworks.android.catalog.SyncPhase
 import com.streamworks.android.catalog.SyncProgress
+import com.streamworks.android.data.DiagnosticsLogger
+import com.streamworks.android.data.DiagnosticsShare
 import com.streamworks.android.data.UserPrefs
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -42,7 +44,10 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     private val _qualityFilter = MutableStateFlow<String?>(null)
     val qualityFilter: StateFlow<String?> = _qualityFilter.asStateFlow()
 
-    fun setQualityFilter(q: String?) { _qualityFilter.value = q }
+    fun setQualityFilter(q: String?) {
+        _qualityFilter.value = q
+        DiagnosticsLogger.log("ui", "quality_filter_changed", mapOf("quality" to (q ?: "all")))
+    }
 
     private val _nowPlaying = MutableStateFlow<PlayerRequest?>(null)
     val nowPlaying: StateFlow<PlayerRequest?> = _nowPlaying.asStateFlow()
@@ -53,8 +58,15 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     private val _searchOpen = MutableStateFlow(false)
     val searchOpen: StateFlow<Boolean> = _searchOpen.asStateFlow()
 
-    fun openSearch() { _searchOpen.value = true }
-    fun closeSearch() { _searchOpen.value = false; _query.value = "" }
+    fun openSearch() {
+        _searchOpen.value = true
+        DiagnosticsLogger.log("ui", "search_opened")
+    }
+    fun closeSearch() {
+        _searchOpen.value = false
+        _query.value = ""
+        DiagnosticsLogger.log("ui", "search_closed")
+    }
 
     /** Itens do hero = grupos da categoria "destaque". */
     fun heroItems(snap: CatalogSnapshot): List<ChannelGroup> =
@@ -69,6 +81,7 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun sync() {
+        DiagnosticsLogger.log("ui", "sync_requested")
         viewModelScope.launch { repo.sync() }
     }
 
@@ -79,29 +92,71 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
 
     fun selectSection(title: String?) { _selectedSection.value = title }
     fun setQuery(q: String) { _query.value = q }
-    fun submitSearch() { prefs.pushSearch(_query.value) }
-    fun clearSearchHistory() = prefs.clearSearchHistory()
-    fun reportBadSource(url: String) = prefs.reportBadSource(url)
+    fun submitSearch() {
+        prefs.pushSearch(_query.value)
+        DiagnosticsLogger.log("ui", "search_submitted", mapOf("length" to _query.value.length.toString()))
+    }
+    fun clearSearchHistory() {
+        prefs.clearSearchHistory()
+        DiagnosticsLogger.log("ui", "search_history_cleared")
+    }
+    fun reportBadSource(url: String) {
+        prefs.reportBadSource(url)
+        DiagnosticsLogger.log("player", "source_reported", mapOf("url_hash" to url.hashCode().toString()))
+    }
+    fun exportDiagnostics() {
+        DiagnosticsShare.share(getApplication())
+    }
 
     fun play(group: ChannelGroup) {
         val best = group.variants.firstOrNull { !prefs.isReported(it.url) } ?: group.primary
         _nowPlaying.value = PlayerRequest(group = group, variant = best)
         prefs.pushHistory(best.toChannel())
+        DiagnosticsLogger.log(
+            "player",
+            "play_requested",
+            mapOf(
+                "channel" to group.display_name,
+                "variants" to group.variant_count.toString(),
+                "quality" to best.quality,
+                "source" to best.source,
+            ),
+        )
     }
 
     fun playVariant(group: ChannelGroup, variantUrl: String) {
         val v = group.variants.firstOrNull { it.url == variantUrl } ?: group.primary
         _nowPlaying.value = PlayerRequest(group = group, variant = v)
         prefs.pushHistory(v.toChannel())
+        DiagnosticsLogger.log(
+            "player",
+            "variant_selected",
+            mapOf(
+                "channel" to group.display_name,
+                "quality" to v.quality,
+                "source" to v.source,
+                "url_hash" to v.url.hashCode().toString(),
+            ),
+        )
     }
 
-    fun closePlayer() { _nowPlaying.value = null }
+    fun closePlayer() {
+        _nowPlaying.value = null
+        DiagnosticsLogger.log("player", "closed")
+    }
 
     fun openDetails(group: ChannelGroup) { _details.value = group }
     fun closeDetails() { _details.value = null }
     fun playFromDetails(group: ChannelGroup) { _details.value = null; play(group) }
 
-    fun toggleFavorite(channel: Channel) = prefs.toggleFavorite(channel)
+    fun toggleFavorite(channel: Channel) {
+        prefs.toggleFavorite(channel)
+        DiagnosticsLogger.log(
+            "ui",
+            "favorite_toggled",
+            mapOf("channel" to channel.title, "source" to channel.source),
+        )
+    }
     fun isFavorite(id: String) = prefs.isFavorite(id)
 
     fun searchGroups(snap: CatalogSnapshot, q: String): List<ChannelGroup> {
@@ -229,9 +284,4 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
 data class PlayerRequest(
     val group: ChannelGroup,
     val variant: com.streamworks.android.catalog.ChannelVariant,
-)
-
-private fun com.streamworks.android.catalog.ChannelVariant.toChannel() = Channel(
-    id = id, title = title, url = url, logo = logo, group = group,
-    source = source, quality = quality, tvg_id = tvg_id,
 )
