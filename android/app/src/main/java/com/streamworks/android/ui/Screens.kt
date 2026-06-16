@@ -162,6 +162,7 @@ private fun CatalogScreen(vm: CatalogViewModel, snap: CatalogSnapshot) {
 
     val syncing = progress.phase == SyncPhase.FETCHING || progress.phase == SyncPhase.BUILDING
     val columns = LocalDeviceProfile.current.posterColumns
+    val profile = LocalDeviceProfile.current
 
     Box(Modifier.fillMaxSize()) {
         PullToRefreshBox(
@@ -187,7 +188,7 @@ private fun CatalogScreen(vm: CatalogViewModel, snap: CatalogSnapshot) {
             }
 
             if (!searchOpen) {
-                homeContent(vm, snap, selectedCategory, selectedSection, favorites, history, syncing, columns)
+                homeContent(vm, snap, selectedCategory, selectedSection, favorites, history, syncing, columns, profile)
             } else {
                 searchContent(vm, snap, query, qualityFilter, searchHistory)
             }

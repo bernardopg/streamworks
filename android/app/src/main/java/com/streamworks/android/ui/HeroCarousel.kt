@@ -2,6 +2,9 @@ package com.streamworks.android.ui
 
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -197,6 +200,154 @@ fun HeroCarousel(
                             .clip(RoundedCornerShape(2.dp))
                             .background(if (active) SW.VioletSoft else SW.TextFaint),
                     )
+                }
+            }
+        }
+    }
+}
+
+// ---- Hero Compacto (operacional) ------------------------------------------
+
+@Composable
+fun HeroCompact(
+    items: List<ChannelGroup>,
+    isFavorite: (String) -> Boolean,
+    onPlay: (ChannelGroup) -> Unit,
+    onToggleFavorite: (ChannelGroup) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (items.isEmpty()) return
+    val profile = LocalDeviceProfile.current
+    val haptic = rememberHaptics()
+    val pool = remember(items) { items.take(4) }
+    var index by remember(pool) { mutableIntStateOf(0) }
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+
+    LaunchedEffect(pool, pressed) {
+        if (pressed || pool.size <= 1) return@LaunchedEffect
+        while (true) {
+            delay(6000)
+            index = (index + 1) % pool.size
+        }
+    }
+
+    val current = pool[index]
+    val brand = SW.brandColors(current.key)
+
+    Box(
+        modifier
+            .fillMaxWidth()
+            .aspectRatio(16f / 6.5f)
+            .clip(RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp))
+            .clickable(interactionSource = interaction, indication = null) {},
+    ) {
+        Crossfade(targetState = current, animationSpec = tween(500), label = "heroCompact") { g ->
+            Box(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(brand)))
+                if (profile.richBackdrop && g.logo.isNotBlank() && g.logo.startsWith("http")) {
+                    AsyncImage(
+                        model = g.logo,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize().blur(profile.heroBlurRadius.dp).clip(RoundedCornerShape(0.dp)),
+                    )
+                }
+                Box(
+                    Modifier.fillMaxSize().background(
+                        Brush.verticalGradient(
+                            0f to Color(0x3306060B),
+                            0.4f to Color(0x9906060B),
+                            1f to SW.Ink,
+                        ),
+                    ),
+                )
+            }
+        }
+
+        Row(
+            Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Box(
+                Modifier.size(80.dp).clip(RoundedCornerShape(14.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                ChannelLogo(current.logo, current.display_name, current.key, Modifier.fillMaxSize())
+            }
+
+            Column(
+                Modifier
+                    .weight(1f, fill = false),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalAlignment = Alignment.End,
+            ) {
+                Text(
+                    "EM DESTAQUE",
+                    color = SW.VioletSoft,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    current.display_name,
+                    color = SW.TextPrimary,
+                    style = MaterialTheme.typography.headlineMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    QualityBadge(current.quality)
+                    Text(
+                        listOf(current.brand, "${current.variant_count} fonte(s)")
+                            .filter { it.isNotBlank() }.joinToString("  ·  "),
+                        color = SW.TextSecondary,
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .neonGlow(SW.Violet, 10, 0.35f)
+                            .background(SW.Violet)
+                            .clickable { haptic(); onPlay(current) }
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(17.dp))
+                        Text("Assistir", color = Color.White, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    }
+                    Box(
+                        Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .glassSurface(19)
+                            .clickable { haptic(); onToggleFavorite(current) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        val fav = isFavorite(current.primary.id)
+                        Icon(
+                            if (fav) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                            contentDescription = "Favorito",
+                            tint = if (fav) SW.Rose else SW.TextPrimary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    pool.forEachIndexed { i, _ ->
+                        val active = i == index
+                        Box(
+                            Modifier
+                                .size(if (active) 18.dp else 6.dp, 3.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(if (active) SW.VioletSoft else SW.TextFaint),
+                        )
+                    }
                 }
             }
         }

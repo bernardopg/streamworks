@@ -14,6 +14,7 @@ Estado verificado em 2026-06-16:
 - Runtime Android: logcat por PID sem crash na abertura, mas com avisos de Cast/Play Services, contenção Coil `DiskLruCache` e `HWUI Image decoding logging dropped`.
 - Android observabilidade: `DiagnosticsLogger` e exportacao ZIP implementados; smoke em device criou `events.jsonl` e `streamworks-diagnostics-20260616-155628.zip`.
 - Android UI arquitetura: `Screens.kt` reduzido para coordenacao root/catalogo; player, detalhe, sync, barras, conteudo de catalogo e adapters movidos para arquivos coesos com previews leves.
+- Android UI home: primeira dobra redesenhada com `HeroCompact`; chips, favoritos e recentes priorizados; hero cinematografico so em tablet HIGH.
 - Runtime Android: `dumpsys gfxinfo` registrou 3946 frames, 346 janky frames (8.77%), p50 38 ms, p90 73 ms, p95 101 ms, p99 150 ms.
 - Runtime Android: `dumpsys meminfo` registrou PSS total ~240 MB e RSS total ~347 MB apos home carregada.
 - Observacao de validacao: Gradle em paralelo pode provocar falha de cache incremental Kotlin (`Storage ... already registered`). Validar Android em serie ou com `--no-daemon`.
@@ -27,7 +28,7 @@ Estado verificado em 2026-06-16:
 | P0-ANDROID-LOG-001 | Observabilidade | Alta | Concluido em 2026-06-16 | `DiagnosticsLogger` persistente em `files/diagnostics/events.jsonl`, ring buffer, timestamps wall-clock/monotonicos e eventos de app, cache, sync, UI, player e crash. |
 | P0-ANDROID-LOG-002 | Observabilidade / Suporte | Alta | Concluido em 2026-06-16 | Acao "Exportar diagnostico" no top bar gera ZIP compartilhavel via `FileProvider` com resumo app/build/device, eventos e crashes redigidos. Smoke no device validou arquivo exportado. |
 | P0-ANDROID-LOG-003 | Playback / Diagnostico | Alta | Concluido em 2026-06-16 | Player registra play, variante, URL hash, fonte, qualidade, buffering, ready com tempo ate pronto, erro Media3 e fonte marcada como ruim. |
-| P1-ANDROID-UI-001 | UI / Organizacao | Alta | Aberto | Redesenhar a primeira dobra da home para ser mais operacional: reduzir peso do hero, priorizar busca/categorias/favoritos recentes e manter identidade visual sem empurrar conteudo util para baixo. |
+| P1-ANDROID-UI-001 | UI / Organizacao | Alta | Concluido em 2026-06-16 | Primeira dobra da home redesenhada: chips de categoria, favoritos e recentes agora aparecem antes do hero; HeroCompact (16:6.5) substitui HeroCarousel em phones/MID/LOW; hero cinematográfico mantido apenas em tablets HIGH. |
 | P1-ANDROID-UI-002 | UI / Arquitetura | Alta | Concluido em 2026-06-16 | `Screens.kt` foi reduzido de 1073 para 212 linhas; `PlayerOverlay`, `ChannelDetailSheet`, `SyncScreen`, top/search bars, conteudo de catalogo e adapters foram extraidos com previews leves e sem alterar comportamento. |
 | P1-ANDROID-PERF-001 | Performance UI | Alta | Aberto | Otimizar pipeline de logos/imagens: resize por alvo, placeholders estaveis, limite de concorrencia/cache e medicao; meta inicial: jank <5%, p95 <50 ms na home carregada. |
 | P1-ANDROID-TEST-001 | Testes | Alta | Aberto | Criar suite `androidTest`/Compose para smoke da home, busca, filtros, detalhes, player overlay, estado de erro e exportacao de diagnostico. |

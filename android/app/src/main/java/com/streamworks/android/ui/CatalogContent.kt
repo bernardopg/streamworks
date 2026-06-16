@@ -79,6 +79,7 @@ import com.streamworks.android.player.PlaybackController
 import com.streamworks.android.player.PlayerState
 import com.streamworks.android.player.StreamPlayer
 import com.streamworks.android.player.rememberPlaybackController
+
 // ---- Home content (LazyColumn scope) -------------------------------------
 
 fun LazyListScope.homeContent(
@@ -90,21 +91,11 @@ fun LazyListScope.homeContent(
     history: List<Channel>,
     syncing: Boolean,
     columns: Int,
+    profile: DeviceProfile,
 ) {
-    // Hero cinematográfico.
     val hero = vm.heroItems(snap)
-    if (hero.isNotEmpty() && selectedCategory == null) {
-        item(key = "hero") {
-            HeroCarousel(
-                items = hero,
-                isFavorite = { vm.isFavorite(it) },
-                onPlay = vm::play,
-                onToggleFavorite = { vm.toggleFavorite(it.primary.toChannel()) },
-            )
-        }
-    }
 
-    // Chips de categoria.
+    // 1. Chips de categoria PRIMEIRO (mais operacional)
     item(key = "chips") {
         LazyRow(
             contentPadding = PaddingValues(horizontal = 18.dp),
@@ -123,13 +114,7 @@ fun LazyListScope.homeContent(
         }
     }
 
-    // Skeleton enquanto sincroniza sem dados ainda nas categorias.
-    if (syncing && snap.channelCount == 0) {
-        items(3, key = { "shimmer-$it" }) { ShimmerRail("") }
-        return
-    }
-
-    // Favoritos / Recentes (só sem filtro de categoria).
+    // 2. Favoritos / Recentes (só sem filtro de categoria) - ANTES do hero
     if (selectedCategory == null) {
         if (favorites.isNotEmpty()) {
             item(key = "favs") {
@@ -155,6 +140,38 @@ fun LazyListScope.homeContent(
                 )
             }
         }
+    }
+
+    // 3. Hero compacto (ou cinematográfico no HIGH/tablet)
+    if (hero.isNotEmpty() && selectedCategory == null) {
+        item(key = "hero") {
+            when {
+                profile.tier == DeviceTier.HIGH && columns > 1 -> {
+                    // Tablet/desktop HIGH: hero cinematográfico completo
+                    HeroCarousel(
+                        items = hero,
+                        isFavorite = { vm.isFavorite(it) },
+                        onPlay = vm::play,
+                        onToggleFavorite = { vm.toggleFavorite(it.primary.toChannel()) },
+                    )
+                }
+                else -> {
+                    // Phone/MID/LOW: hero compacto operacional
+                    HeroCompact(
+                        items = hero,
+                        isFavorite = { vm.isFavorite(it) },
+                        onPlay = vm::play,
+                        onToggleFavorite = { vm.toggleFavorite(it.primary.toChannel()) },
+                    )
+                }
+            }
+        }
+    }
+
+    // Skeleton enquanto sincroniza sem dados ainda nas categorias.
+    if (syncing && snap.channelCount == 0) {
+        items(3, key = { "shimmer-$it" }) { ShimmerRail("") }
+        return
     }
 
     val cats = if (selectedCategory == null) snap.categories
@@ -329,5 +346,3 @@ fun LazyListScope.searchContent(
         )
     }
 }
-
-
