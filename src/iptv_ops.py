@@ -1279,7 +1279,11 @@ def _cmd_quarantine_check(args: argparse.Namespace) -> dict[str, Any]:
         min_total=args.min_total,
     )
     if not args.apply:
-        return {"mode": "dry-run", "suggested": len(suggestions), "sources": suggestions}
+        return {
+            "mode": "dry-run",
+            "suggested": len(suggestions),
+            "sources": suggestions,
+        }
     applied = apply_quarantine(suggestions, date=args.date)
     return {"mode": "apply", "applied": applied, "sources": suggestions}
 

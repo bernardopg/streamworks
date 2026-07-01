@@ -614,7 +614,9 @@ def suggest_quarantine(
     today = date or today_str()
     ranking_path = REPORTS_DIR / today / "ranking.csv"
     if not ranking_path.exists():
-        raise FileNotFoundError(f"ranking.csv nao encontrado para {today}: {ranking_path}")
+        raise FileNotFoundError(
+            f"ranking.csv nao encontrado para {today}: {ranking_path}"
+        )
 
     low_health: dict[str, dict[str, object]] = {}
     with ranking_path.open("r", encoding="utf-8", newline="") as fh:
@@ -636,7 +638,11 @@ def suggest_quarantine(
         return []
 
     sources_path = CONFIG_DIR / "sources.txt"
-    lines = sources_path.read_text(encoding="utf-8").splitlines() if sources_path.exists() else []
+    lines = (
+        sources_path.read_text(encoding="utf-8").splitlines()
+        if sources_path.exists()
+        else []
+    )
     suggestions: list[dict[str, object]] = []
     for line in lines:
         raw = line.strip()
@@ -653,7 +659,9 @@ def suggest_quarantine(
     return suggestions
 
 
-def apply_quarantine(suggestions: list[dict[str, object]], date: str | None = None) -> int:
+def apply_quarantine(
+    suggestions: list[dict[str, object]], date: str | None = None
+) -> int:
     """Comenta em config/sources.txt as fontes de *suggestions*; retorna quantas foram comentadas."""
     if not suggestions:
         return 0
@@ -666,7 +674,9 @@ def apply_quarantine(suggestions: list[dict[str, object]], date: str | None = No
     for line in lines:
         info = by_line.get(line)
         if info is not None:
-            new_lines.append(f"# {line} (quarentena: {info['success_rate']:.0f}% valido {today})")
+            new_lines.append(
+                f"# {line} (quarentena: {info['success_rate']:.0f}% valido {today})"
+            )
             applied += 1
         else:
             new_lines.append(line)
@@ -1555,7 +1565,9 @@ def _looks_like_error_page(path: Path, sample_bytes: int = 4096) -> str | None:
     stripped = sample.lstrip()
     if "#extm3u" in sample:
         return None
-    if stripped.startswith("<?xml") and ("<playlist" in sample or "<tracklist" in sample):
+    if stripped.startswith("<?xml") and (
+        "<playlist" in sample or "<tracklist" in sample
+    ):
         return None
     if stripped.startswith("[playlist]"):
         return None
@@ -2635,7 +2647,9 @@ def render_validation_report_html(report: dict, report_dir: Path) -> Path:
 
     effective_rate_card = ""
     if host_prefilter_skipped:
-        eff_pct = tested_success_rate if tested_success_rate is not None else success_pct
+        eff_pct = (
+            tested_success_rate if tested_success_rate is not None else success_pct
+        )
         eff_color = (
             "#34d399" if eff_pct >= 70 else ("#fbbf24" if eff_pct >= 40 else "#fb7185")
         )
