@@ -13,10 +13,12 @@ android {
     signingConfigs {
         create("releaseLocal") {
             storeFile = releaseKeystore
-            // Sem fallback: defina em ~/.gradle/gradle.properties (nunca no repo).
-            storePassword = providers.gradleProperty("STREAMWORKS_STORE_PASSWORD").get()
-            keyAlias = providers.gradleProperty("STREAMWORKS_KEY_ALIAS").get()
-            keyPassword = providers.gradleProperty("STREAMWORKS_KEY_PASSWORD").get()
+            // orNull: nao falha a configuracao do Gradle para tasks de debug/CI
+            // (que nunca usam este signingConfig). Build de release real exige
+            // valores reais — ver check() em buildTypes.release abaixo.
+            storePassword = providers.gradleProperty("STREAMWORKS_STORE_PASSWORD").orNull
+            keyAlias = providers.gradleProperty("STREAMWORKS_KEY_ALIAS").orNull
+            keyPassword = providers.gradleProperty("STREAMWORKS_KEY_PASSWORD").orNull
         }
     }
 
@@ -51,7 +53,12 @@ android {
                 "proguard-rules.pro",
             )
             if (releaseKeystore.exists()) {
-                signingConfig = signingConfigs.getByName("releaseLocal")
+                val cfg = signingConfigs.getByName("releaseLocal")
+                check(cfg.storePassword != null && cfg.keyAlias != null && cfg.keyPassword != null) {
+                    "streamworks-release.jks presente mas STREAMWORKS_STORE_PASSWORD/KEY_ALIAS/KEY_PASSWORD " +
+                        "nao definidos (ex: ~/.gradle/gradle.properties)."
+                }
+                signingConfig = cfg
             }
         }
     }
