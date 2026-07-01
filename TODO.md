@@ -147,12 +147,86 @@ Escopo: revisao estatica e runtime do app Android nativo em Compose/Media3, com 
 
 ---
 
+## Pendencias Ativas - Desktop (GUI Tk + App Electron)
+
+Estado verificado em 2026-06-30 (revisao completa de app desktop, execucao real):
+
+- Python: `ruff check src/iptv_gui.py` passou; `mypy src/iptv_pipeline.py src/iptv_ops.py` passou; `mypy src/iptv_gui.py` falhou com 46 erros; `mypy src/control_room_server.py` falhou com 1 erro.
+- Testes Python: `pytest tests/ -q` -> 314 passaram, 1 falhou de forma intermitente (`test_predictive_failures.py::test_validate_playlist_writes_prediction_report_playlist_and_validation_json`, falhou em 3 de 4 execucoes consecutivas na mesma maquina).
+- Cobertura Python real (`coverage report --include="src/*"`): TOTAL 54%. `control_room_server.py` 37%, `iptv_ops.py` 25%, `iptv_pipeline.py` 70%, `iptv_qos.py` 89%, `iptv_predictive.py` 86%, `iptv_live.py` 83%.
+- Electron/React: `npm run typecheck` limpo (tsc --noEmit, main+web); `npx vitest run` -> 15 arquivos, 36 testes, todos verdes.
+- Cobertura Electron real (`app/coverage/coverage-summary.json`): `VideoPlayer.tsx` em 0% (maior componente do app, 1053 linhas, lógica de fallback HLS/MPEG-TS/DASH/nativo); `client.ts` 45%; `SettingsPanel.tsx` 59%.
+- Nao existe pipeline de CI configurado (`.github/workflows/` e `.gitlab-ci.yml` ausentes) apesar do remoto real ser GitLab (`origin` = `gitlab.com/bernardopg/streamworks`). Toda validacao hoje depende de execucao manual e disciplina do operador.
+- Nao existe bot de atualizacao de dependencias (Dependabot/Renovate) para `app/package.json` nem para `pyproject.toml`/`requirements-dev.txt`.
+
+### Decisoes de Arquitetura (tomadas nesta revisao)
+
+| Decisao | Escolha | Motivo |
+| --- | --- | --- |
+| Plataforma de CI | **GitLab CI nativo** (`.gitlab-ci.yml`) | O remoto real do projeto e GitLab; GitHub Actions nunca dispararia. GitLab CI cobre lint, typecheck, testes com cobertura, build Electron e cache nativo por branch/lockfile sem ferramenta externa. |
+| Bot de dependencias | **Renovate** (`renovate.json`) | Host-agnostic (funciona em GitLab e GitHub), cobre `npm` e `pip` no mesmo bot com um unico arquivo de config — mais versatil que Dependabot, que e GitHub-only. |
+| Hooks locais | **pre-commit** (`.pre-commit-config.yaml`) | Padrao universal e independente do host de CI; roda `ruff`, `ruff format --check` e `mypy` (arquivos staged) antes do commit, evitando que o P0 de tipagem desta revisao se repita. |
+| Meta de cobertura | **Ratchet (nunca regressao)** por modulo, em vez de salto fixo para 80% | O alvo estatico de 80% ja constava do projeto e nunca foi atingido nem medido; um piso por modulo que so sobe (nunca cai abaixo do baseline real medido nesta revisao) e mensuravel a cada MR e evita otimizar so os modulos faceis. |
+| Duas superficies desktop (Tk GUI vs Electron) | **Manter as duas, com contrato de papel explicito**, sem fundir | Tk GUI = cockpit operacional (pipeline, automacao, config); Electron = app de consumo (navegacao/playback). Fundir teria custo e risco altos para ganho baixo; documentar o criterio de escolha resolve a ambiguidade real sem reescrita. |
+| Presets de performance duplicados | **Extrair para modulo compartilhado, servido via `/api/presets`** | Hoje `build_runtime_presets()` so existe em `iptv_gui.py`; o Electron ja consome `/api/presets` do backend. Centralizar a logica elimina drift de comportamento entre as duas GUIs para o mesmo hardware. |
+| Empacotamento/distribuicao | **Job de release no GitLab CI usando o `electron-builder` ja configurado** (target AppImage) | `app/package.json` ja declara `build.linux.target: AppImage`; falta apenas o job de CI que gera o artefato em tags, sem introduzir ferramenta nova. |
+
+### Tabela de Pendencias
+
+| ID | Area | Prioridade | Status | Criterio de conclusao |
+| --- | --- | --- | --- | --- |
+| P0-DESKTOP-TEST-001 | Testes / Determinismo | Alta | **Concluído em 2026-06-30** | `test_validate_playlist_writes_prediction_report_playlist_and_validation_json` passa em 20 execucoes consecutivas; fixado `today_str()` via monkeypatch no teste (`monkeypatch.setattr(iptv_pipeline, \"today_str\", lambda: \"2026-05-28\")`) eliminando dependencia do relogio real. |
+| P0-DESKTOP-TYPE-001 | Tipagem / GUI Tk | Alta | **Concluído em 2026-06-30** | `mypy src/iptv_gui.py` passa sem erros (era 46); corrigidos: `_WorkerMixin` com atributos tipados (Protocol-style), `_help_window` declarado no `__init__`, `apply_theme()` aceita `tk.Tk | tk.Toplevel`, `PhotoImage.subsample(4)` unario, `partial` no lugar de lambdas, `DEFAULT_GUI_SETTINGS: dict[str, Any]`, `messagebox.showerror/askyesno parent=self._settings_window or self.root`. |
+| P0-DESKTOP-TYPE-002 | Tipagem / Control Room | Alta | **Concluído em 2026-06-30** | `mypy src/control_room_server.py` passa sem erros (era 1); corrigido: `control_room_url: str` anotado, `Mapping` importado e usado no retorno de `launch_kodi` para compatibilidade covariante com `dict[str, str]`. |
+| P0-DESKTOP-OPS-001 | Robustez / Control Room | Alta | **Concluído em 2026-06-30** | `_on_serve_toggle()` na GUI Tk detecta porta 8472 ja em uso via `socket.connect_ex(('127.0.0.1', port))`; mostra mensagem clara sugerindo abrir no navegador (já rodando via Electron) em vez de falhar silenciosamente; método `_port_in_use` estático e reutilizável. |
+| P1-DESKTOP-CI-001 | CI/CD | Alta | Aberto | `.gitlab-ci.yml` criado com stages `lint` (ruff + prettier/eslint), `typecheck` (mypy + tsc), `test` (`pytest --cov` + `vitest run --coverage`) e `build` (`electron-vite build`); roda em merge request e na branch `main`; cache de `.venv`/`node_modules` chaveado por lockfile. |
+| P1-DESKTOP-CI-002 | Dependencias / Supply chain | Alta | Aberto | `renovate.json` configurado cobrindo `app/package.json` (npm) e `pyproject.toml`/`requirements-dev.txt` (pip); PRs automaticos agrupados (patch/minor separado de major), com auto-merge apenas para patch em dependencias de dev. |
+| P1-DESKTOP-CI-003 | Qualidade local | Media | Aberto | `.pre-commit-config.yaml` com hooks `ruff`, `ruff-format`, `mypy` (staged files) e `prettier --check` para `app/src`; fluxo documentado em `AGENTS.md`/`CLAUDE.md`. |
+| P1-DESKTOP-TEST-002 | Testes / Electron player | Alta | Aberto | `VideoPlayer.tsx` com cobertura de linha >= 70% (baseline 0%); testes com `vi.mock` para `hls.js`/`mpegts.js`/`dashjs` cobrindo o fallback `tryHls -> tryMpegTs -> tryNative`, `detectKindFromContentType` sobrepondo `detectKind` por extensao, e as mensagens de erro por status HTTP (401/403/404/406/410/5xx). |
+| P1-DESKTOP-TEST-003 | Cobertura / Control Room | Alta | Aberto | `control_room_server.py` com cobertura de linha >= 65% (baseline 37%); priorizar `do_POST`/`do_GET`, autenticacao por token (`_authorized_mutation`), proxy HLS e endpoints Kodi. |
+| P1-DESKTOP-TEST-004 | Cobertura / Ops | Alta | Aberto | `iptv_ops.py` com cobertura de linha >= 55% (baseline 25%); priorizar `run_full_validation`, integracao systemd/cron e `launch_kodi`/`launch_player`. |
+| P2-DESKTOP-ARCH-001 | Arquitetura / GUI Tk | Media | Aberto | Editor de perfis (`_build_profiles_editor_tab`, ~380 linhas de closures) extraido para classe propria (`ProfilesEditor`) em modulo separado, testavel isoladamente sem instanciar `IptvGUI` completo. |
+| P2-DESKTOP-ARCH-002 | Arquitetura / Presets | Media | Aberto | `build_runtime_presets()` movido para modulo compartilhado consumido tanto por `iptv_gui.py` quanto por `/api/presets` em `control_room_server.py`; Electron e Tk GUI passam a mostrar os mesmos presets para o mesmo hardware. |
+| P2-DESKTOP-ARCH-003 | Arquitetura / Tema | Baixa | Aberto | Paleta de cores movida para fonte unica estruturada (ex.: modulo Python ou `theme.json`) consumida por `iptv_gui.py`, `webui/styles.css` (via geracao) e relatorios HTML; `test_visual_theme_contract.py` passa a validar parsing real em vez de substring solta. |
+| P2-DESKTOP-OPS-002 | Robustez / Conflito de porta | Media | Aberto | Tratar o caso de Tk GUI e Electron tentando iniciar `control_room_server.py` na mesma porta simultaneamente: checar `/api/status` antes de subir um novo processo e reaproveitar o servidor ja ativo quando responder. |
+| P2-DESKTOP-DOC-001 | Documentacao | Baixa | Aberto | `docs/GUI.md` e `README.md` ganham secao explicita "Quando usar GUI Tk vs App Electron" com o criterio de escolha (operacao/pipeline vs. consumo/playback). |
+| P3-DESKTOP-PKG-001 | Distribuicao | Baixa | Aberto | Job `release` no `.gitlab-ci.yml`, disparado por tag (`v*`), gera AppImage via `electron-builder` ja configurado e publica como release/artefato do GitLab. |
+
+### Plano de Execucao Recomendado
+
+1. Estabilizar o que ja existe antes de expandir.
+
+- Entregaveis: P0-DESKTOP-TEST-001, P0-DESKTOP-TYPE-001, P0-DESKTOP-TYPE-002, P0-DESKTOP-OPS-001.
+- Motivo: hoje mypy e o teste de predicao falham porque nada os executa automaticamente; corrigir antes de ligar CI evita que o pipeline ja nasca vermelho.
+
+2. Ligar a rede de seguranca (CI + dependencias + hooks).
+
+- Entregaveis: P1-DESKTOP-CI-001, P1-DESKTOP-CI-002, P1-DESKTOP-CI-003.
+- Motivo: sem isso, qualquer correcao futura pode regredir sem ninguem notar — e a causa raiz de todos os achados desta revisao.
+
+3. Fechar os maiores buracos de cobertura.
+
+- Entregaveis: P1-DESKTOP-TEST-002, P1-DESKTOP-TEST-003, P1-DESKTOP-TEST-004.
+- Motivo: `VideoPlayer.tsx`, `control_room_server.py` e `iptv_ops.py` sao os componentes com mais logica condicional e menos rede de protecao; sao onde bugs de producao apareceriam primeiro.
+
+4. Reduzir duplicacao estrutural entre as duas superficies.
+
+- Entregaveis: P2-DESKTOP-ARCH-001, P2-DESKTOP-ARCH-002, P2-DESKTOP-ARCH-003.
+- Motivo: elimina drift de comportamento/tema entre Tk GUI e Electron sem exigir reescrever nenhuma das duas.
+
+5. Fechar lacunas operacionais e de distribuicao.
+
+- Entregaveis: P2-DESKTOP-OPS-002, P2-DESKTOP-DOC-001, P3-DESKTOP-PKG-001.
+- Motivo: polimento final — evita confusao de porta ocupada, deixa claro qual app usar, e prepara o projeto para distribuir builds versionadas.
+
+---
+
 ## Pendencias Ativas - Projeto Geral
 
 | ID | Area | Prioridade | Status | Criterio de conclusao |
 | --- | --- | --- | --- | --- |
-| P2-TEST-011 | Tests Python/Electron | Media | Aberto | Instalar/rodar `coverage`, publicar percentual real por modulo e elevar cobertura total para 80%+ sem mascarar linhas criticas. |
-| P2-ELECTRON-UI-001 | Electron UI / Acessibilidade | Media | Aberto | Revalidar auditoria Electron antiga em estado atual antes de executar; nao assumir achados de 2026-06-01 sem nova captura. |
+| P2-TEST-011 | Tests Python/Electron | Media | Aberto — detalhado em P1-DESKTOP-TEST-002/003/004 | Cobertura real medida nesta revisao (Python 54%, Electron `VideoPlayer.tsx` 0%); metas por modulo com ratchet substituem o alvo generico de 80%. |
+| P2-ELECTRON-UI-001 | Electron UI / Acessibilidade | Media | Aberto | Revalidar auditoria Electron antiga em estado atual antes de executar; nao assumir achados de 2026-06-01 sem nova captura. Ver tambem `Pendencias Ativas - Desktop` para achados de arquitetura/tipagem/cobertura verificados em 2026-06-30. |
 | P4-IMP-015 | Performance backend | Baixa / condicionada | Adiado por evidencia | So iniciar rewrite Rust/Go se validacoes recorrentes de 100k+ streams provarem gargalo estrutural do Python via benchmark/cProfile. |
 | P4-AUDIT-003 | Seguranca | Condicionada | Depende de distribuicao publica | Contratar auditoria externa antes de distribuicao publica/producao com terceiros. |
 
@@ -171,7 +245,14 @@ Escopo: revisao estatica e runtime do app Android nativo em Compose/Media3, com 
 | Android memoria home | Baseline registrado | PSS ~240 MB / RSS ~347 MB |
 | Logs exportaveis | Pacote completo | Implementado; ZIP validado em device |
 | Android UI tests | Smoke Compose | Pendente; `P1-ANDROID-TEST-001` |
-| Cobertura Python/Electron | 80%+ | Pendente de medicao real |
+| Cobertura Python/Electron | 80%+ | Substituido por ratchet por modulo (ver tabela abaixo); alvo generico nunca foi medido nem atingido |
+| Cobertura `src/*` (Python) | Ratchet, nunca abaixo do baseline | 54% total medido em 2026-06-30 (`control_room_server.py` 37%, `iptv_ops.py` 25%, `iptv_pipeline.py` 70%, `iptv_qos.py` 89%, `iptv_predictive.py` 86%, `iptv_live.py` 83%) |
+| Cobertura Electron (`app/src`) | Ratchet, nunca abaixo do baseline | Medido em 2026-06-30 via `vitest run --coverage`: `VideoPlayer.tsx` 0%, `client.ts` 45%, `SettingsPanel.tsx` 59%, demais componentes 68-100% |
+| mypy `src/iptv_gui.py` | 0 erros | **CONCLUÍDO 2026-06-30** — `Success: no issues found` após tipar `_WorkerMixin`, `apply_theme(tk.Tk \| tk.Toplevel)`, `_apply_window_icon`, `_help_window`, `partial` em lambdas, `DEFAULT_GUI_SETTINGS: dict[str, Any]`, e `messagebox.showerror(parent=self._settings_window or self.root)` |
+| mypy `src/control_room_server.py` | 0 erros | **CONCLUÍDO 2026-06-30** — `Success: no issues found` após tipar `control_room_url: str`, `state: Mapping[str, object]`, e importar `Mapping` de `collections.abc` |
+| Estabilidade `test_predictive_failures.py` | 20/20 execucoes verdes | **CONCLUÍDO 2026-06-30** — fixado `today_str()` via `monkeypatch` no teste; 20/20 verdes consecutivos (`for i in $(seq 20); do pytest tests/test_predictive_failures.py -q || break; done`) |
+| CI configurado (GitLab CI) | Existe e roda em MR/main | Ausente em 2026-06-30; abrir `P1-DESKTOP-CI-001` |
+| Bot de dependencias (Renovate) | Ativo cobrindo npm + pip | Ausente em 2026-06-30; abrir `P1-DESKTOP-CI-002` |
 
 ---
 
@@ -183,3 +264,12 @@ Escopo: revisao estatica e runtime do app Android nativo em Compose/Media3, com 
 - Nao reabrir rewrite Rust/Go sem benchmark reproduzivel mostrando gargalo estrutural do Python.
 - Nao marcar cobertura 80% por estimativa; somente relatorio real vale.
 - Todo novo item funcional Android deve entrar com unit test ou `androidTest`, conforme risco.
+- Nao marcar `P0-DESKTOP-TEST-001` como concluido sem rodar o teste 20x consecutivas e colar a saida real (nao "passou uma vez").
+- Nao marcar `P0-DESKTOP-TYPE-001`/`P0-DESKTOP-TYPE-002` como concluido sem colar a saida completa de `mypy` mostrando `Success: no issues found`.
+- Nao marcar cobertura desktop (Python `src/*` ou Electron `app/src`) como melhorada sem comparar o relatorio novo contra o baseline de 2026-06-30 registrado nesta tabela — regressao em qualquer modulo bloqueia o merge.
+- Nao marcar `P1-DESKTOP-CI-001` como concluido sem um MR real disparando o pipeline no GitLab e todos os stages verdes.
+- Todo novo item funcional desktop (GUI Tk ou Electron) deve entrar com teste automatizado (pytest ou vitest) proporcional ao risco, seguindo o padrao ja usado no restante do projeto.
+- **P0-DESKTOP-TEST-001 CONCLUÍDO 2026-06-30** — 20/20 execucoes verdes consecutivas registradas.
+- **P0-DESKTOP-TYPE-001 CONCLUÍDO 2026-06-30** — `mypy src/iptv_gui.py` = `Success: no issues found`.
+- **P0-DESKTOP-TYPE-002 CONCLUÍDO 2026-06-30** — `mypy src/control_room_server.py` = `Success: no issues found`.
+- **P0-DESKTOP-OPS-001 CONCLUÍDO 2026-06-30** — `_on_serve_toggle()` com `_port_in_use()` via `socket.connect_ex`; mensagem clara quando porta ocupada; mypy limpo.

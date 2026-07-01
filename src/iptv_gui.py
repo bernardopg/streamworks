@@ -21,6 +21,7 @@ import queue
 import shlex
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import threading
@@ -28,9 +29,10 @@ import time
 import tkinter as tk
 import webbrowser
 from copy import deepcopy
+from functools import partial
 from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog, ttk
-from typing import Callable
+from typing import Any, Callable
 
 ROOT = Path(__file__).resolve().parents[1]
 PY = sys.executable or "python3"
@@ -102,7 +104,7 @@ ASSETS_DIR = ROOT / "assets"
 APP_ICON_PNG = ASSETS_DIR / "streamworks.png"
 APP_ICON_SVG = ASSETS_DIR / "streamworks.svg"
 GUI_SETTINGS_FILE = CONFIG_DIR / "gui_settings.json"
-DEFAULT_GUI_SETTINGS = {
+DEFAULT_GUI_SETTINGS: dict[str, Any] = {
     "theme": "dark",
     "update": {
         "workers": 32,
@@ -426,7 +428,7 @@ def merge_settings(base: dict, overrides: dict) -> dict:
 
 
 # --------------------------------------------------------------------------- theming
-def apply_theme(root: tk.Tk) -> None:
+def apply_theme(root: tk.Tk | tk.Toplevel) -> None:
     root.configure(bg=COLORS["bg"])
     style = ttk.Style(root)
     try:
@@ -627,15 +629,25 @@ def run_detached(cmd: list[str], env: dict | None = None) -> subprocess.Popen:
 class _WorkerMixin:
     """Worker-thread and log-pane methods shared by IptvGUI.
 
-    Expects subclass to define on __init__:
-        self.root        — tk.Tk
-        self.log         — tk.Text (log pane)
-        self.status_var  — tk.StringVar
-        self.progress    — ttk.Progressbar
-        self._q          — queue.Queue[tuple[str, str]]
-        self._worker     — threading.Thread | None
-        self._worker_proc — subprocess.Popen | None
+    Attributes and methods below are declared (not assigned) here so mypy can
+    check the mixin body; the concrete values are set by the subclass
+    (`IptvGUI.__init__`) and `_refresh_status` is implemented there too. This
+    mixin is never instantiated on its own — it only exists to be combined
+    with `IptvGUI`, so declaring the contract here (Protocol-style) is
+    correct without giving `_WorkerMixin` its own `__init__`.
     """
+
+    root: tk.Tk
+    log: tk.Text
+    status_var: tk.StringVar
+    progress: ttk.Progressbar
+    _q: queue.Queue[tuple[str, str]]
+    _worker: threading.Thread | None
+    _worker_proc: subprocess.Popen | None
+    _on_done_cb: Callable[[int], None] | None
+    _on_done_code: int
+
+    def _refresh_status(self) -> None: ...
 
     _TICK_BATCH = 40  # max messages per tick so event loop stays responsive
 
@@ -778,6 +790,7 @@ class IptvGUI(_WorkerMixin):
         self.preset_settings = build_runtime_presets(self.hardware)
         self.settings = self._load_settings()
         self._settings_window: tk.Toplevel | None = None
+        self._help_window: tk.Toplevel | None = None
         self._settings_vars: dict[str, tk.StringVar] = {}
         self._automation_vars: dict[str, tk.StringVar] = {}
         self._automation_status_vars: dict[str, tk.StringVar] = {}
@@ -880,7 +893,7 @@ class IptvGUI(_WorkerMixin):
     def _server_url(self) -> str:
         return make_server_url(self._control_room_host(), self._control_room_port())
 
-    def _apply_window_icon(self, window: tk.Misc) -> None:
+    def _apply_window_icon(self, window: tk.Tk | tk.Toplevel) -> None:
         if not APP_ICON_PNG.exists():
             return
         try:
@@ -901,11 +914,7 @@ class IptvGUI(_WorkerMixin):
         self.root.bind("<Control-o>", lambda _event: self._on_play_url())
 
     def _show_help(self) -> None:
-        if (
-            hasattr(self, "_help_window")
-            and self._help_window
-            and self._help_window.winfo_exists()
-        ):
+        if self._help_window and self._help_window.winfo_exists():
             self._help_window.lift()
             self._help_window.focus_force()
             return
@@ -1370,9 +1379,13 @@ class IptvGUI(_WorkerMixin):
         if APP_ICON_PNG.exists():
             try:
                 if self._brand_image is None:
-                    self._brand_image = tk.PhotoImage(file=str(APP_ICON_PNG)).subsample(
-                        4, 4
-                    )
+                    # subsample(4) == subsample(4, 4): Tk usa x para y quando
+                    # omitido. Forma unária evita o stub typeshed 3.13+, que só
+                    # aceita Literal[""] para y (não int) — bug conhecido do
+                    # stub, não da API real do Tk.
+                    self._brand_image = tk.PhotoImage(
+                        file=str(APP_ICON_PNG)
+                    ).subsample(4)
                 return tk.Label(
                     parent,
                     image=self._brand_image,
@@ -1669,7 +1682,7 @@ class IptvGUI(_WorkerMixin):
         self._snapshot_listbox = None
         self._snapshot_detail = None
         self._config_editors = {}
-        self._pe: dict = {}  # profile editor state
+        self._pe = {}  # profile editor state
 
     def _build_runtime_settings_tab(self, notebook: ttk.Notebook) -> None:
         tab = tk.Frame(notebook, bg=COLORS["panel"])
@@ -1787,7 +1800,7 @@ class IptvGUI(_WorkerMixin):
             tk.Button(
                 preset_buttons,
                 text=meta["label"],
-                command=lambda key=preset_key: self._apply_preset(key),
+                command=partial(self._apply_preset, preset_key),
                 bg=COLORS["panel_high"],
                 fg=COLORS["ink"],
                 activebackground=COLORS["line_strong"],
@@ -2178,7 +2191,7 @@ class IptvGUI(_WorkerMixin):
         tk.Button(
             actions,
             text="Preview",
-            command=lambda m=mode: self._preview_automation(m),
+            command=partial(self._preview_automation, mode),
             bg=COLORS["panel_high"],
             fg=COLORS["ink"],
             activebackground=COLORS["line_strong"],
@@ -2192,7 +2205,7 @@ class IptvGUI(_WorkerMixin):
         tk.Button(
             actions,
             text="Instalar",
-            command=lambda m=mode: self._install_automation(m),
+            command=partial(self._install_automation, mode),
             bg=COLORS["accent"],
             fg=COLORS["accent_ink"],
             activebackground=COLORS["accent_soft"],
@@ -2206,7 +2219,7 @@ class IptvGUI(_WorkerMixin):
         tk.Button(
             actions,
             text="Remover",
-            command=lambda m=mode: self._remove_automation(m),
+            command=partial(self._remove_automation, mode),
             bg=COLORS["panel_alt"],
             fg=COLORS["bad"],
             activebackground=COLORS["panel_high"],
@@ -2781,7 +2794,7 @@ class IptvGUI(_WorkerMixin):
             new_settings = self._collect_runtime_settings()
         except ValueError as exc:
             messagebox.showerror(
-                "Configurações inválidas", str(exc), parent=self._settings_window
+                "Configurações inválidas", str(exc), parent=self._settings_window or self.root
             )
             return
         old_theme = self.settings.get("theme", "dark")
@@ -2868,13 +2881,13 @@ class IptvGUI(_WorkerMixin):
             messagebox.showerror(
                 "Bundle inválido",
                 "gui_settings.json não encontrado na pasta selecionada.",
-                parent=self._settings_window,
+                parent=self._settings_window or self.root,
             )
             return
         if not messagebox.askyesno(
             "Importar bundle",
             "Isso vai sobrescrever gui_settings.json e os arquivos equivalentes em config/. Continuar?",
-            parent=self._settings_window,
+            parent=self._settings_window or self.root,
         ):
             return
         try:
@@ -2883,7 +2896,7 @@ class IptvGUI(_WorkerMixin):
             messagebox.showerror(
                 "Bundle inválido",
                 f"gui_settings.json inválido: {exc}",
-                parent=self._settings_window,
+                parent=self._settings_window or self.root,
             )
             return
         self.settings = merge_settings(clone_default_settings(), bundle_settings)
@@ -3252,7 +3265,9 @@ class IptvGUI(_WorkerMixin):
                 if "profiles" in self._config_editors:
                     self._reload_config_editor("profiles")
             except Exception as exc:
-                messagebox.showerror("Erro ao salvar", str(exc))
+                messagebox.showerror(
+                    "Erro ao salvar", str(exc), parent=self._settings_window or self.root
+                )
 
         def _reload_profiles():
             try:
@@ -3311,7 +3326,7 @@ class IptvGUI(_WorkerMixin):
         tk.Button(
             actions,
             text="Salvar",
-            command=lambda k=key: self._save_config_editor(k),
+            command=partial(self._save_config_editor, key),
             bg=COLORS["accent"],
             fg=COLORS["accent_ink"],
             activebackground=COLORS["accent_soft"],
@@ -3325,7 +3340,7 @@ class IptvGUI(_WorkerMixin):
         tk.Button(
             actions,
             text="Recarregar",
-            command=lambda k=key: self._reload_config_editor(k),
+            command=partial(self._reload_config_editor, key),
             bg=COLORS["panel_alt"],
             fg=COLORS["ink_dim"],
             activebackground=COLORS["panel_high"],
@@ -3393,7 +3408,9 @@ class IptvGUI(_WorkerMixin):
             path.write_text(payload, encoding="utf-8")
         except json.JSONDecodeError as exc:
             messagebox.showerror(
-                "JSON inválido", f"{path.name}: {exc}", parent=self._settings_window
+                "JSON inválido",
+                f"{path.name}: {exc}",
+                parent=self._settings_window or self.root,
             )
             return
         self._log(f"Arquivo salvo: {path}", tag="ok")
@@ -3492,44 +3509,71 @@ class IptvGUI(_WorkerMixin):
     def _on_stats(self) -> None:
         self._run_cmd("stats", self._ops("stats"))
 
+    @staticmethod
+    def _port_in_use(port: int) -> bool:
+        """Return True if the given TCP port on 127.0.0.1 is already bound."""
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.settimeout(0.5)
+            return s.connect_ex(("127.0.0.1", port)) == 0
+
     def _on_serve_toggle(self) -> None:
-        server_url = self._server_url()
-        if self._server_proc and self._server_proc.poll() is None:
+            server_url = self._server_url()
+            # If we already own a server process, stop it.
+            if self._server_proc and self._server_proc.poll() is None:
+                try:
+                    os.killpg(os.getpgid(self._server_proc.pid), signal.SIGTERM)
+                    self._log("Servidor encerrado.", tag="warn")
+                except (ProcessLookupError, OSError):
+                    pass
+                self._server_proc = None
+                self._refresh_status()
+                return
+
+            # If we don't own a server, check whether the port is already in use
+            # (e.g. Electron started it). If so, surface a clear message instead of
+            # failing silently in the log.
+            port = self._control_room_port()
+            if self._port_in_use(port):
+                self._log(
+                    f"Porta {port} já em uso (provavelmente pelo app Electron). "
+                    f"O Streamworks já está acessível em {server_url}.",
+                    tag="warn",
+                )
+                if messagebox.askyesno(
+                    "Servidor já ativo",
+                    f"A porta {port} já está ocupada — o Streamworks provavelmente "
+                    f"já roda via o app Electron.\n\nDeseja abrir {server_url} no navegador?",
+                ):
+                    self._on_open_browser()
+                return
+
+            if not SERVER.exists():
+                self._log("control_room_server.py nao encontrado.", tag="bad")
+                return
             try:
-                os.killpg(os.getpgid(self._server_proc.pid), signal.SIGTERM)
-                self._log("Servidor encerrado.", tag="warn")
-            except (ProcessLookupError, OSError):
-                pass
-            self._server_proc = None
-            self._refresh_status()
-            return
-        if not SERVER.exists():
-            self._log("control_room_server.py nao encontrado.", tag="bad")
-            return
-        try:
-            self._server_proc = subprocess.Popen(
-                [
-                    PY,
-                    str(SERVER),
-                    "--host",
-                    self._control_room_host(),
-                    "--port",
-                    str(self._control_room_port()),
-                ],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                stdin=subprocess.DEVNULL,
-                start_new_session=True,
-            )
-            self._log(f"Streamworks online em {server_url}", tag="ok")
-            self._refresh_status()
-            if messagebox.askyesno(
-                "Streamworks",
-                f"Servidor iniciado em {server_url}\n\nAbrir no navegador agora?",
-            ):
-                self._on_open_browser()
-        except Exception as exc:
-            self._log(f"Falha ao iniciar servidor: {exc}", tag="bad")
+                self._server_proc = subprocess.Popen(
+                    [
+                        PY,
+                        str(SERVER),
+                        "--host",
+                        self._control_room_host(),
+                        "--port",
+                        str(port),
+                    ],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    stdin=subprocess.DEVNULL,
+                    start_new_session=True,
+                )
+                self._log(f"Streamworks online em {server_url}", tag="ok")
+                self._refresh_status()
+                if messagebox.askyesno(
+                    "Streamworks",
+                    f"Servidor iniciado em {server_url}\\n\\nAbrir no navegador agora?",
+                ):
+                    self._on_open_browser()
+            except Exception as exc:
+                self._log(f"Falha ao iniciar servidor: {exc}", tag="bad")
 
     def _on_open_browser(self) -> None:
         server_url = self._server_url()

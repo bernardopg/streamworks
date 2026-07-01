@@ -16,6 +16,7 @@ import sys
 import threading
 import time
 import unicodedata
+from collections.abc import Mapping
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -1746,7 +1747,7 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                     list_path_raw = str(payload.get("list_path", "")).strip()
                     playlist_url = str(payload.get("playlist_url", "")).strip() or None
                     prefer_remote = bool(payload.get("remote", False))
-                    control_room_url = (
+                    control_room_url: str = (
                         str(payload.get("control_room_url", "")).strip()
                         or "http://127.0.0.1:8472/"
                     )
@@ -1754,14 +1755,14 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                     list_path = (
                         Path(list_path_raw).expanduser() if list_path_raw else None
                     )
-                    state = launch_kodi(
+                    kodi_state: Mapping[str, object] = launch_kodi(
                         list_path,
                         epg_url,
                         playlist_url=playlist_url,
                         prefer_remote=prefer_remote,
                         control_room_url=control_room_url,
                     )
-                    json_response(self, {"ok": True, "kodi": state})
+                    json_response(self, {"ok": True, "kodi": kodi_state})
                     return
 
                 if parsed.path == "/api/kodi/install-addon":

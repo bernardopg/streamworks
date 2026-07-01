@@ -105,7 +105,20 @@ def test_build_stats_includes_prediction_summary(project_env):
     assert stats["metrics"]["predicted_at_risk"] == 1
 
 
-def test_validate_playlist_writes_prediction_report_playlist_and_validation_json(project_env):
+def test_validate_playlist_writes_prediction_report_playlist_and_validation_json(
+    project_env, monkeypatch
+):
+    # Fixa "hoje" no pipeline: a predição de risco olha PREDICTION_HISTORY_DAYS
+    # (30) dias para trás a partir de today_str() (relógio real do sistema).
+    # Sem isso, as datas de arquivo abaixo (fixas em 2026-05-25/26/27) saem da
+    # janela histórica assim que o relógio real passa de ~2026-06-24, fazendo
+    # a predição nunca ver histórico (availability cai no default 50.0 para
+    # todos) e o teste falhar de forma determinística e silenciosa meses
+    # depois de escrito. Fixar today_str() torna o teste independente do
+    # relógio da máquina que o executa (P0-DESKTOP-TEST-001).
+    fixed_today = "2026-05-28"
+    monkeypatch.setattr(iptv_pipeline, "today_str", lambda: fixed_today)
+
     current = project_env["current"]
     urls = [
         "http://stable.example/a.m3u8",
@@ -138,7 +151,7 @@ def test_validate_playlist_writes_prediction_report_playlist_and_validation_json
     ):
         report = validate_playlist(current / "normalized.m3u", timeout=5, workers=2, use_cache=True)
 
-    today = iptv_pipeline.today_str()
+    today = fixed_today
     validation_path = project_env["reports"] / today / "validation.json"
     predictions_path = project_env["reports"] / today / "predictions.json"
     at_risk_playlist = current / "at_risk.m3u"
