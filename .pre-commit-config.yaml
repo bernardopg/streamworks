@@ -1,0 +1,54 @@
+# pre-commit — Streamworks
+# Rode: pre-commit install  (uma vez)
+# Roda: pre-commit run --all-files  (opcional, para validar todo o repo)
+
+repos:
+  # Ruff - lint + format Python (substitui black/isort/flake8)
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.5.7
+    hooks:
+      - id: ruff
+        args: [--fix, --exit-non-zero-on-fix]
+        types_or: [python, pyi]
+      - id: ruff-format
+        types_or: [python, pyi]
+
+  # MyPy - typecheck Python (staged files only, para velocidade)
+  - repo: https://github.com/pre-commit/mirrors-mypy
+    rev: v1.11.2
+    hooks:
+      - id: mypy
+        args: [--strict, --show-error-codes, --pretty]
+        additional_dependencies:
+          - types-requests
+          - types-toml
+        types_or: [python, pyi]
+        stages: [commit]
+        verbose: true
+
+  # Prettier - format TS/TSX/JSON/CSS/MD (Electron app)
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-yaml
+      - id: check-json
+      - id: check-toml
+      - id: check-merge-conflict
+
+  # Prettier via node (para app/ sources)
+  - repo: local
+    hooks:
+      - id: prettier
+        name: prettier (app/)
+        entry: npx prettier --write
+        language: system
+        types_or: [typescript, tsx, json, css, scss, markdown, yaml]
+        files: ^app/
+        require_serial: true
+        pass_filenames: true
+
+# Configuração extra
+default_stages: [commit]
+fail_fast: false
