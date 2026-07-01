@@ -74,22 +74,6 @@
     "max_entries": 800
   },
   {
-    "slug": "brasil-ramys",
-    "title": "Brasil - Ramys",
-    "description": "Todas as listas Ramys brasileiras e índice preservado com fontes únicas.",
-    "sources": [
-      "br-ramys-01",
-      "br-ramys-02",
-      "br-ramys-03",
-      "br-ramys-04",
-      "br-ramys-05",
-      "br-ramys-06",
-      "br-ramys-index"
-    ],
-    "prefer_validated": true,
-    "max_entries": 0
-  },
-  {
     "slug": "brasil-noticias",
     "title": "Brasil - Notícias",
     "description": "Canais brasileiros de jornalismo e notícias.",
