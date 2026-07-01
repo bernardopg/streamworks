@@ -4,3 +4,7 @@ iptv_org_playlists|https://github.com/iptv-org/iptv/blob/master/PLAYLISTS.md|dis
 iptv_org_index|https://iptv-org.github.io/iptv/index.m3u|discovery|Playlist principal publicada pelo projeto|fetch
 iptv_org_country_index|https://iptv-org.github.io/iptv/index.country.m3u|discovery|Indice oficial por pais|fetch
 iptv_org_category_index|https://iptv-org.github.io/iptv/index.category.m3u|discovery|Indice oficial por categoria|fetch
+awesome_iptv|https://github.com/iptv-org/awesome-iptv|discovery|Lista curada de recursos e listas do ecossistema IPTV|crawl
+freetv_brazil_md|https://github.com/Free-TV/IPTV/blob/master/lists/brazil.md|discovery|Indice de fontes brasileiras do Free-TV/IPTV|crawl
+romaxa55_repo|https://github.com/Romaxa55/world_ip_tv|discovery|Repo com playlists auto-verificadas por pais|crawl
+m3upt_repo|https://github.com/LITUATUI/M3UPT|discovery|Lista legal portuguesa (RTP/SIC/TVI) com radio e EPG|crawl
