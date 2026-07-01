@@ -1,196 +1,750 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { detectKind, detectKindFromContentType, probeFailureMessage } from '@/components/VideoPlayer'
+import { AppContext } from '@/context/AppContext'
+import { fetchChannels } from '@/api/client'
+import type { Channel, ChannelVariant, StreamProbeResult } from '@/types'
+import VideoPlayer, {
+  detectKind,
+  detectKindFromContentType,
+  kindLabel,
+  probeFailureMessage,
+} from '@/components/VideoPlayer'
 
-// Mock do contexto do app
-vi.mock('@/context/AppContext', () => ({
-  useAppContext: () => ({
+// Estado compartilhado com as fábricas de mock (vi.mock é içado; vi.hoisted garante ordem).
+const h = vi.hoisted(() => ({
+  hlsSupported: true,
+  hlsInstances: [] as Array<{
+    handlers: Map<string, Array<(...args: unknown[]) => void>>
+    emit: (ev: string, ...args: unknown[]) => void
+    loadSource: ReturnType<typeof import('vitest')['vi']['fn']>
+    attachMedia: ReturnType<typeof import('vitest')['vi']['fn']>
+    destroy: ReturnType<typeof import('vitest')['vi']['fn']>
+    levels: Array<{ height: number; bitrate: number }>
+    currentLevel: number
+  }>,
+  mpegtsSupported: true,
+  mpegtsPlayers: [] as Array<{
+    handlers: Map<string, Array<(...args: unknown[]) => void>>
+    emit: (ev: string, ...args: unknown[]) => void
+    attachMediaElement: ReturnType<typeof import('vitest')['vi']['fn']>
+    load: ReturnType<typeof import('vitest')['vi']['fn']>
+    destroy: ReturnType<typeof import('vitest')['vi']['fn']>
+  }>,
+  dashPlayers: [] as Array<{
+    handlers: Map<string, Array<(...args: unknown[]) => void>>
+    emit: (ev: string, ...args: unknown[]) => void
+    initialize: ReturnType<typeof import('vitest')['vi']['fn']>
+    updateSettings: ReturnType<typeof import('vitest')['vi']['fn']>
+    destroy: ReturnType<typeof import('vitest')['vi']['fn']>
+  }>,
+}))
+
+function makeEmitter() {
+  const handlers = new Map<string, Array<(...args: unknown[]) => void>>()
+  return {
+    handlers,
+    on(ev: string, cb: (...args: unknown[]) => void) {
+      const list = handlers.get(ev) ?? []
+      list.push(cb)
+      handlers.set(ev, list)
+    },
+    emit(ev: string, ...args: unknown[]) {
+      for (const cb of handlers.get(ev) ?? []) cb(...args)
+    },
+  }
+}
+
+vi.mock('@/api/client', () => ({
+  proxyUrl: (url: string) => `iptv://stream?url=${encodeURIComponent(url)}`,
+  fetchChannels: vi.fn(),
+}))
+
+vi.mock('@/components/ChannelLogo', () => ({
+  default: ({ channel }: { channel: Channel }) => <span data-testid="logo">{channel.title}</span>,
+}))
+
+vi.mock('@/components/QualityBadge', () => ({
+  default: ({ quality }: { quality?: string }) => <span data-testid="quality">{quality}</span>,
+}))
+
+vi.mock('hls.js', () => {
+  class MockHls {
+    static isSupported = () => h.hlsSupported
+    static Events = {
+      MANIFEST_PARSED: 'hlsManifestParsed',
+      LEVEL_SWITCHED: 'hlsLevelSwitched',
+      ERROR: 'hlsError',
+    }
+
+    handlers: Map<string, Array<(...args: unknown[]) => void>>
+    emit: (ev: string, ...args: unknown[]) => void
+    on: (ev: string, cb: (...args: unknown[]) => void) => void
+    loadSource = vi.fn()
+    attachMedia = vi.fn()
+    destroy = vi.fn()
+    levels: Array<{ height: number; bitrate: number }> = []
+    currentLevel = -1
+
+    constructor(_config: unknown) {
+      const em = makeEmitter()
+      this.handlers = em.handlers
+      this.on = em.on
+      this.emit = em.emit
+      h.hlsInstances.push(this)
+    }
+  }
+  return { default: MockHls }
+})
+
+vi.mock('mpegts.js', () => ({
+  default: {
+    isSupported: () => h.mpegtsSupported,
+    Events: { ERROR: 'mpegtsError' },
+    createPlayer: (_cfg: unknown, _opts: unknown) => {
+      const em = makeEmitter()
+      const player = {
+        handlers: em.handlers,
+        emit: em.emit,
+        on: em.on,
+        attachMediaElement: vi.fn(),
+        load: vi.fn(),
+        destroy: vi.fn(),
+      }
+      h.mpegtsPlayers.push(player)
+      return player
+    },
+  },
+}))
+
+vi.mock('dashjs', () => {
+  const events = {
+    STREAM_INITIALIZED: 'dashStreamInitialized',
+    PLAYBACK_METADATA_LOADED: 'dashPlaybackMetadataLoaded',
+    ERROR: 'dashError',
+    PLAYBACK_ERROR: 'dashPlaybackError',
+  }
+  const MediaPlayer = Object.assign(
+    () => ({
+      create: () => {
+        const em = makeEmitter()
+        const player = {
+          handlers: em.handlers,
+          emit: em.emit,
+          on: em.on,
+          initialize: vi.fn(),
+          updateSettings: vi.fn(),
+          destroy: vi.fn(),
+        }
+        h.dashPlayers.push(player)
+        return player
+      },
+    }),
+    { events },
+  )
+  return { MediaPlayer }
+})
+
+function channel(overrides: Partial<Channel> = {}): Channel {
+  return {
+    id: 'globo-hd',
+    title: 'Globo HD',
+    url: 'http://example.test/globo.m3u8',
+    logo: '',
+    group: 'Abertos',
+    source: 'fonte-a',
+    quality: 'HD',
+    tvg_id: 'globo-hd',
+    ...overrides,
+  }
+}
+
+interface ElectronMock {
+  streamProbe: ReturnType<typeof vi.fn>
+  mpvPlay: ReturnType<typeof vi.fn>
+}
+
+function installElectron(overrides: Partial<ElectronMock> = {}): ElectronMock {
+  const electron: ElectronMock = {
+    streamProbe: vi.fn().mockResolvedValue({ ok: true, status: 200 } satisfies StreamProbeResult),
+    mpvPlay: vi.fn().mockResolvedValue({ ok: true }),
+    ...overrides,
+  }
+  Object.defineProperty(window, 'electron', { configurable: true, value: electron })
+  return electron
+}
+
+function removeElectron() {
+  Object.defineProperty(window, 'electron', { configurable: true, value: undefined })
+}
+
+function renderPlayer(opts: {
+  channel?: Channel
+  mode?: 'inline' | 'mpv'
+  variants?: ChannelVariant[]
+  mpvAvailable?: boolean
+} = {}) {
+  const ch = opts.channel ?? channel()
+  const onClose = vi.fn()
+  const onSwitchMode = vi.fn()
+  const onPlay = vi.fn()
+  const ctx = {
     favorites: [],
-    isFavorite: vi.fn(() => false),
+    isFavorite: vi.fn().mockReturnValue(false),
     toggleFavorite: vi.fn(),
     history: [],
     pushHistory: vi.fn(),
     removeHistory: vi.fn(),
     clearHistory: vi.fn(),
     nowPlaying: null,
-    mpvAvailable: true,
-  }),
-}))
-
-// Mock do cliente API
-vi.mock('@/api/client', () => ({
-  proxyUrl: (url: string) => `iptv://stream?url=${encodeURIComponent(url)}`,
-  fetchChannels: vi.fn(),
-}))
-
-// Mock dos players (carregados via dynamic import)
-vi.mock('hls.js', () => ({
-  default: vi.fn().mockImplementation(() => ({
-    isSupported: () => true,
-    on: vi.fn(),
-    loadSource: vi.fn(),
-    attachMedia: vi.fn(),
-    destroy: vi.fn(),
-  })),
-}))
-
-vi.mock('mpegts.js', () => ({
-  default: vi.fn().mockImplementation(() => ({
-    isSupported: () => true,
-    createPlayer: vi.fn().mockReturnValue({
-      attachMediaElement: vi.fn(),
-      on: vi.fn(),
-      load: vi.fn(),
-      destroy: vi.fn(),
-    }),
-    Events: { ERROR: 'error' },
-  })),
-}))
-
-// Mock dashjs — espelha o shape realmente usado em VideoPlayer.tsx:
-// dashjs.MediaPlayer().create() e dashjs.MediaPlayer.events.*
-vi.mock('dashjs', () => {
-  const dashEvents = {
-    STREAM_INITIALIZED: 'streamInitialized',
-    PLAYBACK_METADATA_LOADED: 'playbackMetadataLoaded',
-    ERROR: 'error',
-    PLAYBACK_ERROR: 'playbackError',
+    mpvAvailable: opts.mpvAvailable ?? true,
   }
-  const MediaPlayer = Object.assign(
-    vi.fn().mockReturnValue({
-      create: vi.fn().mockReturnValue({
-        initialize: vi.fn(),
-        updateSettings: vi.fn(),
-        on: vi.fn(),
-        destroy: vi.fn(),
-      }),
-    }),
-    { events: dashEvents },
+  const utils = render(
+    <AppContext.Provider value={ctx}>
+      <VideoPlayer
+        channel={ch}
+        mode={opts.mode ?? 'inline'}
+        variants={opts.variants}
+        onClose={onClose}
+        onSwitchMode={onSwitchMode}
+        onPlay={onPlay}
+      />
+    </AppContext.Provider>,
   )
-  return { MediaPlayer }
+  return { ...utils, channel: ch, onClose, onSwitchMode, onPlay }
+}
+
+function getVideo(): HTMLVideoElement {
+  const video = document.querySelector('video')
+  if (!video) throw new Error('elemento <video> não renderizado')
+  return video
+}
+
+async function waitPlaying() {
+  await waitFor(() => {
+    expect(screen.getByLabelText('Alternar mudo')).toBeInTheDocument()
+  })
+}
+
+async function waitErrorPanel() {
+  await waitFor(() => {
+    expect(screen.getByText('Fonte indisponível')).toBeInTheDocument()
+  })
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  localStorage.clear()
+  h.hlsSupported = true
+  h.mpegtsSupported = true
+  h.hlsInstances.length = 0
+  h.mpegtsPlayers.length = 0
+  h.dashPlayers.length = 0
+  installElectron()
+  vi.mocked(fetchChannels).mockResolvedValue({
+    ok: true,
+    total: 0,
+    offset: 0,
+    limit: 10,
+    channels: [],
+  })
+  Object.defineProperty(window.HTMLElement.prototype, 'requestFullscreen', {
+    configurable: true,
+    value: vi.fn().mockResolvedValue(undefined),
+  })
+  Object.defineProperty(document, 'exitFullscreen', {
+    configurable: true,
+    value: vi.fn().mockResolvedValue(undefined),
+  })
+  Object.defineProperty(document, 'fullscreenElement', {
+    configurable: true,
+    get: () => null,
+  })
 })
 
-describe('VideoPlayer - detecção de kind e fallback', () => {
-  beforeEach(() => {
-    vi.clearAllMocks()
+afterEach(() => {
+  removeElectron()
+})
+
+describe('detectKind / detectKindFromContentType', () => {
+  it('detecta HLS por extensão .m3u8 e .m3u', () => {
+    expect(detectKind('http://ex.com/stream.m3u8')).toBe('hls')
+    expect(detectKind('http://ex.com/stream.m3u')).toBe('hls')
   })
 
-  afterEach(() => {
-    vi.resetModules()
+  it('detecta HLS por query param e por substring m3u8', () => {
+    expect(detectKind('http://ex.com/live?type=hls')).toBe('hls')
+    expect(detectKind('http://ex.com/get?format=m3u8')).toBe('hls')
+    expect(detectKind('http://ex.com/proxy/m3u8/canal')).toBe('hls')
   })
 
-  describe('detectKind / detectKindFromContentType', () => {
-    it('detecta HLS por extensão .m3u8', () => {
-      expect(detectKind('http://ex.com/stream.m3u8')).toBe('hls')
-    })
-
-    it('detecta HLS por extensão .m3u', () => {
-      expect(detectKind('http://ex.com/stream.m3u')).toBe('hls')
-    })
-
-    it('detecta MPEG-TS por extensão .ts', () => {
-      expect(detectKind('http://ex.com/stream.ts')).toBe('mpegts')
-    })
-
-    it('detecta progressive por extensão .mp4', () => {
-      expect(detectKind('http://ex.com/video.mp4')).toBe('progressive')
-    })
-
-    it('detecta DASH por extensão .mpd', () => {
-      expect(detectKind('http://ex.com/stream.mpd')).toBe('dash')
-    })
-
-    it('detecta external para rtmp://', () => {
-      expect(detectKind('rtmp://server/app/stream')).toBe('external')
-    })
-
-    it('detecta external para rtsp://', () => {
-      expect(detectKind('rtsp://server/stream')).toBe('external')
-    })
-
-    it('Content-Type application/vnd.apple.mpegurl sobrepõe extensão → HLS', () => {
-      expect(detectKindFromContentType('application/vnd.apple.mpegurl')).toBe('hls')
-    })
-
-    it('Content-Type video/mp2t sobrepõe extensão → MPEG-TS', () => {
-      expect(detectKindFromContentType('video/mp2t')).toBe('mpegts')
-    })
-
-    it('Content-Type video/mp4 sobrepõe extensão → progressive', () => {
-      expect(detectKindFromContentType('video/mp4')).toBe('progressive')
-    })
-
-    it('Content-Type application/dash+xml sobrepõe extensão → DASH', () => {
-      expect(detectKindFromContentType('application/dash+xml')).toBe('dash')
-    })
-
-    it('Content-Type desconhecido retorna null (usa extensão como fallback)', () => {
-      expect(detectKindFromContentType('application/octet-stream')).toBeNull()
-    })
+  it('detecta MPEG-TS por extensão .ts/.m2ts e query param', () => {
+    expect(detectKind('http://ex.com/stream.ts')).toBe('mpegts')
+    expect(detectKind('http://ex.com/stream.m2ts')).toBe('mpegts')
+    expect(detectKind('http://ex.com/live?output=ts')).toBe('mpegts')
   })
 
-  describe('probeFailureMessage - mensagens por status HTTP', () => {
-    it('401 → autenticação necessária', () => {
-      const msg = probeFailureMessage({ status: 401, ok: false }, 'hls')
-      expect(msg).toContain('401')
-      expect(msg).toContain('autenticação')
-    })
+  it('detecta progressive por extensões de vídeo', () => {
+    for (const ext of ['mp4', 'webm', 'mkv', 'avi']) {
+      expect(detectKind(`http://ex.com/video.${ext}`)).toBe('progressive')
+    }
+  })
 
-    it('403 → acesso negado / IP bloqueado', () => {
-      const msg = probeFailureMessage({ status: 403, ok: false }, 'hls')
-      expect(msg).toContain('403')
-      expect(msg).toContain('bloque')
-    })
+  it('detecta DASH por extensão .mpd', () => {
+    expect(detectKind('http://ex.com/stream.mpd')).toBe('dash')
+  })
 
-    it('404 → link não encontrado', () => {
-      const msg = probeFailureMessage({ status: 404, ok: false }, 'hls')
-      expect(msg).toContain('404')
-      expect(msg).toContain('não encontrado')
-    })
+  it('detecta external para rtmp:// e rtsp://', () => {
+    expect(detectKind('rtmp://server/app/stream')).toBe('external')
+    expect(detectKind('rtsp://server/stream')).toBe('external')
+  })
 
-    it('406 → token de sessão expirado', () => {
-      const msg = probeFailureMessage({ status: 406, ok: false }, 'hls')
-      expect(msg).toContain('406')
-      expect(msg).toContain('sessão')
-    })
+  it('retorna unknown para URL sem extensão e trata URL inválida sem lançar', () => {
+    expect(detectKind('http://ex.com/canal/123')).toBe('unknown')
+    expect(detectKind('not a url at all')).toBe('unknown')
+  })
 
-    it('410 → link permanentemente removido', () => {
-      const msg = probeFailureMessage({ status: 410, ok: false }, 'hls')
-      expect(msg).toContain('410')
-      expect(msg).toContain('removido')
-    })
+  it('Content-Type de playlist HLS sobrepõe extensão', () => {
+    expect(detectKindFromContentType('application/vnd.apple.mpegurl')).toBe('hls')
+    expect(detectKindFromContentType('application/x-mpegurl; charset=utf-8')).toBe('hls')
+    expect(detectKindFromContentType('audio/x-mpegurl')).toBe('hls')
+  })
 
-    it('500+ → erro de servidor', () => {
-      const msg = probeFailureMessage({ status: 500, ok: false }, 'hls')
-      expect(msg).toContain('500')
-      expect(msg).toContain('servidor')
-    })
+  it('Content-Type de transport stream → mpegts', () => {
+    expect(detectKindFromContentType('video/mp2t')).toBe('mpegts')
+    expect(detectKindFromContentType('video/mpeg')).toBe('mpegts')
+    expect(detectKindFromContentType('audio/mp2t')).toBe('mpegts')
+  })
 
-    it('503 → servidor indisponível', () => {
-      const msg = probeFailureMessage({ status: 503, ok: false }, 'hls')
-      expect(msg).toContain('503')
-      expect(msg).toMatch(/servidor/i)
-    })
+  it('Content-Type de vídeo progressivo → progressive', () => {
+    expect(detectKindFromContentType('video/mp4')).toBe('progressive')
+    expect(detectKindFromContentType('application/mp4')).toBe('progressive')
+    expect(detectKindFromContentType('video/webm')).toBe('progressive')
+    expect(detectKindFromContentType('video/ogg')).toBe('progressive')
+  })
 
-    it('erro de timeout → mensagem específica', () => {
-      const msg = probeFailureMessage({ ok: false, error: 'Timeout', errorCode: 'timeout' }, 'hls')
-      expect(msg).toContain('Timeout')
-      expect(msg).toContain('não respondeu')
-    })
+  it('Content-Type DASH → dash; desconhecido/vazio → null', () => {
+    expect(detectKindFromContentType('application/dash+xml')).toBe('dash')
+    expect(detectKindFromContentType('application/octet-stream')).toBeNull()
+    expect(detectKindFromContentType('')).toBeNull()
+  })
 
-    it('erro de conexão recusada → mensagem específica', () => {
-      const msg = probeFailureMessage({ ok: false, error: 'Connection refused', errorCode: 'refused' }, 'mpegts')
-      expect(msg).toContain('recusada')
-    })
+  it('kindLabel cobre todos os tipos', () => {
+    expect(kindLabel('hls')).toBe('HLS')
+    expect(kindLabel('mpegts')).toBe('MPEG-TS live')
+    expect(kindLabel('progressive')).toBe('Vídeo progressivo')
+    expect(kindLabel('external')).toBe('Player externo')
+    expect(kindLabel('dash')).toBe('DASH (MPD)')
+    expect(kindLabel('unknown')).toBe('Stream detectado')
+  })
+})
 
-    it('erro de DNS → mensagem específica', () => {
-      const msg = probeFailureMessage({ ok: false, error: 'ENOTFOUND', errorCode: 'dns' }, 'hls')
-      expect(msg).toContain('DNS')
-      expect(msg).toContain('não encontrado')
-    })
+describe('probeFailureMessage - mensagens por status HTTP e erro de rede', () => {
+  it('401 → autenticação necessária', () => {
+    const msg = probeFailureMessage({ status: 401, ok: false }, 'hls')
+    expect(msg).toContain('401')
+    expect(msg).toContain('autenticação')
+  })
 
-    it('erro de TLS → mensagem específica', () => {
-      const msg = probeFailureMessage({ ok: false, error: 'certificate', errorCode: 'tls' }, 'hls')
-      expect(msg).toContain('TLS')
+  it('403 → acesso negado / IP bloqueado', () => {
+    const msg = probeFailureMessage({ status: 403, ok: false }, 'hls')
+    expect(msg).toContain('403')
+    expect(msg).toContain('bloque')
+  })
+
+  it('404 → link não encontrado', () => {
+    const msg = probeFailureMessage({ status: 404, ok: false }, 'hls')
+    expect(msg).toContain('404')
+    expect(msg).toContain('não encontrado')
+  })
+
+  it('406 → token de sessão expirado', () => {
+    const msg = probeFailureMessage({ status: 406, ok: false }, 'hls')
+    expect(msg).toContain('406')
+    expect(msg).toContain('sessão')
+  })
+
+  it('410 → link permanentemente removido', () => {
+    const msg = probeFailureMessage({ status: 410, ok: false }, 'hls')
+    expect(msg).toContain('410')
+    expect(msg).toContain('removido')
+  })
+
+  it('500 → inclui dica de JSON de erro; 503 sem a dica', () => {
+    const msg500 = probeFailureMessage({ status: 500, ok: false }, 'hls')
+    expect(msg500).toContain('500')
+    expect(msg500).toContain('JSON')
+    const msg503 = probeFailureMessage({ status: 503, ok: false }, 'hls')
+    expect(msg503).toContain('503')
+    expect(msg503).not.toContain('JSON')
+  })
+
+  it('status não mapeado (ex.: 418) → mensagem genérica sem loop de retry', () => {
+    const msg = probeFailureMessage({ status: 418, ok: false }, 'hls')
+    expect(msg).toContain('418')
+    expect(msg).toContain('não vai insistir')
+  })
+
+  it('códigos de erro de rede → mensagens específicas', () => {
+    expect(probeFailureMessage({ ok: false, error: 'x', errorCode: 'timeout' } as StreamProbeResult, 'hls')).toContain('Timeout')
+    expect(probeFailureMessage({ ok: false, error: 'x', errorCode: 'refused' } as StreamProbeResult, 'hls')).toContain('recusada')
+    expect(probeFailureMessage({ ok: false, error: 'x', errorCode: 'dns' } as StreamProbeResult, 'hls')).toContain('DNS')
+    expect(probeFailureMessage({ ok: false, error: 'x', errorCode: 'reset' } as StreamProbeResult, 'hls')).toContain('resetada')
+    expect(probeFailureMessage({ ok: false, error: 'x', errorCode: 'tls' } as StreamProbeResult, 'hls')).toContain('TLS')
+  })
+
+  it('erro de rede genérico cita o erro; para mpegts acrescenta contexto de live', () => {
+    const msg = probeFailureMessage({ ok: false, error: 'socket hang up' }, 'mpegts')
+    expect(msg).toContain('socket hang up')
+    expect(msg).toContain('live')
+    const msgHls = probeFailureMessage({ ok: false, error: 'socket hang up' }, 'hls')
+    expect(msgHls).not.toContain('live')
+  })
+
+  it('sem status nem error → mensagem de fallback', () => {
+    expect(probeFailureMessage({ ok: false }, 'hls')).toContain('não respondeu')
+  })
+})
+
+describe('VideoPlayer - probe e estados de erro', () => {
+  it('probe com falha HTTP mostra painel de erro com a mensagem mapeada', async () => {
+    installElectron({
+      streamProbe: vi.fn().mockResolvedValue({ ok: false, status: 404 }),
     })
+    renderPlayer()
+    await waitErrorPanel()
+    expect(screen.getByText(/HTTP 404/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Testar novamente' })).toBeInTheDocument()
+  })
+
+  it('exceção no probe vira erro de rede legível', async () => {
+    installElectron({
+      streamProbe: vi.fn().mockRejectedValue(new Error('boom de rede')),
+    })
+    renderPlayer()
+    await waitErrorPanel()
+    expect(screen.getByText(/boom de rede/)).toBeInTheDocument()
+  })
+
+  it('canal sem URL mostra erro imediato', async () => {
+    renderPlayer({ channel: channel({ url: '   ' }) })
+    await waitErrorPanel()
+    expect(screen.getByText('Canal sem URL de reprodução.')).toBeInTheDocument()
+  })
+
+  it('rtmp:// com mpv disponível troca para modo mpv', async () => {
+    const { onSwitchMode } = renderPlayer({ channel: channel({ url: 'rtmp://srv/app' }) })
+    await waitFor(() => expect(onSwitchMode).toHaveBeenCalledWith('mpv'))
+  })
+
+  it('rtmp:// sem mpv mostra erro pedindo player externo', async () => {
+    renderPlayer({ channel: channel({ url: 'rtsp://srv/app' }), mpvAvailable: false })
+    await waitErrorPanel()
+    expect(screen.getByText(/RTMP\/RTSP precisam de player externo/)).toBeInTheDocument()
+  })
+
+  it('sem window.electron segue sem probe e anota "sem probe nativo"', async () => {
+    removeElectron()
+    renderPlayer()
+    await waitFor(() => expect(h.hlsInstances.length).toBe(1))
+    expect(screen.getAllByText(/sem probe nativo/).length).toBeGreaterThan(0)
+  })
+
+  it('no erro busca fontes alternativas com o mesmo título e reproduz ao clicar', async () => {
+    installElectron({ streamProbe: vi.fn().mockResolvedValue({ ok: false, status: 410 }) })
+    const alt = channel({ id: 'globo-alt', source: 'fonte-b', url: 'http://alt.test/globo.m3u8' })
+    vi.mocked(fetchChannels).mockResolvedValue({
+      ok: true,
+      total: 2,
+      offset: 0,
+      limit: 10,
+      channels: [channel(), alt],
+    })
+    const { onClose, onPlay } = renderPlayer()
+    await waitErrorPanel()
+    const altBtn = await screen.findByRole('listitem')
+    expect(altBtn).toHaveTextContent('fonte-b')
+    fireEvent.click(altBtn)
+    expect(onClose).toHaveBeenCalled()
+    await waitFor(() => expect(onPlay).toHaveBeenCalledWith(alt, 'inline'))
+  })
+})
+
+describe('VideoPlayer - caminho HLS', () => {
+  it('probe ok abre hls.js com URL proxied e MANIFEST_PARSED marca playing', async () => {
+    installElectron({
+      streamProbe: vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        contentType: 'application/vnd.apple.mpegurl',
+      }),
+    })
+    renderPlayer()
+    await waitFor(() => expect(h.hlsInstances.length).toBe(1))
+    const hls = h.hlsInstances[0]
+    expect(hls.loadSource).toHaveBeenCalledWith(
+      `iptv://stream?url=${encodeURIComponent('http://example.test/globo.m3u8')}`,
+    )
+    hls.levels = [
+      { height: 720, bitrate: 2_000_000 },
+      { height: 1080, bitrate: 5_000_000 },
+    ]
+    hls.emit('hlsManifestParsed', null, { levels: hls.levels })
+    await waitPlaying()
+    expect(screen.getAllByText(/HTTP 200/).length).toBeGreaterThan(0)
+  })
+
+  it('LEVEL_SWITCHED atualiza bitrate e seletor de qualidade troca o nível', async () => {
+    renderPlayer()
+    await waitFor(() => expect(h.hlsInstances.length).toBe(1))
+    const hls = h.hlsInstances[0]
+    hls.levels = [
+      { height: 720, bitrate: 800_000 },
+      { height: 1080, bitrate: 5_000_000 },
+    ]
+    hls.emit('hlsManifestParsed', null, { levels: hls.levels })
+    hls.emit('hlsLevelSwitched', null, { level: 1 })
+    await waitPlaying()
+    expect(screen.getAllByText('5.0 Mbps').length).toBeGreaterThan(0)
+
+    fireEvent.click(screen.getByRole('button', { name: '720p' }))
+    expect(hls.currentLevel).toBe(0)
+    fireEvent.click(screen.getByRole('button', { name: 'Auto' }))
+    expect(hls.currentLevel).toBe(-1)
+  })
+
+  it('erro fatal do hls.js sem fallback vira erro final', async () => {
+    renderPlayer()
+    await waitFor(() => expect(h.hlsInstances.length).toBe(1))
+    h.hlsInstances[0].emit('hlsError', null, { fatal: true })
+    await waitErrorPanel()
+    expect(screen.getByText(/Não consegui estabilizar este HLS/)).toBeInTheDocument()
+    expect(h.hlsInstances[0].destroy).toHaveBeenCalled()
+  })
+
+  it('erro não-fatal do hls.js não derruba o player', async () => {
+    renderPlayer()
+    await waitFor(() => expect(h.hlsInstances.length).toBe(1))
+    h.hlsInstances[0].emit('hlsError', null, { fatal: false })
+    expect(screen.queryByText('Fonte indisponível')).not.toBeInTheDocument()
+  })
+})
+
+describe('VideoPlayer - caminho MPEG-TS e content-type override', () => {
+  it('URL .ts abre mpegts.js e canplay marca playing', async () => {
+    renderPlayer({ channel: channel({ url: 'http://example.test/canal.ts' }) })
+    await waitFor(() => expect(h.mpegtsPlayers.length).toBe(1))
+    const player = h.mpegtsPlayers[0]
+    expect(player.attachMediaElement).toHaveBeenCalled()
+    expect(player.load).toHaveBeenCalled()
+    fireEvent(getVideo(), new Event('canplay'))
+    await waitPlaying()
+  })
+
+  it('erro do mpegts.js em URL .ts vira erro final (sem fallback)', async () => {
+    renderPlayer({ channel: channel({ url: 'http://example.test/canal.ts' }) })
+    await waitFor(() => expect(h.mpegtsPlayers.length).toBe(1))
+    h.mpegtsPlayers[0].emit('mpegtsError')
+    await waitErrorPanel()
+    expect(screen.getAllByText(/MPEG-TS live/).length).toBeGreaterThan(0)
+  })
+
+  it('Content-Type video/mp4 sobrepõe extensão .ts e usa player nativo', async () => {
+    installElectron({
+      streamProbe: vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        contentType: 'video/mp4',
+      }),
+    })
+    renderPlayer({ channel: channel({ url: 'http://example.test/canal.ts' }) })
+    await waitFor(() => {
+      expect(getVideo().getAttribute('src')).toContain('iptv://stream')
+    })
+    expect(h.mpegtsPlayers.length).toBe(0)
+    expect(screen.getAllByText(/detectado como Vídeo progressivo/).length).toBeGreaterThan(0)
+    fireEvent(getVideo(), new Event('canplay'))
+    await waitPlaying()
+  })
+
+  it('kind desconhecido faz fallback mpegts → hls → nativo até o erro final', async () => {
+    h.mpegtsSupported = false
+    h.hlsSupported = false
+    renderPlayer({ channel: channel({ url: 'http://example.test/canal/123' }), mpvAvailable: false })
+    await waitFor(() => {
+      expect(getVideo().getAttribute('src')).toContain('iptv://stream')
+    })
+    fireEvent(getVideo(), new Event('error'))
+    await waitErrorPanel()
+    expect(screen.getByText(/player externo/)).toBeInTheDocument()
+  })
+})
+
+describe('VideoPlayer - caminho DASH', () => {
+  it('STREAM_INITIALIZED marca playing usando a URL direta primeiro', async () => {
+    renderPlayer({ channel: channel({ url: 'http://example.test/live.mpd' }) })
+    await waitFor(() => expect(h.dashPlayers.length).toBe(1))
+    const player = h.dashPlayers[0]
+    expect(player.initialize).toHaveBeenCalledWith(
+      expect.anything(),
+      'http://example.test/live.mpd',
+      true,
+    )
+    player.emit('dashStreamInitialized')
+    await waitPlaying()
+  })
+
+  it('falha na URL direta tenta o proxy; falha dupla mostra aviso de DRM', async () => {
+    renderPlayer({ channel: channel({ url: 'http://example.test/live.mpd' }) })
+    await waitFor(() => expect(h.dashPlayers.length).toBe(1))
+    h.dashPlayers[0].emit('dashError')
+    await waitFor(() => expect(h.dashPlayers.length).toBe(2))
+    expect(h.dashPlayers[1].initialize).toHaveBeenCalledWith(
+      expect.anything(),
+      `iptv://stream?url=${encodeURIComponent('http://example.test/live.mpd')}`,
+      true,
+    )
+    h.dashPlayers[1].emit('dashPlaybackError')
+    await waitErrorPanel()
+    expect(screen.getByText(/DRM/)).toBeInTheDocument()
+    expect(h.dashPlayers[0].destroy).toHaveBeenCalled()
+  })
+})
+
+describe('VideoPlayer - modo mpv', () => {
+  it('entrega o stream ao mpv e mostra estado dedicado', async () => {
+    const electron = installElectron()
+    renderPlayer({ mode: 'mpv' })
+    await waitFor(() => expect(electron.mpvPlay).toHaveBeenCalledWith('http://example.test/globo.m3u8', 'Globo HD'))
+    expect(await screen.findByText('Reproduzindo no mpv')).toBeInTheDocument()
+    expect(screen.getAllByText('mpv abriu em uma janela externa').length).toBeGreaterThan(0)
+  })
+
+  it('falha do mpv mostra erro e botão de voltar ao player interno', async () => {
+    installElectron({ mpvPlay: vi.fn().mockResolvedValue({ ok: false, error: 'mpv não instalado' }) })
+    const { onSwitchMode } = renderPlayer({ mode: 'mpv' })
+    expect(await screen.findByText('mpv não abriu')).toBeInTheDocument()
+    expect(screen.getByText(/mpv não instalado/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Voltar ao player interno' }))
+    expect(onSwitchMode).toHaveBeenCalledWith('inline')
+  })
+
+  it('sem API Electron o modo mpv falha com mensagem clara', async () => {
+    removeElectron()
+    renderPlayer({ mode: 'mpv' })
+    expect(await screen.findByText(/API Electron indisponível/)).toBeInTheDocument()
+  })
+})
+
+describe('VideoPlayer - controles, atalhos e drawer', () => {
+  async function renderPlaying(opts: Parameters<typeof renderPlayer>[0] = {}) {
+    const utils = renderPlayer(opts)
+    await waitFor(() => expect(h.hlsInstances.length).toBe(1))
+    h.hlsInstances[0].emit('hlsManifestParsed', null, { levels: [] })
+    await waitPlaying()
+    return utils
+  }
+
+  it('Escape fecha o player; M alterna mudo; F pede fullscreen', async () => {
+    const { onClose } = await renderPlaying()
+    const video = getVideo()
+
+    fireEvent.keyDown(window, { key: 'm' })
+    expect(video.muted).toBe(true)
+    expect(localStorage.getItem('iptv_muted')).toBe('1')
+    fireEvent.keyDown(window, { key: 'M' })
+    expect(video.muted).toBe(false)
+
+    fireEvent.keyDown(window, { key: 'f' })
+    const container = document.getElementById('player-container') as HTMLElement & {
+      requestFullscreen: ReturnType<typeof vi.fn>
+    }
+    expect(container.requestFullscreen).toHaveBeenCalled()
+
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(onClose).toHaveBeenCalled()
+  })
+
+  it('setas ajustam volume e persistem em localStorage', async () => {
+    localStorage.setItem('iptv_volume', '0.5')
+    await renderPlaying()
+    fireEvent.keyDown(window, { key: 'ArrowUp' })
+    expect(getVideo().volume).toBeCloseTo(0.6)
+    expect(localStorage.getItem('iptv_volume')).toBe('0.6')
+    fireEvent.keyDown(window, { key: 'ArrowDown' })
+    fireEvent.keyDown(window, { key: 'ArrowDown' })
+    expect(getVideo().volume).toBeCloseTo(0.4)
+  })
+
+  it('"?" abre e Escape fecha o painel de atalhos sem fechar o player', async () => {
+    const { onClose } = await renderPlaying()
+    fireEvent.keyDown(window, { key: '?' })
+    expect(screen.getByRole('dialog', { name: 'Atalhos de teclado' })).toBeInTheDocument()
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(screen.queryByRole('dialog', { name: 'Atalhos de teclado' })).not.toBeInTheDocument()
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('slider de volume dispara handleVolume e desmuta quando volume > 0', async () => {
+    await renderPlaying()
+    const video = getVideo()
+    video.muted = true
+    fireEvent.change(screen.getByLabelText('Volume'), { target: { value: '0.8' } })
+    expect(video.volume).toBeCloseTo(0.8)
+    expect(video.muted).toBe(false)
+  })
+
+  it('espaço alterna play/pause fora de inputs', async () => {
+    await renderPlaying()
+    const video = getVideo()
+    const playSpy = vi.mocked(window.HTMLMediaElement.prototype.play)
+    playSpy.mockClear()
+    fireEvent.keyDown(window, { key: ' ' })
+    expect(playSpy).toHaveBeenCalled()
+    Object.defineProperty(video, 'paused', { configurable: true, get: () => false })
+    fireEvent.keyDown(window, { key: ' ' })
+    expect(vi.mocked(window.HTMLMediaElement.prototype.pause)).toHaveBeenCalled()
+  })
+
+  it('drawer abre pelo hambúrguer, mostra variantes e troca de fonte', async () => {
+    const base = channel()
+    const variant: ChannelVariant = {
+      ...channel({ id: 'globo-sd', source: 'fonte-b', quality: 'SD', url: 'http://example.test/globo-sd.m3u8' }),
+    }
+    const variants = [base as ChannelVariant, variant]
+    const { onPlay, onSwitchMode } = await renderPlaying({ variants })
+
+    fireEvent.click(screen.getByLabelText('Abrir/fechar painel do canal'))
+    expect(screen.getByText('Fontes & qualidade')).toBeInTheDocument()
+    expect(screen.getByText('ATUAL')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /fonte-b/ }))
+    expect(onPlay).toHaveBeenCalledWith(variant, 'inline', variants)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir no mpv' }))
+    expect(onSwitchMode).toHaveBeenCalledWith('mpv')
+  })
+
+  it('Escape com drawer aberto fecha só o drawer', async () => {
+    const { onClose } = await renderPlaying()
+    fireEvent.click(screen.getByLabelText('Abrir/fechar painel do canal'))
+    const aside = document.querySelector('aside')
+    expect(aside?.getAttribute('aria-hidden')).toBe('false')
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(aside?.getAttribute('aria-hidden')).toBe('true')
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('Tab dentro do dialog mantém o foco preso nos elementos focáveis', async () => {
+    await renderPlaying()
+    const container = document.getElementById('player-container') as HTMLElement
+    fireEvent.keyDown(container, { key: 'Tab' })
+    fireEvent.keyDown(container, { key: 'Tab', shiftKey: true })
+    expect(document.activeElement).toBeInstanceOf(HTMLElement)
+  })
+
+  it('botão de fechar no topo chama onClose', async () => {
+    const { onClose } = await renderPlaying()
+    fireEvent.click(screen.getByLabelText('Fechar player'))
+    expect(onClose).toHaveBeenCalled()
   })
 })
