@@ -120,14 +120,14 @@ iptv-org-jm|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/jm.m3
 
 iptv-org-us|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/us.m3u|country/us/official|USA — iptv-org canais abertos
 us-pluto|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/us_pluto.m3u|country/us/fast|USA — Pluto TV
-us-samsung|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/us_samsung.m3u|country/us/fast|USA — Samsung TV Plus
-us-tubi|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/us_tubi.m3u|country/us/fast|USA — Tubi TV
+# us-samsung|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/us_samsung.m3u|country/us/fast|USA — Samsung TV Plus (quarentena: 1% valido 2026-05-27)
+# us-tubi|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/us_tubi.m3u|country/us/fast|USA — Tubi TV (quarentena: 0% valido 2026-05-27)
 
 # ════════════════════════════════════════════════════════════════════
 # CANADA
 # ════════════════════════════════════════════════════════════════════
 
-iptv-org-ca|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/ca.m3u|country/ca/official|CANADÁ — iptv-org
+# iptv-org-ca|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/ca.m3u|country/ca/official|CANADÁ — iptv-org (quarentena: 0% valido 2026-05-27)
 # ca-tubi|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/ca_tubi.m3u|country/ca/fast|CANADÁ — Tubi TV (removido: 404)
 ca-samsung|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/ca_samsung.m3u|country/ca/fast|CANADÁ — Samsung TV Plus
 
@@ -144,7 +144,7 @@ pt-m3u-cl|https://www.m3u.cl/lista/PT.m3u|country/pt/community|PORTUGAL — M3U.
 
 iptv-org-es|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/es.m3u|country/es/official|ESPANHA — iptv-org canais abertos
 es-samsung|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/es_samsung.m3u|country/es/fast|ESPANHA — Samsung TV Plus
-es-m3u-cl|https://www.m3u.cl/lista/ES.m3u|country/es/community|ESPANHA — M3U.CL
+# es-m3u-cl|https://www.m3u.cl/lista/ES.m3u|country/es/community|ESPANHA — M3U.CL (quarentena: 2% valido 2026-05-27)
 
 # ════════════════════════════════════════════════════════════════════
 # RESTO DA EUROPA
@@ -162,21 +162,21 @@ it-pluto|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/it_pluto
 # gb-samsung|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/gb_samsung.m3u|country/gb/fast|REINO UNIDO — Samsung TV Plus (removido: 404)
 # gb-pluto|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/gb_pluto.m3u|country/gb/fast|REINO UNIDO — Pluto TV (removido: 404)
 
-iptv-org-de|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/de.m3u|country/de/official|ALEMANHA — iptv-org
+# iptv-org-de|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/de.m3u|country/de/official|ALEMANHA — iptv-org (quarentena: 2% valido 2026-05-27)
 de-samsung|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/de_samsung.m3u|country/de/fast|ALEMANHA — Samsung TV Plus
-de-pluto|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/de_pluto.m3u|country/de/fast|ALEMANHA — Pluto TV
+# de-pluto|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/de_pluto.m3u|country/de/fast|ALEMANHA — Pluto TV (quarentena: 0% valido 2026-05-27)
 
 iptv-org-nl|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/nl.m3u|country/nl/official|PAÍSES BAIXOS — iptv-org
 nl-samsung|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/nl_samsung.m3u|country/nl/fast|PAÍSES BAIXOS — Samsung TV Plus
 
-iptv-org-pl|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/pl.m3u|country/pl/official|POLÔNIA — iptv-org
+# iptv-org-pl|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/pl.m3u|country/pl/official|POLÔNIA — iptv-org (quarentena: 3% valido 2026-05-27)
 iptv-org-se|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/se.m3u|country/se/official|SUÉCIA — iptv-org
-iptv-org-no|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/no.m3u|country/no/official|NORUEGA — iptv-org
+# iptv-org-no|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/no.m3u|country/no/official|NORUEGA — iptv-org (quarentena: 0% valido 2026-05-27)
 iptv-org-dk|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/dk.m3u|country/dk/official|DINAMARCA — iptv-org
-iptv-org-be|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/be.m3u|country/be/official|BÉLGICA — iptv-org
-iptv-org-at|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/at.m3u|country/at/official|ÁUSTRIA — iptv-org
+# iptv-org-be|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/be.m3u|country/be/official|BÉLGICA — iptv-org (quarentena: 0% valido 2026-05-27)
+# iptv-org-at|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/at.m3u|country/at/official|ÁUSTRIA — iptv-org (quarentena: 5% valido 2026-05-27)
 iptv-org-ch|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/ch.m3u|country/ch/official|SUÍÇA — iptv-org
-iptv-org-tr|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/tr.m3u|country/tr/official|TURQUIA — iptv-org
+# iptv-org-tr|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/tr.m3u|country/tr/official|TURQUIA — iptv-org (quarentena: 2% valido 2026-05-27)
 
 
 # ════════════════════════════════════════════════════════════════════
@@ -186,7 +186,7 @@ iptv-org-tr|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/tr.m3
 # ─── REINO UNIDO (substitui GB 404) ───
 iptv-org-uk|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/uk.m3u|country/uk/official|REINO UNIDO — iptv-org canais abertos
 uk-samsung|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/uk_samsung.m3u|country/uk/fast|REINO UNIDO — Samsung TV Plus
-uk-pluto|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/uk_pluto.m3u|country/uk/fast|REINO UNIDO — Pluto TV
+# uk-pluto|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/uk_pluto.m3u|country/uk/fast|REINO UNIDO — Pluto TV (quarentena: 0% valido 2026-05-27)
 
 # ─── NOVAS — Brasil ───
 br-dsgeletrobancada|https://github.com/dsgeletrobancada-dotcom/iptv-brasil/raw/refs/heads/main/lista.m3u|country/br/community|BRASIL — dsgeletrobancada
@@ -210,7 +210,7 @@ br-glotovpa|https://raw.githubusercontent.com/glotovpa/Free-TV-IPTV/master/playl
 
 # ─── Maurovsky ───
 br-maurovsky-main|https://raw.githubusercontent.com/Maurovsky/IPTV_BR/main/IPTV_BR.m3u|country/br/community|BRASIL — Maurovsky IPTV_BR principal
-br-maurovsky-tchello|https://raw.githubusercontent.com/Maurovsky/IPTV_BR/main/Tchello_TV.m3u|country/br/community|BRASIL — Maurovsky Tchello_TV
+# br-maurovsky-tchello|https://raw.githubusercontent.com/Maurovsky/IPTV_BR/main/Tchello_TV.m3u|country/br/community|BRASIL — Maurovsky Tchello_TV (quarentena: 1% valido 2026-05-27)
 # br-maurovsky-mauro|https://raw.githubusercontent.com/Maurovsky/IPTV_BR/main/Mauro.m3u8|country/br/community|BRASIL — Maurovsky Mauro curadoria (quarentena: 0% válido 2026-05-27)
 
 # ─── mariosanthos ───
@@ -227,3 +227,12 @@ br-iptv-org-por|https://iptv-org.github.io/iptv/languages/por.m3u|country/br/agg
 # ─── Curadoria legal ───
 br-meutedio|https://tv.meuted.io/iptvlegal.m3u|country/br/community|BRASIL — TV Meu Tédio lista legal atualizada
 # br-fabioam-gist|https://gist.github.com/fabioam/f8ea4c23b77ee43118df500f2c907fcd/raw|country/br/community|BRASIL — fabioam gist canais nacionais abertos (quarentena: 0% válido 2026-05-27)
+
+# ════════════════════════════════════════════════════════════════════
+# BRASIL/GLOBAL — Novas fontes adicionadas em 2026-07-01 (expansão)
+# ════════════════════════════════════════════════════════════════════
+
+br-romaxa55|https://raw.githubusercontent.com/Romaxa55/world_ip_tv/master/output/br.m3u|country/br/community|BRASIL — Romaxa55 world_ip_tv (auto-verificado via GitHub Actions)
+global-romaxa55-int|https://raw.githubusercontent.com/Romaxa55/world_ip_tv/master/output/int.m3u|global/collection|GLOBAL — Romaxa55 world_ip_tv canais internacionais (auto-verificado)
+pt-romaxa55|https://raw.githubusercontent.com/Romaxa55/world_ip_tv/master/output/pt.m3u|country/pt/community|PORTUGAL — Romaxa55 world_ip_tv (auto-verificado)
+pt-m3upt|https://raw.githubusercontent.com/LITUATUI/M3UPT/main/M3U/M3UPT.m3u|country/pt/community|PORTUGAL — M3UPT lista legal (streams oficiais RTP/SIC/TVI/CNN Portugal)

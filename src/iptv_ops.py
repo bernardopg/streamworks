@@ -84,6 +84,8 @@ from iptv_pipeline import (  # noqa: E402
     read_json_file,
     render_dashboard,
     render_validation_report_html,
+    suggest_quarantine,
+    apply_quarantine,
     today_str,
     validate_playlist,
 )
@@ -1270,6 +1272,18 @@ def _cmd_report_html(args: argparse.Namespace) -> dict[str, str]:
     return {"report_html": str(out), "date": date}
 
 
+def _cmd_quarantine_check(args: argparse.Namespace) -> dict[str, Any]:
+    suggestions = suggest_quarantine(
+        date=args.date,
+        min_success_pct=args.min_success_pct,
+        min_total=args.min_total,
+    )
+    if not args.apply:
+        return {"mode": "dry-run", "suggested": len(suggestions), "sources": suggestions}
+    applied = apply_quarantine(suggestions, date=args.date)
+    return {"mode": "apply", "applied": applied, "sources": suggestions}
+
+
 def _cmd_dashboard_compare(args: argparse.Namespace) -> dict[str, Any]:
     result = compare_dashboard_snapshots(args.left or None, args.right or None)
     if getattr(args, "open", False):
@@ -1551,6 +1565,20 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--date-a", required=True, metavar="YYYY-MM-DD")
     p.add_argument("--date-b", required=True, metavar="YYYY-MM-DD")
     p.set_defaults(func=lambda args: compare_validations(args.date_a, args.date_b))
+
+    p = sub.add_parser(
+        "quarantine-check",
+        help="sugere (ou aplica) quarentena de fontes com taxa de sucesso muito baixa",
+    )
+    p.add_argument("--date", default=None, metavar="YYYY-MM-DD", help="padrao: hoje")
+    p.add_argument("--min-success-pct", type=float, default=5.0)
+    p.add_argument("--min-total", type=int, default=20)
+    p.add_argument(
+        "--apply",
+        action="store_true",
+        help="comenta as fontes sugeridas em config/sources.txt (padrao: apenas lista)",
+    )
+    p.set_defaults(func=_cmd_quarantine_check)
 
     p = sub.add_parser("daily", help="executa o fluxo diário completo")
     p.set_defaults(func=lambda args: daily_refresh())

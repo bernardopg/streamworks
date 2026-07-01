@@ -601,6 +601,80 @@ def load_specs(path: Path) -> list[SourceSpec]:
     return [spec for line in read_lines(path) if (spec := parse_source_line(line))]
 
 
+def suggest_quarantine(
+    date: str | None = None,
+    min_success_pct: float = 5.0,
+    min_total: int = 20,
+) -> list[dict[str, object]]:
+    """Le ranking.csv do dia e sugere fontes ativas com taxa de sucesso muito baixa.
+
+    `min_total` evita marcar fontes com poucas URLs testadas (amostra pequena
+    demais para julgar a saude real do host).
+    """
+    today = date or today_str()
+    ranking_path = REPORTS_DIR / today / "ranking.csv"
+    if not ranking_path.exists():
+        raise FileNotFoundError(f"ranking.csv nao encontrado para {today}: {ranking_path}")
+
+    low_health: dict[str, dict[str, object]] = {}
+    with ranking_path.open("r", encoding="utf-8", newline="") as fh:
+        for row in csv.DictReader(fh):
+            try:
+                total = int(row.get("total", 0) or 0)
+                success_rate = float(row.get("success_rate", 0) or 0)
+            except ValueError:
+                continue
+            if total >= min_total and success_rate < min_success_pct:
+                low_health[row["source"]] = {
+                    "source": row["source"],
+                    "total": total,
+                    "valid": int(row.get("valid", 0) or 0),
+                    "success_rate": success_rate,
+                }
+
+    if not low_health:
+        return []
+
+    sources_path = CONFIG_DIR / "sources.txt"
+    lines = sources_path.read_text(encoding="utf-8").splitlines() if sources_path.exists() else []
+    suggestions: list[dict[str, object]] = []
+    for line in lines:
+        raw = line.strip()
+        if not raw or raw.startswith("#"):
+            continue
+        parts = [p.strip() for p in raw.split("|")]
+        if len(parts) < 2 or not parts[1]:
+            continue
+        name = parts[0] or slugify(parts[1])
+        info = low_health.get(slugify(name))
+        if info is None:
+            continue
+        suggestions.append({**info, "line": line, "config_name": name})
+    return suggestions
+
+
+def apply_quarantine(suggestions: list[dict[str, object]], date: str | None = None) -> int:
+    """Comenta em config/sources.txt as fontes de *suggestions*; retorna quantas foram comentadas."""
+    if not suggestions:
+        return 0
+    today = date or today_str()
+    sources_path = CONFIG_DIR / "sources.txt"
+    lines = sources_path.read_text(encoding="utf-8").splitlines()
+    by_line = {s["line"]: s for s in suggestions}
+    applied = 0
+    new_lines: list[str] = []
+    for line in lines:
+        info = by_line.get(line)
+        if info is not None:
+            new_lines.append(f"# {line} (quarentena: {info['success_rate']:.0f}% valido {today})")
+            applied += 1
+        else:
+            new_lines.append(line)
+    if applied:
+        sources_path.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
+    return applied
+
+
 def default_seed_specs() -> list[SourceSpec]:
     return [
         SourceSpec(
@@ -1453,6 +1527,44 @@ def discover_sources(max_links: int = 500, workers: int = _DISCOVER_WORKERS) -> 
     }
 
 
+_ERROR_PAGE_MARKERS = (
+    "<!doctype html",
+    "<html",
+    "404 not found",
+    "page not found",
+    "<b>warning</b>",
+    "<b>fatal error</b>",
+    "internal server error",
+    "access denied",
+)
+
+
+def _looks_like_error_page(path: Path, sample_bytes: int = 4096) -> str | None:
+    """Detecta se o arquivo baixado e uma pagina de erro HTML/PHP, nao uma playlist.
+
+    O discover crawla URLs que podem ter saido do ar; sem essa checagem, paginas
+    de erro (404 do GitHub Pages, warning de PHP, etc.) sao tratadas como XSPF
+    por `detect_playlist_format` (qualquer conteudo iniciando com "<" cai nesse
+    ramo), gerando falhas de parse e lixo silencioso no master.m3u.
+    """
+    try:
+        with path.open("rb") as fh:
+            sample = fh.read(sample_bytes).decode("utf-8", errors="ignore").lower()
+    except OSError:
+        return None
+    stripped = sample.lstrip()
+    if "#extm3u" in sample:
+        return None
+    if stripped.startswith("<?xml") and ("<playlist" in sample or "<tracklist" in sample):
+        return None
+    if stripped.startswith("[playlist]"):
+        return None
+    for marker in _ERROR_PAGE_MARKERS:
+        if marker in sample:
+            return marker
+    return None
+
+
 def fetch_one_source(
     spec: SourceSpec,
     out_dir: Path,
@@ -1466,6 +1578,14 @@ def fetch_one_source(
             ok, detail, size = download_file(spec.url, target, timeout=timeout)
     else:
         ok, detail, size = download_file(spec.url, target, timeout=timeout)
+
+    error_marker = _looks_like_error_page(target) if ok and target.exists() else None
+    if error_marker:
+        target.unlink(missing_ok=True)
+        ok = False
+        detail = f"{detail} | rejeitado: conteudo parece pagina de erro (marcador: {error_marker!r})"
+        size = 0
+
     entry: dict[str, object] = {
         "name": spec.name,
         "group": spec.group,
@@ -2254,10 +2374,25 @@ def validate_playlist(
     top_failures = sorted(
         failure_reasons.items(), key=lambda item: (-item[1], item[0])
     )[:10]
+    # Taxa "efetiva": exclui URLs descartadas em bloco por host-prefilter (nunca
+    # testadas individualmente) do denominador, para nao distorcer a taxa de
+    # sucesso quando um unico host morto domina o volume total.
+    tested_total = len(results) - host_prefilter_skipped
+    tested_success_rate = (
+        round((len(valid) / tested_total) * 100, 2) if tested_total > 0 else 0.0
+    )
+    raw_success_rate = round((len(valid) / max(1, len(results))) * 100, 2)
+
     feedback(
         f"validate: concluido total={len(results)} valid={len(valid)} "
         f"invalid={invalid_count} cache_hits={cache_hits}"
     )
+    if host_prefilter_skipped:
+        feedback(
+            f"validate: taxa bruta={raw_success_rate}% "
+            f"taxa efetiva (excl. {host_prefilter_skipped} prefiltrados)={tested_success_rate}%",
+            level="warn",
+        )
     if top_failures:
         feedback(
             "validate: principais falhas: "
@@ -2359,6 +2494,9 @@ def validate_playlist(
         "host_prefilter_min_success_pct": DEFAULT_HOST_PREFILTER_MIN_SUCCESS_PCT,
         "host_prefilter_skipped": host_prefilter_skipped,
         "host_prefilter_hosts": host_prefilter_hosts,
+        "tested_total": tested_total,
+        "raw_success_rate": raw_success_rate,
+        "tested_success_rate": tested_success_rate,
         "source_ranking": ranking_rows,
         "invalid_samples": invalid_samples,
         "top_failures": [
@@ -2492,6 +2630,19 @@ def render_validation_report_html(report: dict, report_dir: Path) -> Path:
     ranking = report.get("source_ranking", [])
     top_failures = report.get("top_failures", [])
     invalid_samples = report.get("invalid_samples", [])
+    host_prefilter_skipped = report.get("host_prefilter_skipped", 0)
+    tested_success_rate = report.get("tested_success_rate")
+
+    effective_rate_card = ""
+    if host_prefilter_skipped:
+        eff_pct = tested_success_rate if tested_success_rate is not None else success_pct
+        eff_color = (
+            "#34d399" if eff_pct >= 70 else ("#fbbf24" if eff_pct >= 40 else "#fb7185")
+        )
+        effective_rate_card = (
+            f'<div class="card"><div class="val" style="color:{eff_color}">{eff_pct}%</div>'
+            f'<div class="lbl">taxa efetiva (excl. {host_prefilter_skipped:,} prefiltrados)</div></div>'
+        )
 
     def esc(s: str) -> str:
         return html.escape(str(s))
@@ -2622,7 +2773,8 @@ li:last-child{{border-bottom:none}}
   <div class="card"><div class="val">{total:,}</div><div class="lbl">verificados{esc(cache_note)}</div></div>
   <div class="card"><div class="val" style="color:#34d399">{valid:,}</div><div class="lbl">válidos</div></div>
   <div class="card"><div class="val" style="color:#fb7185">{invalid:,}</div><div class="lbl">inválidos</div></div>
-  <div class="card"><div class="val" style="color:{color_pct}">{success_pct}%</div><div class="lbl">taxa de sucesso</div></div>
+  <div class="card"><div class="val" style="color:{color_pct}">{success_pct}%</div><div class="lbl">taxa de sucesso (bruta)</div></div>
+  {effective_rate_card}
   <div class="card"><div class="val" style="color:#8b949e">{cache_hits:,}</div><div class="lbl">cache hits</div></div>
 </div>
 
