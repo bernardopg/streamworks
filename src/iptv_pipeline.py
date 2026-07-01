@@ -313,7 +313,9 @@ class ValidationCache:
             return None
         return bool(ok), detail
 
-    def set(self, url: str, ok: bool, detail: str, latency_ms: float | None = None) -> None:
+    def set(
+        self, url: str, ok: bool, detail: str, latency_ms: float | None = None
+    ) -> None:
         """Grava ou substitui resultado no cache com timestamp atual.
 
         `latency_ms` (P4-FEAT-019) é a latência observada do teste ativo, usada
@@ -1897,9 +1899,7 @@ def validate_stream_timed(
     `time.monotonic()` é usado por ser imune a ajustes do relógio de parede.
     """
     start = time.monotonic()
-    ok, detail = validate_stream(
-        url, timeout, user_agent, auth=auth, limiter=limiter
-    )
+    ok, detail = validate_stream(url, timeout, user_agent, auth=auth, limiter=limiter)
     latency_ms = round((time.monotonic() - start) * 1000.0, 2)
     return ok, detail, latency_ms
 
@@ -2509,10 +2509,10 @@ def render_validation_report_html(report: dict, report_dir: Path) -> Path:
         )
         ranking_rows_html += (
             f"<tr>"
-            f"<td>{esc(row.get('source',''))}</td>"
-            f"<td class='num'>{row.get('total',0)}</td>"
-            f"<td class='num' style='color:#34d399'>{row.get('valid',0)}</td>"
-            f"<td class='num' style='color:#fb7185'>{row.get('invalid',0)}</td>"
+            f"<td>{esc(row.get('source', ''))}</td>"
+            f"<td class='num'>{row.get('total', 0)}</td>"
+            f"<td class='num' style='color:#34d399'>{row.get('valid', 0)}</td>"
+            f"<td class='num' style='color:#fb7185'>{row.get('invalid', 0)}</td>"
             f"<td class='num' style='color:{bar_color}'><b>{rate:.1f}%</b>{bar}</td>"
             f"</tr>\n"
         )
@@ -2523,12 +2523,12 @@ def render_validation_report_html(report: dict, report_dir: Path) -> Path:
         count = item.get("count", 0)
         pct_f = round((count / max(1, invalid)) * 100, 1)
         bar = (
-            f'<div style="background:#fb7185;width:{min(100,pct_f):.0f}%;height:6px;'
+            f'<div style="background:#fb7185;width:{min(100, pct_f):.0f}%;height:6px;'
             f'border-radius:3px;min-width:2px"></div>'
         )
         failures_html += (
             f"<tr>"
-            f"<td><code>{esc(item.get('detail',''))}</code></td>"
+            f"<td><code>{esc(item.get('detail', ''))}</code></td>"
             f"<td class='num'>{count}</td>"
             f"<td class='num'>{pct_f}%{bar}</td>"
             f"</tr>\n"
@@ -2551,14 +2551,14 @@ def render_validation_report_html(report: dict, report_dir: Path) -> Path:
         qos_html = f"""
 <h2>QoS por stream</h2>
 <div class="cards">
-  <div class="card"><div class="val">{int(qos.get('scored', 0) or 0):,}</div><div class="lbl">streams pontuados</div></div>
-  <div class="card"><div class="val" style="color:#34d399">{int(tiers.get('excellent', 0) or 0):,}</div><div class="lbl">excellent</div></div>
-  <div class="card"><div class="val" style="color:#a78bfa">{int(tiers.get('good', 0) or 0):,}</div><div class="lbl">good</div></div>
-  <div class="card"><div class="val" style="color:#fbbf24">{int(tiers.get('marginal', 0) or 0):,}</div><div class="lbl">marginal</div></div>
-  <div class="card"><div class="val" style="color:#22d3ee">{latency_stats.get('p50', 'n/a')} ms</div><div class="lbl">latência p50</div></div>
-  <div class="card"><div class="val" style="color:#fb7185">{latency_stats.get('p90', 'n/a')} ms</div><div class="lbl">latência p90</div></div>
+  <div class="card"><div class="val">{int(qos.get("scored", 0) or 0):,}</div><div class="lbl">streams pontuados</div></div>
+  <div class="card"><div class="val" style="color:#34d399">{int(tiers.get("excellent", 0) or 0):,}</div><div class="lbl">excellent</div></div>
+  <div class="card"><div class="val" style="color:#a78bfa">{int(tiers.get("good", 0) or 0):,}</div><div class="lbl">good</div></div>
+  <div class="card"><div class="val" style="color:#fbbf24">{int(tiers.get("marginal", 0) or 0):,}</div><div class="lbl">marginal</div></div>
+  <div class="card"><div class="val" style="color:#22d3ee">{latency_stats.get("p50", "n/a")} ms</div><div class="lbl">latência p50</div></div>
+  <div class="card"><div class="val" style="color:#fb7185">{latency_stats.get("p90", "n/a")} ms</div><div class="lbl">latência p90</div></div>
 </div>
-<p class="sub">Playlist recomendada: <code>{esc(report.get('qos_playlist', ''))}</code> · recomendações={len(qos.get('recommendations', []) or [])}</p>
+<p class="sub">Playlist recomendada: <code>{esc(report.get("qos_playlist", ""))}</code> · recomendações={len(qos.get("recommendations", []) or [])}</p>
 """
 
     predictions = (
@@ -2574,13 +2574,13 @@ def render_validation_report_html(report: dict, report_dir: Path) -> Path:
         prediction_html = f"""
 <h2>Predição de falha</h2>
 <div class="cards">
-  <div class="card"><div class="val">{int(predictions.get('scored', 0) or 0):,}</div><div class="lbl">streams avaliados</div></div>
-  <div class="card"><div class="val" style="color:#fb7185">{int(risk_tiers.get('high', 0) or 0):,}</div><div class="lbl">alto risco</div></div>
-  <div class="card"><div class="val" style="color:#fbbf24">{int(risk_tiers.get('medium', 0) or 0):,}</div><div class="lbl">risco médio</div></div>
-  <div class="card"><div class="val" style="color:#34d399">{int(risk_tiers.get('low', 0) or 0):,}</div><div class="lbl">baixo risco</div></div>
-  <div class="card"><div class="val" style="color:#22d3ee">{len(predictions.get('at_risk', []) or []):,}</div><div class="lbl">em observação</div></div>
+  <div class="card"><div class="val">{int(predictions.get("scored", 0) or 0):,}</div><div class="lbl">streams avaliados</div></div>
+  <div class="card"><div class="val" style="color:#fb7185">{int(risk_tiers.get("high", 0) or 0):,}</div><div class="lbl">alto risco</div></div>
+  <div class="card"><div class="val" style="color:#fbbf24">{int(risk_tiers.get("medium", 0) or 0):,}</div><div class="lbl">risco médio</div></div>
+  <div class="card"><div class="val" style="color:#34d399">{int(risk_tiers.get("low", 0) or 0):,}</div><div class="lbl">baixo risco</div></div>
+  <div class="card"><div class="val" style="color:#22d3ee">{len(predictions.get("at_risk", []) or []):,}</div><div class="lbl">em observação</div></div>
 </div>
-<p class="sub">Playlist de observação: <code>{esc(report.get('at_risk_playlist', ''))}</code></p>
+<p class="sub">Playlist de observação: <code>{esc(report.get("at_risk_playlist", ""))}</code></p>
 """
 
     cache_note = f" ({cache_hits} do cache)" if cache_hits else ""
@@ -2616,7 +2616,7 @@ li:last-child{{border-bottom:none}}
 </head>
 <body>
 <h1>Relatório de Validação</h1>
-<p class="sub">{esc(today)} · {esc(report.get('input',''))} · timeout={report.get('timeout',0)}s · workers={report.get('workers',0)}</p>
+<p class="sub">{esc(today)} · {esc(report.get("input", ""))} · timeout={report.get("timeout", 0)}s · workers={report.get("workers", 0)}</p>
 
 <div class="cards">
   <div class="card"><div class="val">{total:,}</div><div class="lbl">verificados{esc(cache_note)}</div></div>
@@ -2760,7 +2760,7 @@ def compare_validations(date_a: str, date_b: str) -> dict:
     )
     feedback(
         f"compare: {date_a} vs {date_b} trend={trend} "
-        f"delta={delta_pct:+.1f}pp valid_a={a.get('valid',0)} valid_b={b.get('valid',0)}"
+        f"delta={delta_pct:+.1f}pp valid_a={a.get('valid', 0)} valid_b={b.get('valid', 0)}"
     )
     return result
 
@@ -2886,15 +2886,21 @@ def build_stats() -> dict:
     }
     qos_tiers = stats["qos"].get("tiers", {}) if isinstance(stats["qos"], dict) else {}
     qos_recommendations = (
-        stats["qos"].get("recommendations", []) if isinstance(stats["qos"], dict) else []
+        stats["qos"].get("recommendations", [])
+        if isinstance(stats["qos"], dict)
+        else []
     )
     live_guide = stats["live_guide"] if isinstance(stats["live_guide"], dict) else {}
     predictions = stats["predictions"] if isinstance(stats["predictions"], dict) else {}
     prediction_tiers = (
-        predictions.get("risk_tiers", {}) if isinstance(predictions.get("risk_tiers"), dict) else {}
+        predictions.get("risk_tiers", {})
+        if isinstance(predictions.get("risk_tiers"), dict)
+        else {}
     )
     prediction_at_risk = (
-        predictions.get("at_risk", []) if isinstance(predictions.get("at_risk"), list) else []
+        predictions.get("at_risk", [])
+        if isinstance(predictions.get("at_risk"), list)
+        else []
     )
     live_slots = live_guide.get("slots", []) if isinstance(live_guide, dict) else []
     live_programs_now = 0
@@ -3147,7 +3153,12 @@ def compress_old_data(min_age_days: int = 7, dry_run: bool = False) -> dict[str,
     import tarfile
 
     cutoff = time.time() - min_age_days * 86400
-    result: dict[str, Any] = {"compressed": [], "skipped": [], "errors": [], "saved_bytes": 0}
+    result: dict[str, Any] = {
+        "compressed": [],
+        "skipped": [],
+        "errors": [],
+        "saved_bytes": 0,
+    }
 
     targets: list[Path] = []
     for root in (REPORTS_DIR, ARCHIVE_DIR):
@@ -3164,7 +3175,9 @@ def compress_old_data(min_age_days: int = 7, dry_run: bool = False) -> dict[str,
             result["skipped"].append(str(target))
             continue
         try:
-            original_size = sum(f.stat().st_size for f in target.rglob("*") if f.is_file())
+            original_size = sum(
+                f.stat().st_size for f in target.rglob("*") if f.is_file()
+            )
             if not dry_run:
                 with tarfile.open(archive_path, "w:gz") as tar:
                     tar.add(target, arcname=target.name)
@@ -3241,11 +3254,17 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("discover", help="descobre novas fontes M3U a partir dos seeds")
     p.add_argument("--max-links", type=int, default=500)
     p.add_argument("--workers", type=int, default=_DISCOVER_WORKERS)
-    p.add_argument("--profile", metavar="FILE", default="", help="salva dump cProfile em FILE (.prof)")
+    p.add_argument(
+        "--profile",
+        metavar="FILE",
+        default="",
+        help="salva dump cProfile em FILE (.prof)",
+    )
 
     def _run_discover(args: argparse.Namespace) -> object:
         if args.profile:
             import cProfile
+
             pr = cProfile.Profile()
             pr.enable()
             result = discover_sources(args.max_links, args.workers)

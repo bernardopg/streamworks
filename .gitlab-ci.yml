@@ -87,15 +87,6 @@ tsc:
 pytest:
   <<: *python-base
   stage: test
-  services:
-    - name: postgres:16-alpine
-      alias: postgres
-      command: ["postgres", "-c", "fsync=off", "-c", "synchronous_commit=off"]
-  variables:
-    POSTGRES_HOST: postgres
-    POSTGRES_USER: test
-    POSTGRES_PASSWORD: test
-    POSTGRES_DB: streamworks_test
   script:
     - python -m pytest tests/ -q --tb=short --cov=src --cov-report=xml --cov-fail-under=0
   coverage: '/TOTAL.*?(\d+\.\d+)%/'

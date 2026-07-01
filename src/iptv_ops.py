@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+
 try:
     from rich_argparse import RichHelpFormatter as _HelpFormatter
 except ImportError:
@@ -104,6 +105,7 @@ def print_json(value: object) -> None:
     raw = json.dumps(value, ensure_ascii=False, indent=2)
     try:
         from rich import print_json as _rich_print_json
+
         _rich_print_json(raw)
     except ImportError:
         print(raw)
@@ -412,7 +414,8 @@ def setup_kodi_addon(
               <setting id="useProviderChannelNumbers" value="false" />
               <setting id="sepinateGroups" value="true" />
             </settings>
-            """).strip() + "\n",
+            """).strip()
+        + "\n",
         encoding="utf-8",
     )
 
@@ -459,7 +462,8 @@ def setup_kodi_addon(
                 </source>
               </video>
             </sources>
-            """).strip() + "\n",
+            """).strip()
+        + "\n",
         encoding="utf-8",
     )
 
@@ -1137,7 +1141,11 @@ def run_full_validation(
             run_stage(
                 "validate",
                 lambda: validate_playlist(
-                    input_file, timeout, workers, limit, progress_every,
+                    input_file,
+                    timeout,
+                    workers,
+                    limit,
+                    progress_every,
                     use_cache=use_cache,
                 ),
             )
@@ -1298,7 +1306,11 @@ def _cloud_sync_candidate_files() -> list[Path]:
 
 def create_cloud_sync_bundle(target_dir: Path | str | None = None) -> dict[str, Any]:
     """Cria bundle ZIP portátil para sincronizar config + saídas atuais."""
-    target = Path(target_dir).expanduser() if target_dir is not None else ROOT / "data" / "sync"
+    target = (
+        Path(target_dir).expanduser()
+        if target_dir is not None
+        else ROOT / "data" / "sync"
+    )
     target.mkdir(parents=True, exist_ok=True)
     timestamp = time.strftime("%Y%m%d-%H%M%S")
     bundle = target / f"iptv-cloud-sync-{timestamp}.zip"
@@ -1310,14 +1322,20 @@ def create_cloud_sync_bundle(target_dir: Path | str | None = None) -> dict[str, 
             rel = path.resolve().relative_to(ROOT.resolve()).as_posix()
             data = path.read_bytes()
             zf.writestr(rel, data)
-            manifest_files[rel] = {"bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+            manifest_files[rel] = {
+                "bytes": len(data),
+                "sha256": hashlib.sha256(data).hexdigest(),
+            }
         manifest = {
             "schema": "iptv-cloud-sync/v1",
             "created_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
             "workspace": str(ROOT),
             "files": manifest_files,
         }
-        zf.writestr("sync-manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
+        zf.writestr(
+            "sync-manifest.json",
+            json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
+        )
 
     return {"bundle": str(bundle), "files": len(files), "bytes": bundle.stat().st_size}
 
@@ -1334,7 +1352,9 @@ def _validate_cloud_sync_member(name: str) -> Path:
     return rel
 
 
-def import_cloud_sync_bundle(bundle_path: Path | str, *, dry_run: bool = False) -> dict[str, Any]:
+def import_cloud_sync_bundle(
+    bundle_path: Path | str, *, dry_run: bool = False
+) -> dict[str, Any]:
     """Importa bundle de sync com proteção contra Zip Slip e escopo restrito."""
     bundle = Path(bundle_path).expanduser()
     imported: list[str] = []
@@ -1352,7 +1372,9 @@ def import_cloud_sync_bundle(bundle_path: Path | str, *, dry_run: bool = False) 
     return {"bundle": str(bundle), "imported": imported, "dry_run": dry_run}
 
 
-def push_cloud_sync_bundle(remote: str, bundle_path: Path | str, *, dry_run: bool = False) -> dict[str, Any]:
+def push_cloud_sync_bundle(
+    remote: str, bundle_path: Path | str, *, dry_run: bool = False
+) -> dict[str, Any]:
     """Envia bundle para remoto rclone/S3 compatível."""
     bundle = Path(bundle_path).expanduser()
     cmd = ["rclone", "copy", str(bundle), remote]
@@ -1360,16 +1382,28 @@ def push_cloud_sync_bundle(remote: str, bundle_path: Path | str, *, dry_run: boo
         cmd.append("--dry-run")
     proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
     if proc.returncode != 0:
-        raise RuntimeError(proc.stderr.strip() or proc.stdout.strip() or "rclone copy falhou")
-    return {"remote": remote, "bundle": str(bundle), "dry_run": dry_run, "stdout": proc.stdout.strip()}
+        raise RuntimeError(
+            proc.stderr.strip() or proc.stdout.strip() or "rclone copy falhou"
+        )
+    return {
+        "remote": remote,
+        "bundle": str(bundle),
+        "dry_run": dry_run,
+        "stdout": proc.stdout.strip(),
+    }
 
 
 def _cmd_cloud_sync_push(args: argparse.Namespace) -> dict[str, Any]:
-    bundle = Path(args.bundle).expanduser() if args.bundle else Path(create_cloud_sync_bundle()["bundle"])
+    bundle = (
+        Path(args.bundle).expanduser()
+        if args.bundle
+        else Path(create_cloud_sync_bundle()["bundle"])
+    )
     return push_cloud_sync_bundle(args.remote, bundle, dry_run=args.dry_run)
 
 
 _HAS_RICH_ARGPARSE = _HelpFormatter is not argparse.HelpFormatter
+
 
 def build_parser() -> argparse.ArgumentParser:
     desc = (
@@ -1618,20 +1652,36 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("archive", help="arquiva a saída atual")
     p.set_defaults(func=lambda args: archive_outputs())
 
-    p = sub.add_parser("cloud-sync-export", help="gera bundle ZIP de sync config + playlists atuais")
-    p.add_argument("--output-dir", default="", help="diretório de saída (padrão: data/sync)")
+    p = sub.add_parser(
+        "cloud-sync-export", help="gera bundle ZIP de sync config + playlists atuais"
+    )
+    p.add_argument(
+        "--output-dir", default="", help="diretório de saída (padrão: data/sync)"
+    )
     p.set_defaults(
-        func=lambda args: create_cloud_sync_bundle(Path(args.output_dir).expanduser() if args.output_dir else None)
+        func=lambda args: create_cloud_sync_bundle(
+            Path(args.output_dir).expanduser() if args.output_dir else None
+        )
     )
 
-    p = sub.add_parser("cloud-sync-import", help="importa bundle ZIP de sync com escopo seguro")
+    p = sub.add_parser(
+        "cloud-sync-import", help="importa bundle ZIP de sync com escopo seguro"
+    )
     p.add_argument("bundle")
     p.add_argument("--dry-run", action="store_true")
-    p.set_defaults(func=lambda args: import_cloud_sync_bundle(Path(args.bundle).expanduser(), dry_run=args.dry_run))
+    p.set_defaults(
+        func=lambda args: import_cloud_sync_bundle(
+            Path(args.bundle).expanduser(), dry_run=args.dry_run
+        )
+    )
 
-    p = sub.add_parser("cloud-sync-push", help="envia bundle de sync para remoto rclone")
+    p = sub.add_parser(
+        "cloud-sync-push", help="envia bundle de sync para remoto rclone"
+    )
     p.add_argument("remote", help="destino rclone, ex: remote:iptv")
-    p.add_argument("--bundle", default="", help="bundle existente; se omitido, gera um novo")
+    p.add_argument(
+        "--bundle", default="", help="bundle existente; se omitido, gera um novo"
+    )
     p.add_argument("--dry-run", action="store_true")
     p.set_defaults(func=_cmd_cloud_sync_push)
 
@@ -1665,7 +1715,9 @@ def build_parser() -> argparse.ArgumentParser:
         "--input", default=str(ROOT / "playlists" / "current" / "normalized.m3u")
     )
     p.add_argument("--progress-every", type=int, default=50)
-    p.add_argument("--limit", type=int, default=0, help="validar só N streams (0 = todos)")
+    p.add_argument(
+        "--limit", type=int, default=0, help="validar só N streams (0 = todos)"
+    )
     p.add_argument(
         "--no-cache", action="store_true", help="ignora e descarta o cache de validacao"
     )
@@ -1766,21 +1818,21 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--left", default="")
     p.add_argument("--right", default="")
-    p.add_argument("--open", action="store_true", help="abre o comparador no browser após gerar")
-    p.set_defaults(
-        func=lambda args: _cmd_dashboard_compare(args)
+    p.add_argument(
+        "--open", action="store_true", help="abre o comparador no browser após gerar"
     )
+    p.set_defaults(func=lambda args: _cmd_dashboard_compare(args))
 
     p = sub.add_parser("discover", help="descobre novas fontes M3U a partir dos seeds")
     p.add_argument("--max-links", type=int, default=500)
     p.add_argument("--workers", type=int, default=8)
-    p.set_defaults(
-        func=lambda args: discover_sources(args.max_links, args.workers)
-    )
+    p.set_defaults(func=lambda args: discover_sources(args.max_links, args.workers))
 
     p = sub.add_parser("search", help="busca entradas nas playlists atuais")
     p.add_argument("query")
-    p.add_argument("--input", default="", help="playlist de entrada (padrão: normalized.m3u)")
+    p.add_argument(
+        "--input", default="", help="playlist de entrada (padrão: normalized.m3u)"
+    )
     p.add_argument("--limit", type=int, default=50)
     p.set_defaults(
         func=lambda args: search_entries(

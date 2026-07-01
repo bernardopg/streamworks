@@ -264,9 +264,9 @@ def _channel_base_name(clean_title: str) -> str:
     caiam no mesmo grupo "ESPN 2".
     """
     t = clean_title
-    t = _SUPERSCRIPT_RE.sub("", t)           # COMBATE HD² -> COMBATE HD
-    t = _VARIANT_TAG_RE.sub("", t)           # remove [ALTER], (TCL TV)…
-    t = _QUALITY_TOKEN_RE.sub(" ", t)        # remove tokens de qualidade
+    t = _SUPERSCRIPT_RE.sub("", t)  # COMBATE HD² -> COMBATE HD
+    t = _VARIANT_TAG_RE.sub("", t)  # remove [ALTER], (TCL TV)…
+    t = _QUALITY_TOKEN_RE.sub(" ", t)  # remove tokens de qualidade
     t = _EDGE_NOISE_RE.sub("", t)
     t = re.sub(r"\s{2,}", " ", t).strip()
     t = _strip_accents(t).upper()
@@ -534,10 +534,9 @@ class ChannelStore:
                     if max_entries and len(by_category[cat]) >= max_entries:
                         break
                     # Raw: mantém todas as variantes que casam o profile (id-dedup).
-                    if (
-                        ch["id"] not in seen_raw_ids_per_cat[cat]
-                        and _profile_matches_channel(ch, profile)
-                    ):
+                    if ch["id"] not in seen_raw_ids_per_cat[
+                        cat
+                    ] and _profile_matches_channel(ch, profile):
                         by_category_raw[cat].append(ch)
                         seen_raw_ids_per_cat[cat].add(ch["id"])
                     if ch["id"] in seen_ids_per_cat[cat]:
@@ -623,8 +622,12 @@ class ChannelStore:
                         dest_raw.append(ch)
                         dest_seen.add(ch["id"])
                 for cat in (
-                    "esportes", "noticias", "filmes-series",
-                    "infantil", "musica", "religiosos",
+                    "esportes",
+                    "noticias",
+                    "filmes-series",
+                    "infantil",
+                    "musica",
+                    "religiosos",
                 ):
                     for ch in by_category_raw.get(cat, []):
                         if (
@@ -1684,7 +1687,7 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                 return
 
             if parsed.path.startswith("/api/config/"):
-                name = parsed.path[len("/api/config/"):].strip("/")
+                name = parsed.path[len("/api/config/") :].strip("/")
                 json_response(self, _config_payload(name))
                 return
 
@@ -1726,8 +1729,11 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                     url = str(payload.get("url", "")).strip()
                     title = (
                         str(payload.get("title", "Canal"))
-                        .replace("\n", " ").replace("\r", " ").replace("\0", "")
-                        .strip() or "Canal"
+                        .replace("\n", " ")
+                        .replace("\r", " ")
+                        .replace("\0", "")
+                        .strip()
+                        or "Canal"
                     )
                     if not url:
                         json_response(
@@ -1843,11 +1849,21 @@ def _config_payload(name: str) -> dict:
         return {"ok": False, "error": "config desconhecida"}
     path, fmt = entry
     if not path.exists():
-        return {"ok": True, "name": name, "format": fmt, "content": "" if fmt == "text" else {}}
+        return {
+            "ok": True,
+            "name": name,
+            "format": fmt,
+            "content": "" if fmt == "text" else {},
+        }
     raw = path.read_text(encoding="utf-8")
     if fmt == "json":
         try:
-            return {"ok": True, "name": name, "format": "json", "content": json.loads(raw)}
+            return {
+                "ok": True,
+                "name": name,
+                "format": "json",
+                "content": json.loads(raw),
+            }
         except json.JSONDecodeError as exc:
             return {"ok": False, "error": f"json invalido no arquivo: {exc}"}
     return {"ok": True, "name": name, "format": "text", "content": raw}

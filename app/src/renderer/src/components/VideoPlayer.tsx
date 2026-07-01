@@ -1051,3 +1051,6 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
     </div>
   )
 }
+
+// Exportado só para os testes unitários das funções puras de detecção/mensagem.
+export { detectKind, detectKindFromContentType, kindLabel, probeFailureMessage }

@@ -213,11 +213,7 @@ def build_qos_report(
             denom = W_AVAILABILITY + W_HOST
             score = (avail * W_AVAILABILITY + host_rel * W_HOST) / denom
         else:
-            score = (
-                avail * W_AVAILABILITY
-                + lat_score * W_LATENCY
-                + host_rel * W_HOST
-            )
+            score = avail * W_AVAILABILITY + lat_score * W_LATENCY + host_rel * W_HOST
         score = round(score, 2)
 
         streams.append(
@@ -332,16 +328,16 @@ def load_qos_report(today: str, reports_dir: Path | None = None) -> dict[str, An
         return {}
 
 
-def write_qos_report(report: dict[str, Any], today: str, reports_dir: Path | None = None) -> Path:
+def write_qos_report(
+    report: dict[str, Any], today: str, reports_dir: Path | None = None
+) -> Path:
     """Serializa o relatório de QoS em `data/reports/<today>/qos.json`."""
     if reports_dir is None:
         reports_dir, _ = _pipeline_globals()
     out_dir = reports_dir / today
     out_dir.mkdir(parents=True, exist_ok=True)
     path = out_dir / "qos.json"
-    path.write_text(
-        json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
+    path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     return path
 
 

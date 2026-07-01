@@ -5,6 +5,7 @@ This module keeps live-guide logic deterministic, stdlib-only and independent
 from GUI/CLI layers. It consumes validation results and emits JSON/playlist
 artifacts usable by dashboard/Kodi/Streamworks surfaces.
 """
+
 from __future__ import annotations
 
 import json
@@ -20,11 +21,20 @@ SPORTS_RE = re.compile(
     r"\b(futebol|football|soccer|esportes?|sports?|nba|nfl|ufc|formula\s*1|f1|tennis|tenis)\b",
     re.IGNORECASE,
 )
-NEWS_RE = re.compile(r"\b(news|noticias|notícias|jornal|cnn|band\s*news|globo\s*news)\b", re.IGNORECASE)
+NEWS_RE = re.compile(
+    r"\b(news|noticias|notícias|jornal|cnn|band\s*news|globo\s*news)\b", re.IGNORECASE
+)
 LINEAR_TV_RE = re.compile(r"\b(tv|canal|channel|hd|fhd|uhd|4k)\b", re.IGNORECASE)
-VOD_RE = re.compile(r"\b(vod|filme|movie|series?|temporada|episodio|episódio|s\d{1,2}e\d{1,2})\b", re.IGNORECASE)
-LIVE_URL_RE = re.compile(r"(?:/live/|/hls/|\.m3u8(?:\?|$)|/playlist\.m3u8(?:\?|$))", re.IGNORECASE)
-QUALITY_RE = re.compile(r"\b(fhd|uhd|hd|sd|4k|h265|h\.265|hevc|backup|\d+p)\b", re.IGNORECASE)
+VOD_RE = re.compile(
+    r"\b(vod|filme|movie|series?|temporada|episodio|episódio|s\d{1,2}e\d{1,2})\b",
+    re.IGNORECASE,
+)
+LIVE_URL_RE = re.compile(
+    r"(?:/live/|/hls/|\.m3u8(?:\?|$)|/playlist\.m3u8(?:\?|$))", re.IGNORECASE
+)
+QUALITY_RE = re.compile(
+    r"\b(fhd|uhd|hd|sd|4k|h265|h\.265|hevc|backup|\d+p)\b", re.IGNORECASE
+)
 
 
 def _pipeline_globals() -> tuple[Path, Path]:
@@ -64,7 +74,12 @@ def _is_live_entry(entry: Any) -> bool:
     url = str(getattr(entry, "url", ""))
     if VOD_RE.search(text) and not LIVE_WORDS_RE.search(text):
         return False
-    return bool(LIVE_WORDS_RE.search(text) or SPORTS_RE.search(text) or NEWS_RE.search(text) or LIVE_URL_RE.search(url))
+    return bool(
+        LIVE_WORDS_RE.search(text)
+        or SPORTS_RE.search(text)
+        or NEWS_RE.search(text)
+        or LIVE_URL_RE.search(url)
+    )
 
 
 def _channel_key(entry: Any) -> str:
@@ -124,7 +139,12 @@ def build_live_guide_report(
 
     programs_base: list[dict[str, Any]] = []
     for key, entries in by_channel.items():
-        entries.sort(key=lambda e: (str(getattr(e, "title", "")).lower(), str(getattr(e, "url", ""))))
+        entries.sort(
+            key=lambda e: (
+                str(getattr(e, "title", "")).lower(),
+                str(getattr(e, "url", "")),
+            )
+        )
         best = entries[0]
         attrs = getattr(best, "attrs", {}) or {}
         text = _entry_text(best)
@@ -134,7 +154,9 @@ def build_live_guide_report(
                 "title": str(getattr(best, "title", "")),
                 "url": str(getattr(best, "url", "")),
                 "source": str(getattr(best, "source", "")),
-                "group": str(attrs.get("group-title") or getattr(best, "source_group", "")),
+                "group": str(
+                    attrs.get("group-title") or getattr(best, "source_group", "")
+                ),
                 "category": _category(text),
                 "tvg_id": str(attrs.get("tvg-id") or ""),
                 "alternatives": [str(getattr(e, "url", "")) for e in entries[1:]],
@@ -151,7 +173,9 @@ def build_live_guide_report(
             {
                 "starts_at": slot_start.isoformat(),
                 "ends_at": slot_end.isoformat(),
-                "label": "Ao vivo agora" if idx == 0 else f"Ao vivo +{idx * slot_minutes}min",
+                "label": "Ao vivo agora"
+                if idx == 0
+                else f"Ao vivo +{idx * slot_minutes}min",
                 "programs": programs_base,
             }
         )
@@ -191,7 +215,9 @@ def write_live_guide_report(
     return path
 
 
-def load_live_guide_report(today: str, reports_dir: Path | None = None) -> dict[str, Any]:
+def load_live_guide_report(
+    today: str, reports_dir: Path | None = None
+) -> dict[str, Any]:
     if reports_dir is None:
         reports_dir, _current_dir = _pipeline_globals()
     path = reports_dir / today / "live_guide.json"
@@ -211,7 +237,11 @@ def write_live_playlist(
     if output_path is None:
         _reports_dir, current_dir = _pipeline_globals()
         output_path = current_dir / "live.m3u"
-    live_urls = {str(item.get("url", "")) for item in report.get("streams", []) if item.get("url")}
+    live_urls = {
+        str(item.get("url", ""))
+        for item in report.get("streams", [])
+        if item.get("url")
+    }
     output_path.parent.mkdir(parents=True, exist_ok=True)
     with output_path.open("w", encoding="utf-8") as fh:
         fh.write("#EXTM3U\n")
@@ -221,7 +251,14 @@ def write_live_playlist(
             if not ok or str(getattr(entry, "url", "")) not in live_urls:
                 continue
             raw = str(getattr(entry, "raw_extinf", "")).strip()
-            fh.write((raw if raw.startswith("#EXTINF") else f"#EXTINF:-1,{getattr(entry, 'title', '')}") + "\n")
+            fh.write(
+                (
+                    raw
+                    if raw.startswith("#EXTINF")
+                    else f"#EXTINF:-1,{getattr(entry, 'title', '')}"
+                )
+                + "\n"
+            )
             fh.write("#EXTGRP:Live sports/news guide\n")
             fh.write(str(getattr(entry, "url", "")) + "\n")
     return output_path

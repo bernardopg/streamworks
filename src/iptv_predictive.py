@@ -94,7 +94,11 @@ def _risk_tier(score: float) -> str:
 
 
 def _signals(
-    *, availability: float, latency_ms: float | None, host_reliability: float, source_success: float
+    *,
+    availability: float,
+    latency_ms: float | None,
+    host_reliability: float,
+    source_success: float,
 ) -> list[str]:
     signals: list[str] = []
     if availability < 50.0:
@@ -235,7 +239,9 @@ def write_prediction_report(
     return path
 
 
-def load_prediction_report(today: str, reports_dir: Path | None = None) -> dict[str, Any]:
+def load_prediction_report(
+    today: str, reports_dir: Path | None = None
+) -> dict[str, Any]:
     if reports_dir is None:
         reports_dir, _ = _pipeline_globals()
     path = reports_dir / today / "predictions.json"
@@ -264,7 +270,10 @@ def write_at_risk_playlist(
         if not url or score < min_risk:
             continue
         ordered_urls.append(url)
-        risk_by_url[url] = (str(pred.get("risk_tier") or "unknown"), pred.get("risk_score", ""))
+        risk_by_url[url] = (
+            str(pred.get("risk_tier") or "unknown"),
+            pred.get("risk_score", ""),
+        )
 
     valid_entries: dict[str, Any] = {}
     for entry, ok, _detail in results:

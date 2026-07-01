@@ -90,6 +90,8 @@ def _apply_palette(palette: str) -> None:
     """Update global COLORS dict in-place from named palette."""
     source = _LIGHT_COLORS if palette == "light" else _DARK_COLORS
     COLORS.update(source)
+
+
 FONT_UI = ("Inter", 10)
 FONT_UI_BOLD = ("Inter", 10, "bold")
 FONT_HEAD = ("Chivo", 18, "bold")
@@ -1383,9 +1385,9 @@ class IptvGUI(_WorkerMixin):
                     # omitido. Forma unária evita o stub typeshed 3.13+, que só
                     # aceita Literal[""] para y (não int) — bug conhecido do
                     # stub, não da API real do Tk.
-                    self._brand_image = tk.PhotoImage(
-                        file=str(APP_ICON_PNG)
-                    ).subsample(4)
+                    self._brand_image = tk.PhotoImage(file=str(APP_ICON_PNG)).subsample(
+                        4
+                    )
                 return tk.Label(
                     parent,
                     image=self._brand_image,
@@ -2785,7 +2787,9 @@ class IptvGUI(_WorkerMixin):
 
         theme = self._settings_vars.get("theme")
         if theme:
-            settings["theme"] = theme.get() if theme.get() in ("dark", "light") else "dark"
+            settings["theme"] = (
+                theme.get() if theme.get() in ("dark", "light") else "dark"
+            )
         return settings
 
     def _save_runtime_settings(self) -> None:
@@ -2794,7 +2798,9 @@ class IptvGUI(_WorkerMixin):
             new_settings = self._collect_runtime_settings()
         except ValueError as exc:
             messagebox.showerror(
-                "Configurações inválidas", str(exc), parent=self._settings_window or self.root
+                "Configurações inválidas",
+                str(exc),
+                parent=self._settings_window or self.root,
             )
             return
         old_theme = self.settings.get("theme", "dark")
@@ -2927,13 +2933,18 @@ class IptvGUI(_WorkerMixin):
         hdr = tk.Frame(tab, bg=COLORS["panel"])
         hdr.grid(row=0, column=0, columnspan=2, sticky="ew", padx=16, pady=(14, 8))
         tk.Label(
-            hdr, text="Editor de perfis", bg=COLORS["panel"], fg=COLORS["ink"],
+            hdr,
+            text="Editor de perfis",
+            bg=COLORS["panel"],
+            fg=COLORS["ink"],
             font=("Chivo", 14, "bold"),
         ).pack(side="left")
         tk.Label(
             hdr,
             text=f"  {PROFILES_PATH}",
-            bg=COLORS["panel"], fg=COLORS["muted"], font=FONT_MICRO,
+            bg=COLORS["panel"],
+            fg=COLORS["muted"],
+            font=FONT_MICRO,
         ).pack(side="left", padx=(8, 0))
 
         # ---- left panel: profile list
@@ -2944,8 +2955,11 @@ class IptvGUI(_WorkerMixin):
         list_hdr = tk.Frame(lp, bg=COLORS["panel_alt"])
         list_hdr.pack(fill="x", padx=8, pady=(10, 4))
         tk.Label(
-            list_hdr, text="Perfis", bg=COLORS["panel_alt"],
-            fg=COLORS["ink_dim"], font=FONT_MICRO,
+            list_hdr,
+            text="Perfis",
+            bg=COLORS["panel_alt"],
+            fg=COLORS["ink_dim"],
+            font=FONT_MICRO,
         ).pack(side="left")
 
         lb_frame = tk.Frame(lp, bg=COLORS["panel_alt"])
@@ -2975,9 +2989,18 @@ class IptvGUI(_WorkerMixin):
             bg = COLORS["accent"] if accent else COLORS["chip"]
             abg = COLORS["accent_soft"] if accent else COLORS["panel_high"]
             return tk.Button(
-                parent, text=text, command=cmd,
-                bg=bg, fg=fg, activebackground=abg, activeforeground=fg,
-                relief="flat", borderwidth=0, font=FONT_MICRO, padx=8, pady=4,
+                parent,
+                text=text,
+                command=cmd,
+                bg=bg,
+                fg=fg,
+                activebackground=abg,
+                activeforeground=fg,
+                relief="flat",
+                borderwidth=0,
+                font=FONT_MICRO,
+                padx=8,
+                pady=4,
             )
 
         state = self._pe  # shared mutable dict for this editor's lifetime
@@ -2992,33 +3015,51 @@ class IptvGUI(_WorkerMixin):
 
         def _label(row, text):
             tk.Label(
-                rp, text=text, bg=COLORS["panel"], fg=COLORS["muted"],
-                font=FONT_MICRO, anchor="e",
+                rp,
+                text=text,
+                bg=COLORS["panel"],
+                fg=COLORS["muted"],
+                font=FONT_MICRO,
+                anchor="e",
             ).grid(row=row, column=0, sticky="e", padx=(0, 8), pady=3)
 
         _label(0, "slug")
         slug_var = tk.StringVar()
         tk.Entry(
-            rp, textvariable=slug_var,
-            bg=COLORS["panel_alt"], fg=COLORS["ink"],
-            insertbackground=COLORS["ink"], relief="flat",
-            font=FONT_MONO, bd=4,
+            rp,
+            textvariable=slug_var,
+            bg=COLORS["panel_alt"],
+            fg=COLORS["ink"],
+            insertbackground=COLORS["ink"],
+            relief="flat",
+            font=FONT_MONO,
+            bd=4,
         ).grid(row=0, column=1, sticky="ew", pady=3)
 
         _label(1, "title")
         title_var = tk.StringVar()
         tk.Entry(
-            rp, textvariable=title_var,
-            bg=COLORS["panel_alt"], fg=COLORS["ink"],
-            insertbackground=COLORS["ink"], relief="flat",
-            font=FONT_UI, bd=4,
+            rp,
+            textvariable=title_var,
+            bg=COLORS["panel_alt"],
+            fg=COLORS["ink"],
+            insertbackground=COLORS["ink"],
+            relief="flat",
+            font=FONT_UI,
+            bd=4,
         ).grid(row=1, column=1, sticky="ew", pady=3)
 
         _label(2, "description")
         desc_text = tk.Text(
-            rp, height=2, bg=COLORS["panel_alt"], fg=COLORS["ink"],
-            insertbackground=COLORS["ink"], relief="flat",
-            font=FONT_MICRO, bd=4, wrap="word",
+            rp,
+            height=2,
+            bg=COLORS["panel_alt"],
+            fg=COLORS["ink"],
+            insertbackground=COLORS["ink"],
+            relief="flat",
+            font=FONT_MICRO,
+            bd=4,
+            wrap="word",
         )
         desc_text.grid(row=2, column=1, sticky="ew", pady=3)
 
@@ -3029,18 +3070,30 @@ class IptvGUI(_WorkerMixin):
         src_sb = tk.Scrollbar(src_frame)
         src_sb.grid(row=0, column=1, sticky="ns")
         src_lb = tk.Listbox(
-            src_frame, yscrollcommand=src_sb.set, height=5,
-            bg=COLORS["panel_alt"], fg=COLORS["ink"],
-            selectbackground=COLORS["accent_subtle"], selectforeground=COLORS["accent"],
-            activestyle="none", borderwidth=0, highlightthickness=0,
-            font=FONT_MONO, exportselection=False,
+            src_frame,
+            yscrollcommand=src_sb.set,
+            height=5,
+            bg=COLORS["panel_alt"],
+            fg=COLORS["ink"],
+            selectbackground=COLORS["accent_subtle"],
+            selectforeground=COLORS["accent"],
+            activestyle="none",
+            borderwidth=0,
+            highlightthickness=0,
+            font=FONT_MONO,
+            exportselection=False,
         )
         src_lb.grid(row=0, column=0, sticky="ew")
         src_sb.configure(command=src_lb.yview)
 
         src_entry = tk.Entry(
-            src_frame, bg=COLORS["panel_alt"], fg=COLORS["ink"],
-            insertbackground=COLORS["ink"], relief="flat", font=FONT_MONO, bd=4,
+            src_frame,
+            bg=COLORS["panel_alt"],
+            fg=COLORS["ink"],
+            insertbackground=COLORS["ink"],
+            relief="flat",
+            font=FONT_MONO,
+            bd=4,
         )
         src_entry.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(2, 0))
         src_btns = tk.Frame(src_frame, bg=COLORS["panel"])
@@ -3063,49 +3116,78 @@ class IptvGUI(_WorkerMixin):
         _label(4, "include")
         include_var = tk.StringVar()
         tk.Entry(
-            rp, textvariable=include_var,
-            bg=COLORS["panel_alt"], fg=COLORS["ink"],
-            insertbackground=COLORS["ink"], relief="flat",
-            font=FONT_MONO, bd=4,
+            rp,
+            textvariable=include_var,
+            bg=COLORS["panel_alt"],
+            fg=COLORS["ink"],
+            insertbackground=COLORS["ink"],
+            relief="flat",
+            font=FONT_MONO,
+            bd=4,
         ).grid(row=4, column=1, sticky="ew", pady=3)
         tk.Label(
-            rp, text="(termos separados por vírgula)",
-            bg=COLORS["panel"], fg=COLORS["muted"], font=FONT_MICRO,
+            rp,
+            text="(termos separados por vírgula)",
+            bg=COLORS["panel"],
+            fg=COLORS["muted"],
+            font=FONT_MICRO,
         ).grid(row=5, column=1, sticky="w")
 
         _label(6, "exclude")
         exclude_var = tk.StringVar()
         tk.Entry(
-            rp, textvariable=exclude_var,
-            bg=COLORS["panel_alt"], fg=COLORS["ink"],
-            insertbackground=COLORS["ink"], relief="flat",
-            font=FONT_MONO, bd=4,
+            rp,
+            textvariable=exclude_var,
+            bg=COLORS["panel_alt"],
+            fg=COLORS["ink"],
+            insertbackground=COLORS["ink"],
+            relief="flat",
+            font=FONT_MONO,
+            bd=4,
         ).grid(row=6, column=1, sticky="ew", pady=3)
         tk.Label(
-            rp, text="(termos separados por vírgula)",
-            bg=COLORS["panel"], fg=COLORS["muted"], font=FONT_MICRO,
+            rp,
+            text="(termos separados por vírgula)",
+            bg=COLORS["panel"],
+            fg=COLORS["muted"],
+            font=FONT_MICRO,
         ).grid(row=7, column=1, sticky="w")
 
         _label(8, "prefer_validated")
         pv_var = tk.BooleanVar(value=True)
         tk.Checkbutton(
-            rp, variable=pv_var, text="Preferir streams validados",
-            bg=COLORS["panel"], fg=COLORS["ink"], selectcolor=COLORS["panel_alt"],
-            activebackground=COLORS["panel"], activeforeground=COLORS["ink"],
+            rp,
+            variable=pv_var,
+            text="Preferir streams validados",
+            bg=COLORS["panel"],
+            fg=COLORS["ink"],
+            selectcolor=COLORS["panel_alt"],
+            activebackground=COLORS["panel"],
+            activeforeground=COLORS["ink"],
             font=FONT_MICRO,
         ).grid(row=8, column=1, sticky="w", pady=3)
 
         _label(9, "max_entries")
         max_var = tk.IntVar(value=0)
         tk.Spinbox(
-            rp, from_=0, to=99999, textvariable=max_var, width=8,
-            bg=COLORS["panel_alt"], fg=COLORS["ink"],
-            insertbackground=COLORS["ink"], relief="flat",
-            font=FONT_MONO, buttonbackground=COLORS["panel_high"],
+            rp,
+            from_=0,
+            to=99999,
+            textvariable=max_var,
+            width=8,
+            bg=COLORS["panel_alt"],
+            fg=COLORS["ink"],
+            insertbackground=COLORS["ink"],
+            relief="flat",
+            font=FONT_MONO,
+            buttonbackground=COLORS["panel_high"],
         ).grid(row=9, column=1, sticky="w", pady=3)
         tk.Label(
-            rp, text="(0 = sem limite)",
-            bg=COLORS["panel"], fg=COLORS["muted"], font=FONT_MICRO,
+            rp,
+            text="(0 = sem limite)",
+            bg=COLORS["panel"],
+            fg=COLORS["muted"],
+            font=FONT_MICRO,
         ).grid(row=10, column=1, sticky="w")
 
         # form action row
@@ -3154,7 +3236,9 @@ class IptvGUI(_WorkerMixin):
             if not sel:
                 return
             idx = sel[0]
-            if state["selected_idx"] >= 0 and state["selected_idx"] < len(state["profiles"]):
+            if state["selected_idx"] >= 0 and state["selected_idx"] < len(
+                state["profiles"]
+            ):
                 state["profiles"][state["selected_idx"]] = _collect_form()
             state["selected_idx"] = idx
             _load_form(state["profiles"][idx])
@@ -3162,11 +3246,20 @@ class IptvGUI(_WorkerMixin):
         lb.bind("<<ListboxSelect>>", _on_lb_select)
 
         def _new_profile():
-            if state["selected_idx"] >= 0 and state["selected_idx"] < len(state["profiles"]):
+            if state["selected_idx"] >= 0 and state["selected_idx"] < len(
+                state["profiles"]
+            ):
                 state["profiles"][state["selected_idx"]] = _collect_form()
-            p = {"slug": "novo-perfil", "title": "Novo perfil", "description": "",
-                 "sources": [], "include": [], "exclude": [],
-                 "prefer_validated": True, "max_entries": 0}
+            p = {
+                "slug": "novo-perfil",
+                "title": "Novo perfil",
+                "description": "",
+                "sources": [],
+                "include": [],
+                "exclude": [],
+                "prefer_validated": True,
+                "max_entries": 0,
+            }
             state["profiles"].append(p)
             _refresh_listbox()
             lb.selection_clear(0, "end")
@@ -3195,7 +3288,9 @@ class IptvGUI(_WorkerMixin):
             idx = state["selected_idx"]
             if idx < 0 or idx >= len(state["profiles"]):
                 return
-            name = state["profiles"][idx].get("title", state["profiles"][idx].get("slug", "?"))
+            name = state["profiles"][idx].get(
+                "title", state["profiles"][idx].get("slug", "?")
+            )
             if not messagebox.askyesno("Confirmar", f"Remover perfil '{name}'?"):
                 return
             state["profiles"].pop(idx)
@@ -3214,7 +3309,8 @@ class IptvGUI(_WorkerMixin):
             if idx < len(state["profiles"]):
                 state["profiles"][idx] = _collect_form()
             state["profiles"][idx], state["profiles"][idx - 1] = (
-                state["profiles"][idx - 1], state["profiles"][idx]
+                state["profiles"][idx - 1],
+                state["profiles"][idx],
             )
             state["selected_idx"] = idx - 1
             _refresh_listbox()
@@ -3229,7 +3325,8 @@ class IptvGUI(_WorkerMixin):
             if idx < len(state["profiles"]):
                 state["profiles"][idx] = _collect_form()
             state["profiles"][idx], state["profiles"][idx + 1] = (
-                state["profiles"][idx + 1], state["profiles"][idx]
+                state["profiles"][idx + 1],
+                state["profiles"][idx],
             )
             state["selected_idx"] = idx + 1
             _refresh_listbox()
@@ -3238,7 +3335,9 @@ class IptvGUI(_WorkerMixin):
             lb.see(idx + 1)
 
         def _save_profiles():
-            if state["selected_idx"] >= 0 and state["selected_idx"] < len(state["profiles"]):
+            if state["selected_idx"] >= 0 and state["selected_idx"] < len(
+                state["profiles"]
+            ):
                 state["profiles"][state["selected_idx"]] = _collect_form()
             # strip empty optional fields to keep JSON tidy
             out = []
@@ -3266,7 +3365,9 @@ class IptvGUI(_WorkerMixin):
                     self._reload_config_editor("profiles")
             except Exception as exc:
                 messagebox.showerror(
-                    "Erro ao salvar", str(exc), parent=self._settings_window or self.root
+                    "Erro ao salvar",
+                    str(exc),
+                    parent=self._settings_window or self.root,
                 )
 
         def _reload_profiles():
@@ -3290,7 +3391,9 @@ class IptvGUI(_WorkerMixin):
         _btn(btns_lp, "Remover", _delete_profile).pack(side="left")
 
         # form buttons
-        _btn(form_btns, "Salvar JSON", _save_profiles, accent=True).pack(side="left", padx=(0, 8))
+        _btn(form_btns, "Salvar JSON", _save_profiles, accent=True).pack(
+            side="left", padx=(0, 8)
+        )
         _btn(form_btns, "Recarregar", _reload_profiles).pack(side="left")
 
         # initial load
@@ -3502,7 +3605,7 @@ class IptvGUI(_WorkerMixin):
     def _on_dashboard(self) -> None:
         def after(code: int):
             if code == 0:
-                self._log(f"Dashboard: {ROOT/'data/dashboard/index.html'}", tag="ok")
+                self._log(f"Dashboard: {ROOT / 'data/dashboard/index.html'}", tag="ok")
 
         self._run_cmd("dashboard", self._ops("dashboard"), on_done=after)
 
@@ -3517,63 +3620,63 @@ class IptvGUI(_WorkerMixin):
             return s.connect_ex(("127.0.0.1", port)) == 0
 
     def _on_serve_toggle(self) -> None:
-            server_url = self._server_url()
-            # If we already own a server process, stop it.
-            if self._server_proc and self._server_proc.poll() is None:
-                try:
-                    os.killpg(os.getpgid(self._server_proc.pid), signal.SIGTERM)
-                    self._log("Servidor encerrado.", tag="warn")
-                except (ProcessLookupError, OSError):
-                    pass
-                self._server_proc = None
-                self._refresh_status()
-                return
-
-            # If we don't own a server, check whether the port is already in use
-            # (e.g. Electron started it). If so, surface a clear message instead of
-            # failing silently in the log.
-            port = self._control_room_port()
-            if self._port_in_use(port):
-                self._log(
-                    f"Porta {port} já em uso (provavelmente pelo app Electron). "
-                    f"O Streamworks já está acessível em {server_url}.",
-                    tag="warn",
-                )
-                if messagebox.askyesno(
-                    "Servidor já ativo",
-                    f"A porta {port} já está ocupada — o Streamworks provavelmente "
-                    f"já roda via o app Electron.\n\nDeseja abrir {server_url} no navegador?",
-                ):
-                    self._on_open_browser()
-                return
-
-            if not SERVER.exists():
-                self._log("control_room_server.py nao encontrado.", tag="bad")
-                return
+        server_url = self._server_url()
+        # If we already own a server process, stop it.
+        if self._server_proc and self._server_proc.poll() is None:
             try:
-                self._server_proc = subprocess.Popen(
-                    [
-                        PY,
-                        str(SERVER),
-                        "--host",
-                        self._control_room_host(),
-                        "--port",
-                        str(port),
-                    ],
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                    stdin=subprocess.DEVNULL,
-                    start_new_session=True,
-                )
-                self._log(f"Streamworks online em {server_url}", tag="ok")
-                self._refresh_status()
-                if messagebox.askyesno(
-                    "Streamworks",
-                    f"Servidor iniciado em {server_url}\\n\\nAbrir no navegador agora?",
-                ):
-                    self._on_open_browser()
-            except Exception as exc:
-                self._log(f"Falha ao iniciar servidor: {exc}", tag="bad")
+                os.killpg(os.getpgid(self._server_proc.pid), signal.SIGTERM)
+                self._log("Servidor encerrado.", tag="warn")
+            except (ProcessLookupError, OSError):
+                pass
+            self._server_proc = None
+            self._refresh_status()
+            return
+
+        # If we don't own a server, check whether the port is already in use
+        # (e.g. Electron started it). If so, surface a clear message instead of
+        # failing silently in the log.
+        port = self._control_room_port()
+        if self._port_in_use(port):
+            self._log(
+                f"Porta {port} já em uso (provavelmente pelo app Electron). "
+                f"O Streamworks já está acessível em {server_url}.",
+                tag="warn",
+            )
+            if messagebox.askyesno(
+                "Servidor já ativo",
+                f"A porta {port} já está ocupada — o Streamworks provavelmente "
+                f"já roda via o app Electron.\n\nDeseja abrir {server_url} no navegador?",
+            ):
+                self._on_open_browser()
+            return
+
+        if not SERVER.exists():
+            self._log("control_room_server.py nao encontrado.", tag="bad")
+            return
+        try:
+            self._server_proc = subprocess.Popen(
+                [
+                    PY,
+                    str(SERVER),
+                    "--host",
+                    self._control_room_host(),
+                    "--port",
+                    str(port),
+                ],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                stdin=subprocess.DEVNULL,
+                start_new_session=True,
+            )
+            self._log(f"Streamworks online em {server_url}", tag="ok")
+            self._refresh_status()
+            if messagebox.askyesno(
+                "Streamworks",
+                f"Servidor iniciado em {server_url}\\n\\nAbrir no navegador agora?",
+            ):
+                self._on_open_browser()
+        except Exception as exc:
+            self._log(f"Falha ao iniciar servidor: {exc}", tag="bad")
 
     def _on_open_browser(self) -> None:
         server_url = self._server_url()

@@ -65,18 +65,7 @@
         "electron-vite"
       ],
       "automerge": false
-    },
-    {
-      "description": "Ignorar arquivos de lock não suportados",
-      "matchFileNames": [
-        "requirements.txt",
-        "requirements-dev.txt"
-      ],
-      "enabled": false
     }
-  ],
-  "postUpdateOptions": [
-    "pnpmDedupe"
   ],
   "prPriority": 10,
   "prTitle": "chore(deps): {{depName}} {{newVersion}}",
