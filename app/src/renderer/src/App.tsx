@@ -202,28 +202,6 @@ export default function App() {
     && activeData?.loaded
     && activeData.groups.length === 0
 
-  if (error) {
-    return (
-      <div className="flex h-full flex-col items-center justify-center bg-bg-base px-6 text-ink-400">
-        <div className="mb-4 text-5xl opacity-40">⚠</div>
-        <div className="mb-2 text-lg font-semibold text-ink-200">Backend indisponível</div>
-        <div className="max-w-md text-center text-sm leading-relaxed">{error}</div>
-        <div className="mt-4 rounded-xl border border-violet-500/15 bg-bg-elevated px-4 py-3 text-xs text-ink-500">
-          Tente rodar <span className="font-mono text-violet-300">python3 src/control_room_server.py --host 127.0.0.1 --port 8472</span> na raiz do projeto para ver logs detalhados.
-        </div>
-        <button onClick={() => window.location.reload()} className="btn-ghost mt-6">
-          Tentar novamente
-        </button>
-      </div>
-    )
-  }
-
-  const allSidebarCategories = [
-    ...(favorites.length > 0 ? [{ ...VIRTUAL_FAVORITES, count: favorites.length }] : []),
-    ...(history.length > 0 ? [{ ...VIRTUAL_HISTORY, count: history.length }] : []),
-    ...categories,
-  ]
-
   // Marcas (emissoras) por categoria, derivadas dos grupos já carregados.
   // Ex: esportes -> [{brand:'ESPN', count:6}, {brand:'PREMIERE', count:5}, ...]
   const brandsByCategory = useMemo(() => {
@@ -252,6 +230,28 @@ export default function App() {
     setActiveBrand(prev => (prev === brand ? null : brand))
     setSidebarOpen(false)
   }, [])
+
+  if (error) {
+    return (
+      <div className="flex h-full flex-col items-center justify-center bg-bg-base px-6 text-ink-400">
+        <div className="mb-4 text-5xl opacity-40">⚠</div>
+        <div className="mb-2 text-lg font-semibold text-ink-200">Backend indisponível</div>
+        <div className="max-w-md text-center text-sm leading-relaxed">{error}</div>
+        <div className="mt-4 rounded-xl border border-violet-500/15 bg-bg-elevated px-4 py-3 text-xs text-ink-500">
+          Tente rodar <span className="font-mono text-violet-300">python3 src/control_room_server.py --host 127.0.0.1 --port 8472</span> na raiz do projeto para ver logs detalhados.
+        </div>
+        <button onClick={() => window.location.reload()} className="btn-ghost mt-6">
+          Tentar novamente
+        </button>
+      </div>
+    )
+  }
+
+  const allSidebarCategories = [
+    ...(favorites.length > 0 ? [{ ...VIRTUAL_FAVORITES, count: favorites.length }] : []),
+    ...(history.length > 0 ? [{ ...VIRTUAL_HISTORY, count: history.length }] : []),
+    ...categories,
+  ]
 
   return (
     <AppContext.Provider value={{

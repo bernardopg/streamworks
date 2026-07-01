@@ -50,7 +50,7 @@ ruff-app:
   <<: *node-base
   stage: lint
   script:
-    - cd app && npm run lint 2>/dev/null || npx eslint src/ --ext .ts,.tsx
+    - cd app && npm run lint
   cache:
     key: "${CI_JOB_NAME}-${CI_COMMIT_REF_SLUG}"
     paths:

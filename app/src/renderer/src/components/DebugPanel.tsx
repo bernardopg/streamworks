@@ -59,14 +59,13 @@ export default function DebugPanel(): React.JSX.Element {
   // Snapshot inicial + assinatura ao stream live de logs do servidor (via IPC).
   useEffect(() => {
     if (!hasBridge) return
-    let unsub: (() => void) | undefined
     void window.electron?.getServerLogs().then(snapshot => {
       setLogs(prev => {
         const merged = [...snapshot, ...prev]
         return merged.slice(-1000)
       })
     })
-    unsub = window.electron?.onServerLog((entry) => {
+    const unsub = window.electron?.onServerLog((entry) => {
       if (pausedRef.current) return
       setLogs(prev => [...prev, entry].slice(-1000))
     })

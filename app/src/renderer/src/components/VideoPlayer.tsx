@@ -667,7 +667,7 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [handleClose, mode, toggleFullscreen, toggleMute, drawerOpen, showShortcuts])
+  }, [handleClose, mode, toggleFullscreen, toggleMute, drawerOpen, showShortcuts, handleVolume, volume])
 
   useEffect(() => {
     return () => {
