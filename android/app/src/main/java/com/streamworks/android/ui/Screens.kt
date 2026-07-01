@@ -133,6 +133,13 @@ fun StreamworksRoot(vm: CatalogViewModel, isInPip: Boolean = false) {
         }
 
         nowPlaying?.let { req ->
+            val related = remember(req.group.key, snap) {
+                snap?.groupsByCategory?.values?.flatten()
+                    ?.filter { it.key != req.group.key && req.group.group.isNotBlank() && it.group == req.group.group }
+                    ?.distinctBy { it.key }
+                    ?.take(20)
+                    ?: emptyList()
+            }
             PlayerOverlay(
                 controller = playback,
                 group = req.group,
@@ -140,6 +147,10 @@ fun StreamworksRoot(vm: CatalogViewModel, isInPip: Boolean = false) {
                 onPickVariant = { url -> vm.playVariant(req.group, url) },
                 onReportBadSource = vm::reportBadSource,
                 onClose = vm::closePlayer,
+                relatedGroups = related,
+                isRelatedFavorite = { g -> vm.isFavorite(g.primary.id) },
+                onToggleRelatedFavorite = { g -> vm.toggleFavorite(g.primary.toChannel()) },
+                onPlayRelated = { g -> vm.play(g) },
             )
         }
     }

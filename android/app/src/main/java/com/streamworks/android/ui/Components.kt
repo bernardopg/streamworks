@@ -31,7 +31,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import coil3.compose.AsyncImagePainter
 import com.streamworks.android.catalog.ChannelGroup
 
 // ---- Logo / fallback -----------------------------------------------------
@@ -54,22 +57,26 @@ private fun initials(name: String): String {
 @Composable
 fun ChannelLogo(logo: String, name: String, fallbackKey: String, modifier: Modifier = Modifier) {
     val colors = SW.brandColors(fallbackKey)
+    val hasLogo = logo.isNotBlank() && logo.startsWith("http")
+    var logoLoaded by remember(logo) { mutableStateOf(false) }
     Box(modifier, contentAlignment = Alignment.Center) {
-        // Camada base: gradiente de marca + iniciais (sempre visível por trás).
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(Brush.linearGradient(colors)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                initials(name),
-                color = Color.White.copy(alpha = 0.92f),
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-            )
+        // Camada de fallback: gradiente de marca + iniciais — some assim que a logo real carrega.
+        if (!hasLogo || !logoLoaded) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Brush.linearGradient(colors)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    initials(name),
+                    color = Color.White.copy(alpha = 0.92f),
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
         }
-        if (logo.isNotBlank() && logo.startsWith("http")) {
+        if (hasLogo) {
             AsyncImage(
                 model = logo,
                 contentDescription = name,
@@ -77,6 +84,7 @@ fun ChannelLogo(logo: String, name: String, fallbackKey: String, modifier: Modif
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(10.dp),
+                onState = { state -> logoLoaded = state is AsyncImagePainter.State.Success },
             )
         }
     }

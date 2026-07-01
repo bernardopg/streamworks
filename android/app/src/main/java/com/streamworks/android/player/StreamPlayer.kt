@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -47,6 +48,11 @@ fun StreamPlayer(
 ) {
     val activePlayer = controller.activePlayer
     val mediaStartedAtMs = remember(url) { SystemClock.elapsedRealtime() }
+    val currentUrl = rememberUpdatedState(url)
+    val currentOnState = rememberUpdatedState(onState)
+    val currentOnError = rememberUpdatedState(onError)
+    val currentOnIsPlayingChanged = rememberUpdatedState(onIsPlayingChanged)
+    val currentMediaStartedAtMs = rememberUpdatedState(mediaStartedAtMs)
 
     LaunchedEffect(controller) {
         onPlayerReady(controller.localPlayer)
@@ -67,17 +73,17 @@ fun StreamPlayer(
             override fun onPlaybackStateChanged(state: Int) {
                 when (state) {
                     Player.STATE_BUFFERING -> {
-                        onState(PlayerState.BUFFERING)
-                        DiagnosticsLogger.log("player", "buffering", mapOf("url_hash" to url.hashCode().toString()))
+                        currentOnState.value(PlayerState.BUFFERING)
+                        DiagnosticsLogger.log("player", "buffering", mapOf("url_hash" to currentUrl.value.hashCode().toString()))
                     }
                     Player.STATE_READY -> {
-                        onState(PlayerState.PLAYING)
+                        currentOnState.value(PlayerState.PLAYING)
                         DiagnosticsLogger.log(
                             "player",
                             "ready",
                             mapOf(
-                                "url_hash" to url.hashCode().toString(),
-                                "first_ready_ms" to (SystemClock.elapsedRealtime() - mediaStartedAtMs).toString(),
+                                "url_hash" to currentUrl.value.hashCode().toString(),
+                                "first_ready_ms" to (SystemClock.elapsedRealtime() - currentMediaStartedAtMs.value).toString(),
                             ),
                         )
                     }
@@ -86,18 +92,18 @@ fun StreamPlayer(
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                onIsPlayingChanged(isPlaying)
+                currentOnIsPlayingChanged.value(isPlaying)
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                onState(PlayerState.ERROR)
+                currentOnState.value(PlayerState.ERROR)
                 DiagnosticsLogger.logError(
                     "player",
                     "playback_error",
                     error,
-                    mapOf("code" to error.errorCodeName, "url_hash" to url.hashCode().toString()),
+                    mapOf("code" to error.errorCodeName, "url_hash" to currentUrl.value.hashCode().toString()),
                 )
-                onError(playbackErrorMessage(error))
+                currentOnError.value(playbackErrorMessage(error))
             }
         }
         activePlayer.addListener(listener)

@@ -118,18 +118,19 @@ fun enterPip(activity: Activity?) {
 fun PlayerActionPill(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
+    tint: androidx.compose.ui.graphics.Color = SW.TextSecondary,
     onClick: () -> Unit,
 ) {
     val haptic = rememberHaptics()
     androidx.compose.foundation.layout.Box(
         Modifier
             .size(42.dp)
-            .clip(RoundedCornerShape(13.dp))
-            .glassSurface(13)
+            .clip(androidx.compose.foundation.shape.CircleShape)
+            .glassSurface(21)
             .clickable { haptic(); onClick() },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, contentDescription = label, tint = SW.TextSecondary, modifier = Modifier.size(19.dp))
+        Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(19.dp))
     }
 }
 

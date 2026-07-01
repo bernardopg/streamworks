@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
@@ -89,6 +91,10 @@ fun PlayerOverlay(
     onPickVariant: (String) -> Unit,
     onReportBadSource: (String) -> Unit,
     onClose: () -> Unit,
+    relatedGroups: List<ChannelGroup> = emptyList(),
+    isRelatedFavorite: (ChannelGroup) -> Boolean = { false },
+    onToggleRelatedFavorite: (ChannelGroup) -> Unit = {},
+    onPlayRelated: (ChannelGroup) -> Unit = {},
 ) {
     var error by remember(currentUrl) { mutableStateOf<String?>(null) }
     var playerState by remember(currentUrl) { mutableStateOf(PlayerState.BUFFERING) }
@@ -123,7 +129,7 @@ fun PlayerOverlay(
             // Barra superior em vidro.
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
@@ -142,24 +148,13 @@ fun PlayerOverlay(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    CastRouteButton(modifier = Modifier.size(38.dp))
-                    PlayerActionPill(PlayerActionIcons.pip, "PiP") { enterPip(activity) }
-                    PlayerActionPill(PlayerActionIcons.report, "Ruim") {
-                        onReportBadSource(currentUrl)
-                        if (nextUrl != null) onPickVariant(nextUrl)
-                    }
+                CastRouteButton()
+                PlayerActionPill(PlayerActionIcons.pip, "Picture-in-picture") { enterPip(activity) }
+                PlayerActionPill(PlayerActionIcons.report, "Reportar fonte ruim", tint = SW.Rose) {
+                    onReportBadSource(currentUrl)
+                    if (nextUrl != null) onPickVariant(nextUrl)
                 }
-                Box(
-                    Modifier
-                        .size(42.dp)
-                        .clip(CircleShape)
-                        .glassSurface(21)
-                        .clickable(onClick = onClose),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(Icons.Filled.Close, contentDescription = "Fechar", tint = SW.TextPrimary, modifier = Modifier.size(20.dp))
-                }
+                PlayerActionPill(Icons.Filled.Close, "Fechar") { onClose() }
             }
 
             // Vídeo.
@@ -256,26 +251,63 @@ fun PlayerOverlay(
                 }
             }
 
-            // Seletor de fontes.
-            if (group.variant_count > 1) {
-                Spacer(Modifier.height(18.dp))
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 18.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(9.dp),
-                ) {
-                    Box(Modifier.size(4.dp, 17.dp).clip(RoundedCornerShape(2.dp)).background(SW.VioletSoft))
-                    Text("Fontes disponíveis", color = SW.TextPrimary, style = MaterialTheme.typography.titleMedium)
-                }
-                Spacer(Modifier.height(11.dp))
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 18.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    items(group.variants, key = { it.id + it.url }) { v: ChannelVariant ->
-                        VariantChip(v, active = v.url == currentUrl) { onPickVariant(v.url) }
+            Column(
+                Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
+            ) {
+                // Seletor de fontes.
+                if (group.variant_count > 1) {
+                    Spacer(Modifier.height(18.dp))
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 18.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(9.dp),
+                    ) {
+                        Box(Modifier.size(4.dp, 17.dp).clip(RoundedCornerShape(2.dp)).background(SW.VioletSoft))
+                        Text("Fontes disponíveis", color = SW.TextPrimary, style = MaterialTheme.typography.titleMedium)
+                    }
+                    Spacer(Modifier.height(11.dp))
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 18.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        items(group.variants, key = { it.id + it.url }) { v: ChannelVariant ->
+                            VariantChip(v, active = v.url == currentUrl) { onPickVariant(v.url) }
+                        }
                     }
                 }
+
+                // Relacionados: outros canais do mesmo grupo/categoria, preenche o espaço
+                // ocioso abaixo do player (padrão "browse enquanto assiste" de Netflix/YouTube).
+                if (relatedGroups.isNotEmpty()) {
+                    Spacer(Modifier.height(20.dp))
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 18.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(9.dp),
+                    ) {
+                        Box(Modifier.size(4.dp, 17.dp).clip(RoundedCornerShape(2.dp)).background(SW.Emerald))
+                        Text(
+                            "Mais de ${group.group.ifBlank { group.brand }}",
+                            color = SW.TextPrimary,
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                    }
+                    Spacer(Modifier.height(11.dp))
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 18.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        items(relatedGroups, key = { it.key }) { g: ChannelGroup ->
+                            PosterCard(
+                                group = g,
+                                isFavorite = isRelatedFavorite(g),
+                                onClick = onPlayRelated,
+                                onToggleFavorite = onToggleRelatedFavorite,
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(24.dp))
             }
         }
     }
