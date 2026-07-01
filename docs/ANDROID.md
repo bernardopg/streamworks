@@ -16,7 +16,7 @@ backend ligado. A lógica de catálogo é um porte fiel do pipeline Python
 
 1. As fontes (`config/sources.txt`) e os perfis temáticos
    (`config/profiles.json`) são embarcados como assets em
-   `app/src/main/assets/`.
+   `android/app/src/main/assets/`.
 2. Na primeira abertura o app baixa todas as fontes em paralelo, parseia o M3U,
    normaliza (schemes de mídia, BLOCK_PATTERNS, dedup por URL), limpa títulos,
    detecta qualidade, agrupa por nome-base (variantes por fonte/qualidade) e
@@ -48,6 +48,27 @@ Instalar num aparelho conectado:
 
 ```bash
 ~/Android/Sdk/platform-tools/adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+### Assinatura de release
+
+`assembleRelease` assina o APK com `android/streamworks-release.jks`
+(não versionado — veja `android/.gitignore`). A senha do keystore é lida de
+propriedades Gradle, **sem fallback padrão** — o build falha se não
+estiverem definidas:
+
+```properties
+# ~/.gradle/gradle.properties (fora do repo, nunca versionado)
+STREAMWORKS_STORE_PASSWORD=...
+STREAMWORKS_KEY_ALIAS=streamworks
+STREAMWORKS_KEY_PASSWORD=...
+```
+
+Keystores PKCS12 (padrão do `keytool` atual) exigem senha de chave igual à
+senha do keystore — use o mesmo valor nas duas variáveis.
+
+```bash
+./gradlew assembleRelease   # gera app/build/outputs/apk/release/app-release.apk
 ```
 
 ### Logos via backend (opcional)

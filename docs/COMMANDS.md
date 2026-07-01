@@ -275,6 +275,10 @@ Crawla os seeds configurados em `config/discovery_seeds.txt` e descobre novas UR
 
 Saída em `data/discovered/<data>/discovered_sources.txt`. O cache de páginas dura `IPTV_DISCOVER_CACHE_TTL` segundos (padrão 86400).
 
+> `--profile <FILE>` salva um dump `cProfile` para debug de performance.
+> Disponível só via `python3 src/iptv_pipeline.py discover --profile <FILE>`
+> (não exposto pelo wrapper `./iptv`).
+
 ---
 
 ### `search`
@@ -427,6 +431,26 @@ Compara dois `validation.json` históricos e grava um JSON de diff no diretório
 ```
 
 Saída: `data/reports/<data-mais-recente>/compare_<date-a>_vs_<date-b>.json`
+
+### `quarantine-check`
+
+Lê o `ranking.csv` de uma validação e sugere (ou aplica) quarentena de fontes
+ativas com taxa de sucesso muito baixa, comentando-as em `config/sources.txt`
+com uma nota datada.
+
+```bash
+./iptv quarantine-check [--date YYYY-MM-DD] [--min-success-pct N] [--min-total N] [--apply]
+```
+
+| Flag                | Padrão | Descrição                                                |
+| -------------------- | ------ | --------------------------------------------------------- |
+| `--date`              | hoje   | Data da validação a analisar                              |
+| `--min-success-pct`   | `5.0`  | Taxa de sucesso abaixo da qual a fonte é sugerida          |
+| `--min-total`         | `20`   | Volume mínimo de streams testados para considerar a fonte |
+| `--apply`             | `false`| Sem essa flag, só lista as sugestões (dry-run)             |
+
+Sem `--apply`, retorna JSON com as fontes candidatas sem modificar nada.
+Com `--apply`, comenta as linhas correspondentes em `config/sources.txt`.
 
 ---
 
