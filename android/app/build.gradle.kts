@@ -13,9 +13,10 @@ android {
     signingConfigs {
         create("releaseLocal") {
             storeFile = releaseKeystore
-            storePassword = providers.gradleProperty("STREAMWORKS_STORE_PASSWORD").orElse("streamworks").get()
-            keyAlias = providers.gradleProperty("STREAMWORKS_KEY_ALIAS").orElse("streamworks").get()
-            keyPassword = providers.gradleProperty("STREAMWORKS_KEY_PASSWORD").orElse("streamworks").get()
+            // Sem fallback: defina em ~/.gradle/gradle.properties (nunca no repo).
+            storePassword = providers.gradleProperty("STREAMWORKS_STORE_PASSWORD").get()
+            keyAlias = providers.gradleProperty("STREAMWORKS_KEY_ALIAS").get()
+            keyPassword = providers.gradleProperty("STREAMWORKS_KEY_PASSWORD").get()
         }
     }
 
