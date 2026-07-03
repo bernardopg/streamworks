@@ -39,10 +39,22 @@ def _reload_with_env(monkeypatch, **env):
     tempo de import, então a cobertura exige reimportar o módulo. Restauramos o
     módulo original no teardown do monkeypatch.
     """
+    torsocks = env.pop("_torsocks", None)
     for var in _PROXY_VARS:
         monkeypatch.delenv(var, raising=False)
     for key, value in env.items():
         monkeypatch.setenv(key, value)
+    if torsocks is not None:
+        import shutil
+
+        real_which = shutil.which
+
+        def fake_which(name):
+            if name == "torsocks":
+                return "/usr/bin/torsocks" if torsocks else None
+            return real_which(name)
+
+        monkeypatch.setattr(shutil, "which", fake_which)
     return importlib.reload(iptv_pipeline)
 
 
@@ -165,10 +177,26 @@ def test_no_proxy_suffix_match(monkeypatch) -> None:
 # --------------------------------------------------------------------------- #
 
 
-def test_active_probe_disabled_under_socks(monkeypatch) -> None:
-    mod = _reload_with_env(monkeypatch, ALL_PROXY="socks5h://127.0.0.1:9050")
+def test_active_probe_disabled_under_socks_without_torsocks(monkeypatch) -> None:
+    # sob SOCKS e SEM torsocks: probe desligado (ffmpeg vazaria o IP real)
+    mod = _reload_with_env(
+        monkeypatch, ALL_PROXY="socks5h://127.0.0.1:9050", _torsocks=False
+    )
     try:
+        assert mod.USE_TORSOCKS_FOR_FFMPEG is False
         assert mod.DEFAULT_ACTIVE_PROBE is False
+    finally:
+        _restore(iptv_pipeline)
+
+
+def test_active_probe_enabled_under_socks_with_torsocks(monkeypatch) -> None:
+    # sob SOCKS e COM torsocks: probe permanece ativo (tunelado, sem vazar)
+    mod = _reload_with_env(
+        monkeypatch, ALL_PROXY="socks5h://127.0.0.1:9050", _torsocks=True
+    )
+    try:
+        assert mod.USE_TORSOCKS_FOR_FFMPEG is True
+        assert mod.DEFAULT_ACTIVE_PROBE is True
     finally:
         _restore(iptv_pipeline)
 

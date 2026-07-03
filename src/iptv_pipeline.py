@@ -19,12 +19,13 @@ import sys
 import tempfile
 import threading
 import time
+import uuid
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Generator, Iterable, Iterator
-from urllib.parse import urljoin, urlparse
+from urllib.parse import parse_qsl, urlencode, urljoin, urlparse
 from urllib.request import OpenerDirector, ProxyHandler, Request, build_opener, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -224,6 +225,13 @@ DEFAULT_FETCH_TIMEOUT = int(os.environ.get("IPTV_FETCH_TIMEOUT", "45"))
 DEFAULT_FETCH_WORKERS = int(os.environ.get("IPTV_FETCH_WORKERS", "32"))
 DEFAULT_FETCH_RETRIES = int(os.environ.get("IPTV_FETCH_RETRIES", "1"))
 DEFAULT_FETCH_LIMIT = int(os.environ.get("IPTV_FETCH_LIMIT", "0"))
+# Teto de bytes por fonte no download (0 = ilimitado). Fontes gigantes (dumps de
+# centenas de MB) são truncadas via Range HTTP em vez de abortadas, permitindo
+# ingerir a cabeça da lista sem estourar o merge/validate diário.
+DEFAULT_FETCH_MAX_BYTES = int(os.environ.get("IPTV_FETCH_MAX_BYTES", "0"))
+# Teto de entradas por fonte no parse (0 = ilimitado). Complementa o teto de
+# bytes cortando no nível de #EXTINF, independente do tamanho em disco.
+DEFAULT_SOURCE_MAX_ENTRIES = int(os.environ.get("IPTV_SOURCE_MAX_ENTRIES", "0"))
 
 # Feature: validation cache (IPTV_CACHE_TTL=0 desativa)
 VALIDATION_CACHE_PATH = DATA_DIR / "validation_cache.db"
@@ -253,15 +261,23 @@ DEFAULT_HTTP_PREFLIGHT_TIMEOUT_EFFECTIVE = (
 )
 
 # Probe ativo com ffmpeg: ffmpeg NÃO suporta proxy SOCKS (não há protocolo `socks`
-# em `ffmpeg -protocols`), então sob Tor/SOCKS ele conecta DIRETO ao stream e vaza
-# o IP real do host. Por isso o probe ffmpeg é desligado automaticamente quando há
-# proxy SOCKS configurado — a validação passa a depender só do preflight curl, que
-# tunela nativamente via ALL_PROXY. Para forçar o probe ativo mesmo sob SOCKS
-# (assumindo o vazamento), defina IPTV_ACTIVE_PROBE=1 explicitamente.
+# em `ffmpeg -protocols`), então sob Tor/SOCKS ele conectaria DIRETO ao stream e
+# vazaria o IP real. Dois modos anti-vazamento:
+#   1. torsocks presente → o ffmpeg é envelopado em `torsocks`, que intercepta as
+#      syscalls de socket e tunela pela rede SOCKS sem vazar. O probe ativo
+#      permanece LIGADO (validação real preservada sob Tor).
+#   2. torsocks ausente → o probe ffmpeg é DESLIGADO sob SOCKS; a validação passa
+#      a depender só do preflight curl, que tunela nativamente via ALL_PROXY.
+# Override manual sempre vence: IPTV_ACTIVE_PROBE=1/0.
+_TORSOCKS_BIN = shutil.which("torsocks")
+USE_TORSOCKS_FOR_FFMPEG = is_socks_proxy_configured() and _TORSOCKS_BIN is not None
 if "IPTV_ACTIVE_PROBE" in os.environ:
     DEFAULT_ACTIVE_PROBE = _env_flag("IPTV_ACTIVE_PROBE", True)
+elif not is_socks_proxy_configured():
+    DEFAULT_ACTIVE_PROBE = True
 else:
-    DEFAULT_ACTIVE_PROBE = not is_socks_proxy_configured()
+    # sob SOCKS: só mantém o probe ativo se puder tunelar via torsocks
+    DEFAULT_ACTIVE_PROBE = USE_TORSOCKS_FOR_FFMPEG
 DEFAULT_HOST_PREFILTER = _env_flag("IPTV_HOST_PREFILTER", True)
 DEFAULT_HOST_PREFILTER_MIN_URLS = int(
     os.environ.get("IPTV_HOST_PREFILTER_MIN_URLS", "5000")
@@ -838,6 +854,176 @@ def apply_quarantine(
     return applied
 
 
+# Teto de bytes ao sondar a saúde de uma fonte (Range HTTP). 5 MB cobre a cabeça
+# de qualquer playlist para amostragem sem baixar dumps inteiros.
+REVIVAL_PROBE_MAX_BYTES = int(
+    os.environ.get("IPTV_REVIVAL_PROBE_MAX_BYTES", str(5 * 1024 * 1024))
+)
+
+
+def probe_playlist_health(
+    url: str,
+    sample_size: int = 12,
+    timeout: int = 8,
+    max_bytes: int = REVIVAL_PROBE_MAX_BYTES,
+    source_name: str = "probe",
+) -> dict[str, object]:
+    """Baixa a cabeça de uma playlist e testa uma amostra distribuída de streams.
+
+    Retorna dict com `entries`, `bytes`, `truncated`, `sample_total`, `sample_ok`
+    e `success_pct`. Usado pelo fluxo de revive para re-sondar fontes em quarentena
+    sem baixar arquivos gigantes por inteiro (corta em *max_bytes* via Range HTTP).
+    """
+    result: dict[str, object] = {
+        "url": url,
+        "entries": 0,
+        "bytes": 0,
+        "truncated": False,
+        "sample_total": 0,
+        "sample_ok": 0,
+        "success_pct": 0.0,
+        "error": "",
+    }
+    with tempfile.TemporaryDirectory(prefix="iptv-revive-") as tmp:
+        target = Path(tmp) / "probe.m3u"
+        ok, detail, size = download_file(
+            url, target, timeout=max(timeout, 30), max_bytes=max_bytes
+        )
+        result["bytes"] = size
+        result["truncated"] = "(truncado)" in detail
+        if not ok or not target.exists():
+            result["error"] = detail or "download falhou"
+            return result
+        source = SourceSpec(name=source_name, url=url, group="probe")
+        entries = parse_playlist_file(target, source)
+        result["entries"] = len(entries)
+        stream_urls = [
+            e.url for e in entries if e.url.lower().startswith(("http://", "https://"))
+        ]
+        if not stream_urls:
+            result["error"] = "sem URLs http na amostra"
+            return result
+        # amostra distribuída ao longo da lista
+        step = max(1, len(stream_urls) // sample_size)
+        sample = stream_urls[::step][:sample_size]
+        limiter = HostRateLimiter()
+        ok_count = 0
+        for stream_url in sample:
+            valid, _detail = validate_stream(
+                stream_url, timeout, USER_AGENT, limiter=limiter
+            )
+            if valid:
+                ok_count += 1
+        result["sample_total"] = len(sample)
+        result["sample_ok"] = ok_count
+        result["success_pct"] = (
+            round(100.0 * ok_count / len(sample), 1) if sample else 0.0
+        )
+    return result
+
+
+def _iter_quarantined_lines(lines: list[str]):
+    """Gera (índice, linha, spec) para cada linha comentada que é uma spec de fonte.
+
+    Reconhece o padrão de quarentena: linha começando com `#` cujo conteúdo, após
+    remover o `#` e uma eventual nota `(quarentena: ...)`/`(reativado ...)` no fim,
+    parseia como SourceSpec válida com URL http.
+    """
+    for idx, line in enumerate(lines):
+        stripped = line.strip()
+        if not stripped.startswith("#"):
+            continue
+        body = stripped.lstrip("#").strip()
+        # ignora comentários puros (cabeçalhos, separadores)
+        if "|" not in body or "http" not in body.lower():
+            continue
+        spec = parse_source_line(body)
+        if spec is None or not spec.url.lower().startswith(("http://", "https://")):
+            continue
+        yield idx, line, spec
+
+
+def suggest_revival(
+    min_success_pct: float = 25.0,
+    sample_size: int = 12,
+    timeout: int = 8,
+    max_viable_entries: int = 50000,
+) -> list[dict[str, object]]:
+    """Re-sonda fontes comentadas (quarentena) e retorna as candidatas a reativação.
+
+    Uma fonte é candidata quando a amostra de streams supera *min_success_pct* E o
+    total de entradas não excede *max_viable_entries* (dumps gigantes continuam
+    inviáveis no fetch diário mesmo com streams válidos). *max_viable_entries*=0
+    desativa o limite de tamanho.
+    """
+    sources_path = CONFIG_DIR / "sources.txt"
+    if not sources_path.exists():
+        return []
+    lines = sources_path.read_text(encoding="utf-8").splitlines()
+    candidates: list[dict[str, object]] = []
+    for idx, line, spec in _iter_quarantined_lines(lines):
+        health = probe_playlist_health(
+            spec.url, sample_size=sample_size, timeout=timeout, source_name=spec.name
+        )
+        success = float(health.get("success_pct", 0.0) or 0.0)
+        entries = int(health.get("entries", 0) or 0)
+        truncated = bool(health.get("truncated"))
+        # truncou o download no teto de probe → arquivo é grande demais para o
+        # fetch diário; conta como inviável (a Ramys de ~100MB cai aqui) a menos
+        # que o operador rode com IPTV_FETCH_MAX_BYTES para cortá-la também.
+        too_large = truncated or (
+            bool(max_viable_entries) and entries > max_viable_entries
+        )
+        viable = success >= min_success_pct and not too_large
+        feedback(
+            f"revive-probe {spec.name}: {health.get('sample_ok')}/"
+            f"{health.get('sample_total')} ok ({success}%), {entries} entradas"
+            + (" [grande demais]" if too_large else "")
+            + (" [VIÁVEL]" if viable else "")
+        )
+        if viable:
+            candidates.append(
+                {
+                    "line_index": idx,
+                    "line": line,
+                    "config_name": spec.name,
+                    "success_pct": success,
+                    "sample_ok": int(health.get("sample_ok", 0) or 0),
+                    "sample_total": int(health.get("sample_total", 0) or 0),
+                    "entries": entries,
+                }
+            )
+    return candidates
+
+
+def apply_revival(candidates: list[dict[str, object]], date: str | None = None) -> int:
+    """Descomenta em config/sources.txt as fontes de *candidates*; retorna quantas foram reativadas."""
+    if not candidates:
+        return 0
+    today = date or today_str()
+    sources_path = CONFIG_DIR / "sources.txt"
+    lines = sources_path.read_text(encoding="utf-8").splitlines()
+    by_line = {c["line"]: c for c in candidates}
+    applied = 0
+    new_lines: list[str] = []
+    for line in lines:
+        info = by_line.get(line)
+        if info is not None:
+            body = line.strip().lstrip("#").strip()
+            # remove nota final de quarentena/reativação anterior
+            body = re.sub(r"\s*\((?:quarentena|reativado)[^)]*\)\s*$", "", body)
+            new_lines.append(
+                f"{body} (reativado {today}: amostra "
+                f"{info['sample_ok']}/{info['sample_total']} ok)"
+            )
+            applied += 1
+        else:
+            new_lines.append(line)
+    if applied:
+        sources_path.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
+    return applied
+
+
 def default_seed_specs() -> list[SourceSpec]:
     return [
         SourceSpec(
@@ -886,14 +1072,28 @@ def load_all_fetch_specs() -> list[SourceSpec]:
     seen: set[str] = set()
     result: list[SourceSpec] = []
     allowlist = load_allowlist()
+    dropped_hosts: dict[str, int] = {}
     for spec in specs:
         host = urlparse(spec.url).hostname or ""
         if host and not host_allowed(host, allowlist):
+            dropped_hosts[host] = dropped_hosts.get(host, 0) + 1
             continue
         if spec.url in seen:
             continue
         seen.add(spec.url)
         result.append(spec)
+    if dropped_hosts:
+        resumo = ", ".join(
+            f"{host} (x{count})"
+            for host, count in sorted(
+                dropped_hosts.items(), key=lambda kv: (-kv[1], kv[0])
+            )
+        )
+        feedback(
+            f"allowlist: {sum(dropped_hosts.values())} fonte(s) descartada(s) por "
+            f"host fora de source_allowlist.txt: {resumo}",
+            level="warn",
+        )
     return result
 
 
@@ -926,9 +1126,16 @@ def _decode_http_bytes(raw: bytes, content_type: str = "") -> str:
     return raw.decode("latin-1", errors="replace")
 
 
-def http_text(url: str, timeout: int = 45) -> str:
-    """Baixa URL como texto via curl (fallback urllib); detecta charset do Content-Type."""
+def http_text(
+    url: str, timeout: int = 45, extra_headers: dict[str, str] | None = None
+) -> str:
+    """Baixa URL como texto via curl (fallback urllib); detecta charset do Content-Type.
+
+    *extra_headers* adiciona cabeçalhos arbitrários (ex.: `Authorization: Bearer ...`
+    para APIs que exigem token de sessão).
+    """
     clean_url, auth = extract_auth(url)
+    extra_headers = extra_headers or {}
     curl = shutil.which("curl")
     if curl:
         with tempfile.NamedTemporaryFile(
@@ -955,6 +1162,8 @@ def http_text(url: str, timeout: int = 45) -> str:
         ]
         if auth:
             cmd += ["-H", f"Authorization: {auth}"]
+        for name, value in extra_headers.items():
+            cmd += ["-H", f"{name}: {value}"]
         # curl lê HTTP_PROXY / HTTPS_PROXY / NO_PROXY automaticamente do ambiente
         cmd.append(clean_url)
         try:
@@ -974,6 +1183,7 @@ def http_text(url: str, timeout: int = 45) -> str:
     headers = {"User-Agent": USER_AGENT}
     if auth:
         headers["Authorization"] = auth
+    headers.update(extra_headers)
     req = Request(clean_url, headers=headers)
     opener = _build_urllib_opener()
     open_fn = opener.open if opener else urlopen
@@ -987,10 +1197,17 @@ def download_file(
     target: Path,
     timeout: int = DEFAULT_FETCH_TIMEOUT,
     retries: int = DEFAULT_FETCH_RETRIES,
+    max_bytes: int = 0,
 ) -> tuple[bool, str, int]:
-    """Baixa *url* para *target* via curl (fallback urllib); retorna `(ok, detalhe, bytes)`."""
+    """Baixa *url* para *target* via curl (fallback urllib); retorna `(ok, detalhe, bytes)`.
+
+    Com *max_bytes* > 0 o download é truncado nos primeiros N bytes via Range HTTP
+    (curl `-r 0-N`) — fontes gigantes são ingeridas parcialmente em vez de abortadas.
+    Sem `--compressed` no modo truncado, pois o Range refere-se ao corpo comprimido.
+    """
     ensure_parent(target)
     clean_url, auth = extract_auth(url)
+    capped = max_bytes if max_bytes and max_bytes > 0 else 0
     curl = shutil.which("curl")
     if curl:
         connect_timeout = max(5, min(20, timeout // 2 or 5))
@@ -998,7 +1215,6 @@ def download_file(
             curl,
             "-L",
             "-sS",
-            "--compressed",
             "--retry",
             str(max(0, retries)),
             "--retry-all-errors",
@@ -1009,6 +1225,10 @@ def download_file(
             "-A",
             USER_AGENT,
         ]
+        if capped:
+            cmd += ["-r", f"0-{capped - 1}"]
+        else:
+            cmd.append("--compressed")
         if auth:
             cmd += ["-H", f"Authorization: {auth}"]
         cmd += [
@@ -1023,9 +1243,10 @@ def download_file(
             http_code, size_download, content_type = (
                 proc.stdout.strip().split("\t") + ["", "", ""]
             )[0:3]
+            truncado = " (truncado)" if capped else ""
             return (
                 True,
-                f"http={http_code or '200'} type={content_type or 'unknown'}",
+                f"http={http_code or '200'} type={content_type or 'unknown'}{truncado}",
                 int(size_download or 0),
             )
         target.unlink(missing_ok=True)
@@ -1034,16 +1255,19 @@ def download_file(
     headers = {"User-Agent": USER_AGENT}
     if auth:
         headers["Authorization"] = auth
+    if capped:
+        headers["Range"] = f"bytes=0-{capped - 1}"
     req = Request(clean_url, headers=headers)
     opener = _build_urllib_opener()
     open_fn = opener.open if opener else urlopen
     try:
         with open_fn(req, timeout=timeout) as resp:
-            data = resp.read()
+            data = resp.read(capped) if capped else resp.read()
             target.write_bytes(data)
+            truncado = " (truncado)" if capped and len(data) >= capped else ""
             return (
                 True,
-                f"http={getattr(resp, 'status', 200)} type={resp.headers.get_content_type()}",
+                f"http={getattr(resp, 'status', 200)} type={resp.headers.get_content_type()}{truncado}",
                 len(data),
             )
     except Exception as exc:
@@ -1503,6 +1727,109 @@ def write_playlist(
 _DISCOVER_CACHE_TTL = int(os.environ.get("IPTV_DISCOVER_CACHE_TTL", "86400"))
 _DISCOVER_WORKERS = int(os.environ.get("IPTV_DISCOVER_WORKERS", "8"))
 
+# --------------------------------------------------------------------------- #
+# Descoberta FAST direta via API (canais gratuitos ad-supported)
+#
+# Em vez de depender de repos de terceiros que morrem, gera M3U próprio direto
+# das APIs públicas dos serviços FAST. A saída é escrita na mesma árvore que o
+# fetch produz (data/raw/<data>/<grupo>/), então o merge subsequente já a inclui.
+# --------------------------------------------------------------------------- #
+_PLUTO_BOOT_URL = "https://boot.pluto.tv/v4/start"
+
+
+def _pluto_boot(timeout: int = 25) -> dict:
+    """Inicia uma sessão Pluto TV e retorna o JSON de boot (servers, token, params).
+
+    A região é inferida pelo IP de saída (útil com proxy/Tor num país-alvo).
+    """
+    query = urlencode(
+        {
+            "appName": "web",
+            "appVersion": "7",
+            "deviceVersion": "120",
+            "deviceModel": "web",
+            "deviceMake": "chrome",
+            "deviceType": "web",
+            "clientID": str(uuid.uuid4()),
+            "clientModelNumber": "1",
+            "serverSideAds": "false",
+        }
+    )
+    return json.loads(http_text(f"{_PLUTO_BOOT_URL}?{query}", timeout=max(10, timeout)))
+
+
+def fetch_fast_pluto(limit: int = 0, out_root: Path | None = None) -> dict:
+    """Gera um M3U dos canais FAST do Pluto TV e escreve em data/raw/<data>/fast-pluto/.
+
+    Retorna dict com contagem, país detectado e caminho de saída. As URLs HLS são
+    montadas com os `stitcherParams` da sessão (menos `serverSideAds`, que o
+    stitcher rejeita duplicado). Reexecutar sobrescreve o arquivo do dia.
+    """
+    boot = _pluto_boot()
+    servers = boot.get("servers", {})
+    stitcher = servers.get("stitcher", "")
+    channels_srv = servers.get("channels", "")
+    token = boot.get("sessionToken", "")
+    if not (stitcher and channels_srv and token):
+        raise RuntimeError("pluto boot incompleto (sem stitcher/channels/token)")
+    # stitcherParams sem serverSideAds (duplicaria o header do stitcher → HTTP 400)
+    param_pairs = [
+        (k, v)
+        for k, v in parse_qsl(boot.get("stitcherParams", ""), keep_blank_values=True)
+        if k != "serverSideAds"
+    ]
+    params = urlencode(param_pairs)
+    country = dict(param_pairs).get("country", "??")
+
+    guide = http_text(
+        f"{channels_srv}/v2/guide/channels?offset=0&limit=1000&sort=number:asc",
+        timeout=30,
+        extra_headers={"Authorization": f"Bearer {token}"},
+    )
+    # o endpoint às vezes responde {"data": [...]}, às vezes uma lista direta
+    payload = json.loads(guide)
+    channels = payload.get("data", []) if isinstance(payload, dict) else payload
+    channels = [c for c in channels if isinstance(c, dict)]
+
+    out_root = out_root or (RAW_DIR / today_str())
+    out_dir = out_root / "fast-pluto"
+    out_path = out_dir / f"pluto_{country.lower()}.m3u"
+    ensure_parent(out_path)
+
+    written = 0
+    lines = ["#EXTM3U"]
+    for ch in channels:
+        if limit and written >= limit:
+            break
+        path = (ch.get("stitched") or {}).get("path")
+        if not path:
+            continue
+        name = ch.get("name") or ch.get("slug") or "Pluto"
+        number = ch.get("number", "")
+        logo = ""
+        for img in ch.get("images", []) or []:
+            if isinstance(img, dict) and img.get("type") in {"colorLogoPNG", "logo"}:
+                logo = img.get("url", "")
+                break
+        tvg_id = f"{ch.get('slug', '')}.plutotv"
+        url = f"{stitcher}{path}?{params}"
+        lines.append(
+            f'#EXTINF:-1 tvg-id="{tvg_id}" tvg-name="{name}" '
+            f'tvg-logo="{logo}" tvg-chno="{number}" '
+            f'group-title="Pluto TV {country}",{name}'
+        )
+        lines.append(url)
+        written += 1
+
+    out_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    feedback(f"discover-fast pluto: {written} canais ({country}) → {out_path}")
+    return {
+        "provider": "pluto",
+        "country": country,
+        "channels": written,
+        "output": str(out_path),
+    }
+
 
 def _discover_fetch_seed(
     seed: SourceSpec,
@@ -1735,14 +2062,19 @@ def fetch_one_source(
     out_dir: Path,
     timeout: int,
     limiter: HostRateLimiter | None = None,
+    max_bytes: int = DEFAULT_FETCH_MAX_BYTES,
 ) -> dict[str, object]:
     """Baixa uma fonte e salva em *out_dir*; retorna dict com status, bytes e linhas."""
     target = out_dir / slugify(spec.group) / f"{slugify(spec.name)}.m3u"
     if limiter:
         with limiter.borrow(spec.url):
-            ok, detail, size = download_file(spec.url, target, timeout=timeout)
+            ok, detail, size = download_file(
+                spec.url, target, timeout=timeout, max_bytes=max_bytes
+            )
     else:
-        ok, detail, size = download_file(spec.url, target, timeout=timeout)
+        ok, detail, size = download_file(
+            spec.url, target, timeout=timeout, max_bytes=max_bytes
+        )
 
     error_marker = _looks_like_error_page(target) if ok and target.exists() else None
     if error_marker:
@@ -1889,17 +2221,31 @@ def merge_playlists(input_root: Path | None = None) -> dict:
         )
         parsed_count = 0
         kept = 0
+        capped = False
         for entry in iter_playlist_file(
             file,
             source,
         ):
+            if (
+                DEFAULT_SOURCE_MAX_ENTRIES
+                and parsed_count >= DEFAULT_SOURCE_MAX_ENTRIES
+            ):
+                capped = True
+                break
             parsed_count += 1
             if entry.url in seen:
                 continue
             seen.add(entry.url)
             entries.append(entry)
             kept += 1
-        file_stats.append({"file": str(file), "parsed": parsed_count, "kept": kept})
+        stat: dict[str, object] = {
+            "file": str(file),
+            "parsed": parsed_count,
+            "kept": kept,
+        }
+        if capped:
+            stat["capped_at"] = DEFAULT_SOURCE_MAX_ENTRIES
+        file_stats.append(stat)
         if i == 1 or i % 100 == 0 or i == len(files):
             feedback(
                 f"merge: {i}/{len(files)} arquivos processados, {len(entries)} entradas únicas"
@@ -2109,9 +2455,17 @@ def validate_stream(
             headers_opt = []
             if effective_auth:
                 headers_opt = ["-headers", f"Authorization: {effective_auth}\r\n"]
+            # sob SOCKS/Tor, envelopa em torsocks para tunelar sem vazar o IP real
+            # (ffmpeg não fala SOCKS nativamente); --isolate-user isola o DNS também.
+            prefix = (
+                [_TORSOCKS_BIN, "--isolate"]
+                if USE_TORSOCKS_FOR_FFMPEG and _TORSOCKS_BIN
+                else []
+            )
             try:
                 proc = subprocess.run(
                     [
+                        *prefix,
                         ffmpeg,
                         "-hide_banner",
                         "-loglevel",
@@ -2656,6 +3010,7 @@ def validate_playlist(
         "http_preflight_timeout_base": DEFAULT_HTTP_PREFLIGHT_TIMEOUT,
         "socks_proxy": is_socks_proxy_configured(),
         "active_probe": DEFAULT_ACTIVE_PROBE,
+        "ffmpeg_via_torsocks": USE_TORSOCKS_FOR_FFMPEG and DEFAULT_ACTIVE_PROBE,
         "host_prefilter_enabled": DEFAULT_HOST_PREFILTER,
         "host_prefilter_min_urls": DEFAULT_HOST_PREFILTER_MIN_URLS,
         "host_prefilter_sample": DEFAULT_HOST_PREFILTER_SAMPLE,
@@ -3599,6 +3954,19 @@ def build_parser() -> argparse.ArgumentParser:
         return discover_sources(args.max_links, args.workers)
 
     p.set_defaults(func=_run_discover)
+
+    p = sub.add_parser(
+        "discover-fast",
+        help="gera M3U de canais FAST direto da API (Pluto TV) na árvore raw do dia",
+    )
+    p.add_argument(
+        "--provider",
+        default="pluto",
+        choices=["pluto"],
+        help="provedor FAST (padrão: pluto)",
+    )
+    p.add_argument("--limit", type=int, default=0, help="máximo de canais (0 = todos)")
+    p.set_defaults(func=lambda args: fetch_fast_pluto(limit=args.limit))
 
     p = sub.add_parser("fetch", help="baixa fontes diretas e descobertas")
     p.add_argument("--timeout", type=int, default=DEFAULT_FETCH_TIMEOUT)

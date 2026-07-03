@@ -289,6 +289,26 @@ Saída em `data/discovered/<data>/discovered_sources.txt`. O cache de páginas d
 > Disponível só via `python3 src/iptv_pipeline.py discover --profile <FILE>`
 > (não exposto pelo wrapper `./iptv`).
 
+### `discover-fast`
+
+Gera um M3U de canais **FAST** (free ad-supported TV) direto da API pública do
+provedor, sem depender de repos de terceiros. Escreve na mesma árvore que o
+`fetch` produz (`data/raw/<data>/fast-pluto/`), então o `merge` seguinte já
+inclui os canais.
+
+```bash
+./iptv discover-fast [--provider pluto] [--limit N]
+```
+
+| Flag         | Padrão  | Descrição                              |
+| ------------ | ------- | -------------------------------------- |
+| `--provider` | `pluto` | Provedor FAST (atualmente só Pluto TV) |
+| `--limit`    | `0`     | Máximo de canais (0 = todos)           |
+
+A região é inferida pelo IP de saída — combine com `ALL_PROXY`/Tor para gerar a
+lista de outro país. As URLs HLS são montadas com os `stitcherParams` da sessão.
+Exemplo de fluxo diário: `./iptv discover-fast && ./iptv merge && ./iptv validate`.
+
 ---
 
 ### `search`
@@ -461,6 +481,29 @@ com uma nota datada.
 
 Sem `--apply`, retorna JSON com as fontes candidatas sem modificar nada.
 Com `--apply`, comenta as linhas correspondentes em `config/sources.txt`.
+
+#### Modo `--revive` (inverso)
+
+Re-sonda as fontes **já em quarentena** (comentadas) baixando uma amostra real de
+streams e descomenta as que voltaram a funcionar. Automatiza o ciclo manual de
+recuperar fontes que revivem no upstream.
+
+```bash
+./iptv quarantine-check --revive [--min-success-pct 25] [--sample-size 12] [--max-viable-entries 50000] [--apply]
+```
+
+| Flag                   | Padrão  | Descrição                                                          |
+| ----------------------- | ------- | ------------------------------------------------------------------ |
+| `--revive`              | `false` | Ativa o modo inverso                                               |
+| `--min-success-pct`     | `25.0`  | Taxa mínima na amostra para reativar (default do revive)           |
+| `--sample-size`         | `12`    | Quantos streams testar por fonte                                   |
+| `--max-viable-entries`  | `50000` | Fontes maiores que isso seguem inviáveis (0 = sem limite)          |
+| `--apply`               | `false` | Sem a flag, só lista candidatas; com ela, descomenta em sources.txt |
+
+O probe baixa só a **cabeça** da playlist (5 MB via Range HTTP,
+`IPTV_REVIVAL_PROBE_MAX_BYTES`). Fontes cujo download é truncado nesse teto são
+tratadas como grandes demais e **não** reativadas automaticamente — a menos que
+o fetch diário também esteja capado (ver `IPTV_FETCH_MAX_BYTES`).
 
 ---
 

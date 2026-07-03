@@ -332,6 +332,9 @@ Todas sobrescrevem os padrões do código sem alterar arquivos de config.
 | `IPTV_FETCH_WORKERS` | `32`       | Threads de download paralelo                    |
 | `IPTV_FETCH_RETRIES` | `1`        | Tentativas em caso de falha                     |
 | `IPTV_FETCH_LIMIT`   | `0`        | Baixar só N fontes (0 = todas)                  |
+| `IPTV_FETCH_MAX_BYTES` | `0`      | Teto de bytes por fonte (Range HTTP; 0 = ilimitado). Trunca dumps gigantes em vez de abortar |
+| `IPTV_SOURCE_MAX_ENTRIES` | `0`   | Teto de entradas por fonte no merge (0 = ilimitado)  |
+| `IPTV_REVIVAL_PROBE_MAX_BYTES` | `5242880` | Teto de bytes ao sondar saúde de fonte no `--revive` |
 | `IPTV_USER_AGENT`    | Chrome 124 | User-Agent enviado nas requisições              |
 | `HTTP_PROXY`         | —          | Proxy HTTP para downloads                       |
 | `HTTPS_PROXY`        | —          | Proxy HTTPS para downloads                      |

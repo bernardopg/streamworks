@@ -72,6 +72,7 @@ from iptv_pipeline import (  # noqa: E402
     compress_old_data,
     daily_refresh,
     discover_sources,
+    fetch_fast_pluto,
     parse_cli_playlist,
     search_entries,
     VALIDATION_PRESETS,
@@ -89,6 +90,8 @@ from iptv_pipeline import (  # noqa: E402
     render_validation_report_html,
     suggest_quarantine,
     apply_quarantine,
+    suggest_revival,
+    apply_revival,
     today_str,
     validate_playlist,
 )
@@ -1276,9 +1279,25 @@ def _cmd_report_html(args: argparse.Namespace) -> dict[str, str]:
 
 
 def _cmd_quarantine_check(args: argparse.Namespace) -> dict[str, Any]:
+    if getattr(args, "revive", False):
+        min_pct = args.min_success_pct if args.min_success_pct is not None else 25.0
+        candidates = suggest_revival(
+            min_success_pct=min_pct,
+            sample_size=args.sample_size,
+            max_viable_entries=args.max_viable_entries,
+        )
+        if not args.apply:
+            return {
+                "mode": "revive-dry-run",
+                "candidates": len(candidates),
+                "sources": candidates,
+            }
+        applied = apply_revival(candidates, date=args.date)
+        return {"mode": "revive-apply", "reactivated": applied, "sources": candidates}
+    min_pct = args.min_success_pct if args.min_success_pct is not None else 5.0
     suggestions = suggest_quarantine(
         date=args.date,
-        min_success_pct=args.min_success_pct,
+        min_success_pct=min_pct,
         min_total=args.min_total,
     )
     if not args.apply:
@@ -1578,12 +1597,34 @@ def build_parser() -> argparse.ArgumentParser:
         help="sugere (ou aplica) quarentena de fontes com taxa de sucesso muito baixa",
     )
     p.add_argument("--date", default=None, metavar="YYYY-MM-DD", help="padrao: hoje")
-    p.add_argument("--min-success-pct", type=float, default=5.0)
+    p.add_argument(
+        "--min-success-pct",
+        type=float,
+        default=None,
+        help="limiar de sucesso (padrao: 5%% em quarentena, 25%% em --revive)",
+    )
     p.add_argument("--min-total", type=int, default=20)
+    p.add_argument(
+        "--revive",
+        action="store_true",
+        help="modo inverso: re-sonda fontes em quarentena e sugere/reativa as que voltaram",
+    )
+    p.add_argument(
+        "--sample-size",
+        type=int,
+        default=12,
+        help="quantos streams amostrar por fonte no --revive (padrao: 12)",
+    )
+    p.add_argument(
+        "--max-viable-entries",
+        type=int,
+        default=50000,
+        help="no --revive, fontes acima deste nº de entradas seguem inviáveis (0 = sem limite)",
+    )
     p.add_argument(
         "--apply",
         action="store_true",
-        help="comenta as fontes sugeridas em config/sources.txt (padrao: apenas lista)",
+        help="aplica em config/sources.txt: comenta (quarentena) ou descomenta (--revive)",
     )
     p.set_defaults(func=_cmd_quarantine_check)
 
@@ -1875,6 +1916,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--max-links", type=int, default=500)
     p.add_argument("--workers", type=int, default=8)
     p.set_defaults(func=lambda args: discover_sources(args.max_links, args.workers))
+
+    p = sub.add_parser(
+        "discover-fast",
+        help="gera M3U de canais FAST direto da API (Pluto TV) na árvore raw do dia",
+    )
+    p.add_argument("--provider", default="pluto", choices=["pluto"])
+    p.add_argument("--limit", type=int, default=0, help="máximo de canais (0 = todos)")
+    p.set_defaults(func=lambda args: fetch_fast_pluto(limit=args.limit))
 
     p = sub.add_parser("search", help="busca entradas nas playlists atuais")
     p.add_argument("query")
