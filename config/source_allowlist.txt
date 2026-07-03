@@ -6,3 +6,6 @@ raw.githubusercontent.com
 telechancho.github.io
 m3u.cl
 tv.meuted.io
+tdtchannels.com
+gitlab.com
+zbds.top

@@ -11,3 +11,4 @@ iptv-org-community-worker|https://worker-9dd4.onrender.com/guide.xml|global|EPG 
 # br-iptv-org-meuguia|https://iptv-org.github.io/epg/guides/pt/meuguia.tv.epg.xml.gz|country/br|EPG meuguia.tv via iptv-org
 # br-iptv-org-claro|https://iptv-org.github.io/epg/guides/pt/claro.com.br.epg.xml.gz|country/br|EPG claro.com.br via iptv-org
 # br-iptv-org-mi-tv|https://iptv-org.github.io/epg/guides/pt/mi.tv.epg.xml.gz|country/br|EPG mi.tv via iptv-org
+mjh-pluto-br|https://i.mjh.nz/PlutoTV/br.xml.gz|country/br|EPG Pluto TV Brasil (i.mjh.nz, atualizado diário — playlists m3u8 do site foram descontinuadas, só EPG)
