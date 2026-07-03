@@ -95,8 +95,14 @@ Calibrados automaticamente para o hardware detectado (CPUs + RAM):
 | `Agressivo`   | Hardware bom — alta concorrência, timeouts maiores                 |
 | `Laboratório` | Máxima agressividade para testes controlados                       |
 | `Overnight`   | Runs longos sem pressa — conservador, sem limite de entradas       |
+| `Tor/SOCKS`   | Proxy SOCKS/Tor ativo — poucos workers, timeouts altos (latência)  |
 
 Selecione o preset e clique em `Aplicar preset` para sobrescrever os parâmetros atuais.
+
+> O preset `Tor/SOCKS` ajusta workers/timeouts para a latência da rede Tor.
+> Combine com a seção **Proxy / VPN / Tor** das configurações (`all_proxy =
+> socks5h://127.0.0.1:9050`). O preflight HTTP é auto-elevado para 20s quando um
+> proxy SOCKS é detectado.
 
 #### Import/Export de bundle
 

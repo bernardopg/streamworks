@@ -244,12 +244,77 @@ Parâmetros persistidos pela GUI. Atualizado automaticamente pela tela de Config
   "proxy": {
     "http_proxy": "",
     "https_proxy": "",
-    "no_proxy": ""
+    "all_proxy": "socks5h://127.0.0.1:9050",
+    "no_proxy": "127.0.0.1,::1,localhost"
   }
 }
 ```
 
-`theme` aceita `dark` ou `light`; reinicie a GUI após alterar. A seção `proxy` injeta `HTTP_PROXY`, `HTTPS_PROXY` e `NO_PROXY` nos subprocessos `update`, `validate`, `full-validation` e `daily`; deixe campos vazios para herdar o ambiente do sistema.
+`theme` aceita `dark` ou `light`; reinicie a GUI após alterar.
+
+### Proxy / VPN / Tor
+
+A seção `proxy` injeta as variáveis nos subprocessos `update`, `validate`,
+`full-validation` e `daily`. Campos vazios herdam o ambiente do sistema.
+
+| Campo        | Variável injetada | Uso                                                       |
+| ------------ | ----------------- | --------------------------------------------------------- |
+| `http_proxy` | `HTTP_PROXY`      | Proxy HTTP CONNECT                                        |
+| `https_proxy`| `HTTPS_PROXY`     | Proxy HTTPS CONNECT                                       |
+| `all_proxy`  | `ALL_PROXY`       | **SOCKS5/Tor** — ex.: `socks5h://127.0.0.1:9050`          |
+| `no_proxy`   | `NO_PROXY`        | Hosts isentos (loopback é sempre incluído automaticamente)|
+
+**Tor.** Com `all_proxy` apontando para a porta SOCKS do Tor, todo o egresso
+HTTP do pipeline (download de fontes via `curl` e fetch de texto) passa pela
+rede Tor. O fallback `urllib` também é roteado via SOCKS por um override de
+`socket.create_connection`. `127.0.0.1`, `::1`, `localhost` e redes privadas
+permanecem em conexão direta, então o control-room local (`127.0.0.1:8472`)
+nunca é tunelado — mas o próprio processo do control-room **herda** o proxy
+quando iniciado pela GUI, de modo que o HLS proxy reverso e o fetch de logo
+também saem pela rede Tor.
+
+**Proteção contra vazamento de IP (probe ffmpeg).** O `ffmpeg` **não** suporta
+proxy SOCKS (não há protocolo `socks` em `ffmpeg -protocols`); sob Tor ele
+conectaria direto ao stream e vazaria o IP real. Por isso o probe ativo com
+ffmpeg é **desligado automaticamente** quando há proxy SOCKS configurado — a
+validação passa a depender só do preflight HTTP via `curl`, que tunela
+nativamente. O relatório expõe `active_probe: false` nesse modo.
+
+- Forçar o probe ativo mesmo sob SOCKS (assumindo o vazamento): `IPTV_ACTIVE_PROBE=1`.
+- Desligar o probe também sem proxy (validação só por reachability HTTP): `IPTV_ACTIVE_PROBE=0`.
+
+**Proteção contra vazamento de DNS.** Esquemas `socks5://`/`socks4://` resolvem
+o DNS **localmente** (o resolver do sistema vê os hostnames acessados mesmo com
+o tráfego indo pela rede Tor). O pipeline reescreve automaticamente
+`socks5://`→`socks5h://` e `socks4://`→`socks4a://` no ambiente, forçando
+resolução remota em `curl` e no override de `urllib`. Prefira já configurar com
+o sufixo `h`/`a`.
+
+> Limitação conhecida: o guard SSRF do proxy de logo do control-room resolve o
+> DNS localmente (`getaddrinfo`) apenas para bloquear alvos em redes privadas; a
+> conexão de dados em si vai pela rede Tor.
+
+**Validação via Tor.** A latência da rede Tor derruba o preflight padrão (4s).
+Para contornar:
+
+- O preflight HTTP é **auto-elevado para 20s** quando SOCKS está ativo (a menos
+  que `IPTV_HTTP_PREFLIGHT_TIMEOUT` esteja definido). Visível em `./iptv stats`
+  (`http_preflight_timeout` vs `http_preflight_timeout_base`, `socks_proxy`).
+- Use o preset `tor` (workers=8, timeout=30s) para timeouts coerentes:
+
+```bash
+ALL_PROXY=socks5h://127.0.0.1:9050 ./iptv validate --preset tor
+```
+
+Um aviso `[warn] proxy SOCKS/Tor ativo...` é emitido no início da validação.
+
+Para iniciar o Tor no Arch:
+
+```bash
+sudo pacman -S --needed tor torsocks
+sudo systemctl enable --now tor.service   # SOCKS5 em 127.0.0.1:9050
+curl --socks5-hostname 127.0.0.1:9050 -s https://api.ipify.org   # confirma IP de saída
+```
 
 Edite pela GUI ou manualmente. A GUI recarrega ao abrir.
 
@@ -270,6 +335,7 @@ Todas sobrescrevem os padrões do código sem alterar arquivos de config.
 | `IPTV_USER_AGENT`    | Chrome 124 | User-Agent enviado nas requisições              |
 | `HTTP_PROXY`         | —          | Proxy HTTP para downloads                       |
 | `HTTPS_PROXY`        | —          | Proxy HTTPS para downloads                      |
+| `ALL_PROXY`          | —          | **SOCKS5/Tor** (ex.: `socks5h://127.0.0.1:9050`)|
 | `NO_PROXY`           | —          | Hosts que devem ignorar proxy                   |
 
 ### Validação
@@ -303,7 +369,8 @@ O cache fica em `data/validation_cache.db` (SQLite, WAL mode, thread-safe).
 | Variável                              | Padrão   | Descrição                                                     |
 | ------------------------------------- | -------- | ------------------------------------------------------------- |
 | `IPTV_HTTP_PREFLIGHT`                 | `1`      | Faz um probe HTTP rápido antes da validação pesada (`ffmpeg`) |
-| `IPTV_HTTP_PREFLIGHT_TIMEOUT`         | `4`      | Timeout do probe HTTP rápido (segundos)                       |
+| `IPTV_HTTP_PREFLIGHT_TIMEOUT`         | `4`      | Timeout do probe HTTP rápido (segundos); auto-eleva p/ 20s sob SOCKS |
+| `IPTV_ACTIVE_PROBE`                   | auto     | Probe ativo com `ffmpeg`. Auto: `0` sob proxy SOCKS (anti-vazamento de IP), `1` caso contrário. Force com `0`/`1` |
 | `IPTV_HOST_PREFILTER`                 | `1`      | Amostra hosts de alto volume e pula os claramente “mortos”    |
 | `IPTV_HOST_PREFILTER_MIN_URLS`        | `5000`   | Só aplica host-prefilter acima desse volume por host          |
 | `IPTV_HOST_PREFILTER_SAMPLE`          | `25`     | Quantidade de URLs usadas na amostra por host                 |

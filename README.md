@@ -132,7 +132,7 @@ Dependências opcionais de desenvolvimento ficam em `requirements-dev.txt` e no
 | `./iptv kodi-setup` | Configura playlist/EPG no Kodi e tenta abrir o app |
 
 Presets de validação disponíveis: `fast`, `turbo`, `max`, `moderate`,
-`thorough` e `overnight`.
+`thorough`, `overnight` e `tor` (otimizado para proxy SOCKS/Tor).
 
 ## Configuração
 

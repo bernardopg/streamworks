@@ -8,9 +8,11 @@ import csv
 import base64
 import html
 import json
+import ipaddress
 import os
 import re
 import shutil
+import socket
 import sqlite3
 import subprocess
 import sys
@@ -45,18 +47,146 @@ USER_AGENT = os.environ.get(
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
 )
 
-# Suporte a proxy HTTP — lido das variáveis de ambiente padrão
+# Suporte a proxy HTTP/SOCKS — lido das variáveis de ambiente padrão.
+# HTTP/HTTPS CONNECT proxies: HTTP_PROXY/HTTPS_PROXY/NO_PROXY (curl e urllib).
+# SOCKS (ex.: Tor socks5h://127.0.0.1:9050): ALL_PROXY/all_proxy — curl lê
+# nativamente; o fallback urllib é atendido via override de socket.create_connection,
+# pois o ProxyHandler do stdlib não suporta SOCKS.
+
+
+def _harden_socks_dns() -> None:
+    """Reescreve socks5://→socks5h:// (e socks4://→socks4a://) no ambiente.
+
+    Sem o sufixo de resolução remota (`h`/`a`) o curl e demais processos filhos
+    resolvem o DNS localmente, vazando os hostnames acessados para o resolver do
+    sistema mesmo com o tráfego indo pela rede SOCKS/Tor. Normalizar aqui garante
+    que curl, ffmpeg (quando aplicável) e o override de urllib façam DNS remoto.
+    """
+    remap = {"socks5": "socks5h", "socks4": "socks4a"}
+    for var in (
+        "ALL_PROXY",
+        "all_proxy",
+        "HTTPS_PROXY",
+        "https_proxy",
+        "HTTP_PROXY",
+        "http_proxy",
+    ):
+        val = os.environ.get(var)
+        if not val:
+            continue
+        scheme, sep, rest = val.partition("://")
+        if sep and scheme.lower() in remap:
+            os.environ[var] = f"{remap[scheme.lower()]}{sep}{rest}"
+
+
+_harden_socks_dns()
 _HTTP_PROXY = os.environ.get("HTTP_PROXY") or os.environ.get("http_proxy") or ""
 _HTTPS_PROXY = os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy") or ""
+_ALL_PROXY = os.environ.get("ALL_PROXY") or os.environ.get("all_proxy") or ""
 _NO_PROXY = os.environ.get("NO_PROXY") or os.environ.get("no_proxy") or ""
 
 
+def _no_proxy_hosts() -> set[str]:
+    """Hosts que nunca passam pelo proxy — sempre inclui loopback."""
+    raw = _NO_PROXY or os.environ.get("NO_PROXY", "")
+    hosts = {h.strip().lower().lstrip(".") for h in raw.split(",") if h.strip()}
+    hosts.update({"127.0.0.1", "::1", "localhost", "0.0.0.0"})
+    return hosts
+
+
+def _is_no_proxy_host(host: str) -> bool:
+    host = (host or "").lower()
+    if not host:
+        return True
+    bypass = _no_proxy_hosts()
+    if host in bypass:
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+        if ip.is_loopback or ip.is_private:
+            return True
+    except ValueError:
+        pass
+    return any(host == b or host.endswith("." + b) for b in bypass)
+
+
+def is_socks_proxy_configured() -> bool:
+    """True quando há proxy SOCKS ativo no ambiente (ex.: Tor)."""
+    for candidate in (_HTTPS_PROXY, _HTTP_PROXY, _ALL_PROXY):
+        if candidate.split("://", 1)[0].lower().startswith("socks"):
+            return True
+    return False
+
+
+def _socks_settings() -> tuple[int, str, int] | None:
+    """Extrai (tipo, host, porta) do proxy SOCKS configurado; tipo 5=SOCKS5, 4=SOCKS4."""
+    for candidate in (_HTTPS_PROXY, _HTTP_PROXY, _ALL_PROXY):
+        scheme = candidate.split("://", 1)[0].lower()
+        if not scheme.startswith("socks"):
+            continue
+        ptype = 5 if scheme in {"socks5", "socks5h"} else 4
+        rest = candidate.split("://", 1)[1] if "://" in candidate else candidate
+        parsed = urlparse("scheme://" + rest)
+        return (ptype, parsed.hostname or "127.0.0.1", parsed.port or 9050)
+    return None
+
+
+_SOCKET_PATCHED = False
+_ORIG_CREATE_CONNECTION = socket.create_connection
+
+
+def _install_socks_patch() -> None:
+    """Faz urllib usar SOCKS via override de socket.create_connection.
+
+    Conexões para loopback, redes privadas e hosts em NO_PROXY permanecem diretas.
+    curl e ffmpeg são processos separados e leem ALL_PROXY/NO_PROXY do ambiente.
+    Sem efeito quando não há proxy SOCKS ou PySocks não está disponível.
+    """
+    global _SOCKET_PATCHED
+    if _SOCKET_PATCHED:
+        return
+    settings = _socks_settings()
+    if not settings:
+        return
+    try:
+        import socks  # type: ignore[import-untyped]  # PySocks (opcional)
+    except ImportError:
+        return
+    ptype, addr, port = settings
+    socks_type = socks.SOCKS5 if ptype == 5 else socks.SOCKS4
+
+    def _socks_create_connection(
+        address,
+        timeout=socket._GLOBAL_DEFAULT_TIMEOUT,
+        source_address=None,
+    ):
+        host = address[0] if address else ""
+        if _is_no_proxy_host(host):
+            return _ORIG_CREATE_CONNECTION(address, timeout, source_address)
+        s = socks.socksocket()
+        s.set_proxy(socks_type, addr, port, rdns=True)
+        if timeout is not socket._GLOBAL_DEFAULT_TIMEOUT:
+            s.settimeout(timeout)
+        s.connect(address)
+        return s
+
+    socket.create_connection = _socks_create_connection  # type: ignore[assignment]
+    _SOCKET_PATCHED = True
+
+
+# Ativa o patch SOCKS no import quando um proxy SOCKS estiver no ambiente.
+_install_socks_patch()
+
+
 def _build_urllib_opener() -> OpenerDirector | None:
-    """Constrói um opener urllib com ProxyHandler se proxy estiver configurado."""
+    """Constrói opener urllib com ProxyHandler para proxies HTTP CONNECT.
+
+    SOCKS é tratado em _install_socks_patch() (ProxyHandler não suporta SOCKS).
+    """
     proxies: dict[str, str] = {}
-    if _HTTP_PROXY:
+    if _HTTP_PROXY and not _HTTP_PROXY.split("://", 1)[0].lower().startswith("socks"):
         proxies["http"] = _HTTP_PROXY
-    if _HTTPS_PROXY:
+    if _HTTPS_PROXY and not _HTTPS_PROXY.split("://", 1)[0].lower().startswith("socks"):
         proxies["https"] = _HTTPS_PROXY
     if proxies or _NO_PROXY:
         handler = ProxyHandler(proxies)
@@ -86,6 +216,9 @@ VALIDATION_PRESETS: dict[str, dict[str, int]] = {
     "moderate": {"workers": 32, "timeout": 15},
     "thorough": {"workers": 16, "timeout": 30},
     "overnight": {"workers": 8, "timeout": 60},
+    # Otimizado para Tor/SOCKS: poucos workers (latência + cortesia aos exit-nodes)
+    # e timeout alto pra acomodar o preflight elevado.
+    "tor": {"workers": 8, "timeout": 30},
 }
 DEFAULT_FETCH_TIMEOUT = int(os.environ.get("IPTV_FETCH_TIMEOUT", "45"))
 DEFAULT_FETCH_WORKERS = int(os.environ.get("IPTV_FETCH_WORKERS", "32"))
@@ -109,6 +242,26 @@ DEFAULT_HOST_DELAY_MS = int(os.environ.get("IPTV_HOST_DELAY_MS", "0"))
 # Feature: preflight rápido antes da validação pesada
 DEFAULT_HTTP_PREFLIGHT = _env_flag("IPTV_HTTP_PREFLIGHT", True)
 DEFAULT_HTTP_PREFLIGHT_TIMEOUT = int(os.environ.get("IPTV_HTTP_PREFLIGHT_TIMEOUT", "4"))
+# Com proxy SOCKS (ex.: Tor) a latência exige preflight maior. Auto-eleva o teto
+# do preflight para 20s APENAS quando o usuário não definir IPTV_HTTP_PREFLIGHT_TIMEOUT
+# explicitamente. O preflight real ainda é limitado pelo timeout da validação.
+_SOCKS_PREFLIGHT_FLOOR = 20
+DEFAULT_HTTP_PREFLIGHT_TIMEOUT_EFFECTIVE = (
+    max(DEFAULT_HTTP_PREFLIGHT_TIMEOUT, _SOCKS_PREFLIGHT_FLOOR)
+    if (is_socks_proxy_configured() and "IPTV_HTTP_PREFLIGHT_TIMEOUT" not in os.environ)
+    else DEFAULT_HTTP_PREFLIGHT_TIMEOUT
+)
+
+# Probe ativo com ffmpeg: ffmpeg NÃO suporta proxy SOCKS (não há protocolo `socks`
+# em `ffmpeg -protocols`), então sob Tor/SOCKS ele conecta DIRETO ao stream e vaza
+# o IP real do host. Por isso o probe ffmpeg é desligado automaticamente quando há
+# proxy SOCKS configurado — a validação passa a depender só do preflight curl, que
+# tunela nativamente via ALL_PROXY. Para forçar o probe ativo mesmo sob SOCKS
+# (assumindo o vazamento), defina IPTV_ACTIVE_PROBE=1 explicitamente.
+if "IPTV_ACTIVE_PROBE" in os.environ:
+    DEFAULT_ACTIVE_PROBE = _env_flag("IPTV_ACTIVE_PROBE", True)
+else:
+    DEFAULT_ACTIVE_PROBE = not is_socks_proxy_configured()
 DEFAULT_HOST_PREFILTER = _env_flag("IPTV_HOST_PREFILTER", True)
 DEFAULT_HOST_PREFILTER_MIN_URLS = int(
     os.environ.get("IPTV_HOST_PREFILTER_MIN_URLS", "5000")
@@ -1918,7 +2071,9 @@ def validate_stream(
         curl = shutil.which("curl")
         preflight_code: str | None = None
         if curl and DEFAULT_HTTP_PREFLIGHT and scheme in {"http", "https"}:
-            preflight_timeout = max(1, min(timeout, DEFAULT_HTTP_PREFLIGHT_TIMEOUT))
+            preflight_timeout = max(
+                1, min(timeout, DEFAULT_HTTP_PREFLIGHT_TIMEOUT_EFFECTIVE)
+            )
             pre_cmd = [
                 curl,
                 "-L",
@@ -1949,7 +2104,7 @@ def validate_stream(
                 return False, "preflight_timeout"
 
         ffmpeg = shutil.which("ffmpeg")
-        if ffmpeg:
+        if ffmpeg and DEFAULT_ACTIVE_PROBE:
             # ffmpeg não suporta Authorization header diretamente; usa -headers
             headers_opt = []
             if effective_auth:
@@ -2497,7 +2652,10 @@ def validate_playlist(
         "max_inflight": max_inflight,
         "validation_inflight_factor": DEFAULT_VALIDATION_INFLIGHT_FACTOR,
         "http_preflight_enabled": DEFAULT_HTTP_PREFLIGHT,
-        "http_preflight_timeout": DEFAULT_HTTP_PREFLIGHT_TIMEOUT,
+        "http_preflight_timeout": DEFAULT_HTTP_PREFLIGHT_TIMEOUT_EFFECTIVE,
+        "http_preflight_timeout_base": DEFAULT_HTTP_PREFLIGHT_TIMEOUT,
+        "socks_proxy": is_socks_proxy_configured(),
+        "active_probe": DEFAULT_ACTIVE_PROBE,
         "host_prefilter_enabled": DEFAULT_HOST_PREFILTER,
         "host_prefilter_min_urls": DEFAULT_HOST_PREFILTER_MIN_URLS,
         "host_prefilter_sample": DEFAULT_HOST_PREFILTER_SAMPLE,
@@ -3495,6 +3653,17 @@ def build_parser() -> argparse.ArgumentParser:
             p = VALIDATION_PRESETS[args.preset]
             workers, timeout = p["workers"], p["timeout"]
             feedback(f"preset={args.preset} workers={workers} timeout={timeout}s")
+        if is_socks_proxy_configured():
+            dica = "preset=tor em uso" if args.preset == "tor" else "use --preset tor"
+            probe_txt = (
+                "probe ffmpeg ATIVO (IPTV_ACTIVE_PROBE=1) — vaza IP real, ffmpeg ignora SOCKS"
+                if DEFAULT_ACTIVE_PROBE
+                else "probe ffmpeg desligado (evita vazamento de IP); validacao via preflight curl"
+            )
+            feedback(
+                f"proxy SOCKS/Tor ativo: preflight={DEFAULT_HTTP_PREFLIGHT_TIMEOUT_EFFECTIVE}s, "
+                f"latencia alta esperada ({dica}); {probe_txt}"
+            )
         return validate_playlist(
             Path(args.input).expanduser() if args.input else None,
             timeout,

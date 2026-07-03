@@ -133,6 +133,7 @@ DEFAULT_GUI_SETTINGS: dict[str, Any] = {
     "proxy": {
         "http_proxy": "",
         "https_proxy": "",
+        "all_proxy": "",
         "no_proxy": "",
     },
 }
@@ -171,6 +172,7 @@ PRESET_ORDER = (
     "agressivo",
     "laboratorio",
     "overnight",
+    "tor",
 )
 WINDOW_GEOMETRY = "1180x720"
 WINDOW_MIN_SIZE = (980, 620)
@@ -408,6 +410,37 @@ def build_runtime_presets(hardware: dict[str, int | str]) -> dict[str, dict]:
                     "workers": overnight_full_workers,
                     "timeout": 18,
                     "progress_every": 100,
+                    "input": str(ROOT / "playlists" / "current" / "normalized.m3u"),
+                },
+                "control_room": {
+                    "host": DEFAULT_SERVER_HOST,
+                    "port": DEFAULT_SERVER_PORT,
+                },
+            },
+        },
+        "tor": {
+            "label": "Tor / SOCKS",
+            "description": (
+                "Sintonizado para proxy SOCKS/Tor: poucos workers e timeouts altos "
+                "para tolerar a latência da rede Tor."
+            ),
+            "settings": {
+                "update": {
+                    "workers": 6,
+                    "timeout": 120,
+                    "progress_every": 25,
+                    "limit": 0,
+                },
+                "validate": {
+                    "workers": 6,
+                    "timeout": 35,
+                    "progress_every": 25,
+                    "limit": 0,
+                },
+                "full_validation": {
+                    "workers": 6,
+                    "timeout": 35,
+                    "progress_every": 25,
                     "input": str(ROOT / "playlists" / "current" / "normalized.m3u"),
                 },
                 "control_room": {
@@ -864,18 +897,34 @@ class IptvGUI(_WorkerMixin):
         return value if isinstance(value, dict) else {}
 
     def _proxy_env(self) -> dict[str, str]:
-        """Return env overrides for proxy settings (empty dict if none configured)."""
+        """Return env overrides for proxy settings (empty dict if none configured).
+
+        Suporta HTTP CONNECT (HTTP_PROXY/HTTPS_PROXY) e SOCKS5/Tor via ALL_PROXY.
+        Loopback é sempre isento em NO_PROXY para não quebrar o control-room local
+        nem streams servidos pelo próprio backend (127.0.0.1:8472).
+        """
         proxy = self._section("proxy")
         env: dict[str, str] = {}
-        for key, env_var in [
-            ("http_proxy", "HTTP_PROXY"),
-            ("https_proxy", "HTTPS_PROXY"),
-            ("no_proxy", "NO_PROXY"),
-        ]:
+        no_proxy_parts: list[str] = []
+
+        def _emit(key: str, env_var: str) -> str:
             val = str(proxy.get(key, "")).strip()
             if val:
                 env[env_var] = val
                 env[env_var.lower()] = val
+            return val
+
+        _emit("http_proxy", "HTTP_PROXY")
+        _emit("https_proxy", "HTTPS_PROXY")
+        _emit("all_proxy", "ALL_PROXY")
+
+        configured = str(proxy.get("no_proxy", "")).strip()
+        if configured:
+            no_proxy_parts.append(configured)
+        no_proxy_parts.append("127.0.0.1,::1,localhost")
+        no_proxy_val = ",".join(no_proxy_parts)
+        env["NO_PROXY"] = no_proxy_val
+        env["no_proxy"] = no_proxy_val
         return env
 
     def _control_room_host(self) -> str:
@@ -1879,6 +1928,7 @@ class IptvGUI(_WorkerMixin):
             fields=[
                 ("HTTP_PROXY", "proxy", "http_proxy", 40),
                 ("HTTPS_PROXY", "proxy", "https_proxy", 40),
+                ("ALL_PROXY (SOCKS/Tor)", "proxy", "all_proxy", 40),
                 ("NO_PROXY", "proxy", "no_proxy", 40),
             ],
         )
@@ -2780,7 +2830,7 @@ class IptvGUI(_WorkerMixin):
             raise ValueError("full_validation.input não pode ficar vazio.")
         settings["full_validation"]["input"] = input_path
 
-        for field in ("http_proxy", "https_proxy", "no_proxy"):
+        for field in ("http_proxy", "https_proxy", "all_proxy", "no_proxy"):
             var = self._settings_vars.get(f"proxy.{field}")
             if var:
                 settings.setdefault("proxy", {})[field] = var.get().strip()
@@ -3654,6 +3704,10 @@ class IptvGUI(_WorkerMixin):
             self._log("control_room_server.py nao encontrado.", tag="bad")
             return
         try:
+            # Herda o proxy configurado (HTTP/SOCKS/Tor) para que o HLS proxy
+            # reverso e o fetch de logo do servidor também saiam pela mesma rede;
+            # sem isso o control_room vazaria o IP real mesmo com Tor ativo.
+            server_env = {**os.environ, **self._proxy_env()}
             self._server_proc = subprocess.Popen(
                 [
                     PY,
@@ -3667,6 +3721,7 @@ class IptvGUI(_WorkerMixin):
                 stderr=subprocess.DEVNULL,
                 stdin=subprocess.DEVNULL,
                 start_new_session=True,
+                env=server_env,
             )
             self._log(f"Streamworks online em {server_url}", tag="ok")
             self._refresh_status()

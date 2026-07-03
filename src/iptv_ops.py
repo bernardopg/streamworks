@@ -75,6 +75,9 @@ from iptv_pipeline import (  # noqa: E402
     parse_cli_playlist,
     search_entries,
     VALIDATION_PRESETS,
+    DEFAULT_ACTIVE_PROBE,
+    DEFAULT_HTTP_PREFLIGHT_TIMEOUT_EFFECTIVE,
+    is_socks_proxy_configured,
     feedback,
     fetch_sources,
     load_epg_urls,
@@ -1654,6 +1657,19 @@ def build_parser() -> argparse.ArgumentParser:
             pr = VALIDATION_PRESETS[args.preset]
             workers, timeout = pr["workers"], pr["timeout"]
             feedback(f"preset={args.preset} workers={workers} timeout={timeout}s")
+        if is_socks_proxy_configured():
+            dica = "preset=tor em uso" if args.preset == "tor" else "use --preset tor"
+            probe_txt = (
+                "probe ffmpeg ATIVO (IPTV_ACTIVE_PROBE=1) — vaza IP real"
+                if DEFAULT_ACTIVE_PROBE
+                else "probe ffmpeg desligado (anti-vazamento); validacao via preflight curl"
+            )
+            feedback(
+                f"proxy SOCKS/Tor ativo: preflight="
+                f"{DEFAULT_HTTP_PREFLIGHT_TIMEOUT_EFFECTIVE}s, "
+                f"latencia alta esperada ({dica}); {probe_txt}",
+                level="warn",
+            )
         return validate_playlist(
             Path(args.input).expanduser() if args.input else None,
             timeout,

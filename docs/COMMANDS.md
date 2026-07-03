@@ -87,7 +87,7 @@ Testa cada URL da biblioteca atual. Usa cache SQLite (TTL 7 dias por padrão),
 preflight HTTP rápido e host-prefilter para reduzir tempo em hosts massivamente ruins.
 
 ```bash
-./iptv validate [--input <path>] [--timeout N] [--workers N] [--limit N] [--progress-every N] [--no-cache] [--preset fast|turbo|max|moderate|thorough|overnight]
+./iptv validate [--input <path>] [--timeout N] [--workers N] [--limit N] [--progress-every N] [--no-cache] [--preset fast|turbo|max|moderate|thorough|overnight|tor]
 ```
 
 | Flag               | Padrão                             | Descrição                                                              |
@@ -110,6 +110,16 @@ Presets de validação:
 | `moderate`  | `32`    | `15s`   | Padrão equilibrado                               |
 | `thorough`  | `16`    | `30s`   | Mais tolerante com streams lentos                |
 | `overnight` | `8`     | `60s`   | Rodadas longas e conservadoras                   |
+| `tor`       | `8`     | `30s`   | Otimizado para proxy SOCKS/Tor                   |
+
+> **Tor/SOCKS.** Com um proxy SOCKS ativo (`ALL_PROXY=socks5h://...`), o preflight
+> HTTP é auto-elevado para 20s (a menos que `IPTV_HTTP_PREFLIGHT_TIMEOUT` esteja
+> definido) e um aviso é emitido. Use `--preset tor` para timeouts/workers
+> coerentes com a latência da rede Tor. Exemplo:
+>
+> ```bash
+> ALL_PROXY=socks5h://127.0.0.1:9050 ./iptv validate --preset tor
+> ```
 
 Saídas geradas:
 
@@ -138,7 +148,7 @@ O score combina disponibilidade histórica (14 dias), latência observada e conf
 Validação completa com lock de processo (evita rodadas simultâneas) e log dedicado em `logs/`.
 
 ```bash
-./iptv full-validation [--workers N] [--timeout N] [--input <path>] [--progress-every N] [--limit N] [--no-cache] [--preset fast|turbo|max|moderate|thorough|overnight] [--lock-dir <path>] [--pre-normalize|--no-pre-normalize]
+./iptv full-validation [--workers N] [--timeout N] [--input <path>] [--progress-every N] [--limit N] [--no-cache] [--preset fast|turbo|max|moderate|thorough|overnight|tor] [--lock-dir <path>] [--pre-normalize|--no-pre-normalize]
 ```
 
 | Flag                 | Padrão                             | Descrição                                                              |
