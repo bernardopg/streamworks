@@ -289,3 +289,25 @@ it-openiptvitaly|https://raw.githubusercontent.com/xN1ckuz/OpenIPTVItaly/main/Op
 dach-hai-legal|https://gitlab.com/therealteacher/hAI-iptv_List/-/raw/main/dach-legal.m3u|country/de/community|DACH — GitLab hAI-iptv_List legal (803 canais DE/AT/CH)
 in-mylistmv|https://raw.githubusercontent.com/MylistMV/TV/main/play.m3u8|country/in/community|ÍNDIA — MylistMV play (921 canais)
 global-ashik4u|https://raw.githubusercontent.com/ashik4u/iptv-m3u-bot/main/output/all.m3u|global/aggregator|GLOBAL — ashik4u bot agregador auto-verificado diário (159 canais)
+
+# ════════════════════════════════════════════════════════════════════
+# FONTES ADICIONAIS — adicionado 2026-07-03 (sob demanda do mantenedor)
+# Aviso: ECNTV e yIsus-mEx contêm redistribuição de feeds pagos (não-FTA),
+# mantidos ativos por decisão explícita do mantenedor — fogem do padrão
+# legal-only do projeto. Hosts em raw.githubusercontent.com (allowlist ok).
+# ════════════════════════════════════════════════════════════════════
+
+# ─── Global — Coleção mundial FAST/FTA ───
+global-john4787-world|https://raw.githubusercontent.com/John4787/IPTV/main/World%20-%20July%204.m3u|global/collection|GLOBAL — John4787 world FAST/FTA (News/Doco/Culture/Auto/Beaches — BBC/DW/AJ/PBS/Tubi) — nome de arquivo com data, rotativo
+
+# ─── Global — ECNTV (validador, Bangladesh/Asia + FAST) ───
+global-ecntv|https://raw.githubusercontent.com/aalmaruf1702/ecntv-m3u-checker/main/ECNTV_Validated_Playlist.m3u|global/collection|GLOBAL — ECNTV validador (2027 streams válidos de 7413, 27.3%) — Bangladesh/Asia + FAST, inclui feeds pagos
+
+# ─── Esportes — yIsus-mEx/Sports.M3U8 (redistribuição, arquivos estáveis) ───
+sports-yisus-tvtvhd|https://raw.githubusercontent.com/yIsus-mEx/Sports.M3U8/main/TVTVHD.m3u8|category/sports|ESPORTE — yIsus-mEx TVTVHD (ESPN/Fox/TNT/TyC/Sportv/Premiere via tvtvhd.com, referrer-spoofing)
+sports-yisus-roxie|https://raw.githubusercontent.com/yIsus-mEx/Sports.M3U8/main/Roxie.m3u8|category/sports|ESPORTE — yIsus-mEx Roxie (eventos ao vivo F1/IndyCar/MLB/Soccer via roxiestreams.su)
+sports-yisus-sharkstreams|https://raw.githubusercontent.com/yIsus-mEx/Sports.M3U8/main/SharkStreams.m3u8|category/sports|ESPORTE — yIsus-mEx SharkStreams (MLB/WNBA via sharkstreams.net, tokens expiram)
+sports-yisus-slapstreams-nhl|https://raw.githubusercontent.com/yIsus-mEx/Sports.M3U8/main/SlapStreams.NHL.m3u8|category/sports|ESPORTE — yIsus-mEx SlapStreams NHL
+sports-yisus-streameast-mlb|https://raw.githubusercontent.com/yIsus-mEx/Sports.M3U8/main/StreamEast.MLB.m3u8|category/sports|ESPORTE — yIsus-mEx StreamEast MLB
+sports-yisus-streameast-nba|https://raw.githubusercontent.com/yIsus-mEx/Sports.M3U8/main/StreamEast.NBA.m3u8|category/sports|ESPORTE — yIsus-mEx StreamEast NBA (sazonal: vazio fora da temporada)
+sports-yisus-mlbwebcast|https://raw.githubusercontent.com/yIsus-mEx/Sports.M3U8/main/MLBWebcast.m3u8|category/sports|ESPORTE — yIsus-mEx MLBWebcast
