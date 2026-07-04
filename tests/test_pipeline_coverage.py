@@ -4,9 +4,9 @@ Cobre: build_profiles, build_stats, render_dashboard, compress_old_data,
        search_entries, parse_cli_playlist, HostRateLimiter (concorrência e delay).
 discover_sources é coberto com mock HTTP para evitar rede real.
 """
+# ruff: noqa: E402
 from __future__ import annotations
 
-import io
 import json
 import sys
 import tarfile
@@ -224,7 +224,6 @@ class TestBuildStats:
 
 class TestRenderDashboard:
     def test_generates_index_html(self, project_env):
-        env = project_env
         path = render_dashboard()
         assert path.exists()
         assert path.name == "index.html"
@@ -418,7 +417,7 @@ class TestParseCliPlaylist:
         parse_cli_playlist(m3u)
 
         out = capsys.readouterr().out
-        lines = [l for l in out.strip().splitlines() if l]
+        lines = [line for line in out.strip().splitlines() if line]
         assert len(lines) == 4  # header + 3 entries
 
     def test_tsv_contains_url(self, project_env, capsys):
@@ -450,7 +449,7 @@ class TestParseCliPlaylist:
         parse_cli_playlist(m3u)
 
         out = capsys.readouterr().out
-        lines = [l for l in out.strip().splitlines() if l]
+        lines = [line for line in out.strip().splitlines() if line]
         assert lines == ["group\tsource\ttitle\turl"]
 
 

@@ -17,6 +17,7 @@ import { randomBytes } from "crypto";
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
 nativeTheme.themeSource = "dark";
+
 const CONTROL_TOKEN = randomBytes(32).toString("base64url");
 process.env.IPTV_CONTROL_TOKEN = CONTROL_TOKEN;
 
@@ -69,6 +70,8 @@ protocol.registerSchemesAsPrivileged([
 
 // Wayland/GBM não suporta YUV_420_BIPLANAR para scanout — forçar path de software
 if (process.platform === "linux") {
+  // Prefere Wayland em compositors como Hyprland, mas permite fallback para X11.
+  app.commandLine.appendSwitch("ozone-platform-hint", "auto");
   // Chromium 145+/Electron 42 pode tentar inicializar Vulkan em Wayland e
   // emitir ruído no startup. Não usamos --disable-gpu aqui: ele quebra ou
   // degrada fontes HLS/HEVC que dependem do pipeline de vídeo acelerado.
@@ -234,6 +237,22 @@ async function createHlsTsRelayResponse(targetUrl: string): Promise<Response> {
 
   const body = new ReadableStream<Uint8Array>({
     async start(controller) {
+      let closed = false;
+      const safeEnqueue = (chunk: Uint8Array): void => {
+        if (!closed) controller.enqueue(chunk);
+      };
+      const safeClose = (): void => {
+        if (!closed) {
+          closed = true;
+          controller.close();
+        }
+      };
+      const safeError = (err: unknown): void => {
+        if (!closed) {
+          closed = true;
+          controller.error(err);
+        }
+      };
       try {
         while (!cancelled) {
           const manifest = await fetchUpstreamText(mediaUrl);
@@ -250,15 +269,15 @@ async function createHlsTsRelayResponse(targetUrl: string): Promise<Response> {
               headers: UPSTREAM_HEADERS,
             } as RequestInit);
             if (!resp.ok) continue;
-            controller.enqueue(new Uint8Array(await resp.arrayBuffer()));
+            safeEnqueue(new Uint8Array(await resp.arrayBuffer()));
           }
 
           if (manifest.includes("#EXT-X-ENDLIST")) break;
           await sleep(Math.max(1000, targetDuration * 500));
         }
-        controller.close();
+        safeClose();
       } catch (err) {
-        controller.error(err);
+        safeError(err);
       }
     },
     cancel() {
@@ -333,12 +352,29 @@ async function createHlsTranscodeResponse(targetUrl: string): Promise<Response> 
 
   const body = new ReadableStream<Uint8Array>({
     start(controller) {
-      child.stdout?.on("data", (chunk: Buffer) => controller.enqueue(new Uint8Array(chunk)));
-      child.stdout?.on("end", () => controller.close());
-      child.stdout?.on("error", (err) => controller.error(err));
-      child.on("error", (err) => controller.error(err));
+      let closed = false;
+      const safeEnqueue = (chunk: Buffer): void => {
+        if (!closed) controller.enqueue(new Uint8Array(chunk));
+      };
+      const safeClose = (): void => {
+        if (!closed) {
+          closed = true;
+          controller.close();
+        }
+      };
+      const safeError = (err: Error): void => {
+        if (!closed) {
+          closed = true;
+          controller.error(err);
+        }
+      };
+      child.stdout?.on("data", safeEnqueue);
+      child.stdout?.on("end", safeClose);
+      child.stdout?.on("error", safeError);
+      child.on("error", safeError);
       child.on("close", (code) => {
         if (code && code !== 0) pushLog("main", `[ffmpeg] transcode exited with code ${code}`, "warn");
+        safeClose();
       });
     },
     cancel() {
