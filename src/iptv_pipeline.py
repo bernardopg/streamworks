@@ -922,6 +922,30 @@ def probe_playlist_health(
     return result
 
 
+def _coerce_float(value: object, default: float = 0.0) -> float:
+    """Converte valores JSON-like sem passar object direto para float()."""
+    if value is None or value == "":
+        return default
+    if isinstance(value, str | bytes | bytearray | int | float):
+        try:
+            return float(value)
+        except ValueError:
+            return default
+    return default
+
+
+def _coerce_int(value: object, default: int = 0) -> int:
+    """Converte valores JSON-like sem passar object direto para int()."""
+    if value is None or value == "":
+        return default
+    if isinstance(value, str | bytes | bytearray | int | float):
+        try:
+            return int(value)
+        except ValueError:
+            return default
+    return default
+
+
 def _iter_quarantined_lines(lines: list[str]):
     """Gera (índice, linha, spec) para cada linha comentada que é uma spec de fonte.
 
@@ -965,8 +989,8 @@ def suggest_revival(
         health = probe_playlist_health(
             spec.url, sample_size=sample_size, timeout=timeout, source_name=spec.name
         )
-        success = float(health.get("success_pct", 0.0) or 0.0)
-        entries = int(health.get("entries", 0) or 0)
+        success = _coerce_float(health.get("success_pct"))
+        entries = _coerce_int(health.get("entries"))
         truncated = bool(health.get("truncated"))
         # truncou o download no teto de probe → arquivo é grande demais para o
         # fetch diário; conta como inviável (a Ramys de ~100MB cai aqui) a menos
@@ -988,8 +1012,8 @@ def suggest_revival(
                     "line": line,
                     "config_name": spec.name,
                     "success_pct": success,
-                    "sample_ok": int(health.get("sample_ok", 0) or 0),
-                    "sample_total": int(health.get("sample_total", 0) or 0),
+                    "sample_ok": _coerce_int(health.get("sample_ok")),
+                    "sample_total": _coerce_int(health.get("sample_total")),
                     "entries": entries,
                 }
             )
