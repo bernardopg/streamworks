@@ -102,6 +102,19 @@ export function proxyUrl(url: string): string {
   return `iptv://stream?url=${encodeURIComponent(url)}`
 }
 
+// Alguns HLS live vêm com MPEG-TS + áudio MP2, combinação que o hls.js/MSE não
+// estabiliza no Chromium. O main process concatena segmentos TS e entrega para
+// mpegts.js como stream contínuo.
+export function hlsTsProxyUrl(url: string): string {
+  return `iptv://stream?mode=hls-ts&url=${encodeURIComponent(url)}`
+}
+
+// Último fallback para HLS com áudio fora do suporte do Chromium/MSE (ex.: MP2):
+// ffmpeg copia o vídeo e transcodifica só o áudio para AAC em MP4 fragmentado.
+export function hlsTranscodeProxyUrl(url: string): string {
+  return `iptv://stream?mode=hls-transcode&url=${encodeURIComponent(url)}`
+}
+
 export interface PlaylistStatusResponse {
   ok: boolean;
   functional_exists: boolean;

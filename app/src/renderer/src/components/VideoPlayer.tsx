@@ -12,7 +12,7 @@ const loadMpegts = () => import('mpegts.js').then(m => m.default)
 const loadDashjs = () => import('dashjs')
 import ChannelLogo from './ChannelLogo'
 import QualityBadge from './QualityBadge'
-import { proxyUrl, fetchChannels } from '@/api/client'
+import { proxyUrl, hlsTsProxyUrl, hlsTranscodeProxyUrl, fetchChannels } from '@/api/client'
 import { useAppContext } from '@/context/AppContext'
 
 const FOCUSABLE_SELECTOR = [
@@ -282,6 +282,16 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
         }
       }
 
+      // Algumas fontes anunciam .m3u8 mas redirecionam para MPEG-TS contínuo
+      // (ex.: shorteners de IPTV). O probe no main segue redirects e devolve a
+      // URL final; respeitar essa extensão evita abrir hls.js sobre bytes TS.
+      if (probe.finalUrl) {
+        const finalUrlKind = detectKind(probe.finalUrl)
+        if (finalUrlKind !== 'unknown' && finalUrlKind !== kind) {
+          effectiveKind = finalUrlKind
+        }
+      }
+
       const statusLabel = probe.status ? `HTTP ${probe.status}` : 'origem respondeu'
       const ctLabel = probe.contentType ? ` · ${probe.contentType.split(';')[0]}` : ''
       const kindInfo = effectiveKind !== kind ? ` → detectado como ${kindLabel(effectiveKind)}` : ''
@@ -313,11 +323,24 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
         onFail(); return
       }
       let failed = false
+      let startupTimer: number | null = null
+      const clearStartupTimer = () => {
+        if (startupTimer != null) {
+          window.clearTimeout(startupTimer)
+          startupTimer = null
+        }
+      }
       const failOnce = () => {
         if (failed || !stillCurrent()) return
         failed = true
+        clearStartupTimer()
+        video.removeEventListener('loadeddata', onLoadedData)
         if (mpegtsRef.current) { mpegtsRef.current.destroy(); mpegtsRef.current = null }
         onFail()
+      }
+      const onLoadedData = () => {
+        clearStartupTimer()
+        markReady()
       }
       const player = mpegts.createPlayer(
         { type: 'mpegts', url: src, isLive: true },
@@ -338,12 +361,11 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
       mpegtsRef.current = player
       player.attachMediaElement(video)
       player.on(mpegts.Events.ERROR, () => {
-        video.removeEventListener('canplay', markReady)
-        video.removeEventListener('playing', markReady)
+        video.removeEventListener('loadeddata', onLoadedData)
         failOnce()
       })
-      video.addEventListener('canplay', markReady, { once: true })
-      video.addEventListener('playing', markReady, { once: true })
+      video.addEventListener('loadeddata', onLoadedData, { once: true })
+      startupTimer = window.setTimeout(failOnce, 8000)
       player.load()
       video.play().catch((err) => {
         if (!stillCurrent()) return
@@ -359,9 +381,17 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
       if (!stillCurrent()) return
       if (!Hls.isSupported()) { onFail(); return }
       let failed = false
+      let startupTimer: number | null = null
+      const clearStartupTimer = () => {
+        if (startupTimer != null) {
+          window.clearTimeout(startupTimer)
+          startupTimer = null
+        }
+      }
       const failOnce = () => {
         if (failed || !stillCurrent()) return
         failed = true
+        clearStartupTimer()
         if (hlsRef.current) { hlsRef.current.destroy(); hlsRef.current = null }
         onFail()
       }
@@ -382,11 +412,12 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
       hlsRef.current = hls
       hls.loadSource(src)
       hls.attachMedia(video)
+      video.addEventListener('loadeddata', () => { clearStartupTimer(); markReady() }, { once: true })
       hls.on(Hls.Events.MANIFEST_PARSED, (_e, data) => {
         setHlsLevels(data.levels.map(l => ({ height: l.height ?? 0, bitrate: l.bitrate ?? 0 })))
         setHlsCurrentLevel(-1)
         video.play().catch(() => {})
-        markReady()
+        startupTimer = window.setTimeout(failOnce, 8000)
       })
       hls.on(Hls.Events.LEVEL_SWITCHED, (_e, data) => {
         setHlsCurrentLevel(data.level)
@@ -399,14 +430,24 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
     }
 
     const tryNative = (src: string, onFail: () => void) => {
+      let startupTimer: number | null = window.setTimeout(() => {
+        cleanup()
+        onFail()
+      }, 10000)
       const cleanup = () => {
+        if (startupTimer != null) {
+          window.clearTimeout(startupTimer)
+          startupTimer = null
+        }
         video.removeEventListener('error', onErr)
+        video.removeEventListener('loadeddata', onReady)
         video.removeEventListener('loadedmetadata', onReady)
         video.removeEventListener('canplay', onReady)
       }
       const onErr = () => { cleanup(); onFail() }
       const onReady = () => { cleanup(); markReady() }
       video.addEventListener('error', onErr, { once: true })
+      video.addEventListener('loadeddata', onReady, { once: true })
       video.addEventListener('loadedmetadata', onReady, { once: true })
       video.addEventListener('canplay', onReady, { once: true })
       video.src = src
@@ -460,7 +501,7 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
       )
       tryDash(url, () => tryDash(proxied, dashFail))
     } else if (effectiveKind === 'hls') {
-      tryHls(proxied, finalError)
+      tryHls(proxied, () => tryMpegTs(hlsTsProxyUrl(url), () => tryNative(hlsTranscodeProxyUrl(url), finalError)))
     } else if (effectiveKind === 'mpegts') {
       tryMpegTs(proxied, finalError)
     } else if (effectiveKind === 'progressive') {

@@ -174,6 +174,12 @@ busca, favoritos, histórico, player HLS/MPEG-TS, painéis de status/debug/confi
 filtro por marca/canal agrupado. O app inicia o backend local em `127.0.0.1:8472`
 e usa a API do servidor Python.
 
+O player embutido usa uma cadeia de fallbacks para aproximar o comportamento do
+`mpv` em fontes live instáveis: HLS via `hls.js`, MPEG-TS via `mpegts.js`, relay
+HLS→TS e, em último caso, transcode local com `ffmpeg` para corrigir áudio MP2
+incompatível com Chromium/MSE. Veja [docs/PLAYBACK.md](docs/PLAYBACK.md) para a
+arquitetura completa e os comandos de diagnóstico.
+
 A GUI Tk é a mesa operacional para rodar tarefas pesadas, acompanhar logs,
 editar arquivos de configuração, alternar proxy/VPN/Tor, instalar automação e
 gerenciar snapshots. Ela usa os mesmos comandos da CLI.
@@ -244,6 +250,7 @@ tools/                        utilitários auxiliares
 | [docs/CONFIGURATION.md](docs/CONFIGURATION.md) | Arquivos de config e variáveis de ambiente |
 | [docs/GUI.md](docs/GUI.md) | GUI, atalhos, automação, snapshots e launcher |
 | [docs/KODI.md](docs/KODI.md) | Integração Kodi/IPTV Simple Client |
+| [docs/PLAYBACK.md](docs/PLAYBACK.md) | Arquitetura do player Electron, protocolo `iptv://`, HLS/MPEG-TS e fallbacks com ffmpeg |
 | [docs/PROJECT_MAP.md](docs/PROJECT_MAP.md) | Mapa técnico de módulos e artefatos |
 | [Streamworks Design System](Streamworks%20Design%20System/README.md) | Identidade visual, tokens e regras de UI |
 | [TODO.md](TODO.md) | Backlog priorizado |

@@ -105,6 +105,7 @@ export interface StreamProbeResult {
   ok: boolean;
   status?: number;
   contentType?: string;
+  finalUrl?: string;
   error?: string;
   errorCode?: string;
 }

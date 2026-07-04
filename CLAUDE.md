@@ -199,6 +199,10 @@ src/iptv_gui.py        ← GUI Tk (dark/light theme, worker thread, log pane)
         ↓
 src/control_room_server.py  ← HTTP server (localhost:8472, mpv IPC, HLS proxy)
 
+app/                  ← app Electron/React moderno
+app/src/main/index.ts ← main process: backend Python, protocolo iptv://, probe, mpv/ffmpeg
+app/src/renderer/     ← renderer React: navegação, busca, favoritos, VideoPlayer
+
 src/webui/             ← templates HTML/CSS/JS do dashboard
 ```
 
@@ -208,6 +212,50 @@ src/webui/             ← templates HTML/CSS/JS do dashboard
 - **`iptv_ops.py`** — CLI e integração com sistemas externos (Kodi, systemd, cron, mpv). Importa de `iptv_pipeline` e despacha subcomandos.
 - **`iptv_gui.py`** — dispara subprocessos do `./iptv` via `subprocess.Popen`, drena stdout para o painel de log, persiste tema/proxy e edita perfis. Não chama o pipeline diretamente.
 - **`control_room_server.py`** — servidor HTTP local com endpoints para play/stop mpv, status Kodi, HLS proxy reverso e jobs REST (`/api/status`, `/api/update`, `/api/fetch`, `/api/merge`, `/api/normalize`, `/api/profiles`, `/api/archive`, `/api/dashboard`). Importa de `iptv_pipeline` e `iptv_ops`.
+- **`app/`** — app desktop Electron/React. O main process sobe o servidor Python local, registra o protocolo privilegiado `iptv://stream`, faz probes HTTP com `net.request`, segue redirects, executa `mpv`/`ffmpeg` quando necessário e entrega streams sem CORS ao renderer. O renderer usa `VideoPlayer.tsx` para escolher entre HLS, MPEG-TS, DASH, vídeo nativo e fallback externo.
+
+### Playback do app Electron
+
+O player embutido deve aproximar o comportamento do `mpv` para fontes IPTV live,
+mas sem mascarar incompatibilidades do Chromium/MSE. Consulte também
+`docs/PLAYBACK.md`, que é a referência operacional detalhada.
+
+Arquivos centrais:
+
+| Arquivo | Responsabilidade |
+| ------- | ---------------- |
+| `app/src/main/index.ts` | `iptv://stream`, probe de headers/redirects, rewrite de manifests HLS, relays HLS→TS, transcode com ffmpeg, flags Electron/Wayland. |
+| `app/src/renderer/src/components/VideoPlayer.tsx` | Detecção de tipo efetivo, fallback HLS→MPEG-TS→MP4 transcodificado, controles e status visual. |
+| `app/src/renderer/src/api/client.ts` | Helpers para `proxyUrl`, `hlsTsProxyUrl` e `hlsTranscodeProxyUrl`. |
+| `app/src/renderer/src/types/index.ts` | Contrato `StreamProbeResult`, incluindo `finalUrl`. |
+| `app/src/renderer/src/components/VideoPlayer.test.tsx` | Regressões do player e fallbacks. |
+
+Regras importantes:
+
+1. Não marque HLS/MPEG-TS como “playing” apenas por `MANIFEST_PARSED`, `canplay` ou `playing`; aguarde `loadeddata`, que confirma frame real no `<video>`.
+2. O probe precisa seguir redirects e retornar `finalUrl`. URLs `.m3u8` podem virar MPEG-TS contínuo (`.ts`), caso em que abrir `hls.js` diretamente causa timeout ou tela preta.
+3. O proxy `iptv://stream` não pode fazer `arrayBuffer()` em streams binários infinitos antes de confirmar que são manifests HLS. Leia o primeiro chunk para sniff e continue repassando o corpo como stream.
+4. Ordem de fallback para HLS:
+   - `hls.js` com `iptv://stream?url=...`;
+   - relay HLS→TS com `iptv://stream?mode=hls-ts&url=...` para `mpegts.js`;
+   - transcode local com `ffmpeg` em `iptv://stream?mode=hls-transcode&url=...`, copiando vídeo e convertendo áudio incompatível para AAC em MP4 fragmentado.
+5. Band Sports (1080p) é um caso conhecido: HLS TS com H.264 1080p + áudio MP2. `mpv` toca; Chromium/hls.js/mpegts.js podem não estabilizar. O fallback final usa `ffmpeg -c:v copy -c:a aac -movflags frag_keyframe+empty_moov+default_base_moof -f mp4` e player nativo.
+6. Cazé TV FHD usa HEVC/H.265; não reintroduza `--disable-gpu` como “correção” para warnings Vulkan/Wayland, pois isso pode quebrar decode/renderização de vídeo. As flags atuais devem preservar GPU e desabilitar apenas Vulkan/surface problemáticos.
+7. XSports é um caso conhecido de `.m3u8` que redireciona para `.ts`; respeitar `finalUrl` evita abrir bytes TS com `hls.js`.
+
+Validação mínima para mudanças no player:
+
+```bash
+cd app
+npm run typecheck
+npm run test:unit -- --run src/renderer/src/components/VideoPlayer.test.tsx
+npm run test:unit
+npm run build
+cd ..
+./iptv-app
+```
+
+Para streams reais, use `ffprobe` para confirmar codecs e um smoke via Electron/CDP quando mexer em `iptv://stream`, `ffmpeg` ou fallback de player.
 
 ### Fluxo de dados detalhado
 

@@ -56,6 +56,8 @@ function makeEmitter() {
 
 vi.mock('@/api/client', () => ({
   proxyUrl: (url: string) => `iptv://stream?url=${encodeURIComponent(url)}`,
+  hlsTsProxyUrl: (url: string) => `iptv://stream?mode=hls-ts&url=${encodeURIComponent(url)}`,
+  hlsTranscodeProxyUrl: (url: string) => `iptv://stream?mode=hls-transcode&url=${encodeURIComponent(url)}`,
   fetchChannels: vi.fn(),
 }))
 
@@ -489,6 +491,7 @@ describe('VideoPlayer - caminho HLS', () => {
       { height: 1080, bitrate: 5_000_000 },
     ]
     hls.emit('hlsManifestParsed', null, { levels: hls.levels })
+    fireEvent(getVideo(), new Event('loadeddata'))
     await waitPlaying()
     expect(screen.getAllByText(/HTTP 200/).length).toBeGreaterThan(0)
   })
@@ -503,6 +506,7 @@ describe('VideoPlayer - caminho HLS', () => {
     ]
     hls.emit('hlsManifestParsed', null, { levels: hls.levels })
     hls.emit('hlsLevelSwitched', null, { level: 1 })
+    fireEvent(getVideo(), new Event('loadeddata'))
     await waitPlaying()
     expect(screen.getAllByText('5.0 Mbps').length).toBeGreaterThan(0)
 
@@ -512,12 +516,11 @@ describe('VideoPlayer - caminho HLS', () => {
     expect(hls.currentLevel).toBe(-1)
   })
 
-  it('erro fatal do hls.js sem fallback vira erro final', async () => {
+  it('erro fatal do hls.js cai para relay HLS→TS com mpegts.js', async () => {
     renderPlayer()
     await waitFor(() => expect(h.hlsInstances.length).toBe(1))
     h.hlsInstances[0].emit('hlsError', null, { fatal: true })
-    await waitErrorPanel()
-    expect(screen.getByText(/Não consegui estabilizar este HLS/)).toBeInTheDocument()
+    await waitFor(() => expect(h.mpegtsPlayers.length).toBe(1))
     expect(h.hlsInstances[0].destroy).toHaveBeenCalled()
   })
 
@@ -536,7 +539,7 @@ describe('VideoPlayer - caminho MPEG-TS e content-type override', () => {
     const player = h.mpegtsPlayers[0]
     expect(player.attachMediaElement).toHaveBeenCalled()
     expect(player.load).toHaveBeenCalled()
-    fireEvent(getVideo(), new Event('canplay'))
+    fireEvent(getVideo(), new Event('loadeddata'))
     await waitPlaying()
   })
 
@@ -564,6 +567,21 @@ describe('VideoPlayer - caminho MPEG-TS e content-type override', () => {
     expect(screen.getAllByText(/detectado como Vídeo progressivo/).length).toBeGreaterThan(0)
     fireEvent(getVideo(), new Event('canplay'))
     await waitPlaying()
+  })
+
+  it('finalUrl .ts do probe sobrepõe URL original .m3u8 e usa mpegts.js', async () => {
+    installElectron({
+      streamProbe: vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        contentType: 'application/octet-stream',
+        finalUrl: 'http://origin.test/live/canal.ts',
+      } satisfies StreamProbeResult),
+    })
+    renderPlayer({ channel: channel({ url: 'https://short.test/canal.m3u8' }) })
+    await waitFor(() => expect(h.mpegtsPlayers.length).toBe(1))
+    expect(h.hlsInstances.length).toBe(0)
+    expect(screen.getAllByText(/detectado como MPEG-TS live/).length).toBeGreaterThan(0)
   })
 
   it('kind desconhecido faz fallback mpegts → hls → nativo até o erro final', async () => {
@@ -640,6 +658,7 @@ describe('VideoPlayer - controles, atalhos e drawer', () => {
     const utils = renderPlayer(opts)
     await waitFor(() => expect(h.hlsInstances.length).toBe(1))
     h.hlsInstances[0].emit('hlsManifestParsed', null, { levels: [] })
+    fireEvent(getVideo(), new Event('loadeddata'))
     await waitPlaying()
     return utils
   }

@@ -1,0 +1,138 @@
+# Playback no app Electron/React
+
+Este documento descreve a arquitetura de reprodução do app desktop (`./iptv-app`), com foco nos fallbacks usados para fontes IPTV live que funcionam no `mpv`, mas podem falhar no Chromium/Electron.
+
+## Componentes envolvidos
+
+| Arquivo | Responsabilidade |
+| --- | --- |
+| `app/src/renderer/src/components/VideoPlayer.tsx` | Decide o tipo efetivo do stream, inicializa `hls.js`, `mpegts.js`, player nativo ou `mpv`, e controla fallbacks. |
+| `app/src/renderer/src/api/client.ts` | Monta URLs `iptv://stream` usadas pelo renderer para acessar streams via main process sem CORS. |
+| `app/src/main/index.ts` | Registra o protocolo `iptv://`, faz probe de headers/redirects com `net.request`, reescreve manifests HLS e implementa relays/fallbacks. |
+| `app/src/renderer/src/types/index.ts` | Tipos compartilhados do contrato de probe (`StreamProbeResult`). |
+| `app/src/renderer/src/components/VideoPlayer.test.tsx` | Testes dos caminhos HLS, MPEG-TS, DASH, nativo, fallback e controles. |
+
+## Fluxo de decisão do player
+
+1. O renderer classifica a URL por extensão/conteúdo esperado (`detectKind`).
+2. Quando a API Electron está disponível, `window.electron.streamProbe(url)` faz probe no main process.
+3. O probe retorna `status`, `contentType` e, quando houver redirect, `finalUrl`.
+4. Se `finalUrl` revelar um tipo mais específico que a URL original, o renderer troca o tipo efetivo. Exemplo: uma URL `.m3u8` que redireciona para `.ts` vira MPEG-TS live.
+5. O player abre o caminho primário e só considera playback estabilizado quando o elemento `<video>` emite `loadeddata` — isto confirma que chegou frame real, não apenas que o manifest foi parseado.
+
+## Ordem de fallback
+
+### HLS (`.m3u8`)
+
+Para `effectiveKind === 'hls'`, a ordem é:
+
+1. `hls.js` com URL proxied (`iptv://stream?url=...`).
+2. Se o HLS não emitir `loadeddata` em 8s ou emitir erro fatal, fallback para relay HLS→TS:
+   - `iptv://stream?mode=hls-ts&url=...`
+   - o main process concatena segmentos TS de um live HLS e entrega `video/mp2t` para `mpegts.js`.
+3. Se o relay TS também não estabilizar, fallback final com ffmpeg:
+   - `iptv://stream?mode=hls-transcode&url=...`
+   - o main process roda `ffmpeg`, copia o vídeo e transcodifica só o áudio para AAC;
+   - a saída é MP4 fragmentado (`video/mp4`) consumido pelo `<video>` nativo do Chromium.
+
+### MPEG-TS direto (`.ts`, `.m2ts` ou redirect para `.ts`)
+
+- O renderer usa `mpegts.js` com `iptv://stream?url=...`.
+- O proxy não chama `arrayBuffer()` em streams binários infinitos; ele lê só o primeiro chunk para sniff e continua repassando o corpo como stream.
+
+### DASH (`.mpd`)
+
+- O renderer tenta a URL direta primeiro.
+- Se falhar, tenta o proxy `iptv://stream`.
+- Se o MPD usa DRM/Widevine sem licença, o app informa que o player embutido não consegue reproduzir.
+
+### Vídeo progressivo
+
+- O renderer usa o `<video>` nativo com URL proxied.
+- Também possui timeout de startup para evitar spinner infinito.
+
+## Por que `loadeddata` é o sinal de sucesso
+
+Eventos como `MANIFEST_PARSED`, `loadedmetadata`, `canplay` ou `playing` podem acontecer antes de haver frame renderizável, especialmente em HLS live com codecs problemáticos. O app marca o stream como reproduzindo apenas em `loadeddata`, reduzindo falsos positivos que viravam tela preta.
+
+## Casos reais cobertos
+
+### XSports
+
+A fonte aparenta ser HLS (`.m3u8`), mas redireciona para MPEG-TS contínuo (`.ts`).
+
+Correções relevantes:
+
+- probe com `net.request`, que observa redirects e retorna `finalUrl`;
+- renderer respeita `finalUrl` e troca o tipo efetivo para MPEG-TS;
+- proxy `iptv://stream` não bufferiza streams TS infinitos.
+
+### Cazé TV FHD
+
+A fonte é HLS com HEVC/H.265. Em Linux/Wayland, desabilitar GPU no Electron degrada ou quebra o pipeline de vídeo.
+
+Correções relevantes:
+
+- não usar `--disable-gpu`;
+- manter apenas switches de Vulkan/Wayland necessários (`disable-vulkan`, `disable-vulkan-surface`, `disable-gpu-memory-buffer-video-frames`) para evitar regressões de inicialização sem sacrificar o decode de vídeo.
+
+### Band Sports (1080p)
+
+A fonte HLS usa vídeo H.264 1080p com áudio MP2 em segmentos TS. `mpv` toca, mas Chromium/hls.js/mpegts.js não estabilizam esse áudio no pipeline MSE.
+
+Correções relevantes:
+
+- timeout por ausência de `loadeddata` no caminho HLS;
+- fallback HLS→TS para fontes compatíveis com `mpegts.js`;
+- fallback final via `ffmpeg` para MP4 fragmentado, copiando H.264 e convertendo MP2→AAC;
+- saída final validada no Electron como `loadeddata`, `canplay`, `playing`, `videoWidth=1920`, `videoHeight=1080`.
+
+## Protocolo `iptv://stream`
+
+| Modo | URL | Saída | Uso |
+| --- | --- | --- | --- |
+| padrão | `iptv://stream?url=<encoded>` | upstream ou manifest reescrito | Proxy geral, HLS rewriter, TS direto. |
+| `hls-ts` | `iptv://stream?mode=hls-ts&url=<encoded>` | `video/mp2t` | Concatena segmentos HLS TS para `mpegts.js`. |
+| `hls-transcode` | `iptv://stream?mode=hls-transcode&url=<encoded>` | `video/mp4` fragmentado | Fallback com `ffmpeg` para áudio incompatível (MP2→AAC). |
+
+Todas as URLs upstream passam por `safeHttpUrl`, aceitando apenas `http:` e `https:`.
+
+## Dependências operacionais
+
+- `ffmpeg` precisa estar disponível para o fallback `hls-transcode`.
+- `mpv` continua sendo fallback externo/manual quando a fonte exige comportamento fora do Chromium.
+- O app procura `ffmpeg`/`mpv` em caminhos padrão e depois via `which`.
+
+## Validação recomendada
+
+Dentro de `app/`:
+
+```bash
+npm run typecheck
+npm run test:unit
+npm run build
+```
+
+Smoke do launcher a partir da raiz:
+
+```bash
+./iptv-app
+```
+
+Para investigar um stream específico:
+
+```bash
+ffprobe -hide_banner -show_entries stream=index,codec_name,codec_type,width,height,sample_rate,channels -of json '<url>'
+```
+
+Para validar o fallback de transcode do Band Sports manualmente:
+
+```bash
+ffmpeg -hide_banner -loglevel warning \
+  -i 'http://143.14.178.40:7777/Band_Sports_HD/index.m3u8' \
+  -map 0:v:0 -map '0:a:0?' -c:v copy -c:a aac -b:a 128k \
+  -movflags frag_keyframe+empty_moov+default_base_moof -f mp4 - \
+  | dd bs=1024 count=32 status=none
+```
+
+A saída deve começar com um box MP4 (`ftyp...`).

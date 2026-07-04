@@ -69,6 +69,11 @@ protocol.registerSchemesAsPrivileged([
 
 // Wayland/GBM não suporta YUV_420_BIPLANAR para scanout — forçar path de software
 if (process.platform === "linux") {
+  // Chromium 145+/Electron 42 pode tentar inicializar Vulkan em Wayland e
+  // emitir ruído no startup. Não usamos --disable-gpu aqui: ele quebra ou
+  // degrada fontes HLS/HEVC que dependem do pipeline de vídeo acelerado.
+  app.commandLine.appendSwitch("disable-vulkan");
+  app.commandLine.appendSwitch("disable-vulkan-surface");
   app.commandLine.appendSwitch("disable-gpu-memory-buffer-video-frames");
   app.commandLine.appendSwitch(
     "disable-features",
@@ -120,6 +125,7 @@ function getPreloadPath(): string {
 let mainWindow: BrowserWindow | null = null;
 let pythonServer: ChildProcess | null = null;
 let cachedMpvPath: string | null | undefined;
+let cachedFfmpegPath: string | null | undefined;
 
 const UPSTREAM_HEADERS = {
   "User-Agent":
@@ -161,6 +167,192 @@ function rewriteHlsManifest(manifest: string, baseUrl: string): string {
       return proxyBase + encodeURIComponent(resolveSegmentUrl(trimmed, base));
     })
     .join("\n");
+}
+
+function parseHlsLines(manifest: string): string[] {
+  return manifest
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+}
+
+async function fetchUpstreamText(url: string): Promise<string> {
+  const resp = await net.fetch(url, {
+    bypassCustomProtocolHandlers: true,
+    headers: UPSTREAM_HEADERS,
+  } as RequestInit);
+  return resp.text();
+}
+
+function pickHlsVariant(manifest: string, baseUrl: string): string {
+  const lines = parseHlsLines(manifest);
+  let pendingBandwidth = -1;
+  let bestBandwidth = -1;
+  let bestUrl = "";
+
+  for (const line of lines) {
+    if (line.startsWith("#EXT-X-STREAM-INF")) {
+      const match = /(?:^|,)BANDWIDTH=(\d+)/.exec(line);
+      pendingBandwidth = match ? Number(match[1]) : 0;
+      continue;
+    }
+    if (line.startsWith("#")) continue;
+    if (pendingBandwidth >= 0) {
+      if (pendingBandwidth >= bestBandwidth) {
+        bestBandwidth = pendingBandwidth;
+        bestUrl = resolveSegmentUrl(line, new URL(baseUrl));
+      }
+      pendingBandwidth = -1;
+    }
+  }
+
+  return bestUrl || baseUrl;
+}
+
+function parseHlsTargetDuration(manifest: string): number {
+  const match = /^#EXT-X-TARGETDURATION:(\d+)/m.exec(manifest);
+  return match ? Math.max(1, Number(match[1])) : 6;
+}
+
+function parseHlsSegments(manifest: string, baseUrl: string): string[] {
+  const base = new URL(baseUrl);
+  return parseHlsLines(manifest)
+    .filter((line) => !line.startsWith("#"))
+    .map((line) => resolveSegmentUrl(line, base));
+}
+
+async function createHlsTsRelayResponse(targetUrl: string): Promise<Response> {
+  let mediaUrl = targetUrl;
+  const initialManifest = await fetchUpstreamText(targetUrl);
+  if (initialManifest.includes("#EXT-X-STREAM-INF")) {
+    mediaUrl = pickHlsVariant(initialManifest, targetUrl);
+  }
+
+  const sent = new Set<string>();
+  let cancelled = false;
+  const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  const body = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      try {
+        while (!cancelled) {
+          const manifest = await fetchUpstreamText(mediaUrl);
+          const targetDuration = parseHlsTargetDuration(manifest);
+          const segments = parseHlsSegments(manifest, mediaUrl);
+          const pending = segments.filter((segment) => !sent.has(segment));
+          const batch = sent.size === 0 ? pending.slice(-2) : pending;
+
+          for (const segment of batch) {
+            if (cancelled) break;
+            sent.add(segment);
+            const resp = await net.fetch(segment, {
+              bypassCustomProtocolHandlers: true,
+              headers: UPSTREAM_HEADERS,
+            } as RequestInit);
+            if (!resp.ok) continue;
+            controller.enqueue(new Uint8Array(await resp.arrayBuffer()));
+          }
+
+          if (manifest.includes("#EXT-X-ENDLIST")) break;
+          await sleep(Math.max(1000, targetDuration * 500));
+        }
+        controller.close();
+      } catch (err) {
+        controller.error(err);
+      }
+    },
+    cancel() {
+      cancelled = true;
+    },
+  });
+
+  return new Response(body, {
+    status: 200,
+    headers: {
+      "Access-Control-Allow-Origin": "*",
+      "Content-Type": "video/mp2t",
+    },
+  });
+}
+
+async function findFfmpegPath(): Promise<string | null> {
+  if (cachedFfmpegPath !== undefined) return cachedFfmpegPath;
+
+  const candidates = ["/usr/bin/ffmpeg", "/bin/ffmpeg", "/usr/local/bin/ffmpeg"];
+  for (const candidate of candidates) {
+    if (existsSync(candidate)) {
+      cachedFfmpegPath = candidate;
+      return candidate;
+    }
+  }
+
+  cachedFfmpegPath = await new Promise<string | null>((resolve) => {
+    execFile("which", ["ffmpeg"], (err, stdout) => {
+      const found = stdout.toString().trim();
+      resolve(err || !found ? null : found);
+    });
+  });
+  return cachedFfmpegPath;
+}
+
+async function createHlsTranscodeResponse(targetUrl: string): Promise<Response> {
+  const ffmpegPath = await findFfmpegPath();
+  if (!ffmpegPath) {
+    return new Response("ffmpeg não encontrado para transcodificar áudio incompatível", { status: 503 });
+  }
+
+  const headerLines = Object.entries(UPSTREAM_HEADERS)
+    .filter(([key]) => key.toLowerCase() !== "connection")
+    .map(([key, value]) => `${key}: ${value}`)
+    .join("\r\n");
+
+  const child = spawn(
+    ffmpegPath,
+    [
+      "-hide_banner",
+      "-loglevel", "warning",
+      "-user_agent", UPSTREAM_HEADERS["User-Agent"],
+      "-headers", `${headerLines}\r\n`,
+      "-i", targetUrl,
+      "-map", "0:v:0",
+      "-map", "0:a:0?",
+      "-c:v", "copy",
+      "-c:a", "aac",
+      "-b:a", "128k",
+      "-movflags", "frag_keyframe+empty_moov+default_base_moof",
+      "-f", "mp4",
+      "pipe:1",
+    ],
+    { stdio: ["ignore", "pipe", "pipe"] },
+  );
+
+  child.stderr?.on("data", (chunk: Buffer) => {
+    const text = chunk.toString("utf-8").trim();
+    if (text) pushLog("main", `[ffmpeg] ${text}`, "warn");
+  });
+
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      child.stdout?.on("data", (chunk: Buffer) => controller.enqueue(new Uint8Array(chunk)));
+      child.stdout?.on("end", () => controller.close());
+      child.stdout?.on("error", (err) => controller.error(err));
+      child.on("error", (err) => controller.error(err));
+      child.on("close", (code) => {
+        if (code && code !== 0) pushLog("main", `[ffmpeg] transcode exited with code ${code}`, "warn");
+      });
+    },
+    cancel() {
+      if (!child.killed) child.kill("SIGTERM");
+    },
+  });
+
+  return new Response(body, {
+    status: 200,
+    headers: {
+      "Access-Control-Allow-Origin": "*",
+      "Content-Type": "video/mp4",
+    },
+  });
 }
 
 // net.fetch NÃO popula resp.url com a URL final após redirects (vem vazio).
@@ -215,6 +407,12 @@ function setupIptvProtocol(): void {
       if (!safeUrl)
         return new Response("Unsupported upstream protocol", { status: 400 });
       targetUrl = safeUrl;
+      if (parsed.searchParams.get("mode") === "hls-ts") {
+        return createHlsTsRelayResponse(targetUrl);
+      }
+      if (parsed.searchParams.get("mode") === "hls-transcode") {
+        return createHlsTranscodeResponse(targetUrl);
+      }
     } catch {
       return new Response("Bad request", { status: 400 });
     }
@@ -259,10 +457,25 @@ function setupIptvProtocol(): void {
 
       if (maybeHls) {
         // Confirma por sniff dos primeiros bytes: HLS real começa com #EXTM3U.
-        // Evita reescrever binário que escapou da checagem de content-type.
-        const buf = Buffer.from(await resp.arrayBuffer());
-        const head = buf.subarray(0, 16).toString("utf-8").trimStart();
+        // Não use arrayBuffer() antes de confirmar: alguns shorteners anunciam
+        // .m3u8 mas redirecionam para MPEG-TS contínuo; bufferizar isso trava
+        // para sempre e o player fica carregando.
+        const reader = resp.body?.getReader();
+        if (!reader) {
+          outHeaders["Content-Type"] = contentType || "application/octet-stream";
+          return new Response(null, { status: resp.status, headers: outHeaders });
+        }
+        const firstRead = await reader.read();
+        const firstChunk = firstRead.value ?? new Uint8Array();
+        const head = Buffer.from(firstChunk.subarray(0, 16)).toString("utf-8").trimStart();
         if (head.startsWith("#EXTM3U")) {
+          const chunks = [firstChunk];
+          let done = firstRead.done;
+          while (!done) {
+            const next = await reader.read();
+            done = next.done;
+            if (next.value) chunks.push(next.value);
+          }
           // net.fetch deixa resp.url vazio; sem a URL final, segmentos com path
           // absoluto resolvem no host errado → 403 → tela preta. Resolve a
           // cadeia de redirects para obter a base correta do rewrite.
@@ -271,6 +484,7 @@ function setupIptvProtocol(): void {
             const finalUrl = await resolveFinalUrl(targetUrl);
             if (finalUrl) baseUrl = finalUrl;
           }
+          const buf = Buffer.concat(chunks.map((chunk) => Buffer.from(chunk)));
           const rewritten = rewriteHlsManifest(buf.toString("utf-8"), baseUrl);
           outHeaders["Content-Type"] =
             "application/vnd.apple.mpegurl; charset=utf-8";
@@ -279,9 +493,32 @@ function setupIptvProtocol(): void {
             headers: outHeaders,
           });
         }
-        // Não era manifest — repassa os bytes já lidos sem corromper.
+        // Não era manifest — repassa o primeiro chunk já lido e continua o
+        // stream sem bufferizar. Isso cobre .m3u8 que vira MPEG-TS live.
         outHeaders["Content-Type"] = contentType || "application/octet-stream";
-        return new Response(buf, { status: resp.status, headers: outHeaders });
+        const body = new ReadableStream<Uint8Array>({
+          async start(controller) {
+            if (firstChunk.length) controller.enqueue(firstChunk);
+            if (firstRead.done) {
+              controller.close();
+              return;
+            }
+            try {
+              while (true) {
+                const next = await reader.read();
+                if (next.done) break;
+                if (next.value) controller.enqueue(next.value);
+              }
+              controller.close();
+            } catch (streamErr) {
+              controller.error(streamErr);
+            }
+          },
+          cancel(reason) {
+            void reader.cancel(reason).catch(() => {});
+          },
+        });
+        return new Response(body, { status: resp.status, headers: outHeaders });
       }
 
       outHeaders["Content-Type"] = contentType || "application/octet-stream";
@@ -386,6 +623,7 @@ async function probeStream(
   ok: boolean;
   status?: number;
   contentType?: string;
+  finalUrl?: string;
   error?: string;
   errorCode?: string;
 }> {
@@ -401,32 +639,67 @@ async function probeStream(
     return { ok: true };
   }
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), STREAM_PROBE_TIMEOUT_MS);
   try {
-    // GET sem Range: servidores de live MPEG-TS geralmente não suportam range requests
-    // e retornam 416 ou erros incorretos. net.fetch resolve quando os headers chegam,
-    // antes de ler o body — seguro para streams infinitos.
-    const resp = await net.fetch(url, {
-      bypassCustomProtocolHandlers: true,
-      headers: UPSTREAM_HEADERS,
-      signal: controller.signal,
-    } as RequestInit);
+    // Probe por headers via net.request. net.fetch pode ficar preso em origens
+    // live que redirecionam para MPEG-TS infinito; aqui resolvemos assim que os
+    // headers chegam e abortamos o corpo.
+    return await new Promise<{
+      ok: boolean;
+      status?: number;
+      contentType?: string;
+      finalUrl?: string;
+      error?: string;
+      errorCode?: string;
+    }>((resolve) => {
+      let finalUrl = url;
+      let settled = false;
+      let req: ReturnType<typeof net.request> | null = null;
+      let timer: NodeJS.Timeout;
+      const settle = (result: {
+        ok: boolean;
+        status?: number;
+        contentType?: string;
+        finalUrl?: string;
+        error?: string;
+        errorCode?: string;
+      }): void => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        try { req?.abort(); } catch { /* noop */ }
+        resolve(result);
+      };
+      timer = setTimeout(() => {
+        settle({ ok: false, error: "Timeout — origem não respondeu no prazo", errorCode: "timeout" });
+      }, STREAM_PROBE_TIMEOUT_MS);
 
-    const status = resp.status;
-    const contentType = resp.headers.get("content-type") ?? "";
-
-    // Aborta para fechar a conexão — streams live ficam abertos indefinidamente
-    controller.abort();
-
-    // 416 = "Range Not Satisfiable" → servidor vivo, apenas não suporta range (normal em live)
-    // 405 = "Method Not Allowed" → servidor vivo
-    const alive =
-      (status >= 200 && status < 400) ||
-      status === 416 ||
-      status === 405;
-
-    return { ok: alive, status, contentType };
+      try {
+        const activeReq = net.request({ url, redirect: "follow" });
+        req = activeReq;
+        for (const [k, v] of Object.entries(UPSTREAM_HEADERS)) activeReq.setHeader(k, v);
+        activeReq.on("redirect", (_status, _method, redirectUrl) => {
+          finalUrl = redirectUrl;
+          activeReq.followRedirect();
+        });
+        activeReq.on("response", (resp) => {
+          const status = resp.statusCode;
+          const header = resp.headers["content-type"];
+          const contentType = Array.isArray(header) ? header[0] : (header ?? "");
+          const alive =
+            (status >= 200 && status < 400) ||
+            status === 416 ||
+            status === 405;
+          resp.on("data", () => {});
+          resp.on("error", () => {});
+          settle({ ok: alive, status, contentType, finalUrl });
+        });
+        activeReq.on("error", (err) => settle({ ok: false, error: err.message, errorCode: "network" }));
+        activeReq.end();
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        settle({ ok: false, error: msg, errorCode: "network" });
+      }
+    });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     const lower = msg.toLowerCase();
@@ -448,8 +721,6 @@ async function probeStream(
       return { ok: false, error: "Erro de certificado TLS — servidor com HTTPS inválido", errorCode: "tls" };
     }
     return { ok: false, error: msg, errorCode: "network" };
-  } finally {
-    clearTimeout(timer);
   }
 }
 
@@ -485,7 +756,14 @@ function createWindow(): void {
       : undefined,
   });
 
-  mainWindow.once("ready-to-show", () => mainWindow?.show());
+  const revealWindow = (): void => {
+    if (!mainWindow || mainWindow.isDestroyed() || mainWindow.isVisible()) return;
+    mainWindow.show();
+  };
+
+  mainWindow.once("ready-to-show", revealWindow);
+  mainWindow.webContents.once("did-finish-load", () => setTimeout(revealWindow, 100));
+  setTimeout(revealWindow, 3000).unref();
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     void openExternalSafe(url).catch((err) => {
