@@ -654,7 +654,9 @@ async function probeStream(
       let finalUrl = url;
       let settled = false;
       let req: ReturnType<typeof net.request> | null = null;
-      let timer: NodeJS.Timeout;
+      const timer = setTimeout(() => {
+        settle({ ok: false, error: "Timeout — origem não respondeu no prazo", errorCode: "timeout" });
+      }, STREAM_PROBE_TIMEOUT_MS);
       const settle = (result: {
         ok: boolean;
         status?: number;
@@ -669,10 +671,6 @@ async function probeStream(
         try { req?.abort(); } catch { /* noop */ }
         resolve(result);
       };
-      timer = setTimeout(() => {
-        settle({ ok: false, error: "Timeout — origem não respondeu no prazo", errorCode: "timeout" });
-      }, STREAM_PROBE_TIMEOUT_MS);
-
       try {
         const activeReq = net.request({ url, redirect: "follow" });
         req = activeReq;
