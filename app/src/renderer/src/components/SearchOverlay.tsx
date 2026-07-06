@@ -175,7 +175,7 @@ export default function SearchOverlay({ onClose, onPlay }: Props) {
       aria-labelledby="search-title"
       tabIndex={-1}
       aria-busy={loading}
-      className="fixed inset-0 z-50 bg-bg-base/95 backdrop-blur-md flex flex-col animate-fade-in"
+      className="fixed inset-0 z-50 flex flex-col bg-bg-base/95 pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] backdrop-blur-md animate-fade-in"
       onClick={(e) => { if (e.target === e.currentTarget) onClose() }}
       onKeyDown={(e) => {
         if (e.key !== 'Tab') return
@@ -214,7 +214,7 @@ export default function SearchOverlay({ onClose, onPlay }: Props) {
     >
       <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">{srStatus}</div>
       {/* Search bar */}
-      <div className="flex items-center gap-4 px-6 py-5 border-b border-violet-600/15 flex-shrink-0">
+      <div className="flex flex-shrink-0 items-center gap-3 border-b border-violet-600/15 px-[var(--page-pad)] py-4 sm:gap-4 sm:py-5">
         <h2 id="search-title" className="sr-only">Buscar canais</h2>
         <span className="text-violet-400 text-lg" aria-hidden="true">⌕</span>
         <input
@@ -243,12 +243,12 @@ export default function SearchOverlay({ onClose, onPlay }: Props) {
         </button>
       </div>
 
-      <div id={hintId} className="px-6 pt-3 text-[11px] text-ink-600">
+      <div id={hintId} className="px-[var(--page-pad)] pt-3 text-[11px] text-ink-600">
         <span className="font-mono">↑↓</span> navegar · <span className="font-mono">Enter</span> reproduzir · <span className="font-mono">Ctrl/⌘+Enter</span> mpv · <span className="font-mono">ESC</span> fechar
       </div>
 
       {/* Results */}
-      <div className="flex-1 overflow-y-auto px-6 py-4">
+      <div className="flex-1 overflow-y-auto px-[var(--page-pad)] py-4">
         {query.trim() && !loading && results.length === 0 && (
           <div className="text-center py-16 text-ink-600">
             <div className="text-3xl mb-3">◎</div>

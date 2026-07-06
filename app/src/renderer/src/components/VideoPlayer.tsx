@@ -755,7 +755,7 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
       aria-label={`Player — ${channel.title}`}
       tabIndex={-1}
       aria-busy={status === 'probing' || status === 'loading'}
-      className="fixed inset-0 z-50 flex bg-[#050508]/98 text-ink-100 animate-fade-in"
+      className="fixed inset-0 z-50 flex bg-[#050508]/98 pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] text-ink-100 animate-fade-in"
       onKeyDown={(e) => {
         if (e.key !== 'Tab') return
         const root = containerRef.current
@@ -800,7 +800,7 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
         />
       )}
       <aside
-        className={`absolute inset-y-0 left-0 z-40 flex w-80 max-w-[88vw] flex-col overflow-y-auto border-r border-white/10 bg-bg-surface/95 p-5 shadow-card backdrop-blur-2xl transition-transform duration-200 ${
+        className={`absolute inset-y-0 left-0 z-40 flex w-[min(88vw,360px)] flex-col overflow-y-auto border-r border-white/10 bg-bg-surface/95 p-4 shadow-card backdrop-blur-2xl transition-transform duration-200 sm:p-5 ${
           drawerOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
         aria-hidden={!drawerOpen}
@@ -910,7 +910,7 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
         onMouseMove={revealControls}
       >
         {/* Barra superior flutuante (auto-hide): hambúrguer + título + fechar */}
-        <div className={`pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center gap-3 bg-gradient-to-b from-black/80 to-transparent px-4 py-3 transition-opacity duration-300 ${
+        <div className={`pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center gap-3 bg-gradient-to-b from-black/80 to-transparent px-[var(--page-pad)] py-3 transition-opacity duration-300 ${
           controlsVisible || keepControls ? 'opacity-100' : 'opacity-0'
         }`}>
           <button

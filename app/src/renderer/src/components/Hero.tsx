@@ -38,16 +38,16 @@ export default function Hero({ channel: initial, onPlay }: Props) {
     onPlay(channel, mode, group.variant_count > 1 ? group.variants : undefined)
 
   return (
-    <section className="relative min-h-[330px] overflow-hidden border-b border-white/5 bg-[#07070D]" aria-label="Canal em destaque">
+    <section className="relative min-h-[var(--hero-min)] overflow-hidden border-b border-white/5 bg-[#07070D]" aria-label="Canal em destaque">
       <div className="absolute inset-0">
         <div className="absolute inset-0 bg-[linear-gradient(115deg,rgba(7,7,13,0.98)_0%,rgba(7,7,13,0.88)_48%,rgba(19,19,40,0.54)_100%)]" />
         <div className="absolute inset-x-7 top-6 h-px bg-gradient-to-r from-violet-300/0 via-violet-300/50 to-violet-300/0" />
         <div className="absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-bg-base to-transparent" />
       </div>
 
-      <div className="relative grid min-h-[330px] grid-cols-1 gap-6 px-4 pb-10 pt-8 sm:px-6 md:grid-cols-[minmax(0,1fr)_240px] md:items-end lg:grid-cols-[minmax(0,1fr)_340px] lg:px-7">
+      <div className="relative grid min-h-[var(--hero-min)] grid-cols-1 gap-5 px-[var(--page-pad)] pb-7 pt-6 sm:pb-8 md:grid-cols-[minmax(0,1fr)_220px] md:items-end desktop:grid-cols-[minmax(0,1fr)_300px] desktop:pb-10 desktop:pt-8">
         <div className="max-w-3xl animate-slide-up">
-          <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.035] px-3 py-1.5 text-[10px] font-black uppercase tracking-[0.24em] text-ink-400">
+          <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.035] px-3 py-1.5 text-[10px] font-black uppercase tracking-[0.18em] text-ink-400 sm:tracking-[0.24em]">
             <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
             Destaque operacional · pronto para teste
           </div>
@@ -66,11 +66,11 @@ export default function Hero({ channel: initial, onPlay }: Props) {
             )}
           </div>
 
-          <h1 className="mb-4 max-w-2xl text-3xl font-black leading-[0.95] tracking-[-0.02em] text-white sm:text-5xl md:text-6xl">
+          <h1 className="mb-3 max-w-2xl text-[clamp(1.85rem,5vw,4rem)] font-black leading-[0.98] text-white sm:mb-4">
             {group.display_name}
           </h1>
 
-          <p className="mb-6 max-w-xl text-sm leading-relaxed text-ink-400">
+          <p className="mb-5 max-w-xl text-sm leading-relaxed text-ink-400 sm:mb-6">
             Primeiro teste no player interno. Se o stream cair, confirme no mpv antes de descartar a fonte.
           </p>
 
@@ -99,13 +99,13 @@ export default function Hero({ channel: initial, onPlay }: Props) {
               title="Copiar URL do stream"
             >
               <span>⎘</span>
-              Copiar URL
+              <span className="hidden xs:inline">Copiar URL</span>
             </button>
           </div>
         </div>
 
         <div className="hidden justify-self-end md:block">
-          <div className="relative h-48 w-48 overflow-hidden rounded-2xl border border-white/10 bg-bg-elevated shadow-card lg:h-64 lg:w-64">
+          <div className="relative h-44 w-44 overflow-hidden rounded-2xl border border-white/10 bg-bg-elevated shadow-card desktop:h-60 desktop:w-60">
             <ChannelLogo channel={channel} className="h-full w-full" size="lg" />
             <div className="absolute inset-0 rounded-2xl ring-1 ring-inset ring-white/10" />
           </div>

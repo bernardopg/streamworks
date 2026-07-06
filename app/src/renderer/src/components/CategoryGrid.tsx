@@ -6,7 +6,7 @@ import EmptyState from './EmptyState'
 import { useArrowNav } from '@/hooks/useArrowNav'
 
 const GRID_STYLE: React.CSSProperties = {
-  gridTemplateColumns: 'repeat(auto-fill, minmax(clamp(150px, 22vw, 190px), 1fr))',
+  gridTemplateColumns: 'repeat(auto-fill, minmax(var(--card-min), 1fr))',
 }
 
 interface Props {
@@ -89,7 +89,7 @@ export default function CategoryGrid({ category, groups: initialGroups, brandFil
       </div>
 
       <div
-        className="grid gap-3 sm:gap-4"
+        className="grid gap-[var(--card-gap)]"
         style={GRID_STYLE}
         aria-busy={loadingMore}
         onKeyDown={onArrowNav}

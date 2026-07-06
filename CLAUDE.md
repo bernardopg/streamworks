@@ -214,6 +214,16 @@ src/webui/             ← templates HTML/CSS/JS do dashboard
 - **`control_room_server.py`** — servidor HTTP local com endpoints para play/stop mpv, status Kodi, HLS proxy reverso e jobs REST (`/api/status`, `/api/update`, `/api/fetch`, `/api/merge`, `/api/normalize`, `/api/profiles`, `/api/archive`, `/api/dashboard`). Importa de `iptv_pipeline` e `iptv_ops`.
 - **`app/`** — app desktop Electron/React. O main process sobe o servidor Python local, registra o protocolo privilegiado `iptv://stream`, faz probes HTTP com `net.request`, segue redirects, executa `mpv`/`ffmpeg` quando necessário e entrega streams sem CORS ao renderer. O renderer usa `VideoPlayer.tsx` para escolher entre HLS, MPEG-TS, DASH, vídeo nativo e fallback externo.
 
+### Plano ativo de frontend responsivo
+
+O plano ativo para tornar o renderer Electron/Web impecável no iPad 6ª geração
+está em `docs/ELECTRON_IPAD_RESPONSIVE_PLAN.md`. Comece por esse documento antes
+de alterar layout, sidebar, hero, cards, busca, player ou painéis internos.
+
+Alvos principais: iPad 6ª geração em iPadOS 17.7.11 (`768x1024` retrato,
+`1024x768` paisagem), touch-first, sem dependência de hover, sem overflow
+horizontal e mantendo a experiência desktop do Electron.
+
 ### Playback do app Electron
 
 O player embutido deve aproximar o comportamento do `mpv` para fontes IPTV live,

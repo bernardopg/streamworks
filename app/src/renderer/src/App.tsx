@@ -273,7 +273,7 @@ export default function App() {
       nowPlaying: player.channel,
       mpvAvailable,
     }}>
-      <div className="relative flex h-full flex-col overflow-hidden bg-[#07070D] text-ink-100">
+      <div className="relative flex h-full min-h-[var(--shell-height)] flex-col overflow-hidden bg-[#07070D] text-ink-100">
         <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,rgba(124,58,237,0.10),transparent_22%),linear-gradient(90deg,rgba(255,255,255,0.025)_1px,transparent_1px),linear-gradient(180deg,rgba(255,255,255,0.018)_1px,transparent_1px)] bg-[length:auto,44px_44px,44px_44px]" />
         <TitleBar
           nowPlaying={player.channel}
@@ -281,16 +281,16 @@ export default function App() {
           onToggleSidebar={() => setSidebarOpen(o => !o)}
         />
 
-        <div className="relative flex flex-1 overflow-hidden">
+        <div className="relative flex min-h-0 flex-1 overflow-hidden">
           {/* Overlay para fechar o drawer em janelas estreitas */}
           {sidebarOpen && (
             <button
               onClick={() => setSidebarOpen(false)}
               aria-label="Fechar menu lateral"
-              className="absolute inset-0 z-30 bg-black/60 backdrop-blur-sm lg:hidden"
+              className="absolute inset-0 z-30 bg-black/60 backdrop-blur-sm desktop:hidden"
             />
           )}
-          <div className={`absolute inset-y-0 left-0 z-40 transition-transform duration-200 lg:static lg:z-auto lg:translate-x-0 ${
+          <div className={`absolute inset-y-0 left-0 z-40 transition-transform duration-200 desktop:static desktop:z-auto desktop:translate-x-0 ${
             sidebarOpen ? 'translate-x-0' : '-translate-x-full'
           }`}>
             <Sidebar
@@ -306,7 +306,7 @@ export default function App() {
             />
           </div>
 
-          <main className="flex-1 overflow-y-auto overflow-x-hidden scroll-smooth bg-black/[0.10]" aria-label="Biblioteca IPTV" aria-busy={!backendReady || showFocusedSkeleton}>
+          <main className="min-w-0 flex-1 overflow-y-auto overflow-x-hidden scroll-smooth bg-black/[0.10]" aria-label="Biblioteca IPTV" aria-busy={!backendReady || showFocusedSkeleton}>
             {!backendReady ? (
               <LoadingState />
             ) : SYSTEM_SLUGS.includes(activeCategory) ? (
@@ -345,7 +345,7 @@ export default function App() {
                   }}
                 />
 
-                <div className="space-y-8 px-4 py-6 sm:px-6 lg:space-y-9 lg:px-7 lg:py-7">
+                <div className="space-y-7 px-[var(--page-pad)] py-5 sm:py-6 desktop:space-y-9 desktop:py-7">
                   {/* Favoritos (virtual row) */}
                   {favorites.length > 0 && (activeCategory === '__favorites__' || activeCategory === 'destaque') && (
                     <CategoryRow

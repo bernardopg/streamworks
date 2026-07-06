@@ -4,6 +4,19 @@ Roadmap de longo prazo, backlog exploratório e dependências de tarefas.
 
 ---
 
+## P1 — Plano Ativo / Frontend Electron iPad
+
+#### [P1-ELECTRON-RESP-001] Responsividade impecável para iPad 6ª geração
+
+- **Status:** Aberto.
+- **Documento fonte:** `docs/ELECTRON_IPAD_RESPONSIVE_PLAN.md`.
+- **Alvo:** iPad 6ª geração em iPadOS 17.7.11 (`768x1024` retrato, `1024x768` paisagem), mantendo o Electron desktop intacto.
+- **Escopo:** breakpoints/tokens CSS, shell principal, sidebar drawer/rail/full, hero, status overview, cards, rows, grid, busca, player e painéis internos.
+- **Critério de conclusão:** sem overflow horizontal; nenhum texto sobreposto; botões essenciais com 44px+; nada essencial depende de hover; sidebar não rouba espaço no iPad; hero mostra conteúdo abaixo na primeira dobra; busca/player funcionam bem por toque.
+- **Validação mínima:** `cd app && npm run typecheck && npm run test:unit`; screenshots ou smoke visual em `390x844`, `430x932`, `768x1024`, `820x1180`, `1024x768`, `1366x768`, `1440x900`.
+
+---
+
 ## P4 — Exploração / Backlog Distante
 
 #### ~~[P4-FEAT-018] Machine Learning para detecção de streams quebrados~~ ✅ IMPLEMENTADO (2026-05-29)

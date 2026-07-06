@@ -69,7 +69,7 @@ export default function Sidebar({
   }, [activeCategory])
 
   return (
-    <aside className="flex h-full w-72 max-w-[85vw] flex-shrink-0 flex-col overflow-y-auto border-r border-white/10 bg-[#07070D]/95 backdrop-blur-xl lg:bg-[#07070D]/88" aria-label="Navegação da biblioteca">
+    <aside className="flex h-full w-[min(86vw,320px)] flex-shrink-0 flex-col overflow-y-auto border-r border-white/10 bg-[#07070D]/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl desktop:w-72 desktop:bg-[#07070D]/88" aria-label="Navegação da biblioteca">
       <div className="px-4 pb-4 pt-5">
         <div className="mb-4 rounded-2xl border border-white/10 bg-white/[0.035] p-3">
           <div className="mb-1 flex items-center gap-2">

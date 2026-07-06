@@ -81,17 +81,17 @@ export default function ChannelCard({ group, onPlay, layout = 'row' }: Props) {
       aria-expanded={multi ? picker : undefined}
       aria-label={multi ? `${group.display_name} — ${group.variant_count} fontes` : `Assistir ${group.display_name}`}
       className={`
-        group relative cursor-pointer select-none overflow-hidden rounded-xl
+        group touch-stable-card relative cursor-pointer select-none overflow-hidden rounded-xl
         border bg-[#0B0B17] shadow-card transition-all duration-200 will-change-transform
         focus:outline-none focus:ring-2 focus:ring-violet-500/50 focus:ring-offset-2 focus:ring-offset-bg-base
-        ${layout === 'grid' ? 'w-full' : 'w-44 flex-shrink-0 snap-start xs:w-48 sm:w-52'}
+        ${layout === 'grid' ? 'w-full' : 'w-[var(--card-min)] flex-shrink-0 snap-start sm:w-52'}
         ${picker ? 'z-30' : ''}
         ${cardState}
       `}
       onClick={() => handleActivate('inline')}
       onKeyDown={handleKeyDown}
     >
-      <div className="relative h-32 w-full overflow-hidden bg-gradient-to-br from-bg-elevated to-black">
+      <div className="relative aspect-[16/10] w-full overflow-hidden bg-gradient-to-br from-bg-elevated to-black">
         <ChannelLogo channel={active} className="h-full w-full" />
         <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/10 to-transparent opacity-90" />
         <div className="absolute inset-0 bg-violet-500/0 transition group-hover:bg-violet-500/10" />
@@ -148,7 +148,7 @@ export default function ChannelCard({ group, onPlay, layout = 'row' }: Props) {
       </div>
 
       {/* Barra de ações no hover */}
-      <div className="absolute inset-x-0 bottom-0 flex items-center justify-between bg-gradient-to-t from-black/95 via-black/65 to-transparent px-3 py-2 opacity-0 translate-y-2 transition-all duration-200 group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:translate-y-0 group-focus-within:opacity-100">
+      <div className="touch-card-actions absolute inset-x-0 bottom-0 flex items-center justify-between bg-gradient-to-t from-black/95 via-black/65 to-transparent px-3 py-2 opacity-0 translate-y-2 transition-all duration-200 group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:translate-y-0 group-focus-within:opacity-100">
         <button
           onClick={(e) => { e.stopPropagation(); handleActivate('inline') }}
           className="min-h-11 rounded-lg bg-violet-500 px-4 py-2 text-xs font-black text-white transition hover:bg-violet-400 focus:outline-none focus:ring-2 focus:ring-violet-300/60"

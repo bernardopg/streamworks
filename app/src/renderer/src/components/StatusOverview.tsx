@@ -106,9 +106,9 @@ export default function StatusOverview({ categories, backendState, backendReady,
   }
 
   return (
-    <section className="mx-4 -mt-5 rounded-2xl border border-white/10 bg-[#0A0A14]/88 shadow-card backdrop-blur-2xl sm:mx-6 lg:mx-7">
+    <section className="mx-[var(--page-pad)] -mt-4 rounded-xl border border-white/10 bg-[#0A0A14]/88 shadow-card backdrop-blur-2xl desktop:-mt-5 desktop:rounded-2xl">
       {/* Top bar: pills + metrics */}
-      <div className="flex flex-col gap-3 p-3 lg:flex-row lg:items-center lg:justify-between">
+      <div className="flex flex-col gap-3 p-3 desktop:flex-row desktop:items-center desktop:justify-between">
         <div className="flex flex-wrap items-center gap-2">
           <Pill ok={backendReady} label={backendReady ? 'backend ativo' : 'backend iniciando'} />
           <Pill ok={hlsProxy} label={hlsProxy ? 'proxy pronto' : 'proxy aguardando'} />
@@ -128,7 +128,7 @@ export default function StatusOverview({ categories, backendState, backendReady,
           </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-4">
+        <div className="flex items-center gap-4 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           <Metric value={formatCount(totalChannels)} label="canais" />
           <Metric value={formatCount(categories.length)} label="categorias" />
           <Metric value={active ? formatCount(active.count) : '—'} label="na seção" />
@@ -145,7 +145,7 @@ export default function StatusOverview({ categories, backendState, backendReady,
       </div>
 
       {/* Tab bar */}
-      <div className="flex items-center gap-0.5 border-t border-white/8 px-3 pt-1">
+      <div className="flex items-center gap-0.5 overflow-x-auto border-t border-white/8 px-3 pt-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {(Object.keys(TAB_LABELS) as Tab[]).map(tab => (
           <button
             key={tab}

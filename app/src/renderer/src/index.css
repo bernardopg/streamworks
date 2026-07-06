@@ -15,6 +15,11 @@
     --font-mono:
       "JetBrains Mono", "Cascadia Code", "SFMono-Regular", "SF Mono", Consolas,
       "Liberation Mono", Menlo, ui-monospace, monospace;
+    --shell-height: 100dvh;
+    --page-pad: clamp(14px, 2.2vw, 28px);
+    --card-min: clamp(154px, 21vw, 210px);
+    --card-gap: clamp(12px, 1.6vw, 18px);
+    --hero-min: clamp(230px, 32dvh, 360px);
   }
 
   * {
@@ -27,6 +32,7 @@
   body,
   #root {
     height: 100%;
+    min-height: var(--shell-height);
     margin: 0;
     padding: 0;
     background: #07070d;
@@ -146,9 +152,11 @@
 
   /* Category row scroll */
   .channels-scroll {
-    @apply flex gap-4 overflow-x-auto pb-2 snap-x snap-proximity;
-    scroll-padding-inline: 1rem;
+    @apply flex overflow-x-auto pb-2 snap-x snap-proximity;
+    gap: var(--card-gap);
+    scroll-padding-inline: var(--page-pad);
     overscroll-behavior-x: contain;
+    -webkit-overflow-scrolling: touch;
     scrollbar-width: none;
   }
   .channels-scroll::-webkit-scrollbar {
@@ -181,5 +189,16 @@
     -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;
     overflow: hidden;
+  }
+
+  @media (hover: none) {
+    .touch-stable-card {
+      transform: none !important;
+    }
+
+    .touch-card-actions {
+      opacity: 1 !important;
+      transform: translateY(0) !important;
+    }
   }
 }
