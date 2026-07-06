@@ -83,11 +83,11 @@ function ConfigEditor({ config, format, backendReady }: { config: ConfigName; fo
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <span className="text-[11px] text-ink-500">
           config/{config}.{format === 'json' ? 'json' : 'txt'} {dirty && <span className="text-amber-300">· não salvo</span>}
         </span>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <button onClick={() => void load()} className="btn-ghost text-xs" disabled={saving}>Recarregar</button>
           <button
             onClick={() => void save()}
@@ -108,10 +108,10 @@ function ConfigEditor({ config, format, backendReady }: { config: ConfigName; fo
           value={text}
           onChange={e => { setText(e.target.value); setDirty(true) }}
           spellCheck={false}
-          className="h-[460px] w-full resize-none rounded-xl border border-white/10 bg-black/40 p-3 font-mono text-[12px] leading-relaxed text-ink-200 outline-none focus:border-violet-400/40"
+          className="h-[min(460px,calc(100dvh-300px))] min-h-[260px] w-full resize-none rounded-xl border border-white/10 bg-black/40 p-3 font-mono text-[12px] leading-relaxed text-ink-200 outline-none focus:border-violet-400/40"
         />
       ) : (
-        <div className="skeleton h-[460px] w-full rounded-xl" aria-label="Carregando configuração" />
+        <div className="skeleton h-[min(460px,calc(100dvh-300px))] min-h-[260px] w-full rounded-xl" aria-label="Carregando configuração" />
       )}
 
       {msg && (
@@ -168,19 +168,19 @@ export default function SettingsPanel({ backendReady }: Props) {
   const current = TABS.find(t => t.id === tab)!
 
   return (
-    <section className="mx-4 my-6 space-y-5 sm:mx-6 lg:mx-7 lg:my-7">
+    <section className="mx-[var(--page-pad)] my-5 space-y-5 desktop:my-7">
       <header>
         <h1 className="text-xl font-black tracking-tight text-ink-50">Configurações</h1>
         <p className="text-sm text-ink-500">Edite a config do pipeline, fontes e filtros. Alterações gravam direto nos arquivos (com backup).</p>
       </header>
 
       <div className="rounded-2xl border border-white/10 bg-[#0A0A14]/88 shadow-card backdrop-blur-2xl">
-        <div className="flex flex-wrap items-center gap-0.5 border-b border-white/8 px-3 pt-2">
+        <div className="flex items-center gap-0.5 overflow-x-auto border-b border-white/8 px-3 pt-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {TABS.map(t => (
             <button
               key={t.id}
               onClick={() => setTab(t.id)}
-              className={`rounded-t-lg px-3 py-2 text-[11px] font-bold uppercase tracking-wider transition ${
+              className={`flex-shrink-0 rounded-t-lg px-3 py-2 text-[11px] font-bold uppercase tracking-wider transition ${
                 tab === t.id ? 'border-b-2 border-violet-400 text-violet-100' : 'text-ink-500 hover:text-ink-300'
               }`}
             >
@@ -188,7 +188,7 @@ export default function SettingsPanel({ backendReady }: Props) {
             </button>
           ))}
         </div>
-        <div className="p-4">
+        <div className="p-3 sm:p-4">
           {tab === 'player'
             ? <PlayerSettings />
             : current.config && <ConfigEditor config={current.config} format={current.format} backendReady={backendReady} />}

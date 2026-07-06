@@ -146,14 +146,14 @@ export default function PipelinePanel({ onJobComplete }: Props) {
       ))}
 
       {/* Secondary steps grid */}
-      <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-6">
+      <div className="grid grid-cols-2 gap-1.5 xs:grid-cols-3 sm:grid-cols-6">
         {secondary.map(step => (
           <button
             key={step.id}
             onClick={() => void runStep(step)}
             disabled={activeStep !== null}
             title={step.hint}
-            className={`flex flex-col items-center gap-1 rounded-lg border px-2 py-2 text-center text-[10px] font-bold uppercase tracking-wider transition ${
+            className={`flex min-h-12 flex-col items-center justify-center gap-1 rounded-lg border px-2 py-2 text-center text-[10px] font-bold uppercase tracking-wider transition ${
               states[step.id] === 'running'
                 ? 'border-violet-400/30 bg-violet-400/10 text-violet-300 cursor-not-allowed'
                 : states[step.id] === 'ok'

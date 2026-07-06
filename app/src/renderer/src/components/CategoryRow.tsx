@@ -105,14 +105,14 @@ export default function CategoryRow({ category, groups: initialGroups, onPlay, i
           )}
           <button
             onClick={() => scroll('left')}
-            className="hidden h-11 w-11 items-center justify-center rounded-md border border-ink-800 bg-bg-elevated text-base text-ink-500 transition-all hover:border-violet-700/50 hover:text-violet-300 focus:outline-none focus:ring-2 focus:ring-violet-500/30 sm:flex"
+            className="touch-hide hidden h-11 w-11 items-center justify-center rounded-md border border-ink-800 bg-bg-elevated text-base text-ink-500 transition-all hover:border-violet-700/50 hover:text-violet-300 focus:outline-none focus:ring-2 focus:ring-violet-500/30 sm:flex"
             aria-label={`Rolar ${category.title} para a esquerda`}
           >
             ‹
           </button>
           <button
             onClick={() => scroll('right')}
-            className="hidden h-11 w-11 items-center justify-center rounded-md border border-ink-800 bg-bg-elevated text-base text-ink-500 transition-all hover:border-violet-700/50 hover:text-violet-300 focus:outline-none focus:ring-2 focus:ring-violet-500/30 sm:flex"
+            className="touch-hide hidden h-11 w-11 items-center justify-center rounded-md border border-ink-800 bg-bg-elevated text-base text-ink-500 transition-all hover:border-violet-700/50 hover:text-violet-300 focus:outline-none focus:ring-2 focus:ring-violet-500/30 sm:flex"
             aria-label={`Rolar ${category.title} para a direita`}
           >
             ›

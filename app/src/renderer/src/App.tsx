@@ -455,15 +455,15 @@ export default function App() {
 function LoadingState() {
   return (
     <div className="flex flex-col">
-      <div className="skeleton h-80 w-full" />
-      <div className="mx-6 -mt-8 h-28 rounded-2xl border border-violet-500/10 bg-bg-surface/70 backdrop-blur-xl" />
-      <div className="px-6 py-6 space-y-8">
+      <div className="skeleton h-[var(--hero-min)] w-full" />
+      <div className="mx-[var(--page-pad)] -mt-7 h-24 rounded-2xl border border-violet-500/10 bg-bg-surface/70 backdrop-blur-xl sm:h-28" />
+      <div className="space-y-7 px-[var(--page-pad)] py-5 sm:space-y-8 sm:py-6">
         {[1, 2, 3].map(i => (
           <div key={i}>
             <div className="skeleton h-4 w-36 rounded mb-4" />
             <div className="flex gap-4">
               {[1, 2, 3, 4, 5, 6].map(j => (
-                <div key={j} className="skeleton h-36 w-44 flex-shrink-0 rounded-xl" />
+                <div key={j} className="skeleton h-36 w-[var(--card-min)] flex-shrink-0 rounded-xl" />
               ))}
             </div>
           </div>
@@ -479,7 +479,7 @@ function FocusedCategorySkeleton() {
       <div className="skeleton mb-4 h-4 w-44 rounded" />
       <div className="flex gap-4 overflow-hidden">
         {[1, 2, 3, 4, 5].map(i => (
-          <div key={i} className="skeleton h-44 w-44 flex-shrink-0 rounded-xl" />
+          <div key={i} className="skeleton h-44 w-[var(--card-min)] flex-shrink-0 rounded-xl" />
         ))}
       </div>
     </div>
@@ -488,7 +488,7 @@ function FocusedCategorySkeleton() {
 
 function EmptyCategoryState({ title, message, onSearch }: { title: string; message: string; onSearch: () => void }) {
   return (
-    <div className="animate-fade-in rounded-2xl border border-violet-500/10 bg-bg-surface/60 px-6 py-12 text-center">
+    <div className="animate-fade-in rounded-2xl border border-violet-500/10 bg-bg-surface/60 px-[var(--page-pad)] py-10 text-center sm:py-12">
       <div className="mb-3 text-4xl opacity-40">◎</div>
       <h2 className="mb-2 text-base font-bold text-ink-200">{title}</h2>
       <p className="mx-auto max-w-lg text-sm leading-relaxed text-ink-500">{message}</p>

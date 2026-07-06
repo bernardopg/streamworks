@@ -197,8 +197,15 @@
     }
 
     .touch-card-actions {
+      display: none !important;
+    }
+
+    .touch-visible-actions {
       opacity: 1 !important;
-      transform: translateY(0) !important;
+    }
+
+    .touch-hide {
+      display: none !important;
     }
   }
 }

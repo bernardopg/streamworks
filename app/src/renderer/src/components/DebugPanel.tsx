@@ -101,7 +101,7 @@ export default function DebugPanel(): React.JSX.Element {
   }, [filtered])
 
   return (
-    <section className="mx-7 my-7 flex h-[calc(100%-3.5rem)] flex-col space-y-4">
+    <section className="mx-[var(--page-pad)] my-5 flex h-[calc(100dvh-6.5rem)] min-h-0 flex-col space-y-4 desktop:my-7 desktop:h-[calc(100dvh-7.5rem)]">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-black tracking-tight text-ink-50">Debug · Logs</h1>
@@ -111,7 +111,7 @@ export default function DebugPanel(): React.JSX.Element {
               : 'Ponte IPC indisponível — exibindo apenas erros/warnings do renderer.'}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button onClick={() => setPaused(p => !p)} className={`btn-ghost text-xs ${paused ? 'text-amber-300' : ''}`}>
             {paused ? '▶ Retomar' : '⏸ Pausar'}
           </button>
@@ -134,7 +134,7 @@ export default function DebugPanel(): React.JSX.Element {
             {lvl === 'all' ? 'Todos' : lvl} · {counts[lvl]}
           </button>
         ))}
-        <label className="ml-auto flex items-center gap-1.5 text-[11px] text-ink-500">
+        <label className="ml-auto flex min-h-9 items-center gap-1.5 rounded-lg px-1 text-[11px] text-ink-500">
           <input type="checkbox" checked={autoScroll} onChange={e => setAutoScroll(e.target.checked)} />
           auto-scroll
         </label>

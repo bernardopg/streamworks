@@ -97,8 +97,8 @@ export default function StatsPanel({ backendReady }: Props) {
   const lastVal = data?.latest_validation
 
   return (
-    <section className="mx-4 my-6 space-y-6 sm:mx-6 lg:mx-7 lg:my-7" aria-busy={loading}>
-      <header className="flex items-center justify-between">
+    <section className="mx-[var(--page-pad)] my-5 space-y-5 desktop:my-7 desktop:space-y-6" aria-busy={loading}>
+      <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-xl font-black tracking-tight text-ink-50">Estatísticas</h1>
           <p className="text-sm text-ink-500">
@@ -143,7 +143,7 @@ export default function StatsPanel({ backendReady }: Props) {
       )}
 
       <div className="rounded-2xl border border-white/10 bg-[#0A0A14]/88 p-5 shadow-card backdrop-blur-2xl">
-        <div className="mb-3 flex items-center justify-between">
+        <div className="mb-3 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
           <h2 className="text-[11px] font-bold uppercase tracking-wider text-ink-400">
             Taxa de sucesso · últimos 30 dias
           </h2>

@@ -378,7 +378,7 @@ function SearchResult({ id, channel, query, active, onSetActive, onPlay }: Resul
       </div>
 
       {/* Actions */}
-      <div className="flex gap-1.5 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
+      <div className="touch-visible-actions flex gap-1.5 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
         <button
           type="button"
           onClick={e => { e.stopPropagation(); toggleFavorite(channel) }}

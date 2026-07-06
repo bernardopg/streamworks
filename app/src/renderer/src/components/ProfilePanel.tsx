@@ -71,7 +71,7 @@ export default function ProfilePanel(): React.JSX.Element {
   const initial = (name.trim() || 'V')[0].toUpperCase()
 
   return (
-    <section className="mx-4 my-6 space-y-6 sm:mx-6 lg:mx-7 lg:my-7">
+    <section className="mx-[var(--page-pad)] my-5 space-y-5 desktop:my-7 desktop:space-y-6">
       <header className="flex items-center gap-4">
         <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-violet-500 to-violet-700 text-2xl font-black text-white shadow-glow">
           {initial}
@@ -85,14 +85,14 @@ export default function ProfilePanel(): React.JSX.Element {
                 autoFocus
                 onKeyDown={e => { if (e.key === 'Enter') saveName() }}
                 placeholder="Seu nome"
-                className="rounded-lg border border-white/10 bg-black/40 px-3 py-1.5 text-lg font-bold text-ink-50 outline-none focus:border-violet-400/40"
+                className="min-w-0 rounded-lg border border-white/10 bg-black/40 px-3 py-1.5 text-lg font-bold text-ink-50 outline-none focus:border-violet-400/40"
               />
               <button onClick={saveName} className="btn-ghost text-xs text-violet-200">Salvar</button>
             </div>
           ) : (
             <button onClick={() => setEditing(true)} className="group flex items-center gap-2 text-left">
               <h1 className="text-2xl font-black tracking-tight text-ink-50">{name.trim() || 'Você'}</h1>
-              <span className="text-xs text-ink-600 opacity-0 transition group-hover:opacity-100">editar</span>
+              <span className="touch-visible-actions text-xs text-ink-600 opacity-100 transition sm:opacity-0 sm:group-hover:opacity-100">editar</span>
             </button>
           )}
           <p className="text-sm text-ink-500">
