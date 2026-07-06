@@ -818,6 +818,31 @@ function createWindow(): void {
 app.whenReady().then(() => {
   setupIptvProtocol();
   startPythonServer();
+
+  // CSP do renderer Electron: o HTML não carrega CSP própria (a tag foi removida
+  // para não bloquear o modo PWA no Safari/iPad). Aqui injetamos via session só
+  // para o app nativo, mantendo o scheme iptv: e o host do backend Python.
+  session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
+    callback({
+      responseHeaders: {
+        ...details.responseHeaders,
+        "Content-Security-Policy": [
+          [
+            "default-src 'self'",
+            "script-src 'self'",
+            "style-src 'self' 'unsafe-inline'",
+            "img-src 'self' http://127.0.0.1:8472 http://localhost:* https: data: blob:",
+            "media-src 'self' iptv: http: https: blob: data:",
+            "connect-src 'self' http://127.0.0.1:8472 http://localhost:* ws://localhost:* ws://127.0.0.1:* iptv: http: https: blob: data:",
+            "worker-src 'self' blob:",
+            "object-src 'none'",
+            "base-uri 'self'",
+          ].join("; "),
+        ],
+      },
+    });
+  });
+
   createWindow();
 
   app.on("activate", () => {

@@ -7,7 +7,17 @@ import type {
   PresetsResponse,
 } from '@/types'
 
-const PYTHON_API = 'http://127.0.0.1:8472'
+// No Electron o renderer roda em origem própria e fala com o backend por URL
+// absoluta; no navegador (PWA servida pelo próprio backend em /app/) tudo é
+// mesma origem — URLs relativas, e o token de controle chega via cookie.
+// Avaliado por chamada (não na importação) para refletir o preload/testes.
+export function isElectron(): boolean {
+  return typeof window !== 'undefined' && Boolean(window.electron)
+}
+
+function apiBase(): string {
+  return isElectron() ? 'http://127.0.0.1:8472' : ''
+}
 
 function controlHeaders(): HeadersInit {
   const token = window.electron?.controlToken
@@ -15,7 +25,7 @@ function controlHeaders(): HeadersInit {
 }
 
 async function get<T>(path: string): Promise<T> {
-  const res = await fetch(`${PYTHON_API}${path}`, {
+  const res = await fetch(`${apiBase()}${path}`, {
     headers: controlHeaders(),
   })
   if (!res.ok) throw new Error(`HTTP ${res.status}`)
@@ -23,7 +33,7 @@ async function get<T>(path: string): Promise<T> {
 }
 
 async function post<T>(path: string, payload?: unknown): Promise<T> {
-  const res = await fetch(`${PYTHON_API}${path}`, {
+  const res = await fetch(`${apiBase()}${path}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...controlHeaders() },
     body: payload == null ? undefined : JSON.stringify(payload),
@@ -98,21 +108,35 @@ export async function apiStop(): Promise<void> {
 
 // Roteia o stream pelo handler nativo iptv:// registrado no processo principal.
 // Usa net.fetch do Electron: segue redirects, HTTP/2, sem restrições CORS/CSP.
+// No navegador o equivalente é o /hls-proxy do backend Python (mesma origem).
 export function proxyUrl(url: string): string {
-  return `iptv://stream?url=${encodeURIComponent(url)}`
+  if (isElectron()) return `iptv://stream?url=${encodeURIComponent(url)}`
+  return `${apiBase()}/hls-proxy?url=${encodeURIComponent(url)}`
 }
 
 // Alguns HLS live vêm com MPEG-TS + áudio MP2, combinação que o hls.js/MSE não
 // estabiliza no Chromium. O main process concatena segmentos TS e entrega para
-// mpegts.js como stream contínuo.
+// mpegts.js como stream contínuo. Sem Electron não há relay HLS→TS: o fallback
+// vai direto para o transcode do backend.
 export function hlsTsProxyUrl(url: string): string {
-  return `iptv://stream?mode=hls-ts&url=${encodeURIComponent(url)}`
+  if (isElectron()) return `iptv://stream?mode=hls-ts&url=${encodeURIComponent(url)}`
+  return hlsTranscodeProxyUrl(url)
 }
 
 // Último fallback para HLS com áudio fora do suporte do Chromium/MSE (ex.: MP2):
 // ffmpeg copia o vídeo e transcodifica só o áudio para AAC em MP4 fragmentado.
 export function hlsTranscodeProxyUrl(url: string): string {
-  return `iptv://stream?mode=hls-transcode&url=${encodeURIComponent(url)}`
+  if (isElectron()) return `iptv://stream?mode=hls-transcode&url=${encodeURIComponent(url)}`
+  return `${apiBase()}/stream-transcode?url=${encodeURIComponent(url)}`
+}
+
+// Probe da origem para o modo web — mesmo contrato do stream:probe do Electron.
+export async function apiProbe(url: string): Promise<import('@/types').StreamProbeResult> {
+  const res = await fetch(`${apiBase()}/api/probe?url=${encodeURIComponent(url)}`, {
+    headers: controlHeaders(),
+  })
+  // O endpoint sempre responde JSON (ok:false com detalhes em erro upstream).
+  return res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }))
 }
 
 export interface PlaylistStatusResponse {

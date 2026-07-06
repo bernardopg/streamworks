@@ -12,7 +12,7 @@ const loadMpegts = () => import('mpegts.js').then(m => m.default)
 const loadDashjs = () => import('dashjs')
 import ChannelLogo from './ChannelLogo'
 import QualityBadge from './QualityBadge'
-import { proxyUrl, hlsTsProxyUrl, hlsTranscodeProxyUrl, fetchChannels } from '@/api/client'
+import { proxyUrl, hlsTsProxyUrl, hlsTranscodeProxyUrl, fetchChannels, apiProbe, apiPlay, isElectron } from '@/api/client'
 import { useAppContext } from '@/context/AppContext'
 
 const FOCUSABLE_SELECTOR = [
@@ -260,10 +260,14 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
       return
     }
 
-    // Probe: valida se a origem responde e descobre o Content-Type real
+    // Probe: valida se a origem responde e descobre o Content-Type real.
+    // No Electron via IPC (net.request); no navegador via /api/probe do backend.
     let effectiveKind: StreamKind = kind
-    if (window.electron?.streamProbe) {
-      const probe = await window.electron.streamProbe(url).catch((err): StreamProbeResult => ({
+    {
+      const probePromise = window.electron?.streamProbe
+        ? window.electron.streamProbe(url)
+        : apiProbe(url)
+      const probe = await probePromise.catch((err): StreamProbeResult => ({
         ok: false,
         error: err instanceof Error ? err.message : String(err),
       }))
@@ -296,8 +300,6 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
       const ctLabel = probe.contentType ? ` · ${probe.contentType.split(';')[0]}` : ''
       const kindInfo = effectiveKind !== kind ? ` → detectado como ${kindLabel(effectiveKind)}` : ''
       setConnectionNote(`${kindLabel(kind)} · ${statusLabel}${ctLabel}${kindInfo}`)
-    } else {
-      setConnectionNote(`${kindLabel(kind)} · sem probe nativo`)
     }
 
     if (!stillCurrent()) return
@@ -429,11 +431,11 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
       })
     }
 
-    const tryNative = (src: string, onFail: () => void) => {
+    const tryNative = (src: string, onFail: () => void, timeoutMs = 10000) => {
       let startupTimer: number | null = window.setTimeout(() => {
         cleanup()
         onFail()
-      }, 10000)
+      }, timeoutMs)
       const cleanup = () => {
         if (startupTimer != null) {
           window.clearTimeout(startupTimer)
@@ -501,16 +503,37 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
       )
       tryDash(url, () => tryDash(proxied, dashFail))
     } else if (effectiveKind === 'hls') {
-      tryHls(proxied, () => tryMpegTs(hlsTsProxyUrl(url), () => tryNative(hlsTranscodeProxyUrl(url), finalError)))
+      if (isElectron()) {
+        // Desktop: hls.js via MSE é estável no Chromium e toca a maioria dos
+        // streams direto. Fallbacks para codecs/containers exóticos.
+        tryHls(proxied, () => tryMpegTs(hlsTsProxyUrl(url), () => tryNative(hlsTranscodeProxyUrl(url), finalError, 25000)))
+      } else {
+        // Safari/iPad: o HLS nativo falha em muitos streams (HEVC, codecs
+        // exóticos, audio split) — o teste real mostrou tela preta com áudio
+        // ou decode errors. O transcode-HLS do backend sempre funciona porque
+        // converte tudo para H.264+AAC segmentado em .ts (HLS que o Safari
+        // domina). Ir direto ao transcode evita 10s de tela preta inútil.
+        tryNative(hlsTranscodeProxyUrl(url), finalError, 25000)
+      }
     } else if (effectiveKind === 'mpegts') {
-      tryMpegTs(proxied, finalError)
+      if (isElectron()) {
+        // Electron: mpegts.js via relay HLS→TS lida com MPEG-TS instável.
+        tryMpegTs(proxied, finalError)
+      } else {
+        // Safari: não suporta MPEG-TS via MSE; transcode segmenta em HLS.
+        tryNative(hlsTranscodeProxyUrl(url), finalError, 25000)
+      }
     } else if (effectiveKind === 'progressive') {
-      // Vídeo progressivo (MP4, WebM) — player nativo do Chromium
+      // Vídeo progressivo (MP4, WebM) — player nativo funciona em todo lugar.
       tryNative(proxied, finalError)
     } else {
-      // Kind desconhecido: para IPTV, MPEG-TS é mais comum em URLs sem extensão
-      // Tenta mpegts → hls → nativo
-      tryMpegTs(proxied, () => tryHls(proxied, () => tryNative(proxied, finalError)))
+      // Kind desconhecido (URL sem extensão): IPTV costuma ser MPEG-TS ou HLS.
+      if (isElectron()) {
+        tryMpegTs(proxied, () => tryHls(proxied, () => tryNative(proxied, finalError)))
+      } else {
+        // Safari: transcode resolve qualquer formato (HLS, MPEG-TS, exótico).
+        tryNative(hlsTranscodeProxyUrl(url), finalError, 25000)
+      }
     }
   }, [channel.url, destroyPlayers, mpvAvailable, onSwitchMode])
 
@@ -521,10 +544,15 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
     setErrorMsg('')
     setConnectionNote('Entregando stream para o mpv...')
     try {
-      if (!window.electron) throw new Error('API Electron indisponível')
-      const result = await window.electron.mpvPlay(channel.url, channel.title)
-      if (!result.ok) throw new Error(result.error || 'mpv não retornou sucesso')
-      setConnectionNote('mpv abriu em uma janela externa')
+      if (window.electron) {
+        const result = await window.electron.mpvPlay(channel.url, channel.title)
+        if (!result.ok) throw new Error(result.error || 'mpv não retornou sucesso')
+        setConnectionNote('mpv abriu em uma janela externa')
+      } else {
+        // Modo web (iPad na LAN): o backend abre o mpv na máquina do servidor.
+        await apiPlay(channel.url, channel.title)
+        setConnectionNote('mpv abriu no desktop que roda o servidor')
+      }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err)
       setStatus('error')

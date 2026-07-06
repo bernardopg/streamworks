@@ -225,6 +225,29 @@ def test_request_host_allows_android_emulator_loopback_alias() -> None:
     assert _request_host_allowed(handler) is True
 
 
+def test_request_host_allows_tailscale_cgnat_range() -> None:
+    # Tailscale usa 100.64.0.0/10 (CGNAT, RFC 6598) — iPad/iPhone via VPN mesh.
+    for ip in ("100.64.0.10", "100.120.92.69", "100.121.71.70", "100.127.255.255"):
+        handler = _ProxyHandler(_MemoryWriter(), request_headers={"Host": f"{ip}:8472"})
+        assert _request_host_allowed(handler) is True, ip
+
+
+def test_request_host_rejects_public_and_adjacent_ranges() -> None:
+    # IPs fora do CGNAT (inclusive adjacentes aos limites) e DNS names são bloqueados.
+    for ip in ("100.63.255.255", "100.128.0.1", "8.8.8.8", "1.1.1.1"):
+        handler = _ProxyHandler(_MemoryWriter(), request_headers={"Host": f"{ip}:8472"})
+        assert _request_host_allowed(handler) is False, ip
+    handler = _ProxyHandler(_MemoryWriter(), request_headers={"Host": "evil.example:8472"})
+    assert _request_host_allowed(handler) is False
+
+
+def test_request_host_allows_tailscale_ipv6_ula() -> None:
+    handler = _ProxyHandler(
+        _MemoryWriter(), request_headers={"Host": "[fd7a:115c:a1e0:ab12::1]:8472"}
+    )
+    assert _request_host_allowed(handler) is True
+
+
 def test_validation_presets_payload_uses_pipeline_contract() -> None:
     payload = _validation_presets_payload()
     preset_ids = [preset["id"] for preset in payload["presets"]]

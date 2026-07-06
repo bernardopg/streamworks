@@ -53,9 +53,17 @@ export default function App() {
   const requestedCategorySlugs = useRef<Set<string>>(new Set())
 
   useEffect(() => {
-    window.electron?.mpvCheck()
-      .then((r) => setMpvAvailable(r.available))
-      .catch(() => setMpvAvailable(false))
+    if (window.electron) {
+      window.electron.mpvCheck()
+        .then((r) => setMpvAvailable(r.available))
+        .catch(() => setMpvAvailable(false))
+    } else {
+      // Modo web (PWA na LAN): o mpv roda na máquina do servidor; o backend
+      // informa se o binário existe lá. "Abrir no mpv" vira controle remoto.
+      fetchBackendState()
+        .then((s) => setMpvAvailable(Boolean(s.mpv_available)))
+        .catch(() => setMpvAvailable(false))
+    }
   }, [])
 
   const refreshBackendState = useCallback(async () => {

@@ -55,10 +55,23 @@ function makeEmitter() {
 }
 
 vi.mock('@/api/client', () => ({
-  proxyUrl: (url: string) => `iptv://stream?url=${encodeURIComponent(url)}`,
-  hlsTsProxyUrl: (url: string) => `iptv://stream?mode=hls-ts&url=${encodeURIComponent(url)}`,
-  hlsTranscodeProxyUrl: (url: string) => `iptv://stream?mode=hls-transcode&url=${encodeURIComponent(url)}`,
+  // Os testes instalam window.electron fake, então o player segue o caminho Electron.
+  isElectron: () => Boolean((window as unknown as { electron?: unknown }).electron),
+  proxyUrl: (url: string) =>
+    (window as unknown as { electron?: unknown }).electron
+      ? `iptv://stream?url=${encodeURIComponent(url)}`
+      : `/hls-proxy?url=${encodeURIComponent(url)}`,
+  hlsTsProxyUrl: (url: string) =>
+    (window as unknown as { electron?: unknown }).electron
+      ? `iptv://stream?mode=hls-ts&url=${encodeURIComponent(url)}`
+      : `/stream-transcode?url=${encodeURIComponent(url)}`,
+  hlsTranscodeProxyUrl: (url: string) =>
+    (window as unknown as { electron?: unknown }).electron
+      ? `iptv://stream?mode=hls-transcode&url=${encodeURIComponent(url)}`
+      : `/stream-transcode?url=${encodeURIComponent(url)}`,
   fetchChannels: vi.fn(),
+  apiProbe: vi.fn().mockResolvedValue({ ok: true, status: 200 }),
+  apiPlay: vi.fn().mockResolvedValue(undefined),
 }))
 
 vi.mock('@/components/ChannelLogo', () => ({
@@ -444,11 +457,15 @@ describe('VideoPlayer - probe e estados de erro', () => {
     expect(screen.getByText(/RTMP\/RTSP precisam de player externo/)).toBeInTheDocument()
   })
 
-  it('sem window.electron segue sem probe e anota "sem probe nativo"', async () => {
+  it('sem window.electron usa o probe HTTP do backend e vai ao transcode', async () => {
+    // Modo web (Safari/iPad): HLS nativo é instável; o player vai direto ao
+    // transcode-HLS do backend. O probe HTTP substitui o IPC do Electron.
     removeElectron()
     renderPlayer()
-    await waitFor(() => expect(h.hlsInstances.length).toBe(1))
-    expect(screen.getAllByText(/sem probe nativo/).length).toBeGreaterThan(0)
+    const { apiProbe } = await import('@/api/client')
+    await waitFor(() => expect(vi.mocked(apiProbe)).toHaveBeenCalledWith('http://example.test/globo.m3u8'))
+    // hls.js NÃO é usado no modo Safari (transcode é HLS nativo via video.src)
+    expect(h.hlsInstances.length).toBe(0)
   })
 
   it('no erro busca fontes alternativas com o mesmo título e reproduz ao clicar', async () => {
@@ -646,10 +663,12 @@ describe('VideoPlayer - modo mpv', () => {
     expect(onSwitchMode).toHaveBeenCalledWith('inline')
   })
 
-  it('sem API Electron o modo mpv falha com mensagem clara', async () => {
+  it('sem API Electron o modo mpv vira controle remoto via backend', async () => {
     removeElectron()
     renderPlayer({ mode: 'mpv' })
-    expect(await screen.findByText(/API Electron indisponível/)).toBeInTheDocument()
+    const { apiPlay } = await import('@/api/client')
+    await waitFor(() => expect(vi.mocked(apiPlay)).toHaveBeenCalledWith('http://example.test/globo.m3u8', 'Globo HD'))
+    expect(screen.getAllByText(/mpv abriu no desktop/).length).toBeGreaterThan(0)
   })
 })
 

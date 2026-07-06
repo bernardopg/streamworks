@@ -67,8 +67,10 @@ export interface MpvState {
 export interface BackendStateResponse {
   ok: boolean;
   mpv: MpvState;
+  mpv_available?: boolean;
   dashboard: string;
   hls_proxy: boolean;
+  web_app?: boolean;
 }
 
 export interface KodiStatus {

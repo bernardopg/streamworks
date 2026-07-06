@@ -37,6 +37,8 @@ describe('api client', () => {
   })
 
   it('posta payloads JSON nos endpoints de ação e config', async () => {
+    // Modo Electron: endpoints POST usam a URL absoluta do backend.
+    window.electron = {} as Window['electron']
     fetchMock.mockResolvedValue(okJson({ ok: true, bytes: 12 }))
 
     await apiPlay('http://stream.test/live.m3u8', 'Canal Teste')
@@ -69,12 +71,30 @@ describe('api client', () => {
   })
 
   it('lê configs whitelisted pelo nome e monta URL iptv:// escapada', async () => {
+    // Modo Electron: renderer em origem própria fala com o backend por URL
+    // absoluta e roteia streams pelo handler nativo iptv://.
+    window.electron = {} as Window['electron']
     fetchMock.mockResolvedValue(okJson({ ok: true, name: 'sources', format: 'text', content: 'a|b' }))
 
     await expect(getConfig('sources')).resolves.toMatchObject({ ok: true, name: 'sources' })
     expect(fetchMock).toHaveBeenCalledWith('http://127.0.0.1:8472/api/config/sources', { headers: {} })
     expect(proxyUrl('http://x.test/a b.m3u8?token=1&v=2')).toBe(
       'iptv://stream?url=http%3A%2F%2Fx.test%2Fa%20b.m3u8%3Ftoken%3D1%26v%3D2',
+    )
+  })
+
+  it('modo web (PWA): URLs relativas e proxies HTTP quando sem window.electron', async () => {
+    // window.electron já é undefined pelo beforeEach → modo navegador/iPad.
+    fetchMock.mockResolvedValue(okJson({ ok: true, name: 'filters', content: 'x' }))
+
+    await expect(getConfig('filters')).resolves.toMatchObject({ ok: true, name: 'filters' })
+    expect(fetchMock).toHaveBeenCalledWith('/api/config/filters', { headers: {} })
+    expect(proxyUrl('http://x.test/globo.m3u8')).toBe('/hls-proxy?url=http%3A%2F%2Fx.test%2Fglobo.m3u8')
+    expect((await import('./client')).hlsTsProxyUrl('http://x.test/live.ts')).toBe(
+      '/stream-transcode?url=http%3A%2F%2Fx.test%2Flive.ts',
+    )
+    expect((await import('./client')).hlsTranscodeProxyUrl('http://x.test/live.ts')).toBe(
+      '/stream-transcode?url=http%3A%2F%2Fx.test%2Flive.ts',
     )
   })
 })

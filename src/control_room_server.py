@@ -9,6 +9,7 @@ import mimetypes
 import os
 import re
 import secrets
+import shutil
 import signal
 import socket
 import subprocess
@@ -42,14 +43,29 @@ EDITABLE_CONFIGS: dict[str, tuple[Path, str]] = {
     "epgs": (CONFIG_DIR / "epgs.txt", "text"),
 }
 MPV_SOCKET = Path(os.environ.get("IPTV_MPV_SOCKET", "/tmp/streamworks-mpv.sock"))
+# Renderer React buildado (electron-vite) servido como PWA em /app/ — mesma UI
+# do desktop, consumida por Safari/iPad na LAN.
+WEB_APP_DIR = ROOT / "app" / "out" / "renderer"
+TRANSCODE_TIMEOUT = int(os.environ.get("IPTV_TRANSCODE_TIMEOUT", "20"))
 PROXY_TIMEOUT = int(os.environ.get("IPTV_HLS_PROXY_TIMEOUT", "20"))
 PROXY_CHUNK_SIZE = int(os.environ.get("IPTV_HLS_PROXY_CHUNK_SIZE", "65536"))
 PROXY_MANIFEST_LIMIT = int(os.environ.get("IPTV_HLS_PROXY_MANIFEST_LIMIT", "2097152"))
+PROBE_CODEC_TIMEOUT = int(os.environ.get("IPTV_PROBE_CODEC_TIMEOUT", "10"))
 LOGO_MAX_BYTES = int(os.environ.get("IPTV_LOGO_PROXY_MAX_BYTES", "1048576"))
+# Transcode HLS: diretório onde os segments .ts de cada sessão são escritos.
+TRANSCODE_HLS_DIR = Path(
+    os.environ.get("IPTV_TRANSCODE_HLS_DIR", "/tmp/streamworks-transcode")
+)
+TRANSCODE_HLS_SEG_DURATION = int(
+    os.environ.get("IPTV_TRANSCODE_HLS_SEG_DURATION", "3")
+)
+TRANSCODE_HLS_KEEP_SEGS = int(os.environ.get("IPTV_TRANSCODE_HLS_KEEP", "6"))
+TRANSCODE_SESSION_TTL = int(os.environ.get("IPTV_TRANSCODE_TTL", "120"))
 CONTROL_TOKEN = os.environ.get("IPTV_CONTROL_TOKEN") or secrets.token_urlsafe(32)
 CONTROL_TOKEN_COOKIE = "iptv_control_token"
 CONTROL_TOKEN_HEADER = "X-IPTV-Control-Token"
 URI_ATTR_RE = re.compile(r'URI="([^"]+)"')
+mimetypes.add_type("application/manifest+json", ".webmanifest")
 
 _update_state: dict = {
     "running": False,
@@ -972,6 +988,7 @@ class HlsRelay:
 
 
 STATIC_ALIASES = (
+    ("app", WEB_APP_DIR),  # PWA (renderer React buildado) para Safari/iPad
     ("", DASHBOARD_FILE.parent),  # /styles.css, /app.js, snapshots, comparisons
     ("playlists/current", CURRENT_DIR),  # public generated playlists only
 )
@@ -981,6 +998,10 @@ def resolve_static(path: str) -> Path | None:
     relative = path.lstrip("/")
     if not relative:
         return DASHBOARD_FILE
+    # /app e /app/ servem o index da PWA (SPA sem rotas profundas)
+    if relative in ("app", "app/"):
+        index = WEB_APP_DIR / "index.html"
+        return index if index.is_file() else None
     for prefix, base in STATIC_ALIASES:
         if prefix:
             if relative != prefix and not relative.startswith(prefix + "/"):
@@ -1081,6 +1102,11 @@ def _write_binary_response(
 
 
 _LOCAL_ORIGIN_HOSTS = {"127.0.0.1", "localhost", "::1", "10.0.2.2"}
+# Redes sobrepostas usadas por mesh VPN (Tailscale): o range CGNAT (RFC 6598)
+# e o prefixo ULA fd7a:115c:a1e0::/48 não são "privados" segundo ipaddress,
+# mas são seguros de confiar na LAN doméstica (iPad/iPhone via Tailscale).
+_CGNAT_NETWORK = ipaddress.ip_network("100.64.0.0/10")
+_TAILSCALE_V6_NETWORK = ipaddress.ip_network("fd7a:115c:a1e0::/48")
 _MUTATING_PATHS = {
     "/api/play",
     "/api/stop",
@@ -1098,6 +1124,35 @@ def _split_host(value: str) -> str:
     return (parsed.hostname or "").lower()
 
 
+def _is_trusted_client_host(hostname: str) -> bool:
+    """Hosts locais clássicos ou IP literal privado (acesso via LAN).
+
+    Apenas IPs literais são aceitos além da lista fixa: nomes DNS ficam de
+    fora de propósito, o que bloqueia ataques de DNS rebinding mesmo com o
+    servidor escutando em 0.0.0.0 para o iPad/iPhone na mesma rede.
+
+    O range CGNAT 100.64.0.0/10 (RFC 6598) é tratado como confiável porque é
+    o endereçamento usado pela Tailscale/VPN mesh na LAN doméstica — sem isso,
+    o iPad acessando via IP da Tailscale tomaria 403 em todo endpoint.
+    """
+    host = (hostname or "").lower()
+    if host in _LOCAL_ORIGIN_HOSTS:
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return (
+        ip.is_private
+        or ip.is_loopback
+        or ip.is_link_local
+        # CGNAT usado por Tailscale (100.64.0.0/10) — veja docstring acima.
+        or ip in _CGNAT_NETWORK
+        # Endereçamento ULA da Tailscale (IPv6): fd7a:115c:a1e0::/48.
+        or ip in _TAILSCALE_V6_NETWORK
+    )
+
+
 def _is_local_origin(origin: str) -> bool:
     if not origin:
         return True
@@ -1106,7 +1161,7 @@ def _is_local_origin(origin: str) -> bool:
     parsed = urlparse(origin)
     return (
         parsed.scheme in {"http", "https"}
-        and (parsed.hostname or "").lower() in _LOCAL_ORIGIN_HOSTS
+        and _is_trusted_client_host(parsed.hostname or "")
     )
 
 
@@ -1114,7 +1169,7 @@ def _request_host_allowed(handler: BaseHTTPRequestHandler) -> bool:
     host = handler.headers.get("Host", "")
     if not host:
         return True
-    return _split_host(host) in _LOCAL_ORIGIN_HOSTS
+    return _is_trusted_client_host(_split_host(host))
 
 
 def _send_cors_headers(handler: BaseHTTPRequestHandler) -> None:
@@ -1390,6 +1445,391 @@ def hls_proxy_response(
         return
 
 
+def _probe_error_code(exc: Exception) -> str:
+    reason = getattr(exc, "reason", exc)
+    if isinstance(reason, socket.gaierror):
+        return "dns"
+    if isinstance(reason, ConnectionRefusedError):
+        return "refused"
+    if isinstance(reason, ConnectionResetError):
+        return "reset"
+    if isinstance(exc, TimeoutError) or isinstance(reason, TimeoutError):
+        return "timeout"
+    if "ssl" in type(reason).__module__ or "certificate" in str(reason).lower():
+        return "tls"
+    return "network"
+
+
+def stream_probe_response(
+    handler: BaseHTTPRequestHandler, relay: HlsRelay, url: str
+) -> None:
+    """Probe HTTP para o player web: segue redirects e devolve status,
+    Content-Type real e finalUrl — mesmo contrato do stream:probe do Electron.
+    Restrito a URLs do catálogo local (mesma allowlist do /hls-proxy).
+
+    Usa urllib primeiro; se falhar (alguns servidores bloqueiam o urllib por
+    TLS fingerprint ou headers), faz fallback via curl que é mais aceito."""
+    url = url.strip()
+    if not url or not relay.is_allowed(url):
+        json_response(
+            handler,
+            {"ok": False, "error": "url fora do catalogo local"},
+            status=HTTPStatus.FORBIDDEN,
+        )
+        return
+    req = Request(
+        url,
+        headers={
+            "User-Agent": USER_AGENT,
+            "Accept": "*/*",
+            "Accept-Language": "pt-BR,pt;q=0.9,en;q=0.8",
+            # Range pequeno: origens live não devem entregar corpo infinito no probe
+            "Range": "bytes=0-1023",
+        },
+    )
+    try:
+        with urlopen(req, timeout=PROXY_TIMEOUT) as response:
+            final_url = response.geturl() or url
+            content_type = response.headers.get("Content-Type", "") or ""
+            status = int(getattr(response, "status", 0) or 200)
+        relay.remember(final_url)
+        json_response(
+            handler,
+            {
+                "ok": True,
+                "status": status,
+                "contentType": content_type,
+                "finalUrl": final_url,
+            },
+        )
+        return
+    except HTTPError as exc:
+        json_response(
+            handler,
+            {"ok": False, "status": exc.code, "error": f"HTTP {exc.code}"},
+        )
+        return
+    except (TimeoutError, URLError, OSError, UnicodeEncodeError, ValueError):
+        # urllib falhou (timeout, rede, ou URL com caracteres não-ASCII que o
+        # http.client interno não consegue enviar) — tenta curl como fallback.
+        pass
+
+    curl = shutil_which("curl")
+    if curl:
+        try:
+            result = subprocess.run(
+                [
+                    curl, "-sS", "-o", "/dev/null",
+                    "-w", "%{http_code}\n%{content_type}\n%{url_effective}",
+                    "-A", USER_AGENT,
+                    "-H", "Accept: */*",
+                    "-r", "0-1023",
+                    "-L", "--max-time", str(PROXY_TIMEOUT),
+                    url,
+                ],
+                capture_output=True, text=True, timeout=PROXY_TIMEOUT + 5,
+            )
+            lines = result.stdout.strip().split("\n")
+            if lines and lines[0].isdigit():
+                status = int(lines[0])
+                content_type = lines[1] if len(lines) > 1 else ""
+                final_url = lines[2] if len(lines) > 2 else url
+                relay.remember(final_url)
+                json_response(
+                    handler,
+                    {
+                        "ok": True,
+                        "status": status,
+                        "contentType": content_type,
+                        "finalUrl": final_url,
+                    },
+                )
+                return
+        except (subprocess.TimeoutExpired, OSError):
+            pass
+
+    json_response(
+            handler,
+            {"ok": False, "error": str(exc), "errorCode": _probe_error_code(exc)},
+        )
+
+
+def _probe_codecs(ffmpeg: str, url: str) -> tuple[str, str]:
+    """Retorna (video_codec, audio_codec) em minúsculas via ffprobe.
+
+    Best-effort: em qualquer falha (timeout, formato estranho) devolve strings
+    vazias, sinalizando "desconhecido" — quem decide se recodifica.
+    """
+    ffprobe = shutil_which("ffprobe")
+    if not ffprobe:
+        return "", ""
+    common = [
+        "-v", "error",
+        "-show_entries", "stream=codec_name",
+        "-of", "csv=p=0",
+        "-user_agent", USER_AGENT,
+        "-rw_timeout", str(PROBE_CODEC_TIMEOUT * 1_000_000),
+        url,
+    ]
+    vcodec = ""
+    acodec = ""
+    try:
+        result = subprocess.run(
+            [ffprobe, "-select_streams", "v:0", *common],
+            capture_output=True, text=True, timeout=PROBE_CODEC_TIMEOUT,
+        )
+        out = result.stdout.strip()
+        vcodec = out.splitlines()[0].lower() if out else ""
+    except (subprocess.TimeoutExpired, OSError, IndexError):
+        pass
+    try:
+        result = subprocess.run(
+            [ffprobe, "-select_streams", "a:0", *common],
+            capture_output=True, text=True, timeout=PROBE_CODEC_TIMEOUT,
+        )
+        out = result.stdout.strip()
+        acodec = out.splitlines()[0].lower() if out else ""
+    except (subprocess.TimeoutExpired, OSError, IndexError):
+        pass
+    return vcodec, acodec
+
+
+# ── Transcode HLS (segmentado) ──────────────────────────────────────────────
+# O Safari iOS não aceita fMP4 contínuo via <video src> para streams ao vivo
+# (NotSupportedError code=4). O único formato live que o Safari toca nativamente
+# de forma confiável é HLS. Por isso o transcode segmenta o stream via
+# `ffmpeg -f hls` em disco e serve um manifest .m3u8 + segments .ts que o
+# Safari consome nativamente — sempre H.264+AAC, máxima compatibilidade.
+
+_transcode_sessions: dict[str, dict] = {}
+_transcode_lock = threading.Lock()
+
+
+def _gc_transcode_sessions() -> None:
+    """Remove sessões inativas/expiradas e mata o ffmpeg associado."""
+    now = time.time()
+    with _transcode_lock:
+        for sid, sess in list(_transcode_sessions.items()):
+            last = sess.get("last_access", 0)
+            if now - last > TRANSCODE_SESSION_TTL:
+                proc = sess.get("proc")
+                if proc and proc.poll() is None:
+                    proc.terminate()
+                _transcode_sessions.pop(sid, None)
+                # limpa arquivos
+                d = TRANSCODE_HLS_DIR / sid
+                if d.exists():
+                    shutil.rmtree(d, ignore_errors=True)
+
+
+def _get_or_start_transcode_session(ffmpeg: str, url: str) -> str:
+    """Retorna o ID de uma sessão de transcode HLS para a URL dada.
+
+    Reusa sessão existente se ativa; senão inicia um novo ffmpeg que segmenta
+    o stream em HLS no diretório temporário da sessão.
+    """
+    _gc_transcode_sessions()
+    # chave canônica por URL (estável entre requests do mesmo stream)
+    url_key = hashlib.sha256(url.encode()).hexdigest()[:16]
+
+    with _transcode_lock:
+        for sid, sess in _transcode_sessions.items():
+            if sess.get("url_key") == url_key:
+                proc = sess.get("proc")
+                # Reusa apenas se o ffmpeg ainda está rodando.
+                if proc is not None and proc.poll() is None:
+                    sess["last_access"] = time.time()
+                    return sid
+                # Sessão morta: será coletada pelo GC; cria uma nova abaixo.
+
+    # Nova sessão
+    sid = secrets.token_hex(8)
+    sess_dir = TRANSCODE_HLS_DIR / sid
+    sess_dir.mkdir(parents=True, exist_ok=True)
+
+    video_codec, audio_codec = _probe_codecs(ffmpeg, url)
+    needs_video_transcode = video_codec not in ("h264", "avc", "", None)
+    needs_audio_transcode = audio_codec not in ("aac", "", None)
+
+    if needs_video_transcode:
+        v_args = [
+            "-c:v", "libx264", "-preset", "veryfast",
+            "-b:v", "2M", "-maxrate", "2.5M", "-bufsize", "4M",
+            "-profile:v", "high", "-pix_fmt", "yuv420p",
+            "-g", str(TRANSCODE_HLS_SEG_DURATION * 30),
+        ]
+    else:
+        v_args = ["-c:v", "copy"]
+    a_args = ["-c:a", "aac", "-b:a", "128k"] if needs_audio_transcode else ["-c:a", "copy"]
+
+    playlist = sess_dir / "stream.m3u8"
+    seg_pattern = str(sess_dir / "seg_%05d.ts")
+    cmd = [
+        ffmpeg,
+        "-hide_banner",
+        "-loglevel", "error",
+        "-nostdin",
+        "-user_agent", USER_AGENT,
+        "-rw_timeout", str(TRANSCODE_TIMEOUT * 1_000_000),
+        "-i", url,
+        "-map", "0:v:0",
+        "-map", "0:a:0?",
+        *v_args,
+        *a_args,
+        "-f", "hls",
+        "-hls_time", str(TRANSCODE_HLS_SEG_DURATION),
+        "-hls_list_size", str(TRANSCODE_HLS_KEEP_SEGS),
+        "-hls_flags", "delete_segments+append_list+omit_endlist",
+        "-hls_segment_type", "mpegts",
+        "-hls_segment_filename", seg_pattern,
+        "-mpegts_flags", "+resend_headers",
+        str(playlist),
+    ]
+    proc = subprocess.Popen(
+        cmd,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    with _transcode_lock:
+        _transcode_sessions[sid] = {
+            "url": url,
+            "url_key": url_key,
+            "proc": proc,
+            "dir": sess_dir,
+            "playlist": playlist,
+            "started": time.time(),
+            "last_access": time.time(),
+        }
+    return sid
+
+
+def transcode_proxy_response(
+    handler: BaseHTTPRequestHandler, relay: HlsRelay, url: str
+) -> None:
+    """Fallback final do player web (Safari/iPad): devolve um manifest HLS
+    (.m3u8) cujos segments são gerados sob demanda por ffmpeg.
+
+    O Safari iOS só reproduz live de forma confiável via HLS nativo; fMP4
+    contínuo via <video src> retorna NotSupportedError. Este endpoint inicia
+    (ou reusa) uma sessão de transcode que segmenta o stream em .ts H.264+AAC
+    e devolve o manifest apontando para /stream-seg?id=...&i=N.
+    """
+    url = url.strip()
+    if not url or not relay.is_allowed(url):
+        json_response(
+            handler,
+            {"ok": False, "error": "url fora do catalogo local"},
+            status=HTTPStatus.FORBIDDEN,
+        )
+        return
+    ffmpeg = shutil_which("ffmpeg")
+    if not ffmpeg:
+        json_response(
+            handler,
+            {"ok": False, "error": "ffmpeg nao encontrado"},
+            status=HTTPStatus.NOT_IMPLEMENTED,
+        )
+        return
+
+    sid = _get_or_start_transcode_session(ffmpeg, url)
+    with _transcode_lock:
+        sess = _transcode_sessions.get(sid)
+        if sess:
+            sess["last_access"] = time.time()
+            playlist_path = sess["playlist"]
+        else:
+            playlist_path = None
+    if not playlist_path:
+        json_response(
+            handler, {"ok": False, "error": "sessao de transcode perdida"},
+            status=HTTPStatus.INTERNAL_SERVER_ERROR,
+        )
+        return
+
+    # Espera o ffmpeg produzir o primeiro segmento (até ~20s).
+    deadline = time.time() + 20
+    while time.time() < deadline:
+        if playlist_path.exists():
+            content = playlist_path.read_bytes()
+            if b"#EXTINF" in content:
+                break
+        with _transcode_lock:
+            s = _transcode_sessions.get(sid)
+            proc = s.get("proc") if s else None
+        if proc and proc.poll() is not None:
+            json_response(
+                handler,
+                {"ok": False, "error": "ffmpeg encerrou (origem morta?)"},
+                status=HTTPStatus.BAD_GATEWAY,
+            )
+            return
+        time.sleep(0.5)
+    else:
+        json_response(
+            handler,
+            {"ok": False, "error": "timeout aguardando transcode"},
+            status=HTTPStatus.GATEWAY_TIMEOUT,
+        )
+        return
+
+    # Reescreve o manifest: segmentos viram /stream-seg?id=<sid>&i=<n>
+    raw = playlist_path.read_text()
+    lines = raw.splitlines()
+    out = []
+    for line in lines:
+        stripped = line.strip()
+        if stripped and not stripped.startswith("#"):
+            # nome do segmento: seg_00001.ts → /stream-seg?id=sid&i=00001
+            m = re.match(r"seg_(\d+)\.ts", stripped)
+            if m:
+                out.append(f"/stream-seg?id={sid}&i={m.group(1)}")
+            else:
+                out.append(stripped)
+        else:
+            out.append(line)
+    manifest = "\n".join(out) + "\n"
+    data = manifest.encode()
+
+    handler.send_response(HTTPStatus.OK)
+    handler.send_header("Content-Type", "application/vnd.apple.mpegurl")
+    handler.send_header("Content-Length", str(len(data)))
+    handler.send_header("Cache-Control", "no-store")
+    _send_cors_headers(handler)
+    handler.end_headers()
+    try:
+        handler.wfile.write(data)
+    except (BrokenPipeError, ConnectionResetError):
+        return
+
+
+def transcode_segment_response(
+    handler: BaseHTTPRequestHandler, sid: str, seg_index: str
+) -> None:
+    """Serve um segmento .ts de uma sessão de transcode HLS."""
+    with _transcode_lock:
+        sess = _transcode_sessions.get(sid)
+        if sess:
+            sess["last_access"] = time.time()
+            sess_dir = sess["dir"]
+        else:
+            sess_dir = None
+    if not sess_dir:
+        handler.send_error(HTTPStatus.NOT_FOUND, "sessao expirada")
+        return
+    seg_path = sess_dir / f"seg_{seg_index}.ts"
+    # Segmento pode ainda estar sendo escrito; espera brevemente se necessário.
+    for _ in range(20):
+        if seg_path.exists() and seg_path.stat().st_size > 0:
+            break
+        time.sleep(0.2)
+    else:
+        handler.send_error(HTTPStatus.NOT_FOUND, "segmento indisponivel")
+        return
+    data = seg_path.read_bytes()
+    _write_binary_response(handler, data, content_type="video/mp2t", cache_control="no-store")
+
+
 def _playlist_status_data() -> dict:
     functional = CURRENT_DIR / "functional.m3u"
     normalized = CURRENT_DIR / "normalized.m3u"
@@ -1591,8 +2031,10 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                     {
                         "ok": True,
                         "mpv": mpv.state(),
+                        "mpv_available": shutil_which("mpv") is not None,
                         "dashboard": str(DASHBOARD_FILE),
                         "hls_proxy": True,
+                        "web_app": (WEB_APP_DIR / "index.html").is_file(),
                     },
                 )
                 return
@@ -1647,6 +2089,23 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                 hls_proxy_response(self, relay, query.get("url", [""])[0])
                 return
 
+            if parsed.path == "/api/probe":
+                query = parse_qs(parsed.query)
+                stream_probe_response(self, relay, query.get("url", [""])[0])
+                return
+
+            if parsed.path == "/stream-transcode":
+                query = parse_qs(parsed.query)
+                transcode_proxy_response(self, relay, query.get("url", [""])[0])
+                return
+
+            if parsed.path == "/stream-seg":
+                query = parse_qs(parsed.query)
+                transcode_segment_response(
+                    self, query.get("id", [""])[0], query.get("i", [""])[0]
+                )
+                return
+
             if parsed.path == "/favicon.ico":
                 self.send_response(HTTPStatus.NO_CONTENT)
                 self.end_headers()
@@ -1692,6 +2151,18 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                 return
 
             target: Path | None
+            # /app sem barra final: os assets do Vite são referenciados como
+            # caminhos relativos (./assets/...), então sem a barra o navegador
+            # os resolve contra a raiz (→ /assets/... = 404). Redirecionar para
+            # /app/ garante que a base relativa funcione no Safari/iPad.
+            if parsed.path == "/app":
+                self.send_response(HTTPStatus.MOVED_PERMANENTLY)
+                self.send_header("Location", "/app/")
+                self.send_header("Content-Length", "0")
+                _send_cors_headers(self)
+                _set_control_cookie(self)
+                self.end_headers()
+                return
             if parsed.path == "/":
                 ensure_dashboard()
                 target = DASHBOARD_FILE
@@ -1707,7 +2178,12 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
             content_type = (mime or "application/octet-stream") + (
                 "; charset=utf-8" if mime and mime.startswith("text/") else ""
             )
-            _write_binary_response(self, data, content_type=content_type)
+            # HTML sem cache: assets do Vite têm hash no nome, mas o index da
+            # PWA precisa refletir cada rebuild imediatamente no Safari.
+            cache = "no-cache" if target.suffix in (".html", ".webmanifest") else None
+            _write_binary_response(
+                self, data, content_type=content_type, cache_control=cache
+            )
 
         def do_POST(self) -> None:
             if not _request_host_allowed(self):

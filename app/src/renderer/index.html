@@ -3,9 +3,22 @@
 
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta http-equiv="Content-Security-Policy"
-    content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' http://127.0.0.1:8472 http://localhost:* https: data: blob:; media-src 'self' iptv: http: https: blob: data:; connect-src 'self' http://127.0.0.1:8472 http://localhost:* ws://localhost:* ws://127.0.0.1:* iptv: http: https: blob: data:; worker-src 'self' blob:; object-src 'none'; base-uri 'self';" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <!-- PWA: instalável no iPad/iPhone via Safari → Compartilhar → Adicionar à Tela de Início -->
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <meta name="theme-color" content="#050508" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Streamworks" />
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+  <!--
+    A CSP restritiva (com scheme iptv: e host 127.0.0.1 fixo) só é necessária no
+    Electron (renderer em origem própria + handler iptv://). No modo PWA servida
+    pelo backend Python, a mesma-origem já isola o app; a CSP do Electron faz o
+    Safari/iPad bloquear fetches e mostrar página branca. O main process do
+    Electron injeta CSP via session.webRequest quando roda nativamente.
+  -->
   <title>Streamworks</title>
 </head>
 
