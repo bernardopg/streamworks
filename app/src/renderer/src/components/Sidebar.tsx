@@ -69,25 +69,25 @@ export default function Sidebar({
   }, [activeCategory])
 
   return (
-    <aside className="flex h-full w-[min(86vw,320px)] flex-shrink-0 flex-col overflow-y-auto border-r border-white/10 bg-[#07070D]/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl desktop:w-72 desktop:bg-[#07070D]/88" aria-label="Navegação da biblioteca">
-      <div className="px-4 pb-4 pt-5">
-        <div className="mb-4 rounded-2xl border border-white/10 bg-white/[0.035] p-3">
-          <div className="mb-1 flex items-center gap-2">
-            <BrandMark className="h-8 w-8" />
-            <div className="min-w-0">
+    <aside className="flex h-full w-[min(86vw,320px)] flex-shrink-0 flex-col overflow-y-auto overflow-x-hidden border-r border-white/10 bg-[#07070D]/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl ipadLandscape:w-20 desktop:w-72 desktop:bg-[#07070D]/88" aria-label="Navegação da biblioteca">
+      <div className="px-4 pb-4 pt-5 ipadLandscape:px-2 desktop:px-4">
+        <div className="mb-4 rounded-2xl border border-white/10 bg-white/[0.035] p-3 ipadLandscape:p-2 desktop:p-3">
+          <div className="mb-1 flex items-center gap-2 ipadLandscape:justify-center desktop:justify-start">
+            <BrandMark className="h-8 w-8 flex-shrink-0" />
+            <div className="min-w-0 ipadLandscape:hidden desktop:block">
               <div className="text-sm font-black leading-tight tracking-tight text-white">Streamworks</div>
               <div className="text-[10px] font-bold uppercase tracking-[0.18em] text-emerald-300">local control</div>
             </div>
           </div>
           <button
             onClick={onSearch}
-            className="mt-3 flex min-h-11 w-full items-center gap-2.5 rounded-xl border border-white/10 bg-black/25 px-3 py-2.5 text-sm text-ink-400 transition hover:border-violet-400/25 hover:bg-violet-400/10 hover:text-white focus:outline-none focus:ring-2 focus:ring-violet-500/40"
+            className="mt-3 flex min-h-11 w-full items-center gap-2.5 rounded-xl border border-white/10 bg-black/25 px-3 py-2.5 text-sm text-ink-400 transition hover:border-violet-400/25 hover:bg-violet-400/10 hover:text-white focus:outline-none focus:ring-2 focus:ring-violet-500/40 ipadLandscape:justify-center desktop:justify-start ipadLandscape:px-0 desktop:px-3"
             aria-label="Abrir busca global de canais"
             title="Buscar (/)"
           >
             <span className="text-violet-300">⌕</span>
-            <span className="flex-1 text-left text-xs font-semibold">Buscar canais</span>
-            <div className="flex items-center gap-1">
+            <span className="flex-1 text-left text-xs font-semibold ipadLandscape:hidden desktop:inline">Buscar canais</span>
+            <div className="flex items-center gap-1 ipadLandscape:hidden desktop:flex">
               <kbd className="rounded border border-white/10 bg-white/[0.035] px-1.5 py-0.5 font-mono text-[10px] text-ink-500">/</kbd>
               <span className="text-[10px] text-ink-700">ou</span>
               <kbd className="rounded border border-white/10 bg-white/[0.035] px-1.5 py-0.5 font-mono text-[10px] text-ink-500">Ctrl K</kbd>
@@ -97,7 +97,7 @@ export default function Sidebar({
       </div>
 
       {(hasFavorites || hasHistory) && (
-        <nav className="px-3 pb-3">
+        <nav className="px-3 pb-3 ipadLandscape:px-2 desktop:px-3">
           <SectionTitle>Pessoal</SectionTitle>
           <div className="space-y-1">
             {hasFavorites && (
@@ -125,7 +125,7 @@ export default function Sidebar({
                     onClick={onClearHistory}
                     title="Limpar histórico"
                     aria-label="Limpar histórico de reprodução"
-                    className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg text-ink-700 transition hover:bg-red-500/10 hover:text-red-400 focus:outline-none focus:ring-2 focus:ring-red-500/30"
+                    className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg text-ink-700 transition hover:bg-red-500/10 hover:text-red-400 focus:outline-none focus:ring-2 focus:ring-red-500/30 ipadLandscape:hidden desktop:flex"
                   >
                     ✕
                   </button>
@@ -136,7 +136,7 @@ export default function Sidebar({
         </nav>
       )}
 
-      <nav className="flex-1 px-3 pb-4">
+      <nav className="flex-1 px-3 pb-4 ipadLandscape:px-2 desktop:px-3">
         <SectionTitle>Categorias</SectionTitle>
         <div className="space-y-1">
           {regularCats.map(cat => (
@@ -155,7 +155,7 @@ export default function Sidebar({
         </div>
       </nav>
 
-      <nav className="px-3 pb-4">
+      <nav className="px-3 pb-4 ipadLandscape:px-2 desktop:px-3">
         <SectionTitle>Sistema</SectionTitle>
         <div className="space-y-1">
           {SYSTEM_ITEMS.map(item => (
@@ -172,22 +172,23 @@ export default function Sidebar({
       </nav>
 
       {nowPlaying ? (
-        <div className="flex-shrink-0 border-t border-white/10 p-3">
-          <div className="rounded-2xl border border-emerald-400/20 bg-emerald-400/10 p-2.5">
-            <div className="mb-2 flex items-center gap-1.5 text-[10px] font-black uppercase tracking-[0.18em] text-emerald-300">
+        <div className="flex-shrink-0 border-t border-white/10 p-3 ipadLandscape:p-2 desktop:p-3">
+          <div className="rounded-2xl border border-emerald-400/20 bg-emerald-400/10 p-2.5 ipadLandscape:p-1.5 desktop:p-2.5">
+            <div className="mb-2 flex items-center gap-1.5 text-[10px] font-black uppercase tracking-[0.18em] text-emerald-300 ipadLandscape:hidden desktop:flex">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-300 animate-pulse" />
               Ao vivo
             </div>
-            <div className="flex items-center gap-2.5">
-              <div className="h-10 w-10 flex-shrink-0 overflow-hidden rounded-xl border border-emerald-400/20">
+            <div className="flex items-center gap-2.5 ipadLandscape:justify-center desktop:justify-start">
+              <div className="relative h-10 w-10 flex-shrink-0 overflow-hidden rounded-xl border border-emerald-400/20">
                 <ChannelLogo channel={nowPlaying} className="h-full w-full" size="sm" />
+                <span className="absolute right-0.5 top-0.5 h-2 w-2 rounded-full bg-emerald-300 ring-2 ring-emerald-950 animate-pulse ipadLandscape:block desktop:hidden" />
               </div>
-              <div className="min-w-0 flex-1 text-xs font-bold leading-snug text-white line-clamp-2">{nowPlaying.title}</div>
+              <div className="min-w-0 flex-1 text-xs font-bold leading-snug text-white line-clamp-2 ipadLandscape:hidden desktop:block">{nowPlaying.title}</div>
             </div>
           </div>
         </div>
       ) : (
-        <div className="flex-shrink-0 border-t border-white/10 px-4 py-3 font-mono text-[10px] text-ink-700">
+        <div className="flex-shrink-0 border-t border-white/10 px-4 py-3 font-mono text-[10px] text-ink-700 ipadLandscape:hidden desktop:block">
           backend 127.0.0.1:8472
         </div>
       )}
@@ -197,7 +198,7 @@ export default function Sidebar({
 
 function SectionTitle({ children }: { children: React.ReactNode }) {
   return (
-    <div className="mb-2 px-2 text-[10px] font-black uppercase tracking-[0.22em] text-ink-700">
+    <div className="mb-2 px-2 text-[10px] font-black uppercase tracking-[0.22em] text-ink-700 ipadLandscape:hidden desktop:block">
       {children}
     </div>
   )
@@ -233,7 +234,7 @@ function CategoryNavItem({
 
   return (
     <div>
-      <div className={`group flex min-h-11 w-full items-center gap-2 rounded-xl border pl-3 pr-1.5 transition ${
+      <div className={`group flex min-h-11 w-full items-center gap-2 rounded-xl border pl-3 pr-1.5 transition ipadLandscape:justify-center ipadLandscape:pl-0 ipadLandscape:pr-0 desktop:justify-start desktop:pl-3 desktop:pr-1.5 ${
         active
           ? 'border-violet-400/25 bg-violet-400/[0.14] text-white shadow-violet-sm'
           : 'border-transparent text-ink-500 hover:border-white/10 hover:bg-white/[0.035] hover:text-ink-200'
@@ -241,16 +242,17 @@ function CategoryNavItem({
         <button
           onClick={onSelect}
           aria-current={active ? 'page' : undefined}
-          className="flex min-h-11 flex-1 items-center gap-3 py-2.5 text-sm font-semibold focus:outline-none"
+          title={category.title}
+          className="flex min-h-11 flex-1 items-center gap-3 py-2.5 text-sm font-semibold focus:outline-none ipadLandscape:justify-center desktop:justify-start"
         >
           <span className={`flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-lg border text-[10px] font-black ${
             active ? 'border-violet-300/30 bg-violet-300/15 text-violet-100' : 'border-white/10 bg-black/20 text-ink-500 group-hover:text-violet-300'
           }`}>
             {icon}
           </span>
-          <span className="min-w-0 flex-1 truncate text-left">{category.title}</span>
+          <span className="min-w-0 flex-1 truncate text-left ipadLandscape:hidden desktop:inline">{category.title}</span>
           {category.count > 0 && (
-            <span className={`flex-shrink-0 rounded-md px-1.5 py-0.5 font-mono text-[10px] ${
+            <span className={`flex-shrink-0 rounded-md px-1.5 py-0.5 font-mono text-[10px] ipadLandscape:hidden desktop:inline ${
               active ? 'bg-black/25 text-violet-100' : 'bg-white/[0.035] text-ink-700 group-hover:text-ink-500'
             }`}>
               {compactCount(category.count)}
@@ -262,7 +264,7 @@ function CategoryNavItem({
             onClick={onToggle}
             aria-label={open ? `Recolher ${category.title}` : `Expandir ${category.title}`}
             aria-expanded={open}
-            className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg text-ink-600 transition hover:bg-white/10 hover:text-violet-300 focus:outline-none focus:ring-2 focus:ring-violet-500/35"
+            className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg text-ink-600 transition hover:bg-white/10 hover:text-violet-300 focus:outline-none focus:ring-2 focus:ring-violet-500/35 ipadLandscape:hidden desktop:flex"
           >
             <span className={`text-[10px] transition-transform duration-200 ${open ? 'rotate-90' : ''}`}>▶</span>
           </button>
@@ -270,7 +272,7 @@ function CategoryNavItem({
       </div>
 
       {open && (
-        <div className="mb-1 ml-5 mt-1 space-y-0.5 border-l border-white/10 pl-2 animate-fade-in">
+        <div className="mb-1 ml-5 mt-1 space-y-0.5 border-l border-white/10 pl-2 animate-fade-in ipadLandscape:hidden desktop:block">
           {(meaningfulBrands.length > 0 ? meaningfulBrands : brands).map(b => {
             const on = activeBrand === b.brand
             return (
@@ -305,7 +307,8 @@ function SidebarItem({ slug, title, count, active, onClick }: SidebarItemProps) 
     <button
       onClick={onClick}
       aria-current={active ? 'page' : undefined}
-      className={`group flex min-h-11 w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-sm font-semibold transition focus:outline-none focus:ring-2 focus:ring-violet-500/35 ${
+      title={title}
+      className={`group flex min-h-11 w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-sm font-semibold transition focus:outline-none focus:ring-2 focus:ring-violet-500/35 ipadLandscape:justify-center ipadLandscape:px-0 desktop:justify-start desktop:px-3 ${
         active
           ? 'border-violet-400/25 bg-violet-400/[0.14] text-white shadow-violet-sm'
           : 'border-transparent text-ink-500 hover:border-white/10 hover:bg-white/[0.035] hover:text-ink-200'
@@ -316,9 +319,9 @@ function SidebarItem({ slug, title, count, active, onClick }: SidebarItemProps) 
       }`}>
         {icon}
       </span>
-      <span className="min-w-0 flex-1 truncate text-left">{title}</span>
+      <span className="min-w-0 flex-1 truncate text-left ipadLandscape:hidden desktop:inline">{title}</span>
       {count > 0 && (
-        <span className={`flex-shrink-0 rounded-md px-1.5 py-0.5 font-mono text-[10px] ${
+        <span className={`flex-shrink-0 rounded-md px-1.5 py-0.5 font-mono text-[10px] ipadLandscape:hidden desktop:inline ${
           active ? 'bg-black/25 text-violet-100' : 'bg-white/[0.035] text-ink-700 group-hover:text-ink-500'
         }`}>
           {compactCount(count)}

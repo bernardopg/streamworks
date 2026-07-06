@@ -10,8 +10,6 @@ export default {
       xs: "390px",
       sm: "640px",
       md: "768px",
-      ipad: "768px",
-      lg: "1024px",
       ipadLandscape: "1024px",
       desktop: "1180px",
       xl: "1280px",

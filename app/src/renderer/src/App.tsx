@@ -287,10 +287,10 @@ export default function App() {
             <button
               onClick={() => setSidebarOpen(false)}
               aria-label="Fechar menu lateral"
-              className="absolute inset-0 z-30 bg-black/60 backdrop-blur-sm desktop:hidden"
+              className="absolute inset-0 z-30 bg-black/60 backdrop-blur-sm ipadLandscape:hidden"
             />
           )}
-          <div className={`absolute inset-y-0 left-0 z-40 transition-transform duration-200 desktop:static desktop:z-auto desktop:translate-x-0 ${
+          <div className={`absolute inset-y-0 left-0 z-40 transition-transform duration-200 ipadLandscape:static ipadLandscape:z-auto ipadLandscape:translate-x-0 ${
             sidebarOpen ? 'translate-x-0' : '-translate-x-full'
           }`}>
             <Sidebar
