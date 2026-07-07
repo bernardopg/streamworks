@@ -56,9 +56,7 @@ LOGO_MAX_BYTES = int(os.environ.get("IPTV_LOGO_PROXY_MAX_BYTES", "1048576"))
 TRANSCODE_HLS_DIR = Path(
     os.environ.get("IPTV_TRANSCODE_HLS_DIR", "/tmp/streamworks-transcode")
 )
-TRANSCODE_HLS_SEG_DURATION = int(
-    os.environ.get("IPTV_TRANSCODE_HLS_SEG_DURATION", "3")
-)
+TRANSCODE_HLS_SEG_DURATION = int(os.environ.get("IPTV_TRANSCODE_HLS_SEG_DURATION", "3"))
 TRANSCODE_HLS_KEEP_SEGS = int(os.environ.get("IPTV_TRANSCODE_HLS_KEEP", "6"))
 TRANSCODE_SESSION_TTL = int(os.environ.get("IPTV_TRANSCODE_TTL", "120"))
 CONTROL_TOKEN = os.environ.get("IPTV_CONTROL_TOKEN") or secrets.token_urlsafe(32)
@@ -1159,9 +1157,8 @@ def _is_local_origin(origin: str) -> bool:
     if origin in {"null", "file://"}:
         return True
     parsed = urlparse(origin)
-    return (
-        parsed.scheme in {"http", "https"}
-        and _is_trusted_client_host(parsed.hostname or "")
+    return parsed.scheme in {"http", "https"} and _is_trusted_client_host(
+        parsed.hostname or ""
     )
 
 
@@ -1509,25 +1506,36 @@ def stream_probe_response(
             {"ok": False, "status": exc.code, "error": f"HTTP {exc.code}"},
         )
         return
-    except (TimeoutError, URLError, OSError, UnicodeEncodeError, ValueError):
+    except (TimeoutError, URLError, OSError, UnicodeEncodeError, ValueError) as exc:
         # urllib falhou (timeout, rede, ou URL com caracteres não-ASCII que o
         # http.client interno não consegue enviar) — tenta curl como fallback.
-        pass
+        last_exc: Exception = exc
 
     curl = shutil_which("curl")
     if curl:
         try:
             result = subprocess.run(
                 [
-                    curl, "-sS", "-o", "/dev/null",
-                    "-w", "%{http_code}\n%{content_type}\n%{url_effective}",
-                    "-A", USER_AGENT,
-                    "-H", "Accept: */*",
-                    "-r", "0-1023",
-                    "-L", "--max-time", str(PROXY_TIMEOUT),
+                    curl,
+                    "-sS",
+                    "-o",
+                    "/dev/null",
+                    "-w",
+                    "%{http_code}\n%{content_type}\n%{url_effective}",
+                    "-A",
+                    USER_AGENT,
+                    "-H",
+                    "Accept: */*",
+                    "-r",
+                    "0-1023",
+                    "-L",
+                    "--max-time",
+                    str(PROXY_TIMEOUT),
                     url,
                 ],
-                capture_output=True, text=True, timeout=PROXY_TIMEOUT + 5,
+                capture_output=True,
+                text=True,
+                timeout=PROXY_TIMEOUT + 5,
             )
             lines = result.stdout.strip().split("\n")
             if lines and lines[0].isdigit():
@@ -1545,13 +1553,13 @@ def stream_probe_response(
                     },
                 )
                 return
-        except (subprocess.TimeoutExpired, OSError):
-            pass
+        except (subprocess.TimeoutExpired, OSError) as exc:
+            last_exc = exc
 
     json_response(
-            handler,
-            {"ok": False, "error": str(exc), "errorCode": _probe_error_code(exc)},
-        )
+        handler,
+        {"ok": False, "error": str(last_exc), "errorCode": _probe_error_code(last_exc)},
+    )
 
 
 def _probe_codecs(ffmpeg: str, url: str) -> tuple[str, str]:
@@ -1564,11 +1572,16 @@ def _probe_codecs(ffmpeg: str, url: str) -> tuple[str, str]:
     if not ffprobe:
         return "", ""
     common = [
-        "-v", "error",
-        "-show_entries", "stream=codec_name",
-        "-of", "csv=p=0",
-        "-user_agent", USER_AGENT,
-        "-rw_timeout", str(PROBE_CODEC_TIMEOUT * 1_000_000),
+        "-v",
+        "error",
+        "-show_entries",
+        "stream=codec_name",
+        "-of",
+        "csv=p=0",
+        "-user_agent",
+        USER_AGENT,
+        "-rw_timeout",
+        str(PROBE_CODEC_TIMEOUT * 1_000_000),
         url,
     ]
     vcodec = ""
@@ -1576,7 +1589,9 @@ def _probe_codecs(ffmpeg: str, url: str) -> tuple[str, str]:
     try:
         result = subprocess.run(
             [ffprobe, "-select_streams", "v:0", *common],
-            capture_output=True, text=True, timeout=PROBE_CODEC_TIMEOUT,
+            capture_output=True,
+            text=True,
+            timeout=PROBE_CODEC_TIMEOUT,
         )
         out = result.stdout.strip()
         vcodec = out.splitlines()[0].lower() if out else ""
@@ -1585,7 +1600,9 @@ def _probe_codecs(ffmpeg: str, url: str) -> tuple[str, str]:
     try:
         result = subprocess.run(
             [ffprobe, "-select_streams", "a:0", *common],
-            capture_output=True, text=True, timeout=PROBE_CODEC_TIMEOUT,
+            capture_output=True,
+            text=True,
+            timeout=PROBE_CODEC_TIMEOUT,
         )
         out = result.stdout.strip()
         acodec = out.splitlines()[0].lower() if out else ""
@@ -1653,36 +1670,63 @@ def _get_or_start_transcode_session(ffmpeg: str, url: str) -> str:
 
     if needs_video_transcode:
         v_args = [
-            "-c:v", "libx264", "-preset", "veryfast",
-            "-b:v", "2M", "-maxrate", "2.5M", "-bufsize", "4M",
-            "-profile:v", "high", "-pix_fmt", "yuv420p",
-            "-g", str(TRANSCODE_HLS_SEG_DURATION * 30),
+            "-c:v",
+            "libx264",
+            "-preset",
+            "veryfast",
+            "-b:v",
+            "2M",
+            "-maxrate",
+            "2.5M",
+            "-bufsize",
+            "4M",
+            "-profile:v",
+            "high",
+            "-pix_fmt",
+            "yuv420p",
+            "-g",
+            str(TRANSCODE_HLS_SEG_DURATION * 30),
         ]
     else:
         v_args = ["-c:v", "copy"]
-    a_args = ["-c:a", "aac", "-b:a", "128k"] if needs_audio_transcode else ["-c:a", "copy"]
+    a_args = (
+        ["-c:a", "aac", "-b:a", "128k"] if needs_audio_transcode else ["-c:a", "copy"]
+    )
 
     playlist = sess_dir / "stream.m3u8"
     seg_pattern = str(sess_dir / "seg_%05d.ts")
     cmd = [
         ffmpeg,
         "-hide_banner",
-        "-loglevel", "error",
+        "-loglevel",
+        "error",
         "-nostdin",
-        "-user_agent", USER_AGENT,
-        "-rw_timeout", str(TRANSCODE_TIMEOUT * 1_000_000),
-        "-i", url,
-        "-map", "0:v:0",
-        "-map", "0:a:0?",
+        "-user_agent",
+        USER_AGENT,
+        "-rw_timeout",
+        str(TRANSCODE_TIMEOUT * 1_000_000),
+        "-i",
+        url,
+        "-map",
+        "0:v:0",
+        "-map",
+        "0:a:0?",
         *v_args,
         *a_args,
-        "-f", "hls",
-        "-hls_time", str(TRANSCODE_HLS_SEG_DURATION),
-        "-hls_list_size", str(TRANSCODE_HLS_KEEP_SEGS),
-        "-hls_flags", "delete_segments+append_list+omit_endlist",
-        "-hls_segment_type", "mpegts",
-        "-hls_segment_filename", seg_pattern,
-        "-mpegts_flags", "+resend_headers",
+        "-f",
+        "hls",
+        "-hls_time",
+        str(TRANSCODE_HLS_SEG_DURATION),
+        "-hls_list_size",
+        str(TRANSCODE_HLS_KEEP_SEGS),
+        "-hls_flags",
+        "delete_segments+append_list+omit_endlist",
+        "-hls_segment_type",
+        "mpegts",
+        "-hls_segment_filename",
+        seg_pattern,
+        "-mpegts_flags",
+        "+resend_headers",
         str(playlist),
     ]
     proc = subprocess.Popen(
@@ -1742,7 +1786,8 @@ def transcode_proxy_response(
             playlist_path = None
     if not playlist_path:
         json_response(
-            handler, {"ok": False, "error": "sessao de transcode perdida"},
+            handler,
+            {"ok": False, "error": "sessao de transcode perdida"},
             status=HTTPStatus.INTERNAL_SERVER_ERROR,
         )
         return
@@ -1827,7 +1872,9 @@ def transcode_segment_response(
         handler.send_error(HTTPStatus.NOT_FOUND, "segmento indisponivel")
         return
     data = seg_path.read_bytes()
-    _write_binary_response(handler, data, content_type="video/mp2t", cache_control="no-store")
+    _write_binary_response(
+        handler, data, content_type="video/mp2t", cache_control="no-store"
+    )
 
 
 def _playlist_status_data() -> dict:
