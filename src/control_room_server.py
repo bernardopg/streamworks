@@ -1509,10 +1509,10 @@ def stream_probe_response(
             {"ok": False, "status": exc.code, "error": f"HTTP {exc.code}"},
         )
         return
-    except (TimeoutError, URLError, OSError, UnicodeEncodeError, ValueError):
+    except (TimeoutError, URLError, OSError, UnicodeEncodeError, ValueError) as exc:
         # urllib falhou (timeout, rede, ou URL com caracteres não-ASCII que o
         # http.client interno não consegue enviar) — tenta curl como fallback.
-        pass
+        last_exc: Exception = exc
 
     curl = shutil_which("curl")
     if curl:
@@ -1545,13 +1545,13 @@ def stream_probe_response(
                     },
                 )
                 return
-        except (subprocess.TimeoutExpired, OSError):
-            pass
+        except (subprocess.TimeoutExpired, OSError) as exc:
+            last_exc = exc
 
     json_response(
-            handler,
-            {"ok": False, "error": str(exc), "errorCode": _probe_error_code(exc)},
-        )
+        handler,
+        {"ok": False, "error": str(last_exc), "errorCode": _probe_error_code(last_exc)},
+    )
 
 
 def _probe_codecs(ffmpeg: str, url: str) -> tuple[str, str]:
