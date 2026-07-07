@@ -1,37 +1,61 @@
-# GitLab CI - Streamworks
-# Stages: lint -> typecheck -> test -> build
-# Cache chaveado por lockfile para velocidade.
+# GitLab CI — Streamworks
+# Stages: lint → typecheck → test → build → release
+# Jobs independentes usam `needs: []` (DAG) para rodar em paralelo.
+# Cache chaveado por lockfile (requirements-dev.txt / package-lock.json).
+
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
+      when: never
+    - if: $CI_COMMIT_BRANCH
+    - if: $CI_COMMIT_TAG
+
+default:
+  interruptible: true
 
 stages:
   - lint
   - typecheck
   - test
   - build
+  - release
 
 # -----------------------------------------------------------------------------
-# Python base image with common deps (ruff, mypy, pytest, coverage)
+# Python base — deps de dev (ruff, mypy, pytest, coverage)
 # -----------------------------------------------------------------------------
 .python-base: &python-base
   image: python:3.14-slim
+  variables:
+    PIP_CACHE_DIR: "$CI_PROJECT_DIR/.cache/pip"
   before_script:
+    # git é usado por tests/test_repo_hygiene.py
     - apt-get update -qq && apt-get install -y -qq --no-install-recommends git
     - pip install -U pip
     - pip install -r requirements-dev.txt
     - pip install -e .
-  variables:
-    PIP_CACHE_DIR: "$CI_PROJECT_DIR/.cache/pip"
+  cache:
+    key:
+      files:
+        - requirements-dev.txt
+    paths:
+      - .cache/pip/
 
 # -----------------------------------------------------------------------------
-# Node base image for Electron app (npm, electron-builder)
+# Node base — app Electron (npm ci sem binário do Electron)
 # -----------------------------------------------------------------------------
 .node-base: &node-base
   image: node:22-slim
-  before_script:
-    - corepack enable
-    - cd app && npm ci --prefer-offline
   variables:
-    CYPRESS_INSTALL_BINARY: "0"
     ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+  before_script:
+    - cd app && npm ci --prefer-offline
+  cache:
+    key:
+      files:
+        - app/package-lock.json
+    paths:
+      - app/node_modules/
 
 # =============================================================================
 # LINT
@@ -39,23 +63,17 @@ stages:
 ruff:
   <<: *python-base
   stage: lint
+  needs: []
   script:
     - ruff check src/
     - ruff format --check src/
-  cache:
-    key: "${CI_JOB_NAME}-${CI_COMMIT_REF_SLUG}"
-    paths:
-      - .cache/pip/
 
-ruff-app:
+eslint:
   <<: *node-base
   stage: lint
+  needs: []
   script:
     - npm run lint
-  cache:
-    key: "${CI_JOB_NAME}-${CI_COMMIT_REF_SLUG}"
-    paths:
-      - app/node_modules/
 
 # =============================================================================
 # TYPECHECK
@@ -63,10 +81,13 @@ ruff-app:
 mypy:
   <<: *python-base
   stage: typecheck
+  needs: []
   script:
     - mypy src/
   cache:
-    key: "${CI_JOB_NAME}-${CI_COMMIT_REF_SLUG}"
+    key:
+      files:
+        - requirements-dev.txt
     paths:
       - .cache/pip/
       - .mypy_cache/
@@ -74,13 +95,9 @@ mypy:
 tsc:
   <<: *node-base
   stage: typecheck
+  needs: []
   script:
     - npm run typecheck
-  cache:
-    key: "${CI_JOB_NAME}-${CI_COMMIT_REF_SLUG}"
-    paths:
-      - app/node_modules/
-      - app/*.tsbuildinfo
 
 # =============================================================================
 # TEST
@@ -88,42 +105,46 @@ tsc:
 pytest:
   <<: *python-base
   stage: test
+  needs: []
   script:
-    - python -m pytest tests/ -q --tb=short --cov=src --cov-report=xml --cov-fail-under=0
-  coverage: '/TOTAL.*?(\d+\.\d+)%/'
+    - pytest tests/ -q --tb=short
+      --junitxml=pytest-report.xml
+      --cov=src --cov-report=xml --cov-report=term
+  coverage: '/TOTAL.*? (\d+(?:\.\d+)?)%/'
   artifacts:
+    when: always
     reports:
+      junit: pytest-report.xml
       coverage_report:
         coverage_format: cobertura
         path: coverage.xml
     expire_in: 1 week
-  cache:
-    key: "${CI_JOB_NAME}-${CI_COMMIT_REF_SLUG}"
-    paths:
-      - .cache/pip/
-      - .pytest_cache/
 
 vitest:
   <<: *node-base
   stage: test
+  needs: []
   script:
     - npm run test:coverage
-  coverage: '/All files.*?(\d+\.\d+)%/'
+  coverage: '/All files[^|]*\|\s*([\d.]+)/'
   artifacts:
+    when: always
     reports:
       coverage_report:
         coverage_format: cobertura
         path: app/coverage/cobertura-coverage.xml
     expire_in: 1 week
-  cache:
-    key: "${CI_JOB_NAME}-${CI_COMMIT_REF_SLUG}"
-    paths:
-      - app/node_modules/
-      - app/coverage/
 
 android:
   stage: test
+  needs: []
   image: eclipse-temurin:17-jdk-jammy
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      changes:
+        - android/**/*
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_COMMIT_TAG
   variables:
     ANDROID_SDK_ROOT: "$CI_PROJECT_DIR/.android-sdk"
     GRADLE_USER_HOME: "$CI_PROJECT_DIR/.gradle"
@@ -140,60 +161,58 @@ android:
     - yes | sdkmanager --licenses > /dev/null 2>&1 || true
     - sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0" > /dev/null
   script:
-    - export PATH="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin:$PATH"
     - cd android
     - chmod +x gradlew
     - ./gradlew testDebugUnitTest assembleDebug --no-daemon
   artifacts:
+    when: always
     paths:
       - android/app/build/outputs/apk/debug/
     reports:
       junit: android/app/build/test-results/**/TEST-*.xml
     expire_in: 7 days
   cache:
-    key: "${CI_JOB_NAME}-${CI_COMMIT_REF_SLUG}"
+    key: "android-${CI_COMMIT_REF_SLUG}"
     paths:
       - .android-sdk/
       - .gradle/
 
 # =============================================================================
-# BUILD (Electron AppImage)
+# BUILD (electron-vite; AppImage apenas em tags)
 # =============================================================================
 build-electron:
   <<: *node-base
   stage: build
+  rules:
+    - if: $CI_COMMIT_TAG
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
   script:
     - npm run build
+    - if [ -n "$CI_COMMIT_TAG" ]; then npx electron-builder --linux AppImage --publish never; fi
   artifacts:
     paths:
       - app/out/
       - app/dist/
     expire_in: 30 days
-  rules:
-    - if: $CI_COMMIT_TAG =~ /^v/
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-    - if: $CI_COMMIT_BRANCH == "main"
-  cache:
-    key: "${CI_JOB_NAME}-${CI_COMMIT_REF_SLUG}"
-    paths:
-      - app/node_modules/
-      - app/out/
 
 # =============================================================================
-# RELEASE (triggered by tag v*)
+# RELEASE (apenas em tags; usa a keyword `release` do GitLab)
 # =============================================================================
 release:
-  stage: build
+  stage: release
   image: registry.gitlab.com/gitlab-org/release-cli:latest
   needs:
-    - job: build-electron
-      artifacts: true
-  script:
-    - |
-      release-cli create \
-        --name "Release $CI_COMMIT_TAG" \
-        --tag-name "$CI_COMMIT_TAG" \
-        --description "Changelog: https://gitlab.com/bernardopg/streamworks/-/tags/$CI_COMMIT_TAG" \
-        --assets-link '{"name":"Streamworks-x86_64.AppImage","url":"${CI_JOB_URL}/artifacts/app/dist/streamworks-${CI_COMMIT_TAG#v}-x86_64.AppImage"}'
+    - build-electron
   rules:
-    - if: $CI_COMMIT_TAG =~ /^v/
+    - if: $CI_COMMIT_TAG
+  script:
+    - echo "Criando release $CI_COMMIT_TAG"
+  release:
+    tag_name: "$CI_COMMIT_TAG"
+    name: "Streamworks $CI_COMMIT_TAG"
+    description: "Streamworks $CI_COMMIT_TAG — ver artefatos do job build-electron."
+    assets:
+      links:
+        - name: "AppImage (artefatos do build)"
+          url: "$CI_PROJECT_URL/-/jobs/artifacts/$CI_COMMIT_TAG/browse/app/dist?job=build-electron"
