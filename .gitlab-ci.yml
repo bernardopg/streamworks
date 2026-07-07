@@ -29,6 +29,8 @@ stages:
   variables:
     PIP_CACHE_DIR: "$CI_PROJECT_DIR/.cache/pip"
   before_script:
+    # git é usado por tests/test_repo_hygiene.py
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends git
     - pip install -U pip
     - pip install -r requirements-dev.txt
     - pip install -e .
