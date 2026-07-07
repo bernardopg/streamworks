@@ -14,7 +14,7 @@ export default function TitleBar({ nowPlaying, onSearch, onToggleSidebar }: Prop
         {onToggleSidebar && (
           <button
             onClick={onToggleSidebar}
-            className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 text-ink-300 transition hover:border-violet-400/30 hover:text-white focus:outline-none focus:ring-2 focus:ring-violet-500/40 desktop:hidden"
+            className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 text-ink-300 transition hover:border-violet-400/30 hover:text-white focus:outline-none focus:ring-2 focus:ring-violet-500/40 ipadLandscape:hidden"
             aria-label="Abrir/fechar menu lateral"
           >
             ☰

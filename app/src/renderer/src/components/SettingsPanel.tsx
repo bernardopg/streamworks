@@ -92,7 +92,7 @@ function ConfigEditor({ config, format, backendReady }: { config: ConfigName; fo
           <button
             onClick={() => void save()}
             disabled={saving || !dirty}
-            className={`rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
+            className={`min-h-11 rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
               dirty
                 ? 'border-violet-400/30 bg-violet-400/15 text-violet-100 hover:bg-violet-400/25'
                 : 'border-white/10 bg-white/[0.03] text-ink-600 cursor-not-allowed'
@@ -180,7 +180,7 @@ export default function SettingsPanel({ backendReady }: Props) {
             <button
               key={t.id}
               onClick={() => setTab(t.id)}
-              className={`flex-shrink-0 rounded-t-lg px-3 py-2 text-[11px] font-bold uppercase tracking-wider transition ${
+              className={`flex min-h-11 flex-shrink-0 items-center rounded-t-lg px-3 py-2 text-[11px] font-bold uppercase tracking-wider transition ${
                 tab === t.id ? 'border-b-2 border-violet-400 text-violet-100' : 'text-ink-500 hover:text-ink-300'
               }`}
             >

@@ -83,12 +83,12 @@ export default function KodiPanel({ backendReady }: Props) {
 
       {/* Config options */}
       <div className="space-y-2">
-        <label className="flex items-center gap-2 text-[11px] text-ink-400 cursor-pointer">
+        <label className="flex min-h-11 items-center gap-2.5 text-[11px] text-ink-400 cursor-pointer">
           <input
             type="checkbox"
             checked={useRemote}
             onChange={e => setUseRemote(e.target.checked)}
-            className="accent-violet-500"
+            className="h-5 w-5 flex-shrink-0 accent-violet-500"
           />
           Usar playlist via Streamworks HTTP (remoto)
         </label>
@@ -99,7 +99,7 @@ export default function KodiPanel({ backendReady }: Props) {
             value={epgUrl}
             onChange={e => setEpgUrl(e.target.value)}
             placeholder="URL do EPG (opcional)"
-            className="min-h-9 flex-1 rounded-lg border border-white/10 bg-white/5 px-3 text-[11px] text-ink-200 placeholder:text-ink-600 focus:border-violet-400/40 focus:outline-none"
+            className="min-h-11 flex-1 rounded-lg border border-white/10 bg-white/5 px-3 text-[11px] text-ink-200 placeholder:text-ink-600 focus:border-violet-400/40 focus:outline-none"
           />
         </div>
       </div>
@@ -112,7 +112,7 @@ export default function KodiPanel({ backendReady }: Props) {
             remote: useRemote,
             epg_url: epgUrl || undefined,
           }))}
-          className="flex items-center justify-center gap-2 rounded-xl border border-violet-400/20 bg-violet-400/8 px-3 py-2.5 text-[11px] font-bold text-violet-200 transition hover:bg-violet-400/15 disabled:cursor-not-allowed disabled:opacity-40"
+          className="flex min-h-11 items-center justify-center gap-2 rounded-xl border border-violet-400/20 bg-violet-400/8 px-3 py-2.5 text-[11px] font-bold text-violet-200 transition hover:bg-violet-400/15 disabled:cursor-not-allowed disabled:opacity-40 focus:outline-none focus:ring-2 focus:ring-violet-500/40"
           title="Configura settings.xml do pvr.iptvsimple e abre o Kodi"
         >
           &#9654; Configurar e abrir Kodi
@@ -121,7 +121,7 @@ export default function KodiPanel({ backendReady }: Props) {
         <button
           disabled={loading || !backendReady}
           onClick={() => void withFeedback(() => apiKodiInstallAddon())}
-          className="flex items-center justify-center gap-2 rounded-xl border border-white/10 px-3 py-2.5 text-[11px] font-bold text-ink-300 transition hover:border-white/20 hover:text-ink-100 disabled:cursor-not-allowed disabled:opacity-40"
+          className="flex min-h-11 items-center justify-center gap-2 rounded-xl border border-white/10 px-3 py-2.5 text-[11px] font-bold text-ink-300 transition hover:border-white/20 hover:text-ink-100 disabled:cursor-not-allowed disabled:opacity-40 focus:outline-none focus:ring-2 focus:ring-violet-500/30"
           title="Instala pvr.iptvsimple compilado do diretório padrão"
         >
           &#11015; Instalar pvr.iptvsimple
@@ -130,7 +130,7 @@ export default function KodiPanel({ backendReady }: Props) {
         <button
           disabled={loading || !backendReady}
           onClick={() => void withFeedback(() => apiKodiInstallInputstreams())}
-          className="flex items-center justify-center gap-2 rounded-xl border border-white/10 px-3 py-2.5 text-[11px] font-bold text-ink-300 transition hover:border-white/20 hover:text-ink-100 disabled:cursor-not-allowed disabled:opacity-40"
+          className="flex min-h-11 items-center justify-center gap-2 rounded-xl border border-white/10 px-3 py-2.5 text-[11px] font-bold text-ink-300 transition hover:border-white/20 hover:text-ink-100 disabled:cursor-not-allowed disabled:opacity-40 focus:outline-none focus:ring-2 focus:ring-violet-500/30"
           title="Instala inputstream.ffmpegdirect, inputstream.adaptive e inputstream.rtmp"
         >
           &#11015; Instalar Inputstreams
@@ -151,7 +151,7 @@ export default function KodiPanel({ backendReady }: Props) {
       {/* Refresh */}
       <button
         onClick={() => void refresh()}
-        className="text-[10px] text-ink-600 underline hover:text-ink-400"
+        className="flex min-h-11 items-center text-[10px] text-ink-600 underline hover:text-ink-400 focus:outline-none focus:ring-2 focus:ring-violet-500/30"
       >
         atualizar status
       </button>
