@@ -3,29 +3,35 @@ import type { Category, Channel } from '@/types'
 import { backendHost } from '@/api/client'
 import ChannelLogo from './ChannelLogo'
 import BrandMark from './BrandMark'
+import {
+  BadgeCheck, Baby, BarChart3, Bug, ChevronRight, Church, CircleUserRound,
+  Clapperboard, Clock3, Globe2, Heart, Home, Languages, Layers3, ListVideo,
+  Music2, Newspaper, Radio, Search, Settings, Sparkles, Trophy,
+} from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
 
 export interface BrandEntry { brand: string; count: number }
 
-const CATEGORY_ICONS: Record<string, string> = {
-  __hub__:         '⌂',
-  __favorites__:   '♥',
-  __history__:     '↺',
-  destaque:        '✦',
-  esportes:        '●',
-  noticias:        '◆',
-  'filmes-series': '▣',
-  infantil:        '◇',
-  musica:          '♪',
-  religiosos:      '✚',
-  latam:           '◌',
-  portugues:       'BR',
-  internacional:   '◎',
-  oficiais:        '✓',
-  todos:           '▤',
-  __stats__:       '◷',
-  __debug__:       '⛏',
-  __settings__:    '⚙',
-  __profile__:     '◐',
+const CATEGORY_ICONS: Record<string, LucideIcon> = {
+  __hub__: Home,
+  __favorites__: Heart,
+  __history__: Clock3,
+  destaque: Sparkles,
+  esportes: Trophy,
+  noticias: Newspaper,
+  'filmes-series': Clapperboard,
+  infantil: Baby,
+  musica: Music2,
+  religiosos: Church,
+  latam: Languages,
+  portugues: Radio,
+  internacional: Globe2,
+  oficiais: BadgeCheck,
+  todos: ListVideo,
+  __stats__: BarChart3,
+  __debug__: Bug,
+  __settings__: Settings,
+  __profile__: CircleUserRound,
 }
 
 // Itens do grupo "Sistema" — seções dedicadas (não-categorias) renderizadas no
@@ -46,6 +52,7 @@ interface Props {
   brandsByCategory?: Record<string, BrandEntry[]>
   onSelectCategory: (slug: string) => void
   onSelectBrand?: (slug: string, brand: string) => void
+  onExpandCategory?: (slug: string) => void
   onSearch: () => void
   onClearHistory?: () => void
   nowPlaying: Channel | null
@@ -59,7 +66,7 @@ function compactCount(count: number): string {
 
 export default function Sidebar({
   categories, activeCategory, activeBrand, brandsByCategory = {},
-  onSelectCategory, onSelectBrand, onSearch, onClearHistory, nowPlaying,
+  onSelectCategory, onSelectBrand, onExpandCategory, onSearch, onClearHistory, nowPlaying,
 }: Props) {
   const hasFavorites = categories.some(c => c.slug === '__favorites__')
   const hasHistory = categories.some(c => c.slug === '__history__')
@@ -88,7 +95,7 @@ export default function Sidebar({
             aria-label="Abrir busca global de canais"
             title="Buscar (/)"
           >
-            <span className="text-violet-300">⌕</span>
+            <Search size={16} className="text-violet-300" aria-hidden="true" />
             <span className="flex-1 text-left text-xs font-semibold ipadLandscape:hidden desktop:inline">Buscar canais</span>
             <div className="flex items-center gap-1 ipadLandscape:hidden desktop:flex">
               <kbd className="rounded border border-white/10 bg-white/[0.035] px-1.5 py-0.5 font-mono text-[10px] text-ink-500">/</kbd>
@@ -161,7 +168,11 @@ export default function Sidebar({
               brands={brandsByCategory[cat.slug] ?? []}
               activeBrand={activeCategory === cat.slug ? activeBrand ?? null : null}
               onSelect={() => { onSelectCategory(cat.slug); setExpanded(cat.slug) }}
-              onToggle={() => setExpanded(prev => (prev === cat.slug ? null : cat.slug))}
+              onToggle={() => {
+                const opening = expanded !== cat.slug
+                setExpanded(opening ? cat.slug : null)
+                if (opening) onExpandCategory?.(cat.slug)
+              }}
               onSelectBrand={brand => onSelectBrand?.(cat.slug, brand)}
             />
           ))}
@@ -239,10 +250,8 @@ interface CategoryNavItemProps {
 function CategoryNavItem({
   category, active, expanded, brands, activeBrand, onSelect, onToggle, onSelectBrand,
 }: CategoryNavItemProps) {
-  const icon = CATEGORY_ICONS[category.slug] ?? '◉'
-  // Só vale a pena dropdown quando há marca com >1 canal (senão é lista plana de 1:1).
-  const meaningfulBrands = brands.filter(b => b.count > 1)
-  const canExpand = brands.length > 1
+  const Icon = CATEGORY_ICONS[category.slug] ?? Layers3
+  const canExpand = brands.length > 0
   const open = expanded && canExpand
 
   return (
@@ -261,14 +270,14 @@ function CategoryNavItem({
           <span className={`flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-lg border text-[10px] font-black ${
             active ? 'border-violet-300/30 bg-violet-300/15 text-violet-100' : 'border-white/10 bg-black/20 text-ink-500 group-hover:text-violet-300'
           }`}>
-            {icon}
+            <Icon size={15} strokeWidth={2} aria-hidden="true" />
           </span>
           <span className="min-w-0 flex-1 truncate text-left ipadLandscape:hidden desktop:inline">{category.title}</span>
           {category.count > 0 && (
             <span className={`flex-shrink-0 rounded-md px-1.5 py-0.5 font-mono text-[10px] ipadLandscape:hidden desktop:inline ${
               active ? 'bg-black/25 text-violet-100' : 'bg-white/[0.035] text-ink-700 group-hover:text-ink-500'
             }`}>
-              {compactCount(category.count)}
+              <span title={`${category.count} canais`} aria-label={`${category.count} canais`}>{compactCount(category.count)}</span>
             </span>
           )}
         </button>
@@ -279,14 +288,14 @@ function CategoryNavItem({
             aria-expanded={open}
             className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg text-ink-600 transition hover:bg-white/10 hover:text-violet-300 focus:outline-none focus:ring-2 focus:ring-violet-500/35 ipadLandscape:hidden desktop:flex"
           >
-            <span className={`text-[10px] transition-transform duration-200 ${open ? 'rotate-90' : ''}`}>▶</span>
+            <ChevronRight size={14} className={`transition-transform duration-200 ${open ? 'rotate-90' : ''}`} aria-hidden="true" />
           </button>
         )}
       </div>
 
       {open && (
         <div className="mb-1 ml-5 mt-1 space-y-0.5 border-l border-white/10 pl-2 animate-fade-in ipadLandscape:hidden desktop:block">
-          {(meaningfulBrands.length > 0 ? meaningfulBrands : brands).map(b => {
+          {brands.map(b => {
             const on = activeBrand === b.brand
             return (
               <button
@@ -300,7 +309,7 @@ function CategoryNavItem({
                 }`}
               >
                 <span className="min-w-0 flex-1 truncate text-left">{b.brand}</span>
-                <span className={`flex-shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px] ${
+                <span title={`${b.count} canais`} aria-label={`${b.count} canais`} className={`flex-shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px] ${
                   on ? 'bg-black/25 text-violet-100' : 'bg-white/[0.04] text-ink-700'
                 }`}>
                   {b.count}
@@ -315,7 +324,7 @@ function CategoryNavItem({
 }
 
 function SidebarItem({ slug, title, count, active, onClick }: SidebarItemProps) {
-  const icon = CATEGORY_ICONS[slug] ?? '◉'
+  const Icon = CATEGORY_ICONS[slug] ?? Layers3
   return (
     <button
       onClick={onClick}
@@ -330,14 +339,14 @@ function SidebarItem({ slug, title, count, active, onClick }: SidebarItemProps) 
       <span className={`flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-lg border text-[10px] font-black ${
         active ? 'border-violet-300/30 bg-violet-300/15 text-violet-100' : 'border-white/10 bg-black/20 text-ink-500 group-hover:text-violet-300'
       }`}>
-        {icon}
+        <Icon size={15} strokeWidth={2} aria-hidden="true" />
       </span>
       <span className="min-w-0 flex-1 truncate text-left ipadLandscape:hidden desktop:inline">{title}</span>
       {count > 0 && (
         <span className={`flex-shrink-0 rounded-md px-1.5 py-0.5 font-mono text-[10px] ipadLandscape:hidden desktop:inline ${
           active ? 'bg-black/25 text-violet-100' : 'bg-white/[0.035] text-ink-700 group-hover:text-ink-500'
         }`}>
-          {compactCount(count)}
+          <span title={`${count} canais`} aria-label={`${count} canais`}>{compactCount(count)}</span>
         </span>
       )}
     </button>

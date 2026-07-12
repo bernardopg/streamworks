@@ -19,6 +19,7 @@ import DebugPanel from '@/components/DebugPanel'
 import SettingsPanel from '@/components/SettingsPanel'
 import ProfilePanel from '@/components/ProfilePanel'
 import HubPanel from '@/components/HubPanel'
+import { customCategorySlug, useSidebarPreferences } from '@/hooks/useSidebarPreferences'
 
 interface CategoryData {
   category: Category
@@ -40,6 +41,7 @@ export default function App() {
   const { history, push: pushHistory, remove: removeHistory, clear: clearHistory } = useHistory()
 
   const [categories, setCategories] = useState<Category[]>([])
+  const sidebarPreferences = useSidebarPreferences(categories)
   const [activeCategory, setActiveCategory] = useState<string>('__hub__')
   const [activeBrand, setActiveBrand] = useState<string | null>(null)
   const [sidebarOpen, setSidebarOpen] = useState(false)
@@ -151,14 +153,22 @@ export default function App() {
 
   // Lista COMPLETA de marcas da categoria focada (a sidebar usa isto em vez de
   // derivar só da 1ª página de grupos carregada).
-  useEffect(() => {
-    if (!backendReady || activeCategory.startsWith('__') || fullBrands[activeCategory]) return
+  const loadCategoryBrands = useCallback((slug: string) => {
+    if (!backendReady || fullBrands[slug] || !categories.some(category => category.slug === slug)) return
     let cancelled = false
-    fetchCategoryBrands(activeCategory)
-      .then(res => { if (!cancelled && res.ok) setFullBrands(prev => ({ ...prev, [activeCategory]: res.brands })) })
+    fetchCategoryBrands(slug)
+      .then(res => { if (!cancelled && res.ok) setFullBrands(prev => ({ ...prev, [slug]: res.brands })) })
       .catch(() => {})
     return () => { cancelled = true }
-  }, [activeCategory, backendReady, fullBrands])
+  }, [backendReady, categories, fullBrands])
+
+  useEffect(() => {
+    if (!backendReady || activeCategory.startsWith('__')) return
+    const custom = sidebarPreferences.preferences.custom.find(item => customCategorySlug(item.id) === activeCategory)
+    const slugs = custom?.sourceSlugs ?? [activeCategory]
+    const cleanups = slugs.map(slug => loadCategoryBrands(slug))
+    return () => cleanups.forEach(cleanup => cleanup?.())
+  }, [activeCategory, backendReady, loadCategoryBrands, sidebarPreferences.preferences.custom])
 
   const openPlayer = useCallback((channel: Channel, mode: 'inline' | 'mpv' = 'inline', variants?: import('@/types').ChannelVariant[]) => {
     setPlayer({ channel, isOpen: true, mode, variants })
@@ -198,9 +208,22 @@ export default function App() {
     return () => window.removeEventListener('keydown', handler)
   }, [player.isOpen, searchOpen, closePlayer])
 
+  const customCategoryData = useMemo(() => {
+    const map = new Map<string, CategoryData>()
+    for (const custom of sidebarPreferences.preferences.custom) {
+      const slug = customCategorySlug(custom.id)
+      const sourceData = custom.sourceSlugs.map(source => categoryData.get(source))
+      const groups = new Map<string, ChannelGroup>()
+      for (const data of sourceData) for (const group of data?.groups ?? []) groups.set(group.key, group)
+      const category = sidebarPreferences.allCategories.find(item => item.slug === slug)
+      if (category) map.set(slug, { category, groups: [...groups.values()], loaded: sourceData.every(Boolean) && sourceData.every(data => data?.loaded) })
+    }
+    return map
+  }, [categoryData, sidebarPreferences.allCategories, sidebarPreferences.preferences.custom])
+
   const featuredGroups = categoryData.get('destaque')?.groups ?? []
   const heroChannel = featuredGroups[0]?.primary ?? null
-  const activeData = categoryData.get(activeCategory)
+  const activeData = categoryData.get(activeCategory) ?? customCategoryData.get(activeCategory)
   const showFocusedSkeleton = backendReady
     && !activeCategory.startsWith('__')
     && activeCategory !== 'destaque'
@@ -215,18 +238,28 @@ export default function App() {
   // Ex: esportes -> [{brand:'ESPN', count:6}, {brand:'PREMIERE', count:5}, ...]
   const brandsByCategory = useMemo(() => {
     const map: Record<string, { brand: string; count: number }[]> = {}
-    for (const [slug, data] of categoryData) {
-      if (slug.startsWith('__')) continue
+    for (const category of categories) {
+      const slug = category.slug
+      const data = categoryData.get(slug)
       // Lista completa do backend tem prioridade; senão deriva da 1ª página.
       if (fullBrands[slug]) { map[slug] = fullBrands[slug]; continue }
       const counts = new Map<string, number>()
-      for (const g of data.groups) counts.set(g.brand, (counts.get(g.brand) ?? 0) + 1)
+      for (const g of data?.groups ?? []) counts.set(g.brand, (counts.get(g.brand) ?? 0) + 1)
       map[slug] = [...counts.entries()]
         .map(([brand, count]) => ({ brand, count }))
         .sort((a, b) => b.count - a.count || a.brand.localeCompare(b.brand, 'pt-BR'))
     }
+    for (const custom of sidebarPreferences.preferences.custom) {
+      const counts = new Map<string, number>()
+      for (const source of custom.sourceSlugs) {
+        for (const entry of map[source] ?? []) counts.set(entry.brand, (counts.get(entry.brand) ?? 0) + entry.count)
+      }
+      map[customCategorySlug(custom.id)] = [...counts.entries()]
+        .map(([brand, count]) => ({ brand, count }))
+        .sort((a, b) => b.count - a.count || a.brand.localeCompare(b.brand, 'pt-BR'))
+    }
     return map
-  }, [categoryData, fullBrands])
+  }, [categories, categoryData, fullBrands, sidebarPreferences.preferences.custom])
 
   const selectCategory = useCallback((slug: string) => {
     setActiveCategory(slug)
@@ -259,7 +292,7 @@ export default function App() {
   const allSidebarCategories = [
     ...(favorites.length > 0 ? [{ ...VIRTUAL_FAVORITES, count: favorites.length }] : []),
     ...(history.length > 0 ? [{ ...VIRTUAL_HISTORY, count: history.length }] : []),
-    ...categories,
+    ...sidebarPreferences.visibleCategories,
   ]
 
   return (
@@ -301,6 +334,10 @@ export default function App() {
               brandsByCategory={brandsByCategory}
               onSelectCategory={selectCategory}
               onSelectBrand={selectBrand}
+              onExpandCategory={slug => {
+                const custom = sidebarPreferences.preferences.custom.find(item => customCategorySlug(item.id) === slug)
+                for (const source of custom?.sourceSlugs ?? [slug]) loadCategoryBrands(source)
+              }}
               onSearch={() => { setSearchOpen(true); setSidebarOpen(false) }}
               onClearHistory={clearHistory}
               nowPlaying={player.channel}
@@ -321,7 +358,19 @@ export default function App() {
                 {activeCategory === '__stats__' && <StatsPanel backendReady={backendReady} />}
                 {activeCategory === '__debug__' && <DebugPanel />}
                 {activeCategory === '__settings__' && <SettingsPanel backendReady={backendReady} />}
-                {activeCategory === '__profile__' && <ProfilePanel />}
+                {activeCategory === '__profile__' && (
+                  <ProfilePanel
+                    sidebarCategories={sidebarPreferences.allCategories}
+                    sourceCategories={categories}
+                    hiddenSidebarCategories={sidebarPreferences.preferences.hidden}
+                    customSidebarCategories={sidebarPreferences.preferences.custom}
+                    onSidebarVisibilityChange={sidebarPreferences.setVisible}
+                    onMoveSidebarCategory={sidebarPreferences.move}
+                    onAddSidebarCategory={sidebarPreferences.addCustom}
+                    onRemoveSidebarCategory={sidebarPreferences.removeCustom}
+                    onRenameSidebarCategory={sidebarPreferences.rename}
+                  />
+                )}
               </>
             ) : (
               <>
@@ -407,21 +456,16 @@ export default function App() {
                   })}
 
                   {/* Categoria focada: grid em grade + filtro de marca */}
-                  {activeCategory !== 'destaque' && categories.map(cat => {
-                    if (activeCategory !== cat.slug) return null
-                    const data = categoryData.get(cat.slug)
-                    if (!data?.loaded || data.groups.length === 0) return null
-                    return (
-                      <CategoryGrid
-                        key={cat.slug}
-                        category={cat}
-                        groups={data.groups}
-                        brandFilter={activeBrand}
-                        onPlay={openPlayer}
-                        onClearBrand={() => setActiveBrand(null)}
-                      />
-                    )
-                  })}
+                  {activeCategory !== 'destaque' && !activeCategory.startsWith('__') && activeData?.loaded && activeData.groups.length > 0 && (
+                    <CategoryGrid
+                      key={activeData.category.slug}
+                      category={activeData.category}
+                      groups={activeData.groups}
+                      brandFilter={activeBrand}
+                      onPlay={openPlayer}
+                      onClearBrand={() => setActiveBrand(null)}
+                    />
+                  )}
 
                   {showFocusedSkeleton && <FocusedCategorySkeleton />}
                   {showFocusedEmpty && (

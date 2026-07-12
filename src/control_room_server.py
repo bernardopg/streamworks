@@ -1452,6 +1452,19 @@ def _authorized_mutation(handler: BaseHTTPRequestHandler, path: str) -> bool:
     return True
 
 
+def _safe_send_error(
+    handler: BaseHTTPRequestHandler, status: HTTPStatus, message: str
+) -> None:
+    """Send a small HTTP error without surfacing normal client disconnects."""
+    try:
+        handler.send_error(status, message)
+    except (BrokenPipeError, ConnectionResetError):
+        # Image elements cancel obsolete/failing candidates aggressively. The
+        # upstream error was already logged; a disconnected renderer is not a
+        # second server failure and must not produce a socketserver traceback.
+        return
+
+
 def _logo_proxy_response(
     handler: BaseHTTPRequestHandler, store: ChannelStore, url: str
 ) -> None:
@@ -1460,7 +1473,7 @@ def _logo_proxy_response(
     parsed = urlparse(url)
     if not url or not parsed.hostname:
         _log_http_event(handler, "logo_proxy", status=400, reason="invalid_url")
-        handler.send_error(HTTPStatus.BAD_REQUEST, "invalid url")
+        _safe_send_error(handler, HTTPStatus.BAD_REQUEST, "invalid url")
         return
     if not store.logo_allowed(url):
         _log_http_event(
@@ -1470,7 +1483,7 @@ def _logo_proxy_response(
             reason="outside_catalog",
             logo_host=parsed.hostname,
         )
-        handler.send_error(HTTPStatus.FORBIDDEN, "logo fora do catalogo local")
+        _safe_send_error(handler, HTTPStatus.FORBIDDEN, "logo fora do catalogo local")
         return
     if _is_private_network_host(parsed.hostname):
         _log_http_event(
@@ -1480,7 +1493,7 @@ def _logo_proxy_response(
             reason="blocked_private_host",
             logo_host=parsed.hostname,
         )
-        handler.send_error(HTTPStatus.FORBIDDEN, "logo host bloqueado")
+        _safe_send_error(handler, HTTPStatus.FORBIDDEN, "logo host bloqueado")
         return
     try:
         req = Request(url, headers={"User-Agent": USER_AGENT, "Accept": "image/*,*/*"})
@@ -1495,7 +1508,7 @@ def _logo_proxy_response(
                     logo_host=parsed.hostname,
                     content_type=ct,
                 )
-                handler.send_error(HTTPStatus.BAD_GATEWAY, "logo upstream nao e imagem")
+                _safe_send_error(handler, HTTPStatus.BAD_GATEWAY, "logo upstream nao e imagem")
                 return
             data = _read_limited_response(resp, LOGO_MAX_BYTES)
     except ValueError:
@@ -1507,7 +1520,7 @@ def _logo_proxy_response(
             logo_host=parsed.hostname,
             limit=LOGO_MAX_BYTES,
         )
-        handler.send_error(HTTPStatus.BAD_GATEWAY, "logo upstream excede limite")
+        _safe_send_error(handler, HTTPStatus.BAD_GATEWAY, "logo upstream excede limite")
         return
     except HTTPError as exc:
         _log_http_event(
@@ -1518,7 +1531,7 @@ def _logo_proxy_response(
             logo_host=parsed.hostname,
             upstream_status=exc.code,
         )
-        handler.send_error(HTTPStatus.BAD_GATEWAY, "logo upstream error")
+        _safe_send_error(handler, HTTPStatus.BAD_GATEWAY, "logo upstream error")
         return
     except URLError as exc:
         _log_http_event(
@@ -1529,7 +1542,7 @@ def _logo_proxy_response(
             logo_host=parsed.hostname,
             error=exc.reason,
         )
-        handler.send_error(HTTPStatus.BAD_GATEWAY, "logo upstream error")
+        _safe_send_error(handler, HTTPStatus.BAD_GATEWAY, "logo upstream error")
         return
     except Exception as exc:
         _log_http_event(
@@ -1540,7 +1553,7 @@ def _logo_proxy_response(
             logo_host=parsed.hostname,
             error=f"{type(exc).__name__}: {exc}",
         )
-        handler.send_error(HTTPStatus.BAD_GATEWAY, "logo upstream error")
+        _safe_send_error(handler, HTTPStatus.BAD_GATEWAY, "logo upstream error")
         return
     _log_http_event(
         handler,

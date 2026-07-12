@@ -61,14 +61,16 @@ describe('Sidebar', () => {
   it('expande marcas da categoria e dispara filtro por marca', async () => {
     const user = userEvent.setup()
     const onSelectBrand = vi.fn()
+    const onExpandCategory = vi.fn()
 
     render(
       <Sidebar
         categories={[{ slug: 'esportes', title: 'Esportes', count: 44 }]}
         activeCategory="destaque"
-        brandsByCategory={{ esportes: [{ brand: 'ESPN', count: 6 }, { brand: 'SPORTV', count: 2 }] }}
+        brandsByCategory={{ esportes: [{ brand: 'ESPN', count: 6 }, { brand: 'SPORTV', count: 2 }, { brand: 'RS SPORTS', count: 1 }] }}
         onSelectCategory={vi.fn()}
         onSelectBrand={onSelectBrand}
+        onExpandCategory={onExpandCategory}
         onSearch={vi.fn()}
         nowPlaying={null}
       />,
@@ -79,6 +81,8 @@ describe('Sidebar', () => {
 
     await user.click(screen.getByRole('button', { name: /expandir esportes/i }))
     const espn = await screen.findByRole('button', { name: /^ESPN/ })
+    expect(screen.getByRole('button', { name: /^RS SPORTS/ })).toBeInTheDocument()
+    expect(onExpandCategory).toHaveBeenCalledWith('esportes')
     await user.click(espn)
     expect(onSelectBrand).toHaveBeenCalledWith('esportes', 'ESPN')
   })

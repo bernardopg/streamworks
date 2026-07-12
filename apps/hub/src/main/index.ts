@@ -994,7 +994,7 @@ function createWindow(): void {
     titleBarOverlay: {
       color: "#07070D",
       symbolColor: "#7C3AED",
-      height: 36,
+      height: 40,
     },
     webPreferences: {
       preload: getPreloadPath(),
@@ -1028,6 +1028,23 @@ function createWindow(): void {
 
   mainWindow.once("ready-to-show", revealWindow);
   mainWindow.webContents.once("did-finish-load", () => setTimeout(revealWindow, 100));
+  mainWindow.webContents.on("console-message", (details) => {
+    if (details.level !== "error" && details.level !== "warning") return;
+    const level = details.level === "error" ? "error" : "warn";
+    const text = `renderer ${details.level}: ${details.message} (${details.sourceId}:${details.lineNumber})`;
+    pushLog("main", text, level);
+    console.error(`[main] ${text}`);
+  });
+  mainWindow.webContents.on("did-fail-load", (_event, code, description, url) => {
+    const text = `renderer load falhou (${code}): ${description} — ${url}`;
+    pushLog("main", text, "error");
+    console.error(`[main] ${text}`);
+  });
+  mainWindow.webContents.on("preload-error", (_event, preloadPath, error) => {
+    const text = `preload falhou em ${preloadPath}: ${error.message}`;
+    pushLog("main", text, "error");
+    console.error(`[main] ${text}`);
+  });
   setTimeout(revealWindow, 3000).unref();
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
@@ -1109,13 +1126,19 @@ if (!hasSingleInstanceLock) {
     // para não bloquear o modo PWA no Safari/iPad). Aqui injetamos via session só
     // para o app nativo, mantendo o scheme iptv: e o host do backend Python.
     session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
+      // O React Refresh do Vite usa um pequeno bootstrap inline. Liberamos
+      // inline somente quando o Electron carrega a URL efêmera do dev server;
+      // builds empacotados continuam com script-src estrito.
+      const scriptPolicy = process.env.ELECTRON_RENDERER_URL
+        ? "script-src 'self' 'unsafe-inline'"
+        : "script-src 'self'";
       callback({
         responseHeaders: {
           ...details.responseHeaders,
           "Content-Security-Policy": [
             [
               "default-src 'self'",
-              "script-src 'self'",
+              scriptPolicy,
               "style-src 'self' 'unsafe-inline'",
               "img-src 'self' http://127.0.0.1:8472 http://localhost:* https: data: blob:",
               "media-src 'self' iptv: http: https: blob: data:",

@@ -9,6 +9,15 @@ const GRID_STYLE: React.CSSProperties = {
   gridTemplateColumns: 'repeat(auto-fill, minmax(var(--card-min), 1fr))',
 }
 
+function uniqueGroups(groups: ChannelGroup[]): ChannelGroup[] {
+  const seen = new Set<string>()
+  return groups.filter(group => {
+    if (seen.has(group.key)) return false
+    seen.add(group.key)
+    return true
+  })
+}
+
 interface Props {
   category: Category
   groups: ChannelGroup[]
@@ -19,24 +28,29 @@ interface Props {
 
 export default function CategoryGrid({ category, groups: initialGroups, brandFilter, onPlay, onClearBrand }: Props) {
   const sentinelRef = useRef<HTMLDivElement>(null)
+  const loadingMoreRef = useRef(false)
   const onArrowNav = useArrowNav('grid')
-  const [groups, setGroups] = useState(initialGroups)
+  const [groups, setGroups] = useState(() => uniqueGroups(initialGroups))
   const [loadingMore, setLoadingMore] = useState(false)
   const [hasMore, setHasMore] = useState(category.count > initialGroups.length)
 
   useEffect(() => {
-    setGroups(initialGroups)
-    setHasMore(category.count > initialGroups.length)
+    const uniqueInitialGroups = uniqueGroups(initialGroups)
+    setGroups(uniqueInitialGroups)
+    setHasMore(category.count > uniqueInitialGroups.length)
   }, [category.slug, category.count, initialGroups])
 
   const loadMore = useCallback(async () => {
-    if (loadingMore || !hasMore) return
+    // IntersectionObserver e o efeito do filtro podem disparar no mesmo frame.
+    // O ref funciona como mutex imediato; state sozinho só muda no próximo render.
+    if (loadingMoreRef.current || !hasMore) return
+    loadingMoreRef.current = true
     setLoadingMore(true)
     try {
       const currentLength = groups.length
       const res = await fetchChannelGroups({ category: category.slug, limit: 60, offset: currentLength })
       if (res.ok && res.groups.length > 0) {
-        setGroups(prev => [...prev, ...res.groups])
+        setGroups(prev => uniqueGroups([...prev, ...res.groups]))
         setHasMore(currentLength + res.groups.length < res.total)
       } else {
         setHasMore(false)
@@ -44,9 +58,10 @@ export default function CategoryGrid({ category, groups: initialGroups, brandFil
     } catch {
       setHasMore(false)
     } finally {
+      loadingMoreRef.current = false
       setLoadingMore(false)
     }
-  }, [category.slug, groups.length, hasMore, loadingMore])
+  }, [category.slug, groups.length, hasMore])
 
   // Auto-carrega ao chegar perto do fim (IntersectionObserver no sentinela).
   useEffect(() => {

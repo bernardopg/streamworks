@@ -360,3 +360,22 @@ def test_logo_proxy_rejects_tls_verification_failure(monkeypatch) -> None:
     assert handler.status == 502
     assert len(calls) == 1
     assert "context" not in calls[0]
+
+
+def test_logo_proxy_ignores_disconnect_while_sending_upstream_error(monkeypatch) -> None:
+    monkeypatch.setattr(
+        "control_room_server._is_private_network_host", lambda _host: False
+    )
+    monkeypatch.setattr(
+        "control_room_server.urlopen",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(URLError("offline")),
+    )
+    handler = _ProxyHandler(_BrokenWriter())
+
+    def disconnected_send_error(_status: int, _message: str = "") -> None:
+        raise BrokenPipeError("client disconnected")
+
+    handler.send_error = disconnected_send_error  # type: ignore[method-assign]
+
+    # A desconexão é esperada quando o <img> avança para o próximo candidato.
+    _logo_proxy_response(handler, _FakeStore(True), "https://cdn.example/logo.png")

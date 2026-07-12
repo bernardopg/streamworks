@@ -1,6 +1,9 @@
 import { useState, useMemo, useRef, useCallback } from 'react'
 import { useAppContext } from '@/context/AppContext'
 import type { Channel } from '@/types'
+import type { Category } from '@/types'
+import type { CustomSidebarCategory } from '@/hooks/useSidebarPreferences'
+import { Check, ChevronDown, ChevronUp, Eye, EyeOff, Layers3, Pencil, Plus, X } from 'lucide-react'
 
 const DISPLAY_NAME_KEY = 'iptv_display_name'
 const FAVORITES_KEY = 'iptv_favorites_v1'
@@ -14,11 +17,31 @@ function StatTile({ value, label }: { value: string | number; label: string }) {
   )
 }
 
-export default function ProfilePanel(): React.JSX.Element {
+interface Props {
+  sidebarCategories?: Category[]
+  sourceCategories?: Category[]
+  hiddenSidebarCategories?: string[]
+  customSidebarCategories?: CustomSidebarCategory[]
+  onSidebarVisibilityChange?: (slug: string, visible: boolean) => void
+  onMoveSidebarCategory?: (slug: string, direction: -1 | 1) => void
+  onAddSidebarCategory?: (title: string, sourceSlugs: string[]) => boolean
+  onRemoveSidebarCategory?: (id: string) => void
+  onRenameSidebarCategory?: (slug: string, title: string) => boolean
+}
+
+export default function ProfilePanel({
+  sidebarCategories = [], sourceCategories = [], hiddenSidebarCategories = [],
+  customSidebarCategories = [], onSidebarVisibilityChange, onMoveSidebarCategory,
+  onAddSidebarCategory, onRemoveSidebarCategory, onRenameSidebarCategory,
+}: Props): React.JSX.Element {
   const { favorites, history, clearHistory, mpvAvailable, removeHistory } = useAppContext()
   const [name, setName] = useState(() => localStorage.getItem(DISPLAY_NAME_KEY) ?? '')
   const [editing, setEditing] = useState(false)
   const [importMsg, setImportMsg] = useState<string | null>(null)
+  const [customTitle, setCustomTitle] = useState('')
+  const [customSources, setCustomSources] = useState<string[]>([])
+  const [editingCategory, setEditingCategory] = useState<string | null>(null)
+  const [editingCategoryTitle, setEditingCategoryTitle] = useState('')
   const fileRef = useRef<HTMLInputElement>(null)
 
   // Gosto computado: top grupos a partir do histórico de reprodução.
@@ -70,6 +93,25 @@ export default function ProfilePanel(): React.JSX.Element {
 
   const initial = (name.trim() || 'V')[0].toUpperCase()
 
+  const createCustomCategory = () => {
+    if (onAddSidebarCategory?.(customTitle, customSources)) {
+      setCustomTitle('')
+      setCustomSources([])
+    }
+  }
+
+  const startCategoryRename = (category: Category) => {
+    setEditingCategory(category.slug)
+    setEditingCategoryTitle(category.title)
+  }
+
+  const saveCategoryRename = () => {
+    if (editingCategory && onRenameSidebarCategory?.(editingCategory, editingCategoryTitle)) {
+      setEditingCategory(null)
+      setEditingCategoryTitle('')
+    }
+  }
+
   return (
     <section className="mx-[var(--page-pad)] my-5 space-y-5 desktop:my-7 desktop:space-y-6">
       <header className="flex items-center gap-4">
@@ -106,6 +148,100 @@ export default function ProfilePanel(): React.JSX.Element {
         <StatTile value={history.length} label="No histórico" />
         <StatTile value={topGroups.length} label="Grupos vistos" />
       </div>
+
+      {sidebarCategories.length > 0 && (
+        <div className="rounded-2xl border border-white/10 bg-[#0A0A14]/88 p-5 shadow-card backdrop-blur-2xl">
+          <div className="mb-4 flex items-start gap-3">
+            <div className="rounded-xl border border-violet-400/20 bg-violet-400/10 p-2 text-violet-200">
+              <Layers3 size={18} aria-hidden="true" />
+            </div>
+            <div>
+              <h2 className="text-sm font-bold text-ink-100">Categorias do menu lateral</h2>
+              <p className="mt-1 text-xs leading-relaxed text-ink-500">Escolha o que aparece no menu e ajuste a ordem. As preferências ficam salvas neste dispositivo.</p>
+            </div>
+          </div>
+
+          <div className="space-y-1" aria-label="Organizar categorias do menu lateral">
+            {sidebarCategories.map((category, index) => {
+              const hidden = hiddenSidebarCategories.includes(category.slug)
+              const custom = customSidebarCategories.find(item => `custom-${item.id}` === category.slug)
+              return (
+                <div key={category.slug} className="flex min-h-11 items-center gap-2 rounded-xl border border-white/[0.06] bg-black/20 px-2.5">
+                  {editingCategory === category.slug ? (
+                    <input
+                      value={editingCategoryTitle}
+                      onChange={event => setEditingCategoryTitle(event.target.value)}
+                      onKeyDown={event => {
+                        if (event.key === 'Enter') saveCategoryRename()
+                        if (event.key === 'Escape') setEditingCategory(null)
+                      }}
+                      autoFocus
+                      aria-label={`Novo nome de ${category.title}`}
+                      className="min-w-0 flex-1 rounded-lg border border-violet-400/30 bg-black/40 px-2.5 py-1.5 text-sm text-ink-100 outline-none"
+                    />
+                  ) : (
+                    <span className={`min-w-0 flex-1 truncate text-sm font-medium ${hidden ? 'text-ink-700 line-through' : 'text-ink-200'}`}>{category.title}</span>
+                  )}
+                  <button disabled={index === 0} onClick={() => onMoveSidebarCategory?.(category.slug, -1)} className="flex h-8 w-8 items-center justify-center rounded-lg text-ink-600 transition hover:bg-white/5 hover:text-ink-200 disabled:opacity-20" aria-label={`Mover ${category.title} para cima`}><ChevronUp size={15} /></button>
+                  <button disabled={index === sidebarCategories.length - 1} onClick={() => onMoveSidebarCategory?.(category.slug, 1)} className="flex h-8 w-8 items-center justify-center rounded-lg text-ink-600 transition hover:bg-white/5 hover:text-ink-200 disabled:opacity-20" aria-label={`Mover ${category.title} para baixo`}><ChevronDown size={15} /></button>
+                  <button
+                    onClick={() => onSidebarVisibilityChange?.(category.slug, hidden)}
+                    className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${hidden ? 'text-ink-700 hover:bg-white/5 hover:text-ink-300' : 'text-violet-300 hover:bg-violet-400/10'}`}
+                    aria-label={hidden ? `Mostrar ${category.title}` : `Ocultar ${category.title}`}
+                    title={hidden ? 'Mostrar no menu' : 'Ocultar do menu'}
+                  >
+                    {hidden ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
+                  {editingCategory === category.slug ? (
+                    <>
+                      <button onClick={saveCategoryRename} disabled={!editingCategoryTitle.trim()} className="flex h-8 w-8 items-center justify-center rounded-lg text-emerald-300 transition hover:bg-emerald-400/10 disabled:opacity-30" aria-label={`Salvar nome de ${category.title}`}><Check size={15} /></button>
+                      <button onClick={() => setEditingCategory(null)} className="flex h-8 w-8 items-center justify-center rounded-lg text-ink-600 transition hover:bg-white/5 hover:text-ink-200" aria-label="Cancelar renomeação"><X size={15} /></button>
+                    </>
+                  ) : (
+                    <button onClick={() => startCategoryRename(category)} className="flex h-8 w-8 items-center justify-center rounded-lg text-ink-600 transition hover:bg-white/5 hover:text-violet-200" aria-label={`Renomear ${category.title}`} title="Renomear"><Pencil size={14} /></button>
+                  )}
+                  {custom && (
+                    <button onClick={() => onRemoveSidebarCategory?.(custom.id)} className="flex h-8 w-8 items-center justify-center rounded-lg text-ink-700 transition hover:bg-red-500/10 hover:text-red-300" aria-label={`Excluir categoria ${category.title}`} title="Excluir"><X size={15} /></button>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+
+          <div className="mt-5 border-t border-white/10 pt-4">
+            <h3 className="text-xs font-bold text-ink-300">Criar categoria personalizada</h3>
+            <p className="mt-1 text-[11px] text-ink-600">Combine seções existentes em um único atalho.</p>
+            <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+              <input
+                value={customTitle}
+                onChange={event => setCustomTitle(event.target.value)}
+                onKeyDown={event => { if (event.key === 'Enter') createCustomCategory() }}
+                placeholder="Ex.: Minha programação"
+                aria-label="Nome da categoria personalizada"
+                className="min-w-0 flex-1 rounded-xl border border-white/10 bg-black/30 px-3 py-2 text-sm text-ink-100 outline-none placeholder:text-ink-700 focus:border-violet-400/40"
+              />
+              <button onClick={createCustomCategory} disabled={!customTitle.trim() || customSources.length === 0} className="btn-ghost inline-flex items-center justify-center gap-2 text-xs disabled:opacity-40">
+                <Plus size={14} /> Criar
+              </button>
+            </div>
+            <div className="mt-3 flex flex-wrap gap-2">
+              {sourceCategories.filter(category => category.slug !== 'todos').map(category => {
+                const selected = customSources.includes(category.slug)
+                return (
+                  <button
+                    key={category.slug}
+                    onClick={() => setCustomSources(previous => selected ? previous.filter(slug => slug !== category.slug) : [...previous, category.slug])}
+                    aria-pressed={selected}
+                    className={`rounded-full border px-3 py-1 text-[11px] font-semibold transition ${selected ? 'border-violet-400/30 bg-violet-400/15 text-violet-100' : 'border-white/10 bg-white/[0.025] text-ink-600 hover:text-ink-300'}`}
+                  >
+                    {category.title}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        </div>
+      )}
 
       {topGroups.length > 0 && (
         <div className="rounded-2xl border border-white/10 bg-[#0A0A14]/88 p-5 shadow-card backdrop-blur-2xl">

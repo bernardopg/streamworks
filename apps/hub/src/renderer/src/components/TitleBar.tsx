@@ -9,8 +9,17 @@ interface Props {
 }
 
 export default function TitleBar({ nowPlaying, onSearch, onToggleSidebar }: Props) {
+  const desktopPlatform = window.electron?.platform
+  // titleBarOverlay desenha os botões nativos por cima do renderer. Reservar
+  // explicitamente a faixa evita que busca/IP fiquem sob minimizar/maximizar/fechar.
+  const nativeControlsInset = desktopPlatform
+    ? desktopPlatform === 'darwin'
+      ? { paddingLeft: 82 }
+      : { paddingRight: 148 }
+    : undefined
+
   return (
-    <div className="drag-region flex h-10 flex-shrink-0 items-center justify-between border-b border-white/10 bg-[#050508]/95 px-4 backdrop-blur-xl">
+    <div style={nativeControlsInset} className="drag-region flex h-10 flex-shrink-0 items-center justify-between gap-3 border-b border-white/10 bg-[#050508]/95 px-4 backdrop-blur-xl">
       <div className="no-drag flex items-center gap-3">
         {onToggleSidebar && (
           <button
@@ -49,7 +58,7 @@ export default function TitleBar({ nowPlaying, onSearch, onToggleSidebar }: Prop
       ) : null}
 
       <div className="no-drag flex items-center gap-2">
-        <div className="select-none rounded-full border border-white/10 px-2.5 py-1 font-mono text-[10px] text-ink-600">
+        <div className="max-w-40 truncate select-none rounded-full border border-white/10 px-2.5 py-1 font-mono text-[10px] text-ink-600" title={backendHost()}>
           {backendHost()}
         </div>
       </div>
