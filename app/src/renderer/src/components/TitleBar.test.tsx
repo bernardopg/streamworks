@@ -24,7 +24,8 @@ describe('TitleBar', () => {
 
     await user.click(screen.getByRole('button', { name: /buscar canais/i }))
     expect(onSearch).toHaveBeenCalledTimes(1)
-    expect(screen.getByText('127.0.0.1:8472')).toBeInTheDocument()
+    // Sem window.electron (modo PWA) o chip mostra o host que serve a página.
+    expect(screen.getByText(window.location.host)).toBeInTheDocument()
   })
 
   it('mostra o canal ao vivo no lugar da busca', () => {

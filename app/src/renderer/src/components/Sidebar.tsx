@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import type { Category, Channel } from '@/types'
+import { backendHost } from '@/api/client'
 import ChannelLogo from './ChannelLogo'
 import BrandMark from './BrandMark'
 
@@ -189,7 +190,7 @@ export default function Sidebar({
         </div>
       ) : (
         <div className="flex-shrink-0 border-t border-white/10 px-4 py-3 font-mono text-[10px] text-ink-700 ipadLandscape:hidden desktop:block">
-          backend 127.0.0.1:8472
+          backend {backendHost()}
         </div>
       )}
     </aside>

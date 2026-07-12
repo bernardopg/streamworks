@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   apiPlay,
+  backendHost,
   fetchChannels,
   fetchKodiStatus,
   getConfig,
@@ -96,5 +97,13 @@ describe('api client', () => {
     expect((await import('./client')).hlsTranscodeProxyUrl('http://x.test/live.ts')).toBe(
       '/stream-transcode?url=http%3A%2F%2Fx.test%2Flive.ts',
     )
+  })
+
+  it('backendHost: padrão do Electron ou host da própria página no navegador', () => {
+    window.electron = {} as Window['electron']
+    expect(backendHost()).toBe('127.0.0.1:8472')
+
+    window.electron = undefined
+    expect(backendHost()).toBe(window.location.host)
   })
 })

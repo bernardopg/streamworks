@@ -1,4 +1,5 @@
 import type { Channel } from '@/types'
+import { backendHost } from '@/api/client'
 import BrandMark from './BrandMark'
 
 interface Props {
@@ -49,7 +50,7 @@ export default function TitleBar({ nowPlaying, onSearch, onToggleSidebar }: Prop
 
       <div className="no-drag flex items-center gap-2">
         <div className="select-none rounded-full border border-white/10 px-2.5 py-1 font-mono text-[10px] text-ink-600">
-          127.0.0.1:8472
+          {backendHost()}
         </div>
       </div>
     </div>

@@ -7,6 +7,7 @@ import { fetchValidationPresets } from '@/api/client'
 import { usePlaylistRefresh } from '@/hooks/usePlaylistRefresh'
 
 vi.mock('@/api/client', () => ({
+  apiBase: () => '',
   fetchValidationPresets: vi.fn(),
 }))
 

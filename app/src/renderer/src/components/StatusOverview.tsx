@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { BackendStateResponse, Category, ValidationPreset } from '@/types'
-import { fetchValidationPresets } from '@/api/client'
+import { apiBase, fetchValidationPresets } from '@/api/client'
 import { usePlaylistRefresh } from '@/hooks/usePlaylistRefresh'
 import PipelinePanel from './PipelinePanel'
 import KodiPanel from './KodiPanel'
@@ -133,7 +133,7 @@ export default function StatusOverview({ categories, backendState, backendReady,
           <Metric value={formatCount(categories.length)} label="categorias" />
           <Metric value={active ? formatCount(active.count) : '—'} label="na seção" />
           <a
-            href="http://127.0.0.1:8472/"
+            href={`${apiBase()}/`}
             target="_blank"
             rel="noreferrer"
             className="inline-flex items-center justify-center rounded-xl border border-violet-400/20 bg-violet-400/10 px-3 py-2 text-xs font-black uppercase tracking-[0.16em] text-violet-200 transition hover:border-violet-300/40 hover:bg-violet-400/15 focus:outline-none focus:ring-2 focus:ring-violet-500/40"
