@@ -3,12 +3,15 @@ package com.streamworks.android.catalog
 import android.app.ActivityManager
 import android.content.Context
 import android.util.Base64
+import android.util.AtomicFile
 import com.streamworks.android.data.DiagnosticsLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.coroutineScope
@@ -31,7 +34,9 @@ import java.util.concurrent.atomic.AtomicInteger
 class CatalogRepository(private val context: Context) {
 
     private val json = Json { ignoreUnknownKeys = true }
-    private val cacheFile = File(context.filesDir, "catalog.json")
+    private val cachePath = File(context.filesDir, "catalog.json")
+    private val cacheFile = AtomicFile(cachePath)
+    private val syncMutex = Mutex()
 
     private val userAgent =
         "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
@@ -50,11 +55,15 @@ class CatalogRepository(private val context: Context) {
     private val _progress = MutableStateFlow(SyncProgress.idle())
     val progress: StateFlow<SyncProgress> = _progress.asStateFlow()
 
+    private data class SourceLoad(val entries: List<Entry>, val successful: Boolean)
+
     /** Carrega o snapshot do cache em disco, se existir. Retorna true se carregou. */
     suspend fun loadCached(): Boolean = withContext(Dispatchers.IO) {
-        if (!cacheFile.exists()) return@withContext false
+        if (!cachePath.exists()) return@withContext false
         runCatching {
-            val snap = json.decodeFromString<CatalogSnapshot>(cacheFile.readText())
+            val snap = cacheFile.openRead().bufferedReader().use { reader ->
+                json.decodeFromString<CatalogSnapshot>(reader.readText())
+            }
             _snapshot.value = snap
             DiagnosticsLogger.log(
                 "catalog",
@@ -79,16 +88,18 @@ class CatalogRepository(private val context: Context) {
     private fun defaultConcurrency(): Int {
         val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
         val cores = Runtime.getRuntime().availableProcessors()
+        val memoryClass = am?.memoryClass ?: 128
         return when {
-            am?.isLowRamDevice == true || cores <= 4 -> 6
-            cores >= 8 -> 16
-            else -> 12
+            am?.isLowRamDevice == true || memoryClass <= 192 -> 3
+            memoryClass <= 256 || cores <= 4 -> 4
+            else -> minOf(6, maxOf(4, cores / 2))
         }
     }
 
-    suspend fun sync(concurrency: Int? = null): Result<CatalogSnapshot> = withContext(Dispatchers.IO) {
-        val effectiveConcurrency = concurrency ?: defaultConcurrency()
-        runCatching {
+    suspend fun sync(concurrency: Int? = null): Result<CatalogSnapshot> = syncMutex.withLock {
+        withContext(Dispatchers.IO) {
+            val effectiveConcurrency = (concurrency ?: defaultConcurrency()).coerceIn(1, 6)
+            runCatching {
             val sources = SourcesLoader.loadSources(context)
             val profiles = SourcesLoader.loadProfiles(context)
             val customFilters = SourcesLoader.loadFilters(context)
@@ -119,19 +130,22 @@ class CatalogRepository(private val context: Context) {
             val perSourceEntries: List<List<Entry>> = coroutineScope {
                 sources.map { spec ->
                     async {
-                        val entries = semaphore.withPermit { fetchAndParse(spec) }
+                        val sourceLoad = semaphore.withPermit { fetchAndParse(spec) }
                         val d = doneCount.incrementAndGet()
-                        if (entries.isEmpty()) failCount.incrementAndGet() else okCount.incrementAndGet()
+                        if (sourceLoad.successful) okCount.incrementAndGet() else failCount.incrementAndGet()
                         _progress.value = _progress.value.copy(
                             done = d,
                             ok = okCount.get(),
                             failed = failCount.get(),
                         )
-                        entries
+                        sourceLoad.entries
                     }
                 }.map { it.await() }
             }
 
+            check(okCount.get() > 0) {
+                "Nenhuma fonte respondeu com canais. O catálogo em cache foi preservado."
+            }
             _progress.value = _progress.value.copy(phase = SyncPhase.BUILDING)
 
             // Merge + normalize (dedup global por URL).
@@ -140,7 +154,7 @@ class CatalogRepository(private val context: Context) {
 
             // Canais limpos (espelha ChannelStore.refresh).
             val channels = ArrayList<Channel>(normalized.size)
-            val schemes = listOf("http://", "https://", "rtmp://", "rtsp://")
+            val schemes = listOf("http://", "https://")
             for (e in normalized) {
                 val url = e.url.trim()
                 if (schemes.none { url.startsWith(it, ignoreCase = true) }) continue
@@ -160,6 +174,9 @@ class CatalogRepository(private val context: Context) {
                 )
             }
 
+            check(channels.isNotEmpty()) {
+                "Nenhum canal compatível foi carregado. O catálogo em cache foi preservado."
+            }
             android.util.Log.i("Streamworks", "merge=${merged.size} normalized=${normalized.size} channels=${channels.size}")
             DiagnosticsLogger.log(
                 "catalog",
@@ -190,7 +207,7 @@ class CatalogRepository(private val context: Context) {
                 brandsByCategory = result.brandsByCategory,
             )
 
-            cacheFile.writeText(json.encodeToString(snap))
+            writeCached(snap)
             _snapshot.value = snap
             DiagnosticsLogger.log(
                 "catalog",
@@ -210,13 +227,14 @@ class CatalogRepository(private val context: Context) {
                 failed = failCount.get(),
             )
             snap
-        }.onFailure {
-            _progress.value = _progress.value.copy(phase = SyncPhase.ERROR, error = it.message)
-            DiagnosticsLogger.logError("catalog", "sync_failed", it)
+            }.onFailure {
+                _progress.value = _progress.value.copy(phase = SyncPhase.ERROR, error = it.message)
+                DiagnosticsLogger.logError("catalog", "sync_failed", it)
+            }
         }
     }
 
-    private fun fetchAndParse(spec: SourceSpec): List<Entry> {
+    private fun fetchAndParse(spec: SourceSpec): SourceLoad {
         val (cleanUrl, auth) = extractAuth(spec.url)
         return runCatching {
             val builder = Request.Builder()
@@ -236,10 +254,12 @@ class CatalogRepository(private val context: Context) {
                             "host" to safeHost(cleanUrl),
                         ),
                     )
-                    return emptyList()
+                    return SourceLoad(emptyList(), successful = false)
                 }
-                val body = resp.body?.string().orEmpty()
-                if (body.isBlank()) {
+                val entries = resp.body?.charStream()?.buffered()?.use { reader ->
+                    M3uParser.parseM3u(reader, spec)
+                }.orEmpty()
+                if (entries.isEmpty()) {
                     DiagnosticsLogger.log(
                         "catalog",
                         "source_empty",
@@ -249,20 +269,19 @@ class CatalogRepository(private val context: Context) {
                             "host" to safeHost(cleanUrl),
                         ),
                     )
-                    return emptyList()
+                    return SourceLoad(emptyList(), successful = false)
                 }
-                M3uParser.parseM3u(body, spec).also { entries ->
-                    DiagnosticsLogger.log(
-                        "catalog",
-                        "source_loaded",
-                        mapOf(
-                            "source" to spec.name,
-                            "group" to spec.group,
-                            "host" to safeHost(cleanUrl),
-                            "entries" to entries.size.toString(),
-                        ),
-                    )
-                }
+                DiagnosticsLogger.log(
+                    "catalog",
+                    "source_loaded",
+                    mapOf(
+                        "source" to spec.name,
+                        "group" to spec.group,
+                        "host" to safeHost(cleanUrl),
+                        "entries" to entries.size.toString(),
+                    ),
+                )
+                SourceLoad(entries, successful = true)
             }
         }.getOrElse {
             DiagnosticsLogger.logError(
@@ -271,7 +290,18 @@ class CatalogRepository(private val context: Context) {
                 it,
                 mapOf("source" to spec.name, "group" to spec.group, "host" to safeHost(cleanUrl)),
             )
-            emptyList()
+            SourceLoad(emptyList(), successful = false)
+        }
+    }
+
+    private fun writeCached(snapshot: CatalogSnapshot) {
+        val stream = cacheFile.startWrite()
+        try {
+            stream.write(json.encodeToString(snapshot).toByteArray(Charsets.UTF_8))
+            cacheFile.finishWrite(stream)
+        } catch (error: Exception) {
+            cacheFile.failWrite(stream)
+            throw error
         }
     }
 

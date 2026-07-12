@@ -38,6 +38,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.media3.exoplayer.ExoPlayer
+import com.streamworks.android.player.PipState
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -106,12 +107,24 @@ fun PlayerGestureLayer(
     }
 }
 
-fun enterPip(activity: Activity?) {
-    if (activity == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-    val params = PictureInPictureParams.Builder()
+fun createPipParams(autoEnter: Boolean = false): PictureInPictureParams {
+    val builder = PictureInPictureParams.Builder()
         .setAspectRatio(Rational(16, 9))
-        .build()
-    activity.enterPictureInPictureMode(params)
+    PipState.sourceRect?.let { builder.setSourceRectHint(it) }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        builder.setAutoEnterEnabled(autoEnter)
+    }
+    return builder.build()
+}
+
+fun updatePipEligibility(activity: Activity?, eligible: Boolean) {
+    if (activity == null) return
+    activity.setPictureInPictureParams(createPipParams(autoEnter = eligible))
+}
+
+fun enterPip(activity: Activity?) {
+    if (activity == null) return
+    runCatching { activity.enterPictureInPictureMode(createPipParams()) }
 }
 
 @Composable

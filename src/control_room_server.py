@@ -26,6 +26,7 @@ from urllib.parse import parse_qs, quote, unquote, urljoin, urlparse
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
+ASSETS_DIR = ROOT / "assets"
 DASHBOARD_FILE = ROOT / "data" / "dashboard" / "index.html"
 LATEST_STATS_FILE = ROOT / "data" / "dashboard" / "latest.json"
 REPORTS_DIR = ROOT / "data" / "reports"
@@ -46,6 +47,10 @@ MPV_SOCKET = Path(os.environ.get("IPTV_MPV_SOCKET", "/tmp/streamworks-mpv.sock")
 # Renderer React buildado (electron-vite) servido como PWA em /app/ — mesma UI
 # do desktop, consumida por Safari/iPad na LAN.
 WEB_APP_DIR = ROOT / "app" / "out" / "renderer"
+FAVICON_FILES = (
+    ASSETS_DIR / "favicon.ico",
+    WEB_APP_DIR / "icons" / "favicon.ico",
+)
 TRANSCODE_TIMEOUT = int(os.environ.get("IPTV_TRANSCODE_TIMEOUT", "20"))
 PROXY_TIMEOUT = int(os.environ.get("IPTV_HLS_PROXY_TIMEOUT", "20"))
 PROXY_CHUNK_SIZE = int(os.environ.get("IPTV_HLS_PROXY_CHUNK_SIZE", "65536"))
@@ -2462,8 +2467,16 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                 return
 
             if parsed.path == "/favicon.ico":
-                self.send_response(HTTPStatus.NO_CONTENT)
-                self.end_headers()
+                favicon = next((path for path in FAVICON_FILES if path.is_file()), None)
+                if favicon is not None:
+                    _write_binary_response(
+                        self,
+                        favicon.read_bytes(),
+                        content_type="image/x-icon",
+                        cache_control="public, max-age=86400",
+                    )
+                else:
+                    self.send_error(HTTPStatus.NOT_FOUND, "favicon not found")
                 return
 
             if parsed.path == "/api/logo-proxy":

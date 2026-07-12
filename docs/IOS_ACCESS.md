@@ -47,6 +47,14 @@ No Safari do iPad: **Compartilhar → Adicionar à Tela de Início**.
 O `manifest.webmanifest` define nome, ícone e modo standalone; o app abre
 fullscreen sem UI do Safari.
 
+Em Chromium (Android, desktop e ChromeOS), instalação promovida pelo navegador
+exige um **contexto seguro**. `localhost` é seguro para desenvolvimento (inclusive
+via `adb reverse`); para distribuir pela LAN ou Internet, publique `/app/` atrás
+de HTTPS/reverse proxy. No HTTP da LAN o player continua funcional e o Safari
+pode usar “Adicionar à Tela de Início”, mas Chrome não oferece instalação PWA.
+Em contexto seguro, o service worker mantém o shell já visitado disponível
+offline; catálogo e streams continuam intencionalmente network-first.
+
 ### Flags do launcher
 
 | Comando | Efeito |

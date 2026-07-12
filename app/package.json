@@ -14,7 +14,8 @@
     "test:coverage": "vitest run --coverage",
     "test": "npm run typecheck && npm run test:unit",
     "preview": "electron-vite preview",
-    "start": "electron ."
+    "start": "electron .",
+    "package:linux": "npm run build && electron-builder --linux AppImage --publish never"
   },
   "dependencies": {
     "dashjs": "^4.7.4",
@@ -52,7 +53,7 @@
   },
   "build": {
     "appId": "com.streamworks.app",
-    "icon": "../assets/icon.png",
+    "icon": "../assets/streamworks.png",
     "productName": "Streamworks",
     "extraResources": [
       {

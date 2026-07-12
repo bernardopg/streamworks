@@ -1,6 +1,7 @@
 package com.streamworks.android.data
 
 import android.content.Context
+import androidx.core.content.edit
 import com.streamworks.android.catalog.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -35,7 +36,7 @@ class UserPrefs(context: Context) {
         }.getOrElse { emptyList() }
 
     private fun save(key: String, list: List<Channel>) {
-        prefs.edit().putString(key, json.encodeToString(list)).apply()
+        prefs.edit { putString(key, json.encodeToString(list)) }
     }
 
     private fun loadStrings(key: String): List<String> =
@@ -45,7 +46,7 @@ class UserPrefs(context: Context) {
         }.getOrElse { emptyList() }
 
     private fun saveStrings(key: String, list: List<String>) {
-        prefs.edit().putString(key, json.encodeToString(list)).apply()
+        prefs.edit { putString(key, json.encodeToString(list)) }
     }
 
     fun isFavorite(id: String): Boolean = _favorites.value.any { it.id == id }

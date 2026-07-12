@@ -72,7 +72,19 @@ class PlaybackController(context: Context) {
             setHandleAudioBecomingNoisy(true)
         }
 
-    private val castContext = runCatching { CastContext.getSharedInstance(appContext) }.getOrNull()
+    private val playServicesAvailable = runCatching {
+        com.google.android.gms.common.GoogleApiAvailability.getInstance()
+            .isGooglePlayServicesAvailable(appContext) ==
+            com.google.android.gms.common.ConnectionResult.SUCCESS
+    }.getOrDefault(false)
+
+    // LineageOS builds without GMS are supported. Avoid initializing Cast in
+    // that case: the framework logs noisy missing-Play-Store warnings otherwise.
+    private val castContext = if (playServicesAvailable) {
+        runCatching { CastContext.getSharedInstance(appContext) }.getOrNull()
+    } else {
+        null
+    }
     val castPlayer: CastPlayer? = castContext?.let { runCatching { CastPlayer(it) }.getOrNull() }
 
     private val activePlayerState = androidx.compose.runtime.mutableStateOf<Player>(localPlayer)
@@ -102,8 +114,12 @@ class PlaybackController(context: Context) {
         )
     }
 
-    fun setMedia(url: String, title: String, subtitle: String) {
-        if (url == currentUrl && activePlayer.mediaItemCount > 0) return
+    fun setMedia(url: String, title: String, subtitle: String, forceReload: Boolean = false) {
+        if (!forceReload && url == currentUrl && activePlayer.mediaItemCount > 0) return
+        if (forceReload) {
+            activePlayer.stop()
+            activePlayer.clearMediaItems()
+        }
         currentUrl = url
         val metadata = MediaMetadata.Builder()
             .setTitle(title)
@@ -160,6 +176,20 @@ class PlaybackController(context: Context) {
             }
             target.playWhenReady = play
         }
+    }
+
+    /** Stops hidden audio/video when the overlay is dismissed. */
+    fun stopAndClear() {
+        currentItem = null
+        currentUrl = null
+        castPlayer?.apply {
+            stop()
+            clearMediaItems()
+        }
+        localPlayer.stop()
+        localPlayer.clearMediaItems()
+        activePlayerState.value = localPlayer
+        castingState.value = false
     }
 
     fun release() {

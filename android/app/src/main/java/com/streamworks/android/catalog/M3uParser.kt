@@ -1,5 +1,7 @@
 package com.streamworks.android.catalog
 
+import java.io.BufferedReader
+
 /**
  * Porte do parser M3U de `iptv_pipeline.py`.
  *
@@ -15,9 +17,10 @@ object M3uParser {
     // URL_RE = r"^[a-zA-Z][a-zA-Z0-9+.-]*://"
     private val URL_RE = Regex("""^[a-zA-Z][a-zA-Z0-9+.\-]*://""")
 
-    // Schemes de mídia aceitos por normalize_playlist.
+    // O player embarcado só suporta fontes HTTP(S). Aceitar outros esquemas no
+    // catálogo faria o usuário selecionar canais que inevitavelmente falham.
     private val ALLOWED_SCHEMES = listOf(
-        "http://", "https://", "rtmp://", "rtmps://", "rtp://", "udp://",
+        "http://", "https://",
     )
 
     // BLOCK_PATTERNS (iptv_pipeline.py linhas 135-142).
@@ -49,11 +52,18 @@ object M3uParser {
      * Itera as linhas do conteúdo M3U, pareando #EXTINF com a URL seguinte.
      * `source`/`sourceGroup` vêm da SourceSpec de origem.
      */
-    fun parseM3u(content: String, source: SourceSpec): List<Entry> {
+    fun parseM3u(content: String, source: SourceSpec): List<Entry> =
+        parseM3uLines(content.lineSequence(), source)
+
+    /** Streaming variant used for network sources to avoid retaining full M3U bodies in RAM. */
+    fun parseM3u(reader: BufferedReader, source: SourceSpec): List<Entry> =
+        parseM3uLines(reader.lineSequence(), source)
+
+    private fun parseM3uLines(lines: Sequence<String>, source: SourceSpec): List<Entry> {
         val entries = ArrayList<Entry>()
         var pendingExtinf = ""
 
-        for (rawLine in content.lineSequence()) {
+        for (rawLine in lines) {
             val line = rawLine.removePrefix("\uFEFF").trimEnd('\r', '\n').trim()
             if (line.isEmpty() || line == "#EXTM3U") continue
 

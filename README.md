@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/streamworks.svg" width="132" alt="Streamworks logo">
+  <img src="assets/streamworks.png" width="132" alt="Streamworks logo">
 </p>
 
 <h1 align="center">Streamworks</h1>
@@ -222,18 +222,21 @@ launcher desktop e sidebar do app.
 
 Assets oficiais:
 
-- `assets/streamworks.svg`
-- `assets/streamworks.png`
-- `assets/icon.png` para o Electron
-- `assets/Streamworks Design System/assets/streamworks.svg`
+- `assets/streamworks.png` — master canônico em alta resolução, sem estrela
+- `assets/streamworks-tray.svg` — símbolo compacto para a bandeja do desktop
+- `assets/icons/hicolor/` — variantes Freedesktop para launchers Linux
+- `tools/generate_brand_assets.sh` — gera os derivados de PWA, Apple, favicon,
+  tray e hicolor a partir do master
 
 O launcher desktop é `streamworks.desktop` e usa `Icon=streamworks`.
 Para instalar no menu local:
 
 ```bash
-cp streamworks.desktop ~/.local/share/applications/
-mkdir -p ~/.local/share/icons/hicolor/512x512/apps
-cp assets/streamworks.png ~/.local/share/icons/hicolor/512x512/apps/streamworks.png
+./iptv-launcher --desktop-entry > ~/.local/share/applications/streamworks.desktop
+for size in 16 32 48 64 128 256 512; do
+  install -Dm644 "assets/icons/hicolor/${size}x${size}/apps/streamworks.png" \
+    "$HOME/.local/share/icons/hicolor/${size}x${size}/apps/streamworks.png"
+done
 gtk-update-icon-cache ~/.local/share/icons/hicolor 2>/dev/null || true
 ```
 

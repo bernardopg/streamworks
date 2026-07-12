@@ -1,6 +1,7 @@
 package com.streamworks.android.ui
 
-import android.app.Activity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -51,13 +52,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.compose.ui.draw.rotate
@@ -70,7 +68,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.streamworks.android.catalog.Category
 import com.streamworks.android.catalog.CatalogSnapshot
 import com.streamworks.android.catalog.Channel
-import com.streamworks.android.catalog.ChannelGroup
 import com.streamworks.android.catalog.ChannelVariant
 import com.streamworks.android.catalog.SyncPhase
 import com.streamworks.android.catalog.SyncProgress
@@ -86,11 +83,27 @@ fun StreamworksRoot(vm: CatalogViewModel, isInPip: Boolean = false) {
     val progress by vm.progress.collectAsStateWithLifecycle()
     val nowPlaying by vm.nowPlaying.collectAsStateWithLifecycle()
     val details by vm.details.collectAsStateWithLifecycle()
+    val favorites by vm.favorites.collectAsStateWithLifecycle()
     val playback = rememberPlaybackController()
+    val activity = LocalActivity.current
 
-    DisposableEffect(nowPlaying) {
+    BackHandler(enabled = !isInPip && nowPlaying != null) {
+        playback.stopAndClear()
+        vm.closePlayer()
+    }
+    BackHandler(enabled = !isInPip && nowPlaying == null && details != null) {
+        vm.closeDetails()
+    }
+
+    LaunchedEffect(nowPlaying != null) {
         PipState.eligible = nowPlaying != null
-        onDispose { PipState.eligible = false }
+        updatePipEligibility(activity, nowPlaying != null)
+    }
+    DisposableEffect(activity) {
+        onDispose {
+            PipState.eligible = false
+            updatePipEligibility(activity, false)
+        }
     }
 
     if (isInPip && nowPlaying != null) {
@@ -124,7 +137,7 @@ fun StreamworksRoot(vm: CatalogViewModel, isInPip: Boolean = false) {
         details?.let { g ->
             ChannelDetailSheet(
                 group = g,
-                isFavorite = vm.isFavorite(g.primary.id),
+                isFavorite = favorites.any { it.id == g.primary.id },
                 onPlay = { vm.playFromDetails(g) },
                 onPlayVariant = { url -> vm.closeDetails(); vm.playVariant(g, url) },
                 onToggleFavorite = { vm.toggleFavorite(g.primary.toChannel()) },
@@ -144,11 +157,13 @@ fun StreamworksRoot(vm: CatalogViewModel, isInPip: Boolean = false) {
                 controller = playback,
                 group = req.group,
                 currentUrl = req.variant.url,
+                reloadToken = req.reloadToken,
                 onPickVariant = { url -> vm.playVariant(req.group, url) },
+                onRetry = vm::retryPlayer,
                 onReportBadSource = vm::reportBadSource,
-                onClose = vm::closePlayer,
+                onClose = { playback.stopAndClear(); vm.closePlayer() },
                 relatedGroups = related,
-                isRelatedFavorite = { g -> vm.isFavorite(g.primary.id) },
+                isRelatedFavorite = { g -> favorites.any { it.id == g.primary.id } },
                 onToggleRelatedFavorite = { g -> vm.toggleFavorite(g.primary.toChannel()) },
                 onPlayRelated = { g -> vm.play(g) },
             )
@@ -163,6 +178,7 @@ fun StreamworksRoot(vm: CatalogViewModel, isInPip: Boolean = false) {
 private fun CatalogScreen(vm: CatalogViewModel, snap: CatalogSnapshot) {
     val selectedCategory by vm.selectedCategory.collectAsStateWithLifecycle()
     val selectedSection by vm.selectedSection.collectAsStateWithLifecycle()
+    val homeFocus by vm.homeFocus.collectAsStateWithLifecycle()
     val query by vm.query.collectAsStateWithLifecycle()
     val qualityFilter by vm.qualityFilter.collectAsStateWithLifecycle()
     val searchHistory by vm.searchHistory.collectAsStateWithLifecycle()
@@ -174,8 +190,8 @@ private fun CatalogScreen(vm: CatalogViewModel, snap: CatalogSnapshot) {
     val syncing = progress.phase == SyncPhase.FETCHING || progress.phase == SyncPhase.BUILDING
     val columns = LocalDeviceProfile.current.posterColumns
     val profile = LocalDeviceProfile.current
-
     Box(Modifier.fillMaxSize()) {
+        BackHandler(enabled = homeFocus != null) { vm.selectCategory(null) }
         PullToRefreshBox(
             isRefreshing = syncing,
             onRefresh = vm::sync,
@@ -199,7 +215,7 @@ private fun CatalogScreen(vm: CatalogViewModel, snap: CatalogSnapshot) {
             }
 
             if (!searchOpen) {
-                homeContent(vm, snap, selectedCategory, selectedSection, favorites, history, syncing, columns, profile)
+                homeContent(vm, snap, selectedCategory, selectedSection, homeFocus, favorites, history, syncing, columns, profile)
             } else {
                 searchContent(vm, snap, query, qualityFilter, searchHistory)
             }
@@ -219,5 +235,6 @@ private fun CatalogScreen(vm: CatalogViewModel, snap: CatalogSnapshot) {
                 onClose = vm::closeSearch,
             )
         }
+        BackHandler(enabled = searchOpen, onBack = vm::closeSearch)
     }
 }

@@ -1,6 +1,5 @@
 package com.streamworks.android.ui
 
-import android.view.ContextThemeWrapper
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -38,9 +37,8 @@ fun CastRouteButton(modifier: Modifier = Modifier) {
         AndroidView(
             modifier = Modifier.size(24.dp),
             factory = { ctx ->
-                val themed = ContextThemeWrapper(ctx, androidx.mediarouter.R.style.Theme_MediaRouter)
-                MediaRouteButton(themed).apply {
-                    runCatching { CastButtonFactory.setUpMediaRouteButton(themed, this) }
+                MediaRouteButton(ctx).apply {
+                    runCatching { CastButtonFactory.setUpMediaRouteButton(ctx, this) }
                 }
             },
         )

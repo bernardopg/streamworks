@@ -113,6 +113,9 @@ object Categorizer {
         val byCategoryRaw = LinkedHashMap<String, MutableList<Channel>>()
         val seenIds = HashMap<String, HashSet<String>>()
         val seenRawIds = HashMap<String, HashSet<String>>()
+        // Entradas que pertencem a algum perfil não devem reaparecer no
+        // catch-all apenas porque aquele perfil atingiu seu próprio limite.
+        val matchedByProfiles = HashSet<String>()
         // título → índice na lista byCategory[cat] (substitui indexOfFirst O(n)).
         val titleIndex = HashMap<String, HashMap<String, Int>>()
 
@@ -141,10 +144,12 @@ object Categorizer {
             val ids = seenIds[cat]!!
             val rawIds = seenRawIds[cat]!!
             val tIndex = titleIndex[cat]!!
+            var acceptedByProfile = 0
 
             for (c in cached) {
-                if (compiled.maxEntries > 0 && list.size >= compiled.maxEntries) break
                 if (!matches(c, compiled)) continue
+                matchedByProfiles.add(c.ch.id)
+                if (compiled.maxEntries > 0 && acceptedByProfile >= compiled.maxEntries) continue
                 if (c.ch.id !in rawIds) {
                     rawList.add(c.ch)
                     rawIds.add(c.ch.id)
@@ -158,18 +163,18 @@ object Categorizer {
                         list[existingIdx] = c.ch
                         ids.add(c.ch.id)
                     }
+                    acceptedByProfile++
                     continue
                 }
                 list.add(c.ch)
                 ids.add(c.ch.id)
                 tIndex[c.titleKey] = list.size - 1
+                acceptedByProfile++
             }
         }
 
         // Catch-all "todos".
-        val categorizedIds = HashSet<String>()
-        for (chs in byCategory.values) for (ch in chs) categorizedIds.add(ch.id)
-        val uncategorized = cached.filter { it.ch.id !in categorizedIds }
+        val uncategorized = cached.filter { it.ch.id !in matchedByProfiles }
         if (uncategorized.isNotEmpty()) {
             ensureCat("todos")
             val list = byCategory["todos"]!!

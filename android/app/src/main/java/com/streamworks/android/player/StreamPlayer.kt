@@ -2,6 +2,7 @@ package com.streamworks.android.player
 
 import android.view.ViewGroup
 import android.os.SystemClock
+import android.graphics.Rect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -16,6 +17,7 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import com.streamworks.android.data.DiagnosticsLogger
+import com.streamworks.android.player.PipState
 
 private const val UA =
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
@@ -42,12 +44,13 @@ fun StreamPlayer(
     onState: (PlayerState) -> Unit,
     onError: (String) -> Unit,
     modifier: Modifier = Modifier,
+    reloadToken: Long = 0,
     showController: Boolean = true,
     onPlayerReady: (ExoPlayer) -> Unit = {},
     onIsPlayingChanged: (Boolean) -> Unit = {},
 ) {
     val activePlayer = controller.activePlayer
-    val mediaStartedAtMs = remember(url) { SystemClock.elapsedRealtime() }
+    val mediaStartedAtMs = remember(url, reloadToken) { SystemClock.elapsedRealtime() }
     val currentUrl = rememberUpdatedState(url)
     val currentOnState = rememberUpdatedState(onState)
     val currentOnError = rememberUpdatedState(onError)
@@ -58,14 +61,14 @@ fun StreamPlayer(
         onPlayerReady(controller.localPlayer)
     }
 
-    LaunchedEffect(url, title, subtitle) {
+    LaunchedEffect(url, title, subtitle, reloadToken) {
         onState(PlayerState.BUFFERING)
         DiagnosticsLogger.log(
             "player",
             "media_loading",
             mapOf("title" to title, "subtitle" to subtitle, "url_hash" to url.hashCode().toString()),
         )
-        controller.setMedia(url, title, subtitle)
+        controller.setMedia(url, title, subtitle, forceReload = reloadToken > 0)
     }
 
     DisposableEffect(activePlayer) {
@@ -127,6 +130,8 @@ fun StreamPlayer(
         update = {
             it.useController = showController
             if (it.player !== activePlayer) it.player = activePlayer
+            val sourceRect = Rect()
+            if (it.getGlobalVisibleRect(sourceRect)) PipState.sourceRect = sourceRect
         },
     )
 }

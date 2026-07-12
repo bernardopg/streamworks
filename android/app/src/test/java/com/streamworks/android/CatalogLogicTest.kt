@@ -127,4 +127,41 @@ class CatalogLogicTest {
         assertTrue("destaque" in slugs)
         assertTrue(result.groupsByCategory["esportes"]!!.any { it.display_name.contains("ESPN") })
     }
+
+    @Test
+    fun profileLimitDoesNotBlockAnotherProfileInSameCategory() {
+        val channels = listOf(
+            Channel(id = "all", title = "Canal Base", url = "http://h/base.m3u8", source = "base"),
+            Channel(id = "community-1", title = "Canal Comunidade 1", url = "http://h/c1.m3u8", source = "community"),
+            Channel(id = "community-2", title = "Canal Comunidade 2", url = "http://h/c2.m3u8", source = "community"),
+        )
+        val profiles = listOf(
+            Profile(slug = "brasil-todos", sources = listOf("base")),
+            Profile(slug = "brasil-comunidade", sources = listOf("community"), max_entries = 1),
+        )
+
+        val result = Categorizer.build(channels, profiles)
+        val titles = result.groupsByCategory["todos"].orEmpty().map { it.display_name }
+
+        assertTrue("Canal Base" in titles)
+        assertEquals(1, titles.count { it.startsWith("Canal Comunidade") })
+    }
+
+    @Test
+    fun normalizeRejectsProtocolsUnsupportedByTheEmbeddedPlayer() {
+        val entries = M3uParser.parseM3u(
+            """
+            #EXTM3U
+            #EXTINF:-1,HTTP
+            https://host/channel.m3u8
+            #EXTINF:-1,RTMP
+            rtmp://host/channel
+            """.trimIndent(),
+            src,
+        )
+
+        val out = M3uParser.normalize(entries, emptyList())
+
+        assertEquals(listOf("https://host/channel.m3u8"), out.map { it.url })
+    }
 }

@@ -87,6 +87,7 @@ fun LazyListScope.homeContent(
     snap: CatalogSnapshot,
     selectedCategory: String?,
     selectedSection: String?,
+    homeFocus: HomeFocus?,
     favorites: List<Channel>,
     history: List<Channel>,
     syncing: Boolean,
@@ -102,7 +103,7 @@ fun LazyListScope.homeContent(
             horizontalArrangement = Arrangement.spacedBy(9.dp),
         ) {
             item(key = "chip-all") {
-                CategoryChip("Todos", snap.categories.sumOf { it.count }, selectedCategory == null) {
+                CategoryChip("Todos", snap.categories.sumOf { it.count }, selectedCategory == null && homeFocus == null) {
                     vm.selectCategory(null)
                 }
             }
@@ -112,6 +113,46 @@ fun LazyListScope.homeContent(
                 }
             }
         }
+    }
+
+    if (homeFocus != null) {
+        val title: String
+        val groups: List<ChannelGroup>
+        val accent: Color
+        val emptyMessage: String
+        when (homeFocus) {
+            HomeFocus.FAVORITES -> {
+                title = "Favoritos"
+                groups = favorites.map { it.asGroup() }
+                accent = SW.Rose
+                emptyMessage = "Nenhum favorito salvo."
+            }
+            HomeFocus.RECENTS -> {
+                title = "Continue assistindo"
+                groups = history.map { it.asGroup() }
+                accent = SW.Emerald
+                emptyMessage = "Nenhum canal reproduzido ainda."
+            }
+        }
+        item(key = "focus-$homeFocus") {
+            if (groups.isEmpty()) {
+                EmptyState(
+                    icon = androidx.compose.material.icons.Icons.Filled.FavoriteBorder,
+                    title = title,
+                    subtitle = emptyMessage,
+                )
+            } else {
+                CategoryRail(
+                    title = title,
+                    groups = groups,
+                    isFavorite = { vm.isFavorite(it) },
+                    onClick = vm::openDetails,
+                    onToggleFavorite = { vm.toggleFavorite(it.primary.toChannel()) },
+                    accent = accent,
+                )
+            }
+        }
+        return
     }
 
     // 2. Favoritos / Recentes (só sem filtro de categoria) - ANTES do hero
@@ -191,11 +232,13 @@ fun LazyListScope.homeContent(
         }
 
         val sections = if (selectedSection != null) allSections.filter { it.first == selectedSection } else allSections
-        items(sections, key = { "cat-${cat.slug}-${it.first}" }) { section ->
+        for (section in sections) {
             val title = section.first.ifBlank { cat.title }
             val sectionGroups = section.second
+            val sectionKey = "cat-${cat.slug}-${section.first}"
             if (columns > 1 && selectedCategory != null) {
-                PosterGrid(
+                posterGrid(
+                    keyPrefix = sectionKey,
                     title = title,
                     groups = sectionGroups,
                     columns = columns,
@@ -204,13 +247,15 @@ fun LazyListScope.homeContent(
                     onToggleFavorite = { vm.toggleFavorite(it.primary.toChannel()) },
                 )
             } else {
-                CategoryRail(
-                    title = title,
-                    groups = sectionGroups,
-                    isFavorite = { vm.isFavorite(it) },
-                    onClick = vm::openDetails,
-                    onToggleFavorite = { vm.toggleFavorite(it.primary.toChannel()) },
-                )
+                item(key = sectionKey) {
+                    CategoryRail(
+                        title = title,
+                        groups = sectionGroups,
+                        isFavorite = { vm.isFavorite(it) },
+                        onClick = vm::openDetails,
+                        onToggleFavorite = { vm.toggleFavorite(it.primary.toChannel()) },
+                    )
+                }
             }
         }
     }
@@ -318,7 +363,7 @@ fun LazyListScope.searchContent(
             }
         }
     }
-    val results = vm.searchGroups(snap, query)
+    val results = vm.searchGroups(snap, query, qualityFilter)
     if (results.isEmpty()) {
         item(key = "search-empty") {
             EmptyState(

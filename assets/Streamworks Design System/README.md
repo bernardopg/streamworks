@@ -27,7 +27,7 @@ This design system was reverse-engineered from a working codebase. The sources:
   - `iptv/src/webui/styles.css` — primary token source for the operations surface
   - `iptv/src/webui/index.html` — Streamworks shell layout
   - `iptv/src/iptv_gui.py` — Tk desktop launcher (matches webui palette)
-  - `iptv/assets/streamworks.svg` — official mark
+  - `iptv/assets/streamworks.png` — official neon mark
   - `iptv/CLAUDE.md`, `iptv/README.md` — copy + tone reference (Brazilian Portuguese)
 
 No Figma was supplied. No external brand guidelines. The codebase is the
@@ -39,7 +39,7 @@ source of truth.
 README.md                     ← you are here
 SKILL.md                      ← Agent SKill manifest (cross-compatible w/ Claude Code)
 colors_and_type.css           ← canonical CSS variables for both surfaces
-assets/                       ← logos, icon SVGs (copy from here, do not redraw)
+../streamworks.png            ← canonical neon mark (shared by every surface)
 preview/                      ← per-token / per-component preview cards
 ui_kits/
   iptv-app/                   ← React (JSX) recreations of the Electron app
@@ -239,9 +239,9 @@ to fade content into the canvas at card edges and hero bottoms.
 ### Imagery vibe
 
 There **is no photography** in this brand. Channel logos are functional
-assets, not stylized. The only "image" is the SVG Streamworks mark
-(`assets/streamworks.svg`) — geometric, violet-on-dark. If a
-mock needs an image, prefer the SVG mark, channel-logo style placeholders,
+assets, not stylized. The only brand image is the neon Streamworks mark
+(`../streamworks.png`) — geometric, violet-on-dark. If a
+mock needs an image, prefer the canonical mark, channel-logo style placeholders,
 or pure CSS gradients. Treat photographs as out-of-brand.
 
 ### Corner radii
@@ -291,9 +291,9 @@ mix of:
 2. **Single emoji** — only inside the Electron sidebar's category list
    (`⚽` esportes, `🎬` filmes, `🎠` infantil, `🎵` música, `✝` religiosos,
    `🌎` latam, `🇧🇷` portugues, `🌐` internacional, `📡` notícias).
-3. **Inline SVG, hand-rolled** — only the brand mark
-   (`assets/streamworks.svg`) and a CSS-shape-built triangle
-   (`brand .mark::before` in webui) form the play-glyph in the corner.
+3. **Brand mark** — the canonical PNG (`../streamworks.png`) and a
+   CSS-shape-built triangle (`brand .mark::before` in webui) form the
+   play-glyph in the corner.
 4. **Channel logos** — external bitmap/SVG fetched from M3U `tvg-logo`
    attributes, proxied through `/api/logo-proxy`. Initials fallback in a
    gradient (one of 8 hashed gradients).
@@ -307,7 +307,7 @@ mix of:
 - **No new icon library** unless asked. If you must, **Lucide** (stroke
   1.5–2px, rounded join) is the closest match to the broadcast-mark
   geometry. Tabler is acceptable. Heroicons reads slightly too "consumer".
-- **Logos**: copy `assets/streamworks.svg` for the brand mark.
+- **Logos**: use `../streamworks.png` for the brand mark.
   Channel logos are out-of-system — render them as dark-bg + `object-contain`
   - lazy-load + initials fallback.
 

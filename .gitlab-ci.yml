@@ -177,6 +177,31 @@ android:
       - .android-sdk/
       - .gradle/
 
+android-release:
+  extends: android
+  stage: build
+  rules:
+    - if: $CI_COMMIT_TAG
+  script:
+    - cd android
+    - chmod +x gradlew
+    - test -n "$ANDROID_RELEASE_KEYSTORE_BASE64"
+    - test -n "$STREAMWORKS_STORE_PASSWORD"
+    - test -n "$STREAMWORKS_KEY_ALIAS"
+    - test -n "$STREAMWORKS_KEY_PASSWORD"
+    - printf '%s' "$ANDROID_RELEASE_KEYSTORE_BASE64" | base64 -d > streamworks-release.jks
+    - >-
+      ./gradlew assembleRelease bundleRelease --no-daemon
+      -PSTREAMWORKS_STORE_PASSWORD="$STREAMWORKS_STORE_PASSWORD"
+      -PSTREAMWORKS_KEY_ALIAS="$STREAMWORKS_KEY_ALIAS"
+      -PSTREAMWORKS_KEY_PASSWORD="$STREAMWORKS_KEY_PASSWORD"
+  artifacts:
+    when: always
+    paths:
+      - android/app/build/outputs/apk/release/
+      - android/app/build/outputs/bundle/release/
+    expire_in: 30 days
+
 # =============================================================================
 # BUILD (electron-vite; AppImage apenas em tags)
 # =============================================================================
@@ -204,6 +229,7 @@ release:
   image: registry.gitlab.com/gitlab-org/release-cli:latest
   needs:
     - build-electron
+    - android-release
   rules:
     - if: $CI_COMMIT_TAG
   script:
@@ -216,3 +242,5 @@ release:
       links:
         - name: "AppImage (artefatos do build)"
           url: "$CI_PROJECT_URL/-/jobs/artifacts/$CI_COMMIT_TAG/browse/app/dist?job=build-electron"
+        - name: "Android APK/AAB (artefatos do build)"
+          url: "$CI_PROJECT_URL/-/jobs/artifacts/$CI_COMMIT_TAG/browse/android/app/build/outputs?job=android-release"

@@ -55,7 +55,7 @@ related to:
 ## Caveats
 
 - **No photography in this brand.** Channel logos are functional artifacts
-  only; the brand mark (`assets/streamworks.svg`) is the sole shipped
+  only; the brand mark (`../streamworks.png`) is the sole shipped
   illustration. If a layout calls for an image, prefer a CSS gradient,
   initial-letter monogram, or the brand mark.
 - The Electron app side ships only `Inter`. Chivo and JetBrains Mono are

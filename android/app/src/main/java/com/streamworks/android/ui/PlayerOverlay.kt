@@ -88,7 +88,9 @@ fun PlayerOverlay(
     controller: PlaybackController,
     group: ChannelGroup,
     currentUrl: String,
+    reloadToken: Long,
     onPickVariant: (String) -> Unit,
+    onRetry: () -> Unit,
     onReportBadSource: (String) -> Unit,
     onClose: () -> Unit,
     relatedGroups: List<ChannelGroup> = emptyList(),
@@ -170,6 +172,7 @@ fun PlayerOverlay(
                     url = currentUrl,
                     title = group.display_name,
                     subtitle = group.group.ifBlank { group.brand },
+                    reloadToken = reloadToken,
                     onState = { playerState = it; if (it != PlayerState.ERROR) error = null },
                     onError = { error = it },
                     onPlayerReady = { exo = it },
@@ -223,7 +226,7 @@ fun PlayerOverlay(
                                 Modifier
                                     .clip(RoundedCornerShape(12.dp))
                                     .glassSurface(12)
-                                    .clickable { haptic(); error = null; onPickVariant(currentUrl) }
+                                    .clickable { haptic(); error = null; onRetry() }
                                     .padding(horizontal = 18.dp, vertical = 11.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(7.dp),

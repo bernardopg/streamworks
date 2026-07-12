@@ -8,7 +8,7 @@ backend ligado. A lógica de catálogo é um porte fiel do pipeline Python
 ## Tecnologias
 
 - Kotlin + Jetpack Compose (Material 3, tema violeta/esmeralda).
-- Media3/ExoPlayer (HLS, MPEG-TS, DASH incl. Widevine, progressivo).
+- Media3/ExoPlayer (HLS, MPEG-TS, DASH sem DRM e progressivo).
 - OkHttp (download das fontes), kotlinx.serialization (cache em disco),
   Coil 3 (logos).
 
@@ -21,8 +21,10 @@ backend ligado. A lógica de catálogo é um porte fiel do pipeline Python
    normaliza (schemes de mídia, BLOCK_PATTERNS, dedup por URL), limpa títulos,
    detecta qualidade, agrupa por nome-base (variantes por fonte/qualidade) e
    classifica nas 12 categorias.
-3. O catálogo final é cacheado em `filesDir/catalog.json` para abertura offline.
-   O botão de atualizar (ícone ↻) refaz o sync.
+3. O catálogo final é gravado atomicamente em `filesDir/catalog.json` para
+   abertura offline. Com cache disponível, o app o mostra imediatamente e
+   atualiza em segundo plano; uma sincronização sem nenhuma fonte válida não
+   substitui o último catálogo utilizável.
 
 ### Porte da lógica (paridade com o desktop)
 
@@ -52,10 +54,10 @@ Instalar num aparelho conectado:
 
 ### Assinatura de release
 
-`assembleRelease` assina o APK com `android/streamworks-release.jks`
+`assembleRelease` e `bundleRelease` assinam com `android/streamworks-release.jks`
 (não versionado — veja `android/.gitignore`). A senha do keystore é lida de
-propriedades Gradle, **sem fallback padrão** — o build falha se não
-estiverem definidas:
+propriedades Gradle, **sem fallback padrão** — qualquer artefato release falha
+antes de ser gerado se o keystore ou as credenciais não estiverem definidos:
 
 ```properties
 # ~/.gradle/gradle.properties (fora do repo, nunca versionado)
@@ -69,17 +71,15 @@ senha do keystore — use o mesmo valor nas duas variáveis.
 
 ```bash
 ./gradlew assembleRelease   # gera app/build/outputs/apk/release/app-release.apk
+./gradlew bundleRelease     # gera app/build/outputs/bundle/release/app-release.aab
 ```
 
-### Logos via backend (opcional)
+### Rede e privacidade
 
-Por padrão o app carrega os logos direto das URLs `tvg-logo`. Se quiser roteá-los
-por um backend Streamworks (cache + CORS via `/api/logo-proxy`), passe o
-endereço no build:
-
-```bash
-./gradlew assembleDebug -PstreamworksApiBase=http://192.168.1.50:8472
-```
+O app aceita fontes HTTP e HTTPS porque muitas listas M3U ainda usam HTTP. A
+permissão de cleartext é limitada ao cliente de catálogo/playback; não há
+WebView. O backup automático Android é desativado para não exportar URLs de
+fontes, histórico e favoritos potencialmente privados.
 
 ## Estrutura
 
@@ -92,7 +92,7 @@ android/app/src/main/
     catalog/              Models, M3uParser, ChannelGrouping, Categorizer,
                           SourcesLoader, CatalogRepository
     data/UserPrefs.kt     favoritos + histórico (SharedPreferences/JSON)
-    player/StreamPlayer.kt ExoPlayer com detecção de tipo + DRM
+    player/StreamPlayer.kt ExoPlayer com detecção de tipo
     ui/                   Theme, Components, Screens, CatalogViewModel
 ```
 

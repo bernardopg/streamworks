@@ -12,15 +12,23 @@ import com.streamworks.android.ui.StreamworksTheme
 import com.streamworks.android.ui.resolveDeviceProfile
 
 @Composable
-fun StreamworksApp(startup: String? = null, isInPip: Boolean = false) {
+fun StreamworksApp(
+    startup: String? = null,
+    startupToken: Long = 0,
+    isInPip: Boolean = false,
+) {
     StreamworksTheme {
         BoxWithConstraints {
             val context = LocalContext.current
             val profile = resolveDeviceProfile(context, maxWidth.value.toInt())
             CompositionLocalProvider(LocalDeviceProfile provides profile) {
                 val vm: CatalogViewModel = viewModel()
-                androidx.compose.runtime.LaunchedEffect(startup) {
-                    if (startup?.startsWith("cat:") == true) vm.selectCategory(startup.removePrefix("cat:"))
+                androidx.compose.runtime.LaunchedEffect(startup, startupToken) {
+                    when {
+                        startup?.startsWith("cat:") == true -> vm.selectCategory(startup.removePrefix("cat:"))
+                        startup == "favorites" -> vm.showFavorites()
+                        startup == "recents" -> vm.showRecents()
+                    }
                 }
                 StreamworksRoot(vm, isInPip)
             }

@@ -38,6 +38,9 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     private val _selectedSection = MutableStateFlow<String?>(null)
     val selectedSection: StateFlow<String?> = _selectedSection.asStateFlow()
 
+    private val _homeFocus = MutableStateFlow<HomeFocus?>(null)
+    val homeFocus: StateFlow<HomeFocus?> = _homeFocus.asStateFlow()
+
     private val _query = MutableStateFlow("")
     val query: StateFlow<String> = _query.asStateFlow()
 
@@ -74,9 +77,9 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         viewModelScope.launch {
-            val hadCache = repo.loadCached()
-            // Sincroniza sempre na primeira abertura; se já tinha cache, atualiza em segundo plano.
-            if (!hadCache) repo.sync()
+            repo.loadCached()
+            // Mesmo com cache, atualiza em segundo plano para não perpetuar listas obsoletas.
+            repo.sync()
         }
     }
 
@@ -88,9 +91,20 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     fun selectCategory(slug: String?) {
         _selectedCategory.value = slug
         _selectedSection.value = null
+        _homeFocus.value = null
     }
 
     fun selectSection(title: String?) { _selectedSection.value = title }
+    fun showFavorites() {
+        _selectedCategory.value = null
+        _selectedSection.value = null
+        _homeFocus.value = HomeFocus.FAVORITES
+    }
+    fun showRecents() {
+        _selectedCategory.value = null
+        _selectedSection.value = null
+        _homeFocus.value = HomeFocus.RECENTS
+    }
     fun setQuery(q: String) { _query.value = q }
     fun submitSearch() {
         prefs.pushSearch(_query.value)
@@ -140,6 +154,12 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
         )
     }
 
+    fun retryPlayer() {
+        val current = _nowPlaying.value ?: return
+        _nowPlaying.value = current.copy(reloadToken = current.reloadToken + 1)
+        DiagnosticsLogger.log("player", "retry_requested", mapOf("url_hash" to current.variant.url.hashCode().toString()))
+    }
+
     fun closePlayer() {
         _nowPlaying.value = null
         DiagnosticsLogger.log("player", "closed")
@@ -159,20 +179,22 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     }
     fun isFavorite(id: String) = prefs.isFavorite(id)
 
-    fun searchGroups(snap: CatalogSnapshot, q: String): List<ChannelGroup> {
+    fun searchGroups(snap: CatalogSnapshot, q: String, quality: String?): List<ChannelGroup> {
         val needle = normalizeText(q)
-        val quality = _qualityFilter.value
         val seen = HashSet<String>()
-        val out = ArrayList<ChannelGroup>()
+        val scored = ArrayList<Pair<ChannelGroup, Int>>()
         for (groups in snap.groupsByCategory.values) {
             for (g in groups) {
                 if (g.key in seen) continue
                 if (quality != null && quality !in g.qualities) continue
-                if (fuzzyScore(g, needle) > 0) { seen.add(g.key); out.add(g) }
+                val score = fuzzyScore(g, needle)
+                if (score > 0) {
+                    seen.add(g.key)
+                    scored.add(g to score)
+                }
             }
         }
-        out.sortByDescending { fuzzyScore(it, needle) }
-        return out
+        return scored.sortedByDescending { it.second }.map { it.first }
     }
 
     private fun fuzzyScore(g: ChannelGroup, needle: String): Int {
@@ -284,4 +306,7 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
 data class PlayerRequest(
     val group: ChannelGroup,
     val variant: com.streamworks.android.catalog.ChannelVariant,
+    val reloadToken: Long = 0,
 )
+
+enum class HomeFocus { FAVORITES, RECENTS }

@@ -1,34 +1,36 @@
 package com.streamworks.android
 
-import android.app.PictureInPictureParams
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
-import android.util.Rational
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.streamworks.android.data.CrashLogger
 import com.streamworks.android.data.DiagnosticsLogger
+import com.streamworks.android.player.PipState
+import com.streamworks.android.ui.createPipParams
 
 class MainActivity : ComponentActivity() {
 
     private val pipState = androidx.compose.runtime.mutableStateOf(false)
+    private val startup = androidx.compose.runtime.mutableStateOf<String?>(null)
+    private val startupToken = androidx.compose.runtime.mutableLongStateOf(0L)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         CrashLogger.install(applicationContext)
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val startup = parseStartup(intent)
+        startup.value = parseStartup(intent)
         DiagnosticsLogger.log(
             "app",
             "main_activity_created",
-            mapOf("startup" to (startup ?: "")),
+            mapOf("startup" to (startup.value ?: "")),
         )
         setContent {
-            StreamworksApp(startup, pipState.value)
+            StreamworksApp(startup.value, startupToken.longValue, pipState.value)
         }
     }
 
@@ -47,19 +49,25 @@ class MainActivity : ComponentActivity() {
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-            com.streamworks.android.player.PipState.eligible &&
+        if (PipState.eligible &&
             !isInPictureInPictureMode
         ) {
+            // Android 12+ entra automaticamente porque os parâmetros são
+            // atualizados pelo root enquanto há mídia ativa.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) return
             runCatching {
-                enterPictureInPictureMode(
-                    PictureInPictureParams.Builder()
-                        .setAspectRatio(Rational(16, 9))
-                        .build(),
-                )
+                enterPictureInPictureMode(createPipParams())
                 DiagnosticsLogger.log("player", "pip_requested")
             }
         }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        startup.value = parseStartup(intent)
+        startupToken.longValue += 1
+        DiagnosticsLogger.log("app", "main_activity_new_intent", mapOf("startup" to (startup.value ?: "")))
     }
 
     private fun parseStartup(intent: android.content.Intent?): String? = when (intent?.action) {

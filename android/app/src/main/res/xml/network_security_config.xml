@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<network-security-config>
+<network-security-config xmlns:tools="http://schemas.android.com/tools"
+    tools:ignore="InsecureBaseConfiguration">
+    <!-- Catálogos M3U são definidos pelo operador e ainda incluem fontes HTTP.
+         Playback e logos só aceitam HTTP(S); não é uma permissão para WebView. -->
     <base-config cleartextTrafficPermitted="true" />
 </network-security-config>

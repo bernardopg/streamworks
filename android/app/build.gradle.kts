@@ -4,21 +4,23 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
+val releaseKeystore = rootProject.file("streamworks-release.jks")
+val releaseStorePassword = providers.gradleProperty("STREAMWORKS_STORE_PASSWORD").orNull
+val releaseKeyAlias = providers.gradleProperty("STREAMWORKS_KEY_ALIAS").orNull
+val releaseKeyPassword = providers.gradleProperty("STREAMWORKS_KEY_PASSWORD").orNull
+
 android {
     namespace = "com.streamworks.android"
     compileSdk = 36
 
-    val releaseKeystore = rootProject.file("streamworks-release.jks")
-
     signingConfigs {
         create("releaseLocal") {
             storeFile = releaseKeystore
-            // orNull: nao falha a configuracao do Gradle para tasks de debug/CI
-            // (que nunca usam este signingConfig). Build de release real exige
-            // valores reais — ver check() em buildTypes.release abaixo.
-            storePassword = providers.gradleProperty("STREAMWORKS_STORE_PASSWORD").orNull
-            keyAlias = providers.gradleProperty("STREAMWORKS_KEY_ALIAS").orNull
-            keyPassword = providers.gradleProperty("STREAMWORKS_KEY_PASSWORD").orNull
+            // Credenciais locais/CI são validadas somente nas tasks que geram
+            // artefatos release; builds debug continuam independentes delas.
+            storePassword = releaseStorePassword
+            keyAlias = releaseKeyAlias
+            keyPassword = releaseKeyPassword
         }
     }
 
@@ -29,14 +31,6 @@ android {
         versionCode = 2
         versionName = "1.0.0"
 
-        // Standalone: o app baixa e parseia o catálogo M3U no próprio
-        // dispositivo. Este endpoint é opcional — usado só se o usuário quiser
-        // espelhar logos via /api/logo-proxy de um backend Streamworks rodando.
-        val apiBase = providers
-            .gradleProperty("streamworksApiBase")
-            .orElse("")
-            .get()
-        buildConfigField("String", "STREAMWORKS_API_BASE", "\"$apiBase\"")
     }
 
     buildFeatures {
@@ -54,10 +48,6 @@ android {
             )
             if (releaseKeystore.exists()) {
                 val cfg = signingConfigs.getByName("releaseLocal")
-                check(cfg.storePassword != null && cfg.keyAlias != null && cfg.keyPassword != null) {
-                    "streamworks-release.jks presente mas STREAMWORKS_STORE_PASSWORD/KEY_ALIAS/KEY_PASSWORD " +
-                        "nao definidos (ex: ~/.gradle/gradle.properties)."
-                }
                 signingConfig = cfg
             }
         }
@@ -81,6 +71,21 @@ android {
     }
 }
 
+tasks.configureEach {
+    if (name in setOf("assembleRelease", "bundleRelease", "packageRelease", "signReleaseBundle")) {
+        doFirst {
+            check(releaseKeystore.isFile) {
+                "Build release exige android/streamworks-release.jks. " +
+                    "Provisione o keystore localmente ou pela variável protegida do CI."
+            }
+            check(releaseStorePassword != null && releaseKeyAlias != null && releaseKeyPassword != null) {
+                "Build release exige STREAMWORKS_STORE_PASSWORD, STREAMWORKS_KEY_ALIAS e " +
+                    "STREAMWORKS_KEY_PASSWORD (por exemplo, em ~/.gradle/gradle.properties)."
+            }
+        }
+    }
+}
+
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2026.05.01"))
     implementation("androidx.core:core-splashscreen:1.0.1")
@@ -93,7 +98,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.10.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.10.0")
 
-    // Player — HLS, MPEG-TS, DASH (incl. Widevine DRM) e progressivo.
+    // Player — HLS, MPEG-TS, DASH sem DRM e progressivo.
     implementation("androidx.media3:media3-exoplayer:1.10.1")
     implementation("androidx.media3:media3-exoplayer-hls:1.10.1")
     implementation("androidx.media3:media3-exoplayer-dash:1.10.1")

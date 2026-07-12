@@ -72,19 +72,19 @@ protocol.registerSchemesAsPrivileged([
   },
 ]);
 
-// Wayland/GBM não suporta YUV_420_BIPLANAR para scanout — forçar path de software
+// Alguns compositors Wayland/GBM não suportam YUV_420_BIPLANAR para scanout.
 if (process.platform === "linux") {
   // Prefere Wayland em compositors como Hyprland, mas permite fallback para X11.
   app.commandLine.appendSwitch("ozone-platform-hint", "auto");
   // Chromium 145+/Electron 42 pode tentar inicializar Vulkan em Wayland e
-  // emitir ruído no startup. Não usamos --disable-gpu aqui: ele quebra ou
-  // degrada fontes HLS/HEVC que dependem do pipeline de vídeo acelerado.
+  // emitir ruído no startup. Mantemos VA-API ativo: HEVC/H.265 depende dele
+  // em vários drivers Linux; só o caminho Vulkan é desativado.
   app.commandLine.appendSwitch("disable-vulkan");
   app.commandLine.appendSwitch("disable-vulkan-surface");
   app.commandLine.appendSwitch("disable-gpu-memory-buffer-video-frames");
   app.commandLine.appendSwitch(
     "disable-features",
-    "VaapiVideoDecoder,VaapiVideoEncoder,Vulkan",
+    "Vulkan",
   );
   app.commandLine.appendSwitch("enable-features", "PlatformHEVCDecoderSupport");
 }
@@ -95,17 +95,26 @@ const STREAM_PROBE_TIMEOUT_MS = 8000;
 const ROOT = join(__dirname, "..", "..", "..");
 const BACKEND_URL = `http://${BACKEND_HOST}:${BACKEND_PORT}`;
 const RENDERER_ICON_PATH = join(__dirname, "..", "renderer", "icons", "icon-512.png");
+const RENDERER_TRAY_ICON_PATH = join(__dirname, "..", "renderer", "icons", "streamworks-tray-32.png");
 const RUNTIME_TEMPLATE_ROOT = join(process.resourcesPath, "streamworks-template");
 const WINDOW_ICON_PATH = [
   ...(app.isPackaged ? [RENDERER_ICON_PATH] : []),
-  join(ROOT, "assets", "icon.png"),
   join(ROOT, "assets", "streamworks.png"),
   RENDERER_ICON_PATH,
+].find((path) => existsSync(path));
+const TRAY_ICON_PATH = [
+  ...(app.isPackaged ? [RENDERER_TRAY_ICON_PATH] : []),
+  join(ROOT, "app", "src", "renderer", "public", "icons", "streamworks-tray-32.png"),
+  RENDERER_TRAY_ICON_PATH,
 ].find((path) => existsSync(path));
 
 let tray: Tray | null = null;
 let isQuitting = false;
 let packagedWorkspaceRoot: string | null | undefined;
+// GNOME e alguns compositors Wayland não expõem um StatusNotifier visível.
+// No Linux, esconder no botão fechar só é seguro quando o operador o habilita.
+const CLOSE_TO_TRAY_ENABLED =
+  process.platform !== "linux" || process.env.STREAMWORKS_CLOSE_TO_TRAY === "1";
 
 function safeHttpUrl(raw: string): string | null {
   try {
@@ -891,14 +900,18 @@ function hideMainWindow(): void {
   mainWindow.hide();
 }
 
+function canHideMainWindowToTray(): boolean {
+  return tray !== null && CLOSE_TO_TRAY_ENABLED;
+}
+
 function quitFromTray(): void {
   isQuitting = true;
   app.quit();
 }
 
 function trayImage(): NativeImage | null {
-  if (!WINDOW_ICON_PATH) return null;
-  const image = nativeImage.createFromPath(WINDOW_ICON_PATH);
+  if (!TRAY_ICON_PATH) return null;
+  const image = nativeImage.createFromPath(TRAY_ICON_PATH);
   if (image.isEmpty()) return null;
   return image.resize({ width: 22, height: 22 });
 }
@@ -913,7 +926,14 @@ function setupTray(): void {
     pushLog("main", message, "warn");
     return;
   }
-  tray = new Tray(image);
+  try {
+    tray = new Tray(image);
+  } catch (err) {
+    const message = `tray indisponivel: ${err instanceof Error ? err.message : String(err)}`;
+    console.warn("[main]", message);
+    pushLog("main", message, "warn");
+    return;
+  }
   tray.setToolTip("Streamworks IPTV Hub");
   tray.setContextMenu(
     Menu.buildFromTemplate([
@@ -986,12 +1006,13 @@ function createWindow(): void {
   };
 
   minimizableWindow.on("minimize", (event: Event) => {
+    if (!canHideMainWindowToTray()) return;
     event.preventDefault();
     hideMainWindow();
   });
 
   mainWindow.on("close", (event) => {
-    if (isQuitting) return;
+    if (isQuitting || !canHideMainWindowToTray()) return;
     event.preventDefault();
     hideMainWindow();
   });
@@ -1005,45 +1026,54 @@ function createWindow(): void {
 
 // ── App lifecycle ──────────────────────────────────────────────────────────
 
-app.whenReady().then(() => {
-  setupIptvProtocol();
-  startPythonServer();
+const hasSingleInstanceLock = app.requestSingleInstanceLock();
 
-  // CSP do renderer Electron: o HTML não carrega CSP própria (a tag foi removida
-  // para não bloquear o modo PWA no Safari/iPad). Aqui injetamos via session só
-  // para o app nativo, mantendo o scheme iptv: e o host do backend Python.
-  session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
-    callback({
-      responseHeaders: {
-        ...details.responseHeaders,
-        "Content-Security-Policy": [
-          [
-            "default-src 'self'",
-            "script-src 'self'",
-            "style-src 'self' 'unsafe-inline'",
-            "img-src 'self' http://127.0.0.1:8472 http://localhost:* https: data: blob:",
-            "media-src 'self' iptv: http: https: blob: data:",
-            "connect-src 'self' http://127.0.0.1:8472 http://localhost:* ws://localhost:* ws://127.0.0.1:* iptv: http: https: blob: data:",
-            "worker-src 'self' blob:",
-            "object-src 'none'",
-            "base-uri 'self'",
-          ].join("; "),
-        ],
-      },
+if (!hasSingleInstanceLock) {
+  app.quit();
+} else {
+  app.on("second-instance", () => {
+    if (app.isReady()) showMainWindow();
+  });
+
+  app.whenReady().then(() => {
+    setupIptvProtocol();
+    startPythonServer();
+
+    // CSP do renderer Electron: o HTML não carrega CSP própria (a tag foi removida
+    // para não bloquear o modo PWA no Safari/iPad). Aqui injetamos via session só
+    // para o app nativo, mantendo o scheme iptv: e o host do backend Python.
+    session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
+      callback({
+        responseHeaders: {
+          ...details.responseHeaders,
+          "Content-Security-Policy": [
+            [
+              "default-src 'self'",
+              "script-src 'self'",
+              "style-src 'self' 'unsafe-inline'",
+              "img-src 'self' http://127.0.0.1:8472 http://localhost:* https: data: blob:",
+              "media-src 'self' iptv: http: https: blob: data:",
+              "connect-src 'self' http://127.0.0.1:8472 http://localhost:* ws://localhost:* ws://127.0.0.1:* iptv: http: https: blob: data:",
+              "worker-src 'self' blob:",
+              "object-src 'none'",
+              "base-uri 'self'",
+            ].join("; "),
+          ],
+        },
+      });
+    });
+
+    setupTray();
+    createWindow();
+
+    app.on("activate", () => {
+      showMainWindow();
     });
   });
-
-  setupTray();
-  createWindow();
-
-  app.on("activate", () => {
-    showMainWindow();
-  });
-});
+}
 
 app.on("window-all-closed", () => {
-  if (isQuitting) stopPythonServer();
-  if (isQuitting && process.platform !== "darwin") app.quit();
+  if (process.platform !== "darwin") app.quit();
 });
 
 app.on("before-quit", () => {

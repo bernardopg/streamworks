@@ -104,7 +104,6 @@ DEFAULT_SERVER_PORT = 8472
 CONFIG_DIR = ROOT / "config"
 ASSETS_DIR = ROOT / "assets"
 APP_ICON_PNG = ASSETS_DIR / "streamworks.png"
-APP_ICON_SVG = ASSETS_DIR / "streamworks.svg"
 GUI_SETTINGS_FILE = CONFIG_DIR / "gui_settings.json"
 DEFAULT_GUI_SETTINGS: dict[str, Any] = {
     "theme": "dark",

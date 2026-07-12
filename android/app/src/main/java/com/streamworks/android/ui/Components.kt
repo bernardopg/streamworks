@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -317,8 +318,8 @@ fun CategoryRail(
     }
 }
 
-@Composable
-fun PosterGrid(
+fun LazyListScope.posterGrid(
+    keyPrefix: String,
     title: String,
     groups: List<ChannelGroup>,
     columns: Int,
@@ -328,7 +329,7 @@ fun PosterGrid(
     accent: Color = SW.VioletSoft,
 ) {
     if (groups.isEmpty()) return
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    item(key = "$keyPrefix-title") {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 18.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -337,23 +338,26 @@ fun PosterGrid(
             Box(Modifier.size(4.dp, 17.dp).clip(RoundedCornerShape(2.dp)).background(accent))
             Text(title, color = SW.TextPrimary, style = MaterialTheme.typography.titleLarge)
         }
-        groups.chunked(columns).forEach { rowItems ->
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 18.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                rowItems.forEach { g ->
-                    Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
-                        PosterCard(
-                            group = g,
-                            isFavorite = isFavorite(g.primary.id),
-                            onClick = onClick,
-                            onToggleFavorite = onToggleFavorite,
-                        )
-                    }
+    }
+    items(
+        groups.chunked(columns),
+        key = { rowItems -> "$keyPrefix-row-${rowItems.first().key}" },
+    ) { rowItems ->
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 18.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            rowItems.forEach { g ->
+                Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
+                    PosterCard(
+                        group = g,
+                        isFavorite = isFavorite(g.primary.id),
+                        onClick = onClick,
+                        onToggleFavorite = onToggleFavorite,
+                    )
                 }
-                repeat(columns - rowItems.size) { Spacer(Modifier.weight(1f)) }
             }
+            repeat(columns - rowItems.size) { Spacer(Modifier.weight(1f)) }
         }
     }
 }

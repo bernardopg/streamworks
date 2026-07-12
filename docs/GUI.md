@@ -217,13 +217,17 @@ O botão `Play URL` abre uma caixa de diálogo para digitar uma URL e escolher o
 O arquivo `streamworks.desktop` permite instalar o app no menu do sistema:
 
 ```bash
-cp streamworks.desktop ~/.local/share/applications/
-mkdir -p ~/.local/share/icons/hicolor/512x512/apps
-cp assets/streamworks.png ~/.local/share/icons/hicolor/512x512/apps/streamworks.png
+./iptv-launcher --desktop-entry > ~/.local/share/applications/streamworks.desktop
+for size in 16 32 48 64 128 256 512; do
+  install -Dm644 "assets/icons/hicolor/${size}x${size}/apps/streamworks.png" \
+    "$HOME/.local/share/icons/hicolor/${size}x${size}/apps/streamworks.png"
+done
 gtk-update-icon-cache ~/.local/share/icons/hicolor 2>/dev/null || true
 ```
 
-O launcher usa `Icon=streamworks`; por isso o PNG precisa estar instalado no tema de ícones local ou o arquivo `.desktop` precisa ser ajustado para apontar para um caminho absoluto.
+O launcher usa `Icon=streamworks`; por isso os derivados hicolor precisam estar
+instalados no tema local. O master e todos os derivados podem ser refeitos com
+`tools/generate_brand_assets.sh`.
 
 ---
 
