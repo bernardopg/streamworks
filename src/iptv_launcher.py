@@ -21,7 +21,10 @@ import time
 import webbrowser
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Iterable, Mapping, Sequence
+from typing import IO, TYPE_CHECKING, Iterable, Mapping, Sequence
+
+if TYPE_CHECKING:
+    import tkinter
 
 
 APP_NAME = "Streamworks IPTV Hub"
@@ -272,7 +275,7 @@ class LauncherApp:
         style.configure("Surface.TLabel", background="#17191f", foreground="#f4f4f5")
         style.configure("Status.TLabel", background="#17191f", foreground="#c4b5fd")
 
-    def _load_logo_image(self, max_px: int) -> object | None:
+    def _load_logo_image(self, max_px: int) -> tkinter.PhotoImage | None:
         logo = self.root_path / "assets" / "streamworks.png"
         if not logo.exists():
             return None
@@ -510,8 +513,8 @@ class LauncherApp:
     def _clear_log(self) -> None:
         self.log.delete("1.0", "end")
 
-    def _read_stdout(self, key: str, stream: object) -> None:
-        for line in stream:  # type: ignore[union-attr]
+    def _read_stdout(self, key: str, stream: IO[str]) -> None:
+        for line in stream:
             self.log_queue.put((key, str(line).rstrip()))
 
     def _write_log(self, key: str, line: str) -> None:

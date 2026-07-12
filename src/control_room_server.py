@@ -668,7 +668,7 @@ class ChannelStore:
                 if _is_garbage_title(raw_title):
                     continue
                 clean = _clean_title(raw_title)
-                channel = {
+                channel: dict = {
                     "id": _channel_id(url),
                     "title": clean,
                     "raw_title": raw_title,
