@@ -518,6 +518,7 @@ cat data/reports/2026-04-26/compare_2026-04-25_vs_2026-04-26.json | python3 -m j
 | `docs/PROJECT_MAP.md`        | Mapa de componentes e fluxo de dados         |
 | `docs/GUI.md`                | Interface gráfica e atalhos                  |
 | `docs/KODI.md`               | Integração com Kodi                          |
+| `docs/IOS_ACCESS.md`         | Rodar e acessar o app em iPad/iPhone (PWA)   |
 | `src/iptv_pipeline.py`       | Pipeline, cache, auth, validação, relatórios |
 | `src/iptv_ops.py`            | CLI, Kodi, automação                         |
 | `src/iptv_gui.py`            | GUI Tk dark/light-theme                      |

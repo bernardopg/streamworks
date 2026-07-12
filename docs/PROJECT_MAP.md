@@ -11,7 +11,7 @@ iptv/
 ├── playlists/     → saídas prontas para consumo e arquivo histórico
 ├── logs/          → logs de validações completas e cron
 ├── assets/        → ícones oficiais Streamworks
-├── Streamworks Design System/ → tokens, guidelines e previews visuais
+│   └── Streamworks Design System/ → tokens, guidelines e previews visuais
 └── docs/          → documentação
 ```
 
@@ -26,6 +26,7 @@ iptv/
 ./streamworks         → src/iptv_ops.py       → src/iptv_pipeline.py
 ./iptv-gui            → src/iptv_gui.py       → src/iptv_ops.py (via subprocess)
 ./iptv-app            → app/                  → Electron/React Streamworks
+./iptv-launcher       → src/iptv_launcher.py  → hub das superfícies Streamworks
 ```
 
 ### Pipeline interno
@@ -215,6 +216,7 @@ playlists/
 | `./streamworks`             | Alias local com o nome público do projeto     |
 | `./iptv-gui`                | GUI desktop Tk (Python puro)                  |
 | `./iptv-app`                | App desktop Electron/React em `app/`          |
+| `./iptv-launcher`           | Hub para GUI, app desktop e servidor web      |
 | `streamworks.desktop`       | Launcher para menu do sistema                 |
 
 ---

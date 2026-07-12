@@ -12,6 +12,7 @@ export function channelToGroup(channel: Channel): ChannelGroup {
     display_name: channel.title,
     brand: channel.title,
     logo: channel.logo,
+    logo_candidates: channel.logo_candidates,
     group: channel.group,
     quality: channel.quality,
     qualities: [channel.quality],

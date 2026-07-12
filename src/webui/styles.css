@@ -754,7 +754,9 @@ aside.panel::-webkit-scrollbar-thumb,
   color: var(--ink-dim);
   cursor: pointer;
   font-size: 11px;
-  transition: background 120ms ease, color 120ms ease;
+  transition:
+    background 120ms ease,
+    color 120ms ease;
 }
 .btn-ghost-sm:hover {
   background: var(--panel-high);

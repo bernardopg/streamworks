@@ -3,15 +3,19 @@
 from __future__ import annotations
 
 import json
+import ssl
 import sys
 from pathlib import Path
+from urllib.error import URLError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from control_room_server import (  # noqa: E402
     CONTROL_TOKEN,
     CONTROL_TOKEN_HEADER,
+    ChannelStore,
     _authorized_mutation,
+    _logo_candidates_for_channel,
     _logo_proxy_response,
     _request_host_allowed,
     _validation_presets_payload,
@@ -237,7 +241,9 @@ def test_request_host_rejects_public_and_adjacent_ranges() -> None:
     for ip in ("100.63.255.255", "100.128.0.1", "8.8.8.8", "1.1.1.1"):
         handler = _ProxyHandler(_MemoryWriter(), request_headers={"Host": f"{ip}:8472"})
         assert _request_host_allowed(handler) is False, ip
-    handler = _ProxyHandler(_MemoryWriter(), request_headers={"Host": "evil.example:8472"})
+    handler = _ProxyHandler(
+        _MemoryWriter(), request_headers={"Host": "evil.example:8472"}
+    )
     assert _request_host_allowed(handler) is False
 
 
@@ -277,6 +283,45 @@ def test_logo_proxy_rejects_urls_outside_catalog() -> None:
     assert handler.status == 403
 
 
+def test_logo_candidates_include_curated_and_generated_fallbacks() -> None:
+    curated_channel = {
+        "title": "ESPN 4 HD",
+        "logo": "",
+        "tvg_id": "ESPN4.br",
+    }
+    generated_channel = {
+        "title": "ESPN 2 HD",
+        "logo": "",
+        "tvg_id": "ESPN2.br",
+    }
+
+    curated = _logo_candidates_for_channel(curated_channel)
+    generated = _logo_candidates_for_channel(generated_channel)
+
+    assert curated[0].endswith("/brazil/espn-4-br.png")
+    assert generated[0].endswith("/brazil/espn-2-br.png")
+    assert (
+        "https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/brazil/espn2-br.png"
+        in generated
+    )
+    assert all("/countries/" in candidate for candidate in [*curated, *generated])
+
+
+def test_channel_store_logo_allowed_accepts_logo_candidates(monkeypatch) -> None:
+    store = ChannelStore()
+    candidate = "https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/brazil/espn-br.png"
+    store._channels = [
+        {
+            "logo": "",
+            "logo_candidates": [candidate],
+        }
+    ]
+    monkeypatch.setattr(store, "refresh", lambda: None)
+
+    assert store.logo_allowed(candidate) is True
+    assert store.logo_allowed("https://cdn.example/other.png") is False
+
+
 def test_logo_proxy_accepts_catalog_image(monkeypatch) -> None:
     monkeypatch.setattr(
         "control_room_server._is_private_network_host", lambda _host: False
@@ -291,3 +336,27 @@ def test_logo_proxy_accepts_catalog_image(monkeypatch) -> None:
 
     assert handler.status == 200
     assert handler.wfile.data == b"png"
+
+
+def test_logo_proxy_rejects_tls_verification_failure(monkeypatch) -> None:
+    monkeypatch.setattr(
+        "control_room_server._is_private_network_host", lambda _host: False
+    )
+    calls: list[dict] = []
+
+    def fake_urlopen(*_args, **kwargs):
+        calls.append(kwargs)
+        raise URLError(ssl.SSLCertVerificationError("CERTIFICATE_VERIFY_FAILED"))
+
+    monkeypatch.setattr("control_room_server.urlopen", fake_urlopen)
+    handler = _ProxyHandler(_MemoryWriter())
+
+    _logo_proxy_response(
+        handler,
+        _FakeStore(True),
+        "https://tvpnlogopus.samsungcloud.tv/logo.png",
+    )
+
+    assert handler.status == 502
+    assert len(calls) == 1
+    assert "context" not in calls[0]

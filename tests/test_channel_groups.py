@@ -7,7 +7,13 @@ import pytest
 import control_room_server as crs
 
 
-def _ch(title: str, url: str, source: str = "src", logo: str = "") -> dict:
+def _ch(
+    title: str,
+    url: str,
+    source: str = "src",
+    logo: str = "",
+    logo_candidates: list[str] | None = None,
+) -> dict:
     """Constrói um channel dict como o ChannelStore produz."""
     return {
         "id": crs._channel_id(url),
@@ -18,6 +24,7 @@ def _ch(title: str, url: str, source: str = "src", logo: str = "") -> dict:
         "source": source,
         "quality": crs._detect_quality(title),
         "tvg_id": "",
+        "logo_candidates": logo_candidates or ([logo] if logo else []),
     }
 
 
@@ -109,6 +116,61 @@ def test_group_picks_first_non_empty_logo():
     assert groups[0]["logo"] == "http://logo/espn.png"
 
 
+def test_group_aggregates_logo_candidates_and_uses_first_as_fallback():
+    channels = [
+        _ch(
+            "ESPN HD",
+            "http://1",
+            "a",
+            logo="",
+            logo_candidates=["https://cdn.example/espn-a.png"],
+        ),
+        _ch(
+            "ESPN SD",
+            "http://2",
+            "b",
+            logo="",
+            logo_candidates=[
+                "https://cdn.example/espn-a.png",
+                "https://cdn.example/espn-b.png",
+            ],
+        ),
+    ]
+
+    groups = crs._build_channel_groups(channels)
+
+    assert groups[0]["logo"] == "https://cdn.example/espn-a.png"
+    assert groups[0]["logo_candidates"] == [
+        "https://cdn.example/espn-a.png",
+        "https://cdn.example/espn-b.png",
+    ]
+    assert groups[0]["variants"][1]["logo_candidates"] == [
+        "https://cdn.example/espn-a.png",
+        "https://cdn.example/espn-b.png",
+    ]
+
+
+def test_group_prefers_explicit_logo_over_an_earlier_generated_fallback():
+    groups = crs._build_channel_groups(
+        [
+            _ch(
+                "ESPN HD",
+                "http://1",
+                "a",
+                logo_candidates=["https://fallback.example/espn.png"],
+            ),
+            _ch(
+                "ESPN SD",
+                "http://2",
+                "b",
+                logo="https://playlist.example/espn.png",
+            ),
+        ]
+    )
+
+    assert groups[0]["logo"] == "https://playlist.example/espn.png"
+
+
 @pytest.mark.parametrize(
     "title, brand",
     [
@@ -171,4 +233,7 @@ def test_get_category_brands_unknown_category(monkeypatch):
     store = crs.ChannelStore()
     monkeypatch.setattr(store, "refresh", lambda: None)
     store._by_category_groups = {}
-    assert store.get_category_brands("naoexiste") == {"category": "naoexiste", "brands": []}
+    assert store.get_category_brands("naoexiste") == {
+        "category": "naoexiste",
+        "brands": [],
+    }

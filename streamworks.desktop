@@ -1,11 +1,13 @@
 [Desktop Entry]
 Version=1.0
 Type=Application
-Name=Streamworks
-Comment=Workspace local para operar o pipeline IPTV
-Exec=/home/bitter/iptv/iptv-gui
+Name=Streamworks IPTV Hub
+Comment=Menu inicial para GUI, app desktop e servidor web IPTV
+Exec=/home/bitter/iptv/iptv-launcher
+TryExec=/home/bitter/iptv/iptv-launcher
 Icon=streamworks
 Terminal=false
-Categories=AudioVideo;Player;Video;
+Categories=AudioVideo;Player;Video;TV;
+Keywords=iptv;streamworks;tv;gui;desktop;server;web;pwa;
 StartupNotify=true
 Path=/home/bitter/iptv

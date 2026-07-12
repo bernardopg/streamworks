@@ -2,6 +2,7 @@
   "name": "streamworks",
   "version": "1.0.0",
   "description": "Streamworks — desktop IPTV operations app",
+  "author": "Bernardo Pinto Gomes",
   "type": "module",
   "main": "out/main/index.js",
   "scripts": {
@@ -53,6 +54,30 @@
     "appId": "com.streamworks.app",
     "icon": "../assets/icon.png",
     "productName": "Streamworks",
+    "extraResources": [
+      {
+        "from": "../src",
+        "to": "streamworks-template/src",
+        "filter": [
+          "**/*",
+          "!**/__pycache__/**",
+          "!**/*.egg-info/**",
+          "!**/*.pyc"
+        ]
+      },
+      {
+        "from": "../config",
+        "to": "streamworks-template/config"
+      },
+      {
+        "from": "../iptv",
+        "to": "streamworks-template/iptv"
+      },
+      {
+        "from": "out/renderer",
+        "to": "streamworks-template/app/out/renderer"
+      }
+    ],
     "linux": {
       "target": "AppImage",
       "category": "AudioVideo"

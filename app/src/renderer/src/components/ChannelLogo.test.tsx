@@ -1,0 +1,63 @@
+import { fireEvent, render, screen } from '@testing-library/react'
+import { beforeEach, describe, expect, it } from 'vitest'
+import type { Channel } from '@/types'
+import ChannelLogo from './ChannelLogo'
+
+const channel: Channel = {
+  id: 'espn',
+  title: 'ESPN HD',
+  url: 'http://stream.test/espn.m3u8',
+  logo: 'https://cdn.example/espn.png',
+  group: 'Esportes',
+  source: 'br',
+  quality: 'HD',
+  tvg_id: 'espn',
+}
+
+describe('ChannelLogo', () => {
+  beforeEach(() => {
+    window.electron = undefined
+  })
+
+  it('usa proxy de logo relativo no navegador para funcionar via IP/LAN', () => {
+    render(<ChannelLogo channel={channel} />)
+
+    expect(screen.getByAltText('ESPN HD')).toHaveAttribute(
+      'src',
+      '/api/logo-proxy?url=https%3A%2F%2Fcdn.example%2Fespn.png',
+    )
+  })
+
+  it('mantem URL absoluta do backend no Electron', () => {
+    window.electron = {} as Window['electron']
+
+    render(<ChannelLogo channel={channel} />)
+
+    expect(screen.getByAltText('ESPN HD')).toHaveAttribute(
+      'src',
+      'http://127.0.0.1:8472/api/logo-proxy?url=https%3A%2F%2Fcdn.example%2Fespn.png',
+    )
+  })
+
+  it('tenta o proximo candidato quando a logo principal falha', () => {
+    render(
+      <ChannelLogo
+        channel={{
+          ...channel,
+          logo_candidates: [
+            'https://cdn.example/espn.png',
+            'https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/brazil/espn-br.png',
+          ],
+        }}
+      />,
+    )
+
+    const img = screen.getByAltText('ESPN HD')
+    fireEvent.error(img)
+
+    expect(img).toHaveAttribute(
+      'src',
+      '/api/logo-proxy?url=https%3A%2F%2Fraw.githubusercontent.com%2Ftv-logo%2Ftv-logos%2Fmain%2Fcountries%2Fbrazil%2Fespn-br.png',
+    )
+  })
+})

@@ -43,6 +43,7 @@ dev = [
 streamworks = "iptv_ops:main"
 iptv-workspace = "iptv_ops:main"
 iptv-gui = "iptv_gui:main"
+iptv-launcher = "iptv_launcher:main"
 
 [project.urls]
 Repository = "https://gitlab.com/bernardopg/streamworks"
@@ -54,7 +55,7 @@ where = ["src"]
 "" = "src"
 
 [tool.setuptools]
-py-modules = ["control_room_server", "iptv_gui", "iptv_live", "iptv_ops", "iptv_pipeline", "iptv_predictive", "iptv_qos"]
+py-modules = ["control_room_server", "iptv_gui", "iptv_launcher", "iptv_live", "iptv_ops", "iptv_pipeline", "iptv_predictive", "iptv_qos"]
 
 [tool.setuptools.package-data]
 "*" = ["*.txt", "*.json", "*.html", "*.css", "*.js"]

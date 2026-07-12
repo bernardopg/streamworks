@@ -78,6 +78,9 @@ cd /home/bitter/iptv
 # GUI operacional clássica
 ./iptv-gui
 
+# Hub para escolher GUI, app desktop ou servidor web
+./iptv-launcher
+
 # Atualizar biblioteca sem validação pesada
 ./iptv update
 
@@ -94,6 +97,7 @@ Para instalar os entry points Python no ambiente atual:
 pip install -e .
 streamworks --help
 iptv-workspace --help  # alias compatível
+iptv-launcher --list   # execute no checkout ou defina STREAMWORKS_ROOT
 ```
 
 Dependências opcionais de desenvolvimento ficam em `requirements-dev.txt` e no
@@ -174,6 +178,10 @@ busca, favoritos, histórico, player HLS/MPEG-TS, painéis de status/debug/confi
 filtro por marca/canal agrupado. O app inicia o backend local em `127.0.0.1:8472`
 e usa a API do servidor Python.
 
+O pacote AppImage inclui um template do backend e cria um workspace gravável no
+diretório de dados do aplicativo na primeira execução. Atualizações renovam o
+código e o renderer; fontes e preferências locais permanecem nesse workspace.
+
 O player embutido usa uma cadeia de fallbacks para aproximar o comportamento do
 `mpv` em fontes live instáveis: HLS via `hls.js`, MPEG-TS via `mpegts.js`, relay
 HLS→TS e, em último caso, transcode local com `ffmpeg` para corrigir áudio MP2
@@ -217,7 +225,7 @@ Assets oficiais:
 - `assets/streamworks.svg`
 - `assets/streamworks.png`
 - `assets/icon.png` para o Electron
-- `Streamworks Design System/assets/streamworks.svg`
+- `assets/Streamworks Design System/assets/streamworks.svg`
 
 O launcher desktop é `streamworks.desktop` e usa `Icon=streamworks`.
 Para instalar no menu local:
@@ -235,9 +243,9 @@ gtk-update-icon-cache ~/.local/share/icons/hicolor 2>/dev/null || true
 config/                       configuração editável
 src/                          pipeline Python, GUI Tk, servidor e web UI
 app/                          app Electron/React
-assets/                       ícones oficiais
+assets/                       ícones oficiais Streamworks
+  Streamworks Design System/  tokens, guidelines e previews visuais
 docs/                         documentação operacional
-Streamworks Design System/    tokens, guidelines e previews visuais
 tests/                        testes Python
 tools/                        utilitários auxiliares
 ```
@@ -250,9 +258,10 @@ tools/                        utilitários auxiliares
 | [docs/CONFIGURATION.md](docs/CONFIGURATION.md) | Arquivos de config e variáveis de ambiente |
 | [docs/GUI.md](docs/GUI.md) | GUI, atalhos, automação, snapshots e launcher |
 | [docs/KODI.md](docs/KODI.md) | Integração Kodi/IPTV Simple Client |
+| [docs/IOS_ACCESS.md](docs/IOS_ACCESS.md) | Acesso via iPad/iPhone (PWA no Safari), sem macOS |
 | [docs/PLAYBACK.md](docs/PLAYBACK.md) | Arquitetura do player Electron, protocolo `iptv://`, HLS/MPEG-TS e fallbacks com ffmpeg |
 | [docs/PROJECT_MAP.md](docs/PROJECT_MAP.md) | Mapa técnico de módulos e artefatos |
-| [Streamworks Design System](Streamworks%20Design%20System/README.md) | Identidade visual, tokens e regras de UI |
+| [Streamworks Design System](assets/Streamworks%20Design%20System/README.md) | Identidade visual, tokens e regras de UI |
 | [TODO.md](TODO.md) | Backlog priorizado |
 | [DONE.md](DONE.md) | Histórico de entregas |
 

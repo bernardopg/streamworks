@@ -3,6 +3,7 @@ export interface Channel {
   title: string;
   url: string;
   logo: string;
+  logo_candidates?: string[];
   group: string;
   source: string;
   quality: "SD" | "HD" | "FHD" | "4K";
@@ -26,6 +27,7 @@ export interface ChannelGroup {
   display_name: string;
   brand: string;
   logo: string;
+  logo_candidates?: string[];
   group: string;
   quality: Channel["quality"];
   qualities: Channel["quality"][];

@@ -364,7 +364,8 @@
   function updateBatchToolbar() {
     const n = checkedEntries.size;
     if (batchToolbarEl) batchToolbarEl.hidden = n === 0;
-    if (batchCountEl) batchCountEl.textContent = `${n} selecionado${n !== 1 ? "s" : ""}`;
+    if (batchCountEl)
+      batchCountEl.textContent = `${n} selecionado${n !== 1 ? "s" : ""}`;
   }
 
   function exportBatchM3u() {
@@ -377,10 +378,14 @@
       if (e.tvg_name) attrs.push(`tvg-name="${escapeAttr(e.tvg_name)}"`);
       if (e.group) attrs.push(`group-title="${escapeAttr(e.group)}"`);
       if (e.logo) attrs.push(`tvg-logo="${escapeAttr(e.logo)}"`);
-      lines.push(`#EXTINF:-1 ${attrs.join(" ")},${(e.display || e.title || "").replace(/,/g, " ")}`);
+      lines.push(
+        `#EXTINF:-1 ${attrs.join(" ")},${(e.display || e.title || "").replace(/,/g, " ")}`,
+      );
       lines.push(e.url);
     }
-    const blob = new Blob([lines.join("\n") + "\n"], { type: "application/x-mpegurl" });
+    const blob = new Blob([lines.join("\n") + "\n"], {
+      type: "application/x-mpegurl",
+    });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
     a.download = `iptv-selecao-${entries.length}.m3u`;
@@ -394,7 +399,9 @@
 
   if (batchSelectAllBtn) {
     batchSelectAllBtn.onclick = () => {
-      lastEntries.slice(0, renderLimit).forEach((e) => checkedEntries.add(e.url));
+      lastEntries
+        .slice(0, renderLimit)
+        .forEach((e) => checkedEntries.add(e.url));
       updateBatchToolbar();
       renderEntries();
     };
@@ -769,8 +776,7 @@
       backendHintEl.textContent =
         "Inicie ./iptv control-room --open para habilitar relay HLS e mpv.";
       kodiBadgeEl.textContent = "offline";
-      kodiHintEl.textContent =
-        "Inicie o Streamworks para diagnosticar o Kodi.";
+      kodiHintEl.textContent = "Inicie o Streamworks para diagnosticar o Kodi.";
       kodiSetupBtn.disabled = true;
       kodiInputstreamsBtn.disabled = true;
       playerStatusEl.textContent =
@@ -854,28 +860,47 @@
         type,
         data: {
           labels,
-          datasets: [{
-            data: values,
-            backgroundColor: datasetColor,
-            borderColor,
-            borderWidth: 2,
-            pointRadius: 3,
-            tension: 0.3,
-            fill: type === "line",
-          }],
+          datasets: [
+            {
+              data: values,
+              backgroundColor: datasetColor,
+              borderColor,
+              borderWidth: 2,
+              pointRadius: 3,
+              tension: 0.3,
+              fill: type === "line",
+            },
+          ],
         },
         options: {
           ...baseOptions,
           scales: {
             ...baseOptions.scales,
-            y: { ...baseOptions.scales.y, title: { display: !!yLabel, text: yLabel, color: "#9da8bb" } },
+            y: {
+              ...baseOptions.scales.y,
+              title: { display: !!yLabel, text: yLabel, color: "#9da8bb" },
+            },
           },
         },
       });
     }
 
-    mkChart("successRateChart", "line", "rgba(167,139,250,0.15)", "#a78bfa", successRates, "%");
-    mkChart("validStreamsChart", "bar", "rgba(52,211,153,0.55)", "#34d399", validCounts, "streams");
+    mkChart(
+      "successRateChart",
+      "line",
+      "rgba(167,139,250,0.15)",
+      "#a78bfa",
+      successRates,
+      "%",
+    );
+    mkChart(
+      "validStreamsChart",
+      "bar",
+      "rgba(52,211,153,0.55)",
+      "#34d399",
+      validCounts,
+      "streams",
+    );
   }
 
   // --- Rankings & fetch tables ------------------------------------------

@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { Channel } from '@/types'
-
-const API_BASE = 'http://127.0.0.1:8472'
+import { apiBase } from '@/api/client'
 
 interface Props {
   channel: Channel
@@ -44,39 +43,52 @@ function logoSrc(logo: string): string {
 
   // Logos remotos passam pelo proxy Python para evitar CORS, cachear e normalizar formatos.
   if (/^https?:\/\//i.test(value)) {
-    return `${API_BASE}/api/logo-proxy?url=${encodeURIComponent(value)}`
+    return `${apiBase()}/api/logo-proxy?url=${encodeURIComponent(value)}`
   }
 
   // Playlists reais às vezes trazem URL protocol-relative.
   if (value.startsWith('//')) {
-    return `${API_BASE}/api/logo-proxy?url=${encodeURIComponent(`https:${value}`)}`
+    return `${apiBase()}/api/logo-proxy?url=${encodeURIComponent(`https:${value}`)}`
   }
 
-  // Data/blob/file/app URLs são usados diretamente; qualquer erro cai no fallback de iniciais.
+  // Data/blob/file/app URLs são usados diretamente; qualquer erro cai no fallback visual.
   if (/^(data:image\/|blob:|file:|app:)/i.test(value)) {
     return value
   }
 
-  // Caminhos relativos/absolutos de playlist costumam quebrar no Electron; melhor fallback limpo.
-  return ''
+  // Caminhos relativos/absolutos locais servidos pela própria UI.
+  return value
+}
+
+function uniqueLogos(channel: Channel): string[] {
+  const seen = new Set<string>()
+  const logos = [channel.logo, ...(channel.logo_candidates ?? [])]
+
+  return logos
+    .map(logo => logo.trim())
+    .filter(logo => {
+      if (!logo || seen.has(logo)) return false
+      seen.add(logo)
+      return true
+    })
 }
 
 export default function ChannelLogo({ channel, className = '', size = 'md' }: Props) {
-  const [failed, setFailed] = useState(false)
-  const src = logoSrc(channel.logo)
-  const gradient = gradientFor(channel.id)
-  const textSize = { sm: 'text-xs', md: 'text-base', lg: 'text-2xl' }[size]
+  const logos = uniqueLogos(channel)
+  const [activeIndex, setActiveIndex] = useState(0)
+  const bg = gradientFor(channel.id)
+  const fontSize = size === 'sm' ? 'text-xs' : size === 'lg' ? 'text-2xl' : 'text-base'
+  const src = logos[activeIndex] ? logoSrc(logos[activeIndex]) : ''
 
   useEffect(() => {
-    setFailed(false)
-  }, [channel.logo, channel.id])
+    setActiveIndex(0)
+  }, [channel.logo, channel.logo_candidates, channel.id])
 
-  if (!src || failed) {
+  if (!src) {
     return (
       <div
+        className={`flex ${className} ${bg} ${fontSize} items-center justify-center bg-gradient-to-br font-bold text-white select-none`}
         role="img"
-        className={`flex items-center justify-center bg-gradient-to-br ${gradient}
-                    font-bold text-white select-none ${textSize} ${className}`}
         aria-label={channel.title}
         title={channel.title}
       >
@@ -90,7 +102,7 @@ export default function ChannelLogo({ channel, className = '', size = 'md' }: Pr
       src={src}
       alt={channel.title}
       className={`bg-bg-elevated object-contain ${className}`}
-      onError={() => setFailed(true)}
+      onError={() => setActiveIndex(index => index + 1)}
       loading="lazy"
       decoding="async"
       referrerPolicy="no-referrer"

@@ -51,7 +51,7 @@ PROXY_TIMEOUT = int(os.environ.get("IPTV_HLS_PROXY_TIMEOUT", "20"))
 PROXY_CHUNK_SIZE = int(os.environ.get("IPTV_HLS_PROXY_CHUNK_SIZE", "65536"))
 PROXY_MANIFEST_LIMIT = int(os.environ.get("IPTV_HLS_PROXY_MANIFEST_LIMIT", "2097152"))
 PROBE_CODEC_TIMEOUT = int(os.environ.get("IPTV_PROBE_CODEC_TIMEOUT", "10"))
-LOGO_MAX_BYTES = int(os.environ.get("IPTV_LOGO_PROXY_MAX_BYTES", "1048576"))
+LOGO_MAX_BYTES = int(os.environ.get("IPTV_LOGO_PROXY_MAX_BYTES", "2097152"))
 # Transcode HLS: diretório onde os segments .ts de cada sessão são escritos.
 TRANSCODE_HLS_DIR = Path(
     os.environ.get("IPTV_TRANSCODE_HLS_DIR", "/tmp/streamworks-transcode")
@@ -316,6 +316,154 @@ def _channel_display_name(clean_title: str) -> str:
     return t or clean_title.strip()
 
 
+_TV_LOGO_RAW_BASE = "https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries"
+_TV_LOGO_COUNTRIES: tuple[tuple[str, str], ...] = (
+    ("brazil", "br"),
+    ("portugal", "pt"),
+    ("argentina", "ar"),
+    ("chile", "cl"),
+    ("colombia", "co"),
+    ("mexico", "mx"),
+    ("spain", "es"),
+    ("united-states", "us"),
+    ("united-kingdom", "uk"),
+)
+_TV_LOGO_HINTS: dict[str, tuple[str, ...]] = {
+    "A&E": ("brazil/a-and-e-br.png",),
+    "ARTE 1": ("brazil/arte1-br.png",),
+    "AXN": ("brazil/axn-br.png",),
+    "BAND": ("brazil/band-br.png",),
+    "BAND NEWS": ("brazil/band-news-br.png",),
+    "BAND SPORTS": ("brazil/band-sports-br.png",),
+    "BIS": ("brazil/bis-br.png",),
+    "CANAL BRASIL": ("brazil/canal-brasil-br.png",),
+    "CANAL OFF": ("brazil/canal-off-br.png",),
+    "CANAL RURAL": ("brazil/canal-rural-br.png",),
+    "CARTOON NETWORK": ("brazil/cartoon-network-br.png",),
+    "CARTOONITO": ("brazil/cartoonito-br.png",),
+    "CINE CANAL": ("brazil/cine-canal-br.png",),
+    "CINEMAX": ("brazil/cinemax-br.png",),
+    "CNN BRASIL": ("brazil/cnn-brasil-br.png",),
+    "CNN BRASIL MONEY": ("brazil/cnn-brasil-money-br.png",),
+    "DISCOVERY KIDS": ("brazil/discovery-kids-br.png",),
+    "DISCOVERY TURBO": ("brazil/discovery-turbo-br.png",),
+    "DREAMWORKS": ("brazil/dreamworks-channel-br.png",),
+    "ESPN 4": ("brazil/espn-4-br.png",),
+    "ESPN 5": ("brazil/espn-5-br.png",),
+    "ESPN 6": ("brazil/espn-extra-br.png",),
+    "FISH TV": ("brazil/fish-tv-br.png",),
+    "FOX SPORTS 2": ("brazil/fox-sports-2-br.png",),
+    "FUTURA": ("brazil/futura-br.png",),
+    "GE TV": ("brazil/ge-tv-br.png",),
+    "GLOBO": ("brazil/globo-br.png",),
+    "GLOBO NEWS": ("brazil/globo-news-br.png",),
+    "GLOOB": ("brazil/gloob-br.png",),
+    "GLOOBINHO": ("brazil/gloobinho-br.png",),
+    "GNT": ("brazil/gnt-br.png",),
+    "HBO": ("brazil/hbo-br.png",),
+    "HBO 2": ("brazil/hbo-2-br.png",),
+    "HBO FAMILY": ("brazil/hbo-family-br.png",),
+    "HBO MUNDI": ("brazil/hbo-mundi-br.png",),
+    "HBO PLUS": ("brazil/hbo-plus-br.png",),
+    "HBO POP": ("brazil/hbo-pop-br.png",),
+    "HBO SIGNATURE": ("brazil/hbo-signature-br.png",),
+    "HBO XTREME": ("brazil/hbo-xtreme-br.png",),
+    "JOVEM PAN NEWS": ("brazil/jovem-pan-news-br.png",),
+    "JOVEM PAN TV": ("brazil/jovem-pan-tv-br.png",),
+    "MEGAPIX": ("brazil/megapix-br.png",),
+    "MULTISHOW": ("brazil/multishow-br.png",),
+    "NOVO TEMPO": ("brazil/novo-tempo-br.png",),
+    "PARAMOUNT NETWORK": ("brazil/paramount-network-br.png",),
+    "PLAY TV": ("brazil/play-tv-br.png",),
+    "PREMIERE": ("brazil/premiere-br.png",),
+    "RECORD": ("brazil/record-br.png", "brazil/rede-record-br.png"),
+    "RECORD NEWS": ("brazil/record-news-br.png",),
+    "REDE TV": ("brazil/rede-tv-br.png",),
+    "REDE VIDA": ("brazil/rede-vida-br.png",),
+    "RIT": ("brazil/rit-br.png",),
+    "SABOR ARTE": ("brazil/sabor-and-arte-br.png",),
+    "SABOR & ARTE": ("brazil/sabor-and-arte-br.png",),
+    "SBT": ("brazil/sbt-br.png",),
+    "SBT NEWS": ("brazil/sbt-news-br.png",),
+    "SONY CHANNEL": ("brazil/sony-channel-br.png",),
+    "SONY MOVIES": ("brazil/sony-movies-br.png",),
+    "SPACE": ("brazil/space-br.png",),
+    "SPORTV": ("brazil/sportv-br.png",),
+    "SPORTV 2": ("brazil/sportv2-br.png",),
+    "SPORTV 3": ("brazil/sportv3-br.png",),
+    "STAR CHANNEL": ("brazil/star-channel-br.png",),
+    "STUDIO UNIVERSAL": ("brazil/studio-universal-br.png",),
+    "TCM": ("brazil/tcm-br.png",),
+    "TELECINE ACTION": ("brazil/tele-cine-action-br.png",),
+    "TELECINE CULT": ("brazil/tele-cine-cult-br.png",),
+    "TELECINE FUN": ("brazil/tele-cine-fun-br.png",),
+    "TELECINE PIPOCA": ("brazil/tele-cine-pipoca-br.png",),
+    "TELECINE PREMIUM": ("brazil/tele-cine-premium-br.png",),
+    "TELECINE TOUCH": ("brazil/tele-cine-touch-br.png",),
+    "TERRAVIVA": ("brazil/terraviva-br.png",),
+    "TIMES BRASIL CNBC": ("brazil/times-brasil-cnbc-br.png",),
+    "TNT": ("brazil/tnt-br.png",),
+    "TNT SERIES": ("brazil/tnt-series-br.png",),
+}
+
+
+def _logo_slug(text: str) -> str:
+    slug = _strip_accents(text).lower()
+    slug = slug.replace("&", " and ")
+    slug = re.sub(r"[^a-z0-9]+", "-", slug).strip("-")
+    return slug
+
+
+def _tv_logo_url(path: str) -> str:
+    return f"{_TV_LOGO_RAW_BASE}/{quote(path, safe='/')}"
+
+
+def _append_unique(values: list[str], value: str) -> None:
+    normalized = normalize_logo_url(value)
+    if normalized and normalized not in {normalize_logo_url(v) for v in values}:
+        values.append(normalized)
+
+
+def _logo_candidates_for_channel(channel: dict, *, limit: int = 8) -> list[str]:
+    """Ordered logo fallbacks: playlist logo first, then curated public logo DBs."""
+    candidates: list[str] = []
+    _append_unique(candidates, channel.get("logo", ""))
+
+    names = [
+        channel.get("title", ""),
+        _channel_display_name(channel.get("title", "")),
+        _channel_base_name(channel.get("title", "")),
+    ]
+    tvg_id = (channel.get("tvg_id") or "").strip()
+    if tvg_id:
+        names.append(re.sub(r"\.[a-z]{2,3}$", "", tvg_id, flags=re.IGNORECASE))
+
+    normalized_names: list[str] = []
+    for name in names:
+        clean = _channel_base_name(name)
+        if clean and clean not in normalized_names:
+            normalized_names.append(clean)
+
+    for name in normalized_names:
+        for path in _TV_LOGO_HINTS.get(name, ()):
+            _append_unique(candidates, _tv_logo_url(path))
+
+    for name in normalized_names[:2]:
+        slug = _logo_slug(name)
+        if not slug:
+            continue
+        compact = re.sub(r"-(\d+)$", r"\1", slug)
+        for country, suffix in _TV_LOGO_COUNTRIES:
+            _append_unique(candidates, _tv_logo_url(f"{country}/{slug}-{suffix}.png"))
+            if compact != slug:
+                _append_unique(
+                    candidates, _tv_logo_url(f"{country}/{compact}-{suffix}.png")
+                )
+            if len(candidates) >= limit:
+                return candidates[:limit]
+    return candidates[:limit]
+
+
 def _variant_label(channel: dict) -> str:
     """Rótulo curto da variante para o popup: 'FHD · br-rcrodrigues [ALTER]'."""
     quality = channel.get("quality", "SD")
@@ -343,6 +491,7 @@ def _build_channel_groups(channels: list[dict]) -> list[dict]:
     order: list[str] = []
     for ch in channels:
         key = _channel_base_name(ch["title"])
+        logo_candidates = ch.get("logo_candidates") or []
         grp = groups.get(key)
         if grp is None:
             grp = {
@@ -350,24 +499,33 @@ def _build_channel_groups(channels: list[dict]) -> list[dict]:
                 "display_name": _channel_display_name(ch["title"]),
                 "brand": _channel_brand(ch["title"]),
                 "logo": ch.get("logo", ""),
+                "logo_candidates": [],
+                "_has_explicit_logo": bool(ch.get("logo", "")),
                 "group": ch.get("group", ""),
                 "_seen_urls": set(),
                 "variants": [],
             }
             groups[key] = grp
             order.append(key)
+        for logo in logo_candidates:
+            _append_unique(grp["logo_candidates"], logo)
+        if ch.get("logo") and not grp["_has_explicit_logo"]:
+            # Um candidato gerado não deve impedir uma logo explícita da playlist.
+            grp["logo"] = ch["logo"]
+            grp["_has_explicit_logo"] = True
+        elif not grp["logo"] and grp["logo_candidates"]:
+            grp["logo"] = grp["logo_candidates"][0]
         url = ch.get("url", "")
         if url in grp["_seen_urls"]:
             continue
         grp["_seen_urls"].add(url)
-        if not grp["logo"] and ch.get("logo"):
-            grp["logo"] = ch["logo"]
         grp["variants"].append(
             {
                 "id": ch["id"],
                 "title": ch["title"],
                 "url": url,
                 "logo": ch.get("logo", ""),
+                "logo_candidates": logo_candidates,
                 "group": ch.get("group", ""),
                 "source": ch.get("source", ""),
                 "quality": ch.get("quality", "SD"),
@@ -397,6 +555,7 @@ def _build_channel_groups(channels: list[dict]) -> list[dict]:
                 "display_name": grp["display_name"],
                 "brand": grp["brand"],
                 "logo": grp["logo"],
+                "logo_candidates": grp["logo_candidates"],
                 "group": grp["group"],
                 "quality": qualities[0] if qualities else "SD",
                 "qualities": qualities,
@@ -509,19 +668,19 @@ class ChannelStore:
                 if _is_garbage_title(raw_title):
                     continue
                 clean = _clean_title(raw_title)
-                channels.append(
-                    {
-                        "id": _channel_id(url),
-                        "title": clean,
-                        "raw_title": raw_title,
-                        "url": url,
-                        "logo": attrs.get("tvg-logo", ""),
-                        "group": attrs.get("group-title", ""),
-                        "source": entry.source or "",
-                        "quality": _detect_quality(raw_title),
-                        "tvg_id": attrs.get("tvg-id", ""),
-                    }
-                )
+                channel = {
+                    "id": _channel_id(url),
+                    "title": clean,
+                    "raw_title": raw_title,
+                    "url": url,
+                    "logo": attrs.get("tvg-logo", ""),
+                    "group": attrs.get("group-title", ""),
+                    "source": entry.source or "",
+                    "quality": _detect_quality(raw_title),
+                    "tvg_id": attrs.get("tvg-id", ""),
+                }
+                channel["logo_candidates"] = _logo_candidates_for_channel(channel)
+                channels.append(channel)
 
             by_category: dict[str, list[dict]] = {}
             # Variante completa por categoria (só dedup por id, mantém fontes/qualidades).
@@ -618,7 +777,9 @@ class ChannelStore:
                 "religiosos",
             ):
                 cat_chs = by_category.get(cat) or []
-                with_logo = [c for c in cat_chs if c["logo"]]
+                with_logo = [
+                    c for c in cat_chs if c["logo"] or c.get("logo_candidates")
+                ]
                 pool_feat = with_logo[:4] if with_logo else cat_chs[:4]
                 for ch in pool_feat:
                     if ch["id"] not in featured_seen:
@@ -777,10 +938,11 @@ class ChannelStore:
             return False
         self.refresh()
         with self._lock:
-            return any(
-                normalize_logo_url(ch.get("logo", "")) == normalized
-                for ch in self._channels
-            )
+            for ch in self._channels:
+                allowed = [ch.get("logo", ""), *(ch.get("logo_candidates") or [])]
+                if any(normalize_logo_url(url) == normalized for url in allowed):
+                    return True
+            return False
 
 
 class MpvController:
@@ -1099,6 +1261,69 @@ def _write_binary_response(
         return
 
 
+def _log_requests_enabled() -> bool:
+    return os.environ.get("IPTV_LOG_REQUESTS", "").lower() in {"1", "true", "yes"}
+
+
+def _safe_log_value(value: object, limit: int = 220) -> str:
+    text = str(value).replace("\n", "\\n").replace("\r", "\\r")
+    if len(text) > limit:
+        return text[: limit - 1] + "…"
+    return text
+
+
+def _client_ip(handler: BaseHTTPRequestHandler) -> str:
+    peer = getattr(handler, "client_address", None)
+    if isinstance(peer, tuple) and peer:
+        return str(peer[0])
+    return ""
+
+
+def _user_agent_label(user_agent: str) -> str:
+    ua = user_agent.lower()
+    if "ipad" in ua and "safari" in ua:
+        return "ipad-safari"
+    if "iphone" in ua and "safari" in ua:
+        return "iphone-safari"
+    if "android" in ua:
+        return "android"
+    if "electron" in ua:
+        return "electron"
+    if "safari" in ua and "chrome" not in ua and "chromium" not in ua:
+        return "safari"
+    if "chrome" in ua or "chromium" in ua:
+        return "chromium"
+    return "unknown"
+
+
+def _log_http_event(
+    handler: BaseHTTPRequestHandler, event: str, **fields: object
+) -> None:
+    if not _log_requests_enabled():
+        return
+    headers = getattr(handler, "headers", {})
+    user_agent = headers.get("User-Agent", "")
+    parsed = urlparse(getattr(handler, "path", "") or "")
+    payload: dict[str, object] = {
+        "event": event,
+        "client": _client_ip(handler),
+        "host": headers.get("Host", ""),
+        "origin": headers.get("Origin", ""),
+        "path": parsed.path,
+        "ua": _user_agent_label(user_agent),
+    }
+    if headers.get("X-Forwarded-For"):
+        payload["xff"] = headers.get("X-Forwarded-For", "")
+    if user_agent:
+        payload["user_agent"] = _safe_log_value(user_agent)
+    for key, value in fields.items():
+        payload[key] = _safe_log_value(value)
+    sys.stderr.write(
+        "[http] " + json.dumps(payload, ensure_ascii=False, sort_keys=True) + "\n"
+    )
+    sys.stderr.flush()
+
+
 _LOCAL_ORIGIN_HOSTS = {"127.0.0.1", "localhost", "::1", "10.0.2.2"}
 # Redes sobrepostas usadas por mesh VPN (Tailscale): o range CGNAT (RFC 6598)
 # e o prefixo ULA fd7a:115c:a1e0::/48 não são "privados" segundo ipaddress,
@@ -1225,15 +1450,31 @@ def _authorized_mutation(handler: BaseHTTPRequestHandler, path: str) -> bool:
 def _logo_proxy_response(
     handler: BaseHTTPRequestHandler, store: ChannelStore, url: str
 ) -> None:
+    started = time.monotonic()
     url = normalize_logo_url(url)
     parsed = urlparse(url)
     if not url or not parsed.hostname:
+        _log_http_event(handler, "logo_proxy", status=400, reason="invalid_url")
         handler.send_error(HTTPStatus.BAD_REQUEST, "invalid url")
         return
     if not store.logo_allowed(url):
+        _log_http_event(
+            handler,
+            "logo_proxy",
+            status=403,
+            reason="outside_catalog",
+            logo_host=parsed.hostname,
+        )
         handler.send_error(HTTPStatus.FORBIDDEN, "logo fora do catalogo local")
         return
     if _is_private_network_host(parsed.hostname):
+        _log_http_event(
+            handler,
+            "logo_proxy",
+            status=403,
+            reason="blocked_private_host",
+            logo_host=parsed.hostname,
+        )
         handler.send_error(HTTPStatus.FORBIDDEN, "logo host bloqueado")
         return
     try:
@@ -1241,15 +1482,71 @@ def _logo_proxy_response(
         with urlopen(req, timeout=_LOGO_TIMEOUT) as resp:
             ct = resp.headers.get_content_type() or "image/png"
             if not ct.startswith("image/"):
+                _log_http_event(
+                    handler,
+                    "logo_proxy",
+                    status=502,
+                    reason="upstream_not_image",
+                    logo_host=parsed.hostname,
+                    content_type=ct,
+                )
                 handler.send_error(HTTPStatus.BAD_GATEWAY, "logo upstream nao e imagem")
                 return
             data = _read_limited_response(resp, LOGO_MAX_BYTES)
     except ValueError:
+        _log_http_event(
+            handler,
+            "logo_proxy",
+            status=502,
+            reason="upstream_too_large",
+            logo_host=parsed.hostname,
+            limit=LOGO_MAX_BYTES,
+        )
         handler.send_error(HTTPStatus.BAD_GATEWAY, "logo upstream excede limite")
         return
-    except Exception:
+    except HTTPError as exc:
+        _log_http_event(
+            handler,
+            "logo_proxy",
+            status=502,
+            reason="upstream_http_error",
+            logo_host=parsed.hostname,
+            upstream_status=exc.code,
+        )
         handler.send_error(HTTPStatus.BAD_GATEWAY, "logo upstream error")
         return
+    except URLError as exc:
+        _log_http_event(
+            handler,
+            "logo_proxy",
+            status=502,
+            reason="upstream_url_error",
+            logo_host=parsed.hostname,
+            error=exc.reason,
+        )
+        handler.send_error(HTTPStatus.BAD_GATEWAY, "logo upstream error")
+        return
+    except Exception as exc:
+        _log_http_event(
+            handler,
+            "logo_proxy",
+            status=502,
+            reason="upstream_error",
+            logo_host=parsed.hostname,
+            error=f"{type(exc).__name__}: {exc}",
+        )
+        handler.send_error(HTTPStatus.BAD_GATEWAY, "logo upstream error")
+        return
+    _log_http_event(
+        handler,
+        "logo_proxy",
+        status=200,
+        reason="ok",
+        logo_host=parsed.hostname,
+        content_type=ct,
+        bytes=len(data),
+        duration_ms=int((time.monotonic() - started) * 1000),
+    )
     _write_binary_response(
         handler,
         data,
@@ -2045,7 +2342,14 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
         server_version = "IPTVControlRoom/1.0"
 
         def log_message(self, format: str, *args) -> None:
-            return
+            # Silencioso por padrão; IPTV_LOG_REQUESTS=1 ativa o access log
+            # (essencial para depurar clientes iOS, que não têm Web Inspector
+            # sem um macOS por perto).
+            try:
+                message = format % args
+            except TypeError:
+                message = format
+            _log_http_event(self, "access", message=message)
 
         def send_cors_headers(self) -> None:
             _send_cors_headers(self)
@@ -2060,6 +2364,9 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
             if not _request_host_allowed(self) or not _is_local_origin(
                 self.headers.get("Origin", "")
             ):
+                _log_http_event(
+                    self, "forbidden", method="OPTIONS", reason="host_or_origin"
+                )
                 self.send_error(HTTPStatus.FORBIDDEN, "forbidden")
                 return
             self.send_response(HTTPStatus.NO_CONTENT)
@@ -2068,6 +2375,7 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
 
         def do_GET(self) -> None:
             if not _request_host_allowed(self):
+                _log_http_event(self, "forbidden", method="GET", reason="host")
                 self.send_error(HTTPStatus.FORBIDDEN, "forbidden")
                 return
             parsed = urlparse(self.path)
@@ -2234,6 +2542,7 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
 
         def do_POST(self) -> None:
             if not _request_host_allowed(self):
+                _log_http_event(self, "forbidden", method="POST", reason="host")
                 self.send_error(HTTPStatus.FORBIDDEN, "forbidden")
                 return
             parsed = urlparse(self.path)
@@ -2512,7 +2821,7 @@ def main() -> int:
         (args.host, args.port), make_handler(mpv, relay, store)
     )
     url = f"http://{args.host}:{args.port}/"
-    print(url)
+    print(url, flush=True)
     if args.open:
         maybe_open(url)
     try:

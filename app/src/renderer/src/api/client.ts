@@ -15,7 +15,7 @@ export function isElectron(): boolean {
   return typeof window !== 'undefined' && Boolean(window.electron)
 }
 
-function apiBase(): string {
+export function apiBase(): string {
   return isElectron() ? 'http://127.0.0.1:8472' : ''
 }
 

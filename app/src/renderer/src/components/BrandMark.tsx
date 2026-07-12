@@ -1,4 +1,4 @@
-import streamworksMark from '@/assets/streamworks.svg'
+const streamworksMark = './icons/icon-512.png'
 
 interface Props {
   className?: string

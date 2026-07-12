@@ -1,17 +1,21 @@
 import {
   app,
   BrowserWindow,
+  Menu,
   shell,
   ipcMain,
   nativeTheme,
+  nativeImage,
   session,
   net,
   protocol,
+  Tray,
 } from "electron";
+import type { Event, NativeImage } from "electron";
 import { join, dirname } from "path";
 import { fileURLToPath } from "url";
 import { spawn, execFile, ChildProcess } from "child_process";
-import { existsSync } from "fs";
+import { cpSync, existsSync, mkdirSync } from "fs";
 import { randomBytes } from "crypto";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -89,7 +93,19 @@ const BACKEND_PORT = 8472;
 const BACKEND_HOST = "127.0.0.1";
 const STREAM_PROBE_TIMEOUT_MS = 8000;
 const ROOT = join(__dirname, "..", "..", "..");
-const SERVER_SCRIPT = join(ROOT, "src", "control_room_server.py");
+const BACKEND_URL = `http://${BACKEND_HOST}:${BACKEND_PORT}`;
+const RENDERER_ICON_PATH = join(__dirname, "..", "renderer", "icons", "icon-512.png");
+const RUNTIME_TEMPLATE_ROOT = join(process.resourcesPath, "streamworks-template");
+const WINDOW_ICON_PATH = [
+  ...(app.isPackaged ? [RENDERER_ICON_PATH] : []),
+  join(ROOT, "assets", "icon.png"),
+  join(ROOT, "assets", "streamworks.png"),
+  RENDERER_ICON_PATH,
+].find((path) => existsSync(path));
+
+let tray: Tray | null = null;
+let isQuitting = false;
+let packagedWorkspaceRoot: string | null | undefined;
 
 function safeHttpUrl(raw: string): string | null {
   try {
@@ -129,6 +145,8 @@ let mainWindow: BrowserWindow | null = null;
 let pythonServer: ChildProcess | null = null;
 let cachedMpvPath: string | null | undefined;
 let cachedFfmpegPath: string | null | undefined;
+let backendPortConflictHandled = false;
+let externalBackendResponding = false;
 
 const UPSTREAM_HEADERS = {
   "User-Agent":
@@ -574,11 +592,97 @@ function setupIptvProtocol(): void {
 
 // ── Python backend (optional — needed for channel data) ────────────────────
 
+function isPortInUseError(text: string): boolean {
+  return text.includes("Address already in use") || text.includes("Errno 98");
+}
+
+async function probeExistingBackend(): Promise<boolean> {
+  try {
+    const resp = await net.fetch(`${BACKEND_URL}/api/state`, {
+      bypassCustomProtocolHandlers: true,
+      headers: { "X-IPTV-Control-Token": CONTROL_TOKEN },
+    } as RequestInit);
+    return resp.ok;
+  } catch {
+    return false;
+  }
+}
+
+async function handleBackendPortConflict(): Promise<void> {
+  if (backendPortConflictHandled) return;
+  backendPortConflictHandled = true;
+
+  externalBackendResponding = await probeExistingBackend();
+  if (externalBackendResponding) {
+    const message =
+      `porta ${BACKEND_PORT} ja esta em uso; reaproveitando backend existente em ${BACKEND_URL}. ` +
+      "Se comandos de controle retornarem HTTP 401, feche o outro servidor e abra o app novamente.";
+    console.warn("[main]", message);
+    pushLog("main", message, "warn");
+    return;
+  }
+
+  const message =
+    `porta ${BACKEND_PORT} ja esta em uso, mas ${BACKEND_URL}/api/state nao respondeu. ` +
+    "Feche o processo que ocupa a porta 8472 e abra o app novamente.";
+  console.error("[main]", message);
+  pushLog("main", message, "error");
+}
+
+function prepareBackendWorkspace(): string | null {
+  if (!app.isPackaged) return ROOT;
+  if (packagedWorkspaceRoot !== undefined) return packagedWorkspaceRoot;
+
+  if (!existsSync(RUNTIME_TEMPLATE_ROOT)) {
+    const message = `runtime template not found: ${RUNTIME_TEMPLATE_ROOT}`;
+    console.error("[main]", message);
+    pushLog("main", message, "error");
+    packagedWorkspaceRoot = null;
+    return null;
+  }
+
+  const workspace = join(app.getPath("userData"), "workspace");
+  try {
+    mkdirSync(workspace, { recursive: true });
+    // Código e renderer acompanham cada atualização; config do operador é criada
+    // só na primeira execução para não sobrescrever fontes e preferências locais.
+    for (const entry of ["src", "app"]) {
+      cpSync(join(RUNTIME_TEMPLATE_ROOT, entry), join(workspace, entry), {
+        recursive: true,
+        force: true,
+      });
+    }
+    const config = join(workspace, "config");
+    if (!existsSync(config)) {
+      cpSync(join(RUNTIME_TEMPLATE_ROOT, "config"), config, {
+        recursive: true,
+      });
+    }
+    cpSync(join(RUNTIME_TEMPLATE_ROOT, "iptv"), join(workspace, "iptv"), {
+      force: true,
+    });
+    packagedWorkspaceRoot = workspace;
+    return workspace;
+  } catch (err: unknown) {
+    const detail = err instanceof Error ? err.message : String(err);
+    const message = `failed to prepare packaged workspace: ${detail}`;
+    console.error("[main]", message);
+    pushLog("main", message, "error");
+    packagedWorkspaceRoot = null;
+    return null;
+  }
+}
+
 function startPythonServer(): void {
   if (pythonServer) return;
+  backendPortConflictHandled = false;
+  externalBackendResponding = false;
 
-  if (!existsSync(SERVER_SCRIPT)) {
-    console.warn("[main] server script not found:", SERVER_SCRIPT);
+  const workspace = prepareBackendWorkspace();
+  if (!workspace) return;
+  const serverScript = join(workspace, "src", "control_room_server.py");
+  if (!existsSync(serverScript)) {
+    console.warn("[main] server script not found:", serverScript);
     return;
   }
 
@@ -586,14 +690,14 @@ function startPythonServer(): void {
     "python3",
     [
       "-u",
-      SERVER_SCRIPT,
+      serverScript,
       "--host",
       BACKEND_HOST,
       "--port",
       String(BACKEND_PORT),
     ],
     {
-      cwd: ROOT,
+      cwd: workspace,
       stdio: ["ignore", "pipe", "pipe"],
       detached: false,
       env: {
@@ -617,11 +721,23 @@ function startPythonServer(): void {
       console.log("[server]", text);
       // stderr do pipeline traz [info]/[warn]/[error] — classifyLevel resolve.
       pushLog("server", text);
+      if (isPortInUseError(text)) {
+        void handleBackendPortConflict();
+      }
     }
   });
   pythonServer.on("close", (code) => {
     console.log(`[main] server exited (code ${code})`);
-    pushLog("main", `server exited (code ${code})`, "warn");
+    if (backendPortConflictHandled) {
+      const level = externalBackendResponding ? "warn" : "error";
+      pushLog(
+        "main",
+        `server exited after port ${BACKEND_PORT} conflict (code ${code})`,
+        level,
+      );
+    } else {
+      pushLog("main", `server exited (code ${code})`, "warn");
+    }
     pythonServer = null;
   });
 }
@@ -760,6 +876,67 @@ async function probeStream(
 
 // ── Window ─────────────────────────────────────────────────────────────────
 
+function showMainWindow(): void {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    createWindow();
+    return;
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  if (!mainWindow.isVisible()) mainWindow.show();
+  mainWindow.focus();
+}
+
+function hideMainWindow(): void {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  mainWindow.hide();
+}
+
+function quitFromTray(): void {
+  isQuitting = true;
+  app.quit();
+}
+
+function trayImage(): NativeImage | null {
+  if (!WINDOW_ICON_PATH) return null;
+  const image = nativeImage.createFromPath(WINDOW_ICON_PATH);
+  if (image.isEmpty()) return null;
+  return image.resize({ width: 22, height: 22 });
+}
+
+function setupTray(): void {
+  if (tray) return;
+
+  const image = trayImage();
+  if (!image) {
+    const message = "tray indisponivel: icone do Streamworks nao foi encontrado";
+    console.warn("[main]", message);
+    pushLog("main", message, "warn");
+    return;
+  }
+  tray = new Tray(image);
+  tray.setToolTip("Streamworks IPTV Hub");
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      {
+        label: "Abrir Streamworks",
+        click: showMainWindow,
+      },
+      {
+        label: "Minimizar para o applet",
+        click: hideMainWindow,
+      },
+      { type: "separator" },
+      {
+        label: "Sair",
+        click: quitFromTray,
+      },
+    ]),
+  );
+
+  tray.on("click", showMainWindow);
+  tray.on("double-click", showMainWindow);
+}
+
 function createWindow(): void {
   mainWindow = new BrowserWindow({
     width: 1440,
@@ -785,9 +962,7 @@ function createWindow(): void {
       sandbox: false,
     },
     show: false,
-    icon: existsSync(join(ROOT, "assets", "icon.png"))
-      ? join(ROOT, "assets", "icon.png")
-      : undefined,
+    icon: WINDOW_ICON_PATH,
   });
 
   const revealWindow = (): void => {
@@ -804,6 +979,21 @@ function createWindow(): void {
       console.warn("[main] blocked external URL:", err.message);
     });
     return { action: "deny" };
+  });
+
+  const minimizableWindow = mainWindow as BrowserWindow & {
+    on(event: "minimize", listener: (event: Event) => void): BrowserWindow;
+  };
+
+  minimizableWindow.on("minimize", (event: Event) => {
+    event.preventDefault();
+    hideMainWindow();
+  });
+
+  mainWindow.on("close", (event) => {
+    if (isQuitting) return;
+    event.preventDefault();
+    hideMainWindow();
   });
 
   if (process.env.ELECTRON_RENDERER_URL) {
@@ -843,19 +1033,23 @@ app.whenReady().then(() => {
     });
   });
 
+  setupTray();
   createWindow();
 
   app.on("activate", () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    showMainWindow();
   });
 });
 
 app.on("window-all-closed", () => {
-  stopPythonServer();
-  if (process.platform !== "darwin") app.quit();
+  if (isQuitting) stopPythonServer();
+  if (isQuitting && process.platform !== "darwin") app.quit();
 });
 
-app.on("before-quit", () => stopPythonServer());
+app.on("before-quit", () => {
+  isQuitting = true;
+  stopPythonServer();
+});
 
 // ── IPC handlers ───────────────────────────────────────────────────────────
 
