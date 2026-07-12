@@ -1,0 +1,507 @@
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
+import { fetchBackendState, fetchCategories, fetchChannelGroups, fetchCategoryBrands } from '@/api/client'
+import type { BackendStateResponse, Category, Channel, ChannelGroup, PlayerState } from '@/types'
+import { channelToGroup } from '@/lib/groups'
+import { AppContext } from '@/context/AppContext'
+import { useFavorites } from '@/hooks/useFavorites'
+import { useHistory } from '@/hooks/useHistory'
+import Sidebar, { SYSTEM_SLUGS } from '@/components/Sidebar'
+import Hero from '@/components/Hero'
+import CategoryRow from '@/components/CategoryRow'
+import CategoryGrid from '@/components/CategoryGrid'
+import EmptyState from '@/components/EmptyState'
+import VideoPlayer from '@/components/VideoPlayer'
+import SearchOverlay from '@/components/SearchOverlay'
+import TitleBar from '@/components/TitleBar'
+import StatusOverview from '@/components/StatusOverview'
+import StatsPanel from '@/components/StatsPanel'
+import DebugPanel from '@/components/DebugPanel'
+import SettingsPanel from '@/components/SettingsPanel'
+import ProfilePanel from '@/components/ProfilePanel'
+import HubPanel from '@/components/HubPanel'
+
+interface CategoryData {
+  category: Category
+  groups: ChannelGroup[]
+  loaded: boolean
+}
+
+const CATEGORY_ORDER = [
+  'destaque', 'esportes', 'noticias', 'filmes-series',
+  'infantil', 'musica', 'religiosos', 'oficiais',
+  'latam', 'portugues', 'internacional', 'todos',
+]
+
+const VIRTUAL_FAVORITES: Category = { slug: '__favorites__', title: 'Meus Favoritos', count: 0 }
+const VIRTUAL_HISTORY: Category = { slug: '__history__', title: 'Assistido Recentemente', count: 0 }
+
+export default function App() {
+  const { favorites, isFavorite, toggle: toggleFavorite } = useFavorites()
+  const { history, push: pushHistory, remove: removeHistory, clear: clearHistory } = useHistory()
+
+  const [categories, setCategories] = useState<Category[]>([])
+  const [activeCategory, setActiveCategory] = useState<string>('__hub__')
+  const [activeBrand, setActiveBrand] = useState<string | null>(null)
+  const [sidebarOpen, setSidebarOpen] = useState(false)
+  const [fullBrands, setFullBrands] = useState<Record<string, { brand: string; count: number }[]>>({})
+  const [categoryData, setCategoryData] = useState<Map<string, CategoryData>>(new Map())
+  const [player, setPlayer] = useState<PlayerState>({ channel: null, isOpen: false, mode: 'inline' })
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [backendReady, setBackendReady] = useState(false)
+  const [backendState, setBackendState] = useState<BackendStateResponse | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [mpvAvailable, setMpvAvailable] = useState(false)
+  const requestedCategorySlugs = useRef<Set<string>>(new Set())
+
+  useEffect(() => {
+    if (window.electron) {
+      window.electron.mpvCheck()
+        .then((r) => setMpvAvailable(r.available))
+        .catch(() => setMpvAvailable(false))
+    } else {
+      // Modo web (PWA na LAN): o mpv roda na máquina do servidor; o backend
+      // informa se o binário existe lá. "Abrir no mpv" vira controle remoto.
+      fetchBackendState()
+        .then((s) => setMpvAvailable(Boolean(s.mpv_available)))
+        .catch(() => setMpvAvailable(false))
+    }
+  }, [])
+
+  const refreshBackendState = useCallback(async () => {
+    try {
+      const state = await fetchBackendState()
+      if (state.ok) setBackendState(state)
+    } catch {
+      // State is a convenience; categories are the readiness signal.
+    }
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    const init = async () => {
+      for (let i = 0; i < 25; i++) {
+        try {
+          const res = await fetchCategories()
+          if (cancelled) return
+          if (res.ok) {
+            const sorted = [...res.categories].sort((a, b) => {
+              const ia = CATEGORY_ORDER.indexOf(a.slug)
+              const ib = CATEGORY_ORDER.indexOf(b.slug)
+              if (ia === -1 && ib === -1) return a.title.localeCompare(b.title, 'pt-BR')
+              return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib)
+            })
+            setCategories(sorted)
+            setBackendReady(true)
+            setError(null)
+            void refreshBackendState()
+            return
+          }
+        } catch { /* server starting */ }
+        await new Promise(r => setTimeout(r, 600))
+      }
+      if (!cancelled) {
+        setError('Servidor IPTV indisponível. O Electron tentou iniciar o backend Python em 127.0.0.1:8472, mas não recebeu resposta.')
+      }
+    }
+    void init()
+    return () => { cancelled = true }
+  }, [refreshBackendState])
+
+  useEffect(() => {
+    if (!backendReady) return
+    void refreshBackendState()
+    const timer = window.setInterval(() => void refreshBackendState(), 10000)
+    return () => window.clearInterval(timer)
+  }, [backendReady, refreshBackendState])
+
+  const loadCategory = useCallback(async (slug: string) => {
+    if (slug.startsWith('__') || requestedCategorySlugs.current.has(slug)) return
+    const cat = categories.find(c => c.slug === slug)
+    if (!cat) return
+
+    requestedCategorySlugs.current.add(slug)
+    try {
+      const res = await fetchChannelGroups({ category: slug, limit: 40 })
+      if (res.ok) {
+        setCategoryData(prev => {
+          const next = new Map(prev)
+          next.set(slug, { category: cat, groups: res.groups, loaded: true })
+          return next
+        })
+      } else {
+        requestedCategorySlugs.current.delete(slug)
+      }
+    } catch {
+      requestedCategorySlugs.current.delete(slug)
+    }
+  }, [categories])
+
+  useEffect(() => {
+    if (!backendReady || categories.length === 0) return
+    const timers = categories.map((cat, i) =>
+      window.setTimeout(() => void loadCategory(cat.slug), i * 100)
+    )
+    return () => timers.forEach(timer => window.clearTimeout(timer))
+  }, [backendReady, categories, loadCategory])
+
+  useEffect(() => {
+    if (!backendReady || activeCategory.startsWith('__')) return
+    void loadCategory(activeCategory)
+  }, [activeCategory, backendReady, loadCategory])
+
+  // Lista COMPLETA de marcas da categoria focada (a sidebar usa isto em vez de
+  // derivar só da 1ª página de grupos carregada).
+  useEffect(() => {
+    if (!backendReady || activeCategory.startsWith('__') || fullBrands[activeCategory]) return
+    let cancelled = false
+    fetchCategoryBrands(activeCategory)
+      .then(res => { if (!cancelled && res.ok) setFullBrands(prev => ({ ...prev, [activeCategory]: res.brands })) })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [activeCategory, backendReady, fullBrands])
+
+  const openPlayer = useCallback((channel: Channel, mode: 'inline' | 'mpv' = 'inline', variants?: import('@/types').ChannelVariant[]) => {
+    setPlayer({ channel, isOpen: true, mode, variants })
+    pushHistory(channel)
+  }, [pushHistory])
+
+  const closePlayer = useCallback(() => {
+    setPlayer(p => ({ ...p, isOpen: false, channel: null }))
+  }, [])
+
+  const switchPlayerMode = useCallback((mode: 'inline' | 'mpv') => {
+    setPlayer(p => p.mode === mode ? p : { ...p, mode })
+  }, [])
+
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      // Allow browser default when typing.
+      const t = e.target
+      if (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement) return
+      // If a modal or control already handled it, don't double-handle.
+      if (e.defaultPrevented) return
+
+      if (e.key === 'Escape') {
+        if (player.isOpen) { closePlayer(); return }
+        if (searchOpen) { setSearchOpen(false); return }
+      }
+      if (e.key === '/' && !player.isOpen && !searchOpen) {
+        e.preventDefault()
+        setSearchOpen(true)
+      }
+      if ((e.key === 'k' || e.key === 'K') && (e.ctrlKey || e.metaKey) && !player.isOpen && !searchOpen) {
+        e.preventDefault()
+        setSearchOpen(true)
+      }
+    }
+    window.addEventListener('keydown', handler)
+    return () => window.removeEventListener('keydown', handler)
+  }, [player.isOpen, searchOpen, closePlayer])
+
+  const featuredGroups = categoryData.get('destaque')?.groups ?? []
+  const heroChannel = featuredGroups[0]?.primary ?? null
+  const activeData = categoryData.get(activeCategory)
+  const showFocusedSkeleton = backendReady
+    && !activeCategory.startsWith('__')
+    && activeCategory !== 'destaque'
+    && !activeData?.loaded
+  const showFocusedEmpty = backendReady
+    && !activeCategory.startsWith('__')
+    && activeCategory !== 'destaque'
+    && activeData?.loaded
+    && activeData.groups.length === 0
+
+  // Marcas (emissoras) por categoria, derivadas dos grupos já carregados.
+  // Ex: esportes -> [{brand:'ESPN', count:6}, {brand:'PREMIERE', count:5}, ...]
+  const brandsByCategory = useMemo(() => {
+    const map: Record<string, { brand: string; count: number }[]> = {}
+    for (const [slug, data] of categoryData) {
+      if (slug.startsWith('__')) continue
+      // Lista completa do backend tem prioridade; senão deriva da 1ª página.
+      if (fullBrands[slug]) { map[slug] = fullBrands[slug]; continue }
+      const counts = new Map<string, number>()
+      for (const g of data.groups) counts.set(g.brand, (counts.get(g.brand) ?? 0) + 1)
+      map[slug] = [...counts.entries()]
+        .map(([brand, count]) => ({ brand, count }))
+        .sort((a, b) => b.count - a.count || a.brand.localeCompare(b.brand, 'pt-BR'))
+    }
+    return map
+  }, [categoryData, fullBrands])
+
+  const selectCategory = useCallback((slug: string) => {
+    setActiveCategory(slug)
+    setActiveBrand(null)
+    setSidebarOpen(false)
+  }, [])
+
+  const selectBrand = useCallback((slug: string, brand: string) => {
+    setActiveCategory(slug)
+    setActiveBrand(prev => (prev === brand ? null : brand))
+    setSidebarOpen(false)
+  }, [])
+
+  if (error && activeCategory !== '__hub__') {
+    return (
+      <div className="flex h-full flex-col items-center justify-center bg-bg-base px-6 text-ink-400">
+        <div className="mb-4 text-5xl opacity-40">⚠</div>
+        <div className="mb-2 text-lg font-semibold text-ink-200">Backend indisponível</div>
+        <div className="max-w-md text-center text-sm leading-relaxed">{error}</div>
+        <div className="mt-4 rounded-xl border border-violet-500/15 bg-bg-elevated px-4 py-3 text-xs text-ink-500">
+          Tente rodar <span className="font-mono text-violet-300">python3 src/control_room_server.py --host 127.0.0.1 --port 8472</span> na raiz do projeto para ver logs detalhados.
+        </div>
+        <button onClick={() => window.location.reload()} className="btn-ghost mt-6">
+          Tentar novamente
+        </button>
+      </div>
+    )
+  }
+
+  const allSidebarCategories = [
+    ...(favorites.length > 0 ? [{ ...VIRTUAL_FAVORITES, count: favorites.length }] : []),
+    ...(history.length > 0 ? [{ ...VIRTUAL_HISTORY, count: history.length }] : []),
+    ...categories,
+  ]
+
+  return (
+    <AppContext.Provider value={{
+      favorites,
+      isFavorite,
+      toggleFavorite,
+      history,
+      pushHistory,
+      removeHistory,
+      clearHistory,
+      nowPlaying: player.channel,
+      mpvAvailable,
+    }}>
+      <div className="relative flex h-full min-h-[var(--shell-height)] flex-col overflow-hidden bg-[#07070D] text-ink-100">
+        <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,rgba(124,58,237,0.10),transparent_22%),linear-gradient(90deg,rgba(255,255,255,0.025)_1px,transparent_1px),linear-gradient(180deg,rgba(255,255,255,0.018)_1px,transparent_1px)] bg-[length:auto,44px_44px,44px_44px]" />
+        <TitleBar
+          nowPlaying={player.channel}
+          onSearch={() => setSearchOpen(true)}
+          onToggleSidebar={() => setSidebarOpen(o => !o)}
+        />
+
+        <div className="relative flex min-h-0 flex-1 overflow-hidden">
+          {/* Overlay para fechar o drawer em janelas estreitas */}
+          {sidebarOpen && (
+            <button
+              onClick={() => setSidebarOpen(false)}
+              aria-label="Fechar menu lateral"
+              className="absolute inset-0 z-30 bg-black/60 backdrop-blur-sm ipadLandscape:hidden"
+            />
+          )}
+          <div className={`absolute inset-y-0 left-0 z-40 transition-transform duration-200 ipadLandscape:static ipadLandscape:z-auto ipadLandscape:translate-x-0 ${
+            sidebarOpen ? 'translate-x-0' : '-translate-x-full'
+          }`}>
+            <Sidebar
+              categories={allSidebarCategories}
+              activeCategory={activeCategory}
+              activeBrand={activeBrand}
+              brandsByCategory={brandsByCategory}
+              onSelectCategory={selectCategory}
+              onSelectBrand={selectBrand}
+              onSearch={() => { setSearchOpen(true); setSidebarOpen(false) }}
+              onClearHistory={clearHistory}
+              nowPlaying={player.channel}
+            />
+          </div>
+
+          <main className="min-w-0 flex-1 overflow-y-auto overflow-x-hidden scroll-smooth bg-black/[0.10]" aria-label="Biblioteca IPTV" aria-busy={!backendReady || showFocusedSkeleton}>
+            {activeCategory === '__hub__' ? (
+              <HubPanel
+                backendReady={backendReady}
+                backendState={backendState}
+                onNavigate={selectCategory}
+              />
+            ) : !backendReady ? (
+              <LoadingState />
+            ) : SYSTEM_SLUGS.includes(activeCategory) ? (
+              <>
+                {activeCategory === '__stats__' && <StatsPanel backendReady={backendReady} />}
+                {activeCategory === '__debug__' && <DebugPanel />}
+                {activeCategory === '__settings__' && <SettingsPanel backendReady={backendReady} />}
+                {activeCategory === '__profile__' && <ProfilePanel />}
+              </>
+            ) : (
+              <>
+                {heroChannel && activeCategory !== '__favorites__' && activeCategory !== '__history__' && (
+                  <Hero channel={heroChannel} onPlay={openPlayer} />
+                )}
+
+                <StatusOverview
+                  categories={categories}
+                  backendState={backendState}
+                  backendReady={backendReady}
+                  mpvAvailable={mpvAvailable}
+                  activeCategory={activeCategory}
+                  onPlaylistUpdated={() => {
+                    requestedCategorySlugs.current.clear()
+                    setCategoryData(new Map())
+                    void fetchCategories().then(res => {
+                      if (res.ok) {
+                        const sorted = [...res.categories].sort((a, b) => {
+                          const ia = CATEGORY_ORDER.indexOf(a.slug)
+                          const ib = CATEGORY_ORDER.indexOf(b.slug)
+                          if (ia === -1 && ib === -1) return a.title.localeCompare(b.title, 'pt-BR')
+                          return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib)
+                        })
+                        setCategories(sorted)
+                      }
+                    }).catch(() => {})
+                  }}
+                />
+
+                <div className="space-y-7 px-[var(--page-pad)] py-5 sm:py-6 desktop:space-y-9 desktop:py-7">
+                  {/* Favoritos (virtual row) */}
+                  {favorites.length > 0 && (activeCategory === '__favorites__' || activeCategory === 'destaque') && (
+                    <CategoryRow
+                      category={{ ...VIRTUAL_FAVORITES, count: favorites.length }}
+                      groups={favorites.map(channelToGroup)}
+                      onPlay={openPlayer}
+                      isActive={activeCategory === '__favorites__'}
+                    />
+                  )}
+                  {favorites.length === 0 && activeCategory === '__favorites__' && (
+                    <EmptyState
+                      icon="♥"
+                      title="Nenhum favorito ainda"
+                      message="Clique no coração de um canal para salvá-lo aqui e ter acesso rápido depois."
+                      actionLabel="Explorar canais"
+                      onAction={() => selectCategory('destaque')}
+                    />
+                  )}
+
+                  {/* Histórico (virtual row) */}
+                  {history.length > 0 && (activeCategory === '__history__' || activeCategory === 'destaque') && (
+                    <CategoryRow
+                      category={{ ...VIRTUAL_HISTORY, count: history.length }}
+                      groups={history.map(channelToGroup)}
+                      onPlay={openPlayer}
+                      isActive={activeCategory === '__history__'}
+                    />
+                  )}
+                  {history.length === 0 && activeCategory === '__history__' && (
+                    <EmptyState
+                      icon="↺"
+                      title="Nada assistido ainda"
+                      message="Os canais que você abrir aparecem aqui para você retomar de onde parou."
+                      actionLabel="Explorar canais"
+                      onAction={() => selectCategory('destaque')}
+                    />
+                  )}
+
+                  {/* Em Destaque: fileiras horizontais (preview por categoria) */}
+                  {activeCategory === 'destaque' && categories.map(cat => {
+                    const data = categoryData.get(cat.slug)
+                    if (!data?.loaded || data.groups.length === 0) return null
+                    return (
+                      <CategoryRow
+                        key={cat.slug}
+                        category={cat}
+                        groups={data.groups}
+                        onPlay={openPlayer}
+                        isActive={false}
+                      />
+                    )
+                  })}
+
+                  {/* Categoria focada: grid em grade + filtro de marca */}
+                  {activeCategory !== 'destaque' && categories.map(cat => {
+                    if (activeCategory !== cat.slug) return null
+                    const data = categoryData.get(cat.slug)
+                    if (!data?.loaded || data.groups.length === 0) return null
+                    return (
+                      <CategoryGrid
+                        key={cat.slug}
+                        category={cat}
+                        groups={data.groups}
+                        brandFilter={activeBrand}
+                        onPlay={openPlayer}
+                        onClearBrand={() => setActiveBrand(null)}
+                      />
+                    )
+                  })}
+
+                  {showFocusedSkeleton && <FocusedCategorySkeleton />}
+                  {showFocusedEmpty && (
+                    <EmptyCategoryState
+                      title="Nada carregado nesta seção"
+                      message="O backend respondeu, mas esta categoria não tem canais filtrados agora. Tente buscar pelo nome do canal ou rode uma atualização da biblioteca."
+                      onSearch={() => setSearchOpen(true)}
+                    />
+                  )}
+                </div>
+              </>
+            )}
+          </main>
+        </div>
+
+        {player.isOpen && player.channel && (
+          <VideoPlayer
+            channel={player.channel}
+            mode={player.mode}
+            variants={player.variants}
+            onClose={closePlayer}
+            onSwitchMode={switchPlayerMode}
+            onPlay={openPlayer}
+          />
+        )}
+
+        {searchOpen && (
+          <SearchOverlay
+            onClose={() => setSearchOpen(false)}
+            onPlay={openPlayer}
+          />
+        )}
+      </div>
+    </AppContext.Provider>
+  )
+}
+
+function LoadingState() {
+  return (
+    <div className="flex flex-col">
+      <div className="skeleton h-[var(--hero-min)] w-full" />
+      <div className="mx-[var(--page-pad)] -mt-7 h-24 rounded-2xl border border-violet-500/10 bg-bg-surface/70 backdrop-blur-xl sm:h-28" />
+      <div className="space-y-7 px-[var(--page-pad)] py-5 sm:space-y-8 sm:py-6">
+        {[1, 2, 3].map(i => (
+          <div key={i}>
+            <div className="skeleton h-4 w-36 rounded mb-4" />
+            <div className="flex gap-4">
+              {[1, 2, 3, 4, 5, 6].map(j => (
+                <div key={j} className="skeleton h-36 w-[var(--card-min)] flex-shrink-0 rounded-xl" />
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function FocusedCategorySkeleton() {
+  return (
+    <div className="animate-fade-in rounded-2xl border border-violet-500/10 bg-bg-surface/50 p-4">
+      <div className="skeleton mb-4 h-4 w-44 rounded" />
+      <div className="flex gap-4 overflow-hidden">
+        {[1, 2, 3, 4, 5].map(i => (
+          <div key={i} className="skeleton h-44 w-[var(--card-min)] flex-shrink-0 rounded-xl" />
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function EmptyCategoryState({ title, message, onSearch }: { title: string; message: string; onSearch: () => void }) {
+  return (
+    <div className="animate-fade-in rounded-2xl border border-violet-500/10 bg-bg-surface/60 px-[var(--page-pad)] py-10 text-center sm:py-12">
+      <div className="mb-3 text-4xl opacity-40">◎</div>
+      <h2 className="mb-2 text-base font-bold text-ink-200">{title}</h2>
+      <p className="mx-auto max-w-lg text-sm leading-relaxed text-ink-500">{message}</p>
+      <button onClick={onSearch} className="btn-ghost mt-6 text-sm">
+        Buscar canais
+      </button>
+    </div>
+  )
+}

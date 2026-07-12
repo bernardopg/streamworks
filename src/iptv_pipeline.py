@@ -3699,7 +3699,7 @@ def search_entries(
 def render_dashboard(stats: dict | None = None) -> Path:
     """Render the local dashboard/Streamworks page.
 
-    The HTML, CSS and JS live in ``src/webui/`` so iteration on the UI
+    The HTML, CSS and JS live in ``src/reporting/dashboard/`` so iteration on the UI
     does not require touching Python code. The template uses
     ``__PLACEHOLDER__`` tokens (not ``{{}}`` or ``str.format``) to keep the
     CSS/JS readable and free of escape noise.
@@ -3789,14 +3789,14 @@ def render_dashboard(stats: dict | None = None) -> Path:
     checked = max(1, validation.get("total_checked", 1))
     success_pct = round((validation.get("valid", 0) / checked) * 100, 2)
 
-    webui_src = ROOT / "src" / "webui"
-    template = (webui_src / "index.html").read_text(encoding="utf-8")
+    dashboard_src = ROOT / "src" / "reporting" / "dashboard"
+    template = (dashboard_src / "index.html").read_text(encoding="utf-8")
 
     # Copy the CSS/JS alongside the generated page so the dashboard stays
     # portable (opening index.html directly in a browser still works) and
     # the Streamworks server can serve them as plain static files.
     for asset in ("styles.css", "app.js"):
-        src = webui_src / asset
+        src = dashboard_src / asset
         if src.exists():
             (DASHBOARD_DIR / asset).write_text(
                 src.read_text(encoding="utf-8"), encoding="utf-8"

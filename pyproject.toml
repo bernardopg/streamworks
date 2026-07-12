@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "streamworks"
-version = "0.1.0"
-description = "Streamworks: pipeline local para descobrir, validar e consumir playlists M3U"
+version = "1.0.0"
+description = "StreamWorks Hub: streaming, operações e distribuição multiplataforma"
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
@@ -40,10 +40,7 @@ dev = [
 ]
 
 [project.scripts]
-streamworks = "iptv_ops:main"
-iptv-workspace = "iptv_ops:main"
-iptv-gui = "iptv_gui:main"
-iptv-launcher = "iptv_launcher:main"
+streamworks = "streamworks_hub:main"
 
 [project.urls]
 Repository = "https://gitlab.com/bernardopg/streamworks"
@@ -55,7 +52,7 @@ where = ["src"]
 "" = "src"
 
 [tool.setuptools]
-py-modules = ["control_room_server", "iptv_gui", "iptv_launcher", "iptv_live", "iptv_ops", "iptv_pipeline", "iptv_predictive", "iptv_qos"]
+py-modules = ["control_room_server", "streamworks_hub", "iptv_live", "iptv_ops", "iptv_pipeline", "iptv_predictive", "iptv_qos"]
 
 [tool.setuptools.package-data]
 "*" = ["*.txt", "*.json", "*.html", "*.css", "*.js"]

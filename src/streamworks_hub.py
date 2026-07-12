@@ -1,0 +1,305 @@
+"""Single entry point for every StreamWorks surface.
+
+``streamworks`` opens the Hub by default, serves the same renderer as a PWA,
+delegates operational commands to :mod:`iptv_ops`, and installs the Linux
+desktop integration.  Keeping orchestration here avoids wrapper drift.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+from typing import Sequence
+
+
+APP_NAME = "StreamWorks Hub"
+APP_VERSION = "1.0.0"
+DEFAULT_PORT = 8472
+STALE_DESKTOP_FILES = (
+    "iptv-control-room.desktop",
+    "iptv-manager.desktop",
+    "iptv-manager-gui.desktop",
+)
+
+
+def _is_project_root(path: Path) -> bool:
+    return all(
+        (path / marker).exists()
+        for marker in (
+            "pyproject.toml",
+            "apps/hub/package.json",
+            "src/control_room_server.py",
+        )
+    )
+
+
+def project_root() -> Path:
+    configured = os.environ.get("STREAMWORKS_ROOT")
+    if configured:
+        candidate = Path(configured).expanduser().resolve()
+        if _is_project_root(candidate):
+            return candidate
+        raise RuntimeError(f"STREAMWORKS_ROOT inválido: {candidate}")
+
+    here = Path(__file__).resolve()
+    for candidate in (
+        Path.cwd().resolve(),
+        *Path.cwd().resolve().parents,
+        here.parent,
+        *here.parents,
+    ):
+        if _is_project_root(candidate):
+            return candidate
+    raise RuntimeError("checkout StreamWorks não encontrado")
+
+
+def _run(command: Sequence[str], *, cwd: Path) -> int:
+    try:
+        return subprocess.call(list(command), cwd=cwd)
+    except FileNotFoundError as exc:
+        print(f"Dependência ausente: {exc.filename}", file=sys.stderr)
+        return 127
+
+
+def _prepare_hub(root: Path, *, rebuild: bool = False) -> int:
+    hub = root / "apps" / "hub"
+    if not (hub / "node_modules").is_dir():
+        print("[StreamWorks] Instalando dependências do Hub…")
+        code = _run(("npm", "ci", "--prefer-offline"), cwd=hub)
+        if code:
+            return code
+    if rebuild or not (hub / "out" / "renderer" / "index.html").is_file():
+        print("[StreamWorks] Compilando o Hub…")
+        return _run(("npm", "run", "build"), cwd=hub)
+    return 0
+
+
+def launch_desktop(root: Path, *, dev: bool = False, rebuild: bool = False) -> int:
+    if dev:
+        if not (root / "apps" / "hub" / "node_modules").is_dir():
+            code = _prepare_hub(root)
+            if code:
+                return code
+        return _run(("npm", "run", "dev"), cwd=root / "apps" / "hub")
+    code = _prepare_hub(root, rebuild=rebuild)
+    if code:
+        return code
+    return _run(("npm", "start"), cwd=root / "apps" / "hub")
+
+
+def launch_web(root: Path, *, host: str, port: int, rebuild: bool = False) -> int:
+    code = _prepare_hub(root, rebuild=rebuild)
+    if code:
+        return code
+    url_host = "127.0.0.1" if host == "0.0.0.0" else host
+    print(f"[StreamWorks] PWA: http://{url_host}:{port}/app/")
+    return _run(
+        (
+            sys.executable,
+            "-u",
+            str(root / "src" / "control_room_server.py"),
+            "--host",
+            host,
+            "--port",
+            str(port),
+        ),
+        cwd=root,
+    )
+
+
+def desktop_entry(icon: str = "streamworks") -> str:
+    return "\n".join(
+        (
+            "[Desktop Entry]",
+            "Version=1.0",
+            "Type=Application",
+            f"Name={APP_NAME}",
+            "GenericName=Streaming Hub",
+            "Comment=Central de streaming, operações e distribuição StreamWorks",
+            "Exec=streamworks desktop",
+            "TryExec=streamworks",
+            f"Icon={icon}",
+            "Terminal=false",
+            "Categories=AudioVideo;Player;Video;TV;",
+            "Keywords=streamworks;iptv;tv;streaming;hub;pwa;android;",
+            "StartupNotify=true",
+            "StartupWMClass=streamworks",
+            "X-GNOME-UsesNotifications=true",
+            "",
+        )
+    )
+
+
+def install_linux_desktop(root: Path) -> int:
+    data_home = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share"))
+    bin_home = Path.home() / ".local" / "bin"
+    applications = data_home / "applications"
+    applications.mkdir(parents=True, exist_ok=True)
+    bin_home.mkdir(parents=True, exist_ok=True)
+
+    launcher = bin_home / "streamworks"
+    if launcher.exists() or launcher.is_symlink():
+        launcher.unlink()
+    launcher.symlink_to(root / "streamworks")
+
+    for source in sorted(
+        (root / "assets" / "icons" / "hicolor").glob("*x*/apps/streamworks.png")
+    ):
+        target = (
+            data_home
+            / "icons"
+            / "hicolor"
+            / source.parent.parent.name
+            / "apps"
+            / source.name
+        )
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, target)
+
+    local_icon = (
+        data_home / "icons" / "hicolor" / "256x256" / "apps" / "streamworks.png"
+    )
+    entry = applications / "streamworks.desktop"
+    entry.write_text(desktop_entry(str(local_icon)), encoding="utf-8")
+    entry.chmod(0o644)
+
+    for stale in STALE_DESKTOP_FILES:
+        (applications / stale).unlink(missing_ok=True)
+    (
+        data_home / "icons" / "hicolor" / "256x256" / "apps" / "iptv-control-room.png"
+    ).unlink(missing_ok=True)
+
+    cache_commands = (
+        ("update-desktop-database", str(applications)),
+        ("gtk-update-icon-cache", "-f", "-t", str(data_home / "icons" / "hicolor")),
+    )
+    for command in cache_commands:
+        if shutil.which(command[0]):
+            subprocess.run(
+                command,
+                check=False,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+
+    print(f"Instalado: {entry}")
+    print(f"Launcher: {launcher}")
+    return 0
+
+
+def doctor(root: Path) -> int:
+    checks = {
+        "Python 3.11+": sys.version_info >= (3, 11),
+        "Node.js": shutil.which("node") is not None,
+        "npm": shutil.which("npm") is not None,
+        "FFmpeg": shutil.which("ffmpeg") is not None,
+        "mpv (opcional)": shutil.which("mpv") is not None,
+        "Hub": (root / "apps" / "hub" / "package.json").is_file(),
+        "Android": (root / "apps" / "android" / "gradlew").is_file(),
+    }
+    width = max(len(label) for label in checks)
+    for label, ok in checks.items():
+        optional = label.endswith("(opcional)")
+        status = "ok" if ok else ("opcional" if optional else "ausente")
+        print(f"{label:<{width}}  {status}")
+    return (
+        0
+        if all(ok or label.endswith("(opcional)") for label, ok in checks.items())
+        else 1
+    )
+
+
+def _desktop_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="streamworks desktop", description="Abre o StreamWorks Hub."
+    )
+    parser.add_argument(
+        "--dev", action="store_true", help="Electron/Vite com hot reload"
+    )
+    parser.add_argument(
+        "--rebuild", action="store_true", help="recompila antes de abrir"
+    )
+    return parser
+
+
+def _web_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="streamworks web", description="Serve o Hub como PWA."
+    )
+    parser.add_argument(
+        "--local", action="store_true", help="escuta apenas em 127.0.0.1"
+    )
+    parser.add_argument("--port", type=int, default=DEFAULT_PORT)
+    parser.add_argument("--rebuild", action="store_true")
+    return parser
+
+
+def print_help() -> None:
+    print(
+        f"""{APP_NAME} {APP_VERSION}
+
+Uso:
+  streamworks                     abre o Hub
+  streamworks desktop [opções]    abre Electron (ou --dev)
+  streamworks web [opções]        serve a PWA na rede
+  streamworks install             instala integração Linux/XDG
+  streamworks doctor              verifica o ambiente
+  streamworks <comando pipeline>  executa a CLI operacional
+
+Exemplos:
+  streamworks update
+  streamworks validate --preset balanced
+  streamworks web --local --port 9000
+"""
+    )
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = list(sys.argv[1:] if argv is None else argv)
+    try:
+        root = project_root()
+    except RuntimeError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+
+    if not args:
+        return launch_desktop(root)
+    command, *rest = args
+    if command in {"-h", "--help", "help"}:
+        print_help()
+        return 0
+    if command in {"desktop", "hub"}:
+        parsed = _desktop_parser().parse_args(rest)
+        return launch_desktop(root, dev=parsed.dev, rebuild=parsed.rebuild)
+    if command == "web":
+        parsed = _web_parser().parse_args(rest)
+        return launch_web(
+            root,
+            host="127.0.0.1" if parsed.local else "0.0.0.0",
+            port=parsed.port,
+            rebuild=parsed.rebuild,
+        )
+    if command == "install":
+        if sys.platform != "linux":
+            print("A instalação XDG está disponível apenas no Linux.", file=sys.stderr)
+            return 2
+        return install_linux_desktop(root)
+    if command == "doctor":
+        return doctor(root)
+    if command == "version":
+        print(APP_VERSION)
+        return 0
+    if command == "cli":
+        args = rest
+
+    from iptv_ops import main as operations_main
+
+    return operations_main(args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

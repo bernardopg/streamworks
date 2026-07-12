@@ -46,7 +46,7 @@ EDITABLE_CONFIGS: dict[str, tuple[Path, str]] = {
 MPV_SOCKET = Path(os.environ.get("IPTV_MPV_SOCKET", "/tmp/streamworks-mpv.sock"))
 # Renderer React buildado (electron-vite) servido como PWA em /app/ — mesma UI
 # do desktop, consumida por Safari/iPad na LAN.
-WEB_APP_DIR = ROOT / "app" / "out" / "renderer"
+WEB_APP_DIR = ROOT / "apps" / "hub" / "out" / "renderer"
 FAVICON_FILES = (
     ASSETS_DIR / "favicon.ico",
     WEB_APP_DIR / "icons" / "favicon.ico",
@@ -2264,7 +2264,7 @@ def _start_validate(preset: str = "fast") -> tuple[bool, str]:
 
 
 def _start_pipeline_cmd(cmd: list[str], label: str) -> tuple[bool, str]:
-    """Launch an arbitrary `./iptv` sub-command in a background thread.
+    """Launch an arbitrary `streamworks` sub-command in a background thread.
 
     Reuses _update_state/_update_lock so only one pipeline job runs at a time.
     `cmd` must be a list without shell=True, e.g. [str(ROOT/"iptv"), "fetch"].

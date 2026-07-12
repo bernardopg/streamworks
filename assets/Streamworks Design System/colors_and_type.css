@@ -1,15 +1,13 @@
 /* ==========================================================================
-   Streamworks — design tokens
+   StreamWorks — design tokens
    --------------------------------------------------------------------------
    This file holds the canonical colors, type and motion tokens for the
-   Streamworks project. Two product surfaces share these tokens:
+   StreamWorks project. Two product surfaces share these tokens:
 
-     • iptv-app/      — Electron + React desktop app ("Streamworks")
+     • streamworks-hub/      — Electron + React + PWA ("StreamWorks Hub")
                         violet accent over near-black canvas
-     • iptv-webui/    — Python-served local Streamworks server
+     • streamworks-report/   — generated Python operations report
                         violet accent over deep-black canvas
-     • iptv-gui/      — Tk desktop launcher (matches the Streamworks palette)
-
    Both surfaces are dark-only. Use the appropriate scope for each surface.
    The shared tokens (--ink-*, --good, --warn, --bad, type, motion) live
    on :root and apply everywhere.
@@ -96,7 +94,7 @@
 }
 
 /* =========================================================================
-   SURFACE A — iptv-app (Electron React) "Streamworks"
+   SURFACE A — streamworks-hub (Electron React) "Streamworks"
    Dark violet broadcast theme. Use class .surface-app to scope.
    ========================================================================= */
 .surface-app,
@@ -178,7 +176,7 @@
 }
 
 /* =========================================================================
-   SURFACE B — iptv-webui + iptv-gui "Streamworks operations"
+   SURFACE B — streamworks-report + streamworks-hub "Streamworks operations"
    Deep-black canvas with violet broadcast signal. Use .surface-webui to scope.
    ========================================================================= */
 .surface-webui,

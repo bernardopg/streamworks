@@ -1,0 +1,1203 @@
+import {
+  app,
+  BrowserWindow,
+  Menu,
+  shell,
+  ipcMain,
+  nativeTheme,
+  nativeImage,
+  session,
+  net,
+  protocol,
+  Tray,
+  Notification,
+} from "electron";
+import type { Event, NativeImage } from "electron";
+import { join, dirname } from "path";
+import { fileURLToPath } from "url";
+import { spawn, execFile, ChildProcess } from "child_process";
+import { cpSync, existsSync, mkdirSync } from "fs";
+import { randomBytes } from "crypto";
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+
+nativeTheme.themeSource = "dark";
+app.setName("StreamWorks Hub");
+if (process.platform === "linux") {
+  const linuxApp = app as typeof app & { setDesktopName?: (name: string) => void };
+  linuxApp.setDesktopName?.("streamworks.desktop");
+  app.commandLine.appendSwitch("class", "streamworks");
+}
+
+const CONTROL_TOKEN = randomBytes(32).toString("base64url");
+process.env.IPTV_CONTROL_TOKEN = CONTROL_TOKEN;
+
+// ── Ring buffer de logs do servidor (para o painel Debug do renderer) ────────
+interface LogEntry {
+  ts: number;
+  level: "info" | "warn" | "error";
+  source: "server" | "main";
+  text: string;
+}
+const LOG_RING_MAX = 500;
+const logRing: LogEntry[] = [];
+
+function classifyLevel(text: string): LogEntry["level"] {
+  const lower = text.toLowerCase();
+  if (lower.includes("[error]") || lower.includes("error") || lower.includes("traceback"))
+    return "error";
+  if (lower.includes("[warn]") || lower.includes("warning")) return "warn";
+  return "info";
+}
+
+function pushLog(source: LogEntry["source"], text: string, level?: LogEntry["level"]): void {
+  const entry: LogEntry = {
+    ts: Date.now(),
+    level: level ?? classifyLevel(text),
+    source,
+    text,
+  };
+  logRing.push(entry);
+  if (logRing.length > LOG_RING_MAX) logRing.splice(0, logRing.length - LOG_RING_MAX);
+  // Empurra para todas as janelas abertas (renderer assina via window.electron.onServerLog).
+  for (const win of BrowserWindow.getAllWindows()) {
+    win.webContents.send("server:log", entry);
+  }
+}
+
+// Registrar esquema privilegiado ANTES de app.whenReady()
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: "iptv",
+    privileges: {
+      secure: true,
+      standard: true,
+      stream: true,
+      corsEnabled: true,
+      supportFetchAPI: true,
+    },
+  },
+]);
+
+// Alguns compositors Wayland/GBM não suportam YUV_420_BIPLANAR para scanout.
+if (process.platform === "linux") {
+  // Prefere Wayland em compositors como Hyprland, mas permite fallback para X11.
+  app.commandLine.appendSwitch("ozone-platform-hint", "auto");
+  // Chromium 145+/Electron 42 pode tentar inicializar Vulkan em Wayland e
+  // emitir ruído no startup. Mantemos VA-API ativo: HEVC/H.265 depende dele
+  // em vários drivers Linux; só o caminho Vulkan é desativado.
+  app.commandLine.appendSwitch("disable-vulkan");
+  app.commandLine.appendSwitch("disable-vulkan-surface");
+  app.commandLine.appendSwitch("disable-gpu-memory-buffer-video-frames");
+  app.commandLine.appendSwitch(
+    "disable-features",
+    "Vulkan,VulkanFromANGLE,DefaultANGLEVulkan",
+  );
+  app.commandLine.appendSwitch("use-angle", "gl");
+  app.commandLine.appendSwitch("enable-features", "PlatformHEVCDecoderSupport");
+}
+
+const BACKEND_PORT = 8472;
+const BACKEND_HOST = "127.0.0.1";
+const STREAM_PROBE_TIMEOUT_MS = 8000;
+const ROOT = join(__dirname, "..", "..", "..", "..");
+const BACKEND_URL = `http://${BACKEND_HOST}:${BACKEND_PORT}`;
+const RENDERER_ICON_PATH = join(__dirname, "..", "renderer", "icons", "icon-512.png");
+const RENDERER_TRAY_ICON_PATH = join(__dirname, "..", "renderer", "icons", "streamworks-tray-32.png");
+const RUNTIME_TEMPLATE_ROOT = join(process.resourcesPath, "streamworks-template");
+const WINDOW_ICON_PATH = [
+  ...(app.isPackaged ? [RENDERER_ICON_PATH] : []),
+  join(ROOT, "assets", "streamworks.png"),
+  RENDERER_ICON_PATH,
+].find((path) => existsSync(path));
+const TRAY_ICON_PATH = [
+  ...(app.isPackaged ? [RENDERER_TRAY_ICON_PATH] : []),
+  join(ROOT, "apps", "hub", "src", "renderer", "public", "icons", "streamworks-tray-32.png"),
+  RENDERER_TRAY_ICON_PATH,
+].find((path) => existsSync(path));
+
+let tray: Tray | null = null;
+let isQuitting = false;
+let packagedWorkspaceRoot: string | null | undefined;
+// GNOME e alguns compositors Wayland não expõem um StatusNotifier visível.
+// No Linux, esconder no botão fechar só é seguro quando o operador o habilita.
+const CLOSE_TO_TRAY_ENABLED =
+  process.platform !== "linux" || process.env.STREAMWORKS_CLOSE_TO_TRAY === "1";
+
+function safeHttpUrl(raw: string): string | null {
+  try {
+    const parsed = new URL(raw);
+    if (!["http:", "https:"].includes(parsed.protocol)) return null;
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
+function safePlaybackUrl(raw: string): string | null {
+  try {
+    const parsed = new URL(raw);
+    if (!["http:", "https:", "rtmp:", "rtmps:", "rtsp:", "udp:"].includes(parsed.protocol)) {
+      return null;
+    }
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
+function openExternalSafe(raw: string): Promise<void> {
+  const url = safeHttpUrl(raw);
+  if (!url) return Promise.reject(new Error("URL externa bloqueada"));
+  return shell.openExternal(url);
+}
+
+function getPreloadPath(): string {
+  const mjsPreload = join(__dirname, "..", "preload", "index.mjs");
+  if (existsSync(mjsPreload)) return mjsPreload;
+  return join(__dirname, "..", "preload", "index.js");
+}
+
+let mainWindow: BrowserWindow | null = null;
+let pythonServer: ChildProcess | null = null;
+let cachedMpvPath: string | null | undefined;
+let cachedFfmpegPath: string | null | undefined;
+let backendPortConflictHandled = false;
+let externalBackendResponding = false;
+let readyNotificationSent = false;
+
+const UPSTREAM_HEADERS = {
+  "User-Agent":
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+  Accept: "*/*",
+  "Accept-Encoding": "identity",
+  Connection: "keep-alive",
+};
+
+// ── HLS manifest URL rewriter ──────────────────────────────────────────────
+
+function resolveSegmentUrl(segment: string, base: URL): string {
+  try {
+    return new URL(segment, base).toString();
+  } catch {
+    return segment;
+  }
+}
+
+function rewriteHlsManifest(manifest: string, baseUrl: string): string {
+  let base: URL;
+  try {
+    base = new URL(baseUrl);
+  } catch {
+    return manifest;
+  }
+  const proxyBase = "iptv://stream?url=";
+
+  return manifest
+    .split("\n")
+    .map((line) => {
+      const trimmed = line.trim();
+      if (trimmed === "") return line;
+      if (trimmed.startsWith("#")) {
+        return line.replace(/URI="([^"]+)"/g, (_m, uri) => {
+          return `URI="${proxyBase}${encodeURIComponent(resolveSegmentUrl(uri, base))}"`;
+        });
+      }
+      return proxyBase + encodeURIComponent(resolveSegmentUrl(trimmed, base));
+    })
+    .join("\n");
+}
+
+function parseHlsLines(manifest: string): string[] {
+  return manifest
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+}
+
+async function fetchUpstreamText(url: string): Promise<string> {
+  const resp = await net.fetch(url, {
+    bypassCustomProtocolHandlers: true,
+    headers: UPSTREAM_HEADERS,
+  } as RequestInit);
+  return resp.text();
+}
+
+function pickHlsVariant(manifest: string, baseUrl: string): string {
+  const lines = parseHlsLines(manifest);
+  let pendingBandwidth = -1;
+  let bestBandwidth = -1;
+  let bestUrl = "";
+
+  for (const line of lines) {
+    if (line.startsWith("#EXT-X-STREAM-INF")) {
+      const match = /(?:^|,)BANDWIDTH=(\d+)/.exec(line);
+      pendingBandwidth = match ? Number(match[1]) : 0;
+      continue;
+    }
+    if (line.startsWith("#")) continue;
+    if (pendingBandwidth >= 0) {
+      if (pendingBandwidth >= bestBandwidth) {
+        bestBandwidth = pendingBandwidth;
+        bestUrl = resolveSegmentUrl(line, new URL(baseUrl));
+      }
+      pendingBandwidth = -1;
+    }
+  }
+
+  return bestUrl || baseUrl;
+}
+
+function parseHlsTargetDuration(manifest: string): number {
+  const match = /^#EXT-X-TARGETDURATION:(\d+)/m.exec(manifest);
+  return match ? Math.max(1, Number(match[1])) : 6;
+}
+
+function parseHlsSegments(manifest: string, baseUrl: string): string[] {
+  const base = new URL(baseUrl);
+  return parseHlsLines(manifest)
+    .filter((line) => !line.startsWith("#"))
+    .map((line) => resolveSegmentUrl(line, base));
+}
+
+async function createHlsTsRelayResponse(targetUrl: string): Promise<Response> {
+  let mediaUrl = targetUrl;
+  const initialManifest = await fetchUpstreamText(targetUrl);
+  if (initialManifest.includes("#EXT-X-STREAM-INF")) {
+    mediaUrl = pickHlsVariant(initialManifest, targetUrl);
+  }
+
+  const sent = new Set<string>();
+  let cancelled = false;
+  const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  const body = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      let closed = false;
+      const safeEnqueue = (chunk: Uint8Array): void => {
+        if (!closed) controller.enqueue(chunk);
+      };
+      const safeClose = (): void => {
+        if (!closed) {
+          closed = true;
+          controller.close();
+        }
+      };
+      const safeError = (err: unknown): void => {
+        if (!closed) {
+          closed = true;
+          controller.error(err);
+        }
+      };
+      try {
+        while (!cancelled) {
+          const manifest = await fetchUpstreamText(mediaUrl);
+          const targetDuration = parseHlsTargetDuration(manifest);
+          const segments = parseHlsSegments(manifest, mediaUrl);
+          const pending = segments.filter((segment) => !sent.has(segment));
+          const batch = sent.size === 0 ? pending.slice(-2) : pending;
+
+          for (const segment of batch) {
+            if (cancelled) break;
+            sent.add(segment);
+            const resp = await net.fetch(segment, {
+              bypassCustomProtocolHandlers: true,
+              headers: UPSTREAM_HEADERS,
+            } as RequestInit);
+            if (!resp.ok) continue;
+            safeEnqueue(new Uint8Array(await resp.arrayBuffer()));
+          }
+
+          if (manifest.includes("#EXT-X-ENDLIST")) break;
+          await sleep(Math.max(1000, targetDuration * 500));
+        }
+        safeClose();
+      } catch (err) {
+        safeError(err);
+      }
+    },
+    cancel() {
+      cancelled = true;
+    },
+  });
+
+  return new Response(body, {
+    status: 200,
+    headers: {
+      "Access-Control-Allow-Origin": "*",
+      "Content-Type": "video/mp2t",
+    },
+  });
+}
+
+async function findFfmpegPath(): Promise<string | null> {
+  if (cachedFfmpegPath !== undefined) return cachedFfmpegPath;
+
+  const candidates = ["/usr/bin/ffmpeg", "/bin/ffmpeg", "/usr/local/bin/ffmpeg"];
+  for (const candidate of candidates) {
+    if (existsSync(candidate)) {
+      cachedFfmpegPath = candidate;
+      return candidate;
+    }
+  }
+
+  cachedFfmpegPath = await new Promise<string | null>((resolve) => {
+    execFile("which", ["ffmpeg"], (err, stdout) => {
+      const found = stdout.toString().trim();
+      resolve(err || !found ? null : found);
+    });
+  });
+  return cachedFfmpegPath;
+}
+
+async function createHlsTranscodeResponse(targetUrl: string): Promise<Response> {
+  const ffmpegPath = await findFfmpegPath();
+  if (!ffmpegPath) {
+    return new Response("ffmpeg não encontrado para transcodificar áudio incompatível", { status: 503 });
+  }
+
+  const headerLines = Object.entries(UPSTREAM_HEADERS)
+    .filter(([key]) => key.toLowerCase() !== "connection")
+    .map(([key, value]) => `${key}: ${value}`)
+    .join("\r\n");
+
+  const child = spawn(
+    ffmpegPath,
+    [
+      "-hide_banner",
+      "-loglevel", "warning",
+      "-user_agent", UPSTREAM_HEADERS["User-Agent"],
+      "-headers", `${headerLines}\r\n`,
+      "-i", targetUrl,
+      "-map", "0:v:0",
+      "-map", "0:a:0?",
+      "-c:v", "copy",
+      "-c:a", "aac",
+      "-b:a", "128k",
+      "-movflags", "frag_keyframe+empty_moov+default_base_moof",
+      "-f", "mp4",
+      "pipe:1",
+    ],
+    { stdio: ["ignore", "pipe", "pipe"] },
+  );
+
+  child.stderr?.on("data", (chunk: Buffer) => {
+    const text = chunk.toString("utf-8").trim();
+    if (text) pushLog("main", `[ffmpeg] ${text}`, "warn");
+  });
+
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      let closed = false;
+      const safeEnqueue = (chunk: Buffer): void => {
+        if (!closed) controller.enqueue(new Uint8Array(chunk));
+      };
+      const safeClose = (): void => {
+        if (!closed) {
+          closed = true;
+          controller.close();
+        }
+      };
+      const safeError = (err: Error): void => {
+        if (!closed) {
+          closed = true;
+          controller.error(err);
+        }
+      };
+      child.stdout?.on("data", safeEnqueue);
+      child.stdout?.on("end", safeClose);
+      child.stdout?.on("error", safeError);
+      child.on("error", safeError);
+      child.on("close", (code) => {
+        if (code && code !== 0) pushLog("main", `[ffmpeg] transcode exited with code ${code}`, "warn");
+        safeClose();
+      });
+    },
+    cancel() {
+      if (!child.killed) child.kill("SIGTERM");
+    },
+  });
+
+  return new Response(body, {
+    status: 200,
+    headers: {
+      "Access-Control-Allow-Origin": "*",
+      "Content-Type": "video/mp4",
+    },
+  });
+}
+
+// net.fetch NÃO popula resp.url com a URL final após redirects (vem vazio).
+// Sem a URL final, segmentos com path absoluto (/hls/seg.ts) num manifest que
+// foi redirecionado resolvem contra o HOST ERRADO (origem em vez do destino),
+// retornam 403 e o vídeo fica preto. net.request expõe a URL final no evento
+// 'redirect'. Resolvemos a cadeia uma vez e usamos como base do rewrite.
+function resolveFinalUrl(url: string): Promise<string> {
+  return new Promise((resolve) => {
+    let last = url;
+    let settled = false;
+    const done = (): void => {
+      if (settled) return;
+      settled = true;
+      resolve(last);
+    };
+    try {
+      const req = net.request({ url, redirect: "follow" });
+      for (const [k, v] of Object.entries(UPSTREAM_HEADERS)) req.setHeader(k, v);
+      req.on("redirect", (_status, _method, redirectUrl) => {
+        last = redirectUrl;
+        req.followRedirect();
+      });
+      req.on("response", (res) => {
+        // Já temos a URL final nos headers; não precisamos do corpo aqui.
+        res.on("data", () => {});
+        res.on("end", done);
+        res.on("error", done);
+        // Aborta cedo: streams live nunca terminam o 'end' sozinhos.
+        try { req.abort(); } catch { /* noop */ }
+        done();
+      });
+      req.on("error", done);
+      req.end();
+    } catch {
+      done();
+    }
+  });
+}
+
+// ── iptv:// protocol handler (native Electron, usa net.fetch) ─────────────
+
+function setupIptvProtocol(): void {
+  session.defaultSession.protocol.handle("iptv", async (request) => {
+    let targetUrl: string;
+    try {
+      const parsed = new URL(request.url);
+      const urlParam = parsed.searchParams.get("url");
+      if (!urlParam)
+        return new Response("Missing url parameter", { status: 400 });
+      const safeUrl = safeHttpUrl(urlParam);
+      if (!safeUrl)
+        return new Response("Unsupported upstream protocol", { status: 400 });
+      targetUrl = safeUrl;
+      if (parsed.searchParams.get("mode") === "hls-ts") {
+        return createHlsTsRelayResponse(targetUrl);
+      }
+      if (parsed.searchParams.get("mode") === "hls-transcode") {
+        return createHlsTranscodeResponse(targetUrl);
+      }
+    } catch {
+      return new Response("Bad request", { status: 400 });
+    }
+
+    try {
+      const resp = await net.fetch(targetUrl, {
+        bypassCustomProtocolHandlers: true,
+        headers: UPSTREAM_HEADERS,
+      } as RequestInit);
+
+      const contentType = resp.headers.get("content-type") ?? "";
+      const ctBase = contentType.toLowerCase().split(";")[0].trim();
+      const responseUrl = resp.url || targetUrl;
+
+      // Content-Type binário de mídia tem prioridade absoluta: alguns servidores
+      // entregam MPEG-TS cru numa URL terminada em .m3u8 (ex: shorteners que
+      // redirecionam para video/mp2t). Reescrever esses bytes como texto de
+      // manifest os corrompe → tela preta. Nunca tratar como HLS nesse caso.
+      const BINARY_MEDIA_CT = new Set([
+        "video/mp2t",
+        "video/mpeg",
+        "audio/mp2t",
+        "video/mp4",
+        "application/mp4",
+        "video/webm",
+        "video/ogg",
+      ]);
+      const ctIsBinaryMedia = BINARY_MEDIA_CT.has(ctBase);
+      const ctIsHls =
+        ctBase.includes("mpegurl") || ctBase.includes("x-mpegurl");
+
+      const outHeaders: Record<string, string> = {
+        "Access-Control-Allow-Origin": "*",
+        "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
+      };
+
+      // Heurística por extensão só vale quando o servidor não declarou um
+      // content-type de mídia binária explícito.
+      const extLooksHls =
+        /\.m3u8?($|\?)/i.test(targetUrl) || /\.m3u8?($|\?)/i.test(responseUrl);
+      const maybeHls = !ctIsBinaryMedia && (ctIsHls || extLooksHls);
+
+      if (maybeHls) {
+        // Confirma por sniff dos primeiros bytes: HLS real começa com #EXTM3U.
+        // Não use arrayBuffer() antes de confirmar: alguns shorteners anunciam
+        // .m3u8 mas redirecionam para MPEG-TS contínuo; bufferizar isso trava
+        // para sempre e o player fica carregando.
+        const reader = resp.body?.getReader();
+        if (!reader) {
+          outHeaders["Content-Type"] = contentType || "application/octet-stream";
+          return new Response(null, { status: resp.status, headers: outHeaders });
+        }
+        const firstRead = await reader.read();
+        const firstChunk = firstRead.value ?? new Uint8Array();
+        const head = Buffer.from(firstChunk.subarray(0, 16)).toString("utf-8").trimStart();
+        if (head.startsWith("#EXTM3U")) {
+          const chunks = [firstChunk];
+          let done = firstRead.done;
+          while (!done) {
+            const next = await reader.read();
+            done = next.done;
+            if (next.value) chunks.push(next.value);
+          }
+          // net.fetch deixa resp.url vazio; sem a URL final, segmentos com path
+          // absoluto resolvem no host errado → 403 → tela preta. Resolve a
+          // cadeia de redirects para obter a base correta do rewrite.
+          let baseUrl = responseUrl;
+          if (!resp.url) {
+            const finalUrl = await resolveFinalUrl(targetUrl);
+            if (finalUrl) baseUrl = finalUrl;
+          }
+          const buf = Buffer.concat(chunks.map((chunk) => Buffer.from(chunk)));
+          const rewritten = rewriteHlsManifest(buf.toString("utf-8"), baseUrl);
+          outHeaders["Content-Type"] =
+            "application/vnd.apple.mpegurl; charset=utf-8";
+          return new Response(rewritten, {
+            status: resp.status,
+            headers: outHeaders,
+          });
+        }
+        // Não era manifest — repassa o primeiro chunk já lido e continua o
+        // stream sem bufferizar. Isso cobre .m3u8 que vira MPEG-TS live.
+        outHeaders["Content-Type"] = contentType || "application/octet-stream";
+        const body = new ReadableStream<Uint8Array>({
+          async start(controller) {
+            if (firstChunk.length) controller.enqueue(firstChunk);
+            if (firstRead.done) {
+              controller.close();
+              return;
+            }
+            try {
+              while (true) {
+                const next = await reader.read();
+                if (next.done) break;
+                if (next.value) controller.enqueue(next.value);
+              }
+              controller.close();
+            } catch (streamErr) {
+              controller.error(streamErr);
+            }
+          },
+          cancel(reason) {
+            void reader.cancel(reason).catch(() => {});
+          },
+        });
+        return new Response(body, { status: resp.status, headers: outHeaders });
+      }
+
+      outHeaders["Content-Type"] = contentType || "application/octet-stream";
+      return new Response(resp.body, {
+        status: resp.status,
+        headers: outHeaders,
+      });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error("[iptv-proto] upstream error:", msg);
+      return new Response(`Proxy error: ${msg}`, { status: 502 });
+    }
+  });
+
+  console.log("[proto] iptv:// handler registrado");
+}
+
+// ── Python backend (optional — needed for channel data) ────────────────────
+
+function isPortInUseError(text: string): boolean {
+  return text.includes("Address already in use") || text.includes("Errno 98");
+}
+
+async function probeExistingBackend(): Promise<boolean> {
+  try {
+    const resp = await net.fetch(`${BACKEND_URL}/api/state`, {
+      bypassCustomProtocolHandlers: true,
+      headers: { "X-IPTV-Control-Token": CONTROL_TOKEN },
+    } as RequestInit);
+    return resp.ok;
+  } catch {
+    return false;
+  }
+}
+
+async function notifyWhenBackendReady(attempt = 0): Promise<void> {
+  if (readyNotificationSent || attempt >= 20) return;
+  if (await probeExistingBackend()) {
+    readyNotificationSent = true;
+    if (Notification.isSupported()) {
+      new Notification({
+        title: "StreamWorks Hub",
+        body: "Biblioteca e serviços locais estão prontos.",
+        icon: WINDOW_ICON_PATH,
+        silent: true,
+      }).show();
+    }
+    return;
+  }
+  setTimeout(() => void notifyWhenBackendReady(attempt + 1), 600).unref();
+}
+
+async function handleBackendPortConflict(): Promise<void> {
+  if (backendPortConflictHandled) return;
+  backendPortConflictHandled = true;
+
+  externalBackendResponding = await probeExistingBackend();
+  if (externalBackendResponding) {
+    const message =
+      `porta ${BACKEND_PORT} ja esta em uso; reaproveitando backend existente em ${BACKEND_URL}. ` +
+      "Se comandos de controle retornarem HTTP 401, feche o outro servidor e abra o app novamente.";
+    console.warn("[main]", message);
+    pushLog("main", message, "warn");
+    return;
+  }
+
+  const message =
+    `porta ${BACKEND_PORT} ja esta em uso, mas ${BACKEND_URL}/api/state nao respondeu. ` +
+    "Feche o processo que ocupa a porta 8472 e abra o app novamente.";
+  console.error("[main]", message);
+  pushLog("main", message, "error");
+}
+
+function prepareBackendWorkspace(): string | null {
+  if (!app.isPackaged) return ROOT;
+  if (packagedWorkspaceRoot !== undefined) return packagedWorkspaceRoot;
+
+  if (!existsSync(RUNTIME_TEMPLATE_ROOT)) {
+    const message = `runtime template not found: ${RUNTIME_TEMPLATE_ROOT}`;
+    console.error("[main]", message);
+    pushLog("main", message, "error");
+    packagedWorkspaceRoot = null;
+    return null;
+  }
+
+  const workspace = join(app.getPath("userData"), "workspace");
+  try {
+    mkdirSync(workspace, { recursive: true });
+    // Código e renderer acompanham cada atualização; config do operador é criada
+    // só na primeira execução para não sobrescrever fontes e preferências locais.
+    for (const entry of ["src", "apps"]) {
+      cpSync(join(RUNTIME_TEMPLATE_ROOT, entry), join(workspace, entry), {
+        recursive: true,
+        force: true,
+      });
+    }
+    const config = join(workspace, "config");
+    if (!existsSync(config)) {
+      cpSync(join(RUNTIME_TEMPLATE_ROOT, "config"), config, {
+        recursive: true,
+      });
+    }
+    cpSync(join(RUNTIME_TEMPLATE_ROOT, "streamworks"), join(workspace, "streamworks"), {
+      force: true,
+    });
+    packagedWorkspaceRoot = workspace;
+    return workspace;
+  } catch (err: unknown) {
+    const detail = err instanceof Error ? err.message : String(err);
+    const message = `failed to prepare packaged workspace: ${detail}`;
+    console.error("[main]", message);
+    pushLog("main", message, "error");
+    packagedWorkspaceRoot = null;
+    return null;
+  }
+}
+
+function startPythonServer(): void {
+  if (pythonServer) return;
+  backendPortConflictHandled = false;
+  externalBackendResponding = false;
+
+  const workspace = prepareBackendWorkspace();
+  if (!workspace) return;
+  const serverScript = join(workspace, "src", "control_room_server.py");
+  if (!existsSync(serverScript)) {
+    console.warn("[main] server script not found:", serverScript);
+    return;
+  }
+
+  pythonServer = spawn(
+    "python3",
+    [
+      "-u",
+      serverScript,
+      "--host",
+      BACKEND_HOST,
+      "--port",
+      String(BACKEND_PORT),
+    ],
+    {
+      cwd: workspace,
+      stdio: ["ignore", "pipe", "pipe"],
+      detached: false,
+      env: {
+        ...process.env,
+        PYTHONUNBUFFERED: "1",
+        IPTV_CONTROL_TOKEN: CONTROL_TOKEN,
+      },
+    },
+  );
+
+  pythonServer.stdout?.on("data", (data) => {
+    const line = data.toString().trim();
+    if (line) {
+      console.log("[server]", line);
+      pushLog("server", line);
+    }
+  });
+  pythonServer.stderr?.on("data", (data) => {
+    const text = data.toString().trim();
+    if (text) {
+      console.log("[server]", text);
+      // stderr do pipeline traz [info]/[warn]/[error] — classifyLevel resolve.
+      pushLog("server", text);
+      if (isPortInUseError(text)) {
+        void handleBackendPortConflict();
+      }
+    }
+  });
+  pythonServer.on("close", (code) => {
+    console.log(`[main] server exited (code ${code})`);
+    if (backendPortConflictHandled) {
+      const level = externalBackendResponding ? "warn" : "error";
+      pushLog(
+        "main",
+        `server exited after port ${BACKEND_PORT} conflict (code ${code})`,
+        level,
+      );
+    } else {
+      pushLog("main", `server exited (code ${code})`, "warn");
+    }
+    pythonServer = null;
+  });
+}
+
+function stopPythonServer(): void {
+  if (pythonServer) {
+    pythonServer.kill("SIGTERM");
+    pythonServer = null;
+  }
+}
+
+async function findMpvPath(): Promise<string | null> {
+  if (cachedMpvPath !== undefined) return cachedMpvPath;
+
+  const candidates = ["/usr/bin/mpv", "/bin/mpv", "/usr/local/bin/mpv"];
+  for (const candidate of candidates) {
+    if (existsSync(candidate)) {
+      cachedMpvPath = candidate;
+      return candidate;
+    }
+  }
+
+  cachedMpvPath = await new Promise<string | null>((resolve) => {
+    execFile("which", ["mpv"], (err, stdout) => {
+      const found = stdout.toString().trim();
+      resolve(err || !found ? null : found);
+    });
+  });
+  return cachedMpvPath;
+}
+
+async function probeStream(
+  url: string,
+): Promise<{
+  ok: boolean;
+  status?: number;
+  contentType?: string;
+  finalUrl?: string;
+  error?: string;
+  errorCode?: string;
+}> {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return { ok: false, error: "URL malformada — impossível conectar", errorCode: "bad_url" };
+  }
+
+  if (!["http:", "https:"].includes(parsed.protocol)) {
+    // RTMP/RTSP/outros — não há como fazer probe HTTP; assume alive para o player tentar
+    return { ok: true };
+  }
+
+  try {
+    // Probe por headers via net.request. net.fetch pode ficar preso em origens
+    // live que redirecionam para MPEG-TS infinito; aqui resolvemos assim que os
+    // headers chegam e abortamos o corpo.
+    return await new Promise<{
+      ok: boolean;
+      status?: number;
+      contentType?: string;
+      finalUrl?: string;
+      error?: string;
+      errorCode?: string;
+    }>((resolve) => {
+      let finalUrl = url;
+      let settled = false;
+      let req: ReturnType<typeof net.request> | null = null;
+      const timer = setTimeout(() => {
+        settle({ ok: false, error: "Timeout — origem não respondeu no prazo", errorCode: "timeout" });
+      }, STREAM_PROBE_TIMEOUT_MS);
+      const settle = (result: {
+        ok: boolean;
+        status?: number;
+        contentType?: string;
+        finalUrl?: string;
+        error?: string;
+        errorCode?: string;
+      }): void => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        try { req?.abort(); } catch { /* noop */ }
+        resolve(result);
+      };
+      try {
+        const activeReq = net.request({ url, redirect: "follow" });
+        req = activeReq;
+        for (const [k, v] of Object.entries(UPSTREAM_HEADERS)) activeReq.setHeader(k, v);
+        activeReq.on("redirect", (_status, _method, redirectUrl) => {
+          finalUrl = redirectUrl;
+          activeReq.followRedirect();
+        });
+        activeReq.on("response", (resp) => {
+          const status = resp.statusCode;
+          const header = resp.headers["content-type"];
+          const contentType = Array.isArray(header) ? header[0] : (header ?? "");
+          const alive =
+            (status >= 200 && status < 400) ||
+            status === 416 ||
+            status === 405;
+          resp.on("data", () => {});
+          resp.on("error", () => {});
+          settle({ ok: alive, status, contentType, finalUrl });
+        });
+        activeReq.on("error", (err) => settle({ ok: false, error: err.message, errorCode: "network" }));
+        activeReq.end();
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        settle({ ok: false, error: msg, errorCode: "network" });
+      }
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    const lower = msg.toLowerCase();
+
+    // Categorização de falhas de rede para mensagens mais úteis no renderer
+    if (lower.includes("abort") || lower.includes("timed out")) {
+      return { ok: false, error: "Timeout — origem não respondeu no prazo", errorCode: "timeout" };
+    }
+    if (lower.includes("econnrefused") || lower.includes("connection refused")) {
+      return { ok: false, error: "Conexão recusada — servidor não está ouvindo nessa porta", errorCode: "refused" };
+    }
+    if (lower.includes("enotfound") || lower.includes("getaddrinfo") || lower.includes("dns")) {
+      return { ok: false, error: "Host não encontrado — falha de DNS ou domínio inválido", errorCode: "dns" };
+    }
+    if (lower.includes("econnreset") || lower.includes("connection reset")) {
+      return { ok: false, error: "Conexão resetada pelo servidor", errorCode: "reset" };
+    }
+    if (lower.includes("certificate") || lower.includes("ssl") || lower.includes("tls")) {
+      return { ok: false, error: "Erro de certificado TLS — servidor com HTTPS inválido", errorCode: "tls" };
+    }
+    return { ok: false, error: msg, errorCode: "network" };
+  }
+}
+
+// ── Window ─────────────────────────────────────────────────────────────────
+
+function showMainWindow(): void {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    createWindow();
+    return;
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  if (!mainWindow.isVisible()) mainWindow.show();
+  mainWindow.focus();
+}
+
+function hideMainWindow(): void {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  mainWindow.hide();
+}
+
+function canHideMainWindowToTray(): boolean {
+  return tray !== null && CLOSE_TO_TRAY_ENABLED;
+}
+
+function quitFromTray(): void {
+  isQuitting = true;
+  app.quit();
+}
+
+function trayImage(): NativeImage | null {
+  if (!TRAY_ICON_PATH) return null;
+  const image = nativeImage.createFromPath(TRAY_ICON_PATH);
+  if (image.isEmpty()) return null;
+  return image.resize({ width: 22, height: 22 });
+}
+
+function setupTray(): void {
+  if (tray) return;
+
+  const image = trayImage();
+  if (!image) {
+    const message = "tray indisponivel: ícone do StreamWorks não foi encontrado";
+    console.warn("[main]", message);
+    pushLog("main", message, "warn");
+    return;
+  }
+  try {
+    tray = new Tray(image);
+  } catch (err) {
+    const message = `tray indisponivel: ${err instanceof Error ? err.message : String(err)}`;
+    console.warn("[main]", message);
+    pushLog("main", message, "warn");
+    return;
+  }
+  tray.setToolTip("StreamWorks Hub");
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      {
+        label: "Abrir StreamWorks",
+        click: showMainWindow,
+      },
+      {
+        label: "Minimizar para o applet",
+        click: hideMainWindow,
+      },
+      { type: "separator" },
+      {
+        label: "Sair",
+        click: quitFromTray,
+      },
+    ]),
+  );
+
+  tray.on("click", showMainWindow);
+  tray.on("double-click", showMainWindow);
+}
+
+function createWindow(): void {
+  mainWindow = new BrowserWindow({
+    width: 980,
+    height: 760,
+    minWidth: 720,
+    minHeight: 560,
+    backgroundColor: "#07070D",
+    titleBarStyle: "hidden",
+    titleBarOverlay: {
+      color: "#07070D",
+      symbolColor: "#7C3AED",
+      height: 36,
+    },
+    webPreferences: {
+      preload: getPreloadPath(),
+      contextIsolation: true,
+      nodeIntegration: false,
+      webSecurity: true,
+      // Preload é ESM (.mjs); preloads sandboxed precisam ser CommonJS.
+      // Sem isto o preload falha ao carregar → window.electron fica undefined
+      // (causa do "sem probe nativo" e da perda do controlToken).
+      // contextIsolation segue ativo: o main world não recebe Node cru.
+      sandbox: false,
+    },
+    show: false,
+    icon: WINDOW_ICON_PATH,
+  });
+
+  if (process.platform === "win32") {
+    mainWindow.setAppDetails({
+      appId: "com.streamworks.hub",
+      appIconPath: WINDOW_ICON_PATH,
+      appIconIndex: 0,
+      relaunchCommand: process.execPath,
+      relaunchDisplayName: "StreamWorks Hub",
+    });
+  }
+
+  const revealWindow = (): void => {
+    if (!mainWindow || mainWindow.isDestroyed() || mainWindow.isVisible()) return;
+    mainWindow.show();
+  };
+
+  mainWindow.once("ready-to-show", revealWindow);
+  mainWindow.webContents.once("did-finish-load", () => setTimeout(revealWindow, 100));
+  setTimeout(revealWindow, 3000).unref();
+
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    void openExternalSafe(url).catch((err) => {
+      console.warn("[main] blocked external URL:", err.message);
+    });
+    return { action: "deny" };
+  });
+
+  const minimizableWindow = mainWindow as BrowserWindow & {
+    on(event: "minimize", listener: (event: Event) => void): BrowserWindow;
+  };
+
+  minimizableWindow.on("minimize", (event: Event) => {
+    if (!canHideMainWindowToTray()) return;
+    event.preventDefault();
+    hideMainWindow();
+  });
+
+  mainWindow.on("close", (event) => {
+    if (isQuitting || !canHideMainWindowToTray()) return;
+    event.preventDefault();
+    hideMainWindow();
+  });
+
+  if (process.env.ELECTRON_RENDERER_URL) {
+    void mainWindow.loadURL(process.env.ELECTRON_RENDERER_URL);
+  } else {
+    void loadRendererWithFallback(mainWindow);
+  }
+}
+
+async function loadRendererWithFallback(window: BrowserWindow): Promise<void> {
+  const renderer = join(__dirname, "..", "renderer", "index.html");
+  // Em Wayland, Chromium/Electron pode devolver ERR_FAILED para file:// mesmo
+  // com o arquivo íntegro. O backend já serve exatamente o mesmo build e
+  // preserva preload/IPC, então localhost é a rota primária no Linux.
+  if (process.platform === "linux" && await loadBackendRenderer(window)) return;
+  try {
+    await window.loadFile(renderer);
+    return;
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : String(err);
+    pushLog("main", `renderer local falhou; tentando PWA local: ${detail}`, "warn");
+  }
+
+  if (await loadBackendRenderer(window)) return;
+  pushLog("main", "renderer e PWA local indisponíveis", "error");
+}
+
+async function loadBackendRenderer(window: BrowserWindow): Promise<boolean> {
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    if (window.isDestroyed()) return false;
+    if (await probeExistingBackend()) {
+      await window.loadURL(`${BACKEND_URL}/app/`);
+      return true;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 300));
+  }
+  return false;
+}
+
+// ── App lifecycle ──────────────────────────────────────────────────────────
+
+const hasSingleInstanceLock = app.requestSingleInstanceLock();
+
+if (!hasSingleInstanceLock) {
+  app.quit();
+} else {
+  app.on("second-instance", () => {
+    if (app.isReady()) showMainWindow();
+  });
+
+  app.whenReady().then(() => {
+    setupIptvProtocol();
+    startPythonServer();
+
+    // CSP do renderer Electron: o HTML não carrega CSP própria (a tag foi removida
+    // para não bloquear o modo PWA no Safari/iPad). Aqui injetamos via session só
+    // para o app nativo, mantendo o scheme iptv: e o host do backend Python.
+    session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
+      callback({
+        responseHeaders: {
+          ...details.responseHeaders,
+          "Content-Security-Policy": [
+            [
+              "default-src 'self'",
+              "script-src 'self'",
+              "style-src 'self' 'unsafe-inline'",
+              "img-src 'self' http://127.0.0.1:8472 http://localhost:* https: data: blob:",
+              "media-src 'self' iptv: http: https: blob: data:",
+              "connect-src 'self' http://127.0.0.1:8472 http://localhost:* ws://localhost:* ws://127.0.0.1:* iptv: http: https: blob: data:",
+              "worker-src 'self' blob:",
+              "object-src 'none'",
+              "base-uri 'self'",
+            ].join("; "),
+          ],
+        },
+      });
+    });
+
+    setupTray();
+    createWindow();
+    void notifyWhenBackendReady();
+
+    app.on("activate", () => {
+      showMainWindow();
+    });
+  });
+}
+
+app.on("window-all-closed", () => {
+  if (process.platform !== "darwin") app.quit();
+});
+
+app.on("before-quit", () => {
+  isQuitting = true;
+  stopPythonServer();
+});
+
+// ── IPC handlers ───────────────────────────────────────────────────────────
+
+ipcMain.handle("mpv:play", async (_event, url: string, title: string) => {
+  const playbackUrl = safePlaybackUrl(url);
+  if (!playbackUrl) {
+    return { ok: false, error: "protocolo de playback bloqueado" };
+  }
+  const mpvPath = await findMpvPath();
+  if (!mpvPath)
+    return {
+      ok: false,
+      error: "mpv não encontrado no PATH nem nos caminhos padrão do sistema",
+    };
+
+  try {
+    const child = spawn(
+      mpvPath,
+      ["--title=" + title, "--force-media-title=" + title, playbackUrl],
+      {
+        detached: true,
+        stdio: "ignore",
+      },
+    );
+    child.unref();
+    return { ok: true };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    return { ok: false, error: msg };
+  }
+});
+
+ipcMain.handle("mpv:check", async () => ({
+  available: Boolean(await findMpvPath()),
+}));
+
+ipcMain.handle("stream:probe", async (_event, url: string) => probeStream(url));
+
+ipcMain.handle("shell:open", async (_event, url: string) => {
+  try {
+    await openExternalSafe(url);
+    return { ok: true };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    return { ok: false, error: msg };
+  }
+});
+
+// Snapshot do ring buffer — usado pelo painel Debug ao montar (antes do stream live).
+ipcMain.handle("logs:get", async () => logRing.slice());
+ipcMain.handle("logs:clear", async () => {
+  logRing.length = 0;
+  return { ok: true };
+});

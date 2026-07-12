@@ -16,7 +16,7 @@ if [ ! -f "$MASTER" ]; then
     exit 1
 fi
 
-PWA="$ROOT/app/src/renderer/public/icons"
+PWA="$ROOT/apps/hub/src/renderer/public/icons"
 HICOLOR="$ROOT/assets/icons/hicolor"
 TRAY_SOURCE="$ROOT/assets/streamworks-tray.svg"
 TRAY="$PWA"

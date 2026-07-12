@@ -1,12 +1,13 @@
 """Regressões do padrão visual dark/neon/glassmorphism."""
+
 from __future__ import annotations
 
 from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-WEB_CSS = ROOT / "src" / "webui" / "styles.css"
-GUI_PY = ROOT / "src" / "iptv_gui.py"
+WEB_CSS = ROOT / "src" / "reporting" / "dashboard" / "styles.css"
+HUB_CSS = ROOT / "apps" / "hub" / "src" / "renderer" / "src" / "index.css"
 PIPELINE_PY = ROOT / "src" / "iptv_pipeline.py"
 
 
@@ -23,7 +24,9 @@ def test_webui_uses_electron_neon_glass_palette() -> None:
 
 def test_webui_mobile_mode_has_touch_first_navigation() -> None:
     css = WEB_CSS.read_text(encoding="utf-8")
-    html = (ROOT / "src" / "webui" / "index.html").read_text(encoding="utf-8")
+    html = (ROOT / "src" / "reporting" / "dashboard" / "index.html").read_text(
+        encoding="utf-8"
+    )
 
     assert "viewport-fit=cover" in html
     assert 'class="mobile-dock"' in html
@@ -36,13 +39,12 @@ def test_webui_mobile_mode_has_touch_first_navigation() -> None:
     assert "min-height: 44px" in css
 
 
-def test_tk_gui_uses_same_primary_palette() -> None:
-    source = GUI_PY.read_text(encoding="utf-8")
+def test_hub_uses_same_primary_palette() -> None:
+    source = HUB_CSS.read_text(encoding="utf-8")
 
-    assert '"bg": "#07070d"' in source
-    assert '"accent": "#a78bfa"' in source
-    assert '"good": "#34d399"' in source
-    assert '"bad": "#fb7185"' in source
+    assert "#07070d" in source
+    assert "rgba(124, 58, 237" in source
+    assert "rgba(167, 139, 250" in source
     assert "#ff9557" not in source
     assert "#ff7a2a" not in source
 

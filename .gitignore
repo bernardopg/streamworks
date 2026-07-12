@@ -61,10 +61,20 @@ headroom_memory.db
 .swarm/
 .mcp.json
 
-app/out/
+/apps/hub/out/
+/apps/hub/dist/
 *.tsbuildinfo
 ruvector.db
 
 .ruff_cache/
 .venv
 .tokensave/
+
+# Local analysis and scratch notes
+/graphify-out/
+/.graphify_*
+/apps/hub/graphify-out/
+/COMMIT_NOTES.md
+/DONE.md
+/PLAN.md
+/TODO.md

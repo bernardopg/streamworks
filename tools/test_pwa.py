@@ -36,7 +36,7 @@ def main() -> None:
             # The app keeps live catalogue polling active; let the initial
             # React render settle before inspecting its DOM instead.
             page.wait_for_timeout(1_000)
-        assert page.title() == "Streamworks", "Unexpected PWA title"
+        assert page.title() == "StreamWorks Hub", "Unexpected PWA title"
 
         manifest_response = page.request.get(BASE_URL + "manifest.webmanifest")
         assert manifest_response.ok, "Manifest was not served"

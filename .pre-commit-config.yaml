@@ -1,4 +1,4 @@
-# pre-commit — Streamworks
+# pre-commit — StreamWorks
 # Rode: pre-commit install  (uma vez)
 # Roda: pre-commit run --all-files  (opcional, para validar todo o repo)
 
@@ -36,18 +36,6 @@ repos:
       - id: check-json
       - id: check-toml
       - id: check-merge-conflict
-
-  # Prettier via node (para app/ sources)
-  - repo: local
-    hooks:
-      - id: prettier
-        name: prettier (app/)
-        entry: npx prettier --write
-        language: system
-        types_or: [typescript, tsx, json, css, scss, markdown, yaml]
-        files: ^app/
-        require_serial: true
-        pass_filenames: true
 
 # Configuração extra
 default_stages: [commit]

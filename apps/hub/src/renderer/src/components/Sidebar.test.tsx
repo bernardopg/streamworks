@@ -1,0 +1,85 @@
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it, vi } from 'vitest'
+import type { Category, Channel } from '@/types'
+import Sidebar from './Sidebar'
+
+const categories: Category[] = [
+  { slug: '__favorites__', title: 'Favoritos', count: 2 },
+  { slug: '__history__', title: 'Recentes', count: 1 },
+  { slug: 'todos', title: 'Todos', count: 12450 },
+  { slug: 'esportes', title: 'Esportes', count: 120 },
+]
+
+const nowPlaying: Channel = {
+  id: 'live',
+  title: 'Canal ao vivo',
+  url: 'http://example.test/live.m3u8',
+  logo: '',
+  group: 'Geral',
+  source: 'test',
+  quality: 'HD',
+  tvg_id: 'live',
+}
+
+describe('Sidebar', () => {
+  it('renderiza grupos pessoais, categorias, sistema e dispara ações', async () => {
+    const user = userEvent.setup()
+    const onSelectCategory = vi.fn()
+    const onSearch = vi.fn()
+    const onClearHistory = vi.fn()
+
+    render(
+      <Sidebar
+        categories={categories}
+        activeCategory="esportes"
+        onSelectCategory={onSelectCategory}
+        onSearch={onSearch}
+        onClearHistory={onClearHistory}
+        nowPlaying={nowPlaying}
+      />,
+    )
+
+    expect(screen.getByText('StreamWorks')).toBeInTheDocument()
+    expect(screen.getByText('Favoritos')).toBeInTheDocument()
+    expect(screen.getByText('Recentes')).toBeInTheDocument()
+    expect(screen.getByText('12k')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /esportes/i })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByText('Canal ao vivo')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /abrir busca global/i }))
+    await user.click(screen.getByRole('button', { name: /todos/i }))
+    await user.click(screen.getByRole('button', { name: /limpar histórico/i }))
+    await user.click(screen.getByRole('button', { name: /debug/i }))
+
+    expect(onSearch).toHaveBeenCalledTimes(1)
+    expect(onSelectCategory).toHaveBeenCalledWith('todos')
+    expect(onSelectCategory).toHaveBeenCalledWith('__debug__')
+    expect(onClearHistory).toHaveBeenCalledTimes(1)
+  })
+
+  it('expande marcas da categoria e dispara filtro por marca', async () => {
+    const user = userEvent.setup()
+    const onSelectBrand = vi.fn()
+
+    render(
+      <Sidebar
+        categories={[{ slug: 'esportes', title: 'Esportes', count: 44 }]}
+        activeCategory="destaque"
+        brandsByCategory={{ esportes: [{ brand: 'ESPN', count: 6 }, { brand: 'SPORTV', count: 2 }] }}
+        onSelectCategory={vi.fn()}
+        onSelectBrand={onSelectBrand}
+        onSearch={vi.fn()}
+        nowPlaying={null}
+      />,
+    )
+
+    // Dropdown fechado: marcas não visíveis.
+    expect(screen.queryByRole('button', { name: /^ESPN/ })).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /expandir esportes/i }))
+    const espn = await screen.findByRole('button', { name: /^ESPN/ })
+    await user.click(espn)
+    expect(onSelectBrand).toHaveBeenCalledWith('esportes', 'ESPN')
+  })
+})

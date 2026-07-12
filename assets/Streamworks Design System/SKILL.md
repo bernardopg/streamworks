@@ -1,6 +1,6 @@
-# Streamworks — Design System Skill
+# StreamWorks — Design System Skill
 
-A self-contained design system for the **Streamworks** project, an
+A self-contained design system for the **StreamWorks** project, an
 operator-facing local toolchain for IPTV stream discovery, validation and
 playback.
 
@@ -9,8 +9,8 @@ playback.
 Invoke this skill when the user asks for design or implementation work
 related to:
 
-- The **Streamworks** Electron desktop app (violet broadcast theme)
-- The **Streamworks** local web UI / Tk launcher (violet broadcast desk)
+- The **StreamWorks Hub** shared by Electron and PWA
+- The native Android/TV app and generated operations report
 - New screens, components, or copy that should match either surface
 - Brazilian-Portuguese operator-tool copywriting in this style
 - Any extension of either visual system (new statuses, badges, panels, etc.)
@@ -22,18 +22,18 @@ related to:
    motion, hover/press, shadows, layout), and iconography rules. Do not skip.
 2. **`colors_and_type.css`** — every token used by either surface. Two
    scopes: `.surface-app` for the Electron violet theme, `.surface-webui` for
-   the Streamworks operations surface. Shared `:root` carries type, motion, status
+  the StreamWorks operations report. Shared `:root` carries type, motion, status
    colors. Import this file for ANY new design.
 3. **`preview/`** — one HTML card per token group / component. Browse these
    to see the system rendered before you build anything new.
 4. **`ui_kits/`** — two reference implementations:
-   - `ui_kits/iptv-app/index.html` — the violet, Netflix-style media browser
-   - `ui_kits/iptv-webui/index.html` — the violet, multi-panel control desk
+   - `ui_kits/streamworks-hub/index.html` — the violet, Netflix-style media browser
+   - `ui_kits/streamworks-report/index.html` — the violet, multi-panel control desk
 
 ## How to extend the system
 
-- **Pick a surface first.** A design is either app media-browser or webui/GUI
-  operations. Both use the Streamworks violet-on-dark identity; don't introduce
+- **Pick a surface first.** A design is either Hub, Android, or generated report.
+  All use the StreamWorks violet-on-dark identity; don't introduce
   a separate warm/amber brand surface.
 - If the user requests a component intended for both surfaces, provide
   agnostic HTML structures and explicitly tag which `.surface-app` or
@@ -49,8 +49,8 @@ related to:
 - **Mirror existing components.** Hover states, focus rings, badge shapes
   and shadow patterns are documented in `preview/`. Copy the token usage —
   don't re-derive it from screenshots.
-- **Iconography is Unicode-first.** Reach for glyphs (`▶ ‹ › ✕ ✦ ♥ ◷`)
-  before adding an icon library. Sidebar emoji are app-only and one-per-item.
+- **Iconography is consistent.** Reuse Lucide in the Hub and Material icons on
+  Android; avoid one-off emoji for primary actions.
 
 ## Caveats
 

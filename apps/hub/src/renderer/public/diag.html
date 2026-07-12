@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>StreamWorks — Diagnóstico Safari</title>
+  <style>
+    body {
+      background: #050508;
+      color: #e5e7eb;
+      font-family: -apple-system, sans-serif;
+      margin: 0;
+      padding: 16px;
+    }
+
+    h1 {
+      font-size: 18px;
+      margin: 0 0 12px;
+    }
+
+    .test {
+      background: #111;
+      border: 1px solid #333;
+      border-radius: 8px;
+      padding: 12px;
+      margin-bottom: 12px;
+    }
+
+    .test h2 {
+      font-size: 14px;
+      margin: 0 0 8px;
+      color: #a78bfa;
+    }
+
+    .test .url {
+      font-size: 11px;
+      color: #888;
+      word-break: break-all;
+      margin-bottom: 8px;
+      font-family: monospace;
+    }
+
+    video {
+      width: 100%;
+      max-width: 480px;
+      background: #000;
+      border-radius: 6px;
+    }
+
+    .log {
+      font-size: 11px;
+      font-family: monospace;
+      white-space: pre-wrap;
+      max-height: 140px;
+      overflow: auto;
+      background: #1a1a1a;
+      padding: 6px;
+      border-radius: 4px;
+      margin-top: 6px;
+    }
+
+    .ok {
+      color: #34d399;
+    }
+
+    .err {
+      color: #f87171;
+    }
+
+    .info {
+      color: #93c5fd;
+    }
+
+    button {
+      background: #7c3aed;
+      color: white;
+      border: 0;
+      padding: 8px 14px;
+      border-radius: 6px;
+      font-size: 13px;
+      cursor: pointer;
+    }
+  </style>
+</head>
+
+<body>
+  <h1>🔬 Diagnóstico de Playback — Safari iOS</h1>
+  <p style="font-size:12px;color:#888">Cada teste carrega um stream em um &lt;video&gt; isolado. Toque em "Testar".</p>
+
+  <div class="test" id="t1">
+    <h2>1. HLS nativo — Cazetv (HEVC) via /hls-proxy</h2>
+    <div class="url">/hls-proxy?url=...Caze_TV.m3u8</div>
+    <video id="v1" playsinline muted controls></video>
+    <div class="log" id="l1"></div>
+    <button onclick="run(1)">Testar 1</button>
+  </div>
+
+  <div class="test" id="t2">
+    <h2>2. Transcode HLS — Cazetv (HEVC→H.264 segmentado)</h2>
+    <div class="url">/stream-transcode?url=...Caze_TV.m3u8 → manifest .m3u8</div>
+    <video id="v2" playsinline muted controls></video>
+    <div class="log" id="l2"></div>
+    <button onclick="run(2)">Testar 2</button>
+  </div>
+
+  <div class="test" id="t3">
+    <h2>3. HLS nativo — BandNews (1080p) via /hls-proxy</h2>
+    <div class="url">/hls-proxy?url=...Band_News_HD/index.m3u8</div>
+    <video id="v3" playsinline muted controls></video>
+    <div class="log" id="l3"></div>
+    <button onclick="run(3)">Testar 3</button>
+  </div>
+
+  <div class="test" id="t4">
+    <h2>4. Transcode HLS — COMBATE (MPEG-TS cru)</h2>
+    <div class="url">/stream-transcode?url=...46.151.196.223:14468/</div>
+    <video id="v4" playsinline muted controls></video>
+    <div class="log" id="l4"></div>
+    <button onclick="run(4)">Testar 4</button>
+  </div>
+
+  <script>
+    const STREAMS = {
+      1: "/hls-proxy?url=" + encodeURIComponent("https://dfr80qz435crc.cloudfront.net/MNOP/Amagi/Caze/Caze_TV_BR/Caze_TV.m3u8"),
+      2: "/stream-transcode?url=" + encodeURIComponent("https://dfr80qz435crc.cloudfront.net/MNOP/Amagi/Caze/Caze_TV_BR/Caze_TV.m3u8"),
+      3: "/hls-proxy?url=" + encodeURIComponent("http://143.14.178.40:7777/Band_News_HD/index.m3u8"),
+      4: "/stream-transcode?url=" + encodeURIComponent("http://46.151.196.223:14468/"),
+    };
+
+    function log(n, cls, msg) {
+      const el = document.getElementById("l" + n);
+      const time = new Date().toLocaleTimeString();
+      el.innerHTML += `<span class="${cls}">[${time}] ${msg}</span>\n`;
+      el.scrollTop = el.scrollHeight;
+    }
+
+    function run(n) {
+      const video = document.getElementById("v" + n);
+      const logEl = document.getElementById("l" + n);
+      logEl.innerHTML = "";
+      const src = STREAMS[n];
+      log(n, "info", "Definindo video.src...");
+
+      video.removeAttribute("src");
+      video.load();
+
+      const events = ["loadstart", "loadedmetadata", "loadeddata", "canplay", "canplaythrough", "playing", "play", "pause", "waiting", "stalled", "suspend", "abort", "error", "emptied"];
+      events.forEach(ev => {
+        video.addEventListener(ev, (e) => {
+          let extra = "";
+          if (ev === "error") {
+            extra = " code=" + video.error?.code + " msg=" + video.error?.message;
+          }
+          const cls = (ev === "error") ? "err" : (ev === "playing" || ev === "canplay") ? "ok" : "info";
+          log(n, cls, ev + extra);
+        });
+      });
+
+      // Progress: reporta buffer a cada 2s
+      setInterval(() => {
+        if (video.buffered.length > 0) {
+          log(n, "info", "buffer=" + video.buffered.end(0).toFixed(1) + "s readyState=" + video.readyState);
+        }
+      }, 4000);
+
+      video.src = src;
+      log(n, "info", "src definido. Chamando play()...");
+      video.play().then(() => {
+        log(n, "ok", "play() resolveu (autoplay OK)");
+      }).catch(err => {
+        log(n, "err", "play() rejeitou: " + err.name + " — " + err.message);
+      });
+
+      setTimeout(() => {
+        if (video.readyState < 2) {
+          log(n, "err", "TIMEOUT 25s: readyState=" + video.readyState + " (0=sem dados, 1=metadata, 2+=pronto)");
+        } else {
+          log(n, "ok", "OK após 25s: readyState=" + video.readyState + " vídeoWidth=" + video.videoWidth);
+        }
+      }, 25000);
+    }
+  </script>
+</body>
+
+</html>

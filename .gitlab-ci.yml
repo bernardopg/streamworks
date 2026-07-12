@@ -49,13 +49,13 @@ stages:
   variables:
     ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
   before_script:
-    - cd app && npm ci --prefer-offline
+    - cd apps/hub && npm ci --prefer-offline
   cache:
     key:
       files:
-        - app/package-lock.json
+        - apps/hub/package-lock.json
     paths:
-      - app/node_modules/
+      - apps/hub/node_modules/
 
 # =============================================================================
 # LINT
@@ -132,7 +132,7 @@ vitest:
     reports:
       coverage_report:
         coverage_format: cobertura
-        path: app/coverage/cobertura-coverage.xml
+        path: apps/hub/coverage/cobertura-coverage.xml
     expire_in: 1 week
 
 android:
@@ -142,7 +142,7 @@ android:
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
       changes:
-        - android/**/*
+        - apps/android/**/*
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
     - if: $CI_COMMIT_TAG
   variables:
@@ -161,15 +161,15 @@ android:
     - yes | sdkmanager --licenses > /dev/null 2>&1 || true
     - sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0" > /dev/null
   script:
-    - cd android
+    - cd apps/android
     - chmod +x gradlew
-    - ./gradlew testDebugUnitTest assembleDebug --no-daemon
+    - ./gradlew testDebugUnitTest lintDebug assembleDebug --no-daemon
   artifacts:
     when: always
     paths:
-      - android/app/build/outputs/apk/debug/
+      - apps/android/app/build/outputs/apk/debug/
     reports:
-      junit: android/app/build/test-results/**/TEST-*.xml
+      junit: apps/android/app/build/test-results/**/TEST-*.xml
     expire_in: 7 days
   cache:
     key: "android-${CI_COMMIT_REF_SLUG}"
@@ -183,7 +183,7 @@ android-release:
   rules:
     - if: $CI_COMMIT_TAG
   script:
-    - cd android
+    - cd apps/android
     - chmod +x gradlew
     - test -n "$ANDROID_RELEASE_KEYSTORE_BASE64"
     - test -n "$STREAMWORKS_STORE_PASSWORD"
@@ -198,8 +198,8 @@ android-release:
   artifacts:
     when: always
     paths:
-      - android/app/build/outputs/apk/release/
-      - android/app/build/outputs/bundle/release/
+      - apps/android/app/build/outputs/apk/release/
+      - apps/android/app/build/outputs/bundle/release/
     expire_in: 30 days
 
 # =============================================================================
@@ -217,8 +217,8 @@ build-electron:
     - if [ -n "$CI_COMMIT_TAG" ]; then npx electron-builder --linux AppImage --publish never; fi
   artifacts:
     paths:
-      - app/out/
-      - app/dist/
+      - apps/hub/out/
+      - apps/hub/dist/
     expire_in: 30 days
 
 # =============================================================================
@@ -241,6 +241,6 @@ release:
     assets:
       links:
         - name: "AppImage (artefatos do build)"
-          url: "$CI_PROJECT_URL/-/jobs/artifacts/$CI_COMMIT_TAG/browse/app/dist?job=build-electron"
+          url: "$CI_PROJECT_URL/-/jobs/artifacts/$CI_COMMIT_TAG/browse/apps/hub/dist?job=build-electron"
         - name: "Android APK/AAB (artefatos do build)"
-          url: "$CI_PROJECT_URL/-/jobs/artifacts/$CI_COMMIT_TAG/browse/android/app/build/outputs?job=android-release"
+          url: "$CI_PROJECT_URL/-/jobs/artifacts/$CI_COMMIT_TAG/browse/apps/android/app/build/outputs?job=android-release"

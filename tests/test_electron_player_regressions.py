@@ -12,17 +12,33 @@ from pathlib import Path
 import json
 
 ROOT = Path(__file__).resolve().parents[1]
-APP_TSX = ROOT / "app" / "src" / "renderer" / "src" / "App.tsx"
-MAIN_TS = ROOT / "app" / "src" / "main" / "index.ts"
+APP_TSX = ROOT / "apps" / "hub" / "src" / "renderer" / "src" / "App.tsx"
+MAIN_TS = ROOT / "apps" / "hub" / "src" / "main" / "index.ts"
 STATUS_OVERVIEW_TSX = (
-    ROOT / "app" / "src" / "renderer" / "src" / "components" / "StatusOverview.tsx"
+    ROOT
+    / "apps"
+    / "hub"
+    / "src"
+    / "renderer"
+    / "src"
+    / "components"
+    / "StatusOverview.tsx"
 )
-API_CLIENT_TS = ROOT / "app" / "src" / "renderer" / "src" / "api" / "client.ts"
-WEB_TSCONFIG = ROOT / "app" / "tsconfig.web.json"
-PACKAGE_JSON = ROOT / "app" / "package.json"
-WEBUI_APP_JS = ROOT / "src" / "webui" / "app.js"
+API_CLIENT_TS = ROOT / "apps" / "hub" / "src" / "renderer" / "src" / "api" / "client.ts"
+WEB_TSCONFIG = ROOT / "apps" / "hub" / "tsconfig.web.json"
+PACKAGE_JSON = ROOT / "apps" / "hub" / "package.json"
+WEBUI_APP_JS = ROOT / "src" / "reporting" / "dashboard" / "app.js"
 SERVER_PY = ROOT / "src" / "control_room_server.py"
-VIDEOPLAYER_TSX = ROOT / "app" / "src" / "renderer" / "src" / "components" / "VideoPlayer.tsx"
+VIDEOPLAYER_TSX = (
+    ROOT
+    / "apps"
+    / "hub"
+    / "src"
+    / "renderer"
+    / "src"
+    / "components"
+    / "VideoPlayer.tsx"
+)
 
 
 def test_app_uses_stable_player_mode_switch_callback() -> None:
@@ -88,7 +104,9 @@ def test_main_disables_sandbox_for_esm_preload() -> None:
 def test_main_bridges_server_logs_to_renderer() -> None:
     """O painel Debug depende do ring buffer + IPC de logs."""
     source = MAIN_TS.read_text(encoding="utf-8")
-    preload = (ROOT / "app" / "src" / "preload" / "index.ts").read_text(encoding="utf-8")
+    preload = (ROOT / "apps" / "hub" / "src" / "preload" / "index.ts").read_text(
+        encoding="utf-8"
+    )
     assert 'win.webContents.send("server:log"' in source
     assert 'ipcMain.handle("logs:get"' in source
     assert "onServerLog" in preload
@@ -106,11 +124,11 @@ def test_main_validates_external_and_protocol_urls() -> None:
 
 
 def test_preload_exposes_control_token_for_authenticated_local_api() -> None:
-    preload = (ROOT / "app" / "src" / "preload" / "index.ts").read_text(
+    preload = (ROOT / "apps" / "hub" / "src" / "preload" / "index.ts").read_text(
         encoding="utf-8"
     )
     client = (
-        ROOT / "app" / "src" / "renderer" / "src" / "api" / "client.ts"
+        ROOT / "apps" / "hub" / "src" / "renderer" / "src" / "api" / "client.ts"
     ).read_text(encoding="utf-8")
 
     assert "controlToken" in preload
@@ -139,7 +157,7 @@ def test_iptv_proto_prioritizes_binary_content_type_over_extension() -> None:
     # Decisão de tratar como HLS exige NÃO ser mídia binária.
     assert "!ctIsBinaryMedia" in source
     # Confirmação final por sniff dos primeiros bytes do corpo.
-    assert '#EXTM3U' in source
+    assert "#EXTM3U" in source
 
 
 def test_server_hls_detection_skips_binary_media_content_types() -> None:

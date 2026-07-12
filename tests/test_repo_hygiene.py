@@ -1,4 +1,5 @@
 """Regressões para evitar versionamento de artefatos gerados."""
+
 from __future__ import annotations
 
 import subprocess
@@ -21,9 +22,12 @@ def test_generated_artifacts_are_not_tracked() -> None:
     offenders = [
         path
         for path in tracked
-        if path.startswith("app/out/")
+        if path.startswith("apps/hub/out/")
+        or path.startswith("graphify-out/")
+        or path.startswith("apps/hub/graphify-out/")
         or path.endswith(".tsbuildinfo")
         or path == "ruvector.db"
+        or path in {"COMMIT_NOTES.md", "DONE.md", "PLAN.md", "TODO.md"}
     ]
 
     assert offenders == []
