@@ -13,7 +13,7 @@ import EmptyState from '@/components/EmptyState'
 import VideoPlayer from '@/components/VideoPlayer'
 import SearchOverlay from '@/components/SearchOverlay'
 import TitleBar from '@/components/TitleBar'
-import StatusOverview from '@/components/StatusOverview'
+import OperationsPanel from '@/components/OperationsPanel'
 import StatsPanel from '@/components/StatsPanel'
 import DebugPanel from '@/components/DebugPanel'
 import SettingsPanel from '@/components/SettingsPanel'
@@ -54,6 +54,7 @@ export default function App() {
   const [error, setError] = useState<string | null>(null)
   const [mpvAvailable, setMpvAvailable] = useState(false)
   const requestedCategorySlugs = useRef<Set<string>>(new Set())
+  const backendFailures = useRef(0)
 
   useEffect(() => {
     if (window.electron) {
@@ -72,9 +73,27 @@ export default function App() {
   const refreshBackendState = useCallback(async () => {
     try {
       const state = await fetchBackendState()
-      if (state.ok) setBackendState(state)
-    } catch {
-      // State is a convenience; categories are the readiness signal.
+      if (state.ok) {
+        backendFailures.current = 0
+        setBackendState(state)
+        setBackendReady(true)
+        setError(null)
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      if (message.startsWith('Backend incompatível:')) {
+        backendFailures.current = 3
+        setBackendReady(false)
+        setBackendState(null)
+        setError(message)
+        return
+      }
+      backendFailures.current += 1
+      if (backendFailures.current >= 3) {
+        setBackendReady(false)
+        setBackendState(null)
+        setError('O backend parou de responder. O Electron tentará reiniciá-lo automaticamente; abra Operações ou Debug para acompanhar.')
+      }
     }
   }, [])
 
@@ -83,6 +102,7 @@ export default function App() {
     const init = async () => {
       for (let i = 0; i < 25; i++) {
         try {
+          const state = await fetchBackendState()
           const res = await fetchCategories()
           if (cancelled) return
           if (res.ok) {
@@ -93,12 +113,22 @@ export default function App() {
               return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib)
             })
             setCategories(sorted)
+            setBackendState(state)
             setBackendReady(true)
             setError(null)
             void refreshBackendState()
             return
           }
-        } catch { /* server starting */ }
+        } catch (err) {
+          const message = err instanceof Error ? err.message : String(err)
+          if (message.startsWith('Backend incompatível:')) {
+            setBackendReady(false)
+            setBackendState(null)
+            setError(message)
+            return
+          }
+          /* server starting */
+        }
         await new Promise(r => setTimeout(r, 600))
       }
       if (!cancelled) {
@@ -110,11 +140,10 @@ export default function App() {
   }, [refreshBackendState])
 
   useEffect(() => {
-    if (!backendReady) return
     void refreshBackendState()
     const timer = window.setInterval(() => void refreshBackendState(), 10000)
     return () => window.clearInterval(timer)
-  }, [backendReady, refreshBackendState])
+  }, [refreshBackendState])
 
   const loadCategory = useCallback(async (slug: string) => {
     if (slug.startsWith('__') || requestedCategorySlugs.current.has(slug)) return
@@ -273,21 +302,22 @@ export default function App() {
     setSidebarOpen(false)
   }, [])
 
-  if (error && activeCategory !== '__hub__') {
-    return (
-      <div className="flex h-full flex-col items-center justify-center bg-bg-base px-6 text-ink-400">
-        <div className="mb-4 text-5xl opacity-40">⚠</div>
-        <div className="mb-2 text-lg font-semibold text-ink-200">Backend indisponível</div>
-        <div className="max-w-md text-center text-sm leading-relaxed">{error}</div>
-        <div className="mt-4 rounded-xl border border-violet-500/15 bg-bg-elevated px-4 py-3 text-xs text-ink-500">
-          Tente rodar <span className="font-mono text-violet-300">python3 src/control_room_server.py --host 127.0.0.1 --port 8472</span> na raiz do projeto para ver logs detalhados.
-        </div>
-        <button onClick={() => window.location.reload()} className="btn-ghost mt-6">
-          Tentar novamente
-        </button>
-      </div>
-    )
-  }
+  const refreshCatalog = useCallback(() => {
+    requestedCategorySlugs.current.clear()
+    setCategoryData(new Map())
+    setFullBrands({})
+    void fetchCategories().then(res => {
+      if (!res.ok) return
+      const sorted = [...res.categories].sort((a, b) => {
+        const ia = CATEGORY_ORDER.indexOf(a.slug)
+        const ib = CATEGORY_ORDER.indexOf(b.slug)
+        if (ia === -1 && ib === -1) return a.title.localeCompare(b.title, 'pt-BR')
+        return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib)
+      })
+      setCategories(sorted)
+      void refreshBackendState()
+    }).catch(() => {})
+  }, [refreshBackendState])
 
   const allSidebarCategories = [
     ...(favorites.length > 0 ? [{ ...VIRTUAL_FAVORITES, count: favorites.length }] : []),
@@ -351,8 +381,15 @@ export default function App() {
                 backendState={backendState}
                 onNavigate={selectCategory}
               />
-            ) : !backendReady ? (
-              <LoadingState />
+            ) : activeCategory === '__operations__' ? (
+              <OperationsPanel
+                categories={categories}
+                backendState={backendState}
+                backendReady={backendReady}
+                backendError={error}
+                mpvAvailable={mpvAvailable}
+                onPlaylistUpdated={refreshCatalog}
+              />
             ) : SYSTEM_SLUGS.includes(activeCategory) ? (
               <>
                 {activeCategory === '__stats__' && <StatsPanel backendReady={backendReady} />}
@@ -372,34 +409,19 @@ export default function App() {
                   />
                 )}
               </>
+            ) : error ? (
+              <BackendUnavailableState
+                message={error}
+                onRetry={() => void refreshBackendState()}
+                onOperations={() => selectCategory('__operations__')}
+              />
+            ) : !backendReady ? (
+              <LoadingState />
             ) : (
               <>
                 {heroChannel && activeCategory !== '__favorites__' && activeCategory !== '__history__' && (
                   <Hero channel={heroChannel} onPlay={openPlayer} />
                 )}
-
-                <StatusOverview
-                  categories={categories}
-                  backendState={backendState}
-                  backendReady={backendReady}
-                  mpvAvailable={mpvAvailable}
-                  activeCategory={activeCategory}
-                  onPlaylistUpdated={() => {
-                    requestedCategorySlugs.current.clear()
-                    setCategoryData(new Map())
-                    void fetchCategories().then(res => {
-                      if (res.ok) {
-                        const sorted = [...res.categories].sort((a, b) => {
-                          const ia = CATEGORY_ORDER.indexOf(a.slug)
-                          const ib = CATEGORY_ORDER.indexOf(b.slug)
-                          if (ia === -1 && ib === -1) return a.title.localeCompare(b.title, 'pt-BR')
-                          return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib)
-                        })
-                        setCategories(sorted)
-                      }
-                    }).catch(() => {})
-                  }}
-                />
 
                 <div className="space-y-7 px-[var(--page-pad)] py-5 sm:py-6 desktop:space-y-9 desktop:py-7">
                   {/* Favoritos (virtual row) */}
@@ -519,6 +541,27 @@ function LoadingState() {
             </div>
           </div>
         ))}
+      </div>
+    </div>
+  )
+}
+
+function BackendUnavailableState({ message, onRetry, onOperations }: {
+  message: string
+  onRetry: () => void
+  onOperations: () => void
+}) {
+  return (
+    <div className="flex min-h-full flex-col items-center justify-center bg-bg-base px-6 py-12 text-ink-400">
+      <div className="mb-4 text-5xl opacity-40">⚠</div>
+      <div className="mb-2 text-lg font-semibold text-ink-200">Backend indisponível</div>
+      <div className="max-w-md text-center text-sm leading-relaxed">{message}</div>
+      <div className="mt-4 rounded-xl border border-violet-500/15 bg-bg-elevated px-4 py-3 text-xs text-ink-500">
+        Diagnóstico manual: <span className="font-mono text-violet-300">python3 src/control_room_server.py --host 127.0.0.1 --port 8472</span>
+      </div>
+      <div className="mt-6 flex flex-wrap justify-center gap-2">
+        <button onClick={onOperations} className="btn-ghost">Abrir Operações</button>
+        <button onClick={onRetry} className="btn-ghost">Tentar novamente</button>
       </div>
     </div>
   )

@@ -1,5 +1,9 @@
 # StreamWorks
 
+[![pipeline](https://gitlab.com/bernardopg/streamworks/badges/main/pipeline.svg)](https://gitlab.com/bernardopg/streamworks/-/pipelines)
+[![coverage](https://gitlab.com/bernardopg/streamworks/badges/main/coverage.svg)](https://gitlab.com/bernardopg/streamworks/-/graphs/main/charts)
+[![release](https://gitlab.com/bernardopg/streamworks/-/badges/release.svg)](https://gitlab.com/bernardopg/streamworks/-/releases)
+
 StreamWorks é uma plataforma local-first para descobrir, organizar, validar e
 reproduzir canais ao vivo. Um único **StreamWorks Hub** atende desktop,
 browser/PWA e operações; o Android usa o mesmo catálogo e a mesma identidade em
@@ -9,8 +13,9 @@ um app nativo.
 
 ## Comece aqui
 
-Requisitos principais: Python 3.11+, Node.js 22+ e npm. FFmpeg é necessário
-para transcode no Safari; mpv é um fallback opcional no desktop.
+Para desenvolver pelo checkout, use Python 3.11+, Node.js 22+ e npm. Os pacotes
+Linux já incluem o runtime Python do backend. FFmpeg é necessário para
+transcode no Safari; mpv é um fallback opcional no desktop.
 
 ```bash
 git clone https://gitlab.com/bernardopg/streamworks.git
@@ -20,6 +25,10 @@ python -m pip install -e .
 streamworks doctor   # verifica o ambiente
 streamworks          # abre o Hub
 ```
+
+Enquanto o código-fonte permanecer privado, o clone exige uma conta GitLab
+autorizada. Binários, checksums e SBOM são publicados separadamente no
+[espelho público](https://gitlab.com/bernardopg/streamworks-releases).
 
 O primeiro início instala as dependências do renderer e gera o build local.
 
@@ -36,7 +45,7 @@ Exemplos operacionais:
 
 ```bash
 streamworks update
-streamworks validate --preset balanced
+streamworks validate --preset moderate
 streamworks daily
 streamworks web --local --port 9000
 ```
@@ -73,10 +82,26 @@ remove entradas antigas como `IPTV Control Room` e `IPTV Manager`.
 
 ## Distribuição
 
-- Linux: `cd apps/hub && npm run package:linux`
-- Android APK/AAB: veja [Android](docs/platforms/android.md)
-- Browser/iPhone/iPad: veja [Web e iOS](docs/platforms/web-ios.md)
-- Ícones: `tools/generate_brand_assets.sh`
+| Destino | Artefatos | Disponibilidade |
+| --- | --- | --- |
+| Linux portátil | `.AppImage`, `.tar`, `.zip`, `.tar.gz`, `.tar.bz2`, `.tar.xz` | Espelho público GitLab |
+| Linux nativo | `.deb`, `.rpm`, `.pacman` | Espelho público GitLab |
+| Arch Linux/AUR | `PKGBUILD`, `.SRCINFO` | Publicação automática em releases |
+| Android | `.apk`, `.aab` | Espelho público GitLab |
+| Verificação | `SHA256SUMS`, SBOM CycloneDX | Espelho público GitLab |
+
+Build Linux local: `cd apps/hub && npm run package:linux`. Para Android, veja
+[Android](docs/platforms/android.md); para browser/iPhone/iPad, veja
+[Web e iOS](docs/platforms/web-ios.md).
+
+A instalação no Arch Linux após a publicação da release é:
+
+```bash
+yay -S streamworks-bin
+```
+
+O pacote AUR só é atualizado após a release pública e a validação real do
+pacote em um ambiente Arch limpo.
 
 ## Documentação
 
@@ -88,6 +113,10 @@ O índice completo está em [docs/README.md](docs/README.md).
 - [Comandos](docs/reference/commands.md)
 - [Configuração](docs/reference/configuration.md)
 - [Kodi](docs/integrations/kodi.md)
+- [CI/CD e releases](docs/ci-cd-release.md)
+- [Como contribuir](CONTRIBUTING.md)
+- [Política de segurança](SECURITY.md)
+- [Changelog](CHANGELOG.md)
 
 ## Qualidade
 

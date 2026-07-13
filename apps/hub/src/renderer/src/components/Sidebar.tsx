@@ -6,7 +6,7 @@ import BrandMark from './BrandMark'
 import {
   BadgeCheck, Baby, BarChart3, Bug, ChevronRight, Church, CircleUserRound,
   Clapperboard, Clock3, Globe2, Heart, Home, Languages, Layers3, ListVideo,
-  Music2, Newspaper, Radio, Search, Settings, Sparkles, Trophy,
+  Music2, Newspaper, Radio, Search, Settings, Sparkles, Trophy, Wrench,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 
@@ -14,6 +14,7 @@ export interface BrandEntry { brand: string; count: number }
 
 const CATEGORY_ICONS: Record<string, LucideIcon> = {
   __hub__: Home,
+  __operations__: Wrench,
   __favorites__: Heart,
   __history__: Clock3,
   destaque: Sparkles,
@@ -43,7 +44,8 @@ export const SYSTEM_ITEMS: { slug: string; title: string }[] = [
   { slug: '__profile__', title: 'Perfil' },
 ]
 export const HUB_SLUG = '__hub__'
-export const SYSTEM_SLUGS = [HUB_SLUG, ...SYSTEM_ITEMS.map(i => i.slug)]
+export const OPERATIONS_SLUG = '__operations__'
+export const SYSTEM_SLUGS = [HUB_SLUG, OPERATIONS_SLUG, ...SYSTEM_ITEMS.map(i => i.slug)]
 
 interface Props {
   categories: Category[]
@@ -107,13 +109,22 @@ export default function Sidebar({
       </div>
 
       <nav className="px-3 pb-3 ipadLandscape:px-2 desktop:px-3" aria-label="Início">
-        <SidebarItem
-          slug={HUB_SLUG}
-          title="Hub"
-          count={0}
-          active={activeCategory === HUB_SLUG}
-          onClick={() => onSelectCategory(HUB_SLUG)}
-        />
+        <div className="space-y-1">
+          <SidebarItem
+            slug={HUB_SLUG}
+            title="Hub"
+            count={0}
+            active={activeCategory === HUB_SLUG}
+            onClick={() => onSelectCategory(HUB_SLUG)}
+          />
+          <SidebarItem
+            slug={OPERATIONS_SLUG}
+            title="Operações"
+            count={0}
+            active={activeCategory === OPERATIONS_SLUG}
+            onClick={() => onSelectCategory(OPERATIONS_SLUG)}
+          />
+        </div>
       </nav>
 
       {(hasFavorites || hasHistory) && (

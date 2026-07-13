@@ -1,0 +1,48 @@
+pytest:
+  stage: test
+  extends: .python-base
+  needs: []
+  script:
+    - >-
+      pytest tests -q --tb=short
+      --junitxml=pytest-report.xml
+      --cov=src --cov-report=xml --cov-report=term
+  coverage: '/TOTAL.*? (\d+(?:\.\d+)?)%/'
+  artifacts:
+    when: always
+    reports:
+      junit: pytest-report.xml
+      coverage_report:
+        coverage_format: cobertura
+        path: coverage.xml
+    expire_in: 1 week
+
+vitest:
+  stage: test
+  extends: .node-base
+  needs: []
+  script:
+    - npm run test:coverage
+  coverage: '/All files[^|]*\|\s*([\d.]+)/'
+  artifacts:
+    when: always
+    reports:
+      coverage_report:
+        coverage_format: cobertura
+        path: apps/hub/coverage/cobertura-coverage.xml
+    expire_in: 1 week
+
+android-debug:
+  stage: test
+  extends: .android-base
+  needs: []
+  script:
+    - cd apps/android
+    - ./gradlew testDebugUnitTest lintDebug assembleDebug --no-daemon
+  artifacts:
+    when: always
+    paths:
+      - apps/android/app/build/outputs/apk/debug/
+    reports:
+      junit: apps/android/app/build/test-results/**/TEST-*.xml
+    expire_in: 1 week

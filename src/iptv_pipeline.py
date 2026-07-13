@@ -2546,7 +2546,31 @@ def validate_stream(
             except subprocess.TimeoutExpired:
                 return False, "timeout"
 
-    return False, "ffmpeg/curl indisponiveis"
+        if scheme in {"http", "https"}:
+            headers = {"User-Agent": user_agent}
+            if effective_auth:
+                headers["Authorization"] = effective_auth
+            request = Request(clean_url, headers=headers)
+            opener = _build_urllib_opener()
+            try:
+                response = (
+                    opener.open(request, timeout=timeout)
+                    if opener
+                    else urlopen(request, timeout=timeout)
+                )
+                with response:
+                    status_code = int(response.getcode() or 0)
+                    response.read(1)
+                return (
+                    200 <= status_code < 400,
+                    f"http={status_code or '000'} (urllib)",
+                )
+            except (TimeoutError, socket.timeout):
+                return False, "timeout"
+            except OSError as exc:
+                return False, f"urllib={str(exc)[:480]}"
+
+    return False, "protocolo requer ffmpeg ou curl"
 
 
 def validate_stream_timed(

@@ -1,0 +1,51 @@
+# Maintainer: Bernardo Pinto Gomes <bernardopgomes@hotmail.com>
+pkgname=streamworks-bin
+pkgver=1.1.0
+pkgrel=1
+pkgdesc='Streaming Hub local-first para desktop, web e operações'
+arch=('x86_64')
+url='https://gitlab.com/bernardopg/streamworks-releases'
+license=('MIT')
+depends=(
+  'alsa-lib'
+  'fuse2'
+  'gtk3'
+  'mesa'
+  'nss'
+)
+optdepends=(
+  'ffmpeg: transcode e compatibilidade de codecs'
+  'mpv: reprodução externa e fallback de diagnóstico'
+  'tor: validação de listas por proxy Tor'
+)
+provides=("streamworks=${pkgver}" "streamworks-hub=${pkgver}")
+conflicts=('streamworks' 'streamworks-hub')
+options=('!strip' '!debug')
+
+_release_base='https://gitlab.com/bernardopg/streamworks-releases/-/releases'
+source=(
+  "streamworks-${pkgver}.AppImage::${_release_base}/v${pkgver}/downloads/StreamWorks-Hub-${pkgver}-${CARCH}.AppImage"
+  'streamworks.desktop'
+  'streamworks.png'
+  'LICENSE'
+)
+sha256sums=(
+  'SKIP'
+  'SKIP'
+  'SKIP'
+  'SKIP'
+)
+
+package() {
+  install -Dm755 "${srcdir}/streamworks-${pkgver}.AppImage" \
+    "${pkgdir}/usr/lib/streamworks/StreamWorks-Hub.AppImage"
+  install -Dm644 "${srcdir}/streamworks.desktop" \
+    "${pkgdir}/usr/share/applications/streamworks.desktop"
+  install -Dm644 "${srcdir}/streamworks.png" \
+    "${pkgdir}/usr/share/icons/hicolor/128x128/apps/streamworks.png"
+  install -Dm644 "${srcdir}/LICENSE" \
+    "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+  install -d "${pkgdir}/usr/bin"
+  ln -s /usr/lib/streamworks/StreamWorks-Hub.AppImage \
+    "${pkgdir}/usr/bin/streamworks-hub"
+}

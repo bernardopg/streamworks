@@ -37,6 +37,12 @@ PIPELINE = SRC / "iptv_pipeline.py"
 KODI_USERDATA = Path.home() / ".kodi" / "userdata"
 KODI_ADDON_DATA = KODI_USERDATA / "addon_data" / "pvr.iptvsimple"
 KODI_ADDON_BACKUPS = Path.home() / ".kodi" / "addon-backups"
+KODI_BUILD_ROOT = Path(
+    os.environ.get(
+        "STREAMWORKS_KODI_BUILD_ROOT",
+        str(Path.home() / "git-clones" / "xbmc" / "addons-omega"),
+    )
+).expanduser()
 KODI_IPTV_SIMPLE_ADDON_DIRS = (
     Path.home() / ".kodi" / "addons" / "pvr.iptvsimple",
     Path("/usr/lib/kodi/addons/pvr.iptvsimple"),
@@ -270,7 +276,7 @@ def install_kodi_addon_from_build(addon_id: str, source_dir: Path) -> dict[str, 
 
 
 def install_kodi_inputstreams(
-    source_root: Path = Path("/home/bitter/git-clones/xbmc/addons-omega"),
+    source_root: Path = KODI_BUILD_ROOT,
 ) -> dict[str, object]:
     source_root = source_root.expanduser().resolve()
     installed = [
@@ -326,7 +332,7 @@ def resolve_kodi_playlist_reference(
 
 
 def install_kodi_iptv_simple(
-    source_dir: Path = Path("/home/bitter/git-clones/xbmc/addons-omega/pvr.iptvsimple"),
+    source_dir: Path = KODI_BUILD_ROOT / "pvr.iptvsimple",
     list_path: Path | None = None,
     epg_url: str | None = None,
     playlist_url: str | None = None,
@@ -1501,7 +1507,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument(
         "--source",
-        default="/home/bitter/git-clones/xbmc/addons-omega/pvr.iptvsimple",
+        default=str(KODI_BUILD_ROOT / "pvr.iptvsimple"),
         help="diretorio compilado contendo addon.xml e pvr.iptvsimple.so",
     )
     p.add_argument("--list", dest="list_path", default=str(DEFAULT_KODI_LIST))
@@ -1535,7 +1541,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument(
         "--source-root",
-        default="/home/bitter/git-clones/xbmc/addons-omega",
+        default=str(KODI_BUILD_ROOT),
         help="diretorio contendo inputstream.ffmpegdirect, inputstream.adaptive e inputstream.rtmp",
     )
     p.set_defaults(func=lambda args: install_kodi_inputstreams(Path(args.source_root)))

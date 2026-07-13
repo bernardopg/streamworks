@@ -1,4 +1,4 @@
-import { useState, useCallback, useRef } from 'react'
+import { useState, useCallback, useEffect, useRef } from 'react'
 import {
   apiUpdate, apiFetch, apiMerge, apiNormalize,
   apiProfiles, apiArchive, apiDashboard,
@@ -7,7 +7,7 @@ import {
 } from '@/api/client'
 
 type StepId = 'update' | 'fetch' | 'merge' | 'normalize' | 'profiles' | 'archive' | 'dashboard'
-type StepState = 'idle' | 'running' | 'ok' | 'error'
+type StepState = 'idle' | 'running' | 'ok' | 'error' | 'cancelled'
 
 interface Step {
   id: StepId
@@ -33,22 +33,26 @@ function StateIcon({ state }: { state: StepState }) {
   )
   if (state === 'ok') return <span className="text-emerald-400 text-xs font-black" aria-hidden>✓</span>
   if (state === 'error') return <span className="text-red-400 text-xs font-black" aria-hidden>✗</span>
+  if (state === 'cancelled') return <span className="text-amber-400 text-xs font-black" aria-hidden>⊘</span>
   return null
 }
 
 interface Props {
+  disabled?: boolean
   onJobComplete?: () => void
 }
 
-export default function PipelinePanel({ onJobComplete }: Props) {
+export default function PipelinePanel({ disabled = false, onJobComplete }: Props) {
   const [states, setStates] = useState<Record<StepId, StepState>>({
     update: 'idle', fetch: 'idle', merge: 'idle', normalize: 'idle',
     profiles: 'idle', archive: 'idle', dashboard: 'idle',
   })
-  const [activeStep, setActiveStep] = useState<StepId | null>(null)
+  const [activeStep, setActiveStep] = useState<StepId | 'external' | null>(null)
   const [log, setLog] = useState<string[]>([])
   const [showLog, setShowLog] = useState(false)
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  const pollFailuresRef = useRef(0)
+  const activeJobIdRef = useRef<string | null>(null)
   const logRef = useRef<HTMLDivElement>(null)
 
   const stopPoll = useCallback(() => {
@@ -65,28 +69,80 @@ export default function PipelinePanel({ onJobComplete }: Props) {
     })
   }, [])
 
-  const startPoll = useCallback((stepId: StepId) => {
-    let lastLogLen = 0
+  const startPoll = useCallback((
+    stepId: StepId | null,
+    initialLogLen = 0,
+    expectedJobId?: string,
+  ) => {
+    let lastLogLen = initialLogLen
+    activeJobIdRef.current = expectedJobId ?? null
+    pollFailuresRef.current = 0
     pollRef.current = setInterval(async () => {
       try {
         const vs = await fetchValidateStatus()
+        pollFailuresRef.current = 0
+        if (expectedJobId && vs.job_id !== expectedJobId) {
+          stopPoll()
+          activeJobIdRef.current = null
+          if (stepId) setStates(prev => ({ ...prev, [stepId]: 'error' }))
+          setActiveStep(null)
+          appendLog('[error] o backend iniciou outra operação antes deste status ser coletado')
+          return
+        }
         if (vs.log.length > lastLogLen) {
           vs.log.slice(lastLogLen).forEach(l => appendLog(l))
           lastLogLen = vs.log.length
         }
         if (!vs.running) {
           stopPoll()
+          activeJobIdRef.current = null
           const success = vs.exitcode === 0
-          setStates(prev => ({ ...prev, [stepId]: success ? 'ok' : 'error' }))
+          if (stepId) setStates(prev => ({
+            ...prev,
+            [stepId]: success ? 'ok' : vs.cancelled ? 'cancelled' : 'error',
+          }))
           setActiveStep(null)
           if (success) onJobComplete?.()
         }
-      } catch { /* server hiccup */ }
+      } catch (err) {
+        pollFailuresRef.current += 1
+        if (pollFailuresRef.current < 3) return
+        stopPoll()
+        activeJobIdRef.current = null
+        if (stepId) setStates(prev => ({ ...prev, [stepId]: 'error' }))
+        setActiveStep(null)
+        appendLog(`[error] falha ao acompanhar o backend: ${err instanceof Error ? err.message : String(err)}`)
+      }
     }, 1200)
   }, [appendLog, stopPoll, onJobComplete])
 
+  useEffect(() => {
+    let cancelled = false
+    fetchValidateStatus()
+      .then(status => {
+        if (cancelled || !status.running) return
+        const step = STEPS.find(candidate => candidate.id === status.preset)
+        setLog(status.log)
+        setShowLog(true)
+        if (step) {
+          setActiveStep(step.id)
+          setStates(prev => ({ ...prev, [step.id]: 'running' }))
+          startPoll(step.id, status.log.length, status.job_id)
+        } else {
+          setActiveStep('external')
+          appendLog(`[info] operação ${status.preset ?? 'externa'} em andamento`)
+          startPoll(null, status.log.length, status.job_id)
+        }
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+      stopPoll()
+    }
+  }, [appendLog, startPoll, stopPoll])
+
   const runStep = useCallback(async (step: Step) => {
-    if (activeStep) return
+    if (disabled || activeStep) return
     setActiveStep(step.id)
     setStates(prev => ({ ...prev, [step.id]: 'running' }))
     setLog([])
@@ -101,19 +157,29 @@ export default function PipelinePanel({ onJobComplete }: Props) {
         return
       }
       appendLog(`[info] job iniciado — aguardando conclusão…`)
-      startPoll(step.id)
+      startPoll(step.id, 0, res.job_id)
     } catch (err) {
       appendLog(`[error] ${err instanceof Error ? err.message : String(err)}`)
       setStates(prev => ({ ...prev, [step.id]: 'error' }))
       setActiveStep(null)
     }
-  }, [activeStep, appendLog, startPoll])
+  }, [activeStep, appendLog, disabled, startPoll])
 
   const handleCancel = useCallback(async () => {
-    if (!activeStep) return
+    if (disabled || !activeStep) return
+    const jobId = activeJobIdRef.current
+    if (!jobId) {
+      appendLog('[error] identificador da operação indisponível; atualize o status')
+      return
+    }
     appendLog('[info] cancelando…')
-    await cancelJob().catch(() => {})
-  }, [activeStep, appendLog])
+    try {
+      const response = await cancelJob(jobId)
+      if (!response.ok) appendLog(`[error] ${response.message ?? 'não foi possível cancelar'}`)
+    } catch (err) {
+      appendLog(`[error] ${err instanceof Error ? err.message : String(err)}`)
+    }
+  }, [activeStep, appendLog, disabled])
 
   const primary = STEPS.filter(s => s.group === 'primary')
   const secondary = STEPS.filter(s => s.group === 'secondary')
@@ -125,7 +191,7 @@ export default function PipelinePanel({ onJobComplete }: Props) {
         <button
           key={step.id}
           onClick={() => void runStep(step)}
-          disabled={activeStep !== null}
+          disabled={disabled || activeStep !== null}
           title={step.hint}
           className={`flex w-full items-center justify-between gap-2 rounded-xl border px-4 py-3 text-left text-sm font-bold transition ${
             states[step.id] === 'running'
@@ -134,6 +200,8 @@ export default function PipelinePanel({ onJobComplete }: Props) {
               ? 'border-emerald-400/20 bg-emerald-400/8 text-emerald-200 hover:bg-emerald-400/12'
               : states[step.id] === 'error'
               ? 'border-red-400/20 bg-red-400/8 text-red-300 hover:bg-red-400/12'
+              : states[step.id] === 'cancelled'
+              ? 'border-amber-400/20 bg-amber-400/8 text-amber-300 hover:bg-amber-400/12'
               : 'border-violet-400/20 bg-violet-400/8 text-violet-100 hover:bg-violet-400/15 disabled:cursor-not-allowed disabled:opacity-50'
           }`}
         >
@@ -151,7 +219,7 @@ export default function PipelinePanel({ onJobComplete }: Props) {
           <button
             key={step.id}
             onClick={() => void runStep(step)}
-            disabled={activeStep !== null}
+            disabled={disabled || activeStep !== null}
             title={step.hint}
             className={`flex min-h-12 flex-col items-center justify-center gap-1 rounded-lg border px-2 py-2 text-center text-[10px] font-bold uppercase tracking-wider transition ${
               states[step.id] === 'running'
@@ -160,6 +228,8 @@ export default function PipelinePanel({ onJobComplete }: Props) {
                 ? 'border-emerald-400/20 bg-emerald-400/8 text-emerald-400'
                 : states[step.id] === 'error'
                 ? 'border-red-400/20 bg-red-400/8 text-red-400'
+                : states[step.id] === 'cancelled'
+                ? 'border-amber-400/20 bg-amber-400/8 text-amber-400'
                 : 'border-white/10 text-ink-600 hover:border-white/20 hover:text-ink-300 disabled:cursor-not-allowed disabled:opacity-40'
             }`}
           >
@@ -173,11 +243,14 @@ export default function PipelinePanel({ onJobComplete }: Props) {
       {activeStep && (
         <div className="flex items-center gap-3">
           <span className="text-[10px] text-ink-500">
-            {STEPS.find(s => s.id === activeStep)?.hint}
+            {activeStep === 'external'
+              ? 'Outra operação do backend está em andamento'
+              : STEPS.find(s => s.id === activeStep)?.hint}
           </span>
           <button
             onClick={() => void handleCancel()}
-            className="ml-auto text-[10px] text-red-400 underline hover:text-red-300"
+            disabled={disabled}
+            className="ml-auto text-[10px] text-red-400 underline hover:text-red-300 disabled:cursor-not-allowed disabled:opacity-40"
           >
             cancelar
           </button>

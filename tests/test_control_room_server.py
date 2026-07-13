@@ -4,20 +4,30 @@ from __future__ import annotations
 
 import json
 import ssl
+import subprocess
 import sys
+import threading
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 from urllib.error import URLError
+from urllib.request import Request, urlopen
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
+import control_room_server as crs  # noqa: E402
 from control_room_server import (  # noqa: E402
     CONTROL_TOKEN,
     CONTROL_TOKEN_HEADER,
+    ROOT,
     ChannelStore,
+    _PIPELINE_ENDPOINTS,
+    _MUTATING_PATHS,
     _authorized_mutation,
     _logo_candidates_for_channel,
     _logo_proxy_response,
     _request_host_allowed,
+    _streamworks_command,
+    _tor_proxy_environment,
     _validation_presets_payload,
     _write_binary_response,
     hls_proxy_response,
@@ -221,6 +231,262 @@ def test_mutating_api_accepts_valid_control_token() -> None:
 
     assert _authorized_mutation(handler, "/api/play") is True
     assert handler.status is None
+
+
+def test_valid_cookie_is_not_masked_by_stale_electron_header() -> None:
+    handler = _ProxyHandler(
+        _MemoryWriter(),
+        request_headers={
+            CONTROL_TOKEN_HEADER: "token-from-new-electron-process",
+            "Cookie": f"iptv_control_token={CONTROL_TOKEN}",
+        },
+    )
+
+    assert _authorized_mutation(handler, "/api/play") is True
+
+
+def test_every_pipeline_endpoint_requires_control_token() -> None:
+    assert set(_PIPELINE_ENDPOINTS).issubset(_MUTATING_PATHS)
+    for path in _PIPELINE_ENDPOINTS:
+        handler = _ProxyHandler(_MemoryWriter())
+        assert _authorized_mutation(handler, path) is False, path
+        assert handler.status == 401, path
+
+
+def test_streamworks_command_uses_current_python_and_consolidated_entrypoint() -> None:
+    command = _streamworks_command("validate", "--preset", "overnight")
+
+    assert command == [
+        sys.executable,
+        "-u",
+        str(ROOT / "src" / "iptv_ops.py"),
+        "validate",
+        "--preset",
+        "overnight",
+    ]
+    assert Path(command[2]).is_file()
+
+
+def test_tor_proxy_environment_loads_settings_and_hardens_dns(monkeypatch, tmp_path) -> None:
+    settings = tmp_path / "gui_settings.json"
+    settings.write_text(
+        json.dumps({"proxy": {"all_proxy": "socks5://127.0.0.1:9050", "no_proxy": "localhost"}}),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr("control_room_server.CONFIG_DIR", tmp_path)
+
+    env, error = _tor_proxy_environment()
+
+    assert error is None
+    assert env["ALL_PROXY"] == "socks5h://127.0.0.1:9050"
+    assert env["HTTPS_PROXY"] == env["ALL_PROXY"]
+    assert env["IPTV_ACTIVE_PROBE"] == "0"
+
+
+def test_every_ui_operation_is_a_real_cli_command(tmp_path) -> None:
+    commands = ["validate", *_PIPELINE_ENDPOINTS.values()]
+    for command in commands:
+        completed = subprocess.run(
+            _streamworks_command(command, "--help"),
+            cwd=tmp_path,
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        assert completed.returncode == 0, (command, completed.stderr)
+        assert "usage:" in completed.stdout
+        assert command in completed.stdout.splitlines()[0]
+
+
+def _post_json(port: int, path: str, payload: dict | None = None) -> dict:
+    request = Request(
+        f"http://127.0.0.1:{port}{path}",
+        data=json.dumps(payload or {}).encode("utf-8"),
+        headers={
+            "Content-Type": "application/json",
+            "Origin": "http://127.0.0.1:8472",
+            CONTROL_TOKEN_HEADER: CONTROL_TOKEN,
+        },
+        method="POST",
+    )
+    with urlopen(request, timeout=5) as response:
+        return json.load(response)
+
+
+def test_backend_state_advertises_the_operations_api_contract(monkeypatch) -> None:
+    class _StateMpv:
+        @staticmethod
+        def state() -> dict:
+            return {"running": False, "socket": "/tmp/test.sock"}
+
+    monkeypatch.setattr(crs, "ensure_dashboard", lambda: None)
+    server = ThreadingHTTPServer(
+        ("127.0.0.1", 0), crs.make_handler(_StateMpv(), object(), object())
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        with urlopen(
+            f"http://127.0.0.1:{server.server_address[1]}/api/state", timeout=5
+        ) as response:
+            payload = json.load(response)
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+    assert payload["api_version"] == crs.CONTROL_API_VERSION == 2
+    assert "scoped_job_control" in payload["capabilities"]
+
+
+def test_every_pipeline_http_button_dispatches_the_expected_command(monkeypatch) -> None:
+    calls: list[tuple[list[str], str]] = []
+    monkeypatch.setattr(crs, "_streamworks_command", lambda *args: ["python", *args])
+    monkeypatch.setattr(
+        crs,
+        "_start_pipeline_cmd",
+        lambda command, label, **_kwargs: (
+            calls.append((command, label)) or (True, "ok", f"job-{label}")
+        ),
+    )
+    server = ThreadingHTTPServer(("127.0.0.1", 0), crs.make_handler(object(), object(), object()))
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        port = server.server_address[1]
+        for endpoint, command in _PIPELINE_ENDPOINTS.items():
+            response = _post_json(port, endpoint)
+            assert response["ok"] is True
+            assert response["job_id"] == f"job-{command}"
+            assert calls[-1] == (["python", command], command)
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_validate_http_returns_the_job_id_captured_by_start(monkeypatch) -> None:
+    monkeypatch.setattr(
+        crs, "_start_validate", lambda _preset: (True, "ok", "job-from-start")
+    )
+    server = ThreadingHTTPServer(
+        ("127.0.0.1", 0), crs.make_handler(object(), object(), object())
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        response = _post_json(
+            server.server_address[1], "/api/validate", {"preset": "overnight"}
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+    assert response["job_id"] == "job-from-start"
+
+
+def test_cancel_rejects_a_stale_job_id_without_signalling(monkeypatch) -> None:
+    class _RunningProcess:
+        pid = 12345
+
+        @staticmethod
+        def poll() -> None:
+            return None
+
+    original_state = dict(crs._update_state)
+    monkeypatch.setattr(crs, "_update_proc", _RunningProcess())
+    signal_calls: list[tuple[int, int]] = []
+    monkeypatch.setattr(crs.os, "killpg", lambda pid, sig: signal_calls.append((pid, sig)))
+    try:
+        crs._update_state.update(
+            {"running": True, "job_id": "job-current", "cancelled": False, "log": []}
+        )
+        ok, message, status = crs._cancel_current_job("job-stale")
+    finally:
+        crs._update_state.clear()
+        crs._update_state.update(original_state)
+
+    assert ok is False
+    assert status == 409
+    assert "operação ativa mudou" in message.lower()
+    assert signal_calls == []
+
+
+def test_server_shutdown_escalates_until_the_active_job_exits(monkeypatch) -> None:
+    class _StubbornProcess:
+        pid = 12345
+
+        def __init__(self) -> None:
+            self.wait_calls: list[int] = []
+
+        @staticmethod
+        def poll() -> None:
+            return None
+
+        def wait(self, timeout: int) -> int:
+            self.wait_calls.append(timeout)
+            if timeout in {5, 3}:
+                raise crs.subprocess.TimeoutExpired("streamworks", timeout)
+            return -9
+
+    process = _StubbornProcess()
+    original_state = dict(crs._update_state)
+    monkeypatch.setattr(crs, "_update_proc", process)
+    signals: list[int] = []
+    monkeypatch.setattr(
+        crs,
+        "_signal_job_group",
+        lambda _process, signum: signals.append(signum),
+    )
+    try:
+        crs._update_state.update({"running": True, "cancelled": False, "log": []})
+        crs._terminate_current_job()
+        cancelled = crs._update_state["cancelled"]
+        log = list(crs._update_state["log"])
+    finally:
+        crs._update_state.clear()
+        crs._update_state.update(original_state)
+
+    assert signals == [crs.signal.SIGINT, crs.signal.SIGTERM, crs.signal.SIGKILL]
+    assert process.wait_calls == [5, 3, 2]
+    assert cancelled is True
+    assert any("SIGTERM" in line for line in log)
+    assert any("forçado" in line for line in log)
+
+
+def test_kodi_setup_http_contract_always_returns_normalized_status(monkeypatch) -> None:
+    normalized = {
+        "kodi_binary": "",
+        "pvr_iptvsimple": "installed",
+        "checked_addon_dirs": [],
+        "missing_inputstreams": [],
+        "settings_file": "/tmp/settings.xml",
+        "settings_exists": True,
+        "default_playlist": "/tmp/functional.m3u",
+        "default_playlist_exists": True,
+    }
+    monkeypatch.setattr(
+        crs,
+        "launch_kodi",
+        lambda *_args, **_kwargs: {"kodi": "not-found", "settings": "/tmp/settings.xml"},
+    )
+    monkeypatch.setattr(crs, "kodi_status", lambda: normalized)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), crs.make_handler(object(), object(), object()))
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        result = _post_json(server.server_address[1], "/api/kodi/setup", {"remote": True})
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+    assert result["ok"] is False
+    assert result["kodi"] == normalized
+    assert result["details"]["kodi"] == "not-found"
+    assert "não foi encontrado" in result["message"]
 
 
 def test_request_host_allows_android_emulator_loopback_alias() -> None:

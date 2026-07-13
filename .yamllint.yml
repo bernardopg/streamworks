@@ -1,0 +1,16 @@
+extends: default
+
+rules:
+  document-start: disable
+  line-length:
+    max: 120
+    level: warning
+  truthy:
+    allowed-values: ["true", "false"]
+  comments:
+    min-spaces-from-content: 1
+
+ignore: |
+  apps/hub/node_modules/
+  apps/hub/dist/
+  apps/hub/out/

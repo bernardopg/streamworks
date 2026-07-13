@@ -13,7 +13,9 @@ from playwright.sync_api import sync_playwright
 
 BASE_URL = os.environ.get("STREAMWORKS_PWA_URL", "http://127.0.0.1:8472/app/")
 CHROMIUM = os.environ.get("CHROMIUM_PATH", "/home/bitter/.local/bin/chromium")
-SCREENSHOT = Path(os.environ.get("STREAMWORKS_PWA_SCREENSHOT", "/tmp/streamworks-pwa.png"))
+SCREENSHOT = Path(
+    os.environ.get("STREAMWORKS_PWA_SCREENSHOT", "/tmp/streamworks-pwa.png")
+)
 
 
 def main() -> None:
@@ -23,9 +25,9 @@ def main() -> None:
         page = browser.new_page(viewport={"width": 1280, "height": 900})
         page.on(
             "console",
-            lambda message: console_errors.append(message.text)
-            if message.type == "error"
-            else None,
+            lambda message: (
+                console_errors.append(message.text) if message.type == "error" else None
+            ),
         )
 
         response = page.goto(BASE_URL, wait_until="domcontentloaded")
@@ -42,7 +44,9 @@ def main() -> None:
         assert manifest_response.ok, "Manifest was not served"
         manifest = manifest_response.json()
         purposes = {icon.get("purpose") for icon in manifest["icons"]}
-        assert purposes == {"any", "maskable"}, "Manifest lacks separated any/maskable icons"
+        assert purposes == {"any", "maskable"}, (
+            "Manifest lacks separated any/maskable icons"
+        )
 
         for asset in (
             "icons/icon-192.png",
@@ -56,9 +60,9 @@ def main() -> None:
             assert page.request.get(BASE_URL + asset).ok, f"Missing PWA asset: {asset}"
 
         favicon = page.request.get("http://127.0.0.1:8472/favicon.ico")
-        assert favicon.ok and favicon.headers.get("content-type", "").startswith("image/x-icon"), (
-            "Root favicon was not served"
-        )
+        assert favicon.ok and favicon.headers.get("content-type", "").startswith(
+            "image/x-icon"
+        ), "Root favicon was not served"
 
         service_worker = page.evaluate(
             """async () => {

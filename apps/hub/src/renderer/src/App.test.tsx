@@ -37,7 +37,7 @@ const categories: Category[] = [
 ]
 
 vi.mock('@/components/Sidebar', () => ({
-  SYSTEM_SLUGS: ['__hub__', '__stats__', '__debug__', '__settings__', '__profile__'],
+  SYSTEM_SLUGS: ['__hub__', '__operations__', '__stats__', '__debug__', '__settings__', '__profile__'],
   default: ({ categories, onSelectCategory, onSearch, onClearHistory, nowPlaying }: {
     categories: Category[]
     onSelectCategory: (slug: string) => void
@@ -55,6 +55,7 @@ vi.mock('@/components/Sidebar', () => ({
         </button>
       ))}
       <button onClick={() => onSelectCategory('__stats__')}>Stats</button>
+      <button onClick={() => onSelectCategory('__operations__')}>Operations</button>
       <button onClick={() => onSelectCategory('__debug__')}>Debug</button>
       <button onClick={() => onSelectCategory('__settings__')}>Settings</button>
       <button onClick={() => onSelectCategory('__profile__')}>Profile</button>
@@ -105,9 +106,15 @@ vi.mock('@/components/TitleBar', () => ({
   ),
 }))
 
-vi.mock('@/components/StatusOverview', () => ({
-  default: ({ onPlaylistUpdated }: { onPlaylistUpdated?: () => void }) => (
-    <button onClick={onPlaylistUpdated}>Refresh overview</button>
+vi.mock('@/components/OperationsPanel', () => ({
+  default: ({ onPlaylistUpdated, backendError }: {
+    onPlaylistUpdated?: () => void
+    backendError?: string | null
+  }) => (
+    <div>
+      <button onClick={onPlaylistUpdated}>Operations panel</button>
+      {backendError && <div role="alert">{backendError}</div>}
+    </div>
   ),
 }))
 
@@ -163,6 +170,19 @@ describe('App', () => {
     expect(screen.queryByRole('dialog', { name: /player mock/i })).not.toBeInTheDocument()
   })
 
+  it('não habilita controles e explica quando a porta usa backend antigo', async () => {
+    const user = userEvent.setup()
+    vi.mocked(fetchBackendState).mockRejectedValue(new Error(
+      'Backend incompatível: feche a versão antiga que ocupa a porta 8472 e abra o app novamente',
+    ))
+
+    render(<App />)
+    await user.click(screen.getByRole('button', { name: /operations/i }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Backend incompatível')
+    expect(fetchCategories).not.toHaveBeenCalled()
+  })
+
   it('abre busca por atalhos e reproduz resultado da busca', async () => {
     const user = userEvent.setup()
     render(<App />)
@@ -181,6 +201,10 @@ describe('App', () => {
     render(<App />)
 
     const sidebar = await screen.findByRole('complementary', { name: /sidebar mock/i })
+    await user.click(within(sidebar).getByRole('button', { name: 'Operations' }))
+    await user.click(screen.getByRole('button', { name: /operations panel/i }))
+    await waitFor(() => expect(fetchCategories).toHaveBeenCalledTimes(2))
+
     await user.click(within(sidebar).getByRole('button', { name: 'Stats' }))
     expect(screen.getByText('Stats panel')).toBeInTheDocument()
 
@@ -194,7 +218,5 @@ describe('App', () => {
     expect(screen.getByText('Profile panel')).toBeInTheDocument()
 
     await user.click(within(sidebar).getByRole('button', { name: 'Destaque' }))
-    await user.click(screen.getByRole('button', { name: /refresh overview/i }))
-    await waitFor(() => expect(fetchCategories).toHaveBeenCalledTimes(2))
   })
 })

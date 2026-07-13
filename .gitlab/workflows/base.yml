@@ -1,0 +1,95 @@
+# Templates compartilhados. Jobs concretos ficam nos demais módulos.
+.rules:quality:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH
+    - if: $CI_COMMIT_TAG
+
+.rules:android:
+  rules:
+    - if: $CI_COMMIT_TAG
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      changes:
+        - apps/android/**/*
+        - .gitlab-ci.yml
+        - .gitlab/workflows/**/*
+    - when: never
+
+.rules:tag:
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/
+    - when: never
+
+.release-settings:
+  variables:
+    PUBLIC_RELEASE_PROJECT: bernardopg/streamworks-releases
+    AUR_RELEASE_BASE_URL: https://gitlab.com/bernardopg/streamworks-releases/-/releases
+
+.python-base:
+  image: python:3.11.15-slim@sha256:e031123e3d85762b141ad1cbc56452ba69c6e722ebf2f042cc0dc86c47c0d8b3
+  extends: .rules:quality
+  variables:
+    PIP_CACHE_DIR: $CI_PROJECT_DIR/.cache/pip
+  before_script:
+    - apt-get update -qq
+    - apt-get install -y -qq --no-install-recommends git
+    - python -m pip install -r requirements-dev.txt
+    - python -m pip install -e .
+  cache:
+    key:
+      files:
+        - requirements-dev.txt
+    paths:
+      - .cache/pip/
+    policy: pull-push
+
+.node-base:
+  image: node:22-slim@sha256:53ada149d435c38b14476cb57e4a7da73c15595aba79bd6971b547ceb6d018bf
+  extends: .rules:quality
+  variables:
+    npm_config_cache: $CI_PROJECT_DIR/.cache/npm
+    ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+  before_script:
+    - cd apps/hub
+    - npm ci --prefer-offline --no-audit
+  cache:
+    key:
+      files:
+        - apps/hub/package-lock.json
+    paths:
+      - .cache/npm/
+    policy: pull-push
+
+.android-base:
+  image: eclipse-temurin:17-jdk-jammy@sha256:723151f3fc88ca2060153ee08ab8dbbea7983d6ed6f2622fe440acf178737c94
+  extends: .rules:android
+  variables:
+    ANDROID_SDK_ROOT: $CI_PROJECT_DIR/.android-sdk
+    GRADLE_USER_HOME: $CI_PROJECT_DIR/.gradle
+  before_script:
+    - apt-get update -qq
+    - apt-get install -y -qq --no-install-recommends curl unzip
+    - mkdir -p "$ANDROID_SDK_ROOT/cmdline-tools"
+    - |
+      if [ ! -x "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
+        curl --fail --silent --show-error --location \
+          --output /tmp/cmdline-tools.zip \
+          https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+        printf '%s  %s\n' \
+          '2d2d50857e4eb553af5a6dc3ad507a17adf43d115264b1afc116f95c92e5e258' \
+          /tmp/cmdline-tools.zip | sha256sum -c -
+        unzip -q /tmp/cmdline-tools.zip -d "$ANDROID_SDK_ROOT/cmdline-tools"
+        mv "$ANDROID_SDK_ROOT/cmdline-tools/cmdline-tools" \
+          "$ANDROID_SDK_ROOT/cmdline-tools/latest"
+      fi
+    - export PATH="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin:$PATH"
+    - yes | sdkmanager --licenses >/dev/null 2>&1 || true
+    - sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0" >/dev/null
+  cache:
+    key: android-$CI_COMMIT_REF_SLUG
+    paths:
+      - .android-sdk/
+      - .gradle/caches/
+      - .gradle/wrapper/
+    policy: pull-push

@@ -99,12 +99,15 @@ if (process.platform === "linux") {
 
 const BACKEND_PORT = 8472;
 const BACKEND_HOST = "127.0.0.1";
+const BACKEND_WATCHDOG_INTERVAL_MS = 5000;
+const BACKEND_WATCHDOG_FAILURE_LIMIT = 2;
 const STREAM_PROBE_TIMEOUT_MS = 8000;
 const ROOT = join(__dirname, "..", "..", "..", "..");
 const BACKEND_URL = `http://${BACKEND_HOST}:${BACKEND_PORT}`;
 const RENDERER_ICON_PATH = join(__dirname, "..", "renderer", "icons", "icon-512.png");
 const RENDERER_TRAY_ICON_PATH = join(__dirname, "..", "renderer", "icons", "streamworks-tray-32.png");
 const RUNTIME_TEMPLATE_ROOT = join(process.resourcesPath, "streamworks-template");
+const PACKAGED_PYTHON_PATH = join(process.resourcesPath, "python", "bin", "python3");
 const WINDOW_ICON_PATH = [
   ...(app.isPackaged ? [RENDERER_ICON_PATH] : []),
   join(ROOT, "assets", "streamworks.png"),
@@ -165,6 +168,12 @@ let cachedFfmpegPath: string | null | undefined;
 let backendPortConflictHandled = false;
 let externalBackendResponding = false;
 let readyNotificationSent = false;
+let backendRestartTimer: ReturnType<typeof setTimeout> | null = null;
+let backendReadyTimer: ReturnType<typeof setTimeout> | null = null;
+let backendReadyGeneration = 0;
+let externalBackendWatchdogTimer: ReturnType<typeof setTimeout> | null = null;
+let externalBackendWatchdogFailures = 0;
+let backendRestartAttempts = 0;
 
 const UPSTREAM_HEADERS = {
   "User-Agent":
@@ -614,23 +623,62 @@ function isPortInUseError(text: string): boolean {
   return text.includes("Address already in use") || text.includes("Errno 98");
 }
 
-async function probeExistingBackend(): Promise<boolean> {
+const REQUIRED_BACKEND_API_VERSION = 2;
+const REQUIRED_BACKEND_CAPABILITY = "scoped_job_control";
+
+async function probeExistingBackend(
+  requireWebApp = false,
+  requireCompatible = false,
+): Promise<boolean> {
   try {
     const resp = await net.fetch(`${BACKEND_URL}/api/state`, {
       bypassCustomProtocolHandlers: true,
       headers: { "X-IPTV-Control-Token": CONTROL_TOKEN },
     } as RequestInit);
-    return resp.ok;
+    if (!resp.ok) return false;
+
+    const state: unknown = await resp.json();
+    if (typeof state !== "object" || state === null || !("ok" in state) || state.ok !== true) {
+      return false;
+    }
+    if (requireCompatible) {
+      const version = "api_version" in state ? state.api_version : null;
+      const capabilities = "capabilities" in state ? state.capabilities : null;
+      if (
+        typeof version !== "number" ||
+        version < REQUIRED_BACKEND_API_VERSION ||
+        !Array.isArray(capabilities) ||
+        !capabilities.includes(REQUIRED_BACKEND_CAPABILITY)
+      ) {
+        return false;
+      }
+    }
+    return !requireWebApp || ("web_app" in state && state.web_app === true);
   } catch {
     return false;
   }
 }
 
-async function notifyWhenBackendReady(attempt = 0): Promise<void> {
-  if (readyNotificationSent || attempt >= 20) return;
-  if (await probeExistingBackend()) {
-    readyNotificationSent = true;
-    if (Notification.isSupported()) {
+function stopBackendReadyPolling(): void {
+  backendReadyGeneration += 1;
+  if (backendReadyTimer) {
+    clearTimeout(backendReadyTimer);
+    backendReadyTimer = null;
+  }
+}
+
+function beginBackendReadyPolling(): void {
+  stopBackendReadyPolling();
+  const generation = backendReadyGeneration;
+  void notifyWhenBackendReady(0, generation);
+}
+
+async function notifyWhenBackendReady(attempt: number, generation: number): Promise<void> {
+  if (isQuitting || generation !== backendReadyGeneration || attempt >= 20) return;
+  if (await probeExistingBackend(false, true)) {
+    if (isQuitting || generation !== backendReadyGeneration) return;
+    backendRestartAttempts = 0;
+    if (!readyNotificationSent && Notification.isSupported()) {
       new Notification({
         title: "StreamWorks Hub",
         body: "Biblioteca e serviços locais estão prontos.",
@@ -638,9 +686,66 @@ async function notifyWhenBackendReady(attempt = 0): Promise<void> {
         silent: true,
       }).show();
     }
+    readyNotificationSent = true;
     return;
   }
-  setTimeout(() => void notifyWhenBackendReady(attempt + 1), 600).unref();
+  if (isQuitting || generation !== backendReadyGeneration) return;
+  backendReadyTimer = setTimeout(() => {
+    backendReadyTimer = null;
+    void notifyWhenBackendReady(attempt + 1, generation);
+  }, 600);
+  backendReadyTimer.unref();
+}
+
+function stopExternalBackendWatchdog(): void {
+  if (externalBackendWatchdogTimer) {
+    clearTimeout(externalBackendWatchdogTimer);
+    externalBackendWatchdogTimer = null;
+  }
+  externalBackendWatchdogFailures = 0;
+}
+
+function scheduleExternalBackendWatchdog(): void {
+  if (
+    isQuitting ||
+    !backendPortConflictHandled ||
+    !externalBackendResponding ||
+    externalBackendWatchdogTimer
+  ) {
+    return;
+  }
+  externalBackendWatchdogTimer = setTimeout(() => {
+    externalBackendWatchdogTimer = null;
+    void checkExternalBackendHealth();
+  }, BACKEND_WATCHDOG_INTERVAL_MS);
+  externalBackendWatchdogTimer.unref();
+}
+
+async function checkExternalBackendHealth(): Promise<void> {
+  if (isQuitting || !backendPortConflictHandled || !externalBackendResponding) return;
+  const responding = await probeExistingBackend(false, true);
+  if (isQuitting || !backendPortConflictHandled || !externalBackendResponding) return;
+  if (responding) {
+    externalBackendWatchdogFailures = 0;
+    scheduleExternalBackendWatchdog();
+    return;
+  }
+
+  externalBackendWatchdogFailures += 1;
+  if (externalBackendWatchdogFailures < BACKEND_WATCHDOG_FAILURE_LIMIT) {
+    scheduleExternalBackendWatchdog();
+    return;
+  }
+
+  pushLog(
+    "main",
+    "backend externo parou de responder; iniciando backend próprio",
+    "warn",
+  );
+  stopExternalBackendWatchdog();
+  backendPortConflictHandled = false;
+  externalBackendResponding = false;
+  scheduleBackendRestart("backend externo indisponível");
 }
 
 async function handleBackendPortConflict(): Promise<void> {
@@ -648,12 +753,24 @@ async function handleBackendPortConflict(): Promise<void> {
   backendPortConflictHandled = true;
 
   externalBackendResponding = await probeExistingBackend();
-  if (externalBackendResponding) {
+  const compatibleBackendResponding =
+    externalBackendResponding && await probeExistingBackend(false, true);
+  if (compatibleBackendResponding) {
     const message =
       `porta ${BACKEND_PORT} ja esta em uso; reaproveitando backend existente em ${BACKEND_URL}. ` +
-      "Se comandos de controle retornarem HTTP 401, feche o outro servidor e abra o app novamente.";
+      "O controle será autenticado pelo cookie local emitido pelo próprio backend.";
     console.warn("[main]", message);
     pushLog("main", message, "warn");
+    scheduleExternalBackendWatchdog();
+    return;
+  }
+
+  if (externalBackendResponding) {
+    const message =
+      `porta ${BACKEND_PORT} ocupada por um backend StreamWorks incompatível. ` +
+      "Feche a versão antiga e abra o app novamente para habilitar os controles.";
+    console.error("[main]", message);
+    pushLog("main", message, "error");
     return;
   }
 
@@ -662,6 +779,20 @@ async function handleBackendPortConflict(): Promise<void> {
     "Feche o processo que ocupa a porta 8472 e abra o app novamente.";
   console.error("[main]", message);
   pushLog("main", message, "error");
+}
+
+function scheduleBackendRestart(reason: string): void {
+  if (isQuitting || backendPortConflictHandled || backendRestartTimer || pythonServer) return;
+  const delay = Math.min(10_000, 750 * (2 ** Math.min(backendRestartAttempts, 4)));
+  backendRestartAttempts += 1;
+  pushLog("main", `reiniciando backend em ${delay}ms (${reason})`, "warn");
+  backendRestartTimer = setTimeout(() => {
+    backendRestartTimer = null;
+    if (isQuitting || backendPortConflictHandled) return;
+    startPythonServer();
+    beginBackendReadyPolling();
+  }, delay);
+  backendRestartTimer.unref();
 }
 
 function prepareBackendWorkspace(): string | null {
@@ -710,6 +841,7 @@ function prepareBackendWorkspace(): string | null {
 
 function startPythonServer(): void {
   if (pythonServer) return;
+  stopExternalBackendWatchdog();
   backendPortConflictHandled = false;
   externalBackendResponding = false;
 
@@ -721,9 +853,24 @@ function startPythonServer(): void {
     return;
   }
 
+  let pythonExecutable = "python3";
+  if (app.isPackaged && existsSync(PACKAGED_PYTHON_PATH)) {
+    pythonExecutable = PACKAGED_PYTHON_PATH;
+    const message = `usando runtime Python portátil: ${pythonExecutable}`;
+    console.log("[main]", message);
+    pushLog("main", message);
+  } else if (app.isPackaged) {
+    const message =
+      `runtime Python portátil ausente em ${PACKAGED_PYTHON_PATH}; ` +
+      "usando python3 do PATH como fallback";
+    console.warn("[main]", message);
+    pushLog("main", message, "warn");
+  }
+
   pythonServer = spawn(
-    "python3",
+    pythonExecutable,
     [
+      "-I",
       "-u",
       serverScript,
       "--host",
@@ -735,11 +882,7 @@ function startPythonServer(): void {
       cwd: workspace,
       stdio: ["ignore", "pipe", "pipe"],
       detached: false,
-      env: {
-        ...process.env,
-        PYTHONUNBUFFERED: "1",
-        IPTV_CONTROL_TOKEN: CONTROL_TOKEN,
-      },
+      env: sanitizedPythonEnvironment(),
     },
   );
 
@@ -761,6 +904,11 @@ function startPythonServer(): void {
       }
     }
   });
+  pythonServer.on("error", (err) => {
+    const message = `falha ao iniciar backend Python: ${err.message}`;
+    console.error("[main]", message);
+    pushLog("main", message, "error");
+  });
   pythonServer.on("close", (code) => {
     console.log(`[main] server exited (code ${code})`);
     if (backendPortConflictHandled) {
@@ -774,14 +922,33 @@ function startPythonServer(): void {
       pushLog("main", `server exited (code ${code})`, "warn");
     }
     pythonServer = null;
+    if (!backendPortConflictHandled) scheduleBackendRestart(`saída ${code ?? "desconhecida"}`);
   });
 }
 
 function stopPythonServer(): void {
+  stopBackendReadyPolling();
+  stopExternalBackendWatchdog();
+  if (backendRestartTimer) {
+    clearTimeout(backendRestartTimer);
+    backendRestartTimer = null;
+  }
   if (pythonServer) {
     pythonServer.kill("SIGTERM");
     pythonServer = null;
   }
+}
+
+function sanitizedPythonEnvironment(): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  const unsafePythonKeys = new Set(["PYTHONHOME", "PYTHONPATH", "PYTHONUSERBASE"]);
+  for (const key of Object.keys(env)) {
+    if (unsafePythonKeys.has(key.toUpperCase())) delete env[key];
+  }
+  env.PYTHONNOUSERSITE = "1";
+  env.PYTHONUNBUFFERED = "1";
+  env.IPTV_CONTROL_TOKEN = CONTROL_TOKEN;
+  return env;
 }
 
 async function findMpvPath(): Promise<string | null> {
@@ -1079,10 +1246,10 @@ function createWindow(): void {
 
 async function loadRendererWithFallback(window: BrowserWindow): Promise<void> {
   const renderer = join(__dirname, "..", "renderer", "index.html");
-  // Em Wayland, Chromium/Electron pode devolver ERR_FAILED para file:// mesmo
-  // com o arquivo íntegro. O backend já serve exatamente o mesmo build e
-  // preserva preload/IPC, então localhost é a rota primária no Linux.
-  if (process.platform === "linux" && await loadBackendRenderer(window)) return;
+  // O backend serve o mesmo build e emite o cookie HttpOnly usado pelos
+  // controles. Manter renderer e API na mesma origem também permite reutilizar
+  // com segurança um backend já ativo na porta 8472 em qualquer plataforma.
+  if (await loadBackendRenderer(window)) return;
   try {
     await window.loadFile(renderer);
     return;
@@ -1091,16 +1258,21 @@ async function loadRendererWithFallback(window: BrowserWindow): Promise<void> {
     pushLog("main", `renderer local falhou; tentando PWA local: ${detail}`, "warn");
   }
 
-  if (await loadBackendRenderer(window)) return;
   pushLog("main", "renderer e PWA local indisponíveis", "error");
 }
 
 async function loadBackendRenderer(window: BrowserWindow): Promise<boolean> {
   for (let attempt = 0; attempt < 20; attempt += 1) {
     if (window.isDestroyed()) return false;
-    if (await probeExistingBackend()) {
-      await window.loadURL(`${BACKEND_URL}/app/`);
-      return true;
+    if (await probeExistingBackend(true, true)) {
+      try {
+        await window.loadURL(`${BACKEND_URL}/app/`);
+        return true;
+      } catch (err) {
+        const detail = err instanceof Error ? err.message : String(err);
+        pushLog("main", `PWA do backend falhou; usando renderer local: ${detail}`, "warn");
+        return false;
+      }
     }
     await new Promise((resolve) => setTimeout(resolve, 300));
   }
@@ -1154,7 +1326,7 @@ if (!hasSingleInstanceLock) {
 
     setupTray();
     createWindow();
-    void notifyWhenBackendReady();
+    beginBackendReadyPolling();
 
     app.on("activate", () => {
       showMainWindow();

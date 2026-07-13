@@ -34,8 +34,14 @@ describe('usePlaylistRefresh', () => {
   beforeEach(() => {
     vi.useFakeTimers()
     vi.mocked(fetchPlaylistStatus).mockResolvedValue(playlistStatus)
-    vi.mocked(startValidate).mockResolvedValue({ ok: true })
-    vi.mocked(fetchValidateStatus).mockResolvedValue({ ok: true, running: false, log: ['done'], exitcode: 0 })
+    vi.mocked(startValidate).mockResolvedValue({ ok: true, job_id: 'validation-1' })
+    vi.mocked(fetchValidateStatus).mockResolvedValue({
+      ok: true,
+      running: false,
+      job_id: 'validation-1',
+      log: ['done'],
+      exitcode: 0,
+    })
     vi.mocked(cancelJob).mockResolvedValue({ ok: true })
   })
 
@@ -80,5 +86,17 @@ describe('usePlaylistRefresh', () => {
     })
 
     expect(startValidate).toHaveBeenCalledTimes(1)
+  })
+
+  it('cancela somente o job de validação exibido', async () => {
+    const { result } = renderHook(() => usePlaylistRefresh())
+    await flushAsyncWork()
+
+    await act(async () => {
+      await result.current.startRefresh('fast')
+    })
+    act(() => result.current.cancelRefresh())
+
+    expect(cancelJob).toHaveBeenCalledWith('validation-1')
   })
 })

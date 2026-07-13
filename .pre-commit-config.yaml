@@ -5,30 +5,29 @@
 repos:
   # Ruff - lint + format Python (substitui black/isort/flake8)
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.5.7
+    rev: v0.15.21
     hooks:
       - id: ruff
         args: [--fix, --exit-non-zero-on-fix]
         types_or: [python, pyi]
       - id: ruff-format
+        files: ^(src|tools)/
         types_or: [python, pyi]
 
   # MyPy - typecheck Python (staged files only, para velocidade)
   - repo: https://github.com/pre-commit/mirrors-mypy
-    rev: v1.11.2
+    rev: v2.2.0
     hooks:
       - id: mypy
-        args: [--strict, --show-error-codes, --pretty]
-        additional_dependencies:
-          - types-requests
-          - types-toml
+        args: [--config-file=mypy.ini, --show-error-codes, --pretty]
+        files: ^src/
         types_or: [python, pyi]
         stages: [commit]
         verbose: true
 
-  # Prettier - format TS/TSX/JSON/CSS/MD (Electron app)
+  # Higiene de arquivos estruturados e conflitos de merge.
   - repo: https://github.com/pre-commit/pre-commit-hooks
-    rev: v5.0.0
+    rev: v6.0.0
     hooks:
       - id: trailing-whitespace
       - id: end-of-file-fixer

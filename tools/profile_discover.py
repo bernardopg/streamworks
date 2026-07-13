@@ -25,6 +25,7 @@ Bottlenecks conhecidos (por análise estática):
 5. load_seed_specs() / load_allowlist() — leitura de arquivo e parse linha a
    linha. Chamados uma vez. O(k) onde k = número de seeds/regras. Negligível.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -44,13 +45,20 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Profile discover_sources()")
     parser.add_argument("--max-links", type=int, default=200)
     parser.add_argument("--workers", type=int, default=8)
-    parser.add_argument("--output", default="discover_profile.prof",
-                        help="arquivo .prof para salvar (abrível com snakeviz)")
-    parser.add_argument("--top", type=int, default=25, help="linhas no relatório de texto")
+    parser.add_argument(
+        "--output",
+        default="discover_profile.prof",
+        help="arquivo .prof para salvar (abrível com snakeviz)",
+    )
+    parser.add_argument(
+        "--top", type=int, default=25, help="linhas no relatório de texto"
+    )
     args = parser.parse_args()
 
-    print(f"[profile] discover_sources(max_links={args.max_links}, workers={args.workers})",
-          flush=True)
+    print(
+        f"[profile] discover_sources(max_links={args.max_links}, workers={args.workers})",
+        flush=True,
+    )
 
     pr = cProfile.Profile()
     pr.enable()

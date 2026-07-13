@@ -41,6 +41,9 @@ describe('Sidebar', () => {
     )
 
     expect(screen.getByText('StreamWorks')).toBeInTheDocument()
+    const hubButton = screen.getByRole('button', { name: /^hub$/i })
+    const operationsButton = screen.getByRole('button', { name: /^operações$/i })
+    expect(hubButton.compareDocumentPosition(operationsButton) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(screen.getByText('Favoritos')).toBeInTheDocument()
     expect(screen.getByText('Recentes')).toBeInTheDocument()
     expect(screen.getByText('12k')).toBeInTheDocument()
@@ -48,11 +51,13 @@ describe('Sidebar', () => {
     expect(screen.getByText('Canal ao vivo')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: /abrir busca global/i }))
+    await user.click(screen.getByRole('button', { name: /^operações$/i }))
     await user.click(screen.getByRole('button', { name: /todos/i }))
     await user.click(screen.getByRole('button', { name: /limpar histórico/i }))
     await user.click(screen.getByRole('button', { name: /debug/i }))
 
     expect(onSearch).toHaveBeenCalledTimes(1)
+    expect(onSelectCategory).toHaveBeenCalledWith('__operations__')
     expect(onSelectCategory).toHaveBeenCalledWith('todos')
     expect(onSelectCategory).toHaveBeenCalledWith('__debug__')
     expect(onClearHistory).toHaveBeenCalledTimes(1)

@@ -15,6 +15,8 @@ export function usePlaylistRefresh(onComplete?: () => void): PlaylistRefreshStat
   const [validateStatus, setValidateStatus] = useState<ValidateStatusResponse | null>(null)
   const [isRefreshing, setIsRefreshing] = useState(false)
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  const pollFailuresRef = useRef(0)
+  const activeJobIdRef = useRef<string | null>(null)
 
   const stopPoll = useCallback(() => {
     if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null }
@@ -27,35 +29,119 @@ export function usePlaylistRefresh(onComplete?: () => void): PlaylistRefreshStat
     } catch { /* backend not ready yet */ }
   }, [])
 
-  useEffect(() => {
-    void fetchStatus()
-    const t = setInterval(() => void fetchStatus(), 30_000)
-    return () => clearInterval(t)
-  }, [fetchStatus])
-
-  const startRefresh = useCallback(async (preset = 'fast') => {
-    if (isRefreshing) return
-    const res = await startValidate(preset)
-    if (!res.ok) return
-    setIsRefreshing(true)
-
+  const beginPolling = useCallback((expectedJobId?: string) => {
+    stopPoll()
+    activeJobIdRef.current = expectedJobId ?? null
+    pollFailuresRef.current = 0
     pollRef.current = setInterval(async () => {
       try {
         const vs = await fetchValidateStatus()
+        pollFailuresRef.current = 0
+        if (expectedJobId && vs.job_id !== expectedJobId) {
+          stopPoll()
+          activeJobIdRef.current = null
+          setIsRefreshing(false)
+          setValidateStatus({
+            ok: false,
+            running: false,
+            log: ['[error] O backend iniciou outra operação antes deste status ser coletado'],
+            exitcode: -1,
+          })
+          return
+        }
         setValidateStatus(vs)
         if (!vs.running) {
           stopPoll()
+          activeJobIdRef.current = null
           setIsRefreshing(false)
           void fetchStatus()
-          onComplete?.()
+          if (vs.exitcode === 0) onComplete?.()
         }
-      } catch { /* server hiccup during validate */ }
+      } catch (err) {
+        pollFailuresRef.current += 1
+        if (pollFailuresRef.current < 3) return
+        stopPoll()
+        activeJobIdRef.current = null
+        setIsRefreshing(false)
+        setValidateStatus({
+          ok: false,
+          running: false,
+          log: [`[error] Falha ao acompanhar o backend: ${err instanceof Error ? err.message : String(err)}`],
+          exitcode: -1,
+        })
+      }
     }, 1500)
-  }, [isRefreshing, stopPoll, fetchStatus, onComplete])
+  }, [fetchStatus, onComplete, stopPoll])
+
+  useEffect(() => {
+    void fetchStatus()
+    void fetchValidateStatus()
+      .then(vs => {
+        if (vs.kind === 'pipeline') return
+        setValidateStatus(vs)
+        if (vs.running && vs.kind !== 'pipeline') {
+          setIsRefreshing(true)
+          beginPolling(vs.job_id)
+        }
+      })
+      .catch(() => {})
+    const t = setInterval(() => void fetchStatus(), 30_000)
+    return () => clearInterval(t)
+  }, [beginPolling, fetchStatus])
+
+  const startRefresh = useCallback(async (preset = 'fast') => {
+    if (isRefreshing) return
+    try {
+      const res = await startValidate(preset)
+      if (!res.ok) {
+        setValidateStatus({
+          ok: false,
+          running: false,
+          preset,
+          log: [`[error] ${res.message ?? 'O backend recusou a validação'}`],
+          exitcode: -1,
+        })
+        return
+      }
+      setValidateStatus({
+        ok: true,
+        running: true,
+        preset,
+        job_id: res.job_id,
+        log: ['[info] validação iniciada'],
+      })
+      setIsRefreshing(true)
+      beginPolling(res.job_id)
+    } catch (err) {
+      setValidateStatus({
+        ok: false,
+        running: false,
+        preset,
+        log: [`[error] ${err instanceof Error ? err.message : String(err)}`],
+        exitcode: -1,
+      })
+    }
+  }, [beginPolling, isRefreshing])
 
   const cancelRefresh = useCallback(() => {
     if (!isRefreshing) return
-    void cancelJob().catch(() => {})
+    const jobId = activeJobIdRef.current
+    if (!jobId) {
+      setValidateStatus((prev) => prev && ({
+        ...prev,
+        log: [...prev.log, '[error] Identificador da operação indisponível; atualize o status'],
+      }))
+      return
+    }
+    void cancelJob(jobId).catch((err) => {
+      setValidateStatus((prev) => prev && ({
+        ...prev,
+        log: [
+          ...prev.log,
+          `[error] ${err instanceof Error ? err.message : String(err)}`,
+        ],
+      }))
+    })
     // Keep polling so UI reflects the actual process exit.
     setValidateStatus((prev) => {
       if (!prev) return prev

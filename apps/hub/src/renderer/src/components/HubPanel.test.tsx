@@ -10,7 +10,7 @@ describe('HubPanel', () => {
     expect(screen.getByText('Web & iOS')).toBeInTheDocument()
     expect(screen.getByText('Android & TV')).toBeInTheDocument()
     expect(screen.getByText('Operações & CLI')).toBeInTheDocument()
-    expect(screen.getAllByText('v1.0.0')).toHaveLength(5)
+    expect(screen.getAllByText('v1.1.0')).toHaveLength(5)
     expect(screen.getByText('Backend pronto')).toBeInTheDocument()
   })
 
@@ -22,6 +22,6 @@ describe('HubPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: /Operações & CLI/ }))
 
     expect(navigate).toHaveBeenNthCalledWith(1, 'destaque')
-    expect(navigate).toHaveBeenNthCalledWith(2, '__stats__')
+    expect(navigate).toHaveBeenNthCalledWith(2, '__operations__')
   })
 })

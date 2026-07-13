@@ -10,7 +10,7 @@ import {
 import type { BackendStateResponse } from '@/types'
 import BrandMark from './BrandMark'
 
-const VERSION = '1.0.0'
+const VERSION = '1.1.0'
 const ANDROID_GUIDE = 'https://gitlab.com/bernardopg/streamworks/-/blob/main/docs/platforms/android.md'
 
 interface Props {
@@ -85,7 +85,7 @@ export default function HubPanel({ backendReady, backendState, onNavigate }: Pro
       icon: TerminalSquare,
       accent: 'from-amber-500/20 to-orange-500/5 text-amber-100',
       action: 'Abrir operações',
-      run: () => onNavigate('__stats__'),
+      run: () => onNavigate('__operations__'),
     },
   ]
 

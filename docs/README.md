@@ -19,6 +19,15 @@ contém somente instalação, visão geral e comandos de entrada.
 - [Comandos](reference/commands.md) — referência completa da CLI.
 - [Configuração](reference/configuration.md) — fontes, filtros, perfis e ambiente.
 - [Kodi](integrations/kodi.md) — IPTV Simple e inputstreams.
+- [CI/CD e releases](ci-cd-release.md) — pipelines, artefatos, releases e AUR.
+
+## Comunidade e governança
+
+- [Como contribuir](../CONTRIBUTING.md) — ambiente, testes e merge requests.
+- [Política de segurança](../SECURITY.md) — versões suportadas e reporte privado.
+- [Código de Conduta](../CODE_OF_CONDUCT.md) — comportamento e aplicação.
+- [Changelog](../CHANGELOG.md) — histórico em Keep a Changelog e SemVer.
+- [Licença MIT](../LICENSE) — termos de uso e distribuição.
 
 Planos temporários, relatórios de sessão e listas históricas não fazem parte da
 documentação versionada. Decisões duráveis devem ser incorporadas ao documento

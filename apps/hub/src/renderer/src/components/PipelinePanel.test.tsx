@@ -17,12 +17,13 @@ vi.mock('@/api/client', () => ({
 
 describe('PipelinePanel', () => {
   beforeEach(() => {
-    vi.mocked(apiUpdate).mockResolvedValue({ ok: true })
+    vi.mocked(apiUpdate).mockResolvedValue({ ok: true, job_id: 'pipeline-1' })
     vi.mocked(apiFetch).mockResolvedValue({ ok: false, message: 'fetch falhou' })
     vi.mocked(cancelJob).mockResolvedValue({ ok: true })
     vi.mocked(fetchValidateStatus).mockResolvedValue({
       ok: true,
       running: false,
+      job_id: 'pipeline-1',
       log: ['[info] ok'],
       exitcode: 0,
     })
@@ -57,5 +58,28 @@ describe('PipelinePanel', () => {
 
     expect(apiFetch).toHaveBeenCalledTimes(1)
     await waitFor(() => expect(screen.getByText(/fetch falhou/i)).toBeInTheDocument())
+  })
+
+  it('desabilita ações quando o backend é incompatível ou está offline', () => {
+    render(<PipelinePanel disabled />)
+
+    expect(screen.getByRole('button', { name: /update/i })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /^fetch$/i })).toBeDisabled()
+  })
+
+  it('cancela somente o job de pipeline exibido', async () => {
+    vi.mocked(fetchValidateStatus).mockResolvedValue({
+      ok: true,
+      running: true,
+      preset: 'update',
+      job_id: 'pipeline-1',
+      log: [],
+    })
+
+    render(<PipelinePanel />)
+    const cancel = await screen.findByRole('button', { name: /cancelar/i })
+    fireEvent.click(cancel)
+
+    await waitFor(() => expect(cancelJob).toHaveBeenCalledWith('pipeline-1'))
   })
 })

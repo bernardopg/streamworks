@@ -1,0 +1,67 @@
+ci-config:
+  stage: validate
+  image: python:3.14-slim@sha256:b877e50bd90de10af8d82c57a022fc2e0dc731c5320d762a27986facfc3355c1
+  extends: .rules:quality
+  needs: []
+  before_script:
+    - python -m pip install yamllint==1.38.0
+  script:
+    - yamllint .gitlab-ci.yml .gitlab/workflows .gitlab/issue_templates .gitlab/merge_request_templates
+
+release-metadata:
+  stage: validate
+  image: python:3.14-slim@sha256:b877e50bd90de10af8d82c57a022fc2e0dc731c5320d762a27986facfc3355c1
+  extends: .rules:quality
+  needs: []
+  script:
+    - python tools/check_release_metadata.py
+
+ruff:
+  stage: lint
+  extends: .python-base
+  needs: []
+  script:
+    - ruff check src tests tools
+    - ruff format --check src tools
+
+mypy:
+  stage: lint
+  extends: .python-base
+  needs: []
+  script:
+    - mypy src
+  cache:
+    key:
+      files:
+        - requirements-dev.txt
+    paths:
+      - .cache/pip/
+      - .mypy_cache/
+    policy: pull-push
+
+eslint:
+  stage: lint
+  extends: .node-base
+  needs: []
+  script:
+    - npm run lint
+
+typescript:
+  stage: lint
+  extends: .node-base
+  needs: []
+  script:
+    - npm run typecheck
+
+shell-and-desktop:
+  stage: lint
+  image: debian:13-slim@sha256:28de0877c2189802884ccd20f15ee41c203573bd87bb6b883f5f46362d24c5c2
+  extends: .rules:quality
+  needs: []
+  before_script:
+    - apt-get update -qq
+    - apt-get install -y -qq --no-install-recommends desktop-file-utils shellcheck
+  script:
+    - find tools -maxdepth 1 -type f -name '*.sh' -print0 | xargs -0 -r shellcheck
+    - desktop-file-validate packaging/linux/streamworks.desktop
+    - desktop-file-validate packaging/aur/streamworks.desktop

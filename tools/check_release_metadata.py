@@ -1,0 +1,79 @@
+#!/usr/bin/env python3
+"""Fail when release versions or required distribution metadata drift."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import sys
+import tomllib
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _match(path: str, pattern: str) -> str:
+    text = (ROOT / path).read_text(encoding="utf-8")
+    match = re.search(pattern, text, flags=re.MULTILINE)
+    if not match:
+        raise ValueError(f"não foi possível ler versão em {path}")
+    return match.group(1)
+
+
+def main() -> int:
+    pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    package = json.loads((ROOT / "apps/hub/package.json").read_text(encoding="utf-8"))
+    package_lock = json.loads(
+        (ROOT / "apps/hub/package-lock.json").read_text(encoding="utf-8")
+    )
+    versions = {
+        "pyproject.toml": str(pyproject["project"]["version"]),
+        "apps/hub/package.json": str(package["version"]),
+        "apps/hub/package-lock.json": str(package_lock["version"]),
+        "src/streamworks_hub.py": _match(
+            "src/streamworks_hub.py", r'^APP_VERSION = "([^"]+)"'
+        ),
+        "HubPanel.tsx": _match(
+            "apps/hub/src/renderer/src/components/HubPanel.tsx",
+            r"^const VERSION = '([^']+)'",
+        ),
+        "Android": _match(
+            "apps/android/app/build.gradle.kts", r'versionName = "([^"]+)"'
+        ),
+        "AUR": _match("packaging/aur/PKGBUILD", r"^pkgver=([^\s]+)"),
+    }
+    expected = versions["pyproject.toml"]
+    drift = {name: value for name, value in versions.items() if value != expected}
+    if drift:
+        for name, value in drift.items():
+            print(
+                f"versão divergente: {name}={value}, esperado={expected}",
+                file=sys.stderr,
+            )
+        return 1
+
+    tag = os.environ.get("CI_COMMIT_TAG", "")
+    if tag and tag != f"v{expected}":
+        print(f"tag {tag} não corresponde à versão v{expected}", file=sys.stderr)
+        return 1
+
+    required = (
+        "LICENSE",
+        "CHANGELOG.md",
+        "SECURITY.md",
+        "packaging/aur/PKGBUILD",
+        "packaging/aur/.SRCINFO",
+    )
+    missing = [path for path in required if not (ROOT / path).is_file()]
+    if missing:
+        print("metadados obrigatórios ausentes: " + ", ".join(missing), file=sys.stderr)
+        return 1
+
+    print(f"metadados de release coerentes: v{expected}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,8 +1,14 @@
 {
   "name": "streamworks",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "StreamWorks Hub — unified desktop, web and operations launcher",
   "author": "Bernardo Pinto Gomes",
+  "license": "MIT",
+  "homepage": "https://gitlab.com/bernardopg/streamworks",
+  "repository": {
+    "type": "git",
+    "url": "https://gitlab.com/bernardopg/streamworks.git"
+  },
   "type": "module",
   "main": "out/main/index.js",
   "scripts": {
@@ -15,7 +21,8 @@
     "test": "npm run typecheck && npm run test:unit",
     "preview": "electron-vite preview",
     "start": "electron .",
-    "package:linux": "npm run build && electron-builder --linux AppImage --publish never"
+    "package:linux:native": "sh ../../tools/prepare_python_runtime.sh && npm run build && electron-builder --linux AppImage deb rpm pacman --publish never",
+    "package:linux": "npm run package:linux:native && sh ../../tools/package_linux_archives.sh"
   },
   "dependencies": {
     "dashjs": "^4.7.4",
@@ -55,7 +62,14 @@
     "appId": "com.streamworks.hub",
     "icon": "../../assets/streamworks.png",
     "productName": "StreamWorks Hub",
+    "executableName": "streamworks-hub",
+    "artifactName": "StreamWorks-Hub-${version}-${arch}.${ext}",
+    "compression": "normal",
     "extraResources": [
+      {
+        "from": "../../build/python-runtime/python",
+        "to": "python"
+      },
       {
         "from": "../../src",
         "to": "streamworks-template/src",
@@ -80,8 +94,17 @@
       }
     ],
     "linux": {
-      "target": "AppImage",
+      "target": [
+        "AppImage",
+        "deb",
+        "rpm",
+        "pacman"
+      ],
       "category": "AudioVideo",
+      "maintainer": "Bernardo Pinto Gomes <bernardopgomes@hotmail.com>",
+      "vendor": "StreamWorks",
+      "synopsis": "Streaming Hub local-first para desktop, web e operações",
+      "description": "StreamWorks Hub organiza, valida e reproduz canais ao vivo em uma interface Electron integrada ao backend Python.",
       "desktop": {
         "entry": {
           "Name": "StreamWorks Hub",

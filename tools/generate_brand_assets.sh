@@ -3,7 +3,7 @@
 # Requires ImageMagick 7 (`magick`). The master intentionally has no star.
 set -eu
 
-ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 MASTER=${1:-"$ROOT/assets/streamworks.png"}
 
 if ! command -v magick >/dev/null 2>&1; then

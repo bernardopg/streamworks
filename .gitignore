@@ -71,6 +71,7 @@ ruvector.db
 .tokensave/
 
 # Local analysis and scratch notes
+/.gitlab-ci-local/
 /graphify-out/
 /.graphify_*
 /apps/hub/graphify-out/

@@ -1,0 +1,6 @@
+# Default owner for product code, release automation and security policy.
+* @bernardopg
+
+/.gitlab/ @bernardopg
+/packaging/ @bernardopg
+/SECURITY.md @bernardopg

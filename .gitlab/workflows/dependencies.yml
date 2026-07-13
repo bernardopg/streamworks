@@ -1,0 +1,14 @@
+renovate:
+  stage: validate
+  image: renovate/renovate:43.260.2@sha256:8eabe48179e3f69baf1495336c6c4fdd8b11d03dc603dd7fc5a29422a2fdd905
+  interruptible: false
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule" && $RENOVATE_TOKEN
+    - when: never
+  variables:
+    RENOVATE_PLATFORM: gitlab
+    RENOVATE_ENDPOINT: $CI_API_V4_URL
+    RENOVATE_GIT_AUTHOR: Bernardo Pinto Gomes <bernardopgomes@hotmail.com>
+    LOG_LEVEL: info
+  script:
+    - renovate "$CI_PROJECT_PATH"

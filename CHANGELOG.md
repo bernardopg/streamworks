@@ -1,0 +1,43 @@
+# Changelog
+
+Todas as mudanças relevantes deste projeto serão registradas aqui.
+
+O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/)
+e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
+
+## [Não lançado]
+
+## [1.1.0] - 2026-07-12
+
+### Adicionado
+
+- Página de Operações no Hub para saúde do backend, validação, pipeline e Kodi.
+- Documentação de contribuição, segurança, conduta e automação de releases.
+- Preparação da distribuição binária `streamworks-bin` pelo AUR.
+- Matriz de pacotes Linux/Android, checksums, SBOM e espelho binário público.
+
+### Alterado
+
+- Integração Electron–Python agora inicia operações por `src/iptv_ops.py` e
+  acompanha cada execução por identificador próprio.
+- Estado de jobs, cancelamento, restauração da interface e reinício do backend
+  ficaram mais resilientes.
+- Resposta de estatísticas passou a usar o ranking compacto.
+- Pacotes Linux agora incorporam um runtime CPython 3.11 verificável.
+
+### Corrigido
+
+- Comandos de validação e pipeline quebrados após a reorganização de pastas.
+- Autenticação por cookie com header Electron obsoleto.
+- Configuração Tor, cancelamento por grupo de processos e respostas do Kodi.
+
+## [1.0.0] - 2026-06-15
+
+### Adicionado
+
+- Primeira release pública do StreamWorks Hub, pipeline Python e aplicativo
+  Android/Android TV.
+
+[Não lançado]: https://gitlab.com/bernardopg/streamworks/-/compare/v1.1.0...main
+[1.1.0]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.1.0
+[1.0.0]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.0.0

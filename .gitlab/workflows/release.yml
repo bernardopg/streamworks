@@ -1,0 +1,77 @@
+release-quality-gate:
+  stage: verify
+  image: alpine:3.22@sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc1f695dce
+  extends: .rules:tag
+  script:
+    - echo "todos os validadores anteriores concluíram com sucesso"
+
+publish-release:
+  stage: release
+  image:
+    name: registry.gitlab.com/gitlab-org/cli@sha256:ea9708890660b1f766d8185ccbc99b8729633bfa34ea9fda35f6ef1fdf90e507
+  extends:
+    - .release-settings
+    - .rules:tag
+  interruptible: false
+  resource_group: streamworks-release
+  needs:
+    - release-quality-gate
+    - job: package-linux
+      artifacts: true
+    - job: package-linux-archives
+      artifacts: true
+    - job: package-android
+      artifacts: true
+    - job: package-aur-metadata
+      artifacts: true
+    - job: release-manifest
+      artifacts: true
+  before_script:
+    - glab auth login --hostname "$CI_SERVER_HOST" --job-token "$CI_JOB_TOKEN"
+  script:
+    - >-
+      glab release create "$CI_COMMIT_TAG"
+      release-native/* release-archives/* release-android/*
+      release-aur/* release-aur/.SRCINFO release-metadata/*
+      --repo "$CI_PROJECT_PATH"
+      --name "StreamWorks ${CI_COMMIT_TAG}"
+      --notes "Release automatizado e verificável. Consulte SHA256SUMS, SBOM e CHANGELOG.md."
+      --use-package-registry
+      --package-name streamworks
+
+publish-public-release:
+  stage: release
+  image:
+    name: registry.gitlab.com/gitlab-org/cli@sha256:ea9708890660b1f766d8185ccbc99b8729633bfa34ea9fda35f6ef1fdf90e507
+  extends:
+    - .release-settings
+    - .rules:tag
+  interruptible: false
+  resource_group: streamworks-public-release
+  needs:
+    - release-quality-gate
+    - job: package-linux
+      artifacts: true
+    - job: package-linux-archives
+      artifacts: true
+    - job: package-android
+      artifacts: true
+    - job: package-aur-metadata
+      artifacts: true
+    - job: release-manifest
+      artifacts: true
+  variables:
+    GITLAB_TOKEN: $PUBLIC_RELEASE_TOKEN
+  before_script:
+    - test -n "$PUBLIC_RELEASE_TOKEN"
+  script:
+    - >-
+      glab release create "$CI_COMMIT_TAG"
+      release-native/* release-archives/* release-android/*
+      release-aur/* release-aur/.SRCINFO release-metadata/*
+      --repo "$PUBLIC_RELEASE_PROJECT"
+      --ref main
+      --name "StreamWorks ${CI_COMMIT_TAG}"
+      --notes "Espelho público oficial de artefatos verificáveis. Consulte SHA256SUMS, SBOM e o projeto principal."
+      --use-package-registry
+      --package-name streamworks

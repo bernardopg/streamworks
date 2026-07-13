@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import sys
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pytest
 
@@ -39,6 +39,65 @@ def _write_input(current: Path, urls: list[str]) -> Path:
     path = current / "normalized.m3u"
     path.write_text(make_m3u(*entries), encoding="utf-8")
     return path
+
+
+class _FakeHttpResponse:
+    def __init__(self, code: int) -> None:
+        self.code = code
+        self.bytes_read = 0
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args) -> None:
+        return None
+
+    def getcode(self) -> int:
+        return self.code
+
+    def read(self, size: int) -> bytes:
+        self.bytes_read += size
+        return b"x"
+
+
+def test_validate_stream_uses_stdlib_when_external_probes_are_absent():
+    response = _FakeHttpResponse(200)
+    opener = Mock()
+    opener.open.return_value = response
+
+    with (
+        patch.object(iptv_pipeline.shutil, "which", return_value=None),
+        patch.object(iptv_pipeline, "_build_urllib_opener", return_value=opener),
+    ):
+        ok, detail = iptv_pipeline.validate_stream(
+            "https://example.test/live.m3u8",
+            timeout=3,
+            user_agent="StreamWorks-Test",
+        )
+
+    assert ok is True
+    assert detail == "http=200 (urllib)"
+    assert response.bytes_read == 1
+    request = opener.open.call_args.args[0]
+    assert request.get_header("User-agent") == "StreamWorks-Test"
+
+
+def test_validate_stream_reports_stdlib_network_errors():
+    opener = Mock()
+    opener.open.side_effect = OSError("network unavailable")
+
+    with (
+        patch.object(iptv_pipeline.shutil, "which", return_value=None),
+        patch.object(iptv_pipeline, "_build_urllib_opener", return_value=opener),
+    ):
+        ok, detail = iptv_pipeline.validate_stream(
+            "https://example.test/live.m3u8",
+            timeout=3,
+            user_agent="StreamWorks-Test",
+        )
+
+    assert ok is False
+    assert detail == "urllib=network unavailable"
 
 
 # ──────────────────────────────── testes básicos ──────────────────────────────
@@ -242,9 +301,9 @@ class TestValidateCache:
                     current / "normalized.m3u", timeout=5, workers=2, use_cache=True
                 )
 
-        assert (
-            call_count == 0
-        ), "validate_stream não deve ser chamado para URLs em cache"
+        assert call_count == 0, (
+            "validate_stream não deve ser chamado para URLs em cache"
+        )
         assert report["cache_hits"] == len(GOOD_URLS)
         assert report["valid"] == len(GOOD_URLS)
 
@@ -279,14 +338,14 @@ class TestValidateCache:
         cache = ValidationCache(path=project_env["cache"])
         for url in GOOD_URLS:
             result = cache.get(url)
-            assert (
-                result is not None and result[0] is True
-            ), f"{url} deve estar em cache como válido"
+            assert result is not None and result[0] is True, (
+                f"{url} deve estar em cache como válido"
+            )
         for url in BAD_URLS:
             result = cache.get(url)
-            assert (
-                result is not None and result[0] is False
-            ), f"{url} deve estar em cache como inválido"
+            assert result is not None and result[0] is False, (
+                f"{url} deve estar em cache como inválido"
+            )
 
     def test_cache_miss_tested(self, project_env):
         current = project_env["current"]

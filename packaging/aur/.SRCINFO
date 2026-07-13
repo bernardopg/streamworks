@@ -1,0 +1,31 @@
+pkgbase = streamworks-bin
+	pkgdesc = Streaming Hub local-first para desktop, web e operações
+	pkgver = 1.1.0
+	pkgrel = 1
+	url = https://gitlab.com/bernardopg/streamworks-releases
+	arch = x86_64
+	license = MIT
+	depends = alsa-lib
+	depends = fuse2
+	depends = gtk3
+	depends = mesa
+	depends = nss
+	optdepends = ffmpeg: transcode e compatibilidade de codecs
+	optdepends = mpv: reprodução externa e fallback de diagnóstico
+	optdepends = tor: validação de listas por proxy Tor
+	provides = streamworks=1.1.0
+	provides = streamworks-hub=1.1.0
+	conflicts = streamworks
+	conflicts = streamworks-hub
+	options = !strip
+	options = !debug
+	source = streamworks-1.1.0.AppImage::https://gitlab.com/bernardopg/streamworks-releases/-/releases/v1.1.0/downloads/StreamWorks-Hub-1.1.0-x86_64.AppImage
+	source = streamworks.desktop
+	source = streamworks.png
+	source = LICENSE
+	sha256sums = SKIP
+	sha256sums = SKIP
+	sha256sums = SKIP
+	sha256sums = SKIP
+
+pkgname = streamworks-bin

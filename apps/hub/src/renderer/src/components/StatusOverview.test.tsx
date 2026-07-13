@@ -16,8 +16,8 @@ vi.mock('@/hooks/usePlaylistRefresh', () => ({
 }))
 
 vi.mock('./PipelinePanel', () => ({
-  default: ({ onJobComplete }: { onJobComplete?: () => void }) => (
-    <button onClick={onJobComplete}>Pipeline mock</button>
+  default: ({ disabled, onJobComplete }: { disabled?: boolean; onJobComplete?: () => void }) => (
+    <button disabled={disabled} onClick={onJobComplete}>Pipeline mock</button>
   ),
 }))
 
@@ -136,16 +136,16 @@ describe('StatusOverview', () => {
     expect(screen.getByText('backend iniciando')).toBeInTheDocument()
     expect(screen.getByText('proxy aguardando')).toBeInTheDocument()
     expect(screen.getByText('mpv não detectado')).toBeInTheDocument()
-    expect(screen.getByText('—')).toBeInTheDocument()
+    expect(screen.queryByText('na seção')).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: /ver log/i }))
     expect(screen.getByText('line 1')).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: /cancelar/i }))
-    expect(cancelRefresh).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('button', { name: /cancelar/i })).toBeDisabled()
+    expect(cancelRefresh).not.toHaveBeenCalled()
 
     await user.click(screen.getByRole('button', { name: 'Pipeline' }))
-    await user.click(screen.getByText('Pipeline mock'))
-    expect(onPlaylistUpdated).toHaveBeenCalledTimes(1)
+    expect(screen.getByText('Pipeline mock')).toBeDisabled()
+    expect(onPlaylistUpdated).not.toHaveBeenCalled()
 
     await user.click(screen.getByRole('button', { name: 'Kodi' }))
     expect(screen.getByText(/kodi mock waiting/i)).toBeInTheDocument()

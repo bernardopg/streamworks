@@ -1,0 +1,87 @@
+# Os templates oficiais não executam em tags por padrão. Sobrescrevemos apenas
+# as regras dos analisadores aplicáveis para que a release seja examinada pelo
+# mesmo gate de segurança da branch principal.
+semgrep-sast:
+  allow_failure: false
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH
+    - if: $CI_COMMIT_TAG
+
+secret_detection:
+  allow_failure: false
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH
+    - if: $CI_COMMIT_TAG
+
+python-dependency-audit:
+  stage: security
+  image: python:3.14-slim@sha256:b877e50bd90de10af8d82c57a022fc2e0dc731c5320d762a27986facfc3355c1
+  extends: .rules:quality
+  needs: []
+  before_script:
+    - python -m pip install pip-audit==2.10.1
+  script:
+    - pip-audit --requirement requirements-dev.txt --format=json --output=pip-audit.json
+  artifacts:
+    when: always
+    paths:
+      - pip-audit.json
+    expire_in: 1 week
+
+node-dependency-audit:
+  stage: security
+  extends: .node-base
+  needs: []
+  script:
+    - npm audit --omit=dev --audit-level=high
+
+trivy:
+  stage: security
+  image:
+    name: aquasec/trivy:0.72.0@sha256:cffe3f5161a47a6823fbd23d985795b3ed72a4c806da4c4df16266c02accdd6f
+    entrypoint: [""]
+  extends: .rules:quality
+  needs: []
+  variables:
+    TRIVY_CACHE_DIR: $CI_PROJECT_DIR/.cache/trivy
+    TRIVY_NO_PROGRESS: "true"
+  script:
+    - >-
+      trivy fs
+      --scanners vuln,misconfig,secret
+      --severity HIGH,CRITICAL
+      --ignore-unfixed
+      --skip-dirs .git
+      --skip-dirs .venv
+      --skip-dirs apps/hub/node_modules
+      --skip-dirs apps/hub/dist
+      --skip-dirs apps/android/.gradle
+      --skip-dirs apps/android/app/build
+      --skip-dirs build
+      --skip-dirs data
+      --skip-dirs logs
+      --skip-dirs playlists
+      --exit-code 1
+      .
+    - >-
+      trivy fs --format cyclonedx
+      --skip-dirs .git --skip-dirs .venv
+      --skip-dirs apps/hub/node_modules --skip-dirs apps/hub/dist
+      --skip-dirs apps/android/.gradle --skip-dirs apps/android/app/build
+      --skip-dirs build --skip-dirs data --skip-dirs logs --skip-dirs playlists
+      --output gl-sbom-source.cdx.json .
+  cache:
+    key: trivy-db
+    paths:
+      - .cache/trivy/
+    policy: pull-push
+  artifacts:
+    when: always
+    paths:
+      - gl-sbom-source.cdx.json
+    reports:
+      cyclonedx:
+        - gl-sbom-source.cdx.json
+    expire_in: 1 week

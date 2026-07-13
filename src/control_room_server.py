@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import csv
 import hashlib
 import ipaddress
 import json
@@ -67,6 +68,8 @@ TRANSCODE_SESSION_TTL = int(os.environ.get("IPTV_TRANSCODE_TTL", "120"))
 CONTROL_TOKEN = os.environ.get("IPTV_CONTROL_TOKEN") or secrets.token_urlsafe(32)
 CONTROL_TOKEN_COOKIE = "iptv_control_token"
 CONTROL_TOKEN_HEADER = "X-IPTV-Control-Token"
+CONTROL_API_VERSION = 2
+CONTROL_API_CAPABILITIES = ("scoped_job_control", "operations_page")
 URI_ATTR_RE = re.compile(r'URI="([^"]+)"')
 mimetypes.add_type("application/manifest+json", ".webmanifest")
 
@@ -74,11 +77,16 @@ _update_state: dict = {
     "running": False,
     "started": None,
     "preset": None,
+    "kind": None,
+    "command": None,
+    "job_id": None,
+    "cancelled": False,
     "log": [],
     "exitcode": None,
 }
 _update_lock = threading.Lock()
 _update_proc: subprocess.Popen | None = None
+_server_shutting_down = threading.Event()
 _VALIDATION_PRESET_LABELS = {
     "fast": "Rápido",
     "turbo": "Turbo",
@@ -86,6 +94,15 @@ _VALIDATION_PRESET_LABELS = {
     "moderate": "Moderado",
     "thorough": "Completo",
     "overnight": "Overnight",
+}
+_PIPELINE_ENDPOINTS: dict[str, str] = {
+    "/api/update": "update",
+    "/api/fetch": "fetch",
+    "/api/merge": "merge",
+    "/api/normalize": "normalize",
+    "/api/profiles": "profiles",
+    "/api/archive": "archive",
+    "/api/dashboard": "dashboard",
 }
 
 if str(ROOT / "src") not in sys.path:
@@ -1344,6 +1361,7 @@ _MUTATING_PATHS = {
     "/api/validate",
     "/api/cancel",
     "/api/config/save",
+    *_PIPELINE_ENDPOINTS,
 }
 
 
@@ -1426,12 +1444,6 @@ def _cookie_token(handler: BaseHTTPRequestHandler) -> str:
     return ""
 
 
-def _request_token(handler: BaseHTTPRequestHandler) -> str:
-    return getattr(handler, "headers", {}).get(
-        CONTROL_TOKEN_HEADER, ""
-    ) or _cookie_token(handler)
-
-
 def _authorized_mutation(handler: BaseHTTPRequestHandler, path: str) -> bool:
     if path not in _MUTATING_PATHS:
         return True
@@ -1442,7 +1454,15 @@ def _authorized_mutation(handler: BaseHTTPRequestHandler, path: str) -> bool:
             status=HTTPStatus.FORBIDDEN,
         )
         return False
-    if not secrets.compare_digest(_request_token(handler), CONTROL_TOKEN):
+    headers = getattr(handler, "headers", {})
+    presented_tokens = (
+        headers.get(CONTROL_TOKEN_HEADER, ""),
+        _cookie_token(handler),
+    )
+    if not any(
+        token and secrets.compare_digest(token, CONTROL_TOKEN)
+        for token in presented_tokens
+    ):
         json_response(
             handler,
             {"ok": False, "error": "token de controle ausente ou invalido"},
@@ -1508,7 +1528,9 @@ def _logo_proxy_response(
                     logo_host=parsed.hostname,
                     content_type=ct,
                 )
-                _safe_send_error(handler, HTTPStatus.BAD_GATEWAY, "logo upstream nao e imagem")
+                _safe_send_error(
+                    handler, HTTPStatus.BAD_GATEWAY, "logo upstream nao e imagem"
+                )
                 return
             data = _read_limited_response(resp, LOGO_MAX_BYTES)
     except ValueError:
@@ -2225,95 +2247,169 @@ def _validation_presets_payload() -> dict:
     return {"presets": presets, "default": "fast"}
 
 
-def _start_validate(preset: str = "fast") -> tuple[bool, str]:
-    global _update_proc
-    with _update_lock:
-        if _update_state["running"]:
-            return False, "Validação já em andamento"
-        _update_state.update(
-            {
-                "running": True,
-                "started": time.time(),
-                "preset": preset,
-                "log": [],
-                "exitcode": None,
-            }
-        )
+def _streamworks_command(*args: str) -> list[str]:
+    """Build a stable command for an operation started by the HTTP API.
 
-    iptv = ROOT / "iptv"
+    The old ``iptv`` wrapper was removed when every surface was consolidated
+    under ``streamworks``. Calling the operational Python entry point with the
+    interpreter that already runs this server is rename-proof and also works in
+    the packaged Electron workspace, which intentionally has no pyproject or
+    npm manifest for :mod:`streamworks_hub` to use as checkout markers.
+    """
+    entrypoint = ROOT / "src" / "iptv_ops.py"
+    if not entrypoint.is_file():
+        raise FileNotFoundError(f"StreamWorks entry point não encontrado: {entrypoint}")
+    return [sys.executable, "-u", str(entrypoint), *args]
 
-    def _run() -> None:
-        global _update_proc
-        try:
-            proc = subprocess.Popen(
-                [str(iptv), "validate", "--preset", preset],
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                text=True,
-                cwd=str(ROOT),
+
+def _tor_proxy_environment() -> tuple[dict[str, str], str | None]:
+    """Load the SOCKS proxy edited in Settings for the dedicated Tor preset."""
+    proxy: Mapping[str, object] = {}
+    settings_path = CONFIG_DIR / "gui_settings.json"
+    try:
+        settings = json.loads(settings_path.read_text(encoding="utf-8"))
+        configured = settings.get("proxy", {})
+        if isinstance(configured, Mapping):
+            proxy = configured
+    except (OSError, json.JSONDecodeError):
+        pass
+
+    candidates = [
+        str(proxy.get("all_proxy", "") or "").strip(),
+        str(proxy.get("https_proxy", "") or "").strip(),
+        str(proxy.get("http_proxy", "") or "").strip(),
+        os.environ.get("ALL_PROXY", "").strip(),
+        os.environ.get("all_proxy", "").strip(),
+    ]
+    proxy_url = next(
+        (
+            value
+            for value in candidates
+            if value.lower().startswith(
+                ("socks5://", "socks5h://", "socks4://", "socks4a://")
             )
-            with _update_lock:
-                _update_proc = proc
-            for line in proc.stdout or []:
-                stripped = line.rstrip()
-                with _update_lock:
-                    _update_state["log"].append(stripped)
-                    if len(_update_state["log"]) > 200:
-                        _update_state["log"] = _update_state["log"][-200:]
-            proc.wait()
-            with _update_lock:
-                _update_state["exitcode"] = proc.returncode
-                _update_state["running"] = False
-                _update_proc = None
-        except Exception as exc:
-            with _update_lock:
-                _update_state["log"].append(f"[erro] {exc}")
-                _update_state["running"] = False
-                _update_proc = None
-                _update_state["exitcode"] = -1
-
-    threading.Thread(target=_run, daemon=True, name="iptv-validate").start()
-    return True, "ok"
+        ),
+        "",
+    )
+    if not proxy_url:
+        return {}, "Preset Tor requer um proxy SOCKS em Configurações → proxy.all_proxy"
+    proxy_url = re.sub(r"^socks5://", "socks5h://", proxy_url, flags=re.I)
+    proxy_url = re.sub(r"^socks4://", "socks4a://", proxy_url, flags=re.I)
+    no_proxy = str(proxy.get("no_proxy", "") or "127.0.0.1,::1,localhost")
+    return {
+        "ALL_PROXY": proxy_url,
+        "all_proxy": proxy_url,
+        "HTTP_PROXY": proxy_url,
+        "http_proxy": proxy_url,
+        "HTTPS_PROXY": proxy_url,
+        "https_proxy": proxy_url,
+        "NO_PROXY": no_proxy,
+        "no_proxy": no_proxy,
+        "IPTV_ACTIVE_PROBE": "0",
+    }, None
 
 
-def _start_pipeline_cmd(cmd: list[str], label: str) -> tuple[bool, str]:
+def _append_job_log(line: str, *, limit: int = 500) -> None:
+    with _update_lock:
+        _update_state["log"].append(line)
+        if len(_update_state["log"]) > limit:
+            _update_state["log"] = _update_state["log"][-limit:]
+
+
+def _start_validate(preset: str = "fast") -> tuple[bool, str, str | None]:
+    try:
+        command = _streamworks_command("validate", "--preset", preset)
+    except OSError as exc:
+        return False, str(exc), None
+    env_overrides: dict[str, str] | None = None
+    if preset == "tor":
+        env_overrides, error = _tor_proxy_environment()
+        if error:
+            return False, error, None
+    return _start_pipeline_cmd(
+        command,
+        f"validate-{preset}",
+        state_label=preset,
+        kind="validate",
+        env_overrides=env_overrides,
+    )
+
+
+def _start_pipeline_cmd(
+    cmd: list[str],
+    label: str,
+    *,
+    state_label: str | None = None,
+    kind: str = "pipeline",
+    env_overrides: Mapping[str, str] | None = None,
+) -> tuple[bool, str, str | None]:
     """Launch an arbitrary `streamworks` sub-command in a background thread.
 
     Reuses _update_state/_update_lock so only one pipeline job runs at a time.
-    `cmd` must be a list without shell=True, e.g. [str(ROOT/"iptv"), "fetch"].
+    ``cmd`` is always an argv list and is never executed through a shell.
     """
     global _update_proc
     with _update_lock:
+        if _server_shutting_down.is_set():
+            return False, "Servidor está encerrando", None
         if _update_state["running"]:
-            return False, "Outra operação já está em andamento"
+            return False, "Outra operação já está em andamento", None
+        job_id = secrets.token_hex(8)
         _update_state.update(
             {
                 "running": True,
                 "started": time.time(),
-                "preset": label,
+                "preset": state_label or label,
+                "kind": kind,
+                "command": label,
+                "job_id": job_id,
+                "cancelled": False,
                 "log": [],
                 "exitcode": None,
             }
         )
 
+    env = os.environ.copy()
+    env.update(
+        {
+            "PYTHONUNBUFFERED": "1",
+            "STREAMWORKS_ROOT": str(ROOT),
+        }
+    )
+    if env_overrides:
+        env.update(env_overrides)
+    try:
+        proc = subprocess.Popen(
+            cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            bufsize=1,
+            cwd=str(ROOT),
+            env=env,
+            start_new_session=os.name == "posix",
+        )
+    except Exception as exc:
+        message = f"Não foi possível iniciar {label}: {exc}"
+        with _update_lock:
+            _update_state["log"].append(f"[error] {message}")
+            _update_state["running"] = False
+            _update_state["exitcode"] = -1
+            _update_proc = None
+        return False, message, None
+
+    with _update_lock:
+        _update_proc = proc
+
     def _run() -> None:
         global _update_proc
         try:
-            proc = subprocess.Popen(
-                cmd,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                text=True,
-                cwd=str(ROOT),
-            )
-            with _update_lock:
-                _update_proc = proc
             for line in proc.stdout or []:
                 stripped = line.rstrip()
-                with _update_lock:
-                    _update_state["log"].append(stripped)
-                    if len(_update_state["log"]) > 500:
-                        _update_state["log"] = _update_state["log"][-500:]
+                if stripped:
+                    _append_job_log(stripped)
             proc.wait()
             with _update_lock:
                 _update_state["exitcode"] = proc.returncode
@@ -2321,38 +2417,118 @@ def _start_pipeline_cmd(cmd: list[str], label: str) -> tuple[bool, str]:
                 _update_proc = None
         except Exception as exc:
             with _update_lock:
-                _update_state["log"].append(f"[erro] {exc}")
+                _update_state["log"].append(f"[error] {label}: {exc}")
                 _update_state["running"] = False
                 _update_proc = None
                 _update_state["exitcode"] = -1
 
-    threading.Thread(target=_run, daemon=True, name=f"iptv-{label}").start()
-    return True, "ok"
+    threading.Thread(target=_run, daemon=True, name=f"streamworks-{label}").start()
+    return True, f"{label} iniciado", job_id
 
 
-def _cancel_current_job() -> tuple[bool, str]:
-    """Best-effort cancellation for the current background pipeline job."""
+def _signal_job_group(proc: subprocess.Popen, signum: int) -> None:
+    """Signal only the process group created for ``proc`` by this server."""
+    if proc.poll() is not None:
+        return
+    if os.name != "posix":
+        proc.send_signal(signum)
+        return
+
+    process_group = os.getpgid(proc.pid)
+    if process_group != proc.pid:
+        raise RuntimeError(
+            f"grupo inesperado para job pid={proc.pid}: pgid={process_group}"
+        )
+    os.killpg(process_group, signum)
+
+
+def _cancel_current_job(expected_job_id: str) -> tuple[bool, str, HTTPStatus]:
+    """Cancel only the job the caller is currently displaying.
+
+    Comparing the identifier and signalling the process while holding the same
+    lock prevents a stale renderer from cancelling a newer job between its
+    last status poll and this request.
+    """
     global _update_proc
     with _update_lock:
+        if not expected_job_id:
+            return False, "job_id obrigatório", HTTPStatus.BAD_REQUEST
         proc = _update_proc
         if not _update_state.get("running") or proc is None:
-            return False, "Nenhuma operação em andamento"
+            return False, "Nenhuma operação em andamento", HTTPStatus.CONFLICT
+        if _update_state.get("job_id") != expected_job_id:
+            return (
+                False,
+                "A operação ativa mudou; atualize o status antes de cancelar",
+                HTTPStatus.CONFLICT,
+            )
+        if proc.poll() is not None:
+            return False, "A operação já foi finalizada", HTTPStatus.CONFLICT
+
+        try:
+            # Prefer SIGINT so the CLI can shutdown cleanly. Jobs get their own
+            # process group, therefore helpers spawned by a pipeline stage are
+            # also interrupted instead of being orphaned in the background.
+            _update_state["cancelled"] = True
+            _signal_job_group(proc, signal.SIGINT)
+            _update_state["log"].append("[info] cancel solicitado (SIGINT)")
+            return True, "cancel solicitado", HTTPStatus.OK
+        except Exception as exc:
+            _update_state["cancelled"] = False
+            _update_state["log"].append(f"[warn] cancel falhou: {exc}")
+            return False, "cancel falhou", HTTPStatus.INTERNAL_SERVER_ERROR
+
+
+def _terminate_current_job() -> None:
+    """Stop the active job during server shutdown, escalating if necessary."""
+    with _update_lock:
+        proc = _update_proc
+        if proc is None or proc.poll() is not None:
+            return
+        _update_state["cancelled"] = True
+        try:
+            _signal_job_group(proc, signal.SIGINT)
+            _update_state["log"].append("[info] servidor encerrando; SIGINT enviado")
+        except (OSError, RuntimeError, ValueError) as exc:
+            _update_state["log"].append(f"[warn] SIGINT no encerramento falhou: {exc}")
 
     try:
-        # Prefer SIGINT so the CLI can shutdown cleanly.
-        if proc.poll() is None:
-            proc.send_signal(signal.SIGINT)
-        with _update_lock:
-            _update_state["log"].append("[info] cancel solicitado (SIGINT)")
-            if len(_update_state["log"]) > 500:
-                _update_state["log"] = _update_state["log"][-500:]
-        return True, "cancel solicitado"
-    except Exception as exc:
-        with _update_lock:
-            _update_state["log"].append(f"[warn] cancel falhou: {exc}")
-            if len(_update_state["log"]) > 500:
-                _update_state["log"] = _update_state["log"][-500:]
-        return False, "cancel falhou"
+        proc.wait(timeout=5)
+        return
+    except subprocess.TimeoutExpired:
+        pass
+
+    with _update_lock:
+        if proc.poll() is not None:
+            return
+        try:
+            _signal_job_group(proc, signal.SIGTERM)
+            _update_state["log"].append("[warn] job não encerrou; SIGTERM enviado")
+        except (OSError, RuntimeError, ValueError) as exc:
+            _update_state["log"].append(f"[warn] SIGTERM no encerramento falhou: {exc}")
+
+    try:
+        proc.wait(timeout=3)
+        return
+    except subprocess.TimeoutExpired:
+        pass
+
+    with _update_lock:
+        if proc.poll() is not None:
+            return
+        try:
+            if os.name == "posix":
+                _signal_job_group(proc, signal.SIGKILL)
+            else:
+                proc.kill()
+            _update_state["log"].append("[error] job forçado a encerrar")
+        except (OSError, RuntimeError, ValueError) as exc:
+            _update_state["log"].append(f"[error] kill no encerramento falhou: {exc}")
+
+    try:
+        proc.wait(timeout=2)
+    except subprocess.TimeoutExpired:
+        pass
 
 
 def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
@@ -2403,6 +2579,8 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                     self,
                     {
                         "ok": True,
+                        "api_version": CONTROL_API_VERSION,
+                        "capabilities": list(CONTROL_API_CAPABILITIES),
                         "mpv": mpv.state(),
                         "mpv_available": shutil_which("mpv") is not None,
                         "dashboard": str(DASHBOARD_FILE),
@@ -2619,14 +2797,28 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                     list_path = (
                         Path(list_path_raw).expanduser() if list_path_raw else None
                     )
-                    kodi_state: Mapping[str, object] = launch_kodi(
+                    result: Mapping[str, object] = launch_kodi(
                         list_path,
                         epg_url,
                         playlist_url=playlist_url,
                         prefer_remote=prefer_remote,
                         control_room_url=control_room_url,
                     )
-                    json_response(self, {"ok": True, "kodi": kodi_state})
+                    started = result.get("kodi") == "started"
+                    message = (
+                        "Kodi configurado e aberto"
+                        if started
+                        else "Configuração salva, mas o executável Kodi não foi encontrado"
+                    )
+                    json_response(
+                        self,
+                        {
+                            "ok": started,
+                            "message": message,
+                            "kodi": kodi_status(),
+                            "details": dict(result),
+                        },
+                    )
                     return
 
                 if parsed.path == "/api/kodi/install-addon":
@@ -2635,11 +2827,25 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                         Path(source_raw).expanduser()
                         if source_raw
                         else Path(
-                            "/home/bitter/git-clones/xbmc/addons-omega/pvr.iptvsimple"
+                            os.environ.get(
+                                "STREAMWORKS_KODI_BUILD_ROOT",
+                                str(
+                                    Path.home() / "git-clones" / "xbmc" / "addons-omega"
+                                ),
+                            )
                         )
+                        / "pvr.iptvsimple"
                     )
-                    state = install_kodi_iptv_simple(source)
-                    json_response(self, {"ok": True, "kodi": state})
+                    result = install_kodi_iptv_simple(source)
+                    json_response(
+                        self,
+                        {
+                            "ok": True,
+                            "message": "pvr.iptvsimple instalado",
+                            "kodi": kodi_status(),
+                            "details": result,
+                        },
+                    )
                     return
 
                 if parsed.path == "/api/kodi/install-inputstreams":
@@ -2647,23 +2853,46 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                     source_root = (
                         Path(source_raw).expanduser()
                         if source_raw
-                        else Path("/home/bitter/git-clones/xbmc/addons-omega")
+                        else Path(
+                            os.environ.get(
+                                "STREAMWORKS_KODI_BUILD_ROOT",
+                                str(
+                                    Path.home() / "git-clones" / "xbmc" / "addons-omega"
+                                ),
+                            )
+                        )
                     )
-                    state = install_kodi_inputstreams(source_root)
-                    json_response(self, {"ok": True, "kodi": state})
+                    result = install_kodi_inputstreams(source_root)
+                    json_response(
+                        self,
+                        {
+                            "ok": True,
+                            "message": "Inputstreams instalados",
+                            "kodi": kodi_status(),
+                            "details": result,
+                        },
+                    )
                     return
 
                 if parsed.path == "/api/validate":
                     preset = str(payload.get("preset", "fast")).strip()
                     if preset not in VALIDATION_PRESETS:
                         preset = "fast"
-                    ok, msg = _start_validate(preset)
-                    json_response(self, {"ok": ok, "message": msg})
+                    ok, msg, job_id = _start_validate(preset)
+                    json_response(
+                        self,
+                        {"ok": ok, "message": msg, "job_id": job_id},
+                    )
                     return
 
                 if parsed.path == "/api/cancel":
-                    ok, msg = _cancel_current_job()
-                    json_response(self, {"ok": ok, "message": msg})
+                    expected_job_id = str(payload.get("job_id", "")).strip()
+                    ok, msg, cancel_status = _cancel_current_job(expected_job_id)
+                    json_response(
+                        self,
+                        {"ok": ok, "message": msg},
+                        status=int(cancel_status),
+                    )
                     return
 
                 if parsed.path == "/api/config/save":
@@ -2675,20 +2904,15 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                     json_response(self, result, status=status)
                     return
 
-                _iptv = str(ROOT / "iptv")
-                _pipeline_cmds: dict[str, tuple[list[str], str]] = {
-                    "/api/update": ([_iptv, "update"], "update"),
-                    "/api/fetch": ([_iptv, "fetch"], "fetch"),
-                    "/api/merge": ([_iptv, "merge"], "merge"),
-                    "/api/normalize": ([_iptv, "normalize"], "normalize"),
-                    "/api/profiles": ([_iptv, "profiles"], "profiles"),
-                    "/api/archive": ([_iptv, "archive"], "archive"),
-                    "/api/dashboard": ([_iptv, "dashboard"], "dashboard"),
-                }
-                if parsed.path in _pipeline_cmds:
-                    cmd, label = _pipeline_cmds[parsed.path]
-                    ok, msg = _start_pipeline_cmd(cmd, label)
-                    json_response(self, {"ok": ok, "message": msg})
+                if parsed.path in _PIPELINE_ENDPOINTS:
+                    label = _PIPELINE_ENDPOINTS[parsed.path]
+                    ok, msg, job_id = _start_pipeline_cmd(
+                        _streamworks_command(label), label
+                    )
+                    json_response(
+                        self,
+                        {"ok": ok, "message": msg, "job_id": job_id},
+                    )
                     return
 
             except Exception as exc:
@@ -2799,7 +3023,13 @@ def _stats_payload() -> dict:
 
 
 def _latest_validation_report() -> dict:
-    """Lê o validation.json mais recente em data/reports/<date>/ para ranking de fontes."""
+    """Return only the compact validation fields consumed by the Stats UI.
+
+    Recent validation reports can exceed 50 MB because they include individual
+    failures.  ``ranking.csv`` contains the same source aggregate in a few KB,
+    so prefer it and keep the HTTP payload bounded.  JSON remains a fallback
+    for older report directories.
+    """
     if not REPORTS_DIR.exists():
         return {}
     dated = sorted(
@@ -2808,10 +3038,54 @@ def _latest_validation_report() -> dict:
         reverse=True,
     )
     for day in dated:
+        ranking_path = day / "ranking.csv"
+        if ranking_path.exists():
+            try:
+                rows: list[dict[str, object]] = []
+                total = 0
+                valid = 0
+                with ranking_path.open(encoding="utf-8", newline="") as fh:
+                    for raw in csv.DictReader(fh):
+                        row_total = int(raw.get("total", 0) or 0)
+                        row_valid = int(raw.get("valid", 0) or 0)
+                        total += row_total
+                        valid += row_valid
+                        if len(rows) < 40:
+                            rows.append(
+                                {
+                                    "source": raw.get("source", ""),
+                                    "total": row_total,
+                                    "valid": row_valid,
+                                    "invalid": int(raw.get("invalid", 0) or 0),
+                                    "success_rate": float(
+                                        raw.get("success_rate", 0) or 0
+                                    ),
+                                }
+                            )
+                return {
+                    "today": day.name,
+                    "total_checked": total,
+                    "valid": valid,
+                    "invalid": total - valid,
+                    "source_ranking": rows,
+                }
+            except (OSError, ValueError):
+                pass
         report = day / "validation.json"
         if report.exists():
             try:
-                return json.loads(report.read_text(encoding="utf-8"))
+                data = json.loads(report.read_text(encoding="utf-8"))
+                return {
+                    key: data[key]
+                    for key in (
+                        "today",
+                        "total_checked",
+                        "valid",
+                        "invalid",
+                        "source_ranking",
+                    )
+                    if key in data
+                } | {"source_ranking": list(data.get("source_ranking", []))[:40]}
             except json.JSONDecodeError:
                 continue
     return {}
@@ -2836,6 +3110,7 @@ def main() -> int:
     parser.add_argument("--port", type=int, default=8472)
     parser.add_argument("--open", action="store_true")
     args = parser.parse_args()
+    _server_shutting_down.clear()
 
     ensure_dashboard()
     mpv = MpvController(MPV_SOCKET)
@@ -2850,11 +3125,20 @@ def main() -> int:
     print(url, flush=True)
     if args.open:
         maybe_open(url)
+
+    def _request_shutdown(_signum: int, _frame: object) -> None:
+        _server_shutting_down.set()
+        raise KeyboardInterrupt
+
+    signal.signal(signal.SIGINT, _request_shutdown)
+    signal.signal(signal.SIGTERM, _request_shutdown)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         return 0
     finally:
+        _server_shutting_down.set()
+        _terminate_current_job()
         server.server_close()
     return 0
 

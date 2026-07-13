@@ -12,7 +12,7 @@ interface Props {
   backendState: BackendStateResponse | null
   backendReady: boolean
   mpvAvailable: boolean
-  activeCategory: string
+  activeCategory?: string
   onPlaylistUpdated?: () => void
 }
 
@@ -95,6 +95,10 @@ export default function StatusOverview({ categories, backendState, backendReady,
     }
   }, [backendReady])
 
+  useEffect(() => {
+    if (validateStatus?.exitcode != null && validateStatus.exitcode !== 0) setShowLog(true)
+  }, [validateStatus?.exitcode])
+
   const age = status ? formatAge(status.age_seconds) : { label: '…', stale: false, critical: false }
 
   const lastLines = validateStatus?.log.slice(-6) ?? []
@@ -106,9 +110,9 @@ export default function StatusOverview({ categories, backendState, backendReady,
   }
 
   return (
-    <section className="mx-[var(--page-pad)] -mt-4 rounded-xl border border-white/10 bg-[#0A0A14]/88 shadow-card backdrop-blur-2xl desktop:-mt-5 desktop:rounded-2xl">
+    <section className="overflow-hidden rounded-2xl border border-white/10 bg-[#0A0A14]/88 shadow-card backdrop-blur-2xl" aria-label="Status e ferramentas do backend">
       {/* Top bar: pills + metrics */}
-      <div className="flex flex-col gap-3 p-3 desktop:flex-row desktop:items-center desktop:justify-between">
+      <div className="flex flex-col gap-4 p-4 sm:p-5 desktop:flex-row desktop:items-center desktop:justify-between">
         <div className="flex flex-wrap items-center gap-2">
           <Pill ok={backendReady} label={backendReady ? 'backend ativo' : 'backend iniciando'} />
           <Pill ok={hlsProxy} label={hlsProxy ? 'proxy pronto' : 'proxy aguardando'} />
@@ -131,7 +135,7 @@ export default function StatusOverview({ categories, backendState, backendReady,
         <div className="flex items-center gap-4 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           <Metric value={formatCount(totalChannels)} label="canais" />
           <Metric value={formatCount(categories.length)} label="categorias" />
-          <Metric value={active ? formatCount(active.count) : '—'} label="na seção" />
+          {active && <Metric value={formatCount(active.count)} label="na seção" />}
           <a
             href={`${apiBase()}/`}
             target="_blank"
@@ -145,12 +149,12 @@ export default function StatusOverview({ categories, backendState, backendReady,
       </div>
 
       {/* Tab bar */}
-      <div className="flex items-center gap-0.5 overflow-x-auto border-t border-white/8 px-3 pt-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      <div className="flex items-center gap-1 overflow-x-auto border-t border-white/8 px-4 pt-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:px-5">
         {(Object.keys(TAB_LABELS) as Tab[]).map(tab => (
           <button
             key={tab}
             onClick={() => setActiveTab(tab)}
-            className={`px-3 py-2 text-[11px] font-bold uppercase tracking-wider transition-colors ${
+            className={`min-h-11 px-4 py-2 text-[11px] font-bold uppercase tracking-wider transition-colors ${
               activeTab === tab
                 ? 'border-b-2 border-violet-400 text-violet-200'
                 : 'text-ink-600 hover:text-ink-300'
@@ -162,7 +166,7 @@ export default function StatusOverview({ categories, backendState, backendReady,
       </div>
 
       {/* Tab content */}
-      <div className="p-3 pt-2">
+      <div className="p-4 pt-3 sm:p-5 sm:pt-4">
         {/* ── Validar tab ── */}
         {activeTab === 'validate' && (
           <div className="flex flex-col gap-2">
@@ -207,9 +211,19 @@ export default function StatusOverview({ categories, backendState, backendReady,
                 )}
               </button>
 
-              {validateStatus && !isRefreshing && validateStatus.exitcode !== null && (
-                <span className={`text-[10px] font-bold ${validateStatus.exitcode === 0 ? 'text-emerald-400' : 'text-red-400'}`}>
-                  {validateStatus.exitcode === 0 ? '✓ concluído' : '✗ falhou'}
+              {validateStatus && !isRefreshing && validateStatus.exitcode != null && (
+                <span className={`text-[10px] font-bold ${
+                  validateStatus.exitcode === 0
+                    ? 'text-emerald-400'
+                    : validateStatus.cancelled
+                    ? 'text-amber-400'
+                    : 'text-red-400'
+                }`}>
+                  {validateStatus.exitcode === 0
+                    ? '✓ concluído'
+                    : validateStatus.cancelled
+                    ? '⊘ cancelado'
+                    : '✗ falhou'}
                 </span>
               )}
 
@@ -222,8 +236,9 @@ export default function StatusOverview({ categories, backendState, backendReady,
                     {showLog ? 'ocultar log' : 'ver log'}
                   </button>
                   <button
-                    onClick={cancelRefresh}
-                    className="min-h-9 rounded px-2 text-[10px] text-red-400 underline hover:text-red-300 focus:outline-none focus:ring-2 focus:ring-red-500/30"
+                    onClick={() => { if (backendReady) cancelRefresh() }}
+                    disabled={!backendReady}
+                    className="min-h-9 rounded px-2 text-[10px] text-red-400 underline hover:text-red-300 focus:outline-none focus:ring-2 focus:ring-red-500/30 disabled:cursor-not-allowed disabled:opacity-40"
                     title="Cancelar validação"
                   >
                     cancelar
@@ -232,8 +247,8 @@ export default function StatusOverview({ categories, backendState, backendReady,
               )}
             </div>
 
-            {showLog && isRefreshing && lastLines.length > 0 && (
-              <div className="max-h-28 space-y-0.5 overflow-y-auto rounded-xl border border-white/10 bg-black/30 p-2 font-mono text-[10px] text-ink-500" aria-live="polite">
+            {showLog && lastLines.length > 0 && (
+              <div className="max-h-40 space-y-0.5 overflow-y-auto rounded-xl border border-white/10 bg-black/30 p-3 font-mono text-[10px] text-ink-500" aria-live="polite">
                 {lastLines.map((line, i) => (
                   <div key={i} className="truncate">{line}</div>
                 ))}
@@ -244,7 +259,7 @@ export default function StatusOverview({ categories, backendState, backendReady,
 
         {/* ── Pipeline tab ── */}
         {activeTab === 'pipeline' && (
-          <PipelinePanel onJobComplete={onPlaylistUpdated} />
+          <PipelinePanel disabled={!backendReady} onJobComplete={onPlaylistUpdated} />
         )}
 
         {/* ── Kodi tab ── */}

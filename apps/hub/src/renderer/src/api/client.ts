@@ -30,22 +30,34 @@ function controlHeaders(): HeadersInit {
   return token ? { 'X-IPTV-Control-Token': token } : {}
 }
 
+async function decodeResponse<T>(res: Response): Promise<T> {
+  const payload = await Promise.resolve(res.json()).catch(() => null) as Record<string, unknown> | null
+  if (!res.ok) {
+    const detail = payload && (payload.error || payload.message)
+    throw new Error(typeof detail === 'string' && detail
+      ? `${detail} (HTTP ${res.status})`
+      : `HTTP ${res.status}`)
+  }
+  if (payload === null) throw new Error('Resposta JSON inválida do backend')
+  return payload as T
+}
+
 async function get<T>(path: string): Promise<T> {
   const res = await fetch(`${apiBase()}${path}`, {
     headers: controlHeaders(),
+    credentials: 'include',
   })
-  if (!res.ok) throw new Error(`HTTP ${res.status}`)
-  return res.json()
+  return decodeResponse<T>(res)
 }
 
 async function post<T>(path: string, payload?: unknown): Promise<T> {
   const res = await fetch(`${apiBase()}${path}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...controlHeaders() },
+    credentials: 'include',
     body: payload == null ? undefined : JSON.stringify(payload),
   })
-  if (!res.ok) throw new Error(`HTTP ${res.status}`)
-  return res.json()
+  return decodeResponse<T>(res)
 }
 
 export async function fetchCategories(): Promise<CategoriesResponse> {
@@ -93,7 +105,17 @@ export async function fetchCategoryBrands(category: string): Promise<CategoryBra
 }
 
 export async function fetchBackendState(): Promise<BackendStateResponse> {
-  return get('/api/state')
+  const state = await get<BackendStateResponse>('/api/state')
+  if (
+    typeof state.api_version !== 'number'
+    || state.api_version < 2
+    || !state.capabilities?.includes('scoped_job_control')
+  ) {
+    throw new Error(
+      'Backend incompatível: feche a versão antiga que ocupa a porta 8472 e abra o app novamente',
+    )
+  }
+  return state
 }
 
 export async function fetchKodiStatus(): Promise<KodiStatusResponse> {
@@ -140,6 +162,7 @@ export function hlsTranscodeProxyUrl(url: string): string {
 export async function apiProbe(url: string): Promise<import('@/types').StreamProbeResult> {
   const res = await fetch(`${apiBase()}/api/probe?url=${encodeURIComponent(url)}`, {
     headers: controlHeaders(),
+    credentials: 'include',
   })
   // O endpoint sempre responde JSON (ok:false com detalhes em erro upstream).
   return res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }))
@@ -158,6 +181,10 @@ export interface ValidateStatusResponse {
   running: boolean;
   started?: number;
   preset?: string;
+  kind?: 'validate' | 'pipeline' | string;
+  command?: string;
+  job_id?: string;
+  cancelled?: boolean;
   log: string[];
   exitcode?: number;
 }
@@ -166,7 +193,7 @@ export async function fetchPlaylistStatus(): Promise<PlaylistStatusResponse> {
   return get('/api/playlist-status')
 }
 
-export async function startValidate(preset = 'fast'): Promise<{ ok: boolean; message?: string }> {
+export async function startValidate(preset = 'fast'): Promise<{ ok: boolean; message?: string; job_id?: string }> {
   return post('/api/validate', { preset })
 }
 
@@ -174,8 +201,8 @@ export async function fetchValidateStatus(): Promise<ValidateStatusResponse> {
   return get('/api/validate/status')
 }
 
-export async function cancelJob(): Promise<{ ok: boolean; message?: string }> {
-  return post('/api/cancel')
+export async function cancelJob(jobId: string): Promise<{ ok: boolean; message?: string }> {
+  return post('/api/cancel', { job_id: jobId })
 }
 
 // ── Pipeline steps ─────────────────────────────────────────────────────────
@@ -183,6 +210,7 @@ export async function cancelJob(): Promise<{ ok: boolean; message?: string }> {
 export interface PipelineJobResponse {
   ok: boolean;
   message?: string;
+  job_id?: string;
 }
 
 export async function apiUpdate(): Promise<PipelineJobResponse> {
@@ -219,6 +247,7 @@ export interface KodiActionResponse {
   ok: boolean;
   kodi?: import('@/types').KodiStatus;
   message?: string;
+  details?: Record<string, unknown>;
 }
 
 export async function apiKodiSetup(opts: {

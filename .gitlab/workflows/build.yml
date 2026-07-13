@@ -1,0 +1,193 @@
+build-hub:
+  stage: build
+  extends: .node-base
+  needs:
+    - eslint
+    - typescript
+    - vitest
+  script:
+    - npm run build
+  artifacts:
+    paths:
+      - apps/hub/out/
+    expire_in: 1 week
+
+package-linux:
+  stage: package
+  image: electronuserland/builder:22@sha256:b76a82a6c6a8a1dea1abbc93e394f54316744824b64e6a50d959f1e3ba8951a9
+  extends:
+    - .node-base
+    - .rules:tag
+  needs:
+    - build-hub
+    - pytest
+    - trivy
+  variables:
+    ELECTRON_SKIP_BINARY_DOWNLOAD: "0"
+  before_script:
+    - apt-get update -qq
+    - apt-get install -y -qq --no-install-recommends ca-certificates curl zip
+    - cd apps/hub
+    - npm ci --prefer-offline --no-audit
+  script:
+    - npm run package:linux:native
+    - mkdir -p "$CI_PROJECT_DIR/release-native"
+    - >-
+      find dist -maxdepth 1 -type f
+      \( -name '*.AppImage' -o -name '*.deb' -o -name '*.rpm' -o -name '*.pacman' \)
+      -exec cp {} "$CI_PROJECT_DIR/release-native/" \;
+  artifacts:
+    paths:
+      - release-native/
+      - apps/hub/dist/linux-unpacked/
+    expire_in: 1 day
+
+package-linux-archives:
+  stage: package
+  image: node:22-slim@sha256:53ada149d435c38b14476cb57e4a7da73c15595aba79bd6971b547ceb6d018bf
+  extends: .rules:tag
+  needs:
+    - job: package-linux
+      artifacts: true
+  before_script:
+    - apt-get update -qq
+    - apt-get install -y -qq --no-install-recommends bzip2 xz-utils zip
+  script:
+    - sh tools/package_linux_archives.sh
+    - mkdir -p release-archives
+    - >-
+      find apps/hub/dist -maxdepth 1 -type f
+      \( -name '*.tar' -o -name '*.tar.gz' -o -name '*.tar.bz2'
+      -o -name '*.tar.xz' -o -name '*.zip' \)
+      -exec cp {} release-archives/ \;
+  artifacts:
+    paths:
+      - release-archives/
+    expire_in: 90 days
+
+package-android:
+  stage: package
+  extends:
+    - .android-base
+    - .rules:tag
+  needs:
+    - pytest
+    - android-debug
+    - trivy
+  script:
+    - test -n "$ANDROID_RELEASE_KEYSTORE_BASE64"
+    - test -n "$STREAMWORKS_STORE_PASSWORD"
+    - test -n "$STREAMWORKS_KEY_ALIAS"
+    - test -n "$STREAMWORKS_KEY_PASSWORD"
+    - printf '%s' "$ANDROID_RELEASE_KEYSTORE_BASE64" | base64 -d > apps/android/streamworks-release.jks
+    - cd apps/android
+    - >-
+      ./gradlew assembleRelease bundleRelease --no-daemon
+      -PSTREAMWORKS_STORE_PASSWORD="$STREAMWORKS_STORE_PASSWORD"
+      -PSTREAMWORKS_KEY_ALIAS="$STREAMWORKS_KEY_ALIAS"
+      -PSTREAMWORKS_KEY_PASSWORD="$STREAMWORKS_KEY_PASSWORD"
+    - mkdir -p "$CI_PROJECT_DIR/release-android"
+    - >-
+      cp app/build/outputs/apk/release/app-release.apk
+      "$CI_PROJECT_DIR/release-android/StreamWorks-Android-${CI_COMMIT_TAG#v}.apk"
+    - >-
+      cp app/build/outputs/bundle/release/app-release.aab
+      "$CI_PROJECT_DIR/release-android/StreamWorks-Android-${CI_COMMIT_TAG#v}.aab"
+  after_script:
+    - rm -f apps/android/streamworks-release.jks
+  artifacts:
+    paths:
+      - release-android/
+    expire_in: 90 days
+
+package-aur-metadata:
+  stage: package
+  image: archlinux:base-devel@sha256:b21289eb1954872de0dc9f88976627e38611b1817be75e50946c83ab7b9c474d
+  extends:
+    - .release-settings
+    - .rules:tag
+  needs:
+    - job: package-linux
+      artifacts: true
+  before_script:
+    - pacman -Syu --noconfirm --needed python
+    - useradd --create-home builder
+  script:
+    - install -d -o builder -g builder /tmp/aur-package
+    - >-
+      cp packaging/aur/PKGBUILD packaging/aur/streamworks.desktop
+      LICENSE /tmp/aur-package/
+    - >-
+      cp assets/icons/hicolor/128x128/apps/streamworks.png
+      /tmp/aur-package/streamworks.png
+    - >-
+      python tools/render_aur_package.py
+      --pkgbuild /tmp/aur-package/PKGBUILD
+      --version "${CI_COMMIT_TAG#v}"
+      --appimage release-native/StreamWorks-Hub-${CI_COMMIT_TAG#v}-x86_64.AppImage
+      --release-base "$AUR_RELEASE_BASE_URL"
+    - chown -R builder:builder /tmp/aur-package
+    - su builder -c 'cd /tmp/aur-package && makepkg --printsrcinfo > .SRCINFO'
+    - mkdir -p release-aur
+    - cp /tmp/aur-package/PKGBUILD release-aur/PKGBUILD
+    - cp /tmp/aur-package/.SRCINFO release-aur/.SRCINFO
+  artifacts:
+    paths:
+      - release-aur/
+    expire_in: 1 year
+
+release-manifest:
+  stage: package
+  image: alpine:3.22@sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc1f695dce
+  extends: .rules:tag
+  needs:
+    - job: package-linux
+      artifacts: true
+    - job: package-linux-archives
+      artifacts: true
+    - job: package-android
+      artifacts: true
+    - job: package-aur-metadata
+      artifacts: true
+  before_script:
+    - apk add --no-cache curl gnupg
+    - >-
+      curl --fail --silent --show-error --location
+      --output /tmp/syft.tar.gz
+      https://github.com/anchore/syft/releases/download/v1.46.0/syft_1.46.0_linux_amd64.tar.gz
+    - >-
+      printf '%s  %s\n'
+      'd654f678b709eb53c393d38519d5ed7d2e57205529404018614cfefa0fb2b5ca'
+      /tmp/syft.tar.gz | sha256sum -c -
+    - tar -xzf /tmp/syft.tar.gz -C /usr/local/bin syft
+    - cd "$CI_PROJECT_DIR"
+  script:
+    - mkdir -p release-metadata
+    - syft dir:. -o cyclonedx-json=release-metadata/StreamWorks-${CI_COMMIT_TAG#v}.cdx.json
+    - cp CHANGELOG.md LICENSE release-metadata/
+    - cd release-metadata
+    - rm -f SHA256SUMS SHA256SUMS.asc StreamWorks-release-key.asc
+    - |
+      for file in \
+        ../release-native/* \
+        ../release-archives/* \
+        ../release-android/* \
+        ../release-aur/* \
+        ../release-aur/.SRCINFO \
+        CHANGELOG.md LICENSE StreamWorks-*.cdx.json; do
+        test -f "$file" || continue
+        sha256sum "$file"
+      done | sed 's#  \(.*/\)\?#  #' > SHA256SUMS
+    - |
+      if [ -n "${RELEASE_GPG_PRIVATE_KEY_B64:-}" ]; then
+        printf '%s' "$RELEASE_GPG_PRIVATE_KEY_B64" | base64 -d | gpg --batch --import
+        gpg --batch --armor --export > StreamWorks-release-key.asc
+        gpg --batch --yes --armor --detach-sign \
+          --pinentry-mode loopback \
+          --passphrase "${RELEASE_GPG_PASSPHRASE:-}" \
+          --output SHA256SUMS.asc SHA256SUMS
+      fi
+  artifacts:
+    paths:
+      - release-metadata/
+    expire_in: 1 year

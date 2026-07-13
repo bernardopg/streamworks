@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   apiPlay,
   backendHost,
+  fetchBackendState,
   fetchChannels,
   fetchKodiStatus,
   getConfig,
@@ -33,7 +34,7 @@ describe('api client', () => {
 
     expect(fetchMock).toHaveBeenCalledWith(
       'http://127.0.0.1:8472/api/channels?category=esportes&q=ESPN+Brasil&limit=40&offset=20',
-      { headers: { 'X-IPTV-Control-Token': 'secret-token' } },
+      { headers: { 'X-IPTV-Control-Token': 'secret-token' }, credentials: 'include' },
     )
   })
 
@@ -51,6 +52,7 @@ describe('api client', () => {
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
         body: JSON.stringify({ url: 'http://stream.test/live.m3u8', title: 'Canal Teste' }),
       },
     )
@@ -60,6 +62,7 @@ describe('api client', () => {
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
         body: JSON.stringify({ name: 'filters', content: 'linha1\n' }),
       },
     )
@@ -71,6 +74,32 @@ describe('api client', () => {
     await expect(fetchKodiStatus()).rejects.toThrow('HTTP 503')
   })
 
+  it('recusa um backend antigo sem o contrato de operações', async () => {
+    fetchMock.mockResolvedValue(okJson({
+      ok: true,
+      api_version: 1,
+      capabilities: [],
+      mpv: { running: false, socket: '' },
+      dashboard: '',
+      hls_proxy: true,
+    }))
+
+    await expect(fetchBackendState()).rejects.toThrow('Backend incompatível')
+  })
+
+  it('aceita um backend com cancelamento de job escopado', async () => {
+    fetchMock.mockResolvedValue(okJson({
+      ok: true,
+      api_version: 2,
+      capabilities: ['scoped_job_control'],
+      mpv: { running: false, socket: '' },
+      dashboard: '',
+      hls_proxy: true,
+    }))
+
+    await expect(fetchBackendState()).resolves.toMatchObject({ api_version: 2 })
+  })
+
   it('lê configs whitelisted pelo nome e monta URL iptv:// escapada', async () => {
     // Modo Electron: renderer em origem própria fala com o backend por URL
     // absoluta e roteia streams pelo handler nativo iptv://.
@@ -78,7 +107,10 @@ describe('api client', () => {
     fetchMock.mockResolvedValue(okJson({ ok: true, name: 'sources', format: 'text', content: 'a|b' }))
 
     await expect(getConfig('sources')).resolves.toMatchObject({ ok: true, name: 'sources' })
-    expect(fetchMock).toHaveBeenCalledWith('http://127.0.0.1:8472/api/config/sources', { headers: {} })
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://127.0.0.1:8472/api/config/sources',
+      { headers: {}, credentials: 'include' },
+    )
     expect(proxyUrl('http://x.test/a b.m3u8?token=1&v=2')).toBe(
       'iptv://stream?url=http%3A%2F%2Fx.test%2Fa%20b.m3u8%3Ftoken%3D1%26v%3D2',
     )
@@ -89,7 +121,7 @@ describe('api client', () => {
     fetchMock.mockResolvedValue(okJson({ ok: true, name: 'filters', content: 'x' }))
 
     await expect(getConfig('filters')).resolves.toMatchObject({ ok: true, name: 'filters' })
-    expect(fetchMock).toHaveBeenCalledWith('/api/config/filters', { headers: {} })
+    expect(fetchMock).toHaveBeenCalledWith('/api/config/filters', { headers: {}, credentials: 'include' })
     expect(proxyUrl('http://x.test/globo.m3u8')).toBe('/hls-proxy?url=http%3A%2F%2Fx.test%2Fglobo.m3u8')
     expect((await import('./client')).hlsTsProxyUrl('http://x.test/live.ts')).toBe(
       '/stream-transcode?url=http%3A%2F%2Fx.test%2Flive.ts',

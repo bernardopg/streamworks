@@ -68,6 +68,8 @@ export interface MpvState {
 
 export interface BackendStateResponse {
   ok: boolean;
+  api_version?: number;
+  capabilities?: string[];
   mpv: MpvState;
   mpv_available?: boolean;
   dashboard: string;

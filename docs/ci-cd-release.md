@@ -1,0 +1,120 @@
+# CI/CD e releases
+
+O GitLab CI valida o mesmo conjunto de componentes usado localmente e publica
+artefatos somente a partir de tags SemVer (`vMAJOR.MINOR.PATCH`). O arquivo
+`.gitlab-ci.yml` é o ponto de entrada; as definições ficam separadas em
+`.gitlab/workflows/` para manter a raiz legível:
+
+```text
+.gitlab/workflows/
+  base.yml       regras, caches e templates comuns
+  quality.yml    lint, formatação e análise estática
+  tests.yml      testes Python, Hub e Android
+  security.yml   auditoria, secrets e SBOM
+  dependencies.yml atualizações semanais pelo Renovate
+  build.yml      builds reproduzíveis
+  release.yml    pacotes, checksums e release GitLab
+  aur.yml        validação e publicação de streamworks-bin
+```
+
+Os stages são `validate`, `lint`, `test`, `security`, `verify`, `build`,
+`package` e `release`. O gate de `verify` impede a publicação quando qualquer
+validador anterior falha, mesmo com a execução paralela por DAG.
+
+## Quando o pipeline executa
+
+| Origem | Resultado |
+| --- | --- |
+| Merge request | lint, análise estática, testes e builds de validação |
+| Branch padrão | validação completa e artefatos temporários |
+| Tag SemVer protegida | validação, empacotamento, checksums, release privada e espelho binário público |
+| Outras branches | validações aplicáveis, sem publicação |
+
+Jobs independentes usam DAG e cache por lockfile. Artefatos gerados não são
+versionados; expiram conforme a finalidade do job. Segredos só podem existir
+como variáveis GitLab mascaradas, protegidas e, quando possível, do tipo
+arquivo.
+
+## Artefatos
+
+| Destino | Formatos | Uso |
+| --- | --- | --- |
+| Linux desktop | `.AppImage` | execução portátil do Hub |
+| Pacote Linux | `.deb`, `.rpm`, `.pacman` | instalação nativa |
+| Arquivo Linux | `.tar`, `.tar.gz`, `.tar.bz2`, `.tar.xz`, `.zip` | instalação e espelhamento manual |
+| Android | `.apk`, `.aab` | instalação e publicação em loja |
+| Arch Linux/AUR | `PKGBUILD`, `.SRCINFO` | pacote `streamworks-bin` |
+| Integridade | `SHA256SUMS` | verificação dos downloads |
+| Cadeia de suprimentos | SBOM CycloneDX | inventário de componentes |
+
+Os formatos efetivamente anexados a uma release são os produzidos pelos jobs
+da tag, incluídos em `SHA256SUMS` e armazenados de forma permanente no Generic
+Package Registry. O workflow publica a mesma matriz binária no projeto
+principal e no espelho público `bernardopg/streamworks-releases`, sem criar
+archives do checkout completo. Como todo pacote Python/Electron, os artefatos
+contêm os componentes de runtime necessários à execução. Pacotes AUR não
+contêm binários no repositório: o `PKGBUILD` referencia o AppImage imutável do
+espelho.
+
+Os pacotes Linux incluem um runtime CPython 3.11 verificável e relocável; por
+isso o backend funciona também em hosts sem Python instalado. Python 3.11+
+continua sendo requisito apenas para desenvolvimento e execução pelo checkout.
+
+## Criar uma release
+
+1. Garanta que a branch padrão esteja verde e que o `CHANGELOG.md` esteja
+   atualizado.
+2. Confirme que o espelho público e todos os downloads referenciados pelo
+   `PKGBUILD` estão acessíveis sem autenticação.
+3. Atualize a versão de forma consistente nos manifestos.
+4. Crie uma tag assinada no formato `vMAJOR.MINOR.PATCH` e envie-a ao GitLab.
+5. Acompanhe todos os jobs; não repita a tag com conteúdo diferente.
+6. Valide a release GitLab, seus checksums e a instalação dos artefatos.
+7. Confirme a atualização automática do AUR após a publicação da release.
+
+Exemplo:
+
+```bash
+git tag -s v1.1.0 -m "StreamWorks 1.1.0"
+git push origin v1.1.0
+```
+
+## AUR
+
+A publicação automática requer uma conta AUR, a chave SSH pública cadastrada
+nela e a chave privada correspondente configurada no GitLab como variável
+protegida e mascarada. O host `aur.archlinux.org` deve ser verificado por
+`known_hosts`; a verificação de host nunca deve ser desativada.
+
+### Variáveis protegidas por job
+
+| Job | Variáveis | Obrigatoriedade |
+| --- | --- | --- |
+| Espelho binário público | `PUBLIC_RELEASE_TOKEN` | obrigatória; token de projeto com escopo `api` e função Maintainer |
+| AUR | `AUR_SSH_PRIVATE_KEY_B64`, `AUR_SSH_KNOWN_HOSTS` | obrigatórias para publicar no AUR e verificar o host SSH |
+| Android | `ANDROID_RELEASE_KEYSTORE_BASE64`, `STREAMWORKS_STORE_PASSWORD`, `STREAMWORKS_KEY_ALIAS`, `STREAMWORKS_KEY_PASSWORD` | obrigatórias para APK/AAB assinados |
+| Assinatura da release | `RELEASE_GPG_PRIVATE_KEY_B64`, `RELEASE_GPG_PASSPHRASE` | opcionais; usadas em conjunto |
+
+Chaves binárias devem ser codificadas em base64 antes do cadastro. Nenhuma
+dessas variáveis deve estar disponível em pipelines não protegidos.
+
+O job de publicação deve:
+
+1. executar somente em tags SemVer protegidas;
+2. aguardar a criação dos artefatos e checksums;
+3. atualizar versão, URLs e hashes em `PKGBUILD`;
+4. regenerar `.SRCINFO` com `makepkg --printsrcinfo`;
+5. validar o pacote em ambiente Arch limpo;
+6. recusar versões inferiores à já publicada;
+7. enviar apenas metadados, desktop, ícone e licença ao repositório AUR.
+
+A instalação por `yay -S streamworks-bin` estará disponível após a primeira
+publicação bem-sucedida. O código-fonte principal permanece privado; somente
+os artefatos de distribuição e sua verificação são expostos pelo espelho.
+
+## Falhas e recuperação
+
+Corrija a causa no código ou workflow e crie uma nova versão patch. Tags e
+artefatos publicados são imutáveis; não substitua silenciosamente uma release.
+Em caso de comprometimento de credenciais, revogue a chave, suspenda o job AUR
+e siga a [Política de Segurança](../SECURITY.md).
