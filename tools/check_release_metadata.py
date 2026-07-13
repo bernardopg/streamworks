@@ -37,7 +37,7 @@ def main() -> int:
         ),
         "HubPanel.tsx": _match(
             "apps/hub/src/renderer/src/components/HubPanel.tsx",
-            r"^const VERSION = '([^']+)'",
+            r"^export const VERSION = '([^']+)'",
         ),
         "Android": _match(
             "apps/android/app/build.gradle.kts", r'versionName = "([^"]+)"'

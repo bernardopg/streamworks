@@ -7,7 +7,7 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
-## [1.1.2] - 2026-07-13
+## [1.1.3] - 2026-07-13
 
 ### Corrigido
 
@@ -17,6 +17,18 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   `tasks.configureEach { doFirst { check(...) } }` capturava variáveis do
   objeto-script, incompatíveis com o configuration cache do Gradle;
   removido em favor da validação do CI e das mensagens próprias do AGP.
+- Teste `HubPanel` quebrava a cada bump de versão por asserção com a
+  string hardcoded (`'v1.1.0'`). Agora importa `VERSION` do próprio
+  componente; o `VERSION` passou a ser exportado e a regex do checker de
+  release acompanhou a mudança.
+
+## [1.1.2] - 2026-07-13
+
+### Corrigido
+
+- Release não publicado. A tag `v1.1.2` falhou no `vitest` porque o teste
+  `HubPanel` ainda referenciava a versão anterior; substituída por
+  `v1.1.3`.
 
 ## [1.1.1] - 2026-07-13
 
@@ -57,7 +69,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Primeira release pública do StreamWorks Hub, pipeline Python e aplicativo
   Android/Android TV.
 
-[Não lançado]: https://gitlab.com/bernardopg/streamworks/-/compare/v1.1.2...main
+[Não lançado]: https://gitlab.com/bernardopg/streamworks/-/compare/v1.1.3...main
+[1.1.3]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.1.3
 [1.1.2]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.1.2
 [1.1.1]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.1.1
 [1.1.0]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.1.0

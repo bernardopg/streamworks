@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
-import HubPanel from './HubPanel'
+import HubPanel, { VERSION } from './HubPanel'
 
 describe('HubPanel', () => {
   it('apresenta as quatro plataformas com versão e ambiente', () => {
@@ -10,7 +10,7 @@ describe('HubPanel', () => {
     expect(screen.getByText('Web & iOS')).toBeInTheDocument()
     expect(screen.getByText('Android & TV')).toBeInTheDocument()
     expect(screen.getByText('Operações & CLI')).toBeInTheDocument()
-    expect(screen.getAllByText('v1.1.0')).toHaveLength(5)
+    expect(screen.getAllByText(`v${VERSION}`)).toHaveLength(5)
     expect(screen.getByText('Backend pronto')).toBeInTheDocument()
   })
 
