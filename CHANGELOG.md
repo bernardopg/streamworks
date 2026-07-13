@@ -7,6 +7,17 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [1.1.1] - 2026-07-13
+
+### Corrigido
+
+- Build de release Android falhava em `:app:packageRelease` com
+  `Cannot invoke "Build_gradle.getReleaseKeystore()" because "this.this$0"
+  is null` (job `package-android` da tag `v1.1.0`). O bloco
+  `tasks.configureEach { doFirst { check(...) } }` capturava variáveis do
+  objeto-script, incompatíveis com o configuration cache do Gradle;
+  removido em favor da validação do CI e das mensagens próprias do AGP.
+
 ## [1.1.0] - 2026-07-12
 
 ### Adicionado
@@ -38,6 +49,7 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Primeira release pública do StreamWorks Hub, pipeline Python e aplicativo
   Android/Android TV.
 
-[Não lançado]: https://gitlab.com/bernardopg/streamworks/-/compare/v1.1.0...main
+[Não lançado]: https://gitlab.com/bernardopg/streamworks/-/compare/v1.1.1...main
+[1.1.1]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.1.1
 [1.1.0]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.1.0
 [1.0.0]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.0.0
