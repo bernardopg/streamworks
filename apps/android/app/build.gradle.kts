@@ -71,21 +71,6 @@ android {
     }
 }
 
-tasks.configureEach {
-    if (name in setOf("assembleRelease", "bundleRelease", "packageRelease", "signReleaseBundle")) {
-        doFirst {
-            check(releaseKeystore.isFile) {
-                "Build release exige android/streamworks-release.jks. " +
-                    "Provisione o keystore localmente ou pela variável protegida do CI."
-            }
-            check(releaseStorePassword != null && releaseKeyAlias != null && releaseKeyPassword != null) {
-                "Build release exige STREAMWORKS_STORE_PASSWORD, STREAMWORKS_KEY_ALIAS e " +
-                    "STREAMWORKS_KEY_PASSWORD (por exemplo, em ~/.gradle/gradle.properties)."
-            }
-        }
-    }
-}
-
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2026.05.01"))
     implementation("androidx.core:core-splashscreen:1.0.1")
