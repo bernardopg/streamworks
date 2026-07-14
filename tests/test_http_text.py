@@ -16,8 +16,7 @@ def test_http_text_curl_uses_declared_charset(monkeypatch) -> None:
     def fake_run(cmd: list[str], **_kwargs) -> SimpleNamespace:
         header_path = Path(cmd[cmd.index("-D") + 1])
         header_path.write_bytes(
-            b"HTTP/1.1 200 OK\r\n"
-            b"Content-Type: text/plain; charset=iso-8859-1\r\n\r\n"
+            b"HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=iso-8859-1\r\n\r\n"
         )
         return SimpleNamespace(
             returncode=0,

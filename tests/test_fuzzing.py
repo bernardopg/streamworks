@@ -7,6 +7,7 @@ lista (possivelmente vazia) sem crashar.
 Executar:
     pytest tests/test_fuzzing.py -v --tb=short
 """
+
 from __future__ import annotations
 
 import random
@@ -39,6 +40,7 @@ def _write_and_parse(tmp_path: Path, content: str) -> list:
 # ---------------------------------------------------------------------------
 # Casos básicos malformados
 # ---------------------------------------------------------------------------
+
 
 class TestMalformedM3U:
     def test_empty_file(self, tmp_path):
@@ -135,7 +137,9 @@ class TestMalformedM3U:
 
     def test_latin1_encoding(self, tmp_path):
         p = tmp_path / "fuzz.m3u"
-        content = "#EXTM3U\n#EXTINF:-1,Canal Portugu\xeas\nhttps://stream.bench.test/a.m3u8\n"
+        content = (
+            "#EXTM3U\n#EXTINF:-1,Canal Portugu\xeas\nhttps://stream.bench.test/a.m3u8\n"
+        )
         p.write_bytes(content.encode("latin-1"))
         result = iptv_pipeline.parse_playlist_file(p, _BENCH_SRC)
         assert isinstance(result, list)
@@ -145,22 +149,26 @@ class TestMalformedM3U:
 # Fuzzing de parse_extinf
 # ---------------------------------------------------------------------------
 
+
 class TestParseExtinfFuzzing:
-    @pytest.mark.parametrize("line", [
-        "",
-        "#EXTINF",
-        "#EXTINF:",
-        "#EXTINF:-1",
-        "#EXTINF:-1,",
-        "#EXTINF:abc,título",
-        "#EXTINF:-1 key=,título",
-        "#EXTINF:-1 key=\"unclosed",
-        '#EXTINF:-1 a="b" c="d" e="f" g="h" i="j" k="l",título longo',
-        "#EXTINF:-1 " + "x" * 10_000 + ",título",
-        "#EXTINF:-999999999,Canal",
-        "#EXTINF:+inf,Canal",
-        "#EXTINF:nan,Canal",
-    ])
+    @pytest.mark.parametrize(
+        "line",
+        [
+            "",
+            "#EXTINF",
+            "#EXTINF:",
+            "#EXTINF:-1",
+            "#EXTINF:-1,",
+            "#EXTINF:abc,título",
+            "#EXTINF:-1 key=,título",
+            '#EXTINF:-1 key="unclosed',
+            '#EXTINF:-1 a="b" c="d" e="f" g="h" i="j" k="l",título longo',
+            "#EXTINF:-1 " + "x" * 10_000 + ",título",
+            "#EXTINF:-999999999,Canal",
+            "#EXTINF:+inf,Canal",
+            "#EXTINF:nan,Canal",
+        ],
+    )
     def test_parse_extinf_no_crash(self, line):
         attrs, title = parse_extinf(line)
         assert isinstance(attrs, dict)
@@ -173,13 +181,16 @@ class TestParseExtinfFuzzing:
             length = rng.randint(0, 500)
             line = "".join(rng.choice(chars) for _ in range(length))
             attrs, title = parse_extinf(line)
-            assert isinstance(attrs, dict), f"parse_extinf retornou tipo inesperado para: {line!r}"
+            assert isinstance(attrs, dict), (
+                f"parse_extinf retornou tipo inesperado para: {line!r}"
+            )
             assert isinstance(title, str)
 
 
 # ---------------------------------------------------------------------------
 # Fuzzing de arquivos M3U aleatórios
 # ---------------------------------------------------------------------------
+
 
 class TestRandomM3UFuzzing:
     def _random_m3u(self, rng: random.Random, n_entries: int) -> str:
@@ -191,9 +202,13 @@ class TestRandomM3UFuzzing:
             if roll < 0.4:
                 title = "".join(rng.choice(chars) for _ in range(rng.randint(0, 80)))
                 lines.append(f"#EXTINF:-1,{title}")
-                lines.append(f"https://stream{rng.randint(0, 999)}.bench.test/live.m3u8")
+                lines.append(
+                    f"https://stream{rng.randint(0, 999)}.bench.test/live.m3u8"
+                )
             elif roll < 0.6:
-                lines.append("".join(rng.choice(chars) for _ in range(rng.randint(0, 200))))
+                lines.append(
+                    "".join(rng.choice(chars) for _ in range(rng.randint(0, 200)))
+                )
             elif roll < 0.8:
                 lines.append(f"#EXTINF:{rng.randint(-9999, 9999)},Canal")
             else:

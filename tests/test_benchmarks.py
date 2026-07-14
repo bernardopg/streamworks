@@ -7,6 +7,7 @@ para hardware de desenvolvimento médio.
 Executar isolado:
     pytest tests/test_benchmarks.py -v --tb=short
 """
+
 from __future__ import annotations
 
 import sys
@@ -26,7 +27,15 @@ from iptv_pipeline import SourceSpec  # noqa: E402
 # Helpers
 # ---------------------------------------------------------------------------
 
-_M3U_GROUPS = ["News", "Sports", "Movies", "Entertainment", "Kids", "Music", "Documentary"]
+_M3U_GROUPS = [
+    "News",
+    "Sports",
+    "Movies",
+    "Entertainment",
+    "Kids",
+    "Music",
+    "Documentary",
+]
 _M3U_LANGS = ["Portuguese", "English", "Spanish", "French"]
 
 
@@ -49,6 +58,7 @@ def _make_large_m3u(n: int, source: str = "bench") -> str:
 # Fixtures
 # ---------------------------------------------------------------------------
 
+
 @pytest.fixture(scope="module")
 def large_m3u_10k(tmp_path_factory) -> Path:
     p = tmp_path_factory.mktemp("bench") / "large_10k.m3u"
@@ -67,10 +77,13 @@ def large_m3u_50k(tmp_path_factory) -> Path:
 # parse_playlist_file benchmarks
 # ---------------------------------------------------------------------------
 
+
 class TestParsePerformance:
     def test_parse_10k_under_2s(self, large_m3u_10k):
         t0 = time.monotonic()
-        entries = iptv_pipeline.parse_playlist_file(large_m3u_10k, SourceSpec("bench", "https://bench.test/bench.m3u", "Bench"))
+        entries = iptv_pipeline.parse_playlist_file(
+            large_m3u_10k, SourceSpec("bench", "https://bench.test/bench.m3u", "Bench")
+        )
         elapsed = time.monotonic() - t0
         assert len(entries) == 10_000, f"esperado 10000 entries, got {len(entries)}"
         assert elapsed < 2.0, f"parse 10k levou {elapsed:.2f}s (limite 2s)"
@@ -95,12 +108,15 @@ class TestParsePerformance:
         t_50k = time.monotonic() - t0
 
         ratio = t_50k / max(t_10k, 0.001)
-        assert ratio < 8.0, f"ratio 50k/10k = {ratio:.1f}x (limite 8x) — regressão de escala"
+        assert ratio < 8.0, (
+            f"ratio 50k/10k = {ratio:.1f}x (limite 8x) — regressão de escala"
+        )
 
 
 # ---------------------------------------------------------------------------
 # merge_playlists benchmark
 # ---------------------------------------------------------------------------
+
 
 class TestMergePerformance:
     def test_merge_5_sources_10k_each_under_10s(self, tmp_path, monkeypatch):
@@ -135,6 +151,7 @@ class TestMergePerformance:
 # ---------------------------------------------------------------------------
 # normalize_playlist benchmark
 # ---------------------------------------------------------------------------
+
 
 class TestNormalizePerformance:
     def test_normalize_10k_under_3s(self, large_m3u_10k, tmp_path, monkeypatch):

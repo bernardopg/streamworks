@@ -167,7 +167,7 @@ class TestParsePlaylistFile:
         assert entries[1].title == "ESPN"
 
     def test_entry_without_extinf(self):
-        path = self._write_m3u("#EXTM3U\n" "http://example.com/plain.m3u8\n")
+        path = self._write_m3u("#EXTM3U\nhttp://example.com/plain.m3u8\n")
         entries = parse_playlist_file(path)
         assert len(entries) == 1
         assert entries[0].url == "http://example.com/plain.m3u8"
@@ -184,7 +184,7 @@ class TestParsePlaylistFile:
 
     def test_bom_stripped(self):
         path = self._write_m3u(
-            "﻿#EXTM3U\n" "#EXTINF:-1,Canal BOM\n" "http://example.com/bom.m3u8\n"
+            "﻿#EXTM3U\n#EXTINF:-1,Canal BOM\nhttp://example.com/bom.m3u8\n"
         )
         entries = parse_playlist_file(path)
         assert len(entries) == 1
@@ -197,7 +197,7 @@ class TestParsePlaylistFile:
 
     def test_title_fallback_to_url_path(self):
         path = self._write_m3u(
-            "#EXTM3U\n" "#EXTINF:-1,\n" "http://example.com/stream/canal.m3u8\n"
+            "#EXTM3U\n#EXTINF:-1,\nhttp://example.com/stream/canal.m3u8\n"
         )
         entries = parse_playlist_file(path)
         assert len(entries) == 1
@@ -235,14 +235,14 @@ class TestParsePlaylistFile:
 
     def test_https_url_accepted(self):
         path = self._write_m3u(
-            "#EXTM3U\n" "#EXTINF:-1,Secure\n" "https://secure.example.com/stream.m3u8\n"
+            "#EXTM3U\n#EXTINF:-1,Secure\nhttps://secure.example.com/stream.m3u8\n"
         )
         entries = parse_playlist_file(path)
         assert len(entries) == 1
         assert entries[0].url.startswith("https://")
 
     def test_non_url_line_ignored(self):
-        path = self._write_m3u("#EXTM3U\n" "#EXTINF:-1,Canal\n" "not-a-url\n")
+        path = self._write_m3u("#EXTM3U\n#EXTINF:-1,Canal\nnot-a-url\n")
         entries = parse_playlist_file(path)
         assert len(entries) == 0
 

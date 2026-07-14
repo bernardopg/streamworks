@@ -1,4 +1,5 @@
 """Contratos do bundle de sincronização cloud/rclone."""
+
 from __future__ import annotations
 
 import json
@@ -21,11 +22,19 @@ def test_cloud_sync_export_writes_manifest_and_core_files(tmp_path, monkeypatch)
     (tmp_path / "config").mkdir()
     (tmp_path / "playlists" / "current").mkdir(parents=True)
     (tmp_path / "data" / "dashboard").mkdir(parents=True)
-    (tmp_path / "config" / "sources.txt").write_text("br|http://example.test/list.m3u|br|ok\n", encoding="utf-8")
+    (tmp_path / "config" / "sources.txt").write_text(
+        "br|http://example.test/list.m3u|br|ok\n", encoding="utf-8"
+    )
     (tmp_path / "config" / "filters.txt").write_text("# filtros\n", encoding="utf-8")
-    (tmp_path / "playlists" / "current" / "functional.m3u").write_text("#EXTM3U\n", encoding="utf-8")
-    (tmp_path / "playlists" / "current" / "qos_best.m3u").write_text("#EXTM3U\n", encoding="utf-8")
-    (tmp_path / "data" / "dashboard" / "latest.json").write_text('{"metrics": {}}\n', encoding="utf-8")
+    (tmp_path / "playlists" / "current" / "functional.m3u").write_text(
+        "#EXTM3U\n", encoding="utf-8"
+    )
+    (tmp_path / "playlists" / "current" / "qos_best.m3u").write_text(
+        "#EXTM3U\n", encoding="utf-8"
+    )
+    (tmp_path / "data" / "dashboard" / "latest.json").write_text(
+        '{"metrics": {}}\n', encoding="utf-8"
+    )
 
     result = iptv_ops.create_cloud_sync_bundle(tmp_path / "out")
     bundle = Path(result["bundle"])

@@ -47,6 +47,7 @@ def config_env(tmp_path, monkeypatch):
 
 # ── _config_payload ──────────────────────────────────────────────────────────
 
+
 def test_config_payload_reads_json(config_env):
     path = config_env["config"] / "gui_settings.json"
     path.write_text('{"validate": {"workers": 64}}', encoding="utf-8")
@@ -76,24 +77,31 @@ def test_config_payload_missing_file_returns_empty(config_env):
 
 
 def test_config_payload_corrupt_json(config_env):
-    (config_env["config"] / "gui_settings.json").write_text("{not json", encoding="utf-8")
+    (config_env["config"] / "gui_settings.json").write_text(
+        "{not json", encoding="utf-8"
+    )
     out = crs._config_payload("gui_settings")
     assert out["ok"] is False
 
 
 # ── _save_config ─────────────────────────────────────────────────────────────
 
+
 def test_save_config_json_roundtrip(config_env):
     res = crs._save_config("gui_settings", {"validate": {"workers": 96}})
     assert res["ok"] is True
-    saved = json.loads((config_env["config"] / "gui_settings.json").read_text(encoding="utf-8"))
+    saved = json.loads(
+        (config_env["config"] / "gui_settings.json").read_text(encoding="utf-8")
+    )
     assert saved["validate"]["workers"] == 96
 
 
 def test_save_config_json_accepts_string(config_env):
     res = crs._save_config("gui_settings", '{"a": 1}')
     assert res["ok"] is True
-    assert json.loads((config_env["config"] / "gui_settings.json").read_text())["a"] == 1
+    assert (
+        json.loads((config_env["config"] / "gui_settings.json").read_text())["a"] == 1
+    )
 
 
 def test_save_config_rejects_invalid_json(config_env):
@@ -158,6 +166,7 @@ def test_save_config_creates_backup(config_env):
 
 # ── _stats_payload ───────────────────────────────────────────────────────────
 
+
 def test_stats_payload_absent(config_env):
     out = crs._stats_payload()
     assert out["ok"] is True
@@ -183,12 +192,17 @@ def test_stats_payload_corrupt(config_env):
 
 # ── _latest_validation_report ────────────────────────────────────────────────
 
+
 def test_latest_validation_report_picks_newest(config_env):
     reports = config_env["reports"]
     (reports / "2026-05-27").mkdir()
     (reports / "2026-05-28").mkdir()
-    (reports / "2026-05-27" / "validation.json").write_text('{"valid": 100}', encoding="utf-8")
-    (reports / "2026-05-28" / "validation.json").write_text('{"valid": 200}', encoding="utf-8")
+    (reports / "2026-05-27" / "validation.json").write_text(
+        '{"valid": 100}', encoding="utf-8"
+    )
+    (reports / "2026-05-28" / "validation.json").write_text(
+        '{"valid": 200}', encoding="utf-8"
+    )
     out = crs._latest_validation_report()
     assert out["valid"] == 200  # data mais recente vence
 
@@ -202,7 +216,11 @@ def test_latest_validation_report_skips_corrupt(config_env):
     reports = config_env["reports"]
     (reports / "2026-05-28").mkdir()
     (reports / "2026-05-27").mkdir()
-    (reports / "2026-05-28" / "validation.json").write_text("{corrupt", encoding="utf-8")
-    (reports / "2026-05-27" / "validation.json").write_text('{"valid": 50}', encoding="utf-8")
+    (reports / "2026-05-28" / "validation.json").write_text(
+        "{corrupt", encoding="utf-8"
+    )
+    (reports / "2026-05-27" / "validation.json").write_text(
+        '{"valid": 50}', encoding="utf-8"
+    )
     out = crs._latest_validation_report()
     assert out["valid"] == 50  # pula o corrompido, usa o anterior válido

@@ -103,7 +103,10 @@ def test_stats_snapshot_keeps_only_compact_fields(tmp_path: Path) -> None:
                     {"date": f"2026-05-{day:02d}", "success_rate": 50.0}
                     for day in range(1, 31)
                 ]
-                + [{"date": f"2026-06-{day:02d}", "success_rate": 51.0} for day in range(1, 31)]
+                + [
+                    {"date": f"2026-06-{day:02d}", "success_rate": 51.0}
+                    for day in range(1, 31)
+                ]
                 + [{"date": "2026-07-14", "success_rate": 49.5}],
                 "validation": {
                     "today": "2026-07-14",

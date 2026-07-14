@@ -1,4 +1,5 @@
 """P4-FEAT-019: testes de QoS/clustering e playlist recomendada."""
+
 from __future__ import annotations
 
 import json
@@ -21,12 +22,16 @@ def _entry(title: str, url: str, source: str = "src", tvg_id: str = "") -> Entry
         title=title,
         attrs={"tvg-id": tvg_id} if tvg_id else {},
         extra=[],
-        raw_extinf=f'#EXTINF:-1 tvg-id="{tvg_id}",{title}' if tvg_id else f"#EXTINF:-1,{title}",
+        raw_extinf=f'#EXTINF:-1 tvg-id="{tvg_id}",{title}'
+        if tvg_id
+        else f"#EXTINF:-1,{title}",
     )
 
 
 class TestQosReport:
-    def test_scores_valid_streams_and_recommends_best_duplicate_by_qos(self, project_env):
+    def test_scores_valid_streams_and_recommends_best_duplicate_by_qos(
+        self, project_env
+    ):
         old_archive = project_env["archive"] / "2026-05-27"
         old_archive.mkdir(parents=True)
         (old_archive / "functional.m3u").write_text(
@@ -34,8 +39,12 @@ class TestQosReport:
             encoding="utf-8",
         )
 
-        fast = _entry("Canal A HD", "http://fast.example/a.m3u8", source="fast", tvg_id="canal-a")
-        slow = _entry("Canal A SD", "http://slow.example/a.m3u8", source="slow", tvg_id="canal-a")
+        fast = _entry(
+            "Canal A HD", "http://fast.example/a.m3u8", source="fast", tvg_id="canal-a"
+        )
+        slow = _entry(
+            "Canal A SD", "http://slow.example/a.m3u8", source="slow", tvg_id="canal-a"
+        )
         dead = _entry("Canal Morto", "http://dead.example/a.m3u8", source="dead")
 
         report = iptv_qos.build_qos_report(
@@ -56,10 +65,18 @@ class TestQosReport:
         assert report["recommendations"][0]["candidates"] == 2
         assert report["recommendations"][0]["alternatives"] == [slow.url]
 
-    def test_write_qos_playlist_preserves_extinf_and_deduplicates_best_urls(self, project_env):
-        fast = _entry("Canal A HD", "http://fast.example/a.m3u8", source="fast", tvg_id="canal-a")
-        slow = _entry("Canal A SD", "http://slow.example/a.m3u8", source="slow", tvg_id="canal-a")
-        solo = _entry("Canal B", "http://solo.example/b.m3u8", source="solo", tvg_id="canal-b")
+    def test_write_qos_playlist_preserves_extinf_and_deduplicates_best_urls(
+        self, project_env
+    ):
+        fast = _entry(
+            "Canal A HD", "http://fast.example/a.m3u8", source="fast", tvg_id="canal-a"
+        )
+        slow = _entry(
+            "Canal A SD", "http://slow.example/a.m3u8", source="slow", tvg_id="canal-a"
+        )
+        solo = _entry(
+            "Canal B", "http://solo.example/b.m3u8", source="solo", tvg_id="canal-b"
+        )
         report = {
             "recommendations": [
                 {"best_url": fast.url, "qos_score": 92.5, "tier": "excellent"},
@@ -81,14 +98,18 @@ class TestQosReport:
         assert "#EXTGRP:QoS excellent score=92.5" in content
         assert content.count("http://") == 2
 
-    def test_load_qos_report_returns_empty_on_missing_or_invalid_json(self, project_env):
+    def test_load_qos_report_returns_empty_on_missing_or_invalid_json(
+        self, project_env
+    ):
         assert iptv_qos.load_qos_report("2026-05-28", project_env["reports"]) == {}
         day = project_env["reports"] / "2026-05-28"
         day.mkdir(parents=True)
         (day / "qos.json").write_text("{broken", encoding="utf-8")
         assert iptv_qos.load_qos_report("2026-05-28", project_env["reports"]) == {}
 
-    def test_build_stats_includes_qos_summary_for_dashboard_latest_json(self, project_env):
+    def test_build_stats_includes_qos_summary_for_dashboard_latest_json(
+        self, project_env
+    ):
         today = iptv_pipeline.today_str()
         day = project_env["reports"] / today
         day.mkdir(parents=True)
@@ -112,7 +133,9 @@ class TestQosReport:
 
 
 class TestQosValidationIntegration:
-    def test_validate_playlist_writes_qos_report_playlist_and_latency_cache(self, project_env):
+    def test_validate_playlist_writes_qos_report_playlist_and_latency_cache(
+        self, project_env
+    ):
         current = project_env["current"]
         urls = [
             "http://fast.example/a.m3u8",
@@ -137,10 +160,14 @@ class TestQosValidationIntegration:
 
         cache = ValidationCache(path=project_env["cache"])
         with (
-            patch.object(iptv_pipeline, "validate_stream_timed", side_effect=fake_timed),
+            patch.object(
+                iptv_pipeline, "validate_stream_timed", side_effect=fake_timed
+            ),
             patch.object(iptv_pipeline, "ValidationCache", return_value=cache),
         ):
-            report = validate_playlist(current / "normalized.m3u", timeout=5, workers=2, use_cache=True)
+            report = validate_playlist(
+                current / "normalized.m3u", timeout=5, workers=2, use_cache=True
+            )
 
         today = iptv_pipeline.today_str()
         validation_path = project_env["reports"] / today / "validation.json"

@@ -330,7 +330,9 @@ def test_remote_stats_url_lives_next_to_remote_status(
         )
     )
 
-    assert crs._remote_stats_url() == "https://example.test/p/token/dashboard/stats.json"
+    assert (
+        crs._remote_stats_url() == "https://example.test/p/token/dashboard/stats.json"
+    )
 
 
 def test_remote_stats_payload_proxies_compact_snapshot(
@@ -429,8 +431,7 @@ def test_remote_playlist_sync_replaces_catalog_atomically(
     crs._sync_remote_playlist_once(state)
     assert requests[1].get_header("If-none-match") == '"catalog-v2"'
     assert (
-        requests[1].get_header("If-modified-since")
-        == "Mon, 13 Jul 2026 12:00:00 GMT"
+        requests[1].get_header("If-modified-since") == "Mon, 13 Jul 2026 12:00:00 GMT"
     )
 
 
@@ -518,10 +519,14 @@ def test_streamworks_command_uses_current_python_and_consolidated_entrypoint() -
     assert Path(command[2]).is_file()
 
 
-def test_tor_proxy_environment_loads_settings_and_hardens_dns(monkeypatch, tmp_path) -> None:
+def test_tor_proxy_environment_loads_settings_and_hardens_dns(
+    monkeypatch, tmp_path
+) -> None:
     settings = tmp_path / "gui_settings.json"
     settings.write_text(
-        json.dumps({"proxy": {"all_proxy": "socks5://127.0.0.1:9050", "no_proxy": "localhost"}}),
+        json.dumps(
+            {"proxy": {"all_proxy": "socks5://127.0.0.1:9050", "no_proxy": "localhost"}}
+        ),
         encoding="utf-8",
     )
     monkeypatch.setattr("control_room_server.CONFIG_DIR", tmp_path)
@@ -619,7 +624,9 @@ def test_cors_preflight_emits_credentials_header_once() -> None:
     assert allowed_origin == "http://localhost:5173"
 
 
-def test_every_pipeline_http_button_dispatches_the_expected_command(monkeypatch) -> None:
+def test_every_pipeline_http_button_dispatches_the_expected_command(
+    monkeypatch,
+) -> None:
     calls: list[tuple[list[str], str]] = []
     monkeypatch.setattr(crs, "_streamworks_command", lambda *args: ["python", *args])
     monkeypatch.setattr(
@@ -629,7 +636,9 @@ def test_every_pipeline_http_button_dispatches_the_expected_command(monkeypatch)
             calls.append((command, label)) or (True, "ok", f"job-{label}")
         ),
     )
-    server = ThreadingHTTPServer(("127.0.0.1", 0), crs.make_handler(object(), object(), object()))
+    server = ThreadingHTTPServer(
+        ("127.0.0.1", 0), crs.make_handler(object(), object(), object())
+    )
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
@@ -677,7 +686,9 @@ def test_cancel_rejects_a_stale_job_id_without_signalling(monkeypatch) -> None:
     original_state = dict(crs._update_state)
     monkeypatch.setattr(crs, "_update_proc", _RunningProcess())
     signal_calls: list[tuple[int, int]] = []
-    monkeypatch.setattr(crs.os, "killpg", lambda pid, sig: signal_calls.append((pid, sig)))
+    monkeypatch.setattr(
+        crs.os, "killpg", lambda pid, sig: signal_calls.append((pid, sig))
+    )
     try:
         crs._update_state.update(
             {"running": True, "job_id": "job-current", "cancelled": False, "log": []}
@@ -749,14 +760,21 @@ def test_kodi_setup_http_contract_always_returns_normalized_status(monkeypatch) 
     monkeypatch.setattr(
         crs,
         "launch_kodi",
-        lambda *_args, **_kwargs: {"kodi": "not-found", "settings": "/tmp/settings.xml"},
+        lambda *_args, **_kwargs: {
+            "kodi": "not-found",
+            "settings": "/tmp/settings.xml",
+        },
     )
     monkeypatch.setattr(crs, "kodi_status", lambda: normalized)
-    server = ThreadingHTTPServer(("127.0.0.1", 0), crs.make_handler(object(), object(), object()))
+    server = ThreadingHTTPServer(
+        ("127.0.0.1", 0), crs.make_handler(object(), object(), object())
+    )
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
-        result = _post_json(server.server_address[1], "/api/kodi/setup", {"remote": True})
+        result = _post_json(
+            server.server_address[1], "/api/kodi/setup", {"remote": True}
+        )
     finally:
         server.shutdown()
         server.server_close()
@@ -907,7 +925,9 @@ def test_logo_proxy_rejects_tls_verification_failure(monkeypatch) -> None:
     assert "context" not in calls[0]
 
 
-def test_logo_proxy_ignores_disconnect_while_sending_upstream_error(monkeypatch) -> None:
+def test_logo_proxy_ignores_disconnect_while_sending_upstream_error(
+    monkeypatch,
+) -> None:
     monkeypatch.setattr(
         "control_room_server._is_private_network_host", lambda _host: False
     )

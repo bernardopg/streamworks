@@ -1,4 +1,5 @@
 """Regressões para configuração Kodi local e remota."""
+
 from __future__ import annotations
 
 import sys

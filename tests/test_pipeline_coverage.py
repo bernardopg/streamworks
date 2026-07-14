@@ -4,6 +4,7 @@ Cobre: build_profiles, build_stats, render_dashboard, compress_old_data,
        search_entries, parse_cli_playlist, HostRateLimiter (concorrência e delay).
 discover_sources é coberto com mock HTTP para evitar rede real.
 """
+
 # ruff: noqa: E402
 from __future__ import annotations
 
@@ -48,21 +49,23 @@ http://example.test/sbt.m3u8
 http://example.test/cnn.m3u8
 """
 
-PROFILES_JSON = json.dumps([
-    {
-        "slug": "br-aberta",
-        "title": "Brasil Aberta",
-        "languages": ["portuguese"],
-        "regions": ["br"],
-        "max_entries": 100,
-    },
-    {
-        "slug": "news-en",
-        "title": "News English",
-        "include": ["cnn", "bbc"],
-        "max_entries": 10,
-    },
-])
+PROFILES_JSON = json.dumps(
+    [
+        {
+            "slug": "br-aberta",
+            "title": "Brasil Aberta",
+            "languages": ["portuguese"],
+            "regions": ["br"],
+            "max_entries": 100,
+        },
+        {
+            "slug": "news-en",
+            "title": "News English",
+            "include": ["cnn", "bbc"],
+            "max_entries": 10,
+        },
+    ]
+)
 
 VALIDATION_JSON = {
     "total_checked": 100,
@@ -83,6 +86,7 @@ NORMALIZE_JSON = {"entries_out": 120, "dropped": 30}
 # ---------------------------------------------------------------------------
 # build_profiles
 # ---------------------------------------------------------------------------
+
 
 class TestBuildProfiles:
     def test_generates_profile_files(self, project_env):
@@ -126,12 +130,16 @@ class TestBuildProfiles:
         env = project_env
         lines = ["#EXTM3U"]
         for i in range(20):
-            lines.append(f'#EXTINF:-1 tvg-language="Portuguese" tvg-country="BR" group-title="G",Ch{i}')
+            lines.append(
+                f'#EXTINF:-1 tvg-language="Portuguese" tvg-country="BR" group-title="G",Ch{i}'
+            )
             lines.append(f"http://example.test/ch{i}.m3u8")
         normalized = env["current"] / "normalized.m3u"
         normalized.write_text("\n".join(lines) + "\n", encoding="utf-8")
         profile = [{"slug": "limited", "title": "Limited", "max_entries": 5}]
-        (env["config"] / "profiles.json").write_text(json.dumps(profile), encoding="utf-8")
+        (env["config"] / "profiles.json").write_text(
+            json.dumps(profile), encoding="utf-8"
+        )
 
         build_profiles()
 
@@ -157,6 +165,7 @@ class TestBuildProfiles:
         build_profiles()
 
         from iptv_pipeline import today_str
+
         report_path = env["reports"] / today_str() / "profiles.json"
         assert report_path.exists()
         data = json.loads(report_path.read_text(encoding="utf-8"))
@@ -166,6 +175,7 @@ class TestBuildProfiles:
 # ---------------------------------------------------------------------------
 # build_stats
 # ---------------------------------------------------------------------------
+
 
 class TestBuildStats:
     def _write_reports(self, env: dict, date: str) -> None:
@@ -181,12 +191,21 @@ class TestBuildStats:
 
     def test_returns_dict_with_expected_keys(self, project_env):
         result = build_stats()
-        for key in ("today", "fetch", "merge", "normalize", "validation", "metrics", "history"):
+        for key in (
+            "today",
+            "fetch",
+            "merge",
+            "normalize",
+            "validation",
+            "metrics",
+            "history",
+        ):
             assert key in result
 
     def test_metrics_from_validation_json(self, project_env):
         env = project_env
         from iptv_pipeline import today_str
+
         self._write_reports(env, today_str())
 
         result = build_stats()
@@ -222,6 +241,7 @@ class TestBuildStats:
 # render_dashboard
 # ---------------------------------------------------------------------------
 
+
 class TestRenderDashboard:
     def test_generates_index_html(self, project_env):
         path = render_dashboard()
@@ -233,7 +253,9 @@ class TestRenderDashboard:
         env = project_env
         content = (env["data"] / "dashboard" / "index.html").read_text(encoding="utf-8")
         assert "__PLACEHOLDER__" not in content
-        remaining = [tok for tok in content.split("__") if tok.isupper() and "_" not in tok[:1]]
+        remaining = [
+            tok for tok in content.split("__") if tok.isupper() and "_" not in tok[:1]
+        ]
         assert remaining == [], f"Tokens não substituídos: {remaining}"
 
     def test_copies_css_and_js(self, project_env):
@@ -259,6 +281,7 @@ class TestRenderDashboard:
 # compress_old_data
 # ---------------------------------------------------------------------------
 
+
 class TestCompressOldData:
     def _old_dir(self, base: Path, name: str, age_days: int = 10) -> Path:
         d = base / name
@@ -266,6 +289,7 @@ class TestCompressOldData:
         (d / "data.json").write_text('{"x": 1}', encoding="utf-8")
         mtime = time.time() - age_days * 86400
         import os
+
         os.utime(d, (mtime, mtime))
         return d
 
@@ -329,6 +353,7 @@ class TestCompressOldData:
 # ---------------------------------------------------------------------------
 # search_entries
 # ---------------------------------------------------------------------------
+
 
 class TestSearchEntries:
     def test_finds_matching_entries(self, project_env):
@@ -398,6 +423,7 @@ class TestSearchEntries:
 # parse_cli_playlist
 # ---------------------------------------------------------------------------
 
+
 class TestParseCliPlaylist:
     def test_outputs_tsv_header(self, project_env, capsys):
         env = project_env
@@ -456,6 +482,7 @@ class TestParseCliPlaylist:
 # ---------------------------------------------------------------------------
 # HostRateLimiter — concorrência e delay
 # ---------------------------------------------------------------------------
+
 
 class TestHostRateLimiter:
     def test_max_per_host_respected_under_concurrent_load(self):
@@ -589,6 +616,7 @@ class TestHostRateLimiter:
 # ---------------------------------------------------------------------------
 # discover_sources (mock HTTP)
 # ---------------------------------------------------------------------------
+
 
 class TestDiscoverSources:
     def _make_fake_page(self, urls: list[str]) -> bytes:
