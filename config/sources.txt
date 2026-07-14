@@ -217,6 +217,9 @@ br-maurovsky-tchello|https://raw.githubusercontent.com/Maurovsky/IPTV_BR/main/Tc
 br-mariosanthos-lista1|https://raw.githubusercontent.com/mariosanthos/IPTV/main/lista%20m3u|country/br/community|BRASIL — mariosanthos lista1 canais locais
 br-mariosanthos-lista2|https://raw.githubusercontent.com/mariosanthos/IPTV/main/lista2%20m3u|country/br/community|BRASIL — mariosanthos lista2 canais locais (reativado 2026-07-03: amostra 3/10 ok)
 
+# ─── emin-debug ───
+# br-emin-debug|https://gitlab.com/emin-debug-group/Emin-debug-project.m3u/-/raw/main/lista.m3u|country/br/community|BRASIL — emin-debug VOD/séries 224k entradas (quarentena: dgflix.me NXDOMAIN + hubby.run sem resposta, amostra 0/8 2026-07-14)
+
 # ─── iprtl ───
 br-iprtl-freetv|https://raw.githubusercontent.com/iprtl/m3u/live/Freetv.m3u|country/br/community|BRASIL — iprtl Freetv (canais públicos BR+PT)
 br-iprtl-pluto|https://raw.githubusercontent.com/iprtl/m3u/live/Pluto.m3u|country/br/community|BRASIL — iprtl Pluto BR (novelas/infantil via Pluto)
