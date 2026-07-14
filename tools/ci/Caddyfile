@@ -1,0 +1,30 @@
+# Caddy — serve playlists e dashboard do StreamWorks via HTTPS.
+# Vive em /etc/caddy/Caddyfile no droplet. O token vem de /opt/streamworks/.env
+# (PLAYLIST_TOKEN) via EnvironmentFile no drop-in do systemd — sem segredo aqui.
+#
+# URLs:
+#   https://104-248-36-113.sslip.io/p/<token>/playlists/functional.m3u
+#   https://104-248-36-113.sslip.io/p/<token>/playlists/profiles/<perfil>.m3u
+#   https://104-248-36-113.sslip.io/p/<token>/dashboard/
+
+{
+	email bernardopgomes@hotmail.com
+}
+
+104-248-36-113.sslip.io {
+	encode gzip
+
+	handle_path /p/{$PLAYLIST_TOKEN}/playlists/* {
+		root * /opt/streamworks/playlists/current
+		file_server
+	}
+
+	handle_path /p/{$PLAYLIST_TOKEN}/dashboard/* {
+		root * /opt/streamworks/data/dashboard
+		file_server
+	}
+
+	handle {
+		respond "Not found" 404
+	}
+}

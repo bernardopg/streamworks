@@ -1,0 +1,61 @@
+import { render, screen, waitFor } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { fetchRemoteStatus } from '@/api/client'
+import RemoteStatusPanel from './RemoteStatusPanel'
+
+vi.mock('@/api/client', () => ({
+  fetchRemoteStatus: vi.fn(),
+}))
+
+describe('RemoteStatusPanel', () => {
+  beforeEach(() => {
+    vi.resetAllMocks()
+  })
+
+  it('mostra progresso da full-validation e métricas do droplet', async () => {
+    vi.mocked(fetchRemoteStatus).mockResolvedValue({
+      ok: true,
+      configured: true,
+      generated_at: new Date().toISOString(),
+      host: 'streamworks-pipeline',
+      active_job: {
+        kind: 'full-validation',
+        status: 'running',
+        preset: 'overnight',
+        progress: {
+          completed: 750,
+          total: 40687,
+          percent: 1.84,
+          valid: 151,
+          invalid: 599,
+        },
+      },
+      catalog: { functional: 5826, normalized: 40687 },
+      cache: { entries: 750, valid: 151, invalid: 599 },
+      system: { disk_percent: 7, disk_free_bytes: 1 },
+      last_pipeline: { status: 'ok', duration: '0h09m' },
+    })
+
+    render(<RemoteStatusPanel backendReady={true} />)
+
+    await waitFor(() => expect(screen.getByText('Full-validation exaustiva')).toBeInTheDocument())
+    expect(screen.getByText('1.84%')).toBeInTheDocument()
+    expect(screen.getByText('151 válidas')).toBeInTheDocument()
+    expect(screen.getByText('5.826')).toBeInTheDocument()
+    expect(screen.getByText('40.687')).toBeInTheDocument()
+    expect(fetchRemoteStatus).toHaveBeenCalledTimes(1)
+  })
+
+  it('explica quando o status remoto está indisponível', async () => {
+    vi.mocked(fetchRemoteStatus).mockResolvedValue({
+      ok: false,
+      configured: false,
+      error: 'status remoto não configurado',
+    })
+
+    render(<RemoteStatusPanel backendReady={true} />)
+
+    await waitFor(() => expect(screen.getByText('Status remoto indisponível')).toBeInTheDocument())
+    expect(screen.getByText('status remoto não configurado')).toBeInTheDocument()
+  })
+})

@@ -2552,7 +2552,6 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                 "Access-Control-Allow-Headers",
                 f"Content-Type, {CONTROL_TOKEN_HEADER}",
             )
-            self.send_header("Access-Control-Allow-Credentials", "true")
 
         def do_OPTIONS(self) -> None:
             if not _request_host_allowed(self) or not _is_local_origin(
@@ -2678,6 +2677,10 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
 
             if parsed.path == "/api/playlist-status":
                 json_response(self, {"ok": True, **_playlist_status_data()})
+                return
+
+            if parsed.path == "/api/remote-status":
+                json_response(self, _remote_status_payload())
                 return
 
             if parsed.path == "/api/presets":
@@ -3102,6 +3105,163 @@ def maybe_open(url: str) -> None:
         )
 
 
+def _remote_playlist_settings() -> tuple[str, int]:
+    """URL e intervalo da sincronização remota (Configurações → remote_playlist)."""
+    try:
+        settings = json.loads(
+            (CONFIG_DIR / "gui_settings.json").read_text(encoding="utf-8")
+        )
+        section = settings.get("remote_playlist", {})
+        if isinstance(section, Mapping):
+            url = str(section.get("url", "") or "").strip()
+            interval = int(section.get("interval_minutes", 15) or 15)
+            return url, max(interval, 1)
+    except (OSError, json.JSONDecodeError, ValueError, TypeError):
+        pass
+    return "", 15
+
+
+REMOTE_PLAYLIST_MAX_BYTES = 64 * 1024 * 1024
+REMOTE_STATUS_MAX_BYTES = 1024 * 1024
+
+
+def _remote_status_url() -> str:
+    """Retorna a URL explícita ou deriva o status da URL da playlist privada."""
+    try:
+        settings = json.loads(
+            (CONFIG_DIR / "gui_settings.json").read_text(encoding="utf-8")
+        )
+        section = settings.get("remote_playlist", {})
+        if isinstance(section, Mapping):
+            explicit = str(section.get("status_url", "") or "").strip()
+            if explicit:
+                return explicit
+    except (OSError, json.JSONDecodeError, TypeError):
+        pass
+
+    playlist_url, _ = _remote_playlist_settings()
+    if not playlist_url:
+        return ""
+    parsed = urlparse(playlist_url)
+    suffix = "/playlists/functional.m3u"
+    if not parsed.path.endswith(suffix):
+        return ""
+    status_path = parsed.path[: -len(suffix)] + "/dashboard/pipeline-status.json"
+    return parsed._replace(path=status_path, query="", fragment="").geturl()
+
+
+def _remote_status_payload() -> dict[str, object]:
+    """Busca o snapshot remoto sem expor a URL/token privado ao renderer."""
+    url = _remote_status_url()
+    if not url:
+        return {
+            "ok": False,
+            "configured": False,
+            "error": "status remoto não configurado",
+        }
+    try:
+        with urlopen(
+            Request(
+                url,
+                headers={
+                    "User-Agent": USER_AGENT,
+                    "Accept": "application/json",
+                },
+            ),
+            timeout=10,
+        ) as response:
+            raw = response.read(REMOTE_STATUS_MAX_BYTES + 1)
+    except HTTPError as exc:
+        return {
+            "ok": False,
+            "configured": True,
+            "error": f"status remoto respondeu HTTP {exc.code}",
+        }
+    except (URLError, OSError, TimeoutError):
+        return {
+            "ok": False,
+            "configured": True,
+            "error": "não foi possível consultar o status remoto",
+        }
+    if len(raw) > REMOTE_STATUS_MAX_BYTES:
+        return {
+            "ok": False,
+            "configured": True,
+            "error": "status remoto excede 1 MiB",
+        }
+    try:
+        payload = json.loads(raw)
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return {
+            "ok": False,
+            "configured": True,
+            "error": "status remoto contém JSON inválido",
+        }
+    if not isinstance(payload, Mapping):
+        return {
+            "ok": False,
+            "configured": True,
+            "error": "status remoto possui formato inválido",
+        }
+    return {**payload, "ok": bool(payload.get("ok", True)), "configured": True}
+
+
+def _sync_remote_playlist_once(state: dict[str, str]) -> str:
+    """Baixa a functional.m3u remota se mudou (GET condicional via ETag).
+
+    Escrita atômica (tmp + rename): o mtime novo dispara o refresh normal do
+    catálogo. Qualquer falha mantém a playlist local intacta — mesmo espírito
+    dos fallbacks de playback.
+    """
+    url, _ = _remote_playlist_settings()
+    if not url:
+        return "disabled"
+    headers = {"User-Agent": USER_AGENT, "Accept": "*/*"}
+    if state.get("etag"):
+        headers["If-None-Match"] = state["etag"]
+    if state.get("last_modified"):
+        headers["If-Modified-Since"] = state["last_modified"]
+    try:
+        with urlopen(Request(url, headers=headers), timeout=60) as resp:
+            # Um byte extra permite distinguir uma playlist válida no limite de
+            # uma resposta maior que seria truncada e corromperia o catálogo.
+            body = resp.read(REMOTE_PLAYLIST_MAX_BYTES + 1)
+            etag = resp.headers.get("ETag", "")
+            last_modified = resp.headers.get("Last-Modified", "")
+    except HTTPError as exc:
+        if exc.code == 304:
+            return "not-modified"
+        return f"HTTP {exc.code}"
+    except (URLError, OSError, TimeoutError) as exc:
+        return f"falha de rede: {exc}"
+    if len(body) > REMOTE_PLAYLIST_MAX_BYTES:
+        return "resposta excede 64 MiB — playlist local mantida"
+    if not body.lstrip().startswith(b"#EXTM3U"):
+        return "resposta não é M3U — playlist local mantida"
+    target = CURRENT_DIR / "functional.m3u"
+    tmp = target.with_name("functional.m3u.tmp")
+    try:
+        tmp.write_bytes(body)
+        tmp.replace(target)
+    except OSError as exc:
+        return f"falha ao gravar: {exc}"
+    state["etag"] = etag
+    state["last_modified"] = last_modified
+    return f"atualizado ({len(body)} bytes)"
+
+
+def _remote_playlist_sync_loop() -> None:
+    """Mantém functional.m3u local espelhando a playlist gerada no droplet."""
+    state: dict[str, str] = {}
+    while not _server_shutting_down.is_set():
+        status = _sync_remote_playlist_once(state)
+        if status not in ("disabled", "not-modified"):
+            print(f"[remote-playlist] {status}", flush=True)
+        _, interval = _remote_playlist_settings()
+        # Desabilitado: repoll a cada 60s para pegar ativação via Configurações
+        _server_shutting_down.wait(60 if status == "disabled" else interval * 60)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Serve local Streamworks server with mpv IPC integration"
@@ -3118,6 +3278,9 @@ def main() -> int:
     relay.refresh()
     store = ChannelStore()
     threading.Thread(target=store.refresh, daemon=True).start()
+    threading.Thread(
+        target=_remote_playlist_sync_loop, daemon=True, name="remote-playlist-sync"
+    ).start()
     server = ThreadingHTTPServer(
         (args.host, args.port), make_handler(mpv, relay, store)
     )

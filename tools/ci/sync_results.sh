@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2029
+# Caminhos e a data locais são expandidos antes de cada comando SSH.
+# Sincroniza os resultados da validação do droplet (DigitalOcean) para a
+# máquina local. Baixa playlists funcionais, relatórios, dashboard e o cache
+# de validação atualizado.
+#
+# Uso:
+#   sync_results.sh                 # sincroniza hoje
+#   sync_results.sh 2026-07-13      # sincroniza uma data específica
+#   sync_results.sh --watch         # sincroniza e fica monitorando (poll)
+#
+# Requer: ssh streamworks-do (config em ~/.ssh/config)
+
+set -euo pipefail
+
+LOCAL_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+DROPLET_ROOT="/opt/streamworks"
+DATE="${1:-$(date +%Y-%m-%d)}"
+WATCH="no"
+
+if [ "${1:-}" = "--watch" ]; then
+  WATCH="yes"
+  DATE="$(date +%Y-%m-%d)"
+fi
+
+if [[ ! "$DATE" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
+  echo "Data inválida: ${DATE} (use AAAA-MM-DD)" >&2
+  exit 2
+fi
+
+RSYNC_OPTS=(-avz --info=progress2 --partial)
+
+echo "┌─────────────────────────────────────────────┐"
+echo "│  StreamWorks — Sync de Resultados           │"
+echo "│  Data: ${DATE}                              │"
+echo "└─────────────────────────────────────────────┘"
+echo ""
+
+# Verifica se o droplet está acessível
+if ! ssh -o ConnectTimeout=5 streamworks-do true 2>/dev/null; then
+  echo "❌ Não foi possível conectar ao droplet (ssh streamworks-do)"
+  echo "   Verifique se o droplet está ligado e o SSH config está correto."
+  exit 1
+fi
+
+# Status do pipeline
+echo "📡 Status do pipeline no droplet:"
+ssh streamworks-do "ls -la ${DROPLET_ROOT}/logs/pipeline-${DATE}.log 2>/dev/null && echo '---últimas 5 linhas---' && tail -5 ${DROPLET_ROOT}/logs/pipeline-${DATE}.log 2>/dev/null || echo '  (sem log para esta data ainda)'"
+echo ""
+
+# 1. Playlist funcional (a mais importante — o output final)
+echo "⬇️  [1/4] Playlist funcional (playlists/current/)..."
+rsync "${RSYNC_OPTS[@]}" \
+  "streamworks-do:${DROPLET_ROOT}/playlists/current/" \
+  "${LOCAL_ROOT}/playlists/current/" 2>&1 | grep -vE "^$|sending|sent|total" || true
+
+# 2. Relatórios do dia
+echo "⬇️  [2/4] Relatórios (data/reports/${DATE}/)..."
+rsync "${RSYNC_OPTS[@]}" \
+  "streamworks-do:${DROPLET_ROOT}/data/reports/${DATE}/" \
+  "${LOCAL_ROOT}/data/reports/${DATE}/" 2>&1 | grep -vE "^$|sending|sent|total" || true
+
+# 3. Playlist validada do dia
+echo "⬇️  [3/4] Playlist validada (data/validated/${DATE}/)..."
+rsync "${RSYNC_OPTS[@]}" \
+  "streamworks-do:${DROPLET_ROOT}/data/validated/${DATE}/" \
+  "${LOCAL_ROOT}/data/validated/${DATE}/" 2>&1 | grep -vE "^$|sending|sent|total" || true
+
+# 4. Cache de validação (acelera runs locais futuras)
+echo "⬇️  [4/4] Cache de validação (120MB)..."
+rsync "${RSYNC_OPTS[@]}" \
+  "streamworks-do:${DROPLET_ROOT}/data/validation_cache.db" \
+  "${LOCAL_ROOT}/data/validation_cache.db" 2>&1 | grep -vE "^$|sending|sent|total" || true
+
+echo ""
+echo "✅ Sincronização concluída!"
+
+# Resumo
+FUNCTIONAL="${LOCAL_ROOT}/playlists/current/functional.m3u"
+if [ -f "$FUNCTIONAL" ]; then
+  COUNT="$(grep -c '^#EXTINF' "$FUNCTIONAL" 2>/dev/null || echo 0)"
+  echo "📊 Streams funcionais na playlist: ${COUNT}"
+fi
+
+# Modo watch: monitora o log em tempo real
+if [ "$WATCH" = "yes" ]; then
+  echo ""
+  echo "👁️  Monitorando pipeline em tempo real (Ctrl+C para sair)..."
+  echo "─────────────────────────────────────────"
+  ssh streamworks-do "tail -f ${DROPLET_ROOT}/logs/pipeline-${DATE}.log 2>/dev/null || echo 'aguardando log...'"
+fi

@@ -5,6 +5,7 @@ import type {
   ChannelsResponse,
   KodiStatusResponse,
   PresetsResponse,
+  RemoteStatusResponse,
 } from '@/types'
 
 // No Electron o renderer roda em origem própria e fala com o backend por URL
@@ -191,6 +192,10 @@ export interface ValidateStatusResponse {
 
 export async function fetchPlaylistStatus(): Promise<PlaylistStatusResponse> {
   return get('/api/playlist-status')
+}
+
+export async function fetchRemoteStatus(): Promise<RemoteStatusResponse> {
+  return get('/api/remote-status')
 }
 
 export async function startValidate(preset = 'fast'): Promise<{ ok: boolean; message?: string; job_id?: string }> {

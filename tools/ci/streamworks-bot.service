@@ -1,0 +1,16 @@
+[Unit]
+Description=StreamWorks Telegram bot (comandos do pipeline)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/opt/streamworks/.venv/bin/python /opt/streamworks/tools/ci/telegram_bot.py
+WorkingDirectory=/opt/streamworks
+Restart=always
+RestartSec=5
+StandardOutput=append:/opt/streamworks/logs/bot.log
+StandardError=append:/opt/streamworks/logs/bot.log
+
+[Install]
+WantedBy=multi-user.target

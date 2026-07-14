@@ -107,6 +107,59 @@ export interface PresetsResponse {
   presets: ValidationPreset[];
 }
 
+export interface RemoteJobProgress {
+  completed: number;
+  total: number;
+  percent: number;
+  valid: number;
+  invalid: number;
+}
+
+export interface RemoteJobStatus {
+  kind: 'full-validation' | 'daily' | string;
+  status: 'running' | 'success' | 'failed' | 'unknown' | string;
+  preset?: string | null;
+  started_at?: string | null;
+  updated_at?: string | null;
+  progress?: RemoteJobProgress | null;
+  duration?: string | null;
+  exit_code?: number | null;
+  log?: string | null;
+}
+
+export interface RemoteStatusResponse {
+  ok: boolean;
+  configured: boolean;
+  error?: string;
+  schema_version?: number;
+  generated_at?: string;
+  host?: string;
+  active_job?: RemoteJobStatus | null;
+  last_full_validation?: RemoteJobStatus | null;
+  last_pipeline?: {
+    status: string;
+    started_at?: string | null;
+    finished_at?: string | null;
+    duration?: string | null;
+    updated_at?: string | null;
+    log?: string | null;
+  } | null;
+  catalog?: {
+    functional: number;
+    normalized: number;
+    updated_at?: string | null;
+  };
+  cache?: {
+    entries: number;
+    valid: number;
+    invalid: number;
+  };
+  system?: {
+    disk_percent: number;
+    disk_free_bytes: number;
+  };
+}
+
 export interface StreamProbeResult {
   ok: boolean;
   status?: number;

@@ -1,0 +1,170 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { fetchRemoteStatus } from '@/api/client'
+import type { RemoteJobStatus, RemoteStatusResponse } from '@/types'
+
+const POLL_INTERVAL_MS = 30_000
+
+function number(value: number | undefined): string {
+  return (value ?? 0).toLocaleString('pt-BR')
+}
+
+function relativeTime(value: string | undefined): string {
+  if (!value) return 'sem atualização'
+  const timestamp = Date.parse(value)
+  if (!Number.isFinite(timestamp)) return value
+  const seconds = Math.max(0, Math.round((Date.now() - timestamp) / 1000))
+  if (seconds < 60) return `há ${seconds}s`
+  if (seconds < 3600) return `há ${Math.floor(seconds / 60)}min`
+  return `há ${Math.floor(seconds / 3600)}h`
+}
+
+function jobLabel(job: RemoteJobStatus): string {
+  if (job.kind === 'full-validation') return 'Full-validation exaustiva'
+  if (job.kind === 'daily') return 'Pipeline diário'
+  return job.kind
+}
+
+export default function RemoteStatusPanel({ backendReady }: { backendReady: boolean }) {
+  const [status, setStatus] = useState<RemoteStatusResponse | null>(null)
+  const [loading, setLoading] = useState(true)
+
+  const refresh = useCallback(async () => {
+    if (!backendReady) return
+    try {
+      setStatus(await fetchRemoteStatus())
+    } catch (error) {
+      setStatus({
+        ok: false,
+        configured: true,
+        error: error instanceof Error ? error.message : 'Falha ao consultar o droplet',
+      })
+    } finally {
+      setLoading(false)
+    }
+  }, [backendReady])
+
+  useEffect(() => {
+    if (!backendReady) {
+      setLoading(false)
+      return
+    }
+    void refresh()
+    const timer = window.setInterval(() => void refresh(), POLL_INTERVAL_MS)
+    return () => window.clearInterval(timer)
+  }, [backendReady, refresh])
+
+  const stale = useMemo(() => {
+    if (!status?.generated_at) return false
+    return Date.now() - Date.parse(status.generated_at) > 150_000
+  }, [status?.generated_at])
+
+  if (loading) {
+    return (
+      <section className="mb-5 animate-pulse rounded-2xl border border-sky-400/10 bg-sky-400/[0.035] p-5" aria-label="Carregando status do droplet">
+        <div className="h-4 w-40 rounded bg-white/10" />
+        <div className="mt-4 h-16 rounded-xl bg-white/[0.04]" />
+      </section>
+    )
+  }
+
+  if (!status?.ok) {
+    return (
+      <section className="mb-5 rounded-2xl border border-amber-400/20 bg-amber-400/[0.05] p-5" aria-label="Status do droplet indisponível">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <div className="text-[10px] font-black uppercase tracking-[0.2em] text-amber-300">DigitalOcean</div>
+            <h2 className="mt-1 text-lg font-black text-white">Status remoto indisponível</h2>
+          </div>
+          <button type="button" onClick={() => void refresh()} className="btn-ghost text-xs">Tentar novamente</button>
+        </div>
+        <p className="mt-2 text-sm text-ink-400">{status?.error || 'Aguardando configuração do droplet.'}</p>
+      </section>
+    )
+  }
+
+  const job = status.active_job
+  const progress = job?.progress
+  const tone = stale ? 'amber' : job?.status === 'running' ? 'sky' : 'emerald'
+  const toneClass = {
+    amber: 'border-amber-400/25 bg-amber-400/[0.055]',
+    sky: 'border-sky-400/25 bg-sky-400/[0.055]',
+    emerald: 'border-emerald-400/25 bg-emerald-400/[0.055]',
+  }[tone]
+  const dotClass = {
+    amber: 'bg-amber-300',
+    sky: 'bg-sky-300',
+    emerald: 'bg-emerald-300',
+  }[tone]
+
+  return (
+    <section className={`mb-5 rounded-2xl border p-5 ${toneClass}`} aria-label="Status do droplet DigitalOcean">
+      <div className="flex flex-col gap-4 desktop:flex-row desktop:items-start desktop:justify-between">
+        <div>
+          <div className="flex items-center gap-2 text-[10px] font-black uppercase tracking-[0.2em] text-sky-200">
+            <span className={`h-2 w-2 rounded-full ${dotClass}`} />
+            DigitalOcean · {status.host || 'streamworks-pipeline'}
+          </div>
+          <h2 className="mt-1.5 text-xl font-black text-white">
+            {job ? jobLabel(job) : 'Droplet pronto'}
+          </h2>
+          <p className="mt-1 text-xs text-ink-400">
+            {job?.status === 'running'
+              ? `Preset ${job.preset || 'overnight'} · iniciado ${relativeTime(job.started_at || undefined)}`
+              : `Última leitura ${relativeTime(status.generated_at)}`}
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2 text-[10px] font-bold uppercase tracking-wider">
+          <span className="rounded-full border border-white/10 bg-black/20 px-2.5 py-1 text-ink-300">
+            Disco {status.system?.disk_percent ?? 0}%
+          </span>
+          <span className="rounded-full border border-white/10 bg-black/20 px-2.5 py-1 text-ink-300">
+            Atualizado {relativeTime(status.generated_at)}
+          </span>
+        </div>
+      </div>
+
+      {progress && (
+        <div className="mt-5">
+          <div className="mb-2 flex items-end justify-between gap-3">
+            <div>
+              <span className="text-2xl font-black tabular-nums text-white">{progress.percent.toFixed(2)}%</span>
+              <span className="ml-2 text-xs text-ink-500">{number(progress.completed)} / {number(progress.total)}</span>
+            </div>
+            <div className="text-right text-xs tabular-nums text-ink-400">
+              <span className="text-emerald-300">{number(progress.valid)} válidas</span>
+              <span className="mx-2 text-ink-600">·</span>
+              <span>{number(progress.invalid)} inválidas</span>
+            </div>
+          </div>
+          <div className="h-2 overflow-hidden rounded-full bg-black/30">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-violet-500 via-sky-400 to-emerald-400 transition-[width] duration-700"
+              style={{ width: `${Math.min(100, Math.max(0, progress.percent))}%` }}
+            />
+          </div>
+        </div>
+      )}
+
+      <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <Metric label="Playlist publicada" value={number(status.catalog?.functional)} />
+        <Metric label="Catálogo normalizado" value={number(status.catalog?.normalized)} />
+        <Metric label="Cache processado" value={number(status.cache?.entries)} />
+        <Metric
+          label="Último pipeline"
+          value={status.last_pipeline?.status === 'ok' ? 'OK' : status.last_pipeline?.status || '—'}
+          hint={status.last_pipeline?.duration || undefined}
+        />
+      </div>
+    </section>
+  )
+}
+
+function Metric({ label, value, hint }: { label: string; value: string; hint?: string }) {
+  return (
+    <div className="rounded-xl border border-white/[0.07] bg-black/15 px-3 py-2.5">
+      <div className="text-[9px] font-bold uppercase tracking-wider text-ink-600">{label}</div>
+      <div className="mt-1 text-base font-black tabular-nums text-ink-100">{value}</div>
+      {hint && <div className="text-[10px] text-ink-500">{hint}</div>}
+    </div>
+  )
+}

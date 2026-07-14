@@ -216,6 +216,182 @@ def test_static_resolver_does_not_serve_config_files() -> None:
     assert resolve_static("/config/sources.txt") is None
 
 
+class _RemotePlaylistResponse:
+    def __init__(
+        self,
+        body: bytes,
+        *,
+        etag: str = "",
+        last_modified: str = "",
+    ) -> None:
+        self.body = body
+        self.headers = {
+            "ETag": etag,
+            "Last-Modified": last_modified,
+        }
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_exc) -> None:
+        return None
+
+    def read(self, size: int = -1) -> bytes:
+        return self.body if size < 0 else self.body[:size]
+
+
+def test_remote_playlist_settings_are_optional_and_bounded(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setattr(crs, "CONFIG_DIR", tmp_path)
+    assert crs._remote_playlist_settings() == ("", 15)
+
+    (tmp_path / "gui_settings.json").write_text(
+        json.dumps(
+            {
+                "remote_playlist": {
+                    "url": " https://example.test/functional.m3u ",
+                    "interval_minutes": -8,
+                }
+            }
+        )
+    )
+
+    assert crs._remote_playlist_settings() == (
+        "https://example.test/functional.m3u",
+        1,
+    )
+
+
+def test_remote_status_url_is_derived_without_leaking_playlist_query(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setattr(crs, "CONFIG_DIR", tmp_path)
+    (tmp_path / "gui_settings.json").write_text(
+        json.dumps(
+            {
+                "remote_playlist": {
+                    "url": "https://example.test/p/token/playlists/functional.m3u?old=1"
+                }
+            }
+        )
+    )
+
+    assert crs._remote_status_url() == (
+        "https://example.test/p/token/dashboard/pipeline-status.json"
+    )
+
+
+def test_remote_status_payload_proxies_valid_json(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(crs, "CONFIG_DIR", tmp_path)
+    (tmp_path / "gui_settings.json").write_text(
+        json.dumps(
+            {
+                "remote_playlist": {
+                    "status_url": "https://example.test/private/status.json"
+                }
+            }
+        )
+    )
+    body = json.dumps(
+        {
+            "ok": True,
+            "schema_version": 1,
+            "active_job": {"kind": "full-validation", "status": "running"},
+        }
+    ).encode()
+    monkeypatch.setattr(
+        crs,
+        "urlopen",
+        lambda *_args, **_kwargs: _RemotePlaylistResponse(body),
+    )
+
+    payload = crs._remote_status_payload()
+
+    assert payload["ok"] is True
+    assert payload["configured"] is True
+    assert payload["active_job"] == {
+        "kind": "full-validation",
+        "status": "running",
+    }
+
+
+def test_remote_playlist_sync_replaces_catalog_atomically(
+    tmp_path: Path, monkeypatch
+) -> None:
+    config_dir = tmp_path / "config"
+    current_dir = tmp_path / "current"
+    config_dir.mkdir()
+    current_dir.mkdir()
+    (config_dir / "gui_settings.json").write_text(
+        json.dumps({"remote_playlist": {"url": "https://example.test/list.m3u"}})
+    )
+    body = b"#EXTM3U\n#EXTINF:-1,Canal\nhttps://stream.test/live\n"
+    requests: list[Request] = []
+
+    def fake_urlopen(request: Request, *, timeout: int):
+        requests.append(request)
+        assert timeout == 60
+        return _RemotePlaylistResponse(
+            body,
+            etag='"catalog-v2"',
+            last_modified="Mon, 13 Jul 2026 12:00:00 GMT",
+        )
+
+    monkeypatch.setattr(crs, "CONFIG_DIR", config_dir)
+    monkeypatch.setattr(crs, "CURRENT_DIR", current_dir)
+    monkeypatch.setattr(crs, "urlopen", fake_urlopen)
+    state: dict[str, str] = {}
+
+    assert crs._sync_remote_playlist_once(state) == f"atualizado ({len(body)} bytes)"
+    assert (current_dir / "functional.m3u").read_bytes() == body
+    assert not (current_dir / "functional.m3u.tmp").exists()
+    assert state == {
+        "etag": '"catalog-v2"',
+        "last_modified": "Mon, 13 Jul 2026 12:00:00 GMT",
+    }
+
+    crs._sync_remote_playlist_once(state)
+    assert requests[1].get_header("If-none-match") == '"catalog-v2"'
+    assert (
+        requests[1].get_header("If-modified-since")
+        == "Mon, 13 Jul 2026 12:00:00 GMT"
+    )
+
+
+def test_remote_playlist_sync_rejects_invalid_or_oversized_response(
+    tmp_path: Path, monkeypatch
+) -> None:
+    config_dir = tmp_path / "config"
+    current_dir = tmp_path / "current"
+    config_dir.mkdir()
+    current_dir.mkdir()
+    (config_dir / "gui_settings.json").write_text(
+        json.dumps({"remote_playlist": {"url": "https://example.test/list.m3u"}})
+    )
+    target = current_dir / "functional.m3u"
+    target.write_bytes(b"#EXTM3U\nold\n")
+    monkeypatch.setattr(crs, "CONFIG_DIR", config_dir)
+    monkeypatch.setattr(crs, "CURRENT_DIR", current_dir)
+
+    monkeypatch.setattr(
+        crs,
+        "urlopen",
+        lambda *_args, **_kwargs: _RemotePlaylistResponse(b"not a playlist"),
+    )
+    assert "não é M3U" in crs._sync_remote_playlist_once({})
+    assert target.read_bytes() == b"#EXTM3U\nold\n"
+
+    oversized = b"#EXTM3U\n" + b"x" * crs.REMOTE_PLAYLIST_MAX_BYTES
+    monkeypatch.setattr(
+        crs,
+        "urlopen",
+        lambda *_args, **_kwargs: _RemotePlaylistResponse(oversized),
+    )
+    assert "excede 64 MiB" in crs._sync_remote_playlist_once({})
+    assert target.read_bytes() == b"#EXTM3U\nold\n"
+
+
 def test_mutating_api_requires_control_token() -> None:
     handler = _ProxyHandler(_MemoryWriter())
 
@@ -338,6 +514,34 @@ def test_backend_state_advertises_the_operations_api_contract(monkeypatch) -> No
 
     assert payload["api_version"] == crs.CONTROL_API_VERSION == 2
     assert "scoped_job_control" in payload["capabilities"]
+
+
+def test_cors_preflight_emits_credentials_header_once() -> None:
+    server = ThreadingHTTPServer(
+        ("127.0.0.1", 0), crs.make_handler(object(), object(), object())
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        request = Request(
+            f"http://127.0.0.1:{server.server_address[1]}/api/categories",
+            headers={
+                "Origin": "http://localhost:5173",
+                "Access-Control-Request-Method": "GET",
+                "Access-Control-Request-Headers": CONTROL_TOKEN_HEADER,
+            },
+            method="OPTIONS",
+        )
+        with urlopen(request, timeout=5) as response:
+            credentials = response.headers.get_all("Access-Control-Allow-Credentials")
+            allowed_origin = response.headers.get("Access-Control-Allow-Origin")
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+    assert credentials == ["true"]
+    assert allowed_origin == "http://localhost:5173"
 
 
 def test_every_pipeline_http_button_dispatches_the_expected_command(monkeypatch) -> None:

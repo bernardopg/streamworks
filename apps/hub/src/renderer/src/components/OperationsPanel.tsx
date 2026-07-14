@@ -1,4 +1,5 @@
 import type { BackendStateResponse, Category } from '@/types'
+import RemoteStatusPanel from './RemoteStatusPanel'
 import StatusOverview from './StatusOverview'
 
 interface Props {
@@ -31,6 +32,7 @@ export default function OperationsPanel({ backendError, ...statusProps }: Props)
             {backendError}
           </div>
         )}
+        <RemoteStatusPanel backendReady={statusProps.backendReady} />
         <StatusOverview {...statusProps} />
       </div>
     </section>

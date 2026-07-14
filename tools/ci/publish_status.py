@@ -1,0 +1,274 @@
+#!/usr/bin/env python3
+"""Publica um snapshot compacto do pipeline remoto para o StreamWorks Hub."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shutil
+import sqlite3
+import tempfile
+from datetime import datetime
+from pathlib import Path
+from typing import Iterable
+
+FULL_PROCESS_MARKER = "streamworks cli full-validation"
+DAILY_PROCESS_MARKER = "run_pipeline_remote.sh"
+PROGRESS_RE = re.compile(
+    r"validate: (\d+)/(\d+) \(([\d.]+)%\) valid=(\d+) invalid=(\d+)"
+)
+STARTED_RE = re.compile(r"started_at=([^\n]+)")
+PIPELINE_START_RE = re.compile(r"início: ([^\n]+)")
+FINISHED_RE = re.compile(r"fim: ([^|]+) \| status: ([^|]+) \| duração: ([^\n]+)")
+FULL_SUCCESS_RE = re.compile(r"sucesso duration=([^ ]+) functional=(\d+)")
+FULL_FAILURE_RE = re.compile(r"falha rc=(\d+) duration=([^;\n]+)")
+TZ_SUFFIXES = {
+    "UTC": "+00:00",
+    "GMT": "+00:00",
+    "CET": "+01:00",
+    "CEST": "+02:00",
+}
+
+
+def _latest(paths: Iterable[Path]) -> Path | None:
+    candidates = [path for path in paths if path.is_file()]
+    return max(candidates, key=lambda path: path.stat().st_mtime, default=None)
+
+
+def _read_text(path: Path | None) -> str:
+    if path is None:
+        return ""
+    try:
+        return path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+
+
+def _process_commands() -> list[str]:
+    commands: list[str] = []
+    for cmdline in Path("/proc").glob("[0-9]*/cmdline"):
+        try:
+            raw = cmdline.read_bytes().replace(b"\0", b" ").decode(errors="replace")
+        except OSError:
+            continue
+        if raw:
+            commands.append(raw)
+    return commands
+
+
+def _has_process(commands: Iterable[str], marker: str) -> bool:
+    return any(marker in command for command in commands)
+
+
+def _progress(text: str) -> dict[str, int | float] | None:
+    matches = list(PROGRESS_RE.finditer(text))
+    if not matches:
+        return None
+    completed, total, percent, valid, invalid = matches[-1].groups()
+    return {
+        "completed": int(completed),
+        "total": int(total),
+        "percent": float(percent),
+        "valid": int(valid),
+        "invalid": int(invalid),
+    }
+
+
+def _count_m3u(path: Path) -> int:
+    try:
+        with path.open(encoding="utf-8", errors="replace") as handle:
+            return sum(1 for line in handle if line.startswith("#EXTINF"))
+    except OSError:
+        return 0
+
+
+def _mtime_iso(path: Path) -> str | None:
+    try:
+        return datetime.fromtimestamp(path.stat().st_mtime).astimezone().isoformat()
+    except OSError:
+        return None
+
+
+def _local_iso(value: str) -> str:
+    """Normaliza timestamps legados e anexa o fuso local quando ausente."""
+    cleaned = value.strip()
+    for suffix, offset in TZ_SUFFIXES.items():
+        marker = f" {suffix}"
+        if cleaned.endswith(marker):
+            cleaned = f"{cleaned[: -len(marker)]}{offset}"
+            break
+    try:
+        parsed = datetime.fromisoformat(cleaned)
+    except ValueError:
+        return value
+    if parsed.tzinfo is None:
+        parsed = parsed.astimezone()
+    return parsed.isoformat()
+
+
+def _cache_counts(path: Path) -> dict[str, int]:
+    if not path.is_file():
+        return {"entries": 0, "valid": 0, "invalid": 0}
+    try:
+        conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=2)
+        try:
+            entries, valid = conn.execute(
+                "SELECT COUNT(*), COALESCE(SUM(ok), 0) FROM stream_cache"
+            ).fetchone()
+        finally:
+            conn.close()
+    except (sqlite3.Error, OSError):
+        return {"entries": 0, "valid": 0, "invalid": 0}
+    return {
+        "entries": int(entries),
+        "valid": int(valid),
+        "invalid": int(entries) - int(valid),
+    }
+
+
+def _full_job(root: Path, running: bool) -> dict[str, object] | None:
+    log = _latest((root / "logs").glob("full-validation-runner-*.log"))
+    if log is None and not running:
+        return None
+    text = _read_text(log)
+    started = STARTED_RE.search(text)
+    success = FULL_SUCCESS_RE.search(text)
+    failure = FULL_FAILURE_RE.search(text)
+    status = "running" if running else "unknown"
+    if not running and success:
+        status = "success"
+    elif not running and failure:
+        status = "failed"
+    return {
+        "kind": "full-validation",
+        "status": status,
+        "preset": "overnight",
+        "started_at": _local_iso(started.group(1).strip()) if started else None,
+        "updated_at": _mtime_iso(log) if log else None,
+        "progress": _progress(text),
+        "duration": success.group(1)
+        if success
+        else failure.group(2).strip()
+        if failure
+        else None,
+        "exit_code": int(failure.group(1)) if failure else 0 if success else None,
+        "log": log.name if log else None,
+    }
+
+
+def _last_pipeline(root: Path) -> dict[str, object] | None:
+    log = _latest((root / "logs").glob("pipeline-*.log"))
+    if log is None:
+        return None
+    text = _read_text(log)
+    started = PIPELINE_START_RE.search(text)
+    finished_matches = list(FINISHED_RE.finditer(text))
+    finished = finished_matches[-1] if finished_matches else None
+    return {
+        "status": finished.group(2).strip() if finished else "running",
+        "started_at": _local_iso(started.group(1)) if started else None,
+        "finished_at": _local_iso(finished.group(1)) if finished else None,
+        "duration": finished.group(3).strip() if finished else None,
+        "updated_at": _mtime_iso(log),
+        "log": log.name,
+    }
+
+
+def _daily_job(root: Path, running: bool) -> dict[str, object] | None:
+    if not running:
+        return None
+    log = _latest((root / "logs").glob("pipeline-*.log"))
+    text = _read_text(log)
+    started = PIPELINE_START_RE.search(text)
+    return {
+        "kind": "daily",
+        "status": "running",
+        "preset": "overnight",
+        "started_at": _local_iso(started.group(1)) if started else None,
+        "updated_at": _mtime_iso(log) if log else None,
+        "progress": _progress(text),
+        "duration": None,
+        "exit_code": None,
+        "log": log.name if log else None,
+    }
+
+
+def build_status(
+    root: Path,
+    *,
+    now: datetime | None = None,
+    process_commands: Iterable[str] | None = None,
+) -> dict[str, object]:
+    commands = (
+        list(process_commands) if process_commands is not None else _process_commands()
+    )
+    full_running = _has_process(commands, FULL_PROCESS_MARKER)
+    daily_running = _has_process(commands, DAILY_PROCESS_MARKER)
+    full = _full_job(root, full_running)
+    active_job = full if full_running else _daily_job(root, daily_running)
+    usage = shutil.disk_usage(root)
+    current = root / "playlists" / "current"
+    functional = current / "functional.m3u"
+    normalized = current / "normalized.m3u"
+    timestamp = (now or datetime.now().astimezone()).astimezone().isoformat()
+    return {
+        "ok": True,
+        "schema_version": 1,
+        "generated_at": timestamp,
+        "host": os.uname().nodename,
+        "active_job": active_job,
+        "last_full_validation": full,
+        "last_pipeline": _last_pipeline(root),
+        "catalog": {
+            "functional": _count_m3u(functional),
+            "normalized": _count_m3u(normalized),
+            "updated_at": _mtime_iso(functional),
+        },
+        "cache": _cache_counts(root / "data" / "validation_cache.db"),
+        "system": {
+            "disk_percent": round((usage.used / usage.total) * 100, 1),
+            "disk_free_bytes": usage.free,
+        },
+    }
+
+
+def write_status(root: Path, output: Path) -> dict[str, object]:
+    payload = build_status(root)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(prefix=f".{output.name}.", dir=output.parent)
+    try:
+        os.fchmod(fd, 0o644)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(payload, handle, ensure_ascii=False, indent=2)
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, output)
+    finally:
+        try:
+            os.unlink(temporary)
+        except FileNotFoundError:
+            pass
+    return payload
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", type=Path, default=Path("/opt/streamworks"))
+    parser.add_argument("--output", type=Path)
+    args = parser.parse_args()
+    output = args.output or args.root / "data" / "dashboard" / "pipeline-status.json"
+    payload = write_status(args.root, output)
+    active_value = payload.get("active_job")
+    active = active_value if isinstance(active_value, dict) else {}
+    print(
+        f"status publicado: {output} "
+        f"job={active.get('kind', 'idle')} state={active.get('status', 'idle')}"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

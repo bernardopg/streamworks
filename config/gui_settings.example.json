@@ -26,5 +26,10 @@
     "https_proxy": "",
     "all_proxy": "socks5h://127.0.0.1:9050",
     "no_proxy": "127.0.0.1,::1,localhost"
+  },
+  "remote_playlist": {
+    "url": "",
+    "status_url": "",
+    "interval_minutes": 15
   }
 }
