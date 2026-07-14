@@ -64,6 +64,7 @@ headroom_memory.db
 
 /apps/hub/out/
 /apps/hub/dist/
+/apps/android/.kotlin/
 *.tsbuildinfo
 ruvector.db
 
