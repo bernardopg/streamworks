@@ -7,6 +7,7 @@
 #   1. Pipeline de hoje rodou e terminou com "status: ok"?
 #   2. Disco acima de 80%?
 #   3. Queda brusca (>30%) no número de streams funcionais vs última medição?
+#   4. Alguma fonte mudou de estado (ativa quebrou / quarentena reviveu)?
 #
 # Histórico de contagens fica em logs/functional_count.history (1 linha/dia).
 
@@ -59,6 +60,16 @@ if [ -f "$FUNCTIONAL" ]; then
   fi
 else
   add_alert "Playlist funcional não existe (${FUNCTIONAL})."
+fi
+
+# ── 4. Fontes (transições; silencioso quando nada mudou) ───────────────────
+SOURCE_ALERTS="$("${ROOT}/.venv/bin/python" "${ROOT}/tools/ci/check_sources.py" 2>/dev/null || true)"
+if [ -n "$SOURCE_ALERTS" ]; then
+  while IFS= read -r line; do
+    [ -n "$line" ] && add_alert "$line"
+  done <<EOF_SOURCES
+$SOURCE_ALERTS
+EOF_SOURCES
 fi
 
 # ── Notificação ─────────────────────────────────────────────────────────────
