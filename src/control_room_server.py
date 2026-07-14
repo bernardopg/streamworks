@@ -2702,8 +2702,11 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                 return
 
             if parsed.path == "/api/stats":
-                payload = _stats_payload()
-                payload["latest_validation"] = _latest_validation_report()
+                payload = _remote_stats_payload()
+                if payload is None:
+                    payload = _stats_payload()
+                    payload["latest_validation"] = _latest_validation_report()
+                    payload["source"] = "local"
                 json_response(self, payload)
                 return
 
@@ -3204,6 +3207,57 @@ def _remote_status_payload() -> dict[str, object]:
             "error": "status remoto possui formato inválido",
         }
     return {**payload, "ok": bool(payload.get("ok", True)), "configured": True}
+
+
+def _remote_stats_url() -> str:
+    """stats.json compacto publicado ao lado do pipeline-status.json remoto."""
+    status_url = _remote_status_url()
+    if not status_url:
+        return ""
+    base, _, _ = status_url.rpartition("/")
+    return f"{base}/stats.json"
+
+
+def _remote_stats_payload() -> dict[str, object] | None:
+    """Snapshot de estatísticas do pipeline remoto; None cai para dados locais."""
+    url = _remote_stats_url()
+    if not url:
+        return None
+    try:
+        with urlopen(
+            Request(
+                url,
+                headers={
+                    "User-Agent": USER_AGENT,
+                    "Accept": "application/json",
+                },
+            ),
+            timeout=10,
+        ) as response:
+            raw = response.read(REMOTE_STATUS_MAX_BYTES + 1)
+    except (HTTPError, URLError, OSError, TimeoutError):
+        return None
+    if len(raw) > REMOTE_STATUS_MAX_BYTES:
+        return None
+    try:
+        payload = json.loads(raw)
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return None
+    if not isinstance(payload, Mapping) or not payload.get("ok"):
+        return None
+    stats = payload.get("stats")
+    if not isinstance(stats, Mapping):
+        return None
+    latest_validation = payload.get("latest_validation")
+    return {
+        "ok": True,
+        "generated": True,
+        "source": "remote",
+        "stats": dict(stats),
+        "latest_validation": (
+            dict(latest_validation) if isinstance(latest_validation, Mapping) else {}
+        ),
+    }
 
 
 def _sync_remote_playlist_once(state: dict[str, str]) -> str:

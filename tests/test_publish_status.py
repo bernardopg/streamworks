@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
@@ -87,3 +88,73 @@ def test_write_status_is_valid_json(tmp_path: Path) -> None:
     assert output.stat().st_mode & 0o777 == 0o644
     assert '"schema_version": 1' in output.read_text(encoding="utf-8")
     assert payload["active_job"] is None
+
+
+def test_stats_snapshot_keeps_only_compact_fields(tmp_path: Path) -> None:
+    root = tmp_path / "streamworks"
+    dashboard = root / "data" / "dashboard"
+    dashboard.mkdir(parents=True)
+    (dashboard / "latest.json").write_text(
+        json.dumps(
+            {
+                "today": "2026-07-14",
+                "metrics": {"sources_total": 238, "validated_entries": 20154},
+                "history": [
+                    {"date": f"2026-05-{day:02d}", "success_rate": 50.0}
+                    for day in range(1, 31)
+                ]
+                + [{"date": f"2026-06-{day:02d}", "success_rate": 51.0} for day in range(1, 31)]
+                + [{"date": "2026-07-14", "success_rate": 49.5}],
+                "validation": {
+                    "today": "2026-07-14",
+                    "total_checked": 40687,
+                    "valid": 20160,
+                    "invalid": 20527,
+                    "source_ranking": [{"source": f"s{i}"} for i in range(60)],
+                    "qos": {"huge": "x" * 1000},
+                    "predictions": {"huge": "x" * 1000},
+                    "live_guide": {"huge": "x" * 1000},
+                    "invalid_samples": ["x"] * 100,
+                },
+                "qos": {"huge": True},
+                "predictions": {"huge": True},
+                "live_guide": {"huge": True},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    snapshot = publish_status.build_stats_snapshot(root)
+
+    assert snapshot["ok"] is True
+    assert snapshot["stats"]["today"] == "2026-07-14"
+    assert snapshot["stats"]["metrics"]["validated_entries"] == 20154
+    assert len(snapshot["stats"]["history"]) == 60
+    assert snapshot["stats"]["history"][-1]["date"] == "2026-07-14"
+    validation = snapshot["latest_validation"]
+    assert validation["total_checked"] == 40687
+    assert len(validation["source_ranking"]) == 40
+    assert set(validation) == {
+        "today",
+        "total_checked",
+        "valid",
+        "invalid",
+        "source_ranking",
+    }
+    assert "qos" not in json.dumps(snapshot)
+
+
+def test_write_stats_snapshot_skips_when_latest_unchanged(tmp_path: Path) -> None:
+    root = tmp_path / "streamworks"
+    dashboard = root / "data" / "dashboard"
+    dashboard.mkdir(parents=True)
+    output = dashboard / "stats.json"
+    assert publish_status.write_stats_snapshot(root, output) is False
+
+    (dashboard / "latest.json").write_text(
+        json.dumps({"today": "2026-07-14", "metrics": {}, "history": []}),
+        encoding="utf-8",
+    )
+    assert publish_status.write_stats_snapshot(root, output) is True
+    assert output.stat().st_mode & 0o777 == 0o644
+    assert publish_status.write_stats_snapshot(root, output) is False

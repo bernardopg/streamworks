@@ -234,8 +234,7 @@ def build_status(
     }
 
 
-def write_status(root: Path, output: Path) -> dict[str, object]:
-    payload = build_status(root)
+def _atomic_write_json(output: Path, payload: dict[str, object]) -> None:
     output.parent.mkdir(parents=True, exist_ok=True)
     fd, temporary = tempfile.mkstemp(prefix=f".{output.name}.", dir=output.parent)
     try:
@@ -251,7 +250,63 @@ def write_status(root: Path, output: Path) -> dict[str, object]:
             os.unlink(temporary)
         except FileNotFoundError:
             pass
+
+
+def write_status(root: Path, output: Path) -> dict[str, object]:
+    payload = build_status(root)
+    _atomic_write_json(output, payload)
     return payload
+
+
+_VALIDATION_COMPACT_KEYS = ("today", "total_checked", "valid", "invalid")
+
+
+def build_stats_snapshot(root: Path) -> dict[str, object] | None:
+    """Extrai do latest.json somente os campos da aba Estatísticas do Hub.
+
+    O latest.json completo passa de 100 MB (qos/predictions/live_guide);
+    aqui sobram alguns KB servidos junto com o pipeline-status.json.
+    """
+    latest = root / "data" / "dashboard" / "latest.json"
+    try:
+        data = json.loads(latest.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    validation = data.get("validation")
+    if not isinstance(validation, dict):
+        validation = {}
+    latest_validation: dict[str, object] = {
+        key: validation[key] for key in _VALIDATION_COMPACT_KEYS if key in validation
+    }
+    latest_validation["source_ranking"] = list(
+        validation.get("source_ranking") or []
+    )[:40]
+    return {
+        "ok": True,
+        "schema_version": 1,
+        "generated_at": datetime.now().astimezone().isoformat(),
+        "stats": {
+            "today": data.get("today"),
+            "metrics": data.get("metrics") or {},
+            "history": list(data.get("history") or [])[-60:],
+        },
+        "latest_validation": latest_validation,
+    }
+
+
+def write_stats_snapshot(root: Path, output: Path) -> bool:
+    """Publica stats.json quando o latest.json mudou desde a última escrita."""
+    latest = root / "data" / "dashboard" / "latest.json"
+    try:
+        if output.stat().st_mtime >= latest.stat().st_mtime:
+            return False
+    except OSError:
+        pass
+    payload = build_stats_snapshot(root)
+    if payload is None:
+        return False
+    _atomic_write_json(output, payload)
+    return True
 
 
 def main() -> int:
@@ -261,6 +316,7 @@ def main() -> int:
     args = parser.parse_args()
     output = args.output or args.root / "data" / "dashboard" / "pipeline-status.json"
     payload = write_status(args.root, output)
+    write_stats_snapshot(args.root, output.parent / "stats.json")
     active_value = payload.get("active_job")
     active = active_value if isinstance(active_value, dict) else {}
     print(

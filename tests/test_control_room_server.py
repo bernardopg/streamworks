@@ -316,6 +316,81 @@ def test_remote_status_payload_proxies_valid_json(tmp_path: Path, monkeypatch) -
     }
 
 
+def test_remote_stats_url_lives_next_to_remote_status(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setattr(crs, "CONFIG_DIR", tmp_path)
+    (tmp_path / "gui_settings.json").write_text(
+        json.dumps(
+            {
+                "remote_playlist": {
+                    "url": "https://example.test/p/token/playlists/functional.m3u"
+                }
+            }
+        )
+    )
+
+    assert crs._remote_stats_url() == "https://example.test/p/token/dashboard/stats.json"
+
+
+def test_remote_stats_payload_proxies_compact_snapshot(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setattr(crs, "CONFIG_DIR", tmp_path)
+    (tmp_path / "gui_settings.json").write_text(
+        json.dumps(
+            {
+                "remote_playlist": {
+                    "url": "https://example.test/p/token/playlists/functional.m3u"
+                }
+            }
+        )
+    )
+    body = json.dumps(
+        {
+            "ok": True,
+            "stats": {"today": "2026-07-14", "metrics": {}, "history": []},
+            "latest_validation": {"total_checked": 40687, "source_ranking": []},
+        }
+    ).encode()
+    monkeypatch.setattr(
+        crs,
+        "urlopen",
+        lambda *_args, **_kwargs: _RemotePlaylistResponse(body),
+    )
+
+    payload = crs._remote_stats_payload()
+
+    assert payload is not None
+    assert payload["source"] == "remote"
+    assert payload["generated"] is True
+    assert payload["stats"]["today"] == "2026-07-14"
+    assert payload["latest_validation"]["total_checked"] == 40687
+
+
+def test_remote_stats_payload_is_none_without_config_or_on_error(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setattr(crs, "CONFIG_DIR", tmp_path)
+    assert crs._remote_stats_payload() is None
+
+    (tmp_path / "gui_settings.json").write_text(
+        json.dumps(
+            {
+                "remote_playlist": {
+                    "url": "https://example.test/p/token/playlists/functional.m3u"
+                }
+            }
+        )
+    )
+    monkeypatch.setattr(
+        crs,
+        "urlopen",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(URLError("offline")),
+    )
+    assert crs._remote_stats_payload() is None
+
+
 def test_remote_playlist_sync_replaces_catalog_atomically(
     tmp_path: Path, monkeypatch
 ) -> None:
