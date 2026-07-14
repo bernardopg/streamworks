@@ -278,9 +278,9 @@ def build_stats_snapshot(root: Path) -> dict[str, object] | None:
     latest_validation: dict[str, object] = {
         key: validation[key] for key in _VALIDATION_COMPACT_KEYS if key in validation
     }
-    latest_validation["source_ranking"] = list(
-        validation.get("source_ranking") or []
-    )[:40]
+    latest_validation["source_ranking"] = list(validation.get("source_ranking") or [])[
+        :40
+    ]
     return {
         "ok": True,
         "schema_version": 1,
