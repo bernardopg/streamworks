@@ -7,6 +7,22 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [1.1.4] - 2026-07-14
+
+### Alterado
+
+- O watchdog agora acompanha fontes configuradas e descobertas, mantém estado
+  auditável por fonte e faz sondas de quarentena em paralelo limitado.
+
+### Corrigido
+
+- Relatórios de fetch ausentes, inválidos ou desatualizados não apagam mais o
+  estado de fontes ativas: geram um alerta único de cobertura parcial.
+- Fonte ativa ausente do manifesto de fetch agora é reportada explicitamente.
+- Falhas internas do vigia não são mais ocultadas pelo watchdog.
+- A CI Android deixou de restaurar transforms do Gradle, evitando a corrupção
+  de cache que derrubou os dois pipelines anteriores.
+
 ## [1.1.3] - 2026-07-13
 
 ### Corrigido
@@ -69,7 +85,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Primeira release pública do StreamWorks Hub, pipeline Python e aplicativo
   Android/Android TV.
 
-[Não lançado]: https://gitlab.com/bernardopg/streamworks/-/compare/v1.1.3...main
+[Não lançado]: https://gitlab.com/bernardopg/streamworks/-/compare/v1.1.4...main
+[1.1.4]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.1.4
 [1.1.3]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.1.3
 [1.1.2]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.1.2
 [1.1.1]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.1.1
