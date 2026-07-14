@@ -87,9 +87,12 @@
     - yes | sdkmanager --licenses >/dev/null 2>&1 || true
     - sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0" >/dev/null
   cache:
-    key: android-$CI_COMMIT_REF_SLUG
+    # Não cachear transforms/build-cache do Gradle: um archive parcial deixou
+    # entradas ZLIB corrompidas no runner e derrubou android-debug. SDK e
+    # wrapper são seguros e concentram o ganho de tempo sem reutilizar outputs
+    # imutáveis de builds anteriores.
+    key: android-v2-$CI_COMMIT_REF_SLUG
     paths:
       - .android-sdk/
-      - .gradle/caches/
       - .gradle/wrapper/
     policy: pull-push

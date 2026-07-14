@@ -63,7 +63,15 @@ else
 fi
 
 # ── 4. Fontes (transições; silencioso quando nada mudou) ───────────────────
-SOURCE_ALERTS="$("${ROOT}/.venv/bin/python" "${ROOT}/tools/ci/check_sources.py" 2>/dev/null || true)"
+# Não esconda erros do próprio vigia: sem isso uma falha de script parecia um
+# watchdog saudável e nenhuma fonte era efetivamente observada.
+if SOURCE_ALERTS="$("${ROOT}/.venv/bin/python" "${ROOT}/tools/ci/check_sources.py" 2>&1)"; then
+  :
+else
+  SOURCE_ALERTS="$(printf '%s' "$SOURCE_ALERTS" | tail -n 1)"
+  add_alert "Vigia de fontes falhou: ${SOURCE_ALERTS:-sem detalhe}."
+  SOURCE_ALERTS=""
+fi
 if [ -n "$SOURCE_ALERTS" ]; then
   while IFS= read -r line; do
     [ -n "$line" ] && add_alert "$line"

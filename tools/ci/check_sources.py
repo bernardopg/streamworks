@@ -1,21 +1,26 @@
 #!/usr/bin/env python3
 """Vigia as fontes do sources.txt e imprime transições de estado (1 por linha).
 
-Fontes ativas: reaproveita fetch.json + ranking.csv do último relatório do
-pipeline (zero downloads extras). Fontes em quarentena (linhas comentadas):
-baixa a playlist, resolve DNS dos hosts de stream e testa uma amostra HTTP.
+Fontes ativas (configuradas e descobertas): reaproveita fetch.json + ranking.csv
+do relatório corrente do pipeline (zero downloads extras). Fontes em quarentena
+(linhas comentadas): baixa a playlist, resolve DNS dos hosts de stream e testa
+uma amostra HTTP.
 
-Sem saída = nada mudou desde a última execução. O watchdog transforma cada
-linha em alerta Telegram. Estado persistido em data/source_watch.json.
+Sem saída = nada mudou desde a última execução. Relatório ausente, inválido ou
+desatualizado vira um alerta único de cobertura parcial e nunca apaga o estado.
+O watchdog transforma cada linha em alerta Telegram. Estado persistido em
+data/source_watch.json.
 """
 
 from __future__ import annotations
 
 import csv
+import concurrent.futures as cf
 import json
 import os
 import socket
 import urllib.request
+from datetime import date, datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -24,6 +29,12 @@ USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) StreamWorks/1.0"
 PLAYLIST_MAX_BYTES = 5 * 1024 * 1024
 MAX_HOSTS = 10
 MAX_SAMPLES = 3
+MAX_QUARANTINE_WORKERS = 6
+
+
+def _today() -> str:
+    """Data local do droplet, isolada para tornar as regras testáveis."""
+    return date.today().isoformat()
 
 
 def parse_sources(text: str) -> tuple[dict[str, str], dict[str, str]]:
@@ -47,22 +58,43 @@ def _latest_report_dir(root: Path) -> Path | None:
     return max(reports, key=lambda path: path.name, default=None)
 
 
-def active_status(report_dir: Path, names: set[str]) -> dict[str, tuple[bool, str]]:
-    """Estado das fontes ativas a partir dos relatórios do pipeline."""
+def active_status(
+    report_dir: Path, names: set[str]
+) -> tuple[dict[str, tuple[bool, str]], list[str], bool]:
+    """Estado das fontes ativas a partir dos relatórios do pipeline.
+
+    O terceiro retorno indica se ``fetch.json`` pôde ser usado.  Essa distinção
+    é importante: relatório indisponível é estado *desconhecido*, nunca uma
+    lista vazia de fontes saudáveis ou quebradas.
+    """
     status: dict[str, tuple[bool, str]] = {}
     try:
         fetched = json.loads((report_dir / "fetch.json").read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
-        return status
+        return status, ["fetch.json ausente ou inválido"], False
+    if not isinstance(fetched, list):
+        return status, ["fetch.json tem formato inválido"], False
+
+    fetched_names: set[str] = set()
     for entry in fetched:
-        name = entry.get("name")
-        if name not in names:
+        if not isinstance(entry, dict):
             continue
+        name = entry.get("name")
+        if not isinstance(name, str) or name not in names:
+            continue
+        fetched_names.add(name)
         ok = entry.get("status") == "ok"
         detail = str(entry.get("detail", ""))[:80]
         # Fonte multiarquivo: um fetch com falha já marca a fonte.
         prev_ok, prev_detail = status.get(name, (True, ""))
         status[name] = (prev_ok and ok, detail if not ok else prev_detail)
+
+    # Um item configurado que não chegou ao manifest também precisa ser
+    # investigado; antes ele era silenciosamente removido do estado do vigia.
+    for name in names - fetched_names:
+        status[name] = (False, "ausente do fetch.json")
+
+    warnings: list[str] = []
     try:
         with (report_dir / "ranking.csv").open(encoding="utf-8") as handle:
             for row in csv.DictReader(handle):
@@ -74,9 +106,25 @@ def active_status(report_dir: Path, names: set[str]) -> dict[str, tuple[bool, st
                 valid = int(float(row.get("valid") or 0))
                 if ok and total >= 10 and valid == 0:
                     status[name] = (False, f"0/{total} streams válidos")
-    except (OSError, ValueError):
-        pass
-    return status
+    except (OSError, ValueError, csv.Error):
+        warnings.append("ranking.csv ausente ou inválido; checagem de 0 válidos pulada")
+    return status, warnings, True
+
+
+def active_and_quarantined_sources(root: Path) -> tuple[dict[str, str], dict[str, str]]:
+    """Carrega fontes configuradas e as descobertas que entram no fetch diário."""
+    active, quarantined = parse_sources(
+        (root / "config" / "sources.txt").read_text(encoding="utf-8")
+    )
+    discovery_dir = root / "data" / "discovery"
+    discovered = sorted(discovery_dir.glob("*/discovered_sources.txt"))
+    if discovered:
+        discovered_active, _ = parse_sources(discovered[-1].read_text(encoding="utf-8"))
+        # A configuração explícita é a fonte de verdade em caso de colisão.
+        active.update(
+            {name: url for name, url in discovered_active.items() if name not in active}
+        )
+    return active, quarantined
 
 
 def _resolves(host: str) -> bool:
@@ -95,13 +143,11 @@ def probe_quarantined(url: str) -> tuple[bool, str]:
             body = response.read(PLAYLIST_MAX_BYTES).decode("utf-8", "replace")
     except (OSError, ValueError):
         return False, "playlist inacessível"
-    stream_urls: list[str] = []
     hosts: dict[str, str] = {}
     for line in body.splitlines():
         line = line.strip()
         if not line.startswith(("http://", "https://")):
             continue
-        stream_urls.append(line)
         host = urlsplit(line).hostname or ""
         if host and host not in hosts:
             hosts[host] = line
@@ -126,26 +172,82 @@ def probe_quarantined(url: str) -> tuple[bool, str]:
     return False, f"{len(alive_hosts)} hosts resolvem mas amostra não responde"
 
 
+def probe_all_quarantined(quarantined: dict[str, str]) -> dict[str, tuple[bool, str]]:
+    """Sonda quarentenas em paralelo, com limite para não sobrecarregar a rede."""
+    if not quarantined:
+        return {}
+    results: dict[str, tuple[bool, str]] = {}
+    with cf.ThreadPoolExecutor(
+        max_workers=min(MAX_QUARANTINE_WORKERS, len(quarantined))
+    ) as pool:
+        futures = {
+            pool.submit(probe_quarantined, url): name
+            for name, url in quarantined.items()
+        }
+        for future in cf.as_completed(futures):
+            name = futures[future]
+            try:
+                results[name] = future.result()
+            except Exception as exc:  # uma fonte não pode abortar o vigia inteiro
+                results[name] = (False, f"erro na sonda: {exc}")
+    return results
+
+
+def _read_state(state_file: Path) -> tuple[dict[str, dict[str, object]], list[str]]:
+    """Lê o formato atual e migra em memória o estado booleano legado."""
+    try:
+        raw = json.loads(state_file.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}, []
+    if not isinstance(raw, dict):
+        return {}, []
+    if isinstance(raw.get("sources"), dict):
+        sources = {
+            name: value
+            for name, value in raw["sources"].items()
+            if isinstance(name, str) and isinstance(value, dict)
+        }
+        monitor = raw.get("monitor", {})
+        issues = monitor.get("issues", []) if isinstance(monitor, dict) else []
+        return sources, [issue for issue in issues if isinstance(issue, str)]
+    return {
+        name: {"ok": value} for name, value in raw.items() if isinstance(value, bool)
+    }, []
+
+
 def main() -> None:
-    sources_file = ROOT / "config" / "sources.txt"
     state_file = ROOT / "data" / "source_watch.json"
-    active, quarantined = parse_sources(sources_file.read_text(encoding="utf-8"))
+    active, quarantined = active_and_quarantined_sources(ROOT)
 
     results: dict[str, tuple[bool, str]] = {}
+    monitor_issues: list[str] = []
     report_dir = _latest_report_dir(ROOT)
-    if report_dir is not None:
-        results.update(active_status(report_dir, set(active)))
-    for name, url in quarantined.items():
-        results[name] = probe_quarantined(url)
+    expected_date = _today()
+    if report_dir is None:
+        monitor_issues.append("nenhum relatório do pipeline foi encontrado")
+    elif report_dir.name != expected_date:
+        monitor_issues.append(
+            f"relatório mais recente é de {report_dir.name}; esperado {expected_date}"
+        )
+    else:
+        active_results, warnings, usable = active_status(report_dir, set(active))
+        monitor_issues.extend(warnings)
+        if usable:
+            results.update(active_results)
+    results.update(probe_all_quarantined(quarantined))
 
-    try:
-        state = json.loads(state_file.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        state = {}
+    state, previous_issues = _read_state(state_file)
+    if monitor_issues != previous_issues:
+        if monitor_issues:
+            print(
+                f"Vigia de fontes com cobertura parcial: {'; '.join(monitor_issues)}."
+            )
+        elif previous_issues:
+            print("Vigia de fontes voltou a ter relatórios íntegros.")
 
     for name, (ok, detail) in sorted(results.items()):
-        previous = state.get(name)
-        if previous is not None and previous != ok:
+        previous = state.get(name, {}).get("ok")
+        if isinstance(previous, bool) and previous != ok:
             if ok and name in quarantined:
                 print(
                     f"Fonte em quarentena '{name}' REVIVEU ({detail}). "
@@ -155,13 +257,27 @@ def main() -> None:
                 print(f"Fonte '{name}' voltou ao normal ({detail}).")
             else:
                 print(f"Fonte '{name}' QUEBROU ({detail}).")
-        state[name] = ok
+        state[name] = {
+            "ok": ok,
+            "detail": detail,
+            "kind": "quarantined" if name in quarantined else "active",
+            "checked_at": datetime.now(timezone.utc).isoformat(),
+        }
 
-    # Remove fontes que saíram do sources.txt.
-    state = {name: value for name, value in state.items() if name in results}
+    # Resultados desconhecidos (por exemplo, fetch.json indisponível) preservam
+    # o último estado; fontes removidas de toda a configuração são descartadas.
+    monitored_names = set(active) | set(quarantined)
+    state = {name: value for name, value in state.items() if name in monitored_names}
     state_file.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "version": 2,
+        "checked_at": datetime.now(timezone.utc).isoformat(),
+        "report_date": report_dir.name if report_dir else None,
+        "monitor": {"issues": monitor_issues},
+        "sources": state,
+    }
     state_file.write_text(
-        json.dumps(state, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+        json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
         encoding="utf-8",
     )
 
