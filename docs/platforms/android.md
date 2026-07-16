@@ -1,8 +1,24 @@
 # Android e Android TV
 
-O cliente Android é nativo e standalone. Ele baixa as fontes diretamente,
-normaliza e agrupa canais, mantém cache atômico e reproduz pelo Media3 sem
-depender do Hub desktop.
+O cliente Android é nativo e local-first. Quando configurado, ele prefere o
+snapshot completo publicado pelo Control Room; se o Hub não estiver disponível,
+baixa as fontes diretamente, normaliza e agrupa canais no dispositivo. Em ambos
+os casos mantém cache atômico e reproduz pelo Media3.
+
+## Snapshot publicado opcional
+
+Para uma build que consome o catálogo do Hub na LAN, informe a URL-base do
+Control Room. O app consulta `GET /api/catalog-snapshot`, exige o contrato
+`streamworks_catalog_snapshot_v1` com `run_id` e só substitui seu cache depois
+de receber uma geração completa. Falha de rede, manifesto ou contrato volta
+automaticamente ao fluxo standalone; URLs não são registradas no diagnóstico.
+
+```bash
+cd apps/android
+./gradlew assembleDebug -PstreamworksCatalogUrl=http://192.168.1.10:8472
+```
+
+Sem a propriedade, ou com o Hub indisponível, não há mudança de comportamento.
 
 ## Stack
 

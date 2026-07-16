@@ -92,7 +92,20 @@ data class CatalogSnapshot(
     val categories: List<Category>,
     val groupsByCategory: Map<String, List<ChannelGroup>>,
     val brandsByCategory: Map<String, List<Brand>>,
+    /** Identifica a geração publicada; vazio preserva caches antigos locais. */
+    val runId: String = "",
+    /** `published` vem do Hub; `embedded` é o fallback standalone. */
+    val origin: String = "embedded",
 )
 
 @Serializable
 data class Brand(val brand: String, val count: Int)
+
+/** Contrato de `/api/catalog-snapshot`, independente dos endpoints paginados. */
+@Serializable
+data class PublishedCatalogEnvelope(
+    val ok: Boolean = false,
+    val contract: String = "",
+    val run_id: String = "",
+    val snapshot: CatalogSnapshot? = null,
+)

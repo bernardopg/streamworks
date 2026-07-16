@@ -8,6 +8,9 @@ val releaseKeystore = rootProject.file("streamworks-release.jks")
 val releaseStorePassword = providers.gradleProperty("STREAMWORKS_STORE_PASSWORD").orNull
 val releaseKeyAlias = providers.gradleProperty("STREAMWORKS_KEY_ALIAS").orNull
 val releaseKeyPassword = providers.gradleProperty("STREAMWORKS_KEY_PASSWORD").orNull
+val publishedCatalogUrl = providers.gradleProperty("streamworksCatalogUrl").orNull.orEmpty()
+    .replace("\\", "\\\\")
+    .replace("\"", "\\\"")
 
 android {
     namespace = "com.streamworks.android"
@@ -30,6 +33,9 @@ android {
         targetSdk = 36
         versionCode = 7
         versionName = "1.1.4"
+        // URL opcional do Control Room na LAN. Sem ela, o app continua
+        // standalone e sincroniza as fontes embarcadas.
+        buildConfigField("String", "STREAMWORKS_CATALOG_URL", "\"$publishedCatalogUrl\"")
 
     }
 

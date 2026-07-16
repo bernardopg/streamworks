@@ -5,7 +5,9 @@ import com.streamworks.android.catalog.Channel
 import com.streamworks.android.catalog.ChannelGrouping
 import com.streamworks.android.catalog.M3uParser
 import com.streamworks.android.catalog.Profile
+import com.streamworks.android.catalog.PublishedCatalogEnvelope
 import com.streamworks.android.catalog.SourceSpec
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -163,5 +165,29 @@ class CatalogLogicTest {
         val out = M3uParser.normalize(entries, emptyList())
 
         assertEquals(listOf("https://host/channel.m3u8"), out.map { it.url })
+    }
+
+    @Test
+    fun publishedSnapshotContractKeepsRunIdAndRemainsBackwardCompatible() {
+        val envelope = Json.decodeFromString<PublishedCatalogEnvelope>(
+            """{
+              "ok": true,
+              "contract": "streamworks_catalog_snapshot_v1",
+              "run_id": "run-123",
+              "snapshot": {
+                "builtAt": 1,
+                "sourceCount": 1,
+                "channelCount": 1,
+                "categories": [],
+                "groupsByCategory": {},
+                "brandsByCategory": {}
+              }
+            }""".trimIndent(),
+        )
+
+        assertTrue(envelope.ok)
+        assertEquals("run-123", envelope.run_id)
+        assertEquals("embedded", envelope.snapshot!!.origin)
+        assertEquals("", envelope.snapshot!!.runId)
     }
 }

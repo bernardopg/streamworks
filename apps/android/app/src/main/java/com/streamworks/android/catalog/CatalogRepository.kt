@@ -4,6 +4,7 @@ import android.app.ActivityManager
 import android.content.Context
 import android.util.Base64
 import android.util.AtomicFile
+import com.streamworks.android.BuildConfig
 import com.streamworks.android.data.DiagnosticsLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,15 +20,18 @@ import kotlinx.coroutines.async
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
 import java.net.URI
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Repositório standalone do catálogo: baixa as fontes M3U embarcadas, parseia,
- * normaliza, agrupa e categoriza no próprio dispositivo. Espelha o pipeline
- * fetch → merge → normalize → (categorização do ChannelStore) do backend.
+ * Repositório local-first do catálogo. Quando configurado, consome primeiro o
+ * snapshot completo e atômico publicado pelo Control Room. Se o Hub estiver
+ * indisponível ou a resposta não cumprir o contrato, permanece standalone:
+ * baixa as fontes M3U embarcadas, parseia, normaliza, agrupa e categoriza.
  *
  * Resultado é cacheado em filesDir/catalog.json para abertura offline.
  */
@@ -37,6 +41,7 @@ class CatalogRepository(private val context: Context) {
     private val cachePath = File(context.filesDir, "catalog.json")
     private val cacheFile = AtomicFile(cachePath)
     private val syncMutex = Mutex()
+    private val publishedCatalogUrl = BuildConfig.STREAMWORKS_CATALOG_URL.trim()
 
     private val userAgent =
         "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
@@ -100,6 +105,26 @@ class CatalogRepository(private val context: Context) {
         withContext(Dispatchers.IO) {
             val effectiveConcurrency = (concurrency ?: defaultConcurrency()).coerceIn(1, 6)
             runCatching {
+            fetchPublishedSnapshot()?.let { snap ->
+                writeCached(snap)
+                _snapshot.value = snap
+                _progress.value = SyncProgress(
+                    phase = SyncPhase.DONE,
+                    total = 1,
+                    done = 1,
+                    ok = 1,
+                )
+                DiagnosticsLogger.log(
+                    "catalog",
+                    "published_snapshot_loaded",
+                    mapOf(
+                        "run_id" to snap.runId,
+                        "channels" to snap.channelCount.toString(),
+                        "endpoint_host" to safeHost(publishedCatalogUrl),
+                    ),
+                )
+                return@runCatching snap
+            }
             val sources = SourcesLoader.loadSources(context)
             val profiles = SourcesLoader.loadProfiles(context)
             val customFilters = SourcesLoader.loadFilters(context)
@@ -205,6 +230,7 @@ class CatalogRepository(private val context: Context) {
                 categories = result.categories,
                 groupsByCategory = result.groupsByCategory,
                 brandsByCategory = result.brandsByCategory,
+                origin = "embedded",
             )
 
             writeCached(snap)
@@ -294,6 +320,71 @@ class CatalogRepository(private val context: Context) {
         }
     }
 
+    /** Busca somente um snapshot completo e limitado; qualquer falha preserva o fallback. */
+    private fun fetchPublishedSnapshot(): CatalogSnapshot? {
+        if (publishedCatalogUrl.isBlank()) return null
+        val endpoint = runCatching {
+            val base = URI(publishedCatalogUrl)
+            require(base.scheme in setOf("http", "https")) { "esquema não suportado" }
+            require(!base.host.isNullOrBlank()) { "host ausente" }
+            publishedCatalogUrl.trimEnd('/') + "/api/catalog-snapshot"
+        }.getOrElse {
+            DiagnosticsLogger.logError("catalog", "published_snapshot_url_invalid", it)
+            return null
+        }
+        _progress.value = SyncProgress(phase = SyncPhase.FETCHING, total = 1)
+        return runCatching {
+            val request = Request.Builder()
+                .url(endpoint)
+                .header("User-Agent", userAgent)
+                .header("Accept", "application/json")
+                .build()
+            httpClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    throw IOException("snapshot publicado respondeu HTTP ${response.code}")
+                }
+                val declared = response.body?.contentLength() ?: -1L
+                require(declared <= PUBLISHED_SNAPSHOT_MAX_BYTES) { "snapshot publicado excede 64 MiB" }
+                val body = response.body?.byteStream()?.use { input ->
+                    input.readAtMost(PUBLISHED_SNAPSHOT_MAX_BYTES)
+                } ?: throw IOException("snapshot publicado sem corpo")
+                val envelope = json.decodeFromString<PublishedCatalogEnvelope>(body.toString(Charsets.UTF_8))
+                require(envelope.ok) { "snapshot publicado recusado pelo servidor" }
+                require(envelope.contract == PUBLISHED_SNAPSHOT_CONTRACT) { "contrato de snapshot incompatível" }
+                require(envelope.run_id.isNotBlank()) { "run_id ausente no snapshot publicado" }
+                val snapshot = requireNotNull(envelope.snapshot) { "snapshot publicado ausente" }
+                require(snapshot.channelCount > 0 && snapshot.categories.isNotEmpty()) {
+                    "snapshot publicado vazio"
+                }
+                require(snapshot.groupsByCategory.isNotEmpty()) { "grupos ausentes no snapshot publicado" }
+                snapshot.copy(runId = envelope.run_id, origin = "published")
+            }
+        }.getOrElse {
+            DiagnosticsLogger.logError(
+                "catalog",
+                "published_snapshot_unavailable",
+                it,
+                mapOf("endpoint_host" to safeHost(publishedCatalogUrl)),
+            )
+            null
+        }
+    }
+
+    /** Lê no máximo [limit] bytes e recusa respostas truncadas. */
+    private fun java.io.InputStream.readAtMost(limit: Int): ByteArray {
+        val output = ByteArrayOutputStream()
+        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+        var total = 0
+        while (true) {
+            val read = read(buffer)
+            if (read < 0) break
+            total += read
+            require(total <= limit) { "snapshot publicado excede 64 MiB" }
+            output.write(buffer, 0, read)
+        }
+        return output.toByteArray()
+    }
+
     private fun writeCached(snapshot: CatalogSnapshot) {
         val stream = cacheFile.startWrite()
         try {
@@ -324,6 +415,11 @@ class CatalogRepository(private val context: Context) {
 
     private fun safeHost(url: String): String =
         runCatching { URI(url).host.orEmpty() }.getOrElse { "" }
+
+    private companion object {
+        const val PUBLISHED_SNAPSHOT_CONTRACT = "streamworks_catalog_snapshot_v1"
+        const val PUBLISHED_SNAPSHOT_MAX_BYTES = 64 * 1024 * 1024
+    }
 }
 
 enum class SyncPhase { IDLE, FETCHING, BUILDING, DONE, ERROR }
