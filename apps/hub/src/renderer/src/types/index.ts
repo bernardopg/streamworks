@@ -1,3 +1,16 @@
+export interface CatalogMetadata {
+  channel_key?: string;
+  strategy?: string;
+  confidence?: number;
+  country?: string;
+  language?: string;
+  kind?: string;
+  genre?: string;
+  quality?: string;
+  validation_status?: 'ok' | 'failed' | string;
+  logo_status?: string;
+}
+
 export interface Channel {
   id: string;
   title: string;
@@ -8,6 +21,8 @@ export interface Channel {
   source: string;
   quality: "SD" | "HD" | "FHD" | "4K";
   tvg_id: string;
+  /** Enriquecimento opcional do catálogo do mesmo snapshot, sem URL adicional. */
+  catalog?: CatalogMetadata;
 }
 
 export interface Category {
@@ -32,12 +47,14 @@ export interface ChannelGroup {
   quality: Channel["quality"];
   qualities: Channel["quality"][];
   variant_count: number;
+  catalog?: CatalogMetadata;
   primary: ChannelVariant;
   variants: ChannelVariant[];
 }
 
 export interface ChannelGroupsResponse {
   ok: boolean;
+  run_id?: string | null;
   total: number;
   offset: number;
   limit: number;
@@ -46,6 +63,7 @@ export interface ChannelGroupsResponse {
 
 export interface ChannelsResponse {
   ok: boolean;
+  run_id?: string | null;
   total: number;
   offset: number;
   limit: number;
@@ -54,6 +72,7 @@ export interface ChannelsResponse {
 
 export interface CategoriesResponse {
   ok: boolean;
+  run_id?: string | null;
   categories: Category[];
 }
 

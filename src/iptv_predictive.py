@@ -258,6 +258,7 @@ def write_at_risk_playlist(
     results: Iterable[tuple[Any, bool, str]],
     output_path: Path,
     min_risk: float = AT_RISK_THRESHOLD,
+    run_id: str = "",
 ) -> Path:
     """Escreve playlist M3U só com streams válidos acima do limiar de risco."""
     risk_by_url: dict[str, tuple[str, Any]] = {}
@@ -282,6 +283,8 @@ def write_at_risk_playlist(
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     lines = ["#EXTM3U"]
+    if run_id:
+        lines.append(f"# RUN_ID: {run_id}")
     for url in ordered_urls:
         entry = valid_entries.get(url)
         if entry is None:

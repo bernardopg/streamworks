@@ -112,6 +112,7 @@ O índice completo está em [docs/README.md](docs/README.md).
 - [Playback e fallbacks](docs/architecture/playback.md)
 - [Comandos](docs/reference/commands.md)
 - [Configuração](docs/reference/configuration.md)
+- [Operação do catálogo, snapshots e recuperação](docs/operations/catalog.md)
 - [Kodi](docs/integrations/kodi.md)
 - [CI/CD e releases](docs/ci-cd-release.md)
 - [Como contribuir](CONTRIBUTING.md)

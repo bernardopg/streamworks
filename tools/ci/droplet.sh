@@ -206,11 +206,8 @@ cmd_deploy() {
   rsync "${rsync_opts[@]}" "$root/streamworks" "$root/pyproject.toml" streamworks-do:"${DROPLET_ROOT}/"
   ssh streamworks-do "
     chmod +x ${DROPLET_ROOT}/tools/ci/*.sh ${DROPLET_ROOT}/tools/ci/*.py
-    tmp=\$(mktemp)
-    crontab -l 2>/dev/null | grep -Fv 'tools/ci/publish_status.py' > \"\$tmp\" || true
-    echo '* * * * * /opt/streamworks/.venv/bin/python /opt/streamworks/tools/ci/publish_status.py >> /opt/streamworks/logs/status-publisher.log 2>&1' >> \"\$tmp\"
-    crontab \"\$tmp\"
-    rm -f \"\$tmp\"
+    ${DROPLET_ROOT}/.venv/bin/python -m pip install --quiet -e ${DROPLET_ROOT}
+    ${DROPLET_ROOT}/tools/ci/install_cron_remote.sh
     ${DROPLET_ROOT}/.venv/bin/python ${DROPLET_ROOT}/tools/ci/publish_status.py
   "
   echo -e "${C}Smoke test...${R}"

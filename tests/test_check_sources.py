@@ -65,6 +65,12 @@ def test_active_status_flags_fetch_failure_and_zero_valid(tmp_path: Path) -> Non
     assert status["vazia"] == (False, "0/100 streams válidos")
 
 
+def test_detail_suffix_omits_empty_parentheses() -> None:
+    assert check_sources._detail_suffix("") == ""
+    assert check_sources._detail_suffix("  ") == ""
+    assert check_sources._detail_suffix("http4xx") == " (http4xx)"
+
+
 def test_main_prints_only_transitions(tmp_path: Path, monkeypatch, capsys) -> None:
     root = tmp_path / "streamworks"
     (root / "config").mkdir(parents=True)

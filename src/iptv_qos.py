@@ -35,11 +35,12 @@ Saídas principais (`build_qos_report`):
 from __future__ import annotations
 
 import json
-import re
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, Iterable
 from urllib.parse import urlparse
+
+from iptv_catalog import ambiguous_tvg_ids, resolve_channel_identity
 
 # Janela histórica (dias) usada p/ estimar disponibilidade a partir das
 # playlists funcionais arquivadas.
@@ -100,16 +101,22 @@ def _percentile(sorted_values: list[float], pct: float) -> float:
     return sorted_values[lo] + (sorted_values[hi] - sorted_values[lo]) * frac
 
 
-def _normalize_channel_key(title: str, attrs: dict[str, str]) -> str:
-    """Chave de agrupamento por canal: tvg-id se houver, senão título normalizado."""
-    tvg_id = (attrs.get("tvg-id") or "").strip().lower()
-    if tvg_id:
-        return f"id:{tvg_id}"
-    # normaliza título: minúsculas, remove sufixos de qualidade e não-alfanum
-    norm = title.lower()
-    norm = re.sub(r"\b(fhd|uhd|hd|sd|4k|h265|h\.265|hevc|backup|\d+p)\b", "", norm)
-    norm = re.sub(r"[^a-z0-9]+", "", norm)
-    return f"name:{norm}" if norm else f"raw:{title.strip().lower()}"
+def _normalize_channel_key(
+    title: str,
+    attrs: dict[str, str],
+    *,
+    source_group: str = "",
+    source: str = "",
+    ambiguous_ids: set[str] | None = None,
+) -> str:
+    """Compatibilidade: devolve apenas a chave do resolvedor compartilhado P1."""
+    return resolve_channel_identity(
+        title,
+        attrs,
+        source_group_raw=source_group,
+        source=source,
+        ambiguous_ids=ambiguous_ids,
+    ).key
 
 
 def _load_historical_urls(archive_dir: Path, today: str, days: int) -> list[set[str]]:
@@ -170,10 +177,11 @@ def build_qos_report(
         archive_dir = archive_dir or pipe_archive
 
     # 1) Materializa streams válidos e confiabilidade por host (rodada atual).
+    materialized = list(results)
     valid_entries: list[Any] = []
     host_total: dict[str, int] = {}
     host_ok: dict[str, int] = {}
-    for entry, ok, _detail in results:
+    for entry, ok, _detail in materialized:
         host = urlparse(entry.url).hostname or ""
         host_total[host] = host_total.get(host, 0) + 1
         if ok:
@@ -187,6 +195,7 @@ def build_qos_report(
     # 2) Disponibilidade histórica por URL.
     history = _load_historical_urls(archive_dir, today, history_days)
     history_count = len(history)
+    ambiguous_ids = ambiguous_tvg_ids(valid_entries)
 
     def availability(url: str) -> float:
         if history_count == 0:
@@ -216,6 +225,13 @@ def build_qos_report(
             score = avail * W_AVAILABILITY + lat_score * W_LATENCY + host_rel * W_HOST
         score = round(score, 2)
 
+        identity = resolve_channel_identity(
+            entry.title,
+            entry.attrs,
+            source_group_raw=getattr(entry, "source_group", ""),
+            source=getattr(entry, "source", ""),
+            ambiguous_ids=ambiguous_ids,
+        )
         streams.append(
             {
                 "url": entry.url,
@@ -227,7 +243,10 @@ def build_qos_report(
                 "host_reliability": host_rel,
                 "qos_score": score,
                 "tier": _tier_for(score),
-                "channel": _normalize_channel_key(entry.title, entry.attrs),
+                "channel": identity.key,
+                "channel_strategy": identity.strategy,
+                "channel_confidence": identity.confidence,
+                "channel_reason": identity.reason,
             }
         )
 
@@ -272,6 +291,8 @@ def build_qos_report(
         },
         "streams": streams,
         "recommendations": recommendations,
+        "ambiguous_tvg_ids": sorted(ambiguous_ids),
+        "ambiguous_tvg_ids_count": len(ambiguous_ids),
     }
 
 
@@ -345,6 +366,7 @@ def write_qos_playlist(
     report: dict[str, Any],
     results: Iterable[tuple[Any, bool, str]],
     output_path: Path,
+    run_id: str = "",
 ) -> Path:
     """Escreve playlist M3U deduplicada com o melhor stream por canal.
 
@@ -371,6 +393,8 @@ def write_qos_playlist(
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     lines = ["#EXTM3U"]
+    if run_id:
+        lines.append(f"# RUN_ID: {run_id}")
     for url in best_urls:
         entry = valid_entries.get(url)
         if entry is None:

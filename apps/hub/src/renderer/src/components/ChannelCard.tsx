@@ -98,6 +98,11 @@ export default function ChannelCard({ group, onPlay, layout = 'row' }: Props) {
 
         <div className="absolute left-2 top-2 flex items-center gap-1.5">
           <QualityBadge quality={group.quality} />
+          {active.catalog?.validation_status === 'ok' && (
+            <span className="quality-badge border-sky-400/50 bg-sky-500/20 text-sky-200" title="Validado no snapshot publicado">
+              ✓
+            </span>
+          )}
           {isNowPlaying && (
             <span className="quality-badge border-emerald-500/50 bg-emerald-500/20 text-emerald-300">
               ON

@@ -18,14 +18,32 @@
 set -euo pipefail
 
 # ── Configuração ────────────────────────────────────────────────────────────
-ROOT="/opt/streamworks"
-VENV="${ROOT}/.venv"
+ROOT="${STREAMWORKS_ROOT:-/opt/streamworks}"
 ENV_FILE="${ROOT}/.env"
+
+# Carrega a configuração antes de calcular fuso, data e preset. Assim o
+# arquivo privado pode ajustar a operação sem alterar o script versionado.
+if [ -f "$ENV_FILE" ]; then
+  set -a
+  # shellcheck disable=SC1090
+  . "$ENV_FILE"
+  set +a
+fi
+
+# O cron do droplet usa Europe/Berlin. Fixar a zona aqui evita que a data
+# exibida no Telegram dependa de uma eventual alteração da zona do sistema.
+PIPELINE_TZ="${STREAMWORKS_PIPELINE_TZ:-Europe/Berlin}"
+now() {
+  TZ="$PIPELINE_TZ" date "$@"
+}
+
+VENV="${ROOT}/.venv"
 LOG_DIR="${ROOT}/logs"
-DATE="$(date +%Y-%m-%d)"
+DATE="$(now +%Y-%m-%d)"
 LOG_FILE="${LOG_DIR}/pipeline-${DATE}.log"
 START_EPOCH="$(date +%s)"
-PIPELINE_LOCK="/run/lock/streamworks-pipeline.lock"
+STARTED_AT="$(now '+%Y-%m-%d %H:%M %Z')"
+PIPELINE_LOCK="${STREAMWORKS_PIPELINE_LOCK:-/run/lock/streamworks-pipeline.lock}"
 
 PRESET="${STREAMWORKS_PIPELINE_PRESET:-overnight}"
 NOTIFY="yes"
@@ -49,14 +67,6 @@ if ! flock -n 9; then
   echo "$(date '+%F %T %Z') pipeline ignorado: outra execução está ativa ($PIPELINE_LOCK)" \
     | tee -a "$LOG_FILE"
   exit 75
-fi
-
-# Carrega .env
-if [ -f "$ENV_FILE" ]; then
-  set -a
-  # shellcheck disable=SC1090
-  . "$ENV_FILE"
-  set +a
 fi
 
 # Shell + Python do venv
@@ -83,12 +93,13 @@ elapsed() {
   echo "=============================================="
   echo "StreamWorks Pipeline — ${DATE}"
   echo "preset: ${PRESET}"
-  echo "início: $(date '+%Y-%m-%d %H:%M:%S %Z')"
+  echo "início: $(now '+%Y-%m-%d %H:%M:%S %Z')"
   echo "host:   $(hostname) ($(curl -s --max-time 5 ifconfig.me 2>/dev/null || echo '?'))"
   echo "=============================================="
 } | tee -a "$LOG_FILE"
 
-notificar --info "Pipeline iniciado 🚀" "Data: *${DATE}*
+notificar --info "Pipeline iniciado 🚀" "Data de referência: *${DATE}* (${PIPELINE_TZ})
+Início: \`${STARTED_AT}\`
 Preset: \`${PRESET}\`
 Você será avisado ao concluir."
 
@@ -101,7 +112,7 @@ run_stage() {
   local stage_start
   stage_start="$(date +%s)"
   echo "" | tee -a "$LOG_FILE"
-  echo "── [${stage_name}] $(date '+%H:%M:%S') ──" | tee -a "$LOG_FILE"
+  echo "── [${stage_name}] $(now '+%H:%M:%S') ──" | tee -a "$LOG_FILE"
   if "$@" >>"$LOG_FILE" 2>&1; then
     local stage_end
     stage_end="$(date +%s)"
@@ -121,28 +132,23 @@ Etapa '${stage_name}' também falhou (exit ${rc})."
   fi
 }
 
-# Fluxo principal: update (fetch→merge→normalize→profiles→dashboard) + validate.
-# O discovery (crawl de seeds) é separado e roda semanalmente — não pesa na
-# validação diária.
-# Sábado = dia de discover (descobrir novas fontes). Demais dias = só update.
-TODAY_DOW="$(date +%u)"  # 1=Seg ... 7=Dom
-if [ "$TODAY_DOW" = "6" ]; then
-  run_stage "discover" "$PYTHON" "$ROOT/streamworks" cli discover || true
+# Um único ``daily`` mantém fetch, merge, normalize, validate, perfis e
+# dashboard no mesmo run_id e publica snapshot/current.json atomicamente. Os
+# estágios separados não conseguiam produzir essa geração consistente.
+# Sábado inclui descoberta; a execução intradiária só reaproveita fontes já
+# conhecidas e evita crawler duplicado.
+TODAY_DOW="$(now +%u)"  # 1=Seg ... 7=Dom
+DAILY_ARGS=(cli daily --preset "$PRESET")
+if [ "$TODAY_DOW" != "6" ]; then
+  DAILY_ARGS+=(--no-discover)
 fi
-
-run_stage "update"   "$PYTHON" "$ROOT/streamworks" cli update || true
-run_stage "validate" "$PYTHON" "$ROOT/streamworks" cli validate --preset "$PRESET" || true
-run_stage "profiles" "$PYTHON" "$ROOT/streamworks" cli profiles || true
-run_stage "dashboard" "$PYTHON" "$ROOT/streamworks" cli dashboard || true
+run_stage "daily" "$PYTHON" "$ROOT/streamworks" "${DAILY_ARGS[@]}" || true
 
 # ── Coleta de métricas ─────────────────────────────────────────────────────
 FUNCTIONAL_COUNT=""
-TOTAL_COUNT=""
+TESTED_COUNT=""
+SUCCESS_RATE=""
 REPORT_TODAY="${ROOT}/data/reports/${DATE}"
-
-if [ -f "${REPORT_TODAY}/ranking.csv" ]; then
-  TOTAL_COUNT="$(tail -n +2 "${REPORT_TODAY}/ranking.csv" | wc -l)"
-fi
 
 FUNCTIONAL_PLAYLIST="${ROOT}/playlists/current/functional.m3u"
 if [ -f "$FUNCTIONAL_PLAYLIST" ]; then
@@ -150,20 +156,50 @@ if [ -f "$FUNCTIONAL_PLAYLIST" ]; then
   FUNCTIONAL_COUNT="$(grep -c '^#EXTINF' "$FUNCTIONAL_PLAYLIST" 2>/dev/null || echo 0)"
 fi
 
+# ranking.csv possui uma linha por *fonte*, não por stream. A taxa deve usar
+# validation.json, que guarda os totais da mesma rodada de validação.
+VALIDATION_REPORT="${REPORT_TODAY}/validation.json"
+if [ -f "$VALIDATION_REPORT" ]; then
+  mapfile -t VALIDATION_METRICS < <(
+    "$PYTHON" - "$VALIDATION_REPORT" <<'PY'
+import json
+import sys
+
+try:
+    report = json.load(open(sys.argv[1], encoding="utf-8"))
+    total = int(report["total_checked"])
+    valid = int(report["valid"])
+    if total <= 0 or valid < 0 or valid > total:
+        raise ValueError("totais de validação inválidos")
+except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError) as exc:
+    print(f"métricas de validação indisponíveis: {exc}", file=sys.stderr)
+    sys.exit(1)
+
+print(total)
+print(valid)
+print(f"{valid / total * 100:.1f}%")
+PY
+  ) || true
+
+  if [ "${#VALIDATION_METRICS[@]}" -eq 3 ]; then
+    TESTED_COUNT="${VALIDATION_METRICS[0]}"
+    FUNCTIONAL_COUNT="${VALIDATION_METRICS[1]}"
+    SUCCESS_RATE="${VALIDATION_METRICS[2]}"
+  fi
+fi
+
 DURATION="$(elapsed)"
 LOG_SIZE="$(du -h "$LOG_FILE" | cut -f1)"
 
 # ── Notificação final ───────────────────────────────────────────────────────
 if [ "$PIPELINE_STATUS" = "ok" ]; then
-  SUCCESS_RATE=""
-  if [ -n "$FUNCTIONAL_COUNT" ] && [ -n "$TOTAL_COUNT" ] && [ "$TOTAL_COUNT" -gt 0 ] 2>/dev/null; then
-    SUCCESS_RATE="$(python3 -c "print(f'{${FUNCTIONAL_COUNT}/${TOTAL_COUNT}*100:.1f}%')")"
-  fi
-
-  BODY="⏱️ Duração: *${DURATION}*
-📋 Validadas: ${FUNCTIONAL_COUNT:-?} streams funcionais"
+  BODY="⏱️ Duração: *${DURATION}*"
+  [ -n "$TESTED_COUNT" ] && BODY="${BODY}
+📋 Testadas: *${TESTED_COUNT}* streams"
+  BODY="${BODY}
+✅ Funcionais: *${FUNCTIONAL_COUNT:-?}* streams"
   [ -n "$SUCCESS_RATE" ] && BODY="${BODY}
-📊 Taxa: ${SUCCESS_RATE}"
+📊 Taxa de sucesso: *${SUCCESS_RATE}*"
   BODY="${BODY}
 📁 Log: ${LOG_SIZE}"
 
@@ -185,6 +221,6 @@ fi
 
 echo "" | tee -a "$LOG_FILE"
 echo "==============================================" | tee -a "$LOG_FILE"
-echo "fim: $(date '+%Y-%m-%d %H:%M:%S %Z') | status: ${PIPELINE_STATUS} | duração: ${DURATION}" | tee -a "$LOG_FILE"
+echo "fim: $(now '+%Y-%m-%d %H:%M:%S %Z') | status: ${PIPELINE_STATUS} | duração: ${DURATION}" | tee -a "$LOG_FILE"
 
 [ "$PIPELINE_STATUS" = "ok" ]

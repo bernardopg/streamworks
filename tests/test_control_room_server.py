@@ -592,8 +592,9 @@ def test_backend_state_advertises_the_operations_api_contract(monkeypatch) -> No
         server.server_close()
         thread.join(timeout=2)
 
-    assert payload["api_version"] == crs.CONTROL_API_VERSION == 2
+    assert payload["api_version"] == crs.CONTROL_API_VERSION == 3
     assert "scoped_job_control" in payload["capabilities"]
+    assert "published_catalog_snapshot" in payload["capabilities"]
 
 
 def test_cors_preflight_emits_credentials_header_once() -> None:
@@ -883,6 +884,86 @@ def test_channel_store_logo_allowed_accepts_logo_candidates(monkeypatch) -> None
 
     assert store.logo_allowed(candidate) is True
     assert store.logo_allowed("https://cdn.example/other.png") is False
+
+
+def test_channel_store_prefers_complete_snapshot(monkeypatch, tmp_path) -> None:
+    import hashlib
+
+    snapshot = tmp_path / "snapshots" / "run-1"
+    snapshot.mkdir(parents=True)
+    playlist = snapshot / "functional.m3u"
+    playlist.write_text("#EXTM3U\n#EXTINF:-1,Canal\nhttps://stream.example/live.m3u8\n", encoding="utf-8")
+    digest = hashlib.sha256(playlist.read_bytes()).hexdigest()
+    (snapshot / "manifest.json").write_text(
+        json.dumps({"run_id": "run-1", "artifacts": ["functional.m3u"], "sha256": {"functional.m3u": digest}}), encoding="utf-8"
+    )
+    pointer = tmp_path / "current.json"
+    pointer.write_text(json.dumps({"run_id": "run-1", "snapshot": str(snapshot)}), encoding="utf-8")
+    monkeypatch.setattr("control_room_server.CURRENT_SNAPSHOT_POINTER", pointer)
+    assert ChannelStore()._playlist_path() == playlist
+
+
+def test_channel_store_published_snapshot_requires_atomic_source(monkeypatch, tmp_path) -> None:
+    store = ChannelStore()
+    store._run_id = "run-1"
+    store._path = tmp_path / "snapshots" / "run-1" / "functional.m3u"
+    store._mtime = 123.456
+    store._channels = [{"source": "source-a"}, {"source": "source-b"}]
+    store._categories = [{"slug": "todos", "title": "Todos", "count": 1}]
+    store._by_category_groups = {
+        "todos": [{"display_name": "Canal", "brand": "Canal", "variants": [], "_internal": "x"}]
+    }
+    monkeypatch.setattr(store, "refresh", lambda: None)
+
+    payload = store.published_catalog_snapshot()
+
+    assert payload is not None
+    assert payload["contract"] == "streamworks_catalog_snapshot_v1"
+    assert payload["run_id"] == "run-1"
+    snapshot = payload["snapshot"]
+    assert isinstance(snapshot, dict)
+    assert snapshot["channelCount"] == 2
+    assert snapshot["sourceCount"] == 2
+    assert "_internal" not in snapshot["groupsByCategory"]["todos"][0]
+
+    store._path = tmp_path / "current" / "functional.m3u"
+    assert store.published_catalog_snapshot() is None
+
+
+def test_catalog_snapshot_endpoint_returns_versioned_complete_contract(monkeypatch) -> None:
+    class SnapshotStore:
+        def published_catalog_snapshot(self):
+            return {
+                "contract": "streamworks_catalog_snapshot_v1",
+                "run_id": "run-1",
+                "snapshot": {
+                    "builtAt": 1,
+                    "sourceCount": 1,
+                    "channelCount": 1,
+                    "categories": [],
+                    "groupsByCategory": {},
+                    "brandsByCategory": {},
+                },
+            }
+
+    server = ThreadingHTTPServer(
+        ("127.0.0.1", 0), crs.make_handler(object(), object(), SnapshotStore())
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        with urlopen(
+            f"http://127.0.0.1:{server.server_address[1]}/api/catalog-snapshot", timeout=5
+        ) as response:
+            payload = json.load(response)
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+    assert payload["ok"] is True
+    assert payload["contract"] == "streamworks_catalog_snapshot_v1"
+    assert payload["run_id"] == "run-1"
 
 
 def test_logo_proxy_accepts_catalog_image(monkeypatch) -> None:

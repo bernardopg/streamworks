@@ -74,9 +74,22 @@ from iptv_pipeline import (  # noqa: E402
     archive_outputs,
     build_profiles,
     build_stats,
+    catalog_compact,
+    catalog_cutover_status,
+    catalog_compare_candidate,
+    catalog_backfill_structure,
+    catalog_backfill_legacy_structure,
+    catalog_activate,
+    catalog_active_status,
+    catalog_rollback,
+    catalog_promote,
+    catalog_export_candidate,
+    catalog_stats,
+    catalog_verify,
     compare_validations,
     compress_old_data,
     daily_refresh,
+    daily_cli_summary,
     discover_sources,
     fetch_fast_pluto,
     parse_cli_playlist,
@@ -94,6 +107,8 @@ from iptv_pipeline import (  # noqa: E402
     read_json_file,
     render_dashboard,
     render_validation_report_html,
+    runs_list,
+    scan_logos,
     suggest_quarantine,
     apply_quarantine,
     suggest_revival,
@@ -1635,7 +1650,115 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=_cmd_quarantine_check)
 
     p = sub.add_parser("daily", help="executa o fluxo diário completo")
-    p.set_defaults(func=lambda args: daily_refresh())
+    p.add_argument(
+        "--preset",
+        choices=list(VALIDATION_PRESETS),
+        default=None,
+        help="aplica preset de validação à etapa validate",
+    )
+    p.add_argument(
+        "--no-discover",
+        action="store_true",
+        help="pula descoberta; útil em execuções intradiárias do droplet",
+    )
+    p.set_defaults(
+        func=lambda args: daily_cli_summary(
+            daily_refresh(
+                validation_preset=args.preset,
+                include_discovery=not args.no_discover,
+            )
+        )
+    )
+
+    p = sub.add_parser(
+        "catalog-stats", help="mostra estatísticas seguras do catálogo SQLite"
+    )
+    p.set_defaults(func=lambda args: catalog_stats())
+
+    p = sub.add_parser("catalog-verify", help="verifica catálogo e snapshot atual")
+    p.set_defaults(func=lambda args: catalog_verify())
+
+    p = sub.add_parser("catalog-compact", help="compacta catálogo; requer --apply")
+    p.add_argument(
+        "--apply", action="store_true", help="executa VACUUM; sem a flag apenas simula"
+    )
+    p.set_defaults(func=lambda args: catalog_compact(dry_run=not args.apply))
+
+    p = sub.add_parser("runs", help="lista execuções recentes do catálogo")
+    p.add_argument("--limit", type=int, default=20)
+    p.set_defaults(func=lambda args: runs_list(args.limit))
+
+    p = sub.add_parser(
+        "catalog-cutover-status", help="mostra evidência de promoção do catálogo"
+    )
+    p.add_argument("--required-runs", type=int, default=7)
+    p.set_defaults(func=lambda args: catalog_cutover_status(args.required_runs))
+
+    p = sub.add_parser(
+        "catalog-export", help="gera M3U candidato do catálogo sem promover"
+    )
+    p.add_argument("--run-id", required=True)
+    p.set_defaults(func=lambda args: catalog_export_candidate(args.run_id))
+
+    p = sub.add_parser(
+        "catalog-backfill-structure",
+        help="completa detalhes v3 a partir de raw local do run",
+    )
+    p.add_argument("--run-id", required=True)
+    p.set_defaults(func=lambda args: catalog_backfill_structure(args.run_id))
+
+    p = sub.add_parser(
+        "catalog-backfill-legacy-structure",
+        help="recupera metadados estruturais de snapshot pré-v3",
+    )
+    p.add_argument("--run-id", required=True)
+    p.set_defaults(func=lambda args: catalog_backfill_legacy_structure(args.run_id))
+
+    p = sub.add_parser(
+        "catalog-compare", help="compara candidato e snapshot sem promover"
+    )
+    p.add_argument("--run-id", required=True)
+    p.set_defaults(func=lambda args: catalog_compare_candidate(args.run_id))
+
+    p = sub.add_parser(
+        "catalog-promote", help="promove candidato aprovado por ponteiro atômico"
+    )
+    p.add_argument("--run-id", required=True)
+    p.add_argument("--required-runs", type=int, default=7)
+    p.set_defaults(
+        func=lambda args: catalog_promote(args.run_id, required_runs=args.required_runs)
+    )
+
+    p = sub.add_parser(
+        "catalog-activate", help="ativa candidato promovido mantendo rollback legado"
+    )
+    p.add_argument("--run-id", required=True)
+    p.add_argument("--required-runs", type=int, default=7)
+    p.set_defaults(
+        func=lambda args: catalog_activate(
+            args.run_id, required_runs=args.required_runs
+        )
+    )
+
+    p = sub.add_parser(
+        "catalog-active-status", help="verifica ponteiro e evidências do modo active"
+    )
+    p.set_defaults(func=lambda args: catalog_active_status())
+
+    p = sub.add_parser(
+        "catalog-rollback", help="restaura atomicamente o ponteiro active anterior"
+    )
+    p.set_defaults(func=lambda args: catalog_rollback())
+
+    p = sub.add_parser("logos", help="escaneia logos declaradas e gera relatório")
+    p.add_argument(
+        "--input", default="", help="playlist de entrada (padrão: normalized.m3u)"
+    )
+    p.set_defaults(
+        func=lambda args: scan_logos(
+            Path(args.input).expanduser() if args.input else None
+        )
+    )
 
     p = sub.add_parser("update", help="fetch -> merge -> normalize -> profiles")
     p.add_argument("--workers", type=int, default=32)

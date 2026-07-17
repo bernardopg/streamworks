@@ -1,0 +1,68 @@
+"""Regressões das métricas enviadas pelo orquestrador do droplet."""
+
+from __future__ import annotations
+
+import json
+import os
+import stat
+import subprocess
+import sys
+from datetime import datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+
+ROOT = Path(__file__).resolve().parents[1]
+RUNNER = ROOT / "tools" / "ci" / "run_pipeline_remote.sh"
+
+
+def make_executable(path: Path, content: str) -> None:
+    path.write_text(content, encoding="utf-8")
+    path.chmod(path.stat().st_mode | stat.S_IXUSR)
+
+
+def test_pipeline_notification_uses_validation_stream_totals(tmp_path: Path) -> None:
+    """ranking.csv conta fontes; ele nunca pode ser o denominador da taxa."""
+    date = datetime.now(ZoneInfo("UTC")).date().isoformat()
+    (tmp_path / ".venv/bin").mkdir(parents=True)
+    (tmp_path / ".venv/bin/python").symlink_to(sys.executable)
+    make_executable(tmp_path / "streamworks", "#!/usr/bin/env python3\n")
+
+    report_dir = tmp_path / "data/reports" / date
+    report_dir.mkdir(parents=True)
+    (report_dir / "validation.json").write_text(
+        json.dumps({"total_checked": 400, "valid": 200}), encoding="utf-8"
+    )
+    (report_dir / "ranking.csv").write_text(
+        "source,total,valid,invalid,success_rate,score\nsource-a,400,200,200,50,0\n",
+        encoding="utf-8",
+    )
+
+    playlist = tmp_path / "playlists/current/functional.m3u"
+    playlist.parent.mkdir(parents=True)
+    playlist.write_text("#EXTM3U\n#EXTINF:-1,stale count\nhttps://example.test/a\n")
+
+    notifier = tmp_path / "tools/ci/notify_telegram.sh"
+    notifier.parent.mkdir(parents=True)
+    make_executable(notifier, '#!/usr/bin/env bash\nprintf "%s\\n" "$*"\n')
+
+    result = subprocess.run(
+        ["bash", str(RUNNER)],
+        cwd=tmp_path,
+        env={
+            **os.environ,
+            "STREAMWORKS_ROOT": str(tmp_path),
+            "STREAMWORKS_PIPELINE_TZ": "UTC",
+            "STREAMWORKS_PIPELINE_LOCK": str(tmp_path / "pipeline.lock"),
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert f"Data de referência: *{date}* (UTC)" in result.stdout
+    assert "📋 Testadas: *400* streams" in result.stdout
+    assert "✅ Funcionais: *200* streams" in result.stdout
+    assert "📊 Taxa de sucesso: *50.0%*" in result.stdout
+    assert "20000.0%" not in result.stdout

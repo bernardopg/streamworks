@@ -35,6 +35,34 @@ versionados; expiram conforme a finalidade do job. Segredos só podem existir
 como variáveis GitLab mascaradas, protegidas e, quando possível, do tipo
 arquivo.
 
+## Catálogo local e cutover
+
+`data/catalog.db`, cache de validação, snapshots, playlists e relatórios de
+logo são estado operacional local: não devem ser enviados como artefatos de CI
+nem anexados a releases, pois podem conter referências a streams privados. O
+CI cobre migrações, deduplicação, HTTP, snapshots e contratos de consumidores
+com fixtures sem rede pública.
+
+A promoção do catálogo não é uma etapa de CI. Ela exige sete rotinas reais em
+modo sombra, verificadas localmente com `streamworks catalog-verify` e
+`streamworks catalog-cutover-status --required-runs 7`. Enquanto esse comando
+não retornar `ready: true`, a saída legada M3U/XMLTV permanece oficial. Veja
+[Catálogo e snapshots](operations/catalog.md) para recuperação e rollback.
+
+## Deploy operacional no droplet
+
+O droplet é configurado somente a partir deste repositório. Antes de uma
+implantação, crie o snapshot operacional; depois use `tools/ci/droplet.sh deploy`.
+O comando sincroniza código/configuração, instala as dependências declaradas
+no venv, reconcilia o bloco cron gerenciado e executa um smoke da CLI. Ele não
+envia `data/` nem playlists: esses diretórios são estado local do droplet e
+precisam ser reconstruídos pelo `daily` ou restaurados por backup aprovado.
+
+O cron chama `daily` como uma execução única para preservar o mesmo `run_id`
+entre catálogo, validação e snapshot atômico. Se não houver catálogo/snapshot
+no droplet, `catalog-export`, comparação e `active` devem falhar fechados até
+que uma rotina diária completa publique o primeiro estado consistente.
+
 ## Artefatos
 
 | Destino | Formatos | Uso |

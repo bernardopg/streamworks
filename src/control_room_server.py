@@ -68,8 +68,12 @@ TRANSCODE_SESSION_TTL = int(os.environ.get("IPTV_TRANSCODE_TTL", "120"))
 CONTROL_TOKEN = os.environ.get("IPTV_CONTROL_TOKEN") or secrets.token_urlsafe(32)
 CONTROL_TOKEN_COOKIE = "iptv_control_token"
 CONTROL_TOKEN_HEADER = "X-IPTV-Control-Token"
-CONTROL_API_VERSION = 2
-CONTROL_API_CAPABILITIES = ("scoped_job_control", "operations_page")
+CONTROL_API_VERSION = 3
+CONTROL_API_CAPABILITIES = (
+    "scoped_job_control",
+    "operations_page",
+    "published_catalog_snapshot",
+)
 URI_ATTR_RE = re.compile(r'URI="([^"]+)"')
 mimetypes.add_type("application/manifest+json", ".webmanifest")
 
@@ -116,12 +120,16 @@ from iptv_ops import (
 )  # noqa: E402
 from iptv_pipeline import (
     CURRENT_DIR,
+    CURRENT_SNAPSHOT_POINTER,
+    DATA_DIR,
     USER_AGENT,
     VALIDATION_PRESETS,
     build_stats,
+    catalog_variant_fingerprint,
     parse_playlist_file,
     render_dashboard,
 )  # noqa: E402
+from iptv_catalog import CatalogStore  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Channel catalog — organized by category for the Netflix-style UI
@@ -552,6 +560,7 @@ def _build_channel_groups(channels: list[dict]) -> list[dict]:
                 "source": ch.get("source", ""),
                 "quality": ch.get("quality", "SD"),
                 "tvg_id": ch.get("tvg_id", ""),
+                "catalog": ch.get("catalog", {}),
                 "label": _variant_label(ch),
             }
         )
@@ -582,6 +591,7 @@ def _build_channel_groups(channels: list[dict]) -> list[dict]:
                 "quality": qualities[0] if qualities else "SD",
                 "qualities": qualities,
                 "variant_count": len(variants),
+                "catalog": variants[0].get("catalog", {}) if variants else {},
                 "primary": variants[0],
                 "variants": variants,
             }
@@ -623,12 +633,41 @@ class ChannelStore:
         self._mtime: float = 0.0
         self._profiles_mtime: float = 0.0
         self._path: Path | None = None
+        self._run_id: str | None = None
 
     def _playlist_path(self) -> Path:
+        snapshot = self._snapshot_playlist_path("functional.m3u")
+        if snapshot is not None:
+            return snapshot
         functional = CURRENT_DIR / "functional.m3u"
         if functional.exists():
             return functional
         return CURRENT_DIR / "normalized.m3u"
+
+    @staticmethod
+    def _snapshot_playlist_path(name: str) -> Path | None:
+        """Resolve somente snapshot com manifesto consistente; legado é fallback."""
+        try:
+            pointer = json.loads(CURRENT_SNAPSHOT_POINTER.read_text(encoding="utf-8"))
+            snapshot = Path(str(pointer.get("snapshot", "")))
+            manifest = json.loads(
+                (snapshot / "manifest.json").read_text(encoding="utf-8")
+            )
+            if not snapshot.is_dir() or manifest.get("run_id") != pointer.get("run_id"):
+                return None
+            if name not in set(manifest.get("artifacts", [])):
+                return None
+            path = snapshot / name
+            expected = (manifest.get("sha256") or {}).get(name)
+            if not path.is_file() or not isinstance(expected, str):
+                return None
+            import hashlib
+
+            if hashlib.sha256(path.read_bytes()).hexdigest() != expected:
+                return None
+            return path
+        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+            return None
 
     def _get_profiles_mtime(self) -> float:
         """Retorna o mtime mais recente entre os arquivos de perfil gerados."""
@@ -641,6 +680,34 @@ class ChannelStore:
             return max(mtimes) if mtimes else 0.0
         except OSError:
             return 0.0
+
+    @staticmethod
+    def _published_run_id() -> str | None:
+        try:
+            pointer = json.loads(CURRENT_SNAPSHOT_POINTER.read_text(encoding="utf-8"))
+            run_id = pointer.get("run_id")
+            return run_id if isinstance(run_id, str) and run_id else None
+        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+            return None
+
+    @staticmethod
+    def _catalog_metadata(
+        run_id: str | None, urls: list[str]
+    ) -> dict[str, dict[str, object]]:
+        if not run_id or not (DATA_DIR / "catalog.db").is_file():
+            return {}
+        try:
+            with CatalogStore(DATA_DIR / "catalog.db") as catalog:
+                by_fingerprint = catalog.consumer_metadata(
+                    run_id, (catalog_variant_fingerprint(url) for url in urls)
+                )
+            return {
+                url: by_fingerprint.get(catalog_variant_fingerprint(url), {})
+                for url in urls
+            }
+        except Exception:
+            # Enriquecimento opcional: o catálogo não pode impedir o fallback M3U.
+            return {}
 
     def _load_profiles(self) -> list[dict]:
         try:
@@ -677,6 +744,12 @@ class ChannelStore:
 
             entries = list(parse_playlist_file(path))
             profiles = self._load_profiles()
+            self._run_id = (
+                self._published_run_id() if path.parent.name != "current" else None
+            )
+            metadata = self._catalog_metadata(
+                self._run_id, [entry.url for entry in entries]
+            )
 
             channels: list[dict] = []
             for entry in entries:
@@ -701,6 +774,7 @@ class ChannelStore:
                     "quality": _detect_quality(raw_title),
                     "tvg_id": attrs.get("tvg-id", ""),
                 }
+                channel["catalog"] = metadata.get(url, {})
                 channel["logo_candidates"] = _logo_candidates_for_channel(channel)
                 channels.append(channel)
 
@@ -867,6 +941,74 @@ class ChannelStore:
         self.refresh()
         with self._lock:
             return list(self._categories)
+
+    def published_run_id(self) -> str | None:
+        self.refresh()
+        with self._lock:
+            return self._run_id
+
+    def published_catalog_snapshot(self) -> dict[str, object] | None:
+        """Retorna o contrato completo para clientes móveis, se for atômico.
+
+        A origem é sempre o snapshot apontado por ``current.json``. O fallback
+        legado em ``playlists/current`` é propositalmente recusado aqui: um
+        cliente remoto não pode misturar uma geração parcialmente publicada.
+        URLs de reprodução já fazem parte de ``/api/channel-groups``; este
+        contrato apenas as reúne numa única leitura consistente para Android.
+        """
+        self.refresh()
+        with self._lock:
+            if (
+                not self._run_id
+                or self._path is None
+                or self._path.parent.name == "current"
+            ):
+                return None
+
+            groups_by_category = {
+                category: [
+                    {
+                        key: value
+                        for key, value in group.items()
+                        if not key.startswith("_")
+                    }
+                    for group in groups
+                ]
+                for category, groups in self._by_category_groups.items()
+            }
+            brands_by_category: dict[str, list[dict[str, object]]] = {}
+            for category, groups in groups_by_category.items():
+                counts: dict[str, int] = {}
+                for group in groups:
+                    brand = str(group.get("brand") or group.get("display_name") or "")
+                    if brand:
+                        counts[brand] = counts.get(brand, 0) + 1
+                brands_by_category[category] = [
+                    {"brand": brand, "count": count}
+                    for brand, count in sorted(
+                        counts.items(), key=lambda item: (-item[1], item[0])
+                    )
+                ]
+
+            source_count = len(
+                {
+                    str(channel.get("source", ""))
+                    for channel in self._channels
+                    if channel.get("source")
+                }
+            )
+            return {
+                "contract": "streamworks_catalog_snapshot_v1",
+                "run_id": self._run_id,
+                "snapshot": {
+                    "builtAt": int(self._mtime * 1000),
+                    "sourceCount": source_count,
+                    "channelCount": len(self._channels),
+                    "categories": list(self._categories),
+                    "groupsByCategory": groups_by_category,
+                    "brandsByCategory": brands_by_category,
+                },
+            }
 
     def get_channels(
         self,
@@ -2591,7 +2733,14 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
 
             if parsed.path == "/api/categories":
                 categories = store.get_categories()
-                json_response(self, {"ok": True, "categories": categories})
+                json_response(
+                    self,
+                    {
+                        "ok": True,
+                        "run_id": store.published_run_id(),
+                        "categories": categories,
+                    },
+                )
                 return
 
             if parsed.path == "/api/channels":
@@ -2606,7 +2755,9 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                 result = store.get_channels(
                     category=cat, query=q, limit=limit, offset=offset
                 )
-                json_response(self, {"ok": True, **result})
+                json_response(
+                    self, {"ok": True, "run_id": store.published_run_id(), **result}
+                )
                 return
 
             if parsed.path == "/api/channel-groups":
@@ -2621,7 +2772,24 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                 result = store.get_channel_groups(
                     category=cat, query=q, limit=limit, offset=offset
                 )
-                json_response(self, {"ok": True, **result})
+                json_response(
+                    self, {"ok": True, "run_id": store.published_run_id(), **result}
+                )
+                return
+
+            if parsed.path == "/api/catalog-snapshot":
+                snapshot = store.published_catalog_snapshot()
+                if snapshot is None:
+                    json_response(
+                        self,
+                        {
+                            "ok": False,
+                            "error": "snapshot publicado não está disponível",
+                        },
+                        status=HTTPStatus.SERVICE_UNAVAILABLE,
+                    )
+                else:
+                    json_response(self, {"ok": True, **snapshot})
                 return
 
             if parsed.path == "/api/category-brands":

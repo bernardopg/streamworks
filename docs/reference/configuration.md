@@ -354,11 +354,53 @@ Todas sobrescrevem os padrões do código sem alterar arquivos de config.
 
 | Variável                 | Padrão   | Descrição                                                                        |
 | ------------------------ | -------- | -------------------------------------------------------------------------------- |
-| `IPTV_CACHE_TTL`         | `604800` | Validade do cache em segundos (7 dias). `0` desativa o cache                     |
-| `IPTV_CACHE_TTL_VALID`   | `604800` | TTL para resultados válidos (sucessos)                                           |
-| `IPTV_CACHE_TTL_INVALID` | `86400`  | TTL para resultados inválidos (falhas), reduzindo persistência de falhas antigas |
+| `IPTV_CACHE_TTL`         | `604800` | Compatibilidade: TTL-base em segundos. `0` desativa o cache quando os TTLs derivados também forem `0` |
+| `IPTV_CACHE_TTL_VALID`   | `604800` | TTL-base para sucessos HTTP estáveis                                              |
+| `IPTV_CACHE_TTL_INVALID` | `86400`  | TTL-base para falhas definitivas                                                  |
+| `IPTV_CACHE_TTL_HTTP_VALID` | `IPTV_CACHE_TTL_VALID` | TTL de sucesso para HTTP progressivo                                      |
+| `IPTV_CACHE_TTL_HLS_VALID` | `21600` | TTL de sucesso para HLS (`.m3u8`), mais volátil                                  |
+| `IPTV_CACHE_TTL_TOKENIZED_VALID` | `3600` | TTL de sucesso para URL com parâmetro sensível (token/sig/session etc.)  |
+| `IPTV_CACHE_TTL_TRANSIENT_INVALID` | `3600` | TTL para timeout, DNS, conexão, 429 e 5xx                                |
+| `IPTV_CACHE_TTL_DEFINITIVE_INVALID` | `IPTV_CACHE_TTL_INVALID` | TTL para falhas não transitórias                              |
+| `IPTV_CACHE_INCREMENTAL_VACUUM_PAGES` | `0` | Páginas de compactação incremental após expurgo; `0` evita compactar no caminho diário |
+| `IPTV_CACHE_BATCHED` | `1` | Usa leitura/escrita SQLite em lote; `0` restaura temporariamente o caminho unitário para diagnóstico/rollback |
 
 O cache fica em `data/validation_cache.db` (SQLite, WAL mode, thread-safe).
+As chaves normalizam apenas host/esquema, porta-padrão, fragmento e `?` vazio;
+query strings permanecem distintas por segurança. A validação consulta e grava
+em lote, remove entradas expiradas no início/fim da execução e registra a
+manutenção em `validation.json`.
+
+### Execuções e snapshots
+
+Cada estágio operacional recebe um `run_id` UUID, presente nos relatórios e no
+cabeçalho das playlists geradas. `streamworks daily` publica, após sucesso, um
+snapshot imutável em `playlists/snapshots/<run_id>/`, com hashes em
+`manifest.json`, e troca atomicamente o ponteiro `playlists/current.json`.
+Os arquivos em `playlists/current/` permanecem durante a fase de compatibilidade
+para clientes antigos; consumidores que precisam consistência entre vários
+artefatos devem usar o ponteiro do snapshot.
+
+### Catálogo e deduplicação (modo sombra)
+
+O pipeline também mantém `data/catalog.db` em SQLite/WAL para auditoria local.
+Ele preserva URL de exportação, variante, origem, classificação e resultado de
+validação; **não substitui** as playlists M3U/XMLTV nesta fase. O arquivo e o
+diretório são criados com permissões locais restritas. Não envie o banco para
+suporte sem sanitizar URLs privadas.
+
+| Variável | Padrão | Descrição |
+| --- | --- | --- |
+| `IPTV_CATALOG_MODE` | `shadow` | `shadow` registra o catálogo sem mudar a exportação; `off` desativa temporariamente. |
+| `IPTV_DEDUP_DRY_RUN` | `0` | Calcula e grava `dedup.json`, mas não publica `master.m3u`. |
+| `IPTV_DEDUP_CANONICAL_ALLOWLIST` | — | Lista CSV de hosts nos quais a deduplicação canônica é permitida quando for necessário restringi-la. |
+| `IPTV_DEDUP_CANONICAL_DENYLIST` | — | Lista CSV de hosts cujas variantes canônicas devem ser preservadas. |
+
+`data/reports/<data>/dedup.json` separa URL literal, equivalência canônica
+segura e variantes que diferem apenas por query. Queries nunca são removidas
+automaticamente: aparecem apenas como revisão. Em `qos.json` e
+`live_guide.json`, `ambiguous_tvg_ids` indica IDs que foram resolvidos por
+título/categoria composta, evitando unir canais de regiões diferentes.
 
 ### Rate limiting por host
 
@@ -381,6 +423,60 @@ O cache fica em `data/validation_cache.db` (SQLite, WAL mode, thread-safe).
 | `IPTV_HOST_PREFILTER_LARGE_HOST_URLS` | `100000` | A partir desse volume, usa a amostra grande                   |
 | `IPTV_HOST_PREFILTER_MIN_SUCCESS_PCT` | `2`      | Se a amostra ficar abaixo desse % de sucesso, host é pulado   |
 | `IPTV_HOST_PREFILTER_TIMEOUT`         | `5`      | Timeout por URL durante a amostragem do host-prefilter        |
+
+### HTTP assíncrono (P2, preflight)
+
+O preflight da validação e o download de fontes HTTP usam `aiohttp` e
+compartilham uma única sessão, pool de conexões e cache DNS por lote. HLS exige
+manifesto válido e, quando declarado, a primeira referência; respostas HTML com
+HTTP 200 são rejeitadas. O probe ativo continua em `ffmpeg` para preservar a
+verificação de reprodução.
+
+| Variável | Padrão | Descrição |
+| --- | --- | --- |
+| `IPTV_ASYNC_HTTP` | `1` | Habilita o preflight assíncrono. `0` mantém temporariamente o caminho legado. |
+| `IPTV_HTTP_MAX_CONNECTIONS` | `IPTV_WORKERS` | Máximo de conexões no lote HTTP. |
+| `IPTV_HTTP_MAX_PER_HOST` | `8` | Orçamento inicial por host; 429 e falhas transitórias o reduzem. |
+| `IPTV_HTTP_MAX_BYTES` | `32768` | Limite de bytes para preflight, manifesto HLS e Range progressivo. |
+| `IPTV_HTTP_RETRIES` | `1` | Retries para GET de preflight em timeout/DNS/conexão, 429 e 5xx. |
+| `IPTV_HTTP_RETRY_BUDGET_PER_HOST` | `2` | Máximo total de retries HTTP por host a cada execução. |
+
+Quando existe proxy SOCKS/Tor, o preflight assíncrono retorna ao caminho
+`curl`, que preserva DNS remoto (`socks5h`) sem exigir uma segunda biblioteca
+de SOCKS. `validation.json` expõe `async_http`, `validation_stages`,
+`adaptive_hosts` e `circuit_skipped`; `not_tested` separa hosts pulados de
+streams efetivamente inválidos.
+
+### Scanner de logos (P3)
+
+`streamworks logos` prioriza logos declaradas por `tvg-logo` e tenta o catálogo
+curado para entradas sem logo. Ele é uma etapa independente e nunca remove
+streams da playlist funcional. URLs fora de HTTP(S), sem DNS público ou que
+resolvam para redes privadas são bloqueadas inclusive após redirects e durante
+a resolução usada na conexão. O scanner não herda proxies do ambiente, limita
+concorrência por host e revalida itens expirados com ETag/Last-Modified.
+O resultado fica em `data/reports/<data>/logo_report.json` e no catálogo local;
+URLs são persistidas somente como HMAC opaca e referência sem valores de query.
+
+| Variável | Padrão | Descrição |
+| --- | --- | --- |
+| `IPTV_LOGO_SCAN` | `1` | Inclui o scanner no `streamworks daily`; `0` é rollback operacional. |
+| `IPTV_LOGO_TIMEOUT` | `8` | Timeout por logo em segundos. |
+| `IPTV_LOGO_MAX_BYTES` | `2097152` | Tamanho máximo lido para uma imagem. |
+| `IPTV_LOGO_CONCURRENCY` | `8` | Máximo de downloads de logo simultâneos. |
+| `IPTV_LOGO_MAX_PER_HOST` | `4` | Máximo simultâneo contra um mesmo host. |
+| `IPTV_LOGO_TTL` | `86400` | TTL em segundos da observação; evita novo GET da mesma URL. |
+
+### Operação do catálogo (P4)
+
+Os comandos `catalog-stats`, `catalog-verify`, `catalog-compact --apply`,
+`runs`, `catalog-cutover-status`, `catalog-export`, `catalog-compare` e os
+comandos explícitos de `catalog-activate`/`catalog-rollback` retornam JSON. Os
+modos aceitos em `IPTV_CATALOG_MODE` são `off`, `shadow`, `candidate` e
+`active`; valores inválidos falham fechados. `active` exige gate 7/7,
+verificação, candidato comparado e ponteiro de promoção válido. Consulte
+[Catálogo e snapshots](../operations/catalog.md) para retenção, privacidade,
+recuperação e rollback.
 
 ### Autenticação Bearer
 

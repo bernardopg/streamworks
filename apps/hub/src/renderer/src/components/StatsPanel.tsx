@@ -95,6 +95,9 @@ export default function StatsPanel({ backendReady }: Props) {
   const history = data?.stats?.history ?? []
   const ranking = data?.latest_validation?.source_ranking ?? []
   const lastVal = data?.latest_validation
+  const logoCoverage = metrics?.normalized_entries
+    ? ((metrics.logos_accessible ?? 0) / metrics.normalized_entries) * 100
+    : 0
 
   return (
     <section className="mx-[var(--page-pad)] my-5 space-y-5 desktop:my-7 desktop:space-y-6" aria-busy={loading}>
@@ -139,6 +142,18 @@ export default function StatsPanel({ backendReady }: Props) {
           <MetricCard label="QoS excelentes" value={metrics.qos_excellent} tone="emerald" />
           <MetricCard label="Risco alto previsto" value={metrics.predicted_high_risk} tone="amber" />
           <MetricCard label="Canais ao vivo" value={metrics.live_channels} tone="ink" />
+          <MetricCard
+            label="Logos acessíveis"
+            value={(metrics.logos_accessible ?? 0).toLocaleString('pt-BR')}
+            hint={`${logoCoverage.toFixed(1)}% dos streams normalizados`}
+            tone="emerald"
+          />
+          <MetricCard
+            label="Logos declaradas"
+            value={(metrics.logos_declared ?? 0).toLocaleString('pt-BR')}
+            hint={`${(metrics.logo_candidates_accessible ?? 0).toLocaleString('pt-BR')} ativos acessíveis`}
+            tone="violet"
+          />
         </div>
       )}
 

@@ -1,0 +1,25 @@
+{
+  "schema": "streamworks/catalog-p0-baseline/v1",
+  "recorded_at": "2026-07-14",
+  "source": "sanitized backend audit",
+  "counts": {
+    "master_entries": 36535,
+    "normalized_entries": 36530,
+    "functional_entries": 19955,
+    "safe_canonical_duplicates": 17,
+    "query_variants_for_review": 1765,
+    "ambiguous_tvg_ids": 345
+  },
+  "canonicalization_examples": [
+    {
+      "left": "https://EXAMPLE.test:443/live.m3u8?#fragment",
+      "right": "https://example.test/live.m3u8",
+      "same_identity": true
+    },
+    {
+      "left": "https://example.test/live.m3u8?token=one",
+      "right": "https://example.test/live.m3u8?token=two",
+      "same_identity": false
+    }
+  ]
+}
