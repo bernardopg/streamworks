@@ -1,0 +1,1424 @@
+"""Contratos P0 para identidade, cache e snapshots do StreamWorks.
+
+Este módulo é intencionalmente stdlib-only e não conhece a UI nem o parser M3U.
+Ele concentra regras que precisam ser determinísticas e testáveis sem rede:
+canonicalização conservadora de URLs, TTL por risco e publicação de snapshots.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import os
+import re
+import shutil
+import tempfile
+import uuid
+import sqlite3
+import unicodedata
+from contextlib import contextmanager
+from dataclasses import asdict, dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Iterable, Iterator, Mapping
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+
+_DEFAULT_PORTS = {"http": 80, "https": 443, "rtmp": 1935, "rtmps": 1935}
+_SENSITIVE_QUERY_KEY = re.compile(
+    r"(?:^|_)(?:access_?token|auth|authorization|expires|key|password|session|sig|signature|token)(?:$|_)",
+    re.IGNORECASE,
+)
+_TRANSIENT_FAILURES = ("timeout", "dns", "connect", "rate_limit", "429", "5xx")
+CATALOG_SCHEMA_VERSION = 4
+_QUICK_CHECKED_CATALOGS: set[Path] = set()
+_URL_IN_METADATA = re.compile(r"(?:https?|rtmps?)://[^\s\"']+", re.IGNORECASE)
+
+
+class CatalogCorruptionError(RuntimeError):
+    """O catálogo não passou na verificação de integridade e não foi alterado."""
+
+
+@dataclass(frozen=True)
+class ChannelIdentity:
+    """Resultado auditável de agrupamento de variantes de um canal."""
+
+    key: str
+    strategy: str
+    confidence: float
+    title_normalized: str
+    reason: str
+
+
+@dataclass(frozen=True)
+class Category:
+    """Taxonomia fechada; valores ausentes são sempre ``unknown``."""
+
+    country: str
+    language: str
+    content_kind: str
+    genre: str
+    quality: str
+    provider: str
+    confidence: float
+    reason: str
+    title_corrected: str | None = None
+
+
+@dataclass(frozen=True)
+class UrlIdentity:
+    """Identidade segura de uma URL de stream.
+
+    ``raw_url`` só é usado para exportação local. Logs e relatórios devem usar
+    ``sanitized_url``. ``canonical_url`` preserva query por padrão; portanto
+    nunca une tokens temporários por acidente.
+    """
+
+    raw_url: str
+    canonical_url: str
+    cache_key: str
+    sanitized_url: str
+    authorization_fingerprint: str | None
+
+
+def _fingerprint(value: str, secret: str | None = None) -> str:
+    key = (
+        secret or os.environ.get("IPTV_URL_FINGERPRINT_SALT") or "streamworks-local"
+    ).encode("utf-8")
+    return hmac.new(key, value.encode("utf-8"), hashlib.sha256).hexdigest()[:24]
+
+
+def sanitize_url(url: str) -> str:
+    """Remove senha e valores sensíveis de uma URL antes de logá-la."""
+    try:
+        parsed = urlsplit(url.strip())
+    except ValueError:
+        return "<url-invalida>"
+    if not parsed.scheme or not parsed.netloc:
+        return "<url-invalida>"
+    host = parsed.hostname or ""
+    if ":" in host and not host.startswith("["):
+        host = f"[{host}]"
+    try:
+        port = parsed.port
+    except ValueError:
+        return "<url-invalida>"
+    netloc = host
+    if port is not None:
+        netloc = f"{netloc}:{port}"
+    if parsed.username is not None:
+        netloc = f"***@{netloc}"
+    query = urlencode(
+        [
+            (key, "***" if _SENSITIVE_QUERY_KEY.search(key) else value)
+            for key, value in parse_qsl(parsed.query, keep_blank_values=True)
+        ],
+        doseq=True,
+    )
+    # Mantém o marcador de redação legível nos logs, sem alterar valores reais.
+    query = query.replace("%2A", "*")
+    return urlunsplit((parsed.scheme.lower(), netloc, parsed.path, query, ""))
+
+
+def canonicalize_stream_url(
+    url: str, *, fingerprint_secret: str | None = None
+) -> UrlIdentity:
+    """Cria chaves canônicas sem alterar a URL que será exportada.
+
+    Normaliza somente esquema/host, porta padrão, fragmento e query vazia. A
+    query completa permanece na chave; regras específicas por host pertencem a
+    uma fase futura e não a este contrato conservador.
+    """
+    raw_url = url.strip()
+    try:
+        parsed = urlsplit(raw_url)
+        port = parsed.port
+    except ValueError:
+        # URL malformada não pode ser unida a outra; ainda fornece chave estável.
+        fallback = raw_url.split("#", 1)[0]
+        return UrlIdentity(raw_url, fallback, fallback, sanitize_url(raw_url), None)
+    if not parsed.scheme or not parsed.netloc:
+        return UrlIdentity(raw_url, raw_url, raw_url, sanitize_url(raw_url), None)
+
+    scheme = parsed.scheme.lower()
+    host = (parsed.hostname or "").lower()
+    display_host = f"[{host}]" if ":" in host and not host.startswith("[") else host
+    netloc = display_host
+    if port is not None and _DEFAULT_PORTS.get(scheme) != port:
+        netloc = f"{netloc}:{port}"
+    canonical_url = urlunsplit((scheme, netloc, parsed.path, parsed.query, ""))
+
+    auth_fingerprint = None
+    if parsed.username is not None:
+        credential = parsed.username
+        if parsed.password is not None:
+            credential += f":{parsed.password}"
+        auth_fingerprint = _fingerprint(credential, fingerprint_secret)
+    cache_key = canonical_url
+    if auth_fingerprint:
+        cache_key = f"{canonical_url}|auth={auth_fingerprint}"
+    return UrlIdentity(
+        raw_url=raw_url,
+        canonical_url=canonical_url,
+        cache_key=cache_key,
+        sanitized_url=sanitize_url(raw_url),
+        authorization_fingerprint=auth_fingerprint,
+    )
+
+
+def catalog_url_key(url: str) -> str:
+    """Chave opaca para persistência de uma URL no catálogo.
+
+    A URL canônica é útil somente enquanto o processo está montando a playlist.
+    O SQLite não precisa guardar tokens nem valores de query para identificar a
+    variante; uma HMAC estável separa essas identidades sem revelar o segredo.
+    """
+    return "url:" + _fingerprint(canonicalize_stream_url(url).canonical_url)
+
+
+def logo_url_key(url: str) -> str:
+    """Chave HMAC opaca para ativos de logo persistidos no catálogo."""
+    return "logo:" + _fingerprint(canonicalize_stream_url(url).canonical_url)
+
+
+def sanitize_logo_url(url: str) -> str:
+    """Preserva endpoint público da logo, mas nunca valores de query."""
+    sanitized = sanitize_url(url)
+    try:
+        parsed = urlsplit(sanitized)
+    except ValueError:
+        return "<url-invalida>"
+    query = urlencode(
+        [
+            (key, "***")
+            for key, _value in parse_qsl(parsed.query, keep_blank_values=True)
+        ],
+        doseq=True,
+    ).replace("%2A", "*")
+    return urlunsplit((parsed.scheme, parsed.netloc, parsed.path, query, ""))
+
+
+def export_secret_fingerprint(
+    url: str, *, authorization_fingerprint: str | None = None
+) -> str:
+    """Identifica os segredos que um resolvedor local deve reidratar.
+
+    O resultado cobre Basic Auth e valores de query sensíveis, mas não contém
+    qualquer um deles. Ele é distinto da identidade do stream: duas URLs podem
+    apontar ao mesmo endpoint público e exigir segredos diferentes.
+    """
+    identity = canonicalize_stream_url(url)
+    auth = (
+        authorization_fingerprint
+        if authorization_fingerprint is not None
+        else (identity.authorization_fingerprint or "")
+    )
+    sensitive = "&".join(
+        f"{key.casefold()}={value}"
+        for key, value in parse_qsl(
+            urlsplit(identity.raw_url).query, keep_blank_values=True
+        )
+        if _SENSITIVE_QUERY_KEY.search(key)
+    )
+    return _fingerprint(f"auth={auth}|query={sensitive}") if auth or sensitive else ""
+
+
+def catalog_variant_fingerprint(
+    url: str, *, authorization_fingerprint: str | None = None
+) -> str:
+    """Chave opaca da variante bruta, inclusive quando não há segredo.
+
+    Variantes legadas podem diferir somente por fragmento ou por uma forma
+    estrutural que ``sanitize_url`` remove. Esta HMAC impede que a migração as
+    funda e serve de chave exata para o resolvedor efêmero do exportador.
+    """
+    identity = canonicalize_stream_url(url)
+    auth = (
+        authorization_fingerprint
+        if authorization_fingerprint is not None
+        else (identity.authorization_fingerprint or "")
+    )
+    return _fingerprint(f"variant={identity.raw_url}|auth={auth}")
+
+
+def catalog_export_url_ref(
+    url: str, *, authorization_fingerprint: str | None = None
+) -> str:
+    """Referência sem segredo e sem colisão para a variante exportável.
+
+    A sanitação pode tornar duas URLs tokenizadas visualmente iguais. O sufixo
+    opaco preserva a unicidade da variante no SQLite; ele não é uma URL para
+    consumo e será resolvido para uma URL efêmera pelo exportador candidato.
+    """
+    fingerprint = catalog_variant_fingerprint(
+        url, authorization_fingerprint=authorization_fingerprint
+    )
+    reference = sanitize_url(url)
+    return f"{reference}#catalog-ref={fingerprint}"
+
+
+def _sanitize_catalog_metadata(value: str) -> str:
+    """Remove segredos de URLs eventualmente presentes em metadados M3U."""
+    return _URL_IN_METADATA.sub(lambda match: sanitize_url(match.group(0)), value)
+
+
+def _safe_entry_attrs(attrs: Mapping[str, object]) -> dict[str, str]:
+    """Conserva atributos M3U, saneando qualquer URL embutida neles."""
+    return {
+        str(key): _sanitize_catalog_metadata(str(value)) for key, value in attrs.items()
+    }
+
+
+def _safe_entry_extra(extra: Iterable[object]) -> list[str]:
+    """Conserva linhas auxiliares de M3U sem gravar URLs secretas em claro."""
+    return [_sanitize_catalog_metadata(str(value)) for value in extra]
+
+
+@dataclass(frozen=True)
+class CacheTtlPolicy:
+    """TTL por risco, configurável sem depender do pipeline."""
+
+    valid_http: int
+    valid_hls: int
+    valid_tokenized: int
+    invalid_transient: int
+    invalid_definitive: int
+
+    @classmethod
+    def from_environment(cls) -> "CacheTtlPolicy":
+        legacy_valid = int(
+            os.environ.get(
+                "IPTV_CACHE_TTL_VALID", os.environ.get("IPTV_CACHE_TTL", "604800")
+            )
+        )
+        legacy_invalid = int(
+            os.environ.get(
+                "IPTV_CACHE_TTL_INVALID",
+                str(min(legacy_valid, 86400)),
+            )
+        )
+        return cls(
+            valid_http=int(
+                os.environ.get("IPTV_CACHE_TTL_HTTP_VALID", str(legacy_valid))
+            ),
+            valid_hls=int(
+                os.environ.get(
+                    "IPTV_CACHE_TTL_HLS_VALID", str(min(legacy_valid, 21600))
+                )
+            ),
+            valid_tokenized=int(
+                os.environ.get(
+                    "IPTV_CACHE_TTL_TOKENIZED_VALID", str(min(legacy_valid, 3600))
+                )
+            ),
+            invalid_transient=int(
+                os.environ.get(
+                    "IPTV_CACHE_TTL_TRANSIENT_INVALID", str(min(legacy_invalid, 3600))
+                )
+            ),
+            invalid_definitive=int(
+                os.environ.get("IPTV_CACHE_TTL_DEFINITIVE_INVALID", str(legacy_invalid))
+            ),
+        )
+
+    def ttl_for(self, url: str, ok: bool, detail: str = "") -> int:
+        lowered = f"{url}\n{detail}".lower()
+        if not ok:
+            return (
+                self.invalid_transient
+                if any(token in lowered for token in _TRANSIENT_FAILURES)
+                else self.invalid_definitive
+            )
+        if _SENSITIVE_QUERY_KEY.search(
+            "&".join(
+                key for key, _ in parse_qsl(urlsplit(url).query, keep_blank_values=True)
+            )
+        ):
+            return self.valid_tokenized
+        if ".m3u8" in urlsplit(url).path.lower():
+            return self.valid_hls
+        return self.valid_http
+
+
+@dataclass(frozen=True)
+class PipelineRun:
+    run_id: str
+    started_at: str
+    config_hash: str
+
+    @classmethod
+    def create(cls, config_paths: Iterable[Path] = ()) -> "PipelineRun":
+        digest = hashlib.sha256()
+        for path in sorted((Path(p) for p in config_paths), key=str):
+            digest.update(str(path).encode("utf-8"))
+            try:
+                digest.update(path.read_bytes())
+            except OSError:
+                digest.update(b"<missing>")
+        return cls(
+            run_id=str(uuid.uuid4()),
+            started_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            config_hash=digest.hexdigest(),
+        )
+
+
+def _fsync_file(path: Path) -> None:
+    with path.open("rb") as handle:
+        os.fsync(handle.fileno())
+
+
+def _fsync_directory(path: Path) -> None:
+    try:
+        fd = os.open(path, os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def atomic_write_json(path: Path, payload: Mapping[str, object]) -> None:
+    """Escreve JSON e o promove de forma atômica no mesmo filesystem."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=f".{path.name}.", suffix=".tmp", dir=path.parent
+    )
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(payload, handle, ensure_ascii=False, indent=2, sort_keys=True)
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        tmp_path.replace(path)
+        _fsync_directory(path.parent)
+    finally:
+        tmp_path.unlink(missing_ok=True)
+
+
+def publish_snapshot(
+    run: PipelineRun,
+    *,
+    source_dir: Path,
+    snapshots_dir: Path,
+    pointer_path: Path,
+    report_path: Path,
+    artifacts: Iterable[str] = (
+        "master.m3u",
+        "normalized.m3u",
+        "functional.m3u",
+        "qos_best.m3u",
+        "at_risk.m3u",
+        "live.m3u",
+        "profiles",
+    ),
+) -> dict[str, object]:
+    """Publica uma cópia imutável de artefatos e depois troca um único ponteiro.
+
+    Os consumidores que entendem ``current.json`` nunca observam geração mista.
+    Arquivos legados em ``current/`` permanecem fora deste mecanismo durante a
+    fase de compatibilidade.
+    """
+    snapshots_dir.mkdir(parents=True, exist_ok=True)
+    final_dir = snapshots_dir / run.run_id
+    if final_dir.exists():
+        raise FileExistsError(f"snapshot ja existe: {final_dir}")
+    tmp_dir = Path(tempfile.mkdtemp(prefix=f".{run.run_id}.", dir=snapshots_dir))
+    copied: list[str] = []
+    try:
+        for name in artifacts:
+            source = source_dir / name
+            target = tmp_dir / name
+            if source.is_file():
+                shutil.copy2(source, target)
+                _fsync_file(target)
+                copied.append(name)
+            elif source.is_dir():
+                shutil.copytree(source, target)
+                for child in target.rglob("*"):
+                    if child.is_file():
+                        _fsync_file(child)
+                copied.append(f"{name}/")
+        hashes = {
+            str(path.relative_to(tmp_dir)): hashlib.sha256(
+                path.read_bytes()
+            ).hexdigest()
+            for path in sorted(tmp_dir.rglob("*"))
+            if path.is_file()
+        }
+        manifest = {
+            "run_id": run.run_id,
+            "started_at": run.started_at,
+            "config_hash": run.config_hash,
+            "artifacts": copied,
+            "sha256": hashes,
+        }
+        atomic_write_json(tmp_dir / "manifest.json", manifest)
+        _fsync_directory(tmp_dir)
+        tmp_dir.replace(final_dir)
+        _fsync_directory(snapshots_dir)
+        atomic_write_json(pointer_path, {**manifest, "snapshot": str(final_dir)})
+        atomic_write_json(report_path, {**manifest, "status": "published"})
+        return {**manifest, "snapshot": str(final_dir), "pointer": str(pointer_path)}
+    except Exception:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+        raise
+
+
+def run_metadata(
+    run: PipelineRun, *, status: str, **extra: object
+) -> dict[str, object]:
+    """Serializa metadados comuns de execução para relatórios de estágio."""
+    return {**asdict(run), "status": status, **extra}
+
+
+# P1: classificação determinística. Estas regras são deliberadamente pequenas:
+# preferimos ``unknown`` a uma inferência opaca que una canais diferentes.
+_QUALITY_RE = re.compile(
+    r"\b(?:sd|hd|fhd|uhd|4k|8k|h\.?(?:264|265)|hevc|av1|\d{3,4}p|backup)\b", re.I
+)
+_MOJIBAKE_RE = re.compile(r"(?:Ã.|Â.|â€|ðŸ)")
+_COUNTRY_RULES = (
+    ("br", re.compile(r"\b(?:brasil|brazil|br\b|globo|sbt|record|band)", re.I)),
+    ("pt", re.compile(r"\b(?:portugal|portugu[eê]s)", re.I)),
+    ("us", re.compile(r"\b(?:usa|united states|cnn|fox)", re.I)),
+)
+_LANGUAGE_RULES = (
+    ("pt", re.compile(r"\b(?:portugu[eê]s|dublado|legendado|brasil)", re.I)),
+    ("en", re.compile(r"\b(?:english|eng\b|usa|united states)", re.I)),
+    ("es", re.compile(r"\b(?:espa[nñ]ol|latino)", re.I)),
+)
+_GENRE_RULES = (
+    (
+        "sports",
+        re.compile(r"\b(?:sport|esporte|futebol|soccer|nba|nfl|ufc|tennis|f1)", re.I),
+    ),
+    ("news", re.compile(r"\b(?:news|not[ií]cia|jornal|cnn)", re.I)),
+    ("kids", re.compile(r"\b(?:kids?|infantil|cartoon|disney)", re.I)),
+    ("movies", re.compile(r"\b(?:filme|movie|cinema)", re.I)),
+    ("series", re.compile(r"\b(?:s[eé]rie|series|epis[oó]dio)", re.I)),
+    ("music", re.compile(r"\b(?:music|m[uú]sica|mtv)", re.I)),
+)
+
+
+def _readability_score(value: str) -> int:
+    """Heurística conservadora usada somente para decidir correção de mojibake."""
+    return sum(ch.isalpha() or ch.isdigit() or ch.isspace() for ch in value) - 4 * len(
+        _MOJIBAKE_RE.findall(value)
+    )
+
+
+def repair_mojibake(value: str) -> tuple[str, str | None]:
+    """Corrige latin-1 interpretado como UTF-8 apenas quando melhora a leitura."""
+    value = value.strip()
+    if not value or not _MOJIBAKE_RE.search(value):
+        return value, None
+    try:
+        candidate = value.encode("latin1").decode("utf-8")
+    except (UnicodeEncodeError, UnicodeDecodeError):
+        return value, None
+    if _readability_score(candidate) > _readability_score(value):
+        return candidate, "latin1_as_utf8_improved_readability"
+    return value, None
+
+
+def normalize_channel_title(title: str) -> str:
+    """Remove apenas sufixos técnicos, preservando a identidade editorial."""
+    corrected, _reason = repair_mojibake(title)
+    value = _QUALITY_RE.sub(" ", corrected.casefold())
+    value = unicodedata.normalize("NFKD", value)
+    value = "".join(ch for ch in value if not unicodedata.combining(ch))
+    value = re.sub(r"[^a-z0-9]+", " ", value).strip()
+    return re.sub(r"\s+", " ", value)
+
+
+def _attr(attrs: Mapping[str, str], *names: str) -> str:
+    for name in names:
+        value = str(attrs.get(name, "")).strip()
+        if value:
+            return value
+    return ""
+
+
+def classify_category(
+    title: str, attrs: Mapping[str, str], source_group_raw: str = "", source: str = ""
+) -> Category:
+    """Classifica sem apagar metadados crus; toda dimensão recebe um valor."""
+    corrected, correction_reason = repair_mojibake(title)
+    group, group_reason = repair_mojibake(source_group_raw)
+    text = " ".join((corrected, group, source, _attr(attrs, "tvg-name", "tvg-id")))
+    lowered = text.casefold()
+    country = _attr(attrs, "tvg-country", "country").casefold() or "unknown"
+    language = _attr(attrs, "tvg-language", "language").casefold() or "unknown"
+    genre = "unknown"
+    for candidate, pattern in _COUNTRY_RULES:
+        if country == "unknown" and pattern.search(lowered):
+            country = candidate
+    for candidate, pattern in _LANGUAGE_RULES:
+        if language == "unknown" and pattern.search(lowered):
+            language = candidate
+    for candidate, pattern in _GENRE_RULES:
+        if pattern.search(lowered):
+            genre = candidate
+            break
+    kind = (
+        "vod"
+        if re.search(r"\b(?:vod|filme|movie|s[eé]rie|epis[oó]dio)\b", lowered)
+        else "linear"
+    )
+    quality_match = _QUALITY_RE.search(text)
+    quality = (
+        quality_match.group(0).lower().replace(".", "") if quality_match else "unknown"
+    )
+    provider = _attr(attrs, "iptv-provider", "provider") or (
+        source.strip() or "unknown"
+    )
+    known = sum(
+        value != "unknown" for value in (country, language, genre, quality, provider)
+    )
+    reason_parts = [
+        "attrs"
+        if _attr(attrs, "tvg-country", "country", "tvg-language", "language")
+        else "rules"
+    ]
+    if correction_reason or group_reason:
+        reason_parts.append(correction_reason or group_reason or "")
+    return Category(
+        country,
+        language,
+        kind,
+        genre,
+        quality,
+        provider,
+        round(min(0.95, 0.25 + known * 0.14), 2),
+        "+".join(reason_parts),
+        corrected if correction_reason else None,
+    )
+
+
+def ambiguous_tvg_ids(entries: Iterable[object]) -> set[str]:
+    """IDs que apontam para títulos distintos; nunca são chave global isolada."""
+    titles_by_id: dict[str, set[str]] = {}
+    for entry in entries:
+        attrs = getattr(entry, "attrs", {}) or {}
+        tvg_id = str(attrs.get("tvg-id", "")).strip().casefold()
+        title = normalize_channel_title(str(getattr(entry, "title", "")))
+        if tvg_id and title:
+            titles_by_id.setdefault(tvg_id, set()).add(title)
+    ambiguous: set[str] = set()
+    for tvg_id, titles in titles_by_id.items():
+        compact = {value.replace(" ", "") for value in titles}
+        # Títulos que só acrescentam descrição editorial ("Ao vivo Futebol")
+        # não são materialmente distintos do nome-base. Regiões/nome próprio
+        # diferentes não satisfazem esta relação e permanecem ambíguos.
+        if any(
+            not (left in right or right in left)
+            for left in compact
+            for right in compact
+        ):
+            ambiguous.add(tvg_id)
+    return ambiguous
+
+
+def resolve_channel_identity(
+    title: str,
+    attrs: Mapping[str, str],
+    *,
+    source_group_raw: str = "",
+    source: str = "",
+    ambiguous_ids: set[str] | None = None,
+) -> ChannelIdentity:
+    """Resolve uma chave de canal com evidências, confiança e motivo explícitos."""
+    normalized = normalize_channel_title(title)
+    tvg_id = _attr(attrs, "tvg-id").casefold()
+    category = classify_category(title, attrs, source_group_raw, source)
+    ambiguous_ids = ambiguous_ids or set()
+    if tvg_id and tvg_id not in ambiguous_ids and normalized:
+        return ChannelIdentity(
+            f"id:{tvg_id}",
+            "tvg_id_confirmed_by_title",
+            0.9,
+            normalized,
+            "tvg-id unique in batch + normalized title",
+        )
+    evidence = (
+        f"{normalized}|{category.country}|{category.language}|{category.content_kind}"
+    )
+    if normalized:
+        reason = (
+            "ambiguous tvg-id; composite fallback"
+            if tvg_id
+            else "normalized title + category evidence"
+        )
+        return ChannelIdentity(
+            f"name:{evidence}", "composite", 0.62 if tvg_id else 0.7, normalized, reason
+        )
+    return ChannelIdentity(
+        "raw:" + (title.strip().casefold() or "unknown"),
+        "raw",
+        0.2,
+        "unknown",
+        "missing title",
+    )
+
+
+def _private_directory(path: Path) -> None:
+    path.mkdir(parents=True, exist_ok=True)
+    try:
+        path.chmod(0o700)
+    except OSError:
+        pass
+
+
+class CatalogStore:
+    """Repositório SQLite local do catálogo, seguro para reabrir em cada estágio."""
+
+    def __init__(self, path: Path):
+        self.path = Path(path)
+        _private_directory(self.path.parent)
+        self.connection = sqlite3.connect(self.path, timeout=10, isolation_level=None)
+        self.connection.row_factory = sqlite3.Row
+        self.connection.execute("PRAGMA foreign_keys=ON")
+        self.connection.execute("PRAGMA busy_timeout=10000")
+        self.connection.execute("PRAGMA journal_mode=WAL")
+        self.connection.execute("PRAGMA synchronous=NORMAL")
+        self._check_integrity()
+        self.migrate()
+        self._secure_database_files()
+
+    def close(self) -> None:
+        self._secure_database_files()
+        self.connection.close()
+
+    def _secure_database_files(self) -> None:
+        for path in (
+            self.path,
+            self.path.with_name(self.path.name + "-wal"),
+            self.path.with_name(self.path.name + "-shm"),
+        ):
+            try:
+                if path.exists():
+                    path.chmod(0o600)
+            except OSError:
+                pass
+
+    def __enter__(self) -> "CatalogStore":
+        return self
+
+    def __exit__(self, *_args: object) -> None:
+        self.close()
+
+    def _check_integrity(self) -> None:
+        # A verificação completa percorre todos os índices e até quick_check
+        # lê o banco inteiro em catálogos grandes. No caminho diário, erros de
+        # SQLite já são isolados por ``catalog_shadow``; a auditoria completa é
+        # explícita em ``catalog-verify``. Operadores podem solicitar o check
+        # de abertura para diagnósticos sem degradar cada estágio do pipeline.
+        if os.environ.get("IPTV_CATALOG_STARTUP_CHECK", "").strip().lower() not in {
+            "1",
+            "true",
+            "yes",
+        }:
+            return
+        resolved = self.path.resolve()
+        if resolved in _QUICK_CHECKED_CATALOGS:
+            return
+        result = self.connection.execute("PRAGMA quick_check(1)").fetchone()[0]
+        if result != "ok":
+            raise CatalogCorruptionError(f"catalog quick_check failed: {result}")
+        _QUICK_CHECKED_CATALOGS.add(resolved)
+
+    def verify_integrity(self) -> None:
+        """Executa a auditoria SQLite completa sob demanda operacional."""
+        result = self.connection.execute("PRAGMA integrity_check").fetchone()[0]
+        if result != "ok":
+            raise CatalogCorruptionError(f"catalog integrity_check failed: {result}")
+
+    def migrate(self) -> None:
+        version = int(self.connection.execute("PRAGMA user_version").fetchone()[0])
+        if version > CATALOG_SCHEMA_VERSION:
+            raise RuntimeError(
+                f"catalog schema {version} is newer than supported {CATALOG_SCHEMA_VERSION}"
+            )
+        if version == CATALOG_SCHEMA_VERSION:
+            return
+        if version and self.path.exists():
+            backups = self.path.parent / "backups"
+            _private_directory(backups)
+            stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+            shutil.copy2(self.path, backups / f"catalog-{stamp}.db")
+        if version == 1:
+            self._migrate_v1_to_v2()
+            version = 2
+        if version == 2:
+            self._migrate_v2_to_v3()
+            version = 3
+        if version == 3:
+            self._migrate_v3_to_v4()
+            return
+        self.connection.executescript("""
+                BEGIN IMMEDIATE;
+                CREATE TABLE IF NOT EXISTS pipeline_runs (
+                  run_id TEXT PRIMARY KEY, started_at TEXT NOT NULL, finished_at TEXT,
+                  config_hash TEXT NOT NULL, input_hash TEXT, status TEXT NOT NULL, schema_version INTEGER NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS sources (
+                  source_id INTEGER PRIMARY KEY, name TEXT NOT NULL, url_ref TEXT NOT NULL,
+                  source_group TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, metadata_json TEXT NOT NULL DEFAULT '{}',
+                  UNIQUE(name, url_ref)
+                );
+                CREATE TABLE IF NOT EXISTS source_fetches (
+                  run_id TEXT NOT NULL REFERENCES pipeline_runs(run_id), source_id INTEGER NOT NULL REFERENCES sources(source_id),
+                  status TEXT NOT NULL, http_status INTEGER, bytes INTEGER, detail_sanitized TEXT, fetched_at TEXT NOT NULL, raw_path TEXT,
+                  PRIMARY KEY(run_id, source_id)
+                );
+                CREATE TABLE IF NOT EXISTS streams (
+                  stream_id INTEGER PRIMARY KEY, canonical_url TEXT NOT NULL UNIQUE, cache_key TEXT NOT NULL UNIQUE,
+                  host TEXT, scheme TEXT, first_seen_at TEXT NOT NULL, last_seen_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS stream_variants (
+                  variant_id INTEGER PRIMARY KEY, stream_id INTEGER NOT NULL REFERENCES streams(stream_id), export_url_ref TEXT NOT NULL,
+                  authorization_fingerprint TEXT NOT NULL DEFAULT '', first_seen_at TEXT NOT NULL, last_seen_at TEXT NOT NULL,
+                  secret_fingerprint TEXT NOT NULL DEFAULT '',
+                  UNIQUE(stream_id, export_url_ref, authorization_fingerprint)
+                );
+                CREATE TABLE IF NOT EXISTS stream_origins (
+                  origin_id INTEGER PRIMARY KEY, run_id TEXT NOT NULL REFERENCES pipeline_runs(run_id), variant_id INTEGER NOT NULL REFERENCES stream_variants(variant_id),
+                  source_id INTEGER NOT NULL REFERENCES sources(source_id), raw_title TEXT NOT NULL, raw_attrs_json TEXT NOT NULL,
+                  raw_extra_json TEXT NOT NULL DEFAULT '[]', raw_source_notes TEXT NOT NULL DEFAULT '',
+                  source_group_raw TEXT NOT NULL, ordinal INTEGER NOT NULL, UNIQUE(run_id, source_id, ordinal)
+                );
+                CREATE TABLE IF NOT EXISTS channel_resolutions (
+                  run_id TEXT NOT NULL REFERENCES pipeline_runs(run_id), variant_id INTEGER NOT NULL REFERENCES stream_variants(variant_id),
+                  channel_key TEXT NOT NULL, strategy TEXT NOT NULL, confidence REAL NOT NULL, title_normalized TEXT NOT NULL,
+                  country TEXT NOT NULL, language TEXT NOT NULL, kind TEXT NOT NULL, genre TEXT NOT NULL, quality TEXT NOT NULL, reason TEXT NOT NULL,
+                  PRIMARY KEY(run_id, variant_id)
+                );
+                CREATE TABLE IF NOT EXISTS validation_results (
+                  run_id TEXT NOT NULL REFERENCES pipeline_runs(run_id), variant_id INTEGER NOT NULL REFERENCES stream_variants(variant_id),
+                  status TEXT NOT NULL, stage TEXT NOT NULL, detail_sanitized TEXT NOT NULL, latency_ms REAL, checked_at TEXT NOT NULL, cache_hit INTEGER NOT NULL,
+                  PRIMARY KEY(run_id, variant_id)
+                );
+                CREATE TABLE IF NOT EXISTS logo_assets (
+                  logo_key INTEGER PRIMARY KEY, canonical_url TEXT NOT NULL UNIQUE, original_url_ref TEXT NOT NULL,
+                  declared_ext TEXT NOT NULL, first_seen_at TEXT NOT NULL, last_seen_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS logo_observations (
+                  run_id TEXT NOT NULL REFERENCES pipeline_runs(run_id), variant_id INTEGER NOT NULL REFERENCES stream_variants(variant_id), logo_key INTEGER NOT NULL REFERENCES logo_assets(logo_key),
+                  origin TEXT NOT NULL, priority INTEGER NOT NULL, content_type TEXT, bytes INTEGER, sha256 TEXT, status TEXT NOT NULL,
+                  http_status INTEGER, checked_at TEXT NOT NULL, expires_at TEXT, error_sanitized TEXT,
+                  etag TEXT, last_modified TEXT, final_url_ref TEXT, duration_ms REAL,
+                  PRIMARY KEY(run_id, variant_id, logo_key)
+                );
+                CREATE INDEX IF NOT EXISTS idx_stream_variants_stream ON stream_variants(stream_id);
+                CREATE INDEX IF NOT EXISTS idx_origins_run_variant ON stream_origins(run_id, variant_id);
+                CREATE INDEX IF NOT EXISTS idx_validation_run_variant ON validation_results(run_id, variant_id);
+                CREATE INDEX IF NOT EXISTS idx_validation_variant_checked ON validation_results(variant_id, checked_at DESC);
+                CREATE INDEX IF NOT EXISTS idx_logo_observations_expires ON logo_observations(expires_at);
+                PRAGMA user_version=4;
+                COMMIT;
+            """)
+
+    def _migrate_v1_to_v2(self) -> None:
+        """Remove URLs secretas do esquema v1 sem alterar proveniência.
+
+        A cópia de segurança já é criada pelo chamador. A migração é local e
+        transacional: se qualquer atualização falhar, o banco v1 permanece.
+        """
+        self.connection.execute("BEGIN IMMEDIATE")
+        try:
+            self.connection.execute(
+                "ALTER TABLE stream_variants ADD COLUMN secret_fingerprint TEXT NOT NULL DEFAULT ''"
+            )
+            streams = self.connection.execute(
+                "SELECT stream_id, canonical_url FROM streams"
+            ).fetchall()
+            for row in streams:
+                key = catalog_url_key(str(row["canonical_url"]))
+                self.connection.execute(
+                    "UPDATE streams SET canonical_url=?, cache_key=? WHERE stream_id=?",
+                    (key, key, int(row["stream_id"])),
+                )
+            variants = self.connection.execute(
+                "SELECT variant_id, export_url_ref, authorization_fingerprint FROM stream_variants"
+            ).fetchall()
+            for row in variants:
+                url_ref = str(row["export_url_ref"])
+                auth = str(row["authorization_fingerprint"] or "")
+                self.connection.execute(
+                    "UPDATE stream_variants SET export_url_ref=?, secret_fingerprint=? WHERE variant_id=?",
+                    (
+                        catalog_export_url_ref(url_ref, authorization_fingerprint=auth),
+                        catalog_variant_fingerprint(
+                            url_ref, authorization_fingerprint=auth
+                        ),
+                        int(row["variant_id"]),
+                    ),
+                )
+            self.connection.execute("PRAGMA user_version=2")
+        except Exception:
+            self.connection.execute("ROLLBACK")
+            raise
+        else:
+            self.connection.execute("COMMIT")
+            # UPDATE não garante remover os bytes antigos das páginas livres;
+            # reescrever e truncar o WAL evita que um token v1 permaneça no
+            # banco operacional após a migração de privacidade.
+            self.connection.execute("VACUUM")
+            self.connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+
+    def _migrate_v2_to_v3(self) -> None:
+        """Acrescenta detalhes estruturais M3U sem introduzir dados sensíveis.
+
+        Bancos v2 não tinham como distinguir extras de uma entrada nem as
+        notas da origem. Entradas históricas começam com valores vazios: tentar
+        inferi-los a partir do SQLite poderia reintroduzir URLs secretas.
+        """
+        self.connection.execute("BEGIN IMMEDIATE")
+        try:
+            exists = self.connection.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='stream_origins'"
+            ).fetchone()
+            if exists is not None:
+                self.connection.execute(
+                    "ALTER TABLE stream_origins ADD COLUMN raw_extra_json TEXT NOT NULL DEFAULT '[]'"
+                )
+                self.connection.execute(
+                    "ALTER TABLE stream_origins ADD COLUMN raw_source_notes TEXT NOT NULL DEFAULT 'raw download'"
+                )
+            self.connection.execute("PRAGMA user_version=3")
+        except Exception:
+            self.connection.execute("ROLLBACK")
+            raise
+        else:
+            self.connection.execute("COMMIT")
+            # ALTER TABLE deixa páginas antigas no arquivo/WAL. Reescrevê-las
+            # mantém o mesmo contrato de higiene aplicado na migração v1→v2.
+            self.connection.execute("VACUUM")
+            self.connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+
+    def _migrate_v3_to_v4(self) -> None:
+        """Opacifica URLs de logos e acrescenta metadados de revalidação.
+
+        O schema v3 podia persistir tokens de query em ``canonical_url``.
+        Reescrever o banco e o WAL elimina esses valores históricos e passa a
+        guardar somente uma HMAC, além de ETag/Last-Modified e duração.
+        """
+        self.connection.execute("BEGIN IMMEDIATE")
+        try:
+            exists = self.connection.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='logo_assets'"
+            ).fetchone()
+            if exists is not None:
+                observations = self.connection.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='logo_observations'"
+                ).fetchone()
+                if observations is not None:
+                    columns = {
+                        str(row[1])
+                        for row in self.connection.execute(
+                            "PRAGMA table_info(logo_observations)"
+                        ).fetchall()
+                    }
+                    for name, declaration in (
+                        ("etag", "TEXT"),
+                        ("last_modified", "TEXT"),
+                        ("final_url_ref", "TEXT"),
+                        ("duration_ms", "REAL"),
+                    ):
+                        if name not in columns:
+                            self.connection.execute(
+                                f"ALTER TABLE logo_observations ADD COLUMN {name} {declaration}"
+                            )
+                assets = self.connection.execute(
+                    "SELECT logo_key,canonical_url FROM logo_assets"
+                ).fetchall()
+                for row in assets:
+                    raw_url = str(row["canonical_url"])
+                    self.connection.execute(
+                        "UPDATE logo_assets SET canonical_url=?,original_url_ref=? WHERE logo_key=?",
+                        (
+                            logo_url_key(raw_url),
+                            sanitize_logo_url(raw_url),
+                            int(row["logo_key"]),
+                        ),
+                    )
+            self.connection.execute("PRAGMA user_version=4")
+        except Exception:
+            self.connection.execute("ROLLBACK")
+            raise
+        else:
+            self.connection.execute("COMMIT")
+            self.connection.execute("VACUUM")
+            self.connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+
+    @contextmanager
+    def transaction(self) -> Iterator[None]:
+        self.connection.execute("BEGIN IMMEDIATE")
+        try:
+            yield
+        except Exception:
+            self.connection.execute("ROLLBACK")
+            raise
+        else:
+            self.connection.execute("COMMIT")
+
+    def upsert_run(
+        self, run: PipelineRun, status: str = "running", finished_at: str | None = None
+    ) -> None:
+        self.connection.execute(
+            """INSERT INTO pipeline_runs(run_id, started_at, finished_at, config_hash, status, schema_version)
+            VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(run_id) DO UPDATE SET status=excluded.status, finished_at=COALESCE(excluded.finished_at, pipeline_runs.finished_at)""",
+            (
+                run.run_id,
+                run.started_at,
+                finished_at,
+                run.config_hash,
+                status,
+                CATALOG_SCHEMA_VERSION,
+            ),
+        )
+
+    def _source_id(
+        self,
+        name: str,
+        url_ref: str,
+        group: str,
+        metadata: Mapping[str, object] | None = None,
+    ) -> int:
+        payload = json.dumps(metadata or {}, ensure_ascii=False, sort_keys=True)
+        self.connection.execute(
+            """INSERT INTO sources(name,url_ref,source_group,metadata_json) VALUES(?,?,?,?)
+            ON CONFLICT(name,url_ref) DO UPDATE SET source_group=excluded.source_group, metadata_json=excluded.metadata_json""",
+            (name, sanitize_url(url_ref), group, payload),
+        )
+        return int(
+            self.connection.execute(
+                "SELECT source_id FROM sources WHERE name=? AND url_ref=?",
+                (name, sanitize_url(url_ref)),
+            ).fetchone()[0]
+        )
+
+    def _variant_id(self, url: str) -> int:
+        identity = canonicalize_stream_url(url)
+        parsed = urlsplit(identity.canonical_url)
+        now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        stream_key = catalog_url_key(identity.canonical_url)
+        self.connection.execute(
+            """INSERT INTO streams(canonical_url,cache_key,host,scheme,first_seen_at,last_seen_at) VALUES(?,?,?,?,?,?)
+            ON CONFLICT(canonical_url) DO UPDATE SET last_seen_at=excluded.last_seen_at""",
+            (stream_key, stream_key, parsed.hostname or "", parsed.scheme, now, now),
+        )
+        stream_id = int(
+            self.connection.execute(
+                "SELECT stream_id FROM streams WHERE canonical_url=?", (stream_key,)
+            ).fetchone()[0]
+        )
+        # A referência exportável é sempre saneada. O segredo necessário para
+        # reidratá-la é apenas uma HMAC local, nunca a URL ou a credencial.
+        auth = identity.authorization_fingerprint or ""
+        export_url_ref = catalog_export_url_ref(
+            identity.raw_url, authorization_fingerprint=auth
+        )
+        secret = catalog_variant_fingerprint(
+            identity.raw_url, authorization_fingerprint=auth
+        )
+        self.connection.execute(
+            """INSERT INTO stream_variants(stream_id,export_url_ref,authorization_fingerprint,first_seen_at,last_seen_at,secret_fingerprint) VALUES(?,?,?,?,?,?)
+            ON CONFLICT(stream_id,export_url_ref,authorization_fingerprint) DO UPDATE SET last_seen_at=excluded.last_seen_at, secret_fingerprint=excluded.secret_fingerprint""",
+            (stream_id, export_url_ref, auth, now, now, secret),
+        )
+        return int(
+            self.connection.execute(
+                "SELECT variant_id FROM stream_variants WHERE stream_id=? AND export_url_ref=? AND authorization_fingerprint=?",
+                (stream_id, export_url_ref, identity.authorization_fingerprint or ""),
+            ).fetchone()[0]
+        )
+
+    def record_entry(
+        self,
+        run: PipelineRun,
+        entry: object,
+        ordinal: int,
+        *,
+        ambiguous_ids: set[str] | None = None,
+    ) -> int:
+        attrs = _safe_entry_attrs(dict(getattr(entry, "attrs", {}) or {}))
+        source = str(getattr(entry, "source", "unknown"))
+        source_url = str(getattr(entry, "source_url", ""))
+        # A origem materializada após ``write_playlist`` é a única que já
+        # representa exatamente o contrato público M3U. Preserve sua linha
+        # EXTINF (ainda saneada) para que o exportador direto não tente
+        # reinterpretar atributos malformados ou escapes históricos. URLs
+        # continuam sendo reidratadas apenas do snapshot efêmero pelo
+        # exportador; esta referência nunca persiste segredo literal.
+        if source_url.startswith("catalog-normalized-rendered://"):
+            attrs["_catalog_title_rendered"] = "1"
+            raw_extinf = _sanitize_catalog_metadata(
+                str(getattr(entry, "raw_extinf", ""))
+            )
+            if raw_extinf.startswith("#EXTINF:"):
+                attrs["_catalog_extinf"] = raw_extinf
+        group = str(getattr(entry, "source_group", ""))
+        notes = _sanitize_catalog_metadata(str(getattr(entry, "source_notes", "")))
+        extra = _safe_entry_extra(getattr(entry, "extra", []) or [])
+        variant_id = self._variant_id(str(getattr(entry, "url", "")))
+        source_id = self._source_id(source, source_url, group)
+        self.connection.execute(
+            """INSERT INTO stream_origins(run_id,variant_id,source_id,raw_title,raw_attrs_json,raw_extra_json,raw_source_notes,source_group_raw,ordinal)
+            VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(run_id,source_id,ordinal) DO UPDATE SET variant_id=excluded.variant_id,raw_title=excluded.raw_title,raw_attrs_json=excluded.raw_attrs_json,raw_extra_json=excluded.raw_extra_json,raw_source_notes=excluded.raw_source_notes,source_group_raw=excluded.source_group_raw""",
+            (
+                run.run_id,
+                variant_id,
+                source_id,
+                str(getattr(entry, "title", "")),
+                json.dumps(attrs, ensure_ascii=False, sort_keys=True),
+                json.dumps(extra, ensure_ascii=False),
+                notes,
+                group,
+                ordinal,
+            ),
+        )
+        category = classify_category(
+            str(getattr(entry, "title", "")), attrs, group, source
+        )
+        channel = resolve_channel_identity(
+            str(getattr(entry, "title", "")),
+            attrs,
+            source_group_raw=group,
+            source=source,
+            ambiguous_ids=ambiguous_ids,
+        )
+        self.connection.execute(
+            """INSERT INTO channel_resolutions(run_id,variant_id,channel_key,strategy,confidence,title_normalized,country,language,kind,genre,quality,reason)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(run_id,variant_id) DO UPDATE SET channel_key=excluded.channel_key,strategy=excluded.strategy,confidence=excluded.confidence,title_normalized=excluded.title_normalized,country=excluded.country,language=excluded.language,kind=excluded.kind,genre=excluded.genre,quality=excluded.quality,reason=excluded.reason""",
+            (
+                run.run_id,
+                variant_id,
+                channel.key,
+                channel.strategy,
+                channel.confidence,
+                channel.title_normalized,
+                category.country,
+                category.language,
+                category.content_kind,
+                category.genre,
+                category.quality,
+                f"{channel.reason}; category={category.reason}",
+            ),
+        )
+        return variant_id
+
+    def backfill_origin_structure(
+        self, run: PipelineRun, entry: object, ordinal: int
+    ) -> bool:
+        """Completa campos v3 a partir do arquivo raw local da mesma execução.
+
+        Esta operação não cria proveniência nova e não lê snapshots. Ela só
+        atualiza uma origem existente quando fonte, ordinal e fingerprint da
+        variante ainda coincidem, preservando a fronteira de segredos de
+        ``record_entry``.
+        """
+        attrs = _safe_entry_attrs(dict(getattr(entry, "attrs", {}) or {}))
+        source = str(getattr(entry, "source", "unknown"))
+        source_url = str(getattr(entry, "source_url", ""))
+        group = str(getattr(entry, "source_group", ""))
+        notes = _sanitize_catalog_metadata(str(getattr(entry, "source_notes", "")))
+        extra = _safe_entry_extra(getattr(entry, "extra", []) or [])
+        source_id = self._source_id(source, source_url, group)
+        variant_id = self._variant_id(str(getattr(entry, "url", "")))
+        result = self.connection.execute(
+            """UPDATE stream_origins
+                  SET raw_title=?,raw_attrs_json=?,raw_extra_json=?,raw_source_notes=?,source_group_raw=?
+                WHERE run_id=? AND source_id=? AND ordinal=? AND variant_id=?""",
+            (
+                str(getattr(entry, "title", "")),
+                json.dumps(attrs, ensure_ascii=False, sort_keys=True),
+                json.dumps(extra, ensure_ascii=False),
+                notes,
+                group,
+                run.run_id,
+                source_id,
+                ordinal,
+                variant_id,
+            ),
+        )
+        return result.rowcount == 1
+
+    def backfill_variant_structure(self, run: PipelineRun, entry: object) -> int:
+        """Recupera estrutura v3 de um snapshot legado, sem persistir a URL.
+
+        A URL é usada só para localizar a variante por HMAC durante a chamada.
+        Todas as origens da variante recebem a mesma estrutura normalizada;
+        assim, a seleção determinística do exportador não volta a depender do
+        snapshot depois desta recuperação única.
+        """
+        attrs = _safe_entry_attrs(dict(getattr(entry, "attrs", {}) or {}))
+        attrs["_catalog_title_rendered"] = "1"
+        raw_extinf = _sanitize_catalog_metadata(str(getattr(entry, "raw_extinf", "")))
+        if raw_extinf.startswith("#EXTINF:"):
+            attrs["_catalog_extinf"] = raw_extinf
+        extra = [
+            value
+            for value in _safe_entry_extra(getattr(entry, "extra", []) or [])
+            if value.startswith(("#EXTVLCOPT", "#KODIPROP", "#EXTGRP"))
+        ]
+        variant_id = self._variant_id(str(getattr(entry, "url", "")))
+        result = self.connection.execute(
+            """UPDATE stream_origins
+                  SET raw_title=?,raw_attrs_json=?,raw_extra_json=?,raw_source_notes=?,source_group_raw=?
+                WHERE run_id=? AND variant_id=?""",
+            (
+                str(getattr(entry, "title", "")),
+                json.dumps(attrs, ensure_ascii=False, sort_keys=True),
+                json.dumps(extra, ensure_ascii=False),
+                _sanitize_catalog_metadata(str(getattr(entry, "source_notes", ""))),
+                str(getattr(entry, "source_group", "")),
+                run.run_id,
+                variant_id,
+            ),
+        )
+        return result.rowcount
+
+    def record_validation(
+        self,
+        run: PipelineRun,
+        entry: object,
+        ok: bool,
+        detail: str,
+        latency_ms: float | None,
+        cache_hit: bool,
+    ) -> None:
+        variant_id = self._variant_id(str(getattr(entry, "url", "")))
+        self.connection.execute(
+            """INSERT INTO validation_results(run_id,variant_id,status,stage,detail_sanitized,latency_ms,checked_at,cache_hit)
+            VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(run_id,variant_id) DO UPDATE SET status=excluded.status,stage=excluded.stage,detail_sanitized=excluded.detail_sanitized,latency_ms=excluded.latency_ms,checked_at=excluded.checked_at,cache_hit=excluded.cache_hit""",
+            (
+                run.run_id,
+                variant_id,
+                "ok" if ok else "failed",
+                "cache" if cache_hit else "active",
+                sanitize_url(detail) if "://" in detail else detail[:500],
+                latency_ms,
+                datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                int(cache_hit),
+            ),
+        )
+
+    def record_fetch(
+        self,
+        run: PipelineRun,
+        *,
+        name: str,
+        url_ref: str,
+        group: str,
+        status: str,
+        http_status: int | None = None,
+        bytes_count: int | None = None,
+        detail: str = "",
+        raw_path: str = "",
+    ) -> None:
+        source_id = self._source_id(name, url_ref, group)
+        self.connection.execute(
+            """INSERT INTO source_fetches(run_id,source_id,status,http_status,bytes,detail_sanitized,fetched_at,raw_path) VALUES(?,?,?,?,?,?,?,?)
+            ON CONFLICT(run_id,source_id) DO UPDATE SET status=excluded.status,http_status=excluded.http_status,bytes=excluded.bytes,detail_sanitized=excluded.detail_sanitized,fetched_at=excluded.fetched_at,raw_path=excluded.raw_path""",
+            (
+                run.run_id,
+                source_id,
+                status,
+                http_status,
+                bytes_count,
+                sanitize_url(detail) if "://" in detail else detail[:500],
+                datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                raw_path,
+            ),
+        )
+
+    def record_logo_observation(
+        self,
+        run: PipelineRun,
+        entry: object,
+        *,
+        logo_url: str,
+        origin: str,
+        priority: int,
+        status: str,
+        content_type: str = "",
+        bytes_count: int = 0,
+        sha256: str = "",
+        http_status: int | None = None,
+        expires_at: str | None = None,
+        error: str = "",
+        etag: str = "",
+        last_modified: str = "",
+        final_url: str = "",
+        duration_ms: float | None = None,
+    ) -> None:
+        """Persiste observação de logo sem alterar a elegibilidade do stream."""
+        canonical = logo_url_key(logo_url)
+        now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        suffix = Path(urlsplit(canonical).path).suffix.lower().lstrip(".") or "unknown"
+        self.connection.execute(
+            """INSERT INTO logo_assets(canonical_url,original_url_ref,declared_ext,first_seen_at,last_seen_at)
+            VALUES(?,?,?,?,?) ON CONFLICT(canonical_url) DO UPDATE SET last_seen_at=excluded.last_seen_at""",
+            (canonical, sanitize_logo_url(logo_url), suffix, now, now),
+        )
+        logo_key = int(
+            self.connection.execute(
+                "SELECT logo_key FROM logo_assets WHERE canonical_url=?", (canonical,)
+            ).fetchone()[0]
+        )
+        variant_id = self._variant_id(str(getattr(entry, "url", "")))
+        self.connection.execute(
+            """INSERT INTO logo_observations(run_id,variant_id,logo_key,origin,priority,content_type,bytes,sha256,status,http_status,checked_at,expires_at,error_sanitized,etag,last_modified,final_url_ref,duration_ms)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(run_id,variant_id,logo_key) DO UPDATE SET origin=excluded.origin,priority=excluded.priority,content_type=excluded.content_type,bytes=excluded.bytes,sha256=excluded.sha256,status=excluded.status,http_status=excluded.http_status,checked_at=excluded.checked_at,expires_at=excluded.expires_at,error_sanitized=excluded.error_sanitized,etag=excluded.etag,last_modified=excluded.last_modified,final_url_ref=excluded.final_url_ref,duration_ms=excluded.duration_ms""",
+            (
+                run.run_id,
+                variant_id,
+                logo_key,
+                origin,
+                priority,
+                content_type[:120],
+                bytes_count,
+                sha256,
+                status,
+                http_status,
+                now,
+                expires_at,
+                sanitize_url(error) if "://" in error else error[:500],
+                etag[:500],
+                last_modified[:200],
+                sanitize_logo_url(final_url) if final_url else "",
+                duration_ms,
+            ),
+        )
+
+    def consumer_metadata(
+        self, run_id: str, variant_fingerprints: Iterable[str]
+    ) -> dict[str, dict[str, object]]:
+        """Retorna metadados seguros para consumidores de um snapshot publicado.
+
+        A chave é uma HMAC de variante calculada localmente; URLs não são
+        persistidas nem retornadas por esta API.
+        """
+        fingerprints = [item for item in variant_fingerprints if item]
+        result: dict[str, dict[str, object]] = {}
+        for offset in range(0, len(fingerprints), 500):
+            values = fingerprints[offset : offset + 500]
+            marks = ",".join("?" for _ in values)
+            rows = self.connection.execute(
+                f"""SELECT v.secret_fingerprint,c.channel_key,c.strategy,c.confidence,
+                           c.country,c.language,c.kind,c.genre,c.quality,
+                           vr.status AS validation_status,
+                           (SELECT o.status FROM logo_observations o
+                              WHERE o.run_id=c.run_id AND o.variant_id=c.variant_id
+                              ORDER BY o.checked_at DESC LIMIT 1) AS logo_status
+                    FROM stream_variants v
+                    JOIN channel_resolutions c ON c.variant_id=v.variant_id AND c.run_id=?
+                    LEFT JOIN validation_results vr ON vr.variant_id=v.variant_id AND vr.run_id=c.run_id
+                    WHERE v.secret_fingerprint IN ({marks})""",
+                [run_id, *values],
+            ).fetchall()
+            for row in rows:
+                result[str(row["secret_fingerprint"])] = {
+                    key: row[key]
+                    for key in (
+                        "channel_key",
+                        "strategy",
+                        "confidence",
+                        "country",
+                        "language",
+                        "kind",
+                        "genre",
+                        "quality",
+                        "validation_status",
+                        "logo_status",
+                    )
+                    if row[key] is not None
+                }
+        return result
+
+    def latest_logo_observations(
+        self, urls: Iterable[str], *, now: str | None = None
+    ) -> dict[str, dict[str, object]]:
+        """Retorna em lote a observação mais recente e seu estado de frescor."""
+        now = now or datetime.now(timezone.utc).isoformat(timespec="seconds")
+        requested = list(dict.fromkeys(urls))
+        by_key: dict[str, list[str]] = {}
+        for url in requested:
+            by_key.setdefault(logo_url_key(url), []).append(url)
+        result: dict[str, dict[str, object]] = {}
+        keys = list(by_key)
+        for offset in range(0, len(keys), 400):
+            chunk = keys[offset : offset + 400]
+            marks = ",".join("?" for _ in chunk)
+            rows = self.connection.execute(
+                f"""SELECT a.canonical_url,o.status,o.content_type,o.bytes,o.sha256,
+                           o.http_status,o.error_sanitized,o.expires_at,o.etag,
+                           o.last_modified,o.final_url_ref,o.duration_ms,o.checked_at
+                      FROM logo_assets a
+                      JOIN logo_observations o ON o.logo_key=a.logo_key
+                     WHERE a.canonical_url IN ({marks})
+                     ORDER BY o.checked_at DESC""",
+                chunk,
+            ).fetchall()
+            seen: set[str] = set()
+            for row in rows:
+                key = str(row["canonical_url"])
+                if key in seen:
+                    continue
+                seen.add(key)
+                value = dict(row)
+                value["fresh"] = bool(
+                    value.get("expires_at") and str(value["expires_at"]) > now
+                )
+                for url in by_key.get(key, []):
+                    result[url] = value
+        return result
+
+    def fresh_logo_observations(
+        self, urls: Iterable[str], now: str | None = None
+    ) -> dict[str, dict[str, object]]:
+        """Retorna somente observações ainda válidas, para evitar novo GET."""
+        return {
+            url: value
+            for url, value in self.latest_logo_observations(urls, now=now).items()
+            if value.get("fresh")
+        }
+
+    def logo_breakdown(self, run_id: str, field: str) -> dict[str, dict[str, int]]:
+        """Resume cobertura por stream do mesmo run e dimensão canônica."""
+        column = {"country": "country", "genre": "genre", "kind": "kind"}.get(field)
+        if column is None:
+            raise ValueError("unsupported logo breakdown")
+        rows = self.connection.execute(
+            f"""SELECT COALESCE(c.{column},'unknown') AS label,
+                       COUNT(*) AS streams,
+                       SUM(CASE WHEN EXISTS (
+                           SELECT 1 FROM logo_observations o
+                            WHERE o.run_id=c.run_id AND o.variant_id=c.variant_id
+                              AND o.status='accessible'
+                       ) THEN 1 ELSE 0 END) AS accessible,
+                       SUM(CASE WHEN EXISTS (
+                           SELECT 1 FROM logo_observations o
+                            WHERE o.run_id=c.run_id AND o.variant_id=c.variant_id
+                       ) THEN 1 ELSE 0 END) AS observed
+                  FROM channel_resolutions c
+                 WHERE c.run_id=?
+                 GROUP BY label ORDER BY label""",
+            (run_id,),
+        ).fetchall()
+        result: dict[str, dict[str, int]] = {}
+        for row in rows:
+            streams = int(row["streams"])
+            accessible = int(row["accessible"])
+            observed = int(row["observed"])
+            result[str(row["label"])] = {
+                "streams": streams,
+                "accessible": accessible,
+                "inaccessible": observed - accessible,
+                "not_tested": streams - observed,
+            }
+        return result

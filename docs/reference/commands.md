@@ -37,7 +37,7 @@ streamworks validate
 ### Rotina diária completa
 
 ```
-discover → fetch → merge → normalize → validate → profiles → dashboard → archive
+discover → fetch → merge → normalize → validate → profiles → dashboard → archive → snapshot atômico
 ```
 
 ```bash
@@ -179,11 +179,14 @@ streamworks full-validation --preset max --lock-dir /tmp/iptv-full-validation-te
 
 ### `daily`
 
-Rotina completa. Sequência: discover → fetch → merge → normalize → validate → profiles → dashboard → archive.
+Rotina completa. Sequência: discover → fetch → merge → normalize → validate → profiles → dashboard → archive → snapshot atômico. Em caso de erro antes da publicação, o ponteiro e as playlists previamente publicadas são preservados.
 
 ```bash
 streamworks daily
 ```
+
+Consulte [Catálogo e snapshots](../operations/catalog.md) para validar o
+`run_id`, recuperar uma falha e operar a janela de cutover.
 
 ---
 
@@ -664,7 +667,7 @@ streamworks kodi-addon --url smb://nas.local/media/iptv/functional.m3u
 streamworks kodi-setup --remote --control-room-url http://192.168.1.10:8472/
 ```
 
-Ver [KODI.md](KODI.md) para detalhes de compilação e recuperação.
+Ver [Kodi](../integrations/kodi.md) para detalhes de compilação e recuperação.
 
 ---
 
@@ -726,7 +729,18 @@ python3 src/iptv_pipeline.py stats
 python3 src/iptv_pipeline.py dashboard
 python3 src/iptv_pipeline.py compare --date-a 2026-05-01 --date-b 2026-05-02
 python3 src/iptv_pipeline.py archive
-python3 src/iptv_pipeline.py daily
+python3 src/iptv_pipeline.py daily --preset overnight --no-discover
+python3 src/iptv_pipeline.py catalog-stats
+python3 src/iptv_pipeline.py catalog-verify
+python3 src/iptv_pipeline.py runs --limit 20
+python3 src/iptv_pipeline.py catalog-compact --apply
+python3 src/iptv_pipeline.py catalog-cutover-status --required-runs 7
+python3 src/iptv_pipeline.py catalog-export --run-id RUN_ID
+python3 src/iptv_pipeline.py catalog-compare --run-id RUN_ID
+python3 src/iptv_pipeline.py catalog-promote --run-id RUN_ID --required-runs 7
+python3 src/iptv_pipeline.py catalog-activate --run-id RUN_ID --required-runs 7
+python3 src/iptv_pipeline.py catalog-rollback
+python3 src/iptv_pipeline.py logos
 python3 src/iptv_pipeline.py search --query "globo" --limit 20
 python3 src/iptv_pipeline.py parse  # TSV para uso com fzf
 ```

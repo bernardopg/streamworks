@@ -19,14 +19,37 @@ tools/ci/droplet.sh deploy     # envia src/, tools/, config/ + smoke test
 tools/ci/droplet.sh snapshot   # snapshot completo na DO
 ```
 
-## O que roda no droplet (cron root)
+## O que roda no droplet (cron gerenciado)
 
 | Quando (Berlim) | O quê |
 |---|---|
-| 02:00 e 14:00 | `run_pipeline_remote.sh` — update → validate (preset overnight) → profiles → dashboard, com notificações Telegram |
-| 06:30 | `watchdog.sh` — alerta se pipeline falhou, disco ≥80% ou queda >30% de streams |
-| dom 05:00 | `backup_state.sh` — validation_cache.db (sqlite online backup) + .env, retém 4 |
+| 02:00 e 14:00 | `run_pipeline_remote.sh` — `daily` com um único `run_id`, snapshot atômico e preset overnight; descoberta ocorre aos sábados |
+| 09:00 e 21:00 | `watchdog.sh` — alerta se pipeline falhou, disco ≥80% ou queda >30% de streams |
+| dom 11:00 | `backup_state.sh` — cache, catálogo SQLite, ponteiros/snapshots e `.env`, retém 4 |
 | 04:00 | rotação: `pipeline-*.log` >14d; truncamento mensal dos demais logs |
+| a cada minuto | `publish_status.py` — status compacto para o Hub |
+
+`droplet.sh deploy` instala as dependências declaradas, substitui apenas o
+bloco `STREAMWORKS MANAGED` do crontab e executa o smoke da CLI. Não edite esse
+bloco no droplet: a próxima implantação o reconcilia.
+
+## Auditoria após deploy
+
+Depois de uma implantação, confira o estado pelo fluxo versionado e não por
+edições remotas. O deploy é idempotente: deve deixar exatamente um bloco
+`STREAMWORKS MANAGED`, sem jobs legados de estágios isolados. A verificação
+operacional mínima é:
+
+```bash
+tools/ci/droplet.sh status
+tools/ci/droplet.sh logs 30
+```
+
+O primeiro `daily` de um droplet recém-instalado cria `catalog.db` e o
+ponteiro `playlists/current.json`. Até sua conclusão, `catalog-verify`,
+exportação candidata e cutover devem permanecer bloqueados; isso impede que
+uma playlist parcial seja publicada. O backup semanal passa a incluir o
+catálogo assim que ele existir.
 
 As execuções diárias usam cache. Para uma reavaliação realmente exaustiva,
 `droplet.sh full` preserva o cache anterior, cria um novo, desativa o preflight
@@ -43,11 +66,9 @@ renderer.
 
 - `streamworks-bot` — bot Telegram interativo (`telegram_bot.py`): `/status`,
   `/trigger`, `/logs`, `/count`, `/disk`. Responde só ao chat autorizado.
-- `caddy` — HTTPS das playlists e do dashboard, token no path
-  (`PLAYLIST_TOKEN` no `.env`, Caddyfile em `tools/ci/Caddyfile`):
-  - `https://104-248-36-113.sslip.io/p/<token>/playlists/functional.m3u`
-  - `https://104-248-36-113.sslip.io/p/<token>/playlists/profiles/<perfil>.m3u`
-  - `https://104-248-36-113.sslip.io/p/<token>/dashboard/`
+- `caddy` — HTTPS das playlists e do dashboard, com token somente no `.env`.
+  Os endereços de consumo são configuração operacional privada e não devem ser
+  documentados nem enviados a logs.
 
 ## Fluxo de mudanças
 

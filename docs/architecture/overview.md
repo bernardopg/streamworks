@@ -32,6 +32,11 @@ segunda implementação web.
 - `streamworks_hub.py`: orquestra desktop, PWA, instalação e CLI.
 - `iptv_ops.py`: comandos de operação e integrações.
 - `iptv_pipeline.py`: descoberta, fetch, merge, normalização e validação.
+- `iptv_catalog.py`: catálogo SQLite/WAL, migrações, identidade canônica,
+  proveniência, cache e publicação atômica de snapshots.
+- `iptv_http.py`: preflight HTTP assíncrono, retries com orçamento e controle
+  adaptativo por host.
+- `iptv_logo.py`: coleta opcional, limitada e segura de logos.
 - `control_room_server.py`: API, catálogo, proxy de mídia e automação local.
 - `reporting/dashboard/`: template de relatório HTML gerado; não é um app.
 
@@ -45,14 +50,19 @@ Media3 seleciona HLS, MPEG-TS, DASH claro ou mídia progressiva.
 
 ```text
 config/sources.txt
-  → download/cache
+  → ingestão com run_id e proveniência
   → parsing M3U
-  → normalização e filtros
-  → agrupamento por canal/qualidade/fonte
-  → categorias e perfis
-  → playlists/current (local, não versionado)
+  → normalização, deduplicação auditável e taxonomia
+  → validação em lote (cache/TTL e orçamento por host)
+  → histórico de QoS e logos no catálogo SQLite local
+  → snapshot imutável + playlists/current de compatibilidade
   → API / Hub / PWA / Kodi
 ```
+
+M3U e XMLTV são contratos de saída. O catálogo é estado local e, enquanto
+`IPTV_CATALOG_MODE=shadow`, não altera a exportação. `playlists/current.json`
+é o ponteiro atômico para o snapshot consistente; detalhes operacionais e
+recuperação estão em [Catálogo e snapshots](../operations/catalog.md).
 
 ## Estado versionado e local
 

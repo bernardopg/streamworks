@@ -132,6 +132,9 @@ class TestMergePerformance:
         monkeypatch.setattr(pip, "RAW_DIR", tmp_path / "raw")
         monkeypatch.setattr(pip, "CURRENT_DIR", current_dir)
         monkeypatch.setattr(pip, "REPORTS_DIR", reports_dir)
+        # Este benchmark mede merge/serialização; catálogo tem benchmark e
+        # armazenamento próprios e não pode tocar no estado operacional local.
+        monkeypatch.setenv("IPTV_CATALOG_MODE", "off")
 
         # 5 fontes × 10k entradas cada = 50k (com sobreposição parcial)
         for i in range(5):
@@ -172,6 +175,7 @@ class TestNormalizePerformance:
         monkeypatch.setattr(pip, "CURRENT_DIR", current_dir)
         monkeypatch.setattr(pip, "REPORTS_DIR", reports_dir)
         monkeypatch.setattr(pip, "NORMALIZED_DIR", normalized_dir)
+        monkeypatch.setenv("IPTV_CATALOG_MODE", "off")
 
         t0 = time.monotonic()
         result = pip.normalize_playlist(large_m3u_10k)

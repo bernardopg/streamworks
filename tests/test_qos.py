@@ -98,6 +98,17 @@ class TestQosReport:
         assert "#EXTGRP:QoS excellent score=92.5" in content
         assert content.count("http://") == 2
 
+    def test_does_not_merge_materially_distinct_titles_with_same_tvg_id(self, project_env):
+        sp = _entry("Globo SP HD", "http://sp.example/live.m3u8", tvg_id="globo")
+        rio = _entry("Globo Rio HD", "http://rio.example/live.m3u8", tvg_id="globo")
+        report = iptv_qos.build_qos_report(
+            today="2026-05-28", results=[(sp, True, "ok"), (rio, True, "ok")], latency_map={},
+            reports_dir=project_env["reports"], archive_dir=project_env["archive"],
+        )
+        assert report["ambiguous_tvg_ids"] == ["globo"]
+        assert len(report["recommendations"]) == 2
+        assert all(item["channel_strategy"] == "composite" for item in report["streams"])
+
     def test_load_qos_report_returns_empty_on_missing_or_invalid_json(
         self, project_env
     ):

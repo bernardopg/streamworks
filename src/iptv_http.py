@@ -1,0 +1,768 @@
+"""Cliente HTTP assíncrono e validação barata, reutilizável pelo pipeline.
+
+O módulo não executa subprocessos: protocolos não HTTP e o probe de reprodução
+continuam a cargo do pipeline/ffmpeg. Em presença de SOCKS ele sinaliza fallback
+para curl, pois ``aiohttp`` não implementa SOCKS sem uma dependência adicional.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+from pathlib import Path
+import random
+import re
+import time
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import Iterable
+from urllib.parse import urljoin, urlsplit
+
+import aiohttp
+
+
+class FailureKind(StrEnum):
+    NONE = "none"
+    TIMEOUT = "timeout"
+    DNS = "dns"
+    CONNECT = "connect"
+    TLS = "tls"
+    HTTP_4XX = "http_4xx"
+    HTTP_5XX = "http_5xx"
+    AUTH = "auth"
+    CONTENT_INVALID = "content_invalid"
+    PROBE_FAILED = "probe_failed"
+    RATE_LIMITED = "rate_limited"
+    SKIPPED_HOST = "skipped_host"
+    UNKNOWN = "unknown"
+
+
+@dataclass(frozen=True)
+class StageResult:
+    stage: str
+    ok: bool
+    duration_ms: float
+    failure: FailureKind = FailureKind.NONE
+    detail: str = ""
+    status: int | None = None
+    bytes_read: int = 0
+
+
+@dataclass(frozen=True)
+class HttpValidationResult:
+    url: str
+    ok: bool
+    stages: tuple[StageResult, ...]
+    failure: FailureKind = FailureKind.NONE
+    detail: str = ""
+
+    @property
+    def latency_ms(self) -> float:
+        return round(sum(stage.duration_ms for stage in self.stages), 2)
+
+    def compact_detail(self) -> str:
+        stages = ",".join(
+            f"{stage.stage}:{'ok' if stage.ok else stage.failure.value}"
+            for stage in self.stages
+        )
+        return f"failure={self.failure.value}; stages={stages}; {self.detail}"[:500]
+
+
+@dataclass(frozen=True)
+class HttpDownloadJob:
+    key: str
+    url: str
+    target: Path
+    authorization: str | None = None
+    max_bytes: int = 0
+
+
+@dataclass(frozen=True)
+class HttpDownloadResult:
+    key: str
+    ok: bool
+    status: int | None
+    bytes_written: int
+    content_type: str
+    failure: FailureKind = FailureKind.NONE
+    detail: str = ""
+
+
+@dataclass
+class HostState:
+    limit: int
+    failures: int = 0
+    successes: int = 0
+    open_until: float = 0.0
+    active: int = 0
+    retries: int = 0
+
+
+class AdaptiveHostController:
+    """Orçamento por host com circuit breaker determinístico e auditável."""
+
+    def __init__(
+        self,
+        *,
+        initial_limit: int = 8,
+        max_limit: int = 16,
+        failure_threshold: int = 3,
+        cooldown_seconds: float = 30.0,
+        retry_budget_per_host: int = 2,
+    ) -> None:
+        self.initial_limit = max(1, initial_limit)
+        self.max_limit = max(self.initial_limit, max_limit)
+        self.failure_threshold = max(1, failure_threshold)
+        self.cooldown_seconds = max(1.0, cooldown_seconds)
+        self.retry_budget_per_host = max(0, retry_budget_per_host)
+        self._states: dict[str, HostState] = {}
+        self._condition = asyncio.Condition()
+
+    async def acquire(self, host: str) -> HostState | None:
+        async with self._condition:
+            state = self._states.setdefault(host, HostState(self.initial_limit))
+            if state.open_until > time.monotonic():
+                return None
+            while state.active >= state.limit:
+                await self._condition.wait()
+                if state.open_until > time.monotonic():
+                    return None
+            state.active += 1
+            return state
+
+    async def release(self, state: HostState, failure: FailureKind) -> None:
+        async with self._condition:
+            state.active = max(0, state.active - 1)
+            if failure is FailureKind.NONE:
+                state.successes += 1
+                state.failures = max(0, state.failures - 1)
+                if state.successes % 3 == 0 and state.limit < self.max_limit:
+                    state.limit += 1
+            elif failure in {
+                FailureKind.TIMEOUT,
+                FailureKind.CONNECT,
+                FailureKind.DNS,
+                FailureKind.RATE_LIMITED,
+                FailureKind.HTTP_5XX,
+            }:
+                state.failures += 1
+                if failure is FailureKind.RATE_LIMITED:
+                    state.limit = max(1, state.limit // 2)
+                else:
+                    state.limit = max(1, state.limit - 1)
+                if state.failures >= self.failure_threshold:
+                    state.open_until = time.monotonic() + self.cooldown_seconds
+            self._condition.notify_all()
+
+    async def reserve_retry(self, state: HostState) -> bool:
+        """Reserva tentativa idempotente; orçamento não cresce com a fila."""
+        async with self._condition:
+            if state.retries >= self.retry_budget_per_host:
+                return False
+            state.retries += 1
+            return True
+
+    def stats(self) -> dict[str, dict[str, int | float]]:
+        now = time.monotonic()
+        return {
+            host: {
+                "limit": state.limit,
+                "successes": state.successes,
+                "failures": state.failures,
+                "active": state.active,
+                "retries": state.retries,
+                "circuit_open_for_ms": round(
+                    max(0.0, state.open_until - now) * 1000, 2
+                ),
+            }
+            for host, state in sorted(self._states.items())
+        }
+
+
+def socks_proxy_configured(environ: dict[str, str] | None = None) -> bool:
+    env = environ or os.environ
+    return any(
+        (env.get(name, "").lower().startswith(("socks4", "socks5")))
+        for name in (
+            "ALL_PROXY",
+            "all_proxy",
+            "HTTP_PROXY",
+            "http_proxy",
+            "HTTPS_PROXY",
+            "https_proxy",
+        )
+    )
+
+
+def _failure_from_status(status: int) -> FailureKind:
+    if status == 401 or status == 403:
+        return FailureKind.AUTH
+    if status == 429:
+        return FailureKind.RATE_LIMITED
+    if 400 <= status < 500:
+        return FailureKind.HTTP_4XX
+    if status >= 500:
+        return FailureKind.HTTP_5XX
+    return FailureKind.NONE
+
+
+def _failure_from_exception(exc: BaseException) -> FailureKind:
+    if isinstance(exc, (asyncio.TimeoutError, TimeoutError)):
+        return FailureKind.TIMEOUT
+    if isinstance(exc, aiohttp.ClientConnectorCertificateError):
+        return FailureKind.TLS
+    if isinstance(exc, aiohttp.ClientConnectorDNSError):
+        return FailureKind.DNS
+    if isinstance(exc, aiohttp.ClientConnectorError):
+        return FailureKind.CONNECT
+    return FailureKind.UNKNOWN
+
+
+def _is_hls(url: str, content_type: str, body: bytes) -> bool:
+    return (
+        ".m3u8" in urlsplit(url).path.lower()
+        or "mpegurl" in content_type.lower()
+        or body.lstrip().startswith(b"#EXTM3U")
+    )
+
+
+def _manifest_first_reference(body: bytes) -> str | None:
+    try:
+        text = body.decode("utf-8", errors="replace")
+    except UnicodeError:
+        return None
+    for raw in text.splitlines():
+        line = raw.strip()
+        if line and not line.startswith("#"):
+            return line
+    return None
+
+
+class AsyncHttpClient:
+    """Uma ``ClientSession`` por execução com limites explícitos e ``trust_env``."""
+
+    def __init__(
+        self,
+        *,
+        timeout_seconds: float,
+        user_agent: str,
+        max_connections: int = 64,
+        max_per_host: int = 8,
+        max_bytes: int = 32_768,
+        retries: int = 1,
+    ) -> None:
+        self.timeout_seconds = max(1.0, timeout_seconds)
+        self.user_agent = user_agent
+        self.max_connections = max(1, max_connections)
+        self.max_per_host = max(1, max_per_host)
+        self.max_bytes = max(1, max_bytes)
+        self.retries = max(0, retries)
+        self._session: aiohttp.ClientSession | None = None
+
+    async def __aenter__(self) -> "AsyncHttpClient":
+        connector = aiohttp.TCPConnector(
+            limit=self.max_connections,
+            limit_per_host=self.max_per_host,
+            ttl_dns_cache=300,
+            enable_cleanup_closed=True,
+        )
+        timeout = aiohttp.ClientTimeout(
+            total=self.timeout_seconds,
+            connect=min(10.0, self.timeout_seconds),
+            sock_read=self.timeout_seconds,
+        )
+        self._session = aiohttp.ClientSession(
+            connector=connector,
+            timeout=timeout,
+            trust_env=True,
+            headers={"User-Agent": self.user_agent},
+        )
+        return self
+
+    async def __aexit__(self, *_args: object) -> None:
+        if self._session is not None:
+            await self._session.close()
+            self._session = None
+
+    async def get_limited(
+        self, url: str, *, headers: dict[str, str] | None = None
+    ) -> tuple[int, str, bytes, float]:
+        if self._session is None:
+            raise RuntimeError(
+                "AsyncHttpClient must be used as an async context manager"
+            )
+        started = time.monotonic()
+        request_headers = {"Range": f"bytes=0-{self.max_bytes - 1}"}
+        request_headers.update(headers or {})
+        async with self._session.get(
+            url, headers=request_headers, allow_redirects=True
+        ) as response:
+            body = await response.content.read(self.max_bytes)
+            return (
+                response.status,
+                response.headers.get("Content-Type", ""),
+                body,
+                round((time.monotonic() - started) * 1000, 2),
+            )
+
+    async def get_with_retries(
+        self,
+        url: str,
+        controller: AdaptiveHostController,
+        state: HostState,
+        *,
+        headers: dict[str, str] | None = None,
+    ) -> tuple[int, str, bytes, float]:
+        """Repete somente GET transitório, com jitter curto e orçamento do host."""
+        for attempt in range(self.retries + 1):
+            try:
+                result = await self.get_limited(url, headers=headers)
+            except BaseException as exc:
+                failure = _failure_from_exception(exc)
+                if (
+                    failure
+                    not in {FailureKind.TIMEOUT, FailureKind.DNS, FailureKind.CONNECT}
+                    or attempt >= self.retries
+                    or not await controller.reserve_retry(state)
+                ):
+                    raise
+            else:
+                failure = _failure_from_status(result[0])
+                if (
+                    failure not in {FailureKind.RATE_LIMITED, FailureKind.HTTP_5XX}
+                    or attempt >= self.retries
+                    or not await controller.reserve_retry(state)
+                ):
+                    return result
+            # Jitter pequeno e limitado: evita rajadas sem tornar CI lento.
+            await asyncio.sleep(0.04 * (2**attempt) + random.uniform(0, 0.02))
+        raise RuntimeError("retry loop exhausted")
+
+    async def validate_url(
+        self,
+        url: str,
+        controller: AdaptiveHostController,
+        *,
+        authorization: str | None = None,
+    ) -> HttpValidationResult:
+        parsed = urlsplit(url)
+        host = (parsed.hostname or "").casefold()
+        if parsed.scheme not in {"http", "https"}:
+            return HttpValidationResult(
+                url, False, (), FailureKind.UNKNOWN, "non-http protocol"
+            )
+        state = await controller.acquire(host)
+        if state is None:
+            stage = StageResult(
+                "dns_connect", False, 0.0, FailureKind.SKIPPED_HOST, "circuit_open"
+            )
+            return HttpValidationResult(
+                url, False, (stage,), FailureKind.SKIPPED_HOST, "host circuit open"
+            )
+        failure = FailureKind.UNKNOWN
+        stages: list[StageResult] = []
+        try:
+            headers = {"Authorization": authorization} if authorization else None
+            try:
+                status, content_type, body, elapsed = await self.get_with_retries(
+                    url, controller, state, headers=headers
+                )
+            except BaseException as exc:
+                failure = _failure_from_exception(exc)
+                stages.append(
+                    StageResult("dns_connect", False, 0.0, failure, type(exc).__name__)
+                )
+                return HttpValidationResult(
+                    url, False, tuple(stages), failure, type(exc).__name__
+                )
+            failure = _failure_from_status(status)
+            if failure is not FailureKind.NONE:
+                stages.append(
+                    StageResult(
+                        "http_preflight",
+                        False,
+                        elapsed,
+                        failure,
+                        f"http={status}",
+                        status,
+                        len(body),
+                    )
+                )
+                return HttpValidationResult(
+                    url, False, tuple(stages), failure, f"http={status}"
+                )
+            if re.search(
+                r"(?:text/html|application/xhtml)", content_type, re.I
+            ) or body.lstrip().lower().startswith((b"<!doctype html", b"<html")):
+                failure = FailureKind.CONTENT_INVALID
+                stages.append(
+                    StageResult(
+                        "http_preflight",
+                        False,
+                        elapsed,
+                        failure,
+                        "html_response",
+                        status,
+                        len(body),
+                    )
+                )
+                return HttpValidationResult(
+                    url, False, tuple(stages), failure, "html response"
+                )
+            stages.append(
+                StageResult(
+                    "http_preflight", True, elapsed, status=status, bytes_read=len(body)
+                )
+            )
+            if _is_hls(url, content_type, body):
+                if not body.lstrip().startswith(b"#EXTM3U"):
+                    failure = FailureKind.CONTENT_INVALID
+                    stages.append(
+                        StageResult(
+                            "manifest_or_range",
+                            False,
+                            0.0,
+                            failure,
+                            "invalid_hls_manifest",
+                            status,
+                            len(body),
+                        )
+                    )
+                    return HttpValidationResult(
+                        url, False, tuple(stages), failure, "invalid HLS manifest"
+                    )
+                ref = _manifest_first_reference(body)
+                if ref:
+                    try:
+                        (
+                            segment_status,
+                            _segment_type,
+                            segment_body,
+                            segment_elapsed,
+                        ) = await self.get_with_retries(
+                            urljoin(url, ref), controller, state, headers=headers
+                        )
+                    except BaseException as exc:
+                        failure = _failure_from_exception(exc)
+                        stages.append(
+                            StageResult(
+                                "manifest_or_range",
+                                False,
+                                0.0,
+                                failure,
+                                type(exc).__name__,
+                            )
+                        )
+                        return HttpValidationResult(
+                            url, False, tuple(stages), failure, type(exc).__name__
+                        )
+                    failure = _failure_from_status(segment_status)
+                    if failure is not FailureKind.NONE or not segment_body:
+                        failure = (
+                            failure
+                            if failure is not FailureKind.NONE
+                            else FailureKind.CONTENT_INVALID
+                        )
+                        stages.append(
+                            StageResult(
+                                "manifest_or_range",
+                                False,
+                                segment_elapsed,
+                                failure,
+                                f"segment_http={segment_status}",
+                                segment_status,
+                                len(segment_body),
+                            )
+                        )
+                        return HttpValidationResult(
+                            url,
+                            False,
+                            tuple(stages),
+                            failure,
+                            f"segment_http={segment_status}",
+                        )
+                    stages.append(
+                        StageResult(
+                            "manifest_or_range",
+                            True,
+                            segment_elapsed,
+                            status=segment_status,
+                            bytes_read=len(segment_body),
+                        )
+                    )
+            else:
+                stages.append(
+                    StageResult(
+                        "manifest_or_range",
+                        True,
+                        0.0,
+                        status=status,
+                        bytes_read=len(body),
+                    )
+                )
+            failure = FailureKind.NONE
+            return HttpValidationResult(
+                url, True, tuple(stages), detail=f"http={status}"
+            )
+        finally:
+            await controller.release(state, failure)
+
+    async def download_url(
+        self, job: HttpDownloadJob, controller: AdaptiveHostController
+    ) -> HttpDownloadResult:
+        """Baixa uma fonte GET com arquivo temporário e retries idempotentes."""
+        if self._session is None:
+            raise RuntimeError(
+                "AsyncHttpClient must be used as an async context manager"
+            )
+        parsed = urlsplit(job.url)
+        host = (parsed.hostname or "").casefold()
+        if parsed.scheme not in {"http", "https"}:
+            return HttpDownloadResult(
+                job.key, False, None, 0, "", FailureKind.UNKNOWN, "non-http protocol"
+            )
+        state = await controller.acquire(host)
+        if state is None:
+            return HttpDownloadResult(
+                job.key,
+                False,
+                None,
+                0,
+                "",
+                FailureKind.SKIPPED_HOST,
+                "host circuit open",
+            )
+        failure = FailureKind.UNKNOWN
+        temporary = job.target.with_name(f".{job.target.name}.part")
+        try:
+            headers: dict[str, str] = {}
+            if job.authorization:
+                headers["Authorization"] = job.authorization
+            if job.max_bytes > 0:
+                headers["Range"] = f"bytes=0-{job.max_bytes - 1}"
+            for attempt in range(self.retries + 1):
+                try:
+                    async with self._session.get(
+                        job.url, headers=headers, allow_redirects=True
+                    ) as response:
+                        failure = _failure_from_status(response.status)
+                        if failure is FailureKind.NONE:
+                            job.target.parent.mkdir(parents=True, exist_ok=True)
+                            written = 0
+                            with temporary.open("wb") as handle:
+                                async for chunk in response.content.iter_chunked(
+                                    64 * 1024
+                                ):
+                                    remaining = (
+                                        job.max_bytes - written
+                                        if job.max_bytes
+                                        else len(chunk)
+                                    )
+                                    if job.max_bytes and remaining <= 0:
+                                        break
+                                    piece = (
+                                        chunk[:remaining] if job.max_bytes else chunk
+                                    )
+                                    handle.write(piece)
+                                    written += len(piece)
+                                    if job.max_bytes and written >= job.max_bytes:
+                                        break
+                            temporary.replace(job.target)
+                            failure = FailureKind.NONE
+                            return HttpDownloadResult(
+                                job.key,
+                                True,
+                                response.status,
+                                written,
+                                response.headers.get("Content-Type", ""),
+                            )
+                except BaseException as exc:
+                    failure = _failure_from_exception(exc)
+                if (
+                    failure
+                    not in {
+                        FailureKind.TIMEOUT,
+                        FailureKind.DNS,
+                        FailureKind.CONNECT,
+                        FailureKind.RATE_LIMITED,
+                        FailureKind.HTTP_5XX,
+                    }
+                    or attempt >= self.retries
+                    or not await controller.reserve_retry(state)
+                ):
+                    break
+                await asyncio.sleep(0.04 * (2**attempt) + random.uniform(0, 0.02))
+            return HttpDownloadResult(
+                job.key, False, None, 0, "", failure, failure.value
+            )
+        finally:
+            temporary.unlink(missing_ok=True)
+            await controller.release(state, failure)
+
+
+async def validate_http_urls(
+    urls: Iterable[tuple[str, str | None]],
+    *,
+    timeout_seconds: float,
+    user_agent: str,
+    max_connections: int,
+    max_per_host: int,
+    max_bytes: int = 32_768,
+    retries: int = 1,
+    retry_budget_per_host: int = 2,
+) -> tuple[dict[str, HttpValidationResult], dict[str, dict[str, int | float]]]:
+    """Valida URLs HTTP em lote compartilhando sessão, DNS cache e conexões."""
+    controller = AdaptiveHostController(
+        initial_limit=max_per_host,
+        max_limit=max_per_host,
+        retry_budget_per_host=retry_budget_per_host,
+    )
+    async with AsyncHttpClient(
+        timeout_seconds=timeout_seconds,
+        user_agent=user_agent,
+        max_connections=max_connections,
+        max_per_host=max_per_host,
+        max_bytes=max_bytes,
+        retries=retries,
+    ) as client:
+        pairs = list(urls)
+        # Não criar uma Task por URL. Em listas reais isso pode significar dezenas
+        # de milhares de corrotinas presas no conector/resolvedor ao mesmo tempo,
+        # mesmo com ``TCPConnector.limit``. O pool limita tanto conexões quanto
+        # tarefas vivas, reduzindo pressão de memória/DNS e evitando futures de
+        # resolução órfãos durante falhas massivas de host.
+        next_index = 0
+        responses: list[HttpValidationResult] = []
+
+        async def worker() -> None:
+            nonlocal next_index
+            while next_index < len(pairs):
+                url, authorization = pairs[next_index]
+                next_index += 1
+                responses.append(
+                    await client.validate_url(
+                        url, controller, authorization=authorization
+                    )
+                )
+
+        workers = [
+            asyncio.create_task(worker())
+            for _ in range(min(max_connections, len(pairs)))
+        ]
+        if workers:
+            await asyncio.gather(*workers)
+    return {result.url: result for result in responses}, controller.stats()
+
+
+def run_http_validation_batch(
+    **kwargs: object,
+) -> tuple[dict[str, HttpValidationResult], dict[str, dict[str, int | float]]]:
+    """Ponte síncrona deliberadamente única para a execução do pipeline."""
+    return asyncio.run(validate_http_urls(**kwargs))  # type: ignore[arg-type]
+
+
+async def download_http_jobs(
+    jobs: Iterable[HttpDownloadJob],
+    *,
+    timeout_seconds: float,
+    user_agent: str,
+    max_connections: int,
+    max_per_host: int,
+    retries: int = 1,
+    retry_budget_per_host: int = 2,
+) -> tuple[dict[str, HttpDownloadResult], dict[str, dict[str, int | float]]]:
+    controller = AdaptiveHostController(
+        initial_limit=max_per_host,
+        max_limit=max_per_host,
+        retry_budget_per_host=retry_budget_per_host,
+    )
+    async with AsyncHttpClient(
+        timeout_seconds=timeout_seconds,
+        user_agent=user_agent,
+        max_connections=max_connections,
+        max_per_host=max_per_host,
+        retries=retries,
+    ) as client:
+        materialized = list(jobs)
+        next_index = 0
+        results: list[HttpDownloadResult] = []
+
+        async def worker() -> None:
+            nonlocal next_index
+            while next_index < len(materialized):
+                job = materialized[next_index]
+                next_index += 1
+                results.append(await client.download_url(job, controller))
+
+        workers = [
+            asyncio.create_task(worker())
+            for _ in range(min(max_connections, len(materialized)))
+        ]
+        if workers:
+            await asyncio.gather(*workers)
+    return {result.key: result for result in results}, controller.stats()
+
+
+def run_http_download_batch(
+    **kwargs: object,
+) -> tuple[dict[str, HttpDownloadResult], dict[str, dict[str, int | float]]]:
+    return asyncio.run(download_http_jobs(**kwargs))  # type: ignore[arg-type]
+
+
+def benchmark_http_validation(
+    cases: Iterable[tuple[str, bool]],
+    *,
+    timeout_seconds: float = 3,
+    user_agent: str = "StreamWorks-Benchmark",
+    max_connections: int = 16,
+    max_per_host: int = 4,
+    output_path: Path | None = None,
+) -> dict[str, object]:
+    """Benchmark offline/reprodutível quando as URLs apontam para fixture local.
+
+    Não fixa uma meta absoluta de tempo: o relatório identifica a máquina/CI
+    chamadora e permite comparar antes/depois no mesmo ambiente.
+    """
+    materialized = list(cases)
+    started = time.monotonic()
+    results, hosts = run_http_validation_batch(
+        urls=[(url, None) for url, _expected in materialized],
+        timeout_seconds=timeout_seconds,
+        user_agent=user_agent,
+        max_connections=max_connections,
+        max_per_host=max_per_host,
+    )
+    elapsed = max(0.000_001, time.monotonic() - started)
+    latencies = sorted(result.latency_ms for result in results.values())
+    false_positive = sum(
+        1 for url, expected in materialized if results[url].ok and not expected
+    )
+    false_negative = sum(
+        1 for url, expected in materialized if not results[url].ok and expected
+    )
+    p50 = latencies[len(latencies) // 2] if latencies else 0.0
+    p95 = (
+        latencies[min(len(latencies) - 1, int((len(latencies) - 1) * 0.95))]
+        if latencies
+        else 0.0
+    )
+    report: dict[str, object] = {
+        "schema": "iptv-http-benchmark/v1",
+        "cases": len(materialized),
+        "elapsed_ms": round(elapsed * 1000, 2),
+        "streams_per_second": round(len(materialized) / elapsed, 2),
+        "latency_ms": {"p50": p50, "p95": p95},
+        "classification": {
+            "false_positive": false_positive,
+            "false_negative": false_negative,
+        },
+        "hosts": hosts,
+        "connection_limits": {"global": max_connections, "per_host": max_per_host},
+    }
+    if output_path is not None:
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_text(
+            json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        )
+    return report

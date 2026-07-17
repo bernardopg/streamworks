@@ -294,6 +294,9 @@ export interface StatsMetrics {
   live_streams: number;
   live_channels: number;
   live_programs_now: number;
+  logos_declared?: number;
+  logos_accessible?: number;
+  logo_candidates_accessible?: number;
 }
 
 export interface StatsHistoryPoint {

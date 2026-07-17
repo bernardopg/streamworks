@@ -108,6 +108,29 @@ def test_download_file_no_range_when_uncapped(monkeypatch, tmp_path) -> None:
     assert "(truncado)" not in detail
 
 
+def test_download_file_capped_but_smaller_response_is_complete(
+    monkeypatch, tmp_path
+) -> None:
+    def fake_run(cmd, **_kwargs):
+        Path(cmd[cmd.index("-o") + 1]).write_bytes(b"data")
+        return SimpleNamespace(
+            returncode=0, stdout="200\t4\ttext/plain", stderr=""
+        )
+
+    monkeypatch.setattr(iptv_pipeline.shutil, "which", lambda _n: "/usr/bin/curl")
+    monkeypatch.setattr(iptv_pipeline.subprocess, "run", fake_run)
+
+    ok, detail, size = iptv_pipeline.download_file(
+        "https://x.example/l.m3u",
+        tmp_path / "o.m3u",
+        timeout=30,
+        max_bytes=100,
+    )
+
+    assert ok and size == 4
+    assert "(truncado)" not in detail
+
+
 def test_merge_caps_entries_per_source(project_env, monkeypatch) -> None:
     from conftest import make_m3u
 

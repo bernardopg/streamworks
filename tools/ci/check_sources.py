@@ -215,6 +215,12 @@ def _read_state(state_file: Path) -> tuple[dict[str, dict[str, object]], list[st
     }, []
 
 
+def _detail_suffix(detail: str) -> str:
+    """Evita mensagens operacionais com contexto vazio, como ``()``."""
+    clean = detail.strip()
+    return f" ({clean})" if clean else ""
+
+
 def main() -> None:
     state_file = ROOT / "data" / "source_watch.json"
     active, quarantined = active_and_quarantined_sources(ROOT)
@@ -250,13 +256,13 @@ def main() -> None:
         if isinstance(previous, bool) and previous != ok:
             if ok and name in quarantined:
                 print(
-                    f"Fonte em quarentena '{name}' REVIVEU ({detail}). "
+                    f"Fonte em quarentena '{name}' REVIVEU{_detail_suffix(detail)}. "
                     "Considere reativar no sources.txt."
                 )
             elif ok:
-                print(f"Fonte '{name}' voltou ao normal ({detail}).")
+                print(f"Fonte '{name}' voltou ao normal{_detail_suffix(detail)}.")
             else:
-                print(f"Fonte '{name}' QUEBROU ({detail}).")
+                print(f"Fonte '{name}' QUEBROU{_detail_suffix(detail)}.")
         state[name] = {
             "ok": ok,
             "detail": detail,

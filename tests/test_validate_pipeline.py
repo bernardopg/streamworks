@@ -439,5 +439,6 @@ class TestValidateSpeedFeatures:
 
         assert report["host_prefilter_skipped"] == len(dead_urls)
         assert report["valid"] == len(good_urls)
-        assert report["invalid"] == len(dead_urls)
+        assert report["invalid"] == 0
+        assert report["not_tested"] == len(dead_urls)
         assert len(calls) == 3 + len(good_urls)

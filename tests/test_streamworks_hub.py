@@ -58,3 +58,16 @@ def test_unknown_top_level_command_delegates_to_operations(monkeypatch) -> None:
     monkeypatch.setenv("STREAMWORKS_ROOT", str(ROOT))
     monkeypatch.setattr("iptv_ops.main", lambda args: 23)
     assert streamworks_hub.main(["stats"]) == 23
+
+
+def test_public_launcher_exposes_catalog_operations(monkeypatch) -> None:
+    monkeypatch.setenv("STREAMWORKS_ROOT", str(ROOT))
+    received: list[str] = []
+
+    def fake_operations(args: list[str]) -> int:
+        received.extend(args)
+        return 0
+
+    monkeypatch.setattr("iptv_ops.main", fake_operations)
+    assert streamworks_hub.main(["catalog-cutover-status", "--required-runs", "7"]) == 0
+    assert received == ["catalog-cutover-status", "--required-runs", "7"]

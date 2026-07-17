@@ -14,6 +14,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterable
 
+from iptv_catalog import ambiguous_tvg_ids, resolve_channel_identity
+
 LIVE_WORDS_RE = re.compile(
     r"\b(ao\s*vivo|live|livestream|24\s*/\s*7|24h|agora|direto)\b", re.IGNORECASE
 )
@@ -82,15 +84,15 @@ def _is_live_entry(entry: Any) -> bool:
     )
 
 
-def _channel_key(entry: Any) -> str:
+def _channel_key(entry: Any, ambiguous_ids: set[str] | None = None) -> str:
     attrs = getattr(entry, "attrs", {}) or {}
-    tvg_id = str(attrs.get("tvg-id") or "").strip().lower()
-    if tvg_id:
-        return f"id:{tvg_id}"
-    title = str(getattr(entry, "title", "")).lower()
-    title = QUALITY_RE.sub("", title)
-    title = re.sub(r"[^a-z0-9]+", "", title)
-    return f"name:{title}" if title else f"url:{getattr(entry, 'url', '')}"
+    return resolve_channel_identity(
+        str(getattr(entry, "title", "")),
+        attrs,
+        source_group_raw=str(getattr(entry, "source_group", "")),
+        source=str(getattr(entry, "source", "")),
+        ambiguous_ids=ambiguous_ids,
+    ).key
 
 
 def _slot_floor(value: datetime, slot_minutes: int) -> datetime:
@@ -129,10 +131,11 @@ def build_live_guide_report(
         seen_urls.add(url)
         live_entries.append(entry)
 
+    ambiguous_ids = ambiguous_tvg_ids(live_entries)
     by_channel: dict[str, list[Any]] = {}
     categories: dict[str, int] = {}
     for entry in live_entries:
-        key = _channel_key(entry)
+        key = _channel_key(entry, ambiguous_ids)
         by_channel.setdefault(key, []).append(entry)
         cat = _category(_entry_text(entry))
         categories[cat] = categories.get(cat, 0) + 1
@@ -189,13 +192,15 @@ def build_live_guide_report(
         "live_count": len(live_entries),
         "channels": len(by_channel),
         "categories": dict(sorted(categories.items())),
+        "ambiguous_tvg_ids": sorted(ambiguous_ids),
+        "ambiguous_tvg_ids_count": len(ambiguous_ids),
         "streams": [
             {
                 "title": str(getattr(entry, "title", "")),
                 "url": str(getattr(entry, "url", "")),
                 "source": str(getattr(entry, "source", "")),
                 "category": _category(_entry_text(entry)),
-                "channel": _channel_key(entry),
+                "channel": _channel_key(entry, ambiguous_ids),
             }
             for entry in live_entries
         ],
@@ -233,6 +238,7 @@ def write_live_playlist(
     report: dict[str, Any],
     results: Iterable[tuple[Any, bool, str]],
     output_path: Path | None = None,
+    run_id: str = "",
 ) -> Path:
     if output_path is None:
         _reports_dir, current_dir = _pipeline_globals()
@@ -245,6 +251,8 @@ def write_live_playlist(
     output_path.parent.mkdir(parents=True, exist_ok=True)
     with output_path.open("w", encoding="utf-8") as fh:
         fh.write("#EXTM3U\n")
+        if run_id:
+            fh.write(f"# RUN_ID: {run_id}\n")
         fh.write("# TITLE: IPTV Live Guide\n")
         fh.write("# SUBTITLE: Streams ao vivo detectados heuristicamente\n")
         for entry, ok, _detail in results:

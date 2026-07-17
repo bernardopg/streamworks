@@ -2,10 +2,14 @@
 from __future__ import annotations
 
 import argparse
+import collections
 import concurrent.futures as cf
 import contextlib
+from contextvars import ContextVar
 import csv
 import base64
+import functools
+import hashlib
 import html
 import json
 import ipaddress
@@ -21,12 +25,36 @@ import threading
 import time
 import uuid
 import xml.etree.ElementTree as ET
-from dataclasses import dataclass, field
-from datetime import datetime
+from dataclasses import dataclass, field, replace
+from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any, Generator, Iterable, Iterator
+from typing import Any, Callable, Generator, Iterable, Iterator, cast
 from urllib.parse import parse_qsl, urlencode, urljoin, urlparse
 from urllib.request import OpenerDirector, ProxyHandler, Request, build_opener, urlopen
+
+from iptv_catalog import (
+    CATALOG_SCHEMA_VERSION,
+    CacheTtlPolicy,
+    CatalogStore,
+    PipelineRun,
+    ambiguous_tvg_ids,
+    atomic_write_json,
+    catalog_variant_fingerprint,
+    canonicalize_stream_url,
+    publish_snapshot,
+    run_metadata,
+    sanitize_url,
+)
+from iptv_http import (
+    FailureKind,
+    HttpDownloadJob,
+    HttpDownloadResult,
+    HttpValidationResult,
+    run_http_download_batch,
+    run_http_validation_batch,
+    socks_proxy_configured,
+)
+from iptv_logo import LogoResult, logo_candidates, run_logo_scan
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG_DIR = ROOT / "config"
@@ -42,6 +70,15 @@ PLAYLIST_DIR = ROOT / "playlists"
 CURRENT_DIR = PLAYLIST_DIR / "current"
 ARCHIVE_DIR = PLAYLIST_DIR / "archive"
 PROFILE_CURRENT_DIR = CURRENT_DIR / "profiles"
+SNAPSHOTS_DIR = PLAYLIST_DIR / "snapshots"
+CANDIDATES_DIR = PLAYLIST_DIR / "candidates"
+CURRENT_SNAPSHOT_POINTER = PLAYLIST_DIR / "current.json"
+CATALOG_PROMOTION_POINTER = PLAYLIST_DIR / "catalog-promotion.json"
+CATALOG_ACTIVE_POINTER = PLAYLIST_DIR / "catalog-active.json"
+
+_PIPELINE_RUN: ContextVar[PipelineRun | None] = ContextVar("pipeline_run", default=None)
+_CATALOG_MODES = {"off", "shadow", "candidate", "active"}
+_M3U_INLINE_URL = re.compile(r"(?:https?|rtmps?)://[^\s\"']+", re.IGNORECASE)
 
 USER_AGENT = os.environ.get(
     "IPTV_USER_AGENT",
@@ -242,6 +279,11 @@ DEFAULT_CACHE_TTL_VALID = int(
 DEFAULT_CACHE_TTL_INVALID = int(
     os.environ.get("IPTV_CACHE_TTL_INVALID", str(min(DEFAULT_CACHE_TTL, 86400)))
 )
+DEFAULT_CACHE_POLICY = CacheTtlPolicy.from_environment()
+DEFAULT_CACHE_INCREMENTAL_VACUUM_PAGES = int(
+    os.environ.get("IPTV_CACHE_INCREMENTAL_VACUUM_PAGES", "0")
+)
+DEFAULT_CACHE_BATCHED = _env_flag("IPTV_CACHE_BATCHED", True)
 
 # Feature: per-host rate limiting
 DEFAULT_HOST_CONCURRENCY = int(os.environ.get("IPTV_HOST_CONCURRENCY", "48"))
@@ -259,6 +301,22 @@ DEFAULT_HTTP_PREFLIGHT_TIMEOUT_EFFECTIVE = (
     if (is_socks_proxy_configured() and "IPTV_HTTP_PREFLIGHT_TIMEOUT" not in os.environ)
     else DEFAULT_HTTP_PREFLIGHT_TIMEOUT
 )
+DEFAULT_ASYNC_HTTP = _env_flag("IPTV_ASYNC_HTTP", True)
+DEFAULT_HTTP_MAX_CONNECTIONS = int(
+    os.environ.get("IPTV_HTTP_MAX_CONNECTIONS", str(DEFAULT_WORKERS))
+)
+DEFAULT_HTTP_MAX_PER_HOST = int(os.environ.get("IPTV_HTTP_MAX_PER_HOST", "8"))
+DEFAULT_HTTP_MAX_BYTES = int(os.environ.get("IPTV_HTTP_MAX_BYTES", "32768"))
+DEFAULT_HTTP_RETRIES = int(os.environ.get("IPTV_HTTP_RETRIES", "1"))
+DEFAULT_HTTP_RETRY_BUDGET_PER_HOST = int(
+    os.environ.get("IPTV_HTTP_RETRY_BUDGET_PER_HOST", "2")
+)
+DEFAULT_LOGO_SCAN = _env_flag("IPTV_LOGO_SCAN", True)
+DEFAULT_LOGO_TIMEOUT = int(os.environ.get("IPTV_LOGO_TIMEOUT", "8"))
+DEFAULT_LOGO_MAX_BYTES = int(os.environ.get("IPTV_LOGO_MAX_BYTES", "2097152"))
+DEFAULT_LOGO_CONCURRENCY = int(os.environ.get("IPTV_LOGO_CONCURRENCY", "8"))
+DEFAULT_LOGO_MAX_PER_HOST = int(os.environ.get("IPTV_LOGO_MAX_PER_HOST", "4"))
+DEFAULT_LOGO_TTL = int(os.environ.get("IPTV_LOGO_TTL", "86400"))
 
 # Probe ativo com ffmpeg: ffmpeg NÃO suporta proxy SOCKS (não há protocolo `socks`
 # em `ffmpeg -protocols`), então sob Tor/SOCKS ele conectaria DIRETO ao stream e
@@ -390,12 +448,17 @@ def extract_auth(url: str) -> tuple[str, str | None]:
 
 
 class ValidationCache:
-    """Cache SQLite thread-safe para resultados de validação de streams."""
+    """Cache SQLite thread-safe, canônico e batelado de validações.
+
+    A API unitária permanece por compatibilidade; ``get_many`` e ``set_many``
+    evitam abrir uma conexão por stream no caminho quente da validação.
+    """
 
     def __init__(
         self,
         path: Path | None = None,
         ttl: int | None = None,
+        policy: CacheTtlPolicy | None = None,
     ) -> None:
         # Resolvidos em tempo de chamada para que patches de teste funcionem
         self._path = path if path is not None else VALIDATION_CACHE_PATH
@@ -403,6 +466,9 @@ class ValidationCache:
         self._ttl_invalid = ttl if ttl is not None else DEFAULT_CACHE_TTL_INVALID
         # TTL legado para entradas antigas sem expires_at
         self._ttl_legacy = ttl if ttl is not None else DEFAULT_CACHE_TTL
+        self._policy = policy or DEFAULT_CACHE_POLICY
+        if ttl is not None:
+            self._policy = CacheTtlPolicy(ttl, ttl, ttl, ttl, ttl)
         self._lock = threading.Lock()
         if self._ttl_valid > 0 or self._ttl_invalid > 0 or self._ttl_legacy > 0:
             self._init_db()
@@ -412,6 +478,8 @@ class ValidationCache:
             conn = sqlite3.connect(str(self._path), check_same_thread=False)
             conn.execute("PRAGMA journal_mode=WAL")
             conn.execute("PRAGMA synchronous=NORMAL")
+            conn.execute("PRAGMA busy_timeout=5000")
+            conn.execute("PRAGMA secure_delete=ON")
             return conn
         except sqlite3.Error as exc:
             parent = self._path.parent
@@ -440,7 +508,8 @@ class ValidationCache:
                     detail    TEXT NOT NULL,
                     checked_at REAL NOT NULL,
                     expires_at REAL,
-                    latency_ms REAL
+                    latency_ms REAL,
+                    cache_key TEXT
                 )""")
             cols = {
                 row[1]
@@ -451,36 +520,129 @@ class ValidationCache:
             # P4-FEAT-019: coluna de latência para QoS; migração in-place idempotente.
             if "latency_ms" not in cols:
                 conn.execute("ALTER TABLE stream_cache ADD COLUMN latency_ms REAL")
+            if "cache_key" not in cols:
+                conn.execute("ALTER TABLE stream_cache ADD COLUMN cache_key TEXT")
+            conn.execute(
+                "UPDATE stream_cache SET cache_key = url WHERE cache_key IS NULL"
+            )
+            # Migra entradas antigas com Basic Auth inline sem reter a senha na
+            # coluna primária. Tokens de query permanecem locais por desenho,
+            # mas credenciais user:pass nunca devem sobreviver no cache.
+            legacy_auth_rows = conn.execute(
+                "SELECT url, ok, detail, checked_at, expires_at, latency_ms "
+                "FROM stream_cache WHERE url LIKE '%@%'"
+            ).fetchall()
+            for (
+                raw_url,
+                ok,
+                detail,
+                checked_at,
+                expires_at,
+                latency_ms,
+            ) in legacy_auth_rows:
+                identity = canonicalize_stream_url(str(raw_url))
+                if not identity.authorization_fingerprint:
+                    continue
+                storage_url = f"{identity.sanitized_url}|auth={identity.authorization_fingerprint}"
+                conn.execute(
+                    "INSERT OR REPLACE INTO stream_cache "
+                    "(url, cache_key, ok, detail, checked_at, expires_at, latency_ms) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        storage_url,
+                        identity.cache_key,
+                        ok,
+                        detail,
+                        checked_at,
+                        expires_at,
+                        latency_ms,
+                    ),
+                )
+                conn.execute("DELETE FROM stream_cache WHERE url = ?", (raw_url,))
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_checked_at ON stream_cache(checked_at)"
             )
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_expires_at ON stream_cache(expires_at)"
             )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_cache_key ON stream_cache(cache_key)"
+            )
+        with contextlib.suppress(OSError):
+            self._path.chmod(0o600)
+
+    @staticmethod
+    def _unexpired(row: tuple[object, ...], now: float, legacy_ttl: int) -> bool:
+        _url, _key, _ok, _detail, checked_at, expires_at, _latency = row
+        if expires_at is not None:
+            return now <= float(cast(Any, expires_at))
+        return legacy_ttl > 0 and now - float(cast(Any, checked_at)) <= legacy_ttl
+
+    def get_many(
+        self, urls: Iterable[str]
+    ) -> dict[str, tuple[bool, str, float | None]]:
+        """Retorna resultados ainda válidos para URLs, usando uma consulta por lote."""
+        requested = list(dict.fromkeys(urls))
+        if not requested or (
+            self._ttl_valid <= 0 and self._ttl_invalid <= 0 and self._ttl_legacy <= 0
+        ):
+            return {}
+        identities = {url: canonicalize_stream_url(url) for url in requested}
+        rows: list[tuple[object, ...]] = []
+        # SQLite aceita normalmente 999 parâmetros; deixa margem para os dois INs.
+        chunk_size = 400
+        with self._lock, self._connection() as conn:  # type: ignore[var-annotated]
+            for offset in range(0, len(requested), chunk_size):
+                chunk = requested[offset : offset + chunk_size]
+                keys = [identities[url].cache_key for url in chunk]
+                placeholders = ",".join("?" for _ in chunk)
+                rows.extend(
+                    conn.execute(
+                        "SELECT url, cache_key, ok, detail, checked_at, expires_at, latency_ms "
+                        f"FROM stream_cache WHERE cache_key IN ({placeholders}) OR url IN ({placeholders})",
+                        (*keys, *chunk),
+                    ).fetchall()
+                )
+        now = time.time()
+        result: dict[str, tuple[bool, str, float | None]] = {}
+        rows_by_key: dict[str, list[tuple[object, ...]]] = {}
+        rows_by_url: dict[str, list[tuple[object, ...]]] = {}
+        for row in rows:
+            if not self._unexpired(row, now, self._ttl_legacy):
+                continue
+            rows_by_url.setdefault(str(row[0]), []).append(row)
+            rows_by_key.setdefault(str(row[1]), []).append(row)
+        for url in requested:
+            identity = identities[url]
+            # As consultas já são bateladas; indexar as linhas também precisa
+            # ser O(n). Varrer todas as linhas para cada URL tornava 40 mil
+            # hits de cache um cruzamento quadrático de bilhões de comparações.
+            matches = [
+                *rows_by_key.get(identity.cache_key, ()),
+                *rows_by_url.get(url, ()),
+            ]
+            if not matches:
+                continue
+            # A chave canônica vence uma entrada legada literal; depois, a mais nova.
+            matches.sort(
+                key=lambda row: (
+                    row[1] == identity.cache_key,
+                    float(cast(Any, row[4])),
+                ),
+                reverse=True,
+            )
+            _raw, _key, ok, detail, _checked_at, _expires_at, latency_ms = matches[0]
+            result[url] = (
+                bool(ok),
+                str(detail),
+                float(cast(Any, latency_ms)) if latency_ms is not None else None,
+            )
+        return result
 
     def get(self, url: str) -> tuple[bool, str] | None:
         """Retorna `(ok, detalhe)` do cache se TTL não expirou; None se ausente ou expirado."""
-        if self._ttl_valid <= 0 and self._ttl_invalid <= 0 and self._ttl_legacy <= 0:
-            return None
-        with self._lock, self._connection() as conn:  # type: ignore[var-annotated]
-            row = conn.execute(
-                "SELECT ok, detail, checked_at, expires_at FROM stream_cache WHERE url = ?",
-                (url,),
-            ).fetchone()
-        if not row:
-            return None
-        ok, detail, checked_at, expires_at = row
-        now = time.time()
-        if expires_at is not None and now > float(expires_at):
-            return None
-        # Compatibilidade com entradas antigas sem expires_at
-        if (
-            expires_at is None
-            and self._ttl_legacy > 0
-            and now - checked_at > self._ttl_legacy
-        ):
-            return None
-        return bool(ok), detail
+        cached = self.get_many([url]).get(url)
+        return (cached[0], cached[1]) if cached is not None else None
 
     def set(
         self, url: str, ok: bool, detail: str, latency_ms: float | None = None
@@ -490,29 +652,53 @@ class ValidationCache:
         `latency_ms` (P4-FEAT-019) é a latência observada do teste ativo, usada
         posteriormente pela análise de QoS. Pode ser None quando não medida.
         """
-        ttl = self._ttl_valid if ok else self._ttl_invalid
-        if ttl <= 0:
-            return
+        self.set_many([(url, ok, detail, latency_ms)])
+
+    def set_many(self, values: Iterable[tuple[str, bool, str, float | None]]) -> None:
+        """Grava resultados em uma única transação, substituindo chave canônica."""
+        prepared = []
         now = time.time()
-        with self._lock, self._connection() as conn:  # type: ignore[var-annotated]
-            conn.execute(
-                "INSERT OR REPLACE INTO stream_cache (url, ok, detail, checked_at, expires_at, latency_ms) "
-                "VALUES (?, ?, ?, ?, ?, ?)",
-                (url, int(ok), detail, now, now + ttl, latency_ms),
+        for url, ok, detail, latency_ms in values:
+            ttl = self._policy.ttl_for(url, ok, detail)
+            if ttl <= 0:
+                continue
+            identity = canonicalize_stream_url(url)
+            storage_url = url
+            if identity.authorization_fingerprint:
+                storage_url = f"{identity.sanitized_url}|auth={identity.authorization_fingerprint}"
+            prepared.append(
+                (
+                    storage_url,
+                    identity.cache_key,
+                    int(ok),
+                    detail,
+                    now,
+                    now + ttl,
+                    latency_ms,
+                )
             )
+        if not prepared:
+            return
+        with self._lock, self._connection() as conn:  # type: ignore[var-annotated]
+            for offset in range(0, len(prepared), 400):
+                chunk = prepared[offset : offset + 400]
+                keys = [item[1] for item in chunk]
+                placeholders = ",".join("?" for _ in keys)
+                conn.execute(
+                    f"DELETE FROM stream_cache WHERE cache_key IN ({placeholders})",
+                    keys,
+                )
+                conn.executemany(
+                    "INSERT OR REPLACE INTO stream_cache "
+                    "(url, cache_key, ok, detail, checked_at, expires_at, latency_ms) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    chunk,
+                )
 
     def get_latency(self, url: str) -> float | None:
         """Retorna a latência (ms) em cache para a URL, ou None se ausente."""
-        if self._ttl_valid <= 0 and self._ttl_invalid <= 0 and self._ttl_legacy <= 0:
-            return None
-        with self._lock, self._connection() as conn:  # type: ignore[var-annotated]
-            row = conn.execute(
-                "SELECT latency_ms FROM stream_cache WHERE url = ?",
-                (url,),
-            ).fetchone()
-        if not row or row[0] is None:
-            return None
-        return float(row[0])
+        cached = self.get_many([url]).get(url)
+        return cached[2] if cached is not None else None
 
     def purge_expired(self) -> int:
         """Remove entradas expiradas; retorna número de linhas apagadas."""
@@ -528,6 +714,17 @@ class ValidationCache:
                 (now, cutoff_legacy),
             )
             return cur.rowcount
+
+    def maintain(
+        self, vacuum_pages: int = DEFAULT_CACHE_INCREMENTAL_VACUUM_PAGES
+    ) -> dict[str, int]:
+        """Expurga expirados e opcionalmente recupera páginas livres fora do hot path."""
+        removed = self.purge_expired()
+        pages = max(0, int(vacuum_pages)) if removed else 0
+        if pages:
+            with self._lock, self._connection() as conn:  # type: ignore[var-annotated]
+                conn.execute(f"PRAGMA incremental_vacuum({pages})")
+        return {"removed": removed, "vacuum_pages": pages}
 
     def stats(self) -> dict[str, int]:
         """Retorna `{total, valid, invalid}` contando entradas na tabela de cache."""
@@ -588,6 +785,191 @@ def now_iso() -> str:
 
 def today_str() -> str:
     return datetime.now().strftime("%Y-%m-%d")
+
+
+def current_pipeline_run() -> PipelineRun | None:
+    """Retorna a execução ativa, ou ``None`` fora de uma orquestração."""
+    return _PIPELINE_RUN.get()
+
+
+def catalog_mode() -> str:
+    """Retorna um modo explícito de catálogo, rejeitando typos perigosos."""
+    raw = os.environ.get("IPTV_CATALOG_MODE", "shadow").strip().lower()
+    mode = {"0": "off", "disabled": "off"}.get(raw, raw)
+    if mode not in _CATALOG_MODES:
+        raise ValueError("IPTV_CATALOG_MODE deve ser off, shadow, candidate ou active")
+    return mode
+
+
+@contextlib.contextmanager
+def catalog_shadow() -> Iterator[CatalogStore | None]:
+    """Abre o catálogo em modo sombra sem transformar falha local em falha da playlist.
+
+    ``IPTV_CATALOG_MODE=off`` desativa o caminho para rollback. O modo padrão
+    ``shadow`` apenas registra fatos; M3U/XMLTV continuam sendo a saída oficial.
+    """
+    mode = catalog_mode()
+    if mode == "off":
+        yield None
+        return
+    if mode == "active" and not catalog_active_status().get("ready"):
+        raise RuntimeError(
+            "modo active recusado: promoção do catálogo não está íntegra"
+        )
+    run = current_pipeline_run()
+    if run is None:
+        yield None
+        return
+    try:
+        # Calculado tardiamente para respeitar workspaces de teste/operação que
+        # redirecionam ``DATA_DIR`` sem reimportar o módulo.
+        store = CatalogStore(DATA_DIR / "catalog.db")
+        store.upsert_run(run)
+    except Exception as exc:
+        feedback(
+            f"catalog: modo sombra indisponivel ({type(exc).__name__}: {exc})",
+            level="warn",
+        )
+        yield None
+        return
+    try:
+        yield store
+    finally:
+        store.close()
+
+
+@contextlib.contextmanager
+def pipeline_run(run: PipelineRun | None = None) -> Iterator[PipelineRun]:
+    """Agrupa estágios em um ``run_id`` propagado para M3U e relatórios."""
+    active = run or PipelineRun.create(
+        [
+            CONFIG_DIR / "sources.txt",
+            CONFIG_DIR / "filters.txt",
+            CONFIG_DIR / "profiles.json",
+        ]
+    )
+    token = _PIPELINE_RUN.set(active)
+    try:
+        yield active
+    except BaseException:
+        _finish_catalog_run(active, "failed")
+        raise
+    else:
+        _finish_catalog_run(active, "completed")
+    finally:
+        _PIPELINE_RUN.reset(token)
+
+
+def _finish_catalog_run(run: PipelineRun, status: str) -> None:
+    """Fecha o histórico de execução; falha no catálogo não altera o pipeline."""
+    if catalog_mode() == "off":
+        return
+    try:
+        with CatalogStore(DATA_DIR / "catalog.db") as catalog:
+            catalog.upsert_run(run, status=status, finished_at=now_iso())
+    except Exception as exc:
+        feedback(f"catalog: nao foi possivel finalizar run ({exc})", level="warn")
+
+
+def attach_run_metadata(
+    report: dict[str, Any], *, status: str = "completed"
+) -> dict[str, Any]:
+    """Acrescenta metadados de execução sem alterar chamadas de estágio isolado."""
+    run = current_pipeline_run()
+    if run is not None:
+        report.update(run_metadata(run, status=status))
+    return report
+
+
+def record_run_stage(stage: str, report: dict[str, Any]) -> None:
+    """Anexa resultado de estágio ao manifesto local de uma execução isolada."""
+    run = current_pipeline_run()
+    if run is None:
+        return
+    report_dir = REPORTS_DIR / today_str()
+    path = report_dir / f"run-{run.run_id}.json"
+    existing = read_json_file(path, {})
+    stages = existing.get("stages", {}) if isinstance(existing, dict) else {}
+    if not isinstance(stages, dict):
+        stages = {}
+    stages[stage] = report
+    atomic_write_json(
+        path,
+        {
+            **run_metadata(run, status="running"),
+            "stages": stages,
+        },
+    )
+
+
+def pipeline_stage(func: Callable[..., Any]) -> Callable[..., Any]:
+    """Garante run_id também para comandos de estágio executados isoladamente."""
+
+    @functools.wraps(func)
+    def wrapped(*args: Any, **kwargs: Any) -> Any:
+        if current_pipeline_run() is not None:
+            return func(*args, **kwargs)
+        with pipeline_run():
+            return func(*args, **kwargs)
+
+    return wrapped
+
+
+@contextlib.contextmanager
+def daily_workspace(run: PipelineRun) -> Iterator[tuple[Path, Path]]:
+    """Desvia ``current/`` para staging durante um daily e o restaura ao sair."""
+    global CURRENT_DIR, PROFILE_CURRENT_DIR
+    legacy_current = CURRENT_DIR
+    stage_root = legacy_current.parent / ".staging" / run.run_id
+    stage_current = stage_root / "current"
+    stage_root.parent.mkdir(parents=True, exist_ok=True)
+    if legacy_current.exists():
+        shutil.copytree(legacy_current, stage_current)
+    else:
+        stage_current.mkdir(parents=True)
+    old_current, old_profiles = CURRENT_DIR, PROFILE_CURRENT_DIR
+    CURRENT_DIR = stage_current
+    PROFILE_CURRENT_DIR = stage_current / "profiles"
+    try:
+        yield stage_current, legacy_current
+    finally:
+        CURRENT_DIR, PROFILE_CURRENT_DIR = old_current, old_profiles
+        shutil.rmtree(stage_root, ignore_errors=True)
+
+
+def _atomic_copy_file(source: Path, target: Path) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_name(f".{target.name}.{uuid.uuid4().hex}.tmp")
+    try:
+        shutil.copy2(source, tmp)
+        with tmp.open("rb") as handle:
+            os.fsync(handle.fileno())
+        tmp.replace(target)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def sync_legacy_current(snapshot_source: Path, legacy_current: Path) -> None:
+    """Atualiza arquivos legados após publicar snapshot; cada arquivo é atômico."""
+    for name in (
+        "master.m3u",
+        "normalized.m3u",
+        "functional.m3u",
+        "qos_best.m3u",
+        "at_risk.m3u",
+        "live.m3u",
+    ):
+        source = snapshot_source / name
+        if source.is_file():
+            _atomic_copy_file(source, legacy_current / name)
+    profiles = snapshot_source / "profiles"
+    if profiles.is_dir():
+        tmp_profiles = legacy_current / f".profiles.{uuid.uuid4().hex}.tmp"
+        shutil.copytree(profiles, tmp_profiles)
+        target_profiles = legacy_current / "profiles"
+        if target_profiles.exists():
+            shutil.rmtree(target_profiles)
+        tmp_profiles.replace(target_profiles)
 
 
 def ensure_parent(path: Path) -> None:
@@ -749,6 +1131,8 @@ class Entry:
     attrs: dict[str, str] = field(default_factory=dict)
     extra: list[str] = field(default_factory=list)
     raw_extinf: str = ""
+    title_rendered: bool = False
+    catalog_extinf: str = ""
 
 
 def parse_source_line(line: str) -> SourceSpec | None:
@@ -1267,11 +1651,12 @@ def download_file(
             http_code, size_download, content_type = (
                 proc.stdout.strip().split("\t") + ["", "", ""]
             )[0:3]
-            truncado = " (truncado)" if capped else ""
+            downloaded = int(size_download or 0)
+            truncado = " (truncado)" if capped and downloaded >= capped else ""
             return (
                 True,
                 f"http={http_code or '200'} type={content_type or 'unknown'}{truncado}",
-                int(size_download or 0),
+                downloaded,
             )
         target.unlink(missing_ok=True)
         return False, (proc.stderr or proc.stdout or "curl failed").strip(), 0
@@ -1341,7 +1726,11 @@ def render_extinf(entry: Entry, rich: bool = False) -> str:
     base_title = (
         entry.title.strip() or urlparse(entry.url).path.rsplit("/", 1)[-1] or entry.url
     )
-    display = build_display_name(entry) if rich else base_title
+    display = (
+        base_title
+        if entry.title_rendered
+        else (build_display_name(entry) if rich else base_title)
+    )
     attrs.setdefault("tvg-name", display)
     attrs.setdefault("group-title", entry.source_group or "sem-grupo")
     attrs.setdefault("iptv-source", entry.source)
@@ -1728,6 +2117,8 @@ def write_playlist(
         else:
             fh.write("#EXTM3U\n")
         fh.write(f"# GENERATED: {now_iso()}\n")
+        if (run := current_pipeline_run()) is not None:
+            fh.write(f"# RUN_ID: {run.run_id}\n")
         fh.write(f"# TITLE: {title}\n")
         fh.write(f"# SUBTITLE: {subtitle}\n")
         for epg_url in epg_urls:
@@ -1744,7 +2135,9 @@ def write_playlist(
             for meta in entry.extra:
                 if not meta.startswith("#EXTINF:"):
                     fh.write(f"{meta}\n")
-            fh.write(render_extinf(entry, rich=rich_titles) + "\n")
+            fh.write(
+                (entry.catalog_extinf or render_extinf(entry, rich=rich_titles)) + "\n"
+            )
             fh.write(entry.url + "\n\n")
 
 
@@ -1926,6 +2319,7 @@ def _discover_extract_links(
     return valid, len(found)
 
 
+@pipeline_stage
 def discover_sources(max_links: int = 500, workers: int = _DISCOVER_WORKERS) -> dict:
     """Crawla seeds em paralelo, extrai URLs M3U e salva em `data/discovered/<data>/`."""
     today = today_str()
@@ -2033,12 +2427,16 @@ def discover_sources(max_links: int = 500, workers: int = _DISCOVER_WORKERS) -> 
         f"discover: concluido seeds={len(seeds)} descobertos={len(discovered)} "
         f"output={discovered_file}"
     )
-    return {
-        "today": today,
-        "seeds": len(seeds),
-        "discovered": len(discovered),
-        "output": str(discovered_file),
-    }
+    summary = attach_run_metadata(
+        {
+            "today": today,
+            "seeds": len(seeds),
+            "discovered": len(discovered),
+            "output": str(discovered_file),
+        }
+    )
+    record_run_stage("discover", summary)
+    return summary
 
 
 _ERROR_PAGE_MARKERS = (
@@ -2100,6 +2498,13 @@ def fetch_one_source(
             spec.url, target, timeout=timeout, max_bytes=max_bytes
         )
 
+    return _fetch_manifest_entry(spec, target, ok, detail, size)
+
+
+def _fetch_manifest_entry(
+    spec: SourceSpec, target: Path, ok: bool, detail: str, size: int
+) -> dict[str, object]:
+    """Converte resultado de download síncrono ou assíncrono no manifesto comum."""
     error_marker = _looks_like_error_page(target) if ok and target.exists() else None
     if error_marker:
         target.unlink(missing_ok=True)
@@ -2125,6 +2530,10 @@ def fetch_one_source(
     return entry
 
 
+_DEFAULT_FETCH_ONE_SOURCE = fetch_one_source
+
+
+@pipeline_stage
 def fetch_sources(
     timeout: int = DEFAULT_FETCH_TIMEOUT,
     workers: int = DEFAULT_FETCH_WORKERS,
@@ -2151,43 +2560,121 @@ def fetch_sources(
         f"fetch: total={total} workers={workers} timeout={timeout} "
         f"host_concurrency={DEFAULT_HOST_CONCURRENCY}"
     )
-    with cf.ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
-        future_map = {
-            pool.submit(fetch_one_source, spec, out_dir, timeout, limiter): (idx, spec)
-            for idx, spec in enumerate(specs)
-        }
-        for checked, fut in enumerate(cf.as_completed(future_map), 1):
-            idx, spec = future_map[fut]
-            try:
-                entry = fut.result()
-            except Exception as exc:
-                entry = {
-                    "name": spec.name,
-                    "group": spec.group,
-                    "url": spec.url,
-                    "file": str(
-                        out_dir / slugify(spec.group) / f"{slugify(spec.name)}.m3u"
-                    ),
-                    "status": "fail",
-                    "bytes": 0,
-                    "detail": f"exception: {exc}",
-                    "mode": spec.mode,
-                    "lines": 0,
-                }
-            manifest[idx] = entry
-            if entry["status"] == "ok":
-                ok_seen += 1
-            else:
-                fail_seen += 1
-            if progress_every > 0 and (
-                checked == 1 or checked % progress_every == 0 or checked == total
-            ):
-                pct = round((checked / max(1, total)) * 100, 2)
-                feedback(
-                    f"fetch: {checked}/{total} ({pct}%) ok={ok_seen} fail={fail_seen} last={entry['name']}"
+    use_async_fetch = (
+        DEFAULT_ASYNC_HTTP
+        and not socks_proxy_configured()
+        and fetch_one_source is _DEFAULT_FETCH_ONE_SOURCE
+    )
+    if use_async_fetch and specs:
+        try:
+            jobs = [
+                HttpDownloadJob(
+                    key=str(idx),
+                    url=spec.url,
+                    target=out_dir / slugify(spec.group) / f"{slugify(spec.name)}.m3u",
+                    authorization=extract_auth(spec.url)[1],
+                    max_bytes=DEFAULT_FETCH_MAX_BYTES,
                 )
+                for idx, spec in enumerate(specs)
+            ]
+            downloaded, _host_stats = run_http_download_batch(
+                jobs=jobs,
+                timeout_seconds=timeout,
+                user_agent=USER_AGENT,
+                max_connections=max(1, min(DEFAULT_HTTP_MAX_CONNECTIONS, workers)),
+                max_per_host=max(1, DEFAULT_HTTP_MAX_PER_HOST),
+                retries=DEFAULT_FETCH_RETRIES,
+                retry_budget_per_host=max(0, DEFAULT_HTTP_RETRY_BUDGET_PER_HOST),
+            )
+            for checked, spec in enumerate(specs, 1):
+                result: HttpDownloadResult = downloaded[str(checked - 1)]
+                target = out_dir / slugify(spec.group) / f"{slugify(spec.name)}.m3u"
+                detail = (
+                    f"http={result.status or '000'} type={result.content_type or 'unknown'}"
+                    if result.ok
+                    else f"{result.failure.value}: {result.detail}"
+                )
+                entry = _fetch_manifest_entry(
+                    spec, target, result.ok, detail, result.bytes_written
+                )
+                manifest[checked - 1] = entry
+                ok_seen += int(entry["status"] == "ok")
+                fail_seen += int(entry["status"] != "ok")
+                if progress_every > 0 and (
+                    checked == 1 or checked % progress_every == 0 or checked == total
+                ):
+                    pct = round((checked / max(1, total)) * 100, 2)
+                    feedback(
+                        f"fetch: {checked}/{total} ({pct}%) ok={ok_seen} fail={fail_seen} last={entry['name']}"
+                    )
+        except Exception as exc:
+            feedback(
+                f"fetch: HTTP async indisponivel; fallback legado ({type(exc).__name__}: {exc})",
+                level="warn",
+            )
+            use_async_fetch = False
+    if not use_async_fetch:
+        with cf.ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
+            future_map = {
+                pool.submit(fetch_one_source, spec, out_dir, timeout, limiter): (
+                    idx,
+                    spec,
+                )
+                for idx, spec in enumerate(specs)
+            }
+            for checked, fut in enumerate(cf.as_completed(future_map), 1):
+                idx, spec = future_map[fut]
+                try:
+                    entry = fut.result()
+                except Exception as exc:
+                    entry = {
+                        "name": spec.name,
+                        "group": spec.group,
+                        "url": spec.url,
+                        "file": str(
+                            out_dir / slugify(spec.group) / f"{slugify(spec.name)}.m3u"
+                        ),
+                        "status": "fail",
+                        "bytes": 0,
+                        "detail": f"exception: {exc}",
+                        "mode": spec.mode,
+                        "lines": 0,
+                    }
+                manifest[idx] = entry
+                ok_seen += int(entry["status"] == "ok")
+                fail_seen += int(entry["status"] != "ok")
+                if progress_every > 0 and (
+                    checked == 1 or checked % progress_every == 0 or checked == total
+                ):
+                    pct = round((checked / max(1, total)) * 100, 2)
+                    feedback(
+                        f"fetch: {checked}/{total} ({pct}%) ok={ok_seen} fail={fail_seen} last={entry['name']}"
+                    )
 
     complete_manifest = [item for item in manifest if item is not None]
+
+    # Proveniência da aquisição: detalhes e URL são saneados pelo repositório;
+    # arquivos locais continuam apenas como referência para a execução atual.
+    with catalog_shadow() as catalog:
+        run = current_pipeline_run()
+        if catalog is not None and run is not None:
+            try:
+                with catalog.transaction():
+                    for item in complete_manifest:
+                        catalog.record_fetch(
+                            run,
+                            name=str(item["name"]),
+                            url_ref=str(item["url"]),
+                            group=str(item["group"]),
+                            status=str(item["status"]),
+                            bytes_count=int(cast(Any, item.get("bytes", 0))),
+                            detail=str(item.get("detail", "")),
+                            raw_path=str(item.get("file", "")),
+                        )
+            except Exception as exc:
+                feedback(
+                    f"catalog: nao foi possivel registrar fetch ({exc})", level="warn"
+                )
 
     report_stem = "fetch" if limit <= 0 else f"fetch-limit-{limit}"
     (report_dir / f"{report_stem}.json").write_text(
@@ -2214,19 +2701,26 @@ def fetch_sources(
                 ]
             )
 
-    return {
-        "today": today,
-        "total": len(complete_manifest),
-        "ok": sum(1 for m in complete_manifest if m["status"] == "ok"),
-        "fail": sum(1 for m in complete_manifest if m["status"] != "ok"),
-        "workers": workers,
-        "timeout": timeout,
-        "limit": limit,
-        "output": str(out_dir),
-    }
+    summary = attach_run_metadata(
+        {
+            "today": today,
+            "total": len(complete_manifest),
+            "ok": sum(1 for m in complete_manifest if m["status"] == "ok"),
+            "fail": sum(1 for m in complete_manifest if m["status"] != "ok"),
+            "workers": workers,
+            "timeout": timeout,
+            "limit": limit,
+            "output": str(out_dir),
+        }
+    )
+    record_run_stage("fetch", summary)
+    return summary
 
 
-def merge_playlists(input_root: Path | None = None) -> dict:
+@pipeline_stage
+def merge_playlists(
+    input_root: Path | None = None, *, dry_run: bool | None = None
+) -> dict:
     """Consolida todos os arquivos de `data/raw/<data>/` em `playlists/current/master.m3u` com dedup por URL."""
     today = today_str()
     input_root = input_root or (RAW_DIR / today)
@@ -2234,8 +2728,27 @@ def merge_playlists(input_root: Path | None = None) -> dict:
     out_dir.mkdir(parents=True, exist_ok=True)
 
     files = list(iter_playlist_files(input_root)) if input_root.exists() else []
+    if dry_run is None:
+        dry_run = _env_flag("IPTV_DEDUP_DRY_RUN", False)
+    allowlist = {
+        host.strip().casefold()
+        for host in os.environ.get("IPTV_DEDUP_CANONICAL_ALLOWLIST", "").split(",")
+        if host.strip()
+    }
+    denylist = {
+        host.strip().casefold()
+        for host in os.environ.get("IPTV_DEDUP_CANONICAL_DENYLIST", "").split(",")
+        if host.strip()
+    }
     entries: list[Entry] = []
-    seen: set[str] = set()
+    # Conserva toda origem e escolhe representante determinístico só ao final.
+    candidates: dict[str, tuple[tuple[object, ...], Entry]] = {}
+    origins: list[tuple[Entry, int]] = []
+    seen_literal: set[str] = set()
+    canonical_duplicates = 0
+    literal_duplicates = 0
+    duplicates_by_host: dict[str, int] = {}
+    query_endpoints: dict[str, set[str]] = {}
     file_stats: list[dict[str, object]] = []
 
     feedback(f"merge: {len(files)} arquivos em {input_root}")
@@ -2246,9 +2759,12 @@ def merge_playlists(input_root: Path | None = None) -> dict:
         parsed_count = 0
         kept = 0
         capped = False
-        for entry in iter_playlist_file(
-            file,
-            source,
+        for ordinal, entry in enumerate(
+            iter_playlist_file(
+                file,
+                source,
+            ),
+            1,
         ):
             if (
                 DEFAULT_SOURCE_MAX_ENTRIES
@@ -2257,11 +2773,46 @@ def merge_playlists(input_root: Path | None = None) -> dict:
                 capped = True
                 break
             parsed_count += 1
-            if entry.url in seen:
-                continue
-            seen.add(entry.url)
-            entries.append(entry)
-            kept += 1
+            identity = canonicalize_stream_url(entry.url)
+            host = (urlparse(identity.canonical_url).hostname or "").casefold()
+            # Hosts explicitamente negados (ou fora de allowlist explícita)
+            # preservam variantes; a igualdade literal ainda colapsa.
+            collapse_allowed = host not in denylist and (
+                not allowlist or host in allowlist
+            )
+            identity_key = (
+                identity.cache_key if collapse_allowed else f"literal:{entry.url}"
+            )
+            origins.append((entry, ordinal))
+            if entry.url in seen_literal:
+                literal_duplicates += 1
+            seen_literal.add(entry.url)
+            endpoint = identity.canonical_url.split("?", 1)[0]
+            query_endpoints.setdefault(endpoint, set()).add(identity.canonical_url)
+            previous = candidates.get(identity_key)
+            if previous is not None:
+                canonical_duplicates += 1
+                duplicates_by_host[host or "unknown"] = (
+                    duplicates_by_host.get(host or "unknown", 0) + 1
+                )
+            # Primeira rodada não possui saúde histórica; completude e campos
+            # estáveis tornam a seleção independente da ordem de chegada.
+            rank: tuple[object, ...] = (
+                -(len(entry.attrs) + len(entry.extra)),
+                entry.source.casefold(),
+                entry.title.casefold(),
+                entry.url,
+                ordinal,
+            )
+            if previous is None or rank < previous[0]:
+                candidates[identity_key] = (rank, entry)
+        # ``kept`` é métrica por arquivo, não por entrada. Calculá-la dentro
+        # do loop tornava o merge quadrático (50k entradas levavam minutos).
+        kept = sum(
+            1
+            for _rank, kept_entry in candidates.values()
+            if kept_entry.source_url == str(file)
+        )
         stat: dict[str, object] = {
             "file": str(file),
             "parsed": parsed_count,
@@ -2272,46 +2823,100 @@ def merge_playlists(input_root: Path | None = None) -> dict:
         file_stats.append(stat)
         if i == 1 or i % 100 == 0 or i == len(files):
             feedback(
-                f"merge: {i}/{len(files)} arquivos processados, {len(entries)} entradas únicas"
+                f"merge: {i}/{len(files)} arquivos processados, {len(candidates)} entradas únicas"
             )
 
+    entries = [entry for _rank, entry in candidates.values()]
     entries.sort(key=lambda e: (e.source_group, e.source, e.title.lower(), e.url))
     master_current = CURRENT_DIR / "master.m3u"
-    write_playlist(
-        master_current,
-        entries,
-        "IPTV Master",
-        "Lista unificada com metadados preservados",
-        rich_titles=False,
-    )
-    write_playlist(
-        out_dir / "master.m3u",
-        entries,
-        "IPTV Master",
-        "Lista unificada com metadados preservados",
-        rich_titles=False,
-        extra_comments=[f"INPUT_ROOT: {input_root}"],
-    )
+    if not dry_run:
+        write_playlist(
+            master_current,
+            entries,
+            "IPTV Master",
+            "Lista unificada com metadados preservados",
+            rich_titles=False,
+        )
+        write_playlist(
+            out_dir / "master.m3u",
+            entries,
+            "IPTV Master",
+            "Lista unificada com metadados preservados",
+            rich_titles=False,
+            extra_comments=[f"INPUT_ROOT: {input_root}"],
+        )
 
     report = {
         "today": today,
         "files": len(files),
         "entries": len(entries),
+        "literal_duplicates": literal_duplicates,
+        "canonical_duplicates": canonical_duplicates,
+        "dry_run": dry_run,
         "source_files": file_stats,
-        "output": str(master_current),
+        "output": "" if dry_run else str(master_current),
     }
+    attach_run_metadata(report)
     (report_dir := REPORTS_DIR / today).mkdir(parents=True, exist_ok=True)
     (report_dir / "merge.json").write_text(
         json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
     )
+    query_variants = [
+        {
+            "endpoint": sanitize_url(endpoint),
+            "variants": len(variants),
+            "examples": [sanitize_url(value) for value in sorted(variants)[:3]],
+            "decision": "review_only_query_preserved",
+        }
+        for endpoint, variants in query_endpoints.items()
+        if len(variants) > 1
+    ]
+    dedup_report = attach_run_metadata(
+        {
+            "schema": "iptv-dedup/v1",
+            "input_entries": len(origins),
+            "literal_duplicates": literal_duplicates,
+            "canonical_duplicates_removed": canonical_duplicates,
+            "canonical_unique": len(entries),
+            "query_variants": sorted(
+                query_variants,
+                key=lambda item: (-int(item["variants"]), str(item["endpoint"])),
+            ),
+            "duplicates_by_host": dict(
+                sorted(duplicates_by_host.items(), key=lambda item: (-item[1], item[0]))
+            ),
+            "policy": {
+                "query": "preserved_review_only",
+                "dry_run": dry_run,
+                "canonical_allowlist": sorted(allowlist),
+                "canonical_denylist": sorted(denylist),
+            },
+        }
+    )
+    atomic_write_json(report_dir / "dedup.json", dedup_report)
+    with catalog_shadow() as catalog:
+        run = current_pipeline_run()
+        if catalog is not None and run is not None:
+            ids = ambiguous_tvg_ids(entry for entry, _ordinal in origins)
+            try:
+                with catalog.transaction():
+                    for entry, ordinal in origins:
+                        catalog.record_entry(run, entry, ordinal, ambiguous_ids=ids)
+            except Exception as exc:
+                feedback(
+                    f"catalog: nao foi possivel registrar proveniencia ({exc})",
+                    level="warn",
+                )
     with (report_dir / "merged.tsv").open("w", encoding="utf-8", newline="") as fh:
         writer = csv.writer(fh, delimiter="\t")
         writer.writerow(["source_group", "source", "title", "url"])
         for e in entries:
             writer.writerow([e.source_group, e.source, e.title, e.url])
+    record_run_stage("merge", report)
     return report
 
 
+@pipeline_stage
 def normalize_playlist(input_file: Path | None = None) -> dict:
     """Aplica filtros/regex, rejeita esquemas não-media e dedup; gera `normalized.m3u`."""
     today = today_str()
@@ -2361,10 +2966,11 @@ def normalize_playlist(input_file: Path | None = None) -> dict:
         ):
             dropped += 1
             continue
-        if entry.url in seen:
+        identity_key = canonicalize_stream_url(entry.url).cache_key
+        if identity_key in seen:
             dropped += 1
             continue
-        seen.add(entry.url)
+        seen.add(identity_key)
         entry.attrs.setdefault("group-title", entry.source_group or "sem-grupo")
         entry.attrs.setdefault("tvg-name", entry.title)
         entry.extra = [
@@ -2384,6 +2990,47 @@ def normalize_playlist(input_file: Path | None = None) -> dict:
         f"(blocked_hosts={dropped_blocked_host:,})"
     )
     normalized.sort(key=lambda e: (e.source_group, e.source, e.title.lower(), e.url))
+    # ``render_extinf`` gera tvg-id para entradas que não o declaram. Faça a
+    # mesma materialização antes de registrar a proveniência, ou o catálogo
+    # ficaria sem um atributo presente no M3U publicado.
+    for entry in normalized:
+        base_title = (
+            entry.title.strip()
+            or urlparse(entry.url).path.rsplit("/", 1)[-1]
+            or entry.url
+        )
+        if "tvg-id" in entry.attrs:
+            entry.attrs["tvg-id"] = normalize_tvg_id(entry.attrs["tvg-id"])
+        else:
+            entry.attrs["tvg-id"] = slugify(
+                f"{entry.source}-{base_title}-{entry.source_group}"
+            )
+    # A escolha do representante já foi materializada pelo merge/normalize.
+    # Persisti-la como proveniência própria evita que o exportador direto tenha
+    # de inferir novamente uma decisão histórica a partir de todas as origens
+    # brutas. URLs continuam protegidas pelo CatalogStore.
+    with catalog_shadow() as catalog:
+        run = current_pipeline_run()
+        if catalog is not None and run is not None:
+            try:
+                with catalog.transaction():
+                    for ordinal, entry in enumerate(normalized, 1):
+                        # Marca a estrutura já selecionada sem alterar a Entry
+                        # que será escrita na playlist. Origem crua usa a URL
+                        # remota da fonte, portanto não pode ser distinguida
+                        # pelo caminho de ``data/raw``.
+                        catalog.record_entry(
+                            run,
+                            replace(
+                                entry, source_url=f"catalog-normalized://{run.run_id}"
+                            ),
+                            ordinal,
+                        )
+            except Exception as exc:
+                feedback(
+                    f"catalog: nao foi possivel registrar normalizacao ({exc})",
+                    level="warn",
+                )
     normalized_current = CURRENT_DIR / "normalized.m3u"
     out_dir = NORMALIZED_DIR / today
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -2394,6 +3041,30 @@ def normalize_playlist(input_file: Path | None = None) -> dict:
         "Lista organizada com nomes ricos e filtros aplicados",
         rich_titles=True,
     )
+    # Releia o artefato já serializado: ``render_extinf`` pode enriquecer o
+    # título e atributos. Esta é a estrutura exata que o exportador direto
+    # precisa reproduzir, sem recorrer ao snapshot de uma execução anterior.
+    with catalog_shadow() as catalog:
+        run = current_pipeline_run()
+        if catalog is not None and run is not None:
+            try:
+                source = SourceSpec(
+                    "catalog-normalized-rendered",
+                    f"catalog-normalized-rendered://{run.run_id}",
+                    "catalog",
+                    "rendered",
+                    "catalog",
+                )
+                with catalog.transaction():
+                    for ordinal, entry in enumerate(
+                        iter_playlist_file(normalized_current, source), 1
+                    ):
+                        catalog.record_entry(run, entry, ordinal)
+            except Exception as exc:
+                feedback(
+                    f"catalog: nao foi possivel registrar normalizacao renderizada ({exc})",
+                    level="warn",
+                )
     write_playlist(
         out_dir / "normalized.m3u",
         normalized,
@@ -2413,12 +3084,15 @@ def normalize_playlist(input_file: Path | None = None) -> dict:
         "dropped_blocked_host": dropped_blocked_host,
         "blocked_hosts_count": len(blocked_hosts),
         "unique_urls": len(seen),
+        "canonical_unique_urls": len(seen),
     }
+    attach_run_metadata(report)
     report_dir = REPORTS_DIR / today
     report_dir.mkdir(parents=True, exist_ok=True)
     (report_dir / "normalize.json").write_text(
         json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
     )
+    record_run_stage("normalize", report)
     return report
 
 
@@ -2429,6 +3103,7 @@ def validate_stream(
     *,
     auth: str | None = None,
     limiter: HostRateLimiter | None = None,
+    preflighted: bool = False,
 ) -> tuple[bool, str]:
     """Testa um stream com preflight HTTP rápido e validação ativa; retorna `(ok, detalhe_falha)`."""
     clean_url, url_auth = extract_auth(url)
@@ -2440,7 +3115,12 @@ def validate_stream(
     with ctx:
         curl = shutil.which("curl")
         preflight_code: str | None = None
-        if curl and DEFAULT_HTTP_PREFLIGHT and scheme in {"http", "https"}:
+        if (
+            (not preflighted)
+            and curl
+            and DEFAULT_HTTP_PREFLIGHT
+            and scheme in {"http", "https"}
+        ):
             preflight_timeout = max(
                 1, min(timeout, DEFAULT_HTTP_PREFLIGHT_TIMEOUT_EFFECTIVE)
             )
@@ -2517,7 +3197,7 @@ def validate_stream(
                 return False, "timeout"
 
         if curl:
-            if preflight_code is not None:
+            if preflighted or preflight_code is not None:
                 return True, f"http={preflight_code}"
             cmd = [
                 curl,
@@ -2580,6 +3260,7 @@ def validate_stream_timed(
     *,
     auth: str | None = None,
     limiter: HostRateLimiter | None = None,
+    preflighted: bool = False,
 ) -> tuple[bool, str, float]:
     """Wrapper de `validate_stream` que mede latência de parede em ms (P4-FEAT-019).
 
@@ -2588,9 +3269,276 @@ def validate_stream_timed(
     `time.monotonic()` é usado por ser imune a ajustes do relógio de parede.
     """
     start = time.monotonic()
-    ok, detail = validate_stream(url, timeout, user_agent, auth=auth, limiter=limiter)
+    if preflighted:
+        ok, detail = validate_stream(
+            url,
+            timeout,
+            user_agent,
+            auth=auth,
+            limiter=limiter,
+            preflighted=True,
+        )
+    else:
+        ok, detail = validate_stream(
+            url,
+            timeout,
+            user_agent,
+            auth=auth,
+            limiter=limiter,
+        )
     latency_ms = round((time.monotonic() - start) * 1000.0, 2)
     return ok, detail, latency_ms
+
+
+_DEFAULT_VALIDATE_STREAM = validate_stream
+_DEFAULT_VALIDATE_STREAM_TIMED = validate_stream_timed
+
+
+@pipeline_stage
+def scan_logos(input_file: Path | None = None) -> dict[str, object]:
+    """Coleta opcional de logos; falhas não afetam a playlist funcional."""
+    today = today_str()
+    input_file = input_file or (CURRENT_DIR / "normalized.m3u")
+    if not input_file.exists():
+        raise FileNotFoundError(f"playlist nao encontrada: {input_file}")
+    source = SourceSpec(input_file.stem, str(input_file), "normalized", "logo", "logo")
+    entries = list(iter_playlist_file(input_file, source))
+    declared: list[tuple[Entry, str]] = [
+        (entry, str(entry.attrs.get("tvg-logo", "")).strip())
+        for entry in entries
+        if str(entry.attrs.get("tvg-logo", "")).strip()
+    ]
+    candidate_rows = [
+        (entry, url, origin, priority)
+        for entry in entries
+        for url, origin, priority in logo_candidates(
+            title=entry.title,
+            tvg_id=str(entry.attrs.get("tvg-id", "")),
+            explicit_url=str(entry.attrs.get("tvg-logo", "")),
+        )
+    ]
+    candidate_urls_by_entry: dict[int, list[str]] = {}
+    for entry, url, _origin, _priority in candidate_rows:
+        candidate_urls_by_entry.setdefault(id(entry), []).append(url)
+    cached_urls: set[str] = set()
+    latest_by_url: dict[str, dict[str, object]] = {}
+    results: dict[str, LogoResult] = {}
+    with catalog_shadow() as catalog:
+        if catalog is not None:
+            latest_by_url = catalog.latest_logo_observations(
+                url for _entry, url, _origin, _priority in candidate_rows
+            )
+            for url, cached in latest_by_url.items():
+                if not cached.get("fresh"):
+                    continue
+                cached_urls.add(url)
+                results[url] = LogoResult(
+                    url=url,
+                    status=str(cached["status"]),
+                    content_type=str(cached["content_type"] or ""),
+                    bytes_count=int(cast(Any, cached["bytes"] or 0)),
+                    sha256=str(cached["sha256"] or ""),
+                    http_status=(
+                        int(cast(Any, cached["http_status"]))
+                        if cached["http_status"] is not None
+                        else None
+                    ),
+                    error=str(cached["error_sanitized"] or ""),
+                    duration_ms=float(cast(Any, cached["duration_ms"] or 0.0)),
+                    final_url=str(cached["final_url_ref"] or ""),
+                    etag=str(cached["etag"] or ""),
+                    last_modified=str(cached["last_modified"] or ""),
+                )
+    to_scan = [
+        url
+        for _entry, url, _origin, _priority in candidate_rows
+        if url not in cached_urls
+    ]
+    revalidated_not_modified = 0
+    if to_scan:
+        validators = {
+            url: (
+                str(latest_by_url[url].get("etag") or ""),
+                str(latest_by_url[url].get("last_modified") or ""),
+            )
+            for url in to_scan
+            if url in latest_by_url
+        }
+        scanned = run_logo_scan(
+            urls=to_scan,
+            timeout_seconds=DEFAULT_LOGO_TIMEOUT,
+            max_bytes=DEFAULT_LOGO_MAX_BYTES,
+            concurrency=DEFAULT_LOGO_CONCURRENCY,
+            max_per_host=DEFAULT_LOGO_MAX_PER_HOST,
+            validators=validators,
+            progress=lambda completed, total: (
+                feedback(
+                    f"logos: {completed}/{total} ({completed / max(1, total) * 100:.1f}%)"
+                )
+                if completed == 1 or completed % 500 == 0 or completed == total
+                else None
+            ),
+        )
+        for url, result in scanned.items():
+            if result.status != "not_modified" or url not in latest_by_url:
+                results[url] = result
+                continue
+            previous = latest_by_url[url]
+            revalidated_not_modified += 1
+            results[url] = LogoResult(
+                url=url,
+                status=str(previous["status"]),
+                content_type=str(previous["content_type"] or ""),
+                bytes_count=int(cast(Any, previous["bytes"] or 0)),
+                sha256=str(previous["sha256"] or ""),
+                http_status=304,
+                error="",
+                duration_ms=result.duration_ms,
+                final_url=result.final_url or str(previous["final_url_ref"] or ""),
+                etag=result.etag or str(previous["etag"] or ""),
+                last_modified=(
+                    result.last_modified or str(previous["last_modified"] or "")
+                ),
+            )
+    statuses: dict[str, int] = {}
+    extensions: dict[str, int] = {}
+    mime_types: dict[str, int] = {}
+    by_source: dict[str, dict[str, int]] = {}
+    by_group: dict[str, dict[str, int]] = {}
+    by_country: dict[str, dict[str, int]] = {}
+    by_category: dict[str, dict[str, int]] = {}
+    for _entry, url in declared:
+        result = results[url]
+        statuses[result.status] = statuses.get(result.status, 0) + 1
+        suffix = Path(urlparse(url).path).suffix.lower().lstrip(".") or "unknown"
+        extensions[suffix] = extensions.get(suffix, 0) + 1
+        if result.content_type:
+            mime_types[result.content_type] = mime_types.get(result.content_type, 0) + 1
+    candidate_statuses: dict[str, int] = {}
+    for result in results.values():
+        candidate_statuses[result.status] = candidate_statuses.get(result.status, 0) + 1
+
+    streams_with_accessible_logo = 0
+    for entry in entries:
+        candidate_results = [
+            results[url]
+            for url in candidate_urls_by_entry.get(id(entry), [])
+            if url in results
+        ]
+        accessible = any(result.status == "accessible" for result in candidate_results)
+        observed = bool(candidate_results)
+        streams_with_accessible_logo += int(accessible)
+        for bucket, key in (
+            (by_source, entry.source or "unknown"),
+            (by_group, entry.source_group or "unknown"),
+        ):
+            row = bucket.setdefault(
+                key,
+                {
+                    "streams": 0,
+                    "declared": 0,
+                    "accessible": 0,
+                    "inaccessible": 0,
+                    "not_tested": 0,
+                },
+            )
+            row["streams"] += 1
+            row["declared"] += int(bool(str(entry.attrs.get("tvg-logo", "")).strip()))
+            row["accessible"] += int(accessible)
+            row["inaccessible"] += int(observed and not accessible)
+            row["not_tested"] += int(not observed)
+    with catalog_shadow() as catalog:
+        run = current_pipeline_run()
+        if catalog is not None and run is not None:
+            try:
+                with catalog.transaction():
+                    for ordinal, entry in enumerate(entries, 1):
+                        catalog.record_entry(run, entry, ordinal)
+                    refreshed_expires_at = (
+                        datetime.now().astimezone()
+                        + timedelta(seconds=max(0, DEFAULT_LOGO_TTL))
+                    ).isoformat(timespec="seconds")
+                    for entry, url, origin, priority in candidate_rows:
+                        result = results[url]
+                        expires_at = (
+                            str(latest_by_url[url].get("expires_at") or "")
+                            if url in cached_urls
+                            else refreshed_expires_at
+                        )
+                        catalog.record_logo_observation(
+                            run,
+                            entry,
+                            logo_url=url,
+                            origin=origin,
+                            priority=priority,
+                            status=result.status,
+                            content_type=result.content_type,
+                            bytes_count=result.bytes_count,
+                            sha256=result.sha256,
+                            http_status=result.http_status,
+                            expires_at=expires_at,
+                            error=result.error,
+                            etag=result.etag,
+                            last_modified=result.last_modified,
+                            final_url=result.final_url,
+                            duration_ms=result.duration_ms,
+                        )
+                by_country = catalog.logo_breakdown(run.run_id, "country")
+                by_category = catalog.logo_breakdown(run.run_id, "genre")
+            except Exception as exc:
+                feedback(
+                    f"catalog: nao foi possivel registrar logos ({exc})", level="warn"
+                )
+
+    def with_coverage_pct(
+        values: dict[str, dict[str, int]],
+    ) -> dict[str, dict[str, int | float]]:
+        enriched: dict[str, dict[str, int | float]] = {}
+        for key, value in values.items():
+            streams = value.get("streams", 0)
+            enriched[key] = {
+                **value,
+                "accessible_pct": round(value.get("accessible", 0) / streams * 100, 2)
+                if streams
+                else 0.0,
+            }
+        return enriched
+
+    report = attach_run_metadata(
+        {
+            "schema": "iptv-logo-report/v1",
+            "today": today,
+            "input": str(input_file),
+            "streams_total": len(entries),
+            "with_declared_logo": len(declared),
+            "without_declared_logo": len(entries) - len(declared),
+            "streams_with_accessible_logo": streams_with_accessible_logo,
+            "streams_without_accessible_logo": len(entries)
+            - streams_with_accessible_logo,
+            "unique_logo_urls": len(results),
+            "statuses": dict(sorted(statuses.items())),
+            "candidate_statuses": dict(sorted(candidate_statuses.items())),
+            "candidate_urls": len(candidate_rows),
+            "declared_extensions": dict(sorted(extensions.items())),
+            "content_types": dict(sorted(mime_types.items())),
+            "by_source": with_coverage_pct(dict(sorted(by_source.items()))),
+            "by_group": with_coverage_pct(dict(sorted(by_group.items()))),
+            "by_country": with_coverage_pct(by_country),
+            "by_category": with_coverage_pct(by_category),
+            "timeout_seconds": DEFAULT_LOGO_TIMEOUT,
+            "max_bytes": DEFAULT_LOGO_MAX_BYTES,
+            "concurrency": DEFAULT_LOGO_CONCURRENCY,
+            "max_per_host": DEFAULT_LOGO_MAX_PER_HOST,
+            "ttl_seconds": DEFAULT_LOGO_TTL,
+            "cached": len(cached_urls),
+            "revalidated_not_modified": revalidated_not_modified,
+        }
+    )
+    report_dir = REPORTS_DIR / today
+    report_dir.mkdir(parents=True, exist_ok=True)
+    atomic_write_json(report_dir / "logo_report.json", report)
+    record_run_stage("logos", report)
+    return report
 
 
 _ALERT_DROP_THRESHOLD = float(os.environ.get("IPTV_ALERT_DROP_PCT", "30"))
@@ -2661,6 +3609,7 @@ def _compute_validation_baseline(today: str, source_ranking: list[dict]) -> None
         )
 
 
+@pipeline_stage
 def validate_playlist(
     input_file: Path | None = None,
     timeout: int = DEFAULT_TIMEOUT,
@@ -2698,15 +3647,20 @@ def validate_playlist(
     if use_cache:
         try:
             cache = ValidationCache()
+            cache_maintenance_start = cache.maintain()
             feedback(
                 f"validate: cache SQLite ativo path={VALIDATION_CACHE_PATH} "
-                f"ttl_valid={DEFAULT_CACHE_TTL_VALID}s ttl_invalid={DEFAULT_CACHE_TTL_INVALID}s"
+                f"ttl_http={DEFAULT_CACHE_POLICY.valid_http}s "
+                f"ttl_hls={DEFAULT_CACHE_POLICY.valid_hls}s "
+                f"purged={cache_maintenance_start['removed']}"
             )
         except RuntimeError as exc:
             feedback(f"validate: cache desativado; {exc}", level="error")
             cache = None
+            cache_maintenance_start = {"removed": 0, "vacuum_pages": 0}
     else:
         cache = None
+        cache_maintenance_start = {"removed": 0, "vacuum_pages": 0}
         feedback("validate: cache desativado por parametro")
     limiter = HostRateLimiter()
 
@@ -2717,8 +3671,8 @@ def validate_playlist(
     # P4-FEAT-019: latência observada por URL (ms), p/ análise de QoS.
     latency_map: dict[str, float] = {}
     cache_hits = 0
-    cache_lookup_failed = False
     total_entries = 0
+    entries_limited: list[Entry] = []
     for i, entry in enumerate(entries, 1):
         if limit > 0 and i > limit:
             break
@@ -2727,35 +3681,40 @@ def validate_playlist(
         source_richness[entry.source] = max(
             source_richness.get(entry.source, 0.0), richness
         )
-        cached = None
-        if cache is not None:
-            try:
-                cached = cache.get(entry.url)
-            except RuntimeError as exc:
-                if not cache_lookup_failed:
-                    feedback(
-                        f"validate: erro lendo cache; seguindo sem cache. {exc}",
-                        level="error",
-                    )
-                    cache_lookup_failed = True
-                cache = None
-        if cached is not None:
-            ok, detail = cached
-            results.append((entry, ok, f"[cache] {detail}"))
-            cache_hits += 1
-            if cache is not None:
-                try:
-                    cached_latency = cache.get_latency(entry.url)
-                except RuntimeError:
-                    cached_latency = None
-                if cached_latency is not None:
-                    latency_map[entry.url] = cached_latency
-        else:
-            to_test.append(entry)
+        entries_limited.append(entry)
         if i % 2000 == 0:
+            feedback(f"validate: leitura {i}/{total_entries} entradas...")
+
+    cached_by_url: dict[str, tuple[bool, str, float | None]] = {}
+    if cache is not None:
+        try:
+            if DEFAULT_CACHE_BATCHED:
+                cached_by_url = cache.get_many(entry.url for entry in entries_limited)
+            else:
+                for entry in entries_limited:
+                    legacy_cached = cache.get(entry.url)
+                    if legacy_cached is None:
+                        continue
+                    cached_by_url[entry.url] = (
+                        legacy_cached[0],
+                        legacy_cached[1],
+                        cache.get_latency(entry.url),
+                    )
+        except RuntimeError as exc:
             feedback(
-                f"validate: cache lookup {i}/{total_entries} ({cache_hits} hits até agora)..."
+                f"validate: erro lendo cache; seguindo sem cache. {exc}", level="error"
             )
+            cache = None
+    for entry in entries_limited:
+        cached = cached_by_url.get(entry.url)
+        if cached is None:
+            to_test.append(entry)
+            continue
+        ok, detail, cached_latency = cached
+        results.append((entry, ok, f"[cache] {detail}"))
+        cache_hits += 1
+        if cached_latency is not None:
+            latency_map[entry.url] = cached_latency
 
     feedback(
         f"validate: cache_hits={cache_hits}/{total_entries} pendentes_para_teste={len(to_test)}"
@@ -2818,7 +3777,7 @@ def validate_playlist(
                 )
 
         if blocked_hosts:
-            remaining: list[Entry] = []
+            prefilter_remaining: list[Entry] = []
             for entry in to_test:
                 host = urlparse(entry.url).hostname or ""
                 if host in blocked_hosts:
@@ -2831,8 +3790,8 @@ def validate_playlist(
                         )
                     )
                 else:
-                    remaining.append(entry)
-            to_test = remaining
+                    prefilter_remaining.append(entry)
+            to_test = prefilter_remaining
             feedback(
                 f"validate: host-prefilter removeu {host_prefilter_skipped} URLs "
                 f"de {len(blocked_hosts)} host(s) com baixa saude",
@@ -2841,6 +3800,87 @@ def validate_playlist(
 
     valid_seen = sum(1 for _, ok, _ in results if ok)
     checked_so_far = len(results)
+    cache_updates: list[tuple[str, bool, str, float | None]] = []
+    preflighted_urls: set[str] = set()
+    http_stage_counts: dict[str, int] = {}
+    http_stage_durations: dict[str, list[float]] = {}
+    adaptive_host_stats: dict[str, dict[str, int | float]] = {}
+    circuit_skipped = 0
+    use_async_http = (
+        DEFAULT_ASYNC_HTTP
+        and not socks_proxy_configured()
+        and validate_stream is _DEFAULT_VALIDATE_STREAM
+        and validate_stream_timed is _DEFAULT_VALIDATE_STREAM_TIMED
+    )
+    if use_async_http and to_test:
+        http_entries = [
+            entry
+            for entry in to_test
+            if urlparse(entry.url).scheme.lower() in {"http", "https"}
+        ]
+        if http_entries:
+            try:
+                pairs = [
+                    (entry.url, extract_auth(entry.url)[1]) for entry in http_entries
+                ]
+                http_results, adaptive_host_stats = run_http_validation_batch(
+                    urls=pairs,
+                    timeout_seconds=max(
+                        1, min(timeout, DEFAULT_HTTP_PREFLIGHT_TIMEOUT_EFFECTIVE)
+                    ),
+                    user_agent=USER_AGENT,
+                    max_connections=max(
+                        1,
+                        min(
+                            DEFAULT_HTTP_MAX_CONNECTIONS,
+                            max(1, workers)
+                            * max(1, DEFAULT_VALIDATION_INFLIGHT_FACTOR),
+                        ),
+                    ),
+                    max_per_host=max(1, DEFAULT_HTTP_MAX_PER_HOST),
+                    max_bytes=max(1024, DEFAULT_HTTP_MAX_BYTES),
+                    retries=max(0, DEFAULT_HTTP_RETRIES),
+                    retry_budget_per_host=max(0, DEFAULT_HTTP_RETRY_BUDGET_PER_HOST),
+                )
+                http_remaining: list[Entry] = []
+                for entry in to_test:
+                    outcome: HttpValidationResult | None = http_results.get(entry.url)
+                    if outcome is None:
+                        http_remaining.append(entry)
+                        continue
+                    for stage_result in outcome.stages:
+                        http_stage_counts[stage_result.stage] = (
+                            http_stage_counts.get(stage_result.stage, 0) + 1
+                        )
+                        http_stage_durations.setdefault(stage_result.stage, []).append(
+                            stage_result.duration_ms
+                        )
+                    if not outcome.ok:
+                        detail = f"[http] {outcome.compact_detail()}"
+                        results.append((entry, False, detail))
+                        cache_updates.append(
+                            (entry.url, False, detail, outcome.latency_ms)
+                        )
+                        if outcome.failure is FailureKind.SKIPPED_HOST:
+                            circuit_skipped += 1
+                        continue
+                    preflighted_urls.add(entry.url)
+                    latency_map[entry.url] = outcome.latency_ms
+                    if DEFAULT_ACTIVE_PROBE:
+                        http_remaining.append(entry)
+                    else:
+                        detail = f"[http] {outcome.compact_detail()}"
+                        results.append((entry, True, detail))
+                        cache_updates.append(
+                            (entry.url, True, detail, outcome.latency_ms)
+                        )
+                        valid_seen += 1
+                to_test = http_remaining
+            except Exception as exc:
+                feedback(
+                    f"validate: HTTP async indisponivel; fallback legado ({type(exc).__name__}: {exc})",
+                    level="warn",
+                )
 
     active_tests = len(to_test)
     active_done = 0
@@ -2860,15 +3900,24 @@ def validate_playlist(
                 next_entry = next(pending_iter)
             except StopIteration:
                 return False
-            future_map[
-                pool.submit(
+            if next_entry.url in preflighted_urls:
+                future = pool.submit(
+                    validate_stream_timed,
+                    next_entry.url,
+                    timeout,
+                    USER_AGENT,
+                    limiter=limiter,
+                    preflighted=True,
+                )
+            else:
+                future = pool.submit(
                     validate_stream_timed,
                     next_entry.url,
                     timeout,
                     USER_AGENT,
                     limiter=limiter,
                 )
-            ] = next_entry
+            future_map[future] = next_entry
             return True
 
         for _ in range(max_inflight):
@@ -2893,15 +3942,15 @@ def validate_playlist(
                     )
                 if latency_ms is not None:
                     latency_map[entry.url] = latency_ms
+                if entry.url in preflighted_urls:
+                    http_stage_counts["active_probe"] = (
+                        http_stage_counts.get("active_probe", 0) + 1
+                    )
+                    http_stage_durations.setdefault("active_probe", []).append(
+                        latency_ms or 0.0
+                    )
                 if cache is not None:
-                    try:
-                        cache.set(entry.url, ok, detail, latency_ms)
-                    except RuntimeError as exc:
-                        feedback(
-                            f"validate: erro gravando cache; seguindo sem cache. {exc}",
-                            level="error",
-                        )
-                        cache = None
+                    cache_updates.append((entry.url, ok, detail, latency_ms))
                 if ok:
                     valid_seen += 1
                 results.append((entry, ok, detail))
@@ -2919,6 +3968,21 @@ def validate_playlist(
                         f"[ativos {active_done}/{active_tests}]"
                     )
     to_test.clear()
+    cache_maintenance_end = {"removed": 0, "vacuum_pages": 0}
+    if cache is not None:
+        try:
+            if DEFAULT_CACHE_BATCHED:
+                cache.set_many(cache_updates)
+            else:
+                for update in cache_updates:
+                    cache.set(*update)
+            cache_maintenance_end = cache.maintain()
+        except RuntimeError as exc:
+            feedback(
+                f"validate: erro gravando/manutendo cache; ignorando. {exc}",
+                level="error",
+            )
+            cache = None
 
     results.sort(
         key=lambda item: (
@@ -2928,12 +3992,53 @@ def validate_playlist(
             item[0].url,
         )
     )
+    with catalog_shadow() as catalog:
+        run = current_pipeline_run()
+        if catalog is not None and run is not None:
+            try:
+                with catalog.transaction():
+                    for ordinal, (entry, ok, detail) in enumerate(results, 1):
+                        # A validação lê a M3U normalizada já serializada; este
+                        # registro é a fronteira definitiva entre a seleção
+                        # publicada e o exportador direto, mesmo se um estágio
+                        # anterior não tiver conseguido gravar a proveniência.
+                        catalog.record_entry(
+                            run,
+                            replace(
+                                entry, source_url=f"catalog-normalized://{run.run_id}"
+                            ),
+                            ordinal,
+                        )
+                        catalog.record_validation(
+                            run,
+                            entry,
+                            ok,
+                            detail,
+                            latency_map.get(entry.url),
+                            detail.startswith("[cache]"),
+                        )
+            except Exception as exc:
+                feedback(
+                    f"catalog: nao foi possivel registrar validacao ({exc})",
+                    level="warn",
+                )
     valid = [entry for entry, ok, _ in results if ok]
     invalid_samples: list[str] = []
     invalid_count = 0
+    not_tested_count = 0
+    not_tested_reasons: dict[str, int] = {}
     failure_reasons: dict[str, int] = {}
     for entry, ok, detail in results:
         if ok:
+            continue
+        if detail.startswith("[host-prefilter]") or "failure=skipped_host" in detail:
+            not_tested_count += 1
+            reason = (
+                "host_prefilter"
+                if detail.startswith("[host-prefilter]")
+                else "host_circuit"
+            )
+            not_tested_reasons[reason] = not_tested_reasons.get(reason, 0) + 1
             continue
         invalid_count += 1
         if len(invalid_samples) < 50:
@@ -2946,7 +4051,7 @@ def validate_playlist(
     # Taxa "efetiva": exclui URLs descartadas em bloco por host-prefilter (nunca
     # testadas individualmente) do denominador, para nao distorcer a taxa de
     # sucesso quando um unico host morto domina o volume total.
-    tested_total = len(results) - host_prefilter_skipped
+    tested_total = len(results) - not_tested_count
     tested_success_rate = (
         round((len(valid) / tested_total) * 100, 2) if tested_total > 0 else 0.0
     )
@@ -3038,6 +4143,19 @@ def validate_playlist(
             }
         )
 
+    stage_metrics: dict[str, dict[str, float | int]] = {}
+    for stage, values in http_stage_durations.items():
+        ordered = sorted(values)
+        if not ordered:
+            continue
+        p95_index = min(len(ordered) - 1, int((len(ordered) - 1) * 0.95))
+        stage_metrics[stage] = {
+            "count": http_stage_counts.get(stage, 0),
+            "duration_ms_total": round(sum(ordered), 2),
+            "duration_ms_p50": round(ordered[len(ordered) // 2], 2),
+            "duration_ms_p95": round(ordered[p95_index], 2),
+        }
+
     report = {
         "today": today,
         "input": str(input_file),
@@ -3045,10 +4163,22 @@ def validate_playlist(
         "total_checked": len(results),
         "valid": len(valid),
         "invalid": invalid_count,
+        "not_tested": not_tested_count,
+        "not_tested_reasons": not_tested_reasons,
         "cache_hits": cache_hits,
         "cache_ttl": DEFAULT_CACHE_TTL,
         "cache_ttl_valid": DEFAULT_CACHE_TTL_VALID,
         "cache_ttl_invalid": DEFAULT_CACHE_TTL_INVALID,
+        "cache_policy": {
+            "valid_http": DEFAULT_CACHE_POLICY.valid_http,
+            "valid_hls": DEFAULT_CACHE_POLICY.valid_hls,
+            "valid_tokenized": DEFAULT_CACHE_POLICY.valid_tokenized,
+            "invalid_transient": DEFAULT_CACHE_POLICY.invalid_transient,
+            "invalid_definitive": DEFAULT_CACHE_POLICY.invalid_definitive,
+        },
+        "cache_batched": DEFAULT_CACHE_BATCHED,
+        "cache_maintenance_start": cache_maintenance_start,
+        "cache_maintenance_end": cache_maintenance_end,
         "timeout": timeout,
         "workers": workers,
         "max_inflight": max_inflight,
@@ -3056,6 +4186,23 @@ def validate_playlist(
         "http_preflight_enabled": DEFAULT_HTTP_PREFLIGHT,
         "http_preflight_timeout": DEFAULT_HTTP_PREFLIGHT_TIMEOUT_EFFECTIVE,
         "http_preflight_timeout_base": DEFAULT_HTTP_PREFLIGHT_TIMEOUT,
+        "async_http": {
+            "enabled": DEFAULT_ASYNC_HTTP,
+            "used": bool(http_stage_counts),
+            "fallback_reason": "socks_proxy"
+            if socks_proxy_configured()
+            else ""
+            if use_async_http
+            else "legacy_or_monkeypatched",
+            "max_connections": DEFAULT_HTTP_MAX_CONNECTIONS,
+            "max_per_host": DEFAULT_HTTP_MAX_PER_HOST,
+            "max_bytes": DEFAULT_HTTP_MAX_BYTES,
+            "retries": DEFAULT_HTTP_RETRIES,
+            "retry_budget_per_host": DEFAULT_HTTP_RETRY_BUDGET_PER_HOST,
+        },
+        "validation_stages": stage_metrics,
+        "adaptive_hosts": adaptive_host_stats,
+        "circuit_skipped": circuit_skipped,
         "socks_proxy": is_socks_proxy_configured(),
         "active_probe": DEFAULT_ACTIVE_PROBE,
         "ffmpeg_via_torsocks": USE_TORSOCKS_FOR_FFMPEG and DEFAULT_ACTIVE_PROBE,
@@ -3076,6 +4223,7 @@ def validate_playlist(
             {"detail": detail, "count": count} for detail, count in top_failures
         ],
     }
+    attach_run_metadata(report)
     report_dir = REPORTS_DIR / today
     report_dir.mkdir(parents=True, exist_ok=True)
     with (report_dir / "ranking.csv").open("w", encoding="utf-8", newline="") as fh:
@@ -3099,6 +4247,8 @@ def validate_playlist(
 
     # P4-FEAT-019: análise de QoS por stream (latência + histórico) e clustering
     # em tiers. Isolada em iptv_qos para manter validate_playlist focado.
+    active_run = current_pipeline_run()
+    run_id = active_run.run_id if active_run is not None else ""
     qos_summary: dict[str, Any] = {}
     try:
         import iptv_qos
@@ -3109,11 +4259,14 @@ def validate_playlist(
             latency_map=latency_map,
             reports_dir=REPORTS_DIR,
         )
+        if run_id:
+            qos_summary["run_id"] = run_id
         iptv_qos.write_qos_report(qos_summary, today, REPORTS_DIR)
         qos_playlist = iptv_qos.write_qos_playlist(
             qos_summary,
             results,
             CURRENT_DIR / "qos_best.m3u",
+            run_id=run_id,
         )
         report["qos_playlist"] = str(qos_playlist)
         feedback(
@@ -3138,11 +4291,14 @@ def validate_playlist(
             reports_dir=REPORTS_DIR,
             archive_dir=ARCHIVE_DIR,
         )
+        if run_id:
+            predictions_summary["run_id"] = run_id
         iptv_predictive.write_prediction_report(predictions_summary, today, REPORTS_DIR)
         at_risk_playlist = iptv_predictive.write_at_risk_playlist(
             predictions_summary,
             results,
             CURRENT_DIR / "at_risk.m3u",
+            run_id=run_id,
         )
         report["at_risk_playlist"] = str(at_risk_playlist)
         feedback(
@@ -3164,11 +4320,14 @@ def validate_playlist(
             today=today,
             results=results,
         )
+        if run_id:
+            live_guide_summary["run_id"] = run_id
         iptv_live.write_live_guide_report(live_guide_summary, today, REPORTS_DIR)
         live_playlist = iptv_live.write_live_playlist(
             live_guide_summary,
             results,
             CURRENT_DIR / "live.m3u",
+            run_id=run_id,
         )
         report["live_playlist"] = str(live_playlist)
         feedback(
@@ -3184,6 +4343,7 @@ def validate_playlist(
     (report_dir / "validation.json").write_text(
         json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
     )
+    record_run_stage("validate", report)
     return report
 
 
@@ -3507,6 +4667,7 @@ def resolve_profile_input(profile: dict[str, Any]) -> Path:
     return CURRENT_DIR / "master.m3u"
 
 
+@pipeline_stage
 def build_profiles() -> dict:
     """Gera recortes temáticos de `functional.m3u` conforme `config/profiles.json`."""
     today = today_str()
@@ -3581,10 +4742,12 @@ def build_profiles() -> dict:
         "output_dir": str(PROFILE_CURRENT_DIR),
         "count": len(manifest),
     }
+    attach_run_metadata(report)
     (REPORTS_DIR / today).mkdir(parents=True, exist_ok=True)
     (REPORTS_DIR / today / "profiles.json").write_text(
         json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
     )
+    record_run_stage("profiles", report)
     return report
 
 
@@ -3599,6 +4762,7 @@ def build_stats() -> dict:
     qos_path = REPORTS_DIR / today / "qos.json"
     predictions_path = REPORTS_DIR / today / "predictions.json"
     live_guide_path = REPORTS_DIR / today / "live_guide.json"
+    logo_report_path = REPORTS_DIR / today / "logo_report.json"
 
     stats = {
         "today": today,
@@ -3610,7 +4774,13 @@ def build_stats() -> dict:
         "qos": read_json_file(qos_path, {}),
         "predictions": read_json_file(predictions_path, {}),
         "live_guide": read_json_file(live_guide_path, {}),
+        "logos": read_json_file(logo_report_path, {}),
     }
+    for stage_name in ("validation", "normalize", "merge", "profiles"):
+        stage = stats.get(stage_name)
+        if isinstance(stage, dict) and stage.get("run_id"):
+            stats["run_id"] = stage["run_id"]
+            break
     qos_tiers = stats["qos"].get("tiers", {}) if isinstance(stats["qos"], dict) else {}
     qos_recommendations = (
         stats["qos"].get("recommendations", [])
@@ -3618,6 +4788,7 @@ def build_stats() -> dict:
         else []
     )
     live_guide = stats["live_guide"] if isinstance(stats["live_guide"], dict) else {}
+    logos = stats["logos"] if isinstance(stats["logos"], dict) else {}
     predictions = stats["predictions"] if isinstance(stats["predictions"], dict) else {}
     prediction_tiers = (
         predictions.get("risk_tiers", {})
@@ -3653,6 +4824,11 @@ def build_stats() -> dict:
         "live_streams": int(live_guide.get("live_count", 0) or 0),
         "live_channels": int(live_guide.get("channels", 0) or 0),
         "live_programs_now": live_programs_now,
+        "logos_declared": int(logos.get("with_declared_logo", 0) or 0),
+        "logos_accessible": int(logos.get("streams_with_accessible_logo", 0) or 0),
+        "logo_candidates_accessible": int(
+            (logos.get("candidate_statuses", {}) or {}).get("accessible", 0) or 0
+        ),
     }
 
     # Histórico dos últimos 30 dias para gráficos do dashboard
@@ -3791,6 +4967,7 @@ def render_dashboard(stats: dict | None = None) -> Path:
 
     payload = {
         "generated_at": now_iso(),
+        "run_id": stats.get("run_id", ""),
         "workspace": str(ROOT),
         "library": {
             "path": str(library_path),
@@ -3936,25 +5113,125 @@ def compress_old_data(min_age_days: int = 7, dry_run: bool = False) -> dict[str,
     return result
 
 
-def daily_refresh() -> dict:
-    """Executa o pipeline completo em sequência: discover → fetch → merge → normalize → validate → profiles → dashboard → archive."""
+def _daily_refresh_in_run(
+    run: PipelineRun,
+    legacy_current: Path,
+    *,
+    validation_preset: str | None = None,
+    include_discovery: bool = True,
+) -> dict:
+    """Executa o fluxo diário dentro de uma execução já identificada."""
+    validation_kwargs: dict[str, int] = {}
+    if validation_preset:
+        try:
+            validation_kwargs = dict(VALIDATION_PRESETS[validation_preset])
+        except KeyError as exc:
+            raise ValueError(
+                f"preset de validação inválido: {validation_preset}"
+            ) from exc
     report: dict[str, Any] = {
-        "discover": discover_sources(),
+        "discover": discover_sources() if include_discovery else {"status": "skipped"},
         "fetch": fetch_sources(),
         "merge": merge_playlists(),
         "normalize": normalize_playlist(),
-        "validate": validate_playlist(),
+        "validate": validate_playlist(**validation_kwargs),
         "profiles": build_profiles(),
     }
+    if DEFAULT_LOGO_SCAN:
+        report["logos"] = scan_logos()
     stats = build_stats()
     report["stats"] = stats
     report["dashboard"] = str(render_dashboard(stats))
     report["archive"] = archive_outputs()
-    (REPORTS_DIR / today_str()).mkdir(parents=True, exist_ok=True)
+    report_dir = REPORTS_DIR / today_str()
+    report_dir.mkdir(parents=True, exist_ok=True)
+    report["snapshot"] = publish_snapshot(
+        run,
+        source_dir=CURRENT_DIR,
+        snapshots_dir=SNAPSHOTS_DIR,
+        pointer_path=CURRENT_SNAPSHOT_POINTER,
+        report_path=report_dir / "run.json",
+    )
+    sync_legacy_current(CURRENT_DIR, legacy_current)
+    attach_run_metadata(report, status="published")
+    return report
+
+
+def _run_daily_in_workspace(
+    run: PipelineRun,
+    *,
+    validation_preset: str | None = None,
+    include_discovery: bool = True,
+) -> dict:
+    with daily_workspace(run) as (_stage_current, legacy_current):
+        report = _daily_refresh_in_run(
+            run,
+            legacy_current,
+            validation_preset=validation_preset,
+            include_discovery=include_discovery,
+        )
+    # O dashboard só é final depois que o diretório legado foi sincronizado e o
+    # contexto deixou de apontar ao staging temporário.
+    report["dashboard"] = str(render_dashboard(build_stats()))
     (REPORTS_DIR / today_str() / "daily.json").write_text(
         json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
     )
     return report
+
+
+def daily_refresh(
+    *, validation_preset: str | None = None, include_discovery: bool = True
+) -> dict:
+    """Executa e publica um snapshot imutável do pipeline diário completo."""
+    active = current_pipeline_run()
+    if active is not None:
+        return _run_daily_in_workspace(
+            active,
+            validation_preset=validation_preset,
+            include_discovery=include_discovery,
+        )
+    with pipeline_run() as run:
+        try:
+            return _run_daily_in_workspace(
+                run,
+                validation_preset=validation_preset,
+                include_discovery=include_discovery,
+            )
+        except Exception as exc:
+            atomic_write_json(
+                REPORTS_DIR / today_str() / "run.json",
+                run_metadata(
+                    run,
+                    status="failed",
+                    error=f"{type(exc).__name__}: {str(exc)[:300]}",
+                ),
+            )
+            raise
+
+
+def daily_cli_summary(report: dict[str, object]) -> dict[str, object]:
+    """Resumo seguro para a CLI diária, sem listas de fontes ou URLs.
+
+    O relatório completo é um artefato local em ``data/reports`` e pode conter
+    metadados de stream. Imprimi-lo no terminal/journal contrariaria a política
+    de não propagar URLs privadas. A CLI expõe somente o necessário para
+    acompanhar e auditar a publicação.
+    """
+    stats = report.get("stats")
+    metrics = stats.get("metrics", {}) if isinstance(stats, dict) else {}
+    snapshot = report.get("snapshot")
+    snapshot_summary: dict[str, object] = {}
+    if isinstance(snapshot, dict):
+        for key in ("run_id", "snapshot", "pointer", "artifacts"):
+            value = snapshot.get(key)
+            if value is not None:
+                snapshot_summary[key] = value
+    return {
+        "run_id": str(report.get("run_id", "")),
+        "status": str(report.get("status", "")),
+        "metrics": metrics if isinstance(metrics, dict) else {},
+        "snapshot": snapshot_summary,
+    }
 
 
 def parse_cli_playlist(input_file: Path) -> None:
@@ -3967,6 +5244,788 @@ def parse_cli_playlist(input_file: Path) -> None:
         ),
     ):
         writer.writerow([e.source_group, e.source, e.title, e.url])
+
+
+def catalog_stats() -> dict[str, object]:
+    """Estatísticas JSON do catálogo local, sem expor URLs privadas."""
+    path = DATA_DIR / "catalog.db"
+    if not path.exists():
+        return {"exists": False, "path": str(path), "tables": {}}
+    with CatalogStore(path) as catalog:
+        tables = (
+            "pipeline_runs",
+            "sources",
+            "streams",
+            "stream_variants",
+            "stream_origins",
+            "validation_results",
+            "logo_assets",
+            "logo_observations",
+        )
+        return {
+            "exists": True,
+            "path": str(path),
+            "schema_version": CATALOG_SCHEMA_VERSION,
+            "bytes": path.stat().st_size,
+            "tables": {
+                table: int(
+                    catalog.connection.execute(
+                        f"SELECT COUNT(*) FROM {table}"
+                    ).fetchone()[0]
+                )
+                for table in tables
+            },
+        }
+
+
+def _catalog_snapshot_resolver_keys(url: str) -> list[str]:
+    identity = canonicalize_stream_url(url)
+    keys = [f"variant:{catalog_variant_fingerprint(url)}"]
+    if identity.authorization_fingerprint:
+        keys.append(
+            f"auth:{identity.authorization_fingerprint}:{sanitize_url(identity.canonical_url)}"
+        )
+    return keys
+
+
+def _catalog_snapshot_url_index(snapshot: Path) -> dict[str, str]:
+    """Indexa somente URLs efêmeras do snapshot por fingerprint opaco."""
+    urls: dict[str, str] = {}
+    source = SourceSpec(
+        "catalog-url-resolver", str(snapshot), "catalog", "", "snapshot"
+    )
+    for entry in iter_playlist_file(snapshot, source):
+        for fingerprint in _catalog_snapshot_resolver_keys(entry.url):
+            previous = urls.get(fingerprint)
+            if previous is not None and previous != entry.url:
+                raise RuntimeError("fingerprint de variante ambíguo no snapshot")
+            urls[fingerprint] = entry.url
+    return urls
+
+
+def _catalog_snapshot_attribute_url_index(snapshot: Path) -> dict[str, dict[str, str]]:
+    """Retém em memória somente valores de atributo que são URLs locais."""
+    resolved: dict[str, dict[str, str]] = {}
+    source = SourceSpec(
+        "catalog-url-resolver", str(snapshot), "catalog", "", "snapshot"
+    )
+    for entry in iter_playlist_file(snapshot, source):
+        urls = {
+            key: value
+            for key, value in entry.attrs.items()
+            if (parsed := urlparse(value)).scheme and parsed.netloc
+        }
+        if not urls:
+            continue
+        for fingerprint in _catalog_snapshot_resolver_keys(entry.url):
+            previous = resolved.setdefault(fingerprint, {})
+            if any(
+                previous.get(key) not in (None, value) for key, value in urls.items()
+            ):
+                raise RuntimeError("referência de atributo ambígua no snapshot")
+            previous.update(urls)
+    return resolved
+
+
+def _sanitize_m3u_extra_urls(value: str) -> str:
+    return _M3U_INLINE_URL.sub(lambda match: sanitize_url(match.group(0)), value)
+
+
+def _catalog_snapshot_extra_url_index(snapshot: Path) -> dict[str, list[str]]:
+    """Mantém somente extras que carregam URL para reidratação efêmera."""
+    resolved: dict[str, list[str]] = {}
+    source = SourceSpec(
+        "catalog-url-resolver", str(snapshot), "catalog", "", "snapshot"
+    )
+    for entry in iter_playlist_file(snapshot, source):
+        extras = [
+            value
+            for value in entry.extra
+            if value.startswith(("#EXTVLCOPT", "#KODIPROP", "#EXTGRP"))
+            and _M3U_INLINE_URL.search(value)
+        ]
+        if not extras:
+            continue
+        for fingerprint in _catalog_snapshot_resolver_keys(entry.url):
+            previous = resolved.setdefault(fingerprint, [])
+            if previous and previous != extras:
+                raise RuntimeError("referência de extra ambígua no snapshot")
+            previous[:] = extras
+    return resolved
+
+
+def _catalog_resolver_key(
+    secret_fingerprint: object,
+    export_url_ref: object,
+    authorization_fingerprint: object,
+) -> str:
+    """Seleciona a chave opaca que liga uma variante ao snapshot local."""
+    auth = str(authorization_fingerprint or "")
+    if auth:
+        reference = str(export_url_ref).split("#catalog-ref=", 1)[0]
+        reference = sanitize_url(canonicalize_stream_url(reference).canonical_url)
+        return f"auth:{auth}:{reference}"
+    return f"variant:{secret_fingerprint}"
+
+
+def _catalog_json_list(value: object) -> list[str]:
+    try:
+        loaded = json.loads(str(value))
+    except (TypeError, ValueError, json.JSONDecodeError):
+        return []
+    return [str(item) for item in loaded] if isinstance(loaded, list) else []
+
+
+def _catalog_json_attrs(value: object) -> dict[str, str]:
+    try:
+        loaded = json.loads(str(value))
+    except (TypeError, ValueError, json.JSONDecodeError):
+        return {}
+    return (
+        {str(key): str(item) for key, item in loaded.items()}
+        if isinstance(loaded, dict)
+        else {}
+    )
+
+
+def _catalog_representative_entries(
+    catalog: CatalogStore,
+    run_id: str,
+    urls: dict[str, str],
+    attribute_urls: dict[str, dict[str, str]] | None = None,
+    extra_urls: dict[str, list[str]] | None = None,
+) -> tuple[list[Entry], set[str]]:
+    """Reaplica em memória as regras determinísticas de merge e normalize.
+
+    A consulta fornece somente estrutura persistida no catálogo. ``urls`` é o
+    resolvedor efêmero do snapshot, usado exclusivamente para preencher o
+    campo URL e para o desempate já existente no merge.
+    """
+    rows = catalog.connection.execute(
+        """SELECT o.variant_id,o.raw_title,o.raw_attrs_json,o.raw_extra_json,
+                  o.raw_source_notes,o.source_group_raw,o.ordinal,
+                  s.name AS source_name,s.url_ref AS source_url,
+                  v.secret_fingerprint,v.export_url_ref,v.authorization_fingerprint
+             FROM validation_results r
+             JOIN stream_origins o ON o.run_id=r.run_id AND o.variant_id=r.variant_id
+             JOIN sources s ON s.source_id=o.source_id
+             JOIN stream_variants v ON v.variant_id=o.variant_id
+             WHERE r.run_id=?
+             ORDER BY o.origin_id""",
+        (run_id,),
+    ).fetchall()
+    # O mesmo run pode registrar observações posteriores (por exemplo, logo)
+    # para uma variante já normalizada. Para reexecutar a regra do merge, a
+    # proveniência do arquivo raw é a fonte autoritativa quando ela existe;
+    # fixtures e catálogos mínimos sem caminho raw continuam suportados.
+    # Uma origem materializada por ``normalize_playlist`` representa a decisão
+    # já publicada. O marcador ``catalog-normalized:`` é explícito; o sufixo
+    # master.m3u preserva compatibilidade com a primeira versão do registro.
+    rendered_rows = [
+        row
+        for row in rows
+        if str(row["source_url"]).startswith("catalog-normalized-rendered://")
+    ]
+    materialized_rows = [
+        row
+        for row in rows
+        if str(row["source_url"]).startswith("catalog-normalized:")
+        or str(row["source_url"]).endswith("/current/master.m3u")
+    ]
+    if rendered_rows:
+        rows = rendered_rows
+    elif materialized_rows:
+        rows = materialized_rows
+    expected = {
+        _catalog_resolver_key(
+            row["secret_fingerprint"],
+            row["export_url_ref"],
+            row["authorization_fingerprint"],
+        )
+        for row in catalog.connection.execute(
+            """SELECT v.secret_fingerprint,v.export_url_ref,v.authorization_fingerprint FROM validation_results r
+                 JOIN stream_variants v ON v.variant_id=r.variant_id
+                 WHERE r.run_id=?""",
+            (run_id,),
+        ).fetchall()
+    }
+    missing_urls = expected - set(urls)
+    if missing_urls:
+        raise RuntimeError(
+            f"reidratação de URL incompleta: missing_refs={len(missing_urls)}"
+        )
+    if not expected:
+        raise ValueError("run_id sem validações de catálogo")
+
+    candidates: dict[str, tuple[tuple[object, ...], Entry, str]] = {}
+    for row in rows:
+        fingerprint = _catalog_resolver_key(
+            row["secret_fingerprint"],
+            row["export_url_ref"],
+            row["authorization_fingerprint"],
+        )
+        url = urls.get(fingerprint)
+        if url is None:
+            # A variante não pode ser emitida sem uma URL local exata.
+            continue
+        attrs = _catalog_json_attrs(row["raw_attrs_json"])
+        stored_attrs = dict(attrs)
+        resolved_attrs = (attribute_urls or {}).get(fingerprint, {})
+        attrs.update(resolved_attrs)
+        title_rendered = attrs.pop("_catalog_title_rendered", "") == "1"
+        catalog_extinf = attrs.pop("_catalog_extinf", "")
+        for key, value in resolved_attrs.items():
+            stored_value = stored_attrs.get(key)
+            if catalog_extinf and stored_value and stored_value != value:
+                catalog_extinf = catalog_extinf.replace(
+                    f'{key}="{escape_attr(stored_value)}"',
+                    f'{key}="{escape_attr(value)}"',
+                )
+        extra = _catalog_json_list(row["raw_extra_json"])
+        for original in (extra_urls or {}).get(fingerprint, []):
+            sanitized = _sanitize_m3u_extra_urls(original)
+            for index, stored in enumerate(extra):
+                if stored == sanitized:
+                    extra[index] = original
+                    break
+        entry = Entry(
+            source=attrs.get("iptv-source") or str(row["source_name"]),
+            source_url=str(row["source_url"]),
+            source_group=attrs.get("iptv-group") or str(row["source_group_raw"]),
+            source_notes=attrs.get("iptv-notes") or str(row["raw_source_notes"]),
+            url=url,
+            title=str(row["raw_title"]),
+            attrs=attrs,
+            extra=extra,
+            title_rendered=title_rendered,
+            catalog_extinf=catalog_extinf,
+        )
+        identity_key = canonicalize_stream_url(url).cache_key
+        rank: tuple[object, ...] = (
+            -(len(entry.attrs) + len(entry.extra)),
+            entry.source.casefold(),
+            entry.title.casefold(),
+            entry.url,
+            int(row["ordinal"]),
+        )
+        candidate_previous = candidates.get(identity_key)
+        if candidate_previous is None or rank < candidate_previous[0]:
+            candidates[identity_key] = (rank, entry, fingerprint)
+
+    represented = {fingerprint for _rank, _entry, fingerprint in candidates.values()}
+    absent = expected - represented
+    if absent:
+        raise RuntimeError(
+            f"catálogo sem proveniência exportável: missing_refs={len(absent)}"
+        )
+
+    # Espelha normalize_playlist: defaults de atributos, extras aceitos e
+    # dedupe canônico. A seleção já veio da regra de merge acima.
+    normalized: dict[str, tuple[tuple[object, ...], Entry]] = {}
+    for rank, entry, _fingerprint in candidates.values():
+        entry.attrs.setdefault("group-title", entry.source_group or "sem-grupo")
+        entry.attrs.setdefault("tvg-name", entry.title)
+        entry.extra = [
+            value
+            for value in entry.extra
+            if value.startswith("#EXTVLCOPT") or value.startswith("#KODIPROP")
+        ]
+        identity_key = canonicalize_stream_url(entry.url).cache_key
+        normalized_previous = normalized.get(identity_key)
+        # A normalização canônica deve usar o mesmo representante estável do
+        # merge; ``setdefault`` dependia da ordem das variantes no SQLite e
+        # podia descartar uma origem estruturalmente mais completa.
+        if normalized_previous is None or rank < normalized_previous[0]:
+            normalized[identity_key] = (rank, entry)
+    entries = [entry for _rank, entry in normalized.values()]
+    entries.sort(
+        key=lambda entry: (
+            entry.source_group,
+            entry.source,
+            entry.title.lower(),
+            entry.url,
+        )
+    )
+    return entries, expected
+
+
+def catalog_export_candidate(
+    run_id: str, *, snapshot_dir: Path | None = None
+) -> dict[str, object]:
+    """Gera M3U diretamente do catálogo, reidratando apenas URLs locais."""
+    run_id = run_id.strip()
+    if not run_id:
+        raise ValueError("run_id obrigatório")
+    path = DATA_DIR / "catalog.db"
+    if not path.exists():
+        raise FileNotFoundError("catalog.db inexistente")
+    snapshot_dir = snapshot_dir or (SNAPSHOTS_DIR / run_id)
+    source = snapshot_dir / "normalized.m3u"
+    if not source.is_file():
+        raise FileNotFoundError(
+            f"snapshot normalizado inexistente para run_id: {run_id}"
+        )
+    url_index = _catalog_snapshot_url_index(source)
+    attribute_urls = _catalog_snapshot_attribute_url_index(source)
+    extra_urls = _catalog_snapshot_extra_url_index(source)
+    with CatalogStore(path) as catalog:
+        run = catalog.connection.execute(
+            "SELECT run_id FROM pipeline_runs WHERE run_id=? AND status='completed'",
+            (run_id,),
+        ).fetchone()
+        if run is None:
+            raise ValueError("run_id não concluído no catálogo")
+        entries, expected = _catalog_representative_entries(
+            catalog, run_id, url_index, attribute_urls, extra_urls
+        )
+    output_dir = CANDIDATES_DIR / run_id
+    output_dir.mkdir(parents=True, exist_ok=True)
+    output = output_dir / "normalized.m3u"
+    write_playlist(
+        output,
+        entries,
+        "IPTV Normalized",
+        "Lista organizada com nomes ricos e filtros aplicados",
+        rich_titles=True,
+    )
+    manifest = {
+        "run_id": run_id,
+        "status": "candidate",
+        "source_snapshot": str(snapshot_dir),
+        "output": str(output),
+        "validated_variants": len(expected),
+        "entries": len(entries),
+        "exporter": "catalog-direct-v3",
+        "sha256": hashlib.sha256(output.read_bytes()).hexdigest(),
+    }
+    atomic_write_json(output_dir / "manifest.json", manifest)
+    return manifest
+
+
+def catalog_backfill_structure(run_id: str) -> dict[str, object]:
+    """Preenche detalhes v3 a partir de raw local já associado ao ``run_id``.
+
+    É uma recuperação explícita para dados criados antes de v3. O snapshot não
+    participa: assim, a composição do candidato segue sendo inteiramente do
+    catálogo e o snapshot permanece apenas como resolvedor efêmero de URLs.
+    """
+    run_id = run_id.strip()
+    if not run_id:
+        raise ValueError("run_id obrigatório")
+    path = DATA_DIR / "catalog.db"
+    if not path.exists():
+        raise FileNotFoundError("catalog.db inexistente")
+    raw_root = RAW_DIR.resolve()
+    scanned = updated = missing_files = rejected_paths = 0
+    with CatalogStore(path) as catalog:
+        run_row = catalog.connection.execute(
+            "SELECT started_at,config_hash FROM pipeline_runs WHERE run_id=?", (run_id,)
+        ).fetchone()
+        if run_row is None:
+            raise ValueError("run_id inexistente no catálogo")
+        run = PipelineRun(
+            run_id, str(run_row["started_at"]), str(run_row["config_hash"])
+        )
+        rows = catalog.connection.execute(
+            "SELECT DISTINCT raw_path FROM source_fetches WHERE run_id=? AND raw_path != ''",
+            (run_id,),
+        ).fetchall()
+        with catalog.transaction():
+            for row in rows:
+                raw_path = Path(str(row["raw_path"]))
+                try:
+                    resolved = raw_path.resolve(strict=True)
+                except OSError:
+                    missing_files += 1
+                    continue
+                if not resolved.is_relative_to(raw_root):
+                    rejected_paths += 1
+                    continue
+                source = SourceSpec(
+                    resolved.stem,
+                    str(resolved),
+                    resolved.parent.name,
+                    "raw download",
+                    "fetch",
+                )
+                for ordinal, entry in enumerate(
+                    iter_playlist_file(resolved, source), 1
+                ):
+                    scanned += 1
+                    updated += int(
+                        catalog.backfill_origin_structure(run, entry, ordinal)
+                    )
+    return {
+        "run_id": run_id,
+        "status": "backfilled",
+        "raw_files": len(rows),
+        "entries_scanned": scanned,
+        "origins_updated": updated,
+        "missing_files": missing_files,
+        "rejected_paths": rejected_paths,
+    }
+
+
+def catalog_backfill_legacy_structure(
+    run_id: str, *, snapshot_dir: Path | None = None
+) -> dict[str, object]:
+    """Migra metadados de snapshot de um run anterior ao schema v3.
+
+    Esta recuperação é deliberada e única: só estrutura saneada (título,
+    atributos e extras permitidos) passa ao catálogo. As URLs nunca são
+    gravadas; o exportador direto continuará a reidratá-las por fingerprint.
+    """
+    run_id = run_id.strip()
+    snapshot_dir = snapshot_dir or (SNAPSHOTS_DIR / run_id)
+    snapshot = snapshot_dir / "normalized.m3u"
+    if not snapshot.is_file():
+        raise FileNotFoundError("snapshot normalizado inexistente para run_id")
+    path = DATA_DIR / "catalog.db"
+    if not path.exists():
+        raise FileNotFoundError("catalog.db inexistente")
+    updated = entries = 0
+    with CatalogStore(path) as catalog:
+        run_row = catalog.connection.execute(
+            "SELECT started_at,config_hash FROM pipeline_runs WHERE run_id=?", (run_id,)
+        ).fetchone()
+        if run_row is None:
+            raise ValueError("run_id inexistente no catálogo")
+        run = PipelineRun(
+            run_id, str(run_row["started_at"]), str(run_row["config_hash"])
+        )
+        source = SourceSpec(
+            "catalog-legacy-backfill", str(snapshot), "catalog", "", "snapshot"
+        )
+        with catalog.transaction():
+            for entry in iter_playlist_file(snapshot, source):
+                entries += 1
+                updated += catalog.backfill_variant_structure(run, entry)
+    return {
+        "run_id": run_id,
+        "status": "legacy_structure_backfilled",
+        "snapshot_entries": entries,
+        "origins_updated": updated,
+    }
+
+
+def _playlist_semantic_counter(path: Path) -> collections.Counter[str]:
+    """Impressões opacas dos contratos M3U, sem reter URLs no relatório."""
+    rows: collections.Counter[str] = collections.Counter()
+    source = SourceSpec("compare", str(path), "compare", "catalog-compare", "snapshot")
+    for entry in iter_playlist_file(path, source):
+        payload = {
+            "variant": catalog_variant_fingerprint(entry.url),
+            "title": entry.title,
+            "attrs": dict(sorted(entry.attrs.items())),
+            "extra": [
+                value
+                for value in entry.extra
+                if value.startswith(("#EXTVLCOPT", "#KODIPROP", "#EXTGRP"))
+            ],
+        }
+        digest = hashlib.sha256(
+            json.dumps(
+                payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+            ).encode("utf-8")
+        ).hexdigest()
+        rows[digest] += 1
+    return rows
+
+
+def catalog_compare_candidate(
+    run_id: str, *, snapshot_dir: Path | None = None
+) -> dict[str, object]:
+    """Compara o candidato ao snapshot sem expor URLs ou diferenças brutas."""
+    run_id = run_id.strip()
+    snapshot_dir = snapshot_dir or (SNAPSHOTS_DIR / run_id)
+    source = snapshot_dir / "normalized.m3u"
+    candidate = CANDIDATES_DIR / run_id / "normalized.m3u"
+    if not source.is_file() or not candidate.is_file():
+        raise FileNotFoundError("snapshot ou candidato normalizado inexistente")
+    source_rows = _playlist_semantic_counter(source)
+    candidate_rows = _playlist_semantic_counter(candidate)
+    missing = source_rows - candidate_rows
+    unexpected = candidate_rows - source_rows
+    report: dict[str, object] = {
+        "run_id": run_id,
+        "status": "accepted" if not missing and not unexpected else "rejected",
+        "source_entries": sum(source_rows.values()),
+        "candidate_entries": sum(candidate_rows.values()),
+        "missing_entries": sum(missing.values()),
+        "unexpected_entries": sum(unexpected.values()),
+        "source_contracts": len(source_rows),
+        "candidate_contracts": len(candidate_rows),
+        "policy": "exact_normalized_m3u_contract_v1",
+    }
+    atomic_write_json(CANDIDATES_DIR / run_id / "compare.json", report)
+    return report
+
+
+def catalog_promote(run_id: str, *, required_runs: int = 7) -> dict[str, object]:
+    """Promove somente um candidato já aprovado, por ponteiro atômico."""
+    gate = catalog_cutover_status(required_runs)
+    verify = catalog_verify()
+    candidate_dir = CANDIDATES_DIR / run_id
+    try:
+        compare = json.loads(
+            (candidate_dir / "compare.json").read_text(encoding="utf-8")
+        )
+        manifest = json.loads(
+            (candidate_dir / "manifest.json").read_text(encoding="utf-8")
+        )
+    except (OSError, ValueError, json.JSONDecodeError) as exc:
+        raise FileNotFoundError("candidato ou comparação inexistente") from exc
+    if not gate.get("ready") or not verify.get("snapshot_valid"):
+        raise RuntimeError("gate de cutover ou snapshot não aprovado")
+    if compare.get("status") != "accepted" or manifest.get("run_id") != run_id:
+        raise RuntimeError("candidato não aprovado")
+    previous = (
+        read_json_file(CATALOG_PROMOTION_POINTER, {})
+        if CATALOG_PROMOTION_POINTER.exists()
+        else {}
+    )
+    payload = {
+        "run_id": run_id,
+        "status": "promoted",
+        "mode": "candidate",
+        "candidate": str(candidate_dir),
+        "candidate_sha256": manifest.get("sha256", ""),
+        "previous_run_id": previous.get("run_id", ""),
+        "rollback": str(CATALOG_PROMOTION_POINTER),
+    }
+    atomic_write_json(CATALOG_PROMOTION_POINTER, payload)
+    return payload
+
+
+def _catalog_candidate_approved(
+    run_id: str,
+) -> tuple[dict[str, object], dict[str, object]]:
+    """Lê a evidência local de candidato sem aceitar caminhos arbitrários."""
+    candidate_dir = CANDIDATES_DIR / run_id
+    try:
+        compare = json.loads(
+            (candidate_dir / "compare.json").read_text(encoding="utf-8")
+        )
+        manifest = json.loads(
+            (candidate_dir / "manifest.json").read_text(encoding="utf-8")
+        )
+    except (OSError, ValueError, json.JSONDecodeError) as exc:
+        raise FileNotFoundError("candidato ou comparação inexistente") from exc
+    if (
+        not isinstance(compare, dict)
+        or not isinstance(manifest, dict)
+        or compare.get("run_id") != run_id
+        or manifest.get("run_id") != run_id
+        or compare.get("status") != "accepted"
+        or manifest.get("exporter") != "catalog-direct-v3"
+        or not (candidate_dir / "normalized.m3u").is_file()
+    ):
+        raise RuntimeError("candidato não aprovado")
+    return compare, manifest
+
+
+def catalog_activate(run_id: str, *, required_runs: int = 7) -> dict[str, object]:
+    """Ativa um candidato já promovido, mantendo a saída legada como rollback.
+
+    A troca é somente do ponteiro explícito de consumidores opt-in; a árvore
+    legada ``playlists/current`` continua intacta durante a release de
+    compatibilidade. Qualquer pré-condição ausente recusa a ativação.
+    """
+    run_id = run_id.strip()
+    gate = catalog_cutover_status(required_runs)
+    verify = catalog_verify()
+    _compare, manifest = _catalog_candidate_approved(run_id)
+    try:
+        promotion = json.loads(CATALOG_PROMOTION_POINTER.read_text(encoding="utf-8"))
+    except (OSError, ValueError, json.JSONDecodeError) as exc:
+        raise FileNotFoundError(
+            "catalog-promotion.json inexistente ou inválido"
+        ) from exc
+    if (
+        not gate.get("ready")
+        or not verify.get("snapshot_valid")
+        or not isinstance(promotion, dict)
+        or promotion.get("run_id") != run_id
+        or promotion.get("status") != "promoted"
+        or promotion.get("candidate_sha256") != manifest.get("sha256")
+    ):
+        raise RuntimeError("pré-condições de active não aprovadas")
+    previous = (
+        read_json_file(CATALOG_ACTIVE_POINTER, {})
+        if CATALOG_ACTIVE_POINTER.exists()
+        else {}
+    )
+    payload = {
+        "run_id": run_id,
+        "status": "active",
+        "mode": "active",
+        "candidate": str(CANDIDATES_DIR / run_id),
+        "candidate_sha256": manifest.get("sha256", ""),
+        "legacy_snapshot_pointer": str(CURRENT_SNAPSHOT_POINTER),
+        "previous_pointer": previous if isinstance(previous, dict) else {},
+    }
+    atomic_write_json(CATALOG_ACTIVE_POINTER, payload)
+    return {key: value for key, value in payload.items() if key != "previous_pointer"}
+
+
+def catalog_active_status() -> dict[str, object]:
+    """Verifica se o ponteiro active ainda referencia uma promoção válida."""
+    if not CATALOG_ACTIVE_POINTER.exists():
+        return {"ready": False, "mode": "shadow", "reason": "active_pointer_missing"}
+    try:
+        active = json.loads(CATALOG_ACTIVE_POINTER.read_text(encoding="utf-8"))
+        if not isinstance(active, dict) or active.get("mode") != "active":
+            return {
+                "ready": False,
+                "mode": "shadow",
+                "reason": "active_pointer_invalid",
+            }
+        run_id = str(active.get("run_id", ""))
+        _compare, manifest = _catalog_candidate_approved(run_id)
+        promotion = json.loads(CATALOG_PROMOTION_POINTER.read_text(encoding="utf-8"))
+        verify = catalog_verify()
+    except (OSError, ValueError, json.JSONDecodeError, RuntimeError, FileNotFoundError):
+        return {"ready": False, "mode": "shadow", "reason": "active_evidence_invalid"}
+    ready = (
+        isinstance(promotion, dict)
+        and promotion.get("run_id") == run_id
+        and promotion.get("status") == "promoted"
+        and promotion.get("candidate_sha256") == manifest.get("sha256")
+        and active.get("candidate_sha256") == manifest.get("sha256")
+        and bool(verify.get("snapshot_valid"))
+    )
+    return {
+        "ready": ready,
+        "mode": "active" if ready else "shadow",
+        "run_id": run_id,
+        "reason": "active_ready" if ready else "active_evidence_invalid",
+    }
+
+
+def catalog_rollback() -> dict[str, object]:
+    """Restaura atomicamente o ponteiro active anterior, sem apagar evidência."""
+    if not CATALOG_ACTIVE_POINTER.exists():
+        raise FileNotFoundError("ponteiro active inexistente")
+    try:
+        active = json.loads(CATALOG_ACTIVE_POINTER.read_text(encoding="utf-8"))
+    except (OSError, ValueError, json.JSONDecodeError) as exc:
+        raise RuntimeError("ponteiro active inválido") from exc
+    if not isinstance(active, dict):
+        raise RuntimeError("ponteiro active inválido")
+    previous = active.get("previous_pointer")
+    if isinstance(previous, dict) and previous:
+        restored = previous
+    else:
+        restored = {
+            "status": "rolled_back",
+            "mode": "shadow",
+            "previous_active_run_id": active.get("run_id", ""),
+            "legacy_snapshot_pointer": str(CURRENT_SNAPSHOT_POINTER),
+        }
+    atomic_write_json(CATALOG_ACTIVE_POINTER, restored)
+    return {
+        "status": "rolled_back",
+        "mode": str(restored.get("mode", "shadow")),
+        "run_id": str(restored.get("run_id", "")),
+    }
+
+
+def catalog_verify() -> dict[str, object]:
+    """Verifica integridade SQLite e o ponteiro do snapshot atual."""
+    path = DATA_DIR / "catalog.db"
+    stats = catalog_stats()
+    if path.exists():
+        with CatalogStore(path) as catalog:
+            catalog.verify_integrity()
+    pointer_ok = False
+    if CURRENT_SNAPSHOT_POINTER.exists():
+        try:
+            pointer = json.loads(CURRENT_SNAPSHOT_POINTER.read_text(encoding="utf-8"))
+            snapshot = Path(str(pointer.get("snapshot", "")))
+            manifest = json.loads(
+                (snapshot / "manifest.json").read_text(encoding="utf-8")
+            )
+            pointer_ok = snapshot.is_dir() and manifest.get("run_id") == pointer.get(
+                "run_id"
+            )
+        except (OSError, TypeError, ValueError, json.JSONDecodeError):
+            pointer_ok = False
+    return {
+        "catalog": stats,
+        "snapshot_pointer": str(CURRENT_SNAPSHOT_POINTER),
+        "snapshot_valid": pointer_ok,
+    }
+
+
+def catalog_compact(*, dry_run: bool = True) -> dict[str, object]:
+    """Compacta apenas por ação explícita; nunca no caminho diário."""
+    path = DATA_DIR / "catalog.db"
+    before = path.stat().st_size if path.exists() else 0
+    if dry_run or not path.exists():
+        return {
+            "path": str(path),
+            "dry_run": dry_run,
+            "before_bytes": before,
+            "after_bytes": before,
+        }
+    with CatalogStore(path) as catalog:
+        catalog.connection.execute("VACUUM")
+    after = path.stat().st_size
+    return {
+        "path": str(path),
+        "dry_run": False,
+        "before_bytes": before,
+        "after_bytes": after,
+    }
+
+
+def runs_list(limit: int = 20) -> list[dict[str, object]]:
+    path = DATA_DIR / "catalog.db"
+    if not path.exists():
+        return []
+    with CatalogStore(path) as catalog:
+        rows = catalog.connection.execute(
+            "SELECT run_id,started_at,finished_at,status,config_hash FROM pipeline_runs ORDER BY started_at DESC LIMIT ?",
+            (max(1, limit),),
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+
+def catalog_cutover_status(required_runs: int = 7) -> dict[str, object]:
+    """Evidência para promoção futura; nunca altera o exportador neste estágio."""
+    required_runs = max(1, required_runs)
+    path = DATA_DIR / "catalog.db"
+    if not path.exists():
+        return {
+            "ready": False,
+            "required_runs": required_runs,
+            "consistent_runs": 0,
+            "reason": "catalog_missing",
+        }
+    with CatalogStore(path) as catalog:
+        rows = catalog.connection.execute(
+            """SELECT r.run_id,
+            (SELECT COUNT(DISTINCT variant_id) FROM stream_origins o WHERE o.run_id=r.run_id) AS origins,
+            (SELECT COUNT(DISTINCT variant_id) FROM validation_results v WHERE v.run_id=r.run_id) AS validations
+            FROM pipeline_runs r
+            WHERE r.status='completed'
+              AND EXISTS (SELECT 1 FROM stream_origins o WHERE o.run_id=r.run_id)
+              AND EXISTS (SELECT 1 FROM validation_results v WHERE v.run_id=r.run_id)
+            ORDER BY r.started_at DESC
+            LIMIT ?""",
+            (required_runs,),
+        ).fetchall()
+    consistent = [dict(row) for row in rows]
+    return {
+        "ready": len(consistent) >= required_runs,
+        "required_runs": required_runs,
+        "consistent_runs": len(consistent),
+        "runs": consistent,
+        "mode": os.environ.get("IPTV_CATALOG_MODE", "shadow"),
+        "reason": "enough_consistent_shadow_runs"
+        if len(consistent) >= required_runs
+        else "shadow_evidence_incomplete",
+    }
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -4094,6 +6153,90 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("stats", help="mostra estatísticas em JSON")
     p.set_defaults(func=lambda args: build_stats())
 
+    p = sub.add_parser("catalog-stats", help="estatísticas seguras do catálogo SQLite")
+    p.set_defaults(func=lambda args: catalog_stats())
+
+    p = sub.add_parser("catalog-verify", help="verifica catálogo e snapshot atual")
+    p.set_defaults(func=lambda args: catalog_verify())
+
+    p = sub.add_parser("catalog-compact", help="compacta catálogo; requer --apply")
+    p.add_argument("--apply", action="store_true", help="executa VACUUM explicitamente")
+    p.set_defaults(func=lambda args: catalog_compact(dry_run=not args.apply))
+
+    p = sub.add_parser("runs", help="lista execuções recentes do catálogo")
+    p.add_argument("--limit", type=int, default=20)
+    p.set_defaults(func=lambda args: runs_list(args.limit))
+
+    p = sub.add_parser(
+        "catalog-cutover-status", help="mostra evidência de promoção do catálogo"
+    )
+    p.add_argument("--required-runs", type=int, default=7)
+    p.set_defaults(func=lambda args: catalog_cutover_status(args.required_runs))
+
+    p = sub.add_parser(
+        "catalog-export", help="gera M3U candidato do catálogo sem promover"
+    )
+    p.add_argument("--run-id", required=True)
+    p.set_defaults(func=lambda args: catalog_export_candidate(args.run_id))
+
+    p = sub.add_parser(
+        "catalog-backfill-structure",
+        help="completa detalhes v3 a partir de raw local do run",
+    )
+    p.add_argument("--run-id", required=True)
+    p.set_defaults(func=lambda args: catalog_backfill_structure(args.run_id))
+
+    p = sub.add_parser(
+        "catalog-backfill-legacy-structure",
+        help="recupera metadados estruturais de snapshot pré-v3",
+    )
+    p.add_argument("--run-id", required=True)
+    p.set_defaults(func=lambda args: catalog_backfill_legacy_structure(args.run_id))
+
+    p = sub.add_parser(
+        "catalog-compare", help="compara candidato e snapshot sem promover"
+    )
+    p.add_argument("--run-id", required=True)
+    p.set_defaults(func=lambda args: catalog_compare_candidate(args.run_id))
+
+    p = sub.add_parser(
+        "catalog-promote", help="promove candidato aprovado por ponteiro atômico"
+    )
+    p.add_argument("--run-id", required=True)
+    p.add_argument("--required-runs", type=int, default=7)
+    p.set_defaults(
+        func=lambda args: catalog_promote(args.run_id, required_runs=args.required_runs)
+    )
+
+    p = sub.add_parser(
+        "catalog-activate", help="ativa candidato promovido mantendo rollback legado"
+    )
+    p.add_argument("--run-id", required=True)
+    p.add_argument("--required-runs", type=int, default=7)
+    p.set_defaults(
+        func=lambda args: catalog_activate(
+            args.run_id, required_runs=args.required_runs
+        )
+    )
+
+    p = sub.add_parser(
+        "catalog-active-status", help="verifica ponteiro e evidências do modo active"
+    )
+    p.set_defaults(func=lambda args: catalog_active_status())
+
+    p = sub.add_parser(
+        "catalog-rollback", help="restaura atomicamente o ponteiro active anterior"
+    )
+    p.set_defaults(func=lambda args: catalog_rollback())
+
+    p = sub.add_parser("logos", help="escaneia logos declaradas e gera relatório")
+    p.add_argument("--input", default="")
+    p.set_defaults(
+        func=lambda args: scan_logos(
+            Path(args.input).expanduser() if args.input else None
+        )
+    )
+
     p = sub.add_parser("dashboard", help="gera o dashboard HTML local")
     p.set_defaults(func=lambda args: render_dashboard(build_stats()))
 
@@ -4103,7 +6246,16 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=lambda args: compare_validations(args.date_a, args.date_b))
 
     p = sub.add_parser("daily", help="executa o fluxo completo diário")
-    p.set_defaults(func=lambda args: daily_refresh())
+    p.add_argument("--preset", choices=list(VALIDATION_PRESETS), default=None)
+    p.add_argument("--no-discover", action="store_true")
+    p.set_defaults(
+        func=lambda args: daily_cli_summary(
+            daily_refresh(
+                validation_preset=args.preset,
+                include_discovery=not args.no_discover,
+            )
+        )
+    )
 
     p = sub.add_parser(
         "profiles", help="gera playlists personalizadas a partir do catalogo atual"
@@ -4135,7 +6287,10 @@ def build_parser() -> argparse.ArgumentParser:
 def main() -> int:
     parser = build_parser()
     args = parser.parse_args()
-    result = args.func(args)
+    # Todo comando operacional recebe um run_id. Chamadas internas preservam o
+    # contexto já ativo; comandos puramente de leitura também são inofensivos.
+    with pipeline_run():
+        result = args.func(args)
     if isinstance(result, Path):
         print(result)
         return 0

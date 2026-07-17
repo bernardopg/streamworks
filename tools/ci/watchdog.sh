@@ -12,6 +12,7 @@
 # Histórico de contagens fica em logs/functional_count.history (1 linha/dia).
 
 set -euo pipefail
+export TZ="${STREAMWORKS_PIPELINE_TZ:-Europe/Berlin}"
 
 ROOT="/opt/streamworks"
 NOTIFY="${ROOT}/tools/ci/notify_telegram.sh"
