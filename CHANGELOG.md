@@ -7,6 +7,29 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [1.1.5] - 2026-07-17
+
+### Adicionado
+
+- Catálogo SQLite v4 com exportação de candidato, comparação de contrato,
+  promoção e ativação por ponteiro atômico (`catalog-export`,
+  `catalog-compare`, `catalog-promote`, `catalog-activate`,
+  `catalog-cutover-status`, `catalog-active-status`, `catalog-rollback`).
+- Validação HTTP assíncrona com orçamento adaptativo por host.
+- Inventário operacional de logos com cache, ETag/Last-Modified, limites por
+  host e proteção contra SSRF.
+- Cobertura de logos exposta no Hub (declaradas, acessíveis e candidatas).
+
+### Alterado
+
+- Cache de validação em lote agora é indexado para acelerar hits repetidos.
+
+### Corrigido
+
+- Revive de fontes saudáveis que estavam em quarentena.
+- Endurecimento do launcher do droplet.
+- Limite de tempo nas requisições de coleta de logos.
+
 ## [1.1.4] - 2026-07-14
 
 ### Alterado
@@ -85,7 +108,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Primeira release pública do StreamWorks Hub, pipeline Python e aplicativo
   Android/Android TV.
 
-[Não lançado]: https://gitlab.com/bernardopg/streamworks/-/compare/v1.1.4...main
+[Não lançado]: https://gitlab.com/bernardopg/streamworks/-/compare/v1.1.5...main
+[1.1.5]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.1.5
 [1.1.4]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.1.4
 [1.1.3]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.1.3
 [1.1.2]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.1.2
