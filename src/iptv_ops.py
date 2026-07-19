@@ -104,6 +104,7 @@ from iptv_pipeline import (  # noqa: E402
     merge_playlists,
     normalize_playlist,
     notify_desktop,
+    prune_snapshots,
     read_json_file,
     render_dashboard,
     render_validation_report_html,
@@ -1922,6 +1923,25 @@ def build_parser() -> argparse.ArgumentParser:
         func=lambda args: compress_old_data(
             min_age_days=args.min_age_days, dry_run=args.dry_run
         )
+    )
+
+    p = sub.add_parser(
+        "snapshots-prune",
+        help="remove snapshots antigos preservando os apontados por ponteiros",
+    )
+    p.add_argument(
+        "--keep",
+        type=int,
+        default=10,
+        help="quantos snapshots recentes manter (padrão: 10)",
+    )
+    p.add_argument(
+        "--apply",
+        action="store_true",
+        help="remove de fato; sem esta flag é dry-run",
+    )
+    p.set_defaults(
+        func=lambda args: prune_snapshots(keep=args.keep, apply=args.apply)
     )
 
     p = sub.add_parser(

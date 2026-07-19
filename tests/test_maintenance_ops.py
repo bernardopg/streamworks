@@ -1,0 +1,148 @@
+"""Retenção de snapshots, adoção de logos e modo real do gate de cutover."""
+
+from __future__ import annotations
+
+import json
+import os
+import time
+
+import iptv_logo
+import iptv_pipeline
+from iptv_catalog import CatalogStore, PipelineRun
+
+from conftest import make_m3u
+
+
+def _make_snapshots(root, names):
+    root.mkdir(parents=True, exist_ok=True)
+    for offset, name in enumerate(names):
+        snap = root / name
+        snap.mkdir()
+        (snap / "functional.m3u").write_text("#EXTM3U\n", encoding="utf-8")
+        stamp = time.time() - (len(names) - offset) * 3600
+        os.utime(snap, (stamp, stamp))
+
+
+def test_prune_snapshots_keeps_recent_and_pointer_referenced(
+    project_env, monkeypatch
+):
+    snapshots = project_env["tmp"] / "snapshots"
+    _make_snapshots(snapshots, ["old-a", "old-b", "mid", "new-1", "new-2"])
+    pointer = project_env["tmp"] / "current.json"
+    pointer.write_text(json.dumps({"run_id": "old-a"}), encoding="utf-8")
+    active = project_env["tmp"] / "catalog-active.json"
+    active.write_text(
+        json.dumps(
+            {
+                "run_id": "old-b",
+                "previous_pointer": {"previous_active_run_id": "mid"},
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(iptv_pipeline, "SNAPSHOTS_DIR", snapshots)
+    monkeypatch.setattr(iptv_pipeline, "CURRENT_SNAPSHOT_POINTER", pointer)
+    monkeypatch.setattr(iptv_pipeline, "CATALOG_ACTIVE_POINTER", active)
+    monkeypatch.setattr(
+        iptv_pipeline,
+        "CATALOG_PROMOTION_POINTER",
+        project_env["tmp"] / "missing-promotion.json",
+    )
+
+    dry = iptv_pipeline.prune_snapshots(keep=2, apply=False)
+    assert dry["removed"] == []  # todos protegidos ou dentro do keep
+    assert sorted(dry["protected"]) == ["mid", "old-a", "old-b"]
+    assert all((snapshots / name).exists() for name in dry["protected"])
+
+    # Sem proteção de ponteiros, os antigos além do keep caem.
+    pointer.unlink()
+    active.unlink()
+    result = iptv_pipeline.prune_snapshots(keep=2, apply=True)
+    assert sorted(result["removed"]) == ["mid", "old-a", "old-b"]
+    assert (snapshots / "new-1").exists() and (snapshots / "new-2").exists()
+    assert not (snapshots / "old-a").exists()
+
+
+def test_apply_logo_overrides_fills_only_missing_logo(project_env):
+    current = project_env["current"]
+    content = (
+        "#EXTM3U\n"
+        '#EXTINF:-1 tvg-id="a" tvg-logo="https://keep.example/a.png",Com Logo\n'
+        "https://stream.example/a.m3u8\n"
+        '#EXTINF:-1 tvg-id="b" group-title="Test",Sem Logo\n'
+        "https://stream.example/b.m3u8\n"
+        "#EXTINF:-1,Sem Atributos\n"
+        "https://stream.example/c.m3u8\n"
+    )
+    (current / "functional.m3u").write_text(content, encoding="utf-8")
+    (project_env["profile_current"] / "brasil.m3u").write_text(
+        content, encoding="utf-8"
+    )
+
+    changed = iptv_pipeline._apply_logo_overrides(
+        {
+            "https://stream.example/b.m3u8": "https://logo.example/b.png",
+            "https://stream.example/c.m3u8": "https://logo.example/c.png",
+        }
+    )
+    assert changed == 4  # 2 entradas × 2 arquivos
+
+    updated = (current / "functional.m3u").read_text(encoding="utf-8")
+    assert 'tvg-logo="https://keep.example/a.png"' in updated
+    assert updated.count('tvg-logo="https://logo.example/b.png"') == 1
+    assert '#EXTINF:-1 tvg-logo="https://logo.example/c.png",Sem Atributos' in updated
+    profile = (project_env["profile_current"] / "brasil.m3u").read_text(
+        encoding="utf-8"
+    )
+    assert 'tvg-logo="https://logo.example/b.png"' in profile
+
+
+def test_scan_logos_adopts_accessible_candidate_during_run(
+    project_env, monkeypatch
+):
+    current = project_env["current"]
+    (current / "normalized.m3u").write_text(
+        make_m3u(("one", "Canal", "https://stream.example/live.m3u8")),
+        encoding="utf-8",
+    )
+    candidates = iptv_logo.logo_candidates(title="Canal", tvg_id="one")
+    best_url = candidates[0][0]
+
+    def fake_scan(**kwargs):
+        return {
+            url: iptv_logo.LogoResult(
+                url,
+                "accessible" if url == best_url else "unreachable",
+                "image/png" if url == best_url else "",
+                12 if url == best_url else 0,
+                "a" * 64 if url == best_url else "",
+                200 if url == best_url else None,
+            )
+            for url in kwargs["urls"]
+        }
+
+    monkeypatch.setattr(iptv_pipeline, "run_logo_scan", fake_scan)
+    monkeypatch.setattr(
+        iptv_pipeline, "current_pipeline_run", lambda: PipelineRun.create([])
+    )
+
+    report = iptv_pipeline.scan_logos(current / "normalized.m3u")
+    assert report["adopted_logos"] == 1
+    assert report["adopted_lines"] >= 1
+    rewritten = (current / "normalized.m3u").read_text(encoding="utf-8")
+    assert f'tvg-logo="{best_url}"' in rewritten
+
+
+def test_cutover_status_mode_follows_active_pointer(project_env, monkeypatch):
+    monkeypatch.delenv("IPTV_CATALOG_MODE", raising=False)
+    with CatalogStore(project_env["data"] / "catalog.db") as catalog:
+        catalog.upsert_run(PipelineRun.create([]), status="completed")
+
+    pointer = project_env["tmp"] / "catalog-active.json"
+    monkeypatch.setattr(iptv_pipeline, "CATALOG_ACTIVE_POINTER", pointer)
+    assert iptv_pipeline.catalog_cutover_status(1)["mode"] == "shadow"
+
+    pointer.write_text(
+        json.dumps({"mode": "active", "run_id": "abc"}), encoding="utf-8"
+    )
+    assert iptv_pipeline.catalog_cutover_status(1)["mode"] == "active"

@@ -29,9 +29,14 @@ CRON_TZ=Europe/Berlin
 0 9,21 * * * ${ROOT}/tools/ci/watchdog.sh >> ${ROOT}/logs/watchdog.log 2>&1
 # Backup após a janela noturna, incluindo cache, catálogo e ponteiros/snapshots.
 0 11 * * 0 ${ROOT}/tools/ci/backup_state.sh >> ${ROOT}/logs/backup.log 2>&1
+# Saúde das fontes: quarentena + revive na sexta, antes do discovery de sábado.
+30 5 * * 5 ${ROOT}/tools/ci/source_health_remote.sh >> ${ROOT}/logs/source-health.log 2>&1
 # Retenção e logs operacionais.
 0 4 * * * find ${ROOT}/logs -name 'pipeline-*.log' -mtime +14 -delete
-0 4 1 * * truncate -s 0 ${ROOT}/logs/cron.log ${ROOT}/logs/manual.log ${ROOT}/logs/watchdog.log ${ROOT}/logs/backup.log ${ROOT}/logs/bot.log 2>/dev/null
+10 4 * * * ${ROOT}/.venv/bin/python ${ROOT}/streamworks cli snapshots-prune --keep 10 --apply >> ${ROOT}/logs/retention.log 2>&1
+20 4 * * * ${ROOT}/.venv/bin/python ${ROOT}/streamworks cli compress-old --min-age-days 7 >> ${ROOT}/logs/retention.log 2>&1
+30 4 * * * find ${ROOT}/data/reports ${ROOT}/playlists/archive -maxdepth 1 -name '*.tar.gz' -mtime +60 -delete 2>/dev/null
+0 4 1 * * truncate -s 0 ${ROOT}/logs/cron.log ${ROOT}/logs/manual.log ${ROOT}/logs/watchdog.log ${ROOT}/logs/backup.log ${ROOT}/logs/bot.log ${ROOT}/logs/source-health.log ${ROOT}/logs/retention.log 2>/dev/null
 * * * * * ${ROOT}/.venv/bin/python ${ROOT}/tools/ci/publish_status.py >> ${ROOT}/logs/status-publisher.log 2>&1
 # END STREAMWORKS MANAGED
 EOF

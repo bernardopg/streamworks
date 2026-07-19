@@ -317,6 +317,7 @@ DEFAULT_LOGO_MAX_BYTES = int(os.environ.get("IPTV_LOGO_MAX_BYTES", "2097152"))
 DEFAULT_LOGO_CONCURRENCY = int(os.environ.get("IPTV_LOGO_CONCURRENCY", "8"))
 DEFAULT_LOGO_MAX_PER_HOST = int(os.environ.get("IPTV_LOGO_MAX_PER_HOST", "4"))
 DEFAULT_LOGO_TTL = int(os.environ.get("IPTV_LOGO_TTL", "86400"))
+DEFAULT_LOGO_ADOPT = _env_flag("IPTV_LOGO_ADOPT", True)
 
 # Probe ativo com ffmpeg: ffmpeg NÃO suporta proxy SOCKS (não há protocolo `socks`
 # em `ffmpeg -protocols`), então sob Tor/SOCKS ele conectaria DIRETO ao stream e
@@ -3294,6 +3295,50 @@ _DEFAULT_VALIDATE_STREAM = validate_stream
 _DEFAULT_VALIDATE_STREAM_TIMED = validate_stream_timed
 
 
+_EXTINF_HEAD_RE = re.compile(r"^(#EXTINF:[^\s,]*)([ ,])(.*)$", re.DOTALL)
+
+
+def _apply_logo_overrides(overrides: dict[str, str]) -> int:
+    """Insere ``tvg-logo`` adotada nas playlists correntes; retorna linhas alteradas.
+
+    Só altera entradas sem logo declarada cuja URL de stream tem candidato
+    acessível em *overrides*. Reescreve cada arquivo apenas quando algo mudou.
+    """
+    targets = sorted(CURRENT_DIR.glob("*.m3u"))
+    if PROFILE_CURRENT_DIR.is_dir():
+        targets.extend(sorted(PROFILE_CURRENT_DIR.glob("*.m3u")))
+    changed_total = 0
+    for path in targets:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines(
+            keepends=True
+        )
+        changed = 0
+        pending: int | None = None
+        for idx, line in enumerate(lines):
+            stripped = line.strip()
+            if stripped.startswith("#EXTINF:"):
+                pending = idx if 'tvg-logo="' not in stripped else None
+                continue
+            if not stripped or stripped.startswith("#"):
+                continue
+            if pending is not None:
+                logo = overrides.get(stripped)
+                if logo:
+                    match = _EXTINF_HEAD_RE.match(lines[pending])
+                    if match:
+                        head, sep, rest = match.groups()
+                        glue = " " if sep == " " else ","
+                        lines[pending] = (
+                            f'{head} tvg-logo="{escape_attr(logo)}"{glue}{rest}'
+                        )
+                        changed += 1
+            pending = None
+        if changed:
+            path.write_text("".join(lines), encoding="utf-8")
+            changed_total += changed
+    return changed_total
+
+
 @pipeline_stage
 def scan_logos(input_file: Path | None = None) -> dict[str, object]:
     """Coleta opcional de logos; falhas não afetam a playlist funcional."""
@@ -3419,6 +3464,7 @@ def scan_logos(input_file: Path | None = None) -> dict[str, object]:
         candidate_statuses[result.status] = candidate_statuses.get(result.status, 0) + 1
 
     streams_with_accessible_logo = 0
+    adopted_logos: dict[str, str] = {}
     for entry in entries:
         candidate_results = [
             results[url]
@@ -3428,6 +3474,16 @@ def scan_logos(input_file: Path | None = None) -> dict[str, object]:
         accessible = any(result.status == "accessible" for result in candidate_results)
         observed = bool(candidate_results)
         streams_with_accessible_logo += int(accessible)
+        if (
+            accessible
+            and not str(entry.attrs.get("tvg-logo", "")).strip()
+            and entry.url not in adopted_logos
+        ):
+            adopted_logos[entry.url] = next(
+                result.url
+                for result in candidate_results
+                if result.status == "accessible"
+            )
         for bucket, key in (
             (by_source, entry.source or "unknown"),
             (by_group, entry.source_group or "unknown"),
@@ -3504,6 +3560,16 @@ def scan_logos(input_file: Path | None = None) -> dict[str, object]:
             }
         return enriched
 
+    adopted_lines = 0
+    if DEFAULT_LOGO_ADOPT and adopted_logos and current_pipeline_run() is not None:
+        # Só durante um daily (staging): as playlists ainda não foram publicadas
+        # no snapshot, então a adoção entra na mesma geração atômica.
+        adopted_lines = _apply_logo_overrides(adopted_logos)
+        feedback(
+            f"logos: {len(adopted_logos)} streams adotaram logo acessível "
+            f"({adopted_lines} linhas reescritas)"
+        )
+
     report = attach_run_metadata(
         {
             "schema": "iptv-logo-report/v1",
@@ -3532,6 +3598,8 @@ def scan_logos(input_file: Path | None = None) -> dict[str, object]:
             "ttl_seconds": DEFAULT_LOGO_TTL,
             "cached": len(cached_urls),
             "revalidated_not_modified": revalidated_not_modified,
+            "adopted_logos": len(adopted_logos),
+            "adopted_lines": adopted_lines,
         }
     )
     report_dir = REPORTS_DIR / today
@@ -5113,6 +5181,63 @@ def compress_old_data(min_age_days: int = 7, dry_run: bool = False) -> dict[str,
     return result
 
 
+def prune_snapshots(keep: int = 10, apply: bool = False) -> dict[str, object]:
+    """Remove snapshots antigos preservando os referenciados por ponteiros.
+
+    Protege qualquer run_id citado em current.json, catalog-active.json e
+    catalog-promotion.json (inclusive ponteiros anteriores de rollback).
+    """
+    keep = max(1, keep)
+    protected: set[str] = set()
+
+    def collect(data: object) -> None:
+        if not isinstance(data, dict):
+            return
+        for key in ("run_id", "previous_run_id", "previous_active_run_id"):
+            value = str(data.get(key) or "")
+            if value:
+                protected.add(value)
+        collect(data.get("previous_pointer"))
+
+    for pointer in (
+        CURRENT_SNAPSHOT_POINTER,
+        CATALOG_ACTIVE_POINTER,
+        CATALOG_PROMOTION_POINTER,
+    ):
+        collect(read_json_file(pointer, {}))
+
+    snapshots = (
+        sorted(
+            (p for p in SNAPSHOTS_DIR.iterdir() if p.is_dir()),
+            key=lambda p: p.stat().st_mtime,
+            reverse=True,
+        )
+        if SNAPSHOTS_DIR.is_dir()
+        else []
+    )
+    removed: list[str] = []
+    kept = 0
+    for index, snap in enumerate(snapshots):
+        if index < keep or snap.name in protected:
+            kept += 1
+            continue
+        removed.append(snap.name)
+        if apply:
+            shutil.rmtree(snap, ignore_errors=True)
+    result: dict[str, object] = {
+        "keep": keep,
+        "apply": apply,
+        "protected": sorted(protected),
+        "kept": kept,
+        "removed": removed,
+    }
+    feedback(
+        f"snapshots-prune: {kept} mantidos, {len(removed)} "
+        f"{'removidos' if apply else 'removíveis (dry-run)'}"
+    )
+    return result
+
+
 def _daily_refresh_in_run(
     run: PipelineRun,
     legacy_current: Path,
@@ -6021,7 +6146,10 @@ def catalog_cutover_status(required_runs: int = 7) -> dict[str, object]:
         "required_runs": required_runs,
         "consistent_runs": len(consistent),
         "runs": consistent,
-        "mode": os.environ.get("IPTV_CATALOG_MODE", "shadow"),
+        "mode": str(
+            read_json_file(CATALOG_ACTIVE_POINTER, {}).get("mode")
+            or os.environ.get("IPTV_CATALOG_MODE", "shadow")
+        ),
         "reason": "enough_consistent_shadow_runs"
         if len(consistent) >= required_runs
         else "shadow_evidence_incomplete",

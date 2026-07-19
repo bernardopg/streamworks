@@ -201,7 +201,10 @@ cmd_deploy() {
   rsync "${rsync_opts[@]}" --delete "$root/src/"    streamworks-do:"${DROPLET_ROOT}/src/"
   rsync "${rsync_opts[@]}" --delete "$root/tools/"  streamworks-do:"${DROPLET_ROOT}/tools/"
   # gui_settings.json é local, ignorado pelo Git e pode conter a URL privada.
+  # sources.txt vive no droplet: a quarentena semanal (source_health_remote.sh)
+  # comenta/descomenta fontes lá e o deploy não pode desfazer esse estado.
   rsync "${rsync_opts[@]}" --delete --exclude 'gui_settings.json' \
+    --exclude 'sources.txt' \
     "$root/config/" streamworks-do:"${DROPLET_ROOT}/config/"
   rsync "${rsync_opts[@]}" "$root/streamworks" "$root/pyproject.toml" streamworks-do:"${DROPLET_ROOT}/"
   ssh streamworks-do "
@@ -209,6 +212,7 @@ cmd_deploy() {
     ${DROPLET_ROOT}/.venv/bin/python -m pip install --quiet -e ${DROPLET_ROOT}
     ${DROPLET_ROOT}/tools/ci/install_cron_remote.sh
     ${DROPLET_ROOT}/.venv/bin/python ${DROPLET_ROOT}/tools/ci/publish_status.py
+    systemctl restart streamworks-bot 2>/dev/null || true
   "
   echo -e "${C}Smoke test...${R}"
   if ssh streamworks-do "cd ${DROPLET_ROOT} && .venv/bin/python streamworks version && .venv/bin/python streamworks cli validate --help >/dev/null"; then
