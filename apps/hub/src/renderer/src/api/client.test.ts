@@ -100,6 +100,26 @@ describe('api client', () => {
     await expect(fetchBackendState()).resolves.toMatchObject({ api_version: 2 })
   })
 
+  it('encaminha AbortSignal nas consultas de bootstrap', async () => {
+    window.electron = {} as Window['electron']
+    const controller = new AbortController()
+    fetchMock.mockResolvedValue(okJson({
+      ok: true,
+      api_version: 2,
+      capabilities: ['scoped_job_control'],
+      mpv: { running: false, socket: '' },
+      dashboard: '',
+      hls_proxy: true,
+    }))
+
+    await fetchBackendState(controller.signal)
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://127.0.0.1:8472/api/state',
+      { headers: {}, credentials: 'include', signal: controller.signal },
+    )
+  })
+
   it('lê configs whitelisted pelo nome e monta URL iptv:// escapada', async () => {
     // Modo Electron: renderer em origem própria fala com o backend por URL
     // absoluta e roteia streams pelo handler nativo iptv://.

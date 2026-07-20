@@ -36,6 +36,30 @@ const CATEGORY_ORDER = [
 const VIRTUAL_FAVORITES: Category = { slug: '__favorites__', title: 'Meus Favoritos', count: 0 }
 const VIRTUAL_HISTORY: Category = { slug: '__history__', title: 'Assistido Recentemente', count: 0 }
 
+type BackendRefreshResult = 'ready' | 'retry' | 'incompatible' | 'aborted'
+
+function sortCategories(items: Category[]): Category[] {
+  return [...items].sort((a, b) => {
+    const ia = CATEGORY_ORDER.indexOf(a.slug)
+    const ib = CATEGORY_ORDER.indexOf(b.slug)
+    if (ia === -1 && ib === -1) return a.title.localeCompare(b.title, 'pt-BR')
+    return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib)
+  })
+}
+
+function waitForRetry(ms: number, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.resolve()
+  return new Promise(resolve => {
+    const finish = () => {
+      window.clearTimeout(timer)
+      signal.removeEventListener('abort', finish)
+      resolve()
+    }
+    const timer = window.setTimeout(finish, ms)
+    signal.addEventListener('abort', finish, { once: true })
+  })
+}
+
 export default function App() {
   const { favorites, isFavorite, toggle: toggleFavorite } = useFavorites()
   const { history, push: pushHistory, remove: removeHistory, clear: clearHistory } = useHistory()
@@ -50,100 +74,132 @@ export default function App() {
   const [player, setPlayer] = useState<PlayerState>({ channel: null, isOpen: false, mode: 'inline' })
   const [searchOpen, setSearchOpen] = useState(false)
   const [backendReady, setBackendReady] = useState(false)
+  const [backendBootstrapComplete, setBackendBootstrapComplete] = useState(false)
   const [backendState, setBackendState] = useState<BackendStateResponse | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [mpvAvailable, setMpvAvailable] = useState(false)
   const requestedCategorySlugs = useRef<Set<string>>(new Set())
   const backendFailures = useRef(0)
+  const backendRefreshInFlight = useRef<Promise<BackendRefreshResult> | null>(null)
 
   useEffect(() => {
     if (window.electron) {
       window.electron.mpvCheck()
         .then((r) => setMpvAvailable(r.available))
         .catch(() => setMpvAvailable(false))
-    } else {
-      // Modo web (PWA na LAN): o mpv roda na máquina do servidor; o backend
-      // informa se o binário existe lá. "Abrir no mpv" vira controle remoto.
-      fetchBackendState()
-        .then((s) => setMpvAvailable(Boolean(s.mpv_available)))
-        .catch(() => setMpvAvailable(false))
     }
   }, [])
 
-  const refreshBackendState = useCallback(async () => {
-    try {
-      const state = await fetchBackendState()
-      if (state.ok) {
-        backendFailures.current = 0
-        setBackendState(state)
-        setBackendReady(true)
-        setError(null)
+  const refreshBackendState = useCallback((signal?: AbortSignal): Promise<BackendRefreshResult> => {
+    if (backendRefreshInFlight.current) return backendRefreshInFlight.current
+
+    const request = (async (): Promise<BackendRefreshResult> => {
+      try {
+        const state = await fetchBackendState(signal)
+        if (state.ok) {
+          backendFailures.current = 0
+          setBackendState(state)
+          setBackendReady(true)
+          setError(null)
+          if (!window.electron) setMpvAvailable(Boolean(state.mpv_available))
+          return 'ready'
+        }
+        return 'retry'
+      } catch (err) {
+        if (signal?.aborted || (err instanceof Error && err.name === 'AbortError')) {
+          return 'aborted'
+        }
+        const message = err instanceof Error ? err.message : String(err)
+        if (message.startsWith('Backend incompatível:')) {
+          backendFailures.current = 3
+          setBackendReady(false)
+          setBackendState(null)
+          setError(message)
+          return 'incompatible'
+        }
+        backendFailures.current += 1
+        if (backendFailures.current >= 3) {
+          setBackendReady(false)
+          setBackendState(null)
+          setError('O backend parou de responder. O Electron tentará reiniciá-lo automaticamente; abra Operações ou Debug para acompanhar.')
+        }
+        return 'retry'
       }
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err)
-      if (message.startsWith('Backend incompatível:')) {
-        backendFailures.current = 3
-        setBackendReady(false)
-        setBackendState(null)
-        setError(message)
-        return
+    })()
+    backendRefreshInFlight.current = request
+    void request.finally(() => {
+      if (backendRefreshInFlight.current === request) {
+        backendRefreshInFlight.current = null
       }
-      backendFailures.current += 1
-      if (backendFailures.current >= 3) {
-        setBackendReady(false)
-        setBackendState(null)
-        setError('O backend parou de responder. O Electron tentará reiniciá-lo automaticamente; abra Operações ou Debug para acompanhar.')
-      }
-    }
+    })
+    return request
   }, [])
 
   useEffect(() => {
-    let cancelled = false
+    const controller = new AbortController()
     const init = async () => {
-      for (let i = 0; i < 25; i++) {
+      for (let i = 0; i < 12; i++) {
         try {
-          const state = await fetchBackendState()
-          const res = await fetchCategories()
-          if (cancelled) return
-          if (res.ok) {
-            const sorted = [...res.categories].sort((a, b) => {
-              const ia = CATEGORY_ORDER.indexOf(a.slug)
-              const ib = CATEGORY_ORDER.indexOf(b.slug)
-              if (ia === -1 && ib === -1) return a.title.localeCompare(b.title, 'pt-BR')
-              return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib)
-            })
-            setCategories(sorted)
-            setBackendState(state)
-            setBackendReady(true)
-            setError(null)
-            void refreshBackendState()
+          const backend = await refreshBackendState(controller.signal)
+          if (controller.signal.aborted) return
+          if (backend === 'incompatible') {
+            setBackendBootstrapComplete(true)
             return
           }
+          if (backend === 'ready') {
+            const res = await fetchCategories(controller.signal)
+            if (controller.signal.aborted) return
+            if (res.ok) {
+              setCategories(sortCategories(res.categories))
+              setBackendBootstrapComplete(true)
+              return
+            }
+          }
         } catch (err) {
+          if (controller.signal.aborted || (err instanceof Error && err.name === 'AbortError')) return
           const message = err instanceof Error ? err.message : String(err)
           if (message.startsWith('Backend incompatível:')) {
             setBackendReady(false)
             setBackendState(null)
             setError(message)
+            setBackendBootstrapComplete(true)
             return
           }
           /* server starting */
         }
-        await new Promise(r => setTimeout(r, 600))
+        const backoff = Math.min(2000, 300 * (1.5 ** i))
+        const jitter = backoff * (0.85 + Math.random() * 0.3)
+        await waitForRetry(jitter, controller.signal)
       }
-      if (!cancelled) {
+      if (!controller.signal.aborted) {
         setError('Servidor IPTV indisponível. O Electron tentou iniciar o backend Python em 127.0.0.1:8472, mas não recebeu resposta.')
+        setBackendBootstrapComplete(true)
       }
     }
     void init()
-    return () => { cancelled = true }
+    return () => controller.abort()
   }, [refreshBackendState])
 
   useEffect(() => {
-    void refreshBackendState()
-    const timer = window.setInterval(() => void refreshBackendState(), 10000)
-    return () => window.clearInterval(timer)
-  }, [refreshBackendState])
+    if (!backendBootstrapComplete) return
+    const controller = new AbortController()
+    let timer: number | undefined
+    let failures = 0
+
+    const poll = async () => {
+      const result = await refreshBackendState(controller.signal)
+      if (controller.signal.aborted) return
+      failures = result === 'ready' ? 0 : Math.min(failures + 1, 3)
+      const delay = result === 'ready' ? 10000 : Math.min(60000, 10000 * (2 ** failures))
+      timer = window.setTimeout(() => void poll(), delay)
+    }
+
+    timer = window.setTimeout(() => void poll(), 10000)
+    return () => {
+      controller.abort()
+      if (timer !== undefined) window.clearTimeout(timer)
+    }
+  }, [backendBootstrapComplete, refreshBackendState])
 
   const loadCategory = useCallback(async (slug: string) => {
     if (slug.startsWith('__') || requestedCategorySlugs.current.has(slug)) return
@@ -308,13 +364,7 @@ export default function App() {
     setFullBrands({})
     void fetchCategories().then(res => {
       if (!res.ok) return
-      const sorted = [...res.categories].sort((a, b) => {
-        const ia = CATEGORY_ORDER.indexOf(a.slug)
-        const ib = CATEGORY_ORDER.indexOf(b.slug)
-        if (ia === -1 && ib === -1) return a.title.localeCompare(b.title, 'pt-BR')
-        return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib)
-      })
-      setCategories(sorted)
+      setCategories(sortCategories(res.categories))
       void refreshBackendState()
     }).catch(() => {})
   }, [refreshBackendState])

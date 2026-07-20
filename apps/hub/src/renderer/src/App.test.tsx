@@ -170,6 +170,27 @@ describe('App', () => {
     expect(screen.queryByRole('dialog', { name: /player mock/i })).not.toBeInTheDocument()
   })
 
+  it('mantém somente uma consulta de estado durante o bootstrap', async () => {
+    render(<App />)
+
+    await waitFor(() => expect(fetchCategories).toHaveBeenCalledTimes(1))
+    expect(fetchBackendState).toHaveBeenCalledTimes(1)
+  })
+
+  it('aborta a consulta de bootstrap ao desmontar', async () => {
+    let capturedSignal: AbortSignal | undefined
+    vi.mocked(fetchBackendState).mockImplementation((signal?: AbortSignal) => new Promise((_resolve, reject) => {
+      capturedSignal = signal
+      signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')), { once: true })
+    }))
+
+    const view = render(<App />)
+    await waitFor(() => expect(capturedSignal).toBeDefined())
+    view.unmount()
+
+    expect(capturedSignal?.aborted).toBe(true)
+  })
+
   it('não habilita controles e explica quando a porta usa backend antigo', async () => {
     const user = userEvent.setup()
     vi.mocked(fetchBackendState).mockRejectedValue(new Error(

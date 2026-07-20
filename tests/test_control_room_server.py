@@ -7,9 +7,11 @@ import ssl
 import subprocess
 import sys
 import threading
+from concurrent.futures import ThreadPoolExecutor
+from http import HTTPStatus
 from http.server import ThreadingHTTPServer
 from pathlib import Path
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
@@ -576,7 +578,10 @@ def test_backend_state_advertises_the_operations_api_contract(monkeypatch) -> No
         def state() -> dict:
             return {"running": False, "socket": "/tmp/test.sock"}
 
-    monkeypatch.setattr(crs, "ensure_dashboard", lambda: None)
+    def fail_if_dashboard_is_built() -> None:
+        raise AssertionError("/api/state must not rebuild the dashboard")
+
+    monkeypatch.setattr(crs, "ensure_dashboard", fail_if_dashboard_is_built)
     server = ThreadingHTTPServer(
         ("127.0.0.1", 0), crs.make_handler(_StateMpv(), object(), object())
     )
@@ -595,6 +600,105 @@ def test_backend_state_advertises_the_operations_api_contract(monkeypatch) -> No
     assert payload["api_version"] == crs.CONTROL_API_VERSION == 3
     assert "scoped_job_control" in payload["capabilities"]
     assert "published_catalog_snapshot" in payload["capabilities"]
+    assert response.headers["ETag"].startswith('"')
+    assert response.headers["Cache-Control"] == "no-cache"
+
+
+def test_backend_state_returns_not_modified_for_matching_etag() -> None:
+    class _StateMpv:
+        @staticmethod
+        def state() -> dict:
+            return {"running": False, "socket": "/tmp/test.sock"}
+
+    server = ThreadingHTTPServer(
+        ("127.0.0.1", 0), crs.make_handler(_StateMpv(), object(), object())
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    url = f"http://127.0.0.1:{server.server_address[1]}/api/state"
+    try:
+        with urlopen(url, timeout=5) as response:
+            etag = response.headers["ETag"]
+
+        request = Request(url, headers={"If-None-Match": f'W/{etag}, "other"'})
+        try:
+            urlopen(request, timeout=5)
+        except HTTPError as exc:
+            assert exc.code == HTTPStatus.NOT_MODIFIED
+            assert exc.headers["ETag"] == etag
+            assert exc.headers["Cache-Control"] == "no-cache"
+            assert exc.read() == b""
+        else:
+            raise AssertionError("matching ETag must return 304")
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_ensure_dashboard_reuses_the_materialized_artifact(
+    tmp_path: Path, monkeypatch
+) -> None:
+    dashboard = tmp_path / "dashboard" / "index.html"
+    dashboard.parent.mkdir()
+    dashboard.write_text("ready", encoding="utf-8")
+
+    monkeypatch.setattr(crs, "DASHBOARD_FILE", dashboard)
+
+    def fail_if_stats_are_built() -> None:
+        raise AssertionError("existing dashboard must not rebuild stats")
+
+    monkeypatch.setattr(crs, "build_stats", fail_if_stats_are_built)
+
+    assert crs.ensure_dashboard() == dashboard
+
+
+def test_ensure_dashboard_builds_a_missing_artifact(
+    tmp_path: Path, monkeypatch
+) -> None:
+    dashboard = tmp_path / "dashboard" / "index.html"
+    stats = {"run_id": "test-run"}
+    calls: list[dict] = []
+
+    monkeypatch.setattr(crs, "DASHBOARD_FILE", dashboard)
+    monkeypatch.setattr(crs, "build_stats", lambda: stats)
+
+    def render(received: dict) -> Path:
+        calls.append(received)
+        return dashboard
+
+    monkeypatch.setattr(crs, "render_dashboard", render)
+
+    assert crs.ensure_dashboard() == dashboard
+    assert calls == [stats]
+
+
+def test_ensure_dashboard_builds_missing_artifact_once_under_concurrency(
+    tmp_path: Path, monkeypatch
+) -> None:
+    dashboard = tmp_path / "dashboard" / "index.html"
+    calls = 0
+
+    monkeypatch.setattr(crs, "DASHBOARD_FILE", dashboard)
+
+    def build() -> dict:
+        nonlocal calls
+        calls += 1
+        return {"run_id": "concurrent-test"}
+
+    def render(_stats: dict) -> Path:
+        dashboard.parent.mkdir()
+        dashboard.write_text("ready", encoding="utf-8")
+        return dashboard
+
+    monkeypatch.setattr(crs, "build_stats", build)
+    monkeypatch.setattr(crs, "render_dashboard", render)
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        results = list(pool.map(lambda _: crs.ensure_dashboard(), range(20)))
+
+    assert results == [dashboard] * 20
+    assert calls == 1
 
 
 def test_cors_preflight_emits_credentials_header_once() -> None:

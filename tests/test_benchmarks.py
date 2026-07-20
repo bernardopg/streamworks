@@ -10,9 +10,14 @@ Executar isolado:
 
 from __future__ import annotations
 
+import json
+import statistics
 import sys
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from urllib.request import urlopen
 
 import pytest
 
@@ -20,6 +25,7 @@ SRC = Path(__file__).resolve().parents[1] / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
+import control_room_server as crs  # noqa: E402
 import iptv_pipeline  # noqa: E402
 from iptv_pipeline import SourceSpec  # noqa: E402
 
@@ -76,6 +82,41 @@ def large_m3u_50k(tmp_path_factory) -> Path:
 # ---------------------------------------------------------------------------
 # parse_playlist_file benchmarks
 # ---------------------------------------------------------------------------
+
+
+def test_control_room_state_concurrent_p95_under_250ms():
+    class _StateMpv:
+        @staticmethod
+        def state() -> dict:
+            return {"running": False, "socket": "/tmp/benchmark.sock"}
+
+    server = crs.ControlRoomHTTPServer(
+        ("127.0.0.1", 0), crs.make_handler(_StateMpv(), object(), object())
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    url = f"http://127.0.0.1:{server.server_address[1]}/api/state"
+
+    def request_state(_index: int) -> float:
+        started = time.monotonic()
+        with urlopen(url, timeout=2) as response:
+            payload = json.load(response)
+        assert payload["api_version"] == crs.CONTROL_API_VERSION
+        return (time.monotonic() - started) * 1000
+
+    try:
+        with ThreadPoolExecutor(max_workers=20) as pool:
+            samples = sorted(pool.map(request_state, range(100)))
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+    p95_ms = samples[94]
+    assert p95_ms < 250, (
+        f"/api/state concurrent p95 {p95_ms:.2f}ms exceeds 250ms; "
+        f"median={statistics.median(samples):.2f}ms max={max(samples):.2f}ms"
+    )
 
 
 class TestParsePerformance:

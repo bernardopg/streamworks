@@ -43,10 +43,11 @@ async function decodeResponse<T>(res: Response): Promise<T> {
   return payload as T
 }
 
-async function get<T>(path: string): Promise<T> {
+async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
   const res = await fetch(`${apiBase()}${path}`, {
     headers: controlHeaders(),
     credentials: 'include',
+    ...(signal ? { signal } : {}),
   })
   return decodeResponse<T>(res)
 }
@@ -61,8 +62,8 @@ async function post<T>(path: string, payload?: unknown): Promise<T> {
   return decodeResponse<T>(res)
 }
 
-export async function fetchCategories(): Promise<CategoriesResponse> {
-  return get('/api/categories')
+export async function fetchCategories(signal?: AbortSignal): Promise<CategoriesResponse> {
+  return get('/api/categories', signal)
 }
 
 export async function fetchChannels(opts: {
@@ -105,8 +106,8 @@ export async function fetchCategoryBrands(category: string): Promise<CategoryBra
   return get(`/api/category-brands?category=${encodeURIComponent(category)}`)
 }
 
-export async function fetchBackendState(): Promise<BackendStateResponse> {
-  const state = await get<BackendStateResponse>('/api/state')
+export async function fetchBackendState(signal?: AbortSignal): Promise<BackendStateResponse> {
+  const state = await get<BackendStateResponse>('/api/state', signal)
   if (
     typeof state.api_version !== 'number'
     || state.api_version < 2

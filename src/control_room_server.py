@@ -1231,8 +1231,29 @@ def shutil_which(binary: str) -> str | None:
     return which(binary)
 
 
+_dashboard_build_lock = threading.Lock()
+
+
 def ensure_dashboard() -> Path:
-    return render_dashboard(build_stats())
+    """Return the materialized dashboard, rebuilding only when it is absent.
+
+    Pipeline and operations jobs refresh the dashboard when their published state
+    changes.  Rebuilding it on every HTTP request is both redundant and expensive;
+    this fallback only exists for a fresh installation without an artifact yet.
+    """
+    if DASHBOARD_FILE.is_file():
+        return DASHBOARD_FILE
+    with _dashboard_build_lock:
+        if DASHBOARD_FILE.is_file():
+            return DASHBOARD_FILE
+        return render_dashboard(build_stats())
+
+
+class ControlRoomHTTPServer(ThreadingHTTPServer):
+    """Threaded local server sized for simultaneous renderer bootstrap requests."""
+
+    request_queue_size = 64
+    daemon_threads = True
 
 
 class HlsRelay:
@@ -1737,13 +1758,58 @@ def _logo_proxy_response(
     )
 
 
+def _json_etag(payload: dict[str, object]) -> str:
+    canonical = json.dumps(
+        payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    ).encode("utf-8")
+    return f'"{hashlib.sha256(canonical).hexdigest()}"'
+
+
+def _if_none_match_matches(raw_header: str, etag: str) -> bool:
+    def normalize(value: str) -> str:
+        value = value.strip()
+        return value[2:].strip() if value.startswith("W/") else value
+
+    return any(
+        normalize(candidate) in {"*", etag}
+        for candidate in raw_header.split(",")
+        if candidate.strip()
+    )
+
+
 def json_response(
-    handler: BaseHTTPRequestHandler, payload: dict[str, object], status: int = 200
+    handler: BaseHTTPRequestHandler,
+    payload: dict[str, object],
+    status: int = 200,
+    *,
+    etag: str | None = None,
+    cache_control: str | None = None,
 ) -> None:
     raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    request_headers = getattr(handler, "headers", {})
+    if (
+        status == HTTPStatus.OK
+        and etag
+        and _if_none_match_matches(request_headers.get("If-None-Match", ""), etag)
+    ):
+        handler.send_response(HTTPStatus.NOT_MODIFIED)
+        handler.send_header("ETag", etag)
+        if cache_control:
+            handler.send_header("Cache-Control", cache_control)
+        _send_cors_headers(handler)
+        _set_control_cookie(handler)
+        try:
+            handler.end_headers()
+        except (BrokenPipeError, ConnectionResetError):
+            return
+        return
     handler.send_response(status)
     handler.send_header("Content-Type", "application/json; charset=utf-8")
     handler.send_header("Content-Length", str(len(raw)))
+    if etag:
+        handler.send_header("ETag", etag)
+    if cache_control:
+        handler.send_header("Cache-Control", cache_control)
     _send_cors_headers(handler)
     _set_control_cookie(handler)
     try:
@@ -2715,19 +2781,21 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                 return
             parsed = urlparse(self.path)
             if parsed.path == "/api/state":
-                ensure_dashboard()
+                payload = {
+                    "ok": True,
+                    "api_version": CONTROL_API_VERSION,
+                    "capabilities": list(CONTROL_API_CAPABILITIES),
+                    "mpv": mpv.state(),
+                    "mpv_available": shutil_which("mpv") is not None,
+                    "dashboard": str(DASHBOARD_FILE),
+                    "hls_proxy": True,
+                    "web_app": (WEB_APP_DIR / "index.html").is_file(),
+                }
                 json_response(
                     self,
-                    {
-                        "ok": True,
-                        "api_version": CONTROL_API_VERSION,
-                        "capabilities": list(CONTROL_API_CAPABILITIES),
-                        "mpv": mpv.state(),
-                        "mpv_available": shutil_which("mpv") is not None,
-                        "dashboard": str(DASHBOARD_FILE),
-                        "hls_proxy": True,
-                        "web_app": (WEB_APP_DIR / "index.html").is_file(),
-                    },
+                    payload,
+                    etag=_json_etag(payload),
+                    cache_control="no-cache",
                 )
                 return
 
@@ -3503,7 +3571,7 @@ def main() -> int:
     threading.Thread(
         target=_remote_playlist_sync_loop, daemon=True, name="remote-playlist-sync"
     ).start()
-    server = ThreadingHTTPServer(
+    server = ControlRoomHTTPServer(
         (args.host, args.port), make_handler(mpv, relay, store)
     )
     url = f"http://{args.host}:{args.port}/"
