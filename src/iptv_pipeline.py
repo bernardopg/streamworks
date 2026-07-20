@@ -1398,7 +1398,7 @@ def suggest_blocked_hosts(
 
 
 def apply_blocked_hosts(suggestions: list[dict[str, object]]) -> int:
-    """Anexa os hosts de *suggestions* a ``config/blocked_hosts.txt``."""
+    """Anexa atomicamente hosts de *suggestions* a ``blocked_hosts.txt``."""
     if not suggestions:
         return 0
     blocked_file = CONFIG_DIR / "blocked_hosts.txt"
@@ -1419,7 +1419,25 @@ def apply_blocked_hosts(suggestions: list[dict[str, object]]) -> int:
     )
     if existing and not existing.endswith("\n"):
         existing += "\n"
-    blocked_file.write_text(existing + "\n".join(lines) + "\n", encoding="utf-8")
+    blocked_file.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(
+        "w",
+        encoding="utf-8",
+        dir=blocked_file.parent,
+        prefix=f".{blocked_file.name}.",
+        suffix=".tmp",
+        delete=False,
+    ) as fh:
+        temporary = Path(fh.name)
+        fh.write(existing + "\n".join(lines) + "\n")
+        fh.flush()
+        os.fsync(fh.fileno())
+    try:
+        if blocked_file.exists():
+            temporary.chmod(blocked_file.stat().st_mode & 0o777)
+        os.replace(temporary, blocked_file)
+    finally:
+        temporary.unlink(missing_ok=True)
     return len(lines)
 
 

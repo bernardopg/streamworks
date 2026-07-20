@@ -2,7 +2,7 @@
 """Bot Telegram interativo do pipeline StreamWorks — roda no droplet (systemd).
 
 Comandos: /status, /trigger, /logs [n], /count, /disk, /sources, /catalog,
-/quarantine, /report, /help
+/quarantine, /hosts, /blockhosts, /report, /help
 Responde apenas ao TELEGRAM_CHAT_ID configurado em /opt/streamworks/.env.
 Long polling via getUpdates; offset persistido em logs/bot.offset para não
 reprocessar mensagens após restart.
@@ -21,7 +21,9 @@ import urllib.request
 from datetime import date
 from pathlib import Path
 
-ROOT = Path("/opt/streamworks")
+from bot_commands import CommandResult, run_command, run_locked_command
+
+ROOT = Path(os.environ.get("STREAMWORKS_ROOT", "/opt/streamworks"))
 ENV_FILE = ROOT / ".env"
 OFFSET_FILE = ROOT / "logs" / "bot.offset"
 PIPELINE_SCRIPT = ROOT / "tools" / "ci" / "run_pipeline_remote.sh"
@@ -71,14 +73,25 @@ def send(text: str) -> None:
     api_call("sendMessage", {"chat_id": CHAT_ID, "text": text[:4000]})
 
 
-def sh(cmd: str, timeout: int = 30) -> str:
-    try:
-        proc = subprocess.run(
-            ["bash", "-c", cmd], capture_output=True, text=True, timeout=timeout
-        )
-    except subprocess.TimeoutExpired:
-        return f"(comando excedeu {timeout}s)"
-    return (proc.stdout + proc.stderr).strip()
+def sh(cmd: str, timeout: int = 30) -> CommandResult:
+    """Executa shell com ``pipefail`` e preserva o código de saída."""
+    return run_command(["bash", "-o", "pipefail", "-c", cmd], timeout=timeout)
+
+
+def streamworks_cli_locked(*args: str, timeout: int = 120) -> CommandResult:
+    """Executa uma operação inteira sob o mesmo lock usado pelo pipeline."""
+    return run_locked_command(
+        PIPELINE_LOCK,
+        [str(PYTHON), str(STREAMWORKS), "cli", *args],
+        cwd=ROOT,
+        timeout=timeout,
+    )
+
+
+def _command_output(result: CommandResult, limit: int = 3000) -> str:
+    if result.timed_out:
+        return f"comando excedeu o limite de tempo ({result.returncode})"
+    return result.output[-limit:] or "sem saída"
 
 
 def pipeline_running() -> bool:
@@ -116,11 +129,11 @@ def today_log() -> Path:
 
 
 def cmd_status() -> str:
-    up = sh("uptime -p && uptime | grep -o 'load average.*'")
+    up = sh("uptime -p && uptime | grep -o 'load average.*'").output
     log = today_log()
     if log.exists():
         mtime = time.strftime("%H:%M", time.localtime(log.stat().st_mtime))
-        tail = sh(f"tail -3 {log}")
+        tail = sh(f"tail -3 {log}").output
         log_info = f"Log de hoje (últ. atividade {mtime}):\n{tail}"
     else:
         log_info = "Sem log de pipeline hoje ainda."
@@ -150,7 +163,7 @@ def cmd_logs(arg: str) -> str:
         log = MANUAL_LOG
     if not log.exists():
         return "Nenhum log disponível."
-    return f"📜 {log.name} (últimas {n}):\n\n{sh(f'tail -n {n} {log}')}"
+    return f"📜 {log.name} (últimas {n}):\n\n{sh(f'tail -n {n} {log}').output}"
 
 
 def cmd_count() -> str:
@@ -161,7 +174,9 @@ def cmd_count() -> str:
 
 
 def cmd_disk() -> str:
-    return f"💾 Disco:\n{sh('df -h / | tail -2')}\n\nMaiores diretórios:\n{sh('du -sh /opt/streamworks/* 2>/dev/null | sort -rh | head -5')}"
+    disk = sh("df -h / | tail -2").output
+    largest = sh("du -sh /opt/streamworks/* 2>/dev/null | sort -rh | head -5").output
+    return f"💾 Disco:\n{disk}\n\nMaiores diretórios:\n{largest}"
 
 
 def _read_json(path: Path) -> dict:
@@ -207,12 +222,16 @@ def cmd_catalog() -> str:
     if pipeline_running():
         lines.append("\n🟢 pipeline rodando — gate de cutover fica para depois.")
         return "\n".join(lines)
-    gate = sh(
-        f"cd {ROOT} && {PYTHON} {STREAMWORKS} cli catalog-cutover-status 2>/dev/null",
+    gate = run_command(
+        [str(PYTHON), str(STREAMWORKS), "cli", "catalog-cutover-status"],
+        cwd=ROOT,
         timeout=120,
     )
+    if not gate.ok:
+        lines.append(f"Gate: indisponível (rc={gate.returncode}).")
+        return "\n".join(lines)
     try:
-        parsed = json.loads(gate)
+        parsed = json.loads(gate.stdout)
         lines.append(
             f"Gate: ready={parsed.get('ready')} "
             f"({parsed.get('consistent_runs')}/{parsed.get('required_runs')} runs)"
@@ -223,36 +242,42 @@ def cmd_catalog() -> str:
 
 
 def cmd_quarantine() -> str:
-    if pipeline_running():
+    result = streamworks_cli_locked("quarantine-check")
+    if result.busy:
         return "🟢 Pipeline rodando — tente /quarantine depois que terminar."
-    out = sh(
-        f"cd {ROOT} && {PYTHON} {STREAMWORKS} cli quarantine-check 2>&1 | tail -c 3000"
-    )
-    return f"🚧 Sugestões de quarentena (dry-run):\n\n{out or 'sem saída'}"
+    if not result.ok:
+        return (
+            f"❌ Falha ao consultar quarentena (rc={result.returncode}):\n\n"
+            f"{_command_output(result)}"
+        )
+    return f"🚧 Sugestões de quarentena (dry-run):\n\n{_command_output(result)}"
 
 
 def cmd_hosts() -> str:
-    if pipeline_running():
+    result = streamworks_cli_locked("hosts-block")
+    if result.busy:
         return "🟢 Pipeline rodando — tente /hosts depois que terminar."
-    out = sh(
-        f"cd {ROOT} && {PYTHON} {STREAMWORKS} cli hosts-block 2>&1 | tail -c 3000",
-        timeout=120,
-    )
+    if not result.ok:
+        return (
+            f"❌ Falha ao analisar hosts (rc={result.returncode}):\n\n"
+            f"{_command_output(result)}"
+        )
     return (
-        f"🚫 Hosts 100% mortos (dry-run):\n\n{out or 'sem saída'}\n\n"
+        f"🚫 Hosts 100% mortos (dry-run):\n\n{_command_output(result)}\n\n"
         f"/blockhosts aplica em blocked_hosts.txt."
     )
 
 
 def cmd_blockhosts() -> str:
-    if pipeline_running():
+    result = streamworks_cli_locked("hosts-block", "--apply")
+    if result.busy:
         return "🟢 Pipeline rodando — tente /blockhosts depois que terminar."
-    out = sh(
-        f"cd {ROOT} && {PYTHON} {STREAMWORKS} cli hosts-block --apply 2>&1 "
-        f"| tail -c 3000",
-        timeout=120,
-    )
-    return f"🚫 Blocklist de hosts aplicada:\n\n{out or 'sem saída'}"
+    if not result.ok:
+        return (
+            f"❌ Blocklist não foi alterada (rc={result.returncode}):\n\n"
+            f"{_command_output(result)}"
+        )
+    return f"🚫 Blocklist de hosts aplicada:\n\n{_command_output(result)}"
 
 
 def cmd_report() -> str:

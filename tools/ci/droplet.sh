@@ -207,9 +207,23 @@ cmd_deploy() {
     --exclude 'sources.txt' \
     --exclude 'blocked_hosts.txt' \
     "$root/config/" streamworks-do:"${DROPLET_ROOT}/config/"
+  # Envia os defaults separadamente. sources.txt só faz seed quando ausente;
+  # blocked_hosts.txt é mesclado de forma monotônica com o estado do droplet.
+  # Assim o deploy entrega novos defaults sem desfazer quarentena ou /blockhosts.
+  rsync "${rsync_opts[@]}" --chmod=F600 \
+    "$root/config/sources.txt" \
+    streamworks-do:"${DROPLET_ROOT}/config/.sources.repo-default.txt"
+  rsync "${rsync_opts[@]}" --chmod=F600 \
+    "$root/config/blocked_hosts.txt" \
+    streamworks-do:"${DROPLET_ROOT}/config/.blocked-hosts.repo-default.txt"
   rsync "${rsync_opts[@]}" "$root/streamworks" "$root/pyproject.toml" streamworks-do:"${DROPLET_ROOT}/"
   ssh streamworks-do "
     chmod +x ${DROPLET_ROOT}/tools/ci/*.sh ${DROPLET_ROOT}/tools/ci/*.py
+    ${DROPLET_ROOT}/.venv/bin/python ${DROPLET_ROOT}/tools/ci/merge_mutable_config.py \
+      --config-dir ${DROPLET_ROOT}/config \
+      --sources-default ${DROPLET_ROOT}/config/.sources.repo-default.txt \
+      --blocked-default ${DROPLET_ROOT}/config/.blocked-hosts.repo-default.txt \
+      --cleanup-defaults
     ${DROPLET_ROOT}/.venv/bin/python -m pip install --quiet -e ${DROPLET_ROOT}
     ${DROPLET_ROOT}/tools/ci/install_cron_remote.sh
     ${DROPLET_ROOT}/.venv/bin/python ${DROPLET_ROOT}/tools/ci/publish_status.py
