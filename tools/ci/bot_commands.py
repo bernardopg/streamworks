@@ -23,7 +23,9 @@ class CommandResult:
 
     @property
     def output(self) -> str:
-        return "\n".join(part.strip() for part in (self.stdout, self.stderr) if part.strip())
+        return "\n".join(
+            part.strip() for part in (self.stdout, self.stderr) if part.strip()
+        )
 
 
 def run_command(

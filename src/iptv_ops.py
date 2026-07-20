@@ -1964,9 +1964,7 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="remove de fato; sem esta flag é dry-run",
     )
-    p.set_defaults(
-        func=lambda args: prune_snapshots(keep=args.keep, apply=args.apply)
-    )
+    p.set_defaults(func=lambda args: prune_snapshots(keep=args.keep, apply=args.apply))
 
     p = sub.add_parser(
         "hosts-block",

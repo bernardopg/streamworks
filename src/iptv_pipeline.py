@@ -718,7 +718,15 @@ class ValidationCache:
                         )
                     )
             prepared = []
-            for storage_url, cache_key, ok, detail, ttl, latency_ms, definitive in staged:
+            for (
+                storage_url,
+                cache_key,
+                ok,
+                detail,
+                ttl,
+                latency_ms,
+                definitive,
+            ) in staged:
                 fail_count = 0
                 if not ok:
                     fail_count = previous_fails.get(cache_key, 0)
@@ -772,7 +780,9 @@ class ValidationCache:
             return 0
         now = time.time()
         cutoff_legacy = now - self._ttl_legacy if self._ttl_legacy > 0 else 0
-        invalid_cutoff = now - _CACHE_INVALID_RETENTION if DEFAULT_CACHE_BACKOFF else now
+        invalid_cutoff = (
+            now - _CACHE_INVALID_RETENTION if DEFAULT_CACHE_BACKOFF else now
+        )
         with self._lock, self._connection() as conn:  # type: ignore[var-annotated]
             cur = conn.execute(
                 "DELETE FROM stream_cache "
@@ -1414,9 +1424,7 @@ def apply_blocked_hosts(suggestions: list[dict[str, object]]) -> int:
         )
     if not lines:
         return 0
-    existing = (
-        blocked_file.read_text(encoding="utf-8") if blocked_file.exists() else ""
-    )
+    existing = blocked_file.read_text(encoding="utf-8") if blocked_file.exists() else ""
     if existing and not existing.endswith("\n"):
         existing += "\n"
     blocked_file.parent.mkdir(parents=True, exist_ok=True)

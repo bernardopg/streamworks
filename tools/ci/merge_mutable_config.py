@@ -65,7 +65,9 @@ def merge_blocked_hosts(default_path: Path, live_path: Path) -> list[str]:
     additions: list[tuple[str, str]] = []
     for line in default_lines:
         host = _blocked_host(line)
-        if not host or any(host == item or host.endswith(f".{item}") for item in covered):
+        if not host or any(
+            host == item or host.endswith(f".{item}") for item in covered
+        ):
             continue
         covered.add(host)
         additions.append((host, line.rstrip()))
