@@ -122,15 +122,28 @@ def test_scan_logos_adopts_accessible_candidate_during_run(
         }
 
     monkeypatch.setattr(iptv_pipeline, "run_logo_scan", fake_scan)
-    monkeypatch.setattr(
-        iptv_pipeline, "current_pipeline_run", lambda: PipelineRun.create([])
-    )
+    run = PipelineRun.create([])
+    monkeypatch.setattr(iptv_pipeline, "current_pipeline_run", lambda: run)
 
     report = iptv_pipeline.scan_logos(current / "normalized.m3u")
     assert report["adopted_logos"] == 1
     assert report["adopted_lines"] >= 1
     rewritten = (current / "normalized.m3u").read_text(encoding="utf-8")
     assert f'tvg-logo="{best_url}"' in rewritten
+
+    # A adoção precisa re-registrar a estrutura renderizada, senão o
+    # exportador direto reproduz a versão sem logo e o compare rejeita.
+    with CatalogStore(project_env["data"] / "catalog.db") as catalog:
+        attrs = [
+            str(r[0])
+            for r in catalog.connection.execute(
+                "SELECT o.raw_attrs_json FROM stream_origins o "
+                "JOIN sources s ON s.source_id = o.source_id "
+                "WHERE o.run_id = ? AND s.name = 'catalog-normalized-rendered'",
+                (run.run_id,),
+            ).fetchall()
+        ]
+    assert attrs and any(best_url in item for item in attrs)
 
 
 def test_cutover_status_mode_follows_active_pointer(project_env, monkeypatch):

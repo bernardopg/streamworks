@@ -3141,6 +3141,37 @@ def merge_playlists(
     return report
 
 
+def _record_rendered_structure(playlist: Path) -> None:
+    """Registra no catálogo a estrutura exata de um M3U já renderizado.
+
+    Usado após o normalize e após mutações tardias da mesma geração (ex.:
+    adoção de logos), para que o exportador direto reproduza byte a byte o
+    contrato publicado no snapshot.
+    """
+    with catalog_shadow() as catalog:
+        run = current_pipeline_run()
+        if catalog is None or run is None:
+            return
+        try:
+            source = SourceSpec(
+                "catalog-normalized-rendered",
+                f"catalog-normalized-rendered://{run.run_id}",
+                "catalog",
+                "rendered",
+                "catalog",
+            )
+            with catalog.transaction():
+                for ordinal, entry in enumerate(
+                    iter_playlist_file(playlist, source), 1
+                ):
+                    catalog.record_entry(run, entry, ordinal)
+        except Exception as exc:
+            feedback(
+                f"catalog: nao foi possivel registrar normalizacao renderizada ({exc})",
+                level="warn",
+            )
+
+
 @pipeline_stage
 def normalize_playlist(input_file: Path | None = None) -> dict:
     """Aplica filtros/regex, rejeita esquemas não-media e dedup; gera `normalized.m3u`."""
@@ -3269,27 +3300,7 @@ def normalize_playlist(input_file: Path | None = None) -> dict:
     # Releia o artefato já serializado: ``render_extinf`` pode enriquecer o
     # título e atributos. Esta é a estrutura exata que o exportador direto
     # precisa reproduzir, sem recorrer ao snapshot de uma execução anterior.
-    with catalog_shadow() as catalog:
-        run = current_pipeline_run()
-        if catalog is not None and run is not None:
-            try:
-                source = SourceSpec(
-                    "catalog-normalized-rendered",
-                    f"catalog-normalized-rendered://{run.run_id}",
-                    "catalog",
-                    "rendered",
-                    "catalog",
-                )
-                with catalog.transaction():
-                    for ordinal, entry in enumerate(
-                        iter_playlist_file(normalized_current, source), 1
-                    ):
-                        catalog.record_entry(run, entry, ordinal)
-            except Exception as exc:
-                feedback(
-                    f"catalog: nao foi possivel registrar normalizacao renderizada ({exc})",
-                    level="warn",
-                )
+    _record_rendered_structure(normalized_current)
     write_playlist(
         out_dir / "normalized.m3u",
         normalized,
@@ -3793,6 +3804,11 @@ def scan_logos(input_file: Path | None = None) -> dict[str, object]:
             f"logos: {len(adopted_logos)} streams adotaram logo acessível "
             f"({adopted_lines} linhas reescritas)"
         )
+        if adopted_lines:
+            # A adoção muda o M3U depois que o normalize registrou a estrutura
+            # renderizada; sem re-registrar, o exportador direto reproduz a
+            # versão sem logo e o compare do cutover rejeita o candidato.
+            _record_rendered_structure(CURRENT_DIR / "normalized.m3u")
 
     report = attach_run_metadata(
         {
