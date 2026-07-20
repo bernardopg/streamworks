@@ -40,7 +40,9 @@ hub-e2e:
     ELECTRON_SKIP_BINARY_DOWNLOAD: "0"
   before_script:
     - apt-get update -qq
-    - apt-get install -y -qq --no-install-recommends xauth xvfb
+    - >-
+      apt-get install -y -qq --no-install-recommends
+      libgtk-3-0 libnotify4 libxss1 libxtst6 xauth xvfb
     - cd apps/hub
     - npm ci --prefer-offline --no-audit
     - mkdir -p test-results
