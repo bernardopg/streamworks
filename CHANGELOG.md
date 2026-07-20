@@ -7,6 +7,36 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [1.1.6] - 2026-07-20
+
+### Adicionado
+
+- Avanço contínuo do catálogo ativo após cada snapshot aprovado, com fallback
+  seguro para shadow quando a evidência estiver inválida.
+- Retenção automática de snapshots e relatórios, saúde semanal de fontes,
+  adoção de logos acessíveis e comandos operacionais ampliados no bot.
+- Métricas históricas de cache, blocklist, circuit breaker e itens não testados,
+  com vigia de frescor e coerência do dashboard.
+
+### Alterado
+
+- Cache de falhas definitivas usa backoff progressivo para streams mortos
+  crônicos, reduzindo sondas repetidas.
+- Deploy preserva configuração mutável do droplet e mescla defaults versionados
+  de hosts bloqueados sem reativar fontes em quarentena.
+- Sincronização do droplet agora inclui dashboard detalhado e snapshots
+  operacionais compactos.
+
+### Corrigido
+
+- Estrutura M3U renderizada é re-registrada após adoção de logos, mantendo a
+  comparação semântica do cutover exata.
+- `catalog-advance` está disponível em todas as superfícies da CLI.
+- Operações mutáveis do bot usam o lock global durante toda a execução e não
+  anunciam sucesso quando a CLI falha.
+- Publicador de status associa corretamente início e término quando há duas
+  execuções diárias no mesmo log.
+
 ## [1.1.5] - 2026-07-17
 
 ### Adicionado
@@ -108,7 +138,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Primeira release pública do StreamWorks Hub, pipeline Python e aplicativo
   Android/Android TV.
 
-[Não lançado]: https://gitlab.com/bernardopg/streamworks/-/compare/v1.1.5...main
+[Não lançado]: https://gitlab.com/bernardopg/streamworks/-/compare/v1.1.6...main
+[1.1.6]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.1.6
 [1.1.5]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.1.5
 [1.1.4]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.1.4
 [1.1.3]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.1.3
