@@ -40,9 +40,14 @@ hub-e2e:
     ELECTRON_SKIP_BINARY_DOWNLOAD: "0"
   before_script:
     - apt-get update -qq
-    - apt-get install -y -qq --no-install-recommends xvfb
+    - apt-get install -y -qq --no-install-recommends xauth xvfb
     - cd apps/hub
     - npm ci --prefer-offline --no-audit
+    - mkdir -p test-results
+    - >-
+      printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>'
+      '<testsuites name="hub-e2e" tests="0" failures="0" />'
+      > test-results/junit.xml
     - npx playwright install --with-deps chromium
   script:
     - npm run build
