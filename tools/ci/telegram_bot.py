@@ -187,6 +187,17 @@ def _read_json(path: Path) -> dict:
         return {}
 
 
+def _active_chain_count(active: dict) -> int:
+    count = 0
+    cursor: object = active
+    while isinstance(cursor, dict) and cursor.get("mode") == "active" and count < 100:
+        if not cursor.get("run_id"):
+            break
+        count += 1
+        cursor = cursor.get("previous_pointer")
+    return count
+
+
 def cmd_sources() -> str:
     active = quarantined = 0
     try:
@@ -211,11 +222,14 @@ def cmd_sources() -> str:
 def cmd_catalog() -> str:
     active = _read_json(ACTIVE_POINTER)
     promotion = _read_json(PROMOTION_POINTER)
+    active_canaries = _active_chain_count(active)
     lines = [
         "🗂️ Catálogo",
         "",
         f"Modo: {active.get('mode', '?')} ({active.get('status', '?')})",
         f"Run ativo: {active.get('run_id', '—')}",
+        f"Canários active: {active_canaries}/7 "
+        f"({'pronto' if active_canaries >= 7 else 'observando'})",
         f"Promoção: {promotion.get('status', '—')} "
         f"(run {promotion.get('run_id', '—')})",
     ]

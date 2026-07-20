@@ -133,6 +133,30 @@ def _cache_counts(path: Path) -> dict[str, int]:
     }
 
 
+def _catalog_active_summary(root: Path, required: int = 7) -> dict[str, object]:
+    pointer = root / "playlists" / "catalog-active.json"
+    try:
+        cursor = json.loads(pointer.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        cursor = {}
+    runs: list[str] = []
+    while (
+        isinstance(cursor, dict) and cursor.get("mode") == "active" and len(runs) < 100
+    ):
+        run_id = str(cursor.get("run_id") or "")
+        if not run_id:
+            break
+        runs.append(run_id)
+        cursor = cursor.get("previous_pointer")
+    return {
+        "active_mode": bool(runs),
+        "active_run_id": runs[0] if runs else "",
+        "active_canaries": len(runs),
+        "required_canaries": required,
+        "canary_ready": len(runs) >= required,
+    }
+
+
 def _full_job(root: Path, running: bool) -> dict[str, object] | None:
     log = _latest((root / "logs").glob("full-validation-runner-*.log"))
     if log is None and not running:
@@ -230,6 +254,7 @@ def build_status(
             "functional": _count_m3u(functional),
             "normalized": _count_m3u(normalized),
             "updated_at": _mtime_iso(functional),
+            **_catalog_active_summary(root),
         },
         "cache": _cache_counts(root / "data" / "validation_cache.db"),
         "system": {

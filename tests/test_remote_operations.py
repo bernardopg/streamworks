@@ -18,12 +18,16 @@ from merge_mutable_config import (  # noqa: E402
 )
 
 
-def test_reconcile_seeds_missing_sources_and_merges_blocked_hosts(tmp_path: Path) -> None:
+def test_reconcile_seeds_missing_sources_and_merges_blocked_hosts(
+    tmp_path: Path,
+) -> None:
     config = tmp_path / "config"
     defaults = tmp_path / "defaults"
     defaults.mkdir()
     sources_default = defaults / "sources.txt"
-    sources_default.write_text("repo|https://repo.example/list.m3u|x|y\n", encoding="utf-8")
+    sources_default.write_text(
+        "repo|https://repo.example/list.m3u|x|y\n", encoding="utf-8"
+    )
     blocked_default = defaults / "blocked_hosts.txt"
     blocked_default.write_text(
         "# defaults\nold.example\nnew.example  # versão\nsub.parent.example\n",
@@ -37,9 +41,9 @@ def test_reconcile_seeds_missing_sources_and_merges_blocked_hosts(tmp_path: Path
     result = reconcile(config, sources_default, blocked_default)
 
     assert result == {"sources_seeded": True, "blocked_hosts_added": ["new.example"]}
-    assert (config / "sources.txt").read_text(encoding="utf-8") == sources_default.read_text(
+    assert (config / "sources.txt").read_text(
         encoding="utf-8"
-    )
+    ) == sources_default.read_text(encoding="utf-8")
     merged = (config / "blocked_hosts.txt").read_text(encoding="utf-8")
     assert "custom.example  # remoto" in merged
     assert "new.example  # versão" in merged
@@ -75,7 +79,11 @@ def test_merge_blocked_hosts_creates_missing_live_file(tmp_path: Path) -> None:
 
 def test_run_command_preserves_nonzero_exit_and_stderr(tmp_path: Path) -> None:
     result = run_command(
-        [sys.executable, "-c", "import sys; print('falhou', file=sys.stderr); sys.exit(9)"],
+        [
+            sys.executable,
+            "-c",
+            "import sys; print('falhou', file=sys.stderr); sys.exit(9)",
+        ],
         cwd=tmp_path,
     )
 
@@ -91,7 +99,11 @@ def test_run_locked_command_reports_busy_without_running(tmp_path: Path) -> None
         fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
         result = run_locked_command(
             lock_path,
-            [sys.executable, "-c", f"from pathlib import Path; Path({str(marker)!r}).touch()"],
+            [
+                sys.executable,
+                "-c",
+                f"from pathlib import Path; Path({str(marker)!r}).touch()",
+            ],
         )
 
     assert result.busy is True
@@ -150,3 +162,25 @@ def test_bot_blockhosts_reports_busy_failure_and_success(
     succeeded = telegram_bot.cmd_blockhosts()
     assert "aplicada" in succeeded
     assert '"applied": 2' in succeeded
+
+
+def test_bot_counts_only_consecutive_active_canaries(
+    tmp_path: Path, monkeypatch
+) -> None:
+    (tmp_path / ".env").write_text(
+        "TELEGRAM_BOT_TOKEN=test\nTELEGRAM_CHAT_ID=123\n", encoding="utf-8"
+    )
+    monkeypatch.setenv("STREAMWORKS_ROOT", str(tmp_path))
+    sys.modules.pop("telegram_bot", None)
+    telegram_bot = importlib.import_module("telegram_bot")
+    pointer = {
+        "mode": "active",
+        "run_id": "run-3",
+        "previous_pointer": {
+            "mode": "active",
+            "run_id": "run-2",
+            "previous_pointer": {"mode": "shadow", "run_id": "run-1"},
+        },
+    }
+
+    assert telegram_bot._active_chain_count(pointer) == 2

@@ -42,6 +42,17 @@ fim: 2026-07-14 02:09:09 CEST | status: ok | duração: 0h09m
     )
     _write_m3u(root / "playlists/current/functional.m3u", 5826)
     _write_m3u(root / "playlists/current/normalized.m3u", 40687)
+    active_pointer = root / "playlists" / "catalog-active.json"
+    active_pointer.write_text(
+        json.dumps(
+            {
+                "mode": "active",
+                "run_id": "run-new",
+                "previous_pointer": {"mode": "active", "run_id": "run-old"},
+            }
+        ),
+        encoding="utf-8",
+    )
     cache = root / "data/validation_cache.db"
     cache.parent.mkdir(parents=True)
     conn = sqlite3.connect(cache)
@@ -71,6 +82,8 @@ fim: 2026-07-14 02:09:09 CEST | status: ok | duração: 0h09m
     }
     assert payload["catalog"]["functional"] == 5826
     assert payload["catalog"]["normalized"] == 40687
+    assert payload["catalog"]["active_canaries"] == 2
+    assert payload["catalog"]["canary_ready"] is False
     assert payload["cache"] == {"entries": 10, "valid": 5, "invalid": 5}
     assert payload["last_pipeline"]["status"] == "ok"
     assert payload["last_pipeline"]["started_at"] == "2026-07-14T02:00:02+02:00"
