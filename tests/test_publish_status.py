@@ -77,6 +77,30 @@ fim: 2026-07-14 02:09:09 CEST | status: ok | duração: 0h09m
     assert payload["last_pipeline"]["finished_at"] == "2026-07-14T02:09:09+02:00"
 
 
+def test_last_pipeline_pairs_latest_run_when_log_has_two_crons(tmp_path: Path) -> None:
+    root = tmp_path / "streamworks"
+    logs = root / "logs"
+    logs.mkdir(parents=True)
+    (logs / "pipeline-2026-07-20.log").write_text(
+        """início: 2026-07-20 02:00:01 CEST
+fim: 2026-07-20 02:58:31 CEST | status: ok | duração: 0h58m
+início: 2026-07-20 14:00:01 CEST
+fim: 2026-07-20 15:06:35 CEST | status: ok | duração: 1h06m
+""",
+        encoding="utf-8",
+    )
+
+    payload = publish_status.build_status(
+        root,
+        now=datetime(2026, 7, 20, 15, 10, tzinfo=timezone.utc),
+        process_commands=[],
+    )
+
+    assert payload["last_pipeline"]["started_at"] == "2026-07-20T14:00:01+02:00"
+    assert payload["last_pipeline"]["finished_at"] == "2026-07-20T15:06:35+02:00"
+    assert payload["last_pipeline"]["duration"] == "1h06m"
+
+
 def test_write_status_is_valid_json(tmp_path: Path) -> None:
     root = tmp_path / "streamworks"
     root.mkdir()

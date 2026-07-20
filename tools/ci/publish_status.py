@@ -32,6 +32,11 @@ TZ_SUFFIXES = {
 }
 
 
+def _last_started(text: str) -> re.Match[str] | None:
+    matches = list(PIPELINE_START_RE.finditer(text))
+    return matches[-1] if matches else None
+
+
 def _latest(paths: Iterable[Path]) -> Path | None:
     candidates = [path for path in paths if path.is_file()]
     return max(candidates, key=lambda path: path.stat().st_mtime, default=None)
@@ -163,7 +168,7 @@ def _last_pipeline(root: Path) -> dict[str, object] | None:
     if log is None:
         return None
     text = _read_text(log)
-    started = PIPELINE_START_RE.search(text)
+    started = _last_started(text)
     finished_matches = list(FINISHED_RE.finditer(text))
     finished = finished_matches[-1] if finished_matches else None
     return {
@@ -181,7 +186,7 @@ def _daily_job(root: Path, running: bool) -> dict[str, object] | None:
         return None
     log = _latest((root / "logs").glob("pipeline-*.log"))
     text = _read_text(log)
-    started = PIPELINE_START_RE.search(text)
+    started = _last_started(text)
     return {
         "kind": "daily",
         "status": "running",
