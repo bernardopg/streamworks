@@ -80,6 +80,7 @@ from iptv_pipeline import (  # noqa: E402
     catalog_backfill_structure,
     catalog_backfill_legacy_structure,
     catalog_activate,
+    catalog_cutover_advance,
     catalog_active_status,
     catalog_rollback,
     catalog_promote,
@@ -1761,6 +1762,18 @@ def build_parser() -> argparse.ArgumentParser:
         "catalog-rollback", help="restaura atomicamente o ponteiro active anterior"
     )
     p.set_defaults(func=lambda args: catalog_rollback())
+
+    p = sub.add_parser(
+        "catalog-advance",
+        help="avança o ponteiro active para um run publicado (export+compare+promote+activate)",
+    )
+    p.add_argument("--run-id", required=True)
+    p.add_argument("--required-runs", type=int, default=7)
+    p.set_defaults(
+        func=lambda args: catalog_cutover_advance(
+            args.run_id, required_runs=args.required_runs
+        )
+    )
 
     p = sub.add_parser("logos", help="escaneia logos declaradas e gera relatório")
     p.add_argument(
