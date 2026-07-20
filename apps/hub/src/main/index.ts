@@ -18,6 +18,10 @@ import { fileURLToPath } from "url";
 import { spawn, execFile, ChildProcess } from "child_process";
 import { cpSync, existsSync, mkdirSync } from "fs";
 import { randomBytes } from "crypto";
+import {
+  isCompatibleBackendState,
+  terminateChildProcess,
+} from "./backendLifecycle";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -101,6 +105,7 @@ const BACKEND_PORT = 8472;
 const BACKEND_HOST = "127.0.0.1";
 const BACKEND_WATCHDOG_INTERVAL_MS = 5000;
 const BACKEND_WATCHDOG_FAILURE_LIMIT = 2;
+const BACKEND_PROBE_TIMEOUT_MS = 2000;
 const STREAM_PROBE_TIMEOUT_MS = 8000;
 const ROOT = join(__dirname, "..", "..", "..", "..");
 const BACKEND_URL = `http://${BACKEND_HOST}:${BACKEND_PORT}`;
@@ -174,6 +179,7 @@ let backendReadyGeneration = 0;
 let externalBackendWatchdogTimer: ReturnType<typeof setTimeout> | null = null;
 let externalBackendWatchdogFailures = 0;
 let backendRestartAttempts = 0;
+let backendShutdownPromise: Promise<void> | null = null;
 
 const UPSTREAM_HEADERS = {
   "User-Agent":
@@ -630,10 +636,14 @@ async function probeExistingBackend(
   requireWebApp = false,
   requireCompatible = false,
 ): Promise<boolean> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), BACKEND_PROBE_TIMEOUT_MS);
+  timeout.unref();
   try {
     const resp = await net.fetch(`${BACKEND_URL}/api/state`, {
       bypassCustomProtocolHandlers: true,
       headers: { "X-IPTV-Control-Token": CONTROL_TOKEN },
+      signal: controller.signal,
     } as RequestInit);
     if (!resp.ok) return false;
 
@@ -641,21 +651,22 @@ async function probeExistingBackend(
     if (typeof state !== "object" || state === null || !("ok" in state) || state.ok !== true) {
       return false;
     }
-    if (requireCompatible) {
-      const version = "api_version" in state ? state.api_version : null;
-      const capabilities = "capabilities" in state ? state.capabilities : null;
-      if (
-        typeof version !== "number" ||
-        version < REQUIRED_BACKEND_API_VERSION ||
-        !Array.isArray(capabilities) ||
-        !capabilities.includes(REQUIRED_BACKEND_CAPABILITY)
-      ) {
-        return false;
-      }
+    if (
+      requireCompatible
+      && !isCompatibleBackendState(
+        state,
+        REQUIRED_BACKEND_API_VERSION,
+        REQUIRED_BACKEND_CAPABILITY,
+        requireWebApp,
+      )
+    ) {
+      return false;
     }
     return !requireWebApp || ("web_app" in state && state.web_app === true);
   } catch {
     return false;
+  } finally {
+    clearTimeout(timeout);
   }
 }
 
@@ -867,7 +878,7 @@ function startPythonServer(): void {
     pushLog("main", message, "warn");
   }
 
-  pythonServer = spawn(
+  const child = spawn(
     pythonExecutable,
     [
       "-I",
@@ -885,15 +896,16 @@ function startPythonServer(): void {
       env: sanitizedPythonEnvironment(),
     },
   );
+  pythonServer = child;
 
-  pythonServer.stdout?.on("data", (data) => {
+  child.stdout?.on("data", (data) => {
     const line = data.toString().trim();
     if (line) {
       console.log("[server]", line);
       pushLog("server", line);
     }
   });
-  pythonServer.stderr?.on("data", (data) => {
+  child.stderr?.on("data", (data) => {
     const text = data.toString().trim();
     if (text) {
       console.log("[server]", text);
@@ -904,12 +916,12 @@ function startPythonServer(): void {
       }
     }
   });
-  pythonServer.on("error", (err) => {
+  child.on("error", (err) => {
     const message = `falha ao iniciar backend Python: ${err.message}`;
     console.error("[main]", message);
     pushLog("main", message, "error");
   });
-  pythonServer.on("close", (code) => {
+  child.on("close", (code) => {
     console.log(`[main] server exited (code ${code})`);
     if (backendPortConflictHandled) {
       const level = externalBackendResponding ? "warn" : "error";
@@ -921,22 +933,35 @@ function startPythonServer(): void {
     } else {
       pushLog("main", `server exited (code ${code})`, "warn");
     }
-    pythonServer = null;
-    if (!backendPortConflictHandled) scheduleBackendRestart(`saída ${code ?? "desconhecida"}`);
+    const wasCurrentServer = pythonServer === child;
+    if (wasCurrentServer) pythonServer = null;
+    if (wasCurrentServer && !backendPortConflictHandled) {
+      scheduleBackendRestart(`saída ${code ?? "desconhecida"}`);
+    }
   });
 }
 
-function stopPythonServer(): void {
+function stopPythonServer(): Promise<void> {
   stopBackendReadyPolling();
   stopExternalBackendWatchdog();
   if (backendRestartTimer) {
     clearTimeout(backendRestartTimer);
     backendRestartTimer = null;
   }
-  if (pythonServer) {
-    pythonServer.kill("SIGTERM");
-    pythonServer = null;
-  }
+  if (backendShutdownPromise) return backendShutdownPromise;
+  const child = pythonServer;
+  pythonServer = null;
+  if (!child) return Promise.resolve();
+
+  const shutdown = terminateChildProcess(child).then((result) => {
+    const level = result === "killed" || result === "force-timeout" ? "warn" : "info";
+    pushLog("main", `backend shutdown: ${result}`, level);
+  });
+  const trackedShutdown = shutdown.finally(() => {
+    if (backendShutdownPromise === trackedShutdown) backendShutdownPromise = null;
+  });
+  backendShutdownPromise = trackedShutdown;
+  return trackedShutdown;
 }
 
 function sanitizedPythonEnvironment(): NodeJS.ProcessEnv {
@@ -1338,9 +1363,20 @@ app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();
 });
 
-app.on("before-quit", () => {
+let exitAfterBackendShutdown = false;
+app.on("before-quit", (event) => {
   isQuitting = true;
-  stopPythonServer();
+  if (exitAfterBackendShutdown) {
+    event.preventDefault();
+    return;
+  }
+  if (!pythonServer) {
+    void stopPythonServer();
+    return;
+  }
+  event.preventDefault();
+  exitAfterBackendShutdown = true;
+  void stopPythonServer().finally(() => app.exit(0));
 });
 
 // ── IPC handlers ───────────────────────────────────────────────────────────
