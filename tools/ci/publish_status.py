@@ -10,7 +10,7 @@ import re
 import shutil
 import sqlite3
 import tempfile
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Iterable
 
@@ -315,11 +315,67 @@ def write_stats_snapshot(root: Path, output: Path) -> bool:
     return True
 
 
+def dashboard_health(
+    root: Path,
+    *,
+    now: datetime | None = None,
+    max_age: timedelta = timedelta(hours=26),
+) -> dict[str, object]:
+    """Valida frescor e coerência mínima do snapshot compacto do dashboard."""
+    stats_path = root / "data" / "dashboard" / "stats.json"
+    try:
+        data = json.loads(stats_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        return {
+            "ready": False,
+            "reason": "stats_missing_or_invalid",
+            "detail": f"{type(exc).__name__}: {exc}",
+        }
+    if not isinstance(data, dict):
+        return {"ready": False, "reason": "stats_invalid"}
+    generated_raw = str(data.get("generated_at") or "")
+    try:
+        generated_at = datetime.fromisoformat(generated_raw)
+        if generated_at.tzinfo is None:
+            generated_at = generated_at.astimezone()
+    except ValueError:
+        return {"ready": False, "reason": "generated_at_invalid"}
+    reference = (now or datetime.now().astimezone()).astimezone()
+    age = max(timedelta(), reference - generated_at.astimezone())
+    metrics = (data.get("stats") or {}).get("metrics") or {}
+    if not isinstance(metrics, dict):
+        metrics = {}
+    functional = _count_m3u(root / "playlists" / "current" / "functional.m3u")
+    validated = int(metrics.get("validated_entries", 0) or 0)
+    issues: list[str] = []
+    if age > max_age:
+        issues.append(f"stats_stale:{round(age.total_seconds() / 3600, 1)}h")
+    if functional > 0 and validated <= 0:
+        issues.append(f"validated_zero:functional={functional}")
+    return {
+        "ready": not issues,
+        "reason": "dashboard_ready" if not issues else ",".join(issues),
+        "generated_at": generated_raw,
+        "age_seconds": round(age.total_seconds()),
+        "validated_entries": validated,
+        "functional_entries": functional,
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path("/opt/streamworks"))
     parser.add_argument("--output", type=Path)
+    parser.add_argument(
+        "--check-dashboard",
+        action="store_true",
+        help="verifica frescor/coerência de stats.json sem publicar",
+    )
     args = parser.parse_args()
+    if args.check_dashboard:
+        health = dashboard_health(args.root)
+        print(json.dumps(health, ensure_ascii=False, sort_keys=True))
+        return 0 if health.get("ready") else 1
     output = args.output or args.root / "data" / "dashboard" / "pipeline-status.json"
     payload = write_status(args.root, output)
     write_stats_snapshot(args.root, output.parent / "stats.json")

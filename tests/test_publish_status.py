@@ -5,7 +5,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import sqlite3
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 
@@ -177,7 +177,6 @@ def test_write_stats_snapshot_skips_when_latest_unchanged(tmp_path: Path) -> Non
     dashboard.mkdir(parents=True)
     output = dashboard / "stats.json"
     assert publish_status.write_stats_snapshot(root, output) is False
-
     (dashboard / "latest.json").write_text(
         json.dumps({"today": "2026-07-14", "metrics": {}, "history": []}),
         encoding="utf-8",
@@ -185,3 +184,49 @@ def test_write_stats_snapshot_skips_when_latest_unchanged(tmp_path: Path) -> Non
     assert publish_status.write_stats_snapshot(root, output) is True
     assert output.stat().st_mode & 0o777 == 0o644
     assert publish_status.write_stats_snapshot(root, output) is False
+
+
+def test_dashboard_health_accepts_fresh_coherent_snapshot(tmp_path: Path) -> None:
+    root = tmp_path / "streamworks"
+    dashboard = root / "data" / "dashboard"
+    dashboard.mkdir(parents=True)
+    now = datetime(2026, 7, 20, 12, tzinfo=timezone.utc)
+    (dashboard / "stats.json").write_text(
+        json.dumps(
+            {
+                "generated_at": (now - timedelta(hours=2)).isoformat(),
+                "stats": {"metrics": {"validated_entries": 80}},
+            }
+        ),
+        encoding="utf-8",
+    )
+    _write_m3u(root / "playlists" / "current" / "functional.m3u", 80)
+
+    health = publish_status.dashboard_health(root, now=now)
+
+    assert health["ready"] is True
+    assert health["validated_entries"] == 80
+    assert health["functional_entries"] == 80
+
+
+def test_dashboard_health_rejects_stale_or_zero_snapshot(tmp_path: Path) -> None:
+    root = tmp_path / "streamworks"
+    dashboard = root / "data" / "dashboard"
+    dashboard.mkdir(parents=True)
+    now = datetime(2026, 7, 20, 12, tzinfo=timezone.utc)
+    (dashboard / "stats.json").write_text(
+        json.dumps(
+            {
+                "generated_at": (now - timedelta(hours=30)).isoformat(),
+                "stats": {"metrics": {"validated_entries": 0}},
+            }
+        ),
+        encoding="utf-8",
+    )
+    _write_m3u(root / "playlists" / "current" / "functional.m3u", 10)
+
+    health = publish_status.dashboard_health(root, now=now)
+
+    assert health["ready"] is False
+    assert "stats_stale" in str(health["reason"])
+    assert "validated_zero" in str(health["reason"])

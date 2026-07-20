@@ -3,7 +3,8 @@
 # Caminhos e a data locais são expandidos antes de cada comando SSH.
 # Sincroniza os resultados da validação do droplet (DigitalOcean) para a
 # máquina local. Baixa playlists funcionais, relatórios, dashboard e o cache
-# de validação atualizado.
+# de validação atualizado. O catálogo completo não é baixado: no droplet ele
+# pode ter vários GB; o estado operacional compacto vem pelo dashboard.
 #
 # Uso:
 #   sync_results.sh                 # sincroniza hoje
@@ -50,25 +51,39 @@ ssh streamworks-do "ls -la ${DROPLET_ROOT}/logs/pipeline-${DATE}.log 2>/dev/null
 echo ""
 
 # 1. Playlist funcional (a mais importante — o output final)
-echo "⬇️  [1/4] Playlist funcional (playlists/current/)..."
+echo "⬇️  [1/5] Playlist funcional (playlists/current/)..."
 rsync "${RSYNC_OPTS[@]}" \
   "streamworks-do:${DROPLET_ROOT}/playlists/current/" \
   "${LOCAL_ROOT}/playlists/current/" 2>&1 | grep -vE "^$|sending|sent|total" || true
 
 # 2. Relatórios do dia
-echo "⬇️  [2/4] Relatórios (data/reports/${DATE}/)..."
+echo "⬇️  [2/5] Relatórios (data/reports/${DATE}/)..."
 rsync "${RSYNC_OPTS[@]}" \
   "streamworks-do:${DROPLET_ROOT}/data/reports/${DATE}/" \
   "${LOCAL_ROOT}/data/reports/${DATE}/" 2>&1 | grep -vE "^$|sending|sent|total" || true
 
 # 3. Playlist validada do dia
-echo "⬇️  [3/4] Playlist validada (data/validated/${DATE}/)..."
+echo "⬇️  [3/5] Playlist validada (data/validated/${DATE}/)..."
 rsync "${RSYNC_OPTS[@]}" \
   "streamworks-do:${DROPLET_ROOT}/data/validated/${DATE}/" \
   "${LOCAL_ROOT}/data/validated/${DATE}/" 2>&1 | grep -vE "^$|sending|sent|total" || true
 
-# 4. Cache de validação (acelera runs locais futuras)
-echo "⬇️  [4/4] Cache de validação (120MB)..."
+# 4. Dashboard: latest é a fonte detalhada local; stats/status são compactos.
+echo "⬇️  [4/5] Dashboard e estado operacional..."
+mkdir -p "${LOCAL_ROOT}/data/dashboard"
+rsync "${RSYNC_OPTS[@]}" \
+  --include 'latest.json' \
+  --include 'stats.json' \
+  --include 'pipeline-status.json' \
+  --include 'index.html' \
+  --include 'styles.css' \
+  --include 'app.js' \
+  --exclude '*' \
+  "streamworks-do:${DROPLET_ROOT}/data/dashboard/" \
+  "${LOCAL_ROOT}/data/dashboard/" 2>&1 | grep -vE "^$|sending|sent|total" || true
+
+# 5. Cache de validação (acelera runs locais futuras)
+echo "⬇️  [5/5] Cache de validação..."
 rsync "${RSYNC_OPTS[@]}" \
   "streamworks-do:${DROPLET_ROOT}/data/validation_cache.db" \
   "${LOCAL_ROOT}/data/validation_cache.db" 2>&1 | grep -vE "^$|sending|sent|total" || true

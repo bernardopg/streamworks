@@ -106,6 +106,12 @@ sys.exit(0 if status.get("ready") or status.get("reason") == "active_pointer_mis
   add_alert "Catálogo: ponteiro active existe mas evidência está inválida — dailies operando como shadow."
 fi
 
+# ── 6. Dashboard compacto fresco e coerente com a playlist publicada ────────
+if ! DASHBOARD_HEALTH="$(${ROOT}/.venv/bin/python \
+  ${ROOT}/tools/ci/publish_status.py --root ${ROOT} --check-dashboard 2>&1)"; then
+  add_alert "Dashboard operacional inválido: ${DASHBOARD_HEALTH:-sem detalhe}."
+fi
+
 # ── Notificação ─────────────────────────────────────────────────────────────
 if [ -n "$ALERTS" ]; then
   "$NOTIFY" --warn "Watchdog" "$ALERTS" || true

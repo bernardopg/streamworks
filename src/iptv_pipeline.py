@@ -5163,7 +5163,20 @@ def build_stats() -> dict:
         "logo_candidates_accessible": int(
             (logos.get("candidate_statuses", {}) or {}).get("accessible", 0) or 0
         ),
+        "blocked_host_entries_dropped": _coerce_int(
+            stats["normalize"].get("dropped_blocked_host")
+        ),
+        "validation_cache_hits": _coerce_int(stats["validation"].get("cache_hits")),
+        "validation_not_tested": _coerce_int(stats["validation"].get("not_tested")),
+        "validation_circuit_skipped": _coerce_int(
+            stats["validation"].get("circuit_skipped")
+        ),
     }
+    checked_entries = _coerce_int(stats["validation"].get("total_checked"))
+    cache_hits = _coerce_int(stats["validation"].get("cache_hits"))
+    stats["metrics"]["validation_cache_hit_pct"] = (
+        round(cache_hits / checked_entries * 100, 2) if checked_entries else 0.0
+    )
 
     # Estabilidade da base validada (catálogo); falha aqui não derruba stats.
     try:
@@ -5203,6 +5216,14 @@ def build_stats() -> dict:
                         "valid": valid,
                         "total": total,
                         "merged": m.get("entries", 0),
+                        "cache_hits": _coerce_int(v.get("cache_hits")),
+                        "cache_hit_pct": (
+                            round(_coerce_int(v.get("cache_hits")) / total * 100, 2)
+                            if total
+                            else 0.0
+                        ),
+                        "not_tested": _coerce_int(v.get("not_tested")),
+                        "circuit_skipped": _coerce_int(v.get("circuit_skipped")),
                     }
                 )
     stats["history"] = history

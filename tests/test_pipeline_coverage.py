@@ -71,6 +71,9 @@ VALIDATION_JSON = {
     "total_checked": 100,
     "valid": 80,
     "invalid": 20,
+    "cache_hits": 75,
+    "not_tested": 4,
+    "circuit_skipped": 2,
     "source_ranking": [
         {"source": "src-a", "ok": 50, "fail": 5},
         {"source": "src-b", "ok": 30, "fail": 15},
@@ -80,7 +83,7 @@ VALIDATION_JSON = {
 }
 
 MERGE_JSON = {"entries": 150, "files": 10}
-NORMALIZE_JSON = {"entries_out": 120, "dropped": 30}
+NORMALIZE_JSON = {"entries_out": 120, "dropped": 30, "dropped_blocked_host": 12}
 
 
 # ---------------------------------------------------------------------------
@@ -213,6 +216,11 @@ class TestBuildStats:
         assert result["metrics"]["validated_entries"] == 80
         assert result["metrics"]["checked_entries"] == 100
         assert result["metrics"]["merged_entries"] == 150
+        assert result["metrics"]["blocked_host_entries_dropped"] == 12
+        assert result["metrics"]["validation_cache_hits"] == 75
+        assert result["metrics"]["validation_cache_hit_pct"] == 75.0
+        assert result["metrics"]["validation_not_tested"] == 4
+        assert result["metrics"]["validation_circuit_skipped"] == 2
 
     def test_history_built_from_reports_dir(self, project_env):
         env = project_env
@@ -223,6 +231,8 @@ class TestBuildStats:
 
         assert len(result["history"]) == 3
         assert result["history"][0]["date"] == "2026-05-01"
+        assert result["history"][0]["cache_hits"] == 75
+        assert result["history"][0]["cache_hit_pct"] == 75.0
 
     def test_empty_reports_dir_returns_empty_history(self, project_env):
         result = build_stats()
