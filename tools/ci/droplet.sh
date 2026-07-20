@@ -201,10 +201,11 @@ cmd_deploy() {
   rsync "${rsync_opts[@]}" --delete "$root/src/"    streamworks-do:"${DROPLET_ROOT}/src/"
   rsync "${rsync_opts[@]}" --delete "$root/tools/"  streamworks-do:"${DROPLET_ROOT}/tools/"
   # gui_settings.json é local, ignorado pelo Git e pode conter a URL privada.
-  # sources.txt vive no droplet: a quarentena semanal (source_health_remote.sh)
-  # comenta/descomenta fontes lá e o deploy não pode desfazer esse estado.
+  # sources.txt e blocked_hosts.txt vivem no droplet: quarentena semanal e
+  # /blockhosts do bot mutam esses arquivos lá e o deploy não pode desfazer.
   rsync "${rsync_opts[@]}" --delete --exclude 'gui_settings.json' \
     --exclude 'sources.txt' \
+    --exclude 'blocked_hosts.txt' \
     "$root/config/" streamworks-do:"${DROPLET_ROOT}/config/"
   rsync "${rsync_opts[@]}" "$root/streamworks" "$root/pyproject.toml" streamworks-do:"${DROPLET_ROOT}/"
   ssh streamworks-do "

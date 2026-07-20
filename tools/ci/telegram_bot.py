@@ -231,6 +231,30 @@ def cmd_quarantine() -> str:
     return f"🚧 Sugestões de quarentena (dry-run):\n\n{out or 'sem saída'}"
 
 
+def cmd_hosts() -> str:
+    if pipeline_running():
+        return "🟢 Pipeline rodando — tente /hosts depois que terminar."
+    out = sh(
+        f"cd {ROOT} && {PYTHON} {STREAMWORKS} cli hosts-block 2>&1 | tail -c 3000",
+        timeout=120,
+    )
+    return (
+        f"🚫 Hosts 100% mortos (dry-run):\n\n{out or 'sem saída'}\n\n"
+        f"/blockhosts aplica em blocked_hosts.txt."
+    )
+
+
+def cmd_blockhosts() -> str:
+    if pipeline_running():
+        return "🟢 Pipeline rodando — tente /blockhosts depois que terminar."
+    out = sh(
+        f"cd {ROOT} && {PYTHON} {STREAMWORKS} cli hosts-block --apply 2>&1 "
+        f"| tail -c 3000",
+        timeout=120,
+    )
+    return f"🚫 Blocklist de hosts aplicada:\n\n{out or 'sem saída'}"
+
+
 def cmd_report() -> str:
     stats = _read_json(STATS_JSON)
     metrics = (stats.get("stats") or {}).get("metrics") or {}
@@ -259,6 +283,8 @@ HELP = (
     "/sources — fontes ativas × quarentena\n"
     "/catalog — ponteiros e gate do catálogo\n"
     "/quarantine — sugestões de quarentena (dry-run)\n"
+    "/hosts — hosts 100% mortos (dry-run)\n"
+    "/blockhosts — aplica blocklist de hosts\n"
     "/report — métricas do último pipeline\n"
     "/help — esta mensagem"
 )
@@ -284,6 +310,10 @@ def handle(text: str) -> str:
         return cmd_catalog()
     if cmd == "/quarantine":
         return cmd_quarantine()
+    if cmd == "/hosts":
+        return cmd_hosts()
+    if cmd == "/blockhosts":
+        return cmd_blockhosts()
     if cmd == "/report":
         return cmd_report()
     if cmd in ("/help", "/start"):
@@ -307,6 +337,8 @@ def register_commands() -> None:
                     "command": "quarantine",
                     "description": "Sugestões de quarentena (dry-run)",
                 },
+                {"command": "hosts", "description": "Hosts 100% mortos (dry-run)"},
+                {"command": "blockhosts", "description": "Aplica blocklist de hosts"},
                 {"command": "report", "description": "Métricas do último pipeline"},
                 {"command": "help", "description": "Ajuda"},
             ]

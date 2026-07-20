@@ -63,6 +63,21 @@ else
   add_alert "Playlist funcional não existe (${FUNCTIONAL})."
 fi
 
+# ── 3b. Concentração por host (queda de um host grande some no total) ──────
+if HOST_ALERTS="$(PYTHONPATH="${ROOT}/src" "${ROOT}/.venv/bin/python" -c '
+from iptv_pipeline import host_concentration_alerts
+for alert in host_concentration_alerts():
+    print(alert)
+' 2>&1)"; then
+  while IFS= read -r line; do
+    [ -n "$line" ] && add_alert "$line"
+  done <<EOF_HOSTS
+$HOST_ALERTS
+EOF_HOSTS
+else
+  add_alert "Vigia de concentração por host falhou: $(printf '%s' "$HOST_ALERTS" | tail -n 1)."
+fi
+
 # ── 4. Fontes (transições; silencioso quando nada mudou) ───────────────────
 # Não esconda erros do próprio vigia: sem isso uma falha de script parecia um
 # watchdog saudável e nenhuma fonte era efetivamente observada.
@@ -79,6 +94,16 @@ if [ -n "$SOURCE_ALERTS" ]; then
   done <<EOF_SOURCES
 $SOURCE_ALERTS
 EOF_SOURCES
+fi
+
+# ── 5. Catálogo active com evidência quebrada (pipeline degrada p/ shadow) ──
+if ! PYTHONPATH="${ROOT}/src" "${ROOT}/.venv/bin/python" -c '
+import sys
+from iptv_pipeline import catalog_active_status
+status = catalog_active_status()
+sys.exit(0 if status.get("ready") or status.get("reason") == "active_pointer_missing" else 1)
+' 2>/dev/null; then
+  add_alert "Catálogo: ponteiro active existe mas evidência está inválida — dailies operando como shadow."
 fi
 
 # ── Notificação ─────────────────────────────────────────────────────────────

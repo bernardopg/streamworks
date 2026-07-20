@@ -1,6 +1,22 @@
 # Hosts bloqueados na etapa normalize.
 # Aceita host exato e tambem subdominios (match por sufixo).
-# Uma entrada por linha. Use '#' para comentarios.
+# Uma entrada por linha; comentario inline com '#'.
 
 aguasdecoco.cdnxjp.space
 update.miicrosoft.es
+
+# Hosts 100% mortos em todos os runs recentes do catalogo (analise 2026-07-19).
+xown.site                # 663 streams, 0% ok
+longitudenow.site        # 455 streams, 0% ok
+lojamais.cyou            # 380 streams, 0% ok
+tv.proyectox.vip         # 204 streams, 0% ok
+viamotionhsi.netplus.ch  # 115 streams, 0% ok
+fl1.moveonjoy.com        # 113 streams, 0% ok
+l.hilay.tv               # 101 streams, 0% ok
+
+# URLs de stitcher Pluto TV vindas de playlists de terceiros carregam token de
+# sessao alheio e nunca validam (grosso das falhas 403). Remover estas linhas
+# se o discover-fast oficial (fetch_fast_pluto) for integrado ao daily.
+service-stitcher.clusters.pluto.tv
+stitcher-ipv4.pluto.tv
+prd.pluto.tv             # cobre cfd-v4-service-stitcher-*.prd.pluto.tv

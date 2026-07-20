@@ -284,6 +284,16 @@ DEFAULT_CACHE_INCREMENTAL_VACUUM_PAGES = int(
     os.environ.get("IPTV_CACHE_INCREMENTAL_VACUUM_PAGES", "0")
 )
 DEFAULT_CACHE_BATCHED = _env_flag("IPTV_CACHE_BATCHED", True)
+# Backoff para mortos crônicos: falhas definitivas consecutivas escalonam o
+# TTL de reteste (1×, 3×, 7×, 14× o invalid_definitive). Com a base de 1 dia,
+# um stream morto há 4+ runs só volta à fila a cada 2 semanas.
+DEFAULT_CACHE_BACKOFF = _env_flag("IPTV_CACHE_BACKOFF", True)
+_CACHE_BACKOFF_FACTORS = (1, 3, 7, 14)
+# Entradas inválidas expiradas ficam retidas por este período para preservar o
+# contador de falhas consecutivas entre retestes (o purge normal as apagaria).
+_CACHE_INVALID_RETENTION = int(
+    os.environ.get("IPTV_CACHE_INVALID_RETENTION", str(30 * 86400))
+)
 
 # Feature: per-host rate limiting
 DEFAULT_HOST_CONCURRENCY = int(os.environ.get("IPTV_HOST_CONCURRENCY", "48"))
@@ -523,6 +533,12 @@ class ValidationCache:
                 conn.execute("ALTER TABLE stream_cache ADD COLUMN latency_ms REAL")
             if "cache_key" not in cols:
                 conn.execute("ALTER TABLE stream_cache ADD COLUMN cache_key TEXT")
+            # Falhas definitivas consecutivas, para o backoff de reteste.
+            if "fail_count" not in cols:
+                conn.execute(
+                    "ALTER TABLE stream_cache "
+                    "ADD COLUMN fail_count INTEGER NOT NULL DEFAULT 0"
+                )
             conn.execute(
                 "UPDATE stream_cache SET cache_key = url WHERE cache_key IS NULL"
             )
@@ -656,8 +672,13 @@ class ValidationCache:
         self.set_many([(url, ok, detail, latency_ms)])
 
     def set_many(self, values: Iterable[tuple[str, bool, str, float | None]]) -> None:
-        """Grava resultados em uma única transação, substituindo chave canônica."""
-        prepared = []
+        """Grava resultados em uma única transação, substituindo chave canônica.
+
+        Falhas definitivas consecutivas escalonam o TTL de reteste
+        (``_CACHE_BACKOFF_FACTORS``); um sucesso zera o contador. Falhas
+        transitórias preservam o contador sem escalonar.
+        """
+        staged = []
         now = time.time()
         for url, ok, detail, latency_ms in values:
             ttl = self._policy.ttl_for(url, ok, detail)
@@ -667,23 +688,61 @@ class ValidationCache:
             storage_url = url
             if identity.authorization_fingerprint:
                 storage_url = f"{identity.sanitized_url}|auth={identity.authorization_fingerprint}"
-            prepared.append(
+            definitive = not ok and ttl == self._policy.invalid_definitive
+            staged.append(
                 (
                     storage_url,
                     identity.cache_key,
-                    int(ok),
+                    bool(ok),
                     detail,
-                    now,
-                    now + ttl,
+                    ttl,
                     latency_ms,
+                    definitive,
                 )
             )
-        if not prepared:
+        if not staged:
             return
         with self._lock, self._connection() as conn:  # type: ignore[var-annotated]
+            previous_fails: dict[str, int] = {}
+            failed_keys = [item[1] for item in staged if not item[2]]
+            if DEFAULT_CACHE_BACKOFF and failed_keys:
+                for offset in range(0, len(failed_keys), 400):
+                    chunk = failed_keys[offset : offset + 400]
+                    placeholders = ",".join("?" for _ in chunk)
+                    previous_fails.update(
+                        (str(row[0]), int(row[1] or 0))
+                        for row in conn.execute(
+                            "SELECT cache_key, fail_count FROM stream_cache "
+                            f"WHERE cache_key IN ({placeholders})",
+                            chunk,
+                        )
+                    )
+            prepared = []
+            for storage_url, cache_key, ok, detail, ttl, latency_ms, definitive in staged:
+                fail_count = 0
+                if not ok:
+                    fail_count = previous_fails.get(cache_key, 0)
+                    if definitive:
+                        fail_count += 1
+                        if DEFAULT_CACHE_BACKOFF:
+                            ttl *= _CACHE_BACKOFF_FACTORS[
+                                min(fail_count - 1, len(_CACHE_BACKOFF_FACTORS) - 1)
+                            ]
+                prepared.append(
+                    (
+                        storage_url,
+                        cache_key,
+                        int(ok),
+                        detail,
+                        now,
+                        now + ttl,
+                        latency_ms,
+                        fail_count,
+                    )
+                )
             for offset in range(0, len(prepared), 400):
-                chunk = prepared[offset : offset + 400]
-                keys = [item[1] for item in chunk]
+                batch = prepared[offset : offset + 400]
+                keys = [item[1] for item in batch]
                 placeholders = ",".join("?" for _ in keys)
                 conn.execute(
                     f"DELETE FROM stream_cache WHERE cache_key IN ({placeholders})",
@@ -691,9 +750,10 @@ class ValidationCache:
                 )
                 conn.executemany(
                     "INSERT OR REPLACE INTO stream_cache "
-                    "(url, cache_key, ok, detail, checked_at, expires_at, latency_ms) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                    chunk,
+                    "(url, cache_key, ok, detail, checked_at, expires_at, "
+                    "latency_ms, fail_count) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    batch,
                 )
 
     def get_latency(self, url: str) -> float | None:
@@ -702,17 +762,24 @@ class ValidationCache:
         return cached[2] if cached is not None else None
 
     def purge_expired(self) -> int:
-        """Remove entradas expiradas; retorna número de linhas apagadas."""
+        """Remove entradas expiradas; retorna número de linhas apagadas.
+
+        Entradas inválidas expiradas ficam retidas por
+        ``_CACHE_INVALID_RETENTION`` para que o contador de falhas
+        consecutivas sobreviva entre retestes; ``get_many`` já as ignora.
+        """
         if self._ttl_valid <= 0 and self._ttl_invalid <= 0 and self._ttl_legacy <= 0:
             return 0
         now = time.time()
         cutoff_legacy = now - self._ttl_legacy if self._ttl_legacy > 0 else 0
+        invalid_cutoff = now - _CACHE_INVALID_RETENTION if DEFAULT_CACHE_BACKOFF else now
         with self._lock, self._connection() as conn:  # type: ignore[var-annotated]
             cur = conn.execute(
                 "DELETE FROM stream_cache "
-                "WHERE (expires_at IS NOT NULL AND expires_at < ?) "
+                "WHERE (expires_at IS NOT NULL AND expires_at < ? "
+                "       AND (ok = 1 OR expires_at < ?)) "
                 "   OR (expires_at IS NULL AND checked_at < ?)",
-                (now, cutoff_legacy),
+                (now, invalid_cutoff, cutoff_legacy),
             )
             return cur.rowcount
 
@@ -794,8 +861,22 @@ def current_pipeline_run() -> PipelineRun | None:
 
 
 def catalog_mode() -> str:
-    """Retorna um modo explícito de catálogo, rejeitando typos perigosos."""
-    raw = os.environ.get("IPTV_CATALOG_MODE", "shadow").strip().lower()
+    """Retorna um modo explícito de catálogo, rejeitando typos perigosos.
+
+    Sem ``IPTV_CATALOG_MODE`` no ambiente, o padrão segue o ponteiro
+    ``catalog-active.json``: uma instalação ativada opera em ``active`` sem
+    exigir plumbing de env em cron/bot/manual. O env continua vencendo para
+    rollback explícito (``IPTV_CATALOG_MODE=off|shadow``).
+    """
+    raw = os.environ.get("IPTV_CATALOG_MODE", "").strip().lower()
+    if not raw:
+        pointer = read_json_file(CATALOG_ACTIVE_POINTER, {})
+        pointer_mode = (
+            str(pointer.get("mode", "")).strip().lower()
+            if isinstance(pointer, dict)
+            else ""
+        )
+        return pointer_mode if pointer_mode in _CATALOG_MODES else "shadow"
     mode = {"0": "off", "disabled": "off"}.get(raw, raw)
     if mode not in _CATALOG_MODES:
         raise ValueError("IPTV_CATALOG_MODE deve ser off, shadow, candidate ou active")
@@ -814,8 +895,15 @@ def catalog_shadow() -> Iterator[CatalogStore | None]:
         yield None
         return
     if mode == "active" and not catalog_active_status().get("ready"):
-        raise RuntimeError(
-            "modo active recusado: promoção do catálogo não está íntegra"
+        if os.environ.get("IPTV_CATALOG_MODE", "").strip():
+            raise RuntimeError(
+                "modo active recusado: promoção do catálogo não está íntegra"
+            )
+        # Modo herdado do ponteiro: evidência quebrada não pode derrubar o
+        # pipeline inteiro; a coleta continua em shadow e o watchdog alerta.
+        feedback(
+            "catalog: evidência do modo active inválida; operando como shadow",
+            level="warn",
         )
     run = current_pipeline_run()
     if run is None:
@@ -1061,8 +1149,8 @@ def load_blocked_hosts() -> set[str]:
     blocked_file = CONFIG_DIR / "blocked_hosts.txt"
     blocked: set[str] = set()
     for line in read_lines(blocked_file):
-        raw = line.strip().lower().strip(".")
-        if raw and not raw.startswith("#"):
+        raw = line.split("#", 1)[0].strip().lower().strip(".")
+        if raw:
             blocked.add(raw)
     return blocked
 
@@ -1159,11 +1247,18 @@ def suggest_quarantine(
     date: str | None = None,
     min_success_pct: float = 5.0,
     min_total: int = 20,
+    volume_success_pct: float = 15.0,
+    volume_min_invalid: int = 1000,
 ) -> list[dict[str, object]]:
     """Le ranking.csv do dia e sugere fontes ativas com taxa de sucesso muito baixa.
 
     `min_total` evita marcar fontes com poucas URLs testadas (amostra pequena
-    demais para julgar a saude real do host).
+    demais para julgar a saude real do host). Alem do limiar de taxa
+    (`reason: low_rate`), fontes grandes que despejam mais de
+    `volume_min_invalid` streams invalidas com taxa abaixo de
+    `volume_success_pct` entram como `reason: high_volume` — a automacao
+    semanal aplica apenas `low_rate`; `high_volume` e sugestao para decisao
+    humana.
     """
     today = date or today_str()
     ranking_path = REPORTS_DIR / today / "ranking.csv"
@@ -1177,16 +1272,26 @@ def suggest_quarantine(
         for row in csv.DictReader(fh):
             try:
                 total = int(row.get("total", 0) or 0)
+                valid = int(row.get("valid", 0) or 0)
                 success_rate = float(row.get("success_rate", 0) or 0)
             except ValueError:
                 continue
             if total >= min_total and success_rate < min_success_pct:
-                low_health[row["source"]] = {
-                    "source": row["source"],
-                    "total": total,
-                    "valid": int(row.get("valid", 0) or 0),
-                    "success_rate": success_rate,
-                }
+                reason = "low_rate"
+            elif (
+                total - valid >= volume_min_invalid
+                and success_rate < volume_success_pct
+            ):
+                reason = "high_volume"
+            else:
+                continue
+            low_health[row["source"]] = {
+                "source": row["source"],
+                "total": total,
+                "valid": valid,
+                "success_rate": success_rate,
+                "reason": reason,
+            }
 
     if not low_health:
         return []
@@ -1237,6 +1342,125 @@ def apply_quarantine(
     if applied:
         sources_path.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
     return applied
+
+
+def suggest_blocked_hosts(
+    runs: int = 3, min_streams: int = 100
+) -> list[dict[str, object]]:
+    """Sugere hosts 100% mortos para ``config/blocked_hosts.txt``.
+
+    Um host é candidato quando acumula pelo menos ``min_streams`` variantes
+    validadas nos últimos ``runs`` runs completos do catálogo e nenhuma delas
+    respondeu ``ok`` em nenhum desses runs. Hosts já bloqueados são omitidos.
+    """
+    path = DATA_DIR / "catalog.db"
+    if not path.exists():
+        return []
+    already = load_blocked_hosts()
+    rows: list[tuple[str, int, int]] = []
+    with CatalogStore(path) as catalog:
+        rows = [
+            (str(row[0]), int(row[1]), int(row[2]))
+            for row in catalog.connection.execute(
+                """
+                WITH recent AS (
+                  SELECT run_id FROM pipeline_runs
+                  WHERE status='completed'
+                  ORDER BY started_at DESC LIMIT ?
+                )
+                SELECT s.host,
+                       COUNT(DISTINCT vr.variant_id) AS streams,
+                       COUNT(DISTINCT vr.run_id) AS runs_seen
+                FROM validation_results vr
+                JOIN recent r ON r.run_id = vr.run_id
+                JOIN stream_variants v ON v.variant_id = vr.variant_id
+                JOIN streams s ON s.stream_id = v.stream_id
+                WHERE s.host IS NOT NULL AND s.host != ''
+                GROUP BY s.host
+                HAVING streams >= ?
+                   AND runs_seen >= ?
+                   AND SUM(CASE WHEN vr.status='ok' THEN 1 ELSE 0 END) = 0
+                ORDER BY streams DESC
+                """,
+                (max(1, runs), max(1, min_streams), max(1, runs)),
+            ).fetchall()
+        ]
+    suggestions = []
+    for host, streams, runs_seen in rows:
+        normalized = host.lower().strip(".")
+        if any(
+            normalized == blocked or normalized.endswith(f".{blocked}")
+            for blocked in already
+        ):
+            continue
+        suggestions.append({"host": normalized, "streams": streams, "runs": runs_seen})
+    return suggestions
+
+
+def apply_blocked_hosts(suggestions: list[dict[str, object]]) -> int:
+    """Anexa os hosts de *suggestions* a ``config/blocked_hosts.txt``."""
+    if not suggestions:
+        return 0
+    blocked_file = CONFIG_DIR / "blocked_hosts.txt"
+    already = load_blocked_hosts()
+    lines: list[str] = []
+    for item in suggestions:
+        host = str(item.get("host", "")).lower().strip(".")
+        if not host or host in already:
+            continue
+        already.add(host)
+        lines.append(
+            f"{host}  # auto: {item.get('streams', '?')} streams 0% ok ({today_str()})"
+        )
+    if not lines:
+        return 0
+    existing = (
+        blocked_file.read_text(encoding="utf-8") if blocked_file.exists() else ""
+    )
+    if existing and not existing.endswith("\n"):
+        existing += "\n"
+    blocked_file.write_text(existing + "\n".join(lines) + "\n", encoding="utf-8")
+    return len(lines)
+
+
+def host_concentration_alerts(
+    min_streams: int = 500, drop_pct: float = 30.0
+) -> list[str]:
+    """Compara streams funcionais por host com a última medição e alerta quedas.
+
+    Mantém o estado em ``data/host_counts.json``. Só olha hosts que tinham ao
+    menos ``min_streams`` streams funcionais na medição anterior — queda de um
+    host grande (ex.: jmp2.uk) some no total agregado do watchdog.
+    """
+    functional = CURRENT_DIR / "functional.m3u"
+    if not functional.is_file():
+        return []
+    counts: dict[str, int] = {}
+    with functional.open("r", encoding="utf-8", errors="replace") as fh:
+        for line in fh:
+            line = line.strip()
+            if not line.startswith(("http://", "https://")):
+                continue
+            host = (urlparse(line).hostname or "").lower().strip(".")
+            if host:
+                counts[host] = counts.get(host, 0) + 1
+    state_path = DATA_DIR / "host_counts.json"
+    previous = read_json_file(state_path, {})
+    alerts: list[str] = []
+    if isinstance(previous, dict):
+        for host, before in previous.items():
+            before_count = _coerce_int(before)
+            if before_count < min_streams:
+                continue
+            now_count = counts.get(str(host), 0)
+            if now_count < before_count * (1 - drop_pct / 100.0):
+                lost = before_count - now_count
+                alerts.append(
+                    f"Host {host}: streams funcionais caíram de {before_count} "
+                    f"para {now_count} (-{lost * 100 // before_count}%)."
+                )
+    atomic_write_json(state_path, counts)
+    return alerts
 
 
 # Teto de bytes ao sondar a saúde de uma fonte (Range HTTP). 5 MB cobre a cabeça
@@ -4899,6 +5123,24 @@ def build_stats() -> dict:
         ),
     }
 
+    # Estabilidade da base validada (catálogo); falha aqui não derruba stats.
+    try:
+        stability = catalog_stability_stats()
+    except Exception as exc:
+        feedback(f"stats: estabilidade indisponivel ({exc})", level="warn")
+        stability = {}
+    stats["stability"] = stability
+    if stability:
+        stats["metrics"].update(
+            {
+                "stability_always_ok": _coerce_int(stability.get("always_ok")),
+                "stability_persistent_dead": _coerce_int(
+                    stability.get("persistent_dead")
+                ),
+                "stability_flapping": _coerce_int(stability.get("flapping")),
+            }
+        )
+
     # Histórico dos últimos 30 dias para gráficos do dashboard
     history: list[dict[str, Any]] = []
     if REPORTS_DIR.exists():
@@ -5317,7 +5559,7 @@ def daily_refresh(
         )
     with pipeline_run() as run:
         try:
-            return _run_daily_in_workspace(
+            report = _run_daily_in_workspace(
                 run,
                 validation_preset=validation_preset,
                 include_discovery=include_discovery,
@@ -5332,6 +5574,28 @@ def daily_refresh(
                 ),
             )
             raise
+    # Pós-7/7: instalações já ativadas avançam o ponteiro active para o run
+    # recém-publicado. Precisa acontecer fora do ``pipeline_run`` porque o
+    # exportador só aceita runs com status ``completed`` no catálogo. Uma
+    # recusa mantém o ponteiro anterior e nunca desfaz a publicação legada.
+    active_pointer = read_json_file(CATALOG_ACTIVE_POINTER, {})
+    if isinstance(active_pointer, dict) and active_pointer.get("mode") == "active":
+        try:
+            report["catalog_cutover"] = catalog_cutover_advance(run.run_id)
+        except Exception as exc:
+            feedback(
+                f"catalog: avanço do ponteiro active falhou "
+                f"({type(exc).__name__}: {exc})",
+                level="warn",
+            )
+            report["catalog_cutover"] = {
+                "status": "failed",
+                "error": f"{type(exc).__name__}: {str(exc)[:300]}",
+            }
+        (REPORTS_DIR / today_str() / "daily.json").write_text(
+            json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+    return report
 
 
 def daily_cli_summary(report: dict[str, object]) -> dict[str, object]:
@@ -6055,6 +6319,92 @@ def catalog_rollback() -> dict[str, object]:
     }
 
 
+def catalog_cutover_advance(
+    run_id: str, *, required_runs: int = 7
+) -> dict[str, object]:
+    """Avança o ponteiro active para um run recém-publicado (operação pós-7/7).
+
+    Reexecuta a cadeia completa de evidência — export direto do catálogo,
+    comparação semântica, promoção e ativação — para o novo ``run_id``. Cada
+    etapa mantém seus próprios gates; qualquer recusa deixa o ponteiro
+    anterior intacto (o chamador decide se a falha é fatal).
+    """
+    run_id = run_id.strip()
+    if not run_id:
+        raise ValueError("run_id obrigatório")
+    export = catalog_export_candidate(run_id)
+    compare = catalog_compare_candidate(run_id)
+    if compare.get("status") != "accepted":
+        raise RuntimeError(
+            f"comparação do candidato rejeitada para run {run_id}: "
+            f"faltando={compare.get('missing_entries')} "
+            f"inesperados={compare.get('unexpected_entries')}"
+        )
+    catalog_promote(run_id, required_runs=required_runs)
+    active = catalog_activate(run_id, required_runs=required_runs)
+    feedback(f"catalog: ponteiro active avançou para run {run_id}")
+    return {
+        "run_id": run_id,
+        "status": "advanced",
+        "entries": export.get("entries"),
+        "candidate_sha256": active.get("candidate_sha256", ""),
+    }
+
+
+def catalog_stability_stats(runs: int = 6) -> dict[str, object]:
+    """Resume estabilidade das variantes nos últimos ``runs`` runs completos.
+
+    ``tracked`` são variantes presentes em todos os runs da janela;
+    ``always_ok``/``persistent_dead`` nunca mudaram de estado; ``flapping`` é
+    o resto (mudou ao menos uma vez). Números para o painel de operações —
+    hoje só existem enterrados no catalog.db.
+    """
+    path = DATA_DIR / "catalog.db"
+    if not path.exists():
+        return {}
+    with CatalogStore(path) as catalog:
+        window = [
+            str(row[0])
+            for row in catalog.connection.execute(
+                "SELECT run_id FROM pipeline_runs WHERE status='completed' "
+                "ORDER BY started_at DESC LIMIT ?",
+                (max(1, runs),),
+            ).fetchall()
+        ]
+        if not window:
+            return {}
+        placeholders = ",".join("?" for _ in window)
+        row = catalog.connection.execute(
+            f"""
+            WITH per_variant AS (
+              SELECT variant_id,
+                     COUNT(*) AS runs_seen,
+                     SUM(CASE WHEN status='ok' THEN 1 ELSE 0 END) AS ok_runs
+              FROM validation_results
+              WHERE run_id IN ({placeholders})
+              GROUP BY variant_id
+            )
+            SELECT COUNT(*),
+                   SUM(CASE WHEN ok_runs = runs_seen THEN 1 ELSE 0 END),
+                   SUM(CASE WHEN ok_runs = 0 THEN 1 ELSE 0 END)
+            FROM per_variant WHERE runs_seen = ?
+            """,
+            (*window, len(window)),
+        ).fetchone()
+    tracked = int(row[0] or 0)
+    always_ok = int(row[1] or 0)
+    persistent_dead = int(row[2] or 0)
+    flapping = tracked - always_ok - persistent_dead
+    return {
+        "runs": len(window),
+        "tracked": tracked,
+        "always_ok": always_ok,
+        "persistent_dead": persistent_dead,
+        "flapping": flapping,
+        "flip_rate_pct": round(flapping * 100.0 / tracked, 2) if tracked else 0.0,
+    }
+
+
 def catalog_verify() -> dict[str, object]:
     """Verifica integridade SQLite e o ponteiro do snapshot atual."""
     path = DATA_DIR / "catalog.db"
@@ -6356,6 +6706,18 @@ def build_parser() -> argparse.ArgumentParser:
         "catalog-rollback", help="restaura atomicamente o ponteiro active anterior"
     )
     p.set_defaults(func=lambda args: catalog_rollback())
+
+    p = sub.add_parser(
+        "catalog-advance",
+        help="avança o ponteiro active para um run publicado (export+compare+promote+activate)",
+    )
+    p.add_argument("--run-id", required=True)
+    p.add_argument("--required-runs", type=int, default=7)
+    p.set_defaults(
+        func=lambda args: catalog_cutover_advance(
+            args.run_id, required_runs=args.required_runs
+        )
+    )
 
     p = sub.add_parser("logos", help="escaneia logos declaradas e gera relatório")
     p.add_argument("--input", default="")

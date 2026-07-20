@@ -289,6 +289,7 @@ def build_stats_snapshot(root: Path) -> dict[str, object] | None:
             "today": data.get("today"),
             "metrics": data.get("metrics") or {},
             "history": list(data.get("history") or [])[-60:],
+            "stability": data.get("stability") or {},
         },
         "latest_validation": latest_validation,
     }

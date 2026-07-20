@@ -114,6 +114,9 @@ from iptv_pipeline import (  # noqa: E402
     apply_quarantine,
     suggest_revival,
     apply_revival,
+    suggest_blocked_hosts,
+    apply_blocked_hosts,
+    host_concentration_alerts,
     today_str,
     validate_playlist,
 )
@@ -1332,6 +1335,14 @@ def _cmd_quarantine_check(args: argparse.Namespace) -> dict[str, Any]:
     return {"mode": "apply", "applied": applied, "sources": suggestions}
 
 
+def _cmd_hosts_block(args: argparse.Namespace) -> dict[str, Any]:
+    suggestions = suggest_blocked_hosts(runs=args.runs, min_streams=args.min_streams)
+    if not args.apply:
+        return {"mode": "dry-run", "suggested": len(suggestions), "hosts": suggestions}
+    applied = apply_blocked_hosts(suggestions)
+    return {"mode": "apply", "applied": applied, "hosts": suggestions}
+
+
 def _cmd_dashboard_compare(args: argparse.Namespace) -> dict[str, Any]:
     result = compare_dashboard_snapshots(args.left or None, args.right or None)
     if getattr(args, "open", False):
@@ -1942,6 +1953,40 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.set_defaults(
         func=lambda args: prune_snapshots(keep=args.keep, apply=args.apply)
+    )
+
+    p = sub.add_parser(
+        "hosts-block",
+        help="sugere/aplica hosts 100%% mortos para config/blocked_hosts.txt",
+    )
+    p.add_argument(
+        "--runs", type=int, default=3, help="janela de runs do catálogo (padrão: 3)"
+    )
+    p.add_argument(
+        "--min-streams",
+        type=int,
+        default=100,
+        help="mínimo de streams do host na janela (padrão: 100)",
+    )
+    p.add_argument(
+        "--apply",
+        action="store_true",
+        help="anexa ao blocked_hosts.txt; sem esta flag é dry-run",
+    )
+    p.set_defaults(func=_cmd_hosts_block)
+
+    p = sub.add_parser(
+        "hosts-concentration",
+        help="alerta quedas de streams funcionais por host grande",
+    )
+    p.add_argument("--min-streams", type=int, default=500)
+    p.add_argument("--drop-pct", type=float, default=30.0)
+    p.set_defaults(
+        func=lambda args: {
+            "alerts": host_concentration_alerts(
+                min_streams=args.min_streams, drop_pct=args.drop_pct
+            )
+        }
     )
 
     p = sub.add_parser(

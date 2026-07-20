@@ -130,6 +130,16 @@ streamworks catalog-activate --run-id RUN_ID --required-runs 7
 streamworks catalog-active-status
 ```
 
+Depois de ativado, o modo passa a ser herdado do próprio ponteiro: sem
+`IPTV_CATALOG_MODE` no ambiente, `catalog-active.json` com `mode: active`
+faz o `daily` operar em active e, ao publicar um novo snapshot, avançar o
+ponteiro automaticamente (`catalog-advance`: export direto, comparação,
+promoção e ativação para o novo `run_id`). Uma recusa em qualquer gate
+mantém o ponteiro anterior, degrada a coleta para shadow com aviso e nunca
+desfaz a publicação legada; o watchdog alerta quando a evidência do modo
+active está inválida. `IPTV_CATALOG_MODE` explícito continua vencendo para
+rollback (`off`/`shadow`).
+
 O ponteiro active guarda o anterior, portanto o rollback é atômico e não
 apaga candidato, catálogo, snapshot ou saída legada:
 

@@ -1,0 +1,200 @@
+"""Backoff de mortos crônicos, blocklist de hosts, quarentena por volume,
+concentração por host, modo herdado do ponteiro e estabilidade do catálogo."""
+
+from __future__ import annotations
+
+import csv
+import json
+import sqlite3
+import time
+from types import SimpleNamespace
+
+import iptv_pipeline
+from iptv_catalog import CacheTtlPolicy, CatalogStore, PipelineRun
+
+POLICY = CacheTtlPolicy(
+    valid_http=1000,
+    valid_hls=1000,
+    valid_tokenized=1000,
+    invalid_transient=10,
+    invalid_definitive=50,
+)
+
+
+def _cache_row(path, url_fragment):
+    with sqlite3.connect(path) as conn:
+        return conn.execute(
+            "SELECT ok, fail_count, expires_at - checked_at FROM stream_cache "
+            "WHERE url LIKE ?",
+            (f"%{url_fragment}%",),
+        ).fetchone()
+
+
+def test_cache_backoff_escalates_definitive_failures(tmp_path):
+    cache = iptv_pipeline.ValidationCache(path=tmp_path / "cache.db", policy=POLICY)
+    url = "https://dead.example/stream.ts"
+
+    expected = [50, 150, 350, 700, 700]  # fatores 1, 3, 7, 14 com teto
+    for attempt, ttl in enumerate(expected, 1):
+        cache.set_many([(url, False, "http 404", None)])
+        ok, fails, delta = _cache_row(tmp_path / "cache.db", "dead.example")
+        assert (ok, fails) == (0, attempt)
+        assert round(delta) == ttl
+
+    # Falha transitória preserva o contador sem escalonar o TTL definitivo.
+    cache.set_many([(url, False, "timeout", None)])
+    ok, fails, delta = _cache_row(tmp_path / "cache.db", "dead.example")
+    assert (ok, fails) == (0, 5)
+    assert round(delta) == 10
+
+    # Sucesso zera o contador.
+    cache.set_many([(url, True, "ok", 42.0)])
+    ok, fails, _delta = _cache_row(tmp_path / "cache.db", "dead.example")
+    assert (ok, fails) == (1, 0)
+
+
+def test_purge_expired_retains_invalid_rows_for_backoff(tmp_path):
+    cache = iptv_pipeline.ValidationCache(path=tmp_path / "cache.db", policy=POLICY)
+    cache.set_many(
+        [
+            ("https://dead.example/a.ts", False, "http 404", None),
+            ("https://alive.example/b.ts", True, "ok", 5.0),
+        ]
+    )
+    now = time.time()
+    with sqlite3.connect(tmp_path / "cache.db") as conn:
+        # Expira tudo: o inválido recente fica retido; o válido expirado cai.
+        conn.execute("UPDATE stream_cache SET expires_at = ?", (now - 60,))
+    assert cache.purge_expired() == 1
+    assert _cache_row(tmp_path / "cache.db", "dead.example") is not None
+
+    with sqlite3.connect(tmp_path / "cache.db") as conn:
+        conn.execute(
+            "UPDATE stream_cache SET expires_at = ?",
+            (now - iptv_pipeline._CACHE_INVALID_RETENTION - 60,),
+        )
+    assert cache.purge_expired() == 1
+    assert _cache_row(tmp_path / "cache.db", "dead.example") is None
+
+
+def test_suggest_quarantine_flags_high_volume_sources(project_env):
+    reports = project_env["data"] / "reports" / iptv_pipeline.today_str()
+    reports.mkdir(parents=True, exist_ok=True)
+    with (reports / "ranking.csv").open("w", encoding="utf-8", newline="") as fh:
+        writer = csv.DictWriter(
+            fh, fieldnames=["source", "total", "valid", "success_rate"]
+        )
+        writer.writeheader()
+        writer.writerow(
+            {"source": "fonte-rate", "total": 100, "valid": 2, "success_rate": 2.0}
+        )
+        writer.writerow(
+            {
+                "source": "fonte-volume",
+                "total": 3000,
+                "valid": 300,
+                "success_rate": 10.0,
+            }
+        )
+        writer.writerow(
+            {"source": "fonte-boa", "total": 3000, "valid": 2500, "success_rate": 83.3}
+        )
+    (project_env["config"] / "sources.txt").write_text(
+        "fonte-rate|http://a.example/x.m3u|g\n"
+        "fonte-volume|http://b.example/x.m3u|g\n"
+        "fonte-boa|http://c.example/x.m3u|g\n",
+        encoding="utf-8",
+    )
+
+    by_source = {
+        str(s["source"]): str(s["reason"])
+        for s in iptv_pipeline.suggest_quarantine()
+    }
+    assert by_source == {"fonte-rate": "low_rate", "fonte-volume": "high_volume"}
+
+
+def _seed_catalog(data_dir, results):
+    """results: lista de (run_offset, url, ok)."""
+    with CatalogStore(data_dir / "catalog.db") as catalog:
+        runs: dict[int, PipelineRun] = {}
+        with catalog.transaction():
+            for offset, url, ok in results:
+                run = runs.setdefault(
+                    offset,
+                    PipelineRun(
+                        f"run-{offset}", f"2026-07-{10 + offset:02d}T00:00:00", "cfg"
+                    ),
+                )
+                catalog.upsert_run(run, status="completed", finished_at=run.started_at)
+                catalog.record_validation(
+                    run, SimpleNamespace(url=url), ok, "detail", None, False
+                )
+
+
+def test_suggest_and_apply_blocked_hosts(project_env):
+    urls_dead = [f"https://dead.example/{i}.ts" for i in range(3)]
+    urls_alive = [f"https://alive.example/{i}.ts" for i in range(3)]
+    results = []
+    for offset in (1, 2):
+        results += [(offset, url, False) for url in urls_dead]
+        results += [(offset, url, True) for url in urls_alive]
+    _seed_catalog(project_env["data"], results)
+
+    suggestions = iptv_pipeline.suggest_blocked_hosts(runs=2, min_streams=3)
+    assert [s["host"] for s in suggestions] == ["dead.example"]
+    assert suggestions[0]["streams"] == 3
+
+    assert iptv_pipeline.apply_blocked_hosts(suggestions) == 1
+    assert "dead.example" in iptv_pipeline.load_blocked_hosts()
+    # Já bloqueado: não sugere de novo.
+    assert iptv_pipeline.suggest_blocked_hosts(runs=2, min_streams=3) == []
+
+
+def test_host_concentration_alerts_on_big_host_drop(project_env):
+    current = project_env["current"]
+
+    def write_functional(count):
+        lines = ["#EXTM3U"]
+        for i in range(count):
+            lines.append(f"#EXTINF:-1,Canal {i}")
+            lines.append(f"https://big.example/{i}.ts")
+        (current / "functional.m3u").write_text("\n".join(lines), encoding="utf-8")
+
+    write_functional(600)
+    assert iptv_pipeline.host_concentration_alerts(min_streams=500) == []
+
+    write_functional(100)
+    alerts = iptv_pipeline.host_concentration_alerts(min_streams=500)
+    assert len(alerts) == 1
+    assert "big.example" in alerts[0] and "600" in alerts[0]
+
+
+def test_catalog_mode_inherits_active_pointer(project_env, monkeypatch):
+    monkeypatch.delenv("IPTV_CATALOG_MODE", raising=False)
+    pointer = project_env["tmp"] / "catalog-active.json"
+    monkeypatch.setattr(iptv_pipeline, "CATALOG_ACTIVE_POINTER", pointer)
+
+    assert iptv_pipeline.catalog_mode() == "shadow"
+    pointer.write_text(json.dumps({"mode": "active"}), encoding="utf-8")
+    assert iptv_pipeline.catalog_mode() == "active"
+    # Env explícito continua vencendo (rollback).
+    monkeypatch.setenv("IPTV_CATALOG_MODE", "off")
+    assert iptv_pipeline.catalog_mode() == "off"
+
+
+def test_catalog_stability_stats_counts_states(project_env):
+    results = []
+    for offset in (1, 2):
+        results.append((offset, "https://always.example/ok.ts", True))
+        results.append((offset, "https://never.example/dead.ts", False))
+        results.append((offset, "https://flap.example/x.ts", offset == 1))
+    # Fora da janela de presença completa: só aparece em um run.
+    results.append((2, "https://partial.example/y.ts", True))
+    _seed_catalog(project_env["data"], results)
+
+    stats = iptv_pipeline.catalog_stability_stats(runs=2)
+    assert stats["tracked"] == 3
+    assert stats["always_ok"] == 1
+    assert stats["persistent_dead"] == 1
+    assert stats["flapping"] == 1
+    assert stats["flip_rate_pct"] == round(100 / 3, 2)

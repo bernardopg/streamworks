@@ -32,6 +32,7 @@ SUMMARY="$(PYTHONPATH="${ROOT}/src" "$PYTHON" - <<'PY'
 from iptv_pipeline import (
     apply_quarantine,
     apply_revival,
+    suggest_blocked_hosts,
     suggest_quarantine,
     suggest_revival,
 )
@@ -39,9 +40,19 @@ from iptv_pipeline import (
 lines = []
 try:
     suggestions = suggest_quarantine()
-    applied = apply_quarantine(suggestions) if suggestions else 0
-    names = ", ".join(str(s.get("source", "?")) for s in suggestions[:5])
+    # Só o limiar duro (low_rate) é aplicado sem humano; fontes grandes com
+    # volume alto de inválidas (high_volume) ficam como sugestão.
+    to_apply = [s for s in suggestions if s.get("reason") != "high_volume"]
+    review = [s for s in suggestions if s.get("reason") == "high_volume"]
+    applied = apply_quarantine(to_apply) if to_apply else 0
+    names = ", ".join(str(s.get("source", "?")) for s in to_apply[:5])
     lines.append(f"🚧 Quarentena: {applied} fontes" + (f" ({names})" if names else ""))
+    if review:
+        names = ", ".join(
+            f"{s.get('source', '?')} ({s.get('success_rate', 0):.0f}%)"
+            for s in review[:5]
+        )
+        lines.append(f"⚠️ Volume alto de inválidas (revisar): {names}")
 except Exception as exc:  # noqa: BLE001 — resumo não pode abortar o cron
     lines.append(f"🚧 Quarentena falhou: {type(exc).__name__}: {exc}")
 
@@ -52,6 +63,16 @@ try:
     lines.append(f"♻️ Revive: {revived} fontes" + (f" ({names})" if names else ""))
 except Exception as exc:  # noqa: BLE001
     lines.append(f"♻️ Revive falhou: {type(exc).__name__}: {exc}")
+
+try:
+    hosts = suggest_blocked_hosts()
+    if hosts:
+        names = ", ".join(
+            f"{h.get('host', '?')} ({h.get('streams', 0)})" for h in hosts[:5]
+        )
+        lines.append(f"🚫 Hosts 100% mortos ({len(hosts)}): {names} — /blockhosts aplica")
+except Exception as exc:  # noqa: BLE001
+    lines.append(f"🚫 Análise de hosts falhou: {type(exc).__name__}: {exc}")
 
 print("\n".join(lines))
 PY
