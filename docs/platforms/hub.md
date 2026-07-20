@@ -43,3 +43,23 @@ npm run package:linux
 O AppImage inclui o backend Python, configuração inicial, renderer e assets.
 O mesmo projeto pode gerar targets Windows/macOS quando executado nos ambientes
 de build correspondentes.
+
+## Segurança e testes de boot
+
+O renderer Electron usa `contextIsolation`, sandbox e `webSecurity`, sem
+`nodeIntegration`. O preload expõe somente a bridge documentada; IPCs rejeitam
+origens fora do renderer empacotado, da PWA local e do servidor de
+desenvolvimento explicitamente configurado. Navegações inesperadas e permissões
+do Chromium são bloqueadas por padrão, e a CSP de produção não contém
+`unsafe-eval` nem scripts inline.
+
+Depois de compilar, valide Web e Electron em Linux headless com:
+
+```bash
+cd apps/hub
+npm run build
+npm run test:e2e
+```
+
+O smoke Electron reutiliza um perfil temporário entre dois starts e verifica a
+URL final, sandbox, preload, token de controle, IPCs e bloqueio de navegação.

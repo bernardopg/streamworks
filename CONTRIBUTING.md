@@ -53,6 +53,7 @@ npm run lint
 npm run typecheck
 npm run test:coverage
 npm run build
+npm run test:e2e
 
 cd ../android
 ./gradlew testDebugUnitTest lintDebug assembleDebug --no-daemon

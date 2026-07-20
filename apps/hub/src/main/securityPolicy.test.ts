@@ -1,0 +1,52 @@
+import { describe, expect, it } from 'vitest'
+import {
+  contentSecurityPolicy,
+  IPC_UNTRUSTED_ORIGIN,
+  isTrustedRendererUrl,
+  secureWebPreferences,
+  TRUSTED_IPC_CHANNELS,
+} from './securityPolicy'
+
+const trusted = {
+  backendUrl: 'http://127.0.0.1:8472',
+  rendererFileUrl: 'file:///opt/streamworks/out/renderer/index.html',
+  devUrl: 'http://localhost:5173',
+}
+
+describe('securityPolicy', () => {
+  it('mantém sandbox, isolamento e Node desabilitado', () => {
+    expect(secureWebPreferences('/tmp/preload.cjs')).toEqual({
+      preload: '/tmp/preload.cjs',
+      contextIsolation: true,
+      nodeIntegration: false,
+      webSecurity: true,
+      sandbox: true,
+    })
+  })
+
+  it('aceita somente renderer local, PWA local e origem exata de desenvolvimento', () => {
+    expect(isTrustedRendererUrl('http://127.0.0.1:8472/app/', trusted)).toBe(true)
+    expect(isTrustedRendererUrl('file:///opt/streamworks/out/renderer/index.html', trusted)).toBe(true)
+    expect(isTrustedRendererUrl('http://localhost:5173/library', trusted)).toBe(true)
+    expect(isTrustedRendererUrl('https://example.com/app/', trusted)).toBe(false)
+    expect(isTrustedRendererUrl('file:///etc/passwd', trusted)).toBe(false)
+    expect(isTrustedRendererUrl('http://127.0.0.1:8472/api/state', trusted)).toBe(false)
+  })
+
+  it('mantém CSP de produção sem execução insegura e IPC sem wildcard', () => {
+    const production = contentSecurityPolicy(false)
+    expect(production).not.toContain("'unsafe-eval'")
+    expect(production).not.toContain("script-src 'self' 'unsafe-inline'")
+    expect(production).toContain("frame-ancestors 'none'")
+    expect(contentSecurityPolicy(true)).toContain("script-src 'self' 'unsafe-inline'")
+    expect(TRUSTED_IPC_CHANNELS).toEqual([
+      'logs:clear',
+      'logs:get',
+      'mpv:check',
+      'mpv:play',
+      'shell:open',
+      'stream:probe',
+    ])
+    expect(IPC_UNTRUSTED_ORIGIN).toBe('ERR_IPC_UNTRUSTED_ORIGIN')
+  })
+})

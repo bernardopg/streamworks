@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { AppContext } from '@/context/AppContext'
 import { fetchChannels } from '@/api/client'
@@ -49,7 +49,9 @@ function makeEmitter() {
       handlers.set(ev, list)
     },
     emit(ev: string, ...args: unknown[]) {
-      for (const cb of handlers.get(ev) ?? []) cb(...args)
+      act(() => {
+        for (const cb of handlers.get(ev) ?? []) cb(...args)
+      })
     },
   }
 }
@@ -461,9 +463,17 @@ describe('VideoPlayer - probe e estados de erro', () => {
     // Modo web (Safari/iPad): HLS nativo é instável; o player vai direto ao
     // transcode-HLS do backend. O probe HTTP substitui o IPC do Electron.
     removeElectron()
-    renderPlayer()
     const { apiProbe } = await import('@/api/client')
+    let resolveProbe!: (result: StreamProbeResult) => void
+    vi.mocked(apiProbe).mockImplementationOnce(() => new Promise(resolve => {
+      resolveProbe = resolve
+    }))
+    renderPlayer()
     await waitFor(() => expect(vi.mocked(apiProbe)).toHaveBeenCalledWith('http://example.test/globo.m3u8'))
+    await act(async () => {
+      resolveProbe({ ok: true, status: 200 })
+    })
+    await waitFor(() => expect(getVideo().getAttribute('src')).toContain('/stream-transcode'))
     // hls.js NÃO é usado no modo Safari (transcode é HLS nativo via video.src)
     expect(h.hlsInstances.length).toBe(0)
   })
@@ -665,10 +675,17 @@ describe('VideoPlayer - modo mpv', () => {
 
   it('sem API Electron o modo mpv vira controle remoto via backend', async () => {
     removeElectron()
-    renderPlayer({ mode: 'mpv' })
     const { apiPlay } = await import('@/api/client')
+    let resolvePlay!: () => void
+    vi.mocked(apiPlay).mockImplementationOnce(() => new Promise(resolve => {
+      resolvePlay = resolve
+    }))
+    renderPlayer({ mode: 'mpv' })
     await waitFor(() => expect(vi.mocked(apiPlay)).toHaveBeenCalledWith('http://example.test/globo.m3u8', 'Globo HD'))
-    expect(screen.getAllByText(/mpv abriu no desktop/).length).toBeGreaterThan(0)
+    await act(async () => {
+      resolvePlay()
+    })
+    expect((await screen.findAllByText(/mpv abriu no desktop/)).length).toBeGreaterThan(0)
   })
 })
 
@@ -725,8 +742,10 @@ describe('VideoPlayer - controles, atalhos e drawer', () => {
   it('slider de volume dispara handleVolume e desmuta quando volume > 0', async () => {
     await renderPlaying()
     const video = getVideo()
-    video.muted = true
-    fireEvent.change(screen.getByLabelText('Volume'), { target: { value: '0.8' } })
+    act(() => { video.muted = true })
+    act(() => {
+      fireEvent.change(screen.getByLabelText('Volume'), { target: { value: '0.8' } })
+    })
     expect(video.volume).toBeCloseTo(0.8)
     expect(video.muted).toBe(false)
   })

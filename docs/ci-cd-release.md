@@ -35,6 +35,12 @@ versionados; expiram conforme a finalidade do job. Segredos só podem existir
 como variáveis GitLab mascaradas, protegidas e, quando possível, do tipo
 arquivo.
 
+O job `hub-e2e` compila o renderer e executa Chromium e Electron com Playwright
+em Linux headless. O smoke Web cobre recuperação de backend em inicialização; o
+smoke Electron reutiliza o mesmo perfil em dois starts e verifica a bridge,
+token de controle, IPCs e URL final. Trace, screenshot e logs sanitizados são
+retidos somente quando o teste falha.
+
 ## Catálogo local e cutover
 
 `data/catalog.db`, cache de validação, snapshots, playlists e relatórios de

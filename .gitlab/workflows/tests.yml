@@ -32,6 +32,29 @@ vitest:
         path: apps/hub/coverage/cobertura-coverage.xml
     expire_in: 1 week
 
+hub-e2e:
+  stage: test
+  extends: .node-base
+  needs: []
+  variables:
+    ELECTRON_SKIP_BINARY_DOWNLOAD: "0"
+  before_script:
+    - apt-get update -qq
+    - apt-get install -y -qq --no-install-recommends xvfb
+    - cd apps/hub
+    - npm ci --prefer-offline --no-audit
+    - npx playwright install --with-deps chromium
+  script:
+    - npm run build
+    - xvfb-run --auto-servernum npm run test:e2e
+  artifacts:
+    when: on_failure
+    paths:
+      - apps/hub/test-results/
+    reports:
+      junit: apps/hub/test-results/junit.xml
+    expire_in: 1 week
+
 android-debug:
   stage: test
   extends: .android-base

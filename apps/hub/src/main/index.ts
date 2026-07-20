@@ -12,9 +12,9 @@ import {
   Tray,
   Notification,
 } from "electron";
-import type { Event, NativeImage } from "electron";
+import type { Event, IpcMainInvokeEvent, NativeImage } from "electron";
 import { join, dirname } from "path";
-import { fileURLToPath } from "url";
+import { fileURLToPath, pathToFileURL } from "url";
 import { spawn, execFile, ChildProcess } from "child_process";
 import { cpSync, existsSync, mkdirSync } from "fs";
 import { randomBytes } from "crypto";
@@ -22,6 +22,13 @@ import {
   isCompatibleBackendState,
   terminateChildProcess,
 } from "./backendLifecycle";
+import {
+  contentSecurityPolicy,
+  IPC_UNTRUSTED_ORIGIN,
+  isTrustedRendererUrl,
+  secureWebPreferences,
+  TRUSTED_IPC_CHANNELS,
+} from "./securityPolicy";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -154,6 +161,19 @@ function safePlaybackUrl(raw: string): string | null {
   }
 }
 
+function safeLogUrl(raw: string): string {
+  try {
+    const parsed = new URL(raw);
+    parsed.username = "";
+    parsed.password = "";
+    parsed.search = "";
+    parsed.hash = "";
+    return parsed.toString();
+  } catch {
+    return "[URL inválida]";
+  }
+}
+
 function openExternalSafe(raw: string): Promise<void> {
   const url = safeHttpUrl(raw);
   if (!url) return Promise.reject(new Error("URL externa bloqueada"));
@@ -161,9 +181,38 @@ function openExternalSafe(raw: string): Promise<void> {
 }
 
 function getPreloadPath(): string {
-  const mjsPreload = join(__dirname, "..", "preload", "index.mjs");
-  if (existsSync(mjsPreload)) return mjsPreload;
+  const cjsPreload = join(__dirname, "..", "preload", "index.cjs");
+  if (existsSync(cjsPreload)) return cjsPreload;
   return join(__dirname, "..", "preload", "index.js");
+}
+
+function trustedRendererOptions() {
+  return {
+    backendUrl: BACKEND_URL,
+    rendererFileUrl: pathToFileURL(
+      join(__dirname, "..", "renderer", "index.html"),
+    ).toString(),
+    ...(process.env.ELECTRON_RENDERER_URL
+      ? { devUrl: process.env.ELECTRON_RENDERER_URL }
+      : {}),
+  };
+}
+
+function isTrustedRenderer(rawUrl: string): boolean {
+  return isTrustedRendererUrl(rawUrl, trustedRendererOptions());
+}
+
+function handleTrustedIpc(
+  channel: (typeof TRUSTED_IPC_CHANNELS)[number],
+  listener: (event: IpcMainInvokeEvent, ...args: any[]) => unknown,
+): void {
+  ipcMain.handle(channel, (event, ...args) => {
+    const senderUrl = event.senderFrame?.url ?? event.sender.getURL();
+    if (!isTrustedRenderer(senderUrl)) {
+      throw new Error(`${IPC_UNTRUSTED_ORIGIN}: ${channel}`);
+    }
+    return listener(event, ...args);
+  });
 }
 
 let mainWindow: BrowserWindow | null = null;
@@ -1188,17 +1237,7 @@ function createWindow(): void {
       symbolColor: "#7C3AED",
       height: 40,
     },
-    webPreferences: {
-      preload: getPreloadPath(),
-      contextIsolation: true,
-      nodeIntegration: false,
-      webSecurity: true,
-      // Preload é ESM (.mjs); preloads sandboxed precisam ser CommonJS.
-      // Sem isto o preload falha ao carregar → window.electron fica undefined
-      // (causa do "sem probe nativo" e da perda do controlToken).
-      // contextIsolation segue ativo: o main world não recebe Node cru.
-      sandbox: false,
-    },
+    webPreferences: secureWebPreferences(getPreloadPath()),
     show: false,
     icon: WINDOW_ICON_PATH,
   });
@@ -1244,6 +1283,11 @@ function createWindow(): void {
       console.warn("[main] blocked external URL:", err.message);
     });
     return { action: "deny" };
+  });
+  mainWindow.webContents.on("will-navigate", (event, url) => {
+    if (isTrustedRenderer(url)) return;
+    event.preventDefault();
+    pushLog("main", `navegação bloqueada: ${safeLogUrl(url)}`, "warn");
   });
 
   const minimizableWindow = mainWindow as BrowserWindow & {
@@ -1326,27 +1370,17 @@ if (!hasSingleInstanceLock) {
       // O React Refresh do Vite usa um pequeno bootstrap inline. Liberamos
       // inline somente quando o Electron carrega a URL efêmera do dev server;
       // builds empacotados continuam com script-src estrito.
-      const scriptPolicy = process.env.ELECTRON_RENDERER_URL
-        ? "script-src 'self' 'unsafe-inline'"
-        : "script-src 'self'";
       callback({
         responseHeaders: {
           ...details.responseHeaders,
-          "Content-Security-Policy": [
-            [
-              "default-src 'self'",
-              scriptPolicy,
-              "style-src 'self' 'unsafe-inline'",
-              "img-src 'self' http://127.0.0.1:8472 http://localhost:* https: data: blob:",
-              "media-src 'self' iptv: http: https: blob: data:",
-              "connect-src 'self' http://127.0.0.1:8472 http://localhost:* ws://localhost:* ws://127.0.0.1:* iptv: http: https: blob: data:",
-              "worker-src 'self' blob:",
-              "object-src 'none'",
-              "base-uri 'self'",
-            ].join("; "),
-          ],
+          "Content-Security-Policy": [contentSecurityPolicy(Boolean(process.env.ELECTRON_RENDERER_URL))],
         },
       });
+    });
+
+    session.defaultSession.setPermissionCheckHandler(() => false);
+    session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => {
+      callback(false);
     });
 
     setupTray();
@@ -1381,7 +1415,7 @@ app.on("before-quit", (event) => {
 
 // ── IPC handlers ───────────────────────────────────────────────────────────
 
-ipcMain.handle("mpv:play", async (_event, url: string, title: string) => {
+handleTrustedIpc("mpv:play", async (_event, url: string, title: string) => {
   const playbackUrl = safePlaybackUrl(url);
   if (!playbackUrl) {
     return { ok: false, error: "protocolo de playback bloqueado" };
@@ -1410,13 +1444,13 @@ ipcMain.handle("mpv:play", async (_event, url: string, title: string) => {
   }
 });
 
-ipcMain.handle("mpv:check", async () => ({
+handleTrustedIpc("mpv:check", async () => ({
   available: Boolean(await findMpvPath()),
 }));
 
-ipcMain.handle("stream:probe", async (_event, url: string) => probeStream(url));
+handleTrustedIpc("stream:probe", async (_event, url: string) => probeStream(url));
 
-ipcMain.handle("shell:open", async (_event, url: string) => {
+handleTrustedIpc("shell:open", async (_event, url: string) => {
   try {
     await openExternalSafe(url);
     return { ok: true };
@@ -1427,8 +1461,8 @@ ipcMain.handle("shell:open", async (_event, url: string) => {
 });
 
 // Snapshot do ring buffer — usado pelo painel Debug ao montar (antes do stream live).
-ipcMain.handle("logs:get", async () => logRing.slice());
-ipcMain.handle("logs:clear", async () => {
+handleTrustedIpc("logs:get", async () => logRing.slice());
+handleTrustedIpc("logs:clear", async () => {
   logRing.length = 0;
   return { ok: true };
 });

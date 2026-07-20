@@ -7,6 +7,38 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [1.1.7] - 2026-07-20
+
+### Adicionado
+
+- Smokes Playwright para Web e Electron, incluindo recuperação durante boot,
+  dois starts no mesmo perfil, bridge, token, IPC e bloqueio de navegação.
+- Gate `hub-e2e` no GitLab CI com trace, screenshot e logs sanitizados somente
+  em falha.
+- Testes automatizados da política de segurança do Electron e do lifecycle do
+  backend filho.
+
+### Alterado
+
+- `/api/state` agora serve apenas estado materializado, usa ETag/304 e suporta
+  rajadas concorrentes com orçamento reproduzível de latência e memória.
+- Boot Web compartilha a requisição em voo, cancela no unmount e usa polling
+  sem sobreposição com backoff durante indisponibilidade.
+- Preload Electron passou a CommonJS sandboxed; IPCs aceitam somente renderer
+  local confiável, permissões são negadas por padrão e a CSP de produção não
+  permite execução insegura.
+- Dependências de desenvolvimento foram atualizadas para versões sem avisos do
+  `npm audit`; scripts de instalação necessários estão aprovados por versão.
+
+### Corrigido
+
+- Service workers `file://` legados não quebram mais reaberturas do Electron.
+- Readiness e shutdown do backend têm timeout, espera por SIGTERM e escalada
+  controlada para SIGKILL, sem processo Python órfão.
+- Testes do `VideoPlayer` não emitem mais warnings React `act(...)`, e o player
+  não atualiza estado durante unmount.
+- Inferência MyPy do fallback de `/api/stats` foi saneada sem alterar o contrato.
+
 ## [1.1.6] - 2026-07-20
 
 ### Adicionado
@@ -138,7 +170,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Primeira release pública do StreamWorks Hub, pipeline Python e aplicativo
   Android/Android TV.
 
-[Não lançado]: https://gitlab.com/bernardopg/streamworks/-/compare/v1.1.6...main
+[Não lançado]: https://gitlab.com/bernardopg/streamworks/-/compare/v1.1.7...main
+[1.1.7]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.1.7
 [1.1.6]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.1.6
 [1.1.5]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.1.5
 [1.1.4]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.1.4

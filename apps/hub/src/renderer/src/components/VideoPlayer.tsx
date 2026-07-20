@@ -208,7 +208,7 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
     return () => { if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current) }
   }, [keepControls, revealControls, channel.id])
 
-  const destroyPlayers = useCallback(() => {
+  const destroyPlayers = useCallback((resetState = true) => {
     if (hlsRef.current) { hlsRef.current.destroy(); hlsRef.current = null }
     if (mpegtsRef.current) { mpegtsRef.current.destroy(); mpegtsRef.current = null }
     if (dashRef.current) { dashRef.current.destroy(); dashRef.current = null }
@@ -218,9 +218,11 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
       video.removeAttribute('src')
       video.load()
     }
-    setHlsLevels([])
-    setHlsCurrentLevel(-1)
-    setCurrentBitrate(0)
+    if (resetState) {
+      setHlsLevels([])
+      setHlsCurrentLevel(-1)
+      setCurrentBitrate(0)
+    }
   }, [])
 
   const loadInline = useCallback(async () => {
@@ -575,7 +577,7 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
     }
     return () => {
       loadSeqRef.current += 1
-      destroyPlayers()
+      destroyPlayers(false)
     }
   }, [mode, channel.id, loadInline, openMpv, destroyPlayers])
 
@@ -592,11 +594,13 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
 
   useEffect(() => {
     if (status !== 'error') { setAltSources([]); return }
+    let cancelled = false
     fetchChannels({ q: channel.title, limit: 10 }).then(res => {
-      if (res.ok) {
+      if (!cancelled && res.ok) {
         setAltSources(res.channels.filter(c => c.id !== channel.id && c.title.toLowerCase() === channel.title.toLowerCase()).slice(0, 4))
       }
     }).catch(() => {})
+    return () => { cancelled = true }
   }, [status, channel.title, channel.id])
 
   const handleVolume = useCallback((v: number) => {

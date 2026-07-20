@@ -1,6 +1,8 @@
 {
   "include": [
     "electron.vite.config.*",
+    "playwright.config.ts",
+    "e2e/**/*",
     "src/main/**/*",
     "src/preload/**/*"
   ],

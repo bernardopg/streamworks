@@ -5,7 +5,7 @@ ficam separados por responsabilidade:
 
 - `base.yml`: templates, caches e regras comuns;
 - `quality.yml`: metadados, lint e typecheck;
-- `tests.yml`: Python, Electron e Android;
+- `tests.yml`: Python, unitários do Hub, smokes Web/Electron e Android;
 - `security.yml`: auditoria de dependências, Trivy, SAST e segredos;
 - `dependencies.yml`: atualização semanal pelo Renovate;
 - `build.yml`: build e matriz de pacotes;

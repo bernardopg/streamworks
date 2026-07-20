@@ -14,6 +14,8 @@ import json
 ROOT = Path(__file__).resolve().parents[1]
 APP_TSX = ROOT / "apps" / "hub" / "src" / "renderer" / "src" / "App.tsx"
 MAIN_TS = ROOT / "apps" / "hub" / "src" / "main" / "index.ts"
+SECURITY_POLICY_TS = ROOT / "apps" / "hub" / "src" / "main" / "securityPolicy.ts"
+ELECTRON_VITE_CONFIG = ROOT / "apps" / "hub" / "electron.vite.config.ts"
 STATUS_OVERVIEW_TSX = (
     ROOT
     / "apps"
@@ -49,12 +51,14 @@ def test_app_uses_stable_player_mode_switch_callback() -> None:
     assert "onSwitchMode={(mode) => setPlayer" not in source
 
 
-def test_main_preload_path_supports_electron_vite_mjs_output() -> None:
+def test_main_preload_path_supports_sandboxed_commonjs_output() -> None:
     source = MAIN_TS.read_text(encoding="utf-8")
+    vite_config = ELECTRON_VITE_CONFIG.read_text(encoding="utf-8")
 
     assert "getPreloadPath" in source
-    assert "index.mjs" in source
-    assert "preload: getPreloadPath()" in source
+    assert "index.cjs" in source
+    assert 'format: "cjs"' in vite_config
+    assert "secureWebPreferences(getPreloadPath())" in source
 
 
 def test_hls_manifest_rewrite_uses_response_url_after_redirects() -> None:
@@ -71,11 +75,12 @@ def test_hls_manifest_rewrite_uses_response_url_after_redirects() -> None:
 
 def test_main_keeps_electron_security_preferences_enabled() -> None:
     source = MAIN_TS.read_text(encoding="utf-8")
+    policy = SECURITY_POLICY_TS.read_text(encoding="utf-8")
 
     assert "bypassCSP" not in source
-    assert "webSecurity: true" in source
-    assert "nodeIntegration: false" in source
-    assert "contextIsolation: true" in source
+    assert "webSecurity: true" in policy
+    assert "nodeIntegration: false" in policy
+    assert "contextIsolation: true" in policy
 
 
 def test_main_resolves_final_url_for_redirected_hls() -> None:
@@ -92,13 +97,11 @@ def test_main_resolves_final_url_for_redirected_hls() -> None:
     assert "resolveFinalUrl(targetUrl)" in source
 
 
-def test_main_disables_sandbox_for_esm_preload() -> None:
-    """Preload é ESM (.mjs). Preloads sandboxed precisam ser CommonJS — com
-    sandbox ligado o preload falha e window.electron some (causa do
-    'sem probe nativo' e perda do controlToken). contextIsolation segue true."""
-    source = MAIN_TS.read_text(encoding="utf-8")
-    assert "sandbox: false" in source
-    assert "contextIsolation: true" in source  # isolamento permanece
+def test_main_enables_sandbox_with_commonjs_preload() -> None:
+    """O preload CommonJS preserva a bridge com sandbox e isolamento ativos."""
+    policy = SECURITY_POLICY_TS.read_text(encoding="utf-8")
+    assert "sandbox: true" in policy
+    assert "contextIsolation: true" in policy
 
 
 def test_main_bridges_server_logs_to_renderer() -> None:
@@ -108,7 +111,8 @@ def test_main_bridges_server_logs_to_renderer() -> None:
         encoding="utf-8"
     )
     assert 'win.webContents.send("server:log"' in source
-    assert 'ipcMain.handle("logs:get"' in source
+    assert 'handleTrustedIpc("logs:get"' in source
+    assert "isTrustedRenderer(senderUrl)" in source
     assert "onServerLog" in preload
     assert "getServerLogs" in preload
 

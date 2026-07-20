@@ -2938,12 +2938,12 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                 return
 
             if parsed.path == "/api/stats":
-                payload = _remote_stats_payload()
-                if payload is None:
-                    payload = _stats_payload()
-                    payload["latest_validation"] = _latest_validation_report()
-                    payload["source"] = "local"
-                json_response(self, payload)
+                stats_payload = _remote_stats_payload()
+                if stats_payload is None:
+                    stats_payload = _stats_payload()
+                    stats_payload["latest_validation"] = _latest_validation_report()
+                    stats_payload["source"] = "local"
+                json_response(self, stats_payload)
                 return
 
             if parsed.path.startswith("/api/config/"):
