@@ -88,11 +88,13 @@
     - sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0" >/dev/null
   cache:
     # Não cachear transforms/build-cache do Gradle: um archive parcial deixou
-    # entradas ZLIB corrompidas no runner e derrubou android-debug. SDK e
-    # wrapper são seguros e concentram o ganho de tempo sem reutilizar outputs
-    # imutáveis de builds anteriores.
-    key: android-v2-$CI_COMMIT_REF_SLUG
+    # entradas ZLIB corrompidas no runner e derrubou android-debug. SDK,
+    # wrapper e modules-2 (jars imutáveis baixados dos repositórios) são
+    # seguros; a corrupção veio dos outputs mutáveis de transforms, que
+    # continuam fora do cache.
+    key: android-v3-$CI_COMMIT_REF_SLUG
     paths:
       - .android-sdk/
       - .gradle/wrapper/
+      - .gradle/caches/modules-2/
     policy: pull-push

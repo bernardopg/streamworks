@@ -73,6 +73,7 @@ android-debug:
     when: always
     paths:
       - apps/android/app/build/outputs/apk/debug/
+      - apps/android/app/build/reports/lint-results-debug.html
     reports:
       junit: apps/android/app/build/test-results/**/TEST-*.xml
     expire_in: 1 week
