@@ -20,9 +20,8 @@ PROFILE_DIR="$SMOKE_DIR/profile"
 LOG_FILE="$SMOKE_DIR/hub.log"
 STATE_FILE="$SMOKE_DIR/state.json"
 HUB_PID=""
+BACKEND_READY=0
 
-# Invocada indiretamente pelos sinais registrados logo abaixo.
-# shellcheck disable=SC2329
 cleanup() {
   if [ -n "$HUB_PID" ] && kill -0 "$HUB_PID" 2>/dev/null; then
     kill "$HUB_PID" 2>/dev/null || true
@@ -55,14 +54,20 @@ while [ "$attempt" -lt 60 ]; do
     --output "$STATE_FILE" \
     http://127.0.0.1:8472/api/state 2>/dev/null &&
     grep -Eq '"ok"[[:space:]]*:[[:space:]]*true' "$STATE_FILE"; then
-    echo "smoke Linux aprovado: AppImage iniciou o backend portátil"
-    exit 0
+    BACKEND_READY=1
+    break
   fi
 
   attempt=$((attempt + 1))
   sleep 1
 done
 
-echo "timeout aguardando o backend do AppImage" >&2
-cat "$LOG_FILE" >&2
-exit 1
+if [ "$BACKEND_READY" -ne 1 ]; then
+  echo "timeout aguardando o backend do AppImage" >&2
+  cat "$LOG_FILE" >&2
+  exit 1
+fi
+
+echo "smoke Linux aprovado: AppImage iniciou o backend portátil"
+cleanup
+trap - EXIT HUP INT TERM
