@@ -9,8 +9,8 @@ RUNTIME="$CACHE_DIR/python"
 MARKER="$RUNTIME/.streamworks-runtime-sha256"
 URL="https://github.com/astral-sh/python-build-standalone/releases/download/20260623/$ARCHIVE_NAME"
 EXPECTED_SHA256="0604cd029b142dc223e131f17f5941c0c8d2d5074997c8178b515b19eea2a6c2"
-RUNTIME_RECIPE_VERSION=2
-RUNTIME_MARKER="$EXPECTED_SHA256:$RUNTIME_RECIPE_VERSION"
+RUNTIME_REQUIREMENTS="$ROOT/requirements-runtime.txt"
+RUNTIME_RECIPE_VERSION=3
 
 for command_name in sha256sum tar mktemp; do
   command -v "$command_name" >/dev/null 2>&1 || {
@@ -18,6 +18,14 @@ for command_name in sha256sum tar mktemp; do
     exit 1
   }
 done
+
+if [ ! -f "$RUNTIME_REQUIREMENTS" ]; then
+  echo "dependências do runtime não encontradas: $RUNTIME_REQUIREMENTS" >&2
+  exit 1
+fi
+
+REQUIREMENTS_SHA256=$(sha256sum "$RUNTIME_REQUIREMENTS" | awk '{print $1}')
+RUNTIME_MARKER="$EXPECTED_SHA256:$RUNTIME_RECIPE_VERSION:$REQUIREMENTS_SHA256"
 
 mkdir -p "$CACHE_DIR"
 TMP_DIR=$(mktemp -d "$CACHE_DIR/.extract.XXXXXX")
@@ -68,9 +76,18 @@ if [ ! -x "$TMP_DIR/python/bin/python3" ]; then
   exit 1
 fi
 
-# O Hub usa somente a biblioteca padrão em runtime. Removemos SDK, testes,
-# gerenciadores de pacote e ferramentas de desenvolvimento do CPython para não
-# inflar AppImage e pacotes nativos sem benefício funcional.
+# Instala as dependências com o próprio CPython portátil. Isso garante que
+# wheels com extensões nativas (aiohttp, multidict, yarl etc.) sejam compatíveis
+# com a versão e ABI realmente embarcadas, independentemente do Python do host.
+"$TMP_DIR/python/bin/python3" -m ensurepip --upgrade
+PIP_DISABLE_PIP_VERSION_CHECK=1 \
+  "$TMP_DIR/python/bin/python3" -m pip install \
+  --no-cache-dir \
+  --no-compile \
+  --requirement "$RUNTIME_REQUIREMENTS"
+
+# Remove SDK, testes, gerenciadores e ferramentas de desenvolvimento sem apagar
+# as dependências de produção instaladas acima.
 rm -rf \
   "$TMP_DIR/python/include" \
   "$TMP_DIR/python/share" \
@@ -98,10 +115,15 @@ rm -f \
   "$TMP_DIR/python/lib/libtcl"* \
   "$TMP_DIR/python/lib/libtk"* \
   "$TMP_DIR/python/lib/python3.11/lib-dynload/_tkinter"*.so
-if [ -d "$TMP_DIR/python/lib/python3.11/site-packages" ]; then
-  find "$TMP_DIR/python/lib/python3.11/site-packages" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
-fi
+find "$TMP_DIR/python/lib/python3.11/site-packages" -mindepth 1 -maxdepth 1 \
+  \( -name 'pip' -o -name 'pip-*.dist-info' \
+  -o -name 'setuptools' -o -name 'setuptools-*.dist-info' \
+  -o -name 'wheel' -o -name 'wheel-*.dist-info' \) \
+  -exec rm -rf {} +
 find "$TMP_DIR/python/lib/python3.11" -type d -name __pycache__ -prune -exec rm -rf {} +
+
+"$TMP_DIR/python/bin/python3" -c \
+  'import aiohttp, aiosignal, multidict, yarl; print("runtime Python validado: aiohttp", aiohttp.__version__)'
 
 printf '%s\n' "$RUNTIME_MARKER" > "$TMP_DIR/python/.streamworks-runtime-sha256"
 

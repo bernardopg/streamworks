@@ -41,6 +41,11 @@ smoke Electron reutiliza o mesmo perfil em dois starts e verifica a bridge,
 token de controle, IPCs e URL final. Trace, screenshot e logs sanitizados são
 retidos somente quando o teste falha.
 
+O job `portable-python` monta o CPython embarcado com dependências fixas e
+importa o backend completo. Em tags, `package-linux` também inicia o AppImage
+final sob Xvfb e exige uma resposta válida de `/api/state`; a release é
+bloqueada se o runtime publicado não conseguir subir o backend real.
+
 ## Catálogo local e cutover
 
 `data/catalog.db`, cache de validação, snapshots, playlists e relatórios de
@@ -90,9 +95,10 @@ contêm os componentes de runtime necessários à execução. Pacotes AUR não
 contêm binários no repositório: o `PKGBUILD` referencia o AppImage imutável do
 espelho.
 
-Os pacotes Linux incluem um runtime CPython 3.11 verificável e relocável; por
-isso o backend funciona também em hosts sem Python instalado. Python 3.11+
-continua sendo requisito apenas para desenvolvimento e execução pelo checkout.
+Os pacotes Linux incluem um runtime CPython 3.11 verificável e relocável com
+dependências de produção fixadas em `requirements-runtime.txt`; por isso o
+backend funciona também em hosts sem Python instalado. Python 3.11+ continua
+sendo requisito apenas para desenvolvimento e execução pelo checkout.
 
 ## Criar uma release
 

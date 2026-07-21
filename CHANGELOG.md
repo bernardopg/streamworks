@@ -7,6 +7,23 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [1.1.8] - 2026-07-20
+
+### Adicionado
+
+- Gate de CI para construir e importar o backend com o Python portátil real.
+- Smoke do AppImage final que exige inicialização do backend e resposta válida
+  de `/api/state` antes de permitir a publicação.
+
+### Corrigido
+
+- Pacotes Linux agora embarcam `aiohttp` e todas as dependências transitivas
+  com versões fixas e ABI compatível com o CPython 3.11 portátil.
+- A receita do runtime passa a invalidar o cache quando o arquivo de
+  dependências muda, evitando reutilizar imagens Python incompletas.
+- O Hub instalado via AUR, AppImage, DEB, RPM, Pacman ou arquivo portátil não
+  entra mais em reinício contínuo com `ModuleNotFoundError: aiohttp`.
+
 ## [1.1.7] - 2026-07-20
 
 ### Adicionado
@@ -170,7 +187,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Primeira release pública do StreamWorks Hub, pipeline Python e aplicativo
   Android/Android TV.
 
-[Não lançado]: https://gitlab.com/bernardopg/streamworks/-/compare/v1.1.7...main
+[Não lançado]: https://gitlab.com/bernardopg/streamworks/-/compare/v1.1.8...main
+[1.1.8]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.1.8
 [1.1.7]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.1.7
 [1.1.6]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.1.6
 [1.1.5]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.1.5

@@ -44,6 +44,17 @@ O AppImage inclui o backend Python, configuração inicial, renderer e assets.
 O mesmo projeto pode gerar targets Windows/macOS quando executado nos ambientes
 de build correspondentes.
 
+Para validar exatamente o artefato produzido, execute em uma sessão gráfica:
+
+```bash
+sh tools/smoke_linux_package.sh \
+  apps/hub/dist/StreamWorks-Hub-<versão>-x86_64.AppImage
+```
+
+O smoke só passa quando o Python portátil inicia o backend e `/api/state`
+responde corretamente; assim, dependências ausentes no pacote não ficam
+mascaradas pelos testes Electron com backend controlado.
+
 ## Segurança e testes de boot
 
 O renderer Electron usa `contextIsolation`, sandbox e `webSecurity`, sem

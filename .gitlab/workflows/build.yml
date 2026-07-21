@@ -12,6 +12,33 @@ build-hub:
       - apps/hub/out/
     expire_in: 1 week
 
+portable-python:
+  stage: build
+  image: python:3.11.15-slim@sha256:e031123e3d85762b141ad1cbc56452ba69c6e722ebf2f042cc0dc86c47c0d8b3
+  extends: .rules:quality
+  needs:
+    - pytest
+  before_script:
+    - apt-get update -qq
+    - apt-get install -y -qq --no-install-recommends ca-certificates curl
+  script:
+    - sh tools/prepare_python_runtime.sh
+    - >-
+      PYTHONPATH=src build/python-runtime/python/bin/python3 -c
+      'import aiohttp, control_room_server; print("runtime portátil:", aiohttp.__version__)'
+  cache:
+    key:
+      files:
+        - requirements-runtime.txt
+        - tools/prepare_python_runtime.sh
+    paths:
+      - build/python-runtime/*.tar.gz
+    policy: pull-push
+  artifacts:
+    paths:
+      - build/python-runtime/python/
+    expire_in: 1 day
+
 package-linux:
   stage: package
   image: electronuserland/builder:22@sha256:b76a82a6c6a8a1dea1abbc93e394f54316744824b64e6a50d959f1e3ba8951a9
@@ -20,17 +47,25 @@ package-linux:
     - .rules:tag
   needs:
     - build-hub
+    - job: portable-python
+      artifacts: true
     - pytest
     - trivy
   variables:
     ELECTRON_SKIP_BINARY_DOWNLOAD: "0"
   before_script:
     - apt-get update -qq
-    - apt-get install -y -qq --no-install-recommends ca-certificates curl zip
+    - >-
+      apt-get install -y -qq --no-install-recommends
+      ca-certificates curl libgtk-3-0 libnotify4 libxss1 libxtst6 xauth xvfb zip
     - cd apps/hub
     - npm ci --prefer-offline --no-audit
   script:
     - npm run package:linux:native
+    - >-
+      xvfb-run --auto-servernum
+      sh ../../tools/smoke_linux_package.sh
+      dist/StreamWorks-Hub-${CI_COMMIT_TAG#v}-x86_64.AppImage
     - mkdir -p "$CI_PROJECT_DIR/release-native"
     - >-
       find dist -maxdepth 1 -type f
