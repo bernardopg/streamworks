@@ -57,7 +57,8 @@ package-linux:
     - apt-get update -qq
     - >-
       apt-get install -y -qq --no-install-recommends
-      ca-certificates curl libgtk-3-0 libnotify4 libxss1 libxtst6 xauth xvfb zip
+      ca-certificates curl libasound2 libgbm1 libgtk-3-0 libnotify4
+      libnss3 libxss1 libxtst6 xauth xvfb zip
     - cd apps/hub
     - npm ci --prefer-offline --no-audit
   script:
