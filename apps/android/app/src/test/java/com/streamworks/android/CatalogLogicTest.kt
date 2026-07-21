@@ -187,7 +187,8 @@ class CatalogLogicTest {
 
         assertTrue(envelope.ok)
         assertEquals("run-123", envelope.run_id)
-        assertEquals("embedded", envelope.snapshot!!.origin)
-        assertEquals("", envelope.snapshot!!.runId)
+        val snapshot = envelope.snapshot!!
+        assertEquals("embedded", snapshot.origin)
+        assertEquals("", snapshot.runId)
     }
 }

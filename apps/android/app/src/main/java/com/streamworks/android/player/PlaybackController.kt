@@ -1,7 +1,7 @@
 package com.streamworks.android.player
 
 import android.content.Context
-import androidx.media3.cast.CastPlayer
+import androidx.media3.cast.RemoteCastPlayer
 import androidx.media3.cast.SessionAvailabilityListener
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -19,7 +19,6 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.session.MediaSession
-import com.google.android.gms.cast.framework.CastContext
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
@@ -80,12 +79,13 @@ class PlaybackController(context: Context) {
 
     // LineageOS builds without GMS are supported. Avoid initializing Cast in
     // that case: the framework logs noisy missing-Play-Store warnings otherwise.
-    private val castContext = if (playServicesAvailable) {
-        runCatching { CastContext.getSharedInstance(appContext) }.getOrNull()
+    // RemoteCastPlayer keeps the old Cast-only CastPlayer behavior without the
+    // deprecated constructors; it resolves the Cast context internally.
+    val castPlayer: RemoteCastPlayer? = if (playServicesAvailable) {
+        runCatching { RemoteCastPlayer.Builder(appContext).build() }.getOrNull()
     } else {
         null
     }
-    val castPlayer: CastPlayer? = castContext?.let { runCatching { CastPlayer(it) }.getOrNull() }
 
     private val activePlayerState = androidx.compose.runtime.mutableStateOf<Player>(localPlayer)
     val activePlayer: Player get() = activePlayerState.value
