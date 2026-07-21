@@ -23,13 +23,16 @@ conflicts=('streamworks' 'streamworks-hub')
 options=('!strip' '!debug')
 
 _release_base='https://gitlab.com/bernardopg/streamworks-releases/-/releases'
+validpgpkeys=('BAA02ADB0110F341143B612200142FAC7F3B52D9') # StreamWorks Release
 source=(
   "streamworks-${pkgver}.AppImage::${_release_base}/v${pkgver}/downloads/StreamWorks-Hub-${pkgver}-${CARCH}.AppImage"
+  "streamworks-${pkgver}.AppImage.asc::${_release_base}/v${pkgver}/downloads/StreamWorks-Hub-${pkgver}-${CARCH}.AppImage.asc"
   'streamworks.desktop'
   'streamworks.png'
   'LICENSE'
 )
 sha256sums=(
+  'SKIP'
   'SKIP'
   'SKIP'
   'SKIP'

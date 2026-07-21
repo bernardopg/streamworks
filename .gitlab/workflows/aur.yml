@@ -44,6 +44,9 @@ publish-aur:
       cp assets/icons/hicolor/128x128/apps/streamworks.png
       aur-package/streamworks.png
     - chown -R builder:builder aur-package
+    # makepkg valida a assinatura do AppImage (validpgpkeys); o builder
+    # precisa da chave pública de release no keyring.
+    - su builder -c "gpg --import '$CI_PROJECT_DIR/packaging/keys/streamworks-release-key.asc'"
     - su builder -c 'cd aur-package && makepkg --cleanbuild --nodeps --noconfirm'
     - su builder -c 'cd aur-package && namcap PKGBUILD streamworks-bin-*.pkg.tar.zst'
     - chown -R root:root aur-package

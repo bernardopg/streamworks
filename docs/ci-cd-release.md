@@ -133,7 +133,15 @@ protegida e mascarada. O host `aur.archlinux.org` deve ser verificado por
 | Espelho binário público | `PUBLIC_RELEASE_TOKEN` | obrigatória; token de projeto com escopo `api` e função Maintainer |
 | AUR | `AUR_SSH_PRIVATE_KEY_B64`, `AUR_SSH_KNOWN_HOSTS` | obrigatórias para publicar no AUR e verificar o host SSH |
 | Android | `ANDROID_RELEASE_KEYSTORE_BASE64`, `STREAMWORKS_STORE_PASSWORD`, `STREAMWORKS_KEY_ALIAS`, `STREAMWORKS_KEY_PASSWORD` | obrigatórias para APK/AAB assinados |
-| Assinatura da release | `RELEASE_GPG_PRIVATE_KEY_B64`, `RELEASE_GPG_PASSPHRASE` | opcionais; usadas em conjunto |
+| Assinatura da release | `RELEASE_GPG_PRIVATE_KEY_B64`, `RELEASE_GPG_PASSPHRASE` | obrigatórias; `release-manifest` assina `SHA256SUMS` e o AppImage |
+
+A chave de assinatura é dedicada à release (fingerprint
+`BAA02ADB0110F341143B612200142FAC7F3B52D9`, pública versionada em
+`packaging/keys/streamworks-release-key.asc`). O `PKGBUILD` do AUR declara o
+fingerprint em `validpgpkeys` e baixa o `.asc` do AppImage, então o `makepkg`
+de qualquer usuário valida a assinatura automaticamente. O backup da chave
+privada e da passphrase fica fora do repositório, em
+`~/.streamworks-release-key/`.
 
 Chaves binárias devem ser codificadas em base64 antes do cadastro. Nenhuma
 dessas variáveis deve estar disponível em pipelines não protegidos.

@@ -48,9 +48,10 @@ def main() -> int:
         text,
         flags=re.MULTILINE,
     )
-    checksums = (
-        "sha256sums=(\n" + "\n".join(f"  '{_sha256(path)}'" for path in sources) + "\n)"
-    )
+    # A posição 2 do array source é a assinatura .asc do AppImage; makepkg a
+    # valida via validpgpkeys, então o checksum fica SKIP.
+    sums = [_sha256(sources[0]), "SKIP", *(_sha256(path) for path in sources[1:])]
+    checksums = "sha256sums=(\n" + "\n".join(f"  '{s}'" for s in sums) + "\n)"
     text, replacements = re.subn(
         r"sha256sums=\(.*?\n\)", checksums, text, flags=re.DOTALL
     )

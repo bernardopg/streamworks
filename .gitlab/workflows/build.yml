@@ -203,7 +203,7 @@ release-manifest:
     - syft dir:. -o cyclonedx-json=release-metadata/StreamWorks-${CI_COMMIT_TAG#v}.cdx.json
     - cp CHANGELOG.md LICENSE release-metadata/
     - cd release-metadata
-    - rm -f SHA256SUMS SHA256SUMS.asc StreamWorks-release-key.asc
+    - rm -f SHA256SUMS SHA256SUMS.asc StreamWorks-release-key.asc ./*.AppImage.asc
     - |
       for file in \
         ../release-native/* \
@@ -215,17 +215,23 @@ release-manifest:
         test -f "$file" || continue
         sha256sum "$file"
       done | sed 's#  \(.*/\)\?#  #' > SHA256SUMS
-    - |
-      if [ -n "${RELEASE_GPG_PRIVATE_KEY_B64:-}" ]; then
-        printf '%s' "$RELEASE_GPG_PRIVATE_KEY_B64" | base64 -d | gpg --batch --import
-        gpg --batch --armor --export > StreamWorks-release-key.asc
-        gpg --batch --yes --armor --detach-sign \
-          --pinentry-mode loopback \
-          --passphrase "${RELEASE_GPG_PASSPHRASE:-}" \
-          --output SHA256SUMS.asc SHA256SUMS
-      else
-        echo "AVISO: RELEASE_GPG_PRIVATE_KEY_B64 ausente; SHA256SUMS sai sem assinatura" >&2
-      fi
+    # Assinatura obrigatória: o PKGBUILD do AUR valida o .asc do AppImage via
+    # validpgpkeys, então uma release sem assinatura seria inutilizável lá.
+    - test -n "$RELEASE_GPG_PRIVATE_KEY_B64"
+    - test -n "$RELEASE_GPG_PASSPHRASE"
+    - printf '%s' "$RELEASE_GPG_PRIVATE_KEY_B64" | base64 -d | gpg --batch --import
+    - gpg --batch --armor --export > StreamWorks-release-key.asc
+    - >-
+      gpg --batch --yes --armor --detach-sign
+      --pinentry-mode loopback
+      --passphrase "$RELEASE_GPG_PASSPHRASE"
+      --output SHA256SUMS.asc SHA256SUMS
+    - >-
+      gpg --batch --yes --armor --detach-sign
+      --pinentry-mode loopback
+      --passphrase "$RELEASE_GPG_PASSPHRASE"
+      --output "StreamWorks-Hub-${CI_COMMIT_TAG#v}-x86_64.AppImage.asc"
+      "../release-native/StreamWorks-Hub-${CI_COMMIT_TAG#v}-x86_64.AppImage"
   artifacts:
     paths:
       - release-metadata/

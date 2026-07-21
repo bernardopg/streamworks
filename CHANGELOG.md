@@ -7,13 +7,28 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
-## [1.1.8] - 2026-07-20
+## [1.1.8] - 2026-07-21
 
 ### Adicionado
 
 - Gate de CI para construir e importar o backend com o Python portátil real.
 - Smoke do AppImage final que exige inicialização do backend e resposta válida
   de `/api/state` antes de permitir a publicação.
+- Assinatura GPG obrigatória da release: `SHA256SUMS.asc` e `.asc` destacado
+  do AppImage, com chave pública versionada em `packaging/keys/` e validada
+  pelo `makepkg` via `validpgpkeys` no PKGBUILD do AUR.
+- O pacote AUR instala também o comando `streamworks`, além de
+  `streamworks-hub`.
+
+### Alterado
+
+- Player Android migrado das APIs deprecadas de Cast do media3
+  (`CastPlayer`) para `RemoteCastPlayer.Builder`, sem mudança de
+  comportamento.
+- Arquivos portáteis da release reduzidos a `tar.xz` e `zip`; `tar` cru,
+  `tar.gz` e `tar.bz2` eram redundantes.
+- Artefatos de jobs de tag passam a expirar cedo; os assets permanentes vivem
+  no package registry da release.
 
 ### Corrigido
 
