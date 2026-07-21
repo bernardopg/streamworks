@@ -48,4 +48,6 @@ package() {
   install -d "${pkgdir}/usr/bin"
   ln -s /usr/lib/streamworks/StreamWorks-Hub.AppImage \
     "${pkgdir}/usr/bin/streamworks-hub"
+  ln -s /usr/lib/streamworks/StreamWorks-Hub.AppImage \
+    "${pkgdir}/usr/bin/streamworks"
 }

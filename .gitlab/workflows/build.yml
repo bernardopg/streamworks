@@ -87,19 +87,20 @@ package-linux-archives:
       artifacts: true
   before_script:
     - apt-get update -qq
-    - apt-get install -y -qq --no-install-recommends bzip2 xz-utils zip
+    - apt-get install -y -qq --no-install-recommends xz-utils zip
   script:
     - sh tools/package_linux_archives.sh
     - mkdir -p release-archives
     - >-
       find apps/hub/dist -maxdepth 1 -type f
-      \( -name '*.tar' -o -name '*.tar.gz' -o -name '*.tar.bz2'
-      -o -name '*.tar.xz' -o -name '*.zip' \)
+      \( -name '*.tar.xz' -o -name '*.zip' \)
       -exec cp {} release-archives/ \;
   artifacts:
     paths:
       - release-archives/
-    expire_in: 90 days
+    # Os assets finais vivem no package registry da release; o artifact só
+    # transporta entre jobs e cobre depuração curta pós-release.
+    expire_in: 7 days
 
 package-android:
   stage: package
@@ -134,7 +135,7 @@ package-android:
   artifacts:
     paths:
       - release-android/
-    expire_in: 90 days
+    expire_in: 14 days
 
 package-aur-metadata:
   stage: package
@@ -170,7 +171,7 @@ package-aur-metadata:
   artifacts:
     paths:
       - release-aur/
-    expire_in: 1 year
+    expire_in: 90 days
 
 release-manifest:
   stage: package
@@ -222,8 +223,10 @@ release-manifest:
           --pinentry-mode loopback \
           --passphrase "${RELEASE_GPG_PASSPHRASE:-}" \
           --output SHA256SUMS.asc SHA256SUMS
+      else
+        echo "AVISO: RELEASE_GPG_PRIVATE_KEY_B64 ausente; SHA256SUMS sai sem assinatura" >&2
       fi
   artifacts:
     paths:
       - release-metadata/
-    expire_in: 1 year
+    expire_in: 90 days

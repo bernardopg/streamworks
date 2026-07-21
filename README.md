@@ -84,7 +84,7 @@ remove entradas antigas como `IPTV Control Room` e `IPTV Manager`.
 
 | Destino | Artefatos | Disponibilidade |
 | --- | --- | --- |
-| Linux portátil | `.AppImage`, `.tar`, `.zip`, `.tar.gz`, `.tar.bz2`, `.tar.xz` | Espelho público GitLab |
+| Linux portátil | `.AppImage`, `.tar.xz`, `.zip` | Espelho público GitLab |
 | Linux nativo | `.deb`, `.rpm`, `.pacman` | Espelho público GitLab |
 | Arch Linux/AUR | `PKGBUILD`, `.SRCINFO` | Publicação automática em releases |
 | Android | `.apk`, `.aab` | Espelho público GitLab |

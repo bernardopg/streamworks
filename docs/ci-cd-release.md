@@ -80,7 +80,7 @@ que uma rotina diária completa publique o primeiro estado consistente.
 | --- | --- | --- |
 | Linux desktop | `.AppImage` | execução portátil do Hub |
 | Pacote Linux | `.deb`, `.rpm`, `.pacman` | instalação nativa |
-| Arquivo Linux | `.tar`, `.tar.gz`, `.tar.bz2`, `.tar.xz`, `.zip` | instalação e espelhamento manual |
+| Arquivo Linux | `.tar.xz`, `.zip` | instalação e espelhamento manual |
 | Android | `.apk`, `.aab` | instalação e publicação em loja |
 | Arch Linux/AUR | `PKGBUILD`, `.SRCINFO` | pacote `streamworks-bin` |
 | Integridade | `SHA256SUMS` | verificação dos downloads |

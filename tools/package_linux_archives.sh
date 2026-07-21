@@ -9,6 +9,8 @@ ARCH=x64
 NAME="StreamWorks-Hub-${VERSION}-${ARCH}"
 TMP=$(mktemp -d)
 
+# Formatos portáteis mínimos: tar.xz (Linux) e zip (universal). tar cru,
+# gz e bz2 eram redundantes e custavam ~800 MB por release no espelho.
 rm -f \
   "$DIST/$NAME.tar" \
   "$DIST/$NAME.tar.gz" \
@@ -21,7 +23,7 @@ cleanup() {
 }
 trap cleanup EXIT HUP INT TERM
 
-for command in tar gzip bzip2 xz zip; do
+for command in tar xz zip; do
   command -v "$command" >/dev/null 2>&1 || {
     echo "dependência de empacotamento ausente: $command" >&2
     exit 1
@@ -51,9 +53,6 @@ tar \
   -cf "$TMP/$NAME.tar" \
   "$NAME"
 
-cp "$TMP/$NAME.tar" "$DIST/$NAME.tar"
-gzip -1 -n -c "$TMP/$NAME.tar" > "$DIST/$NAME.tar.gz"
-bzip2 -1 -c "$TMP/$NAME.tar" > "$DIST/$NAME.tar.bz2"
 xz -1 -T1 -c "$TMP/$NAME.tar" > "$DIST/$NAME.tar.xz"
 (
   cd "$TMP"
@@ -61,8 +60,5 @@ xz -1 -T1 -c "$TMP/$NAME.tar" > "$DIST/$NAME.tar.xz"
 )
 
 printf '%s\n' \
-  "$DIST/$NAME.tar" \
   "$DIST/$NAME.zip" \
-  "$DIST/$NAME.tar.gz" \
-  "$DIST/$NAME.tar.bz2" \
   "$DIST/$NAME.tar.xz"
