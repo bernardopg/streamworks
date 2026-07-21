@@ -62,6 +62,6 @@ shell-and-desktop:
     - apt-get update -qq
     - apt-get install -y -qq --no-install-recommends desktop-file-utils shellcheck
   script:
-    - find tools -maxdepth 1 -type f -name '*.sh' -print0 | xargs -0 -r shellcheck
+    - find tools -type f -name '*.sh' -print0 | xargs -0 -r shellcheck
     - desktop-file-validate packaging/linux/streamworks.desktop
     - desktop-file-validate packaging/aur/streamworks.desktop

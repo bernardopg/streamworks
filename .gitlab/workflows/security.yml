@@ -39,6 +39,10 @@ node-dependency-audit:
   stage: security
   extends: .node-base
   needs: []
+  # npm audit consulta o registry a partir do lockfile; não precisa do
+  # npm ci herdado de .node-base.
+  before_script:
+    - cd apps/hub
   script:
     - npm audit --omit=dev --audit-level=high
 
@@ -52,30 +56,19 @@ trivy:
   variables:
     TRIVY_CACHE_DIR: $CI_PROJECT_DIR/.cache/trivy
     TRIVY_NO_PROGRESS: "true"
+    # Compartilhado pelos dois comandos abaixo para não divergirem.
+    TRIVY_SKIP_DIRS: >-
+      .git,.venv,apps/hub/node_modules,apps/hub/dist,apps/android/.gradle,apps/android/app/build,build,data,logs,playlists
   script:
     - >-
       trivy fs
       --scanners vuln,misconfig,secret
       --severity HIGH,CRITICAL
       --ignore-unfixed
-      --skip-dirs .git
-      --skip-dirs .venv
-      --skip-dirs apps/hub/node_modules
-      --skip-dirs apps/hub/dist
-      --skip-dirs apps/android/.gradle
-      --skip-dirs apps/android/app/build
-      --skip-dirs build
-      --skip-dirs data
-      --skip-dirs logs
-      --skip-dirs playlists
       --exit-code 1
       .
     - >-
       trivy fs --format cyclonedx
-      --skip-dirs .git --skip-dirs .venv
-      --skip-dirs apps/hub/node_modules --skip-dirs apps/hub/dist
-      --skip-dirs apps/android/.gradle --skip-dirs apps/android/app/build
-      --skip-dirs build --skip-dirs data --skip-dirs logs --skip-dirs playlists
       --output gl-sbom-source.cdx.json .
   cache:
     key: trivy-db
