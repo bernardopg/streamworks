@@ -15,11 +15,18 @@ export type TerminationResult =
 export interface TerminationOptions {
   graceMs?: number
   forceWaitMs?: number
+  /**
+   * Função de kill customizada (ex.: matar o grupo de processo inteiro com
+   * `process.kill(-pid, signal)` quando o filho foi spawnado com
+   * `detached: true`). Recebe o sinal e retorna false se o sinal não pôde ser
+   * enviado (semelhante a `child.kill`).
+   */
+  kill?: (signal: NodeJS.Signals) => boolean
 }
 
 function unrefTimer(timer: ReturnType<typeof setTimeout>): void {
-  const nodeTimer = timer as ReturnType<typeof setTimeout> & { unref?: () => void }
-  nodeTimer.unref?.()
+  const timerWithUnref = timer as ReturnType<typeof setTimeout> & { unref?: () => void }
+  timerWithUnref.unref?.()
 }
 
 export function terminateChildProcess(
@@ -32,6 +39,8 @@ export function terminateChildProcess(
 
   const graceMs = options.graceMs ?? 3000
   const forceWaitMs = options.forceWaitMs ?? 1000
+  // Default: mata só o PID do child. Callers podem injetar matança por grupo.
+  const sendSignal = options.kill ?? ((signal: NodeJS.Signals) => child.kill(signal))
 
   return new Promise(resolve => {
     let settled = false
@@ -49,7 +58,7 @@ export function terminateChildProcess(
     const onClose = () => finish(forced ? 'killed' : 'terminated')
 
     child.once('close', onClose)
-    if (!child.kill('SIGTERM')) {
+    if (!sendSignal('SIGTERM')) {
       finish('signal-failed')
       return
     }
@@ -57,7 +66,7 @@ export function terminateChildProcess(
     const forceTimer = setTimeout(() => {
       timers.delete(forceTimer)
       forced = true
-      if (!child.kill('SIGKILL')) {
+      if (!sendSignal('SIGKILL')) {
         finish('signal-failed')
         return
       }

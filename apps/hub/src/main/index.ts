@@ -106,6 +106,13 @@ if (process.platform === "linux") {
   );
   app.commandLine.appendSwitch("use-angle", "gl");
   app.commandLine.appendSwitch("enable-features", "PlatformHEVCDecoderSupport");
+  // Launchers que envolvem o app em `systemd-run --user --scope` (DMS/wofi/
+  // fuzzel) herdam um ambiente onde o GPU process do Chromium às vezes falha
+  // ao inicializar (`error_code=1002` → `GPU process isn't usable. Goodbye.`
+  // → SIGTRAP). --disable-gpu-process-crash-limit faz o Chromium recriar o
+  // GPU process (em software rendering, se necessário) em vez de sair com
+  // FATAL. Mantém sandbox e aceleração de hardware no caso normal.
+  app.commandLine.appendSwitch("disable-gpu-process-crash-limit");
 }
 
 const BACKEND_PORT = 8472;
@@ -941,7 +948,13 @@ function startPythonServer(): void {
     {
       cwd: workspace,
       stdio: ["ignore", "pipe", "pipe"],
-      detached: false,
+      // Process group próprio: se o Electron morrer abruptamente (SIGKILL/
+      // GPU crash), o Python filho seria reparentado para init e continuaria
+      // ocupando a porta 8472, confundindo o próximo lançamento (entra no
+      // branch "reaproveitando backend" com estado inconsistente → tela
+      // preta). Com detached=true podemos matar todo o grupo (-pid) no
+      // shutdown. O `child.unref()` fica de fora: precisamos do PID vivo.
+      detached: true,
       env: sanitizedPythonEnvironment(),
     },
   );
@@ -1002,7 +1015,25 @@ function stopPythonServer(): Promise<void> {
   pythonServer = null;
   if (!child) return Promise.resolve();
 
-  const shutdown = terminateChildProcess(child).then((result) => {
+  // Backend é spawnado com detached:true (process group próprio). Matar só o
+  // PID deixaria netos (ex.: mpv spawnado pelo servidor) vivos. Mata o grupo
+  // inteiro (-pid) para garantir liberação da porta e limpeza completa.
+  const childWithGroup = child as ChildProcess & { pid: number };
+  const killProcessGroup = (signal: NodeJS.Signals): boolean => {
+    const pid = childWithGroup.pid;
+    if (!pid) return false;
+    try {
+      process.kill(-pid, signal);
+      return true;
+    } catch {
+      // Grupo pode já ter saído; cai de volta para o kill direto do child.
+      return child.kill(signal);
+    }
+  };
+
+  const shutdown = terminateChildProcess(child, {
+    kill: killProcessGroup,
+  }).then((result) => {
     const level = result === "killed" || result === "force-timeout" ? "warn" : "info";
     pushLog("main", `backend shutdown: ${result}`, level);
   });
@@ -1276,7 +1307,12 @@ function createWindow(): void {
     pushLog("main", text, "error");
     console.error(`[main] ${text}`);
   });
-  setTimeout(revealWindow, 3000).unref();
+  // Reveia a janela depois de um tempo razoável como rede de segurança para
+  // o caso de `ready-to-show` não disparar (ex.: renderer lento num backend
+  // remoto). Antes era 3s, o que mostrava a tela com `backgroundColor` antes
+  // do conteúdo pintar (sintoma de "tela preta"). 12s cobre inicializações
+  // frias sem revelar cedo demais no caso normal.
+  setTimeout(revealWindow, 12000).unref();
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     void openExternalSafe(url).catch((err) => {
@@ -1396,6 +1432,38 @@ if (!hasSingleInstanceLock) {
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();
 });
+
+// ── Rede de segurança para o backend Python órfão ───────────────────────────
+// `before-quit` (acima) só roda em saídas normais. Se o Electron morrer de
+// forma abrupta (SIGKILL, GPU crash via SIGTRAP, OOM kill), o Node não passa
+// pelo `before-quit` e o filho Python — spawnado com `detached: true` — fica
+// reparentado para init, mantendo a porta 8472 ocupada e corrompendo o próximo
+// lançamento. Estes handlers cobrem os caminhos restantes.
+function killBackendProcessGroupSync(): void {
+  const child = pythonServer as (ChildProcess & { pid?: number }) | null;
+  if (!child || child.exitCode !== null || child.signalCode !== null) return;
+  const pid = child.pid;
+  pythonServer = null;
+  if (!pid) return;
+  try {
+    // SIGTERM para o grupo inteiro; força saída limpa do servidor (libera porta).
+    process.kill(-pid, "SIGTERM");
+  } catch {
+    /* grupo já saiu */
+  }
+}
+
+// `exit` roda em TUDO que não seja SIGKILL/SIGSEGV não-tratado (incluindo
+// SIGTRAP do GPU crash, SIGINT, SIGTERM, app.exit()). Síncrono, sem async.
+process.on("exit", killBackendProcessGroupSync);
+// Sinais fatais: disparam app.quit() (que aciona before-quit) mas registramos
+// também para garantir execução mesmo se before-quit for interrompido.
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as NodeJS.Signals[]) {
+  process.on(signal, () => {
+    killBackendProcessGroupSync();
+    app.quit();
+  });
+}
 
 let exitAfterBackendShutdown = false;
 app.on("before-quit", (event) => {
