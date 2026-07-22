@@ -19,6 +19,7 @@ import threading
 import time
 import unicodedata
 from collections.abc import Mapping
+from dataclasses import dataclass
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -1109,9 +1110,41 @@ class ChannelStore:
             return False
 
 
+@dataclass(frozen=True)
+class ControlRoomRuntime:
+    """Fronteira de processos, sockets e relógio do servidor local."""
+
+    def unix_socket(self):
+        return socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+
+    def find_binary(self, binary: str) -> str | None:
+        return shutil_which(binary)
+
+    def popen(self, argv: list[str], **kwargs):
+        return subprocess.Popen(argv, **kwargs)
+
+    def run(self, argv: list[str], **kwargs):
+        return subprocess.run(argv, **kwargs)
+
+    def open_url(self, request: Request, *, timeout: int):
+        return urlopen(request, timeout=timeout)
+
+    def now(self) -> float:
+        return time.time()
+
+    def sleep(self, seconds: float) -> None:
+        time.sleep(seconds)
+
+
+DEFAULT_CONTROL_ROOM_RUNTIME = ControlRoomRuntime()
+
+
 class MpvController:
-    def __init__(self, socket_path: Path) -> None:
+    def __init__(
+        self, socket_path: Path, runtime: ControlRoomRuntime | None = None
+    ) -> None:
         self.socket_path = socket_path
+        self.runtime = runtime or DEFAULT_CONTROL_ROOM_RUNTIME
 
     def exists(self) -> bool:
         return self.socket_path.exists()
@@ -1120,7 +1153,7 @@ class MpvController:
         if not self.exists():
             return False
         try:
-            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+            with self.runtime.unix_socket() as client:
                 client.settimeout(0.5)
                 client.connect(str(self.socket_path))
             return True
@@ -1129,7 +1162,7 @@ class MpvController:
             return False
 
     def _send(self, command: list[object]) -> dict[str, object]:
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+        with self.runtime.unix_socket() as client:
             client.settimeout(2)
             client.connect(str(self.socket_path))
             client.sendall((json.dumps({"command": command}) + "\n").encode("utf-8"))
@@ -1160,7 +1193,7 @@ class MpvController:
         if self.socket_alive():
             return
         self.socket_path.unlink(missing_ok=True)
-        mpv = shutil_which("mpv")
+        mpv = self.runtime.find_binary("mpv")
         if not mpv:
             raise RuntimeError("mpv nao encontrado")
         args = [
@@ -1175,18 +1208,18 @@ class MpvController:
         else:
             # Keep mpv alive for server-side verification even without a GUI session.
             args.extend(["--vo=null", "--ao=null", url])
-        subprocess.Popen(
+        self.runtime.popen(
             args,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             stdin=subprocess.DEVNULL,
             start_new_session=True,
         )
-        deadline = time.time() + 6
-        while time.time() < deadline:
+        deadline = self.runtime.now() + 6
+        while self.runtime.now() < deadline:
             if self.exists():
                 return
-            time.sleep(0.1)
+            self.runtime.sleep(0.1)
         raise RuntimeError("mpv nao abriu o socket IPC a tempo")
 
     def play(self, url: str, title: str) -> dict[str, object]:
@@ -1708,13 +1741,15 @@ def _logo_proxy_response(
         _safe_send_error(handler, HTTPStatus.BAD_GATEWAY, "logo upstream excede limite")
         return
     except HTTPError as exc:
+        code = exc.code
+        exc.close()
         _log_http_event(
             handler,
             "logo_proxy",
             status=502,
             reason="upstream_http_error",
             logo_host=parsed.hostname,
-            upstream_status=exc.code,
+            upstream_status=code,
         )
         _safe_send_error(handler, HTTPStatus.BAD_GATEWAY, "logo upstream error")
         return
@@ -1938,9 +1973,11 @@ def hls_proxy_response(
                 )
                 return
     except HTTPError as exc:
+        code = exc.code
+        exc.close()
         json_response(
             handler,
-            {"ok": False, "error": f"http upstream {exc.code}"},
+            {"ok": False, "error": f"http upstream {code}"},
             status=HTTPStatus.BAD_GATEWAY,
         )
         return
@@ -2003,7 +2040,11 @@ def _probe_error_code(exc: Exception) -> str:
 
 
 def stream_probe_response(
-    handler: BaseHTTPRequestHandler, relay: HlsRelay, url: str
+    handler: BaseHTTPRequestHandler,
+    relay: HlsRelay,
+    url: str,
+    *,
+    runtime: ControlRoomRuntime | None = None,
 ) -> None:
     """Probe HTTP para o player web: segue redirects e devolve status,
     Content-Type real e finalUrl — mesmo contrato do stream:probe do Electron.
@@ -2011,6 +2052,7 @@ def stream_probe_response(
 
     Usa urllib primeiro; se falhar (alguns servidores bloqueiam o urllib por
     TLS fingerprint ou headers), faz fallback via curl que é mais aceito."""
+    runtime = runtime or DEFAULT_CONTROL_ROOM_RUNTIME
     url = url.strip()
     if not url or not relay.is_allowed(url):
         json_response(
@@ -2030,7 +2072,7 @@ def stream_probe_response(
         },
     )
     try:
-        with urlopen(req, timeout=PROXY_TIMEOUT) as response:
+        with runtime.open_url(req, timeout=PROXY_TIMEOUT) as response:
             final_url = response.geturl() or url
             content_type = response.headers.get("Content-Type", "") or ""
             status = int(getattr(response, "status", 0) or 200)
@@ -2046,9 +2088,11 @@ def stream_probe_response(
         )
         return
     except HTTPError as exc:
+        code = exc.code
+        exc.close()
         json_response(
             handler,
-            {"ok": False, "status": exc.code, "error": f"HTTP {exc.code}"},
+            {"ok": False, "status": code, "error": f"HTTP {code}"},
         )
         return
     except (TimeoutError, URLError, OSError, UnicodeEncodeError, ValueError) as exc:
@@ -2056,10 +2100,10 @@ def stream_probe_response(
         # http.client interno não consegue enviar) — tenta curl como fallback.
         last_exc: Exception = exc
 
-    curl = shutil_which("curl")
+    curl = runtime.find_binary("curl")
     if curl:
         try:
-            result = subprocess.run(
+            result = runtime.run(
                 [
                     curl,
                     "-sS",
@@ -2107,13 +2151,19 @@ def stream_probe_response(
     )
 
 
-def _probe_codecs(ffmpeg: str, url: str) -> tuple[str, str]:
+def _probe_codecs(
+    ffmpeg: str,
+    url: str,
+    *,
+    runtime: ControlRoomRuntime | None = None,
+) -> tuple[str, str]:
     """Retorna (video_codec, audio_codec) em minúsculas via ffprobe.
 
     Best-effort: em qualquer falha (timeout, formato estranho) devolve strings
     vazias, sinalizando "desconhecido" — quem decide se recodifica.
     """
-    ffprobe = shutil_which("ffprobe")
+    runtime = runtime or DEFAULT_CONTROL_ROOM_RUNTIME
+    ffprobe = runtime.find_binary("ffprobe")
     if not ffprobe:
         return "", ""
     common = [
@@ -2132,7 +2182,7 @@ def _probe_codecs(ffmpeg: str, url: str) -> tuple[str, str]:
     vcodec = ""
     acodec = ""
     try:
-        result = subprocess.run(
+        result = runtime.run(
             [ffprobe, "-select_streams", "v:0", *common],
             capture_output=True,
             text=True,
@@ -2143,7 +2193,7 @@ def _probe_codecs(ffmpeg: str, url: str) -> tuple[str, str]:
     except (subprocess.TimeoutExpired, OSError, IndexError):
         pass
     try:
-        result = subprocess.run(
+        result = runtime.run(
             [ffprobe, "-select_streams", "a:0", *common],
             capture_output=True,
             text=True,
@@ -2167,9 +2217,10 @@ _transcode_sessions: dict[str, dict] = {}
 _transcode_lock = threading.Lock()
 
 
-def _gc_transcode_sessions() -> None:
+def _gc_transcode_sessions(*, runtime: ControlRoomRuntime | None = None) -> None:
     """Remove sessões inativas/expiradas e mata o ffmpeg associado."""
-    now = time.time()
+    runtime = runtime or DEFAULT_CONTROL_ROOM_RUNTIME
+    now = runtime.now()
     with _transcode_lock:
         for sid, sess in list(_transcode_sessions.items()):
             last = sess.get("last_access", 0)
@@ -2184,13 +2235,19 @@ def _gc_transcode_sessions() -> None:
                     shutil.rmtree(d, ignore_errors=True)
 
 
-def _get_or_start_transcode_session(ffmpeg: str, url: str) -> str:
+def _get_or_start_transcode_session(
+    ffmpeg: str,
+    url: str,
+    *,
+    runtime: ControlRoomRuntime | None = None,
+) -> str:
     """Retorna o ID de uma sessão de transcode HLS para a URL dada.
 
     Reusa sessão existente se ativa; senão inicia um novo ffmpeg que segmenta
     o stream em HLS no diretório temporário da sessão.
     """
-    _gc_transcode_sessions()
+    runtime = runtime or DEFAULT_CONTROL_ROOM_RUNTIME
+    _gc_transcode_sessions(runtime=runtime)
     # chave canônica por URL (estável entre requests do mesmo stream)
     url_key = hashlib.sha256(url.encode()).hexdigest()[:16]
 
@@ -2200,7 +2257,7 @@ def _get_or_start_transcode_session(ffmpeg: str, url: str) -> str:
                 proc = sess.get("proc")
                 # Reusa apenas se o ffmpeg ainda está rodando.
                 if proc is not None and proc.poll() is None:
-                    sess["last_access"] = time.time()
+                    sess["last_access"] = runtime.now()
                     return sid
                 # Sessão morta: será coletada pelo GC; cria uma nova abaixo.
 
@@ -2209,7 +2266,7 @@ def _get_or_start_transcode_session(ffmpeg: str, url: str) -> str:
     sess_dir = TRANSCODE_HLS_DIR / sid
     sess_dir.mkdir(parents=True, exist_ok=True)
 
-    video_codec, audio_codec = _probe_codecs(ffmpeg, url)
+    video_codec, audio_codec = _probe_codecs(ffmpeg, url, runtime=runtime)
     needs_video_transcode = video_codec not in ("h264", "avc", "", None)
     needs_audio_transcode = audio_codec not in ("aac", "", None)
 
@@ -2274,7 +2331,7 @@ def _get_or_start_transcode_session(ffmpeg: str, url: str) -> str:
         "+resend_headers",
         str(playlist),
     ]
-    proc = subprocess.Popen(
+    proc = runtime.popen(
         cmd,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
@@ -2287,14 +2344,18 @@ def _get_or_start_transcode_session(ffmpeg: str, url: str) -> str:
             "proc": proc,
             "dir": sess_dir,
             "playlist": playlist,
-            "started": time.time(),
-            "last_access": time.time(),
+            "started": runtime.now(),
+            "last_access": runtime.now(),
         }
     return sid
 
 
 def transcode_proxy_response(
-    handler: BaseHTTPRequestHandler, relay: HlsRelay, url: str
+    handler: BaseHTTPRequestHandler,
+    relay: HlsRelay,
+    url: str,
+    *,
+    runtime: ControlRoomRuntime | None = None,
 ) -> None:
     """Fallback final do player web (Safari/iPad): devolve um manifest HLS
     (.m3u8) cujos segments são gerados sob demanda por ffmpeg.
@@ -2304,6 +2365,7 @@ def transcode_proxy_response(
     (ou reusa) uma sessão de transcode que segmenta o stream em .ts H.264+AAC
     e devolve o manifest apontando para /stream-seg?id=...&i=N.
     """
+    runtime = runtime or DEFAULT_CONTROL_ROOM_RUNTIME
     url = url.strip()
     if not url or not relay.is_allowed(url):
         json_response(
@@ -2312,7 +2374,7 @@ def transcode_proxy_response(
             status=HTTPStatus.FORBIDDEN,
         )
         return
-    ffmpeg = shutil_which("ffmpeg")
+    ffmpeg = runtime.find_binary("ffmpeg")
     if not ffmpeg:
         json_response(
             handler,
@@ -2321,11 +2383,11 @@ def transcode_proxy_response(
         )
         return
 
-    sid = _get_or_start_transcode_session(ffmpeg, url)
+    sid = _get_or_start_transcode_session(ffmpeg, url, runtime=runtime)
     with _transcode_lock:
         sess = _transcode_sessions.get(sid)
         if sess:
-            sess["last_access"] = time.time()
+            sess["last_access"] = runtime.now()
             playlist_path = sess["playlist"]
         else:
             playlist_path = None
@@ -2338,8 +2400,8 @@ def transcode_proxy_response(
         return
 
     # Espera o ffmpeg produzir o primeiro segmento (até ~20s).
-    deadline = time.time() + 20
-    while time.time() < deadline:
+    deadline = runtime.now() + 20
+    while runtime.now() < deadline:
         if playlist_path.exists():
             content = playlist_path.read_bytes()
             if b"#EXTINF" in content:
@@ -2354,7 +2416,7 @@ def transcode_proxy_response(
                 status=HTTPStatus.BAD_GATEWAY,
             )
             return
-        time.sleep(0.5)
+        runtime.sleep(0.5)
     else:
         json_response(
             handler,
@@ -2394,13 +2456,18 @@ def transcode_proxy_response(
 
 
 def transcode_segment_response(
-    handler: BaseHTTPRequestHandler, sid: str, seg_index: str
+    handler: BaseHTTPRequestHandler,
+    sid: str,
+    seg_index: str,
+    *,
+    runtime: ControlRoomRuntime | None = None,
 ) -> None:
     """Serve um segmento .ts de uma sessão de transcode HLS."""
+    runtime = runtime or DEFAULT_CONTROL_ROOM_RUNTIME
     with _transcode_lock:
         sess = _transcode_sessions.get(sid)
         if sess:
-            sess["last_access"] = time.time()
+            sess["last_access"] = runtime.now()
             sess_dir = sess["dir"]
         else:
             sess_dir = None
@@ -2412,7 +2479,7 @@ def transcode_segment_response(
     for _ in range(20):
         if seg_path.exists() and seg_path.stat().st_size > 0:
             break
-        time.sleep(0.2)
+        runtime.sleep(0.2)
     else:
         handler.send_error(HTTPStatus.NOT_FOUND, "segmento indisponivel")
         return
@@ -3411,10 +3478,12 @@ def _remote_status_payload() -> dict[str, object]:
         ) as response:
             raw = response.read(REMOTE_STATUS_MAX_BYTES + 1)
     except HTTPError as exc:
+        code = exc.code
+        exc.close()
         return {
             "ok": False,
             "configured": True,
-            "error": f"status remoto respondeu HTTP {exc.code}",
+            "error": f"status remoto respondeu HTTP {code}",
         }
     except (URLError, OSError, TimeoutError):
         return {
@@ -3471,7 +3540,10 @@ def _remote_stats_payload() -> dict[str, object] | None:
             timeout=10,
         ) as response:
             raw = response.read(REMOTE_STATUS_MAX_BYTES + 1)
-    except (HTTPError, URLError, OSError, TimeoutError):
+    except HTTPError as exc:
+        exc.close()
+        return None
+    except (URLError, OSError, TimeoutError):
         return None
     if len(raw) > REMOTE_STATUS_MAX_BYTES:
         return None
@@ -3519,9 +3591,11 @@ def _sync_remote_playlist_once(state: dict[str, str]) -> str:
             etag = resp.headers.get("ETag", "")
             last_modified = resp.headers.get("Last-Modified", "")
     except HTTPError as exc:
-        if exc.code == 304:
+        code = exc.code
+        exc.close()
+        if code == 304:
             return "not-modified"
-        return f"HTTP {exc.code}"
+        return f"HTTP {code}"
     except (URLError, OSError, TimeoutError) as exc:
         return f"falha de rede: {exc}"
     if len(body) > REMOTE_PLAYLIST_MAX_BYTES:

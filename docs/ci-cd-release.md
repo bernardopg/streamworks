@@ -46,6 +46,12 @@ importa o backend completo. Em tags, `package-linux` também inicia o AppImage
 final sob Xvfb e exige uma resposta válida de `/api/state`; a release é
 bloqueada se o runtime publicado não conseguir subir o backend real.
 
+O job Python mede branches, exige pelo menos 87% de cobertura combinada e usa
+`-W error`. Vazamentos de arquivos, sockets ou recursos assíncronos são, assim,
+falhas de release em vez de avisos descartáveis. O limite é uma baseline
+anti-regressão; módulos críticos mantêm metas mais altas nos testes locais
+(`pipeline` e `control room` 90%, catálogo 95% e HTTP 95%).
+
 ## Catálogo local e cutover
 
 `data/catalog.db`, cache de validação, snapshots, playlists e relatórios de

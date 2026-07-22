@@ -8,6 +8,8 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import iptv_pipeline
+import iptv_http
+import pytest
 from conftest import make_m3u
 from iptv_pipeline import SourceSpec
 from iptv_http import (
@@ -41,13 +43,31 @@ class _FixtureHandler(BaseHTTPRequestHandler):
         routes = {
             "/ok.ts": (200, "video/mp2t", b"stream-data"),
             "/html": (200, "text/html", b"<!doctype html><html>nope</html>"),
-            "/playlist.m3u8": (200, "application/vnd.apple.mpegurl", b"#EXTM3U\n#EXTINF:2,\nsegment.ts\n"),
+            "/playlist.m3u8": (
+                200,
+                "application/vnd.apple.mpegurl",
+                b"#EXTM3U\n#EXTINF:2,\nsegment.ts\n",
+            ),
+            "/invalid.m3u8": (200, "application/vnd.apple.mpegurl", b"not-hls"),
+            "/missing-segment.m3u8": (
+                200,
+                "application/vnd.apple.mpegurl",
+                b"#EXTM3U\nmissing.ts\n",
+            ),
+            "/empty-segment.m3u8": (
+                200,
+                "application/vnd.apple.mpegurl",
+                b"#EXTM3U\nempty.ts\n",
+            ),
+            "/empty.ts": (200, "video/mp2t", b""),
             "/segment.ts": (200, "video/mp2t", b"segment-data"),
             "/rate": (429, "text/plain", b"slow down"),
             "/bad": (503, "text/plain", b"unavailable"),
             "/retry": (200, "application/x-mpegURL", b"#EXTM3U\n"),
         }
-        status, content_type, body = routes.get(self.path, (404, "text/plain", b"missing"))
+        status, content_type, body = routes.get(
+            self.path, (404, "text/plain", b"missing")
+        )
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
@@ -63,19 +83,85 @@ def _server():
     return server, f"http://127.0.0.1:{server.server_port}"
 
 
+def test_http_helper_boundaries_and_uninitialized_client(tmp_path):
+    assert iptv_http.socks_proxy_configured({"ALL_PROXY": "socks5://proxy"}) is True
+    assert iptv_http.socks_proxy_configured({"ALL_PROXY": "http://proxy"}) is False
+    assert iptv_http._failure_from_status(401) is FailureKind.AUTH
+    assert iptv_http._failure_from_status(403) is FailureKind.AUTH
+    assert iptv_http._failure_from_status(404) is FailureKind.HTTP_4XX
+    assert iptv_http._failure_from_status(500) is FailureKind.HTTP_5XX
+    assert iptv_http._failure_from_status(200) is FailureKind.NONE
+    assert (
+        iptv_http._failure_from_exception(asyncio.TimeoutError()) is FailureKind.TIMEOUT
+    )
+    assert iptv_http._failure_from_exception(RuntimeError()) is FailureKind.UNKNOWN
+    assert iptv_http._is_hls("https://x.test/a.m3u8", "", b"") is True
+    assert iptv_http._is_hls("https://x.test/a", "application/mpegurl", b"") is True
+    assert iptv_http._is_hls("https://x.test/a", "", b" #EXTM3U") is True
+    assert (
+        iptv_http._manifest_first_reference(b"#EXTM3U\n# comment\nseg.ts\n") == "seg.ts"
+    )
+    assert iptv_http._manifest_first_reference(b"#EXTM3U\n") is None
+
+    client = AsyncHttpClient(timeout_seconds=1, user_agent="test")
+    try:
+        asyncio.run(client.get_limited("https://x.test"))
+    except RuntimeError as exc:
+        assert "async context manager" in str(exc)
+    else:
+        raise AssertionError("cliente sem sessão deveria falhar")
+    job = HttpDownloadJob("x", "https://x.test", tmp_path / "x")
+    try:
+        asyncio.run(client.download_url(job, AdaptiveHostController()))
+    except RuntimeError as exc:
+        assert "async context manager" in str(exc)
+    else:
+        raise AssertionError("download sem sessão deveria falhar")
+
+
+def test_adaptive_controller_grows_limits_and_exhausts_retry_budget():
+    async def exercise():
+        controller = AdaptiveHostController(
+            initial_limit=1, max_limit=2, retry_budget_per_host=1
+        )
+        state = await controller.acquire("host")
+        assert state is not None
+        for _ in range(3):
+            await controller.release(state, FailureKind.NONE)
+            if _ < 2:
+                state.active += 1
+        assert state.limit == 2
+        assert await controller.reserve_retry(state) is True
+        assert await controller.reserve_retry(state) is False
+        assert controller.stats()["host"]["limit"] == 2
+
+    asyncio.run(exercise())
+
+
 def test_http_batch_classifies_progressive_hls_html_and_rate_limit_offline():
     server, base = _server()
     try:
         results, hosts = run_http_validation_batch(
-            urls=[(f"{base}/ok.ts", None), (f"{base}/playlist.m3u8", None), (f"{base}/html", None), (f"{base}/rate", None)],
-            timeout_seconds=2, user_agent="StreamWorks-Test", max_connections=4, max_per_host=2,
+            urls=[
+                (f"{base}/ok.ts", None),
+                (f"{base}/playlist.m3u8", None),
+                (f"{base}/html", None),
+                (f"{base}/rate", None),
+            ],
+            timeout_seconds=2,
+            user_agent="StreamWorks-Test",
+            max_connections=4,
+            max_per_host=2,
         )
     finally:
         server.shutdown()
         server.server_close()
     assert results[f"{base}/ok.ts"].ok
     assert results[f"{base}/playlist.m3u8"].ok
-    assert {stage.stage for stage in results[f"{base}/playlist.m3u8"].stages} == {"http_preflight", "manifest_or_range"}
+    assert {stage.stage for stage in results[f"{base}/playlist.m3u8"].stages} == {
+        "http_preflight",
+        "manifest_or_range",
+    }
     assert results[f"{base}/html"].failure is FailureKind.CONTENT_INVALID
     assert results[f"{base}/rate"].failure is FailureKind.RATE_LIMITED
     assert len(hosts) == 1
@@ -85,8 +171,15 @@ def test_circuit_breaker_skips_new_work_after_repeated_transient_failures():
     server, base = _server()
 
     async def exercise() -> FailureKind:
-        controller = AdaptiveHostController(initial_limit=1, failure_threshold=2, cooldown_seconds=60)
-        async with AsyncHttpClient(timeout_seconds=2, user_agent="StreamWorks-Test", max_connections=2, max_per_host=1) as client:
+        controller = AdaptiveHostController(
+            initial_limit=1, failure_threshold=2, cooldown_seconds=60
+        )
+        async with AsyncHttpClient(
+            timeout_seconds=2,
+            user_agent="StreamWorks-Test",
+            max_connections=2,
+            max_per_host=1,
+        ) as client:
             await client.validate_url(f"{base}/bad", controller)
             await client.validate_url(f"{base}/bad", controller)
             return (await client.validate_url(f"{base}/bad", controller)).failure
@@ -102,8 +195,15 @@ def test_rate_limit_reduces_adaptive_host_budget():
     server, base = _server()
 
     async def exercise() -> int:
-        controller = AdaptiveHostController(initial_limit=8, max_limit=8, failure_threshold=10)
-        async with AsyncHttpClient(timeout_seconds=2, user_agent="StreamWorks-Test", max_connections=8, max_per_host=8) as client:
+        controller = AdaptiveHostController(
+            initial_limit=8, max_limit=8, failure_threshold=10
+        )
+        async with AsyncHttpClient(
+            timeout_seconds=2,
+            user_agent="StreamWorks-Test",
+            max_connections=8,
+            max_per_host=8,
+        ) as client:
             await client.validate_url(f"{base}/rate", controller)
         return int(controller.stats()["127.0.0.1"]["limit"])
 
@@ -124,14 +224,18 @@ def test_offline_benchmark_writes_comparable_report(tmp_path):
     report_path = tmp_path / "benchmark.json"
     try:
         report = benchmark_http_validation(
-            [(f"{base}/ok.ts", True), (f"{base}/html", False), (f"{base}/rate", False)], output_path=report_path,
+            [(f"{base}/ok.ts", True), (f"{base}/html", False), (f"{base}/rate", False)],
+            output_path=report_path,
         )
     finally:
         server.shutdown()
         server.server_close()
     assert report["classification"] == {"false_positive": 0, "false_negative": 0}
     assert report["streams_per_second"] > 0
-    assert json.loads(report_path.read_text(encoding="utf-8"))["schema"] == "iptv-http-benchmark/v1"
+    assert (
+        json.loads(report_path.read_text(encoding="utf-8"))["schema"]
+        == "iptv-http-benchmark/v1"
+    )
 
 
 def test_async_download_batch_retries_transient_get_and_writes_atomically(tmp_path):
@@ -140,8 +244,11 @@ def test_async_download_batch_retries_transient_get_and_writes_atomically(tmp_pa
     try:
         results, hosts = run_http_download_batch(
             jobs=[HttpDownloadJob("source", f"{base}/retry", target)],
-            timeout_seconds=2, user_agent="StreamWorks-Test", max_connections=2,
-            max_per_host=2, retries=1,
+            timeout_seconds=2,
+            user_agent="StreamWorks-Test",
+            max_connections=2,
+            max_per_host=2,
+            retries=1,
         )
     finally:
         server.shutdown()
@@ -149,6 +256,215 @@ def test_async_download_batch_retries_transient_get_and_writes_atomically(tmp_pa
     assert results["source"].ok
     assert target.read_bytes() == b"#EXTM3U\n"
     assert hosts["127.0.0.1"]["retries"] == 1
+
+
+def test_http_hls_failure_stages_and_non_http_protocols(tmp_path):
+    server, base = _server()
+
+    async def exercise():
+        controller = AdaptiveHostController(failure_threshold=20)
+        async with AsyncHttpClient(
+            timeout_seconds=2,
+            user_agent="StreamWorks-Test",
+            retries=0,
+        ) as client:
+            invalid = await client.validate_url(f"{base}/invalid.m3u8", controller)
+            missing = await client.validate_url(
+                f"{base}/missing-segment.m3u8", controller
+            )
+            empty = await client.validate_url(f"{base}/empty-segment.m3u8", controller)
+            unsupported = await client.validate_url("rtsp://camera/live", controller)
+            download = await client.download_url(
+                HttpDownloadJob("rtsp", "rtsp://camera/live", tmp_path / "rtsp"),
+                controller,
+            )
+        return invalid, missing, empty, unsupported, download
+
+    try:
+        invalid, missing, empty, unsupported, download = asyncio.run(exercise())
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert invalid.detail == "invalid HLS manifest"
+    assert invalid.failure is FailureKind.CONTENT_INVALID
+    assert missing.detail == "segment_http=404"
+    assert missing.failure is FailureKind.HTTP_4XX
+    assert empty.failure is FailureKind.CONTENT_INVALID
+    assert unsupported.detail == "non-http protocol"
+    assert download.failure is FailureKind.UNKNOWN
+
+
+def test_download_enforces_byte_limit_and_removes_failed_partial(tmp_path):
+    server, base = _server()
+    limited = tmp_path / "limited.ts"
+    failed = tmp_path / "failed.ts"
+    try:
+        results, _hosts = run_http_download_batch(
+            jobs=[
+                HttpDownloadJob("limited", f"{base}/ok.ts", limited, max_bytes=4),
+                HttpDownloadJob("failed", f"{base}/bad", failed),
+            ],
+            timeout_seconds=2,
+            user_agent="StreamWorks-Test",
+            max_connections=2,
+            max_per_host=2,
+            retries=0,
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert results["limited"].ok
+    assert results["limited"].bytes_written == 4
+    assert limited.read_bytes() == b"stre"
+    assert results["failed"].failure is FailureKind.HTTP_5XX
+    assert not failed.exists()
+    assert not failed.with_name(".failed.ts.part").exists()
+
+
+def test_get_with_retries_retries_timeout_and_propagates_terminal_error(monkeypatch):
+    async def exercise():
+        controller = AdaptiveHostController(retry_budget_per_host=2)
+        state = await controller.acquire("retry.test")
+        assert state is not None
+        client = AsyncHttpClient(timeout_seconds=1, user_agent="test", retries=1)
+        attempts = 0
+
+        async def flaky(_url, *, headers=None):
+            nonlocal attempts
+            attempts += 1
+            if attempts == 1:
+                raise TimeoutError("slow")
+            return 200, "video/mp2t", b"ok", 1.0
+
+        monkeypatch.setattr(client, "get_limited", flaky)
+        result = await client.get_with_retries(
+            "https://retry.test/x", controller, state
+        )
+
+        async def terminal(_url, *, headers=None):
+            raise ValueError("bad request")
+
+        monkeypatch.setattr(client, "get_limited", terminal)
+        with pytest.raises(ValueError, match="bad request"):
+            await client.get_with_retries("https://retry.test/x", controller, state)
+        return attempts, result
+
+    attempts, result = asyncio.run(exercise())
+    assert attempts == 2
+    assert result[0] == 200
+
+
+def test_validation_contains_transport_and_segment_exceptions(monkeypatch):
+    async def exercise():
+        controller = AdaptiveHostController(failure_threshold=20)
+        client = AsyncHttpClient(timeout_seconds=1, user_agent="test")
+
+        async def transport_failure(*_args, **_kwargs):
+            raise TimeoutError("slow")
+
+        monkeypatch.setattr(client, "get_with_retries", transport_failure)
+        transport = await client.validate_url("https://errors.test/live", controller)
+
+        calls = 0
+
+        async def segment_failure(*_args, **_kwargs):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                return (
+                    200,
+                    "application/vnd.apple.mpegurl",
+                    b"#EXTM3U\nsegment.ts\n",
+                    1.0,
+                )
+            raise ConnectionError("segment disconnected")
+
+        monkeypatch.setattr(client, "get_with_retries", segment_failure)
+        segment = await client.validate_url(
+            "https://errors.test/playlist.m3u8", controller
+        )
+        return transport, segment
+
+    transport, segment = asyncio.run(exercise())
+    assert transport.failure is FailureKind.TIMEOUT
+    assert transport.detail == "TimeoutError"
+    assert segment.failure is FailureKind.UNKNOWN
+    assert segment.detail == "ConnectionError"
+
+
+def test_failure_classifier_covers_tls_dns_and_connect(monkeypatch):
+    class TlsError(Exception):
+        pass
+
+    class DnsError(Exception):
+        pass
+
+    class ConnectError(Exception):
+        pass
+
+    monkeypatch.setattr(iptv_http.aiohttp, "ClientConnectorCertificateError", TlsError)
+    monkeypatch.setattr(iptv_http.aiohttp, "ClientConnectorDNSError", DnsError)
+    monkeypatch.setattr(iptv_http.aiohttp, "ClientConnectorError", ConnectError)
+    assert iptv_http._failure_from_exception(TlsError()) is FailureKind.TLS
+    assert iptv_http._failure_from_exception(DnsError()) is FailureKind.DNS
+    assert iptv_http._failure_from_exception(ConnectError()) is FailureKind.CONNECT
+
+
+def test_download_without_range_sends_authorization_and_circuit_can_skip(
+    tmp_path, monkeypatch
+):
+    server, base = _server()
+    target = tmp_path / "authorized.ts"
+    try:
+        result, _hosts = run_http_download_batch(
+            jobs=[
+                HttpDownloadJob(
+                    "authorized",
+                    f"{base}/ok.ts",
+                    target,
+                    authorization="Bearer test",
+                    max_bytes=0,
+                )
+            ],
+            timeout_seconds=2,
+            user_agent="StreamWorks-Test",
+            max_connections=1,
+            max_per_host=1,
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert result["authorized"].ok
+    assert target.read_bytes() == b"stream-data"
+
+    async def skipped():
+        controller = AdaptiveHostController(failure_threshold=1, cooldown_seconds=60)
+        state = await controller.acquire("closed.test")
+        assert state is not None
+        await controller.release(state, FailureKind.CONNECT)
+        client = AsyncHttpClient(timeout_seconds=1, user_agent="test")
+        client._session = object()  # type: ignore[assignment]
+        return await client.download_url(
+            HttpDownloadJob("skip", "https://closed.test/x", tmp_path / "skip"),
+            controller,
+        )
+
+    assert asyncio.run(skipped()).failure is FailureKind.SKIPPED_HOST
+
+
+def test_adaptive_waiter_stops_when_circuit_opens() -> None:
+    async def exercise():
+        controller = AdaptiveHostController(
+            initial_limit=1, failure_threshold=1, cooldown_seconds=60
+        )
+        first = await controller.acquire("wait.test")
+        assert first is not None
+        waiter = asyncio.create_task(controller.acquire("wait.test"))
+        await asyncio.sleep(0)
+        await controller.release(first, FailureKind.CONNECT)
+        return await waiter
+
+    assert asyncio.run(exercise()) is None
 
 
 def test_async_validation_bounds_live_tasks_to_global_connection_budget(monkeypatch):
@@ -176,21 +492,32 @@ def test_async_validation_bounds_live_tasks_to_global_connection_budget(monkeypa
     assert maximum == 3
 
 
-def test_pipeline_uses_async_preflight_and_emits_stage_metrics(project_env, monkeypatch):
+def test_pipeline_uses_async_preflight_and_emits_stage_metrics(
+    project_env, monkeypatch
+):
     server, base = _server()
     try:
         current = project_env["current"]
         current.joinpath("normalized.m3u").write_text(
-            make_m3u(("ok", "Canal OK", f"{base}/ok.ts"), ("html", "HTML", f"{base}/html")), encoding="utf-8",
+            make_m3u(
+                ("ok", "Canal OK", f"{base}/ok.ts"), ("html", "HTML", f"{base}/html")
+            ),
+            encoding="utf-8",
         )
         monkeypatch.setattr(iptv_pipeline, "DEFAULT_ACTIVE_PROBE", False)
         monkeypatch.setattr(iptv_pipeline, "DEFAULT_HOST_PREFILTER", False)
         monkeypatch.setattr(iptv_pipeline, "DEFAULT_ASYNC_HTTP", True)
-        report = iptv_pipeline.validate_playlist(current / "normalized.m3u", timeout=2, workers=2, use_cache=False)
+        report = iptv_pipeline.validate_playlist(
+            current / "normalized.m3u", timeout=2, workers=2, use_cache=False
+        )
     finally:
         server.shutdown()
         server.server_close()
-    saved = json.loads((project_env["reports"] / iptv_pipeline.today_str() / "validation.json").read_text(encoding="utf-8"))
+    saved = json.loads(
+        (
+            project_env["reports"] / iptv_pipeline.today_str() / "validation.json"
+        ).read_text(encoding="utf-8")
+    )
     assert report["valid"] == 1
     assert report["invalid"] == 1
     assert report["async_http"]["used"] is True
@@ -203,7 +530,9 @@ def test_fetch_sources_uses_async_batch_for_http_sources(project_env, monkeypatc
         monkeypatch.setattr(
             iptv_pipeline,
             "load_all_fetch_specs",
-            lambda: [SourceSpec("fixture", f"{base}/playlist.m3u8", "test", "", "fetch")],
+            lambda: [
+                SourceSpec("fixture", f"{base}/playlist.m3u8", "test", "", "fetch")
+            ],
         )
         monkeypatch.setattr(iptv_pipeline, "DEFAULT_ASYNC_HTTP", True)
         report = iptv_pipeline.fetch_sources(timeout=2, workers=2)
@@ -211,4 +540,6 @@ def test_fetch_sources_uses_async_batch_for_http_sources(project_env, monkeypatc
         server.shutdown()
         server.server_close()
     assert report["ok"] == 1
-    assert (project_env["raw"] / iptv_pipeline.today_str() / "test" / "fixture.m3u").exists()
+    assert (
+        project_env["raw"] / iptv_pipeline.today_str() / "test" / "fixture.m3u"
+    ).exists()

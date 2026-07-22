@@ -23,9 +23,7 @@ def _make_snapshots(root, names):
         os.utime(snap, (stamp, stamp))
 
 
-def test_prune_snapshots_keeps_recent_and_pointer_referenced(
-    project_env, monkeypatch
-):
+def test_prune_snapshots_keeps_recent_and_pointer_referenced(project_env, monkeypatch):
     snapshots = project_env["tmp"] / "snapshots"
     _make_snapshots(snapshots, ["old-a", "old-b", "mid", "new-1", "new-2"])
     pointer = project_env["tmp"] / "current.json"
@@ -97,15 +95,32 @@ def test_apply_logo_overrides_fills_only_missing_logo(project_env):
     assert 'tvg-logo="https://logo.example/b.png"' in profile
 
 
-def test_scan_logos_adopts_accessible_candidate_during_run(
-    project_env, monkeypatch
-):
-    current = project_env["current"]
-    (current / "normalized.m3u").write_text(
-        make_m3u(("one", "Canal", "https://stream.example/live.m3u8")),
+def test_normalize_removes_malformed_logo_and_keeps_valid_logo(project_env):
+    master = project_env["current"] / "master.m3u"
+    master.write_text(
+        "#EXTM3U\n"
+        '#EXTINF:-1 tvg-logo="height=",Inválida\n'
+        "https://stream.example/invalid.m3u8\n"
+        '#EXTINF:-1 tvg-logo="https://cdn.example/valid.png",Válida\n'
+        "https://stream.example/valid.m3u8\n",
         encoding="utf-8",
     )
-    candidates = iptv_logo.logo_candidates(title="Canal", tvg_id="one")
+
+    report = iptv_pipeline.normalize_playlist(master)
+
+    assert report["invalid_logos_removed"] == 1
+    normalized = (project_env["current"] / "normalized.m3u").read_text(encoding="utf-8")
+    assert 'tvg-logo="height="' not in normalized
+    assert 'tvg-logo="https://cdn.example/valid.png"' in normalized
+
+
+def test_scan_logos_adopts_accessible_candidate_during_run(project_env, monkeypatch):
+    current = project_env["current"]
+    (current / "normalized.m3u").write_text(
+        make_m3u(("one.br", "Canal", "https://stream.example/live.m3u8")),
+        encoding="utf-8",
+    )
+    candidates = iptv_logo.logo_candidates(title="Canal", tvg_id="one.br")
     best_url = candidates[0][0]
 
     def fake_scan(**kwargs):
@@ -144,6 +159,49 @@ def test_scan_logos_adopts_accessible_candidate_during_run(
             ).fetchall()
         ]
     assert attrs and any(best_url in item for item in attrs)
+
+
+def test_scan_logos_replaces_declared_logo_only_after_validated_fallback(
+    project_env, monkeypatch
+):
+    current = project_env["current"]
+    explicit = "https://dead.example/logo.png"
+    content = (
+        "#EXTM3U\n"
+        f'#EXTINF:-1 tvg-id="canal.us" group-title="Test" tvg-logo="{explicit}",Canal News\n'
+        "https://stream.example/news.m3u8\n"
+    )
+    (current / "normalized.m3u").write_text(content, encoding="utf-8")
+    fallback = iptv_logo.logo_candidates(
+        title="Canal News",
+        tvg_id="canal.us",
+        explicit_url=explicit,
+        country_code="us",
+        fallback_with_explicit=True,
+    )[1][0]
+
+    def fake_scan(**kwargs):
+        return {
+            url: iptv_logo.LogoResult(
+                url,
+                "accessible" if url == fallback else "inaccessible",
+                "image/png" if url == fallback else "",
+                http_status=200 if url == fallback else 404,
+            )
+            for url in kwargs["urls"]
+        }
+
+    monkeypatch.setattr(iptv_pipeline, "run_logo_scan", fake_scan)
+    run = PipelineRun.create([])
+    monkeypatch.setattr(iptv_pipeline, "current_pipeline_run", lambda: run)
+
+    report = iptv_pipeline.scan_logos(current / "normalized.m3u")
+
+    assert report["fallback_successes"] == 1
+    assert report["replaced_declared_logos"] == 1
+    updated = (current / "normalized.m3u").read_text(encoding="utf-8")
+    assert f'tvg-logo="{fallback}"' in updated
+    assert explicit not in updated
 
 
 def test_cutover_status_mode_follows_active_pointer(project_env, monkeypatch):

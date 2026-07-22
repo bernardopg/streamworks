@@ -127,6 +127,41 @@ def which(binary: str) -> str | None:
     return shutil.which(binary)
 
 
+@dataclass(frozen=True)
+class OpsRuntime:
+    """Fronteira injetável para efeitos externos dos comandos operacionais.
+
+    Os métodos consultam os símbolos do módulo no momento da chamada. Isso
+    preserva compatibilidade com integrações e testes que já substituem
+    ``which``/``subprocess`` e permite runtimes determinísticos novos.
+    """
+
+    def find_binary(self, binary: str) -> str | None:
+        return which(binary)
+
+    def popen(self, argv: list[str], **kwargs: Any) -> subprocess.Popen[Any]:
+        return subprocess.Popen(argv, **kwargs)
+
+    def run(self, argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(argv, **kwargs)
+
+    def open_browser(self, url: str) -> bool:
+        return webbrowser.open(url)
+
+    def sleep(self, seconds: float) -> None:
+        time.sleep(seconds)
+
+    def connect_sqlite(self, path: Path) -> sqlite3.Connection:
+        return sqlite3.connect(path)
+
+
+DEFAULT_OPS_RUNTIME = OpsRuntime()
+
+
+def _ops_runtime(runtime: OpsRuntime | None) -> OpsRuntime:
+    return runtime or DEFAULT_OPS_RUNTIME
+
+
 def as_text(value: object) -> str:
     if isinstance(value, bool):
         return "true" if value else "false"
@@ -182,20 +217,28 @@ def automation_cron_line(schedule: str, command: str) -> str:
     return f"{schedule} cd '{ROOT}' && '{PYTHON}' '{SRC / 'iptv_ops.py'}' {command} >> '{ROOT / 'logs' / 'cron.log'}' 2>&1"
 
 
-def open_url(url: str) -> None:
-    opener = which("xdg-open")
+def open_url(url: str, *, runtime: OpsRuntime | None = None) -> None:
+    runtime = _ops_runtime(runtime)
+    opener = runtime.find_binary("xdg-open")
     if opener:
-        subprocess.Popen(
+        runtime.popen(
             [opener, url],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             start_new_session=True,
         )
         return
-    webbrowser.open(url)
+    runtime.open_browser(url)
 
 
-def launch_player(url: str, player: str = "mpv", title: str = "Canal") -> None:
+def launch_player(
+    url: str,
+    player: str = "mpv",
+    title: str = "Canal",
+    *,
+    runtime: OpsRuntime | None = None,
+) -> None:
+    runtime = _ops_runtime(runtime)
     url = url.strip()
     title = title.strip() or "Canal"
     if not url:
@@ -203,17 +246,17 @@ def launch_player(url: str, player: str = "mpv", title: str = "Canal") -> None:
 
     match player:
         case "mpv":
-            binary = which("mpv")
+            binary = runtime.find_binary("mpv")
             args = (
                 [binary, "--fs", f"--force-media-title={title}", url]
                 if binary
                 else None
             )
         case "vlc":
-            binary = which("vlc")
+            binary = runtime.find_binary("vlc")
             args = [binary, f"--meta-title={title}", url] if binary else None
         case "ffplay":
-            binary = which("ffplay")
+            binary = runtime.find_binary("ffplay")
             args = [binary, "-fs", "-window_title", title, url] if binary else None
         case _:
             raise ValueError(f"Player desconhecido: {player}")
@@ -221,7 +264,7 @@ def launch_player(url: str, player: str = "mpv", title: str = "Canal") -> None:
     if not args or args[0] is None:
         raise FileNotFoundError(f"Executavel nao encontrado para player: {player}")
 
-    subprocess.Popen(
+    runtime.popen(
         args,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
@@ -246,26 +289,32 @@ def kodi_addon_installed(addon_id: str) -> bool:
     return any(path.exists() for path in kodi_addon_dirs(addon_id))
 
 
-def enable_kodi_addon_db(addon_id: str) -> None:
+def enable_kodi_addon_db(addon_id: str, *, runtime: OpsRuntime | None = None) -> None:
+    runtime = _ops_runtime(runtime)
     db_path = KODI_USERDATA / "Database" / "Addons33.db"
     if not db_path.exists():
         return
-    with sqlite3.connect(db_path) as conn:
-        conn.execute(
-            """
-            insert into installed(addonID, enabled, installDate, lastUpdated, lastUsed, origin, disabledReason)
-            values(?, 1, datetime('now'), datetime('now'), '', '', 0)
-            on conflict(addonID) do update set
-              enabled = 1,
-              disabledReason = 0,
-              lastUpdated = datetime('now')
-            """,
-            (addon_id,),
-        )
-        conn.commit()
+    with contextlib.closing(runtime.connect_sqlite(db_path)) as conn:
+        with conn:
+            conn.execute(
+                """
+                insert into installed(addonID, enabled, installDate, lastUpdated, lastUsed, origin, disabledReason)
+                values(?, 1, datetime('now'), datetime('now'), '', '', 0)
+                on conflict(addonID) do update set
+                  enabled = 1,
+                  disabledReason = 0,
+                  lastUpdated = datetime('now')
+                """,
+                (addon_id,),
+            )
 
 
-def install_kodi_addon_from_build(addon_id: str, source_dir: Path) -> dict[str, str]:
+def install_kodi_addon_from_build(
+    addon_id: str,
+    source_dir: Path,
+    *,
+    runtime: OpsRuntime | None = None,
+) -> dict[str, str]:
     source_dir = source_dir.expanduser().resolve()
     if not (source_dir / "addon.xml").exists():
         raise FileNotFoundError(f"addon.xml nao encontrado em {source_dir}")
@@ -286,7 +335,7 @@ def install_kodi_addon_from_build(addon_id: str, source_dir: Path) -> dict[str, 
         shutil.move(str(target_dir), str(backup_path))
         backup = str(backup_path)
     shutil.copytree(source_dir, target_dir)
-    enable_kodi_addon_db(addon_id)
+    enable_kodi_addon_db(addon_id, runtime=runtime)
     return {
         "addon": addon_id,
         "installed": str(target_dir),
@@ -297,15 +346,17 @@ def install_kodi_addon_from_build(addon_id: str, source_dir: Path) -> dict[str, 
 
 def install_kodi_inputstreams(
     source_root: Path = KODI_BUILD_ROOT,
+    *,
+    runtime: OpsRuntime | None = None,
 ) -> dict[str, object]:
     source_root = source_root.expanduser().resolve()
     installed = [
-        install_kodi_addon_from_build(addon_id, source_root / addon_id)
+        install_kodi_addon_from_build(addon_id, source_root / addon_id, runtime=runtime)
         for addon_id in KODI_REQUIRED_INPUTSTREAMS
     ]
     return {
         "installed": installed,
-        "status": kodi_status(),
+        "status": kodi_status(runtime=runtime),
     }
 
 
@@ -358,6 +409,7 @@ def install_kodi_iptv_simple(
     playlist_url: str | None = None,
     prefer_remote: bool = False,
     control_room_url: str = CONTROL_ROOM_URL,
+    runtime: OpsRuntime | None = None,
 ) -> dict[str, object]:
     source_dir = source_dir.expanduser().resolve()
     if not (source_dir / "addon.xml").exists():
@@ -387,7 +439,7 @@ def install_kodi_iptv_simple(
         prefer_remote=prefer_remote,
         control_room_url=control_room_url,
     )
-    enable_kodi_addon_db("pvr.iptvsimple")
+    enable_kodi_addon_db("pvr.iptvsimple", runtime=runtime)
 
     return {
         "installed": str(target_dir),
@@ -395,7 +447,7 @@ def install_kodi_iptv_simple(
         "backup": backup,
         "playlist": str(playlist_ref),
         "settings": str(KODI_ADDON_DATA / "settings.xml"),
-        "status": kodi_status(),
+        "status": kodi_status(runtime=runtime),
     }
 
 
@@ -511,7 +563,9 @@ def launch_kodi(
     playlist_url: str | None = None,
     prefer_remote: bool = False,
     control_room_url: str = CONTROL_ROOM_URL,
+    runtime: OpsRuntime | None = None,
 ) -> dict[str, str]:
+    runtime = _ops_runtime(runtime)
     playlist = setup_kodi_addon(
         list_path,
         epg_url,
@@ -519,9 +573,9 @@ def launch_kodi(
         prefer_remote=prefer_remote,
         control_room_url=control_room_url,
     )
-    kodi = which("kodi")
+    kodi = runtime.find_binary("kodi")
     if kodi:
-        subprocess.Popen(
+        runtime.popen(
             [kodi],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
@@ -536,14 +590,15 @@ def launch_kodi(
     }
 
 
-def kodi_status() -> dict[str, object]:
+def kodi_status(*, runtime: OpsRuntime | None = None) -> dict[str, object]:
+    runtime = _ops_runtime(runtime)
     missing_inputstreams = [
         addon_id
         for addon_id in KODI_REQUIRED_INPUTSTREAMS
         if not kodi_addon_installed(addon_id)
     ]
     return {
-        "kodi_binary": which("kodi") or "",
+        "kodi_binary": runtime.find_binary("kodi") or "",
         "pvr_iptvsimple": "installed" if kodi_iptv_simple_installed() else "missing",
         "checked_addon_dirs": [str(path) for path in KODI_IPTV_SIMPLE_ADDON_DIRS],
         "missing_inputstreams": missing_inputstreams,
@@ -556,9 +611,14 @@ def kodi_status() -> dict[str, object]:
 
 
 def open_control_room(
-    host: str = "127.0.0.1", port: int = 8472, open_browser: bool = True
+    host: str = "127.0.0.1",
+    port: int = 8472,
+    open_browser: bool = True,
+    *,
+    runtime: OpsRuntime | None = None,
 ) -> dict[str, object]:
-    proc = subprocess.Popen(
+    runtime = _ops_runtime(runtime)
+    proc = runtime.popen(
         [PYTHON, str(CONTROL_ROOM), "--host", host, "--port", str(port)],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
@@ -566,8 +626,8 @@ def open_control_room(
         start_new_session=True,
     )
     if open_browser:
-        time.sleep(0.4)
-        open_url(f"http://{host}:{port}/")
+        runtime.sleep(0.4)
+        open_url(f"http://{host}:{port}/", runtime=runtime)
     return {"pid": proc.pid, "url": f"http://{host}:{port}/"}
 
 
@@ -583,7 +643,9 @@ def write_systemd_user_unit(
     *,
     calendar: str = "*-*-* 05,17:00:00",
     command: str = "daily",
+    runtime: OpsRuntime | None = None,
 ) -> dict[str, object]:
+    runtime = _ops_runtime(runtime)
     command = normalize_automation_command(command)
     calendar = calendar.strip() or "*-*-* 05,17:00:00"
     systemd_user_dir = (
@@ -628,12 +690,12 @@ def write_systemd_user_unit(
     service_path.write_text(service_text + "\n", encoding="utf-8")
     timer_path.write_text(timer_text + "\n", encoding="utf-8")
 
-    systemctl = which("systemctl")
+    systemctl = runtime.find_binary("systemctl")
     warnings: list[str] = []
 
     if systemctl:
-        subprocess.run([systemctl, "--user", "daemon-reload"], check=False)
-        enable_proc = subprocess.run(
+        runtime.run([systemctl, "--user", "daemon-reload"], check=False)
+        enable_proc = runtime.run(
             [systemctl, "--user", "enable", "--now", timer_path.name],
             capture_output=True,
             text=True,
@@ -646,7 +708,7 @@ def write_systemd_user_unit(
             )
 
         # Detecta se o timer ficou realmente ativo
-        active_proc = subprocess.run(
+        active_proc = runtime.run(
             [systemctl, "--user", "is-active", timer_path.name],
             capture_output=True,
             text=True,
@@ -656,7 +718,7 @@ def write_systemd_user_unit(
 
         if not timer_active:
             # Verifica se o daemon do usuario esta rodando
-            daemon_proc = subprocess.run(
+            daemon_proc = runtime.run(
                 [systemctl, "--user", "status"],
                 capture_output=True,
                 text=True,
@@ -691,7 +753,8 @@ def write_systemd_user_unit(
     return result
 
 
-def remove_systemd_user_unit() -> dict[str, str]:
+def remove_systemd_user_unit(*, runtime: OpsRuntime | None = None) -> dict[str, str]:
+    runtime = _ops_runtime(runtime)
     systemd_user_dir = (
         Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
         / "systemd"
@@ -699,12 +762,12 @@ def remove_systemd_user_unit() -> dict[str, str]:
     )
     service_path = systemd_user_dir / "iptv-refresh.service"
     timer_path = systemd_user_dir / "iptv-refresh.timer"
-    systemctl = which("systemctl")
+    systemctl = runtime.find_binary("systemctl")
     if systemctl:
-        subprocess.run(
+        runtime.run(
             [systemctl, "--user", "disable", "--now", timer_path.name], check=False
         )
-        subprocess.run([systemctl, "--user", "daemon-reload"], check=False)
+        runtime.run([systemctl, "--user", "daemon-reload"], check=False)
     service_path.unlink(missing_ok=True)
     timer_path.unlink(missing_ok=True)
     return {
@@ -720,12 +783,14 @@ def write_cron_entry(
     command: str = "daily",
     dry_run: bool = False,
     replace_existing: bool = False,
+    runtime: OpsRuntime | None = None,
 ) -> dict[str, str]:
+    runtime = _ops_runtime(runtime)
     cron_line = automation_cron_line(schedule, command)
-    crontab = which("crontab")
+    crontab = runtime.find_binary("crontab")
     if not crontab:
         raise FileNotFoundError("crontab nao encontrado")
-    current = subprocess.run(
+    current = runtime.run(
         [crontab, "-l"],
         capture_output=True,
         text=True,
@@ -753,7 +818,7 @@ def write_cron_entry(
 
     updated_lines = existing_lines + [cron_line]
     updated = "\n".join(updated_lines).strip() + "\n"
-    proc = subprocess.run(
+    proc = runtime.run(
         [crontab, "-"], input=updated, text=True, capture_output=True, check=False
     )
     if proc.returncode != 0:
@@ -768,11 +833,12 @@ def write_cron_entry(
     }
 
 
-def remove_cron_entry() -> dict[str, str]:
-    crontab = which("crontab")
+def remove_cron_entry(*, runtime: OpsRuntime | None = None) -> dict[str, str]:
+    runtime = _ops_runtime(runtime)
+    crontab = runtime.find_binary("crontab")
     if not crontab:
         raise FileNotFoundError("crontab nao encontrado")
-    current = subprocess.run(
+    current = runtime.run(
         [crontab, "-l"],
         capture_output=True,
         text=True,
@@ -783,7 +849,7 @@ def remove_cron_entry() -> dict[str, str]:
         line for line in existing.splitlines() if str(SRC / "iptv_ops.py") not in line
     ]
     updated = ("\n".join(filtered).strip() + "\n") if filtered else ""
-    proc = subprocess.run(
+    proc = runtime.run(
         [crontab, "-"], input=updated, text=True, capture_output=True, check=False
     )
     if proc.returncode != 0:
@@ -798,7 +864,8 @@ def _extract_command_from_execstart(text: str) -> str:
     return match.group(1) if match else "daily"
 
 
-def get_systemd_user_status() -> dict[str, object]:
+def get_systemd_user_status(*, runtime: OpsRuntime | None = None) -> dict[str, object]:
+    runtime = _ops_runtime(runtime)
     systemd_user_dir = (
         Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
         / "systemd"
@@ -816,15 +883,15 @@ def get_systemd_user_status() -> dict[str, object]:
 
     enabled = False
     active = False
-    systemctl = which("systemctl")
+    systemctl = runtime.find_binary("systemctl")
     if systemctl and timer_path.exists():
-        enabled_proc = subprocess.run(
+        enabled_proc = runtime.run(
             [systemctl, "--user", "is-enabled", timer_path.name],
             capture_output=True,
             text=True,
             check=False,
         )
-        active_proc = subprocess.run(
+        active_proc = runtime.run(
             [systemctl, "--user", "is-active", timer_path.name],
             capture_output=True,
             text=True,
@@ -844,8 +911,9 @@ def get_systemd_user_status() -> dict[str, object]:
     }
 
 
-def get_cron_status() -> dict[str, object]:
-    crontab = which("crontab")
+def get_cron_status(*, runtime: OpsRuntime | None = None) -> dict[str, object]:
+    runtime = _ops_runtime(runtime)
+    crontab = runtime.find_binary("crontab")
     if not crontab:
         return {
             "installed": False,
@@ -854,9 +922,7 @@ def get_cron_status() -> dict[str, object]:
             "command": "",
             "line": "",
         }
-    current = subprocess.run(
-        [crontab, "-l"], capture_output=True, text=True, check=False
-    )
+    current = runtime.run([crontab, "-l"], capture_output=True, text=True, check=False)
     existing = current.stdout if current.returncode == 0 else ""
     for line in existing.splitlines():
         if str(SRC / "iptv_ops.py") not in line:

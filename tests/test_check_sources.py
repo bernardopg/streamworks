@@ -101,14 +101,18 @@ def test_main_prints_only_transitions(tmp_path: Path, monkeypatch, capsys) -> No
         check_sources, "probe_quarantined", lambda _url: (True, "host vivo")
     )
     check_sources.main()
-    out = capsys.readouterr().out
+    assert capsys.readouterr().out == ""  # 1/3: ainda não é recuperação estável
+    check_sources.main()
+    assert capsys.readouterr().out == ""  # 2/3
+    check_sources.main()
+    out = capsys.readouterr().out  # 3/3 confirma a transição
     assert "quarentena" in out and "REVIVEU" in out
 
     check_sources.main()
     assert capsys.readouterr().out == ""  # sem nova transição, sem spam
 
     state = json.loads((root / "data" / "source_watch.json").read_text())
-    assert state["version"] == 2
+    assert state["version"] == 3
     assert state["monitor"] == {"issues": []}
     assert state["sources"]["ativa"]["ok"] is True
     assert state["sources"]["quarentena"]["ok"] is True
@@ -156,10 +160,44 @@ def test_main_marks_active_source_missing_from_fetch_as_broken(
     monkeypatch.setattr(check_sources, "ROOT", root)
 
     check_sources.main()
+    assert capsys.readouterr().out == ""  # primeira falha apenas arma a histerese
+    check_sources.main()
 
     assert "Fonte 'ativa' QUEBROU (ausente do fetch.json)." in capsys.readouterr().out
     state = json.loads(state_file.read_text())
     assert state["sources"]["ativa"]["ok"] is False
+
+
+def test_quarantined_candidate_loses_stability_without_claiming_it_broke(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    root = tmp_path / "streamworks"
+    (root / "config").mkdir(parents=True)
+    (root / "config" / "sources.txt").write_text(
+        "# q|https://example.test/q.m3u|g|n\n", encoding="utf-8"
+    )
+    report = root / "data" / "reports" / "2026-07-14"
+    report.mkdir(parents=True)
+    (report / "fetch.json").write_text("[]", encoding="utf-8")
+    (report / "ranking.csv").write_text(
+        "source,total,valid,invalid,success_rate,score\n", encoding="utf-8"
+    )
+    state = root / "data" / "source_watch.json"
+    state.write_text(
+        json.dumps({"sources": {"q": {"ok": True}}, "monitor": {"issues": []}}),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(check_sources, "ROOT", root)
+    monkeypatch.setattr(
+        check_sources, "probe_quarantined", lambda _url: (False, "DNS instável")
+    )
+
+    check_sources.main()
+    assert capsys.readouterr().out == ""
+    check_sources.main()
+    out = capsys.readouterr().out
+    assert "perdeu estabilidade" in out
+    assert "QUEBROU" not in out
 
 
 def test_main_preserves_active_state_when_report_is_stale(
@@ -191,7 +229,7 @@ def test_active_and_quarantined_sources_includes_latest_discovery(
     (tmp_path / "config" / "sources.txt").write_text(
         "configurada|https://example.test/config.m3u|g|n\n", encoding="utf-8"
     )
-    discovery = tmp_path / "data" / "discovery" / "2026-07-14"
+    discovery = tmp_path / "data" / "discovered" / "2026-07-14"
     discovery.mkdir(parents=True)
     (discovery / "discovered_sources.txt").write_text(
         "descoberta|https://example.test/discovered.m3u|g|n\n", encoding="utf-8"
@@ -204,3 +242,272 @@ def test_active_and_quarantined_sources_includes_latest_discovery(
         "descoberta": "https://example.test/discovered.m3u",
     }
     assert quarantined == {}
+
+
+@pytest.mark.parametrize(
+    ("fetch", "warning", "usable"),
+    [
+        ("not-json", "fetch.json ausente ou inválido", False),
+        ('{"wrong": true}', "fetch.json tem formato inválido", False),
+    ],
+)
+def test_active_status_rejects_invalid_fetch_report(
+    tmp_path: Path, fetch: str, warning: str, usable: bool
+) -> None:
+    (tmp_path / "fetch.json").write_text(fetch, encoding="utf-8")
+    status, warnings, actual_usable = check_sources.active_status(tmp_path, {"a"})
+    assert status == {}
+    assert warnings == [warning]
+    assert actual_usable is usable
+
+
+def test_active_status_tolerates_invalid_ranking_rows(tmp_path: Path) -> None:
+    (tmp_path / "fetch.json").write_text(
+        '[{"name":"a","status":"ok"}]', encoding="utf-8"
+    )
+    (tmp_path / "ranking.csv").write_text(
+        "source,total,valid\na,not-a-number,0\n", encoding="utf-8"
+    )
+    status, warnings, usable = check_sources.active_status(tmp_path, {"a"})
+    assert status["a"][0] is True
+    assert warnings == ["ranking.csv ausente ou inválido; checagem de 0 válidos pulada"]
+    assert usable is True
+
+
+def test_active_status_skips_foreign_and_malformed_rows(tmp_path: Path) -> None:
+    (tmp_path / "fetch.json").write_text(
+        json.dumps(
+            [
+                None,
+                {"name": 123, "status": "ok"},
+                {"name": "foreign", "status": "ok"},
+                {"name": "a", "status": "ok"},
+            ]
+        ),
+        encoding="utf-8",
+    )
+    (tmp_path / "ranking.csv").write_text(
+        "source,total,valid\nforeign,10,0\na,5,0\n", encoding="utf-8"
+    )
+    status, warnings, usable = check_sources.active_status(tmp_path, {"a"})
+    assert status == {"a": (True, "")}
+    assert warnings == [] and usable is True
+
+
+class _Response:
+    def __init__(self, body: bytes = b"", status: int = 200):
+        self.body = body
+        self.status = status
+
+    def read(self, _limit: int) -> bytes:
+        return self.body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        return None
+
+
+def test_probe_quarantined_classifies_playlist_and_hosts(monkeypatch) -> None:
+    monkeypatch.setattr(
+        check_sources.urllib.request,
+        "urlopen",
+        lambda *_a, **_k: (_ for _ in ()).throw(OSError("offline")),
+    )
+    assert check_sources.probe_quarantined("https://x.test/list.m3u") == (
+        False,
+        "playlist inacessível",
+    )
+
+    monkeypatch.setattr(
+        check_sources.urllib.request,
+        "urlopen",
+        lambda *_a, **_k: _Response(b"#EXTM3U\n# sem streams\n"),
+    )
+    assert check_sources.probe_quarantined("https://x.test/list.m3u") == (
+        False,
+        "playlist sem URLs de stream",
+    )
+
+    playlist = b"#EXTM3U\nhttps://one.test/live\nhttps://two.test/live\n"
+    monkeypatch.setattr(
+        check_sources.urllib.request, "urlopen", lambda *_a, **_k: _Response(playlist)
+    )
+    monkeypatch.setattr(check_sources, "_resolves", lambda _host: False)
+    assert (
+        "nenhum dos 2 hosts"
+        in check_sources.probe_quarantined("https://x.test/list.m3u")[1]
+    )
+
+
+def test_probe_quarantined_samples_live_host(monkeypatch) -> None:
+    calls = 0
+
+    def urlopen(_request, **_kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return _Response(b"https://live.test/channel.m3u8\n")
+        return _Response(status=206)
+
+    monkeypatch.setattr(check_sources.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(check_sources, "_resolves", lambda _host: True)
+    ok, detail = check_sources.probe_quarantined("https://x.test/list.m3u")
+    assert ok is True
+    assert detail == "host live.test respondendo"
+
+
+def test_probe_quarantined_limits_hosts_and_handles_failed_samples(monkeypatch) -> None:
+    urls = "\n".join(f"https://host-{index}.test/live" for index in range(20))
+    calls = 0
+
+    def urlopen(_request, **_kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return _Response(urls.encode())
+        raise OSError("offline")
+
+    monkeypatch.setattr(check_sources.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(check_sources, "_resolves", lambda _host: True)
+    ok, detail = check_sources.probe_quarantined("https://x.test/list.m3u")
+    assert ok is False
+    assert detail.startswith("10 hosts resolvem")
+    assert calls == 1 + check_sources.MAX_SAMPLES
+
+
+def test_resolves_reports_dns_result(monkeypatch) -> None:
+    monkeypatch.setattr(check_sources.socket, "getaddrinfo", lambda *_a: [(1,)])
+    assert check_sources._resolves("ok.test") is True
+    monkeypatch.setattr(
+        check_sources.socket,
+        "getaddrinfo",
+        lambda *_a: (_ for _ in ()).throw(OSError("dns")),
+    )
+    assert check_sources._resolves("bad.test") is False
+
+
+def test_probe_all_quarantined_contains_probe_exception(monkeypatch) -> None:
+    def probe(url: str):
+        if "bad" in url:
+            raise RuntimeError("falha inesperada")
+        return True, "ok"
+
+    monkeypatch.setattr(check_sources, "probe_quarantined", probe)
+    result = check_sources.probe_all_quarantined(
+        {"good": "https://good.test", "bad": "https://bad.test"}
+    )
+    assert result["good"] == (True, "ok")
+    assert result["bad"] == (False, "erro na sonda: falha inesperada")
+    assert check_sources.probe_all_quarantined({}) == {}
+
+
+def test_read_state_handles_invalid_current_and_legacy_formats(tmp_path: Path) -> None:
+    state = tmp_path / "state.json"
+    assert check_sources._read_state(state) == ({}, [])
+    state.write_text("[]", encoding="utf-8")
+    assert check_sources._read_state(state) == ({}, [])
+    state.write_text('{"a":true,"ignored":"yes"}', encoding="utf-8")
+    assert check_sources._read_state(state) == ({"a": {"ok": True}}, [])
+    state.write_text(
+        '{"sources":{"a":{"ok":true},"bad":1},"monitor":{"issues":["x",2]}}',
+        encoding="utf-8",
+    )
+    assert check_sources._read_state(state) == ({"a": {"ok": True}}, ["x"])
+
+
+def test_discovery_prefers_newest_across_current_and_legacy_paths(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "sources.txt").write_text("", encoding="utf-8")
+    legacy = tmp_path / "data" / "discovery" / "2026-07-13"
+    current = tmp_path / "data" / "discovered" / "2026-07-14"
+    legacy.mkdir(parents=True)
+    current.mkdir(parents=True)
+    legacy.joinpath("discovered_sources.txt").write_text(
+        "old|https://old.test/list|g|n\n", encoding="utf-8"
+    )
+    current.joinpath("discovered_sources.txt").write_text(
+        "new|https://new.test/list|g|n\n", encoding="utf-8"
+    )
+    active, _ = check_sources.active_and_quarantined_sources(tmp_path)
+    assert active == {"new": "https://new.test/list"}
+
+
+def test_advance_observation_requires_thresholds(monkeypatch) -> None:
+    monkeypatch.setattr(check_sources, "ACTIVE_FAILURE_THRESHOLD", 2)
+    state = {"ok": True}
+    state, transitioned = check_sources._advance_observation(
+        state, observed_ok=False, detail="down", kind="active"
+    )
+    assert transitioned is False and state["ok"] is True
+    state, transitioned = check_sources._advance_observation(
+        state, observed_ok=False, detail="down", kind="active"
+    )
+    assert transitioned is True and state["ok"] is False
+    state, transitioned = check_sources._advance_observation(
+        state, observed_ok=True, detail="up", kind="active"
+    )
+    assert transitioned is False and state["ok"] is False
+    state, transitioned = check_sources._advance_observation(
+        state, observed_ok=True, detail="up", kind="active"
+    )
+    assert transitioned is True and state["ok"] is True
+
+
+def test_main_without_reports_then_reports_recovery(
+    tmp_path, monkeypatch, capsys
+) -> None:
+    root = tmp_path / "streamworks"
+    (root / "config").mkdir(parents=True)
+    (root / "config/sources.txt").write_text(
+        "ativa|https://a.test/list|g|n\n", encoding="utf-8"
+    )
+    monkeypatch.setattr(check_sources, "ROOT", root)
+    check_sources.main()
+    assert "nenhum relatório" in capsys.readouterr().out
+
+    report = root / "data/reports/2026-07-14"
+    report.mkdir(parents=True)
+    (report / "fetch.json").write_text(
+        '[{"name":"ativa","status":"ok"}]', encoding="utf-8"
+    )
+    (report / "ranking.csv").write_text(
+        "source,total,valid\nativa,10,10\n", encoding="utf-8"
+    )
+    check_sources.main()
+    assert "relatórios íntegros" in capsys.readouterr().out
+
+
+def test_main_prints_active_recovery(tmp_path, monkeypatch, capsys) -> None:
+    root = tmp_path / "streamworks"
+    (root / "config").mkdir(parents=True)
+    (root / "config/sources.txt").write_text(
+        "ativa|https://a.test/list|g|n\n", encoding="utf-8"
+    )
+    report = root / "data/reports/2026-07-14"
+    report.mkdir(parents=True)
+    (report / "fetch.json").write_text(
+        '[{"name":"ativa","status":"ok"}]', encoding="utf-8"
+    )
+    (report / "ranking.csv").write_text(
+        "source,total,valid\nativa,10,10\n", encoding="utf-8"
+    )
+    state = root / "data/source_watch.json"
+    state.write_text(
+        json.dumps(
+            {
+                "version": 3,
+                "monitor": {"issues": []},
+                "sources": {
+                    "ativa": {"ok": False, "success_streak": 1, "failure_streak": 0}
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(check_sources, "ROOT", root)
+    check_sources.main()
+    assert "voltou ao normal" in capsys.readouterr().out

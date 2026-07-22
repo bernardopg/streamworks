@@ -4,6 +4,7 @@ concentração por host, modo herdado do ponteiro e estabilidade do catálogo.""
 from __future__ import annotations
 
 import csv
+import contextlib
 import json
 import sqlite3
 import time
@@ -22,7 +23,7 @@ POLICY = CacheTtlPolicy(
 
 
 def _cache_row(path, url_fragment):
-    with sqlite3.connect(path) as conn:
+    with contextlib.closing(sqlite3.connect(path)) as conn:
         return conn.execute(
             "SELECT ok, fail_count, expires_at - checked_at FROM stream_cache "
             "WHERE url LIKE ?",
@@ -62,13 +63,13 @@ def test_purge_expired_retains_invalid_rows_for_backoff(tmp_path):
         ]
     )
     now = time.time()
-    with sqlite3.connect(tmp_path / "cache.db") as conn:
+    with contextlib.closing(sqlite3.connect(tmp_path / "cache.db")) as conn, conn:
         # Expira tudo: o inválido recente fica retido; o válido expirado cai.
         conn.execute("UPDATE stream_cache SET expires_at = ?", (now - 60,))
     assert cache.purge_expired() == 1
     assert _cache_row(tmp_path / "cache.db", "dead.example") is not None
 
-    with sqlite3.connect(tmp_path / "cache.db") as conn:
+    with contextlib.closing(sqlite3.connect(tmp_path / "cache.db")) as conn, conn:
         conn.execute(
             "UPDATE stream_cache SET expires_at = ?",
             (now - iptv_pipeline._CACHE_INVALID_RETENTION - 60,),
@@ -107,8 +108,7 @@ def test_suggest_quarantine_flags_high_volume_sources(project_env):
     )
 
     by_source = {
-        str(s["source"]): str(s["reason"])
-        for s in iptv_pipeline.suggest_quarantine()
+        str(s["source"]): str(s["reason"]) for s in iptv_pipeline.suggest_quarantine()
     }
     assert by_source == {"fonte-rate": "low_rate", "fonte-volume": "high_volume"}
 

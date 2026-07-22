@@ -7,6 +7,44 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [1.1.9] - 2026-07-22
+
+### Adicionado
+
+- Estatísticas comparativas por execução, fonte e host, com mediana histórica,
+  tendência, variação absoluta/percentual e separação entre streams inválidos
+  e não testados por circuit breaker.
+- Cobertura operacional de sources, discovery, quarentena/revival, logos,
+  catálogo, jobs HTTP, transcode e comandos do droplet.
+- Guia de observabilidade com interpretação das mensagens Telegram, artefatos
+  de diagnóstico e procedimento seguro de recuperação.
+- Gate de CI com branch coverage, cobertura mínima de 87% e warnings Python
+  tratados como erro.
+
+### Alterado
+
+- Pipeline passou a reutilizar discovery conforme agenda, limitar downloads,
+  rejeitar páginas de erro e publicar snapshots/estatísticas com identidade de
+  execução consistente.
+- Control Room ganhou respostas compactas, proxy de logos/HLS protegido,
+  sincronização remota atômica e shutdown escalonado de grupos de processos.
+- Validação HTTP usa sessão compartilhada, orçamento adaptativo por host,
+  retries limitados e verificação progressiva de manifests HLS.
+- Dashboard e Hub exibem saúde comparativa, cache, fontes, hosts, logos e
+  duração dos estágios sem propagar URLs privadas.
+
+### Corrigido
+
+- Históricos de validação corrompidos ou mal tipados não interrompem a execução
+  atual nem produzem baseline enganosa.
+- Backfill, promoção, rollback e cutover do catálogo falham fechados diante de
+  evidência incompleta, caminhos fora de `data/raw` ou snapshots divergentes.
+- Descritores de playlists e respostas `HTTPError` são fechados
+  deterministicamente, evitando vazamento de arquivos e sockets em processos
+  long-lived.
+- Tipagem estrita do conector aiohttp e do relatório de cobertura de logos foi
+  corrigida para Python 3.11–3.14 sem alterar o comportamento em runtime.
+
 ## [1.1.8] - 2026-07-21
 
 ### Adicionado
@@ -202,7 +240,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Primeira release pública do StreamWorks Hub, pipeline Python e aplicativo
   Android/Android TV.
 
-[Não lançado]: https://gitlab.com/bernardopg/streamworks/-/compare/v1.1.8...main
+[Não lançado]: https://gitlab.com/bernardopg/streamworks/-/compare/v1.1.9...main
+[1.1.9]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.1.9
 [1.1.8]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.1.8
 [1.1.7]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.1.7
 [1.1.6]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.1.6

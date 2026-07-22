@@ -302,10 +302,49 @@ export interface StatsMetrics {
 
 export interface StatsHistoryPoint {
   date: string;
+  generated_at?: string;
+  run_id?: string;
   success_rate: number;
   valid: number;
   total: number;
   merged: number;
+  sources_failed?: number;
+  logo_coverage_pct?: number;
+  health_status?: string;
+  quality_score?: number;
+}
+
+export interface StatsPerformance {
+  status?: 'healthy' | 'degraded' | 'critical' | 'warming_up';
+  quality_score?: number;
+  alerts?: Array<{ level: string; code: string; message: string }>;
+  baseline?: { runs?: number; valid_median?: number; success_rate_median?: number };
+  current?: { valid?: number; checked?: number; success_rate?: number };
+  vs_baseline?: { valid_delta_pct?: number | null; success_rate_delta_pp?: number | null };
+  vs_previous?: { valid_delta_pct?: number | null; success_rate_delta_pp?: number | null };
+  logos?: { accessible?: number; total?: number; coverage_pct?: number };
+}
+
+export interface SourceRegression {
+  source: string;
+  valid: number;
+  total: number;
+  valid_delta: number;
+  rate_delta_pp?: number | null;
+  contribution_pct?: number;
+}
+
+export interface StatsSourceHealth {
+  configured_active?: number;
+  discovered?: number;
+  fetch_total?: number;
+  fetch_ok?: number;
+  fetch_failed?: number;
+  fetch_success_pct?: number;
+  sources_with_normalized_entries?: number;
+  zero_valid?: number;
+  top_source_concentration_pct?: number;
+  regressions?: SourceRegression[];
 }
 
 export interface StatsResponse {
@@ -315,6 +354,9 @@ export interface StatsResponse {
     today?: string;
     metrics?: StatsMetrics;
     history?: StatsHistoryPoint[];
+    performance?: StatsPerformance;
+    source_health?: StatsSourceHealth;
+    stage_durations_seconds?: Record<string, number>;
     [k: string]: unknown;
   };
   latest_validation?: {

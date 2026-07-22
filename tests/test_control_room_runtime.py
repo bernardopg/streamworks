@@ -1,0 +1,196 @@
+"""Contratos isolados do runtime MPV e relay HLS do Control Room."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+import control_room_server as crs
+
+
+class FakeSocket:
+    def __init__(self, chunks=None, error: Exception | None = None):
+        self.chunks = list(chunks or [])
+        self.error = error
+        self.sent = b""
+        self.connected = ""
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        return None
+
+    def settimeout(self, _timeout):
+        return None
+
+    def connect(self, path):
+        if self.error:
+            raise self.error
+        self.connected = path
+
+    def sendall(self, data):
+        self.sent += data
+
+    def recv(self, _size):
+        return self.chunks.pop(0) if self.chunks else b""
+
+
+class FakeRuntime:
+    def __init__(
+        self, sockets=None, binary="/bin/mpv", create_socket: Path | None = None
+    ):
+        self.sockets = list(sockets or [])
+        self.binary = binary
+        self.create_socket = create_socket
+        self.calls = []
+        self.clock = 0.0
+
+    def unix_socket(self):
+        return self.sockets.pop(0)
+
+    def find_binary(self, _binary):
+        return self.binary
+
+    def popen(self, argv, **kwargs):
+        self.calls.append((argv, kwargs))
+        return SimpleNamespace(pid=10)
+
+    def now(self):
+        self.clock += 0.25
+        return self.clock
+
+    def sleep(self, _seconds):
+        if self.create_socket:
+            self.create_socket.touch()
+
+
+def test_mpv_socket_health_and_stale_cleanup(tmp_path: Path) -> None:
+    path = tmp_path / "mpv.sock"
+    controller = crs.MpvController(path, FakeRuntime())
+    assert controller.socket_alive() is False
+
+    path.touch()
+    controller.runtime = FakeRuntime([FakeSocket()])
+    assert controller.socket_alive() is True
+    assert path.exists()
+
+    controller.runtime = FakeRuntime([FakeSocket(error=OSError("stale"))])
+    assert controller.socket_alive() is False
+    assert not path.exists()
+
+
+@pytest.mark.parametrize(
+    ("chunks", "expected"),
+    [
+        ([b'{"error":"success"}\n'], {"error": "success"}),
+        ([], {}),
+        ([b"not-json\n"], {}),
+    ],
+)
+def test_mpv_send_parses_single_ipc_response(tmp_path: Path, chunks, expected) -> None:
+    fake_socket = FakeSocket(chunks)
+    controller = crs.MpvController(tmp_path / "mpv.sock", FakeRuntime([fake_socket]))
+    result = controller._send(["get_property", "pause"])
+    assert result == expected
+    assert json.loads(fake_socket.sent)["command"] == ["get_property", "pause"]
+
+
+def test_mpv_command_maps_unavailable_socket(tmp_path: Path, monkeypatch) -> None:
+    path = tmp_path / "mpv.sock"
+    controller = crs.MpvController(path, FakeRuntime())
+    with pytest.raises(RuntimeError, match="indisponivel"):
+        controller.command(["stop"])
+
+    path.touch()
+    monkeypatch.setattr(controller, "socket_alive", lambda: True)
+    monkeypatch.setattr(
+        controller, "_send", lambda _command: (_ for _ in ()).throw(OSError("gone"))
+    )
+    with pytest.raises(RuntimeError, match="indisponivel"):
+        controller.command(["stop"])
+    assert not path.exists()
+
+
+def test_mpv_start_headless_success_missing_binary_and_timeout(
+    tmp_path: Path, monkeypatch
+) -> None:
+    path = tmp_path / "mpv.sock"
+    runtime = FakeRuntime(create_socket=path)
+    controller = crs.MpvController(path, runtime)
+    monkeypatch.setattr(controller, "socket_alive", lambda: False)
+    monkeypatch.delenv("DISPLAY", raising=False)
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    controller.ensure_started("https://stream.test/live", "Canal")
+    assert "--vo=null" in runtime.calls[0][0]
+
+    missing = crs.MpvController(tmp_path / "missing.sock", FakeRuntime(binary=None))
+    monkeypatch.setattr(missing, "socket_alive", lambda: False)
+    with pytest.raises(RuntimeError, match="nao encontrado"):
+        missing.ensure_started("https://stream.test/live", "Canal")
+
+    timeout = crs.MpvController(tmp_path / "timeout.sock", FakeRuntime())
+    monkeypatch.setattr(timeout, "socket_alive", lambda: False)
+    with pytest.raises(RuntimeError, match="a tempo"):
+        timeout.ensure_started("https://stream.test/live", "Canal")
+
+
+def test_mpv_play_stop_and_state_contract(tmp_path: Path, monkeypatch) -> None:
+    controller = crs.MpvController(tmp_path / "mpv.sock")
+    calls = []
+    monkeypatch.setattr(
+        controller, "ensure_started", lambda url, title: calls.append((url, title))
+    )
+
+    def command(argv):
+        calls.append(argv)
+        values = {
+            "idle-active": False,
+            "media-title": "Canal",
+            "pause": False,
+            "path": "https://stream.test/live",
+        }
+        return {"data": values.get(argv[1])} if argv[0] == "get_property" else {}
+
+    monkeypatch.setattr(controller, "command", command)
+    monkeypatch.setattr(controller, "socket_alive", lambda: True)
+    state = controller.play("https://stream.test/live", "Canal")
+    assert state["running"] is True and state["title"] == "Canal"
+    assert controller.stop()["running"] is True
+
+    monkeypatch.setattr(controller, "socket_alive", lambda: False)
+    assert controller.stop() == {"running": False}
+    assert controller.state()["running"] is False
+
+
+def test_hls_relay_refresh_allowlist_and_manifest_rewrite(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setattr(crs, "CURRENT_DIR", tmp_path)
+    normalized = tmp_path / "normalized.m3u"
+    normalized.write_text(
+        "#EXTM3U\n#EXTINF:-1,Canal\nhttps://media.test/live/master.m3u8\n",
+        encoding="utf-8",
+    )
+    relay = crs.HlsRelay()
+    assert relay.is_allowed("file:///tmp/video") is False
+    assert relay.is_allowed("https://media.test/live/master.m3u8") is True
+    assert relay.is_allowed("https://media.test/unknown") is False
+
+    manifest = (
+        b'#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="key.bin"\n'
+        b'#EXT-X-MAP:URI="data:text/plain;base64,AA=="\nseg.ts\n\n'
+    )
+    rewritten = relay.rewrite_manifest(
+        manifest, "https://media.test/live/master.m3u8"
+    ).decode()
+    assert "/hls-proxy?url=" in rewritten
+    assert 'URI="data:text/plain;base64,AA=="' in rewritten
+    assert relay.is_allowed("https://media.test/live/seg.ts") is True
+
+    normalized.unlink()
+    relay.refresh()
+    assert relay.allowed_urls == set()

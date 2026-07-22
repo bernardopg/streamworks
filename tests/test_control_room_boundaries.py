@@ -1,0 +1,547 @@
+"""Contratos defensivos do servidor local e do bootstrap operacional."""
+
+from __future__ import annotations
+
+import json
+import socket
+import subprocess
+from io import BytesIO
+from pathlib import Path
+from types import SimpleNamespace
+from urllib.error import HTTPError, URLError
+
+import control_room_server as crs
+import pytest
+
+
+@pytest.mark.parametrize(
+    ("user_agent", "label"),
+    [
+        ("Mozilla iPad Safari", "ipad-safari"),
+        ("Mozilla iPhone Safari", "iphone-safari"),
+        ("Android Mobile", "android"),
+        ("StreamWorks Electron", "electron"),
+        ("Mozilla Safari", "safari"),
+        ("Mozilla Chromium", "chromium"),
+        ("curl/8", "unknown"),
+    ],
+)
+def test_user_agent_labels(user_agent: str, label: str) -> None:
+    assert crs._user_agent_label(user_agent) == label
+
+
+def test_private_network_detection_fails_closed(monkeypatch) -> None:
+    monkeypatch.setattr(
+        crs.socket,
+        "getaddrinfo",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(socket.gaierror()),
+    )
+    assert crs._is_private_network_host("missing.test") is True
+    monkeypatch.setattr(crs.socket, "getaddrinfo", lambda *_args, **_kwargs: [])
+    assert crs._is_private_network_host("empty.test") is True
+    monkeypatch.setattr(
+        crs.socket,
+        "getaddrinfo",
+        lambda *_args, **_kwargs: [(None, None, None, None, ("invalid-ip", 0))],
+    )
+    assert crs._is_private_network_host("invalid.test") is True
+    monkeypatch.setattr(
+        crs.socket,
+        "getaddrinfo",
+        lambda *_args, **_kwargs: [(None, None, None, None, ("127.0.0.1", 0))],
+    )
+    assert crs._is_private_network_host("local.test") is True
+    monkeypatch.setattr(
+        crs.socket,
+        "getaddrinfo",
+        lambda *_args, **_kwargs: [(None, None, None, None, ("8.8.8.8", 0))],
+    )
+    assert crs._is_private_network_host("public.test") is False
+
+
+def test_resolve_static_handles_spa_aliases_and_traversal(
+    tmp_path: Path, monkeypatch
+) -> None:
+    dashboard = tmp_path / "dashboard" / "index.html"
+    web = tmp_path / "web"
+    current = tmp_path / "current"
+    dashboard.parent.mkdir()
+    web.mkdir()
+    current.mkdir()
+    dashboard.write_text("dashboard", encoding="utf-8")
+    web.joinpath("index.html").write_text("app", encoding="utf-8")
+    current.joinpath("functional.m3u").write_text("#EXTM3U\n", encoding="utf-8")
+    monkeypatch.setattr(crs, "DASHBOARD_FILE", dashboard)
+    monkeypatch.setattr(crs, "WEB_APP_DIR", web)
+    monkeypatch.setattr(
+        crs,
+        "STATIC_ALIASES",
+        (("app", web), ("", dashboard.parent), ("playlists/current", current)),
+    )
+
+    assert crs.resolve_static("/") == dashboard
+    assert crs.resolve_static("/app") == web / "index.html"
+    assert crs.resolve_static("/app/") == web / "index.html"
+    assert crs.resolve_static("/playlists/current/functional.m3u") == (
+        current / "functional.m3u"
+    )
+    assert crs.resolve_static("/app/../../outside") is None
+    assert crs.resolve_static("/tests/private.txt") is None
+
+
+def test_http_event_logging_is_structured_bounded_and_optional(
+    monkeypatch, capsys
+) -> None:
+    handler = SimpleNamespace(
+        client_address=("127.0.0.1", 1234),
+        path="/api/test?secret=x",
+        headers={
+            "User-Agent": "Mozilla Chromium\nInjected",
+            "Host": "localhost:8472",
+            "Origin": "http://localhost",
+            "X-Forwarded-For": "100.64.0.1",
+        },
+    )
+    monkeypatch.delenv("IPTV_LOG_REQUESTS", raising=False)
+    crs._log_http_event(handler, "request", detail="x" * 300)
+    assert capsys.readouterr().err == ""
+
+    monkeypatch.setenv("IPTV_LOG_REQUESTS", "true")
+    crs._log_http_event(handler, "request", detail="x" * 300)
+    line = capsys.readouterr().err
+    payload = json.loads(line.removeprefix("[http] "))
+    assert payload["event"] == "request"
+    assert payload["path"] == "/api/test"
+    assert payload["ua"] == "chromium"
+    assert payload["xff"] == "100.64.0.1"
+    assert payload["user_agent"] == "Mozilla Chromium\\nInjected"
+    assert payload["detail"].endswith("…")
+
+
+def test_latest_validation_prefers_ranking_and_bounds_rows(
+    tmp_path: Path, monkeypatch
+) -> None:
+    reports = tmp_path / "reports"
+    newest = reports / "2026-07-22"
+    newest.mkdir(parents=True)
+    rows = ["source,total,valid,invalid,success_rate"]
+    rows.extend(f"source-{index},10,8,2,80" for index in range(45))
+    newest.joinpath("ranking.csv").write_text("\n".join(rows), encoding="utf-8")
+    monkeypatch.setattr(crs, "REPORTS_DIR", reports)
+
+    result = crs._latest_validation_report()
+
+    assert result["today"] == "2026-07-22"
+    assert result["total_checked"] == 450
+    assert result["valid"] == 360
+    assert len(result["source_ranking"]) == 40
+
+
+def test_latest_validation_falls_back_after_invalid_ranking(
+    tmp_path: Path, monkeypatch
+) -> None:
+    reports = tmp_path / "reports"
+    day = reports / "2026-07-22"
+    day.mkdir(parents=True)
+    day.joinpath("ranking.csv").write_text(
+        "source,total,valid\nbroken,not-a-number,1\n", encoding="utf-8"
+    )
+    day.joinpath("validation.json").write_text(
+        json.dumps(
+            {
+                "today": "2026-07-22",
+                "total_checked": 1,
+                "valid": 1,
+                "invalid": 0,
+                "source_ranking": [{"source": str(index)} for index in range(45)],
+                "private": "omitted",
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(crs, "REPORTS_DIR", reports)
+
+    result = crs._latest_validation_report()
+
+    assert result["valid"] == 1
+    assert "private" not in result
+    assert len(result["source_ranking"]) == 40
+
+
+def test_main_initializes_and_always_closes_server(monkeypatch) -> None:
+    events: list[str] = []
+
+    class Relay:
+        def refresh(self) -> None:
+            events.append("relay.refresh")
+
+    class Store:
+        def refresh(self) -> None:
+            events.append("store.refresh")
+
+    class Thread:
+        def __init__(self, *, target, **_kwargs) -> None:
+            self.target = target
+
+        def start(self) -> None:
+            events.append("thread.start")
+
+    class Server:
+        def __init__(self, address, _handler) -> None:
+            assert address == ("127.0.0.1", 9999)
+            events.append("server.init")
+
+        def serve_forever(self) -> None:
+            events.append("server.serve")
+            raise KeyboardInterrupt
+
+        def server_close(self) -> None:
+            events.append("server.close")
+
+    monkeypatch.setattr(crs.sys, "argv", ["control-room", "--port", "9999", "--open"])
+    monkeypatch.setattr(crs, "ensure_dashboard", lambda: events.append("dashboard"))
+    monkeypatch.setattr(crs, "MpvController", lambda _socket: object())
+    monkeypatch.setattr(crs, "HlsRelay", Relay)
+    monkeypatch.setattr(crs, "ChannelStore", Store)
+    monkeypatch.setattr(crs.threading, "Thread", Thread)
+    monkeypatch.setattr(crs, "make_handler", lambda *_args: object())
+    monkeypatch.setattr(crs, "ControlRoomHTTPServer", Server)
+    monkeypatch.setattr(crs, "maybe_open", lambda _url: events.append("open"))
+    monkeypatch.setattr(crs.signal, "signal", lambda *_args: None)
+    monkeypatch.setattr(
+        crs, "_terminate_current_job", lambda: events.append("terminate")
+    )
+
+    assert crs.main() == 0
+    assert events == [
+        "dashboard",
+        "relay.refresh",
+        "thread.start",
+        "thread.start",
+        "server.init",
+        "open",
+        "server.serve",
+        "terminate",
+        "server.close",
+    ]
+
+
+class _Headers(dict):
+    def get_content_type(self) -> str:
+        return self.get("Content-Type", "application/octet-stream")
+
+
+class _Upstream:
+    def __init__(
+        self,
+        body: bytes,
+        *,
+        content_type: str = "application/octet-stream",
+        url: str = "https://cdn.test/item",
+        status: int = 200,
+    ) -> None:
+        self.body = BytesIO(body)
+        self.headers = _Headers({"Content-Type": content_type})
+        self.url = url
+        self.status = status
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args) -> None:
+        return None
+
+    def read(self, size: int = -1) -> bytes:
+        return self.body.read(size)
+
+    def geturl(self) -> str:
+        return self.url
+
+
+def test_logo_proxy_rejects_unsafe_and_upstream_failures(monkeypatch) -> None:
+    handler = SimpleNamespace()
+    errors: list[tuple[int, str]] = []
+    monkeypatch.setattr(crs, "_log_http_event", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(
+        crs,
+        "_safe_send_error",
+        lambda _handler, status, message: errors.append((int(status), message)),
+    )
+    store = SimpleNamespace(logo_allowed=lambda _url: False)
+    crs._logo_proxy_response(handler, store, "invalid")
+    crs._logo_proxy_response(handler, store, "https://public.test/logo.png")
+    assert [status for status, _message in errors] == [400, 403]
+
+    store.logo_allowed = lambda _url: True
+    monkeypatch.setattr(crs, "_is_private_network_host", lambda _host: True)
+    crs._logo_proxy_response(handler, store, "https://private.test/logo.png")
+    assert errors[-1][0] == 403
+
+    monkeypatch.setattr(crs, "_is_private_network_host", lambda _host: False)
+    monkeypatch.setattr(
+        crs,
+        "urlopen",
+        lambda *_args, **_kwargs: _Upstream(b"text", content_type="text/plain"),
+    )
+    crs._logo_proxy_response(handler, store, "https://public.test/logo.png")
+    assert errors[-1][0] == 502
+
+    for exception in (
+        HTTPError("https://x", 404, "missing", {}, None),
+        URLError("offline"),
+        RuntimeError("unexpected"),
+    ):
+        monkeypatch.setattr(
+            crs,
+            "urlopen",
+            lambda *_args, failure=exception, **_kwargs: (_ for _ in ()).throw(failure),
+        )
+        crs._logo_proxy_response(handler, store, "https://public.test/logo.png")
+        assert errors[-1][0] == 502
+
+
+def test_logo_proxy_limits_payload_and_writes_success(monkeypatch) -> None:
+    handler = SimpleNamespace()
+    store = SimpleNamespace(logo_allowed=lambda _url: True)
+    errors: list[int] = []
+    writes: list[tuple[bytes, str]] = []
+    monkeypatch.setattr(crs, "_log_http_event", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(crs, "_is_private_network_host", lambda _host: False)
+    monkeypatch.setattr(
+        crs,
+        "_safe_send_error",
+        lambda _handler, status, _message: errors.append(int(status)),
+    )
+    monkeypatch.setattr(
+        crs,
+        "urlopen",
+        lambda *_args, **_kwargs: _Upstream(b"image", content_type="image/png"),
+    )
+    monkeypatch.setattr(
+        crs,
+        "_read_limited_response",
+        lambda *_args: (_ for _ in ()).throw(ValueError("too large")),
+    )
+    crs._logo_proxy_response(handler, store, "https://public.test/logo.png")
+    assert errors == [502]
+
+    monkeypatch.setattr(
+        crs, "_read_limited_response", lambda response, _limit: response.read()
+    )
+    monkeypatch.setattr(
+        crs,
+        "_write_binary_response",
+        lambda _handler, data, *, content_type, **_kwargs: writes.append(
+            (data, content_type)
+        ),
+    )
+    crs._logo_proxy_response(handler, store, "https://public.test/logo.png")
+    assert writes == [(b"image", "image/png")]
+
+
+def test_hls_proxy_contains_upstream_errors_and_rewrites_manifest(monkeypatch) -> None:
+    handler = SimpleNamespace(headers={}, wfile=BytesIO())
+    responses: list[tuple[dict, int]] = []
+    monkeypatch.setattr(
+        crs,
+        "json_response",
+        lambda _handler, payload, status=200: responses.append((payload, int(status))),
+    )
+    denied = SimpleNamespace(is_allowed=lambda _url: False)
+    crs.hls_proxy_response(handler, denied, "https://cdn.test/list.m3u8")
+    assert responses[-1][1] == 403
+
+    relay = SimpleNamespace(
+        is_allowed=lambda _url: True,
+        remember=lambda _url: None,
+        rewrite_manifest=lambda raw, _url: raw.replace(b"segment.ts", b"proxied.ts"),
+    )
+    for exception in (
+        HTTPError("https://x", 503, "down", {}, None),
+        URLError("offline"),
+    ):
+        monkeypatch.setattr(
+            crs,
+            "urlopen",
+            lambda *_args, failure=exception, **_kwargs: (_ for _ in ()).throw(failure),
+        )
+        crs.hls_proxy_response(handler, relay, "https://cdn.test/list.m3u8")
+        assert responses[-1][1] == 502
+
+    monkeypatch.setattr(
+        crs,
+        "urlopen",
+        lambda *_args, **_kwargs: _Upstream(
+            b"#EXTM3U\nsegment.ts\n",
+            content_type="application/vnd.apple.mpegurl",
+            url="https://cdn.test/list.m3u8",
+        ),
+    )
+    sent: list[tuple[int, str]] = []
+    handler.send_response = lambda status: sent.append((int(status), "status"))
+    handler.send_header = lambda key, value: sent.append((0, f"{key}:{value}"))
+    handler.end_headers = lambda: None
+    crs.hls_proxy_response(handler, relay, "https://cdn.test/list.m3u8")
+    assert b"proxied.ts" in handler.wfile.getvalue()
+    assert (200, "status") in sent
+
+
+def test_hls_proxy_streams_non_manifest_and_rejects_oversize(monkeypatch) -> None:
+    handler = SimpleNamespace(headers={})
+    relay = SimpleNamespace(is_allowed=lambda _url: True, remember=lambda _url: None)
+    streamed: list[str] = []
+    monkeypatch.setattr(
+        crs,
+        "_send_upstream_stream",
+        lambda _handler, _response, **_kwargs: streamed.append("streamed"),
+    )
+    monkeypatch.setattr(
+        crs,
+        "urlopen",
+        lambda *_args, **_kwargs: _Upstream(
+            b"video", content_type="video/mp2t", url="https://cdn.test/segment.ts"
+        ),
+    )
+    crs.hls_proxy_response(handler, relay, "https://cdn.test/segment.ts")
+    assert streamed == ["streamed"]
+
+    errors: list[int] = []
+    monkeypatch.setattr(
+        crs,
+        "json_response",
+        lambda _handler, _payload, status=200: errors.append(int(status)),
+    )
+    monkeypatch.setattr(
+        crs,
+        "urlopen",
+        lambda *_args, **_kwargs: _Upstream(
+            b"#EXTM3U\n", content_type="application/vnd.apple.mpegurl"
+        ),
+    )
+    monkeypatch.setattr(
+        crs,
+        "_read_limited_response",
+        lambda *_args: (_ for _ in ()).throw(ValueError("too large")),
+    )
+    crs.hls_proxy_response(handler, relay, "https://cdn.test/list.m3u8")
+    assert errors == [502]
+
+
+def test_terminate_current_job_graceful_and_escalated(monkeypatch) -> None:
+    class Graceful:
+        def poll(self):
+            return None
+
+        def wait(self, timeout):
+            assert timeout == 5
+            return 0
+
+    signals: list[int] = []
+    graceful = Graceful()
+    monkeypatch.setattr(crs, "_update_proc", graceful)
+    monkeypatch.setattr(
+        crs, "_signal_job_group", lambda _proc, sig: signals.append(sig)
+    )
+    crs._terminate_current_job()
+    assert signals == [crs.signal.SIGINT]
+
+    class Stubborn:
+        def poll(self):
+            return None
+
+        def wait(self, timeout):
+            raise subprocess.TimeoutExpired("job", timeout)
+
+    stubborn = Stubborn()
+    signals.clear()
+    monkeypatch.setattr(crs, "_update_proc", stubborn)
+    crs._terminate_current_job()
+    assert signals == [crs.signal.SIGINT, crs.signal.SIGTERM, crs.signal.SIGKILL]
+
+
+def test_terminate_current_job_contains_signal_failures(monkeypatch) -> None:
+    class Stubborn:
+        def poll(self):
+            return None
+
+        def wait(self, timeout):
+            raise subprocess.TimeoutExpired("job", timeout)
+
+    monkeypatch.setattr(crs, "_update_proc", Stubborn())
+    monkeypatch.setattr(
+        crs,
+        "_signal_job_group",
+        lambda *_args: (_ for _ in ()).throw(OSError("permission denied")),
+    )
+    crs._terminate_current_job()
+    assert any("falhou" in line for line in crs._update_state["log"])
+
+
+def test_remote_playlist_sync_handles_protocol_and_atomic_write(
+    tmp_path: Path, monkeypatch
+) -> None:
+    state: dict[str, str] = {}
+    monkeypatch.setattr(crs, "_remote_playlist_settings", lambda: ("", 5))
+    assert crs._sync_remote_playlist_once(state) == "disabled"
+
+    url = "https://droplet.test/playlists/functional.m3u"
+    monkeypatch.setattr(crs, "_remote_playlist_settings", lambda: (url, 5))
+    for code, expected in ((304, "not-modified"), (503, "HTTP 503")):
+        monkeypatch.setattr(
+            crs,
+            "urlopen",
+            lambda *_args, current=code, **_kwargs: (_ for _ in ()).throw(
+                HTTPError(url, current, "status", {}, None)
+            ),
+        )
+        assert crs._sync_remote_playlist_once(state) == expected
+
+    monkeypatch.setattr(
+        crs,
+        "urlopen",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(URLError("offline")),
+    )
+    assert crs._sync_remote_playlist_once(state).startswith("falha de rede:")
+
+    monkeypatch.setattr(crs, "REMOTE_PLAYLIST_MAX_BYTES", 8)
+    monkeypatch.setattr(crs, "urlopen", lambda *_args, **_kwargs: _Upstream(b"x" * 9))
+    assert "excede" in crs._sync_remote_playlist_once(state)
+    monkeypatch.setattr(crs, "urlopen", lambda *_args, **_kwargs: _Upstream(b"not-m3u"))
+    assert "não é M3U" in crs._sync_remote_playlist_once(state)
+
+    current = tmp_path / "current"
+    current.mkdir()
+    monkeypatch.setattr(crs, "CURRENT_DIR", current)
+    response = _Upstream(b"#EXTM3U\n")
+    response.headers["ETag"] = '"v2"'
+    response.headers["Last-Modified"] = "today"
+    monkeypatch.setattr(crs, "urlopen", lambda *_args, **_kwargs: response)
+    assert crs._sync_remote_playlist_once(state) == "atualizado (8 bytes)"
+    assert current.joinpath("functional.m3u").read_bytes() == b"#EXTM3U\n"
+    assert state == {"etag": '"v2"', "last_modified": "today"}
+
+
+def test_remote_playlist_sync_preserves_current_on_write_failure(
+    tmp_path: Path, monkeypatch
+) -> None:
+    current = tmp_path / "current"
+    current.mkdir()
+    monkeypatch.setattr(crs, "CURRENT_DIR", current)
+    monkeypatch.setattr(
+        crs,
+        "_remote_playlist_settings",
+        lambda: ("https://droplet.test/playlists/functional.m3u", 5),
+    )
+    monkeypatch.setattr(
+        crs, "urlopen", lambda *_args, **_kwargs: _Upstream(b"#EXTM3U\n")
+    )
+    original_replace = Path.replace
+
+    def fail_tmp(self, target):
+        if self.name.endswith(".tmp"):
+            raise OSError("read-only")
+        return original_replace(self, target)
+
+    monkeypatch.setattr(Path, "replace", fail_tmp)
+    assert crs._sync_remote_playlist_once({}) == "falha ao gravar: read-only"
+    assert not current.joinpath("functional.m3u").exists()

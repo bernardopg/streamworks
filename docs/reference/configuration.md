@@ -466,6 +466,27 @@ URLs são persistidas somente como HMAC opaca e referência sem valores de query
 | `IPTV_LOGO_CONCURRENCY` | `8` | Máximo de downloads de logo simultâneos. |
 | `IPTV_LOGO_MAX_PER_HOST` | `4` | Máximo simultâneo contra um mesmo host. |
 | `IPTV_LOGO_TTL` | `86400` | TTL em segundos da observação; evita novo GET da mesma URL. |
+| `IPTV_LOGO_NEGATIVE_TTL` | `604800` | TTL de 404/410, URL inválida ou bloqueada; evita repetir falhas permanentes por 7 dias. |
+
+### Saúde comparativa, discovery e watchdog
+
+Cada `run_id` entra em `data/performance_history.json`; portanto as rodadas das
+02:00 e 14:00 são pontos distintos. O gate usa mediana das últimas sete
+execuções, compara também com a execução imediatamente anterior e não confunde
+sucesso técnico da publicação com saúde do catálogo.
+
+| Variável | Padrão | Descrição |
+| --- | --- | --- |
+| `STREAMWORKS_DISCOVERY_SCHEDULE` | `daily` | Descoberta na rodada das 02:00; aceita `weekly`, `always` e `off`. A rodada das 14:00 reutiliza o inventário. |
+| `IPTV_HEALTH_VALID_WARN_PCT` | `8` | Queda percentual de streams funcionais contra a mediana que degrada a publicação. |
+| `IPTV_HEALTH_VALID_CRITICAL_PCT` | `15` | Queda percentual que classifica degradação crítica. |
+| `IPTV_HEALTH_RATE_WARN_PP` | `5` | Queda em pontos percentuais da taxa de sucesso para aviso. |
+| `IPTV_HEALTH_RATE_CRITICAL_PP` | `10` | Queda em pontos percentuais da taxa para estado crítico. |
+| `IPTV_WATCHDOG_DROP_PCT` | `15` | Proteção simples adicional contra queda entre playlists consecutivas. |
+| `IPTV_SOURCE_FAILURE_STREAK` | `2` | Falhas consecutivas para declarar source ativa quebrada. |
+| `IPTV_SOURCE_RECOVERY_STREAK` | `2` | Sucessos consecutivos para declarar recuperação de source ativa. |
+| `IPTV_QUARANTINE_REVIVAL_STREAK` | `3` | Sucessos consecutivos antes de sugerir reativação. |
+| `IPTV_QUARANTINE_LOSS_STREAK` | `2` | Falhas consecutivas para retirar uma candidatura de reativação. |
 
 ### Operação do catálogo (P4)
 
@@ -507,7 +528,10 @@ export IPTV_BEARER_SERVIDOR_TV="eyJhbGciOiJIUzI1..."
 | `IPTV_ALERT_DROP_PCT`   | `30`   | Queda em pontos percentuais na taxa de sucesso que dispara alerta de falha em massa               |
 | `IPTV_ALERT_MIN_ENTRIES` | `50`   | Volume mínimo de streams testados para que o alerta seja avaliado (evita falsos positivos em runs pequenos) |
 
-O alerta é emitido via `feedback(level="error")` ao final de `validate_playlist()`, comparando com a média dos últimos 7 dias de `data/reports/`.
+O alerta é emitido via `feedback(level="error")` ao final de `validate_playlist()`,
+comparando com a mediana das execuções válidas dos últimos 7 dias em
+`data/reports/`. Relatórios ausentes, corrompidos ou mal tipados são ignorados;
+eles nunca interrompem a validação atual.
 
 ### Descoberta de fontes
 

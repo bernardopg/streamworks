@@ -302,15 +302,21 @@ def build_stats_snapshot(root: Path) -> dict[str, object] | None:
         data = json.loads(latest.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return None
+    if not isinstance(data, dict):
+        return None
     validation = data.get("validation")
     if not isinstance(validation, dict):
         validation = {}
     latest_validation: dict[str, object] = {
         key: validation[key] for key in _VALIDATION_COMPACT_KEYS if key in validation
     }
-    latest_validation["source_ranking"] = list(validation.get("source_ranking") or [])[
-        :40
-    ]
+    ranking = validation.get("source_ranking")
+    latest_validation["source_ranking"] = (
+        ranking[:40] if isinstance(ranking, list) else []
+    )
+    history = data.get("run_history") or data.get("history") or []
+    if not isinstance(history, list):
+        history = []
     return {
         "ok": True,
         "schema_version": 1,
@@ -318,8 +324,11 @@ def build_stats_snapshot(root: Path) -> dict[str, object] | None:
         "stats": {
             "today": data.get("today"),
             "metrics": data.get("metrics") or {},
-            "history": list(data.get("history") or [])[-60:],
+            "history": history[-60:],
             "stability": data.get("stability") or {},
+            "performance": data.get("performance") or {},
+            "source_health": data.get("source_health") or {},
+            "stage_durations_seconds": data.get("stage_durations_seconds") or {},
         },
         "latest_validation": latest_validation,
     }
@@ -367,11 +376,17 @@ def dashboard_health(
         return {"ready": False, "reason": "generated_at_invalid"}
     reference = (now or datetime.now().astimezone()).astimezone()
     age = max(timedelta(), reference - generated_at.astimezone())
-    metrics = (data.get("stats") or {}).get("metrics") or {}
+    stats = data.get("stats")
+    if not isinstance(stats, dict):
+        stats = {}
+    metrics = stats.get("metrics") or {}
     if not isinstance(metrics, dict):
         metrics = {}
     functional = _count_m3u(root / "playlists" / "current" / "functional.m3u")
-    validated = int(metrics.get("validated_entries", 0) or 0)
+    try:
+        validated = int(metrics.get("validated_entries", 0) or 0)
+    except (TypeError, ValueError):
+        validated = 0
     issues: list[str] = []
     if age > max_age:
         issues.append(f"stats_stale:{round(age.total_seconds() / 3600, 1)}h")

@@ -21,6 +21,18 @@ vi.mock('@/api/client', () => ({
         { date: '2026-05-28', success_rate: 47.4, valid: 400, total: 900, merged: 1000 },
         { date: '2026-05-29', success_rate: 50.0, valid: 450, total: 900, merged: 1000 },
       ],
+      performance: {
+        status: 'degraded', quality_score: 90,
+        baseline: { runs: 7 },
+        vs_previous: { valid_delta_pct: -4.5 },
+        vs_baseline: { valid_delta_pct: -9.2, success_rate_delta_pp: -5.1 },
+        alerts: [{ level: 'warning', code: 'functional_drop', message: 'streams abaixo da mediana' }],
+      },
+      source_health: {
+        fetch_ok: 580, fetch_total: 587, fetch_failed: 7, discovered: 450,
+        regressions: [{ source: 'br-regression', valid: 20, total: 100, valid_delta: -80, rate_delta_pp: -60 }],
+      },
+      stage_durations_seconds: { validate: 120.5, logos: 30.2 },
     },
     latest_validation: {
       total_checked: 900, valid: 450,
@@ -67,6 +79,9 @@ describe('StatsPanel', () => {
     render(<StatsPanel backendReady={true} />)
     expect(screen.getByText('Estatísticas')).toBeInTheDocument()
     await waitFor(() => expect(screen.getByText('587')).toBeInTheDocument()) // sources_total
+    expect(screen.getByText('Catálogo degradado')).toBeInTheDocument()
+    expect(screen.getByText('br-regression')).toBeInTheDocument()
+    expect(screen.getByText('validate')).toBeInTheDocument()
     expect(screen.getByText(/Ranking de fontes/i)).toBeInTheDocument()
   })
 })

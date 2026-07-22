@@ -4,9 +4,9 @@ pytest:
   needs: []
   script:
     - >-
-      pytest tests -q --tb=short
-      --junitxml=pytest-report.xml
-      --cov=src --cov-report=xml --cov-report=term
+      pytest tests -q --tb=short -W error
+      --junitxml=pytest-report.xml --cov=src --cov-branch
+      --cov-fail-under=87 --cov-report=xml --cov-report=term
   coverage: '/TOTAL.*? (\d+(?:\.\d+)?)%/'
   artifacts:
     when: always

@@ -1,0 +1,380 @@
+"""Cobertura dos comandos e formatadores do bot operacional."""
+
+from __future__ import annotations
+
+import fcntl
+import importlib
+import io
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+CI_TOOLS = Path(__file__).resolve().parents[1] / "tools" / "ci"
+sys.path.insert(0, str(CI_TOOLS))
+
+from bot_commands import CommandResult  # noqa: E402
+
+
+@pytest.fixture
+def bot(tmp_path: Path, monkeypatch):
+    (tmp_path / ".env").write_text(
+        "TELEGRAM_BOT_TOKEN=test\nTELEGRAM_CHAT_ID=123\n", encoding="utf-8"
+    )
+    (tmp_path / "logs").mkdir()
+    monkeypatch.setenv("STREAMWORKS_ROOT", str(tmp_path))
+    monkeypatch.setenv("STREAMWORKS_PIPELINE_LOCK", str(tmp_path / "pipeline.lock"))
+    sys.modules.pop("telegram_bot", None)
+    module = importlib.import_module("telegram_bot")
+    yield module
+    sys.modules.pop("telegram_bot", None)
+
+
+def test_pipeline_running_uses_flock(bot) -> None:
+    assert bot.pipeline_running() is False
+    with bot.PIPELINE_LOCK.open("a") as held:
+        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        assert bot.pipeline_running() is True
+
+
+def test_counts_logs_and_small_formatters(bot, monkeypatch) -> None:
+    assert bot.functional_count() == 0
+    bot.FUNCTIONAL.parent.mkdir(parents=True)
+    bot.FUNCTIONAL.write_text(
+        "#EXTM3U\n#EXTINF:-1,Um\nurl\n#EXTINF:-1,Dois\nurl2\n", encoding="utf-8"
+    )
+    assert bot.functional_count() == 2
+    assert bot._signed(None) == "—"
+    assert bot._signed(-2, "%") == "-2.0%"
+    assert "saudável" in bot._performance_line(
+        {
+            "stats": {
+                "performance": {
+                    "status": "healthy",
+                    "vs_baseline": {"valid_delta_pct": 1.25},
+                }
+            }
+        }
+    )
+    assert "indisponível" in bot._performance_line({})
+    assert "2 streams funcionais" in bot.cmd_count()
+
+
+def test_status_trigger_and_logs_paths(bot, monkeypatch) -> None:
+    monkeypatch.setattr(bot, "sh", lambda *_a, **_k: CommandResult(stdout="ok"))
+    monkeypatch.setattr(bot, "pipeline_running", lambda: False)
+    monkeypatch.setattr(bot, "functional_count", lambda: 17)
+    assert "pipeline ocioso" in bot.cmd_status()
+    assert "Sem log" in bot.cmd_status()
+
+    monkeypatch.setattr(bot, "pipeline_running", lambda: True)
+    assert "já está rodando" in bot.cmd_trigger()
+    assert bot.cmd_logs("abc") == "Nenhum log disponível."
+
+    bot.MANUAL_LOG.write_text("linha\n", encoding="utf-8")
+    assert "últimas 7" in bot.cmd_logs("7")
+
+    calls = []
+
+    class FakeProcess:
+        def __init__(self, *args, **kwargs):
+            calls.append((args, kwargs))
+
+    monkeypatch.setattr(bot, "pipeline_running", lambda: False)
+    monkeypatch.setattr(bot.subprocess, "Popen", FakeProcess)
+    assert "disparado" in bot.cmd_trigger()
+    assert calls
+
+
+def test_sources_catalog_and_report(bot, monkeypatch) -> None:
+    bot.SOURCES_TXT.parent.mkdir(parents=True)
+    bot.SOURCES_TXT.write_text(
+        "ativa|https://a.test/list.m3u|g|n\n# q|https://q.test/list.m3u|g|n\n",
+        encoding="utf-8",
+    )
+    bot.STATS_JSON.parent.mkdir(parents=True)
+    bot.STATS_JSON.write_text(
+        json.dumps(
+            {
+                "generated_at": "agora",
+                "stats": {
+                    "metrics": {"validated_entries": 10, "normalized_entries": 20},
+                    "source_health": {
+                        "discovered": 3,
+                        "fetch_ok": 4,
+                        "fetch_total": 5,
+                        "fetch_failed": 1,
+                    },
+                    "performance": {
+                        "status": "degraded",
+                        "quality_score": 81,
+                        "current": {"success_rate": 50},
+                        "baseline": {"runs": 7},
+                        "vs_previous": {"valid_delta_pct": 2},
+                        "vs_baseline": {
+                            "valid_delta_pct": -3,
+                            "success_rate_delta_pp": -1,
+                        },
+                        "logos": {"accessible": 8, "total": 10, "coverage_pct": 80},
+                    },
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert "Ativas explícitas: 1" in bot.cmd_sources()
+    assert "Descobertas: 3" in bot.cmd_sources()
+    report = bot.cmd_report()
+    assert "Score de qualidade: 81/100" in report
+    assert "Logos acessíveis: 8/10" in report
+
+    bot.ACTIVE_POINTER.parent.mkdir(parents=True, exist_ok=True)
+    bot.ACTIVE_POINTER.write_text(
+        json.dumps(
+            {
+                "mode": "active",
+                "status": "ok",
+                "run_id": "r2",
+                "previous_pointer": {"mode": "active", "run_id": "r1"},
+            }
+        ),
+        encoding="utf-8",
+    )
+    bot.PROMOTION_POINTER.write_text(
+        json.dumps({"status": "ready", "run_id": "r3"}), encoding="utf-8"
+    )
+    monkeypatch.setattr(bot, "pipeline_running", lambda: False)
+    monkeypatch.setattr(
+        bot,
+        "run_command",
+        lambda *_a, **_k: CommandResult(
+            stdout='{"ready": true, "consistent_runs": 2, "required_runs": 3}'
+        ),
+    )
+    catalog = bot.cmd_catalog()
+    assert "Canários active: 2/7" in catalog
+    assert "ready=True (2/3 runs)" in catalog
+
+
+def test_command_failures_routing_and_registration(bot, monkeypatch) -> None:
+    bot.SOURCES_TXT = bot.ROOT / "missing" / "sources.txt"
+    assert "ilegível" in bot.cmd_sources()
+    assert bot.cmd_report() == "Sem stats.json publicado ainda."
+
+    monkeypatch.setattr(bot, "cmd_disk", lambda: "disk")
+    monkeypatch.setattr(bot, "cmd_logs", lambda arg: f"logs:{arg}")
+    assert bot.handle("/disk@streamworks") == "disk"
+    assert bot.handle("/logs 42") == "logs:42"
+    assert bot.handle("/start") == bot.HELP
+    assert "desconhecido" in bot.handle("/naoexiste")
+
+    captured = []
+    monkeypatch.setattr(
+        bot, "api_call", lambda method, payload: captured.append((method, payload))
+    )
+    bot.register_commands()
+    assert captured[0][0] == "setMyCommands"
+    assert any(item["command"] == "report" for item in captured[0][1]["commands"])
+
+    assert bot.read_offset() == 0
+    bot.OFFSET_FILE.write_text("19", encoding="utf-8")
+    assert bot.read_offset() == 19
+    bot.OFFSET_FILE.write_text("inválido", encoding="utf-8")
+    assert bot.read_offset() == 0
+
+
+def test_api_send_shell_and_locked_cli_helpers(bot, monkeypatch) -> None:
+    requests = []
+
+    class Response(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return None
+
+    def urlopen(request, timeout):
+        requests.append((request, timeout))
+        return Response(b'{"ok": true}')
+
+    monkeypatch.setattr(bot.urllib.request, "urlopen", urlopen)
+    assert bot.api_call("method", {"value": 1}, timeout=9) == {"ok": True}
+    bot.send("x" * 5000)
+    assert requests[0][0].full_url.endswith("/method")
+    assert json.loads(requests[1][0].data)["text"] == "x" * 4000
+
+    calls = []
+    monkeypatch.setattr(
+        bot, "run_command", lambda *a, **k: calls.append((a, k)) or CommandResult()
+    )
+    bot.sh("printf ok", timeout=4)
+    assert calls[-1][0][0][-1] == "printf ok"
+
+    monkeypatch.setattr(
+        bot,
+        "run_locked_command",
+        lambda *a, **k: calls.append((a, k)) or CommandResult(),
+    )
+    bot.streamworks_cli_locked("hosts-block", timeout=8)
+    assert "hosts-block" in calls[-1][0][1]
+    assert bot._command_output(
+        CommandResult(timed_out=True, returncode=124)
+    ).startswith("comando excedeu")
+    assert bot._command_output(CommandResult()) == "sem saída"
+
+
+@pytest.mark.parametrize("command", ["quarantine", "hosts"])
+def test_locked_commands_busy_failure_and_success(bot, monkeypatch, command) -> None:
+    function = getattr(bot, f"cmd_{command}")
+    monkeypatch.setattr(
+        bot, "streamworks_cli_locked", lambda *_a: CommandResult(busy=True)
+    )
+    assert "Pipeline rodando" in function()
+    monkeypatch.setattr(
+        bot,
+        "streamworks_cli_locked",
+        lambda *_a: CommandResult(returncode=7, stderr="falhou"),
+    )
+    assert "rc=7" in function()
+    monkeypatch.setattr(
+        bot, "streamworks_cli_locked", lambda *_a: CommandResult(stdout="resultado")
+    )
+    assert "resultado" in function()
+
+
+def test_catalog_busy_failed_and_invalid_gate(bot, monkeypatch) -> None:
+    monkeypatch.setattr(bot, "pipeline_running", lambda: True)
+    assert "gate de cutover fica para depois" in bot.cmd_catalog()
+
+    monkeypatch.setattr(bot, "pipeline_running", lambda: False)
+    monkeypatch.setattr(
+        bot, "run_command", lambda *_a, **_k: CommandResult(returncode=2)
+    )
+    assert "rc=2" in bot.cmd_catalog()
+    monkeypatch.setattr(
+        bot, "run_command", lambda *_a, **_k: CommandResult(stdout="não-json")
+    )
+    assert "indisponível agora" in bot.cmd_catalog()
+
+
+def test_main_processes_authorized_commands_and_ignores_other_chats(
+    bot, monkeypatch, capsys
+) -> None:
+    responses = iter(
+        [
+            {
+                "result": [
+                    {
+                        "update_id": 4,
+                        "message": {"chat": {"id": 999}, "text": "/status"},
+                    },
+                    {
+                        "update_id": 5,
+                        "message": {"chat": {"id": 123}, "text": "/count"},
+                    },
+                ]
+            }
+        ]
+    )
+    sent = []
+
+    def api_call(method, *_args, **_kwargs):
+        if method == "setMyCommands":
+            return {"ok": True}
+        try:
+            return next(responses)
+        except StopIteration:
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(bot, "api_call", api_call)
+    monkeypatch.setattr(bot, "send", sent.append)
+    monkeypatch.setattr(bot, "functional_count", lambda: 12)
+    with pytest.raises(KeyboardInterrupt):
+        bot.main()
+    assert "12 streams" in sent[0]
+    assert bot.OFFSET_FILE.read_text() == "6"
+    assert "ignorado: chat 999" in capsys.readouterr().out
+
+
+def test_status_with_log_disk_and_lock_fallback(bot, monkeypatch) -> None:
+    bot.PIPELINE_LOCK = bot.ROOT  # abrir diretório como arquivo força fallback pgrep
+    monkeypatch.setattr(
+        bot.subprocess,
+        "run",
+        lambda *_a, **_k: type("Proc", (), {"returncode": 0})(),
+    )
+    assert bot.pipeline_running() is True
+
+    log = bot.today_log()
+    log.write_text("linha recente\n", encoding="utf-8")
+    monkeypatch.setattr(bot, "pipeline_running", lambda: False)
+    monkeypatch.setattr(
+        bot, "sh", lambda command, **_k: CommandResult(stdout=f"out:{command}")
+    )
+    status = bot.cmd_status()
+    assert "Log de hoje" in status
+    assert "linha" not in status  # conteúdo vem do comando simulado
+    assert "/" in bot._mtime_label(log)
+    disk = bot.cmd_disk()
+    assert "df -h" in disk and "du -sh" in disk
+
+
+def test_routing_all_operational_commands(bot, monkeypatch) -> None:
+    original_sources = bot.cmd_sources
+    commands = {
+        "/status": "status",
+        "/trigger": "trigger",
+        "/count": "count",
+        "/sources": "sources",
+        "/catalog": "catalog",
+        "/quarantine": "quarantine",
+        "/hosts": "hosts",
+        "/blockhosts": "blockhosts",
+        "/report": "report",
+    }
+    for command, value in commands.items():
+        monkeypatch.setattr(bot, f"cmd_{command[1:]}", lambda value=value: value)
+        assert bot.handle(command) == value
+    assert bot._active_chain_count({"mode": "active"}) == 0
+    bot.SOURCES_TXT.parent.mkdir(parents=True, exist_ok=True)
+    bot.SOURCES_TXT.write_text("comentário sem separador\n", encoding="utf-8")
+    assert "Ativas explícitas: 0" in original_sources()
+
+
+def test_main_recovers_from_command_and_poll_errors(bot, monkeypatch, capsys) -> None:
+    calls = 0
+
+    def api_call(method, *_args, **_kwargs):
+        nonlocal calls
+        if method == "setMyCommands":
+            return {}
+        calls += 1
+        if calls == 1:
+            return {
+                "result": [
+                    {
+                        "update_id": 1,
+                        "message": {"chat": {"id": 123}, "text": "/status"},
+                    }
+                ]
+            }
+        if calls == 2:
+            raise bot.urllib.error.URLError("offline")
+        raise KeyboardInterrupt
+
+    sent = []
+
+    def send(text):
+        if not sent:
+            sent.append("primeira falhou")
+            raise RuntimeError("comando falhou")
+        sent.append(text)
+
+    monkeypatch.setattr(bot, "api_call", api_call)
+    monkeypatch.setattr(bot, "send", send)
+    monkeypatch.setattr(bot.time, "sleep", lambda _seconds: None)
+    with pytest.raises(KeyboardInterrupt):
+        bot.main()
+    assert any("Erro ao executar /status" in item for item in sent)
+    assert "poll falhou" in capsys.readouterr().out

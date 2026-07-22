@@ -13,6 +13,7 @@ import os
 from pathlib import Path
 import random
 import re
+import sys
 import time
 from dataclasses import dataclass
 from enum import StrEnum
@@ -228,10 +229,7 @@ def _is_hls(url: str, content_type: str, body: bytes) -> bool:
 
 
 def _manifest_first_reference(body: bytes) -> str | None:
-    try:
-        text = body.decode("utf-8", errors="replace")
-    except UnicodeError:
-        return None
+    text = body.decode("utf-8", errors="replace")
     for raw in text.splitlines():
         line = raw.strip()
         if line and not line.startswith("#"):
@@ -261,12 +259,21 @@ class AsyncHttpClient:
         self._session: aiohttp.ClientSession | None = None
 
     async def __aenter__(self) -> "AsyncHttpClient":
-        connector = aiohttp.TCPConnector(
-            limit=self.max_connections,
-            limit_per_host=self.max_per_host,
-            ttl_dns_cache=300,
-            enable_cleanup_closed=True,
-        )
+        # Python 3.13 corrigiu no asyncio o vazamento que esta opção contornava;
+        # mantê-la nessas versões só produz DeprecationWarning no aiohttp.
+        if sys.version_info < (3, 13):
+            connector = aiohttp.TCPConnector(
+                limit=self.max_connections,
+                limit_per_host=self.max_per_host,
+                ttl_dns_cache=300,
+                enable_cleanup_closed=True,
+            )
+        else:
+            connector = aiohttp.TCPConnector(
+                limit=self.max_connections,
+                limit_per_host=self.max_per_host,
+                ttl_dns_cache=300,
+            )
         timeout = aiohttp.ClientTimeout(
             total=self.timeout_seconds,
             connect=min(10.0, self.timeout_seconds),

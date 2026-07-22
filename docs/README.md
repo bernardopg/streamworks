@@ -19,6 +19,7 @@ contém somente instalação, visão geral e comandos de entrada.
 - [Comandos](reference/commands.md) — referência completa da CLI.
 - [Configuração](reference/configuration.md) — fontes, filtros, perfis e ambiente.
 - [Catálogo e snapshots](operations/catalog.md) — integridade, retenção, cutover e recuperação.
+- [Observabilidade](operations/observability.md) — Telegram, watchdog, métricas e diagnóstico.
 - [Kodi](integrations/kodi.md) — IPTV Simple e inputstreams.
 - [CI/CD e releases](ci-cd-release.md) — pipelines, artefatos, releases e AUR.
 

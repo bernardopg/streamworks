@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from datetime import datetime, timezone
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from conftest import make_m3u
@@ -92,6 +93,59 @@ class TestLiveGuideReport:
         assert live.url in content
         assert vod.url not in content
         assert "#EXTGRP:Live sports/news guide" in content
+
+    def test_defaults_clamps_and_fallback_extinf(self, tmp_path, monkeypatch):
+        entry = SimpleNamespace(
+            title="Canal linear",
+            url="https://cdn.example/hls/channel.m3u8",
+            source="src",
+            source_group="TV",
+            attrs={},
+            raw_extinf="inválido",
+        )
+        report = iptv_live.build_live_guide_report(
+            "2026-05-28",
+            [(entry, True, "ok"), (entry, True, "duplicado")],
+            now=datetime(2026, 5, 28, 10, 7),
+            slot_minutes=0,
+            horizon_slots=0,
+        )
+        assert report["slot_minutes"] == 60
+        assert report["horizon_slots"] == 3
+        assert report["categories"] == {"linear": 1}
+        assert report["generated_at"].endswith("+00:00")
+
+        monkeypatch.setattr(
+            iptv_live, "_pipeline_globals", lambda: (tmp_path / "reports", tmp_path)
+        )
+        playlist = iptv_live.write_live_playlist(
+            report, [(entry, True, "ok")], run_id="run-1"
+        )
+        content = playlist.read_text(encoding="utf-8")
+        assert "# RUN_ID: run-1" in content
+        assert "#EXTINF:-1,Canal linear" in content
+
+    def test_report_roundtrip_missing_and_invalid(self, tmp_path, monkeypatch):
+        reports = tmp_path / "reports"
+        monkeypatch.setattr(
+            iptv_live, "_pipeline_globals", lambda: (reports, tmp_path / "current")
+        )
+        assert iptv_live.load_live_guide_report("2026-05-28") == {}
+        path = iptv_live.write_live_guide_report({"live_count": 2}, "2026-05-28")
+        assert iptv_live.load_live_guide_report("2026-05-28") == {"live_count": 2}
+        path.write_text("não-json", encoding="utf-8")
+        assert iptv_live.load_live_guide_report("2026-05-28") == {}
+        assert iptv_live._now_utc().tzinfo is timezone.utc
+        assert (
+            iptv_live._slot_floor(datetime(2026, 5, 28, 10, 7), 15).tzinfo
+            is timezone.utc
+        )
+
+    def test_pipeline_globals_follow_pipeline_module(self):
+        assert iptv_live._pipeline_globals() == (
+            iptv_pipeline.REPORTS_DIR,
+            iptv_pipeline.CURRENT_DIR,
+        )
 
 
 class TestLiveGuideIntegration:

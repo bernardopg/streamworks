@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import sqlite3
+import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -153,12 +154,13 @@ def test_stats_snapshot_keeps_only_compact_fields(tmp_path: Path) -> None:
                     "source_ranking": [{"source": f"s{i}"} for i in range(60)],
                     "qos": {"huge": "x" * 1000},
                     "predictions": {"huge": "x" * 1000},
-                    "live_guide": {"huge": "x" * 1000},
                     "invalid_samples": ["x"] * 100,
                 },
                 "qos": {"huge": True},
                 "predictions": {"huge": True},
                 "live_guide": {"huge": True},
+                "performance": {"status": "healthy", "quality_score": 100},
+                "source_health": {"fetch_total": 238, "fetch_failed": 0},
             }
         ),
         encoding="utf-8",
@@ -169,6 +171,8 @@ def test_stats_snapshot_keeps_only_compact_fields(tmp_path: Path) -> None:
     assert snapshot["ok"] is True
     assert snapshot["stats"]["today"] == "2026-07-14"
     assert snapshot["stats"]["metrics"]["validated_entries"] == 20154
+    assert snapshot["stats"]["performance"]["status"] == "healthy"
+    assert snapshot["stats"]["source_health"]["fetch_failed"] == 0
     assert len(snapshot["stats"]["history"]) == 60
     assert snapshot["stats"]["history"][-1]["date"] == "2026-07-14"
     validation = snapshot["latest_validation"]
@@ -243,3 +247,206 @@ def test_dashboard_health_rejects_stale_or_zero_snapshot(tmp_path: Path) -> None
     assert health["ready"] is False
     assert "stats_stale" in str(health["reason"])
     assert "validated_zero" in str(health["reason"])
+
+
+def test_stats_snapshot_rejects_non_object_and_sanitizes_collections(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "streamworks"
+    dashboard = root / "data" / "dashboard"
+    dashboard.mkdir(parents=True)
+    latest = dashboard / "latest.json"
+    latest.write_text("[]", encoding="utf-8")
+    assert publish_status.build_stats_snapshot(root) is None
+
+    latest.write_text(
+        json.dumps(
+            {
+                "history": "não-é-lista",
+                "validation": {"source_ranking": "não-é-ranking"},
+            }
+        ),
+        encoding="utf-8",
+    )
+    snapshot = publish_status.build_stats_snapshot(root)
+    assert snapshot["stats"]["history"] == []
+    assert snapshot["latest_validation"]["source_ranking"] == []
+
+
+def test_dashboard_health_handles_malformed_nested_stats(tmp_path: Path) -> None:
+    root = tmp_path / "streamworks"
+    dashboard = root / "data" / "dashboard"
+    dashboard.mkdir(parents=True)
+    now = datetime(2026, 7, 20, 12, tzinfo=timezone.utc)
+    (dashboard / "stats.json").write_text(
+        json.dumps({"generated_at": now.isoformat(), "stats": ["inválido"]}),
+        encoding="utf-8",
+    )
+    _write_m3u(root / "playlists/current/functional.m3u", 2)
+    health = publish_status.dashboard_health(root, now=now)
+    assert health["ready"] is False
+    assert "validated_zero" in health["reason"]
+
+    (dashboard / "stats.json").write_text(
+        json.dumps(
+            {
+                "generated_at": now.isoformat(),
+                "stats": {"metrics": {"validated_entries": "desconhecido"}},
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert publish_status.dashboard_health(root, now=now)["validated_entries"] == 0
+
+
+def test_full_failure_daily_job_and_helpers(tmp_path: Path) -> None:
+    root = tmp_path / "streamworks"
+    logs = root / "logs"
+    logs.mkdir(parents=True)
+    full_log = logs / "full-validation-runner-20260720.log"
+    full_log.write_text(
+        "started_at=2026-07-20T10:00:00+00:00\nfalha rc=9 duration=3m; erro\n",
+        encoding="utf-8",
+    )
+    failed = publish_status._full_job(root, False)
+    assert failed["status"] == "failed"
+    assert failed["exit_code"] == 9
+    assert failed["duration"] == "3m"
+
+    pipeline_log = logs / "pipeline-2026-07-20.log"
+    pipeline_log.write_text(
+        "início: 2026-07-20 14:00:00 CEST\n"
+        "[info] validate: 5/10 (50.0%) valid=4 invalid=1\n",
+        encoding="utf-8",
+    )
+    daily = publish_status._daily_job(root, True)
+    assert daily["status"] == "running"
+    assert daily["progress"]["completed"] == 5
+    assert publish_status._daily_job(root, False) is None
+    assert publish_status._local_iso("valor inválido") == "valor inválido"
+
+
+def test_main_check_dashboard_exit_codes(tmp_path: Path, monkeypatch, capsys) -> None:
+    monkeypatch.setattr(
+        publish_status,
+        "dashboard_health",
+        lambda _root: {"ready": False, "reason": "teste"},
+    )
+    monkeypatch.setattr(
+        sys, "argv", ["publish_status.py", "--root", str(tmp_path), "--check-dashboard"]
+    )
+    assert publish_status.main() == 1
+    assert '"reason": "teste"' in capsys.readouterr().out
+
+
+def test_read_process_cache_and_pointer_error_paths(
+    tmp_path: Path, monkeypatch
+) -> None:
+    assert publish_status._read_text(None) == ""
+    unreadable = tmp_path / "unreadable"
+    unreadable.write_text("x", encoding="utf-8")
+    original_read_text = Path.read_text
+
+    def read_text(self, *args, **kwargs):
+        if self == unreadable:
+            raise OSError("negado")
+        return original_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", read_text)
+    assert publish_status._read_text(unreadable) == ""
+
+    class ProcFile:
+        def __init__(self, value):
+            self.value = value
+
+        def read_bytes(self):
+            if isinstance(self.value, Exception):
+                raise self.value
+            return self.value
+
+    monkeypatch.setattr(
+        Path,
+        "glob",
+        lambda *_a: [ProcFile(OSError("sumiu")), ProcFile(b"python\0worker\0")],
+    )
+    assert publish_status._process_commands() == ["python worker "]
+
+    invalid_db = tmp_path / "invalid.db"
+    invalid_db.write_text("não-sqlite", encoding="utf-8")
+    assert publish_status._cache_counts(invalid_db) == {
+        "entries": 0,
+        "valid": 0,
+        "invalid": 0,
+    }
+    pointer = tmp_path / "playlists/catalog-active.json"
+    pointer.parent.mkdir()
+    pointer.write_text('{"mode":"active"}', encoding="utf-8")
+    assert publish_status._catalog_active_summary(tmp_path)["active_canaries"] == 0
+
+
+def test_full_success_and_dashboard_invalid_shapes(tmp_path: Path) -> None:
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    (logs / "full-validation-runner-1.log").write_text(
+        "started_at=2026-07-22T01:00:00Z\nsucesso duration=4m functional=123\n",
+        encoding="utf-8",
+    )
+    success = publish_status._full_job(tmp_path, False)
+    assert success["status"] == "success"
+    assert success["exit_code"] == 0
+
+    dashboard = tmp_path / "data/dashboard"
+    dashboard.mkdir(parents=True)
+    stats = dashboard / "stats.json"
+    assert (
+        publish_status.dashboard_health(tmp_path)["reason"]
+        == "stats_missing_or_invalid"
+    )
+    stats.write_text("[]", encoding="utf-8")
+    assert publish_status.dashboard_health(tmp_path)["reason"] == "stats_invalid"
+    stats.write_text('{"generated_at":"inválido"}', encoding="utf-8")
+    assert publish_status.dashboard_health(tmp_path)["reason"] == "generated_at_invalid"
+    stats.write_text(
+        json.dumps(
+            {
+                "generated_at": "2026-07-22T01:00:00",
+                "stats": {"metrics": ["inválido"]},
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert (
+        publish_status.dashboard_health(
+            tmp_path, now=datetime(2026, 7, 22, 1, tzinfo=timezone.utc)
+        )["validated_entries"]
+        == 0
+    )
+
+
+def test_main_publish_route(tmp_path: Path, monkeypatch, capsys) -> None:
+    output = tmp_path / "public/status.json"
+    monkeypatch.setattr(
+        publish_status,
+        "write_status",
+        lambda root, target: {"active_job": {"kind": "daily", "status": "running"}},
+    )
+    written = []
+    monkeypatch.setattr(
+        publish_status,
+        "write_stats_snapshot",
+        lambda root, target: written.append(target) or True,
+    )
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "publish_status.py",
+            "--root",
+            str(tmp_path),
+            "--output",
+            str(output),
+        ],
+    )
+    assert publish_status.main() == 0
+    assert written == [output.parent / "stats.json"]
+    assert "job=daily state=running" in capsys.readouterr().out

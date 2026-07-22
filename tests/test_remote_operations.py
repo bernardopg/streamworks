@@ -12,6 +12,7 @@ sys.path.insert(0, str(CI_TOOLS))
 
 from bot_commands import CommandResult, run_command, run_locked_command  # noqa: E402
 from merge_mutable_config import (  # noqa: E402
+    main as merge_main,
     merge_blocked_hosts,
     reconcile,
     seed_sources,
@@ -90,6 +91,47 @@ def test_run_command_preserves_nonzero_exit_and_stderr(tmp_path: Path) -> None:
     assert result.returncode == 9
     assert result.ok is False
     assert result.stderr.strip() == "falhou"
+
+
+def test_run_command_timeout_and_inaccessible_lock(tmp_path: Path) -> None:
+    result = run_command(
+        [sys.executable, "-c", "import time; time.sleep(1)"], timeout=0.01
+    )
+    assert result.timed_out is True
+    assert result.returncode == 124
+    locked = run_locked_command(
+        tmp_path / "missing" / "pipeline.lock", [sys.executable, "-c", "pass"]
+    )
+    assert locked.returncode == 74
+    assert "lock inacessível" in locked.stderr
+
+
+def test_merge_main_prints_result_and_cleans_defaults(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    config = tmp_path / "config"
+    sources = tmp_path / "sources.default"
+    blocked = tmp_path / "blocked.default"
+    sources.write_text("a|https://a.test/list|g|n\n", encoding="utf-8")
+    blocked.write_text("dead.test\n", encoding="utf-8")
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "merge_mutable_config.py",
+            "--config-dir",
+            str(config),
+            "--sources-default",
+            str(sources),
+            "--blocked-default",
+            str(blocked),
+            "--cleanup-defaults",
+        ],
+    )
+    assert merge_main() == 0
+    assert '"sources_seeded": true' in capsys.readouterr().out
+    assert not sources.exists()
+    assert not blocked.exists()
 
 
 def test_run_locked_command_reports_busy_without_running(tmp_path: Path) -> None:

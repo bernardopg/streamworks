@@ -624,10 +624,13 @@ def test_backend_state_returns_not_modified_for_matching_etag() -> None:
         try:
             urlopen(request, timeout=5)
         except HTTPError as exc:
-            assert exc.code == HTTPStatus.NOT_MODIFIED
-            assert exc.headers["ETag"] == etag
-            assert exc.headers["Cache-Control"] == "no-cache"
-            assert exc.read() == b""
+            try:
+                assert exc.code == HTTPStatus.NOT_MODIFIED
+                assert exc.headers["ETag"] == etag
+                assert exc.headers["Cache-Control"] == "no-cache"
+                assert exc.read() == b""
+            finally:
+                exc.close()
         else:
             raise AssertionError("matching ETag must return 304")
     finally:

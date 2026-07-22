@@ -18,6 +18,7 @@ import re
 import shutil
 import socket
 import sqlite3
+import statistics
 import subprocess
 import sys
 import tempfile
@@ -54,7 +55,12 @@ from iptv_http import (
     run_http_validation_batch,
     socks_proxy_configured,
 )
-from iptv_logo import LogoResult, logo_candidates, run_logo_scan
+from iptv_logo import (
+    LogoResult,
+    logo_candidates,
+    normalize_logo_reference,
+    run_logo_scan,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG_DIR = ROOT / "config"
@@ -75,6 +81,7 @@ CANDIDATES_DIR = PLAYLIST_DIR / "candidates"
 CURRENT_SNAPSHOT_POINTER = PLAYLIST_DIR / "current.json"
 CATALOG_PROMOTION_POINTER = PLAYLIST_DIR / "catalog-promotion.json"
 CATALOG_ACTIVE_POINTER = PLAYLIST_DIR / "catalog-active.json"
+PERFORMANCE_HISTORY_PATH = DATA_DIR / "performance_history.json"
 
 _PIPELINE_RUN: ContextVar[PipelineRun | None] = ContextVar("pipeline_run", default=None)
 _CATALOG_MODES = {"off", "shadow", "candidate", "active"}
@@ -327,6 +334,7 @@ DEFAULT_LOGO_MAX_BYTES = int(os.environ.get("IPTV_LOGO_MAX_BYTES", "2097152"))
 DEFAULT_LOGO_CONCURRENCY = int(os.environ.get("IPTV_LOGO_CONCURRENCY", "8"))
 DEFAULT_LOGO_MAX_PER_HOST = int(os.environ.get("IPTV_LOGO_MAX_PER_HOST", "4"))
 DEFAULT_LOGO_TTL = int(os.environ.get("IPTV_LOGO_TTL", "86400"))
+DEFAULT_LOGO_NEGATIVE_TTL = int(os.environ.get("IPTV_LOGO_NEGATIVE_TTL", "604800"))
 DEFAULT_LOGO_ADOPT = _env_flag("IPTV_LOGO_ADOPT", True)
 
 # Probe ativo com ffmpeg: ffmpeg NÃO suporta proxy SOCKS (não há protocolo `socks`
@@ -2217,15 +2225,16 @@ def detect_playlist_format(path: Path) -> str:
         return "pls"
     # Inspeciona as primeiras linhas não vazias
     try:
-        for raw in path.open(encoding="utf-8", errors="replace"):
-            line = raw.strip()
-            if not line:
-                continue
-            if line.startswith("<"):
-                return "xspf"
-            if line.lower() == "[playlist]":
-                return "pls"
-            return "m3u"
+        with path.open(encoding="utf-8", errors="replace") as handle:
+            for raw in handle:
+                line = raw.strip()
+                if not line:
+                    continue
+                if line.startswith("<"):
+                    return "xspf"
+                if line.lower() == "[playlist]":
+                    return "pls"
+                return "m3u"
     except OSError:
         pass
     return "m3u"
@@ -3219,6 +3228,7 @@ def normalize_playlist(input_file: Path | None = None) -> dict:
     total_in = 0
     dropped = 0
     dropped_blocked_host = 0
+    invalid_logos_removed = 0
     _norm_milestone = 250_000
 
     for i, entry in enumerate(entry_iter, 1):
@@ -3255,6 +3265,14 @@ def normalize_playlist(input_file: Path | None = None) -> dict:
         seen.add(identity_key)
         entry.attrs.setdefault("group-title", entry.source_group or "sem-grupo")
         entry.attrs.setdefault("tvg-name", entry.title)
+        raw_logo = str(entry.attrs.get("tvg-logo", "")).strip()
+        if raw_logo:
+            clean_logo = normalize_logo_reference(raw_logo)
+            if clean_logo:
+                entry.attrs["tvg-logo"] = clean_logo
+            else:
+                entry.attrs.pop("tvg-logo", None)
+                invalid_logos_removed += 1
         entry.extra = [
             m
             for m in entry.extra
@@ -3344,6 +3362,7 @@ def normalize_playlist(input_file: Path | None = None) -> dict:
         "entries_out": len(normalized),
         "dropped": dropped,
         "dropped_blocked_host": dropped_blocked_host,
+        "invalid_logos_removed": invalid_logos_removed,
         "blocked_hosts_count": len(blocked_hosts),
         "unique_urls": len(seen),
         "canonical_unique_urls": len(seen),
@@ -3559,12 +3578,16 @@ _DEFAULT_VALIDATE_STREAM_TIMED = validate_stream_timed
 _EXTINF_HEAD_RE = re.compile(r"^(#EXTINF:[^\s,]*)([ ,])(.*)$", re.DOTALL)
 
 
-def _apply_logo_overrides(overrides: dict[str, str]) -> int:
-    """Insere ``tvg-logo`` adotada nas playlists correntes; retorna linhas alteradas.
+def _apply_logo_overrides(
+    overrides: dict[str, str], *, replace_existing: set[str] | None = None
+) -> int:
+    """Adota logos acessíveis nas playlists correntes.
 
-    Só altera entradas sem logo declarada cuja URL de stream tem candidato
-    acessível em *overrides*. Reescreve cada arquivo apenas quando algo mudou.
+    Por padrão só preenche atributos ausentes. URLs presentes em
+    ``replace_existing`` tiveram a logo declarada comprovadamente inacessível e
+    podem substituí-la pelo fallback validado.
     """
+    replace_existing = replace_existing or set()
     targets = sorted(CURRENT_DIR.glob("*.m3u"))
     if PROFILE_CURRENT_DIR.is_dir():
         targets.extend(sorted(PROFILE_CURRENT_DIR.glob("*.m3u")))
@@ -3578,15 +3601,25 @@ def _apply_logo_overrides(overrides: dict[str, str]) -> int:
         for idx, line in enumerate(lines):
             stripped = line.strip()
             if stripped.startswith("#EXTINF:"):
-                pending = idx if 'tvg-logo="' not in stripped else None
+                pending = idx
                 continue
             if not stripped or stripped.startswith("#"):
                 continue
             if pending is not None:
                 logo = overrides.get(stripped)
                 if logo:
-                    match = _EXTINF_HEAD_RE.match(lines[pending])
-                    if match:
+                    if 'tvg-logo="' in lines[pending]:
+                        if stripped not in replace_existing:
+                            pending = None
+                            continue
+                        lines[pending] = re.sub(
+                            r'\s+tvg-logo="[^"]*"',
+                            f' tvg-logo="{escape_attr(logo)}"',
+                            lines[pending],
+                            count=1,
+                        )
+                        changed += 1
+                    elif match := _EXTINF_HEAD_RE.match(lines[pending]):
                         head, sep, rest = match.groups()
                         glue = " " if sep == " " else ","
                         lines[pending] = (
@@ -3600,6 +3633,57 @@ def _apply_logo_overrides(overrides: dict[str, str]) -> int:
     return changed_total
 
 
+_COUNTRY_NAME_TO_CODE = {
+    "argentina": "ar",
+    "australia": "au",
+    "brasil": "br",
+    "brazil": "br",
+    "canada": "ca",
+    "chile": "cl",
+    "colombia": "co",
+    "deutschland": "de",
+    "ecuador": "ec",
+    "espana": "es",
+    "españa": "es",
+    "france": "fr",
+    "germany": "de",
+    "italia": "it",
+    "italy": "it",
+    "mexico": "mx",
+    "méxico": "mx",
+    "peru": "pe",
+    "perú": "pe",
+    "portugal": "pt",
+    "spain": "es",
+    "united kingdom": "gb",
+    "united states": "us",
+    "uruguay": "uy",
+    "venezuela": "ve",
+}
+
+
+def _entry_logo_country(entry: Entry) -> str:
+    """Infere país sem forçar Brasil em canais realmente globais."""
+    for raw in (
+        str(entry.attrs.get("tvg-country", "")),
+        str(entry.attrs.get("country", "")),
+    ):
+        value = raw.strip().casefold()
+        if re.fullmatch(r"[a-z]{2}", value):
+            return value
+        if value in _COUNTRY_NAME_TO_CODE:
+            return _COUNTRY_NAME_TO_CODE[value]
+    tvg_id = str(entry.attrs.get("tvg-id", "")).casefold()
+    if match := re.search(r"\.([a-z]{2})$", tvg_id):
+        return match.group(1)
+    group = entry.source_group.casefold()
+    if match := re.search(r"(?:^|/)(?:country/)?([a-z]{2})(?:/|$)", group):
+        return match.group(1)
+    if match := re.match(r"^([a-z]{2})[-_]", entry.source.casefold()):
+        return match.group(1)
+    return ""
+
+
 @pipeline_stage
 def scan_logos(input_file: Path | None = None) -> dict[str, object]:
     """Coleta opcional de logos; falhas não afetam a playlist funcional."""
@@ -3609,30 +3693,39 @@ def scan_logos(input_file: Path | None = None) -> dict[str, object]:
         raise FileNotFoundError(f"playlist nao encontrada: {input_file}")
     source = SourceSpec(input_file.stem, str(input_file), "normalized", "logo", "logo")
     entries = list(iter_playlist_file(input_file, source))
-    declared: list[tuple[Entry, str]] = [
-        (entry, str(entry.attrs.get("tvg-logo", "")).strip())
+    declared = [
+        (entry, logo)
+        for entry in entries
+        if (logo := normalize_logo_reference(str(entry.attrs.get("tvg-logo", ""))))
+    ]
+    invalid_declared = sum(
+        1
         for entry in entries
         if str(entry.attrs.get("tvg-logo", "")).strip()
-    ]
-    candidate_rows = [
-        (entry, url, origin, priority)
-        for entry in entries
-        for url, origin, priority in logo_candidates(
+        and not normalize_logo_reference(str(entry.attrs.get("tvg-logo", "")))
+    )
+    all_rows_by_entry: dict[int, list[tuple[Entry, str, str, int]]] = {}
+    primary_rows: list[tuple[Entry, str, str, int]] = []
+    for entry in entries:
+        candidates = logo_candidates(
             title=entry.title,
             tvg_id=str(entry.attrs.get("tvg-id", "")),
             explicit_url=str(entry.attrs.get("tvg-logo", "")),
+            country_code=_entry_logo_country(entry),
+            fallback_with_explicit=True,
         )
-    ]
-    candidate_urls_by_entry: dict[int, list[str]] = {}
-    for entry, url, _origin, _priority in candidate_rows:
-        candidate_urls_by_entry.setdefault(id(entry), []).append(url)
+        rows = [(entry, url, origin, priority) for url, origin, priority in candidates]
+        all_rows_by_entry[id(entry)] = rows
+        explicit_rows = [row for row in rows if row[2] == "playlist_explicit"]
+        primary_rows.extend(explicit_rows or rows)
+    all_candidate_rows = [row for rows in all_rows_by_entry.values() for row in rows]
     cached_urls: set[str] = set()
     latest_by_url: dict[str, dict[str, object]] = {}
     results: dict[str, LogoResult] = {}
     with catalog_shadow() as catalog:
         if catalog is not None:
             latest_by_url = catalog.latest_logo_observations(
-                url for _entry, url, _origin, _priority in candidate_rows
+                url for _entry, url, _origin, _priority in all_candidate_rows
             )
             for url, cached in latest_by_url.items():
                 if not cached.get("fresh"):
@@ -3655,13 +3748,17 @@ def scan_logos(input_file: Path | None = None) -> dict[str, object]:
                     etag=str(cached["etag"] or ""),
                     last_modified=str(cached["last_modified"] or ""),
                 )
-    to_scan = [
-        url
-        for _entry, url, _origin, _priority in candidate_rows
-        if url not in cached_urls
-    ]
     revalidated_not_modified = 0
-    if to_scan:
+
+    def resolve_rows(rows: list[tuple[Entry, str, str, int]]) -> None:
+        nonlocal revalidated_not_modified
+        to_scan = list(
+            dict.fromkeys(
+                url for _entry, url, _origin, _priority in rows if url not in results
+            )
+        )
+        if not to_scan:
+            return
         validators = {
             url: (
                 str(latest_by_url[url].get("etag") or ""),
@@ -3706,6 +3803,26 @@ def scan_logos(input_file: Path | None = None) -> dict[str, object]:
                     result.last_modified or str(previous["last_modified"] or "")
                 ),
             )
+
+    resolve_rows(primary_rows)
+
+    # Uma logo explícita morta não bloqueia mais o fallback para sempre. O
+    # segundo lote só contém canais cuja prioridade 1 falhou, preservando custo
+    # e limites por host quando a logo declarada está saudável.
+    fallback_rows: list[tuple[Entry, str, str, int]] = []
+    for entry in entries:
+        rows = all_rows_by_entry.get(id(entry), [])
+        explicit_rows = [row for row in rows if row[2] == "playlist_explicit"]
+        if not explicit_rows:
+            continue
+        explicit_result = results.get(explicit_rows[0][1])
+        if explicit_result is None or explicit_result.status != "accessible":
+            fallback_rows.extend(row for row in rows if row[2] != "playlist_explicit")
+    resolve_rows(fallback_rows)
+    candidate_rows = primary_rows + fallback_rows
+    selected_rows_by_entry: dict[int, list[tuple[Entry, str, str, int]]] = {}
+    for row in candidate_rows:
+        selected_rows_by_entry.setdefault(id(row[0]), []).append(row)
     statuses: dict[str, int] = {}
     extensions: dict[str, int] = {}
     mime_types: dict[str, int] = {}
@@ -3721,35 +3838,48 @@ def scan_logos(input_file: Path | None = None) -> dict[str, object]:
         if result.content_type:
             mime_types[result.content_type] = mime_types.get(result.content_type, 0) + 1
     candidate_statuses: dict[str, int] = {}
-    for result in results.values():
+    used_candidate_urls = {url for _entry, url, _origin, _priority in candidate_rows}
+    for url in used_candidate_urls:
+        result = results[url]
         candidate_statuses[result.status] = candidate_statuses.get(result.status, 0) + 1
 
     streams_with_accessible_logo = 0
     adopted_logos: dict[str, str] = {}
+    replace_existing_logos: set[str] = set()
+    fallback_successes = 0
     for entry in entries:
-        candidate_results = [
-            results[url]
-            for url in candidate_urls_by_entry.get(id(entry), [])
-            if url in results
+        entry_rows = selected_rows_by_entry.get(id(entry), [])
+        candidate_results = [results[row[1]] for row in entry_rows if row[1] in results]
+        accessible_results = [
+            results[row[1]]
+            for row in entry_rows
+            if row[1] in results and results[row[1]].status == "accessible"
         ]
-        accessible = any(result.status == "accessible" for result in candidate_results)
+        fallback_accessible = any(
+            row[2] != "playlist_explicit"
+            and row[1] in results
+            and results[row[1]].status == "accessible"
+            for row in entry_rows
+        )
+        explicit_url = normalize_logo_reference(str(entry.attrs.get("tvg-logo", "")))
+        explicit_accessible = bool(
+            explicit_url
+            and explicit_url in results
+            and results[explicit_url].status == "accessible"
+        )
+        accessible = bool(accessible_results)
         observed = bool(candidate_results)
         streams_with_accessible_logo += int(accessible)
-        if (
-            accessible
-            and not str(entry.attrs.get("tvg-logo", "")).strip()
-            and entry.url not in adopted_logos
-        ):
-            adopted_logos[entry.url] = next(
-                result.url
-                for result in candidate_results
-                if result.status == "accessible"
-            )
+        fallback_successes += int(fallback_accessible)
+        if accessible and not explicit_accessible and entry.url not in adopted_logos:
+            adopted_logos[entry.url] = accessible_results[0].url
+            if explicit_url:
+                replace_existing_logos.add(entry.url)
         for bucket, key in (
             (by_source, entry.source or "unknown"),
             (by_group, entry.source_group or "unknown"),
         ):
-            row = bucket.setdefault(
+            coverage_row = bucket.setdefault(
                 key,
                 {
                     "streams": 0,
@@ -3759,11 +3889,13 @@ def scan_logos(input_file: Path | None = None) -> dict[str, object]:
                     "not_tested": 0,
                 },
             )
-            row["streams"] += 1
-            row["declared"] += int(bool(str(entry.attrs.get("tvg-logo", "")).strip()))
-            row["accessible"] += int(accessible)
-            row["inaccessible"] += int(observed and not accessible)
-            row["not_tested"] += int(not observed)
+            coverage_row["streams"] += 1
+            coverage_row["declared"] += int(
+                bool(str(entry.attrs.get("tvg-logo", "")).strip())
+            )
+            coverage_row["accessible"] += int(accessible)
+            coverage_row["inaccessible"] += int(observed and not accessible)
+            coverage_row["not_tested"] += int(not observed)
     with catalog_shadow() as catalog:
         run = current_pipeline_run()
         if catalog is not None and run is not None:
@@ -3771,12 +3903,16 @@ def scan_logos(input_file: Path | None = None) -> dict[str, object]:
                 with catalog.transaction():
                     for ordinal, entry in enumerate(entries, 1):
                         catalog.record_entry(run, entry, ordinal)
-                    refreshed_expires_at = (
-                        datetime.now().astimezone()
-                        + timedelta(seconds=max(0, DEFAULT_LOGO_TTL))
-                    ).isoformat(timespec="seconds")
                     for entry, url, origin, priority in candidate_rows:
                         result = results[url]
+                        ttl = DEFAULT_LOGO_TTL
+                        if result.status in {"blocked", "invalid", "too_large"} or (
+                            result.http_status in {404, 410}
+                        ):
+                            ttl = max(ttl, DEFAULT_LOGO_NEGATIVE_TTL)
+                        refreshed_expires_at = (
+                            datetime.now().astimezone() + timedelta(seconds=max(0, ttl))
+                        ).isoformat(timespec="seconds")
                         expires_at = (
                             str(latest_by_url[url].get("expires_at") or "")
                             if url in cached_urls
@@ -3825,7 +3961,9 @@ def scan_logos(input_file: Path | None = None) -> dict[str, object]:
     if DEFAULT_LOGO_ADOPT and adopted_logos and current_pipeline_run() is not None:
         # Só durante um daily (staging): as playlists ainda não foram publicadas
         # no snapshot, então a adoção entra na mesma geração atômica.
-        adopted_lines = _apply_logo_overrides(adopted_logos)
+        adopted_lines = _apply_logo_overrides(
+            adopted_logos, replace_existing=replace_existing_logos
+        )
         feedback(
             f"logos: {len(adopted_logos)} streams adotaram logo acessível "
             f"({adopted_lines} linhas reescritas)"
@@ -3843,11 +3981,12 @@ def scan_logos(input_file: Path | None = None) -> dict[str, object]:
             "input": str(input_file),
             "streams_total": len(entries),
             "with_declared_logo": len(declared),
+            "invalid_declared_logo": invalid_declared,
             "without_declared_logo": len(entries) - len(declared),
             "streams_with_accessible_logo": streams_with_accessible_logo,
             "streams_without_accessible_logo": len(entries)
             - streams_with_accessible_logo,
-            "unique_logo_urls": len(results),
+            "unique_logo_urls": len(used_candidate_urls),
             "statuses": dict(sorted(statuses.items())),
             "candidate_statuses": dict(sorted(candidate_statuses.items())),
             "candidate_urls": len(candidate_rows),
@@ -3862,9 +4001,13 @@ def scan_logos(input_file: Path | None = None) -> dict[str, object]:
             "concurrency": DEFAULT_LOGO_CONCURRENCY,
             "max_per_host": DEFAULT_LOGO_MAX_PER_HOST,
             "ttl_seconds": DEFAULT_LOGO_TTL,
-            "cached": len(cached_urls),
+            "negative_ttl_seconds": DEFAULT_LOGO_NEGATIVE_TTL,
+            "cached": len(used_candidate_urls & cached_urls),
             "revalidated_not_modified": revalidated_not_modified,
+            "fallback_attempted": len(fallback_rows),
+            "fallback_successes": fallback_successes,
             "adopted_logos": len(adopted_logos),
+            "replaced_declared_logos": len(replace_existing_logos),
             "adopted_lines": adopted_lines,
         }
     )
@@ -3875,7 +4018,7 @@ def scan_logos(input_file: Path | None = None) -> dict[str, object]:
     return report
 
 
-_ALERT_DROP_THRESHOLD = float(os.environ.get("IPTV_ALERT_DROP_PCT", "30"))
+_ALERT_DROP_THRESHOLD = float(os.environ.get("IPTV_ALERT_DROP_PCT", "10"))
 _ALERT_MIN_ENTRIES = int(os.environ.get("IPTV_ALERT_MIN_ENTRIES", "50"))
 _ALERT_HISTORY_DAYS = 7
 
@@ -3894,6 +4037,7 @@ def _compute_validation_baseline(today: str, source_ranking: list[dict]) -> None
 
     # Coleta histórico dos últimos N dias (excluindo hoje)
     historical_rates: list[float] = []
+    historical_sources: dict[str, list[float]] = {}
     from datetime import date, timedelta
 
     base_date = date.fromisoformat(today)
@@ -3908,13 +4052,26 @@ def _compute_validation_baseline(today: str, source_ranking: list[dict]) -> None
             valid = data.get("valid", 0)
             if checked >= _ALERT_MIN_ENTRIES:
                 historical_rates.append((valid / checked) * 100)
-        except (OSError, json.JSONDecodeError, ZeroDivisionError):
+            for row in data.get("source_ranking", []) or []:
+                if not isinstance(row, dict) or int(row.get("total", 0) or 0) < 10:
+                    continue
+                historical_sources.setdefault(str(row.get("source", "")), []).append(
+                    float(row.get("success_rate", 0) or 0)
+                )
+        except (
+            OSError,
+            AttributeError,
+            TypeError,
+            ValueError,
+            json.JSONDecodeError,
+            ZeroDivisionError,
+        ):
             continue
 
     if len(historical_rates) < 2:
         return
 
-    baseline = sum(historical_rates) / len(historical_rates)
+    baseline = float(statistics.median(historical_rates))
     drop = baseline - current_rate
     if drop >= _ALERT_DROP_THRESHOLD:
         feedback(
@@ -3923,22 +4080,29 @@ def _compute_validation_baseline(today: str, source_ranking: list[dict]) -> None
             f"historico={len(historical_rates)} dias threshold={_ALERT_DROP_THRESHOLD}pp)",
             level="error",
         )
-        # Alertas por fonte: queda acima do threshold com volume mínimo
-        for row in source_ranking:
-            if row["total"] < max(10, _ALERT_MIN_ENTRIES // 5):
-                continue
-            src_rate = row["success_rate"]
-            src_drop = baseline - src_rate
-            if src_drop >= _ALERT_DROP_THRESHOLD * 1.5:
-                feedback(
-                    f"ALERTA fonte={row['source']!r} success_rate={src_rate:.1f}% "
-                    f"(queda estimada de {src_drop:.1f}pp vs baseline global)",
-                    level="error",
-                )
     elif drop >= _ALERT_DROP_THRESHOLD * 0.6:
         feedback(
             f"AVISO: taxa de sucesso {drop:.1f}pp abaixo do baseline "
             f"(hoje={current_rate:.1f}% baseline={baseline:.1f}%)",
+            level="warn",
+        )
+
+    regressions: list[tuple[float, dict[str, Any], float]] = []
+    for row in source_ranking:
+        source = str(row.get("source", ""))
+        samples = historical_sources.get(source, [])
+        if row.get("total", 0) < 10 or len(samples) < 2:
+            continue
+        source_baseline = float(statistics.median(samples))
+        source_drop = source_baseline - float(row.get("success_rate", 0) or 0)
+        if source_drop >= max(15.0, _ALERT_DROP_THRESHOLD * 1.5):
+            regressions.append((source_drop, row, source_baseline))
+    for source_drop, row, source_baseline in sorted(
+        regressions, key=lambda item: item[0], reverse=True
+    )[:10]:
+        feedback(
+            f"ALERTA fonte={row['source']!r} success_rate={row['success_rate']:.1f}% "
+            f"(queda={source_drop:.1f}pp vs mediana própria={source_baseline:.1f}%)",
             level="warn",
         )
 
@@ -5085,6 +5249,297 @@ def build_profiles() -> dict:
     return report
 
 
+def _percentage_delta(current: float, baseline: float) -> float | None:
+    if baseline == 0:
+        return None
+    return round((current - baseline) / baseline * 100, 2)
+
+
+def _median_metric(rows: list[dict[str, Any]], key: str) -> float:
+    values = [float(row.get(key, 0) or 0) for row in rows]
+    values = [value for value in values if value >= 0]
+    return round(float(statistics.median(values)), 2) if values else 0.0
+
+
+def _source_health_summary(
+    *,
+    fetch_rows: list[dict[str, Any]],
+    ranking: list[dict[str, Any]],
+    previous_ranking: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Resume cobertura, contribuição e regressões por fonte.
+
+    Fontes pequenas continuam visíveis, mas regressões só são classificadas
+    com volume mínimo. Isso preserva a malha ampla sem deixar listas de um ou
+    dois streams dominarem os alertas operacionais.
+    """
+    configured = load_specs(CONFIG_DIR / "sources.txt")
+    discovered = load_discovered_specs()
+    fetch_ok = [row for row in fetch_rows if str(row.get("status", "")) == "ok"]
+    fetch_failed = [row for row in fetch_rows if str(row.get("status", "")) != "ok"]
+    current_rows = [row for row in ranking if isinstance(row, dict)]
+    previous_by_source = {
+        str(row.get("source", "")): row
+        for row in previous_ranking
+        if isinstance(row, dict) and row.get("source")
+    }
+    total_valid = sum(_coerce_int(row.get("valid")) for row in current_rows)
+    comparisons: list[dict[str, Any]] = []
+    for row in current_rows:
+        source = str(row.get("source", ""))
+        total = _coerce_int(row.get("total"))
+        valid = _coerce_int(row.get("valid"))
+        rate = float(row.get("success_rate", 0) or 0)
+        previous = previous_by_source.get(source, {})
+        previous_total = _coerce_int(previous.get("total"))
+        previous_valid = _coerce_int(previous.get("valid"))
+        previous_rate = float(previous.get("success_rate", 0) or 0)
+        comparisons.append(
+            {
+                "source": source,
+                "total": total,
+                "valid": valid,
+                "success_rate": round(rate, 2),
+                "contribution_pct": (
+                    round(valid / total_valid * 100, 2) if total_valid else 0.0
+                ),
+                "previous_total": previous_total,
+                "previous_valid": previous_valid,
+                "valid_delta": valid - previous_valid,
+                "valid_delta_pct": _percentage_delta(valid, previous_valid),
+                "rate_delta_pp": (
+                    round(rate - previous_rate, 2) if previous_total else None
+                ),
+            }
+        )
+
+    comparable = [
+        row for row in comparisons if row["previous_total"] >= 10 and row["total"] >= 10
+    ]
+    regressions = sorted(
+        [
+            row
+            for row in comparable
+            if row["valid_delta"] < 0 or float(row["rate_delta_pp"] or 0) <= -10
+        ],
+        key=lambda row: (row["valid_delta"], float(row["rate_delta_pp"] or 0)),
+    )[:20]
+    gains = sorted(
+        [row for row in comparable if row["valid_delta"] > 0],
+        key=lambda row: row["valid_delta"],
+        reverse=True,
+    )[:10]
+    low_yield = sorted(
+        [row for row in comparisons if row["total"] >= 20 and row["success_rate"] < 10],
+        key=lambda row: (row["success_rate"], -row["total"]),
+    )[:20]
+    contributors = sorted(comparisons, key=lambda row: row["valid"], reverse=True)[:20]
+    return {
+        "configured_active": len(configured),
+        "discovered": len(discovered),
+        "fetch_total": len(fetch_rows),
+        "fetch_ok": len(fetch_ok),
+        "fetch_failed": len(fetch_failed),
+        "fetch_success_pct": (
+            round(len(fetch_ok) / len(fetch_rows) * 100, 2) if fetch_rows else 0.0
+        ),
+        "sources_with_normalized_entries": len(current_rows),
+        "zero_valid": sum(
+            1 for row in comparisons if row["total"] >= 10 and row["valid"] == 0
+        ),
+        "low_yield": low_yield,
+        "regressions": regressions,
+        "gains": gains,
+        "top_contributors": contributors,
+        "top_source_concentration_pct": (
+            contributors[0]["contribution_pct"] if contributors else 0.0
+        ),
+    }
+
+
+def _performance_summary(
+    *,
+    today: str,
+    metrics: dict[str, Any],
+    history: list[dict[str, Any]],
+    source_health: dict[str, Any],
+    current_run_id: str = "",
+    window: int = 7,
+) -> dict[str, Any]:
+    """Cria baseline robusto e classifica a qualidade da publicação atual."""
+    current_valid = float(metrics.get("validated_entries", 0) or 0)
+    current_checked = float(metrics.get("checked_entries", 0) or 0)
+    current_rate = (
+        round(current_valid / current_checked * 100, 2) if current_checked else 0.0
+    )
+    prior = [
+        row
+        for row in history
+        if (
+            str(row.get("run_id", "")) != current_run_id
+            if current_run_id
+            else str(row.get("date", "")) != today
+        )
+        and float(row.get("total", 0) or 0) > 0
+    ][-max(1, window) :]
+    previous = prior[-1] if prior else {}
+    baseline = {
+        "runs": len(prior),
+        "window": window,
+        "valid_median": _median_metric(prior, "valid"),
+        "checked_median": _median_metric(prior, "total"),
+        "success_rate_median": _median_metric(prior, "success_rate"),
+    }
+    valid_delta_pct = _percentage_delta(current_valid, baseline["valid_median"])
+    checked_delta_pct = _percentage_delta(current_checked, baseline["checked_median"])
+    rate_delta_pp = round(current_rate - baseline["success_rate_median"], 2)
+    previous_valid = float(previous.get("valid", 0) or 0)
+    previous_rate = float(previous.get("success_rate", 0) or 0)
+
+    valid_warn = float(os.environ.get("IPTV_HEALTH_VALID_WARN_PCT", "8"))
+    valid_critical = float(os.environ.get("IPTV_HEALTH_VALID_CRITICAL_PCT", "15"))
+    rate_warn = float(os.environ.get("IPTV_HEALTH_RATE_WARN_PP", "5"))
+    rate_critical = float(os.environ.get("IPTV_HEALTH_RATE_CRITICAL_PP", "10"))
+    alerts: list[dict[str, Any]] = []
+
+    def add_alert(level: str, code: str, message: str) -> None:
+        alerts.append({"level": level, "code": code, "message": message})
+
+    if len(prior) >= 2 and valid_delta_pct is not None:
+        if valid_delta_pct <= -valid_critical:
+            add_alert(
+                "critical",
+                "functional_drop",
+                f"streams funcionais {abs(valid_delta_pct):.1f}% abaixo da mediana",
+            )
+        elif valid_delta_pct <= -valid_warn:
+            add_alert(
+                "warning",
+                "functional_drop",
+                f"streams funcionais {abs(valid_delta_pct):.1f}% abaixo da mediana",
+            )
+        if rate_delta_pp <= -rate_critical:
+            add_alert(
+                "critical",
+                "success_rate_drop",
+                f"taxa de sucesso {abs(rate_delta_pp):.1f}pp abaixo da mediana",
+            )
+        elif rate_delta_pp <= -rate_warn:
+            add_alert(
+                "warning",
+                "success_rate_drop",
+                f"taxa de sucesso {abs(rate_delta_pp):.1f}pp abaixo da mediana",
+            )
+
+    fetch_total = _coerce_int(source_health.get("fetch_total"))
+    fetch_failed = _coerce_int(source_health.get("fetch_failed"))
+    fetch_fail_pct = fetch_failed / fetch_total * 100 if fetch_total else 0.0
+    if fetch_failed >= 3 and fetch_fail_pct >= 10:
+        add_alert(
+            "critical",
+            "source_fetch_failures",
+            f"{fetch_failed}/{fetch_total} fontes falharam no fetch",
+        )
+    elif fetch_failed and (fetch_failed >= 3 or fetch_fail_pct >= 3):
+        add_alert(
+            "warning",
+            "source_fetch_failures",
+            f"{fetch_failed}/{fetch_total} fontes falharam no fetch",
+        )
+
+    status = "healthy"
+    if any(alert["level"] == "critical" for alert in alerts):
+        status = "critical"
+    elif alerts:
+        status = "degraded"
+    elif len(prior) < 2:
+        status = "warming_up"
+
+    logo_total = float(metrics.get("normalized_entries", 0) or 0)
+    logo_accessible = float(metrics.get("logos_accessible", 0) or 0)
+    return {
+        "status": status,
+        "quality_score": max(
+            0,
+            100 - sum(25 if alert["level"] == "critical" else 10 for alert in alerts),
+        ),
+        "alerts": alerts,
+        "baseline": baseline,
+        "current": {
+            "valid": int(current_valid),
+            "checked": int(current_checked),
+            "success_rate": current_rate,
+        },
+        "vs_baseline": {
+            "valid_delta": int(current_valid - baseline["valid_median"]),
+            "valid_delta_pct": valid_delta_pct,
+            "checked_delta_pct": checked_delta_pct,
+            "success_rate_delta_pp": rate_delta_pp,
+        },
+        "vs_previous": {
+            "date": previous.get("date"),
+            "valid_delta": int(current_valid - previous_valid),
+            "valid_delta_pct": _percentage_delta(current_valid, previous_valid),
+            "success_rate_delta_pp": (
+                round(current_rate - previous_rate, 2) if previous else None
+            ),
+        },
+        "logos": {
+            "accessible": int(logo_accessible),
+            "total": int(logo_total),
+            "coverage_pct": (
+                round(logo_accessible / logo_total * 100, 2) if logo_total else 0.0
+            ),
+        },
+    }
+
+
+def _load_performance_history() -> list[dict[str, Any]]:
+    payload = read_json_file(PERFORMANCE_HISTORY_PATH, {})
+    rows = payload.get("runs", []) if isinstance(payload, dict) else []
+    return [row for row in rows if isinstance(row, dict)]
+
+
+def _record_performance_run(
+    row: dict[str, Any], keep: int = 180
+) -> list[dict[str, Any]]:
+    """Persiste um ponto por run_id; chamadas repetidas apenas atualizam o ponto."""
+    history = _load_performance_history()
+    run_id = str(row.get("run_id", ""))
+    if run_id:
+        existing = next(
+            (item for item in history if str(item.get("run_id", "")) == run_id),
+            {},
+        )
+        if existing.get("generated_at"):
+            row["generated_at"] = existing["generated_at"]
+        if existing.get("stage_durations_seconds"):
+            row["stage_durations_seconds"] = existing["stage_durations_seconds"]
+        history = [item for item in history if str(item.get("run_id", "")) != run_id]
+    history.append(row)
+    history = history[-max(1, keep) :]
+    atomic_write_json(
+        PERFORMANCE_HISTORY_PATH,
+        {"schema": "streamworks-performance-history/v1", "runs": history},
+    )
+    return history
+
+
+def _record_stage_durations(
+    run_id: str, durations: dict[str, float]
+) -> list[dict[str, Any]]:
+    history = _load_performance_history()
+    for row in history:
+        if str(row.get("run_id", "")) == run_id:
+            row["stage_durations_seconds"] = dict(durations)
+            break
+    atomic_write_json(
+        PERFORMANCE_HISTORY_PATH,
+        {"schema": "streamworks-performance-history/v1", "runs": history},
+    )
+    return history
+
+
 def build_stats() -> dict:
     """Agrega métricas de todos os relatórios do dia para o `latest.json` do dashboard."""
     today = today_str()
@@ -5206,9 +5661,15 @@ def build_stats() -> dict:
         for d in reversed(date_dirs):
             v = read_json_file(d / "validation.json", {})
             m = read_json_file(d / "merge.json", {})
+            n = read_json_file(d / "normalize.json", {})
+            f = read_json_file(d / "fetch.json", [])
+            logo = read_json_file(d / "logo_report.json", {})
             if v:
                 total = v.get("total_checked", 0)
                 valid = v.get("valid", 0)
+                fetch_rows = f if isinstance(f, list) else []
+                logo_total = _coerce_int(logo.get("streams_total"))
+                logo_accessible = _coerce_int(logo.get("streams_with_accessible_logo"))
                 history.append(
                     {
                         "date": d.name,
@@ -5216,6 +5677,18 @@ def build_stats() -> dict:
                         "valid": valid,
                         "total": total,
                         "merged": m.get("entries", 0),
+                        "normalized": n.get("entries_out", 0),
+                        "sources_total": len(fetch_rows),
+                        "sources_failed": sum(
+                            1
+                            for row in fetch_rows
+                            if isinstance(row, dict) and row.get("status") != "ok"
+                        ),
+                        "logo_coverage_pct": (
+                            round(logo_accessible / logo_total * 100, 2)
+                            if logo_total
+                            else 0.0
+                        ),
                         "cache_hits": _coerce_int(v.get("cache_hits")),
                         "cache_hit_pct": (
                             round(_coerce_int(v.get("cache_hits")) / total * 100, 2)
@@ -5227,6 +5700,83 @@ def build_stats() -> dict:
                     }
                 )
     stats["history"] = history
+    persisted_run_history = _load_performance_history()
+    persisted_dates = {
+        str(row.get("date", "")) for row in persisted_run_history if row.get("date")
+    }
+    comparison_history = [
+        row for row in history if str(row.get("date", "")) not in persisted_dates
+    ] + persisted_run_history
+    previous_validation: dict[str, Any] = {}
+    previous_days = [item for item in history if str(item.get("date", "")) != today]
+    if previous_days:
+        previous_validation = read_json_file(
+            REPORTS_DIR / str(previous_days[-1]["date"]) / "validation.json", {}
+        )
+    performance_run_id = str(stats.get("run_id") or f"legacy:{today}")
+    previous_run = next(
+        (
+            row
+            for row in reversed(persisted_run_history)
+            if str(row.get("run_id", "")) != performance_run_id
+        ),
+        {},
+    )
+    previous_source_ranking = previous_run.get("source_ranking", [])
+    if not isinstance(previous_source_ranking, list) or not previous_source_ranking:
+        previous_source_ranking = (
+            previous_validation.get("source_ranking", [])
+            if isinstance(previous_validation, dict)
+            else []
+        )
+    stats["source_health"] = _source_health_summary(
+        fetch_rows=stats["fetch"] if isinstance(stats["fetch"], list) else [],
+        ranking=stats["validation"].get("source_ranking", []),
+        previous_ranking=previous_source_ranking,
+    )
+    stats["performance"] = _performance_summary(
+        today=today,
+        metrics=stats["metrics"],
+        history=comparison_history,
+        source_health=stats["source_health"],
+        current_run_id=performance_run_id,
+    )
+    performance = stats["performance"]
+    source_health = stats["source_health"]
+    current_point = {
+        "run_id": performance_run_id,
+        "date": today,
+        "generated_at": now_iso(),
+        "valid": _coerce_int(stats["metrics"].get("validated_entries")),
+        "total": _coerce_int(stats["metrics"].get("checked_entries")),
+        "success_rate": float(
+            (performance.get("current") or {}).get("success_rate", 0)
+        ),
+        "merged": _coerce_int(stats["metrics"].get("merged_entries")),
+        "normalized": _coerce_int(stats["metrics"].get("normalized_entries")),
+        "sources_total": _coerce_int(source_health.get("fetch_total")),
+        "sources_failed": _coerce_int(source_health.get("fetch_failed")),
+        "logo_coverage_pct": float(
+            (performance.get("logos") or {}).get("coverage_pct", 0) or 0
+        ),
+        "health_status": performance.get("status", "unknown"),
+        "quality_score": performance.get("quality_score", 0),
+        "source_ranking": [
+            {
+                "source": str(row.get("source", "")),
+                "total": _coerce_int(row.get("total")),
+                "valid": _coerce_int(row.get("valid")),
+                "success_rate": float(row.get("success_rate", 0) or 0),
+            }
+            for row in stats["validation"].get("source_ranking", [])
+            if isinstance(row, dict)
+        ],
+    }
+    run_history = _record_performance_run(current_point)
+    stats["run_history"] = [
+        {key: value for key, value in row.items() if key != "source_ranking"}
+        for row in run_history[-60:]
+    ]
     return stats
 
 
@@ -5352,6 +5902,10 @@ def render_dashboard(stats: dict | None = None) -> Path:
         "profiles": enriched_profiles,
         "ranking": ranking[:30],
         "fetch": fetch_rows[:50],
+        "history": stats.get("run_history") or stats.get("history", []),
+        "performance": stats.get("performance", {}),
+        "source_health": stats.get("source_health", {}),
+        "stage_durations_seconds": stats.get("stage_durations_seconds", {}),
         "qos": stats.get("qos", {}),
         "predictions": stats.get("predictions", {}),
         "live_guide": stats.get("live_guide", {}),
@@ -5559,20 +6113,33 @@ def _daily_refresh_in_run(
             raise ValueError(
                 f"preset de validação inválido: {validation_preset}"
             ) from exc
+    stage_durations: dict[str, float] = {}
+
+    def timed(stage: str, operation: Callable[[], Any]) -> Any:
+        started = time.monotonic()
+        try:
+            return operation()
+        finally:
+            stage_durations[stage] = round(time.monotonic() - started, 2)
+
     report: dict[str, Any] = {
-        "discover": discover_sources() if include_discovery else {"status": "skipped"},
-        "fetch": fetch_sources(),
-        "merge": merge_playlists(),
-        "normalize": normalize_playlist(),
-        "validate": validate_playlist(**validation_kwargs),
-        "profiles": build_profiles(),
+        "discover": timed("discover", discover_sources)
+        if include_discovery
+        else {"status": "skipped"},
+        "fetch": timed("fetch", fetch_sources),
+        "merge": timed("merge", merge_playlists),
+        "normalize": timed("normalize", normalize_playlist),
+        "validate": timed("validate", lambda: validate_playlist(**validation_kwargs)),
+        "profiles": timed("profiles", build_profiles),
     }
     if DEFAULT_LOGO_SCAN:
-        report["logos"] = scan_logos()
-    stats = build_stats()
+        report["logos"] = timed("logos", scan_logos)
+    stats = timed("stats", build_stats)
+    stats["stage_durations_seconds"] = stage_durations
     report["stats"] = stats
-    report["dashboard"] = str(render_dashboard(stats))
-    report["archive"] = archive_outputs()
+    report["dashboard"] = str(timed("dashboard", lambda: render_dashboard(stats)))
+    report["archive"] = timed("archive", archive_outputs)
+    report["stage_durations_seconds"] = stage_durations
     report_dir = REPORTS_DIR / today_str()
     report_dir.mkdir(parents=True, exist_ok=True)
     report["snapshot"] = publish_snapshot(
@@ -5602,7 +6169,17 @@ def _run_daily_in_workspace(
         )
     # O dashboard só é final depois que o diretório legado foi sincronizado e o
     # contexto deixou de apontar ao staging temporário.
-    report["dashboard"] = str(render_dashboard(build_stats()))
+    final_stats = build_stats()
+    durations = report.get("stage_durations_seconds", {})
+    if isinstance(durations, dict):
+        final_stats["stage_durations_seconds"] = durations
+        run_history = _record_stage_durations(run.run_id, durations)
+        final_stats["run_history"] = [
+            {key: value for key, value in row.items() if key != "source_ranking"}
+            for row in run_history[-60:]
+        ]
+    report["stats"] = final_stats
+    report["dashboard"] = str(render_dashboard(final_stats))
     (REPORTS_DIR / today_str() / "daily.json").write_text(
         json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
     )

@@ -18,8 +18,9 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import date
+from datetime import datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from bot_commands import CommandResult, run_command, run_locked_command
 
@@ -40,6 +41,8 @@ STREAMWORKS = ROOT / "streamworks"
 PYTHON = ROOT / ".venv" / "bin" / "python"
 
 POLL_TIMEOUT = 50
+PIPELINE_ZONE = ZoneInfo(os.environ.get("STREAMWORKS_PIPELINE_TZ", "Europe/Berlin"))
+DISPLAY_ZONE = ZoneInfo(os.environ.get("STREAMWORKS_DISPLAY_TZ", "America/Sao_Paulo"))
 
 
 def load_env() -> dict[str, str]:
@@ -117,22 +120,45 @@ def pipeline_running() -> bool:
 def functional_count() -> int:
     if not FUNCTIONAL.exists():
         return 0
-    return sum(
-        1
-        for line in FUNCTIONAL.open(encoding="utf-8", errors="replace")
-        if line.startswith("#EXTINF")
-    )
+    with FUNCTIONAL.open(encoding="utf-8", errors="replace") as handle:
+        return sum(1 for line in handle if line.startswith("#EXTINF"))
 
 
 def today_log() -> Path:
-    return ROOT / "logs" / f"pipeline-{date.today().isoformat()}.log"
+    today = datetime.now(PIPELINE_ZONE).date().isoformat()
+    return ROOT / "logs" / f"pipeline-{today}.log"
+
+
+def _mtime_label(path: Path) -> str:
+    instant = datetime.fromtimestamp(path.stat().st_mtime, tz=PIPELINE_ZONE)
+    local = instant.astimezone(DISPLAY_ZONE)
+    return f"{local:%H:%M %Z} / {instant:%H:%M %Z}"
+
+
+def _signed(value: object, suffix: str = "") -> str:
+    if not isinstance(value, (int, float)):
+        return "—"
+    return f"{value:+.1f}{suffix}"
+
+
+def _performance_line(stats: dict) -> str:
+    performance = (stats.get("stats") or {}).get("performance") or {}
+    status = str(performance.get("status") or "unknown")
+    labels = {
+        "healthy": "🟢 catálogo saudável",
+        "degraded": "🟠 catálogo degradado",
+        "critical": "🔴 catálogo em degradação crítica",
+        "warming_up": "🔵 baseline em formação",
+    }
+    delta = (performance.get("vs_baseline") or {}).get("valid_delta_pct")
+    return f"{labels.get(status, '⚪ saúde indisponível')} ({_signed(delta, '%')} vs mediana)"
 
 
 def cmd_status() -> str:
     up = sh("uptime -p && uptime | grep -o 'load average.*'").output
     log = today_log()
     if log.exists():
-        mtime = time.strftime("%H:%M", time.localtime(log.stat().st_mtime))
+        mtime = _mtime_label(log)
         tail = sh(f"tail -3 {log}").output
         log_info = f"Log de hoje (últ. atividade {mtime}):\n{tail}"
     else:
@@ -140,7 +166,12 @@ def cmd_status() -> str:
     running = (
         "🟢 pipeline RODANDO agora" if pipeline_running() else "⚪ pipeline ocioso"
     )
-    return f"📊 Status do droplet\n\n{up}\n\n{running}\n📺 Streams funcionais: {functional_count()}\n\n{log_info}"
+    stats = _read_json(STATS_JSON)
+    return (
+        f"📊 Status do droplet\n\n{up}\n\n{running}\n"
+        f"{_performance_line(stats)}\n"
+        f"📺 Streams funcionais: {functional_count()}\n\n{log_info}"
+    )
 
 
 def cmd_trigger() -> str:
@@ -211,9 +242,22 @@ def cmd_sources() -> str:
                 active += 1
     except OSError as exc:
         return f"❌ sources.txt ilegível: {exc}"
+    stats = _read_json(STATS_JSON)
+    source_health = (stats.get("stats") or {}).get("source_health") or {}
+    discovered = source_health.get("discovered", "?")
+    fetch_ok = source_health.get("fetch_ok", "?")
+    fetch_total = source_health.get("fetch_total", "?")
+    failed = source_health.get("fetch_failed", "?")
+    contributing = source_health.get("sources_with_normalized_entries", "?")
+    zero_valid = source_health.get("zero_valid", "?")
     return (
         f"📡 Fontes configuradas\n\n"
-        f"✅ Ativas: {active}\n"
+        f"✅ Ativas explícitas: {active}\n"
+        f"🔎 Descobertas: {discovered}\n"
+        f"📥 Fetch OK: {fetch_ok}/{fetch_total}\n"
+        f"❌ Fetch com falha: {failed}\n"
+        f"📺 Com contribuição normalizada: {contributing}\n"
+        f"⛔ Zero streams válidos (≥10): {zero_valid}\n"
         f"🚧 Quarentena: {quarantined}\n\n"
         f"/quarantine mostra sugestões do dia (dry-run)."
     )
@@ -296,19 +340,38 @@ def cmd_blockhosts() -> str:
 
 def cmd_report() -> str:
     stats = _read_json(STATS_JSON)
-    metrics = (stats.get("stats") or {}).get("metrics") or {}
+    compact = stats.get("stats") or {}
+    metrics = compact.get("metrics") or {}
     if not metrics:
         return "Sem stats.json publicado ainda."
     generated = stats.get("generated_at", "—")
+    performance = compact.get("performance") or {}
+    baseline = performance.get("baseline") or {}
+    vs_baseline = performance.get("vs_baseline") or {}
+    vs_previous = performance.get("vs_previous") or {}
+    source_health = compact.get("source_health") or {}
+    logo = performance.get("logos") or {}
     return (
         f"📈 Último relatório ({generated})\n\n"
-        f"Fontes: {metrics.get('sources_total', '?')}\n"
+        f"{_performance_line(stats)}\n"
+        f"Score de qualidade: {performance.get('quality_score', '?')}/100\n"
+        f"Funcionais: {metrics.get('validated_entries', '?')} "
+        f"({_signed(vs_previous.get('valid_delta_pct'), '%')} vs anterior; "
+        f"{_signed(vs_baseline.get('valid_delta_pct'), '%')} vs mediana)\n"
+        f"Taxa: {performance.get('current', {}).get('success_rate', '?')}% "
+        f"({_signed(vs_baseline.get('success_rate_delta_pp'), 'pp')})\n"
+        f"Baseline: {baseline.get('runs', 0)} runs\n\n"
+        f"Fontes: {source_health.get('fetch_ok', '?')}/"
+        f"{source_health.get('fetch_total', metrics.get('sources_total', '?'))} OK; "
+        f"{source_health.get('fetch_failed', '?')} falhas\n"
         f"Entradas normalizadas: {metrics.get('normalized_entries', '?')}\n"
         f"Validadas: {metrics.get('validated_entries', '?')}\n"
         f"QoS excellent: {metrics.get('qos_excellent', '?')}\n"
         f"Live: {metrics.get('live_streams', '?')} streams / "
         f"{metrics.get('live_channels', '?')} canais\n"
-        f"Logos acessíveis: {metrics.get('logos_accessible', '?')}"
+        f"Logos acessíveis: {logo.get('accessible', metrics.get('logos_accessible', '?'))}/"
+        f"{logo.get('total', metrics.get('normalized_entries', '?'))} "
+        f"({logo.get('coverage_pct', '?')}%)"
     )
 
 

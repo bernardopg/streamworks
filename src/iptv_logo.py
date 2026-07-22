@@ -8,6 +8,7 @@ import ipaddress
 import socket
 import re
 import time
+import unicodedata
 from dataclasses import dataclass
 from typing import Callable, Iterable, Mapping
 from urllib.parse import urljoin, urlsplit
@@ -32,25 +33,147 @@ class LogoResult:
 
 
 _CURATED_LOGO_BASE = "https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries"
+_COUNTRY_DIRECTORIES = {
+    "ar": "argentina",
+    "at": "austria",
+    "au": "australia",
+    "be": "belgium",
+    "bo": "bolivia",
+    "br": "brazil",
+    "ca": "canada",
+    "ch": "switzerland",
+    "cl": "chile",
+    "cn": "china",
+    "co": "colombia",
+    "cr": "costa-rica",
+    "cz": "czech-republic",
+    "de": "germany",
+    "dk": "denmark",
+    "do": "dominican-republic",
+    "ec": "ecuador",
+    "es": "spain",
+    "fi": "finland",
+    "fr": "france",
+    "gb": "united-kingdom",
+    "gr": "greece",
+    "gt": "guatemala",
+    "hk": "hong-kong",
+    "hn": "honduras",
+    "hu": "hungary",
+    "ie": "ireland",
+    "in": "india",
+    "is": "iceland",
+    "it": "italy",
+    "jp": "japan",
+    "kr": "south-korea",
+    "lu": "luxembourg",
+    "mx": "mexico",
+    "my": "malaysia",
+    "ni": "nicaragua",
+    "nl": "netherlands",
+    "no": "norway",
+    "nz": "new-zealand",
+    "pa": "panama",
+    "pe": "peru",
+    "ph": "philippines",
+    "pl": "poland",
+    "pr": "puerto-rico",
+    "pt": "portugal",
+    "py": "paraguay",
+    "ro": "romania",
+    "ru": "russia",
+    "se": "sweden",
+    "sg": "singapore",
+    "sv": "el-salvador",
+    "th": "thailand",
+    "tr": "turkey",
+    "tw": "taiwan",
+    "ua": "ukraine",
+    "uk": "united-kingdom",
+    "us": "united-states",
+    "uy": "uruguay",
+    "ve": "venezuela",
+    "za": "south-africa",
+}
+
+
+def normalize_logo_reference(value: str) -> str:
+    """Retorna uma URL HTTP(S) de logo utilizável ou string vazia.
+
+    Playlists públicas frequentemente colocam fragmentos de HTML, ``height=``
+    ou esquemas digitados incorretamente em ``tvg-logo``. Remover esses valores
+    cedo libera o fallback e evita repassar lixo aos clientes.
+    """
+    cleaned = value.strip()
+    if not cleaned or any(ord(char) < 32 for char in cleaned):
+        return ""
+    parsed = urlsplit(cleaned)
+    if (
+        parsed.scheme.lower() not in {"http", "https"}
+        or not parsed.hostname
+        or parsed.username
+        or parsed.password
+    ):
+        return ""
+    try:
+        address = ipaddress.ip_address(parsed.hostname)
+    except ValueError:
+        pass
+    else:
+        if not _is_public_address(str(address)):
+            return ""
+    return cleaned
+
+
+def _logo_slug(value: str) -> str:
+    value = value.replace("&", " and ")
+    ascii_value = (
+        unicodedata.normalize("NFKD", value).encode("ascii", "ignore").decode()
+    )
+    ascii_value = re.sub(
+        r"\b(?:fhd|uhd|hd|sd|4k|backup|live|canal|channel|tv|\d{3,4}p)\b",
+        "",
+        ascii_value.casefold(),
+    )
+    return re.sub(r"[^a-z0-9]+", "-", ascii_value).strip("-")
 
 
 def logo_candidates(
-    *, title: str, tvg_id: str = "", explicit_url: str = "", limit: int = 3
+    *,
+    title: str,
+    tvg_id: str = "",
+    explicit_url: str = "",
+    country_code: str | None = None,
+    fallback_with_explicit: bool = False,
+    limit: int = 3,
 ) -> list[tuple[str, str, int]]:
     """Prioridade estável: declarada, curada conhecida e fallback gerado."""
     values: list[tuple[str, str, int]] = []
-    if explicit_url.strip():
-        values.append((explicit_url.strip(), "playlist_explicit", 1))
-        # O fallback só é consultado após falha da declarada em uma rodada futura;
-        # evita custo/requisição desnecessária quando a prioridade máxima funciona.
+    explicit = normalize_logo_reference(explicit_url)
+    if explicit:
+        values.append((explicit, "playlist_explicit", 1))
+    if explicit and not fallback_with_explicit:
         return values
-    base = re.sub(r"\b(?:fhd|uhd|hd|sd|4k|backup|\d{3,4}p)\b", "", title.casefold())
-    base = re.sub(r"[^a-z0-9]+", "-", base).strip("-")
-    tvg = re.sub(r"\.[a-z]{2,3}$", "", tvg_id.casefold()).replace(".", "-")
+    tvg_country = ""
+    match = re.search(r"\.([a-z]{2})$", tvg_id.casefold())
+    if match:
+        tvg_country = match.group(1)
+    # ``None`` mantém compatibilidade com chamadas antigas; o pipeline passa
+    # explicitamente o país inferido (ou "" quando realmente desconhecido).
+    code = (country_code if country_code is not None else tvg_country or "br").lower()
+    directory = _COUNTRY_DIRECTORIES.get(code)
+    if not directory:
+        return values[:limit]
+    base = _logo_slug(title)
+    tvg = _logo_slug(re.sub(r"\.[a-z]{2,3}$", "", tvg_id.casefold()))
     for slug in (base, tvg):
         if slug and all(slug not in value[0] for value in values):
             values.append(
-                (f"{_CURATED_LOGO_BASE}/brazil/{slug}-br.png", "curated_generated", 2)
+                (
+                    f"{_CURATED_LOGO_BASE}/{directory}/{slug}-{code}.png",
+                    "curated_generated",
+                    2,
+                )
             )
         if len(values) >= limit:
             break

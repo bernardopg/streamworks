@@ -267,7 +267,10 @@ def write_at_risk_playlist(
         if not isinstance(pred, dict):
             continue
         url = str(pred.get("url") or "").strip()
-        score = float(pred.get("risk_score") or 0.0)
+        try:
+            score = float(pred.get("risk_score") or 0.0)
+        except (TypeError, ValueError):
+            continue
         if not url or score < min_risk:
             continue
         ordered_urls.append(url)

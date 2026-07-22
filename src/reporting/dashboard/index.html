@@ -241,6 +241,29 @@
       </div>
     </section>
 
+    <section class="panel performance-panel" aria-label="Saúde comparativa do catálogo">
+      <div class="performance-head">
+        <div>
+          <div class="eyebrow">Performance comparativa</div>
+          <h2 id="performanceTitle">Baseline em formação</h2>
+        </div>
+        <span id="qualityScore" class="badge">—</span>
+      </div>
+      <div class="performance-grid">
+        <article><span>Vs. execução anterior</span><strong id="previousDelta">—</strong><small>streams funcionais</small></article>
+        <article><span>Vs. mediana</span><strong id="baselineDelta">—</strong><small id="baselineHint">últimas execuções</small></article>
+        <article><span>Sources no fetch</span><strong id="sourceCoverage">—</strong><small id="sourceCoverageHint">cobertura de ingestão</small></article>
+        <article><span>Logos acessíveis</span><strong id="logoCoverage">—</strong><small>sobre streams normalizados</small></article>
+        <article><span>Etapa mais lenta</span><strong id="slowestStage">—</strong><small id="slowestStageHint">duração da execução</small></article>
+      </div>
+      <div id="performanceAlerts" class="performance-alerts"></div>
+      <h3>Maiores regressões por source</h3>
+      <table>
+        <thead><tr><th>Source</th><th>Válidas</th><th>Δ válidas</th><th>Δ taxa</th><th>Contribuição</th></tr></thead>
+        <tbody id="regressionTable"></tbody>
+      </table>
+    </section>
+
     <section class="charts-grid" aria-label="Histórico de validações">
       <div class="panel chart-panel">
         <h2>Taxa de sucesso histórica (%)</h2>
@@ -253,6 +276,14 @@
         <div class="chart-wrap">
           <canvas id="validStreamsChart" aria-label="Gráfico de streams válidos por dia"></canvas>
         </div>
+      </div>
+      <div class="panel chart-panel">
+        <h2>Falhas de sources por execução</h2>
+        <div class="chart-wrap"><canvas id="sourceFailureChart" aria-label="Gráfico de falhas de sources"></canvas></div>
+      </div>
+      <div class="panel chart-panel">
+        <h2>Cobertura de logos (%)</h2>
+        <div class="chart-wrap"><canvas id="logoCoverageChart" aria-label="Gráfico de cobertura de logos"></canvas></div>
       </div>
     </section>
 

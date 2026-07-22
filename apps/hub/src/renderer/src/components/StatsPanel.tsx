@@ -11,12 +11,13 @@ function MetricCard({ label, value, hint, tone = 'violet' }: {
   label: string
   value: string | number
   hint?: string
-  tone?: 'violet' | 'emerald' | 'amber' | 'ink'
+  tone?: 'violet' | 'emerald' | 'amber' | 'red' | 'ink'
 }) {
   const tones: Record<string, string> = {
     violet: 'border-violet-400/20 bg-violet-400/[0.06]',
     emerald: 'border-emerald-400/20 bg-emerald-400/[0.06]',
     amber: 'border-amber-400/20 bg-amber-400/[0.06]',
+    red: 'border-red-400/20 bg-red-400/[0.06]',
     ink: 'border-white/10 bg-white/[0.03]',
   }
   return (
@@ -26,6 +27,11 @@ function MetricCard({ label, value, hint, tone = 'violet' }: {
       {hint && <div className="mt-0.5 text-[11px] text-ink-500">{hint}</div>}
     </div>
   )
+}
+
+function signed(value: number | null | undefined, suffix = ''): string {
+  if (typeof value !== 'number') return '—'
+  return `${value >= 0 ? '+' : ''}${value.toFixed(1)}${suffix}`
 }
 
 /** Gráfico de barras SVG leve para a série histórica de taxa de sucesso (sem deps). */
@@ -56,7 +62,7 @@ function SuccessTrend({ history }: { history: StatsHistoryPoint[] }) {
               fill={color}
               opacity={0.85}
             >
-              <title>{`${p.date}: ${p.success_rate.toFixed(1)}% (${p.valid}/${p.total})`}</title>
+              <title>{`${p.generated_at ?? p.date}: ${p.success_rate.toFixed(1)}% (${p.valid}/${p.total})`}</title>
             </rect>
           )
         })}
@@ -95,6 +101,11 @@ export default function StatsPanel({ backendReady }: Props) {
   const history = data?.stats?.history ?? []
   const ranking = data?.latest_validation?.source_ranking ?? []
   const lastVal = data?.latest_validation
+  const performance = data?.stats?.performance
+  const sourceHealth = data?.stats?.source_health
+  const durations = data?.stats?.stage_durations_seconds ?? {}
+  const slowestStage = Object.entries(durations).sort((a, b) => b[1] - a[1])[0]
+  const regressions = sourceHealth?.regressions ?? []
   const logoCoverage = metrics?.normalized_entries
     ? ((metrics.logos_accessible ?? 0) / metrics.normalized_entries) * 100
     : 0
@@ -122,6 +133,34 @@ export default function StatsPanel({ backendReady }: Props) {
       {!data?.generated && !loading && !err && (
         <div className="rounded-xl border border-amber-400/20 bg-amber-400/[0.06] px-4 py-3 text-sm text-amber-200">
           Nenhum snapshot gerado ainda. Rode o dashboard/validação para popular os dados.
+        </div>
+      )}
+
+      {performance && (
+        <div className={`rounded-2xl border px-5 py-4 ${
+          performance.status === 'critical'
+            ? 'border-red-400/30 bg-red-400/[0.08]'
+            : performance.status === 'degraded'
+              ? 'border-amber-400/30 bg-amber-400/[0.08]'
+              : performance.status === 'healthy'
+                ? 'border-emerald-400/25 bg-emerald-400/[0.06]'
+                : 'border-sky-400/25 bg-sky-400/[0.06]'
+        }`}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <strong className="text-sm text-ink-50">
+              {performance.status === 'critical' ? 'Degradação crítica' :
+                performance.status === 'degraded' ? 'Catálogo degradado' :
+                  performance.status === 'healthy' ? 'Catálogo saudável' : 'Baseline em formação'}
+            </strong>
+            <span className="text-xs font-bold tabular-nums text-ink-300">
+              score {performance.quality_score ?? '—'}/100 · baseline {performance.baseline?.runs ?? 0} runs
+            </span>
+          </div>
+          {(performance.alerts?.length ?? 0) > 0 && (
+            <ul className="mt-2 space-y-1 text-xs text-ink-300">
+              {performance.alerts?.map(alert => <li key={alert.code}>• {alert.message}</li>)}
+            </ul>
+          )}
         </div>
       )}
 
@@ -154,13 +193,37 @@ export default function StatsPanel({ backendReady }: Props) {
             hint={`${(metrics.logo_candidates_accessible ?? 0).toLocaleString('pt-BR')} ativos acessíveis`}
             tone="violet"
           />
+          <MetricCard
+            label="Vs. execução anterior"
+            value={signed(performance?.vs_previous?.valid_delta_pct, '%')}
+            hint="streams funcionais"
+            tone={(performance?.vs_previous?.valid_delta_pct ?? 0) < -8 ? 'amber' : 'emerald'}
+          />
+          <MetricCard
+            label="Vs. mediana"
+            value={signed(performance?.vs_baseline?.valid_delta_pct, '%')}
+            hint={`${signed(performance?.vs_baseline?.success_rate_delta_pp, 'pp')} na taxa`}
+            tone={performance?.status === 'critical' ? 'red' : performance?.status === 'degraded' ? 'amber' : 'emerald'}
+          />
+          <MetricCard
+            label="Fetch de sources"
+            value={`${sourceHealth?.fetch_ok ?? '—'}/${sourceHealth?.fetch_total ?? '—'}`}
+            hint={`${sourceHealth?.fetch_failed ?? '—'} falhas · ${sourceHealth?.discovered ?? '—'} descobertas`}
+            tone={(sourceHealth?.fetch_failed ?? 0) > 0 ? 'amber' : 'emerald'}
+          />
+          <MetricCard
+            label="Etapa mais lenta"
+            value={slowestStage?.[0] ?? '—'}
+            hint={slowestStage ? `${slowestStage[1].toFixed(1)} segundos` : 'duração indisponível'}
+            tone="ink"
+          />
         </div>
       )}
 
       <div className="rounded-2xl border border-white/10 bg-[#0A0A14]/88 p-5 shadow-card backdrop-blur-2xl">
         <div className="mb-3 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
           <h2 className="text-[11px] font-bold uppercase tracking-wider text-ink-400">
-            Taxa de sucesso · últimos 30 dias
+            Taxa de sucesso · últimas 30 execuções
           </h2>
           {lastVal?.total_checked != null && (
             <span className="text-[11px] text-ink-500">
@@ -170,6 +233,24 @@ export default function StatsPanel({ backendReady }: Props) {
         </div>
         <SuccessTrend history={history} />
       </div>
+
+      {regressions.length > 0 && (
+        <div className="rounded-2xl border border-white/10 bg-[#0A0A14]/88 p-5 shadow-card backdrop-blur-2xl">
+          <h2 className="mb-3 text-[11px] font-bold uppercase tracking-wider text-ink-400">
+            Maiores regressões · comparação com a execução anterior
+          </h2>
+          <div className="max-h-72 space-y-1 overflow-y-auto pr-1">
+            {regressions.slice(0, 20).map((row) => (
+              <div key={row.source} className="grid grid-cols-[minmax(0,1fr)_auto_auto_auto] items-center gap-3 rounded-lg px-2 py-1.5 hover:bg-white/[0.03]">
+                <span className="truncate text-sm text-ink-200" title={row.source}>{row.source}</span>
+                <span className="text-[11px] tabular-nums text-ink-500">{row.valid}/{row.total}</span>
+                <span className="text-xs font-bold tabular-nums text-red-300">{signed(row.valid_delta)}</span>
+                <span className="w-16 text-right text-xs tabular-nums text-red-300">{signed(row.rate_delta_pp, 'pp')}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {ranking.length > 0 && (
         <div className="rounded-2xl border border-white/10 bg-[#0A0A14]/88 p-5 shadow-card backdrop-blur-2xl">
