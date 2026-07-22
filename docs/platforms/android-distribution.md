@@ -1,6 +1,6 @@
 # Plano de distribuição do app Android
 
-Estado atual: o APK/AAB assinado (release `v1.1.10`) é publicado em cada tag
+Estado atual: o APK/AAB assinado (release `v1.1.11`) é publicado em cada tag
 pelo pipeline do GitLab e espelhado no projeto público, com `SHA256SUMS`
 assinado por GPG. Este documento decide **quais lojas** fazem sentido, em que
 ordem, e os passos concretos — incluindo as mudanças no workflow de release.

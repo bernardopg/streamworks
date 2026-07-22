@@ -7,6 +7,17 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [1.1.11] - 2026-07-22
+
+### Corrigido
+
+- A primeira sincronização remota de playlist pelo Control Room não falha mais
+  quando o diretório operacional `playlists/current` ainda não existe no runtime
+  empacotado; o pai é criado antes do rename atômico.
+- O publicador de status restaura apenas a permissão de travessia (`0711`) em
+  `data/`, permitindo ao Caddy alcançar `data/dashboard` sem liberar listagem
+  ou escrita no diretório operacional.
+
 ## [1.1.10] - 2026-07-22
 
 ### Corrigido

@@ -10,7 +10,7 @@ import {
 import type { BackendStateResponse } from '@/types'
 import BrandMark from './BrandMark'
 
-export const VERSION = '1.1.10'
+export const VERSION = '1.1.11'
 const ANDROID_GUIDE = 'https://gitlab.com/bernardopg/streamworks/-/blob/main/docs/platforms/android.md'
 
 interface Props {
