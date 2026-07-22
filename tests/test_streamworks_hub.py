@@ -71,3 +71,161 @@ def test_public_launcher_exposes_catalog_operations(monkeypatch) -> None:
     monkeypatch.setattr("iptv_ops.main", fake_operations)
     assert streamworks_hub.main(["catalog-cutover-status", "--required-runs", "7"]) == 0
     assert received == ["catalog-cutover-status", "--required-runs", "7"]
+
+
+def test_project_root_rejects_invalid_explicit_root(monkeypatch, tmp_path) -> None:
+    monkeypatch.setenv("STREAMWORKS_ROOT", str(tmp_path))
+    try:
+        streamworks_hub.project_root()
+    except RuntimeError as exc:
+        assert "STREAMWORKS_ROOT inválido" in str(exc)
+    else:
+        raise AssertionError("raiz inválida deveria ser recusada")
+
+
+def test_prepare_hub_installs_and_builds_when_missing(monkeypatch, tmp_path) -> None:
+    hub = tmp_path / "apps" / "hub"
+    hub.mkdir(parents=True)
+    calls = []
+    monkeypatch.setattr(
+        streamworks_hub,
+        "_run",
+        lambda command, **kwargs: calls.append((command, kwargs)) or 0,
+    )
+    assert streamworks_hub._prepare_hub(tmp_path) == 0
+    assert calls[0][0][:2] == ("npm", "ci")
+    assert calls[1][0] == ("npm", "run", "build")
+
+    calls.clear()
+    (hub / "node_modules").mkdir()
+    (hub / "out" / "renderer").mkdir(parents=True)
+    (hub / "out" / "renderer" / "index.html").write_text("ok", encoding="utf-8")
+    assert streamworks_hub._prepare_hub(tmp_path) == 0
+    assert calls == []
+
+
+def test_prepare_and_launch_propagate_failures(monkeypatch, tmp_path) -> None:
+    hub = tmp_path / "apps" / "hub"
+    hub.mkdir(parents=True)
+    monkeypatch.setattr(streamworks_hub, "_run", lambda *_a, **_k: 9)
+    assert streamworks_hub._prepare_hub(tmp_path) == 9
+
+    monkeypatch.setattr(streamworks_hub, "_prepare_hub", lambda *_a, **_k: 7)
+    assert streamworks_hub.launch_desktop(tmp_path) == 7
+    assert streamworks_hub.launch_web(tmp_path, host="0.0.0.0", port=8000) == 7
+
+
+def test_launch_desktop_dev_and_web_commands(monkeypatch, tmp_path, capsys) -> None:
+    hub = tmp_path / "apps" / "hub"
+    (hub / "node_modules").mkdir(parents=True)
+    calls = []
+    monkeypatch.setattr(streamworks_hub, "_prepare_hub", lambda *_a, **_k: 0)
+    monkeypatch.setattr(
+        streamworks_hub,
+        "_run",
+        lambda command, **kwargs: calls.append((command, kwargs)) or 0,
+    )
+    assert streamworks_hub.launch_desktop(tmp_path, dev=True) == 0
+    assert calls[-1][0] == ("npm", "run", "dev")
+    assert streamworks_hub.launch_web(tmp_path, host="0.0.0.0", port=9000) == 0
+    assert "127.0.0.1:9000/app" in capsys.readouterr().out
+    assert "control_room_server.py" in calls[-1][0][2]
+
+
+def test_run_missing_dependency_and_doctor(monkeypatch, tmp_path, capsys) -> None:
+    def missing(*_args, **_kwargs):
+        raise FileNotFoundError(2, "missing", "npm")
+
+    monkeypatch.setattr(streamworks_hub.subprocess, "call", missing)
+    assert streamworks_hub._run(("npm", "ci"), cwd=tmp_path) == 127
+    assert "Dependência ausente" in capsys.readouterr().err
+
+    (tmp_path / "apps/hub").mkdir(parents=True)
+    (tmp_path / "apps/hub/package.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(streamworks_hub.shutil, "which", lambda _name: None)
+    assert streamworks_hub.doctor(tmp_path) == 1
+    assert "ausente" in capsys.readouterr().out
+
+
+def test_main_routes_builtin_commands(monkeypatch, capsys) -> None:
+    monkeypatch.setenv("STREAMWORKS_ROOT", str(ROOT))
+    monkeypatch.setattr(streamworks_hub, "launch_desktop", lambda *_a, **_k: 11)
+    monkeypatch.setattr(streamworks_hub, "launch_web", lambda *_a, **_k: 12)
+    monkeypatch.setattr(streamworks_hub, "doctor", lambda _root: 13)
+    assert streamworks_hub.main([]) == 11
+    assert streamworks_hub.main(["desktop", "--rebuild"]) == 11
+    assert streamworks_hub.main(["web", "--local", "--port", "9001"]) == 12
+    assert streamworks_hub.main(["doctor"]) == 13
+    assert streamworks_hub.main(["version"]) == 0
+    assert streamworks_hub.APP_VERSION in capsys.readouterr().out
+    assert streamworks_hub.main(["--help"]) == 0
+
+
+def test_project_root_search_and_not_found(monkeypatch) -> None:
+    monkeypatch.delenv("STREAMWORKS_ROOT", raising=False)
+    assert streamworks_hub.project_root() == ROOT
+    monkeypatch.setattr(streamworks_hub, "_is_project_root", lambda _path: False)
+    try:
+        streamworks_hub.project_root()
+    except RuntimeError as exc:
+        assert "não encontrado" in str(exc)
+    else:
+        raise AssertionError("checkout ausente deveria falhar")
+
+
+def test_launch_desktop_remaining_paths(monkeypatch, tmp_path) -> None:
+    prepared = []
+    monkeypatch.setattr(
+        streamworks_hub,
+        "_prepare_hub",
+        lambda *_a, **_k: prepared.append(True) or 0,
+    )
+    monkeypatch.setattr(streamworks_hub, "_run", lambda *_a, **_k: 5)
+    assert streamworks_hub.launch_desktop(tmp_path, dev=True) == 5
+    assert prepared == [True]
+    prepared.clear()
+    assert streamworks_hub.launch_desktop(tmp_path) == 5
+    assert prepared == [True]
+    monkeypatch.setattr(streamworks_hub, "_prepare_hub", lambda *_a, **_k: 7)
+    assert streamworks_hub.launch_desktop(tmp_path, dev=True) == 7
+
+
+def test_linux_install_replaces_launcher_and_refreshes_caches(
+    monkeypatch, tmp_path
+) -> None:
+    home = tmp_path / "home"
+    data = tmp_path / "data"
+    launcher = home / ".local/bin/streamworks"
+    launcher.parent.mkdir(parents=True)
+    launcher.write_text("antigo", encoding="utf-8")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("XDG_DATA_HOME", str(data))
+    monkeypatch.setattr(streamworks_hub.shutil, "which", lambda name: f"/bin/{name}")
+    calls = []
+    monkeypatch.setattr(
+        streamworks_hub.subprocess,
+        "run",
+        lambda command, **kwargs: calls.append((command, kwargs)),
+    )
+    assert streamworks_hub.install_linux_desktop(ROOT) == 0
+    assert launcher.is_symlink()
+    assert len(calls) == 2
+
+
+def test_main_error_non_linux_install_and_cli_alias(monkeypatch, capsys) -> None:
+    monkeypatch.setattr(
+        streamworks_hub,
+        "project_root",
+        lambda: (_ for _ in ()).throw(RuntimeError("raiz ruim")),
+    )
+    assert streamworks_hub.main([]) == 2
+    assert "raiz ruim" in capsys.readouterr().err
+
+    monkeypatch.setattr(streamworks_hub, "project_root", lambda: ROOT)
+    monkeypatch.setattr(streamworks_hub.sys, "platform", "darwin")
+    assert streamworks_hub.main(["install"]) == 2
+    monkeypatch.setattr(streamworks_hub.sys, "platform", "linux")
+    monkeypatch.setattr(streamworks_hub, "install_linux_desktop", lambda _root: 33)
+    assert streamworks_hub.main(["install"]) == 33
+    monkeypatch.setattr("iptv_ops.main", lambda args: 44 if args == ["stats"] else 0)
+    assert streamworks_hub.main(["cli", "stats"]) == 44

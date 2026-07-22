@@ -113,6 +113,7 @@ O índice completo está em [docs/README.md](docs/README.md).
 - [Comandos](docs/reference/commands.md)
 - [Configuração](docs/reference/configuration.md)
 - [Operação do catálogo, snapshots e recuperação](docs/operations/catalog.md)
+- [Observabilidade, watchdog e Telegram](docs/operations/observability.md)
 - [Kodi](docs/integrations/kodi.md)
 - [CI/CD e releases](docs/ci-cd-release.md)
 - [Como contribuir](CONTRIBUTING.md)
@@ -122,7 +123,7 @@ O índice completo está em [docs/README.md](docs/README.md).
 ## Qualidade
 
 ```bash
-pytest tests/ -q
+pytest tests/ -q -W error --cov=src --cov-branch --cov-fail-under=87
 ruff check src/ tests/
 mypy src/
 

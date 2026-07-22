@@ -98,16 +98,23 @@ class TestQosReport:
         assert "#EXTGRP:QoS excellent score=92.5" in content
         assert content.count("http://") == 2
 
-    def test_does_not_merge_materially_distinct_titles_with_same_tvg_id(self, project_env):
+    def test_does_not_merge_materially_distinct_titles_with_same_tvg_id(
+        self, project_env
+    ):
         sp = _entry("Globo SP HD", "http://sp.example/live.m3u8", tvg_id="globo")
         rio = _entry("Globo Rio HD", "http://rio.example/live.m3u8", tvg_id="globo")
         report = iptv_qos.build_qos_report(
-            today="2026-05-28", results=[(sp, True, "ok"), (rio, True, "ok")], latency_map={},
-            reports_dir=project_env["reports"], archive_dir=project_env["archive"],
+            today="2026-05-28",
+            results=[(sp, True, "ok"), (rio, True, "ok")],
+            latency_map={},
+            reports_dir=project_env["reports"],
+            archive_dir=project_env["archive"],
         )
         assert report["ambiguous_tvg_ids"] == ["globo"]
         assert len(report["recommendations"]) == 2
-        assert all(item["channel_strategy"] == "composite" for item in report["streams"])
+        assert all(
+            item["channel_strategy"] == "composite" for item in report["streams"]
+        )
 
     def test_load_qos_report_returns_empty_on_missing_or_invalid_json(
         self, project_env
@@ -117,6 +124,76 @@ class TestQosReport:
         day.mkdir(parents=True)
         (day / "qos.json").write_text("{broken", encoding="utf-8")
         assert iptv_qos.load_qos_report("2026-05-28", project_env["reports"]) == {}
+
+    def test_qos_helpers_default_io_and_playlist_fallback(
+        self, project_env, monkeypatch
+    ):
+        assert iptv_qos._latency_score(None) is None
+        assert iptv_qos._latency_score(0) == 100.0
+        assert iptv_qos._latency_score(99_000) == 0.0
+        assert iptv_qos._percentile([], 50) == 0.0
+        assert iptv_qos._percentile([7.0], 95) == 7.0
+        assert (
+            iptv_qos._load_historical_urls(project_env["archive"], "inválida", 3) == []
+        )
+
+        monkeypatch.setattr(
+            iptv_qos,
+            "_pipeline_globals",
+            lambda: (project_env["reports"], project_env["archive"]),
+        )
+        path = iptv_qos.write_qos_report({"scored": 4}, "2026-05-28")
+        assert path.exists()
+        assert iptv_qos.load_qos_report("2026-05-28") == {"scored": 4}
+
+        entry = _entry("Fallback", "https://fallback.example/live.m3u8")
+        entry.raw_extinf = ""
+        monkeypatch.setattr(
+            iptv_pipeline,
+            "render_extinf",
+            lambda *_a, **_k: (_ for _ in ()).throw(RuntimeError("falha")),
+        )
+        out = iptv_qos.write_qos_playlist(
+            {
+                "recommendations": [
+                    None,
+                    {"best_url": ""},
+                    {
+                        "best_url": entry.url,
+                        "qos_score": 70,
+                        "tier": "good",
+                    },
+                ]
+            },
+            [(entry, True, "ok")],
+            project_env["current"] / "qos-fallback.m3u",
+            run_id="run-qos",
+        )
+        content = out.read_text(encoding="utf-8")
+        assert "# RUN_ID: run-qos" in content
+        assert "#EXTINF:-1,Fallback" in content
+        assert iptv_qos._normalize_channel_key("Canal", {})
+        missing = iptv_qos.write_qos_playlist(
+            {"recommendations": [{"best_url": "https://absent.test/x"}]},
+            [],
+            project_env["current"] / "qos-missing.m3u",
+        )
+        assert "absent.test" not in missing.read_text(encoding="utf-8")
+
+    def test_qos_history_ignores_unreadable_day(self, tmp_path, monkeypatch):
+        day = tmp_path / "2026-05-27"
+        day.mkdir()
+        path = day / "functional.m3u"
+        path.write_text("https://example.test/live\n", encoding="utf-8")
+        original = type(path).read_text
+
+        def read_text(self, *args, **kwargs):
+            if self == path:
+                raise OSError("negado")
+            return original(self, *args, **kwargs)
+
+        monkeypatch.setattr(type(path), "read_text", read_text)
+        assert iptv_qos._load_historical_urls(tmp_path, "2026-05-28", 1) == []
 
     def test_build_stats_includes_qos_summary_for_dashboard_latest_json(
         self, project_env

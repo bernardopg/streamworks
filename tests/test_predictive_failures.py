@@ -88,6 +88,82 @@ def test_write_at_risk_playlist_contains_only_threshold_matches(project_env):
     assert "#EXTGRP:Predicted risk high score=81.2" in content
 
 
+def test_prediction_io_boundaries_and_malformed_rows(project_env, monkeypatch):
+    assert (
+        iptv_predictive._load_historical_urls(
+            project_env["archive"], "data-inválida", 3
+        )
+        == []
+    )
+    assert iptv_predictive._latency_risk(None) == 50.0
+    assert iptv_predictive._latency_risk(0) == 0.0
+    assert iptv_predictive._latency_risk(99_000) == 100.0
+    assert iptv_predictive._risk_tier(100) == "high"
+    assert iptv_predictive._risk_tier(50) == "medium"
+    assert iptv_predictive._risk_tier(0) == "low"
+    assert "weak_host_reliability" in iptv_predictive._signals(
+        availability=100, latency_ms=100, host_reliability=20, source_success=100
+    )
+
+    reports = project_env["reports"]
+    monkeypatch.setattr(
+        iptv_predictive,
+        "_pipeline_globals",
+        lambda: (reports, project_env["archive"]),
+    )
+    assert iptv_predictive.load_prediction_report("2026-05-28") == {}
+    path = iptv_predictive.write_prediction_report({"scored": 1}, "2026-05-28")
+    assert iptv_predictive.load_prediction_report("2026-05-28") == {"scored": 1}
+    path.write_text("inválido", encoding="utf-8")
+    assert iptv_predictive.load_prediction_report("2026-05-28") == {}
+
+    entry = _entry("Sem EXTINF", "https://risk.example/live.m3u8")
+    entry.raw_extinf = ""
+    monkeypatch.setattr(
+        iptv_pipeline,
+        "render_extinf",
+        lambda *_a, **_k: (_ for _ in ()).throw(RuntimeError("falha")),
+    )
+    out = iptv_predictive.write_at_risk_playlist(
+        {
+            "predictions": [
+                None,
+                {"url": entry.url, "risk_score": "inválido"},
+                {"url": entry.url, "risk_score": 90, "risk_tier": "high"},
+            ]
+        },
+        [(entry, True, "ok")],
+        project_env["current"] / "risk-fallback.m3u",
+        run_id="r1",
+    )
+    content = out.read_text(encoding="utf-8")
+    assert "# RUN_ID: r1" in content
+    assert "#EXTINF:-1,Sem EXTINF" in content
+
+    missing = iptv_predictive.write_at_risk_playlist(
+        {"predictions": [{"url": "https://absent.test/x", "risk_score": 99}]},
+        [],
+        project_env["current"] / "risk-missing.m3u",
+    )
+    assert "absent.test" not in missing.read_text(encoding="utf-8")
+
+
+def test_prediction_history_ignores_unreadable_day(tmp_path, monkeypatch):
+    day = tmp_path / "2026-05-27"
+    day.mkdir()
+    path = day / "functional.m3u"
+    path.write_text("https://example.test/live\n", encoding="utf-8")
+    original = type(path).read_text
+
+    def read_text(self, *args, **kwargs):
+        if self == path:
+            raise OSError("negado")
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(type(path), "read_text", read_text)
+    assert iptv_predictive._load_historical_urls(tmp_path, "2026-05-28", 1) == []
+
+
 def test_build_stats_includes_prediction_summary(project_env):
     today = iptv_pipeline.today_str()
     day = project_env["reports"] / today

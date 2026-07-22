@@ -47,6 +47,7 @@
   const resultsToolbarEl = $("resultsToolbar");
   const rankingTableEl = $("rankingTable");
   const fetchTableEl = $("fetchTable");
+  const regressionTableEl = $("regressionTable");
   const playerEl = $("player");
   const playerTitleEl = $("playerTitle");
   const playerMetaEl = $("playerMeta");
@@ -829,9 +830,22 @@
     const history = Array.isArray(data.history) ? data.history : [];
     if (!history.length) return;
 
-    const labels = history.map((h) => h.date);
+    const labels = history.map((h) => {
+      if (!h.generated_at) return h.date;
+      const instant = new Date(h.generated_at);
+      return Number.isNaN(instant.getTime())
+        ? h.date
+        : instant.toLocaleString("pt-BR", {
+            day: "2-digit",
+            month: "2-digit",
+            hour: "2-digit",
+            minute: "2-digit",
+          });
+    });
     const successRates = history.map((h) => h.success_rate ?? 0);
     const validCounts = history.map((h) => h.valid ?? 0);
+    const sourceFailures = history.map((h) => h.sources_failed ?? 0);
+    const logoCoverage = history.map((h) => h.logo_coverage_pct ?? 0);
 
     const baseOptions = {
       responsive: true,
@@ -901,6 +915,90 @@
       validCounts,
       "streams",
     );
+    mkChart(
+      "sourceFailureChart",
+      "bar",
+      "rgba(251,113,133,0.55)",
+      "#fb7185",
+      sourceFailures,
+      "sources",
+    );
+    mkChart(
+      "logoCoverageChart",
+      "line",
+      "rgba(56,189,248,0.15)",
+      "#38bdf8",
+      logoCoverage,
+      "%",
+    );
+  }
+
+  function signed(value, suffix = "") {
+    return typeof value === "number"
+      ? `${value >= 0 ? "+" : ""}${value.toFixed(1)}${suffix}`
+      : "—";
+  }
+
+  function renderPerformance() {
+    const performance = data.performance || {};
+    const source = data.source_health || {};
+    const status = performance.status || "warming_up";
+    const labels = {
+      healthy: "Catálogo saudável",
+      degraded: "Catálogo publicado com degradação",
+      critical: "Degradação crítica do catálogo",
+      warming_up: "Baseline em formação",
+    };
+    $("performanceTitle").textContent = labels[status] || "Saúde indisponível";
+    $("performanceTitle").dataset.status = status;
+    $("qualityScore").textContent =
+      `score ${performance.quality_score ?? "—"}/100`;
+    $("previousDelta").textContent = signed(
+      performance.vs_previous?.valid_delta_pct,
+      "%",
+    );
+    $("baselineDelta").textContent = signed(
+      performance.vs_baseline?.valid_delta_pct,
+      "%",
+    );
+    $("baselineHint").textContent =
+      `mediana de ${performance.baseline?.runs ?? 0} execuções`;
+    $("sourceCoverage").textContent =
+      `${source.fetch_ok ?? "—"}/${source.fetch_total ?? "—"}`;
+    $("sourceCoverageHint").textContent =
+      `${source.fetch_failed ?? "—"} falhas · ${source.discovered ?? "—"} descobertas`;
+    $("logoCoverage").textContent =
+      `${performance.logos?.coverage_pct ?? "—"}%`;
+    const durations = data.stage_durations_seconds || {};
+    const slowest = Object.keys(durations).sort(
+      (a, b) => Number(durations[b] || 0) - Number(durations[a] || 0),
+    )[0];
+    $("slowestStage").textContent = slowest || "—";
+    $("slowestStageHint").textContent = slowest
+      ? `${Number(durations[slowest] || 0).toFixed(1)} segundos`
+      : "duração indisponível";
+    const alerts = $("performanceAlerts");
+    alerts.replaceChildren();
+    for (const alert of performance.alerts || []) {
+      const item = document.createElement("div");
+      item.className = `performance-alert ${alert.level || "warning"}`;
+      item.textContent = alert.message || alert.code;
+      alerts.appendChild(item);
+    }
+    regressionTableEl.replaceChildren();
+    const regressions = source.regressions || [];
+    if (!regressions.length) {
+      const tr = document.createElement("tr");
+      tr.innerHTML =
+        '<td colspan="5" class="muted">Nenhuma regressão comparável.</td>';
+      regressionTableEl.appendChild(tr);
+      return;
+    }
+    for (const row of regressions.slice(0, 15)) {
+      const tr = document.createElement("tr");
+      tr.innerHTML = `<td><code>${escapeHtml(row.source)}</code></td><td>${row.valid}</td><td class="rate-bad">${signed(row.valid_delta)}</td><td class="rate-bad">${signed(row.rate_delta_pp, "pp")}</td><td>${Number(row.contribution_pct || 0).toFixed(1)}%</td>`;
+      regressionTableEl.appendChild(tr);
+    }
   }
 
   // --- Rankings & fetch tables ------------------------------------------
@@ -1130,6 +1228,7 @@
   renderProfileManifest();
   renderRanking();
   renderFetch();
+  renderPerformance();
   renderCharts();
   renderEntries();
 

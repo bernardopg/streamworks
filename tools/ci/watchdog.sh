@@ -30,7 +30,7 @@ add_alert() {
 # ── 1. Pipeline de hoje ─────────────────────────────────────────────────────
 if [ ! -f "$LOG_FILE" ]; then
   add_alert "Pipeline de hoje NÃO rodou (sem log pipeline-${DATE}.log)."
-elif ! tail -5 "$LOG_FILE" | grep -q "status: ok"; then
+elif ! grep 'fim: .*status:' "$LOG_FILE" | tail -1 | grep -q "status: ok"; then
   if pgrep -f run_pipeline_remote.sh >/dev/null; then
     add_alert "Pipeline ainda em execução às $(date +%H:%M) — mais de 4h, investigar."
   else
@@ -50,17 +50,32 @@ if [ -f "$FUNCTIONAL" ]; then
   COUNT="${COUNT:-0}"
   LAST=""
   if [ -f "$HISTORY" ]; then
-    LAST="$(tail -1 "$HISTORY" | awk '{print $2}')"
+    LAST="$(tail -1 "$HISTORY" | awk '{print $NF}')"
   fi
-  if [ -n "${LAST:-}" ] && [ "$LAST" -gt 0 ] && [ "$COUNT" -lt $((LAST * 70 / 100)) ]; then
+  DROP_THRESHOLD="${IPTV_WATCHDOG_DROP_PCT:-15}"
+  KEEP_PCT=$((100 - DROP_THRESHOLD))
+  if [ -n "${LAST:-}" ] && [ "$LAST" -gt 0 ] && [ "$COUNT" -lt $((LAST * KEEP_PCT / 100)) ]; then
     add_alert "Streams funcionais caíram de ${LAST} para ${COUNT} (-$(( (LAST - COUNT) * 100 / LAST ))%). Fonte pode ter quebrado."
   fi
-  # 1 linha por dia mesmo com execuções manuais extras
-  if ! grep -q "^${DATE} " "$HISTORY" 2>/dev/null; then
-    echo "${DATE} ${COUNT}" >> "$HISTORY"
+  # Uma linha por publicação distinta; mantém compatibilidade com o formato
+  # legado de duas colunas e captura as duas rodadas diárias.
+  if [ "${LAST:-}" != "$COUNT" ]; then
+    echo "$(date -Is) ${COUNT}" >> "$HISTORY"
   fi
 else
   add_alert "Playlist funcional não existe (${FUNCTIONAL})."
+fi
+
+# ── 3c. Saúde comparativa robusta (mediana das últimas execuções) ─────────
+if PERFORMANCE_ALERTS="$(${ROOT}/.venv/bin/python \
+  ${ROOT}/tools/ci/check_performance.py 2>&1)"; then
+  while IFS= read -r line; do
+    [ -n "$line" ] && add_alert "$line"
+  done <<EOF_PERFORMANCE
+$PERFORMANCE_ALERTS
+EOF_PERFORMANCE
+else
+  add_alert "Vigia comparativo falhou: $(printf '%s' "$PERFORMANCE_ALERTS" | tail -n 1)."
 fi
 
 # ── 3b. Concentração por host (queda de um host grande some no total) ──────
@@ -116,7 +131,7 @@ fi
 if [ -n "$ALERTS" ]; then
   "$NOTIFY" --warn "Watchdog" "$ALERTS" || true
   # Anexa o log de hoje se existir e o problema for do pipeline
-  if [ -f "$LOG_FILE" ] && ! tail -5 "$LOG_FILE" | grep -q "status: ok"; then
+  if [ -f "$LOG_FILE" ] && ! grep 'fim: .*status:' "$LOG_FILE" | tail -1 | grep -q "status: ok"; then
     "$NOTIFY" --file "$LOG_FILE" || true
   fi
   echo "$(date '+%F %T') alertas enviados: $(printf '%s' "$ALERTS" | grep -c '^•')"

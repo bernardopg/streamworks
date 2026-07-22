@@ -85,6 +85,9 @@ def project_env(tmp_path, monkeypatch):
     monkeypatch.setattr(pip, "ARCHIVE_DIR", archive_dir)
     monkeypatch.setattr(pip, "PROFILE_CURRENT_DIR", profile_current_dir)
     monkeypatch.setattr(pip, "VALIDATION_CACHE_PATH", cache_path)
+    monkeypatch.setattr(
+        pip, "PERFORMANCE_HISTORY_PATH", data_dir / "performance_history.json"
+    )
 
     return {
         "tmp": tmp_path,

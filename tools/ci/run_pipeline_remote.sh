@@ -33,6 +33,7 @@ fi
 # O cron do droplet usa Europe/Berlin. Fixar a zona aqui evita que a data
 # exibida no Telegram dependa de uma eventual alteração da zona do sistema.
 PIPELINE_TZ="${STREAMWORKS_PIPELINE_TZ:-Europe/Berlin}"
+DISPLAY_TZ="${STREAMWORKS_DISPLAY_TZ:-America/Sao_Paulo}"
 now() {
   TZ="$PIPELINE_TZ" date "$@"
 }
@@ -43,6 +44,7 @@ DATE="$(now +%Y-%m-%d)"
 LOG_FILE="${LOG_DIR}/pipeline-${DATE}.log"
 START_EPOCH="$(date +%s)"
 STARTED_AT="$(now '+%Y-%m-%d %H:%M %Z')"
+STARTED_AT_DISPLAY="$(TZ="$DISPLAY_TZ" date '+%Y-%m-%d %H:%M %Z')"
 PIPELINE_LOCK="${STREAMWORKS_PIPELINE_LOCK:-/run/lock/streamworks-pipeline.lock}"
 
 PRESET="${STREAMWORKS_PIPELINE_PRESET:-overnight}"
@@ -99,7 +101,7 @@ elapsed() {
 } | tee -a "$LOG_FILE"
 
 notificar --info "Pipeline iniciado 🚀" "Data de referência: *${DATE}* (${PIPELINE_TZ})
-Início: \`${STARTED_AT}\`
+Início: \`${STARTED_AT}\` / \`${STARTED_AT_DISPLAY}\`
 Preset: \`${PRESET}\`
 Você será avisado ao concluir."
 
@@ -135,11 +137,22 @@ Etapa '${stage_name}' também falhou (exit ${rc})."
 # Um único ``daily`` mantém fetch, merge, normalize, validate, perfis e
 # dashboard no mesmo run_id e publica snapshot/current.json atomicamente. Os
 # estágios separados não conseguiam produzir essa geração consistente.
-# Sábado inclui descoberta; a execução intradiária só reaproveita fontes já
-# conhecidas e evita crawler duplicado.
+# A rodada das 02:00 atualiza descoberta diariamente para ampliar e refrescar
+# a malha. A rodada das 14:00 reaproveita o inventário e evita crawler
+# duplicado. ``weekly`` preserva o comportamento antigo de sábado.
 TODAY_DOW="$(now +%u)"  # 1=Seg ... 7=Dom
+RUN_HOUR="$(now +%H)"
+DISCOVERY_SCHEDULE="${STREAMWORKS_DISCOVERY_SCHEDULE:-daily}"
+INCLUDE_DISCOVERY="no"
+case "$DISCOVERY_SCHEDULE" in
+  daily)  [ "$RUN_HOUR" = "02" ] && INCLUDE_DISCOVERY="yes" ;;
+  weekly) [ "$RUN_HOUR" = "02" ] && [ "$TODAY_DOW" = "6" ] && INCLUDE_DISCOVERY="yes" ;;
+  always) INCLUDE_DISCOVERY="yes" ;;
+  off)    ;;
+  *) echo "STREAMWORKS_DISCOVERY_SCHEDULE inválido: $DISCOVERY_SCHEDULE" >&2; exit 2 ;;
+esac
 DAILY_ARGS=(cli daily --preset "$PRESET")
-if [ "$TODAY_DOW" != "6" ]; then
+if [ "$INCLUDE_DISCOVERY" != "yes" ]; then
   DAILY_ARGS+=(--no-discover)
 fi
 run_stage "daily" "$PYTHON" "$ROOT/streamworks" "${DAILY_ARGS[@]}" || true
@@ -191,6 +204,77 @@ fi
 DURATION="$(elapsed)"
 LOG_SIZE="$(du -h "$LOG_FILE" | cut -f1)"
 
+# Resumo comparativo produzido pelo mesmo build_stats que alimenta dashboard,
+# bot e watchdog. Campos ausentes viram "?" sem transformar observabilidade em
+# motivo de falha da publicação.
+HEALTH_STATUS="unknown"
+QUALITY_SCORE="?"
+DELTA_BASELINE="?"
+DELTA_PREVIOUS="?"
+RATE_DELTA="?"
+SOURCES_OK="?"
+SOURCES_TOTAL="?"
+SOURCES_FAILED="?"
+LOGO_COVERAGE="?"
+SLOWEST_STAGE="?"
+SLOWEST_SECONDS="?"
+mapfile -t HEALTH_METRICS < <(
+  "$PYTHON" - "${ROOT}/data/dashboard/latest.json" \
+    "${REPORT_TODAY}/daily.json" <<'PY' 2>/dev/null || true
+import json
+import sys
+
+def read(path):
+    try:
+        with open(path, encoding="utf-8") as handle:
+            value = json.load(handle)
+            return value if isinstance(value, dict) else {}
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+latest = read(sys.argv[1])
+daily = read(sys.argv[2])
+performance = latest.get("performance") or {}
+source = latest.get("source_health") or {}
+durations = daily.get("stage_durations_seconds") or {}
+slowest = max(durations, key=durations.get) if durations else "?"
+values = [
+    performance.get("status", "unknown"),
+    performance.get("quality_score", "?"),
+    (performance.get("vs_baseline") or {}).get("valid_delta_pct", "?"),
+    (performance.get("vs_previous") or {}).get("valid_delta_pct", "?"),
+    (performance.get("vs_baseline") or {}).get("success_rate_delta_pp", "?"),
+    source.get("fetch_ok", "?"),
+    source.get("fetch_total", "?"),
+    source.get("fetch_failed", "?"),
+    (performance.get("logos") or {}).get("coverage_pct", "?"),
+    slowest,
+    durations.get(slowest, "?"),
+]
+for value in values:
+    print(value)
+PY
+)
+if [ "${#HEALTH_METRICS[@]}" -eq 11 ]; then
+  HEALTH_STATUS="${HEALTH_METRICS[0]}"
+  QUALITY_SCORE="${HEALTH_METRICS[1]}"
+  DELTA_BASELINE="${HEALTH_METRICS[2]}"
+  DELTA_PREVIOUS="${HEALTH_METRICS[3]}"
+  RATE_DELTA="${HEALTH_METRICS[4]}"
+  SOURCES_OK="${HEALTH_METRICS[5]}"
+  SOURCES_TOTAL="${HEALTH_METRICS[6]}"
+  SOURCES_FAILED="${HEALTH_METRICS[7]}"
+  LOGO_COVERAGE="${HEALTH_METRICS[8]}"
+  SLOWEST_STAGE="${HEALTH_METRICS[9]}"
+  SLOWEST_SECONDS="${HEALTH_METRICS[10]}"
+fi
+
+# O rodapé precisa existir antes da notificação e do anexo: watchdog e usuário
+# recebem um log autocontido, inclusive quando o envio ao Telegram falhar.
+echo "" | tee -a "$LOG_FILE"
+echo "==============================================" | tee -a "$LOG_FILE"
+echo "fim: $(now '+%Y-%m-%d %H:%M:%S %Z') | status: ${PIPELINE_STATUS} | duração: ${DURATION}" | tee -a "$LOG_FILE"
+
 # ── Notificação final ───────────────────────────────────────────────────────
 if [ "$PIPELINE_STATUS" = "ok" ]; then
   BODY="⏱️ Duração: *${DURATION}*"
@@ -199,11 +283,23 @@ if [ "$PIPELINE_STATUS" = "ok" ]; then
   BODY="${BODY}
 ✅ Funcionais: *${FUNCTIONAL_COUNT:-?}* streams"
   [ -n "$SUCCESS_RATE" ] && BODY="${BODY}
-📊 Taxa de sucesso: *${SUCCESS_RATE}*"
+📊 Taxa de sucesso: *${SUCCESS_RATE}* (${RATE_DELTA}pp vs mediana)"
+  BODY="${BODY}
+📉 Vs. anterior: *${DELTA_PREVIOUS}%* | vs. mediana: *${DELTA_BASELINE}%*
+🎯 Score de qualidade: *${QUALITY_SCORE}/100*
+📡 Sources: *${SOURCES_OK}/${SOURCES_TOTAL}* OK (${SOURCES_FAILED} falhas)
+🖼️ Logos acessíveis: *${LOGO_COVERAGE}%*
+🐢 Etapa mais lenta: *${SLOWEST_STAGE}* (${SLOWEST_SECONDS}s)"
   BODY="${BODY}
 📁 Log: ${LOG_SIZE}"
 
-  notificar --success "Pipeline concluído!" "$BODY"
+  if [ "$HEALTH_STATUS" = "critical" ]; then
+    notificar --warn "Pipeline publicado com degradação crítica" "$BODY"
+  elif [ "$HEALTH_STATUS" = "degraded" ]; then
+    notificar --warn "Pipeline publicado com degradação" "$BODY"
+  else
+    notificar --success "Pipeline publicado e saudável" "$BODY"
+  fi
 else
   notificar --error "Pipeline FALHOU" "Duração: *${DURATION}*
 ${ERROR_DETAIL}
@@ -212,15 +308,12 @@ Veja o log completo."
 fi
 
 # Envia o log como anexo (se não for grande demais — Telegram aceita até 50MB)
-if [ "$NOTIFY" = "yes" ] && [ -n "${LOG_SIZE:-}" ]; then
+if [ "$NOTIFY" = "yes" ] && [ -n "${LOG_SIZE:-}" ] \
+  && { [ "$PIPELINE_STATUS" != "ok" ] || [ "$HEALTH_STATUS" = "degraded" ] || [ "$HEALTH_STATUS" = "critical" ]; }; then
   LOG_BYTES="$(stat -c%s "$LOG_FILE" 2>/dev/null || echo 0)"
   if [ "$LOG_BYTES" -lt 10485760 ]; then  # < 10MB
     notificar --file "$LOG_FILE" || true
   fi
 fi
-
-echo "" | tee -a "$LOG_FILE"
-echo "==============================================" | tee -a "$LOG_FILE"
-echo "fim: $(now '+%Y-%m-%d %H:%M:%S %Z') | status: ${PIPELINE_STATUS} | duração: ${DURATION}" | tee -a "$LOG_FILE"
 
 [ "$PIPELINE_STATUS" = "ok" ]

@@ -30,6 +30,12 @@ PLAYLIST_MAX_BYTES = 5 * 1024 * 1024
 MAX_HOSTS = 10
 MAX_SAMPLES = 3
 MAX_QUARANTINE_WORKERS = 6
+ACTIVE_FAILURE_THRESHOLD = int(os.environ.get("IPTV_SOURCE_FAILURE_STREAK", "2"))
+ACTIVE_RECOVERY_THRESHOLD = int(os.environ.get("IPTV_SOURCE_RECOVERY_STREAK", "2"))
+QUARANTINE_REVIVAL_THRESHOLD = int(
+    os.environ.get("IPTV_QUARANTINE_REVIVAL_STREAK", "3")
+)
+QUARANTINE_LOSS_THRESHOLD = int(os.environ.get("IPTV_QUARANTINE_LOSS_STREAK", "2"))
 
 
 def _today() -> str:
@@ -116,10 +122,14 @@ def active_and_quarantined_sources(root: Path) -> tuple[dict[str, str], dict[str
     active, quarantined = parse_sources(
         (root / "config" / "sources.txt").read_text(encoding="utf-8")
     )
-    discovery_dir = root / "data" / "discovery"
-    discovered = sorted(discovery_dir.glob("*/discovered_sources.txt"))
+    # O pipeline publica em ``data/discovered``; ``data/discovery`` existiu em
+    # versões antigas e continua aceito durante migração de droplets.
+    discovered = list(
+        (root / "data" / "discovered").glob("*/discovered_sources.txt")
+    ) + list((root / "data" / "discovery").glob("*/discovered_sources.txt"))
     if discovered:
-        discovered_active, _ = parse_sources(discovered[-1].read_text(encoding="utf-8"))
+        latest = max(discovered, key=lambda path: path.parent.name)
+        discovered_active, _ = parse_sources(latest.read_text(encoding="utf-8"))
         # A configuração explícita é a fonte de verdade em caso de colisão.
         active.update(
             {name: url for name, url in discovered_active.items() if name not in active}
@@ -221,6 +231,51 @@ def _detail_suffix(detail: str) -> str:
     return f" ({clean})" if clean else ""
 
 
+def _advance_observation(
+    previous: dict[str, object], *, observed_ok: bool, detail: str, kind: str
+) -> tuple[dict[str, object], bool]:
+    """Aplica histerese e retorna (novo estado, houve transição estável)."""
+    stable = previous.get("ok")
+    success_streak = int(previous.get("success_streak", 0) or 0)
+    failure_streak = int(previous.get("failure_streak", 0) or 0)
+    if observed_ok:
+        success_streak += 1
+        failure_streak = 0
+    else:
+        failure_streak += 1
+        success_streak = 0
+    if not isinstance(stable, bool):
+        stable = observed_ok
+        transitioned = False
+    else:
+        threshold = (
+            QUARANTINE_REVIVAL_THRESHOLD
+            if kind == "quarantined" and observed_ok
+            else QUARANTINE_LOSS_THRESHOLD
+            if kind == "quarantined"
+            else ACTIVE_RECOVERY_THRESHOLD
+            if observed_ok
+            else ACTIVE_FAILURE_THRESHOLD
+        )
+        streak = success_streak if observed_ok else failure_streak
+        transitioned = observed_ok != stable and streak >= max(1, threshold)
+        if transitioned:
+            stable = observed_ok
+    return (
+        {
+            **previous,
+            "ok": stable,
+            "observed_ok": observed_ok,
+            "success_streak": success_streak,
+            "failure_streak": failure_streak,
+            "detail": detail,
+            "kind": kind,
+            "checked_at": datetime.now(timezone.utc).isoformat(),
+        },
+        transitioned,
+    )
+
+
 def main() -> None:
     state_file = ROOT / "data" / "source_watch.json"
     active, quarantined = active_and_quarantined_sources(ROOT)
@@ -252,23 +307,27 @@ def main() -> None:
             print("Vigia de fontes voltou a ter relatórios íntegros.")
 
     for name, (ok, detail) in sorted(results.items()):
-        previous = state.get(name, {}).get("ok")
-        if isinstance(previous, bool) and previous != ok:
+        kind = "quarantined" if name in quarantined else "active"
+        current, transitioned = _advance_observation(
+            state.get(name, {}), observed_ok=ok, detail=detail, kind=kind
+        )
+        if transitioned:
             if ok and name in quarantined:
                 print(
                     f"Fonte em quarentena '{name}' REVIVEU{_detail_suffix(detail)}. "
-                    "Considere reativar no sources.txt."
+                    f"Estável por {current['success_streak']} verificações; "
+                    "considere reativar no sources.txt."
                 )
             elif ok:
                 print(f"Fonte '{name}' voltou ao normal{_detail_suffix(detail)}.")
+            elif name in quarantined:
+                print(
+                    f"Fonte em quarentena '{name}' perdeu estabilidade"
+                    f"{_detail_suffix(detail)}; permanece desativada."
+                )
             else:
                 print(f"Fonte '{name}' QUEBROU{_detail_suffix(detail)}.")
-        state[name] = {
-            "ok": ok,
-            "detail": detail,
-            "kind": "quarantined" if name in quarantined else "active",
-            "checked_at": datetime.now(timezone.utc).isoformat(),
-        }
+        state[name] = current
 
     # Resultados desconhecidos (por exemplo, fetch.json indisponível) preservam
     # o último estado; fontes removidas de toda a configuração são descartadas.
@@ -276,7 +335,7 @@ def main() -> None:
     state = {name: value for name, value in state.items() if name in monitored_names}
     state_file.parent.mkdir(parents=True, exist_ok=True)
     payload = {
-        "version": 2,
+        "version": 3,
         "checked_at": datetime.now(timezone.utc).isoformat(),
         "report_date": report_dir.name if report_dir else None,
         "monitor": {"issues": monitor_issues},
