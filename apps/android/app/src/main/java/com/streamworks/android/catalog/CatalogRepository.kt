@@ -2,22 +2,30 @@ package com.streamworks.android.catalog
 
 import android.app.ActivityManager
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.util.Base64
 import android.util.AtomicFile
 import com.streamworks.android.BuildConfig
 import com.streamworks.android.data.DiagnosticsLogger
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.async
 import kotlinx.serialization.json.Json
+import kotlin.coroutines.resume
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.ByteArrayOutputStream
@@ -139,36 +147,63 @@ class CatalogRepository(private val context: Context) {
                 ),
             )
 
-            _progress.value = SyncProgress(
-                phase = SyncPhase.FETCHING,
-                total = sources.size,
-                done = 0,
-                ok = 0,
-                failed = 0,
-            )
-
             val semaphore = Semaphore(effectiveConcurrency)
-            val doneCount = AtomicInteger(0)
-            val okCount = AtomicInteger(0)
-            val failCount = AtomicInteger(0)
 
-            val perSourceEntries: List<List<Entry>> = coroutineScope {
-                sources.map { spec ->
-                    async {
-                        val sourceLoad = semaphore.withPermit { fetchAndParse(spec) }
-                        val d = doneCount.incrementAndGet()
-                        if (sourceLoad.successful) okCount.incrementAndGet() else failCount.incrementAndGet()
-                        _progress.value = _progress.value.copy(
-                            done = d,
-                            ok = okCount.get(),
-                            failed = failCount.get(),
-                        )
-                        sourceLoad.entries
-                    }
-                }.map { it.await() }
+            // Logo após o device acordar, o Wi-Fi ainda não validou e o DNS não
+            // resolve: sem esperar, todas as fontes falhariam de uma vez. Espera
+            // uma rede validada (com teto) e, se ainda assim nenhuma fonte
+            // responder, tenta de novo com backoff exponencial.
+            var perSourceEntries: List<List<Entry>> = emptyList()
+            var okTotal = 0
+            var failTotal = 0
+            var attempt = 0
+            while (true) {
+                if (attempt == 0 || okTotal == 0) awaitNetworkValidated(NETWORK_WAIT_MS)
+                val doneCount = AtomicInteger(0)
+                val okCount = AtomicInteger(0)
+                val failCount = AtomicInteger(0)
+                _progress.value = SyncProgress(
+                    phase = SyncPhase.FETCHING,
+                    total = sources.size,
+                    done = 0,
+                    ok = 0,
+                    failed = 0,
+                )
+                perSourceEntries = coroutineScope {
+                    sources.map { spec ->
+                        async {
+                            val sourceLoad = semaphore.withPermit { fetchAndParse(spec) }
+                            val d = doneCount.incrementAndGet()
+                            if (sourceLoad.successful) okCount.incrementAndGet() else failCount.incrementAndGet()
+                            _progress.value = _progress.value.copy(
+                                done = d,
+                                ok = okCount.get(),
+                                failed = failCount.get(),
+                            )
+                            sourceLoad.entries
+                        }
+                    }.map { it.await() }
+                }
+                okTotal = okCount.get()
+                failTotal = failCount.get()
+                // Sucesso parcial já basta; só a falha em massa (nenhuma fonte)
+                // dispara retry, pois indica rede indisponível, não fontes mortas.
+                if (okTotal > 0 || attempt >= SYNC_MAX_RETRIES) break
+                attempt++
+                val backoffMs = SYNC_BACKOFF_BASE_MS shl (attempt - 1)
+                DiagnosticsLogger.log(
+                    "catalog",
+                    "sync_retry",
+                    mapOf(
+                        "attempt" to attempt.toString(),
+                        "backoff_ms" to backoffMs.toString(),
+                        "failed" to failTotal.toString(),
+                    ),
+                )
+                delay(backoffMs)
             }
 
-            check(okCount.get() > 0) {
+            check(okTotal > 0) {
                 "Nenhuma fonte respondeu com canais. O catálogo em cache foi preservado."
             }
             _progress.value = _progress.value.copy(phase = SyncPhase.BUILDING)
@@ -240,8 +275,8 @@ class CatalogRepository(private val context: Context) {
                 "sync_finished",
                 mapOf(
                     "sources" to sources.size.toString(),
-                    "ok" to okCount.get().toString(),
-                    "failed" to failCount.get().toString(),
+                    "ok" to okTotal.toString(),
+                    "failed" to failTotal.toString(),
                     "channels" to snap.channelCount.toString(),
                 ),
             )
@@ -249,8 +284,8 @@ class CatalogRepository(private val context: Context) {
                 phase = SyncPhase.DONE,
                 total = sources.size,
                 done = sources.size,
-                ok = okCount.get(),
-                failed = failCount.get(),
+                ok = okTotal,
+                failed = failTotal,
             )
             snap
             }.onFailure {
@@ -318,6 +353,44 @@ class CatalogRepository(private val context: Context) {
             )
             SourceLoad(emptyList(), successful = false)
         }
+    }
+
+    /**
+     * Suspende até haver uma rede validada (INTERNET + VALIDATED), com teto de
+     * [timeoutMs]. Timeout não é fatal: a tentativa de fetch decide e o retry
+     * cobre instabilidade residual. Sem permissão/serviço, retorna de imediato.
+     */
+    private suspend fun awaitNetworkValidated(timeoutMs: Long) {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return
+        if (isNetworkValidated(cm)) return
+        withTimeoutOrNull(timeoutMs) {
+            suspendCancellableCoroutine { cont ->
+                val request = NetworkRequest.Builder()
+                    .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    .addCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                    .build()
+                val callback = object : ConnectivityManager.NetworkCallback() {
+                    override fun onAvailable(network: Network) {
+                        if (cont.isActive) cont.resume(Unit)
+                    }
+                }
+                val registered = runCatching { cm.registerNetworkCallback(request, callback) }.isSuccess
+                if (!registered && cont.isActive) cont.resume(Unit)
+                cont.invokeOnCancellation {
+                    runCatching { cm.unregisterNetworkCallback(callback) }
+                }
+                // Corrida: a rede pode ter validado entre a checagem e o registro.
+                if (isNetworkValidated(cm) && cont.isActive) cont.resume(Unit)
+            }
+        }
+    }
+
+    private fun isNetworkValidated(cm: ConnectivityManager): Boolean {
+        val active = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(active) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
     }
 
     /** Busca somente um snapshot completo e limitado; qualquer falha preserva o fallback. */
@@ -419,6 +492,9 @@ class CatalogRepository(private val context: Context) {
     private companion object {
         const val PUBLISHED_SNAPSHOT_CONTRACT = "streamworks_catalog_snapshot_v1"
         const val PUBLISHED_SNAPSHOT_MAX_BYTES = 64 * 1024 * 1024
+        const val NETWORK_WAIT_MS = 20_000L
+        const val SYNC_MAX_RETRIES = 3
+        const val SYNC_BACKOFF_BASE_MS = 2_000L
     }
 }
 
