@@ -349,6 +349,28 @@ def write_stats_snapshot(root: Path, output: Path) -> bool:
     return True
 
 
+def ensure_public_dashboard_access(root: Path) -> bool:
+    """Permite ao Caddy atravessar ``data/`` sem listar seu conteúdo.
+
+    O catálogo protege o diretório operacional com modo 0700. Como o Caddy
+    publica somente a subárvore explicitamente configurada ``data/dashboard``,
+    o publicador restaura apenas execução/travessia para grupo e outros. Não
+    concede leitura ou escrita em ``data/``.
+    """
+    data_dir = root / "data"
+    dashboard_dir = data_dir / "dashboard"
+    if not dashboard_dir.is_dir():
+        return False
+    try:
+        current_mode = data_dir.stat().st_mode & 0o777
+        desired_mode = current_mode | 0o011
+        if desired_mode != current_mode:
+            data_dir.chmod(desired_mode)
+        return True
+    except OSError:
+        return False
+
+
 def dashboard_health(
     root: Path,
     *,
@@ -419,6 +441,8 @@ def main() -> int:
     output = args.output or args.root / "data" / "dashboard" / "pipeline-status.json"
     payload = write_status(args.root, output)
     write_stats_snapshot(args.root, output.parent / "stats.json")
+    if output.parent == args.root / "data" / "dashboard":
+        ensure_public_dashboard_access(args.root)
     active_value = payload.get("active_job")
     active = active_value if isinstance(active_value, dict) else {}
     print(

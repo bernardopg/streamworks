@@ -61,6 +61,9 @@ bot e outros disparos manuais.
 ativo, progresso, catálogo publicado, cache, disco e última execução, e é
 consumido pelo Hub local através do backend — o token privado nunca vai para o
 renderer.
+Após publicar, ele restaura somente a permissão de travessia em `data/`
+(`0711`), necessária para o Caddy alcançar `data/dashboard`; listagem e escrita
+do diretório operacional continuam bloqueadas.
 
 ## Serviços (systemd no droplet)
 

@@ -450,3 +450,15 @@ def test_main_publish_route(tmp_path: Path, monkeypatch, capsys) -> None:
     assert publish_status.main() == 0
     assert written == [output.parent / "stats.json"]
     assert "job=daily state=running" in capsys.readouterr().out
+
+
+def test_public_dashboard_access_adds_only_traversal_bits(tmp_path: Path) -> None:
+    data_dir = tmp_path / "data"
+    (data_dir / "dashboard").mkdir(parents=True)
+    data_dir.chmod(0o700)
+
+    assert publish_status.ensure_public_dashboard_access(tmp_path) is True
+    assert data_dir.stat().st_mode & 0o777 == 0o711
+
+    missing = tmp_path / "missing"
+    assert publish_status.ensure_public_dashboard_access(missing) is False

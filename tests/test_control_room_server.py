@@ -395,13 +395,12 @@ def test_remote_stats_payload_is_none_without_config_or_on_error(
     assert crs._remote_stats_payload() is None
 
 
-def test_remote_playlist_sync_replaces_catalog_atomically(
+def test_remote_playlist_sync_creates_parent_and_replaces_catalog_atomically(
     tmp_path: Path, monkeypatch
 ) -> None:
     config_dir = tmp_path / "config"
-    current_dir = tmp_path / "current"
+    current_dir = tmp_path / "missing" / "playlists" / "current"
     config_dir.mkdir()
-    current_dir.mkdir()
     (config_dir / "gui_settings.json").write_text(
         json.dumps({"remote_playlist": {"url": "https://example.test/list.m3u"}})
     )
@@ -423,6 +422,7 @@ def test_remote_playlist_sync_replaces_catalog_atomically(
     state: dict[str, str] = {}
 
     assert crs._sync_remote_playlist_once(state) == f"atualizado ({len(body)} bytes)"
+    assert current_dir.is_dir()
     assert (current_dir / "functional.m3u").read_bytes() == body
     assert not (current_dir / "functional.m3u.tmp").exists()
     assert state == {
