@@ -24,6 +24,16 @@ fi
 
 API="https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}"
 
+# Auditoria local: a Bot API não expõe histórico do que o bot enviou, então
+# cada envio é registrado aqui com timestamp.
+SENT_LOG="${STREAMWORKS_TELEGRAM_LOG:-/opt/streamworks/logs/telegram-sent.log}"
+
+_registra_envio() {
+  # single-line no log: quebras viram "\n" literais
+  printf '%s | %s\n' "$(date -Is)" "$(printf '%s' "$1" | tr '\n' ' ')" \
+    >> "$SENT_LOG" 2>/dev/null || true
+}
+
 _mode="Markdown"
 _file=""
 case "${1:-}" in
@@ -37,6 +47,7 @@ esac
 
 _envia_texto() {
   local texto="$1"
+  _registra_envio "texto: ${texto}"
   curl -sS --max-time 30 -X POST "${API}/sendMessage" \
     -H "Content-Type: application/json" \
     -d "$(python3 -c "import json,sys; print(json.dumps({'chat_id': int('${TELEGRAM_CHAT_ID}'), 'text': sys.argv[1], 'parse_mode': 'Markdown', 'disable_web_page_preview': True}, ensure_ascii=False))" "$texto")" \
@@ -45,6 +56,7 @@ _envia_texto() {
 
 _envia_arquivo() {
   local arquivo="$1"
+  _registra_envio "arquivo: ${arquivo}"
   curl -sS --max-time 120 -X POST "${API}/sendDocument" \
     -F "chat_id=${TELEGRAM_CHAT_ID}" \
     -F "document=@${arquivo}" \
