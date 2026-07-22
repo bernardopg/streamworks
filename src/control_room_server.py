@@ -3605,6 +3605,10 @@ def _sync_remote_playlist_once(state: dict[str, str]) -> str:
     target = CURRENT_DIR / "functional.m3u"
     tmp = target.with_name("functional.m3u.tmp")
     try:
+        # O runtime empacotado começa com código e configuração, mas sem estado
+        # operacional. Garanta o diretório antes da primeira sincronização;
+        # atualizações posteriores continuam usando tmp + rename atômico.
+        target.parent.mkdir(parents=True, exist_ok=True)
         tmp.write_bytes(body)
         tmp.replace(target)
     except OSError as exc:
