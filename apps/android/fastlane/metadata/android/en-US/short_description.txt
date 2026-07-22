@@ -1,0 +1,1 @@
+Local-first M3U/IPTV player that builds its catalog on your device.

@@ -1,0 +1,3 @@
+- Player Android migrado das APIs de Cast descontinuadas do Media3.
+- Primeira sincronização agora espera a rede validar e tenta de novo com recuo
+  exponencial, evitando falha em massa logo após o aparelho acordar.

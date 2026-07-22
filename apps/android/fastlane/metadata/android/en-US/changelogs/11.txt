@@ -1,0 +1,3 @@
+- Android player migrated off the deprecated Media3 Cast APIs.
+- First sync now waits for the network to validate and retries with
+  exponential backoff, avoiding a mass failure right after the device wakes.

@@ -1,0 +1,1 @@
+Player de listas M3U/IPTV local-first, com catálogo no próprio aparelho.

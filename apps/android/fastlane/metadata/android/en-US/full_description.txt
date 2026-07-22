@@ -1,0 +1,23 @@
+StreamWorks is a native, local-first M3U/IPTV player: the catalog is built and
+kept on your own device, with no mandatory account and without sending your
+data to any server.
+
+The app is only a player and playlist aggregator. It does not host, provide or
+distribute any channel or stream. All content comes from the M3U sources you
+or the playlist operator configure; whoever adds a source is responsible for
+its legality.
+
+Features:
+
+* On-device catalog built from M3U playlists, with automatic normalization and
+  grouping of channels and their variants.
+* Playback via Media3/ExoPlayer: HLS, MPEG-TS, DRM-free DASH and progressive.
+* Search, favorites and categories; highlights channels with multiple sources.
+* Optional Google Cast to send playback to a TV.
+* Picture-in-Picture and Android TV support.
+* Resilient sync: waits for the network to validate and retries with
+  exponential backoff, so it does not fail right after the device wakes.
+* No trackers, no ads, and no automatic backup of URLs, favorites or history.
+
+Local-first: it works standalone. Optionally, a build can consume a catalog
+published by a StreamWorks Control Room on your local network.

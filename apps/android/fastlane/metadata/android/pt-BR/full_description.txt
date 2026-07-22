@@ -1,0 +1,25 @@
+StreamWorks é um player nativo de listas M3U/IPTV, local-first: o catálogo é
+montado e mantido no próprio aparelho, sem conta obrigatória e sem enviar seus
+dados para servidores.
+
+O aplicativo é apenas um reprodutor e agregador de listas. Ele não hospeda,
+não fornece e não distribui nenhum canal ou stream. Todo o conteúdo vem das
+fontes M3U que você ou o operador da lista configuram; a responsabilidade pela
+legalidade dessas fontes é de quem as adiciona.
+
+Recursos:
+
+* Catálogo montado no dispositivo a partir de listas M3U, com normalização e
+  agrupamento automático de canais e variantes.
+* Reprodução com Media3/ExoPlayer: HLS, MPEG-TS, DASH sem DRM e progressivo.
+* Busca, favoritos e categorias; destaque de canais com múltiplas fontes.
+* Google Cast opcional para enviar a reprodução a uma TV.
+* Picture-in-Picture e suporte a Android TV.
+* Sincronização resiliente: espera a rede validar e tenta de novo com recuo
+  exponencial, para não falhar logo após o aparelho acordar.
+* Sem rastreadores, sem anúncios e sem backup automático de URLs, favoritos ou
+  histórico.
+
+Local-first: funciona de forma independente. Opcionalmente, uma build pode
+consumir um catálogo publicado por um Control Room StreamWorks na sua rede
+local.
