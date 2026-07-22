@@ -34,6 +34,14 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 
 nativeTheme.themeSource = "dark";
 app.setName("StreamWorks Hub");
+if (process.platform === "linux" && app.isPackaged && !process.env.XDG_CACHE_HOME) {
+  // O Chromium embute um fontconfig mais antigo que o de distros rolling;
+  // compartilhar ~/.cache/fontconfig com o fontconfig do sistema gera avisos
+  // de versão no startup e risco de corrupção cruzada de cache. Um cache
+  // isolado por app elimina os dois. Precisa acontecer antes do primeiro
+  // processo GPU/renderer, que herda este env.
+  process.env.XDG_CACHE_HOME = join(app.getPath("home"), ".cache", "streamworks-hub");
+}
 if (process.platform === "linux") {
   const linuxApp = app as typeof app & { setDesktopName?: (name: string) => void };
   linuxApp.setDesktopName?.("streamworks.desktop");
