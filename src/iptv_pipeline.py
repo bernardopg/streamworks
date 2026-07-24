@@ -1385,9 +1385,7 @@ def apply_quarantine(
     return applied
 
 
-def source_reliability(
-    runs: int = 10, min_total: int = 20
-) -> list[dict[str, object]]:
+def source_reliability(runs: int = 10, min_total: int = 20) -> list[dict[str, object]]:
     """F6: série temporal de confiabilidade por fonte a partir de catalog.db.
 
     Para cada fonte e cada um dos últimos ``runs`` runs completos, calcula a
@@ -1599,9 +1597,7 @@ def suggest_collapsed_hosts(
     window = range(1, max(1, runs) + 1)
     suggestions: list[dict[str, object]] = []
     for host, per_run in by_host.items():
-        if any(
-            host == blocked or host.endswith(f".{blocked}") for blocked in already
-        ):
+        if any(host == blocked or host.endswith(f".{blocked}") for blocked in already):
             continue
         peak = max(per_run.values(), default=0)
         if peak < min_peak:
@@ -1619,7 +1615,7 @@ def suggest_collapsed_hosts(
                     "runs": max(1, runs),
                 }
             )
-    suggestions.sort(key=lambda item: int(item["peak"]), reverse=True)  # type: ignore[arg-type]
+    suggestions.sort(key=lambda item: _coerce_int(item["peak"]), reverse=True)
     return suggestions
 
 
@@ -1638,7 +1634,9 @@ def apply_blocked_hosts(
     already = load_blocked_hosts()
     expiry = ""
     if ttl_days is not None and ttl_days > 0:
-        expiry = f" expira {(datetime.now() + timedelta(days=ttl_days)).date().isoformat()}"
+        expiry = (
+            f" expira {(datetime.now() + timedelta(days=ttl_days)).date().isoformat()}"
+        )
     lines: list[str] = []
     for item in suggestions:
         host = str(item.get("host", "")).lower().strip(".")
@@ -3114,7 +3112,9 @@ def _recover_failed_fetch(
     if cached is not None:
         ensure_parent(target)
         shutil.copyfile(cached, target)
-        entry = _fetch_manifest_entry(spec, target, True, "cache", target.stat().st_size)
+        entry = _fetch_manifest_entry(
+            spec, target, True, "cache", target.stat().st_size
+        )
         entry["status"] = "recovered"
         entry["detail"] = f"cache reutilizado de {cached.parent.parent.name}"
         entry["recovered_from"] = cached.parent.parent.name
@@ -3243,8 +3243,8 @@ def fetch_sources(
     # F4: mirror/cache para fontes que falharam — não perde a fonte inteira no run.
     recovered_seen = 0
     for idx, spec in enumerate(specs):
-        entry = manifest[idx]
-        if entry is None or entry["status"] == "ok":
+        slot = manifest[idx]
+        if slot is None or slot["status"] == "ok":
             continue
         target = out_dir / slugify(spec.group) / f"{slugify(spec.name)}.m3u"
         recovered = _recover_failed_fetch(spec, target, today, timeout)

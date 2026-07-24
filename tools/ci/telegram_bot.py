@@ -80,7 +80,9 @@ def send(text: str, buttons: list[list[dict]] | None = None) -> None:
 
 
 def answer_callback(callback_id: str, text: str = "") -> None:
-    api_call("answerCallbackQuery", {"callback_query_id": callback_id, "text": text[:200]})
+    api_call(
+        "answerCallbackQuery", {"callback_query_id": callback_id, "text": text[:200]}
+    )
 
 
 def sh(cmd: str, timeout: int = 30) -> CommandResult:
@@ -386,7 +388,11 @@ def handle_callback(data: str) -> str:
         result = streamworks_cli_locked("hosts-block", "--host", target, "--apply")
         if result.busy:
             return "🟢 Pipeline rodando — tente de novo depois."
-        return f"🚫 {target} bloqueado." if result.ok else f"❌ falha ao bloquear {target}."
+        return (
+            f"🚫 {target} bloqueado."
+            if result.ok
+            else f"❌ falha ao bloquear {target}."
+        )
     if kind == "qnt":
         result = streamworks_cli_locked(
             "quarantine-check", "--source", target, "--apply"
@@ -552,7 +558,9 @@ def main() -> None:
                 OFFSET_FILE.write_text(str(offset))
                 callback = update.get("callback_query")
                 if callback:
-                    cb_chat = ((callback.get("message") or {}).get("chat") or {}).get("id")
+                    cb_chat = ((callback.get("message") or {}).get("chat") or {}).get(
+                        "id"
+                    )
                     if cb_chat != CHAT_ID:
                         print(f"callback ignorado: chat {cb_chat}", flush=True)
                         continue
