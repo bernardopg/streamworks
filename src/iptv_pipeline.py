@@ -371,6 +371,17 @@ DEFAULT_HOST_PREFILTER_MIN_SUCCESS_PCT = float(
 )
 DEFAULT_HOST_PREFILTER_TIMEOUT = int(os.environ.get("IPTV_HOST_PREFILTER_TIMEOUT", "5"))
 
+# F1: circuit-breaker por host dentro do estágio de validação. Um host morto
+# (DNS caído, connection refused, timeout) faz cada stream restante gastar o
+# timeout inteiro — uma tempestade de timeouts que domina as 3-4h do estágio.
+# Após K falhas de conexão consecutivas no mesmo host, abrimos o circuito e
+# pulamos os streams restantes daquele host sem sondá-los. Códigos HTTP reais
+# (404/403) NÃO abrem o circuito: respondem rápido e provam que o host vive.
+DEFAULT_HOST_CIRCUIT_BREAKER = _env_flag("IPTV_HOST_CIRCUIT_BREAKER", True)
+DEFAULT_HOST_CIRCUIT_THRESHOLD = int(
+    os.environ.get("IPTV_HOST_CIRCUIT_THRESHOLD", "12")
+)
+
 URL_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*://")
 DISCOVERY_RE = re.compile(
     r"https?://[^\s\"'<>]+?(?:\.m3u8?|\.m3u|\.pls)(?:\?[^\s\"'<>]*)?", re.I
@@ -1415,21 +1426,108 @@ def suggest_blocked_hosts(
     return suggestions
 
 
-def apply_blocked_hosts(suggestions: list[dict[str, object]]) -> int:
-    """Anexa atomicamente hosts de *suggestions* a ``blocked_hosts.txt``."""
+def suggest_collapsed_hosts(
+    runs: int = 3,
+    floor: int = 50,
+    drop_pct: float = 90.0,
+    baseline_runs: int = 10,
+    min_peak: int = 200,
+) -> list[dict[str, object]]:
+    """F2: sugere hosts que colapsaram (mas não zeraram) em runs consecutivos.
+
+    ``suggest_blocked_hosts`` só pega hosts 100%% mortos (0 ok). Um host como
+    jmp2.uk que despenca de 1793 para 40 streams funcionais escapa daquele
+    critério mas está efetivamente morto. Aqui um host é candidato quando, em
+    CADA um dos últimos ``runs`` runs completos, os streams ok ficaram abaixo
+    de ``floor`` E abaixo de ``pico * (1 - drop_pct/100)`` — desde que o pico na
+    janela de ``baseline_runs`` tenha sido ao menos ``min_peak`` (host já foi
+    grande). Exige presença em todos os ``runs`` recentes para não bloquear por
+    ausência de sinal. O bloqueio deve ser aplicado com TTL (ver
+    ``apply_blocked_hosts(ttl_days=...)``) para ser reavaliado depois.
+    """
+    path = DATA_DIR / "catalog.db"
+    if not path.exists():
+        return []
+    already = load_blocked_hosts()
+    by_host: dict[str, dict[int, int]] = {}
+    with CatalogStore(path) as catalog:
+        for host_raw, rn, ok_count in catalog.connection.execute(
+            """
+            WITH recent AS (
+              SELECT run_id,
+                     ROW_NUMBER() OVER (ORDER BY started_at DESC) AS rn
+              FROM pipeline_runs
+              WHERE status='completed'
+              ORDER BY started_at DESC LIMIT ?
+            )
+            SELECT s.host AS host, r.rn AS rn,
+                   SUM(CASE WHEN vr.status='ok' THEN 1 ELSE 0 END) AS ok_count
+            FROM validation_results vr
+            JOIN recent r ON r.run_id = vr.run_id
+            JOIN stream_variants v ON v.variant_id = vr.variant_id
+            JOIN streams s ON s.stream_id = v.stream_id
+            WHERE s.host IS NOT NULL AND s.host != ''
+            GROUP BY s.host, r.rn
+            """,
+            (max(1, baseline_runs),),
+        ).fetchall():
+            host = str(host_raw).lower().strip(".")
+            if host:
+                by_host.setdefault(host, {})[int(rn)] = int(ok_count)
+    window = range(1, max(1, runs) + 1)
+    suggestions: list[dict[str, object]] = []
+    for host, per_run in by_host.items():
+        if any(
+            host == blocked or host.endswith(f".{blocked}") for blocked in already
+        ):
+            continue
+        peak = max(per_run.values(), default=0)
+        if peak < min_peak:
+            continue
+        if any(rn not in per_run for rn in window):
+            continue  # sem sinal em algum run recente: não força bloqueio
+        collapse_floor = peak * (1 - drop_pct / 100.0)
+        recent = [per_run[rn] for rn in window]
+        if all(ok < floor and ok < collapse_floor for ok in recent):
+            suggestions.append(
+                {
+                    "host": host,
+                    "streams": recent[0],
+                    "peak": peak,
+                    "runs": max(1, runs),
+                }
+            )
+    suggestions.sort(key=lambda item: int(item["peak"]), reverse=True)  # type: ignore[arg-type]
+    return suggestions
+
+
+def apply_blocked_hosts(
+    suggestions: list[dict[str, object]], ttl_days: int | None = None
+) -> int:
+    """Anexa atomicamente hosts de *suggestions* a ``blocked_hosts.txt``.
+
+    Se ``ttl_days`` for informado, carimba ``expira YYYY-MM-DD`` no comentário;
+    ``expire_blocked_hosts`` remove a linha quando a data passa, reabrindo o
+    host para reavaliação (reversível via fluxo de revive).
+    """
     if not suggestions:
         return 0
     blocked_file = CONFIG_DIR / "blocked_hosts.txt"
     already = load_blocked_hosts()
+    expiry = ""
+    if ttl_days is not None and ttl_days > 0:
+        expiry = f" expira {(datetime.now() + timedelta(days=ttl_days)).date().isoformat()}"
     lines: list[str] = []
     for item in suggestions:
         host = str(item.get("host", "")).lower().strip(".")
         if not host or host in already:
             continue
         already.add(host)
-        lines.append(
-            f"{host}  # auto: {item.get('streams', '?')} streams 0% ok ({today_str()})"
-        )
+        if "peak" in item:
+            note = f"colapso {item.get('peak', '?')}->{item.get('streams', '?')}"
+        else:
+            note = f"{item.get('streams', '?')} streams 0% ok"
+        lines.append(f"{host}  # auto: {note} ({today_str()}{expiry})")
     if not lines:
         return 0
     existing = blocked_file.read_text(encoding="utf-8") if blocked_file.exists() else ""
@@ -1455,6 +1553,55 @@ def apply_blocked_hosts(suggestions: list[dict[str, object]]) -> int:
     finally:
         temporary.unlink(missing_ok=True)
     return len(lines)
+
+
+_BLOCKED_EXPIRY_RE = re.compile(r"expira\s+(\d{4}-\d{2}-\d{2})")
+
+
+def expire_blocked_hosts(today: str | None = None) -> list[str]:
+    """F2: remove de ``blocked_hosts.txt`` linhas auto cujo ``expira`` já passou.
+
+    Só afeta linhas com carimbo ``expira YYYY-MM-DD`` (auto-bloqueios com TTL);
+    entradas manuais sem carimbo ficam intactas. Reabre o host para
+    reavaliação — se ainda estiver colapsado, o próximo run o bloqueia de novo.
+    Retorna a lista de hosts reabertos.
+    """
+    blocked_file = CONFIG_DIR / "blocked_hosts.txt"
+    if not blocked_file.exists():
+        return []
+    cutoff = today or datetime.now().date().isoformat()
+    kept: list[str] = []
+    reopened: list[str] = []
+    changed = False
+    for line in blocked_file.read_text(encoding="utf-8").splitlines():
+        match = _BLOCKED_EXPIRY_RE.search(line)
+        if match and match.group(1) <= cutoff:
+            host = line.split("#", 1)[0].strip().lower().strip(".")
+            if host:
+                reopened.append(host)
+            changed = True
+            continue
+        kept.append(line)
+    if not changed:
+        return []
+    with tempfile.NamedTemporaryFile(
+        "w",
+        encoding="utf-8",
+        dir=blocked_file.parent,
+        prefix=f".{blocked_file.name}.",
+        suffix=".tmp",
+        delete=False,
+    ) as fh:
+        temporary = Path(fh.name)
+        fh.write("\n".join(kept) + ("\n" if kept else ""))
+        fh.flush()
+        os.fsync(fh.fileno())
+    try:
+        temporary.chmod(blocked_file.stat().st_mode & 0o777)
+        os.replace(temporary, blocked_file)
+    finally:
+        temporary.unlink(missing_ok=True)
+    return reopened
 
 
 def host_concentration_alerts(
@@ -3216,6 +3363,13 @@ def normalize_playlist(input_file: Path | None = None) -> dict:
         raise FileNotFoundError(f"playlist nao encontrada: {input_file}")
 
     patterns = load_filters()
+    # F2: reabre auto-bloqueios com TTL vencido antes de aplicar o filtro.
+    reopened = expire_blocked_hosts()
+    if reopened:
+        feedback(
+            f"normalize: {len(reopened)} host(s) auto-bloqueado(s) expiraram e "
+            f"voltam a ser validados: {', '.join(reopened[:10])}"
+        )
     blocked_hosts = load_blocked_hosts()
     feedback(f"normalize: lendo {input_file}")
     entry_iter = iter_playlist_file(
@@ -4107,6 +4261,17 @@ def _compute_validation_baseline(today: str, source_ranking: list[dict]) -> None
         )
 
 
+_HOST_DOWN_MARKERS = ("timeout", "=000", "exception:", "connection", "refused")
+
+
+def _is_host_down_failure(detail: str) -> bool:
+    """True quando *detail* indica falha de conexão (host inacessível), não uma
+    resposta HTTP válida. Alimenta o circuit-breaker por host do validate: um
+    ``http=404`` prova que o host vive, um ``timeout``/``=000`` prova o oposto."""
+    lowered = detail.lower()
+    return any(marker in lowered for marker in _HOST_DOWN_MARKERS)
+
+
 @pipeline_stage
 def validate_playlist(
     input_file: Path | None = None,
@@ -4382,6 +4547,9 @@ def validate_playlist(
 
     active_tests = len(to_test)
     active_done = 0
+    # F1: streak de falhas de conexão por host e circuitos abertos no run.
+    host_down_streak: dict[str, int] = {}
+    tripped_hosts: set[str] = set()
     max_inflight = max(1, max(1, workers) * max(1, DEFAULT_VALIDATION_INFLIGHT_FACTOR))
     max_inflight = min(max_inflight, active_tests) if active_tests else 0
     if active_tests > 0:
@@ -4394,10 +4562,23 @@ def validate_playlist(
         future_map: dict[cf.Future[tuple[bool, str, float]], Entry] = {}
 
         def submit_next() -> bool:
-            try:
-                next_entry = next(pending_iter)
-            except StopIteration:
-                return False
+            nonlocal circuit_skipped
+            while True:
+                try:
+                    next_entry = next(pending_iter)
+                except StopIteration:
+                    return False
+                skip_host = urlparse(next_entry.url).hostname or ""
+                if DEFAULT_HOST_CIRCUIT_BREAKER and skip_host in tripped_hosts:
+                    # circuito aberto: host já colapsou neste run; pula sem gastar
+                    # o timeout. Não grava no cache — trip é heurística local do
+                    # run, não veredito definitivo sobre a URL.
+                    circuit_skipped += 1
+                    results.append(
+                        (next_entry, False, f"[circuit-breaker] host={skip_host} down")
+                    )
+                    continue
+                break
             if next_entry.url in preflighted_urls:
                 future = pool.submit(
                     validate_stream_timed,
@@ -4451,6 +4632,25 @@ def validate_playlist(
                     cache_updates.append((entry.url, ok, detail, latency_ms))
                 if ok:
                     valid_seen += 1
+                if DEFAULT_HOST_CIRCUIT_BREAKER:
+                    result_host = urlparse(entry.url).hostname or ""
+                    if result_host:
+                        if ok or not _is_host_down_failure(detail):
+                            host_down_streak[result_host] = 0
+                        else:
+                            streak = host_down_streak.get(result_host, 0) + 1
+                            host_down_streak[result_host] = streak
+                            if (
+                                result_host not in tripped_hosts
+                                and streak >= DEFAULT_HOST_CIRCUIT_THRESHOLD
+                            ):
+                                tripped_hosts.add(result_host)
+                                feedback(
+                                    f"validate: circuit-breaker abriu host={result_host} "
+                                    f"apos {streak} falhas de conexao consecutivas; "
+                                    "pulando streams restantes deste host",
+                                    level="warn",
+                                )
                 results.append((entry, ok, detail))
                 checked_so_far += 1
                 active_done += 1
@@ -4701,6 +4901,9 @@ def validate_playlist(
         "validation_stages": stage_metrics,
         "adaptive_hosts": adaptive_host_stats,
         "circuit_skipped": circuit_skipped,
+        "circuit_breaker_enabled": DEFAULT_HOST_CIRCUIT_BREAKER,
+        "circuit_breaker_threshold": DEFAULT_HOST_CIRCUIT_THRESHOLD,
+        "circuit_tripped_hosts": sorted(tripped_hosts),
         "socks_proxy": is_socks_proxy_configured(),
         "active_probe": DEFAULT_ACTIVE_PROBE,
         "ffmpeg_via_torsocks": USE_TORSOCKS_FOR_FFMPEG and DEFAULT_ACTIVE_PROBE,

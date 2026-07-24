@@ -116,6 +116,7 @@ from iptv_pipeline import (  # noqa: E402
     suggest_revival,
     apply_revival,
     suggest_blocked_hosts,
+    suggest_collapsed_hosts,
     apply_blocked_hosts,
     host_concentration_alerts,
     today_str,
@@ -1403,6 +1404,20 @@ def _cmd_quarantine_check(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def _cmd_hosts_block(args: argparse.Namespace) -> dict[str, Any]:
+    if getattr(args, "collapse", False):
+        # F2: hosts que colapsaram (não zeraram) em runs consecutivos; TTL para
+        # reavaliação automática.
+        suggestions = suggest_collapsed_hosts(
+            runs=args.runs, floor=args.floor, drop_pct=args.drop_pct
+        )
+        if not args.apply:
+            return {
+                "mode": "dry-run",
+                "suggested": len(suggestions),
+                "hosts": suggestions,
+            }
+        applied = apply_blocked_hosts(suggestions, ttl_days=args.ttl_days)
+        return {"mode": "apply", "applied": applied, "hosts": suggestions}
     suggestions = suggest_blocked_hosts(runs=args.runs, min_streams=args.min_streams)
     if not args.apply:
         return {"mode": "dry-run", "suggested": len(suggestions), "hosts": suggestions}
@@ -2044,6 +2059,29 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         default=100,
         help="mínimo de streams do host na janela (padrão: 100)",
+    )
+    p.add_argument(
+        "--collapse",
+        action="store_true",
+        help="F2: pega hosts que colapsaram (não zeraram) em runs consecutivos",
+    )
+    p.add_argument(
+        "--floor",
+        type=int,
+        default=50,
+        help="teto absoluto de streams ok por run no modo --collapse (padrão: 50)",
+    )
+    p.add_argument(
+        "--drop-pct",
+        type=float,
+        default=90.0,
+        help="queda mínima vs pico no modo --collapse (padrão: 90)",
+    )
+    p.add_argument(
+        "--ttl-days",
+        type=int,
+        default=14,
+        help="dias até reavaliar o auto-bloqueio de colapso (padrão: 14)",
     )
     p.add_argument(
         "--apply",

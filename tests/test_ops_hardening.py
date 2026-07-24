@@ -198,3 +198,65 @@ def test_catalog_stability_stats_counts_states(project_env):
     assert stats["persistent_dead"] == 1
     assert stats["flapping"] == 1
     assert stats["flip_rate_pct"] == round(100 / 3, 2)
+
+
+def _seed_collapse_catalog(data_dir, host_counts):
+    """host_counts: {host: {offset: ok_count}} -> semeia N urls ok por run."""
+    results = []
+    for host, per_run in host_counts.items():
+        for offset, ok_count in per_run.items():
+            for i in range(ok_count):
+                results.append((offset, f"https://{host}/{offset}-{i}.ts", True))
+            # uma falha por run para o host aparecer mesmo com ok_count baixo
+            results.append((offset, f"https://{host}/{offset}-dead.ts", False))
+    _seed_catalog(data_dir, results)
+
+
+def test_suggest_collapsed_hosts_flags_partial_collapse(project_env):
+    _seed_collapse_catalog(
+        project_env["data"],
+        {
+            # colapsa: pico 30 nos runs antigos, 2 ok nos dois runs recentes
+            "collapse.example": {1: 30, 2: 30, 3: 2, 4: 2},
+            # estável: nunca cai abaixo do floor
+            "steady.example": {1: 30, 2: 30, 3: 30, 4: 30},
+        },
+    )
+    suggestions = iptv_pipeline.suggest_collapsed_hosts(
+        runs=2, floor=5, drop_pct=90.0, baseline_runs=10, min_peak=20
+    )
+    hosts = [s["host"] for s in suggestions]
+    assert hosts == ["collapse.example"]
+    assert suggestions[0]["peak"] == 30
+    assert suggestions[0]["streams"] == 2
+
+
+def test_apply_blocked_hosts_ttl_and_expire(project_env):
+    from datetime import datetime, timedelta
+
+    host = "collapse.example"
+    applied = iptv_pipeline.apply_blocked_hosts(
+        [{"host": host, "streams": 2, "peak": 30}], ttl_days=14
+    )
+    assert applied == 1
+    blocked_file = iptv_pipeline.CONFIG_DIR / "blocked_hosts.txt"
+    text = blocked_file.read_text(encoding="utf-8")
+    expiry = (datetime.now() + timedelta(days=14)).date().isoformat()
+    assert f"expira {expiry}" in text and "colapso 30->2" in text
+    assert host in iptv_pipeline.load_blocked_hosts()
+
+    # Entrada manual sem carimbo não é tocada pelo reaper.
+    with blocked_file.open("a", encoding="utf-8") as fh:
+        fh.write("manual.example\n")
+
+    # Antes do vencimento: nada expira.
+    before = (datetime.now() + timedelta(days=13)).date().isoformat()
+    assert iptv_pipeline.expire_blocked_hosts(today=before) == []
+    assert host in iptv_pipeline.load_blocked_hosts()
+
+    # No dia do vencimento: host reabre, manual permanece.
+    reopened = iptv_pipeline.expire_blocked_hosts(today=expiry)
+    assert reopened == [host]
+    remaining = iptv_pipeline.load_blocked_hosts()
+    assert host not in remaining
+    assert "manual.example" in remaining

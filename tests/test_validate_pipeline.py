@@ -442,3 +442,56 @@ class TestValidateSpeedFeatures:
         assert report["invalid"] == 0
         assert report["not_tested"] == len(dead_urls)
         assert len(calls) == 3 + len(good_urls)
+
+
+# ─────────────────────────── F1: circuit-breaker por host ──────────────────────
+
+
+def test_is_host_down_failure_classifies_connection_vs_http():
+    assert iptv_pipeline._is_host_down_failure("timeout")
+    assert iptv_pipeline._is_host_down_failure("preflight_timeout")
+    assert iptv_pipeline._is_host_down_failure("preflight_http=000")
+    assert iptv_pipeline._is_host_down_failure("exception: Connection refused")
+    # respostas HTTP reais provam que o host vive
+    assert not iptv_pipeline._is_host_down_failure("http=404")
+    assert not iptv_pipeline._is_host_down_failure("http=200")
+
+
+def _mock_dead_host(url, timeout, user_agent, *, auth=None, limiter=None, preflighted=False):
+    return False, "timeout"
+
+
+def test_circuit_breaker_trips_and_skips_dead_host(project_env):
+    current = project_env["current"]
+    dead = [f"http://dead.provider.net/ch{i}.m3u8" for i in range(8)]
+    _write_input(current, dead)
+
+    with (
+        patch.object(iptv_pipeline, "validate_stream", side_effect=_mock_dead_host),
+        patch.object(iptv_pipeline, "DEFAULT_HOST_CIRCUIT_THRESHOLD", 3),
+    ):
+        report = validate_playlist(
+            current / "normalized.m3u", timeout=5, workers=1, use_cache=False
+        )
+
+    assert report["valid"] == 0
+    assert report["circuit_skipped"] >= 1
+    assert "dead.provider.net" in report["circuit_tripped_hosts"]
+
+
+def test_circuit_breaker_stays_closed_on_http_errors(project_env):
+    current = project_env["current"]
+    # 404 é resposta rápida: host vivo, circuito nunca abre.
+    urls = [f"http://dead.provider.net/ch{i}.m3u8" for i in range(8)]
+    _write_input(current, urls)
+
+    with (
+        patch.object(iptv_pipeline, "validate_stream", side_effect=_mock_validate),
+        patch.object(iptv_pipeline, "DEFAULT_HOST_CIRCUIT_THRESHOLD", 3),
+    ):
+        report = validate_playlist(
+            current / "normalized.m3u", timeout=5, workers=1, use_cache=False
+        )
+
+    assert report["circuit_skipped"] == 0
+    assert report["circuit_tripped_hosts"] == []
