@@ -2,7 +2,8 @@
 # Saúde semanal das fontes StreamWorks — roda no droplet via cron (sexta 05:30,
 # antes do discovery de sábado). Aplica quarentena em fontes com taxa de
 # sucesso muito baixa (ranking.csv de hoje) e reativa quarentenas que voltaram
-# a responder. Resume o resultado no Telegram.
+# a responder. Sinaliza (sem aplicar) fontes com confiabilidade em queda pela
+# série temporal (F6). Resume o resultado no Telegram.
 set -euo pipefail
 
 ROOT="${STREAMWORKS_ROOT:-/opt/streamworks}"
@@ -34,6 +35,7 @@ from iptv_pipeline import (
     apply_revival,
     suggest_blocked_hosts,
     suggest_quarantine,
+    suggest_quarantine_trend,
     suggest_revival,
 )
 
@@ -73,6 +75,21 @@ try:
         lines.append(f"🚫 Hosts 100% mortos ({len(hosts)}): {names} — /blockhosts aplica")
 except Exception as exc:  # noqa: BLE001
     lines.append(f"🚫 Análise de hosts falhou: {type(exc).__name__}: {exc}")
+
+try:
+    # F6: tendência (série temporal em catalog.db). NÃO aplica automaticamente —
+    # o snapshot low_rate acima já auto-quarentena; aqui só sinaliza fontes
+    # sangrando aos poucos para revisão humana (botões /quarantine do bot).
+    trend = suggest_quarantine_trend()
+    if trend:
+        names = ", ".join(
+            f"{t.get('source', '?')} ({t.get('uptime_pct', 0):.0f}%, "
+            f"{t.get('trend_pp', 0):+.0f}pp)"
+            for t in trend[:5]
+        )
+        lines.append(f"📉 Confiabilidade caindo ({len(trend)}, revisar): {names}")
+except Exception as exc:  # noqa: BLE001
+    lines.append(f"📉 Análise de tendência falhou: {type(exc).__name__}: {exc}")
 
 print("\n".join(lines))
 PY
