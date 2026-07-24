@@ -1393,6 +1393,11 @@ def _cmd_quarantine_check(args: argparse.Namespace) -> dict[str, Any]:
         min_success_pct=min_pct,
         min_total=args.min_total,
     )
+    wanted = getattr(args, "source", None)
+    if wanted:
+        # F3: quarentena de fontes específicas (botão inline do bot).
+        names = set(wanted)
+        suggestions = [s for s in suggestions if s.get("name") in names]
     if not args.apply:
         return {
             "mode": "dry-run",
@@ -1404,6 +1409,14 @@ def _cmd_quarantine_check(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def _cmd_hosts_block(args: argparse.Namespace) -> dict[str, Any]:
+    host = getattr(args, "host", None)
+    if host:
+        # F3: bloqueio de um host específico (botão inline do bot).
+        suggestions = [{"host": host}]
+        if not args.apply:
+            return {"mode": "dry-run", "suggested": 1, "hosts": suggestions}
+        applied = apply_blocked_hosts(suggestions)
+        return {"mode": "apply", "applied": applied, "hosts": suggestions}
     if getattr(args, "collapse", False):
         # F2: hosts que colapsaram (não zeraram) em runs consecutivos; TTL para
         # reavaliação automática.
@@ -1719,6 +1732,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="limiar de sucesso (padrao: 5%% em quarentena, 25%% em --revive)",
     )
     p.add_argument("--min-total", type=int, default=20)
+    p.add_argument(
+        "--source",
+        action="append",
+        metavar="NOME",
+        help="F3: restringe a quarentena a estas fontes (repetível; botão do bot)",
+    )
     p.add_argument(
         "--revive",
         action="store_true",
@@ -2082,6 +2101,10 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         default=14,
         help="dias até reavaliar o auto-bloqueio de colapso (padrão: 14)",
+    )
+    p.add_argument(
+        "--host",
+        help="F3: bloqueia exatamente este host (ignora sugestão automática)",
     )
     p.add_argument(
         "--apply",

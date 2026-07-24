@@ -134,3 +134,31 @@ def test_host_block_and_dashboard_compare_commands(monkeypatch, tmp_path: Path) 
     )
     assert result["left"] == "old" and result["right"] == "new"
     assert opened == [comparison.as_uri()]
+
+
+def test_hosts_block_targets_single_host(monkeypatch) -> None:
+    # F3: botão inline do bot bloqueia um host específico sem tocar as heurísticas.
+    applied_rows = []
+    monkeypatch.setattr(
+        iptv_ops, "apply_blocked_hosts", lambda rows: applied_rows.append(rows) or len(rows)
+    )
+    args = argparse.Namespace(host="jmp2.uk", apply=False)
+    dry = iptv_ops._cmd_hosts_block(args)
+    assert dry == {"mode": "dry-run", "suggested": 1, "hosts": [{"host": "jmp2.uk"}]}
+    args.apply = True
+    done = iptv_ops._cmd_hosts_block(args)
+    assert done["mode"] == "apply" and done["applied"] == 1
+    assert applied_rows == [[{"host": "jmp2.uk"}]]
+
+
+def test_quarantine_check_filters_by_source(monkeypatch) -> None:
+    # F3: botão inline quarentena só a fonte nomeada, não todas as sugeridas.
+    monkeypatch.setattr(
+        iptv_ops,
+        "suggest_quarantine",
+        lambda **_kwargs: [{"name": "a"}, {"name": "b"}],
+    )
+    monkeypatch.setattr(iptv_ops, "apply_quarantine", lambda rows, **_kwargs: len(rows))
+    result = iptv_ops._cmd_quarantine_check(_quarantine_args(source=["a"], apply=True))
+    assert result["applied"] == 1
+    assert result["sources"] == [{"name": "a"}]

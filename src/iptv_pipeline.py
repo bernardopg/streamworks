@@ -1236,6 +1236,7 @@ class SourceSpec:
     group: str = "ungrouped"
     notes: str = ""
     mode: str = "fetch"
+    mirror: str = ""  # F4: URL alternativa para SPOF (ex.: raw.githubusercontent)
 
 
 @dataclass
@@ -1265,7 +1266,10 @@ def parse_source_line(line: str) -> SourceSpec | None:
     group = parts[2] if len(parts) > 2 and parts[2] else "ungrouped"
     notes = parts[3] if len(parts) > 3 else ""
     mode = parts[4] if len(parts) > 4 and parts[4] else "fetch"
-    return SourceSpec(name=name, url=url, group=group, notes=notes, mode=mode)
+    mirror = parts[5] if len(parts) > 5 and parts[5] else ""
+    return SourceSpec(
+        name=name, url=url, group=group, notes=notes, mode=mode, mirror=mirror
+    )
 
 
 def load_specs(path: Path) -> list[SourceSpec]:
@@ -1627,7 +1631,7 @@ def host_concentration_alerts(
                 counts[host] = counts.get(host, 0) + 1
     state_path = DATA_DIR / "host_counts.json"
     previous = read_json_file(state_path, {})
-    alerts: list[str] = []
+    drops: list[tuple[str, int, int, int]] = []
     if isinstance(previous, dict):
         for host, before in previous.items():
             before_count = _coerce_int(before)
@@ -1635,12 +1639,27 @@ def host_concentration_alerts(
                 continue
             now_count = counts.get(str(host), 0)
             if now_count < before_count * (1 - drop_pct / 100.0):
-                lost = before_count - now_count
-                alerts.append(
-                    f"Host {host}: streams funcionais caíram de {before_count} "
-                    f"para {now_count} (-{lost * 100 // before_count}%)."
+                drops.append(
+                    (str(host), before_count, now_count, before_count - now_count)
                 )
     atomic_write_json(state_path, counts)
+    if not drops:
+        return []
+    drops.sort(key=lambda d: d[3], reverse=True)
+    alerts = [
+        f"Host {host}: streams funcionais caíram de {before} "
+        f"para {now} (-{lost * 100 // before}%)."
+        for host, before, now, lost in drops
+    ]
+    # F5: quando vários hosts caem no mesmo run, atribui a degradação total num
+    # único cabeçalho — root-cause no bolso em vez de N alertas soltos.
+    if len(drops) >= 2:
+        total_lost = sum(lost for _, _, _, lost in drops)
+        contributors = ", ".join(f"{host} (-{lost})" for host, _, _, lost in drops[:4])
+        alerts.insert(
+            0,
+            f"Degradação: -{total_lost} streams funcionais atribuída a {contributors}.",
+        )
     return alerts
 
 
@@ -2940,6 +2959,51 @@ def _fetch_manifest_entry(
 _DEFAULT_FETCH_ONE_SOURCE = fetch_one_source
 
 
+def _newest_cached_raw(group: str, name: str, exclude_day: str) -> Path | None:
+    """Arquivo raw bom mais recente desta fonte em dias anteriores (F4 cache)."""
+    rel = Path(slugify(group)) / f"{slugify(name)}.m3u"
+    best: tuple[str, Path] | None = None
+    if not RAW_DIR.is_dir():
+        return None
+    for day_dir in RAW_DIR.iterdir():
+        if not day_dir.is_dir() or day_dir.name == exclude_day:
+            continue
+        candidate = day_dir / rel
+        try:
+            good = candidate.is_file() and candidate.stat().st_size > 0
+        except OSError:
+            continue
+        if good and (best is None or day_dir.name > best[0]):
+            best = (day_dir.name, candidate)
+    return best[1] if best else None
+
+
+def _recover_failed_fetch(
+    spec: SourceSpec, target: Path, today: str, timeout: int
+) -> dict[str, object] | None:
+    """F4: tenta salvar uma fonte que falhou o fetch — mirror, depois último
+    snapshot bom em cache. Retorna o manifest recuperado (status ``recovered``)
+    ou ``None`` se nada disponível."""
+    if spec.mirror:
+        ok, detail, size = download_file(spec.mirror, target, timeout=timeout)
+        entry = _fetch_manifest_entry(spec, target, ok, detail, size)
+        if entry["status"] == "ok":
+            entry["status"] = "recovered"
+            entry["detail"] = f"mirror ok: {detail}"
+            entry["recovered_from"] = "mirror"
+            return entry
+    cached = _newest_cached_raw(spec.group, spec.name, today)
+    if cached is not None:
+        ensure_parent(target)
+        shutil.copyfile(cached, target)
+        entry = _fetch_manifest_entry(spec, target, True, "cache", target.stat().st_size)
+        entry["status"] = "recovered"
+        entry["detail"] = f"cache reutilizado de {cached.parent.parent.name}"
+        entry["recovered_from"] = cached.parent.parent.name
+        return entry
+    return None
+
+
 @pipeline_stage
 def fetch_sources(
     timeout: int = DEFAULT_FETCH_TIMEOUT,
@@ -3058,6 +3122,23 @@ def fetch_sources(
                         f"fetch: {checked}/{total} ({pct}%) ok={ok_seen} fail={fail_seen} last={entry['name']}"
                     )
 
+    # F4: mirror/cache para fontes que falharam — não perde a fonte inteira no run.
+    recovered_seen = 0
+    for idx, spec in enumerate(specs):
+        entry = manifest[idx]
+        if entry is None or entry["status"] == "ok":
+            continue
+        target = out_dir / slugify(spec.group) / f"{slugify(spec.name)}.m3u"
+        recovered = _recover_failed_fetch(spec, target, today, timeout)
+        if recovered is not None:
+            manifest[idx] = recovered
+            recovered_seen += 1
+            fail_seen -= 1
+            feedback(
+                f"fetch: fonte {spec.name} recuperada ({recovered['detail']})",
+                level="warn",
+            )
+
     complete_manifest = [item for item in manifest if item is not None]
 
     # Proveniência da aquisição: detalhes e URL são saneados pelo repositório;
@@ -3113,7 +3194,12 @@ def fetch_sources(
             "today": today,
             "total": len(complete_manifest),
             "ok": sum(1 for m in complete_manifest if m["status"] == "ok"),
-            "fail": sum(1 for m in complete_manifest if m["status"] != "ok"),
+            "recovered": sum(
+                1 for m in complete_manifest if m["status"] == "recovered"
+            ),
+            "fail": sum(
+                1 for m in complete_manifest if m["status"] not in ("ok", "recovered")
+            ),
             "workers": workers,
             "timeout": timeout,
             "limit": limit,

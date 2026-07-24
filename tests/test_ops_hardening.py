@@ -260,3 +260,77 @@ def test_apply_blocked_hosts_ttl_and_expire(project_env):
     remaining = iptv_pipeline.load_blocked_hosts()
     assert host not in remaining
     assert "manual.example" in remaining
+
+
+# ─────────────────────────── F5: atribuição de degradação ──────────────────
+
+
+def test_host_concentration_alerts_aggregates_multiple_drops(project_env):
+    functional = project_env["current"] / "functional.m3u"
+    lines = ["#EXTM3U"]
+    lines += ["http://jmp2.uk/x.ts"] * 40
+    lines += ["http://dnsul.top/y.ts"] * 7
+    functional.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    (project_env["data"] / "host_counts.json").write_text(
+        json.dumps({"jmp2.uk": 1000, "dnsul.top": 600}), encoding="utf-8"
+    )
+    alerts = iptv_pipeline.host_concentration_alerts(min_streams=500, drop_pct=30.0)
+    assert alerts[0].startswith("Degradação: -1553 streams")
+    assert "jmp2.uk (-960)" in alerts[0]
+    assert "dnsul.top (-593)" in alerts[0]
+    assert any(a.startswith("Host jmp2.uk") for a in alerts[1:])
+
+
+def test_host_concentration_alerts_single_drop_has_no_aggregate(project_env):
+    functional = project_env["current"] / "functional.m3u"
+    functional.write_text(
+        "#EXTM3U\n" + "http://jmp2.uk/x.ts\n" * 40, encoding="utf-8"
+    )
+    (project_env["data"] / "host_counts.json").write_text(
+        json.dumps({"jmp2.uk": 1000}), encoding="utf-8"
+    )
+    alerts = iptv_pipeline.host_concentration_alerts(min_streams=500, drop_pct=30.0)
+    assert len(alerts) == 1
+    assert alerts[0].startswith("Host jmp2.uk")
+
+
+# ─────────────────────────── F4: mirror / cache de fetch ────────────────────
+
+
+def test_parse_source_line_reads_mirror():
+    spec = iptv_pipeline.parse_source_line(
+        "nome | http://a | grp | notas | fetch | http://mirror"
+    )
+    assert spec.mirror == "http://mirror"
+    assert iptv_pipeline.parse_source_line("nome | http://a").mirror == ""
+
+
+def test_recover_failed_fetch_uses_cached_snapshot(project_env):
+    spec = iptv_pipeline.SourceSpec(name="src", url="http://dead", group="grp")
+    older = project_env["raw"] / "2026-07-01" / iptv_pipeline.slugify("grp")
+    older.mkdir(parents=True)
+    (older / f"{iptv_pipeline.slugify('src')}.m3u").write_text(
+        "#EXTM3U\nhttp://x.ts\n", encoding="utf-8"
+    )
+    target = (
+        project_env["raw"]
+        / "2026-07-24"
+        / iptv_pipeline.slugify("grp")
+        / f"{iptv_pipeline.slugify('src')}.m3u"
+    )
+    entry = iptv_pipeline._recover_failed_fetch(
+        spec, target, today="2026-07-24", timeout=5
+    )
+    assert entry is not None
+    assert entry["status"] == "recovered"
+    assert entry["recovered_from"] == "2026-07-01"
+    assert target.is_file()
+
+
+def test_recover_failed_fetch_none_without_cache_or_mirror(project_env):
+    spec = iptv_pipeline.SourceSpec(name="nope", url="http://dead", group="grp")
+    target = project_env["raw"] / "2026-07-24" / "grp" / "nope.m3u"
+    assert (
+        iptv_pipeline._recover_failed_fetch(spec, target, today="2026-07-24", timeout=5)
+        is None
+    )

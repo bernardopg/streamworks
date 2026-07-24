@@ -164,10 +164,10 @@ def test_command_failures_routing_and_registration(bot, monkeypatch) -> None:
 
     monkeypatch.setattr(bot, "cmd_disk", lambda: "disk")
     monkeypatch.setattr(bot, "cmd_logs", lambda arg: f"logs:{arg}")
-    assert bot.handle("/disk@streamworks") == "disk"
-    assert bot.handle("/logs 42") == "logs:42"
-    assert bot.handle("/start") == bot.HELP
-    assert "desconhecido" in bot.handle("/naoexiste")
+    assert bot.handle("/disk@streamworks") == ("disk", None)
+    assert bot.handle("/logs 42") == ("logs:42", None)
+    assert bot.handle("/start") == (bot.HELP, None)
+    assert "desconhecido" in bot.handle("/naoexiste")[0]
 
     captured = []
     monkeypatch.setattr(
@@ -224,23 +224,33 @@ def test_api_send_shell_and_locked_cli_helpers(bot, monkeypatch) -> None:
     assert bot._command_output(CommandResult()) == "sem saída"
 
 
-@pytest.mark.parametrize("command", ["quarantine", "hosts"])
-def test_locked_commands_busy_failure_and_success(bot, monkeypatch, command) -> None:
+@pytest.mark.parametrize(
+    ("command", "ok_json", "needle"),
+    [
+        ("quarantine", '{"sources": [{"name": "foo"}]}', "foo"),
+        ("hosts", '{"hosts": [{"host": "bad.test"}]}', "bad.test"),
+    ],
+)
+def test_locked_commands_busy_failure_and_success(
+    bot, monkeypatch, command, ok_json, needle
+) -> None:
     function = getattr(bot, f"cmd_{command}")
     monkeypatch.setattr(
         bot, "streamworks_cli_locked", lambda *_a: CommandResult(busy=True)
     )
-    assert "Pipeline rodando" in function()
+    assert "Pipeline rodando" in function()[0]
     monkeypatch.setattr(
         bot,
         "streamworks_cli_locked",
         lambda *_a: CommandResult(returncode=7, stderr="falhou"),
     )
-    assert "rc=7" in function()
+    assert "rc=7" in function()[0]
+    # F3: sucesso agora devolve texto + botões inline por candidata/host.
     monkeypatch.setattr(
-        bot, "streamworks_cli_locked", lambda *_a: CommandResult(stdout="resultado")
+        bot, "streamworks_cli_locked", lambda *_a: CommandResult(stdout=ok_json)
     )
-    assert "resultado" in function()
+    text, buttons = function()
+    assert needle in text and buttons and needle in buttons[0][0]["callback_data"]
 
 
 def test_catalog_busy_failed_and_invalid_gate(bot, monkeypatch) -> None:
@@ -288,7 +298,7 @@ def test_main_processes_authorized_commands_and_ignores_other_chats(
             raise KeyboardInterrupt
 
     monkeypatch.setattr(bot, "api_call", api_call)
-    monkeypatch.setattr(bot, "send", sent.append)
+    monkeypatch.setattr(bot, "send", lambda text, buttons=None: sent.append(text))
     monkeypatch.setattr(bot, "functional_count", lambda: 12)
     with pytest.raises(KeyboardInterrupt):
         bot.main()
@@ -334,8 +344,12 @@ def test_routing_all_operational_commands(bot, monkeypatch) -> None:
         "/report": "report",
     }
     for command, value in commands.items():
-        monkeypatch.setattr(bot, f"cmd_{command[1:]}", lambda value=value: value)
-        assert bot.handle(command) == value
+        # /quarantine e /hosts já devolvem tupla; os demais são embrulhados por handle.
+        if command in ("/quarantine", "/hosts"):
+            monkeypatch.setattr(bot, f"cmd_{command[1:]}", lambda value=value: (value, None))
+        else:
+            monkeypatch.setattr(bot, f"cmd_{command[1:]}", lambda value=value: value)
+        assert bot.handle(command) == (value, None)
     assert bot._active_chain_count({"mode": "active"}) == 0
     bot.SOURCES_TXT.parent.mkdir(parents=True, exist_ok=True)
     bot.SOURCES_TXT.write_text("comentário sem separador\n", encoding="utf-8")
@@ -365,7 +379,7 @@ def test_main_recovers_from_command_and_poll_errors(bot, monkeypatch, capsys) ->
 
     sent = []
 
-    def send(text):
+    def send(text, buttons=None):
         if not sent:
             sent.append("primeira falhou")
             raise RuntimeError("comando falhou")
@@ -378,3 +392,23 @@ def test_main_recovers_from_command_and_poll_errors(bot, monkeypatch, capsys) ->
         bot.main()
     assert any("Erro ao executar /status" in item for item in sent)
     assert "poll falhou" in capsys.readouterr().out
+
+
+def test_handle_callback_routes_block_and_quarantine(bot, monkeypatch) -> None:
+    # F3: botões inline chamam apply direto, sem SSH no droplet.
+    calls = []
+    monkeypatch.setattr(
+        bot,
+        "streamworks_cli_locked",
+        lambda *a: calls.append(a) or CommandResult(stdout="ok"),
+    )
+    assert "bloqueado" in bot.handle_callback("blk:jmp2.uk")
+    assert calls[-1] == ("hosts-block", "--host", "jmp2.uk", "--apply")
+    assert "quarentena" in bot.handle_callback("qnt:foo")
+    assert calls[-1] == ("quarantine-check", "--source", "foo", "--apply")
+    assert "inválida" in bot.handle_callback("blk:")
+    assert "desconhecida" in bot.handle_callback("zzz:x")
+    monkeypatch.setattr(
+        bot, "streamworks_cli_locked", lambda *a: CommandResult(busy=True)
+    )
+    assert "Pipeline rodando" in bot.handle_callback("blk:x")

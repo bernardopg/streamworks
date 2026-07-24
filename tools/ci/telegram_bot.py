@@ -71,9 +71,16 @@ def api_call(method: str, payload: dict, timeout: int = 60) -> dict:
         return json.load(resp)
 
 
-def send(text: str) -> None:
+def send(text: str, buttons: list[list[dict]] | None = None) -> None:
     # Sem parse_mode: logs e nomes de canais contêm caracteres que quebram Markdown
-    api_call("sendMessage", {"chat_id": CHAT_ID, "text": text[:4000]})
+    payload: dict = {"chat_id": CHAT_ID, "text": text[:4000]}
+    if buttons:
+        payload["reply_markup"] = {"inline_keyboard": buttons}
+    api_call("sendMessage", payload)
+
+
+def answer_callback(callback_id: str, text: str = "") -> None:
+    api_call("answerCallbackQuery", {"callback_query_id": callback_id, "text": text[:200]})
 
 
 def sh(cmd: str, timeout: int = 30) -> CommandResult:
@@ -299,31 +306,99 @@ def cmd_catalog() -> str:
     return "\n".join(lines)
 
 
-def cmd_quarantine() -> str:
+def _parse_json(result: CommandResult) -> dict | None:
+    try:
+        return json.loads(result.output)
+    except (json.JSONDecodeError, AttributeError, ValueError):
+        return None
+
+
+def cmd_quarantine() -> tuple[str, list | None]:
     result = streamworks_cli_locked("quarantine-check")
     if result.busy:
-        return "🟢 Pipeline rodando — tente /quarantine depois que terminar."
+        return "🟢 Pipeline rodando — tente /quarantine depois que terminar.", None
     if not result.ok:
         return (
-            f"❌ Falha ao consultar quarentena (rc={result.returncode}):\n\n"
-            f"{_command_output(result)}"
+            (
+                f"❌ Falha ao consultar quarentena (rc={result.returncode}):\n\n"
+                f"{_command_output(result)}"
+            ),
+            None,
         )
-    return f"🚧 Sugestões de quarentena (dry-run):\n\n{_command_output(result)}"
+    data = _parse_json(result)
+    names = [s.get("name") for s in (data or {}).get("sources", []) if s.get("name")]
+    if not names:
+        return "✅ Nenhuma fonte candidata a quarentena agora.", None
+    # F3: um toque comenta a fonte em sources.txt, sem SSH no droplet.
+    buttons = [
+        [{"text": f"🚧 {name}", "callback_data": f"qnt:{name}"[:64]}]
+        for name in names[:8]
+    ]
+    text = "🚧 Candidatas a quarentena — toque para aplicar:\n" + "\n".join(
+        f"• {name}" for name in names
+    )
+    return text, buttons
 
 
-def cmd_hosts() -> str:
+def cmd_quarantine_apply() -> tuple[str, None]:
+    result = streamworks_cli_locked("quarantine-check", "--apply")
+    if result.busy:
+        return "🟢 Pipeline rodando — tente /quarantine apply depois.", None
+    if not result.ok:
+        return f"❌ Quarentena não aplicada:\n\n{_command_output(result)}", None
+    return f"🚧 Quarentena aplicada:\n\n{_command_output(result)}", None
+
+
+def cmd_hosts() -> tuple[str, list | None]:
     result = streamworks_cli_locked("hosts-block")
     if result.busy:
-        return "🟢 Pipeline rodando — tente /hosts depois que terminar."
+        return "🟢 Pipeline rodando — tente /hosts depois que terminar.", None
     if not result.ok:
         return (
-            f"❌ Falha ao analisar hosts (rc={result.returncode}):\n\n"
-            f"{_command_output(result)}"
+            (
+                f"❌ Falha ao analisar hosts (rc={result.returncode}):\n\n"
+                f"{_command_output(result)}"
+            ),
+            None,
         )
-    return (
-        f"🚫 Hosts 100% mortos (dry-run):\n\n{_command_output(result)}\n\n"
-        f"/blockhosts aplica em blocked_hosts.txt."
+    data = _parse_json(result)
+    hosts = [h.get("host") for h in (data or {}).get("hosts", []) if h.get("host")]
+    if not hosts:
+        return "✅ Nenhum host 100% morto no momento. /blockhosts aplica em lote.", None
+    # F3: um toque bloqueia o host em blocked_hosts.txt.
+    buttons = [
+        [{"text": f"🚫 {host}", "callback_data": f"blk:{host}"[:64]}]
+        for host in hosts[:8]
+    ]
+    text = "🚫 Hosts 100% mortos — toque para bloquear:\n" + "\n".join(
+        f"• {host}" for host in hosts
     )
+    return text, buttons
+
+
+def handle_callback(data: str) -> str:
+    """F3: executa a ação de um botão inline (bloqueia host / quarentena fonte)."""
+    kind, _, target = data.partition(":")
+    target = target.strip()
+    if not target:
+        return "Ação inválida."
+    if kind == "blk":
+        result = streamworks_cli_locked("hosts-block", "--host", target, "--apply")
+        if result.busy:
+            return "🟢 Pipeline rodando — tente de novo depois."
+        return f"🚫 {target} bloqueado." if result.ok else f"❌ falha ao bloquear {target}."
+    if kind == "qnt":
+        result = streamworks_cli_locked(
+            "quarantine-check", "--source", target, "--apply"
+        )
+        if result.busy:
+            return "🟢 Pipeline rodando — tente de novo depois."
+        return (
+            f"🚧 {target} em quarentena."
+            if result.ok
+            else f"❌ falha na quarentena de {target}."
+        )
+    return "Ação desconhecida."
 
 
 def cmd_blockhosts() -> str:
@@ -384,43 +459,45 @@ HELP = (
     "/disk — uso de disco\n"
     "/sources — fontes ativas × quarentena\n"
     "/catalog — ponteiros e gate do catálogo\n"
-    "/quarantine — sugestões de quarentena (dry-run)\n"
-    "/hosts — hosts 100% mortos (dry-run)\n"
-    "/blockhosts — aplica blocklist de hosts\n"
+    "/quarantine — candidatas (botões p/ aplicar); /quarantine apply aplica tudo\n"
+    "/hosts — hosts 100% mortos (botões p/ bloquear um a um)\n"
+    "/blockhosts — aplica blocklist de hosts em lote\n"
     "/report — métricas do último pipeline\n"
     "/help — esta mensagem"
 )
 
 
-def handle(text: str) -> str:
+def handle(text: str) -> tuple[str, list | None]:
     parts = text.strip().split(maxsplit=1)
     cmd = parts[0].split("@")[0].lower()
     arg = parts[1] if len(parts) > 1 else ""
-    if cmd == "/status":
-        return cmd_status()
-    if cmd == "/trigger":
-        return cmd_trigger()
-    if cmd == "/logs":
-        return cmd_logs(arg)
-    if cmd == "/count":
-        return cmd_count()
-    if cmd == "/disk":
-        return cmd_disk()
-    if cmd == "/sources":
-        return cmd_sources()
-    if cmd == "/catalog":
-        return cmd_catalog()
     if cmd == "/quarantine":
+        if arg.strip().lower() == "apply":
+            return cmd_quarantine_apply()
         return cmd_quarantine()
     if cmd == "/hosts":
         return cmd_hosts()
+    if cmd == "/status":
+        return cmd_status(), None
+    if cmd == "/trigger":
+        return cmd_trigger(), None
+    if cmd == "/logs":
+        return cmd_logs(arg), None
+    if cmd == "/count":
+        return cmd_count(), None
+    if cmd == "/disk":
+        return cmd_disk(), None
+    if cmd == "/sources":
+        return cmd_sources(), None
+    if cmd == "/catalog":
+        return cmd_catalog(), None
     if cmd == "/blockhosts":
-        return cmd_blockhosts()
+        return cmd_blockhosts(), None
     if cmd == "/report":
-        return cmd_report()
+        return cmd_report(), None
     if cmd in ("/help", "/start"):
-        return HELP
-    return "Comando desconhecido. /help para a lista."
+        return HELP, None
+    return "Comando desconhecido. /help para a lista.", None
 
 
 def register_commands() -> None:
@@ -466,13 +543,27 @@ def main() -> None:
                 {
                     "offset": offset,
                     "timeout": POLL_TIMEOUT,
-                    "allowed_updates": ["message"],
+                    "allowed_updates": ["message", "callback_query"],
                 },
                 timeout=POLL_TIMEOUT + 10,
             )
             for update in resp.get("result", []):
                 offset = update["update_id"] + 1
                 OFFSET_FILE.write_text(str(offset))
+                callback = update.get("callback_query")
+                if callback:
+                    cb_chat = ((callback.get("message") or {}).get("chat") or {}).get("id")
+                    if cb_chat != CHAT_ID:
+                        print(f"callback ignorado: chat {cb_chat}", flush=True)
+                        continue
+                    data = callback.get("data") or ""
+                    try:
+                        reply = handle_callback(data)
+                    except Exception as exc:  # noqa: BLE001 — bot não pode morrer por callback
+                        reply = f"❌ Erro na ação {data}: {exc}"
+                    answer_callback(callback.get("id", ""), reply)
+                    send(reply)
+                    continue
                 msg = update.get("message") or {}
                 chat_id = (msg.get("chat") or {}).get("id")
                 text = msg.get("text") or ""
@@ -481,7 +572,8 @@ def main() -> None:
                     continue
                 if text.startswith("/"):
                     try:
-                        send(handle(text))
+                        reply, buttons = handle(text)
+                        send(reply, buttons)
                     except Exception as exc:  # noqa: BLE001 — bot não pode morrer por comando
                         send(f"❌ Erro ao executar {text}: {exc}")
         except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
