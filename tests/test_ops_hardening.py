@@ -334,3 +334,89 @@ def test_recover_failed_fetch_none_without_cache_or_mirror(project_env):
         iptv_pipeline._recover_failed_fetch(spec, target, today="2026-07-24", timeout=5)
         is None
     )
+
+
+# ─────────────────────────── F6: confiabilidade por fonte ───────────────────
+
+
+def _seed_reliability_catalog(data_dir, per_source, total=20):
+    """per_source: {name: {offset: ok_count}} → semeia `total` variantes por run,
+    ligando cada variante à fonte (stream_origins) e à validação."""
+    with CatalogStore(data_dir / "catalog.db") as catalog:
+        runs: dict[int, PipelineRun] = {}
+        with catalog.transaction():
+            ordinal = 0
+            for name, per_run in per_source.items():
+                for offset, ok_count in per_run.items():
+                    run = runs.setdefault(
+                        offset,
+                        PipelineRun(
+                            f"run-{offset}",
+                            f"2026-07-{10 + offset:02d}T00:00:00",
+                            "cfg",
+                        ),
+                    )
+                    catalog.upsert_run(
+                        run, status="completed", finished_at=run.started_at
+                    )
+                    for i in range(total):
+                        ok = i < ok_count
+                        url = f"https://{name}.example/{offset}-{i}.ts"
+                        entry = SimpleNamespace(
+                            url=url,
+                            source=name,
+                            source_url=f"https://{name}.example/list.m3u",
+                            source_group="g",
+                            title=f"{name} {i}",
+                        )
+                        catalog.record_entry(run, entry, ordinal)
+                        catalog.record_validation(run, entry, ok, "d", None, False)
+                        ordinal += 1
+
+
+def test_source_reliability_computes_series(project_env):
+    _seed_reliability_catalog(
+        project_env["data"],
+        {
+            # recente (offset alto) pior: sangrando ao longo dos runs
+            "declining": {1: 18, 2: 16, 3: 10, 4: 4, 5: 2},
+            "steady": {1: 18, 2: 18, 3: 18, 4: 18, 5: 18},
+        },
+    )
+    series = iptv_pipeline.source_reliability(runs=5, min_total=20)
+    by_name = {s["name"]: s for s in series}
+    assert set(by_name) == {"declining", "steady"}
+    dec = by_name["declining"]
+    assert dec["runs_seen"] == 5
+    assert dec["rates"][0] < dec["rates"][-1]  # rn1 (recente) pior que o antigo
+    assert dec["trend_pp"] < 0
+    steady = by_name["steady"]
+    assert steady["volatility"] == 0.0
+    assert abs(steady["trend_pp"]) < 1.0
+    # ordenado por pior tendência primeiro
+    assert series[0]["name"] == "declining"
+
+
+def test_suggest_quarantine_trend_flags_declining_source(project_env):
+    _seed_reliability_catalog(
+        project_env["data"],
+        {
+            "declining": {1: 18, 2: 16, 3: 10, 4: 4, 5: 2},
+            "steady": {1: 18, 2: 18, 3: 18, 4: 18, 5: 18},
+        },
+    )
+    (project_env["config"] / "sources.txt").write_text(
+        "declining|https://declining.example/list.m3u|g|n\n"
+        "steady|https://steady.example/list.m3u|g|n\n",
+        encoding="utf-8",
+    )
+    suggestions = iptv_pipeline.suggest_quarantine_trend(
+        runs=5, min_runs=4, max_uptime_pct=40.0, decline_pp=15.0
+    )
+    names = [s["source"] for s in suggestions]
+    assert names == ["declining"]
+    assert suggestions[0]["reason"] == "declining"
+    assert "line" in suggestions[0]  # pronto para apply_quarantine
+    assert iptv_pipeline.apply_quarantine(suggestions) == 1
+    remaining = (project_env["config"] / "sources.txt").read_text(encoding="utf-8")
+    assert "# declining|" in remaining and "\nsteady|" in remaining

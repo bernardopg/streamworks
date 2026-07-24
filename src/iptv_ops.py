@@ -112,6 +112,8 @@ from iptv_pipeline import (  # noqa: E402
     runs_list,
     scan_logos,
     suggest_quarantine,
+    suggest_quarantine_trend,
+    source_reliability,
     apply_quarantine,
     suggest_revival,
     apply_revival,
@@ -1387,12 +1389,16 @@ def _cmd_quarantine_check(args: argparse.Namespace) -> dict[str, Any]:
             }
         applied = apply_revival(candidates, date=args.date)
         return {"mode": "revive-apply", "reactivated": applied, "sources": candidates}
-    min_pct = args.min_success_pct if args.min_success_pct is not None else 5.0
-    suggestions = suggest_quarantine(
-        date=args.date,
-        min_success_pct=min_pct,
-        min_total=args.min_total,
-    )
+    if getattr(args, "trend", False):
+        # F6: quarentena por tendência (série temporal), não pelo snapshot do dia.
+        suggestions = suggest_quarantine_trend(runs=args.runs)
+    else:
+        min_pct = args.min_success_pct if args.min_success_pct is not None else 5.0
+        suggestions = suggest_quarantine(
+            date=args.date,
+            min_success_pct=min_pct,
+            min_total=args.min_total,
+        )
     wanted = getattr(args, "source", None)
     if wanted:
         # F3: quarentena de fontes específicas (botão inline do bot).
@@ -1406,6 +1412,11 @@ def _cmd_quarantine_check(args: argparse.Namespace) -> dict[str, Any]:
         }
     applied = apply_quarantine(suggestions, date=args.date)
     return {"mode": "apply", "applied": applied, "sources": suggestions}
+
+
+def _cmd_source_reliability(args: argparse.Namespace) -> dict[str, Any]:
+    sources = source_reliability(runs=args.runs, min_total=args.min_total)
+    return {"runs": args.runs, "sources": sources, "count": len(sources)}
 
 
 def _cmd_hosts_block(args: argparse.Namespace) -> dict[str, Any]:
@@ -1733,6 +1744,17 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--min-total", type=int, default=20)
     p.add_argument(
+        "--trend",
+        action="store_true",
+        help="F6: usa a série temporal de catalog.db (fontes sangrando ao longo dos runs) em vez do snapshot de hoje",
+    )
+    p.add_argument(
+        "--runs",
+        type=int,
+        default=10,
+        help="F6: janela de runs completos para a análise de tendência (padrão: 10)",
+    )
+    p.add_argument(
         "--source",
         action="append",
         metavar="NOME",
@@ -1761,6 +1783,19 @@ def build_parser() -> argparse.ArgumentParser:
         help="aplica em config/sources.txt: comenta (quarentena) ou descomenta (--revive)",
     )
     p.set_defaults(func=_cmd_quarantine_check)
+
+    p = sub.add_parser(
+        "source-reliability",
+        help="F6: série temporal de uptime%%/volatilidade por fonte (catalog.db)",
+    )
+    p.add_argument("--runs", type=int, default=10, help="janela de runs (padrão: 10)")
+    p.add_argument(
+        "--min-total",
+        type=int,
+        default=20,
+        help="ignora runs em que a fonte teve menos variantes que isto (padrão: 20)",
+    )
+    p.set_defaults(func=_cmd_source_reliability)
 
     p = sub.add_parser("daily", help="executa o fluxo diário completo")
     p.add_argument(

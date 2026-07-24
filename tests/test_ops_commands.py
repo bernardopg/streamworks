@@ -162,3 +162,34 @@ def test_quarantine_check_filters_by_source(monkeypatch) -> None:
     result = iptv_ops._cmd_quarantine_check(_quarantine_args(source=["a"], apply=True))
     assert result["applied"] == 1
     assert result["sources"] == [{"name": "a"}]
+
+
+def test_source_reliability_command(monkeypatch) -> None:
+    # F6: comando read-only devolve a série temporal por fonte.
+    monkeypatch.setattr(
+        iptv_ops,
+        "source_reliability",
+        lambda **_kwargs: [{"name": "x", "uptime_pct": 50.0, "trend_pp": -20.0}],
+    )
+    result = iptv_ops._cmd_source_reliability(
+        argparse.Namespace(runs=10, min_total=20)
+    )
+    assert result["count"] == 1 and result["runs"] == 10
+    assert result["sources"][0]["name"] == "x"
+
+
+def test_quarantine_check_trend_mode(monkeypatch) -> None:
+    # F6: --trend usa a série temporal em vez do snapshot de hoje.
+    called = {}
+
+    def fake_trend(runs):
+        called["runs"] = runs
+        return [{"name": "decaindo"}]
+
+    monkeypatch.setattr(iptv_ops, "suggest_quarantine_trend", fake_trend)
+    monkeypatch.setattr(iptv_ops, "apply_quarantine", lambda rows, **_kwargs: len(rows))
+    result = iptv_ops._cmd_quarantine_check(
+        _quarantine_args(trend=True, runs=7, apply=True)
+    )
+    assert called["runs"] == 7
+    assert result["mode"] == "apply" and result["applied"] == 1

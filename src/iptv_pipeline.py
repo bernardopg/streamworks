@@ -1326,9 +1326,17 @@ def suggest_quarantine(
                 "reason": reason,
             }
 
-    if not low_health:
-        return []
+    return _attach_source_lines(low_health)
 
+
+def _attach_source_lines(
+    by_slug: dict[str, dict[str, object]],
+) -> list[dict[str, object]]:
+    """Casa candidatos (chaveados pelo slug da fonte) com as linhas ativas de
+    config/sources.txt, anexando ``line`` e ``config_name`` — o que
+    ``apply_quarantine`` precisa para comentar a fonte certa."""
+    if not by_slug:
+        return []
     sources_path = CONFIG_DIR / "sources.txt"
     lines = (
         sources_path.read_text(encoding="utf-8").splitlines()
@@ -1344,7 +1352,7 @@ def suggest_quarantine(
         if len(parts) < 2 or not parts[1]:
             continue
         name = parts[0] or slugify(parts[1])
-        info = low_health.get(slugify(name))
+        info = by_slug.get(slugify(name))
         if info is None:
             continue
         suggestions.append({**info, "line": line, "config_name": name})
@@ -1375,6 +1383,116 @@ def apply_quarantine(
     if applied:
         sources_path.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
     return applied
+
+
+def source_reliability(
+    runs: int = 10, min_total: int = 20
+) -> list[dict[str, object]]:
+    """F6: série temporal de confiabilidade por fonte a partir de catalog.db.
+
+    Para cada fonte e cada um dos últimos ``runs`` runs completos, calcula a
+    taxa de sucesso (variantes ``ok`` / variantes originadas daquela fonte) e
+    resume em ``uptime_pct`` (média), ``volatility`` (desvio-padrão em pontos)
+    e ``trend_pp`` (metade recente − metade antiga; negativo = piorando).
+    ``rates`` traz a série do mais recente ao mais antigo. Só considera runs em
+    que a fonte teve ao menos ``min_total`` variantes (amostra confiável).
+    """
+    path = DATA_DIR / "catalog.db"
+    if not path.exists():
+        return []
+    by_source: dict[int, dict[int, float]] = {}
+    names: dict[int, str] = {}
+    with CatalogStore(path) as catalog:
+        for sid, name in catalog.connection.execute(
+            "SELECT source_id, name FROM sources"
+        ).fetchall():
+            names[int(sid)] = str(name)
+        for sid, rn, total, ok in catalog.connection.execute(
+            """
+            WITH recent AS (
+              SELECT run_id, ROW_NUMBER() OVER (ORDER BY started_at DESC) AS rn
+              FROM pipeline_runs WHERE status='completed'
+              ORDER BY started_at DESC LIMIT ?
+            )
+            SELECT so.source_id AS sid, r.rn AS rn,
+                   COUNT(DISTINCT so.variant_id) AS total,
+                   COUNT(DISTINCT CASE WHEN vr.status='ok' THEN so.variant_id END) AS ok
+            FROM stream_origins so
+            JOIN recent r ON r.run_id = so.run_id
+            LEFT JOIN validation_results vr
+              ON vr.run_id = so.run_id AND vr.variant_id = so.variant_id
+            GROUP BY so.source_id, r.rn
+            """,
+            (max(1, runs),),
+        ).fetchall():
+            if int(total) < max(1, min_total):
+                continue
+            by_source.setdefault(int(sid), {})[int(rn)] = 100.0 * int(ok) / int(total)
+    result: list[dict[str, object]] = []
+    for sid, per_run in by_source.items():
+        rates = [per_run[rn] for rn in sorted(per_run)]  # rn=1 é o mais recente
+        if not rates:
+            continue
+        half = len(rates) // 2
+        # metade recente vs antiga; sem metade cheia o trend fica 0.
+        trend = (
+            statistics.mean(rates[:half]) - statistics.mean(rates[half:])
+            if half
+            else 0.0
+        )
+        result.append(
+            {
+                "source_id": sid,
+                "name": names.get(sid, str(sid)),
+                "uptime_pct": round(statistics.mean(rates), 1),
+                "volatility": round(
+                    statistics.pstdev(rates) if len(rates) > 1 else 0.0, 1
+                ),
+                "trend_pp": round(trend, 1),
+                "runs_seen": len(rates),
+                "rates": [round(r, 1) for r in rates],
+            }
+        )
+    result.sort(key=lambda item: (item["trend_pp"], item["uptime_pct"]))  # type: ignore[index]
+    return result
+
+
+def suggest_quarantine_trend(
+    runs: int = 10,
+    min_runs: int = 4,
+    max_uptime_pct: float = 40.0,
+    decline_pp: float = 15.0,
+) -> list[dict[str, object]]:
+    """F6: quarentena por tendência, não por snapshot do dia.
+
+    ``suggest_quarantine`` olha só o ranking.csv de hoje. Aqui uma fonte é
+    candidata quando, na janela de ``runs`` runs (vista em ao menos
+    ``min_runs``), a confiabilidade média caiu abaixo de ``max_uptime_pct`` OU
+    a tendência piorou ao menos ``decline_pp`` pontos — pega a fonte que vem
+    sangrando aos poucos antes de zerar. Devolve linhas de config/sources.txt
+    prontas para ``apply_quarantine``.
+    """
+    by_slug: dict[str, dict[str, object]] = {}
+    for info in source_reliability(runs=runs):
+        if _coerce_int(info["runs_seen"]) < max(1, min_runs):
+            continue
+        uptime = float(info["uptime_pct"])  # type: ignore[arg-type]
+        trend = float(info["trend_pp"])  # type: ignore[arg-type]
+        if uptime < max_uptime_pct:
+            reason = "low_uptime"
+        elif trend <= -decline_pp:
+            reason = "declining"
+        else:
+            continue
+        by_slug[slugify(str(info["name"]))] = {
+            "source": info["name"],
+            "uptime_pct": uptime,
+            "trend_pp": trend,
+            "runs_seen": info["runs_seen"],
+            "success_rate": uptime,  # apply_quarantine carimba este campo
+            "reason": reason,
+        }
+    return _attach_source_lines(by_slug)
 
 
 def suggest_blocked_hosts(
