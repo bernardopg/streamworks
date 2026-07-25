@@ -140,7 +140,9 @@ def test_hosts_block_targets_single_host(monkeypatch) -> None:
     # F3: botão inline do bot bloqueia um host específico sem tocar as heurísticas.
     applied_rows = []
     monkeypatch.setattr(
-        iptv_ops, "apply_blocked_hosts", lambda rows: applied_rows.append(rows) or len(rows)
+        iptv_ops,
+        "apply_blocked_hosts",
+        lambda rows: applied_rows.append(rows) or len(rows),
     )
     args = argparse.Namespace(host="jmp2.uk", apply=False)
     dry = iptv_ops._cmd_hosts_block(args)
@@ -171,9 +173,7 @@ def test_source_reliability_command(monkeypatch) -> None:
         "source_reliability",
         lambda **_kwargs: [{"name": "x", "uptime_pct": 50.0, "trend_pp": -20.0}],
     )
-    result = iptv_ops._cmd_source_reliability(
-        argparse.Namespace(runs=10, min_total=20)
-    )
+    result = iptv_ops._cmd_source_reliability(argparse.Namespace(runs=10, min_total=20))
     assert result["count"] == 1 and result["runs"] == 10
     assert result["sources"][0]["name"] == "x"
 

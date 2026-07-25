@@ -283,9 +283,7 @@ def test_host_concentration_alerts_aggregates_multiple_drops(project_env):
 
 def test_host_concentration_alerts_single_drop_has_no_aggregate(project_env):
     functional = project_env["current"] / "functional.m3u"
-    functional.write_text(
-        "#EXTM3U\n" + "http://jmp2.uk/x.ts\n" * 40, encoding="utf-8"
-    )
+    functional.write_text("#EXTM3U\n" + "http://jmp2.uk/x.ts\n" * 40, encoding="utf-8")
     (project_env["data"] / "host_counts.json").write_text(
         json.dumps({"jmp2.uk": 1000}), encoding="utf-8"
     )

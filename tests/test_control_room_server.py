@@ -999,18 +999,32 @@ def test_channel_store_prefers_complete_snapshot(monkeypatch, tmp_path) -> None:
     snapshot = tmp_path / "snapshots" / "run-1"
     snapshot.mkdir(parents=True)
     playlist = snapshot / "functional.m3u"
-    playlist.write_text("#EXTM3U\n#EXTINF:-1,Canal\nhttps://stream.example/live.m3u8\n", encoding="utf-8")
+    playlist.write_text(
+        "#EXTM3U\n#EXTINF:-1,Canal\nhttps://stream.example/live.m3u8\n",
+        encoding="utf-8",
+    )
     digest = hashlib.sha256(playlist.read_bytes()).hexdigest()
     (snapshot / "manifest.json").write_text(
-        json.dumps({"run_id": "run-1", "artifacts": ["functional.m3u"], "sha256": {"functional.m3u": digest}}), encoding="utf-8"
+        json.dumps(
+            {
+                "run_id": "run-1",
+                "artifacts": ["functional.m3u"],
+                "sha256": {"functional.m3u": digest},
+            }
+        ),
+        encoding="utf-8",
     )
     pointer = tmp_path / "current.json"
-    pointer.write_text(json.dumps({"run_id": "run-1", "snapshot": str(snapshot)}), encoding="utf-8")
+    pointer.write_text(
+        json.dumps({"run_id": "run-1", "snapshot": str(snapshot)}), encoding="utf-8"
+    )
     monkeypatch.setattr("control_room_server.CURRENT_SNAPSHOT_POINTER", pointer)
     assert ChannelStore()._playlist_path() == playlist
 
 
-def test_channel_store_published_snapshot_requires_atomic_source(monkeypatch, tmp_path) -> None:
+def test_channel_store_published_snapshot_requires_atomic_source(
+    monkeypatch, tmp_path
+) -> None:
     store = ChannelStore()
     store._run_id = "run-1"
     store._path = tmp_path / "snapshots" / "run-1" / "functional.m3u"
@@ -1018,7 +1032,14 @@ def test_channel_store_published_snapshot_requires_atomic_source(monkeypatch, tm
     store._channels = [{"source": "source-a"}, {"source": "source-b"}]
     store._categories = [{"slug": "todos", "title": "Todos", "count": 1}]
     store._by_category_groups = {
-        "todos": [{"display_name": "Canal", "brand": "Canal", "variants": [], "_internal": "x"}]
+        "todos": [
+            {
+                "display_name": "Canal",
+                "brand": "Canal",
+                "variants": [],
+                "_internal": "x",
+            }
+        ]
     }
     monkeypatch.setattr(store, "refresh", lambda: None)
 
@@ -1037,7 +1058,9 @@ def test_channel_store_published_snapshot_requires_atomic_source(monkeypatch, tm
     assert store.published_catalog_snapshot() is None
 
 
-def test_catalog_snapshot_endpoint_returns_versioned_complete_contract(monkeypatch) -> None:
+def test_catalog_snapshot_endpoint_returns_versioned_complete_contract(
+    monkeypatch,
+) -> None:
     class SnapshotStore:
         def published_catalog_snapshot(self):
             return {
@@ -1060,7 +1083,8 @@ def test_catalog_snapshot_endpoint_returns_versioned_complete_contract(monkeypat
     thread.start()
     try:
         with urlopen(
-            f"http://127.0.0.1:{server.server_address[1]}/api/catalog-snapshot", timeout=5
+            f"http://127.0.0.1:{server.server_address[1]}/api/catalog-snapshot",
+            timeout=5,
         ) as response:
             payload = json.load(response)
     finally:

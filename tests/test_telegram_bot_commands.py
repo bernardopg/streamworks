@@ -346,7 +346,9 @@ def test_routing_all_operational_commands(bot, monkeypatch) -> None:
     for command, value in commands.items():
         # /quarantine e /hosts já devolvem tupla; os demais são embrulhados por handle.
         if command in ("/quarantine", "/hosts"):
-            monkeypatch.setattr(bot, f"cmd_{command[1:]}", lambda value=value: (value, None))
+            monkeypatch.setattr(
+                bot, f"cmd_{command[1:]}", lambda value=value: (value, None)
+            )
         else:
             monkeypatch.setattr(bot, f"cmd_{command[1:]}", lambda value=value: value)
         assert bot.handle(command) == (value, None)

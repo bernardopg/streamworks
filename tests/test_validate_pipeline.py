@@ -457,7 +457,9 @@ def test_is_host_down_failure_classifies_connection_vs_http():
     assert not iptv_pipeline._is_host_down_failure("http=200")
 
 
-def _mock_dead_host(url, timeout, user_agent, *, auth=None, limiter=None, preflighted=False):
+def _mock_dead_host(
+    url, timeout, user_agent, *, auth=None, limiter=None, preflighted=False
+):
     return False, "timeout"
 
 

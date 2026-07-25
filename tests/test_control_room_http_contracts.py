@@ -125,7 +125,9 @@ def test_get_catalog_endpoints_and_pagination_fallback(monkeypatch) -> None:
         }
 
 
-def test_run_insights_endpoint_surfaces_d10_d11_counters(monkeypatch, tmp_path: Path) -> None:
+def test_run_insights_endpoint_surfaces_d10_d11_counters(
+    monkeypatch, tmp_path: Path
+) -> None:
     """O endpoint /api/run-insights lê logo_report.json e normalize.json do
     último run e devolve só os contadores da UI de Operações."""
     reports = tmp_path / "reports"
@@ -175,7 +177,9 @@ def test_run_insights_endpoint_surfaces_d10_d11_counters(monkeypatch, tmp_path: 
     assert len(data["categories"]["top_groups"]) == 3
 
 
-def test_run_insights_returns_empty_when_no_reports(monkeypatch, tmp_path: Path) -> None:
+def test_run_insights_returns_empty_when_no_reports(
+    monkeypatch, tmp_path: Path
+) -> None:
     monkeypatch.setattr(crs, "REPORTS_DIR", tmp_path / "missing")
     monkeypatch.setattr(crs, "shutil_which", lambda _binary: None)
     with server_for() as (port, _store):

@@ -43,6 +43,7 @@ def main() -> int:
             "apps/android/app/build.gradle.kts", r'versionName = "([^"]+)"'
         ),
         "AUR": _match("packaging/aur/PKGBUILD", r"^pkgver=([^\s]+)"),
+        "AUR/.SRCINFO": _match("packaging/aur/.SRCINFO", r"^\tpkgver = (\S+)"),
     }
     expected = versions["pyproject.toml"]
     drift = {name: value for name, value in versions.items() if value != expected}
@@ -69,6 +70,13 @@ def main() -> int:
     missing = [path for path in required if not (ROOT / path).is_file()]
     if missing:
         print("metadados obrigatórios ausentes: " + ", ".join(missing), file=sys.stderr)
+        return 1
+
+    changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    if not re.search(
+        rf"^## \[{re.escape(expected)}\] - ", changelog, flags=re.MULTILINE
+    ):
+        print(f"CHANGELOG.md não tem seção para [{expected}]", file=sys.stderr)
         return 1
 
     print(f"metadados de release coerentes: v{expected}")

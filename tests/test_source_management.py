@@ -113,9 +113,7 @@ def test_download_file_capped_but_smaller_response_is_complete(
 ) -> None:
     def fake_run(cmd, **_kwargs):
         Path(cmd[cmd.index("-o") + 1]).write_bytes(b"data")
-        return SimpleNamespace(
-            returncode=0, stdout="200\t4\ttext/plain", stderr=""
-        )
+        return SimpleNamespace(returncode=0, stdout="200\t4\ttext/plain", stderr="")
 
     monkeypatch.setattr(iptv_pipeline.shutil, "which", lambda _n: "/usr/bin/curl")
     monkeypatch.setattr(iptv_pipeline.subprocess, "run", fake_run)

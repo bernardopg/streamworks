@@ -26,8 +26,9 @@ Validação proporcional:
 
 ```bash
 pytest tests/ -q
-ruff check src/ tests/
-mypy src/
+ruff check src tests tools
+ruff format --check src tests tools
+mypy src
 cd apps/hub && npm run lint && npm run typecheck && npm run test:unit && npm run build
 cd apps/android && ./gradlew testDebugUnitTest lintDebug assembleDebug --no-daemon
 ```

@@ -22,7 +22,7 @@ ruff:
   needs: []
   script:
     - ruff check src tests tools
-    - ruff format --check src tools
+    - ruff format --check src tests tools
 
 mypy:
   stage: lint
