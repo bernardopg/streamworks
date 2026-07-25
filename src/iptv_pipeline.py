@@ -30,7 +30,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable, Generator, Iterable, Iterator, cast
-from urllib.parse import parse_qsl, urlencode, urljoin, urlparse
+from urllib.parse import parse_qsl, urlencode, urljoin, urlparse, urlsplit
 from urllib.request import OpenerDirector, ProxyHandler, Request, build_opener, urlopen
 
 from iptv_catalog import (
@@ -392,6 +392,16 @@ DEFAULT_HOST_CIRCUIT_BREAKER = _env_flag("IPTV_HOST_CIRCUIT_BREAKER", True)
 DEFAULT_HOST_CIRCUIT_THRESHOLD = int(
     os.environ.get("IPTV_HOST_CIRCUIT_THRESHOLD", "12")
 )
+# D3: a cada N streams pulados de um host aberto, um vira sonda de
+# meia-abertura. Sem isso o host colapsado fica fora do run inteiro — eram
+# ~7,3 mil streams por dia nunca testados. 0 desliga a meia-abertura.
+DEFAULT_HOST_CIRCUIT_PROBE_EVERY = int(
+    os.environ.get("IPTV_HOST_CIRCUIT_PROBE_EVERY", "50")
+)
+# D4: quantos runs consecutivos um stream já publicado sobrevive a falhas
+# inconclusivas antes de sair do funcional. 0 desliga a histerese.
+DEFAULT_FUNCTIONAL_GRACE_RUNS = int(os.environ.get("IPTV_FUNCTIONAL_GRACE_RUNS", "2"))
+FUNCTIONAL_GRACE_PATH = DATA_DIR / "functional_grace.json"
 
 URL_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*://")
 DISCOVERY_RE = re.compile(
@@ -1490,7 +1500,15 @@ def suggest_quarantine_trend(
             continue
         uptime = float(info["uptime_pct"])  # type: ignore[arg-type]
         trend = float(info["trend_pp"])  # type: ignore[arg-type]
-        if uptime < max_uptime_pct:
+        raw_rates = info.get("rates") or []
+        rates = (
+            [float(rate) for rate in raw_rates] if isinstance(raw_rates, list) else []
+        )
+        if rates and max(rates) <= 0.0:
+            # D9: 0% em toda a janela não é tendência, é fonte morta. O rótulo
+            # separado permite aplicar sem revisão humana.
+            reason = "dead"
+        elif uptime < max_uptime_pct:
             reason = "low_uptime"
         elif trend <= -decline_pp:
             reason = "declining"
@@ -3096,14 +3114,40 @@ def _fetch_manifest_entry(
 _DEFAULT_FETCH_ONE_SOURCE = fetch_one_source
 
 
-def _newest_cached_raw(group: str, name: str, exclude_day: str) -> Path | None:
-    """Arquivo raw bom mais recente desta fonte em dias anteriores (F4 cache)."""
+DEFAULT_MIRROR_MAX_AGE_DAYS = int(os.environ.get("IPTV_FETCH_MIRROR_MAX_AGE_DAYS", "7"))
+
+
+def _mirror_oldest_allowed_day(reference_day: str) -> str:
+    """Dia mais antigo (``YYYY-MM-DD``) que o cache de fetch ainda pode servir."""
+    if DEFAULT_MIRROR_MAX_AGE_DAYS <= 0:
+        return ""
+    try:
+        reference = datetime.strptime(reference_day, "%Y-%m-%d").date()
+    except ValueError:
+        return ""
+    return (reference - timedelta(days=DEFAULT_MIRROR_MAX_AGE_DAYS)).isoformat()
+
+
+def _newest_cached_raw(
+    group: str, name: str, exclude_day: str, *, respect_age: bool = True
+) -> Path | None:
+    """Arquivo raw bom mais recente desta fonte em dias anteriores (F4 cache).
+
+    D6: um mirror velho demais é pior que uma fonte ausente — ele entra no
+    merge como se fosse do dia e mascara a indisponibilidade para a quarentena.
+    Acima de ``IPTV_FETCH_MIRROR_MAX_AGE_DAYS`` (7) o cache é ignorado.
+    ``respect_age=False`` ignora a janela e serve só para o log distinguir
+    "sem cache" de "cache expirado".
+    """
     rel = Path(slugify(group)) / f"{slugify(name)}.m3u"
     best: tuple[str, Path] | None = None
     if not RAW_DIR.is_dir():
         return None
+    oldest_allowed = _mirror_oldest_allowed_day(exclude_day) if respect_age else ""
     for day_dir in RAW_DIR.iterdir():
         if not day_dir.is_dir() or day_dir.name == exclude_day:
+            continue
+        if oldest_allowed and day_dir.name < oldest_allowed:
             continue
         candidate = day_dir / rel
         try:
@@ -3140,6 +3184,15 @@ def _recover_failed_fetch(
         entry["detail"] = f"cache reutilizado de {cached.parent.parent.name}"
         entry["recovered_from"] = cached.parent.parent.name
         return entry
+    expired = _newest_cached_raw(spec.group, spec.name, today, respect_age=False)
+    if expired is not None:
+        # D6: existe cache, mas fora da janela. A fonte precisa contar como
+        # indisponível para a quarentena em vez de reviver um snapshot velho.
+        feedback(
+            f"fetch: fonte {spec.name} sem mirror válido — cache de "
+            f"{expired.parent.parent.name} excede "
+            f"{DEFAULT_MIRROR_MAX_AGE_DAYS} dias e foi descartado"
+        )
     return None
 
 
@@ -3579,6 +3632,32 @@ def _record_rendered_structure(playlist: Path) -> None:
             )
 
 
+# D7: extensões que nunca são stream. O casamento é só no path — query string
+# fica de fora porque token e referer costumam carregar nomes de arquivo.
+_NON_STREAM_SUFFIXES = (
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".gif",
+    ".webp",
+    ".bmp",
+    ".svg",
+    ".ico",
+    ".pdf",
+    ".zip",
+    ".css",
+    ".js",
+    ".woff",
+    ".woff2",
+    ".ttf",
+)
+
+
+def is_non_stream_url(url: str) -> bool:
+    """D7: imagem, documento e asset de site nunca são stream de vídeo."""
+    return urlsplit(url).path.lower().endswith(_NON_STREAM_SUFFIXES)
+
+
 @pipeline_stage
 def normalize_playlist(input_file: Path | None = None) -> dict:
     """Aplica filtros/regex, rejeita esquemas não-media e dedup; gera `normalized.m3u`."""
@@ -3607,6 +3686,7 @@ def normalize_playlist(input_file: Path | None = None) -> dict:
     total_in = 0
     dropped = 0
     dropped_blocked_host = 0
+    dropped_non_stream = 0
     invalid_logos_removed = 0
     canonical_groups_applied = 0
     canonical_group_counts: dict[str, int] = {}
@@ -3618,6 +3698,10 @@ def normalize_playlist(input_file: Path | None = None) -> dict:
             ("http://", "https://", "rtmp://", "rtmps://", "rtp://", "udp://")
         ):
             dropped += 1
+            continue
+        if is_non_stream_url(entry.url):
+            dropped += 1
+            dropped_non_stream += 1
             continue
         host = (urlparse(entry.url).hostname or "").lower().strip(".")
         if (
@@ -3687,7 +3771,8 @@ def normalize_playlist(input_file: Path | None = None) -> dict:
 
     feedback(
         f"normalize: {len(normalized):,} entradas mantidas, {dropped:,} descartadas "
-        f"(blocked_hosts={dropped_blocked_host:,})"
+        f"(blocked_hosts={dropped_blocked_host:,} "
+        f"nao_stream={dropped_non_stream:,})"
     )
     normalized.sort(key=lambda e: (e.source_group, e.source, e.title.lower(), e.url))
     # ``render_extinf`` gera tvg-id para entradas que não o declaram. Faça a
@@ -3762,6 +3847,7 @@ def normalize_playlist(input_file: Path | None = None) -> dict:
         "entries_out": len(normalized),
         "dropped": dropped,
         "dropped_blocked_host": dropped_blocked_host,
+        "dropped_non_stream": dropped_non_stream,
         "invalid_logos_removed": invalid_logos_removed,
         "blocked_hosts_count": len(blocked_hosts),
         "unique_urls": len(seen),
@@ -4569,6 +4655,95 @@ def _is_host_down_failure(detail: str) -> bool:
     return any(marker in lowered for marker in _HOST_DOWN_MARKERS)
 
 
+# D4: falhas que não provam que o stream morreu. Um 404/403 é veredito; um
+# timeout, um 5xx ou um host que colapsou no run é ruído de uma execução.
+_INCONCLUSIVE_FAILURE_MARKERS = (
+    "[circuit-breaker]",
+    "rate_limit",
+    "http=429",
+    "http=500",
+    "http=502",
+    "http=503",
+    "http=504",
+    "skipped_host",
+)
+
+
+def _is_inconclusive_failure(detail: str) -> bool:
+    """D4: True quando a falha não permite concluir que o stream morreu."""
+    lowered = detail.lower()
+    return _is_host_down_failure(lowered) or any(
+        marker in lowered for marker in _INCONCLUSIVE_FAILURE_MARKERS
+    )
+
+
+def _grace_key(url: str) -> str:
+    """Identidade estável e sem segredo para o estado de histerese."""
+    return hashlib.sha256(url.encode("utf-8")).hexdigest()[:16]
+
+
+def _load_functional_grace() -> dict[str, dict[str, int]]:
+    try:
+        data = json.loads(FUNCTIONAL_GRACE_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"published": {}, "misses": {}}
+    published = data.get("published")
+    misses = data.get("misses")
+    return {
+        "published": published if isinstance(published, dict) else {},
+        "misses": misses if isinstance(misses, dict) else {},
+    }
+
+
+def _apply_functional_hysteresis(
+    results: list[tuple[Entry, bool, str]],
+) -> tuple[list[Entry], dict[str, int]]:
+    """D4: segura no funcional, por até K runs, o stream que estava publicado e
+    caiu por falha inconclusiva.
+
+    O funcional oscilava ±10% entre execuções consecutivas (14.603 → 16.172) e
+    o usuário via canais sumindo e voltando. Falha definitiva (404, 403, 410,
+    conteúdo inválido) continua removendo na hora — a carência só cobre ruído.
+    O estado guarda hash de URL, nunca a URL com credencial.
+    """
+    state = _load_functional_grace()
+    previous = state["published"]
+    misses = state["misses"]
+    published: list[Entry] = []
+    now_published: dict[str, int] = {}
+    new_misses: dict[str, int] = {}
+    held = 0
+    expired = 0
+    for entry, ok, detail in results:
+        key = _grace_key(entry.url)
+        if ok:
+            published.append(entry)
+            now_published[key] = 1
+            continue
+        if (
+            DEFAULT_FUNCTIONAL_GRACE_RUNS <= 0
+            or key not in previous
+            or not _is_inconclusive_failure(detail)
+        ):
+            continue
+        count = misses.get(key, 0) + 1
+        if count > DEFAULT_FUNCTIONAL_GRACE_RUNS:
+            expired += 1
+            continue
+        new_misses[key] = count
+        now_published[key] = 1
+        published.append(entry)
+        held += 1
+    atomic_write_json(
+        FUNCTIONAL_GRACE_PATH, {"published": now_published, "misses": new_misses}
+    )
+    return published, {
+        "held": held,
+        "expired": expired,
+        "grace_runs": DEFAULT_FUNCTIONAL_GRACE_RUNS,
+    }
+
+
 @pipeline_stage
 def validate_playlist(
     input_file: Path | None = None,
@@ -4847,6 +5022,12 @@ def validate_playlist(
     # F1: streak de falhas de conexão por host e circuitos abertos no run.
     host_down_streak: dict[str, int] = {}
     tripped_hosts: set[str] = set()
+    # D3: meia-abertura. Conta os pulos por host aberto e libera uma sonda a
+    # cada janela, para que um host que voltou não fique fora do run inteiro.
+    host_skips_since_probe: dict[str, int] = {}
+    host_probes_sent: dict[str, int] = {}
+    half_open_probes = 0
+    half_open_recoveries = 0
     max_inflight = max(1, max(1, workers) * max(1, DEFAULT_VALIDATION_INFLIGHT_FACTOR))
     max_inflight = min(max_inflight, active_tests) if active_tests else 0
     if active_tests > 0:
@@ -4859,7 +5040,7 @@ def validate_playlist(
         future_map: dict[cf.Future[tuple[bool, str, float]], Entry] = {}
 
         def submit_next() -> bool:
-            nonlocal circuit_skipped
+            nonlocal circuit_skipped, half_open_probes
             while True:
                 try:
                     next_entry = next(pending_iter)
@@ -4867,6 +5048,20 @@ def validate_playlist(
                     return False
                 skip_host = urlparse(next_entry.url).hostname or ""
                 if DEFAULT_HOST_CIRCUIT_BREAKER and skip_host in tripped_hosts:
+                    skipped = host_skips_since_probe.get(skip_host, 0) + 1
+                    if (
+                        DEFAULT_HOST_CIRCUIT_PROBE_EVERY > 0
+                        and skipped >= DEFAULT_HOST_CIRCUIT_PROBE_EVERY
+                    ):
+                        # D3: janela cumprida — esta entrada vira sonda. Se
+                        # passar, o host reabre e o restante volta a ser testado.
+                        host_skips_since_probe[skip_host] = 0
+                        host_probes_sent[skip_host] = (
+                            host_probes_sent.get(skip_host, 0) + 1
+                        )
+                        half_open_probes += 1
+                        break
+                    host_skips_since_probe[skip_host] = skipped
                     # circuito aberto: host já colapsou neste run; pula sem gastar
                     # o timeout. Não grava no cache — trip é heurística local do
                     # run, não veredito definitivo sobre a URL.
@@ -4934,6 +5129,17 @@ def validate_playlist(
                     if result_host:
                         if ok or not _is_host_down_failure(detail):
                             host_down_streak[result_host] = 0
+                            if result_host in tripped_hosts:
+                                # D3: a sonda respondeu — o host volta ao ciclo.
+                                tripped_hosts.discard(result_host)
+                                host_skips_since_probe[result_host] = 0
+                                half_open_recoveries += 1
+                                feedback(
+                                    "validate: circuit-breaker fechou "
+                                    f"host={result_host} apos sonda de "
+                                    "meia-abertura; streams restantes voltam "
+                                    "ao ciclo"
+                                )
                         else:
                             streak = host_down_streak.get(result_host, 0) + 1
                             host_down_streak[result_host] = streak
@@ -5017,7 +5223,13 @@ def validate_playlist(
                     f"catalog: nao foi possivel registrar validacao ({exc})",
                     level="warn",
                 )
-    valid = [entry for entry, ok, _ in results if ok]
+    valid, grace_stats = _apply_functional_hysteresis(results)
+    if grace_stats["held"] or grace_stats["expired"]:
+        feedback(
+            f"validate: histerese manteve {grace_stats['held']:,} streams no "
+            f"funcional e aposentou {grace_stats['expired']:,} apos "
+            f"{grace_stats['grace_runs']} runs de carencia"
+        )
     invalid_samples: list[str] = []
     invalid_count = 0
     not_tested_count = 0
@@ -5047,14 +5259,17 @@ def validate_playlist(
     # testadas individualmente) do denominador, para nao distorcer a taxa de
     # sucesso quando um unico host morto domina o volume total.
     tested_total = len(results) - not_tested_count
+    # A taxa de sucesso mede validação, não publicação: os streams segurados
+    # pela histerese (D4) falharam neste run e não entram no numerador.
+    validated_ok = len(valid) - grace_stats["held"]
     tested_success_rate = (
-        round((len(valid) / tested_total) * 100, 2) if tested_total > 0 else 0.0
+        round((validated_ok / tested_total) * 100, 2) if tested_total > 0 else 0.0
     )
-    raw_success_rate = round((len(valid) / max(1, len(results))) * 100, 2)
+    raw_success_rate = round((validated_ok / max(1, len(results))) * 100, 2)
 
     feedback(
-        f"validate: concluido total={len(results)} valid={len(valid)} "
-        f"invalid={invalid_count} cache_hits={cache_hits}"
+        f"validate: concluido total={len(results)} valid={validated_ok} "
+        f"publicados={len(valid)} invalid={invalid_count} cache_hits={cache_hits}"
     )
     if host_prefilter_skipped:
         feedback(
@@ -5156,7 +5371,9 @@ def validate_playlist(
         "input": str(input_file),
         "output": str(validated_current),
         "total_checked": len(results),
-        "valid": len(valid),
+        "valid": validated_ok,
+        "published": len(valid),
+        "hysteresis": grace_stats,
         "invalid": invalid_count,
         "not_tested": not_tested_count,
         "not_tested_reasons": not_tested_reasons,
@@ -5201,6 +5418,9 @@ def validate_playlist(
         "circuit_breaker_enabled": DEFAULT_HOST_CIRCUIT_BREAKER,
         "circuit_breaker_threshold": DEFAULT_HOST_CIRCUIT_THRESHOLD,
         "circuit_tripped_hosts": sorted(tripped_hosts),
+        "circuit_half_open_probes": half_open_probes,
+        "circuit_half_open_recoveries": half_open_recoveries,
+        "circuit_probe_every": DEFAULT_HOST_CIRCUIT_PROBE_EVERY,
         "socks_proxy": is_socks_proxy_configured(),
         "active_probe": DEFAULT_ACTIVE_PROBE,
         "ffmpeg_via_torsocks": USE_TORSOCKS_FOR_FFMPEG and DEFAULT_ACTIVE_PROBE,
@@ -6414,9 +6634,16 @@ def render_dashboard(stats: dict | None = None) -> Path:
         "performance": stats.get("performance", {}),
         "source_health": stats.get("source_health", {}),
         "stage_durations_seconds": stats.get("stage_durations_seconds", {}),
-        "qos": stats.get("qos", {}),
-        "predictions": stats.get("predictions", {}),
-        "live_guide": stats.get("live_guide", {}),
+        # O app.js nunca lê estes três de dentro do payload; eram ~54 MB de
+        # JSON embutido em base64, o que levou o index.html a 136 MB. Cada um
+        # continua íntegro no seu próprio relatório ao lado.
+        "qos": compact_daily_report(stats.get("qos", {}), key="qos"),
+        "predictions": compact_daily_report(
+            stats.get("predictions", {}), key="predictions"
+        ),
+        "live_guide": compact_daily_report(
+            stats.get("live_guide", {}), key="live_guide"
+        ),
         "entries": entries_to_cards(entries, limit=len(entries)),
     }
     payload_json = json.dumps(payload, ensure_ascii=False)
@@ -6458,9 +6685,24 @@ def render_dashboard(stats: dict | None = None) -> Path:
 
     out_path.write_text(template, encoding="utf-8")
     (DASHBOARD_DIR / "latest.json").write_text(
-        json.dumps(stats, ensure_ascii=False, indent=2), encoding="utf-8"
+        json.dumps(_slim_dashboard_stats(stats), ensure_ascii=False), encoding="utf-8"
     )
     return out_path
+
+
+def _slim_dashboard_stats(stats: dict) -> dict:
+    """Poda do ``latest.json`` os relatórios que já existem íntegros ao lado.
+
+    O arquivo chegou a 114 MB no droplet e é reescrito a cada run; ``qos``,
+    ``predictions`` e ``live_guide`` respondem por quase tudo. Os campos que o
+    Hub e o ``publish_status.py`` leem (``metrics``, ``validation``,
+    ``source_health``, ``history``) ficam intactos de propósito.
+    """
+    slim = dict(stats)
+    for key in ("qos", "predictions", "live_guide"):
+        if key in slim:
+            slim[key] = compact_daily_report(slim[key], key=key)
+    return slim
 
 
 def archive_outputs(today: str | None = None) -> dict:
@@ -7684,6 +7926,91 @@ def catalog_compact(*, dry_run: bool = True) -> dict[str, object]:
     }
 
 
+# D2: tabelas por run que crescem sem teto. ``validation_results`` fica de
+# fora de propósito: é a série que alimenta source-reliability (F6) e o
+# catalog-cutover-status, e sem ela a quarentena por tendência fica cega.
+_PRUNABLE_RUN_TABLES = ("stream_origins", "channel_resolutions", "logo_observations")
+
+
+def catalog_prune(*, keep_runs: int = 10, dry_run: bool = True) -> dict[str, object]:
+    """D2: remove fatos por run fora da janela e recupera espaço.
+
+    ``stream_origins`` sozinho tinha 4,95 M linhas para 31 runs e nenhum
+    comando removia linha alguma — ``catalog-compact`` só fazia ``VACUUM``.
+    """
+    keep_runs = max(1, keep_runs)
+    # source_reliability e catalog-cutover-status leem stream_origins; abaixo de
+    # 7 runs a série de F6 e a evidência de promoção ficam curtas.
+    warning = "janela abaixo de 7 runs encurta F6 e o cutover" if keep_runs < 7 else ""
+    path = DATA_DIR / "catalog.db"
+    if not path.exists():
+        return {
+            "path": str(path),
+            "dry_run": dry_run,
+            "keep_runs": keep_runs,
+            "reason": "catalog_missing",
+            "deleted": {},
+            "warning": warning,
+        }
+    before = path.stat().st_size
+    with CatalogStore(path) as catalog:
+        keep = [
+            str(row[0])
+            for row in catalog.connection.execute(
+                "SELECT run_id FROM pipeline_runs ORDER BY started_at DESC LIMIT ?",
+                (keep_runs,),
+            )
+        ]
+        total_runs = int(
+            catalog.connection.execute("SELECT COUNT(*) FROM pipeline_runs").fetchone()[
+                0
+            ]
+        )
+        placeholders = ",".join("?" for _ in keep) or "''"
+        deleted: dict[str, int] = {}
+        for table in _PRUNABLE_RUN_TABLES:
+            count = int(
+                catalog.connection.execute(
+                    f"SELECT COUNT(*) FROM {table} "  # noqa: S608 - nome fixo
+                    f"WHERE run_id NOT IN ({placeholders})",
+                    keep,
+                ).fetchone()[0]
+            )
+            deleted[table] = count
+        if dry_run:
+            return {
+                "path": str(path),
+                "dry_run": True,
+                "keep_runs": keep_runs,
+                "total_runs": total_runs,
+                "pruned_runs": max(0, total_runs - len(keep)),
+                "deleted": deleted,
+                "before_bytes": before,
+                "after_bytes": before,
+                "warning": warning,
+            }
+        with catalog.transaction():
+            for table in _PRUNABLE_RUN_TABLES:
+                catalog.connection.execute(
+                    f"DELETE FROM {table} "  # noqa: S608 - nome fixo
+                    f"WHERE run_id NOT IN ({placeholders})",
+                    keep,
+                )
+        catalog.connection.execute("VACUUM")
+    after = path.stat().st_size
+    return {
+        "path": str(path),
+        "dry_run": False,
+        "keep_runs": keep_runs,
+        "total_runs": total_runs,
+        "pruned_runs": max(0, total_runs - len(keep)),
+        "deleted": deleted,
+        "before_bytes": before,
+        "after_bytes": after,
+        "warning": warning,
+    }
+
+
 def runs_list(limit: int = 20) -> list[dict[str, object]]:
     path = DATA_DIR / "catalog.db"
     if not path.exists():
@@ -7870,6 +8197,17 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("catalog-compact", help="compacta catálogo; requer --apply")
     p.add_argument("--apply", action="store_true", help="executa VACUUM explicitamente")
     p.set_defaults(func=lambda args: catalog_compact(dry_run=not args.apply))
+
+    p = sub.add_parser(
+        "catalog-prune", help="remove fatos de runs antigos; requer --apply"
+    )
+    p.add_argument("--keep-runs", type=int, default=10)
+    p.add_argument("--apply", action="store_true", help="executa a remoção")
+    p.set_defaults(
+        func=lambda args: catalog_prune(
+            keep_runs=args.keep_runs, dry_run=not args.apply
+        )
+    )
 
     p = sub.add_parser("runs", help="lista execuções recentes do catálogo")
     p.add_argument("--limit", type=int, default=20)

@@ -366,3 +366,36 @@ class TestCompactDailyReport:
         monkeypatch.setattr(pipeline_module, "_DAILY_REPORT_MAX_INLINE_BYTES", 0)
 
         assert compact_daily_report(report) == report
+
+
+def test_dashboard_stats_are_slimmed_without_losing_hub_fields():
+    """O latest.json chegou a 114 MB; qos/predictions/live_guide dominavam."""
+    import iptv_pipeline
+
+    heavy = {"rows": [{"url": f"https://h.test/{i}.ts"} for i in range(4000)]}
+    stats = {
+        "today": "2026-07-25",
+        "metrics": {"sources_total": 3},
+        "validation": {"valid": 10, "source_ranking": [{"source": "a"}]},
+        "source_health": {"ok": True},
+        "qos": heavy,
+        "predictions": heavy,
+        "live_guide": heavy,
+    }
+
+    slim = iptv_pipeline._slim_dashboard_stats(stats)
+
+    for key in ("qos", "predictions", "live_guide"):
+        pruned = slim[key]["rows"]
+        assert pruned["omitted"] is True
+        assert pruned["see"].endswith(".json")
+        assert pruned["items"] == 4000
+    # O corte é o objetivo: o payload publicado tem ordens de grandeza a menos.
+    assert len(json.dumps(slim)) * 20 < len(json.dumps(stats))
+    # O que o Hub e o publish_status.py leem continua intacto.
+    assert slim["metrics"] == stats["metrics"]
+    assert slim["validation"] == stats["validation"]
+    assert slim["source_health"] == stats["source_health"]
+    assert slim["today"] == "2026-07-25"
+    # E o original em memória não é mutado.
+    assert stats["qos"] == heavy

@@ -325,3 +325,26 @@ def test_daily_failure_keeps_legacy_current_and_records_failed_run(
         )
     )
     assert failed["status"] == "failed"
+
+
+def test_definitive_failures_are_not_retested_every_day(monkeypatch) -> None:
+    """D9: 403 auth e 404 dominavam as falhas e voltavam ao probe a cada 24 h."""
+    for name in (
+        "IPTV_CACHE_TTL",
+        "IPTV_CACHE_TTL_VALID",
+        "IPTV_CACHE_TTL_INVALID",
+        "IPTV_CACHE_TTL_DEFINITIVE_INVALID",
+    ):
+        monkeypatch.delenv(name, raising=False)
+
+    policy = CacheTtlPolicy.from_environment()
+
+    assert policy.invalid_definitive >= 3 * 86400
+    assert policy.invalid_transient <= 3600
+    assert policy.ttl_for("https://example.test/x.ts", False, "http=404") == (
+        policy.invalid_definitive
+    )
+
+    # Quem define o TTL legado explicitamente continua no comando.
+    monkeypatch.setenv("IPTV_CACHE_TTL_INVALID", "600")
+    assert CacheTtlPolicy.from_environment().invalid_definitive == 600

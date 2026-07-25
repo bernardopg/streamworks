@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# D5/F2: auto-block diário de hosts que colapsaram. O mecanismo existia desde
+# F2, mas ficava fora do cron — só sugeria. Roda depois da janela das 14:00,
+# sob o mesmo flock do pipeline (blocked_hosts.txt não pode mudar durante um
+# fetch). Resume no Telegram.
+set -euo pipefail
+
+ROOT="${STREAMWORKS_ROOT:-/opt/streamworks}"
+ENV_FILE="${ROOT}/.env"
+if [ -f "$ENV_FILE" ]; then
+  set -a
+  # shellcheck disable=SC1090
+  . "$ENV_FILE"
+  set +a
+fi
+
+PYTHON="${ROOT}/.venv/bin/python"
+NOTIFY="${ROOT}/tools/ci/notify_telegram.sh"
+PIPELINE_LOCK="${STREAMWORKS_PIPELINE_LOCK:-/run/lock/streamworks-pipeline.lock}"
+# Sem --apply o script só reporta; útil para o dry-run que precede a primeira
+# aplicação e para depurar o critério de colapso sem tocar na blocklist.
+APPLY="${STREAMWORKS_HOST_BLOCK_APPLY:-1}"
+
+exec 9>"$PIPELINE_LOCK"
+if ! flock -n 9; then
+  echo "$(date '+%F %T %Z') host-block ignorado: pipeline ativo ($PIPELINE_LOCK)"
+  exit 75
+fi
+
+echo "=============================================="
+echo "StreamWorks host-block — $(date '+%F %T %Z')"
+
+args=(cli hosts-block --collapse)
+if [ "$APPLY" = "1" ]; then
+  args+=(--apply)
+fi
+
+OUTPUT="$("$PYTHON" "${ROOT}/streamworks" "${args[@]}" 2>&1)" || {
+  echo "$OUTPUT"
+  [ -x "$NOTIFY" ] && "$NOTIFY" --error "Auto-block de hosts falhou" "$OUTPUT" || true
+  exit 1
+}
+
+echo "$OUTPUT"
+
+SUMMARY="$(PYTHONPATH="${ROOT}/src" "$PYTHON" - "$OUTPUT" <<'PY'
+import json
+import sys
+
+raw = sys.argv[1]
+try:
+    data = json.loads(raw)
+except json.JSONDecodeError:
+    print(raw.strip()[:400])
+    raise SystemExit(0)
+
+rows = data if isinstance(data, list) else data.get("suggestions", [])
+if not isinstance(rows, list) or not rows:
+    print("🚫 Auto-block: nenhum host em colapso hoje")
+    raise SystemExit(0)
+names = ", ".join(
+    f"{row.get('host', '?')} ({row.get('streams', row.get('ok', 0))})"
+    for row in rows[:5]
+    if isinstance(row, dict)
+)
+print(f"🚫 Auto-block de colapso: {len(rows)} hosts — {names}")
+PY
+)" || SUMMARY="host-block: resumo indisponível"
+
+echo "$SUMMARY"
+
+if [ -x "$NOTIFY" ]; then
+  "$NOTIFY" --info "Auto-block de hosts" "$SUMMARY" || true
+fi
+
+echo "fim: $(date '+%F %T %Z')"

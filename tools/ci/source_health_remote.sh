@@ -77,17 +77,24 @@ except Exception as exc:  # noqa: BLE001
     lines.append(f"🚫 Análise de hosts falhou: {type(exc).__name__}: {exc}")
 
 try:
-    # F6: tendência (série temporal em catalog.db). NÃO aplica automaticamente —
-    # o snapshot low_rate acima já auto-quarentena; aqui só sinaliza fontes
-    # sangrando aos poucos para revisão humana (botões /quarantine do bot).
+    # F6: tendência (série temporal em catalog.db). D5/D9: fonte com 0% em
+    # toda a janela (reason "dead") é aposentada sem humano — não é tendência,
+    # é fonte morta. "low_uptime" e "declining" continuam só sinalizando, para
+    # revisão humana pelos botões /quarantine do bot.
     trend = suggest_quarantine_trend()
-    if trend:
+    dead = [t for t in trend if t.get("reason") == "dead"]
+    bleeding = [t for t in trend if t.get("reason") != "dead"]
+    if dead:
+        retired = apply_quarantine(dead)
+        names = ", ".join(str(t.get("source", "?")) for t in dead[:5])
+        lines.append(f"⚰️ Fontes mortas aposentadas: {retired} ({names})")
+    if bleeding:
         names = ", ".join(
             f"{t.get('source', '?')} ({t.get('uptime_pct', 0):.0f}%, "
             f"{t.get('trend_pp', 0):+.0f}pp)"
-            for t in trend[:5]
+            for t in bleeding[:5]
         )
-        lines.append(f"📉 Confiabilidade caindo ({len(trend)}, revisar): {names}")
+        lines.append(f"📉 Confiabilidade caindo ({len(bleeding)}, revisar): {names}")
 except Exception as exc:  # noqa: BLE001
     lines.append(f"📉 Análise de tendência falhou: {type(exc).__name__}: {exc}")
 

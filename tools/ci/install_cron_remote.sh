@@ -13,7 +13,7 @@ crontab -l 2>/dev/null | awk '
   /^# END STREAMWORKS MANAGED$/ {inside=0; next}
   /^# StreamWorks Pipeline/ {next}
   /^# (02:00|14:00|Watchdog:|ou queda|Backup semanal|Rotação de logs)/ {next}
-  /tools\/ci\/(run_pipeline_remote\.sh|watchdog\.sh|backup_state\.sh|publish_status\.py)/ {next}
+  /tools\/ci\/(run_pipeline_remote\.sh|watchdog\.sh|backup_state\.sh|publish_status\.py|host_block_remote\.sh)/ {next}
   /find \/opt\/streamworks\/logs -name/ {next}
   /truncate -s 0 \/opt\/streamworks\/logs/ {next}
   !inside {print}
@@ -31,7 +31,11 @@ CRON_TZ=Europe/Berlin
 0 11 * * 0 ${ROOT}/tools/ci/backup_state.sh >> ${ROOT}/logs/backup.log 2>&1
 # Saúde das fontes: quarentena + revive na sexta, antes do discovery de sábado.
 30 5 * * 5 ${ROOT}/tools/ci/source_health_remote.sh >> ${ROOT}/logs/source-health.log 2>&1
+# D5/F2: auto-block diário de hosts em colapso, depois da janela das 14:00.
+0 20 * * * ${ROOT}/tools/ci/host_block_remote.sh >> ${ROOT}/logs/host-block.log 2>&1
 # Retenção e logs operacionais.
+# D2: poda os fatos por run fora da janela que F6 e o cutover precisam.
+40 4 * * 1 ${ROOT}/.venv/bin/python ${ROOT}/streamworks cli catalog-prune --keep-runs 10 --apply >> ${ROOT}/logs/retention.log 2>&1
 0 4 * * * find ${ROOT}/logs -name 'pipeline-*.log' -mtime +14 -delete
 10 4 * * * ${ROOT}/.venv/bin/python ${ROOT}/streamworks cli snapshots-prune --keep 10 --apply >> ${ROOT}/logs/retention.log 2>&1
 20 4 * * * ${ROOT}/.venv/bin/python ${ROOT}/streamworks cli compress-old --min-age-days 7 >> ${ROOT}/logs/retention.log 2>&1

@@ -305,7 +305,7 @@ def test_parse_source_line_reads_mirror():
 
 def test_recover_failed_fetch_uses_cached_snapshot(project_env):
     spec = iptv_pipeline.SourceSpec(name="src", url="http://dead", group="grp")
-    older = project_env["raw"] / "2026-07-01" / iptv_pipeline.slugify("grp")
+    older = project_env["raw"] / "2026-07-20" / iptv_pipeline.slugify("grp")
     older.mkdir(parents=True)
     (older / f"{iptv_pipeline.slugify('src')}.m3u").write_text(
         "#EXTM3U\nhttp://x.ts\n", encoding="utf-8"
@@ -321,8 +321,29 @@ def test_recover_failed_fetch_uses_cached_snapshot(project_env):
     )
     assert entry is not None
     assert entry["status"] == "recovered"
-    assert entry["recovered_from"] == "2026-07-01"
+    assert entry["recovered_from"] == "2026-07-20"
     assert target.is_file()
+
+
+def test_recover_failed_fetch_rejects_cache_older_than_window(project_env):
+    """D6: mirror fora da janela não pode reviver a fonte como se fosse do dia."""
+    spec = iptv_pipeline.SourceSpec(name="src", url="http://dead", group="grp")
+    stale = project_env["raw"] / "2026-07-01" / iptv_pipeline.slugify("grp")
+    stale.mkdir(parents=True)
+    (stale / f"{iptv_pipeline.slugify('src')}.m3u").write_text(
+        "#EXTM3U\nhttp://x.ts\n", encoding="utf-8"
+    )
+    target = (
+        project_env["raw"]
+        / "2026-07-24"
+        / iptv_pipeline.slugify("grp")
+        / f"{iptv_pipeline.slugify('src')}.m3u"
+    )
+    assert (
+        iptv_pipeline._recover_failed_fetch(spec, target, today="2026-07-24", timeout=5)
+        is None
+    )
+    assert not target.exists()
 
 
 def test_recover_failed_fetch_none_without_cache_or_mirror(project_env):
@@ -418,3 +439,130 @@ def test_suggest_quarantine_trend_flags_declining_source(project_env):
     assert iptv_pipeline.apply_quarantine(suggestions) == 1
     remaining = (project_env["config"] / "sources.txt").read_text(encoding="utf-8")
     assert "# declining|" in remaining and "\nsteady|" in remaining
+
+
+def test_non_stream_urls_never_reach_the_normalized_playlist():
+    """D7: 24 URLs .png/.jpg chegavam ao functional; a melhor do QoS era um QR."""
+    assert iptv_pipeline.is_non_stream_url("https://host.test/qr_paypal.png")
+    assert iptv_pipeline.is_non_stream_url("https://host.test/a/logo.JPG?token=1")
+    assert iptv_pipeline.is_non_stream_url("https://host.test/app.js")
+    assert not iptv_pipeline.is_non_stream_url("https://host.test/live.m3u8")
+    assert not iptv_pipeline.is_non_stream_url("https://host.test/stream.ts")
+    # Nome de arquivo na query não decide o veredito do path.
+    assert not iptv_pipeline.is_non_stream_url("https://host.test/live?ref=logo.png")
+
+
+def _grace_result(url, ok, detail):
+    return (iptv_pipeline.Entry("s", "u", "g", "", url, "T"), ok, detail)
+
+
+def test_functional_hysteresis_holds_transient_failures_and_drops_definitive(
+    project_env, monkeypatch
+):
+    """D4: o funcional oscilava ±10% por falha isolada; 404 continua saindo."""
+    monkeypatch.setattr(iptv_pipeline, "DEFAULT_FUNCTIONAL_GRACE_RUNS", 2)
+    flaky = "https://flap.example/a.ts"
+    dead = "https://gone.example/b.ts"
+
+    # Run 1: ambos válidos e publicados.
+    published, stats = iptv_pipeline._apply_functional_hysteresis(
+        [_grace_result(flaky, True, "ok"), _grace_result(dead, True, "ok")]
+    )
+    assert {e.url for e in published} == {flaky, dead}
+    assert stats["held"] == 0
+
+    # Run 2: um cai por timeout (segurado), o outro por 404 (removido na hora).
+    published, stats = iptv_pipeline._apply_functional_hysteresis(
+        [_grace_result(flaky, False, "timeout"), _grace_result(dead, False, "http=404")]
+    )
+    assert [e.url for e in published] == [flaky]
+    assert stats["held"] == 1
+
+    # Run 3: segue segurado — ainda dentro da carência.
+    published, stats = iptv_pipeline._apply_functional_hysteresis(
+        [_grace_result(flaky, False, "[circuit-breaker] host=flap.example down")]
+    )
+    assert [e.url for e in published] == [flaky]
+    assert stats["held"] == 1
+
+    # Run 4: carência esgotada.
+    published, stats = iptv_pipeline._apply_functional_hysteresis(
+        [_grace_result(flaky, False, "timeout")]
+    )
+    assert published == []
+    assert stats["expired"] == 1
+
+
+def test_functional_hysteresis_state_never_stores_raw_urls(project_env, monkeypatch):
+    """O estado da carência é hash: URLs carregam token de acesso."""
+    monkeypatch.setattr(iptv_pipeline, "DEFAULT_FUNCTIONAL_GRACE_RUNS", 2)
+    secret = "https://host.example/live.ts?token=super-secreto"
+    iptv_pipeline._apply_functional_hysteresis([_grace_result(secret, True, "ok")])
+    raw = iptv_pipeline.FUNCTIONAL_GRACE_PATH.read_text(encoding="utf-8")
+    assert "super-secreto" not in raw
+    assert "host.example" not in raw
+
+
+def test_catalog_prune_drops_old_runs_and_keeps_the_reliability_series(project_env):
+    """D2: stream_origins tinha 4,95 M linhas para 31 runs e nada as removia."""
+    results = []
+    for offset in range(1, 6):
+        results.append((offset, f"https://host.example/{offset}.ts", True))
+    _seed_catalog(project_env["data"], results)
+
+    dry = iptv_pipeline.catalog_prune(keep_runs=2, dry_run=True)
+    assert dry["dry_run"] is True
+    assert dry["total_runs"] == 5
+    assert dry["pruned_runs"] == 3
+    assert dry["before_bytes"] == dry["after_bytes"]
+
+    applied = iptv_pipeline.catalog_prune(keep_runs=2, dry_run=False)
+    assert applied["dry_run"] is False
+    assert applied["pruned_runs"] == 3
+
+    with CatalogStore(project_env["data"] / "catalog.db") as catalog:
+        runs = catalog.connection.execute(
+            "SELECT COUNT(*) FROM pipeline_runs"
+        ).fetchone()[0]
+        validations = catalog.connection.execute(
+            "SELECT COUNT(*) FROM validation_results"
+        ).fetchone()[0]
+        origins = catalog.connection.execute(
+            "SELECT COUNT(DISTINCT run_id) FROM stream_origins"
+        ).fetchone()[0]
+    # A janela some dos fatos por run, nunca da série que F6 e o cutover leem.
+    assert runs == 5
+    assert validations == 5
+    assert origins <= 2
+
+
+def test_quarantine_trend_marks_fully_dead_sources_apart(project_env, monkeypatch):
+    """D9/D5: 0% em toda a janela não é tendência, é fonte morta."""
+    series = [
+        {
+            "name": "fonte-morta",
+            "runs_seen": 6,
+            "uptime_pct": 0.0,
+            "trend_pp": 0.0,
+            "rates": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        },
+        {
+            "name": "fonte-sangrando",
+            "runs_seen": 6,
+            "uptime_pct": 30.0,
+            "trend_pp": -20.0,
+            "rates": [10.0, 20.0, 30.0, 40.0, 40.0, 40.0],
+        },
+    ]
+    monkeypatch.setattr(iptv_pipeline, "source_reliability", lambda runs=10: series)
+    (project_env["config"] / "sources.txt").write_text(
+        "fonte-morta|http://a.example/x.m3u|g\n"
+        "fonte-sangrando|http://b.example/x.m3u|g\n",
+        encoding="utf-8",
+    )
+
+    by_source = {
+        str(s["source"]): str(s["reason"])
+        for s in iptv_pipeline.suggest_quarantine_trend()
+    }
+    assert by_source == {"fonte-morta": "dead", "fonte-sangrando": "low_uptime"}

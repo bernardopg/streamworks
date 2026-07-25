@@ -298,6 +298,15 @@ class CacheTtlPolicy:
                 str(min(legacy_valid, 86400)),
             )
         )
+        # D9: 403 auth e 404 dominam as falhas e eram reexecutados todo dia com
+        # TTL de 24 h. Uma falha definitiva não muda de veredito em um dia; três
+        # dias tiram esse volume do probe sem esconder uma fonte que voltou.
+        # Quem definiu IPTV_CACHE_TTL_INVALID explicitamente continua no comando.
+        definitive_default = (
+            legacy_invalid
+            if "IPTV_CACHE_TTL_INVALID" in os.environ
+            else min(legacy_valid, 259200)
+        )
         return cls(
             valid_http=int(
                 os.environ.get("IPTV_CACHE_TTL_HTTP_VALID", str(legacy_valid))
@@ -323,7 +332,9 @@ class CacheTtlPolicy:
                 )
             ),
             invalid_definitive=int(
-                os.environ.get("IPTV_CACHE_TTL_DEFINITIVE_INVALID", str(legacy_invalid))
+                os.environ.get(
+                    "IPTV_CACHE_TTL_DEFINITIVE_INVALID", str(definitive_default)
+                )
             ),
         )
 

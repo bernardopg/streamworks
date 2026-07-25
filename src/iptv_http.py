@@ -98,6 +98,12 @@ class HostState:
     open_until: float = 0.0
     active: int = 0
     retries: int = 0
+    # D3: meia-abertura. ``probing`` marca a sonda única em voo depois que o
+    # cooldown expira; ``trips`` conta as aberturas para o backoff.
+    probing: bool = False
+    trips: int = 0
+    probes: int = 0
+    recoveries: int = 0
 
 
 class AdaptiveHostController:
@@ -111,11 +117,13 @@ class AdaptiveHostController:
         failure_threshold: int = 3,
         cooldown_seconds: float = 30.0,
         retry_budget_per_host: int = 2,
+        max_cooldown_seconds: float = 600.0,
     ) -> None:
         self.initial_limit = max(1, initial_limit)
         self.max_limit = max(self.initial_limit, max_limit)
         self.failure_threshold = max(1, failure_threshold)
         self.cooldown_seconds = max(1.0, cooldown_seconds)
+        self.max_cooldown_seconds = max(self.cooldown_seconds, max_cooldown_seconds)
         self.retry_budget_per_host = max(0, retry_budget_per_host)
         self._states: dict[str, HostState] = {}
         self._condition = asyncio.Condition()
@@ -123,37 +131,65 @@ class AdaptiveHostController:
     async def acquire(self, host: str) -> HostState | None:
         async with self._condition:
             state = self._states.setdefault(host, HostState(self.initial_limit))
-            if state.open_until > time.monotonic():
-                return None
-            while state.active >= state.limit:
-                await self._condition.wait()
+            while True:
                 if state.open_until > time.monotonic():
                     return None
+                if state.probing:
+                    # D3: sonda em voo decide o host; os demais seguem pulados
+                    # até o veredito, senão a rajada que abriu o circuito volta.
+                    return None
+                if state.trips:
+                    # Cooldown venceu: libera exatamente uma requisição.
+                    state.probing = True
+                    state.probes += 1
+                    state.active += 1
+                    return state
+                if state.active < state.limit:
+                    break
+                await self._condition.wait()
             state.active += 1
             return state
 
     async def release(self, state: HostState, failure: FailureKind) -> None:
         async with self._condition:
             state.active = max(0, state.active - 1)
-            if failure is FailureKind.NONE:
-                state.successes += 1
-                state.failures = max(0, state.failures - 1)
-                if state.successes % 3 == 0 and state.limit < self.max_limit:
-                    state.limit += 1
-            elif failure in {
+            probing = state.probing
+            state.probing = False
+            host_down = failure in {
                 FailureKind.TIMEOUT,
                 FailureKind.CONNECT,
                 FailureKind.DNS,
                 FailureKind.RATE_LIMITED,
                 FailureKind.HTTP_5XX,
-            }:
+            }
+            if failure is FailureKind.NONE:
+                state.successes += 1
+                state.failures = max(0, state.failures - 1)
+                if state.successes % 3 == 0 and state.limit < self.max_limit:
+                    state.limit += 1
+            elif host_down:
                 state.failures += 1
                 if failure is FailureKind.RATE_LIMITED:
                     state.limit = max(1, state.limit // 2)
                 else:
                     state.limit = max(1, state.limit - 1)
-                if state.failures >= self.failure_threshold:
-                    state.open_until = time.monotonic() + self.cooldown_seconds
+                if probing or state.failures >= self.failure_threshold:
+                    # D3: cada reabertura falha alonga o cooldown, então um host
+                    # morto custa uma sonda por janela em vez de uma por URL.
+                    state.trips += 1
+                    state.open_until = time.monotonic() + min(
+                        self.max_cooldown_seconds,
+                        self.cooldown_seconds * (2 ** (state.trips - 1)),
+                    )
+            if not host_down and state.trips:
+                # O host respondeu — mesmo que esta URL seja inválida, o
+                # circuito não tem mais motivo para continuar aberto.
+                state.trips = 0
+                state.open_until = 0.0
+                state.failures = 0
+                state.limit = max(state.limit, self.initial_limit)
+                if probing:
+                    state.recoveries += 1
             self._condition.notify_all()
 
     async def reserve_retry(self, state: HostState) -> bool:
@@ -176,6 +212,9 @@ class AdaptiveHostController:
                 "circuit_open_for_ms": round(
                     max(0.0, state.open_until - now) * 1000, 2
                 ),
+                "circuit_trips": state.trips,
+                "half_open_probes": state.probes,
+                "circuit_recoveries": state.recoveries,
             }
             for host, state in sorted(self._states.items())
         }
@@ -218,6 +257,15 @@ def _failure_from_exception(exc: BaseException) -> FailureKind:
     if isinstance(exc, aiohttp.ClientConnectorError):
         return FailureKind.CONNECT
     return FailureKind.UNKNOWN
+
+
+# D7: tipos que nunca são stream. ``text/plain`` fica de fora de propósito —
+# há servidor que entrega .m3u8 assim, e o corpo é quem decide nesse caso.
+_NON_STREAM_CONTENT_TYPE = re.compile(
+    r"^\s*(?:image/|font/|application/(?:pdf|zip|x-gzip|json|javascript)"
+    r"|text/(?:css|javascript))",
+    re.IGNORECASE,
+)
 
 
 def _is_hls(url: str, content_type: str, body: bytes) -> bool:
@@ -416,6 +464,28 @@ class AsyncHttpClient:
                 )
                 return HttpValidationResult(
                     url, False, tuple(stages), failure, "html response"
+                )
+            if _NON_STREAM_CONTENT_TYPE.search(content_type):
+                # D7: imagem, PDF, fonte e afins respondem 200 e passavam por
+                # stream válido — o topo do ranking de QoS era um qr_paypal.png.
+                failure = FailureKind.CONTENT_INVALID
+                stages.append(
+                    StageResult(
+                        "http_preflight",
+                        False,
+                        elapsed,
+                        failure,
+                        "non_stream_content_type",
+                        status,
+                        len(body),
+                    )
+                )
+                return HttpValidationResult(
+                    url,
+                    False,
+                    tuple(stages),
+                    failure,
+                    f"non-stream content-type: {content_type.split(';')[0].strip()}",
                 )
             stages.append(
                 StageResult(

@@ -543,3 +543,75 @@ def test_fetch_sources_uses_async_batch_for_http_sources(project_env, monkeypatc
     assert (
         project_env["raw"] / iptv_pipeline.today_str() / "test" / "fixture.m3u"
     ).exists()
+
+
+def test_half_open_probe_returns_recovered_host_to_the_cycle() -> None:
+    """D3: host aberto ganha uma sonda por janela em vez de sumir do run."""
+
+    async def exercise() -> dict[str, int | float]:
+        controller = AdaptiveHostController(
+            initial_limit=2, failure_threshold=1, cooldown_seconds=1.0
+        )
+        state = await controller.acquire("host.test")
+        assert state is not None
+        await controller.release(state, FailureKind.CONNECT)
+        assert await controller.acquire("host.test") is None
+
+        # Vence o cooldown sem dormir: o relógio é monotônico, não injetável.
+        controller._states["host.test"].open_until = 0.0
+        probe = await controller.acquire("host.test")
+        assert probe is not None and probe.probing
+        # Enquanto a sonda decide, os demais continuam pulados.
+        assert await controller.acquire("host.test") is None
+
+        await controller.release(probe, FailureKind.NONE)
+        reopened = await controller.acquire("host.test")
+        assert reopened is not None and not reopened.probing
+        await controller.release(reopened, FailureKind.NONE)
+        return controller.stats()["host.test"]
+
+    stats = asyncio.run(exercise())
+    assert stats["half_open_probes"] == 1
+    assert stats["circuit_recoveries"] == 1
+    assert stats["circuit_trips"] == 0
+
+
+def test_failed_half_open_probe_backs_off_instead_of_retrying_every_url() -> None:
+    """D3: host morto custa uma sonda por janela, com cooldown crescente."""
+
+    async def exercise() -> tuple[float, float, int]:
+        controller = AdaptiveHostController(
+            initial_limit=2,
+            failure_threshold=1,
+            cooldown_seconds=2.0,
+            max_cooldown_seconds=600.0,
+        )
+        state = await controller.acquire("dead.test")
+        assert state is not None
+        await controller.release(state, FailureKind.DNS)
+        first = controller._states["dead.test"].open_until
+
+        controller._states["dead.test"].open_until = 0.0
+        probe = await controller.acquire("dead.test")
+        assert probe is not None
+        await controller.release(probe, FailureKind.DNS)
+        second = controller._states["dead.test"].open_until
+        return first, second, controller._states["dead.test"].trips
+
+    first, second, trips = asyncio.run(exercise())
+    assert trips == 2
+    # A segunda abertura espera o dobro da primeira.
+    assert second - first > 1.0
+
+
+def test_non_stream_content_types_are_rejected() -> None:
+    """D7: imagem e afins respondem 200 e passavam por stream válido."""
+    assert iptv_http._NON_STREAM_CONTENT_TYPE.search("image/png")
+    assert iptv_http._NON_STREAM_CONTENT_TYPE.search("application/pdf; charset=utf-8")
+    assert iptv_http._NON_STREAM_CONTENT_TYPE.search("text/css")
+    assert not iptv_http._NON_STREAM_CONTENT_TYPE.search("video/mp2t")
+    assert not iptv_http._NON_STREAM_CONTENT_TYPE.search(
+        "application/vnd.apple.mpegurl"
+    )
+    # text/plain fica de fora: há servidor que entrega .m3u8 assim.
+    assert not iptv_http._NON_STREAM_CONTENT_TYPE.search("text/plain")
