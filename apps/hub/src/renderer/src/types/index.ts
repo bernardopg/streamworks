@@ -18,6 +18,10 @@ export interface Channel {
   logo: string;
   logo_candidates?: string[];
   group: string;
+  /** Grupo cru declarado pela fonte, preservado pela canonicalização (D11). */
+  group_raw?: string;
+  /** Gênero canônico detectado pela taxonomia (D11). */
+  genre?: string;
   source: string;
   quality: "SD" | "HD" | "FHD" | "4K";
   tvg_id: string;
@@ -44,6 +48,8 @@ export interface ChannelGroup {
   logo: string;
   logo_candidates?: string[];
   group: string;
+  group_raw?: string;
+  genre?: string;
   quality: Channel["quality"];
   qualities: Channel["quality"][];
   variant_count: number;
@@ -124,6 +130,25 @@ export interface PresetsResponse {
   ok: boolean;
   default: string;
   presets: ValidationPreset[];
+}
+
+/** Contadores de enriquecimento do último pipeline run (D10/D11). */
+export interface RunInsights {
+  ok: boolean;
+  date?: string;
+  logos?: {
+    sibling_reuse_enabled: boolean;
+    reused_from_sibling: number;
+    streams_with_accessible_logo: number;
+    streams_with_logo_after_reuse: number;
+    adopted_logos: number;
+  };
+  categories?: {
+    canonical_groups: boolean;
+    canonical_groups_applied: number;
+    distinct_groups: number;
+    top_groups: [string, number][];
+  };
 }
 
 export interface RemoteJobProgress {

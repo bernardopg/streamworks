@@ -125,6 +125,64 @@ def test_get_catalog_endpoints_and_pagination_fallback(monkeypatch) -> None:
         }
 
 
+def test_run_insights_endpoint_surfaces_d10_d11_counters(monkeypatch, tmp_path: Path) -> None:
+    """O endpoint /api/run-insights lê logo_report.json e normalize.json do
+    último run e devolve só os contadores da UI de Operações."""
+    reports = tmp_path / "reports"
+    day = reports / "2026-07-25"
+    day.mkdir(parents=True)
+    (day / "logo_report.json").write_text(
+        json.dumps(
+            {
+                "sibling_reuse_enabled": True,
+                "reused_from_sibling": 1026,
+                "streams_with_accessible_logo": 8200,
+                "streams_with_logo_after_reuse": 9226,
+                "adopted_logos": 150,
+            }
+        ),
+        encoding="utf-8",
+    )
+    (day / "normalize.json").write_text(
+        json.dumps(
+            {
+                "canonical_groups": True,
+                "canonical_groups_applied": 14800,
+                "canonical_group_counts": {
+                    "Brasil": 3670,
+                    "Esportes": 2200,
+                    "Notícias": 1100,
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    # Dia mais antigo sem relatórios novos — deve ser ignorado pelo iterador.
+    (reports / "2026-07-24").mkdir()
+    monkeypatch.setattr(crs, "REPORTS_DIR", reports)
+
+    monkeypatch.setattr(crs, "shutil_which", lambda _binary: None)
+    with server_for() as (port, _store):
+        data = payload(request(port, "GET", "/api/run-insights")[2])
+
+    assert data["ok"] is True
+    assert data["date"] == "2026-07-25"
+    assert data["logos"]["reused_from_sibling"] == 1026
+    assert data["logos"]["streams_with_logo_after_reuse"] == 9226
+    assert data["categories"]["canonical_groups_applied"] == 14800
+    assert data["categories"]["distinct_groups"] == 3
+    assert data["categories"]["top_groups"][0] == ["Brasil", 3670]
+    assert len(data["categories"]["top_groups"]) == 3
+
+
+def test_run_insights_returns_empty_when_no_reports(monkeypatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(crs, "REPORTS_DIR", tmp_path / "missing")
+    monkeypatch.setattr(crs, "shutil_which", lambda _binary: None)
+    with server_for() as (port, _store):
+        data = payload(request(port, "GET", "/api/run-insights")[2])
+    assert data == {"ok": False}
+
+
 def test_get_proxy_status_config_and_static_routes(monkeypatch, tmp_path: Path) -> None:
     routed = []
 

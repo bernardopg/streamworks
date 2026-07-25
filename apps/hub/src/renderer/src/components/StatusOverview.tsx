@@ -4,8 +4,9 @@ import { apiBase, fetchValidationPresets } from '@/api/client'
 import { usePlaylistRefresh } from '@/hooks/usePlaylistRefresh'
 import PipelinePanel from './PipelinePanel'
 import KodiPanel from './KodiPanel'
+import RunInsightsPanel from './RunInsightsPanel'
 
-type Tab = 'validate' | 'pipeline' | 'kodi'
+type Tab = 'validate' | 'pipeline' | 'kodi' | 'insights'
 
 interface Props {
   categories: Category[]
@@ -107,6 +108,7 @@ export default function StatusOverview({ categories, backendState, backendReady,
     validate: 'Validar',
     pipeline: 'Pipeline',
     kodi: 'Kodi',
+    insights: 'Insights',
   }
 
   return (
@@ -265,6 +267,11 @@ export default function StatusOverview({ categories, backendState, backendReady,
         {/* ── Kodi tab ── */}
         {activeTab === 'kodi' && (
           <KodiPanel backendReady={backendReady} />
+        )}
+
+        {/* ── Insights tab ── */}
+        {activeTab === 'insights' && (
+          <RunInsightsPanel backendReady={backendReady} />
         )}
       </div>
     </section>

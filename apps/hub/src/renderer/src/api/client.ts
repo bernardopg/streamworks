@@ -6,6 +6,7 @@ import type {
   KodiStatusResponse,
   PresetsResponse,
   RemoteStatusResponse,
+  RunInsights,
 } from '@/types'
 
 // No Electron o renderer roda em origem própria e fala com o backend por URL
@@ -126,6 +127,10 @@ export async function fetchKodiStatus(): Promise<KodiStatusResponse> {
 
 export async function fetchValidationPresets(): Promise<PresetsResponse> {
   return get('/api/presets')
+}
+
+export async function fetchRunInsights(signal?: AbortSignal): Promise<RunInsights> {
+  return get('/api/run-insights', signal)
 }
 
 export async function apiPlay(url: string, title: string): Promise<void> {

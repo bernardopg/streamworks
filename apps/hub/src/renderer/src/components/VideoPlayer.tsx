@@ -834,7 +834,17 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
 
         <h2 className="mb-2 text-2xl font-black leading-tight tracking-tight text-white line-clamp-2">{channel.title}</h2>
         <div className="mb-4 flex flex-wrap gap-2 text-xs text-ink-400">
-          {channel.group && <span className="rounded-full border border-white/10 px-2.5 py-1">{channel.group}</span>}
+          {channel.group && (
+            <span
+              className="rounded-full border border-white/10 px-2.5 py-1"
+              title={channel.group_raw && channel.group_raw !== channel.group ? `Grupo da fonte: ${channel.group_raw}` : undefined}
+            >
+              {channel.group}
+              {channel.genre && channel.genre !== channel.group.toLowerCase() && (
+                <span className="ml-1 text-ink-600">· {channel.genre}</span>
+              )}
+            </span>
+          )}
           {channel.source && <span className="rounded-full border border-white/10 px-2.5 py-1 font-mono">{channel.source}</span>}
         </div>
 

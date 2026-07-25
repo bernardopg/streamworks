@@ -533,6 +533,8 @@ def _build_channel_groups(channels: list[dict]) -> list[dict]:
                 "logo_candidates": [],
                 "_has_explicit_logo": bool(ch.get("logo", "")),
                 "group": ch.get("group", ""),
+                "group_raw": ch.get("group_raw", ""),
+                "genre": ch.get("genre", ""),
                 "_seen_urls": set(),
                 "variants": [],
             }
@@ -558,6 +560,8 @@ def _build_channel_groups(channels: list[dict]) -> list[dict]:
                 "logo": ch.get("logo", ""),
                 "logo_candidates": logo_candidates,
                 "group": ch.get("group", ""),
+                "group_raw": ch.get("group_raw", ""),
+                "genre": ch.get("genre", ""),
                 "source": ch.get("source", ""),
                 "quality": ch.get("quality", "SD"),
                 "tvg_id": ch.get("tvg_id", ""),
@@ -589,6 +593,8 @@ def _build_channel_groups(channels: list[dict]) -> list[dict]:
                 "logo": grp["logo"],
                 "logo_candidates": grp["logo_candidates"],
                 "group": grp["group"],
+                "group_raw": grp["group_raw"],
+                "genre": grp["genre"],
                 "quality": qualities[0] if qualities else "SD",
                 "qualities": qualities,
                 "variant_count": len(variants),
@@ -771,6 +777,8 @@ class ChannelStore:
                     "url": url,
                     "logo": attrs.get("tvg-logo", ""),
                     "group": attrs.get("group-title", ""),
+                    "group_raw": attrs.get("iptv-group-raw", ""),
+                    "genre": attrs.get("iptv-genre", ""),
                     "source": entry.source or "",
                     "quality": _detect_quality(raw_title),
                     "tvg_id": attrs.get("tvg-id", ""),
@@ -2866,6 +2874,10 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                 )
                 return
 
+            if parsed.path == "/api/run-insights":
+                json_response(self, latest_run_insights(), cache_control="no-cache")
+                return
+
             if parsed.path == "/api/categories":
                 categories = store.get_categories()
                 json_response(
@@ -3398,6 +3410,75 @@ def _latest_validation_report() -> dict:
             except json.JSONDecodeError:
                 continue
     return {}
+
+
+def latest_run_insights() -> dict[str, object]:
+    """Compact view of the last pipeline run's enrichment stages.
+
+    Reads ``normalize.json`` and ``logo_report.json`` from the most recent
+    report directory and surfaces only the counters the Operations UI needs.
+    Keeps the payload bounded: ``canonical_group_counts`` is capped to the top
+    entries and everything else is a scalar.
+    """
+    insights: dict[str, object] = {"ok": False}
+    if not REPORTS_DIR.exists():
+        return insights
+    dated = sorted(
+        (p for p in REPORTS_DIR.iterdir() if p.is_dir()),
+        key=lambda p: p.name,
+        reverse=True,
+    )
+    for day in dated:
+        date_seen = False
+        logo_path = day / "logo_report.json"
+        if logo_path.is_file():
+            try:
+                logo = json.loads(logo_path.read_text(encoding="utf-8"))
+                insights["logos"] = {
+                    "sibling_reuse_enabled": bool(
+                        logo.get("sibling_reuse_enabled", False)
+                    ),
+                    "reused_from_sibling": int(logo.get("reused_from_sibling", 0)),
+                    "streams_with_accessible_logo": int(
+                        logo.get("streams_with_accessible_logo", 0)
+                    ),
+                    "streams_with_logo_after_reuse": int(
+                        logo.get("streams_with_logo_after_reuse", 0)
+                    ),
+                    "adopted_logos": int(logo.get("adopted_logos", 0)),
+                }
+                date_seen = True
+            except (OSError, ValueError):
+                pass
+
+        norm_path = day / "normalize.json"
+        if norm_path.is_file():
+            try:
+                norm = json.loads(norm_path.read_text(encoding="utf-8"))
+                counts = norm.get("canonical_group_counts") or {}
+                if isinstance(counts, dict):
+                    top_groups = sorted(
+                        counts.items(), key=lambda kv: (-int(kv[1]), kv[0])
+                    )[:12]
+                else:
+                    top_groups = []
+                insights["categories"] = {
+                    "canonical_groups": bool(norm.get("canonical_groups", False)),
+                    "canonical_groups_applied": int(
+                        norm.get("canonical_groups_applied", 0)
+                    ),
+                    "distinct_groups": len(counts) if isinstance(counts, dict) else 0,
+                    "top_groups": [[name, int(value)] for name, value in top_groups],
+                }
+                date_seen = True
+            except (OSError, ValueError):
+                pass
+
+        if date_seen:
+            insights["ok"] = True
+            insights["date"] = day.name
+            return insights
+    return insights
 
 
 def maybe_open(url: str) -> None:
