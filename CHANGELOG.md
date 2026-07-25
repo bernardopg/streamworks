@@ -7,6 +7,23 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [1.1.13] - 2026-07-25
+
+### Adicionado
+
+- Página de Operações do Hub ganhou aba **Insights**: mostra a herança de
+  logo entre canais irmãos (quantos streams ganharam cobertura sem nova
+  requisição, D10) e a distribuição das categorias canônicas publicadas no
+  `group-title` (top grupos com contagem e total de rótulos, D11). Dados vêm
+  do novo endpoint `GET /api/run-insights`, que lê `logo_report.json` e
+  `normalize.json` do último pipeline run.
+- O player (VideoPlayer) exibe o gênero detectado ao lado do grupo canônico e
+  revela o grupo cru declarado pela fonte no tooltip do badge quando ele
+  difere do canônico.
+- Os canais e grupos expostos pelos endpoints `/api/channels` e
+  `/api/channel-groups` agora levam `genre` (`iptv-genre`) e `group_raw`
+  (`iptv-group-raw`) preservados pela canonicalização.
+
 ## [1.1.12] - 2026-07-24
 
 ### Adicionado
@@ -301,7 +318,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Primeira release pública do StreamWorks Hub, pipeline Python e aplicativo
   Android/Android TV.
 
-[Não lançado]: https://gitlab.com/bernardopg/streamworks/-/compare/v1.1.12...main
+[Não lançado]: https://gitlab.com/bernardopg/streamworks/-/compare/v1.1.13...main
+[1.1.13]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.1.13
 [1.1.12]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.1.12
 [1.1.11]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.1.11
 [1.1.10]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.1.10
