@@ -7,6 +7,45 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [1.1.12] - 2026-07-24
+
+### Adicionado
+
+- Categorias canônicas publicadas no `group-title` do M3U: a taxonomia de
+  `classify_category` (19 gêneros em pt/en/es/de e scripts CJK/cirílico/árabe,
+  mais país inferido por convenção de nome) passa a ser o rótulo público, em
+  vez do grupo cru da fonte. O grupo original fica preservado em
+  `iptv-group-raw` e o gênero em `iptv-genre`. No `functional.m3u` real, 540
+  rótulos caíram para 130. Reverte com `IPTV_CANONICAL_GROUPS=0`.
+- Herança de logo entre canais irmãos: o mesmo canal vindo de outra fonte
+  herda a logo já verificada no run, sem nenhuma requisição nova. A identidade
+  é título normalizado + país, então não mistura homônimos de mercados
+  diferentes. Reverte com `IPTV_LOGO_SIBLING_REUSE=0`.
+- Teto de descoberta por seed configurável (`IPTV_DISCOVER_MAX_LINKS`,
+  padrão 1500); o índice do iptv-org saturava o teto anterior de 500 e
+  truncava a descoberta. Seeds mortas (404/render JS) substituídas pelas
+  versões `raw` do mesmo conteúdo.
+
+### Alterado
+
+- `CacheTtlPolicy.valid_hls` passou de 21.600 s (6 h) para 50.400 s (14 h).
+  Com as duas janelas diárias do droplet (12 h de intervalo), o TTL antigo
+  reprovava todo HLS válido duas vezes por dia — e o probe ativo responde por
+  ~87% do custo de validação. O novo valor torna a rodada vespertina
+  incremental sem alterar o caminho de código. Reverte com
+  `IPTV_CACHE_TTL_HLS_VALID=21600`.
+
+### Corrigido
+
+- `daily.json`, `run-<run_id>.json` e `validation.json` não reembutem mais os
+  sub-relatórios volumosos (`qos`, `predictions`, `live_guide`, `merge`,
+  `normalize` etc.) já gravados ao lado. Coleções acima de 64 KiB (ou
+  dicionários com mais de 200 chaves) viram um resumo `{omitted, kind, items,
+  approx_bytes, see}` apontando o arquivo com o conteúdo integral. `daily.json`
+  chegava a 182 MB por execução; o manifesto de estágios, reescrito a cada
+  estágio, pesava 60 MB e tornava a regravação quadrática. Reverte com
+  `IPTV_DAILY_REPORT_MAX_INLINE_BYTES=0`.
+
 ## [1.1.11] - 2026-07-22
 
 ### Corrigido
@@ -262,7 +301,10 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Primeira release pública do StreamWorks Hub, pipeline Python e aplicativo
   Android/Android TV.
 
-[Não lançado]: https://gitlab.com/bernardopg/streamworks/-/compare/v1.1.9...main
+[Não lançado]: https://gitlab.com/bernardopg/streamworks/-/compare/v1.1.12...main
+[1.1.12]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.1.12
+[1.1.11]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.1.11
+[1.1.10]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.1.10
 [1.1.9]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.1.9
 [1.1.8]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.1.8
 [1.1.7]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.1.7
