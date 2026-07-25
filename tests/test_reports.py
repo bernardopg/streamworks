@@ -10,7 +10,12 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from iptv_pipeline import compare_validations, render_validation_report_html
+import iptv_pipeline as pipeline_module
+from iptv_pipeline import (
+    compact_daily_report,
+    compare_validations,
+    render_validation_report_html,
+)
 
 # ─────────────────────────────── helpers ─────────────────────────────────────
 
@@ -307,3 +312,57 @@ class TestCompareValidations:
         assert result["delta_valid"] == 90 - 60
         assert result["delta_invalid"] == (120 - 90) - (100 - 60)
         assert result["delta_total"] == 120 - 100
+
+
+# ─────────────────────── D1: poda de relatórios em disco ─────────────────────
+
+
+class TestCompactDailyReport:
+    """``daily.json`` e ``run-<id>.json`` não devem reembutir sub-relatórios."""
+
+    def test_small_structures_pass_through_untouched(self) -> None:
+        report = {
+            "run_id": "abc",
+            "stage_durations_seconds": {"fetch": 1.5, "validate": 900.0},
+            "validate": {"total_checked": 10, "valid": 7},
+        }
+        assert compact_daily_report(report) == report
+
+    def test_large_list_becomes_summary_pointing_at_sidecar(self) -> None:
+        report = {
+            "run_id": "abc",
+            "validate": {
+                "total_checked": 2,
+                "qos": {"scored": 2, "streams": [{"url": "u" * 200}] * 2000},
+            },
+        }
+        compact = compact_daily_report(report)
+
+        assert compact["run_id"] == "abc"
+        assert compact["validate"]["total_checked"] == 2
+        assert compact["validate"]["qos"]["scored"] == 2
+        omitted = compact["validate"]["qos"]["streams"]
+        assert omitted["omitted"] is True
+        assert omitted["kind"] == "list"
+        assert omitted["items"] == 2000
+        assert omitted["see"] == "qos.json"
+        assert len(json.dumps(compact)) < len(json.dumps(report)) / 100
+
+    def test_dict_with_many_keys_is_summarised_instead_of_recursed(self) -> None:
+        report = {
+            "validate": {
+                "adaptive_hosts": {
+                    f"h{i}.test": {"limit": 8, "failures": i} for i in range(5000)
+                }
+            }
+        }
+        compact = compact_daily_report(report)
+
+        assert compact["validate"]["adaptive_hosts"]["kind"] == "dict"
+        assert compact["validate"]["adaptive_hosts"]["items"] == 5000
+
+    def test_disabled_by_environment_keeps_everything(self, monkeypatch) -> None:
+        report = {"validate": {"streams": [{"url": "u" * 200}] * 2000}}
+        monkeypatch.setattr(pipeline_module, "_DAILY_REPORT_MAX_INLINE_BYTES", 0)
+
+        assert compact_daily_report(report) == report

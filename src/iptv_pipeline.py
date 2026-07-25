@@ -40,8 +40,11 @@ from iptv_catalog import (
     PipelineRun,
     ambiguous_tvg_ids,
     atomic_write_json,
-    catalog_variant_fingerprint,
+    canonical_group_label,
     canonicalize_stream_url,
+    catalog_variant_fingerprint,
+    classify_category,
+    normalize_channel_title,
     publish_snapshot,
     run_metadata,
     sanitize_url,
@@ -265,6 +268,11 @@ VALIDATION_PRESETS: dict[str, dict[str, int]] = {
     # e timeout alto pra acomodar o preflight elevado.
     "tor": {"workers": 8, "timeout": 30},
 }
+# Publica ``group-title`` canônico (taxonomia de ``classify_category``) em vez
+# do grupo cru da fonte. ``IPTV_CANONICAL_GROUPS=0`` reverte sem reprocessar,
+# porque o grupo original fica preservado em ``iptv-group-raw``.
+DEFAULT_CANONICAL_GROUPS = _env_flag("IPTV_CANONICAL_GROUPS", True)
+
 DEFAULT_FETCH_TIMEOUT = int(os.environ.get("IPTV_FETCH_TIMEOUT", "45"))
 DEFAULT_FETCH_WORKERS = int(os.environ.get("IPTV_FETCH_WORKERS", "32"))
 DEFAULT_FETCH_RETRIES = int(os.environ.get("IPTV_FETCH_RETRIES", "1"))
@@ -336,6 +344,9 @@ DEFAULT_LOGO_MAX_PER_HOST = int(os.environ.get("IPTV_LOGO_MAX_PER_HOST", "4"))
 DEFAULT_LOGO_TTL = int(os.environ.get("IPTV_LOGO_TTL", "86400"))
 DEFAULT_LOGO_NEGATIVE_TTL = int(os.environ.get("IPTV_LOGO_NEGATIVE_TTL", "604800"))
 DEFAULT_LOGO_ADOPT = _env_flag("IPTV_LOGO_ADOPT", True)
+# Herança de logo entre o mesmo canal vindo de fontes diferentes; não faz
+# nenhuma requisição nova, só reutiliza um resultado já verificado no run.
+DEFAULT_LOGO_SIBLING_REUSE = _env_flag("IPTV_LOGO_SIBLING_REUSE", True)
 
 # Probe ativo com ffmpeg: ffmpeg NÃO suporta proxy SOCKS (não há protocolo `socks`
 # em `ffmpeg -protocols`), então sob Tor/SOCKS ele conectaria DIRETO ao stream e
@@ -1010,7 +1021,10 @@ def record_run_stage(stage: str, report: dict[str, Any]) -> None:
     stages = existing.get("stages", {}) if isinstance(existing, dict) else {}
     if not isinstance(stages, dict):
         stages = {}
-    stages[stage] = report
+    # D1: o manifesto é reescrito a cada estágio; embutir as listas por stream
+    # o levava a 60 MB e tornava a regravação quadrática. O conteúdo integral
+    # continua no relatório do próprio estágio.
+    stages[stage] = compact_daily_report(report, key=stage)
     atomic_write_json(
         path,
         {
@@ -2685,6 +2699,11 @@ def write_playlist(
 
 _DISCOVER_CACHE_TTL = int(os.environ.get("IPTV_DISCOVER_CACHE_TTL", "86400"))
 _DISCOVER_WORKERS = int(os.environ.get("IPTV_DISCOVER_WORKERS", "8"))
+# O índice oficial do iptv-org sozinho já saturava o teto de 500 links por seed
+# (raw_links=500, found=499 em 2026-07-25), ou seja, a descoberta vinha sendo
+# truncada. Cada link virou candidato a fonte, não a stream: o custo real fica
+# no fetch, que tem os próprios limites.
+DEFAULT_DISCOVER_MAX_LINKS = int(os.environ.get("IPTV_DISCOVER_MAX_LINKS", "1500"))
 
 # --------------------------------------------------------------------------- #
 # Descoberta FAST direta via API (canais gratuitos ad-supported)
@@ -2862,7 +2881,9 @@ def _discover_extract_links(
 
 
 @pipeline_stage
-def discover_sources(max_links: int = 500, workers: int = _DISCOVER_WORKERS) -> dict:
+def discover_sources(
+    max_links: int = DEFAULT_DISCOVER_MAX_LINKS, workers: int = _DISCOVER_WORKERS
+) -> dict:
     """Crawla seeds em paralelo, extrai URLs M3U e salva em `data/discovered/<data>/`."""
     today = today_str()
     out_dir = DISCOVERY_DIR / today
@@ -3587,6 +3608,8 @@ def normalize_playlist(input_file: Path | None = None) -> dict:
     dropped = 0
     dropped_blocked_host = 0
     invalid_logos_removed = 0
+    canonical_groups_applied = 0
+    canonical_group_counts: dict[str, int] = {}
     _norm_milestone = 250_000
 
     for i, entry in enumerate(entry_iter, 1):
@@ -3623,6 +3646,25 @@ def normalize_playlist(input_file: Path | None = None) -> dict:
         seen.add(identity_key)
         entry.attrs.setdefault("group-title", entry.source_group or "sem-grupo")
         entry.attrs.setdefault("tvg-name", entry.title)
+        if DEFAULT_CANONICAL_GROUPS:
+            raw_group = str(entry.attrs.get("group-title", ""))
+            category = classify_category(
+                entry.title,
+                entry.attrs,
+                source_group_raw=raw_group,
+                source=entry.source,
+            )
+            label = canonical_group_label(category.genre, category.country)
+            # O gênero em si não vai para o M3U: o rótulo já o codifica e o
+            # catálogo o persiste. Cada atributo extra custa ~20 B × 35 mil
+            # entradas no artefato que o Android baixa.
+            if label != raw_group:
+                # O grupo declarado pela fonte continua disponível para
+                # auditoria e para reverter a mudança sem reprocessar.
+                entry.attrs["iptv-group-raw"] = raw_group
+                entry.attrs["group-title"] = label
+                canonical_groups_applied += 1
+            canonical_group_counts[label] = canonical_group_counts.get(label, 0) + 1
         raw_logo = str(entry.attrs.get("tvg-logo", "")).strip()
         if raw_logo:
             clean_logo = normalize_logo_reference(raw_logo)
@@ -3724,6 +3766,11 @@ def normalize_playlist(input_file: Path | None = None) -> dict:
         "blocked_hosts_count": len(blocked_hosts),
         "unique_urls": len(seen),
         "canonical_unique_urls": len(seen),
+        "canonical_groups": DEFAULT_CANONICAL_GROUPS,
+        "canonical_groups_applied": canonical_groups_applied,
+        "canonical_group_counts": dict(
+            sorted(canonical_group_counts.items(), key=lambda kv: (-kv[1], kv[0]))
+        ),
     }
     attach_run_metadata(report)
     report_dir = REPORTS_DIR / today
@@ -4042,6 +4089,19 @@ def _entry_logo_country(entry: Entry) -> str:
     return ""
 
 
+def _logo_identity(entry: Entry) -> tuple[str, str]:
+    """Identidade de canal usada para herdar logo entre fontes diferentes.
+
+    Título normalizado (sem sufixo técnico) mais país, para não unir um "Globo"
+    brasileiro a um homônimo de outro mercado. Título vazio devolve identidade
+    vazia, que o chamador ignora.
+    """
+    title = normalize_channel_title(entry.title)
+    if not title:
+        return ("", "")
+    return (title, _entry_logo_country(entry))
+
+
 @pipeline_stage
 def scan_logos(input_file: Path | None = None) -> dict[str, object]:
     """Coleta opcional de logos; falhas não afetam a playlist funcional."""
@@ -4205,6 +4265,8 @@ def scan_logos(input_file: Path | None = None) -> dict[str, object]:
     adopted_logos: dict[str, str] = {}
     replace_existing_logos: set[str] = set()
     fallback_successes = 0
+    sibling_logos: dict[tuple[str, str], str] = {}
+    sibling_missing: list[tuple[Entry, tuple[str, str]]] = []
     for entry in entries:
         entry_rows = selected_rows_by_entry.get(id(entry), [])
         candidate_results = [results[row[1]] for row in entry_rows if row[1] in results]
@@ -4254,6 +4316,33 @@ def scan_logos(input_file: Path | None = None) -> dict[str, object]:
             coverage_row["accessible"] += int(accessible)
             coverage_row["inaccessible"] += int(observed and not accessible)
             coverage_row["not_tested"] += int(not observed)
+        identity = _logo_identity(entry)
+        if identity[0]:
+            if accessible:
+                sibling_logos.setdefault(identity, accessible_results[0].url)
+            else:
+                sibling_missing.append((entry, identity))
+
+    # O mesmo canal chega por várias fontes: basta uma delas ter logo acessível
+    # para as demais herdarem, sem nenhuma requisição extra. É a maior fonte de
+    # cobertura disponível de graça — a adivinhação de URL curada acerta menos
+    # de 1% das tentativas.
+    reused_from_sibling = 0
+    if DEFAULT_LOGO_SIBLING_REUSE:
+        for entry, identity in sibling_missing:
+            logo_url = sibling_logos.get(identity)
+            if not logo_url or entry.url in adopted_logos:
+                continue
+            adopted_logos[entry.url] = logo_url
+            if str(entry.attrs.get("tvg-logo", "")).strip():
+                replace_existing_logos.add(entry.url)
+            reused_from_sibling += 1
+        if reused_from_sibling:
+            feedback(
+                f"logos: {reused_from_sibling} streams herdaram logo de um "
+                f"canal irmão já verificado"
+            )
+
     with catalog_shadow() as catalog:
         run = current_pipeline_run()
         if catalog is not None and run is not None:
@@ -4364,6 +4453,10 @@ def scan_logos(input_file: Path | None = None) -> dict[str, object]:
             "revalidated_not_modified": revalidated_not_modified,
             "fallback_attempted": len(fallback_rows),
             "fallback_successes": fallback_successes,
+            "sibling_reuse_enabled": DEFAULT_LOGO_SIBLING_REUSE,
+            "reused_from_sibling": reused_from_sibling,
+            "streams_with_logo_after_reuse": streams_with_accessible_logo
+            + reused_from_sibling,
             "adopted_logos": len(adopted_logos),
             "replaced_declared_logos": len(replace_existing_logos),
             "adopted_lines": adopted_lines,
@@ -5245,8 +5338,16 @@ def validate_playlist(
 
     report_html = render_validation_report_html(report, report_dir)
     report["report_html"] = str(report_html)
+    # D1: ``qos``, ``predictions`` e ``live_guide`` já foram gravados como
+    # relatórios próprios neste mesmo diretório. Em disco basta o resumo com o
+    # ponteiro; o dicionário devolvido segue completo para o chamador.
+    on_disk = dict(report)
+    for key in ("qos", "predictions", "live_guide"):
+        value = on_disk.get(key)
+        if isinstance(value, dict):
+            on_disk[key] = compact_daily_report(value, key=key)
     (report_dir / "validation.json").write_text(
-        json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
+        json.dumps(on_disk, ensure_ascii=False, indent=2), encoding="utf-8"
     )
     record_run_stage("validate", report)
     return report
@@ -6504,6 +6605,92 @@ def prune_snapshots(keep: int = 10, apply: bool = False) -> dict[str, object]:
     return result
 
 
+# D1: cada estágio já grava o próprio relatório em ``data/reports/<dia>``.
+# Reembutir essas listas em ``daily.json`` custava 182 MB por execução em
+# produção sem acrescentar informação. O relatório em memória continua íntegro
+# para quem chama ``daily_refresh``; só a cópia em disco é podada.
+_DAILY_REPORT_MAX_INLINE_BYTES = int(
+    os.environ.get("IPTV_DAILY_REPORT_MAX_INLINE_BYTES", "65536")
+)
+_DAILY_REPORT_MAX_KEYS = int(os.environ.get("IPTV_DAILY_REPORT_MAX_KEYS", "200"))
+# Onde o conteúdo integral continua disponível, por nome de chave.
+_DAILY_REPORT_SIDECARS = {
+    "dedup": "dedup.json",
+    "fetch": "fetch.json",
+    "live_guide": "live_guide.json",
+    "logos": "logo_report.json",
+    "merge": "merge.json",
+    "normalize": "normalize.json",
+    "predictions": "predictions.json",
+    "profiles": "profiles.json",
+    "qos": "qos.json",
+    "snapshot": "run.json",
+    "validate": "validation.json",
+}
+
+
+def _json_size(value: Any) -> int:
+    try:
+        return len(json.dumps(value, ensure_ascii=False, default=str))
+    except (TypeError, ValueError, RecursionError):
+        return 0
+
+
+def compact_daily_report(
+    value: Any,
+    *,
+    key: str = "",
+    sidecar: str = "",
+    max_bytes: int | None = None,
+    max_keys: int | None = None,
+) -> Any:
+    """Substitui coleções volumosas por um resumo com ponteiro ao sub-relatório.
+
+    Escalares e coleções pequenas passam intactos, de modo que campos lidos por
+    consumidores (``run_id``, ``stage_durations_seconds``, contadores de cada
+    estágio) continuam presentes com o mesmo nome e tipo.
+    """
+    limit = _DAILY_REPORT_MAX_INLINE_BYTES if max_bytes is None else max_bytes
+    key_limit = _DAILY_REPORT_MAX_KEYS if max_keys is None else max_keys
+    if limit <= 0 or not isinstance(value, (dict, list)):
+        return value
+    sidecar = _DAILY_REPORT_SIDECARS.get(key, sidecar)
+    size = _json_size(value)
+    if size <= limit:
+        return value
+    summary: dict[str, Any] = {
+        "omitted": True,
+        "items": len(value),
+        "approx_bytes": size,
+    }
+    if sidecar:
+        summary["see"] = sidecar
+    if isinstance(value, list):
+        summary["kind"] = "list"
+        return summary
+    if len(value) > key_limit:
+        summary["kind"] = "dict"
+        return summary
+    return {
+        name: compact_daily_report(
+            item,
+            key=name,
+            sidecar=sidecar,
+            max_bytes=limit,
+            max_keys=key_limit,
+        )
+        for name, item in value.items()
+    }
+
+
+def _write_daily_report(report: dict) -> None:
+    """Grava ``daily.json`` já podado, sem tocar no relatório em memória."""
+    (REPORTS_DIR / today_str() / "daily.json").write_text(
+        json.dumps(compact_daily_report(report), ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+
+
 def _daily_refresh_in_run(
     run: PipelineRun,
     legacy_current: Path,
@@ -6587,9 +6774,7 @@ def _run_daily_in_workspace(
         ]
     report["stats"] = final_stats
     report["dashboard"] = str(render_dashboard(final_stats))
-    (REPORTS_DIR / today_str() / "daily.json").write_text(
-        json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
+    _write_daily_report(report)
     return report
 
 
@@ -6639,9 +6824,7 @@ def daily_refresh(
                 "status": "failed",
                 "error": f"{type(exc).__name__}: {str(exc)[:300]}",
             }
-        (REPORTS_DIR / today_str() / "daily.json").write_text(
-            json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
-        )
+        _write_daily_report(report)
     return report
 
 
@@ -7563,7 +7746,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     p = sub.add_parser("discover", help="descobre novas fontes M3U a partir dos seeds")
-    p.add_argument("--max-links", type=int, default=500)
+    p.add_argument("--max-links", type=int, default=DEFAULT_DISCOVER_MAX_LINKS)
     p.add_argument("--workers", type=int, default=_DISCOVER_WORKERS)
     p.add_argument(
         "--profile",

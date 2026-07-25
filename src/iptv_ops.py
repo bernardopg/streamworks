@@ -91,6 +91,7 @@ from iptv_pipeline import (  # noqa: E402
     compress_old_data,
     daily_refresh,
     daily_cli_summary,
+    DEFAULT_DISCOVER_MAX_LINKS,
     discover_sources,
     fetch_fast_pluto,
     parse_cli_playlist,
@@ -2280,7 +2281,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=lambda args: _cmd_dashboard_compare(args))
 
     p = sub.add_parser("discover", help="descobre novas fontes M3U a partir dos seeds")
-    p.add_argument("--max-links", type=int, default=500)
+    p.add_argument("--max-links", type=int, default=DEFAULT_DISCOVER_MAX_LINKS)
     p.add_argument("--workers", type=int, default=8)
     p.set_defaults(func=lambda args: discover_sources(args.max_links, args.workers))
 

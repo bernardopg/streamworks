@@ -54,6 +54,13 @@ playlists/snapshots/<run_id>/manifest.json
 Relatórios e playlists podem conter metadados privados. Não os anexe a issues,
 MRs ou releases sem sanitização.
 
+`daily.json` e `run-<run_id>.json` guardam apenas o resumo de cada estágio: as
+coleções por stream ficam no relatório do próprio estágio, e no lugar delas
+aparece um marcador com `omitted`, `items` e `see` apontando o arquivo com o
+conteúdo integral. `IPTV_DAILY_REPORT_MAX_INLINE_BYTES=0` desativa a poda.
+`validation.json` segue o mesmo critério para `qos`, `predictions` e
+`live_guide`, que já têm arquivo próprio no mesmo diretório.
+
 ## Diagnóstico seguro
 
 1. Execute `streamworks stats` e confirme o `run_id`, snapshot e frescor.

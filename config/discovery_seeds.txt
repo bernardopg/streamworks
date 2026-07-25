@@ -1,20 +1,28 @@
 # name|url|group|notes|mode
+# Verificado em 2026-07-25: seeds que respondiam 404 ou dependem de render JS
+# foram substituídas pela versão raw do mesmo conteúdo, que é HTML/markdown
+# estático e sempre acessível ao crawler. O rendimento de cada seed fica em
+# data/discovered/<data>/manifest.json (campos raw_links e found).
 iptv_org_repo|https://github.com/iptv-org/iptv|discovery|Repo principal do ecossistema iptv-org|crawl
 iptv_org_playlists|https://github.com/iptv-org/iptv/blob/master/PLAYLISTS.md|discovery|Indice oficial de playlists publicas|crawl
+iptv_org_playlists_raw|https://raw.githubusercontent.com/iptv-org/iptv/master/PLAYLISTS.md|discovery|Mesmo indice em markdown cru (sem truncar no HTML do GitHub)|crawl
+iptv_org_readme_raw|https://raw.githubusercontent.com/iptv-org/iptv/master/README.md|discovery|README cru do iptv-org com os indices publicados|crawl
 iptv_org_index|https://iptv-org.github.io/iptv/index.m3u|discovery|Playlist principal publicada pelo projeto|fetch
 iptv_org_country_index|https://iptv-org.github.io/iptv/index.country.m3u|discovery|Indice oficial por pais|fetch
 iptv_org_category_index|https://iptv-org.github.io/iptv/index.category.m3u|discovery|Indice oficial por categoria|fetch
+iptv_org_language_index|https://iptv-org.github.io/iptv/index.language.m3u|discovery|Indice oficial por idioma|fetch
+iptv_org_region_index|https://iptv-org.github.io/iptv/index.region.m3u|discovery|Indice oficial por regiao|fetch
+iptv_org_site|https://iptv-org.github.io/|discovery|Pagina inicial do projeto com os indices publicados|crawl
 awesome_iptv|https://github.com/iptv-org/awesome-iptv|discovery|Lista curada de recursos e listas do ecossistema IPTV|crawl
+awesome_iptv_raw|https://raw.githubusercontent.com/iptv-org/awesome-iptv/master/README.md|discovery|README cru da lista curada (55 KB de links, o HTML entrega 2)|crawl
 freetv_brazil_md|https://github.com/Free-TV/IPTV/blob/master/lists/brazil.md|discovery|Indice de fontes brasileiras do Free-TV/IPTV|crawl
+freetv_readme_raw|https://raw.githubusercontent.com/Free-TV/IPTV/master/README.md|discovery|README cru do Free-TV com o indice de playlists por pais|crawl
 romaxa55_repo|https://github.com/Romaxa55/world_ip_tv|discovery|Repo com playlists auto-verificadas por pais|crawl
 m3upt_repo|https://github.com/LITUATUI/M3UPT|discovery|Repo legal portugues (RTP/SIC/TVI) com radio e EPG|crawl
+m3upt_readme_raw|https://raw.githubusercontent.com/LITUATUI/M3UPT/main/README.md|discovery|README cru do M3UPT com as listas publicadas|crawl
 freetv_repo|https://github.com/Free-TV/IPTV|discovery|Repositorio Free-TV — playlists FTA legais por pais|crawl
 maurovsky_repo|https://github.com/Maurovsky/IPTV_BR|discovery|Repo FTA brasileiro Maurovsky|crawl
 yang_repo|https://github.com/YanG-1989/m3u|discovery|Agregador publico YanG-1989 (organizado por pais)|crawl
-iptv_org_categories_idx|https://iptv-org.github.io/iptv/categories/|discovery|Indice de categorias (sports/news/movies/...) — FTA + FAST|crawl
-iptv_org_regions_idx|https://iptv-org.github.io/iptv/regions/|discovery|Indice de regioes (amer/...) — FTA|crawl
-iptv_org_languages_idx|https://iptv-org.github.io/iptv/languages/|discovery|Indice de fatias por idioma (por/eng/spa/...) — FTA|crawl
+yang_readme_raw|https://raw.githubusercontent.com/YanG-1989/m3u/main/README.md|discovery|README cru do agregador YanG-1989|crawl
 awesome_iptv_hub|https://github.com/iptv-org/awesome-iptv|discovery|Hub de links da comunidade iptv-org (players, listas, EPG)|crawl
-github_topic_iptv_playlist|https://github.com/topics/iptv-playlist|discovery|Topic GitHub iptv-playlist (repos recentes)|crawl
-github_topic_m3u_playlist|https://github.com/topics/m3u-playlist|discovery|Topic GitHub m3u-playlist|crawl
 hai_iptv_gitlab|https://gitlab.com/therealteacher/hAI-iptv_List|discovery|Repo GitLab DACH legal com listas m3u|crawl

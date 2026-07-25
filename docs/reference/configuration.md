@@ -358,7 +358,7 @@ Todas sobrescrevem os padrões do código sem alterar arquivos de config.
 | `IPTV_CACHE_TTL_VALID`   | `604800` | TTL-base para sucessos HTTP estáveis                                              |
 | `IPTV_CACHE_TTL_INVALID` | `86400`  | TTL-base para falhas definitivas                                                  |
 | `IPTV_CACHE_TTL_HTTP_VALID` | `IPTV_CACHE_TTL_VALID` | TTL de sucesso para HTTP progressivo                                      |
-| `IPTV_CACHE_TTL_HLS_VALID` | `21600` | TTL de sucesso para HLS (`.m3u8`), mais volátil                                  |
+| `IPTV_CACHE_TTL_HLS_VALID` | `50400` | TTL de sucesso para HLS (`.m3u8`). Cobre de propósito mais que o intervalo entre as duas janelas diárias: com 6 h todo HLS válido era reprovado duas vezes por dia, e o probe ativo é ~87% do custo da validação |
 | `IPTV_CACHE_TTL_TOKENIZED_VALID` | `3600` | TTL de sucesso para URL com parâmetro sensível (token/sig/session etc.)  |
 | `IPTV_CACHE_TTL_TRANSIENT_INVALID` | `3600` | TTL para timeout, DNS, conexão, 429 e 5xx                                |
 | `IPTV_CACHE_TTL_DEFINITIVE_INVALID` | `IPTV_CACHE_TTL_INVALID` | TTL para falhas não transitórias                              |
@@ -401,6 +401,21 @@ segura e variantes que diferem apenas por query. Queries nunca são removidas
 automaticamente: aparecem apenas como revisão. Em `qos.json` e
 `live_guide.json`, `ambiguous_tvg_ids` indica IDs que foram resolvidos por
 título/categoria composta, evitando unir canais de regiões diferentes.
+
+### Categorias canônicas publicadas
+
+`group-title` no M3U publicado usa a taxonomia canônica de
+`classify_category` (gênero e, na falta dele, país), em vez do grupo cru da
+fonte — que misturava idioma, país, marca e gênero em centenas de rótulos
+diferentes. O grupo original nunca é perdido: fica em `iptv-group-raw` na mesma
+linha `#EXTINF`, e o gênero detectado em `iptv-genre`.
+
+| Variável | Padrão | Descrição |
+| --- | --- | --- |
+| `IPTV_CANONICAL_GROUPS` | `1` | Publica o rótulo canônico em `group-title`. `0` mantém o grupo declarado pela fonte; a reversão não exige reprocessar nada, porque o valor cru está em `iptv-group-raw`. |
+
+Sem gênero reconhecido, o rótulo cai para o país (`Brasil`, `Estados Unidos`,
+sigla ISO em maiúsculas para os demais) e, na falta dos dois, para `Geral`.
 
 ### Rate limiting por host
 
@@ -467,6 +482,8 @@ URLs são persistidas somente como HMAC opaca e referência sem valores de query
 | `IPTV_LOGO_MAX_PER_HOST` | `4` | Máximo simultâneo contra um mesmo host. |
 | `IPTV_LOGO_TTL` | `86400` | TTL em segundos da observação; evita novo GET da mesma URL. |
 | `IPTV_LOGO_NEGATIVE_TTL` | `604800` | TTL de 404/410, URL inválida ou bloqueada; evita repetir falhas permanentes por 7 dias. |
+| `IPTV_LOGO_ADOPT` | `1` | Reescreve `tvg-logo` nas playlists da execução com a logo verificada. |
+| `IPTV_LOGO_SIBLING_REUSE` | `1` | O mesmo canal vindo de outra fonte herda a logo já verificada no run, sem nenhuma requisição nova. A identidade é título normalizado + país, então não mistura homônimos de mercados diferentes. |
 
 ### Saúde comparativa, discovery e watchdog
 
@@ -539,6 +556,7 @@ eles nunca interrompem a validação atual.
 | -------------------------- | ------- | -------------------------------------------------------------------------------------- |
 | `IPTV_DISCOVER_WORKERS`    | `8`     | Threads paralelas para crawl de seeds durante `streamworks discover`                        |
 | `IPTV_DISCOVER_CACHE_TTL`  | `86400` | TTL em segundos do cache de páginas crawladas (1 dia). `0` desativa o cache de crawl   |
+| `IPTV_DISCOVER_MAX_LINKS`  | `1500`  | Teto de links extraídos por seed. O índice do iptv-org saturava o teto anterior de 500, truncando a descoberta |
 
 ```bash
 # Crawl mais agressivo sem cache

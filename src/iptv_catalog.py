@@ -302,9 +302,14 @@ class CacheTtlPolicy:
             valid_http=int(
                 os.environ.get("IPTV_CACHE_TTL_HTTP_VALID", str(legacy_valid))
             ),
+            # D8: o TTL precisa cobrir mais que o intervalo entre duas janelas
+            # diárias (12 h no droplet), senão todo HLS válido é reprovado duas
+            # vezes por dia — e o probe ativo responde por ~87% do custo da
+            # validação. 14 h mantém um teste completo por dia sem manter um
+            # HLS morto por mais de um ciclo.
             valid_hls=int(
                 os.environ.get(
-                    "IPTV_CACHE_TTL_HLS_VALID", str(min(legacy_valid, 21600))
+                    "IPTV_CACHE_TTL_HLS_VALID", str(min(legacy_valid, 50400))
                 )
             ),
             valid_tokenized=int(
@@ -484,23 +489,280 @@ _COUNTRY_RULES = (
     ("br", re.compile(r"\b(?:brasil|brazil|br\b|globo|sbt|record|band)", re.I)),
     ("pt", re.compile(r"\b(?:portugal|portugu[eê]s)", re.I)),
     ("us", re.compile(r"\b(?:usa|united states|cnn|fox)", re.I)),
+    # Marcadores CJK aparecem no grupo das fontes chinesas, que não usam
+    # ``tvg-country``. Regiões específicas vêm antes do continente.
+    ("tw", re.compile(r"台湾|台灣")),
+    ("hk", re.compile(r"香港")),
+    ("cn", re.compile(r"中国|中國|大陆|大陸|央视|衛視|卫视")),
 )
 _LANGUAGE_RULES = (
     ("pt", re.compile(r"\b(?:portugu[eê]s|dublado|legendado|brasil)", re.I)),
     ("en", re.compile(r"\b(?:english|eng\b|usa|united states)", re.I)),
     ("es", re.compile(r"\b(?:espa[nñ]ol|latino)", re.I)),
 )
+# As regras são avaliadas em ordem: a primeira que casar vence. Gêneros
+# específicos vêm antes dos genéricos para que "Disney Junior" caia em ``kids``
+# e não em ``entertainment``. Tokens CJK/cirílicos/árabes entram sem ``\b``
+# porque nesses scripts não existe fronteira de palavra ASCII.
 _GENRE_RULES = (
     (
         "sports",
-        re.compile(r"\b(?:sport|esporte|futebol|soccer|nba|nfl|ufc|tennis|f1)", re.I),
+        re.compile(
+            r"\b(?:sports?|esporte|deporte|futebol|f[uú]tbol|soccer|nba|nfl|nhl|mlb"
+            r"|ufc|tennis|t[eê]nis|f1|formula ?1|premier league|la ?liga|espn"
+            r"|sportv|dazn|eurosport|olymp)|体育|竞技|спорт|رياضة",
+            re.I,
+        ),
     ),
-    ("news", re.compile(r"\b(?:news|not[ií]cia|jornal|cnn)", re.I)),
-    ("kids", re.compile(r"\b(?:kids?|infantil|cartoon|disney)", re.I)),
-    ("movies", re.compile(r"\b(?:filme|movie|cinema)", re.I)),
-    ("series", re.compile(r"\b(?:s[eé]rie|series|epis[oó]dio)", re.I)),
-    ("music", re.compile(r"\b(?:music|m[uú]sica|mtv)", re.I)),
+    (
+        "news",
+        re.compile(
+            r"\b(?:news|not[ií]cia|noticias|jornal|journal|nachrichten|informaci[oó]n"
+            r"|cnn|bbc world|euronews|globonews|record news|al ?jazeera|rt news"
+            r"|bloomberg|cnbc)|新闻|资讯|новости|أخبار",
+            re.I,
+        ),
+    ),
+    (
+        "kids",
+        re.compile(
+            r"\b(?:kids?|infantil|ni[nñ]os|cartoon|desenho|anima[cç][aã]o|anime"
+            r"|disney|nickelodeon|nick ?jr|discovery kids|cartoonito|boomerang"
+            r"|baby ?tv|gloob|looney)|少儿|动画|卡通|детск",
+            re.I,
+        ),
+    ),
+    (
+        "movies",
+        re.compile(
+            r"\b(?:filmes?|movies?|cine(?:ma)?|pel[ií]cula|kino|telecine|hbo"
+            r"|megapix|paramount|cinemax|starz)|电影|影院|кино|أفلام",
+            re.I,
+        ),
+    ),
+    (
+        "series",
+        re.compile(
+            r"\b(?:s[eé]ries?|epis[oó]dio|novelas?|dorama|sitcom|universal ?tv"
+            r"|warner ?channel|sony ?channel|ax[nm])|剧集|连续剧|сериал",
+            re.I,
+        ),
+    ),
+    (
+        "music",
+        re.compile(
+            r"\b(?:music|m[uú]sica|musik|mtv|vevo|sertanejo|pagode|rock|jazz"
+            r"|clip(?:es)?|karaok)|音乐|музык|موسيقى",
+            re.I,
+        ),
+    ),
+    (
+        "documentary",
+        re.compile(
+            r"\b(?:document[aá]r|documentar(?:y|ies)|discovery(?! kids)|history"
+            r"|hist[oó]ria|nat ?geo|national geographic|animal planet|investiga"
+            r"|curiosity)|纪录|документ|وثائقي",
+            re.I,
+        ),
+    ),
+    (
+        "religious",
+        re.compile(
+            r"\b(?:religi|igreja|gospel|cristã|crist[aã]o|cat[oó]lic|evang[eé]lic"
+            r"|church|islam|quran|cor[aã]o|god ?tv|ewtn|cancao nova|can[cç][aã]o nova"
+            r"|rede ?vida|aparecida)|宗教|религиоз|ديني",
+            re.I,
+        ),
+    ),
+    (
+        "legislative",
+        re.compile(
+            r"\b(?:legislat|senado|c[aâ]mara|assembleia|parlament|congress|tv ?justi"
+            r"|governo|prefeitura|c-span)|议会|парламент",
+            re.I,
+        ),
+    ),
+    (
+        "education",
+        re.compile(
+            r"\b(?:educa|ensino|escola|university|universidad|curso|ted ?talk"
+            r"|futura|unesp|univesp)|教育|образован|تعليم",
+            re.I,
+        ),
+    ),
+    (
+        "lifestyle",
+        re.compile(
+            r"\b(?:lifestyle|estilo de vida|culin[aá]ri|cook|food|gourmet|receita"
+            r"|casa|decora|fashion|moda|sa[uú]de|health|fitness|life ?time|hgtv"
+            r"|discovery ?home)|生活|美食",
+            re.I,
+        ),
+    ),
+    (
+        "travel",
+        re.compile(
+            r"\b(?:travel|viagen?s?|turismo|tourism|voyage|explor)|旅游|путешеств",
+            re.I,
+        ),
+    ),
+    (
+        "business",
+        re.compile(
+            r"\b(?:business|neg[oó]cios|economia|econom(?:y|ic)|finance|financ|market"
+            r"|bolsa|forex)|财经|бизнес|اقتصاد",
+            re.I,
+        ),
+    ),
+    (
+        "science",
+        re.compile(
+            r"\b(?:science|ci[eê]ncia|tech|tecnologia|space|astronom|nasa)|科技|наука",
+            re.I,
+        ),
+    ),
+    (
+        "comedy",
+        re.compile(r"\b(?:comedy|com[eé]dia|humor|stand ?up)|喜剧|юмор", re.I),
+    ),
+    (
+        "shopping",
+        re.compile(r"\b(?:shopping|compras|teleshop|home ?shop|polishop)|购物", re.I),
+    ),
+    (
+        "weather",
+        re.compile(r"\b(?:weather|clima|meteoro|tempo agora)|天气|погода", re.I),
+    ),
+    (
+        "radio",
+        re.compile(r"\b(?:r[aá]dio|radio ?fm|fm \d{2,3}[,.]\d|am \d{3,4})|广播", re.I),
+    ),
+    (
+        "entertainment",
+        re.compile(
+            r"\b(?:entertainment|entretenimento|variedades|variety|reality|talk ?show"
+            r"|geral|general|generalista|abertos?|open ?tv)|综合|娱乐|развлекат",
+            re.I,
+        ),
+    ),
 )
+
+# Rótulo publicado em ``group-title``. Só existe rótulo para gênero conhecido;
+# o resto cai para país ou "Geral" em ``canonical_group_label``.
+_GENRE_LABELS = {
+    "business": "Negócios",
+    "comedy": "Comédia",
+    "documentary": "Documentários",
+    "education": "Educação",
+    "entertainment": "Entretenimento",
+    "kids": "Infantil",
+    "legislative": "Legislativo",
+    "lifestyle": "Estilo de Vida",
+    "movies": "Filmes",
+    "music": "Música",
+    "news": "Notícias",
+    "radio": "Rádio",
+    "religious": "Religioso",
+    "science": "Ciência",
+    "series": "Séries",
+    "shopping": "Compras",
+    "sports": "Esportes",
+    "travel": "Viagem",
+    "weather": "Clima",
+}
+
+_COUNTRY_LABELS = {
+    "ar": "Argentina",
+    "at": "Áustria",
+    "au": "Austrália",
+    "be": "Bélgica",
+    "bo": "Bolívia",
+    "br": "Brasil",
+    "ca": "Canadá",
+    "ch": "Suíça",
+    "cl": "Chile",
+    "cn": "China",
+    "co": "Colômbia",
+    "cz": "Tchéquia",
+    "de": "Alemanha",
+    "dk": "Dinamarca",
+    "ec": "Equador",
+    "es": "Espanha",
+    "fi": "Finlândia",
+    "fr": "França",
+    "gb": "Reino Unido",
+    "gr": "Grécia",
+    "ie": "Irlanda",
+    "in": "Índia",
+    "it": "Itália",
+    "jp": "Japão",
+    "kr": "Coreia do Sul",
+    "mx": "México",
+    "nl": "Países Baixos",
+    "no": "Noruega",
+    "nz": "Nova Zelândia",
+    "pe": "Peru",
+    "pl": "Polônia",
+    "pt": "Portugal",
+    "py": "Paraguai",
+    "ro": "Romênia",
+    "ru": "Rússia",
+    "se": "Suécia",
+    "tr": "Turquia",
+    "us": "Estados Unidos",
+    "uy": "Uruguai",
+    "ve": "Venezuela",
+    "ae": "Emirados Árabes",
+    "ao": "Angola",
+    "bg": "Bulgária",
+    "cr": "Costa Rica",
+    "cu": "Cuba",
+    "do": "República Dominicana",
+    "eg": "Egito",
+    "gt": "Guatemala",
+    "hr": "Croácia",
+    "hu": "Hungria",
+    "id": "Indonésia",
+    "il": "Israel",
+    "is": "Islândia",
+    "ma": "Marrocos",
+    "mz": "Moçambique",
+    "ng": "Nigéria",
+    "pa": "Panamá",
+    "ph": "Filipinas",
+    "pk": "Paquistão",
+    "rs": "Sérvia",
+    "sa": "Arábia Saudita",
+    "sg": "Singapura",
+    "sk": "Eslováquia",
+    "th": "Tailândia",
+    "ua": "Ucrânia",
+    "vn": "Vietnã",
+    "za": "África do Sul",
+    "hk": "Hong Kong",
+    "tw": "Taiwan",
+}
+
+CANONICAL_GROUP_FALLBACK = "Geral"
+
+
+def canonical_group_label(genre: str, country: str = "unknown") -> str:
+    """Rótulo estável de categoria para publicar em ``group-title``.
+
+    Gênero conhecido vence sempre; sem gênero, o país mantém algum recorte útil
+    em vez de jogar tudo em um balde único. Códigos de país fora do mapa viram
+    a sigla em maiúsculas — honesto e ainda agrupável.
+    """
+    label = _GENRE_LABELS.get((genre or "").strip().casefold())
+    if label:
+        return label
+    code = (country or "").strip().casefold()
+    if code and code != "unknown":
+        if code in _COUNTRY_LABELS:
+            return _COUNTRY_LABELS[code]
+        if re.fullmatch(r"[a-z]{2}", code):
+            return code.upper()
+    return CANONICAL_GROUP_FALLBACK
 
 
 def _readability_score(value: str) -> int:
@@ -542,6 +804,34 @@ def _attr(attrs: Mapping[str, str], *names: str) -> str:
     return ""
 
 
+# Marcadores estruturais de país usados pelas fontes públicas: grupos no
+# formato ``country-br-official``, ``tvg-id`` terminado em ``.br`` e prefixo de
+# fonte ``br-...``. São explícitos por construção, ao contrário de adivinhar
+# país pelo nome do canal.
+_GROUP_COUNTRY_RE = re.compile(r"(?:^|[\s/_·-])country[-_]([a-z]{2})(?:[-_/\s]|$)")
+_TVG_ID_COUNTRY_RE = re.compile(r"\.([a-z]{2})$")
+_SOURCE_COUNTRY_RE = re.compile(r"^([a-z]{2})[-_]")
+_COUNTRY_ALIASES = {"uk": "gb"}
+
+
+def _structured_country(group: str, tvg_id: str, source: str) -> str:
+    """País declarado por convenção de nome, não inferido do texto do canal."""
+    for pattern, value, curated_only in (
+        (_GROUP_COUNTRY_RE, group.casefold(), False),
+        (_TVG_ID_COUNTRY_RE, tvg_id.casefold(), False),
+        # O prefixo da fonte é o sinal mais fraco: "uk-samsung" é país, mas
+        # "ar-m3u-cl" também casaria. Só aceita código com rótulo conhecido.
+        (_SOURCE_COUNTRY_RE, source.casefold(), True),
+    ):
+        match = pattern.search(value)
+        if not match:
+            continue
+        code = _COUNTRY_ALIASES.get(match.group(1), match.group(1))
+        if not curated_only or code in _COUNTRY_LABELS:
+            return code
+    return ""
+
+
 def classify_category(
     title: str, attrs: Mapping[str, str], source_group_raw: str = "", source: str = ""
 ) -> Category:
@@ -556,6 +846,10 @@ def classify_category(
     for candidate, pattern in _COUNTRY_RULES:
         if country == "unknown" and pattern.search(lowered):
             country = candidate
+    if country == "unknown":
+        country = (
+            _structured_country(group, _attr(attrs, "tvg-id"), source) or "unknown"
+        )
     for candidate, pattern in _LANGUAGE_RULES:
         if language == "unknown" and pattern.search(lowered):
             language = candidate

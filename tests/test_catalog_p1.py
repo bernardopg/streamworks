@@ -13,6 +13,7 @@ from iptv_catalog import (
     CatalogStore,
     PipelineRun,
     ambiguous_tvg_ids,
+    canonical_group_label,
     catalog_variant_fingerprint,
     classify_category,
     repair_mojibake,
@@ -24,30 +25,63 @@ from conftest import make_m3u
 
 def _entry(url: str, title: str = "Canal Teste", **attrs: str) -> SimpleNamespace:
     return SimpleNamespace(
-        url=url, title=title, attrs=attrs, source="fonte", source_url="https://source.example/list.m3u",
-        source_group="Brasil Esportes", extra=[],
+        url=url,
+        title=title,
+        attrs=attrs,
+        source="fonte",
+        source_url="https://source.example/list.m3u",
+        source_group="Brasil Esportes",
+        extra=[],
     )
 
 
-def test_catalog_migrates_idempotently_preserves_n_to_one_origins_and_permissions(tmp_path):
+def test_catalog_migrates_idempotently_preserves_n_to_one_origins_and_permissions(
+    tmp_path,
+):
     path = tmp_path / "data" / "catalog.db"
     run = PipelineRun.create([])
-    first = _entry("HTTP://media.example:80/live.m3u8#fragment", "Canal Ã‰xito", **{"tvg-id": "canal"})
-    second = _entry("http://media.example/live.m3u8", "Canal Êxito", **{"tvg-id": "canal"})
+    first = _entry(
+        "HTTP://media.example:80/live.m3u8#fragment",
+        "Canal Ã‰xito",
+        **{"tvg-id": "canal"},
+    )
+    second = _entry(
+        "http://media.example/live.m3u8", "Canal Êxito", **{"tvg-id": "canal"}
+    )
 
     with CatalogStore(path) as store:
         store.upsert_run(run)
         with store.transaction():
             store.record_entry(run, first, 1)
             store.record_entry(run, second, 2)
-        assert store.connection.execute("PRAGMA user_version").fetchone()[0] == CATALOG_SCHEMA_VERSION
-        assert store.connection.execute("SELECT count(*) FROM streams").fetchone()[0] == 1
-        assert store.connection.execute("SELECT count(*) FROM stream_origins").fetchone()[0] == 2
-        assert store.connection.execute("SELECT count(*) FROM stream_variants").fetchone()[0] == 2
+        assert (
+            store.connection.execute("PRAGMA user_version").fetchone()[0]
+            == CATALOG_SCHEMA_VERSION
+        )
+        assert (
+            store.connection.execute("SELECT count(*) FROM streams").fetchone()[0] == 1
+        )
+        assert (
+            store.connection.execute("SELECT count(*) FROM stream_origins").fetchone()[
+                0
+            ]
+            == 2
+        )
+        assert (
+            store.connection.execute("SELECT count(*) FROM stream_variants").fetchone()[
+                0
+            ]
+            == 2
+        )
     if os.name != "nt":
         assert path.stat().st_mode & 0o777 == 0o600
     with CatalogStore(path) as reopened:
-        assert reopened.connection.execute("SELECT count(*) FROM pipeline_runs").fetchone()[0] == 1
+        assert (
+            reopened.connection.execute(
+                "SELECT count(*) FROM pipeline_runs"
+            ).fetchone()[0]
+            == 1
+        )
 
 
 def test_catalog_transaction_rolls_back_and_foreign_keys_are_enforced(tmp_path):
@@ -55,11 +89,18 @@ def test_catalog_transaction_rolls_back_and_foreign_keys_are_enforced(tmp_path):
     with CatalogStore(path) as store:
         with pytest.raises(RuntimeError):
             with store.transaction():
-                store.connection.execute("INSERT INTO pipeline_runs(run_id,started_at,config_hash,status,schema_version) VALUES ('r','x','x','running',1)")
+                store.connection.execute(
+                    "INSERT INTO pipeline_runs(run_id,started_at,config_hash,status,schema_version) VALUES ('r','x','x','running',1)"
+                )
                 raise RuntimeError("abort")
-        assert store.connection.execute("SELECT count(*) FROM pipeline_runs").fetchone()[0] == 0
+        assert (
+            store.connection.execute("SELECT count(*) FROM pipeline_runs").fetchone()[0]
+            == 0
+        )
         with pytest.raises(sqlite3.IntegrityError):
-            store.connection.execute("INSERT INTO validation_results(run_id,variant_id,status,stage,detail_sanitized,checked_at,cache_hit) VALUES ('missing',1,'ok','active','', 'x',0)")
+            store.connection.execute(
+                "INSERT INTO validation_results(run_id,variant_id,status,stage,detail_sanitized,checked_at,cache_hit) VALUES ('missing',1,'ok','active','', 'x',0)"
+            )
 
 
 def test_catalog_does_not_persist_inline_basic_auth_secret(tmp_path):
@@ -68,7 +109,9 @@ def test_catalog_does_not_persist_inline_basic_auth_secret(tmp_path):
     with CatalogStore(path) as store:
         store.upsert_run(run)
         store.record_entry(run, _entry("https://user:secret@example.test/live.m3u8"), 1)
-        row = store.connection.execute("SELECT export_url_ref, authorization_fingerprint FROM stream_variants").fetchone()
+        row = store.connection.execute(
+            "SELECT export_url_ref, authorization_fingerprint FROM stream_variants"
+        ).fetchone()
         assert "secret" not in row[0]
         assert "user" not in row[0]
         assert row[1]
@@ -83,7 +126,9 @@ def test_consumer_metadata_is_keyed_by_opaque_fingerprint(tmp_path):
         store.upsert_run(run)
         store.record_entry(run, entry, 1)
         store.record_validation(run, entry, True, "ok", 12.0, False)
-        metadata = store.consumer_metadata(run.run_id, [catalog_variant_fingerprint(url)])
+        metadata = store.consumer_metadata(
+            run.run_id, [catalog_variant_fingerprint(url)]
+        )
 
     value = metadata[catalog_variant_fingerprint(url)]
     assert value["validation_status"] == "ok"
@@ -95,11 +140,15 @@ def test_consumer_metadata_is_keyed_by_opaque_fingerprint(tmp_path):
 def test_catalog_persists_only_opaque_identity_for_tokenized_url(tmp_path):
     path = tmp_path / "catalog.db"
     run = PipelineRun.create([])
-    secret_url = "https://user:secret@example.test/live.m3u8?token=ultra-private&quality=hd"
+    secret_url = (
+        "https://user:secret@example.test/live.m3u8?token=ultra-private&quality=hd"
+    )
     with CatalogStore(path) as store:
         store.upsert_run(run)
         store.record_entry(run, _entry(secret_url), 1)
-        stream = store.connection.execute("SELECT canonical_url, cache_key FROM streams").fetchone()
+        stream = store.connection.execute(
+            "SELECT canonical_url, cache_key FROM streams"
+        ).fetchone()
         variant = store.connection.execute(
             "SELECT export_url_ref, authorization_fingerprint, secret_fingerprint FROM stream_variants"
         ).fetchone()
@@ -155,7 +204,10 @@ def test_catalog_v1_migration_scrubs_tokenized_urls_from_operational_database(tm
         conn.close()
 
     with CatalogStore(path) as store:
-        assert store.connection.execute("PRAGMA user_version").fetchone()[0] == CATALOG_SCHEMA_VERSION
+        assert (
+            store.connection.execute("PRAGMA user_version").fetchone()[0]
+            == CATALOG_SCHEMA_VERSION
+        )
         row = store.connection.execute(
             "SELECT s.canonical_url, v.export_url_ref, v.secret_fingerprint "
             "FROM streams s JOIN stream_variants v ON v.stream_id=s.stream_id"
@@ -163,7 +215,12 @@ def test_catalog_v1_migration_scrubs_tokenized_urls_from_operational_database(tm
         assert row["canonical_url"].startswith("url:")
         assert "legacy-private" not in row["export_url_ref"]
         assert row["secret_fingerprint"]
-        assert store.connection.execute("SELECT COUNT(DISTINCT export_url_ref) FROM stream_variants").fetchone()[0] == 2
+        assert (
+            store.connection.execute(
+                "SELECT COUNT(DISTINCT export_url_ref) FROM stream_variants"
+            ).fetchone()[0]
+            == 2
+        )
 
     for stored in (path, path.with_name(path.name + "-wal")):
         if stored.exists():
@@ -204,7 +261,9 @@ def test_catalog_v3_migration_scrubs_logo_query_values(tmp_path):
 def test_category_mojibake_and_ambiguous_channel_identity_are_conservative():
     corrected, reason = repair_mojibake("NotÃ­cias")
     assert (corrected, reason) == ("Notícias", "latin1_as_utf8_improved_readability")
-    category = classify_category("Globo News HD", {"tvg-language": "pt"}, "Brasil Notícias", "fonte")
+    category = classify_category(
+        "Globo News HD", {"tvg-language": "pt"}, "Brasil Notícias", "fonte"
+    )
     assert category.country == "br"
     assert category.genre == "news"
     assert category.quality == "hd"
@@ -214,19 +273,24 @@ def test_category_mojibake_and_ambiguous_channel_identity_are_conservative():
     rio = _entry("https://b.example/x", "Globo Rio HD", **{"tvg-id": "globo"})
     ambiguous = ambiguous_tvg_ids([sp, rio])
     assert ambiguous == {"globo"}
-    resolved = resolve_channel_identity(sp.title, sp.attrs, source_group_raw=sp.source_group, ambiguous_ids=ambiguous)
+    resolved = resolve_channel_identity(
+        sp.title, sp.attrs, source_group_raw=sp.source_group, ambiguous_ids=ambiguous
+    )
     assert resolved.strategy == "composite"
     assert resolved.key.startswith("name:")
 
 
-def test_dedup_dry_run_and_host_denylist_do_not_publish_or_drop_variants(project_env, monkeypatch):
+def test_dedup_dry_run_and_host_denylist_do_not_publish_or_drop_variants(
+    project_env, monkeypatch
+):
     raw = project_env["raw"] / iptv_pipeline.today_str() / "source"
     raw.mkdir(parents=True)
     raw.joinpath("input.m3u").write_text(
         make_m3u(
             ("one", "Canal", "https://EXAMPLE.test:443/live.m3u8"),
             ("two", "Canal HD", "https://example.test/live.m3u8"),
-        ), encoding="utf-8",
+        ),
+        encoding="utf-8",
     )
     dry = iptv_pipeline.merge_playlists(raw.parent, dry_run=True)
     assert dry["entries"] == 1
@@ -244,11 +308,90 @@ def test_merge_persists_all_origins_in_shadow_catalog(project_env):
         make_m3u(
             ("one", "Canal A", "https://example.test/live.m3u8"),
             ("two", "Canal A cópia", "https://EXAMPLE.test:443/live.m3u8"),
-        ), encoding="utf-8",
+        ),
+        encoding="utf-8",
     )
     report = iptv_pipeline.merge_playlists(raw.parent)
     with CatalogStore(project_env["data"] / "catalog.db") as store:
-        assert store.connection.execute("SELECT count(*) FROM streams").fetchone()[0] == 1
-        assert store.connection.execute("SELECT count(*) FROM stream_origins").fetchone()[0] == 2
-        row = store.connection.execute("SELECT status FROM pipeline_runs WHERE run_id=?", (report["run_id"],)).fetchone()
+        assert (
+            store.connection.execute("SELECT count(*) FROM streams").fetchone()[0] == 1
+        )
+        assert (
+            store.connection.execute("SELECT count(*) FROM stream_origins").fetchone()[
+                0
+            ]
+            == 2
+        )
+        row = store.connection.execute(
+            "SELECT status FROM pipeline_runs WHERE run_id=?", (report["run_id"],)
+        ).fetchone()
         assert row[0] == "completed"
+
+
+def test_canonical_taxonomy_covers_multilingual_groups_and_labels_them():
+    """Categorias coerentes: o rótulo publicado não depende do idioma da fonte."""
+    cases = {
+        "ESPN Brasil": "sports",
+        "Sky Sport Bundesliga": "sports",
+        "中央电视台 体育": "sports",
+        "Al Jazeera": "news",
+        "Discovery Kids": "kids",
+        "Telecine Premium": "movies",
+        "Universal TV Séries": "series",
+        "MTV Live": "music",
+        "National Geographic Wild": "documentary",
+        "Rede Vida": "religious",
+        "TV Senado": "legislative",
+        "Canal Futura": "education",
+        "Food Network": "lifestyle",
+        # Bloomberg/CNBC ficam em notícias de propósito: é o recorte que o
+        # usuário procura na grade. "business" cobre economia/mercado.
+        "Bloomberg Television": "news",
+        "InfoMoney Negócios": "business",
+        "Comedy Central": "comedy",
+        "Polishop TV": "shopping",
+    }
+    for title, expected in cases.items():
+        assert classify_category(title, {}).genre == expected, title
+
+    assert canonical_group_label("sports") == "Esportes"
+    assert canonical_group_label("kids", "br") == "Infantil"
+    # Sem gênero, o país ainda separa; sem país, um balde único e explícito.
+    assert canonical_group_label("unknown", "br") == "Brasil"
+    assert canonical_group_label("unknown", "zz") == "ZZ"
+    assert canonical_group_label("unknown", "unknown") == "Geral"
+
+
+def test_normalize_publishes_canonical_group_and_keeps_the_raw_one(
+    project_env, monkeypatch
+):
+    master = project_env["current"] / "master.m3u"
+    master.write_text(
+        "#EXTM3U\n"
+        '#EXTINF:-1 tvg-id="espn.br" group-title="国际 · 综合",ESPN Brasil HD\n'
+        "https://a.example/live.m3u8\n"
+        '#EXTINF:-1 tvg-id="semdica" group-title="Others",Canal Sem Pista\n'
+        "https://b.example/live.m3u8\n"
+        '#EXTINF:-1 tvg-id="local" group-title="country-pe-community",Canal Local\n'
+        "https://c.example/live.m3u8\n",
+        encoding="utf-8",
+    )
+
+    report = iptv_pipeline.normalize_playlist(master)
+    published = (project_env["current"] / "normalized.m3u").read_text(encoding="utf-8")
+
+    assert report["canonical_groups"] is True
+    assert report["canonical_groups_applied"] == 3
+    assert 'group-title="Esportes"' in published
+    assert 'iptv-group-raw="国际 · 综合"' in published
+    # Sem gênero nem país: balde único e explícito.
+    assert 'group-title="Geral"' in published
+    # Sem gênero, mas com país declarado na convenção de nome do grupo.
+    assert 'group-title="Peru"' in published
+
+    monkeypatch.setattr(iptv_pipeline, "DEFAULT_CANONICAL_GROUPS", False)
+    plain = iptv_pipeline.normalize_playlist(master)
+    assert plain["canonical_groups_applied"] == 0
+    assert "国际 · 综合" in (project_env["current"] / "normalized.m3u").read_text(
+        encoding="utf-8"
+    )

@@ -435,3 +435,72 @@ def test_logo_stage_does_not_change_functional_eligibility(project_env, monkeypa
     assert report["streams_total"] == 1
     assert report["with_declared_logo"] == 0
     assert not (current / "functional.m3u").exists()
+
+
+def _scan_only(accessible_url: str):
+    """Mock de scan: só ``accessible_url`` responde; o resto é 404 (inclusive
+    os candidatos curados gerados por adivinhação)."""
+
+    def scan(*, urls, **_kwargs):
+        return {
+            url: (
+                LogoResult(url, "accessible", "image/png", 12, "a" * 64, 200)
+                if url == accessible_url
+                else LogoResult(url, "inaccessible", "", 0, "", 404)
+            )
+            for url in urls
+        }
+
+    return scan
+
+
+def test_logo_stage_lets_a_channel_inherit_a_sibling_logo(project_env, monkeypatch):
+    """O mesmo canal em outra fonte não precisa de nova requisição para ter logo."""
+    current = project_env["current"]
+    good = "https://logos.example/globo.png"
+    dead = "https://logos.example/quebrada.png"
+    current.joinpath("normalized.m3u").write_text(
+        "#EXTM3U\n"
+        f'#EXTINF:-1 tvg-id="globo.br" tvg-country="br" group-title="A" tvg-logo="{good}",Globo HD\n'
+        "https://a.example/live.m3u8\n"
+        f'#EXTINF:-1 tvg-id="globo.br" tvg-country="br" group-title="B" tvg-logo="{dead}",Globo FHD\n'
+        "https://b.example/live.m3u8\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(iptv_pipeline, "run_logo_scan", _scan_only(good))
+
+    report = iptv_pipeline.scan_logos(current / "normalized.m3u")
+
+    assert report["streams_with_accessible_logo"] == 1
+    assert report["reused_from_sibling"] == 1
+    assert report["streams_with_logo_after_reuse"] == 2
+    assert report["adopted_logos"] == 1
+
+
+def test_sibling_reuse_never_crosses_countries_and_can_be_disabled(
+    project_env, monkeypatch
+):
+    current = project_env["current"]
+    good = "https://logos.example/record-br.png"
+    dead = "https://logos.example/record-pt.png"
+    playlist = (
+        "#EXTM3U\n"
+        f'#EXTINF:-1 tvg-country="br" group-title="A" tvg-logo="{good}",Record HD\n'
+        "https://a.example/live.m3u8\n"
+        f'#EXTINF:-1 tvg-country="pt" group-title="B" tvg-logo="{dead}",Record HD\n'
+        "https://b.example/live.m3u8\n"
+    )
+    current.joinpath("normalized.m3u").write_text(playlist, encoding="utf-8")
+    monkeypatch.setattr(iptv_pipeline, "run_logo_scan", _scan_only(good))
+
+    assert (
+        iptv_pipeline.scan_logos(current / "normalized.m3u")["reused_from_sibling"] == 0
+    )
+
+    monkeypatch.setattr(iptv_pipeline, "DEFAULT_LOGO_SIBLING_REUSE", False)
+    current.joinpath("normalized.m3u").write_text(
+        playlist.replace('tvg-country="pt"', 'tvg-country="br"'), encoding="utf-8"
+    )
+    report = iptv_pipeline.scan_logos(current / "normalized.m3u")
+    assert report["sibling_reuse_enabled"] is False
+    assert report["reused_from_sibling"] == 0
