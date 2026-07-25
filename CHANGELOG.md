@@ -7,6 +7,21 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [1.1.14] - 2026-07-25
+
+### Corrigido
+
+- O gate `ruff` do CI passou a checar formatação também em `tests`
+  (`ruff format --check src tests tools`). O escopo anterior cobria só
+  `src tools`, então oito arquivos de teste acumularam formatação divergente
+  sem que nenhum pipeline reprovasse. Os oito foram reformatados.
+- `tools/check_release_metadata.py` passou a comparar o `pkgver` de
+  `packaging/aur/.SRCINFO` com o restante dos manifestos e a exigir uma seção
+  `## [versão] - data` no `CHANGELOG.md`. Antes o `.SRCINFO` só era conferido
+  quanto à existência, e uma versão sem changelog passava pelo gate.
+- `CLAUDE.md` agora documenta os mesmos comandos de validação que o CI executa
+  (`ruff check src tests tools`, `ruff format --check src tests tools`).
+
 ## [1.1.13] - 2026-07-25
 
 ### Adicionado
