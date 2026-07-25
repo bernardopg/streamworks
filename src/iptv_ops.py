@@ -75,6 +75,7 @@ from iptv_pipeline import (  # noqa: E402
     build_profiles,
     build_stats,
     catalog_compact,
+    catalog_prune,
     catalog_cutover_status,
     catalog_compare_candidate,
     catalog_backfill_structure,
@@ -1832,6 +1833,27 @@ def build_parser() -> argparse.ArgumentParser:
         "--apply", action="store_true", help="executa VACUUM; sem a flag apenas simula"
     )
     p.set_defaults(func=lambda args: catalog_compact(dry_run=not args.apply))
+
+    p = sub.add_parser(
+        "catalog-prune",
+        help="D2: remove fatos de runs fora da janela; requer --apply",
+    )
+    p.add_argument(
+        "--keep-runs",
+        type=int,
+        default=10,
+        help="runs preservados (padrão: 10, a janela que source-reliability lê)",
+    )
+    p.add_argument(
+        "--apply",
+        action="store_true",
+        help="executa a remoção; sem a flag apenas conta",
+    )
+    p.set_defaults(
+        func=lambda args: catalog_prune(
+            keep_runs=args.keep_runs, dry_run=not args.apply
+        )
+    )
 
     p = sub.add_parser("runs", help="lista execuções recentes do catálogo")
     p.add_argument("--limit", type=int, default=20)

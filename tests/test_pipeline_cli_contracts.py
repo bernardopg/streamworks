@@ -207,3 +207,28 @@ def test_main_serializes_path_dict_list_and_none(
         )
         assert iptv_pipeline.main() == 0
         assert capsys.readouterr().out.strip() == expected
+
+
+def test_operational_commands_are_reachable_from_the_shipped_entrypoint() -> None:
+    """O entrypoint `streamworks` usa o parser de iptv_ops, não o do pipeline.
+
+    Um comando registrado só em `iptv_pipeline.build_parser` existe nos testes
+    e não existe no droplet. Este contrato prende os comandos que o cron chama.
+    """
+    import iptv_ops
+
+    parser = iptv_ops.build_parser()
+    choices = set()
+    for action in parser._actions:
+        if isinstance(action, argparse._SubParsersAction):
+            choices |= set(action.choices)
+
+    for command in (
+        "catalog-prune",
+        "catalog-compact",
+        "hosts-block",
+        "quarantine-check",
+        "snapshots-prune",
+        "compress-old",
+    ):
+        assert command in choices, f"{command} não chega ao entrypoint"
