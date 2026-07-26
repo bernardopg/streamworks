@@ -7,6 +7,64 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [1.1.15] - 2026-07-26
+
+### Adicionado
+
+- `catalog-prune --keep-runs N --dry-run/--apply` (D2) remove `stream_origins`,
+  `channel_resolutions` e `logo_observations` de runs fora da janela e roda
+  `VACUUM`. Antes só existia `catalog-compact`, que fazia apenas `VACUUM` e
+  nunca removia linha alguma. `pipeline_runs` e `validation_results` ficam
+  intactos de propósito: são a série que `source-reliability` (F6) e
+  `catalog-cutover-status` leem. Abaixo de 7 runs o retorno traz um `warning`.
+  Medido no droplet: **4,06 GB → 1,79 GB**, com 4,56 M linhas removidas.
+- `tools/ci/host_block_remote.sh` (D5) roda `hosts-block --collapse --apply`
+  diariamente às 20:00, sob o mesmo `flock` do pipeline, e resume no Telegram.
+  `STREAMWORKS_HOST_BLOCK_APPLY=0` mantém o script em dry-run.
+- Entradas de cron para o auto-block diário (D5) e para o `catalog-prune`
+  semanal (segunda, 04:40, janela de 10 runs).
+
+### Corrigido
+
+- Meia-abertura nas duas camadas de circuito por host (D3). No
+  `AdaptiveHostController`, vencido o cooldown uma única sonda decide o host —
+  sucesso zera o estado, falha alonga o cooldown exponencialmente até 600 s.
+  No `validate`, a cada `IPTV_HOST_CIRCUIT_PROBE_EVERY` (50) streams pulados
+  de um host aberto, um vira sonda que pode fechar o circuito. Antes um host
+  que colapsava ficava fora do run inteiro. `not_tested` caiu de ~7,3 mil para
+  1.492 no primeiro run com a mudança.
+- Histerese do playlist funcional (D4): um stream já publicado que cai por
+  falha inconclusiva (timeout, conexão, 5xx, 429, circuit-breaker) permanece
+  por até `IPTV_FUNCTIONAL_GRACE_RUNS` (2) runs; 404, 403 e conteúdo inválido
+  continuam saindo na hora. O funcional oscilava ±10% entre execuções
+  consecutivas. O estado (`data/functional_grace.json`) guarda hash de URL,
+  nunca a URL com credencial. O relatório passou a separar `valid`
+  (validação real, que alimenta a taxa de sucesso) de `published`.
+- O cache de fetch expira em 7 dias (D6, `IPTV_FETCH_MIRROR_MAX_AGE_DAYS`).
+  Um mirror de dez dias entrava no merge como se fosse do dia e escondia a
+  indisponibilidade da fonte da quarentena. O log distingue "sem cache" de
+  "cache expirado".
+- Entradas que não são stream são descartadas (D7): por extensão de path na
+  normalização (`is_non_stream_url`) e por `Content-Type` na validação
+  (`image/*`, `application/pdf|zip|json`, `text/css` e afins). `text/plain`
+  fica de fora de propósito, porque há servidor que entrega `.m3u8` assim.
+  A entrada mais bem pontuada do QoS era um `qr_paypal.png`; o funcional e o
+  `qos_best.m3u` publicados agora têm zero URLs não-vídeo.
+- Falha definitiva deixa de ser reexecutada todo dia (D9): `invalid_definitive`
+  passou de 24 h para 3 dias — quem define `IPTV_CACHE_TTL_INVALID`
+  explicitamente continua no comando. `suggest_quarantine_trend` ganhou o
+  `reason: dead` (0% em toda a janela), o único aplicado sem revisão humana.
+- `qos`, `predictions` e `live_guide` saíram do payload embutido no relatório
+  estático e do `latest.json`; cada um continua íntegro no seu próprio arquivo
+  ao lado, e o `app.js` do dashboard nunca os lia de dentro do payload. No
+  droplet: `index.html` **136 MB → 16 MB** e `latest.json` **114 MB → 1,9 MB**.
+  Com o D1 medido em run completo (`daily.json` 177 MB → 385 KB), o diretório
+  de relatórios do dia caiu de ~413 MB para ~67 MB.
+- `catalog-prune` estava registrado só no parser de `iptv_pipeline`, mas o
+  entrypoint `streamworks` roda o parser de `iptv_ops` — no droplet o comando
+  falhava com `invalid choice`. Um teste de contrato passou a prender os
+  comandos que o cron chama ao parser publicado.
+
 ## [1.1.14] - 2026-07-25
 
 ### Corrigido
