@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "streamworks"
-version = "1.1.15"
+version = "1.1.16"
 description = "StreamWorks Hub: streaming, operações e distribuição multiplataforma"
 readme = "README.md"
 requires-python = ">=3.11"
