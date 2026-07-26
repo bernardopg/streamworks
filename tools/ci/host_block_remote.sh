@@ -37,7 +37,9 @@ fi
 
 OUTPUT="$("$PYTHON" "${ROOT}/streamworks" "${args[@]}" 2>&1)" || {
   echo "$OUTPUT"
-  [ -x "$NOTIFY" ] && "$NOTIFY" --error "Auto-block de hosts falhou" "$OUTPUT" || true
+  if [ -x "$NOTIFY" ]; then
+    "$NOTIFY" --error "Auto-block de hosts falhou" "$OUTPUT" || true
+  fi
   exit 1
 }
 

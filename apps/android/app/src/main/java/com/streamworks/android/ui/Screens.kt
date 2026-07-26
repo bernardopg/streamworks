@@ -84,6 +84,8 @@ fun StreamworksRoot(vm: CatalogViewModel, isInPip: Boolean = false) {
     val nowPlaying by vm.nowPlaying.collectAsStateWithLifecycle()
     val details by vm.details.collectAsStateWithLifecycle()
     val favorites by vm.favorites.collectAsStateWithLifecycle()
+    val controlRoomUrl by vm.controlRoomUrl.collectAsStateWithLifecycle()
+    val endpointError by vm.endpointError.collectAsStateWithLifecycle()
     val playback = rememberPlaybackController()
     val activity = LocalActivity.current
 
@@ -130,7 +132,14 @@ fun StreamworksRoot(vm: CatalogViewModel, isInPip: Boolean = false) {
     ) {
         val snap = snapshot
         when (snap) {
-            null -> SyncScreen(progress, onRetry = vm::sync)
+            null -> SyncScreen(
+                progress,
+                onRetry = vm::sync,
+                controlRoomUrl = controlRoomUrl,
+                endpointError = endpointError,
+                onSaveEndpoint = vm::saveControlRoomUrl,
+                onClearEndpoint = vm::clearControlRoomUrl,
+            )
             else -> CatalogScreen(vm, snap)
         }
 

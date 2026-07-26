@@ -27,6 +27,38 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     val snapshot: StateFlow<CatalogSnapshot?> = repo.snapshot
     val progress: StateFlow<SyncProgress> = repo.progress
 
+    /** M2-ENDPOINT: URL do Control Room configurada, ou vazio se standalone. */
+    val controlRoomUrl: StateFlow<String> = repo.controlRoom.url
+
+    private val _endpointError = MutableStateFlow<String?>(null)
+    val endpointError: StateFlow<String?> = _endpointError.asStateFlow()
+
+    /**
+     * Persiste a URL do Control Room e ressincroniza. URL inválida não é
+     * gravada: o erro volta em [endpointError] e o catálogo atual fica intacto.
+     */
+    fun saveControlRoomUrl(raw: String, allowCleartext: Boolean) {
+        repo.controlRoom.save(raw, allowCleartext)
+            .onSuccess {
+                _endpointError.value = null
+                DiagnosticsLogger.log(
+                    "endpoint",
+                    "control_room_saved",
+                    mapOf("cleartext" to allowCleartext.toString()),
+                )
+                sync()
+            }
+            .onFailure { _endpointError.value = it.message ?: "URL inválida" }
+    }
+
+    /** Volta ao modo standalone e reconstrói do catálogo embarcado. */
+    fun clearControlRoomUrl() {
+        repo.controlRoom.clear()
+        _endpointError.value = null
+        DiagnosticsLogger.log("endpoint", "control_room_cleared")
+        sync()
+    }
+
     val favorites = prefs.favorites
     val history = prefs.history
     val searchHistory = prefs.searchHistory

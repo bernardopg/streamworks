@@ -8,6 +8,7 @@ import contextlib
 import json
 import sqlite3
 import time
+from pathlib import Path
 from types import SimpleNamespace
 
 import iptv_pipeline
@@ -566,3 +567,26 @@ def test_quarantine_trend_marks_fully_dead_sources_apart(project_env, monkeypatc
         for s in iptv_pipeline.suggest_quarantine_trend()
     }
     assert by_source == {"fonte-morta": "dead", "fonte-sangrando": "low_uptime"}
+
+
+def test_android_release_config_rejects_unusable_endpoints():
+    """M2-RELEASE-CONFIG: uma semente inválida só apareceria no dispositivo."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "check_android_release_config",
+        Path(__file__).resolve().parents[1] / "tools/check_android_release_config.py",
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    check = module.check_catalog_url
+
+    # Vazio é o modo standalone, configurável no app.
+    assert check("") == ""
+    assert check("https://hub.example:8000") == ""
+
+    assert "esquema" in check("ftp://hub.example")
+    assert "credencial" in check("https://user:senha@hub.example")
+    assert "127.0.0.1" in check("http://127.0.0.1:8000")
+    assert "não existe" in check("http://10.0.2.2:8000")
+    assert "endereço base" in check("https://hub.example/?token=x")

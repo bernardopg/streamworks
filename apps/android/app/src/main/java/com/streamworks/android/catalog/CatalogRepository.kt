@@ -8,7 +8,7 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.util.Base64
 import android.util.AtomicFile
-import com.streamworks.android.BuildConfig
+import com.streamworks.android.data.ControlRoomEndpoint
 import com.streamworks.android.data.DiagnosticsLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -49,7 +49,19 @@ class CatalogRepository(private val context: Context) {
     private val cachePath = File(context.filesDir, "catalog.json")
     private val cacheFile = AtomicFile(cachePath)
     private val syncMutex = Mutex()
-    private val publishedCatalogUrl = BuildConfig.STREAMWORKS_CATALOG_URL.trim()
+    private val endpoint = ControlRoomEndpoint(context)
+
+    /**
+     * M2-ENDPOINT: a URL vem da configuração em runtime, não mais de
+     * `BuildConfig`. Lida a cada uso porque o usuário pode trocá-la entre duas
+     * sincronizações sem reiniciar o app.
+     */
+    private val publishedCatalogUrl: String
+        get() = endpoint.url.value
+
+    /** Configuração do Control Room, para a tela de ajustes. */
+    val controlRoom: ControlRoomEndpoint
+        get() = endpoint
 
     private val userAgent =
         "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"

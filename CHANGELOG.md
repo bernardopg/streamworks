@@ -11,6 +11,25 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Adicionado
 
+- **Android: endereço do Control Room configurável em runtime** (M2-ENDPOINT).
+  A URL vinha de `-PstreamworksCatalogUrl` em tempo de build, o que só serve
+  para o emulador — um dispositivo físico não alcançava o Hub sem reinstalar o
+  APK. Agora há um painel na tela de sincronização para informar, editar e
+  remover o endereço, com a URL persistida entre reinícios. A validação recusa
+  esquema fora de http/https, host ausente, porta fora de faixa, query,
+  fragmento e credencial embutida; `http://` exige marcar explicitamente
+  "rede local sem TLS", para não haver downgrade silencioso de `https://`.
+  Sem endereço, o app continua standalone com as fontes embarcadas, e o painel
+  mostra em qual dos dois modos está. O valor de build virou apenas semente da
+  primeira execução, preservando instalações existentes.
+- `tools/check_android_release_config.py` (M2-RELEASE-CONFIG) roda no job que
+  empacota o APK/AAB e recusa a publicação quando a semente do endpoint é
+  inutilizável: esquema não suportado, credencial embutida, `127.0.0.1`,
+  `10.0.2.2` ou `localhost` (que não existem no dispositivo do usuário) e
+  endereço com query. Também exige `networkSecurityConfig` e
+  `allowBackup="false"` no manifest. Antes, uma configuração incoerente só
+  aparecia depois de instalar o release.
+
 - `catalog-prune --keep-runs N --dry-run/--apply` (D2) remove `stream_origins`,
   `channel_resolutions` e `logo_observations` de runs fora da janela e roda
   `VACUUM`. Antes só existia `catalog-compact`, que fazia apenas `VACUUM` e

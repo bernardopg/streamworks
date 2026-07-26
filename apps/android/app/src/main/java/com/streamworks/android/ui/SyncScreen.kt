@@ -27,6 +27,9 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -82,7 +85,14 @@ import com.streamworks.android.player.rememberPlaybackController
 // ---- Sync / boot screen --------------------------------------------------
 
 @Composable
-fun SyncScreen(progress: SyncProgress, onRetry: () -> Unit) {
+fun SyncScreen(
+    progress: SyncProgress,
+    onRetry: () -> Unit,
+    controlRoomUrl: String = "",
+    endpointError: String? = null,
+    onSaveEndpoint: (String, Boolean) -> Unit = { _, _ -> },
+    onClearEndpoint: () -> Unit = {},
+) {
     Column(
         Modifier.fillMaxSize().systemBarsPadding().padding(32.dp),
         verticalArrangement = Arrangement.Center,
@@ -138,8 +148,148 @@ fun SyncScreen(progress: SyncProgress, onRetry: () -> Unit) {
         } else {
             ProgressBar(progress)
         }
+
+        Spacer(Modifier.height(28.dp))
+        ControlRoomPanel(
+            url = controlRoomUrl,
+            error = endpointError,
+            onSave = onSaveEndpoint,
+            onClear = onClearEndpoint,
+        )
     }
 }
+
+/**
+ * M2-ENDPOINT: configuração do Control Room em runtime.
+ *
+ * Fica na tela de sincronização de propósito — é onde o usuário decide de onde
+ * vem o catálogo, e onde ele chega quando a conexão falha.
+ */
+@Composable
+private fun ControlRoomPanel(
+    url: String,
+    error: String?,
+    onSave: (String, Boolean) -> Unit,
+    onClear: () -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    var draft by remember(url) { mutableStateOf(url) }
+    var allowCleartext by remember(url) { mutableStateOf(url.startsWith("http://")) }
+    val connected = url.isNotBlank()
+
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(SW.GlassFill, RoundedCornerShape(12.dp))
+            .clickable { expanded = !expanded }
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(
+            Modifier
+                .size(8.dp)
+                .clip(CircleShape)
+                .background(if (connected) SW.Emerald else SW.TextMuted),
+        )
+        Text(
+            if (connected) "Control Room: ${hostLabel(url)}" else "Modo standalone",
+            color = SW.TextSecondary,
+            style = MaterialTheme.typography.labelLarge,
+        )
+    }
+
+    AnimatedVisibility(expanded, enter = fadeIn(), exit = fadeOut()) {
+        Column(
+            Modifier.fillMaxWidth().padding(top = 14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                "Endereço do Hub na rede, por exemplo https://hub.local:8000. " +
+                    "Sem endereço, o catálogo é montado a partir das fontes " +
+                    "embarcadas no app.",
+                color = SW.TextMuted,
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Spacer(Modifier.height(12.dp))
+            BasicTextField(
+                value = draft,
+                onValueChange = { draft = it },
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = SW.TextPrimary),
+                cursorBrush = SolidColor(SW.VioletSoft),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Uri,
+                    imeAction = ImeAction.Done,
+                ),
+                keyboardActions = KeyboardActions(onDone = { onSave(draft, allowCleartext) }),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(SW.appBackground, RoundedCornerShape(10.dp))
+                    .padding(horizontal = 12.dp, vertical = 12.dp),
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable { allowCleartext = !allowCleartext },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(
+                    Modifier
+                        .size(16.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(if (allowCleartext) SW.Violet else SW.GlassFill),
+                )
+                Text(
+                    "Permitir http:// (rede local sem TLS)",
+                    color = SW.TextMuted,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            error?.let {
+                Spacer(Modifier.height(10.dp))
+                Text(it, color = SW.Rose, style = MaterialTheme.typography.bodySmall)
+            }
+            Spacer(Modifier.height(14.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    Modifier
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(SW.Violet, RoundedCornerShape(11.dp))
+                        .clickable { onSave(draft, allowCleartext) }
+                        .padding(horizontal = 18.dp, vertical = 10.dp),
+                ) {
+                    Text("Conectar", color = Color.White, style = MaterialTheme.typography.labelLarge)
+                }
+                if (connected) {
+                    Row(
+                        Modifier
+                            .clip(RoundedCornerShape(11.dp))
+                            .background(SW.GlassFill, RoundedCornerShape(11.dp))
+                            .clickable { draft = ""; onClear() }
+                            .padding(horizontal = 18.dp, vertical = 10.dp),
+                    ) {
+                        Text(
+                            "Usar standalone",
+                            color = SW.TextSecondary,
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Só host e porta na UI: a URL completa pode ter path interno do operador. */
+private fun hostLabel(url: String): String =
+    runCatching {
+        val uri = java.net.URI(url)
+        uri.host.orEmpty() + if (uri.port == -1) "" else ":${uri.port}"
+    }.getOrElse { "configurado" }.ifBlank { "configurado" }
 
 @Composable
 private fun ProgressBar(progress: SyncProgress) {
