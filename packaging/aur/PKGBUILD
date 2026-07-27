@@ -9,9 +9,12 @@ license=('MIT')
 depends=(
   'alsa-lib'
   'fuse2'
+  'glibc'
   'gtk3'
+  'hicolor-icon-theme'
   'mesa'
   'nss'
+  'zlib'
 )
 optdepends=(
   'ffmpeg: transcode e compatibilidade de codecs'

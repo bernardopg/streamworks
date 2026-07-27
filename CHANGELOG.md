@@ -21,6 +21,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Dependências de empacotamento vulneráveis foram atualizadas, incluindo
   Electron Builder 26.15.3, `builder-util-runtime` 9.7.0, PostCSS 8.5.23 e
   `tar` 7.5.22. A auditoria de dependências de produção não encontra falhas.
+- O pacote AUR agora declara `glibc`, `zlib` e `hicolor-icon-theme`, todas
+  exigidas em tempo de execução e detectadas pela validação do pacote.
 
 ## [1.1.17] - 2026-07-27
 
