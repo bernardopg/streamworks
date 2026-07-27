@@ -69,22 +69,23 @@ def _read_build_config(path: Path) -> str | None:
 
 
 def main(argv: list[str]) -> int:
-    build_config = Path(argv[1]) if len(argv) > 1 else GENERATED_BUILD_CONFIG
-    value = _read_build_config(build_config)
-    if value is None:
-        return _fail(
-            f"não foi possível ler STREAMWORKS_CATALOG_URL em {build_config}. "
-            "Rode depois de assembleRelease."
-        )
-    reason = check_catalog_url(value.strip())
-    if reason:
-        return _fail(reason)
-
     manifest = (ANDROID / "src/main/AndroidManifest.xml").read_text(encoding="utf-8")
     if 'android:networkSecurityConfig="@xml/network_security_config"' not in manifest:
         return _fail("manifest sem networkSecurityConfig")
     if 'android:allowBackup="false"' not in manifest:
         return _fail("manifest permite backup: o endpoint configurado vazaria")
+
+    # A semente é validada no próprio build.gradle.kts, onde a propriedade é
+    # lida e sem depender de Python (a imagem Android do CI não tem). Aqui ela
+    # só é reconferida quando o BuildConfig gerado está por perto.
+    build_config = Path(argv[1]) if len(argv) > 1 else GENERATED_BUILD_CONFIG
+    value = _read_build_config(build_config)
+    if value is None:
+        print("configuração de release Android coerente: manifest validado")
+        return 0
+    reason = check_catalog_url(value.strip())
+    if reason:
+        return _fail(reason)
 
     mode = "standalone" if not value.strip() else f"conectado ({value.strip()})"
     print(f"configuração de release Android coerente: {mode}")

@@ -123,10 +123,6 @@ package-android:
       -PSTREAMWORKS_STORE_PASSWORD="$STREAMWORKS_STORE_PASSWORD"
       -PSTREAMWORKS_KEY_ALIAS="$STREAMWORKS_KEY_ALIAS"
       -PSTREAMWORKS_KEY_PASSWORD="$STREAMWORKS_KEY_PASSWORD"
-    # M2-RELEASE-CONFIG: recusa semente de endpoint inválida antes de publicar.
-    - cd "$CI_PROJECT_DIR"
-    - python3 tools/check_android_release_config.py
-    - cd apps/android
     - mkdir -p "$CI_PROJECT_DIR/release-android"
     - >-
       cp app/build/outputs/apk/release/app-release.apk

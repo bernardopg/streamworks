@@ -1,3 +1,6 @@
+import java.net.URI
+import java.net.URISyntaxException
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -8,7 +11,42 @@ val releaseKeystore = rootProject.file("streamworks-release.jks")
 val releaseStorePassword = providers.gradleProperty("STREAMWORKS_STORE_PASSWORD").orNull
 val releaseKeyAlias = providers.gradleProperty("STREAMWORKS_KEY_ALIAS").orNull
 val releaseKeyPassword = providers.gradleProperty("STREAMWORKS_KEY_PASSWORD").orNull
-val publishedCatalogUrl = providers.gradleProperty("streamworksCatalogUrl").orNull.orEmpty()
+val rawCatalogUrl = providers.gradleProperty("streamworksCatalogUrl").orNull.orEmpty().trim()
+
+/**
+ * M2-RELEASE-CONFIG: recusa semente de endpoint inutilizável.
+ *
+ * Vazio é o modo standalone, legítimo — a URL é configurável no app desde o
+ * M2-ENDPOINT. Já um `127.0.0.1` ou uma credencial embutida produziriam um
+ * release que nunca conecta, e a causa só apareceria no dispositivo. A
+ * validação vive aqui, e não num script externo, porque é aqui que a
+ * propriedade é lida e porque a imagem Android do CI não tem Python.
+ */
+fun rejectCatalogSeed(value: String): String? {
+    if (value.isEmpty()) return null
+    val uri: URI = try {
+        URI(value)
+    } catch (_: URISyntaxException) {
+        return "URL malformada"
+    }
+    val scheme = uri.scheme?.lowercase()
+    if (scheme != "http" && scheme != "https") return "esquema não suportado: $scheme"
+    val host = uri.host?.lowercase() ?: return "host ausente"
+    if (!uri.userInfo.isNullOrBlank()) return "credencial embutida"
+    if (host in setOf("127.0.0.1", "localhost", "::1", "10.0.2.2")) {
+        return "$host não existe no dispositivo do usuário"
+    }
+    if (!uri.query.isNullOrBlank() || !uri.fragment.isNullOrBlank()) {
+        return "deve ser só o endereço base"
+    }
+    return null
+}
+
+rejectCatalogSeed(rawCatalogUrl)?.let { reason ->
+    throw GradleException("streamworksCatalogUrl inválida: $reason")
+}
+
+val publishedCatalogUrl = rawCatalogUrl
     .replace("\\", "\\\\")
     .replace("\"", "\\\"")
 

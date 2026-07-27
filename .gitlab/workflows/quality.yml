@@ -15,6 +15,9 @@ release-metadata:
   needs: []
   script:
     - python tools/check_release_metadata.py
+    # M2-RELEASE-CONFIG: manifest do Android. A semente do endpoint é validada
+    # no build.gradle.kts, onde a propriedade é lida.
+    - python tools/check_android_release_config.py
 
 ruff:
   stage: lint
