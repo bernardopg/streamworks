@@ -1,6 +1,6 @@
 {
   "name": "streamworks",
-  "version": "1.1.17",
+  "version": "1.1.18",
   "description": "StreamWorks Hub — unified desktop, web and operations launcher",
   "author": "Bernardo Pinto Gomes",
   "license": "MIT",
@@ -31,7 +31,8 @@
     "lucide-react": "^1.17.0",
     "mpegts.js": "^1.8.0",
     "react": "^18.3.1",
-    "react-dom": "^18.3.1"
+    "react-dom": "^18.3.1",
+    "webworkify-webpack": "^2.1.5"
   },
   "devDependencies": {
     "@electron-toolkit/preload": "^3.0.1",
@@ -116,6 +117,9 @@
         }
       }
     }
+  },
+  "overrides": {
+    "webworkify-webpack": "$webworkify-webpack"
   },
   "allowScripts": {
     "electron-winstaller@5.4.0": true,

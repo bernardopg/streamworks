@@ -1,6 +1,6 @@
 pkgbase = streamworks-bin
 	pkgdesc = Streaming Hub local-first para desktop, web e operações
-	pkgver = 1.1.17
+	pkgver = 1.1.18
 	pkgrel = 1
 	url = https://gitlab.com/bernardopg/streamworks-releases
 	arch = x86_64
@@ -13,14 +13,14 @@ pkgbase = streamworks-bin
 	optdepends = ffmpeg: transcode e compatibilidade de codecs
 	optdepends = mpv: reprodução externa e fallback de diagnóstico
 	optdepends = tor: validação de listas por proxy Tor
-	provides = streamworks=1.1.17
-	provides = streamworks-hub=1.1.17
+	provides = streamworks=1.1.18
+	provides = streamworks-hub=1.1.18
 	conflicts = streamworks
 	conflicts = streamworks-hub
 	options = !strip
 	options = !debug
-	source = streamworks-1.1.17.AppImage::https://gitlab.com/bernardopg/streamworks-releases/-/releases/v1.1.17/downloads/StreamWorks-Hub-1.1.17-x86_64.AppImage
-	source = streamworks-1.1.17.AppImage.asc::https://gitlab.com/bernardopg/streamworks-releases/-/releases/v1.1.17/downloads/StreamWorks-Hub-1.1.17-x86_64.AppImage.asc
+	source = streamworks-1.1.18.AppImage::https://gitlab.com/bernardopg/streamworks-releases/-/releases/v1.1.18/downloads/StreamWorks-Hub-1.1.18-x86_64.AppImage
+	source = streamworks-1.1.18.AppImage.asc::https://gitlab.com/bernardopg/streamworks-releases/-/releases/v1.1.18/downloads/StreamWorks-Hub-1.1.18-x86_64.AppImage.asc
 	source = streamworks.desktop
 	source = streamworks.png
 	source = LICENSE

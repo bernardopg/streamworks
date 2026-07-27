@@ -7,6 +7,21 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [1.1.18] - 2026-07-27
+
+### Corrigido
+
+- O orçamento do snapshot agora usa exatamente a serialização do corpo HTTP.
+  A implementação anterior media JSON compactado enquanto o endpoint enviava
+  separadores com espaços, subestimando o payload em quase 1 MiB no catálogo
+  real. Um teste de servidor compara o orçamento ao `Content-Length`.
+- O lockfile do Hub voltou a registrar a versão real de dependências aninhadas;
+  o bump anterior havia alterado metadados de `brace-expansion` sem mudar o
+  tarball e sua integridade.
+- Dependências de empacotamento vulneráveis foram atualizadas, incluindo
+  Electron Builder 26.15.3, `builder-util-runtime` 9.7.0, PostCSS 8.5.23 e
+  `tar` 7.5.22. A auditoria de dependências de produção não encontra falhas.
+
 ## [1.1.17] - 2026-07-27
 
 ### Corrigido
