@@ -38,7 +38,7 @@ PROFILES_PATH = ROOT / "config" / "profiles.json"
 # M3-SIZE-BUDGET: o cliente Android recusa snapshot acima de 64 MiB. O aviso
 # entra bem antes do teto para dar tempo de reagir; acima do bloqueio o
 # snapshot é publicado mesmo assim (recusar deixaria os clientes sem catálogo),
-# porém o estado fica explícito no /api/state e no gate de CI.
+# porém o estado fica explícito no endpoint de orçamento e no watchdog.
 SNAPSHOT_CLIENT_MAX_BYTES = 64 * 1024 * 1024
 SNAPSHOT_BUDGET_WARN_BYTES = 48 * 1024 * 1024
 SNAPSHOT_BUDGET_BLOCK_BYTES = 56 * 1024 * 1024
@@ -1084,9 +1084,12 @@ class ChannelStore:
         payload = self.published_catalog_snapshot()
         if payload is None:
             return {"available": False, "bytes": 0, "state": "unavailable"}
-        encoded = json.dumps(
-            {"ok": True, **payload}, ensure_ascii=False, separators=(",", ":")
-        ).encode("utf-8")
+        # Use exatamente a mesma serialização de ``json_response``. Medir uma
+        # forma compactada enquanto o endpoint envia os separadores padrão
+        # subestima o payload real e pode deixar o cliente cruzar o teto.
+        encoded = json.dumps({"ok": True, **payload}, ensure_ascii=False).encode(
+            "utf-8"
+        )
         size = len(encoded)
         if size >= SNAPSHOT_BUDGET_BLOCK_BYTES:
             state = "over_budget"

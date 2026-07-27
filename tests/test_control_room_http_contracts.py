@@ -381,9 +381,7 @@ def test_snapshot_budget_blocks_before_the_android_ceiling() -> None:
     payload = {"groups": [{"name": "canal", "url": "https://h.test/x.ts"}] * 20_000}
     measured = gate.measure(payload)
     assert measured > 500_000
-    assert measured == len(
-        json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-    )
+    assert measured == len(json.dumps(payload, ensure_ascii=False).encode("utf-8"))
     # Acentos contam como os bytes UTF-8 reais, não como caracteres.
     assert gate.measure({"k": "ç"}) > gate.measure({"k": "c"})
 
@@ -466,3 +464,31 @@ def test_snapshot_group_drops_fields_the_client_never_reads() -> None:
     # O que o cliente lê continua intacto.
     assert pruned["logo"] == "https://h.test/a.png"
     assert pruned["variants"][0]["url"] == "https://h.test/x.ts"
+
+
+def test_snapshot_budget_matches_the_http_payload_bytes(monkeypatch) -> None:
+    """O orçamento deve medir o corpo que `/api/catalog-snapshot` realmente envia."""
+    snapshot = {
+        "contract": "streamworks_catalog_snapshot_v1",
+        "run_id": "run-budget",
+        "snapshot": {
+            "builtAt": 1,
+            "sourceCount": 1,
+            "channelCount": 1,
+            "categories": [{"slug": "news", "title": "News", "count": 1}],
+            "groupsByCategory": {},
+            "brandsByCategory": {},
+        },
+    }
+    monkeypatch.setattr(
+        crs.ChannelStore, "published_catalog_snapshot", lambda _self: snapshot
+    )
+
+    store = crs.ChannelStore()
+    with server_for(store=store) as (port, _):
+        status, headers, body = request(port, "GET", "/api/catalog-snapshot")
+        budget = payload(request(port, "GET", "/api/catalog-snapshot-budget")[2])
+
+    assert status == HTTPStatus.OK
+    assert int(headers["Content-Length"]) == len(body)
+    assert budget["bytes"] == len(body)

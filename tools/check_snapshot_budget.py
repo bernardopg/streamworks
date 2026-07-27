@@ -29,10 +29,8 @@ MIB = 1024 * 1024
 
 
 def measure(payload: object) -> int:
-    """Bytes do payload como o servidor o serializa (compacto, UTF-8)."""
-    return len(
-        json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-    )
+    """Bytes do payload exatamente como ``json_response`` o serializa."""
+    return len(json.dumps(payload, ensure_ascii=False).encode("utf-8"))
 
 
 def classify(size: int, warn: int, block: int) -> str:
