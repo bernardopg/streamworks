@@ -7,6 +7,25 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Corrigido
+
+- **O snapshot publicado estava a 1,7 MiB de derrubar todos os clientes**
+  (M3-SIZE-BUDGET). O Android recusa qualquer snapshot acima de 64 MiB e o
+  payload real estava em **62,3 MiB** — 97% do teto, sem nenhum aviso. O
+  endpoint passou a servir só os campos que `ChannelGroup`/`ChannelVariant`
+  declaram no cliente: `logo_candidates` e `catalog` sozinhos somavam ~30 MiB
+  que trafegavam e eram descartados no parse. **62,3 MiB → 16,7 MiB (-73%)**.
+
+### Adicionado
+
+- Orçamento de tamanho do snapshot (M3-SIZE-BUDGET): `catalog_snapshot_budget()`
+  mede os bytes reais do payload servido, `GET /api/catalog-snapshot-budget`
+  expõe o resultado (capability `catalog_snapshot_budget`),
+  `tools/check_snapshot_budget.py` avisa em 48 MiB e falha em 56 MiB, e o
+  watchdog do droplet alerta no Telegram. Um teste de contrato lê o
+  `Models.kt` do Android e falha se a allowlist do servidor divergir do modelo
+  do cliente, para que um campo novo não seja podado silenciosamente.
+
 ## [1.1.16] - 2026-07-26
 
 ### Adicionado

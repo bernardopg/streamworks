@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import re
 import threading
 from contextlib import contextmanager
 from http import HTTPStatus
@@ -349,3 +350,119 @@ def test_post_kodi_install_validate_cancel_config_and_pipeline(monkeypatch) -> N
         assert saved["ok"] is True
         pipeline = payload(request(port, "POST", "/api/update", {}, token=True)[2])
         assert pipeline["job_id"] == "job-p"
+
+
+def test_snapshot_budget_blocks_before_the_android_ceiling() -> None:
+    """M3-SIZE-BUDGET: o cliente recusa acima de 64 MiB.
+
+    Sem medir do lado produtor, o catálogo cresce até o dia em que todos os
+    dispositivos param de sincronizar de uma vez — e o run que estourou já foi
+    publicado. O gate reprova antes, com margem para reagir.
+    """
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "check_snapshot_budget",
+        Path(__file__).resolve().parents[1] / "tools/check_snapshot_budget.py",
+    )
+    gate = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gate)
+
+    warn = crs.SNAPSHOT_BUDGET_WARN_BYTES
+    block = crs.SNAPSHOT_BUDGET_BLOCK_BYTES
+    assert warn < block < crs.SNAPSHOT_CLIENT_MAX_BYTES
+
+    assert gate.classify(warn - 1, warn, block) == "ok"
+    assert gate.classify(warn, warn, block) == "warning"
+    assert gate.classify(block, warn, block) == "over_budget"
+
+    # Fixture grande: o tamanho medido é o do payload serializado como o
+    # servidor o entrega, não o do dicionário em memória.
+    payload = {"groups": [{"name": "canal", "url": "https://h.test/x.ts"}] * 20_000}
+    measured = gate.measure(payload)
+    assert measured > 500_000
+    assert measured == len(
+        json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    )
+    # Acentos contam como os bytes UTF-8 reais, não como caracteres.
+    assert gate.measure({"k": "ç"}) > gate.measure({"k": "c"})
+
+
+def _kotlin_data_class_fields(source: str, name: str) -> set[str]:
+    """Campos declarados num `data class` do cliente Android.
+
+    Balanceia parênteses porque os defaults trazem chamadas (`emptyList()`).
+    """
+    start = source.index(f"data class {name}(") + len(f"data class {name}")
+    depth = 0
+    for offset, char in enumerate(source[start:], start=start):
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+            if depth == 0:
+                body = source[start : offset + 1]
+                break
+    else:  # pragma: no cover - declaração malformada
+        raise AssertionError(f"data class {name} sem fechamento")
+    return set(re.findall(r"^\s*val\s+(\w+)\s*:", body, flags=re.MULTILINE))
+
+
+def test_snapshot_allowlist_matches_the_android_model() -> None:
+    """M3-SIZE-BUDGET: o servidor poda tudo que o cliente não declara.
+
+    Se alguém acrescentar um campo em Models.kt sem acrescentá-lo à allowlist,
+    o campo é silenciosamente removido do snapshot e o app fica com o valor
+    default — falha muda e difícil de rastrear no dispositivo.
+    """
+    models = (
+        Path(__file__).resolve().parents[1]
+        / "apps/android/app/src/main/java/com/streamworks/android/catalog/Models.kt"
+    ).read_text(encoding="utf-8")
+
+    group_fields = _kotlin_data_class_fields(models, "ChannelGroup")
+    variant_fields = _kotlin_data_class_fields(models, "ChannelVariant")
+
+    assert group_fields, "não foi possível ler ChannelGroup do cliente"
+    assert variant_fields, "não foi possível ler ChannelVariant do cliente"
+    assert group_fields == set(crs.SNAPSHOT_GROUP_FIELDS), (
+        "allowlist do snapshot divergiu de ChannelGroup: "
+        f"só no cliente={group_fields - set(crs.SNAPSHOT_GROUP_FIELDS)}, "
+        f"só no servidor={set(crs.SNAPSHOT_GROUP_FIELDS) - group_fields}"
+    )
+    assert variant_fields == set(crs.SNAPSHOT_VARIANT_FIELDS), (
+        "allowlist do snapshot divergiu de ChannelVariant: "
+        f"só no cliente={variant_fields - set(crs.SNAPSHOT_VARIANT_FIELDS)}, "
+        f"só no servidor={set(crs.SNAPSHOT_VARIANT_FIELDS) - variant_fields}"
+    )
+
+
+def test_snapshot_group_drops_fields_the_client_never_reads() -> None:
+    """`logo_candidates` e `catalog` somavam ~30 MiB de um snapshot de 62 MiB."""
+    group = {
+        "key": "k",
+        "display_name": "Canal",
+        "brand": "Canal",
+        "logo": "https://h.test/a.png",
+        "logo_candidates": ["https://h.test/b.png"] * 20,
+        "catalog": {"extinf": "#EXTINF:-1 ...", "attrs": {"x": "y"}},
+        "genre": "news",
+        "group_raw": "BR | NEWS",
+        "_internal": "nunca sai",
+        "variant_count": 1,
+        "primary": {"id": "1", "url": "https://h.test/x.ts", "catalog": {"a": 1}},
+        "variants": [
+            {"id": "1", "url": "https://h.test/x.ts", "logo_candidates": ["a", "b"]}
+        ],
+    }
+
+    pruned = crs._snapshot_group(group)
+
+    assert set(pruned) <= set(crs.SNAPSHOT_GROUP_FIELDS)
+    for dropped in ("logo_candidates", "catalog", "genre", "group_raw", "_internal"):
+        assert dropped not in pruned
+    assert "catalog" not in pruned["primary"]
+    assert "logo_candidates" not in pruned["variants"][0]
+    # O que o cliente lê continua intacto.
+    assert pruned["logo"] == "https://h.test/a.png"
+    assert pruned["variants"][0]["url"] == "https://h.test/x.ts"

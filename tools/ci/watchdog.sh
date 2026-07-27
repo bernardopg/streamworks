@@ -111,6 +111,19 @@ $SOURCE_ALERTS
 EOF_SOURCES
 fi
 
+# ── 4b. Orçamento do snapshot publicado (M3-SIZE-BUDGET) ───────────────────
+# O cliente Android recusa acima de 64 MiB. Sem medir do lado produtor, o
+# catálogo cresce até o dia em que todo dispositivo para de sincronizar de uma
+# vez — e o run que estourou já foi publicado.
+if SNAPSHOT_BUDGET="$("${ROOT}/.venv/bin/python" \
+  "${ROOT}/tools/check_snapshot_budget.py" 2>&1)"; then
+  case "$SNAPSHOT_BUDGET" in
+    *"zona de aviso"*) add_alert "$SNAPSHOT_BUDGET" ;;
+  esac
+else
+  add_alert "$(printf '%s' "$SNAPSHOT_BUDGET" | tail -n 1)"
+fi
+
 # ── 5. Catálogo active com evidência quebrada (pipeline degrada p/ shadow) ──
 if ! PYTHONPATH="${ROOT}/src" "${ROOT}/.venv/bin/python" -c '
 import sys

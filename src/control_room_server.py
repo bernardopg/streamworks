@@ -35,6 +35,66 @@ REPORTS_DIR = ROOT / "data" / "reports"
 CONFIG_DIR = ROOT / "config"
 PROFILES_PATH = ROOT / "config" / "profiles.json"
 
+# M3-SIZE-BUDGET: o cliente Android recusa snapshot acima de 64 MiB. O aviso
+# entra bem antes do teto para dar tempo de reagir; acima do bloqueio o
+# snapshot é publicado mesmo assim (recusar deixaria os clientes sem catálogo),
+# porém o estado fica explícito no /api/state e no gate de CI.
+SNAPSHOT_CLIENT_MAX_BYTES = 64 * 1024 * 1024
+SNAPSHOT_BUDGET_WARN_BYTES = 48 * 1024 * 1024
+SNAPSHOT_BUDGET_BLOCK_BYTES = 56 * 1024 * 1024
+
+# Campos que o cliente móvel declara em ChannelGroup/ChannelVariant
+# (apps/android/.../catalog/Models.kt). Tudo fora disso era serializado,
+# trafegado e descartado no parse — o cliente usa ignoreUnknownKeys. Só
+# `logo_candidates` e `catalog` somavam ~30 MiB de um snapshot de 62 MiB.
+# Ao acrescentar campo no modelo Android, acrescente aqui também; o contrato
+# de teste em tests/test_control_room_http_contracts.py prende os dois lados.
+SNAPSHOT_GROUP_FIELDS = frozenset(
+    {
+        "key",
+        "display_name",
+        "brand",
+        "logo",
+        "group",
+        "quality",
+        "qualities",
+        "variant_count",
+        "primary",
+        "variants",
+    }
+)
+SNAPSHOT_VARIANT_FIELDS = frozenset(
+    {
+        "id",
+        "title",
+        "url",
+        "logo",
+        "group",
+        "source",
+        "quality",
+        "tvg_id",
+        "label",
+    }
+)
+
+
+def _snapshot_variant(variant: object) -> object:
+    if not isinstance(variant, dict):
+        return variant
+    return {k: v for k, v in variant.items() if k in SNAPSHOT_VARIANT_FIELDS}
+
+
+def _snapshot_group(group: dict) -> dict:
+    """Reduz um grupo ao contrato que o cliente móvel realmente lê."""
+    out = {k: v for k, v in group.items() if k in SNAPSHOT_GROUP_FIELDS}
+    if "primary" in out:
+        out["primary"] = _snapshot_variant(out["primary"])
+    variants = out.get("variants")
+    if isinstance(variants, list):
+        out["variants"] = [_snapshot_variant(v) for v in variants]
+    return out
+
+
 # Whitelist de arquivos de config editáveis pela UI. Cada entrada mapeia um
 # nome lógico → (caminho, formato). Nada fora deste dict pode ser lido/escrito,
 # evitando path traversal e escrita arbitrária no filesystem.
@@ -74,6 +134,7 @@ CONTROL_API_CAPABILITIES = (
     "scoped_job_control",
     "operations_page",
     "published_catalog_snapshot",
+    "catalog_snapshot_budget",
 )
 URI_ATTR_RE = re.compile(r'URI="([^"]+)"')
 mimetypes.add_type("application/manifest+json", ".webmanifest")
@@ -975,14 +1036,7 @@ class ChannelStore:
                 return None
 
             groups_by_category = {
-                category: [
-                    {
-                        key: value
-                        for key, value in group.items()
-                        if not key.startswith("_")
-                    }
-                    for group in groups
-                ]
+                category: [_snapshot_group(group) for group in groups]
                 for category, groups in self._by_category_groups.items()
             }
             brands_by_category: dict[str, list[dict[str, object]]] = {}
@@ -1018,6 +1072,46 @@ class ChannelStore:
                     "brandsByCategory": brands_by_category,
                 },
             }
+
+    def catalog_snapshot_budget(self) -> dict[str, object]:
+        """M3-SIZE-BUDGET: mede os bytes reais do snapshot contra o teto.
+
+        O cliente Android recusa acima de 64 MiB
+        (``PUBLISHED_SNAPSHOT_MAX_BYTES``). Sem medir do lado produtor, o
+        catálogo cresce até o dia em que todos os dispositivos param de
+        sincronizar de uma vez, e o run que estourou já foi publicado.
+        """
+        payload = self.published_catalog_snapshot()
+        if payload is None:
+            return {"available": False, "bytes": 0, "state": "unavailable"}
+        encoded = json.dumps(
+            {"ok": True, **payload}, ensure_ascii=False, separators=(",", ":")
+        ).encode("utf-8")
+        size = len(encoded)
+        if size >= SNAPSHOT_BUDGET_BLOCK_BYTES:
+            state = "over_budget"
+        elif size >= SNAPSHOT_BUDGET_WARN_BYTES:
+            state = "warning"
+        else:
+            state = "ok"
+        snapshot = payload.get("snapshot")
+        counts = snapshot if isinstance(snapshot, dict) else {}
+        groups = counts.get("groupsByCategory")
+        return {
+            "available": True,
+            "run_id": payload.get("run_id", ""),
+            "bytes": size,
+            "warn_bytes": SNAPSHOT_BUDGET_WARN_BYTES,
+            "block_bytes": SNAPSHOT_BUDGET_BLOCK_BYTES,
+            "client_max_bytes": SNAPSHOT_CLIENT_MAX_BYTES,
+            "state": state,
+            "channels": counts.get("channelCount", 0),
+            "sources": counts.get("sourceCount", 0),
+            "categories": len(counts.get("categories") or []),
+            "groups": sum(len(v) for v in groups.values())
+            if isinstance(groups, dict)
+            else 0,
+        }
 
     def get_channels(
         self,
@@ -2937,6 +3031,12 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                     )
                 else:
                     json_response(self, {"ok": True, **snapshot})
+                return
+
+            if parsed.path == "/api/catalog-snapshot-budget":
+                # M3-SIZE-BUDGET: o consumidor do gate lê daqui em vez de
+                # baixar o snapshot inteiro só para medi-lo.
+                json_response(self, {"ok": True, **store.catalog_snapshot_budget()})
                 return
 
             if parsed.path == "/api/category-brands":
