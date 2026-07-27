@@ -7,6 +7,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [1.1.17] - 2026-07-27
+
 ### Corrigido
 
 - **O snapshot publicado estava a 1,7 MiB de derrubar todos os clientes**
