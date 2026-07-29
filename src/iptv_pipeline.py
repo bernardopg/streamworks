@@ -2,17 +2,16 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import collections
 import concurrent.futures as cf
 import contextlib
-from contextvars import ContextVar
 import csv
-import base64
 import functools
 import hashlib
 import html
-import json
 import ipaddress
+import json
 import os
 import re
 import shutil
@@ -26,6 +25,7 @@ import threading
 import time
 import uuid
 import xml.etree.ElementTree as ET
+from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -60,6 +60,7 @@ from iptv_http import (
 )
 from iptv_logo import (
     LogoResult,
+    load_tv_logo_index,
     logo_candidates,
     normalize_logo_reference,
     run_logo_scan,
@@ -344,6 +345,11 @@ DEFAULT_LOGO_MAX_PER_HOST = int(os.environ.get("IPTV_LOGO_MAX_PER_HOST", "4"))
 DEFAULT_LOGO_TTL = int(os.environ.get("IPTV_LOGO_TTL", "86400"))
 DEFAULT_LOGO_NEGATIVE_TTL = int(os.environ.get("IPTV_LOGO_NEGATIVE_TTL", "604800"))
 DEFAULT_LOGO_ADOPT = _env_flag("IPTV_LOGO_ADOPT", True)
+DEFAULT_LOGO_INDEX_TTL = int(os.environ.get("IPTV_LOGO_INDEX_TTL", "604800"))
+DEFAULT_LOGO_INDEX_TIMEOUT = int(os.environ.get("IPTV_LOGO_INDEX_TIMEOUT", "10"))
+DEFAULT_LOGO_DEAD_HOST_MIN_URLS = int(
+    os.environ.get("IPTV_LOGO_DEAD_HOST_MIN_URLS", "20")
+)
 # Herança de logo entre o mesmo canal vindo de fontes diferentes; não faz
 # nenhuma requisição nova, só reutiliza um resultado já verificado no run.
 DEFAULT_LOGO_SIBLING_REUSE = _env_flag("IPTV_LOGO_SIBLING_REUSE", True)
@@ -4208,6 +4214,16 @@ def scan_logos(input_file: Path | None = None) -> dict[str, object]:
         if str(entry.attrs.get("tvg-logo", "")).strip()
         and not normalize_logo_reference(str(entry.attrs.get("tvg-logo", "")))
     )
+    logo_index = load_tv_logo_index(
+        DATA_DIR / "cache" / "tv_logos_index.json",
+        ttl_seconds=DEFAULT_LOGO_INDEX_TTL,
+        timeout_seconds=DEFAULT_LOGO_INDEX_TIMEOUT,
+    )
+    feedback(
+        f"logos: índice tv-logos source={logo_index.source} "
+        f"entries={logo_index.entries}"
+        + (f" error={logo_index.error}" if logo_index.error else "")
+    )
     all_rows_by_entry: dict[int, list[tuple[Entry, str, str, int]]] = {}
     primary_rows: list[tuple[Entry, str, str, int]] = []
     for entry in entries:
@@ -4217,6 +4233,7 @@ def scan_logos(input_file: Path | None = None) -> dict[str, object]:
             explicit_url=str(entry.attrs.get("tvg-logo", "")),
             country_code=_entry_logo_country(entry),
             fallback_with_explicit=True,
+            index=logo_index,
         )
         rows = [(entry, url, origin, priority) for url, origin, priority in candidates]
         all_rows_by_entry[id(entry)] = rows
@@ -4324,6 +4341,14 @@ def scan_logos(input_file: Path | None = None) -> dict[str, object]:
             fallback_rows.extend(row for row in rows if row[2] != "playlist_explicit")
     resolve_rows(fallback_rows)
     candidate_rows = primary_rows + fallback_rows
+    indexed_entry_ids = {
+        id(entry)
+        for entry, _url, origin, _priority in all_candidate_rows
+        if origin == "curated_indexed"
+    }
+    index_eligible_entry_ids = {
+        id(entry) for entry in entries if _entry_logo_country(entry)
+    }
     selected_rows_by_entry: dict[int, list[tuple[Entry, str, str, int]]] = {}
     for row in candidate_rows:
         selected_rows_by_entry.setdefault(id(row[0]), []).append(row)
@@ -4429,6 +4454,30 @@ def scan_logos(input_file: Path | None = None) -> dict[str, object]:
                 f"canal irmão já verificado"
             )
 
+    # Um host só é considerado comprovadamente inútil com uma amostra mínima
+    # de URLs únicas, zero sucesso e resultados todos definitivos. No primeiro
+    # encontro ainda persistimos uma observação por URL (para alimentar o
+    # cache); nos runs seguintes, uma amostra por host basta para auditoria.
+    host_results: dict[str, dict[str, LogoResult]] = {}
+    for _entry, url, _origin, _priority in candidate_rows:
+        host = (urlparse(url).hostname or "").casefold()
+        if host and url in results:
+            host_results.setdefault(host, {})[url] = results[url]
+
+    def definitive_logo_failure(result: LogoResult) -> bool:
+        return result.status in {"blocked", "invalid", "too_large"} or (
+            result.http_status in {404, 410}
+        )
+
+    zero_access_hosts = {
+        host
+        for host, host_rows in host_results.items()
+        if len(host_rows) >= max(1, DEFAULT_LOGO_DEAD_HOST_MIN_URLS)
+        and not any(row.status == "accessible" for row in host_rows.values())
+        and all(definitive_logo_failure(row) for row in host_rows.values())
+    }
+    suppressed_observations = 0
+    suppressed_hosts: set[str] = set()
     with catalog_shadow() as catalog:
         run = current_pipeline_run()
         if catalog is not None and run is not None:
@@ -4436,8 +4485,23 @@ def scan_logos(input_file: Path | None = None) -> dict[str, object]:
                 with catalog.transaction():
                     for ordinal, entry in enumerate(entries, 1):
                         catalog.record_entry(run, entry, ordinal)
+                    recorded_dead_urls: set[str] = set()
+                    cached_dead_host_sample: set[str] = set()
                     for entry, url, origin, priority in candidate_rows:
                         result = results[url]
+                        host = (urlparse(url).hostname or "").casefold()
+                        if host in zero_access_hosts:
+                            duplicate_url = url in recorded_dead_urls
+                            redundant_cached = (
+                                url in cached_urls and host in cached_dead_host_sample
+                            )
+                            if duplicate_url or redundant_cached:
+                                suppressed_observations += 1
+                                suppressed_hosts.add(host)
+                                continue
+                            recorded_dead_urls.add(url)
+                            if url in cached_urls:
+                                cached_dead_host_sample.add(host)
                         ttl = DEFAULT_LOGO_TTL
                         if result.status in {"blocked", "invalid", "too_large"} or (
                             result.http_status in {404, 410}
@@ -4535,6 +4599,14 @@ def scan_logos(input_file: Path | None = None) -> dict[str, object]:
             "max_per_host": DEFAULT_LOGO_MAX_PER_HOST,
             "ttl_seconds": DEFAULT_LOGO_TTL,
             "negative_ttl_seconds": DEFAULT_LOGO_NEGATIVE_TTL,
+            "logo_index_source": logo_index.source,
+            "logo_index_entries": logo_index.entries,
+            "logo_index_tree_sha": logo_index.tree_sha,
+            "logo_index_error": logo_index.error,
+            "indexed_matches": len(indexed_entry_ids),
+            "index_unmatched_entries": len(
+                index_eligible_entry_ids - indexed_entry_ids
+            ),
             "cached": len(used_candidate_urls & cached_urls),
             "revalidated_not_modified": revalidated_not_modified,
             "fallback_attempted": len(fallback_rows),
@@ -4546,6 +4618,9 @@ def scan_logos(input_file: Path | None = None) -> dict[str, object]:
             "adopted_logos": len(adopted_logos),
             "replaced_declared_logos": len(replace_existing_logos),
             "adopted_lines": adopted_lines,
+            "zero_access_hosts": len(zero_access_hosts),
+            "suppressed_logo_observations": suppressed_observations,
+            "suppressed_logo_hosts": len(suppressed_hosts),
         }
     )
     report_dir = REPORTS_DIR / today

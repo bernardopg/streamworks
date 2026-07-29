@@ -465,13 +465,21 @@ streams efetivamente inválidos.
 ### Scanner de logos (P3)
 
 `streamworks logos` prioriza logos declaradas por `tvg-logo` e tenta o catálogo
-curado para entradas sem logo. Ele é uma etapa independente e nunca remove
-streams da playlist funcional. URLs fora de HTTP(S), sem DNS público ou que
-resolvam para redes privadas são bloqueadas inclusive após redirects e durante
-a resolução usada na conexão. O scanner não herda proxies do ambiente, limita
-concorrência por host e revalida itens expirados com ETag/Last-Modified.
-O resultado fica em `data/reports/<data>/logo_report.json` e no catálogo local;
-URLs são persistidas somente como HMAC opaca e referência sem valores de query.
+curado para entradas sem logo. A árvore real do `tv-logo/tv-logos` é indexada
+por país e alias exato; as URLs usam o SHA imutável listado pela API, portanto o
+scanner não fabrica caminhos. O manifesto fica em
+`data/cache/tv_logos_index.json`, é revalidado com ETag e continua utilizável
+em modo stale se o GitHub estiver temporariamente indisponível.
+
+Esta é uma etapa independente e nunca remove streams da playlist funcional.
+URLs fora de HTTP(S), sem DNS público ou que resolvam para redes privadas são
+bloqueadas inclusive após redirects e durante a resolução usada na conexão. O
+scanner não herda proxies do ambiente, limita concorrência por host e revalida
+itens expirados com ETag/Last-Modified. O resultado fica em
+`data/reports/<data>/logo_report.json` e no catálogo local; URLs são persistidas
+somente como HMAC opaca e referência sem valores de query. Hosts com amostra
+mínima, zero sucesso e apenas falhas definitivas mantêm o cache por URL, mas
+observações redundantes dos runs seguintes são compactadas.
 
 | Variável | Padrão | Descrição |
 | --- | --- | --- |
@@ -483,6 +491,9 @@ URLs são persistidas somente como HMAC opaca e referência sem valores de query
 | `IPTV_LOGO_TTL` | `86400` | TTL em segundos da observação; evita novo GET da mesma URL. |
 | `IPTV_LOGO_NEGATIVE_TTL` | `604800` | TTL de 404/410, URL inválida ou bloqueada; evita repetir falhas permanentes por 7 dias. |
 | `IPTV_LOGO_ADOPT` | `1` | Reescreve `tvg-logo` nas playlists da execução com a logo verificada. |
+| `IPTV_LOGO_INDEX_TTL` | `604800` | TTL do manifesto real do `tv-logos`; após expirar, usa ETag e preserva o último índice válido em falha transitória. |
+| `IPTV_LOGO_INDEX_TIMEOUT` | `10` | Timeout em segundos para atualizar o índice fixo do GitHub. |
+| `IPTV_LOGO_DEAD_HOST_MIN_URLS` | `20` | Amostra mínima de URLs únicas para compactar observações redundantes de um host com 0% de acesso e somente falhas definitivas. |
 | `IPTV_LOGO_SIBLING_REUSE` | `1` | O mesmo canal vindo de outra fonte herda a logo já verificada no run, sem nenhuma requisição nova. A identidade é título normalizado + país, então não mistura homônimos de mercados diferentes. |
 
 ### Saúde comparativa, discovery e watchdog

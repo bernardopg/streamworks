@@ -6,11 +6,11 @@ import json
 import os
 import time
 
+from conftest import make_m3u
+
 import iptv_logo
 import iptv_pipeline
 from iptv_catalog import CatalogStore, PipelineRun
-
-from conftest import make_m3u
 
 
 def _make_snapshots(root, names):
@@ -120,7 +120,13 @@ def test_scan_logos_adopts_accessible_candidate_during_run(project_env, monkeypa
         make_m3u(("one.br", "Canal", "https://stream.example/live.m3u8")),
         encoding="utf-8",
     )
-    candidates = iptv_logo.logo_candidates(title="Canal", tvg_id="one.br")
+    index = iptv_logo.TvLogoIndex.from_paths(
+        ["countries/brazil/one-br.png"], tree_sha="test-sha"
+    )
+    monkeypatch.setattr(
+        iptv_pipeline, "load_tv_logo_index", lambda *_args, **_kwargs: index
+    )
+    candidates = iptv_logo.logo_candidates(title="Canal", tvg_id="one.br", index=index)
     best_url = candidates[0][0]
 
     def fake_scan(**kwargs):
@@ -172,12 +178,19 @@ def test_scan_logos_replaces_declared_logo_only_after_validated_fallback(
         "https://stream.example/news.m3u8\n"
     )
     (current / "normalized.m3u").write_text(content, encoding="utf-8")
+    index = iptv_logo.TvLogoIndex.from_paths(
+        ["countries/united-states/canal-news-us.png"], tree_sha="test-sha"
+    )
+    monkeypatch.setattr(
+        iptv_pipeline, "load_tv_logo_index", lambda *_args, **_kwargs: index
+    )
     fallback = iptv_logo.logo_candidates(
         title="Canal News",
         tvg_id="canal.us",
         explicit_url=explicit,
         country_code="us",
         fallback_with_explicit=True,
+        index=index,
     )[1][0]
 
     def fake_scan(**kwargs):

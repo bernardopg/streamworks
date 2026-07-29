@@ -1,8 +1,8 @@
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
-
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src"
@@ -31,6 +31,15 @@ def test_desktop_entry_points_to_the_single_launcher() -> None:
     assert "Icon=streamworks" in entry
     assert "StartupWMClass=streamworks" in entry
     assert "IPTV Control Room" not in entry
+
+
+def test_electron_linux_desktop_identity_is_synchronized() -> None:
+    package = json.loads((ROOT / "apps" / "hub" / "package.json").read_text())
+    assert package["desktopName"] == "streamworks.desktop"
+    assert package["build"]["linux"]["syncDesktopName"] is True
+    assert (
+        package["build"]["linux"]["desktop"]["entry"]["StartupWMClass"] == "streamworks"
+    )
 
 
 def test_linux_install_replaces_stale_entries(monkeypatch, tmp_path) -> None:

@@ -7,6 +7,28 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [1.1.19] - 2026-07-29
+
+### Adicionado
+
+- D10-LOGOS agora indexa a árvore real do `tv-logo/tv-logos`, com URLs presas
+  ao SHA imutável, cache atômico, ETag, TTL e fallback stale. O matching
+  conservador por país e alias exato entende títulos enriquecidos e `tvg-id`
+  com sufixos de provedor, sem voltar a fabricar caminhos. Na playlist local,
+  os candidatos existentes passaram de 1.127 para 3.088; entre streams sem
+  logo declarada, de 106 para 321.
+- Hosts de logo com amostra mínima, zero sucesso e somente falhas definitivas
+  compactam observações redundantes depois de preservar o cache por URL e uma
+  amostra auditável. O relatório expõe origem, entradas, SHA e erro do índice,
+  matches, hosts 0% e observações suprimidas.
+
+### Corrigido
+
+- O pacote Electron agora declara `desktopName=streamworks.desktop` e sincroniza
+  o nome Linux gerado. Isso alinha o `app_id`, o arquivo
+  `streamworks.desktop` e `StartupWMClass=streamworks`, eliminando o aviso do
+  Electron Builder e permitindo que o desktop associe a janela ao launcher.
+
 ## [1.1.18] - 2026-07-27
 
 ### Corrigido

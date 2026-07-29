@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import asyncio
 import json
+from pathlib import Path
 
 import aiohttp
 import pytest
 from conftest import make_m3u
+
 import iptv_logo
 import iptv_pipeline
 from iptv_catalog import CatalogStore
@@ -22,15 +24,34 @@ def test_logo_reference_validation_rejects_playlist_garbage() -> None:
 
 
 def test_logo_candidates_use_inferred_country_and_transliterate_title() -> None:
-    candidates = iptv_logo.logo_candidates(
-        title="Televisión México HD", tvg_id="television.mx", country_code="mx"
+    index = iptv_logo.TvLogoIndex.from_paths(
+        ["countries/mexico/television-mexico-mx.png"], tree_sha="abc123"
     )
-    assert candidates[0][0].endswith("/countries/mexico/television-mexico-mx.png")
+    candidates = iptv_logo.logo_candidates(
+        title="Televisión México HD",
+        tvg_id="television.mx",
+        country_code="mx",
+        index=index,
+    )
+    expected_url = (
+        "https://raw.githubusercontent.com/tv-logo/tv-logos/abc123/"
+        "countries/mexico/television-mexico-mx.png"
+    )
+    assert candidates == [
+        (
+            expected_url,
+            "curated_indexed",
+            2,
+        )
+    ]
     assert "/brazil/" not in candidates[0][0]
 
 
 def test_explicit_logo_only_adds_fallback_when_requested() -> None:
     explicit = "https://cdn.example/channel.png"
+    index = iptv_logo.TvLogoIndex.from_paths(
+        ["countries/brazil/noticias-central-br.png"]
+    )
     primary = iptv_logo.logo_candidates(
         title="Notícias Central", tvg_id="noticias.br", explicit_url=explicit
     )
@@ -40,6 +61,7 @@ def test_explicit_logo_only_adds_fallback_when_requested() -> None:
         explicit_url=explicit,
         country_code="br",
         fallback_with_explicit=True,
+        index=index,
     )
     assert primary == [(explicit, "playlist_explicit", 1)]
     assert len(with_fallback) > 1
@@ -224,9 +246,123 @@ def test_logo_security_boundaries_and_candidate_limit(monkeypatch) -> None:
     )
     assert iptv_logo.is_public_logo_url("https://missing.example/logo.png") is False
     candidates = iptv_logo.logo_candidates(
-        title="Canal Notícias HD", tvg_id="noticias.br", limit=1
+        title="Canal Notícias HD",
+        tvg_id="noticias.br",
+        limit=1,
+        index=iptv_logo.TvLogoIndex.from_paths(["countries/brazil/noticias-br.png"]),
     )
     assert len(candidates) == 1
+
+
+def test_tv_logo_index_matches_only_real_files_and_unique_aliases() -> None:
+    index = iptv_logo.TvLogoIndex.from_paths(
+        [
+            "countries/brazil/globo-news-hd-br.png",
+            "countries/brazil/record-news-br.png",
+            "countries/australia/foxtel-movies/foxtel-80s-classics-au.png",
+            "countries/united-states/obsolete/old-channel-us.png",
+            "countries/brazil/0_all_logos_mosaic.md",
+            "countries/unknown/fake-br.png",
+        ],
+        tree_sha="tree-sha",
+    )
+
+    matched = iptv_logo.logo_candidates(
+        title="Globo News FHD", tvg_id="globo-news.br", country_code="br", index=index
+    )
+    missing = iptv_logo.logo_candidates(
+        title="Logo Inventada", tvg_id="inventada.br", country_code="br", index=index
+    )
+
+    assert len(matched) == 1
+    assert matched[0][0].endswith("/tree-sha/countries/brazil/globo-news-hd-br.png")
+    assert index.lookup("au", ["foxtel-80s-classics"])[0].endswith(
+        "/countries/australia/foxtel-movies/foxtel-80s-classics-au.png"
+    )
+    assert index.lookup("us", ["old-channel"]) == []
+    assert missing == []
+
+
+def test_tv_logo_index_uses_fresh_cache_without_network(
+    tmp_path: Path, monkeypatch
+) -> None:
+    cache = tmp_path / "tv-logos.json"
+    cache.write_text(
+        json.dumps(
+            {
+                "schema": "tv-logo-index/v1",
+                "fetched_at": int(iptv_logo.time.time()),
+                "etag": '"v1"',
+                "tree_sha": "cached-sha",
+                "paths": ["countries/brazil/globo-br.png"],
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        iptv_logo,
+        "urlopen",
+        lambda *_args, **_kwargs: pytest.fail("fresh cache must not use network"),
+    )
+
+    index = iptv_logo.load_tv_logo_index(cache)
+
+    assert index.source == "cache"
+    assert index.entries == 1
+    assert index.lookup("br", ["globo"])[0].endswith(
+        "/cached-sha/countries/brazil/globo-br.png"
+    )
+
+
+def test_tv_logo_index_fetches_verified_tree_and_falls_back_to_stale(
+    tmp_path: Path, monkeypatch
+) -> None:
+    cache = tmp_path / "tv-logos.json"
+
+    class Response:
+        def __init__(self) -> None:
+            self.headers = {"ETag": '"remote-v1"'}
+
+        def read(self) -> bytes:
+            return json.dumps(
+                {
+                    "sha": "remote-sha",
+                    "truncated": False,
+                    "tree": [
+                        {
+                            "path": "countries/world-latin-america/globo-br.png",
+                            "type": "blob",
+                        },
+                        {"path": "README.md", "type": "blob"},
+                    ],
+                }
+            ).encode()
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return None
+
+    monkeypatch.setattr(iptv_logo, "urlopen", lambda *_args, **_kwargs: Response())
+    remote = iptv_logo.load_tv_logo_index(cache, ttl_seconds=0)
+    assert remote.source == "remote"
+    assert remote.entries == 1
+    assert remote.lookup("br", ["globo"])[0].endswith(
+        "/remote-sha/countries/world-latin-america/globo-br.png"
+    )
+
+    monkeypatch.setattr(
+        iptv_logo,
+        "urlopen",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(OSError("offline")),
+    )
+    future = iptv_logo.time.time() + 10
+    monkeypatch.setattr(iptv_logo.time, "time", lambda: future)
+    stale = iptv_logo.load_tv_logo_index(cache, ttl_seconds=0)
+    assert stale.source == "stale"
+    assert stale.entries == 1
+    assert stale.error == "OSError"
 
 
 def test_public_logo_resolver_rejects_private_and_closes() -> None:
@@ -339,6 +475,49 @@ def test_logo_stage_reuses_fresh_catalog_observation(project_env, monkeypatch):
                 "SELECT COUNT(DISTINCT run_id) FROM logo_observations"
             ).fetchone()[0]
             == 2
+        )
+
+
+def test_logo_stage_compacts_repeated_definitive_zero_access_host(
+    project_env, monkeypatch
+):
+    current = project_env["current"]
+    logos = [f"https://dead.example/{number}.png" for number in range(2)]
+    current.joinpath("normalized.m3u").write_text(
+        "#EXTM3U\n"
+        + "".join(
+            f'#EXTINF:-1 tvg-logo="{logo}",Canal {number}\n'
+            f"https://stream.example/{number}.m3u8\n"
+            for number, logo in enumerate(logos)
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(iptv_pipeline, "DEFAULT_LOGO_DEAD_HOST_MIN_URLS", 2)
+    monkeypatch.setattr(
+        iptv_pipeline,
+        "run_logo_scan",
+        lambda **kwargs: {
+            url: LogoResult(url, "inaccessible", http_status=404)
+            for url in kwargs["urls"]
+        },
+    )
+
+    first = iptv_pipeline.scan_logos(current / "normalized.m3u")
+    second = iptv_pipeline.scan_logos(current / "normalized.m3u")
+
+    assert first["zero_access_hosts"] == 1
+    assert first["suppressed_logo_observations"] == 0
+    assert second["cached"] == 2
+    assert second["zero_access_hosts"] == 1
+    assert second["suppressed_logo_observations"] == 1
+    assert second["suppressed_logo_hosts"] == 1
+    with CatalogStore(project_env["data"] / "catalog.db") as store:
+        assert (
+            store.connection.execute(
+                "SELECT COUNT(*) FROM logo_observations WHERE run_id=?",
+                (second["run_id"],),
+            ).fetchone()[0]
+            == 1
         )
 
 

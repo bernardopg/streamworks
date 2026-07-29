@@ -5,13 +5,20 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import ipaddress
-import socket
+import json
+import os
 import re
+import socket
+import tempfile
 import time
 import unicodedata
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
-from typing import Callable, Iterable, Mapping
-from urllib.parse import urljoin, urlsplit
+from pathlib import Path
+from typing import cast
+from urllib.error import HTTPError
+from urllib.parse import quote, urljoin, urlsplit
+from urllib.request import Request, urlopen
 
 import aiohttp
 from aiohttp.abc import ResolveResult
@@ -32,69 +39,204 @@ class LogoResult:
     last_modified: str = ""
 
 
-_CURATED_LOGO_BASE = "https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries"
-_COUNTRY_DIRECTORIES = {
-    "ar": "argentina",
-    "at": "austria",
-    "au": "australia",
-    "be": "belgium",
-    "bo": "bolivia",
-    "br": "brazil",
-    "ca": "canada",
-    "ch": "switzerland",
-    "cl": "chile",
-    "cn": "china",
-    "co": "colombia",
-    "cr": "costa-rica",
-    "cz": "czech-republic",
-    "de": "germany",
-    "dk": "denmark",
-    "do": "dominican-republic",
-    "ec": "ecuador",
-    "es": "spain",
-    "fi": "finland",
-    "fr": "france",
-    "gb": "united-kingdom",
-    "gr": "greece",
-    "gt": "guatemala",
-    "hk": "hong-kong",
-    "hn": "honduras",
-    "hu": "hungary",
-    "ie": "ireland",
-    "in": "india",
-    "is": "iceland",
-    "it": "italy",
-    "jp": "japan",
-    "kr": "south-korea",
-    "lu": "luxembourg",
-    "mx": "mexico",
-    "my": "malaysia",
-    "ni": "nicaragua",
-    "nl": "netherlands",
-    "no": "norway",
-    "nz": "new-zealand",
-    "pa": "panama",
-    "pe": "peru",
-    "ph": "philippines",
-    "pl": "poland",
-    "pr": "puerto-rico",
-    "pt": "portugal",
-    "py": "paraguay",
-    "ro": "romania",
-    "ru": "russia",
-    "se": "sweden",
-    "sg": "singapore",
-    "sv": "el-salvador",
-    "th": "thailand",
-    "tr": "turkey",
-    "tw": "taiwan",
-    "ua": "ukraine",
-    "uk": "united-kingdom",
-    "us": "united-states",
-    "uy": "uruguay",
-    "ve": "venezuela",
-    "za": "south-africa",
-}
+_CURATED_LOGO_TREE_URL = (
+    "https://api.github.com/repos/tv-logo/tv-logos/git/trees/main?recursive=1"
+)
+_CURATED_LOGO_RAW_BASE = "https://raw.githubusercontent.com/tv-logo/tv-logos"
+_CURATED_LOGO_CACHE_SCHEMA = "tv-logo-index/v1"
+
+
+@dataclass(frozen=True)
+class TvLogoIndex:
+    """Índice local de arquivos que existem no repositório ``tv-logos``."""
+
+    by_country_slug: Mapping[str, Mapping[str, tuple[str, ...]]]
+    entries: int = 0
+    tree_sha: str = ""
+    source: str = "unavailable"
+    etag: str = ""
+    error: str = ""
+
+    @classmethod
+    def empty(cls, *, source: str = "unavailable", error: str = "") -> TvLogoIndex:
+        return cls({}, source=source, error=error)
+
+    @classmethod
+    def from_paths(
+        cls,
+        paths: Iterable[str],
+        *,
+        tree_sha: str = "main",
+        source: str = "memory",
+        etag: str = "",
+        error: str = "",
+    ) -> TvLogoIndex:
+        indexed: dict[str, dict[str, list[str]]] = {}
+        accepted = 0
+        for path in sorted(set(paths)):
+            parts = path.split("/")
+            if (
+                len(parts) < 3
+                or parts[0] != "countries"
+                or not parts[-1].endswith(".png")
+                or {"old", "obsolete"} & set(parts[2:-1])
+            ):
+                continue
+            filename = parts[-1]
+            country_match = re.search(r"-([a-z]{2,3})\.png$", filename)
+            if not country_match:
+                continue
+            country = country_match.group(1)
+            stem = filename[:-4]
+            suffix = f"-{country}"
+            stem = stem.removesuffix(suffix)
+            slug = _logo_slug(stem)
+            if not slug:
+                continue
+            indexed.setdefault(country, {}).setdefault(slug, []).append(path)
+            accepted += 1
+        frozen = {
+            country: {slug: tuple(sorted(values)) for slug, values in aliases.items()}
+            for country, aliases in indexed.items()
+        }
+        return cls(
+            frozen,
+            entries=accepted,
+            tree_sha=tree_sha,
+            source=source,
+            etag=etag,
+            error=error,
+        )
+
+    def lookup(self, country_code: str, slugs: Iterable[str]) -> list[str]:
+        code = country_code.lower()
+        country_codes = (
+            (code, "uk") if code == "gb" else (code, "gb") if code == "uk" else (code,)
+        )
+        paths: list[str] = []
+        for country in country_codes:
+            aliases = self.by_country_slug.get(country, {})
+            for slug in slugs:
+                paths.extend(aliases.get(slug, ()))
+        ref = self.tree_sha or "main"
+        return [
+            f"{_CURATED_LOGO_RAW_BASE}/{quote(ref, safe='')}/{quote(path, safe='/')}"
+            for path in dict.fromkeys(paths)
+        ]
+
+
+def _read_logo_index_cache(path: Path) -> dict[str, object] | None:
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, TypeError, ValueError, json.JSONDecodeError):
+        return None
+    if payload.get("schema") != _CURATED_LOGO_CACHE_SCHEMA:
+        return None
+    paths = payload.get("paths")
+    if not isinstance(paths, list) or not all(isinstance(item, str) for item in paths):
+        return None
+    return payload
+
+
+def _write_logo_index_cache(path: Path, payload: Mapping[str, object]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=f".{path.name}.", suffix=".tmp", dir=path.parent
+    )
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(payload, handle, ensure_ascii=True, separators=(",", ":"))
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp_path, path)
+    finally:
+        tmp_path.unlink(missing_ok=True)
+
+
+def load_tv_logo_index(
+    cache_path: Path,
+    *,
+    ttl_seconds: int = 604_800,
+    timeout_seconds: float = 10,
+) -> TvLogoIndex:
+    """Carrega a árvore real do ``tv-logos`` com cache, ETag e fallback stale."""
+    cached = _read_logo_index_cache(cache_path)
+    cached_paths = cast(list[str], cached["paths"]) if cached is not None else []
+    now = int(time.time())
+    if cached is not None:
+        age = max(0, now - int(str(cached.get("fetched_at", 0) or 0)))
+        if age <= max(0, ttl_seconds):
+            return TvLogoIndex.from_paths(
+                cached_paths,
+                tree_sha=str(cached.get("tree_sha") or "main"),
+                source="cache",
+                etag=str(cached.get("etag") or ""),
+            )
+
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "User-Agent": "StreamWorks-logo-index/1",
+    }
+    if cached and cached.get("etag"):
+        headers["If-None-Match"] = str(cached["etag"])
+    request = Request(_CURATED_LOGO_TREE_URL, headers=headers)
+    try:
+        with urlopen(request, timeout=max(1, timeout_seconds)) as response:
+            body = json.loads(response.read().decode("utf-8"))
+            if body.get("truncated") is not False or not isinstance(
+                body.get("tree"), list
+            ):
+                raise ValueError("incomplete_tree")
+            paths = [
+                str(row["path"])
+                for row in body["tree"]
+                if isinstance(row, dict)
+                and row.get("type") == "blob"
+                and isinstance(row.get("path"), str)
+                and str(row["path"]).startswith("countries/")
+                and str(row["path"]).endswith(".png")
+            ]
+            if not paths:
+                raise ValueError("empty_tree")
+            payload: dict[str, object] = {
+                "schema": _CURATED_LOGO_CACHE_SCHEMA,
+                "fetched_at": now,
+                "etag": str(response.headers.get("ETag", "")),
+                "tree_sha": str(body.get("sha") or "main"),
+                "paths": paths,
+            }
+            _write_logo_index_cache(cache_path, payload)
+            return TvLogoIndex.from_paths(
+                paths,
+                tree_sha=str(payload["tree_sha"]),
+                source="remote",
+                etag=str(payload["etag"]),
+            )
+    except HTTPError as exc:
+        if exc.code == 304 and cached is not None:
+            cached["fetched_at"] = now
+            _write_logo_index_cache(cache_path, cached)
+            return TvLogoIndex.from_paths(
+                cached_paths,
+                tree_sha=str(cached.get("tree_sha") or "main"),
+                source="revalidated",
+                etag=str(cached.get("etag") or ""),
+            )
+        error = f"HTTPError:{exc.code}"
+    except (OSError, TypeError, ValueError, json.JSONDecodeError) as exc:
+        error = type(exc).__name__
+
+    if cached is not None:
+        return TvLogoIndex.from_paths(
+            cached_paths,
+            tree_sha=str(cached.get("tree_sha") or "main"),
+            source="stale",
+            etag=str(cached.get("etag") or ""),
+            error=error,
+        )
+    return TvLogoIndex.empty(error=error)
 
 
 def normalize_logo_reference(value: str) -> str:
@@ -138,6 +280,26 @@ def _logo_slug(value: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", ascii_value).strip("-")
 
 
+def _logo_lookup_slugs(title: str, tvg_id: str, country_code: str) -> list[str]:
+    """Extrai aliases determinísticos sem fazer correspondência fuzzy."""
+    primary_title = title.split("•", 1)[0]
+    channel_title = primary_title.split(" | ", 1)[0]
+    tvg_without_country = re.sub(r"\.[a-z]{2,3}(?:\([^)]*\))?$", "", tvg_id.casefold())
+    values = [
+        _logo_slug(title),
+        _logo_slug(primary_title),
+        _logo_slug(channel_title),
+        _logo_slug(tvg_without_country),
+    ]
+    code_prefix = f"{country_code}-"
+    values.extend(
+        value.removeprefix(code_prefix)
+        for value in list(values)
+        if value.startswith(code_prefix)
+    )
+    return list(dict.fromkeys(value for value in values if value))
+
+
 def logo_candidates(
     *,
     title: str,
@@ -146,8 +308,9 @@ def logo_candidates(
     country_code: str | None = None,
     fallback_with_explicit: bool = False,
     limit: int = 3,
+    index: TvLogoIndex | None = None,
 ) -> list[tuple[str, str, int]]:
-    """Prioridade estável: declarada, curada conhecida e fallback gerado."""
+    """Prioridade estável: declarada e arquivos confirmados no índice curado."""
     values: list[tuple[str, str, int]] = []
     explicit = normalize_logo_reference(explicit_url)
     if explicit:
@@ -161,20 +324,12 @@ def logo_candidates(
     # ``None`` mantém compatibilidade com chamadas antigas; o pipeline passa
     # explicitamente o país inferido (ou "" quando realmente desconhecido).
     code = (country_code if country_code is not None else tvg_country or "br").lower()
-    directory = _COUNTRY_DIRECTORIES.get(code)
-    if not directory:
+    if not code or index is None:
         return values[:limit]
-    base = _logo_slug(title)
-    tvg = _logo_slug(re.sub(r"\.[a-z]{2,3}$", "", tvg_id.casefold()))
-    for slug in (base, tvg):
-        if slug and all(slug not in value[0] for value in values):
-            values.append(
-                (
-                    f"{_CURATED_LOGO_BASE}/{directory}/{slug}-{code}.png",
-                    "curated_generated",
-                    2,
-                )
-            )
+    urls = index.lookup(code, _logo_lookup_slugs(title, tvg_id, code))
+    for url in urls:
+        if all(url != value[0] for value in values):
+            values.append((url, "curated_indexed", 2))
         if len(values) >= limit:
             break
     return values[:limit]
@@ -339,7 +494,7 @@ async def _scan_one(
                     last_modified=response_last_modified,
                 )
         return LogoResult(url, "blocked", error="too_many_redirects")
-    except (asyncio.TimeoutError, aiohttp.ClientError, OSError) as exc:
+    except (TimeoutError, aiohttp.ClientError, OSError) as exc:
         return LogoResult(
             url,
             "inaccessible",

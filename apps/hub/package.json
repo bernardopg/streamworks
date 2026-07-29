@@ -1,6 +1,7 @@
 {
   "name": "streamworks",
-  "version": "1.1.18",
+  "desktopName": "streamworks.desktop",
+  "version": "1.1.19",
   "description": "StreamWorks Hub — unified desktop, web and operations launcher",
   "author": "Bernardo Pinto Gomes",
   "license": "MIT",
@@ -97,6 +98,7 @@
       }
     ],
     "linux": {
+      "syncDesktopName": true,
       "target": [
         "AppImage",
         "deb",
