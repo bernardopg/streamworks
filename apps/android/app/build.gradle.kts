@@ -69,8 +69,8 @@ android {
         applicationId = "com.streamworks.android"
         minSdk = 26
         targetSdk = 36
-        versionCode = 22
-        versionName = "1.1.19"
+        versionCode = 23
+        versionName = "1.1.20"
         // URL opcional do Control Room na LAN. Sem ela, o app continua
         // standalone e sincroniza as fontes embarcadas.
         buildConfigField("String", "STREAMWORKS_CATALOG_URL", "\"$publishedCatalogUrl\"")

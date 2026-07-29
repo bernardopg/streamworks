@@ -7,6 +7,15 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [1.1.20] - 2026-07-29
+
+### Corrigido
+
+- `fallback_successes` agora mede somente sucessos da segunda passagem
+  contabilizada por `fallback_attempted`. Candidatos indexados adotados como
+  primeira prioridade por streams sem logo explícita continuam em
+  `indexed_matches`/`adopted_logos`, sem inflar a taxa de fallback.
+
 ## [1.1.19] - 2026-07-29
 
 ### Adicionado

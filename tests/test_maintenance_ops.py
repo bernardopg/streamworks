@@ -148,6 +148,9 @@ def test_scan_logos_adopts_accessible_candidate_during_run(project_env, monkeypa
 
     report = iptv_pipeline.scan_logos(current / "normalized.m3u")
     assert report["adopted_logos"] == 1
+    assert report["indexed_matches"] == 1
+    assert report["fallback_attempted"] == 0
+    assert report["fallback_successes"] == 0
     assert report["adopted_lines"] >= 1
     rewritten = (current / "normalized.m3u").read_text(encoding="utf-8")
     assert f'tvg-logo="{best_url}"' in rewritten

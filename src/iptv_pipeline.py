@@ -4340,6 +4340,9 @@ def scan_logos(input_file: Path | None = None) -> dict[str, object]:
         if explicit_result is None or explicit_result.status != "accessible":
             fallback_rows.extend(row for row in rows if row[2] != "playlist_explicit")
     resolve_rows(fallback_rows)
+    fallback_urls_by_entry: dict[int, set[str]] = {}
+    for entry, url, _origin, _priority in fallback_rows:
+        fallback_urls_by_entry.setdefault(id(entry), set()).add(url)
     candidate_rows = primary_rows + fallback_rows
     indexed_entry_ids = {
         id(entry)
@@ -4386,11 +4389,13 @@ def scan_logos(input_file: Path | None = None) -> dict[str, object]:
             for row in entry_rows
             if row[1] in results and results[row[1]].status == "accessible"
         ]
+        # ``fallback_attempted`` descreve somente a segunda passagem, feita
+        # quando uma logo explícita falha. Mantenha o sucesso no mesmo
+        # universo: candidatos indexados de primeira prioridade para entradas
+        # sem logo explícita são adoções, mas não fallbacks.
         fallback_accessible = any(
-            row[2] != "playlist_explicit"
-            and row[1] in results
-            and results[row[1]].status == "accessible"
-            for row in entry_rows
+            url in results and results[url].status == "accessible"
+            for url in fallback_urls_by_entry.get(id(entry), ())
         )
         explicit_url = normalize_logo_reference(str(entry.attrs.get("tvg-logo", "")))
         explicit_accessible = bool(
