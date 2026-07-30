@@ -216,12 +216,25 @@ def test_merge_deduplicates_canonical_variants_preserving_first_url(
     stage_manifest = next(
         (project_env["reports"] / pipeline.today_str()).glob("run-*.json")
     )
-    assert (
-        json.loads(stage_manifest.read_text(encoding="utf-8"))["stages"]["merge"][
-            "run_id"
-        ]
-        == result["run_id"]
-    )
+    stage_payload = json.loads(stage_manifest.read_text(encoding="utf-8"))
+    assert stage_payload["stages"]["merge"]["run_id"] == result["run_id"]
+    assert stage_payload["status"] == "completed"
+    assert stage_payload["finished_at"]
+
+
+def test_pipeline_run_marks_stage_manifest_failed(project_env) -> None:
+    run = PipelineRun.create([])
+
+    with pytest.raises(RuntimeError, match="falha controlada"):
+        with pipeline_run(run):
+            pipeline.record_run_stage("test", {"run_id": run.run_id, "status": "ok"})
+            raise RuntimeError("falha controlada")
+
+    manifest = next(project_env["reports"].glob(f"*/run-{run.run_id}.json"))
+    payload = json.loads(manifest.read_text(encoding="utf-8"))
+    assert payload["status"] == "failed"
+    assert payload["finished_at"]
+    assert payload["stages"]["test"]["status"] == "ok"
 
 
 def test_run_id_is_written_to_playlist_and_immutable_snapshot(

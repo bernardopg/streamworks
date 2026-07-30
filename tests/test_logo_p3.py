@@ -616,6 +616,65 @@ def test_logo_stage_does_not_change_functional_eligibility(project_env, monkeypa
     assert not (current / "functional.m3u").exists()
 
 
+def test_logo_unmatched_report_ranks_exact_titles_without_urls_or_tokens(
+    project_env, monkeypatch
+) -> None:
+    unsafe_title = "https://leak.test/channel?token=title-secret"
+    safe_title = iptv_pipeline._safe_logo_report_title(unsafe_title)
+    assert safe_title.startswith("title-")
+    assert "title-secret" not in safe_title
+
+    current = project_env["current"]
+    current.joinpath("normalized.m3u").write_text(
+        "#EXTM3U\n"
+        '#EXTINF:-1 tvg-country="br" iptv-source="source-a",Record News HD\n'
+        "https://stream.example/one.m3u8?token=never-report\n"
+        '#EXTINF:-1 tvg-country="br" iptv-source="source-a",Record News FHD\n'
+        "https://stream.example/two.m3u8\n"
+        '#EXTINF:-1 tvg-country="br" iptv-source="source-b",Record News\n'
+        "https://stream.example/three.m3u8\n"
+        '#EXTINF:-1 tvg-country="br" iptv-source="source-c",Globo HD\n'
+        "https://stream.example/four.m3u8\n",
+        encoding="utf-8",
+    )
+    index = iptv_logo.TvLogoIndex.from_paths(
+        ["countries/brazil/globo-br.png"], tree_sha="fixed-sha"
+    )
+    monkeypatch.setattr(iptv_pipeline, "load_tv_logo_index", lambda *_a, **_k: index)
+    monkeypatch.setattr(
+        iptv_pipeline,
+        "run_logo_scan",
+        lambda *, urls, **_kwargs: {
+            url: LogoResult(url, "accessible", "image/png") for url in urls
+        },
+    )
+
+    report = iptv_pipeline.scan_logos(current / "normalized.m3u")
+    unmatched_path = (
+        project_env["reports"] / iptv_pipeline.today_str() / "logo_unmatched.json"
+    )
+    unmatched = json.loads(unmatched_path.read_text(encoding="utf-8"))
+
+    assert report["index_unmatched_entries"] == 3
+    assert report["index_unmatched_unique_titles"] == 1
+    assert unmatched["matching_policy"] == "country_plus_exact_alias"
+    assert unmatched["fuzzy_matching"] is False
+    assert unmatched["rows"] == [
+        {
+            "country": "br",
+            "normalized_title": "record news",
+            "streams": 3,
+            "sources": [
+                {"name": "source-a", "streams": 2},
+                {"name": "source-b", "streams": 1},
+            ],
+        }
+    ]
+    raw = unmatched_path.read_text(encoding="utf-8")
+    assert "https://" not in raw
+    assert "never-report" not in raw
+
+
 def _scan_only(accessible_url: str):
     """Mock de scan: só ``accessible_url`` responde; o resto é 404 (inclusive
     os candidatos curados gerados por adivinhação)."""

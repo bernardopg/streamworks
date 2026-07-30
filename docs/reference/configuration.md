@@ -431,6 +431,7 @@ sigla ISO em maiúsculas para os demais) e, na falta dos dois, para `Geral`.
 | `IPTV_HTTP_PREFLIGHT`                 | `1`      | Faz um probe HTTP rápido antes da validação pesada (`ffmpeg`) |
 | `IPTV_HTTP_PREFLIGHT_TIMEOUT`         | `4`      | Timeout do probe HTTP rápido (segundos); auto-eleva p/ 20s sob SOCKS |
 | `IPTV_ACTIVE_PROBE`                   | auto     | Probe ativo com `ffmpeg`. Auto: `0` sob proxy SOCKS (anti-vazamento de IP), `1` caso contrário. Force com `0`/`1` |
+| `IPTV_ACTIVE_PROBE_TIMEOUT`           | `30`     | Orçamento máximo do `ffmpeg` por stream, também limitado por `IPTV_TIMEOUT`; `0` herda o timeout geral |
 | `IPTV_HOST_PREFILTER`                 | `1`      | Amostra hosts de alto volume e pula os claramente “mortos”    |
 | `IPTV_HOST_PREFILTER_MIN_URLS`        | `5000`   | Só aplica host-prefilter acima desse volume por host          |
 | `IPTV_HOST_PREFILTER_SAMPLE`          | `25`     | Quantidade de URLs usadas na amostra por host                 |
@@ -450,6 +451,9 @@ verificação de reprodução.
 | Variável | Padrão | Descrição |
 | --- | --- | --- |
 | `IPTV_ASYNC_HTTP` | `1` | Habilita o preflight assíncrono. `0` mantém temporariamente o caminho legado. |
+| `IPTV_DISCOVER_FETCH_BACKOFF` | `1` | Aplica backoff exponencial somente às fontes descobertas; fontes versionadas em `sources.txt` nunca são puladas. |
+| `IPTV_DISCOVER_FETCH_BACKOFF_MIN_FAILURES` | `3` | Falhas reais consecutivas antes de pular uma rodada. Sucesso ou recuperação após tentativa real zera o estado. |
+| `IPTV_DISCOVER_FETCH_BACKOFF_MAX_RUNS` | `14` | Teto de rodadas puladas na sequência 1, 2, 4, 8 e 14. Em rodada pulada, só cache raw recente pode ser reutilizado; não há request nem tentativa de mirror. |
 | `IPTV_HTTP_MAX_CONNECTIONS` | `IPTV_WORKERS` | Máximo de conexões no lote HTTP. |
 | `IPTV_HTTP_MAX_PER_HOST` | `8` | Orçamento inicial por host; 429 e falhas transitórias o reduzem. |
 | `IPTV_HTTP_MAX_BYTES` | `32768` | Limite de bytes para preflight, manifesto HLS e Range progressivo. |
@@ -481,6 +485,11 @@ somente como HMAC opaca e referência sem valores de query. Hosts com amostra
 mínima, zero sucesso e apenas falhas definitivas mantêm o cache por URL, mas
 observações redundantes dos runs seguintes são compactadas.
 
+O relatório complementar `logo_unmatched.json` ordena os títulos ainda ausentes
+do índice por país, título normalizado, volume e fontes. Ele não contém URLs,
+queries ou credenciais: serve para confirmar o arquivo real e adicionar aliases
+exatos de maior impacto. Correspondência fuzzy permanece desativada.
+
 | Variável | Padrão | Descrição |
 | --- | --- | --- |
 | `IPTV_LOGO_SCAN` | `1` | Inclui o scanner no `streamworks daily`; `0` é rollback operacional. |
@@ -494,6 +503,7 @@ observações redundantes dos runs seguintes são compactadas.
 | `IPTV_LOGO_INDEX_TTL` | `604800` | TTL do manifesto real do `tv-logos`; após expirar, usa ETag e preserva o último índice válido em falha transitória. |
 | `IPTV_LOGO_INDEX_TIMEOUT` | `10` | Timeout em segundos para atualizar o índice fixo do GitHub. |
 | `IPTV_LOGO_DEAD_HOST_MIN_URLS` | `20` | Amostra mínima de URLs únicas para compactar observações redundantes de um host com 0% de acesso e somente falhas definitivas. |
+| `IPTV_LOGO_UNMATCHED_REPORT_LIMIT` | `1000` | Máximo de títulos distintos no ranking sanitizado `logo_unmatched.json`; `0` mantém somente os totais. |
 | `IPTV_LOGO_SIBLING_REUSE` | `1` | O mesmo canal vindo de outra fonte herda a logo já verificada no run, sem nenhuma requisição nova. A identidade é título normalizado + país, então não mistura homônimos de mercados diferentes. |
 
 ### Saúde comparativa, discovery e watchdog

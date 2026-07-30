@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -304,6 +305,149 @@ def test_fetch_sources_contains_legacy_worker_exception(
         encoding="utf-8"
     )
     assert "exception: disk error" in manifest
+
+
+def test_discovered_fetch_backoff_skips_then_retries_without_persisting_url(
+    project_env, monkeypatch
+) -> None:
+    secret_url = "https://user:very-secret@source.test/discovered.m3u?token=hidden"
+    spec = pipeline.SourceSpec(
+        "discovered",
+        secret_url,
+        "discovery",
+        discovered=True,
+    )
+    monkeypatch.setattr(pipeline, "load_all_fetch_specs", lambda: [spec])
+    monkeypatch.setattr(pipeline, "DEFAULT_ASYNC_HTTP", False)
+    monkeypatch.setattr(pipeline, "DEFAULT_DISCOVER_FETCH_BACKOFF", True)
+    monkeypatch.setattr(pipeline, "DEFAULT_DISCOVER_FETCH_BACKOFF_MIN_FAILURES", 3)
+    monkeypatch.setattr(pipeline, "DEFAULT_DISCOVER_FETCH_BACKOFF_MAX_RUNS", 14)
+    calls = 0
+
+    def fail_fetch(current, out_dir, *_args, **_kwargs):
+        nonlocal calls
+        calls += 1
+        target = out_dir / current.group / f"{current.name}.m3u"
+        return {
+            "name": current.name,
+            "group": current.group,
+            "url": current.url,
+            "file": str(target),
+            "status": "fail",
+            "bytes": 0,
+            "detail": "offline",
+            "mode": current.mode,
+            "lines": 0,
+        }
+
+    monkeypatch.setattr(pipeline, "fetch_one_source", fail_fetch)
+    for _ in range(3):
+        report = pipeline.fetch_sources(workers=1, progress_every=0)
+        assert report["fail"] == 1
+    assert calls == 3
+
+    cached = project_env["raw"] / "2026-07-01" / "discovery" / "discovered.m3u"
+    cached.parent.mkdir(parents=True)
+    cached.write_text("#EXTM3U\nhttps://stream.test/live\n", encoding="utf-8")
+    monkeypatch.setattr(pipeline, "DEFAULT_MIRROR_MAX_AGE_DAYS", 365)
+
+    skipped = pipeline.fetch_sources(workers=1, progress_every=0)
+    assert skipped["backoff_skipped"] == 1
+    assert skipped["recovered"] == 1
+    assert skipped["fail"] == 0
+    assert calls == 3
+
+    retried = pipeline.fetch_sources(workers=1, progress_every=0)
+    assert retried["backoff_skipped"] == 0
+    assert retried["fail"] == 0  # tentativa real falhou, mas o cache recuperou
+    assert calls == 4
+    state_raw = pipeline._discover_fetch_backoff_path().read_text(encoding="utf-8")
+    assert secret_url not in state_raw
+    assert "very-secret" not in state_raw
+    assert "hidden" not in state_raw
+    assert json.loads(state_raw)["sources"] == {}
+
+
+def test_fetch_backoff_never_skips_versioned_source(project_env, monkeypatch) -> None:
+    spec = pipeline.SourceSpec("versioned", "https://source.test/list.m3u", "main")
+    monkeypatch.setattr(pipeline, "load_all_fetch_specs", lambda: [spec])
+    monkeypatch.setattr(pipeline, "DEFAULT_ASYNC_HTTP", False)
+    monkeypatch.setattr(pipeline, "DEFAULT_DISCOVER_FETCH_BACKOFF", True)
+    pipeline._save_discover_fetch_backoff(
+        {
+            pipeline._discover_fetch_backoff_key(spec): {
+                "consecutive_failures": 10,
+                "remaining_runs": 14,
+            }
+        }
+    )
+    calls = 0
+
+    def ok_fetch(current, out_dir, *_args, **_kwargs):
+        nonlocal calls
+        calls += 1
+        target = out_dir / current.group / f"{current.name}.m3u"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("#EXTM3U\n", encoding="utf-8")
+        return pipeline._fetch_manifest_entry(
+            current, target, True, "ok", target.stat().st_size
+        )
+
+    monkeypatch.setattr(pipeline, "fetch_one_source", ok_fetch)
+    report = pipeline.fetch_sources(workers=1, progress_every=0)
+    assert calls == 1
+    assert report["ok"] == 1
+    assert report["backoff_skipped"] == 0
+
+
+def test_async_fetch_preserves_manifest_indexes_when_backoff_has_no_cache(
+    project_env, monkeypatch
+) -> None:
+    skipped = pipeline.SourceSpec(
+        "skipped",
+        "https://discovery.test/list.m3u",
+        "discovery",
+        discovered=True,
+    )
+    active = pipeline.SourceSpec("active", "https://source.test/list.m3u", "main")
+    monkeypatch.setattr(pipeline, "load_all_fetch_specs", lambda: [skipped, active])
+    monkeypatch.setattr(pipeline, "DEFAULT_ASYNC_HTTP", True)
+    monkeypatch.setattr(pipeline, "socks_proxy_configured", lambda: False)
+    monkeypatch.setattr(pipeline, "DEFAULT_DISCOVER_FETCH_BACKOFF", True)
+    pipeline._save_discover_fetch_backoff(
+        {
+            pipeline._discover_fetch_backoff_key(skipped): {
+                "consecutive_failures": 3,
+                "remaining_runs": 1,
+            }
+        }
+    )
+
+    def batch(*, jobs, **_kwargs):
+        assert [job.key for job in jobs] == ["1"]
+        jobs[0].target.parent.mkdir(parents=True, exist_ok=True)
+        jobs[0].target.write_text("#EXTM3U\n", encoding="utf-8")
+        return {
+            "1": pipeline.HttpDownloadResult(
+                "1", True, 200, jobs[0].target.stat().st_size, "audio/x-mpegurl"
+            )
+        }, {}
+
+    monkeypatch.setattr(pipeline, "run_http_download_batch", batch)
+    report = pipeline.fetch_sources(workers=1, progress_every=0)
+    manifest = json.loads(
+        (project_env["reports"] / pipeline.today_str() / "fetch.json").read_text(
+            encoding="utf-8"
+        )
+    )
+
+    assert report["total"] == 2
+    assert report["ok"] == 1
+    assert report["fail"] == 0
+    assert report["backoff_skipped"] == 1
+    assert [row["name"] for row in manifest] == ["skipped", "active"]
+    assert manifest[0]["status"] == "backoff"
+    assert manifest[1]["status"] == "ok"
 
 
 def test_quarantine_suggestions_classify_low_rate_and_high_volume(project_env) -> None:

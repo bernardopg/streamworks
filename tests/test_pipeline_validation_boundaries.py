@@ -55,14 +55,16 @@ def test_validate_stream_preflight_rejection_and_timeout(monkeypatch) -> None:
 
 def test_validate_stream_active_ffmpeg_uses_auth_and_torsocks(monkeypatch) -> None:
     commands: list[list[str]] = []
+    timeouts: list[int] = []
     monkeypatch.setattr(pipeline.shutil, "which", lambda name: f"/usr/bin/{name}")
     monkeypatch.setattr(pipeline, "DEFAULT_HTTP_PREFLIGHT", False)
     monkeypatch.setattr(pipeline, "DEFAULT_ACTIVE_PROBE", True)
     monkeypatch.setattr(pipeline, "USE_TORSOCKS_FOR_FFMPEG", True)
     monkeypatch.setattr(pipeline, "_TORSOCKS_BIN", "/usr/bin/torsocks")
 
-    def run(command, **_kwargs):
+    def run(command, **kwargs):
         commands.append(command)
+        timeouts.append(kwargs["timeout"])
         return SimpleNamespace(returncode=0, stderr="", stdout="")
 
     monkeypatch.setattr(pipeline.subprocess, "run", run)
@@ -75,6 +77,7 @@ def test_validate_stream_active_ffmpeg_uses_auth_and_torsocks(monkeypatch) -> No
     command = commands[0]
     assert command[:2] == ["/usr/bin/torsocks", "--isolate"]
     assert "Authorization: Bearer private\r\n" in command
+    assert timeouts == [3]
 
     monkeypatch.setattr(
         pipeline.subprocess,
@@ -87,6 +90,26 @@ def test_validate_stream_active_ffmpeg_uses_auth_and_torsocks(monkeypatch) -> No
         False,
         "timeout",
     )
+
+
+def test_active_probe_has_independent_timeout_budget(monkeypatch) -> None:
+    seen: list[int] = []
+    monkeypatch.setattr(
+        pipeline.shutil,
+        "which",
+        lambda name: "/usr/bin/ffmpeg" if name == "ffmpeg" else None,
+    )
+    monkeypatch.setattr(pipeline, "DEFAULT_ACTIVE_PROBE", True)
+    monkeypatch.setattr(pipeline, "DEFAULT_ACTIVE_PROBE_TIMEOUT", 30)
+
+    def run(_command, **kwargs):
+        seen.append(kwargs["timeout"])
+        return SimpleNamespace(returncode=0, stderr="", stdout="")
+
+    monkeypatch.setattr(pipeline.subprocess, "run", run)
+
+    assert pipeline.validate_stream("rtsp://camera/live", 60, "test") == (True, "ok")
+    assert seen == [30]
 
 
 def test_validate_stream_curl_fallback_success_failure_and_timeout(monkeypatch) -> None:

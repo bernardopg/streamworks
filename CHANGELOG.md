@@ -7,6 +7,30 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [1.1.21] - 2026-07-29
+
+### Adicionado
+
+- Fontes vindas do discovery agora usam backoff persistente e exponencial
+  depois de três falhas reais, sem afetar `sources.txt`. Rodadas puladas não
+  acessam rede ou mirror, podem reutilizar somente cache recente e voltam a
+  tentar automaticamente; o estado usa chaves opacas e não guarda URLs.
+- D10-LOGOS ganhou `logo_unmatched.json`, ranking sanitizado por país, título
+  normalizado, volume e fonte para orientar aliases exatos de maior cobertura,
+  mantendo fuzzy matching desativado.
+
+### Alterado
+
+- O probe ativo do `ffmpeg` passou a ter orçamento próprio de 30 segundos,
+  ainda limitado pelo timeout geral. `IPTV_ACTIVE_PROBE_TIMEOUT=0` restaura a
+  herança integral do timeout anterior.
+
+### Corrigido
+
+- Manifestos laterais `run-<UUID>.json` agora terminam em `completed` ou
+  `failed`, com `finished_at` igual ao catálogo, inclusive quando a execução
+  cruza a meia-noite; os estágios já registrados são preservados.
+
 ## [1.1.20] - 2026-07-29
 
 ### Corrigido

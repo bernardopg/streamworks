@@ -285,6 +285,16 @@ DEFAULT_FETCH_MAX_BYTES = int(os.environ.get("IPTV_FETCH_MAX_BYTES", "0"))
 # Teto de entradas por fonte no parse (0 = ilimitado). Complementa o teto de
 # bytes cortando no nível de #EXTINF, independente do tamanho em disco.
 DEFAULT_SOURCE_MAX_ENTRIES = int(os.environ.get("IPTV_SOURCE_MAX_ENTRIES", "0"))
+# Fontes encontradas pelo crawler são externas ao inventário versionado e podem
+# permanecer indisponíveis por muitos dias. Depois de falhas reais consecutivas,
+# pula-se um número limitado de runs (1, 2, 4...) sem jamais afetar sources.txt.
+DEFAULT_DISCOVER_FETCH_BACKOFF = _env_flag("IPTV_DISCOVER_FETCH_BACKOFF", True)
+DEFAULT_DISCOVER_FETCH_BACKOFF_MIN_FAILURES = max(
+    1, int(os.environ.get("IPTV_DISCOVER_FETCH_BACKOFF_MIN_FAILURES", "3"))
+)
+DEFAULT_DISCOVER_FETCH_BACKOFF_MAX_RUNS = max(
+    1, int(os.environ.get("IPTV_DISCOVER_FETCH_BACKOFF_MAX_RUNS", "14"))
+)
 
 # Feature: validation cache (IPTV_CACHE_TTL=0 desativa)
 VALIDATION_CACHE_PATH = DATA_DIR / "validation_cache.db"
@@ -350,6 +360,9 @@ DEFAULT_LOGO_INDEX_TIMEOUT = int(os.environ.get("IPTV_LOGO_INDEX_TIMEOUT", "10")
 DEFAULT_LOGO_DEAD_HOST_MIN_URLS = int(
     os.environ.get("IPTV_LOGO_DEAD_HOST_MIN_URLS", "20")
 )
+DEFAULT_LOGO_UNMATCHED_REPORT_LIMIT = max(
+    0, int(os.environ.get("IPTV_LOGO_UNMATCHED_REPORT_LIMIT", "1000"))
+)
 # Herança de logo entre o mesmo canal vindo de fontes diferentes; não faz
 # nenhuma requisição nova, só reutiliza um resultado já verificado no run.
 DEFAULT_LOGO_SIBLING_REUSE = _env_flag("IPTV_LOGO_SIBLING_REUSE", True)
@@ -372,6 +385,11 @@ elif not is_socks_proxy_configured():
 else:
     # sob SOCKS: só mantém o probe ativo se puder tunelar via torsocks
     DEFAULT_ACTIVE_PROBE = USE_TORSOCKS_FOR_FFMPEG
+# O preset overnight eleva ``timeout`` para 60 s, mas deixar cada ffmpeg ocupar
+# todo esse teto criou uma cauda p95 próxima de 50 s em produção. O probe ativo
+# tem orçamento próprio: 0 herda o timeout geral; o padrão de 30 s ainda tolera
+# manifests lentos e mantém a falha inconclusiva elegível à histerese.
+DEFAULT_ACTIVE_PROBE_TIMEOUT = int(os.environ.get("IPTV_ACTIVE_PROBE_TIMEOUT", "30"))
 DEFAULT_HOST_PREFILTER = _env_flag("IPTV_HOST_PREFILTER", True)
 DEFAULT_HOST_PREFILTER_MIN_URLS = int(
     os.environ.get("IPTV_HOST_PREFILTER_MIN_URLS", "5000")
@@ -997,21 +1015,34 @@ def pipeline_run(run: PipelineRun | None = None) -> Iterator[PipelineRun]:
     try:
         yield active
     except BaseException:
-        _finish_catalog_run(active, "failed")
+        _finish_pipeline_run(active, "failed")
         raise
     else:
-        _finish_catalog_run(active, "completed")
+        _finish_pipeline_run(active, "completed")
     finally:
         _PIPELINE_RUN.reset(token)
 
 
-def _finish_catalog_run(run: PipelineRun, status: str) -> None:
+def _finish_pipeline_run(run: PipelineRun, status: str) -> None:
+    """Fecha de forma coerente o catálogo e o manifesto lateral da execução."""
+    finished_at = now_iso()
+    _finish_catalog_run(run, status, finished_at=finished_at)
+    _finish_run_report(run, status, finished_at=finished_at)
+
+
+def _finish_catalog_run(
+    run: PipelineRun, status: str, *, finished_at: str | None = None
+) -> None:
     """Fecha o histórico de execução; falha no catálogo não altera o pipeline."""
     if catalog_mode() == "off":
         return
     try:
         with CatalogStore(DATA_DIR / "catalog.db") as catalog:
-            catalog.upsert_run(run, status=status, finished_at=now_iso())
+            catalog.upsert_run(
+                run,
+                status=status,
+                finished_at=finished_at or now_iso(),
+            )
     except Exception as exc:
         feedback(f"catalog: nao foi possivel finalizar run ({exc})", level="warn")
 
@@ -1031,8 +1062,7 @@ def record_run_stage(stage: str, report: dict[str, Any]) -> None:
     run = current_pipeline_run()
     if run is None:
         return
-    report_dir = REPORTS_DIR / today_str()
-    path = report_dir / f"run-{run.run_id}.json"
+    path = _run_report_path(run)
     existing = read_json_file(path, {})
     stages = existing.get("stages", {}) if isinstance(existing, dict) else {}
     if not isinstance(stages, dict):
@@ -1045,6 +1075,37 @@ def record_run_stage(stage: str, report: dict[str, Any]) -> None:
         path,
         {
             **run_metadata(run, status="running"),
+            "stages": stages,
+        },
+    )
+
+
+def _run_report_path(run: PipelineRun) -> Path:
+    """Reutiliza o manifesto existente mesmo quando uma execução cruza a meia-noite."""
+    name = f"run-{run.run_id}.json"
+    existing = sorted(REPORTS_DIR.glob(f"*/{name}"))
+    return existing[-1] if existing else REPORTS_DIR / today_str() / name
+
+
+def _finish_run_report(
+    run: PipelineRun, status: str, *, finished_at: str | None = None
+) -> None:
+    """Finaliza o manifesto lateral sem criar um arquivo para runs sem estágios."""
+    path = _run_report_path(run)
+    existing = read_json_file(path, {})
+    if not isinstance(existing, dict) or not existing:
+        return
+    stages = existing.get("stages", {})
+    if not isinstance(stages, dict):
+        stages = {}
+    atomic_write_json(
+        path,
+        {
+            **run_metadata(
+                run,
+                status=status,
+                finished_at=finished_at or now_iso(),
+            ),
             "stages": stages,
         },
     )
@@ -1267,6 +1328,7 @@ class SourceSpec:
     notes: str = ""
     mode: str = "fetch"
     mirror: str = ""  # F4: URL alternativa para SPOF (ex.: raw.githubusercontent)
+    discovered: bool = False
 
 
 @dataclass
@@ -2051,7 +2113,11 @@ def latest_discovered_file() -> Path | None:
 
 def load_discovered_specs() -> list[SourceSpec]:
     latest = latest_discovered_file()
-    return load_specs(latest) if latest else []
+    return (
+        [replace(spec, discovered=True) for spec in load_specs(latest)]
+        if latest
+        else []
+    )
 
 
 def load_all_fetch_specs() -> list[SourceSpec]:
@@ -3202,6 +3268,79 @@ def _recover_failed_fetch(
     return None
 
 
+def _discover_fetch_backoff_path() -> Path:
+    return DATA_DIR / "source_fetch_backoff.json"
+
+
+def _discover_fetch_backoff_key(spec: SourceSpec) -> str:
+    """Identificador opaco: o estado persistido nunca contém URL ou credencial."""
+    material = f"{spec.name}\0{spec.url}".encode()
+    return hashlib.sha256(material).hexdigest()
+
+
+def _load_discover_fetch_backoff() -> dict[str, dict[str, int]]:
+    payload = read_json_file(_discover_fetch_backoff_path(), {})
+    rows = payload.get("sources", {}) if isinstance(payload, dict) else {}
+    if not isinstance(rows, dict):
+        return {}
+    clean: dict[str, dict[str, int]] = {}
+    for key, value in rows.items():
+        if not isinstance(key, str) or not isinstance(value, dict):
+            continue
+        try:
+            failures = max(0, int(value.get("consecutive_failures", 0)))
+            remaining = max(0, int(value.get("remaining_runs", 0)))
+        except (TypeError, ValueError):
+            continue
+        if failures:
+            clean[key] = {
+                "consecutive_failures": failures,
+                "remaining_runs": remaining,
+            }
+    return clean
+
+
+def _save_discover_fetch_backoff(state: dict[str, dict[str, int]]) -> None:
+    atomic_write_json(
+        _discover_fetch_backoff_path(),
+        {
+            "schema": "iptv-source-fetch-backoff/v1",
+            "sources": dict(sorted(state.items())),
+        },
+    )
+
+
+def _recover_backoff_fetch(
+    spec: SourceSpec, target: Path, today: str, remaining_runs: int
+) -> dict[str, object]:
+    """Em run pulado, reutiliza somente cache recente; nunca tenta rede/mirror."""
+    cached = _newest_cached_raw(spec.group, spec.name, today)
+    if cached is not None:
+        ensure_parent(target)
+        shutil.copyfile(cached, target)
+        entry = _fetch_manifest_entry(
+            spec, target, True, "cache", target.stat().st_size
+        )
+        entry["status"] = "recovered"
+        entry["detail"] = f"backoff: cache reutilizado de {cached.parent.parent.name}"
+        entry["recovered_from"] = cached.parent.parent.name
+    else:
+        entry = {
+            "name": spec.name,
+            "group": spec.group,
+            "url": spec.url,
+            "file": str(target),
+            "status": "backoff",
+            "bytes": 0,
+            "detail": "backoff: fetch adiado; cache recente indisponivel",
+            "mode": spec.mode,
+            "lines": 0,
+        }
+    entry["backoff_skipped"] = True
+    entry["backoff_remaining_runs"] = remaining_runs
+    return entry
+
+
 @pipeline_stage
 def fetch_sources(
     timeout: int = DEFAULT_FETCH_TIMEOUT,
@@ -3216,10 +3355,36 @@ def fetch_sources(
     out_dir.mkdir(parents=True, exist_ok=True)
     report_dir.mkdir(parents=True, exist_ok=True)
 
-    specs = load_all_fetch_specs()
+    all_specs = load_all_fetch_specs()
+    active_discovered_keys = {
+        _discover_fetch_backoff_key(spec) for spec in all_specs if spec.discovered
+    }
+    specs = all_specs
     if limit > 0:
         specs = specs[:limit]
     manifest: list[dict[str, object] | None] = [None] * len(specs)
+    backoff_state = (
+        _load_discover_fetch_backoff() if DEFAULT_DISCOVER_FETCH_BACKOFF else {}
+    )
+    backoff_state = {
+        key: value
+        for key, value in backoff_state.items()
+        if key in active_discovered_keys
+    }
+    fetch_specs: list[tuple[int, SourceSpec]] = []
+    backoff_skipped = 0
+    for idx, spec in enumerate(specs):
+        key = _discover_fetch_backoff_key(spec)
+        state = backoff_state.get(key, {})
+        remaining = int(state.get("remaining_runs", 0))
+        if spec.discovered and DEFAULT_DISCOVER_FETCH_BACKOFF and remaining > 0:
+            remaining -= 1
+            state["remaining_runs"] = remaining
+            target = out_dir / slugify(spec.group) / f"{slugify(spec.name)}.m3u"
+            manifest[idx] = _recover_backoff_fetch(spec, target, today, remaining)
+            backoff_skipped += 1
+        else:
+            fetch_specs.append((idx, spec))
     ok_seen = 0
     fail_seen = 0
     total = len(specs)
@@ -3234,7 +3399,7 @@ def fetch_sources(
         and not socks_proxy_configured()
         and fetch_one_source is _DEFAULT_FETCH_ONE_SOURCE
     )
-    if use_async_fetch and specs:
+    if use_async_fetch and fetch_specs:
         try:
             jobs = [
                 HttpDownloadJob(
@@ -3244,7 +3409,7 @@ def fetch_sources(
                     authorization=extract_auth(spec.url)[1],
                     max_bytes=DEFAULT_FETCH_MAX_BYTES,
                 )
-                for idx, spec in enumerate(specs)
+                for idx, spec in fetch_specs
             ]
             downloaded, _host_stats = run_http_download_batch(
                 jobs=jobs,
@@ -3255,8 +3420,8 @@ def fetch_sources(
                 retries=DEFAULT_FETCH_RETRIES,
                 retry_budget_per_host=max(0, DEFAULT_HTTP_RETRY_BUDGET_PER_HOST),
             )
-            for checked, spec in enumerate(specs, 1):
-                result: HttpDownloadResult = downloaded[str(checked - 1)]
+            for checked, (idx, spec) in enumerate(fetch_specs, 1):
+                result: HttpDownloadResult = downloaded[str(idx)]
                 target = out_dir / slugify(spec.group) / f"{slugify(spec.name)}.m3u"
                 detail = (
                     f"http={result.status or '000'} type={result.content_type or 'unknown'}"
@@ -3266,15 +3431,18 @@ def fetch_sources(
                 entry = _fetch_manifest_entry(
                     spec, target, result.ok, detail, result.bytes_written
                 )
-                manifest[checked - 1] = entry
+                manifest[idx] = entry
                 ok_seen += int(entry["status"] == "ok")
                 fail_seen += int(entry["status"] != "ok")
                 if progress_every > 0 and (
-                    checked == 1 or checked % progress_every == 0 or checked == total
+                    checked == 1
+                    or checked % progress_every == 0
+                    or checked == len(fetch_specs)
                 ):
-                    pct = round((checked / max(1, total)) * 100, 2)
+                    pct = round((checked / max(1, len(fetch_specs))) * 100, 2)
                     feedback(
-                        f"fetch: {checked}/{total} ({pct}%) ok={ok_seen} fail={fail_seen} last={entry['name']}"
+                        f"fetch: {checked}/{len(fetch_specs)} ({pct}%) "
+                        f"ok={ok_seen} fail={fail_seen} last={entry['name']}"
                     )
         except Exception as exc:
             feedback(
@@ -3289,7 +3457,7 @@ def fetch_sources(
                     idx,
                     spec,
                 )
-                for idx, spec in enumerate(specs)
+                for idx, spec in fetch_specs
             }
             for checked, fut in enumerate(cf.as_completed(future_map), 1):
                 idx, spec = future_map[fut]
@@ -3313,18 +3481,21 @@ def fetch_sources(
                 ok_seen += int(entry["status"] == "ok")
                 fail_seen += int(entry["status"] != "ok")
                 if progress_every > 0 and (
-                    checked == 1 or checked % progress_every == 0 or checked == total
+                    checked == 1
+                    or checked % progress_every == 0
+                    or checked == len(fetch_specs)
                 ):
-                    pct = round((checked / max(1, total)) * 100, 2)
+                    pct = round((checked / max(1, len(fetch_specs))) * 100, 2)
                     feedback(
-                        f"fetch: {checked}/{total} ({pct}%) ok={ok_seen} fail={fail_seen} last={entry['name']}"
+                        f"fetch: {checked}/{len(fetch_specs)} ({pct}%) "
+                        f"ok={ok_seen} fail={fail_seen} last={entry['name']}"
                     )
 
     # F4: mirror/cache para fontes que falharam — não perde a fonte inteira no run.
     recovered_seen = 0
     for idx, spec in enumerate(specs):
         slot = manifest[idx]
-        if slot is None or slot["status"] == "ok":
+        if slot is None or slot["status"] == "ok" or bool(slot.get("backoff_skipped")):
             continue
         target = out_dir / slugify(spec.group) / f"{slugify(spec.name)}.m3u"
         recovered = _recover_failed_fetch(spec, target, today, timeout)
@@ -3336,6 +3507,29 @@ def fetch_sources(
                 f"fetch: fonte {spec.name} recuperada ({recovered['detail']})",
                 level="warn",
             )
+
+    if DEFAULT_DISCOVER_FETCH_BACKOFF:
+        for idx, spec in fetch_specs:
+            if not spec.discovered:
+                continue
+            key = _discover_fetch_backoff_key(spec)
+            slot = manifest[idx]
+            if slot is not None and slot["status"] in {"ok", "recovered"}:
+                backoff_state.pop(key, None)
+                continue
+            previous = backoff_state.get(key, {})
+            failures = int(previous.get("consecutive_failures", 0)) + 1
+            remaining_runs = 0
+            if failures >= DEFAULT_DISCOVER_FETCH_BACKOFF_MIN_FAILURES:
+                exponent = failures - DEFAULT_DISCOVER_FETCH_BACKOFF_MIN_FAILURES
+                remaining_runs = min(
+                    2**exponent, DEFAULT_DISCOVER_FETCH_BACKOFF_MAX_RUNS
+                )
+            backoff_state[key] = {
+                "consecutive_failures": failures,
+                "remaining_runs": remaining_runs,
+            }
+        _save_discover_fetch_backoff(backoff_state)
 
     complete_manifest = [item for item in manifest if item is not None]
 
@@ -3396,8 +3590,15 @@ def fetch_sources(
                 1 for m in complete_manifest if m["status"] == "recovered"
             ),
             "fail": sum(
-                1 for m in complete_manifest if m["status"] not in ("ok", "recovered")
+                1
+                for m in complete_manifest
+                if m["status"] not in ("ok", "recovered", "backoff")
             ),
+            "backoff_enabled": DEFAULT_DISCOVER_FETCH_BACKOFF,
+            "backoff_skipped": backoff_skipped,
+            "backoff_tracked": len(backoff_state),
+            "backoff_min_failures": DEFAULT_DISCOVER_FETCH_BACKOFF_MIN_FAILURES,
+            "backoff_max_runs": DEFAULT_DISCOVER_FETCH_BACKOFF_MAX_RUNS,
             "workers": workers,
             "timeout": timeout,
             "limit": limit,
@@ -3933,6 +4134,12 @@ def validate_stream(
 
         ffmpeg = shutil.which("ffmpeg")
         if ffmpeg and DEFAULT_ACTIVE_PROBE:
+            active_probe_timeout = max(1, timeout)
+            if DEFAULT_ACTIVE_PROBE_TIMEOUT > 0:
+                active_probe_timeout = min(
+                    active_probe_timeout,
+                    DEFAULT_ACTIVE_PROBE_TIMEOUT,
+                )
             # ffmpeg não suporta Authorization header diretamente; usa -headers
             headers_opt = []
             if effective_auth:
@@ -3965,7 +4172,7 @@ def validate_stream(
                     ],
                     capture_output=True,
                     text=True,
-                    timeout=timeout,
+                    timeout=active_probe_timeout,
                 )
                 detail = (
                     (proc.stderr or proc.stdout or "ok").strip().replace("\n", " | ")
@@ -4194,6 +4401,97 @@ def _logo_identity(entry: Entry) -> tuple[str, str]:
     return (title, _entry_logo_country(entry))
 
 
+def _safe_logo_source_label(value: str) -> str:
+    """Mantém nomes operacionais úteis sem copiar URL/credencial para D10."""
+    cleaned = value.strip()
+    parsed = urlsplit(cleaned)
+    if (
+        parsed.scheme
+        or "@" in cleaned
+        or re.search(r"(?i)(?:token|secret|password|api[_-]?key)\s*=", cleaned)
+    ):
+        digest = hashlib.sha256(cleaned.encode()).hexdigest()[:12]
+        return f"source-{digest}"
+    return slugify(cleaned)[:80] or "unknown"
+
+
+def _safe_logo_report_title(value: str) -> str:
+    """Normaliza canal, substituindo texto que pareça URL/segredo por hash."""
+    cleaned = value.strip()
+    if re.search(
+        r"(?i)(?:https?://|(?:token|secret|password|api[_-]?key)\s*=)",
+        cleaned,
+    ):
+        digest = hashlib.sha256(cleaned.encode()).hexdigest()[:12]
+        return f"title-{digest}"
+    return normalize_channel_title(cleaned)
+
+
+def _logo_unmatched_report(
+    entries: list[Entry],
+    indexed_entry_ids: set[int],
+    *,
+    today: str,
+    index_source: str,
+    index_tree_sha: str,
+) -> dict[str, object]:
+    """Ranking D10 seguro para criar aliases exatos no índice curado."""
+    grouped: dict[tuple[str, str], collections.Counter[str]] = {}
+    unmatched_streams = 0
+    for entry in entries:
+        country = _entry_logo_country(entry)
+        if not country or id(entry) in indexed_entry_ids:
+            continue
+        title = _safe_logo_report_title(entry.title)
+        if not title:
+            continue
+        unmatched_streams += 1
+        grouped.setdefault((country, title), collections.Counter())[
+            _safe_logo_source_label(entry.source)
+        ] += 1
+
+    ranked = sorted(
+        grouped.items(),
+        key=lambda item: (
+            -sum(item[1].values()),
+            item[0][0],
+            item[0][1],
+        ),
+    )
+    rows = [
+        {
+            "country": country,
+            "normalized_title": title,
+            "streams": sum(sources.values()),
+            "sources": [
+                {"name": name, "streams": count}
+                for name, count in sorted(
+                    sources.items(), key=lambda item: (-item[1], item[0])
+                )
+            ],
+        }
+        for (country, title), sources in ranked[:DEFAULT_LOGO_UNMATCHED_REPORT_LIMIT]
+    ]
+    return {
+        "schema": "iptv-logo-unmatched/v1",
+        "today": today,
+        "matching_policy": "country_plus_exact_alias",
+        "fuzzy_matching": False,
+        "contains_urls": False,
+        "index_source": _safe_logo_source_label(index_source),
+        "index_tree_sha": index_tree_sha,
+        "unmatched_streams": unmatched_streams,
+        "unmatched_unique_titles": len(grouped),
+        "reported_titles": len(rows),
+        "report_limit": DEFAULT_LOGO_UNMATCHED_REPORT_LIMIT,
+        "next_action": (
+            "confirmar o arquivo real no indice e adicionar somente um alias exato "
+            "para os titulos de maior volume"
+        ),
+        "rows": rows,
+    }
+
+
 @pipeline_stage
 def scan_logos(input_file: Path | None = None) -> dict[str, object]:
     """Coleta opcional de logos; falhas não afetam a playlist funcional."""
@@ -4352,6 +4650,13 @@ def scan_logos(input_file: Path | None = None) -> dict[str, object]:
     index_eligible_entry_ids = {
         id(entry) for entry in entries if _entry_logo_country(entry)
     }
+    unmatched_report = _logo_unmatched_report(
+        entries,
+        indexed_entry_ids,
+        today=today,
+        index_source=logo_index.source,
+        index_tree_sha=logo_index.tree_sha,
+    )
     selected_rows_by_entry: dict[int, list[tuple[Entry, str, str, int]]] = {}
     for row in candidate_rows:
         selected_rows_by_entry.setdefault(id(row[0]), []).append(row)
@@ -4612,6 +4917,10 @@ def scan_logos(input_file: Path | None = None) -> dict[str, object]:
             "index_unmatched_entries": len(
                 index_eligible_entry_ids - indexed_entry_ids
             ),
+            "index_unmatched_unique_titles": unmatched_report[
+                "unmatched_unique_titles"
+            ],
+            "index_unmatched_report": "logo_unmatched.json",
             "cached": len(used_candidate_urls & cached_urls),
             "revalidated_not_modified": revalidated_not_modified,
             "fallback_attempted": len(fallback_rows),
@@ -4630,6 +4939,7 @@ def scan_logos(input_file: Path | None = None) -> dict[str, object]:
     )
     report_dir = REPORTS_DIR / today
     report_dir.mkdir(parents=True, exist_ok=True)
+    atomic_write_json(report_dir / "logo_unmatched.json", unmatched_report)
     atomic_write_json(report_dir / "logo_report.json", report)
     record_run_stage("logos", report)
     return report
@@ -5503,6 +5813,11 @@ def validate_playlist(
         "circuit_probe_every": DEFAULT_HOST_CIRCUIT_PROBE_EVERY,
         "socks_proxy": is_socks_proxy_configured(),
         "active_probe": DEFAULT_ACTIVE_PROBE,
+        "active_probe_timeout": (
+            max(1, min(timeout, DEFAULT_ACTIVE_PROBE_TIMEOUT))
+            if DEFAULT_ACTIVE_PROBE_TIMEOUT > 0
+            else max(1, timeout)
+        ),
         "ffmpeg_via_torsocks": USE_TORSOCKS_FOR_FFMPEG and DEFAULT_ACTIVE_PROBE,
         "host_prefilter_enabled": DEFAULT_HOST_PREFILTER,
         "host_prefilter_min_urls": DEFAULT_HOST_PREFILTER_MIN_URLS,
