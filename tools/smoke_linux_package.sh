@@ -8,7 +8,7 @@ if [ ! -x "$APPIMAGE" ]; then
   exit 1
 fi
 
-for command_name in curl grep mktemp sleep; do
+for command_name in curl grep mktemp setsid sleep; do
   command -v "$command_name" >/dev/null 2>&1 || {
     echo "dependência ausente para o smoke Linux: $command_name" >&2
     exit 1
@@ -21,20 +21,46 @@ LOG_FILE="$SMOKE_DIR/hub.log"
 STATE_FILE="$SMOKE_DIR/state.json"
 HUB_PID=""
 BACKEND_READY=0
+CLEANUP_FAILED=0
 
 cleanup() {
-  if [ -n "$HUB_PID" ] && kill -0 "$HUB_PID" 2>/dev/null; then
-    kill "$HUB_PID" 2>/dev/null || true
+  # O AppImage cria Electron/zygotes e o backend como descendentes. Encerrar
+  # só o PID do launcher deixa escritores vivos no profile e cria uma corrida
+  # com rm -rf. O processo nasce em sessão própria para podermos fechar o grupo.
+  set +e
+  if [ -n "$HUB_PID" ] && kill -0 -- "-$HUB_PID" 2>/dev/null; then
+    kill -TERM -- "-$HUB_PID" 2>/dev/null
+    cleanup_attempt=0
+    while kill -0 -- "-$HUB_PID" 2>/dev/null &&
+      [ "$cleanup_attempt" -lt 20 ]; do
+      cleanup_attempt=$((cleanup_attempt + 1))
+      sleep 0.25
+    done
+    if kill -0 -- "-$HUB_PID" 2>/dev/null; then
+      kill -KILL -- "-$HUB_PID" 2>/dev/null
+    fi
     wait "$HUB_PID" 2>/dev/null || true
   fi
-  rm -rf "$SMOKE_DIR"
+
+  cleanup_attempt=0
+  while [ -e "$SMOKE_DIR" ] && [ "$cleanup_attempt" -lt 10 ]; do
+    rm -rf "$SMOKE_DIR" 2>/dev/null
+    cleanup_attempt=$((cleanup_attempt + 1))
+    [ ! -e "$SMOKE_DIR" ] || sleep 0.2
+  done
+  if [ -e "$SMOKE_DIR" ]; then
+    echo "não foi possível remover o diretório temporário do smoke: $SMOKE_DIR" >&2
+    CLEANUP_FAILED=1
+  fi
+  set -e
+  return 0
 }
 trap cleanup EXIT HUP INT TERM
 
 mkdir -p "$PROFILE_DIR"
 APPIMAGE_EXTRACT_AND_RUN=1 \
 STREAMWORKS_CLOSE_TO_TRAY=0 \
-  "$APPIMAGE" \
+  setsid "$APPIMAGE" \
   --no-sandbox \
   --disable-gpu \
   --user-data-dir="$PROFILE_DIR" \
@@ -71,3 +97,4 @@ fi
 echo "smoke Linux aprovado: AppImage iniciou o backend portátil"
 cleanup
 trap - EXIT HUP INT TERM
+[ "$CLEANUP_FAILED" -eq 0 ]

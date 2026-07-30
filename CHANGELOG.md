@@ -30,6 +30,9 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Manifestos laterais `run-<UUID>.json` agora terminam em `completed` ou
   `failed`, com `finished_at` igual ao catálogo, inclusive quando a execução
   cruza a meia-noite; os estágios já registrados são preservados.
+- O smoke do AppImage encerra todo o grupo Electron/backend e aguarda a remoção
+  do perfil temporário, eliminando a corrida de cleanup observada no runner de
+  release depois de o backend já ter iniciado corretamente.
 
 ## [1.1.20] - 2026-07-29
 
