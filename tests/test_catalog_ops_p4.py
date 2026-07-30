@@ -317,6 +317,65 @@ def test_catalog_active_requires_approved_evidence_and_rolls_back_atomically(
     assert iptv_pipeline.catalog_active_status()["ready"] is False
 
 
+def test_catalog_activate_keeps_only_one_rollback_pointer(project_env, monkeypatch):
+    run_id = "candidate-run"
+    candidates = project_env["tmp"] / "candidates"
+    candidate = candidates / run_id
+    candidate.mkdir(parents=True)
+    candidate.joinpath("normalized.m3u").write_text("#EXTM3U\n", encoding="utf-8")
+    candidate.joinpath("manifest.json").write_text(
+        json.dumps(
+            {
+                "run_id": run_id,
+                "sha256": "candidate-sha",
+                "exporter": "catalog-direct-v3",
+            }
+        ),
+        encoding="utf-8",
+    )
+    candidate.joinpath("compare.json").write_text(
+        json.dumps({"run_id": run_id, "status": "accepted"}),
+        encoding="utf-8",
+    )
+    promotion = project_env["tmp"] / "catalog-promotion.json"
+    promotion.write_text(
+        json.dumps(
+            {
+                "run_id": run_id,
+                "status": "promoted",
+                "candidate_sha256": "candidate-sha",
+            }
+        ),
+        encoding="utf-8",
+    )
+    active = project_env["tmp"] / "catalog-active.json"
+    active.write_text(
+        json.dumps(
+            {
+                "run_id": "previous",
+                "mode": "active",
+                "previous_pointer": {"run_id": "ancestor"},
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(iptv_pipeline, "CANDIDATES_DIR", candidates)
+    monkeypatch.setattr(iptv_pipeline, "CATALOG_PROMOTION_POINTER", promotion)
+    monkeypatch.setattr(iptv_pipeline, "CATALOG_ACTIVE_POINTER", active)
+    monkeypatch.setattr(
+        iptv_pipeline, "catalog_cutover_status", lambda required: {"ready": True}
+    )
+    monkeypatch.setattr(
+        iptv_pipeline, "catalog_verify", lambda: {"snapshot_valid": True}
+    )
+
+    iptv_pipeline.catalog_activate(run_id)
+
+    payload = json.loads(active.read_text(encoding="utf-8"))
+    assert payload["previous_pointer"]["run_id"] == "previous"
+    assert "previous_pointer" not in payload["previous_pointer"]
+
+
 def test_daily_cli_accepts_validation_preset_and_discovery_skip():
     args = iptv_ops.build_parser().parse_args(
         ["daily", "--preset", "overnight", "--no-discover"]

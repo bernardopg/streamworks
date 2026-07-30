@@ -7,6 +7,16 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [1.1.22] - 2026-07-30
+
+### Corrigido
+
+- A retenção de snapshots agora protege somente o ponteiro ativo e o rollback
+  imediatamente anterior. O `catalog-active.json` deixou de incorporar toda a
+  cadeia histórica de `previous_pointer`, que fazia `snapshots-prune --keep 10`
+  manter indefinidamente todos os snapshots já ativados; cadeias legadas são
+  limitadas durante a poda e compactadas na próxima ativação.
+
 ## [1.1.21] - 2026-07-29
 
 ### Adicionado

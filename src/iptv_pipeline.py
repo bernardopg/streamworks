@@ -7189,19 +7189,21 @@ def prune_snapshots(keep: int = 10, apply: bool = False) -> dict[str, object]:
     """Remove snapshots antigos preservando os referenciados por ponteiros.
 
     Protege qualquer run_id citado em current.json, catalog-active.json e
-    catalog-promotion.json (inclusive ponteiros anteriores de rollback).
+    catalog-promotion.json, além do rollback imediatamente anterior. Cadeias
+    legadas de ``previous_pointer`` não podem tornar a retenção ilimitada.
     """
     keep = max(1, keep)
     protected: set[str] = set()
 
-    def collect(data: object) -> None:
+    def collect(data: object, *, include_previous: bool = True) -> None:
         if not isinstance(data, dict):
             return
         for key in ("run_id", "previous_run_id", "previous_active_run_id"):
             value = str(data.get(key) or "")
             if value:
                 protected.add(value)
-        collect(data.get("previous_pointer"))
+        if include_previous:
+            collect(data.get("previous_pointer"), include_previous=False)
 
     for pointer in (
         CURRENT_SNAPSHOT_POINTER,
@@ -8111,6 +8113,13 @@ def catalog_activate(run_id: str, *, required_runs: int = 7) -> dict[str, object
         if CATALOG_ACTIVE_POINTER.exists()
         else {}
     )
+    # Um único rollback é suficiente para a operação atômica. Copiar o
+    # previous_pointer anterior aqui criava uma lista ligada sem limite,
+    # fazendo a poda de snapshots proteger todo o histórico para sempre.
+    if isinstance(previous, dict):
+        previous = {
+            key: value for key, value in previous.items() if key != "previous_pointer"
+        }
     payload = {
         "run_id": run_id,
         "status": "active",

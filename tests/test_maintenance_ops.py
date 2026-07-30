@@ -61,6 +61,47 @@ def test_prune_snapshots_keeps_recent_and_pointer_referenced(project_env, monkey
     assert not (snapshots / "old-a").exists()
 
 
+def test_prune_snapshots_ignores_rollback_ancestors(project_env, monkeypatch):
+    snapshots = project_env["tmp"] / "snapshots"
+    _make_snapshots(
+        snapshots,
+        ["ancestor", "rollback", "active", "new-1", "new-2"],
+    )
+    active = project_env["tmp"] / "catalog-active.json"
+    active.write_text(
+        json.dumps(
+            {
+                "run_id": "active",
+                "previous_pointer": {
+                    "run_id": "rollback",
+                    "previous_pointer": {"run_id": "ancestor"},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(iptv_pipeline, "SNAPSHOTS_DIR", snapshots)
+    monkeypatch.setattr(
+        iptv_pipeline,
+        "CURRENT_SNAPSHOT_POINTER",
+        project_env["tmp"] / "missing-current.json",
+    )
+    monkeypatch.setattr(iptv_pipeline, "CATALOG_ACTIVE_POINTER", active)
+    monkeypatch.setattr(
+        iptv_pipeline,
+        "CATALOG_PROMOTION_POINTER",
+        project_env["tmp"] / "missing-promotion.json",
+    )
+
+    result = iptv_pipeline.prune_snapshots(keep=2, apply=True)
+
+    assert sorted(result["protected"]) == ["active", "rollback"]
+    assert sorted(result["removed"]) == ["ancestor"]
+    assert (snapshots / "active").exists()
+    assert (snapshots / "rollback").exists()
+    assert not (snapshots / "ancestor").exists()
+
+
 def test_apply_logo_overrides_fills_only_missing_logo(project_env):
     current = project_env["current"]
     content = (
