@@ -30,6 +30,7 @@ def test_caddy_only_proxies_catalog_read_contract() -> None:
     assert "/catalog/api/catalog-v2/chunks/*" in config
     assert "uri strip_prefix /catalog" in config
     assert "reverse_proxy 127.0.0.1:8472" in config
+    assert "header_up Host 127.0.0.1:8472" in config
     assert "/catalog/api/*" not in config
 
 

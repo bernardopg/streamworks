@@ -33,7 +33,11 @@
 		/catalog/api/catalog-v2/chunks/*
 	handle @catalog_read {
 		uri strip_prefix /catalog
-		reverse_proxy 127.0.0.1:8472
+		reverse_proxy 127.0.0.1:8472 {
+			# O Control Room rejeita hosts públicos por proteção contra DNS
+			# rebinding. O cliente original continua identificado pelo proxy.
+			header_up Host 127.0.0.1:8472
+		}
 	}
 
 	handle {
