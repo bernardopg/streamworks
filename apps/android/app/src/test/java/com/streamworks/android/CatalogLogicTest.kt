@@ -7,6 +7,9 @@ import com.streamworks.android.catalog.M3uParser
 import com.streamworks.android.catalog.Profile
 import com.streamworks.android.catalog.PublishedCatalogEnvelope
 import com.streamworks.android.catalog.SourceSpec
+import com.streamworks.android.catalog.ChannelGroup
+import com.streamworks.android.catalog.ChannelVariant
+import com.streamworks.android.ui.nextVariantUrl
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -109,6 +112,26 @@ class CatalogLogicTest {
         assertEquals(2, espn2.variant_count)
         // Primary = melhor qualidade (FHD).
         assertEquals("FHD", espn2.primary.quality)
+    }
+
+    @Test
+    fun nextVariantUrl_advancesInDeclaredOrderAndStopsAtTheEnd() {
+        val variants = listOf("u1", "u2", "u3").mapIndexed { index, url ->
+            ChannelVariant(id = "v$index", title = "Canal", url = url)
+        }
+        val group = ChannelGroup(
+            key = "CANAL",
+            display_name = "Canal",
+            brand = "CANAL",
+            primary = variants.first(),
+            variants = variants,
+            variant_count = variants.size,
+        )
+
+        assertEquals("u2", nextVariantUrl(group, "u1"))
+        assertEquals("u3", nextVariantUrl(group, "u2"))
+        assertEquals(null, nextVariantUrl(group, "u3"))
+        assertEquals(null, nextVariantUrl(group, "desconhecida"))
     }
 
     @Test

@@ -178,6 +178,11 @@ class PlaybackController(context: Context) {
         }
     }
 
+    /** Interrompe uma tentativa travada preservando o item para retry/fallback. */
+    fun stopCurrent() {
+        activePlayer.stop()
+    }
+
     /** Stops hidden audio/video when the overlay is dismissed. */
     fun stopAndClear() {
         currentItem = null

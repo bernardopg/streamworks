@@ -1,0 +1,22 @@
+[Unit]
+Description=StreamWorks Control Room (catalog read API)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/streamworks
+EnvironmentFile=/opt/streamworks/.env
+ExecStartPre=/opt/streamworks/.venv/bin/python /opt/streamworks/tools/ci/check_catalog_auth_env.py
+ExecStart=/opt/streamworks/.venv/bin/python /opt/streamworks/src/control_room_server.py --host 127.0.0.1 --port 8472
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+UMask=0077
+StandardOutput=append:/opt/streamworks/logs/control-room.log
+StandardError=append:/opt/streamworks/logs/control-room.log
+
+[Install]
+WantedBy=multi-user.target

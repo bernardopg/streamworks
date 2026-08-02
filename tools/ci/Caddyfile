@@ -6,6 +6,7 @@
 #   https://104-248-36-113.sslip.io/p/<token>/playlists/functional.m3u
 #   https://104-248-36-113.sslip.io/p/<token>/playlists/profiles/<perfil>.m3u
 #   https://104-248-36-113.sslip.io/p/<token>/dashboard/
+#   https://104-248-36-113.sslip.io/catalog (endpoint base no Android)
 
 {
 	email bernardopgomes@hotmail.com
@@ -22,6 +23,17 @@
 	handle_path /p/{$PLAYLIST_TOKEN}/dashboard/* {
 		root * /opt/streamworks/data/dashboard
 		file_server
+	}
+
+	# Somente o contrato de leitura do catálogo é público. O prefixo /catalog
+	# é removido antes do proxy; endpoints de controle/mutação ficam inacessíveis.
+	@catalog_read path \
+		/catalog/api/catalog-snapshot \
+		/catalog/api/catalog-v2/manifest \
+		/catalog/api/catalog-v2/chunks/*
+	handle @catalog_read {
+		uri strip_prefix /catalog
+		reverse_proxy 127.0.0.1:8472
 	}
 
 	handle {

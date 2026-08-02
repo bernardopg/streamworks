@@ -76,11 +76,24 @@ import com.streamworks.android.catalog.ChannelGroup
 import com.streamworks.android.catalog.ChannelVariant
 import com.streamworks.android.catalog.SyncPhase
 import com.streamworks.android.catalog.SyncProgress
+import com.streamworks.android.data.DiagnosticsLogger
 import com.streamworks.android.player.PipState
 import com.streamworks.android.player.PlaybackController
 import com.streamworks.android.player.PlayerState
 import com.streamworks.android.player.StreamPlayer
 import com.streamworks.android.player.rememberPlaybackController
+
+private const val PLAYBACK_BUFFER_TIMEOUT_MS = 18_000L
+
+internal fun nextVariantUrl(group: ChannelGroup, currentUrl: String): String? {
+    val idx = group.variants.indexOfFirst { it.url == currentUrl }
+    return if (idx >= 0 && idx + 1 < group.variants.size) {
+        group.variants[idx + 1].url
+    } else {
+        null
+    }
+}
+
 // ---- Player overlay ------------------------------------------------------
 
 @Composable
@@ -108,8 +121,7 @@ fun PlayerOverlay(
     val activity = context as? Activity
 
     val nextUrl: String? = remember(currentUrl, group) {
-        val idx = group.variants.indexOfFirst { it.url == currentUrl }
-        if (idx >= 0 && idx + 1 < group.variants.size) group.variants[idx + 1].url else null
+        nextVariantUrl(group, currentUrl)
     }
 
     DisposableEffect(Unit) {
@@ -123,6 +135,24 @@ fun PlayerOverlay(
             kotlinx.coroutines.delay(1400)
             error = null
             onPickVariant(nextUrl)
+        }
+    }
+
+    LaunchedEffect(currentUrl, reloadToken, playerState) {
+        if (playerState != PlayerState.BUFFERING || controller.isCasting) return@LaunchedEffect
+        kotlinx.coroutines.delay(PLAYBACK_BUFFER_TIMEOUT_MS)
+        if (playerState == PlayerState.BUFFERING && error == null && !controller.isCasting) {
+            controller.stopCurrent()
+            playerState = PlayerState.ERROR
+            DiagnosticsLogger.log(
+                "player",
+                "buffer_timeout",
+                mapOf(
+                    "timeout_ms" to PLAYBACK_BUFFER_TIMEOUT_MS.toString(),
+                    "url_hash" to currentUrl.hashCode().toString(),
+                ),
+            )
+            error = "A fonte não iniciou em 18 segundos. Tente outra fonte."
         }
     }
 
