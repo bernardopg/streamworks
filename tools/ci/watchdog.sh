@@ -124,6 +124,35 @@ else
   add_alert "$(printf '%s' "$SNAPSHOT_BUDGET" | tail -n 1)"
 fi
 
+# ── 4c. Frescor da full-validation e orçamento do catálogo ─────────────────
+FULL_MAX_AGE_DAYS="${IPTV_FULL_VALIDATION_MAX_AGE_DAYS:-8}"
+FULL_SUCCESS_LOG=""
+while IFS= read -r candidate; do
+  if grep -q 'sucesso duration=' "$candidate"; then
+    FULL_SUCCESS_LOG="$candidate"
+    break
+  fi
+done < <(find "${ROOT}/logs" -maxdepth 1 -type f \
+  -name 'full-validation-runner-*.log' -printf '%T@ %p\n' 2>/dev/null \
+  | sort -nr | cut -d' ' -f2-)
+if [ -z "$FULL_SUCCESS_LOG" ]; then
+  add_alert "Full-validation nunca concluiu com sucesso."
+else
+  FULL_AGE_SECONDS=$(( $(date +%s) - $(stat -c %Y "$FULL_SUCCESS_LOG") ))
+  if [ "$FULL_AGE_SECONDS" -gt $((FULL_MAX_AGE_DAYS * 86400)) ]; then
+    add_alert "Full-validation está há $((FULL_AGE_SECONDS / 86400)) dias sem sucesso (SLO: ${FULL_MAX_AGE_DAYS}d)."
+  fi
+fi
+
+CATALOG_DB="${ROOT}/data/catalog.db"
+CATALOG_WARN_BYTES="${IPTV_CATALOG_WARN_BYTES:-6442450944}"
+if [ -f "$CATALOG_DB" ]; then
+  CATALOG_BYTES="$(stat -c %s "$CATALOG_DB")"
+  if [ "$CATALOG_BYTES" -ge "$CATALOG_WARN_BYTES" ]; then
+    add_alert "catalog.db excedeu o orçamento: $((CATALOG_BYTES / 1024 / 1024)) MiB (limite $((CATALOG_WARN_BYTES / 1024 / 1024)) MiB)."
+  fi
+fi
+
 # ── 5. Catálogo active com evidência quebrada (pipeline degrada p/ shadow) ──
 if ! PYTHONPATH="${ROOT}/src" "${ROOT}/.venv/bin/python" -c '
 import sys

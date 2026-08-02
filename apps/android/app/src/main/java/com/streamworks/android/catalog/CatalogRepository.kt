@@ -9,6 +9,7 @@ import android.net.NetworkRequest
 import android.util.Base64
 import android.util.AtomicFile
 import com.streamworks.android.data.ControlRoomEndpoint
+import com.streamworks.android.data.CatalogCredentialStore
 import com.streamworks.android.data.DiagnosticsLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -32,6 +33,8 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.net.URI
+import java.security.MessageDigest
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -50,6 +53,9 @@ class CatalogRepository(private val context: Context) {
     private val cacheFile = AtomicFile(cachePath)
     private val syncMutex = Mutex()
     private val endpoint = ControlRoomEndpoint(context)
+    private val credentialStore = CatalogCredentialStore(context)
+    private val chunkCacheDir = File(context.filesDir, "catalog-v2-chunks")
+    private val manifestEtagPath = File(context.filesDir, "catalog-v2-manifest.etag")
 
     /**
      * M2-ENDPOINT: a URL vem da configuração em runtime, não mais de
@@ -62,6 +68,9 @@ class CatalogRepository(private val context: Context) {
     /** Configuração do Control Room, para a tela de ajustes. */
     val controlRoom: ControlRoomEndpoint
         get() = endpoint
+
+    val catalogCredentials: CatalogCredentialStore
+        get() = credentialStore
 
     private val userAgent =
         "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
@@ -408,6 +417,180 @@ class CatalogRepository(private val context: Context) {
     /** Busca somente um snapshot completo e limitado; qualquer falha preserva o fallback. */
     private fun fetchPublishedSnapshot(): CatalogSnapshot? {
         if (publishedCatalogUrl.isBlank()) return null
+        return fetchPublishedSnapshotV2() ?: fetchPublishedSnapshotV1()
+    }
+
+    private fun requestBuilder(url: String, correlationId: String): Request.Builder {
+        val builder = Request.Builder()
+            .url(url)
+            .header("User-Agent", userAgent)
+            .header("Accept", "application/json")
+            .header("X-Streamworks-Correlation-ID", correlationId)
+        credentialStore.bearerToken().takeIf { it.isNotBlank() }?.let {
+            builder.header("Authorization", "Bearer $it")
+        }
+        return builder
+    }
+
+    private fun fetchPublishedSnapshotV2(): CatalogSnapshot? {
+        val base = publishedCatalogUrl.trimEnd('/')
+        val manifestUrl = "$base/api/catalog-v2/manifest"
+        val correlationId = UUID.randomUUID().toString()
+        return runCatching {
+            val builder = requestBuilder(manifestUrl, correlationId)
+            manifestEtagPath.takeIf { it.isFile }?.readText()?.trim()?.takeIf { it.isNotBlank() }
+                ?.let { builder.header("If-None-Match", it) }
+            httpClient.newCall(builder.build()).execute().use { response ->
+                if (response.code in setOf(401, 403)) throw CatalogAuthenticationException()
+                if (response.code == 304) {
+                    return@use _snapshot.value?.takeIf { it.origin == "published" }
+                }
+                if (response.code in setOf(404, 406, 501, 503)) return@use null
+                if (!response.isSuccessful) throw IOException("manifesto v2 respondeu HTTP ${response.code}")
+                val raw = response.body?.byteStream()?.use {
+                    it.readAtMost(V2_MANIFEST_MAX_BYTES, "manifesto v2")
+                } ?: throw IOException("manifesto v2 sem corpo")
+                val manifest = json.decodeFromString<CatalogV2Manifest>(raw.toString(Charsets.UTF_8))
+                require(manifest.ok && manifest.contract == V2_MANIFEST_CONTRACT) {
+                    "contrato de manifesto v2 incompatível"
+                }
+                require(manifest.run_id.isNotBlank() && manifest.chunks.isNotEmpty()) {
+                    "manifesto v2 incompleto"
+                }
+                require(manifest.chunks.size <= V2_MAX_CHUNKS) { "manifesto v2 excede limite de chunks" }
+                val totalDeclared = manifest.chunks.sumOf { it.bytes }
+                require(totalDeclared in 1..PUBLISHED_SNAPSHOT_MAX_BYTES.toLong()) {
+                    "catálogo v2 excede 64 MiB"
+                }
+                chunkCacheDir.mkdirs()
+                val groups = linkedMapOf<String, MutableList<ChannelGroup>>()
+                val brands = linkedMapOf<String, List<Brand>>()
+                _progress.value = SyncProgress(
+                    phase = SyncPhase.FETCHING,
+                    total = manifest.chunks.size,
+                )
+                manifest.chunks.sortedWith(compareBy({ it.category }, { it.page })).forEachIndexed {
+                        index, descriptor ->
+                    require(descriptor.bytes in 1..V2_CHUNK_MAX_BYTES.toLong()) {
+                        "chunk v2 excede limite"
+                    }
+                    val chunkFile = validatedChunkFile(base, manifest.run_id, descriptor, correlationId)
+                    val chunk = chunkFile.bufferedReader().use {
+                        json.decodeFromString<CatalogV2Chunk>(it.readText())
+                    }
+                    require(
+                        chunk.contract == V2_CHUNK_CONTRACT &&
+                            chunk.run_id == manifest.run_id &&
+                            chunk.category == descriptor.category &&
+                            chunk.page == descriptor.page
+                    ) { "chunk v2 não corresponde ao manifesto" }
+                    groups.getOrPut(chunk.category) { mutableListOf() }.addAll(chunk.groups)
+                    if (chunk.page == 0) brands[chunk.category] = chunk.brands
+                    _progress.value = SyncProgress(
+                        phase = SyncPhase.FETCHING,
+                        total = manifest.chunks.size,
+                        done = index + 1,
+                        ok = index + 1,
+                    )
+                }
+                response.header("ETag")?.let { manifestEtagPath.writeText(it) }
+                pruneChunkCache(manifest.chunks.map { it.sha256 }.toSet())
+                CatalogSnapshot(
+                    builtAt = manifest.snapshot.builtAt,
+                    sourceCount = manifest.snapshot.sourceCount,
+                    channelCount = manifest.snapshot.channelCount,
+                    categories = manifest.snapshot.categories,
+                    groupsByCategory = groups,
+                    brandsByCategory = brands,
+                    runId = manifest.run_id,
+                    origin = "published",
+                )
+            }
+        }.getOrElse {
+            if (it is CatalogAuthenticationException) throw it
+            DiagnosticsLogger.logError(
+                "catalog",
+                "published_snapshot_v2_unavailable",
+                it,
+                mapOf("endpoint_host" to safeHost(base), "correlation_id" to correlationId),
+            )
+            null
+        }
+    }
+
+    private fun validatedChunkFile(
+        base: String,
+        runId: String,
+        descriptor: CatalogV2ChunkDescriptor,
+        correlationId: String,
+    ): File {
+        require(descriptor.sha256.matches(Regex("[0-9a-f]{64}"))) { "hash de chunk inválido" }
+        val cached = File(chunkCacheDir, "${descriptor.sha256}.json")
+        if (cached.isFile && cached.length() == descriptor.bytes && sha256(cached) == descriptor.sha256) {
+            cached.setLastModified(System.currentTimeMillis())
+            return cached
+        }
+        val baseUri = URI(base)
+        val resolved = baseUri.resolve(descriptor.path)
+        require(
+            resolved.scheme == baseUri.scheme && resolved.host == baseUri.host &&
+                resolved.port == baseUri.port &&
+                resolved.path.startsWith("/api/catalog-v2/chunks/${runId}/")
+        ) { "URL de chunk fora do Control Room" }
+        val temp = File(chunkCacheDir, ".${descriptor.sha256}.${UUID.randomUUID()}.tmp")
+        try {
+            httpClient.newCall(requestBuilder(resolved.toString(), correlationId).build()).execute().use { response ->
+                if (response.code in setOf(401, 403)) throw CatalogAuthenticationException()
+                if (!response.isSuccessful) throw IOException("chunk v2 respondeu HTTP ${response.code}")
+                response.body?.byteStream()?.use { input ->
+                    temp.outputStream().buffered().use { output ->
+                        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                        var total = 0L
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            total += count
+                            require(total <= descriptor.bytes && total <= V2_CHUNK_MAX_BYTES) {
+                                "chunk v2 excede tamanho declarado"
+                            }
+                            output.write(buffer, 0, count)
+                        }
+                    }
+                } ?: throw IOException("chunk v2 sem corpo")
+            }
+            require(temp.length() == descriptor.bytes) { "chunk v2 truncado" }
+            require(sha256(temp) == descriptor.sha256) { "hash de chunk v2 incorreto" }
+            if (!temp.renameTo(cached)) throw IOException("não foi possível promover chunk v2")
+            return cached
+        } finally {
+            temp.delete()
+        }
+    }
+
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().buffered().use { input ->
+            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private fun pruneChunkCache(active: Set<String>) {
+        chunkCacheDir.listFiles { file -> file.extension == "json" }
+            .orEmpty()
+            .sortedByDescending { it.lastModified() }
+            .drop(V2_CACHE_MAX_FILES)
+            .filterNot { it.nameWithoutExtension in active }
+            .forEach { it.delete() }
+    }
+
+    private fun fetchPublishedSnapshotV1(): CatalogSnapshot? {
+        if (publishedCatalogUrl.isBlank()) return null
         val endpoint = runCatching {
             val base = URI(publishedCatalogUrl)
             require(base.scheme in setOf("http", "https")) { "esquema não suportado" }
@@ -418,20 +601,20 @@ class CatalogRepository(private val context: Context) {
             return null
         }
         _progress.value = SyncProgress(phase = SyncPhase.FETCHING, total = 1)
+        val correlationId = UUID.randomUUID().toString()
         return runCatching {
-            val request = Request.Builder()
-                .url(endpoint)
-                .header("User-Agent", userAgent)
-                .header("Accept", "application/json")
-                .build()
+            val request = requestBuilder(endpoint, correlationId).build()
             httpClient.newCall(request).execute().use { response ->
+                if (response.code in setOf(401, 403)) {
+                    throw CatalogAuthenticationException()
+                }
                 if (!response.isSuccessful) {
                     throw IOException("snapshot publicado respondeu HTTP ${response.code}")
                 }
                 val declared = response.body?.contentLength() ?: -1L
                 require(declared <= PUBLISHED_SNAPSHOT_MAX_BYTES) { "snapshot publicado excede 64 MiB" }
                 val body = response.body?.byteStream()?.use { input ->
-                    input.readAtMost(PUBLISHED_SNAPSHOT_MAX_BYTES)
+                    input.readAtMost(PUBLISHED_SNAPSHOT_MAX_BYTES, "snapshot publicado")
                 } ?: throw IOException("snapshot publicado sem corpo")
                 val envelope = json.decodeFromString<PublishedCatalogEnvelope>(body.toString(Charsets.UTF_8))
                 require(envelope.ok) { "snapshot publicado recusado pelo servidor" }
@@ -445,6 +628,7 @@ class CatalogRepository(private val context: Context) {
                 snapshot.copy(runId = envelope.run_id, origin = "published")
             }
         }.getOrElse {
+            if (it is CatalogAuthenticationException) throw it
             DiagnosticsLogger.logError(
                 "catalog",
                 "published_snapshot_unavailable",
@@ -456,7 +640,7 @@ class CatalogRepository(private val context: Context) {
     }
 
     /** Lê no máximo [limit] bytes e recusa respostas truncadas. */
-    private fun java.io.InputStream.readAtMost(limit: Int): ByteArray {
+    private fun java.io.InputStream.readAtMost(limit: Int, label: String): ByteArray {
         val output = ByteArrayOutputStream()
         val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
         var total = 0
@@ -464,7 +648,7 @@ class CatalogRepository(private val context: Context) {
             val read = read(buffer)
             if (read < 0) break
             total += read
-            require(total <= limit) { "snapshot publicado excede 64 MiB" }
+            require(total <= limit) { "$label excede limite de bytes" }
             output.write(buffer, 0, read)
         }
         return output.toByteArray()
@@ -503,12 +687,20 @@ class CatalogRepository(private val context: Context) {
 
     private companion object {
         const val PUBLISHED_SNAPSHOT_CONTRACT = "streamworks_catalog_snapshot_v1"
+        const val V2_MANIFEST_CONTRACT = "streamworks_catalog_manifest_v2"
+        const val V2_CHUNK_CONTRACT = "streamworks_catalog_chunk_v2"
         const val PUBLISHED_SNAPSHOT_MAX_BYTES = 64 * 1024 * 1024
+        const val V2_MANIFEST_MAX_BYTES = 1024 * 1024
+        const val V2_CHUNK_MAX_BYTES = 8 * 1024 * 1024
+        const val V2_MAX_CHUNKS = 512
+        const val V2_CACHE_MAX_FILES = 256
         const val NETWORK_WAIT_MS = 20_000L
         const val SYNC_MAX_RETRIES = 3
         const val SYNC_BACKOFF_BASE_MS = 2_000L
     }
 }
+
+private class CatalogAuthenticationException : IOException("credencial de catálogo recusada")
 
 enum class SyncPhase { IDLE, FETCHING, BUILDING, DONE, ERROR }
 

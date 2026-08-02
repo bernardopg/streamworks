@@ -25,6 +25,7 @@ export default function DebugPanel(): React.JSX.Element {
   const [filter, setFilter] = useState<LevelFilter>('all')
   const [paused, setPaused] = useState(false)
   const [autoScroll, setAutoScroll] = useState(true)
+  const [copyState, setCopyState] = useState<'idle' | 'ok' | 'fail'>('idle')
   const scrollRef = useRef<HTMLDivElement>(null)
   const pausedRef = useRef(paused)
   pausedRef.current = paused
@@ -97,8 +98,19 @@ export default function DebugPanel(): React.JSX.Element {
 
   const copyAll = useCallback(() => {
     const text = filtered.map(l => `${fmtTime(l.ts)} [${l.level}] (${l.source}) ${l.text}`).join('\n')
-    void navigator.clipboard?.writeText(text)
+    // Sem catch, uma cópia negada virava "Uncaught (in promise) NotAllowedError"
+    // na própria lista de logs que o botão tenta copiar.
+    navigator.clipboard?.writeText(text).then(
+      () => setCopyState('ok'),
+      () => setCopyState('fail'),
+    )
   }, [filtered])
+
+  useEffect(() => {
+    if (copyState === 'idle') return
+    const timer = window.setTimeout(() => setCopyState('idle'), 2000)
+    return () => window.clearTimeout(timer)
+  }, [copyState])
 
   return (
     <section className="mx-[var(--page-pad)] my-5 flex h-[calc(100dvh-6.5rem)] min-h-0 flex-col space-y-4 desktop:my-7 desktop:h-[calc(100dvh-7.5rem)]">
@@ -115,7 +127,9 @@ export default function DebugPanel(): React.JSX.Element {
           <button onClick={() => setPaused(p => !p)} className={`btn-ghost text-xs ${paused ? 'text-amber-300' : ''}`}>
             {paused ? '▶ Retomar' : '⏸ Pausar'}
           </button>
-          <button onClick={copyAll} className="btn-ghost text-xs">Copiar</button>
+          <button onClick={copyAll} className="btn-ghost text-xs">
+            {copyState === 'ok' ? 'Copiado' : copyState === 'fail' ? 'Falhou' : 'Copiar'}
+          </button>
           <button onClick={clearAll} className="btn-ghost text-xs text-red-300">Limpar</button>
         </div>
       </header>

@@ -1583,6 +1583,49 @@ def _cmd_cloud_sync_push(args: argparse.Namespace) -> dict[str, Any]:
     return push_cloud_sync_bundle(args.remote, bundle, dry_run=args.dry_run)
 
 
+def _run_validate_ops(args: argparse.Namespace) -> object:
+    workers, timeout = args.workers, args.timeout
+    if args.preset:
+        preset = VALIDATION_PRESETS[args.preset]
+        workers, timeout = preset["workers"], preset["timeout"]
+        feedback(f"preset={args.preset} workers={workers} timeout={timeout}s")
+    if is_socks_proxy_configured():
+        hint = "preset=tor em uso" if args.preset == "tor" else "use --preset tor"
+        probe = (
+            "probe ffmpeg ATIVO (IPTV_ACTIVE_PROBE=1) — vaza IP real"
+            if DEFAULT_ACTIVE_PROBE
+            else "probe ffmpeg desligado (anti-vazamento); validacao via preflight curl"
+        )
+        feedback(
+            f"proxy SOCKS/Tor ativo: preflight="
+            f"{DEFAULT_HTTP_PREFLIGHT_TIMEOUT_EFFECTIVE}s, "
+            f"latencia alta esperada ({hint}); {probe}",
+            level="warn",
+        )
+    return validate_playlist(
+        Path(args.input).expanduser() if args.input else None,
+        timeout,
+        workers,
+        args.limit,
+        args.progress_every,
+        use_cache=not args.no_cache,
+    )
+
+
+def _run_full_validation_cmd(args: argparse.Namespace) -> object:
+    return run_full_validation(
+        workers=args.workers,
+        timeout=args.timeout,
+        input_file=Path(args.input).expanduser(),
+        progress_every=args.progress_every,
+        limit=args.limit,
+        use_cache=not args.no_cache,
+        preset=args.preset or None,
+        lock_dir=Path(args.lock_dir).expanduser() if args.lock_dir else None,
+        pre_normalize=args.pre_normalize,
+    )
+
+
 _HAS_RICH_ARGPARSE = _HelpFormatter is not argparse.HelpFormatter
 
 
@@ -1845,13 +1888,21 @@ def build_parser() -> argparse.ArgumentParser:
         help="runs preservados (padrão: 10, a janela que source-reliability lê)",
     )
     p.add_argument(
+        "--history-runs",
+        type=int,
+        default=60,
+        help="runs preservados em validações/fetches (padrão: 60)",
+    )
+    p.add_argument(
         "--apply",
         action="store_true",
         help="executa a remoção; sem a flag apenas conta",
     )
     p.set_defaults(
         func=lambda args: catalog_prune(
-            keep_runs=args.keep_runs, dry_run=not args.apply
+            keep_runs=args.keep_runs,
+            history_runs=args.history_runs,
+            dry_run=not args.apply,
         )
     )
 
@@ -2003,34 +2054,6 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help=preset_help,
     )
-
-    def _run_validate_ops(args: "argparse.Namespace") -> object:
-        workers, timeout = args.workers, args.timeout
-        if args.preset:
-            pr = VALIDATION_PRESETS[args.preset]
-            workers, timeout = pr["workers"], pr["timeout"]
-            feedback(f"preset={args.preset} workers={workers} timeout={timeout}s")
-        if is_socks_proxy_configured():
-            dica = "preset=tor em uso" if args.preset == "tor" else "use --preset tor"
-            probe_txt = (
-                "probe ffmpeg ATIVO (IPTV_ACTIVE_PROBE=1) — vaza IP real"
-                if DEFAULT_ACTIVE_PROBE
-                else "probe ffmpeg desligado (anti-vazamento); validacao via preflight curl"
-            )
-            feedback(
-                f"proxy SOCKS/Tor ativo: preflight="
-                f"{DEFAULT_HTTP_PREFLIGHT_TIMEOUT_EFFECTIVE}s, "
-                f"latencia alta esperada ({dica}); {probe_txt}",
-                level="warn",
-            )
-        return validate_playlist(
-            Path(args.input).expanduser() if args.input else None,
-            timeout,
-            workers,
-            args.limit,
-            args.progress_every,
-            use_cache=not args.no_cache,
-        )
 
     p.set_defaults(func=_run_validate_ops)
 
@@ -2224,19 +2247,6 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_false",
         help="pula merge + normalize e usa diretamente o --input",
     )
-
-    def _run_full_validation_cmd(args: "argparse.Namespace") -> object:
-        return run_full_validation(
-            workers=args.workers,
-            timeout=args.timeout,
-            input_file=Path(args.input).expanduser(),
-            progress_every=args.progress_every,
-            limit=args.limit,
-            use_cache=not args.no_cache,
-            preset=args.preset or None,
-            lock_dir=Path(args.lock_dir).expanduser() if args.lock_dir else None,
-            pre_normalize=args.pre_normalize,
-        )
 
     p.set_defaults(func=_run_full_validation_cmd)
 

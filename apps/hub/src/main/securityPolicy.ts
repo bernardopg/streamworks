@@ -43,6 +43,26 @@ export function isTrustedRendererUrl(
   return candidate.protocol === 'file:' && candidate.pathname === renderer.pathname
 }
 
+/**
+ * Único permission grant do app: escrita sanitizada no clipboard, exigida pelo
+ * `navigator.clipboard.writeText` dos botões "copiar" (URL do canal, logs do
+ * painel de debug). Sem isto o Chromium devolve NotAllowedError e a própria
+ * UI não consegue copiar nada.
+ *
+ * `clipboard-read` continua negada — ler o clipboard do usuário não é
+ * necessário para nenhuma funcionalidade e é o lado perigoso da API. O grant
+ * também exige origem confiável: uma página remota carregada por engano no
+ * renderer não herda a permissão.
+ */
+export function isAllowedPermission(
+  permission: string,
+  requesterUrl: string,
+  options: TrustedRendererOptions,
+): boolean {
+  if (permission !== 'clipboard-sanitized-write') return false
+  return isTrustedRendererUrl(requesterUrl, options)
+}
+
 export function secureWebPreferences(preload: string): {
   preload: string
   contextIsolation: true

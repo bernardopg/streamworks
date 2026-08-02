@@ -59,6 +59,9 @@ def test_source_health_compares_each_source_to_its_own_previous_result(
         fetch_rows=[
             {"name": "a", "status": "ok"},
             {"name": "b", "status": "fail"},
+            {"name": "c", "status": "recovered"},
+            {"name": "d", "status": "backoff", "backoff_skipped": True},
+            {"name": "e", "status": "recovered", "backoff_skipped": True},
         ],
         ranking=[
             {"source": "a", "total": 100, "valid": 50, "success_rate": 50.0},
@@ -71,6 +74,10 @@ def test_source_health_compares_each_source_to_its_own_previous_result(
 
     assert summary["fetch_ok"] == 1
     assert summary["fetch_failed"] == 1
+    assert summary["fetch_usable"] == 3
+    assert summary["fetch_recovered"] == 2
+    assert summary["fetch_backoff_skipped"] == 2
+    assert summary["fetch_success_pct"] == 60.0
     assert summary["regressions"][0]["source"] == "a"
     assert summary["regressions"][0]["rate_delta_pp"] == -40.0
     assert summary["zero_valid"] == 0  # fonte minúscula não vira ruído operacional

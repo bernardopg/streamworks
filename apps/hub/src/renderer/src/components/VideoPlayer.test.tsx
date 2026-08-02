@@ -29,6 +29,7 @@ const h = vi.hoisted(() => ({
     attachMediaElement: ReturnType<typeof import('vitest')['vi']['fn']>
     load: ReturnType<typeof import('vitest')['vi']['fn']>
     destroy: ReturnType<typeof import('vitest')['vi']['fn']>
+    teardownCalls: string[]
   }>,
   dashPlayers: [] as Array<{
     handlers: Map<string, Array<(...args: unknown[]) => void>>
@@ -119,13 +120,19 @@ vi.mock('mpegts.js', () => ({
     Events: { ERROR: 'mpegtsError' },
     createPlayer: (_cfg: unknown, _opts: unknown) => {
       const em = makeEmitter()
+      const teardownCalls: string[] = []
+      const track = (name: string) => vi.fn(() => { teardownCalls.push(name) })
       const player = {
         handlers: em.handlers,
         emit: em.emit,
         on: em.on,
         attachMediaElement: vi.fn(),
         load: vi.fn(),
-        destroy: vi.fn(),
+        teardownCalls,
+        pause: track('pause'),
+        unload: track('unload'),
+        detachMediaElement: track('detachMediaElement'),
+        destroy: track('destroy'),
       }
       h.mpegtsPlayers.push(player)
       return player
@@ -570,10 +577,17 @@ describe('VideoPlayer - caminho MPEG-TS e content-type override', () => {
     await waitPlaying()
   })
 
-  it('erro do mpegts.js em URL .ts vira erro final (sem fallback)', async () => {
+  it('erro do mpegts.js em URL .ts cai no transcode antes do erro final', async () => {
     renderPlayer({ channel: channel({ url: 'http://example.test/canal.ts' }) })
     await waitFor(() => expect(h.mpegtsPlayers.length).toBe(1))
-    h.mpegtsPlayers[0].emit('mpegtsError')
+    const player = h.mpegtsPlayers[0]
+    player.emit('mpegtsError')
+    // VA-API recusando o TS deixa o mpegts.js sem saída; o transcode reescreve
+    // o stream em H.264+AAC e é a última chance antes do erro final.
+    await waitFor(() => expect(getVideo().getAttribute('src')).toContain('mode=hls-transcode'))
+    // Ordem exigida pelo mpegts.js: soltar mídia antes de liberar o estado.
+    expect(player.teardownCalls).toEqual(['pause', 'unload', 'detachMediaElement', 'destroy'])
+    fireEvent(getVideo(), new Event('error'))
     await waitErrorPanel()
     expect(screen.getAllByText(/MPEG-TS live/).length).toBeGreaterThan(0)
   })
@@ -803,5 +817,38 @@ describe('VideoPlayer - controles, atalhos e drawer', () => {
     const { onClose } = await renderPlaying()
     fireEvent.click(screen.getByLabelText('Fechar player'))
     expect(onClose).toHaveBeenCalled()
+  })
+})
+
+describe('VideoPlayer - failover automático entre fontes', () => {
+  const variantes = (): ChannelVariant[] => ([
+    channel({ id: 'espn3-a', source: 'br-billy-krek' }),
+    channel({ id: 'espn3-b', source: 'br-iptv-com' }),
+  ] as ChannelVariant[])
+
+  it('fonte bloqueada por 403 dispara a próxima sem mostrar erro', async () => {
+    installElectron({ streamProbe: vi.fn().mockResolvedValue({ ok: false, status: 403 }) })
+    const vars = variantes()
+    const { onPlay } = renderPlayer({ channel: vars[0] as Channel, variants: vars })
+
+    await waitFor(() => expect(onPlay).toHaveBeenCalledWith(vars[1], 'inline', vars))
+    expect(screen.queryByText('Fonte indisponível')).not.toBeInTheDocument()
+  })
+
+  it('esgotadas as fontes, mostra erro citando quantas foram tentadas', async () => {
+    installElectron({ streamProbe: vi.fn().mockResolvedValue({ ok: false, status: 403 }) })
+    const vars = variantes()
+    const { onPlay } = renderPlayer({ channel: vars[0] as Channel, variants: [vars[0]] })
+
+    await waitErrorPanel()
+    expect(onPlay).not.toHaveBeenCalled()
+  })
+
+  it('canal sem variantes vai direto ao erro', async () => {
+    installElectron({ streamProbe: vi.fn().mockResolvedValue({ ok: false, status: 403 }) })
+    const { onPlay } = renderPlayer()
+
+    await waitErrorPanel()
+    expect(onPlay).not.toHaveBeenCalled()
   })
 })

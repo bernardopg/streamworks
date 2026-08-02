@@ -159,6 +159,7 @@ run_stage "daily" "$PYTHON" "$ROOT/streamworks" "${DAILY_ARGS[@]}" || true
 
 # ── Coleta de métricas ─────────────────────────────────────────────────────
 FUNCTIONAL_COUNT=""
+VALIDATED_COUNT=""
 TESTED_COUNT=""
 SUCCESS_RATE=""
 REPORT_TODAY="${ROOT}/data/reports/${DATE}"
@@ -196,7 +197,7 @@ PY
 
   if [ "${#VALIDATION_METRICS[@]}" -eq 3 ]; then
     TESTED_COUNT="${VALIDATION_METRICS[0]}"
-    FUNCTIONAL_COUNT="${VALIDATION_METRICS[1]}"
+    VALIDATED_COUNT="${VALIDATION_METRICS[1]}"
     SUCCESS_RATE="${VALIDATION_METRICS[2]}"
   fi
 fi
@@ -215,6 +216,8 @@ RATE_DELTA="?"
 SOURCES_OK="?"
 SOURCES_TOTAL="?"
 SOURCES_FAILED="?"
+SOURCES_RECOVERED="?"
+SOURCES_BACKOFF="?"
 LOGO_COVERAGE="?"
 SLOWEST_STAGE="?"
 SLOWEST_SECONDS="?"
@@ -247,6 +250,8 @@ values = [
     source.get("fetch_ok", "?"),
     source.get("fetch_total", "?"),
     source.get("fetch_failed", "?"),
+    source.get("fetch_recovered", "?"),
+    source.get("fetch_backoff_skipped", "?"),
     (performance.get("logos") or {}).get("coverage_pct", "?"),
     slowest,
     durations.get(slowest, "?"),
@@ -255,7 +260,7 @@ for value in values:
     print(value)
 PY
 )
-if [ "${#HEALTH_METRICS[@]}" -eq 11 ]; then
+if [ "${#HEALTH_METRICS[@]}" -eq 13 ]; then
   HEALTH_STATUS="${HEALTH_METRICS[0]}"
   QUALITY_SCORE="${HEALTH_METRICS[1]}"
   DELTA_BASELINE="${HEALTH_METRICS[2]}"
@@ -264,9 +269,11 @@ if [ "${#HEALTH_METRICS[@]}" -eq 11 ]; then
   SOURCES_OK="${HEALTH_METRICS[5]}"
   SOURCES_TOTAL="${HEALTH_METRICS[6]}"
   SOURCES_FAILED="${HEALTH_METRICS[7]}"
-  LOGO_COVERAGE="${HEALTH_METRICS[8]}"
-  SLOWEST_STAGE="${HEALTH_METRICS[9]}"
-  SLOWEST_SECONDS="${HEALTH_METRICS[10]}"
+  SOURCES_RECOVERED="${HEALTH_METRICS[8]}"
+  SOURCES_BACKOFF="${HEALTH_METRICS[9]}"
+  LOGO_COVERAGE="${HEALTH_METRICS[10]}"
+  SLOWEST_STAGE="${HEALTH_METRICS[11]}"
+  SLOWEST_SECONDS="${HEALTH_METRICS[12]}"
 fi
 
 # O rodapé precisa existir antes da notificação e do anexo: watchdog e usuário
@@ -281,13 +288,14 @@ if [ "$PIPELINE_STATUS" = "ok" ]; then
   [ -n "$TESTED_COUNT" ] && BODY="${BODY}
 📋 Testadas: *${TESTED_COUNT}* streams"
   BODY="${BODY}
-✅ Funcionais: *${FUNCTIONAL_COUNT:-?}* streams"
+✅ Válidas agora: *${VALIDATED_COUNT:-?}* streams
+📚 Publicadas após histerese: *${FUNCTIONAL_COUNT:-?}* streams"
   [ -n "$SUCCESS_RATE" ] && BODY="${BODY}
 📊 Taxa de sucesso: *${SUCCESS_RATE}* (${RATE_DELTA}pp vs mediana)"
   BODY="${BODY}
 📉 Vs. anterior: *${DELTA_PREVIOUS}%* | vs. mediana: *${DELTA_BASELINE}%*
 🎯 Score de qualidade: *${QUALITY_SCORE}/100*
-📡 Sources: *${SOURCES_OK}/${SOURCES_TOTAL}* OK (${SOURCES_FAILED} falhas)
+📡 Sources: *${SOURCES_OK}/${SOURCES_TOTAL}* diretas; ${SOURCES_RECOVERED} recuperadas; ${SOURCES_BACKOFF} em backoff; ${SOURCES_FAILED} falhas reais
 🖼️ Logos acessíveis: *${LOGO_COVERAGE}%*
 🐢 Etapa mais lenta: *${SLOWEST_STAGE}* (${SLOWEST_SECONDS}s)"
   BODY="${BODY}

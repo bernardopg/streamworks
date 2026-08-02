@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import collections
+
 import pytest
 
 import control_room_server as crs
@@ -237,3 +239,145 @@ def test_get_category_brands_unknown_category(monkeypatch):
         "category": "naoexiste",
         "brands": [],
     }
+
+
+# ── _channel_group_key ──────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "title, expected",
+    [
+        # Grafias do mesmo canal espalhadas por fontes diferentes.
+        ("CazeTV", "CAZETV"),
+        ("Cazé TV", "CAZETV"),
+        ("CAZÉ TV FHD", "CAZETV"),
+        ("Caze TV (BR)", "CAZETV"),
+        ("Cazetv 🇧🇷⚽️🎾🏐", "CAZETV"),
+        ("Canal Goat", "CANALGOAT"),
+        ("Canal Goat!", "CANALGOAT"),
+        ("Canal Goat (BR)", "CANALGOAT"),
+        ("Canal Goat (BR) alt H265", "CANALGOAT"),
+        ("☆ DUCK TV 🇧🇷", "DUCKTV"),
+        ("DUCKTV", "DUCKTV"),
+    ],
+)
+def test_channel_group_key_merges_spelling_variants(title, expected):
+    assert crs._channel_group_key(title) == expected
+
+
+@pytest.mark.parametrize(
+    "left, right",
+    [
+        # Colar espaços não pode fundir canais distintos.
+        ("SporTV", "Sport TV"),
+        # `+` faz parte do nome: METV+ é outro canal.
+        ("ME TV", "METV+"),
+        ("&TV", "TV"),
+        # NFKD decompõe Ⓢ em S: sem cuidado, o XSport ucraniano virava XSPORTS.
+        ("XSport Ⓢ", "XSPORTS"),
+        # O número do canal continua significativo.
+        ("ESPN", "ESPN 2"),
+    ],
+)
+def test_channel_group_key_keeps_distinct_channels_apart(left, right):
+    assert crs._channel_group_key(left) != crs._channel_group_key(right)
+
+
+def test_group_merges_variants_from_distinct_sources():
+    channels = [
+        _ch("CAZÉ TV FHD", "http://a/1", source="br-billy-krek"),
+        _ch("CazeTV (1080i)", "http://b/2", source="br-iptv-org-por"),
+        _ch("Cazetv 🇧🇷⚽️🎾🏐", "http://c/3", source="br-iprtl-freetv"),
+        _ch(
+            "CazéTV", "http://d/4", source="br-tenorioabs", logo="http://logo/caze.png"
+        ),
+    ]
+    groups = crs._build_channel_groups(channels)
+    assert len(groups) == 1
+    assert groups[0]["key"] == "CAZETV"
+    assert len(groups[0]["variants"]) == 4
+    # A logo de qualquer variante serve o grupo inteiro.
+    assert groups[0]["logo"] == "http://logo/caze.png"
+
+
+def test_brand_still_groups_channel_families():
+    # A chave agressiva não pode estragar a família da sidebar.
+    assert crs._channel_brand("ESPN 2 HD") == crs._channel_brand("ESPN 6 HD") == "ESPN"
+
+
+# ── _pick_group_label ───────────────────────────────────────────────────────
+
+
+def test_pick_group_label_prefers_genre_over_country():
+    votes = collections.Counter({"Brasil": 3, "Esportes": 1})
+    assert crs._pick_group_label(votes) == "Esportes"
+
+
+def test_pick_group_label_prefers_genre_over_fallback():
+    votes = collections.Counter({"Geral": 5, "Notícias": 1})
+    assert crs._pick_group_label(votes) == "Notícias"
+
+
+def test_pick_group_label_uses_most_voted_genre():
+    votes = collections.Counter({"Esportes": 3, "Filmes": 1, "Brasil": 9})
+    assert crs._pick_group_label(votes) == "Esportes"
+
+
+def test_pick_group_label_breaks_ties_alphabetically():
+    # Sem desempate estável, o rótulo dependeria da ordem de leitura das fontes.
+    votes = collections.Counter({"Filmes": 2, "Esportes": 2})
+    assert crs._pick_group_label(votes) == "Esportes"
+
+
+def test_pick_group_label_falls_back_to_country_when_no_genre():
+    votes = collections.Counter({"Brasil": 2, "Portugal": 1})
+    assert crs._pick_group_label(votes) == "Brasil"
+
+
+def test_pick_group_label_empty():
+    assert crs._pick_group_label(collections.Counter()) == ""
+
+
+def test_group_recovers_genre_from_a_sibling_variant():
+    channels = [
+        _ch("CAZÉ TV FHD", "http://a/1", source="br-billy-krek"),
+        _ch("CazeTV (1080i)", "http://b/2", source="br-iptv-org-por"),
+    ]
+    # A fonte que arquivou o canal em "TCL Brasil" caiu no rótulo de país.
+    channels[0]["group"] = "Brasil"
+    channels[1]["group"] = "Esportes"
+    groups = crs._build_channel_groups(channels)
+    assert len(groups) == 1
+    assert groups[0]["group"] == "Esportes"
+
+
+# ── _pick_display_name ──────────────────────────────────────────────────────
+
+
+def test_pick_display_name_prefers_the_cleanest_variant():
+    assert (
+        crs._pick_display_name(["Cazetv 🇧🇷⚽️🎾🏐", "CazeTV", "☆ Caze TV"]) == "CazeTV"
+    )
+
+
+def test_pick_display_name_keeps_legitimate_accents():
+    # Acento não é enfeite: só emoji e símbolo decorativo contam como ruído.
+    assert crs._pick_display_name(["Cazé TV", "Cazetv 🇧🇷"]) == "Cazé TV"
+
+
+def test_pick_display_name_is_stable_without_decoration():
+    assert crs._pick_display_name(["ESPN 3", "ESPN 3"]) == "ESPN 3"
+
+
+def test_pick_display_name_empty():
+    assert crs._pick_display_name([]) == ""
+
+
+def test_group_display_name_avoids_decorated_variant():
+    channels = [
+        _ch("Cazetv 🇧🇷⚽️🎾🏐", "http://a/1", source="br-iprtl-freetv"),
+        _ch("CazeTV (1080i)", "http://b/2", source="br-iptv-org-por"),
+    ]
+    groups = crs._build_channel_groups(channels)
+    assert len(groups) == 1
+    assert groups[0]["display_name"] == "CazeTV"

@@ -14,6 +14,7 @@ import ChannelLogo from './ChannelLogo'
 import QualityBadge from './QualityBadge'
 import { proxyUrl, hlsTsProxyUrl, hlsTranscodeProxyUrl, fetchChannels, apiProbe, apiPlay, isElectron } from '@/api/client'
 import { useAppContext } from '@/context/AppContext'
+import { usePlayerKeyboard } from './usePlayerKeyboard'
 
 const FOCUSABLE_SELECTOR = [
   'a[href]',
@@ -23,6 +24,30 @@ const FOCUSABLE_SELECTOR = [
   'select:not([disabled])',
   '[tabindex]:not([tabindex="-1"])',
 ].join(',')
+
+// destroy() sozinho zera o estado interno do mpegts.js enquanto callbacks do
+// MSEController ainda estão na fila — daí o "Cannot read properties of null
+// (reading 'notifyBufferedPositionChanged')". A ordem pause → unload →
+// detachMediaElement → destroy desliga as fontes antes de liberar o estado.
+// Teto de fontes tentadas automaticamente. Cada tentativa custa até ~25s de
+// timeout; percorrer as seis variantes de um canal popular deixaria o usuário
+// dois minutos e meio olhando para um spinner.
+const MAX_AUTO_SOURCE_FALLBACKS = 3
+
+function destroyMpegts(player: mpegts.Player): void {
+  try {
+    player.pause()
+    player.unload()
+    player.detachMediaElement()
+  } catch {
+    // player já parcialmente desmontado; destroy() abaixo termina o serviço
+  }
+  try {
+    player.destroy()
+  } catch {
+    // idem
+  }
+}
 
 function getFocusableElements(root: HTMLElement): HTMLElement[] {
   return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR))
@@ -169,6 +194,9 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
   const mpegtsRef = useRef<mpegts.Player | null>(null)
   const dashRef = useRef<dashjs.MediaPlayerClass | null>(null)
   const loadSeqRef = useRef(0)
+  // Fontes já tentadas para o canal atual, para o failover automático não
+  // voltar a uma que acabou de falhar.
+  const triedSourcesRef = useRef<Set<string>>(new Set())
   const [status, setStatus] = useState<Status>('loading')
   const [errorMsg, setErrorMsg] = useState('')
   const [connectionNote, setConnectionNote] = useState('')
@@ -210,7 +238,7 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
 
   const destroyPlayers = useCallback((resetState = true) => {
     if (hlsRef.current) { hlsRef.current.destroy(); hlsRef.current = null }
-    if (mpegtsRef.current) { mpegtsRef.current.destroy(); mpegtsRef.current = null }
+    if (mpegtsRef.current) { destroyMpegts(mpegtsRef.current); mpegtsRef.current = null }
     if (dashRef.current) { dashRef.current.destroy(); dashRef.current = null }
     const video = videoRef.current
     if (video) {
@@ -243,9 +271,27 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
     const showError = (msg: string) => {
       if (!stillCurrent()) return
       destroyPlayers()
+
+      // O mesmo canal costuma existir em várias fontes e é comum só uma estar
+      // bloqueada (403) ou fora do ar. Antes de mostrar "Fonte indisponível",
+      // tenta as outras — o que o usuário faria à mão no drawer de fontes.
+      triedSourcesRef.current.add(channel.id)
+      const next = variants?.find(v => !triedSourcesRef.current.has(v.id))
+      if (next && triedSourcesRef.current.size <= MAX_AUTO_SOURCE_FALLBACKS) {
+        setConnectionNote(
+          `Fonte ${channel.source || 'atual'} falhou; tentando ${next.source || 'próxima fonte'}…`,
+        )
+        onPlay(next, 'inline', variants)
+        return
+      }
+
       setStatus('error')
       setConnectionNote(kindLabel(kind))
-      setErrorMsg(msg)
+      setErrorMsg(
+        triedSourcesRef.current.size > 1
+          ? `${msg} (${triedSourcesRef.current.size} fontes tentadas)`
+          : msg,
+      )
     }
 
     if (!url) {
@@ -339,7 +385,7 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
         failed = true
         clearStartupTimer()
         video.removeEventListener('loadeddata', onLoadedData)
-        if (mpegtsRef.current) { mpegtsRef.current.destroy(); mpegtsRef.current = null }
+        if (mpegtsRef.current) { destroyMpegts(mpegtsRef.current); mpegtsRef.current = null }
         onFail()
       }
       const onLoadedData = () => {
@@ -520,7 +566,9 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
     } else if (effectiveKind === 'mpegts') {
       if (isElectron()) {
         // Electron: mpegts.js via relay HLS→TS lida com MPEG-TS instável.
-        tryMpegTs(proxied, finalError)
+        // Se o decode de hardware recusar o stream (VA-API `error decoding
+        // stream` em TS com PTS quebrado), o transcode reescreve em H.264+AAC.
+        tryMpegTs(proxied, () => tryNative(hlsTranscodeProxyUrl(url), finalError, 25000))
       } else {
         // Safari: não suporta MPEG-TS via MSE; transcode segmenta em HLS.
         tryNative(hlsTranscodeProxyUrl(url), finalError, 25000)
@@ -537,7 +585,14 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
         tryNative(hlsTranscodeProxyUrl(url), finalError, 25000)
       }
     }
-  }, [channel.url, destroyPlayers, mpvAvailable, onSwitchMode])
+  }, [channel.url, channel.id, channel.source, variants, onPlay, destroyPlayers, mpvAvailable, onSwitchMode])
+
+  // Trocar de canal (outro grupo de variantes) zera o histórico de tentativas;
+  // alternar entre fontes do mesmo grupo preserva.
+  const variantGroupKey = variants?.map(v => v.id).join('|') ?? ''
+  useEffect(() => {
+    triedSourcesRef.current = new Set()
+  }, [variantGroupKey])
 
   const openMpv = useCallback(async () => {
     loadSeqRef.current += 1
@@ -684,63 +739,10 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
     return () => document.removeEventListener('fullscreenchange', onFsChange)
   }, [])
 
-  // Keyboard shortcuts (when player is open):
-  // Space = play/pause, M = mute, F = fullscreen.
-  useEffect(() => {
-    if (mode !== 'inline') return
-    const onKeyDown = (e: KeyboardEvent) => {
-      // If an IME is composing, don't treat Escape/Space as player shortcuts.
-      if (e.isComposing || e.key === 'Process') return
-
-      const key = e.key
-      if (key === 'Escape') {
-        e.preventDefault()
-        if (showShortcuts) { setShowShortcuts(false); return }
-        if (drawerOpen) { setDrawerOpen(false); return }
-        handleClose()
-        return
-      }
-      if (key === 'm' || key === 'M') {
-        e.preventDefault()
-        toggleMute()
-        return
-      }
-      if (key === 'f' || key === 'F') {
-        e.preventDefault()
-        toggleFullscreen()
-        return
-      }
-      if (key === '?') {
-        e.preventDefault()
-        setShowShortcuts(v => !v)
-        return
-      }
-      if (key === 'ArrowUp') {
-        e.preventDefault()
-        handleVolume(Math.min(1, volume + 0.1))
-        return
-      }
-      if (key === 'ArrowDown') {
-        e.preventDefault()
-        handleVolume(Math.max(0, volume - 0.1))
-        return
-      }
-      if (key === ' ') {
-        const target = e.target
-        if (target instanceof HTMLInputElement || target instanceof HTMLButtonElement) return
-        e.preventDefault()
-        const v = videoRef.current
-        if (!v) return
-        if (v.paused) {
-          void v.play().catch(() => {})
-        } else {
-          v.pause()
-        }
-      }
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [handleClose, mode, toggleFullscreen, toggleMute, drawerOpen, showShortcuts, handleVolume, volume])
+  usePlayerKeyboard({
+    mode, videoRef, drawerOpen, setDrawerOpen, showShortcuts, setShowShortcuts,
+    volume, handleVolume, toggleMute, toggleFullscreen, handleClose,
+  })
 
   useEffect(() => {
     return () => {
@@ -839,10 +841,9 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
               className="rounded-full border border-white/10 px-2.5 py-1"
               title={channel.group_raw && channel.group_raw !== channel.group ? `Grupo da fonte: ${channel.group_raw}` : undefined}
             >
+              {/* Sem `genre`: o pipeline não emite `iptv-genre` de propósito —
+                  o rótulo canônico de group-title já codifica o gênero. */}
               {channel.group}
-              {channel.genre && channel.genre !== channel.group.toLowerCase() && (
-                <span className="ml-1 text-ink-600">· {channel.genre}</span>
-              )}
             </span>
           )}
           {channel.source && <span className="rounded-full border border-white/10 px-2.5 py-1 font-mono">{channel.source}</span>}

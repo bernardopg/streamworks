@@ -756,6 +756,10 @@ _COUNTRY_LABELS = {
 
 CANONICAL_GROUP_FALLBACK = "Geral"
 
+#: Rótulos que representam GÊNERO (e não país nem o fallback "Geral"). Quem
+#: agrupa variantes usa isto para saber qual rótulo é mais informativo.
+CANONICAL_GENRE_LABELS = frozenset(_GENRE_LABELS.values())
+
 
 def canonical_group_label(genre: str, country: str = "unknown") -> str:
     """Rótulo estável de categoria para publicar em ``group-title``.

@@ -51,25 +51,45 @@ ssh streamworks-do "ls -la ${DROPLET_ROOT}/logs/pipeline-${DATE}.log 2>/dev/null
 echo ""
 
 # 1. Playlist funcional (a mais importante — o output final)
-echo "⬇️  [1/5] Playlist funcional (playlists/current/)..."
+echo "⬇️  [1/6] Playlist funcional (playlists/current/)..."
 rsync "${RSYNC_OPTS[@]}" \
   "streamworks-do:${DROPLET_ROOT}/playlists/current/" \
   "${LOCAL_ROOT}/playlists/current/" 2>&1 | grep -vE "^$|sending|sent|total" || true
 
+# 1b. Snapshot apontado + ponteiro. O ChannelStore PREFERE o snapshot de
+# current.json e só cai para playlists/current/ quando o manifesto não bate;
+# sem esta etapa a UI local continuava servindo o snapshot antigo mesmo com a
+# playlist nova no disco. O ponteiro vai por último: assim ele nunca aponta
+# para um snapshot ainda incompleto.
+echo "⬇️  [2/6] Snapshot publicado + ponteiro (playlists/snapshots/)..."
+REMOTE_RUN_ID="$(ssh streamworks-do "python3 -c \"import json;print(json.load(open('${DROPLET_ROOT}/playlists/current.json')).get('run_id',''))\"" 2>/dev/null || true)"
+if [[ "$REMOTE_RUN_ID" =~ ^[0-9a-f-]{36}$ ]]; then
+  echo "    run_id: ${REMOTE_RUN_ID}"
+  mkdir -p "${LOCAL_ROOT}/playlists/snapshots/${REMOTE_RUN_ID}"
+  rsync "${RSYNC_OPTS[@]}" \
+    "streamworks-do:${DROPLET_ROOT}/playlists/snapshots/${REMOTE_RUN_ID}/" \
+    "${LOCAL_ROOT}/playlists/snapshots/${REMOTE_RUN_ID}/" 2>&1 | grep -vE "^$|sending|sent|total" || true
+  rsync "${RSYNC_OPTS[@]}" \
+    "streamworks-do:${DROPLET_ROOT}/playlists/current.json" \
+    "${LOCAL_ROOT}/playlists/current.json" 2>&1 | grep -vE "^$|sending|sent|total" || true
+else
+  echo "    ⚠️  run_id remoto inválido ou ausente; ponteiro local mantido"
+fi
+
 # 2. Relatórios do dia
-echo "⬇️  [2/5] Relatórios (data/reports/${DATE}/)..."
+echo "⬇️  [3/6] Relatórios (data/reports/${DATE}/)..."
 rsync "${RSYNC_OPTS[@]}" \
   "streamworks-do:${DROPLET_ROOT}/data/reports/${DATE}/" \
   "${LOCAL_ROOT}/data/reports/${DATE}/" 2>&1 | grep -vE "^$|sending|sent|total" || true
 
 # 3. Playlist validada do dia
-echo "⬇️  [3/5] Playlist validada (data/validated/${DATE}/)..."
+echo "⬇️  [4/6] Playlist validada (data/validated/${DATE}/)..."
 rsync "${RSYNC_OPTS[@]}" \
   "streamworks-do:${DROPLET_ROOT}/data/validated/${DATE}/" \
   "${LOCAL_ROOT}/data/validated/${DATE}/" 2>&1 | grep -vE "^$|sending|sent|total" || true
 
 # 4. Dashboard: latest é a fonte detalhada local; stats/status são compactos.
-echo "⬇️  [4/5] Dashboard e estado operacional..."
+echo "⬇️  [5/6] Dashboard e estado operacional..."
 mkdir -p "${LOCAL_ROOT}/data/dashboard"
 rsync "${RSYNC_OPTS[@]}" \
   --include 'latest.json' \
@@ -83,7 +103,7 @@ rsync "${RSYNC_OPTS[@]}" \
   "${LOCAL_ROOT}/data/dashboard/" 2>&1 | grep -vE "^$|sending|sent|total" || true
 
 # 5. Cache de validação (acelera runs locais futuras)
-echo "⬇️  [5/5] Cache de validação..."
+echo "⬇️  [6/6] Cache de validação..."
 rsync "${RSYNC_OPTS[@]}" \
   "streamworks-do:${DROPLET_ROOT}/data/validation_cache.db" \
   "${LOCAL_ROOT}/data/validation_cache.db" 2>&1 | grep -vE "^$|sending|sent|total" || true

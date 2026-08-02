@@ -19,6 +19,17 @@ from merge_mutable_config import (  # noqa: E402
 )
 
 
+def test_managed_cron_schedules_locked_weekly_full_validation_and_retention() -> None:
+    cron = (CI_TOOLS / "install_cron_remote.sh").read_text(encoding="utf-8")
+    watchdog = (CI_TOOLS / "watchdog.sh").read_text(encoding="utf-8")
+
+    assert "30 6 * * 6" in cron
+    assert "run_full_validation_remote.sh" in cron
+    assert "--history-runs 60" in cron
+    assert "IPTV_FULL_VALIDATION_MAX_AGE_DAYS" in watchdog
+    assert "IPTV_CATALOG_WARN_BYTES" in watchdog
+
+
 def test_reconcile_seeds_missing_sources_and_merges_blocked_hosts(
     tmp_path: Path,
 ) -> None:

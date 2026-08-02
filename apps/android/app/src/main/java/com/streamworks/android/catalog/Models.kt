@@ -109,3 +109,40 @@ data class PublishedCatalogEnvelope(
     val run_id: String = "",
     val snapshot: CatalogSnapshot? = null,
 )
+
+@Serializable
+data class CatalogV2SnapshotMetadata(
+    val builtAt: Long = 0,
+    val sourceCount: Int = 0,
+    val channelCount: Int = 0,
+    val categories: List<Category> = emptyList(),
+)
+
+@Serializable
+data class CatalogV2ChunkDescriptor(
+    val id: String,
+    val category: String,
+    val page: Int,
+    val bytes: Long,
+    val sha256: String,
+    val path: String,
+)
+
+@Serializable
+data class CatalogV2Manifest(
+    val ok: Boolean = false,
+    val contract: String = "",
+    val run_id: String = "",
+    val snapshot: CatalogV2SnapshotMetadata = CatalogV2SnapshotMetadata(),
+    val chunks: List<CatalogV2ChunkDescriptor> = emptyList(),
+)
+
+@Serializable
+data class CatalogV2Chunk(
+    val contract: String = "",
+    val run_id: String = "",
+    val category: String = "",
+    val page: Int = 0,
+    val groups: List<ChannelGroup> = emptyList(),
+    val brands: List<Brand> = emptyList(),
+)

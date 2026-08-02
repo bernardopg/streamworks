@@ -85,6 +85,7 @@ fun StreamworksRoot(vm: CatalogViewModel, isInPip: Boolean = false) {
     val details by vm.details.collectAsStateWithLifecycle()
     val favorites by vm.favorites.collectAsStateWithLifecycle()
     val controlRoomUrl by vm.controlRoomUrl.collectAsStateWithLifecycle()
+    val catalogTokenConfigured by vm.catalogTokenConfigured.collectAsStateWithLifecycle()
     val endpointError by vm.endpointError.collectAsStateWithLifecycle()
     val playback = rememberPlaybackController()
     val activity = LocalActivity.current
@@ -136,6 +137,7 @@ fun StreamworksRoot(vm: CatalogViewModel, isInPip: Boolean = false) {
                 progress,
                 onRetry = vm::sync,
                 controlRoomUrl = controlRoomUrl,
+                tokenConfigured = catalogTokenConfigured,
                 endpointError = endpointError,
                 onSaveEndpoint = vm::saveControlRoomUrl,
                 onClearEndpoint = vm::clearControlRoomUrl,

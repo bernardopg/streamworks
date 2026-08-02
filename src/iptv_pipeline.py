@@ -4492,6 +4492,28 @@ def _logo_unmatched_report(
     }
 
 
+def _definitive_logo_failure(result: LogoResult) -> bool:
+    return result.status in {"blocked", "invalid", "too_large"} or (
+        result.http_status in {404, 410}
+    )
+
+
+def _logo_coverage_percentages(
+    values: dict[str, dict[str, int]],
+) -> dict[str, dict[str, int | float]]:
+    return {
+        key: {
+            **value,
+            "accessible_pct": round(
+                value.get("accessible", 0) / value.get("streams", 0) * 100, 2
+            )
+            if value.get("streams", 0)
+            else 0.0,
+        }
+        for key, value in values.items()
+    }
+
+
 @pipeline_stage
 def scan_logos(input_file: Path | None = None) -> dict[str, object]:
     """Coleta opcional de logos; falhas não afetam a playlist funcional."""
@@ -4774,17 +4796,12 @@ def scan_logos(input_file: Path | None = None) -> dict[str, object]:
         if host and url in results:
             host_results.setdefault(host, {})[url] = results[url]
 
-    def definitive_logo_failure(result: LogoResult) -> bool:
-        return result.status in {"blocked", "invalid", "too_large"} or (
-            result.http_status in {404, 410}
-        )
-
     zero_access_hosts = {
         host
         for host, host_rows in host_results.items()
         if len(host_rows) >= max(1, DEFAULT_LOGO_DEAD_HOST_MIN_URLS)
         and not any(row.status == "accessible" for row in host_rows.values())
-        and all(definitive_logo_failure(row) for row in host_rows.values())
+        and all(_definitive_logo_failure(row) for row in host_rows.values())
     }
     suppressed_observations = 0
     suppressed_hosts: set[str] = set()
@@ -4850,20 +4867,6 @@ def scan_logos(input_file: Path | None = None) -> dict[str, object]:
                     f"catalog: nao foi possivel registrar logos ({exc})", level="warn"
                 )
 
-    def with_coverage_pct(
-        values: dict[str, dict[str, int]],
-    ) -> dict[str, dict[str, int | float]]:
-        enriched: dict[str, dict[str, int | float]] = {}
-        for key, value in values.items():
-            streams = value.get("streams", 0)
-            enriched[key] = {
-                **value,
-                "accessible_pct": round(value.get("accessible", 0) / streams * 100, 2)
-                if streams
-                else 0.0,
-            }
-        return enriched
-
     adopted_lines = 0
     if DEFAULT_LOGO_ADOPT and adopted_logos and current_pipeline_run() is not None:
         # Só durante um daily (staging): as playlists ainda não foram publicadas
@@ -4899,10 +4902,10 @@ def scan_logos(input_file: Path | None = None) -> dict[str, object]:
             "candidate_urls": len(candidate_rows),
             "declared_extensions": dict(sorted(extensions.items())),
             "content_types": dict(sorted(mime_types.items())),
-            "by_source": with_coverage_pct(dict(sorted(by_source.items()))),
-            "by_group": with_coverage_pct(dict(sorted(by_group.items()))),
-            "by_country": with_coverage_pct(by_country),
-            "by_category": with_coverage_pct(by_category),
+            "by_source": _logo_coverage_percentages(dict(sorted(by_source.items()))),
+            "by_group": _logo_coverage_percentages(dict(sorted(by_group.items()))),
+            "by_country": _logo_coverage_percentages(by_country),
+            "by_category": _logo_coverage_percentages(by_category),
             "timeout_seconds": DEFAULT_LOGO_TIMEOUT,
             "max_bytes": DEFAULT_LOGO_MAX_BYTES,
             "concurrency": DEFAULT_LOGO_CONCURRENCY,
@@ -5131,6 +5134,54 @@ def _apply_functional_hysteresis(
         "held": held,
         "expired": expired,
         "grace_runs": DEFAULT_FUNCTIONAL_GRACE_RUNS,
+    }
+
+
+def _summarize_validation_outcomes(
+    results: list[tuple[Entry, bool, str]],
+    *,
+    published_count: int,
+    held_count: int,
+) -> dict[str, object]:
+    """Separa falha real, não testado e publicação após histerese."""
+    invalid_samples: list[str] = []
+    invalid_count = 0
+    not_tested_count = 0
+    not_tested_reasons: dict[str, int] = {}
+    failure_reasons: dict[str, int] = {}
+    for entry, ok, detail in results:
+        if ok:
+            continue
+        if detail.startswith("[host-prefilter]") or "failure=skipped_host" in detail:
+            not_tested_count += 1
+            reason = (
+                "host_prefilter"
+                if detail.startswith("[host-prefilter]")
+                else "host_circuit"
+            )
+            not_tested_reasons[reason] = not_tested_reasons.get(reason, 0) + 1
+            continue
+        invalid_count += 1
+        if len(invalid_samples) < 50:
+            invalid_samples.append(entry.url)
+        reason = detail.split("|", 1)[0].strip()[:120] or "sem detalhe"
+        failure_reasons[reason] = failure_reasons.get(reason, 0) + 1
+    tested_total = len(results) - not_tested_count
+    validated_ok = published_count - held_count
+    return {
+        "invalid_samples": invalid_samples,
+        "invalid_count": invalid_count,
+        "not_tested_count": not_tested_count,
+        "not_tested_reasons": not_tested_reasons,
+        "top_failures": sorted(
+            failure_reasons.items(), key=lambda item: (-item[1], item[0])
+        )[:10],
+        "tested_total": tested_total,
+        "validated_ok": validated_ok,
+        "tested_success_rate": (
+            round((validated_ok / tested_total) * 100, 2) if tested_total > 0 else 0.0
+        ),
+        "raw_success_rate": round((validated_ok / max(1, len(results))) * 100, 2),
     }
 
 
@@ -5620,42 +5671,18 @@ def validate_playlist(
             f"funcional e aposentou {grace_stats['expired']:,} apos "
             f"{grace_stats['grace_runs']} runs de carencia"
         )
-    invalid_samples: list[str] = []
-    invalid_count = 0
-    not_tested_count = 0
-    not_tested_reasons: dict[str, int] = {}
-    failure_reasons: dict[str, int] = {}
-    for entry, ok, detail in results:
-        if ok:
-            continue
-        if detail.startswith("[host-prefilter]") or "failure=skipped_host" in detail:
-            not_tested_count += 1
-            reason = (
-                "host_prefilter"
-                if detail.startswith("[host-prefilter]")
-                else "host_circuit"
-            )
-            not_tested_reasons[reason] = not_tested_reasons.get(reason, 0) + 1
-            continue
-        invalid_count += 1
-        if len(invalid_samples) < 50:
-            invalid_samples.append(entry.url)
-        reason = detail.split("|", 1)[0].strip()[:120] or "sem detalhe"
-        failure_reasons[reason] = failure_reasons.get(reason, 0) + 1
-    top_failures = sorted(
-        failure_reasons.items(), key=lambda item: (-item[1], item[0])
-    )[:10]
-    # Taxa "efetiva": exclui URLs descartadas em bloco por host-prefilter (nunca
-    # testadas individualmente) do denominador, para nao distorcer a taxa de
-    # sucesso quando um unico host morto domina o volume total.
-    tested_total = len(results) - not_tested_count
-    # A taxa de sucesso mede validação, não publicação: os streams segurados
-    # pela histerese (D4) falharam neste run e não entram no numerador.
-    validated_ok = len(valid) - grace_stats["held"]
-    tested_success_rate = (
-        round((validated_ok / tested_total) * 100, 2) if tested_total > 0 else 0.0
+    outcome_summary = _summarize_validation_outcomes(
+        results, published_count=len(valid), held_count=grace_stats["held"]
     )
-    raw_success_rate = round((validated_ok / max(1, len(results))) * 100, 2)
+    invalid_samples = cast(list[str], outcome_summary["invalid_samples"])
+    invalid_count = _coerce_int(outcome_summary["invalid_count"])
+    not_tested_count = _coerce_int(outcome_summary["not_tested_count"])
+    not_tested_reasons = cast(dict[str, int], outcome_summary["not_tested_reasons"])
+    top_failures = cast(list[tuple[str, int]], outcome_summary["top_failures"])
+    tested_total = _coerce_int(outcome_summary["tested_total"])
+    validated_ok = _coerce_int(outcome_summary["validated_ok"])
+    tested_success_rate = _coerce_float(outcome_summary["tested_success_rate"])
+    raw_success_rate = _coerce_float(outcome_summary["raw_success_rate"])
 
     feedback(
         f"validate: concluido total={len(results)} valid={validated_ok} "
@@ -6399,7 +6426,26 @@ def _source_health_summary(
     configured = load_specs(CONFIG_DIR / "sources.txt")
     discovered = load_discovered_specs()
     fetch_ok = [row for row in fetch_rows if str(row.get("status", "")) == "ok"]
-    fetch_failed = [row for row in fetch_rows if str(row.get("status", "")) != "ok"]
+    fetch_recovered = [
+        row for row in fetch_rows if str(row.get("status", "")) == "recovered"
+    ]
+    fetch_backoff_skipped = [
+        row
+        for row in fetch_rows
+        if bool(row.get("backoff_skipped")) or str(row.get("status", "")) == "backoff"
+    ]
+    # ``recovered`` e ``backoff`` são estados operacionais relevantes, mas não
+    # falhas reais de aquisição. Misturá-los aqui inflava alertas mesmo quando a
+    # fonte continuava contribuindo via mirror/cache.
+    fetch_failed = [
+        row
+        for row in fetch_rows
+        if str(row.get("status", "")) not in {"ok", "recovered", "backoff"}
+        and not bool(row.get("backoff_skipped"))
+    ]
+    fetch_usable = [
+        row for row in fetch_rows if str(row.get("status", "")) in {"ok", "recovered"}
+    ]
     current_rows = [row for row in ranking if isinstance(row, dict)]
     previous_by_source = {
         str(row.get("source", "")): row
@@ -6462,9 +6508,12 @@ def _source_health_summary(
         "discovered": len(discovered),
         "fetch_total": len(fetch_rows),
         "fetch_ok": len(fetch_ok),
+        "fetch_usable": len(fetch_usable),
+        "fetch_recovered": len(fetch_recovered),
+        "fetch_backoff_skipped": len(fetch_backoff_skipped),
         "fetch_failed": len(fetch_failed),
         "fetch_success_pct": (
-            round(len(fetch_ok) / len(fetch_rows) * 100, 2) if fetch_rows else 0.0
+            round(len(fetch_usable) / len(fetch_rows) * 100, 2) if fetch_rows else 0.0
         ),
         "sources_with_normalized_entries": len(current_rows),
         "zero_valid": sum(
@@ -6727,6 +6776,10 @@ def build_stats() -> dict:
         "merged_entries": stats["merge"].get("entries", 0),
         "normalized_entries": stats["normalize"].get("entries_out", 0),
         "validated_entries": stats["validation"].get("valid", 0),
+        "published_entries": stats["validation"].get(
+            "published", stats["validation"].get("valid", 0)
+        ),
+        "hysteresis_held": (stats["validation"].get("hysteresis") or {}).get("held", 0),
         "checked_entries": stats["validation"].get("total_checked", 0),
         "profiles_total": len(stats["profiles"].get("profiles", [])),
         "qos_recommendations": len(qos_recommendations),
@@ -6805,7 +6858,9 @@ def build_stats() -> dict:
                         "sources_failed": sum(
                             1
                             for row in fetch_rows
-                            if isinstance(row, dict) and row.get("status") != "ok"
+                            if isinstance(row, dict)
+                            and row.get("status") not in {"ok", "recovered", "backoff"}
+                            and not bool(row.get("backoff_skipped"))
                         ),
                         "logo_coverage_pct": (
                             round(logo_accessible / logo_total * 100, 2)
@@ -8331,18 +8386,23 @@ def catalog_compact(*, dry_run: bool = True) -> dict[str, object]:
 
 
 # D2: tabelas por run que crescem sem teto. ``validation_results`` fica de
-# fora de propósito: é a série que alimenta source-reliability (F6) e o
-# catalog-cutover-status, e sem ela a quarentena por tendência fica cega.
 _PRUNABLE_RUN_TABLES = ("stream_origins", "channel_resolutions", "logo_observations")
+_HISTORY_RUN_TABLES = ("validation_results", "source_fetches")
 
 
-def catalog_prune(*, keep_runs: int = 10, dry_run: bool = True) -> dict[str, object]:
+def catalog_prune(
+    *, keep_runs: int = 10, history_runs: int = 60, dry_run: bool = True
+) -> dict[str, object]:
     """D2: remove fatos por run fora da janela e recupera espaço.
 
     ``stream_origins`` sozinho tinha 4,95 M linhas para 31 runs e nenhum
     comando removia linha alguma — ``catalog-compact`` só fazia ``VACUUM``.
     """
     keep_runs = max(1, keep_runs)
+    # A série longa continua disponível para F6/cutover, mas deixa de crescer
+    # indefinidamente. Sessenta runs cobrem trinta dias com as duas rodadas
+    # diárias atuais.
+    history_runs = max(keep_runs, history_runs)
     # source_reliability e catalog-cutover-status leem stream_origins; abaixo de
     # 7 runs a série de F6 e a evidência de promoção ficam curtas.
     warning = "janela abaixo de 7 runs encurta F6 e o cutover" if keep_runs < 7 else ""
@@ -8352,6 +8412,7 @@ def catalog_prune(*, keep_runs: int = 10, dry_run: bool = True) -> dict[str, obj
             "path": str(path),
             "dry_run": dry_run,
             "keep_runs": keep_runs,
+            "history_runs": history_runs,
             "reason": "catalog_missing",
             "deleted": {},
             "warning": warning,
@@ -8365,12 +8426,20 @@ def catalog_prune(*, keep_runs: int = 10, dry_run: bool = True) -> dict[str, obj
                 (keep_runs,),
             )
         ]
+        keep_history = [
+            str(row[0])
+            for row in catalog.connection.execute(
+                "SELECT run_id FROM pipeline_runs ORDER BY started_at DESC LIMIT ?",
+                (history_runs,),
+            )
+        ]
         total_runs = int(
             catalog.connection.execute("SELECT COUNT(*) FROM pipeline_runs").fetchone()[
                 0
             ]
         )
         placeholders = ",".join("?" for _ in keep) or "''"
+        history_placeholders = ",".join("?" for _ in keep_history) or "''"
         deleted: dict[str, int] = {}
         for table in _PRUNABLE_RUN_TABLES:
             count = int(
@@ -8381,11 +8450,21 @@ def catalog_prune(*, keep_runs: int = 10, dry_run: bool = True) -> dict[str, obj
                 ).fetchone()[0]
             )
             deleted[table] = count
+        for table in _HISTORY_RUN_TABLES:
+            count = int(
+                catalog.connection.execute(
+                    f"SELECT COUNT(*) FROM {table} "  # noqa: S608 - nome fixo
+                    f"WHERE run_id NOT IN ({history_placeholders})",
+                    keep_history,
+                ).fetchone()[0]
+            )
+            deleted[table] = count
         if dry_run:
             return {
                 "path": str(path),
                 "dry_run": True,
                 "keep_runs": keep_runs,
+                "history_runs": history_runs,
                 "total_runs": total_runs,
                 "pruned_runs": max(0, total_runs - len(keep)),
                 "deleted": deleted,
@@ -8400,12 +8479,19 @@ def catalog_prune(*, keep_runs: int = 10, dry_run: bool = True) -> dict[str, obj
                     f"WHERE run_id NOT IN ({placeholders})",
                     keep,
                 )
+            for table in _HISTORY_RUN_TABLES:
+                catalog.connection.execute(
+                    f"DELETE FROM {table} "  # noqa: S608 - nome fixo
+                    f"WHERE run_id NOT IN ({history_placeholders})",
+                    keep_history,
+                )
         catalog.connection.execute("VACUUM")
     after = path.stat().st_size
     return {
         "path": str(path),
         "dry_run": False,
         "keep_runs": keep_runs,
+        "history_runs": history_runs,
         "total_runs": total_runs,
         "pruned_runs": max(0, total_runs - len(keep)),
         "deleted": deleted,
@@ -8606,10 +8692,13 @@ def build_parser() -> argparse.ArgumentParser:
         "catalog-prune", help="remove fatos de runs antigos; requer --apply"
     )
     p.add_argument("--keep-runs", type=int, default=10)
+    p.add_argument("--history-runs", type=int, default=60)
     p.add_argument("--apply", action="store_true", help="executa a remoção")
     p.set_defaults(
         func=lambda args: catalog_prune(
-            keep_runs=args.keep_runs, dry_run=not args.apply
+            keep_runs=args.keep_runs,
+            history_runs=args.history_runs,
+            dry_run=not args.apply,
         )
     )
 

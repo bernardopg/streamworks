@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   contentSecurityPolicy,
+  isAllowedPermission,
   IPC_UNTRUSTED_ORIGIN,
   isTrustedRendererUrl,
   secureWebPreferences,
@@ -48,5 +49,24 @@ describe('securityPolicy', () => {
       'stream:probe',
     ])
     expect(IPC_UNTRUSTED_ORIGIN).toBe('ERR_IPC_UNTRUSTED_ORIGIN')
+  })
+})
+
+describe('isAllowedPermission', () => {
+  it('libera escrita sanitizada de clipboard para o renderer confiável', () => {
+    expect(isAllowedPermission('clipboard-sanitized-write', 'http://127.0.0.1:8472/app/', trusted)).toBe(true)
+    expect(isAllowedPermission('clipboard-sanitized-write', trusted.rendererFileUrl, trusted)).toBe(true)
+  })
+
+  it('nega leitura de clipboard e demais permissões', () => {
+    for (const permission of ['clipboard-read', 'media', 'geolocation', 'notifications']) {
+      expect(isAllowedPermission(permission, 'http://127.0.0.1:8472/app/', trusted)).toBe(false)
+    }
+  })
+
+  it('nega clipboard para origem não confiável', () => {
+    expect(isAllowedPermission('clipboard-sanitized-write', 'https://evil.test/app/', trusted)).toBe(false)
+    expect(isAllowedPermission('clipboard-sanitized-write', 'http://127.0.0.1:8472/api/state', trusted)).toBe(false)
+    expect(isAllowedPermission('clipboard-sanitized-write', '', trusted)).toBe(false)
   })
 })
