@@ -58,7 +58,7 @@ package-linux:
     - >-
       apt-get install -y -qq --no-install-recommends
       ca-certificates curl libasound2 libgbm1 libgtk-3-0 libnotify4
-      libnss3 libxss1 libxtst6 xauth xvfb zip
+      libnss3 libxss1 libxtst6 xauth xvfb xz-utils zip
     - cd apps/hub
     - npm ci --prefer-offline --no-audit
   script:
@@ -72,23 +72,9 @@ package-linux:
       find dist -maxdepth 1 -type f
       \( -name '*.AppImage' -o -name '*.deb' -o -name '*.rpm' -o -name '*.pacman' \)
       -exec cp {} "$CI_PROJECT_DIR/release-native/" \;
-  artifacts:
-    paths:
-      - release-native/
-      - apps/hub/dist/linux-unpacked/
-    expire_in: 1 day
-
-package-linux-archives:
-  stage: package
-  image: node:22-slim@sha256:53ada149d435c38b14476cb57e4a7da73c15595aba79bd6971b547ceb6d018bf
-  extends: .rules:tag
-  needs:
-    - job: package-linux
-      artifacts: true
-  before_script:
-    - apt-get update -qq
-    - apt-get install -y -qq --no-install-recommends xz-utils zip
-  script:
+    # Gera os portáteis enquanto linux-unpacked ainda está local. Assim o CI
+    # transporta somente os assets finais, não ~1 GB de árvore intermediária.
+    - cd "$CI_PROJECT_DIR"
     - sh tools/package_linux_archives.sh
     - mkdir -p release-archives
     - >-
@@ -97,6 +83,7 @@ package-linux-archives:
       -exec cp {} release-archives/ \;
   artifacts:
     paths:
+      - release-native/
       - release-archives/
     # Os assets finais vivem no package registry da release; o artifact só
     # transporta entre jobs e cobre depuração curta pós-release.
@@ -179,8 +166,6 @@ release-manifest:
   extends: .rules:tag
   needs:
     - job: package-linux
-      artifacts: true
-    - job: package-linux-archives
       artifacts: true
     - job: package-android
       artifacts: true

@@ -18,8 +18,6 @@ publish-release:
     - release-quality-gate
     - job: package-linux
       artifacts: true
-    - job: package-linux-archives
-      artifacts: true
     - job: package-android
       artifacts: true
     - job: package-aur-metadata
@@ -51,8 +49,6 @@ publish-public-release:
   needs:
     - release-quality-gate
     - job: package-linux
-      artifacts: true
-    - job: package-linux-archives
       artifacts: true
     - job: package-android
       artifacts: true
