@@ -7,6 +7,20 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [1.2.1] - 2026-08-02
+
+### Corrigido
+
+- O player Android interrompe fontes que permanecem em buffering por 18
+  segundos e avança automaticamente para a próxima variante, evitando spinner
+  infinito em fontes que aceitam a conexão mas não entregam mídia.
+
+### Validado
+
+- APK oficial e correção foram exercitados em Moto G7 com Android 15: catálogo
+  offline, rotação, background, PiP, perda/recuperação de rede e reprodução HLS,
+  DASH e MPEG-TS passaram no hardware físico.
+
 ## [1.2.0] - 2026-08-02
 
 ### Adicionado

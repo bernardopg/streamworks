@@ -21,6 +21,38 @@ O “pareamento” inicial é a configuração conjunta de endpoint e token entr
 por canal confiável. QR/código de uso único pode ser acrescentado depois sem
 mudar o bearer final; o servidor não oferece um endpoint anônimo de emissão.
 
+## Publicação segura no droplet
+
+O serviço `tools/ci/streamworks-control-room.service` escuta exclusivamente em
+`127.0.0.1:8472`. Seu `ExecStartPre` recusa inicialização se o modo não for
+`required`, se não houver token, se houver placeholder ou se algum token tiver
+menos de 32 caracteres. Em `/opt/streamworks/.env`, use:
+
+```dotenv
+IPTV_CATALOG_AUTH_MODE=required
+IPTV_CATALOG_READ_TOKENS=<resultado de openssl rand -hex 32>
+```
+
+Mantenha o arquivo com modo `0600`. O Caddy publica sob `/catalog` apenas o
+snapshot v1, o manifesto v2 e seus chunks; nenhum endpoint genérico `/api/*`
+ou mutação é encaminhado. No Android, configure como endpoint base
+`https://104-248-36-113.sslip.io/catalog` e informe o token por canal seguro.
+
+Validação operacional mínima:
+
+```bash
+systemctl is-active streamworks-control-room caddy
+ss -ltn | grep 8472
+curl -o /dev/null -sS -w '%{http_code}\n' \
+  https://104-248-36-113.sslip.io/catalog/api/catalog-v2/manifest
+curl -o /dev/null -sS -w '%{http_code}\n' \
+  -H "Authorization: Bearer $IPTV_CATALOG_READ_TOKENS" \
+  https://104-248-36-113.sslip.io/catalog/api/catalog-v2/manifest
+```
+
+O listener deve ser somente loopback, a primeira requisição deve retornar
+`401` e a segunda `200`. Não use `curl -v`, pois ele imprime o bearer token.
+
 ## Catálogo v2
 
 `GET /api/catalog-v2/manifest` retorna metadados pequenos, `run_id`, ETag e uma

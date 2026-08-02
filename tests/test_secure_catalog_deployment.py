@@ -1,0 +1,43 @@
+"""Static contracts for the production catalog deployment boundary."""
+
+from __future__ import annotations
+
+import importlib.util
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_catalog_auth_preflight_fails_closed() -> None:
+    path = ROOT / "tools/ci/check_catalog_auth_env.py"
+    spec = importlib.util.spec_from_file_location("check_catalog_auth_env", path)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    assert module.validate("", "")
+    assert module.validate("local-open", "a" * 64)
+    assert module.validate("required", "replace-me")
+    assert module.validate("required", "short")
+    assert module.validate("required", "a" * 64) is None
+    assert module.validate("required", f"{'a' * 64},{'b' * 64}") is None
+
+
+def test_caddy_only_proxies_catalog_read_contract() -> None:
+    config = (ROOT / "tools/ci/Caddyfile").read_text(encoding="utf-8")
+    assert "/catalog/api/catalog-snapshot" in config
+    assert "/catalog/api/catalog-v2/manifest" in config
+    assert "/catalog/api/catalog-v2/chunks/*" in config
+    assert "uri strip_prefix /catalog" in config
+    assert "reverse_proxy 127.0.0.1:8472" in config
+    assert "/catalog/api/*" not in config
+
+
+def test_control_room_service_is_loopback_and_auth_gated() -> None:
+    unit = (ROOT / "tools/ci/streamworks-control-room.service").read_text(
+        encoding="utf-8"
+    )
+    assert "EnvironmentFile=/opt/streamworks/.env" in unit
+    assert "ExecStartPre=" in unit and "check_catalog_auth_env.py" in unit
+    assert "--host 127.0.0.1 --port 8472" in unit
+    assert "--host 0.0.0.0" not in unit
