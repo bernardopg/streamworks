@@ -964,9 +964,9 @@
     $("baselineHint").textContent =
       `mediana de ${performance.baseline?.runs ?? 0} execuções`;
     $("sourceCoverage").textContent =
-      `${source.fetch_ok ?? "—"}/${source.fetch_total ?? "—"}`;
+      `${source.fetch_usable ?? source.fetch_ok ?? "—"}/${source.fetch_total ?? "—"}`;
     $("sourceCoverageHint").textContent =
-      `${source.fetch_failed ?? "—"} falhas · ${source.discovered ?? "—"} descobertas`;
+      `${source.fetch_failed ?? "—"} falhas reais · ${source.fetch_recovered ?? "—"} recuperadas · ${source.fetch_backoff_skipped ?? "—"} backoff`;
     $("logoCoverage").textContent =
       `${performance.logos?.coverage_pct ?? "—"}%`;
     const durations = data.stage_durations_seconds || {};

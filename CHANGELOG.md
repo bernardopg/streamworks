@@ -7,6 +7,36 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [1.2.0] - 2026-08-02
+
+### Adicionado
+
+- Catálogo v2 incremental: manifesto com ETag e `run_id`, chunks imutáveis com
+  tamanho/SHA-256, gzip, retenção de duas gerações e fallback compatível para v1.
+- Autenticação separada e somente leitura do catálogo, com modo LAN explícito,
+  rotação/revogação de tokens e armazenamento Android protegido pelo Keystore.
+- Smoke Android obrigatório em emulador, cobrindo segredo criptografado e
+  recriação do processo/UI; sincronização v2 usa temporário, limites e promoção
+  atômica sem destruir o cache válido.
+- Full-validation semanal com lock global, alerta de frescor e orçamento de 6
+  GiB para `catalog.db`.
+
+### Alterado
+
+- Retenção do catálogo preserva 10 runs de fatos pesados e 60 runs de histórico
+  de validação/fetch, evitando crescimento ilimitado sem perder a janela de F6.
+- Métricas distinguem fetch direto, recuperação, backoff e falha real; validação
+  atual e playlist publicada após histerese também aparecem separadamente.
+- Player, validação, scanner de logos e callbacks da CLI foram divididos em
+  fronteiras menores e testáveis.
+
+### Corrigido
+
+- Crashes e travamentos do playback no Hub, política do service worker, fallback
+  automático limitado, clipboard seguro e agrupamento/nomes/gêneros de canais.
+- Sincronização remota agora traz o snapshot publicado e resolve o ponteiro de
+  forma portável.
+
 ## [1.1.22] - 2026-07-30
 
 ### Corrigido

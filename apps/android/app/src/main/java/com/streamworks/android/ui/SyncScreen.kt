@@ -30,6 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -89,8 +90,9 @@ fun SyncScreen(
     progress: SyncProgress,
     onRetry: () -> Unit,
     controlRoomUrl: String = "",
+    tokenConfigured: Boolean = false,
     endpointError: String? = null,
-    onSaveEndpoint: (String, Boolean) -> Unit = { _, _ -> },
+    onSaveEndpoint: (String, Boolean, String) -> Unit = { _, _, _ -> },
     onClearEndpoint: () -> Unit = {},
 ) {
     Column(
@@ -152,6 +154,7 @@ fun SyncScreen(
         Spacer(Modifier.height(28.dp))
         ControlRoomPanel(
             url = controlRoomUrl,
+            tokenConfigured = tokenConfigured,
             error = endpointError,
             onSave = onSaveEndpoint,
             onClear = onClearEndpoint,
@@ -168,12 +171,14 @@ fun SyncScreen(
 @Composable
 private fun ControlRoomPanel(
     url: String,
+    tokenConfigured: Boolean,
     error: String?,
-    onSave: (String, Boolean) -> Unit,
+    onSave: (String, Boolean, String) -> Unit,
     onClear: () -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
     var draft by remember(url) { mutableStateOf(url) }
+    var tokenDraft by remember { mutableStateOf("") }
     var allowCleartext by remember(url) { mutableStateOf(url.startsWith("http://")) }
     val connected = url.isNotBlank()
 
@@ -222,7 +227,39 @@ private fun ControlRoomPanel(
                     keyboardType = KeyboardType.Uri,
                     imeAction = ImeAction.Done,
                 ),
-                keyboardActions = KeyboardActions(onDone = { onSave(draft, allowCleartext) }),
+                keyboardActions = KeyboardActions(onDone = { onSave(draft, allowCleartext, tokenDraft) }),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(SW.appBackground, RoundedCornerShape(10.dp))
+                    .padding(horizontal = 12.dp, vertical = 12.dp),
+            )
+            Spacer(Modifier.height(10.dp))
+            BasicTextField(
+                value = tokenDraft,
+                onValueChange = { tokenDraft = it },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = SW.TextPrimary),
+                cursorBrush = SolidColor(SW.VioletSoft),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Password,
+                    imeAction = ImeAction.Done,
+                ),
+                keyboardActions = KeyboardActions(
+                    onDone = { onSave(draft, allowCleartext, tokenDraft) }
+                ),
+                decorationBox = { inner ->
+                    if (tokenDraft.isEmpty()) {
+                        Text(
+                            if (tokenConfigured) "Token protegido configurado (deixe vazio para manter)"
+                            else "Token de catálogo (opcional na LAN)",
+                            color = SW.TextMuted,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    inner()
+                },
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
@@ -259,7 +296,7 @@ private fun ControlRoomPanel(
                     Modifier
                         .clip(RoundedCornerShape(11.dp))
                         .background(SW.Violet, RoundedCornerShape(11.dp))
-                        .clickable { onSave(draft, allowCleartext) }
+                        .clickable { onSave(draft, allowCleartext, tokenDraft) }
                         .padding(horizontal = 18.dp, vertical = 10.dp),
                 ) {
                     Text("Conectar", color = Color.White, style = MaterialTheme.typography.labelLarge)
@@ -327,4 +364,3 @@ private fun ProgressBar(progress: SyncProgress) {
         Text("Preparando…", color = SW.TextMuted, style = MaterialTheme.typography.labelLarge)
     }
 }
-

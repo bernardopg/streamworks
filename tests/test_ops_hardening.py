@@ -511,13 +511,13 @@ def test_catalog_prune_drops_old_runs_and_keeps_the_reliability_series(project_e
         results.append((offset, f"https://host.example/{offset}.ts", True))
     _seed_catalog(project_env["data"], results)
 
-    dry = iptv_pipeline.catalog_prune(keep_runs=2, dry_run=True)
+    dry = iptv_pipeline.catalog_prune(keep_runs=2, history_runs=3, dry_run=True)
     assert dry["dry_run"] is True
     assert dry["total_runs"] == 5
     assert dry["pruned_runs"] == 3
     assert dry["before_bytes"] == dry["after_bytes"]
 
-    applied = iptv_pipeline.catalog_prune(keep_runs=2, dry_run=False)
+    applied = iptv_pipeline.catalog_prune(keep_runs=2, history_runs=3, dry_run=False)
     assert applied["dry_run"] is False
     assert applied["pruned_runs"] == 3
 
@@ -531,9 +531,10 @@ def test_catalog_prune_drops_old_runs_and_keeps_the_reliability_series(project_e
         origins = catalog.connection.execute(
             "SELECT COUNT(DISTINCT run_id) FROM stream_origins"
         ).fetchone()[0]
-    # A janela some dos fatos por run, nunca da série que F6 e o cutover leem.
+    # Fatos pesados usam a janela curta; séries históricas usam janela maior e
+    # deixam de crescer indefinidamente.
     assert runs == 5
-    assert validations == 5
+    assert validations == 3
     assert origins <= 2
 
 

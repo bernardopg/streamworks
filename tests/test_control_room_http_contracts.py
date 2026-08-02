@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import http.client
+import hashlib
 import json
 import re
 import threading
@@ -31,6 +32,15 @@ class Store:
 
     def published_catalog_snapshot(self):
         return self.snapshot
+
+    def published_catalog_v2(self):
+        return crs._catalog_v2_generation(self.snapshot) if self.snapshot else None
+
+    def catalog_v2_chunk(self, run_id, chunk_id):
+        generation = self.published_catalog_v2()
+        if not generation or generation["run_id"] != run_id:
+            return None
+        return generation["chunks"].get(chunk_id)
 
     def get_category_brands(self, category):
         return {"category": category, "brands": [{"brand": "Canal", "count": 1}]}
@@ -63,11 +73,13 @@ def server_for(store=None, mpv=None):
         server.server_close()
 
 
-def request(port, method, path, payload=None, *, token=False, raw=None):
+def request(port, method, path, payload=None, *, token=False, bearer=None, raw=None):
     connection = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
     headers = {"Host": f"127.0.0.1:{port}"}
     if token:
         headers[crs.CONTROL_TOKEN_HEADER] = crs.CONTROL_TOKEN
+    if bearer is not None:
+        headers[crs.CATALOG_TOKEN_HEADER] = f"Bearer {bearer}"
     if raw is not None:
         body = raw
     elif payload is not None:
@@ -119,11 +131,91 @@ def test_get_catalog_endpoints_and_pagination_fallback(monkeypatch) -> None:
 
         status, _, data = request(port, "GET", "/api/catalog-snapshot")
         assert status == HTTPStatus.SERVICE_UNAVAILABLE
-        store.snapshot = {"contract": "v1", "run_id": "run-1"}
+        store.snapshot = {
+            "contract": "streamworks_catalog_snapshot_v1",
+            "run_id": "run-1",
+            "snapshot": {
+                "builtAt": 1,
+                "sourceCount": 1,
+                "channelCount": 1,
+                "categories": [{"slug": "todos", "count": 1}],
+                "groupsByCategory": {"todos": [{"key": "canal"}]},
+                "brandsByCategory": {"todos": [{"brand": "Canal", "count": 1}]},
+            },
+        }
         assert payload(request(port, "GET", "/api/catalog-snapshot")[2])["ok"] is True
+        status, headers, raw = request(port, "GET", "/api/catalog-v2/manifest")
+        assert status == HTTPStatus.OK and headers["ETag"]
+        manifest = payload(raw)
+        descriptor = manifest["chunks"][0]
+        status, _, raw = request(port, "GET", descriptor["path"])
+        assert status == HTTPStatus.OK
+        assert hashlib.sha256(raw).hexdigest() == descriptor["sha256"]
         assert payload(request(port, "GET", "/api/kodi/status")[2])["kodi"] == {
             "kodi_binary": ""
         }
+
+
+def test_catalog_read_auth_fails_closed_and_supports_rotation(monkeypatch) -> None:
+    monkeypatch.setattr(crs, "CATALOG_AUTH_MODE", "required")
+    monkeypatch.setattr(crs, "CATALOG_READ_TOKENS", ("new-token", "old-token"))
+    with server_for() as (port, store):
+        store.snapshot = {
+            "contract": "streamworks_catalog_snapshot_v1",
+            "run_id": "r1",
+            "snapshot": {"groupsByCategory": {}, "brandsByCategory": {}},
+        }
+        assert (
+            request(port, "GET", "/api/catalog-snapshot")[0] == HTTPStatus.UNAUTHORIZED
+        )
+        assert (
+            request(port, "GET", "/api/catalog-snapshot", bearer="bad")[0]
+            == HTTPStatus.UNAUTHORIZED
+        )
+        assert (
+            request(port, "GET", "/api/catalog-snapshot", bearer="new-token")[0]
+            == HTTPStatus.OK
+        )
+        assert (
+            request(port, "GET", "/api/catalog-snapshot", bearer="old-token")[0]
+            == HTTPStatus.OK
+        )
+        # Rotação/revogação: remover o token antigo o invalida imediatamente.
+        monkeypatch.setattr(crs, "CATALOG_READ_TOKENS", ("new-token",))
+        assert (
+            request(port, "GET", "/api/catalog-snapshot", bearer="old-token")[0]
+            == HTTPStatus.UNAUTHORIZED
+        )
+
+
+def test_catalog_v2_reconstructs_v1_and_detects_corruption() -> None:
+    original_groups = [{"key": f"canal-{index}"} for index in range(501)]
+    payload_v1 = {
+        "contract": "streamworks_catalog_snapshot_v1",
+        "run_id": "run-contract",
+        "snapshot": {
+            "builtAt": 123,
+            "sourceCount": 2,
+            "channelCount": 501,
+            "categories": [{"slug": "todos", "count": 501}],
+            "groupsByCategory": {"todos": original_groups},
+            "brandsByCategory": {"todos": [{"brand": "Canal", "count": 501}]},
+        },
+    }
+    generation = crs._catalog_v2_generation(payload_v1)
+    manifest = generation["manifest"]
+    assert len(manifest["chunks"]) == 3
+    rebuilt = []
+    for descriptor in manifest["chunks"]:
+        raw = generation["chunks"][descriptor["id"]]
+        assert len(raw) == descriptor["bytes"]
+        assert hashlib.sha256(raw).hexdigest() == descriptor["sha256"]
+        rebuilt.extend(json.loads(raw)["groups"])
+    assert rebuilt == original_groups
+
+    corrupted = bytearray(generation["chunks"][manifest["chunks"][0]["id"]])
+    corrupted[-2] ^= 1
+    assert hashlib.sha256(corrupted).hexdigest() != manifest["chunks"][0]["sha256"]
 
 
 def test_run_insights_endpoint_surfaces_d10_d11_counters(

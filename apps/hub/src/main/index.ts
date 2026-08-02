@@ -25,10 +25,12 @@ import {
 import {
   contentSecurityPolicy,
   IPC_UNTRUSTED_ORIGIN,
+  isAllowedPermission,
   isTrustedRendererUrl,
   secureWebPreferences,
   TRUSTED_IPC_CHANNELS,
 } from "./securityPolicy";
+import { createStreamGate } from "./streamGate";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -348,26 +350,12 @@ async function createHlsTsRelayResponse(targetUrl: string): Promise<Response> {
 
   const sent = new Set<string>();
   let cancelled = false;
+  const gate = createStreamGate<Uint8Array>();
   const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
   const body = new ReadableStream<Uint8Array>({
     async start(controller) {
-      let closed = false;
-      const safeEnqueue = (chunk: Uint8Array): void => {
-        if (!closed) controller.enqueue(chunk);
-      };
-      const safeClose = (): void => {
-        if (!closed) {
-          closed = true;
-          controller.close();
-        }
-      };
-      const safeError = (err: unknown): void => {
-        if (!closed) {
-          closed = true;
-          controller.error(err);
-        }
-      };
+      gate.attach(controller);
       try {
         while (!cancelled) {
           const manifest = await fetchUpstreamText(mediaUrl);
@@ -384,19 +372,20 @@ async function createHlsTsRelayResponse(targetUrl: string): Promise<Response> {
               headers: UPSTREAM_HEADERS,
             } as RequestInit);
             if (!resp.ok) continue;
-            safeEnqueue(new Uint8Array(await resp.arrayBuffer()));
+            gate.enqueue(new Uint8Array(await resp.arrayBuffer()));
           }
 
           if (manifest.includes("#EXT-X-ENDLIST")) break;
           await sleep(Math.max(1000, targetDuration * 500));
         }
-        safeClose();
+        gate.close();
       } catch (err) {
-        safeError(err);
+        gate.error(err);
       }
     },
     cancel() {
       cancelled = true;
+      gate.release();
     },
   });
 
@@ -465,34 +454,25 @@ async function createHlsTranscodeResponse(targetUrl: string): Promise<Response> 
     if (text) pushLog("main", `[ffmpeg] ${text}`, "warn");
   });
 
+  // ffmpeg segue drenando stdout depois que o consumidor cancela; sem o portão,
+  // o enqueue tardio roda dentro de um handler síncrono de socket e derruba o
+  // main process com ERR_INVALID_STATE.
+  const gate = createStreamGate<Uint8Array>();
+
   const body = new ReadableStream<Uint8Array>({
     start(controller) {
-      let closed = false;
-      const safeEnqueue = (chunk: Buffer): void => {
-        if (!closed) controller.enqueue(new Uint8Array(chunk));
-      };
-      const safeClose = (): void => {
-        if (!closed) {
-          closed = true;
-          controller.close();
-        }
-      };
-      const safeError = (err: Error): void => {
-        if (!closed) {
-          closed = true;
-          controller.error(err);
-        }
-      };
-      child.stdout?.on("data", safeEnqueue);
-      child.stdout?.on("end", safeClose);
-      child.stdout?.on("error", safeError);
-      child.on("error", safeError);
+      gate.attach(controller);
+      child.stdout?.on("data", (chunk: Buffer) => gate.enqueue(new Uint8Array(chunk)));
+      child.stdout?.on("end", () => gate.close());
+      child.stdout?.on("error", (err: Error) => gate.error(err));
+      child.on("error", (err: Error) => gate.error(err));
       child.on("close", (code) => {
         if (code && code !== 0) pushLog("main", `[ffmpeg] transcode exited with code ${code}`, "warn");
-        safeClose();
+        gate.close();
       });
     },
     cancel() {
+      gate.release();
       if (!child.killed) child.kill("SIGTERM");
     },
   });
@@ -689,6 +669,9 @@ function setupIptvProtocol(): void {
 
 // ── Python backend (optional — needed for channel data) ────────────────────
 
+// O backend sai com este código quando o bind falha por EADDRINUSE.
+const BACKEND_EXIT_PORT_IN_USE = 98;
+
 function isPortInUseError(text: string): boolean {
   return text.includes("Address already in use") || text.includes("Errno 98");
 }
@@ -832,7 +815,7 @@ async function handleBackendPortConflict(): Promise<void> {
     externalBackendResponding && await probeExistingBackend(false, true);
   if (compatibleBackendResponding) {
     const message =
-      `porta ${BACKEND_PORT} ja esta em uso; reaproveitando backend existente em ${BACKEND_URL}. ` +
+      `porta ${BACKEND_PORT} já está em uso; reaproveitando backend existente em ${BACKEND_URL}. ` +
       "O controle será autenticado pelo cookie local emitido pelo próprio backend.";
     console.warn("[main]", message);
     pushLog("main", message, "warn");
@@ -850,7 +833,7 @@ async function handleBackendPortConflict(): Promise<void> {
   }
 
   const message =
-    `porta ${BACKEND_PORT} ja esta em uso, mas ${BACKEND_URL}/api/state nao respondeu. ` +
+    `porta ${BACKEND_PORT} já está em uso, mas ${BACKEND_URL}/api/state não respondeu. ` +
     "Feche o processo que ocupa a porta 8472 e abra o app novamente.";
   console.error("[main]", message);
   pushLog("main", message, "error");
@@ -993,6 +976,10 @@ function startPythonServer(): void {
   });
   child.on("close", (code) => {
     console.log(`[main] server exited (code ${code})`);
+    // Saída por porta ocupada é diagnóstico, não falha: o backend externo é
+    // quem responde. Sem isto o watchdog reinicia em laço e cada tentativa
+    // reimprime o mesmo conflito.
+    if (code === BACKEND_EXIT_PORT_IN_USE) void handleBackendPortConflict();
     if (backendPortConflictHandled) {
       const level = externalBackendResponding ? "warn" : "error";
       pushLog(
@@ -1298,10 +1285,21 @@ function createWindow(): void {
 
   mainWindow.once("ready-to-show", revealWindow);
   mainWindow.webContents.once("did-finish-load", () => setTimeout(revealWindow, 100));
+  // Streams IPTV com PTS quebrado fazem o mpegts.js emitir um warning por
+  // frame de áudio. Sem agrupar, o buffer de logs vira 100% ruído e some com
+  // o resto. Chave = mensagem sem números → colapsa todas as variações.
+  const repeatedWarnings = new Map<string, number>();
   mainWindow.webContents.on("console-message", (details) => {
     if (details.level !== "error" && details.level !== "warning") return;
     const level = details.level === "error" ? "error" : "warn";
-    const text = `renderer ${details.level}: ${details.message} (${details.sourceId}:${details.lineNumber})`;
+    let text = `renderer ${details.level}: ${details.message} (${details.sourceId}:${details.lineNumber})`;
+    if (level === "warn") {
+      const key = details.message.replace(/[\d.]+/g, "#");
+      const count = (repeatedWarnings.get(key) ?? 0) + 1;
+      repeatedWarnings.set(key, count);
+      if (count > 1 && count % 100 !== 0) return;
+      if (count > 1) text += ` [${count}x repetido]`;
+    }
     pushLog("main", text, level);
     console.error(`[main] ${text}`);
   });
@@ -1422,9 +1420,17 @@ if (!hasSingleInstanceLock) {
       });
     });
 
-    session.defaultSession.setPermissionCheckHandler(() => false);
-    session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => {
-      callback(false);
+    session.defaultSession.setPermissionCheckHandler((webContents, permission, requestingOrigin) =>
+      // requestingOrigin não traz path; a URL do webContents é o que permite
+      // exigir /app na origem do backend.
+      isAllowedPermission(
+        permission,
+        webContents?.getURL() || requestingOrigin,
+        trustedRendererOptions(),
+      ),
+    );
+    session.defaultSession.setPermissionRequestHandler((webContents, permission, callback) => {
+      callback(isAllowedPermission(permission, webContents.getURL(), trustedRendererOptions()));
     });
 
     setupTray();

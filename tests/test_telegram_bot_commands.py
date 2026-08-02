@@ -105,6 +105,8 @@ def test_sources_catalog_and_report(bot, monkeypatch) -> None:
                         "fetch_ok": 4,
                         "fetch_total": 5,
                         "fetch_failed": 1,
+                        "fetch_recovered": 2,
+                        "fetch_backoff_skipped": 3,
                     },
                     "performance": {
                         "status": "degraded",
@@ -125,6 +127,8 @@ def test_sources_catalog_and_report(bot, monkeypatch) -> None:
     )
     assert "Ativas explícitas: 1" in bot.cmd_sources()
     assert "Descobertas: 3" in bot.cmd_sources()
+    assert "Recuperadas: 2" in bot.cmd_sources()
+    assert "Puladas por backoff: 3" in bot.cmd_sources()
     report = bot.cmd_report()
     assert "Score de qualidade: 81/100" in report
     assert "Logos acessíveis: 8/10" in report

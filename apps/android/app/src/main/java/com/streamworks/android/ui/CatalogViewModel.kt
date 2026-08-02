@@ -12,6 +12,7 @@ import com.streamworks.android.catalog.SyncProgress
 import com.streamworks.android.data.DiagnosticsLogger
 import com.streamworks.android.data.DiagnosticsShare
 import com.streamworks.android.data.UserPrefs
+import com.streamworks.android.data.ControlRoomEndpoint
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -29,6 +30,7 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
 
     /** M2-ENDPOINT: URL do Control Room configurada, ou vazio se standalone. */
     val controlRoomUrl: StateFlow<String> = repo.controlRoom.url
+    val catalogTokenConfigured: StateFlow<Boolean> = repo.catalogCredentials.configured
 
     private val _endpointError = MutableStateFlow<String?>(null)
     val endpointError: StateFlow<String?> = _endpointError.asStateFlow()
@@ -37,7 +39,19 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
      * Persiste a URL do Control Room e ressincroniza. URL inválida não é
      * gravada: o erro volta em [endpointError] e o catálogo atual fica intacto.
      */
-    fun saveControlRoomUrl(raw: String, allowCleartext: Boolean) {
+    fun saveControlRoomUrl(raw: String, allowCleartext: Boolean, token: String = "") {
+        val normalized = ControlRoomEndpoint.normalize(raw, allowCleartext)
+        if (normalized.isFailure) {
+            _endpointError.value = normalized.exceptionOrNull()?.message ?: "URL inválida"
+            return
+        }
+        if (token.isNotBlank()) {
+            val saved = repo.catalogCredentials.save(token)
+            if (saved.isFailure) {
+                _endpointError.value = saved.exceptionOrNull()?.message ?: "Token inválido"
+                return
+            }
+        }
         repo.controlRoom.save(raw, allowCleartext)
             .onSuccess {
                 _endpointError.value = null
@@ -54,6 +68,7 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     /** Volta ao modo standalone e reconstrói do catálogo embarcado. */
     fun clearControlRoomUrl() {
         repo.controlRoom.clear()
+        repo.catalogCredentials.clear()
         _endpointError.value = null
         DiagnosticsLogger.log("endpoint", "control_room_cleared")
         sync()

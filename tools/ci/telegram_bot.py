@@ -255,6 +255,8 @@ def cmd_sources() -> str:
     source_health = (stats.get("stats") or {}).get("source_health") or {}
     discovered = source_health.get("discovered", "?")
     fetch_ok = source_health.get("fetch_ok", "?")
+    recovered = source_health.get("fetch_recovered", "?")
+    backoff = source_health.get("fetch_backoff_skipped", "?")
     fetch_total = source_health.get("fetch_total", "?")
     failed = source_health.get("fetch_failed", "?")
     contributing = source_health.get("sources_with_normalized_entries", "?")
@@ -264,6 +266,8 @@ def cmd_sources() -> str:
         f"✅ Ativas explícitas: {active}\n"
         f"🔎 Descobertas: {discovered}\n"
         f"📥 Fetch OK: {fetch_ok}/{fetch_total}\n"
+        f"♻️ Recuperadas: {recovered}\n"
+        f"⏸️ Puladas por backoff: {backoff}\n"
         f"❌ Fetch com falha: {failed}\n"
         f"📺 Com contribuição normalizada: {contributing}\n"
         f"⛔ Zero streams válidos (≥10): {zero_valid}\n"
@@ -436,15 +440,19 @@ def cmd_report() -> str:
         f"📈 Último relatório ({generated})\n\n"
         f"{_performance_line(stats)}\n"
         f"Score de qualidade: {performance.get('quality_score', '?')}/100\n"
-        f"Funcionais: {metrics.get('validated_entries', '?')} "
+        f"Válidas agora: {metrics.get('validated_entries', '?')} "
         f"({_signed(vs_previous.get('valid_delta_pct'), '%')} vs anterior; "
         f"{_signed(vs_baseline.get('valid_delta_pct'), '%')} vs mediana)\n"
         f"Taxa: {performance.get('current', {}).get('success_rate', '?')}% "
         f"({_signed(vs_baseline.get('success_rate_delta_pp'), 'pp')})\n"
         f"Baseline: {baseline.get('runs', 0)} runs\n\n"
+        f"Publicadas após histerese: "
+        f"{metrics.get('published_entries', metrics.get('validated_entries', '?'))}\n"
         f"Fontes: {source_health.get('fetch_ok', '?')}/"
-        f"{source_health.get('fetch_total', metrics.get('sources_total', '?'))} OK; "
-        f"{source_health.get('fetch_failed', '?')} falhas\n"
+        f"{source_health.get('fetch_total', metrics.get('sources_total', '?'))} diretas; "
+        f"{source_health.get('fetch_recovered', '?')} recuperadas; "
+        f"{source_health.get('fetch_backoff_skipped', '?')} em backoff; "
+        f"{source_health.get('fetch_failed', '?')} falhas reais\n"
         f"Entradas normalizadas: {metrics.get('normalized_entries', '?')}\n"
         f"Validadas: {metrics.get('validated_entries', '?')}\n"
         f"QoS excellent: {metrics.get('qos_excellent', '?')}\n"

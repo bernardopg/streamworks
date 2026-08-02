@@ -1,0 +1,41 @@
+# Autenticação do catálogo e contrato v2
+
+## Modelo de ameaça
+
+O Control Room pode operar em uma LAN confiável ou ser publicado por TLS/VPN.
+O catálogo contém URLs de reprodução e, fora da LAN, deve ser tratado como dado
+privado. O token de controle da UI não é reutilizado: dispositivos Android usam
+uma credencial separada, limitada a leitura dos endpoints de snapshot.
+
+- `IPTV_CATALOG_AUTH_MODE=local-open` mantém acesso sem token por decisão
+  explícita do operador e é apropriado somente em loopback/LAN confiável.
+- `IPTV_CATALOG_AUTH_MODE=required` falha fechado. É obrigatório definir
+  `IPTV_CATALOG_READ_TOKENS` com tokens aleatórios separados por vírgula.
+- Para rotação sem downtime, publique `novo,antigo`, atualize os dispositivos e
+  depois remova o antigo. A remoção e o restart revogam imediatamente o token.
+- Use HTTPS ou VPN fora da LAN. Um bearer token sobre HTTP pode ser capturado.
+- Tokens não entram em BuildConfig, URL, logs, diagnóstico ou backup Android. O
+  app usa Android Keystore + EncryptedSharedPreferences e desabilita backup.
+
+O “pareamento” inicial é a configuração conjunta de endpoint e token entregue
+por canal confiável. QR/código de uso único pode ser acrescentado depois sem
+mudar o bearer final; o servidor não oferece um endpoint anônimo de emissão.
+
+## Catálogo v2
+
+`GET /api/catalog-v2/manifest` retorna metadados pequenos, `run_id`, ETag e uma
+lista de chunks. Cada descritor fixa caminho, categoria, página, bytes e SHA-256.
+Chunks são JSON imutável, cacheável por um ano e opcionalmente comprimido com
+gzip. O hash sempre cobre o corpo descomprimido.
+
+O Android baixa cada chunk em streaming para temporário, impõe limites, valida
+tamanho/hash/contrato/run e só então renomeia. Chunks pelo mesmo hash são
+reutilizados; um manifesto `304` não transfere catálogo. O cache principal usa
+`AtomicFile`, portanto cancelamento, JSON inválido, ENOSPC ou hash incorreto não
+destroem a última geração válida. O produtor mantém duas gerações v2 em memória
+para transferências em andamento e rollback.
+
+O endpoint v1 permanece disponível durante a compatibilidade. O cliente tenta
+v2 primeiro e registra o fallback v1; `401/403` nunca cai para v1 nem standalone.
+Rollback operacional continua sendo `streamworks cli catalog-rollback`, que
+move o ponteiro atômico para a geração anterior.

@@ -1156,3 +1156,75 @@ def test_logo_proxy_ignores_disconnect_while_sending_upstream_error(
 
     # A desconexão é esperada quando o <img> avança para o próximo candidato.
     _logo_proxy_response(handler, _FakeStore(True), "https://cdn.example/logo.png")
+
+
+def test_channel_store_resolves_snapshot_by_run_id_when_path_is_foreign(
+    monkeypatch, tmp_path
+) -> None:
+    """Ponteiro vindo do droplet traz caminho absoluto de lá (/opt/streamworks).
+
+    O run_id é portável: o snapshot sincronizado tem de ser encontrado no
+    diretório local, senão a UI cai calada na playlist legada.
+    """
+    import hashlib
+
+    snapshots_dir = tmp_path / "snapshots"
+    snapshot = snapshots_dir / "run-remoto"
+    snapshot.mkdir(parents=True)
+    playlist = snapshot / "functional.m3u"
+    playlist.write_text(
+        "#EXTM3U\n#EXTINF:-1,Canal\nhttps://stream.example/live.m3u8\n",
+        encoding="utf-8",
+    )
+    digest = hashlib.sha256(playlist.read_bytes()).hexdigest()
+    (snapshot / "manifest.json").write_text(
+        json.dumps(
+            {
+                "run_id": "run-remoto",
+                "artifacts": ["functional.m3u"],
+                "sha256": {"functional.m3u": digest},
+            }
+        ),
+        encoding="utf-8",
+    )
+    pointer = tmp_path / "current.json"
+    pointer.write_text(
+        json.dumps(
+            {
+                "run_id": "run-remoto",
+                "snapshot": "/opt/streamworks/playlists/snapshots/run-remoto",
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr("control_room_server.CURRENT_SNAPSHOT_POINTER", pointer)
+    monkeypatch.setattr("control_room_server.SNAPSHOTS_DIR", snapshots_dir)
+    assert ChannelStore()._playlist_path() == playlist
+
+
+def test_channel_store_rejects_run_id_fallback_with_wrong_manifest(
+    monkeypatch, tmp_path
+) -> None:
+    """A resolução por run_id não pode afrouxar a validação do manifesto."""
+    snapshots_dir = tmp_path / "snapshots"
+    snapshot = snapshots_dir / "run-remoto"
+    snapshot.mkdir(parents=True)
+    (snapshot / "functional.m3u").write_text("#EXTM3U\n", encoding="utf-8")
+    (snapshot / "manifest.json").write_text(
+        json.dumps(
+            {
+                "run_id": "outro-run",
+                "artifacts": ["functional.m3u"],
+                "sha256": {"functional.m3u": "0" * 64},
+            }
+        ),
+        encoding="utf-8",
+    )
+    pointer = tmp_path / "current.json"
+    pointer.write_text(
+        json.dumps({"run_id": "run-remoto", "snapshot": "/opt/streamworks/x"}),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr("control_room_server.CURRENT_SNAPSHOT_POINTER", pointer)
+    monkeypatch.setattr("control_room_server.SNAPSHOTS_DIR", snapshots_dir)
+    assert ChannelStore()._snapshot_playlist_path("functional.m3u") is None

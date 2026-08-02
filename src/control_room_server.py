@@ -2,7 +2,10 @@
 from __future__ import annotations
 
 import argparse
+import collections
 import csv
+import gzip
+import errno
 import hashlib
 import ipaddress
 import json
@@ -95,6 +98,67 @@ def _snapshot_group(group: dict) -> dict:
     return out
 
 
+def _catalog_v2_generation(payload: dict[str, object]) -> dict[str, object]:
+    """Divide o snapshot v1 em chunks determinísticos e verificáveis.
+
+    Chunks são páginas imutáveis por categoria. O hash é do corpo JSON
+    descomprimido; assim consumidores validam o mesmo conteúdo com ou sem gzip.
+    """
+    run_id = str(payload.get("run_id", ""))
+    snapshot = payload.get("snapshot")
+    if not run_id or not isinstance(snapshot, dict):
+        raise ValueError("snapshot publicado inválido para v2")
+    groups_by_category = snapshot.get("groupsByCategory")
+    brands_by_category = snapshot.get("brandsByCategory")
+    if not isinstance(groups_by_category, dict):
+        raise ValueError("grupos ausentes no snapshot publicado")
+    brands = brands_by_category if isinstance(brands_by_category, dict) else {}
+    chunks: dict[str, bytes] = {}
+    descriptors: list[dict[str, object]] = []
+    for category in sorted(groups_by_category):
+        groups = groups_by_category.get(category)
+        if not isinstance(groups, list):
+            continue
+        for page, offset in enumerate(range(0, len(groups), 250)):
+            body = {
+                "contract": "streamworks_catalog_chunk_v2",
+                "run_id": run_id,
+                "category": category,
+                "page": page,
+                "groups": groups[offset : offset + 250],
+                "brands": brands.get(category, []) if page == 0 else [],
+            }
+            raw = json.dumps(
+                body, ensure_ascii=False, separators=(",", ":"), sort_keys=True
+            ).encode("utf-8")
+            digest = hashlib.sha256(raw).hexdigest()
+            chunk_id = digest[:24]
+            chunks[chunk_id] = raw
+            descriptors.append(
+                {
+                    "id": chunk_id,
+                    "category": category,
+                    "page": page,
+                    "bytes": len(raw),
+                    "sha256": digest,
+                    "path": f"/api/catalog-v2/chunks/{quote(run_id)}/{chunk_id}",
+                }
+            )
+    manifest = {
+        "ok": True,
+        "contract": "streamworks_catalog_manifest_v2",
+        "run_id": run_id,
+        "snapshot": {
+            "builtAt": snapshot.get("builtAt", 0),
+            "sourceCount": snapshot.get("sourceCount", 0),
+            "channelCount": snapshot.get("channelCount", 0),
+            "categories": snapshot.get("categories", []),
+        },
+        "chunks": descriptors,
+    }
+    return {"run_id": run_id, "manifest": manifest, "chunks": chunks}
+
+
 # Whitelist de arquivos de config editáveis pela UI. Cada entrada mapeia um
 # nome lógico → (caminho, formato). Nada fora deste dict pode ser lido/escrito,
 # evitando path traversal e escrita arbitrária no filesystem.
@@ -129,12 +193,24 @@ TRANSCODE_SESSION_TTL = int(os.environ.get("IPTV_TRANSCODE_TTL", "120"))
 CONTROL_TOKEN = os.environ.get("IPTV_CONTROL_TOKEN") or secrets.token_urlsafe(32)
 CONTROL_TOKEN_COOKIE = "iptv_control_token"
 CONTROL_TOKEN_HEADER = "X-IPTV-Control-Token"
+CATALOG_TOKEN_HEADER = "Authorization"
+# Modo local aberto é deliberado e preserva instalações LAN existentes. Para
+# exposição remota use ``required`` e forneça um ou mais tokens (o segundo
+# permite rotação sem downtime; removê-lo revoga o dispositivo no restart).
+CATALOG_AUTH_MODE = os.environ.get("IPTV_CATALOG_AUTH_MODE", "local-open").strip()
+CATALOG_READ_TOKENS = tuple(
+    token.strip()
+    for token in os.environ.get("IPTV_CATALOG_READ_TOKENS", "").split(",")
+    if token.strip()
+)
 CONTROL_API_VERSION = 3
 CONTROL_API_CAPABILITIES = (
     "scoped_job_control",
     "operations_page",
     "published_catalog_snapshot",
     "catalog_snapshot_budget",
+    "catalog_snapshot_v2",
+    "catalog_read_auth",
 )
 URI_ATTR_RE = re.compile(r'URI="([^"]+)"')
 mimetypes.add_type("application/manifest+json", ".webmanifest")
@@ -184,6 +260,7 @@ from iptv_pipeline import (
     CURRENT_DIR,
     CURRENT_SNAPSHOT_POINTER,
     DATA_DIR,
+    SNAPSHOTS_DIR,
     USER_AGENT,
     VALIDATION_PRESETS,
     build_stats,
@@ -191,7 +268,7 @@ from iptv_pipeline import (
     parse_playlist_file,
     render_dashboard,
 )  # noqa: E402
-from iptv_catalog import CatalogStore  # noqa: E402
+from iptv_catalog import CANONICAL_GENRE_LABELS, CatalogStore  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Channel catalog — organized by category for the Netflix-style UI
@@ -347,6 +424,10 @@ _QUALITY_TOKEN_RE = re.compile(
 )
 # Tags de variante/feed alternativo: [ALTER], (ALT), (BACKUP), (SAMSUNGTV) etc.
 _VARIANT_TAG_RE = re.compile(r"\s*[\[\(][^\[\]\(\)]*[\]\)]")
+# Marcador de feed alternativo solto: "Canal Goat (BR) alt H265". Só a palavra
+# exata "alt" — "Alternative"/"Alternativa" são nome real de canal
+# (Stingray Rock Alternative).
+_ALT_FEED_RE = re.compile(r"\bALT\b", re.IGNORECASE)
 # Sufixo de feed alternativo via dígito sobrescrito (¹²³⁴…) ou "²" colado.
 _SUPERSCRIPT_RE = re.compile(r"[¹²³⁰-⁹]+")
 # Ruído de pontuação/separadores nas pontas.
@@ -373,6 +454,7 @@ def _channel_base_name(clean_title: str) -> str:
     t = _SUPERSCRIPT_RE.sub("", t)  # COMBATE HD² -> COMBATE HD
     t = _VARIANT_TAG_RE.sub("", t)  # remove [ALTER], (TCL TV)…
     t = _QUALITY_TOKEN_RE.sub(" ", t)  # remove tokens de qualidade
+    t = _ALT_FEED_RE.sub(" ", t)  # "Canal Goat (BR) alt H265" -> "Canal Goat"
     t = _EDGE_NOISE_RE.sub("", t)
     t = re.sub(r"\s{2,}", " ", t).strip()
     t = _strip_accents(t).upper()
@@ -380,6 +462,40 @@ def _channel_base_name(clean_title: str) -> str:
     t = _GLUED_NUM_RE.sub(r"\1 \2", t)
     t = re.sub(r"\s{2,}", " ", t).strip()
     return t or _strip_accents(clean_title).upper().strip()
+
+
+# Emoji e símbolos decorativos que as fontes penduram no nome: bandeiras
+# (🇧🇷), ☆, ✪, Ⓢ, variation selectors, ideográficos.
+_NON_BMP_RE = re.compile(r"[\U00010000-\U0010FFFF]")
+_DECOR_SYMBOL_RE = re.compile(r"[ -⯿　-〿︀-️‍]")
+# Pontuação decorativa na chave de agrupamento. `+` e `&` ficam de fora porque
+# distinguem canais de verdade: METV+ ≠ METV, &TV ≠ TV, LAW&CRIME.
+_KEY_PUNCT_RE = re.compile(r"[^\w\s+&]", re.UNICODE)
+
+
+def _channel_group_key(clean_title: str) -> str:
+    """Chave de agrupamento tolerante a grafia.
+
+    Deriva do nome-base e ainda remove emoji, símbolos decorativos, pontuação
+    e TODO espaço interno, para que as grafias que as fontes usam para o mesmo
+    canal caiam no mesmo grupo: "CazeTV" / "Cazé TV" / "CAZÉ TV" / "Cazetv
+    🇧🇷⚽️" → "CAZETV"; "Canal Goat!" / "Canal Goat (BR)" → "CANALGOAT".
+
+    Colar os espaços é seguro porque o nome inteiro é comparado: "SPORT TV"
+    vira "SPORTTV" e continua distinto de "SPORTV". `+` e `&` são preservados
+    por serem parte do nome (METV+, &TV).
+
+    Não substitui `_channel_base_name`: aquele mantém o espaço antes do número
+    do canal, de que `_channel_brand` depende para agrupar famílias.
+    """
+    # Os símbolos saem ANTES do nome-base: o NFKD de `_strip_accents` decompõe
+    # letras cercadas em letras normais (Ⓢ → S), e aí "XSport Ⓢ" (UA) viraria
+    # "XSPORTS" e colidiria com o XSPORTS brasileiro.
+    stripped = _DECOR_SYMBOL_RE.sub(" ", _NON_BMP_RE.sub(" ", clean_title))
+    key = _channel_base_name(stripped) if stripped.strip() else ""
+    key = _KEY_PUNCT_RE.sub("", key)
+    key = re.sub(r"\s+", "", key).strip()
+    return key or _channel_base_name(clean_title)
 
 
 def _channel_brand(clean_title: str) -> str:
@@ -400,6 +516,7 @@ def _channel_display_name(clean_title: str) -> str:
     t = _SUPERSCRIPT_RE.sub("", clean_title)
     t = _VARIANT_TAG_RE.sub("", t)
     t = _QUALITY_TOKEN_RE.sub(" ", t)
+    t = _ALT_FEED_RE.sub(" ", t)
     t = _EDGE_NOISE_RE.sub("", t)
     t = re.sub(r"\s{2,}", " ", t).strip()
     # normaliza "ESPN2" -> "ESPN 2" mantendo o resto
@@ -572,6 +689,47 @@ def _variant_label(channel: dict) -> str:
     return f"{quality} · {source}{extra}"
 
 
+def _decor_noise_score(name: str) -> int:
+    """Quantidade de emoji/símbolo decorativo num nome de canal."""
+    return len(_NON_BMP_RE.findall(name)) + len(_DECOR_SYMBOL_RE.findall(name))
+
+
+def _pick_display_name(candidates: list[str]) -> str:
+    """Nome do grupo: o mais limpo entre as variantes.
+
+    Agrupar grafias diferentes faz o nome exibido virar loteria — a variante
+    que chegar primeiro decide. "Cazetv 🇧🇷⚽️🎾🏐" e "CazeTV" nomeiam o mesmo
+    canal, e só o segundo cabe num card. Vence quem tem menos enfeite; empate
+    fica com o primeiro visto, para o nome não oscilar entre execuções.
+    """
+    if not candidates:
+        return ""
+    return min(candidates, key=lambda name: (_decor_noise_score(name), len(name)))
+
+
+def _pick_group_label(votes: "collections.Counter[str]") -> str:
+    """Escolhe o rótulo de categoria de um grupo a partir das suas variantes.
+
+    O mesmo canal chega por fontes que o arquivam de formas diferentes: uma diz
+    "Sports", outra "TCL Brasil". O pipeline canonizou cada entrada isolada, mas
+    quem só tinha grupo genérico caiu para o país ("Brasil") ou "Geral".
+
+    Gênero vence país/fallback porque diz mais sobre o canal — era o que fazia
+    CazéTV e XSPORTS sumirem de "Esportes". Entre rótulos do mesmo tipo, vence o
+    mais votado; empate resolve pela ordem alfabética, para o resultado não
+    depender da ordem em que as fontes foram lidas.
+    """
+    if not votes:
+        return ""
+    genre_votes = {
+        label: count
+        for label, count in votes.items()
+        if label in CANONICAL_GENRE_LABELS
+    }
+    pool = genre_votes or dict(votes)
+    return min(pool.items(), key=lambda item: (-item[1], item[0]))[0]
+
+
 def _build_channel_groups(channels: list[dict]) -> list[dict]:
     """Agrupa canais por nome-base, preservando variantes (fonte/qualidade).
 
@@ -582,13 +740,14 @@ def _build_channel_groups(channels: list[dict]) -> list[dict]:
     groups: dict[str, dict] = {}
     order: list[str] = []
     for ch in channels:
-        key = _channel_base_name(ch["title"])
+        key = _channel_group_key(ch["title"])
         logo_candidates = ch.get("logo_candidates") or []
         grp = groups.get(key)
         if grp is None:
             grp = {
                 "key": key,
                 "display_name": _channel_display_name(ch["title"]),
+                "_display_candidates": [],
                 "brand": _channel_brand(ch["title"]),
                 "logo": ch.get("logo", ""),
                 "logo_candidates": [],
@@ -597,10 +756,14 @@ def _build_channel_groups(channels: list[dict]) -> list[dict]:
                 "group_raw": ch.get("group_raw", ""),
                 "genre": ch.get("genre", ""),
                 "_seen_urls": set(),
+                "_group_votes": collections.Counter(),
                 "variants": [],
             }
             groups[key] = grp
             order.append(key)
+        if ch.get("group"):
+            grp["_group_votes"][ch["group"]] += 1
+        grp["_display_candidates"].append(_channel_display_name(ch["title"]))
         for logo in logo_candidates:
             _append_unique(grp["logo_candidates"], logo)
         if ch.get("logo") and not grp["_has_explicit_logo"]:
@@ -645,6 +808,10 @@ def _build_channel_groups(channels: list[dict]) -> list[dict]:
         qualities = sorted(
             {v["quality"] for v in variants},
             key=lambda q: -_QUALITY_RANK.get(q, 0),
+        )
+        grp["group"] = _pick_group_label(grp["_group_votes"]) or grp["group"]
+        grp["display_name"] = (
+            _pick_display_name(grp["_display_candidates"]) or grp["display_name"]
         )
         result.append(
             {
@@ -702,6 +869,9 @@ class ChannelStore:
         self._profiles_mtime: float = 0.0
         self._path: Path | None = None
         self._run_id: str | None = None
+        self._v2_generations: collections.OrderedDict[str, dict[str, object]] = (
+            collections.OrderedDict()
+        )
 
     def _playlist_path(self) -> Path:
         snapshot = self._snapshot_playlist_path("functional.m3u")
@@ -717,7 +887,14 @@ class ChannelStore:
         """Resolve somente snapshot com manifesto consistente; legado é fallback."""
         try:
             pointer = json.loads(CURRENT_SNAPSHOT_POINTER.read_text(encoding="utf-8"))
+            run_id = str(pointer.get("run_id", ""))
             snapshot = Path(str(pointer.get("snapshot", "")))
+            # O campo `snapshot` guarda caminho absoluto da máquina que gerou o
+            # ponteiro (/opt/streamworks/... no droplet). Ao sincronizar para
+            # outra instalação ele não resolve, e a UI caía silenciosamente na
+            # playlist legada. O run_id é portável: resolve pelo diretório local.
+            if not snapshot.is_dir() and run_id:
+                snapshot = SNAPSHOTS_DIR / run_id
             manifest = json.loads(
                 (snapshot / "manifest.json").read_text(encoding="utf-8")
             )
@@ -839,6 +1016,10 @@ class ChannelStore:
                     "logo": attrs.get("tvg-logo", ""),
                     "group": attrs.get("group-title", ""),
                     "group_raw": attrs.get("iptv-group-raw", ""),
+                    # Sempre vazio na prática: o pipeline decidiu não gravar
+                    # `iptv-genre` (o rótulo canônico de group-title já o
+                    # codifica, e o atributo custaria ~20 B × 35 mil entradas).
+                    # Mantido no payload só por compatibilidade de contrato.
                     "genre": attrs.get("iptv-genre", ""),
                     "source": entry.source or "",
                     "quality": _detect_quality(raw_title),
@@ -1115,6 +1296,34 @@ class ChannelStore:
             if isinstance(groups, dict)
             else 0,
         }
+
+    def published_catalog_v2(self) -> dict[str, object] | None:
+        payload = self.published_catalog_snapshot()
+        if payload is None:
+            return None
+        run_id = str(payload.get("run_id", ""))
+        with self._lock:
+            cached = self._v2_generations.get(run_id)
+            if cached is not None:
+                self._v2_generations.move_to_end(run_id)
+                return cached
+        generation = _catalog_v2_generation(payload)
+        with self._lock:
+            self._v2_generations[run_id] = generation
+            self._v2_generations.move_to_end(run_id)
+            while len(self._v2_generations) > 2:
+                self._v2_generations.popitem(last=False)
+        return generation
+
+    def catalog_v2_chunk(self, run_id: str, chunk_id: str) -> bytes | None:
+        generation = self.published_catalog_v2()
+        with self._lock:
+            selected = self._v2_generations.get(run_id)
+            if selected is None and generation is not None:
+                selected = generation if generation.get("run_id") == run_id else None
+            chunks = selected.get("chunks", {}) if selected else {}
+            value = chunks.get(chunk_id) if isinstance(chunks, dict) else None
+            return value if isinstance(value, bytes) else None
 
     def get_channels(
         self,
@@ -1637,6 +1846,8 @@ def _log_http_event(
     }
     if headers.get("X-Forwarded-For"):
         payload["xff"] = headers.get("X-Forwarded-For", "")
+    if headers.get("X-Streamworks-Correlation-ID"):
+        payload["correlation_id"] = headers.get("X-Streamworks-Correlation-ID", "")
     if user_agent:
         payload["user_agent"] = _safe_log_value(user_agent)
     for key, value in fields.items():
@@ -1767,6 +1978,34 @@ def _authorized_mutation(handler: BaseHTTPRequestHandler, path: str) -> bool:
         json_response(
             handler,
             {"ok": False, "error": "token de controle ausente ou invalido"},
+            status=HTTPStatus.UNAUTHORIZED,
+        )
+        return False
+    return True
+
+
+def _authorized_catalog_read(handler: BaseHTTPRequestHandler, path: str) -> bool:
+    if not path.startswith(("/api/catalog-snapshot", "/api/catalog-v2/")):
+        return True
+    if CATALOG_AUTH_MODE == "local-open":
+        return True
+    if CATALOG_AUTH_MODE != "required" or not CATALOG_READ_TOKENS:
+        json_response(
+            handler,
+            {"ok": False, "error": "autenticacao de catalogo mal configurada"},
+            status=HTTPStatus.SERVICE_UNAVAILABLE,
+        )
+        return False
+    raw = getattr(handler, "headers", {}).get(CATALOG_TOKEN_HEADER, "")
+    scheme, _, token = raw.partition(" ")
+    authorized = scheme.lower() == "bearer" and any(
+        token and secrets.compare_digest(token, expected)
+        for expected in CATALOG_READ_TOKENS
+    )
+    if not authorized:
+        json_response(
+            handler,
+            {"ok": False, "error": "credencial de catalogo ausente ou invalida"},
             status=HTTPStatus.UNAUTHORIZED,
         )
         return False
@@ -1957,8 +2196,39 @@ def json_response(
         handler.wfile.write(raw)
     except (BrokenPipeError, ConnectionResetError):
         # Client disconnected after headers were prepared (for example a short
-        # health check that closes the socket early). The response contract is
-        # unchanged for connected clients; avoid noisy tracebacks in the server.
+        # health check that closes the socket early).
+        return
+
+
+def json_bytes_response(
+    handler: BaseHTTPRequestHandler,
+    raw: bytes,
+    *,
+    etag: str,
+    cache_control: str = "public, max-age=31536000, immutable",
+) -> None:
+    if _if_none_match_matches(handler.headers.get("If-None-Match", ""), etag):
+        handler.send_response(HTTPStatus.NOT_MODIFIED)
+        handler.send_header("ETag", etag)
+        handler.send_header("Cache-Control", cache_control)
+        _send_cors_headers(handler)
+        handler.end_headers()
+        return
+    accepts_gzip = "gzip" in handler.headers.get("Accept-Encoding", "").lower()
+    body = gzip.compress(raw, compresslevel=6) if accepts_gzip else raw
+    handler.send_response(HTTPStatus.OK)
+    handler.send_header("Content-Type", "application/json; charset=utf-8")
+    handler.send_header("Content-Length", str(len(body)))
+    handler.send_header("ETag", etag)
+    handler.send_header("Cache-Control", cache_control)
+    if accepts_gzip:
+        handler.send_header("Content-Encoding", "gzip")
+        handler.send_header("Vary", "Accept-Encoding")
+    _send_cors_headers(handler)
+    try:
+        handler.end_headers()
+        handler.wfile.write(body)
+    except (BrokenPipeError, ConnectionResetError):
         return
 
 
@@ -2930,7 +3200,7 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
             self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
             self.send_header(
                 "Access-Control-Allow-Headers",
-                f"Content-Type, {CONTROL_TOKEN_HEADER}",
+                f"Content-Type, {CONTROL_TOKEN_HEADER}, {CATALOG_TOKEN_HEADER}",
             )
 
         def do_OPTIONS(self) -> None:
@@ -2952,6 +3222,8 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                 self.send_error(HTTPStatus.FORBIDDEN, "forbidden")
                 return
             parsed = urlparse(self.path)
+            if not _authorized_catalog_read(self, parsed.path):
+                return
             if parsed.path == "/api/state":
                 payload = {
                     "ok": True,
@@ -3040,6 +3312,58 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                 # M3-SIZE-BUDGET: o consumidor do gate lê daqui em vez de
                 # baixar o snapshot inteiro só para medi-lo.
                 json_response(self, {"ok": True, **store.catalog_snapshot_budget()})
+                return
+
+            if parsed.path == "/api/catalog-v2/manifest":
+                build = getattr(store, "published_catalog_v2", None)
+                generation = build() if callable(build) else None
+                if generation is None:
+                    json_response(
+                        self,
+                        {"ok": False, "error": "catálogo v2 indisponível"},
+                        status=HTTPStatus.SERVICE_UNAVAILABLE,
+                    )
+                else:
+                    manifest = generation.get("manifest")
+                    if not isinstance(manifest, dict):
+                        json_response(
+                            self,
+                            {"ok": False, "error": "manifesto v2 inválido"},
+                            status=HTTPStatus.INTERNAL_SERVER_ERROR,
+                        )
+                    else:
+                        json_response(
+                            self,
+                            manifest,
+                            etag=_json_etag(manifest),
+                            cache_control="no-cache",
+                        )
+                return
+
+            if parsed.path.startswith("/api/catalog-v2/chunks/"):
+                parts = parsed.path.split("/")
+                if len(parts) != 6:
+                    json_response(
+                        self,
+                        {"ok": False, "error": "chunk inválido"},
+                        status=HTTPStatus.NOT_FOUND,
+                    )
+                    return
+                read_chunk = getattr(store, "catalog_v2_chunk", None)
+                raw = (
+                    read_chunk(unquote(parts[4]), parts[5])
+                    if callable(read_chunk)
+                    else None
+                )
+                if raw is None:
+                    json_response(
+                        self,
+                        {"ok": False, "error": "chunk não encontrado"},
+                        status=HTTPStatus.NOT_FOUND,
+                    )
+                else:
+                    digest = hashlib.sha256(raw).hexdigest()
+                    json_bytes_response(self, raw, etag=f'"{digest}"')
                 return
 
             if parsed.path == "/api/category-brands":
@@ -3814,6 +4138,11 @@ def _remote_playlist_sync_loop() -> None:
         _server_shutting_down.wait(60 if status == "disabled" else interval * 60)
 
 
+#: Código de saída dedicado para "porta ocupada"; o Hub distingue esse caso de
+#: uma falha real do backend sem depender de casar texto de traceback.
+EXIT_PORT_IN_USE = 98
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Serve local Streamworks server with mpv IPC integration"
@@ -3833,9 +4162,22 @@ def main() -> int:
     threading.Thread(
         target=_remote_playlist_sync_loop, daemon=True, name="remote-playlist-sync"
     ).start()
-    server = ControlRoomHTTPServer(
-        (args.host, args.port), make_handler(mpv, relay, store)
-    )
+    try:
+        server = ControlRoomHTTPServer(
+            (args.host, args.port), make_handler(mpv, relay, store)
+        )
+    except OSError as exc:
+        if exc.errno != errno.EADDRINUSE:
+            raise
+        # Porta ocupada é condição operacional esperada (outra instância já
+        # subiu o backend), não defeito: o traceback só polui o log do Hub.
+        print(
+            f"[error] porta {args.port} já está em uso "
+            f"(Address already in use); backend não iniciado",
+            file=sys.stderr,
+            flush=True,
+        )
+        return EXIT_PORT_IN_USE
     url = f"http://{args.host}:{args.port}/"
     print(url, flush=True)
     if args.open:
