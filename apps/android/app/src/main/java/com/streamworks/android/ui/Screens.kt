@@ -52,7 +52,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -142,7 +144,13 @@ fun StreamworksRoot(vm: CatalogViewModel, isInPip: Boolean = false) {
                 onSaveEndpoint = vm::saveControlRoomUrl,
                 onClearEndpoint = vm::clearControlRoomUrl,
             )
-            else -> CatalogScreen(vm, snap)
+            else -> CatalogScreen(
+                vm,
+                snap,
+                controlRoomUrl,
+                catalogTokenConfigured,
+                endpointError,
+            )
         }
 
         details?.let { g ->
@@ -186,7 +194,13 @@ fun StreamworksRoot(vm: CatalogViewModel, isInPip: Boolean = false) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CatalogScreen(vm: CatalogViewModel, snap: CatalogSnapshot) {
+private fun CatalogScreen(
+    vm: CatalogViewModel,
+    snap: CatalogSnapshot,
+    controlRoomUrl: String,
+    catalogTokenConfigured: Boolean,
+    endpointError: String?,
+) {
     val selectedCategory by vm.selectedCategory.collectAsStateWithLifecycle()
     val selectedSection by vm.selectedSection.collectAsStateWithLifecycle()
     val homeFocus by vm.homeFocus.collectAsStateWithLifecycle()
@@ -197,6 +211,7 @@ private fun CatalogScreen(vm: CatalogViewModel, snap: CatalogSnapshot) {
     val favorites by vm.favorites.collectAsStateWithLifecycle()
     val history by vm.history.collectAsStateWithLifecycle()
     val progress by vm.progress.collectAsStateWithLifecycle()
+    var settingsOpen by remember { mutableStateOf(false) }
 
     val syncing = progress.phase == SyncPhase.FETCHING || progress.phase == SyncPhase.BUILDING
     val columns = LocalDeviceProfile.current.posterColumns
@@ -221,6 +236,10 @@ private fun CatalogScreen(vm: CatalogViewModel, snap: CatalogSnapshot) {
                     syncing = syncing,
                 onSearch = vm::openSearch,
                 onSync = vm::sync,
+                onSettings = {
+                    vm.closeSearch()
+                    settingsOpen = true
+                },
                 onExportDiagnostics = vm::exportDiagnostics,
             )
             }
@@ -247,5 +266,64 @@ private fun CatalogScreen(vm: CatalogViewModel, snap: CatalogSnapshot) {
             )
         }
         BackHandler(enabled = searchOpen, onBack = vm::closeSearch)
+
+        AnimatedVisibility(
+            visible = settingsOpen,
+            enter = fadeIn() + slideInVertically { it / 4 },
+            exit = fadeOut() + slideOutVertically { it / 4 },
+        ) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(SW.Ink)
+                    .systemBarsPadding()
+                    .padding(24.dp),
+            ) {
+                Column(Modifier.fillMaxWidth()) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column {
+                            Text(
+                                "Catálogo remoto",
+                                color = SW.TextPrimary,
+                                style = MaterialTheme.typography.headlineSmall,
+                            )
+                            Text(
+                                "Endpoint HTTPS e credencial protegida",
+                                color = SW.TextMuted,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                        Box(
+                            Modifier
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .background(SW.GlassFill)
+                                .clickable { settingsOpen = false },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                Icons.Filled.Close,
+                                contentDescription = "Fechar configuracoes",
+                                tint = SW.TextPrimary,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(22.dp))
+                    ControlRoomPanel(
+                        url = controlRoomUrl,
+                        tokenConfigured = catalogTokenConfigured,
+                        error = endpointError,
+                        onSave = vm::saveControlRoomUrl,
+                        onClear = vm::clearControlRoomUrl,
+                        initiallyExpanded = true,
+                    )
+                }
+            }
+        }
+        BackHandler(enabled = settingsOpen) { settingsOpen = false }
     }
 }

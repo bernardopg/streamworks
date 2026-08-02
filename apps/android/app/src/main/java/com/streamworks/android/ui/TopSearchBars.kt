@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -88,6 +89,7 @@ fun TopBar(
     syncing: Boolean,
     onSearch: () -> Unit,
     onSync: () -> Unit,
+    onSettings: () -> Unit,
     onExportDiagnostics: () -> Unit,
 ) {
     Row(
@@ -113,6 +115,7 @@ fun TopBar(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             IconPill(Icons.Filled.Search, "Buscar", onClick = onSearch)
             IconPill(Icons.Filled.Refresh, "Atualizar", spinning = syncing, onClick = onSync)
+            IconPill(Icons.Filled.Settings, "Configurar catalogo", onClick = onSettings)
             IconPill(Icons.Filled.BugReport, "Exportar diagnostico", onClick = onExportDiagnostics)
         }
     }

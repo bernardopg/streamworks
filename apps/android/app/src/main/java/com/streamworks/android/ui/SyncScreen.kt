@@ -169,14 +169,15 @@ fun SyncScreen(
  * vem o catálogo, e onde ele chega quando a conexão falha.
  */
 @Composable
-private fun ControlRoomPanel(
+internal fun ControlRoomPanel(
     url: String,
     tokenConfigured: Boolean,
     error: String?,
     onSave: (String, Boolean, String) -> Unit,
     onClear: () -> Unit,
+    initiallyExpanded: Boolean = false,
 ) {
-    var expanded by remember { mutableStateOf(false) }
+    var expanded by remember(initiallyExpanded) { mutableStateOf(initiallyExpanded) }
     var draft by remember(url) { mutableStateOf(url) }
     var tokenDraft by remember { mutableStateOf("") }
     var allowCleartext by remember(url) { mutableStateOf(url.startsWith("http://")) }

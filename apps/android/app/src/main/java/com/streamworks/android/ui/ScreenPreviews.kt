@@ -32,6 +32,7 @@ private fun TopBarPreview() {
             syncing = false,
             onSearch = {},
             onSync = {},
+            onSettings = {},
             onExportDiagnostics = {},
         )
     }

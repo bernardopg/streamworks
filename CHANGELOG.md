@@ -14,6 +14,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - O player Android interrompe fontes que permanecem em buffering por 18
   segundos e avança automaticamente para a próxima variante, evitando spinner
   infinito em fontes que aceitam a conexão mas não entregam mídia.
+- A configuração de endpoint e token do catálogo remoto permanece acessível
+  pelo topo do catálogo mesmo depois que um snapshot em cache foi carregado.
 
 ### Validado
 
