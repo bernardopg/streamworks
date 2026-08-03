@@ -7,6 +7,38 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Adicionado
+
+- `streamworks snapshot-rollback` devolve a geração servida a Web, Electron e
+  Android para um snapshot anterior sem reexecutar o pipeline. O ponteiro só é
+  trocado depois de reconferir cada SHA-256 do manifesto, é dry-run por padrão
+  e registra `previous_run_id` para o roll forward.
+
+### Corrigido
+
+- O benchmark de escala de parse comparava wall-clocks de dezenas de
+  milissegundos e reprovou a tag `v1.2.1` com 9,2x sem regressão real. Passou a
+  usar warmup e mediana de três execuções, e `python-benchmarks` voltou a ser
+  gate bloqueante na CI.
+- A taxa de sucesso do Telegram, do gate de qualidade e dos alertas de
+  degradação dividia pelo pool inteiro, jogando no denominador os streams que o
+  circuit-breaker pulou sem testar. Entre 01/08 e 03/08 esses pulados variaram
+  de 1326 a 2193 por run e sozinhos moveram a taxa de 52,4% para 49,1%,
+  enquanto a saúde por stream testado ficava entre 53,4% e 54,9%. A taxa passou
+  a usar só os streams testados e os não testados viraram uma linha própria da
+  notificação; `checked_entries` continua sendo o pool que alimenta o baseline
+  de volume.
+- O prefiltro por host nunca disparava em produção: o limiar padrão exigia 5000
+  URLs por host e o maior host do catálogo tinha 442. Baixado para 150, que
+  cobre a cauda pesada (8 hosts, 2098 URLs em 03/08) gastando 25 sondas por
+  host candidato.
+- Streams pulados sem teste gastavam a mesma carência de histerese de uma falha
+  real e saíam do funcional em 2 runs sem que nada tivesse sido testado. Agora
+  têm carência própria (`IPTV_UNTESTED_GRACE_RUNS`, 6 runs ≈ 3 dias), com teto
+  preservado para que host morto de vez não fique publicado para sempre.
+- `publish_status.write_status` aceita `process_commands`, o que remove a
+  dependência da tabela de processos real no teste de status.
+
 ## [1.2.1] - 2026-08-02
 
 ### Corrigido

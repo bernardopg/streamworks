@@ -52,6 +52,51 @@ def test_performance_stays_healthy_inside_normal_variation() -> None:
     assert performance["alerts"] == []
 
 
+def test_success_rate_ignores_streams_that_were_never_tested() -> None:
+    """Pulado pelo circuit-breaker não é falha: fica fora do denominador.
+
+    Números reais de 2026-08-03: 27511 no pool, 2193 pulados sem teste e 13511
+    válidos. Dividindo pelo pool a taxa cai para 49,1% e abre alerta; dividindo
+    pelos 25318 realmente testados ela fica em 53,4%, dentro da variação normal.
+    """
+    history = [
+        {"date": "2026-08-01", "valid": 15353, "total": 29289, "success_rate": 54.9},
+        {"date": "2026-08-02", "valid": 14086, "total": 28100, "success_rate": 53.4},
+        {"date": "2026-08-03", "valid": 15188, "total": 29177, "success_rate": 54.7},
+    ]
+    metrics = {
+        "validated_entries": 13511,
+        "checked_entries": 27511,
+        "validation_not_tested": 2193,
+        "normalized_entries": 27511,
+        "logos_accessible": 11000,
+    }
+    performance = iptv_pipeline._performance_summary(
+        today="2026-08-03",
+        metrics=metrics,
+        history=history,
+        source_health={"fetch_total": 1444, "fetch_failed": 1},
+    )
+
+    assert performance["current"]["tested"] == 25318
+    assert performance["current"]["not_tested"] == 2193
+    assert performance["current"]["success_rate"] == 53.37
+    # O pool continua sendo o baseline de volume, só a taxa muda de denominador.
+    assert performance["current"]["checked"] == 27511
+    assert not any(
+        alert["code"] == "success_rate_drop" for alert in performance["alerts"]
+    )
+
+    contaminated = dict(metrics, validation_not_tested=0)
+    raw = iptv_pipeline._performance_summary(
+        today="2026-08-03",
+        metrics=contaminated,
+        history=history,
+        source_health={"fetch_total": 1444, "fetch_failed": 1},
+    )
+    assert raw["current"]["success_rate"] == 49.11
+
+
 def test_source_health_compares_each_source_to_its_own_previous_result(
     project_env,
 ) -> None:

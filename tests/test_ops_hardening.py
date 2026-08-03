@@ -494,6 +494,49 @@ def test_functional_hysteresis_holds_transient_failures_and_drops_definitive(
     assert stats["expired"] == 1
 
 
+def test_functional_hysteresis_gives_untested_streams_a_longer_grace(
+    project_env, monkeypatch
+):
+    """Pulado sem teste não gasta a carência de falha real, mas tem teto.
+
+    Em 2026-08-03 o circuit-breaker pulou 2193 streams e a carência de 2 runs
+    derrubou a maioria deles do funcional sem que nenhum tivesse sido testado.
+    """
+    monkeypatch.setattr(iptv_pipeline, "DEFAULT_FUNCTIONAL_GRACE_RUNS", 2)
+    monkeypatch.setattr(iptv_pipeline, "DEFAULT_UNTESTED_GRACE_RUNS", 4)
+    skipped = "https://open-circuit.example/a.ts"
+    flaky = "https://flap.example/b.ts"
+    detail = "[http] failure=skipped_host; host=open-circuit.example"
+
+    iptv_pipeline._apply_functional_hysteresis(
+        [_grace_result(skipped, True, "ok"), _grace_result(flaky, True, "ok")]
+    )
+
+    # O host fica fora de 3 runs seguidos: a carência curta expira o flaky, o
+    # não testado continua publicado.
+    for _ in range(3):
+        published, stats = iptv_pipeline._apply_functional_hysteresis(
+            [
+                _grace_result(skipped, False, detail),
+                _grace_result(flaky, False, "timeout"),
+            ]
+        )
+    assert [e.url for e in published] == [skipped]
+    assert stats["held_untested"] == 1
+    assert stats["untested_grace_runs"] == 4
+
+    # Quarto run sem teste ainda cabe; o quinto aposenta.
+    published, _ = iptv_pipeline._apply_functional_hysteresis(
+        [_grace_result(skipped, False, detail)]
+    )
+    assert [e.url for e in published] == [skipped]
+    published, stats = iptv_pipeline._apply_functional_hysteresis(
+        [_grace_result(skipped, False, detail)]
+    )
+    assert published == []
+    assert stats["expired"] == 1
+
+
 def test_functional_hysteresis_state_never_stores_raw_urls(project_env, monkeypatch):
     """O estado da carência é hash: URLs carregam token de acesso."""
     monkeypatch.setattr(iptv_pipeline, "DEFAULT_FUNCTIONAL_GRACE_RUNS", 2)

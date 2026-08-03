@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import time
 
+import pytest
 from conftest import make_m3u
 
 import iptv_logo
@@ -100,6 +102,70 @@ def test_prune_snapshots_ignores_rollback_ancestors(project_env, monkeypatch):
     assert (snapshots / "active").exists()
     assert (snapshots / "rollback").exists()
     assert not (snapshots / "ancestor").exists()
+
+
+def _publish_snapshot_dir(root, name, *, body="#EXTM3U\n", stamp_offset=0):
+    """Cria um snapshot com manifesto verificável, como ``publish_snapshot``."""
+    snap = root / name
+    snap.mkdir(parents=True, exist_ok=True)
+    (snap / "functional.m3u").write_text(body, encoding="utf-8")
+    digest = hashlib.sha256(body.encode("utf-8")).hexdigest()
+    (snap / "manifest.json").write_text(
+        json.dumps({"run_id": name, "sha256": {"functional.m3u": digest}}),
+        encoding="utf-8",
+    )
+    stamp = time.time() - stamp_offset
+    os.utime(snap, (stamp, stamp))
+    return snap
+
+
+def test_snapshot_rollback_repoints_after_verifying_hashes(project_env, monkeypatch):
+    snapshots = project_env["tmp"] / "snapshots"
+    _publish_snapshot_dir(
+        snapshots, "run-old", body="#EXTM3U\nold\n", stamp_offset=7200
+    )
+    _publish_snapshot_dir(snapshots, "run-new", body="#EXTM3U\nnew\n", stamp_offset=60)
+    pointer = project_env["tmp"] / "current.json"
+    pointer.write_text(json.dumps({"run_id": "run-new"}), encoding="utf-8")
+    monkeypatch.setattr(iptv_pipeline, "SNAPSHOTS_DIR", snapshots)
+    monkeypatch.setattr(iptv_pipeline, "CURRENT_SNAPSHOT_POINTER", pointer)
+
+    dry = iptv_pipeline.snapshot_rollback()
+    assert dry["status"] == "dry_run"
+    assert dry["run_id"] == "run-old"
+    assert json.loads(pointer.read_text(encoding="utf-8"))["run_id"] == "run-new"
+
+    applied = iptv_pipeline.snapshot_rollback(apply=True)
+    restored = json.loads(pointer.read_text(encoding="utf-8"))
+    assert applied["status"] == "rolled_back"
+    assert restored["run_id"] == "run-old"
+    assert restored["previous_run_id"] == "run-new"
+    assert restored["rolled_back_at"]
+
+    # Roll forward pelo mesmo caminho: a recuperação não depende do pipeline.
+    forward = iptv_pipeline.snapshot_rollback(run_id="run-new", apply=True)
+    assert forward["run_id"] == "run-new"
+    assert json.loads(pointer.read_text(encoding="utf-8"))["run_id"] == "run-new"
+
+
+def test_snapshot_rollback_refuses_corrupted_snapshot(project_env, monkeypatch):
+    snapshots = project_env["tmp"] / "snapshots"
+    corrupted = _publish_snapshot_dir(
+        snapshots, "run-corrupted", body="#EXTM3U\nold\n", stamp_offset=7200
+    )
+    _publish_snapshot_dir(snapshots, "run-live", body="#EXTM3U\nnew\n", stamp_offset=60)
+    (corrupted / "functional.m3u").write_text("#EXTM3U\ntruncado\n", encoding="utf-8")
+    pointer = project_env["tmp"] / "current.json"
+    pointer.write_text(json.dumps({"run_id": "run-live"}), encoding="utf-8")
+    monkeypatch.setattr(iptv_pipeline, "SNAPSHOTS_DIR", snapshots)
+    monkeypatch.setattr(iptv_pipeline, "CURRENT_SNAPSHOT_POINTER", pointer)
+
+    with pytest.raises(RuntimeError, match="hash divergente"):
+        iptv_pipeline.snapshot_rollback(run_id="run-corrupted", apply=True)
+    with pytest.raises(RuntimeError, match="nenhum snapshot anterior íntegro"):
+        iptv_pipeline.snapshot_rollback(apply=True)
+    # O ponteiro público não pode ter sido tocado por uma tentativa recusada.
+    assert json.loads(pointer.read_text(encoding="utf-8"))["run_id"] == "run-live"
 
 
 def test_apply_logo_overrides_fills_only_missing_logo(project_env):

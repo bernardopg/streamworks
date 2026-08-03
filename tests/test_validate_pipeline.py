@@ -443,6 +443,15 @@ class TestValidateSpeedFeatures:
         assert report["not_tested"] == len(dead_urls)
         assert len(calls) == 3 + len(good_urls)
 
+    def test_prefilter_threshold_fits_the_real_catalog(self):
+        """Limiar acima do maior host transforma o prefiltro em código morto.
+
+        Em 2026-08-03 o catálogo tinha 5341 hosts, o maior com 442 URLs e apenas
+        8 acima de 150. Com o padrão anterior (5000) todo run de produção
+        reportava ``host_prefilter_skipped: 0``.
+        """
+        assert iptv_pipeline.DEFAULT_HOST_PREFILTER_MIN_URLS <= 442
+
 
 # ─────────────────────────── F1: circuit-breaker por host ──────────────────────
 
