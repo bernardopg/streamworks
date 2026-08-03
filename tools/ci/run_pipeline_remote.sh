@@ -162,6 +162,8 @@ FUNCTIONAL_COUNT=""
 VALIDATED_COUNT=""
 TESTED_COUNT=""
 SUCCESS_RATE=""
+NOT_TESTED_COUNT=""
+POOL_COUNT=""
 REPORT_TODAY="${ROOT}/data/reports/${DATE}"
 
 FUNCTIONAL_PLAYLIST="${ROOT}/playlists/current/functional.m3u"
@@ -172,6 +174,14 @@ fi
 
 # ranking.csv possui uma linha por *fonte*, não por stream. A taxa deve usar
 # validation.json, que guarda os totais da mesma rodada de validação.
+#
+# A taxa reportada é `tested_success_rate` (válidos / streams realmente
+# testados). A taxa bruta divide pelo pool inteiro, onde entram os streams que o
+# circuit-breaker pulou sem testar; entre 2026-08-01 e 2026-08-03 os pulados
+# variaram de 1326 a 2193 por run e sozinhos moveram a taxa bruta de 52,4% para
+# 49,1% enquanto a saúde por stream testado ficou entre 53,4% e 54,9%. Isso
+# disparava alerta de degradação sem que nenhum stream tivesse piorado, então os
+# não testados viram uma linha própria em vez de contaminar o denominador.
 VALIDATION_REPORT="${REPORT_TODAY}/validation.json"
 if [ -f "$VALIDATION_REPORT" ]; then
   mapfile -t VALIDATION_METRICS < <(
@@ -181,24 +191,35 @@ import sys
 
 try:
     report = json.load(open(sys.argv[1], encoding="utf-8"))
-    total = int(report["total_checked"])
+    pool = int(report["total_checked"])
     valid = int(report["valid"])
-    if total <= 0 or valid < 0 or valid > total:
+    if pool <= 0 or valid < 0 or valid > pool:
         raise ValueError("totais de validação inválidos")
+    not_tested = int(report.get("not_tested") or 0)
+    if not 0 <= not_tested <= pool:
+        raise ValueError("total de não testados inválido")
+    tested = pool - not_tested
+    rate = report.get("tested_success_rate")
+    if not isinstance(rate, (int, float)):
+        rate = (valid / tested * 100) if tested > 0 else 0.0
 except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError) as exc:
     print(f"métricas de validação indisponíveis: {exc}", file=sys.stderr)
     sys.exit(1)
 
-print(total)
+print(tested)
 print(valid)
-print(f"{valid / total * 100:.1f}%")
+print(f"{float(rate):.1f}%")
+print(not_tested)
+print(pool)
 PY
   ) || true
 
-  if [ "${#VALIDATION_METRICS[@]}" -eq 3 ]; then
+  if [ "${#VALIDATION_METRICS[@]}" -eq 5 ]; then
     TESTED_COUNT="${VALIDATION_METRICS[0]}"
     VALIDATED_COUNT="${VALIDATION_METRICS[1]}"
     SUCCESS_RATE="${VALIDATION_METRICS[2]}"
+    NOT_TESTED_COUNT="${VALIDATION_METRICS[3]}"
+    POOL_COUNT="${VALIDATION_METRICS[4]}"
   fi
 fi
 
@@ -286,12 +307,14 @@ echo "fim: $(now '+%Y-%m-%d %H:%M:%S %Z') | status: ${PIPELINE_STATUS} | duraç�
 if [ "$PIPELINE_STATUS" = "ok" ]; then
   BODY="⏱️ Duração: *${DURATION}*"
   [ -n "$TESTED_COUNT" ] && BODY="${BODY}
-📋 Testadas: *${TESTED_COUNT}* streams"
+📋 Testadas: *${TESTED_COUNT}* de ${POOL_COUNT:-?} streams do pool"
+  [ -n "$NOT_TESTED_COUNT" ] && BODY="${BODY}
+⏭️ Não testadas: *${NOT_TESTED_COUNT}* (host em circuito aberto ou prefiltrado)"
   BODY="${BODY}
 ✅ Válidas agora: *${VALIDATED_COUNT:-?}* streams
 📚 Publicadas após histerese: *${FUNCTIONAL_COUNT:-?}* streams"
   [ -n "$SUCCESS_RATE" ] && BODY="${BODY}
-📊 Taxa de sucesso: *${SUCCESS_RATE}* (${RATE_DELTA}pp vs mediana)"
+📊 Taxa de sucesso (só testadas): *${SUCCESS_RATE}* (${RATE_DELTA}pp vs mediana)"
   BODY="${BODY}
 📉 Vs. anterior: *${DELTA_PREVIOUS}%* | vs. mediana: *${DELTA_BASELINE}%*
 🎯 Score de qualidade: *${QUALITY_SCORE}/100*

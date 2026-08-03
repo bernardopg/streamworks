@@ -31,7 +31,15 @@ def test_pipeline_notification_uses_validation_stream_totals(tmp_path: Path) -> 
     report_dir = tmp_path / "data/reports" / date
     report_dir.mkdir(parents=True)
     (report_dir / "validation.json").write_text(
-        json.dumps({"total_checked": 400, "valid": 200}), encoding="utf-8"
+        json.dumps(
+            {
+                "total_checked": 400,
+                "valid": 200,
+                "not_tested": 100,
+                "tested_success_rate": 66.67,
+            }
+        ),
+        encoding="utf-8",
     )
     (report_dir / "ranking.csv").write_text(
         "source,total,valid,invalid,success_rate,score\nsource-a,400,200,200,50,0\n",
@@ -62,8 +70,11 @@ def test_pipeline_notification_uses_validation_stream_totals(tmp_path: Path) -> 
 
     assert result.returncode == 0, result.stderr
     assert f"Data de referência: *{date}* (UTC)" in result.stdout
-    assert "📋 Testadas: *400* streams" in result.stdout
+    assert "📋 Testadas: *300* de 400 streams do pool" in result.stdout
+    assert "⏭️ Não testadas: *100*" in result.stdout
     assert "✅ Válidas agora: *200* streams" in result.stdout
     assert "📚 Publicadas após histerese: *1* streams" in result.stdout
-    assert "📊 Taxa de sucesso: *50.0%*" in result.stdout
+    # A taxa exclui os não testados: 200/300, não 200/400.
+    assert "📊 Taxa de sucesso (só testadas): *66.7%*" in result.stdout
+    assert "*50.0%*" not in result.stdout
     assert "20000.0%" not in result.stdout

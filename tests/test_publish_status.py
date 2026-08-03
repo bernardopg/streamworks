@@ -120,7 +120,9 @@ def test_write_status_is_valid_json(tmp_path: Path) -> None:
     root.mkdir()
     output = tmp_path / "public" / "pipeline-status.json"
 
-    payload = publish_status.write_status(root, output)
+    # A lista de processos vem explícita: sem isso o teste lê a tabela real e
+    # falha quando outro teste ainda tem um `run_pipeline_remote.sh` saindo.
+    payload = publish_status.write_status(root, output, process_commands=[])
 
     assert output.is_file()
     assert output.stat().st_mode & 0o777 == 0o644

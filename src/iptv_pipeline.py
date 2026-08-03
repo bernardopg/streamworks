@@ -391,8 +391,13 @@ else:
 # manifests lentos e mantém a falha inconclusiva elegível à histerese.
 DEFAULT_ACTIVE_PROBE_TIMEOUT = int(os.environ.get("IPTV_ACTIVE_PROBE_TIMEOUT", "30"))
 DEFAULT_HOST_PREFILTER = _env_flag("IPTV_HOST_PREFILTER", True)
+# O limiar antigo (5000) foi calibrado para uma forma de catálogo que não existe
+# mais: em 2026-08-03 o maior host tinha 442 URLs e só 3 passavam de 300, então
+# o prefiltro nunca disparava (``host_prefilter_skipped: 0`` em todos os runs) e
+# o circuit-breaker ficava como único freio, já com o host testado. Com 150 o
+# amostrador cobre a cauda pesada gastando ``_SAMPLE`` probes por host.
 DEFAULT_HOST_PREFILTER_MIN_URLS = int(
-    os.environ.get("IPTV_HOST_PREFILTER_MIN_URLS", "5000")
+    os.environ.get("IPTV_HOST_PREFILTER_MIN_URLS", "150")
 )
 DEFAULT_HOST_PREFILTER_SAMPLE = int(os.environ.get("IPTV_HOST_PREFILTER_SAMPLE", "25"))
 DEFAULT_HOST_PREFILTER_SAMPLE_LARGE = int(
@@ -425,6 +430,13 @@ DEFAULT_HOST_CIRCUIT_PROBE_EVERY = int(
 # D4: quantos runs consecutivos um stream já publicado sobrevive a falhas
 # inconclusivas antes de sair do funcional. 0 desliga a histerese.
 DEFAULT_FUNCTIONAL_GRACE_RUNS = int(os.environ.get("IPTV_FUNCTIONAL_GRACE_RUNS", "2"))
+# Carência maior para quem sequer foi testado: um stream pulado pelo
+# circuit-breaker ou pelo prefiltro não produziu veredito nenhum, e gastar a
+# mesma carência de uma falha real derrubava streams sadios só porque o host
+# ficou fora do run. Em 2026-08-03, 2193 streams foram pulados e a histerese
+# segurou apenas 767. O teto continua existindo para que um host morto de vez
+# não fique publicado para sempre: 6 runs ≈ 3 dias nas duas janelas diárias.
+DEFAULT_UNTESTED_GRACE_RUNS = int(os.environ.get("IPTV_UNTESTED_GRACE_RUNS", "6"))
 FUNCTIONAL_GRACE_PATH = DATA_DIR / "functional_grace.json"
 
 URL_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*://")
@@ -5070,6 +5082,17 @@ def _is_inconclusive_failure(detail: str) -> bool:
     )
 
 
+def _is_untested_skip(detail: str) -> bool:
+    """True quando o stream não chegou a ser testado no run.
+
+    Vale para o prefiltro por host e para o stream pulado com o circuito do host
+    aberto. É a mesma regra usada por ``_summarize_validation_outcomes`` para
+    contar ``not_tested``, para que a histerese e o relatório nunca discordem
+    sobre o que foi testado.
+    """
+    return detail.startswith("[host-prefilter]") or "failure=skipped_host" in detail
+
+
 def _grace_key(url: str) -> str:
     """Identidade estável e sem segredo para o estado de histerese."""
     return hashlib.sha256(url.encode("utf-8")).hexdigest()[:16]
@@ -5106,6 +5129,7 @@ def _apply_functional_hysteresis(
     now_published: dict[str, int] = {}
     new_misses: dict[str, int] = {}
     held = 0
+    held_untested = 0
     expired = 0
     for entry, ok, detail in results:
         key = _grace_key(entry.url)
@@ -5113,27 +5137,31 @@ def _apply_functional_hysteresis(
             published.append(entry)
             now_published[key] = 1
             continue
-        if (
-            DEFAULT_FUNCTIONAL_GRACE_RUNS <= 0
-            or key not in previous
-            or not _is_inconclusive_failure(detail)
-        ):
+        untested = _is_untested_skip(detail)
+        limit = (
+            DEFAULT_UNTESTED_GRACE_RUNS if untested else DEFAULT_FUNCTIONAL_GRACE_RUNS
+        )
+        if limit <= 0 or key not in previous or not _is_inconclusive_failure(detail):
             continue
         count = misses.get(key, 0) + 1
-        if count > DEFAULT_FUNCTIONAL_GRACE_RUNS:
+        if count > limit:
             expired += 1
             continue
         new_misses[key] = count
         now_published[key] = 1
         published.append(entry)
         held += 1
+        if untested:
+            held_untested += 1
     atomic_write_json(
         FUNCTIONAL_GRACE_PATH, {"published": now_published, "misses": new_misses}
     )
     return published, {
         "held": held,
+        "held_untested": held_untested,
         "expired": expired,
         "grace_runs": DEFAULT_FUNCTIONAL_GRACE_RUNS,
+        "untested_grace_runs": DEFAULT_UNTESTED_GRACE_RUNS,
     }
 
 
@@ -5152,7 +5180,7 @@ def _summarize_validation_outcomes(
     for entry, ok, detail in results:
         if ok:
             continue
-        if detail.startswith("[host-prefilter]") or "failure=skipped_host" in detail:
+        if _is_untested_skip(detail):
             not_tested_count += 1
             reason = (
                 "host_prefilter"
@@ -5668,8 +5696,10 @@ def validate_playlist(
     if grace_stats["held"] or grace_stats["expired"]:
         feedback(
             f"validate: histerese manteve {grace_stats['held']:,} streams no "
-            f"funcional e aposentou {grace_stats['expired']:,} apos "
-            f"{grace_stats['grace_runs']} runs de carencia"
+            f"funcional ({grace_stats['held_untested']:,} sequer testados) e "
+            f"aposentou {grace_stats['expired']:,} apos "
+            f"{grace_stats['grace_runs']} runs de carencia "
+            f"({grace_stats['untested_grace_runs']} para nao testados)"
         )
     outcome_summary = _summarize_validation_outcomes(
         results, published_count=len(valid), held_count=grace_stats["held"]
@@ -6541,8 +6571,16 @@ def _performance_summary(
     """Cria baseline robusto e classifica a qualidade da publicação atual."""
     current_valid = float(metrics.get("validated_entries", 0) or 0)
     current_checked = float(metrics.get("checked_entries", 0) or 0)
+    # A taxa mede saúde por stream *testado*. Dividir pelo pool inteiro joga os
+    # pulados pelo circuit-breaker no denominador: em 2026-08 eles oscilaram
+    # entre 1326 e 2193 por run e sozinhos derrubaram a taxa de 52,4% para
+    # 49,1%, abrindo alerta de degradação enquanto a taxa por stream testado
+    # ficava estável entre 53,4% e 54,9%. ``checked_entries`` continua sendo o
+    # pool, que alimenta o baseline de volume; só o denominador da taxa muda.
+    current_not_tested = float(metrics.get("validation_not_tested", 0) or 0)
+    current_tested = max(0.0, current_checked - current_not_tested)
     current_rate = (
-        round(current_valid / current_checked * 100, 2) if current_checked else 0.0
+        round(current_valid / current_tested * 100, 2) if current_tested else 0.0
     )
     prior = [
         row
@@ -6640,6 +6678,8 @@ def _performance_summary(
         "current": {
             "valid": int(current_valid),
             "checked": int(current_checked),
+            "tested": int(current_tested),
+            "not_tested": int(current_not_tested),
             "success_rate": current_rate,
         },
         "vs_baseline": {

@@ -433,12 +433,27 @@ sigla ISO em maiúsculas para os demais) e, na falta dos dois, para `Geral`.
 | `IPTV_ACTIVE_PROBE`                   | auto     | Probe ativo com `ffmpeg`. Auto: `0` sob proxy SOCKS (anti-vazamento de IP), `1` caso contrário. Force com `0`/`1` |
 | `IPTV_ACTIVE_PROBE_TIMEOUT`           | `30`     | Orçamento máximo do `ffmpeg` por stream, também limitado por `IPTV_TIMEOUT`; `0` herda o timeout geral |
 | `IPTV_HOST_PREFILTER`                 | `1`      | Amostra hosts de alto volume e pula os claramente “mortos”    |
-| `IPTV_HOST_PREFILTER_MIN_URLS`        | `5000`   | Só aplica host-prefilter acima desse volume por host          |
+| `IPTV_HOST_PREFILTER_MIN_URLS`        | `150`    | Só aplica host-prefilter acima desse volume por host          |
 | `IPTV_HOST_PREFILTER_SAMPLE`          | `25`     | Quantidade de URLs usadas na amostra por host                 |
 | `IPTV_HOST_PREFILTER_SAMPLE_LARGE`    | `100`    | Tamanho de amostra para hosts muito grandes                   |
 | `IPTV_HOST_PREFILTER_LARGE_HOST_URLS` | `100000` | A partir desse volume, usa a amostra grande                   |
 | `IPTV_HOST_PREFILTER_MIN_SUCCESS_PCT` | `2`      | Se a amostra ficar abaixo desse % de sucesso, host é pulado   |
 | `IPTV_HOST_PREFILTER_TIMEOUT`         | `5`      | Timeout por URL durante a amostragem do host-prefilter        |
+
+O limiar de `IPTV_HOST_PREFILTER_MIN_URLS` precisa caber no catálogo real: com
+5000 o prefiltro nunca disparava, porque em 2026-08-03 o maior host tinha 442
+URLs e só 8 passavam de 150.
+
+### Histerese do funcional
+
+Um stream já publicado sobrevive a falhas inconclusivas por alguns runs antes de
+sair do funcional. Falha definitiva (404, 403, 410, conteúdo inválido) remove na
+hora, sem carência.
+
+| Variável | Padrão | Descrição |
+| --- | --- | --- |
+| `IPTV_FUNCTIONAL_GRACE_RUNS` | `2` | Runs de carência para stream testado que falhou de forma inconclusiva. `0` desliga a histerese. |
+| `IPTV_UNTESTED_GRACE_RUNS` | `6` | Runs de carência para stream que sequer foi testado (circuito do host aberto ou prefiltrado). O teto evita que host morto de vez fique publicado para sempre. |
 
 ### HTTP assíncrono (P2, preflight)
 

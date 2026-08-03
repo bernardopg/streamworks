@@ -282,8 +282,13 @@ def _atomic_write_json(output: Path, payload: dict[str, object]) -> None:
             pass
 
 
-def write_status(root: Path, output: Path) -> dict[str, object]:
-    payload = build_status(root)
+def write_status(
+    root: Path,
+    output: Path,
+    *,
+    process_commands: Iterable[str] | None = None,
+) -> dict[str, object]:
+    payload = build_status(root, process_commands=process_commands)
     _atomic_write_json(output, payload)
     return payload
 
