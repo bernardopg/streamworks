@@ -113,6 +113,7 @@ from iptv_pipeline import (  # noqa: E402
     render_validation_report_html,
     runs_list,
     scan_logos,
+    snapshot_rollback,
     suggest_quarantine,
     suggest_quarantine_trend,
     source_reliability,
@@ -2146,6 +2147,24 @@ def build_parser() -> argparse.ArgumentParser:
         help="remove de fato; sem esta flag é dry-run",
     )
     p.set_defaults(func=lambda args: prune_snapshots(keep=args.keep, apply=args.apply))
+
+    p = sub.add_parser(
+        "snapshot-rollback",
+        help="reaponta current.json para um snapshot publicado anterior",
+    )
+    p.add_argument(
+        "--run-id",
+        default="",
+        help="snapshot alvo; vazio usa o anterior íntegro mais recente",
+    )
+    p.add_argument(
+        "--apply",
+        action="store_true",
+        help="troca o ponteiro de fato; sem esta flag é dry-run",
+    )
+    p.set_defaults(
+        func=lambda args: snapshot_rollback(run_id=args.run_id, apply=args.apply)
+    )
 
     p = sub.add_parser(
         "hosts-block",

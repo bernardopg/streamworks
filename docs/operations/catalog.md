@@ -159,6 +159,85 @@ ponteiro atual, preserve os arquivos para diagnóstico e execute uma nova rotina
 somente após corrigir a causa; não copie manualmente arquivos parciais para
 `playlists/current/`.
 
+## Rollback da geração servida aos clientes
+
+`catalog-rollback` desfaz a troca de modo do catálogo. Ele **não** muda o que
+Web, Electron e Android baixam: essa geração vem do snapshot apontado por
+`playlists/current.json`, e o servidor deriva dela tanto `/api/catalog-snapshot`
+(v1) quanto o manifesto e os chunks de `/api/catalog-v2/*`. Para voltar os
+clientes a uma geração anterior sem reexecutar o pipeline:
+
+```bash
+streamworks snapshot-rollback                       # dry-run: mostra o alvo
+streamworks snapshot-rollback --apply               # anterior íntegro mais recente
+streamworks snapshot-rollback --run-id RUN_ID --apply
+```
+
+O comando recalcula o SHA-256 de cada arquivo listado no `manifest.json` do
+snapshot alvo e só então escreve o ponteiro, de forma atômica. Um snapshot
+truncado, editado ou sem manifesto é recusado com o ponteiro público intacto;
+sem `--run-id`, snapshots corrompidos são pulados em vez de escolhidos. O novo
+ponteiro registra `previous_run_id`, que `snapshots-prune` já trata como
+protegido — a geração de onde você saiu continua disponível para roll forward.
+
+Roll forward é o mesmo comando com o `run_id` anterior. Quem decide é quem
+opera a release; a evidência a anexar é o JSON de saída dos dois comandos e o
+`run_id` do manifesto v2 antes e depois.
+
+Limites conhecidos:
+
+- O `daily` seguinte publica um snapshot novo e reassume o ponteiro. Um
+  rollback só sobrevive à próxima execução se a causa for corrigida ou o cron
+  for pausado.
+- As gerações v2 são derivadas em memória, com no máximo duas por processo.
+  Depois do rollback, um cliente que estava baixando chunks da geração antiga
+  refaz o download a partir do manifesto novo; reinício do serviço tem o mesmo
+  efeito. O cache anterior do Android só é substituído após validar contrato,
+  `run_id`, tamanho e hash, então nenhuma dessas transições destrói catálogo
+  válido no aparelho.
+- Clientes com `If-None-Match` recebem `200` com o manifesto revertido em vez
+  de `304`, porque o ETag acompanha o `run_id`.
+- `catalog-active.json` e `catalog-promotion.json` continuam apontando para o
+  run mais novo: o rollback da geração servida é independente do modo do
+  catálogo. `catalog-verify` permanece válido porque o ponteiro reescrito
+  carrega o manifesto do snapshot alvo, e `catalog-active-status` avalia o run
+  do próprio ponteiro active, não o de `current.json`.
+
+### Ensaio de 2026-08-03
+
+Primeiro ensaio contra os 11 snapshots reais do droplet, com o ponteiro público
+isolado em `/tmp/drill` (o daily estava em execução, então a geração servida não
+foi tocada):
+
+| Passo | Resultado |
+| --- | --- |
+| Dry-run | escolheu o snapshot anterior íntegro, 38 arquivos verificados, 1,96 s |
+| Rollback | ponteiro trocado com `previous_run_id` gravado, 1,17 s |
+| Roll forward | geração original restaurada por `--run-id`, 1,35 s |
+| `--run-id` inexistente | recusado com `FileNotFoundError`, ponteiro intacto |
+
+Verificar 38 artefatos de um snapshot real custa cerca de 2 s, então o tempo de
+recuperação é dominado por quem decide, não pelo comando.
+
+Depois, com o daily encerrado (2h32m, run `a5d40add`), o ensaio foi repetido
+sobre a geração realmente servida:
+
+| Passo | Resultado |
+| --- | --- |
+| Baseline | manifesto v2 servia `a5d40add` com 59 chunks |
+| Rollback | `snapshot-rollback --apply` voltou para `e68e48e3`; manifesto público refletiu a troca em 28 s |
+| Roll forward | `--run-id a5d40add --apply` restaurou a geração corrente em 26 s |
+| Depois | manifesto em `200` com 0,52–0,56 s, serviços ativos, `previous_run_id` preservado |
+
+Tempo máximo de recuperação observado: **menos de um minuto**, decisão à parte.
+
+Durante a janela de troca, algumas requisições ao manifesto não responderam em
+20 s. A causa é conhecida: mudar o ponteiro invalida o cache do servidor, e a
+próxima requisição reprocessa a playlist inteira segurando o lock do store
+antes de rederivar os chunks v2. Trate a troca como uma indisponibilidade curta
+do catálogo remoto, não como uma operação transparente — o cliente Android
+mantém o cache anterior enquanto isso.
+
 ## Procedimento de recuperação
 
 1. Execute `catalog-verify` e guarde o JSON de saída.

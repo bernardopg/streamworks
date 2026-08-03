@@ -138,19 +138,31 @@ class TestParsePerformance:
         assert elapsed < 8.0, f"parse 50k levou {elapsed:.2f}s (limite 8s)"
 
     def test_parse_scales_linearly(self, large_m3u_10k, large_m3u_50k):
-        """50k não deve ser mais que 8x mais lento que 10k (escala ~linear)."""
-        src = SourceSpec("bench", "https://bench.test/bench.m3u", "Bench")
-        t0 = time.monotonic()
-        iptv_pipeline.parse_playlist_file(large_m3u_10k, src)
-        t_10k = time.monotonic() - t0
+        """50k não deve ser mais que 8x mais lento que 10k (escala ~linear).
 
-        t0 = time.monotonic()
-        iptv_pipeline.parse_playlist_file(large_m3u_50k, src)
-        t_50k = time.monotonic() - t0
+        O parse de 10k dura dezenas de milissegundos: uma única amostra é
+        dominada por ruído de agendamento em runner compartilhado e já reprovou
+        a tag v1.2.1 com 9,2x sem regressão real. Warmup mais mediana de três
+        execuções mantêm o sinal de escala sem a flutuação.
+        """
+        src = SourceSpec("bench", "https://bench.test/bench.m3u", "Bench")
+
+        def _median_seconds(path: Path) -> float:
+            iptv_pipeline.parse_playlist_file(path, src)  # warmup: cache de I/O
+            samples = []
+            for _ in range(3):
+                t0 = time.monotonic()
+                iptv_pipeline.parse_playlist_file(path, src)
+                samples.append(time.monotonic() - t0)
+            return statistics.median(samples)
+
+        t_10k = _median_seconds(large_m3u_10k)
+        t_50k = _median_seconds(large_m3u_50k)
 
         ratio = t_50k / max(t_10k, 0.001)
         assert ratio < 8.0, (
-            f"ratio 50k/10k = {ratio:.1f}x (limite 8x) — regressão de escala"
+            f"ratio 50k/10k = {ratio:.1f}x (limite 8x) — regressão de escala; "
+            f"medianas 10k={t_10k * 1000:.0f}ms 50k={t_50k * 1000:.0f}ms"
         )
 
 

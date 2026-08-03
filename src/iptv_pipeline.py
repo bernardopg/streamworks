@@ -7299,6 +7299,97 @@ def prune_snapshots(keep: int = 10, apply: bool = False) -> dict[str, object]:
     return result
 
 
+def snapshot_rollback(run_id: str = "", apply: bool = False) -> dict[str, object]:
+    """Reaponta ``current.json`` para um snapshot publicado anterior.
+
+    Rollback de release: troca a geração servida a Web, Electron e Android sem
+    reexecutar o pipeline. O ponteiro só é escrito depois de reconferir cada
+    hash do manifesto, então um snapshot truncado ou editado é recusado antes
+    de virar a geração pública. Sem ``run_id`` escolhe o snapshot íntegro mais
+    recente diferente do atual. Sem ``apply`` é dry-run.
+    """
+    pointer = read_json_file(CURRENT_SNAPSHOT_POINTER, {})
+    current_run = str(pointer.get("run_id") or "") if isinstance(pointer, dict) else ""
+    snapshots = (
+        sorted(
+            (p for p in SNAPSHOTS_DIR.iterdir() if p.is_dir()),
+            key=lambda p: p.stat().st_mtime,
+            reverse=True,
+        )
+        if SNAPSHOTS_DIR.is_dir()
+        else []
+    )
+
+    def _verify(target: Path) -> tuple[dict[str, object], list[str]]:
+        manifest = read_json_file(target / "manifest.json", {})
+        if not isinstance(manifest, dict) or not manifest.get("run_id"):
+            return {}, ["manifest.json ausente ou inválido"]
+        hashes = manifest.get("sha256")
+        if not isinstance(hashes, dict) or not hashes:
+            return {}, ["manifesto sem hashes"]
+        problems: list[str] = []
+        for relative, expected in sorted(hashes.items()):
+            path = target / str(relative)
+            if not path.is_file():
+                problems.append(f"{relative}: ausente")
+                continue
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            if digest != expected:
+                problems.append(f"{relative}: hash divergente")
+        return manifest, problems
+
+    def _pick_previous() -> tuple[Path, dict[str, object]]:
+        rejected: list[str] = []
+        for candidate in snapshots:
+            if candidate.name == current_run:
+                continue
+            found, problems = _verify(candidate)
+            if problems:
+                rejected.append(f"{candidate.name}: {problems[0]}")
+                continue
+            return candidate, found
+        detail = f" ({'; '.join(rejected)})" if rejected else ""
+        raise RuntimeError(f"nenhum snapshot anterior íntegro disponível{detail}")
+
+    if run_id:
+        target = SNAPSHOTS_DIR / run_id
+        if not target.is_dir():
+            raise FileNotFoundError(f"snapshot inexistente: {target}")
+        manifest, problems = _verify(target)
+        if problems:
+            raise RuntimeError(f"snapshot {run_id} inválido: {'; '.join(problems)}")
+    else:
+        target, manifest = _pick_previous()
+
+    hashes = manifest.get("sha256")
+    result: dict[str, object] = {
+        "apply": apply,
+        "run_id": str(manifest.get("run_id", target.name)),
+        "previous_run_id": current_run,
+        "snapshot": str(target),
+        "verified_files": len(hashes) if isinstance(hashes, dict) else 0,
+    }
+    if apply:
+        atomic_write_json(
+            CURRENT_SNAPSHOT_POINTER,
+            {
+                **manifest,
+                "snapshot": str(target),
+                "previous_run_id": current_run,
+                "rolled_back_at": now_iso(),
+            },
+        )
+        result["status"] = "rolled_back"
+    else:
+        result["status"] = "dry_run"
+    feedback(
+        f"snapshot-rollback: {current_run or '(sem ponteiro)'} -> {result['run_id']} "
+        f"({result['verified_files']} arquivos verificados"
+        f"{'' if apply else ', dry-run'})"
+    )
+    return result
+
+
 # D1: cada estágio já grava o próprio relatório em ``data/reports/<dia>``.
 # Reembutir essas listas em ``daily.json`` custava 182 MB por execução em
 # produção sem acrescentar informação. O relatório em memória continua íntegro

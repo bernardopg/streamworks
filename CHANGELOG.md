@@ -7,6 +7,20 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Adicionado
+
+- `streamworks snapshot-rollback` devolve a geração servida a Web, Electron e
+  Android para um snapshot anterior sem reexecutar o pipeline. O ponteiro só é
+  trocado depois de reconferir cada SHA-256 do manifesto, é dry-run por padrão
+  e registra `previous_run_id` para o roll forward.
+
+### Corrigido
+
+- O benchmark de escala de parse comparava wall-clocks de dezenas de
+  milissegundos e reprovou a tag `v1.2.1` com 9,2x sem regressão real. Passou a
+  usar warmup e mediana de três execuções, e `python-benchmarks` voltou a ser
+  gate bloqueante na CI.
+
 ## [1.2.1] - 2026-08-02
 
 ### Corrigido
