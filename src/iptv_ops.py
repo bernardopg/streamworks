@@ -25,6 +25,7 @@ import webbrowser
 import zipfile
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import IO, Any, Callable, Iterable
 from urllib.parse import urljoin, urlparse
@@ -1664,6 +1665,95 @@ def diagnostics_report(
     return iptv_diagnostics.format_text(report)
 
 
+def release_canary(
+    *,
+    stages_min: list[int],
+    min_events: int = 20,
+    auto_rollback: bool = False,
+    slo_path: Path | None = None,
+    events_path: Path | None = None,
+    save: Path | None = None,
+    sleeper: Callable[[float], None] = time.sleep,
+    clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
+) -> dict[str, object]:
+    """Observa a geração recém-publicada em janelas crescentes.
+
+    Web, Electron e Android não têm rollout por porcentagem: cada cliente
+    sincroniza quando abre. A exposição, então, cresce com o tempo, e é o tempo
+    que este comando escalona — 5, 15, 30 minutos, por exemplo. A cada parada o
+    diagnóstico é remontado desde o início do canário; um SLO violado
+    interrompe a promoção na hora, em vez de esperar a reclamação do usuário.
+
+    Um canário sem tráfego não é canário: abaixo de ``min_events`` no estágio a
+    promoção é recusada, porque SLO sem amostra nunca reprova. Com
+    ``auto_rollback`` o ponteiro volta para o snapshot anterior íntegro antes de
+    o comando sair com código 2.
+    """
+    if not stages_min:
+        raise ValueError("informe ao menos um estágio de observação")
+    started = clock()
+    stages: list[dict[str, object]] = []
+    elapsed = 0
+    for index, minutes in enumerate(sorted(stages_min), start=1):
+        wait = max(minutes - elapsed, 0)
+        if wait:
+            sleeper(wait * 60)
+            elapsed = minutes
+        report = iptv_diagnostics.build_report(
+            since=started, events_path=events_path, slo_path=slo_path
+        )
+        window = report.get("window")
+        seen = int(window.get("events", 0)) if isinstance(window, dict) else 0
+        healthy = bool(report.get("healthy"))
+        enough = seen >= min_events
+        stage = {
+            "stage": index,
+            "minutes": minutes,
+            "events": seen,
+            "healthy": healthy,
+            "enough_traffic": enough,
+            "finding": report.get("summary", ""),
+        }
+        stages.append(stage)
+        if healthy and enough:
+            feedback(
+                f"canário {index}/{len(stages_min)} ok em {minutes} min ({seen} eventos)"
+            )
+            continue
+        reason = "slo_violado" if not healthy else "trafego_insuficiente"
+        result: dict[str, object] = {
+            "status": "paused",
+            "reason": reason,
+            "started_at": started.isoformat(timespec="seconds"),
+            "stages": stages,
+            "report": report,
+        }
+        if auto_rollback:
+            result["rollback"] = snapshot_rollback(apply=True)
+        if save is not None:
+            save.parent.mkdir(parents=True, exist_ok=True)
+            save.write_text(
+                json.dumps(result, ensure_ascii=False, indent=2) + "\n",
+                encoding="utf-8",
+            )
+        print(iptv_diagnostics.format_text(report))
+        feedback(f"canário pausado no estágio {index}: {reason}")
+        raise SystemExit(2)
+    result = {
+        "status": "promoted",
+        "reason": "",
+        "started_at": started.isoformat(timespec="seconds"),
+        "stages": stages,
+    }
+    if save is not None:
+        save.parent.mkdir(parents=True, exist_ok=True)
+        save.write_text(
+            json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        )
+    feedback(f"canário promovido após {len(stages)} estágios")
+    return result
+
+
 _HAS_RICH_ARGPARSE = _HelpFormatter is not argparse.HelpFormatter
 
 
@@ -2235,6 +2325,42 @@ def build_parser() -> argparse.ArgumentParser:
             ),
             save=Path(args.save).expanduser() if args.save else None,
             strict=args.strict,
+        )
+    )
+
+    p = sub.add_parser(
+        "release-canary",
+        help="observa a geração publicada em janelas crescentes e pausa em SLO violado",
+    )
+    p.add_argument(
+        "--stages",
+        default="5,15,30",
+        help="minutos acumulados de observação por estágio (padrão: 5,15,30)",
+    )
+    p.add_argument(
+        "--min-events",
+        type=int,
+        default=20,
+        help="amostra mínima por estágio; abaixo disso o canário não promove",
+    )
+    p.add_argument(
+        "--auto-rollback",
+        action="store_true",
+        help="reaponta current.json para o snapshot anterior ao pausar",
+    )
+    p.add_argument("--slo-file", default="", help="arquivo de SLOs alternativo")
+    p.add_argument("--events-file", default="", help="trilha JSONL específica")
+    p.add_argument("--save", default="", help="grava o resultado JSON neste caminho")
+    p.set_defaults(
+        func=lambda args: release_canary(
+            stages_min=[int(part) for part in args.stages.split(",") if part.strip()],
+            min_events=args.min_events,
+            auto_rollback=args.auto_rollback,
+            slo_path=Path(args.slo_file).expanduser() if args.slo_file else None,
+            events_path=(
+                Path(args.events_file).expanduser() if args.events_file else None
+            ),
+            save=Path(args.save).expanduser() if args.save else None,
         )
     )
 

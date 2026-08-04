@@ -335,6 +335,99 @@ class TestDiagnosticsCli:
         assert "SLOs:" in texto
 
 
+class TestReleaseCanary:
+    # A trilha é escrita antes da chamada, então o canário precisa começar
+    # "no passado" para enxergá-la — é o mesmo relógio que o comando usa.
+    inicio = staticmethod(lambda: datetime.now(timezone.utc) - timedelta(minutes=1))
+
+    def _trilha(self, tmp_path, quantidade, **fields):
+        path = tmp_path / "events.jsonl"
+        path.write_text(
+            "\n".join(json.dumps(api_event(**fields)) for _ in range(quantidade))
+            + "\n",
+            encoding="utf-8",
+        )
+        return path
+
+    def test_promove_quando_saudavel_com_amostra(self, tmp_path):
+        import iptv_ops
+
+        esperas = []
+        resultado = iptv_ops.release_canary(
+            stages_min=[5, 15],
+            min_events=3,
+            events_path=self._trilha(tmp_path, 5),
+            sleeper=esperas.append,
+            clock=self.inicio,
+        )
+        assert resultado["status"] == "promoted"
+        # Estágios acumulam: 5 min e depois só mais 10, não 15.
+        assert esperas == [300, 600]
+
+    def test_pausa_sem_trafego_mesmo_com_slo_verde(self, tmp_path):
+        import iptv_ops
+
+        with pytest.raises(SystemExit) as exc:
+            iptv_ops.release_canary(
+                stages_min=[5],
+                min_events=10,
+                events_path=self._trilha(tmp_path, 2),
+                sleeper=lambda _: None,
+            )
+        assert exc.value.code == 2
+
+    def test_pausa_e_grava_motivo_quando_slo_viola(self, tmp_path):
+        import iptv_ops
+
+        destino = tmp_path / "canario.json"
+        with pytest.raises(SystemExit):
+            iptv_ops.release_canary(
+                stages_min=[5],
+                min_events=1,
+                events_path=self._trilha(tmp_path, 4, duration_ms=9000.0),
+                save=destino,
+                sleeper=lambda _: None,
+                clock=self.inicio,
+            )
+        payload = json.loads(destino.read_text(encoding="utf-8"))
+        assert payload["status"] == "paused"
+        assert payload["reason"] == "slo_violado"
+        assert payload["stages"][0]["events"] == 4
+
+    def test_auto_rollback_reaponta_antes_de_sair(self, tmp_path, monkeypatch):
+        import iptv_ops
+
+        chamadas = []
+        monkeypatch.setattr(
+            iptv_ops,
+            "snapshot_rollback",
+            lambda **kwargs: chamadas.append(kwargs) or {"status": "rolled_back"},
+        )
+        destino = tmp_path / "canario.json"
+        with pytest.raises(SystemExit):
+            iptv_ops.release_canary(
+                stages_min=[5],
+                min_events=1,
+                auto_rollback=True,
+                events_path=self._trilha(tmp_path, 4, duration_ms=9000.0),
+                save=destino,
+                sleeper=lambda _: None,
+                clock=self.inicio,
+            )
+        assert chamadas == [{"apply": True}]
+        payload = json.loads(destino.read_text(encoding="utf-8"))
+        assert payload["rollback"]["status"] == "rolled_back"
+
+    def test_cli_registra_o_subcomando(self, tmp_path):
+        import iptv_ops
+
+        args = iptv_ops.build_parser().parse_args(
+            ["release-canary", "--stages", "1,2", "--min-events", "0"]
+        )
+        assert args.stages == "1,2"
+        assert args.min_events == 0
+
+
 class TestBackendIsolado:
     def test_servidor_sobe_no_modo_isolado_usado_pelo_hub(self):
         """O Hub spawna `python3 -I src/control_room_server.py`.

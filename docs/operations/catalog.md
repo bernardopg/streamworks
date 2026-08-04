@@ -238,6 +238,42 @@ antes de rederivar os chunks v2. Trate a troca como uma indisponibilidade curta
 do catálogo remoto, não como uma operação transparente — o cliente Android
 mantém o cache anterior enquanto isso.
 
+## Canário observado da geração publicada
+
+Web, Electron e Android não têm rollout por porcentagem: cada cliente
+sincroniza quando abre, então a exposição cresce com o tempo. `release-canary`
+escalona esse tempo e decide com os mesmos SLOs do `diagnostics-report`:
+
+```bash
+streamworks release-canary                              # 5, 15 e 30 minutos
+streamworks release-canary --stages 10,30 --min-events 50
+streamworks release-canary --auto-rollback --save canario.json
+```
+
+A cada parada o diagnóstico é remontado desde o início do canário. SLO violado
+pausa a promoção na hora e o comando sai com código 2; com `--auto-rollback` o
+ponteiro volta para o snapshot anterior íntegro antes de sair, pelo mesmo
+caminho verificado do `snapshot-rollback`.
+
+Amostra abaixo de `--min-events` também pausa: SLO sem amostra nunca reprova, e
+um canário sem tráfego só provaria que ninguém sincronizou. Aperte um limite
+específico da janela com `IPTV_SLO_<NOME>` — por exemplo
+`IPTV_SLO_API_LATENCY_MS_P95=800 streamworks release-canary`.
+
+### Downgrade dos clientes (ensaio de 2026-08-04)
+
+| Cliente | Procedimento | Resultado |
+| --- | --- | --- |
+| Hub Linux | executar o AppImage da versão anterior (`tools/smoke_linux_package.sh`) | 1.2.0 subiu o backend portátil e respondeu `/api/state` |
+| Android | `adb install -r -d` do APK anterior sobre o atual | 1.2.1 → 1.2.0 aceito sem desinstalar; `MainActivity` retomada em 1,3 s, sem `AndroidRuntime` no logcat |
+
+O AppImage é autocontido, então voltar de versão é trocar o arquivo executado;
+nenhuma migração de perfil é necessária. No Android o `-d` foi aceito e os
+dados do app sobreviveram ao downgrade — se uma versão futura recusar,
+desinstalar e reinstalar refaz o pareamento, e o catálogo é rebaixado sozinho
+no primeiro sync, porque o cliente só substitui o cache após validar contrato,
+`run_id`, tamanho e hash.
+
 ## Procedimento de recuperação
 
 1. Execute `catalog-verify` e guarde o JSON de saída.
