@@ -41,3 +41,11 @@ fallbacks.
   permite adicionar à Tela de Início na rede local.
 
 Diagnóstico do browser: `http://IP-DO-HOST:8472/app/diag.html`.
+
+## Onde a PWA existe (e onde não existe)
+
+A PWA é servida pelo backend Python que você mesmo inicia com `streamworks
+web`. Ela **não** está publicada no droplet: o Caddy remoto expõe apenas
+playlists, o dashboard operacional e as rotas de leitura do catálogo. Não
+existe `https://<host>/app`. Consulte
+[Topologia de frontend](../architecture/overview.md#topologia-de-frontend).

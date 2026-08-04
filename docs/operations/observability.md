@@ -61,8 +61,10 @@ gancho usado pelo canário de release junto com `--strict`.
 
 Regras da trilha, todas verificadas por teste:
 
-- SLO sem amostra nunca reprova: janela vazia não pausa release por falta de
-  tráfego.
+- SLO sem amostra nunca reprova: uma janela vazia não gera violação. Quem trata
+  a ausência de tráfego é o canário, com `--min-events` (ver
+  [Canário de release](#canário-de-release)) — SLO verde por silêncio não vale
+  como aprovação.
 - Campos sensíveis (`url`, `token`, `authorization`, `cookie`, `secret`…) são
   substituídos por `[redacted]` e todo valor é cortado em 220 caracteres, então
   o relatório pode ser anexado a issue ou MR.
@@ -128,8 +130,36 @@ conteúdo integral. `IPTV_DAILY_REPORT_MAX_INLINE_BYTES=0` desativa a poda.
 6. Reative fontes em quarentena somente após streak de revival e revisão do
    domínio/URL configurado.
 
+## Canário de release
+
+Depois de publicar, a promoção é gradual e observada:
+
+```bash
+streamworks release-canary --save canario.json
+streamworks release-canary --stages 5,10 --min-events 10 --auto-rollback
+```
+
+Cada estágio espera os minutos acumulados de `--stages` (padrão `5,15,30`), lê
+a trilha do período e compara com os SLOs. Três desfechos:
+
+| Desfecho              | Condição                                   | Código |
+| --------------------- | ------------------------------------------- | ------ |
+| Promovido             | Todos os estágios verdes                    | `0`    |
+| Pausado por SLO       | Algum orçamento estourou                    | `2`    |
+| Pausado sem amostra   | Menos de `--min-events` eventos no estágio  | `2`    |
+
+`--auto-rollback` reaponta `current.json` para o snapshot anterior antes de
+sair, equivalente a `snapshot-rollback` executado à mão. Ensaio medido em
+2026-08-04: com 18 de 20 eventos o comando pausou por `trafego_insuficiente`;
+repetido com `--min-events 10` promoveu os dois estágios.
+
+Rollback do snapshot e downgrade dos clientes estão em
+[Catálogo e snapshots](catalog.md).
+
 ## Critérios de release
 
 Uma release só está pronta quando lint, tipos, testes Python/Hub/E2E,
 auditorias, builds e pipeline da tag estão verdes. Tags publicadas são
 imutáveis: uma correção posterior recebe nova versão patch.
+
+Distribuição ampla exige, além disso, canário verde e rollback ensaiado.

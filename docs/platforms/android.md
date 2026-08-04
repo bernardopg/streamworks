@@ -5,20 +5,46 @@ snapshot completo publicado pelo Control Room; se o Hub não estiver disponível
 baixa as fontes diretamente, normaliza e agrupa canais no dispositivo. Em ambos
 os casos mantém cache atômico e reproduz pelo Media3.
 
-## Snapshot publicado opcional
+## Modos conectado e standalone
+
+O app tem dois modos e degrada de um para o outro sozinho:
+
+| Modo        | Origem do catálogo                                | Quando entra                                          |
+| ----------- | -------------------------------------------------- | ----------------------------------------------------- |
+| Conectado   | Snapshot publicado pelo Control Room                | Há URL-base configurada e o contrato responde íntegro |
+| Standalone  | Fontes embarcadas, baixadas e normalizadas no aparelho | Sem URL, ou falha de rede, manifesto ou contrato   |
+
+A degradação é silenciosa e o cache anterior continua utilizável: o app só
+substitui o catálogo local depois de receber uma geração completa e coerente.
+URLs nunca entram no diagnóstico.
+
+### Snapshot publicado opcional
 
 Para uma build que consome o catálogo do Hub na LAN, informe a URL-base do
-Control Room. O app consulta `GET /api/catalog-snapshot`, exige o contrato
-`streamworks_catalog_snapshot_v1` com `run_id` e só substitui seu cache depois
-de receber uma geração completa. Falha de rede, manifesto ou contrato volta
-automaticamente ao fluxo standalone; URLs não são registradas no diagnóstico.
+Control Room:
 
 ```bash
 cd apps/android
 ./gradlew assembleDebug -PstreamworksCatalogUrl=http://192.168.1.10:8472
 ```
 
+O app tenta primeiro o contrato v2 (`GET /api/catalog-v2/manifest` mais os
+chunks referenciados, validados por hash e revalidados por ETag) e recai para
+`GET /api/catalog-snapshot` (`streamworks_catalog_snapshot_v1`) quando o
+manifesto v2 não está disponível. Chunks só são aceitos se a URL resolvida
+permanecer sob `/api/catalog-v2/chunks/<run_id>/`, o que impede redirecionar o
+download para outro host. Detalhes e matriz de testes em
+[Contratos do catálogo](../reference/catalog-contracts.md).
+
 Sem a propriedade, ou com o Hub indisponível, não há mudança de comportamento.
+
+### Segurança de rede
+
+Em LAN, o backend aceita apenas clientes de ranges privados, loopback,
+link-local e Tailscale, e endpoints mutáveis exigem token. Remotamente, o Caddy
+do droplet publica só as rotas de leitura do catálogo — o app nunca alcança
+endpoints de controle. HTTP simples é aceito porque parte das fontes IPTV ainda
+não oferece HTTPS.
 
 ## Stack
 
@@ -79,4 +105,19 @@ apps/android/app/src/main/
 ```
 
 O backup automático fica desabilitado para não exportar URLs, favoritos ou
-histórico. HTTP é aceito porque parte das fontes IPTV ainda não oferece HTTPS.
+histórico.
+
+## Downgrade
+
+Voltar para um APK anterior preservando dados exige a flag `-d`:
+
+```bash
+adb install -r -d StreamWorks-Android-<versão-anterior>.apk
+adb shell am start -W -n com.streamworks.android/.MainActivity
+```
+
+Ensaiado em 2026-08-04 de 1.2.1 para 1.2.0: instalação aceita, dados
+preservados e `MainActivity` retomada em 1,3 s. Se o downgrade for recusado, a
+alternativa é desinstalar e reinstalar — o que apaga favoritos, histórico e
+cache do catálogo. O procedimento completo de rollback está em
+[Catálogo e snapshots](../operations/catalog.md).

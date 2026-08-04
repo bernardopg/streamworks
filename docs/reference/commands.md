@@ -508,6 +508,107 @@ O probe baixa só a **cabeça** da playlist (5 MB via Range HTTP,
 tratadas como grandes demais e **não** reativadas automaticamente — a menos que
 o fetch diário também esteja capado (ver `IPTV_FETCH_MAX_BYTES`).
 
+### `source-reliability`
+
+Lê o catálogo e resume, por fonte, a série histórica dos últimos runs: uptime,
+volatilidade e tendência. Serve de insumo para decidir quarentena com base em
+comportamento ao longo do tempo, e não em um único dia ruim.
+
+```bash
+streamworks source-reliability [--runs 10] [--min-total 20]
+```
+
+| Flag          | Padrão | Descrição                                                     |
+| ------------- | ------ | ------------------------------------------------------------- |
+| `--runs`      | `10`   | Tamanho da janela de runs analisada                            |
+| `--min-total` | `20`   | Ignora runs em que a fonte teve menos variantes que este valor |
+
+A janela padrão é a mesma que `catalog-prune` preserva; encurtar a retenção do
+catálogo abaixo de `--runs` cega este relatório.
+
+### `hosts-block`
+
+Sugere (ou aplica) bloqueio de hosts que pararam de responder. No modo padrão
+pega hosts que zeraram na janela; com `--collapse` pega hosts que despencaram
+sem zerar, gravando um TTL para reavaliação.
+
+```bash
+streamworks hosts-block [--runs 3] [--min-streams 100] [--apply]
+streamworks hosts-block --collapse [--floor 50] [--drop-pct 90] [--ttl-days 14] [--apply]
+streamworks hosts-block --host exemplo.tld --apply
+```
+
+| Flag             | Padrão  | Descrição                                                     |
+| ---------------- | ------- | ------------------------------------------------------------- |
+| `--runs`         | `3`     | Janela de runs do catálogo                                    |
+| `--min-streams`  | `100`   | Mínimo de streams do host na janela para ele ser considerado  |
+| `--collapse`     | `false` | Pega hosts que colapsaram (não zeraram) em runs consecutivos  |
+| `--floor`        | `50`    | Teto absoluto de streams ok por run no modo `--collapse`      |
+| `--drop-pct`     | `90`    | Queda mínima frente ao pico no modo `--collapse`              |
+| `--ttl-days`     | `14`    | Dias até reavaliar o auto-bloqueio de colapso                 |
+| `--host`         | —       | Bloqueia exatamente este host, ignorando a sugestão automática |
+| `--apply`        | `false` | Anexa a `config/blocked_hosts.txt`; sem a flag é dry-run       |
+
+No droplet este comando roda diariamente às 20:00 via
+`tools/ci/host_block_remote.sh`.
+
+### `hosts-concentration`
+
+Mostra como os streams se concentram por host e quais hosts caíram em relação
+ao próprio pico. Diagnóstico de leitura apenas — não altera configuração.
+
+```bash
+streamworks hosts-concentration [--min-streams N] [--drop-pct N]
+```
+
+### `catalog-prune`
+
+Remove do catálogo runs antigos e o histórico de validações/fetches associado,
+mantendo o banco em tamanho operável.
+
+```bash
+streamworks catalog-prune                 # dry-run: apenas conta o que sairia
+streamworks catalog-prune --apply
+```
+
+| Flag              | Padrão | Descrição                                                        |
+| ----------------- | ------ | ---------------------------------------------------------------- |
+| `--keep-runs`     | `10`   | Runs preservados — é a janela que `source-reliability` lê        |
+| `--history-runs`  | `60`   | Runs preservados em validações e fetches                         |
+| `--apply`         | `false`| Executa a remoção; sem a flag apenas conta                       |
+
+---
+
+## Release e canário
+
+### `release-canary`
+
+Promove uma release em estágios, observando a trilha de eventos entre eles e
+comparando o resultado com os SLOs de `config/slo.json`. Só avança enquanto
+todos os SLOs seguem verdes.
+
+```bash
+streamworks release-canary                                   # estágios 5, 15 e 30 min
+streamworks release-canary --stages 5,10 --min-events 10
+streamworks release-canary --auto-rollback --save canario.json
+```
+
+| Flag             | Padrão    | Descrição                                                        |
+| ---------------- | --------- | ---------------------------------------------------------------- |
+| `--stages`       | `5,15,30` | Minutos acumulados de observação por estágio                     |
+| `--min-events`   | `20`      | Amostra mínima por estágio; abaixo disso o canário não promove   |
+| `--auto-rollback`| `false`   | Reaponta `current.json` para o snapshot anterior ao pausar        |
+| `--slo-file`     | `config/slo.json` | Arquivo de SLOs alternativo                              |
+| `--events-file`  | trilha do dia | Trilha JSONL específica                                      |
+| `--save`         | —         | Grava o resultado JSON neste caminho                             |
+
+Sem amostra suficiente ele **pausa** em vez de promover às cegas: silêncio na
+trilha não é sinal de saúde. Ao violar um SLO, pausa, grava o motivo e sai com
+código 2 — com `--auto-rollback` o ponteiro volta antes da saída.
+
+O rollback do snapshot servido e o downgrade dos clientes estão em
+[Catálogo e snapshots](../operations/catalog.md).
+
 ---
 
 ## StreamWorks e dashboard web

@@ -69,5 +69,9 @@ para transferências em andamento e rollback.
 
 O endpoint v1 permanece disponível durante a compatibilidade. O cliente tenta
 v2 primeiro e registra o fallback v1; `401/403` nunca cai para v1 nem standalone.
-Rollback operacional continua sendo `streamworks cli catalog-rollback`, que
-move o ponteiro atômico para a geração anterior.
+Rollback operacional é `streamworks snapshot-rollback`, que move o ponteiro
+atômico `current.json` para a geração anterior depois de conferir os SHA-256 do
+manifesto alvo (dry-run por padrão). `catalog-rollback` é outra coisa: ele
+desfaz apenas a troca de modo do catálogo e não muda o que os clientes leem.
+Procedimento, limites e ensaios medidos em
+[Catálogo e snapshots](operations/catalog.md).

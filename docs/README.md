@@ -7,17 +7,20 @@ contém somente instalação, visão geral e comandos de entrada.
 
 - [StreamWorks Hub](platforms/hub.md) — desktop Electron e interface unificada.
 - [Web e iOS](platforms/web-ios.md) — PWA, Safari e acesso pela rede.
-- [Android e Android TV](platforms/android.md) — build, assinatura e instalação.
+- [Android e Android TV](platforms/android.md) — modos, build, assinatura e downgrade.
+- [Distribuição Android](platforms/android-distribution.md) — canais, assinatura e publicação.
 
 ## Arquitetura
 
-- [Visão geral](architecture/overview.md) — componentes, diretórios e fluxo de dados.
+- [Visão geral](architecture/overview.md) — componentes, topologia de frontend e fluxo de dados.
 - [Playback](architecture/playback.md) — HLS, MPEG-TS, DASH, transcode e mpv.
+- [Autenticação do catálogo e contrato v2](catalog-auth-v2.md) — modelo de ameaça, tokens e chunks.
 
 ## Operação e referência
 
 - [Comandos](reference/commands.md) — referência completa da CLI.
 - [Configuração](reference/configuration.md) — fontes, filtros, perfis e ambiente.
+- [Contratos do catálogo](reference/catalog-contracts.md) — versões, compatibilidade e matriz de testes.
 - [Catálogo e snapshots](operations/catalog.md) — integridade, retenção, cutover e recuperação.
 - [Observabilidade](operations/observability.md) — Telegram, watchdog, métricas e diagnóstico.
 - [Kodi](integrations/kodi.md) — IPTV Simple e inputstreams.

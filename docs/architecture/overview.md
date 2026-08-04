@@ -24,8 +24,9 @@ somente IPCs selecionados pelo preload e apresenta o launcher central. O
 renderer React contém catálogo, player, busca, favoritos, histórico,
 estatísticas, configuração e diagnóstico.
 
-O build do renderer também é servido em `/app/`, portanto não existe uma
-segunda implementação web.
+O build do renderer também é servido em `/app/` pelo backend local, portanto
+não existe uma segunda implementação web. Esse caminho não é publicado no
+droplet — veja [Topologia de frontend](#topologia-de-frontend).
 
 ### Núcleo (`src`)
 
@@ -63,6 +64,29 @@ M3U e XMLTV são contratos de saída. O catálogo é estado local e, enquanto
 `IPTV_CATALOG_MODE=shadow`, não altera a exportação. `playlists/current.json`
 é o ponteiro atômico para o snapshot consistente; detalhes operacionais e
 recuperação estão em [Catálogo e snapshots](../operations/catalog.md).
+
+## Topologia de frontend
+
+Há um único renderer React, mas ele não é publicado no servidor remoto:
+
+| Superfície                        | Quem serve                        | Onde                                   |
+| --------------------------------- | --------------------------------- | -------------------------------------- |
+| Renderer React (Hub desktop)      | Electron, a partir do bundle local | `streamworks` / `streamworks desktop`  |
+| Mesmo renderer como PWA           | backend Python na LAN             | `streamworks web` → `http://HOST:8472/app/` |
+| Playlists e dashboard operacional | Caddy no droplet                  | `https://<host>/p/<token>/…`           |
+| Contrato de leitura do catálogo   | Caddy → Control Room (127.0.0.1)  | `https://<host>/catalog/…`             |
+
+O Caddy do droplet (`tools/ci/Caddyfile`) expõe **somente** playlists, o
+dashboard estático e as rotas de leitura do catálogo
+(`/catalog/api/catalog-snapshot`, `/catalog/api/catalog-v2/manifest`,
+`/catalog/api/catalog-v2/chunks/*`); qualquer outro caminho responde 404. Não
+existe `/app` em produção: `/app/` é servido pelo backend local quando você
+roda `streamworks web`, e o cliente Android fala direto com o contrato de
+leitura, sem passar por HTML.
+
+Consequência operacional: publicar o Hub não implica publicar UI no droplet, e
+mudanças de renderer chegam ao usuário por release do Hub — não por deploy do
+servidor.
 
 ## Estado versionado e local
 
