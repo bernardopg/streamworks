@@ -52,6 +52,23 @@ falhas de release em vez de avisos descartáveis. O limite é uma baseline
 anti-regressão; módulos críticos mantêm metas mais altas nos testes locais
 (`pipeline` e `control room` 90%, catálogo 95% e HTTP 95%).
 
+## Matriz de versões suportadas
+
+| Componente | Versões testadas na CI | Por quê |
+| --- | --- | --- |
+| Python | 3.11 e 3.14 (`pytest-versions`) | 3.11 é o piso de `requires-python` e o runtime embarcado nos pacotes Linux; 3.14 é o topo usado em `validate` e nas máquinas de desenvolvimento |
+| Node | 22 (`.node-base`) | Versão do Node embutida no Electron empacotado; testar outra validaria um runtime que nenhum usuário executa |
+| Java | 17 (Temurin, `.android-base`) | JDK exigido pelo AGP e alvo de `sourceCompatibility`/`jvmTarget` do módulo Android |
+
+Só o Python varia entre o que a CI executa e o que o usuário executa, então é o
+único com matriz. O job `pytest` mede cobertura uma vez, no piso; a matriz
+apenas garante que a suíte passa nas duas pontas do intervalo declarado.
+
+Os jobs bloqueantes da política de merge são todos os do pipeline: a branch
+`main` é protegida (sem force-push, push e merge restritos a mantenedores), e o
+projeto exige pipeline verde e discussões resolvidas, com merge sobre pipeline
+pulado desabilitado — um job que não roda não libera merge.
+
 ## Catálogo local e cutover
 
 `data/catalog.db`, cache de validação, snapshots, playlists e relatórios de

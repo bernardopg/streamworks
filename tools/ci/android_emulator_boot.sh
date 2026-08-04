@@ -29,10 +29,20 @@ cleanup_emulator() {
 
 trap cleanup_emulator EXIT
 
+# Sem KVM o emulador cai em TCG, onde o system_server perde package/activity
+# de forma recorrente — é por isso que o job nasceu manual e não bloqueante.
+# Com /dev/kvm exposto ao container o boot é acelerado e estável, então a
+# escolha é feita aqui, uma vez, em vez de duplicar o job.
+accel_args=(-no-accel)
+if emulator -accel-check >/dev/null 2>&1; then
+  accel_args=(-accel on)
+fi
+printf '=== emulator accel: %s ===\n' "${accel_args[*]}" >> "$log_file"
+
 for attempt in $(seq 1 "$max_attempts"); do
   printf '=== emulator boot attempt %s/%s ===\n' "$attempt" "$max_attempts" >> "$log_file"
   emulator -avd streamworks-ci -no-window -no-audio -no-boot-anim \
-    -no-snapshot -no-accel -no-metrics -memory 1536 -cores 2 \
+    -no-snapshot "${accel_args[@]}" -no-metrics -memory 1536 -cores 2 \
     -gpu swiftshader_indirect >> "$log_file" 2>&1 &
   emulator_pid=$!
 

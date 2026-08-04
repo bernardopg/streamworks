@@ -18,6 +18,35 @@ pytest:
         path: coverage.xml
     expire_in: 1 week
 
+pytest-versions:
+  stage: test
+  extends: .python-base
+  needs: []
+  # Matriz explícita do intervalo suportado: 3.11 é o piso de
+  # `requires-python` e o runtime embarcado nos pacotes Linux; 3.14 é o topo
+  # usado pelos jobs de validate e pelas máquinas de desenvolvimento. O job
+  # `pytest` mede cobertura uma única vez, no piso, para não duplicar
+  # relatório; aqui só interessa a suíte passar nas duas pontas.
+  image: $PY_IMAGE
+  parallel:
+    matrix:
+      - PY_IMAGE:
+          - "python:3.11.15-slim@sha256:\
+            e031123e3d85762b141ad1cbc56452ba69c6e722ebf2f042cc0dc86c47c0d8b3"
+          - "python:3.14-slim@sha256:\
+            b877e50bd90de10af8d82c57a022fc2e0dc731c5320d762a27986facfc3355c1"
+  script:
+    - python --version
+    - >-
+      pytest tests -q --tb=short -W error
+      --ignore=tests/test_benchmarks.py
+      --junitxml=pytest-report.xml
+  artifacts:
+    when: always
+    reports:
+      junit: pytest-report.xml
+    expire_in: 1 week
+
 python-benchmarks:
   stage: test
   extends: .python-base
@@ -105,22 +134,25 @@ android-emulator-smoke:
   stage: test
   extends: .android-base
   needs: ["android-debug"]
-  # O runner compartilhado não expõe KVM: sob TCG o system_server perde
-  # package/activity ou /sdcard mesmo após boot válido. Mantemos o smoke
-  # reproduzível para runners adequados, sem bloquear releases já validadas
-  # no Android 15 físico.
-  allow_failure: true
+  # Só roda onde há /dev/kvm: sob TCG o system_server perde package/activity
+  # ou /sdcard mesmo após boot válido, e era essa instabilidade — não o app —
+  # que mantinha o job fora do caminho bloqueante. Com KVM o boot leva ~36 s.
+  tags: ["kvm"]
   rules:
+    # Em tag o job é bloqueante: uma release não pode ser publicada com o
+    # smoke de emulador pulado ou tolerado. O runner com KVM precisa estar
+    # online, do mesmo modo que a assinatura GPG e o push do AUR.
     - if: $CI_COMMIT_TAG
-      when: manual
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       when: manual
+      allow_failure: true
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
       changes:
         - apps/android/**/*
         - .gitlab-ci.yml
         - .gitlab/workflows/**/*
       when: manual
+      allow_failure: true
     - when: never
   script:
     - apt-get update -qq
@@ -131,8 +163,8 @@ android-emulator-smoke:
       libxdamage1 libxext6 libxfixes3 libxi6 libxkbcommon0
       libxkbcommon-x11-0 libxkbfile1 libxrandr2 libxrender1 libxshmfence1
       libxtst6
-    # API 35 permanece coberta no aparelho físico. A imagem default API 35
-    # perde package/activity ou /sdcard de forma recorrente sob TCG sem KVM.
+    # API 34 é a imagem com boot provado sob KVM neste runner; API 35 continua
+    # coberta no aparelho físico. Trocar a imagem exige repetir a medição.
     - sdkmanager "emulator" "system-images;android-34;default;x86_64" >/dev/null
     - adb version
     - emulator -version
