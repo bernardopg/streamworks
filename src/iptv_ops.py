@@ -128,6 +128,8 @@ from iptv_pipeline import (  # noqa: E402
     validate_playlist,
 )
 
+import iptv_diagnostics  # noqa: E402
+
 
 def which(binary: str) -> str | None:
     return shutil.which(binary)
@@ -1627,6 +1629,41 @@ def _run_full_validation_cmd(args: argparse.Namespace) -> object:
     )
 
 
+def diagnostics_report(
+    *,
+    days: int = 1,
+    output_format: str = "text",
+    slo_path: Path | None = None,
+    events_path: Path | None = None,
+    save: Path | None = None,
+    strict: bool = False,
+) -> object:
+    """Monta o diagnóstico ponta a ponta e localiza o estágio da falha.
+
+    Com ``strict`` o comando sai com código 2 quando algum SLO é violado, que é
+    o gancho usado pelo canário de release para pausar a publicação.
+    """
+    report = iptv_diagnostics.build_report(
+        days=days,
+        events_path=events_path,
+        slo_path=slo_path,
+    )
+    if save is not None:
+        save.parent.mkdir(parents=True, exist_ok=True)
+        save.write_text(
+            json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        )
+    if strict and not report.get("healthy"):
+        if output_format == "json":
+            print_json(report)
+        else:
+            print(iptv_diagnostics.format_text(report))
+        raise SystemExit(2)
+    if output_format == "json":
+        return report
+    return iptv_diagnostics.format_text(report)
+
+
 _HAS_RICH_ARGPARSE = _HelpFormatter is not argparse.HelpFormatter
 
 
@@ -2164,6 +2201,41 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.set_defaults(
         func=lambda args: snapshot_rollback(run_id=args.run_id, apply=args.apply)
+    )
+
+    p = sub.add_parser(
+        "diagnostics-report",
+        help="diagnóstico ponta a ponta com SLOs e localização da falha",
+    )
+    p.add_argument(
+        "--days", type=int, default=1, help="janela de eventos em dias (padrão: 1)"
+    )
+    p.add_argument(
+        "--format",
+        dest="output_format",
+        choices=("text", "json"),
+        default="text",
+        help="formato de saída (padrão: text)",
+    )
+    p.add_argument("--slo-file", default="", help="arquivo de SLOs alternativo")
+    p.add_argument("--events-file", default="", help="trilha JSONL específica")
+    p.add_argument("--save", default="", help="grava o relatório JSON neste caminho")
+    p.add_argument(
+        "--strict",
+        action="store_true",
+        help="sai com código 2 quando o diagnóstico não está saudável",
+    )
+    p.set_defaults(
+        func=lambda args: diagnostics_report(
+            days=args.days,
+            output_format=args.output_format,
+            slo_path=Path(args.slo_file).expanduser() if args.slo_file else None,
+            events_path=(
+                Path(args.events_file).expanduser() if args.events_file else None
+            ),
+            save=Path(args.save).expanduser() if args.save else None,
+            strict=args.strict,
+        )
     )
 
     p = sub.add_parser(

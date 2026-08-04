@@ -31,8 +31,10 @@ import {
   TRUSTED_IPC_CHANNELS,
 } from "./securityPolicy";
 import { createStreamGate } from "./streamGate";
+import { BOOT_ID, emitEvent, setEventsRoot } from "./events";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
+const PROCESS_STARTED_AT = Date.now() - Math.round(process.uptime() * 1000);
 
 nativeTheme.themeSource = "dark";
 app.setName("StreamWorks Hub");
@@ -854,8 +856,16 @@ function scheduleBackendRestart(reason: string): void {
 }
 
 function prepareBackendWorkspace(): string | null {
-  if (!app.isPackaged) return ROOT;
-  if (packagedWorkspaceRoot !== undefined) return packagedWorkspaceRoot;
+  // A raiz também define onde a trilha de eventos é gravada, para que Hub e
+  // backend escrevam no mesmo arquivo.
+  if (!app.isPackaged) {
+    setEventsRoot(ROOT);
+    return ROOT;
+  }
+  if (packagedWorkspaceRoot !== undefined) {
+    setEventsRoot(packagedWorkspaceRoot);
+    return packagedWorkspaceRoot;
+  }
 
   if (!existsSync(RUNTIME_TEMPLATE_ROOT)) {
     const message = `runtime template not found: ${RUNTIME_TEMPLATE_ROOT}`;
@@ -886,6 +896,7 @@ function prepareBackendWorkspace(): string | null {
       force: true,
     });
     packagedWorkspaceRoot = workspace;
+    setEventsRoot(workspace);
     return workspace;
   } catch (err: unknown) {
     const detail = err instanceof Error ? err.message : String(err);
@@ -950,6 +961,13 @@ function startPythonServer(): void {
     },
   );
   pythonServer = child;
+  const spawnedAt = Date.now();
+  emitEvent("process", "backend_spawn", {
+    ok: true,
+    component: "hub",
+    port: BACKEND_PORT,
+    packaged: app.isPackaged,
+  });
 
   child.stdout?.on("data", (data) => {
     const line = data.toString().trim();
@@ -973,9 +991,21 @@ function startPythonServer(): void {
     const message = `falha ao iniciar backend Python: ${err.message}`;
     console.error("[main]", message);
     pushLog("main", message, "error");
+    emitEvent("process", "backend_spawn", {
+      ok: false,
+      component: "hub",
+      error: err.message,
+    });
   });
   child.on("close", (code) => {
     console.log(`[main] server exited (code ${code})`);
+    emitEvent("process", "backend_exit", {
+      ok: code === 0 || code === BACKEND_EXIT_PORT_IN_USE,
+      component: "hub",
+      durationMs: Date.now() - spawnedAt,
+      code,
+      port_conflict: code === BACKEND_EXIT_PORT_IN_USE,
+    });
     // Saída por porta ocupada é diagnóstico, não falha: o backend externo é
     // quem responde. Sem isto o watchdog reinicia em laço e cada tentativa
     // reimprime o mesmo conflito.
@@ -1048,6 +1078,9 @@ function sanitizedPythonEnvironment(): NodeJS.ProcessEnv {
   env.PYTHONNOUSERSITE = "1";
   env.PYTHONUNBUFFERED = "1";
   env.IPTV_CONTROL_TOKEN = CONTROL_TOKEN;
+  // Backend herda o boot_id do Hub: os eventos dos dois processos ficam na
+  // mesma linha do tempo do diagnóstico.
+  env.IPTV_BOOT_ID = BOOT_ID;
   return env;
 }
 
@@ -1281,6 +1314,13 @@ function createWindow(): void {
   const revealWindow = (): void => {
     if (!mainWindow || mainWindow.isDestroyed() || mainWindow.isVisible()) return;
     mainWindow.show();
+    // `boot_ready_ms` conta do início do processo até a janela visível, que é
+    // o tempo que o usuário percebe — não o `ready` do Electron.
+    emitEvent("process", "boot_ready", {
+      ok: true,
+      component: "hub",
+      durationMs: Date.now() - PROCESS_STARTED_AT,
+    });
   };
 
   mainWindow.once("ready-to-show", revealWindow);
@@ -1302,16 +1342,28 @@ function createWindow(): void {
     }
     pushLog("main", text, level);
     console.error(`[main] ${text}`);
+    if (level === "error") {
+      emitEvent("renderer", "console_error", {
+        ok: false,
+        error: details.message,
+        source: details.sourceId,
+        line: details.lineNumber,
+      });
+    }
   });
   mainWindow.webContents.on("did-fail-load", (_event, code, description, url) => {
     const text = `renderer load falhou (${code}): ${description} — ${url}`;
     pushLog("main", text, "error");
     console.error(`[main] ${text}`);
+    // `url` pode conter credencial de playlist: só o código e a descrição vão
+    // para a trilha.
+    emitEvent("renderer", "did_fail_load", { ok: false, code, error: description });
   });
   mainWindow.webContents.on("preload-error", (_event, preloadPath, error) => {
     const text = `preload falhou em ${preloadPath}: ${error.message}`;
     pushLog("main", text, "error");
     console.error(`[main] ${text}`);
+    emitEvent("renderer", "preload_error", { ok: false, error: error.message });
   });
   // Reveia a janela depois de um tempo razoável como rede de segurança para
   // o caso de `ready-to-show` não disparar (ex.: renderer lento num backend

@@ -1,0 +1,12 @@
+{
+  "_comment": "Orçamentos de erro do StreamWorks. Cada entrada é avaliada por 'streamworks diagnostics-report' e pelo canário de release. Valores medidos em produção (droplet) e no Hub local; alterar exige registrar a medição que justifica o novo limite.",
+  "boot_ready_ms_p95": 8000,
+  "api_latency_ms_p95": 1500,
+  "api_error_rate_pct": 2.0,
+  "snapshot_bytes_max": 58720256,
+  "backend_rss_mib_max": 1024,
+  "android_sync_ms_p95": 45000,
+  "renderer_error_rate_pct": 1.0,
+  "pipeline_duration_ms_p95": 21600000,
+  "pipeline_success_rate_pct": 45.0
+}

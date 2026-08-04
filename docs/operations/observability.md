@@ -19,6 +19,58 @@ O watchdog só anuncia transições. Uma fonte não deve oscilar entre quebrada 
 saudável por uma única amostra: `IPTV_SOURCE_FAILURE_STREAK`,
 `IPTV_SOURCE_RECOVERY_STREAK` e os streaks de quarentena controlam a histerese.
 
+## Trilha de eventos e relatório ponta a ponta
+
+Hub (Electron), backend e pipeline gravam a mesma trilha JSONL diária em
+`logs/events/events-<data>.jsonl`, uma linha por evento. Cada linha carrega
+`boot_id` — o Hub exporta `IPTV_BOOT_ID` ao subir o backend, então os dois
+processos aparecem no mesmo boot — e, nas requisições de catálogo,
+`correlation_id`, que reconstrói um sync inteiro (manifesto + chunks) a partir
+do cabeçalho `X-Streamworks-Correlation-ID`.
+
+Os eventos são agrupados em estágios na ordem de propagação da falha:
+`process`, `api`, `contract`, `network`, `cache`, `renderer` e `pipeline`.
+
+```bash
+streamworks diagnostics-report                     # texto, janela de 1 dia
+streamworks diagnostics-report --days 7 --format json
+streamworks diagnostics-report --strict            # sai com código 2 se degradado
+streamworks diagnostics-report --save relatorio.json
+```
+
+O relatório aponta **o primeiro** estágio com problema, não todos: um backend
+que não conseguiu abrir a porta explica os erros de API que explicam os erros
+do renderer, e apontar os três esconderia a causa. Dentro de um mesmo estágio,
+SLO violado tem precedência sobre evento de falha.
+
+| SLO | Estágio | Origem da medição |
+| --- | --- | --- |
+| `boot_ready_ms_p95` | process | `boot_ready` do Hub (até a janela visível) e do backend |
+| `backend_rss_mib_max` | process | `ru_maxrss` do backend no boot e na saída |
+| `api_latency_ms_p95` | api | duração de cada request `/api/**` |
+| `api_error_rate_pct` | api | respostas 5xx sobre o total |
+| `snapshot_bytes_max` | contract | `Content-Length` real das respostas de catálogo |
+| `android_sync_ms_p95` | network | soma das requisições de um mesmo `correlation_id` |
+| `renderer_error_rate_pct` | renderer | `console-message` de erro, `did-fail-load`, `preload-error` |
+| `pipeline_duration_ms_p95` | pipeline | `run-<uuid>.json` dentro da janela |
+| `pipeline_success_rate_pct` | pipeline | `tested_success_rate` da última execução |
+
+Os orçamentos ficam em `config/slo.json` e podem ser apertados sem editar
+arquivo com `IPTV_SLO_<NOME>` (ex.: `IPTV_SLO_API_LATENCY_MS_P95=800`) — é o
+gancho usado pelo canário de release junto com `--strict`.
+
+Regras da trilha, todas verificadas por teste:
+
+- SLO sem amostra nunca reprova: janela vazia não pausa release por falta de
+  tráfego.
+- Campos sensíveis (`url`, `token`, `authorization`, `cookie`, `secret`…) são
+  substituídos por `[redacted]` e todo valor é cortado em 220 caracteres, então
+  o relatório pode ser anexado a issue ou MR.
+- Cada arquivo para de crescer em 16 MiB e a retenção é de 14 dias
+  (`IPTV_EVENT_MAX_BYTES`, `IPTV_EVENT_RETENTION_DAYS`); o backend poda no boot.
+- `IPTV_EVENT_LOG=0` desliga a trilha inteira.
+- Falha de escrita nunca propaga para o caminho da requisição.
+
 ## Métricas comparativas
 
 Use simultaneamente:
@@ -45,6 +97,7 @@ data/reports/<data>/logo_report.json
 data/performance_history.json
 data/source-health-state.json
 data/host_counts.json
+logs/events/events-<data>.jsonl
 logs/pipeline-<data>.log
 logs/telegram-sent.log
 playlists/current.json
@@ -63,6 +116,8 @@ conteúdo integral. `IPTV_DAILY_REPORT_MAX_INLINE_BYTES=0` desativa a poda.
 
 ## Diagnóstico seguro
 
+0. Execute `streamworks diagnostics-report` para localizar o estágio antes de
+   abrir qualquer arquivo: ele já é sanitizado e pode ser anexado ao chamado.
 1. Execute `streamworks stats` e confirme o `run_id`, snapshot e frescor.
 2. Compare `validation.json` e `ranking.csv` com as últimas execuções.
 3. Use `streamworks catalog-verify` para validar SQLite e snapshot.

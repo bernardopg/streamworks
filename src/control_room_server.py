@@ -12,6 +12,7 @@ import json
 import mimetypes
 import os
 import re
+import resource
 import secrets
 import shutil
 import signal
@@ -29,6 +30,8 @@ from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, quote, unquote, urljoin, urlparse
 from urllib.request import Request, urlopen
+
+import iptv_events
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS_DIR = ROOT / "assets"
@@ -3184,6 +3187,61 @@ def _terminate_current_job() -> None:
 def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
     class Handler(BaseHTTPRequestHandler):
         server_version = "IPTVControlRoom/1.0"
+        _status: int = 0
+        _bytes: int = 0
+
+        def send_response(self, code, message=None):  # type: ignore[override]
+            # Único ponto por onde todas as respostas passam, inclusive
+            # send_error: guarda o status para a trilha de eventos.
+            self._status = int(code)
+            super().send_response(code, message)
+
+        def send_header(self, keyword, value):  # type: ignore[override]
+            # Content-Length é o único lugar em que o tamanho da resposta é
+            # conhecido sem embrulhar wfile; é o que alimenta o orçamento de
+            # bytes do snapshot publicado.
+            if str(keyword).lower() == "content-length":
+                try:
+                    self._bytes = int(value)
+                except (TypeError, ValueError):
+                    self._bytes = 0
+            super().send_header(keyword, value)
+
+        def handle_one_request(self) -> None:
+            """Mede cada request e registra no bucket `api` da trilha.
+
+            Fica aqui, e não em do_GET/do_POST, para cobrir também respostas
+            de erro emitidas antes do roteamento (host recusado, 404, 500).
+            """
+            self._status = 0
+            self._bytes = 0
+            started = time.monotonic()
+            try:
+                super().handle_one_request()
+            finally:
+                path = urlparse(getattr(self, "path", "") or "").path
+                if path.startswith("/api/"):
+                    status = self._status or 0
+                    iptv_events.emit(
+                        "api",
+                        "request",
+                        correlation_id=self.headers.get(
+                            "X-Streamworks-Correlation-ID", ""
+                        )
+                        if getattr(self, "headers", None)
+                        else "",
+                        duration_ms=(time.monotonic() - started) * 1000,
+                        ok=bool(status) and status < 500,
+                        path=path,
+                        method=getattr(self, "command", ""),
+                        status=status,
+                        bytes=self._bytes,
+                        client=_user_agent_label(
+                            self.headers.get("User-Agent", "")
+                            if getattr(self, "headers", None)
+                            else ""
+                        ),
+                    )
 
         def log_message(self, format: str, *args) -> None:
             # Silencioso por padrão; IPTV_LOG_REQUESTS=1 ativa o access log
@@ -4143,6 +4201,17 @@ def _remote_playlist_sync_loop() -> None:
 EXIT_PORT_IN_USE = 98
 
 
+def _process_rss_mib() -> float:
+    """Pico de residente do backend em MiB, para o orçamento de memória.
+
+    `ru_maxrss` é KiB no Linux e bytes no macOS; sem a distinção o orçamento
+    ficaria mil vezes errado em uma das plataformas.
+    """
+    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    divisor = 1024 * 1024 if sys.platform == "darwin" else 1024
+    return round(peak / divisor, 3)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Serve local Streamworks server with mpv IPC integration"
@@ -4152,6 +4221,8 @@ def main() -> int:
     parser.add_argument("--open", action="store_true")
     args = parser.parse_args()
     _server_shutting_down.clear()
+    boot_started = time.monotonic()
+    iptv_events.prune()
 
     ensure_dashboard()
     mpv = MpvController(MPV_SOCKET)
@@ -4177,8 +4248,26 @@ def main() -> int:
             file=sys.stderr,
             flush=True,
         )
+        iptv_events.emit(
+            "process",
+            "backend_bind",
+            duration_ms=(time.monotonic() - boot_started) * 1000,
+            ok=False,
+            error="port_in_use",
+            port=args.port,
+        )
         return EXIT_PORT_IN_USE
     url = f"http://{args.host}:{args.port}/"
+    iptv_events.emit(
+        "process",
+        "boot_ready",
+        duration_ms=(time.monotonic() - boot_started) * 1000,
+        ok=True,
+        component="backend",
+        port=args.port,
+        api_version=CONTROL_API_VERSION,
+        rss_mib=_process_rss_mib(),
+    )
     print(url, flush=True)
     if args.open:
         maybe_open(url)
@@ -4197,6 +4286,14 @@ def main() -> int:
         _server_shutting_down.set()
         _terminate_current_job()
         server.server_close()
+        iptv_events.emit(
+            "process",
+            "backend_exit",
+            duration_ms=(time.monotonic() - boot_started) * 1000,
+            ok=True,
+            component="backend",
+            rss_mib=_process_rss_mib(),
+        )
     return 0
 
 

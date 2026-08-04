@@ -584,3 +584,46 @@ def test_snapshot_budget_matches_the_http_payload_bytes(monkeypatch) -> None:
     assert status == HTTPStatus.OK
     assert int(headers["Content-Length"]) == len(body)
     assert budget["bytes"] == len(body)
+
+
+def test_event_trail_records_every_api_request(monkeypatch, tmp_path) -> None:
+    """Cada chamada de API entra na trilha com status, bytes e correlação.
+
+    É o insumo do `streamworks diagnostics-report`: sem isto o relatório não
+    consegue separar "backend não subiu" de "backend respondeu 500".
+    """
+    import iptv_events
+
+    monkeypatch.setattr(iptv_events, "EVENTS_DIR", tmp_path / "logs" / "events")
+    monkeypatch.setenv("IPTV_EVENT_LOG", "1")
+    monkeypatch.setattr(crs, "shutil_which", lambda _binary: None)
+    monkeypatch.setattr(crs, "kodi_status", lambda: {"kodi_binary": ""})
+
+    with server_for() as (port, _):
+        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
+        connection.request(
+            "GET",
+            "/api/state",
+            headers={
+                "Host": f"127.0.0.1:{port}",
+                "X-Streamworks-Correlation-ID": "corr-123",
+                "User-Agent": "StreamWorks-Android/1.0",
+            },
+        )
+        connection.getresponse().read()
+        connection.close()
+        request(port, "GET", "/api/inexistente")
+
+    records = [
+        json.loads(line)
+        for line in iptv_events.event_file().read_text(encoding="utf-8").splitlines()
+    ]
+    by_path = {record["path"]: record for record in records if record["stage"] == "api"}
+    state = by_path["/api/state"]
+    assert state["status"] == HTTPStatus.OK and state["ok"] is True
+    assert state["correlation_id"] == "corr-123"
+    assert state["bytes"] > 0 and state["duration_ms"] >= 0
+    assert state["client"] == "android"
+    # 404 é resposta válida do servidor, não indisponibilidade: ok permanece.
+    assert by_path["/api/inexistente"]["status"] == HTTPStatus.NOT_FOUND
+    assert by_path["/api/inexistente"]["ok"] is True
