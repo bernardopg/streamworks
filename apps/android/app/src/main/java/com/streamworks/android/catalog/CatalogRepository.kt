@@ -685,7 +685,7 @@ class CatalogRepository(private val context: Context) {
     private fun safeHost(url: String): String =
         runCatching { URI(url).host.orEmpty() }.getOrElse { "" }
 
-    private companion object {
+    internal companion object {
         const val PUBLISHED_SNAPSHOT_CONTRACT = "streamworks_catalog_snapshot_v1"
         const val V2_MANIFEST_CONTRACT = "streamworks_catalog_manifest_v2"
         const val V2_CHUNK_CONTRACT = "streamworks_catalog_chunk_v2"

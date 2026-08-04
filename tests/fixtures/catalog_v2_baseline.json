@@ -1,0 +1,271 @@
+{
+  "schema": "streamworks/catalog-v2-baseline/v1",
+  "recorded_at": "2026-08-03",
+  "description": "Contract for /api/catalog-v2/manifest + chunks v2 — paginated catalog",
+  "manifest_contract": "streamworks_catalog_manifest_v2",
+  "chunk_contract": "streamworks_catalog_chunk_v2",
+  "minimal": {
+    "manifest": {
+      "ok": true,
+      "contract": "streamworks_catalog_manifest_v2",
+      "run_id": "run-minimal-v2",
+      "snapshot": {
+        "builtAt": 1726000000,
+        "sourceCount": 0,
+        "channelCount": 0,
+        "categories": []
+      },
+      "chunks": []
+    },
+    "chunks": {}
+  },
+  "typical": {
+    "manifest": {
+      "ok": true,
+      "contract": "streamworks_catalog_manifest_v2",
+      "run_id": "run-typical-20260803",
+      "snapshot": {
+        "builtAt": 1726000000,
+        "sourceCount": 1444,
+        "channelCount": 14837,
+        "categories": [{"slug": "esportes", "title": "Esportes", "count": 1245}, {"slug": "noticias", "title": "Notícias", "count": 892}, {"slug": "filmes-series", "title": "Filmes e Séries", "count": 3104}, {"slug": "infantil", "title": "Infantil", "count": 567}, {"slug": "musica", "title": "Música", "count": 423}, {"slug": "religiosos", "title": "Religiosos", "count": 234}, {"slug": "oficiais", "title": "Canais Oficiais", "count": 1156}, {"slug": "latam", "title": "América Latina", "count": 2891}, {"slug": "portugues", "title": "Em Português", "count": 1789}, {"slug": "internacional", "title": "Internacional", "count": 2536}]
+      },
+      "chunks": [
+        {
+          "id": "a1b2c3d4e5f6a7b8c9d0e1f2",
+          "category": "esportes",
+          "page": 0,
+          "bytes": 8192,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "path": "/api/catalog-v2/chunks/run-typical-20260803/a1b2c3d4e5f6a7b8c9d0e1f2"
+        },
+        {
+          "id": "f1e2d3c4b5a6f7e8d9c0b1a2",
+          "category": "noticias",
+          "page": 0,
+          "bytes": 4096,
+          "sha256": "d7a8fbb307d7809469ca9abcb0082e4f8d5651e46d3cdb762d02d0bf37c9e592",
+          "path": "/api/catalog-v2/chunks/run-typical-20260803/f1e2d3c4b5a6f7e8d9c0b1a2"
+        },
+        {
+          "id": "1a2b3c4d5e6f7a8b9c0d1e2f",
+          "category": "filmes-series",
+          "page": 0,
+          "bytes": 16384,
+          "sha256": "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2",
+          "path": "/api/catalog-v2/chunks/run-typical-20260803/1a2b3c4d5e6f7a8b9c0d1e2f"
+        }
+      ]
+    },
+    "chunks": {
+      "a1b2c3d4e5f6a7b8c9d0e1f2": {
+        "contract": "streamworks_catalog_chunk_v2",
+        "run_id": "run-typical-20260803",
+        "category": "esportes",
+        "page": 0,
+        "groups": [
+          {
+            "key": "espn-brasil",
+            "display_name": "ESPN Brasil",
+            "brand": "ESPN",
+            "logo": "https://logos.example/espn.png",
+            "group": "esportes",
+            "quality": "HD",
+            "qualities": ["SD", "HD", "FHD"],
+            "variant_count": 3,
+            "primary": {
+              "id": "espn-brasil-hd",
+              "title": "ESPN Brasil HD",
+              "url": "https://cdn.example/espn-brasil-hd.m3u8",
+              "logo": "https://logos.example/espn.png",
+              "group": "esportes",
+              "source": "br-pluto",
+              "quality": "HD",
+              "tvg_id": "ESPNBrasil.br"
+            },
+            "variants": [
+              {
+                "id": "espn-brasil-hd",
+                "title": "ESPN Brasil HD",
+                "url": "https://cdn.example/espn-brasil-hd.m3u8",
+                "logo": "https://logos.example/espn.png",
+                "group": "esportes",
+                "source": "br-pluto",
+                "quality": "HD",
+                "tvg_id": "ESPNBrasil.br",
+                "label": "HD"
+              },
+              {
+                "id": "espn-brasil-fhd",
+                "title": "ESPN Brasil FHD",
+                "url": "https://cdn.example/espn-brasil-fhd.m3u8",
+                "logo": "https://logos.example/espn.png",
+                "group": "esportes",
+                "source": "br-pluto",
+                "quality": "FHD",
+                "tvg_id": "ESPNBrasil.br",
+                "label": "FHD"
+              },
+              {
+                "id": "espn-brasil-sd",
+                "title": "ESPN Brasil SD",
+                "url": "https://cdn.example/espn-brasil-sd.m3u8",
+                "logo": "https://logos.example/espn.png",
+                "group": "esportes",
+                "source": "br-pluto",
+                "quality": "SD",
+                "tvg_id": "ESPNBrasil.br",
+                "label": "SD"
+              }
+            ]
+          }
+        ],
+        "brands": [
+          {"brand": "ESPN", "count": 3},
+          {"brand": "SporTV", "count": 2}
+        ]
+      },
+      "f1e2d3c4b5a6f7e8d9c0b1a2": {
+        "contract": "streamworks_catalog_chunk_v2",
+        "run_id": "run-typical-20260803",
+        "category": "noticias",
+        "page": 0,
+        "groups": [
+          {
+            "key": "globo-news",
+            "display_name": "GloboNews",
+            "brand": "Globo",
+            "logo": "https://logos.example/globo.png",
+            "group": "noticias",
+            "quality": "HD",
+            "qualities": ["HD"],
+            "variant_count": 1,
+            "primary": {
+              "id": "globo-news-hd",
+              "title": "GloboNews HD",
+              "url": "https://cdn.example/globo-news-hd.m3u8",
+              "logo": "https://logos.example/globo.png",
+              "group": "noticias",
+              "source": "br-pluto",
+              "quality": "HD",
+              "tvg_id": "GloboNews.br"
+            },
+            "variants": [
+              {
+                "id": "globo-news-hd",
+                "title": "GloboNews HD",
+                "url": "https://cdn.example/globo-news-hd.m3u8",
+                "logo": "https://logos.example/globo.png",
+                "group": "noticias",
+                "source": "br-pluto",
+                "quality": "HD",
+                "tvg_id": "GloboNews.br",
+                "label": "HD"
+              }
+            ]
+          }
+        ],
+        "brands": [
+          {"brand": "Globo", "count": 1}
+        ]
+      },
+      "1a2b3c4d5e6f7a8b9c0d1e2f": {
+        "contract": "streamworks_catalog_chunk_v2",
+        "run_id": "run-typical-20260803",
+        "category": "filmes-series",
+        "page": 0,
+        "groups": [],
+        "brands": []
+      }
+    }
+  },
+  "maximum": {
+    "manifest": {
+      "ok": true,
+      "contract": "streamworks_catalog_manifest_v2",
+      "run_id": "run-max-20260803",
+      "snapshot": {
+        "builtAt": 1726000000,
+        "sourceCount": 2000,
+        "channelCount": 50000,
+        "categories": [{"slug": "esportes", "title": "Esportes", "count": 5000}, {"slug": "noticias", "title": "Notícias", "count": 3000}, {"slug": "filmes-series", "title": "Filmes e Séries", "count": 12000}, {"slug": "infantil", "title": "Infantil", "count": 2000}, {"slug": "musica", "title": "Música", "count": 1500}, {"slug": "religiosos", "title": "Religiosos", "count": 800}, {"slug": "oficiais", "title": "Canais Oficiais", "count": 4000}, {"slug": "latam", "title": "América Latina", "count": 8000}, {"slug": "portugues", "title": "Em Português", "count": 6000}, {"slug": "internacional", "title": "Internacional", "count": 7700}]
+      },
+      "chunks": [
+        {"id": "chunk1", "category": "esportes", "page": 0, "bytes": 50000, "sha256": "hash1", "path": "/api/catalog-v2/chunks/run-max-20260803/chunk1"},
+        {"id": "chunk2", "category": "esportes", "page": 1, "bytes": 50000, "sha256": "hash2", "path": "/api/catalog-v2/chunks/run-max-20260803/chunk2"},
+        {"id": "chunk3", "category": "noticias", "page": 0, "bytes": 30000, "sha256": "hash3", "path": "/api/catalog-v2/chunks/run-max-20260803/chunk3"},
+        {"id": "chunk4", "category": "filmes-series", "page": 0, "bytes": 80000, "sha256": "hash4", "path": "/api/catalog-v2/chunks/run-max-20260803/chunk4"},
+        {"id": "chunk5", "category": "filmes-series", "page": 1, "bytes": 80000, "sha256": "hash5", "path": "/api/catalog-v2/chunks/run-max-20260803/chunk5"}
+      ]
+    },
+    "chunks": {}
+  },
+  "unknown_fields": {
+    "manifest": {
+      "ok": true,
+      "contract": "streamworks_catalog_manifest_v2",
+      "run_id": "run-unknown-v2",
+      "snapshot": {
+        "builtAt": 1726000000,
+        "sourceCount": 1,
+        "channelCount": 1,
+        "categories": [{"slug": "test", "title": "Test", "count": 1, "extra_field": "ignored"}],
+        "unknown_snapshot_field": "ignored"
+      },
+      "chunks": [
+        {
+          "id": "chunk-test",
+          "category": "test",
+          "page": 0,
+          "bytes": 100,
+          "sha256": "testhash",
+          "path": "/api/catalog-v2/chunks/run-unknown-v2/chunk-test",
+          "unknown_chunk_field": "ignored"
+        }
+      ],
+      "unknown_manifest_field": "ignored"
+    },
+    "chunks": {
+      "chunk-test": {
+        "contract": "streamworks_catalog_chunk_v2",
+        "run_id": "run-unknown-v2",
+        "category": "test",
+        "page": 0,
+        "groups": [
+          {
+            "key": "test",
+            "display_name": "Test",
+            "brand": "Test",
+            "logo": "",
+            "group": "test",
+            "quality": "SD",
+            "qualities": [],
+            "variant_count": 1,
+            "primary": {
+              "id": "test",
+              "title": "Test",
+              "url": "https://test.example/stream.m3u8",
+              "logo": "",
+              "group": "test",
+              "source": "test",
+              "quality": "SD",
+              "tvg_id": ""
+            },
+            "variants": [],
+            "future_field": "should_be_ignored"
+          }
+        ],
+        "brands": [],
+        "unknown_chunk_field": "ignored"
+      }
+    }
+  },
+  "invalid_manifest": {
+    "ok": false,
+    "error": "catalog v2 unavailable"
+  },
+  "invalid_chunk": {
+    "ok": false,
+    "error": "chunk not found"
+  }
+}

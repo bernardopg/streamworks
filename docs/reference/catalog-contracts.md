@@ -1,0 +1,77 @@
+# Contratos do catálogo — compatibilidade, depreciação e matriz de testes
+
+Este documento define o que é uma mudança compatível nos payloads do catálogo,
+como um contrato é depreciado e onde a regra é verificada automaticamente.
+Complementa `docs/catalog-auth-v2.md`, que descreve autenticação e transporte.
+
+## Contratos versionados
+
+| Identificador | Endpoint | Produtor | Consumidores |
+| --- | --- | --- | --- |
+| `streamworks_catalog_snapshot_v1` | `GET /api/catalog-snapshot` | `control_room_server.py` | Hub, Android |
+| `streamworks_catalog_manifest_v2` | `GET /api/catalog-v2/manifest` | `control_room_server.py` | Hub, Android |
+| `streamworks_catalog_chunk_v2` | `GET /api/catalog-v2/chunks/<run_id>/<chunk_id>` | `control_room_server.py` | Hub, Android |
+
+O campo `contract` viaja em todo payload e é verificado antes de qualquer uso.
+Um consumidor que receba identificador desconhecido recusa o payload e preserva
+o último catálogo válido em cache; nunca degrada silenciosamente.
+
+## Política de compatibilidade
+
+Compatível dentro da mesma versão — não exige release coordenada de clientes:
+
+- acrescentar campo opcional em qualquer objeto (todos os consumidores ignoram
+  chaves desconhecidas por decisão explícita de contrato, coberta por teste);
+- acrescentar categoria, grupo, variante, marca ou chunk;
+- alterar valores, ordem de chunks ou granularidade de paginação, desde que
+  `id`, `bytes`, `sha256` e `path` continuem coerentes entre si;
+- passar a comprimir a resposta, já que o SHA-256 sempre cobre o corpo
+  descomprimido.
+
+Incompatível — exige nova versão de contrato:
+
+- remover ou renomear campo existente;
+- mudar tipo, unidade ou semântica de um campo (por exemplo, `categories` de
+  lista de objetos para lista de strings);
+- tornar obrigatório um campo até então ausente;
+- mudar o significado de `run_id`, do hash ou do formato de `path`.
+
+Os metadados de `snapshot` no manifesto v2 são um subconjunto dos campos do
+snapshot v1. v2 não pode introduzir campo de metadados que v1 desconheça: as
+três suítes de contrato falham se isso acontecer.
+
+## Depreciação
+
+1. A versão nova é publicada e os clientes tentam-na primeiro, com fallback
+   registrado para a anterior. `401/403` nunca provoca fallback.
+2. A versão antiga permanece servida por, no mínimo, duas releases de cliente
+   após a nova estar em produção no droplet.
+3. A remoção só ocorre quando a telemetria de fallback mostrar uso residual
+   zero e as três suítes de contrato já cobrirem apenas a versão nova.
+4. Fixtures da versão removida ficam no repositório até o fim do período de
+   suporte da última release que a consumia.
+
+## Matriz de testes
+
+Fixtures versionados e compartilhados, sem dados privados:
+
+- `tests/fixtures/catalog_v1_baseline.json`
+- `tests/fixtures/catalog_v2_baseline.json`
+
+Cada fixture cobre os casos `minimal`, `typical`, `maximum`, `unknown_fields` e
+payload inválido. As mesmas expectativas são executadas em três suítes:
+
+| Lado | Suíte | Comando |
+| --- | --- | --- |
+| Produtor Python | `tests/test_catalog_contracts.py` | `pytest tests/test_catalog_contracts.py -q` |
+| Consumidor Hub | `apps/hub/src/renderer/src/api/catalog-contracts.test.ts` | `cd apps/hub && npm run test:unit` |
+| Consumidor Android | `apps/android/app/src/test/java/com/streamworks/android/CatalogContractsTest.kt` | `cd apps/android && ./gradlew testDebugUnitTest` |
+
+Uma mudança incompatível no produtor quebra as três suítes no mesmo MR, que é o
+objetivo: o custo aparece antes do deploy, não no cliente em campo. Ao alterar
+um contrato, atualize os fixtures e as três suítes na mesma mudança.
+
+A suíte Android assere contra as constantes reais de `CatalogRepository`
+(`PUBLISHED_SNAPSHOT_CONTRACT`, `V2_MANIFEST_CONTRACT`, `V2_CHUNK_CONTRACT`,
+`V2_MAX_CHUNKS`, `V2_CHUNK_MAX_BYTES`, `PUBLISHED_SNAPSHOT_MAX_BYTES`), de modo
+que um limite afrouxado no app sem revisão do contrato também é detectado.

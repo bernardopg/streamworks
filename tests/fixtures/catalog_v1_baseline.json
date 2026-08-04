@@ -1,0 +1,231 @@
+{
+  "schema": "streamworks/catalog-v1-baseline/v1",
+  "recorded_at": "2026-08-03",
+  "description": "Contract for /api/catalog-snapshot v1 — full snapshot payload",
+  "contract": "streamworks_catalog_snapshot_v1",
+  "minimal": {
+    "ok": true,
+    "contract": "streamworks_catalog_snapshot_v1",
+    "run_id": "run-minimal",
+    "snapshot": {
+      "builtAt": 1726000000,
+      "sourceCount": 0,
+      "channelCount": 0,
+      "categories": [],
+      "groupsByCategory": {},
+      "brandsByCategory": {}
+    }
+  },
+  "typical": {
+    "ok": true,
+    "contract": "streamworks_catalog_snapshot_v1",
+    "run_id": "run-typical-20260803",
+    "snapshot": {
+      "builtAt": 1726000000,
+      "sourceCount": 1444,
+      "channelCount": 14837,
+      "categories": [
+        {"slug": "esportes", "title": "Esportes", "count": 1245},
+        {"slug": "noticias", "title": "Notícias", "count": 892},
+        {"slug": "filmes-series", "title": "Filmes e Séries", "count": 3104},
+        {"slug": "infantil", "title": "Infantil", "count": 567},
+        {"slug": "musica", "title": "Música", "count": 423},
+        {"slug": "religiosos", "title": "Religiosos", "count": 234},
+        {"slug": "oficiais", "title": "Canais Oficiais", "count": 1156},
+        {"slug": "latam", "title": "América Latina", "count": 2891},
+        {"slug": "portugues", "title": "Em Português", "count": 1789},
+        {"slug": "internacional", "title": "Internacional", "count": 2536}
+      ],
+      "groupsByCategory": {
+        "esportes": [
+          {
+            "key": "espn-brasil",
+            "display_name": "ESPN Brasil",
+            "brand": "ESPN",
+            "logo": "https://logos.example/espn.png",
+            "group": "esportes",
+            "quality": "HD",
+            "qualities": ["SD", "HD", "FHD"],
+            "variant_count": 3,
+            "primary": {
+              "id": "espn-brasil-hd",
+              "title": "ESPN Brasil HD",
+              "url": "https://cdn.example/espn-brasil-hd.m3u8",
+              "logo": "https://logos.example/espn.png",
+              "group": "esportes",
+              "source": "br-pluto",
+              "quality": "HD",
+              "tvg_id": "ESPNBrasil.br"
+            },
+            "variants": [
+              {
+                "id": "espn-brasil-hd",
+                "title": "ESPN Brasil HD",
+                "url": "https://cdn.example/espn-brasil-hd.m3u8",
+                "logo": "https://logos.example/espn.png",
+                "group": "esportes",
+                "source": "br-pluto",
+                "quality": "HD",
+                "tvg_id": "ESPNBrasil.br",
+                "label": "HD"
+              },
+              {
+                "id": "espn-brasil-fhd",
+                "title": "ESPN Brasil FHD",
+                "url": "https://cdn.example/espn-brasil-fhd.m3u8",
+                "logo": "https://logos.example/espn.png",
+                "group": "esportes",
+                "source": "br-pluto",
+                "quality": "FHD",
+                "tvg_id": "ESPNBrasil.br",
+                "label": "FHD"
+              },
+              {
+                "id": "espn-brasil-sd",
+                "title": "ESPN Brasil SD",
+                "url": "https://cdn.example/espn-brasil-sd.m3u8",
+                "logo": "https://logos.example/espn.png",
+                "group": "esportes",
+                "source": "br-pluto",
+                "quality": "SD",
+                "tvg_id": "ESPNBrasil.br",
+                "label": "SD"
+              }
+            ]
+          }
+        ],
+        "noticias": [
+          {
+            "key": "globo-news",
+            "display_name": "GloboNews",
+            "brand": "Globo",
+            "logo": "https://logos.example/globo.png",
+            "group": "noticias",
+            "quality": "HD",
+            "qualities": ["HD"],
+            "variant_count": 1,
+            "primary": {
+              "id": "globo-news-hd",
+              "title": "GloboNews HD",
+              "url": "https://cdn.example/globo-news-hd.m3u8",
+              "logo": "https://logos.example/globo.png",
+              "group": "noticias",
+              "source": "br-pluto",
+              "quality": "HD",
+              "tvg_id": "GloboNews.br"
+            },
+            "variants": [
+              {
+                "id": "globo-news-hd",
+                "title": "GloboNews HD",
+                "url": "https://cdn.example/globo-news-hd.m3u8",
+                "logo": "https://logos.example/globo.png",
+                "group": "noticias",
+                "source": "br-pluto",
+                "quality": "HD",
+                "tvg_id": "GloboNews.br",
+                "label": "HD"
+              }
+            ]
+          }
+        ]
+      },
+      "brandsByCategory": {
+        "esportes": [
+          {"brand": "ESPN", "count": 3},
+          {"brand": "SporTV", "count": 2}
+        ],
+        "noticias": [
+          {"brand": "Globo", "count": 1}
+        ]
+      }
+    }
+  },
+  "maximum": {
+    "ok": true,
+    "contract": "streamworks_catalog_snapshot_v1",
+    "run_id": "run-max-20260803",
+    "snapshot": {
+      "builtAt": 1726000000,
+      "sourceCount": 2000,
+      "channelCount": 50000,
+      "categories": [
+        {"slug": "esportes", "title": "Esportes", "count": 5000},
+        {"slug": "noticias", "title": "Notícias", "count": 3000},
+        {"slug": "filmes-series", "title": "Filmes e Séries", "count": 12000},
+        {"slug": "infantil", "title": "Infantil", "count": 2000},
+        {"slug": "musica", "title": "Música", "count": 1500},
+        {"slug": "religiosos", "title": "Religiosos", "count": 800},
+        {"slug": "oficiais", "title": "Canais Oficiais", "count": 4000},
+        {"slug": "latam", "title": "América Latina", "count": 8000},
+        {"slug": "portugues", "title": "Em Português", "count": 6000},
+        {"slug": "internacional", "title": "Internacional", "count": 7700}
+      ],
+      "groupsByCategory": {
+        "esportes": [],
+        "noticias": [],
+        "filmes-series": [],
+        "infantil": [],
+        "musica": [],
+        "religiosos": [],
+        "oficiais": [],
+        "latam": [],
+        "portugues": [],
+        "internacional": []
+      },
+      "brandsByCategory": {
+        "esportes": [],
+        "noticias": [],
+        "filmes-series": [],
+        "infantil": [],
+        "musica": [],
+        "religiosos": [],
+        "oficiais": [],
+        "latam": [],
+        "portugues": [],
+        "internacional": []
+      }
+    }
+  },
+  "unknown_fields": {
+    "ok": true,
+    "contract": "streamworks_catalog_snapshot_v1",
+    "run_id": "run-unknown-fields",
+    "snapshot": {
+      "builtAt": 1726000000,
+      "sourceCount": 1,
+      "channelCount": 1,
+      "categories": [{"slug": "test", "title": "Test", "count": 1, "extra_field": "ignored"}],
+      "groupsByCategory": {
+        "test": [{
+          "key": "test",
+          "display_name": "Test",
+          "brand": "Test",
+          "logo": "",
+          "group": "test",
+          "quality": "SD",
+          "qualities": [],
+          "variant_count": 1,
+          "primary": {
+            "id": "test",
+            "title": "Test",
+            "url": "https://test.example/stream.m3u8",
+            "logo": "",
+            "group": "test",
+            "source": "test",
+            "quality": "SD",
+            "tvg_id": ""
+          },
+          "variants": [],
+          "future_field": "should_be_ignored"
+        }]
+      },
+      "brandsByCategory": {},
+      "unknown_top_level": "ignored"
+    }
+  },
+  "invalid_payload": {
+    "ok": false,
+    "error": "snapshot not available"
+  }
+}
