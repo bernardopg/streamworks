@@ -118,18 +118,23 @@ tools/ci/android_resource_probe.sh 300 android_resource_probe.json
 ```
 
 A saída é um JSON com esquema versionado, sem URL, token ou conteúdo do
-usuário. Referência medida em emulador API 34 com a build 1.2.1, cobrindo a
-primeira sincronização (o pior caso de memória e rede):
+usuário. Cada linha cobre a primeira sincronização, que é o pior caso de
+memória e rede:
 
-| Métrica          | Valor    |
-| ---------------- | -------- |
-| PSS pico         | 274 MiB  |
-| PSS médio        | 207 MiB  |
-| Rede na 1ª sync  | 2,4 MiB  |
-| Bateria          | nula em emulador — só tem significado em hardware |
+| Métrica         | Moto G7, SDK 35 | Emulador API 34 |
+| --------------- | --------------- | --------------- |
+| PSS pico        | 293 MiB         | 274 MiB         |
+| PSS médio       | 169 MiB         | 207 MiB         |
+| Rede na 1ª sync | 2,7 MiB         | 2,4 MiB         |
+| Bateria         | 29,4 mAh em 300 s | nula — sem significado em emulador |
 
-Repetir em aparelho antes de cada release amplia essa linha de base; o número
-de bateria exige dispositivo físico.
+Medido com a build 1.2.1 em 2026-08-04. Os 29,4 mAh equivalem a ~353 mA de
+dreno médio, ou cerca de 8 h contínuas na bateria de 3000 mAh do aparelho.
+
+Com o cabo USB ligado o framework se considera em carga e zera o drain, então
+o script emite `dumpsys battery unplug` antes de medir e `battery reset` no
+`trap` de saída. O campo `battery_unplugged` do JSON registra se isso
+funcionou; quando é `false`, o valor de bateria não vale nada.
 
 ## Downgrade
 

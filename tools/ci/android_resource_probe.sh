@@ -40,6 +40,22 @@ reset_counters() {
   adb shell cmd stats clear-puller-cache >/dev/null 2>&1 || true
 }
 
+# Com o cabo ligado o framework considera o aparelho "on charger" e zera o
+# drain: `Computed drain: 0` e nenhuma linha por UID. `battery unplug` desfaz
+# só a percepção do framework, sem cortar a carga nem o adb. O `reset` no trap
+# é obrigatório, senão o aparelho fica achando que está na bateria.
+replug_battery() {
+  adb shell dumpsys battery reset >/dev/null 2>&1 || true
+}
+
+unplug_battery() {
+  if adb shell dumpsys battery unplug >/dev/null 2>&1; then
+    trap replug_battery EXIT INT TERM
+    return 0
+  fi
+  return 1
+}
+
 sample_pss() {
   adb shell dumpsys meminfo "$PKG" 2>/dev/null |
     awk '/TOTAL PSS:/ { print $3; exit } /^ *TOTAL/ { print $2; exit }' |
@@ -70,6 +86,11 @@ net_bytes() {
     tr -d '\r'
 }
 
+battery_unplugged=false
+if unplug_battery; then
+  battery_unplugged=true
+fi
+
 reset_counters
 adb shell am force-stop "$PKG"
 adb shell am start -W -n "$PKG/.MainActivity" >/dev/null
@@ -99,9 +120,25 @@ if [ -n "${net_start:-}" ] && [ -n "${net_end:-}" ]; then
   net_delta=$((net_end - net_start))
 fi
 
-# `batterystats` reporta em mAh estimados por UID; sem hardware o valor é 0.
+# `batterystats` nomeia o app por `u0a<appId-10000>`, não pelo appId cru, e a
+# estimativa só aparece dentro de "Estimated power use (mAh)".
+battery_uid="$uid"
+if [ -n "${uid:-}" ] && [ "$uid" -ge 10000 ] 2>/dev/null; then
+  battery_uid="u0a$((uid - 10000))"
+fi
 battery_mah="$(adb shell dumpsys batterystats "$PKG" 2>/dev/null |
-  awk -v uid="$uid" '$0 ~ "Uid " uid ":" { print $3; exit }' | tr -d '\r')"
+  awk -v uid="$battery_uid" '
+    /Estimated power use \(mAh\)/ { active = 1; next }
+    # Fora da seção de estimativa o mesmo `u0a<n>:` reaparece como cabeçalho do
+    # bloco de detalhes, sem valor nenhum; parar antes evita capturar vazio.
+    active && /CPU scaling:/ { exit }
+    active {
+      for (i = 1; i <= NF; i++) {
+        if ($i == uid ":") { print $(i + 1); exit }
+      }
+    }' | tr -d '\r')"
+replug_battery
+trap - EXIT INT TERM
 
 python3 - "$out" <<PY
 import json, sys, datetime
@@ -118,6 +155,7 @@ data = {
     "pss_peak_kb": int("$pss_peak"),
     "pss_avg_kb": int("$pss_avg"),
     "net_bytes": int("$net_delta") if "$net_delta" else None,
+    "battery_unplugged": "$battery_unplugged" == "true",
     "battery_mah": """$battery_mah""".strip() or None,
 }
 with open(sys.argv[1], "w", encoding="utf-8") as fh:
