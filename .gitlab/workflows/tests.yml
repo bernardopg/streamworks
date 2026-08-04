@@ -187,15 +187,16 @@ android-emulator-smoke:
       adb shell am instrument -w
       com.streamworks.android.test/androidx.test.runner.AndroidJUnitRunner
       | tee instrumentation.log
-    - "grep -q 'INSTRUMENTATION_CODE: -1' instrumentation.log"
+    # `am instrument` sai 0 mesmo com teste reprovado, então o resultado tem de
+    # vir do log. `INSTRUMENTATION_CODE` só existe no formato cru (`-r`); aqui a
+    # saída é legível, e nela `OK (N tests)` some tanto em falha quanto em
+    # crash do processo — é o guard que cobre os dois.
     - grep -q 'OK (1 test)' instrumentation.log
   artifacts:
     when: always
+    # Sem o coletor do Gradle não há relatório HTML nem XML do JUnit: o
+    # instrumentation.log é o resultado.
     paths:
       - emulator.log
       - instrumentation.log
-      - apps/android/app/build/reports/androidTests/
-      - apps/android/app/build/outputs/androidTest-results/
-    reports:
-      junit: apps/android/app/build/outputs/androidTest-results/**/TEST-*.xml
     expire_in: 1 week
