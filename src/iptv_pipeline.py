@@ -2949,6 +2949,23 @@ def _discover_fetch_seed(
     return seed, page, None
 
 
+_GITHUB_BLOB_RE = re.compile(
+    r"^https?://github\.com/([^/]+/[^/]+)/blob/(.+)$", re.IGNORECASE
+)
+
+
+def _discover_normalize_url(url: str) -> str:
+    """Converte link de página do GitHub na URL crua equivalente.
+
+    `github.com/<dono>/<repo>/blob/<ref>/<arquivo>` devolve HTML, nunca a
+    playlist. Sem essa conversão a fonte descoberta falha em toda rodada.
+    """
+    match = _GITHUB_BLOB_RE.match(url)
+    if not match:
+        return url
+    return f"https://raw.githubusercontent.com/{match.group(1)}/{match.group(2)}"
+
+
 def _discover_extract_links(
     seed: SourceSpec,
     page: str,
@@ -2956,15 +2973,16 @@ def _discover_extract_links(
     allowlist: list[str],
 ) -> tuple[set[str], int]:
     """Extrai URLs de playlist de uma página HTML."""
+    page = html.unescape(page)
     found: set[str] = set()
     for match in DISCOVERY_RE.finditer(page):
         candidate = match.group(0).rstrip(').,;]}">')
         if candidate:
-            found.add(candidate)
+            found.add(_discover_normalize_url(candidate))
     for href in HREF_RE.findall(page):
         absolute = urljoin(seed.url, href)
         if re.search(r"\.(?:m3u8?|pls)(?:\?|$)", absolute, re.I):
-            found.add(absolute)
+            found.add(_discover_normalize_url(absolute))
     if len(found) > max_links:
         found = set(sorted(found)[:max_links])
 

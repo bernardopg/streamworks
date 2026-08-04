@@ -181,6 +181,33 @@ def test_discovery_link_extraction_limits_filters_and_resolves_relative() -> Non
     }
 
 
+def test_discovery_link_extraction_normalizes_github_and_placeholders() -> None:
+    """Links de repositório do GitHub e entidades HTML geravam fetch garantido inútil.
+
+    A página do GitHub linka `blob/`, que devolve HTML, e o índice de playlists
+    do iptv-org escreve o placeholder `&lt;FILENAME&gt;`. Ambos eram aceitos como
+    fonte, falhavam todo dia e só eram contidos pelo backoff de discovery.
+    """
+    seed = pipeline.SourceSpec("seed", "https://github.com/owner/repo", "g")
+    page = """
+      <a href="/owner/repo/blob/main/lista.m3u">lista</a>
+      https://github.com/Free-TV/IPTV/blob/master/playlist.m3u8
+      https://iptv-org.github.io/iptv/raw/&lt;FILENAME&gt;.m3u
+      https://raw.githubusercontent.com/owner/repo/main/ok.m3u
+    """
+    valid, _ = pipeline._discover_extract_links(
+        seed,
+        page,
+        20,
+        ["github.com", "raw.githubusercontent.com", "iptv-org.github.io"],
+    )
+    assert valid == {
+        "https://raw.githubusercontent.com/owner/repo/main/lista.m3u",
+        "https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8",
+        "https://raw.githubusercontent.com/owner/repo/main/ok.m3u",
+    }
+
+
 def test_catalog_snapshot_url_metadata_indices_detect_ambiguity(tmp_path: Path) -> None:
     snapshot = tmp_path / "normalized.m3u"
     snapshot.write_text(
