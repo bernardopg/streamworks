@@ -8,12 +8,17 @@ aponta o primeiro estágio da cadeia de propagação, não o último sintoma.
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 
 import iptv_diagnostics
 import iptv_events
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 @pytest.fixture()
@@ -328,3 +333,23 @@ class TestDiagnosticsCli:
         payload = json.loads(capsys.readouterr().out)
         assert payload["schema"] == iptv_diagnostics.REPORT_SCHEMA
         assert "SLOs:" in texto
+
+
+class TestBackendIsolado:
+    def test_servidor_sobe_no_modo_isolado_usado_pelo_hub(self):
+        """O Hub spawna `python3 -I src/control_room_server.py`.
+
+        `-I` implica `-P`, então o diretório do script não entra em `sys.path`
+        e qualquer import de módulo irmão feito antes do `sys.path.insert`
+        quebra somente no app empacotado — nunca no terminal nem nesta suíte,
+        que já roda com `src` no path.
+        """
+        script = ROOT / "src" / "control_room_server.py"
+        result = subprocess.run(
+            [sys.executable, "-I", str(script), "--help"],
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        assert result.returncode == 0, result.stderr
+        assert "ModuleNotFoundError" not in result.stderr

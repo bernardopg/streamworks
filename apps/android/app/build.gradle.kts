@@ -113,6 +113,16 @@ android {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
+        jniLibs {
+            // A lib nativa do androidx.graphics:graphics-path já é publicada
+            // stripped (9,9 KiB, `readelf` sem .symtab nem .debug_*). Sem NDK
+            // instalado o AGP não encontra o llvm-strip e emite "Unable to
+            // strip ... packaging them as they are" a cada build, um aviso que
+            // não corresponde a nenhum símbolo real e mascara avisos novos.
+            // Declarar a lib aqui pula a tentativa em vez de exigir ~2 GiB de
+            // NDK em toda máquina e runner só para não fazer nada.
+            keepDebugSymbols += "**/libandroidx.graphics.path.so"
+        }
     }
 }
 

@@ -31,8 +31,6 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, quote, unquote, urljoin, urlparse
 from urllib.request import Request, urlopen
 
-import iptv_events
-
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS_DIR = ROOT / "assets"
 DASHBOARD_FILE = ROOT / "data" / "dashboard" / "index.html"
@@ -253,6 +251,11 @@ _PIPELINE_ENDPOINTS: dict[str, str] = {
 if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 
+# Os módulos irmãos só podem ser importados depois da linha acima: o Hub sobe
+# este servidor com `python3 -I`, que implica `-P` e não coloca o diretório do
+# script em `sys.path`. Importar no topo funciona no terminal e quebra apenas
+# no app empacotado.
+import iptv_events  # noqa: E402
 from iptv_ops import (
     install_kodi_inputstreams,
     install_kodi_iptv_simple,
