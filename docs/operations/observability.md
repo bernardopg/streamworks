@@ -89,6 +89,33 @@ Uma queda de streams com aumento da taxa pode significar que um host inteiro
 foi removido antes da validação. Por isso volume, taxa e `not_tested` nunca devem
 ser avaliados isoladamente.
 
+## Backoff de discovery
+
+O estágio de fetch publica `backoff_enabled`, `backoff_skipped` e
+`backoff_tracked` no resumo do run. Fontes versionadas em `sources.txt` nunca
+entram — só as descobertas, após três falhas reais consecutivas.
+
+Série medida em produção (dois runs por dia, `daily.json` do droplet):
+
+| Dia        | `backoff_tracked` | `backoff_skipped` | `fail` |
+| ---------- | ----------------- | ----------------- | ------ |
+| 2026-07-30 | 10                | 0                 | 11     |
+| 2026-07-31 | 10                | 10                | 1      |
+| 2026-08-01 | 10                | 10                | 1      |
+| 2026-08-02 | 8                 | 0                 | 9      |
+| 2026-08-03 | 8                 | 8                 | 1      |
+| 2026-08-04 | 8                 | 7                 | 2      |
+
+Ler as duas colunas juntas: `skipped` alto com `fail` baixo é o backoff
+funcionando; `skipped` zero é a rodada de reavaliação, quando as fontes são
+tentadas de novo e as falhas reaparecem. `tracked` subindo de forma sustentada
+indica fonte nova quebrando, não ruído.
+
+Uma taxa de `tracked` estável e não nula merece investigação da causa, e não
+só contenção: em 2026-08-04, as oito fontes contidas eram links de página do
+GitHub (`blob/`) e um placeholder HTML não desescapado — URLs que nunca
+poderiam responder com playlist. O crawler passou a normalizá-las.
+
 ## Artefatos úteis
 
 ```text

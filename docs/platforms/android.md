@@ -107,6 +107,30 @@ apps/android/app/src/main/
 O backup automático fica desabilitado para não exportar URLs, favoritos ou
 histórico.
 
+## Consumo de recursos
+
+O comportamento é coberto pelo checklist físico; o consumo é medido por
+`tools/ci/android_resource_probe.sh`, que amostra PSS a cada 10 s, soma o
+tráfego do UID do app e lê os mAh estimados de `batterystats`:
+
+```bash
+tools/ci/android_resource_probe.sh 300 android_resource_probe.json
+```
+
+A saída é um JSON com esquema versionado, sem URL, token ou conteúdo do
+usuário. Referência medida em emulador API 34 com a build 1.2.1, cobrindo a
+primeira sincronização (o pior caso de memória e rede):
+
+| Métrica          | Valor    |
+| ---------------- | -------- |
+| PSS pico         | 274 MiB  |
+| PSS médio        | 207 MiB  |
+| Rede na 1ª sync  | 2,4 MiB  |
+| Bateria          | nula em emulador — só tem significado em hardware |
+
+Repetir em aparelho antes de cada release amplia essa linha de base; o número
+de bateria exige dispositivo físico.
+
 ## Downgrade
 
 Voltar para um APK anterior preservando dados exige a flag `-d`:

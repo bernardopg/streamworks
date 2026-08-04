@@ -69,6 +69,32 @@ Os jobs bloqueantes da política de merge são todos os do pipeline: a branch
 projeto exige pipeline verde e discussões resolvidas, com merge sobre pipeline
 pulado desabilitado — um job que não roda não libera merge.
 
+## Emulador Android e KVM
+
+`android-emulator-smoke` roda no runner marcado com a tag `kvm`. Sob emulação
+por software o `system_server` perde `package`/`activity` ou `/sdcard` mesmo
+depois de `sys.boot_completed=1`, e era essa instabilidade — não o app — que
+mantinha o job fora do caminho bloqueante.
+
+O runner do projeto expõe o dispositivo sem elevar o container inteiro:
+
+```toml
+[runners.docker]
+  privileged = false
+  devices = ["/dev/kvm"]
+```
+
+Verificado em 2026-08-04 dentro da mesma imagem do job
+(`eclipse-temurin:17-jdk-jammy`) com essa exposição: `emulator -accel-check`
+reporta `KVM (version 12) is installed and usable`, o AVD API 34 completa o
+boot em 32 s e `pm path android` e `/sdcard` respondem. `android_emulator_boot.sh`
+escolhe `-accel on` ou `-no-accel` a partir do próprio `-accel-check`, então o
+script continua utilizável em máquina sem KVM — apenas mais lento e instável.
+
+Em tag o job é bloqueante: uma release não pode ser publicada com o smoke
+pulado ou tolerado. Se o runner com a tag `kvm` estiver offline, o pipeline da
+tag fica pendente, do mesmo modo que ocorre com a assinatura GPG.
+
 ## Catálogo local e cutover
 
 `data/catalog.db`, cache de validação, snapshots, playlists e relatórios de
