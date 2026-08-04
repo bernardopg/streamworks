@@ -7,15 +7,53 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [1.3.0] - 2026-08-04
+
 ### Adicionado
 
 - `streamworks snapshot-rollback` devolve a geração servida a Web, Electron e
   Android para um snapshot anterior sem reexecutar o pipeline. O ponteiro só é
   trocado depois de reconferir cada SHA-256 do manifesto, é dry-run por padrão
   e registra `previous_run_id` para o roll forward.
+- `streamworks release-canary` promove uma release em estágios de 5, 15 e 30
+  minutos acumulados, comparando a trilha de eventos com os SLOs de
+  `config/slo.json`. Pausa com saída 2 quando um estágio reprova, exige um
+  mínimo de eventos para não promover sem tráfego e sabe reapontar
+  `current.json` sozinho com `--auto-rollback`.
+- Relatório de observabilidade que correlaciona boot, API e sincronização num
+  único run_id, com SLOs explícitos por etapa.
+- `tools/ci/android_resource_probe.sh` mede PSS de pico e médio, tráfego do UID
+  e mAh do cliente Android em JSON versionado, sem URL, token ou conteúdo do
+  usuário.
+
+### Alterado
+
+- A CI passou a exercitar Python 3.11 e 3.14, os dois extremos suportados.
+- O smoke Android em emulador é bloqueante em tag e, desde esta versão, também
+  em `main`: com o runner de KVM ele roda sozinho em ~12 min, então adiar a
+  descoberta de regressão até a tag deixou de fazer sentido.
+
+### Segurança
+
+- `aiohttp` subiu para 3.14.3. O pin 3.14.1, entregue na 1.2.1, tinha
+  PYSEC-2026-3545 (leitura fora dos limites no parser C ao montar mensagem de
+  erro), PYSEC-2026-3546 (request smuggling em upgrade de WebSocket) e
+  PYSEC-2026-3547 (frame com RSV1 aceito sem `permessage-deflate` negociado).
 
 ### Corrigido
 
+- O crawler de descoberta aceitava links `github.com/<dono>/<repo>/blob/...`,
+  que devolvem HTML em vez de playlist, e não desescapava entidades HTML nos
+  candidatos. Sete fontes falhavam em toda rodada por isso.
+- O guard do smoke de emulador procurava `INSTRUMENTATION_CODE: -1`, que o
+  `am instrument` só emite no formato cru (`-r`); com a saída legível o job
+  reprovava mesmo com o teste passando.
+- O probe de recursos devolvia bateria nula justamente em hardware: com o cabo
+  USB ligado o framework se considera em carga e zera o drain por UID. Agora
+  emite `dumpsys battery unplug`, restaura com `battery reset` num trap e
+  publica `battery_unplugged` no JSON.
+- O hub importava `iptv_events` antes de ajustar `sys.path` e não classificava
+  avisos de boot.
 - O benchmark de escala de parse comparava wall-clocks de dezenas de
   milissegundos e reprovou a tag `v1.2.1` com 9,2x sem regressão real. Passou a
   usar warmup e mediana de três execuções, e `python-benchmarks` voltou a ser
@@ -38,6 +76,13 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   preservado para que host morto de vez não fique publicado para sempre.
 - `publish_status.write_status` aceita `process_commands`, o que remove a
   dependência da tabela de processos real no teste de status.
+
+### Validado
+
+- O smoke de emulador passou num pipeline real do GitLab, no runner com KVM.
+- Consumo em hardware (Moto G7, SDK 35, 300 s da primeira sincronização): PSS
+  de pico 293 MiB, médio 169 MiB, 2,7 MiB de rede e 29,4 mAh — cerca de 353 mA
+  de dreno médio, ou ~8 h contínuas na bateria de 3000 mAh.
 
 ## [1.2.1] - 2026-08-02
 
