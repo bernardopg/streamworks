@@ -518,6 +518,16 @@ class CatalogRepository(private val context: Context) {
         }
     }
 
+    /**
+     * Resolve o chunk preservando o prefixo de path do endpoint.
+     *
+     * O manifesto declara `path` a partir da raiz do Control Room
+     * (`/api/catalog-v2/chunks/...`). Quando o endpoint público vive atrás de um
+     * prefixo — o Caddy do droplet expõe o contrato de leitura em `/catalog` —
+     * `URI.resolve` descartaria esse prefixo e o chunk responderia 404. O
+     * prefixo entra de volta aqui e a checagem de origem passa a exigi-lo, para
+     * que um manifesto adulterado continue sem conseguir apontar para fora.
+     */
     private fun validatedChunkFile(
         base: String,
         runId: String,
@@ -531,12 +541,7 @@ class CatalogRepository(private val context: Context) {
             return cached
         }
         val baseUri = URI(base)
-        val resolved = baseUri.resolve(descriptor.path)
-        require(
-            resolved.scheme == baseUri.scheme && resolved.host == baseUri.host &&
-                resolved.port == baseUri.port &&
-                resolved.path.startsWith("/api/catalog-v2/chunks/${runId}/")
-        ) { "URL de chunk fora do Control Room" }
+        val resolved = chunkUri(baseUri, runId, descriptor.path)
         val temp = File(chunkCacheDir, ".${descriptor.sha256}.${UUID.randomUUID()}.tmp")
         try {
             httpClient.newCall(requestBuilder(resolved.toString(), correlationId).build()).execute().use { response ->
@@ -686,6 +691,28 @@ class CatalogRepository(private val context: Context) {
         runCatching { URI(url).host.orEmpty() }.getOrElse { "" }
 
     internal companion object {
+        /**
+         * Resolve o chunk preservando o prefixo de path do endpoint.
+         *
+         * O manifesto declara `path` a partir da raiz do Control Room
+         * (`/api/catalog-v2/chunks/...`). Quando o endpoint público vive atrás
+         * de um prefixo — o Caddy do droplet expõe o contrato de leitura em
+         * `/catalog` — `URI.resolve` descartaria esse prefixo e o chunk
+         * responderia 404. O prefixo entra de volta aqui e a checagem de origem
+         * passa a exigi-lo, para que um manifesto adulterado continue sem
+         * conseguir apontar para fora do Control Room.
+         */
+        fun chunkUri(baseUri: URI, runId: String, path: String): URI {
+            val prefix = baseUri.path.orEmpty().trimEnd('/')
+            val resolved = baseUri.resolve(if (path.startsWith("/")) prefix + path else path)
+            require(
+                resolved.scheme == baseUri.scheme && resolved.host == baseUri.host &&
+                    resolved.port == baseUri.port &&
+                    resolved.path.startsWith("$prefix/api/catalog-v2/chunks/$runId/")
+            ) { "URL de chunk fora do Control Room" }
+            return resolved
+        }
+
         const val PUBLISHED_SNAPSHOT_CONTRACT = "streamworks_catalog_snapshot_v1"
         const val V2_MANIFEST_CONTRACT = "streamworks_catalog_manifest_v2"
         const val V2_CHUNK_CONTRACT = "streamworks_catalog_chunk_v2"
