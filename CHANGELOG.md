@@ -7,6 +7,16 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [1.3.1] - 2026-08-04
+
+### Corrigido
+
+- O cliente Android voltava silenciosamente às fontes embarcadas quando o
+  endpoint publicava o catálogo sob um prefixo, como `/catalog` no droplet. A
+  resolução dos chunks do manifesto v2 descartava o prefixo e o download batia
+  em 404. O prefixo do endpoint agora é preservado e validado junto com host,
+  esquema, porta e `run_id`.
+
 ## [1.3.0] - 2026-08-04
 
 ### Adicionado

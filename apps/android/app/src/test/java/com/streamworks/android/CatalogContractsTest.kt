@@ -16,6 +16,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import java.io.File
+import java.net.URI
 
 /**
  * Contract tests for catalog v1/v2 — consumer (Android) side.
@@ -269,6 +270,40 @@ class CatalogContractsTest {
         val v2Keys = v2().getValue("typical").jsonObject
             .getValue("manifest").jsonObject.getValue("snapshot").jsonObject.keys
         assertTrue("v2 introduz campos fora do contrato v1: ${v2Keys - v1Keys}", v1Keys.containsAll(v2Keys))
+    }
+
+    @Test
+    fun chunkUri_keepsTheEndpointPathPrefix() {
+        val run = "7581d3ae-886b-4ea2-baa5-5c7f87845e0e"
+        val path = "/api/catalog-v2/chunks/$run/5dade47201293ade21bf34b3"
+        // Droplet: o contrato de leitura é público sob /catalog.
+        assertEquals(
+            URI("https://host.example/catalog$path"),
+            CatalogRepository.chunkUri(URI("https://host.example/catalog"), run, path),
+        )
+        // Control Room direto na raiz continua igual.
+        assertEquals(
+            URI("http://10.0.2.2:8472$path"),
+            CatalogRepository.chunkUri(URI("http://10.0.2.2:8472"), run, path),
+        )
+    }
+
+    @Test
+    fun chunkUri_rejectsPathsOutsideTheControlRoom() {
+        val run = "7581d3ae-886b-4ea2-baa5-5c7f87845e0e"
+        val base = URI("https://host.example/catalog")
+        listOf(
+            "https://evil.example/api/catalog-v2/chunks/$run/abc",
+            "/api/catalog-v2/chunks/outro-run/abc",
+            "/api/catalog-snapshot",
+        ).forEach { path ->
+            try {
+                CatalogRepository.chunkUri(base, run, path)
+                fail("chunk fora do Control Room aceito: $path")
+            } catch (expected: IllegalArgumentException) {
+                assertNotNull(expected.message)
+            }
+        }
     }
 
     @Test
