@@ -409,7 +409,8 @@ def test_remote_playlist_sync_creates_parent_and_replaces_catalog_atomically(
 
     def fake_urlopen(request: Request, *, timeout: int):
         requests.append(request)
-        assert timeout == 60
+        # Caminho feliz não paga o timeout longo: falha em 10 s, não em 60 s.
+        assert timeout == crs.REMOTE_PLAYLIST_TIMEOUTS[0]
         return _RemotePlaylistResponse(
             body,
             etag='"catalog-v2"',
@@ -435,6 +436,118 @@ def test_remote_playlist_sync_creates_parent_and_replaces_catalog_atomically(
     assert (
         requests[1].get_header("If-modified-since") == "Mon, 13 Jul 2026 12:00:00 GMT"
     )
+
+
+def test_remote_playlist_sync_retries_network_failures_with_escalating_timeout(
+    tmp_path: Path, monkeypatch
+) -> None:
+    config_dir = tmp_path / "config"
+    current_dir = tmp_path / "current"
+    config_dir.mkdir()
+    current_dir.mkdir()
+    (config_dir / "gui_settings.json").write_text(
+        json.dumps({"remote_playlist": {"url": "https://example.test/list.m3u"}})
+    )
+    body = b"#EXTM3U\n#EXTINF:-1,Canal\nhttps://stream.test/live\n"
+    timeouts: list[int] = []
+
+    def flaky_urlopen(_request: Request, *, timeout: int):
+        timeouts.append(timeout)
+        if len(timeouts) < 3:
+            raise TimeoutError("urlopen timed out")
+        return _RemotePlaylistResponse(body)
+
+    monkeypatch.setattr(crs, "CONFIG_DIR", config_dir)
+    monkeypatch.setattr(crs, "CURRENT_DIR", current_dir)
+    monkeypatch.setattr(crs, "REMOTE_PLAYLIST_RETRY_DELAY", 0)
+    monkeypatch.setattr(crs, "urlopen", flaky_urlopen)
+
+    assert crs._sync_remote_playlist_once({}) == f"atualizado ({len(body)} bytes)"
+    assert timeouts == list(crs.REMOTE_PLAYLIST_TIMEOUTS)
+    assert (current_dir / "functional.m3u").read_bytes() == body
+
+
+def test_remote_playlist_sync_gives_up_after_all_attempts(
+    tmp_path: Path, monkeypatch
+) -> None:
+    config_dir = tmp_path / "config"
+    current_dir = tmp_path / "current"
+    config_dir.mkdir()
+    current_dir.mkdir()
+    (config_dir / "gui_settings.json").write_text(
+        json.dumps({"remote_playlist": {"url": "https://example.test/list.m3u"}})
+    )
+    target = current_dir / "functional.m3u"
+    target.write_bytes(b"#EXTM3U\nlocal\n")
+    calls = 0
+
+    def always_down(_request: Request, *, timeout: int):
+        nonlocal calls
+        calls += 1
+        raise URLError("offline")
+
+    monkeypatch.setattr(crs, "CONFIG_DIR", config_dir)
+    monkeypatch.setattr(crs, "CURRENT_DIR", current_dir)
+    monkeypatch.setattr(crs, "REMOTE_PLAYLIST_RETRY_DELAY", 0)
+    monkeypatch.setattr(crs, "urlopen", always_down)
+
+    status = crs._sync_remote_playlist_once({})
+    assert calls == len(crs.REMOTE_PLAYLIST_TIMEOUTS)
+    assert status.startswith("falha de rede:")
+    assert "3 tentativas" in status
+    # A playlist local sobrevive à indisponibilidade do host remoto.
+    assert target.read_bytes() == b"#EXTM3U\nlocal\n"
+
+
+def test_remote_playlist_sync_does_not_retry_http_errors(
+    tmp_path: Path, monkeypatch
+) -> None:
+    config_dir = tmp_path / "config"
+    config_dir.mkdir()
+    (config_dir / "gui_settings.json").write_text(
+        json.dumps({"remote_playlist": {"url": "https://example.test/list.m3u"}})
+    )
+    calls = 0
+
+    def refuses(_request: Request, *, timeout: int):
+        nonlocal calls
+        calls += 1
+        raise HTTPError("https://example.test/list.m3u", 403, "forbidden", {}, None)
+
+    monkeypatch.setattr(crs, "CONFIG_DIR", config_dir)
+    monkeypatch.setattr(crs, "REMOTE_PLAYLIST_RETRY_DELAY", 0)
+    monkeypatch.setattr(crs, "urlopen", refuses)
+
+    # Um código de status não melhora por insistir; repetir só atrasaria o ciclo.
+    assert crs._sync_remote_playlist_once({}) == "HTTP 403"
+    assert calls == 1
+
+
+def test_remote_playlist_sync_aborts_backoff_on_shutdown(
+    tmp_path: Path, monkeypatch
+) -> None:
+    config_dir = tmp_path / "config"
+    config_dir.mkdir()
+    (config_dir / "gui_settings.json").write_text(
+        json.dumps({"remote_playlist": {"url": "https://example.test/list.m3u"}})
+    )
+    calls = 0
+
+    def always_down(_request: Request, *, timeout: int):
+        nonlocal calls
+        calls += 1
+        crs._server_shutting_down.set()
+        raise TimeoutError("urlopen timed out")
+
+    monkeypatch.setattr(crs, "CONFIG_DIR", config_dir)
+    monkeypatch.setattr(crs, "urlopen", always_down)
+    try:
+        status = crs._sync_remote_playlist_once({})
+    finally:
+        crs._server_shutting_down.clear()
+    # O backoff é aguardado no evento de shutdown: encerrar não espera o ciclo.
+    assert calls == 1
+    assert status.endswith("(encerrando)")
 
 
 def test_remote_playlist_sync_rejects_invalid_or_oversized_response(

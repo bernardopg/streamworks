@@ -496,6 +496,7 @@ def test_remote_playlist_sync_handles_protocol_and_atomic_write(
         )
         assert crs._sync_remote_playlist_once(state) == expected
 
+    monkeypatch.setattr(crs, "REMOTE_PLAYLIST_RETRY_DELAY", 0)
     monkeypatch.setattr(
         crs,
         "urlopen",

@@ -118,6 +118,14 @@ if (process.platform === "linux") {
   );
   app.commandLine.appendSwitch("use-angle", "gl");
   app.commandLine.appendSwitch("enable-features", "PlatformHEVCDecoderSupport");
+  // A VA-API fica ativa por padrão porque HEVC/H.265 depende dela em vários
+  // drivers Linux. Em compositors wlroots o decoder rejeita frames de TS com
+  // PTS/NAL quebrados e enche o log de "error decoding stream" — o playback já
+  // cai no transcode fMP4, mas quem quiser silenciar troca decode de hardware
+  // por software (funcional, mais CPU) com STREAMWORKS_HW_DECODE=0.
+  if (process.env.STREAMWORKS_HW_DECODE === "0") {
+    app.commandLine.appendSwitch("disable-accelerated-video-decode");
+  }
   // Launchers que envolvem o app em `systemd-run --user --scope` (DMS/wofi/
   // fuzzel) herdam um ambiente onde o GPU process do Chromium às vezes falha
   // ao inicializar (`error_code=1002` → `GPU process isn't usable. Goodbye.`
