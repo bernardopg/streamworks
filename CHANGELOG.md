@@ -22,6 +22,30 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - O ícone da bandeja ficava borrado em telas HiDPI porque só existia a versão
   de 32 px. As variantes `@2x` e `@3x`, que o Electron resolve sozinho, foram
   adicionadas.
+- O `mipmap-anydpi-v33` do Android sobrescrevia o ícone na API 33+ sem declarar
+  `<monochrome>`, quebrando os themed icons exatamente na plataforma que os
+  introduziu; o `tools:ignore` mascarava o problema. O diretório foi removido e
+  o `mipmap-anydpi` atende todas as APIs 26+. Dispositivos anteriores ao Android
+  8.0, que não têm adaptive icon, ganharam PNGs de densidade e deixaram de ficar
+  sem ícone.
+- O transcode fMP4 do Hub morria em `transcode exited with code 255` ao
+  recodificar áudio de input MPEG-TS corrompido: um único frame AAC truncado
+  derrubava o decodificador e os pacotes sem PTS repassados por `-c:v copy`
+  esgotavam o muxer. Os dois transcoders — o do processo principal do Electron e
+  o segmentador HLS do Control Room — passaram a receber
+  `-fflags +discardcorrupt+genpts+igndts+ignidx` e `-err_detect ignore_err`
+  antes do `-i`, tolerando a corrupção e regenerando os timestamps.
+- Quando o elemento `<video>` entrava em erro, o laço de append do mpegts.js
+  continuava chamando `SourceBuffer.appendBuffer` e enchia o log de
+  `HTMLMediaElement.error attribute is not null`. O player passou a escutar o
+  evento `error` do elemento e a acionar o teardown que já existia.
+
+### Adicionado
+
+- Canais cujo áudio chega com timestamps sobrepostos agora são sinalizados. O
+  `TSDemuxer` dispara um aviso por frame nessas fontes; em flood, o player
+  mostra um banner dispensável sugerindo trocar de fonte, sem interromper a
+  reprodução — antes o sintoma só poluía o log.
 
 ### Alterado
 

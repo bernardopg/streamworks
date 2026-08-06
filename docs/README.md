@@ -21,6 +21,7 @@ contém somente instalação, visão geral e comandos de entrada.
 - [Comandos](reference/commands.md) — referência completa da CLI.
 - [Configuração](reference/configuration.md) — fontes, filtros, perfis e ambiente.
 - [Contratos do catálogo](reference/catalog-contracts.md) — versões, compatibilidade e matriz de testes.
+- [Ícones e identidade visual](reference/icons.md) — mestres SVG/PNG, pipeline e adaptive icons.
 - [Catálogo e snapshots](operations/catalog.md) — integridade, retenção, cutover e recuperação.
 - [Observabilidade](operations/observability.md) — Telegram, watchdog, métricas e diagnóstico.
 - [Kodi](integrations/kodi.md) — IPTV Simple e inputstreams.

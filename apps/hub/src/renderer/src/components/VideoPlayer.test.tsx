@@ -23,6 +23,7 @@ const h = vi.hoisted(() => ({
     currentLevel: number
   }>,
   mpegtsSupported: true,
+  logListeners: [] as Array<(...args: unknown[]) => void>,
   mpegtsPlayers: [] as Array<{
     handlers: Map<string, Array<(...args: unknown[]) => void>>
     emit: (ev: string, ...args: unknown[]) => void
@@ -118,6 +119,12 @@ vi.mock('mpegts.js', () => ({
   default: {
     isSupported: () => h.mpegtsSupported,
     Events: { ERROR: 'mpegtsError' },
+    LoggingControl: {
+      addLogListener: (l: (...args: unknown[]) => void) => { h.logListeners.push(l) },
+      removeLogListener: (l: (...args: unknown[]) => void) => {
+        h.logListeners = h.logListeners.filter(x => x !== l)
+      },
+    },
     createPlayer: (_cfg: unknown, _opts: unknown) => {
       const em = makeEmitter()
       const teardownCalls: string[] = []
@@ -234,7 +241,20 @@ function renderPlayer(opts: {
       />
     </AppContext.Provider>,
   )
-  return { ...utils, channel: ch, onClose, onSwitchMode, onPlay }
+  // Troca de canal sem desmontar: é assim que o app reusa o mesmo <video>.
+  const switchChannel = (next: Channel) => utils.rerender(
+    <AppContext.Provider value={ctx}>
+      <VideoPlayer
+        channel={next}
+        mode={opts.mode ?? 'inline'}
+        variants={opts.variants}
+        onClose={onClose}
+        onSwitchMode={onSwitchMode}
+        onPlay={onPlay}
+      />
+    </AppContext.Provider>,
+  )
+  return { ...utils, channel: ch, onClose, onSwitchMode, onPlay, switchChannel }
 }
 
 function getVideo(): HTMLVideoElement {
@@ -262,6 +282,7 @@ beforeEach(() => {
   h.mpegtsSupported = true
   h.hlsInstances.length = 0
   h.mpegtsPlayers.length = 0
+  h.logListeners.length = 0
   h.dashPlayers.length = 0
   installElectron()
   vi.mocked(fetchChannels).mockResolvedValue({
@@ -575,6 +596,100 @@ describe('VideoPlayer - caminho MPEG-TS e content-type override', () => {
     expect(player.load).toHaveBeenCalled()
     fireEvent(getVideo(), new Event('loadeddata'))
     await waitPlaying()
+  })
+
+  it('erro do <video> durante playback MPEG-TS destrói o mpegts.js (sem cascade de appendBuffer)', async () => {
+    // HTMLMediaElement.error != null: antes do H2 o append loop do mpegts.js
+    // continuaria batendo em "error attribute is not null" e enchia o console.
+    renderPlayer({ channel: channel({ url: 'http://example.test/canal.ts' }) })
+    const player = await waitFor(() => {
+      expect(h.mpegtsPlayers.length).toBe(1)
+      return h.mpegtsPlayers[0]
+    })
+    fireEvent(getVideo(), new Event('loadeddata'))
+    await waitPlaying()
+    fireEvent(getVideo(), new Event('error'))
+    await waitFor(() => {
+      expect(player.teardownCalls).toEqual(['pause', 'unload', 'detachMediaElement', 'destroy'])
+    })
+  })
+
+  it('flood de "pts overlapped" sinaliza canal degradado sem derrubar o playback', async () => {
+    // O TSDemuxer dispara um warn por frame de áudio sobreposto; o dedup de
+    // display do main mostra "[100x repetido]". Aqui emitimos o flood direto
+    // no listener do LoggingControl do mpegts.js.
+    renderPlayer({ channel: channel({ url: 'http://example.test/canal.ts' }) })
+    await waitFor(() => expect(h.mpegtsPlayers.length).toBe(1))
+    fireEvent(getVideo(), new Event('loadeddata'))
+    await waitPlaying()
+    expect(h.logListeners.length).toBe(1)
+    const warn = '[TSDemuxer] > AAC: Detected pts overlapped, expected: 1ms, PES pts: 2ms'
+    act(() => {
+      for (let i = 0; i < 150; i++) h.logListeners[0]('warn', warn)
+    })
+    await waitFor(() => {
+      expect(screen.getByText(/Stream degradado/)).toBeInTheDocument()
+    })
+    // Playback continua: nem painel de erro nem queda para o transcode.
+    expect(h.mpegtsPlayers.length).toBe(1)
+  })
+
+  it('dispensar o aviso de degradação impede que o flood o reexiba', async () => {
+    renderPlayer({ channel: channel({ url: 'http://example.test/canal.ts' }) })
+    await waitFor(() => expect(h.mpegtsPlayers.length).toBe(1))
+    fireEvent(getVideo(), new Event('loadeddata'))
+    await waitPlaying()
+    const flood = () => act(() => {
+      for (let i = 0; i < 150; i++) {
+        h.logListeners[0]('warn', '[TSDemuxer] > AAC: pts overlapped')
+      }
+    })
+    flood()
+    await waitFor(() => expect(screen.getByText(/Stream degradado/)).toBeInTheDocument())
+    fireEvent.click(screen.getByLabelText('Dispensar aviso de stream degradado'))
+    expect(screen.queryByText(/Stream degradado/)).not.toBeInTheDocument()
+    flood()
+    expect(screen.queryByText(/Stream degradado/)).not.toBeInTheDocument()
+  })
+
+  it('trocar de canal remove o log listener e o error listener da carga anterior', async () => {
+    // O <video> é o mesmo elemento entre cargas: sem cleanup, cada troca de
+    // canal deixaria mais um listener de 'error' pendurado nele.
+    const add = vi.spyOn(HTMLMediaElement.prototype, 'addEventListener')
+    const remove = vi.spyOn(HTMLMediaElement.prototype, 'removeEventListener')
+    const pendingErrorListeners = () =>
+      add.mock.calls.filter(c => c[0] === 'error').length
+      - remove.mock.calls.filter(c => c[0] === 'error').length
+
+    const { switchChannel } = renderPlayer({ channel: channel({ url: 'http://example.test/a.ts' }) })
+    await waitFor(() => expect(h.mpegtsPlayers.length).toBe(1))
+    fireEvent(getVideo(), new Event('loadeddata'))
+    await waitPlaying()
+    expect(h.logListeners.length).toBe(1)
+    // Absoluto não serve de baseline: o React registra os eventos de mídia
+    // (que não borbulham) direto no elemento. O que importa é o delta.
+    const baseline = pendingErrorListeners()
+
+    switchChannel(channel({ id: 'c2', url: 'http://example.test/b.ts' }))
+    await waitFor(() => expect(h.mpegtsPlayers.length).toBe(2))
+    // Um listener por carga: o da carga anterior foi removido, não acumulado.
+    expect(h.logListeners.length).toBe(1)
+    expect(pendingErrorListeners()).toBe(baseline)
+    add.mockRestore()
+    remove.mockRestore()
+  })
+
+  it('avisos de pts overlapped abaixo do limiar não acionam degradação', async () => {
+    renderPlayer({ channel: channel({ url: 'http://example.test/canal.ts' }) })
+    await waitFor(() => expect(h.mpegtsPlayers.length).toBe(1))
+    fireEvent(getVideo(), new Event('loadeddata'))
+    await waitPlaying()
+    act(() => {
+      for (let i = 0; i < 149; i++) {
+        h.logListeners[0]('warn', '[TSDemuxer] > AAC: pts overlapped')
+      }
+    })
+    expect(screen.queryByText(/Stream degradado/)).not.toBeInTheDocument()
   })
 
   it('erro do mpegts.js em URL .ts cai no transcode antes do erro final', async () => {

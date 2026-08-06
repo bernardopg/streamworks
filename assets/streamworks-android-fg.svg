@@ -1,0 +1,151 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!--
+  Streamworks — Android adaptive-icon foreground (master SVG)
+
+  Edit this file in Inkscape. Run `python3 tools/svg_to_android_icon.py`
+  to regenerate all Android icon resources.
+
+  Viewport: 108×108 dp (Android adaptive-icon canvas).
+  Safe zone: circle r=33 centred at (54,54). Anything outside the red
+  dashed circle may be clipped by launcher masks (circle, squircle, etc.).
+
+  Colours match the hub PWA icon:
+    Green   #55F36A   Purple #A855F7   Cyan #22D3EE
+    Diamond #0B1320   BG    #07070D
+-->
+
+<svg
+   width="108"
+   height="108"
+   viewBox="0 0 108 108"
+   inkscape:label="Streamworks Android Foreground"
+   version="1.1"
+   id="svg12"
+   sodipodi:docname="streamworks-android-fg.svg"
+   inkscape:version="1.4.4 (dcaf3e7d9e, 2026-05-05)"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <defs
+     id="defs12" />
+  <sodipodi:namedview
+     id="namedview12"
+     pagecolor="#505050"
+     bordercolor="#eeeeee"
+     borderopacity="1"
+     inkscape:showpageshadow="0"
+     inkscape:pageopacity="0"
+     inkscape:pagecheckerboard="0"
+     inkscape:deskcolor="#505050"
+     inkscape:zoom="2.8888889"
+     inkscape:cx="53.826923"
+     inkscape:cy="54"
+     inkscape:window-width="1083"
+     inkscape:window-height="507"
+     inkscape:window-x="0"
+     inkscape:window-y="0"
+     inkscape:window-maximized="1"
+     inkscape:current-layer="icon" />
+  <!-- ================================================================ -->
+  <!-- REFERENCE LAYER — safe-zone guides, NOT rendered in the icon.     -->
+  <!-- The converter skips everything inside <g id="reference">.         -->
+  <!-- ================================================================ -->
+  <g
+     id="reference"
+     inkscape:label="Safe zone (não exportar)"
+     inkscape:groupmode="layer">
+    <circle
+       cx="54"
+       cy="54"
+       r="33"
+       fill="none"
+       stroke="#FF0000"
+       stroke-width="0.5"
+       stroke-dasharray="2 2"
+       opacity="0.5"
+       id="circle1" />
+    <circle
+       cx="54"
+       cy="54"
+       r="54"
+       fill="none"
+       stroke="#FF0000"
+       stroke-width="0.3"
+       stroke-dasharray="1 3"
+       opacity="0.25"
+       id="circle2" />
+    <line
+       x1="54"
+       y1="0"
+       x2="54"
+       y2="108"
+       stroke="#FF0000"
+       stroke-width="0.2"
+       opacity="0.2"
+       id="line2" />
+    <line
+       x1="0"
+       y1="54"
+       x2="108"
+       y2="54"
+       stroke="#FF0000"
+       stroke-width="0.2"
+       opacity="0.2"
+       id="line3" />
+  </g>
+  <!-- ================================================================ -->
+  <!-- ICON LAYER — this is what becomes ic_launcher_foreground.xml      -->
+  <!-- ================================================================ -->
+  <g
+     id="icon"
+     inkscape:label="Ícone"
+     inkscape:groupmode="layer"
+     transform="translate(0,-0.69230769)">
+    <!-- Signal arcs — left pair -->
+    <!-- Signal arcs — right pair -->
+    <!-- WiFi-style arcs — top -->
+    <path
+       d="m 42,34 c 6,-6 18,-6 24,0"
+       fill="none"
+       stroke="#55f36a"
+       stroke-width="3.8"
+       stroke-linecap="round"
+       id="path7" />
+    <path
+       d="m 46,39 c 4,-4 12,-4 16,0"
+       fill="none"
+       stroke="#a855f7"
+       stroke-width="3.2"
+       stroke-linecap="round"
+       id="path8" />
+    <!-- Diamond frame -->
+    <path
+       d="M 53.307693,42.859295 72.063782,61.615384 53.307693,80.371473 34.551604,61.615384 Z"
+       fill="#0b1320"
+       id="path9"
+       style="stroke-width:0.852549" />
+    <path
+       d="M 53.307693,42.859295 34.551604,61.615384 53.307693,80.371473"
+       fill="none"
+       stroke="#a855f7"
+       stroke-width="4.58277"
+       stroke-linecap="round"
+       stroke-linejoin="round"
+       id="path10" />
+    <path
+       d="M 53.307693,42.859295 72.063782,61.615384 53.307693,80.371473"
+       fill="none"
+       stroke="#22d3ee"
+       stroke-width="4.58277"
+       stroke-linecap="round"
+       stroke-linejoin="round"
+       id="path11" />
+    <!-- Play triangle -->
+    <path
+       d="m 49.897495,53.942439 11.083143,7.672945 -11.083143,7.672945 z"
+       fill="#55f36a"
+       id="path12"
+       style="stroke-width:0.852549" />
+  </g>
+</svg>

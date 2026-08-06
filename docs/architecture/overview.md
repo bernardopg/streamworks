@@ -100,4 +100,5 @@ credenciais e artefatos de análise.
 2. Desktop e web compartilham renderer, tipos e testes.
 3. O backend é local-first e rejeita mutações sem token.
 4. Android não depende da estação desktop para abrir o catálogo salvo.
-5. Assets derivam do master `assets/streamworks.png` por script determinístico.
+5. Assets derivam dos mestres versionados por script determinístico. O
+   pipeline completo está em [Ícones e identidade visual](../reference/icons.md).

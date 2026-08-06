@@ -25,6 +25,14 @@ const FOCUSABLE_SELECTOR = [
   '[tabindex]:not([tabindex="-1"])',
 ].join(',')
 
+// mpegts.js: flood de "pts overlapped" (TSDemuxer) indica PTS de áudio do
+// source não-monotônico — canal severamente degradado. Limiar conservador:
+// 150 avisos numa janela fixa de 3 s (~50/s) dispara um banner não-bloqueante.
+// Não derruba o playback; só sugere troca de canal/fonte.
+const PTS_OVERLAP_NEEDLE = 'pts overlapped'
+const PTS_OVERLAP_WINDOW_MS = 3000
+const PTS_OVERLAP_THRESHOLD = 150
+
 // destroy() sozinho zera o estado interno do mpegts.js enquanto callbacks do
 // MSEController ainda estão na fila — daí o "Cannot read properties of null
 // (reading 'notifyBufferedPositionChanged')". A ordem pause → unload →
@@ -213,6 +221,14 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [controlsVisible, setControlsVisible] = useState(true)
   const [paused, setPaused] = useState(false)
+  const [streamNote, setStreamNote] = useState('')
+  // O banner de degradação é dispensável; enquanto a fonte estiver ruim o
+  // contador voltaria a atingir o limiar e o reexibiria a cada 3 s.
+  const streamNoteDismissedRef = useRef(false)
+  // Listeners registrados por carga que não pertencem a nenhum player (log
+  // global do mpegts.js, evento error do <video>). destroyPlayers precisa
+  // removê-los na troca de canal — o <video> é o mesmo elemento entre cargas.
+  const loadCleanupRef = useRef<Array<() => void>>([])
   const hideTimerRef = useRef<number | null>(null)
   const { mpvAvailable } = useAppContext()
   const streamKind = detectKind(channel.url)
@@ -239,6 +255,7 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
   const destroyPlayers = useCallback((resetState = true) => {
     if (hlsRef.current) { hlsRef.current.destroy(); hlsRef.current = null }
     if (mpegtsRef.current) { destroyMpegts(mpegtsRef.current); mpegtsRef.current = null }
+    for (const cleanup of loadCleanupRef.current.splice(0)) cleanup()
     if (dashRef.current) { dashRef.current.destroy(); dashRef.current = null }
     const video = videoRef.current
     if (video) {
@@ -262,6 +279,8 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
     setStatus('probing')
     setErrorMsg('')
     setConnectionNote('Verificando se a origem responde antes de abrir o player...')
+    setStreamNote('')
+    streamNoteDismissedRef.current = false
 
     const url = channel.url.trim()
     const kind = detectKind(url)
@@ -385,12 +404,36 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
         failed = true
         clearStartupTimer()
         video.removeEventListener('loadeddata', onLoadedData)
+        for (const cleanup of loadCleanupRef.current.splice(0)) cleanup()
         if (mpegtsRef.current) { destroyMpegts(mpegtsRef.current); mpegtsRef.current = null }
         onFail()
       }
       const onLoadedData = () => {
         clearStartupTimer()
         markReady()
+      }
+      // Quando o <video> entra em erro (.error != null), o append loop do
+      // mpegts.js insistiria em appendBuffer e encheria o log de "HTMLMediaElement
+      // error attribute is not null". failOnce já destrói o player.
+      const onMediaError = () => { failOnce() }
+      // Saúde do stream: conta avisos "pts overlapped" do TSDemuxer numa janela
+      // fixa; flood → banner de canal degradado (não derruba o playback). Com
+      // enableWorker o demuxer roda em worker, mas o transmuxer reemite o log
+      // no Log.emitter da thread principal, que é onde o listener vive.
+      let ptsWindowStart = 0
+      let ptsCount = 0
+      const onMpegtsLog = (type: unknown, str: unknown) => {
+        if (type !== 'warn' || typeof str !== 'string') return
+        if (!str.includes(PTS_OVERLAP_NEEDLE)) return
+        if (streamNoteDismissedRef.current) return
+        const now = Date.now()
+        if (now - ptsWindowStart > PTS_OVERLAP_WINDOW_MS) { ptsWindowStart = now; ptsCount = 0 }
+        ptsCount += 1
+        if (ptsCount >= PTS_OVERLAP_THRESHOLD) {
+          setStreamNote('Áudio com timestamps sobrepostos — fonte instável. Considere outra fonte ou canal.')
+          ptsWindowStart = now
+          ptsCount = 0
+        }
       }
       const player = mpegts.createPlayer(
         { type: 'mpegts', url: src, isLive: true },
@@ -410,11 +453,17 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
       )
       mpegtsRef.current = player
       player.attachMediaElement(video)
+      // addLogListener liga Log.ENABLE_CALLBACK; precisa vir antes do load()
+      // para que o worker do transmuxer já nasça reemitindo os logs.
+      mpegts.LoggingControl.addLogListener(onMpegtsLog)
+      loadCleanupRef.current.push(() => mpegts.LoggingControl.removeLogListener(onMpegtsLog))
       player.on(mpegts.Events.ERROR, () => {
         video.removeEventListener('loadeddata', onLoadedData)
         failOnce()
       })
       video.addEventListener('loadeddata', onLoadedData, { once: true })
+      video.addEventListener('error', onMediaError)
+      loadCleanupRef.current.push(() => video.removeEventListener('error', onMediaError))
       startupTimer = window.setTimeout(failOnce, 8000)
       player.load()
       video.play().catch((err) => {
@@ -948,6 +997,22 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
             <X size={18} />
           </button>
         </div>
+
+        {streamNote && (
+          <div className="pointer-events-none absolute inset-x-0 top-[68px] z-20 flex justify-center px-[var(--page-pad)]">
+            <div className="pointer-events-auto flex max-w-xl items-center gap-2 rounded-xl border border-amber-400/30 bg-amber-500/15 px-3 py-1.5 text-xs text-amber-100 backdrop-blur-md">
+              <span className="font-semibold">Stream degradado</span>
+              <span className="text-amber-100/80">{streamNote}</span>
+              <button
+                onClick={() => { streamNoteDismissedRef.current = true; setStreamNote('') }}
+                aria-label="Dispensar aviso de stream degradado"
+                className="rounded p-0.5 text-amber-100/70 transition hover:bg-white/10 hover:text-amber-100"
+              >
+                <X size={13} />
+              </button>
+            </div>
+          </div>
+        )}
 
         <div className="absolute inset-0 overflow-hidden bg-black">
           {mode === 'mpv' ? (

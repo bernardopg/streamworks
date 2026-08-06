@@ -2688,6 +2688,12 @@ def _get_or_start_transcode_session(
         USER_AGENT,
         "-rw_timeout",
         str(TRANSCODE_TIMEOUT * 1_000_000),
+        # Input MPEG-TS cru: PTS faltante e frames corrompidos derrubariam o
+        # segmentador; tolere e regenere timestamps antes do -i.
+        "-fflags",
+        "+discardcorrupt+genpts+igndts+ignidx",
+        "-err_detect",
+        "ignore_err",
         "-i",
         url,
         "-map",
