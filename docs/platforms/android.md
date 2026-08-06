@@ -51,7 +51,10 @@ não oferece HTTPS.
 - Kotlin, Jetpack Compose e Material 3.
 - Media3/ExoPlayer para HLS, MPEG-TS, DASH sem DRM e progressivo.
 - OkHttp, kotlinx.serialization e Coil.
-- Adaptive icons, ícone monocromático Android 13+, TV banner e PiP.
+- Adaptive icons, ícone monocromático Android 13+, TV banner e PiP. O
+  pipeline completo de ícones — SVG mestre, conversão, safe zone e
+  estrutura de mipmaps — está documentado em
+  [Ícones e identidade visual](../reference/icons.md).
 
 ## Build e teste
 

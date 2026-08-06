@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Streamworks — Android monochrome icon (master SVG)
+
+  Used for Android 13+ themed icons. The system tints this with the
+  user's wallpaper palette. Keep it simple — thin strokes disappear
+  at themed-icon scale. Use fills and bold strokes only.
+
+  Run `python3 tools/svg_to_android_icon.py` to regenerate.
+-->
+<svg xmlns="http://www.w3.org/2000/svg"
+     xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+     width="108" height="108" viewBox="0 0 108 108"
+     inkscape:label="Streamworks Android Monochrome">
+
+  <g id="reference" inkscape:label="Safe zone (não exportar)"
+     inkscape:groupmode="layer">
+    <circle cx="54" cy="54" r="33" fill="none"
+            stroke="#FF0000" stroke-width="0.5" stroke-dasharray="2 2"
+            opacity="0.5"/>
+    <line x1="54" y1="0" x2="54" y2="108" stroke="#FF0000"
+          stroke-width="0.2" opacity="0.2"/>
+    <line x1="0" y1="54" x2="108" y2="54" stroke="#FF0000"
+          stroke-width="0.2" opacity="0.2"/>
+  </g>
+
+  <g id="icon" inkscape:label="Ícone" inkscape:groupmode="layer">
+    <!-- Diamond outline -->
+    <path d="M54,32 L76,54 L54,76 L32,54 Z"
+          fill="none" stroke="#FFFFFF" stroke-width="4"
+          stroke-linecap="round" stroke-linejoin="round"/>
+    <!-- Play triangle -->
+    <path d="M50,45 L63,54 L50,63 Z"
+          fill="#FFFFFF"/>
+  </g>
+</svg>

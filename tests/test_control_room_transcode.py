@@ -209,6 +209,13 @@ def test_transcode_session_create_reuse_and_gc(monkeypatch, tmp_path: Path) -> N
     assert sid == "session1"
     command = runtime.commands[0][0]
     assert "libx264" in command and "aac" in command
+    # Input MPEG-TS corrompido: flags de tolerância devem preceder o -i.
+    i_pos = command.index("-i")
+    assert command[i_pos - 4] == "-fflags"
+    assert "+discardcorrupt" in command[i_pos - 3]
+    assert "+genpts" in command[i_pos - 3]
+    assert command[i_pos - 2] == "-err_detect"
+    assert command[i_pos - 1] == "ignore_err"
     assert (
         crs._get_or_start_transcode_session(
             "/bin/ffmpeg", "https://stream.test/live", runtime=runtime

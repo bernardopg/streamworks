@@ -436,6 +436,10 @@ async function createHlsTranscodeResponse(targetUrl: string): Promise<Response> 
     [
       "-hide_banner",
       "-loglevel", "warning",
+      // Input MPEG-TS de IPTV costuma vir com PTS faltante e frames AAC
+      // truncados; sem isto o re-codificador (-c:a aac) morre em exit 255.
+      "-fflags", "+discardcorrupt+genpts+igndts+ignidx",
+      "-err_detect", "ignore_err",
       "-user_agent", UPSTREAM_HEADERS["User-Agent"],
       "-headers", `${headerLines}\r\n`,
       "-i", targetUrl,

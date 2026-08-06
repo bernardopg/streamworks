@@ -1,6 +1,12 @@
 #!/usr/bin/env sh
 # Regenerate platform derivatives from the canonical Streamworks master icon.
-# Requires ImageMagick 7 (`magick`). The master intentionally has no star.
+# Requires ImageMagick 7 (`magick`) and Python 3.
+#
+# Hub/PWA/Linux icons derive from assets/streamworks.png (PNG master).
+# Android icons derive from assets/streamworks-android-{fg,mono}.svg (SVG
+# masters) via tools/svg_to_android_icon.py, invoked at the end.
+#
+# See docs/reference/icons.md for the full pipeline.
 set -eu
 
 ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
@@ -69,3 +75,10 @@ for scale in 2 3; do
     magick -background none "$TRAY_SOURCE" -resize "$((32 * scale))x$((32 * scale))" -strip \
         "$TRAY/streamworks-tray-32@${scale}x.png"
 done
+
+# Android resources — generated from the SVG masters via the dedicated
+# converter, not from the PNG master. The SVG pipeline produces sharper
+# mipmaps (vector → raster) and also regenerates the vector drawables and
+# fastlane icons. See docs/reference/icons.md.
+echo "--- Android (from SVG masters) ---"
+python3 "$ROOT/tools/svg_to_android_icon.py"
