@@ -44,6 +44,17 @@ O AppImage inclui o backend Python, configuração inicial, renderer e assets.
 O mesmo projeto pode gerar targets Windows/macOS quando executado nos ambientes
 de build correspondentes.
 
+Antes do empacotamento, `tools/prepare_electron_icons.sh` monta
+`apps/hub/build/icons/NxN.png` a partir de `assets/icons/hicolor`. O
+electron-builder deriva os diretórios de ícone do que encontra em
+`build.icon`: um PNG único produz um diretório com as dimensões daquele
+arquivo, e um tamanho fora do `index.theme` do hicolor é ignorado pelo lookup,
+deixando o lançador com o ícone genérico. A lista de tamanhos é única, em
+`tools/icon_sizes.sh`, e vale para os pacotes nativos, o AppImage, o pacote AUR
+e o `streamworks install`; `tests/test_brand_assets.py` falha se algum
+consumidor divergir dela. Para regerar os bitmaps a partir do master, use
+`tools/generate_brand_assets.sh`.
+
 Para validar exatamente o artefato produzido, execute em uma sessão gráfica:
 
 ```bash

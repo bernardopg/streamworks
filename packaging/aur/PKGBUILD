@@ -26,15 +26,41 @@ conflicts=('streamworks' 'streamworks-hub')
 options=('!strip' '!debug')
 
 _release_base='https://gitlab.com/bernardopg/streamworks-releases/-/releases'
+# Every size below is declared in the hicolor index.theme. Shipping a single
+# size leaves the launcher upscaling one bitmap; shipping a size outside the
+# theme index makes the lookup fail and fall back to a generic icon.
+_icon_sizes=(16 22 24 32 48 64 72 96 128 192 256 512)
 validpgpkeys=('BAA02ADB0110F341143B612200142FAC7F3B52D9') # StreamWorks Release
 source=(
   "streamworks-${pkgver}.AppImage::${_release_base}/v${pkgver}/downloads/StreamWorks-Hub-${pkgver}-${CARCH}.AppImage"
   "streamworks-${pkgver}.AppImage.asc::${_release_base}/v${pkgver}/downloads/StreamWorks-Hub-${pkgver}-${CARCH}.AppImage.asc"
   'streamworks.desktop'
-  'streamworks.png'
   'LICENSE'
+  'streamworks-16.png'
+  'streamworks-22.png'
+  'streamworks-24.png'
+  'streamworks-32.png'
+  'streamworks-48.png'
+  'streamworks-64.png'
+  'streamworks-72.png'
+  'streamworks-96.png'
+  'streamworks-128.png'
+  'streamworks-192.png'
+  'streamworks-256.png'
+  'streamworks-512.png'
 )
 sha256sums=(
+  'SKIP'
+  'SKIP'
+  'SKIP'
+  'SKIP'
+  'SKIP'
+  'SKIP'
+  'SKIP'
+  'SKIP'
+  'SKIP'
+  'SKIP'
+  'SKIP'
   'SKIP'
   'SKIP'
   'SKIP'
@@ -47,8 +73,11 @@ package() {
     "${pkgdir}/usr/lib/streamworks/StreamWorks-Hub.AppImage"
   install -Dm644 "${srcdir}/streamworks.desktop" \
     "${pkgdir}/usr/share/applications/streamworks.desktop"
-  install -Dm644 "${srcdir}/streamworks.png" \
-    "${pkgdir}/usr/share/icons/hicolor/128x128/apps/streamworks.png"
+  local _size
+  for _size in "${_icon_sizes[@]}"; do
+    install -Dm644 "${srcdir}/streamworks-${_size}.png" \
+      "${pkgdir}/usr/share/icons/hicolor/${_size}x${_size}/apps/streamworks.png"
+  done
   install -Dm644 "${srcdir}/LICENSE" \
     "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
   install -d "${pkgdir}/usr/bin"

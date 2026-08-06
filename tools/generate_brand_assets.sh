@@ -6,6 +6,9 @@ set -eu
 ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 MASTER=${1:-"$ROOT/assets/streamworks.png"}
 
+# shellcheck source=tools/icon_sizes.sh
+. "$ROOT/tools/icon_sizes.sh"
+
 if ! command -v magick >/dev/null 2>&1; then
     echo "ImageMagick 7 (magick) is required." >&2
     exit 1
@@ -43,7 +46,10 @@ for size in 192 512; do
 done
 
 # Freedesktop icon theme payload for native launchers, including Arch/Wayland.
-for size in 16 32 48 64 128 256 512; do
+# Every size below is declared in the hicolor index.theme; a directory outside
+# that list is silently ignored by the icon lookup and the launcher falls back
+# to a generic icon.
+for size in $HICOLOR_SIZES; do
     destination="$HICOLOR/${size}x${size}/apps"
     mkdir -p "$destination"
     magick "$MASTER" -resize "${size}x${size}" -strip "$destination/streamworks.png"
@@ -54,4 +60,12 @@ done
 for size in 16 22 24 32 48 64; do
     magick -background none "$TRAY_SOURCE" -resize "${size}x${size}" -strip \
         "$TRAY/streamworks-tray-${size}.png"
+done
+
+# Electron loads `name@2x.png`/`name@3x.png` from the same directory when the
+# display is HiDPI. Without them the tray icon is upscaled from 32 px and looks
+# blurry on 200%/300% scaling.
+for scale in 2 3; do
+    magick -background none "$TRAY_SOURCE" -resize "$((32 * scale))x$((32 * scale))" -strip \
+        "$TRAY/streamworks-tray-32@${scale}x.png"
 done
