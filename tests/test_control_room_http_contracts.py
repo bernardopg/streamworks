@@ -7,6 +7,7 @@ import hashlib
 import json
 import re
 import threading
+import time
 from contextlib import contextmanager
 from http import HTTPStatus
 from pathlib import Path
@@ -95,6 +96,33 @@ def request(port, method, path, payload=None, *, token=False, bearer=None, raw=N
     result = (response.status, dict(response.getheaders()), data)
     connection.close()
     return result
+
+
+def api_events_by_path(*expected: str, timeout: float = 3.0) -> dict[str, dict]:
+    """Lê a trilha de eventos esperando os registros de `expected` aparecerem.
+
+    O `ControlRoomHTTPServer` roda com `daemon_threads`, e o `_Threads.append`
+    do `socketserver` descarta threads daemon: `server_close()` não espera o
+    handler terminar. O evento `api` é emitido no `finally` de
+    `handle_one_request`, ou seja, depois de a resposta já ter chegado ao
+    cliente — ler o arquivo direto ao sair do servidor é uma corrida.
+    """
+    import iptv_events
+
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            lines = iptv_events.event_file().read_text(encoding="utf-8").splitlines()
+        except FileNotFoundError:
+            lines = []
+        by_path = {
+            record["path"]: record
+            for record in (json.loads(line) for line in lines)
+            if record["stage"] == "api"
+        }
+        if all(path in by_path for path in expected) or time.monotonic() > deadline:
+            return by_path
+        time.sleep(0.02)
 
 
 def payload(data):
@@ -614,11 +642,7 @@ def test_event_trail_records_every_api_request(monkeypatch, tmp_path) -> None:
         connection.close()
         request(port, "GET", "/api/inexistente")
 
-    records = [
-        json.loads(line)
-        for line in iptv_events.event_file().read_text(encoding="utf-8").splitlines()
-    ]
-    by_path = {record["path"]: record for record in records if record["stage"] == "api"}
+    by_path = api_events_by_path("/api/state", "/api/inexistente")
     state = by_path["/api/state"]
     assert state["status"] == HTTPStatus.OK and state["ok"] is True
     assert state["correlation_id"] == "corr-123"
