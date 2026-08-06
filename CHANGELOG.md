@@ -7,6 +7,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [1.4.0] - 2026-08-06
+
 ### Corrigido
 
 - A sincronização da playlist remota fazia uma única tentativa com timeout de
@@ -716,7 +718,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Primeira release pública do StreamWorks Hub, pipeline Python e aplicativo
   Android/Android TV.
 
-[Não lançado]: https://gitlab.com/bernardopg/streamworks/-/compare/v1.1.13...main
+[Não lançado]: https://gitlab.com/bernardopg/streamworks/-/compare/v1.4.0...main
+[1.4.0]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.4.0
 [1.1.13]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.1.13
 [1.1.12]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.1.12
 [1.1.11]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.1.11
