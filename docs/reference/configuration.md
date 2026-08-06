@@ -574,6 +574,19 @@ export IPTV_BEARER_SERVIDOR_TV="eyJhbGciOiJIUzI1..."
 | `IPTV_NO_NOTIFY` | —      | `1` desativa notificações desktop via `notify-send`           |
 | `JOURNAL_STREAM` | —      | Quando definido pelo systemd, logs recebem prioridade journal |
 
+### Hub desktop (Electron)
+
+| Variável                 | Padrão | Descrição                                                                       |
+| ------------------------ | ------ | --------------------------------------------------------------------------------- |
+| `STREAMWORKS_HW_DECODE`  | `1`    | `0` força decode de vídeo por software no Chromium (`--disable-accelerated-video-decode`) |
+
+A VA-API fica ativa por padrão porque HEVC/H.265 depende dela em vários drivers
+Linux. Em compositors wlroots (Hyprland, Sway), o `VaapiVideoDecoder` rejeita
+frames MPEG-TS com PTS/NAL quebrados e repete `error decoding stream` no log; o
+playback não quebra — cai no transcode fMP4 —, mas o ruído incomoda. Com
+`STREAMWORKS_HW_DECODE=0` o decode passa a ser por software: funciona em todos
+os codecs, inclusive HEVC, ao custo de mais CPU.
+
 ### Alertas de queda de qualidade
 
 | Variável                | Padrão | Descrição                                                                                         |

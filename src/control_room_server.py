@@ -4005,6 +4005,15 @@ def _remote_playlist_settings() -> tuple[str, int]:
 REMOTE_PLAYLIST_MAX_BYTES = 64 * 1024 * 1024
 REMOTE_STATUS_MAX_BYTES = 1024 * 1024
 
+#: Timeout de cada tentativa da sincronização da playlist remota. Uma tentativa
+#: única de 60 s prendia a thread pelo ciclo inteiro quando o host estava lento;
+#: escalonar detecta o host morto em 10 s e ainda tolera o que só responde
+#: devagar, sem passar do tempo de bloqueio anterior (10+2+15+2+30 = 59 s).
+REMOTE_PLAYLIST_TIMEOUTS = (10, 15, 30)
+#: Espera entre tentativas, aguardada no evento de shutdown para não segurar o
+#: encerramento do backend.
+REMOTE_PLAYLIST_RETRY_DELAY = 2.0
+
 
 def _remote_status_url() -> str:
     """Retorna a URL explícita ou deriva o status da URL da playlist privada."""
@@ -4158,21 +4167,36 @@ def _sync_remote_playlist_once(state: dict[str, str]) -> str:
         headers["If-None-Match"] = state["etag"]
     if state.get("last_modified"):
         headers["If-Modified-Since"] = state["last_modified"]
-    try:
-        with urlopen(Request(url, headers=headers), timeout=60) as resp:
-            # Um byte extra permite distinguir uma playlist válida no limite de
-            # uma resposta maior que seria truncada e corromperia o catálogo.
-            body = resp.read(REMOTE_PLAYLIST_MAX_BYTES + 1)
-            etag = resp.headers.get("ETag", "")
-            last_modified = resp.headers.get("Last-Modified", "")
-    except HTTPError as exc:
-        code = exc.code
-        exc.close()
-        if code == 304:
-            return "not-modified"
-        return f"HTTP {code}"
-    except (URLError, OSError, TimeoutError) as exc:
-        return f"falha de rede: {exc}"
+    request = Request(url, headers=headers)
+    body = b""
+    etag = ""
+    last_modified = ""
+    last_error = ""
+    for attempt, timeout in enumerate(REMOTE_PLAYLIST_TIMEOUTS):
+        if attempt and _server_shutting_down.wait(REMOTE_PLAYLIST_RETRY_DELAY):
+            return f"falha de rede: {last_error} (encerrando)"
+        try:
+            with urlopen(request, timeout=timeout) as resp:
+                # Um byte extra permite distinguir uma playlist válida no limite
+                # de uma resposta maior que seria truncada e corromperia o
+                # catálogo.
+                body = resp.read(REMOTE_PLAYLIST_MAX_BYTES + 1)
+                etag = resp.headers.get("ETag", "")
+                last_modified = resp.headers.get("Last-Modified", "")
+            break
+        except HTTPError as exc:
+            # Resposta do servidor não melhora por insistir: 304 é o caminho
+            # feliz do GET condicional e os demais códigos são definitivos.
+            code = exc.code
+            exc.close()
+            if code == 304:
+                return "not-modified"
+            return f"HTTP {code}"
+        except (URLError, OSError, TimeoutError) as exc:
+            last_error = str(exc)
+    else:
+        tries = len(REMOTE_PLAYLIST_TIMEOUTS)
+        return f"falha de rede: {last_error} ({tries} tentativas)"
     if len(body) > REMOTE_PLAYLIST_MAX_BYTES:
         return "resposta excede 64 MiB — playlist local mantida"
     if not body.lstrip().startswith(b"#EXTM3U"):

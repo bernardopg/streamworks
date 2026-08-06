@@ -9,6 +9,12 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- A sincronização da playlist remota fazia uma única tentativa com timeout de
+  60 s: um host lento prendia a thread pelo ciclo inteiro sem chance de
+  recuperação. Agora são três tentativas com timeout escalonado (10 s, 15 s,
+  30 s) e espera curta entre elas, mantendo o GET condicional por ETag e a
+  playlist local intacta em qualquer falha. Códigos HTTP continuam definitivos
+  — insistir neles só atrasaria o ciclo.
 - Os pacotes Linux (AppImage, deb, rpm, pacman) instalavam um único ícone em
   `hicolor/1254x1254`, um diretório que o `index.theme` não declara: o lookup
   falhava e o lançador exibia o ícone genérico. O empacotamento agora publica
@@ -46,6 +52,12 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   `TSDemuxer` dispara um aviso por frame nessas fontes; em flood, o player
   mostra um banner dispensável sugerindo trocar de fonte, sem interromper a
   reprodução — antes o sintoma só poluía o log.
+- `STREAMWORKS_HW_DECODE=0` força o decode de vídeo do Hub desktop por
+  software. A VA-API continua ativa por padrão porque HEVC/H.265 depende dela
+  em vários drivers Linux, mas em compositors wlroots o decoder repete
+  `error decoding stream` para frames MPEG-TS quebrados; o playback já cai no
+  transcode fMP4 e a variável serve a quem prefere silenciar o log ao custo de
+  mais CPU.
 
 ### Alterado
 
