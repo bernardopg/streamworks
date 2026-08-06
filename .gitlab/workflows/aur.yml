@@ -40,9 +40,7 @@ publish-aur:
       cp release-aur/PKGBUILD aur-package/PKGBUILD
       && cp release-aur/.SRCINFO aur-package/.SRCINFO
       && cp packaging/aur/streamworks.desktop LICENSE aur-package/
-    - >-
-      cp assets/icons/hicolor/128x128/apps/streamworks.png
-      aur-package/streamworks.png
+    - sh tools/stage_aur_icons.sh aur-package
     - chown -R builder:builder aur-package
     # makepkg valida a assinatura do AppImage (validpgpkeys); o builder
     # precisa da chave pública de release no keyring.
@@ -51,7 +49,9 @@ publish-aur:
     - su builder -c 'cd aur-package && namcap PKGBUILD streamworks-bin-*.pkg.tar.zst'
     - chown -R root:root aur-package
     - cd aur-package
-    - git add PKGBUILD .SRCINFO streamworks.desktop streamworks.png LICENSE
+    - git add PKGBUILD .SRCINFO streamworks.desktop streamworks-*.png LICENSE
+    # O pacote antigo publicava um único 128x128 com este nome.
+    - git rm --cached --ignore-unmatch streamworks.png
     - git diff --cached --quiet && exit 0
     - git commit -m "streamworks-bin ${CI_COMMIT_TAG#v}"
     - git push origin master

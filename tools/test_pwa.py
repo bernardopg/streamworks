@@ -56,6 +56,8 @@ def main() -> None:
             "icons/apple-touch-icon.png",
             "icons/favicon.ico",
             "icons/streamworks-tray-32.png",
+            "icons/streamworks-tray-32@2x.png",
+            "icons/streamworks-tray-32@3x.png",
         ):
             assert page.request.get(BASE_URL + asset).ok, f"Missing PWA asset: {asset}"
 

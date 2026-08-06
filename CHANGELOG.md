@@ -7,6 +7,37 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Corrigido
+
+- Os pacotes Linux (AppImage, deb, rpm, pacman) instalavam um único ícone em
+  `hicolor/1254x1254`, um diretório que o `index.theme` não declara: o lookup
+  falhava e o lançador exibia o ícone genérico. O empacotamento agora publica
+  os doze tamanhos padrão de 16 a 512, e o pacote AUR passou a instalar a mesma
+  lista em vez de só o 128.
+- `streamworks install` copiava os doze tamanhos para
+  `~/.local/share/icons/hicolor`, mas o `index.theme` deixado ali por outros
+  instaladores declarava só `256x256/apps`, então o ambiente ignorava os demais
+  e reescalava um único arquivo. A instalação passa a declarar no `index.theme`
+  local todo diretório de ícone presente.
+- O ícone da bandeja ficava borrado em telas HiDPI porque só existia a versão
+  de 32 px. As variantes `@2x` e `@3x`, que o Electron resolve sozinho, foram
+  adicionadas.
+
+### Alterado
+
+- A lista de tamanhos de ícone passou a ter uma origem única em
+  `tools/icon_sizes.sh`, consumida pelo gerador de assets, pelo empacotamento
+  Electron, pelo pacote AUR e pelos testes.
+- `packaging/linux/streamworks.desktop` foi removido: nenhum instalador o
+  usava, apenas a validação da CI. O entry realmente escrito por
+  `streamworks install` é que passa por `desktop-file-validate` agora.
+- O `Comment` do lançador passou a ser o mesmo texto no pacote AUR, nos
+  pacotes nativos e no `streamworks install`. O `Comment` declarado em
+  `linux.desktop.entry` era descartado pelo electron-builder, que sempre
+  sobrescreve o campo com `linux.description`; a description agora é uma frase
+  de tooltip, sem jargão de implementação, e o resumo dos pacotes continua em
+  `synopsis`. O entry gerado também ganhou `GenericName`.
+
 ## [1.3.1] - 2026-08-04
 
 ### Corrigido

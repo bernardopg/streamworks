@@ -63,8 +63,15 @@ shell-and-desktop:
   needs: []
   before_script:
     - apt-get update -qq
-    - apt-get install -y -qq --no-install-recommends desktop-file-utils shellcheck
+    - >-
+      apt-get install -y -qq --no-install-recommends
+      desktop-file-utils shellcheck python3
   script:
     - find tools -type f -name '*.sh' -print0 | xargs -0 -r shellcheck
-    - desktop-file-validate packaging/linux/streamworks.desktop
     - desktop-file-validate packaging/aur/streamworks.desktop
+    # Valida o entry que `streamworks install` realmente escreve, e não uma
+    # cópia paralela que pode divergir do código.
+    - >-
+      python3 -c "import sys; sys.path.insert(0, 'src'); import streamworks_hub;
+      open('/tmp/streamworks.desktop', 'w').write(streamworks_hub.desktop_entry())"
+    - desktop-file-validate /tmp/streamworks.desktop

@@ -141,9 +141,7 @@ package-aur-metadata:
     - >-
       cp packaging/aur/PKGBUILD packaging/aur/streamworks.desktop
       LICENSE /tmp/aur-package/
-    - >-
-      cp assets/icons/hicolor/128x128/apps/streamworks.png
-      /tmp/aur-package/streamworks.png
+    - sh tools/stage_aur_icons.sh /tmp/aur-package
     - >-
       python tools/render_aur_package.py
       --pkgbuild /tmp/aur-package/PKGBUILD

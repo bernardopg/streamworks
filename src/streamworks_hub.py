@@ -119,7 +119,7 @@ def desktop_entry(icon: str = "streamworks") -> str:
             "Type=Application",
             f"Name={APP_NAME}",
             "GenericName=Streaming Hub",
-            "Comment=Central de streaming, operações e distribuição StreamWorks",
+            "Comment=Organiza, valida e reproduz canais ao vivo em uma central única.",
             "Exec=streamworks desktop",
             "TryExec=streamworks",
             f"Icon={icon}",
@@ -132,6 +132,43 @@ def desktop_entry(icon: str = "streamworks") -> str:
             "",
         )
     )
+
+
+def _write_hicolor_index(theme: Path) -> None:
+    """Declara no `index.theme` local todo diretório de ícone presente.
+
+    O lookup ignora diretório não declarado.  Um `index.theme` deixado por
+    outro instalador costuma listar um único tamanho, e então todos os demais
+    são descartados e o ambiente reescala aquele único arquivo.
+    """
+    directories: list[tuple[str, int | None]] = []
+    for path in sorted(theme.iterdir()):
+        if not path.is_dir() or not (path / "apps").is_dir():
+            continue
+        if path.name == "scalable":
+            directories.append((path.name, None))
+            continue
+        width, _, height = path.name.partition("x")
+        if width.isdigit() and width == height:
+            directories.append((path.name, int(width)))
+
+    lines = [
+        "[Icon Theme]",
+        "Name=Hicolor",
+        "Comment=Fallback icon theme",
+        "Directories=" + ",".join(f"{name}/apps" for name, _ in directories),
+    ]
+    for name, size in directories:
+        lines += [
+            "",
+            f"[{name}/apps]",
+            f"Size={size or 128}",
+            "Context=Applications",
+            "Type=" + ("Scalable" if size is None else "Fixed"),
+        ]
+        if size is None:
+            lines += ["MinSize=8", "MaxSize=512"]
+    (theme / "index.theme").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 def install_linux_desktop(root: Path) -> int:
@@ -160,11 +197,13 @@ def install_linux_desktop(root: Path) -> int:
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, target)
 
-    local_icon = (
-        data_home / "icons" / "hicolor" / "256x256" / "apps" / "streamworks.png"
-    )
+    _write_hicolor_index(data_home / "icons" / "hicolor")
+
+    # Nome de ícone, não caminho: todos os tamanhos acabaram de ser copiados
+    # para o tema, e só pelo nome o ambiente escolhe o tamanho certo em vez de
+    # reescalar um único arquivo.
     entry = applications / "streamworks.desktop"
-    entry.write_text(desktop_entry(str(local_icon)), encoding="utf-8")
+    entry.write_text(desktop_entry(), encoding="utf-8")
     entry.chmod(0o644)
 
     for stale in STALE_DESKTOP_FILES:

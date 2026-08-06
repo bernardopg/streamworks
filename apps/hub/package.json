@@ -23,7 +23,7 @@
     "test": "npm run typecheck && npm run test:unit",
     "preview": "electron-vite preview",
     "start": "electron .",
-    "package:linux:native": "sh ../../tools/prepare_python_runtime.sh && npm run build && electron-builder --linux AppImage deb rpm pacman --publish never",
+    "package:linux:native": "sh ../../tools/prepare_python_runtime.sh && sh ../../tools/prepare_electron_icons.sh && npm run build && electron-builder --linux AppImage deb rpm pacman --publish never",
     "package:linux": "npm run package:linux:native && sh ../../tools/package_linux_archives.sh"
   },
   "dependencies": {
@@ -64,7 +64,7 @@
   },
   "build": {
     "appId": "com.streamworks.hub",
-    "icon": "../../assets/streamworks.png",
+    "icon": "build/icons",
     "productName": "StreamWorks Hub",
     "executableName": "streamworks-hub",
     "artifactName": "StreamWorks-Hub-${version}-${arch}.${ext}",
@@ -109,13 +109,13 @@
       "maintainer": "Bernardo Pinto Gomes <bernardopgomes@hotmail.com>",
       "vendor": "StreamWorks",
       "synopsis": "Streaming Hub local-first para desktop, web e operações",
-      "description": "StreamWorks Hub organiza, valida e reproduz canais ao vivo em uma interface Electron integrada ao backend Python.",
+      "description": "Organiza, valida e reproduz canais ao vivo em uma central única.",
       "desktop": {
         "entry": {
           "Name": "StreamWorks Hub",
-          "Comment": "Central de streaming, operações e distribuição StreamWorks",
+          "GenericName": "Streaming Hub",
           "StartupWMClass": "streamworks",
-          "Keywords": "streamworks;iptv;tv;streaming;hub;"
+          "Keywords": "streamworks;iptv;tv;streaming;hub;pwa;android;"
         }
       }
     }
