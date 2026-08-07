@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -57,12 +58,60 @@ def project_root() -> Path:
     raise RuntimeError("checkout StreamWorks não encontrado")
 
 
-def _run(command: Sequence[str], *, cwd: Path) -> int:
+# Ruído de stderr do Chromium/GBM que não indica falha: o playback já tem
+# fallback para todos esses casos (transcode fMP4 quando a VA-API rejeita o TS,
+# GL quando o Vulkan não sobe) e as linhas escondiam os logs úteis do Hub.
+# `STREAMWORKS_VERBOSE_GPU_LOGS=1` volta a mostrar tudo.
+_GPU_NOISE = re.compile(
+    r"""(
+        vaapi_video_decoder\.cc.*error\ decoding\ stream
+      | wayland_surface_factory\.cc.*Vulkan
+      | shared_image_manager\.cc.*ProduceSkia
+      | Fontconfig\ warning:.*regenerate\ cache
+      | libva\ (info|error):
+    )""",
+    re.VERBOSE,
+)
+
+
+def _is_gpu_noise(line: str) -> bool:
+    return bool(_GPU_NOISE.search(line))
+
+
+def _run(command: Sequence[str], *, cwd: Path, filter_gpu_noise: bool = False) -> int:
     try:
-        return subprocess.call(list(command), cwd=cwd)
+        if (
+            not filter_gpu_noise
+            or os.environ.get("STREAMWORKS_VERBOSE_GPU_LOGS") == "1"
+        ):
+            return subprocess.call(list(command), cwd=cwd)
+        process = subprocess.Popen(
+            list(command),
+            cwd=cwd,
+            stderr=subprocess.PIPE,
+            text=True,
+            errors="replace",
+        )
     except FileNotFoundError as exc:
         print(f"Dependência ausente: {exc.filename}", file=sys.stderr)
         return 127
+    assert process.stderr is not None
+    dropped = 0
+    with process.stderr as stream:
+        for line in stream:
+            if _is_gpu_noise(line):
+                dropped += 1
+                continue
+            sys.stderr.write(line)
+            sys.stderr.flush()
+    code = process.wait()
+    if dropped:
+        print(
+            f"[StreamWorks] {dropped} linha(s) de ruído de GPU/fontes omitida(s) "
+            "(STREAMWORKS_VERBOSE_GPU_LOGS=1 mostra tudo).",
+            file=sys.stderr,
+        )
+    return code
 
 
 HUB_BUILD_INPUTS = (
@@ -121,7 +170,7 @@ def launch_desktop(root: Path, *, dev: bool = False, rebuild: bool = False) -> i
     code = _prepare_hub(root, rebuild=rebuild)
     if code:
         return code
-    return _run(("npm", "start"), cwd=root / "apps" / "hub")
+    return _run(("npm", "start"), cwd=root / "apps" / "hub", filter_gpu_noise=True)
 
 
 def launch_web(root: Path, *, host: str, port: int, rebuild: bool = False) -> int:

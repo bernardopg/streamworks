@@ -16,6 +16,17 @@ import { proxyUrl, hlsTsProxyUrl, hlsTranscodeProxyUrl, fetchChannels, apiProbe,
 import { useAppContext } from '@/context/AppContext'
 import { usePlayerKeyboard } from './usePlayerKeyboard'
 
+// Erro de keySystem do dash.js: sem CDM/licença nenhuma tentativa extra ajuda,
+// então o player pula o retry pelo proxy e avisa direto.
+const isDrmError = (event: unknown): boolean => {
+  const error = (event as { error?: unknown } | undefined)?.error
+  const message =
+    typeof error === 'string'
+      ? error
+      : ((error as { message?: string } | undefined)?.message ?? '')
+  return /key ?system|drm|licen[sc]e/i.test(message)
+}
+
 const FOCUSABLE_SELECTOR = [
   'a[href]',
   'button:not([disabled])',
@@ -553,20 +564,24 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
       video.play().catch(() => {})
     }
 
-    const tryDash = async (src: string, onFail: () => void) => {
+    const tryDash = async (src: string, onFail: (drm?: boolean) => void) => {
       const dashjs = await loadDashjs()
       if (!stillCurrent()) return
       let failed = false
-      const failOnce = () => {
+      const failOnce = (drm = false) => {
         if (failed || !stillCurrent()) return
         failed = true
         if (dashRef.current) { dashRef.current.destroy(); dashRef.current = null }
-        onFail()
+        onFail(drm)
       }
       try {
         const player = dashjs.MediaPlayer().create()
         dashRef.current = player
         player.updateSettings({
+          // dash.js loga cada falha de keySystem/robustness no console; o Hub
+          // captura isso como erro do renderer e o buffer de logs vira ruído.
+          // O fallback continua vindo dos eventos ERROR/PLAYBACK_ERROR.
+          debug: { logLevel: dashjs.LogLevel.LOG_LEVEL_FATAL },
           streaming: {
             // Buffer generoso para absorver jitter do relay local (igual aos outros players).
             buffer: { bufferTimeAtTopQuality: 30, bufferToKeep: 30, stableBufferTime: 20 },
@@ -580,7 +595,7 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
           video.play().catch(() => {})
         })
         player.on(dashjs.MediaPlayer.events.PLAYBACK_METADATA_LOADED, () => markReady())
-        player.on(dashjs.MediaPlayer.events.ERROR, () => failOnce())
+        player.on(dashjs.MediaPlayer.events.ERROR, (event) => failOnce(isDrmError(event)))
         player.on(dashjs.MediaPlayer.events.PLAYBACK_ERROR, () => failOnce())
         // autoplay=true; dash.js cuida do attach e do fetch (passa pelo proxy iptv://).
         player.initialize(video, src, true)
@@ -598,7 +613,12 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
       const dashFail = () => finalError(
         'DASH falhou no player embutido. Se o MPD usa DRM (Widevine/cbcs), não há como reproduzir sem licença — nem o mpv toca esses.'
       )
-      tryDash(url, () => tryDash(proxied, dashFail))
+      const drmFail = () => finalError(
+        'Canal protegido por DRM (Widevine): o Electron não embarca CDM e não há licença. Nenhum player local reproduz.'
+      )
+      // Retentar pelo proxy só faz sentido quando a falha foi de rede/CORS; com
+      // DRM o resultado é o mesmo e o usuário esperaria ~30 s por nada.
+      tryDash(url, (drm) => (drm ? drmFail() : tryDash(proxied, dashFail)))
     } else if (effectiveKind === 'hls') {
       if (isElectron()) {
         // Desktop: hls.js via MSE é estável no Chromium e toca a maioria dos

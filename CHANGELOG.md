@@ -7,6 +7,18 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Corrigido
+
+- O stderr do Hub desktop era dominado por ruído do Chromium que não indica
+  falha (`error decoding stream` da VA-API, aviso de Vulkan no Wayland,
+  `ProduceSkia` com mailbox inexistente, cache do Fontconfig). `streamworks
+  desktop` agora filtra essas linhas e resume quantas omitiu;
+  `STREAMWORKS_VERBOSE_GPU_LOGS=1` mostra tudo.
+- Um MPD protegido por Widevine gerava dois erros de `KeySystem Access Denied`
+  no log do renderer e ~35 s de espera até a mensagem final, porque a falha de
+  DRM disparava o retry pelo proxy. O dash.js passa a logar só em nível FATAL e
+  o erro de keySystem falha direto, com aviso explícito de DRM.
+
 ## [1.4.0] - 2026-08-06
 
 ### Corrigido

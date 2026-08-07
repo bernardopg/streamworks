@@ -178,6 +178,38 @@ def test_launch_desktop_dev_and_web_commands(monkeypatch, tmp_path, capsys) -> N
     assert "control_room_server.py" in calls[-1][0][2]
 
 
+def test_run_filters_chromium_gpu_noise(monkeypatch, tmp_path, capsys) -> None:
+    noisy = (
+        "[1:0806/224233.305402:ERROR:media/gpu/vaapi/vaapi_video_decoder.cc:1224]"
+        " error decoding stream\n"
+        "[1:0806/224215.490770:ERROR:ui/ozone/platform/wayland/gpu/"
+        "wayland_surface_factory.cc:252] not compatible with Vulkan\n"
+        "Fontconfig warning: We will not regenerate cache because ...\n"
+        "[server] http://127.0.0.1:8472/\n"
+    )
+    script = "import sys; sys.stderr.write(%r)" % noisy
+    code = streamworks_hub._run(
+        (sys.executable, "-c", script), cwd=tmp_path, filter_gpu_noise=True
+    )
+    err = capsys.readouterr().err
+    assert code == 0
+    assert "[server] http://127.0.0.1:8472/" in err
+    assert "error decoding stream" not in err
+    assert "Vulkan" not in err
+    assert "Fontconfig" not in err
+    assert "3 linha(s) de ruído" in err
+
+    monkeypatch.setenv("STREAMWORKS_VERBOSE_GPU_LOGS", "1")
+    calls: list[tuple] = []
+    monkeypatch.setattr(
+        streamworks_hub.subprocess, "call", lambda cmd, **kw: calls.append(cmd) or 0
+    )
+    assert (
+        streamworks_hub._run(("npm", "start"), cwd=tmp_path, filter_gpu_noise=True) == 0
+    )
+    assert calls == [["npm", "start"]]
+
+
 def test_run_missing_dependency_and_doctor(monkeypatch, tmp_path, capsys) -> None:
     def missing(*_args, **_kwargs):
         raise FileNotFoundError(2, "missing", "npm")

@@ -579,6 +579,7 @@ export IPTV_BEARER_SERVIDOR_TV="eyJhbGciOiJIUzI1..."
 | Variável                 | Padrão | Descrição                                                                       |
 | ------------------------ | ------ | --------------------------------------------------------------------------------- |
 | `STREAMWORKS_HW_DECODE`  | `1`    | `0` força decode de vídeo por software no Chromium (`--disable-accelerated-video-decode`) |
+| `STREAMWORKS_VERBOSE_GPU_LOGS` | `0` | `1` desliga o filtro de ruído de stderr do Chromium (VA-API, Vulkan, SharedImage, Fontconfig) |
 
 A VA-API fica ativa por padrão porque HEVC/H.265 depende dela em vários drivers
 Linux. Em compositors wlroots (Hyprland, Sway), o `VaapiVideoDecoder` rejeita
@@ -586,6 +587,12 @@ frames MPEG-TS com PTS/NAL quebrados e repete `error decoding stream` no log; o
 playback não quebra — cai no transcode fMP4 —, mas o ruído incomoda. Com
 `STREAMWORKS_HW_DECODE=0` o decode passa a ser por software: funciona em todos
 os codecs, inclusive HEVC, ao custo de mais CPU.
+
+Por padrão, `streamworks desktop` filtra do stderr as linhas de ruído do
+Chromium que não indicam falha real (`error decoding stream` da VA-API, aviso de
+Vulkan no Wayland, `ProduceSkia`/mailbox inexistente e o aviso de cache do
+Fontconfig), resumindo quantas foram omitidas ao sair.
+`STREAMWORKS_VERBOSE_GPU_LOGS=1` mostra tudo de novo.
 
 ### Alertas de queda de qualidade
 

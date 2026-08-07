@@ -172,7 +172,7 @@ vi.mock('dashjs', () => {
     }),
     { events },
   )
-  return { MediaPlayer }
+  return { MediaPlayer, LogLevel: { LOG_LEVEL_FATAL: 1 } }
 })
 
 function channel(overrides: Partial<Channel> = {}): Channel {
@@ -781,6 +781,15 @@ describe('VideoPlayer - caminho DASH', () => {
     await waitErrorPanel()
     expect(screen.getByText(/DRM/)).toBeInTheDocument()
     expect(h.dashPlayers[0].destroy).toHaveBeenCalled()
+  })
+
+  it('erro de keySystem falha direto, sem retry pelo proxy', async () => {
+    renderPlayer({ channel: channel({ url: 'http://example.test/live.mpd' }) })
+    await waitFor(() => expect(h.dashPlayers.length).toBe(1))
+    h.dashPlayers[0].emit('dashError', { error: { message: 'Key system access denied!' } })
+    await waitErrorPanel()
+    expect(screen.getByText(/Widevine/)).toBeInTheDocument()
+    expect(h.dashPlayers.length).toBe(1)
   })
 })
 

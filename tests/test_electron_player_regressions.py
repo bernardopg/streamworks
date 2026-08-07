@@ -196,8 +196,9 @@ def test_videoplayer_supports_dash_internally() -> None:
     assert "import('dashjs')" in source
     assert "const tryDash" in source
     assert "dashjs.MediaPlayer().create()" in source
-    # dash não deve mais ser hard-fail para player externo.
-    assert "tryDash(url, () => tryDash(proxied" in source
+    # dash não deve mais ser hard-fail para player externo; só erro de DRM pula
+    # o retry pelo proxy, porque nele o resultado é sempre o mesmo.
+    assert "tryDash(url, (drm) => (drm ? drmFail() : tryDash(proxied" in source
     assert "dashRef.current.destroy()" in source
 
 
