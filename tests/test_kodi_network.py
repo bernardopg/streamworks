@@ -80,3 +80,51 @@ def test_kodi_addon_rejects_unsafe_remote_scheme(monkeypatch, tmp_path) -> None:
 
     with pytest.raises(ValueError):
         iptv_ops.setup_kodi_addon(playlist_url="file:///tmp/functional.m3u")
+
+
+def _fake_addon_source(root: Path) -> Path:
+    source = root / "build" / "pvr.iptvsimple"
+    source.mkdir(parents=True)
+    (source / "addon.xml").write_text("<addon/>", encoding="utf-8")
+    (source / "pvr.iptvsimple.so.21.0.1").write_text("elf", encoding="utf-8")
+    return source
+
+
+def test_install_kodi_addon_requires_a_complete_build(monkeypatch, tmp_path) -> None:
+    _patch_kodi_paths(monkeypatch, tmp_path)
+    incomplete = tmp_path / "build" / "pvr.iptvsimple"
+    incomplete.mkdir(parents=True)
+
+    with pytest.raises(FileNotFoundError, match="addon.xml"):
+        iptv_ops.install_kodi_iptv_simple(source_dir=incomplete)
+
+    (incomplete / "addon.xml").write_text("<addon/>", encoding="utf-8")
+    with pytest.raises(FileNotFoundError, match="pvr.iptvsimple.so"):
+        iptv_ops.install_kodi_iptv_simple(source_dir=incomplete)
+
+
+def test_install_kodi_addon_backs_up_the_previous_installation(
+    monkeypatch, tmp_path
+) -> None:
+    playlist = _patch_kodi_paths(monkeypatch, tmp_path)
+    home = tmp_path / "home"
+    backups = home / ".kodi" / "addon-backups"
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setattr(iptv_ops, "KODI_ADDON_BACKUPS", backups)
+    monkeypatch.setattr(iptv_ops, "enable_kodi_addon_db", lambda *_a, **_k: None)
+    monkeypatch.setattr(iptv_ops, "kodi_status", lambda **_k: {"kodi": "ok"})
+    source = _fake_addon_source(tmp_path)
+
+    first = iptv_ops.install_kodi_iptv_simple(source_dir=source)
+    target = home / ".kodi" / "addons" / "pvr.iptvsimple"
+
+    assert first["backup"] == ""
+    assert first["playlist"] == str(playlist)
+    assert first["status"] == {"kodi": "ok"}
+    assert (target / "addon.xml").is_file()
+
+    second = iptv_ops.install_kodi_iptv_simple(source_dir=source)
+
+    assert second["backup"].startswith(str(backups))
+    assert Path(second["backup"], "addon.xml").is_file()
+    assert (target / "addon.xml").is_file()

@@ -1,0 +1,282 @@
+"""Resolução de playlist por snapshot publicado e limites do boot do backend.
+
+O ponteiro `current.json` é gerado no droplet com caminho absoluto de lá; a
+resolução precisa cair no `run_id` portátil e recusar snapshot inconsistente
+antes de servir a playlist ao cliente.
+"""
+
+from __future__ import annotations
+
+import errno
+import hashlib
+import json
+from pathlib import Path
+
+import pytest
+
+import control_room_server as crs
+
+
+def _write_snapshot(
+    root: Path,
+    run_id: str,
+    *,
+    body: str = "#EXTM3U\n",
+    artifacts: tuple[str, ...] = ("functional.m3u",),
+    digest: str | None = None,
+    manifest_run_id: str | None = None,
+) -> Path:
+    snapshot = root / run_id
+    snapshot.mkdir(parents=True, exist_ok=True)
+    playlist = snapshot / "functional.m3u"
+    playlist.write_text(body, encoding="utf-8")
+    manifest = {
+        "run_id": manifest_run_id or run_id,
+        "artifacts": list(artifacts),
+        "sha256": {
+            "functional.m3u": digest
+            or hashlib.sha256(playlist.read_bytes()).hexdigest()
+        },
+    }
+    (snapshot / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    return snapshot
+
+
+@pytest.fixture()
+def snapshot_env(tmp_path, monkeypatch):
+    snapshots = tmp_path / "snapshots"
+    current = tmp_path / "current"
+    current.mkdir(parents=True)
+    pointer = tmp_path / "current.json"
+    monkeypatch.setattr(crs, "SNAPSHOTS_DIR", snapshots)
+    monkeypatch.setattr(crs, "CURRENT_DIR", current)
+    monkeypatch.setattr(crs, "CURRENT_SNAPSHOT_POINTER", pointer)
+    monkeypatch.setattr(crs, "DATA_DIR", tmp_path / "data")
+    return {"snapshots": snapshots, "current": current, "pointer": pointer}
+
+
+def test_snapshot_resolves_by_run_id_when_absolute_path_is_from_another_host(
+    snapshot_env,
+):
+    _write_snapshot(snapshot_env["snapshots"], "run-a", body="#EXTM3U\nlocal\n")
+    snapshot_env["pointer"].write_text(
+        json.dumps({"run_id": "run-a", "snapshot": "/opt/streamworks/run-a"}),
+        encoding="utf-8",
+    )
+
+    resolved = crs.ChannelStore._snapshot_playlist_path("functional.m3u")
+
+    assert resolved == snapshot_env["snapshots"] / "run-a" / "functional.m3u"
+    assert crs.ChannelStore()._playlist_path() == resolved
+    assert crs.ChannelStore._published_run_id() == "run-a"
+
+
+def test_snapshot_is_ignored_when_manifest_run_id_diverges(snapshot_env):
+    _write_snapshot(snapshot_env["snapshots"], "run-b", manifest_run_id="outro")
+    snapshot_env["pointer"].write_text(
+        json.dumps({"run_id": "run-b", "snapshot": "run-b"}), encoding="utf-8"
+    )
+
+    assert crs.ChannelStore._snapshot_playlist_path("functional.m3u") is None
+
+
+def test_snapshot_is_ignored_when_artifact_is_absent_from_the_manifest(
+    snapshot_env,
+):
+    _write_snapshot(snapshot_env["snapshots"], "run-c", artifacts=("normalized.m3u",))
+    snapshot_env["pointer"].write_text(
+        json.dumps({"run_id": "run-c", "snapshot": "run-c"}), encoding="utf-8"
+    )
+
+    assert crs.ChannelStore._snapshot_playlist_path("functional.m3u") is None
+
+
+def test_snapshot_is_ignored_when_the_digest_does_not_match(snapshot_env):
+    _write_snapshot(snapshot_env["snapshots"], "run-d", digest="0" * 64)
+    snapshot_env["pointer"].write_text(
+        json.dumps({"run_id": "run-d", "snapshot": "run-d"}), encoding="utf-8"
+    )
+
+    assert crs.ChannelStore._snapshot_playlist_path("functional.m3u") is None
+
+
+def test_missing_pointer_falls_back_to_functional_then_normalized(snapshot_env):
+    assert crs.ChannelStore._snapshot_playlist_path("functional.m3u") is None
+    assert crs.ChannelStore._published_run_id() is None
+
+    store = crs.ChannelStore()
+    assert store._playlist_path() == snapshot_env["current"] / "normalized.m3u"
+
+    (snapshot_env["current"] / "functional.m3u").write_text(
+        "#EXTM3U\n", encoding="utf-8"
+    )
+    assert store._playlist_path() == snapshot_env["current"] / "functional.m3u"
+
+
+def test_pointer_with_invalid_json_is_treated_as_absent(snapshot_env):
+    snapshot_env["pointer"].write_text("{", encoding="utf-8")
+
+    assert crs.ChannelStore._snapshot_playlist_path("functional.m3u") is None
+    assert crs.ChannelStore._published_run_id() is None
+
+
+def test_profiles_mtime_and_profiles_file_tolerate_missing_paths(tmp_path, monkeypatch):
+    profiles_dir = tmp_path / "profiles"
+    monkeypatch.setattr(crs.ChannelStore, "_PROFILES_DIR", profiles_dir)
+    monkeypatch.setattr(crs, "PROFILES_PATH", tmp_path / "profiles.json")
+    store = crs.ChannelStore()
+
+    assert store._get_profiles_mtime() == 0.0
+    assert store._load_profiles() == []
+
+    profiles_dir.mkdir()
+    generated = profiles_dir / "familia.m3u"
+    generated.write_text("#EXTM3U\n", encoding="utf-8")
+    assert store._get_profiles_mtime() == generated.stat().st_mtime
+
+    (tmp_path / "profiles.json").write_text('{"nao": "lista"}', encoding="utf-8")
+    assert store._load_profiles() == []
+    (tmp_path / "profiles.json").write_text('[{"name": "familia"}]', encoding="utf-8")
+    assert store._load_profiles() == [{"name": "familia"}]
+
+
+def test_catalog_metadata_is_empty_without_run_id_or_database(snapshot_env):
+    assert crs.ChannelStore._catalog_metadata(None, ["http://a/1.ts"]) == {}
+    assert crs.ChannelStore._catalog_metadata("run-a", ["http://a/1.ts"]) == {}
+
+
+def test_catalog_metadata_swallows_catalog_failures(snapshot_env, monkeypatch):
+    data_dir = snapshot_env["snapshots"].parent / "data"
+    data_dir.mkdir(parents=True, exist_ok=True)
+    (data_dir / "catalog.db").write_text("not a database", encoding="utf-8")
+    monkeypatch.setattr(crs, "DATA_DIR", data_dir)
+
+    def explode(*_args, **_kwargs):
+        raise RuntimeError("catálogo indisponível")
+
+    monkeypatch.setattr(crs, "CatalogStore", explode)
+
+    assert crs.ChannelStore._catalog_metadata("run-a", ["http://a/1.ts"]) == {}
+
+
+def test_catalog_v2_generation_is_cached_and_bounded_by_run(monkeypatch):
+    store = crs.ChannelStore()
+    runs = ["r1", "r1", "r2", "r3"]
+    monkeypatch.setattr(
+        crs.ChannelStore,
+        "published_catalog_snapshot",
+        lambda _self: {"run_id": runs.pop(0) if runs else "r3", "groups": []},
+    )
+    generated: list[str] = []
+
+    def fake_generation(payload):
+        generated.append(str(payload.get("run_id")))
+        return {"run_id": payload.get("run_id"), "chunks": {"c0": b"{}"}}
+
+    monkeypatch.setattr(crs, "_catalog_v2_generation", fake_generation)
+
+    assert store.published_catalog_v2()["run_id"] == "r1"
+    assert store.published_catalog_v2()["run_id"] == "r1"
+    assert generated == ["r1"]
+
+    store.published_catalog_v2()
+    store.published_catalog_v2()
+    assert generated == ["r1", "r2", "r3"]
+    # Só duas gerações ficam retidas: a mais antiga sai do cache.
+    assert set(store._v2_generations) == {"r2", "r3"}
+    assert store.catalog_v2_chunk("r3", "c0") == b"{}"
+    assert store.catalog_v2_chunk("r3", "inexistente") is None
+    assert store.catalog_v2_chunk("run-desconhecido", "c0") is None
+
+
+def test_published_catalog_v2_returns_none_without_snapshot(monkeypatch):
+    monkeypatch.setattr(
+        crs.ChannelStore, "published_catalog_snapshot", lambda _self: None
+    )
+    assert crs.ChannelStore().published_catalog_v2() is None
+
+
+def test_remote_playlist_sync_loop_stops_on_shutdown(monkeypatch, capsys):
+    statuses = iter(["atualizado (10 bytes)", "disabled", "not-modified"])
+
+    def fake_once(_state):
+        status = next(statuses)
+        if status == "not-modified":
+            crs._server_shutting_down.set()
+        return status
+
+    monkeypatch.setattr(crs, "_sync_remote_playlist_once", fake_once)
+    monkeypatch.setattr(crs, "_remote_playlist_settings", lambda: ("", 5))
+    monkeypatch.setattr(crs._server_shutting_down, "wait", lambda _timeout: None)
+    crs._server_shutting_down.clear()
+    try:
+        crs._remote_playlist_sync_loop()
+    finally:
+        crs._server_shutting_down.clear()
+
+    out = capsys.readouterr().out
+    assert "[remote-playlist] atualizado (10 bytes)" in out
+    assert "disabled" not in out
+
+
+def test_main_exits_with_dedicated_code_when_the_port_is_busy(monkeypatch, capsys):
+    monkeypatch.setattr(crs.sys, "argv", ["control_room_server.py", "--port", "8472"])
+    monkeypatch.setattr(crs, "ensure_dashboard", lambda: Path("."))
+    monkeypatch.setattr(crs, "MpvController", lambda _socket: object())
+    monkeypatch.setattr(
+        crs, "HlsRelay", lambda: type("R", (), {"refresh": lambda _s: None})()
+    )
+    monkeypatch.setattr(
+        crs, "ChannelStore", lambda: type("S", (), {"refresh": lambda _s: None})()
+    )
+    monkeypatch.setattr(
+        crs.threading,
+        "Thread",
+        lambda **_kwargs: type("T", (), {"start": lambda _s: None})(),
+    )
+    monkeypatch.setattr(crs.iptv_events, "prune", lambda: None)
+    events: list[tuple] = []
+    monkeypatch.setattr(crs.iptv_events, "emit", lambda *a, **k: events.append((a, k)))
+
+    def busy(*_args, **_kwargs):
+        raise OSError(errno.EADDRINUSE, "Address already in use")
+
+    monkeypatch.setattr(crs, "ControlRoomHTTPServer", busy)
+    monkeypatch.setattr(crs, "make_handler", lambda *_a: None)
+
+    assert crs.main() == crs.EXIT_PORT_IN_USE
+    assert "já está em uso" in capsys.readouterr().err
+    assert events and events[-1][1]["error"] == "port_in_use"
+
+
+def test_main_reraises_bind_errors_that_are_not_port_in_use(monkeypatch):
+    monkeypatch.setattr(crs.sys, "argv", ["control_room_server.py"])
+    monkeypatch.setattr(crs, "ensure_dashboard", lambda: Path("."))
+    monkeypatch.setattr(crs, "MpvController", lambda _socket: object())
+    monkeypatch.setattr(
+        crs, "HlsRelay", lambda: type("R", (), {"refresh": lambda _s: None})()
+    )
+    monkeypatch.setattr(
+        crs, "ChannelStore", lambda: type("S", (), {"refresh": lambda _s: None})()
+    )
+    monkeypatch.setattr(
+        crs.threading,
+        "Thread",
+        lambda **_kwargs: type("T", (), {"start": lambda _s: None})(),
+    )
+    monkeypatch.setattr(crs.iptv_events, "prune", lambda: None)
+    monkeypatch.setattr(crs.iptv_events, "emit", lambda *_a, **_k: None)
+    monkeypatch.setattr(crs, "make_handler", lambda *_a: None)
+
+    def denied(*_args, **_kwargs):
+        raise OSError(errno.EACCES, "Permission denied")
+
+    monkeypatch.setattr(crs, "ControlRoomHTTPServer", denied)
+
+    with pytest.raises(OSError):
+        crs.main()
+
+
+def test_process_rss_is_reported_in_mib(monkeypatch):
+    monkeypatch.setattr(crs.sys, "platform", "linux")
+    assert crs._process_rss_mib() > 0

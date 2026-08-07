@@ -361,3 +361,37 @@ def test_definitive_failures_are_not_retested_every_day(monkeypatch) -> None:
     # Quem define o TTL legado explicitamente continua no comando.
     monkeypatch.setenv("IPTV_CACHE_TTL_INVALID", "600")
     assert CacheTtlPolicy.from_environment().invalid_definitive == 600
+
+
+def test_validation_cache_stats_counts_and_short_circuits_when_disabled(
+    tmp_path: Path,
+) -> None:
+    cache = ValidationCache(
+        path=tmp_path / "cache.db", policy=CacheTtlPolicy(60, 60, 60, 60, 60)
+    )
+    cache.set_many(
+        [
+            ("https://a.example.test/live.m3u8", True, "ok", 1.0),
+            ("https://b.example.test/live.m3u8", False, "timeout", 2.0),
+        ]
+    )
+
+    assert cache.stats() == {"total": 2, "valid": 1, "invalid": 1}
+
+    disabled = ValidationCache(path=tmp_path / "cache.db", ttl=0)
+    assert disabled.stats() == {"total": 0, "valid": 0, "invalid": 0}
+
+
+def test_validation_cache_maintain_reclaims_pages_after_purge(tmp_path: Path) -> None:
+    cache = ValidationCache(
+        path=tmp_path / "cache.db", policy=CacheTtlPolicy(60, 60, 60, 60, 60)
+    )
+    cache.set_many([("https://c.example.test/live.m3u8", True, "ok", 1.0)])
+    conn = sqlite3.connect(tmp_path / "cache.db")
+    try:
+        conn.execute("UPDATE stream_cache SET expires_at = 0")
+        conn.commit()
+    finally:
+        conn.close()
+
+    assert cache.maintain(vacuum_pages=4) == {"removed": 1, "vacuum_pages": 4}

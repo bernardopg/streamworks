@@ -546,3 +546,163 @@ def test_remote_playlist_sync_preserves_current_on_write_failure(
     monkeypatch.setattr(Path, "replace", fail_tmp)
     assert crs._sync_remote_playlist_once({}) == "falha ao gravar: read-only"
     assert not current.joinpath("functional.m3u").exists()
+
+
+def test_mutation_requires_local_origin_and_control_token(monkeypatch) -> None:
+    responses: list[tuple[dict, int]] = []
+    monkeypatch.setattr(
+        crs,
+        "json_response",
+        lambda _handler, payload, status=200: responses.append((payload, int(status))),
+    )
+    path = next(iter(crs._MUTATING_PATHS))
+
+    assert crs._authorized_mutation(SimpleNamespace(headers={}), "/api/state") is True
+
+    foreign = SimpleNamespace(headers={"Origin": "https://evil.test"})
+    assert crs._authorized_mutation(foreign, path) is False
+    assert responses[-1][1] == 403
+    assert responses[-1][0]["error"] == "origin nao autorizado"
+
+    no_token = SimpleNamespace(headers={"Origin": "http://127.0.0.1:8472"})
+    assert crs._authorized_mutation(no_token, path) is False
+    assert responses[-1][1] == 401
+
+    with_token = SimpleNamespace(
+        headers={
+            "Origin": "http://127.0.0.1:8472",
+            crs.CONTROL_TOKEN_HEADER: crs.CONTROL_TOKEN,
+        }
+    )
+    assert crs._authorized_mutation(with_token, path) is True
+
+
+def test_catalog_read_fails_closed_when_auth_is_misconfigured(monkeypatch) -> None:
+    responses: list[tuple[dict, int]] = []
+    monkeypatch.setattr(
+        crs,
+        "json_response",
+        lambda _handler, payload, status=200: responses.append((payload, int(status))),
+    )
+    handler = SimpleNamespace(headers={})
+
+    monkeypatch.setattr(crs, "CATALOG_AUTH_MODE", "required")
+    monkeypatch.setattr(crs, "CATALOG_READ_TOKENS", ())
+    assert crs._authorized_catalog_read(handler, "/api/catalog-snapshot") is False
+    assert responses[-1][1] == 503
+
+    monkeypatch.setattr(crs, "CATALOG_AUTH_MODE", "local-open")
+    assert crs._authorized_catalog_read(handler, "/api/catalog-snapshot") is True
+    assert crs._authorized_catalog_read(handler, "/api/state") is True
+
+
+def test_remote_status_url_is_derived_from_the_private_playlist(
+    monkeypatch, tmp_path
+) -> None:
+    monkeypatch.setattr(crs, "CONFIG_DIR", tmp_path)
+    monkeypatch.setattr(
+        crs,
+        "_remote_playlist_settings",
+        lambda: ("https://host.test/base/playlists/functional.m3u?token=abc", 30),
+    )
+    assert (
+        crs._remote_status_url()
+        == "https://host.test/base/dashboard/pipeline-status.json"
+    )
+
+    monkeypatch.setattr(
+        crs, "_remote_playlist_settings", lambda: ("https://host.test/outra.m3u", 30)
+    )
+    assert crs._remote_status_url() == ""
+
+    monkeypatch.setattr(crs, "_remote_playlist_settings", lambda: ("", 30))
+    assert crs._remote_status_url() == ""
+
+    (tmp_path / "gui_settings.json").write_text(
+        '{"remote_playlist": {"status_url": "https://host.test/status.json"}}',
+        encoding="utf-8",
+    )
+    assert crs._remote_status_url() == "https://host.test/status.json"
+
+
+def test_remote_status_payload_reports_upstream_failures(monkeypatch) -> None:
+    monkeypatch.setattr(crs, "_remote_status_url", lambda: "")
+    unconfigured = crs._remote_status_payload()
+    assert unconfigured["configured"] is False
+
+    monkeypatch.setattr(crs, "_remote_status_url", lambda: "https://host.test/s.json")
+    monkeypatch.setattr(
+        crs,
+        "urlopen",
+        lambda *_a, **_k: (_ for _ in ()).throw(
+            HTTPError("https://host.test/s.json", 503, "down", {}, None)
+        ),
+    )
+    http_failure = crs._remote_status_payload()
+    assert http_failure["ok"] is False
+    assert "HTTP 503" in str(http_failure["error"])
+
+    monkeypatch.setattr(
+        crs,
+        "urlopen",
+        lambda *_a, **_k: (_ for _ in ()).throw(URLError("offline")),
+    )
+    network_failure = crs._remote_status_payload()
+    assert network_failure["ok"] is False
+    assert network_failure["configured"] is True
+
+
+def test_json_bytes_response_honours_if_none_match_and_gzip() -> None:
+    sent: list[tuple[str, object]] = []
+    handler = SimpleNamespace(
+        headers={"If-None-Match": '"v1"'},
+        wfile=BytesIO(),
+        send_response=lambda status: sent.append(("status", int(status))),
+        send_header=lambda key, value: sent.append((key, value)),
+        end_headers=lambda: None,
+    )
+
+    crs.json_bytes_response(handler, b'{"ok":true}', etag='"v1"')
+    assert ("status", 304) in sent
+    assert handler.wfile.getvalue() == b""
+
+    sent.clear()
+    handler.headers = {"If-None-Match": '"outro"', "Accept-Encoding": "gzip, deflate"}
+    crs.json_bytes_response(handler, b'{"ok":true}', etag='"v1"')
+    assert ("status", 200) in sent
+    assert ("Content-Encoding", "gzip") in sent
+    assert handler.wfile.getvalue().startswith(b"\x1f\x8b")
+
+
+def test_binary_response_swallows_client_disconnects() -> None:
+    class Broken(BytesIO):
+        def write(self, _data):  # type: ignore[override]
+            raise BrokenPipeError("cliente desistiu do segmento")
+
+    handler = SimpleNamespace(
+        headers={},
+        wfile=Broken(),
+        send_response=lambda _status: None,
+        send_header=lambda _key, _value: None,
+        end_headers=lambda: None,
+    )
+
+    crs._write_binary_response(handler, b"segmento", content_type="video/mp2t")
+
+
+def test_pipeline_job_reports_spawn_failures_without_leaking_state(monkeypatch):
+    monkeypatch.setattr(
+        crs.subprocess,
+        "Popen",
+        lambda *_a, **_k: (_ for _ in ()).throw(OSError("binário ausente")),
+    )
+    crs._update_state["running"] = False
+    crs._server_shutting_down.clear()
+
+    ok, message, job_id = crs._start_pipeline_cmd(["streamworks", "daily"], "daily")
+
+    assert ok is False
+    assert job_id is None
+    assert "binário ausente" in message
+    assert crs._update_state["running"] is False
+    assert crs._update_state["exitcode"] == -1

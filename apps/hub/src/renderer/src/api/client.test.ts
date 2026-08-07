@@ -1,18 +1,50 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  apiArchive,
+  apiDashboard,
+  apiFetch,
+  apiKodiInstallAddon,
+  apiKodiInstallInputstreams,
+  apiKodiSetup,
+  apiMerge,
+  apiNormalize,
   apiPlay,
+  apiProbe,
+  apiProfiles,
+  apiStop,
+  apiUpdate,
   backendHost,
+  cancelJob,
   fetchBackendState,
+  fetchCategories,
+  fetchChannelGroups,
   fetchChannels,
   fetchKodiStatus,
+  fetchPlaylistStatus,
+  fetchRemoteStatus,
+  fetchRunInsights,
+  fetchStats,
+  fetchValidationPresets,
+  fetchValidateStatus,
   getConfig,
+  hlsTranscodeProxyUrl,
+  hlsTsProxyUrl,
   proxyUrl,
   saveConfig,
+  startValidate,
 } from './client'
 
 function okJson(payload: unknown) {
   return {
     ok: true,
+    json: vi.fn().mockResolvedValue(payload),
+  }
+}
+
+function errJson(payload: unknown, status: number) {
+  return {
+    ok: false,
+    status,
     json: vi.fn().mockResolvedValue(payload),
   }
 }
@@ -143,10 +175,10 @@ describe('api client', () => {
     await expect(getConfig('filters')).resolves.toMatchObject({ ok: true, name: 'filters' })
     expect(fetchMock).toHaveBeenCalledWith('/api/config/filters', { headers: {}, credentials: 'include' })
     expect(proxyUrl('http://x.test/globo.m3u8')).toBe('/hls-proxy?url=http%3A%2F%2Fx.test%2Fglobo.m3u8')
-    expect((await import('./client')).hlsTsProxyUrl('http://x.test/live.ts')).toBe(
+    expect(hlsTsProxyUrl('http://x.test/live.ts')).toBe(
       '/stream-transcode?url=http%3A%2F%2Fx.test%2Flive.ts',
     )
-    expect((await import('./client')).hlsTranscodeProxyUrl('http://x.test/live.ts')).toBe(
+    expect(hlsTranscodeProxyUrl('http://x.test/live.ts')).toBe(
       '/stream-transcode?url=http%3A%2F%2Fx.test%2Flive.ts',
     )
   })
@@ -157,5 +189,217 @@ describe('api client', () => {
 
     window.electron = undefined
     expect(backendHost()).toBe(window.location.host)
+  })
+
+  // ── Cobertura de endpoints ainda não testados ──────────────────────────
+
+  it('fetchCategories envia GET para /api/categories', async () => {
+    fetchMock.mockResolvedValue(okJson({ ok: true, categories: [] }))
+    await fetchCategories()
+    expect(fetchMock).toHaveBeenCalledWith('/api/categories', { headers: {}, credentials: 'include' })
+  })
+
+  it('fetchChannelGroups monta querystring e GET para /api/channel-groups', async () => {
+    fetchMock.mockResolvedValue(okJson({ ok: true, groups: [] }))
+    await fetchChannelGroups({ category: 'news', limit: 10 })
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/channel-groups?category=news&limit=10',
+      { headers: {}, credentials: 'include' },
+    )
+  })
+
+  it('fetchChannels sem opts não produz querystring', async () => {
+    fetchMock.mockResolvedValue(okJson({ ok: true, channels: [] }))
+    await fetchChannels()
+    expect(fetchMock).toHaveBeenCalledWith('/api/channels', { headers: {}, credentials: 'include' })
+  })
+
+  it('fetchValidationPresets GET /api/presets', async () => {
+    fetchMock.mockResolvedValue(okJson({ ok: true, presets: {} }))
+    await fetchValidationPresets()
+    expect(fetchMock).toHaveBeenCalledWith('/api/presets', { headers: {}, credentials: 'include' })
+  })
+
+  it('fetchRunInsights com AbortSignal', async () => {
+    fetchMock.mockResolvedValue(okJson({ ok: true, run_id: 'abc' }))
+    const ctrl = new AbortController()
+    await fetchRunInsights(ctrl.signal)
+    expect(fetchMock).toHaveBeenCalledWith('/api/run-insights', { headers: {}, credentials: 'include', signal: ctrl.signal })
+  })
+
+  it('fetchPlaylistStatus GET /api/playlist-status', async () => {
+    fetchMock.mockResolvedValue(okJson({ ok: true, functional_exists: true }))
+    await fetchPlaylistStatus()
+    expect(fetchMock).toHaveBeenCalledWith('/api/playlist-status', { headers: {}, credentials: 'include' })
+  })
+
+  it('fetchRemoteStatus GET /api/remote-status', async () => {
+    fetchMock.mockResolvedValue(okJson({ ok: true, status: 'idle' }))
+    await fetchRemoteStatus()
+    expect(fetchMock).toHaveBeenCalledWith('/api/remote-status', { headers: {}, credentials: 'include' })
+  })
+
+  it('fetchValidateStatus GET /api/validate/status', async () => {
+    fetchMock.mockResolvedValue(okJson({ ok: true, running: false, log: [] }))
+    await fetchValidateStatus()
+    expect(fetchMock).toHaveBeenCalledWith('/api/validate/status', { headers: {}, credentials: 'include' })
+  })
+
+  it('fetchStats GET /api/stats', async () => {
+    fetchMock.mockResolvedValue(okJson({ ok: true, generated: false, stats: {} }))
+    await fetchStats()
+    expect(fetchMock).toHaveBeenCalledWith('/api/stats', { headers: {}, credentials: 'include' })
+  })
+
+  it('startValidate posta preset', async () => {
+    fetchMock.mockResolvedValue(okJson({ ok: true, job_id: 'j1' }))
+    await startValidate('full')
+    expect(fetchMock).toHaveBeenCalledWith('/api/validate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ preset: 'full' }),
+    })
+  })
+
+  it('cancelJob posta job_id', async () => {
+    fetchMock.mockResolvedValue(okJson({ ok: true }))
+    await cancelJob('job-123')
+    expect(fetchMock).toHaveBeenCalledWith('/api/cancel', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ job_id: 'job-123' }),
+    })
+  })
+
+  it('apiStop posta sem body', async () => {
+    fetchMock.mockResolvedValue(okJson({ ok: true }))
+    await apiStop()
+    expect(fetchMock).toHaveBeenCalledWith('/api/stop', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: undefined,
+    })
+  })
+
+  // ── Pipeline endpoints ──────────────────────────────────────────────────
+
+  it('pipeline steps: apiUpdate, apiFetch, apiMerge, apiNormalize, apiProfiles, apiArchive, apiDashboard', async () => {
+    fetchMock.mockResolvedValue(okJson({ ok: true, job_id: 'j' }))
+    await apiUpdate()
+    await apiFetch()
+    await apiMerge()
+    await apiNormalize()
+    await apiProfiles()
+    await apiArchive()
+    await apiDashboard()
+    expect(fetchMock).toHaveBeenCalledTimes(7)
+    const endpoints = fetchMock.mock.calls.map((c) => c[0])
+    expect(endpoints).toEqual([
+      '/api/update', '/api/fetch', '/api/merge',
+      '/api/normalize', '/api/profiles', '/api/archive', '/api/dashboard',
+    ])
+  })
+
+  // ── Kodi endpoints ──────────────────────────────────────────────────────
+
+  it('apiKodiSetup posta opts do Kodi', async () => {
+    fetchMock.mockResolvedValue(okJson({ ok: true, kodi: {} }))
+    await apiKodiSetup({ remote: true, playlist_url: 'http://x/m.m3u' })
+    expect(fetchMock).toHaveBeenCalledWith('/api/kodi/setup', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ remote: true, playlist_url: 'http://x/m.m3u' }),
+    })
+  })
+
+  it('apiKodiInstallAddon posta source', async () => {
+    fetchMock.mockResolvedValue(okJson({ ok: true }))
+    await apiKodiInstallAddon({ source: 'file:///x' })
+    expect(fetchMock).toHaveBeenCalledWith('/api/kodi/install-addon', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ source: 'file:///x' }),
+    })
+  })
+
+  it('apiKodiInstallInputstreams posta source_root', async () => {
+    fetchMock.mockResolvedValue(okJson({ ok: true }))
+    await apiKodiInstallInputstreams({ source_root: 'file:///y' })
+    expect(fetchMock).toHaveBeenCalledWith('/api/kodi/install-inputstreams', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ source_root: 'file:///y' }),
+    })
+  })
+
+  // ── Probe ───────────────────────────────────────────────────────────────
+
+  it('apiProbe retorna resultado JSON', async () => {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: vi.fn().mockResolvedValue({ ok: true, playable: true }),
+    })
+    const result = await apiProbe('http://x/live.m3u8')
+    expect(result).toMatchObject({ ok: true, playable: true })
+  })
+
+  it('apiProbe lida com JSON inválido retornando erro', async () => {
+    fetchMock.mockResolvedValue({
+      ok: false,
+      status: 500,
+      json: vi.fn().mockRejectedValue(new Error('parse error')),
+    })
+    const result = await apiProbe('http://x/live.m3u8')
+    expect(result.ok).toBe(false)
+    expect(result.error).toContain('HTTP 500')
+  })
+
+  // ── Error handling ──────────────────────────────────────────────────────
+
+  it('erro HTTP com mensagem do backend no campo error', async () => {
+    fetchMock.mockResolvedValue(errJson({ error: 'Pipeline em execução' }, 409))
+    await expect(fetchStats()).rejects.toThrow('Pipeline em execução (HTTP 409)')
+  })
+
+  it('erro HTTP com mensagem do backend no campo message', async () => {
+    fetchMock.mockResolvedValue(errJson({ message: 'Token inválido' }, 401))
+    await expect(fetchKodiStatus()).rejects.toThrow('Token inválido (HTTP 401)')
+  })
+
+  it('erro HTTP sem mensagem no body usa só status', async () => {
+    fetchMock.mockResolvedValue(errJson({}, 500))
+    await expect(fetchKodiStatus()).rejects.toThrow('HTTP 500')
+  })
+
+  it('JSON inválido no sucesso lança erro de parse', async () => {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: vi.fn().mockRejectedValue(new Error('parse error')),
+    })
+    await expect(fetchKodiStatus()).rejects.toThrow('Resposta JSON inválida')
+  })
+
+  // ── Proxy URLs em modo Electron ─────────────────────────────────────────
+
+  it('hlsTsProxyUrl no Electron usa iptv://', () => {
+    window.electron = {} as Window['electron']
+    expect(hlsTsProxyUrl('http://x.test/live.m3u8')).toBe(
+      'iptv://stream?mode=hls-ts&url=http%3A%2F%2Fx.test%2Flive.m3u8',
+    )
+  })
+
+  it('hlsTranscodeProxyUrl no Electron usa iptv://', () => {
+    window.electron = {} as Window['electron']
+    expect(hlsTranscodeProxyUrl('http://x.test/live.m3u8')).toBe(
+      'iptv://stream?mode=hls-transcode&url=http%3A%2F%2Fx.test%2Flive.m3u8',
+    )
   })
 })

@@ -7,7 +7,7 @@ pytest:
       pytest tests -q --tb=short -W error
       --ignore=tests/test_benchmarks.py
       --junitxml=pytest-report.xml --cov=src --cov-branch
-      --cov-fail-under=87 --cov-report=xml --cov-report=term
+      --cov-fail-under=93 --cov-report=xml --cov-report=term
   coverage: '/TOTAL.*? (\d+(?:\.\d+)?)%/'
   artifacts:
     when: always
@@ -120,14 +120,18 @@ android-debug:
   needs: []
   script:
     - cd apps/android
-    - ./gradlew testDebugUnitTest lintDebug assembleDebug --no-daemon
+    - ./gradlew testDebugUnitTest lintDebug assembleDebug createDebugUnitTestCoverageReport --no-daemon
   artifacts:
     when: always
     paths:
       - apps/android/app/build/outputs/apk/debug/
       - apps/android/app/build/reports/lint-results-debug.html
+      - apps/android/app/build/reports/coverage/
     reports:
       junit: apps/android/app/build/test-results/**/TEST-*.xml
+      coverage_report:
+        coverage_format: cobertura
+        path: apps/android/app/build/reports/coverage/test/debug/report.xml
     expire_in: 1 week
 
 android-emulator-smoke:

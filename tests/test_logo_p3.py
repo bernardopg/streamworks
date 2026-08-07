@@ -742,3 +742,49 @@ def test_sibling_reuse_never_crosses_countries_and_can_be_disabled(
     report = iptv_pipeline.scan_logos(current / "normalized.m3u")
     assert report["sibling_reuse_enabled"] is False
     assert report["reused_from_sibling"] == 0
+
+
+def test_logo_index_revalidates_on_304_and_falls_back_when_empty(
+    tmp_path, monkeypatch
+) -> None:
+    from urllib.error import HTTPError
+
+    cache = tmp_path / "tv_logos_index.json"
+    cache.write_text(
+        json.dumps(
+            {
+                "schema": iptv_logo._CURATED_LOGO_CACHE_SCHEMA,
+                "fetched_at": 0,
+                "tree_sha": "sha-antigo",
+                "etag": 'W/"abc"',
+                "paths": ["countries/world-latin-america/globo-br.png"],
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        iptv_logo,
+        "urlopen",
+        lambda *_a, **_k: (_ for _ in ()).throw(
+            HTTPError("https://api.github.test", 304, "not modified", {}, None)
+        ),
+    )
+
+    revalidated = iptv_logo.load_tv_logo_index(cache, ttl_seconds=0)
+
+    assert revalidated.source == "revalidated"
+    assert revalidated.entries == 1
+    assert json.loads(cache.read_text(encoding="utf-8"))["fetched_at"] > 0
+
+    cache.unlink()
+    monkeypatch.setattr(
+        iptv_logo,
+        "urlopen",
+        lambda *_a, **_k: (_ for _ in ()).throw(
+            HTTPError("https://api.github.test", 503, "down", {}, None)
+        ),
+    )
+    empty = iptv_logo.load_tv_logo_index(cache, ttl_seconds=0)
+
+    assert empty.entries == 0
+    assert empty.error == "HTTPError:503"

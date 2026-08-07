@@ -651,3 +651,55 @@ def test_event_trail_records_every_api_request(monkeypatch, tmp_path) -> None:
     # 404 é resposta válida do servidor, não indisponibilidade: ok permanece.
     assert by_path["/api/inexistente"]["status"] == HTTPStatus.NOT_FOUND
     assert by_path["/api/inexistente"]["ok"] is True
+
+
+def _raw_get(port, path, method="GET", **extra_headers):
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
+    headers = {"Host": f"127.0.0.1:{port}"}
+    headers.update(extra_headers)
+    connection.request(method, path, headers=headers)
+    response = connection.getresponse()
+    data = response.read()
+    connection.close()
+    return response.status, data
+
+
+def test_preflight_rejects_a_foreign_origin():
+    with server_for() as (port, _):
+        status, _ = _raw_get(
+            port, "/api/state", method="OPTIONS", Origin="https://evil.test"
+        )
+    assert status == HTTPStatus.FORBIDDEN
+
+
+def test_preflight_answers_no_content_for_a_local_origin():
+    with server_for() as (port, _):
+        status, _ = _raw_get(
+            port, "/api/state", method="OPTIONS", Origin="http://127.0.0.1:5173"
+        )
+    assert status == HTTPStatus.NO_CONTENT
+
+
+def test_get_rejects_a_foreign_host_header():
+    with server_for() as (port, _):
+        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
+        connection.request("GET", "/api/state", headers={"Host": "evil.test"})
+        status = connection.getresponse().status
+        connection.close()
+    assert status == HTTPStatus.FORBIDDEN
+
+
+def test_validate_status_exposes_the_update_snapshot():
+    with server_for() as (port, _):
+        status, data = _raw_get(port, "/api/validate/status")
+    payload = json.loads(data)
+    assert status == HTTPStatus.OK
+    assert payload["ok"] is True
+    assert "running" in payload and isinstance(payload["log"], list)
+
+
+def test_catalog_v2_chunk_path_without_a_chunk_id_is_not_found():
+    with server_for() as (port, _):
+        status, data = _raw_get(port, "/api/catalog-v2/chunks/run-1")
+    assert status == HTTPStatus.NOT_FOUND
+    assert json.loads(data)["error"] == "chunk inválido"

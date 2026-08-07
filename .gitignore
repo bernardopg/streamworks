@@ -59,6 +59,7 @@ headroom_memory.db
 .gitnexus/
 .claude/
 .claude-flow/
+.agents/
 .swarm/
 .mcp.json
 

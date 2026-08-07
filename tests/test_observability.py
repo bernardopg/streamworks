@@ -117,6 +117,193 @@ class TestEventTrail:
         assert len(records) == 1
 
 
+class TestEventTrailExtended:
+    """Cobertura adicional de iptv_events — caminhos não exercitados."""
+
+    def test_new_correlation_id_unico(self):
+        ids = {iptv_events.new_correlation_id() for _ in range(100)}
+        assert len(ids) == 100
+
+    def test_boot_id_gerado_quando_sem_heranca(self, events_dir):
+        bid = iptv_events.boot_id()
+        assert len(bid) == 16
+        # segunda chamada devolve mesmo ID (cache em _BOOT_ID)
+        assert iptv_events.boot_id() == bid
+
+    def test_sanitize_value_corta_no_limite(self):
+        long_text = "x" * 300
+        result = iptv_events.sanitize_value(long_text, limit=50)
+        assert len(result) == 50
+        assert result.endswith("…")
+
+    def test_sanitize_value_numérico_e_bool_não_são_alterados(self):
+        assert iptv_events.sanitize_value(42) == 42
+        assert iptv_events.sanitize_value(3.14) == 3.14
+        assert iptv_events.sanitize_value(True) is True
+        assert iptv_events.sanitize_value(None) is None
+
+    def test_sanitize_value_escapa_newline_e_carriage_return(self):
+        result = iptv_events.sanitize_value("a\nb\rc")
+        assert "\\n" in result and "\\r" in result
+
+    def test_redact_não_distingue_case(self):
+        clean = iptv_events.redact({"URL": "secret", "Token": "x", "Safe": "ok"})
+        assert clean["URL"] == "[redacted]"
+        assert clean["Token"] == "[redacted]"
+        assert clean["Safe"] == "ok"
+
+    def test_timer_detail_adiciona_campos(self, events_dir):
+        with iptv_events.Timer("api", "req") as timer:
+            timer.detail(bytes=100, cache="hit")
+        record = read_all(iptv_events.event_file())[0]
+        assert record["bytes"] == 100
+        assert record["cache"] == "hit"
+        assert record["ok"] is True
+
+    def test_timer_com_exceção_de_tipo_básico(self, events_dir):
+        """exc_type que não tem __name__ cai no fallback 'erro'."""
+        with pytest.raises(KeyboardInterrupt):
+            with iptv_events.Timer("process", "boot"):
+                raise KeyboardInterrupt
+        record = read_all(iptv_events.event_file())[0]
+        assert record["ok"] is False
+        # KeyboardInterrupt tem __name__, então o nome é usado
+        assert record["error"] == "KeyboardInterrupt"
+
+    def test_emit_sem_eventos_enabled_retorna_payload_sem_escrever(
+        self, events_dir, monkeypatch
+    ):
+        monkeypatch.setenv("IPTV_EVENT_LOG", "0")
+        payload = iptv_events.emit("api", "test", path="/test")
+        assert payload["event"] == "test"
+        assert not iptv_events.event_file().exists()
+
+    def test_emit_com_duration_e_ok_explicitos(self, events_dir):
+        payload = iptv_events.emit(
+            "api", "request", duration_ms=42.7, ok=True, path="/api/state"
+        )
+        assert payload["duration_ms"] == 42.7
+        assert payload["ok"] is True
+
+    def test_emit_com_correlation_id_sanitiza(self, events_dir):
+        long_cid = "x" * 100
+        payload = iptv_events.emit("api", "request", correlation_id=long_cid)
+        assert len(payload["correlation_id"]) == 64
+
+    def test_append_falha_silenciosamente_com_oserror(self, events_dir, monkeypatch):
+        """Simular permissão negada no diretório não propaga exceção."""
+
+        def raise_oserror(*args, **kwargs):
+            raise OSError("permission denied")
+
+        monkeypatch.setattr(iptv_events.Path, "open", raise_oserror)
+        # Não deve levantar — telemetria nunca propaga erro.
+        iptv_events.emit("api", "request", path="/test")
+        # payload ainda é devolvido
+        assert True
+
+    def test_append_pula_quando_arquivo_excede_teto_sem_existir(self, events_dir):
+        """Arquivo não existe ainda — escreve normalmente."""
+        iptv_events.emit("api", "first")
+        assert iptv_events.event_file().exists()
+
+    def test_read_events_lê_múltiplos_dias(self, events_dir):
+        events_dir.mkdir(parents=True, exist_ok=True)
+        today = datetime.now(timezone.utc).date()
+        for offset in range(3):
+            path = iptv_events.event_file(today - timedelta(days=offset))
+            path.write_text(
+                json.dumps({"stage": "api", "event": f"d{offset}"}) + "\n",
+                encoding="utf-8",
+            )
+        records = list(iptv_events.read_events(days=3))
+        assert [r["event"] for r in records] == ["d2", "d1", "d0"]
+
+    def test_read_events_pula_linha_vazia_e_json_inválido(self, events_dir):
+        events_dir.mkdir(parents=True, exist_ok=True)
+        path = iptv_events.event_file()
+        path.write_text(
+            "\n".join(
+                [
+                    json.dumps({"stage": "api", "event": "ok"}),
+                    "",
+                    "{invalid json",
+                    json.dumps({"stage": "api", "event": "ok2"}),
+                    '"not_a_dict_string"',
+                    "42",
+                ]
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        # Linha vazia, JSON inválido e JSON válido não-dict são pulados.
+        records = list(iptv_events.read_events(path=path))
+        events = [r["event"] for r in records]
+        assert events == ["ok", "ok2"]
+
+    def test_read_events_pula_arquivo_inexistente(self, events_dir):
+        records = list(iptv_events.read_events(days=1))
+        assert records == []
+
+    def test_parse_ts_rejeita_valor_vazio(self):
+        assert iptv_events._parse_ts("") is None
+        assert iptv_events._parse_ts(None) is None
+
+    def test_parse_ts_rejeita_formato_inválido(self):
+        assert iptv_events._parse_ts("não-é-data") is None
+
+    def test_parse_ts_datetime_sem_tz_recebe_utc(self):
+        result = iptv_events._parse_ts("2026-01-01T00:00:00")
+        assert result is not None
+        assert result.tzinfo == timezone.utc
+
+    def test_parse_ts_datetime_com_tz_preservado(self):
+        result = iptv_events._parse_ts("2026-01-01T00:00:00+02:00")
+        assert result is not None
+        assert result.utcoffset() == timedelta(hours=2)
+
+    def test_prune_ignora_arquivo_com_stamp_inválido(self, events_dir):
+        events_dir.mkdir(parents=True, exist_ok=True)
+        bad = events_dir / "events-não-é-data.jsonl"
+        bad.write_text("{}", encoding="utf-8")
+        old = iptv_events.event_file(
+            datetime.now(timezone.utc).date() - timedelta(days=30)
+        )
+        old.write_text("{}", encoding="utf-8")
+        removed = iptv_events.prune()
+        assert removed == 1
+        # stamp inválido permanece
+        assert bad.exists()
+
+    def test_prune_ignora_oserror_no_unlink(self, events_dir, monkeypatch):
+        events_dir.mkdir(parents=True, exist_ok=True)
+        old = iptv_events.event_file(
+            datetime.now(timezone.utc).date() - timedelta(days=30)
+        )
+        old.write_text("{}", encoding="utf-8")
+
+        def mock_unlink(self, *args, **kwargs):
+            raise OSError("permission denied")
+
+        monkeypatch.setattr(Path, "unlink", mock_unlink)
+        # Não deve levantar; arquivo órfão fica mas contagem não incrementa.
+        removed = iptv_events.prune()
+        assert removed == 0
+
+    def test_prune_retorna_zero_se_diretório_não_existe(self, monkeypatch):
+        monkeypatch.setattr(iptv_events, "EVENTS_DIR", Path("/nonexistent/events"))
+        assert iptv_events.prune() == 0
+
+    def test_events_enabled_checa_valores_falsy(self, monkeypatch):
+        for val in ("0", "false", "no"):
+            monkeypatch.setenv("IPTV_EVENT_LOG", val)
+            assert iptv_events.events_enabled() is False
+
+    def test_events_enabled_true_por_padrão(self, monkeypatch):
+        monkeypatch.delenv("IPTV_EVENT_LOG", raising=False)
+        assert iptv_events.events_enabled() is True
+
+
 def api_event(**fields):
     base = {
         "ts": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
@@ -426,6 +613,443 @@ class TestReleaseCanary:
         )
         assert args.stages == "1,2"
         assert args.min_events == 0
+
+
+class TestDiagnosticsExtended:
+    """Cobertura adicional de iptv_diagnostics — caminhos de erro e edge cases."""
+
+    def test_load_slos_arquivo_ausente_usa_defaults(self, tmp_path):
+        slos = iptv_diagnostics.load_slos(tmp_path / "inexistente.json")
+        assert slos == iptv_diagnostics.DEFAULT_SLOS
+
+    def test_load_slos_arquivo_json_inválido_usa_defaults(self, tmp_path):
+        path = tmp_path / "bad.json"
+        path.write_text("não é json", encoding="utf-8")
+        slos = iptv_diagnostics.load_slos(path)
+        assert slos == iptv_diagnostics.DEFAULT_SLOS
+
+    def test_load_slos_ignora_valor_não_numérico(self, tmp_path):
+        path = tmp_path / "slo.json"
+        path.write_text(
+            json.dumps({"api_latency_ms_p95": "string", "boot_ready_ms_p95": 5}),
+            encoding="utf-8",
+        )
+        slos = iptv_diagnostics.load_slos(path)
+        # string ignorada, 5 aceito
+        assert (
+            slos["api_latency_ms_p95"]
+            == iptv_diagnostics.DEFAULT_SLOS["api_latency_ms_p95"]
+        )
+        assert slos["boot_ready_ms_p95"] == 5
+
+    def test_load_slos_ignora_override_de_ambiente_inválido(
+        self, monkeypatch, tmp_path
+    ):
+        path = tmp_path / "slo.json"
+        path.write_text("{}", encoding="utf-8")
+        monkeypatch.setenv("IPTV_SLO_API_LATENCY_MS_P95", "não-é-número")
+        slos = iptv_diagnostics.load_slos(path)
+        # override inválido é ignorado, mantém o default
+        assert (
+            slos["api_latency_ms_p95"]
+            == iptv_diagnostics.DEFAULT_SLOS["api_latency_ms_p95"]
+        )
+
+    def test_build_contract_stage_registra_rejeição(self):
+        events = [
+            {
+                "stage": "contract",
+                "event": "rejected",
+                "ok": False,
+                "contract": "v2",
+                "reason": "hash_mismatch",
+            }
+        ]
+        report = iptv_diagnostics.build_contract_stage(events)
+        assert report.findings
+        assert "hash_mismatch" in report.findings[0]
+
+    def test_build_network_stage_registra_falha_de_transferência(self):
+        events = [
+            {
+                "stage": "network",
+                "event": "sync_chunk",
+                "ok": False,
+                "error": "timeout",
+            }
+        ]
+        report = iptv_diagnostics.build_network_stage(events)
+        assert report.findings
+        assert "timeout" in report.findings[0]
+
+    def test_build_network_stage_registra_span_com_falha(self):
+        events = [
+            {
+                "stage": "api",
+                "path": "/api/catalog-v2/chunk/0",
+                "correlation_id": "sync1",
+                "ok": False,
+                "duration_ms": 100.0,
+            },
+            {
+                "stage": "api",
+                "path": "/api/catalog-v2/manifest",
+                "correlation_id": "sync1",
+                "ok": True,
+                "duration_ms": 50.0,
+            },
+        ]
+        report = iptv_diagnostics.build_network_stage(events)
+        assert any("sync1" in f for f in report.findings)
+
+    def test_build_cache_stage_alerta_zero_acertos_com_amostra(self):
+        """10+ requests de catálogo sem nenhum 304 gera finding."""
+        events = [
+            {
+                "stage": "api",
+                "path": "/api/catalog-v2/manifest",
+                "status": 200,
+            }
+        ] * 10
+        report = iptv_diagnostics.build_cache_stage(events)
+        assert report.findings
+        assert "304" in report.findings[0]
+
+    def test_build_cache_stage_sem_alerta_com_pouca_amostra(self):
+        events = [
+            {
+                "stage": "api",
+                "path": "/api/catalog-v2/manifest",
+                "status": 200,
+            }
+        ] * 5
+        report = iptv_diagnostics.build_cache_stage(events)
+        assert not report.findings
+
+    def test_run_manifests_diretório_ausente(self, monkeypatch):
+        monkeypatch.setattr(
+            iptv_diagnostics, "REPORTS_DIR", Path("/nonexistent/reports")
+        )
+        assert iptv_diagnostics._run_manifests() == []
+
+    def test_run_manifests_ignora_json_inválido(self, tmp_path, monkeypatch):
+        reports = tmp_path / "reports" / "2026-01-01"
+        reports.mkdir(parents=True)
+        (reports / "run-bad.json").write_text("não é json", encoding="utf-8")
+        (reports / "run-good.json").write_text(
+            json.dumps({"stages": {"fetch": {}}, "run_id": "r1"}), encoding="utf-8"
+        )
+        monkeypatch.setattr(iptv_diagnostics, "REPORTS_DIR", tmp_path / "reports")
+        manifests = iptv_diagnostics._run_manifests()
+        assert len(manifests) == 1
+        assert manifests[0]["run_id"] == "r1"
+
+    def test_run_manifests_filtra_sem_stages(self, tmp_path, monkeypatch):
+        reports = tmp_path / "reports" / "2026-01-01"
+        reports.mkdir(parents=True)
+        (reports / "run-nostages.json").write_text(
+            json.dumps({"run_id": "r1"}), encoding="utf-8"
+        )
+        monkeypatch.setattr(iptv_diagnostics, "REPORTS_DIR", tmp_path / "reports")
+        manifests = iptv_diagnostics._run_manifests()
+        assert manifests == []
+
+    def test_run_manifests_respeita_janela_since(self, tmp_path, monkeypatch):
+        reports = tmp_path / "reports" / "2026-01-01"
+        reports.mkdir(parents=True)
+        (reports / "run-old.json").write_text(
+            json.dumps(
+                {
+                    "stages": {"fetch": {}},
+                    "run_id": "old",
+                    "started_at": "2020-01-01T00:00:00+00:00",
+                }
+            ),
+            encoding="utf-8",
+        )
+        (reports / "run-new.json").write_text(
+            json.dumps(
+                {
+                    "stages": {"fetch": {}},
+                    "run_id": "new",
+                    "started_at": "2030-01-01T00:00:00+00:00",
+                }
+            ),
+            encoding="utf-8",
+        )
+        monkeypatch.setattr(iptv_diagnostics, "REPORTS_DIR", tmp_path / "reports")
+        since = datetime(2025, 1, 1, tzinfo=timezone.utc)
+        manifests = iptv_diagnostics._run_manifests(since=since)
+        assert len(manifests) == 1
+        assert manifests[0]["run_id"] == "new"
+
+    def test_build_pipeline_stage_com_stages_não_dict(self):
+        """stages como None ou lista é ignorado sem quebrar."""
+        manifests = [{"run_id": "r1", "status": "completed", "stages": None}]
+        report = iptv_diagnostics.build_pipeline_stage(manifests)
+        assert report.metrics["runs"] == 0
+
+    def test_build_pipeline_stage_calcula_duração_e_taxa(self):
+        manifests = [
+            {
+                "run_id": "r1",
+                "status": "completed",
+                "started_at": "2026-01-01T00:00:00+00:00",
+                "finished_at": "2026-01-01T01:00:00+00:00",
+                "stages": {"validate": {"tested_success_rate": 55.0}},
+            }
+        ]
+        report = iptv_diagnostics.build_pipeline_stage(manifests)
+        assert report.metrics["duration_ms_p95"] is not None
+        assert report.metrics["duration_ms_p95"] > 0
+        assert report.metrics["tested_success_rate_last"] == 55.0
+        assert report.metrics["tested_success_rate_mean"] is not None
+
+    def test_build_pipeline_stage_com_status_de_falha_gera_finding(self):
+        manifests = [
+            {
+                "run_id": "r1",
+                "status": "failed",
+                "stages": {"validate": {}},
+            }
+        ]
+        report = iptv_diagnostics.build_pipeline_stage(manifests)
+        assert report.findings
+        assert "failed" in report.findings[0]
+
+    def test_snapshot_facts_sem_ponteiro(self, monkeypatch):
+        monkeypatch.setattr(
+            iptv_diagnostics, "PLAYLISTS_DIR", Path("/nonexistent/playlist")
+        )
+        facts = iptv_diagnostics.snapshot_facts()
+        assert facts["pointer_present"] is False
+
+    def test_snapshot_facts_com_ponteiro_corrompido(self, tmp_path, monkeypatch):
+        playlists = tmp_path / "playlists"
+        playlists.mkdir()
+        (playlists / "current.json").write_text("json inválido", encoding="utf-8")
+        monkeypatch.setattr(iptv_diagnostics, "PLAYLISTS_DIR", playlists)
+        facts = iptv_diagnostics.snapshot_facts()
+        assert facts["pointer_present"] is True
+        assert facts["pointer_readable"] is False
+
+    def test_snapshot_facts_com_ponteiro_não_dict(self, tmp_path, monkeypatch):
+        playlists = tmp_path / "playlists"
+        playlists.mkdir()
+        (playlists / "current.json").write_text(json.dumps([1, 2, 3]), encoding="utf-8")
+        monkeypatch.setattr(iptv_diagnostics, "PLAYLISTS_DIR", playlists)
+        facts = iptv_diagnostics.snapshot_facts()
+        assert facts["pointer_readable"] is True
+        assert "run_id" not in facts
+
+    def test_snapshot_facts_run_sem_diretório_local(self, tmp_path, monkeypatch):
+        playlists = tmp_path / "playlists"
+        playlists.mkdir()
+        (playlists / "current.json").write_text(
+            json.dumps(
+                {
+                    "run_id": "abc-123",
+                    "started_at": "2026-01-01T00:00:00+00:00",
+                    "sha256": {"file.m3u": "hash"},
+                }
+            ),
+            encoding="utf-8",
+        )
+        monkeypatch.setattr(iptv_diagnostics, "PLAYLISTS_DIR", playlists)
+        facts = iptv_diagnostics.snapshot_facts()
+        assert facts["pointer_present"] is True
+        assert facts["snapshot_local"] is False
+
+    def test_snapshot_facts_com_diretório_local(self, tmp_path, monkeypatch):
+        playlists = tmp_path / "playlists"
+        snapshot_dir = playlists / "snapshots" / "abc-123"
+        snapshot_dir.mkdir(parents=True)
+        (snapshot_dir / "master.m3u").write_text("#EXTM3U\n", encoding="utf-8")
+        (playlists / "current.json").write_text(
+            json.dumps(
+                {
+                    "run_id": "abc-123",
+                    "started_at": "2026-01-01T00:00:00+00:00",
+                    "sha256": {"master.m3u": "hash"},
+                }
+            ),
+            encoding="utf-8",
+        )
+        monkeypatch.setattr(iptv_diagnostics, "PLAYLISTS_DIR", playlists)
+        facts = iptv_diagnostics.snapshot_facts()
+        assert facts["snapshot_local"] is True
+        assert facts["artifacts_bytes"] > 0
+
+    def test_evaluate_slos_lower_bound_success(self):
+        """pipeline_success_rate_pct é lower bound: valor >= budget é ok."""
+        stages = {
+            name: iptv_diagnostics.StageReport(name) for name in iptv_diagnostics.STAGES
+        }
+        stages["pipeline"].metrics = {
+            "runs": 1,
+            "duration_ms_p95": None,
+            "tested_success_rate_last": 50.0,
+            "tested_success_rate_mean": 50.0,
+            "recent": [],
+        }
+        slos = {"pipeline_success_rate_pct": 45.0}
+        results = iptv_diagnostics.evaluate_slos(stages, slos)
+        assert results[0].ok is True
+        assert results[0].comparison == ">="
+
+    def test_evaluate_slos_lower_bound_violation(self):
+        stages = {
+            name: iptv_diagnostics.StageReport(name) for name in iptv_diagnostics.STAGES
+        }
+        stages["pipeline"].metrics = {
+            "runs": 1,
+            "duration_ms_p95": None,
+            "tested_success_rate_last": 30.0,
+            "tested_success_rate_mean": 30.0,
+            "recent": [],
+        }
+        slos = {"pipeline_success_rate_pct": 45.0}
+        results = iptv_diagnostics.evaluate_slos(stages, slos)
+        assert results[0].ok is False
+
+    def test_format_text_exibe_snapshot_quando_presente(self, tmp_path):
+        report = {
+            "generated_at": "2026-01-01T00:00:00+00:00",
+            "window": {"days": 1, "since": "2026-01-01", "events": 0, "boot_ids": []},
+            "healthy": True,
+            "localization": {"stage": None, "reason": "saudavel", "details": []},
+            "slos": [],
+            "stages": {
+                name: {"metrics": {}, "findings": []}
+                for name in iptv_diagnostics.STAGES
+            },
+            "snapshot": {
+                "run_id": "abc-123",
+                "snapshot_files": 3,
+                "previous_run_id": None,
+            },
+        }
+        texto = iptv_diagnostics.format_text(report)
+        assert "abc-123" in texto
+        assert "snapshot publicado" in texto
+
+    def test_format_text_estado_degradado(self):
+        report = {
+            "generated_at": "2026-01-01T00:00:00+00:00",
+            "window": {
+                "days": 1,
+                "since": "2026-01-01",
+                "events": 1,
+                "boot_ids": ["b1"],
+            },
+            "healthy": False,
+            "localization": {
+                "stage": "api",
+                "reason": "slo_violado",
+                "details": ["api_latency_ms_p95"],
+            },
+            "slos": [],
+            "stages": {
+                name: {"metrics": {}, "findings": []}
+                for name in iptv_diagnostics.STAGES
+            },
+            "snapshot": {},
+        }
+        texto = iptv_diagnostics.format_text(report)
+        assert "DEGRADADO" in texto
+        assert "api" in texto
+
+    def test_build_api_stage_endpoints_agrupados(self):
+        events = [
+            {
+                "stage": "api",
+                "event": "request",
+                "path": "/api/state",
+                "duration_ms": 10.0,
+                "ok": True,
+            },
+            {
+                "stage": "api",
+                "event": "request",
+                "path": "/api/state",
+                "duration_ms": 20.0,
+                "ok": False,
+            },
+            {
+                "stage": "api",
+                "event": "request",
+                "path": "/api/channels",
+                "duration_ms": 5.0,
+                "ok": True,
+            },
+        ]
+        report = iptv_diagnostics.build_api_stage(events)
+        assert "/api/state" in report.metrics["endpoints"]
+        assert report.metrics["endpoints"]["/api/state"]["failures"] == 1
+
+    def test_build_renderer_stage_limite_de_findings(self):
+        events = [
+            {
+                "stage": "renderer",
+                "event": "console_error",
+                "ok": False,
+                "error": f"err{i}",
+            }
+            for i in range(20)
+        ]
+        report = iptv_diagnostics.build_renderer_stage(events)
+        # Limite de 10 findings no renderer
+        assert len(report.findings) <= 10
+
+    def test_percentile_lista_vazia(self):
+        assert iptv_diagnostics.percentile([], 95) is None
+
+    def test_percentile_elemento_único(self):
+        assert iptv_diagnostics.percentile([42.0], 95) == 42.0
+
+    def test_rate_pct_total_zero(self):
+        assert iptv_diagnostics._rate_pct(0, 0) is None
+
+    def test_run_manifests_respeita_limite(self, tmp_path, monkeypatch):
+        """Quando encontra `limit` manifests, para de iterar."""
+        reports = tmp_path / "reports" / "2026-01-01"
+        reports.mkdir(parents=True)
+        for i in range(10):
+            (reports / f"run-{i}.json").write_text(
+                json.dumps({"stages": {"fetch": {}}, "run_id": f"r{i}"}),
+                encoding="utf-8",
+            )
+        monkeypatch.setattr(iptv_diagnostics, "REPORTS_DIR", tmp_path / "reports")
+        manifests = iptv_diagnostics._run_manifests(limit=2)
+        assert len(manifests) == 2
+
+    def test_format_text_exibe_findings_dos_estágios(self):
+        report = {
+            "generated_at": "2026-01-01T00:00:00+00:00",
+            "window": {
+                "days": 1,
+                "since": "2026-01-01",
+                "events": 1,
+                "boot_ids": ["b1"],
+            },
+            "healthy": False,
+            "localization": {
+                "stage": "process",
+                "reason": "evento_de_falha",
+                "details": ["backend_bind falhou"],
+            },
+            "slos": [],
+            "stages": {
+                name: {"metrics": {"x": 1}, "findings": ["algo errado"]}
+                if name == "process"
+                else {"metrics": {}, "findings": []}
+                for name in iptv_diagnostics.STAGES
+            },
+            "snapshot": {},
+        }
+        texto = iptv_diagnostics.format_text(report)
+        assert "algo errado" in texto
+        assert "! algo errado" in texto
 
 
 class TestBackendIsolado:

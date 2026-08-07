@@ -14,6 +14,7 @@ import tarfile
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import patch
 
@@ -680,3 +681,86 @@ class TestDiscoverSources:
             result = pip.discover_sources(max_links=5, workers=1)
 
         assert result["discovered"] <= 5
+
+
+class TestDiscoverSourcesManifest:
+    """Seeds fora da allowlist ou com erro precisam sobreviver no manifesto."""
+
+    def _seeds(self, project_env, entries: str) -> None:
+        (project_env["config"] / "discovery_seeds.txt").write_text(
+            entries, encoding="utf-8"
+        )
+
+    def test_manifest_records_skipped_and_failed_seeds(self, project_env):
+        self._seeds(
+            project_env,
+            "bloqueada|http://blocked.test/\nquebrada|http://broken.test/\n",
+        )
+
+        def fake_fetch(seed, _allowlist, _out_dir, _cache_dir):
+            if seed.name == "bloqueada":
+                return seed, None, "host fora da allowlist"
+            return seed, None, "HTTP 500"
+
+        with patch.object(pip, "_discover_fetch_seed", side_effect=fake_fetch):
+            result = pip.discover_sources(max_links=10, workers=1)
+
+        manifest = json.loads(
+            (Path(result["output"]).parent / "manifest.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        by_seed = {entry["seed"]: entry for entry in manifest}
+
+        assert result["discovered"] == 0
+        assert by_seed["bloqueada"]["status"] == "skipped"
+        assert by_seed["bloqueada"]["detail"] == "host fora da allowlist"
+        assert by_seed["quebrada"]["status"] == "fail"
+        assert by_seed["quebrada"]["detail"] == "HTTP 500"
+
+
+class TestFetchOneSource:
+    def test_rate_limiter_is_used_when_provided(self, project_env, monkeypatch):
+        spec = pip.SourceSpec(
+            name="fonte", url="http://host.test/lista.m3u", group="grupo", notes=""
+        )
+        out_dir = project_env["raw"]
+        borrowed: list[str] = []
+
+        class Limiter:
+            @contextmanager
+            def borrow(self, url):
+                borrowed.append(url)
+                yield
+
+        def fake_download(url, target, timeout, max_bytes):
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text("#EXTM3U\n", encoding="utf-8")
+            return True, "ok", 8
+
+        monkeypatch.setattr(pip, "download_file", fake_download)
+
+        entry = pip.fetch_one_source(spec, out_dir, 5, Limiter())
+
+        assert borrowed == [spec.url]
+        assert entry["status"] == "ok"
+
+    def test_error_page_download_is_discarded(self, project_env, monkeypatch):
+        spec = pip.SourceSpec(
+            name="fonte", url="http://host.test/lista.m3u", group="grupo", notes=""
+        )
+        out_dir = project_env["raw"]
+
+        def fake_download(url, target, timeout, max_bytes):
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text("<html>404 Not Found</html>", encoding="utf-8")
+            return True, "ok", 26
+
+        monkeypatch.setattr(pip, "download_file", fake_download)
+
+        entry = pip.fetch_one_source(spec, out_dir, 5)
+
+        assert entry["status"] != "ok"
+        assert not (
+            out_dir / pip.slugify("grupo") / f"{pip.slugify('fonte')}.m3u"
+        ).exists()

@@ -61,6 +61,7 @@ class _FixtureHandler(BaseHTTPRequestHandler):
             ),
             "/empty.ts": (200, "video/mp2t", b""),
             "/segment.ts": (200, "video/mp2t", b"segment-data"),
+            "/tracker": (200, "image/png; charset=binary", b"\x89PNG\r\n\x1a\n"),
             "/rate": (429, "text/plain", b"slow down"),
             "/bad": (503, "text/plain", b"unavailable"),
             "/retry": (200, "application/x-mpegURL", b"#EXTM3U\n"),
@@ -615,3 +616,25 @@ def test_non_stream_content_types_are_rejected() -> None:
     )
     # text/plain fica de fora: há servidor que entrega .m3u8 assim.
     assert not iptv_http._NON_STREAM_CONTENT_TYPE.search("text/plain")
+
+
+def test_validation_batch_rejects_a_non_stream_content_type():
+    server, base = _server()
+    url = f"{base}/tracker"
+    try:
+        results, _hosts = run_http_validation_batch(
+            urls=[(url, None)],
+            timeout_seconds=2,
+            user_agent="StreamWorks-Test",
+            max_connections=2,
+            max_per_host=1,
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+
+    result = results[url]
+    assert not result.ok
+    assert result.failure is FailureKind.CONTENT_INVALID
+    assert result.detail == "non-stream content-type: image/png"
+    assert [stage.detail for stage in result.stages] == ["non_stream_content_type"]

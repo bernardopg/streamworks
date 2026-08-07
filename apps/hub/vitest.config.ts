@@ -23,6 +23,12 @@ export default defineConfig({
         'src/renderer/src/main.tsx',
         'src/renderer/src/types/**',
       ],
+      thresholds: {
+        lines: 81,
+        functions: 59,
+        branches: 76,
+        statements: 81,
+      },
     },
   },
 })
