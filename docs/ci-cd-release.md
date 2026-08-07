@@ -155,11 +155,19 @@ sendo requisito apenas para desenvolvimento e execução pelo checkout.
    atualizado.
 2. Confirme que o espelho público e todos os downloads referenciados pelo
    `PKGBUILD` estão acessíveis sem autenticação.
-3. Atualize a versão de forma consistente nos manifestos.
-4. Crie uma tag assinada no formato `vMAJOR.MINOR.PATCH` e envie-a ao GitLab.
-5. Acompanhe todos os jobs; não repita a tag com conteúdo diferente.
-6. Valide a release GitLab, seus checksums e a instalação dos artefatos.
-7. Confirme a atualização automática do AUR após a publicação da release.
+3. Atualize a versão em todos os manifestos e confirme com
+   `python tools/check_release_metadata.py`, que é o job `release-metadata` e
+   falha em qualquer divergência entre `pyproject.toml`,
+   `src/streamworks_hub.py`, `apps/hub/package.json`, `package-lock.json`,
+   `HubPanel.tsx`, `build.gradle.kts`, `PKGBUILD` e `.SRCINFO`.
+4. Recompile o renderer com `streamworks desktop --rebuild` (ou
+   `cd apps/hub && npm run build`) e confirme que a UI mostra a nova versão.
+   `apps/hub/out/` não é versionado e nenhum job de CI o publica: sem o
+   rebuild, o Hub continua servindo o bundle antigo com a versão anterior.
+5. Crie uma tag assinada no formato `vMAJOR.MINOR.PATCH` e envie-a ao GitLab.
+6. Acompanhe todos os jobs; não repita a tag com conteúdo diferente.
+7. Valide a release GitLab, seus checksums e a instalação dos artefatos.
+8. Confirme a atualização automática do AUR após a publicação da release.
 
 Exemplo:
 

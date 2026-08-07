@@ -65,6 +65,39 @@ def _run(command: Sequence[str], *, cwd: Path) -> int:
         return 127
 
 
+HUB_BUILD_INPUTS = (
+    "src",
+    "package.json",
+    "electron.vite.config.ts",
+    "tailwind.config.ts",
+    "postcss.config.js",
+)
+
+
+def _hub_build_is_stale(hub: Path) -> bool:
+    """Detecta build desatualizado comparando mtimes das entradas com ``out/``.
+
+    Sem isso o Hub servia um bundle antigo indefinidamente — a versão e todo o
+    resto da UI ficavam congelados no último build manual.
+    """
+    built = hub / "out" / "renderer" / "index.html"
+    if not built.is_file():
+        return True
+    built_at = built.stat().st_mtime
+    for name in HUB_BUILD_INPUTS:
+        entry = hub / name
+        if not entry.exists():
+            continue
+        if entry.is_file():
+            if entry.stat().st_mtime > built_at:
+                return True
+            continue
+        for path in entry.rglob("*"):
+            if path.is_file() and path.stat().st_mtime > built_at:
+                return True
+    return False
+
+
 def _prepare_hub(root: Path, *, rebuild: bool = False) -> int:
     hub = root / "apps" / "hub"
     if not (hub / "node_modules").is_dir():
@@ -72,7 +105,7 @@ def _prepare_hub(root: Path, *, rebuild: bool = False) -> int:
         code = _run(("npm", "ci", "--prefer-offline"), cwd=hub)
         if code:
             return code
-    if rebuild or not (hub / "out" / "renderer" / "index.html").is_file():
+    if rebuild or _hub_build_is_stale(hub):
         print("[StreamWorks] Compilando o Hub…")
         return _run(("npm", "run", "build"), cwd=hub)
     return 0

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -111,6 +112,42 @@ def test_prepare_hub_installs_and_builds_when_missing(monkeypatch, tmp_path) -> 
     (hub / "out" / "renderer" / "index.html").write_text("ok", encoding="utf-8")
     assert streamworks_hub._prepare_hub(tmp_path) == 0
     assert calls == []
+
+
+def test_prepare_hub_rebuilds_when_sources_are_newer_than_the_bundle(
+    monkeypatch, tmp_path
+) -> None:
+    hub = tmp_path / "apps" / "hub"
+    (hub / "node_modules").mkdir(parents=True)
+    (hub / "out" / "renderer").mkdir(parents=True)
+    built = hub / "out" / "renderer" / "index.html"
+    built.write_text("ok", encoding="utf-8")
+    os.utime(built, (1_000, 1_000))
+
+    calls = []
+    monkeypatch.setattr(
+        streamworks_hub,
+        "_run",
+        lambda command, **kwargs: calls.append(command) or 0,
+    )
+
+    (hub / "src").mkdir()
+    source = hub / "src" / "HubPanel.tsx"
+    source.write_text("export const VERSION = '9.9.9'", encoding="utf-8")
+    os.utime(source, (2_000, 2_000))
+    assert streamworks_hub._prepare_hub(tmp_path) == 0
+    assert calls == [("npm", "run", "build")]
+
+    calls.clear()
+    os.utime(built, (3_000, 3_000))
+    assert streamworks_hub._prepare_hub(tmp_path) == 0
+    assert calls == []
+
+    manifest = hub / "package.json"
+    manifest.write_text("{}", encoding="utf-8")
+    os.utime(manifest, (4_000, 4_000))
+    assert streamworks_hub._prepare_hub(tmp_path) == 0
+    assert calls == [("npm", "run", "build")]
 
 
 def test_prepare_and_launch_propagate_failures(monkeypatch, tmp_path) -> None:
