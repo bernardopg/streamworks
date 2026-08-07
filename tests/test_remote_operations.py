@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import fcntl
 import importlib
+import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -25,9 +27,94 @@ def test_managed_cron_schedules_locked_weekly_full_validation_and_retention() ->
 
     assert "30 6 * * 6" in cron
     assert "run_full_validation_remote.sh" in cron
-    assert "--history-runs 60" in cron
     assert "IPTV_FULL_VALIDATION_MAX_AGE_DAYS" in watchdog
     assert "IPTV_CATALOG_WARN_BYTES" in watchdog
+
+
+def test_retention_runs_only_through_the_locked_wrapper() -> None:
+    """C1: nenhuma entrada de cron pode chamar a retenção fora do flock."""
+    cron = (CI_TOOLS / "install_cron_remote.sh").read_text(encoding="utf-8")
+    retention = (CI_TOOLS / "retention_remote.sh").read_text(encoding="utf-8")
+
+    # O heredoc é o bloco instalado; antes dele vem o awk que remove o antigo.
+    managed = cron.split("<<EOF")[1]
+    for command in ("catalog-prune", "snapshots-prune", "compress-old"):
+        assert command not in managed
+        assert command in retention
+
+    assert "0 4 * * * ${ROOT}/tools/ci/retention_remote.sh" in managed
+    assert "STREAMWORKS_RETENTION_LOCK_WAIT" in retention
+    assert "--history-runs 60" in retention
+    # C6: os logs do runner de full-validation ficavam fora de qualquer poda.
+    assert "full-validation-*.log" in retention
+
+
+def test_periodic_jobs_wait_for_the_pipeline_lock_instead_of_skipping() -> None:
+    """C2/C3: `flock -n` custava uma semana inteira de análise."""
+    for name in ("source_health_remote.sh", "run_full_validation_remote.sh"):
+        script = (CI_TOOLS / name).read_text(encoding="utf-8")
+        code = [
+            line for line in script.splitlines() if not line.lstrip().startswith("#")
+        ]
+        assert any("flock -w" in line for line in code)
+        assert not any("flock -n" in line for line in code)
+
+
+def test_status_publisher_heartbeat_keeps_only_stderr() -> None:
+    """C5: 1.440 execuções/dia não podem escrever stdout no disco."""
+    cron = (CI_TOOLS / "install_cron_remote.sh").read_text(encoding="utf-8")
+
+    assert "publish_status.py >/dev/null 2>> ${ROOT}/logs/status-publisher.log" in cron
+
+    truncate = next(line for line in cron.splitlines() if line.startswith("0 4 1 * *"))
+    for log in ("status-publisher.log", "host-block.log", "full-cron.log"):
+        assert log in truncate
+
+
+def test_backup_retention_keeps_four_newest_of_each_orphan_pattern(
+    tmp_path: Path,
+) -> None:
+    """C7: 1,01 GB de `catalog-*.db` legado ficava fora dos globs."""
+    backup = (CI_TOOLS / "backup_state.sh").read_text(encoding="utf-8")
+    # Executa o trecho real de retenção, não uma cópia dele.
+    prune_block = backup.split("# Retenção: mantém os 4 mais recentes de cada tipo.")[1]
+
+    families = (
+        "validation_cache-{}.db.gz",
+        "validation_cache-pre-full-{}.db.gz",
+        "catalog-{}.db.gz",
+        "catalog-{}.db",
+        "playlist-state-{}.tar.gz",
+        "env-{}.bak",
+    )
+    for template in families:
+        for index in range(6):
+            path = tmp_path / template.format(f"2026-08-0{index}")
+            path.write_text("x", encoding="utf-8")
+            os.utime(path, (1_700_000_000 + index, 1_700_000_000 + index))
+
+    subprocess.run(
+        [
+            "bash",
+            "-euo",
+            "pipefail",
+            "-c",
+            f'DEST="$1"\n{prune_block}',
+            "bash",
+            str(tmp_path),
+        ],
+        check=True,
+    )
+
+    for template in families:
+        survivors = sorted(
+            path.name for path in tmp_path.glob(template.format("*")) if path.is_file()
+        )
+        if template == "validation_cache-{}.db.gz":
+            # O glob genérico não pode canibalizar a família pre-full.
+            survivors = [name for name in survivors if "pre-full" not in name]
+        expected = [template.format(f"2026-08-0{index}") for index in range(2, 6)]
+        assert survivors == expected
 
 
 def test_reconcile_seeds_missing_sources_and_merges_blocked_hosts(

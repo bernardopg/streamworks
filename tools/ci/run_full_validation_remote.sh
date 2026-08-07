@@ -35,13 +35,21 @@ notificar() {
   "$NOTIFY_SCRIPT" "$@" || true
 }
 
+# C3: job semanal — pular por causa da cauda do daily custava sete dias e ainda
+# fazia o watchdog alertar falta de frescor durante a semana inteira. Espera o
+# lock; com duração medida de ~3h09, mesmo um início tardio termina bem antes
+# da janela das 14:00.
+LOCK_WAIT="${STREAMWORKS_FULL_LOCK_WAIT:-7200}"
 exec 9>"$PIPELINE_LOCK"
-if ! flock -n 9; then
-  message="Full-validation não iniciou: outra execução já usa ${PIPELINE_LOCK}."
+lock_started="$(date +%s)"
+if ! flock -w "$LOCK_WAIT" 9; then
+  message="Full-validation não iniciou: ${PIPELINE_LOCK} ocupado por mais de ${LOCK_WAIT}s."
   echo "$(date '+%F %T %Z') $message" | tee -a "$RUNNER_LOG"
   notificar --warn "Full-validation adiada" "$message"
   exit 75
 fi
+echo "$(date '+%F %T %Z') lock adquirido waited=$(( $(date +%s) - lock_started ))s" \
+  | tee -a "$RUNNER_LOG"
 
 backup_cache="${BACKUP_DIR}/validation_cache-pre-full-${RUN_ID}.db"
 if [ -f "$CACHE" ]; then
