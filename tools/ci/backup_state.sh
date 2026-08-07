@@ -62,10 +62,22 @@ chmod 600 "$STATE_ARCHIVE" 2>/dev/null || true
 # .env (segredos — permissão restrita)
 install -m 600 "${ROOT}/.env" "${DEST}/env-${DATE}.bak"
 
-# Retenção: mantém os 4 mais recentes de cada tipo
-for pattern in 'validation_cache-*.db.gz' 'catalog-*.db.gz' 'playlist-state-*.tar.gz' 'env-*.bak'; do
-  find "$DEST" -maxdepth 1 -name "$pattern" -printf '%T@ %p\n' \
+# Retenção: mantém os 4 mais recentes de cada tipo.
+prune() {
+  find "$DEST" -maxdepth 1 "$@" -printf '%T@ %p\n' \
     | sort -rn | tail -n +5 | cut -d' ' -f2- | xargs -r rm -f
-done
+}
+
+# C7: `validation_cache-pre-full-*` vem do runner de full-validation e nunca era
+# podado. O `!` é obrigatório: sem ele os dois tipos disputam a mesma cota de 4
+# e um backup semanal some por causa de uma full-validation.
+prune -name 'validation_cache-*.db.gz' ! -name 'validation_cache-pre-full-*.db.gz'
+prune -name 'validation_cache-pre-full-*.db.gz'
+prune -name 'catalog-*.db.gz'
+# C7: nomenclatura antiga, não comprimida — 1,01 GB parados desde 2026-07-17.
+# Disjunto de `catalog-*.db.gz`: `-name` casa o sufixo inteiro.
+prune -name 'catalog-*.db'
+prune -name 'playlist-state-*.tar.gz'
+prune -name 'env-*.bak'
 
 echo "$(date '+%F %T') backup concluído: $(du -sh "$DEST" | cut -f1) em ${DEST}"

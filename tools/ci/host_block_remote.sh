@@ -45,6 +45,7 @@ OUTPUT="$("$PYTHON" "${ROOT}/streamworks" "${args[@]}" 2>&1)" || {
 
 echo "$OUTPUT"
 
+summary_rc=0
 SUMMARY="$(PYTHONPATH="${ROOT}/src" "$PYTHON" - "$OUTPUT" <<'PY'
 import json
 import sys
@@ -58,8 +59,11 @@ except json.JSONDecodeError:
 
 rows = data if isinstance(data, list) else data.get("suggestions", [])
 if not isinstance(rows, list) or not rows:
+    # Saída 3 marca "nada a relatar": o log diário continua completo, o
+    # Telegram não recebe a mesma linha todo dia. Sete dias seguidos de
+    # "nenhum host em colapso" treinam o operador a ignorar o canal.
     print("🚫 Auto-block: nenhum host em colapso hoje")
-    raise SystemExit(0)
+    raise SystemExit(3)
 names = ", ".join(
     f"{row.get('host', '?')} ({row.get('streams', row.get('ok', 0))})"
     for row in rows[:5]
@@ -67,11 +71,15 @@ names = ", ".join(
 )
 print(f"🚫 Auto-block de colapso: {len(rows)} hosts — {names}")
 PY
-)" || SUMMARY="host-block: resumo indisponível"
+)" || summary_rc=$?
+if [ "$summary_rc" -ne 0 ] && [ "$summary_rc" -ne 3 ]; then
+  SUMMARY="host-block: resumo indisponível"
+fi
 
 echo "$SUMMARY"
 
-if [ -x "$NOTIFY" ]; then
+# rc=3 é o caso "nenhum host em colapso": fica só no log.
+if [ -x "$NOTIFY" ] && [ "$summary_rc" -ne 3 ]; then
   "$NOTIFY" --info "Auto-block de hosts" "$SUMMARY" || true
 fi
 

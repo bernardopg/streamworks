@@ -18,16 +18,26 @@ fi
 PYTHON="${ROOT}/.venv/bin/python"
 NOTIFY="${ROOT}/tools/ci/notify_telegram.sh"
 PIPELINE_LOCK="${STREAMWORKS_PIPELINE_LOCK:-/run/lock/streamworks-pipeline.lock}"
+# C2: este job é semanal, então `flock -n` significava perder a análise por uma
+# semana inteira sempre que o daily das 02:00 passasse das 05:30 — o que
+# aconteceu em dois dos sete dias auditados. Espera em vez de pular.
+LOCK_WAIT="${STREAMWORKS_SOURCE_HEALTH_LOCK_WAIT:-5400}"
 
 # sources.txt não pode mudar no meio de um fetch; usa o mesmo lock do pipeline.
 exec 9>"$PIPELINE_LOCK"
-if ! flock -n 9; then
-  echo "$(date '+%F %T %Z') source-health ignorado: pipeline ativo ($PIPELINE_LOCK)"
+started="$(date +%s)"
+if ! flock -w "$LOCK_WAIT" 9; then
+  echo "$(date '+%F %T %Z') source-health ignorado: pipeline ativo por mais de ${LOCK_WAIT}s ($PIPELINE_LOCK)"
+  if [ -x "$NOTIFY" ]; then
+    "$NOTIFY" --warn "Saúde das fontes" \
+      "Execução semanal perdida: o pipeline segurou o lock por mais de ${LOCK_WAIT}s." || true
+  fi
   exit 75
 fi
+waited=$(( $(date +%s) - started ))
 
 echo "=============================================="
-echo "StreamWorks source-health — $(date '+%F %T %Z')"
+echo "StreamWorks source-health — $(date '+%F %T %Z') (lock aguardado: ${waited}s)"
 
 SUMMARY="$(PYTHONPATH="${ROOT}/src" "$PYTHON" - <<'PY'
 from iptv_pipeline import (

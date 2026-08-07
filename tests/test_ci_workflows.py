@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 WORKFLOWS = Path(__file__).resolve().parents[1] / ".gitlab" / "workflows"
@@ -27,3 +28,41 @@ def test_instrumentation_guard_matches_am_instrument_format() -> None:
         assert "INSTRUMENTATION_CODE" not in text, (
             f"{workflow.name} verifica INSTRUMENTATION_CODE sem `am instrument -r`"
         )
+
+
+def test_shellcheck_is_pinned_and_never_installed_from_apt() -> None:
+    """C8: o apt do Debian 13 entrega 0.10 e o ambiente local usa 0.11.
+
+    A divergência já reprovou a tag `v1.1.15` num SC2015 que passava local.
+    """
+    quality = (WORKFLOWS / "quality.yml").read_text(encoding="utf-8")
+
+    assert "koalaman/shellcheck-alpine:v0.11" in quality
+    for workflow in sorted(WORKFLOWS.glob("*.yml")):
+        for line in workflow.read_text(encoding="utf-8").splitlines():
+            if line.lstrip().startswith("#") or "apt-get install" not in line:
+                continue
+            assert "shellcheck" not in line, (
+                f"{workflow.name} instala shellcheck via apt em vez da imagem pinada"
+            )
+
+
+def test_renovate_sees_the_workflow_images_and_has_no_removed_presets() -> None:
+    """C9: o `gitlabci` default só casa `.gitlab-ci.yml`.
+
+    As imagens pinadas por digest vivem em `.gitlab/workflows/*.yml` e nunca
+    eram atualizadas. Os presets `:prHourlyLimit2`/`:prConcurrentLimit4` foram
+    removidos do Renovate e travavam o bot inteiro.
+    """
+    config = json.loads(
+        (WORKFLOWS.parents[1] / "renovate.json").read_text(encoding="utf-8")
+    )
+
+    patterns = config["gitlabci"]["managerFilePatterns"]
+    assert any("workflows" in pattern for pattern in patterns)
+    assert config["prHourlyLimit"] == 2
+    assert config["prConcurrentLimit"] == 4
+    assert config["dependencyDashboard"] is True
+    removed = {":prHourlyLimit2", ":prConcurrentLimit4"}
+    assert removed.isdisjoint(config["extends"])
+    assert "prPriority" not in config

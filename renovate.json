@@ -2,10 +2,11 @@
   "$schema": "https://docs.renovate.io/renovate-schema.json",
   "extends": [
     "config:recommended",
-    ":disableRateLimiting",
-    ":prHourlyLimit2",
-    ":prConcurrentLimit4"
+    ":disableRateLimiting"
   ],
+  "prHourlyLimit": 2,
+  "prConcurrentLimit": 4,
+  "dependencyDashboard": true,
   "timezone": "America/Sao_Paulo",
   "schedule": [
     "after 02:00 every weekday"
@@ -16,6 +17,12 @@
   "assignees": [
     "bernardopg"
   ],
+  "gitlabci": {
+    "managerFilePatterns": [
+      "/\\.gitlab-ci\\.ya?ml$/",
+      "/\\.gitlab/workflows/.*\\.ya?ml$/"
+    ]
+  },
   "packageRules": [
     {
       "description": "Agrupar patch/minor de dev-deps Python em um PR",
@@ -65,9 +72,16 @@
         "electron-vite"
       ],
       "automerge": false
+    },
+    {
+      "description": "Imagens do CI: trocar imagem base troca toolchain, revisar sempre",
+      "matchManagers": [
+        "gitlabci"
+      ],
+      "groupName": "ci-images",
+      "automerge": false
     }
   ],
-  "prPriority": 10,
   "prTitle": "chore(deps): {{depName}} {{newVersion}}",
   "prBody": "Atualização automática via Renovate. Verifique se os testes passam antes de fazer merge."
 }

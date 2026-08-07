@@ -749,6 +749,19 @@ def test_logo_index_revalidates_on_304_and_falls_back_when_empty(
 ) -> None:
     from urllib.error import HTTPError
 
+    # `HTTPError` herda de `tempfile._TemporaryFileWrapper`: descartado sem
+    # `close()`, o deallocator emite ResourceWarning, que o `-W error` do CI
+    # transforma em falha no Python 3.14.
+    raised: list[HTTPError] = []
+
+    def raise_http(code: int, msg: str):
+        def _raise(*_a, **_k):
+            error = HTTPError("https://api.github.test", code, msg, {}, None)
+            raised.append(error)
+            raise error
+
+        return _raise
+
     cache = tmp_path / "tv_logos_index.json"
     cache.write_text(
         json.dumps(
@@ -762,13 +775,7 @@ def test_logo_index_revalidates_on_304_and_falls_back_when_empty(
         ),
         encoding="utf-8",
     )
-    monkeypatch.setattr(
-        iptv_logo,
-        "urlopen",
-        lambda *_a, **_k: (_ for _ in ()).throw(
-            HTTPError("https://api.github.test", 304, "not modified", {}, None)
-        ),
-    )
+    monkeypatch.setattr(iptv_logo, "urlopen", raise_http(304, "not modified"))
 
     revalidated = iptv_logo.load_tv_logo_index(cache, ttl_seconds=0)
 
@@ -777,14 +784,11 @@ def test_logo_index_revalidates_on_304_and_falls_back_when_empty(
     assert json.loads(cache.read_text(encoding="utf-8"))["fetched_at"] > 0
 
     cache.unlink()
-    monkeypatch.setattr(
-        iptv_logo,
-        "urlopen",
-        lambda *_a, **_k: (_ for _ in ()).throw(
-            HTTPError("https://api.github.test", 503, "down", {}, None)
-        ),
-    )
+    monkeypatch.setattr(iptv_logo, "urlopen", raise_http(503, "down"))
     empty = iptv_logo.load_tv_logo_index(cache, ttl_seconds=0)
 
     assert empty.entries == 0
     assert empty.error == "HTTPError:503"
+
+    for error in raised:
+        error.close()

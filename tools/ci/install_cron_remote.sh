@@ -13,7 +13,10 @@ crontab -l 2>/dev/null | awk '
   /^# END STREAMWORKS MANAGED$/ {inside=0; next}
   /^# StreamWorks Pipeline/ {next}
   /^# (02:00|14:00|Watchdog:|ou queda|Backup semanal|Full-validation semanal|Rotação de logs)/ {next}
-  /tools\/ci\/(run_pipeline_remote\.sh|run_full_validation_remote\.sh|watchdog\.sh|backup_state\.sh|publish_status\.py|host_block_remote\.sh)/ {next}
+  /^# (Retenção e logs operacionais|D2: poda os fatos)/ {next}
+  /tools\/ci\/(run_pipeline_remote\.sh|run_full_validation_remote\.sh|watchdog\.sh|backup_state\.sh|publish_status\.py|host_block_remote\.sh|retention_remote\.sh)/ {next}
+  /streamworks cli (catalog-prune|snapshots-prune|compress-old)/ {next}
+  /find \/opt\/streamworks\/(logs|data|data\/reports) /  {next}
   /find \/opt\/streamworks\/logs -name/ {next}
   /truncate -s 0 \/opt\/streamworks\/logs/ {next}
   !inside {print}
@@ -36,15 +39,13 @@ CRON_TZ=Europe/Berlin
 30 5 * * 5 ${ROOT}/tools/ci/source_health_remote.sh >> ${ROOT}/logs/source-health.log 2>&1
 # D5/F2: auto-block diário de hosts em colapso, depois da janela das 14:00.
 0 20 * * * ${ROOT}/tools/ci/host_block_remote.sh >> ${ROOT}/logs/host-block.log 2>&1
-# Retenção e logs operacionais.
-# D2: poda os fatos por run fora da janela que F6 e o cutover precisam.
-40 4 * * 1 ${ROOT}/.venv/bin/python ${ROOT}/streamworks cli catalog-prune --keep-runs 10 --history-runs 60 --apply >> ${ROOT}/logs/retention.log 2>&1
-0 4 * * * find ${ROOT}/logs -name 'pipeline-*.log' -mtime +14 -delete
-10 4 * * * ${ROOT}/.venv/bin/python ${ROOT}/streamworks cli snapshots-prune --keep 10 --apply >> ${ROOT}/logs/retention.log 2>&1
-20 4 * * * ${ROOT}/.venv/bin/python ${ROOT}/streamworks cli compress-old --min-age-days 7 >> ${ROOT}/logs/retention.log 2>&1
-30 4 * * * find ${ROOT}/data/reports ${ROOT}/playlists/archive -maxdepth 1 -name '*.tar.gz' -mtime +60 -delete 2>/dev/null
-0 4 1 * * truncate -s 0 ${ROOT}/logs/cron.log ${ROOT}/logs/manual.log ${ROOT}/logs/watchdog.log ${ROOT}/logs/backup.log ${ROOT}/logs/bot.log ${ROOT}/logs/source-health.log ${ROOT}/logs/retention.log 2>/dev/null
-* * * * * ${ROOT}/.venv/bin/python ${ROOT}/tools/ci/publish_status.py >> ${ROOT}/logs/status-publisher.log 2>&1
+# C1: retenção inteira em uma entrada, sob o mesmo flock do pipeline. As cinco
+# entradas anteriores rodavam sem lock e colidiram com o daily das 02:00.
+0 4 * * * ${ROOT}/tools/ci/retention_remote.sh >> ${ROOT}/logs/retention.log 2>&1
+0 4 1 * * truncate -s 0 ${ROOT}/logs/cron.log ${ROOT}/logs/manual.log ${ROOT}/logs/watchdog.log ${ROOT}/logs/backup.log ${ROOT}/logs/bot.log ${ROOT}/logs/source-health.log ${ROOT}/logs/retention.log ${ROOT}/logs/status-publisher.log ${ROOT}/logs/host-block.log ${ROOT}/logs/full-cron.log 2>/dev/null
+# C5: heartbeat de 1 minuto. A saída normal iria para o disco 1.440x/dia sem
+# ninguém ler; só stderr é preservado.
+* * * * * ${ROOT}/.venv/bin/python ${ROOT}/tools/ci/publish_status.py >/dev/null 2>> ${ROOT}/logs/status-publisher.log
 # END STREAMWORKS MANAGED
 EOF
 
