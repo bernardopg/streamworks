@@ -309,7 +309,7 @@ class AsyncHttpClient:
     async def __aenter__(self) -> "AsyncHttpClient":
         # Python 3.13 corrigiu no asyncio o vazamento que esta opção contornava;
         # mantê-la nessas versões só produz DeprecationWarning no aiohttp.
-        if sys.version_info < (3, 13):
+        if sys.version_info < (3, 13):  # pragma: no cover - Python 3.13+ only
             connector = aiohttp.TCPConnector(
                 limit=self.max_connections,
                 limit_per_host=self.max_per_host,
@@ -392,7 +392,8 @@ class AsyncHttpClient:
                     return result
             # Jitter pequeno e limitado: evita rajadas sem tornar CI lento.
             await asyncio.sleep(0.04 * (2**attempt) + random.uniform(0, 0.02))
-        raise RuntimeError("retry loop exhausted")
+        # Defensivo: inalcançável pois attempt==retries força raise/return antes.
+        raise RuntimeError("retry loop exhausted")  # pragma: no cover
 
     async def validate_url(
         self,
@@ -636,7 +637,9 @@ class AsyncHttpClient:
                                         if job.max_bytes
                                         else len(chunk)
                                     )
-                                    if job.max_bytes and remaining <= 0:
+                                    if (
+                                        job.max_bytes and remaining <= 0
+                                    ):  # pragma: no cover
                                         break
                                     piece = (
                                         chunk[:remaining] if job.max_bytes else chunk

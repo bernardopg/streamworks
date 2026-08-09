@@ -201,3 +201,87 @@ def test_cancel_job_validation_and_signal_failure(monkeypatch) -> None:
     result = crs._cancel_current_job("new")
     assert result[2] == HTTPStatus.INTERNAL_SERVER_ERROR
     assert crs._update_state["cancelled"] is False
+
+
+def test_cancel_job_success_sends_sigint_and_logs(monkeypatch) -> None:
+    """Cobre o caminho de sucesso de _cancel_current_job (linhas 3134-3137):
+    marca cancelled, envia SIGINT via _signal_job_group e registra no log."""
+    proc = Proc()
+    crs._update_proc = proc
+    crs._update_state.update({"running": True, "job_id": "job-1"})
+    sent: list[int] = []
+    monkeypatch.setattr(crs, "_signal_job_group", lambda p, s: sent.append(s))
+
+    ok, message, status = crs._cancel_current_job("job-1")
+    assert ok is True
+    assert status == HTTPStatus.OK
+    assert "cancel solicitado" in message
+    assert sent == [crs.signal.SIGINT]
+    assert crs._update_state["cancelled"] is True
+    assert any("SIGINT" in line for line in crs._update_state["log"])
+
+
+def test_terminate_job_noop_when_no_proc() -> None:
+    """Sem proc ativo, _terminate_current_job retorna imediatamente (linha 3149)."""
+    crs._update_proc = None
+    crs._terminate_current_job()  # não deve lançar
+
+
+def test_terminate_job_noop_when_proc_already_finished() -> None:
+    proc = Proc(returncode=0)
+    crs._update_proc = proc
+    crs._terminate_current_job()  # poll() não-None → retorno imediato (linha 3149)
+
+
+def test_terminate_job_sigint_terminates_cleanly(monkeypatch) -> None:
+    """Estágio 1: SIGINT faz o proc encerrar dentro do timeout de 5s."""
+    proc = Proc(returncode=None)
+    crs._update_proc = proc
+    signals: list[int] = []
+    monkeypatch.setattr(crs, "_signal_job_group", lambda p, s: signals.append(s))
+    # wait() sem wait_error define returncode=0 (proc encerra normalmente).
+    crs._terminate_current_job()
+    assert crs.signal.SIGINT in signals
+
+
+def test_terminate_job_escalates_to_sigterm(monkeypatch) -> None:
+    """Estágio 2: SIGINT não basta (TimeoutExpired) → SIGTERM (linhas 3165-3174)."""
+    proc = Proc(
+        returncode=None, wait_error=crs.subprocess.TimeoutExpired(cmd="x", timeout=5)
+    )
+    crs._update_proc = proc
+    signals: list[int] = []
+    monkeypatch.setattr(crs, "_signal_job_group", lambda p, s: signals.append(s))
+    # Primeiro wait: TimeoutExpired (SIGINT não funcionou). Segundo wait: sucesso.
+    crs._terminate_current_job()
+    assert crs.signal.SIGINT in signals
+    assert crs.signal.SIGTERM in signals
+
+
+def test_terminate_job_escalates_to_sigkill(monkeypatch) -> None:
+    """Estágio 3: SIGINT e SIGTERM não bastam → SIGKILL (linha 3185)."""
+    # Dois waits com TimeoutExpired (SIGINT e SIGTERM falham), terceiro sucesso.
+    proc = Proc(
+        returncode=None,
+        wait_error=crs.subprocess.TimeoutExpired(cmd="x", timeout=5),
+    )
+    crs._update_proc = proc
+    signals: list[int] = []
+
+    def fake_signal(_proc, signum):
+        signals.append(signum)
+
+    monkeypatch.setattr(crs, "_signal_job_group", fake_signal)
+    # Força todos os waits a expirar até o SIGKILL; o último wait() no finally succeede.
+
+    def escalating_wait(timeout=None):
+        # Expira nas duas primeiras chamadas (SIGINT, SIGTERM); succeede na do SIGKILL.
+        if len(signals) < 3:
+            raise crs.subprocess.TimeoutExpired(cmd="x", timeout=timeout or 1)
+        proc.returncode = -9
+        return -9
+
+    monkeypatch.setattr(proc, "wait", escalating_wait)
+    monkeypatch.setattr(crs.os, "name", "posix")
+    crs._terminate_current_job()
+    assert crs.signal.SIGKILL in signals
