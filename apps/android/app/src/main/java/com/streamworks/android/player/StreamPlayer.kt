@@ -1,5 +1,6 @@
 package com.streamworks.android.player
 
+import android.content.Context
 import android.view.ViewGroup
 import android.os.SystemClock
 import android.graphics.Rect
@@ -24,14 +25,43 @@ private const val UA =
 
 enum class PlayerState { BUFFERING, PLAYING, ERROR }
 
-@Composable
-fun rememberPlaybackController(): PlaybackController {
-    val context = LocalContext.current
-    val controller = remember { PlaybackController(context) }
-    DisposableEffect(Unit) {
-        onDispose { controller.release() }
+/**
+ * Mantém o [PlaybackController] fora do caminho de arranque.
+ *
+ * Construí-lo na primeira composição carregava ExoPlayer, MediaSession e a
+ * verificação do Google Play Services antes de o usuário escolher qualquer
+ * canal — trabalho que aparecia dentro do primeiro frame no atrace. O
+ * controlador nasce no primeiro [require], ou seja, quando há reprodução.
+ */
+class PlaybackControllerHandle(context: Context) {
+    private val appContext = context.applicationContext
+
+    var current: PlaybackController? = null
+        private set
+
+    /** Cria o controlador na primeira reprodução e reaproveita depois disso. */
+    fun require(): PlaybackController =
+        current ?: PlaybackController(appContext).also { current = it }
+
+    /** No-op enquanto nada tiver sido reproduzido. */
+    fun stopAndClear() {
+        current?.stopAndClear()
     }
-    return controller
+
+    fun release() {
+        current?.release()
+        current = null
+    }
+}
+
+@Composable
+fun rememberPlaybackController(): PlaybackControllerHandle {
+    val context = LocalContext.current
+    val handle = remember { PlaybackControllerHandle(context) }
+    DisposableEffect(Unit) {
+        onDispose { handle.release() }
+    }
+    return handle
 }
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)

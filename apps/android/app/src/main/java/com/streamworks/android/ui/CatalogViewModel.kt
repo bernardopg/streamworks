@@ -13,9 +13,19 @@ import com.streamworks.android.data.DiagnosticsLogger
 import com.streamworks.android.data.DiagnosticsShare
 import com.streamworks.android.data.UserPrefs
 import com.streamworks.android.data.ControlRoomEndpoint
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.text.Normalizer
 import java.util.Locale
@@ -98,6 +108,36 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
         _qualityFilter.value = q
         DiagnosticsLogger.log("ui", "quality_filter_changed", mapOf("quality" to (q ?: "all")))
     }
+
+    /**
+     * Índice reconstruído só quando o catálogo muda, nunca por tecla digitada.
+     *
+     * Normalizar o texto de cada grupo por consulta custava ~20 s no moto g7.
+     */
+    private val searchIndex: StateFlow<SearchIndex?> =
+        snapshot
+            .map { snap -> snap?.let { SearchIndex(it) } }
+            .flowOn(Dispatchers.Default)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /**
+     * Resultados da busca calculados fora da thread principal.
+     *
+     * [searchGroups] varre todos os grupos do catálogo — dezenas de milhares — e
+     * era chamada de dentro da composição da lista, então cada tecla digitada
+     * bloqueava a UI. O debounce absorve a rajada de teclas e o [mapLatest]
+     * descarta o resultado de uma consulta já superada.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
+    val searchResults: StateFlow<SearchResults> =
+        combine(searchIndex, _query, _qualityFilter) { index, q, quality -> Triple(index, q, quality) }
+            .debounce(SEARCH_DEBOUNCE_MS)
+            .mapLatest { (index, q, quality) ->
+                val groups = if (index == null || q.isBlank()) emptyList() else searchGroups(index, q, quality)
+                SearchResults(query = q, quality = quality, groups = groups)
+            }
+            .flowOn(Dispatchers.Default)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SearchResults.EMPTY)
 
     private val _nowPlaying = MutableStateFlow<PlayerRequest?>(null)
     val nowPlaying: StateFlow<PlayerRequest?> = _nowPlaying.asStateFlow()
@@ -226,30 +266,23 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     }
     fun isFavorite(id: String) = prefs.isFavorite(id)
 
-    fun searchGroups(snap: CatalogSnapshot, q: String, quality: String?): List<ChannelGroup> {
+    fun searchGroups(index: SearchIndex, q: String, quality: String?): List<ChannelGroup> {
         val needle = normalizeText(q)
-        val seen = HashSet<String>()
+        if (needle.isBlank()) return emptyList()
         val scored = ArrayList<Pair<ChannelGroup, Int>>()
-        for (groups in snap.groupsByCategory.values) {
-            for (g in groups) {
-                if (g.key in seen) continue
-                if (quality != null && quality !in g.qualities) continue
-                val score = fuzzyScore(g, needle)
-                if (score > 0) {
-                    seen.add(g.key)
-                    scored.add(g to score)
-                }
-            }
+        for (entry in index.entries) {
+            if (quality != null && quality !in entry.group.qualities) continue
+            val score = fuzzyScore(entry, needle)
+            if (score > 0) scored.add(entry.group to score)
         }
         return scored.sortedByDescending { it.second }.map { it.first }
     }
 
-    private fun fuzzyScore(g: ChannelGroup, needle: String): Int {
-        val exact = searchScore(g, needle)
+    private fun fuzzyScore(entry: SearchIndex.Entry, needle: String): Int {
+        val exact = searchScore(entry, needle)
         if (exact > 0) return exact
         if (needle.length < 3) return 0
-        val name = normalizeText(g.display_name)
-        return if (subsequenceMatch(name, needle)) 5 else 0
+        return if (subsequenceMatch(entry.name, needle)) 5 else 0
     }
 
     private fun subsequenceMatch(haystack: String, needle: String): Boolean {
@@ -261,24 +294,37 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
         return i == needle.length
     }
 
-    private fun searchScore(g: ChannelGroup, needle: String): Int {
+    private fun searchScore(entry: SearchIndex.Entry, needle: String): Int {
         if (needle.isBlank()) return 0
-        val name = normalizeText(g.display_name)
-        val brand = normalizeText(g.brand)
-        val group = normalizeText(g.group)
         return when {
-            name == needle -> 100
-            name.startsWith(needle) -> 80
-            brand.startsWith(needle) -> 70
-            name.contains(needle) -> 50
-            brand.contains(needle) -> 40
-            group.contains(needle) -> 25
-            g.variants.any { normalizeText(it.source).contains(needle) } -> 10
+            entry.name == needle -> 100
+            entry.name.startsWith(needle) -> 80
+            entry.brand.startsWith(needle) -> 70
+            entry.name.contains(needle) -> 50
+            entry.brand.contains(needle) -> 40
+            entry.groupName.contains(needle) -> 25
+            entry.sources.any { it.contains(needle) } -> 10
             else -> 0
         }
     }
 
+    /**
+     * Chamada de dentro da composição da lista: sem cache, cada recomposição
+     * reclassificava todos os grupos da categoria. A lista só muda quando o
+     * snapshot muda, então a identidade dela serve de chave.
+     */
+    private var sectionsCache: Pair<Pair<String, List<ChannelGroup>>, List<Pair<String, List<ChannelGroup>>>>? = null
+
     fun sectionsFor(slug: String, groups: List<ChannelGroup>): List<Pair<String, List<ChannelGroup>>> {
+        sectionsCache?.let { (key, cached) ->
+            if (key.first == slug && key.second === groups) return cached
+        }
+        val sections = computeSections(slug, groups)
+        sectionsCache = (slug to groups) to sections
+        return sections
+    }
+
+    private fun computeSections(slug: String, groups: List<ChannelGroup>): List<Pair<String, List<ChannelGroup>>> {
         val rules = SECTION_RULES[slug] ?: return listOf("" to groups)
         val buckets = LinkedHashMap<String, MutableList<ChannelGroup>>()
         rules.forEach { buckets[it.title] = ArrayList() }
@@ -300,6 +346,9 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     private data class SectionRule(val title: String, val keywords: List<String>)
 
     private companion object {
+        /** Curto o bastante para não parecer atraso, longo o bastante para engolir a rajada de teclas. */
+        const val SEARCH_DEBOUNCE_MS = 120L
+
         val SECTION_RULES: Map<String, List<SectionRule>> = mapOf(
             "esportes" to listOf(
                 SectionRule("ESPN", listOf("espn")),
@@ -341,13 +390,71 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
         )
     }
 
-    private fun normalizeText(s: String): String =
-        Normalizer.normalize(s.lowercase(Locale.ROOT), Normalizer.Form.NFKD)
-            .replace(Regex("\\p{Mn}+"), "")
-            .trim()
+    private fun normalizeText(s: String): String = normalizeForSearch(s)
 
     val isSyncing: Boolean
         get() = progress.value.phase == SyncPhase.FETCHING || progress.value.phase == SyncPhase.BUILDING
+}
+
+/** Compilada uma vez: recompilar por chamada dominava o custo da busca. */
+private val COMBINING_MARKS = Regex("\\p{Mn}+")
+
+fun normalizeForSearch(s: String): String =
+    Normalizer.normalize(s.lowercase(Locale.ROOT), Normalizer.Form.NFKD)
+        .replace(COMBINING_MARKS, "")
+        .trim()
+
+/**
+ * Texto de cada grupo já normalizado, montado uma vez por snapshot.
+ *
+ * A normalização (minúsculas + NFKD + remoção de acentos) custa muito mais que
+ * a comparação, e o texto dos canais não muda entre consultas. Refazê-la a cada
+ * tecla levava ~20 s por consulta no catálogo de 22 mil grupos.
+ */
+class SearchIndex(snapshot: CatalogSnapshot) {
+    class Entry(
+        val group: ChannelGroup,
+        val name: String,
+        val brand: String,
+        val groupName: String,
+        val sources: List<String>,
+    )
+
+    /** Um grupo aparece em várias categorias; a busca o considera uma vez só. */
+    val entries: List<Entry> = buildList {
+        val seen = HashSet<String>()
+        for (groups in snapshot.groupsByCategory.values) {
+            for (g in groups) {
+                if (!seen.add(g.key)) continue
+                add(
+                    Entry(
+                        group = g,
+                        name = normalizeForSearch(g.display_name),
+                        brand = normalizeForSearch(g.brand),
+                        groupName = normalizeForSearch(g.group),
+                        sources = g.variants.map { normalizeForSearch(it.source) }.distinct(),
+                    ),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Resultado da busca junto do termo que o gerou, para a UI distinguir "ainda
+ * calculando" de "não encontrei nada" enquanto o debounce está pendente.
+ */
+data class SearchResults(
+    val query: String,
+    val quality: String?,
+    val groups: List<ChannelGroup>,
+) {
+    fun matches(currentQuery: String, currentQuality: String?): Boolean =
+        query == currentQuery && quality == currentQuality
+
+    companion object {
+        val EMPTY = SearchResults(query = "", quality = null, groups = emptyList())
+    }
 }
 
 data class PlayerRequest(
