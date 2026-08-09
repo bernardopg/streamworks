@@ -1,7 +1,7 @@
 # StreamWorks — contexto para agentes
 
-Leia `AGENTS.md` antes de executar comandos. O entrypoint público é somente
-`streamworks`; wrappers `iptv-*` e as antigas GUIs Tk foram removidos.
+O entrypoint público é somente `streamworks`; wrappers `iptv-*` e as antigas
+GUIs Tk foram removidos.
 
 ## Arquitetura
 
