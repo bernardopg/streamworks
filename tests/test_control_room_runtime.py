@@ -194,3 +194,48 @@ def test_hls_relay_refresh_allowlist_and_manifest_rewrite(
     normalized.unlink()
     relay.refresh()
     assert relay.allowed_urls == set()
+
+
+def test_mpv_stop_returns_false_when_command_raises_runtime_error(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Cobre o except RuntimeError em stop() (linhas 1557-1558): socket vivo mas
+    o comando IPC falha — o stop registra o socket e retorna running=False."""
+    controller = crs.MpvController(tmp_path / "mpv.sock")
+    monkeypatch.setattr(controller, "socket_alive", lambda: True)
+    monkeypatch.setattr(
+        controller,
+        "command",
+        lambda _cmd: (_ for _ in ()).throw(RuntimeError("ipc down")),
+    )
+    result = controller.stop()
+    assert result["running"] is False
+    assert result["socket"] == str(tmp_path / "mpv.sock")
+
+
+def test_mpv_state_returns_false_when_command_raises_runtime_error(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Cobre o except RuntimeError em state() (linhas 1569-1570)."""
+    controller = crs.MpvController(tmp_path / "mpv.sock")
+    monkeypatch.setattr(controller, "socket_alive", lambda: True)
+    monkeypatch.setattr(
+        controller,
+        "command",
+        lambda _cmd: (_ for _ in ()).throw(RuntimeError("ipc down")),
+    )
+    result = controller.state()
+    assert result["running"] is False
+    assert result["socket"] == str(tmp_path / "mpv.sock")
+
+
+def test_hls_relay_current_library_prefers_functional(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Cobre _current_library retornando functional.m3u (linha 1622) quando existe,
+    em vez de cair no fallback normalized.m3u."""
+    monkeypatch.setattr(crs, "CURRENT_DIR", tmp_path)
+    (tmp_path / "normalized.m3u").write_text("#EXTM3U\n", encoding="utf-8")
+    (tmp_path / "functional.m3u").write_text("#EXTM3U\n", encoding="utf-8")
+    relay = crs.HlsRelay()
+    assert relay._current_library() == tmp_path / "functional.m3u"

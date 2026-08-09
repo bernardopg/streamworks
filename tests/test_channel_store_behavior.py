@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -116,3 +117,129 @@ def test_profile_matching_filters_source_include_and_exclude() -> None:
     assert crs._profile_matches_channel(channel, {"include": ["movie"]}) is False
     assert crs._profile_matches_channel(channel, {"exclude": ["sports"]}) is False
     assert crs._profile_matches_channel(channel, {"include": ["news"]}) is True
+
+
+def test_refresh_skips_garbage_titles(monkeypatch, tmp_path: Path) -> None:
+    """Títulos com marcadores de lixo (tvg-logo=, chrome/) são descartados (linha 1015)."""
+    playlist = tmp_path / "functional.m3u"
+    playlist.write_text("#EXTM3U\n", encoding="utf-8")
+    entries = [
+        _entry("Canal Bom", "https://good.test/live", group="TV"),
+        _entry("tvg-logo=http://x/p.png spam", "https://garbage.test/live", group="TV"),
+    ]
+    store = crs.ChannelStore()
+    _wire_store(store, monkeypatch, tmp_path, playlist, entries)
+    store.refresh()
+    titles = [c["title"] for c in store.get_channels()["channels"]]
+    assert "Canal Bom" in titles
+    assert all("tvg-logo" not in t for t in titles)
+
+
+def test_refresh_respects_max_entries_break(monkeypatch, tmp_path: Path) -> None:
+    """Profile com max_entries para de coletar ao atingir o teto (linha 1061)."""
+    playlist = tmp_path / "functional.m3u"
+    playlist.write_text("#EXTM3U\n", encoding="utf-8")
+    entries = [
+        _entry(f"Sport {i}", f"https://s{i}.test/live", group="Esportes")
+        for i in range(5)
+    ]
+    profiles = [{"slug": "brasil-esportes", "include": ["sport"], "max_entries": 2}]
+    store = crs.ChannelStore()
+    _wire_store(store, monkeypatch, tmp_path, playlist, entries, profiles)
+    store.refresh()
+    esportes = store.get_channels("esportes", limit=999)
+    assert esportes["total"] == 2
+
+
+def test_refresh_dedups_repeated_channel_ids(monkeypatch, tmp_path: Path) -> None:
+    """Mesmo id (URL) em entradas duplicadas cai no continue de dedup (linha 1069)."""
+    playlist = tmp_path / "functional.m3u"
+    playlist.write_text("#EXTM3U\n", encoding="utf-8")
+    # Mesma URL → mesmo _channel_id → segunda entrada é descartada por id-dedup.
+    entries = [
+        _entry("Globo", "https://dup.test/live", group="TV"),
+        _entry("Globo", "https://dup.test/live", group="TV"),
+    ]
+    store = crs.ChannelStore()
+    _wire_store(store, monkeypatch, tmp_path, playlist, entries)
+    store.refresh()
+    todos = store.get_channels("todos", limit=999)
+    assert todos["total"] == 1
+
+
+def test_refresh_handles_stat_oserror(monkeypatch, tmp_path: Path) -> None:
+    """path.stat() levantando OSError → mtime cai para 0.0 sem quebrar (linhas 975-976).
+
+    Em Python <3.12, Path.exists() chama self.stat() internamente, então a
+    subclasse sobrescreve ambos: stat() lança OSError na primeira chamada
+    (cálculo do mtime, capturado pelo try do refresh) e exists() retorna True
+    diretamente (para passar pela checagem da linha 989, fora do try).
+    """
+    playlist = tmp_path / "functional.m3u"
+    playlist.write_text("#EXTM3U\n", encoding="utf-8")
+
+    class _FlakyStatPath(type(playlist)):
+        __slots__ = ()
+        _calls = 0
+
+        def stat(self, *args, **kwargs):
+            type(self)._calls += 1
+            if type(self)._calls == 1:
+                raise OSError("simulado")
+            return super().stat(*args, **kwargs)
+
+        def exists(self, *args, **kwargs):
+            return True
+
+    flaky = _FlakyStatPath(playlist)
+
+    store = crs.ChannelStore()
+    monkeypatch.setattr(store, "_playlist_path", lambda: flaky)
+    monkeypatch.setattr(store, "_get_profiles_mtime", lambda: 0.0)
+    monkeypatch.setattr(store, "_load_profiles", list)
+    monkeypatch.setattr(store, "_published_run_id", lambda: None)
+    monkeypatch.setattr(store, "_catalog_metadata", lambda *_args: {})
+    monkeypatch.setattr(crs, "parse_playlist_file", lambda _path: iter([]))
+    store.refresh()  # não deve lançar
+    assert store.get_categories() == []
+
+
+def test_get_profiles_mtime_handles_oserror(monkeypatch, tmp_path: Path) -> None:
+    """_PROFILES_DIR.glob() falhando (ex.: path é arquivo, não dir) → 0.0 (linhas 932-933)."""
+    not_a_dir = tmp_path / "not-a-dir"
+    not_a_dir.write_text(
+        "x", encoding="utf-8"
+    )  # glob em arquivo → NotADirectoryError (OSError)
+    store = crs.ChannelStore()
+    monkeypatch.setattr(crs.ChannelStore, "_PROFILES_DIR", not_a_dir)
+    assert store._get_profiles_mtime() == 0.0
+
+
+def test_snapshot_playlist_path_returns_none_when_pointer_invalid(
+    monkeypatch, tmp_path: Path
+) -> None:
+    """current.json com snapshot sem run_id válido → None (linha 914)."""
+    pointer = tmp_path / "current.json"
+    pointer.write_text(json.dumps({"snapshot": "/nonexistent"}), encoding="utf-8")
+    monkeypatch.setattr(crs, "CURRENT_SNAPSHOT_POINTER", pointer)
+    assert crs.ChannelStore._snapshot_playlist_path("functional.m3u") is None
+
+
+def test_catalog_metadata_returns_empty_when_no_db(tmp_path: Path, monkeypatch) -> None:
+    """Sem catalog.db → {} sem tentar abrir (linhas 952-955 bypassed via 948)."""
+    monkeypatch.setattr(crs, "DATA_DIR", tmp_path)
+    assert crs.ChannelStore._catalog_metadata("run-1", ["http://x/live"]) == {}
+
+
+# ---------------------------------------------------------------------------
+# Helper interno para ligar um ChannelStore sem depender do estado de publicação.
+# ---------------------------------------------------------------------------
+
+
+def _wire_store(store, monkeypatch, tmp_path, playlist, entries, profiles=None):
+    monkeypatch.setattr(store, "_playlist_path", lambda: playlist)
+    monkeypatch.setattr(store, "_get_profiles_mtime", lambda: 1.0)
+    monkeypatch.setattr(store, "_load_profiles", lambda: profiles or [])
+    monkeypatch.setattr(store, "_published_run_id", lambda: None)
+    monkeypatch.setattr(store, "_catalog_metadata", lambda *_args: {})
+    monkeypatch.setattr(crs, "parse_playlist_file", lambda _path: iter(entries))

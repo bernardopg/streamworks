@@ -7,11 +7,11 @@ import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-import iptv_pipeline
-import iptv_http
 import pytest
 from conftest import make_m3u
-from iptv_pipeline import SourceSpec
+
+import iptv_http
+import iptv_pipeline
 from iptv_http import (
     AdaptiveHostController,
     AsyncHttpClient,
@@ -23,6 +23,7 @@ from iptv_http import (
     run_http_validation_batch,
     socks_proxy_configured,
 )
+from iptv_pipeline import SourceSpec
 
 
 class _FixtureHandler(BaseHTTPRequestHandler):
@@ -32,7 +33,7 @@ class _FixtureHandler(BaseHTTPRequestHandler):
     def log_message(self, *_args: object) -> None:
         return
 
-    def do_GET(self) -> None:  # noqa: N802
+    def do_GET(self) -> None:
         if self.path == "/retry":
             type(self).retry_count += 1
             if type(self).retry_count == 1:
@@ -92,9 +93,7 @@ def test_http_helper_boundaries_and_uninitialized_client(tmp_path):
     assert iptv_http._failure_from_status(404) is FailureKind.HTTP_4XX
     assert iptv_http._failure_from_status(500) is FailureKind.HTTP_5XX
     assert iptv_http._failure_from_status(200) is FailureKind.NONE
-    assert (
-        iptv_http._failure_from_exception(asyncio.TimeoutError()) is FailureKind.TIMEOUT
-    )
+    assert iptv_http._failure_from_exception(TimeoutError()) is FailureKind.TIMEOUT
     assert iptv_http._failure_from_exception(RuntimeError()) is FailureKind.UNKNOWN
     assert iptv_http._is_hls("https://x.test/a.m3u8", "", b"") is True
     assert iptv_http._is_hls("https://x.test/a", "application/mpegurl", b"") is True
@@ -638,3 +637,46 @@ def test_validation_batch_rejects_a_non_stream_content_type():
     assert result.failure is FailureKind.CONTENT_INVALID
     assert result.detail == "non-stream content-type: image/png"
     assert [stage.detail for stage in result.stages] == ["non_stream_content_type"]
+
+
+def test_download_url_handles_transport_exception(tmp_path, monkeypatch):
+    """Cobre as linhas 657-658: uma exceção de transporte levantada pelo
+    _session.get() durante o download cai no handler e é classificada por
+    _failure_from_exception em vez de propagar sem tratamento."""
+
+    async def exercise():
+        controller = AdaptiveHostController(retry_budget_per_host=0)
+        client = AsyncHttpClient(timeout_seconds=1, user_agent="test", retries=0)
+        await client.__aenter__()
+
+        class _ExplodingSession:
+            def get(self, *_args, **_kwargs):
+                raise aiohttp.ClientConnectorError(
+                    connection_key=None, os_error=ConnectionRefusedError()
+                )
+
+            async def close(self):
+                return None
+
+        # A sessão real precisa ser fechada explicitamente: o monkeypatch abaixo
+        # troca client._session, então __aexit__ fecharia só o dublê e deixaria
+        # a ClientSession real viva (ResourceWarning → erro sob -W error).
+        real_session = client._session
+        monkeypatch.setattr(client, "_session", _ExplodingSession())
+        result = await client.download_url(
+            HttpDownloadJob("k", "https://transport.test/file", tmp_path / "file.ts"),
+            controller,
+        )
+        await client.__aexit__(None, None, None)
+        await real_session.close()
+        return result
+
+    import aiohttp
+
+    result = asyncio.run(exercise())
+    assert result.ok is False
+    # ConnectionRefusedError é classificado como CONNECT (retryable, mas
+    # retries=0 + budget=0 impede nova tentativa → falha registrada).
+    assert result.failure in {FailureKind.CONNECT, FailureKind.UNKNOWN}
+    assert not (tmp_path / "file.ts").exists()
+    assert not (tmp_path / ".file.ts.part").exists()

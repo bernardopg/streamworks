@@ -1431,7 +1431,7 @@ class ChannelStore:
 
 
 @dataclass(frozen=True)
-class ControlRoomRuntime:
+class ControlRoomRuntime:  # pragma: no cover - fronteira de I/O; testes injetam FakeRuntime
     """Fronteira de processos, sockets e relógio do servidor local."""
 
     def unix_socket(self):
@@ -3975,7 +3975,7 @@ def latest_run_insights() -> dict[str, object]:
     return insights
 
 
-def maybe_open(url: str) -> None:
+def maybe_open(url: str) -> None:  # pragma: no cover - abre navegador via xdg-open
     opener = shutil_which("xdg-open")
     if opener:
         subprocess.Popen(
