@@ -9,6 +9,7 @@ import com.streamworks.android.catalog.PublishedCatalogEnvelope
 import com.streamworks.android.catalog.SourceSpec
 import com.streamworks.android.catalog.ChannelGroup
 import com.streamworks.android.catalog.ChannelVariant
+import com.streamworks.android.ui.SearchResults
 import com.streamworks.android.ui.nextVariantUrl
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
@@ -132,6 +133,19 @@ class CatalogLogicTest {
         assertEquals("u3", nextVariantUrl(group, "u2"))
         assertEquals(null, nextVariantUrl(group, "u3"))
         assertEquals(null, nextVariantUrl(group, "desconhecida"))
+    }
+
+    @Test
+    fun searchResults_onlyMatchTheQueryAndFilterThatProducedThem() {
+        val stale = SearchResults(query = "glob", quality = null, groups = emptyList())
+
+        // Enquanto o debounce não roda, o resultado antigo não pode ser tratado
+        // como resposta do termo atual — senão a tela pisca "nada encontrado".
+        assertFalse(stale.matches("globo", null))
+        assertFalse(stale.matches("glob", "HD"))
+        assertTrue(stale.matches("glob", null))
+        assertFalse(SearchResults.EMPTY.matches("globo", null))
+        assertTrue(SearchResults.EMPTY.matches("", null))
     }
 
     @Test

@@ -299,10 +299,10 @@ private fun SectionChipRow(
 
 fun LazyListScope.searchContent(
     vm: CatalogViewModel,
-    snap: CatalogSnapshot,
     query: String,
     qualityFilter: String?,
     searchHistory: List<String>,
+    search: SearchResults,
 ) {
     if (query.isBlank()) {
         if (searchHistory.isNotEmpty()) {
@@ -363,7 +363,13 @@ fun LazyListScope.searchContent(
             }
         }
     }
-    val results = vm.searchGroups(snap, query, qualityFilter)
+    // Enquanto o resultado ainda é de um termo anterior, mostra o esqueleto: dizer
+    // "nada encontrado" antes de a busca rodar piscaria a cada tecla.
+    if (!search.matches(query, qualityFilter)) {
+        items(3, key = { "search-shimmer-$it" }) { ShimmerRail("") }
+        return
+    }
+    val results = search.groups
     if (results.isEmpty()) {
         item(key = "search-empty") {
             EmptyState(

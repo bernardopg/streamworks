@@ -115,7 +115,7 @@ fun StreamworksRoot(vm: CatalogViewModel, isInPip: Boolean = false) {
         val req = nowPlaying!!
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             StreamPlayer(
-                controller = playback,
+                controller = playback.require(),
                 url = req.variant.url,
                 title = req.group.display_name,
                 subtitle = req.group.group.ifBlank { req.group.brand },
@@ -173,7 +173,7 @@ fun StreamworksRoot(vm: CatalogViewModel, isInPip: Boolean = false) {
                     ?: emptyList()
             }
             PlayerOverlay(
-                controller = playback,
+                controller = playback.require(),
                 group = req.group,
                 currentUrl = req.variant.url,
                 reloadToken = req.reloadToken,
@@ -208,6 +208,7 @@ private fun CatalogScreen(
     val qualityFilter by vm.qualityFilter.collectAsStateWithLifecycle()
     val searchHistory by vm.searchHistory.collectAsStateWithLifecycle()
     val searchOpen by vm.searchOpen.collectAsStateWithLifecycle()
+    val searchResults by vm.searchResults.collectAsStateWithLifecycle()
     val favorites by vm.favorites.collectAsStateWithLifecycle()
     val history by vm.history.collectAsStateWithLifecycle()
     val progress by vm.progress.collectAsStateWithLifecycle()
@@ -247,7 +248,7 @@ private fun CatalogScreen(
             if (!searchOpen) {
                 homeContent(vm, snap, selectedCategory, selectedSection, homeFocus, favorites, history, syncing, columns, profile)
             } else {
-                searchContent(vm, snap, query, qualityFilter, searchHistory)
+                searchContent(vm, query, qualityFilter, searchHistory, searchResults)
             }
         }
         }
