@@ -62,7 +62,10 @@ def test_espn_and_espn2_are_different_groups():
 
 
 def test_clean_title_removes_enriched_suffix_after_mojibake_fix():
-    assert crs._clean_title("ESPN (720p) â\x80¢ Esportes â\x80¢ iptv-org-br") == "ESPN (720p)"
+    assert (
+        crs._clean_title("ESPN (720p) â\x80¢ Esportes â\x80¢ iptv-org-br")
+        == "ESPN (720p)"
+    )
 
 
 def test_country_prefix_unifies_brand_but_not_channel_identity():
