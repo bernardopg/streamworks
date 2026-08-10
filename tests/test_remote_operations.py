@@ -42,6 +42,16 @@ def test_full_validation_uses_the_atomic_daily_publication_path() -> None:
     assert "cli full-validation" not in code
 
 
+def test_watchdog_accepts_only_a_newer_successful_full_validation() -> None:
+    watchdog = (CI_TOOLS / "watchdog.sh").read_text(encoding="utf-8")
+
+    assert "latest_full_success()" in watchdog
+    assert "grep -q 'sucesso duration='" in watchdog
+    assert '"$FULL_LOG_MTIME" -ge "$PIPELINE_LOG_MTIME"' in watchdog
+    assert '"$(date -d "@${FULL_LOG_MTIME}" +%F)" = "$DATE"' in watchdog
+    assert "FULL_COMPLETES_TODAY" in watchdog
+
+
 def test_managed_cron_schedules_locked_weekly_full_validation_and_retention() -> None:
     cron = (CI_TOOLS / "install_cron_remote.sh").read_text(encoding="utf-8")
     watchdog = (CI_TOOLS / "watchdog.sh").read_text(encoding="utf-8")

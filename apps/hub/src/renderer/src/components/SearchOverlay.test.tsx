@@ -48,6 +48,7 @@ function renderSearch(overrides = {}) {
 describe('SearchOverlay', () => {
   beforeEach(() => {
     vi.resetAllMocks()
+    window.electron = undefined
     vi.mocked(fetchChannels).mockResolvedValue({
       ok: true,
       total: 2,
@@ -70,6 +71,13 @@ describe('SearchOverlay', () => {
 
     expect(onPlay).toHaveBeenCalledWith(expect.objectContaining({ id: 'sportv' }), 'inline')
     expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('reserva uma faixa acima da busca para os controles nativos do desktop', () => {
+    window.electron = { platform: 'linux' } as Window['electron']
+    renderSearch()
+
+    expect(screen.getByTestId('native-titlebar-spacer')).toHaveClass('h-12')
   })
 
   it('aciona favorito e mpv sem fechar por clique no item', async () => {

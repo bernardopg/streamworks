@@ -6,7 +6,7 @@ interface Props {
   backendReady: boolean
 }
 
-type Tab = 'geral' | 'fontes' | 'filtros' | 'bloqueados' | 'player'
+type Tab = 'geral' | 'fontes' | 'filtros' | 'bloqueados' | 'player' | 'desktop'
 
 const TABS: { id: Tab; label: string; config?: ConfigName; format: 'json' | 'text' }[] = [
   { id: 'geral', label: 'Pipeline', config: 'gui_settings', format: 'json' },
@@ -14,6 +14,7 @@ const TABS: { id: Tab; label: string; config?: ConfigName; format: 'json' | 'tex
   { id: 'filtros', label: 'Filtros', config: 'filters', format: 'text' },
   { id: 'bloqueados', label: 'Hosts bloqueados', config: 'blocked_hosts', format: 'text' },
   { id: 'player', label: 'Player', format: 'text' },
+  { id: 'desktop', label: 'Desktop', format: 'text' },
 ]
 
 const PLAYER_KEYS = {
@@ -163,6 +164,79 @@ function PlayerSettings() {
   )
 }
 
+function DesktopSettings() {
+  const bridge = window.electron
+  const [preferences, setPreferences] = useState<{ minimizeToTray: boolean; trayAvailable: boolean } | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!bridge) return
+    void bridge.getWindowPreferences().then(
+      setPreferences,
+      () => setError('Não foi possível carregar as preferências da janela.'),
+    )
+  }, [bridge])
+
+  if (!bridge) {
+    return (
+      <p className="max-w-xl text-sm leading-relaxed text-ink-500">
+        Esta preferência fica disponível apenas no aplicativo desktop. No navegador, fechar a aba encerra esta sessão.
+      </p>
+    )
+  }
+
+  const updateMinimizeToTray = async (enabled: boolean) => {
+    setSaving(true)
+    setError(null)
+    try {
+      setPreferences(await bridge.setMinimizeToTray(enabled))
+    } catch {
+      setError('Não foi possível salvar a preferência. Tente novamente.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  if (!preferences) {
+    return <div className="skeleton h-28 max-w-xl rounded-xl" aria-label="Carregando preferências do desktop" />
+  }
+
+  return (
+    <div className="max-w-xl space-y-3">
+      <div className="rounded-xl border border-white/10 bg-white/[0.025] p-4">
+        <div className="flex items-start justify-between gap-5">
+          <div>
+            <h3 className="text-sm font-black text-ink-100">Minimizar para a bandeja</h3>
+            <p className="mt-1 max-w-md text-xs leading-relaxed text-ink-500">
+              Ao minimizar ou fechar a janela, o Hub continua em execução no ícone da bandeja. Clique nele para reabrir o app.
+            </p>
+          </div>
+          <label className={`relative mt-0.5 inline-flex h-7 w-12 flex-shrink-0 items-center rounded-full transition ${
+            preferences.minimizeToTray ? 'bg-violet-500' : 'bg-white/10'
+          } ${preferences.trayAvailable ? 'cursor-pointer' : 'cursor-not-allowed opacity-50'}`}>
+            <input
+              type="checkbox"
+              className="sr-only"
+              checked={preferences.minimizeToTray}
+              disabled={!preferences.trayAvailable || saving}
+              onChange={event => void updateMinimizeToTray(event.target.checked)}
+              aria-label="Minimizar para a bandeja do sistema"
+            />
+            <span className={`h-5 w-5 rounded-full bg-white shadow transition-transform ${preferences.minimizeToTray ? 'translate-x-6' : 'translate-x-1'}`} />
+          </label>
+        </div>
+        {!preferences.trayAvailable && (
+          <p className="mt-3 rounded-lg border border-amber-400/20 bg-amber-400/[0.06] px-3 py-2 text-xs text-amber-200">
+            A bandeja do sistema não está disponível neste ambiente; a opção não pode ser ativada.
+          </p>
+        )}
+      </div>
+      {error && <p className="text-xs text-red-300">{error}</p>}
+    </div>
+  )
+}
+
 export default function SettingsPanel({ backendReady }: Props) {
   const [tab, setTab] = useState<Tab>('geral')
   const current = TABS.find(t => t.id === tab)!
@@ -191,7 +265,9 @@ export default function SettingsPanel({ backendReady }: Props) {
         <div className="p-3 sm:p-4">
           {tab === 'player'
             ? <PlayerSettings />
-            : current.config && <ConfigEditor config={current.config} format={current.format} backendReady={backendReady} />}
+            : tab === 'desktop'
+              ? <DesktopSettings />
+              : current.config && <ConfigEditor config={current.config} format={current.format} backendReady={backendReady} />}
         </div>
       </div>
     </section>

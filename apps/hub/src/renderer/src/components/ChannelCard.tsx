@@ -91,7 +91,7 @@ export default function ChannelCard({ group, onPlay, layout = 'row' }: Props) {
       onClick={() => handleActivate('inline')}
       onKeyDown={handleKeyDown}
     >
-      <div className="relative aspect-[16/10] w-full overflow-hidden bg-gradient-to-br from-bg-elevated to-black">
+      <div className="relative aspect-[16/10] min-h-[112px] w-full overflow-hidden bg-gradient-to-br from-bg-elevated via-[#101024] to-black">
         <ChannelLogo channel={active} className="h-full w-full" />
         <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/10 to-transparent opacity-90" />
         <div className="absolute inset-0 bg-violet-500/0 transition group-hover:bg-violet-500/10" />

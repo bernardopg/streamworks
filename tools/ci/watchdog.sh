@@ -27,15 +27,49 @@ add_alert() {
 "
 }
 
-# ── 1. Pipeline de hoje ─────────────────────────────────────────────────────
-if [ ! -f "$LOG_FILE" ]; then
-  add_alert "Pipeline de hoje NÃO rodou (sem log pipeline-${DATE}.log)."
-elif ! grep 'fim: .*status:' "$LOG_FILE" | tail -1 | grep -q "status: ok"; then
-  if pgrep -f run_pipeline_remote.sh >/dev/null; then
-    add_alert "Pipeline ainda em execução às $(date +%H:%M) — mais de 4h, investigar."
-  else
-    add_alert "Pipeline de hoje terminou SEM 'status: ok'. Veja o log."
+latest_full_success() {
+  # O runner escreve o marcador apenas depois de o `daily` fazer o cutover
+  # atômico. Ordenar por mtime também tolera logs antigos retidos no droplet.
+  local candidate
+  while IFS= read -r candidate; do
+    if grep -q 'sucesso duration=' "$candidate"; then
+      printf '%s\n' "$candidate"
+      return 0
+    fi
+  done < <(find "${ROOT}/logs" -maxdepth 1 -type f \
+    -name 'full-validation-runner-*.log' -printf '%T@ %p\n' 2>/dev/null \
+    | sort -nr | cut -d' ' -f2-)
+  return 0
+}
+
+# Uma full-validation também publica um snapshot completo pelo `daily`, mas seu
+# log é próprio. Ela substitui o daily somente se concluiu hoje e depois do
+# último pipeline.log: assim não escondemos uma falha de daily posterior.
+FULL_SUCCESS_LOG="$(latest_full_success)"
+PIPELINE_LOG_MTIME=0
+[ -f "$LOG_FILE" ] && PIPELINE_LOG_MTIME="$(stat -c %Y "$LOG_FILE")"
+FULL_COMPLETES_TODAY=0
+if [ -n "$FULL_SUCCESS_LOG" ]; then
+  FULL_LOG_MTIME="$(stat -c %Y "$FULL_SUCCESS_LOG")"
+  if [ "$(date -d "@${FULL_LOG_MTIME}" +%F)" = "$DATE" ] \
+    && [ "$FULL_LOG_MTIME" -ge "$PIPELINE_LOG_MTIME" ]; then
+    FULL_COMPLETES_TODAY=1
   fi
+fi
+
+# ── 1. Pipeline de hoje ─────────────────────────────────────────────────────
+if [ -f "$LOG_FILE" ] \
+  && grep 'fim: .*status:' "$LOG_FILE" | tail -1 | grep -q "status: ok"; then
+  : # daily normal terminou com publicação saudável
+elif [ "$FULL_COMPLETES_TODAY" -eq 1 ]; then
+  : # full-validation saudável publicou depois do último pipeline.log
+elif pgrep -f run_pipeline_remote.sh >/dev/null \
+  || pgrep -f run_full_validation_remote.sh >/dev/null; then
+  add_alert "Pipeline ainda em execução às $(date +%H:%M) — mais de 4h, investigar."
+elif [ ! -f "$LOG_FILE" ]; then
+  add_alert "Pipeline de hoje NÃO rodou (sem log pipeline-${DATE}.log)."
+else
+  add_alert "Pipeline de hoje terminou SEM 'status: ok'. Veja o log."
 fi
 
 # ── 2. Disco ────────────────────────────────────────────────────────────────
@@ -126,15 +160,6 @@ fi
 
 # ── 4c. Frescor da full-validation e orçamento do catálogo ─────────────────
 FULL_MAX_AGE_DAYS="${IPTV_FULL_VALIDATION_MAX_AGE_DAYS:-8}"
-FULL_SUCCESS_LOG=""
-while IFS= read -r candidate; do
-  if grep -q 'sucesso duration=' "$candidate"; then
-    FULL_SUCCESS_LOG="$candidate"
-    break
-  fi
-done < <(find "${ROOT}/logs" -maxdepth 1 -type f \
-  -name 'full-validation-runner-*.log' -printf '%T@ %p\n' 2>/dev/null \
-  | sort -nr | cut -d' ' -f2-)
 if [ -z "$FULL_SUCCESS_LOG" ]; then
   add_alert "Full-validation nunca concluiu com sucesso."
 else

@@ -7,6 +7,12 @@ contextBridge.exposeInMainWorld("electron", {
   mpvCheck: () => ipcRenderer.invoke("mpv:check"),
   shellOpen: (url: string) => ipcRenderer.invoke("shell:open", url),
   streamProbe: (url: string) => ipcRenderer.invoke("stream:probe", url),
+  getWindowPreferences: () => ipcRenderer.invoke("window:get-preferences"),
+  setMinimizeToTray: (enabled: boolean) =>
+    ipcRenderer.invoke("window:set-minimize-to-tray", enabled),
+  windowMinimize: () => ipcRenderer.invoke("window:minimize"),
+  windowToggleMaximize: () => ipcRenderer.invoke("window:toggle-maximize"),
+  windowClose: () => ipcRenderer.invoke("window:close"),
   // Logs para o painel Debug: snapshot + assinatura ao stream live.
   getServerLogs: () => ipcRenderer.invoke("logs:get"),
   clearServerLogs: () => ipcRenderer.invoke("logs:clear"),

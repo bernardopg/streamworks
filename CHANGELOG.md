@@ -7,6 +7,13 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Corrigido
+
+- O watchdog reconhece uma full-validation concluída no dia como publicação
+  saudável quando ela é mais recente que o log do daily; assim não alerta
+  falsamente por ausência do rodapé `status: ok`, sem ocultar uma falha de
+  pipeline posterior.
+
 ## [1.5.0] - 2026-08-10
 
 ### Adicionado

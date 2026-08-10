@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { AppContext } from '@/context/AppContext'
 import type { Channel } from '@/types'
 
@@ -101,6 +102,23 @@ describe('SettingsPanel', () => {
     expect(screen.getByText('Pipeline')).toBeInTheDocument()
     expect(screen.getByText('Fontes')).toBeInTheDocument()
     await waitFor(() => expect(screen.getByRole('textbox')).not.toBeDisabled())
+  })
+
+  it('permite configurar minimizar para a bandeja no desktop', async () => {
+    const user = userEvent.setup()
+    const setMinimizeToTray = vi.fn().mockResolvedValue({ minimizeToTray: true, trayAvailable: true })
+    window.electron = {
+      getWindowPreferences: vi.fn().mockResolvedValue({ minimizeToTray: false, trayAvailable: true }),
+      setMinimizeToTray,
+    } as Window['electron']
+
+    render(<SettingsPanel backendReady={true} />)
+    await user.click(screen.getByRole('button', { name: 'Desktop' }))
+    const toggle = await screen.findByRole('checkbox', { name: /minimizar para a bandeja/i })
+
+    expect(toggle).not.toBeChecked()
+    await user.click(toggle)
+    expect(setMinimizeToTray).toHaveBeenCalledWith(true)
   })
 })
 

@@ -1,6 +1,7 @@
 import { EventEmitter } from 'events'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
+  isBackendPortConflict,
   isCompatibleBackendState,
   terminateChildProcess,
   type ManagedChildProcess,
@@ -48,6 +49,15 @@ describe('terminateChildProcess', () => {
 
     await expect(terminateChildProcess(managed(child))).resolves.toBe('already-exited')
     expect(child.kill).not.toHaveBeenCalled()
+  })
+})
+
+describe('isBackendPortConflict', () => {
+  it('reconhece tanto a saída EADDRINUSE quanto as mensagens do Python', () => {
+    expect(isBackendPortConflict(98)).toBe(true)
+    expect(isBackendPortConflict(null, '[error] porta 8472 já está em uso (Address already in use)')).toBe(true)
+    expect(isBackendPortConflict(null, 'OSError: [Errno 98] Address already in use')).toBe(true)
+    expect(isBackendPortConflict(1, 'falha de configuração')).toBe(false)
   })
 })
 

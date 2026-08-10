@@ -19,6 +19,7 @@ import { spawn, execFile, ChildProcess } from "child_process";
 import { cpSync, existsSync, mkdirSync } from "fs";
 import { randomBytes } from "crypto";
 import {
+  isBackendPortConflict,
   isCompatibleBackendState,
   terminateChildProcess,
 } from "./backendLifecycle";
@@ -32,6 +33,7 @@ import {
 } from "./securityPolicy";
 import { createStreamGate } from "./streamGate";
 import { BOOT_ID, emitEvent, setEventsRoot } from "./events";
+import { loadWindowPreferences, saveWindowPreferences } from "./windowPreferences";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PROCESS_STARTED_AT = Date.now() - Math.round(process.uptime() * 1000);
@@ -162,9 +164,31 @@ let tray: Tray | null = null;
 let isQuitting = false;
 let packagedWorkspaceRoot: string | null | undefined;
 // GNOME e alguns compositors Wayland não expõem um StatusNotifier visível.
-// No Linux, esconder no botão fechar só é seguro quando o operador o habilita.
-const CLOSE_TO_TRAY_ENABLED =
+// No Linux, o padrão permanece desligado; a preferência pode ser alterada na UI.
+const DEFAULT_MINIMIZE_TO_TRAY =
   process.platform !== "linux" || process.env.STREAMWORKS_CLOSE_TO_TRAY === "1";
+let minimizeToTrayEnabled = DEFAULT_MINIMIZE_TO_TRAY;
+
+function windowPreferencesPath(): string {
+  return join(app.getPath("userData"), "window-preferences.json");
+}
+
+function loadDesktopWindowPreferences(): void {
+  minimizeToTrayEnabled = loadWindowPreferences(windowPreferencesPath(), {
+    minimizeToTray: DEFAULT_MINIMIZE_TO_TRAY,
+  }).minimizeToTray;
+}
+
+function windowPreferencesSnapshot(): { minimizeToTray: boolean; trayAvailable: boolean } {
+  return { minimizeToTray: minimizeToTrayEnabled, trayAvailable: tray !== null };
+}
+
+function setMinimizeToTray(enabled: boolean): { minimizeToTray: boolean; trayAvailable: boolean } {
+  minimizeToTrayEnabled = enabled;
+  const saved = saveWindowPreferences(windowPreferencesPath(), { minimizeToTray: enabled });
+  if (!saved) pushLog("main", "não foi possível salvar preferência de minimizar para a bandeja", "warn");
+  return windowPreferencesSnapshot();
+}
 
 function safeHttpUrl(raw: string): string | null {
   try {
@@ -683,13 +707,6 @@ function setupIptvProtocol(): void {
 
 // ── Python backend (optional — needed for channel data) ────────────────────
 
-// O backend sai com este código quando o bind falha por EADDRINUSE.
-const BACKEND_EXIT_PORT_IN_USE = 98;
-
-function isPortInUseError(text: string): boolean {
-  return text.includes("Address already in use") || text.includes("Errno 98");
-}
-
 const REQUIRED_BACKEND_API_VERSION = 2;
 const REQUIRED_BACKEND_CAPABILITY = "scoped_job_control";
 
@@ -831,8 +848,8 @@ async function handleBackendPortConflict(): Promise<void> {
     const message =
       `porta ${BACKEND_PORT} já está em uso; reaproveitando backend existente em ${BACKEND_URL}. ` +
       "O controle será autenticado pelo cookie local emitido pelo próprio backend.";
-    console.warn("[main]", message);
-    pushLog("main", message, "warn");
+    console.info("[main]", message);
+    pushLog("main", message, "info");
     scheduleExternalBackendWatchdog();
     return;
   }
@@ -990,14 +1007,20 @@ function startPythonServer(): void {
   });
   child.stderr?.on("data", (data) => {
     const text = data.toString().trim();
-    if (text) {
-      console.log("[server]", text);
-      // stderr do pipeline traz [info]/[warn]/[error] — classifyLevel resolve.
-      pushLog("server", text);
-      if (isPortInUseError(text)) {
-        void handleBackendPortConflict();
-      }
+    if (!text) return;
+
+    // EADDRINUSE é um fluxo recuperável: o Hub reaproveita o backend já ativo.
+    // Não espelhar a linha crua "[error]" no Debug evita um falso alarme e a
+    // mensagem consolidada abaixo descreve o estado que realmente importa.
+    if (isBackendPortConflict(null, text)) {
+      console.info("[server] backend já ativo; verificando instância existente");
+      void handleBackendPortConflict();
+      return;
     }
+
+    console.log("[server]", text);
+    // stderr do pipeline traz [info]/[warn]/[error] — classifyLevel resolve.
+    pushLog("server", text);
   });
   child.on("error", (err) => {
     const message = `falha ao iniciar backend Python: ${err.message}`;
@@ -1010,25 +1033,26 @@ function startPythonServer(): void {
     });
   });
   child.on("close", (code) => {
-    console.log(`[main] server exited (code ${code})`);
+    const portConflict = isBackendPortConflict(code);
+    console.log(
+      portConflict
+        ? `[main] backend filho encerrou: porta ${BACKEND_PORT} já atendida`
+        : `[main] server exited (code ${code})`,
+    );
     emitEvent("process", "backend_exit", {
-      ok: code === 0 || code === BACKEND_EXIT_PORT_IN_USE,
+      ok: code === 0 || portConflict,
       component: "hub",
       durationMs: Date.now() - spawnedAt,
       code,
-      port_conflict: code === BACKEND_EXIT_PORT_IN_USE,
+      port_conflict: portConflict,
     });
-    // Saída por porta ocupada é diagnóstico, não falha: o backend externo é
-    // quem responde. Sem isto o watchdog reinicia em laço e cada tentativa
-    // reimprime o mesmo conflito.
-    if (code === BACKEND_EXIT_PORT_IN_USE) void handleBackendPortConflict();
-    if (backendPortConflictHandled) {
+    // A mensagem consolidada de handleBackendPortConflict é o único log do
+    // caso recuperável; não duplicar a saída do filho no painel Debug.
+    if (portConflict) {
+      void handleBackendPortConflict();
+    } else if (backendPortConflictHandled) {
       const level = externalBackendResponding ? "warn" : "error";
-      pushLog(
-        "main",
-        `server exited after port ${BACKEND_PORT} conflict (code ${code})`,
-        level,
-      );
+      pushLog("main", `server exited (code ${code})`, level);
     } else {
       pushLog("main", `server exited (code ${code})`, "warn");
     }
@@ -1239,7 +1263,7 @@ function hideMainWindow(): void {
 }
 
 function canHideMainWindowToTray(): boolean {
-  return tray !== null && CLOSE_TO_TRAY_ENABLED;
+  return tray !== null && minimizeToTrayEnabled;
 }
 
 function quitFromTray(): void {
@@ -1302,12 +1326,9 @@ function createWindow(): void {
     minWidth: 720,
     minHeight: 560,
     backgroundColor: "#07070D",
-    titleBarStyle: "hidden",
-    titleBarOverlay: {
-      color: "#07070D",
-      symbolColor: "#7C3AED",
-      height: 40,
-    },
+    // Janela sem moldura nativa: os três controles ficam no mesmo header do
+    // renderer e não disputam espaço com busca ou status.
+    frame: false,
     webPreferences: secureWebPreferences(getPreloadPath()),
     show: false,
     icon: WINDOW_ICON_PATH,
@@ -1466,6 +1487,7 @@ if (!hasSingleInstanceLock) {
   });
 
   app.whenReady().then(() => {
+    loadDesktopWindowPreferences();
     setupIptvProtocol();
     startPythonServer();
 
@@ -1560,6 +1582,31 @@ app.on("before-quit", (event) => {
 });
 
 // ── IPC handlers ───────────────────────────────────────────────────────────
+
+handleTrustedIpc("window:minimize", async () => {
+  mainWindow?.minimize();
+});
+
+handleTrustedIpc("window:toggle-maximize", async () => {
+  if (!mainWindow || mainWindow.isDestroyed()) return { maximized: false };
+  if (mainWindow.isMaximized()) {
+    mainWindow.unmaximize();
+    return { maximized: false };
+  }
+  mainWindow.maximize();
+  return { maximized: true };
+});
+
+handleTrustedIpc("window:close", async () => {
+  mainWindow?.close();
+});
+
+handleTrustedIpc("window:get-preferences", async () => windowPreferencesSnapshot());
+
+handleTrustedIpc("window:set-minimize-to-tray", async (_event, enabled: unknown) => {
+  if (typeof enabled !== "boolean") throw new Error("preferência de bandeja inválida");
+  return setMinimizeToTray(enabled);
+});
 
 handleTrustedIpc("mpv:play", async (_event, url: string, title: string) => {
   const playbackUrl = safePlaybackUrl(url);

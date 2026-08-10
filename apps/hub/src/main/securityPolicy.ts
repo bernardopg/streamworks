@@ -7,6 +7,11 @@ export const TRUSTED_IPC_CHANNELS = [
   'mpv:play',
   'shell:open',
   'stream:probe',
+  'window:get-preferences',
+  'window:set-minimize-to-tray',
+  'window:minimize',
+  'window:toggle-maximize',
+  'window:close',
 ] as const
 
 export interface TrustedRendererOptions {

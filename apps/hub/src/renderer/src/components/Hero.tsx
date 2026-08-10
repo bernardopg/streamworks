@@ -104,23 +104,23 @@ export default function Hero({ channel: initial, onPlay }: Props) {
           </div>
         </div>
 
-        <div className="hidden justify-self-end md:block">
+        <div className="hidden w-[220px] flex-col items-center justify-self-end md:flex desktop:w-[300px]">
           <div className="relative h-44 w-44 overflow-hidden rounded-2xl border border-white/10 bg-bg-elevated shadow-card desktop:h-60 desktop:w-60">
             <ChannelLogo channel={channel} className="h-full w-full" size="lg" />
             <div className="absolute inset-0 rounded-2xl ring-1 ring-inset ring-white/10" />
           </div>
           {featured.length > 1 && (
-            <div className="mt-4 flex justify-center gap-1.5">
+            <div className="mt-4 flex w-full justify-center gap-0.5 desktop:gap-1.5">
               {featured.map((_, i) => (
                 <button
                   key={i}
                   onClick={() => setCurrent(i)}
                   aria-label={`Selecionar destaque ${i + 1}`}
                   className={`flex h-8 items-center justify-center rounded-full px-1 transition-all duration-300 ${
-                    i === current ? 'w-10 bg-violet-300/15' : 'w-8 hover:bg-white/10'
+                    i === current ? 'w-8 bg-violet-300/15 desktop:w-9' : 'w-6 hover:bg-white/10 desktop:w-7'
                   }`}
                 >
-                  <span className={`h-1.5 rounded-full ${i === current ? 'w-8 bg-violet-300' : 'w-2 bg-white/25'}`} />
+                  <span className={`h-1.5 rounded-full ${i === current ? 'w-6 bg-violet-300 desktop:w-7' : 'w-1.5 bg-white/25'}`} />
                 </button>
               ))}
             </div>

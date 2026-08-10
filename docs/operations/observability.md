@@ -19,6 +19,12 @@ O watchdog só anuncia transições. Uma fonte não deve oscilar entre quebrada 
 saudável por uma única amostra: `IPTV_SOURCE_FAILURE_STREAK`,
 `IPTV_SOURCE_RECOVERY_STREAK` e os streaks de quarentena controlam a histerese.
 
+Uma full-validation concluída no dia também satisfaz a checagem de execução:
+ela publica o mesmo snapshot atômico do `daily`, porém registra o sucesso em
+`full-validation-runner-*.log`. O watchdog só aceita esse marcador se ele for
+mais recente que `pipeline-<data>.log`, portanto não mascara uma falha de daily
+ocorrida depois da full.
+
 ## Trilha de eventos e relatório ponta a ponta
 
 Hub (Electron), backend e pipeline gravam a mesma trilha JSONL diária em

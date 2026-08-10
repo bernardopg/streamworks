@@ -47,6 +47,11 @@ describe('securityPolicy', () => {
       'mpv:play',
       'shell:open',
       'stream:probe',
+      'window:get-preferences',
+      'window:set-minimize-to-tray',
+      'window:minimize',
+      'window:toggle-maximize',
+      'window:close',
     ])
     expect(IPC_UNTRUSTED_ORIGIN).toBe('ERR_IPC_UNTRUSTED_ORIGIN')
   })

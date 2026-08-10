@@ -1,3 +1,5 @@
+import { Maximize2, Minus, X } from 'lucide-react'
+import { useState } from 'react'
 import type { Channel } from '@/types'
 import { backendHost } from '@/api/client'
 import BrandMark from './BrandMark'
@@ -9,59 +11,99 @@ interface Props {
 }
 
 export default function TitleBar({ nowPlaying, onSearch, onToggleSidebar }: Props) {
-  const desktopPlatform = window.electron?.platform
-  // titleBarOverlay desenha os botões nativos por cima do renderer. Reservar
-  // explicitamente a faixa evita que busca/IP fiquem sob minimizar/maximizar/fechar.
-  const nativeControlsInset = desktopPlatform
-    ? desktopPlatform === 'darwin'
-      ? { paddingLeft: 82 }
-      : { paddingRight: 148 }
-    : undefined
+  const [maximized, setMaximized] = useState(false)
+  const controls = window.electron
+  const hasWindowControls = Boolean(controls)
+
+  const toggleMaximize = async () => {
+    if (!controls) return
+    const state = await controls.windowToggleMaximize()
+    setMaximized(state.maximized)
+  }
 
   return (
-    <div style={nativeControlsInset} className="drag-region flex h-10 flex-shrink-0 items-center justify-between gap-3 border-b border-white/10 bg-[#050508]/95 px-4 backdrop-blur-xl">
-      <div className="no-drag flex items-center gap-3">
+    <header className="drag-region relative z-20 flex h-12 flex-shrink-0 items-center gap-3 border-b border-white/[0.08] bg-[#0B0B12] px-3 shadow-[0_1px_0_rgba(255,255,255,0.025)]">
+      <div className="no-drag flex min-w-0 flex-1 items-center gap-2.5">
         {onToggleSidebar && (
           <button
             onClick={onToggleSidebar}
-            className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 text-ink-300 transition hover:border-violet-400/30 hover:text-white focus:outline-none focus:ring-2 focus:ring-violet-500/40 ipadLandscape:hidden"
+            className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg border border-white/10 text-ink-300 transition hover:border-violet-400/30 hover:bg-violet-500/10 hover:text-white focus:outline-none focus:ring-2 focus:ring-violet-500/40 ipadLandscape:hidden"
             aria-label="Abrir/fechar menu lateral"
           >
             ☰
           </button>
         )}
-        <BrandMark className="h-5 w-5 rounded-md" />
-        <div className="select-none">
-          <span className="text-[11px] font-black uppercase tracking-[0.24em] text-white">StreamWorks</span>
-          <span className="ml-2 text-[11px] font-semibold uppercase tracking-[0.2em] text-violet-300">Hub</span>
+        <BrandMark className="h-6 w-6 flex-shrink-0 rounded-md" />
+        <div className="min-w-0 select-none whitespace-nowrap">
+          <span className="text-[11px] font-black uppercase tracking-[0.22em] text-white">StreamWorks</span>
+          <span className="ml-2 text-[10px] font-bold uppercase tracking-[0.18em] text-violet-300">Hub</span>
         </div>
       </div>
 
-      {nowPlaying ? (
-        <div className="no-drag hidden max-w-sm items-center gap-2 rounded-full border border-emerald-400/15 bg-emerald-400/10 px-3 py-1 md:flex">
-          <div className="h-1.5 w-1.5 flex-shrink-0 rounded-full bg-emerald-300 animate-pulse" />
-          <span className="truncate text-xs text-emerald-100">
-            <span className="font-black uppercase tracking-wider text-emerald-300">Ao vivo </span>
-            {nowPlaying.title}
-          </span>
-        </div>
-      ) : onSearch ? (
-        <button
-          onClick={onSearch}
-          className="no-drag hidden items-center gap-2 rounded-full border border-white/10 bg-white/[0.03] px-3 py-1 text-[10px] text-ink-500 transition hover:border-violet-400/25 hover:text-ink-300 md:flex focus:outline-none focus:ring-1 focus:ring-violet-500/40"
-          title="Buscar canais (/ ou Ctrl K)"
+      <div className="no-drag flex min-w-0 flex-1 justify-center">
+        {nowPlaying ? (
+          <div className="hidden max-w-full items-center gap-2 rounded-lg border border-emerald-400/20 bg-emerald-400/[0.08] px-3 py-1.5 md:flex">
+            <div className="h-1.5 w-1.5 flex-shrink-0 rounded-full bg-emerald-300 animate-pulse" />
+            <span className="truncate text-xs text-emerald-100">
+              <span className="font-black uppercase tracking-wider text-emerald-300">Ao vivo </span>
+              {nowPlaying.title}
+            </span>
+          </div>
+        ) : onSearch ? (
+          <button
+            onClick={onSearch}
+            className="hidden h-8 w-[clamp(180px,28vw,320px)] max-w-full items-center gap-2 rounded-lg border border-white/10 bg-black/20 px-3 text-left text-[11px] text-ink-500 transition hover:border-violet-400/35 hover:bg-violet-500/[0.07] hover:text-ink-300 focus:outline-none focus:ring-2 focus:ring-violet-500/40 md:flex"
+            title="Buscar canais (/ ou Ctrl K)"
+            aria-label="Buscar canais"
+          >
+            <span className="text-violet-300">⌕</span>
+            <span className="flex-1">Buscar canais</span>
+            <kbd className="rounded border border-white/10 bg-white/[0.035] px-1.5 py-0.5 font-mono text-[9px] text-ink-600">/</kbd>
+          </button>
+        ) : null}
+      </div>
+
+      <div className="no-drag flex min-w-0 flex-1 items-center justify-end gap-3">
+        <div
+          className="hidden max-w-44 items-center gap-1.5 truncate rounded-lg border border-white/[0.08] bg-black/20 px-2.5 py-1 font-mono text-[10px] text-ink-500 desktop:flex"
+          title={`Backend local: ${backendHost()}`}
         >
-          <span className="text-violet-300">⌕</span>
-          Buscar canais
-          <kbd className="rounded border border-white/10 bg-white/[0.03] px-1 font-mono text-[9px] text-ink-700">/</kbd>
-        </button>
-      ) : null}
-
-      <div className="no-drag flex items-center gap-2">
-        <div className="max-w-40 truncate select-none rounded-full border border-white/10 px-2.5 py-1 font-mono text-[10px] text-ink-600" title={backendHost()}>
-          {backendHost()}
+          <span className="h-1.5 w-1.5 flex-shrink-0 rounded-full bg-emerald-400" />
+          <span className="truncate">{backendHost()}</span>
         </div>
+
+        {hasWindowControls && controls && (
+          <div className="flex items-center gap-2 rounded-full border border-white/[0.08] bg-black/20 px-2 py-1 shadow-inner">
+            <button
+              type="button"
+              onClick={() => void controls.windowMinimize()}
+              className="group flex h-5 w-5 items-center justify-center rounded-full bg-amber-400 text-amber-950 transition hover:brightness-110 focus:outline-none focus:ring-2 focus:ring-amber-300/70"
+              aria-label="Minimizar janela"
+              title="Minimizar"
+            >
+              <Minus className="h-3 w-3 stroke-[2.5] opacity-70 transition group-hover:opacity-100" />
+            </button>
+            <button
+              type="button"
+              onClick={() => void toggleMaximize()}
+              className="group flex h-5 w-5 items-center justify-center rounded-full bg-emerald-400 text-emerald-950 transition hover:brightness-110 focus:outline-none focus:ring-2 focus:ring-emerald-300/70"
+              aria-label={maximized ? 'Restaurar janela' : 'Maximizar janela'}
+              title={maximized ? 'Restaurar' : 'Maximizar'}
+            >
+              <Maximize2 className={`h-2.5 w-2.5 stroke-[2.5] opacity-70 transition ${maximized ? 'rotate-45' : ''} group-hover:opacity-100`} />
+            </button>
+            <button
+              type="button"
+              onClick={() => void controls.windowClose()}
+              className="group flex h-5 w-5 items-center justify-center rounded-full bg-red-400 text-red-950 transition hover:brightness-110 focus:outline-none focus:ring-2 focus:ring-red-300/70"
+              aria-label="Fechar janela"
+              title="Fechar"
+            >
+              <X className="h-3 w-3 stroke-[2.5] opacity-70 transition group-hover:opacity-100" />
+            </button>
+          </div>
+        )}
       </div>
-    </div>
+    </header>
   )
 }

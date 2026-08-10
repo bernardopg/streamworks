@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Channel } from '@/types'
 import TitleBar from './TitleBar'
 
@@ -16,6 +16,10 @@ const channel: Channel = {
 }
 
 describe('TitleBar', () => {
+  beforeEach(() => {
+    window.electron = undefined
+  })
+
   it('mostra busca quando não há reprodução ativa', async () => {
     const user = userEvent.setup()
     const onSearch = vi.fn()
@@ -33,5 +37,26 @@ describe('TitleBar', () => {
 
     expect(screen.getByText('News 24')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /buscar canais/i })).not.toBeInTheDocument()
+  })
+
+  it('controla a janela pelos botões circulares do header desktop', async () => {
+    const user = userEvent.setup()
+    const windowMinimize = vi.fn().mockResolvedValue(undefined)
+    const windowToggleMaximize = vi.fn().mockResolvedValue({ maximized: true })
+    const windowClose = vi.fn().mockResolvedValue(undefined)
+    window.electron = {
+      windowMinimize,
+      windowToggleMaximize,
+      windowClose,
+    } as Window['electron']
+
+    render(<TitleBar />)
+    await user.click(screen.getByRole('button', { name: /minimizar janela/i }))
+    await user.click(screen.getByRole('button', { name: /maximizar janela/i }))
+    await user.click(screen.getByRole('button', { name: /fechar janela/i }))
+
+    expect(windowMinimize).toHaveBeenCalledOnce()
+    expect(windowToggleMaximize).toHaveBeenCalledOnce()
+    expect(windowClose).toHaveBeenCalledOnce()
   })
 })

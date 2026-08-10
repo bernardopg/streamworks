@@ -78,6 +78,10 @@ export default function ChannelLogo({ channel, className = '', size = 'md' }: Pr
   const [activeIndex, setActiveIndex] = useState(0)
   const bg = gradientFor(channel.id)
   const fontSize = size === 'sm' ? 'text-xs' : size === 'lg' ? 'text-2xl' : 'text-base'
+  // Margem interna preserva logos cujos pixels chegam até a borda do arquivo.
+  // Assim o recorte visual do card nunca corta marca, escudo ou texto.
+  const padding = size === 'sm' ? 'p-2' : size === 'lg' ? 'p-5' : 'p-3'
+  const frameClass = `relative flex ${className} ${padding} items-center justify-center overflow-hidden`
   const src = logos[activeIndex] ? logoSrc(logos[activeIndex]) : ''
 
   useEffect(() => {
@@ -87,7 +91,7 @@ export default function ChannelLogo({ channel, className = '', size = 'md' }: Pr
   if (!src) {
     return (
       <div
-        className={`flex ${className} ${bg} ${fontSize} items-center justify-center bg-gradient-to-br font-bold text-white select-none`}
+        className={`${frameClass} ${bg} ${fontSize} bg-gradient-to-br font-bold text-white select-none`}
         role="img"
         aria-label={channel.title}
         title={channel.title}
@@ -98,15 +102,17 @@ export default function ChannelLogo({ channel, className = '', size = 'md' }: Pr
   }
 
   return (
-    <img
-      src={src}
-      alt={channel.title}
-      className={`bg-bg-elevated object-contain ${className}`}
-      onError={() => setActiveIndex(index => index + 1)}
-      loading="lazy"
-      decoding="async"
-      referrerPolicy="no-referrer"
-      draggable={false}
-    />
+    <div className={`${frameClass} bg-bg-elevated/70`}>
+      <img
+        src={src}
+        alt={channel.title}
+        className="block h-full w-full object-contain"
+        onError={() => setActiveIndex(index => index + 1)}
+        loading="lazy"
+        decoding="async"
+        referrerPolicy="no-referrer"
+        draggable={false}
+      />
+    </div>
   )
 }

@@ -12,6 +12,14 @@ export type TerminationResult =
   | 'signal-failed'
   | 'force-timeout'
 
+export const BACKEND_EXIT_PORT_IN_USE = 98
+
+/** Retorno/erro esperado quando outro processo já atende o backend local. */
+export function isBackendPortConflict(exitCode: number | null, output = ''): boolean {
+  return exitCode === BACKEND_EXIT_PORT_IN_USE
+    || /address already in use|errno\s*98|eaddrinuse/i.test(output)
+}
+
 export interface TerminationOptions {
   graceMs?: number
   forceWaitMs?: number
