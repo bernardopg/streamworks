@@ -352,7 +352,7 @@ class CacheTtlPolicy:
             )
         ):
             return self.valid_tokenized
-        if ".m3u8" in urlsplit(url).path.lower():
+        if ".m3u8" in urlsplit(url).path.lower() or "media=hls" in lowered:
             return self.valid_hls
         return self.valid_http
 
@@ -1499,16 +1499,23 @@ class CatalogStore:
         detail: str,
         latency_ms: float | None,
         cache_hit: bool,
+        *,
+        tested: bool = True,
     ) -> None:
         variant_id = self._variant_id(str(getattr(entry, "url", "")))
+        validation_status = "ok" if ok else "failed"
+        validation_stage = "cache" if cache_hit else "active"
+        if not tested:
+            validation_status = "skipped"
+            validation_stage = "skipped"
         self.connection.execute(
             """INSERT INTO validation_results(run_id,variant_id,status,stage,detail_sanitized,latency_ms,checked_at,cache_hit)
             VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(run_id,variant_id) DO UPDATE SET status=excluded.status,stage=excluded.stage,detail_sanitized=excluded.detail_sanitized,latency_ms=excluded.latency_ms,checked_at=excluded.checked_at,cache_hit=excluded.cache_hit""",
             (
                 run.run_id,
                 variant_id,
-                "ok" if ok else "failed",
-                "cache" if cache_hit else "active",
+                validation_status,
+                validation_stage,
                 sanitize_url(detail) if "://" in detail else detail[:500],
                 latency_ms,
                 datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -1696,38 +1703,3 @@ class CatalogStore:
             for url, value in self.latest_logo_observations(urls, now=now).items()
             if value.get("fresh")
         }
-
-    def logo_breakdown(self, run_id: str, field: str) -> dict[str, dict[str, int]]:
-        """Resume cobertura por stream do mesmo run e dimensão canônica."""
-        column = {"country": "country", "genre": "genre", "kind": "kind"}.get(field)
-        if column is None:
-            raise ValueError("unsupported logo breakdown")
-        rows = self.connection.execute(
-            f"""SELECT COALESCE(c.{column},'unknown') AS label,
-                       COUNT(*) AS streams,
-                       SUM(CASE WHEN EXISTS (
-                           SELECT 1 FROM logo_observations o
-                            WHERE o.run_id=c.run_id AND o.variant_id=c.variant_id
-                              AND o.status='accessible'
-                       ) THEN 1 ELSE 0 END) AS accessible,
-                       SUM(CASE WHEN EXISTS (
-                           SELECT 1 FROM logo_observations o
-                            WHERE o.run_id=c.run_id AND o.variant_id=c.variant_id
-                       ) THEN 1 ELSE 0 END) AS observed
-                  FROM channel_resolutions c
-                 WHERE c.run_id=?
-                 GROUP BY label ORDER BY label""",
-            (run_id,),
-        ).fetchall()
-        result: dict[str, dict[str, int]] = {}
-        for row in rows:
-            streams = int(row["streams"])
-            accessible = int(row["accessible"])
-            observed = int(row["observed"])
-            result[str(row["label"])] = {
-                "streams": streams,
-                "accessible": accessible,
-                "inaccessible": observed - accessible,
-                "not_tested": streams - observed,
-            }
-        return result

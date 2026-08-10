@@ -65,6 +65,7 @@ def test_ttl_policy_is_risk_aware() -> None:
 
     assert policy.ttl_for("https://example.test/live.mp4", True) == 100
     assert policy.ttl_for("https://example.test/live.m3u8", True) == 50
+    assert policy.ttl_for("https://example.test/live", True, "media=hls") == 50
     assert policy.ttl_for("https://example.test/live.m3u8?token=x", True) == 10
     assert policy.ttl_for("https://example.test/live.m3u8", False, "timeout") == 5
     assert policy.ttl_for("https://example.test/live.m3u8", False, "http=404") == 25
@@ -292,6 +293,12 @@ def test_daily_refresh_publishes_one_run_id_and_pointer(
     monkeypatch.setattr(pipeline, "normalize_playlist", lambda: {"stage": "normalize"})
     monkeypatch.setattr(pipeline, "validate_playlist", lambda: {"stage": "validate"})
     monkeypatch.setattr(pipeline, "build_profiles", lambda: {"stage": "profiles"})
+    logo_inputs: list[Path] = []
+    monkeypatch.setattr(
+        pipeline,
+        "scan_logos",
+        lambda input_file: logo_inputs.append(input_file) or {"stage": "logos"},
+    )
     monkeypatch.setattr(
         pipeline, "build_stats", lambda: {"today": pipeline.today_str()}
     )
@@ -314,6 +321,8 @@ def test_daily_refresh_publishes_one_run_id_and_pointer(
 
     assert result["run_id"] == daily["run_id"] == pointer["run_id"]
     assert Path(pointer["snapshot"]).is_dir()
+    if pipeline.DEFAULT_LOGO_SCAN:
+        assert [path.name for path in logo_inputs] == ["functional.m3u"]
 
 
 def test_daily_failure_keeps_legacy_current_and_records_failed_run(

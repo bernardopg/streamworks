@@ -138,7 +138,7 @@ def test_scan_one_handles_success_validators_and_redirect() -> None:
     success = _FakeResponse(
         200,
         {"Content-Type": "image/png; charset=binary", "ETag": '"v2"'},
-        b"png",
+        b"\x89PNG\r\n\x1a\n",
     )
     session = _FakeSession([redirect, success])
 
@@ -150,7 +150,7 @@ def test_scan_one_handles_success_validators_and_redirect() -> None:
 
     assert result.status == "accessible"
     assert result.final_url == "https://logos.example/final.png"
-    assert result.bytes_count == 3
+    assert result.bytes_count == 8
     assert result.etag == '"v2"'
     assert redirect.released is True
     assert session.requests[0][1]["headers"] == {
@@ -159,11 +159,56 @@ def test_scan_one_handles_success_validators_and_redirect() -> None:
     }
 
 
+def test_scan_one_accepts_magic_verified_octet_stream_image() -> None:
+    for body in (
+        b"\x89PNG\r\n\x1a\n",
+        b"\x00\x00\x00\x18ftypavif",
+    ):
+        result = asyncio.run(
+            iptv_logo._scan_one(
+                _FakeSession(
+                    [
+                        _FakeResponse(
+                            200,
+                            {"Content-Type": "application/octet-stream"},
+                            body,
+                        )
+                    ]
+                ),
+                "https://logos.example/logo",
+                16,
+            )
+        )
+        assert result.status == "accessible"
+
+
+def test_scan_one_rejects_video_ftyp_as_octet_stream_logo() -> None:
+    result = asyncio.run(
+        iptv_logo._scan_one(
+            _FakeSession(
+                [
+                    _FakeResponse(
+                        200,
+                        {"Content-Type": "application/octet-stream"},
+                        b"\x00\x00\x00\x18ftypmp42",
+                    )
+                ]
+            ),
+            "https://logos.example/logo",
+            16,
+        )
+    )
+    assert result.status == "invalid"
+    assert result.error == "invalid_image_payload"
+
+
 def test_scan_one_classifies_http_content_and_size() -> None:
     cases = [
         (_FakeResponse(304), "not_modified"),
         (_FakeResponse(503), "inaccessible"),
         (_FakeResponse(200, {"Content-Type": "text/html"}), "invalid"),
+        (_FakeResponse(200, {"Content-Type": "image/png"}, b""), "invalid"),
+        (_FakeResponse(200, {"Content-Type": "image/png"}, b"bad"), "invalid"),
         (_FakeResponse(200, {"Content-Type": "image/jpeg"}, b"1234"), "too_large"),
     ]
     for response, expected in cases:
@@ -433,6 +478,7 @@ def test_logo_stage_writes_report_and_catalog_without_affecting_streams(
     assert saved["by_country"] == {
         "unknown": {
             "streams": 1,
+            "declared": 1,
             "accessible": 1,
             "inaccessible": 0,
             "not_tested": 0,

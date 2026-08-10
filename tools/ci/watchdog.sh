@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Watchdog do pipeline StreamWorks — roda no droplet via cron (06:30 Berlim,
-# ~4h30 após o início do pipeline). Alerta no Telegram quando algo está errado;
+# Watchdog do pipeline StreamWorks — roda no droplet às 09:00 e 21:00 Berlim,
+# depois das duas janelas diárias. Alerta no Telegram quando algo está errado;
 # silencioso quando tudo ok (sem spam).
 #
 # Checagens:

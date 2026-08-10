@@ -23,15 +23,22 @@ tools/ci/droplet.sh snapshot   # snapshot completo na DO
 
 | Quando (Berlim) | O quê |
 |---|---|
-| 02:00 e 14:00 | `run_pipeline_remote.sh` — `daily` com um único `run_id`, snapshot atômico e preset overnight; descoberta ocorre aos sábados |
+| 02:00 e 14:00 | `run_pipeline_remote.sh` — `daily` com um único `run_id`, snapshot atômico e preset overnight; a rodada das 02:00 atualiza a descoberta |
+| sáb 06:30 | `run_full_validation_remote.sh` — cache novo, probe exaustivo e publicação atômica pelo `daily` |
 | 09:00 e 21:00 | `watchdog.sh` — alerta se pipeline falhou, disco ≥80% ou queda >30% de streams |
+| sex 05:30 | `source_health_remote.sh` — quarentena, revival e tendências das fontes |
+| 20:00 | `host_block_remote.sh` — bloqueia hosts comprovadamente colapsados |
 | dom 11:00 | `backup_state.sh` — cache, catálogo SQLite, ponteiros/snapshots e `.env`, retém 4 |
-| 04:00 | rotação: `pipeline-*.log` >14d; truncamento mensal dos demais logs |
+| 04:00 | `retention_remote.sh` — logs, snapshots, relatórios e fatos antigos sob o lock global |
+| dia 1, 04:00 | truncamento mensal dos logs operacionais agregados |
 | a cada minuto | `publish_status.py` — status compacto para o Hub |
 
 `droplet.sh deploy` instala as dependências declaradas, substitui apenas o
-bloco `STREAMWORKS MANAGED` do crontab e executa o smoke da CLI. Não edite esse
-bloco no droplet: a próxima implantação o reconcilia.
+bloco `STREAMWORKS MANAGED` do crontab, reinicia e verifica o Control Room e
+executa o smoke da CLI. Também reconcilia `sources.txt`: fontes versionadas
+novas são acrescentadas, enquanto
+linhas existentes, quarentenas e fontes operacionais remotas são preservadas.
+Não edite o bloco de cron no droplet: a próxima implantação o reconcilia.
 
 ## Auditoria após deploy
 
@@ -53,8 +60,11 @@ catálogo assim que ele existir.
 
 As execuções diárias usam cache. Para uma reavaliação realmente exaustiva,
 `droplet.sh full` preserva o cache anterior, cria um novo, desativa o preflight
-curto e testa cada URL com ffmpeg. Um lock global impede concorrência com cron,
-bot e outros disparos manuais.
+curto, desliga prefilter e circuit breaker coletivos e testa cada URL com
+ffmpeg. A publicação continua passando pelo `daily`,
+com um único `run_id`, staging e troca atômica do snapshot; o job não escreve
+mais uma playlist legada separada do ponteiro consumido pelo Android. Um lock
+global impede concorrência com cron, bot e outros disparos manuais.
 
 `publish_status.py` gera atomicamente
 `data/dashboard/pipeline-status.json` a cada minuto. O snapshot contém job

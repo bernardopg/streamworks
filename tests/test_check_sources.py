@@ -43,6 +43,11 @@ def test_active_status_flags_fetch_failure_and_zero_valid(tmp_path: Path) -> Non
                 {"name": "boa", "status": "ok", "detail": "http=200"},
                 {"name": "quebrada", "status": "error", "detail": "http=404"},
                 {"name": "vazia", "status": "ok", "detail": "http=200"},
+                {
+                    "name": "recuperada",
+                    "status": "recovered",
+                    "detail": "cache reutilizado de 2026-07-13",
+                },
             ]
         ),
         encoding="utf-8",
@@ -55,14 +60,15 @@ def test_active_status_flags_fetch_failure_and_zero_valid(tmp_path: Path) -> Non
     )
 
     status, warnings, usable = check_sources.active_status(
-        tmp_path, {"boa", "quebrada", "vazia"}
+        tmp_path, {"boa", "quebrada", "vazia", "recuperada"}
     )
 
     assert usable is True
     assert warnings == []
     assert status["boa"][0] is True
     assert status["quebrada"] == (False, "http=404")
-    assert status["vazia"] == (False, "0/100 streams válidos")
+    assert status["vazia"] == (False, "0/100 streams testados válidos")
+    assert status["recuperada"] == (True, "cache reutilizado de 2026-07-13")
 
 
 def test_detail_suffix_omits_empty_parentheses() -> None:

@@ -71,7 +71,9 @@ except Exception as exc:  # noqa: BLE001 — resumo não pode abortar o cron
 try:
     candidates = suggest_revival()
     revived = apply_revival(candidates) if candidates else 0
-    names = ", ".join(str(c.get("source", "?")) for c in candidates[:5])
+    names = ", ".join(
+        str(c.get("config_name", c.get("source", "?"))) for c in candidates[:5]
+    )
     lines.append(f"♻️ Revive: {revived} fontes" + (f" ({names})" if names else ""))
 except Exception as exc:  # noqa: BLE001
     lines.append(f"♻️ Revive falhou: {type(exc).__name__}: {exc}")

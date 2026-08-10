@@ -276,13 +276,28 @@ def _is_hls(url: str, content_type: str, body: bytes) -> bool:
     )
 
 
-def _manifest_first_reference(body: bytes) -> str | None:
+def _manifest_probe_reference(body: bytes, *, truncated: bool = False) -> str | None:
+    """Escolhe uma referência representativa sem sondar segmento live expirado.
+
+    Em master playlists, as referências são variantes e a primeira preserva a
+    preferência declarada pelo servidor. Em media playlists, as referências
+    são segmentos em ordem cronológica; sondar o último reduz falsos 404 quando
+    a CDN remove o início da janela entre o GET do manifesto e o segundo GET.
+    """
     text = body.decode("utf-8", errors="replace")
-    for raw in text.splitlines():
-        line = raw.strip()
-        if line and not line.startswith("#"):
-            return line
-    return None
+    lines = text.splitlines()
+    # ``get_limited`` pode parar exatamente no teto de bytes. A última linha
+    # então pode ser só metade de uma URI e sondá-la cria um falso 404.
+    if truncated and body and not body.endswith((b"\n", b"\r")) and lines:
+        lines.pop()
+    references = [
+        line for raw in lines if (line := raw.strip()) and not line.startswith("#")
+    ]
+    if not references:
+        return None
+    if "#EXT-X-STREAM-INF" in text.upper():
+        return references[0]
+    return references[-1]
 
 
 class AsyncHttpClient:
@@ -493,7 +508,8 @@ class AsyncHttpClient:
                     "http_preflight", True, elapsed, status=status, bytes_read=len(body)
                 )
             )
-            if _is_hls(url, content_type, body):
+            hls = _is_hls(url, content_type, body)
+            if hls:
                 if not body.lstrip().startswith(b"#EXTM3U"):
                     failure = FailureKind.CONTENT_INVALID
                     stages.append(
@@ -510,7 +526,9 @@ class AsyncHttpClient:
                     return HttpValidationResult(
                         url, False, tuple(stages), failure, "invalid HLS manifest"
                     )
-                ref = _manifest_first_reference(body)
+                ref = _manifest_probe_reference(
+                    body, truncated=len(body) >= self.max_bytes
+                )
                 if ref:
                     try:
                         (
@@ -580,8 +598,9 @@ class AsyncHttpClient:
                     )
                 )
             failure = FailureKind.NONE
+            media = "hls" if hls else "http"
             return HttpValidationResult(
-                url, True, tuple(stages), detail=f"http={status}"
+                url, True, tuple(stages), detail=f"http={status}; media={media}"
             )
         finally:
             await controller.release(state, failure)
@@ -612,6 +631,9 @@ class AsyncHttpClient:
                 "host circuit open",
             )
         failure = FailureKind.UNKNOWN
+        last_status: int | None = None
+        last_content_type = ""
+        detail = ""
         temporary = job.target.with_name(f".{job.target.name}.part")
         try:
             headers: dict[str, str] = {}
@@ -624,7 +646,10 @@ class AsyncHttpClient:
                     async with self._session.get(
                         job.url, headers=headers, allow_redirects=True
                     ) as response:
+                        last_status = response.status
+                        last_content_type = response.headers.get("Content-Type", "")
                         failure = _failure_from_status(response.status)
+                        detail = f"http={response.status}"
                         if failure is FailureKind.NONE:
                             job.target.parent.mkdir(parents=True, exist_ok=True)
                             written = 0
@@ -659,6 +684,7 @@ class AsyncHttpClient:
                             )
                 except BaseException as exc:
                     failure = _failure_from_exception(exc)
+                    detail = type(exc).__name__
                 if (
                     failure
                     not in {
@@ -674,7 +700,13 @@ class AsyncHttpClient:
                     break
                 await asyncio.sleep(0.04 * (2**attempt) + random.uniform(0, 0.02))
             return HttpDownloadResult(
-                job.key, False, None, 0, "", failure, failure.value
+                job.key,
+                False,
+                last_status,
+                0,
+                last_content_type,
+                failure,
+                detail or failure.value,
             )
         finally:
             temporary.unlink(missing_ok=True)
@@ -691,11 +723,13 @@ async def validate_http_urls(
     max_bytes: int = 32_768,
     retries: int = 1,
     retry_budget_per_host: int = 2,
+    failure_threshold: int = 12,
 ) -> tuple[dict[str, HttpValidationResult], dict[str, dict[str, int | float]]]:
     """Valida URLs HTTP em lote compartilhando sessão, DNS cache e conexões."""
     controller = AdaptiveHostController(
         initial_limit=max_per_host,
         max_limit=max_per_host,
+        failure_threshold=failure_threshold,
         retry_budget_per_host=retry_budget_per_host,
     )
     async with AsyncHttpClient(

@@ -68,7 +68,9 @@ fim: 2026-07-14 02:09:09 CEST | status: ok | duração: 0h09m
     payload = publish_status.build_status(
         root,
         now=datetime(2026, 7, 14, 2, 10, tzinfo=timezone.utc),
-        process_commands=["python streamworks cli full-validation --preset overnight"],
+        process_commands=[
+            "bash /opt/streamworks/tools/ci/run_full_validation_remote.sh"
+        ],
     )
 
     assert payload["active_job"]["kind"] == "full-validation"
@@ -390,12 +392,23 @@ def test_full_success_and_dashboard_invalid_shapes(tmp_path: Path) -> None:
     logs = tmp_path / "logs"
     logs.mkdir()
     (logs / "full-validation-runner-1.log").write_text(
-        "started_at=2026-07-22T01:00:00Z\nsucesso duration=4m functional=123\n",
+        "started_at=2026-07-22T01:00:00Z\n"
+        "[info] validate: 50/200 (25.0%) valid=40 invalid=10\n"
+        "[info] validate: concluido total=200 valid=120 publicados=123 "
+        "invalid=80 cache_hits=0\n"
+        "sucesso duration=4m functional=123\n",
         encoding="utf-8",
     )
     success = publish_status._full_job(tmp_path, False)
     assert success["status"] == "success"
     assert success["exit_code"] == 0
+    assert success["progress"] == {
+        "completed": 200,
+        "total": 200,
+        "percent": 100.0,
+        "valid": 120,
+        "invalid": 80,
+    }
 
     dashboard = tmp_path / "data/dashboard"
     dashboard.mkdir(parents=True)

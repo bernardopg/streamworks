@@ -89,11 +89,17 @@ def active_status(
         if not isinstance(name, str) or name not in names:
             continue
         fetched_names.add(name)
-        ok = entry.get("status") == "ok"
+        # ``recovered`` usa mirror ou cache recente e participa do merge. É
+        # degradação operacional, não fonte quebrada; alertas próprios já
+        # expõem a recuperação sem alimentar uma quarentena falsa.
+        ok = entry.get("status") in {"ok", "recovered"}
         detail = str(entry.get("detail", ""))[:80]
         # Fonte multiarquivo: um fetch com falha já marca a fonte.
         prev_ok, prev_detail = status.get(name, (True, ""))
-        status[name] = (prev_ok and ok, detail if not ok else prev_detail)
+        status[name] = (
+            prev_ok and ok,
+            detail if (not ok or entry.get("status") == "recovered") else prev_detail,
+        )
 
     # Um item configurado que não chegou ao manifest também precisa ser
     # investigado; antes ele era silenciosamente removido do estado do vigia.
@@ -109,9 +115,10 @@ def active_status(
                     continue
                 ok, detail = status[name]
                 total = int(float(row.get("total") or 0))
+                tested = int(float(row.get("tested") or total))
                 valid = int(float(row.get("valid") or 0))
-                if ok and total >= 10 and valid == 0:
-                    status[name] = (False, f"0/{total} streams válidos")
+                if ok and tested >= 10 and valid == 0:
+                    status[name] = (False, f"0/{tested} streams testados válidos")
     except (OSError, ValueError, csv.Error):
         warnings.append("ranking.csv ausente ou inválido; checagem de 0 válidos pulada")
     return status, warnings, True
@@ -236,8 +243,8 @@ def _advance_observation(
 ) -> tuple[dict[str, object], bool]:
     """Aplica histerese e retorna (novo estado, houve transição estável)."""
     stable = previous.get("ok")
-    success_streak = int(previous.get("success_streak", 0) or 0)
-    failure_streak = int(previous.get("failure_streak", 0) or 0)
+    success_streak = int(str(previous.get("success_streak", 0) or 0))
+    failure_streak = int(str(previous.get("failure_streak", 0) or 0))
     if observed_ok:
         success_streak += 1
         failure_streak = 0

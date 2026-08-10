@@ -2,10 +2,11 @@
 """Concilia defaults versionados com configuração mutável do droplet.
 
 ``sources.txt`` é estado operacional porque a quarentena comenta e reativa
-linhas: o default do repositório só é usado para criar uma instalação ainda
-sem arquivo. ``blocked_hosts.txt`` também recebe entradas operacionais, mas os
-defaults versionados são monotônicos e podem ser mesclados sem apagar o estado
-remoto.
+linhas. Uma instalação nova recebe o arquivo completo; instalações existentes
+recebem somente fontes versionadas ainda ausentes, sem reativar quarentenas nem
+apagar fontes operacionais. ``blocked_hosts.txt`` também recebe entradas
+operacionais, mas os defaults versionados são monotônicos e podem ser mesclados
+sem apagar o estado remoto.
 """
 
 from __future__ import annotations
@@ -51,6 +52,63 @@ def seed_sources(default_path: Path, live_path: Path) -> bool:
     return True
 
 
+def _source_identity(line: str) -> tuple[str, str, bool] | None:
+    stripped = line.strip()
+    commented = stripped.startswith("#")
+    if commented:
+        stripped = stripped[1:].strip()
+    parts = stripped.split("|")
+    if len(parts) < 2 or not parts[1].startswith(("http://", "https://")):
+        return None
+    name = parts[0].strip()
+    url = parts[1].strip()
+    if not name or not url:
+        return None
+    return name, url, commented
+
+
+def merge_sources(default_path: Path, live_path: Path) -> list[str]:
+    """Acrescenta fontes versionadas novas sem alterar o estado operacional.
+
+    Nome ou URL já presentes — inclusive em linha comentada — cobrem o default.
+    Assim um deploy nunca reativa uma quarentena nem duplica uma fonte que foi
+    renomeada localmente. Linhas remotas e anotações de saúde ficam intactas.
+    """
+    if not live_path.exists():
+        seed_sources(default_path, live_path)
+        return []
+
+    existing_text = live_path.read_text(encoding="utf-8")
+    identities = [
+        identity
+        for line in existing_text.splitlines()
+        if (identity := _source_identity(line)) is not None
+    ]
+    covered_names = {name for name, _url, _commented in identities}
+    covered_urls = {url for _name, url, _commented in identities}
+    additions: list[tuple[str, str]] = []
+    for line in default_path.read_text(encoding="utf-8").splitlines():
+        identity = _source_identity(line)
+        if identity is None:
+            continue
+        name, url, commented = identity
+        if commented or name in covered_names or url in covered_urls:
+            continue
+        covered_names.add(name)
+        covered_urls.add(url)
+        additions.append((name, line.rstrip()))
+    if not additions:
+        return []
+
+    content = existing_text.rstrip("\n")
+    if content:
+        content += "\n\n"
+    content += "# Fontes versionadas adicionadas pelo deploy.\n"
+    content += "\n".join(line for _name, line in additions) + "\n"
+    _atomic_write(live_path, content)
+    return [name for name, _line in additions]
+
+
 def merge_blocked_hosts(default_path: Path, live_path: Path) -> list[str]:
     """Acrescenta defaults ainda não cobertos, preservando o arquivo remoto."""
     default_lines = default_path.read_text(encoding="utf-8").splitlines()
@@ -86,8 +144,13 @@ def merge_blocked_hosts(default_path: Path, live_path: Path) -> list[str]:
 def reconcile(
     config_dir: Path, sources_default: Path, blocked_default: Path
 ) -> dict[str, object]:
+    live_sources = config_dir / "sources.txt"
+    sources_seeded = seed_sources(sources_default, live_sources)
     return {
-        "sources_seeded": seed_sources(sources_default, config_dir / "sources.txt"),
+        "sources_seeded": sources_seeded,
+        "sources_added": []
+        if sources_seeded
+        else merge_sources(sources_default, live_sources),
         "blocked_hosts_added": merge_blocked_hosts(
             blocked_default, config_dir / "blocked_hosts.txt"
         ),

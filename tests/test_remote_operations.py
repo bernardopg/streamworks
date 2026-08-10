@@ -16,9 +16,30 @@ from bot_commands import CommandResult, run_command, run_locked_command  # noqa:
 from merge_mutable_config import (  # noqa: E402
     main as merge_main,
     merge_blocked_hosts,
+    merge_sources,
     reconcile,
     seed_sources,
 )
+
+
+def test_deploy_restarts_the_resident_control_room() -> None:
+    deploy = (CI_TOOLS / "droplet.sh").read_text(encoding="utf-8")
+
+    assert "systemctl restart streamworks-control-room" in deploy
+    assert "systemctl is-active --quiet streamworks-control-room" in deploy
+
+
+def test_full_validation_uses_the_atomic_daily_publication_path() -> None:
+    runner = (CI_TOOLS / "run_full_validation_remote.sh").read_text(encoding="utf-8")
+    code = "\n".join(
+        line for line in runner.splitlines() if not line.lstrip().startswith("#")
+    )
+
+    assert "cli daily --preset overnight --no-discover" in code
+    assert "export IPTV_HTTP_PREFLIGHT=0" in code
+    assert "export IPTV_HOST_PREFILTER=0" in code
+    assert "export IPTV_HOST_CIRCUIT_BREAKER=0" in code
+    assert "cli full-validation" not in code
 
 
 def test_managed_cron_schedules_locked_weekly_full_validation_and_retention() -> None:
@@ -50,14 +71,24 @@ def test_retention_runs_only_through_the_locked_wrapper() -> None:
 
 
 def test_periodic_jobs_wait_for_the_pipeline_lock_instead_of_skipping() -> None:
-    """C2/C3: `flock -n` custava uma semana inteira de análise."""
-    for name in ("source_health_remote.sh", "run_full_validation_remote.sh"):
+    """Jobs periódicos não podem desaparecer quando uma validação se alonga."""
+    for name in (
+        "source_health_remote.sh",
+        "run_full_validation_remote.sh",
+        "host_block_remote.sh",
+    ):
         script = (CI_TOOLS / name).read_text(encoding="utf-8")
         code = [
             line for line in script.splitlines() if not line.lstrip().startswith("#")
         ]
         assert any("flock -w" in line for line in code)
         assert not any("flock -n" in line for line in code)
+
+
+def test_source_health_reports_the_revival_candidate_name() -> None:
+    source_health = (CI_TOOLS / "source_health_remote.sh").read_text(encoding="utf-8")
+
+    assert 'c.get("config_name"' in source_health
 
 
 def test_status_publisher_heartbeat_keeps_only_stderr() -> None:
@@ -139,7 +170,11 @@ def test_reconcile_seeds_missing_sources_and_merges_blocked_hosts(
 
     result = reconcile(config, sources_default, blocked_default)
 
-    assert result == {"sources_seeded": True, "blocked_hosts_added": ["new.example"]}
+    assert result == {
+        "sources_seeded": True,
+        "sources_added": [],
+        "blocked_hosts_added": ["new.example"],
+    }
     assert (config / "sources.txt").read_text(
         encoding="utf-8"
     ) == sources_default.read_text(encoding="utf-8")
@@ -150,8 +185,50 @@ def test_reconcile_seeds_missing_sources_and_merges_blocked_hosts(
 
     assert reconcile(config, sources_default, blocked_default) == {
         "sources_seeded": False,
+        "sources_added": [],
         "blocked_hosts_added": [],
     }
+
+
+def test_merge_sources_adds_only_new_active_defaults(tmp_path: Path) -> None:
+    default = tmp_path / "default.txt"
+    live = tmp_path / "sources.txt"
+    default.write_text(
+        "\n".join(
+            [
+                "same-name|https://repo.example/new.m3u|repo|updated",
+                "same-url|https://shared.example/list.m3u|repo|duplicate URL",
+                "quarantined|https://repo.example/quarantined.m3u|repo|active default",
+                "new|https://repo.example/new-source.m3u|repo|new source",
+                "# disabled|https://repo.example/disabled.m3u|repo|disabled default",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    original = (
+        "\n".join(
+            [
+                "# remote header",
+                "same-name|https://remote.example/old.m3u|remote|keep local URL",
+                "renamed|https://shared.example/list.m3u|remote|same URL",
+                "# quarantined|https://repo.example/quarantined.m3u|remote|0% valid",
+                "custom|https://remote.example/custom.m3u|remote|operator source",
+            ]
+        )
+        + "\n"
+    )
+    live.write_text(original, encoding="utf-8")
+
+    assert merge_sources(default, live) == ["new"]
+    merged = live.read_text(encoding="utf-8")
+    assert merged.startswith(original)
+    assert "# quarantined|" in merged
+    assert "custom|" in merged
+    assert merged.count("https://shared.example/list.m3u") == 1
+    assert "new|https://repo.example/new-source.m3u" in merged
+    assert "disabled|" not in merged
+    assert merge_sources(default, live) == []
 
 
 def test_seed_sources_never_reactivates_remote_quarantine(tmp_path: Path) -> None:

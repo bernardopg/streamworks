@@ -5,6 +5,8 @@
 br-iptv-epg-org|https://iptv-epg.org/files/epg-br.xml.gz|country/br|EPG Brasil XMLTV compactado
 pt-iptv-epg-org|https://iptv-epg.org/files/epg-pt.xml.gz|country/pt|EPG Portugal XMLTV compactado
 iptv-org-community-worker|https://worker-9dd4.onrender.com/guide.xml|global|EPG comunitario listado atualmente no GUIDES.md do iptv-org/epg
+m3upt-portuguese|https://raw.githubusercontent.com/LITUATUI/M3UPT/main/EPG/epg-m3upt.xml.gz|country/pt|EPG M3UPT para canais portugueses e lusófonos (249 canais na auditoria)
+tdtchannels-spain|https://www.tdtchannels.com/epg/TV.xml.gz|country/es|EPG oficial TDTChannels para a playlist espanhola (176 canais na auditoria)
 
 # Exemplos antigos citados do iptv-org/epg. Em 2026-04-26 estes URLs retornaram 404.
 # Reative apenas se o upstream voltar a publica-los.

@@ -172,7 +172,6 @@ class TestQosReport:
         content = out.read_text(encoding="utf-8")
         assert "# RUN_ID: run-qos" in content
         assert "#EXTINF:-1,Fallback" in content
-        assert iptv_qos._normalize_channel_key("Canal", {})
         missing = iptv_qos.write_qos_playlist(
             {"recommendations": [{"best_url": "https://absent.test/x"}]},
             [],

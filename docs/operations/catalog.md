@@ -62,8 +62,27 @@ streamworks logos
 `logos` grava `data/reports/<data>/logo_report.json`. O relatório separa logo
 declarada, acessível, inacessível e não testada, e agrega por fonte, grupo,
 país, categoria, origem, MIME, extensão e faixa de tamanho. A etapa faz parte
-do `daily` por padrão, reutiliza observações frescas, copia o estado cacheado
-para o `run_id` atual e usa ETag/Last-Modified ao revalidar itens expirados.
+do `daily` por padrão e trabalha sobre `functional.m3u`, evitando baixar logos
+de streams já rejeitados. Ela reutiliza observações frescas, copia o estado
+cacheado para o `run_id` atual, usa ETag/Last-Modified ao revalidar itens
+expirados e só aceita payload cuja assinatura corresponda a uma imagem real.
+A execução manual aceita `--input` quando for necessário auditar outro recorte.
+
+## Cobertura de fontes, discovery, EPG e logos
+
+A configuração versionada mantém fontes diretas e seeds separadas. Índices
+amplos (`iptv-org`, Free-TV e IPTV Nexus) aumentam cobertura; recortes menores
+(TDTChannels, M3UPT e iptv-ungeoblocked) preservam proveniência e variantes de
+origens independentes. Discovery só promove candidatos que ainda passam pelo
+fetch, normalize e probe local. Falha temporária ou resultado vazio conserva o
+último inventário descoberto utilizável.
+
+EPGs não tornam streams elegíveis: são metadados de saída. M3UPT e TDTChannels
+complementam os guias brasileiro, português e global existentes. Logos seguem
+a mesma separação: a URL declarada tem prioridade; entradas funcionais sem logo
+podem usar somente caminhos realmente presentes na árvore versionada de
+`tv-logo/tv-logos`, fixados pelo SHA observado e validados pela assinatura da
+imagem antes da adoção.
 
 ## Privacidade, cache e retenção
 

@@ -40,6 +40,30 @@ br-ramys-01|https://raw.githubusercontent.com/Ramys/Iptv-Brasil-2026/refs/heads/
 # br-ramys-index|https://raw.githubusercontent.com/Ramys/Iptv-Brasil-2026/refs/heads/master/.github/Listas.m3u8|country/br/ramys|BRASIL — Ramys índice de listas (quarentena: 0% válido 2026-05-27)
 
 # ════════════════════════════════════════════════════════════════════
+# GLOBAL — Índices curados e validados
+# ════════════════════════════════════════════════════════════════════
+
+# Índice oficial completo: mantém países/categorias menores que não justificam
+# uma fonte dedicada. A validação local continua sendo o gate de publicação.
+global-iptvorg-index|https://iptv-org.github.io/iptv/index.m3u|global/official|GLOBAL — índice completo oficial do iptv-org
+# Free-TV exige que cada canal seja gratuito e oficialmente distribuído; a
+# lista global complementa os recortes por país já mantidos abaixo.
+global-free-tv|https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8|global/fta|GLOBAL — Free-TV lista mundial FTA legal (curadoria quality-over-quantity)
+# Catálogo secundário com health checks próprios; não substitui a validação do
+# StreamWorks e fornece uma origem independente para variantes recuperáveis.
+global-iptv-nexus-online|https://dearbulut.github.io/iptv/playlists/online.m3u|global/validated|GLOBAL — IPTV Nexus streams aprovados no último health check upstream
+
+# Ungeoblocked mantém somente canais gratuitos e URLs sem bloqueio geográfico.
+# Os recortes pequenos preservam país/proveniência e evitam um agregador opaco.
+ungeoblocked-ch|https://raw.githubusercontent.com/matte-oss/iptv-ungeoblocked/main/countries/CH.m3u|country/ch/community|SUÍÇA — iptv-ungeoblocked FTA
+ungeoblocked-de|https://raw.githubusercontent.com/matte-oss/iptv-ungeoblocked/main/countries/DE.m3u|country/de/community|ALEMANHA — iptv-ungeoblocked FTA
+ungeoblocked-es|https://raw.githubusercontent.com/matte-oss/iptv-ungeoblocked/main/countries/ES.m3u|country/es/community|ESPANHA — iptv-ungeoblocked FTA
+ungeoblocked-fr|https://raw.githubusercontent.com/matte-oss/iptv-ungeoblocked/main/countries/FR.m3u|country/fr/community|FRANÇA — iptv-ungeoblocked FTA
+ungeoblocked-it|https://raw.githubusercontent.com/matte-oss/iptv-ungeoblocked/main/countries/IT.m3u|country/it/community|ITÁLIA — iptv-ungeoblocked FTA
+ungeoblocked-uk|https://raw.githubusercontent.com/matte-oss/iptv-ungeoblocked/main/countries/UK.m3u|country/uk/community|REINO UNIDO — iptv-ungeoblocked FTA
+ungeoblocked-us|https://raw.githubusercontent.com/matte-oss/iptv-ungeoblocked/main/countries/US.m3u|country/us/community|USA — iptv-ungeoblocked FTA
+
+# ════════════════════════════════════════════════════════════════════
 # GLOBAL — Ramys listas mundiais
 # ════════════════════════════════════════════════════════════════════
 

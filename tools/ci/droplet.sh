@@ -144,9 +144,9 @@ cmd_full_status() {
   ssh streamworks-do '
     log=$(ls -t /opt/streamworks/logs/full-validation-runner-*.log 2>/dev/null | head -1)
     echo "═══ Full-validation ═══"
-    if pgrep -f "streamworks cli full-validation" >/dev/null; then
+    if pgrep -f "[r]un_full_validation_remote.sh" >/dev/null; then
       echo "Status: RODANDO"
-      pgrep -af "streamworks cli full-validation" | head -1
+      pgrep -af "[r]un_full_validation_remote.sh" | head -1
     else
       echo "Status: parada"
     fi
@@ -207,9 +207,9 @@ cmd_deploy() {
     --exclude 'sources.txt' \
     --exclude 'blocked_hosts.txt' \
     "$root/config/" streamworks-do:"${DROPLET_ROOT}/config/"
-  # Envia os defaults separadamente. sources.txt só faz seed quando ausente;
-  # blocked_hosts.txt é mesclado de forma monotônica com o estado do droplet.
-  # Assim o deploy entrega novos defaults sem desfazer quarentena ou /blockhosts.
+  # Envia os defaults separadamente. sources.txt recebe apenas fontes novas;
+  # linhas existentes (inclusive quarentenas) ficam intactas. blocked_hosts.txt
+  # é mesclado monotonicamente. O deploy amplia defaults sem desfazer estado.
   rsync "${rsync_opts[@]}" --chmod=F600 \
     "$root/config/sources.txt" \
     streamworks-do:"${DROPLET_ROOT}/config/.sources.repo-default.txt"
@@ -227,7 +227,12 @@ cmd_deploy() {
     ${DROPLET_ROOT}/.venv/bin/python -m pip install --quiet -e ${DROPLET_ROOT}
     ${DROPLET_ROOT}/tools/ci/install_cron_remote.sh
     ${DROPLET_ROOT}/.venv/bin/python ${DROPLET_ROOT}/tools/ci/publish_status.py
-    systemctl restart streamworks-bot 2>/dev/null || true
+    # O pacote é editável: copiar os arquivos atualiza a próxima CLI, mas os
+    # processos Python residentes continuam com os módulos antigos em memória.
+    # Reiniciar o Control Room faz o endpoint servido refletir o mesmo deploy.
+    systemctl restart streamworks-control-room
+    systemctl is-active --quiet streamworks-control-room
+    systemctl try-restart streamworks-bot 2>/dev/null || true
   "
   echo -e "${C}Smoke test...${R}"
   if ssh streamworks-do "cd ${DROPLET_ROOT} && .venv/bin/python streamworks version && .venv/bin/python streamworks cli validate --help >/dev/null"; then

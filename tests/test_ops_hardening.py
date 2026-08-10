@@ -394,6 +394,18 @@ def _seed_reliability_catalog(data_dir, per_source, total=20):
                         ordinal += 1
 
 
+def test_suggest_quarantine_ignores_streams_skipped_without_test(project_env):
+    reports = project_env["reports"] / iptv_pipeline.today_str()
+    reports.mkdir(parents=True, exist_ok=True)
+    (reports / "ranking.csv").write_text(
+        "source,total,tested,not_tested,valid,invalid,success_rate,score\n"
+        "normalized,1000,5,995,0,5,0.0,0\n",
+        encoding="utf-8",
+    )
+
+    assert iptv_pipeline.suggest_quarantine(min_total=20) == []
+
+
 def test_source_reliability_computes_series(project_env):
     _seed_reliability_catalog(
         project_env["data"],
@@ -451,6 +463,15 @@ def test_non_stream_urls_never_reach_the_normalized_playlist():
     assert not iptv_pipeline.is_non_stream_url("https://host.test/stream.ts")
     # Nome de arquivo na query não decide o veredito do path.
     assert not iptv_pipeline.is_non_stream_url("https://host.test/live?ref=logo.png")
+
+
+def test_host_down_detection_understands_ffmpeg_dns_and_network_errors() -> None:
+    assert iptv_pipeline._is_host_down_failure(
+        "tcp: Failed to resolve hostname origin.example"
+    )
+    assert iptv_pipeline._is_host_down_failure("Network is unreachable")
+    assert iptv_pipeline._is_host_down_failure("Server disconnected")
+    assert not iptv_pipeline._is_host_down_failure("Server returned 404 Not Found")
 
 
 def _grace_result(url, ok, detail):

@@ -101,24 +101,6 @@ def _percentile(sorted_values: list[float], pct: float) -> float:
     return sorted_values[lo] + (sorted_values[hi] - sorted_values[lo]) * frac
 
 
-def _normalize_channel_key(
-    title: str,
-    attrs: dict[str, str],
-    *,
-    source_group: str = "",
-    source: str = "",
-    ambiguous_ids: set[str] | None = None,
-) -> str:
-    """Compatibilidade: devolve apenas a chave do resolvedor compartilhado P1."""
-    return resolve_channel_identity(
-        title,
-        attrs,
-        source_group_raw=source_group,
-        source=source,
-        ambiguous_ids=ambiguous_ids,
-    ).key
-
-
 def _load_historical_urls(archive_dir: Path, today: str, days: int) -> list[set[str]]:
     """Lê URLs das últimas `days` playlists funcionais arquivadas (excluindo hoje).
 

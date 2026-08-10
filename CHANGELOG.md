@@ -7,8 +7,45 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [1.5.0] - 2026-08-10
+
+### Adicionado
+
+- O catálogo versionado ganhou 10 fontes ativas: o índice global oficial do
+  iptv-org, a lista mundial FTA do Free-TV, o recorte funcional do IPTV Nexus e
+  sete playlists nacionais do iptv-ungeoblocked. Seis seeds cobrem os índices
+  oficiais do TDTChannels e esses novos repositórios.
+- Os EPGs oficiais do M3UPT e do TDTChannels complementam os guias brasileiro,
+  português, global e Pluto já publicados.
+- Entradas funcionais sem `tvg-logo` podem usar arquivos realmente presentes
+  na árvore do `tv-logo/tv-logos`, com cache por ETag, referência fixada no SHA
+  do upstream e fallback stale.
+
+### Alterado
+
+- O scanner de logos trabalha sobre `functional.m3u`, valida a assinatura real
+  de PNG, JPEG, GIF, WebP, BMP, ICO, SVG, AVIF e HEIF e separa cobertura testada
+  de itens fora do orçamento.
+- O deploy acrescenta fontes versionadas novas ao `sources.txt` remoto sem
+  reativar quarentenas, duplicar URLs ou apagar fontes operacionais, e reinicia
+  o Control Room para não deixar módulos Python antigos residentes em memória.
+- A full-validation remota usa o mesmo `daily` atômico do cron, com um único
+  `run_id`, snapshot e ponteiro, mas cache novo, sem discovery, preflight,
+  prefilter ou circuit breaker coletivo por host.
+
 ### Corrigido
 
+- A sonda HLS agora testa a variante de um master e o segmento mais recente de
+  playlists live, ignorando a última URI quando a leitura foi truncada. Isso
+  elimina falsos `segment_http=404` por sondar o início expirado da janela.
+- Streams não observados por circuit breaker ou host-prefilter são registrados
+  como `skipped`, não como falha; ranking, quarentena, histórico, source-health
+  e relatório HTML usam somente itens realmente testados no denominador.
+- Downloads assíncronos preservam status HTTP, removem credenciais da URL ao
+  montar Basic Auth e rejeitam HTTP 200 que não contenha playlist ou stream.
+- Discovery passou a ser determinístico, conserva os candidatos anteriores de
+  uma seed em falha temporária, não publica inventário vazio e materializa um
+  manifesto HLS direto como um stream em vez de milhares de segmentos.
 - O stderr do Hub desktop era dominado por ruído do Chromium que não indica
   falha (`error decoding stream` da VA-API, aviso de Vulkan no Wayland,
   `ProduceSkia` com mailbox inexistente, cache do Fontconfig). `streamworks
@@ -730,7 +767,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Primeira release pública do StreamWorks Hub, pipeline Python e aplicativo
   Android/Android TV.
 
-[Não lançado]: https://gitlab.com/bernardopg/streamworks/-/compare/v1.4.0...main
+[Não lançado]: https://gitlab.com/bernardopg/streamworks/-/compare/v1.5.0...main
+[1.5.0]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.5.0
 [1.4.0]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.4.0
 [1.1.13]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.1.13
 [1.1.12]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.1.12

@@ -4,8 +4,9 @@
 # Diferenças para o pipeline diário:
 # - cria um cache SQLite novo, preservando o anterior em data/backups/;
 # - testa todas as URLs ativamente com ffmpeg (sem preflight curto);
-# - desativa o prefilter coletivo por host;
+# - desativa prefilter e circuit breaker coletivos por host;
 # - usa o preset overnight (8 workers, timeout de 60s);
+# - publica pelo mesmo `daily` atômico do cron, mas sem discovery;
 # - compartilha lock com cron, bot e pipeline diário.
 
 set -euo pipefail
@@ -50,6 +51,7 @@ if ! flock -w "$LOCK_WAIT" 9; then
 fi
 echo "$(date '+%F %T %Z') lock adquirido waited=$(( $(date +%s) - lock_started ))s" \
   | tee -a "$RUNNER_LOG"
+echo "started_at=$(date -Is)" | tee -a "$RUNNER_LOG"
 
 backup_cache="${BACKUP_DIR}/validation_cache-pre-full-${RUN_ID}.db"
 if [ -f "$CACHE" ]; then
@@ -69,10 +71,13 @@ PY
 fi
 
 # Máxima cobertura: sem cache anterior, sem preflight HTTP de apenas 4s e sem
-# invalidar em massa um host a partir de amostra. O ffmpeg testa cada stream.
+# pular URLs por uma inferência coletiva sobre o host. Prefilter e circuit
+# breaker são proteções adequadas ao daily, mas fariam uma rotina chamada
+# exaustiva terminar com milhares de ``not_tested``. O ffmpeg testa cada stream.
 export IPTV_HTTP_PREFLIGHT=0
 export IPTV_ACTIVE_PROBE=1
 export IPTV_HOST_PREFILTER=0
+export IPTV_HOST_CIRCUIT_BREAKER=0
 export STREAMWORKS_ROOT="$ROOT"
 export PYTHONPATH="${ROOT}/src:${PYTHONPATH:-}"
 
@@ -81,8 +86,13 @@ notificar --info "Full-validation overnight iniciada" \
   "Todas as URLs serão testadas ativamente. O cache anterior foi preservado."
 
 set +e
-"${VENV}/bin/python" "$ROOT/streamworks" cli full-validation \
-  --preset overnight --progress-every 50 >>"$RUNNER_LOG" 2>&1
+# O comando legado `full-validation` escrevia `playlists/current` em quatro
+# runs parciais (merge/normalize/validate/profiles), sem avançar current.json.
+# Durante horas, desktop e Android conectado recebiam gerações diferentes. O
+# daily usa um único run_id, staging e cutover atômico; o cache vazio e as
+# variáveis acima preservam a cobertura exaustiva desta rotina.
+"${VENV}/bin/python" "$ROOT/streamworks" cli daily --preset overnight --no-discover \
+  >>"$RUNNER_LOG" 2>&1
 rc=$?
 set -e
 

@@ -14,10 +14,14 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Iterable
 
-FULL_PROCESS_MARKER = "streamworks cli full-validation"
+FULL_PROCESS_MARKER = "run_full_validation_remote.sh"
 DAILY_PROCESS_MARKER = "run_pipeline_remote.sh"
 PROGRESS_RE = re.compile(
     r"validate: (\d+)/(\d+) \(([\d.]+)%\) valid=(\d+) invalid=(\d+)"
+)
+VALIDATION_COMPLETED_RE = re.compile(
+    r"validate: concluido total=(\d+) valid=(\d+) publicados=(\d+) "
+    r"invalid=(\d+) cache_hits=(\d+)"
 )
 STARTED_RE = re.compile(r"started_at=([^\n]+)")
 PIPELINE_START_RE = re.compile(r"início: ([^\n]+)")
@@ -68,6 +72,16 @@ def _has_process(commands: Iterable[str], marker: str) -> bool:
 
 
 def _progress(text: str) -> dict[str, int | float] | None:
+    completed_matches = list(VALIDATION_COMPLETED_RE.finditer(text))
+    if completed_matches:
+        total, valid, _published, invalid, _cache_hits = completed_matches[-1].groups()
+        return {
+            "completed": int(total),
+            "total": int(total),
+            "percent": 100.0,
+            "valid": int(valid),
+            "invalid": int(invalid),
+        }
     matches = list(PROGRESS_RE.finditer(text))
     if not matches:
         return None

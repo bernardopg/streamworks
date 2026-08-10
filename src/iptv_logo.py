@@ -397,6 +397,55 @@ class PublicLogoResolver(aiohttp.abc.AbstractResolver):
         await self._delegate.close()
 
 
+def _valid_image_payload(content_type: str, body: bytes) -> bool:
+    """Confirma assinatura mínima; ``Content-Type: image/*`` sozinho mente."""
+    if not body:
+        return False
+    kind = content_type.casefold()
+    # Para ``application/octet-stream``/MIME ausente, qualquer assinatura
+    # binária reconhecida basta. Para image/* declarado, a assinatura ainda
+    # precisa corresponder ao tipo anunciado.
+    generic = kind in {"", "application/octet-stream", "binary/octet-stream"}
+    if kind in {"image/png", "image/x-png"} or generic:
+        if body.startswith(b"\x89PNG\r\n\x1a\n"):
+            return True
+    if kind in {"image/jpeg", "image/jpg", "image/pjpeg"} or generic:
+        if body.startswith(b"\xff\xd8\xff"):
+            return True
+    if kind == "image/gif" or generic:
+        if body.startswith((b"GIF87a", b"GIF89a")):
+            return True
+    if kind == "image/webp" or generic:
+        if len(body) >= 12 and body.startswith(b"RIFF") and body[8:12] == b"WEBP":
+            return True
+    if kind in {"image/bmp", "image/x-ms-bmp"} or generic:
+        if body.startswith(b"BM"):
+            return True
+    if kind in {"image/x-icon", "image/vnd.microsoft.icon"} or generic:
+        if body.startswith((b"\x00\x00\x01\x00", b"\x00\x00\x02\x00")):
+            return True
+    if kind == "image/svg+xml":
+        sample = body[:4096].lstrip().lower()
+        return sample.startswith(b"<svg") or (
+            sample.startswith(b"<?xml") and b"<svg" in sample
+        )
+    if kind in {"image/avif", "image/heif", "image/heic"} or generic:
+        # ISO-BMFF também é contêiner de MP4/MOV; ``ftyp`` sozinho aceitaria
+        # vídeo servido como octet-stream. Exija uma brand de imagem HEIF/AVIF.
+        image_brands = {
+            b"avif",
+            b"avis",
+            b"heic",
+            b"heix",
+            b"hevc",
+            b"hevx",
+            b"mif1",
+            b"msf1",
+        }
+        return len(body) >= 12 and body[4:8] == b"ftyp" and body[8:12] in image_brands
+    return False
+
+
 async def _scan_one(
     session: aiohttp.ClientSession,
     url: str,
@@ -455,7 +504,11 @@ async def _scan_one(
                         etag=response_etag,
                         last_modified=response_last_modified,
                     )
-                if not content_type.startswith("image/"):
+                if not content_type.startswith("image/") and content_type not in {
+                    "",
+                    "application/octet-stream",
+                    "binary/octet-stream",
+                }:
                     return LogoResult(
                         url,
                         "invalid",
@@ -476,6 +529,19 @@ async def _scan_one(
                         http_status=response.status,
                         bytes_count=len(body),
                         error="max_bytes",
+                        duration_ms=duration,
+                        final_url=current_url,
+                        etag=response_etag,
+                        last_modified=response_last_modified,
+                    )
+                if not _valid_image_payload(content_type, body):
+                    return LogoResult(
+                        url,
+                        "invalid",
+                        content_type=content_type,
+                        bytes_count=len(body),
+                        http_status=response.status,
+                        error="invalid_image_payload",
                         duration_ms=duration,
                         final_url=current_url,
                         etag=response_etag,

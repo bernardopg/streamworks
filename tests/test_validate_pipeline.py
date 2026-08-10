@@ -506,3 +506,34 @@ def test_circuit_breaker_stays_closed_on_http_errors(project_env):
 
     assert report["circuit_skipped"] == 0
     assert report["circuit_tripped_hosts"] == []
+
+
+def test_source_ranking_excludes_untested_circuit_skips(project_env):
+    current = project_env["current"]
+    urls = [
+        "http://alive.provider.net/live.m3u8",
+        "http://skipped.provider.net/live.m3u8",
+    ]
+    _write_input(current, urls)
+
+    def classify(url, *_args, **_kwargs):
+        if "skipped" in url:
+            return False, "[circuit-breaker] host=skipped.provider.net down"
+        return True, "ok"
+
+    with patch.object(iptv_pipeline, "validate_stream", side_effect=classify):
+        report = validate_playlist(
+            current / "normalized.m3u", timeout=2, workers=1, use_cache=False
+        )
+
+    row = report["source_ranking"][0]
+    assert row == {
+        "source": "normalized",
+        "total": 2,
+        "tested": 1,
+        "not_tested": 1,
+        "valid": 1,
+        "invalid": 0,
+        "success_rate": 100.0,
+        "score": row["score"],
+    }

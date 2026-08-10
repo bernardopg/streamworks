@@ -11,7 +11,6 @@ iptv_org_index|https://iptv-org.github.io/iptv/index.m3u|discovery|Playlist prin
 iptv_org_country_index|https://iptv-org.github.io/iptv/index.country.m3u|discovery|Indice oficial por pais|fetch
 iptv_org_category_index|https://iptv-org.github.io/iptv/index.category.m3u|discovery|Indice oficial por categoria|fetch
 iptv_org_language_index|https://iptv-org.github.io/iptv/index.language.m3u|discovery|Indice oficial por idioma|fetch
-iptv_org_region_index|https://iptv-org.github.io/iptv/index.region.m3u|discovery|Indice oficial por regiao|fetch
 iptv_org_site|https://iptv-org.github.io/|discovery|Pagina inicial do projeto com os indices publicados|crawl
 awesome_iptv|https://github.com/iptv-org/awesome-iptv|discovery|Lista curada de recursos e listas do ecossistema IPTV|crawl
 awesome_iptv_raw|https://raw.githubusercontent.com/iptv-org/awesome-iptv/master/README.md|discovery|README cru da lista curada (55 KB de links, o HTML entrega 2)|crawl
@@ -24,5 +23,10 @@ freetv_repo|https://github.com/Free-TV/IPTV|discovery|Repositorio Free-TV — pl
 maurovsky_repo|https://github.com/Maurovsky/IPTV_BR|discovery|Repo FTA brasileiro Maurovsky|crawl
 yang_repo|https://github.com/YanG-1989/m3u|discovery|Agregador publico YanG-1989 (organizado por pais)|crawl
 yang_readme_raw|https://raw.githubusercontent.com/YanG-1989/m3u/main/README.md|discovery|README cru do agregador YanG-1989|crawl
-awesome_iptv_hub|https://github.com/iptv-org/awesome-iptv|discovery|Hub de links da comunidade iptv-org (players, listas, EPG)|crawl
 hai_iptv_gitlab|https://gitlab.com/therealteacher/hAI-iptv_List|discovery|Repo GitLab DACH legal com listas m3u|crawl
+tdtchannels_repo|https://github.com/LaQuay/TDTChannels|discovery|Repo oficial TDTChannels com canais FTA e EPG da Espanha|crawl
+tdtchannels_lists|https://www.tdtchannels.com/listas/|discovery|Índice oficial certificado de playlists TV e rádio|crawl
+ungeoblocked_repo|https://github.com/matte-oss/iptv-ungeoblocked|discovery|Playlists FTA sem geoblock com teste semanal|crawl
+ungeoblocked_readme_raw|https://raw.githubusercontent.com/matte-oss/iptv-ungeoblocked/main/README.md|discovery|README cru com recortes por país|crawl
+iptv_nexus_repo|https://github.com/dearbulut/iptv|discovery|Catálogo FTA com health scoring e playlists funcionais|crawl
+iptv_nexus_readme_raw|https://raw.githubusercontent.com/dearbulut/iptv/main/README.md|discovery|README cru com índices publicados no GitHub Pages|crawl

@@ -1409,14 +1409,16 @@ def suggest_quarantine(
         for row in csv.DictReader(fh):
             try:
                 total = int(row.get("total", 0) or 0)
+                tested = int(row.get("tested", total) or 0)
+                not_tested = int(row.get("not_tested", max(0, total - tested)) or 0)
                 valid = int(row.get("valid", 0) or 0)
                 success_rate = float(row.get("success_rate", 0) or 0)
             except ValueError:
                 continue
-            if total >= min_total and success_rate < min_success_pct:
+            if tested >= min_total and success_rate < min_success_pct:
                 reason = "low_rate"
             elif (
-                total - valid >= volume_min_invalid
+                tested - valid >= volume_min_invalid
                 and success_rate < volume_success_pct
             ):
                 reason = "high_volume"
@@ -1425,6 +1427,8 @@ def suggest_quarantine(
             low_health[row["source"]] = {
                 "source": row["source"],
                 "total": total,
+                "tested": tested,
+                "not_tested": not_tested,
                 "valid": valid,
                 "success_rate": success_rate,
                 "reason": reason,
@@ -1517,7 +1521,8 @@ def source_reliability(runs: int = 10, min_total: int = 20) -> list[dict[str, ob
               ORDER BY started_at DESC LIMIT ?
             )
             SELECT so.source_id AS sid, r.rn AS rn,
-                   COUNT(DISTINCT so.variant_id) AS total,
+                   COUNT(DISTINCT CASE WHEN vr.status IN ('ok','failed')
+                                       THEN so.variant_id END) AS total,
                    COUNT(DISTINCT CASE WHEN vr.status='ok' THEN so.variant_id END) AS ok
             FROM stream_origins so
             JOIN recent r ON r.run_id = so.run_id
@@ -3013,6 +3018,16 @@ def discover_sources(
 
     allowlist = load_allowlist()
     seeds = load_seed_specs()
+    latest = DISCOVERY_DIR / "latest"
+    latest_file = latest / "discovered_sources.txt"
+    previous_by_seed: dict[str, list[SourceSpec]] = {}
+    if latest_file.exists():
+        for previous in load_specs(latest_file):
+            marker = previous.notes.split(";", 1)[0]
+            if marker.startswith("seed="):
+                previous_by_seed.setdefault(marker.removeprefix("seed="), []).append(
+                    previous
+                )
     workers = max(1, workers)
     feedback(
         f"discover: iniciando com {len(seeds)} seeds "
@@ -3021,76 +3036,105 @@ def discover_sources(
 
     discovered: dict[str, SourceSpec] = {}
     manifest: list[dict[str, object]] = []
+    preserved_from_previous = 0
 
+    def preserve_failed_seed(seed: SourceSpec) -> int:
+        """Mantém candidatos da seed indisponível até ela voltar a responder."""
+        nonlocal preserved_from_previous
+        preserved = 0
+        for previous in previous_by_seed.get(seed.name, []):
+            if previous.url in discovered:
+                continue
+            discovered[previous.url] = previous
+            preserved += 1
+        preserved_from_previous += preserved
+        return preserved
+
+    # O download continua paralelo, mas a atribuição de nome/grupo acontece na
+    # ordem estável de ``discovery_seeds.txt``. Antes, a primeira thread a
+    # terminar ganhava URLs duplicadas; a mesma URL trocava de nome entre runs,
+    # zerando backoff, histórico e proveniência.
+    outcomes: list[tuple[SourceSpec, str | None, str | None] | None] = [None] * len(
+        seeds
+    )
     with cf.ThreadPoolExecutor(max_workers=workers) as pool:
         futures = {
-            pool.submit(_discover_fetch_seed, seed, allowlist, out_dir, cache_dir): seed
-            for seed in seeds
+            pool.submit(_discover_fetch_seed, seed, allowlist, out_dir, cache_dir): idx
+            for idx, seed in enumerate(seeds)
         }
-        done_count = 0
         for fut in cf.as_completed(futures):
-            done_count += 1
-            seed, page, error = fut.result()
-            if error == "host fora da allowlist":
-                manifest.append(
-                    {
-                        "seed": seed.name,
-                        "url": seed.url,
-                        "status": "skipped",
-                        "detail": error,
-                        "found": 0,
-                    }
-                )
-                feedback(
-                    f"discover: [{done_count}/{len(seeds)}] {seed.name} ignorado (allowlist)"
-                )
-                continue
-            if error is not None:
-                manifest.append(
-                    {
-                        "seed": seed.name,
-                        "url": seed.url,
-                        "status": "fail",
-                        "detail": error,
-                        "found": 0,
-                    }
-                )
-                feedback(
-                    f"discover: [{done_count}/{len(seeds)}] {seed.name} falhou: {error}",
-                    level="warn",
-                )
-                continue
+            idx = futures[fut]
+            seed = seeds[idx]
+            try:
+                outcomes[idx] = fut.result()
+            except Exception as exc:  # uma seed não pode abortar toda a descoberta
+                outcomes[idx] = (seed, None, f"{type(exc).__name__}: {exc}")
 
-            assert page is not None
-            valid_urls, raw_count = _discover_extract_links(
-                seed, page, max_links, allowlist
-            )
-            added = 0
-            for idx, url in enumerate(sorted(valid_urls), 1):
-                if url in discovered:
-                    continue
-                discovered[url] = SourceSpec(
-                    name=f"disc_{slugify(seed.name)}_{idx:03d}",
-                    url=url,
-                    group=seed.group or "discovered",
-                    notes=f"seed={seed.name};host={urlparse(url).netloc}",
-                    mode="fetch",
-                )
-                added += 1
-
+    for done_count, outcome in enumerate(outcomes, 1):
+        assert outcome is not None
+        seed, page, error = outcome
+        if error == "host fora da allowlist":
             manifest.append(
                 {
                     "seed": seed.name,
                     "url": seed.url,
-                    "status": "ok",
-                    "raw_links": raw_count,
-                    "found": added,
+                    "status": "skipped",
+                    "detail": error,
+                    "found": 0,
                 }
             )
             feedback(
-                f"discover: [{done_count}/{len(seeds)}] {seed.name} "
-                f"links_brutos={raw_count} novos={added}"
+                f"discover: [{done_count}/{len(seeds)}] {seed.name} ignorado (allowlist)"
             )
+            continue
+        if error is not None:
+            preserved = preserve_failed_seed(seed)
+            manifest.append(
+                {
+                    "seed": seed.name,
+                    "url": seed.url,
+                    "status": "fail",
+                    "detail": error,
+                    "found": 0,
+                    "preserved": preserved,
+                }
+            )
+            feedback(
+                f"discover: [{done_count}/{len(seeds)}] {seed.name} falhou: {error}",
+                level="warn",
+            )
+            continue
+
+        assert page is not None
+        valid_urls, raw_count = _discover_extract_links(
+            seed, page, max_links, allowlist
+        )
+        added = 0
+        for idx, url in enumerate(sorted(valid_urls), 1):
+            if url in discovered:
+                continue
+            discovered[url] = SourceSpec(
+                name=f"disc_{slugify(seed.name)}_{idx:03d}",
+                url=url,
+                group=seed.group or "discovered",
+                notes=f"seed={seed.name};host={urlparse(url).netloc}",
+                mode="fetch",
+            )
+            added += 1
+
+        manifest.append(
+            {
+                "seed": seed.name,
+                "url": seed.url,
+                "status": "ok",
+                "raw_links": raw_count,
+                "found": added,
+            }
+        )
+        feedback(
+            f"discover: [{done_count}/{len(seeds)}] {seed.name} "
+            f"links_brutos={raw_count} novos={added}"
+        )
 
     discovered_file = out_dir / "discovered_sources.txt"
     with discovered_file.open("w", encoding="utf-8") as fh:
@@ -3098,11 +3142,18 @@ def discover_sources(
         for spec in sorted(discovered.values(), key=lambda s: (s.group, s.name, s.url)):
             fh.write(f"{spec.name}|{spec.url}|{spec.group}|{spec.notes}|{spec.mode}\n")
 
-    latest = DISCOVERY_DIR / "latest"
     latest.mkdir(parents=True, exist_ok=True)
-    (latest / "discovered_sources.txt").write_text(
-        discovered_file.read_text(encoding="utf-8"), encoding="utf-8"
-    )
+    latest_updated = bool(discovered) or not latest_file.exists()
+    if latest_updated:
+        latest_file.write_text(
+            discovered_file.read_text(encoding="utf-8"), encoding="utf-8"
+        )
+    else:
+        feedback(
+            "discover: nenhuma fonte encontrada; preservando último inventário "
+            "não vazio em data/discovered/latest",
+            level="warn",
+        )
     (out_dir / "manifest.json").write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
     )
@@ -3115,6 +3166,8 @@ def discover_sources(
             "today": today,
             "seeds": len(seeds),
             "discovered": len(discovered),
+            "latest_updated": latest_updated,
+            "preserved_from_previous": preserved_from_previous,
             "output": str(discovered_file),
         }
     )
@@ -3184,6 +3237,50 @@ def fetch_one_source(
     return _fetch_manifest_entry(spec, target, ok, detail, size)
 
 
+def _looks_like_hls_manifest(path: Path, sample_bytes: int = 262_144) -> bool:
+    """Distingue um stream HLS direto de uma lista IPTV de canais."""
+    try:
+        with path.open("rb") as handle:
+            sample = handle.read(sample_bytes).decode("utf-8", errors="ignore")
+    except OSError:
+        return False
+    return any(line.lstrip().startswith("#EXT-X-") for line in sample.splitlines())
+
+
+def _looks_like_playlist_content(path: Path, sample_bytes: int = 262_144) -> bool:
+    """Aceita M3U/XSPF/PLS e listas simples; rejeita texto 200 sem streams."""
+    try:
+        with path.open("rb") as handle:
+            sample = handle.read(sample_bytes).decode("utf-8", errors="ignore")
+    except OSError:
+        return False
+    lowered = sample.lstrip().casefold()
+    if "#extm3u" in lowered or lowered.startswith("[playlist]"):
+        return True
+    if lowered.startswith("<?xml") and (
+        "<playlist" in lowered or "<tracklist" in lowered
+    ):
+        return True
+    return any(URL_RE.match(line.strip()) for line in sample.splitlines())
+
+
+def _materialize_direct_hls_source(spec: SourceSpec, target: Path) -> None:
+    """Transforma a URL HLS descoberta em uma fonte IPTV de uma entrada.
+
+    Analisar o manifesto baixado como lista de canais produzia zero entradas
+    (segmentos normalmente são relativos) ou, pior, publicava variantes/segmentos
+    internos. O stream correto é a URL da própria fonte.
+    """
+    title = spec.name or "stream-hls"
+    target.write_text(
+        "#EXTM3U\n"
+        f'#EXTINF:-1 tvg-name="{escape_attr(title)}" '
+        f'group-title="{escape_attr(spec.group)}",{title}\n'
+        f"{spec.url}\n",
+        encoding="utf-8",
+    )
+
+
 def _fetch_manifest_entry(
     spec: SourceSpec, target: Path, ok: bool, detail: str, size: int
 ) -> dict[str, object]:
@@ -3195,6 +3292,19 @@ def _fetch_manifest_entry(
         detail = f"{detail} | rejeitado: conteudo parece pagina de erro (marcador: {error_marker!r})"
         size = 0
 
+    direct_stream = bool(ok and target.exists() and _looks_like_hls_manifest(target))
+    if direct_stream:
+        _materialize_direct_hls_source(spec, target)
+        # ``bytes`` continua sendo o volume realmente baixado; ``lines``
+        # descreve o artefato materializado que seguirá para o merge.
+        detail = f"{detail} | direct_hls=materialized"
+    elif ok and target.exists() and not _looks_like_playlist_content(target):
+        target.unlink(missing_ok=True)
+        ok = False
+        size = 0
+        detail = f"{detail} | rejeitado: conteúdo não contém playlist nem stream"
+
+    status_match = re.search(r"\bhttp=(\d{3})\b", detail, re.IGNORECASE)
     entry: dict[str, object] = {
         "name": spec.name,
         "group": spec.group,
@@ -3203,7 +3313,9 @@ def _fetch_manifest_entry(
         "status": "ok" if ok and size > 0 else "fail",
         "bytes": size,
         "detail": detail,
+        "http_status": int(status_match.group(1)) if status_match else None,
         "mode": spec.mode,
+        "direct_stream": direct_stream,
     }
     if ok and target.exists():
         with target.open("r", encoding="utf-8", errors="ignore") as fh:
@@ -3431,16 +3543,23 @@ def fetch_sources(
     )
     if use_async_fetch and fetch_specs:
         try:
-            jobs = [
-                HttpDownloadJob(
-                    key=str(idx),
-                    url=spec.url,
-                    target=out_dir / slugify(spec.group) / f"{slugify(spec.name)}.m3u",
-                    authorization=extract_auth(spec.url)[1],
-                    max_bytes=DEFAULT_FETCH_MAX_BYTES,
+            jobs = []
+            for idx, spec in fetch_specs:
+                clean_url, authorization = extract_auth(spec.url)
+                jobs.append(
+                    HttpDownloadJob(
+                        key=str(idx),
+                        # aiohttp recusa URL com userinfo quando o mesmo request
+                        # também leva Authorization. A extração precisa ocorrer
+                        # antes de montar o job, não apenas para o header.
+                        url=clean_url,
+                        target=out_dir
+                        / slugify(spec.group)
+                        / f"{slugify(spec.name)}.m3u",
+                        authorization=authorization,
+                        max_bytes=DEFAULT_FETCH_MAX_BYTES,
+                    )
                 )
-                for idx, spec in fetch_specs
-            ]
             downloaded, _host_stats = run_http_download_batch(
                 jobs=jobs,
                 timeout_seconds=timeout,
@@ -3522,7 +3641,6 @@ def fetch_sources(
                     )
 
     # F4: mirror/cache para fontes que falharam — não perde a fonte inteira no run.
-    recovered_seen = 0
     for idx, spec in enumerate(specs):
         slot = manifest[idx]
         if slot is None or slot["status"] == "ok" or bool(slot.get("backoff_skipped")):
@@ -3531,7 +3649,6 @@ def fetch_sources(
         recovered = _recover_failed_fetch(spec, target, today, timeout)
         if recovered is not None:
             manifest[idx] = recovered
-            recovered_seen += 1
             fail_seen -= 1
             feedback(
                 f"fetch: fonte {spec.name} recuperada ({recovered['detail']})",
@@ -3577,6 +3694,11 @@ def fetch_sources(
                             url_ref=str(item["url"]),
                             group=str(item["group"]),
                             status=str(item["status"]),
+                            http_status=(
+                                int(cast(Any, item["http_status"]))
+                                if item.get("http_status") is not None
+                                else None
+                            ),
                             bytes_count=int(cast(Any, item.get("bytes", 0))),
                             detail=str(item.get("detail", "")),
                             raw_path=str(item.get("file", "")),
@@ -3679,7 +3801,6 @@ def merge_playlists(
             file.stem, str(file), file.parent.name, "raw download", "fetch"
         )
         parsed_count = 0
-        kept = 0
         capped = False
         for ordinal, entry in enumerate(
             iter_playlist_file(
@@ -4768,9 +4889,17 @@ def scan_logos(input_file: Path | None = None) -> dict[str, object]:
             adopted_logos[entry.url] = accessible_results[0].url
             if explicit_url:
                 replace_existing_logos.add(entry.url)
+        category = classify_category(
+            entry.title,
+            entry.attrs,
+            source_group_raw=str(entry.attrs.get("iptv-group-raw", entry.source_group)),
+            source=entry.source,
+        )
         for bucket, key in (
             (by_source, entry.source or "unknown"),
             (by_group, entry.source_group or "unknown"),
+            (by_country, category.country or "unknown"),
+            (by_category, category.genre or "unknown"),
         ):
             coverage_row = bucket.setdefault(
                 key,
@@ -4890,8 +5019,6 @@ def scan_logos(input_file: Path | None = None) -> dict[str, object]:
                             final_url=result.final_url,
                             duration_ms=result.duration_ms,
                         )
-                by_country = catalog.logo_breakdown(run.run_id, "country")
-                by_category = catalog.logo_breakdown(run.run_id, "genre")
             except Exception as exc:
                 feedback(
                     f"catalog: nao foi possivel registrar logos ({exc})", level="warn"
@@ -4989,7 +5116,7 @@ def _compute_validation_baseline(today: str, source_ranking: list[dict]) -> None
         return
 
     # Taxa de sucesso global desta rodada
-    total_checked = sum(r["total"] for r in source_ranking)
+    total_checked = sum(r.get("tested", r["total"]) for r in source_ranking)
     if total_checked < _ALERT_MIN_ENTRIES:
         return
     total_valid = sum(r["valid"] for r in source_ranking)
@@ -5013,7 +5140,10 @@ def _compute_validation_baseline(today: str, source_ranking: list[dict]) -> None
             if checked >= _ALERT_MIN_ENTRIES:
                 historical_rates.append((valid / checked) * 100)
             for row in data.get("source_ranking", []) or []:
-                if not isinstance(row, dict) or int(row.get("total", 0) or 0) < 10:
+                if (
+                    not isinstance(row, dict)
+                    or int(row.get("tested", row.get("total", 0)) or 0) < 10
+                ):
                     continue
                 historical_sources.setdefault(str(row.get("source", "")), []).append(
                     float(row.get("success_rate", 0) or 0)
@@ -5051,7 +5181,7 @@ def _compute_validation_baseline(today: str, source_ranking: list[dict]) -> None
     for row in source_ranking:
         source = str(row.get("source", ""))
         samples = historical_sources.get(source, [])
-        if row.get("total", 0) < 10 or len(samples) < 2:
+        if row.get("tested", row.get("total", 0)) < 10 or len(samples) < 2:
             continue
         source_baseline = float(statistics.median(samples))
         source_drop = source_baseline - float(row.get("success_rate", 0) or 0)
@@ -5067,7 +5197,19 @@ def _compute_validation_baseline(today: str, source_ranking: list[dict]) -> None
         )
 
 
-_HOST_DOWN_MARKERS = ("timeout", "=000", "exception:", "connection", "refused")
+_HOST_DOWN_MARKERS = (
+    "timeout",
+    "timed out",
+    "=000",
+    "exception:",
+    "connection",
+    "refused",
+    "failed to resolve",
+    "name or service not known",
+    "network is unreachable",
+    "no route to host",
+    "server disconnected",
+)
 
 
 def _is_host_down_failure(detail: str) -> bool:
@@ -5108,7 +5250,10 @@ def _is_untested_skip(detail: str) -> bool:
     contar ``not_tested``, para que a histerese e o relatório nunca discordem
     sobre o que foi testado.
     """
-    return detail.startswith("[host-prefilter]") or "failure=skipped_host" in detail
+    return (
+        detail.startswith(("[host-prefilter]", "[circuit-breaker]"))
+        or "failure=skipped_host" in detail
+    )
 
 
 def _grace_key(url: str) -> str:
@@ -5424,12 +5569,15 @@ def validate_playlist(
     checked_so_far = len(results)
     cache_updates: list[tuple[str, bool, str, float | None]] = []
     preflighted_urls: set[str] = set()
+    preflight_details: dict[str, str] = {}
     http_stage_counts: dict[str, int] = {}
     http_stage_durations: dict[str, list[float]] = {}
     adaptive_host_stats: dict[str, dict[str, int | float]] = {}
     circuit_skipped = 0
+    async_preflight_deferred = 0
     use_async_http = (
         DEFAULT_ASYNC_HTTP
+        and DEFAULT_HTTP_PREFLIGHT
         and not socks_proxy_configured()
         and validate_stream is _DEFAULT_VALIDATE_STREAM
         and validate_stream_timed is _DEFAULT_VALIDATE_STREAM_TIMED
@@ -5463,6 +5611,10 @@ def validate_playlist(
                     max_bytes=max(1024, DEFAULT_HTTP_MAX_BYTES),
                     retries=max(0, DEFAULT_HTTP_RETRIES),
                     retry_budget_per_host=max(0, DEFAULT_HTTP_RETRY_BUDGET_PER_HOST),
+                    # Usa o mesmo limiar do breaker ativo. O padrão interno de
+                    # três falhas abria cedo demais e devolvia milhares de
+                    # SKIPPED_HOST antes de observar URLs suficientes.
+                    failure_threshold=max(1, DEFAULT_HOST_CIRCUIT_THRESHOLD),
                 )
                 http_remaining: list[Entry] = []
                 for entry in to_test:
@@ -5478,15 +5630,23 @@ def validate_playlist(
                             stage_result.duration_ms
                         )
                     if not outcome.ok:
+                        if outcome.failure is FailureKind.SKIPPED_HOST:
+                            # O circuito adaptativo do preflight protege a
+                            # sessão HTTP, mas não observou esta URL. Encaminhe
+                            # ao estágio ativo, cujo breaker possui histerese e
+                            # sondas próprias, em vez de transformar ausência
+                            # de teste em resultado inválido/cacheável.
+                            http_remaining.append(entry)
+                            async_preflight_deferred += 1
+                            continue
                         detail = f"[http] {outcome.compact_detail()}"
                         results.append((entry, False, detail))
                         cache_updates.append(
                             (entry.url, False, detail, outcome.latency_ms)
                         )
-                        if outcome.failure is FailureKind.SKIPPED_HOST:
-                            circuit_skipped += 1
                         continue
                     preflighted_urls.add(entry.url)
+                    preflight_details[entry.url] = outcome.detail
                     latency_map[entry.url] = outcome.latency_ms
                     if DEFAULT_ACTIVE_PROBE:
                         http_remaining.append(entry)
@@ -5601,6 +5761,7 @@ def validate_playlist(
                 if latency_ms is not None:
                     latency_map[entry.url] = latency_ms
                 if entry.url in preflighted_urls:
+                    detail = f"{detail} | preflight={preflight_details[entry.url]}"
                     http_stage_counts["active_probe"] = (
                         http_stage_counts.get("active_probe", 0) + 1
                     )
@@ -5704,6 +5865,7 @@ def validate_playlist(
                             detail,
                             latency_map.get(entry.url),
                             detail.startswith("[cache]"),
+                            tested=not _is_untested_skip(detail),
                         )
             except Exception as exc:
                 feedback(
@@ -5750,18 +5912,26 @@ def validate_playlist(
         )
 
     source_total: dict[str, int] = {}
+    source_tested: dict[str, int] = {}
+    source_not_tested: dict[str, int] = {}
     source_ok: dict[str, int] = {}
     source_score: dict[str, float] = {}
-    for entry, ok, _ in results:
-        source_total[entry.source] = source_total.get(entry.source, 0) + 1
+    for entry, ok, detail in results:
+        source = entry.source
+        source_total[source] = source_total.get(source, 0) + 1
+        if _is_untested_skip(detail):
+            source_not_tested[source] = source_not_tested.get(source, 0) + 1
+            continue
+        source_tested[source] = source_tested.get(source, 0) + 1
         if ok:
-            source_ok[entry.source] = source_ok.get(entry.source, 0) + 1
+            source_ok[source] = source_ok.get(source, 0) + 1
 
-    for source, total_count in source_total.items():
+    for source in source_total:
         ok_count = source_ok.get(source, 0)
+        tested_count = source_tested.get(source, 0)
         richness = source_richness.get(source, 0.0)
         source_score[source] = round(
-            (ok_count / max(1, total_count)) * 100 + richness,
+            (ok_count / max(1, tested_count)) * 100 + richness,
             2,
         )
 
@@ -5802,15 +5972,23 @@ def validate_playlist(
     ranking_rows = []
     for source, total in sorted(
         source_total.items(),
-        key=lambda kv: (-source_ok.get(kv[0], 0) / max(1, kv[1]), -kv[1], kv[0]),
+        key=lambda kv: (
+            -source_ok.get(kv[0], 0) / max(1, source_tested.get(kv[0], 0)),
+            -source_tested.get(kv[0], 0),
+            kv[0],
+        ),
     ):
         valid_count = source_ok.get(source, 0)
-        failure_count = total - valid_count
-        success = round((valid_count / total) * 100, 2) if total else 0.0
+        tested_count = source_tested.get(source, 0)
+        not_tested_source = source_not_tested.get(source, 0)
+        failure_count = tested_count - valid_count
+        success = round((valid_count / tested_count) * 100, 2) if tested_count else 0.0
         ranking_rows.append(
             {
                 "source": source,
                 "total": total,
+                "tested": tested_count,
+                "not_tested": not_tested_source,
                 "valid": valid_count,
                 "invalid": failure_count,
                 "success_rate": success,
@@ -5868,6 +6046,8 @@ def validate_playlist(
             "used": bool(http_stage_counts),
             "fallback_reason": "socks_proxy"
             if socks_proxy_configured()
+            else "preflight_disabled"
+            if not DEFAULT_HTTP_PREFLIGHT
             else ""
             if use_async_http
             else "legacy_or_monkeypatched",
@@ -5876,10 +6056,12 @@ def validate_playlist(
             "max_bytes": DEFAULT_HTTP_MAX_BYTES,
             "retries": DEFAULT_HTTP_RETRIES,
             "retry_budget_per_host": DEFAULT_HTTP_RETRY_BUDGET_PER_HOST,
+            "failure_threshold": DEFAULT_HOST_CIRCUIT_THRESHOLD,
         },
         "validation_stages": stage_metrics,
         "adaptive_hosts": adaptive_host_stats,
         "circuit_skipped": circuit_skipped,
+        "async_preflight_deferred": async_preflight_deferred,
         "circuit_breaker_enabled": DEFAULT_HOST_CIRCUIT_BREAKER,
         "circuit_breaker_threshold": DEFAULT_HOST_CIRCUIT_THRESHOLD,
         "circuit_tripped_hosts": sorted(tripped_hosts),
@@ -5917,13 +6099,24 @@ def validate_playlist(
     with (report_dir / "ranking.csv").open("w", encoding="utf-8", newline="") as fh:
         writer = csv.writer(fh)
         writer.writerow(
-            ["source", "total", "valid", "invalid", "success_rate", "score"]
+            [
+                "source",
+                "total",
+                "tested",
+                "not_tested",
+                "valid",
+                "invalid",
+                "success_rate",
+                "score",
+            ]
         )
         for row in ranking_rows:
             writer.writerow(
                 [
                     row["source"],
                     row["total"],
+                    row["tested"],
+                    row["not_tested"],
                     row["valid"],
                     row["invalid"],
                     row["success_rate"],
@@ -6046,11 +6239,13 @@ def validate_playlist(
 def render_validation_report_html(report: dict, report_dir: Path) -> Path:
     """Gera relatório HTML visual de validação em report_dir/report.html."""
     today = report.get("today", today_str())
-    total = max(1, report.get("total_checked", 1))
+    total = max(0, int(report.get("total_checked", 0) or 0))
+    tested = max(0, int(report.get("tested_total", total) or 0))
+    not_tested = max(0, int(report.get("not_tested", total - tested) or 0))
     valid = report.get("valid", 0)
     invalid = report.get("invalid", 0)
     cache_hits = report.get("cache_hits", 0)
-    success_pct = round((valid / total) * 100, 1)
+    success_pct = round((valid / tested) * 100, 1) if tested else 0.0
     color_pct = (
         "#34d399"
         if success_pct >= 70
@@ -6059,20 +6254,21 @@ def render_validation_report_html(report: dict, report_dir: Path) -> Path:
     ranking = report.get("source_ranking", [])
     top_failures = report.get("top_failures", [])
     invalid_samples = report.get("invalid_samples", [])
-    host_prefilter_skipped = report.get("host_prefilter_skipped", 0)
-    tested_success_rate = report.get("tested_success_rate")
+    raw_success_rate = report.get("raw_success_rate")
 
-    effective_rate_card = ""
-    if host_prefilter_skipped:
-        eff_pct = (
-            tested_success_rate if tested_success_rate is not None else success_pct
+    raw_rate_card = ""
+    if not_tested:
+        raw_pct = (
+            float(raw_success_rate)
+            if raw_success_rate is not None
+            else round(valid / max(1, total) * 100, 1)
         )
-        eff_color = (
-            "#34d399" if eff_pct >= 70 else ("#fbbf24" if eff_pct >= 40 else "#fb7185")
+        raw_color = (
+            "#34d399" if raw_pct >= 70 else ("#fbbf24" if raw_pct >= 40 else "#fb7185")
         )
-        effective_rate_card = (
-            f'<div class="card"><div class="val" style="color:{eff_color}">{eff_pct}%</div>'
-            f'<div class="lbl">taxa efetiva (excl. {host_prefilter_skipped:,} prefiltrados)</div></div>'
+        raw_rate_card = (
+            f'<div class="card"><div class="val" style="color:{raw_color}">{raw_pct}%</div>'
+            '<div class="lbl">taxa sobre o pool inteiro</div></div>'
         )
 
     def esc(s: str) -> str:
@@ -6093,6 +6289,8 @@ def render_validation_report_html(report: dict, report_dir: Path) -> Path:
             f"<tr>"
             f"<td>{esc(row.get('source', ''))}</td>"
             f"<td class='num'>{row.get('total', 0)}</td>"
+            f"<td class='num'>{row.get('tested', row.get('total', 0))}</td>"
+            f"<td class='num'>{row.get('not_tested', 0)}</td>"
             f"<td class='num' style='color:#34d399'>{row.get('valid', 0)}</td>"
             f"<td class='num' style='color:#fb7185'>{row.get('invalid', 0)}</td>"
             f"<td class='num' style='color:{bar_color}'><b>{rate:.1f}%</b>{bar}</td>"
@@ -6201,17 +6399,19 @@ li:last-child{{border-bottom:none}}
 <p class="sub">{esc(today)} · {esc(report.get("input", ""))} · timeout={report.get("timeout", 0)}s · workers={report.get("workers", 0)}</p>
 
 <div class="cards">
-  <div class="card"><div class="val">{total:,}</div><div class="lbl">verificados{esc(cache_note)}</div></div>
+  <div class="card"><div class="val">{total:,}</div><div class="lbl">pool</div></div>
+  <div class="card"><div class="val">{tested:,}</div><div class="lbl">testados{esc(cache_note)}</div></div>
+  <div class="card"><div class="val" style="color:#8b949e">{not_tested:,}</div><div class="lbl">não testados</div></div>
   <div class="card"><div class="val" style="color:#34d399">{valid:,}</div><div class="lbl">válidos</div></div>
-  <div class="card"><div class="val" style="color:#fb7185">{invalid:,}</div><div class="lbl">inválidos</div></div>
-  <div class="card"><div class="val" style="color:{color_pct}">{success_pct}%</div><div class="lbl">taxa de sucesso (bruta)</div></div>
-  {effective_rate_card}
+  <div class="card"><div class="val" style="color:#fb7185">{invalid:,}</div><div class="lbl">inválidos testados</div></div>
+  <div class="card"><div class="val" style="color:{color_pct}">{success_pct}%</div><div class="lbl">taxa de sucesso entre testados</div></div>
+  {raw_rate_card}
   <div class="card"><div class="val" style="color:#8b949e">{cache_hits:,}</div><div class="lbl">cache hits</div></div>
 </div>
 
 <h2>Ranking por fonte ({len(ranking)} fontes)</h2>
 <table>
-<thead><tr><th>Fonte</th><th class="num">Total</th><th class="num">Válidos</th><th class="num">Inválidos</th><th class="num">Taxa</th></tr></thead>
+<thead><tr><th>Fonte</th><th class="num">Pool</th><th class="num">Testados</th><th class="num">Não testados</th><th class="num">Válidos</th><th class="num">Inválidos</th><th class="num">Taxa testada</th></tr></thead>
 <tbody>{ranking_rows_html}</tbody>
 </table>
 
@@ -6246,8 +6446,8 @@ def compare_validations(date_a: str, date_b: str) -> dict:
     b = _load_validation(date_b)
 
     def pct(r: dict) -> float:
-        total = max(1, r.get("total_checked", 1))
-        return round((r.get("valid", 0) / total) * 100, 2)
+        tested = max(1, r.get("tested_total", r.get("total_checked", 1)))
+        return round((r.get("valid", 0) / tested) * 100, 2)
 
     rate_a, rate_b = pct(a), pct(b)
     delta_pct = round(rate_b - rate_a, 2)
@@ -6505,33 +6705,41 @@ def _source_health_summary(
     for row in current_rows:
         source = str(row.get("source", ""))
         total = _coerce_int(row.get("total"))
+        tested = _coerce_int(row.get("tested", total))
+        not_tested = _coerce_int(row.get("not_tested", max(0, total - tested)))
         valid = _coerce_int(row.get("valid"))
         rate = float(row.get("success_rate", 0) or 0)
         previous = previous_by_source.get(source, {})
         previous_total = _coerce_int(previous.get("total"))
+        previous_tested = _coerce_int(previous.get("tested", previous_total))
         previous_valid = _coerce_int(previous.get("valid"))
         previous_rate = float(previous.get("success_rate", 0) or 0)
         comparisons.append(
             {
                 "source": source,
                 "total": total,
+                "tested": tested,
+                "not_tested": not_tested,
                 "valid": valid,
                 "success_rate": round(rate, 2),
                 "contribution_pct": (
                     round(valid / total_valid * 100, 2) if total_valid else 0.0
                 ),
                 "previous_total": previous_total,
+                "previous_tested": previous_tested,
                 "previous_valid": previous_valid,
                 "valid_delta": valid - previous_valid,
                 "valid_delta_pct": _percentage_delta(valid, previous_valid),
                 "rate_delta_pp": (
-                    round(rate - previous_rate, 2) if previous_total else None
+                    round(rate - previous_rate, 2) if previous_tested else None
                 ),
             }
         )
 
     comparable = [
-        row for row in comparisons if row["previous_total"] >= 10 and row["total"] >= 10
+        row
+        for row in comparisons
+        if row["previous_tested"] >= 10 and row["tested"] >= 10
     ]
     regressions = sorted(
         [
@@ -6547,8 +6755,12 @@ def _source_health_summary(
         reverse=True,
     )[:10]
     low_yield = sorted(
-        [row for row in comparisons if row["total"] >= 20 and row["success_rate"] < 10],
-        key=lambda row: (row["success_rate"], -row["total"]),
+        [
+            row
+            for row in comparisons
+            if row["tested"] >= 20 and row["success_rate"] < 10
+        ],
+        key=lambda row: (row["success_rate"], -row["tested"]),
     )[:20]
     contributors = sorted(comparisons, key=lambda row: row["valid"], reverse=True)[:20]
     return {
@@ -6565,7 +6777,7 @@ def _source_health_summary(
         ),
         "sources_with_normalized_entries": len(current_rows),
         "zero_valid": sum(
-            1 for row in comparisons if row["total"] >= 10 and row["valid"] == 0
+            1 for row in comparisons if row["tested"] >= 10 and row["valid"] == 0
         ),
         "low_yield": low_yield,
         "regressions": regressions,
@@ -7001,6 +7213,8 @@ def build_stats() -> dict:
             {
                 "source": str(row.get("source", "")),
                 "total": _coerce_int(row.get("total")),
+                "tested": _coerce_int(row.get("tested", row.get("total"))),
+                "not_tested": _coerce_int(row.get("not_tested")),
                 "valid": _coerce_int(row.get("valid")),
                 "success_rate": float(row.get("success_rate", 0) or 0),
             }
@@ -7570,7 +7784,12 @@ def _daily_refresh_in_run(
         "profiles": timed("profiles", build_profiles),
     }
     if DEFAULT_LOGO_SCAN:
-        report["logos"] = timed("logos", scan_logos)
+        # Logos só têm valor nas URLs que serão publicadas. Escanear o
+        # normalizado validava milhares de imagens de streams já rejeitados e
+        # aumentava a cauda do daily sem melhorar nenhum cliente.
+        report["logos"] = timed(
+            "logos", lambda: scan_logos(CURRENT_DIR / "functional.m3u")
+        )
     stats = timed("stats", build_stats)
     stats["stage_durations_seconds"] = stage_durations
     report["stats"] = stats

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sys
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -181,6 +182,78 @@ def test_discovery_link_extraction_limits_filters_and_resolves_relative() -> Non
     }
 
 
+def test_discovery_is_deterministic_when_duplicate_seed_finishes_first(
+    project_env, monkeypatch
+) -> None:
+    first = pipeline.SourceSpec("seed-a", "https://seed-a.test", "group-a")
+    second = pipeline.SourceSpec("seed-b", "https://seed-b.test", "group-b")
+    shared = "https://allowed.test/shared.m3u"
+    monkeypatch.setattr(pipeline, "load_seed_specs", lambda: [first, second])
+    monkeypatch.setattr(pipeline, "load_allowlist", lambda: [])
+
+    def fetched(seed, *_args):
+        if seed is first:
+            time.sleep(0.03)
+        return seed, shared, None
+
+    monkeypatch.setattr(pipeline, "_discover_fetch_seed", fetched)
+    report = pipeline.discover_sources(workers=2)
+    discovered = Path(report["output"]).read_text(encoding="utf-8")
+
+    assert "disc_seed-a_001|" in discovered
+    assert "|group-a|" in discovered
+    assert "disc_seed-b" not in discovered
+
+
+def test_failed_discovery_seed_keeps_its_previous_candidates(
+    project_env, monkeypatch
+) -> None:
+    latest = project_env["data"] / "discovered" / "latest"
+    latest.mkdir(parents=True)
+    latest.joinpath("discovered_sources.txt").write_text(
+        "disc_seed-a_001|https://old.test/a.m3u|group-a|seed=seed-a;host=old.test|fetch\n",
+        encoding="utf-8",
+    )
+    first = pipeline.SourceSpec("seed-a", "https://seed-a.test", "group-a")
+    second = pipeline.SourceSpec("seed-b", "https://seed-b.test", "group-b")
+    monkeypatch.setattr(pipeline, "load_seed_specs", lambda: [first, second])
+    monkeypatch.setattr(pipeline, "load_allowlist", lambda: [])
+
+    def fetched(seed, *_args):
+        if seed is first:
+            return seed, None, "offline"
+        return seed, "https://new.test/b.m3u", None
+
+    monkeypatch.setattr(pipeline, "_discover_fetch_seed", fetched)
+    report = pipeline.discover_sources(workers=2)
+    output = Path(report["output"]).read_text(encoding="utf-8")
+
+    assert report["preserved_from_previous"] == 1
+    assert "https://old.test/a.m3u" in output
+    assert "https://new.test/b.m3u" in output
+
+
+def test_empty_discovery_preserves_last_known_good_inventory(
+    project_env, monkeypatch
+) -> None:
+    latest = project_env["data"] / "discovered" / "latest"
+    latest.mkdir(parents=True)
+    previous = "old|https://old.test/list.m3u|old|stable|fetch\n"
+    latest.joinpath("discovered_sources.txt").write_text(previous, encoding="utf-8")
+    seed = pipeline.SourceSpec("seed", "https://seed.test", "group")
+    monkeypatch.setattr(pipeline, "load_seed_specs", lambda: [seed])
+    monkeypatch.setattr(pipeline, "load_allowlist", lambda: [])
+    monkeypatch.setattr(
+        pipeline, "_discover_fetch_seed", lambda *_args: (seed, "sem links", None)
+    )
+
+    report = pipeline.discover_sources(workers=1)
+
+    assert report["discovered"] == 0
+    assert report["latest_updated"] is False
+    assert latest.joinpath("discovered_sources.txt").read_text() == previous
+
+
 def test_discovery_link_extraction_normalizes_github_and_placeholders() -> None:
     """Links de repositório do GitHub e entidades HTML geravam fetch garantido inútil.
 
@@ -206,6 +279,79 @@ def test_discovery_link_extraction_normalizes_github_and_placeholders() -> None:
         "https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8",
         "https://raw.githubusercontent.com/owner/repo/main/ok.m3u",
     }
+
+
+def test_fetch_manifest_rejects_http_200_without_playlist_content(
+    tmp_path: Path,
+) -> None:
+    spec = pipeline.SourceSpec("fake", "https://source.test/list.m3u", "group")
+    target = tmp_path / "fake.m3u"
+    target.write_text("service temporarily unavailable", encoding="utf-8")
+
+    manifest = pipeline._fetch_manifest_entry(
+        spec, target, True, "http=200", target.stat().st_size
+    )
+
+    assert manifest["status"] == "fail"
+    assert manifest["lines"] == 0
+    assert not target.exists()
+
+
+def test_direct_hls_source_is_materialized_as_one_stream(tmp_path: Path) -> None:
+    spec = pipeline.SourceSpec(
+        "direct-live", "https://stream.test/live.m3u8?token=x", "country/br/direct"
+    )
+    target = tmp_path / "direct.m3u"
+    target.write_text(
+        "#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6,\nsegment-1.ts\n",
+        encoding="utf-8",
+    )
+
+    manifest = pipeline._fetch_manifest_entry(
+        spec, target, True, "http=200", target.stat().st_size
+    )
+    entries = list(pipeline.iter_playlist_file(target, spec))
+
+    assert manifest["status"] == "ok"
+    assert manifest["direct_stream"] is True
+    assert len(entries) == 1
+    assert entries[0].url == spec.url
+    assert entries[0].title == "direct-live"
+
+
+def test_async_fetch_removes_inline_basic_auth_from_request_url(
+    project_env, monkeypatch
+) -> None:
+    spec = pipeline.SourceSpec(
+        "private",
+        "https://user:password@source.test/list.m3u",
+        "private",
+    )
+    captured = []
+    monkeypatch.setattr(pipeline, "load_all_fetch_specs", lambda: [spec])
+    monkeypatch.setattr(pipeline, "DEFAULT_ASYNC_HTTP", True)
+
+    def download_batch(**kwargs):
+        job = kwargs["jobs"][0]
+        captured.append(job)
+        job.target.parent.mkdir(parents=True, exist_ok=True)
+        job.target.write_text(
+            "#EXTM3U\n#EXTINF:-1,Canal\nhttps://stream.test/live.m3u8\n",
+            encoding="utf-8",
+        )
+        return {
+            job.key: pipeline.HttpDownloadResult(
+                job.key, True, 200, job.target.stat().st_size, "audio/x-mpegurl"
+            )
+        }, {}
+
+    monkeypatch.setattr(pipeline, "run_http_download_batch", download_batch)
+    report = pipeline.fetch_sources(workers=1)
+
+    assert report["ok"] == 1
+    assert captured[0].url == "https://source.test/list.m3u"
+    assert captured[0].authorization.startswith("Basic ")
+    assert "password" not in captured[0].url
 
 
 def test_catalog_snapshot_url_metadata_indices_detect_ambiguity(tmp_path: Path) -> None:

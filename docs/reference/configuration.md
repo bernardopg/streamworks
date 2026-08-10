@@ -36,6 +36,18 @@ name|url|group|notes|mode
 | `notes` | não         | Descrição livre                      |
 | `mode`  | não         | `fetch` (padrão) ou `crawl`          |
 
+### Curadoria versionada
+
+O catálogo padrão combina índices oficiais (`iptv-org`, TDTChannels e M3UPT),
+listas FTA com política legal explícita (Free-TV e iptv-ungeoblocked) e uma
+origem secundária com health checks próprios (IPTV Nexus). Todos continuam
+passando pela validação ativa local; o status declarado pelo upstream nunca é
+usado como veredito.
+
+No droplet, `tools/ci/droplet.sh deploy` acrescenta defaults ainda ausentes por
+nome ou URL. Uma linha já existente, mesmo comentada, é preservada para que uma
+implantação não reative quarentenas nem apague fontes adicionadas pela operação.
+
 ### Autenticação
 
 Credenciais embutidas na URL (a senha **não** aparece em logs):
@@ -168,6 +180,8 @@ name|url|group|notes
 - Todas as playlists escritas pelo pipeline saem com `#EXTM3U url-tvg="..."`
 - O comando `streamworks kodi-addon` usa o **primeiro** EPG ativo como `epgPath`
 - Linhas comentadas com `#` ficam documentadas mas não entram nas playlists
+- Os defaults incluem guias dedicados do Brasil e Portugal, o guia comunitário
+  global do iptv-org, Pluto Brasil, M3UPT e o EPG oficial do TDTChannels.
 
 ### Exemplos
 

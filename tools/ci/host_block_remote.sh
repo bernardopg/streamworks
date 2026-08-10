@@ -21,14 +21,24 @@ PIPELINE_LOCK="${STREAMWORKS_PIPELINE_LOCK:-/run/lock/streamworks-pipeline.lock}
 # aplicação e para depurar o critério de colapso sem tocar na blocklist.
 APPLY="${STREAMWORKS_HOST_BLOCK_APPLY:-1}"
 
+# Uma full-validation manual coincidiu com este horário em 2026-08-03 e fez o
+# job desaparecer. Esperar é seguro: a análise precisa do resultado completo e
+# a próxima execução só ocorreria 24 horas depois.
+LOCK_WAIT="${STREAMWORKS_HOST_BLOCK_LOCK_WAIT:-14400}"
 exec 9>"$PIPELINE_LOCK"
-if ! flock -n 9; then
-  echo "$(date '+%F %T %Z') host-block ignorado: pipeline ativo ($PIPELINE_LOCK)"
+started="$(date +%s)"
+if ! flock -w "$LOCK_WAIT" 9; then
+  message="Auto-block não iniciou: pipeline ativo por mais de ${LOCK_WAIT}s."
+  echo "$(date '+%F %T %Z') $message"
+  if [ -x "$NOTIFY" ]; then
+    "$NOTIFY" --warn "Auto-block de hosts adiado" "$message" || true
+  fi
   exit 75
 fi
+waited=$(( $(date +%s) - started ))
 
 echo "=============================================="
-echo "StreamWorks host-block — $(date '+%F %T %Z')"
+echo "StreamWorks host-block — $(date '+%F %T %Z') (lock aguardado: ${waited}s)"
 
 args=(cli hosts-block --collapse)
 if [ "$APPLY" = "1" ]; then

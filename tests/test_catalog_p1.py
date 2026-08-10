@@ -137,6 +137,23 @@ def test_consumer_metadata_is_keyed_by_opaque_fingerprint(tmp_path):
     assert "private" not in repr(value)
 
 
+def test_catalog_records_unobserved_validation_as_skipped(tmp_path):
+    path = tmp_path / "catalog.db"
+    run = PipelineRun.create([])
+    entry = _entry("https://stream.test/live.m3u8")
+    with CatalogStore(path) as store:
+        store.upsert_run(run)
+        store.record_entry(run, entry, 1)
+        store.record_validation(
+            run, entry, False, "[circuit-breaker]", None, False, tested=False
+        )
+        row = store.connection.execute(
+            "SELECT status, stage FROM validation_results"
+        ).fetchone()
+
+    assert tuple(row) == ("skipped", "skipped")
+
+
 def test_catalog_persists_only_opaque_identity_for_tokenized_url(tmp_path):
     path = tmp_path / "catalog.db"
     run = PipelineRun.create([])

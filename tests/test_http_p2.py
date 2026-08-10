@@ -99,9 +99,34 @@ def test_http_helper_boundaries_and_uninitialized_client(tmp_path):
     assert iptv_http._is_hls("https://x.test/a", "application/mpegurl", b"") is True
     assert iptv_http._is_hls("https://x.test/a", "", b" #EXTM3U") is True
     assert (
-        iptv_http._manifest_first_reference(b"#EXTM3U\n# comment\nseg.ts\n") == "seg.ts"
+        iptv_http._manifest_probe_reference(b"#EXTM3U\n# comment\nseg.ts\n") == "seg.ts"
     )
-    assert iptv_http._manifest_first_reference(b"#EXTM3U\n") is None
+    # Em playlist live, o primeiro segmento é o mais antigo e pode sair da
+    # janela entre o GET do manifesto e o probe. O último é o mais fresco.
+    assert (
+        iptv_http._manifest_probe_reference(
+            b"#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:10\nold.ts\nnew.ts\n"
+        )
+        == "new.ts"
+    )
+    # Manifesto master referencia playlists, não segmentos; preserva a
+    # primeira variante para não confundir a ordem de preferência do servidor.
+    assert (
+        iptv_http._manifest_probe_reference(
+            b"#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nlow.m3u8\n"
+            b"#EXT-X-STREAM-INF:BANDWIDTH=2\nhigh.m3u8\n"
+        )
+        == "low.m3u8"
+    )
+    assert iptv_http._manifest_probe_reference(b"#EXTM3U\n") is None
+    # O Range pode encerrar no meio da última URI; ela não deve ser sondada.
+    assert (
+        iptv_http._manifest_probe_reference(
+            b"#EXTM3U\n#EXTINF:6,\ncomplete.ts\n#EXTINF:6,\ntrunca",
+            truncated=True,
+        )
+        == "complete.ts"
+    )
 
     client = AsyncHttpClient(timeout_seconds=1, user_agent="test")
     try:
@@ -410,6 +435,28 @@ def test_failure_classifier_covers_tls_dns_and_connect(monkeypatch):
     assert iptv_http._failure_from_exception(ConnectError()) is FailureKind.CONNECT
 
 
+def test_download_failure_preserves_http_status_and_detail(tmp_path) -> None:
+    server, base = _server()
+    try:
+        results, _hosts = run_http_download_batch(
+            jobs=[HttpDownloadJob("missing", f"{base}/does-not-exist", tmp_path / "x")],
+            timeout_seconds=2,
+            user_agent="StreamWorks-Test",
+            max_connections=1,
+            max_per_host=1,
+            retries=0,
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+
+    result = results["missing"]
+    assert result.ok is False
+    assert result.status == 404
+    assert result.failure is FailureKind.HTTP_4XX
+    assert result.detail == "http=404"
+
+
 def test_download_without_range_sends_authorization_and_circuit_can_skip(
     tmp_path, monkeypatch
 ):
@@ -522,6 +569,96 @@ def test_pipeline_uses_async_preflight_and_emits_stage_metrics(
     assert report["invalid"] == 1
     assert report["async_http"]["used"] is True
     assert "http_preflight" in saved["validation_stages"]
+
+
+def test_pipeline_disables_async_preflight_for_exhaustive_validation(
+    project_env, monkeypatch
+):
+    current = project_env["current"]
+    url = "https://stream.example/live.m3u8"
+    current.joinpath("normalized.m3u").write_text(
+        make_m3u(("one", "Canal", url)), encoding="utf-8"
+    )
+    calls: list[str] = []
+
+    def active(value, *_args, **_kwargs):
+        calls.append(value)
+        return True, "ffmpeg-ok"
+
+    monkeypatch.setattr(iptv_pipeline, "DEFAULT_HTTP_PREFLIGHT", False)
+    monkeypatch.setattr(iptv_pipeline, "DEFAULT_ASYNC_HTTP", True)
+    monkeypatch.setattr(iptv_pipeline, "DEFAULT_HOST_PREFILTER", False)
+    monkeypatch.setattr(iptv_pipeline, "validate_stream", active)
+    monkeypatch.setattr(
+        iptv_pipeline,
+        "run_http_validation_batch",
+        lambda **_kwargs: pytest.fail(
+            "preflight desativado não pode chamar HTTP batch"
+        ),
+    )
+
+    report = iptv_pipeline.validate_playlist(
+        current / "normalized.m3u", timeout=2, workers=1, use_cache=False
+    )
+
+    assert calls == [url]
+    assert report["valid"] == 1
+    assert report["async_http"]["used"] is False
+    assert report["async_http"]["fallback_reason"] == "preflight_disabled"
+
+
+def test_pipeline_falls_back_to_active_probe_when_async_host_circuit_skips(
+    project_env, monkeypatch
+):
+    """Um circuito de preflight não pode virar veredito e impedir o teste real."""
+    current = project_env["current"]
+    url = "https://temporarily-open.example/live.m3u8"
+    current.joinpath("normalized.m3u").write_text(
+        make_m3u(("one", "Canal", url)), encoding="utf-8"
+    )
+
+    batch_kwargs = {}
+
+    def skipped_batch(**kwargs):
+        batch_kwargs.update(kwargs)
+        return (
+            {
+                url: HttpValidationResult(
+                    url,
+                    False,
+                    (),
+                    FailureKind.SKIPPED_HOST,
+                    "host circuit open",
+                )
+            },
+            {},
+        )
+
+    active_calls: list[str] = []
+
+    def active_probe(value, *_args, **_kwargs):
+        active_calls.append(value)
+        return True, "active-ok", 12.0
+
+    monkeypatch.setattr(iptv_pipeline, "run_http_validation_batch", skipped_batch)
+    monkeypatch.setattr(iptv_pipeline, "validate_stream_timed", active_probe)
+    monkeypatch.setattr(iptv_pipeline, "_DEFAULT_VALIDATE_STREAM_TIMED", active_probe)
+    monkeypatch.setattr(iptv_pipeline, "DEFAULT_ACTIVE_PROBE", True)
+    monkeypatch.setattr(iptv_pipeline, "DEFAULT_HOST_PREFILTER", False)
+    monkeypatch.setattr(iptv_pipeline, "DEFAULT_ASYNC_HTTP", True)
+
+    report = iptv_pipeline.validate_playlist(
+        current / "normalized.m3u", timeout=2, workers=1, use_cache=False
+    )
+
+    assert active_calls == [url]
+    assert (
+        batch_kwargs["failure_threshold"]
+        == iptv_pipeline.DEFAULT_HOST_CIRCUIT_THRESHOLD
+    )
+    assert report["valid"] == 1
+    assert report["not_tested"] == 0
+    assert report["async_preflight_deferred"] == 1
 
 
 def test_fetch_sources_uses_async_batch_for_http_sources(project_env, monkeypatch):

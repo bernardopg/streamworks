@@ -28,8 +28,8 @@ CRON_TZ=Europe/Berlin
 # Snapshot atômico e catálogo no mesmo run_id. A rodada da tarde pula discovery.
 0 2 * * * ${ROOT}/tools/ci/run_pipeline_remote.sh >> ${ROOT}/logs/cron.log 2>&1
 0 14 * * * ${ROOT}/tools/ci/run_pipeline_remote.sh >> ${ROOT}/logs/cron.log 2>&1
-# Full-validation semanal após a janela noturna de sábado. Usa o mesmo flock;
-# se o daily ainda estiver ativo, sai 75 e o watchdog acusa falta de frescor.
+# Full-validation semanal após a janela noturna de sábado. Usa o mesmo flock e
+# espera até duas horas pela cauda do daily antes de sair 75.
 30 6 * * 6 ${ROOT}/tools/ci/run_full_validation_remote.sh >> ${ROOT}/logs/full-cron.log 2>&1
 # Verifica as duas janelas sem depender do fuso do sistema.
 0 9,21 * * * ${ROOT}/tools/ci/watchdog.sh >> ${ROOT}/logs/watchdog.log 2>&1
