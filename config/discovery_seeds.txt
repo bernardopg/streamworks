@@ -30,3 +30,11 @@ ungeoblocked_repo|https://github.com/matte-oss/iptv-ungeoblocked|discovery|Playl
 ungeoblocked_readme_raw|https://raw.githubusercontent.com/matte-oss/iptv-ungeoblocked/main/README.md|discovery|README cru com recortes por país|crawl
 iptv_nexus_repo|https://github.com/dearbulut/iptv|discovery|Catálogo FTA com health scoring e playlists funcionais|crawl
 iptv_nexus_readme_raw|https://raw.githubusercontent.com/dearbulut/iptv/main/README.md|discovery|README cru com índices publicados no GitHub Pages|crawl
+
+# Alternativas auditadas em 2026-08-11. Seeds só ampliam descoberta; um link
+# descoberto ainda precisa passar por allowlist, normalização e validação local.
+paratv_readme_raw|https://raw.githubusercontent.com/Paradise-91/ParaTV/main/README.md|discovery|ParaTV: índices de playlists públicas e recortes por país|crawl
+zaman_topu_readme_raw|https://raw.githubusercontent.com/Zaman-Topu/Ip-tv-Collection/main/README.md|discovery|BUG TV: catálogo Active, Geo e Complete com health checks upstream|crawl
+doms9_readme_raw|https://raw.githubusercontent.com/doms9/iptv/default/README.md|discovery|doms9: base, eventos e EPG XMLTV|crawl
+iprtl_readme_raw|https://raw.githubusercontent.com/iprtl/m3u/live/README.md|discovery|iprtl: Freetv, Pluto e guias para PT/BR|crawl
+sportlive18_readme_raw|https://raw.githubusercontent.com/sportlive18/All-Playlist/main/README.md|discovery|sportlive18: índice da playlist combined|crawl

@@ -1288,7 +1288,22 @@ def load_blocked_hosts() -> set[str]:
 
 
 def load_epg_specs() -> list[SourceSpec]:
-    return load_specs(CONFIG_DIR / "epgs.txt")
+    """Carrega EPGs de ``config/epgs.txt`` e, se existir, ``config/epgs.local.txt``.
+
+    O arquivo ``.local.txt`` é gitignored (``config/*.local.txt``) e existe para
+    guias credenciados (ex.: ``xmltv.php?username=...&password=...`` de painéis
+    Xtream) que não podem ir ao repositório. Entradas duplicadas por URL são
+    descartadas — o arquivo rastreado tem precedência.
+    """
+    specs = load_specs(CONFIG_DIR / "epgs.txt")
+    local_path = CONFIG_DIR / "epgs.local.txt"
+    if local_path.is_file():
+        seen = {spec.url for spec in specs}
+        for spec in load_specs(local_path):
+            if spec.url and spec.url not in seen:
+                seen.add(spec.url)
+                specs.append(spec)
+    return specs
 
 
 def _validate_epg_url(url: str) -> str | None:

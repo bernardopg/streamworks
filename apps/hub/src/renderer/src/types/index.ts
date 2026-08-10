@@ -50,6 +50,8 @@ export interface ChannelGroup {
   group: string;
   group_raw?: string;
   genre?: string;
+  /** País ISO-3166 detectado no título/metadados, quando confiável. */
+  country?: string;
   quality: Channel["quality"];
   qualities: Channel["quality"][];
   variant_count: number;

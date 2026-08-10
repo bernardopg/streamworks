@@ -155,6 +155,37 @@
     "max_entries": 500
   },
   {
+    "slug": "brasil-esportes-nexus",
+    "title": "Brasil - Esportes (Nexus)",
+    "description": "Canais esportivos brasileiros validados da fonte global, filtrados pelo país declarado.",
+    "sources": [
+      "global-iptv-nexus-online"
+    ],
+    "regions": [
+      "br"
+    ],
+    "include": [
+      "esporte",
+      "esportes",
+      "sport",
+      "sports",
+      "futebol",
+      "premiere",
+      "sportv",
+      "espn",
+      "fox sports",
+      "combate",
+      "ufc"
+    ],
+    "exclude": [
+      "adult",
+      "xxx",
+      "casino"
+    ],
+    "prefer_validated": true,
+    "max_entries": 200
+  },
+  {
     "slug": "brasil-filmes-series",
     "title": "Brasil - Filmes e Séries",
     "description": "Canais brasileiros de filmes, séries, cinema e blocos 24h.",
@@ -722,6 +753,21 @@
     ],
     "prefer_validated": true,
     "max_entries": 2000
+  },
+  {
+    "slug": "global-alternatives",
+    "title": "Internacional — Alternativas Validadas",
+    "description": "Fontes públicas alternativas; somente entradas aprovadas na validação local.",
+    "sources": [
+      "global-paratv-highest",
+      "global-zaman-active",
+      "global-sportlive18",
+      "br-iprtl-freetv",
+      "br-iprtl-pluto",
+      "doms9-base"
+    ],
+    "prefer_validated": true,
+    "max_entries": 1600
   },
   {
     "slug": "worldwide-ramys",

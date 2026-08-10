@@ -119,6 +119,17 @@ def test_profile_matching_filters_source_include_and_exclude() -> None:
     assert crs._profile_matches_channel(channel, {"include": ["news"]}) is True
 
 
+def test_profile_matching_uses_catalog_country_for_region() -> None:
+    brazilian = {
+        "title": "SporTV 3",
+        "group": "Esportes",
+        "source": "global-iptv-nexus-online",
+        "catalog": {"country": "BR"},
+    }
+    assert crs._profile_matches_channel(brazilian, {"regions": ["br"]}) is True
+    assert crs._profile_matches_channel(brazilian, {"regions": ["us"]}) is False
+
+
 def test_refresh_skips_garbage_titles(monkeypatch, tmp_path: Path) -> None:
     """Títulos com marcadores de lixo (tvg-logo=, chrome/) são descartados (linha 1015)."""
     playlist = tmp_path / "functional.m3u"

@@ -283,6 +283,7 @@ from iptv_catalog import CANONICAL_GENRE_LABELS, CatalogStore  # noqa: E402
 _CATEGORY_MAP: dict[str, str] = {
     # Brasil por categoria
     "brasil-esportes": "esportes",
+    "brasil-esportes-nexus": "esportes",
     "brasil-noticias": "noticias",
     "brasil-filmes-series": "filmes-series",
     "brasil-infantil": "infantil",
@@ -315,6 +316,7 @@ _CATEGORY_MAP: dict[str, str] = {
     "north-america": "internacional",
     "europa": "internacional",
     "global-fast": "internacional",
+    "global-alternatives": "internacional",
     "worldwide-ramys": "internacional",
     # Global por tema
     "news-and-docs": "noticias",
@@ -401,6 +403,11 @@ def _clean_title(title: str) -> str:
     fixed = _fix_mojibake(t)
     if fixed != t and "�" not in fixed:
         t = fixed
+        # Fontes com UTF-8 lido como Latin-1 só revelam o separador "•"
+        # depois da correção; reaplica a limpeza ao título normalizado.
+        t = _TITLE_BULLET_RE.sub("", t).strip()
+        t = _TITLE_PIPE_CC_RE.sub("", t).strip()
+        t = _CODEC_SUFFIX_RE.sub("", t).strip()
     return t or title.strip()
 
 
@@ -440,6 +447,64 @@ _SUPERSCRIPT_RE = re.compile(r"[¹²³⁰-⁹]+")
 _EDGE_NOISE_RE = re.compile(r"^[\s\-\|•·:]+|[\s\-\|•·:]+$")
 # Número de canal colado ao nome: "ESPN2" -> "ESPN 2" (só quando há letra antes).
 _GLUED_NUM_RE = re.compile(r"([A-Za-z])(\d{1,2})$")
+# Prefixos de país fazem parte da identidade editorial, mas não da marca.
+# "BR: ESPN" e "ESPN" seguem como grupos distintos (programação diferente),
+# porém aparecem juntos sob o filtro ESPN.
+_COUNTRY_PREFIX_RE = re.compile(
+    r"^\s*(?P<country>BR|BRA|US|USA|AR|ARG|CL|CHI|CO|COL|MX|MEX|PT|ES|UK|GB)\s*:\s*",
+    re.IGNORECASE,
+)
+_COUNTRY_CODES = {
+    "BR": "BR", "BRA": "BR", "BRAZIL": "BR", "BRASIL": "BR",
+    "US": "US", "USA": "US", "UNITED STATES": "US",
+    "AR": "AR", "ARG": "AR", "ARGENTINA": "AR",
+    "CL": "CL", "CHI": "CL", "CHILE": "CL",
+    "CO": "CO", "COL": "CO", "COLOMBIA": "CO", "COLÔMBIA": "CO",
+    "MX": "MX", "MEX": "MX", "MEXICO": "MX", "MÉXICO": "MX",
+    "PT": "PT", "PORTUGAL": "PT",
+    "ES": "ES", "SPAIN": "ES", "ESPANHA": "ES", "ESPAÑA": "ES",
+    "UK": "GB", "GB": "GB", "UNITED KINGDOM": "GB", "REINO UNIDO": "GB",
+}
+
+
+def _country_code(value: object) -> str:
+    """Normaliza um país de metadados/título para ISO-3166 alpha-2."""
+    raw = str(value or "").strip().upper()
+    if not raw:
+        return ""
+    # tvg-country pode trazer uma lista; basta o primeiro país conhecido.
+    for token in re.split(r"[;,|/]", raw):
+        token = token.strip()
+        if token in _COUNTRY_CODES:
+            return _COUNTRY_CODES[token]
+    return _COUNTRY_CODES.get(raw, "")
+
+
+def _strip_country_prefix(title: str) -> tuple[str, str]:
+    match = _COUNTRY_PREFIX_RE.match(title)
+    if not match:
+        return "", title
+    return _country_code(match.group("country")), title[match.end() :].strip()
+
+
+def _infer_channel_country(
+    title: str, tvg_country: object = "", tvg_id: object = "", group_raw: object = ""
+) -> str:
+    """Obtém país confiável, sem adivinhar a partir do nome da fonte."""
+    for value in (tvg_country, _strip_country_prefix(title)[0]):
+        code = _country_code(value)
+        if code:
+            return code
+    tvg_match = re.search(r"\.([a-z]{2})$", str(tvg_id or ""), re.IGNORECASE)
+    if tvg_match:
+        code = _country_code(tvg_match.group(1))
+        if code:
+            return code
+    raw = str(group_raw or "").replace("_", " ").replace("-", " ")
+    for label, code in _COUNTRY_CODES.items():
+        if len(label) > 2 and label in raw.upper():
+            return code
+    return ""
 
 
 def _strip_accents(text: str) -> str:
@@ -497,29 +562,44 @@ def _channel_group_key(clean_title: str) -> str:
     # Os símbolos saem ANTES do nome-base: o NFKD de `_strip_accents` decompõe
     # letras cercadas em letras normais (Ⓢ → S), e aí "XSport Ⓢ" (UA) viraria
     # "XSPORTS" e colidiria com o XSPORTS brasileiro.
-    stripped = _DECOR_SYMBOL_RE.sub(" ", _NON_BMP_RE.sub(" ", clean_title))
+    country, title_without_country = _strip_country_prefix(clean_title)
+    stripped = _DECOR_SYMBOL_RE.sub(" ", _NON_BMP_RE.sub(" ", title_without_country))
     key = _channel_base_name(stripped) if stripped.strip() else ""
     key = _KEY_PUNCT_RE.sub("", key)
     key = re.sub(r"\s+", "", key).strip()
-    return key or _channel_base_name(clean_title)
+    # Grafias Band Sports/BandSports/Band Esporte apontam para a mesma grade.
+    band_match = re.fullmatch(r"BAND(?:SPORTS?|ESPORTES?)(\d{0,3})", key)
+    if band_match:
+        key = f"BANDSPORTS{band_match.group(1)}"
+    key = key or _channel_base_name(title_without_country)
+    return f"{country}{key}" if country else key
 
 
 def _channel_brand(clean_title: str) -> str:
-    """Marca/emissora do canal: nome-base SEM o número final.
+    """Marca/emissora do canal: nome-base SEM país/número final.
 
-    Agrupa famílias: ESPN/ESPN 2/ESPN 6 -> 'ESPN'; SPORTV/SPORTV 2 -> 'SPORTV';
-    PREMIERE 3/PREMIERE CLUBES -> 'PREMIERE'. Usado para filtros na sidebar.
+    Agrupa famílias: ESPN/BR: ESPN/ESPN 2 -> 'ESPN'; SPORTV/SPORTV 2 ->
+    'SPORTV'. País e número continuam disponíveis no grupo para não misturar
+    programações distintas. Usado para filtros na sidebar.
     """
-    base = _channel_base_name(clean_title)
+    _, title_without_country = _strip_country_prefix(clean_title)
+    base = _channel_base_name(title_without_country)
     # Remove um número de canal no final ("ESPN 2" -> "ESPN").
     brand = re.sub(r"\s+\d{1,3}$", "", base).strip()
+    # "Premiere Clubes" é uma programação da mesma emissora Premiere.
+    # Mantemos o nome completo no card/grupo, mas um único filtro de marca.
+    if brand == "PREMIERE" or brand.startswith("PREMIERE "):
+        return "PREMIERE"
+    compact_brand = re.sub(r"\s+", "", brand)
+    if re.fullmatch(r"BAND(?:SPORTS?|ESPORTES?)", compact_brand):
+        return "BAND SPORTS"
     return brand or base
 
 
 def _channel_display_name(clean_title: str) -> str:
-    """Nome humano do canal para o card: remove só qualidade e tags de feed,
-    preservando acentuação e capitalização originais."""
-    t = _SUPERSCRIPT_RE.sub("", clean_title)
+    """Nome humano do card sem prefixo técnico de país/qualidade/feed."""
+    _, title_without_country = _strip_country_prefix(clean_title)
+    t = _SUPERSCRIPT_RE.sub("", title_without_country)
     t = _VARIANT_TAG_RE.sub("", t)
     t = _QUALITY_TOKEN_RE.sub(" ", t)
     t = _ALT_FEED_RE.sub(" ", t)
@@ -763,12 +843,16 @@ def _build_channel_groups(channels: list[dict]) -> list[dict]:
                 "genre": ch.get("genre", ""),
                 "_seen_urls": set(),
                 "_group_votes": collections.Counter(),
+                "_country_votes": collections.Counter(),
                 "variants": [],
             }
             groups[key] = grp
             order.append(key)
         if ch.get("group"):
             grp["_group_votes"][ch["group"]] += 1
+        country = _country_code((ch.get("catalog") or {}).get("country"))
+        if country:
+            grp["_country_votes"][country] += 1
         grp["_display_candidates"].append(_channel_display_name(ch["title"]))
         for logo in logo_candidates:
             _append_unique(grp["logo_candidates"], logo)
@@ -816,6 +900,12 @@ def _build_channel_groups(channels: list[dict]) -> list[dict]:
             key=lambda q: -_QUALITY_RANK.get(q, 0),
         )
         grp["group"] = _pick_group_label(grp["_group_votes"]) or grp["group"]
+        country_votes = grp["_country_votes"]
+        grp["country"] = (
+            min(country_votes.items(), key=lambda item: (-item[1], item[0]))[0]
+            if country_votes
+            else ""
+        )
         grp["display_name"] = (
             _pick_display_name(grp["_display_candidates"]) or grp["display_name"]
         )
@@ -829,6 +919,7 @@ def _build_channel_groups(channels: list[dict]) -> list[dict]:
                 "group": grp["group"],
                 "group_raw": grp["group_raw"],
                 "genre": grp["genre"],
+                "country": grp["country"],
                 "quality": qualities[0] if qualities else "SD",
                 "qualities": qualities,
                 "variant_count": len(variants),
@@ -856,6 +947,12 @@ def _profile_matches_channel(channel: dict, profile: dict) -> bool:
     exclude = [kw.lower() for kw in profile.get("exclude", [])]
     if exclude and any(kw in title_lower or kw in group_lower for kw in exclude):
         return False
+
+    regions = {str(region).lower() for region in profile.get("regions", [])}
+    if regions:
+        country = _country_code((channel.get("catalog") or {}).get("country")).lower()
+        if not country or country not in regions:
+            return False
 
     return True
 
@@ -1031,7 +1128,16 @@ class ChannelStore:
                     "quality": _detect_quality(raw_title),
                     "tvg_id": attrs.get("tvg-id", ""),
                 }
-                channel["catalog"] = metadata.get(url, {})
+                catalog = dict(metadata.get(url, {}))
+                inferred_country = _infer_channel_country(
+                    raw_title,
+                    attrs.get("tvg-country", ""),
+                    attrs.get("tvg-id", ""),
+                    attrs.get("iptv-group-raw", ""),
+                )
+                if inferred_country and not _country_code(catalog.get("country")):
+                    catalog["country"] = inferred_country
+                channel["catalog"] = catalog
                 channel["logo_candidates"] = _logo_candidates_for_channel(channel)
                 channels.append(channel)
 

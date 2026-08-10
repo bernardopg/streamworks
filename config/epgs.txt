@@ -10,7 +10,10 @@ tdtchannels-spain|https://www.tdtchannels.com/epg/TV.xml.gz|country/es|EPG ofici
 
 # Exemplos antigos citados do iptv-org/epg. Em 2026-04-26 estes URLs retornaram 404.
 # Reative apenas se o upstream voltar a publica-los.
-# br-iptv-org-meuguia|https://iptv-org.github.io/epg/guides/pt/meuguia.tv.epg.xml.gz|country/br|EPG meuguia.tv via iptv-org
-# br-iptv-org-claro|https://iptv-org.github.io/epg/guides/pt/claro.com.br.epg.xml.gz|country/br|EPG claro.com.br via iptv-org
-# br-iptv-org-mi-tv|https://iptv-org.github.io/epg/guides/pt/mi.tv.epg.xml.gz|country/br|EPG mi.tv via iptv-org
+br-iptv-org-meuguia|https://iptv-org.github.io/epg/guides/pt/meuguia.tv.epg.xml.gz|country/br|EPG meuguia.tv via iptv-org
+br-iptv-org-claro|https://iptv-org.github.io/epg/guides/pt/claro.com.br.epg.xml.gz|country/br|EPG claro.com.br via iptv-org
+br-iptv-org-mi-tv|https://iptv-org.github.io/epg/guides/pt/mi.tv.epg.xml.gz|country/br|EPG mi.tv via iptv-org
 mjh-pluto-br|https://i.mjh.nz/PlutoTV/br.xml.gz|country/br|EPG Pluto TV Brasil (i.mjh.nz, atualizado diário — playlists m3u8 do site foram descontinuadas, só EPG)
+doms9-tv|https://raw.githubusercontent.com/doms9/iptv/refs/heads/default/M3U8/TV.xml|global|EPG XMLTV doms9 para a fonte base (auditoria 2026-08-11: XML válido, ~26 MB)
+iptv-com-brazil|https://raw.githubusercontent.com/iptv-com/epg/main/guides/brazil.xml|country/br|EPG iptv-com Brasil (endpoint retornou HTTP na auditoria; revalidar)
+galsfw-brasil|https://raw.githubusercontent.com/galsfw/epg-brasil/refs/heads/main/playlists/canais_ao_vivo_epg.xml|country/br|EPG XMLTV Brasil do galsfw; validar cobertura e atualidade antes de usar como guia preferencial

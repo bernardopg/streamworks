@@ -75,6 +75,12 @@ describe('ChannelCard', () => {
     expect(onPlay).toHaveBeenCalledTimes(3)
   })
 
+  it('mostra a bandeira do país quando o grupo tem origem detectada', () => {
+    renderCard({ ...singleGroup, country: 'BR' })
+
+    expect(screen.getByLabelText('Brasil')).toHaveTextContent('🇧🇷')
+  })
+
   it('grupo com várias variantes abre o seletor e reproduz a variante escolhida', async () => {
     const user = userEvent.setup()
     const { onPlay } = renderCard(multiGroup)

@@ -16,6 +16,9 @@ coverage/
 *.env.test
 config/gui_settings.json
 
+# Local operator overrides (credentialed/personal sources & EPGs)
+config/*.local.txt
+
 # Python caches and build artifacts
 __pycache__/
 *.pyc

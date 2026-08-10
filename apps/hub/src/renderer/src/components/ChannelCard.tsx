@@ -3,6 +3,7 @@ import type { Channel, ChannelGroup, ChannelVariant } from '@/types'
 import { useAppContext } from '@/context/AppContext'
 import ChannelLogo from './ChannelLogo'
 import QualityBadge from './QualityBadge'
+import { countryFlag, countryName } from '@/lib/country'
 
 interface Props {
   group: ChannelGroup
@@ -22,6 +23,9 @@ export default function ChannelCard({ group, onPlay, layout = 'row' }: Props) {
   const active: ChannelVariant = playingVariant ?? group.primary
   const fav = isFavorite(active.id)
   const isNowPlaying = playingVariant != null
+  const country = group.country ?? active.catalog?.country
+  const flag = countryFlag(country)
+  const countryLabel = countryName(country)
 
   // Fecha o popover ao clicar fora ou apertar Esc.
   useEffect(() => {
@@ -98,6 +102,15 @@ export default function ChannelCard({ group, onPlay, layout = 'row' }: Props) {
 
         <div className="absolute left-2 top-2 flex items-center gap-1.5">
           <QualityBadge quality={group.quality} />
+          {flag && countryLabel && (
+            <span
+              className="quality-badge border-white/20 bg-black/35 text-sm leading-none"
+              aria-label={countryLabel}
+              title={countryLabel}
+            >
+              {flag}
+            </span>
+          )}
           {active.catalog?.validation_status === 'ok' && (
             <span className="quality-badge border-sky-400/50 bg-sky-500/20 text-sky-200" title="Validado no snapshot publicado">
               ✓

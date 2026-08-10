@@ -61,6 +61,35 @@ def test_espn_and_espn2_are_different_groups():
     assert crs._channel_base_name("ESPN HD") != crs._channel_base_name("ESPN2 HD")
 
 
+def test_clean_title_removes_enriched_suffix_after_mojibake_fix():
+    assert crs._clean_title("ESPN (720p) â\x80¢ Esportes â\x80¢ iptv-org-br") == "ESPN (720p)"
+
+
+def test_country_prefix_unifies_brand_but_not_channel_identity():
+    assert crs._channel_brand("BR: ESPN 2 HD") == "ESPN"
+    assert crs._channel_display_name("BR: ESPN 2 HD") == "ESPN 2"
+    # Edição brasileira não é a mesma programação da edição sem país.
+    assert crs._channel_group_key("BR: ESPN 2 HD") != crs._channel_group_key(
+        "ESPN 2 HD"
+    )
+
+
+def test_premiere_clubes_and_numbered_channels_share_the_premiere_brand():
+    assert crs._channel_brand("PREMIERE 4 HD") == "PREMIERE"
+    assert crs._channel_brand("BR: Premiere Clubes HD") == "PREMIERE"
+    assert crs._channel_brand("Premiere FC HD") == "PREMIERE"
+    assert crs._channel_display_name("BR: Premiere Clubes HD") == "Premiere Clubes"
+
+
+def test_band_sports_spelling_variants_share_brand_and_group():
+    aliases = ("Band Sports HD", "BandSports HD", "BANDSPORTS HD", "Band Esporte HD")
+    assert {crs._channel_brand(title) for title in aliases} == {"BAND SPORTS"}
+    assert len({crs._channel_group_key(title) for title in aliases}) == 1
+    assert crs._channel_group_key("Band Sports 2 HD") != crs._channel_group_key(
+        "Band Sports HD"
+    )
+
+
 def test_espn2_spacing_variants_merge():
     assert crs._channel_base_name("ESPN2 HD") == crs._channel_base_name("ESPN 2 SD")
 
@@ -195,6 +224,17 @@ def test_group_exposes_brand():
     )
     assert groups[0]["brand"] == "ESPN"
     assert groups[0]["display_name"] == "ESPN 2"
+
+
+def test_group_exposes_detected_country_for_card_badge():
+    channel = _ch("BR: ESPN 2 HD", "http://1")
+    channel["catalog"] = {"country": "BR"}
+
+    group = crs._build_channel_groups([channel])[0]
+
+    assert group["brand"] == "ESPN"
+    assert group["display_name"] == "ESPN 2"
+    assert group["country"] == "BR"
 
 
 def test_variant_label_includes_quality_and_source():
