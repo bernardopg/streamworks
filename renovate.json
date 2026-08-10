@@ -29,7 +29,6 @@
       "matchPackageNames": [
         "pytest",
         "pytest-mock",
-        "ruff",
         "mypy",
         "coverage"
       ],
@@ -40,6 +39,13 @@
       "groupName": "python-dev-deps",
       "automerge": true,
       "automergeType": "pr"
+    },
+    {
+      "description": "Ruff em hold: 0.16.x adiciona ~313 violações de lint pré-existentes. Reabilitar só depois de agendar/executar a migração de lint (ruff check --fix + revisão). Veja !23.",
+      "matchPackageNames": [
+        "ruff"
+      ],
+      "enabled": false
     },
     {
       "description": "Agrupar patch/minor de npm dev-deps em um PR",
