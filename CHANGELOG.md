@@ -7,12 +7,28 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [1.6.0] - 2026-08-11
+
+### Adicionado
+
+- O catálogo unifica marcas de emissoras preservando a identidade de país de
+  cada canal, e ganhou novas fontes ativas e seeds de descoberta.
+- EPGs credenciados podem ser fornecidos via `config/epgs.local.txt`
+  (gitignored), mantendo guias com credenciais fora do versionamento.
+- Os controles do Hub no desktop e a navegação de canais ficaram mais claros,
+  sem sobreposição com os controles nativos da janela.
+
 ### Corrigido
 
 - O watchdog reconhece uma full-validation concluída no dia como publicação
   saudável quando ela é mais recente que o log do daily; assim não alerta
   falsamente por ausência do rodapé `status: ok`, sem ocultar uma falha de
   pipeline posterior.
+
+### Alterado
+
+- `androidx.security:security-crypto` atualizado de `1.1.0-alpha06` para a
+  estável `1.1.0`.
 
 ## [1.5.0] - 2026-08-10
 
@@ -774,7 +790,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Primeira release pública do StreamWorks Hub, pipeline Python e aplicativo
   Android/Android TV.
 
-[Não lançado]: https://gitlab.com/bernardopg/streamworks/-/compare/v1.5.0...main
+[Não lançado]: https://gitlab.com/bernardopg/streamworks/-/compare/v1.6.0...main
+[1.6.0]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.6.0
 [1.5.0]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.5.0
 [1.4.0]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.4.0
 [1.1.13]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.1.13
