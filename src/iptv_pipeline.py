@@ -3932,9 +3932,9 @@ def merge_playlists(
         for host in os.environ.get("IPTV_DEDUP_CANONICAL_DENYLIST", "").split(",")
         if host.strip()
     }
-    entries: list[Entry] = []
     # Conserva toda origem e escolhe representante determinístico só ao final.
     candidates: dict[str, tuple[tuple[object, ...], Entry]] = {}
+    kept_by_source_url: collections.Counter[str] = collections.Counter()
     origins: list[tuple[Entry, int]] = []
     seen_literal: set[str] = set()
     canonical_duplicates = 0
@@ -3996,14 +3996,13 @@ def merge_playlists(
                 ordinal,
             )
             if previous is None or rank < previous[0]:
+                if previous is not None:
+                    kept_by_source_url[previous[1].source_url] -= 1
                 candidates[identity_key] = (rank, entry)
-        # ``kept`` é métrica por arquivo, não por entrada. Calculá-la dentro
-        # do loop tornava o merge quadrático (50k entradas levavam minutos).
-        kept = sum(
-            1
-            for _rank, kept_entry in candidates.values()
-            if kept_entry.source_url == str(file)
-        )
+                kept_by_source_url[entry.source_url] += 1
+        # Métrica incremental: varrer todos os candidatos para cada arquivo
+        # seria O(arquivos × entradas), justamente a forma do catálogo amplo.
+        kept = kept_by_source_url[str(file)]
         stat: dict[str, object] = {
             "file": str(file),
             "parsed": parsed_count,

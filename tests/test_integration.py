@@ -119,6 +119,36 @@ class TestMergePlaylists:
         assert len(report["source_files"]) == 2
         assert all("file" in f and "kept" in f for f in report["source_files"])
 
+    def test_source_kept_counts_track_replaced_candidates(self, project_env):
+        raw = project_env["raw"] / iptv_pipeline.today_str()
+        duplicate = "http://dup.example.com/live.m3u8"
+        _raw_source(
+            raw,
+            "src1",
+            [
+                ("id1", "Canal A", duplicate),
+                ("id2", "Canal B", "http://one.example.com/live.m3u8"),
+            ],
+        )
+        _raw_source(
+            raw,
+            "src2",
+            [
+                ("id1", "Canal A copy", duplicate),
+                ("id3", "Canal C", "http://two.example.com/live.m3u8"),
+            ],
+        )
+
+        report = merge_playlists(raw)
+        kept = {
+            Path(str(row["file"])).parent.name: row["kept"]
+            for row in report["source_files"]
+        }
+
+        assert report["entries"] == 3
+        assert kept == {"src1": 2, "src2": 1}
+        assert sum(kept.values()) == report["entries"]
+
     def test_nonexistent_raw_dir_returns_empty(self, project_env):
         raw = project_env["raw"] / "2000-01-01"  # não existe
 
