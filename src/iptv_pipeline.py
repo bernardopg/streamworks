@@ -346,6 +346,12 @@ DEFAULT_ASYNC_HTTP = _env_flag("IPTV_ASYNC_HTTP", True)
 DEFAULT_HTTP_MAX_CONNECTIONS = int(
     os.environ.get("IPTV_HTTP_MAX_CONNECTIONS", str(DEFAULT_WORKERS))
 )
+# O preflight retém um resultado compacto por URL até o lote terminar. Catálogos
+# exaustivos com centenas de milhares de entradas são divididos para manter o
+# pico de memória independente do tamanho total.
+DEFAULT_HTTP_PREFLIGHT_BATCH_SIZE = max(
+    1, int(os.environ.get("IPTV_HTTP_PREFLIGHT_BATCH_SIZE", "10000"))
+)
 DEFAULT_HTTP_MAX_PER_HOST = int(os.environ.get("IPTV_HTTP_MAX_PER_HOST", "8"))
 DEFAULT_HTTP_MAX_BYTES = int(os.environ.get("IPTV_HTTP_MAX_BYTES", "32768"))
 DEFAULT_HTTP_RETRIES = int(os.environ.get("IPTV_HTTP_RETRIES", "1"))
@@ -5746,6 +5752,7 @@ def validate_playlist(
     adaptive_host_stats: dict[str, dict[str, int | float]] = {}
     circuit_skipped = 0
     async_preflight_deferred = 0
+    async_http_batches = 0
     use_async_http = (
         DEFAULT_ASYNC_HTTP
         and DEFAULT_HTTP_PREFLIGHT
@@ -5754,17 +5761,23 @@ def validate_playlist(
         and validate_stream_timed is _DEFAULT_VALIDATE_STREAM_TIMED
     )
     if use_async_http and to_test:
-        http_entries = [
-            entry
-            for entry in to_test
-            if urlparse(entry.url).scheme.lower() in {"http", "https"}
-        ]
-        if http_entries:
+        http_remaining: list[Entry] = []
+        batch_size = DEFAULT_HTTP_PREFLIGHT_BATCH_SIZE
+        batch_total = (len(to_test) + batch_size - 1) // batch_size
+        aggregate_max_fields = {"limit", "active", "circuit_open_for_ms"}
+        for batch_index, start in enumerate(range(0, len(to_test), batch_size), 1):
+            batch = to_test[start : start + batch_size]
+            http_entries = [
+                entry
+                for entry in batch
+                if urlparse(entry.url).scheme.lower() in {"http", "https"}
+            ]
+            if not http_entries:
+                http_remaining.extend(batch)
+                continue
+            pairs = [(entry.url, extract_auth(entry.url)[1]) for entry in http_entries]
             try:
-                pairs = [
-                    (entry.url, extract_auth(entry.url)[1]) for entry in http_entries
-                ]
-                http_results, adaptive_host_stats = run_http_validation_batch(
+                http_results, batch_host_stats = run_http_validation_batch(
                     urls=pairs,
                     timeout_seconds=max(
                         1, min(timeout, DEFAULT_HTTP_PREFLIGHT_TIMEOUT_EFFECTIVE)
@@ -5787,53 +5800,63 @@ def validate_playlist(
                     # SKIPPED_HOST antes de observar URLs suficientes.
                     failure_threshold=max(1, DEFAULT_HOST_CIRCUIT_THRESHOLD),
                 )
-                http_remaining: list[Entry] = []
-                for entry in to_test:
-                    outcome: HttpValidationResult | None = http_results.get(entry.url)
-                    if outcome is None:
-                        http_remaining.append(entry)
-                        continue
-                    for stage_result in outcome.stages:
-                        http_stage_counts[stage_result.stage] = (
-                            http_stage_counts.get(stage_result.stage, 0) + 1
-                        )
-                        http_stage_durations.setdefault(stage_result.stage, []).append(
-                            stage_result.duration_ms
-                        )
-                    if not outcome.ok:
-                        if outcome.failure is FailureKind.SKIPPED_HOST:
-                            # O circuito adaptativo do preflight protege a
-                            # sessão HTTP, mas não observou esta URL. Encaminhe
-                            # ao estágio ativo, cujo breaker possui histerese e
-                            # sondas próprias, em vez de transformar ausência
-                            # de teste em resultado inválido/cacheável.
-                            http_remaining.append(entry)
-                            async_preflight_deferred += 1
-                            continue
-                        detail = f"[http] {outcome.compact_detail()}"
-                        results.append((entry, False, detail))
-                        cache_updates.append(
-                            (entry.url, False, detail, outcome.latency_ms)
-                        )
-                        continue
-                    preflighted_urls.add(entry.url)
-                    preflight_details[entry.url] = outcome.detail
-                    latency_map[entry.url] = outcome.latency_ms
-                    if DEFAULT_ACTIVE_PROBE:
-                        http_remaining.append(entry)
-                    else:
-                        detail = f"[http] {outcome.compact_detail()}"
-                        results.append((entry, True, detail))
-                        cache_updates.append(
-                            (entry.url, True, detail, outcome.latency_ms)
-                        )
-                        valid_seen += 1
-                to_test = http_remaining
+                async_http_batches += 1
             except Exception as exc:
+                http_remaining.extend(batch)
                 feedback(
-                    f"validate: HTTP async indisponivel; fallback legado ({type(exc).__name__}: {exc})",
+                    f"validate: lote HTTP {batch_index}/{batch_total} indisponivel; "
+                    f"fallback ativo ({type(exc).__name__}: {exc})",
                     level="warn",
                 )
+                continue
+            for host, host_stats in batch_host_stats.items():
+                aggregate = adaptive_host_stats.setdefault(host, {})
+                for key, metric_value in host_stats.items():
+                    previous = aggregate.get(key, 0)
+                    aggregate[key] = (
+                        max(previous, metric_value)
+                        if key in aggregate_max_fields
+                        else previous + metric_value
+                    )
+            for entry in batch:
+                outcome: HttpValidationResult | None = http_results.get(entry.url)
+                if outcome is None:
+                    http_remaining.append(entry)
+                    continue
+                for stage_result in outcome.stages:
+                    http_stage_counts[stage_result.stage] = (
+                        http_stage_counts.get(stage_result.stage, 0) + 1
+                    )
+                    http_stage_durations.setdefault(stage_result.stage, []).append(
+                        stage_result.duration_ms
+                    )
+                if not outcome.ok:
+                    if outcome.failure is FailureKind.SKIPPED_HOST:
+                        # O circuito adaptativo do preflight protege a sessão,
+                        # mas não observou esta URL; o probe ativo ainda a testa.
+                        http_remaining.append(entry)
+                        async_preflight_deferred += 1
+                        continue
+                    detail = f"[http] {outcome.compact_detail()}"
+                    results.append((entry, False, detail))
+                    cache_updates.append((entry.url, False, detail, outcome.latency_ms))
+                    continue
+                preflighted_urls.add(entry.url)
+                preflight_details[entry.url] = outcome.detail
+                latency_map[entry.url] = outcome.latency_ms
+                if DEFAULT_ACTIVE_PROBE:
+                    http_remaining.append(entry)
+                else:
+                    detail = f"[http] {outcome.compact_detail()}"
+                    results.append((entry, True, detail))
+                    cache_updates.append((entry.url, True, detail, outcome.latency_ms))
+                    valid_seen += 1
+            if batch_index == 1 or batch_index == batch_total or batch_index % 10 == 0:
+                feedback(
+                    f"validate: preflight HTTP lote {batch_index}/{batch_total} "
+                    f"processado={min(start + len(batch), len(to_test))}/{len(to_test)}"
+                )
+        to_test = http_remaining
 
     active_tests = len(to_test)
     active_done = 0
@@ -6223,6 +6246,8 @@ def validate_playlist(
             if use_async_http
             else "legacy_or_monkeypatched",
             "max_connections": DEFAULT_HTTP_MAX_CONNECTIONS,
+            "batch_size": DEFAULT_HTTP_PREFLIGHT_BATCH_SIZE,
+            "batches": async_http_batches,
             "max_per_host": DEFAULT_HTTP_MAX_PER_HOST,
             "max_bytes": DEFAULT_HTTP_MAX_BYTES,
             "retries": DEFAULT_HTTP_RETRIES,

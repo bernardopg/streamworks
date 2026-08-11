@@ -571,6 +571,42 @@ def test_pipeline_uses_async_preflight_and_emits_stage_metrics(
     assert "http_preflight" in saved["validation_stages"]
 
 
+def test_pipeline_batches_async_preflight_to_bound_memory(project_env, monkeypatch):
+    current = project_env["current"]
+    urls = [f"https://stream-{index}.example/live.ts" for index in range(5)]
+    current.joinpath("normalized.m3u").write_text(
+        make_m3u(
+            *[(str(index), f"Canal {index}", url) for index, url in enumerate(urls)]
+        ),
+        encoding="utf-8",
+    )
+    batch_sizes: list[int] = []
+
+    def successful_batch(**kwargs):
+        pairs = list(kwargs["urls"])
+        batch_sizes.append(len(pairs))
+        return (
+            {url: HttpValidationResult(url, True, ()) for url, _auth in pairs},
+            {},
+        )
+
+    monkeypatch.setattr(iptv_pipeline, "run_http_validation_batch", successful_batch)
+    monkeypatch.setattr(iptv_pipeline, "DEFAULT_HTTP_PREFLIGHT_BATCH_SIZE", 2)
+    monkeypatch.setattr(iptv_pipeline, "DEFAULT_ACTIVE_PROBE", False)
+    monkeypatch.setattr(iptv_pipeline, "DEFAULT_HOST_PREFILTER", False)
+    monkeypatch.setattr(iptv_pipeline, "DEFAULT_ASYNC_HTTP", True)
+
+    report = iptv_pipeline.validate_playlist(
+        current / "normalized.m3u", timeout=2, workers=2, use_cache=False
+    )
+
+    assert batch_sizes == [2, 2, 1]
+    assert report["valid"] == 5
+    assert report["invalid"] == 0
+    assert report["async_http"]["batch_size"] == 2
+    assert report["async_http"]["batches"] == 3
+
+
 def test_pipeline_disables_async_preflight_for_exhaustive_validation(
     project_env, monkeypatch
 ):
