@@ -1,3 +1,14 @@
 [lint]
+# Seleção EXPLÍCITA e estável de regras. O ruff 0.16+ expandiu o conjunto
+# default (passou a incluir I, UP, BLE, SIM, DTZ, FURB, ...) e quebrou o CI no
+# upgrade, com ~314 violações pré-existentes. Fixar o select ao conjunto que o
+# projeto efetivamente usava (E4/E7/E9/F, o default histórico) garante que
+# bumps do ruff nunca mais introduzam regras novas por surpresa: o CI só passa
+# a exigir algo quando este select mudar deliberadamente.
+#
+# Para adotar novas famílias (ex.: I para ordenar imports, UP para sintaxe
+# moderna), adicione aqui E corrija o código no mesmo commit.
+select = ["E4", "E7", "E9", "F"]
+
 [lint.per-file-ignores]
 "src/control_room_server.py" = ["E402"]
