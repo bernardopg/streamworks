@@ -4,6 +4,10 @@ publish-aur:
   extends:
     - .release-settings
     - .rules:tag
+  # TEMPORÁRIO: o AUR (aur.archlinux.org) está em manutenção há dias; o clone/push
+  # do publish-aur falha e mancharia o pipeline de release. Não bloqueante até o
+  # AUR voltar — remover `allow_failure` e este comentário quando estiver estável.
+  allow_failure: true
   interruptible: false
   resource_group: streamworks-aur
   needs:
