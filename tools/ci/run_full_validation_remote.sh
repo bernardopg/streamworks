@@ -89,6 +89,10 @@ export IPTV_HOST_CIRCUIT_BREAKER=0
 export IPTV_FFMPEG_MEMORY_LIMIT_MIB="${IPTV_FFMPEG_MEMORY_LIMIT_MIB:-640}"
 export IPTV_FFMPEG_MAX_ALLOC_BYTES="${IPTV_FFMPEG_MAX_ALLOC_BYTES:-134217728}"
 export IPTV_FFMPEG_THREADS="${IPTV_FFMPEG_THREADS:-1}"
+# Medido no droplet: um probe normal usa ~60 MiB e o teto de 640 MiB é o menor
+# que nunca degrada a decodificação (320 MiB já produz falso inválido). A folga
+# mínima protege contra rajadas correlacionadas de streams malformados.
+export IPTV_FFMPEG_MIN_AVAILABLE_MIB="${IPTV_FFMPEG_MIN_AVAILABLE_MIB:-512}"
 export MALLOC_ARENA_MAX="${MALLOC_ARENA_MAX:-2}"
 export STREAMWORKS_ROOT="$ROOT"
 export PYTHONPATH="${ROOT}/src:${PYTHONPATH:-}"

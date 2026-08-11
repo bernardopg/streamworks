@@ -419,6 +419,16 @@ DEFAULT_FFMPEG_PROBESIZE = max(
 DEFAULT_FFMPEG_ANALYZE_DURATION_US = max(
     0, int(os.environ.get("IPTV_FFMPEG_ANALYZE_DURATION_US", "5000000"))
 )
+# O teto por processo contém um decoder isolado, mas um host que serve milhares
+# de streams malformados ocupa todos os workers ao mesmo tempo. Antes de gastar
+# memória nova, cada probe espera haver folga real no host. Como todo probe tem
+# timeout próprio, a espera termina sozinha; pressão nunca vira veredito.
+DEFAULT_FFMPEG_MIN_AVAILABLE_MIB = max(
+    0, int(os.environ.get("IPTV_FFMPEG_MIN_AVAILABLE_MIB", "512"))
+)
+DEFAULT_FFMPEG_HEADROOM_WAIT_SECONDS = max(
+    0.0, float(os.environ.get("IPTV_FFMPEG_HEADROOM_WAIT_SECONDS", "120"))
+)
 DEFAULT_HOST_PREFILTER = _env_flag("IPTV_HOST_PREFILTER", True)
 # O limiar antigo (5000) foi calibrado para uma forma de catálogo que não existe
 # mais: em 2026-08-03 o maior host tinha 442 URLs e só 3 passavam de 300, então
@@ -2388,6 +2398,38 @@ def download_file(
     except Exception as exc:
         target.unlink(missing_ok=True)
         return False, str(exc), 0
+
+
+def _memory_available_mib() -> int | None:
+    """Memória realmente disponível em MiB, ou ``None`` fora do Linux."""
+    try:
+        with open("/proc/meminfo", encoding="utf-8") as handle:
+            for line in handle:
+                if line.startswith("MemAvailable:"):
+                    return int(line.split()[1]) // 1024
+    except (OSError, ValueError, IndexError):
+        return None
+    return None
+
+
+def _await_probe_memory_headroom() -> bool:
+    """Aguarda folga de memória antes de lançar um decoder; nunca decide o stream.
+
+    Retorna ``False`` apenas quando a espera esgota. O chamador segue com o
+    probe mesmo assim: o teto de endereçamento já contém cada processo, e
+    inventar ``inválido`` por pressão de memória corromperia o catálogo.
+    """
+    floor = DEFAULT_FFMPEG_MIN_AVAILABLE_MIB
+    if floor <= 0:
+        return True
+    started = time.monotonic()
+    while True:
+        available = _memory_available_mib()
+        if available is None or available >= floor:
+            return True
+        if time.monotonic() - started >= DEFAULT_FFMPEG_HEADROOM_WAIT_SECONDS:
+            return False
+        time.sleep(0.25)
 
 
 _XMLTV_ROOT_RE = re.compile(rb"<tv(?:\s|>)", re.IGNORECASE)
@@ -4455,6 +4497,7 @@ def validate_stream(
                 if USE_TORSOCKS_FOR_FFMPEG and _TORSOCKS_BIN
                 else []
             )
+            _await_probe_memory_headroom()
             prlimit = shutil.which("prlimit")
             if DEFAULT_FFMPEG_MEMORY_LIMIT_MIB > 0 and prlimit:
                 prefix = [
@@ -6277,6 +6320,7 @@ def validate_playlist(
         "ffmpeg_threads": DEFAULT_FFMPEG_THREADS,
         "ffmpeg_probesize": DEFAULT_FFMPEG_PROBESIZE,
         "ffmpeg_analyze_duration_us": DEFAULT_FFMPEG_ANALYZE_DURATION_US,
+        "ffmpeg_min_available_mib": DEFAULT_FFMPEG_MIN_AVAILABLE_MIB,
         "host_prefilter_enabled": DEFAULT_HOST_PREFILTER,
         "host_prefilter_min_urls": DEFAULT_HOST_PREFILTER_MIN_URLS,
         "host_prefilter_sample": DEFAULT_HOST_PREFILTER_SAMPLE,

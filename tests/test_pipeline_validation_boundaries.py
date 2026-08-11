@@ -105,6 +105,65 @@ def test_validate_stream_active_ffmpeg_uses_auth_and_torsocks(monkeypatch) -> No
     )
 
 
+def test_active_probe_waits_for_memory_headroom_before_spawning(monkeypatch) -> None:
+    """Um host com muitos streams malformados satura os workers ao mesmo tempo.
+
+    O teto por processo limita cada ffmpeg, mas oito probes pesados simultâneos
+    ainda somavam mais do que o droplet tem. A folga é verificada antes de gastar
+    memória nova, nunca transformando pressão em veredito de stream.
+    """
+    readings = iter([120, 130, 900])
+    sleeps: list[float] = []
+    monkeypatch.setattr(
+        pipeline.shutil,
+        "which",
+        lambda name: "/usr/bin/ffmpeg" if name == "ffmpeg" else None,
+    )
+    monkeypatch.setattr(pipeline, "DEFAULT_ACTIVE_PROBE", True)
+    monkeypatch.setattr(pipeline, "DEFAULT_FFMPEG_MIN_AVAILABLE_MIB", 512)
+    monkeypatch.setattr(pipeline, "_memory_available_mib", lambda: next(readings))
+    monkeypatch.setattr(pipeline.time, "sleep", sleeps.append)
+    monkeypatch.setattr(
+        pipeline.subprocess,
+        "run",
+        lambda *_args, **_kwargs: SimpleNamespace(returncode=0, stderr="", stdout=""),
+    )
+
+    assert pipeline.validate_stream("https://example.test/live", 5, "test") == (
+        True,
+        "ok",
+    )
+    assert len(sleeps) == 2, "deve aguardar enquanto a folga estiver abaixo do piso"
+
+
+def test_active_probe_never_turns_memory_pressure_into_a_verdict(monkeypatch) -> None:
+    """Pressão sustentada não pode marcar um stream como inválido nem pulá-lo."""
+    commands: list[list[str]] = []
+    clock = iter([0.0, 0.0, 10.0, 20.0, 999.0, 999.0])
+    monkeypatch.setattr(
+        pipeline.shutil,
+        "which",
+        lambda name: "/usr/bin/ffmpeg" if name == "ffmpeg" else None,
+    )
+    monkeypatch.setattr(pipeline, "DEFAULT_ACTIVE_PROBE", True)
+    monkeypatch.setattr(pipeline, "DEFAULT_FFMPEG_MIN_AVAILABLE_MIB", 512)
+    monkeypatch.setattr(pipeline, "_memory_available_mib", lambda: 32)
+    monkeypatch.setattr(pipeline.time, "sleep", lambda _seconds: None)
+    monkeypatch.setattr(pipeline.time, "monotonic", lambda: next(clock))
+
+    def run(command, **_kwargs):
+        commands.append(command)
+        return SimpleNamespace(returncode=0, stderr="", stdout="")
+
+    monkeypatch.setattr(pipeline.subprocess, "run", run)
+
+    assert pipeline.validate_stream("https://example.test/live", 5, "test") == (
+        True,
+        "ok",
+    )
+    assert commands, "o probe real precisa acontecer mesmo sob pressão"
+
+
 def test_active_probe_has_independent_timeout_budget(monkeypatch) -> None:
     seen: list[int] = []
     monkeypatch.setattr(
