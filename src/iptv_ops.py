@@ -94,6 +94,9 @@ from iptv_pipeline import (  # noqa: E402
     daily_refresh,
     daily_cli_summary,
     DEFAULT_DISCOVER_MAX_LINKS,
+    DEFAULT_EPG_MAX_BYTES,
+    DEFAULT_EPG_TIMEOUT,
+    DEFAULT_EPG_WORKERS,
     discover_sources,
     fetch_fast_pluto,
     parse_cli_playlist,
@@ -126,6 +129,7 @@ from iptv_pipeline import (  # noqa: E402
     apply_blocked_hosts,
     host_concentration_alerts,
     today_str,
+    validate_epg_sources,
     validate_playlist,
 )
 
@@ -2184,6 +2188,18 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     p.set_defaults(func=_run_validate_ops)
+
+    p = sub.add_parser("epgs", help="valida todas as fontes XMLTV/EPG")
+    p.add_argument("--timeout", type=int, default=DEFAULT_EPG_TIMEOUT)
+    p.add_argument("--workers", type=int, default=DEFAULT_EPG_WORKERS)
+    p.add_argument("--max-bytes", type=int, default=DEFAULT_EPG_MAX_BYTES)
+    p.set_defaults(
+        func=lambda args: validate_epg_sources(
+            timeout=args.timeout,
+            workers=args.workers,
+            max_bytes=args.max_bytes,
+        )
+    )
 
     p = sub.add_parser("cache-stats", help="mostra estatísticas do cache de validacao")
     p.set_defaults(func=lambda args: print_json(ValidationCache().stats()))

@@ -25,6 +25,7 @@ import threading
 import time
 import uuid
 import xml.etree.ElementTree as ET
+import zlib
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
@@ -278,6 +279,10 @@ DEFAULT_FETCH_TIMEOUT = int(os.environ.get("IPTV_FETCH_TIMEOUT", "45"))
 DEFAULT_FETCH_WORKERS = int(os.environ.get("IPTV_FETCH_WORKERS", "32"))
 DEFAULT_FETCH_RETRIES = int(os.environ.get("IPTV_FETCH_RETRIES", "1"))
 DEFAULT_FETCH_LIMIT = int(os.environ.get("IPTV_FETCH_LIMIT", "0"))
+DEFAULT_EPG_VALIDATION = _env_flag("IPTV_EPG_VALIDATION", True)
+DEFAULT_EPG_TIMEOUT = max(1, int(os.environ.get("IPTV_EPG_TIMEOUT", "30")))
+DEFAULT_EPG_WORKERS = max(1, int(os.environ.get("IPTV_EPG_WORKERS", "4")))
+DEFAULT_EPG_MAX_BYTES = max(65536, int(os.environ.get("IPTV_EPG_MAX_BYTES", "4194304")))
 # Teto de bytes por fonte no download (0 = ilimitado). Fontes gigantes (dumps de
 # centenas de MB) são truncadas via Range HTTP em vez de abortadas, permitindo
 # ingerir a cabeça da lista sem estourar o merge/validate diário.
@@ -390,6 +395,24 @@ else:
 # tem orçamento próprio: 0 herda o timeout geral; o padrão de 30 s ainda tolera
 # manifests lentos e mantém a falha inconclusiva elegível à histerese.
 DEFAULT_ACTIVE_PROBE_TIMEOUT = int(os.environ.get("IPTV_ACTIVE_PROBE_TIMEOUT", "30"))
+# Streams malformados podem induzir o decoder a reservar centenas de MiB. No
+# droplet de 4 GiB isso já fez vários ffmpeg e o processo Python serem mortos
+# pelo OOM killer. ``prlimit`` limita o espaço de endereçamento de cada probe;
+# os limites internos reduzem paralelismo e buffers sem enfraquecer o teste de
+# áudio/vídeo. Zero desativa cada limite explicitamente.
+DEFAULT_FFMPEG_MEMORY_LIMIT_MIB = max(
+    0, int(os.environ.get("IPTV_FFMPEG_MEMORY_LIMIT_MIB", "640"))
+)
+DEFAULT_FFMPEG_MAX_ALLOC_BYTES = max(
+    0, int(os.environ.get("IPTV_FFMPEG_MAX_ALLOC_BYTES", "134217728"))
+)
+DEFAULT_FFMPEG_THREADS = max(1, int(os.environ.get("IPTV_FFMPEG_THREADS", "1")))
+DEFAULT_FFMPEG_PROBESIZE = max(
+    0, int(os.environ.get("IPTV_FFMPEG_PROBESIZE", "10000000"))
+)
+DEFAULT_FFMPEG_ANALYZE_DURATION_US = max(
+    0, int(os.environ.get("IPTV_FFMPEG_ANALYZE_DURATION_US", "5000000"))
+)
 DEFAULT_HOST_PREFILTER = _env_flag("IPTV_HOST_PREFILTER", True)
 # O limiar antigo (5000) foi calibrado para uma forma de catálogo que não existe
 # mais: em 2026-08-03 o maior host tinha 442 URLs e só 3 passavam de 300, então
@@ -2361,6 +2384,116 @@ def download_file(
         return False, str(exc), 0
 
 
+_XMLTV_ROOT_RE = re.compile(rb"<tv(?:\s|>)", re.IGNORECASE)
+
+
+def _xmltv_payload_prefix(payload: bytes) -> tuple[bytes, bool]:
+    """Retorna um prefixo descompactado suficiente para identificar XMLTV."""
+    compressed = payload.startswith(b"\x1f\x8b")
+    if not compressed:
+        return payload[:262144], False
+    try:
+        inflater = zlib.decompressobj(16 + zlib.MAX_WBITS)
+        return inflater.decompress(payload, 262144), True
+    except zlib.error:
+        return b"", True
+
+
+@pipeline_stage
+def validate_epg_sources(
+    *,
+    timeout: int = DEFAULT_EPG_TIMEOUT,
+    workers: int = DEFAULT_EPG_WORKERS,
+    max_bytes: int = DEFAULT_EPG_MAX_BYTES,
+) -> dict[str, Any]:
+    """Testa todas as fontes EPG e exige uma assinatura XMLTV real.
+
+    O relatório nunca persiste URL, autenticação ou erro bruto do downloader.
+    Downloads são limitados a um prefixo: a raiz ``<tv>`` fica no início do
+    XMLTV, portanto baixar guias inteiros de centenas de MiB não aumenta a
+    confiança da validação.
+    """
+    specs = load_epg_specs()
+    timeout = max(1, timeout)
+    workers = max(1, workers)
+    max_bytes = max(65536, max_bytes)
+
+    def check(index_spec: tuple[int, SourceSpec]) -> dict[str, Any]:
+        index, spec = index_spec
+        safe_name = spec.name[:120] if "://" not in spec.name else f"epg-{index + 1}"
+        if reason := _validate_epg_url(spec.url):
+            return {
+                "name": safe_name,
+                "status": "invalid",
+                "detail": f"config_{reason.replace(' ', '_')[:80]}",
+                "bytes": 0,
+                "compressed": False,
+            }
+        with tempfile.TemporaryDirectory(prefix="streamworks-epg-") as temp:
+            target = Path(temp) / f"epg-{index}.payload"
+            ok, _detail, size = download_file(
+                spec.url,
+                target,
+                timeout=timeout,
+                retries=1,
+                max_bytes=max_bytes,
+            )
+            if not ok or not target.is_file():
+                return {
+                    "name": safe_name,
+                    "status": "invalid",
+                    "detail": "download_failed",
+                    "bytes": 0,
+                    "compressed": False,
+                }
+            with target.open("rb") as handle:
+                payload = handle.read(max_bytes)
+        prefix, compressed = _xmltv_payload_prefix(payload)
+        valid = bool(_XMLTV_ROOT_RE.search(prefix.lstrip(b"\xef\xbb\xbf\x00\t\r\n ")))
+        return {
+            "name": safe_name,
+            "status": "valid" if valid else "invalid",
+            "detail": "xmltv" if valid else "invalid_xmltv_signature",
+            "bytes": min(int(size or len(payload)), len(payload)),
+            "compressed": compressed,
+        }
+
+    results: list[dict[str, Any]] = []
+    if specs:
+        with cf.ThreadPoolExecutor(max_workers=min(workers, len(specs))) as pool:
+            for checked, row in enumerate(
+                pool.map(check, enumerate(specs)),
+                start=1,
+            ):
+                results.append(row)
+                if checked == 1 or checked == len(specs) or checked % 10 == 0:
+                    valid_so_far = sum(item["status"] == "valid" for item in results)
+                    feedback(
+                        f"epgs: {checked}/{len(specs)} valid={valid_so_far} "
+                        f"invalid={checked - valid_so_far}"
+                    )
+    results.sort(key=lambda row: str(row["name"]))
+    valid_count = sum(row["status"] == "valid" for row in results)
+    report: dict[str, Any] = {
+        "today": today_str(),
+        "status": "completed",
+        "total": len(specs),
+        "tested": len(results),
+        "valid": valid_count,
+        "invalid": len(results) - valid_count,
+        "timeout": timeout,
+        "workers": workers,
+        "max_bytes": max_bytes,
+        "results": results,
+    }
+    attach_run_metadata(report)
+    report_dir = REPORTS_DIR / today_str()
+    report_dir.mkdir(parents=True, exist_ok=True)
+    atomic_write_json(report_dir / "epg_report.json", report)
+    record_run_stage("epgs", report)
+    return report
+
+
 def parse_extinf(line: str) -> tuple[dict[str, str], str]:
     """Parseia linha `#EXTINF` → `(attrs_dict, title)`."""
     body = line[8:] if line.startswith("#EXTINF:") else line
@@ -4317,6 +4450,27 @@ def validate_stream(
                 if USE_TORSOCKS_FOR_FFMPEG and _TORSOCKS_BIN
                 else []
             )
+            prlimit = shutil.which("prlimit")
+            if DEFAULT_FFMPEG_MEMORY_LIMIT_MIB > 0 and prlimit:
+                prefix = [
+                    prlimit,
+                    f"--as={DEFAULT_FFMPEG_MEMORY_LIMIT_MIB * 1024 * 1024}",
+                    "--",
+                    *prefix,
+                ]
+            resource_options: list[str] = []
+            if DEFAULT_FFMPEG_MAX_ALLOC_BYTES > 0:
+                resource_options += [
+                    "-max_alloc",
+                    str(DEFAULT_FFMPEG_MAX_ALLOC_BYTES),
+                ]
+            if DEFAULT_FFMPEG_PROBESIZE > 0:
+                resource_options += ["-probesize", str(DEFAULT_FFMPEG_PROBESIZE)]
+            if DEFAULT_FFMPEG_ANALYZE_DURATION_US > 0:
+                resource_options += [
+                    "-analyzeduration",
+                    str(DEFAULT_FFMPEG_ANALYZE_DURATION_US),
+                ]
             try:
                 proc = subprocess.run(
                     [
@@ -4325,6 +4479,7 @@ def validate_stream(
                         "-hide_banner",
                         "-loglevel",
                         "error",
+                        *resource_options,
                         "-user_agent",
                         user_agent,
                         *headers_opt,
@@ -4332,6 +4487,8 @@ def validate_stream(
                         clean_url,
                         "-t",
                         "2",
+                        "-threads",
+                        str(DEFAULT_FFMPEG_THREADS),
                         "-f",
                         "null",
                         "-",
@@ -6091,6 +6248,11 @@ def validate_playlist(
             else max(1, timeout)
         ),
         "ffmpeg_via_torsocks": USE_TORSOCKS_FOR_FFMPEG and DEFAULT_ACTIVE_PROBE,
+        "ffmpeg_memory_limit_mib": DEFAULT_FFMPEG_MEMORY_LIMIT_MIB,
+        "ffmpeg_max_alloc_bytes": DEFAULT_FFMPEG_MAX_ALLOC_BYTES,
+        "ffmpeg_threads": DEFAULT_FFMPEG_THREADS,
+        "ffmpeg_probesize": DEFAULT_FFMPEG_PROBESIZE,
+        "ffmpeg_analyze_duration_us": DEFAULT_FFMPEG_ANALYZE_DURATION_US,
         "host_prefilter_enabled": DEFAULT_HOST_PREFILTER,
         "host_prefilter_min_urls": DEFAULT_HOST_PREFILTER_MIN_URLS,
         "host_prefilter_sample": DEFAULT_HOST_PREFILTER_SAMPLE,
@@ -7688,6 +7850,7 @@ _DAILY_REPORT_MAX_KEYS = int(os.environ.get("IPTV_DAILY_REPORT_MAX_KEYS", "200")
 # Onde o conteúdo integral continua disponível, por nome de chave.
 _DAILY_REPORT_SIDECARS = {
     "dedup": "dedup.json",
+    "epgs": "epg_report.json",
     "fetch": "fetch.json",
     "live_guide": "live_guide.json",
     "logos": "logo_report.json",
@@ -7793,6 +7956,9 @@ def _daily_refresh_in_run(
         if include_discovery
         else {"status": "skipped"},
         "fetch": timed("fetch", fetch_sources),
+        "epgs": timed("epgs", validate_epg_sources)
+        if DEFAULT_EPG_VALIDATION
+        else {"status": "skipped"},
         "merge": timed("merge", merge_playlists),
         "normalize": timed("normalize", normalize_playlist),
         "validate": timed("validate", lambda: validate_playlist(**validation_kwargs)),
@@ -9057,6 +9223,18 @@ def build_parser() -> argparse.ArgumentParser:
         )
 
     p.set_defaults(func=_run_validate)
+
+    p = sub.add_parser("epgs", help="valida todas as fontes XMLTV/EPG")
+    p.add_argument("--timeout", type=int, default=DEFAULT_EPG_TIMEOUT)
+    p.add_argument("--workers", type=int, default=DEFAULT_EPG_WORKERS)
+    p.add_argument("--max-bytes", type=int, default=DEFAULT_EPG_MAX_BYTES)
+    p.set_defaults(
+        func=lambda args: validate_epg_sources(
+            timeout=args.timeout,
+            workers=args.workers,
+            max_bytes=args.max_bytes,
+        )
+    )
 
     p = sub.add_parser("stats", help="mostra estatísticas em JSON")
     p.set_defaults(func=lambda args: build_stats())

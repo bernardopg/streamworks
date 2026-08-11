@@ -57,7 +57,15 @@ streamworks catalog-compact --apply
 
 # cobertura e acessibilidade de logos declaradas (não altera elegibilidade)
 streamworks logos
+
+# acessibilidade e assinatura XMLTV de todas as fontes EPG
+streamworks epgs
 ```
+
+`epgs` grava `data/reports/<data>/epg_report.json` sem persistir URLs,
+credenciais ou erros brutos do downloader. O probe baixa somente o prefixo
+necessário para reconhecer a raiz XMLTV, inclusive em guias gzip; a etapa faz
+parte de cada `daily` e da validação exaustiva.
 
 `logos` grava `data/reports/<data>/logo_report.json`. O relatório separa logo
 declarada, acessível, inacessível e não testada, e agrega por fonte, grupo,
@@ -92,7 +100,15 @@ canônica não inclui a credencial e usa fingerprint local quando necessário.
 Queries não são removidas genericamente, pois podem conter tokens de acesso.
 
 O cache de validação (`data/validation_cache.db`) e as observações de logo têm
-TTL configurável. A manutenção remove entradas expiradas no fluxo de validação;
+TTL configurável. A full-validation semanal recria o cache, desativa backoff de
+fontes e heurísticas que pulam streams, testa todos os endpoints HTTP e encaminha
+os vivos ao ffmpeg. Cada decoder roda com memória, alocação, buffers e threads
+limitados, evitando que mídia malformada acione o OOM killer. Antes de considerar
+a publicação concluída, um gate cruza fontes, EPGs, merge, normalização, streams,
+perfis, logos e todos os hashes do snapshot; inconsistência causa rollback
+atômico para a geração anterior.
+
+A manutenção remove entradas expiradas no fluxo de validação;
 `catalog-compact --apply` é a compactação manual do catálogo. Antes de copiar
 o banco para suporte, remova o arquivo ou faça uma exportação explicitamente
 sanitizada: ele pode conter referências locais a URLs privadas.

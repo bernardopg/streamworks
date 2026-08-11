@@ -86,6 +86,10 @@ def test_parser_routes_simple_commands(monkeypatch, tmp_path: Path) -> None:
         ["catalog-advance", "--run-id", "r1", "--required-runs", "4"],
         "catalog_cutover_advance",
     ) == (("r1",), {"required_runs": 4})
+    assert invoke(
+        ["epgs", "--timeout", "3", "--workers", "2", "--max-bytes", "65536"],
+        "validate_epg_sources",
+    )[1] == {"timeout": 3, "workers": 2, "max_bytes": 65536}
     assert invoke(["logos"], "scan_logos")[0] == (None,)
     assert invoke(["logos", "--input", str(input_file)], "scan_logos")[0] == (
         input_file,
@@ -230,5 +234,6 @@ def test_operational_commands_are_reachable_from_the_shipped_entrypoint() -> Non
         "quarantine-check",
         "snapshots-prune",
         "compress-old",
+        "epgs",
     ):
         assert command in choices, f"{command} não chega ao entrypoint"

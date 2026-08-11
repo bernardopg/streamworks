@@ -59,6 +59,9 @@ def test_validate_stream_active_ffmpeg_uses_auth_and_torsocks(monkeypatch) -> No
     monkeypatch.setattr(pipeline.shutil, "which", lambda name: f"/usr/bin/{name}")
     monkeypatch.setattr(pipeline, "DEFAULT_HTTP_PREFLIGHT", False)
     monkeypatch.setattr(pipeline, "DEFAULT_ACTIVE_PROBE", True)
+    monkeypatch.setattr(pipeline, "DEFAULT_FFMPEG_MEMORY_LIMIT_MIB", 640)
+    monkeypatch.setattr(pipeline, "DEFAULT_FFMPEG_MAX_ALLOC_BYTES", 134_217_728)
+    monkeypatch.setattr(pipeline, "DEFAULT_FFMPEG_THREADS", 1)
     monkeypatch.setattr(pipeline, "USE_TORSOCKS_FOR_FFMPEG", True)
     monkeypatch.setattr(pipeline, "_TORSOCKS_BIN", "/usr/bin/torsocks")
 
@@ -75,7 +78,17 @@ def test_validate_stream_active_ffmpeg_uses_auth_and_torsocks(monkeypatch) -> No
         auth="Bearer private",
     ) == (True, "ok")
     command = commands[0]
-    assert command[:2] == ["/usr/bin/torsocks", "--isolate"]
+    assert command[:4] == [
+        "/usr/bin/prlimit",
+        "--as=671088640",
+        "--",
+        "/usr/bin/torsocks",
+    ]
+    assert command[4] == "--isolate"
+    assert "-max_alloc" in command
+    assert "134217728" in command
+    assert "-threads" in command
+    assert "1" in command
     assert "Authorization: Bearer private\r\n" in command
     assert timeouts == [3]
 

@@ -3,8 +3,8 @@
 #
 # Diferenças para o pipeline diário:
 # - cria um cache SQLite novo, preservando o anterior em data/backups/;
-# - testa todas as URLs ativamente com ffmpeg (sem preflight curto);
-# - desativa prefilter e circuit breaker coletivos por host;
+# - testa todas as URLs: preflight HTTP assíncrono e ffmpeg nos endpoints vivos;
+# - desativa backoff, prefilter e circuit breaker coletivos por host;
 # - usa o preset overnight (8 workers, timeout de 60s);
 # - publica pelo mesmo `daily` atômico do cron, mas sem discovery;
 # - compartilha lock com cron, bot e pipeline diário.
@@ -23,6 +23,12 @@ PIPELINE_LOCK="/run/lock/streamworks-pipeline.lock"
 NOTIFY_SCRIPT="${ROOT}/tools/ci/notify_telegram.sh"
 
 mkdir -p "$LOG_DIR" "$BACKUP_DIR"
+
+oom_kills() {
+  journalctl -k -b --no-pager 2>/dev/null \
+    | grep -c "Out of memory: Killed process" || true
+}
+oom_before="$(oom_kills)"
 
 if [ -f "$ENV_FILE" ]; then
   set -a
@@ -70,14 +76,20 @@ PY
   rm -f "$CACHE" "${CACHE}-wal" "${CACHE}-shm"
 fi
 
-# Máxima cobertura: sem cache anterior, sem preflight HTTP de apenas 4s e sem
-# pular URLs por uma inferência coletiva sobre o host. Prefilter e circuit
-# breaker são proteções adequadas ao daily, mas fariam uma rotina chamada
-# exaustiva terminar com milhares de ``not_tested``. O ffmpeg testa cada stream.
-export IPTV_HTTP_PREFLIGHT=0
+# Máxima cobertura sem colapsar o host: o preflight HTTP assíncrono rejeita
+# endpoints comprovadamente mortos antes do decoder; respostas vivas seguem
+# obrigatoriamente ao ffmpeg. Nenhuma fonte/URL é pulada por backoff, prefilter
+# ou circuit breaker. Cada ffmpeg recebe teto próprio porque payloads malformados
+# já consumiram ~1 GiB por processo e acionaram o OOM killer no droplet de 4 GiB.
+export IPTV_HTTP_PREFLIGHT=1
 export IPTV_ACTIVE_PROBE=1
+export IPTV_DISCOVER_FETCH_BACKOFF=0
 export IPTV_HOST_PREFILTER=0
 export IPTV_HOST_CIRCUIT_BREAKER=0
+export IPTV_FFMPEG_MEMORY_LIMIT_MIB="${IPTV_FFMPEG_MEMORY_LIMIT_MIB:-640}"
+export IPTV_FFMPEG_MAX_ALLOC_BYTES="${IPTV_FFMPEG_MAX_ALLOC_BYTES:-134217728}"
+export IPTV_FFMPEG_THREADS="${IPTV_FFMPEG_THREADS:-1}"
+export MALLOC_ARENA_MAX="${MALLOC_ARENA_MAX:-2}"
 export STREAMWORKS_ROOT="$ROOT"
 export PYTHONPATH="${ROOT}/src:${PYTHONPATH:-}"
 
@@ -94,6 +106,27 @@ set +e
 "${VENV}/bin/python" "$ROOT/streamworks" cli daily --preset overnight --no-discover \
   >>"$RUNNER_LOG" 2>&1
 rc=$?
+published=0
+if [ "$rc" -eq 0 ]; then
+  published=1
+  "${VENV}/bin/python" "$ROOT/tools/ci/validate_full_run.py" --root "$ROOT" \
+    >>"$RUNNER_LOG" 2>&1
+  rc=$?
+fi
+if [ "$rc" -eq 0 ]; then
+  oom_after="$(oom_kills)"
+  if [ "$oom_after" -gt "$oom_before" ]; then
+    echo "$(date '+%F %T %Z') OOM detectado durante a full-validation: antes=${oom_before} depois=${oom_after}" \
+      >>"$RUNNER_LOG"
+    rc=137
+  fi
+fi
+if [ "$published" -eq 1 ] && [ "$rc" -ne 0 ]; then
+  echo "$(date '+%F %T %Z') gate pós-publicação falhou rc=${rc}; iniciando rollback" \
+    >>"$RUNNER_LOG"
+  "${VENV}/bin/python" "$ROOT/streamworks" cli snapshot-rollback --apply \
+    >>"$RUNNER_LOG" 2>&1 || true
+fi
 set -e
 
 elapsed=$(( $(date +%s) - started ))

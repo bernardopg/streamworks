@@ -128,6 +128,7 @@ poderiam responder com playlist. O crawler passou a normalizá-las.
 data/reports/<data>/daily.json
 data/reports/<data>/validation.json
 data/reports/<data>/ranking.csv
+data/reports/<data>/epg_report.json
 data/reports/<data>/logo_report.json
 data/performance_history.json
 data/source-health-state.json
@@ -154,8 +155,11 @@ conteúdo integral. `IPTV_DAILY_REPORT_MAX_INLINE_BYTES=0` desativa a poda.
 0. Execute `streamworks diagnostics-report` para localizar o estágio antes de
    abrir qualquer arquivo: ele já é sanitizado e pode ser anexado ao chamado.
 1. Execute `streamworks stats` e confirme o `run_id`, snapshot e frescor.
-2. Compare `validation.json` e `ranking.csv` com as últimas execuções.
-3. Use `streamworks catalog-verify` para validar SQLite e snapshot.
+2. Compare `validation.json`, `ranking.csv`, `epg_report.json` e
+   `logo_report.json` com as últimas execuções.
+3. Use `streamworks catalog-verify` para validar SQLite e snapshot; para a
+   full-validation, confirme também o JSON final de `validate_full_run.py`, que
+   exige cobertura de fontes, EPGs, listas, streams, perfis, logos e hashes.
 4. Consulte `streamworks catalog-cutover-status --required-runs 7` antes de
    qualquer promoção.
 5. Se a execução falhou antes da publicação, mantenha o ponteiro anterior; não
