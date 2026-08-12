@@ -68,17 +68,50 @@ def _source_identity(line: str) -> tuple[str, str, bool] | None:
 
 
 def merge_sources(default_path: Path, live_path: Path) -> list[str]:
-    """Acrescenta fontes versionadas novas sem alterar o estado operacional.
+    """Acrescenta fontes novas e aplica políticas versionadas monotônicas.
 
     Nome ou URL já presentes — inclusive em linha comentada — cobrem o default.
     Assim um deploy nunca reativa uma quarentena nem duplica uma fonte que foi
-    renomeada localmente. Linhas remotas e anotações de saúde ficam intactas.
+    renomeada localmente. A única atualização permitida é ``fetch`` →
+    ``exhaustive`` numa identidade exata e ativa: reduz custo sem reativar nem
+    remover fonte, preservando notas operacionais do droplet.
     """
     if not live_path.exists():
         seed_sources(default_path, live_path)
         return []
 
     existing_text = live_path.read_text(encoding="utf-8")
+    default_lines = default_path.read_text(encoding="utf-8").splitlines()
+    exhaustive = {
+        (identity[0], identity[1])
+        for line in default_lines
+        if (identity := _source_identity(line)) is not None
+        and not identity[2]
+        and len(line.split("|")) > 4
+        and line.split("|")[4].strip() == "exhaustive"
+    }
+    live_lines = existing_text.splitlines()
+    policy_updated = False
+    for index, line in enumerate(live_lines):
+        identity = _source_identity(line)
+        if identity is None or identity[2] or identity[:2] not in exhaustive:
+            continue
+        parts = line.split("|")
+        while len(parts) < 4:
+            parts.append("")
+        if len(parts) == 4:
+            parts.append("exhaustive")
+        elif parts[4].strip() != "exhaustive":
+            parts[4] = "exhaustive"
+        else:
+            continue
+        live_lines[index] = "|".join(parts)
+        policy_updated = True
+    if policy_updated:
+        existing_text = "\n".join(live_lines) + (
+            "\n" if existing_text.endswith("\n") else ""
+        )
+
     identities = [
         identity
         for line in existing_text.splitlines()
@@ -87,7 +120,7 @@ def merge_sources(default_path: Path, live_path: Path) -> list[str]:
     covered_names = {name for name, _url, _commented in identities}
     covered_urls = {url for _name, url, _commented in identities}
     additions: list[tuple[str, str]] = []
-    for line in default_path.read_text(encoding="utf-8").splitlines():
+    for line in default_lines:
         identity = _source_identity(line)
         if identity is None:
             continue
@@ -98,6 +131,8 @@ def merge_sources(default_path: Path, live_path: Path) -> list[str]:
         covered_urls.add(url)
         additions.append((name, line.rstrip()))
     if not additions:
+        if policy_updated:
+            _atomic_write(live_path, existing_text)
         return []
 
     content = existing_text.rstrip("\n")

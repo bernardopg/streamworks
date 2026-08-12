@@ -316,6 +316,32 @@ def test_merge_sources_adds_only_new_active_defaults(tmp_path: Path) -> None:
     assert merge_sources(default, live) == []
 
 
+def test_merge_sources_propagates_exhaustive_policy_without_reactivating(
+    tmp_path: Path,
+) -> None:
+    default = tmp_path / "default.txt"
+    live = tmp_path / "sources.txt"
+    default.write_text(
+        "giant|https://repo.example/giant.m3u|global|zero yield|exhaustive\n"
+        "dead|https://repo.example/dead.m3u|global|dead|exhaustive\n",
+        encoding="utf-8",
+    )
+    live.write_text(
+        "giant|https://repo.example/giant.m3u|global|nota operacional\n"
+        "# dead|https://repo.example/dead.m3u|global|quarentena\n",
+        encoding="utf-8",
+    )
+
+    assert merge_sources(default, live) == []
+
+    merged = live.read_text(encoding="utf-8")
+    assert (
+        "giant|https://repo.example/giant.m3u|global|nota operacional|exhaustive"
+        in merged
+    )
+    assert "# dead|https://repo.example/dead.m3u|global|quarentena" in merged
+
+
 def test_seed_sources_never_reactivates_remote_quarantine(tmp_path: Path) -> None:
     default = tmp_path / "default.txt"
     live = tmp_path / "sources.txt"
