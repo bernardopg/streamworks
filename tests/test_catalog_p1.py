@@ -137,6 +137,42 @@ def test_consumer_metadata_is_keyed_by_opaque_fingerprint(tmp_path):
     assert "private" not in repr(value)
 
 
+def test_catalog_preload_avoids_rewriting_existing_variant(tmp_path):
+    path = tmp_path / "catalog.db"
+    run = PipelineRun.create([])
+    entry = _entry("https://stream.test/live.m3u8")
+    with CatalogStore(path) as store:
+        store.upsert_run(run)
+        store.record_entry(run, entry, 1)
+
+    with CatalogStore(path) as store:
+        counts = store.preload_identity_caches(variants=True)
+        statements: list[str] = []
+        store.connection.set_trace_callback(statements.append)
+        store.record_validation(run, entry, True, "ok", 1.0, False)
+
+    assert counts["variants"] == 1
+    assert not any("INSERT INTO streams" in sql for sql in statements)
+    assert not any("INSERT INTO stream_variants" in sql for sql in statements)
+
+
+def test_catalog_identity_cache_is_cleared_after_rollback(tmp_path):
+    path = tmp_path / "catalog.db"
+    run = PipelineRun.create([])
+    entry = _entry("https://stream.test/live.m3u8")
+    with CatalogStore(path) as store:
+        store.upsert_run(run)
+        with pytest.raises(RuntimeError):
+            with store.transaction():
+                store.record_entry(run, entry, 1)
+                raise RuntimeError("abort")
+        with store.transaction():
+            store.record_entry(run, entry, 1)
+        assert (
+            store.connection.execute("SELECT count(*) FROM streams").fetchone()[0] == 1
+        )
+
+
 def test_catalog_records_unobserved_validation_as_skipped(tmp_path):
     path = tmp_path / "catalog.db"
     run = PipelineRun.create([])

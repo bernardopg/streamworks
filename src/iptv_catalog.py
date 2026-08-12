@@ -993,6 +993,12 @@ class CatalogStore:
         self.connection.execute("PRAGMA busy_timeout=10000")
         self.connection.execute("PRAGMA journal_mode=WAL")
         self.connection.execute("PRAGMA synchronous=NORMAL")
+        # Os estágios registram múltiplos fatos da mesma variante/logo. Evitar
+        # repetir UPSERT+SELECT dentro da mesma conexão reduz I/O aleatório sem
+        # guardar URLs ou credenciais (as chaves são HMACs já usadas no banco).
+        self._variant_ids: dict[str, int] = {}
+        self._logo_asset_keys: dict[str, int] = {}
+        self._source_ids: dict[tuple[str, str], int] = {}
         self._check_integrity()
         self.migrate()
         self._secure_database_files()
@@ -1270,6 +1276,11 @@ class CatalogStore:
             yield
         except Exception:
             self.connection.execute("ROLLBACK")
+            # IDs criados dentro da transação deixam de existir no rollback.
+            # Não permitir que um retry reutilize referências órfãs em memória.
+            self._variant_ids.clear()
+            self._logo_asset_keys.clear()
+            self._source_ids.clear()
             raise
         else:
             self.connection.execute("COMMIT")
@@ -1290,6 +1301,48 @@ class CatalogStore:
             ),
         )
 
+    def preload_identity_caches(
+        self,
+        *,
+        variants: bool = False,
+        logo_assets: bool = False,
+        sources: bool = False,
+    ) -> dict[str, int]:
+        """Carrega índices pequenos uma vez para evitar I/O aleatório por item.
+
+        ``stream_origins`` domina o tamanho do banco; os mapas abaixo são bem
+        menores e guardam apenas IDs, referências saneadas e HMACs. Um scan
+        sequencial deles é muito mais barato que centenas de milhares de
+        UPSERT+SELECT espalhados pelo arquivo de vários GB.
+        """
+        if variants:
+            self._variant_ids.update(
+                (str(row[0]), int(row[1]))
+                for row in self.connection.execute(
+                    "SELECT secret_fingerprint,variant_id FROM stream_variants "
+                    "WHERE secret_fingerprint<>''"
+                )
+            )
+        if logo_assets:
+            self._logo_asset_keys.update(
+                (str(row[0]), int(row[1]))
+                for row in self.connection.execute(
+                    "SELECT canonical_url,logo_key FROM logo_assets"
+                )
+            )
+        if sources:
+            self._source_ids.update(
+                ((str(row[0]), str(row[1])), int(row[2]))
+                for row in self.connection.execute(
+                    "SELECT name,url_ref,source_id FROM sources"
+                )
+            )
+        return {
+            "variants": len(self._variant_ids),
+            "logo_assets": len(self._logo_asset_keys),
+            "sources": len(self._source_ids),
+        }
+
     def _source_id(
         self,
         name: str,
@@ -1297,21 +1350,40 @@ class CatalogStore:
         group: str,
         metadata: Mapping[str, object] | None = None,
     ) -> int:
+        sanitized_ref = sanitize_url(url_ref)
+        cache_key = (name, sanitized_ref)
+        cached = self._source_ids.get(cache_key)
+        if cached is not None:
+            return cached
         payload = json.dumps(metadata or {}, ensure_ascii=False, sort_keys=True)
         self.connection.execute(
             """INSERT INTO sources(name,url_ref,source_group,metadata_json) VALUES(?,?,?,?)
             ON CONFLICT(name,url_ref) DO UPDATE SET source_group=excluded.source_group, metadata_json=excluded.metadata_json""",
-            (name, sanitize_url(url_ref), group, payload),
+            (name, sanitized_ref, group, payload),
         )
-        return int(
+        source_id = int(
             self.connection.execute(
                 "SELECT source_id FROM sources WHERE name=? AND url_ref=?",
-                (name, sanitize_url(url_ref)),
+                cache_key,
             ).fetchone()[0]
         )
+        self._source_ids[cache_key] = source_id
+        return source_id
 
     def _variant_id(self, url: str) -> int:
         identity = canonicalize_stream_url(url)
+        # A referência exportável é sempre saneada. O segredo necessário para
+        # reidratá-la é apenas uma HMAC local, nunca a URL ou a credencial.
+        auth = identity.authorization_fingerprint or ""
+        export_url_ref = catalog_export_url_ref(
+            identity.raw_url, authorization_fingerprint=auth
+        )
+        secret = catalog_variant_fingerprint(
+            identity.raw_url, authorization_fingerprint=auth
+        )
+        cached = self._variant_ids.get(secret)
+        if cached is not None:
+            return cached
         parsed = urlsplit(identity.canonical_url)
         now = datetime.now(timezone.utc).isoformat(timespec="seconds")
         stream_key = catalog_url_key(identity.canonical_url)
@@ -1325,26 +1397,19 @@ class CatalogStore:
                 "SELECT stream_id FROM streams WHERE canonical_url=?", (stream_key,)
             ).fetchone()[0]
         )
-        # A referência exportável é sempre saneada. O segredo necessário para
-        # reidratá-la é apenas uma HMAC local, nunca a URL ou a credencial.
-        auth = identity.authorization_fingerprint or ""
-        export_url_ref = catalog_export_url_ref(
-            identity.raw_url, authorization_fingerprint=auth
-        )
-        secret = catalog_variant_fingerprint(
-            identity.raw_url, authorization_fingerprint=auth
-        )
         self.connection.execute(
             """INSERT INTO stream_variants(stream_id,export_url_ref,authorization_fingerprint,first_seen_at,last_seen_at,secret_fingerprint) VALUES(?,?,?,?,?,?)
             ON CONFLICT(stream_id,export_url_ref,authorization_fingerprint) DO UPDATE SET last_seen_at=excluded.last_seen_at, secret_fingerprint=excluded.secret_fingerprint""",
             (stream_id, export_url_ref, auth, now, now, secret),
         )
-        return int(
+        variant_id = int(
             self.connection.execute(
                 "SELECT variant_id FROM stream_variants WHERE stream_id=? AND export_url_ref=? AND authorization_fingerprint=?",
-                (stream_id, export_url_ref, identity.authorization_fingerprint or ""),
+                (stream_id, export_url_ref, auth),
             ).fetchone()[0]
         )
+        self._variant_ids[secret] = variant_id
+        return variant_id
 
     def record_entry(
         self,
@@ -1576,16 +1641,20 @@ class CatalogStore:
         canonical = logo_url_key(logo_url)
         now = datetime.now(timezone.utc).isoformat(timespec="seconds")
         suffix = Path(urlsplit(canonical).path).suffix.lower().lstrip(".") or "unknown"
-        self.connection.execute(
-            """INSERT INTO logo_assets(canonical_url,original_url_ref,declared_ext,first_seen_at,last_seen_at)
-            VALUES(?,?,?,?,?) ON CONFLICT(canonical_url) DO UPDATE SET last_seen_at=excluded.last_seen_at""",
-            (canonical, sanitize_logo_url(logo_url), suffix, now, now),
-        )
-        logo_key = int(
+        logo_key = self._logo_asset_keys.get(canonical)
+        if logo_key is None:
             self.connection.execute(
-                "SELECT logo_key FROM logo_assets WHERE canonical_url=?", (canonical,)
-            ).fetchone()[0]
-        )
+                """INSERT INTO logo_assets(canonical_url,original_url_ref,declared_ext,first_seen_at,last_seen_at)
+                VALUES(?,?,?,?,?) ON CONFLICT(canonical_url) DO UPDATE SET last_seen_at=excluded.last_seen_at""",
+                (canonical, sanitize_logo_url(logo_url), suffix, now, now),
+            )
+            logo_key = int(
+                self.connection.execute(
+                    "SELECT logo_key FROM logo_assets WHERE canonical_url=?",
+                    (canonical,),
+                ).fetchone()[0]
+            )
+            self._logo_asset_keys[canonical] = logo_key
         variant_id = self._variant_id(str(getattr(entry, "url", "")))
         self.connection.execute(
             """INSERT INTO logo_observations(run_id,variant_id,logo_key,origin,priority,content_type,bytes,sha256,status,http_status,checked_at,expires_at,error_sanitized,etag,last_modified,final_url_ref,duration_ms)

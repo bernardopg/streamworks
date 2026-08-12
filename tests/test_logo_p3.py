@@ -492,6 +492,15 @@ def test_logo_stage_writes_report_and_catalog_without_affecting_streams(
             ).fetchone()[0]
             >= 1
         )
+        # O merge/normalize são donos da proveniência. Regravar todas as origens
+        # no estágio de logos causava dezenas de milhões de leituras aleatórias
+        # no catálogo de produção (6,8 GB) sem acrescentar informação.
+        assert (
+            store.connection.execute("SELECT count(*) FROM stream_origins").fetchone()[
+                0
+            ]
+            == 0
+        )
 
 
 def test_logo_stage_reuses_fresh_catalog_observation(project_env, monkeypatch):

@@ -4199,6 +4199,7 @@ def _record_rendered_structure(playlist: Path) -> None:
         if catalog is None or run is None:
             return
         try:
+            catalog.preload_identity_caches(variants=True)
             source = SourceSpec(
                 "catalog-normalized-rendered",
                 f"catalog-normalized-rendered://{run.run_id}",
@@ -5236,9 +5237,13 @@ def scan_logos(input_file: Path | None = None) -> dict[str, object]:
         run = current_pipeline_run()
         if catalog is not None and run is not None:
             try:
+                catalog.preload_identity_caches(variants=True, logo_assets=True)
                 with catalog.transaction():
-                    for ordinal, entry in enumerate(entries, 1):
-                        catalog.record_entry(run, entry, ordinal)
+                    # Merge e normalize já registraram proveniência e estrutura.
+                    # Repetir ``record_entry`` para todos os streams aqui fazia
+                    # milhares de UPSERTs aleatórios num catálogo de vários GB,
+                    # sem acrescentar informação; a observação abaixo cria a
+                    # variante pontualmente caso este estágio rode isolado.
                     recorded_dead_urls: set[str] = set()
                     cached_dead_host_sample: set[str] = set()
                     for entry, url, origin, priority in candidate_rows:
@@ -6133,6 +6138,7 @@ def validate_playlist(
         run = current_pipeline_run()
         if catalog is not None and run is not None:
             try:
+                catalog.preload_identity_caches(variants=True)
                 with catalog.transaction():
                     for ordinal, (entry, ok, detail) in enumerate(results, 1):
                         # A validação lê a M3U normalizada já serializada; este
