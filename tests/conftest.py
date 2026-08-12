@@ -29,7 +29,7 @@ def make_m3u(*entries: tuple[str, str, str]) -> str:
 def project_env(tmp_path, monkeypatch):
     """Cria estrutura de diretórios isolada e patcha globais do iptv_pipeline."""
     import iptv_pipeline as pip
-    from iptv_logo import TvLogoIndex
+    from iptv_logo import ChannelLogoIndex, TvLogoIndex
 
     # Diretórios
     config_dir = tmp_path / "config"
@@ -90,6 +90,11 @@ def project_env(tmp_path, monkeypatch):
         pip,
         "load_tv_logo_index",
         lambda *_args, **_kwargs: TvLogoIndex.empty(source="test"),
+    )
+    monkeypatch.setattr(
+        pip,
+        "load_channel_logo_index",
+        lambda *_args, **_kwargs: ChannelLogoIndex.empty(source="test"),
     )
     monkeypatch.setattr(
         pip, "PERFORMANCE_HISTORY_PATH", data_dir / "performance_history.json"

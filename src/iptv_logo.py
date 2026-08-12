@@ -45,6 +45,145 @@ _CURATED_LOGO_TREE_URL = (
 _CURATED_LOGO_RAW_BASE = "https://raw.githubusercontent.com/tv-logo/tv-logos"
 _CURATED_LOGO_CACHE_SCHEMA = "tv-logo-index/v1"
 
+# O índice curado casa por nome normalizado e deixa a maior parte do catálogo
+# sem correspondência. Este segundo índice casa por ``tvg-id`` — identidade
+# exata publicada pelo próprio iptv-org — e por isso tem prioridade sobre ele.
+_CHANNEL_LOGO_API_URL = "https://iptv-org.github.io/api/logos.json"
+_CHANNEL_LOGO_CACHE_SCHEMA = "iptv-org-logo-index/v1"
+
+
+@dataclass(frozen=True)
+class ChannelLogoIndex:
+    """Logos oficiais do iptv-org indexadas por identificador de canal."""
+
+    by_channel: Mapping[str, str]
+    entries: int = 0
+    source: str = "unavailable"
+    etag: str = ""
+    error: str = ""
+
+    @classmethod
+    def empty(cls, *, source: str = "unavailable", error: str = "") -> ChannelLogoIndex:
+        return cls({}, source=source, error=error)
+
+    @classmethod
+    def from_records(
+        cls,
+        records: Iterable[Mapping[str, object]],
+        *,
+        source: str = "memory",
+        etag: str = "",
+        error: str = "",
+    ) -> ChannelLogoIndex:
+        # Um canal costuma ter várias artes (feeds, resoluções, formatos).
+        # ``in_use`` distingue a arte vigente da histórica; entre as vigentes,
+        # a de maior área sobrevive melhor ao redimensionamento dos clientes.
+        ranked: dict[str, tuple[int, int, str]] = {}
+        for record in records:
+            channel = str(record.get("channel") or "").strip()
+            url = normalize_logo_reference(str(record.get("url") or ""))
+            if not channel or not url:
+                continue
+            try:
+                area = int(str(record.get("width") or 0)) * int(
+                    str(record.get("height") or 0)
+                )
+            except (TypeError, ValueError):
+                area = 0
+            rank = (1 if record.get("in_use") else 0, area, url)
+            current = ranked.get(channel)
+            if current is None or rank > current:
+                ranked[channel] = rank
+        return cls(
+            {channel: rank[2] for channel, rank in ranked.items()},
+            entries=len(ranked),
+            source=source,
+            etag=etag,
+            error=error,
+        )
+
+    def lookup(self, tvg_id: str) -> str:
+        """Casa o id completo e, sem sucesso, a base antes do sufixo de feed."""
+        candidate = tvg_id.strip()
+        if not candidate:
+            return ""
+        direct = self.by_channel.get(candidate)
+        if direct:
+            return direct
+        base = candidate.split("@", 1)[0]
+        return self.by_channel.get(base, "") if base != candidate else ""
+
+
+def load_channel_logo_index(
+    cache_path: Path,
+    *,
+    ttl_seconds: int = 604_800,
+    timeout_seconds: float = 10,
+) -> ChannelLogoIndex:
+    """Carrega as logos oficiais do iptv-org com cache, ETag e fallback stale."""
+    cached = _read_channel_logo_cache(cache_path)
+    cached_records = (
+        cast(list[Mapping[str, object]], cached["records"]) if cached else []
+    )
+    now = int(time.time())
+    if cached is not None:
+        age = max(0, now - int(str(cached.get("fetched_at", 0) or 0)))
+        if age <= max(0, ttl_seconds):
+            return ChannelLogoIndex.from_records(
+                cached_records, source="cache", etag=str(cached.get("etag") or "")
+            )
+
+    headers = {"User-Agent": "StreamWorks-logo-index/1"}
+    if cached and cached.get("etag"):
+        headers["If-None-Match"] = str(cached["etag"])
+    request = Request(_CHANNEL_LOGO_API_URL, headers=headers)
+    try:
+        with urlopen(request, timeout=max(1, timeout_seconds)) as response:
+            body = json.loads(response.read().decode("utf-8"))
+            if not isinstance(body, list) or not body:
+                raise ValueError("empty_logo_catalog")
+            records = [
+                {
+                    key: row.get(key)
+                    for key in ("channel", "url", "width", "height", "in_use")
+                }
+                for row in body
+                if isinstance(row, dict) and row.get("channel") and row.get("url")
+            ]
+            if not records:
+                raise ValueError("no_usable_logo")
+            payload: dict[str, object] = {
+                "schema": _CHANNEL_LOGO_CACHE_SCHEMA,
+                "fetched_at": now,
+                "etag": str(response.headers.get("ETag", "")),
+                "records": records,
+            }
+            _write_logo_index_cache(cache_path, payload)
+            return ChannelLogoIndex.from_records(
+                records, source="remote", etag=str(payload["etag"])
+            )
+    except HTTPError as exc:
+        if exc.code == 304 and cached is not None:
+            cached["fetched_at"] = now
+            _write_logo_index_cache(cache_path, cached)
+            return ChannelLogoIndex.from_records(
+                cached_records,
+                source="revalidated",
+                etag=str(cached.get("etag") or ""),
+            )
+        error = f"HTTPError:{exc.code}"
+    except (OSError, TypeError, ValueError, json.JSONDecodeError) as exc:
+        error = type(exc).__name__
+
+    if cached is not None:
+        return ChannelLogoIndex.from_records(
+            cached_records,
+            source="stale",
+            etag=str(cached.get("etag") or ""),
+            error=error,
+        )
+    return ChannelLogoIndex.empty(error=error)
+
 
 @dataclass(frozen=True)
 class TvLogoIndex:
@@ -134,6 +273,24 @@ def _read_logo_index_cache(path: Path) -> dict[str, object] | None:
         return None
     paths = payload.get("paths")
     if not isinstance(paths, list) or not all(isinstance(item, str) for item in paths):
+        return None
+    return payload
+
+
+def _read_channel_logo_cache(path: Path) -> dict[str, object] | None:
+    """Lê o cache das logos por id; o payload difere do índice curado."""
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, TypeError, ValueError, json.JSONDecodeError):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    if payload.get("schema") != _CHANNEL_LOGO_CACHE_SCHEMA:
+        return None
+    records = payload.get("records")
+    if not isinstance(records, list) or not all(
+        isinstance(item, dict) for item in records
+    ):
         return None
     return payload
 
@@ -309,14 +466,19 @@ def logo_candidates(
     fallback_with_explicit: bool = False,
     limit: int = 3,
     index: TvLogoIndex | None = None,
+    channel_index: ChannelLogoIndex | None = None,
 ) -> list[tuple[str, str, int]]:
-    """Prioridade estável: declarada e arquivos confirmados no índice curado."""
+    """Prioridade estável: declarada, identidade exata e índice curado."""
     values: list[tuple[str, str, int]] = []
     explicit = normalize_logo_reference(explicit_url)
     if explicit:
         values.append((explicit, "playlist_explicit", 1))
     if explicit and not fallback_with_explicit:
         return values
+    if channel_index is not None and tvg_id:
+        official = channel_index.lookup(tvg_id)
+        if official and all(official != value[0] for value in values):
+            values.append((official, "iptv_org_channel", 2))
     tvg_country = ""
     match = re.search(r"\.([a-z]{2})$", tvg_id.casefold())
     if match:
@@ -329,7 +491,7 @@ def logo_candidates(
     urls = index.lookup(code, _logo_lookup_slugs(title, tvg_id, code))
     for url in urls:
         if all(url != value[0] for value in values):
-            values.append((url, "curated_indexed", 2))
+            values.append((url, "curated_indexed", 3))
         if len(values) >= limit:
             break
     return values[:limit]

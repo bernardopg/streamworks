@@ -17,3 +17,50 @@ mjh-pluto-br|https://i.mjh.nz/PlutoTV/br.xml.gz|country/br|EPG Pluto TV Brasil (
 doms9-tv|https://raw.githubusercontent.com/doms9/iptv/refs/heads/default/M3U8/TV.xml|global|EPG XMLTV doms9 para a fonte base (auditoria 2026-08-11: XML válido, ~26 MB)
 # iptv-com-brazil|https://raw.githubusercontent.com/iptv-com/epg/main/guides/brazil.xml|country/br|EPG iptv-com Brasil (404/sem XMLTV em 2026-08-11)
 galsfw-brasil|https://raw.githubusercontent.com/galsfw/epg-brasil/refs/heads/main/playlists/canais_ao_vivo_epg.xml|country/br|EPG XMLTV Brasil do galsfw; validar cobertura e atualidade antes de usar como guia preferencial
+
+# ════════════════════════════════════════════════════════════════════
+# epgshare01.online — guias XMLTV públicos atualizados diariamente.
+# Seleção guiada pela composição medida do catálogo em 2026-08-12 e pelos
+# serviços FAST já publicados. ALL_SOURCES1 (200 MB) e US_LOCALS1 (55 MB)
+# ficam de fora: penalizam o cliente sem cobrir canal novo.
+# ════════════════════════════════════════════════════════════════════
+epgshare-br1|https://epgshare01.online/epgshare01/epg_ripper_BR1.xml.gz|country/br|Brasil — epgshare01 BR1
+epgshare-br2|https://epgshare01.online/epgshare01/epg_ripper_BR2.xml.gz|country/br|Brasil (segunda fonte) — epgshare01 BR2
+epgshare-us2|https://epgshare01.online/epgshare01/epg_ripper_US2.xml.gz|country/us|Estados Unidos — epgshare01 US2
+epgshare-us-sports|https://epgshare01.online/epgshare01/epg_ripper_US_SPORTS1.xml.gz|category/sports|Esportes EUA — epgshare01 US_SPORTS1
+epgshare-in1|https://epgshare01.online/epgshare01/epg_ripper_IN1.xml.gz|country/in|Índia — epgshare01 IN1
+epgshare-in4|https://epgshare01.online/epgshare01/epg_ripper_IN4.xml.gz|country/in|Índia (segunda fonte) — epgshare01 IN4
+epgshare-it1|https://epgshare01.online/epgshare01/epg_ripper_IT1.xml.gz|country/it|Itália — epgshare01 IT1
+epgshare-fr1|https://epgshare01.online/epgshare01/epg_ripper_FR1.xml.gz|country/fr|França — epgshare01 FR1
+epgshare-de1|https://epgshare01.online/epgshare01/epg_ripper_DE1.xml.gz|country/de|Alemanha — epgshare01 DE1
+epgshare-cl1|https://epgshare01.online/epgshare01/epg_ripper_CL1.xml.gz|country/cl|Chile — epgshare01 CL1
+epgshare-pe1|https://epgshare01.online/epgshare01/epg_ripper_PE1.xml.gz|country/pe|Peru — epgshare01 PE1
+epgshare-do1|https://epgshare01.online/epgshare01/epg_ripper_DO1.xml.gz|country/do|República Dominicana — epgshare01 DO1
+epgshare-uk1|https://epgshare01.online/epgshare01/epg_ripper_UK1.xml.gz|country/uk|Reino Unido — epgshare01 UK1
+epgshare-ar1|https://epgshare01.online/epgshare01/epg_ripper_AR1.xml.gz|country/ar|Argentina — epgshare01 AR1
+epgshare-es1|https://epgshare01.online/epgshare01/epg_ripper_ES1.xml.gz|country/es|Espanha — epgshare01 ES1
+epgshare-tr1|https://epgshare01.online/epgshare01/epg_ripper_TR1.xml.gz|country/tr|Turquia — epgshare01 TR1
+epgshare-tr3|https://epgshare01.online/epgshare01/epg_ripper_TR3.xml.gz|country/tr|Turquia (segunda fonte) — epgshare01 TR3
+epgshare-nl1|https://epgshare01.online/epgshare01/epg_ripper_NL1.xml.gz|country/nl|Países Baixos — epgshare01 NL1
+epgshare-ca2|https://epgshare01.online/epgshare01/epg_ripper_CA2.xml.gz|country/ca|Canadá — epgshare01 CA2
+epgshare-mx1|https://epgshare01.online/epgshare01/epg_ripper_MX1.xml.gz|country/mx|México — epgshare01 MX1
+epgshare-id1|https://epgshare01.online/epgshare01/epg_ripper_ID1.xml.gz|country/id|Indonésia — epgshare01 ID1
+epgshare-co1|https://epgshare01.online/epgshare01/epg_ripper_CO1.xml.gz|country/co|Colômbia — epgshare01 CO1
+epgshare-pt1|https://epgshare01.online/epgshare01/epg_ripper_PT1.xml.gz|country/pt|Portugal — epgshare01 PT1
+epgshare-pl1|https://epgshare01.online/epgshare01/epg_ripper_PL1.xml.gz|country/pl|Polônia — epgshare01 PL1
+epgshare-gr1|https://epgshare01.online/epgshare01/epg_ripper_GR1.xml.gz|country/gr|Grécia — epgshare01 GR1
+epgshare-hu1|https://epgshare01.online/epgshare01/epg_ripper_HU1.xml.gz|country/hu|Hungria — epgshare01 HU1
+epgshare-cz1|https://epgshare01.online/epgshare01/epg_ripper_CZ1.xml.gz|country/cz|Tchéquia — epgshare01 CZ1
+epgshare-ec1|https://epgshare01.online/epgshare01/epg_ripper_EC1.xml.gz|country/ec|Equador — epgshare01 EC1
+epgshare-ro1|https://epgshare01.online/epgshare01/epg_ripper_RO1.xml.gz|country/ro|Romênia — epgshare01 RO1
+epgshare-cr1|https://epgshare01.online/epgshare01/epg_ripper_CR1.xml.gz|country/cr|Costa Rica — epgshare01 CR1
+epgshare-uy1|https://epgshare01.online/epgshare01/epg_ripper_UY1.xml.gz|country/uy|Uruguai — epgshare01 UY1
+epgshare-pa1|https://epgshare01.online/epgshare01/epg_ripper_PA1.xml.gz|country/pa|Panamá — epgshare01 PA1
+epgshare-sv1|https://epgshare01.online/epgshare01/epg_ripper_SV1.xml.gz|country/sv|El Salvador — epgshare01 SV1
+epgshare-za1|https://epgshare01.online/epgshare01/epg_ripper_ZA1.xml.gz|country/za|África do Sul — epgshare01 ZA1
+epgshare-plex|https://epgshare01.online/epgshare01/epg_ripper_PLEX1.xml.gz|service/fast|Plex FAST — epgshare01 PLEX1
+epgshare-rakuten|https://epgshare01.online/epgshare01/epg_ripper_RAKUTEN1.xml.gz|service/fast|Rakuten TV FAST — epgshare01 RAKUTEN1
+epgshare-distrotv|https://epgshare01.online/epgshare01/epg_ripper_DISTROTV1.xml.gz|service/fast|DistroTV FAST — epgshare01 DISTROTV1
+epgshare-peacock|https://epgshare01.online/epgshare01/epg_ripper_PEACOCK1.xml.gz|service/fast|Peacock — epgshare01 PEACOCK1
+epgshare-bein|https://epgshare01.online/epgshare01/epg_ripper_BEIN1.xml.gz|category/sports|beIN Sports — epgshare01 BEIN1
+epgshare-directv-sports|https://epgshare01.online/epgshare01/epg_ripper_DIRECTVSPORTS1.xml.gz|category/sports|DirecTV Sports — epgshare01 DIRECTVSPORTS1

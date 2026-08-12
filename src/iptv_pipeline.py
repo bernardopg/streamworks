@@ -60,7 +60,9 @@ from iptv_http import (
     socks_proxy_configured,
 )
 from iptv_logo import (
+    ChannelLogoIndex,
     LogoResult,
+    load_channel_logo_index,
     load_tv_logo_index,
     logo_candidates,
     normalize_logo_reference,
@@ -367,6 +369,10 @@ DEFAULT_LOGO_TTL = int(os.environ.get("IPTV_LOGO_TTL", "86400"))
 DEFAULT_LOGO_NEGATIVE_TTL = int(os.environ.get("IPTV_LOGO_NEGATIVE_TTL", "604800"))
 DEFAULT_LOGO_ADOPT = _env_flag("IPTV_LOGO_ADOPT", True)
 DEFAULT_LOGO_INDEX_TTL = int(os.environ.get("IPTV_LOGO_INDEX_TTL", "604800"))
+# Logos oficiais do iptv-org casadas por ``tvg-id``. O índice curado por nome
+# deixava 13.608 títulos sem correspondência; a identidade exata cobre 41% dos
+# ids publicados, inclusive onde a logo declarada está morta.
+DEFAULT_LOGO_CHANNEL_INDEX = _env_flag("IPTV_LOGO_CHANNEL_INDEX", True)
 DEFAULT_LOGO_INDEX_TIMEOUT = int(os.environ.get("IPTV_LOGO_INDEX_TIMEOUT", "10"))
 DEFAULT_LOGO_DEAD_HOST_MIN_URLS = int(
     os.environ.get("IPTV_LOGO_DEAD_HOST_MIN_URLS", "20")
@@ -4929,6 +4935,20 @@ def scan_logos(input_file: Path | None = None) -> dict[str, object]:
         f"entries={logo_index.entries}"
         + (f" error={logo_index.error}" if logo_index.error else "")
     )
+    channel_logo_index = (
+        load_channel_logo_index(
+            DATA_DIR / "cache" / "iptv_org_logos.json",
+            ttl_seconds=DEFAULT_LOGO_INDEX_TTL,
+            timeout_seconds=DEFAULT_LOGO_INDEX_TIMEOUT,
+        )
+        if DEFAULT_LOGO_CHANNEL_INDEX
+        else ChannelLogoIndex.empty(source="disabled")
+    )
+    feedback(
+        f"logos: índice iptv-org por id source={channel_logo_index.source} "
+        f"entries={channel_logo_index.entries}"
+        + (f" error={channel_logo_index.error}" if channel_logo_index.error else "")
+    )
     all_rows_by_entry: dict[int, list[tuple[Entry, str, str, int]]] = {}
     primary_rows: list[tuple[Entry, str, str, int]] = []
     for entry in entries:
@@ -4939,6 +4959,7 @@ def scan_logos(input_file: Path | None = None) -> dict[str, object]:
             country_code=_entry_logo_country(entry),
             fallback_with_explicit=True,
             index=logo_index,
+            channel_index=channel_logo_index,
         )
         rows = [(entry, url, origin, priority) for url, origin, priority in candidates]
         all_rows_by_entry[id(entry)] = rows
@@ -5306,6 +5327,9 @@ def scan_logos(input_file: Path | None = None) -> dict[str, object]:
             "logo_index_source": logo_index.source,
             "logo_index_entries": logo_index.entries,
             "logo_index_tree_sha": logo_index.tree_sha,
+            "channel_logo_index_source": channel_logo_index.source,
+            "channel_logo_index_entries": channel_logo_index.entries,
+            "channel_logo_index_error": channel_logo_index.error,
             "logo_index_error": logo_index.error,
             "indexed_matches": len(indexed_entry_ids),
             "index_unmatched_entries": len(

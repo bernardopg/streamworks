@@ -41,7 +41,7 @@ def test_logo_candidates_use_inferred_country_and_transliterate_title() -> None:
         (
             expected_url,
             "curated_indexed",
-            2,
+            3,
         )
     ]
     assert "/brazil/" not in candidates[0][0]
@@ -838,3 +838,100 @@ def test_logo_index_revalidates_on_304_and_falls_back_when_empty(
 
     for error in raised:
         error.close()
+
+
+# ─────────────── índice de logos por tvg-id (iptv-org/api/logos.json) ────────
+
+
+_LOGO_RECORDS = [
+    {
+        "channel": "Globo.br",
+        "feed": None,
+        "in_use": True,
+        "width": 200,
+        "height": 200,
+        "url": "https://cdn.example/globo-small.png",
+    },
+    {
+        "channel": "Globo.br",
+        "feed": "HD",
+        "in_use": True,
+        "width": 512,
+        "height": 512,
+        "url": "https://cdn.example/globo-big.png",
+    },
+    {
+        "channel": "Retired.br",
+        "feed": None,
+        "in_use": False,
+        "width": 800,
+        "height": 800,
+        "url": "https://cdn.example/retired.png",
+    },
+    {
+        "channel": "NoUrl.br",
+        "feed": None,
+        "in_use": True,
+        "width": 10,
+        "height": 10,
+        "url": "",
+    },
+]
+
+
+def test_channel_logo_index_prefers_in_use_and_highest_resolution() -> None:
+    index = iptv_logo.ChannelLogoIndex.from_records(_LOGO_RECORDS, source="memory")
+
+    assert index.lookup("Globo.br") == "https://cdn.example/globo-big.png"
+    # Um logo aposentado ainda serve quando é o único disponível.
+    assert index.lookup("Retired.br") == "https://cdn.example/retired.png"
+    assert index.lookup("NoUrl.br") == ""
+    assert index.lookup("Ausente.br") == ""
+    assert index.entries == 2
+
+
+def test_channel_logo_index_matches_feed_suffix_by_base_id() -> None:
+    """Playlists escrevem ``Canal.br@Leste``; o catálogo de logos usa a base."""
+    index = iptv_logo.ChannelLogoIndex.from_records(_LOGO_RECORDS, source="memory")
+
+    assert index.lookup("Globo.br@Leste") == "https://cdn.example/globo-big.png"
+
+
+def test_logo_candidates_rank_exact_id_above_fuzzy_title_match() -> None:
+    """O casamento por id é exato; o do índice curado é por nome normalizado."""
+    curated = iptv_logo.TvLogoIndex.from_paths(
+        ["countries/brazil/globo-br.png"], source="memory"
+    )
+    channels = iptv_logo.ChannelLogoIndex.from_records(_LOGO_RECORDS, source="memory")
+
+    candidates = iptv_logo.logo_candidates(
+        title="Globo",
+        tvg_id="Globo.br",
+        country_code="br",
+        index=curated,
+        channel_index=channels,
+    )
+
+    origins = [origin for _url, origin, _priority in candidates]
+    assert origins[0] == "iptv_org_channel"
+    assert "curated_indexed" in origins
+    assert candidates[0][0] == "https://cdn.example/globo-big.png"
+
+
+def test_logo_candidates_keep_declared_logo_first() -> None:
+    channels = iptv_logo.ChannelLogoIndex.from_records(_LOGO_RECORDS, source="memory")
+
+    candidates = iptv_logo.logo_candidates(
+        title="Globo",
+        tvg_id="Globo.br",
+        explicit_url="https://broadcaster.example/declarada.png",
+        fallback_with_explicit=True,
+        channel_index=channels,
+    )
+
+    assert candidates[0] == (
+        "https://broadcaster.example/declarada.png",
+        "playlist_explicit",
+        1,
+    )
+    assert any(origin == "iptv_org_channel" for _u, origin, _p in candidates)
