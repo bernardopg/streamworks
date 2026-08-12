@@ -137,6 +137,29 @@ def test_audit_full_run_covers_every_operational_surface(tmp_path: Path) -> None
     assert result["warnings"]
 
 
+def test_audit_full_run_reports_empty_profiles(tmp_path: Path) -> None:
+    root = _full_run_fixture(tmp_path)
+    path = root / "data" / "reports" / "2026-08-11" / "profiles.json"
+    _write_json(
+        path,
+        {
+            "run_id": "run-complete",
+            "status": "completed",
+            "profiles": [
+                {"slug": "useful", "entries": 12},
+                {"slug": "empty", "entries": 0},
+            ],
+        },
+    )
+
+    result = audit_full_run(root)
+
+    assert result["ok"] is True
+    assert result["metrics"]["profiles_total"] == 2
+    assert result["metrics"]["profiles_empty"] == 1
+    assert any("empty" in warning for warning in result["warnings"])
+
+
 def test_audit_full_run_rejects_untested_stream_and_corrupt_snapshot(
     tmp_path: Path,
 ) -> None:

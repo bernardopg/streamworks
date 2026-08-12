@@ -181,7 +181,20 @@ def audit_full_run(root: Path) -> dict[str, Any]:
         profiles = _read_json(report_dir / "profiles.json")
         if profiles.get("run_id") != run_id or profiles.get("status") != "completed":
             fail("profiles", "perfis não pertencem ao run publicado")
-    except RuntimeError as exc:
+        profile_rows = profiles.get("profiles", [])
+        if isinstance(profile_rows, list):
+            empty_profiles = [
+                str(row.get("slug") or "unknown")
+                for row in profile_rows
+                if isinstance(row, dict) and int(row.get("entries", 0) or 0) == 0
+            ]
+            metrics["profiles_total"] = len(profile_rows)
+            metrics["profiles_empty"] = len(empty_profiles)
+            if empty_profiles:
+                warnings.append(
+                    f"{len(empty_profiles)} perfis vazios: " + ", ".join(empty_profiles)
+                )
+    except (RuntimeError, TypeError, ValueError) as exc:
         fail("profiles", str(exc))
 
     try:

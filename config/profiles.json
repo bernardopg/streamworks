@@ -157,9 +157,11 @@
   {
     "slug": "brasil-esportes-nexus",
     "title": "Brasil - Esportes (Nexus)",
-    "description": "Canais esportivos brasileiros validados da fonte global, filtrados pelo país declarado.",
+    "description": "Canais esportivos brasileiros validados nas origens Nexus, filtrados pelo país declarado.",
     "sources": [
-      "global-iptv-nexus-online"
+      "global-iptv-nexus-online",
+      "disc-iptv-nexus-repo-001",
+      "disc-iptv-nexus-repo-002"
     ],
     "regions": [
       "br"
@@ -329,27 +331,36 @@
   {
     "slug": "mexico",
     "title": "México - Todos",
-    "description": "Todas as fontes mexicanas: iptv-org, Pluto TV, Tubi, Samsung e M3U.CL.",
+    "description": "Canais mexicanos validados em fontes dedicadas e nas origens globais Nexus.",
     "sources": [
       "iptv-org-mx",
       "mx-pluto",
       "mx-tubi",
       "mx-samsung",
-      "mx-m3u-cl"
+      "mx-m3u-cl",
+      "disc-iptv-nexus-repo-001",
+      "disc-iptv-nexus-repo-002",
+      "global-iptv-nexus-online"
     ],
     "prefer_validated": true,
-    "max_entries": 0
+    "max_entries": 0,
+    "regions": [
+      "mx"
+    ]
   },
   {
     "slug": "mexico-noticias",
     "title": "México - Notícias",
-    "description": "Canais mexicanos de jornalismo e notícias.",
+    "description": "Notícias mexicanas validadas em fontes dedicadas e nas origens globais Nexus.",
     "sources": [
       "iptv-org-mx",
       "mx-pluto",
       "mx-tubi",
       "mx-samsung",
-      "mx-m3u-cl"
+      "mx-m3u-cl",
+      "disc-iptv-nexus-repo-001",
+      "disc-iptv-nexus-repo-002",
+      "global-iptv-nexus-online"
     ],
     "include": [
       "noticia",
@@ -365,18 +376,24 @@
       "xxx"
     ],
     "prefer_validated": true,
-    "max_entries": 300
+    "max_entries": 300,
+    "regions": [
+      "mx"
+    ]
   },
   {
     "slug": "mexico-esportes",
     "title": "México - Esportes",
-    "description": "Canais mexicanos de esporte e futebol.",
+    "description": "Esportes mexicanos validados em fontes dedicadas e nas origens globais Nexus.",
     "sources": [
       "iptv-org-mx",
       "mx-pluto",
       "mx-tubi",
       "mx-samsung",
-      "mx-m3u-cl"
+      "mx-m3u-cl",
+      "disc-iptv-nexus-repo-001",
+      "disc-iptv-nexus-repo-002",
+      "global-iptv-nexus-online"
     ],
     "include": [
       "sport",
@@ -395,7 +412,10 @@
       "xxx"
     ],
     "prefer_validated": true,
-    "max_entries": 300
+    "max_entries": 300,
+    "regions": [
+      "mx"
+    ]
   },
   {
     "slug": "argentina",
@@ -425,14 +445,20 @@
   {
     "slug": "colombia",
     "title": "Colômbia - Todos",
-    "description": "Todas as fontes colombianas: iptv-org, Pluto TV e M3U.CL.",
+    "description": "Canais colombianos validados em fontes dedicadas e nas origens globais Nexus.",
     "sources": [
       "iptv-org-co",
       "co-pluto",
-      "co-m3u-cl"
+      "co-m3u-cl",
+      "disc-iptv-nexus-repo-001",
+      "disc-iptv-nexus-repo-002",
+      "global-iptv-nexus-online"
     ],
     "prefer_validated": true,
-    "max_entries": 0
+    "max_entries": 0,
+    "regions": [
+      "co"
+    ]
   },
   {
     "slug": "venezuela",
@@ -490,7 +516,7 @@
   {
     "slug": "latam-central-caribe",
     "title": "América Central e Caribe",
-    "description": "América Central e Caribe em fontes iptv-org.",
+    "description": "América Central e Caribe em fontes dedicadas e nas origens globais Nexus.",
     "sources": [
       "iptv-org-cr",
       "iptv-org-pa",
@@ -502,10 +528,25 @@
       "iptv-org-do",
       "iptv-org-pr",
       "iptv-org-jm",
-      "mx-m3u-cl"
+      "mx-m3u-cl",
+      "disc-iptv-nexus-repo-001",
+      "disc-iptv-nexus-repo-002",
+      "global-iptv-nexus-online"
     ],
     "prefer_validated": true,
-    "max_entries": 800
+    "max_entries": 800,
+    "regions": [
+      "cr",
+      "pa",
+      "hn",
+      "gt",
+      "sv",
+      "ni",
+      "cu",
+      "do",
+      "pr",
+      "jm"
+    ]
   },
   {
     "slug": "latam-priority",
@@ -534,7 +575,7 @@
   {
     "slug": "latam-esportes",
     "title": "LATAM - Esportes",
-    "description": "Canais esportivos de toda a América Latina.",
+    "description": "Canais esportivos validados de toda a América Latina, inclusive origens Nexus.",
     "sources": [
       "iptv-org-br",
       "br-pluto",
@@ -555,7 +596,10 @@
       "iptv-org-ve",
       "ve-m3u-cl",
       "iptv-org-pe",
-      "pe-m3u-cl"
+      "pe-m3u-cl",
+      "disc-iptv-nexus-repo-001",
+      "disc-iptv-nexus-repo-002",
+      "global-iptv-nexus-online"
     ],
     "include": [
       "esporte",
@@ -579,7 +623,20 @@
       "casino"
     ],
     "prefer_validated": true,
-    "max_entries": 600
+    "max_entries": 600,
+    "regions": [
+      "br",
+      "ar",
+      "mx",
+      "co",
+      "cl",
+      "ve",
+      "pe",
+      "uy",
+      "py",
+      "ec",
+      "bo"
+    ]
   },
   {
     "slug": "latam-noticias",

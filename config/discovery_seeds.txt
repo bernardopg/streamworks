@@ -35,6 +35,6 @@ iptv_nexus_readme_raw|https://raw.githubusercontent.com/dearbulut/iptv/main/READ
 # descoberto ainda precisa passar por allowlist, normalização e validação local.
 paratv_readme_raw|https://raw.githubusercontent.com/Paradise-91/ParaTV/main/README.md|discovery|ParaTV: índices de playlists públicas e recortes por país|crawl
 zaman_topu_readme_raw|https://raw.githubusercontent.com/Zaman-Topu/Ip-tv-Collection/main/README.md|discovery|BUG TV: catálogo Active, Geo e Complete com health checks upstream|crawl
-doms9_readme_raw|https://raw.githubusercontent.com/doms9/iptv/default/README.md|discovery|doms9: base, eventos e EPG XMLTV|crawl
+doms9_readme_raw|https://raw.githubusercontent.com/doms9/iptv/default/readme.md|discovery|doms9: base, eventos e EPG XMLTV (nome case-sensitive)|crawl
 iprtl_readme_raw|https://raw.githubusercontent.com/iprtl/m3u/live/README.md|discovery|iprtl: Freetv, Pluto e guias para PT/BR|crawl
 sportlive18_readme_raw|https://raw.githubusercontent.com/sportlive18/All-Playlist/main/README.md|discovery|sportlive18: índice da playlist combined|crawl
