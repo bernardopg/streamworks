@@ -72,3 +72,6 @@ mjh-samsung-all|https://i.mjh.nz/SamsungTVPlus/all.xml.gz|service/fast|Samsung T
 mjh-plex-all|https://i.mjh.nz/Plex/all.xml.gz|service/fast|Plex global (i.mjh.nz)
 mjh-roku-all|https://i.mjh.nz/Roku/all.xml.gz|service/fast|Roku Channel global (i.mjh.nz)
 mjh-pbs-all|https://i.mjh.nz/PBS/all.xml.gz|service/fast|PBS (i.mjh.nz)
+
+# BuddyChewChew — XMLTV próprio do Tubi, atualizado pelo mesmo job da playlist.
+buddy-tubi|https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/tubi_epg.xml|service/fast|Tubi TV; XMLTV válido, ~2,9 MB em 2026-08-12

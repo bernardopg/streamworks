@@ -391,3 +391,10 @@ global-zbefine|https://raw.githubusercontent.com/zbefine/iptv/main/iptv.m3u|glob
 global-wwb521|https://raw.githubusercontent.com/wwb521/live/main/tv.m3u|global/community|GLOBAL — wwb521 live (referenciado por cs3306)
 global-john4787-world-current|https://raw.githubusercontent.com/John4787/IPTV/main/World%20-%20August%209.m3u|global/community|GLOBAL — John4787 World snapshot atual
 sports-yisus-roxie-snapshot|https://raw.githubusercontent.com/yIsus-mEx/Sports.M3U8/main/Roxie.10.08.2026.m3u8|category/sports|ESPORTE — yIsus-mEx Roxie snapshot datado
+
+# FAST global — BuddyChewChew, gerado diariamente a partir de i.mjh.nz/jmp2.uk.
+# Amostra estratificada com o validador ativo em 2026-08-12: Pluto 7/12,
+# Tubi 7/12, Samsung 3/12. Plex (0/12) e Roku (1/12) foram rejeitados.
+fast-buddy-pluto-global|https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/plutotv_all.m3u|global/fast|Pluto TV global; 2.843 entradas com tvg-id; amostra 58,3% válida
+fast-buddy-tubi|https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/tubi_all.m3u|country/us/fast|Tubi TV; 177 entradas com tvg-id; amostra 58,3% válida
+fast-buddy-samsung-global|https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/samsungtvplus_all.m3u|global/fast|Samsung TV Plus global; 2.582 entradas com tvg-id; amostra 25,0% válida
