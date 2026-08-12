@@ -624,6 +624,49 @@ def test_catalog_prune_drops_old_runs_and_keeps_the_reliability_series(project_e
     assert origins <= 2
 
 
+def test_catalog_prune_windows_ignore_empty_maintenance_runs(project_env):
+    path = project_env["data"] / "catalog.db"
+    substantive = PipelineRun("substantive", "2026-08-12T01:00:00", "cfg")
+    maintenance = PipelineRun("maintenance", "2026-08-12T02:00:00", "cfg")
+    with CatalogStore(path) as catalog:
+        with catalog.transaction():
+            catalog.upsert_run(
+                substantive, status="completed", finished_at=substantive.started_at
+            )
+            entry = SimpleNamespace(
+                url="https://substantive.example/live.ts",
+                source="substantive",
+                source_url="https://substantive.example/list.m3u",
+                source_group="test",
+                source_notes="",
+                title="substantive",
+                attrs={},
+                extra=[],
+            )
+            catalog.record_entry(substantive, entry, 1)
+            catalog.record_validation(substantive, entry, True, "ok", None, False)
+            catalog.upsert_run(
+                maintenance, status="completed", finished_at=maintenance.started_at
+            )
+
+    result = iptv_pipeline.catalog_prune(keep_runs=1, history_runs=1, dry_run=False)
+
+    assert result["substantive_runs"] == 1
+    with CatalogStore(path) as catalog:
+        assert (
+            catalog.connection.execute(
+                "SELECT COUNT(*) FROM stream_origins WHERE run_id='substantive'"
+            ).fetchone()[0]
+            == 1
+        )
+        assert (
+            catalog.connection.execute(
+                "SELECT COUNT(*) FROM validation_results WHERE run_id='substantive'"
+            ).fetchone()[0]
+            == 1
+        )
+
+
 def test_catalog_prune_never_keeps_heavy_facts_from_failed_run(project_env):
     path = project_env["data"] / "catalog.db"
     completed = PipelineRun("completed", "2026-08-12T01:00:00", "cfg")

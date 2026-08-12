@@ -9142,22 +9142,28 @@ def catalog_prune(
         # Apenas runs completos alimentam confiabilidade/cutover. Fatos de um
         # run interrompido podem ter centenas de milhares de origens parciais e
         # jamais devem roubar espaço da janela útil.
+        substantive_sql = (
+            "SELECT p.run_id FROM pipeline_runs p "
+            "WHERE p.status='completed' AND ("
+            "EXISTS (SELECT 1 FROM stream_origins o WHERE o.run_id=p.run_id) OR "
+            "EXISTS (SELECT 1 FROM validation_results v WHERE v.run_id=p.run_id)) "
+            "ORDER BY p.started_at DESC LIMIT ?"
+        )
         keep = [
             str(row[0])
-            for row in catalog.connection.execute(
-                "SELECT run_id FROM pipeline_runs WHERE status='completed' "
-                "ORDER BY started_at DESC LIMIT ?",
-                (keep_runs,),
-            )
+            for row in catalog.connection.execute(substantive_sql, (keep_runs,))
         ]
         keep_history = [
             str(row[0])
-            for row in catalog.connection.execute(
-                "SELECT run_id FROM pipeline_runs WHERE status='completed' "
-                "ORDER BY started_at DESC LIMIT ?",
-                (history_runs,),
-            )
+            for row in catalog.connection.execute(substantive_sql, (history_runs,))
         ]
+        substantive_runs = int(
+            catalog.connection.execute(
+                "SELECT COUNT(*) FROM pipeline_runs p WHERE p.status='completed' "
+                "AND (EXISTS (SELECT 1 FROM stream_origins o WHERE o.run_id=p.run_id) "
+                "OR EXISTS (SELECT 1 FROM validation_results v WHERE v.run_id=p.run_id))"
+            ).fetchone()[0]
+        )
         incomplete_runs = int(
             catalog.connection.execute(
                 "SELECT COUNT(*) FROM pipeline_runs WHERE status<>'completed'"
@@ -9198,6 +9204,7 @@ def catalog_prune(
                 "total_runs": total_runs,
                 "pruned_runs": max(0, total_runs - len(keep)),
                 "incomplete_runs": incomplete_runs,
+                "substantive_runs": substantive_runs,
                 "deleted": deleted,
                 "before_bytes": before,
                 "after_bytes": before,
@@ -9226,6 +9233,7 @@ def catalog_prune(
         "total_runs": total_runs,
         "pruned_runs": max(0, total_runs - len(keep)),
         "incomplete_runs": incomplete_runs,
+        "substantive_runs": substantive_runs,
         "deleted": deleted,
         "before_bytes": before,
         "after_bytes": after,
