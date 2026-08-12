@@ -13,7 +13,7 @@ tdtchannels-spain|https://www.tdtchannels.com/epg/TV.xml.gz|country/es|EPG ofici
 # br-iptv-org-meuguia|https://iptv-org.github.io/epg/guides/pt/meuguia.tv.epg.xml.gz|country/br|EPG meuguia.tv via iptv-org
 # br-iptv-org-claro|https://iptv-org.github.io/epg/guides/pt/claro.com.br.epg.xml.gz|country/br|EPG claro.com.br via iptv-org
 # br-iptv-org-mi-tv|https://iptv-org.github.io/epg/guides/pt/mi.tv.epg.xml.gz|country/br|EPG mi.tv via iptv-org
-mjh-pluto-br|https://i.mjh.nz/PlutoTV/br.xml.gz|country/br|EPG Pluto TV Brasil (i.mjh.nz, atualizado diário — playlists m3u8 do site foram descontinuadas, só EPG)
+# mjh-pluto-br|https://i.mjh.nz/PlutoTV/br.xml.gz|country/br|EPG Pluto TV Brasil (i.mjh.nz, atualizado diário — playlists m3u8 do site foram descontinuadas, só EPG)
 doms9-tv|https://raw.githubusercontent.com/doms9/iptv/refs/heads/default/M3U8/TV.xml|global|EPG XMLTV doms9 para a fonte base (auditoria 2026-08-11: XML válido, ~26 MB)
 # iptv-com-brazil|https://raw.githubusercontent.com/iptv-com/epg/main/guides/brazil.xml|country/br|EPG iptv-com Brasil (404/sem XMLTV em 2026-08-11)
 galsfw-brasil|https://raw.githubusercontent.com/galsfw/epg-brasil/refs/heads/main/playlists/canais_ao_vivo_epg.xml|country/br|EPG XMLTV Brasil do galsfw; validar cobertura e atualidade antes de usar como guia preferencial
@@ -64,3 +64,11 @@ epgshare-distrotv|https://epgshare01.online/epgshare01/epg_ripper_DISTROTV1.xml.
 epgshare-peacock|https://epgshare01.online/epgshare01/epg_ripper_PEACOCK1.xml.gz|service/fast|Peacock — epgshare01 PEACOCK1
 epgshare-bein|https://epgshare01.online/epgshare01/epg_ripper_BEIN1.xml.gz|category/sports|beIN Sports — epgshare01 BEIN1
 epgshare-directv-sports|https://epgshare01.online/epgshare01/epg_ripper_DIRECTVSPORTS1.xml.gz|category/sports|DirecTV Sports — epgshare01 DIRECTVSPORTS1
+
+# i.mjh.nz — guias dos serviços FAST que mais publicamos. Substituem o
+# recorte br do Pluto por catálogos completos, validados em 2026-08-12.
+mjh-pluto-all|https://i.mjh.nz/PlutoTV/all.xml.gz|service/fast|Pluto TV global (i.mjh.nz)
+mjh-samsung-all|https://i.mjh.nz/SamsungTVPlus/all.xml.gz|service/fast|Samsung TV Plus global (i.mjh.nz)
+mjh-plex-all|https://i.mjh.nz/Plex/all.xml.gz|service/fast|Plex global (i.mjh.nz)
+mjh-roku-all|https://i.mjh.nz/Roku/all.xml.gz|service/fast|Roku Channel global (i.mjh.nz)
+mjh-pbs-all|https://i.mjh.nz/PBS/all.xml.gz|service/fast|PBS (i.mjh.nz)

@@ -3026,7 +3026,10 @@ _DISCOVER_WORKERS = int(os.environ.get("IPTV_DISCOVER_WORKERS", "8"))
 # (raw_links=500, found=499 em 2026-07-25), ou seja, a descoberta vinha sendo
 # truncada. Cada link virou candidato a fonte, não a stream: o custo real fica
 # no fetch, que tem os próprios limites.
-DEFAULT_DISCOVER_MAX_LINKS = int(os.environ.get("IPTV_DISCOVER_MAX_LINKS", "1500"))
+# Os índices country/category do iptv-org atingiam exatamente 1.500 links por
+# seed e eram truncados antes da filtragem/deduplicação. Há folga após mover as
+# duas fontes gigantes de rendimento zero para o modo exaustivo.
+DEFAULT_DISCOVER_MAX_LINKS = int(os.environ.get("IPTV_DISCOVER_MAX_LINKS", "3000"))
 
 # --------------------------------------------------------------------------- #
 # Descoberta FAST direta via API (canais gratuitos ad-supported)

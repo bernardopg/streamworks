@@ -626,7 +626,7 @@ eles nunca interrompem a validação atual.
 | -------------------------- | ------- | -------------------------------------------------------------------------------------- |
 | `IPTV_DISCOVER_WORKERS`    | `8`     | Threads paralelas para crawl de seeds durante `streamworks discover`                        |
 | `IPTV_DISCOVER_CACHE_TTL`  | `86400` | TTL em segundos do cache de páginas crawladas (1 dia). `0` desativa o cache de crawl   |
-| `IPTV_DISCOVER_MAX_LINKS`  | `1500`  | Teto de links extraídos por seed. O índice do iptv-org saturava o teto anterior de 500, truncando a descoberta |
+| `IPTV_DISCOVER_MAX_LINKS`  | `3000`  | Teto de links extraídos por seed. Os índices country/category do iptv-org atingiam exatamente 1.500 e eram truncados antes da filtragem/deduplicação |
 
 ```bash
 # Crawl mais agressivo sem cache

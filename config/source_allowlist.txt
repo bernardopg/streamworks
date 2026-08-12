@@ -13,3 +13,11 @@ dearbulut.github.io
 lls-ws.github.io
 live.yang-1989.eu.org
 romaxa55.github.io
+
+# Ampliado em 2026-08-12: a descoberta batia no teto e o allowlist limitava
+# o GitHub Pages a cinco subdomínios. Todo link descoberto continua passando
+# por fetch, normalize e validação local antes de publicar.
+github.io
+i.mjh.nz
+codeberg.org
+bitbucket.org

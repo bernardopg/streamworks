@@ -60,6 +60,12 @@ def test_allowlist_allows_listed_host(monkeypatch, capsys) -> None:
     assert "allowlist:" not in capsys.readouterr().err
 
 
+def test_allowlist_parent_domain_allows_subdomains_only() -> None:
+    assert iptv_pipeline.host_allowed("iptv-org.github.io", ["github.io"])
+    assert iptv_pipeline.host_allowed("github.io", ["github.io"])
+    assert not iptv_pipeline.host_allowed("evilgithub.io", ["github.io"])
+
+
 # --------------------------------------------------------------------------- #
 # Passo 4 — cap de bytes no download (Range) e cap de entradas
 # --------------------------------------------------------------------------- #
