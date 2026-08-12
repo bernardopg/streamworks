@@ -20,9 +20,12 @@ fi
 
 PYTHON="${ROOT}/.venv/bin/python"
 PIPELINE_LOCK="${STREAMWORKS_PIPELINE_LOCK:-/run/lock/streamworks-pipeline.lock}"
-# Duas horas cobrem o pior daily observado (3h39 iniciado às 02:00) com folga
-# sobre o horário desta janela (04:00).
-LOCK_WAIT="${STREAMWORKS_RETENTION_LOCK_WAIT:-7200}"
+# O catálogo ampliado levou o daily de 0h59m para 4h22m, então a espera de duas
+# horas fazia esta janela (04:00) desistir todo dia enquanto o daily das 02:00
+# ainda rodava — e sem poda o catalog.db dobrou (3,0 GB → 6,6 GB em 24 h). Seis
+# horas cobrem o pior caso medido com folga e ainda terminam antes do daily das
+# 14:00; perder a poda é mais caro do que esperar.
+LOCK_WAIT="${STREAMWORKS_RETENTION_LOCK_WAIT:-21600}"
 LOG_MAX_AGE_DAYS="${STREAMWORKS_LOG_MAX_AGE_DAYS:-14}"
 ARCHIVE_MAX_AGE_DAYS="${STREAMWORKS_ARCHIVE_MAX_AGE_DAYS:-60}"
 
@@ -63,6 +66,16 @@ step "logs de pipeline e full-validation" \
 # 2026-07-25 sem nenhum código que o referenciasse.
 step "cópias .pre-prune do catálogo" \
   find "${ROOT}/data" -maxdepth 1 -type f -name '*.pre-prune' -mtime +7 -delete
+
+# Um daily interrompido (OOM, reboot, SIGTERM) deixa o staging inteiro em disco:
+# seis diretórios somavam 1,3 GB em 2026-08-12. Aqui o lock do pipeline já está
+# retido, portanto nenhum daily/full está ativo e todo staging é residual.
+# A busca parte de ``playlists`` e filtra por ``-path``: apontar direto para
+# ``.staging`` faria o passo falhar quando nenhum daily tivesse criado o
+# diretório ainda.
+step "staging residual de execuções interrompidas" \
+  find "${ROOT}/playlists" -mindepth 2 -maxdepth 2 -type d \
+  -path '*/.staging/*' -exec rm -rf {} +
 
 step "poda de snapshots" \
   "$PYTHON" "${ROOT}/streamworks" cli snapshots-prune --keep 10 --apply

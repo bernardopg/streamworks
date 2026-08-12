@@ -5,6 +5,8 @@ from __future__ import annotations
 import fcntl
 import importlib
 import os
+import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -82,8 +84,74 @@ def test_retention_runs_only_through_the_locked_wrapper() -> None:
     assert "0 4 * * * ${ROOT}/tools/ci/retention_remote.sh" in managed
     assert "STREAMWORKS_RETENTION_LOCK_WAIT" in retention
     assert "--history-runs 60" in retention
+    # O daily passou de 0h59m para 4h22m com o catálogo ampliado. Com a espera
+    # antiga de 2h a retenção das 04:00 desistia todo dia e o catalog.db
+    # dobrava de tamanho sem poda.
+    wait_default = re.search(r"STREAMWORKS_RETENTION_LOCK_WAIT:-(\d+)", retention)
+    assert wait_default is not None
+    assert int(wait_default.group(1)) >= 4 * 3600 + 22 * 60
     # C6: os logs do runner de full-validation ficavam fora de qualquer poda.
     assert "full-validation-*.log" in retention
+
+
+def test_retention_reclaims_staging_left_by_interrupted_runs(tmp_path: Path) -> None:
+    """Um daily interrompido deixa o staging inteiro em disco.
+
+    A retenção roda segurando o lock do pipeline, então nenhum daily/full está
+    ativo: qualquer diretório em ``playlists/.staging`` é residual por definição.
+    Executa o trecho real do script, não uma cópia dele.
+    """
+    retention = (CI_TOOLS / "retention_remote.sh").read_text(encoding="utf-8")
+    code = "\n".join(
+        line for line in retention.splitlines() if not line.lstrip().startswith("#")
+    )
+    # A limpeza só é segura depois do flock; nunca antes.
+    assert code.index("flock -w") < code.index(".staging")
+
+    step_block = retention.split('step "staging residual de execuções interrompidas"')[
+        1
+    ].split("step ")[0]
+    command = "find" + step_block.split("find", 1)[1]
+
+    staging = tmp_path / "playlists" / ".staging"
+    (staging / "run-interrompido" / "current").mkdir(parents=True)
+    (staging / "run-interrompido" / "current" / "master.m3u").write_text(
+        "#EXTM3U\n", encoding="utf-8"
+    )
+    published = tmp_path / "playlists" / "snapshots" / "run-publicado"
+    published.mkdir(parents=True)
+    (published / "functional.m3u").write_text("#EXTM3U\n", encoding="utf-8")
+
+    subprocess.run(
+        [
+            "bash",
+            "-uo",
+            "pipefail",
+            "-c",
+            f'ROOT="$1"\n{command}',
+            "bash",
+            str(tmp_path),
+        ],
+        check=True,
+    )
+
+    assert not (staging / "run-interrompido").exists(), "staging residual deve sumir"
+    assert (published / "functional.m3u").is_file(), "snapshot publicado é intocado"
+
+    # Sem nenhum daily anterior o diretório não existe; o passo nao pode falhar.
+    shutil.rmtree(staging)
+    subprocess.run(
+        [
+            "bash",
+            "-uo",
+            "pipefail",
+            "-c",
+            f'ROOT="$1"\n{command}',
+            "bash",
+            str(tmp_path),
+        ],
+        check=True,
+    )
 
 
 def test_periodic_jobs_wait_for_the_pipeline_lock_instead_of_skipping() -> None:
