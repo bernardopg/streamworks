@@ -6919,6 +6919,12 @@ def build_profiles() -> dict:
     PROFILE_CURRENT_DIR.mkdir(parents=True, exist_ok=True)
     out_dir = ARCHIVE_DIR / today / "profiles"
     out_dir.mkdir(parents=True, exist_ok=True)
+    # O workspace diário parte de uma cópia do snapshot anterior. Remova os
+    # artefatos gerados para que perfis excluídos da configuração não sejam
+    # republicados silenciosamente nem incluídos no manifesto de hashes.
+    for directory in (PROFILE_CURRENT_DIR, out_dir):
+        for stale_profile in directory.glob("*.m3u"):
+            stale_profile.unlink()
 
     manifest: list[dict[str, Any]] = []
     for profile in profiles:

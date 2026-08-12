@@ -105,6 +105,28 @@ class TestBuildProfiles:
         assert (env["profile_current"] / "br-aberta.m3u").exists()
         assert (env["profile_current"] / "news-en.m3u").exists()
 
+    def test_removes_profile_files_absent_from_current_config(self, project_env):
+        env = project_env
+        normalized = env["current"] / "normalized.m3u"
+        normalized.write_text(M3U_SIMPLE, encoding="utf-8")
+        (env["config"] / "profiles.json").write_text(PROFILES_JSON, encoding="utf-8")
+        stale_current = env["profile_current"] / "removed-profile.m3u"
+        stale_current.parent.mkdir(parents=True, exist_ok=True)
+        stale_current.write_text("#EXTM3U\nstale\n", encoding="utf-8")
+        archive_profiles = env["archive"] / pip.today_str() / "profiles"
+        archive_profiles.mkdir(parents=True, exist_ok=True)
+        stale_archive = archive_profiles / "removed-profile.m3u"
+        stale_archive.write_text("#EXTM3U\nstale\n", encoding="utf-8")
+
+        build_profiles()
+
+        assert not stale_current.exists()
+        assert not stale_archive.exists()
+        assert sorted(path.stem for path in env["profile_current"].glob("*.m3u")) == [
+            "br-aberta",
+            "news-en",
+        ]
+
     def test_profile_filters_by_language(self, project_env):
         env = project_env
         normalized = env["current"] / "normalized.m3u"
