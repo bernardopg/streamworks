@@ -781,7 +781,7 @@
   {
     "slug": "global-fast",
     "title": "Global FAST",
-    "description": "Todos os canais FAST gratuitos (Pluto, Tubi, Samsung) de todos os países.",
+    "description": "Canais FAST gratuitos validados, incluindo Samsung global e Tubi exaustivo.",
     "sources": [
       "br-pluto",
       "br-samsung",
@@ -806,7 +806,9 @@
       "it-samsung",
       "it-pluto",
       "es-samsung",
-      "nl-samsung"
+      "nl-samsung",
+      "fast-buddy-samsung-global",
+      "fast-buddy-tubi"
     ],
     "prefer_validated": true,
     "max_entries": 2000
@@ -825,17 +827,6 @@
     ],
     "prefer_validated": true,
     "max_entries": 1600
-  },
-  {
-    "slug": "worldwide-ramys",
-    "title": "Mundial Ramys",
-    "description": "Listas mundiais da coleção Ramys com canais de múltiplos países.",
-    "sources": [
-      "ramys-mundial-01",
-      "ramys-mundial-02"
-    ],
-    "prefer_validated": true,
-    "max_entries": 0
   },
   {
     "slug": "news-and-docs",

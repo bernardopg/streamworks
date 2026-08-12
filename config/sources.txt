@@ -396,5 +396,5 @@ sports-yisus-roxie-snapshot|https://raw.githubusercontent.com/yIsus-mEx/Sports.M
 # Amostra estratificada com o validador ativo em 2026-08-12: Pluto 7/12,
 # Tubi 7/12, Samsung 3/12. Plex (0/12) e Roku (1/12) foram rejeitados.
 fast-buddy-pluto-global|https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/plutotv_all.m3u|global/fast|Pluto TV global; 2.845 entradas; droplet 0/8 em 2026-08-12 (possível geoblock)|exhaustive
-fast-buddy-tubi|https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/tubi_all.m3u|country/us/fast|Tubi TV; 177 entradas com tvg-id; amostra 58,3% válida
+fast-buddy-tubi|https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/tubi_all.m3u|country/us/fast|Tubi TV; droplet 0/1 variante única válida em 2026-08-12|exhaustive
 fast-buddy-samsung-global|https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/samsungtvplus_all.m3u|global/fast|Samsung TV Plus global; 2.582 entradas com tvg-id; amostra 25,0% válida

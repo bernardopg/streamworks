@@ -1068,6 +1068,7 @@ def pipeline_run(run: PipelineRun | None = None) -> Iterator[PipelineRun]:
             CONFIG_DIR / "profiles.json",
         ]
     )
+    _recover_orphaned_catalog_runs(active.run_id)
     token = _PIPELINE_RUN.set(active)
     try:
         yield active
@@ -1078,6 +1079,30 @@ def pipeline_run(run: PipelineRun | None = None) -> Iterator[PipelineRun]:
         _finish_pipeline_run(active, "completed")
     finally:
         _PIPELINE_RUN.reset(token)
+
+
+def _recover_orphaned_catalog_runs(current_run_id: str) -> None:
+    """Fecha runs abandonados por SIGTERM, OOM ou reboot anterior.
+
+    O wrapper mantém lock exclusivo, então ao entrar aqui não pode existir
+    outra orquestração legítima. Atualizar antes de registrar o run atual evita
+    que interrupções assíncronas permaneçam eternamente como ``running``.
+    """
+    if catalog_mode() == "off":
+        return
+    path = DATA_DIR / "catalog.db"
+    if not path.exists():
+        return
+    try:
+        with CatalogStore(path) as catalog:
+            finished_at = now_iso()
+            catalog.connection.execute(
+                "UPDATE pipeline_runs SET status='failed',finished_at=? "
+                "WHERE status='running' AND run_id<>?",
+                (finished_at, current_run_id),
+            )
+    except Exception as exc:
+        feedback(f"catalog: não foi possível fechar runs órfãos ({exc})", level="warn")
 
 
 def _finish_pipeline_run(run: PipelineRun, status: str) -> None:

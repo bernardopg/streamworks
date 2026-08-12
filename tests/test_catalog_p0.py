@@ -12,6 +12,7 @@ import pytest
 from conftest import make_m3u
 from iptv_catalog import (
     CacheTtlPolicy,
+    CatalogStore,
     PipelineRun,
     canonicalize_stream_url,
     publish_snapshot,
@@ -236,6 +237,30 @@ def test_pipeline_run_marks_stage_manifest_failed(project_env) -> None:
     assert payload["status"] == "failed"
     assert payload["finished_at"]
     assert payload["stages"]["test"]["status"] == "ok"
+
+
+def test_pipeline_run_recovers_orphaned_running_catalog_run(project_env) -> None:
+    orphan = PipelineRun.create([])
+    current = PipelineRun.create([])
+    path = project_env["data"] / "catalog.db"
+    with CatalogStore(path) as catalog:
+        catalog.upsert_run(orphan, status="running")
+
+    with pipeline_run(current):
+        pass
+
+    with CatalogStore(path) as catalog:
+        orphan_row = catalog.connection.execute(
+            "SELECT status,finished_at FROM pipeline_runs WHERE run_id=?",
+            (orphan.run_id,),
+        ).fetchone()
+        current_row = catalog.connection.execute(
+            "SELECT status,finished_at FROM pipeline_runs WHERE run_id=?",
+            (current.run_id,),
+        ).fetchone()
+    assert tuple(orphan_row)[0] == "failed"
+    assert tuple(orphan_row)[1]
+    assert tuple(current_row)[0] == "completed"
 
 
 def test_run_id_is_written_to_playlist_and_immutable_snapshot(
