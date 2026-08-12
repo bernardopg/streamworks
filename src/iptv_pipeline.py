@@ -9139,20 +9139,30 @@ def catalog_prune(
         }
     before = path.stat().st_size
     with CatalogStore(path) as catalog:
+        # Apenas runs completos alimentam confiabilidade/cutover. Fatos de um
+        # run interrompido podem ter centenas de milhares de origens parciais e
+        # jamais devem roubar espaço da janela útil.
         keep = [
             str(row[0])
             for row in catalog.connection.execute(
-                "SELECT run_id FROM pipeline_runs ORDER BY started_at DESC LIMIT ?",
+                "SELECT run_id FROM pipeline_runs WHERE status='completed' "
+                "ORDER BY started_at DESC LIMIT ?",
                 (keep_runs,),
             )
         ]
         keep_history = [
             str(row[0])
             for row in catalog.connection.execute(
-                "SELECT run_id FROM pipeline_runs ORDER BY started_at DESC LIMIT ?",
+                "SELECT run_id FROM pipeline_runs WHERE status='completed' "
+                "ORDER BY started_at DESC LIMIT ?",
                 (history_runs,),
             )
         ]
+        incomplete_runs = int(
+            catalog.connection.execute(
+                "SELECT COUNT(*) FROM pipeline_runs WHERE status<>'completed'"
+            ).fetchone()[0]
+        )
         total_runs = int(
             catalog.connection.execute("SELECT COUNT(*) FROM pipeline_runs").fetchone()[
                 0
@@ -9187,6 +9197,7 @@ def catalog_prune(
                 "history_runs": history_runs,
                 "total_runs": total_runs,
                 "pruned_runs": max(0, total_runs - len(keep)),
+                "incomplete_runs": incomplete_runs,
                 "deleted": deleted,
                 "before_bytes": before,
                 "after_bytes": before,
@@ -9214,6 +9225,7 @@ def catalog_prune(
         "history_runs": history_runs,
         "total_runs": total_runs,
         "pruned_runs": max(0, total_runs - len(keep)),
+        "incomplete_runs": incomplete_runs,
         "deleted": deleted,
         "before_bytes": before,
         "after_bytes": after,

@@ -624,6 +624,51 @@ def test_catalog_prune_drops_old_runs_and_keeps_the_reliability_series(project_e
     assert origins <= 2
 
 
+def test_catalog_prune_never_keeps_heavy_facts_from_failed_run(project_env):
+    path = project_env["data"] / "catalog.db"
+    completed = PipelineRun("completed", "2026-08-12T01:00:00", "cfg")
+    failed = PipelineRun("failed", "2026-08-12T02:00:00", "cfg")
+    with CatalogStore(path) as catalog:
+        with catalog.transaction():
+            for run, status in ((completed, "completed"), (failed, "failed")):
+                catalog.upsert_run(run, status=status, finished_at=run.started_at)
+                entry = SimpleNamespace(
+                    url=f"https://{run.run_id}.example/live.ts",
+                    source=run.run_id,
+                    source_url=f"https://{run.run_id}.example/list.m3u",
+                    source_group="test",
+                    source_notes="",
+                    title=run.run_id,
+                    attrs={},
+                    extra=[],
+                )
+                catalog.record_entry(run, entry, 1)
+                catalog.record_validation(run, entry, True, "ok", None, False)
+
+    result = iptv_pipeline.catalog_prune(keep_runs=10, history_runs=60, dry_run=False)
+
+    assert result["incomplete_runs"] == 1
+    with CatalogStore(path) as catalog:
+        assert (
+            catalog.connection.execute(
+                "SELECT COUNT(*) FROM stream_origins WHERE run_id='failed'"
+            ).fetchone()[0]
+            == 0
+        )
+        assert (
+            catalog.connection.execute(
+                "SELECT COUNT(*) FROM validation_results WHERE run_id='failed'"
+            ).fetchone()[0]
+            == 0
+        )
+        assert (
+            catalog.connection.execute(
+                "SELECT COUNT(*) FROM stream_origins WHERE run_id='completed'"
+            ).fetchone()[0]
+            == 1
+        )
+
+
 def test_quarantine_trend_marks_fully_dead_sources_apart(project_env, monkeypatch):
     """D9/D5: 0% em toda a janela não é tendência, é fonte morta."""
     series = [
