@@ -293,3 +293,29 @@ def test_fetch_fast_pluto_respects_limit(project_env, tmp_path) -> None:
         result = iptv_pipeline.fetch_fast_pluto(limit=3, out_root=tmp_path)
 
     assert result["channels"] == 3
+
+
+def test_exhaustive_sources_are_reserved_for_the_full_validation(
+    project_env, monkeypatch
+) -> None:
+    """Listas gigantes de rendimento nulo não podem pesar no ciclo diário.
+
+    Em 2026-08-11 duas fontes respondiam por 321.244 das 370.654 entradas e
+    produziram zero streams válidos, levando o daily de 0h59m para 4h22m. Elas
+    seguem cobertas pela validação exaustiva, que declara o modo explicitamente.
+    """
+    (project_env["config"] / "sources.txt").write_text(
+        "diaria|https://ok.example/list.m3u|country/br|Fonte diária\n"
+        "gigante|https://vod.example/huge.m3u|country/br|VOD 224k|exhaustive\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(iptv_pipeline, "load_discovered_specs", lambda: [])
+
+    monkeypatch.delenv("IPTV_FETCH_EXHAUSTIVE_SOURCES", raising=False)
+    daily = [spec.name for spec in iptv_pipeline.load_all_fetch_specs()]
+
+    monkeypatch.setenv("IPTV_FETCH_EXHAUSTIVE_SOURCES", "1")
+    exhaustive = [spec.name for spec in iptv_pipeline.load_all_fetch_specs()]
+
+    assert daily == ["diaria"], "o daily não pode pagar pelas listas exaustivas"
+    assert exhaustive == ["diaria", "gigante"], "a exaustiva cobre todas as fontes"

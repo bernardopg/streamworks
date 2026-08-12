@@ -250,7 +250,10 @@ br-mariosanthos-lista1|https://raw.githubusercontent.com/mariosanthos/IPTV/main/
 br-mariosanthos-lista2|https://raw.githubusercontent.com/mariosanthos/IPTV/main/lista2%20m3u|country/br/community|BRASIL — mariosanthos lista2 canais locais (reativado 2026-07-03: amostra 3/10 ok)
 
 # ─── emin-debug ───
-br-emin-debug|https://gitlab.com/emin-debug-group/Emin-debug-project.m3u/-/raw/main/lista.m3u|country/br/community|BRASIL — emin-debug VOD/séries 224k entradas (quarentena: dgflix.me NXDOMAIN + hubby.run sem resposta, amostra 0/8 2026-07-14)
+# Medido em 2026-08-11: 224.567 entradas, 46 testáveis, 0 válidas. O host
+# colapsa e o circuit breaker pula o resto, então no daily ela só custa fetch,
+# merge e catálogo. Segue coberta pela validação exaustiva semanal.
+br-emin-debug|https://gitlab.com/emin-debug-group/Emin-debug-project.m3u/-/raw/main/lista.m3u|country/br/community|BRASIL — emin-debug VOD/séries 224k entradas (dgflix.me NXDOMAIN; 0 válidas em 2026-08-11)|exhaustive
 
 # ─── iprtl ───
 br-iprtl-freetv|https://raw.githubusercontent.com/iprtl/m3u/live/Freetv.m3u|country/br/community|BRASIL — iprtl Freetv (canais públicos BR+PT)
@@ -355,7 +358,8 @@ sports-yisus-mlbwebcast|https://raw.githubusercontent.com/yIsus-mEx/Sports.M3U8/
 lls-fast-br|https://lls-ws.github.io/iptv/LLS_TV_br.m3u|country/br/community|BRASIL — LLS TV FAST (lista sem cabeçalho EXT M3U)
 br-miyasato-gardenol|https://raw.githubusercontent.com/miyasatojp/L2019/master/GARDENOL-IPTV-LITE.m3u|country/br/community|BRASIL — miyasatojp Gardenol IPTV Lite
 br-ramys-07|https://raw.githubusercontent.com/Ramys/Iptv-Brasil-2026/refs/heads/master/CanaisBR07.m3u8|country/br/ramys|BRASIL — Ramys CanaisBR07
-ramys-italia|https://raw.githubusercontent.com/Ramys/Iptv-Brasil-2026/refs/heads/master/CanaisIt%C3%A1lia.m3u|country/it/ramys|ITÁLIA — Ramys CanaisItália
+# Medido em 2026-08-11: 96.677 entradas, nenhuma testável, 0 válidas.
+ramys-italia|https://raw.githubusercontent.com/Ramys/Iptv-Brasil-2026/refs/heads/master/CanaisIt%C3%A1lia.m3u|country/it/ramys|ITÁLIA — Ramys CanaisItália (0 válidas em 2026-08-11)|exhaustive
 ramys-mundial-03|https://raw.githubusercontent.com/Ramys/Iptv-Brasil-2026/refs/heads/master/Lista%20Mundial03.m3u|global/ramys|RAMYS — Lista Mundial 03
 br-xkzin-01|https://raw.githubusercontent.com/xKzin/IPTV-Brazuka/main/IPTV-Brazuka.m3u|country/br/community|BRASIL — xKzin IPTV-Brazuka 01
 br-xkzin-02|https://raw.githubusercontent.com/xKzin/IPTV-Brazuka/main/IPTV-Brazuka2.m3u|country/br/community|BRASIL — xKzin IPTV-Brazuka 02

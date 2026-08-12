@@ -2197,7 +2197,16 @@ def load_all_fetch_specs() -> list[SourceSpec]:
     result: list[SourceSpec] = []
     allowlist = load_allowlist()
     dropped_hosts: dict[str, int] = {}
+    # Fontes marcadas ``exhaustive`` são catálogos enormes cujo host colapsa: o
+    # circuit breaker do daily pula quase tudo, então elas custam fetch, merge,
+    # normalize e catálogo sem publicar stream algum. A validação exaustiva
+    # semanal declara ``IPTV_FETCH_EXHAUSTIVE_SOURCES`` e cobre todas.
+    include_exhaustive = _env_flag("IPTV_FETCH_EXHAUSTIVE_SOURCES", False)
+    skipped_exhaustive = 0
     for spec in specs:
+        if spec.mode == "exhaustive" and not include_exhaustive:
+            skipped_exhaustive += 1
+            continue
         host = urlparse(spec.url).hostname or ""
         if host and not host_allowed(host, allowlist):
             dropped_hosts[host] = dropped_hosts.get(host, 0) + 1
@@ -2217,6 +2226,11 @@ def load_all_fetch_specs() -> list[SourceSpec]:
             f"allowlist: {sum(dropped_hosts.values())} fonte(s) descartada(s) por "
             f"host fora de source_allowlist.txt: {resumo}",
             level="warn",
+        )
+    if skipped_exhaustive:
+        feedback(
+            f"fontes: {skipped_exhaustive} reservada(s) para a validação exaustiva "
+            "(mode=exhaustive)"
         )
     return result
 

@@ -84,6 +84,9 @@ fi
 export IPTV_HTTP_PREFLIGHT=1
 export IPTV_ACTIVE_PROBE=1
 export IPTV_DISCOVER_FETCH_BACKOFF=0
+# Cobertura total: inclui as fontes reservadas (mode=exhaustive) que o daily
+# deixa de fora por custarem centenas de milhares de entradas sem publicar nada.
+export IPTV_FETCH_EXHAUSTIVE_SOURCES=1
 export IPTV_HOST_PREFILTER=0
 export IPTV_HOST_CIRCUIT_BREAKER=0
 export IPTV_FFMPEG_MEMORY_LIMIT_MIB="${IPTV_FFMPEG_MEMORY_LIMIT_MIB:-640}"

@@ -40,6 +40,7 @@ def test_full_validation_uses_the_atomic_daily_publication_path() -> None:
     assert "cli daily --preset overnight --no-discover" in code
     assert "export IPTV_HTTP_PREFLIGHT=1" in code
     assert "export IPTV_DISCOVER_FETCH_BACKOFF=0" in code
+    assert "export IPTV_FETCH_EXHAUSTIVE_SOURCES=1" in code
     assert "export IPTV_HOST_PREFILTER=0" in code
     assert "export IPTV_HOST_CIRCUIT_BREAKER=0" in code
     assert "export IPTV_FFMPEG_MEMORY_LIMIT_MIB=" in code
