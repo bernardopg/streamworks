@@ -3723,7 +3723,6 @@ def fetch_sources(
     today = today_str()
     out_dir = RAW_DIR / today
     report_dir = REPORTS_DIR / today
-    out_dir.mkdir(parents=True, exist_ok=True)
     report_dir.mkdir(parents=True, exist_ok=True)
 
     all_specs = load_all_fetch_specs()
@@ -3733,6 +3732,27 @@ def fetch_sources(
     specs = all_specs
     if limit > 0:
         specs = specs[:limit]
+
+    # A pasta raw é por data, mas há dois dailies e execuções manuais no mesmo
+    # dia. Sem reset, arquivos de uma fonte removida/movida para ``exhaustive``
+    # sobrevivem ao fetch seguinte e o merge os reingere silenciosamente. Cache
+    # de recuperação vem somente de dias anteriores por ``_newest_cached_raw``.
+    if out_dir.is_symlink():
+        raise RuntimeError(f"raw diário não pode ser symlink: {out_dir}")
+    replaced_raw_files = (
+        sum(1 for path in out_dir.rglob("*") if path.is_file())
+        if out_dir.exists()
+        else 0
+    )
+    if out_dir.exists():
+        shutil.rmtree(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    if replaced_raw_files:
+        feedback(
+            f"fetch: removidos {replaced_raw_files} arquivos raw do run anterior "
+            f"de {today}"
+        )
+
     manifest: list[dict[str, object] | None] = [None] * len(specs)
     backoff_state = (
         _load_discover_fetch_backoff() if DEFAULT_DISCOVER_FETCH_BACKOFF else {}
@@ -3983,6 +4003,7 @@ def fetch_sources(
             "workers": workers,
             "timeout": timeout,
             "limit": limit,
+            "replaced_raw_files": replaced_raw_files,
             "output": str(out_dir),
         }
     )

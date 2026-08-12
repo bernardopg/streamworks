@@ -426,6 +426,53 @@ def test_fetch_sources_async_mixed_results_limit_and_auth(
     ).exists()
 
 
+def test_fetch_sources_removes_same_day_stale_raw_before_download(
+    project_env, monkeypatch
+) -> None:
+    """Segundo daily no mesmo dia não pode reingerir fonte agora exaustiva."""
+    today_raw = project_env["raw"] / pipeline.today_str()
+    stale = today_raw / "exhaustive" / "giant.m3u"
+    stale.parent.mkdir(parents=True)
+    stale.write_text(
+        "#EXTM3U\n#EXTINF:-1,Giant stale\nhttps://stale.test/live.m3u8\n",
+        encoding="utf-8",
+    )
+    spec = pipeline.SourceSpec("daily", "https://source.test/daily.m3u", "daily")
+    monkeypatch.setattr(pipeline, "load_all_fetch_specs", lambda: [spec])
+    monkeypatch.setattr(pipeline, "DEFAULT_ASYNC_HTTP", True)
+    monkeypatch.setattr(pipeline, "socks_proxy_configured", lambda: False)
+
+    def download_batch(*, jobs, **_kwargs):
+        target = jobs[0].target
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(
+            "#EXTM3U\n#EXTINF:-1,Daily\nhttps://daily.test/live.m3u8\n",
+            encoding="utf-8",
+        )
+        return {
+            jobs[0].key: pipeline.HttpDownloadResult(
+                jobs[0].key,
+                True,
+                200,
+                target.stat().st_size,
+                "audio/x-mpegurl",
+            )
+        }, {}
+
+    monkeypatch.setattr(pipeline, "run_http_download_batch", download_batch)
+
+    report = pipeline.fetch_sources(workers=1)
+    merged = pipeline.merge_playlists(today_raw)
+
+    assert report["ok"] == 1
+    assert report["replaced_raw_files"] == 1
+    assert not stale.exists()
+    assert merged["entries"] == 1
+    normalized = (project_env["current"] / "master.m3u").read_text(encoding="utf-8")
+    assert "stale.test" not in normalized
+    assert "daily.test" in normalized
+
+
 def test_fetch_sources_async_failure_falls_back_to_legacy(
     project_env, monkeypatch
 ) -> None:
