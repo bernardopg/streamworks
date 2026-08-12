@@ -1446,6 +1446,7 @@ def suggest_quarantine(
     min_total: int = 20,
     volume_success_pct: float = 15.0,
     volume_min_invalid: int = 1000,
+    untested_min_total: int = 5000,
 ) -> list[dict[str, object]]:
     """Le ranking.csv do dia e sugere fontes ativas com taxa de sucesso muito baixa.
 
@@ -1453,9 +1454,11 @@ def suggest_quarantine(
     demais para julgar a saude real do host). Alem do limiar de taxa
     (`reason: low_rate`), fontes grandes que despejam mais de
     `volume_min_invalid` streams invalidas com taxa abaixo de
-    `volume_success_pct` entram como `reason: high_volume` — a automacao
-    semanal aplica apenas `low_rate`; `high_volume` e sugestao para decisao
-    humana.
+    `volume_success_pct` entram como `reason: high_volume`. Uma fonte com pelo
+    menos `untested_min_total` entradas e nenhuma URL testada entra como
+    `reason: untested_volume`: sem essa regra, o circuit breaker podia torná-la
+    invisível indefinidamente. A automação semanal deixa apenas `high_volume`
+    para decisão humana.
     """
     today = date or today_str()
     ranking_path = REPORTS_DIR / today / "ranking.csv"
@@ -1475,7 +1478,14 @@ def suggest_quarantine(
                 success_rate = float(row.get("success_rate", 0) or 0)
             except ValueError:
                 continue
-            if tested >= min_total and success_rate < min_success_pct:
+            if (
+                total >= untested_min_total
+                and tested == 0
+                and not_tested >= total
+                and valid == 0
+            ):
+                reason = "untested_volume"
+            elif tested >= min_total and success_rate < min_success_pct:
                 reason = "low_rate"
             elif (
                 tested - valid >= volume_min_invalid

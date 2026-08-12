@@ -52,8 +52,9 @@ from iptv_pipeline import (
 lines = []
 try:
     suggestions = suggest_quarantine()
-    # Só o limiar duro (low_rate) é aplicado sem humano; fontes grandes com
-    # volume alto de inválidas (high_volume) ficam como sugestão.
+    # Limiar duro (low_rate) e volume inteiramente pulado pelo circuit breaker
+    # (untested_volume) são aplicados; alto volume de falhas testadas ainda
+    # requer decisão humana porque pode conter uma cauda válida importante.
     to_apply = [s for s in suggestions if s.get("reason") != "high_volume"]
     review = [s for s in suggestions if s.get("reason") == "high_volume"]
     applied = apply_quarantine(to_apply) if to_apply else 0

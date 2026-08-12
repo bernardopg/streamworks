@@ -406,6 +406,28 @@ def test_suggest_quarantine_ignores_streams_skipped_without_test(project_env):
     assert iptv_pipeline.suggest_quarantine(min_total=20) == []
 
 
+def test_suggest_quarantine_flags_large_source_with_zero_tested(project_env):
+    """Circuit breaker não pode tornar uma fonte gigante invisível para sempre."""
+    reports = project_env["reports"] / iptv_pipeline.today_str()
+    reports.mkdir(parents=True, exist_ok=True)
+    (reports / "ranking.csv").write_text(
+        "source,total,tested,not_tested,valid,invalid,success_rate,score\n"
+        "ramys-italia,96677,0,96677,0,0,0.0,4.2\n",
+        encoding="utf-8",
+    )
+    sources = project_env["config"] / "sources.txt"
+    sources.write_text(
+        "ramys-italia|https://example.test/italia.m3u|global|sem rendimento\n",
+        encoding="utf-8",
+    )
+
+    suggestions = iptv_pipeline.suggest_quarantine(min_total=20)
+
+    assert len(suggestions) == 1
+    assert suggestions[0]["source"] == "ramys-italia"
+    assert suggestions[0]["reason"] == "untested_volume"
+
+
 def test_source_reliability_computes_series(project_env):
     _seed_reliability_catalog(
         project_env["data"],
