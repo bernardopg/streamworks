@@ -9,11 +9,18 @@ ser classificada como degradada quando fontes ou hosts perdem muitos streams.
 | Mensagem | Significado | Ação |
 | --- | --- | --- |
 | `Pipeline iniciado` | Lock adquirido e execução criada | Aguarde a conclusão; `/status` mostra o estágio atual. |
-| `Pipeline concluído` | Snapshot publicado atomicamente | Compare funcionais, taxa e duração com a mediana. |
+| `Pipeline publicado e saudável/degradado` | Snapshot publicado atomicamente; a severidade representa qualidade, não falha técnica | Compare funcionais, taxa e duração com a mediana. |
+| `Full-validation concluída` | Todas as fontes/streams foram testados, gate e hashes passaram, sem OOM | Nenhuma ação; confira as métricas resumidas. |
+| `Backup semanal concluído` | SQLite passou em `quick_check` e o arquivo de playlists/snapshots foi verificado | Nenhuma ação. |
+| `... falhou` / `... adiado` | Job retornou erro ou não obteve o lock dentro da janela | Consulte o log indicado; jobs críticos retornam exit não zero. |
 | `Watchdog: fonte QUEBROU` | Streak mínimo de falhas atingido | Verifique fetch, DNS e amostra antes de quarentenar. |
 | `fonte voltou ao normal` | Streak de recuperação confirmado | Nenhuma ação se a fonte continua ativa. |
 | `fonte em quarentena REVIVEU` | Sonda repetida passou | Revise e reative manualmente em `sources.txt`. |
 | `host ... caiu` | Queda relevante de streams funcionais do host | Investigue origem, DNS, token e circuit breaker. |
+
+O notificador usa HTML escapado, confirma HTTP 2xx e `ok: true` da Bot API
+antes de registrar `logs/telegram-sent.log`; falhas de entrega retornam exit não
+zero. A trilha e seus arquivos rotacionados usam permissão restrita.
 
 O watchdog só anuncia transições. Uma fonte não deve oscilar entre quebrada e
 saudável por uma única amostra: `IPTV_SOURCE_FAILURE_STREAK`,

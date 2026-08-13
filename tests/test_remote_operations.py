@@ -179,12 +179,12 @@ def test_source_health_reports_the_revival_candidate_name() -> None:
 def test_status_publisher_heartbeat_keeps_only_stderr() -> None:
     """C5: 1.440 execuções/dia não podem escrever stdout no disco."""
     cron = (CI_TOOLS / "install_cron_remote.sh").read_text(encoding="utf-8")
+    retention = (CI_TOOLS / "retention_remote.sh").read_text(encoding="utf-8")
 
     assert "publish_status.py >/dev/null 2>> ${ROOT}/logs/status-publisher.log" in cron
-
-    truncate = next(line for line in cron.splitlines() if line.startswith("0 4 1 * *"))
-    for log in ("status-publisher.log", "host-block.log", "full-cron.log"):
-        assert log in truncate
+    assert "truncate -s 0" not in cron.split("<<EOF", 1)[1]
+    for log in ("status-publisher", "host-block", "full-cron"):
+        assert log in retention
 
 
 def test_backup_retention_keeps_four_newest_of_each_orphan_pattern(
@@ -193,11 +193,15 @@ def test_backup_retention_keeps_four_newest_of_each_orphan_pattern(
     """C7: 1,01 GB de `catalog-*.db` legado ficava fora dos globs."""
     backup = (CI_TOOLS / "backup_state.sh").read_text(encoding="utf-8")
     # Executa o trecho real de retenção, não uma cópia dele.
-    prune_block = backup.split("# Retenção: mantém os 4 mais recentes de cada tipo.")[1]
+    prune_block = backup.split("# Retenção: mantém os 4 mais recentes de cada tipo.")[
+        1
+    ].split('\nsize="', 1)[0]
 
     families = (
         "validation_cache-{}.db.gz",
         "validation_cache-pre-full-{}.db.gz",
+        "validation_cache-pre-recovery-{}.db.gz",
+        "validation_cache-failed-{}.db",
         "catalog-{}.db.gz",
         "catalog-{}.db",
         "playlist-state-{}.tar.gz",
@@ -227,8 +231,12 @@ def test_backup_retention_keeps_four_newest_of_each_orphan_pattern(
             path.name for path in tmp_path.glob(template.format("*")) if path.is_file()
         )
         if template == "validation_cache-{}.db.gz":
-            # O glob genérico não pode canibalizar a família pre-full.
-            survivors = [name for name in survivors if "pre-full" not in name]
+            # O glob genérico não pode canibalizar famílias especiais.
+            survivors = [
+                name
+                for name in survivors
+                if "pre-full" not in name and "pre-recovery" not in name
+            ]
         expected = [template.format(f"2026-08-0{index}") for index in range(2, 6)]
         assert survivors == expected
 

@@ -29,9 +29,8 @@ tools/ci/droplet.sh snapshot   # snapshot completo na DO
 | sex 05:30 | `source_health_remote.sh` — quarentena, revival e tendências das fontes |
 | 20:00 | `host_block_remote.sh` — bloqueia hosts comprovadamente colapsados |
 | dom 11:00 | `backup_state.sh` — cache, catálogo SQLite, ponteiros/snapshots e `.env`, retém 4 |
-| 04:00 | `retention_remote.sh` — logs, snapshots, relatórios e fatos antigos sob o lock global |
-| dia 1, 04:00 | truncamento mensal dos logs operacionais agregados |
-| a cada minuto | `publish_status.py` — status compacto para o Hub |
+| 04:00 | `retention_remote.sh` — rotação por tamanho, snapshots, relatórios e fatos antigos sob o lock global |
+| a cada minuto | `publish_status.py` — status compacto para o Hub; stdout descartado, apenas erros persistidos |
 
 `droplet.sh deploy` instala as dependências declaradas, substitui apenas o
 bloco `STREAMWORKS MANAGED` do crontab, reinicia e verifica o Control Room e
@@ -64,7 +63,11 @@ curto, desliga prefilter e circuit breaker coletivos e testa cada URL com
 ffmpeg. A publicação continua passando pelo `daily`,
 com um único `run_id`, staging e troca atômica do snapshot; o job não escreve
 mais uma playlist legada separada do ponteiro consumido pelo Android. Um lock
-global impede concorrência com cron, bot e outros disparos manuais.
+global impede concorrência com cron, bot e outros disparos manuais. Backup,
+retenção, saúde de fontes, auto-block e full-validation notificam falha ou
+adiamento; o backup semanal também confirma sucesso. O notificador só registra
+um envio após a Bot API responder `ok: true` e mantém a auditoria com modo
+`0600`.
 
 `publish_status.py` gera atomicamente
 `data/dashboard/pipeline-status.json` a cada minuto. O snapshot contém job

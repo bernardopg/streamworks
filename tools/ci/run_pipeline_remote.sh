@@ -100,9 +100,9 @@ elapsed() {
   echo "=============================================="
 } | tee -a "$LOG_FILE"
 
-notificar --info "Pipeline iniciado 🚀" "Data de referência: *${DATE}* (${PIPELINE_TZ})
-Início: \`${STARTED_AT}\` / \`${STARTED_AT_DISPLAY}\`
-Preset: \`${PRESET}\`
+notificar --info "Pipeline iniciado" "Data de referência: ${DATE} (${PIPELINE_TZ})
+Início: ${STARTED_AT} / ${STARTED_AT_DISPLAY}
+Preset: ${PRESET}
 Você será avisado ao concluir."
 
 # ── Execução do pipeline ────────────────────────────────────────────────────
@@ -305,22 +305,22 @@ echo "fim: $(now '+%Y-%m-%d %H:%M:%S %Z') | status: ${PIPELINE_STATUS} | duraç�
 
 # ── Notificação final ───────────────────────────────────────────────────────
 if [ "$PIPELINE_STATUS" = "ok" ]; then
-  BODY="⏱️ Duração: *${DURATION}*"
+  BODY="⏱️ Duração: ${DURATION}"
   [ -n "$TESTED_COUNT" ] && BODY="${BODY}
-📋 Testadas: *${TESTED_COUNT}* de ${POOL_COUNT:-?} streams do pool"
+📋 Testadas: ${TESTED_COUNT} de ${POOL_COUNT:-?} streams do pool"
   [ -n "$NOT_TESTED_COUNT" ] && BODY="${BODY}
-⏭️ Não testadas: *${NOT_TESTED_COUNT}* (host em circuito aberto ou prefiltrado)"
+⏭️ Não testadas: ${NOT_TESTED_COUNT} (host em circuito aberto ou prefiltrado)"
   BODY="${BODY}
-✅ Válidas agora: *${VALIDATED_COUNT:-?}* streams
-📚 Publicadas após histerese: *${FUNCTIONAL_COUNT:-?}* streams"
+✅ Válidas agora: ${VALIDATED_COUNT:-?} streams
+📚 Publicadas após histerese: ${FUNCTIONAL_COUNT:-?} streams"
   [ -n "$SUCCESS_RATE" ] && BODY="${BODY}
-📊 Taxa de sucesso (só testadas): *${SUCCESS_RATE}* (${RATE_DELTA}pp vs mediana)"
+📊 Taxa de sucesso (só testadas): ${SUCCESS_RATE} (${RATE_DELTA}pp vs mediana)"
   BODY="${BODY}
-📉 Vs. anterior: *${DELTA_PREVIOUS}%* | vs. mediana: *${DELTA_BASELINE}%*
-🎯 Score de qualidade: *${QUALITY_SCORE}/100*
-📡 Sources: *${SOURCES_OK}/${SOURCES_TOTAL}* diretas; ${SOURCES_RECOVERED} recuperadas; ${SOURCES_BACKOFF} em backoff; ${SOURCES_FAILED} falhas reais
-🖼️ Logos acessíveis: *${LOGO_COVERAGE}%*
-🐢 Etapa mais lenta: *${SLOWEST_STAGE}* (${SLOWEST_SECONDS}s)"
+📉 Vs. anterior: ${DELTA_PREVIOUS}% | vs. mediana: ${DELTA_BASELINE}%
+🎯 Score de qualidade: ${QUALITY_SCORE}/100
+📡 Fontes avaliadas: ${SOURCES_OK}/${SOURCES_TOTAL}; ${SOURCES_RECOVERED} recuperadas; ${SOURCES_BACKOFF} em backoff; ${SOURCES_FAILED} falhas reais
+🖼️ Logos acessíveis: ${LOGO_COVERAGE}%
+🐢 Etapa mais lenta: ${SLOWEST_STAGE} (${SLOWEST_SECONDS}s)"
   BODY="${BODY}
 📁 Log: ${LOG_SIZE}"
 
@@ -332,7 +332,7 @@ if [ "$PIPELINE_STATUS" = "ok" ]; then
     notificar --success "Pipeline publicado e saudável" "$BODY"
   fi
 else
-  notificar --error "Pipeline FALHOU" "Duração: *${DURATION}*
+  notificar --error "Pipeline falhou" "Duração: ${DURATION}
 ${ERROR_DETAIL}
 
 Veja o log completo."

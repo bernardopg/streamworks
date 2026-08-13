@@ -1,23 +1,51 @@
 #!/usr/bin/env bash
-# Backup do estado do pipeline StreamWorks — roda no droplet via cron
-# (domingo 11:00). Cache, catálogo, ponteiros e .env permitem recuperação
-# verificável de validação e cutover.
-#
-# Mantém os 4 backups mais recentes em data/backups/.
-
+# Backup semanal verificável do estado StreamWorks — domingo 11:00.
 set -euo pipefail
 
-ROOT="/opt/streamworks"
+ROOT="${STREAMWORKS_ROOT:-/opt/streamworks}"
+ENV_FILE="${ROOT}/.env"
+if [ -f "$ENV_FILE" ]; then
+  set -a
+  # shellcheck disable=SC1090
+  . "$ENV_FILE"
+  set +a
+fi
+
 DEST="${ROOT}/data/backups"
+NOTIFY="${ROOT}/tools/ci/notify_telegram.sh"
+PIPELINE_LOCK="${STREAMWORKS_PIPELINE_LOCK:-/run/lock/streamworks-pipeline.lock}"
+LOCK_WAIT="${STREAMWORKS_BACKUP_LOCK_WAIT:-14400}"
 export TZ="${STREAMWORKS_PIPELINE_TZ:-Europe/Berlin}"
 DATE="$(date +%Y-%m-%d)"
 umask 077
-
 mkdir -p "$DEST"
 
-# Backups online de SQLite são seguros mesmo com o banco em uso. O catálogo
-# também é estado de produção: sem ele não há cutover, export direto ou
-# rollback verificável.
+notify() {
+  [ -x "$NOTIFY" ] || return 0
+  "$NOTIFY" "$@" || true
+}
+
+on_error() {
+  local rc=$?
+  trap - ERR
+  message="Backup semanal falhou (exit ${rc}). Estado publicado não foi alterado; veja logs/backup.log."
+  echo "$(date '+%F %T %Z') ${message}" >&2
+  notify --error "Backup semanal falhou" "$message"
+  exit "$rc"
+}
+trap on_error ERR
+
+exec 9>"$PIPELINE_LOCK"
+started="$(date +%s)"
+if ! flock -w "$LOCK_WAIT" 9; then
+  message="Backup não iniciou: pipeline ativo por mais de ${LOCK_WAIT}s."
+  echo "$(date '+%F %T %Z') ${message}"
+  notify --warn "Backup semanal adiado" "$message"
+  exit 75
+fi
+waited=$(( $(date +%s) - started ))
+echo "StreamWorks backup — $(date '+%F %T %Z') (lock aguardado: ${waited}s)"
+
 backup_sqlite() {
   local name="$1"
   "${ROOT}/.venv/bin/python" - "$ROOT" "$DEST" "$DATE" "$name" <<'PY'
@@ -25,42 +53,39 @@ import sqlite3
 import sys
 from pathlib import Path
 
-root = Path(sys.argv[1])
-destination = Path(sys.argv[2])
-date = sys.argv[3]
-name = sys.argv[4]
+root, destination = Path(sys.argv[1]), Path(sys.argv[2])
+date, name = sys.argv[3], sys.argv[4]
 source = root / "data" / f"{name}.db"
 if not source.is_file():
-    print(f"backup sqlite skipped: {name}.db ausente")
-    raise SystemExit(0)
+    raise FileNotFoundError(source)
 target = destination / f"{name}-{date}.db"
-src = sqlite3.connect(source)
-dst = sqlite3.connect(target)
-with dst:
+with sqlite3.connect(source) as src, sqlite3.connect(target) as dst:
     src.backup(dst)
-dst.close()
-src.close()
-print(f"backup sqlite ok: {target.name}")
+with sqlite3.connect(f"file:{target}?mode=ro", uri=True) as check:
+    result = check.execute("PRAGMA quick_check(1)").fetchone()[0]
+if result != "ok":
+    raise RuntimeError(f"quick_check de {target.name}: {result}")
+print(f"backup sqlite verificado: {target.name}")
 PY
-  if [ -f "${DEST}/${name}-${DATE}.db" ]; then
-    gzip -f "${DEST}/${name}-${DATE}.db"
-  fi
+  gzip -f "${DEST}/${name}-${DATE}.db"
 }
 
 backup_sqlite "validation_cache"
 backup_sqlite "catalog"
 
-# Ponteiros, candidatos e snapshots são necessários para recuperar uma
-# promoção. O tar guarda só estado local; nunca é impresso em logs/notificações.
+# A árvore e o ponteiro precisam pertencer à mesma geração; o lock impede
+# cutover, rollback ou poda enquanto o tar é construído.
+state_paths=(playlists/current.json playlists/current playlists/snapshots)
+for optional in \
+  playlists/catalog-promotion.json playlists/catalog-active.json playlists/candidates; do
+  [ ! -e "${ROOT}/${optional}" ] || state_paths+=("$optional")
+done
 STATE_ARCHIVE="${DEST}/playlist-state-${DATE}.tar.gz"
-tar -C "$ROOT" -czf "$STATE_ARCHIVE" \
-  --ignore-failed-read \
-  playlists/current.json playlists/catalog-promotion.json playlists/catalog-active.json \
-  playlists/current playlists/candidates playlists/snapshots 2>/dev/null || true
-chmod 600 "$STATE_ARCHIVE" 2>/dev/null || true
+tar -C "$ROOT" -czf "$STATE_ARCHIVE" "${state_paths[@]}"
+tar -tzf "$STATE_ARCHIVE" >/dev/null
+chmod 600 "$STATE_ARCHIVE"
 
-# .env (segredos — permissão restrita)
-install -m 600 "${ROOT}/.env" "${DEST}/env-${DATE}.bak"
+install -m 600 "$ENV_FILE" "${DEST}/env-${DATE}.bak"
 
 # Retenção: mantém os 4 mais recentes de cada tipo.
 prune() {
@@ -68,16 +93,21 @@ prune() {
     | sort -rn | tail -n +5 | cut -d' ' -f2- | xargs -r rm -f
 }
 
-# C7: `validation_cache-pre-full-*` vem do runner de full-validation e nunca era
-# podado. O `!` é obrigatório: sem ele os dois tipos disputam a mesma cota de 4
-# e um backup semanal some por causa de uma full-validation.
-prune -name 'validation_cache-*.db.gz' ! -name 'validation_cache-pre-full-*.db.gz'
+prune -name 'validation_cache-*.db.gz' \
+  ! -name 'validation_cache-pre-full-*.db.gz' \
+  ! -name 'validation_cache-pre-recovery-*.db.gz'
 prune -name 'validation_cache-pre-full-*.db.gz'
+prune -name 'validation_cache-pre-recovery-*.db.gz'
+prune -name 'validation_cache-failed-*.db'
 prune -name 'catalog-*.db.gz'
-# C7: nomenclatura antiga, não comprimida — 1,01 GB parados desde 2026-07-17.
-# Disjunto de `catalog-*.db.gz`: `-name` casa o sufixo inteiro.
 prune -name 'catalog-*.db'
 prune -name 'playlist-state-*.tar.gz'
 prune -name 'env-*.bak'
 
-echo "$(date '+%F %T') backup concluído: $(du -sh "$DEST" | cut -f1) em ${DEST}"
+size="$(du -sh "$DEST" | cut -f1)"
+echo "$(date '+%F %T %Z') backup concluído: ${size} em ${DEST}"
+notify --success "Backup semanal concluído" \
+  "SQLite verificado com quick_check.
+Ponteiro, playlists e snapshots verificados no arquivo tar.
+Retenção: 4 gerações por família.
+Uso total: ${size}."

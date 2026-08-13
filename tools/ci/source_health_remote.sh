@@ -50,6 +50,7 @@ from iptv_pipeline import (
 )
 
 lines = []
+errors = 0
 try:
     suggestions = suggest_quarantine()
     # Limiar duro (low_rate) e volume inteiramente pulado pelo circuit breaker
@@ -59,14 +60,16 @@ try:
     review = [s for s in suggestions if s.get("reason") == "high_volume"]
     applied = apply_quarantine(to_apply) if to_apply else 0
     names = ", ".join(str(s.get("source", "?")) for s in to_apply[:5])
-    lines.append(f"🚧 Quarentena: {applied} fontes" + (f" ({names})" if names else ""))
+    noun = "fonte" if applied == 1 else "fontes"
+    lines.append(f"🚧 Quarentena: {applied} {noun}" + (f" ({names})" if names else ""))
     if review:
         names = ", ".join(
             f"{s.get('source', '?')} ({s.get('success_rate', 0):.0f}%)"
             for s in review[:5]
         )
         lines.append(f"⚠️ Volume alto de inválidas (revisar): {names}")
-except Exception as exc:  # noqa: BLE001 — resumo não pode abortar o cron
+except Exception as exc:  # noqa: BLE001 — demais diagnósticos ainda executam
+    errors += 1
     lines.append(f"🚧 Quarentena falhou: {type(exc).__name__}: {exc}")
 
 try:
@@ -75,8 +78,10 @@ try:
     names = ", ".join(
         str(c.get("config_name", c.get("source", "?"))) for c in candidates[:5]
     )
-    lines.append(f"♻️ Revive: {revived} fontes" + (f" ({names})" if names else ""))
+    noun = "fonte" if revived == 1 else "fontes"
+    lines.append(f"♻️ Revive: {revived} {noun}" + (f" ({names})" if names else ""))
 except Exception as exc:  # noqa: BLE001
+    errors += 1
     lines.append(f"♻️ Revive falhou: {type(exc).__name__}: {exc}")
 
 try:
@@ -87,6 +92,7 @@ try:
         )
         lines.append(f"🚫 Hosts 100% mortos ({len(hosts)}): {names} — /blockhosts aplica")
 except Exception as exc:  # noqa: BLE001
+    errors += 1
     lines.append(f"🚫 Análise de hosts falhou: {type(exc).__name__}: {exc}")
 
 try:
@@ -109,17 +115,26 @@ try:
         )
         lines.append(f"📉 Confiabilidade caindo ({len(bleeding)}, revisar): {names}")
 except Exception as exc:  # noqa: BLE001
+    errors += 1
     lines.append(f"📉 Análise de tendência falhou: {type(exc).__name__}: {exc}")
 
 print("\n".join(lines))
+raise SystemExit(1 if errors else 0)
 PY
-)" || SUMMARY="source-health falhou; veja logs/source-health.log"
+)" || summary_rc=$?
+summary_rc="${summary_rc:-0}"
 
 echo "$SUMMARY"
 
 if [ -x "$NOTIFY" ]; then
-  "$NOTIFY" --info "Saúde das fontes" "${SUMMARY}
-Discovery completo roda no sábado 02:00." || true
+  if [ "$summary_rc" -eq 0 ]; then
+    "$NOTIFY" --info "Saúde das fontes" "${SUMMARY}
+Discovery roda diariamente às 02:00; esta análise ocorre após o daily de sexta." || true
+  else
+    "$NOTIFY" --error "Saúde das fontes falhou" "${SUMMARY}
+Uma ou mais análises falharam; veja logs/source-health.log." || true
+  fi
 fi
 
-echo "fim: $(date '+%F %T %Z')"
+echo "fim: $(date '+%F %T %Z') rc=${summary_rc}"
+exit "$summary_rc"

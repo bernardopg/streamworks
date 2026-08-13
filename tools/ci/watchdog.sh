@@ -20,6 +20,8 @@ DATE="$(date +%Y-%m-%d)"
 LOG_FILE="${ROOT}/logs/pipeline-${DATE}.log"
 FUNCTIONAL="${ROOT}/playlists/current/functional.m3u"
 HISTORY="${ROOT}/logs/functional_count.history"
+CHECK_TIMEOUT="${STREAMWORKS_WATCHDOG_CHECK_TIMEOUT:-120}"
+SOURCE_CHECK_TIMEOUT="${STREAMWORKS_WATCHDOG_SOURCE_TIMEOUT:-420}"
 
 ALERTS=""
 add_alert() {
@@ -65,7 +67,7 @@ elif [ "$FULL_COMPLETES_TODAY" -eq 1 ]; then
   : # full-validation saudável publicou depois do último pipeline.log
 elif pgrep -f run_pipeline_remote.sh >/dev/null \
   || pgrep -f run_full_validation_remote.sh >/dev/null; then
-  add_alert "Pipeline ainda em execução às $(date +%H:%M) — mais de 4h, investigar."
+  add_alert "Pipeline ainda em execução na janela das $(date +%H:%M); acompanhe duração e progresso."
 elif [ ! -f "$LOG_FILE" ]; then
   add_alert "Pipeline de hoje NÃO rodou (sem log pipeline-${DATE}.log)."
 else
@@ -101,7 +103,7 @@ else
 fi
 
 # ── 3c. Saúde comparativa robusta (mediana das últimas execuções) ─────────
-if PERFORMANCE_ALERTS="$(${ROOT}/.venv/bin/python \
+if PERFORMANCE_ALERTS="$(timeout "$CHECK_TIMEOUT" ${ROOT}/.venv/bin/python \
   ${ROOT}/tools/ci/check_performance.py 2>&1)"; then
   while IFS= read -r line; do
     [ -n "$line" ] && add_alert "$line"
@@ -113,7 +115,7 @@ else
 fi
 
 # ── 3b. Concentração por host (queda de um host grande some no total) ──────
-if HOST_ALERTS="$(PYTHONPATH="${ROOT}/src" "${ROOT}/.venv/bin/python" -c '
+if HOST_ALERTS="$(PYTHONPATH="${ROOT}/src" timeout "$CHECK_TIMEOUT" "${ROOT}/.venv/bin/python" -c '
 from iptv_pipeline import host_concentration_alerts
 for alert in host_concentration_alerts():
     print(alert)
@@ -130,7 +132,7 @@ fi
 # ── 4. Fontes (transições; silencioso quando nada mudou) ───────────────────
 # Não esconda erros do próprio vigia: sem isso uma falha de script parecia um
 # watchdog saudável e nenhuma fonte era efetivamente observada.
-if SOURCE_ALERTS="$("${ROOT}/.venv/bin/python" "${ROOT}/tools/ci/check_sources.py" 2>&1)"; then
+if SOURCE_ALERTS="$(timeout "$SOURCE_CHECK_TIMEOUT" "${ROOT}/.venv/bin/python" "${ROOT}/tools/ci/check_sources.py" 2>&1)"; then
   :
 else
   SOURCE_ALERTS="$(printf '%s' "$SOURCE_ALERTS" | tail -n 1)"
@@ -149,7 +151,7 @@ fi
 # O cliente Android recusa acima de 64 MiB. Sem medir do lado produtor, o
 # catálogo cresce até o dia em que todo dispositivo para de sincronizar de uma
 # vez — e o run que estourou já foi publicado.
-if SNAPSHOT_BUDGET="$("${ROOT}/.venv/bin/python" \
+if SNAPSHOT_BUDGET="$(timeout "$CHECK_TIMEOUT" "${ROOT}/.venv/bin/python" \
   "${ROOT}/tools/check_snapshot_budget.py" 2>&1)"; then
   case "$SNAPSHOT_BUDGET" in
     *"zona de aviso"*) add_alert "$SNAPSHOT_BUDGET" ;;
@@ -189,7 +191,7 @@ sys.exit(0 if status.get("ready") or status.get("reason") == "active_pointer_mis
 fi
 
 # ── 6. Dashboard compacto fresco e coerente com a playlist publicada ────────
-if ! DASHBOARD_HEALTH="$(${ROOT}/.venv/bin/python \
+if ! DASHBOARD_HEALTH="$(timeout "$CHECK_TIMEOUT" ${ROOT}/.venv/bin/python \
   ${ROOT}/tools/ci/publish_status.py --root ${ROOT} --check-dashboard 2>&1)"; then
   add_alert "Dashboard operacional inválido: ${DASHBOARD_HEALTH:-sem detalhe}."
 fi

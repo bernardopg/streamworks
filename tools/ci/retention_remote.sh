@@ -19,6 +19,7 @@ if [ -f "$ENV_FILE" ]; then
 fi
 
 PYTHON="${ROOT}/.venv/bin/python"
+NOTIFY="${ROOT}/tools/ci/notify_telegram.sh"
 PIPELINE_LOCK="${STREAMWORKS_PIPELINE_LOCK:-/run/lock/streamworks-pipeline.lock}"
 # O catálogo ampliado levou o daily de 0h59m para 4h22m, então a espera de duas
 # horas fazia esta janela (04:00) desistir todo dia enquanto o daily das 02:00
@@ -32,7 +33,11 @@ ARCHIVE_MAX_AGE_DAYS="${STREAMWORKS_ARCHIVE_MAX_AGE_DAYS:-60}"
 exec 9>"$PIPELINE_LOCK"
 started="$(date +%s)"
 if ! flock -w "$LOCK_WAIT" 9; then
-  echo "$(date '+%F %T %Z') retenção ignorada: pipeline ativo por mais de ${LOCK_WAIT}s ($PIPELINE_LOCK)"
+  message="Retenção não iniciou: pipeline ativo por mais de ${LOCK_WAIT}s."
+  echo "$(date '+%F %T %Z') ${message}"
+  if [ -x "$NOTIFY" ]; then
+    "$NOTIFY" --warn "Retenção adiada" "$message" || true
+  fi
   exit 75
 fi
 waited=$(( $(date +%s) - started ))
@@ -41,6 +46,7 @@ echo "=============================================="
 echo "StreamWorks retenção — $(date '+%F %T %Z') (lock aguardado: ${waited}s)"
 
 rc=0
+failures=()
 
 step() {
   local label="$1"
@@ -50,6 +56,7 @@ step() {
   else
     local status=$?
     echo "[falha] ${label} (rc=${status})"
+    failures+=("${label} (exit ${status})")
     rc=1
   fi
 }
@@ -59,8 +66,36 @@ step() {
 # último `-name`.
 step "logs de pipeline e full-validation" \
   find "${ROOT}/logs" -maxdepth 1 -type f \
-  \( -name 'pipeline-*.log' -o -name 'full-validation-*.log' \) \
+  \( -name 'pipeline-*.log' -o -name 'full-validation-*.log' \
+     -o -name 'full-validation-audit-*.json' \) \
   -mtime "+${LOG_MAX_AGE_DAYS}" -delete
+
+# Chamada indiretamente por step().
+# shellcheck disable=SC2329
+rotate_operational_logs() {
+  local max_bytes="${STREAMWORKS_LOG_ROTATE_BYTES:-2097152}"
+  local stamp path bytes archive
+  stamp="$(date +%Y%m%d-%H%M%S)"
+  for name in cron manual watchdog backup bot source-health retention \
+    status-publisher host-block full-cron telegram-sent; do
+    path="${ROOT}/logs/${name}.log"
+    [ -f "$path" ] || continue
+    bytes="$(stat -c%s "$path")"
+    [ "$bytes" -lt "$max_bytes" ] || {
+      archive="${path}.${stamp}.gz"
+      gzip -c "$path" >"${archive}.tmp"
+      chmod --reference="$path" "${archive}.tmp"
+      mv "${archive}.tmp" "$archive"
+      : >"$path"
+    }
+  done
+  find "${ROOT}/logs" -maxdepth 1 -type f -name '*.log.*.gz' \
+    -mtime "+${LOG_MAX_AGE_DAYS}" -delete
+}
+
+# Substitui o truncate mensal concorrente: roda sob o lock e só gira arquivos
+# acima do orçamento, preservando o histórico recente em gzip.
+step "rotação de logs operacionais" rotate_operational_logs
 
 # C10: resíduo de poda manual. `catalog.db.pre-prune` ocupava 3,78 GB desde
 # 2026-07-25 sem nenhum código que o referenciasse.
@@ -109,4 +144,9 @@ with sqlite3.connect(path) as conn:
 " "$ROOT"
 
 echo "fim: $(date '+%F %T %Z') rc=${rc}"
+if [ "$rc" -ne 0 ] && [ -x "$NOTIFY" ]; then
+  details="$(printf '%s; ' "${failures[@]}")"
+  "$NOTIFY" --error "Retenção falhou" \
+    "Uma ou mais etapas falharam: ${details%'; '}. As demais etapas foram executadas; veja logs/retention.log." || true
+fi
 exit "$rc"

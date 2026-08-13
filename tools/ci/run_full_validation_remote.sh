@@ -11,7 +11,7 @@
 
 set -euo pipefail
 
-ROOT="/opt/streamworks"
+ROOT="${STREAMWORKS_ROOT:-/opt/streamworks}"
 VENV="${ROOT}/.venv"
 ENV_FILE="${ROOT}/.env"
 LOG_DIR="${ROOT}/logs"
@@ -19,7 +19,8 @@ BACKUP_DIR="${ROOT}/data/backups"
 CACHE="${ROOT}/data/validation_cache.db"
 RUN_ID="$(date +%Y%m%d-%H%M%S)"
 RUNNER_LOG="${LOG_DIR}/full-validation-runner-${RUN_ID}.log"
-PIPELINE_LOCK="/run/lock/streamworks-pipeline.lock"
+GATE_REPORT="${LOG_DIR}/full-validation-audit-${RUN_ID}.json"
+PIPELINE_LOCK="${STREAMWORKS_PIPELINE_LOCK:-/run/lock/streamworks-pipeline.lock}"
 NOTIFY_SCRIPT="${ROOT}/tools/ci/notify_telegram.sh"
 
 mkdir -p "$LOG_DIR" "$BACKUP_DIR"
@@ -42,11 +43,10 @@ notificar() {
   "$NOTIFY_SCRIPT" "$@" || true
 }
 
-# C3: job semanal — pular por causa da cauda do daily custava sete dias e ainda
-# fazia o watchdog alertar falta de frescor durante a semana inteira. Espera o
-# lock; com duração medida de ~3h09, mesmo um início tardio termina bem antes
-# da janela das 14:00.
-LOCK_WAIT="${STREAMWORKS_FULL_LOCK_WAIT:-7200}"
+# C3: perder o job custa sete dias. Quatro horas cobrem inclusive a cauda do
+# maior daily histórico; após a quarentena de fontes sem rendimento, a full
+# volta a caber antes da janela das 14:00 mesmo quando começa atrasada.
+LOCK_WAIT="${STREAMWORKS_FULL_LOCK_WAIT:-14400}"
 exec 9>"$PIPELINE_LOCK"
 lock_started="$(date +%s)"
 if ! flock -w "$LOCK_WAIT" 9; then
@@ -60,6 +60,7 @@ echo "$(date '+%F %T %Z') lock adquirido waited=$(( $(date +%s) - lock_started )
 echo "started_at=$(date -Is)" | tee -a "$RUNNER_LOG"
 
 backup_cache="${BACKUP_DIR}/validation_cache-pre-full-${RUN_ID}.db"
+cache_backup_created=0
 if [ -f "$CACHE" ]; then
   "${VENV}/bin/python" - "$CACHE" "$backup_cache" <<'PY'
 import sqlite3
@@ -73,6 +74,7 @@ target.close()
 source.close()
 PY
   gzip -f "$backup_cache"
+  cache_backup_created=1
   rm -f "$CACHE" "${CACHE}-wal" "${CACHE}-shm"
 fi
 
@@ -101,7 +103,7 @@ export STREAMWORKS_ROOT="$ROOT"
 export PYTHONPATH="${ROOT}/src:${PYTHONPATH:-}"
 
 started="$(date +%s)"
-notificar --info "Full-validation overnight iniciada" \
+notificar --info "Full-validation iniciada" \
   "Todas as URLs serão testadas ativamente. O cache anterior foi preservado."
 
 set +e
@@ -114,11 +116,13 @@ set +e
   >>"$RUNNER_LOG" 2>&1
 rc=$?
 published=0
+rollback_status="não necessário"
 if [ "$rc" -eq 0 ]; then
   published=1
   "${VENV}/bin/python" "$ROOT/tools/ci/validate_full_run.py" --root "$ROOT" \
-    >>"$RUNNER_LOG" 2>&1
+    >"$GATE_REPORT" 2>&1
   rc=$?
+  cat "$GATE_REPORT" >>"$RUNNER_LOG"
 fi
 if [ "$rc" -eq 0 ]; then
   oom_after="$(oom_kills)"
@@ -131,8 +135,12 @@ fi
 if [ "$published" -eq 1 ] && [ "$rc" -ne 0 ]; then
   echo "$(date '+%F %T %Z') gate pós-publicação falhou rc=${rc}; iniciando rollback" \
     >>"$RUNNER_LOG"
-  "${VENV}/bin/python" "$ROOT/streamworks" cli snapshot-rollback --apply \
-    >>"$RUNNER_LOG" 2>&1 || true
+  if "${VENV}/bin/python" "$ROOT/streamworks" cli snapshot-rollback --apply \
+    >>"$RUNNER_LOG" 2>&1; then
+    rollback_status="executado"
+  else
+    rollback_status="falhou"
+  fi
 fi
 set -e
 
@@ -141,8 +149,31 @@ duration="$(printf '%dh%02dm' $((elapsed / 3600)) $(((elapsed % 3600) / 60)))"
 
 if [ "$rc" -eq 0 ]; then
   count="$(grep -c '^#EXTINF' "${ROOT}/playlists/current/functional.m3u" 2>/dev/null || echo 0)"
+  mapfile -t gate_metrics < <(
+    "${VENV}/bin/python" - "$GATE_REPORT" <<'PY'
+import json
+import sys
+try:
+    metrics = json.load(open(sys.argv[1], encoding="utf-8"))["metrics"]
+except (OSError, KeyError, TypeError, json.JSONDecodeError):
+    metrics = {}
+for key in (
+    "sources_tested", "epgs_tested", "streams_tested", "streams_published",
+    "profiles_total", "logos_accessible", "snapshot_files_verified",
+):
+    print(metrics.get(key, "?"))
+PY
+  )
   notificar --success "Full-validation concluída" \
-    "Duração: *${duration}*\nStreams funcionais: *${count}*"
+    "Duração: ${duration}
+Fontes testadas: ${gate_metrics[0]:-?}
+EPGs testados: ${gate_metrics[1]:-?}
+Streams testados: ${gate_metrics[2]:-?}
+Streams publicados: ${gate_metrics[3]:-$count}
+Perfis: ${gate_metrics[4]:-?}
+Logos acessíveis: ${gate_metrics[5]:-?}
+Hashes verificados: ${gate_metrics[6]:-?}
+OOM: nenhum"
   echo "$(date '+%F %T %Z') sucesso duration=${duration} functional=${count}" \
     | tee -a "$RUNNER_LOG"
 else
@@ -151,17 +182,35 @@ else
     mv "$CACHE" "$failed_cache"
   fi
   rm -f "${CACHE}-wal" "${CACHE}-shm"
-  if [ -f "${backup_cache}.gz" ]; then
+  cache_status="não havia cache anterior"
+  if [ "$cache_backup_created" -eq 1 ] && [ -f "${backup_cache}.gz" ]; then
     gzip -cd "${backup_cache}.gz" > "$CACHE"
+    cache_status="restaurado"
+  fi
+  failure_detail="pipeline ou gate sem detalhe estruturado"
+  if [ -s "$GATE_REPORT" ]; then
+    failure_detail="$("${VENV}/bin/python" - "$GATE_REPORT" <<'PY'
+import json
+import sys
+try:
+    failures = json.load(open(sys.argv[1], encoding="utf-8")).get("failures", [])
+    print("; ".join(str(item) for item in failures[:3]) or "gate recusou a publicação")
+except (OSError, json.JSONDecodeError):
+    print("gate sem relatório JSON válido")
+PY
+)"
   fi
   notificar --error "Full-validation falhou" \
-    "Exit: ${rc}\nDuração: ${duration}\nO cache anterior foi restaurado."
-  echo "$(date '+%F %T %Z') falha rc=${rc} duration=${duration}; cache restaurado" \
+    "Exit: ${rc}
+Duração: ${duration}
+Rollback: ${rollback_status}
+Cache anterior: ${cache_status}
+Motivo: ${failure_detail}"
+  echo "$(date '+%F %T %Z') falha rc=${rc} duration=${duration}; cache ${cache_status}" \
     | tee -a "$RUNNER_LOG"
-fi
-
-if [ -f "$RUNNER_LOG" ] && [ "$(stat -c%s "$RUNNER_LOG")" -lt 10485760 ]; then
-  notificar --file "$RUNNER_LOG"
+  if [ -f "$RUNNER_LOG" ] && [ "$(stat -c%s "$RUNNER_LOG")" -lt 10485760 ]; then
+    notificar --file "$RUNNER_LOG"
+  fi
 fi
 
 exit "$rc"
