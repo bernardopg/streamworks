@@ -1390,10 +1390,18 @@ def _validate_epg_url(url: str) -> str | None:
     return None
 
 
-def load_epg_urls() -> list[str]:
+def load_epg_urls(groups: Iterable[str] | None = None) -> list[str]:
+    """Retorna EPGs válidos, opcionalmente limitados a grupos exatos."""
+    selected = (
+        {str(group).strip().lower() for group in groups if str(group).strip()}
+        if groups is not None
+        else None
+    )
     urls: list[str] = []
     seen: set[str] = set()
     for spec in load_epg_specs():
+        if selected is not None and spec.group.strip().lower() not in selected:
+            continue
         url = spec.url
         if not url or url in seen:
             continue
@@ -3020,10 +3028,11 @@ def write_playlist(
     subtitle: str,
     rich_titles: bool = False,
     extra_comments: list[str] | None = None,
+    epg_groups: Iterable[str] | None = None,
 ) -> None:
-    """Serializa lista de Entry para arquivo M3U com cabeçalho EPG, seções por fonte e títulos enriquecidos opcionais."""
+    """Serializa lista M3U, opcionalmente limitando os grupos EPG do cabeçalho."""
     ensure_parent(path)
-    epg_urls = load_epg_urls()
+    epg_urls = load_epg_urls(epg_groups)
     with path.open("w", encoding="utf-8") as fh:
         if epg_urls:
             epg_attr = ",".join(epg_urls)
@@ -6966,7 +6975,20 @@ def build_profiles() -> dict:
         )
         current_path = PROFILE_CURRENT_DIR / f"{slug}.m3u"
         archive_path = out_dir / f"{slug}.m3u"
-        write_playlist(current_path, matched, title, description, rich_titles=True)
+        configured_epg_groups = profile.get("epg_groups")
+        epg_groups = (
+            [str(group) for group in configured_epg_groups]
+            if isinstance(configured_epg_groups, list)
+            else None
+        )
+        write_playlist(
+            current_path,
+            matched,
+            title,
+            description,
+            rich_titles=True,
+            epg_groups=epg_groups,
+        )
         write_playlist(
             archive_path,
             matched,
@@ -6974,6 +6996,7 @@ def build_profiles() -> dict:
             description,
             rich_titles=True,
             extra_comments=[f"PROFILE: {slug}", f"INPUT: {input_file}"],
+            epg_groups=epg_groups,
         )
         manifest.append(
             {

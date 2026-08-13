@@ -127,6 +127,30 @@ class TestBuildProfiles:
             "news-en",
         ]
 
+    def test_profile_uses_only_declared_epg_groups(self, project_env):
+        env = project_env
+        normalized = env["current"] / "normalized.m3u"
+        normalized.write_text(M3U_SIMPLE, encoding="utf-8")
+        profiles = json.loads(PROFILES_JSON)
+        profiles[0]["epg_groups"] = ["country/br"]
+        (env["config"] / "profiles.json").write_text(
+            json.dumps(profiles), encoding="utf-8"
+        )
+        (env["config"] / "epgs.txt").write_text(
+            "br|https://epg.test/br.xml|country/br|Brasil\n"
+            "us|https://epg.test/us.xml|country/us|Estados Unidos\n",
+            encoding="utf-8",
+        )
+
+        build_profiles()
+
+        header = (env["profile_current"] / "br-aberta.m3u").read_text().splitlines()[0]
+        assert "https://epg.test/br.xml" in header
+        assert "https://epg.test/us.xml" not in header
+        fallback = (env["profile_current"] / "news-en.m3u").read_text().splitlines()[0]
+        assert "https://epg.test/br.xml" in fallback
+        assert "https://epg.test/us.xml" in fallback
+
     def test_profile_filters_by_language(self, project_env):
         env = project_env
         normalized = env["current"] / "normalized.m3u"

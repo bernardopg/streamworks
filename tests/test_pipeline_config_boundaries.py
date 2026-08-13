@@ -36,6 +36,26 @@ def test_load_epg_urls_skips_invalid_and_duplicated_entries(project_env, monkeyp
     assert all("EPG ignorado" in message for message in warnings)
 
 
+def test_load_epg_urls_filters_exact_profile_groups(project_env):
+    (project_env["config"] / "epgs.txt").write_text(
+        "br|https://epg.test/br.xml|country/br|Brasil\n"
+        "us|https://epg.test/us.xml|country/us|Estados Unidos\n"
+        "pluto|https://epg.test/pluto.xml|service/pluto|Pluto\n",
+        encoding="utf-8",
+    )
+
+    assert pip.load_epg_urls(["country/br", "service/pluto"]) == [
+        "https://epg.test/br.xml",
+        "https://epg.test/pluto.xml",
+    ]
+    assert pip.load_epg_urls([]) == []
+    assert pip.load_epg_urls() == [
+        "https://epg.test/br.xml",
+        "https://epg.test/us.xml",
+        "https://epg.test/pluto.xml",
+    ]
+
+
 def test_load_filters_treats_invalid_regex_as_literal(project_env, monkeypatch):
     (project_env["config"] / "filters.txt").write_text(
         "# comentário\n[invalido\nadulto\n", encoding="utf-8"

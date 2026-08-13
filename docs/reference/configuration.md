@@ -211,6 +211,7 @@ Define os perfis temáticos gerados em `playlists/current/profiles/`.
 | `exclude`          | lista  | Tokens que descartam a entrada                                  |
 | `languages`        | lista  | Filtrar por `tvg-language` (parcial, case-insensitive)          |
 | `regions`          | lista  | Filtrar por `tvg-country` (parcial, case-insensitive)           |
+| `epg_groups`       | lista  | Grupos exatos de `epgs.txt` incluídos no cabeçalho; ausente inclui todos |
 | `prefer_validated` | bool   | Preferir `functional.m3u` como entrada                          |
 | `max_entries`      | int    | Limite de entradas no perfil                                    |
 
@@ -227,13 +228,14 @@ Define os perfis temáticos gerados em `playlists/current/profiles/`.
     "exclude": ["adult", "+18"],
     "languages": ["portuguese"],
     "regions": ["br"],
+    "epg_groups": ["country/br", "category/sports"],
     "prefer_validated": true,
     "max_entries": 500
   }
 ]
 ```
 
-`sources`, `groups` e `hosts` exigem correspondência exata após normalização para minúsculas. `include`, `exclude`, `languages` e `regions` aceitam correspondência parcial.
+`sources`, `groups` e `hosts` exigem correspondência exata após normalização para minúsculas. `include`, `exclude`, `languages` e `regions` aceitam correspondência parcial. `epg_groups` também é exato e limita apenas o cabeçalho do perfil; uma lista vazia desativa EPG nesse perfil, enquanto a ausência do campo preserva todos os EPGs para perfis globais.
 
 ---
 

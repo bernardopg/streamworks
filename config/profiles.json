@@ -33,7 +33,13 @@
       "br-ramys-index"
     ],
     "prefer_validated": true,
-    "max_entries": 0
+    "max_entries": 0,
+    "epg_groups": [
+      "country/br",
+      "service/pluto",
+      "service/samsung",
+      "service/plex"
+    ]
   },
   {
     "slug": "brasil-oficiais",
@@ -46,7 +52,12 @@
       "br-m3u-cl"
     ],
     "prefer_validated": true,
-    "max_entries": 800
+    "max_entries": 800,
+    "epg_groups": [
+      "country/br",
+      "service/pluto",
+      "service/samsung"
+    ]
   },
   {
     "slug": "brasil-comunidade",
@@ -71,7 +82,11 @@
       "br-memorygame"
     ],
     "prefer_validated": true,
-    "max_entries": 800
+    "max_entries": 800,
+    "epg_groups": [
+      "country/br",
+      "service/plex"
+    ]
   },
   {
     "slug": "brasil-noticias",
@@ -109,7 +124,12 @@
       "erótico"
     ],
     "prefer_validated": true,
-    "max_entries": 400
+    "max_entries": 400,
+    "epg_groups": [
+      "country/br",
+      "service/pluto",
+      "service/samsung"
+    ]
   },
   {
     "slug": "brasil-esportes",
@@ -152,7 +172,12 @@
       "casino"
     ],
     "prefer_validated": true,
-    "max_entries": 500
+    "max_entries": 500,
+    "epg_groups": [
+      "country/br",
+      "service/pluto",
+      "category/sports"
+    ]
   },
   {
     "slug": "brasil-esportes-nexus",
@@ -185,7 +210,11 @@
       "casino"
     ],
     "prefer_validated": true,
-    "max_entries": 200
+    "max_entries": 200,
+    "epg_groups": [
+      "country/br",
+      "category/sports"
+    ]
   },
   {
     "slug": "brasil-filmes-series",
@@ -230,7 +259,12 @@
       "erótico"
     ],
     "prefer_validated": true,
-    "max_entries": 900
+    "max_entries": 900,
+    "epg_groups": [
+      "country/br",
+      "service/pluto",
+      "service/samsung"
+    ]
   },
   {
     "slug": "brasil-infantil",
@@ -263,7 +297,12 @@
       "xxx"
     ],
     "prefer_validated": true,
-    "max_entries": 400
+    "max_entries": 400,
+    "epg_groups": [
+      "country/br",
+      "service/pluto",
+      "service/samsung"
+    ]
   },
   {
     "slug": "brasil-musica",
@@ -294,7 +333,12 @@
       "xxx"
     ],
     "prefer_validated": true,
-    "max_entries": 300
+    "max_entries": 300,
+    "epg_groups": [
+      "country/br",
+      "service/pluto",
+      "service/samsung"
+    ]
   },
   {
     "slug": "brasil-religiosos",
@@ -326,7 +370,12 @@
       "xxx"
     ],
     "prefer_validated": true,
-    "max_entries": 300
+    "max_entries": 300,
+    "epg_groups": [
+      "country/br",
+      "service/pluto",
+      "service/samsung"
+    ]
   },
   {
     "slug": "mexico",
@@ -346,6 +395,10 @@
     "max_entries": 0,
     "regions": [
       "mx"
+    ],
+    "epg_groups": [
+      "country/mx",
+      "service/pluto"
     ]
   },
   {
@@ -379,6 +432,10 @@
     "max_entries": 300,
     "regions": [
       "mx"
+    ],
+    "epg_groups": [
+      "country/mx",
+      "service/pluto"
     ]
   },
   {
@@ -415,6 +472,11 @@
     "max_entries": 300,
     "regions": [
       "mx"
+    ],
+    "epg_groups": [
+      "country/mx",
+      "service/pluto",
+      "category/sports"
     ]
   },
   {
@@ -427,7 +489,10 @@
       "ar-m3u-cl"
     ],
     "prefer_validated": true,
-    "max_entries": 0
+    "max_entries": 0,
+    "epg_groups": [
+      "country/ar"
+    ]
   },
   {
     "slug": "chile",
@@ -440,7 +505,10 @@
       "cl-m3u-cl"
     ],
     "prefer_validated": true,
-    "max_entries": 0
+    "max_entries": 0,
+    "epg_groups": [
+      "country/cl"
+    ]
   },
   {
     "slug": "colombia",
@@ -458,6 +526,9 @@
     "max_entries": 0,
     "regions": [
       "co"
+    ],
+    "epg_groups": [
+      "country/co"
     ]
   },
   {
@@ -469,7 +540,10 @@
       "ve-m3u-cl"
     ],
     "prefer_validated": true,
-    "max_entries": 0
+    "max_entries": 0,
+    "epg_groups": [
+      "global"
+    ]
   },
   {
     "slug": "peru",
@@ -480,7 +554,10 @@
       "pe-m3u-cl"
     ],
     "prefer_validated": true,
-    "max_entries": 0
+    "max_entries": 0,
+    "epg_groups": [
+      "country/pe"
+    ]
   },
   {
     "slug": "latam-sul",
@@ -511,7 +588,14 @@
       "iptv-org-bo"
     ],
     "prefer_validated": true,
-    "max_entries": 2000
+    "max_entries": 2000,
+    "epg_groups": [
+      "country/br",
+      "country/ar",
+      "country/cl",
+      "country/pe",
+      "global"
+    ]
   },
   {
     "slug": "latam-central-caribe",
@@ -546,6 +630,13 @@
       "do",
       "pr",
       "jm"
+    ],
+    "epg_groups": [
+      "country/do",
+      "country/cr",
+      "country/pa",
+      "country/sv",
+      "global"
     ]
   },
   {
@@ -570,7 +661,14 @@
       "co-m3u-cl"
     ],
     "prefer_validated": true,
-    "max_entries": 1500
+    "max_entries": 1500,
+    "epg_groups": [
+      "country/br",
+      "country/ar",
+      "country/mx",
+      "service/pluto",
+      "global"
+    ]
   },
   {
     "slug": "latam-esportes",
@@ -636,6 +734,16 @@
       "py",
       "ec",
       "bo"
+    ],
+    "epg_groups": [
+      "country/br",
+      "country/ar",
+      "country/mx",
+      "country/co",
+      "country/cl",
+      "country/pe",
+      "category/sports",
+      "global"
     ]
   },
   {
@@ -682,7 +790,13 @@
       "casino"
     ],
     "prefer_validated": true,
-    "max_entries": 400
+    "max_entries": 400,
+    "epg_groups": [
+      "country/br",
+      "country/ar",
+      "country/cl",
+      "global"
+    ]
   },
   {
     "slug": "portugues",
@@ -697,7 +811,11 @@
       "pt-m3u-cl"
     ],
     "prefer_validated": true,
-    "max_entries": 1200
+    "max_entries": 1200,
+    "epg_groups": [
+      "country/br",
+      "country/pt"
+    ]
   },
   {
     "slug": "iberia-focus",
@@ -711,7 +829,11 @@
       "es-m3u-cl"
     ],
     "prefer_validated": true,
-    "max_entries": 500
+    "max_entries": 500,
+    "epg_groups": [
+      "country/es",
+      "country/pt"
+    ]
   },
   {
     "slug": "us-wide",
@@ -724,7 +846,12 @@
       "us-tubi"
     ],
     "prefer_validated": true,
-    "max_entries": 900
+    "max_entries": 900,
+    "epg_groups": [
+      "country/us",
+      "service/pluto",
+      "service/samsung"
+    ]
   },
   {
     "slug": "north-america",
@@ -740,7 +867,13 @@
       "ca-samsung"
     ],
     "prefer_validated": true,
-    "max_entries": 1200
+    "max_entries": 1200,
+    "epg_groups": [
+      "country/us",
+      "country/ca",
+      "service/pluto",
+      "service/samsung"
+    ]
   },
   {
     "slug": "europa",
@@ -776,7 +909,18 @@
       "iptv-org-tr"
     ],
     "prefer_validated": true,
-    "max_entries": 2000
+    "max_entries": 2000,
+    "epg_groups": [
+      "country/es",
+      "country/nl",
+      "country/tr",
+      "country/de",
+      "country/fr",
+      "country/it",
+      "country/uk",
+      "country/pt",
+      "service/rakuten"
+    ]
   },
   {
     "slug": "global-fast",
@@ -811,7 +955,23 @@
       "fast-buddy-tubi"
     ],
     "prefer_validated": true,
-    "max_entries": 2000
+    "max_entries": 2000,
+    "epg_groups": [
+      "country/us",
+      "country/es",
+      "country/mx",
+      "country/nl",
+      "country/de",
+      "service/pluto",
+      "service/samsung",
+      "service/plex",
+      "service/roku",
+      "service/pbs",
+      "service/rakuten",
+      "service/distrotv",
+      "service/peacock",
+      "service/tubi"
+    ]
   },
   {
     "slug": "global-alternatives",
@@ -876,7 +1036,13 @@
       "18+"
     ],
     "prefer_validated": true,
-    "max_entries": 500
+    "max_entries": 500,
+    "epg_groups": [
+      "country/br",
+      "service/pluto",
+      "service/samsung",
+      "service/plex"
+    ]
   },
   {
     "slug": "brasil-abertos",
@@ -916,6 +1082,11 @@
       "casino"
     ],
     "prefer_validated": true,
-    "max_entries": 300
+    "max_entries": 300,
+    "epg_groups": [
+      "country/br",
+      "service/pluto",
+      "service/samsung"
+    ]
   }
 ]

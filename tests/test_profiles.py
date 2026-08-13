@@ -2,13 +2,28 @@
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from iptv_pipeline import Entry, profile_matches
+from iptv_pipeline import Entry, load_specs, profile_matches
+
+
+def test_versioned_profile_epg_groups_reference_existing_groups():
+    root = Path(__file__).resolve().parents[1]
+    profiles = json.loads((root / "config" / "profiles.json").read_text())
+    available = {spec.group for spec in load_specs(root / "config" / "epgs.txt")}
+    configured = [profile for profile in profiles if "epg_groups" in profile]
+
+    assert len(configured) >= 30
+    assert all(profile["epg_groups"] for profile in configured)
+    assert (
+        not {group for profile in configured for group in profile["epg_groups"]}
+        - available
+    )
 
 
 def _entry(
