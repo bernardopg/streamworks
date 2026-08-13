@@ -218,6 +218,10 @@ cmd_deploy() {
     streamworks-do:"${DROPLET_ROOT}/config/.blocked-hosts.repo-default.txt"
   rsync "${rsync_opts[@]}" "$root/streamworks" "$root/pyproject.toml" streamworks-do:"${DROPLET_ROOT}/"
   ssh streamworks-do "
+    # O root cron não pode executar arquivos pertencentes ao UID da estação de
+    # deploy. Normalize ownership antes de instalar qualquer entrada periódica.
+    chown -R root:root ${DROPLET_ROOT}/src ${DROPLET_ROOT}/tools ${DROPLET_ROOT}/config
+    chown root:root ${DROPLET_ROOT}/streamworks ${DROPLET_ROOT}/pyproject.toml
     chmod +x ${DROPLET_ROOT}/tools/ci/*.sh ${DROPLET_ROOT}/tools/ci/*.py
     ${DROPLET_ROOT}/.venv/bin/python ${DROPLET_ROOT}/tools/ci/merge_mutable_config.py \
       --config-dir ${DROPLET_ROOT}/config \

@@ -29,6 +29,8 @@ def test_deploy_restarts_the_resident_control_room() -> None:
 
     assert "systemctl restart streamworks-control-room" in deploy
     assert "systemctl is-active --quiet streamworks-control-room" in deploy
+    assert "chown -R root:root" in deploy
+    assert deploy.index("chown -R root:root") < deploy.index("install_cron_remote.sh")
 
 
 def test_full_validation_uses_the_atomic_daily_publication_path() -> None:
