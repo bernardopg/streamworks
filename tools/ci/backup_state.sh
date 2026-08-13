@@ -67,6 +67,7 @@ if result != "ok":
     raise RuntimeError(f"quick_check de {target.name}: {result}")
 print(f"backup sqlite verificado: {target.name}")
 PY
+  rm -f "${DEST}/${name}-${DATE}.db-wal" "${DEST}/${name}-${DATE}.db-shm"
   gzip -f "${DEST}/${name}-${DATE}.db"
 }
 
@@ -103,6 +104,9 @@ prune -name 'catalog-*.db.gz'
 prune -name 'catalog-*.db'
 prune -name 'playlist-state-*.tar.gz'
 prune -name 'env-*.bak'
+# Resíduos vazios de versões antigas da verificação SQLite.
+find "$DEST" -maxdepth 1 -type f \
+  \( -name '*.db-wal' -o -name '*.db-shm' \) -delete
 
 size="$(du -sh "$DEST" | cut -f1)"
 echo "$(date '+%F %T %Z') backup concluído: ${size} em ${DEST}"

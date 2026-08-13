@@ -104,6 +104,7 @@ def test_backup_is_locked_verified_and_notifies() -> None:
     assert "2>/dev/null || true" not in backup
     assert "Backup semanal concluído" in backup
     assert "Backup semanal falhou" in backup
+    assert 'rm -f "${DEST}/${name}-${DATE}.db-wal"' in backup
 
 
 def test_maintenance_failures_have_notifications_and_nonzero_status() -> None:
@@ -112,6 +113,7 @@ def test_maintenance_failures_have_notifications_and_nonzero_status() -> None:
 
     assert "Retenção falhou" in retention
     assert "Retenção adiada" in retention
+    assert "STREAMWORKS_SOURCE_HEALTH_LOCK_WAIT:-14400" in source_health
     assert 'exit "$summary_rc"' in source_health
     assert '"$NOTIFY" --error "Saúde das fontes falhou"' in source_health
     assert "Discovery roda diariamente às 02:00" in source_health

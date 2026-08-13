@@ -21,7 +21,7 @@ PIPELINE_LOCK="${STREAMWORKS_PIPELINE_LOCK:-/run/lock/streamworks-pipeline.lock}
 # C2: este job é semanal, então `flock -n` significava perder a análise por uma
 # semana inteira sempre que o daily das 02:00 passasse das 05:30 — o que
 # aconteceu em dois dos sete dias auditados. Espera em vez de pular.
-LOCK_WAIT="${STREAMWORKS_SOURCE_HEALTH_LOCK_WAIT:-5400}"
+LOCK_WAIT="${STREAMWORKS_SOURCE_HEALTH_LOCK_WAIT:-14400}"
 
 # sources.txt não pode mudar no meio de um fetch; usa o mesmo lock do pipeline.
 exec 9>"$PIPELINE_LOCK"
