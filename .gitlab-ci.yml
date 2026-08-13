@@ -48,4 +48,7 @@ default:
       - api_failure
       - runner_system_failure
       - scheduler_failure
-      - stuck_or_timeout_failure
+      - stuck_pending_with_matching_runners
+      - stuck_pending_no_matching_runners
+      - no_updates_running
+      - no_updates_canceling
