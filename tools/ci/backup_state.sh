@@ -96,10 +96,14 @@ prune() {
 
 prune -name 'validation_cache-*.db.gz' \
   ! -name 'validation_cache-pre-full-*.db.gz' \
-  ! -name 'validation_cache-pre-recovery-*.db.gz'
+  ! -name 'validation_cache-pre-recovery-*.db.gz' \
+  ! -name 'validation_cache-failed-*.db.gz'
 prune -name 'validation_cache-pre-full-*.db.gz'
 prune -name 'validation_cache-pre-recovery-*.db.gz'
-prune -name 'validation_cache-failed-*.db'
+# Compacta e retém caches exaustivos de runs recusados para investigação.
+find "$DEST" -maxdepth 1 -type f -name 'validation_cache-failed-*.db' \
+  -exec gzip -f {} +
+prune -name 'validation_cache-failed-*.db.gz'
 prune -name 'catalog-*.db.gz'
 prune -name 'catalog-*.db'
 prune -name 'playlist-state-*.tar.gz'

@@ -102,6 +102,10 @@ step "rotação de logs operacionais" rotate_operational_logs
 step "cópias .pre-prune do catálogo" \
   find "${ROOT}/data" -maxdepth 1 -type f -name '*.pre-prune' -mtime +7 -delete
 
+step "sidecars SQLite residuais de backups" \
+  find "${ROOT}/data/backups" -maxdepth 1 -type f \
+  \( -name '*.db-wal' -o -name '*.db-shm' \) -delete
+
 # Um daily interrompido (OOM, reboot, SIGTERM) deixa o staging inteiro em disco:
 # seis diretórios somavam 1,3 GB em 2026-08-12. Aqui o lock do pipeline já está
 # retido, portanto nenhum daily/full está ativo e todo staging é residual.

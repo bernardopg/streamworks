@@ -203,7 +203,7 @@ def test_backup_retention_keeps_four_newest_of_each_orphan_pattern(
         "validation_cache-{}.db.gz",
         "validation_cache-pre-full-{}.db.gz",
         "validation_cache-pre-recovery-{}.db.gz",
-        "validation_cache-failed-{}.db",
+        "validation_cache-failed-{}.db.gz",
         "catalog-{}.db.gz",
         "catalog-{}.db",
         "playlist-state-{}.tar.gz",
@@ -237,7 +237,9 @@ def test_backup_retention_keeps_four_newest_of_each_orphan_pattern(
             survivors = [
                 name
                 for name in survivors
-                if "pre-full" not in name and "pre-recovery" not in name
+                if "pre-full" not in name
+                and "pre-recovery" not in name
+                and "failed" not in name
             ]
         expected = [template.format(f"2026-08-0{index}") for index in range(2, 6)]
         assert survivors == expected

@@ -91,7 +91,9 @@ def test_cron_has_no_unlocked_monthly_truncate() -> None:
     managed = cron.split("<<EOF", 1)[1]
 
     assert "truncate -s 0" not in managed
-    assert "rotate_operational_logs" in (CI / "retention_remote.sh").read_text()
+    retention = (CI / "retention_remote.sh").read_text()
+    assert "rotate_operational_logs" in retention
+    assert "sidecars SQLite residuais de backups" in retention
 
 
 def test_backup_is_locked_verified_and_notifies() -> None:
@@ -126,3 +128,4 @@ def test_full_validation_messages_use_real_newlines_and_long_lock_wait() -> None
     assert "\\nStreams funcionais" not in full
     assert "snapshot_files_verified" in full
     assert "streams_tested" in full
+    assert 'gzip -f "$failed_cache"' in full

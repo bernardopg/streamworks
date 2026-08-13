@@ -182,6 +182,7 @@ else
     mv "$CACHE" "$failed_cache"
   fi
   rm -f "${CACHE}-wal" "${CACHE}-shm"
+  [ ! -f "$failed_cache" ] || gzip -f "$failed_cache"
   cache_status="não havia cache anterior"
   if [ "$cache_backup_created" -eq 1 ] && [ -f "${backup_cache}.gz" ]; then
     gzip -cd "${backup_cache}.gz" > "$CACHE"
