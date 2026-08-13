@@ -137,6 +137,41 @@ def test_audit_full_run_covers_every_operational_surface(tmp_path: Path) -> None
     assert result["warnings"]
 
 
+def test_audit_full_run_uses_daily_envelope_across_midnight(tmp_path: Path) -> None:
+    root = _full_run_fixture(tmp_path)
+    early = root / "data" / "reports" / "2026-08-11"
+    late = root / "data" / "reports" / "2026-08-12"
+    daily = json.loads((early / "daily.json").read_text(encoding="utf-8"))
+    daily.update(
+        {
+            "fetch": {
+                "run_id": "run-complete",
+                "status": "completed",
+                "total": 2,
+                "ok": 1,
+                "fail": 1,
+                "backoff_skipped": 0,
+            },
+            "epgs": json.loads((early / "epg_report.json").read_text()),
+            "merge": json.loads((early / "merge.json").read_text()),
+            "normalize": json.loads((early / "normalize.json").read_text()),
+            "validate": json.loads((early / "validation.json").read_text()),
+            "profiles": json.loads((early / "profiles.json").read_text()),
+            "logos": json.loads((early / "logo_report.json").read_text()),
+        }
+    )
+    _write_json(late / "daily.json", daily)
+    for sidecar in early.glob("*.json"):
+        sidecar.unlink()
+
+    result = audit_full_run(root, "run-complete")
+
+    assert result["ok"] is True
+    assert result["metrics"]["sources_tested"] == 2
+    assert result["metrics"]["streams_tested"] == 10
+    assert result["metrics"]["snapshot_files_verified"] == 4
+
+
 def test_audit_full_run_reports_empty_profiles(tmp_path: Path) -> None:
     root = _full_run_fixture(tmp_path)
     path = root / "data" / "reports" / "2026-08-11" / "profiles.json"

@@ -42,7 +42,17 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def audit_full_run(root: Path) -> dict[str, Any]:
+def _stage_report(
+    daily: dict[str, Any], report_dir: Path, key: str, filename: str
+) -> Any:
+    """Prefere o envelope do run; sidecar é compatibilidade com runs antigos."""
+    embedded = daily.get(key)
+    if isinstance(embedded, (dict, list)) and embedded:
+        return embedded
+    return _read_json(report_dir / filename)
+
+
+def audit_full_run(root: Path, requested_run_id: str | None = None) -> dict[str, Any]:
     root = root.resolve()
     failures: list[str] = []
     warnings: list[str] = []
@@ -62,10 +72,13 @@ def audit_full_run(root: Path) -> dict[str, Any]:
         failures.append(message)
 
     try:
-        pointer = _read_json(root / "playlists" / "current.json")
-        if not isinstance(pointer, dict) or not pointer.get("run_id"):
-            raise RuntimeError("ponteiro current.json sem run_id")
-        run_id = str(pointer["run_id"])
+        if requested_run_id:
+            run_id = requested_run_id
+        else:
+            pointer = _read_json(root / "playlists" / "current.json")
+            if not isinstance(pointer, dict) or not pointer.get("run_id"):
+                raise RuntimeError("ponteiro current.json sem run_id")
+            run_id = str(pointer["run_id"])
         report_dir = _matching_report_dir(root, run_id)
         daily = _read_json(report_dir / "daily.json")
     except RuntimeError as exc:
@@ -84,18 +97,31 @@ def audit_full_run(root: Path) -> dict[str, Any]:
     # Todas as fontes diretas e descobertas precisam ter recebido um veredito;
     # indisponibilidade externa é warning, enquanto backoff seria falta de teste.
     try:
-        fetch = _read_json(report_dir / "fetch.json")
-        if not isinstance(fetch, list) or not fetch:
-            raise RuntimeError("fetch.json não contém fontes testadas")
-        statuses = [
-            str(row.get("status", "")) for row in fetch if isinstance(row, dict)
-        ]
-        metrics["sources_tested"] = len(statuses)
-        metrics["source_failures"] = sum(status == "fail" for status in statuses)
-        skipped = sum("backoff" in status or status == "skipped" for status in statuses)
+        fetch = _stage_report(daily, report_dir, "fetch", "fetch.json")
+        if isinstance(fetch, dict):
+            if fetch.get("run_id") not in (None, run_id):
+                fail("sources", "fetch não pertence ao run publicado")
+            tested = int(fetch.get("total", 0))
+            source_failures = int(fetch.get("fail", 0))
+            skipped = int(fetch.get("backoff_skipped", 0))
+            if tested <= 0:
+                raise RuntimeError("fetch não contém fontes testadas")
+        elif isinstance(fetch, list) and fetch:
+            statuses = [
+                str(row.get("status", "")) for row in fetch if isinstance(row, dict)
+            ]
+            tested = len(statuses)
+            source_failures = sum(status == "fail" for status in statuses)
+            skipped = sum(
+                "backoff" in status or status == "skipped" for status in statuses
+            )
+            if len(statuses) != len(fetch):
+                fail("sources", "fetch contém resultado de fonte inválido")
+        else:
+            raise RuntimeError("fetch não contém fontes testadas")
+        metrics["sources_tested"] = tested
+        metrics["source_failures"] = source_failures
         metrics["sources_skipped"] = skipped
-        if len(statuses) != len(fetch):
-            fail("sources", "fetch contém resultado de fonte inválido")
         if skipped:
             fail("sources", f"{skipped} fontes não foram testadas")
         if metrics["source_failures"]:
@@ -104,7 +130,7 @@ def audit_full_run(root: Path) -> dict[str, Any]:
         fail("sources", str(exc))
 
     try:
-        epgs = _read_json(report_dir / "epg_report.json")
+        epgs = _stage_report(daily, report_dir, "epgs", "epg_report.json")
         if epgs.get("run_id") != run_id or epgs.get("status") != "completed":
             fail("epgs", "relatório EPG não pertence ao run publicado")
         total_epgs = int(epgs.get("total", 0))
@@ -120,8 +146,8 @@ def audit_full_run(root: Path) -> dict[str, Any]:
         fail("epgs", str(exc))
 
     try:
-        merge = _read_json(report_dir / "merge.json")
-        normalize = _read_json(report_dir / "normalize.json")
+        merge = _stage_report(daily, report_dir, "merge", "merge.json")
+        normalize = _stage_report(daily, report_dir, "normalize", "normalize.json")
         for name, payload in (("merge", merge), ("normalize", normalize)):
             if payload.get("run_id") != run_id or payload.get("status") != "completed":
                 fail("lists", f"{name} não pertence ao run publicado")
@@ -136,7 +162,7 @@ def audit_full_run(root: Path) -> dict[str, Any]:
         normalized = -1
 
     try:
-        validation = _read_json(report_dir / "validation.json")
+        validation = _stage_report(daily, report_dir, "validate", "validation.json")
         if (
             validation.get("run_id") != run_id
             or validation.get("status") != "completed"
@@ -178,7 +204,7 @@ def audit_full_run(root: Path) -> dict[str, Any]:
         published = -1
 
     try:
-        profiles = _read_json(report_dir / "profiles.json")
+        profiles = _stage_report(daily, report_dir, "profiles", "profiles.json")
         if profiles.get("run_id") != run_id or profiles.get("status") != "completed":
             fail("profiles", "perfis não pertencem ao run publicado")
         profile_rows = profiles.get("profiles", [])
@@ -198,7 +224,7 @@ def audit_full_run(root: Path) -> dict[str, Any]:
         fail("profiles", str(exc))
 
     try:
-        logos = _read_json(report_dir / "logo_report.json")
+        logos = _stage_report(daily, report_dir, "logos", "logo_report.json")
         if logos.get("run_id") != run_id or logos.get("status") != "completed":
             fail("logos", "logos não pertencem ao run publicado")
         logo_total = int(logos.get("streams_total", -1))
@@ -250,8 +276,11 @@ def audit_full_run(root: Path) -> dict[str, Any]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path("/opt/streamworks"))
+    parser.add_argument(
+        "--run-id", help="audita um snapshot específico em vez do ponteiro atual"
+    )
     args = parser.parse_args()
-    result = audit_full_run(args.root)
+    result = audit_full_run(args.root, args.run_id)
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0 if result["ok"] else 2
 
