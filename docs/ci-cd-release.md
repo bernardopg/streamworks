@@ -159,22 +159,40 @@ sendo requisito apenas para desenvolvimento e execução pelo checkout.
    `python tools/check_release_metadata.py`, que é o job `release-metadata` e
    falha em qualquer divergência entre `pyproject.toml`,
    `src/streamworks_hub.py`, `apps/hub/package.json`, `package-lock.json`,
-   `HubPanel.tsx`, `build.gradle.kts`, `PKGBUILD` e `.SRCINFO`.
+   `HubPanel.tsx`, `build.gradle.kts`, notas fastlane do `versionCode`,
+   `PKGBUILD` e `.SRCINFO`.
 4. Recompile o renderer com `streamworks desktop --rebuild` (ou
    `cd apps/hub && npm run build`) e confirme que a UI mostra a nova versão.
    `apps/hub/out/` não é versionado e nenhum job de CI o publica: sem o
    rebuild, o Hub continua servindo o bundle antigo com a versão anterior.
-5. Crie uma tag assinada no formato `vMAJOR.MINOR.PATCH` e envie-a ao GitLab.
-6. Acompanhe todos os jobs; não repita a tag com conteúdo diferente.
-7. Valide a release GitLab, seus checksums e a instalação dos artefatos.
-8. Confirme a atualização automática do AUR após a publicação da release.
+5. Crie uma tag assinada no formato `vMAJOR.MINOR.PATCH`, verifique a
+   assinatura localmente e envie-a ao GitLab. A tag deve apontar exatamente
+   para o commit da versão que passou em `main`.
+6. Acompanhe todos os jobs; não repita a tag com conteúdo diferente. O job AUR
+   é bloqueante: release verde com pacote público antigo não é aceitável.
+7. Valide as releases privada e pública, suas notas extraídas da seção da
+   versão no `CHANGELOG.md`, checksums, assinaturas e instalação dos artefatos.
+8. Confirme que o AUR publicou exatamente `MAJOR.MINOR.PATCH-1` e que o
+   `PKGBUILD` baixa o AppImage e a assinatura da release imutável.
 
 Exemplo:
 
 ```bash
-git tag -s v1.1.0 -m "StreamWorks 1.1.0"
+git tag -s v1.1.0 -m "StreamWorks v1.1.0"
+git verify-tag v1.1.0
 git push origin v1.1.0
+
+# Aceitação pós-publicação
+glab release view v1.1.0
+curl -fsSL 'https://aur.archlinux.org/rpc/v5/info/streamworks-bin' \
+  | jq -e '.results[0].Version == "1.1.0-1"'
 ```
+
+Os jobs `publish-release` e `publish-public-release` usam somente a seção
+`## [MAJOR.MINOR.PATCH]` do changelog como notas. O arquivo completo continua
+anexado para histórico. `SHA256SUMS` deve cobrir todos os pacotes e metadados;
+`SHA256SUMS.asc` e a assinatura do AppImage devem validar com
+`packaging/keys/streamworks-release-key.asc`.
 
 ## AUR
 

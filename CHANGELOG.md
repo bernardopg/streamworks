@@ -7,6 +7,70 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [1.7.0] - 2026-08-13
+
+### Adicionado
+
+- A validação exaustiva ganhou um gate pós-publicação que audita integralmente
+  fontes, EPGs XMLTV, listas, streams, perfis, logos e hashes. Qualquer falha
+  restaura atomicamente o snapshot anterior e preserva a evidência do run.
+- `streamworks epgs` valida os guias configurados, inclusive fontes privadas em
+  `config/epgs.local.txt`, sem expor credenciais nos relatórios.
+- O índice oficial do `tv-logo/tv-logos`, com cache por ETag e fallback stale,
+  prioriza identidade exata por `tvg-id` antes do casamento textual por nome.
+- Perfis aceitam `epg_groups`, permitindo anunciar apenas os guias regionais,
+  temáticos e FAST úteis para cada playlist; perfis sem a opção mantêm o
+  comportamento compatível de incluir todos os EPGs.
+- Runs de catálogo abandonados após interrupção são recuperados automaticamente
+  como falhos antes de uma nova execução.
+
+### Alterado
+
+- Preflight HTTP e probes `ffmpeg` passaram a trabalhar em lotes com orçamento
+  explícito de memória, limites de processo e cache reutilizável. O volume do
+  catálogo deixa de determinar o pico de RAM do droplet.
+- Merge, resolução de identidade e persistência do catálogo foram linearizados;
+  o staging diário é reconstruído por run para não acumular entradas de
+  execuções anteriores.
+- Retenção considera somente runs substantivos, remove fatos de runs
+  incompletos, compacta resíduos SQLite e serializa backup, poda e rotação pelo
+  mesmo lock global usado pelo pipeline.
+- A curadoria ampliou a cobertura regional e FAST dos EPGs, separou guias por
+  serviço e aposentou fontes integralmente testadas com rendimento zero ou
+  falha HTTP persistente.
+- Os nove cronjobs gerenciados agora têm contratos explícitos de concorrência,
+  timeout, saída e notificação. O deploy normaliza scripts executados pelo cron
+  para `root:root` antes de instalar o crontab.
+
+### Corrigido
+
+- Rollback sincroniza `playlists/current.json` e `playlists/current`, impedindo
+  que clientes modernos e legados recebam gerações diferentes.
+- A auditoria resolve o run pelo envelope autoritativo de `daily.json`, sem
+  misturar sidecars de datas distintas quando uma execução cruza a meia-noite.
+- Perfis removidos não sobrevivem no staging e restrições regionais voltaram a
+  incluir as origens Nexus válidas.
+- Estatísticas de fontes, merge e caches de identidade deixaram de fazer
+  varreduras ou regravações quadráticas.
+- O notificador Telegram só registra mensagens aceitas pela Bot API (`HTTP 2xx`
+  e `ok: true`), escapa HTML, preserva quebras de linha e mantém a auditoria em
+  `0600`. Backup, retenção, source-health e full-validation propagam falhas e
+  notificam adiamento ou rollback corretamente.
+- O backup verifica `quick_check`, gzip e o arquivo de ponteiro/playlists/
+  snapshots antes de anunciar sucesso, e não deixa sidecars WAL/SHM residuais.
+- O benchmark de escala do parser isola a medição de pausas não determinísticas
+  do coletor geracional, sem alterar o comportamento de produção.
+
+### Validado
+
+- Full-validation real de 372.587 streams concluiu sem OOM: 1.653 fontes,
+  56/56 EPGs XMLTV, 33/33 perfis não vazios, 12.300 logos acessíveis e 39/39
+  hashes íntegros. O gate e o rollback automático foram exercitados.
+- Depois da curadoria, o daily caiu para 48.229 streams normalizados, com apenas
+  2.315 probes `ffmpeg`, 19.589 streams publicados, 33 perfis e zero OOM.
+- Backup, retenção, watchdog, ownership, nove entradas cron e entrega Telegram
+  foram auditados no droplet; 1.216 testes e todos os gates estáticos passaram.
+
 ## [1.6.0] - 2026-08-11
 
 ### Adicionado
@@ -790,10 +854,24 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Primeira release pública do StreamWorks Hub, pipeline Python e aplicativo
   Android/Android TV.
 
-[Não lançado]: https://gitlab.com/bernardopg/streamworks/-/compare/v1.6.0...main
+[Não lançado]: https://gitlab.com/bernardopg/streamworks/-/compare/v1.7.0...main
+[1.7.0]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.7.0
 [1.6.0]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.6.0
 [1.5.0]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.5.0
 [1.4.0]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.4.0
+[1.3.1]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.3.1
+[1.3.0]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.3.0
+[1.2.1]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.2.1
+[1.2.0]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.2.0
+[1.1.22]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.1.22
+[1.1.21]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.1.21
+[1.1.20]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.1.20
+[1.1.19]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.1.19
+[1.1.18]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.1.18
+[1.1.17]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.1.17
+[1.1.16]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.1.16
+[1.1.15]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.1.15
+[1.1.14]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.1.14
 [1.1.13]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.1.13
 [1.1.12]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.1.12
 [1.1.11]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.1.11

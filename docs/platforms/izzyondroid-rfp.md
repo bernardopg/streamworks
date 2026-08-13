@@ -10,9 +10,9 @@ privado; o espelho público (`streamworks-releases`) só tem binários de releas
 - Licença MIT (aceita pelo IzzyOnDroid).
 - APK assinado publicado em cada tag no espelho público, com `SHA256SUMS`
   assinado por GPG (`BAA02ADB…52D9`).
-- Metadados fastlane completos em `apps/android/fastlane/metadata/android/`
-  (pt-BR + en-US): título, descrições, ícone 512×512, 3 screenshots e
-  changelog do versionCode 11.
+- Metadados fastlane em `apps/android/fastlane/metadata/android/` (pt-BR +
+  en-US): título, descrições, ícone 512×512, 3 screenshots e changelog por
+  `versionCode` publicado.
 - F-Droid no seu aparelho já está com o repositório IzzyOnDroid adicionado e
   sincronizado — assim que o app for aceito lá, ele aparece para instalar/atualizar.
 

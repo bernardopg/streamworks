@@ -1,0 +1,1 @@
+A more reliable and efficient catalog: programme guides are now selected by region and service, logos prioritize exact channel identity, and inconsistent publications automatically roll back to the previous snapshot. Stream and source validation also gained memory safeguards and consistency fixes.

@@ -1,0 +1,1 @@
+Catálogo mais confiável e econômico: guias de programação agora são selecionados por região e serviço, logos priorizam a identidade exata do canal e publicações inconsistentes voltam automaticamente à versão anterior. A validação de streams e fontes também recebeu proteções de memória e correções de consistência.

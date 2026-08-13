@@ -60,17 +60,37 @@ def main() -> int:
         print(f"tag {tag} não corresponde à versão v{expected}", file=sys.stderr)
         return 1
 
+    version_code = _match("apps/android/app/build.gradle.kts", r"versionCode = (\d+)")
     required = (
         "LICENSE",
         "CHANGELOG.md",
         "SECURITY.md",
         "packaging/aur/PKGBUILD",
         "packaging/aur/.SRCINFO",
+        f"apps/android/fastlane/metadata/android/pt-BR/changelogs/{version_code}.txt",
+        f"apps/android/fastlane/metadata/android/en-US/changelogs/{version_code}.txt",
     )
     missing = [path for path in required if not (ROOT / path).is_file()]
     if missing:
         print("metadados obrigatórios ausentes: " + ", ".join(missing), file=sys.stderr)
         return 1
+
+    for locale in ("pt-BR", "en-US"):
+        note_path = (
+            ROOT
+            / "apps/android/fastlane/metadata/android"
+            / locale
+            / "changelogs"
+            / f"{version_code}.txt"
+        )
+        note = note_path.read_text(encoding="utf-8").strip()
+        if not note or len(note) > 500:
+            print(
+                f"nota Android inválida: {note_path.relative_to(ROOT)} "
+                f"({len(note)} caracteres; esperado 1..500)",
+                file=sys.stderr,
+            )
+            return 1
 
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     if not re.search(

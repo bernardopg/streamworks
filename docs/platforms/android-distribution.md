@@ -1,8 +1,9 @@
 # Plano de distribuição do app Android
 
-Estado atual: o APK/AAB assinado (release `v1.1.11`) é publicado em cada tag
-pelo pipeline do GitLab e espelhado no projeto público, com `SHA256SUMS`
-assinado por GPG. Este documento decide **quais lojas** fazem sentido, em que
+Estado atual: APK e AAB assinados são publicados em cada tag SemVer pelo
+pipeline do GitLab e espelhados no projeto público, com `SHA256SUMS` assinado
+por GPG. O `versionCode` cresce a cada release e as notas correspondentes ficam
+em `apps/android/fastlane/metadata/android/*/changelogs/`. Este documento decide **quais lojas** fazem sentido, em que
 ordem, e os passos concretos — incluindo as mudanças no workflow de release.
 
 ## A restrição que decide tudo
@@ -104,7 +105,7 @@ apps/android/fastlane/metadata/android/pt-BR/
     featureGraphic.png
     phoneScreenshots/  (usar as capturas já feitas)
   changelogs/
-    11.txt   (por versionCode)
+    <versionCode>.txt
 ```
 
 Reaproveitar os screenshots reais do device já capturados. O `changelogs/<versionCode>.txt`
@@ -144,7 +145,8 @@ só rodam se você clicar. Zero risco de auto-publicar em Play/Amazon.
 
 F-Droid exige que o binário deles bata com o seu. Passos:
 
-1. Fixar `versionCode`/`versionName` determinísticos (já são).
+1. Manter `versionCode`/`versionName` determinísticos e uma nota fastlane para
+   cada `versionCode` publicado (já são).
 2. Remover timestamps/paths absolutos do build; validar com
    `diffoscope` entre dois builds `fossRelease`.
 3. Escrever o metadata de build do F-Droid (`.fdroid.yml` ou submissão ao
