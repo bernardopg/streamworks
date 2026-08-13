@@ -127,8 +127,11 @@ def test_snapshot_rollback_repoints_after_verifying_hashes(project_env, monkeypa
     _publish_snapshot_dir(snapshots, "run-new", body="#EXTM3U\nnew\n", stamp_offset=60)
     pointer = project_env["tmp"] / "current.json"
     pointer.write_text(json.dumps({"run_id": "run-new"}), encoding="utf-8")
+    legacy_current = project_env["current"]
+    (legacy_current / "functional.m3u").write_text("#EXTM3U\nnew\n", encoding="utf-8")
     monkeypatch.setattr(iptv_pipeline, "SNAPSHOTS_DIR", snapshots)
     monkeypatch.setattr(iptv_pipeline, "CURRENT_SNAPSHOT_POINTER", pointer)
+    monkeypatch.setattr(iptv_pipeline, "CURRENT_DIR", legacy_current)
 
     dry = iptv_pipeline.snapshot_rollback()
     assert dry["status"] == "dry_run"
@@ -141,11 +144,13 @@ def test_snapshot_rollback_repoints_after_verifying_hashes(project_env, monkeypa
     assert restored["run_id"] == "run-old"
     assert restored["previous_run_id"] == "run-new"
     assert restored["rolled_back_at"]
+    assert (legacy_current / "functional.m3u").read_text() == "#EXTM3U\nold\n"
 
     # Roll forward pelo mesmo caminho: a recuperação não depende do pipeline.
     forward = iptv_pipeline.snapshot_rollback(run_id="run-new", apply=True)
     assert forward["run_id"] == "run-new"
     assert json.loads(pointer.read_text(encoding="utf-8"))["run_id"] == "run-new"
+    assert (legacy_current / "functional.m3u").read_text() == "#EXTM3U\nnew\n"
 
 
 def test_snapshot_rollback_refuses_corrupted_snapshot(project_env, monkeypatch):

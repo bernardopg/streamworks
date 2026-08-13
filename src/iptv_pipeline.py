@@ -8005,6 +8005,10 @@ def snapshot_rollback(run_id: str = "", apply: bool = False) -> dict[str, object
                 "rolled_back_at": now_iso(),
             },
         )
+        # current.json atende clientes modernos; a árvore legada ainda é lida
+        # por integrações antigas. Reapontar apenas um lado publica duas
+        # gerações distintas após rollback.
+        sync_legacy_current(target, CURRENT_DIR)
         result["status"] = "rolled_back"
     else:
         result["status"] = "dry_run"
