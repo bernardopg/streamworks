@@ -10,6 +10,7 @@ Executar isolado:
 
 from __future__ import annotations
 
+import gc
 import json
 import statistics
 import sys
@@ -150,10 +151,19 @@ class TestParsePerformance:
         def _median_seconds(path: Path) -> float:
             iptv_pipeline.parse_playlist_file(path, src)  # warmup: cache de I/O
             samples = []
+            # O GC geracional pode cair só nas amostras de 50k e adicionar
+            # centenas de ms sem representar complexidade do parser. Colete
+            # antes e suspenda apenas durante cada medição; produção permanece
+            # inalterada e o teste continua medindo alocação/parse completos.
             for _ in range(3):
-                t0 = time.monotonic()
-                iptv_pipeline.parse_playlist_file(path, src)
-                samples.append(time.monotonic() - t0)
+                gc.collect()
+                gc.disable()
+                try:
+                    t0 = time.monotonic()
+                    iptv_pipeline.parse_playlist_file(path, src)
+                    samples.append(time.monotonic() - t0)
+                finally:
+                    gc.enable()
             return statistics.median(samples)
 
         t_10k = _median_seconds(large_m3u_10k)
