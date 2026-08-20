@@ -6,7 +6,7 @@ renovate:
   image: renovate/renovate:43.260.2@sha256:8eabe48179e3f69baf1495336c6c4fdd8b11d03dc603dd7fc5a29422a2fdd905
   interruptible: false
   rules:
-    - if: $CI_PIPELINE_SOURCE == "schedule" && $RENOVATE_TOKEN
+    - if: $CI_PIPELINE_SOURCE == "schedule"
     - when: never
   variables:
     RENOVATE_PLATFORM: gitlab

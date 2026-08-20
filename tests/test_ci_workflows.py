@@ -31,6 +31,7 @@ def test_runner_tags_keep_shared_minutes_for_renovate_only() -> None:
 
     assert "tags:\n    - ci" in default
     assert "tags: []" in renovate
+    assert "$RENOVATE_TOKEN" not in renovate
     assert 'tags: ["kvm"]' in emulator
 
 
