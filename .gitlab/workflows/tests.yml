@@ -133,6 +133,8 @@ android-emulator-smoke:
   # que mantinha o job fora do caminho bloqueante. Com KVM o boot leva ~36 s.
   tags: ["kvm"]
   rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
     # Em tag o job é bloqueante: uma release não pode ser publicada com o
     # smoke de emulador pulado ou tolerado. O runner com KVM precisa estar
     # online, do mesmo modo que a assinatura GPG e o push do AUR.

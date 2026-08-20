@@ -17,10 +17,18 @@ def test_scheduled_pipeline_only_runs_scheduled_jobs() -> None:
 
     quality_rules = base.split(".rules:quality:", 1)[1].split("\n\n", 1)[0]
     android_rules = base.split(".rules:android:", 1)[1].split("\n\n", 1)[0]
+    emulator_rules = (
+        (WORKFLOWS / "tests.yml")
+        .read_text(encoding="utf-8")
+        .split("android-emulator-smoke:", 1)[1]
+        .split("rules:", 1)[1]
+        .split("script:", 1)[0]
+    )
 
     assert schedule_rule in root_ci.split("workflow:", 1)[1].split("stages:", 1)[0]
     assert skip_schedule in quality_rules
     assert skip_schedule in android_rules
+    assert skip_schedule in emulator_rules
 
 
 def test_runner_tags_keep_shared_minutes_for_renovate_only() -> None:
