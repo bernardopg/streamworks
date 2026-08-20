@@ -12,6 +12,7 @@ def test_scheduled_pipeline_only_runs_scheduled_jobs() -> None:
     """Schedules não devem repetir todo o gate de push só para rodar Renovate."""
     root_ci = (WORKFLOWS.parents[1] / ".gitlab-ci.yml").read_text(encoding="utf-8")
     base = (WORKFLOWS / "base.yml").read_text(encoding="utf-8")
+    security = (WORKFLOWS / "security.yml").read_text(encoding="utf-8")
     schedule_rule = '- if: $CI_PIPELINE_SOURCE == "schedule"'
     skip_schedule = '- if: $CI_PIPELINE_SOURCE == "schedule"\n      when: never'
 
@@ -27,11 +28,10 @@ def test_scheduled_pipeline_only_runs_scheduled_jobs() -> None:
 
     workflow = root_ci.split("workflow:", 1)[1].split("stages:", 1)[0]
     assert schedule_rule in workflow
-    assert 'SAST_DISABLED: "true"' in workflow
-    assert 'SECRET_DETECTION_DISABLED: "true"' in workflow
     assert skip_schedule in quality_rules
     assert skip_schedule in android_rules
     assert skip_schedule in emulator_rules
+    assert security.count("rules: !reference [.rules:quality, rules]") >= 2
 
 
 def test_runner_tags_keep_shared_minutes_for_renovate_only() -> None:
