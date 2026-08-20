@@ -49,6 +49,13 @@ def test_runner_tags_keep_shared_minutes_for_renovate_only() -> None:
     assert 'tags: ["kvm"]' in emulator
 
 
+def test_renovate_branch_push_does_not_duplicate_merge_request_pipeline() -> None:
+    root_ci = (WORKFLOWS.parents[1] / ".gitlab-ci.yml").read_text(encoding="utf-8")
+    workflow = root_ci.split("workflow:", 1)[1].split("stages:", 1)[0]
+
+    assert '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH =~ /^renovate\\//' in workflow
+
+
 def test_android_debug_starts_without_waiting_for_lint_stage() -> None:
     tests = (WORKFLOWS / "tests.yml").read_text(encoding="utf-8")
     android_debug = tests.split("android-debug:", 1)[1].split(
