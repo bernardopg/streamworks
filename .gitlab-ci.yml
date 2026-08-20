@@ -42,6 +42,8 @@ variables:
 
 default:
   interruptible: true
+  tags:
+    - ci
   retry:
     max: 1
     when:

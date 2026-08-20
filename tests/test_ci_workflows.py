@@ -8,6 +8,49 @@ from pathlib import Path
 WORKFLOWS = Path(__file__).resolve().parents[1] / ".gitlab" / "workflows"
 
 
+def test_scheduled_pipeline_only_runs_scheduled_jobs() -> None:
+    """Schedules não devem repetir todo o gate de push só para rodar Renovate."""
+    base = (WORKFLOWS / "base.yml").read_text(encoding="utf-8")
+    skip_schedule = '- if: $CI_PIPELINE_SOURCE == "schedule"\n      when: never'
+
+    quality_rules = base.split(".rules:quality:", 1)[1].split("\n\n", 1)[0]
+    android_rules = base.split(".rules:android:", 1)[1].split("\n\n", 1)[0]
+
+    assert skip_schedule in quality_rules
+    assert skip_schedule in android_rules
+
+
+def test_runner_tags_keep_shared_minutes_for_renovate_only() -> None:
+    root_ci = (WORKFLOWS.parents[1] / ".gitlab-ci.yml").read_text(encoding="utf-8")
+    dependencies = (WORKFLOWS / "dependencies.yml").read_text(encoding="utf-8")
+    tests = (WORKFLOWS / "tests.yml").read_text(encoding="utf-8")
+
+    default = root_ci.split("default:", 1)[1]
+    renovate = dependencies.split("renovate:", 1)[1]
+    emulator = tests.split("android-emulator-smoke:", 1)[1]
+
+    assert "tags:\n    - ci" in default
+    assert "tags: []" in renovate
+    assert 'tags: ["kvm"]' in emulator
+
+
+def test_android_debug_starts_without_waiting_for_lint_stage() -> None:
+    tests = (WORKFLOWS / "tests.yml").read_text(encoding="utf-8")
+    android_debug = tests.split("android-debug:", 1)[1].split(
+        "android-emulator-smoke:", 1
+    )[0]
+
+    assert "needs: []" in android_debug
+
+
+def test_python_version_job_only_tests_the_uncovered_endpoint() -> None:
+    tests = (WORKFLOWS / "tests.yml").read_text(encoding="utf-8")
+    versions = tests.split("pytest-versions:", 1)[1].split("python-benchmarks:", 1)[0]
+
+    assert "parallel:" not in versions
+    assert "python:3.14-slim" in versions
+
+
 def test_instrumentation_guard_matches_am_instrument_format() -> None:
     """`INSTRUMENTATION_CODE` só aparece com `am instrument -r`.
 

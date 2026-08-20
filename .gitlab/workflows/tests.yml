@@ -22,19 +22,9 @@ pytest-versions:
   stage: test
   extends: .python-base
   needs: []
-  # Matriz explícita do intervalo suportado: 3.11 é o piso de
-  # `requires-python` e o runtime embarcado nos pacotes Linux; 3.14 é o topo
-  # usado pelos jobs de validate e pelas máquinas de desenvolvimento. O job
-  # `pytest` mede cobertura uma única vez, no piso, para não duplicar
-  # relatório; aqui só interessa a suíte passar nas duas pontas.
-  image: $PY_IMAGE
-  parallel:
-    matrix:
-      - PY_IMAGE:
-          - "python:3.11.15-slim@sha256:\
-            e031123e3d85762b141ad1cbc56452ba69c6e722ebf2f042cc0dc86c47c0d8b3"
-          - "python:3.14-slim@sha256:\
-            b877e50bd90de10af8d82c57a022fc2e0dc731c5320d762a27986facfc3355c1"
+  # `pytest` já roda a suíte e a cobertura no piso 3.11. Este job cobre apenas
+  # o outro extremo suportado para não executar exatamente a mesma suíte 3x.
+  image: python:3.14-slim@sha256:b877e50bd90de10af8d82c57a022fc2e0dc731c5320d762a27986facfc3355c1
   script:
     - python --version
     - >-
