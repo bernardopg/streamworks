@@ -10,12 +10,15 @@ WORKFLOWS = Path(__file__).resolve().parents[1] / ".gitlab" / "workflows"
 
 def test_scheduled_pipeline_only_runs_scheduled_jobs() -> None:
     """Schedules não devem repetir todo o gate de push só para rodar Renovate."""
+    root_ci = (WORKFLOWS.parents[1] / ".gitlab-ci.yml").read_text(encoding="utf-8")
     base = (WORKFLOWS / "base.yml").read_text(encoding="utf-8")
+    schedule_rule = '- if: $CI_PIPELINE_SOURCE == "schedule"'
     skip_schedule = '- if: $CI_PIPELINE_SOURCE == "schedule"\n      when: never'
 
     quality_rules = base.split(".rules:quality:", 1)[1].split("\n\n", 1)[0]
     android_rules = base.split(".rules:android:", 1)[1].split("\n\n", 1)[0]
 
+    assert schedule_rule in root_ci.split("workflow:", 1)[1].split("stages:", 1)[0]
     assert skip_schedule in quality_rules
     assert skip_schedule in android_rules
 
