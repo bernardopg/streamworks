@@ -59,6 +59,16 @@ def test_renovate_branch_push_does_not_duplicate_merge_request_pipeline() -> Non
     )
 
 
+def test_npm_cache_has_only_one_concurrent_writer() -> None:
+    base = (WORKFLOWS / "base.yml").read_text(encoding="utf-8")
+    quality = (WORKFLOWS / "quality.yml").read_text(encoding="utf-8")
+    node_base = base.split(".node-base:", 1)[1].split(".android-base:", 1)[0]
+    eslint = quality.split("eslint:", 1)[1].split("typescript:", 1)[0]
+
+    assert "policy: pull\n" in node_base
+    assert "policy: pull-push" in eslint
+
+
 def test_android_debug_starts_without_waiting_for_lint_stage() -> None:
     tests = (WORKFLOWS / "tests.yml").read_text(encoding="utf-8")
     android_debug = tests.split("android-debug:", 1)[1].split(

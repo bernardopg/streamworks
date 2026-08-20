@@ -46,6 +46,8 @@ eslint:
   stage: lint
   extends: .node-base
   needs: []
+  cache:
+    policy: pull-push
   script:
     - npm run lint
 

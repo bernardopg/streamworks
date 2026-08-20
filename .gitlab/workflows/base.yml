@@ -63,7 +63,7 @@
         - apps/hub/package-lock.json
     paths:
       - .cache/npm/
-    policy: pull-push
+    policy: pull
 
 .android-base:
   image: eclipse-temurin:17-jdk-jammy@sha256:723151f3fc88ca2060153ee08ab8dbbea7983d6ed6f2622fe440acf178737c94
