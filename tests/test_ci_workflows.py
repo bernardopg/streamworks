@@ -53,7 +53,10 @@ def test_renovate_branch_push_does_not_duplicate_merge_request_pipeline() -> Non
     root_ci = (WORKFLOWS.parents[1] / ".gitlab-ci.yml").read_text(encoding="utf-8")
     workflow = root_ci.split("workflow:", 1)[1].split("stages:", 1)[0]
 
-    assert '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH =~ /^renovate\\//' in workflow
+    assert (
+        '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH =~ /^renovate\\//'
+        in workflow
+    )
 
 
 def test_android_debug_starts_without_waiting_for_lint_stage() -> None:
