@@ -25,7 +25,10 @@ def test_scheduled_pipeline_only_runs_scheduled_jobs() -> None:
         .split("script:", 1)[0]
     )
 
-    assert schedule_rule in root_ci.split("workflow:", 1)[1].split("stages:", 1)[0]
+    workflow = root_ci.split("workflow:", 1)[1].split("stages:", 1)[0]
+    assert schedule_rule in workflow
+    assert 'SAST_DISABLED: "true"' in workflow
+    assert 'SECRET_DETECTION_DISABLED: "true"' in workflow
     assert skip_schedule in quality_rules
     assert skip_schedule in android_rules
     assert skip_schedule in emulator_rules
