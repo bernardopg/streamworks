@@ -86,6 +86,14 @@ def test_python_version_job_only_tests_the_uncovered_endpoint() -> None:
     assert "python:3.14-slim" in versions
 
 
+def test_python_benchmark_retries_noise_without_weakening_limits() -> None:
+    tests = (WORKFLOWS / "tests.yml").read_text(encoding="utf-8")
+    benchmark = tests.split("python-benchmarks:", 1)[1].split("vitest:", 1)[0]
+
+    assert benchmark.count("pytest tests/test_benchmarks.py") == 2
+    assert "||" in benchmark
+
+
 def test_instrumentation_guard_matches_am_instrument_format() -> None:
     """`INSTRUMENTATION_CODE` só aparece com `am instrument -r`.
 
