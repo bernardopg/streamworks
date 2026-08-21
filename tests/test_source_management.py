@@ -325,3 +325,20 @@ def test_exhaustive_sources_are_reserved_for_the_full_validation(
 
     assert daily == ["diaria"], "o daily não pode pagar pelas listas exaustivas"
     assert exhaustive == ["diaria", "gigante"], "a exaustiva cobre todas as fontes"
+
+
+def test_suggest_revival_skips_fresh_quarantine(project_env) -> None:
+    src = iptv_pipeline.CONFIG_DIR / "sources.txt"
+    src.write_text(
+        "# nova|https://boa.example/l.m3u|g|BR (quarentena: 0% valido 2026-08-14)\n",
+        encoding="utf-8",
+    )
+    with (
+        patch.object(iptv_pipeline, "today_str", return_value="2026-08-14"),
+        patch.object(
+            iptv_pipeline, "probe_playlist_health", side_effect=_fake_probe
+        ) as probe,
+    ):
+        assert iptv_pipeline.suggest_revival() == []
+
+    probe.assert_not_called()

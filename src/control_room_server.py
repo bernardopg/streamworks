@@ -987,6 +987,7 @@ class ChannelStore:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._channels: list[dict] = []
+        self._all_channel_groups: list[dict] = []
         self._by_category: dict[str, list[dict]] = {}
         self._by_category_groups: dict[str, list[dict]] = {}
         self._categories: list[dict] = []
@@ -1107,6 +1108,7 @@ class ChannelStore:
 
             if not path.exists():
                 self._channels = []
+                self._all_channel_groups = []
                 self._by_category = {}
                 self._by_category_groups = {}
                 self._categories = []
@@ -1318,6 +1320,7 @@ class ChannelStore:
             ]
 
             self._channels = channels
+            self._all_channel_groups = _build_channel_groups(channels)
             self._by_category = by_category
             self._by_category_groups = by_category_groups
             self._categories = categories
@@ -1507,7 +1510,7 @@ class ChannelStore:
                 pool = self._by_category_groups[category]
             else:
                 # Sem categoria: agrupa o catálogo inteiro (mais caro; usado raro).
-                pool = _build_channel_groups(self._channels)
+                pool = self._all_channel_groups
 
             if query:
                 q = query.lower()

@@ -141,3 +141,26 @@ def test_performance_history_keeps_two_runs_per_day_without_duplicates(
     assert len(history) == 2
     assert [row["run_id"] for row in history] == ["run-02", "run-14"]
     assert history[0]["valid"] == 19950
+
+
+def test_performance_never_reports_healthy_below_absolute_success_floor() -> None:
+    history = [
+        {"date": "2026-08-11", "valid": 15000, "total": 45000, "success_rate": 34.0},
+        {"date": "2026-08-12", "valid": 15100, "total": 45000, "success_rate": 34.2},
+        {"date": "2026-08-13", "valid": 15200, "total": 45000, "success_rate": 34.4},
+    ]
+    performance = iptv_pipeline._performance_summary(
+        today="2026-08-14",
+        metrics={
+            "validated_entries": 15300,
+            "checked_entries": 45000,
+            "validation_not_tested": 0,
+            "normalized_entries": 45000,
+            "logos_accessible": 10000,
+        },
+        history=history,
+        source_health={"fetch_total": 100, "fetch_failed": 0},
+    )
+
+    assert performance["status"] == "critical"
+    assert any(alert["code"] == "below_success_slo" for alert in performance["alerts"])

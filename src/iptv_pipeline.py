@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import codecs
 import collections
 import concurrent.futures as cf
 import contextlib
@@ -1157,6 +1158,7 @@ def record_run_stage(stage: str, report: dict[str, Any]) -> None:
         path,
         {
             **run_metadata(run, status="running"),
+            "run_type": os.environ.get("IPTV_RUN_TYPE", "partial"),
             "stages": stages,
         },
     )
@@ -1187,6 +1189,9 @@ def _finish_run_report(
                 run,
                 status=status,
                 finished_at=finished_at or now_iso(),
+            ),
+            "run_type": existing.get(
+                "run_type", os.environ.get("IPTV_RUN_TYPE", "partial")
             ),
             "stages": stages,
         },
@@ -1279,7 +1284,7 @@ def _detect_text_encoding(path: Path, sample_bytes: int = 131_072) -> str:
         sample = fh.read(sample_bytes)
     for enc in ("utf-8-sig", "utf-8"):
         try:
-            sample.decode(enc)
+            codecs.getincrementaldecoder(enc)().decode(sample, final=False)
             return enc
         except UnicodeDecodeError:
             continue
@@ -2117,6 +2122,7 @@ def suggest_revival(
     sample_size: int = 12,
     timeout: int = 8,
     max_viable_entries: int = 50000,
+    cooldown_days: int = 7,
 ) -> list[dict[str, object]]:
     """Re-sonda fontes comentadas (quarentena) e retorna as candidatas a reativação.
 
@@ -2130,7 +2136,15 @@ def suggest_revival(
         return []
     lines = sources_path.read_text(encoding="utf-8").splitlines()
     candidates: list[dict[str, object]] = []
+    today = datetime.strptime(today_str(), "%Y-%m-%d")
     for idx, line, spec in _iter_quarantined_lines(lines):
+        quarantined = re.search(r"\(quarentena:.*?\b(\d{4}-\d{2}-\d{2})\)\s*$", line)
+        if (
+            quarantined
+            and (today - datetime.strptime(quarantined.group(1), "%Y-%m-%d")).days
+            < cooldown_days
+        ):
+            continue
         health = probe_playlist_health(
             spec.url, sample_size=sample_size, timeout=timeout, source_name=spec.name
         )
@@ -7222,6 +7236,14 @@ def _performance_summary(
     def add_alert(level: str, code: str, message: str) -> None:
         alerts.append({"level": level, "code": code, "message": message})
 
+    success_floor = float(os.environ.get("IPTV_HEALTH_SUCCESS_MIN_PCT", "45"))
+    if current_tested and current_rate < success_floor:
+        add_alert(
+            "critical",
+            "below_success_slo",
+            f"taxa de sucesso {current_rate:.1f}% abaixo do SLO {success_floor:.1f}%",
+        )
+
     if len(prior) >= 2 and valid_delta_pct is not None:
         if valid_delta_pct <= -valid_critical:
             add_alert(
@@ -8467,8 +8489,7 @@ def _catalog_representative_entries(
     resolvedor efêmero do snapshot, usado exclusivamente para preencher o
     campo URL e para o desempate já existente no merge.
     """
-    rows = catalog.connection.execute(
-        """SELECT o.variant_id,o.raw_title,o.raw_attrs_json,o.raw_extra_json,
+    query = """SELECT o.variant_id,o.raw_title,o.raw_attrs_json,o.raw_extra_json,
                   o.raw_source_notes,o.source_group_raw,o.ordinal,
                   s.name AS source_name,s.url_ref AS source_url,
                   v.secret_fingerprint,v.export_url_ref,v.authorization_fingerprint
@@ -8476,10 +8497,31 @@ def _catalog_representative_entries(
              JOIN stream_origins o ON o.run_id=r.run_id AND o.variant_id=r.variant_id
              JOIN sources s ON s.source_id=o.source_id
              JOIN stream_variants v ON v.variant_id=o.variant_id
-             WHERE r.run_id=?
-             ORDER BY o.origin_id""",
-        (run_id,),
-    ).fetchall()
+             WHERE o.run_id=?"""
+
+    def source_ids(*patterns: str) -> list[int]:
+        where = " OR ".join("url_ref LIKE ?" for _pattern in patterns)
+        return [
+            int(row[0])
+            for row in catalog.connection.execute(
+                f"SELECT source_id FROM sources WHERE {where}", patterns
+            )
+        ]
+
+    def load_rows(selected_sources: list[int] | None = None):
+        if selected_sources == []:
+            return []
+        where = ""
+        params: tuple[object, ...] = ()
+        if selected_sources is not None:
+            where = "AND o.source_id IN ({})".format(
+                ",".join("?" for _source_id in selected_sources)
+            )
+            params = tuple(selected_sources)
+        return catalog.connection.execute(
+            f"{query} {where} ORDER BY o.origin_id", (run_id, *params)
+        ).fetchall()
+
     # O mesmo run pode registrar observações posteriores (por exemplo, logo)
     # para uma variante já normalizada. Para reexecutar a regra do merge, a
     # proveniência do arquivo raw é a fonte autoritativa quando ela existe;
@@ -8487,21 +8529,13 @@ def _catalog_representative_entries(
     # Uma origem materializada por ``normalize_playlist`` representa a decisão
     # já publicada. O marcador ``catalog-normalized:`` é explícito; o sufixo
     # master.m3u preserva compatibilidade com a primeira versão do registro.
-    rendered_rows = [
-        row
-        for row in rows
-        if str(row["source_url"]).startswith("catalog-normalized-rendered://")
-    ]
-    materialized_rows = [
-        row
-        for row in rows
-        if str(row["source_url"]).startswith("catalog-normalized:")
-        or str(row["source_url"]).endswith("/current/master.m3u")
-    ]
-    if rendered_rows:
-        rows = rendered_rows
-    elif materialized_rows:
-        rows = materialized_rows
+    rows = load_rows(source_ids(f"catalog-normalized-rendered://{run_id}"))
+    if not rows:
+        rows = load_rows(
+            source_ids(f"catalog-normalized://{run_id}", "%/current/master.m3u")
+        )
+    if not rows:
+        rows = load_rows()
     expected = {
         _catalog_resolver_key(
             row["secret_fingerprint"],
@@ -8827,10 +8861,16 @@ def catalog_compare_candidate(
     return report
 
 
-def catalog_promote(run_id: str, *, required_runs: int = 7) -> dict[str, object]:
+def catalog_promote(
+    run_id: str,
+    *,
+    required_runs: int = 7,
+    gate: dict[str, object] | None = None,
+    verify: dict[str, object] | None = None,
+) -> dict[str, object]:
     """Promove somente um candidato já aprovado, por ponteiro atômico."""
-    gate = catalog_cutover_status(required_runs)
-    verify = catalog_verify()
+    gate = gate or catalog_cutover_status(required_runs)
+    verify = verify or catalog_verify()
     candidate_dir = CANDIDATES_DIR / run_id
     try:
         compare = json.loads(
@@ -8890,7 +8930,13 @@ def _catalog_candidate_approved(
     return compare, manifest
 
 
-def catalog_activate(run_id: str, *, required_runs: int = 7) -> dict[str, object]:
+def catalog_activate(
+    run_id: str,
+    *,
+    required_runs: int = 7,
+    gate: dict[str, object] | None = None,
+    verify: dict[str, object] | None = None,
+) -> dict[str, object]:
     """Ativa um candidato já promovido, mantendo a saída legada como rollback.
 
     A troca é somente do ponteiro explícito de consumidores opt-in; a árvore
@@ -8898,8 +8944,8 @@ def catalog_activate(run_id: str, *, required_runs: int = 7) -> dict[str, object
     compatibilidade. Qualquer pré-condição ausente recusa a ativação.
     """
     run_id = run_id.strip()
-    gate = catalog_cutover_status(required_runs)
-    verify = catalog_verify()
+    gate = gate or catalog_cutover_status(required_runs)
+    verify = verify or catalog_verify()
     _compare, manifest = _catalog_candidate_approved(run_id)
     try:
         promotion = json.loads(CATALOG_PROMOTION_POINTER.read_text(encoding="utf-8"))
@@ -9024,8 +9070,12 @@ def catalog_cutover_advance(
             f"faltando={compare.get('missing_entries')} "
             f"inesperados={compare.get('unexpected_entries')}"
         )
-    catalog_promote(run_id, required_runs=required_runs)
-    active = catalog_activate(run_id, required_runs=required_runs)
+    gate = catalog_cutover_status(required_runs)
+    verify = catalog_verify()
+    catalog_promote(run_id, required_runs=required_runs, gate=gate, verify=verify)
+    active = catalog_activate(
+        run_id, required_runs=required_runs, gate=gate, verify=verify
+    )
     feedback(f"catalog: ponteiro active avançou para run {run_id}")
     return {
         "run_id": run_id,
@@ -9299,15 +9349,20 @@ def catalog_cutover_status(required_runs: int = 7) -> dict[str, object]:
         }
     with CatalogStore(path) as catalog:
         rows = catalog.connection.execute(
-            """SELECT r.run_id,
-            (SELECT COUNT(DISTINCT variant_id) FROM stream_origins o WHERE o.run_id=r.run_id) AS origins,
-            (SELECT COUNT(DISTINCT variant_id) FROM validation_results v WHERE v.run_id=r.run_id) AS validations
-            FROM pipeline_runs r
-            WHERE r.status='completed'
-              AND EXISTS (SELECT 1 FROM stream_origins o WHERE o.run_id=r.run_id)
-              AND EXISTS (SELECT 1 FROM validation_results v WHERE v.run_id=r.run_id)
-            ORDER BY r.started_at DESC
-            LIMIT ?""",
+            """WITH recent AS (
+                   SELECT r.run_id,r.started_at
+                     FROM pipeline_runs r
+                    WHERE r.status='completed'
+                      AND EXISTS (SELECT 1 FROM stream_origins o WHERE o.run_id=r.run_id)
+                      AND EXISTS (SELECT 1 FROM validation_results v WHERE v.run_id=r.run_id)
+                    ORDER BY r.started_at DESC
+                    LIMIT ?
+                 )
+                 SELECT r.run_id,
+                        (SELECT COUNT(DISTINCT variant_id) FROM stream_origins o WHERE o.run_id=r.run_id) AS origins,
+                        (SELECT COUNT(DISTINCT variant_id) FROM validation_results v WHERE v.run_id=r.run_id) AS validations
+                   FROM recent r
+                  ORDER BY r.started_at DESC""",
             (required_runs,),
         ).fetchall()
     consistent = [dict(row) for row in rows]

@@ -254,3 +254,25 @@ def _wire_store(store, monkeypatch, tmp_path, playlist, entries, profiles=None):
     monkeypatch.setattr(store, "_published_run_id", lambda: None)
     monkeypatch.setattr(store, "_catalog_metadata", lambda *_args: {})
     monkeypatch.setattr(crs, "parse_playlist_file", lambda _path: iter(entries))
+
+
+def test_global_channel_groups_are_cached_by_refresh(
+    monkeypatch, tmp_path: Path
+) -> None:
+    playlist = tmp_path / "functional.m3u"
+    playlist.write_text("#EXTM3U\n", encoding="utf-8")
+    entries = [
+        _entry("Canal Um", "https://one.test/live"),
+        _entry("Canal Dois", "https://two.test/live"),
+    ]
+    store = crs.ChannelStore()
+    _wire_store(store, monkeypatch, tmp_path, playlist, entries)
+    store.refresh()
+    monkeypatch.setattr(
+        crs,
+        "_build_channel_groups",
+        lambda _channels: (_ for _ in ()).throw(AssertionError("reagrupou request")),
+    )
+
+    assert store.get_channel_groups(limit=1)["total"] == 2
+    assert store.get_channel_groups(query="dois")["total"] == 1

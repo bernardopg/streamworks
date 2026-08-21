@@ -74,6 +74,7 @@ fi
 # Shell + Python do venv
 export STREAMWORKS_ROOT="$ROOT"
 export PYTHONPATH="${ROOT}/src:${PYTHONPATH:-}"
+export IPTV_RUN_TYPE="daily"
 PYTHON="${VENV}/bin/python"
 NOTIFY_SCRIPT="${ROOT}/tools/ci/notify_telegram.sh"
 

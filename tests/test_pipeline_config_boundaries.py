@@ -100,6 +100,10 @@ def test_catalog_cutover_advance_refuses_a_rejected_comparison(monkeypatch):
 def test_catalog_cutover_advance_chains_export_promote_and_activate(monkeypatch):
     calls: list[str] = []
     monkeypatch.setattr(
+        pip, "catalog_cutover_status", lambda required_runs: {"ready": True}
+    )
+    monkeypatch.setattr(pip, "catalog_verify", lambda: {"snapshot_valid": True})
+    monkeypatch.setattr(
         pip,
         "catalog_export_candidate",
         lambda run: calls.append(f"export:{run}") or {"entries": 42},
@@ -112,12 +116,14 @@ def test_catalog_cutover_advance_chains_export_promote_and_activate(monkeypatch)
     monkeypatch.setattr(
         pip,
         "catalog_promote",
-        lambda run, required_runs: calls.append(f"promote:{run}:{required_runs}"),
+        lambda run, required_runs, **_kwargs: calls.append(
+            f"promote:{run}:{required_runs}"
+        ),
     )
     monkeypatch.setattr(
         pip,
         "catalog_activate",
-        lambda run, required_runs: (
+        lambda run, required_runs, **_kwargs: (
             calls.append(f"activate:{run}") or {"candidate_sha256": "abc"}
         ),
     )

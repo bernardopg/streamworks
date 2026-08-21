@@ -101,6 +101,7 @@ export IPTV_FFMPEG_MIN_AVAILABLE_MIB="${IPTV_FFMPEG_MIN_AVAILABLE_MIB:-512}"
 export MALLOC_ARENA_MAX="${MALLOC_ARENA_MAX:-2}"
 export STREAMWORKS_ROOT="$ROOT"
 export PYTHONPATH="${ROOT}/src:${PYTHONPATH:-}"
+export IPTV_RUN_TYPE="full"
 
 started="$(date +%s)"
 notificar --info "Full-validation iniciada" \

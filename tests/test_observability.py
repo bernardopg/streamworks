@@ -1070,3 +1070,44 @@ class TestBackendIsolado:
         )
         assert result.returncode == 0, result.stderr
         assert "ModuleNotFoundError" not in result.stderr
+
+
+def test_pipeline_slo_uses_only_daily_runs() -> None:
+    manifests = [
+        {
+            "run_id": "daily",
+            "run_type": "daily",
+            "status": "completed",
+            "started_at": "2026-01-01T00:00:00+00:00",
+            "finished_at": "2026-01-01T01:00:00+00:00",
+            "stages": {"validate": {"tested_success_rate": 55.0}},
+        },
+        {
+            "run_id": "full",
+            "run_type": "full",
+            "status": "completed",
+            "started_at": "2026-01-01T00:00:00+00:00",
+            "finished_at": "2026-01-01T10:00:00+00:00",
+            "stages": {"validate": {"tested_success_rate": 5.0}},
+        },
+        {
+            "run_id": "profile",
+            "run_type": "partial",
+            "status": "completed",
+            "started_at": "2026-01-01T00:00:00+00:00",
+            "finished_at": "2026-01-01T00:01:00+00:00",
+            "stages": {"profiles": {}},
+        },
+    ]
+
+    report = iptv_diagnostics.build_pipeline_stage(manifests)
+
+    assert report.metrics["runs"] == 1
+    assert report.metrics["observed_runs"] == 3
+    assert report.metrics["duration_ms_p95"] == 3_600_000
+    assert report.metrics["tested_success_rate_last"] == 55.0
+    assert [item["run_type"] for item in report.metrics["recent"]] == [
+        "daily",
+        "full",
+        "partial",
+    ]

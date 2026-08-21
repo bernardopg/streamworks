@@ -403,3 +403,41 @@ def test_daily_cli_summary_does_not_emit_internal_stream_details():
     assert "secret" not in serialized
     assert "sha256" not in serialized
     assert summary["metrics"] == {"normalized_entries": 12}
+
+
+def test_catalog_export_handles_utf8_split_at_encoding_sample_boundary(
+    project_env, monkeypatch
+):
+    path = project_env["data"] / "catalog.db"
+    run = PipelineRun.create([])
+    url = "https://example.test/canal-á.m3u8"
+    entry = SimpleNamespace(
+        url=url,
+        title="Canal",
+        attrs={},
+        extra=[],
+        source="fonte",
+        source_url="https://source.example/list.m3u",
+        source_group="grupo",
+    )
+    with CatalogStore(path) as catalog:
+        catalog.upsert_run(run, status="completed")
+        catalog.record_entry(run, entry, 1)
+        catalog.record_validation(run, entry, True, "ok", None, False)
+
+    snapshot = project_env["tmp"] / "snapshot-utf8-boundary"
+    snapshot.mkdir()
+    prefix = b"#EXTM3U\n# "
+    content = (
+        prefix
+        + b"x" * (131_071 - len(prefix))
+        + "á\n#EXTINF:-1,Canal\n".encode()
+        + f"{url}\n".encode()
+    )
+    snapshot.joinpath("normalized.m3u").write_bytes(content)
+    monkeypatch.setattr(
+        iptv_pipeline, "CANDIDATES_DIR", project_env["tmp"] / "candidates"
+    )
+
+    result = iptv_pipeline.catalog_export_candidate(run.run_id, snapshot_dir=snapshot)
+    assert result["entries"] == 1

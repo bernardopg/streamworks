@@ -430,26 +430,51 @@ def build_pipeline_stage(
     durations: list[float] = []
     rates: list[float] = []
     summaries: list[dict[str, Any]] = []
+    daily_runs = 0
     for manifest in runs:
         stages = manifest.get("stages")
         if not isinstance(stages, dict):
             continue
+        run_type = str(manifest.get("run_type") or "")
+        if run_type not in {"daily", "full", "partial"}:
+            stage_names = set(stages)
+            fetch = stages.get("fetch")
+            validate = stages.get("validate")
+            exhaustive = (
+                isinstance(fetch, dict) and fetch.get("backoff_enabled") is False
+            ) or (
+                stage_names == {"validate"}
+                and isinstance(validate, dict)
+                and validate.get("cache_hits") == 0
+            )
+            run_type = (
+                "full"
+                if exhaustive
+                else "daily"
+                if stage_names & {"fetch", "merge", "normalize", "validate"}
+                else "partial"
+            )
+        daily = run_type == "daily"
+        daily_runs += int(daily)
         started = iptv_events._parse_ts(manifest.get("started_at"))
         finished = iptv_events._parse_ts(manifest.get("finished_at"))
         duration_ms = None
         if started and finished:
             duration_ms = (finished - started).total_seconds() * 1000
-            durations.append(duration_ms)
+            if daily:
+                durations.append(duration_ms)
         validate = stages.get("validate")
         rate = None
         if isinstance(validate, dict):
             value = validate.get("tested_success_rate")
             if isinstance(value, int | float):
                 rate = float(value)
-                rates.append(rate)
+                if daily:
+                    rates.append(rate)
         summaries.append(
             {
                 "run_id": manifest.get("run_id"),
+                "run_type": run_type,
                 "status": manifest.get("status"),
                 "stages": sorted(stages),
                 "duration_ms": round(duration_ms, 3) if duration_ms else None,
@@ -461,7 +486,8 @@ def build_pipeline_stage(
                 f"execução {manifest.get('run_id')} terminou como {manifest.get('status')}"
             )
     report.metrics = {
-        "runs": len(summaries),
+        "runs": daily_runs,
+        "observed_runs": len(summaries),
         "duration_ms_p95": percentile(durations, 95),
         "tested_success_rate_last": rates[0] if rates else None,
         "tested_success_rate_mean": (
