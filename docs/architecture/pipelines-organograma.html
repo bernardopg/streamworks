@@ -1,0 +1,561 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>StreamWorks — Organograma dos Pipelines</title>
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.min.js"></script>
+  <style>
+    :root {
+      --bg: #0d1117;
+      --panel: #161b22;
+      --panel2: #1c2333;
+      --border: #30363d;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --accent: #58a6ff;
+      --green: #3fb950;
+      --yellow: #d29922;
+      --red: #f85149;
+      --purple: #bc8cff;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+      padding: 24px;
+    }
+
+    header {
+      max-width: 1200px;
+      margin: 0 auto 8px;
+    }
+
+    h1 {
+      font-size: 1.5rem;
+      font-weight: 700;
+    }
+
+    h1 small {
+      color: var(--muted);
+      font-weight: 400;
+      font-size: .9rem;
+    }
+
+    .sub {
+      color: var(--muted);
+      margin-top: 4px;
+      font-size: .9rem;
+      line-height: 1.5;
+    }
+
+    .tabs {
+      max-width: 1200px;
+      margin: 16px auto 0;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .tab {
+      padding: 8px 14px;
+      border-radius: 8px;
+      cursor: pointer;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      font-size: .85rem;
+      font-weight: 600;
+      transition: all .15s;
+    }
+
+    .tab:hover {
+      color: var(--text);
+      border-color: var(--accent);
+    }
+
+    .tab.active {
+      background: var(--accent);
+      color: #0d1117;
+      border-color: var(--accent);
+    }
+
+    .panel {
+      max-width: 1200px;
+      margin: 12px auto 0;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px;
+      display: none;
+    }
+
+    .panel.active {
+      display: block;
+    }
+
+    .panel h2 {
+      font-size: 1.1rem;
+      margin-bottom: 6px;
+      color: var(--accent);
+    }
+
+    .panel .desc {
+      color: var(--muted);
+      font-size: .88rem;
+      margin-bottom: 14px;
+      line-height: 1.5;
+    }
+
+    .mermaid {
+      display: flex;
+      justify-content: center;
+      overflow-x: auto;
+    }
+
+    .legend {
+      margin-top: 14px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      color: var(--muted);
+      font-size: .8rem;
+    }
+
+    .legend span {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 3px;
+      display: inline-block;
+    }
+
+    .dot.s {
+      background: #0f3d2e;
+      border: 1px solid var(--green);
+    }
+
+    .dot.a {
+      background: #3d2e0f;
+      border: 1px solid var(--yellow);
+    }
+
+    .dot.c {
+      background: #2e0f3d;
+      border: 1px solid var(--purple);
+    }
+
+    .note {
+      color: var(--muted);
+      font-size: .8rem;
+      margin-top: 12px;
+    }
+
+    code {
+      background: var(--panel2);
+      padding: 1px 6px;
+      border-radius: 4px;
+      font-size: .85em;
+    }
+  </style>
+</head>
+
+<body>
+  <header>
+      <h1>StreamWorks <small>— organograma funcional dos pipelines</small></h1>
+    <div class="sub">
+      Fluxo diário <code>daily_refresh</code> e pipelines auxiliares: fontes, streams, EPGs, logos,
+      QoS/preditivo, catálogo e operações. Gerado a partir do código em <code>src/</code>.
+    </div>
+  </header>
+
+  <div class="tabs">
+    <div class="tab active" data-tab="overview">1. Visão geral (daily)</div>
+    <div class="tab" data-tab="sources">2. Fontes</div>
+    <div class="tab" data-tab="streams">3. Streams (validação)</div>
+    <div class="tab" data-tab="epg">4. EPGs</div>
+    <div class="tab" data-tab="logos">5. Logos</div>
+    <div class="tab" data-tab="qos">6. QoS / Preditivo / Live</div>
+    <div class="tab" data-tab="catalog">7. Catálogo &amp; publicação</div>
+    <div class="tab" data-tab="ops">8. Ops / Control Room</div>
+  </div>
+
+  <!-- ============ 1. VISÃO GERAL ============ -->
+  <div class="panel active" id="tab-overview">
+    <h2>Fluxo diário completo — <code>python -m src.iptv_pipeline daily</code></h2>
+    <div class="desc">
+      Cada estágio é um comando executável isolado (<code>discover</code>, <code>fetch</code>,
+      <code>epgs</code>, <code>merge</code>, <code>normalize</code>, <code>validate</code>,
+      <code>logos</code>, <code>profiles</code>), encadeado por <code>daily_refresh</code> dentro de um
+      <code>PipelineRun</code> (run_id imutável). Tudo roda num workspace diário
+      (<code>data/raw/&lt;data&gt;</code>) e termina em snapshot publicado.
+    </div>
+    <div class="mermaid">
+      flowchart TD
+      START(["cron / CI / manual"]) --> DAILY["`daily_refresh&lt;br/&gt;pipeline_run(run_id)`"]
+      DAILY --> WS["`daily_workspace&lt;br/&gt;staging do dia`"]
+      WS --> D1{"`discover?&lt;br/&gt;IPTV_DISCOVER`"}
+      D1 -- sim --> DIS["`discover_sources&lt;br/&gt;seeds → novas fontes&lt;br/&gt;data/discovered/`"]
+      D1 -- não --> X1["skip"]
+      DIS --> FETCH
+      X1 --> FETCH
+      FETCH["`fetch_sources&lt;br/&gt;fontes diretas + descobertas&lt;br/&gt;data/raw/(data)/`"]
+      FETCH --> EPG{"`EPG ligado?&lt;br/&gt;IPTV_EPG_VALIDATION`"}
+      EPG -- sim --> EPGS["`validate_epg_sources&lt;br/&gt;fontes XMLTV`"]
+      EPG -- não --> X2["skip"]
+      EPGS --> MERGE
+      X2 --> MERGE
+      MERGE["`merge_playlists&lt;br/&gt;master.m3u`"]
+      MERGE --> NORM["`normalize_playlist&lt;br/&gt;filtros + dedup&lt;br/&gt;normalized.m3u`"]
+      NORM --> VAL["`validate_playlist&lt;br/&gt;testa streams&lt;br/&gt;functional.m3u`"]
+      VAL --> LOGO{"`logos?&lt;br/&gt;IPTV_LOGO_SCAN`"}
+      LOGO -- sim --> LG["`scan_logos&lt;br/&gt;functional.m3u`"]
+      LOGO -- não --> X3["skip"]
+      LG --> PROF
+      X3 --> PROF
+      PROF["`build_profiles&lt;br/&gt;profiles/ temáticos`"]
+      PROF --> STATS["build_stats"]
+      STATS --> DASH["`render_dashboard&lt;br/&gt;data/dashboard/`"]
+      DASH --> ARC["`archive_outputs&lt;br/&gt;data/archive/`"]
+      ARC --> SNAP["`publish_snapshot&lt;br/&gt;playlists/snapshots/(run_id)/&lt;br/&gt;+ current.json`"]
+      SNAP --> SYNC["sync_legacy_current"]
+      SYNC --> CUT{"`modo active?&lt;br/&gt;catalog-active.json`"}
+      CUT -- sim --> ADV["`catalog_cutover_advance&lt;br/&gt;export+compare+promote+activate`"]
+      CUT -- não --> FIM
+      ADV --> FIM(["`Relatório run.json&lt;br/&gt;data/reports/(data)/run.json`"])
+      FIM --> DASHFINAL[("`Dashboard + playlists&lt;br/&gt;playlists/current/*`")]
+
+      classDef stage fill:#0f3d2e,stroke:#3fb950,color:#e6edf3
+      classDef opt fill:#3d2e0f,stroke:#d29922,color:#e6edf3
+      classDef pub fill:#2e0f3d,stroke:#bc8cff,color:#e6edf3
+      class DIS,FETCH,MERGE,NORM,VAL,PROF,STATS,DASH stage
+      class EPG,LOGO,D1,CUT opt
+      class SNAP,ADV,FIM,DASHFINAL pub
+    </div>
+    <div class="legend">
+      <span><i class="dot s"></i> estágio funcional</span>
+      <span><i class="dot a"></i> decisão / opcional (env)</span>
+      <span><i class="dot c"></i> publicação / persistência</span>
+    </div>
+    <div class="note">Artefatos finais: <code>master.m3u</code> (bruto), <code>normalized.m3u</code> (limpo),
+      <code>functional.m3u</code> (validado), <code>at_risk.m3u</code> (preditivo),
+      <code>qos_best.m3u</code> (QoS), <code>live.m3u</code> (guia live), <code>profiles/</code> (temáticos).
+    </div>
+  </div>
+
+  <!-- ============ 2. FONTES ============ -->
+  <div class="panel" id="tab-sources">
+    <h2>Pipeline de fontes — descoberta, quarentena e bloqueio</h2>
+    <div class="desc">
+      Fontes entram por <code>config/sources.txt</code> (diretas) ou descoberta a partir de
+      <code>config/discovery_seeds.txt</code>. A saúde de cada fonte é monitorada e há automação
+      de quarentena (fontes instáveis), bloqueio (hosts 100% mortos) e revival.
+    </div>
+    <div class="mermaid">
+      flowchart TD
+      subgraph ENTRADA["ENTRADA"]
+      SEEDS["config/discovery_seeds.txt"] --> DIS["`discover_sources&lt;br/&gt;crawler de links&lt;br/&gt;data/discovered/`"]
+      SRC["config/sources.txt"] --> FETCH["fetch_sources"]
+      DIS --> FETCH
+      end
+      subgraph CICLO["CICLO DE SAÚDE (comandos de manutenção)"]
+      REL["`source_reliability&lt;br/&gt;confiabilidade por fonte`"] --> Q1{"instável?"}
+      Q1 -- sim --> QUAR["`suggest_quarantine&lt;br/&gt;→ apply_quarantine&lt;br/&gt;quarentena do dia`"]
+      Q1 -- não --> VIVO[("fonte saudável")]
+      QUAR --> TREND["suggest_quarantine_trend"]
+      TREND --> BLK{"100% morto?"}
+      BLK -- sim --> HOSTS["`suggest_blocked_hosts&lt;br/&gt;→ apply_blocked_hosts&lt;br/&gt;config/blocked_hosts.txt`"]
+      HOSTS --> EXPIRE["`expire_blocked_hosts&lt;br/&gt;expira bloqueios antigos`"]
+      BLK -- não --> REVIVAL["`suggest_revival&lt;br/&gt;→ apply_revival&lt;br/&gt;reintegra fontes`"]
+      REL --> ALERT["`host_concentration_alerts&lt;br/&gt;concentração por host`"]
+      REL --> HEALTH["probe_playlist_health"]
+      end
+      FETCH --> MERGE["merge_playlists"]
+      BLK -. "`bloqueios respeitados&lt;br/&gt;no fetch/validate`" .-> FETCH
+
+      classDef stage fill:#0f3d2e,stroke:#3fb950,color:#e6edf3
+      classDef warn fill:#3d2e0f,stroke:#d29922,color:#e6edf3
+      class DIS,FETCH,REL,TREND,EXPIRE,REVIVAL stage
+      class Q1,BLK warn
+    </div>
+    <div class="note">Comandos: <code>discover</code>, <code>fetch</code>, <code>suggest-*</code>/<code>apply-*</code>
+      (quarentena, blocked hosts, revival), <code>probe-health</code>.</div>
+  </div>
+
+  <!-- ============ 3. STREAMS ============ -->
+  <div class="panel" id="tab-streams">
+    <h2>Validação de streams — <code>validate_playlist</code></h2>
+    <div class="desc">
+      Lê <code>normalized.m3u</code> em streaming, consulta o cache SQLite
+      (<code>data/validation_cache.db</code>), respeita o rate limiter por host e dispara
+      sondas HTTP/HLS em paralelo. Saídas: <code>functional.m3u</code> + relatório HTML.
+    </div>
+    <div class="mermaid">
+      flowchart TD
+      IN["normalized.m3u"] --> STREAM["`entradas em streaming&lt;br/&gt;limit / presets de workers+timeout`"]
+      STREAM --> CACHE{"`cache SQLite&lt;br/&gt;ValidationCache`"}
+      CACHE -- hit válido --> HIT["`resultado do cache&lt;br/&gt;TTL http/hls`"]
+      CACHE -- miss --> LIMIT["`HostRateLimiter&lt;br/&gt;semáforo por host`"]
+      LIMIT --> HTTP["`run_http_validation_batch&lt;br/&gt;AsyncHttpClient (aiohttp)`"]
+      HTTP --> ADAPT["`AdaptiveHostController&lt;br/&gt;ajusta paralelismo p/ hosts`"]
+      HTTP --> PROBE{"HLS?"}
+      PROBE -- sim --> MANIFEST["`probe de manifest&lt;br/&gt;.m3u8 + segmento`"]
+      PROBE -- não --> DIRECT["HEAD/GET direto"]
+      MANIFEST --> LAT["`latência observada&lt;br/&gt;latency_map (QoS)`"]
+      DIRECT --> LAT
+      HIT --> SUM["`sumarização&lt;br/&gt;_summarize_validation_outcomes`"]
+      LAT --> SUM
+      SUM --> GRACE{"`hysteresis&lt;br/&gt;functional_grace.json`"}
+      GRACE -- "caiu, mas em graça" --> KEEP["mantém na functional"]
+      GRACE -- ok --> OK[("functional.m3u")]
+      GRACE -- reprovado --> RISK["`at_risk.m3u&lt;br/&gt;preditivo`"]
+      OK --> REPORT["`report.html&lt;br/&gt;+ relatório JSON do dia`"]
+      REPORT --> COMPARE["`compare_validations&lt;br/&gt;date_a vs date_b`"]
+
+      classDef stage fill:#0f3d2e,stroke:#3fb950,color:#e6edf3
+      classDef warn fill:#3d2e0f,stroke:#d29922,color:#e6edf3
+      class STREAM,LIMIT,HTTP,ADAPT,MANIFEST,LAT,SUM,REPORT,COMPARE stage
+      class CACHE,PROBE,GRACE warn
+    </div>
+    <div class="note">Sondas via <code>src/iptv_http.py</code>; tipos de falha classificados
+      (<code>FailureKind</code>): timeout, DNS, TLS, status HTTP etc.</div>
+  </div>
+
+  <!-- ============ 4. EPG ============ -->
+  <div class="panel" id="tab-epg">
+    <h2>Validação de EPGs — <code>validate_epg_sources</code></h2>
+    <div class="desc">
+      Testa todas as fontes XMLTV (<code>config/epgs.txt</code> + <code>epgs.local.txt</code>) e
+      exige assinatura XMLTV real. Downloads limitados a um prefixo (raiz <code>&lt;tv&gt;</code>)
+      para não baixar guias de centenas de MiB. Falhas não derrubam o daily — ficam no relatório.
+    </div>
+    <div class="mermaid">
+      flowchart TD
+      EPGS["`config/epgs.txt&lt;br/&gt;+ epgs.local.txt`"] --> LOAD["load_epg_specs"]
+      LOAD --> WORKERS["`paralelo (workers)&lt;br/&gt;timeout por fonte`"]
+      WORKERS --> CHK{"`URL válida?&lt;br/&gt;_validate_epg_url`"}
+      CHK -- inválida --> INV["`status=invalid&lt;br/&gt;motivo de config`"]
+      CHK -- válida --> DL["`download_file&lt;br/&gt;limitado a max_bytes&lt;br/&gt;prefixo (tv)`"]
+      DL --> SIG{"`assinatura XMLTV?&lt;br/&gt;_xmltv_payload_prefix`"}
+      SIG -- ok --> OK[("`fonte EPG OK&lt;br/&gt;cache em data/epg-cache`")]
+      SIG -- falhou --> FAIL["`status=failed&lt;br/&gt;sem URL/erro bruto no relatório`"]
+      OK --> REP["`relatório sanitizado&lt;br/&gt;(sem URLs privadas)`"]
+      FAIL --> REP
+
+      classDef stage fill:#0f3d2e,stroke:#3fb950,color:#e6edf3
+      classDef warn fill:#3d2e0f,stroke:#d29922,color:#e6edf3
+      class LOAD,WORKERS,DL,REP stage
+      class CHK,SIG warn
+    </div>
+    <div class="note">Comando: <code>epgs</code>. Ligável por <code>IPTV_EPG_VALIDATION</code>;
+      timeout em <code>IPTV_EPG_TIMEOUT</code>.</div>
+  </div>
+
+  <!-- ============ 5. LOGOS ============ -->
+  <div class="panel" id="tab-logos">
+    <h2>Pipeline de logos — <code>scan_logos</code></h2>
+    <div class="desc">
+      Escaneia as URLs de logo declaradas na playlist publicada (<code>functional.m3u</code>).
+      Usa índices de canais conhecidos (<code>ChannelLogoIndex</code>/<code>TvLogoIndex</code>) e
+      resolve DNS público para evitar envenenamento; falhas de logo NUNCA bloqueiam a playlist.
+    </div>
+    <div class="mermaid">
+      flowchart TD
+      FUNC["`functional.m3u&lt;br/&gt;URLs que serão publicadas`"] --> PARSE["`parse entradas&lt;br/&gt;atributos logo/icon`"]
+      PARSE --> INDEX{"`logo em índice?&lt;br/&gt;ChannelLogoIndex / TvLogoIndex&lt;br/&gt;cache local`"}
+      INDEX -- sim --> KNOWN["usar logo canônica do índice"]
+      INDEX -- não --> RESOLVE["`PublicLogoResolver&lt;br/&gt;DNS público (aiohttp)`"]
+      RESOLVE --> GET["`GET da logo&lt;br/&gt;timeout + tamanho`"]
+      KNOWN --> VERIFY["verifica HTTP/status/tipo"]
+      GET --> VERIFY
+      VERIFY --> R{"ok?"}
+      R -- sim --> RELAT["logo válida"]
+      R -- não --> WARN["`falha registrada&lt;br/&gt;não bloqueia playlist`"]
+      RELAT --> OUT[("`relatório de logos&lt;br/&gt;+ index cache atualizado`")]
+      WARN --> OUT
+
+      classDef stage fill:#0f3d2e,stroke:#3fb950,color:#e6edf3
+      classDef warn fill:#3d2e0f,stroke:#d29922,color:#e6edf3
+      class PARSE,RESOLVE,GET,VERIFY,OUT stage
+      class INDEX,R warn
+    </div>
+    <div class="note">Comando: <code>logos</code>. Ligável por <code>IPTV_LOGO_SCAN</code>; roda sobre
+      <code>functional.m3u</code> (não sobre o normalizado, para não validar imagens de streams rejeitados).
+    </div>
+  </div>
+
+  <!-- ============ 6. QoS / PREDITIVO / LIVE ============ -->
+  <div class="panel" id="tab-qos">
+    <h2>QoS, preditivo e guia live</h2>
+    <div class="desc">
+      Camadas analíticas sobre o histórico de validação e o catálogo: QoS (<code>src/iptv_qos.py</code>)
+      classifica streams por latência/disponibilidade, o preditivo (<code>src/iptv_predictive.py</code>)
+      sinaliza risco com base em tendências históricas e o guia live (<code>src/iptv_live.py</code>)
+      cruza entradas com horários de programação.
+    </div>
+    <div class="mermaid">
+      flowchart TD
+      subgraph QOS["QoS"]
+      HIST["`histórico de URLs&lt;br/&gt;data/archive + reports`"] --> QREP["`build_qos_report&lt;br/&gt;latência, disponibilidade, percentis`"]
+      QREP --> TIER{"tier por score"}
+      TIER -- melhor por canal --> QBEST["_recommend_best_per_channel"]
+      QBEST --> QOUT["`qos_best.m3u&lt;br/&gt;playlists/current/`"]
+      TIER --> QWRITE["write_qos_report"]
+      end
+      subgraph PRED["Preditivo"]
+      PHIST["histórico + latência"] --> SIG["`_signals&lt;br/&gt;risco por URL`"]
+      SIG --> RISK["_risk_tier"]
+      RISK --> AR["`at_risk.m3u&lt;br/&gt;candidatos a queda`"]
+      AR --> GRACE["`functional_grace.json&lt;br/&gt;hysteresis p/ validate`"]
+      end
+      subgraph LIVE["Guia live"]
+      FUNC2["functional.m3u"] --> LG2["`build_live_guide_report&lt;br/&gt;canal + slot de horário`"]
+      LG2 --> LOUT["`live.m3u&lt;br/&gt;playlists/current/`"]
+      end
+
+      classDef stage fill:#0f3d2e,stroke:#3fb950,color:#e6edf3
+      classDef warn fill:#3d2e0f,stroke:#d29922,color:#e6edf3
+      class QREP,QBEST,QWRITE,SIG,RISK,LG2 stage
+      class TIER warn
+    </div>
+    <div class="note">SLOs e diagnóstico: <code>src/iptv_diagnostics.py</code> avalia metas de
+      <code>config/slo.json</code> a partir de eventos (<code>src/iptv_events.py</code>).
+    </div>
+  </div>
+
+  <!-- ============ 7. CATÁLOGO ============ -->
+  <div class="panel" id="tab-catalog">
+    <h2>Catálogo &amp; publicação — <code>src/iptv_catalog.py</code></h2>
+    <div class="desc">
+      O catálogo SQLite (<code>data/catalog.db</code>) é o estado de longo prazo: sanitiza URLs
+      (fingerprints, sem segredos), promove runs por evidência e mantém ponteiros atômicos com
+      rollback. Fluxo de promoção: export → compare → promote → activate → advance.
+    </div>
+    <div class="mermaid">
+      flowchart TD
+      RUN["`run publicado&lt;br/&gt;playlists/snapshots/(run_id)`"] --> EXP["`catalog-export&lt;br/&gt;gera candidato M3U`"]
+      EXP --> CMP["`catalog-compare&lt;br/&gt;candidato vs snapshot`"]
+      CMP --> REQ{"`evidência?&lt;br/&gt;≥7 runs&lt;br/&gt;catalog-cutover-status`"}
+      REQ -- não --> STOP["aguarda mais runs"]
+      REQ -- sim --> PROM["`catalog-promote&lt;br/&gt;ponteiro atômico`"]
+      PROM --> ACT["`catalog-activate&lt;br/&gt;modo active + rollback legado`"]
+      ACT --> ADV2["`catalog-advance&lt;br/&gt;avança pointer&lt;br/&gt;(daily automático)`"]
+      ACT --> RB["`catalog-rollback&lt;br/&gt;restaura pointer anterior`"]
+      ADV2 --> PTR["playlists/catalog-active.json"]
+      PTR --> STORE[("`data/catalog.db&lt;br/&gt;CatalogStore`")]
+      STORE --> STATS2["catalog-stats / verify / compact"]
+      STORE --> BACKFILL["`catalog-backfill-structure&lt;br/&gt;v3 / legado`"]
+
+      classDef stage fill:#0f3d2e,stroke:#3fb950,color:#e6edf3
+      classDef warn fill:#3d2e0f,stroke:#d29922,color:#e6edf3
+      class EXP,CMP,PROM,ACT,ADV2,STATS2,BACKFILL stage
+      class REQ warn
+    </div>
+    <div class="note">Segurança: <code>sanitize_url</code> / <code>catalog_url_key</code> — URLs
+      privadas nunca vazam para relatórios; exportação usa refs sanitizadas.</div>
+  </div>
+
+  <!-- ============ 8. OPS ============ -->
+  <div class="panel" id="tab-ops">
+    <h2>Operações — Control Room, Ops runtime, hub</h2>
+    <div class="desc">
+      Camada operacional que observa e controla o pipeline: servidor de control room
+      (<code>src/control_room_server.py</code>), runtime de automação (<code>src/iptv_ops.py</code>),
+      eventos estruturados (<code>src/iptv_events.py</code>) e diagnóstico de SLOs.
+    </div>
+    <div class="mermaid">
+      flowchart TD
+      PIPE["`iptv_pipeline.py&lt;br/&gt;daily + comandos`"] --> EV["`iptv_events.py&lt;br/&gt;eventos JSON por dia`"]
+      EV --> DIAG["`iptv_diagnostics.py&lt;br/&gt;SLOs config/slo.json&lt;br/&gt;process/api/contract/network/cache/renderer`"]
+      DIAG --> RELAT2["`relatório de SLOs&lt;br/&gt;format_text`"]
+      OPS["`iptv_ops.py&lt;br/&gt;OpsRuntime&lt;br/&gt;automação operacional`"] --> PIPE
+      OPS --> CONTROL["`control_room_server.py&lt;br/&gt;ControlRoomHTTPServer&lt;br/&gt;painel + API local`"]
+      CONTROL --> DASH2[("`Dashboard HTML&lt;br/&gt;data/dashboard/`")]
+      HUB["`streamworks_hub.py&lt;br/&gt;hub + launch desktop`"] --> PIPE
+      RELAT2 --> DASH2
+
+      classDef stage fill:#0f3d2e,stroke:#3fb950,color:#e6edf3
+      class EV,DIAG,OPS,CONTROL,HUB stage
+    </div>
+    <div class="note">Ponteiros e snapshots: <code>playlists/current.json</code>,
+      <code>playlists/catalog-active.json</code>, rollback atômico via <code>catalog-rollback</code>.
+    </div>
+  </div>
+
+  <script>
+    mermaid.initialize({
+      startOnLoad: false,
+      theme: "dark",
+      themeVariables: {
+        darkMode: true,
+        background: "#161b22",
+        primaryColor: "#1c2333",
+        primaryBorderColor: "#58a6ff",
+        primaryTextColor: "#e6edf3",
+        secondaryColor: "#0f3d2e",
+        tertiaryColor: "#3d2e0f",
+        lineColor: "#8b949e",
+        nodeTextColor: "#e6edf3",
+        edgeLabelBackground: "#161b22"
+      },
+      flowchart: { curve: "basis", nodeSpacing: 45, rankSpacing: 55 }
+    });
+
+    // Renderização sob demanda: cada diagrama só é desenhado quando o
+    // painel correspondente fica visível (display:block). Renderizar com
+    // o container em display:none produz SVGs quebrados/zerados no
+    // Mermaid, que é a causa mais comum de "diagrama não aparece".
+    var renderedPanels = {};
+    var mermaidCounter = 0;
+
+    async function renderPanel(panel) {
+      if (!panel || renderedPanels[panel.id]) return;
+      var container = panel.querySelector(".mermaid");
+      if (!container) return;
+      var source = container.textContent.trim();
+      try {
+        var graphId = "mmd-diagram-" + (++mermaidCounter);
+        var result = await mermaid.render(graphId, source);
+        container.innerHTML = result.svg;
+        renderedPanels[panel.id] = true;
+      } catch (err) {
+        console.error("Erro ao renderizar Mermaid em " + panel.id, err);
+        container.innerHTML =
+          '<pre style="color:#f85149;white-space:pre-wrap;text-align:left;">' +
+          "Erro ao renderizar diagrama: " +
+          (err && err.message ? err.message : String(err)) +
+          "</pre>";
+      }
+    }
+
+    document.addEventListener("DOMContentLoaded", function () {
+      renderPanel(document.querySelector(".panel.active"));
+    });
+
+    document.querySelectorAll(".tab").forEach(function (tab) {
+      tab.addEventListener("click", function () {
+        document.querySelectorAll(".tab").forEach(function (t) { t.classList.remove("active"); });
+        document.querySelectorAll(".panel").forEach(function (p) { p.classList.remove("active"); });
+        tab.classList.add("active");
+        var panel = document.getElementById("tab-" + tab.dataset.tab);
+        panel.classList.add("active");
+        renderPanel(panel);
+      });
+    });
+  </script>
+</body>
+
+</html>
