@@ -7,6 +7,31 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [1.7.1] - 2026-08-20
+
+### Alterado
+
+- O catálogo v5 deduplica payloads textuais de origem, preserva consultas pela
+  view compatível e remove payloads órfãos junto da retenção diária.
+- Pipelines agendados e do Renovate foram roteados sem runners adicionais,
+  evitando jobs duplicados e mantendo o custo mensal atual.
+- Métricas de runs, retenção, diagnóstico e deploy ganharam gates mais estritos;
+  o deploy agora confirma a versão realmente instalada no droplet.
+
+### Corrigido
+
+- Operações do catálogo e relatórios de performance passaram a distinguir runs
+  completos, interrompidos e sem volume funcional, evitando conclusões otimistas.
+- Escritas concorrentes no cache npm foram serializadas e o benchmark ruidoso
+  ganhou uma única repetição controlada.
+
+### Validado
+
+- Migração v4→v5, idempotência, GC seletivo e equivalência de
+  `source_reliability`/`catalog-cutover-status` cobertos; 1.230 testes, Ruff e
+  MyPy passaram.
+- Pipeline principal completou 20/20 jobs sem aumento de infraestrutura.
+
 ## [1.7.0] - 2026-08-13
 
 ### Adicionado
@@ -854,7 +879,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Primeira release pública do StreamWorks Hub, pipeline Python e aplicativo
   Android/Android TV.
 
-[Não lançado]: https://gitlab.com/bernardopg/streamworks/-/compare/v1.7.0...main
+[Não lançado]: https://gitlab.com/bernardopg/streamworks/-/compare/v1.7.1...main
+[1.7.1]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.7.1
 [1.7.0]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.7.0
 [1.6.0]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.6.0
 [1.5.0]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.5.0

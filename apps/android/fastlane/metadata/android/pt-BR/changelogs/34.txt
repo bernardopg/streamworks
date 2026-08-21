@@ -1,0 +1,1 @@
+Catálogo v5 mais compacto, métricas de execução mais confiáveis e melhorias de estabilidade no pipeline, deploy e Hub.
