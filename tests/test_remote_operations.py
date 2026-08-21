@@ -524,3 +524,12 @@ def test_bot_counts_only_consecutive_active_canaries(
     }
 
     assert telegram_bot._active_chain_count(pointer) == 2
+
+
+def test_droplet_deploy_requires_the_expected_version() -> None:
+    deploy = (CI_TOOLS / "droplet.sh").read_text(encoding="utf-8")
+
+    assert "expected_version=" in deploy
+    assert "remote_version=" in deploy
+    assert 'if [ -z "$expected_version" ]' in deploy
+    assert '"$remote_version" != "$expected_version"' in deploy

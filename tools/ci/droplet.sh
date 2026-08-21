@@ -194,8 +194,13 @@ cmd_sync() {
 }
 
 cmd_deploy() {
-  local root
+  local root expected_version remote_version
   root="$(cd "$(dirname "$0")/../.." && pwd)"
+  expected_version="$(sed -n 's/^version = "\([^"]*\)"/\1/p' "$root/pyproject.toml" | head -1)"
+  if [ -z "$expected_version" ]; then
+    echo -e "${E}✗ Não foi possível ler a versão esperada de pyproject.toml.${R}"
+    return 1
+  fi
   echo -e "${G}▶ Deploy: ${root} → streamworks-do:${DROPLET_ROOT}${R}"
   local rsync_opts=(-az --info=stats1 --exclude '__pycache__' --exclude '*.pyc')
   rsync "${rsync_opts[@]}" --delete "$root/src/"    streamworks-do:"${DROPLET_ROOT}/src/"
@@ -239,7 +244,12 @@ cmd_deploy() {
     systemctl try-restart streamworks-bot 2>/dev/null || true
   "
   echo -e "${C}Smoke test...${R}"
-  if ssh streamworks-do "cd ${DROPLET_ROOT} && .venv/bin/python streamworks version && .venv/bin/python streamworks cli validate --help >/dev/null"; then
+  remote_version="$(ssh streamworks-do "cd ${DROPLET_ROOT} && .venv/bin/python streamworks version && .venv/bin/python streamworks cli validate --help >/dev/null")"
+  if [ "$remote_version" != "$expected_version" ]; then
+    echo -e "${E}✗ Versão remota '${remote_version}' difere da esperada '${expected_version}'.${R}"
+    exit 1
+  fi
+  if [ -n "$remote_version" ]; then
     echo -e "${G}✓ Deploy concluído e CLI respondendo.${R}"
   else
     echo -e "${E}✗ Smoke test falhou — verifique o droplet antes do próximo cron.${R}"
