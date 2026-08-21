@@ -126,12 +126,19 @@ de evidência, permitindo gerar uma saída isolada. `off` desliga somente a
 coleta. Em todos eles, `playlists/current/` continua a saída legada de rollback
 durante a release de compatibilidade.
 
-O catálogo opera no schema v4; o exportador direto continua usando o contrato
-estrutural introduzido no v3 para consultar proveniência, variantes e validações
-no SQLite e reaplicar a escolha determinística do merge. O snapshot
-normalizado é lido exclusivamente para reidratar cada URL por fingerprint HMAC
-opaco; se uma referência não for encontrada, o comando falha sem escrever uma
-playlist parcial. Títulos, atributos e extras M3U relevantes vêm do catálogo.
+O catálogo opera no schema v5. A migração v4→v5 deduplica os cinco campos
+textuais de origem em `origin_payloads` e mantém o contrato anterior pela view
+`stream_origins_full`; o exportador direto continua consultando proveniência,
+variantes e validações no SQLite e reaplicando a escolha determinística do merge.
+O snapshot normalizado é lido exclusivamente para reidratar cada URL por
+fingerprint HMAC opaco; se uma referência não for encontrada, o comando falha
+sem escrever uma playlist parcial. Títulos, atributos e extras M3U relevantes
+vêm do catálogo.
+
+Em produção, faça a migração somente com o pipeline parado e sob o lock
+exclusivo, na janela operacional de 18:00–20:00. Confira espaço livre, preserve
+uma cópia do `catalog.db`, execute `catalog-verify` após a migração e remova a
+cópia somente depois da verificação bem-sucedida, antes de liberar o pipeline.
 
 Runs históricos criados antes dos campos estruturais do schema v3 podem ser recuperados uma única vez
 com `catalog-backfill-legacy-structure --run-id RUN_ID`. O comando persiste no

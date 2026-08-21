@@ -273,7 +273,7 @@ def test_scan_logos_adopts_accessible_candidate_during_run(project_env, monkeypa
         attrs = [
             str(r[0])
             for r in catalog.connection.execute(
-                "SELECT o.raw_attrs_json FROM stream_origins o "
+                "SELECT o.raw_attrs_json FROM stream_origins_full o "
                 "JOIN sources s ON s.source_id = o.source_id "
                 "WHERE o.run_id = ? AND s.name = 'catalog-normalized-rendered'",
                 (run.run_id,),

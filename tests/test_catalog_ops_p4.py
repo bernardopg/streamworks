@@ -77,9 +77,10 @@ def test_cutover_requires_configured_number_of_consistent_shadow_runs(project_en
             source_id = catalog.connection.execute(
                 "SELECT source_id FROM sources WHERE name=?", (f"s{index}",)
             ).fetchone()[0]
+            payload_id = catalog._origin_payload_id("x", "{}", "[]", "", "g")
             catalog.connection.execute(
-                "INSERT INTO stream_origins(run_id,variant_id,source_id,raw_title,raw_attrs_json,source_group_raw,ordinal) VALUES(?,?,?,?,?,?,?)",
-                (run.run_id, variant_id, source_id, "x", "{}", "g", 1),
+                "INSERT INTO stream_origins(run_id,variant_id,source_id,payload_id,ordinal) VALUES(?,?,?,?,?)",
+                (run.run_id, variant_id, source_id, payload_id, 1),
             )
             catalog.connection.execute(
                 "INSERT INTO validation_results(run_id,variant_id,status,stage,detail_sanitized,checked_at,cache_hit) VALUES(?,?,?,?,?,?,?)",
@@ -156,7 +157,7 @@ def test_catalog_direct_export_matches_legacy_contract_and_keeps_m3u_extras(
         catalog.record_entry(run, entry, 1)
         catalog.record_validation(run, entry, True, "ok", None, False)
         origin = catalog.connection.execute(
-            "SELECT raw_extra_json,raw_source_notes FROM stream_origins"
+            "SELECT raw_extra_json,raw_source_notes FROM stream_origins_full"
         ).fetchone()
         assert json.loads(origin["raw_extra_json"])[2] == "#EXTGRP:grupo legado"
         assert origin["raw_source_notes"] == "raw download"
@@ -212,7 +213,7 @@ def test_catalog_direct_export_preserves_rendered_extinf_contract(
         catalog.record_entry(run, entry, 1)
         catalog.record_validation(run, entry, True, "ok", None, False)
         origin = catalog.connection.execute(
-            "SELECT raw_attrs_json FROM stream_origins"
+            "SELECT raw_attrs_json FROM stream_origins_full"
         ).fetchone()
         persisted = json.loads(origin["raw_attrs_json"])
         assert persisted["_catalog_title_rendered"] == "1"

@@ -8494,7 +8494,7 @@ def _catalog_representative_entries(
                   s.name AS source_name,s.url_ref AS source_url,
                   v.secret_fingerprint,v.export_url_ref,v.authorization_fingerprint
              FROM validation_results r
-             JOIN stream_origins o ON o.run_id=r.run_id AND o.variant_id=r.variant_id
+             JOIN stream_origins_full o ON o.run_id=r.run_id AND o.variant_id=r.variant_id
              JOIN sources s ON s.source_id=o.source_id
              JOIN stream_variants v ON v.variant_id=o.variant_id
              WHERE o.run_id=?"""
@@ -9306,6 +9306,14 @@ def catalog_prune(
                     f"WHERE run_id NOT IN ({history_placeholders})",
                     keep_history,
                 )
+            orphan_payloads = catalog.connection.execute(
+                """DELETE FROM origin_payloads
+                    WHERE NOT EXISTS (
+                      SELECT 1 FROM stream_origins o
+                       WHERE o.payload_id=origin_payloads.payload_id
+                    )"""
+            )
+            deleted["origin_payloads"] = max(0, orphan_payloads.rowcount)
         catalog.connection.execute("VACUUM")
     after = path.stat().st_size
     return {

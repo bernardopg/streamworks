@@ -240,7 +240,10 @@ def test_catalog_backfill_structure_uses_only_run_owned_raw_files(
                 raw_path=str(fetch_path),
             )
         catalog.connection.execute(
-            "UPDATE stream_origins SET raw_title='',raw_attrs_json='{}' WHERE run_id=?",
+            """UPDATE origin_payloads SET raw_title='',raw_attrs_json='{}'
+                WHERE payload_id IN (
+                  SELECT payload_id FROM stream_origins WHERE run_id=?
+                )""",
             (run.run_id,),
         )
 
@@ -257,7 +260,8 @@ def test_catalog_backfill_structure_uses_only_run_owned_raw_files(
     }
     with CatalogStore(project_env["data"] / "catalog.db") as catalog:
         title = catalog.connection.execute(
-            "SELECT raw_title FROM stream_origins WHERE run_id=?", (run.run_id,)
+            "SELECT raw_title FROM stream_origins_full WHERE run_id=?",
+            (run.run_id,),
         ).fetchone()[0]
     assert title == "Canal Atualizado"
 
@@ -279,7 +283,10 @@ def test_catalog_legacy_backfill_restores_rendered_structure(
         catalog.upsert_run(run, status="completed")
         catalog.record_entry(run, entry, 1)
         catalog.connection.execute(
-            "UPDATE stream_origins SET raw_title='',raw_attrs_json='{}' WHERE run_id=?",
+            """UPDATE origin_payloads SET raw_title='',raw_attrs_json='{}'
+                WHERE payload_id IN (
+                  SELECT payload_id FROM stream_origins WHERE run_id=?
+                )""",
             (run.run_id,),
         )
     snapshot = project_env["tmp"] / "snapshots" / run.run_id
@@ -296,7 +303,7 @@ def test_catalog_legacy_backfill_restores_rendered_structure(
     assert result["origins_updated"] == 1
     with CatalogStore(project_env["data"] / "catalog.db") as catalog:
         row = catalog.connection.execute(
-            "SELECT raw_title,raw_attrs_json FROM stream_origins WHERE run_id=?",
+            "SELECT raw_title,raw_attrs_json FROM stream_origins_full WHERE run_id=?",
             (run.run_id,),
         ).fetchone()
     assert row["raw_title"] == "Canal Novo"

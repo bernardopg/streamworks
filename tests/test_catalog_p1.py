@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import os
 import sqlite3
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
+import iptv_catalog
 from iptv_catalog import (
     CATALOG_SCHEMA_VERSION,
     CatalogStore,
@@ -413,6 +415,95 @@ def test_canonical_taxonomy_covers_multilingual_groups_and_labels_them():
     assert canonical_group_label("unknown", "br") == "Brasil"
     assert canonical_group_label("unknown", "zz") == "ZZ"
     assert canonical_group_label("unknown", "unknown") == "Geral"
+
+
+def test_catalog_v4_migration_deduplicates_origin_payloads(
+    tmp_path: Path, monkeypatch
+) -> None:
+    path = tmp_path / "catalog.db"
+    connection = sqlite3.connect(path)
+    try:
+        connection.executescript(
+            """
+            CREATE TABLE pipeline_runs(
+              run_id TEXT PRIMARY KEY, started_at TEXT NOT NULL,
+              finished_at TEXT, config_hash TEXT NOT NULL DEFAULT '',
+              status TEXT NOT NULL, schema_version INTEGER NOT NULL DEFAULT 4
+            );
+            CREATE TABLE stream_variants(variant_id INTEGER PRIMARY KEY);
+            CREATE TABLE sources(source_id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+            CREATE TABLE validation_results(
+              run_id TEXT NOT NULL, variant_id INTEGER NOT NULL, status TEXT NOT NULL
+            );
+            CREATE TABLE stream_origins(
+              origin_id INTEGER PRIMARY KEY,
+              run_id TEXT NOT NULL REFERENCES pipeline_runs(run_id),
+              variant_id INTEGER NOT NULL REFERENCES stream_variants(variant_id),
+              source_id INTEGER NOT NULL REFERENCES sources(source_id),
+              raw_title TEXT NOT NULL,
+              raw_attrs_json TEXT NOT NULL,
+              raw_extra_json TEXT NOT NULL DEFAULT '[]',
+              raw_source_notes TEXT NOT NULL DEFAULT '',
+              source_group_raw TEXT NOT NULL,
+              ordinal INTEGER NOT NULL,
+              UNIQUE(run_id,source_id,ordinal)
+            );
+            CREATE INDEX idx_origins_run_variant
+              ON stream_origins(run_id,variant_id);
+            INSERT INTO pipeline_runs(run_id,started_at,status)
+              VALUES('run-a','2026-08-18T00:00:00+00:00','completed'),
+                    ('run-b','2026-08-19T00:00:00+00:00','completed');
+            INSERT INTO stream_variants VALUES(1),(2);
+            INSERT INTO sources VALUES(1,'fonte-a'),(2,'fonte-b');
+            INSERT INTO validation_results VALUES
+              ('run-a',1,'ok'),('run-b',1,'ok'),('run-b',2,'failed');
+            INSERT INTO stream_origins VALUES
+              (1,'run-a',1,1,'Canal','{}','[]','nota','grupo',1),
+              (2,'run-b',1,1,'Canal','{}','[]','nota','grupo',1),
+              (3,'run-b',2,2,'Outro','{}','[]','','grupo',1);
+            PRAGMA user_version=4;
+            """
+        )
+        connection.commit()
+    finally:
+        connection.close()
+
+    monkeypatch.setattr(iptv_pipeline, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(iptv_catalog, "CATALOG_SCHEMA_VERSION", 4)
+    reliability_before = iptv_pipeline.source_reliability(runs=2, min_total=1)
+    cutover_before = iptv_pipeline.catalog_cutover_status(required_runs=2)
+    monkeypatch.setattr(iptv_catalog, "CATALOG_SCHEMA_VERSION", 5)
+
+    with CatalogStore(path) as catalog:
+        assert catalog.connection.execute("PRAGMA user_version").fetchone()[0] == 5
+        assert (
+            catalog.connection.execute(
+                "SELECT COUNT(*) FROM stream_origins"
+            ).fetchone()[0]
+            == 3
+        )
+        assert (
+            catalog.connection.execute(
+                "SELECT COUNT(*) FROM origin_payloads"
+            ).fetchone()[0]
+            == 2
+        )
+        rows = catalog.connection.execute(
+            "SELECT raw_title FROM stream_origins_full ORDER BY origin_id"
+        ).fetchall()
+        assert [row[0] for row in rows] == ["Canal", "Canal", "Outro"]
+        assert catalog.connection.execute("PRAGMA foreign_key_check").fetchall() == []
+
+    assert iptv_pipeline.source_reliability(runs=2, min_total=1) == reliability_before
+    assert iptv_pipeline.catalog_cutover_status(required_runs=2) == cutover_before
+
+    with CatalogStore(path) as reopened:
+        assert (
+            reopened.connection.execute(
+                "SELECT COUNT(*) FROM origin_payloads"
+            ).fetchone()[0]
+            == 2
+        )
 
 
 def test_normalize_publishes_canonical_group_and_keeps_the_raw_one(

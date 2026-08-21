@@ -31,7 +31,7 @@ _SENSITIVE_QUERY_KEY = re.compile(
     re.IGNORECASE,
 )
 _TRANSIENT_FAILURES = ("timeout", "dns", "connect", "rate_limit", "429", "5xx")
-CATALOG_SCHEMA_VERSION = 4
+CATALOG_SCHEMA_VERSION = 5
 _QUICK_CHECKED_CATALOGS: set[Path] = set()
 _URL_IN_METADATA = re.compile(r"(?:https?|rtmps?)://[^\s\"']+", re.IGNORECASE)
 
@@ -981,6 +981,27 @@ def _private_directory(path: Path) -> None:
         pass
 
 
+def _origin_payload_hash(
+    raw_title: str,
+    raw_attrs_json: str,
+    raw_extra_json: str,
+    raw_source_notes: str,
+    source_group_raw: str,
+) -> str:
+    payload = json.dumps(
+        [
+            raw_title,
+            raw_attrs_json,
+            raw_extra_json,
+            raw_source_notes,
+            source_group_raw,
+        ],
+        ensure_ascii=False,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return hashlib.sha256(payload).hexdigest()
+
+
 class CatalogStore:
     """Repositório SQLite local do catálogo, seguro para reabrir em cada estágio."""
 
@@ -999,6 +1020,7 @@ class CatalogStore:
         self._variant_ids: dict[str, int] = {}
         self._logo_asset_keys: dict[str, int] = {}
         self._source_ids: dict[tuple[str, str], int] = {}
+        self._origin_payload_ids: dict[str, int] = {}
         self._check_integrity()
         self.migrate()
         self._secure_database_files()
@@ -1072,6 +1094,9 @@ class CatalogStore:
             version = 3
         if version == 3:
             self._migrate_v3_to_v4()
+            version = 4
+        if version == 4:
+            self._migrate_v4_to_v5()
             return
         self.connection.executescript("""
                 BEGIN IMMEDIATE;
@@ -1099,12 +1124,22 @@ class CatalogStore:
                   secret_fingerprint TEXT NOT NULL DEFAULT '',
                   UNIQUE(stream_id, export_url_ref, authorization_fingerprint)
                 );
-                CREATE TABLE IF NOT EXISTS stream_origins (
-                  origin_id INTEGER PRIMARY KEY, run_id TEXT NOT NULL REFERENCES pipeline_runs(run_id), variant_id INTEGER NOT NULL REFERENCES stream_variants(variant_id),
-                  source_id INTEGER NOT NULL REFERENCES sources(source_id), raw_title TEXT NOT NULL, raw_attrs_json TEXT NOT NULL,
-                  raw_extra_json TEXT NOT NULL DEFAULT '[]', raw_source_notes TEXT NOT NULL DEFAULT '',
-                  source_group_raw TEXT NOT NULL, ordinal INTEGER NOT NULL, UNIQUE(run_id, source_id, ordinal)
-                );
+            CREATE TABLE IF NOT EXISTS origin_payloads (
+              payload_id INTEGER PRIMARY KEY, payload_sha256 TEXT NOT NULL UNIQUE,
+              raw_title TEXT NOT NULL, raw_attrs_json TEXT NOT NULL,
+              raw_extra_json TEXT NOT NULL, raw_source_notes TEXT NOT NULL,
+              source_group_raw TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS stream_origins (
+              origin_id INTEGER PRIMARY KEY, run_id TEXT NOT NULL REFERENCES pipeline_runs(run_id), variant_id INTEGER NOT NULL REFERENCES stream_variants(variant_id),
+              source_id INTEGER NOT NULL REFERENCES sources(source_id), payload_id INTEGER NOT NULL REFERENCES origin_payloads(payload_id),
+              ordinal INTEGER NOT NULL, UNIQUE(run_id, source_id, ordinal)
+            );
+            CREATE VIEW IF NOT EXISTS stream_origins_full AS
+              SELECT o.origin_id,o.run_id,o.variant_id,o.source_id,o.payload_id,o.ordinal,
+                     p.raw_title,p.raw_attrs_json,p.raw_extra_json,p.raw_source_notes,p.source_group_raw
+                FROM stream_origins o
+                JOIN origin_payloads p ON p.payload_id=o.payload_id;
                 CREATE TABLE IF NOT EXISTS channel_resolutions (
                   run_id TEXT NOT NULL REFERENCES pipeline_runs(run_id), variant_id INTEGER NOT NULL REFERENCES stream_variants(variant_id),
                   channel_key TEXT NOT NULL, strategy TEXT NOT NULL, confidence REAL NOT NULL, title_normalized TEXT NOT NULL,
@@ -1127,12 +1162,13 @@ class CatalogStore:
                   etag TEXT, last_modified TEXT, final_url_ref TEXT, duration_ms REAL,
                   PRIMARY KEY(run_id, variant_id, logo_key)
                 );
-                CREATE INDEX IF NOT EXISTS idx_stream_variants_stream ON stream_variants(stream_id);
-                CREATE INDEX IF NOT EXISTS idx_origins_run_variant ON stream_origins(run_id, variant_id);
+            CREATE INDEX IF NOT EXISTS idx_stream_variants_stream ON stream_variants(stream_id);
+            CREATE INDEX IF NOT EXISTS idx_origins_run_variant ON stream_origins(run_id, variant_id);
+            CREATE INDEX IF NOT EXISTS idx_origins_payload ON stream_origins(payload_id);
                 CREATE INDEX IF NOT EXISTS idx_validation_run_variant ON validation_results(run_id, variant_id);
                 CREATE INDEX IF NOT EXISTS idx_validation_variant_checked ON validation_results(variant_id, checked_at DESC);
                 CREATE INDEX IF NOT EXISTS idx_logo_observations_expires ON logo_observations(expires_at);
-                PRAGMA user_version=4;
+            PRAGMA user_version=5;
                 COMMIT;
             """)
 
@@ -1181,8 +1217,152 @@ class CatalogStore:
             # UPDATE não garante remover os bytes antigos das páginas livres;
             # reescrever e truncar o WAL evita que um token v1 permaneça no
             # banco operacional após a migração de privacidade.
-            self.connection.execute("VACUUM")
-            self.connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        self.connection.execute("VACUUM")
+        self.connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+
+    def _migrate_v4_to_v5(self) -> None:
+        """Deduplica o payload textual repetido por origem e por run."""
+        self.connection.execute("BEGIN IMMEDIATE")
+        try:
+            origins_exist = self.connection.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='stream_origins'"
+            ).fetchone()
+            if origins_exist is None:
+                self.connection.execute("PRAGMA user_version=5")
+                self.connection.execute("COMMIT")
+                return
+            origin_columns = {
+                str(row[1])
+                for row in self.connection.execute(
+                    "PRAGMA table_info(stream_origins)"
+                ).fetchall()
+            }
+            if "payload_id" in origin_columns:
+                self.connection.execute("PRAGMA user_version=5")
+                self.connection.execute("COMMIT")
+                return
+            self.connection.execute(
+                """CREATE TABLE origin_payloads (
+                  payload_id INTEGER PRIMARY KEY,
+                  payload_sha256 TEXT NOT NULL UNIQUE,
+                  raw_title TEXT NOT NULL,
+                  raw_attrs_json TEXT NOT NULL,
+                  raw_extra_json TEXT NOT NULL,
+                  raw_source_notes TEXT NOT NULL,
+                  source_group_raw TEXT NOT NULL
+                )"""
+            )
+            self.connection.execute(
+                """CREATE TABLE stream_origins_v5 (
+                  origin_id INTEGER PRIMARY KEY,
+                  run_id TEXT NOT NULL REFERENCES pipeline_runs(run_id),
+                  variant_id INTEGER NOT NULL REFERENCES stream_variants(variant_id),
+                  source_id INTEGER NOT NULL REFERENCES sources(source_id),
+                  payload_id INTEGER NOT NULL REFERENCES origin_payloads(payload_id),
+                  ordinal INTEGER NOT NULL,
+                  UNIQUE(run_id, source_id, ordinal)
+                )"""
+            )
+            cursor = self.connection.execute(
+                """SELECT origin_id,run_id,variant_id,source_id,ordinal,
+                          raw_title,raw_attrs_json,raw_extra_json,
+                          raw_source_notes,source_group_raw
+                     FROM stream_origins ORDER BY origin_id"""
+            )
+            payload_ids: dict[str, int] = {}
+            copied = 0
+            while rows := cursor.fetchmany(5000):
+                payloads: dict[str, tuple[str, str, str, str, str]] = {}
+                hashed_rows: list[tuple[sqlite3.Row, str]] = []
+                for row in rows:
+                    values = (
+                        str(row["raw_title"]),
+                        str(row["raw_attrs_json"]),
+                        str(row["raw_extra_json"]),
+                        str(row["raw_source_notes"]),
+                        str(row["source_group_raw"]),
+                    )
+                    digest = _origin_payload_hash(*values)
+                    payloads.setdefault(digest, values)
+                    hashed_rows.append((row, digest))
+                missing = {
+                    digest: values
+                    for digest, values in payloads.items()
+                    if digest not in payload_ids
+                }
+                if missing:
+                    self.connection.executemany(
+                        """INSERT INTO origin_payloads(
+                               payload_sha256,raw_title,raw_attrs_json,
+                               raw_extra_json,raw_source_notes,source_group_raw
+                           ) VALUES(?,?,?,?,?,?)
+                           ON CONFLICT(payload_sha256) DO NOTHING""",
+                        ((digest, *values) for digest, values in missing.items()),
+                    )
+                    digests = list(missing)
+                    for offset in range(0, len(digests), 500):
+                        chunk = digests[offset : offset + 500]
+                        placeholders = ",".join("?" for _digest in chunk)
+                        payload_ids.update(
+                            (str(row[0]), int(row[1]))
+                            for row in self.connection.execute(
+                                f"SELECT payload_sha256,payload_id FROM origin_payloads WHERE payload_sha256 IN ({placeholders})",
+                                chunk,
+                            )
+                        )
+                self.connection.executemany(
+                    """INSERT INTO stream_origins_v5(
+                           origin_id,run_id,variant_id,source_id,payload_id,ordinal
+                       ) VALUES(?,?,?,?,?,?)""",
+                    (
+                        (
+                            int(row["origin_id"]),
+                            str(row["run_id"]),
+                            int(row["variant_id"]),
+                            int(row["source_id"]),
+                            payload_ids[digest],
+                            int(row["ordinal"]),
+                        )
+                        for row, digest in hashed_rows
+                    ),
+                )
+                copied += len(rows)
+            original = int(
+                self.connection.execute(
+                    "SELECT COUNT(*) FROM stream_origins"
+                ).fetchone()[0]
+            )
+            if copied != original:
+                raise RuntimeError(
+                    f"catalog origin migration copied {copied}/{original} rows"
+                )
+            self.connection.execute("DROP INDEX IF EXISTS idx_origins_run_variant")
+            self.connection.execute("DROP TABLE stream_origins")
+            self.connection.execute(
+                "ALTER TABLE stream_origins_v5 RENAME TO stream_origins"
+            )
+            self.connection.execute(
+                "CREATE INDEX idx_origins_run_variant ON stream_origins(run_id,variant_id)"
+            )
+            self.connection.execute(
+                "CREATE INDEX idx_origins_payload ON stream_origins(payload_id)"
+            )
+            self.connection.execute(
+                """CREATE VIEW stream_origins_full AS
+                   SELECT o.origin_id,o.run_id,o.variant_id,o.source_id,
+                          o.payload_id,o.ordinal,p.raw_title,p.raw_attrs_json,
+                          p.raw_extra_json,p.raw_source_notes,p.source_group_raw
+                     FROM stream_origins o
+                     JOIN origin_payloads p ON p.payload_id=o.payload_id"""
+            )
+            self.connection.execute("PRAGMA user_version=5")
+        except Exception:
+            self.connection.execute("ROLLBACK")
+            raise
+        else:
+            self.connection.execute("COMMIT")
+        self.connection.execute("VACUUM")
+        self.connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
 
     def _migrate_v2_to_v3(self) -> None:
         """Acrescenta detalhes estruturais M3U sem introduzir dados sensíveis.
@@ -1281,6 +1461,7 @@ class CatalogStore:
             self._variant_ids.clear()
             self._logo_asset_keys.clear()
             self._source_ids.clear()
+            self._origin_payload_ids.clear()
             raise
         else:
             self.connection.execute("COMMIT")
@@ -1411,6 +1592,44 @@ class CatalogStore:
         self._variant_ids[secret] = variant_id
         return variant_id
 
+    def _origin_payload_id(
+        self,
+        raw_title: str,
+        raw_attrs_json: str,
+        raw_extra_json: str,
+        raw_source_notes: str,
+        source_group_raw: str,
+    ) -> int:
+        values = (
+            raw_title,
+            raw_attrs_json,
+            raw_extra_json,
+            raw_source_notes,
+            source_group_raw,
+        )
+        digest = _origin_payload_hash(*values)
+        if cached := self._origin_payload_ids.get(digest):
+            return cached
+        self.connection.execute(
+            """INSERT INTO origin_payloads(
+                   payload_sha256,raw_title,raw_attrs_json,raw_extra_json,
+                   raw_source_notes,source_group_raw
+               ) VALUES(?,?,?,?,?,?)
+               ON CONFLICT(payload_sha256) DO NOTHING""",
+            (digest, *values),
+        )
+        row = self.connection.execute(
+            """SELECT payload_id,raw_title,raw_attrs_json,raw_extra_json,
+                      raw_source_notes,source_group_raw
+                 FROM origin_payloads WHERE payload_sha256=?""",
+            (digest,),
+        ).fetchone()
+        if row is None or tuple(str(value) for value in row[1:]) != values:
+            raise RuntimeError("catalog origin payload hash collision")
+        payload_id = int(row[0])
+        self._origin_payload_ids[digest] = payload_id
+        return payload_id
+
     def record_entry(
         self,
         run: PipelineRun,
@@ -1440,18 +1659,24 @@ class CatalogStore:
         extra = _safe_entry_extra(getattr(entry, "extra", []) or [])
         variant_id = self._variant_id(str(getattr(entry, "url", "")))
         source_id = self._source_id(source, source_url, group)
+        payload_id = self._origin_payload_id(
+            str(getattr(entry, "title", "")),
+            json.dumps(attrs, ensure_ascii=False, sort_keys=True),
+            json.dumps(extra, ensure_ascii=False),
+            notes,
+            group,
+        )
         self.connection.execute(
-            """INSERT INTO stream_origins(run_id,variant_id,source_id,raw_title,raw_attrs_json,raw_extra_json,raw_source_notes,source_group_raw,ordinal)
-            VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(run_id,source_id,ordinal) DO UPDATE SET variant_id=excluded.variant_id,raw_title=excluded.raw_title,raw_attrs_json=excluded.raw_attrs_json,raw_extra_json=excluded.raw_extra_json,raw_source_notes=excluded.raw_source_notes,source_group_raw=excluded.source_group_raw""",
+            """INSERT INTO stream_origins(
+                   run_id,variant_id,source_id,payload_id,ordinal
+               ) VALUES(?,?,?,?,?)
+               ON CONFLICT(run_id,source_id,ordinal) DO UPDATE SET
+                 variant_id=excluded.variant_id,payload_id=excluded.payload_id""",
             (
                 run.run_id,
                 variant_id,
                 source_id,
-                str(getattr(entry, "title", "")),
-                json.dumps(attrs, ensure_ascii=False, sort_keys=True),
-                json.dumps(extra, ensure_ascii=False),
-                notes,
-                group,
+                payload_id,
                 ordinal,
             ),
         )
@@ -1503,16 +1728,19 @@ class CatalogStore:
         extra = _safe_entry_extra(getattr(entry, "extra", []) or [])
         source_id = self._source_id(source, source_url, group)
         variant_id = self._variant_id(str(getattr(entry, "url", "")))
+        payload_id = self._origin_payload_id(
+            str(getattr(entry, "title", "")),
+            json.dumps(attrs, ensure_ascii=False, sort_keys=True),
+            json.dumps(extra, ensure_ascii=False),
+            notes,
+            group,
+        )
         result = self.connection.execute(
             """UPDATE stream_origins
-                  SET raw_title=?,raw_attrs_json=?,raw_extra_json=?,raw_source_notes=?,source_group_raw=?
-                WHERE run_id=? AND source_id=? AND ordinal=? AND variant_id=?""",
+               SET payload_id=?
+               WHERE run_id=? AND source_id=? AND ordinal=? AND variant_id=?""",
             (
-                str(getattr(entry, "title", "")),
-                json.dumps(attrs, ensure_ascii=False, sort_keys=True),
-                json.dumps(extra, ensure_ascii=False),
-                notes,
-                group,
+                payload_id,
                 run.run_id,
                 source_id,
                 ordinal,
@@ -1540,16 +1768,19 @@ class CatalogStore:
             if value.startswith(("#EXTVLCOPT", "#KODIPROP", "#EXTGRP"))
         ]
         variant_id = self._variant_id(str(getattr(entry, "url", "")))
+        payload_id = self._origin_payload_id(
+            str(getattr(entry, "title", "")),
+            json.dumps(attrs, ensure_ascii=False, sort_keys=True),
+            json.dumps(extra, ensure_ascii=False),
+            _sanitize_catalog_metadata(str(getattr(entry, "source_notes", ""))),
+            str(getattr(entry, "source_group", "")),
+        )
         result = self.connection.execute(
             """UPDATE stream_origins
-                  SET raw_title=?,raw_attrs_json=?,raw_extra_json=?,raw_source_notes=?,source_group_raw=?
-                WHERE run_id=? AND variant_id=?""",
+               SET payload_id=?
+               WHERE run_id=? AND variant_id=?""",
             (
-                str(getattr(entry, "title", "")),
-                json.dumps(attrs, ensure_ascii=False, sort_keys=True),
-                json.dumps(extra, ensure_ascii=False),
-                _sanitize_catalog_metadata(str(getattr(entry, "source_notes", ""))),
-                str(getattr(entry, "source_group", "")),
+                payload_id,
                 run.run_id,
                 variant_id,
             ),

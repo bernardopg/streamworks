@@ -140,7 +140,6 @@ def test_suggest_and_apply_blocked_hosts(project_env):
         results += [(offset, url, False) for url in urls_dead]
         results += [(offset, url, True) for url in urls_alive]
     _seed_catalog(project_env["data"], results)
-
     suggestions = iptv_pipeline.suggest_blocked_hosts(runs=2, min_streams=3)
     assert [s["host"] for s in suggestions] == ["dead.example"]
     assert suggestions[0]["streams"] == 3
@@ -596,6 +595,37 @@ def test_catalog_prune_drops_old_runs_and_keeps_the_reliability_series(project_e
     for offset in range(1, 6):
         results.append((offset, f"https://host.example/{offset}.ts", True))
     _seed_catalog(project_env["data"], results)
+    with CatalogStore(project_env["data"] / "catalog.db") as catalog:
+        with catalog.transaction():
+            catalog.record_entry(
+                PipelineRun("run-5", "2026-07-15T00:00:00", "cfg"),
+                SimpleNamespace(
+                    url="https://host.example/5.ts",
+                    title="Canal",
+                    attrs={},
+                    source="fonte",
+                    source_url="https://fonte.example/list.m3u",
+                    source_group="grupo",
+                    extra=[],
+                ),
+                1,
+            )
+        kept_payload_id = int(
+            catalog.connection.execute(
+                """SELECT o.payload_id FROM stream_origins o
+                     JOIN pipeline_runs r ON r.run_id=o.run_id
+                     ORDER BY r.started_at DESC LIMIT 1"""
+            ).fetchone()[0]
+        )
+        catalog.connection.execute(
+            """INSERT INTO origin_payloads(
+                   payload_sha256,raw_title,raw_attrs_json,raw_extra_json,
+                   raw_source_notes,source_group_raw
+               ) VALUES('orphan-test','orphan','{}','[]','','')"""
+        )
+        orphan_payload_id = int(
+            catalog.connection.execute("SELECT last_insert_rowid()").fetchone()[0]
+        )
 
     dry = iptv_pipeline.catalog_prune(keep_runs=2, history_runs=3, dry_run=True)
     assert dry["dry_run"] is True
@@ -617,11 +647,26 @@ def test_catalog_prune_drops_old_runs_and_keeps_the_reliability_series(project_e
         origins = catalog.connection.execute(
             "SELECT COUNT(DISTINCT run_id) FROM stream_origins"
         ).fetchone()[0]
+        orphan_payloads = catalog.connection.execute(
+            """SELECT COUNT(*) FROM origin_payloads p
+                WHERE NOT EXISTS (
+                  SELECT 1 FROM stream_origins o WHERE o.payload_id=p.payload_id
+                )"""
+        ).fetchone()[0]
+        remaining_payload_ids = {
+            int(row[0])
+            for row in catalog.connection.execute(
+                "SELECT payload_id FROM origin_payloads"
+            )
+        }
     # Fatos pesados usam a janela curta; séries históricas usam janela maior e
     # deixam de crescer indefinidamente.
     assert runs == 5
     assert validations == 3
     assert origins <= 2
+    assert orphan_payloads == 0
+    assert kept_payload_id in remaining_payload_ids
+    assert orphan_payload_id not in remaining_payload_ids
 
 
 def test_catalog_prune_windows_ignore_empty_maintenance_runs(project_env):
