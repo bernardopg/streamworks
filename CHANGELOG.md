@@ -7,6 +7,82 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Corrigido
+
+- As prateleiras temáticas passaram a receber os canais das fontes que nenhum
+  profile lista. `config/profiles.json` cura cada prateleira por fonte e o
+  allowlist só cresce à mão: 54 fontes descobertas depois (~7,6 mil canais,
+  entre elas `br-galsfw-live` e `br-xkzin-02`) caíam apenas em "Todos".
+  Era por isso que Esportes exibia **um** SporTV enquanto a busca global achava
+  33, e nenhum Premiere. A repescagem reaproveita as mesmas palavras-chave dos
+  profiles temáticos, ignorando só o allowlist de fontes (Esportes: 36 → 389
+  grupos; SporTV 1 → 3 cards com todos os feeds; Premiere 0 → 8 cards).
+- O teto `max_entries` continua valendo na repescagem, mas conta CARDS em vez de
+  entradas e nunca parte uma família já exibida: sem isso, o orçamento da
+  prateleira era gasto pelas variantes de um mesmo canal e SporTV 4 / SPORTV
+  PLUS sumiam no meio da lista.
+- Número de canal com zero à esquerda deixou de criar card paralelo:
+  "Sportv 01" é o SporTV e "Sportv 02" é o SPORTV 2 (mesmo para "Espn 01",
+  "Cazé TV 01", "Canal Goat 01"). "Premiere Clubes", "Premiere 1",
+  "Premiere 01 Clubes" e "Premiere FC" passaram a ser um grupo só.
+- A busca por grupos passou a comparar também os títulos das variantes e a
+  marca. O card mostra uma grafia só, então procurar "clubes" (card exibido
+  como "Premiere 1") ou "sportv 01" não achava nada.
+- O filtro de marca da sidebar passou a ser resolvido no servidor
+  (`/api/channel-groups?brand=`). Filtrando apenas as páginas já baixadas, uma
+  prateleira com centenas de grupos mostrava um único SporTV e parava de
+  paginar — o sintoma que abriu esta investigação.
+- A sigla de país no fim do nome passou a ser reconhecida como edição, e não
+  como parte da marca: "Dazn 01 Br" e "Dazn 01 Pt" seguem em cards separados,
+  mas sob uma única emissora DAZN. Antes cada edição virava uma marca própria
+  ("DAZN 1 BR", "DAZN 1 PT") e o filtro da sidebar exibia nove itens de um card
+  cada. Nome por extenso continua sendo nome ("TV Brasil", "RTP Portugal").
+- O carimbo de idioma/gênero/provedor antes da barra deixou de virar nome de
+  canal: "MIXER | ESPN" é o ESPN daquela fonte, não um card órfão. Quando o
+  carimbo é país ("AR | SEE TV"), ele agora vira edição em vez de ser
+  descartado, e casa com a grafia "AR: SEE TV". "ADN | CL" (nome + país, no
+  sentido oposto) segue intacto.
+- As duas grafias do canal 1 de uma família numerada passaram a cair no mesmo
+  card. Uma fonte escreve "Dazn 01…Dazn 05" e outra "Dazn 1…Dazn 5"; os canais
+  2 a 5 já casavam, mas o 1 rachava em dois. A fusão exige evidência no
+  catálogo (o mesmo nome precisa aparecer com zero à esquerda), então "Arte 1",
+  "RTP 1" e "RAI 1" — que são nome próprio — continuam separados do "Arte", do
+  "RTP" e do "RAI".
+
+### Corrigido (Android)
+
+- O app agrupava o catálogo local com uma cópia defasada da regra do backend:
+  `ChannelGrouping.kt` usava o nome-base como chave, sem país, sem pontuação
+  normalizada e sem os apelidos de marca. O mesmo canal rendia cards diferentes
+  no desktop e no celular. O port foi realinhado e a fixture
+  `tests/fixtures/channel_grouping_parity.json` — 428 títulos do catálogo real
+  — agora é lida pelas duas suítes: divergir quebra Python e Kotlin ao mesmo
+  tempo. Regerar com `tools/gen_grouping_parity_fixture.py`.
+- Título com emoji, CJK, hangul ou cirílico deixou de ser destruído na leitura.
+  A correção de mojibake usava a substituição padrão do Java, que troca por `?`
+  todo caractere fora do cp1252: "Cazetv 🇧🇷⚽" chegava como "Cazetv ????" e os
+  programas da mesma emissora ("KBS 신사와 아가씨", "KBS 무슨일이") colapsavam
+  todos no card "KBS". Agora o encode precisa ser sem perda, como no Python.
+- A chave de grupo perdia nomes não-latinos porque o `\w` do Java é ASCII:
+  "2004年春晚" virava "2004".
+- A prateleira temática do app recebeu a mesma repescagem do backend — sem ela,
+  o Android reproduzia o bug do SporTV mesmo depois do servidor corrigido.
+
+### Desempenho
+
+- `_channel_base_name`, `_channel_group_key`, `_channel_brand` e
+  `_channel_display_name` agora são memorizados. Mesmo fazendo bem mais
+  trabalho por refresh, o catálogo completo recarrega em 7,8 s (antes 8,3 s).
+
+### Alterado
+
+- Dependências do Hub atualizadas dentro do intervalo semver declarado
+  (Electron 42.9.3, Playwright 1.62.1, hls.js 1.7.1, lucide-react 1.33.0,
+  mpegts.js 1.8.2, postcss 8.5.26, typescript-eslint 8.67.0 e os `@types`).
+  As trocas de major (React 19, Tailwind 4, Vite 8, Vitest 4, ESLint 10,
+  TypeScript 7, Electron 43) ficam para migrações próprias — são breaking
+  change e não cabem numa correção de agrupamento.
+
 ## [1.7.2] - 2026-08-23
 
 ### Corrigido
