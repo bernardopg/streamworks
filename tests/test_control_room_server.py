@@ -422,7 +422,10 @@ def test_remote_playlist_sync_creates_parent_and_replaces_catalog_atomically(
     monkeypatch.setattr(crs, "urlopen", fake_urlopen)
     state: dict[str, str] = {}
 
-    assert crs._sync_remote_playlist_once(state) == f"atualizado ({len(body)} bytes)"
+    # O status carrega a adoção do snapshot: sem republicar, a playlist nova em
+    # current/ nunca chegaria ao catálogo servido.
+    status = crs._sync_remote_playlist_once(state)
+    assert status.startswith(f"atualizado ({len(body)} bytes); snapshot publicado")
     assert current_dir.is_dir()
     assert (current_dir / "functional.m3u").read_bytes() == body
     assert not (current_dir / "functional.m3u.tmp").exists()
@@ -462,7 +465,9 @@ def test_remote_playlist_sync_retries_network_failures_with_escalating_timeout(
     monkeypatch.setattr(crs, "REMOTE_PLAYLIST_RETRY_DELAY", 0)
     monkeypatch.setattr(crs, "urlopen", flaky_urlopen)
 
-    assert crs._sync_remote_playlist_once({}) == f"atualizado ({len(body)} bytes)"
+    assert crs._sync_remote_playlist_once({}).startswith(
+        f"atualizado ({len(body)} bytes)"
+    )
     assert timeouts == list(crs.REMOTE_PLAYLIST_TIMEOUTS)
     assert (current_dir / "functional.m3u").read_bytes() == body
 

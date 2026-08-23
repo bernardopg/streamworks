@@ -274,7 +274,13 @@ from iptv_pipeline import (
     parse_playlist_file,
     render_dashboard,
 )  # noqa: E402
-from iptv_catalog import CANONICAL_GENRE_LABELS, CatalogStore  # noqa: E402
+from iptv_catalog import (
+    CANONICAL_GENRE_LABELS,
+    CatalogStore,
+    PipelineRun,
+    atomic_write_json,
+    publish_snapshot,
+)  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Channel catalog — organized by category for the Netflix-style UI
@@ -979,6 +985,52 @@ def _profile_matches_channel(channel: dict, profile: dict) -> bool:
     return True
 
 
+def _snapshot_playlist_path(name: str) -> Path | None:
+    """Resolve somente snapshot com manifesto consistente; legado é fallback."""
+    try:
+        pointer = json.loads(CURRENT_SNAPSHOT_POINTER.read_text(encoding="utf-8"))
+        run_id = str(pointer.get("run_id", ""))
+        snapshot = Path(str(pointer.get("snapshot", "")))
+        # O campo `snapshot` guarda caminho absoluto da máquina que gerou o
+        # ponteiro (/opt/streamworks/... no droplet). Ao sincronizar para
+        # outra instalação ele não resolve, e a UI caía silenciosamente na
+        # playlist legada. O run_id é portável: resolve pelo diretório local.
+        if not snapshot.is_dir() and run_id:
+            snapshot = SNAPSHOTS_DIR / run_id
+        manifest = json.loads((snapshot / "manifest.json").read_text(encoding="utf-8"))
+        if not snapshot.is_dir() or manifest.get("run_id") != pointer.get("run_id"):
+            return None
+        if name not in set(manifest.get("artifacts", [])):
+            return None
+        path = snapshot / name
+        expected = (manifest.get("sha256") or {}).get(name)
+        if not path.is_file() or not isinstance(expected, str):
+            return None
+        if hashlib.sha256(path.read_bytes()).hexdigest() != expected:
+            return None
+        return path
+    except (OSError, ValueError, TypeError, json.JSONDecodeError):
+        return None
+
+
+def _active_playlist_path() -> Path:
+    """Fonte única da playlist ativa, compartilhada pelo catálogo e pela allowlist.
+
+    Antes cada consumidor resolvia por conta própria: o catálogo preferia o
+    snapshot publicado e o proxy lia direto ``playlists/current``. Quando as duas
+    gerações divergiam — o sync remoto reescreve só ``current/`` — a UI listava
+    canais que o proxy recusava com 403. Resolver no mesmo lugar torna esse
+    descompasso impossível por construção.
+    """
+    snapshot = _snapshot_playlist_path("functional.m3u")
+    if snapshot is not None:
+        return snapshot
+    functional = CURRENT_DIR / "functional.m3u"
+    if functional.exists():
+        return functional
+    return CURRENT_DIR / "normalized.m3u"
+
+
 class ChannelStore:
     """Thread-safe in-memory channel catalog backed by functional.m3u / normalized.m3u."""
 
@@ -1000,45 +1052,11 @@ class ChannelStore:
         )
 
     def _playlist_path(self) -> Path:
-        snapshot = self._snapshot_playlist_path("functional.m3u")
-        if snapshot is not None:
-            return snapshot
-        functional = CURRENT_DIR / "functional.m3u"
-        if functional.exists():
-            return functional
-        return CURRENT_DIR / "normalized.m3u"
+        return _active_playlist_path()
 
-    @staticmethod
-    def _snapshot_playlist_path(name: str) -> Path | None:
-        """Resolve somente snapshot com manifesto consistente; legado é fallback."""
-        try:
-            pointer = json.loads(CURRENT_SNAPSHOT_POINTER.read_text(encoding="utf-8"))
-            run_id = str(pointer.get("run_id", ""))
-            snapshot = Path(str(pointer.get("snapshot", "")))
-            # O campo `snapshot` guarda caminho absoluto da máquina que gerou o
-            # ponteiro (/opt/streamworks/... no droplet). Ao sincronizar para
-            # outra instalação ele não resolve, e a UI caía silenciosamente na
-            # playlist legada. O run_id é portável: resolve pelo diretório local.
-            if not snapshot.is_dir() and run_id:
-                snapshot = SNAPSHOTS_DIR / run_id
-            manifest = json.loads(
-                (snapshot / "manifest.json").read_text(encoding="utf-8")
-            )
-            if not snapshot.is_dir() or manifest.get("run_id") != pointer.get("run_id"):
-                return None
-            if name not in set(manifest.get("artifacts", [])):
-                return None
-            path = snapshot / name
-            expected = (manifest.get("sha256") or {}).get(name)
-            if not path.is_file() or not isinstance(expected, str):
-                return None
-            import hashlib
-
-            if hashlib.sha256(path.read_bytes()).hexdigest() != expected:
-                return None
-            return path
-        except (OSError, ValueError, TypeError, json.JSONDecodeError):
-            return None
+    #: Alias histórico: a resolução é de módulo porque a allowlist do proxy e o
+    #: publicador de snapshot precisam dela sem depender do catálogo.
+    _snapshot_playlist_path = staticmethod(_snapshot_playlist_path)
 
     def _get_profiles_mtime(self) -> float:
         """Retorna o mtime mais recente entre os arquivos de perfil gerados."""
@@ -1748,10 +1766,13 @@ class HlsRelay:
         self.dynamic_urls: set[str] = set()
 
     def _current_library(self) -> Path:
-        functional = CURRENT_DIR / "functional.m3u"
-        if functional.exists():
-            return functional
-        return CURRENT_DIR / "normalized.m3u"
+        """Mesma playlist que o catálogo serve — ver ``_active_playlist_path``.
+
+        A allowlist existe para impedir que o proxy vire SSRF aberto, não para
+        arbitrar geração de catálogo. Lendo outro arquivo que a UI, ela barrava
+        canais legítimos que o próprio Hub tinha acabado de listar.
+        """
+        return _active_playlist_path()
 
     def refresh(self) -> None:
         path = self._current_library()
@@ -4345,7 +4366,83 @@ def _sync_remote_playlist_once(state: dict[str, str]) -> str:
         return f"falha ao gravar: {exc}"
     state["etag"] = etag
     state["last_modified"] = last_modified
-    return f"atualizado ({len(body)} bytes)"
+    return f"atualizado ({len(body)} bytes); {_ensure_active_snapshot()}"
+
+
+#: Snapshots adotados a partir de uma playlist já materializada em
+#: `playlists/current` (sync remoto). O prefixo distingue do `run_id` UUID que o
+#: pipeline gera, e o sufixo é o digest do conteúdo: republicar os mesmos bytes
+#: é idempotente e qualquer mudança real invalida os caches versionados por run.
+ADOPTED_SNAPSHOT_PREFIX = "current-"
+
+
+def _publish_playlist_snapshot(playlist: Path) -> str:
+    """Publica ``playlist`` como snapshot verificado e move o ponteiro para ele.
+
+    Tudo que o Hub serve — `/api/channels`, catalog-v2, o contrato do Android e
+    a allowlist do proxy — resolve pelo snapshot apontado por `current.json`. O
+    sync remoto grava somente `playlists/current/functional.m3u`, então sem esta
+    adoção a playlist nova ficava invisível: o catálogo continuava na geração
+    anterior indefinidamente.
+
+    O snapshot declara no manifesto apenas o artefato que ele de fato contém, e
+    não herda `normalized.m3u`/`profiles` de uma geração local antiga — misturar
+    gerações é justamente o que `publish_snapshot` existe para evitar.
+    """
+    digest = hashlib.sha256(playlist.read_bytes()).hexdigest()
+    run_id = f"{ADOPTED_SNAPSHOT_PREFIX}{digest[:32]}"
+    mtime = playlist.stat().st_mtime
+    run = PipelineRun(
+        run_id=run_id,
+        started_at=time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(mtime)),
+        config_hash=digest,
+    )
+    try:
+        publish_snapshot(
+            run,
+            source_dir=playlist.parent,
+            snapshots_dir=SNAPSHOTS_DIR,
+            pointer_path=CURRENT_SNAPSHOT_POINTER,
+            report_path=REPORTS_DIR / "snapshot-adoption.json",
+            artifacts=(playlist.name,),
+        )
+    except FileExistsError:
+        # Mesmo conteúdo já publicado: só o ponteiro pode estar atrasado (ex.:
+        # o processo morreu entre gravar o snapshot e trocar o ponteiro).
+        snapshot = SNAPSHOTS_DIR / run_id
+        try:
+            manifest = json.loads(
+                (snapshot / "manifest.json").read_text(encoding="utf-8")
+            )
+        except (OSError, json.JSONDecodeError) as exc:
+            return f"snapshot {run_id} ilegível: {exc}"
+        atomic_write_json(
+            CURRENT_SNAPSHOT_POINTER, {**manifest, "snapshot": str(snapshot)}
+        )
+    except (OSError, ValueError) as exc:
+        # Publicar é melhor-esforço: falhar aqui não pode derrubar o servidor
+        # nem apagar o catálogo que já está sendo servido.
+        return f"falha ao publicar snapshot: {exc}"
+    return f"snapshot publicado ({run_id})"
+
+
+def _ensure_active_snapshot() -> str:
+    """Garante que o ponteiro publicado descreve a playlist mais recente.
+
+    Barato no caminho comum: só compara mtime. Roda no boot para consertar um
+    ponteiro que ficou para trás e depois de cada sync remoto bem-sucedido.
+    """
+    functional = CURRENT_DIR / "functional.m3u"
+    if not functional.is_file():
+        return "sem functional.m3u em current/"
+    published = _snapshot_playlist_path("functional.m3u")
+    if published is not None:
+        try:
+            if published.stat().st_mtime >= functional.stat().st_mtime:
+                return "snapshot atual"
+        except OSError:
+            pass
+    return _publish_playlist_snapshot(functional)
 
 
 def _remote_playlist_sync_loop() -> None:
@@ -4390,6 +4487,10 @@ def main() -> int:
 
     ensure_dashboard()
     mpv = MpvController(MPV_SOCKET)
+    # Antes de qualquer leitura: se o sync remoto (ou uma cópia manual) deixou uma
+    # playlist mais nova em current/ sem publicar, o Hub inteiro serviria a
+    # geração anterior até o próximo pipeline local.
+    print(f"[snapshot] {_ensure_active_snapshot()}", flush=True)
     relay = HlsRelay()
     relay.refresh()
     store = ChannelStore()

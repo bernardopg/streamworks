@@ -517,7 +517,7 @@ def test_remote_playlist_sync_handles_protocol_and_atomic_write(
     response.headers["ETag"] = '"v2"'
     response.headers["Last-Modified"] = "today"
     monkeypatch.setattr(crs, "urlopen", lambda *_args, **_kwargs: response)
-    assert crs._sync_remote_playlist_once(state) == "atualizado (8 bytes)"
+    assert crs._sync_remote_playlist_once(state).startswith("atualizado (8 bytes)")
     assert current.joinpath("functional.m3u").read_bytes() == b"#EXTM3U\n"
     assert state == {"etag": '"v2"', "last_modified": "today"}
 
