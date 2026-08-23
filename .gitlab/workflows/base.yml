@@ -96,7 +96,11 @@
       export PATH="$ANDROID_SDK_ROOT/platform-tools:$PATH"
       export PATH="$ANDROID_SDK_ROOT/emulator:$PATH"
     - yes | sdkmanager --licenses >/dev/null 2>&1 || true
-    - sdkmanager "platform-tools" "platforms;android-37" "build-tools;37.0.0" >/dev/null
+    # O pacote traz a versão MENOR no nome desde o Android 16 ("android-37.0",
+    # "android-37.1"); "platforms;android-37" não existe e o sdkmanager sai com
+    # erro. `compileSdk = 37` resolve para android-37.0 — verificado deixando o
+    # AGP baixar sozinho num SDK vazio.
+    - sdkmanager "platform-tools" "platforms;android-37.0" "build-tools;37.0.0" >/dev/null
     # Um `.android-sdk` residual do runner com `package.xml` mas sem binários
     # faz o sdkmanager considerar o pacote instalado e sair em 4s; o AGP então
     # aborta com "Installed Build Tools revision 37.0.0 is corrupted". Reinstala
