@@ -199,7 +199,14 @@ def test_videoplayer_supports_dash_internally() -> None:
     # dash não deve mais ser hard-fail para player externo; só erro de DRM pula
     # o retry pelo proxy, porque nele o resultado é sempre o mesmo.
     assert "tryDash(url, (drm) => (drm ? drmFail() : tryDash(proxied" in source
-    assert "dashRef.current.destroy()" in source
+    # dash.js lança string crua ('MediaPlayer not initialized!') se destroy() vier
+    # antes de initialize() terminar. Liberar sempre pelo helper guardado — e só
+    # publicar no ref depois de initialize() — mantém a exceção dentro do
+    # fallback em vez de virar unhandled rejection com o player preto.
+    assert "function destroyDash(" in source
+    assert "destroyDash(dashRef.current)" in source
+    assert "destroyDash(player)" in source
+    assert "dashRef.current.destroy()" not in source
 
 
 def test_videoplayer_lazy_loads_players_for_bundle_split() -> None:

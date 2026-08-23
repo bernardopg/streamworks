@@ -39,6 +39,9 @@ const h = vi.hoisted(() => ({
     updateSettings: ReturnType<typeof import('vitest')['vi']['fn']>
     destroy: ReturnType<typeof import('vitest')['vi']['fn']>
   }>,
+  // Simula dash.js estourando dentro de initialize() — acontece de verdade com
+  // MPD protegido, quando a detecção de CDM falha antes de o player existir.
+  dashInitializeThrows: false,
 }))
 
 function makeEmitter() {
@@ -158,13 +161,24 @@ vi.mock('dashjs', () => {
     () => ({
       create: () => {
         const em = makeEmitter()
+        let initialized = false
         const player = {
           handlers: em.handlers,
           emit: em.emit,
           on: em.on,
-          initialize: vi.fn(),
+          initialize: vi.fn(() => {
+            if (h.dashInitializeThrows) throw new Error('capabilities indisponíveis')
+            initialized = true
+          }),
           updateSettings: vi.fn(),
-          destroy: vi.fn(),
+          // Fiel ao dash.js: destroy() passa por attachView(), que lança uma
+          // string crua (não um Error) quando initialize() ainda não rodou. O
+          // mock antigo era um vi.fn() silencioso e por isso a suíte passava
+          // enquanto o app real morria no boot com unhandled rejection.
+          destroy: vi.fn(() => {
+            if (!initialized) throw 'MediaPlayer not initialized!'
+            initialized = false
+          }),
         }
         h.dashPlayers.push(player)
         return player
@@ -284,6 +298,7 @@ beforeEach(() => {
   h.mpegtsPlayers.length = 0
   h.logListeners.length = 0
   h.dashPlayers.length = 0
+  h.dashInitializeThrows = false
   installElectron()
   vi.mocked(fetchChannels).mockResolvedValue({
     ok: true,
@@ -790,6 +805,19 @@ describe('VideoPlayer - caminho DASH', () => {
     await waitErrorPanel()
     expect(screen.getByText(/Widevine/)).toBeInTheDocument()
     expect(h.dashPlayers.length).toBe(1)
+  })
+
+  it('estouro dentro de initialize() não escapa e o fallback continua', async () => {
+    // Regressão: destroy() de um player não inicializado lança string crua. Sem
+    // guarda, a exceção subia pelo catch do tryDash, virava unhandled rejection
+    // sem stack e o canal ficava preto — era o estado do app ao abrir com um MPD
+    // no topo do histórico.
+    h.dashInitializeThrows = true
+    renderPlayer({ channel: channel({ url: 'http://example.test/live.mpd' }) })
+    // Duas tentativas (direta e proxy) falham e a UI explica, sem travar.
+    await waitFor(() => expect(h.dashPlayers.length).toBe(2))
+    await waitErrorPanel()
+    expect(screen.getByText(/DASH falhou|DRM/)).toBeInTheDocument()
   })
 })
 

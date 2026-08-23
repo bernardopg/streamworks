@@ -68,6 +68,21 @@ function destroyMpegts(player: mpegts.Player): void {
   }
 }
 
+// dash.js lança a string crua 'MediaPlayer not initialized!' — não um Error —
+// sempre que um método é chamado antes de initialize() terminar, e destroy()
+// passa por attachView(), que é um deles. Sem este guarda a exceção escapava de
+// dentro do fallback: virava unhandled rejection sem stack, a cadeia de
+// recuperação nunca rodava e o canal ficava preto e mudo (reproduzido com o MPD
+// Widevine do SporTV 2, que é o primeiro item do histórico ao abrir o app).
+function destroyDash(player: dashjs.MediaPlayerClass | null): void {
+  if (!player) return
+  try {
+    player.destroy()
+  } catch {
+    // Player criado e nunca inicializado: não há recurso a liberar.
+  }
+}
+
 function getFocusableElements(root: HTMLElement): HTMLElement[] {
   return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR))
     .filter(el => el.tabIndex >= 0)
@@ -267,7 +282,8 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
     if (hlsRef.current) { hlsRef.current.destroy(); hlsRef.current = null }
     if (mpegtsRef.current) { destroyMpegts(mpegtsRef.current); mpegtsRef.current = null }
     for (const cleanup of loadCleanupRef.current.splice(0)) cleanup()
-    if (dashRef.current) { dashRef.current.destroy(); dashRef.current = null }
+    destroyDash(dashRef.current)
+    dashRef.current = null
     const video = videoRef.current
     if (video) {
       video.pause()
@@ -568,15 +584,21 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
       const dashjs = await loadDashjs()
       if (!stillCurrent()) return
       let failed = false
+      // Referência local: os handlers abaixo podem disparar durante o próprio
+      // initialize(), antes de dashRef receber o player. Liberar pelo ref
+      // deixaria a instância viva emitindo eventos sobre o <video> do canal
+      // seguinte.
+      let player: dashjs.MediaPlayerClass | null = null
       const failOnce = (drm = false) => {
         if (failed || !stillCurrent()) return
         failed = true
-        if (dashRef.current) { dashRef.current.destroy(); dashRef.current = null }
+        if (dashRef.current === player) dashRef.current = null
+        destroyDash(player)
+        player = null
         onFail(drm)
       }
       try {
-        const player = dashjs.MediaPlayer().create()
-        dashRef.current = player
+        player = dashjs.MediaPlayer().create()
         player.updateSettings({
           // dash.js loga cada falha de keySystem/robustness no console; o Hub
           // captura isso como erro do renderer e o buffer de logs vira ruído.
@@ -599,6 +621,9 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
         player.on(dashjs.MediaPlayer.events.PLAYBACK_ERROR, () => failOnce())
         // autoplay=true; dash.js cuida do attach e do fetch (passa pelo proxy iptv://).
         player.initialize(video, src, true)
+        // Só depois de initialize() o player aceita destroy(); publicá-lo no ref
+        // antes disso expõe uma instância que explode ao ser desmontada.
+        dashRef.current = player
       } catch {
         failOnce()
       }
