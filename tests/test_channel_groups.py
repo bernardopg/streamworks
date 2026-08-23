@@ -3,10 +3,16 @@
 from __future__ import annotations
 
 import collections
+import json
+from pathlib import Path
 
 import pytest
 
 import control_room_server as crs
+
+_PARITY_FIXTURE = (
+    Path(__file__).resolve().parent / "fixtures" / "channel_grouping_parity.json"
+)
 
 
 def _ch(
@@ -51,10 +57,72 @@ def _ch(
         ("GE TV FHD (SAMSUNGTV)", "GE TV"),
         ("GE TV HD (TCL TV)", "GE TV"),
         ("SPORTV 2 HD", "SPORTV 2"),
+        # Zero à esquerda: a fonte numera a família inteira, inclusive o canal 1.
+        ("Sportv 01 UHD", "SPORTV"),
+        ("Sportv 02 FHD", "SPORTV 2"),
+        ("Espn 01 SD", "ESPN"),
+        ("Premiere 03 Clubes HD", "PREMIERE 3 CLUBES"),
+        # Número sem zero continua identificando outro canal.
+        ("Arte 1 HD", "ARTE 1"),
     ],
 )
 def test_channel_base_name(title, expected):
     assert crs._channel_base_name(title) == expected
+
+
+def test_padded_channel_number_merges_with_the_unpadded_spelling():
+    """ "Sportv 01" é o SporTV e "Sportv 02" é o SPORTV 2 — não cards paralelos."""
+    assert crs._channel_group_key("Sportv 01 UHD") == crs._channel_group_key(
+        "SPORTV HD"
+    )
+    assert crs._channel_group_key("Sportv 02 FHD") == crs._channel_group_key(
+        "SPORTV 2 HD"
+    )
+    assert crs._channel_display_name("Sportv 01 UHD") == "Sportv"
+
+
+def test_premiere_clubes_aliases_land_on_a_single_group():
+    """Premiere Clubes = Premiere 1 = Premiere 01 Clubes = Premiere FC."""
+    aliases = (
+        "Premiere Clubes 4K",
+        "Premiere 1 HD²",
+        "Premiere 01 Clubes FHD",
+        "Premiere FC HD",
+    )
+    assert len({crs._channel_group_key(title) for title in aliases}) == 1
+    # Os demais canais também casam com e sem o sufixo "Clubes".
+    assert crs._channel_group_key("Premiere 02 Clubes SD") == crs._channel_group_key(
+        "PREMIERE 2 FHD"
+    )
+    # Sem número nem sufixo não dá para afirmar que é o canal 1.
+    assert crs._channel_group_key("Premiere HD") != crs._channel_group_key(
+        "Premiere Clubes HD"
+    )
+    # Marcas vizinhas continuam intactas.
+    assert crs._channel_group_key("Universal Premiere HD") == "UNIVERSALPREMIERE"
+    assert crs._channel_group_key("PREMIERE MOSAICO") == "PREMIEREMOSAICO"
+
+
+def _parity_cases() -> list[dict]:
+    doc = json.loads(_PARITY_FIXTURE.read_text(encoding="utf-8"))
+    return doc["cases"]
+
+
+@pytest.mark.parametrize("case", _parity_cases(), ids=lambda c: c["title"][:40])
+def test_grouping_parity_fixture_matches_the_producer(case):
+    """A fixture lida pelo Android reflete o veredito atual deste módulo.
+
+    O app Android agrupa o catálogo localmente (`ChannelGrouping.kt`), então a
+    regra existe duas vezes. Este teste prova que a fixture não envelheceu; o
+    espelho em `ChannelGroupingTest.kt` prova que o port concorda com ela.
+    Regenerar: `.venv/bin/python tools/gen_grouping_parity_fixture.py`.
+    """
+    clean = crs._clean_title(case["title"])
+    assert clean == case["clean_title"]
+    assert crs._channel_group_key(clean) == case["group_key"]
+    assert crs._channel_base_name(clean) == case["base_name"]
+    assert crs._channel_brand(clean) == case["brand"]
+    assert crs._channel_display_name(clean) == case["display_name"]
 
 
 def test_espn_and_espn2_are_different_groups():
@@ -75,6 +143,72 @@ def test_country_prefix_unifies_brand_but_not_channel_identity():
     assert crs._channel_group_key("BR: ESPN 2 HD") != crs._channel_group_key(
         "ESPN 2 HD"
     )
+
+
+def test_country_suffix_separates_editions_without_splitting_the_brand():
+    """ "Dazn 01 Br" e "Dazn 01 Pt" são edições do mesmo canal, não marcas novas."""
+    assert crs._channel_brand("Dazn 01 Br HD") == "DAZN"
+    assert crs._channel_brand("Dazn 01 Pt HD") == "DAZN"
+    # O país sai do nome do card: quem sinaliza a edição é o distintivo.
+    assert crs._channel_display_name("Dazn 01 Br HD") == "Dazn"
+    assert crs._infer_channel_country("Dazn 01 Br HD") == "BR"
+    # Mas a programação é outra: os cards continuam separados.
+    assert crs._channel_group_key("Dazn 01 Br HD") != crs._channel_group_key(
+        "Dazn 01 Pt HD"
+    )
+    # Sufixo com dois-pontos e sufixo solto descrevem a mesma edição.
+    assert crs._channel_group_key("Dazn 02 Br HD") == crs._channel_group_key(
+        "BR: Dazn 2"
+    )
+
+
+@pytest.mark.parametrize(
+    "title, expected",
+    [
+        # Sigla de país de duas letras no fim vira edição.
+        ("Dazn 01 Br", ("BR", "Dazn 01")),
+        ("Canal 5 MX", ("MX", "Canal 5")),
+        # Nome por extenso é nome, não país.
+        ("TV Brasil", ("", "TV Brasil")),
+        ("RTP Portugal", ("", "RTP Portugal")),
+        # Sigla desconhecida fica no nome.
+        ("Kanal D RO", ("", "Kanal D RO")),
+        # Sigla sozinha é o próprio nome do canal.
+        ("BR", ("", "BR")),
+    ],
+)
+def test_strip_country_suffix(title, expected):
+    assert crs._strip_country_suffix(title) == expected
+
+
+@pytest.mark.parametrize(
+    "title, expected",
+    [
+        # Carimbo de idioma/gênero/provedor: fica só o nome real.
+        ("EN | Play TV", ("", "Play TV")),
+        ("ENT | COLORS HD", ("", "COLORS HD")),
+        ("MIXER | ESPN", ("", "ESPN")),
+        # Carimbo que é país sai como país em vez de ser descartado.
+        ("AR | SEE TV", ("AR", "SEE TV")),
+        # Sentido oposto: nome + país. Cortar deixaria o grupo "CL".
+        ("ADN | CL", ("", "ADN | CL")),
+        # Prefixo longo demais ou com pontuação não é carimbo.
+        ("24/7 | Friends", ("", "24/7 | Friends")),
+        ("Discovery | Turbo", ("", "Discovery | Turbo")),
+        # Sem barra, nada muda.
+        ("ESPN HD", ("", "ESPN HD")),
+    ],
+)
+def test_split_pipe_prefix(title, expected):
+    assert crs._split_pipe_prefix(title) == expected
+
+
+def test_pipe_stamp_does_not_orphan_the_channel_from_its_brand():
+    """ "MIXER | ESPN" é o ESPN dessa fonte, não um card chamado "MIXER | ESPN"."""
+    assert crs._channel_group_key("MIXER | ESPN") == crs._channel_group_key("ESPN HD")
+    assert crs._channel_brand("EN | Play TV") == "PLAY TV"
+    # Carimbo de país casa com a grafia de dois-pontos da mesma edição.
+    assert crs._channel_group_key("AR | SEE TV") == crs._channel_group_key("AR: SEE TV")
 
 
 def test_premiere_clubes_and_numbered_channels_share_the_premiere_brand():
@@ -272,6 +406,53 @@ def test_get_category_brands_aggregates_and_sorts(monkeypatch):
     assert brands[0] == {"brand": "ESPN", "count": 3}
     assert brands[1] == {"brand": "SPORTV", "count": 2}
     assert {"brand": "BAND SPORTS", "count": 1} in brands
+
+
+def test_group_search_matches_variant_titles_and_brand(monkeypatch):
+    """O card exibe uma grafia só; a busca precisa enxergar todas as variantes."""
+    store = crs.ChannelStore()
+    groups = crs._build_channel_groups(
+        [
+            _ch("Premiere 1 HD", "http://1"),
+            _ch("Premiere Clubes 4K", "http://2"),
+            _ch("Sportv 01 HD", "http://3", source="descoberta"),
+        ]
+    )
+    monkeypatch.setattr(store, "refresh", lambda: None)
+    store._by_category_groups = {"esportes": groups}
+
+    def _names(query: str) -> list[str]:
+        found = store.get_channel_groups("esportes", query=query)
+        return [g["display_name"] for g in found["groups"]]
+
+    assert len(_names("clubes")) == 1
+    assert len(_names("premiere")) == 1
+    assert _names("sportv") == ["Sportv"]
+    assert _names("descoberta") == ["Sportv"]
+
+
+def test_group_brand_filter_is_applied_server_side(monkeypatch):
+    """Filtrar marca no cliente só alcançava as páginas já baixadas."""
+    store = crs.ChannelStore()
+    groups = crs._build_channel_groups(
+        [_ch(f"Canal {i} HD", f"http://c{i}") for i in range(60)]
+        + [
+            _ch("SporTV HD", "http://sportv"),
+            _ch("SporTV 2 HD", "http://sportv2"),
+            _ch("SPORTV 4 HD", "http://sportv4"),
+        ]
+    )
+    monkeypatch.setattr(store, "refresh", lambda: None)
+    store._by_category_groups = {"esportes": groups}
+
+    found = store.get_channel_groups("esportes", brand="SPORTV", limit=60)
+    assert found["total"] == 3
+    assert [g["display_name"] for g in found["groups"]] == [
+        "SporTV",
+        "SporTV 2",
+        "SPORTV 4",
+    ]
+    assert store.get_channel_groups("esportes", brand="marca inexistente")["total"] == 0
 
 
 def test_get_category_brands_unknown_category(monkeypatch):

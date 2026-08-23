@@ -1,0 +1,3429 @@
+{
+  "_comment": "Paridade do agrupamento entre control_room_server.py e ChannelGrouping.kt. Gerado por tools/gen_grouping_parity_fixture.py a partir do catalogo real; o Android agrupa localmente e divergir faria o mesmo canal render cards diferentes em cada plataforma.",
+  "cases": [
+    {
+      "title": "0. Tiny POP",
+      "clean_title": "0. Tiny POP",
+      "group_key": "0TINYPOP",
+      "base_name": "0. TINY POP",
+      "brand": "0. TINY POP",
+      "display_name": "0. Tiny POP"
+    },
+    {
+      "title": "2004年春晚",
+      "clean_title": "2004年春晚",
+      "group_key": "2004年春晚",
+      "base_name": "2004年春晚",
+      "brand": "2004年春晚",
+      "display_name": "2004年春晚"
+    },
+    {
+      "title": "22Scope News (720p)",
+      "clean_title": "22Scope News (720p)",
+      "group_key": "22SCOPENEWS",
+      "base_name": "22SCOPE NEWS",
+      "brand": "22SCOPE NEWS",
+      "display_name": "22Scope News"
+    },
+    {
+      "title": "24/7 | Friends",
+      "clean_title": "24/7 | Friends",
+      "group_key": "247FRIENDS",
+      "base_name": "24/7 | FRIENDS",
+      "brand": "24/7 | FRIENDS",
+      "display_name": "24/7 | Friends"
+    },
+    {
+      "title": "24H-Amor na Selva",
+      "clean_title": "24H-Amor na Selva",
+      "group_key": "24HAMORNASELVA",
+      "base_name": "24H-AMOR NA SELVA",
+      "brand": "24H-AMOR NA SELVA",
+      "display_name": "24H-Amor na Selva"
+    },
+    {
+      "title": "24H-As Meninas Superpoderosas",
+      "clean_title": "24H-As Meninas Superpoderosas",
+      "group_key": "24HASMENINASSUPERPODEROSAS",
+      "base_name": "24H-AS MENINAS SUPERPODEROSAS",
+      "brand": "24H-AS MENINAS SUPERPODEROSAS",
+      "display_name": "24H-As Meninas Superpoderosas"
+    },
+    {
+      "title": "24H-Ginger",
+      "clean_title": "24H-Ginger",
+      "group_key": "24HGINGER",
+      "base_name": "24H-GINGER",
+      "brand": "24H-GINGER",
+      "display_name": "24H-Ginger"
+    },
+    {
+      "title": "24H-Star Wars Rebels",
+      "clean_title": "24H-Star Wars Rebels",
+      "group_key": "24HSTARWARSREBELS",
+      "base_name": "24H-STAR WARS REBELS",
+      "brand": "24H-STAR WARS REBELS",
+      "display_name": "24H-Star Wars Rebels"
+    },
+    {
+      "title": "24H-Todo Mundo Odeia O Cris",
+      "clean_title": "24H-Todo Mundo Odeia O Cris",
+      "group_key": "24HTODOMUNDOODEIAOCRIS",
+      "base_name": "24H-TODO MUNDO ODEIA O CRIS",
+      "brand": "24H-TODO MUNDO ODEIA O CRIS",
+      "display_name": "24H-Todo Mundo Odeia O Cris"
+    },
+    {
+      "title": "2x2 (576p)",
+      "clean_title": "2x2 (576p)",
+      "group_key": "2X2",
+      "base_name": "2X 2",
+      "brand": "2X",
+      "display_name": "2x 2"
+    },
+    {
+      "title": "52. LCP - PUBLIC SÉNAT [1080p-tf1.fr]",
+      "clean_title": "52. LCP - PUBLIC SÉNAT [1080p-tf1.fr]",
+      "group_key": "52LCPPUBLICSENAT",
+      "base_name": "52. LCP - PUBLIC SENAT",
+      "brand": "52. LCP - PUBLIC SENAT",
+      "display_name": "52. LCP - PUBLIC SÉNAT"
+    },
+    {
+      "title": "7 RadioVisione (720p)",
+      "clean_title": "7 RadioVisione (720p)",
+      "group_key": "7RADIOVISIONE",
+      "base_name": "7 RADIOVISIONE",
+      "brand": "7 RADIOVISIONE",
+      "display_name": "7 RadioVisione"
+    },
+    {
+      "title": "7TV Almería",
+      "clean_title": "7TV Almería",
+      "group_key": "7TVALMERIA",
+      "base_name": "7TV ALMERIA",
+      "brand": "7TV ALMERIA",
+      "display_name": "7TV Almería"
+    },
+    {
+      "title": "88 Stereo [CR]",
+      "clean_title": "88 Stereo [CR]",
+      "group_key": "88STEREO",
+      "base_name": "88 STEREO",
+      "brand": "88 STEREO",
+      "display_name": "88 Stereo"
+    },
+    {
+      "title": "9X Jhakaas (360p)",
+      "clean_title": "9X Jhakaas (360p)",
+      "group_key": "9XJHAKAAS",
+      "base_name": "9X JHAKAAS",
+      "brand": "9X JHAKAAS",
+      "display_name": "9X Jhakaas"
+    },
+    {
+      "title": "A Sports HD",
+      "clean_title": "A Sports HD",
+      "group_key": "ASPORTS",
+      "base_name": "A SPORTS",
+      "brand": "A SPORTS",
+      "display_name": "A Sports"
+    },
+    {
+      "title": "ADN | CL",
+      "clean_title": "ADN",
+      "group_key": "ADN",
+      "base_name": "ADN",
+      "brand": "ADN",
+      "display_name": "ADN"
+    },
+    {
+      "title": "AMX Noticias (720p)",
+      "clean_title": "AMX Noticias (720p)",
+      "group_key": "AMXNOTICIAS",
+      "base_name": "AMX NOTICIAS",
+      "brand": "AMX NOTICIAS",
+      "display_name": "AMX Noticias"
+    },
+    {
+      "title": "AR | SEE TV",
+      "clean_title": "AR | SEE TV",
+      "group_key": "ARSEETV",
+      "base_name": "SEE TV",
+      "brand": "SEE TV",
+      "display_name": "SEE TV"
+    },
+    {
+      "title": "AUTO BILD TV",
+      "clean_title": "AUTO BILD TV",
+      "group_key": "AUTOBILDTV",
+      "base_name": "AUTO BILD TV",
+      "brand": "AUTO BILD TV",
+      "display_name": "AUTO BILD TV"
+    },
+    {
+      "title": "AXN Black",
+      "clean_title": "AXN Black",
+      "group_key": "AXNBLACK",
+      "base_name": "AXN BLACK",
+      "brand": "AXN BLACK",
+      "display_name": "AXN Black"
+    },
+    {
+      "title": "AXN Latin America",
+      "clean_title": "AXN Latin America",
+      "group_key": "AXNLATINAMERICA",
+      "base_name": "AXN LATIN AMERICA",
+      "brand": "AXN LATIN AMERICA",
+      "display_name": "AXN Latin America"
+    },
+    {
+      "title": "Aaahh Monstros",
+      "clean_title": "Aaahh Monstros",
+      "group_key": "AAAHHMONSTROS",
+      "base_name": "AAAHH MONSTROS",
+      "brand": "AAAHH MONSTROS",
+      "display_name": "Aaahh Monstros"
+    },
+    {
+      "title": "Aakaash Aath (360p)",
+      "clean_title": "Aakaash Aath (360p)",
+      "group_key": "AAKAASHAATH",
+      "base_name": "AAKAASH AATH",
+      "brand": "AAKAASH AATH",
+      "display_name": "Aakaash Aath"
+    },
+    {
+      "title": "Adventures of Sonic The Hedgehog | Galxy TV",
+      "clean_title": "Adventures of Sonic The Hedgehog | Galxy TV",
+      "group_key": "ADVENTURESOFSONICTHEHEDGEHOGGALXYTV",
+      "base_name": "ADVENTURES OF SONIC THE HEDGEHOG | GALXY TV",
+      "brand": "ADVENTURES OF SONIC THE HEDGEHOG | GALXY TV",
+      "display_name": "Adventures of Sonic The Hedgehog | Galxy TV"
+    },
+    {
+      "title": "Al Sunnah Al Nabawiyah TV (360p)",
+      "clean_title": "Al Sunnah Al Nabawiyah TV (360p)",
+      "group_key": "ALSUNNAHALNABAWIYAHTV",
+      "base_name": "AL SUNNAH AL NABAWIYAH TV",
+      "brand": "AL SUNNAH AL NABAWIYAH TV",
+      "display_name": "Al Sunnah Al Nabawiyah TV"
+    },
+    {
+      "title": "Alalam Iran",
+      "clean_title": "Alalam Iran",
+      "group_key": "ALALAMIRAN",
+      "base_name": "ALALAM IRAN",
+      "brand": "ALALAM IRAN",
+      "display_name": "Alalam Iran"
+    },
+    {
+      "title": "Alcarrizos TV (720p)",
+      "clean_title": "Alcarrizos TV (720p)",
+      "group_key": "ALCARRIZOSTV",
+      "base_name": "ALCARRIZOS TV",
+      "brand": "ALCARRIZOS TV",
+      "display_name": "Alcarrizos TV"
+    },
+    {
+      "title": "Alegre TV RD (720p)",
+      "clean_title": "Alegre TV RD (720p)",
+      "group_key": "ALEGRETVRD",
+      "base_name": "ALEGRE TV RD",
+      "brand": "ALEGRE TV RD",
+      "display_name": "Alegre TV RD"
+    },
+    {
+      "title": "Aleph News (720p)",
+      "clean_title": "Aleph News (720p)",
+      "group_key": "ALEPHNEWS",
+      "base_name": "ALEPH NEWS",
+      "brand": "ALEPH NEWS",
+      "display_name": "Aleph News"
+    },
+    {
+      "title": "Alternativa TV",
+      "clean_title": "Alternativa TV",
+      "group_key": "ALTERNATIVATV",
+      "base_name": "ALTERNATIVA TV",
+      "brand": "ALTERNATIVA TV",
+      "display_name": "Alternativa TV"
+    },
+    {
+      "title": "America Television (720p)",
+      "clean_title": "America Television (720p)",
+      "group_key": "AMERICATELEVISION",
+      "base_name": "AMERICA TELEVISION",
+      "brand": "AMERICA TELEVISION",
+      "display_name": "America Television"
+    },
+    {
+      "title": "Anadolu Net TV (1080p)",
+      "clean_title": "Anadolu Net TV (1080p)",
+      "group_key": "ANADOLUNETTV",
+      "base_name": "ANADOLU NET TV",
+      "brand": "ANADOLU NET TV",
+      "display_name": "Anadolu Net TV"
+    },
+    {
+      "title": "Animal Planet 4K",
+      "clean_title": "Animal Planet 4K",
+      "group_key": "ANIMALPLANET",
+      "base_name": "ANIMAL PLANET",
+      "brand": "ANIMAL PLANET",
+      "display_name": "Animal Planet"
+    },
+    {
+      "title": "Animal Planet HD",
+      "clean_title": "Animal Planet HD",
+      "group_key": "ANIMALPLANET",
+      "base_name": "ANIMAL PLANET",
+      "brand": "ANIMAL PLANET",
+      "display_name": "Animal Planet"
+    },
+    {
+      "title": "Anni - 2a Guerra Mondiale (IT)",
+      "clean_title": "Anni - 2a Guerra Mondiale (IT)",
+      "group_key": "ANNI2AGUERRAMONDIALE",
+      "base_name": "ANNI - 2A GUERRA MONDIALE",
+      "brand": "ANNI - 2A GUERRA MONDIALE",
+      "display_name": "Anni - 2a Guerra Mondiale"
+    },
+    {
+      "title": "Antena 1 (720p)",
+      "clean_title": "Antena 1 (720p)",
+      "group_key": "ANTENA1",
+      "base_name": "ANTENA 1",
+      "brand": "ANTENA",
+      "display_name": "Antena 1"
+    },
+    {
+      "title": "Arirang Radio (1080p)",
+      "clean_title": "Arirang Radio (1080p)",
+      "group_key": "ARIRANGRADIO",
+      "base_name": "ARIRANG RADIO",
+      "brand": "ARIRANG RADIO",
+      "display_name": "Arirang Radio"
+    },
+    {
+      "title": "Arte 1 HD",
+      "clean_title": "Arte 1 HD",
+      "group_key": "ARTE1",
+      "base_name": "ARTE 1",
+      "brand": "ARTE",
+      "display_name": "Arte 1"
+    },
+    {
+      "title": "Asharq Discovery (1080p)",
+      "clean_title": "Asharq Discovery (1080p)",
+      "group_key": "ASHARQDISCOVERY",
+      "base_name": "ASHARQ DISCOVERY",
+      "brand": "ASHARQ DISCOVERY",
+      "display_name": "Asharq Discovery"
+    },
+    {
+      "title": "Assim que funciona ep01",
+      "clean_title": "Assim que funciona ep01",
+      "group_key": "ASSIMQUEFUNCIONAEP01",
+      "base_name": "ASSIM QUE FUNCIONA EP 01",
+      "brand": "ASSIM QUE FUNCIONA EP",
+      "display_name": "Assim que funciona ep 01"
+    },
+    {
+      "title": "Atomic Academy TV (480p)",
+      "clean_title": "Atomic Academy TV (480p)",
+      "group_key": "ATOMICACADEMYTV",
+      "base_name": "ATOMIC ACADEMY TV",
+      "brand": "ATOMIC ACADEMY TV",
+      "display_name": "Atomic Academy TV"
+    },
+    {
+      "title": "BBC Arabic (576p)",
+      "clean_title": "BBC Arabic (576p)",
+      "group_key": "BBCARABIC",
+      "base_name": "BBC ARABIC",
+      "brand": "BBC ARABIC",
+      "display_name": "BBC Arabic"
+    },
+    {
+      "title": "BBC Arabic (720p)",
+      "clean_title": "BBC Arabic (720p)",
+      "group_key": "BBCARABIC",
+      "base_name": "BBC ARABIC",
+      "brand": "BBC ARABIC",
+      "display_name": "BBC Arabic"
+    },
+    {
+      "title": "BBC First",
+      "clean_title": "BBC First",
+      "group_key": "BBCFIRST",
+      "base_name": "BBC FIRST",
+      "brand": "BBC FIRST",
+      "display_name": "BBC First"
+    },
+    {
+      "title": "BFM 2 🇫🇷",
+      "clean_title": "BFM 2 🇫🇷",
+      "group_key": "BFM2",
+      "base_name": "BFM 2 🇫🇷",
+      "brand": "BFM 2 🇫🇷",
+      "display_name": "BFM 2 🇫🇷"
+    },
+    {
+      "title": "BR: ESPN 2 HD",
+      "clean_title": "BR: ESPN 2 HD",
+      "group_key": "BRESPN2",
+      "base_name": "ESPN 2",
+      "brand": "ESPN",
+      "display_name": "ESPN 2"
+    },
+    {
+      "title": "BabyFirst (480p)",
+      "clean_title": "BabyFirst (480p)",
+      "group_key": "BABYFIRST",
+      "base_name": "BABYFIRST",
+      "brand": "BABYFIRST",
+      "display_name": "BabyFirst"
+    },
+    {
+      "title": "Baku.TV",
+      "clean_title": "Baku.TV",
+      "group_key": "BAKUTV",
+      "base_name": "BAKU.TV",
+      "brand": "BAKU.TV",
+      "display_name": "Baku.TV"
+    },
+    {
+      "title": "Balle Balle (360p)",
+      "clean_title": "Balle Balle (360p)",
+      "group_key": "BALLEBALLE",
+      "base_name": "BALLE BALLE",
+      "brand": "BALLE BALLE",
+      "display_name": "Balle Balle"
+    },
+    {
+      "title": "Band Esporte HD",
+      "clean_title": "Band Esporte HD",
+      "group_key": "BANDSPORTS",
+      "base_name": "BAND ESPORTE",
+      "brand": "BAND SPORTS",
+      "display_name": "Band Esporte"
+    },
+    {
+      "title": "Band Sports (720p)",
+      "clean_title": "Band Sports (720p)",
+      "group_key": "BANDSPORTS",
+      "base_name": "BAND SPORTS",
+      "brand": "BAND SPORTS",
+      "display_name": "Band Sports"
+    },
+    {
+      "title": "BandNews (720p)",
+      "clean_title": "BandNews (720p)",
+      "group_key": "BANDNEWS",
+      "base_name": "BANDNEWS",
+      "brand": "BANDNEWS",
+      "display_name": "BandNews"
+    },
+    {
+      "title": "BandSports HD",
+      "clean_title": "BandSports HD",
+      "group_key": "BANDSPORTS",
+      "base_name": "BANDSPORTS",
+      "brand": "BAND SPORTS",
+      "display_name": "BandSports"
+    },
+    {
+      "title": "Baraza TV Relaxing (1080p)",
+      "clean_title": "Baraza TV Relaxing (1080p)",
+      "group_key": "BARAZATVRELAXING",
+      "base_name": "BARAZA TV RELAXING",
+      "brand": "BARAZA TV RELAXING",
+      "display_name": "Baraza TV Relaxing"
+    },
+    {
+      "title": "Bibel TV Impuls (1080p)",
+      "clean_title": "Bibel TV Impuls (1080p)",
+      "group_key": "BIBELTVIMPULS",
+      "base_name": "BIBEL TV IMPULS",
+      "brand": "BIBEL TV IMPULS",
+      "display_name": "Bibel TV Impuls"
+    },
+    {
+      "title": "Bibel TV Musik (1080p)",
+      "clean_title": "Bibel TV Musik (1080p)",
+      "group_key": "BIBELTVMUSIK",
+      "base_name": "BIBEL TV MUSIK",
+      "brand": "BIBEL TV MUSIK",
+      "display_name": "Bibel TV Musik"
+    },
+    {
+      "title": "Bio Bio TV (1080p)",
+      "clean_title": "Bio Bio TV (1080p)",
+      "group_key": "BIOBIOTV",
+      "base_name": "BIO BIO TV",
+      "brand": "BIO BIO TV",
+      "display_name": "Bio Bio TV"
+    },
+    {
+      "title": "Bloomberg Originals",
+      "clean_title": "Bloomberg Originals",
+      "group_key": "BLOOMBERGORIGINALS",
+      "base_name": "BLOOMBERG ORIGINALS",
+      "brand": "BLOOMBERG ORIGINALS",
+      "display_name": "Bloomberg Originals"
+    },
+    {
+      "title": "Bloomberg Television HD",
+      "clean_title": "Bloomberg Television HD",
+      "group_key": "BLOOMBERGTELEVISION",
+      "base_name": "BLOOMBERG TELEVISION",
+      "brand": "BLOOMBERG TELEVISION",
+      "display_name": "Bloomberg Television"
+    },
+    {
+      "title": "Bric ve Satranc TV (480p)",
+      "clean_title": "Bric ve Satranc TV (480p)",
+      "group_key": "BRICVESATRANCTV",
+      "base_name": "BRIC VE SATRANC TV",
+      "brand": "BRIC VE SATRANC TV",
+      "display_name": "Bric ve Satranc TV"
+    },
+    {
+      "title": "CCTV-9 (1080p)",
+      "clean_title": "CCTV-9 (1080p)",
+      "group_key": "CCTV9",
+      "base_name": "CCTV-9",
+      "brand": "CCTV-9",
+      "display_name": "CCTV-9"
+    },
+    {
+      "title": "CDN (576p)",
+      "clean_title": "CDN (576p)",
+      "group_key": "CDN",
+      "base_name": "CDN",
+      "brand": "CDN",
+      "display_name": "CDN"
+    },
+    {
+      "title": "CGTN",
+      "clean_title": "CGTN",
+      "group_key": "CGTN",
+      "base_name": "CGTN",
+      "brand": "CGTN",
+      "display_name": "CGTN"
+    },
+    {
+      "title": "CGTN News 🇬🇧",
+      "clean_title": "CGTN News 🇬🇧",
+      "group_key": "CGTNNEWS",
+      "base_name": "CGTN NEWS 🇬🇧",
+      "brand": "CGTN NEWS 🇬🇧",
+      "display_name": "CGTN News 🇬🇧"
+    },
+    {
+      "title": "CNB American TV",
+      "clean_title": "CNB American TV",
+      "group_key": "CNBAMERICANTV",
+      "base_name": "CNB AMERICAN TV",
+      "brand": "CNB AMERICAN TV",
+      "display_name": "CNB American TV"
+    },
+    {
+      "title": "CNN BRASIL FHD",
+      "clean_title": "CNN BRASIL FHD",
+      "group_key": "CNNBRASIL",
+      "base_name": "CNN BRASIL",
+      "brand": "CNN BRASIL",
+      "display_name": "CNN BRASIL"
+    },
+    {
+      "title": "COPE Alicante",
+      "clean_title": "COPE Alicante",
+      "group_key": "COPEALICANTE",
+      "base_name": "COPE ALICANTE",
+      "brand": "COPE ALICANTE",
+      "display_name": "COPE Alicante"
+    },
+    {
+      "title": "COPE Mallorca",
+      "clean_title": "COPE Mallorca",
+      "group_key": "COPEMALLORCA",
+      "base_name": "COPE MALLORCA",
+      "brand": "COPE MALLORCA",
+      "display_name": "COPE Mallorca"
+    },
+    {
+      "title": "COPE Toledo",
+      "clean_title": "COPE Toledo",
+      "group_key": "COPETOLEDO",
+      "base_name": "COPE TOLEDO",
+      "brand": "COPE TOLEDO",
+      "display_name": "COPE Toledo"
+    },
+    {
+      "title": "Cadena 100 Gipuzkoa",
+      "clean_title": "Cadena 100 Gipuzkoa",
+      "group_key": "CADENA100GIPUZKOA",
+      "base_name": "CADENA 100 GIPUZKOA",
+      "brand": "CADENA 100 GIPUZKOA",
+      "display_name": "Cadena 100 Gipuzkoa"
+    },
+    {
+      "title": "Cadena103.TV (720p)",
+      "clean_title": "Cadena103.TV (720p)",
+      "group_key": "CADENA103TV",
+      "base_name": "CADENA103.TV",
+      "brand": "CADENA103.TV",
+      "display_name": "Cadena103.TV"
+    },
+    {
+      "title": "Caillou",
+      "clean_title": "Caillou",
+      "group_key": "CAILLOU",
+      "base_name": "CAILLOU",
+      "brand": "CAILLOU",
+      "display_name": "Caillou"
+    },
+    {
+      "title": "Caldera Vision (720p)",
+      "clean_title": "Caldera Vision (720p)",
+      "group_key": "CALDERAVISION",
+      "base_name": "CALDERA VISION",
+      "brand": "CALDERA VISION",
+      "display_name": "Caldera Vision"
+    },
+    {
+      "title": "Canal 3 TV Biar (480p)",
+      "clean_title": "Canal 3 TV Biar (480p)",
+      "group_key": "CANAL3TVBIAR",
+      "base_name": "CANAL 3 TV BIAR",
+      "brand": "CANAL 3 TV BIAR",
+      "display_name": "Canal 3 TV Biar"
+    },
+    {
+      "title": "Canal 33 Madrid (720p)",
+      "clean_title": "Canal 33 Madrid (720p)",
+      "group_key": "CANAL33MADRID",
+      "base_name": "CANAL 33 MADRID",
+      "brand": "CANAL 33 MADRID",
+      "display_name": "Canal 33 Madrid"
+    },
+    {
+      "title": "Canal Goat (BR) alt H265",
+      "clean_title": "Canal Goat (BR) alt H265",
+      "group_key": "CANALGOAT",
+      "base_name": "CANAL GOAT",
+      "brand": "CANAL GOAT",
+      "display_name": "Canal Goat"
+    },
+    {
+      "title": "Canal Rural FHD",
+      "clean_title": "Canal Rural FHD",
+      "group_key": "CANALRURAL",
+      "base_name": "CANAL RURAL",
+      "brand": "CANAL RURAL",
+      "display_name": "Canal Rural"
+    },
+    {
+      "title": "Canal Rural HD",
+      "clean_title": "Canal Rural HD",
+      "group_key": "CANALRURAL",
+      "base_name": "CANAL RURAL",
+      "brand": "CANAL RURAL",
+      "display_name": "Canal Rural"
+    },
+    {
+      "title": "Canal Sierra de Cadiz (1080p)",
+      "clean_title": "Canal Sierra de Cadiz (1080p)",
+      "group_key": "CANALSIERRADECADIZ",
+      "base_name": "CANAL SIERRA DE CADIZ",
+      "brand": "CANAL SIERRA DE CADIZ",
+      "display_name": "Canal Sierra de Cadiz"
+    },
+    {
+      "title": "Canal Sur Radio Córdoba",
+      "clean_title": "Canal Sur Radio Córdoba",
+      "group_key": "CANALSURRADIOCORDOBA",
+      "base_name": "CANAL SUR RADIO CORDOBA",
+      "brand": "CANAL SUR RADIO CORDOBA",
+      "display_name": "Canal Sur Radio Córdoba"
+    },
+    {
+      "title": "Canal TV Radio Maya TGBA (480p)",
+      "clean_title": "Canal TV Radio Maya TGBA (480p)",
+      "group_key": "CANALTVRADIOMAYATGBA",
+      "base_name": "CANAL TV RADIO MAYA TGBA",
+      "brand": "CANAL TV RADIO MAYA TGBA",
+      "display_name": "Canal TV Radio Maya TGBA"
+    },
+    {
+      "title": "Capital Radio Valencia",
+      "clean_title": "Capital Radio Valencia",
+      "group_key": "CAPITALRADIOVALENCIA",
+      "base_name": "CAPITAL RADIO VALENCIA",
+      "brand": "CAPITAL RADIO VALENCIA",
+      "display_name": "Capital Radio Valencia"
+    },
+    {
+      "title": "Caras TV (1080p)",
+      "clean_title": "Caras TV (1080p)",
+      "group_key": "CARASTV",
+      "base_name": "CARAS TV",
+      "brand": "CARAS TV",
+      "display_name": "Caras TV"
+    },
+    {
+      "title": "Cartoonito HD",
+      "clean_title": "Cartoonito HD",
+      "group_key": "CARTOONITO",
+      "base_name": "CARTOONITO",
+      "brand": "CARTOONITO",
+      "display_name": "Cartoonito"
+    },
+    {
+      "title": "Catamarca TV",
+      "clean_title": "Catamarca TV",
+      "group_key": "CATAMARCATV",
+      "base_name": "CATAMARCA TV",
+      "brand": "CATAMARCA TV",
+      "display_name": "Catamarca TV"
+    },
+    {
+      "title": "Cazetv 🇧🇷⚽️",
+      "clean_title": "Cazetv 🇧🇷⚽️",
+      "group_key": "CAZETV",
+      "base_name": "CAZETV 🇧🇷⚽️",
+      "brand": "CAZETV 🇧🇷⚽️",
+      "display_name": "Cazetv 🇧🇷⚽️"
+    },
+    {
+      "title": "Cazé TV FHD",
+      "clean_title": "Cazé TV FHD",
+      "group_key": "CAZETV",
+      "base_name": "CAZE TV",
+      "brand": "CAZE TV",
+      "display_name": "Cazé TV"
+    },
+    {
+      "title": "Channel 11 (720p)",
+      "clean_title": "Channel 11 (720p)",
+      "group_key": "CHANNEL11",
+      "base_name": "CHANNEL 11",
+      "brand": "CHANNEL",
+      "display_name": "Channel 11"
+    },
+    {
+      "title": "Channel 18 GAC (480p)",
+      "clean_title": "Channel 18 GAC (480p)",
+      "group_key": "CHANNEL18GAC",
+      "base_name": "CHANNEL 18 GAC",
+      "brand": "CHANNEL 18 GAC",
+      "display_name": "Channel 18 GAC"
+    },
+    {
+      "title": "Channel 5 (1080p)",
+      "clean_title": "Channel 5 (1080p)",
+      "group_key": "CHANNEL5",
+      "base_name": "CHANNEL 5",
+      "brand": "CHANNEL",
+      "display_name": "Channel 5"
+    },
+    {
+      "title": "Chef Roc Show (1080p)",
+      "clean_title": "Chef Roc Show (1080p)",
+      "group_key": "CHEFROCSHOW",
+      "base_name": "CHEF ROC SHOW",
+      "brand": "CHEF ROC SHOW",
+      "display_name": "Chef Roc Show"
+    },
+    {
+      "title": "Citrico TV (240p)",
+      "clean_title": "Citrico TV (240p)",
+      "group_key": "CITRICOTV",
+      "base_name": "CITRICO TV",
+      "brand": "CITRICO TV",
+      "display_name": "Citrico TV"
+    },
+    {
+      "title": "City Eden Birma Play",
+      "clean_title": "City Eden Birma Play",
+      "group_key": "CITYEDENBIRMAPLAY",
+      "base_name": "CITY EDEN BIRMA PLAY",
+      "brand": "CITY EDEN BIRMA PLAY",
+      "display_name": "City Eden Birma Play"
+    },
+    {
+      "title": "Clubbing TV",
+      "clean_title": "Clubbing TV",
+      "group_key": "CLUBBINGTV",
+      "base_name": "CLUBBING TV",
+      "brand": "CLUBBING TV",
+      "display_name": "Clubbing TV"
+    },
+    {
+      "title": "Cnn Portugall FHD",
+      "clean_title": "Cnn Portugall FHD",
+      "group_key": "CNNPORTUGALL",
+      "base_name": "CNN PORTUGALL",
+      "brand": "CNN PORTUGALL",
+      "display_name": "Cnn Portugall"
+    },
+    {
+      "title": "Coletiva TV | Brasil",
+      "clean_title": "Coletiva TV | Brasil",
+      "group_key": "COLETIVATVBRASIL",
+      "base_name": "COLETIVA TV | BRASIL",
+      "brand": "COLETIVA TV | BRASIL",
+      "display_name": "Coletiva TV | Brasil"
+    },
+    {
+      "title": "Colosal TV",
+      "clean_title": "Colosal TV",
+      "group_key": "COLOSALTV",
+      "base_name": "COLOSAL TV",
+      "brand": "COLOSAL TV",
+      "display_name": "Colosal TV"
+    },
+    {
+      "title": "Conectv Algarve 🇵🇹🇧🇷",
+      "clean_title": "Conectv Algarve 🇵🇹🇧🇷",
+      "group_key": "CONECTVALGARVE",
+      "base_name": "CONECTV ALGARVE 🇵🇹🇧🇷",
+      "brand": "CONECTV ALGARVE 🇵🇹🇧🇷",
+      "display_name": "Conectv Algarve 🇵🇹🇧🇷"
+    },
+    {
+      "title": "Costa de Caparica | Tarquínio",
+      "clean_title": "Costa de Caparica | Tarquínio",
+      "group_key": "COSTADECAPARICATARQUINIO",
+      "base_name": "COSTA DE CAPARICA | TARQUINIO",
+      "brand": "COSTA DE CAPARICA | TARQUINIO",
+      "display_name": "Costa de Caparica | Tarquínio"
+    },
+    {
+      "title": "Cozy Vibes",
+      "clean_title": "Cozy Vibes",
+      "group_key": "COZYVIBES",
+      "base_name": "COZY VIBES",
+      "brand": "COZY VIBES",
+      "display_name": "Cozy Vibes"
+    },
+    {
+      "title": "Cricket Gold",
+      "clean_title": "Cricket Gold",
+      "group_key": "CRICKETGOLD",
+      "base_name": "CRICKET GOLD",
+      "brand": "CRICKET GOLD",
+      "display_name": "Cricket Gold"
+    },
+    {
+      "title": "D13",
+      "clean_title": "D13",
+      "group_key": "D13",
+      "base_name": "D 13",
+      "brand": "D",
+      "display_name": "D 13"
+    },
+    {
+      "title": "DLTV 10 (1080p)",
+      "clean_title": "DLTV 10 (1080p)",
+      "group_key": "DLTV10",
+      "base_name": "DLTV 10",
+      "brand": "DLTV",
+      "display_name": "DLTV 10"
+    },
+    {
+      "title": "DR1",
+      "clean_title": "DR1",
+      "group_key": "DR1",
+      "base_name": "DR 1",
+      "brand": "DR",
+      "display_name": "DR 1"
+    },
+    {
+      "title": "Dali TV (720p)",
+      "clean_title": "Dali TV (720p)",
+      "group_key": "DALITV",
+      "base_name": "DALI TV",
+      "brand": "DALI TV",
+      "display_name": "Dali TV"
+    },
+    {
+      "title": "Dazn 01 Br HD",
+      "clean_title": "Dazn 01 Br HD",
+      "group_key": "BRDAZN",
+      "base_name": "DAZN",
+      "brand": "DAZN",
+      "display_name": "Dazn"
+    },
+    {
+      "title": "Dazn 01 HD",
+      "clean_title": "Dazn 01 HD",
+      "group_key": "DAZN",
+      "base_name": "DAZN",
+      "brand": "DAZN",
+      "display_name": "Dazn"
+    },
+    {
+      "title": "Dazn 01 Pt HD",
+      "clean_title": "Dazn 01 Pt HD",
+      "group_key": "PTDAZN",
+      "base_name": "DAZN",
+      "brand": "DAZN",
+      "display_name": "Dazn"
+    },
+    {
+      "title": "Dazn 1",
+      "clean_title": "Dazn 1",
+      "group_key": "DAZN1",
+      "base_name": "DAZN 1",
+      "brand": "DAZN",
+      "display_name": "Dazn 1"
+    },
+    {
+      "title": "Didgah TV (480p)",
+      "clean_title": "Didgah TV (480p)",
+      "group_key": "DIDGAHTV",
+      "base_name": "DIDGAH TV",
+      "brand": "DIDGAH TV",
+      "display_name": "Didgah TV"
+    },
+    {
+      "title": "Diez TV Ubeda (1080p)",
+      "clean_title": "Diez TV Ubeda (1080p)",
+      "group_key": "DIEZTVUBEDA",
+      "base_name": "DIEZ TV UBEDA",
+      "brand": "DIEZ TV UBEDA",
+      "display_name": "Diez TV Ubeda"
+    },
+    {
+      "title": "Discover Pakistan TV",
+      "clean_title": "Discover Pakistan TV",
+      "group_key": "DISCOVERPAKISTANTV",
+      "base_name": "DISCOVER PAKISTAN TV",
+      "brand": "DISCOVER PAKISTAN TV",
+      "display_name": "Discover Pakistan TV"
+    },
+    {
+      "title": "Disney Channel Latin America (1080p)",
+      "clean_title": "Disney Channel Latin America (1080p)",
+      "group_key": "DISNEYCHANNELLATINAMERICA",
+      "base_name": "DISNEY CHANNEL LATIN AMERICA",
+      "brand": "DISNEY CHANNEL LATIN AMERICA",
+      "display_name": "Disney Channel Latin America"
+    },
+    {
+      "title": "Disney+ Tenis 04 HD",
+      "clean_title": "Disney+ Tenis 04 HD",
+      "group_key": "DISNEY+TENIS4",
+      "base_name": "DISNEY+ TENIS 4",
+      "brand": "DISNEY+ TENIS",
+      "display_name": "Disney+ Tenis 4"
+    },
+    {
+      "title": "Dmoda Channel (1080p)",
+      "clean_title": "Dmoda Channel (1080p)",
+      "group_key": "DMODACHANNEL",
+      "base_name": "DMODA CHANNEL",
+      "brand": "DMODA CHANNEL",
+      "display_name": "Dmoda Channel"
+    },
+    {
+      "title": "Dom kino Premium (1080p)",
+      "clean_title": "Dom kino Premium (1080p)",
+      "group_key": "DOMKINOPREMIUM",
+      "base_name": "DOM KINO PREMIUM",
+      "brand": "DOM KINO PREMIUM",
+      "display_name": "Dom kino Premium"
+    },
+    {
+      "title": "Doraemon TV",
+      "clean_title": "Doraemon TV",
+      "group_key": "DORAEMONTV",
+      "base_name": "DORAEMON TV",
+      "brand": "DORAEMON TV",
+      "display_name": "Doraemon TV"
+    },
+    {
+      "title": "DumDum (576p)",
+      "clean_title": "DumDum (576p)",
+      "group_key": "DUMDUM",
+      "base_name": "DUMDUM",
+      "brand": "DUMDUM",
+      "display_name": "DumDum"
+    },
+    {
+      "title": "E! HD",
+      "clean_title": "E! HD",
+      "group_key": "E",
+      "base_name": "E!",
+      "brand": "E!",
+      "display_name": "E!"
+    },
+    {
+      "title": "EN | Play TV",
+      "clean_title": "EN | Play TV",
+      "group_key": "PLAYTV",
+      "base_name": "PLAY TV",
+      "brand": "PLAY TV",
+      "display_name": "Play TV"
+    },
+    {
+      "title": "EP012-Atras_do_papa_leguas",
+      "clean_title": "EP012-Atras_do_papa_leguas",
+      "group_key": "EP012ATRAS_DO_PAPA_LEGUAS",
+      "base_name": "EP012-ATRAS_DO_PAPA_LEGUAS",
+      "brand": "EP012-ATRAS_DO_PAPA_LEGUAS",
+      "display_name": "EP012-Atras_do_papa_leguas"
+    },
+    {
+      "title": "EP024-Banho_de_coelho",
+      "clean_title": "EP024-Banho_de_coelho",
+      "group_key": "EP024BANHO_DE_COELHO",
+      "base_name": "EP024-BANHO_DE_COELHO",
+      "brand": "EP024-BANHO_DE_COELHO",
+      "display_name": "EP024-Banho_de_coelho"
+    },
+    {
+      "title": "EP152-Paixoes_de_rato",
+      "clean_title": "EP152-Paixoes_de_rato",
+      "group_key": "EP152PAIXOES_DE_RATO",
+      "base_name": "EP152-PAIXOES_DE_RATO",
+      "brand": "EP152-PAIXOES_DE_RATO",
+      "display_name": "EP152-Paixoes_de_rato"
+    },
+    {
+      "title": "EP174-Pernalonga_em_gorila_dos_meus_sonhos",
+      "clean_title": "EP174-Pernalonga_em_gorila_dos_meus_sonhos",
+      "group_key": "EP174PERNALONGA_EM_GORILA_DOS_MEUS_SONHOS",
+      "base_name": "EP174-PERNALONGA_EM_GORILA_DOS_MEUS_SONHOS",
+      "brand": "EP174-PERNALONGA_EM_GORILA_DOS_MEUS_SONHOS",
+      "display_name": "EP174-Pernalonga_em_gorila_dos_meus_sonhos"
+    },
+    {
+      "title": "EP220-Um_moco_em_bagda",
+      "clean_title": "EP220-Um_moco_em_bagda",
+      "group_key": "EP220UM_MOCO_EM_BAGDA",
+      "base_name": "EP220-UM_MOCO_EM_BAGDA",
+      "brand": "EP220-UM_MOCO_EM_BAGDA",
+      "display_name": "EP220-Um_moco_em_bagda"
+    },
+    {
+      "title": "ESPN 2",
+      "clean_title": "ESPN 2",
+      "group_key": "ESPN2",
+      "base_name": "ESPN 2",
+      "brand": "ESPN",
+      "display_name": "ESPN 2"
+    },
+    {
+      "title": "ESPN2 HD",
+      "clean_title": "ESPN2 HD",
+      "group_key": "ESPN2",
+      "base_name": "ESPN 2",
+      "brand": "ESPN",
+      "display_name": "ESPN 2"
+    },
+    {
+      "title": "ETB2 On (1080p)",
+      "clean_title": "ETB2 On (1080p)",
+      "group_key": "ETB2ON",
+      "base_name": "ETB2 ON",
+      "brand": "ETB2 ON",
+      "display_name": "ETB2 On"
+    },
+    {
+      "title": "EWTN",
+      "clean_title": "EWTN",
+      "group_key": "EWTN",
+      "base_name": "EWTN",
+      "brand": "EWTN",
+      "display_name": "EWTN"
+    },
+    {
+      "title": "EWTN katholisches TV",
+      "clean_title": "EWTN katholisches TV",
+      "group_key": "EWTNKATHOLISCHESTV",
+      "base_name": "EWTN KATHOLISCHES TV",
+      "brand": "EWTN KATHOLISCHES TV",
+      "display_name": "EWTN katholisches TV"
+    },
+    {
+      "title": "Ecuador TV (1080p)",
+      "clean_title": "Ecuador TV (1080p)",
+      "group_key": "ECUADORTV",
+      "base_name": "ECUADOR TV",
+      "brand": "ECUADOR TV",
+      "display_name": "Ecuador TV"
+    },
+    {
+      "title": "Ecuavisa (1080p)",
+      "clean_title": "Ecuavisa (1080p)",
+      "group_key": "ECUAVISA",
+      "base_name": "ECUAVISA",
+      "brand": "ECUAVISA",
+      "display_name": "Ecuavisa"
+    },
+    {
+      "title": "Elbeshara GTV (1080p)",
+      "clean_title": "Elbeshara GTV (1080p)",
+      "group_key": "ELBESHARAGTV",
+      "base_name": "ELBESHARA GTV",
+      "brand": "ELBESHARA GTV",
+      "display_name": "Elbeshara GTV"
+    },
+    {
+      "title": "Eternal Metal ✪",
+      "clean_title": "Eternal Metal ✪",
+      "group_key": "ETERNALMETAL",
+      "base_name": "ETERNAL METAL ✪",
+      "brand": "ETERNAL METAL ✪",
+      "display_name": "Eternal Metal ✪"
+    },
+    {
+      "title": "Euro Indie Music Chart TV (360p)",
+      "clean_title": "Euro Indie Music Chart TV (360p)",
+      "group_key": "EUROINDIEMUSICCHARTTV",
+      "base_name": "EURO INDIE MUSIC CHART TV",
+      "brand": "EURO INDIE MUSIC CHART TV",
+      "display_name": "Euro Indie Music Chart TV"
+    },
+    {
+      "title": "Euskalerria Irratia",
+      "clean_title": "Euskalerria Irratia",
+      "group_key": "EUSKALERRIAIRRATIA",
+      "base_name": "EUSKALERRIA IRRATIA",
+      "brand": "EUSKALERRIA IRRATIA",
+      "display_name": "Euskalerria Irratia"
+    },
+    {
+      "title": "FILMBOX+ Emotion (1080p)",
+      "clean_title": "FILMBOX+ Emotion (1080p)",
+      "group_key": "FILMBOX+EMOTION",
+      "base_name": "FILMBOX+ EMOTION",
+      "brand": "FILMBOX+ EMOTION",
+      "display_name": "FILMBOX+ Emotion"
+    },
+    {
+      "title": "FM Radio",
+      "clean_title": "FM Radio",
+      "group_key": "FMRADIO",
+      "base_name": "FM RADIO",
+      "brand": "FM RADIO",
+      "display_name": "FM Radio"
+    },
+    {
+      "title": "FS1 Salzburg (720p)",
+      "clean_title": "FS1 Salzburg (720p)",
+      "group_key": "FS1SALZBURG",
+      "base_name": "FS1 SALZBURG",
+      "brand": "FS1 SALZBURG",
+      "display_name": "FS1 Salzburg"
+    },
+    {
+      "title": "FX Latin America (1080p)",
+      "clean_title": "FX Latin America (1080p)",
+      "group_key": "FXLATINAMERICA",
+      "base_name": "FX LATIN AMERICA",
+      "brand": "FX LATIN AMERICA",
+      "display_name": "FX Latin America"
+    },
+    {
+      "title": "FailArmy",
+      "clean_title": "FailArmy",
+      "group_key": "FAILARMY",
+      "base_name": "FAILARMY",
+      "brand": "FAILARMY",
+      "display_name": "FailArmy"
+    },
+    {
+      "title": "Fortaleza TV",
+      "clean_title": "Fortaleza TV",
+      "group_key": "FORTALEZATV",
+      "base_name": "FORTALEZA TV",
+      "brand": "FORTALEZA TV",
+      "display_name": "Fortaleza TV"
+    },
+    {
+      "title": "France 24",
+      "clean_title": "France 24",
+      "group_key": "FRANCE24",
+      "base_name": "FRANCE 24",
+      "brand": "FRANCE",
+      "display_name": "France 24"
+    },
+    {
+      "title": "France 24 Español (720p)",
+      "clean_title": "France 24 Español (720p)",
+      "group_key": "FRANCE24ESPANOL",
+      "base_name": "FRANCE 24 ESPANOL",
+      "brand": "FRANCE 24 ESPANOL",
+      "display_name": "France 24 Español"
+    },
+    {
+      "title": "FrightFlix (720p)",
+      "clean_title": "FrightFlix (720p)",
+      "group_key": "FRIGHTFLIX",
+      "base_name": "FRIGHTFLIX",
+      "brand": "FRIGHTFLIX",
+      "display_name": "FrightFlix"
+    },
+    {
+      "title": "GREAT! romance (1080p)",
+      "clean_title": "GREAT! romance (1080p)",
+      "group_key": "GREATROMANCE",
+      "base_name": "GREAT! ROMANCE",
+      "brand": "GREAT! ROMANCE",
+      "display_name": "GREAT! romance"
+    },
+    {
+      "title": "Game+ (720p)",
+      "clean_title": "Game+ (720p)",
+      "group_key": "GAME+",
+      "base_name": "GAME+",
+      "brand": "GAME+",
+      "display_name": "Game+"
+    },
+    {
+      "title": "Georgia Hollywood Review TV",
+      "clean_title": "Georgia Hollywood Review TV",
+      "group_key": "GEORGIAHOLLYWOODREVIEWTV",
+      "base_name": "GEORGIA HOLLYWOOD REVIEW TV",
+      "brand": "GEORGIA HOLLYWOOD REVIEW TV",
+      "display_name": "Georgia Hollywood Review TV"
+    },
+    {
+      "title": "Giornale Radio TV",
+      "clean_title": "Giornale Radio TV",
+      "group_key": "GIORNALERADIOTV",
+      "base_name": "GIORNALE RADIO TV",
+      "brand": "GIORNALE RADIO TV",
+      "display_name": "Giornale Radio TV"
+    },
+    {
+      "title": "Globo AM - Rede Amazonica Coari SD",
+      "clean_title": "Globo AM - Rede Amazonica Coari SD",
+      "group_key": "GLOBOAMREDEAMAZONICACOARI",
+      "base_name": "GLOBO AM - REDE AMAZONICA COARI",
+      "brand": "GLOBO AM - REDE AMAZONICA COARI",
+      "display_name": "Globo AM - Rede Amazonica Coari"
+    },
+    {
+      "title": "Globo AM - Rede Amazonica Itacoatiara FHD",
+      "clean_title": "Globo AM - Rede Amazonica Itacoatiara FHD",
+      "group_key": "GLOBOAMREDEAMAZONICAITACOATIARA",
+      "base_name": "GLOBO AM - REDE AMAZONICA ITACOATIARA",
+      "brand": "GLOBO AM - REDE AMAZONICA ITACOATIARA",
+      "display_name": "Globo AM - Rede Amazonica Itacoatiara"
+    },
+    {
+      "title": "Globo PR - Rpc Curitiba HD",
+      "clean_title": "Globo PR - Rpc Curitiba HD",
+      "group_key": "GLOBOPRRPCCURITIBA",
+      "base_name": "GLOBO PR - RPC CURITIBA",
+      "brand": "GLOBO PR - RPC CURITIBA",
+      "display_name": "Globo PR - Rpc Curitiba"
+    },
+    {
+      "title": "Globo RJ - Intertv Serra Mar SD",
+      "clean_title": "Globo RJ - Intertv Serra Mar SD",
+      "group_key": "GLOBORJINTERTVSERRAMAR",
+      "base_name": "GLOBO RJ - INTERTV SERRA MAR",
+      "brand": "GLOBO RJ - INTERTV SERRA MAR",
+      "display_name": "Globo RJ - Intertv Serra Mar"
+    },
+    {
+      "title": "Goldmines Movies (360p)",
+      "clean_title": "Goldmines Movies (360p)",
+      "group_key": "GOLDMINESMOVIES",
+      "base_name": "GOLDMINES MOVIES",
+      "brand": "GOLDMINES MOVIES",
+      "display_name": "Goldmines Movies"
+    },
+    {
+      "title": "Grjngo (Alemania) (🇩🇪)",
+      "clean_title": "Grjngo (Alemania) (🇩🇪)",
+      "group_key": "GRJNGO",
+      "base_name": "GRJNGO",
+      "brand": "GRJNGO",
+      "display_name": "Grjngo"
+    },
+    {
+      "title": "Guangdong Satellite TV",
+      "clean_title": "Guangdong Satellite TV",
+      "group_key": "GUANGDONGSATELLITETV",
+      "base_name": "GUANGDONG SATELLITE TV",
+      "brand": "GUANGDONG SATELLITE TV",
+      "display_name": "Guangdong Satellite TV"
+    },
+    {
+      "title": "Hardcore Pawn (BR)",
+      "clean_title": "Hardcore Pawn (BR)",
+      "group_key": "HARDCOREPAWN",
+      "base_name": "HARDCORE PAWN",
+      "brand": "HARDCORE PAWN",
+      "display_name": "Hardcore Pawn"
+    },
+    {
+      "title": "Hebron TV (1080p)",
+      "clean_title": "Hebron TV (1080p)",
+      "group_key": "HEBRONTV",
+      "base_name": "HEBRON TV",
+      "brand": "HEBRON TV",
+      "display_name": "Hebron TV"
+    },
+    {
+      "title": "Hellenic TV (1080p)",
+      "clean_title": "Hellenic TV (1080p)",
+      "group_key": "HELLENICTV",
+      "base_name": "HELLENIC TV",
+      "brand": "HELLENIC TV",
+      "display_name": "Hellenic TV"
+    },
+    {
+      "title": "Hilando Fino TV (1080p)",
+      "clean_title": "Hilando Fino TV (1080p)",
+      "group_key": "HILANDOFINOTV",
+      "base_name": "HILANDO FINO TV",
+      "brand": "HILANDO FINO TV",
+      "display_name": "Hilando Fino TV"
+    },
+    {
+      "title": "History 2 Latin America (1080p)",
+      "clean_title": "History 2 Latin America (1080p)",
+      "group_key": "HISTORY2LATINAMERICA",
+      "base_name": "HISTORY 2 LATIN AMERICA",
+      "brand": "HISTORY 2 LATIN AMERICA",
+      "display_name": "History 2 Latin America"
+    },
+    {
+      "title": "Hit Radio El Grado",
+      "clean_title": "Hit Radio El Grado",
+      "group_key": "HITRADIOELGRADO",
+      "base_name": "HIT RADIO EL GRADO",
+      "brand": "HIT RADIO EL GRADO",
+      "display_name": "Hit Radio El Grado"
+    },
+    {
+      "title": "Hitradio O3 (720p)",
+      "clean_title": "Hitradio O3 (720p)",
+      "group_key": "HITRADIOO3",
+      "base_name": "HITRADIO O 3",
+      "brand": "HITRADIO O",
+      "display_name": "Hitradio O 3"
+    },
+    {
+      "title": "Hobby Maker (720p)",
+      "clean_title": "Hobby Maker (720p)",
+      "group_key": "HOBBYMAKER",
+      "base_name": "HOBBY MAKER",
+      "brand": "HOBBY MAKER",
+      "display_name": "Hobby Maker"
+    },
+    {
+      "title": "Hope Channel Russia (720p)",
+      "clean_title": "Hope Channel Russia (720p)",
+      "group_key": "HOPECHANNELRUSSIA",
+      "base_name": "HOPE CHANNEL RUSSIA",
+      "brand": "HOPE CHANNEL RUSSIA",
+      "display_name": "Hope Channel Russia"
+    },
+    {
+      "title": "I Survived… (USA) (🇺🇸)",
+      "clean_title": "I Survived… (USA) (🇺🇸)",
+      "group_key": "ISURVIVED",
+      "base_name": "I SURVIVED...",
+      "brand": "I SURVIVED...",
+      "display_name": "I Survived…"
+    },
+    {
+      "title": "ICTV Serialy",
+      "clean_title": "ICTV Serialy",
+      "group_key": "ICTVSERIALY",
+      "base_name": "ICTV SERIALY",
+      "brand": "ICTV SERIALY",
+      "display_name": "ICTV Serialy"
+    },
+    {
+      "title": "Ilke TV (1080p)",
+      "clean_title": "Ilke TV (1080p)",
+      "group_key": "ILKETV",
+      "base_name": "ILKE TV",
+      "brand": "ILKE TV",
+      "display_name": "Ilke TV"
+    },
+    {
+      "title": "India TV (360p)",
+      "clean_title": "India TV (360p)",
+      "group_key": "INDIATV",
+      "base_name": "INDIA TV",
+      "brand": "INDIA TV",
+      "display_name": "India TV"
+    },
+    {
+      "title": "Inter (1080p)",
+      "clean_title": "Inter (1080p)",
+      "group_key": "INTER",
+      "base_name": "INTER",
+      "brand": "INTER",
+      "display_name": "Inter"
+    },
+    {
+      "title": "Iqraa Quran (1080p)",
+      "clean_title": "Iqraa Quran (1080p)",
+      "group_key": "IQRAAQURAN",
+      "base_name": "IQRAA QURAN",
+      "brand": "IQRAA QURAN",
+      "display_name": "Iqraa Quran"
+    },
+    {
+      "title": "JC1 (1080p)",
+      "clean_title": "JC1 (1080p)",
+      "group_key": "JC1",
+      "base_name": "JC 1",
+      "brand": "JC",
+      "display_name": "JC 1"
+    },
+    {
+      "title": "JIPA_",
+      "clean_title": "JIPA_",
+      "group_key": "JIPA_",
+      "base_name": "JIPA_",
+      "brand": "JIPA_",
+      "display_name": "JIPA_"
+    },
+    {
+      "title": "Jai Maharashtra (360p)",
+      "clean_title": "Jai Maharashtra (360p)",
+      "group_key": "JAIMAHARASHTRA",
+      "base_name": "JAI MAHARASHTRA",
+      "brand": "JAI MAHARASHTRA",
+      "display_name": "Jai Maharashtra"
+    },
+    {
+      "title": "Jan TV (360p)",
+      "clean_title": "Jan TV (360p)",
+      "group_key": "JANTV",
+      "base_name": "JAN TV",
+      "brand": "JAN TV",
+      "display_name": "Jan TV"
+    },
+    {
+      "title": "Jesus Alive Radio",
+      "clean_title": "Jesus Alive Radio",
+      "group_key": "JESUSALIVERADIO",
+      "base_name": "JESUS ALIVE RADIO",
+      "brand": "JESUS ALIVE RADIO",
+      "display_name": "Jesus Alive Radio"
+    },
+    {
+      "title": "Josue TV (1080p)",
+      "clean_title": "Josue TV (1080p)",
+      "group_key": "JOSUETV",
+      "base_name": "JOSUE TV",
+      "brand": "JOSUE TV",
+      "display_name": "Josue TV"
+    },
+    {
+      "title": "K-Drama+",
+      "clean_title": "K-Drama+",
+      "group_key": "KDRAMA+",
+      "base_name": "K-DRAMA+",
+      "brand": "K-DRAMA+",
+      "display_name": "K-Drama+"
+    },
+    {
+      "title": "KBS 신사와 아가씨",
+      "clean_title": "KBS 신사와 아가씨",
+      "group_key": "KBS신사와아가씨",
+      "base_name": "KBS 신사와 아가씨",
+      "brand": "KBS 신사와 아가씨",
+      "display_name": "KBS 신사와 아가씨"
+    },
+    {
+      "title": "KHL (576p)",
+      "clean_title": "KHL (576p)",
+      "group_key": "KHL",
+      "base_name": "KHL",
+      "brand": "KHL",
+      "display_name": "KHL"
+    },
+    {
+      "title": "KPAX",
+      "clean_title": "KPAX",
+      "group_key": "KPAX",
+      "base_name": "KPAX",
+      "brand": "KPAX",
+      "display_name": "KPAX"
+    },
+    {
+      "title": "KTK (576p)",
+      "clean_title": "KTK (576p)",
+      "group_key": "KTK",
+      "base_name": "KTK",
+      "brand": "KTK",
+      "display_name": "KTK"
+    },
+    {
+      "title": "KTV (1080p)",
+      "clean_title": "KTV (1080p)",
+      "group_key": "KTV",
+      "base_name": "KTV",
+      "brand": "KTV",
+      "display_name": "KTV"
+    },
+    {
+      "title": "KVTN-DT 25.1 (720p)",
+      "clean_title": "KVTN-DT 25.1 (720p)",
+      "group_key": "KVTNDT251",
+      "base_name": "KVTN-DT 25.1",
+      "brand": "KVTN-DT 25.1",
+      "display_name": "KVTN-DT 25.1"
+    },
+    {
+      "title": "LEX 18 News",
+      "clean_title": "LEX 18 News",
+      "group_key": "LEX18NEWS",
+      "base_name": "LEX 18 NEWS",
+      "brand": "LEX 18 NEWS",
+      "display_name": "LEX 18 News"
+    },
+    {
+      "title": "LRT TV (1080p)",
+      "clean_title": "LRT TV (1080p)",
+      "group_key": "LRTTV",
+      "base_name": "LRT TV",
+      "brand": "LRT TV",
+      "display_name": "LRT TV"
+    },
+    {
+      "title": "La 1 (Canarias)",
+      "clean_title": "La 1 (Canarias)",
+      "group_key": "LA1",
+      "base_name": "LA 1",
+      "brand": "LA",
+      "display_name": "La 1"
+    },
+    {
+      "title": "La Mega FM Asturias",
+      "clean_title": "La Mega FM Asturias",
+      "group_key": "LAMEGAFMASTURIAS",
+      "base_name": "LA MEGA FM ASTURIAS",
+      "brand": "LA MEGA FM ASTURIAS",
+      "display_name": "La Mega FM Asturias"
+    },
+    {
+      "title": "Lake Havasu City 4 (360p)",
+      "clean_title": "Lake Havasu City 4 (360p)",
+      "group_key": "LAKEHAVASUCITY4",
+      "base_name": "LAKE HAVASU CITY 4",
+      "brand": "LAKE HAVASU CITY",
+      "display_name": "Lake Havasu City 4"
+    },
+    {
+      "title": "LatacungaTV (360p)",
+      "clean_title": "LatacungaTV (360p)",
+      "group_key": "LATACUNGATV",
+      "base_name": "LATACUNGATV",
+      "brand": "LATACUNGATV",
+      "display_name": "LatacungaTV"
+    },
+    {
+      "title": "Le Monde en 24h",
+      "clean_title": "Le Monde en 24h",
+      "group_key": "LEMONDEEN24H",
+      "base_name": "LE MONDE EN 24H",
+      "brand": "LE MONDE EN 24H",
+      "display_name": "Le Monde en 24h"
+    },
+    {
+      "title": "Les filles d'à côté",
+      "clean_title": "Les filles d'à côté",
+      "group_key": "LESFILLESDACOTE",
+      "base_name": "LES FILLES D'A COTE",
+      "brand": "LES FILLES D'A COTE",
+      "display_name": "Les filles d'à côté"
+    },
+    {
+      "title": "Lifetime Latin America (480p)",
+      "clean_title": "Lifetime Latin America (480p)",
+      "group_key": "LIFETIMELATINAMERICA",
+      "base_name": "LIFETIME LATIN AMERICA",
+      "brand": "LIFETIME LATIN AMERICA",
+      "display_name": "Lifetime Latin America"
+    },
+    {
+      "title": "Light Channel (480p)",
+      "clean_title": "Light Channel (480p)",
+      "group_key": "LIGHTCHANNEL",
+      "base_name": "LIGHT CHANNEL",
+      "brand": "LIGHT CHANNEL",
+      "display_name": "Light Channel"
+    },
+    {
+      "title": "Litoral Atlantico HD (720p)",
+      "clean_title": "Litoral Atlantico HD (720p)",
+      "group_key": "LITORALATLANTICO",
+      "base_name": "LITORAL ATLANTICO",
+      "brand": "LITORAL ATLANTICO",
+      "display_name": "Litoral Atlantico"
+    },
+    {
+      "title": "Loca FM Loca 90's",
+      "clean_title": "Loca FM Loca 90's",
+      "group_key": "LOCAFMLOCA90S",
+      "base_name": "LOCA FM LOCA 90'S",
+      "brand": "LOCA FM LOCA 90'S",
+      "display_name": "Loca FM Loca 90's"
+    },
+    {
+      "title": "MBC Drama USA (1080p)",
+      "clean_title": "MBC Drama USA (1080p)",
+      "group_key": "MBCDRAMAUSA",
+      "base_name": "MBC DRAMA USA",
+      "brand": "MBC DRAMA USA",
+      "display_name": "MBC Drama USA"
+    },
+    {
+      "title": "MBC 나혼자산다",
+      "clean_title": "MBC 나혼자산다",
+      "group_key": "MBC나혼자산다",
+      "base_name": "MBC 나혼자산다",
+      "brand": "MBC 나혼자산다",
+      "display_name": "MBC 나혼자산다"
+    },
+    {
+      "title": "MBC 라디오스타",
+      "clean_title": "MBC 라디오스타",
+      "group_key": "MBC라디오스타",
+      "base_name": "MBC 라디오스타",
+      "brand": "MBC 라디오스타",
+      "display_name": "MBC 라디오스타"
+    },
+    {
+      "title": "MIXER | ESPN",
+      "clean_title": "MIXER | ESPN",
+      "group_key": "ESPN",
+      "base_name": "ESPN",
+      "brand": "ESPN",
+      "display_name": "ESPN"
+    },
+    {
+      "title": "MU | Only Music",
+      "clean_title": "MU | Only Music",
+      "group_key": "ONLYMUSIC",
+      "base_name": "ONLY MUSIC",
+      "brand": "ONLY MUSIC",
+      "display_name": "Only Music"
+    },
+    {
+      "title": "Majestad Television (720p)",
+      "clean_title": "Majestad Television (720p)",
+      "group_key": "MAJESTADTELEVISION",
+      "base_name": "MAJESTAD TELEVISION",
+      "brand": "MAJESTAD TELEVISION",
+      "display_name": "Majestad Television"
+    },
+    {
+      "title": "MeTV+ HD",
+      "clean_title": "MeTV+ HD",
+      "group_key": "METV+",
+      "base_name": "METV+",
+      "brand": "METV+",
+      "display_name": "MeTV+"
+    },
+    {
+      "title": "Medo",
+      "clean_title": "Medo",
+      "group_key": "MEDO",
+      "base_name": "MEDO",
+      "brand": "MEDO",
+      "display_name": "Medo"
+    },
+    {
+      "title": "Miami TV Music",
+      "clean_title": "Miami TV Music",
+      "group_key": "MIAMITVMUSIC",
+      "base_name": "MIAMI TV MUSIC",
+      "brand": "MIAMI TV MUSIC",
+      "display_name": "Miami TV Music"
+    },
+    {
+      "title": "Mission Intervention",
+      "clean_title": "Mission Intervention",
+      "group_key": "MISSIONINTERVENTION",
+      "base_name": "MISSION INTERVENTION",
+      "brand": "MISSION INTERVENTION",
+      "display_name": "Mission Intervention"
+    },
+    {
+      "title": "Mongolia Music",
+      "clean_title": "Mongolia Music",
+      "group_key": "MONGOLIAMUSIC",
+      "base_name": "MONGOLIA MUSIC",
+      "brand": "MONGOLIA MUSIC",
+      "display_name": "Mongolia Music"
+    },
+    {
+      "title": "Murtinheira",
+      "clean_title": "Murtinheira",
+      "group_key": "MURTINHEIRA",
+      "base_name": "MURTINHEIRA",
+      "brand": "MURTINHEIRA",
+      "display_name": "Murtinheira"
+    },
+    {
+      "title": "Music India (360p)",
+      "clean_title": "Music India (360p)",
+      "group_key": "MUSICINDIA",
+      "base_name": "MUSIC INDIA",
+      "brand": "MUSIC INDIA",
+      "display_name": "Music India"
+    },
+    {
+      "title": "Muz-TV (360p)",
+      "clean_title": "Muz-TV (360p)",
+      "group_key": "MUZTV",
+      "base_name": "MUZ-TV",
+      "brand": "MUZ-TV",
+      "display_name": "Muz-TV"
+    },
+    {
+      "title": "NDTV Madhya Pradesh Chhattisgarh (1080p)",
+      "clean_title": "NDTV Madhya Pradesh Chhattisgarh (1080p)",
+      "group_key": "NDTVMADHYAPRADESHCHHATTISGARH",
+      "base_name": "NDTV MADHYA PRADESH CHHATTISGARH",
+      "brand": "NDTV MADHYA PRADESH CHHATTISGARH",
+      "display_name": "NDTV Madhya Pradesh Chhattisgarh"
+    },
+    {
+      "title": "NEW KFOOD",
+      "clean_title": "NEW KFOOD",
+      "group_key": "NEWKFOOD",
+      "base_name": "NEW KFOOD",
+      "brand": "NEW KFOOD",
+      "display_name": "NEW KFOOD"
+    },
+    {
+      "title": "National Geographic Latin America (1080p)",
+      "clean_title": "National Geographic Latin America (1080p)",
+      "group_key": "NATIONALGEOGRAPHICLATINAMERICA",
+      "base_name": "NATIONAL GEOGRAPHIC LATIN AMERICA",
+      "brand": "NATIONAL GEOGRAPHIC LATIN AMERICA",
+      "display_name": "National Geographic Latin America"
+    },
+    {
+      "title": "NicoyaTV (720p)",
+      "clean_title": "NicoyaTV (720p)",
+      "group_key": "NICOYATV",
+      "base_name": "NICOYATV",
+      "brand": "NICOYATV",
+      "display_name": "NicoyaTV"
+    },
+    {
+      "title": "Notele (1080p)",
+      "clean_title": "Notele (1080p)",
+      "group_key": "NOTELE",
+      "base_name": "NOTELE",
+      "brand": "NOTELE",
+      "display_name": "Notele"
+    },
+    {
+      "title": "Nova Era TV | Lages SC Brasil",
+      "clean_title": "Nova Era TV | Lages SC Brasil",
+      "group_key": "NOVAERATVLAGESSCBRASIL",
+      "base_name": "NOVA ERA TV | LAGES SC BRASIL",
+      "brand": "NOVA ERA TV | LAGES SC BRASIL",
+      "display_name": "Nova Era TV | Lages SC Brasil"
+    },
+    {
+      "title": "Novo Tempo (720p)",
+      "clean_title": "Novo Tempo (720p)",
+      "group_key": "NOVOTEMPO",
+      "base_name": "NOVO TEMPO",
+      "brand": "NOVO TEMPO",
+      "display_name": "Novo Tempo"
+    },
+    {
+      "title": "Now 70s [UK]",
+      "clean_title": "Now 70s [UK]",
+      "group_key": "NOW70S",
+      "base_name": "NOW 70S",
+      "brand": "NOW 70S",
+      "display_name": "Now 70s"
+    },
+    {
+      "title": "OK Dessau",
+      "clean_title": "OK Dessau",
+      "group_key": "OKDESSAU",
+      "base_name": "OK DESSAU",
+      "brand": "OK DESSAU",
+      "display_name": "OK Dessau"
+    },
+    {
+      "title": "OK Salzwedel",
+      "clean_title": "OK Salzwedel",
+      "group_key": "OKSALZWEDEL",
+      "base_name": "OK SALZWEDEL",
+      "brand": "OK SALZWEDEL",
+      "display_name": "OK Salzwedel"
+    },
+    {
+      "title": "Obozrevatel TV",
+      "clean_title": "Obozrevatel TV",
+      "group_key": "OBOZREVATELTV",
+      "base_name": "OBOZREVATEL TV",
+      "brand": "OBOZREVATEL TV",
+      "display_name": "Obozrevatel TV"
+    },
+    {
+      "title": "Olelo 49 (720p)",
+      "clean_title": "Olelo 49 (720p)",
+      "group_key": "OLELO49",
+      "base_name": "OLELO 49",
+      "brand": "OLELO",
+      "display_name": "Olelo 49"
+    },
+    {
+      "title": "Onda Azul Torrevieja",
+      "clean_title": "Onda Azul Torrevieja",
+      "group_key": "ONDAAZULTORREVIEJA",
+      "base_name": "ONDA AZUL TORREVIEJA",
+      "brand": "ONDA AZUL TORREVIEJA",
+      "display_name": "Onda Azul Torrevieja"
+    },
+    {
+      "title": "Onda Cero A Coruña",
+      "clean_title": "Onda Cero A Coruña",
+      "group_key": "ONDACEROACORUNA",
+      "base_name": "ONDA CERO A CORUNA",
+      "brand": "ONDA CERO A CORUNA",
+      "display_name": "Onda Cero A Coruña"
+    },
+    {
+      "title": "Onda Cero Vitoria",
+      "clean_title": "Onda Cero Vitoria",
+      "group_key": "ONDACEROVITORIA",
+      "base_name": "ONDA CERO VITORIA",
+      "brand": "ONDA CERO VITORIA",
+      "display_name": "Onda Cero Vitoria"
+    },
+    {
+      "title": "Onda Regional Música",
+      "clean_title": "Onda Regional Música",
+      "group_key": "ONDAREGIONALMUSICA",
+      "base_name": "ONDA REGIONAL MUSICA",
+      "brand": "ONDA REGIONAL MUSICA",
+      "display_name": "Onda Regional Música"
+    },
+    {
+      "title": "OuterSphere (1080p)",
+      "clean_title": "OuterSphere (1080p)",
+      "group_key": "OUTERSPHERE",
+      "base_name": "OUTERSPHERE",
+      "brand": "OUTERSPHERE",
+      "display_name": "OuterSphere"
+    },
+    {
+      "title": "PBS Kids Eastern/Central (720p)",
+      "clean_title": "PBS Kids Eastern/Central (720p)",
+      "group_key": "PBSKIDSEASTERNCENTRAL",
+      "base_name": "PBS KIDS EASTERN/CENTRAL",
+      "brand": "PBS KIDS EASTERN/CENTRAL",
+      "display_name": "PBS Kids Eastern/Central"
+    },
+    {
+      "title": "PONTV (720p)",
+      "clean_title": "PONTV (720p)",
+      "group_key": "PONTV",
+      "base_name": "PONTV",
+      "brand": "PONTV",
+      "display_name": "PONTV"
+    },
+    {
+      "title": "Pedra do Ouro",
+      "clean_title": "Pedra do Ouro",
+      "group_key": "PEDRADOOURO",
+      "base_name": "PEDRA DO OURO",
+      "brand": "PEDRA DO OURO",
+      "display_name": "Pedra do Ouro"
+    },
+    {
+      "title": "Persiana Nostalgia",
+      "clean_title": "Persiana Nostalgia",
+      "group_key": "PERSIANANOSTALGIA",
+      "base_name": "PERSIANA NOSTALGIA",
+      "brand": "PERSIANA NOSTALGIA",
+      "display_name": "Persiana Nostalgia"
+    },
+    {
+      "title": "Pitaara (360p)",
+      "clean_title": "Pitaara (360p)",
+      "group_key": "PITAARA",
+      "base_name": "PITAARA",
+      "brand": "PITAARA",
+      "display_name": "Pitaara"
+    },
+    {
+      "title": "Pocoyo",
+      "clean_title": "Pocoyo",
+      "group_key": "POCOYO",
+      "base_name": "POCOYO",
+      "brand": "POCOYO",
+      "display_name": "Pocoyo"
+    },
+    {
+      "title": "Police TV (1080p)",
+      "clean_title": "Police TV (1080p)",
+      "group_key": "POLICETV",
+      "base_name": "POLICE TV",
+      "brand": "POLICE TV",
+      "display_name": "Police TV"
+    },
+    {
+      "title": "Praia da Cresmina",
+      "clean_title": "Praia da Cresmina",
+      "group_key": "PRAIADACRESMINA",
+      "base_name": "PRAIA DA CRESMINA",
+      "brand": "PRAIA DA CRESMINA",
+      "display_name": "Praia da Cresmina"
+    },
+    {
+      "title": "Praia do Guincho | Sul",
+      "clean_title": "Praia do Guincho | Sul",
+      "group_key": "PRAIADOGUINCHOSUL",
+      "base_name": "PRAIA DO GUINCHO | SUL",
+      "brand": "PRAIA DO GUINCHO | SUL",
+      "display_name": "Praia do Guincho | Sul"
+    },
+    {
+      "title": "Prameya News7 (360p)",
+      "clean_title": "Prameya News7 (360p)",
+      "group_key": "PRAMEYANEWS7",
+      "base_name": "PRAMEYA NEWS 7",
+      "brand": "PRAMEYA NEWS",
+      "display_name": "Prameya News 7"
+    },
+    {
+      "title": "Premier Sports 1",
+      "clean_title": "Premier Sports 1",
+      "group_key": "PREMIERSPORTS1",
+      "base_name": "PREMIER SPORTS 1",
+      "brand": "PREMIER SPORTS",
+      "display_name": "Premier Sports 1"
+    },
+    {
+      "title": "Premiere 01 Clubes FHD",
+      "clean_title": "Premiere 01 Clubes FHD",
+      "group_key": "PREMIERECLUBES",
+      "base_name": "PREMIERE 1 CLUBES",
+      "brand": "PREMIERE",
+      "display_name": "Premiere 1 Clubes"
+    },
+    {
+      "title": "Premiere 02 Clubes HD",
+      "clean_title": "Premiere 02 Clubes HD",
+      "group_key": "PREMIERE2",
+      "base_name": "PREMIERE 2 CLUBES",
+      "brand": "PREMIERE",
+      "display_name": "Premiere 2 Clubes"
+    },
+    {
+      "title": "Premiere 1 HD²",
+      "clean_title": "Premiere 1 HD²",
+      "group_key": "PREMIERECLUBES",
+      "base_name": "PREMIERE 1",
+      "brand": "PREMIERE",
+      "display_name": "Premiere 1"
+    },
+    {
+      "title": "Premiere FC HD",
+      "clean_title": "Premiere FC HD",
+      "group_key": "PREMIERECLUBES",
+      "base_name": "PREMIERE FC",
+      "brand": "PREMIERE",
+      "display_name": "Premiere FC"
+    },
+    {
+      "title": "Premiere HD",
+      "clean_title": "Premiere HD",
+      "group_key": "PREMIERE",
+      "base_name": "PREMIERE",
+      "brand": "PREMIERE",
+      "display_name": "Premiere"
+    },
+    {
+      "title": "Pulse95 Radio (1080p)",
+      "clean_title": "Pulse95 Radio (1080p)",
+      "group_key": "PULSE95RADIO",
+      "base_name": "PULSE95 RADIO",
+      "brand": "PULSE95 RADIO",
+      "display_name": "Pulse95 Radio"
+    },
+    {
+      "title": "Qui Veut Gagner Des Millions La Chaîne (1080p)",
+      "clean_title": "Qui Veut Gagner Des Millions La Chaîne (1080p)",
+      "group_key": "QUIVEUTGAGNERDESMILLIONSLACHAINE",
+      "base_name": "QUI VEUT GAGNER DES MILLIONS LA CHAINE",
+      "brand": "QUI VEUT GAGNER DES MILLIONS LA CHAINE",
+      "display_name": "Qui Veut Gagner Des Millions La Chaîne"
+    },
+    {
+      "title": "Qwest TV",
+      "clean_title": "Qwest TV",
+      "group_key": "QWESTTV",
+      "base_name": "QWEST TV",
+      "brand": "QWEST TV",
+      "display_name": "Qwest TV"
+    },
+    {
+      "title": "RAC 105",
+      "clean_title": "RAC 105",
+      "group_key": "RAC105",
+      "base_name": "RAC 105",
+      "brand": "RAC",
+      "display_name": "RAC 105"
+    },
+    {
+      "title": "RADIO Anos 80",
+      "clean_title": "RADIO Anos 80",
+      "group_key": "RADIOANOS80",
+      "base_name": "RADIO ANOS 80",
+      "brand": "RADIO ANOS",
+      "display_name": "RADIO Anos 80"
+    },
+    {
+      "title": "RBATV (720p)",
+      "clean_title": "RBATV (720p)",
+      "group_key": "RBATV",
+      "base_name": "RBATV",
+      "brand": "RBATV",
+      "display_name": "RBATV"
+    },
+    {
+      "title": "RETRO MUSIC HD",
+      "clean_title": "RETRO MUSIC HD",
+      "group_key": "RETROMUSIC",
+      "base_name": "RETRO MUSIC",
+      "brand": "RETRO MUSIC",
+      "display_name": "RETRO MUSIC"
+    },
+    {
+      "title": "ROCK ANTENNE HEAVY-METAL",
+      "clean_title": "ROCK ANTENNE HEAVY-METAL",
+      "group_key": "ROCKANTENNEHEAVYMETAL",
+      "base_name": "ROCK ANTENNE HEAVY-METAL",
+      "brand": "ROCK ANTENNE HEAVY-METAL",
+      "display_name": "ROCK ANTENNE HEAVY-METAL"
+    },
+    {
+      "title": "RTP Antena 1 Madeira",
+      "clean_title": "RTP Antena 1 Madeira",
+      "group_key": "RTPANTENA1MADEIRA",
+      "base_name": "RTP ANTENA 1 MADEIRA",
+      "brand": "RTP ANTENA 1 MADEIRA",
+      "display_name": "RTP Antena 1 Madeira"
+    },
+    {
+      "title": "RTP Portugal",
+      "clean_title": "RTP Portugal",
+      "group_key": "RTPPORTUGAL",
+      "base_name": "RTP PORTUGAL",
+      "brand": "RTP PORTUGAL",
+      "display_name": "RTP Portugal"
+    },
+    {
+      "title": "RTP África ᴸᴼᵂ 🇵🇹",
+      "clean_title": "RTP África ᴸᴼᵂ 🇵🇹",
+      "group_key": "RTPAFRICALOW",
+      "base_name": "RTP AFRICA LOW 🇵🇹",
+      "brand": "RTP AFRICA LOW 🇵🇹",
+      "display_name": "RTP África ᴸᴼᵂ 🇵🇹"
+    },
+    {
+      "title": "RTV Rijnmond (1080p)",
+      "clean_title": "RTV Rijnmond (1080p)",
+      "group_key": "RTVRIJNMOND",
+      "base_name": "RTV RIJNMOND",
+      "brand": "RTV RIJNMOND",
+      "display_name": "RTV Rijnmond"
+    },
+    {
+      "title": "Rada TV (1080p)",
+      "clean_title": "Rada TV (1080p)",
+      "group_key": "RADATV",
+      "base_name": "RADA TV",
+      "brand": "RADA TV",
+      "display_name": "Rada TV"
+    },
+    {
+      "title": "Radio Caldera Vision",
+      "clean_title": "Radio Caldera Vision",
+      "group_key": "RADIOCALDERAVISION",
+      "base_name": "RADIO CALDERA VISION",
+      "brand": "RADIO CALDERA VISION",
+      "display_name": "Radio Caldera Vision"
+    },
+    {
+      "title": "Radio JND (1080p)",
+      "clean_title": "Radio JND (1080p)",
+      "group_key": "RADIOJND",
+      "base_name": "RADIO JND",
+      "brand": "RADIO JND",
+      "display_name": "Radio JND"
+    },
+    {
+      "title": "Radio Lola TV (720p)",
+      "clean_title": "Radio Lola TV (720p)",
+      "group_key": "RADIOLOLATV",
+      "base_name": "RADIO LOLA TV",
+      "brand": "RADIO LOLA TV",
+      "display_name": "Radio Lola TV"
+    },
+    {
+      "title": "Radio Master (720p)",
+      "clean_title": "Radio Master (720p)",
+      "group_key": "RADIOMASTER",
+      "base_name": "RADIO MASTER",
+      "brand": "RADIO MASTER",
+      "display_name": "Radio Master"
+    },
+    {
+      "title": "Radio Nacional Catalunya",
+      "clean_title": "Radio Nacional Catalunya",
+      "group_key": "RADIONACIONALCATALUNYA",
+      "base_name": "RADIO NACIONAL CATALUNYA",
+      "brand": "RADIO NACIONAL CATALUNYA",
+      "display_name": "Radio Nacional Catalunya"
+    },
+    {
+      "title": "Radio Popular - Herri Irratia",
+      "clean_title": "Radio Popular - Herri Irratia",
+      "group_key": "RADIOPOPULARHERRIIRRATIA",
+      "base_name": "RADIO POPULAR - HERRI IRRATIA",
+      "brand": "RADIO POPULAR - HERRI IRRATIA",
+      "display_name": "Radio Popular - Herri Irratia"
+    },
+    {
+      "title": "Radio Puerto",
+      "clean_title": "Radio Puerto",
+      "group_key": "RADIOPUERTO",
+      "base_name": "RADIO PUERTO",
+      "brand": "RADIO PUERTO",
+      "display_name": "Radio Puerto"
+    },
+    {
+      "title": "Radio RAM (1080p)",
+      "clean_title": "Radio RAM (1080p)",
+      "group_key": "RADIORAM",
+      "base_name": "RADIO RAM",
+      "brand": "RADIO RAM",
+      "display_name": "Radio RAM"
+    },
+    {
+      "title": "Radio Rumba TV (720p)",
+      "clean_title": "Radio Rumba TV (720p)",
+      "group_key": "RADIORUMBATV",
+      "base_name": "RADIO RUMBA TV",
+      "brand": "RADIO RUMBA TV",
+      "display_name": "Radio Rumba TV"
+    },
+    {
+      "title": "Radio Studio One [IT]",
+      "clean_title": "Radio Studio One [IT]",
+      "group_key": "RADIOSTUDIOONE",
+      "base_name": "RADIO STUDIO ONE",
+      "brand": "RADIO STUDIO ONE",
+      "display_name": "Radio Studio One"
+    },
+    {
+      "title": "Rai 5 Ⓖ",
+      "clean_title": "Rai 5 Ⓖ",
+      "group_key": "RAI5",
+      "base_name": "RAI 5 G",
+      "brand": "RAI 5 G",
+      "display_name": "Rai 5 Ⓖ"
+    },
+    {
+      "title": "Rapid TV (720p)",
+      "clean_title": "Rapid TV (720p)",
+      "group_key": "RAPIDTV",
+      "base_name": "RAPID TV",
+      "brand": "RAPID TV",
+      "display_name": "Rapid TV"
+    },
+    {
+      "title": "Re TV (1080p)",
+      "clean_title": "Re TV (1080p)",
+      "group_key": "RETV",
+      "base_name": "RE TV",
+      "brand": "RE TV",
+      "display_name": "Re TV"
+    },
+    {
+      "title": "Real Television (720p)",
+      "clean_title": "Real Television (720p)",
+      "group_key": "REALTELEVISION",
+      "base_name": "REAL TELEVISION",
+      "brand": "REAL TELEVISION",
+      "display_name": "Real Television"
+    },
+    {
+      "title": "RecordTV SP SD",
+      "clean_title": "RecordTV SP SD",
+      "group_key": "RECORDTVSP",
+      "base_name": "RECORDTV SP",
+      "brand": "RECORDTV SP",
+      "display_name": "RecordTV SP"
+    },
+    {
+      "title": "Rede Brasil (720p)",
+      "clean_title": "Rede Brasil (720p)",
+      "group_key": "REDEBRASIL",
+      "base_name": "REDE BRASIL",
+      "brand": "REDE BRASIL",
+      "display_name": "Rede Brasil"
+    },
+    {
+      "title": "Rede ISTV",
+      "clean_title": "Rede ISTV",
+      "group_key": "REDEISTV",
+      "base_name": "REDE ISTV",
+      "brand": "REDE ISTV",
+      "display_name": "Rede ISTV"
+    },
+    {
+      "title": "Rede Minas (720p)",
+      "clean_title": "Rede Minas (720p)",
+      "group_key": "REDEMINAS",
+      "base_name": "REDE MINAS",
+      "brand": "REDE MINAS",
+      "display_name": "Rede Minas"
+    },
+    {
+      "title": "Robot Wars by Mech+",
+      "clean_title": "Robot Wars by Mech+",
+      "group_key": "ROBOTWARSBYMECH+",
+      "base_name": "ROBOT WARS BY MECH+",
+      "brand": "ROBOT WARS BY MECH+",
+      "display_name": "Robot Wars by Mech+"
+    },
+    {
+      "title": "Ruidos FM ✪",
+      "clean_title": "Ruidos FM ✪",
+      "group_key": "RUIDOSFM",
+      "base_name": "RUIDOS FM ✪",
+      "brand": "RUIDOS FM ✪",
+      "display_name": "Ruidos FM ✪"
+    },
+    {
+      "title": "Run-Time Brasil",
+      "clean_title": "Run-Time Brasil",
+      "group_key": "RUNTIMEBRASIL",
+      "base_name": "RUN-TIME BRASIL",
+      "brand": "RUN-TIME BRASIL",
+      "display_name": "Run-Time Brasil"
+    },
+    {
+      "title": "Rupasi Bangla (360p)",
+      "clean_title": "Rupasi Bangla (360p)",
+      "group_key": "RUPASIBANGLA",
+      "base_name": "RUPASI BANGLA",
+      "brand": "RUPASI BANGLA",
+      "display_name": "Rupasi Bangla"
+    },
+    {
+      "title": "Ryan and Friends (1080p)",
+      "clean_title": "Ryan and Friends (1080p)",
+      "group_key": "RYANANDFRIENDS",
+      "base_name": "RYAN AND FRIENDS",
+      "brand": "RYAN AND FRIENDS",
+      "display_name": "Ryan and Friends"
+    },
+    {
+      "title": "Ràdio 4",
+      "clean_title": "Ràdio 4",
+      "group_key": "RADIO4",
+      "base_name": "RADIO 4",
+      "brand": "RADIO",
+      "display_name": "Ràdio 4"
+    },
+    {
+      "title": "Ràdio Desvern",
+      "clean_title": "Ràdio Desvern",
+      "group_key": "RADIODESVERN",
+      "base_name": "RADIO DESVERN",
+      "brand": "RADIO DESVERN",
+      "display_name": "Ràdio Desvern"
+    },
+    {
+      "title": "Rádio Renascença",
+      "clean_title": "Rádio Renascença",
+      "group_key": "RADIORENASCENCA",
+      "base_name": "RADIO RENASCENCA",
+      "brand": "RADIO RENASCENCA",
+      "display_name": "Rádio Renascença"
+    },
+    {
+      "title": "SBS 신발 벗고 돌싱포맨",
+      "clean_title": "SBS 신발 벗고 돌싱포맨",
+      "group_key": "SBS신발벗고돌싱포맨",
+      "base_name": "SBS 신발 벗고 돌싱포맨",
+      "brand": "SBS 신발 벗고 돌싱포맨",
+      "display_name": "SBS 신발 벗고 돌싱포맨"
+    },
+    {
+      "title": "SBT Cidade Verde Picos (PI)",
+      "clean_title": "SBT Cidade Verde Picos (PI)",
+      "group_key": "SBTCIDADEVERDEPICOS",
+      "base_name": "SBT CIDADE VERDE PICOS",
+      "brand": "SBT CIDADE VERDE PICOS",
+      "display_name": "SBT Cidade Verde Picos"
+    },
+    {
+      "title": "SER Cáceres",
+      "clean_title": "SER Cáceres",
+      "group_key": "SERCACERES",
+      "base_name": "SER CACERES",
+      "brand": "SER CACERES",
+      "display_name": "SER Cáceres"
+    },
+    {
+      "title": "SER Menorca",
+      "clean_title": "SER Menorca",
+      "group_key": "SERMENORCA",
+      "base_name": "SER MENORCA",
+      "brand": "SER MENORCA",
+      "display_name": "SER Menorca"
+    },
+    {
+      "title": "SER Penedès-Garraf",
+      "clean_title": "SER Penedès-Garraf",
+      "group_key": "SERPENEDESGARRAF",
+      "base_name": "SER PENEDES-GARRAF",
+      "brand": "SER PENEDES-GARRAF",
+      "display_name": "SER Penedès-Garraf"
+    },
+    {
+      "title": "SER Tafalla",
+      "clean_title": "SER Tafalla",
+      "group_key": "SERTAFALLA",
+      "base_name": "SER TAFALLA",
+      "brand": "SER TAFALLA",
+      "display_name": "SER Tafalla"
+    },
+    {
+      "title": "SER Talavera",
+      "clean_title": "SER Talavera",
+      "group_key": "SERTALAVERA",
+      "base_name": "SER TALAVERA",
+      "brand": "SER TALAVERA",
+      "display_name": "SER Talavera"
+    },
+    {
+      "title": "SMTV (720p)",
+      "clean_title": "SMTV (720p)",
+      "group_key": "SMTV",
+      "base_name": "SMTV",
+      "brand": "SMTV",
+      "display_name": "SMTV"
+    },
+    {
+      "title": "STVR Live",
+      "clean_title": "STVR Live",
+      "group_key": "STVRLIVE",
+      "base_name": "STVR LIVE",
+      "brand": "STVR LIVE",
+      "display_name": "STVR Live"
+    },
+    {
+      "title": "Sabor and Arte 2 (BR)",
+      "clean_title": "Sabor and Arte 2 (BR)",
+      "group_key": "SABORANDARTE2",
+      "base_name": "SABOR AND ARTE 2",
+      "brand": "SABOR AND ARTE",
+      "display_name": "Sabor and Arte 2"
+    },
+    {
+      "title": "Sbt SP - Sbt Sao Paulo FHD",
+      "clean_title": "Sbt SP - Sbt Sao Paulo FHD",
+      "group_key": "SBTSPSBTSAOPAULO",
+      "base_name": "SBT SP - SBT SAO PAULO",
+      "brand": "SBT SP - SBT SAO PAULO",
+      "display_name": "Sbt SP - Sbt Sao Paulo"
+    },
+    {
+      "title": "Scottsdale Channel 11",
+      "clean_title": "Scottsdale Channel 11",
+      "group_key": "SCOTTSDALECHANNEL11",
+      "base_name": "SCOTTSDALE CHANNEL 11",
+      "brand": "SCOTTSDALE CHANNEL",
+      "display_name": "Scottsdale Channel 11"
+    },
+    {
+      "title": "Semana 30",
+      "clean_title": "Semana 30",
+      "group_key": "SEMANA30",
+      "base_name": "SEMANA 30",
+      "brand": "SEMANA",
+      "display_name": "Semana 30"
+    },
+    {
+      "title": "Semana 37",
+      "clean_title": "Semana 37",
+      "group_key": "SEMANA37",
+      "base_name": "SEMANA 37",
+      "brand": "SEMANA",
+      "display_name": "Semana 37"
+    },
+    {
+      "title": "Semana 50",
+      "clean_title": "Semana 50",
+      "group_key": "SEMANA50",
+      "base_name": "SEMANA 50",
+      "brand": "SEMANA",
+      "display_name": "Semana 50"
+    },
+    {
+      "title": "Semana 52",
+      "clean_title": "Semana 52",
+      "group_key": "SEMANA52",
+      "base_name": "SEMANA 52",
+      "brand": "SEMANA",
+      "display_name": "Semana 52"
+    },
+    {
+      "title": "Shout! TV",
+      "clean_title": "Shout! TV",
+      "group_key": "SHOUTTV",
+      "base_name": "SHOUT! TV",
+      "brand": "SHOUT! TV",
+      "display_name": "Shout! TV"
+    },
+    {
+      "title": "Skai TV (720p)",
+      "clean_title": "Skai TV (720p)",
+      "group_key": "SKAITV",
+      "base_name": "SKAI TV",
+      "brand": "SKAI TV",
+      "display_name": "Skai TV"
+    },
+    {
+      "title": "Ski Clube Quinta Grande",
+      "clean_title": "Ski Clube Quinta Grande",
+      "group_key": "SKICLUBEQUINTAGRANDE",
+      "base_name": "SKI CLUBE QUINTA GRANDE",
+      "brand": "SKI CLUBE QUINTA GRANDE",
+      "display_name": "Ski Clube Quinta Grande"
+    },
+    {
+      "title": "Sky News International",
+      "clean_title": "Sky News International",
+      "group_key": "SKYNEWSINTERNATIONAL",
+      "base_name": "SKY NEWS INTERNATIONAL",
+      "brand": "SKY NEWS INTERNATIONAL",
+      "display_name": "Sky News International"
+    },
+    {
+      "title": "Slopes | Galxy TV 2",
+      "clean_title": "Slopes | Galxy TV 2",
+      "group_key": "SLOPESGALXYTV2",
+      "base_name": "SLOPES | GALXY TV 2",
+      "brand": "SLOPES | GALXY TV",
+      "display_name": "Slopes | Galxy TV 2"
+    },
+    {
+      "title": "Son La TV (720p)",
+      "clean_title": "Son La TV (720p)",
+      "group_key": "SONLATV",
+      "base_name": "SON LA TV",
+      "brand": "SON LA TV",
+      "display_name": "Son La TV"
+    },
+    {
+      "title": "Sonic The Hedgehog",
+      "clean_title": "Sonic The Hedgehog",
+      "group_key": "SONICTHEHEDGEHOG",
+      "base_name": "SONIC THE HEDGEHOG",
+      "brand": "SONIC THE HEDGEHOG",
+      "display_name": "Sonic The Hedgehog"
+    },
+    {
+      "title": "South Station (1080p)",
+      "clean_title": "South Station (1080p)",
+      "group_key": "SOUTHSTATION",
+      "base_name": "SOUTH STATION",
+      "brand": "SOUTH STATION",
+      "display_name": "South Station"
+    },
+    {
+      "title": "Spondon (360p)",
+      "clean_title": "Spondon (360p)",
+      "group_key": "SPONDON",
+      "base_name": "SPONDON",
+      "brand": "SPONDON",
+      "display_name": "Spondon"
+    },
+    {
+      "title": "Sport 1 (576p)",
+      "clean_title": "Sport 1 (576p)",
+      "group_key": "SPORT1",
+      "base_name": "SPORT 1",
+      "brand": "SPORT",
+      "display_name": "Sport 1"
+    },
+    {
+      "title": "Sport TV + HD",
+      "clean_title": "Sport TV + HD",
+      "group_key": "SPORTTV+",
+      "base_name": "SPORT TV +",
+      "brand": "SPORT TV +",
+      "display_name": "Sport TV +"
+    },
+    {
+      "title": "Sportv 01 UHD",
+      "clean_title": "Sportv 01 UHD",
+      "group_key": "SPORTV",
+      "base_name": "SPORTV",
+      "brand": "SPORTV",
+      "display_name": "Sportv"
+    },
+    {
+      "title": "Sportv 02 FHD",
+      "clean_title": "Sportv 02 FHD",
+      "group_key": "SPORTV2",
+      "base_name": "SPORTV 2",
+      "brand": "SPORTV",
+      "display_name": "Sportv 2"
+    },
+    {
+      "title": "Sportv 03 FHD",
+      "clean_title": "Sportv 03 FHD",
+      "group_key": "SPORTV3",
+      "base_name": "SPORTV 3",
+      "brand": "SPORTV",
+      "display_name": "Sportv 3"
+    },
+    {
+      "title": "Stingray Naturescape (1080p)",
+      "clean_title": "Stingray Naturescape (1080p)",
+      "group_key": "STINGRAYNATURESCAPE",
+      "base_name": "STINGRAY NATURESCAPE",
+      "brand": "STINGRAY NATURESCAPE",
+      "display_name": "Stingray Naturescape"
+    },
+    {
+      "title": "Strawberry Shortcake",
+      "clean_title": "Strawberry Shortcake",
+      "group_key": "STRAWBERRYSHORTCAKE",
+      "base_name": "STRAWBERRY SHORTCAKE",
+      "brand": "STRAWBERRY SHORTCAKE",
+      "display_name": "Strawberry Shortcake"
+    },
+    {
+      "title": "Studio Universal FHD",
+      "clean_title": "Studio Universal FHD",
+      "group_key": "STUDIOUNIVERSAL",
+      "base_name": "STUDIO UNIVERSAL",
+      "brand": "STUDIO UNIVERSAL",
+      "display_name": "Studio Universal"
+    },
+    {
+      "title": "Studio Universal Latin America (1080p)",
+      "clean_title": "Studio Universal Latin America (1080p)",
+      "group_key": "STUDIOUNIVERSALLATINAMERICA",
+      "base_name": "STUDIO UNIVERSAL LATIN AMERICA",
+      "brand": "STUDIO UNIVERSAL LATIN AMERICA",
+      "display_name": "Studio Universal Latin America"
+    },
+    {
+      "title": "Sunshine 106.8",
+      "clean_title": "Sunshine 106.8",
+      "group_key": "SUNSHINE1068",
+      "base_name": "SUNSHINE 106.8",
+      "brand": "SUNSHINE 106.8",
+      "display_name": "Sunshine 106.8"
+    },
+    {
+      "title": "Suspilne. Kultura (1080p)",
+      "clean_title": "Suspilne. Kultura (1080p)",
+      "group_key": "SUSPILNEKULTURA",
+      "base_name": "SUSPILNE. KULTURA",
+      "brand": "SUSPILNE. KULTURA",
+      "display_name": "Suspilne. Kultura"
+    },
+    {
+      "title": "Suyapa TV (1080p)",
+      "clean_title": "Suyapa TV (1080p)",
+      "group_key": "SUYAPATV",
+      "base_name": "SUYAPA TV",
+      "brand": "SUYAPA TV",
+      "display_name": "Suyapa TV"
+    },
+    {
+      "title": "Svit+ (1080p)",
+      "clean_title": "Svit+ (1080p)",
+      "group_key": "SVIT+",
+      "base_name": "SVIT+",
+      "brand": "SVIT+",
+      "display_name": "Svit+"
+    },
+    {
+      "title": "Syfy (576p)",
+      "clean_title": "Syfy (576p)",
+      "group_key": "SYFY",
+      "base_name": "SYFY",
+      "brand": "SYFY",
+      "display_name": "Syfy"
+    },
+    {
+      "title": "T-ara-无糖的",
+      "clean_title": "T-ara-无糖的",
+      "group_key": "TARA无糖的",
+      "base_name": "T-ARA-无糖的",
+      "brand": "T-ARA-无糖的",
+      "display_name": "T-ara-无糖的"
+    },
+    {
+      "title": "TMC (1080p)",
+      "clean_title": "TMC (1080p)",
+      "group_key": "TMC",
+      "base_name": "TMC",
+      "brand": "TMC",
+      "display_name": "TMC"
+    },
+    {
+      "title": "TOP MIX TV - CANAL SERTANEJO",
+      "clean_title": "TOP MIX TV - CANAL SERTANEJO",
+      "group_key": "TOPMIXTVCANALSERTANEJO",
+      "base_name": "TOP MIX TV - CANAL SERTANEJO",
+      "brand": "TOP MIX TV - CANAL SERTANEJO",
+      "display_name": "TOP MIX TV - CANAL SERTANEJO"
+    },
+    {
+      "title": "TV Aparecida HD",
+      "clean_title": "TV Aparecida HD",
+      "group_key": "TVAPARECIDA",
+      "base_name": "TV APARECIDA",
+      "brand": "TV APARECIDA",
+      "display_name": "TV Aparecida"
+    },
+    {
+      "title": "TV Brasil",
+      "clean_title": "TV Brasil",
+      "group_key": "TVBRASIL",
+      "base_name": "TV BRASIL",
+      "brand": "TV BRASIL",
+      "display_name": "TV Brasil"
+    },
+    {
+      "title": "TV Cancao Nova (720p)",
+      "clean_title": "TV Cancao Nova (720p)",
+      "group_key": "TVCANCAONOVA",
+      "base_name": "TV CANCAO NOVA",
+      "brand": "TV CANCAO NOVA",
+      "display_name": "TV Cancao Nova"
+    },
+    {
+      "title": "TV CÂMERA",
+      "clean_title": "TV CÂMERA",
+      "group_key": "TVCAMERA",
+      "base_name": "TV CAMERA",
+      "brand": "TV CAMERA",
+      "display_name": "TV CÂMERA"
+    },
+    {
+      "title": "TV Evangelizar (720p)",
+      "clean_title": "TV Evangelizar (720p)",
+      "group_key": "TVEVANGELIZAR",
+      "base_name": "TV EVANGELIZAR",
+      "brand": "TV EVANGELIZAR",
+      "display_name": "TV Evangelizar"
+    },
+    {
+      "title": "TV Galega | Blumenau SC Brasil - link 2",
+      "clean_title": "TV Galega | Blumenau SC Brasil - link 2",
+      "group_key": "TVGALEGABLUMENAUSCBRASILLINK2",
+      "base_name": "TV GALEGA | BLUMENAU SC BRASIL - LINK 2",
+      "brand": "TV GALEGA | BLUMENAU SC BRASIL - LINK",
+      "display_name": "TV Galega | Blumenau SC Brasil - link 2"
+    },
+    {
+      "title": "TV Gazeta HD",
+      "clean_title": "TV Gazeta HD",
+      "group_key": "TVGAZETA",
+      "base_name": "TV GAZETA",
+      "brand": "TV GAZETA",
+      "display_name": "TV Gazeta"
+    },
+    {
+      "title": "TV Gramado | RS Brasil",
+      "clean_title": "TV Gramado | RS Brasil",
+      "group_key": "TVGRAMADORSBRASIL",
+      "base_name": "TV GRAMADO | RS BRASIL",
+      "brand": "TV GRAMADO | RS BRASIL",
+      "display_name": "TV Gramado | RS Brasil"
+    },
+    {
+      "title": "TV Horizonte HD",
+      "clean_title": "TV Horizonte HD",
+      "group_key": "TVHORIZONTE",
+      "base_name": "TV HORIZONTE",
+      "brand": "TV HORIZONTE",
+      "display_name": "TV Horizonte"
+    },
+    {
+      "title": "TV Justica (720p)",
+      "clean_title": "TV Justica (720p)",
+      "group_key": "TVJUSTICA",
+      "base_name": "TV JUSTICA",
+      "brand": "TV JUSTICA",
+      "display_name": "TV Justica"
+    },
+    {
+      "title": "TV Norte Chiclayo (720p)",
+      "clean_title": "TV Norte Chiclayo (720p)",
+      "group_key": "TVNORTECHICLAYO",
+      "base_name": "TV NORTE CHICLAYO",
+      "brand": "TV NORTE CHICLAYO",
+      "display_name": "TV Norte Chiclayo"
+    },
+    {
+      "title": "TV Pai Eterno",
+      "clean_title": "TV Pai Eterno",
+      "group_key": "TVPAIETERNO",
+      "base_name": "TV PAI ETERNO",
+      "brand": "TV PAI ETERNO",
+      "display_name": "TV Pai Eterno"
+    },
+    {
+      "title": "TV Publica Fueguina (1080p)",
+      "clean_title": "TV Publica Fueguina (1080p)",
+      "group_key": "TVPUBLICAFUEGUINA",
+      "base_name": "TV PUBLICA FUEGUINA",
+      "brand": "TV PUBLICA FUEGUINA",
+      "display_name": "TV Publica Fueguina"
+    },
+    {
+      "title": "TV UFOP (1080p)",
+      "clean_title": "TV UFOP (1080p)",
+      "group_key": "TVUFOP",
+      "base_name": "TV UFOP",
+      "brand": "TV UFOP",
+      "display_name": "TV UFOP"
+    },
+    {
+      "title": "TV Vita",
+      "clean_title": "TV Vita",
+      "group_key": "TVVITA",
+      "base_name": "TV VITA",
+      "brand": "TV VITA",
+      "display_name": "TV Vita"
+    },
+    {
+      "title": "TV9 Telugu",
+      "clean_title": "TV9 Telugu",
+      "group_key": "TV9TELUGU",
+      "base_name": "TV9 TELUGU",
+      "brand": "TV9 TELUGU",
+      "display_name": "TV9 Telugu"
+    },
+    {
+      "title": "TVK 2 (720p)",
+      "clean_title": "TVK 2 (720p)",
+      "group_key": "TVK2",
+      "base_name": "TVK 2",
+      "brand": "TVK",
+      "display_name": "TVK 2"
+    },
+    {
+      "title": "TVM para ti (1080p)",
+      "clean_title": "TVM para ti (1080p)",
+      "group_key": "TVMPARATI",
+      "base_name": "TVM PARA TI",
+      "brand": "TVM PARA TI",
+      "display_name": "TVM para ti"
+    },
+    {
+      "title": "TVN 14 (720p)",
+      "clean_title": "TVN 14 (720p)",
+      "group_key": "TVN14",
+      "base_name": "TVN 14",
+      "brand": "TVN",
+      "display_name": "TVN 14"
+    },
+    {
+      "title": "TVS Cipher Network (720p)",
+      "clean_title": "TVS Cipher Network (720p)",
+      "group_key": "TVSCIPHERNETWORK",
+      "base_name": "TVS CIPHER NETWORK",
+      "brand": "TVS CIPHER NETWORK",
+      "display_name": "TVS Cipher Network"
+    },
+    {
+      "title": "TVS Classic Sports (720p)",
+      "clean_title": "TVS Classic Sports (720p)",
+      "group_key": "TVSCLASSICSPORTS",
+      "base_name": "TVS CLASSIC SPORTS",
+      "brand": "TVS CLASSIC SPORTS",
+      "display_name": "TVS Classic Sports"
+    },
+    {
+      "title": "TVS Nostalgia Movies (480p)",
+      "clean_title": "TVS Nostalgia Movies (480p)",
+      "group_key": "TVSNOSTALGIAMOVIES",
+      "base_name": "TVS NOSTALGIA MOVIES",
+      "brand": "TVS NOSTALGIA MOVIES",
+      "display_name": "TVS Nostalgia Movies"
+    },
+    {
+      "title": "Tcm HD",
+      "clean_title": "Tcm HD",
+      "group_key": "TCM",
+      "base_name": "TCM",
+      "brand": "TCM",
+      "display_name": "Tcm"
+    },
+    {
+      "title": "Tele Liban (720p)",
+      "clean_title": "Tele Liban (720p)",
+      "group_key": "TELELIBAN",
+      "base_name": "TELE LIBAN",
+      "brand": "TELE LIBAN",
+      "display_name": "Tele Liban"
+    },
+    {
+      "title": "Tele Liguria Sud (720p)",
+      "clean_title": "Tele Liguria Sud (720p)",
+      "group_key": "TELELIGURIASUD",
+      "base_name": "TELE LIGURIA SUD",
+      "brand": "TELE LIGURIA SUD",
+      "display_name": "Tele Liguria Sud"
+    },
+    {
+      "title": "TeleMia Extra (576p)",
+      "clean_title": "TeleMia Extra (576p)",
+      "group_key": "TELEMIAEXTRA",
+      "base_name": "TELEMIA EXTRA",
+      "brand": "TELEMIA EXTRA",
+      "display_name": "TeleMia Extra"
+    },
+    {
+      "title": "Telecine Premium FHD",
+      "clean_title": "Telecine Premium FHD",
+      "group_key": "TELECINEPREMIUM",
+      "base_name": "TELECINE PREMIUM",
+      "brand": "TELECINE PREMIUM",
+      "display_name": "Telecine Premium"
+    },
+    {
+      "title": "Telehit Musica (1080p)",
+      "clean_title": "Telehit Musica (1080p)",
+      "group_key": "TELEHITMUSICA",
+      "base_name": "TELEHIT MUSICA",
+      "brand": "TELEHIT MUSICA",
+      "display_name": "Telehit Musica"
+    },
+    {
+      "title": "Telenova (720p)",
+      "clean_title": "Telenova (720p)",
+      "group_key": "TELENOVA",
+      "base_name": "TELENOVA",
+      "brand": "TELENOVA",
+      "display_name": "Telenova"
+    },
+    {
+      "title": "Telerayo (1080p)",
+      "clean_title": "Telerayo (1080p)",
+      "group_key": "TELERAYO",
+      "base_name": "TELERAYO",
+      "brand": "TELERAYO",
+      "display_name": "Telerayo"
+    },
+    {
+      "title": "Terra Viva SD",
+      "clean_title": "Terra Viva SD",
+      "group_key": "TERRAVIVA",
+      "base_name": "TERRA VIVA",
+      "brand": "TERRA VIVA",
+      "display_name": "Terra Viva"
+    },
+    {
+      "title": "Thanthi One (360p)",
+      "clean_title": "Thanthi One (360p)",
+      "group_key": "THANTHIONE",
+      "base_name": "THANTHI ONE",
+      "brand": "THANTHI ONE",
+      "display_name": "Thanthi One"
+    },
+    {
+      "title": "The Pet Collective",
+      "clean_title": "The Pet Collective",
+      "group_key": "THEPETCOLLECTIVE",
+      "base_name": "THE PET COLLECTIVE",
+      "brand": "THE PET COLLECTIVE",
+      "display_name": "The Pet Collective"
+    },
+    {
+      "title": "TiJi (576p)",
+      "clean_title": "TiJi (576p)",
+      "group_key": "TIJI",
+      "base_name": "TIJI",
+      "brand": "TIJI",
+      "display_name": "TiJi"
+    },
+    {
+      "title": "Tivi 6 (720p)",
+      "clean_title": "Tivi 6 (720p)",
+      "group_key": "TIVI6",
+      "base_name": "TIVI 6",
+      "brand": "TIVI",
+      "display_name": "Tivi 6"
+    },
+    {
+      "title": "Toon Googles TG Brasil",
+      "clean_title": "Toon Googles TG Brasil",
+      "group_key": "TOONGOOGLESTGBRASIL",
+      "base_name": "TOON GOOGLES TG BRASIL",
+      "brand": "TOON GOOGLES TG BRASIL",
+      "display_name": "Toon Googles TG Brasil"
+    },
+    {
+      "title": "Torrevieja Radio",
+      "clean_title": "Torrevieja Radio",
+      "group_key": "TORREVIEJARADIO",
+      "base_name": "TORREVIEJA RADIO",
+      "brand": "TORREVIEJA RADIO",
+      "display_name": "Torrevieja Radio"
+    },
+    {
+      "title": "Total Rock UK",
+      "clean_title": "Total Rock UK",
+      "group_key": "GBTOTALROCK",
+      "base_name": "TOTAL ROCK",
+      "brand": "TOTAL ROCK",
+      "display_name": "Total Rock"
+    },
+    {
+      "title": "Trace Urban (NR)",
+      "clean_title": "Trace Urban (NR)",
+      "group_key": "TRACEURBAN",
+      "base_name": "TRACE URBAN",
+      "brand": "TRACE URBAN",
+      "display_name": "Trace Urban"
+    },
+    {
+      "title": "Trailers [EN]",
+      "clean_title": "Trailers [EN]",
+      "group_key": "TRAILERS",
+      "base_name": "TRAILERS",
+      "brand": "TRAILERS",
+      "display_name": "Trailers"
+    },
+    {
+      "title": "Travel XP",
+      "clean_title": "Travel XP",
+      "group_key": "TRAVELXP",
+      "base_name": "TRAVEL XP",
+      "brand": "TRAVEL XP",
+      "display_name": "Travel XP"
+    },
+    {
+      "title": "Trivu (1080p)",
+      "clean_title": "Trivu (1080p)",
+      "group_key": "TRIVU",
+      "base_name": "TRIVU",
+      "brand": "TRIVU",
+      "display_name": "Trivu"
+    },
+    {
+      "title": "Tv metropole Sobral 46.1",
+      "clean_title": "Tv metropole Sobral 46.1",
+      "group_key": "TVMETROPOLESOBRAL461",
+      "base_name": "TV METROPOLE SOBRAL 46.1",
+      "brand": "TV METROPOLE SOBRAL 46.1",
+      "display_name": "Tv metropole Sobral 46.1"
+    },
+    {
+      "title": "Twoja.TV (1080p)",
+      "clean_title": "Twoja.TV (1080p)",
+      "group_key": "TWOJATV",
+      "base_name": "TWOJA.TV",
+      "brand": "TWOJA.TV",
+      "display_name": "Twoja.TV"
+    },
+    {
+      "title": "Universal Premiere HD",
+      "clean_title": "Universal Premiere HD",
+      "group_key": "UNIVERSALPREMIERE",
+      "base_name": "UNIVERSAL PREMIERE",
+      "brand": "UNIVERSAL PREMIERE",
+      "display_name": "Universal Premiere"
+    },
+    {
+      "title": "Universal TV Latin America (1080p)",
+      "clean_title": "Universal TV Latin America (1080p)",
+      "group_key": "UNIVERSALTVLATINAMERICA",
+      "base_name": "UNIVERSAL TV LATIN AMERICA",
+      "brand": "UNIVERSAL TV LATIN AMERICA",
+      "display_name": "Universal TV Latin America"
+    },
+    {
+      "title": "Uol HD",
+      "clean_title": "Uol HD",
+      "group_key": "UOL",
+      "base_name": "UOL",
+      "brand": "UOL",
+      "display_name": "Uol"
+    },
+    {
+      "title": "Vambora Channel 🇧🇷",
+      "clean_title": "Vambora Channel 🇧🇷",
+      "group_key": "VAMBORACHANNEL",
+      "base_name": "VAMBORA CHANNEL 🇧🇷",
+      "brand": "VAMBORA CHANNEL 🇧🇷",
+      "display_name": "Vambora Channel 🇧🇷"
+    },
+    {
+      "title": "Very Local Greenville | WYFF",
+      "clean_title": "Very Local Greenville | WYFF",
+      "group_key": "VERYLOCALGREENVILLEWYFF",
+      "base_name": "VERY LOCAL GREENVILLE | WYFF",
+      "brand": "VERY LOCAL GREENVILLE | WYFF",
+      "display_name": "Very Local Greenville | WYFF"
+    },
+    {
+      "title": "Viasat2",
+      "clean_title": "Viasat2",
+      "group_key": "VIASAT2",
+      "base_name": "VIASAT 2",
+      "brand": "VIASAT",
+      "display_name": "Viasat 2"
+    },
+    {
+      "title": "Video Tour Channel (720p)",
+      "clean_title": "Video Tour Channel (720p)",
+      "group_key": "VIDEOTOURCHANNEL",
+      "base_name": "VIDEO TOUR CHANNEL",
+      "brand": "VIDEO TOUR CHANNEL",
+      "display_name": "Video Tour Channel"
+    },
+    {
+      "title": "Vision TV (720p)",
+      "clean_title": "Vision TV (720p)",
+      "group_key": "VISIONTV",
+      "base_name": "VISION TV",
+      "brand": "VISION TV",
+      "display_name": "Vision TV"
+    },
+    {
+      "title": "Vos TV (720p)",
+      "clean_title": "Vos TV (720p)",
+      "group_key": "VOSTV",
+      "base_name": "VOS TV",
+      "brand": "VOS TV",
+      "display_name": "Vos TV"
+    },
+    {
+      "title": "WFFT (FOX) News 55 Fort Wayne IN",
+      "clean_title": "WFFT (FOX) News 55 Fort Wayne IN",
+      "group_key": "WFFTNEWS55FORTWAYNEIN",
+      "base_name": "WFFT NEWS 55 FORT WAYNE IN",
+      "brand": "WFFT NEWS 55 FORT WAYNE IN",
+      "display_name": "WFFT News 55 Fort Wayne IN"
+    },
+    {
+      "title": "WION (480p)",
+      "clean_title": "WION (480p)",
+      "group_key": "WION",
+      "base_name": "WION",
+      "brand": "WION",
+      "display_name": "WION"
+    },
+    {
+      "title": "Wairarapa TV (360p)",
+      "clean_title": "Wairarapa TV (360p)",
+      "group_key": "WAIRARAPATV",
+      "base_name": "WAIRARAPA TV",
+      "brand": "WAIRARAPA TV",
+      "display_name": "Wairarapa TV"
+    },
+    {
+      "title": "Willow TV",
+      "clean_title": "Willow TV",
+      "group_key": "WILLOWTV",
+      "base_name": "WILLOW TV",
+      "brand": "WILLOW TV",
+      "display_name": "Willow TV"
+    },
+    {
+      "title": "Wonder",
+      "clean_title": "Wonder",
+      "group_key": "WONDER",
+      "base_name": "WONDER",
+      "brand": "WONDER",
+      "display_name": "Wonder"
+    },
+    {
+      "title": "World Poker Tour",
+      "clean_title": "World Poker Tour",
+      "group_key": "WORLDPOKERTOUR",
+      "base_name": "WORLD POKER TOUR",
+      "brand": "WORLD POKER TOUR",
+      "display_name": "World Poker Tour"
+    },
+    {
+      "title": "XITE Hits (1080p)",
+      "clean_title": "XITE Hits (1080p)",
+      "group_key": "XITEHITS",
+      "base_name": "XITE HITS",
+      "brand": "XITE HITS",
+      "display_name": "XITE Hits"
+    },
+    {
+      "title": "XITE Nuevo Latino",
+      "clean_title": "XITE Nuevo Latino",
+      "group_key": "XITENUEVOLATINO",
+      "base_name": "XITE NUEVO LATINO",
+      "brand": "XITE NUEVO LATINO",
+      "display_name": "XITE Nuevo Latino"
+    },
+    {
+      "title": "XITE Siempre Latino",
+      "clean_title": "XITE Siempre Latino",
+      "group_key": "XITESIEMPRELATINO",
+      "base_name": "XITE SIEMPRE LATINO",
+      "brand": "XITE SIEMPRE LATINO",
+      "display_name": "XITE Siempre Latino"
+    },
+    {
+      "title": "XSport Ⓢ",
+      "clean_title": "XSport Ⓢ",
+      "group_key": "XSPORT",
+      "base_name": "XSPORT S",
+      "brand": "XSPORT S",
+      "display_name": "XSport Ⓢ"
+    },
+    {
+      "title": "Yle Teema & Fem (1080p)",
+      "clean_title": "Yle Teema & Fem (1080p)",
+      "group_key": "YLETEEMA&FEM",
+      "base_name": "YLE TEEMA & FEM",
+      "brand": "YLE TEEMA & FEM",
+      "display_name": "Yle Teema & Fem"
+    },
+    {
+      "title": "Yu-Gi-Oh!",
+      "clean_title": "Yu-Gi-Oh!",
+      "group_key": "YUGIOH",
+      "base_name": "YU-GI-OH!",
+      "brand": "YU-GI-OH!",
+      "display_name": "Yu-Gi-Oh!"
+    },
+    {
+      "title": "ZDF kocht!",
+      "clean_title": "ZDF kocht!",
+      "group_key": "ZDFKOCHT",
+      "base_name": "ZDF KOCHT!",
+      "brand": "ZDF KOCHT!",
+      "display_name": "ZDF kocht!"
+    },
+    {
+      "title": "Zap Viva HD",
+      "clean_title": "Zap Viva HD",
+      "group_key": "ZAPVIVA",
+      "base_name": "ZAP VIVA",
+      "brand": "ZAP VIVA",
+      "display_name": "Zap Viva"
+    },
+    {
+      "title": "Zee News (720p)",
+      "clean_title": "Zee News (720p)",
+      "group_key": "ZEENEWS",
+      "base_name": "ZEE NEWS",
+      "brand": "ZEE NEWS",
+      "display_name": "Zee News"
+    },
+    {
+      "title": "Zonavision TV (720p)",
+      "clean_title": "Zonavision TV (720p)",
+      "group_key": "ZONAVISIONTV",
+      "base_name": "ZONAVISION TV",
+      "brand": "ZONAVISION TV",
+      "display_name": "Zonavision TV"
+    },
+    {
+      "title": "[MLB] Minnesota Twins at San Diego Padres | SD Feed (XYZ)",
+      "clean_title": "[MLB] Minnesota Twins at San Diego Padres | SD Feed (XYZ)",
+      "group_key": "MINNESOTATWINSATSANDIEGOPADRESFEED",
+      "base_name": "MINNESOTA TWINS AT SAN DIEGO PADRES | FEED",
+      "brand": "MINNESOTA TWINS AT SAN DIEGO PADRES | FEED",
+      "display_name": "Minnesota Twins at San Diego Padres | Feed"
+    },
+    {
+      "title": "arte (720p)",
+      "clean_title": "arte (720p)",
+      "group_key": "ARTE",
+      "base_name": "ARTE",
+      "brand": "ARTE",
+      "display_name": "arte"
+    },
+    {
+      "title": "tvN 언더커버셰프",
+      "clean_title": "tvN 언더커버셰프",
+      "group_key": "TVN언더커버셰프",
+      "base_name": "TVN 언더커버셰프",
+      "brand": "TVN 언더커버셰프",
+      "display_name": "tvN 언더커버셰프"
+    },
+    {
+      "title": "viju Nature",
+      "clean_title": "viju Nature",
+      "group_key": "VIJUNATURE",
+      "base_name": "VIJU NATURE",
+      "brand": "VIJU NATURE",
+      "display_name": "viju Nature"
+    },
+    {
+      "title": "wedo movies",
+      "clean_title": "wedo movies",
+      "group_key": "WEDOMOVIES",
+      "base_name": "WEDO MOVIES",
+      "brand": "WEDO MOVIES",
+      "display_name": "wedo movies"
+    },
+    {
+      "title": "Águila Roja",
+      "clean_title": "Águila Roja",
+      "group_key": "AGUILAROJA",
+      "base_name": "AGUILA ROJA",
+      "brand": "AGUILA ROJA",
+      "display_name": "Águila Roja"
+    },
+    {
+      "title": "Óčko Expres TV [CZ]",
+      "clean_title": "Óčko Expres TV [CZ]",
+      "group_key": "OCKOEXPRESTV",
+      "base_name": "OCKO EXPRES TV",
+      "brand": "OCKO EXPRES TV",
+      "display_name": "Óčko Expres TV"
+    },
+    {
+      "title": "НТВ +2 (576p)",
+      "clean_title": "НТВ +2 (576p)",
+      "group_key": "НТВ+2",
+      "base_name": "НТВ +2",
+      "brand": "НТВ +2",
+      "display_name": "НТВ +2"
+    },
+    {
+      "title": "Суспільне Хмельницький Ⓢ",
+      "clean_title": "Суспільне Хмельницький Ⓢ",
+      "group_key": "СУСПІЛЬНЕХМЕЛЬНИЦЬКИИ",
+      "base_name": "СУСПІЛЬНЕ ХМЕЛЬНИЦЬКИИ S",
+      "brand": "СУСПІЛЬНЕ ХМЕЛЬНИЦЬКИИ S",
+      "display_name": "Суспільне Хмельницький Ⓢ"
+    },
+    {
+      "title": "☆ Cirque du Soleil",
+      "clean_title": "☆ Cirque du Soleil",
+      "group_key": "CIRQUEDUSOLEIL",
+      "base_name": "☆ CIRQUE DU SOLEIL",
+      "brand": "☆ CIRQUE DU SOLEIL",
+      "display_name": "☆ Cirque du Soleil"
+    },
+    {
+      "title": "☆ Drive Channel",
+      "clean_title": "☆ Drive Channel",
+      "group_key": "DRIVECHANNEL",
+      "base_name": "☆ DRIVE CHANNEL",
+      "brand": "☆ DRIVE CHANNEL",
+      "display_name": "☆ Drive Channel"
+    },
+    {
+      "title": "☆ TVG Xabarin 🇪🇸",
+      "clean_title": "☆ TVG Xabarin 🇪🇸",
+      "group_key": "TVGXABARIN",
+      "base_name": "☆ TVG XABARIN 🇪🇸",
+      "brand": "☆ TVG XABARIN 🇪🇸",
+      "display_name": "☆ TVG Xabarin 🇪🇸"
+    },
+    {
+      "title": "☆ TYC Sports Play 🇦🇷",
+      "clean_title": "☆ TYC Sports Play 🇦🇷",
+      "group_key": "TYCSPORTSPLAY",
+      "base_name": "☆ TYC SPORTS PLAY 🇦🇷",
+      "brand": "☆ TYC SPORTS PLAY 🇦🇷",
+      "display_name": "☆ TYC Sports Play 🇦🇷"
+    },
+    {
+      "title": "☆ That's 80 🇬🇧",
+      "clean_title": "☆ That's 80 🇬🇧",
+      "group_key": "THATS80",
+      "base_name": "☆ THAT'S 80 🇬🇧",
+      "brand": "☆ THAT'S 80 🇬🇧",
+      "display_name": "☆ That's 80 🇬🇧"
+    },
+    {
+      "title": "「中」吕方-朋友别哭",
+      "clean_title": "「中」吕方-朋友别哭",
+      "group_key": "中吕方朋友别哭",
+      "base_name": "「中」吕方-朋友别哭",
+      "brand": "「中」吕方-朋友别哭",
+      "display_name": "「中」吕方-朋友别哭"
+    },
+    {
+      "title": "「中」翁立友-甲妳惜命命",
+      "clean_title": "「中」翁立友-甲妳惜命命",
+      "group_key": "中翁立友甲妳惜命命",
+      "base_name": "「中」翁立友-甲妳惜命命",
+      "brand": "「中」翁立友-甲妳惜命命",
+      "display_name": "「中」翁立友-甲妳惜命命"
+    },
+    {
+      "title": "「中」翁立友-表示",
+      "clean_title": "「中」翁立友-表示",
+      "group_key": "中翁立友表示",
+      "base_name": "「中」翁立友-表示",
+      "brand": "「中」翁立友-表示",
+      "display_name": "「中」翁立友-表示"
+    },
+    {
+      "title": "「中」阿冗-你的答案",
+      "clean_title": "「中」阿冗-你的答案",
+      "group_key": "中阿冗你的答案",
+      "base_name": "「中」阿冗-你的答案",
+      "brand": "「中」阿冗-你的答案",
+      "display_name": "「中」阿冗-你的答案"
+    },
+    {
+      "title": "「中」陈雪凝-你的酒馆对我打了烊",
+      "clean_title": "「中」陈雪凝-你的酒馆对我打了烊",
+      "group_key": "中陈雪凝你的酒馆对我打了烊",
+      "base_name": "「中」陈雪凝-你的酒馆对我打了烊",
+      "brand": "「中」陈雪凝-你的酒馆对我打了烊",
+      "display_name": "「中」陈雪凝-你的酒馆对我打了烊"
+    },
+    {
+      "title": "「韩」133",
+      "clean_title": "「韩」133",
+      "group_key": "韩133",
+      "base_name": "「韩」133",
+      "brand": "「韩」133",
+      "display_name": "「韩」133"
+    },
+    {
+      "title": "「韩」148",
+      "clean_title": "「韩」148",
+      "group_key": "韩148",
+      "base_name": "「韩」148",
+      "brand": "「韩」148",
+      "display_name": "「韩」148"
+    },
+    {
+      "title": "「韩」164",
+      "clean_title": "「韩」164",
+      "group_key": "韩164",
+      "base_name": "「韩」164",
+      "brand": "「韩」164",
+      "display_name": "「韩」164"
+    },
+    {
+      "title": "东莞生活资讯",
+      "clean_title": "东莞生活资讯",
+      "group_key": "东莞生活资讯",
+      "base_name": "东莞生活资讯",
+      "brand": "东莞生活资讯",
+      "display_name": "东莞生活资讯"
+    },
+    {
+      "title": "延边卫视",
+      "clean_title": "延边卫视",
+      "group_key": "延边卫视",
+      "base_name": "延边卫视",
+      "brand": "延边卫视",
+      "display_name": "延边卫视"
+    },
+    {
+      "title": "浙江留学",
+      "clean_title": "浙江留学",
+      "group_key": "浙江留学",
+      "base_name": "浙江留学",
+      "brand": "浙江留学",
+      "display_name": "浙江留学"
+    },
+    {
+      "title": "浙江经视",
+      "clean_title": "浙江经视",
+      "group_key": "浙江经视",
+      "base_name": "浙江经视",
+      "brand": "浙江经视",
+      "display_name": "浙江经视"
+    },
+    {
+      "title": "浙江遂昌",
+      "clean_title": "浙江遂昌",
+      "group_key": "浙江遂昌",
+      "base_name": "浙江遂昌",
+      "brand": "浙江遂昌",
+      "display_name": "浙江遂昌"
+    },
+    {
+      "title": "猫和老鼠",
+      "clean_title": "猫和老鼠",
+      "group_key": "猫和老鼠",
+      "base_name": "猫和老鼠",
+      "brand": "猫和老鼠",
+      "display_name": "猫和老鼠"
+    },
+    {
+      "title": "玛纳斯",
+      "clean_title": "玛纳斯",
+      "group_key": "玛纳斯",
+      "base_name": "玛纳斯",
+      "brand": "玛纳斯",
+      "display_name": "玛纳斯"
+    },
+    {
+      "title": "萧山新闻综合",
+      "clean_title": "萧山新闻综合",
+      "group_key": "萧山新闻综合",
+      "base_name": "萧山新闻综合",
+      "brand": "萧山新闻综合",
+      "display_name": "萧山新闻综合"
+    },
+    {
+      "title": "陀枪师姐",
+      "clean_title": "陀枪师姐",
+      "group_key": "陀枪师姐",
+      "base_name": "陀枪师姐",
+      "brand": "陀枪师姐",
+      "display_name": "陀枪师姐"
+    },
+    {
+      "title": "黑龙江新闻",
+      "clean_title": "黑龙江新闻",
+      "group_key": "黑龙江新闻",
+      "base_name": "黑龙江新闻",
+      "brand": "黑龙江新闻",
+      "display_name": "黑龙江新闻"
+    },
+    {
+      "title": "유아린♥",
+      "clean_title": "유아린♥",
+      "group_key": "유아린",
+      "base_name": "유아린♥",
+      "brand": "유아린♥",
+      "display_name": "유아린♥"
+    },
+    {
+      "title": "코난 오브라이언 쇼",
+      "clean_title": "코난 오브라이언 쇼",
+      "group_key": "코난오브라이언쇼",
+      "base_name": "코난 오브라이언 쇼",
+      "brand": "코난 오브라이언 쇼",
+      "display_name": "코난 오브라이언 쇼"
+    }
+  ]
+}

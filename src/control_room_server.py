@@ -24,6 +24,7 @@ import time
 import unicodedata
 from collections.abc import Mapping
 from dataclasses import dataclass
+from functools import lru_cache
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -453,6 +454,13 @@ _SUPERSCRIPT_RE = re.compile(r"[¹²³⁰-⁹]+")
 _EDGE_NOISE_RE = re.compile(r"^[\s\-\|•·:]+|[\s\-\|•·:]+$")
 # Número de canal colado ao nome: "ESPN2" -> "ESPN 2" (só quando há letra antes).
 _GLUED_NUM_RE = re.compile(r"([A-Za-z])(\d{1,2})$")
+# Número do canal com zero à esquerda. Algumas fontes numeram a família
+# inteira ("Sportv 01", "Espn 01", "Cazé TV 01", "Premiere 01 Clubes") enquanto
+# as outras escrevem o primeiro canal sem número. Sem normalizar, cada grafia
+# virava um card paralelo: "Sportv 01" ao lado de "SporTV", "Sportv 02" ao lado
+# de "SPORTV 2".
+_PADDED_FIRST_CHANNEL_RE = re.compile(r"\s+0+1$")
+_PADDED_NUM_RE = re.compile(r"(?<=\s)0+(\d+)\b")
 # Prefixos de país fazem parte da identidade editorial, mas não da marca.
 # "BR: ESPN" e "ESPN" seguem como grupos distintos (programação diferente),
 # porém aparecem juntos sob o filtro ESPN.
@@ -460,6 +468,16 @@ _COUNTRY_PREFIX_RE = re.compile(
     r"^\s*(?P<country>BR|BRA|US|USA|AR|ARG|CL|CHI|CO|COL|MX|MEX|PT|ES|UK|GB)\s*:\s*",
     re.IGNORECASE,
 )
+# Sufixo de país: "Dazn 01 Br HD" → país BR + "Dazn 1". Só as siglas de duas
+# letras, e nunca sozinhas no nome ("BR" seria um canal chamado BR).
+_COUNTRY_SUFFIX_RE = re.compile(
+    r"(?<=\S)\s+(?P<country>BR|PT|AR|CL|CO|MX|PE|VE|ES|US|UK|GB)$",
+    re.IGNORECASE,
+)
+# Carimbo técnico antes do nome real: "EN | Play TV", "ENT | COLORS HD",
+# "MIXER | ESPN". A barra separa idioma/gênero/provedor do canal; mantendo o
+# carimbo, o ESPN dessa fonte virava um card órfão chamado "MIXER | ESPN".
+_PIPE_PREFIX_RE = re.compile(r"^\s*[A-Za-z0-9]{1,5}\s*\|\s*(?=[^\s|]*[A-Za-z])")
 _COUNTRY_CODES = {
     "BR": "BR",
     "BRA": "BR",
@@ -515,11 +533,53 @@ def _strip_country_prefix(title: str) -> tuple[str, str]:
     return _country_code(match.group("country")), title[match.end() :].strip()
 
 
+def _strip_pipe_prefix(title: str) -> str:
+    """Nome real depois da barra (ver `_split_pipe_prefix`)."""
+    return _split_pipe_prefix(title)[1]
+
+
+def _split_pipe_prefix(title: str) -> tuple[str, str]:
+    """Separa o carimbo antes da barra, devolvendo ``(país, nome)``.
+
+    "EN | Play TV", "ENT | COLORS HD" e "MIXER | ESPN" trazem o nome real
+    depois da barra. Recusa quando sobra apenas uma sigla de país ("ADN | CL"
+    é nome + país, no sentido oposto), senão o canal viraria o grupo "CL".
+
+    Quando o carimbo é uma sigla de país ("AR | SEE TV"), ela sai como país em
+    vez de ser descartada: senão a grafia com barra perdia a edição que a
+    grafia com dois-pontos ("AR: SEE TV") preserva, e as duas colidiam no
+    mesmo card.
+    """
+    match = _PIPE_PREFIX_RE.match(title)
+    stripped = _PIPE_PREFIX_RE.sub("", title, count=1).strip()
+    if not match or not stripped or stripped == title.strip():
+        return "", title
+    if _country_code(stripped):
+        return "", title
+    stamp = title[match.start() : match.end()].split("|")[0].strip()
+    return _country_code(stamp), stripped
+
+
+def _strip_country_suffix(title: str) -> tuple[str, str]:
+    """Mesma ideia de `_strip_country_prefix`, mas para o país no fim do nome.
+
+    "Dazn 01 Br" e "Dazn 01 Pt" são a edição brasileira e a portuguesa do mesmo
+    canal. Sem reconhecer o sufixo, a sigla virava parte do nome-base e cada
+    edição ganhava uma MARCA própria ("DAZN 1 BR", "DAZN 1 PT"), o que
+    espatifava o filtro de emissora da sidebar em nove itens de um card cada.
+    Só siglas de duas letras entram: "TV Brasil" e "RTP Portugal" são nome.
+    """
+    match = _COUNTRY_SUFFIX_RE.search(title)
+    if not match:
+        return "", title
+    return _country_code(match.group("country")), title[: match.start()].strip()
+
+
 def _infer_channel_country(
     title: str, tvg_country: object = "", tvg_id: object = "", group_raw: object = ""
 ) -> str:
     """Obtém país confiável, sem adivinhar a partir do nome da fonte."""
-    for value in (tvg_country, _strip_country_prefix(title)[0]):
+    for value in (tvg_country, _base_name_parts(title)[0]):
         code = _country_code(value)
         if code:
             return code
@@ -541,26 +601,50 @@ def _strip_accents(text: str) -> str:
     )
 
 
-def _channel_base_name(clean_title: str) -> str:
-    """Deriva uma chave de agrupamento estável a partir do título limpo.
+# O catálogo tem ~20 mil títulos e cada canal passa por estas funções várias
+# vezes (categoria, marca, chave de grupo, nome do card). São puras: memorizar
+# corta segundos do refresh sem mudar resultado.
+@lru_cache(maxsize=65536)
+def _base_name_parts(clean_title: str) -> tuple[str, str]:
+    """Devolve ``(país, nome-base)`` a partir do título limpo.
 
     Preserva o NÚMERO do canal (ESPN 2 ≠ ESPN), mas remove qualidade
-    (HD/SD/FHD/4K), tags de feed alternativo ([ALTER], superscript, device) e
-    normaliza espaçamento/acentos para que "ESPN2 HD" e "ESPN 2 HD [ALTER]"
-    caiam no mesmo grupo "ESPN 2".
+    (HD/SD/FHD/4K), tags de feed alternativo ([ALTER], superscript, device),
+    carimbo de idioma/provedor antes da barra e a sigla de país (em prefixo
+    "BR: " ou sufixo " Br"), normalizando espaçamento/acentos para que
+    "ESPN2 HD" e "ESPN 2 HD [ALTER]" caiam no mesmo grupo "ESPN 2".
+
+    O país sai junto porque quem agrupa precisa dele: ele separa CARDS (a
+    edição brasileira do DAZN não é a portuguesa) sem separar MARCAS.
     """
-    t = clean_title
+    country, t = _strip_country_prefix(clean_title)
+    pipe_country, t = _split_pipe_prefix(t)  # "MIXER | ESPN" -> "ESPN"
+    country = country or pipe_country
     t = _SUPERSCRIPT_RE.sub("", t)  # COMBATE HD² -> COMBATE HD
     t = _VARIANT_TAG_RE.sub("", t)  # remove [ALTER], (TCL TV)…
     t = _QUALITY_TOKEN_RE.sub(" ", t)  # remove tokens de qualidade
     t = _ALT_FEED_RE.sub(" ", t)  # "Canal Goat (BR) alt H265" -> "Canal Goat"
     t = _EDGE_NOISE_RE.sub("", t)
     t = re.sub(r"\s{2,}", " ", t).strip()
+    # O país sai antes da normalização do número: "Dazn 01 Br" é o "Dazn 01"
+    # brasileiro, e ambos precisam terminar no mesmo nome-base "DAZN".
+    suffix_country, t = _strip_country_suffix(t)
+    t = _EDGE_NOISE_RE.sub("", t).strip()  # "ADN |" -> "ADN"
+    # Remove padding numérico do primeiro canal: "Sportv 01" -> "Sportv".
+    # Apenas o PRIMEIRO número é zerado; canais numerados como ESPN 2 mantêm.
+    t = _PADDED_FIRST_CHANNEL_RE.sub("", t)  # "Sportv 01" -> "Sportv"
+    t = _PADDED_NUM_RE.sub(r"\1", t)  # "Sportv 02" -> "Sportv 2"
     t = _strip_accents(t).upper()
     # "ESPN2" -> "ESPN 2" para casar com "ESPN 2"
     t = _GLUED_NUM_RE.sub(r"\1 \2", t)
     t = re.sub(r"\s{2,}", " ", t).strip()
-    return t or _strip_accents(clean_title).upper().strip()
+    base = t or _strip_accents(clean_title).upper().strip()
+    return country or suffix_country, base
+
+
+def _channel_base_name(clean_title: str) -> str:
+    """Nome-base do canal (ver `_base_name_parts`)."""
+    return _base_name_parts(clean_title)[1]
 
 
 # Emoji e símbolos decorativos que as fontes penduram no nome: bandeiras
@@ -572,6 +656,7 @@ _DECOR_SYMBOL_RE = re.compile(r"[ -⯿　-〿︀-️‍]")
 _KEY_PUNCT_RE = re.compile(r"[^\w\s+&]", re.UNICODE)
 
 
+@lru_cache(maxsize=65536)
 def _channel_group_key(clean_title: str) -> str:
     """Chave de agrupamento tolerante a grafia.
 
@@ -592,17 +677,31 @@ def _channel_group_key(clean_title: str) -> str:
     # "XSPORTS" e colidiria com o XSPORTS brasileiro.
     country, title_without_country = _strip_country_prefix(clean_title)
     stripped = _DECOR_SYMBOL_RE.sub(" ", _NON_BMP_RE.sub(" ", title_without_country))
-    key = _channel_base_name(stripped) if stripped.strip() else ""
+    key = ""
+    if stripped.strip():
+        suffix_country, key = _base_name_parts(stripped)
+        country = country or suffix_country
     key = _KEY_PUNCT_RE.sub("", key)
     key = re.sub(r"\s+", "", key).strip()
     # Grafias Band Sports/BandSports/Band Esporte apontam para a mesma grade.
     band_match = re.fullmatch(r"BAND(?:SPORTS?|ESPORTES?)(\d{0,3})", key)
     if band_match:
         key = f"BANDSPORTS{band_match.group(1)}"
+    # "Premiere Clubes" é o Premiere 1. As fontes o escrevem de três formas
+    # ("Premiere Clubes", "Premiere 1", "Premiere 01 Clubes") e ainda usam o
+    # nome antigo "Premiere FC"; os demais canais aparecem com e sem o sufixo
+    # "Clubes" ("Premiere 02 Clubes" = "PREMIERE 2"). Sem o apelido, o mesmo
+    # canal rendia até três cards. "Premiere" sozinho fica de fora: não dá para
+    # afirmar que é o canal 1.
+    premiere_match = re.fullmatch(r"PREMIERE(\d{0,3})(?:CLUBES|FC)?", key)
+    if premiere_match and key != "PREMIERE":
+        number = premiere_match.group(1)
+        key = "PREMIERECLUBES" if number in ("", "1") else f"PREMIERE{number}"
     key = key or _channel_base_name(title_without_country)
     return f"{country}{key}" if country else key
 
 
+@lru_cache(maxsize=65536)
 def _channel_brand(clean_title: str) -> str:
     """Marca/emissora do canal: nome-base SEM país/número final.
 
@@ -610,8 +709,7 @@ def _channel_brand(clean_title: str) -> str:
     'SPORTV'. País e número continuam disponíveis no grupo para não misturar
     programações distintas. Usado para filtros na sidebar.
     """
-    _, title_without_country = _strip_country_prefix(clean_title)
-    base = _channel_base_name(title_without_country)
+    base = _channel_base_name(clean_title)
     # Remove um número de canal no final ("ESPN 2" -> "ESPN").
     brand = re.sub(r"\s+\d{1,3}$", "", base).strip()
     # "Premiere Clubes" é uma programação da mesma emissora Premiere.
@@ -624,15 +722,25 @@ def _channel_brand(clean_title: str) -> str:
     return brand or base
 
 
+@lru_cache(maxsize=65536)
 def _channel_display_name(clean_title: str) -> str:
     """Nome humano do card sem prefixo técnico de país/qualidade/feed."""
     _, title_without_country = _strip_country_prefix(clean_title)
-    t = _SUPERSCRIPT_RE.sub("", title_without_country)
+    t = _strip_pipe_prefix(title_without_country)
+    t = _SUPERSCRIPT_RE.sub("", t)
     t = _VARIANT_TAG_RE.sub("", t)
     t = _QUALITY_TOKEN_RE.sub(" ", t)
     t = _ALT_FEED_RE.sub(" ", t)
     t = _EDGE_NOISE_RE.sub("", t)
     t = re.sub(r"\s{2,}", " ", t).strip()
+    # O país também sai do fim: a edição é sinalizada pelo distintivo do card,
+    # não pelo nome ("Dazn 1 Br" → "Dazn 1").
+    t = _strip_country_suffix(t)[1]
+    t = _EDGE_NOISE_RE.sub("", t).strip()
+    # mesma normalização de número zero-preenchido do nome-base, para o card não
+    # anunciar "Sportv 01" quando o grupo é o SporTV.
+    t = _PADDED_FIRST_CHANNEL_RE.sub("", t)
+    t = _PADDED_NUM_RE.sub(r"\1", t)
     # normaliza "ESPN2" -> "ESPN 2" mantendo o resto
     t = _GLUED_NUM_RE.sub(r"\1 \2", t)
     t = re.sub(r"\s{2,}", " ", t).strip()
@@ -844,17 +952,67 @@ def _pick_group_label(votes: "collections.Counter[str]") -> str:
     return min(pool.items(), key=lambda item: (-item[1], item[0]))[0]
 
 
-def _build_channel_groups(channels: list[dict]) -> list[dict]:
+# Grafia zero-preenchida do canal: "Dazn 01", "Sportv 03 UHD". O `\s|$` no fim
+# evita casar o "04" de "Dazn Sports 04" como se fosse o stem "Dazn".
+_PADDED_FAMILY_RE = re.compile(r"^(?P<stem>.+?)\s+0\d+(?:\s|$)")
+#: Nome-base terminado em " 1" sem zero à esquerda ("DAZN 1", "ARTE 1").
+_TRAILING_ONE_RE = re.compile(r"^(?P<stem>.+?)\s+1$")
+
+
+def _first_channel_aliases(channels: list[dict]) -> dict[str, str]:
+    """Funde o card "MARCA 1" no card "MARCA" quando as duas grafias existem.
+
+    Fontes diferentes numeram a mesma família de dois jeitos: `br-galsfw-live`
+    escreve "Dazn 01 HD"…"Dazn 05 HD" e `disc-zaman-topu` escreve "Dazn 1"…
+    "Dazn 5". `_base_name_parts` apaga o "01" (é o canal-base) mas preserva o
+    "1" — porque um número sem zero costuma ser nome de verdade ("Arte 1" e
+    "arte" são canais diferentes, assim como RTP 1, RAI 1, TF1). O resultado é
+    que só o canal 1 do DAZN rachava em dois cards, enquanto 2..5 casavam.
+
+    A fusão só acontece com EVIDÊNCIA no catálogo: o mesmo stem precisa
+    aparecer com zero à esquerda ("Dazn 0N") E o card-alvo ("DAZN") precisa
+    existir. No catálogo atual isso separa o DAZN dos outros 109 candidatos a
+    "MARCA 1", que seguem intactos.
+    """
+    padded_stems: set[str] = set()
+    keys: set[str] = set()
+    candidates: dict[str, str] = {}
+    for ch in channels:
+        clean = _clean_title(ch["title"])
+        key = _channel_group_key(ch["title"])
+        keys.add(key)
+        # Grafia crua (sem a normalização do número) revela quem usa "0N".
+        _, bare = _strip_country_suffix(_strip_pipe_prefix(clean))
+        padded = _PADDED_FAMILY_RE.match(bare)
+        if padded:
+            padded_stems.add(_strip_accents(padded.group("stem")).upper().strip())
+        one = _TRAILING_ONE_RE.match(_base_name_parts(clean)[1])
+        if one and key.endswith("1"):
+            candidates[key] = one.group("stem")
+    aliases: dict[str, str] = {}
+    for key, stem in candidates.items():
+        target = key[:-1]
+        if stem in padded_stems and target and target in keys:
+            aliases[key] = target
+    return aliases
+
+
+def _build_channel_groups(
+    channels: list[dict], aliases: dict[str, str] | None = None
+) -> list[dict]:
     """Agrupa canais por nome-base, preservando variantes (fonte/qualidade).
 
     Mantém a ordem de primeira aparição dos grupos (a lista de entrada já vem
     ordenada pelo profile). Variantes ordenadas por qualidade desc e fonte.
-    Variantes com mesma URL são deduplicadas.
+    Variantes com mesma URL são deduplicadas. `aliases` vem de
+    `_first_channel_aliases` e reúne as duas grafias do canal 1.
     """
+    aliases = aliases or {}
     groups: dict[str, dict] = {}
     order: list[str] = []
     for ch in channels:
         key = _channel_group_key(ch["title"])
+        key = aliases.get(key, key)
         logo_candidates = ch.get("logo_candidates") or []
         grp = groups.get(key)
         if grp is None:
@@ -983,6 +1141,71 @@ def _profile_matches_channel(channel: dict, profile: dict) -> bool:
             return False
 
     return True
+
+
+#: Prateleiras que descrevem TEMA (e não país, língua ou curadoria de fonte).
+#: Só elas recebem a repescagem por palavra-chave.
+_THEMATIC_CATEGORIES: tuple[str, ...] = (
+    "esportes",
+    "noticias",
+    "filmes-series",
+    "infantil",
+    "musica",
+    "religiosos",
+)
+
+
+def _thematic_keyword_profiles(profiles: list[dict]) -> list[tuple[str, dict]]:
+    """Perfis temáticos sem a trava de ``sources``, para repescar as sobras.
+
+    ``config/profiles.json`` cura cada prateleira por fonte, e o allowlist só
+    cresce à mão. Toda fonte descoberta depois (br-xkzin-02, br-galsfw-live e
+    outras 52, ~7,6 mil canais) não casava com profile nenhum e caía apenas em
+    "Todos": era por isso que "Esportes" exibia UM SporTV enquanto a busca
+    global achava 33, e nenhum Premiere.
+
+    A repescagem reaproveita as MESMAS palavras-chave dos profiles temáticos e
+    ignora somente o allowlist de fontes; ``include``/``exclude``/``regions``
+    continuam valendo. A curadoria segue mandando na ordem porque as sobras são
+    anexadas depois da passada normal.
+    """
+    keyword_profiles: list[tuple[str, dict]] = []
+    for profile in profiles:
+        category = _CATEGORY_MAP.get(str(profile.get("slug", "")))
+        if category not in _THEMATIC_CATEGORIES or not profile.get("include"):
+            continue
+        relaxed = dict(profile)
+        relaxed["sources"] = []
+        keyword_profiles.append((category, relaxed))
+    return keyword_profiles
+
+
+def _fallback_category(channel: dict, keyword_profiles: list[tuple[str, dict]]) -> str:
+    """Primeira prateleira temática cujas palavras-chave descrevem o canal."""
+    for category, profile in keyword_profiles:
+        if _profile_matches_channel(channel, profile):
+            return category
+    return ""
+
+
+def _category_entry_caps(keyword_profiles: list[tuple[str, dict]]) -> dict[str, int]:
+    """Teto de entradas por prateleira, herdado do ``max_entries`` dos profiles.
+
+    A repescagem não pode ignorar o teto que a curadoria declarou — ele é o que
+    segura o tamanho do snapshot publicado. Quando vários profiles alimentam a
+    mesma prateleira vale o maior teto; ``0`` em qualquer um significa ilimitado.
+    """
+    caps: dict[str, int] = {}
+    for category, profile in keyword_profiles:
+        cap = int(profile.get("max_entries") or 0)
+        current = caps.get(category)
+        if current is None:
+            caps[category] = cap
+        elif current and cap:
+            caps[category] = max(current, cap)
+        else:
+            caps[category] = 0
+    return caps
 
 
 def _snapshot_playlist_path(name: str) -> Path | None:
@@ -1266,6 +1489,83 @@ class ChannelStore:
                         seen_ids_per_cat["todos"].add(ch["id"])
                         seen_titles_per_cat["todos"].add(title_key)
 
+            # Repescagem temática: um canal que casa as palavras-chave de uma
+            # prateleira precisa aparecer nela mesmo vindo de uma fonte que
+            # profile nenhum lista (ver `_thematic_keyword_profiles`).
+            keyword_profiles = _thematic_keyword_profiles(profiles)
+            if keyword_profiles:
+                caps = _category_entry_caps(keyword_profiles)
+                already_thematic: set[str] = set()
+                # Marcas já na prateleira: o teto não pode partir uma família ao
+                # meio. Se o SporTV já está em Esportes, SporTV 4 e as demais
+                # variantes entram mesmo com a prateleira cheia; só marca nova
+                # respeita o orçamento.
+                brands_per_cat: dict[str, set[str]] = {}
+                keys_per_cat: dict[str, set[str]] = {}
+                for cat in _THEMATIC_CATEGORIES:
+                    brands_per_cat[cat] = set()
+                    keys_per_cat[cat] = set()
+                    for ch in by_category_raw.get(cat, []):
+                        already_thematic.add(ch["id"])
+                        brands_per_cat[cat].add(_channel_brand(ch["title"]))
+                        keys_per_cat[cat].add(_channel_group_key(ch["title"]))
+
+                def _absorb(cat: str, ch: dict) -> None:
+                    if cat not in by_category:
+                        by_category[cat] = []
+                        by_category_raw[cat] = []
+                        seen_ids_per_cat[cat] = set()
+                        seen_raw_ids_per_cat[cat] = set()
+                        seen_titles_per_cat[cat] = set()
+                    if ch["id"] not in seen_raw_ids_per_cat[cat]:
+                        by_category_raw[cat].append(ch)
+                        seen_raw_ids_per_cat[cat].add(ch["id"])
+                    if ch["id"] in seen_ids_per_cat[cat]:
+                        return
+                    title_key = ch["title"].lower()
+                    if title_key in seen_titles_per_cat[cat]:
+                        return
+                    by_category[cat].append(ch)
+                    seen_ids_per_cat[cat].add(ch["id"])
+                    seen_titles_per_cat[cat].add(title_key)
+
+                pending: list[tuple[str, dict, str, str]] = []
+                for ch in channels:
+                    if ch["id"] in already_thematic:
+                        continue
+                    cat = _fallback_category(ch, keyword_profiles)
+                    if cat:
+                        pending.append(
+                            (
+                                cat,
+                                ch,
+                                _channel_brand(ch["title"]),
+                                _channel_group_key(ch["title"]),
+                            )
+                        )
+
+                # 1ª passada: completa marcas que a prateleira já exibe.
+                remaining: list[tuple[str, dict, str, str]] = []
+                for cat, ch, brand, key in pending:
+                    if brand in brands_per_cat.get(cat, ()):
+                        keys_per_cat.setdefault(cat, set()).add(key)
+                        _absorb(cat, ch)
+                    else:
+                        remaining.append((cat, ch, brand, key))
+
+                # 2ª passada: marcas novas, até o teto herdado dos profiles. O
+                # teto conta CARDS e não entradas: a prateleira mostra grupos, e
+                # medir por entrada faria as variantes de um canal consumirem o
+                # orçamento de outros canais.
+                for cat, ch, brand, key in remaining:
+                    cap = caps.get(cat, 0)
+                    known_keys = keys_per_cat.setdefault(cat, set())
+                    if cap and key not in known_keys and len(known_keys) >= cap:
+                        continue
+                    known_keys.add(key)
+                    brands_per_cat.setdefault(cat, set()).add(brand)
+                    _absorb(cat, ch)
+
             # Build featured "destaque" — prefer channels with logos
             featured: list[dict] = []
             featured_seen: set[str] = set()
@@ -1314,9 +1614,15 @@ class ChannelStore:
                             dest_seen.add(ch["id"])
                 by_category_raw["destaque"] = dest_raw
 
+            # O apelido do canal 1 sai do catálogo INTEIRO: a evidência da
+            # grafia "0N" pode estar numa prateleira e a do "1" em outra.
+            first_channel_aliases = _first_channel_aliases(channels)
+
             # Pré-computa grupos por categoria (nome-base + variantes).
             by_category_groups: dict[str, list[dict]] = {
-                cat: _build_channel_groups(by_category_raw.get(cat, []))
+                cat: _build_channel_groups(
+                    by_category_raw.get(cat, []), first_channel_aliases
+                )
                 for cat in by_category
             }
 
@@ -1338,7 +1644,9 @@ class ChannelStore:
             ]
 
             self._channels = channels
-            self._all_channel_groups = _build_channel_groups(channels)
+            self._all_channel_groups = _build_channel_groups(
+                channels, first_channel_aliases
+            )
             self._by_category = by_category
             self._by_category_groups = by_category_groups
             self._categories = categories
@@ -1520,6 +1828,7 @@ class ChannelStore:
         query: str = "",
         limit: int = 40,
         offset: int = 0,
+        brand: str = "",
     ) -> dict:
         """Retorna grupos de canais (nome-base + variantes), paginados por GRUPO."""
         self.refresh()
@@ -1530,14 +1839,37 @@ class ChannelStore:
                 # Sem categoria: agrupa o catálogo inteiro (mais caro; usado raro).
                 pool = self._all_channel_groups
 
+            if brand:
+                # A sidebar filtrava só as páginas já baixadas: com 548 grupos em
+                # Esportes, escolher "SPORTV" mostrava o único card da primeira
+                # página e parava de paginar. O recorte tem de vir do servidor,
+                # que enxerga a prateleira inteira.
+                wanted = brand.strip().casefold()
+                pool = [
+                    g
+                    for g in pool
+                    if (g.get("brand") or g.get("display_name", "")).casefold()
+                    == wanted
+                ]
+
             if query:
                 q = query.lower()
+                # O nome exibido é UMA grafia entre as variantes do grupo. Buscar
+                # só nele escondia o card de quem digitou outra: o grupo do
+                # Premiere Clubes se exibe como "Premiere 1", e procurar por
+                # "clubes" (ou por "sportv 01") não achava nada. Os títulos das
+                # variantes e a marca entram na comparação.
                 pool = [
                     g
                     for g in pool
                     if q in g["display_name"].lower()
+                    or q in g.get("brand", "").lower()
                     or q in g.get("group", "").lower()
-                    or any(q in v.get("source", "").lower() for v in g["variants"])
+                    or any(
+                        q in v.get("title", "").lower()
+                        or q in v.get("source", "").lower()
+                        for v in g["variants"]
+                    )
                 ]
 
             total = len(pool)
@@ -3600,13 +3932,14 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                 query = parse_qs(parsed.query)
                 cat = query.get("category", [""])[0].strip()
                 q = query.get("q", [""])[0].strip()
+                brand = query.get("brand", [""])[0].strip()
                 try:
                     limit = min(int(query.get("limit", ["40"])[0]), 200)
                     offset = max(int(query.get("offset", ["0"])[0]), 0)
                 except (ValueError, IndexError):
                     limit, offset = 40, 0
                 result = store.get_channel_groups(
-                    category=cat, query=q, limit=limit, offset=offset
+                    category=cat, query=q, limit=limit, offset=offset, brand=brand
                 )
                 json_response(
                     self, {"ok": True, "run_id": store.published_run_id(), **result}

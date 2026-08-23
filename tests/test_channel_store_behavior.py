@@ -150,9 +150,10 @@ def test_refresh_respects_max_entries_break(monkeypatch, tmp_path: Path) -> None
     """Profile com max_entries para de coletar ao atingir o teto (linha 1061)."""
     playlist = tmp_path / "functional.m3u"
     playlist.write_text("#EXTM3U\n", encoding="utf-8")
+    marcas = ("Alfa", "Bravo", "Charlie", "Delta", "Echo")
     entries = [
-        _entry(f"Sport {i}", f"https://s{i}.test/live", group="Esportes")
-        for i in range(5)
+        _entry(f"Sport {nome}", f"https://s{i}.test/live", group="Esportes")
+        for i, nome in enumerate(marcas)
     ]
     profiles = [{"slug": "brasil-esportes", "include": ["sport"], "max_entries": 2}]
     store = crs.ChannelStore()
@@ -160,6 +161,112 @@ def test_refresh_respects_max_entries_break(monkeypatch, tmp_path: Path) -> None
     store.refresh()
     esportes = store.get_channels("esportes", limit=999)
     assert esportes["total"] == 2
+
+
+def test_thematic_shelf_absorbs_channels_from_unlisted_sources(
+    monkeypatch, tmp_path: Path
+) -> None:
+    """Fonte fora do allowlist do profile ainda entra na prateleira temática.
+
+    Era o bug do SporTV: o app mostrava um canal na prateleira Esportes
+    enquanto a busca global achava 33, porque as fontes que carregam a família
+    inteira não estavam listadas em `config/profiles.json`.
+    """
+    playlist = tmp_path / "functional.m3u"
+    playlist.write_text("#EXTM3U\n", encoding="utf-8")
+    entries = [
+        _entry("SporTV 3 HD", "https://curada.test/sportv3", source="curada"),
+        _entry("SporTV HD", "https://nova.test/sportv", source="descoberta"),
+        _entry("SporTV 2 HD", "https://nova.test/sportv2", source="descoberta"),
+        _entry("Premiere 2 FHD", "https://nova.test/premiere2", source="descoberta"),
+        _entry("Filme Bom", "https://nova.test/filme", source="descoberta"),
+    ]
+    profiles = [
+        {
+            "slug": "brasil-esportes",
+            "sources": ["curada"],
+            "include": ["sportv", "premiere"],
+            "max_entries": 500,
+        }
+    ]
+    store = crs.ChannelStore()
+    _wire_store(store, monkeypatch, tmp_path, playlist, entries, profiles)
+    store.refresh()
+    titulos = {
+        c["title"] for c in store.get_channels("esportes", limit=999)["channels"]
+    }
+    assert titulos == {"SporTV 3 HD", "SporTV HD", "SporTV 2 HD", "Premiere 2 FHD"}
+
+
+def test_padded_and_unpadded_first_channel_land_on_one_card(
+    monkeypatch, tmp_path: Path
+) -> None:
+    """ "Dazn 01" e "Dazn 1" são o mesmo canal quando a família usa zero à esquerda.
+
+    Duas fontes numeram a família de jeitos diferentes (01..05 e 1..5). Os
+    canais 2..5 já casavam; só o canal 1 rachava em dois cards, porque o "01"
+    é apagado e o "1" é preservado.
+    """
+    playlist = tmp_path / "functional.m3u"
+    playlist.write_text("#EXTM3U\n", encoding="utf-8")
+    entries = [
+        _entry("Dazn 01 HD", "https://a.test/dazn01", source="curada"),
+        _entry("Dazn 02 HD", "https://a.test/dazn02", source="curada"),
+        _entry("Dazn 1", "https://b.test/dazn1", source="curada"),
+        _entry("Dazn 2", "https://b.test/dazn2", source="curada"),
+        # Controle: sem grafia "Arte 0N" no catálogo, "Arte 1" é nome próprio e
+        # continua sendo um canal diferente do "Arte".
+        _entry("Arte HD", "https://a.test/arte", source="curada"),
+        _entry("Arte 1 HD", "https://a.test/arte1", source="curada"),
+    ]
+    profiles = [
+        {
+            "slug": "brasil-esportes",
+            "sources": ["curada"],
+            "include": ["dazn", "arte"],
+            "max_entries": 500,
+        }
+    ]
+    store = crs.ChannelStore()
+    _wire_store(store, monkeypatch, tmp_path, playlist, entries, profiles)
+    store.refresh()
+    grupos = {
+        g["key"]: sorted(v["title"] for v in g["variants"])
+        for g in store.get_channel_groups("esportes", limit=99)["groups"]
+    }
+    assert grupos["DAZN"] == ["Dazn 01 HD", "Dazn 1"]
+    assert grupos["DAZN2"] == ["Dazn 02 HD", "Dazn 2"]
+    assert grupos["ARTE"] == ["Arte HD"]
+    assert grupos["ARTE1"] == ["Arte 1 HD"]
+
+
+def test_thematic_shelf_cap_never_splits_a_brand_already_on_it(
+    monkeypatch, tmp_path: Path
+) -> None:
+    """Teto barra marca nova, mas não parte uma família já exibida ao meio."""
+    playlist = tmp_path / "functional.m3u"
+    playlist.write_text("#EXTM3U\n", encoding="utf-8")
+    entries = [
+        _entry("SporTV HD", "https://curada.test/sportv", source="curada"),
+        _entry("SporTV 2 HD", "https://nova.test/sportv2", source="descoberta"),
+        _entry("SporTV 4 HD", "https://nova.test/sportv4", source="descoberta"),
+        _entry("Combate HD", "https://nova.test/combate", source="descoberta"),
+    ]
+    profiles = [
+        {
+            "slug": "brasil-esportes",
+            "sources": ["curada"],
+            "include": ["sportv", "combate"],
+            "max_entries": 1,
+        }
+    ]
+    store = crs.ChannelStore()
+    _wire_store(store, monkeypatch, tmp_path, playlist, entries, profiles)
+    store.refresh()
+    titulos = {
+        c["title"] for c in store.get_channels("esportes", limit=999)["channels"]
+    }
+    assert titulos == {"SporTV HD", "SporTV 2 HD", "SporTV 4 HD"}
 
 
 def test_refresh_dedups_repeated_channel_ids(monkeypatch, tmp_path: Path) -> None:
