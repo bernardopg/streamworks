@@ -85,12 +85,16 @@ export async function fetchChannels(opts: {
 export async function fetchChannelGroups(opts: {
   category?: string
   q?: string
+  brand?: string
   limit?: number
   offset?: number
 } = {}): Promise<ChannelGroupsResponse> {
   const params = new URLSearchParams()
   if (opts.category) params.set('category', opts.category)
   if (opts.q) params.set('q', opts.q)
+  // O filtro de marca precisa do servidor: filtrar só as páginas já baixadas
+  // mostrava um SporTV de 5 e parava de paginar.
+  if (opts.brand) params.set('brand', opts.brand)
   if (opts.limit != null) params.set('limit', String(opts.limit))
   if (opts.offset != null) params.set('offset', String(opts.offset))
   const qs = params.toString()

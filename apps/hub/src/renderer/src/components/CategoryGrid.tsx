@@ -1,4 +1,4 @@
-import { useRef, useState, useCallback, useEffect, useMemo } from 'react'
+import { useRef, useState, useCallback, useEffect } from 'react'
 import type { Category, Channel, ChannelGroup, ChannelVariant } from '@/types'
 import { fetchChannelGroups } from '@/api/client'
 import ChannelCard from './ChannelCard'
@@ -34,11 +34,37 @@ export default function CategoryGrid({ category, groups: initialGroups, brandFil
   const [loadingMore, setLoadingMore] = useState(false)
   const [hasMore, setHasMore] = useState(category.count > initialGroups.length)
 
+  // Sem marca, a prateleira já vem paginada do App.
   useEffect(() => {
+    if (brandFilter) return
     const uniqueInitialGroups = uniqueGroups(initialGroups)
     setGroups(uniqueInitialGroups)
     setHasMore(category.count > uniqueInitialGroups.length)
-  }, [category.slug, category.count, initialGroups])
+  }, [category.slug, category.count, initialGroups, brandFilter])
+
+  // Com marca, o recorte tem de ser refeito no servidor: filtrar as páginas já
+  // baixadas mostrava um SporTV de cinco e nunca chegava aos outros (a
+  // prateleira tem centenas de grupos). `initialGroups` fica FORA das
+  // dependências de propósito: uma atualização de fundo da prateleira não pode
+  // reiniciar a lista filtrada e jogar o usuário de volta ao topo.
+  useEffect(() => {
+    if (!brandFilter) return
+    let cancelled = false
+    setGroups([])
+    setHasMore(false)
+    setLoadingMore(true)
+    fetchChannelGroups({ category: category.slug, brand: brandFilter, limit: 60 })
+      .then(res => {
+        if (cancelled) return
+        if (!res.ok) return
+        const unique = uniqueGroups(res.groups)
+        setGroups(unique)
+        setHasMore(unique.length < res.total)
+      })
+      .catch(() => { if (!cancelled) setHasMore(false) })
+      .finally(() => { if (!cancelled) setLoadingMore(false) })
+    return () => { cancelled = true }
+  }, [category.slug, brandFilter])
 
   const loadMore = useCallback(async () => {
     // IntersectionObserver e o efeito do filtro podem disparar no mesmo frame.
@@ -48,7 +74,12 @@ export default function CategoryGrid({ category, groups: initialGroups, brandFil
     setLoadingMore(true)
     try {
       const currentLength = groups.length
-      const res = await fetchChannelGroups({ category: category.slug, limit: 60, offset: currentLength })
+      const res = await fetchChannelGroups({
+        category: category.slug,
+        brand: brandFilter ?? undefined,
+        limit: 60,
+        offset: currentLength,
+      })
       if (res.ok && res.groups.length > 0) {
         setGroups(prev => uniqueGroups([...prev, ...res.groups]))
         setHasMore(currentLength + res.groups.length < res.total)
@@ -61,7 +92,7 @@ export default function CategoryGrid({ category, groups: initialGroups, brandFil
       loadingMoreRef.current = false
       setLoadingMore(false)
     }
-  }, [category.slug, groups.length, hasMore])
+  }, [brandFilter, category.slug, groups.length, hasMore])
 
   // Auto-carrega ao chegar perto do fim (IntersectionObserver no sentinela).
   useEffect(() => {
@@ -75,15 +106,8 @@ export default function CategoryGrid({ category, groups: initialGroups, brandFil
     return () => io.disconnect()
   }, [hasMore, loadMore])
 
-  const visible = useMemo(
-    () => (brandFilter ? groups.filter(g => g.brand === brandFilter) : groups),
-    [groups, brandFilter],
-  )
-
-  // Filtro de marca pode esconder tudo que está carregado: puxa mais até achar ou esgotar.
-  useEffect(() => {
-    if (brandFilter && visible.length === 0 && hasMore && !loadingMore) void loadMore()
-  }, [brandFilter, visible.length, hasMore, loadingMore, loadMore])
+  // O recorte por marca já chega pronto do servidor.
+  const visible = groups
 
   return (
     <section className="mx-auto w-full max-w-[1600px] animate-fade-in" aria-label={category.title}>
