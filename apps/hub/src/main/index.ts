@@ -32,6 +32,11 @@ import {
   TRUSTED_IPC_CHANNELS,
 } from "./securityPolicy";
 import { createStreamGate } from "./streamGate";
+import {
+  DAMAGED_VIDEO_PROBE_SECONDS,
+  damageProbeArgs,
+  isDamagedVideo,
+} from "./damagedVideo";
 import { BOOT_ID, emitEvent, setEventsRoot } from "./events";
 import { loadWindowPreferences, saveWindowPreferences } from "./windowPreferences";
 
@@ -452,6 +457,40 @@ async function findFfmpegPath(): Promise<string | null> {
   return cachedFfmpegPath;
 }
 
+/**
+ * Roda a janela de diagnóstico e diz se o vídeo precisa ser recodificado.
+ *
+ * Best-effort: qualquer falha responde `false` e mantém o caminho barato
+ * (`-c:v copy`). Um diagnóstico que trava não pode segurar o fallback.
+ */
+async function probeDamagedVideo(
+  ffmpegPath: string,
+  targetUrl: string,
+  headerLines: string,
+): Promise<boolean> {
+  return new Promise((resolve) => {
+    let stderr = "";
+    let settled = false;
+    const finish = (damaged: boolean) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try { probe.kill("SIGKILL"); } catch { /* já encerrado */ }
+      resolve(damaged);
+    };
+    const probe = spawn(
+      ffmpegPath,
+      damageProbeArgs(targetUrl, headerLines, UPSTREAM_HEADERS["User-Agent"]),
+      { stdio: ["ignore", "ignore", "pipe"] },
+    );
+    // Teto duro: origem que nunca responde não pode adiar o fallback para sempre.
+    const timer = setTimeout(() => finish(false), DAMAGED_VIDEO_PROBE_SECONDS * 4000);
+    probe.stderr?.on("data", (chunk: Buffer) => { stderr += chunk.toString("utf-8"); });
+    probe.on("error", () => finish(false));
+    probe.on("close", () => finish(isDamagedVideo(stderr)));
+  });
+}
+
 async function createHlsTranscodeResponse(targetUrl: string): Promise<Response> {
   const ffmpegPath = await findFfmpegPath();
   if (!ffmpegPath) {
@@ -462,6 +501,18 @@ async function createHlsTranscodeResponse(targetUrl: string): Promise<Response> 
     .filter(([key]) => key.toLowerCase() !== "connection")
     .map(([key, value]) => `${key}: ${value}`)
     .join("\r\n");
+
+  // Este é o último recurso: hls.js e o relay TS já falharam. Se o vídeo chega
+  // corrompido da origem, `-c:v copy` propaga o defeito e o Chromium devolve
+  // MEDIA_ERR_DECODE — o fallback falharia pelo mesmo motivo do caminho direto.
+  const damaged = await probeDamagedVideo(ffmpegPath, targetUrl, headerLines);
+  const videoArgs = damaged
+    ? ["-c:v", "libx264", "-preset", "veryfast", "-b:v", "2M", "-maxrate", "2.5M",
+       "-bufsize", "4M", "-profile:v", "high", "-pix_fmt", "yuv420p"]
+    : ["-c:v", "copy"];
+  if (damaged) {
+    pushLog("main", `[ffmpeg] origem com vídeo corrompido; recodificando ${targetUrl}`, "warn");
+  }
 
   const child = spawn(
     ffmpegPath,
@@ -477,7 +528,7 @@ async function createHlsTranscodeResponse(targetUrl: string): Promise<Response> 
       "-i", targetUrl,
       "-map", "0:v:0",
       "-map", "0:a:0?",
-      "-c:v", "copy",
+      ...videoArgs,
       "-c:a", "aac",
       "-b:a", "128k",
       "-movflags", "frag_keyframe+empty_moov+default_base_moof",

@@ -2739,6 +2739,100 @@ def _probe_codecs(
     return vcodec, acodec
 
 
+#: Marcas que o decodificador H.264 do ffmpeg emite quando o bitstream chega
+#: quebrado (referências inválidas, NAL truncada, macrobloco corrompido).
+DAMAGED_VIDEO_MARKERS = (
+    "mmco: unref",
+    "exceeds max",
+    "corrupt",
+    "no frame!",
+    "non-existing pps",
+    "decode_slice_header",
+    "invalid nal",
+    "error while decoding mb",
+)
+
+#: Uma queixa isolada é rotina em IPTV ao vivo e não justifica recodificar 1080p;
+#: fonte realmente quebrada reclama continuamente. Medido: 6 ocorrências em 4 s
+#: no canal defeituoso contra 0 nos saudáveis.
+DAMAGED_VIDEO_THRESHOLD = 3
+
+#: Janela de decodificação do diagnóstico. Só roda ao abrir sessão de transcode
+#: (caminho de último recurso), e a sessão é reaproveitada depois.
+DAMAGED_VIDEO_PROBE_SECONDS = 4
+
+
+def _video_bitstream_is_damaged(
+    ffmpeg: str,
+    url: str,
+    *,
+    runtime: ControlRoomRuntime | None = None,
+) -> bool:
+    """Decodifica alguns segundos e diz se o vídeo chega corrompido na origem.
+
+    ``-c:v copy`` no transcode existe para poupar CPU, mas copiar não conserta
+    bitstream quebrado: o Chromium recusa o buffer (``bufferAppendError`` no MSE,
+    ``MEDIA_ERR_DECODE`` no <video>) e o último fallback falhava igual ao
+    primeiro. Quando a origem está danificada só recodificar resolve — medido
+    com o Sport TV + FHD, que só toca após ``-c:v libx264``.
+
+    Best-effort: em qualquer falha responde ``False`` e mantém o caminho barato.
+    """
+    runtime = runtime or DEFAULT_CONTROL_ROOM_RUNTIME
+    try:
+        result = runtime.run(
+            [
+                ffmpeg,
+                "-hide_banner",
+                "-loglevel",
+                "warning",
+                "-nostdin",
+                "-user_agent",
+                USER_AGENT,
+                "-fflags",
+                "+discardcorrupt+genpts+igndts+ignidx",
+                "-err_detect",
+                "ignore_err",
+                "-i",
+                url,
+                "-map",
+                "0:v:0",
+                "-t",
+                str(DAMAGED_VIDEO_PROBE_SECONDS),
+                "-f",
+                "null",
+                "-",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=DAMAGED_VIDEO_PROBE_SECONDS * 4,
+        )
+    except (subprocess.TimeoutExpired, OSError):
+        return False
+    return _count_damage_markers(result.stderr or "") >= DAMAGED_VIDEO_THRESHOLD
+
+
+def _count_damage_markers(stderr: str) -> int:
+    """Conta queixas do decodificador, expandindo o resumo do ffmpeg.
+
+    O ffmpeg colapsa repetições em "Last message repeated N times"; ignorar isso
+    subcontaria justamente as fontes mais quebradas, que é quando o reparo importa.
+    """
+    total = 0
+    previous_was_marker = False
+    for line in stderr.splitlines():
+        lowered = line.lower()
+        repeated = re.search(r"last message repeated (\d+) times", lowered)
+        if repeated:
+            if previous_was_marker:
+                total += int(repeated.group(1))
+            continue
+        previous_was_marker = any(m in lowered for m in DAMAGED_VIDEO_MARKERS)
+        if previous_was_marker:
+            total += 1
+    return total
+
+
 # ── Transcode HLS (segmentado) ──────────────────────────────────────────────
 # O Safari iOS não aceita fMP4 contínuo via <video src> para streams ao vivo
 # (NotSupportedError code=4). O único formato live que o Safari toca nativamente
@@ -2800,7 +2894,14 @@ def _get_or_start_transcode_session(
     sess_dir.mkdir(parents=True, exist_ok=True)
 
     video_codec, audio_codec = _probe_codecs(ffmpeg, url, runtime=runtime)
-    needs_video_transcode = video_codec not in ("h264", "avc", "", None)
+    # Codec incompatível exige recodificar; bitstream H.264 corrompido também,
+    # porque copiar preserva o defeito que já derrubou o caminho direto.
+    needs_video_transcode = video_codec not in (
+        "h264",
+        "avc",
+        "",
+        None,
+    ) or _video_bitstream_is_damaged(ffmpeg, url, runtime=runtime)
     needs_audio_transcode = audio_codec not in ("aac", "", None)
 
     if needs_video_transcode:
