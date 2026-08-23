@@ -7,6 +7,35 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [1.7.2] - 2026-08-23
+
+### Corrigido
+
+- A playlist sincronizada do droplet passou a ser adotada como snapshot
+  publicado. O sync gravava apenas `playlists/current/functional.m3u`, enquanto
+  todo o catálogo servido resolvia pelo ponteiro `current.json`: o Hub servia
+  uma geração de 23 dias atrás (14.968 canais) em vez da atual (20.764).
+- A allowlist do proxy e o catálogo servido passaram a resolver a mesma
+  playlist. Lendo arquivos diferentes, 20,9% dos canais listados pela UI
+  respondiam 403 em `/hls-proxy` no modo web/PWA.
+- O player DASH não derruba mais o boot do Hub. `dash.js` lança a string crua
+  `MediaPlayer not initialized!` quando `destroy()` roda antes de
+  `initialize()`; a exceção escapava do fallback como unhandled rejection e o
+  canal ficava preto sem mensagem — acontecia ao abrir o app com um MPD no topo
+  do histórico.
+- O transcode de último recurso recodifica o vídeo quando a origem entrega
+  H.264 corrompido. Com `-c:v copy` o defeito era propagado e o Chromium
+  recusava os mesmos bytes (`bufferAppendError` / `MEDIA_ERR_DECODE`), fazendo
+  o fallback falhar pelo mesmo motivo do caminho direto.
+
+### Validado
+
+- Sport TV 02 FHD e Premiere 01 Clubes FHD tocam pelo caminho direto; Sport TV +
+  FHD (origem com bitstream danificado) toca pelo transcode em 1080p contínuo.
+- Boot do Electron sem unhandled rejection; catálogo servido com 20.730 canais e
+  zero bloqueios de proxy numa amostra de 200 URLs.
+- 1.244 testes Python e 236 do Hub, Ruff, MyPy, ESLint, `tsc` e build passaram.
+
 ## [1.7.1] - 2026-08-20
 
 ### Alterado

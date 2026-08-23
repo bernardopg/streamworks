@@ -1,0 +1,1 @@
+Correções de reprodução e catálogo: o Hub passa a servir a playlist mais recente do pipeline, o proxy aceita todos os canais listados e canais com origem danificada voltam a tocar.

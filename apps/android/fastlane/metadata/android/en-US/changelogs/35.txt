@@ -1,0 +1,1 @@
+Playback and catalog fixes: the Hub now serves the freshest pipeline playlist, the proxy accepts every listed channel, and channels with a damaged source play again.
