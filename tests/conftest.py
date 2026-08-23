@@ -25,6 +25,25 @@ def make_m3u(*entries: tuple[str, str, str]) -> str:
     return "\n".join(lines) + "\n"
 
 
+@pytest.fixture(autouse=True)
+def _control_room_state_is_disposable(tmp_path_factory, monkeypatch):
+    """Impede que qualquer teste publique snapshot dentro do repositório.
+
+    ``control_room_server`` adota a playlist de ``current/`` publicando um
+    snapshot e trocando ``playlists/current.json``. Com os globais reais, um
+    teste de sync remoto reescrevia o ponteiro do workspace do desenvolvedor e
+    deixava diretórios órfãos em ``playlists/snapshots/`` — aconteceu de
+    verdade. Cada teste começa apontando para um diretório descartável; quem
+    precisa de caminhos próprios continua sobrescrevendo no corpo do teste.
+    """
+    import control_room_server as crs
+
+    root = tmp_path_factory.mktemp("control-room-state")
+    monkeypatch.setattr(crs, "SNAPSHOTS_DIR", root / "snapshots")
+    monkeypatch.setattr(crs, "CURRENT_SNAPSHOT_POINTER", root / "current.json")
+    monkeypatch.setattr(crs, "REPORTS_DIR", root / "reports")
+
+
 @pytest.fixture()
 def project_env(tmp_path, monkeypatch):
     """Cria estrutura de diretórios isolada e patcha globais do iptv_pipeline."""
