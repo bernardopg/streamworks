@@ -1,3 +1,9 @@
+@file:Suppress("DEPRECATION", "DEPRECATION_OVERRIDE", "removal")
+// android.security.crypto marca `EncryptedSharedPreferences`/`MasterKey` como
+// deprecated no 1.1.0; a migração para `AuthorizedSharedPreferences` fica para
+// uma mudança própria. Até lá, o aviso é suprimido de propósito (comportamento
+// do Keystore é coberto por teste instrumentado em CatalogDeviceSmokeTest.kt).
+
 package com.streamworks.android.data
 
 import android.content.Context

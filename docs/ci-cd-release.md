@@ -58,7 +58,7 @@ anti-regressão; módulos críticos mantêm metas mais altas nos testes locais
 | --- | --- | --- |
 | Python | 3.11 e 3.14 (`pytest-versions`) | 3.11 é o piso de `requires-python` e o runtime embarcado nos pacotes Linux; 3.14 é o topo usado em `validate` e nas máquinas de desenvolvimento |
 | Node | 22 (`.node-base`) | Versão do Node embutida no Electron empacotado; testar outra validaria um runtime que nenhum usuário executa |
-| Java | 17 (Temurin, `.android-base`) | JDK exigido pelo AGP e alvo de `sourceCompatibility`/`jvmTarget` do módulo Android |
+| Java | 26 (Temurin, `.android-base`) | JDK exigido pelo AGP 9.3 e alvo de `sourceCompatibility`/`jvmTarget` do módulo Android |
 
 Só o Python varia entre o que a CI executa e o que o usuário executa, então é o
 único com matriz. O job `pytest` mede cobertura uma vez, no piso; a matriz
@@ -84,8 +84,9 @@ O runner do projeto expõe o dispositivo sem elevar o container inteiro:
   devices = ["/dev/kvm"]
 ```
 
-Verificado em 2026-08-04 dentro da mesma imagem do job
-(`eclipse-temurin:17-jdk-jammy`) com essa exposição: `emulator -accel-check`
+Verificado em 2026-08-04 dentro da imagem do job — na época
+`eclipse-temurin:17-jdk-jammy`, hoje `26-jdk-jammy` — com essa exposição:
+`emulator -accel-check`
 reporta `KVM (version 12) is installed and usable`, o AVD API 34 completa o
 boot em 32 s e `pm path android` e `/sdcard` respondem. `android_emulator_boot.sh`
 escolhe `-accel on` ou `-no-accel` a partir do próprio `-accel-check`, então o

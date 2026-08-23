@@ -4,3 +4,8 @@ captures/
 *.hprof
 *.jks
 *.keystore
+
+# Artefatos gerados pelo tooling do VS Code (redhat.java / Gradle for Java)
+.settings/
+.project
+.classpath

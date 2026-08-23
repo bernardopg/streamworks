@@ -24,7 +24,7 @@ quando sua conta GitLab estiver configurada para verificá-los.
 
 ## Ambiente de desenvolvimento
 
-Requisitos: Python 3.11+, Node.js 22+, npm e JDK 17 para o Android.
+Requisitos: Python 3.11+, Node.js 22+, npm e JDK 26 para o Android.
 
 ```bash
 python -m venv .venv

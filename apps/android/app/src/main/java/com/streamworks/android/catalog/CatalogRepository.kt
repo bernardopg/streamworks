@@ -338,7 +338,7 @@ class CatalogRepository(private val context: Context) {
                     )
                     return SourceLoad(emptyList(), successful = false)
                 }
-                val entries = resp.body?.charStream()?.buffered()?.use { reader ->
+                val entries = resp.body.charStream().buffered().use { reader ->
                     M3uParser.parseM3u(reader, spec)
                 }.orEmpty()
                 if (entries.isEmpty()) {
@@ -447,9 +447,9 @@ class CatalogRepository(private val context: Context) {
                 }
                 if (response.code in setOf(404, 406, 501, 503)) return@use null
                 if (!response.isSuccessful) throw IOException("manifesto v2 respondeu HTTP ${response.code}")
-                val raw = response.body?.byteStream()?.use {
+                val raw = response.body.byteStream().use {
                     it.readAtMost(V2_MANIFEST_MAX_BYTES, "manifesto v2")
-                } ?: throw IOException("manifesto v2 sem corpo")
+                }
                 val manifest = json.decodeFromString<CatalogV2Manifest>(raw.toString(Charsets.UTF_8))
                 require(manifest.ok && manifest.contract == V2_MANIFEST_CONTRACT) {
                     "contrato de manifesto v2 incompatível"
@@ -547,7 +547,7 @@ class CatalogRepository(private val context: Context) {
             httpClient.newCall(requestBuilder(resolved.toString(), correlationId).build()).execute().use { response ->
                 if (response.code in setOf(401, 403)) throw CatalogAuthenticationException()
                 if (!response.isSuccessful) throw IOException("chunk v2 respondeu HTTP ${response.code}")
-                response.body?.byteStream()?.use { input ->
+                response.body.byteStream().use { input ->
                     temp.outputStream().buffered().use { output ->
                         val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
                         var total = 0L
@@ -561,7 +561,7 @@ class CatalogRepository(private val context: Context) {
                             output.write(buffer, 0, count)
                         }
                     }
-                } ?: throw IOException("chunk v2 sem corpo")
+                }
             }
             require(temp.length() == descriptor.bytes) { "chunk v2 truncado" }
             require(sha256(temp) == descriptor.sha256) { "hash de chunk v2 incorreto" }
@@ -616,11 +616,11 @@ class CatalogRepository(private val context: Context) {
                 if (!response.isSuccessful) {
                     throw IOException("snapshot publicado respondeu HTTP ${response.code}")
                 }
-                val declared = response.body?.contentLength() ?: -1L
+                val declared = response.body.contentLength()
                 require(declared <= PUBLISHED_SNAPSHOT_MAX_BYTES) { "snapshot publicado excede 64 MiB" }
-                val body = response.body?.byteStream()?.use { input ->
+                val body = response.body.byteStream().use { input ->
                     input.readAtMost(PUBLISHED_SNAPSHOT_MAX_BYTES, "snapshot publicado")
-                } ?: throw IOException("snapshot publicado sem corpo")
+                }
                 val envelope = json.decodeFromString<PublishedCatalogEnvelope>(body.toString(Charsets.UTF_8))
                 require(envelope.ok) { "snapshot publicado recusado pelo servidor" }
                 require(envelope.contract == PUBLISHED_SNAPSHOT_CONTRACT) { "contrato de snapshot incompatível" }

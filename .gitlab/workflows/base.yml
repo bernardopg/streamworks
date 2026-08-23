@@ -66,7 +66,9 @@
     policy: pull
 
 .android-base:
-  image: eclipse-temurin:17-jdk-jammy@sha256:723151f3fc88ca2060153ee08ab8dbbea7983d6ed6f2622fe440acf178737c94
+  # AGP 9.3 + Kotlin 2.4 compilam com `JavaVersion.VERSION_26`; um JDK menor
+  # aborta a configuração do projeto antes de qualquer tarefa.
+  image: eclipse-temurin:26-jdk-jammy@sha256:7d7ef56ae916ff43729ab84780144556fe48923357dff98937950a57793f0ecd
   extends: .rules:android
   variables:
     ANDROID_SDK_ROOT: $CI_PROJECT_DIR/.android-sdk
@@ -94,18 +96,18 @@
       export PATH="$ANDROID_SDK_ROOT/platform-tools:$PATH"
       export PATH="$ANDROID_SDK_ROOT/emulator:$PATH"
     - yes | sdkmanager --licenses >/dev/null 2>&1 || true
-    - sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0" >/dev/null
+    - sdkmanager "platform-tools" "platforms;android-37" "build-tools;37.0.0" >/dev/null
     # Um `.android-sdk` residual do runner com `package.xml` mas sem binários
     # faz o sdkmanager considerar o pacote instalado e sair em 4s; o AGP então
-    # aborta com "Installed Build Tools revision 36.0.0 is corrupted". Reinstala
+    # aborta com "Installed Build Tools revision 37.0.0 is corrupted". Reinstala
     # só o build-tools quando algum binário exigido pelo AGP não estiver lá.
     - |
-      build_tools="$ANDROID_SDK_ROOT/build-tools/36.0.0"
+      build_tools="$ANDROID_SDK_ROOT/build-tools/37.0.0"
       for binary in zipalign aapt2 apksigner d8; do
         if [ ! -x "$build_tools/$binary" ]; then
-          echo "build-tools 36.0.0 incompleto (faltou $binary); reinstalando"
+          echo "build-tools 37.0.0 incompleto (faltou $binary); reinstalando"
           rm -rf "$build_tools"
-          sdkmanager "build-tools;36.0.0" >/dev/null
+          sdkmanager "build-tools;37.0.0" >/dev/null
           break
         fi
       done
