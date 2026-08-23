@@ -109,7 +109,8 @@ class CatalogLogicTest {
         )
         val groups = ChannelGrouping.buildChannelGroups(chans)
         assertEquals(2, groups.size)
-        val espn2 = groups.first { it.key == "ESPN 2" }
+        // A chave de grupo cola os espaços (igual ao backend): "ESPN 2" -> "ESPN2".
+        val espn2 = groups.first { it.key == "ESPN2" }
         assertEquals(2, espn2.variant_count)
         // Primary = melhor qualidade (FHD).
         assertEquals("FHD", espn2.primary.quality)

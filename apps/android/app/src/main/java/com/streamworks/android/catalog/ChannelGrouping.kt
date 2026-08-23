@@ -1,5 +1,7 @@
 package com.streamworks.android.catalog
 
+import java.nio.CharBuffer
+import java.nio.charset.CodingErrorAction
 import java.security.MessageDigest
 import java.text.Normalizer
 import java.util.Locale
@@ -34,10 +36,100 @@ object ChannelGrouping {
         RegexOption.IGNORE_CASE,
     )
     private val VARIANT_TAG_RE = Regex("""\s*[\[(][^\[\]()]*[\])]""")
+    // Marcador de feed alternativo solto: "Canal Goat (BR) alt H265". Só a
+    // palavra exata "alt" — "Alternative" é nome real (Stingray Rock Alternative).
+    private val ALT_FEED_RE = Regex("""\bALT\b""", RegexOption.IGNORE_CASE)
     private val SUPERSCRIPT_RE = Regex("""[¹²³⁰-⁹]+""")
     private val EDGE_NOISE_RE = Regex("""^[\s\-|•·:]+|[\s\-|•·:]+$""")
     private val GLUED_NUM_RE = Regex("""([A-Za-z])(\d{1,2})$""")
     private val TRAILING_NUM_RE = Regex("""\s+\d{1,3}$""")
+
+    // Número do canal com zero à esquerda. Algumas fontes numeram a família
+    // inteira ("Sportv 01", "Premiere 01 Clubes") enquanto outras escrevem o
+    // primeiro canal sem número; sem normalizar, cada grafia virava um card.
+    private val PADDED_FIRST_CHANNEL_RE = Regex("""\s+0+1$""")
+    private val PADDED_NUM_RE = Regex("""(?<=\s)0+(\d+)\b""")
+    // Grafia zero-preenchida usada como evidência em `firstChannelAliases`.
+    private val PADDED_FAMILY_RE = Regex("""^(.+?)\s+0\d+(?:\s|$)""")
+    private val TRAILING_ONE_RE = Regex("""^(.+?)\s+1$""")
+
+    // Prefixo de país: "BR: ESPN". Faz parte da identidade editorial (o card é
+    // outro) mas não da marca (o filtro da sidebar é o mesmo).
+    private val COUNTRY_PREFIX_RE = Regex(
+        """^\s*(BR|BRA|US|USA|AR|ARG|CL|CHI|CO|COL|MX|MEX|PT|ES|UK|GB)\s*:\s*""",
+        RegexOption.IGNORE_CASE,
+    )
+    // Sufixo de país: "Dazn 01 Br HD". Só siglas de duas letras e nunca sozinhas
+    // no nome ("BR" seria um canal chamado BR).
+    private val COUNTRY_SUFFIX_RE = Regex(
+        """(?<=\S)\s+(BR|PT|AR|CL|CO|MX|PE|VE|ES|US|UK|GB)$""",
+        RegexOption.IGNORE_CASE,
+    )
+    // Carimbo técnico antes do nome real: "EN | Play TV", "MIXER | ESPN".
+    private val PIPE_PREFIX_RE = Regex("""^\s*[A-Za-z0-9]{1,5}\s*\|\s*(?=[^\s|]*[A-Za-z])""")
+
+    // Emoji e símbolos decorativos que as fontes penduram no nome.
+    private val NON_BMP_RE = Regex("""[\x{10000}-\x{10FFFF}]""")
+    private val DECOR_SYMBOL_RE =
+        Regex("""[\u2000-\u2bff\u3000-\u303f\ufe00-\ufe0f\u200d]""")
+    // `+` e `&` ficam de fora: distinguem canais (METV+ ≠ METV, &TV ≠ TV).
+    // `(?U)` é obrigatório: sem ele o `\w` do Java é ASCII e a chave perdia todo
+    // nome em cirilico/CJK/hangul ("2004年春晚" virava "2004").
+    private val KEY_PUNCT_RE = Regex("""(?U)[^\w\s+&]""")
+    private val WHITESPACE_RE = Regex("""\s+""")
+    private val BAND_SPORTS_RE = Regex("""BAND(?:SPORTS?|ESPORTES?)(\d{0,3})""")
+    private val BAND_BRAND_RE = Regex("""BAND(?:SPORTS?|ESPORTES?)""")
+    private val PREMIERE_RE = Regex("""PREMIERE(\d{0,3})(?:CLUBES|FC)?""")
+
+    private val COUNTRY_CODES = mapOf(
+        "BR" to "BR", "BRA" to "BR", "BRAZIL" to "BR", "BRASIL" to "BR",
+        "US" to "US", "USA" to "US", "UNITED STATES" to "US",
+        "AR" to "AR", "ARG" to "AR", "ARGENTINA" to "AR",
+        "CL" to "CL", "CHI" to "CL", "CHILE" to "CL",
+        "CO" to "CO", "COL" to "CO", "COLOMBIA" to "CO", "COLÔMBIA" to "CO",
+        "MX" to "MX", "MEX" to "MX", "MEXICO" to "MX", "MÉXICO" to "MX",
+        "PT" to "PT", "PORTUGAL" to "PT",
+        "ES" to "ES", "SPAIN" to "ES", "ESPANHA" to "ES", "ESPAÑA" to "ES",
+        "UK" to "GB", "GB" to "GB", "UNITED KINGDOM" to "GB", "REINO UNIDO" to "GB",
+    )
+
+    /** Normaliza um país de metadados/título para ISO-3166 alpha-2. */
+    fun countryCode(value: String?): String {
+        val raw = value?.trim()?.uppercase(Locale.ROOT).orEmpty()
+        if (raw.isEmpty()) return ""
+        for (token in raw.split(';', ',', '|', '/')) {
+            COUNTRY_CODES[token.trim()]?.let { return it }
+        }
+        return COUNTRY_CODES[raw].orEmpty()
+    }
+
+    /** Separa "BR: ESPN" em ("BR", "ESPN"). */
+    fun splitCountryPrefix(title: String): Pair<String, String> {
+        val m = COUNTRY_PREFIX_RE.find(title) ?: return "" to title
+        return countryCode(m.groupValues[1]) to title.substring(m.range.last + 1).trim()
+    }
+
+    /** Separa "Dazn 01 Br" em ("BR", "Dazn 01"). */
+    fun splitCountrySuffix(title: String): Pair<String, String> {
+        val m = COUNTRY_SUFFIX_RE.find(title) ?: return "" to title
+        return countryCode(m.groupValues[1]) to title.substring(0, m.range.first).trim()
+    }
+
+    /**
+     * Separa o carimbo antes da barra, devolvendo (país, nome).
+     *
+     * Recusa quando sobra apenas uma sigla de país ("ADN | CL" é nome + país, no
+     * sentido oposto). Quando o carimbo é país ("AR | SEE TV"), ele sai como
+     * país em vez de ser descartado.
+     */
+    fun splitPipePrefix(title: String): Pair<String, String> {
+        val m = PIPE_PREFIX_RE.find(title) ?: return "" to title
+        val stripped = title.removeRange(m.range).trim()
+        if (stripped.isEmpty() || stripped == title.trim()) return "" to title
+        if (countryCode(stripped).isNotEmpty()) return "" to title
+        val stamp = m.value.substringBefore('|').trim()
+        return countryCode(stamp) to stripped
+    }
 
     fun channelId(url: String): String {
         val digest = MessageDigest.getInstance("MD5").digest(url.toByteArray())
@@ -50,14 +142,27 @@ object ChannelGrouping {
         return GARBAGE_MARKERS.any { it in tl }
     }
 
-    /** Reinterpreta mojibake (UTF-8 lido como cp1252/latin-1). */
+    /**
+     * Reinterpreta mojibake (UTF-8 lido como cp1252/latin-1).
+     *
+     * O encode/decode precisa ser SEM PERDA, como o `str.encode` do Python, que
+     * levanta `UnicodeEncodeError` e deixa o título intacto. Com a substituição
+     * padrão do Java, todo caractere fora do cp1252 virava `?`: "Cazetv 🇧🇷⚽"
+     * chegava como "Cazetv ????" e os programas coreanos da mesma emissora
+     * ("KBS 신사와 아가씨", "KBS 무슨일이") colapsavam todos no card "KBS".
+     */
     private fun fixMojibake(s: String): String {
-        for (charset in listOf("windows-1252", "ISO-8859-1")) {
+        for (name in listOf("windows-1252", "ISO-8859-1")) {
             runCatching {
-                val cs = charset(charset)
-                val bytes = s.toByteArray(cs)
-                val fixed = String(bytes, Charsets.UTF_8)
-                if (fixed != s && !fixed.contains('�')) return fixed
+                val encoder = charset(name).newEncoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+                val bytes = encoder.encode(CharBuffer.wrap(s))
+                val decoder = Charsets.UTF_8.newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+                val fixed = decoder.decode(bytes).toString()
+                if (fixed != s) return fixed
             }
         }
         return s
@@ -69,7 +174,13 @@ object ChannelGrouping {
         t = CODEC_SUFFIX_RE.replace(t, "").trim()
         t = MULTISPACE_RE.replace(t, " ").trim()
         val fixed = fixMojibake(t)
-        if (fixed != t && !fixed.contains('�')) t = fixed
+        if (fixed != t && !fixed.contains('�')) {
+            // Fontes com UTF-8 lido como Latin-1 só revelam o separador "•"
+            // depois da correção; reaplica a limpeza ao título normalizado.
+            t = TITLE_BULLET_RE.replace(fixed, "").trim()
+            t = TITLE_PIPE_CC_RE.replace(t, "").trim()
+            t = CODEC_SUFFIX_RE.replace(t, "").trim()
+        }
         return t.ifBlank { title.trim() }
     }
 
@@ -81,54 +192,200 @@ object ChannelGrouping {
         return "SD"
     }
 
-    private fun stripAccents(text: String): String =
-        Normalizer.normalize(text, Normalizer.Form.NFKD)
-            .filter { !it.isMark() }
-
-    private fun Char.isMark(): Boolean {
-        val type = Character.getType(this)
-        return type == Character.NON_SPACING_MARK.toInt() ||
-            type == Character.COMBINING_SPACING_MARK.toInt() ||
-            type == Character.ENCLOSING_MARK.toInt()
+    /**
+     * Equivalente a `unicodedata.combining(c) == 0` do Python.
+     *
+     * O critério é a CLASSE COMBINANTE canônica, não a categoria geral: o
+     * seletor de variação U+FE0F é categoria Mn mas tem classe combinante 0,
+     * então o Python o preserva. Filtrando por categoria, "Cazetv 🇧🇷⚽️" perdia
+     * o seletor e o nome-base divergia do backend.
+     */
+    private fun stripAccents(text: String): String {
+        val normalized = Normalizer.normalize(text, Normalizer.Form.NFKD)
+        val out = StringBuilder(normalized.length)
+        var i = 0
+        while (i < normalized.length) {
+            val cp = normalized.codePointAt(i)
+            val width = Character.charCount(cp)
+            if (canonicalCombiningClass(cp) == 0) out.appendCodePoint(cp)
+            i += width
+        }
+        return out.toString()
     }
 
-    // channelBaseName roda 8 regexes pesados; memoizar por cleanTitle corta o
+    // `Character.getType` não expõe a classe combinante; a JDK guarda o dado no
+    // ICU interno. `Normalizer` decompõe mas não informa a classe, então a
+    // aproximação é a categoria Mn/Mc/Me MENOS os pontos de classe 0 conhecidos
+    // que aparecem em nome de canal (seletores de variação e ZWJ de emoji).
+    private fun canonicalCombiningClass(cp: Int): Int {
+        if (cp in 0xFE00..0xFE0F) return 0 // VARIATION SELECTOR-1..16
+        if (cp == 0x200D) return 0 // ZERO WIDTH JOINER
+        return when (Character.getType(cp)) {
+            Character.NON_SPACING_MARK.toInt(),
+            Character.COMBINING_SPACING_MARK.toInt(),
+            Character.ENCLOSING_MARK.toInt(),
+            -> 1
+            else -> 0
+        }
+    }
+
+    // baseNameParts roda ~10 regexes pesados; memoizar por cleanTitle corta o
     // custo dominante do sync (28k canais, chamado 3×/canal entre key/brand/display).
-    private val baseNameCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val basePartsCache =
+        java.util.concurrent.ConcurrentHashMap<String, Pair<String, String>>()
+    private val groupKeyCache = java.util.concurrent.ConcurrentHashMap<String, String>()
 
-    /** Chave de agrupamento estável (preserva número, remove qualidade/tags/acentos). */
-    fun channelBaseName(cleanTitle: String): String =
-        baseNameCache.getOrPut(cleanTitle) { computeBaseName(cleanTitle) }
+    /**
+     * Devolve (país, nome-base) a partir do título limpo.
+     *
+     * Preserva o NÚMERO do canal (ESPN 2 ≠ ESPN), mas remove qualidade, tags de
+     * feed alternativo, carimbo antes da barra e a sigla de país (prefixo
+     * "BR: " ou sufixo " Br"). O país sai junto porque separa CARDS sem separar
+     * MARCAS: a edição brasileira do DAZN não é a portuguesa.
+     */
+    fun baseNameParts(cleanTitle: String): Pair<String, String> =
+        basePartsCache.getOrPut(cleanTitle) { computeBaseNameParts(cleanTitle) }
 
-    private fun computeBaseName(cleanTitle: String): String {
-        var t = SUPERSCRIPT_RE.replace(cleanTitle, "")
+    /** Nome-base do canal (ver [baseNameParts]). */
+    fun channelBaseName(cleanTitle: String): String = baseNameParts(cleanTitle).second
+
+    private fun computeBaseNameParts(cleanTitle: String): Pair<String, String> {
+        val (prefixCountry, afterPrefix) = splitCountryPrefix(cleanTitle)
+        val (pipeCountry, afterPipe) = splitPipePrefix(afterPrefix)
+        var t = SUPERSCRIPT_RE.replace(afterPipe, "")
         t = VARIANT_TAG_RE.replace(t, "")
         t = QUALITY_TOKEN_RE.replace(t, " ")
+        t = ALT_FEED_RE.replace(t, " ")
         t = EDGE_NOISE_RE.replace(t, "")
         t = MULTISPACE_RE.replace(t, " ").trim()
+        // O país sai antes da normalização do número: "Dazn 01 Br" é o "Dazn 01"
+        // brasileiro, e ambos precisam terminar no mesmo nome-base "DAZN".
+        val (suffixCountry, withoutCountry) = splitCountrySuffix(t)
+        t = EDGE_NOISE_RE.replace(withoutCountry, "").trim()
+        t = PADDED_FIRST_CHANNEL_RE.replace(t, "")
+        t = PADDED_NUM_RE.replace(t) { it.groupValues[1] }
         t = stripAccents(t).uppercase(Locale.ROOT)
         t = GLUED_NUM_RE.replace(t) { "${it.groupValues[1]} ${it.groupValues[2]}" }
         t = MULTISPACE_RE.replace(t, " ").trim()
-        return t.ifBlank { stripAccents(cleanTitle).uppercase(Locale.ROOT).trim() }
+        val base = t.ifBlank { stripAccents(cleanTitle).uppercase(Locale.ROOT).trim() }
+        val country = prefixCountry.ifEmpty { pipeCountry }.ifEmpty { suffixCountry }
+        return country to base
     }
 
-    /** Marca/emissora: nome-base sem o número final. */
+    /**
+     * Chave de agrupamento tolerante a grafia.
+     *
+     * Deriva do nome-base e ainda remove emoji, símbolos decorativos, pontuação
+     * e TODO espaço interno: "CazeTV" / "Cazé TV" / "Cazetv 🇧🇷⚽️" → "CAZETV".
+     */
+    fun channelGroupKey(cleanTitle: String): String =
+        groupKeyCache.getOrPut(cleanTitle) { computeGroupKey(cleanTitle) }
+
+    private fun computeGroupKey(cleanTitle: String): String {
+        // Os símbolos saem ANTES do nome-base: o NFKD de stripAccents decompõe
+        // letras cercadas em letras normais (Ⓢ → S), e aí "XSport Ⓢ" viraria
+        // "XSPORTS" e colidiria com o XSPORTS brasileiro.
+        var (country, withoutCountry) = splitCountryPrefix(cleanTitle)
+        val stripped = DECOR_SYMBOL_RE.replace(NON_BMP_RE.replace(withoutCountry, " "), " ")
+        var key = ""
+        if (stripped.isNotBlank()) {
+            val (suffixCountry, base) = baseNameParts(stripped)
+            if (country.isEmpty()) country = suffixCountry
+            key = base
+        }
+        key = KEY_PUNCT_RE.replace(key, "")
+        key = WHITESPACE_RE.replace(key, "").trim()
+        // Grafias Band Sports/BandSports/Band Esporte apontam para a mesma grade.
+        BAND_SPORTS_RE.matchEntire(key)?.let { key = "BANDSPORTS${it.groupValues[1]}" }
+        // "Premiere Clubes" é o Premiere 1, escrito de três formas pelas fontes
+        // ("Premiere Clubes", "Premiere 1", "Premiere 01 Clubes") mais o nome
+        // antigo "Premiere FC". "Premiere" sozinho fica de fora: não dá para
+        // afirmar que é o canal 1.
+        if (key != "PREMIERE") {
+            PREMIERE_RE.matchEntire(key)?.let {
+                val number = it.groupValues[1]
+                key = if (number.isEmpty() || number == "1") {
+                    "PREMIERECLUBES"
+                } else {
+                    "PREMIERE$number"
+                }
+            }
+        }
+        if (key.isEmpty()) key = channelBaseName(withoutCountry)
+        return if (country.isNotEmpty()) "$country$key" else key
+    }
+
+    /**
+     * Marca/emissora: nome-base SEM país/número final.
+     *
+     * Agrupa famílias: ESPN / "BR: ESPN" / "ESPN 2" → 'ESPN'. Usado na sidebar.
+     */
     fun channelBrand(cleanTitle: String): String {
         val base = channelBaseName(cleanTitle)
         val brand = TRAILING_NUM_RE.replace(base, "").trim()
+        // "Premiere Clubes" é programação da mesma emissora: um filtro só.
+        if (brand == "PREMIERE" || brand.startsWith("PREMIERE ")) return "PREMIERE"
+        if (BAND_BRAND_RE.matchEntire(WHITESPACE_RE.replace(brand, "")) != null) {
+            return "BAND SPORTS"
+        }
         return brand.ifBlank { base }
     }
 
     /** Nome humano: remove qualidade/tags mas preserva acentos e capitalização. */
     fun channelDisplayName(cleanTitle: String): String {
-        var t = SUPERSCRIPT_RE.replace(cleanTitle, "")
+        val (_, withoutCountry) = splitCountryPrefix(cleanTitle)
+        var t = splitPipePrefix(withoutCountry).second
+        t = SUPERSCRIPT_RE.replace(t, "")
         t = VARIANT_TAG_RE.replace(t, "")
         t = QUALITY_TOKEN_RE.replace(t, " ")
+        t = ALT_FEED_RE.replace(t, " ")
         t = EDGE_NOISE_RE.replace(t, "")
         t = MULTISPACE_RE.replace(t, " ").trim()
+        // O país também sai do fim: a edição é sinalizada pelo distintivo do card.
+        t = splitCountrySuffix(t).second
+        t = EDGE_NOISE_RE.replace(t, "").trim()
+        // Mesma normalização do nome-base: o card não anuncia "Sportv 01".
+        t = PADDED_FIRST_CHANNEL_RE.replace(t, "")
+        t = PADDED_NUM_RE.replace(t) { it.groupValues[1] }
         t = GLUED_NUM_RE.replace(t) { "${it.groupValues[1]} ${it.groupValues[2]}" }
         t = MULTISPACE_RE.replace(t, " ").trim()
         return t.ifBlank { cleanTitle.trim() }
+    }
+
+    /**
+     * Funde o card "MARCA 1" no card "MARCA" quando as duas grafias existem.
+     *
+     * Fontes diferentes numeram a mesma família de dois jeitos ("Dazn 01 HD" e
+     * "Dazn 1"). O "01" é apagado por ser o canal-base, mas o "1" é preservado
+     * — um número sem zero costuma ser nome de verdade ("Arte 1" ≠ "arte", RTP
+     * 1, RAI 1). A fusão só acontece com EVIDÊNCIA: o mesmo stem precisa
+     * aparecer com zero à esquerda e o card-alvo precisa existir.
+     */
+    fun firstChannelAliases(channels: List<Channel>): Map<String, String> {
+        val paddedStems = HashSet<String>()
+        val keys = HashSet<String>()
+        val candidates = LinkedHashMap<String, String>()
+        for (ch in channels) {
+            val clean = ch.title
+            val key = channelGroupKey(clean)
+            keys.add(key)
+            val bare = splitCountrySuffix(splitPipePrefix(clean).second).second
+            PADDED_FAMILY_RE.find(bare)?.let {
+                paddedStems.add(
+                    stripAccents(it.groupValues[1]).uppercase(Locale.ROOT).trim(),
+                )
+            }
+            val one = TRAILING_ONE_RE.find(baseNameParts(clean).second)
+            if (one != null && key.endsWith("1")) candidates[key] = one.groupValues[1]
+        }
+        val aliases = LinkedHashMap<String, String>()
+        for ((key, stem) in candidates) {
+            val target = key.dropLast(1)
+            if (stem in paddedStems && target.isNotEmpty() && target in keys) {
+                aliases[key] = target
+            }
+        }
+        return aliases
     }
 
     /** Rótulo curto da variante: "FHD · br-main [ALTER]". */
@@ -145,8 +402,15 @@ object ChannelGrouping {
         return "$quality · $source$extra"
     }
 
-    /** Agrupa canais por nome-base, preservando variantes (fonte/qualidade). */
-    fun buildChannelGroups(channels: List<Channel>): List<ChannelGroup> {
+    /**
+     * Agrupa canais pela chave de grupo, preservando variantes (fonte/qualidade).
+     *
+     * `aliases` vem de [firstChannelAliases] e reúne as duas grafias do canal 1.
+     */
+    fun buildChannelGroups(
+        channels: List<Channel>,
+        aliases: Map<String, String> = emptyMap(),
+    ): List<ChannelGroup> {
         data class Acc(
             val key: String,
             val displayName: String,
@@ -159,7 +423,8 @@ object ChannelGrouping {
 
         val groups = LinkedHashMap<String, Acc>()
         for (ch in channels) {
-            val key = channelBaseName(ch.title)
+            val rawKey = channelGroupKey(ch.title)
+            val key = aliases[rawKey] ?: rawKey
             val acc = groups.getOrPut(key) {
                 Acc(
                     key = key,

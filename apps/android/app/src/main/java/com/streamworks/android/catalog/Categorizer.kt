@@ -69,6 +69,15 @@ object Categorizer {
         "esportes", "noticias", "filmes-series", "infantil", "musica", "religiosos",
     )
 
+    /**
+     * Prateleiras que descrevem TEMA (e não país, língua ou curadoria de fonte).
+     * Só elas recebem a repescagem por palavra-chave — espelha
+     * `_THEMATIC_CATEGORIES` do backend.
+     */
+    private val THEMATIC_CATEGORIES = listOf(
+        "esportes", "noticias", "filmes-series", "infantil", "musica", "religiosos",
+    )
+
     /** Canal + campos derivados pré-computados (evita recálculo no loop N×profiles). */
     private class Cached(
         val ch: Channel,
@@ -173,6 +182,121 @@ object Categorizer {
             }
         }
 
+        // Repescagem temática: um canal que casa as palavras-chave de uma
+        // prateleira precisa aparecer nela mesmo vindo de uma fonte que profile
+        // nenhum lista. `profiles.json` cura cada prateleira por fonte e o
+        // allowlist só cresce à mão — toda fonte descoberta depois caia só em
+        // "Todos", e era por isso que Esportes mostrava UM SporTV enquanto a
+        // busca global achava 33. Espelha `_thematic_keyword_profiles` do
+        // backend: reaproveita as MESMAS palavras-chave, ignorando só o
+        // allowlist de fontes.
+        val keywordProfiles = profiles.mapNotNull { profile ->
+            val cat = CATEGORY_MAP[profile.slug]
+            if (cat !in THEMATIC_CATEGORIES || profile.include.isEmpty()) {
+                null
+            } else {
+                cat!! to CompiledProfile(
+                    cat = cat,
+                    maxEntries = profile.max_entries,
+                    sources = emptySet(),
+                    include = profile.include.map { it.lowercase(Locale.ROOT) },
+                    exclude = profile.exclude.map { it.lowercase(Locale.ROOT) },
+                )
+            }
+        }
+        if (keywordProfiles.isNotEmpty()) {
+            // Teto herdado da curadoria: vários profiles na mesma prateleira
+            // valem o maior teto; 0 em qualquer um significa ilimitado.
+            val caps = HashMap<String, Int>()
+            for ((cat, profile) in keywordProfiles) {
+                val cap = profile.maxEntries
+                val current = caps[cat]
+                caps[cat] = when {
+                    current == null -> cap
+                    current > 0 && cap > 0 -> maxOf(current, cap)
+                    else -> 0
+                }
+            }
+            // Marcas já na prateleira: o teto não pode partir uma família ao
+            // meio. Se o SporTV já está em Esportes, SporTV 4 entra mesmo com a
+            // prateleira cheia; só marca nova respeita o orçamento.
+            val alreadyThematic = HashSet<String>()
+            val brandsPerCat = HashMap<String, MutableSet<String>>()
+            val keysPerCat = HashMap<String, MutableSet<String>>()
+            for (cat in THEMATIC_CATEGORIES) {
+                val brands = HashSet<String>()
+                val keys = HashSet<String>()
+                for (ch in byCategoryRaw[cat] ?: emptyList()) {
+                    alreadyThematic.add(ch.id)
+                    brands.add(ChannelGrouping.channelBrand(ch.title))
+                    keys.add(ChannelGrouping.channelGroupKey(ch.title))
+                }
+                brandsPerCat[cat] = brands
+                keysPerCat[cat] = keys
+            }
+
+            fun absorb(cat: String, ch: Channel) {
+                ensureCat(cat)
+                val rawIds = seenRawIds[cat]!!
+                if (ch.id !in rawIds) { byCategoryRaw[cat]!!.add(ch); rawIds.add(ch.id) }
+                val ids = seenIds[cat]!!
+                if (ch.id in ids) return
+                val tIndex = titleIndex[cat]!!
+                val titleKey = ch.title.lowercase(Locale.ROOT)
+                if (titleKey in tIndex) return
+                val list = byCategory[cat]!!
+                list.add(ch)
+                ids.add(ch.id)
+                tIndex[titleKey] = list.size - 1
+            }
+
+            data class Pending(
+                val cat: String,
+                val ch: Channel,
+                val brand: String,
+                val key: String,
+            )
+
+            val pending = ArrayList<Pending>()
+            for (c in cached) {
+                if (c.ch.id in alreadyThematic) continue
+                val cat = keywordProfiles.firstOrNull { matches(c, it.second) }?.first
+                    ?: continue
+                pending += Pending(
+                    cat,
+                    c.ch,
+                    ChannelGrouping.channelBrand(c.ch.title),
+                    ChannelGrouping.channelGroupKey(c.ch.title),
+                )
+            }
+
+            // 1ª passada: completa marcas que a prateleira já exibe.
+            val remaining = ArrayList<Pending>()
+            for (p in pending) {
+                if (p.brand in (brandsPerCat[p.cat] ?: emptySet<String>())) {
+                    keysPerCat.getOrPut(p.cat) { HashSet() }.add(p.key)
+                    absorb(p.cat, p.ch)
+                } else {
+                    remaining += p
+                }
+            }
+
+            // 2ª passada: marcas novas, até o teto. O teto conta CARDS e não
+            // entradas: a prateleira mostra grupos, e medir por entrada faria as
+            // variantes de um canal consumirem o orçamento de outros canais.
+            for (p in remaining) {
+                val cap = caps[p.cat] ?: 0
+                val knownKeys = keysPerCat.getOrPut(p.cat) { HashSet() }
+                if (cap > 0 && p.key !in knownKeys && knownKeys.size >= cap) continue
+                knownKeys.add(p.key)
+                brandsPerCat.getOrPut(p.cat) { HashSet() }.add(p.brand)
+                absorb(p.cat, p.ch)
+            }
+            // `matchedByProfiles` fica intocado de propósito: no backend a
+            // repescagem roda DEPOIS do catch-all, então um canal repescado
+            // continua aparecendo em "Todos".
+        }
+
         // Catch-all "todos".
         val uncategorized = cached.filter { it.ch.id !in matchedByProfiles }
         if (uncategorized.isNotEmpty()) {
@@ -228,10 +352,15 @@ object Categorizer {
             byCategoryRaw["destaque"] = destRaw
         }
 
-        // Grupos por categoria.
+        // Grupos por categoria. O apelido do canal 1 sai do catálogo INTEIRO: a
+        // evidência da grafia "0N" pode estar numa prateleira e a do "1" noutra.
+        val firstChannelAliases = ChannelGrouping.firstChannelAliases(channels)
         val groupsByCategory = LinkedHashMap<String, List<ChannelGroup>>()
         for (cat in byCategory.keys) {
-            groupsByCategory[cat] = ChannelGrouping.buildChannelGroups(byCategoryRaw[cat] ?: emptyList())
+            groupsByCategory[cat] = ChannelGrouping.buildChannelGroups(
+                byCategoryRaw[cat] ?: emptyList(),
+                firstChannelAliases,
+            )
         }
 
         // Categorias ordenadas (só as não vazias).

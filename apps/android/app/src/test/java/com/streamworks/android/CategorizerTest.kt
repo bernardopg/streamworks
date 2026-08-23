@@ -87,9 +87,42 @@ class CategorizerTest {
         )
         val result = Categorizer.build(channels, profiles)
         val esportesGroups = result.groupsByCategory["esportes"] ?: emptyList()
-        // max_entries limita canais aceitos, mas grupos podem ter menos
-        val totalVariants = esportesGroups.sumOf { it.variant_count }
-        assertTrue(totalVariants <= 3)
+        // O teto barra MARCA NOVA, não parte uma família já exibida: ESPN 1..3
+        // entram pelo profile e a repescagem temática completa 4..10, porque a
+        // marca ESPN já está na prateleira. Mesmo veredito do backend — sem
+        // isso, o orçamento era gasto por variantes de um canal só e a família
+        // aparecia cortada ao meio.
+        assertEquals(10, esportesGroups.sumOf { it.variant_count })
+    }
+
+    @Test
+    fun `build repesca canal de fonte fora do allowlist do profile`() {
+        // Era o bug do SporTV: a prateleira mostrava UM canal enquanto a busca
+        // global achava a família inteira, porque as fontes descobertas depois
+        // não estavam listadas em profiles.json.
+        val channels = listOf(
+            ch("1", "SporTV 3 HD", source = "curada"),
+            ch("2", "SporTV HD", source = "descoberta"),
+            ch("3", "SporTV 2 HD", source = "descoberta"),
+            ch("4", "Premiere 2 FHD", source = "descoberta"),
+            ch("5", "Filme Bom", source = "descoberta"),
+        )
+        val profiles = listOf(
+            Profile(
+                slug = "brasil-esportes",
+                sources = listOf("curada"),
+                include = listOf("sportv", "premiere"),
+                max_entries = 500,
+            ),
+        )
+        val result = Categorizer.build(channels, profiles)
+        val titles = (result.groupsByCategory["esportes"] ?: emptyList())
+            .flatMap { g -> g.variants.map { it.title } }
+            .toSet()
+        assertEquals(
+            setOf("SporTV 3 HD", "SporTV HD", "SporTV 2 HD", "Premiere 2 FHD"),
+            titles,
+        )
     }
 
     @Test

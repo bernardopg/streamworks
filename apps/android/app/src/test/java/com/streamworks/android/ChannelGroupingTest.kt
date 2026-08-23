@@ -3,11 +3,17 @@ package com.streamworks.android
 import com.streamworks.android.catalog.Channel
 import com.streamworks.android.catalog.ChannelGroup
 import com.streamworks.android.catalog.ChannelGrouping
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 class ChannelGroupingTest {
 
@@ -177,5 +183,190 @@ class ChannelGroupingTest {
         )
         val groups = ChannelGrouping.buildChannelGroups(channels)
         assertEquals("http://logo.png", groups[0].logo)
+    }
+
+    // ---- Paridade com control_room_server.py -------------------------------
+    // Os casos abaixo espelham tests/test_channel_groups.py. O catálogo local do
+    // Android agrupa sozinho (Categorizer), então divergir do backend faria o
+    // mesmo canal render cards diferentes em cada plataforma.
+
+    @Test
+    fun `channelGroupKey cola espacos e ignora pontuacao decorativa`() {
+        assertEquals("CAZETV", ChannelGrouping.channelGroupKey("Cazé TV FHD"))
+        assertEquals("CAZETV", ChannelGrouping.channelGroupKey("CazeTV"))
+        assertEquals("CANALGOAT", ChannelGrouping.channelGroupKey("Canal Goat!"))
+        // "SPORT TV" continua distinto de "SPORTV".
+        assertEquals("SPORTTV", ChannelGrouping.channelGroupKey("Sport TV HD"))
+        assertEquals("SPORTV", ChannelGrouping.channelGroupKey("SporTV HD"))
+        // `+` e `&` sobrevivem: distinguem canais de verdade.
+        assertEquals("METV+", ChannelGrouping.channelGroupKey("MeTV+ HD"))
+    }
+
+    @Test
+    fun `numero com zero a esquerda casa com a grafia sem zero`() {
+        assertEquals(
+            ChannelGrouping.channelGroupKey("SPORTV HD"),
+            ChannelGrouping.channelGroupKey("Sportv 01 UHD"),
+        )
+        assertEquals(
+            ChannelGrouping.channelGroupKey("SPORTV 2 HD"),
+            ChannelGrouping.channelGroupKey("Sportv 02 FHD"),
+        )
+        assertEquals("Sportv", ChannelGrouping.channelDisplayName("Sportv 01 UHD"))
+        // Número sem zero continua identificando outro canal.
+        assertEquals("ARTE 1", ChannelGrouping.channelBaseName("Arte 1 HD"))
+    }
+
+    @Test
+    fun `apelidos do Premiere Clubes caem num grupo so`() {
+        val aliases = listOf(
+            "Premiere Clubes 4K",
+            "Premiere 1 HD²",
+            "Premiere 01 Clubes FHD",
+            "Premiere FC HD",
+        ).map { ChannelGrouping.channelGroupKey(it) }.toSet()
+        assertEquals(1, aliases.size)
+        assertEquals(
+            ChannelGrouping.channelGroupKey("PREMIERE 2 FHD"),
+            ChannelGrouping.channelGroupKey("Premiere 02 Clubes SD"),
+        )
+        // Sem número nem sufixo não dá para afirmar que é o canal 1.
+        assertNotEquals(
+            ChannelGrouping.channelGroupKey("Premiere Clubes HD"),
+            ChannelGrouping.channelGroupKey("Premiere HD"),
+        )
+        // Marcas vizinhas continuam intactas.
+        assertEquals("UNIVERSALPREMIERE", ChannelGrouping.channelGroupKey("Universal Premiere HD"))
+        assertEquals("PREMIEREMOSAICO", ChannelGrouping.channelGroupKey("PREMIERE MOSAICO"))
+        assertEquals("PREMIERE", ChannelGrouping.channelBrand("Premiere FC HD"))
+    }
+
+    @Test
+    fun `grafias do Band Sports compartilham grupo e marca`() {
+        assertEquals(
+            ChannelGrouping.channelGroupKey("BandSports HD"),
+            ChannelGrouping.channelGroupKey("Band Sports HD"),
+        )
+        assertEquals("BAND SPORTS", ChannelGrouping.channelBrand("Band Esporte HD"))
+    }
+
+    @Test
+    fun `pais separa a edicao mas nao a marca`() {
+        assertEquals("ESPN", ChannelGrouping.channelBrand("BR: ESPN 2 HD"))
+        assertEquals("ESPN 2", ChannelGrouping.channelDisplayName("BR: ESPN 2 HD"))
+        assertNotEquals(
+            ChannelGrouping.channelGroupKey("ESPN 2 HD"),
+            ChannelGrouping.channelGroupKey("BR: ESPN 2 HD"),
+        )
+        // Sufixo de país descreve a mesma edição que o prefixo.
+        assertEquals("DAZN", ChannelGrouping.channelBrand("Dazn 01 Br HD"))
+        assertEquals("Dazn", ChannelGrouping.channelDisplayName("Dazn 01 Br HD"))
+        assertEquals(
+            ChannelGrouping.channelGroupKey("BR: Dazn 2"),
+            ChannelGrouping.channelGroupKey("Dazn 02 Br HD"),
+        )
+        assertNotEquals(
+            ChannelGrouping.channelGroupKey("Dazn 01 Pt HD"),
+            ChannelGrouping.channelGroupKey("Dazn 01 Br HD"),
+        )
+        // Nome por extenso é nome, não país.
+        assertEquals("" to "TV Brasil", ChannelGrouping.splitCountrySuffix("TV Brasil"))
+        assertEquals("" to "RTP Portugal", ChannelGrouping.splitCountrySuffix("RTP Portugal"))
+    }
+
+    @Test
+    fun `carimbo antes da barra nao orfana o canal da marca`() {
+        assertEquals(
+            ChannelGrouping.channelGroupKey("ESPN HD"),
+            ChannelGrouping.channelGroupKey("MIXER | ESPN"),
+        )
+        assertEquals("PLAY TV", ChannelGrouping.channelBrand("EN | Play TV"))
+        // Carimbo que é país vira país em vez de ser descartado.
+        assertEquals(
+            ChannelGrouping.channelGroupKey("AR: SEE TV"),
+            ChannelGrouping.channelGroupKey("AR | SEE TV"),
+        )
+        // Sentido oposto: nome + país. Cortar deixaria o grupo "CL".
+        assertEquals("" to "ADN | CL", ChannelGrouping.splitPipePrefix("ADN | CL"))
+        // Prefixo com pontuação não é carimbo.
+        assertEquals("" to "24/7 | Friends", ChannelGrouping.splitPipePrefix("24/7 | Friends"))
+    }
+
+    @Test
+    fun `canal 1 com e sem zero a esquerda vira um card so`() {
+        val channels = listOf(
+            Channel(id = "1", title = "Dazn 01 HD", url = "http://a1", source = "a"),
+            Channel(id = "2", title = "Dazn 02 HD", url = "http://a2", source = "a"),
+            Channel(id = "3", title = "Dazn 1", url = "http://b1", source = "b"),
+            Channel(id = "4", title = "Dazn 2", url = "http://b2", source = "b"),
+            // Controle: sem grafia "Arte 0N", "Arte 1" é nome próprio.
+            Channel(id = "5", title = "Arte HD", url = "http://a3", source = "a"),
+            Channel(id = "6", title = "Arte 1 HD", url = "http://a4", source = "a"),
+        )
+        val aliases = ChannelGrouping.firstChannelAliases(channels)
+        assertEquals(mapOf("DAZN1" to "DAZN"), aliases)
+        val groups = ChannelGrouping.buildChannelGroups(channels, aliases)
+            .associateBy({ it.key }, { g -> g.variants.map { it.title }.sorted() })
+        assertEquals(listOf("Dazn 01 HD", "Dazn 1"), groups["DAZN"])
+        assertEquals(listOf("Dazn 02 HD", "Dazn 2"), groups["DAZN2"])
+        assertEquals(listOf("Arte HD"), groups["ARTE"])
+        assertEquals(listOf("Arte 1 HD"), groups["ARTE1"])
+    }
+
+    /**
+     * Paridade com o produtor: o veredito de `control_room_server.py` para uma
+     * amostra do catálogo real (428 títulos) mais os casos-limite conhecidos.
+     *
+     * O catálogo local do Android agrupa sozinho, então uma correção aplicada
+     * só no backend faria o mesmo canal render cards diferentes em cada
+     * plataforma. Regenerar a fixture:
+     * `.venv/bin/python tools/gen_grouping_parity_fixture.py`.
+     */
+    @Test
+    fun `agrupamento concorda com o backend em todo o catalogo de amostra`() {
+        var dir: File? = File("").absoluteFile
+        var fixture: File? = null
+        while (dir != null && fixture == null) {
+            val candidate = File(dir, "tests/fixtures/channel_grouping_parity.json")
+            if (candidate.isFile) fixture = candidate
+            dir = dir.parentFile
+        }
+        assertNotNull("fixture de paridade não encontrada", fixture)
+
+        val cases = Json.parseToJsonElement(fixture!!.readText())
+            .jsonObject.getValue("cases").jsonArray
+        assertTrue("fixture vazia ou truncada", cases.size > 300)
+
+        val divergences = mutableListOf<String>()
+        for (element in cases) {
+            val case = element.jsonObject
+            fun field(name: String) = case.getValue(name).jsonPrimitive.content
+            val title = field("title")
+            // `cleanTitle` já roda no parser; a fixture guarda o resultado dele
+            // para o port não ser cobrado por uma diferença de etapa anterior.
+            val clean = field("clean_title")
+            val checks = listOf(
+                Triple("clean_title", ChannelGrouping.cleanTitle(title), clean),
+                Triple("group_key", ChannelGrouping.channelGroupKey(clean), field("group_key")),
+                Triple("base_name", ChannelGrouping.channelBaseName(clean), field("base_name")),
+                Triple("brand", ChannelGrouping.channelBrand(clean), field("brand")),
+                Triple(
+                    "display_name",
+                    ChannelGrouping.channelDisplayName(clean),
+                    field("display_name"),
+                ),
+            )
+            for ((field, actual, expected) in checks) {
+                if (actual != expected) {
+                    divergences += "$title | $field: kotlin=<$actual> python=<$expected>"
+                }
+            }
+        }
+        assertEquals(
+            "divergências entre ChannelGrouping.kt e control_room_server.py:\n" +
+                divergences.joinToString("\n"),
+            emptyList<String>(),
+            divergences,
+        )
     }
 }
