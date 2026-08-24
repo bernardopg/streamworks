@@ -57,7 +57,10 @@
   extends: .rules:quality
   variables:
     npm_config_cache: $CI_PROJECT_DIR/.cache/npm
-    ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+    # Sem ELECTRON_SKIP_BINARY_DOWNLOAD: o Electron 42 deixou de publicar script
+    # de instalação, então `npm ci` nunca baixa o binário e a variável virou
+    # letra morta. Quem precisa do binário agora o pede explicitamente com
+    # `npx install-electron` (ver hub-e2e).
   before_script:
     - cd apps/hub
     - npm ci --prefer-offline --no-audit

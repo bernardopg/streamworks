@@ -7,6 +7,19 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Corrigido (CI)
+
+- `ELECTRON_SKIP_BINARY_DOWNLOAD` era letra morta nos três jobs que a
+  declaravam. O Electron 42 deixou de publicar script de instalação — o
+  binário passou a ser baixado sob demanda por `index.js` — e a variável
+  não é mais lida em lugar nenhum do pacote. Na prática o `hub-e2e` puxava
+  ~100 MB de rede no meio de um `test()`, contando contra o timeout de 45 s
+  e transformando uma falha de download em timeout de teste. Agora o job
+  chama `npx install-electron` no `before_script`, e a falha de rede aparece
+  como falha de setup. `package-linux` nunca dependeu da variável: o
+  electron-builder resolve a distribuição pelo próprio `@electron/get`, em
+  cache separado de `node_modules/electron/dist`.
+
 ### Alterado (dependências)
 
 - Toolchain do CI atualizado: Alpine 3.22 → 3.24, Trivy 0.72 → 0.74,

@@ -79,8 +79,6 @@ hub-e2e:
   stage: test
   extends: .node-base
   needs: []
-  variables:
-    ELECTRON_SKIP_BINARY_DOWNLOAD: "0"
   before_script:
     - apt-get update -qq
     - >-
@@ -88,6 +86,11 @@ hub-e2e:
       libgtk-3-0 libnotify4 libxss1 libxtst6 xauth xvfb
     - cd apps/hub
     - npm ci --prefer-offline --no-audit
+    # `electron.launch()` do Playwright resolve o binário via `require('electron')`,
+    # que desde a v42 o baixa sob demanda na primeira chamada. Puxar aqui mantém a
+    # rede fora do cronômetro do teste e faz a falha de download aparecer como
+    # falha de setup, não como timeout de um `test()`.
+    - npx install-electron
     - mkdir -p test-results
     - >-
       printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>'
