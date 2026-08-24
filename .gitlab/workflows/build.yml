@@ -54,8 +54,10 @@ package-linux:
       artifacts: true
     - pytest
     - trivy
-  variables:
-    ELECTRON_SKIP_BINARY_DOWNLOAD: "0"
+  # Sem ELECTRON_SKIP_BINARY_DOWNLOAD: o electron-builder baixa a distribuição
+  # que empacota pelo próprio @electron/get, em cache separado, sem consultar
+  # node_modules/electron/dist. A variável não influenciava este job nem antes
+  # de a v42 remover o script de instalação.
   before_script:
     - apt-get update -qq
     - >-
