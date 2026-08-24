@@ -7,6 +7,15 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Alterado (Electron 43)
+
+- `electron` 42 → 43. Os toolkits (`@electron-toolkit/preload`,
+  `@electron-toolkit/utils`, `electron-vite` e `electron-builder`) já
+  suportam a faixa, e o Node do CI (22.23.2) supera o mínimo 22.12 do
+  Electron 43. Typecheck, ESLint, os 237 testes, build e E2E passam; o E2E
+  inicia o Electron real duas vezes e verifica bridge/preload/IPC, o caminho
+  que uma atualização de Chromium/Node/Electron pode quebrar.
+
 ### Alterado (React 19)
 
 - `react` e `react-dom` 18 → 19, com `@types/react` e `@types/react-dom`
