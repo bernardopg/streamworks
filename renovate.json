@@ -116,6 +116,14 @@
         "eslint-plugin-react-hooks"
       ],
       "allowedVersions": "<7"
+    },
+    {
+      "description": "ESLint 10 está acoplado ao item acima: o primeiro eslint-plugin-react-hooks que aceita `eslint ^10` é o 7.1.1, e não existe versão-ponte (5.2.0, 6.1.1 e 7.0.0 param em ^9). Subir o ESLint exige portanto zerar antes os 17 achados do React Compiler. DESTRAVAR junto com a refatoração de efeitos, subindo eslint, @eslint/js e eslint-plugin-react-hooks no mesmo MR.",
+      "matchPackageNames": [
+        "eslint",
+        "@eslint/js"
+      ],
+      "allowedVersions": "<10"
     }
   ],
   "prTitle": "chore(deps): {{depName}} {{newVersion}}",
