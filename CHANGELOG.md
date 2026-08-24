@@ -7,6 +7,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [1.7.4] - 2026-08-23
+
 ### Corrigido
 
 - As prateleiras temáticas passaram a receber os canais das fontes que nenhum
@@ -83,7 +85,21 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   TypeScript 7, Electron 43) ficam para migrações próprias — são breaking
   change e não cabem numa correção de agrupamento.
 
-## [1.7.3] - 2026-09-19
+## [1.7.3] - 2026-08-23
+
+### Corrigido
+
+- A CI do Android passou a instalar `platforms;android-37.0`, o identificador
+  realmente publicado pelo SDK para o `compileSdk = 37`.
+
+### Nota
+
+- A tag não publicou uma release: o gate de metadados bloqueou os artefatos
+  porque seus manifestos ainda declaravam `1.7.2`. A distribuição íntegra das
+  correções de agrupamento foi refeita como `1.7.4`; a tag falha não será
+  sobrescrita.
+
+## [1.7.2] - 2026-08-23
 
 ### Corrigido
 

@@ -157,7 +157,8 @@ sendo requisito apenas para desenvolvimento e execução pelo checkout.
 2. Confirme que o espelho público e todos os downloads referenciados pelo
    `PKGBUILD` estão acessíveis sem autenticação.
 3. Atualize a versão em todos os manifestos e confirme com
-   `python tools/check_release_metadata.py`, que é o job `release-metadata` e
+   `CI_COMMIT_TAG=vMAJOR.MINOR.PATCH python tools/check_release_metadata.py`,
+   que é o job `release-metadata` e
    falha em qualquer divergência entre `pyproject.toml`,
    `src/streamworks_hub.py`, `apps/hub/package.json`, `package-lock.json`,
    `HubPanel.tsx`, `build.gradle.kts`, notas fastlane do `versionCode`,
@@ -166,14 +167,17 @@ sendo requisito apenas para desenvolvimento e execução pelo checkout.
    `cd apps/hub && npm run build`) e confirme que a UI mostra a nova versão.
    `apps/hub/out/` não é versionado e nenhum job de CI o publica: sem o
    rebuild, o Hub continua servindo o bundle antigo com a versão anterior.
-5. Crie uma tag assinada no formato `vMAJOR.MINOR.PATCH`, verifique a
+5. Verifique que não existe uma tag com a versão escolhida (`git tag --list
+   vMAJOR.MINOR.PATCH` não deve imprimir nada). Tags falhas são imutáveis: a
+   recuperação sempre usa o próximo patch, nunca uma regravação.
+6. Crie uma tag assinada no formato `vMAJOR.MINOR.PATCH`, verifique a
    assinatura localmente e envie-a ao GitLab. A tag deve apontar exatamente
    para o commit da versão que passou em `main`.
-6. Acompanhe todos os jobs; não repita a tag com conteúdo diferente. O job AUR
+7. Acompanhe todos os jobs; não repita a tag com conteúdo diferente. O job AUR
    é bloqueante: release verde com pacote público antigo não é aceitável.
-7. Valide as releases privada e pública, suas notas extraídas da seção da
+8. Valide as releases privada e pública, suas notas extraídas da seção da
    versão no `CHANGELOG.md`, checksums, assinaturas e instalação dos artefatos.
-8. Confirme que o AUR publicou exatamente `MAJOR.MINOR.PATCH-1` e que o
+9. Confirme que o AUR publicou exatamente `MAJOR.MINOR.PATCH-1` e que o
    `PKGBUILD` baixa o AppImage e a assinatura da release imutável.
 
 Exemplo:

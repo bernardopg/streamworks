@@ -8,6 +8,7 @@ import os
 import re
 import sys
 import tomllib
+from datetime import date
 from pathlib import Path
 
 
@@ -93,10 +94,21 @@ def main() -> int:
             return 1
 
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    if not re.search(
-        rf"^## \[{re.escape(expected)}\] - ", changelog, flags=re.MULTILINE
-    ):
+    release = re.search(
+        rf"^## \[{re.escape(expected)}\] - (\d{{4}}-\d{{2}}-\d{{2}})$",
+        changelog,
+        flags=re.MULTILINE,
+    )
+    if not release:
         print(f"CHANGELOG.md não tem seção para [{expected}]", file=sys.stderr)
+        return 1
+    try:
+        release_date = date.fromisoformat(release.group(1))
+    except ValueError:
+        print(f"data de release inválida: {release.group(1)}", file=sys.stderr)
+        return 1
+    if release_date > date.today():
+        print(f"data de release no futuro: {release_date.isoformat()}", file=sys.stderr)
         return 1
 
     print(f"metadados de release coerentes: v{expected}")
