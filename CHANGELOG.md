@@ -7,6 +7,18 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Alterado (React 19)
+
+- `react` e `react-dom` 18 → 19, com `@types/react` e `@types/react-dom`
+  acompanhando. Nenhuma alteração de código foi necessária: o renderer já
+  usava `createRoot` de `react-dom/client` e não havia nada do que a v19
+  removeu — sem `ReactDOM.render`, `forwardRef`, `propTypes`,
+  `defaultProps`, refs por string, `react-dom/test-utils` ou `useRef()` sem
+  argumento.
+- Validado com typecheck, ESLint, os 237 testes com os limites de
+  cobertura, o build e a suíte E2E do Playwright — esta última subindo o
+  Electron de verdade e exercitando a bridge de IPC em dois starts.
+
 ### Corrigido (lint)
 
 - `@eslint/js` passou a ser declarado em `devDependencies`. O
