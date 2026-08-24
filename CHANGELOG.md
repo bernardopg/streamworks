@@ -7,6 +7,41 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Alterado (dependências)
+
+- Toolchain do CI atualizado: Alpine 3.22 → 3.24, Trivy 0.72 → 0.74,
+  Renovate 43.260 → 43.288 e novos digests para `archlinux:base-devel`,
+  `node:22-slim`, `debian:13-slim`, `python:3.14-slim` e `gitlab-org/cli`.
+  Todos os digests foram reconferidos contra o registry antes do commit.
+- Dev-deps Python: coverage 7.15.1 → 7.15.4, mypy 2.2.0 → 2.3.1,
+  ruff 0.16.2 → 0.16.4. `mypy src` e `ruff check/format` seguem limpos.
+- Runtime embarcado: yarl 1.24.2 → 1.24.5 e idna 3.18 → 3.19. Ambas dentro
+  do intervalo exigido pelo aiohttp 3.14.3 (`yarl<2.0,>=1.17.0`).
+- Android: AGP 9.3.1 → 9.3.2 e wrapper do Gradle 9.5.1 → 9.7.1 (checksum
+  SHA-256 conferido em services.gradle.org). Resolve o aviso
+  `AndroidGradlePluginVersion` do lint; `testDebugUnitTest`, `lintDebug`,
+  `assembleDebug` e o relatório de cobertura foram executados localmente.
+- Hub: electron 42.9.3 → 42.10.0, lucide-react 1.33 → 1.34 e
+  typescript-eslint 8.67 → 8.68 (todos dentro dos intervalos já declarados).
+
+### Corrigido (build)
+
+- A imagem de `.python-base` voltou a ser fixada no PISO da matriz suportada
+  (3.11), agora em `python:3.11.16-slim`. A proposta automática do Renovate
+  promovia o template inteiro para `python:3.14`, e como `pytest`, `ruff` e
+  `mypy` herdam dele, a única prova de que `requires-python = ">=3.11"`
+  continua verdadeiro desapareceria — `pytest-versions` já cobre o topo da
+  matriz, então os dois jobs passariam a testar exatamente a mesma versão.
+  `renovate.json` ganhou uma regra `allowedVersions: "<3.12"` restrita a
+  `base.yml`/`build.yml` para que a promoção não seja reproposta.
+- `portable-python` também permanece em 3.11.x, alinhado ao CPython que
+  `tools/prepare_python_runtime.sh` embarca nos pacotes desktop Linux.
+- Removida a entrada morta `electron@42.9.3` de `allowScripts`: o Electron 42
+  não publica mais script de instalação (o binário é baixado sob demanda por
+  `index.js`), então o pino não cobria nada e apenas apodrecia a cada bump.
+  As três entradas restantes foram verificadas contra a árvore real e o
+  instalador não reporta nenhum script sem revisão.
+
 ## [1.7.4] - 2026-08-23
 
 ### Corrigido

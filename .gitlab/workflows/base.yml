@@ -31,7 +31,11 @@
     AUR_RELEASE_BASE_URL: https://gitlab.com/bernardopg/streamworks-releases/-/releases
 
 .python-base:
-  image: python:3.11.15-slim@sha256:e031123e3d85762b141ad1cbc56452ba69c6e722ebf2f042cc0dc86c47c0d8b3
+  # PISO da matriz suportada (`requires-python = ">=3.11"`). Este template NÃO
+  # deve seguir a tag `python:latest`: `pytest`, `ruff` e `mypy` herdam daqui e
+  # são a única prova de que 3.11 continua funcionando. O topo da matriz é
+  # coberto por `pytest-versions`, que sobrescreve a imagem para 3.14.
+  image: python:3.11.16-slim@sha256:9c900dea9e8fb7e16277c179b555cc72d29a352dbc33cff48ad5a0412fd5bfc7
   extends: .rules:quality
   variables:
     PIP_CACHE_DIR: $CI_PROJECT_DIR/.cache/pip
@@ -49,7 +53,7 @@
     policy: pull-push
 
 .node-base:
-  image: node:22-slim@sha256:53ada149d435c38b14476cb57e4a7da73c15595aba79bd6971b547ceb6d018bf
+  image: node:22-slim@sha256:d649c27dae7ba0137b3cef5dd75baa422c08dc3d9e3fc0c23dfb172dc3cc6436
   extends: .rules:quality
   variables:
     npm_config_cache: $CI_PROJECT_DIR/.cache/npm

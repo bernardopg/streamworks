@@ -11,7 +11,7 @@ secret_detection:
 
 python-dependency-audit:
   stage: security
-  image: python:3.14-slim@sha256:b877e50bd90de10af8d82c57a022fc2e0dc731c5320d762a27986facfc3355c1
+  image: python:3.14-slim@sha256:ce40764625a4ff50df3548277632e7f96c4e77fe75fa848aae9885476e7df5a4
   extends: .rules:quality
   needs: []
   before_script:
@@ -43,7 +43,7 @@ node-dependency-audit:
 trivy:
   stage: security
   image:
-    name: aquasec/trivy:0.72.0@sha256:cffe3f5161a47a6823fbd23d985795b3ed72a4c806da4c4df16266c02accdd6f
+    name: aquasec/trivy:0.74.0@sha256:62b1e65e8869bc4b4c6aa4fa2b21595256c7c2f6018a9d9ad61caf87187c1969
     entrypoint: [""]
   extends: .rules:quality
   needs: []

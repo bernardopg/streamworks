@@ -126,7 +126,6 @@
   "allowScripts": {
     "electron-winstaller@5.4.0": true,
     "esbuild@0.25.12": true,
-    "electron@42.9.3": true,
     "esbuild@0.28.2": true
   }
 }
