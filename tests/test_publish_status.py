@@ -132,6 +132,26 @@ def test_write_status_is_valid_json(tmp_path: Path) -> None:
     assert payload["active_job"] is None
 
 
+def test_build_status_reports_pipeline_lock_skip(tmp_path: Path) -> None:
+    root = tmp_path / "streamworks"
+    logs = root / "logs"
+    logs.mkdir(parents=True)
+    (logs / "pipeline-2026-08-24.log").write_text(
+        "\n".join(
+            (
+                "início: 2026-08-24 02:00:01 CEST",
+                "2026-08-24 02:00:01 CEST pipeline ignorado: outra execução está ativa",
+                "fim: 2026-08-24 02:00:01 CEST | status: skipped_lock | duração: 0h00m",
+            )
+        ),
+        encoding="utf-8",
+    )
+
+    payload = publish_status.build_status(root, process_commands=[])
+
+    assert payload["last_pipeline"]["status"] == "skipped_lock"
+
+
 def test_stats_snapshot_keeps_only_compact_fields(tmp_path: Path) -> None:
     root = tmp_path / "streamworks"
     dashboard = root / "data" / "dashboard"

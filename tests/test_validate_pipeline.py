@@ -274,6 +274,18 @@ class TestValidateOutputFiles:
         assert len(report["top_failures"]) >= 1
         assert report["top_failures"][0]["count"] == len(BAD_URLS)
 
+    def test_resource_signal_is_conditional_and_sanitized(self):
+        assert iptv_pipeline._validation_resource_signal([("http=404", 1)]) is None
+
+        signal = iptv_pipeline._validation_resource_signal(
+            [("Error while filtering: Resource temporarily unavailable", 1)]
+        )
+
+        assert signal is not None
+        assert signal["open_fds"] > 0
+        assert signal["open_sockets"] >= 0
+        assert all("url" not in key for key in signal)
+
 
 # ──────────────────────────────────── cache ──────────────────────────────────
 

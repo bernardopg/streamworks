@@ -67,7 +67,7 @@ except json.JSONDecodeError:
     print(raw.strip()[:400])
     raise SystemExit(0)
 
-rows = data if isinstance(data, list) else data.get("suggestions", [])
+rows = data if isinstance(data, list) else data.get("hosts", data.get("suggestions", []))
 if not isinstance(rows, list) or not rows:
     # Saída 3 marca "nada a relatar": o log diário continua completo, o
     # Telegram não recebe a mesma linha todo dia. Sete dias seguidos de

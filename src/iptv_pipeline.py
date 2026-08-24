@@ -5721,6 +5721,48 @@ def _summarize_validation_outcomes(
     }
 
 
+def _validation_resource_signal(
+    top_failures: list[tuple[str, int]],
+) -> dict[str, int] | None:
+    """Captura o mínimo de estado local quando a validação esgota recurso.
+
+    O snapshot é deliberadamente condicional: enumerar `/proc/self/fd` em todo
+    run não melhora a validação. A assinatura é agregada e não contém URLs.
+    """
+    if not any(
+        "resource temporarily unavailable" in detail.lower()
+        for detail, _ in top_failures
+    ):
+        return None
+    try:
+        fd_paths = list(Path("/proc/self/fd").iterdir())
+    except OSError:
+        return {}
+    sockets = 0
+    for fd_path in fd_paths:
+        try:
+            if fd_path.resolve().name.startswith("socket:"):
+                sockets += 1
+        except OSError:
+            continue
+    signal = {"open_fds": len(fd_paths), "open_sockets": sockets}
+    try:
+        status = Path("/proc/self/status").read_text(encoding="utf-8")
+        for line in status.splitlines():
+            if line.startswith("VmRSS:"):
+                signal["rss_kib"] = int(line.split()[1])
+                break
+    except (OSError, ValueError, IndexError):
+        pass
+    try:
+        import resource
+
+        signal["fd_limit_soft"] = int(resource.getrlimit(resource.RLIMIT_NOFILE)[0])
+    except (ImportError, OSError, ValueError):
+        pass
+    return signal
+
+
 @pipeline_stage
 def validate_playlist(
     input_file: Path | None = None,
@@ -6252,6 +6294,7 @@ def validate_playlist(
     not_tested_count = _coerce_int(outcome_summary["not_tested_count"])
     not_tested_reasons = cast(dict[str, int], outcome_summary["not_tested_reasons"])
     top_failures = cast(list[tuple[str, int]], outcome_summary["top_failures"])
+    resource_signal = _validation_resource_signal(top_failures)
     tested_total = _coerce_int(outcome_summary["tested_total"])
     validated_ok = _coerce_int(outcome_summary["validated_ok"])
     tested_success_rate = _coerce_float(outcome_summary["tested_success_rate"])
@@ -6271,6 +6314,12 @@ def validate_playlist(
         feedback(
             "validate: principais falhas: "
             + "; ".join(f"{reason}={count}" for reason, count in top_failures[:5]),
+            level="warn",
+        )
+    if resource_signal is not None:
+        feedback(
+            "validate: sinal de recurso local "
+            + ", ".join(f"{key}={value}" for key, value in resource_signal.items()),
             level="warn",
         )
 
@@ -6464,6 +6513,8 @@ def validate_playlist(
             {"detail": detail, "count": count} for detail, count in top_failures
         ],
     }
+    if resource_signal is not None:
+        report["resource_signal"] = resource_signal
     attach_run_metadata(report)
     report_dir = REPORTS_DIR / today
     report_dir.mkdir(parents=True, exist_ok=True)
@@ -6969,6 +7020,7 @@ def build_profiles() -> dict:
             input_file,
             SourceSpec(input_file.stem, str(input_file), "profile", slug, "profile"),
         )
+        input_entries = len(entries)
         matched = []
         for entry in entries:
             if not profile_matches(entry, profile):
@@ -6979,6 +7031,7 @@ def build_profiles() -> dict:
                 if item.startswith("#EXTVLCOPT") or item.startswith("#KODIPROP")
             ]
             matched.append(entry)
+        matched_before_limit = len(matched)
         max_entries = int(profile.get("max_entries", 0) or 0)
         if max_entries > 0:
             matched = matched[:max_entries]
@@ -7018,7 +7071,11 @@ def build_profiles() -> dict:
                 "title": title,
                 "description": description,
                 "input": str(input_file),
+                "input_entries": input_entries,
+                "matched_before_limit": matched_before_limit,
                 "entries": len(matched),
+                "status": "empty" if not matched else "completed",
+                "reason": "no-matching-entries" if not matched else None,
                 "output": str(current_path),
             }
         )

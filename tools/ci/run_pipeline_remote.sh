@@ -49,6 +49,7 @@ PIPELINE_LOCK="${STREAMWORKS_PIPELINE_LOCK:-/run/lock/streamworks-pipeline.lock}
 
 PRESET="${STREAMWORKS_PIPELINE_PRESET:-overnight}"
 NOTIFY="yes"
+NOTIFY_SCRIPT="${ROOT}/tools/ci/notify_telegram.sh"
 
 # Parse de argumentos
 while [ $# -gt 0 ]; do
@@ -66,8 +67,17 @@ mkdir -p "$LOG_DIR"
 # tempo.
 exec 9>"$PIPELINE_LOCK"
 if ! flock -n 9; then
-  echo "$(date '+%F %T %Z') pipeline ignorado: outra execução está ativa ($PIPELINE_LOCK)" \
-    | tee -a "$LOG_FILE"
+  SKIP_MESSAGE="pipeline ignorado: outra execução está ativa ($PIPELINE_LOCK)"
+  {
+    echo "=============================================="
+    echo "StreamWorks Pipeline — ${DATE}"
+    echo "início: $(now '+%Y-%m-%d %H:%M:%S %Z')"
+    echo "$(now '+%F %T %Z') ${SKIP_MESSAGE}"
+    echo "fim: $(now '+%Y-%m-%d %H:%M:%S %Z') | status: skipped_lock | duração: 0h00m"
+  } | tee -a "$LOG_FILE"
+  if [ "$NOTIFY" = "yes" ] && [ -x "$NOTIFY_SCRIPT" ]; then
+    "$NOTIFY_SCRIPT" --warn "Pipeline diário ignorado por lock" "$SKIP_MESSAGE" || true
+  fi
   exit 75
 fi
 
@@ -76,8 +86,6 @@ export STREAMWORKS_ROOT="$ROOT"
 export PYTHONPATH="${ROOT}/src:${PYTHONPATH:-}"
 export IPTV_RUN_TYPE="daily"
 PYTHON="${VENV}/bin/python"
-NOTIFY_SCRIPT="${ROOT}/tools/ci/notify_telegram.sh"
-
 notificar() {
   [ "$NOTIFY" = "yes" ] || return 0
   [ -x "$NOTIFY_SCRIPT" ] || return 0
