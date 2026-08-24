@@ -7,6 +7,21 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Alterado (Vitest 4)
+
+- `vitest` e `@vitest/coverage-v8` 3 → 4. `coverage.all` foi removido na v4;
+  o `coverage.include` que já existia é o substituto oficial, então o conjunto
+  medido não mudou — os mesmos 37 arquivos, os mesmos 237 testes.
+- Os limites de cobertura foram re-baseados: linhas 81 → 75, statements
+  81 → 71, ramos 76 → 64 (funções seguem em 59). **Não houve perda de
+  cobertura.** A v4 tornou o `experimentalAstAwareRemapping` o único método
+  de remapeamento, e com isso o denominador passou a ser real: o v3
+  reportava aproximação por linha para tudo (`statements == lines == 5469`),
+  enquanto o v4 conta 2508 statements, 2047 ramos (+27%) e 736 funções
+  (+137%). As porcentagens caíram porque as de antes estavam infladas por
+  linhas não executáveis contadas como cobertas. As margens sobre o valor
+  medido são as mesmas de antes.
+
 ### Alterado (majors de ferramental do Hub)
 
 - `@types/node` 20 → 26, `globals` 15 → 17, `jsdom` 29 → 30 e
