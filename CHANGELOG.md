@@ -83,7 +83,7 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   TypeScript 7, Electron 43) ficam para migrações próprias — são breaking
   change e não cabem numa correção de agrupamento.
 
-## [1.7.2] - 2026-08-23
+## [1.7.3] - 2026-09-19
 
 ### Corrigido
 
