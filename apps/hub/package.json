@@ -30,7 +30,7 @@
     "package:linux": "npm run package:linux:native && sh ../../tools/package_linux_archives.sh"
   },
   "dependencies": {
-    "dashjs": "^4.7.4",
+    "dashjs": "^5.2.1",
     "hls.js": "^1.5.15",
     "lucide-react": "^1.17.0",
     "mpegts.js": "^1.8.0",
