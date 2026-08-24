@@ -606,7 +606,10 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
           debug: { logLevel: dashjs.LogLevel.LOG_LEVEL_FATAL },
           streaming: {
             // Buffer generoso para absorver jitter do relay local (igual aos outros players).
-            buffer: { bufferTimeAtTopQuality: 30, bufferToKeep: 30, stableBufferTime: 20 },
+            // dash.js 5 renomeou stableBufferTime para bufferTimeDefault.
+            // Se o nome antigo ficar, ele é simplesmente ignorado e o player
+            // usa o default — regressão silenciosa sob jitter do relay local.
+            buffer: { bufferTimeAtTopQuality: 30, bufferToKeep: 30, bufferTimeDefault: 20 },
             // Live: começa perto da borda mas sem perseguir latência (evita stutter).
             delay: { liveDelay: 8 },
             retryAttempts: { MPD: 4, MediaSegment: 6, InitializationSegment: 4 },

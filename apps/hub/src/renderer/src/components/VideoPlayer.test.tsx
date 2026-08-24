@@ -778,6 +778,20 @@ describe('VideoPlayer - caminho DASH', () => {
       'http://example.test/live.mpd',
       true,
     )
+    // Contrato da migração dash.js 4 → 5: stableBufferTime foi removido;
+    // o v5 só honra bufferTimeDefault. Garantir o nome evita o default
+    // silencioso e preserva os 20 s planejados para o relay local.
+    expect(player.updateSettings).toHaveBeenCalledWith(
+      expect.objectContaining({
+        streaming: expect.objectContaining({
+          buffer: expect.objectContaining({
+            bufferTimeDefault: 20,
+            bufferTimeAtTopQuality: 30,
+            bufferToKeep: 30,
+          }),
+        }),
+      }),
+    )
     player.emit('dashStreamInitialized')
     await waitPlaying()
   })

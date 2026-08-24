@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppContext } from '@/context/AppContext'
 import { fetchChannels } from '@/api/client'
@@ -63,7 +63,14 @@ describe('SearchOverlay', () => {
 
     fireEvent.change(screen.getByLabelText(/buscar por canal/i), { target: { value: 'sport' } })
 
-    await waitFor(() => expect(screen.getAllByRole('button', { name: /reproduzir sportv 2/i }).length).toBeGreaterThan(0))
+    // O debounce real é 280 ms. O timeout implícito do Testing Library (1 s)
+    // ficava curto quando os 35 arquivos da suíte disputavam CPU: o teste
+    // falhava antes de a Promise mockada poder renderizar, mas passava isolado.
+    // Não usamos fake timers porque isso muda o agendamento de microtasks da
+    // busca; esperamos o resultado acessível que o usuário também observa.
+    expect(
+      await screen.findAllByRole('button', { name: /reproduzir sportv 2/i }, { timeout: 3_000 }),
+    ).not.toHaveLength(0)
     expect(fetchChannels).toHaveBeenCalledWith({ q: 'sport', limit: 60 })
 
     fireEvent.keyDown(window, { key: 'ArrowDown' })
@@ -84,7 +91,9 @@ describe('SearchOverlay', () => {
     const { value, onPlay, onClose } = renderSearch({ isFavorite: vi.fn().mockReturnValue(true) })
 
     fireEvent.change(screen.getByLabelText(/buscar por canal/i), { target: { value: 'espn' } })
-    await waitFor(() => expect(screen.getAllByRole('button', { name: /reproduzir espn hd/i }).length).toBeGreaterThan(0))
+    expect(
+      await screen.findAllByRole('button', { name: /reproduzir espn hd/i }, { timeout: 3_000 }),
+    ).not.toHaveLength(0)
 
     fireEvent.click(screen.getByRole('button', { name: /remover espn hd dos favoritos/i }))
     fireEvent.click(screen.getByRole('button', { name: /abrir espn hd no mpv/i }))

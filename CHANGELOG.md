@@ -7,6 +7,24 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Alterado (dash.js 5)
+
+- `dashjs` 4 → 5. A importação dinâmica passou para o bundle ESM moderno
+  automaticamente pelo `exports` do pacote, e o asset de produção caiu de
+  1.232 KB para 1.163 KB. A migração necessária foi aplicada:
+  `streaming.buffer.stableBufferTime` → `bufferTimeDefault`; manter o nome
+  antigo não dá erro no v5, mas o ignora e perde silenciosamente o buffer
+  de 20 s planejado para o relay local. O teste do player agora verifica o
+  contrato de configuração explicitamente.
+
+### Corrigido (testes do Hub)
+
+- A busca do `SearchOverlay` tinha flake de CI: esperava o debounce de 280 ms
+  com o timeout implícito de 1 s do Testing Library, que ficava curto quando
+  os 35 arquivos disputavam CPU. O teste passou a aguardar o resultado
+  acessível por até 3 s (sem fake timers, para não mudar o agendamento da
+  Promise). Três execuções consecutivas da suíte completa passaram.
+
 ### Alterado (Electron 43)
 
 - `electron` 42 → 43. Os toolkits (`@electron-toolkit/preload`,
