@@ -14,7 +14,8 @@ export default defineConfig({
     include: ['src/**/*.test.{ts,tsx}'],
     coverage: {
       provider: 'v8',
-      all: true,
+      // Sem `all`: removido no Vitest 4. O relatório volta a cobrir arquivos
+      // não testados por causa do `include` abaixo, que é o substituto oficial.
       reporter: ['text', 'html', 'json-summary', 'cobertura'],
       reportsDirectory: './coverage',
       include: ['src/renderer/src/**/*.{ts,tsx}'],
@@ -23,11 +24,19 @@ export default defineConfig({
         'src/renderer/src/main.tsx',
         'src/renderer/src/types/**',
       ],
+      // Re-baseados no Vitest 4, que tornou o `experimentalAstAwareRemapping`
+      // o único método de remapeamento. Não houve perda de cobertura: os mesmos
+      // 37 arquivos e os mesmos 237 testes: o que mudou foi o denominador. O v3
+      // reportava aproximação por linha para tudo (statements == lines == 5469),
+      // enquanto o v4 conta o que existe de fato — 2508 statements, 2047 ramos
+      // (+27%) e 736 funções (+137%). Os números menores são os honestos; as
+      // margens sobre o valor medido são as mesmas de antes (~4 pontos em
+      // linhas/statements, ~3 em ramos, ~10 em funções).
       thresholds: {
-        lines: 81,
+        lines: 75,
         functions: 59,
-        branches: 76,
-        statements: 81,
+        branches: 64,
+        statements: 71,
       },
     },
   },
