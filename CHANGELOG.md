@@ -7,6 +7,30 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Alterado (majors de ferramental do Hub)
+
+- `@types/node` 20 → 26, `globals` 15 → 17, `jsdom` 29 → 30 e
+  `@testing-library/jest-dom` 6 → 7. Typecheck, ESLint, os 237 testes com os
+  limites de cobertura e o build passam sem nenhum ajuste de código.
+- `apps/hub/package.json` passou a declarar `engines.node`
+  (`^22.22.2 || ^24.15.0 || >=26.0.0`). O jsdom 30 impõe esse piso e o
+  `node:22-slim` do CI o satisfaz por estar em v22.23.2 — por sorte, não por
+  contrato. Declarado, um Node abaixo do piso avisa na instalação em vez de
+  falhar de forma obscura no meio da suíte.
+
+### Adiado (registrado em renovate.json)
+
+- **Vite 8 / `@vitejs/plugin-react` 6**: o `electron-vite@5.0.0`, último
+  estável, declara peer `vite ^5 || ^6 || ^7`; o suporte a 8 só existe no
+  `6.0.0-beta`. O toolchain de build de um app publicado não vai depender de
+  beta. Destravar quando o electron-vite 6 sair estável.
+- **TypeScript 7**: `typescript-eslint@8.68.0` declara peer
+  `typescript >=4.8.4 <6.1.0` e ainda não há major com suporte.
+- **`eslint-plugin-react-hooks` 7**: ativa as regras do React Compiler e
+  acusa 17 erros em 13 arquivos do renderer (15 de `set-state-in-effect`,
+  1 de `refs`, 1 de `purity`). É refatoração de efeitos, não bump — fica
+  para MR próprio.
+
 ### Corrigido (CI)
 
 - `ELECTRON_SKIP_BINARY_DOWNLOAD` era letra morta nos três jobs que a
