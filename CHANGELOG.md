@@ -7,6 +7,15 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Corrigido (lint)
+
+- `@eslint/js` passou a ser declarado em `devDependencies`. O
+  `eslint.config.js` sempre o importou, mas o pacote nunca esteve no
+  `package.json` — resolvia por acidente, via hoisting da dependência
+  transitiva do ESLint 9. A tentativa de subir para o ESLint 10, que deixou
+  de arrastá-lo, derrubou o lint inteiro com `ERR_MODULE_NOT_FOUND`. O
+  mesmo aconteceria com qualquer mudança de hoisting do npm.
+
 ### Alterado (Vitest 4)
 
 - `vitest` e `@vitest/coverage-v8` 3 → 4. `coverage.all` foi removido na v4;
@@ -45,6 +54,10 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   acusa 17 erros em 13 arquivos do renderer (15 de `set-state-in-effect`,
   1 de `refs`, 1 de `purity`). É refatoração de efeitos, não bump — fica
   para MR próprio.
+- **ESLint 10** (e `@eslint/js` 10): acoplado ao item acima. O primeiro
+  `eslint-plugin-react-hooks` que aceita `eslint ^10` é o 7.1.1, e não há
+  versão-ponte — 5.2.0, 6.1.1 e 7.0.0 param todos em `^9`. Subir o ESLint
+  exige zerar antes os 17 achados do React Compiler.
 
 ### Corrigido (CI)
 
