@@ -7,6 +7,11 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Alterado (tipos Node)
+
+- `@types/node` 26.2 → 26.3. Typecheck, ESLint e os 237 testes do Hub
+  continuam limpos.
+
 ### Alterado (Tailwind CSS 4)
 
 - Tailwind 3 → 4. O plugin PostCSS passou de `tailwindcss` para
