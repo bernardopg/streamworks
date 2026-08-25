@@ -1,6 +1,6 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import "tailwindcss";
+/* Config legado carregado explicitamente: Tailwind 4 não o descobre sozinho. */
+@config "../../../tailwind.config.ts";
 
 @layer base {
   :root {
@@ -77,6 +77,13 @@
   }
 }
 
+/* Quality badge. `@utility` faz a classe também ser reconhecida por `@apply`
+   no Tailwind 4; uma classe CSS comum não é mais suficiente. */
+@utility quality-badge {
+  @apply text-[10px] font-bold tracking-widest px-1.5 py-0.5 rounded
+         border font-mono uppercase;
+}
+
 @layer components {
   /* Shimmer skeleton */
   .skeleton {
@@ -117,10 +124,6 @@
   }
 
   /* Quality badge */
-  .quality-badge {
-    @apply text-[10px] font-bold tracking-widest px-1.5 py-0.5 rounded
-           border font-mono uppercase;
-  }
   .quality-4k {
     @apply quality-badge bg-violet-600/20 border-violet-500/50 text-violet-300;
   }
