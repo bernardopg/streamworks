@@ -105,6 +105,12 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Adiado (registrado em renovate.json)
 
+- **Electron 44**: o E2E de ciclo de vida falha 3/3. Após o primeiro exit,
+  a segunda abertura do mesmo `user-data-dir` perde o single-instance lock e
+  não cria `BrowserWindow` (`firstWindow()` expira em 30 s). Typecheck,
+  lint e unit tests passam; só o E2E que reutiliza perfil real revelou a
+  regressão. Quarentenado em `<44` até uma versão 44.x passar dois starts
+  sequenciais com o mesmo perfil.
 - **Vite 8 / `@vitejs/plugin-react` 6**: o `electron-vite@5.0.0`, último
   estável, declara peer `vite ^5 || ^6 || ^7`; o suporte a 8 só existe no
   `6.0.0-beta`. O toolchain de build de um app publicado não vai depender de
