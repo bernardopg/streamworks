@@ -74,6 +74,13 @@
       "automerge": false
     },
     {
+      "description": "Electron 44.0.0 não passa o E2E de ciclo de vida: após o primeiro exit, a segunda abertura do mesmo user-data-dir perde o single-instance lock e não cria BrowserWindow (`firstWindow()` expira em 30 s). Reproduzido 3/3 localmente; typecheck, lint e unit tests passam, então só o E2E revelou a regressão real. DESTRAVAR em uma 44.x que passe dois starts sequenciais com o mesmo perfil; então remover esta regra e repetir o E2E antes do merge.",
+      "matchPackageNames": [
+        "electron"
+      ],
+      "allowedVersions": "<44"
+    },
+    {
       "description": "Imagens do CI: trocar imagem base troca toolchain, revisar sempre",
       "matchManagers": [
         "gitlabci"
