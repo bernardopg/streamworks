@@ -7,6 +7,23 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Alterado (Tailwind CSS 4)
+
+- Tailwind 3 → 4. O plugin PostCSS passou de `tailwindcss` para
+  `@tailwindcss/postcss`; `autoprefixer` saiu porque o v4 já cobre os
+  prefixos modernos. O config TypeScript legado é carregado
+  explicitamente por `@config` — v4 continua suportando-o, mas não o
+  detecta mais automaticamente.
+- `quality-badge` virou `@utility` de nível superior: no v4, uma classe
+  CSS comum não pode ser alvo de `@apply`. Sem isso as quatro variantes de
+  qualidade não compilavam. O preflight do v4 também reduzia a altura dos
+  atalhos `<kbd>` no sidebar (26 → 20,28 px); `leading-5` preserva a
+  geometria original.
+- Comparação visual automatizada em Electron, no mesmo backend mock e
+  viewport 1440×1000: DOM e classes idênticos, **zero** elementos com
+  diferença de geometria após o ajuste. Build, typecheck, ESLint, 237
+  testes com cobertura e E2E passaram.
+
 ### Alterado (dash.js 5)
 
 - `dashjs` 4 → 5. A importação dinâmica passou para o bundle ESM moderno

@@ -99,7 +99,9 @@ export default function Sidebar({
           >
             <Search size={16} className="text-violet-300" aria-hidden="true" />
             <span className="flex-1 text-left text-xs font-semibold ipadLandscape:hidden desktop:inline">Buscar canais</span>
-            <div className="flex items-center gap-1 ipadLandscape:hidden desktop:flex">
+            {/* Tailwind 4 normaliza <kbd> para line-height menor; fixar o
+                ritmo preserva os 26 px originais dos atalhos no sidebar. */}
+            <div className="flex items-center gap-1 leading-5 ipadLandscape:hidden desktop:flex">
               <kbd className="rounded border border-white/10 bg-white/[0.035] px-1.5 py-0.5 font-mono text-[10px] text-ink-500">/</kbd>
               <span className="text-[10px] text-ink-700">ou</span>
               <kbd className="rounded border border-white/10 bg-white/[0.035] px-1.5 py-0.5 font-mono text-[10px] text-ink-500">Ctrl K</kbd>
