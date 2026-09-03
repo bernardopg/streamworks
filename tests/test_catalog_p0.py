@@ -179,6 +179,10 @@ def test_validation_cache_supports_non_batched_rollback(
     cache = ValidationCache(path=project_env["cache"])
     cache.set(url, True, "cached")
     monkeypatch.setattr(pipeline, "DEFAULT_CACHE_BATCHED", False)
+    # A revalidação por amostragem (IPTV_CACHE_REVALIDATE_SAMPLE_PCT, padrão
+    # 5%) seleciona esta URL deterministicamente pelo hash — sem desativá-la
+    # o cache hit seria retestado e o mock abaixo explodiria.
+    monkeypatch.setattr(pipeline, "DEFAULT_CACHE_REVALIDATE_SAMPLE_PCT", 0.0)
     monkeypatch.setattr(
         pipeline,
         "validate_stream",
@@ -325,7 +329,7 @@ def test_daily_refresh_publishes_one_run_id_and_pointer(
         lambda input_file: logo_inputs.append(input_file) or {"stage": "logos"},
     )
     monkeypatch.setattr(
-        pipeline, "build_stats", lambda: {"today": pipeline.today_str()}
+        pipeline, "build_stats", lambda *_: {"today": pipeline.today_str()}
     )
     monkeypatch.setattr(
         pipeline,

@@ -8,7 +8,7 @@ release-quality-gate:
 publish-release:
   stage: release
   image:
-    name: registry.gitlab.com/gitlab-org/cli@sha256:797256f9f46c6da08a337566eb11b3e53dee31fdef7d2d41b379d5841ed10cd7
+    name: registry.gitlab.com/gitlab-org/cli@sha256:bace4c3ada275e9189f815e4c27034ee4fb014c6b68323e846af9a6ed020681b
   extends:
     - .release-settings
     - .rules:tag
@@ -47,7 +47,7 @@ publish-release:
 publish-public-release:
   stage: release
   image:
-    name: registry.gitlab.com/gitlab-org/cli@sha256:797256f9f46c6da08a337566eb11b3e53dee31fdef7d2d41b379d5841ed10cd7
+    name: registry.gitlab.com/gitlab-org/cli@sha256:bace4c3ada275e9189f815e4c27034ee4fb014c6b68323e846af9a6ed020681b
   extends:
     - .release-settings
     - .rules:tag

@@ -1,0 +1,37 @@
+{
+	auto_https off
+	admin off
+}
+
+:8080 {
+	encode gzip zstd
+
+	handle_path /p/{$PLAYLIST_TOKEN}/playlists/* {
+		root * /srv/playlists/current
+		file_server
+	}
+
+	handle_path /p/{$PLAYLIST_TOKEN}/dashboard/* {
+		root * /srv/data/dashboard
+		file_server
+	}
+
+	@catalog_read path \
+ /catalog/api/catalog-snapshot \
+ /catalog/api/catalog-v2/manifest \
+ /catalog/api/catalog-v2/chunks/*
+	handle @catalog_read {
+		uri strip_prefix /catalog
+		reverse_proxy control-room:8472 {
+			header_up Host 127.0.0.1:8472
+		}
+	}
+
+	handle /healthz {
+		respond "ok" 200
+	}
+
+	handle {
+		respond "Not found" 404
+	}
+}

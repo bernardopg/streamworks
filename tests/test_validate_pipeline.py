@@ -305,19 +305,74 @@ class TestValidateCache:
         for url in GOOD_URLS:
             cache.set(url, True, "pre-cached")
 
-        with patch.object(
-            iptv_pipeline, "validate_stream", side_effect=counting_validate
+        with (
+            patch.object(iptv_pipeline, "DEFAULT_CACHE_REVALIDATE_SAMPLE_PCT", 0.0),
+            patch.object(
+                iptv_pipeline, "validate_stream", side_effect=counting_validate
+            ),
+            patch.object(iptv_pipeline, "ValidationCache", return_value=cache),
         ):
-            with patch.object(iptv_pipeline, "ValidationCache", return_value=cache):
-                report = validate_playlist(
-                    current / "normalized.m3u", timeout=5, workers=2, use_cache=True
-                )
+            report = validate_playlist(
+                current / "normalized.m3u", timeout=5, workers=2, use_cache=True
+            )
 
         assert call_count == 0, (
             "validate_stream não deve ser chamado para URLs em cache"
         )
         assert report["cache_hits"] == len(GOOD_URLS)
         assert report["valid"] == len(GOOD_URLS)
+        assert report["fresh_tested"] == 0
+        assert report["cached_valid"] == len(GOOD_URLS)
+
+    def test_cache_revalidation_sample_tests_cached_entries(self, project_env):
+        current = project_env["current"]
+        _write_input(current, GOOD_URLS)
+        calls: list[str] = []
+
+        def recording_validate(url, timeout, user_agent, *, auth=None, limiter=None):
+            calls.append(url)
+            return True, "http=200"
+
+        cache = ValidationCache(path=project_env["cache"])
+        for url in GOOD_URLS:
+            cache.set(url, True, "pre-cached")
+
+        with (
+            patch.object(iptv_pipeline, "DEFAULT_CACHE_REVALIDATE_SAMPLE_PCT", 100.0),
+            patch.object(
+                iptv_pipeline, "validate_stream", side_effect=recording_validate
+            ),
+            patch.object(iptv_pipeline, "ValidationCache", return_value=cache),
+        ):
+            report = validate_playlist(
+                current / "normalized.m3u", timeout=5, workers=2, use_cache=True
+            )
+
+        assert sorted(calls) == sorted(GOOD_URLS)
+        assert report["cache_hits"] == 0
+        assert report["fresh_tested"] == len(GOOD_URLS)
+        assert report["fresh_valid"] == len(GOOD_URLS)
+        assert report["cached_valid"] == 0
+        assert report["cache_revalidation"] == {
+            "enabled": True,
+            "sample_pct": 100.0,
+            "selected": len(GOOD_URLS),
+            "tested": len(GOOD_URLS),
+            "valid": len(GOOD_URLS),
+            "invalid": 0,
+            "priority_selected": len(GOOD_URLS),
+        }
+
+    def test_cache_adaptation_shortens_only_degraded_hosts(self, project_env):
+        cache = ValidationCache(path=project_env["cache"])
+        cache.set("https://degraded.example/live.m3u8", True, "ok")
+        cache.set("https://healthy.example/live.m3u8", True, "ok")
+
+        changed = cache.shorten_valid_hosts({"degraded.example"}, ttl_seconds=0)
+
+        assert changed == 1
+        assert cache.get("https://degraded.example/live.m3u8") is None
+        assert cache.get("https://healthy.example/live.m3u8") is not None
 
     def test_nocache_always_tests(self, project_env):
         current = project_env["current"]
@@ -539,7 +594,18 @@ def test_source_ranking_excludes_untested_circuit_skips(project_env):
         )
 
     row = report["source_ranking"][0]
-    assert row == {
+    assert {
+        key: row[key]
+        for key in (
+            "source",
+            "total",
+            "tested",
+            "not_tested",
+            "valid",
+            "invalid",
+            "success_rate",
+        )
+    } == {
         "source": "normalized",
         "total": 2,
         "tested": 1,
@@ -547,5 +613,10 @@ def test_source_ranking_excludes_untested_circuit_skips(project_env):
         "valid": 1,
         "invalid": 0,
         "success_rate": 100.0,
-        "score": row["score"],
     }
+    assert row["fresh_tested"] == 1
+    assert row["fresh_valid"] == 1
+    assert row["cached_valid"] == 0
+    assert row["unique_streams"] == 2
+    assert row["host_diversity"] == 2
+    assert row["net_contribution"] == 1.0

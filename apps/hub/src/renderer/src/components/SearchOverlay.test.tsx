@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppContext } from '@/context/AppContext'
 import { fetchChannels } from '@/api/client'
@@ -72,6 +72,14 @@ describe('SearchOverlay', () => {
       await screen.findAllByRole('button', { name: /reproduzir sportv 2/i }, { timeout: 3_000 }),
     ).not.toHaveLength(0)
     expect(fetchChannels).toHaveBeenCalledWith({ q: 'sport', limit: 60 })
+
+    // Sob contenção de CPU o findBy acima pode resolver antes de o useEffect
+    // reinscrever o listener de teclado com `results` atual: o ArrowDown
+    // cairia num closure com lista vazia (no-op) e o Enter tocaria o item
+    // errado. Descarrega os efeitos pendentes e garante o foco no input
+    // (o Enter é ignorado com foco fora dele) antes de simular as teclas.
+    await act(async () => {})
+    screen.getByLabelText(/buscar por canal/i).focus()
 
     fireEvent.keyDown(window, { key: 'ArrowDown' })
     fireEvent.keyDown(window, { key: 'Enter' })

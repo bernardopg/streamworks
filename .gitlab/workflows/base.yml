@@ -35,7 +35,7 @@
   # deve seguir a tag `python:latest`: `pytest`, `ruff` e `mypy` herdam daqui e
   # são a única prova de que 3.11 continua funcionando. O topo da matriz é
   # coberto por `pytest-versions`, que sobrescreve a imagem para 3.14.
-  image: python:3.11.16-slim@sha256:9c900dea9e8fb7e16277c179b555cc72d29a352dbc33cff48ad5a0412fd5bfc7
+  image: python:3.11.16-slim@sha256:9534e5a8e315485d4061ed659af0fd78a284c015f9b73661b41d6bab25604534
   extends: .rules:quality
   variables:
     PIP_CACHE_DIR: $CI_PROJECT_DIR/.cache/pip
@@ -53,7 +53,7 @@
     policy: pull-push
 
 .node-base:
-  image: node:22-slim@sha256:d649c27dae7ba0137b3cef5dd75baa422c08dc3d9e3fc0c23dfb172dc3cc6436
+  image: node:22-slim@sha256:83f487e0a63425e5b4d146fb5e5be574bcbe1b7b843d3ebafdd95eaf7767a7e5
   extends: .rules:quality
   variables:
     npm_config_cache: $CI_PROJECT_DIR/.cache/npm
