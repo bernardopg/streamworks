@@ -1,0 +1,1 @@
+Pipeline com revalidação de cache por amostragem, métricas separadas de testes frescos e data de execução congelada, além de setup Docker local e endurecimento de segurança.

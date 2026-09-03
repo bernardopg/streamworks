@@ -1,0 +1,1 @@
+Pipeline with sampled cache revalidation, separated fresh-test metrics and frozen run date, plus local Docker setup and security hardening.

@@ -7,6 +7,47 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [1.7.5] - 2026-09-03
+
+### Adicionado (pipeline)
+
+- Revalidação de cache por amostragem determinística (padrão 5% via
+  `IPTV_CACHE_REVALIDATE_SAMPLE_PCT`): os hits sorteados pelo hash SHA256 da
+  URL — sem viés de ordem da playlist — são retestados no run, com prioridade
+  para `.m3u8` e query sensível (`token`, `auth`, `sig`, `expires`).
+- Adaptação por host: quando a confirmação da amostra cai abaixo de 50%
+  (mínimo 5 URLs), o TTL válido encurta para 1 h nos hosts degradados.
+- Métricas separadas de fresco vs. cache (`fresh_tested`, `cache_served`,
+  estatísticas da amostra, hosts degradados, qualidade por fonte); o ranking
+  agora ordena por testes frescos e as janelas de 7/30 d ignoram histórico
+  de cache/legado.
+- Data de execução congelada na entrada do pipeline: fetch, merge, validate
+  e stats usam a mesma data mesmo que o run cruze a meia-noite.
+
+### Alterado (Docker local)
+
+- Setup Docker local publicável: `Dockerfile` + `compose.yml`
+  (control-room, scheduler com cron, tor, gateway Caddy, runner),
+  `tools/docker/setup_local.sh` e guia em `docs/operations/docker-local.md`.
+- CI/CD acompanha: novas envs, watchdog com diretório, `publish_status` com
+  métricas fresco/cache no Telegram/Hub, parse dos novos campos de
+  validação, e mensagem de stop do droplet corrigida (disco parado continua
+  faturando; só o destroy encerra a cobrança).
+
+### Segurança (Docker local)
+
+- A imagem roda como `streamworks` por padrão (`USER` no Dockerfile,
+  Trivy DS-0002). `scheduler` (daemon cron do sistema) e `tor` (`chown` do
+  datadir no arranque) fixam `user: root` no compose; control-room e
+  telegram-bot já rodavam com o UID/GID do host.
+
+### Corrigido (testes)
+
+- O teste de rollback não-batelado do cache desativa a revalidação por
+  amostragem: a URL do teste cai deterministicamente na amostra e seria
+  retestada, explodindo o mock que proíbe teste — o mesmo padrão
+  `patch.object(..., 0.0)` já usado pelos testes novos da revalidação.
+
 ### Alterado (tipos Node)
 
 - `@types/node` 26.2 → 26.3. Typecheck, ESLint e os 237 testes do Hub
@@ -46,6 +87,11 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   os 35 arquivos disputavam CPU. O teste passou a aguardar o resultado
   acessível por até 3 s (sem fake timers, para não mudar o agendamento da
   Promise). Três execuções consecutivas da suíte completa passaram.
+- Endurecida a race residual do mesmo teste: sob contenção, o `findBy`
+  resolvia antes de o `useEffect` reinscrever o listener de teclado com os
+  `results` atuais — o `ArrowDown` caía num closure de lista vazia e o
+  `Enter` tocava o item errado. O teste agora descarrega os efeitos e foca
+  o input antes de simular as teclas.
 
 ### Alterado (Electron 43)
 
@@ -145,8 +191,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   Renovate 43.260 → 43.288 e novos digests para `archlinux:base-devel`,
   `node:22-slim`, `debian:13-slim`, `python:3.14-slim` e `gitlab-org/cli`.
   Todos os digests foram reconferidos contra o registry antes do commit.
-- Dev-deps Python: coverage 7.15.1 → 7.15.4, mypy 2.2.0 → 2.3.1,
-  ruff 0.16.2 → 0.16.4. `mypy src` e `ruff check/format` seguem limpos.
+- Dev-deps Python: coverage 7.15.1 → 7.16.0, mypy 2.2.0 → 2.3.1,
+  ruff 0.16.2 → 0.16.6. `mypy src` e `ruff check/format` seguem limpos.
 - Runtime embarcado: yarl 1.24.2 → 1.24.5 e idna 3.18 → 3.19. Ambas dentro
   do intervalo exigido pelo aiohttp 3.14.3 (`yarl<2.0,>=1.17.0`).
 - Android: AGP 9.3.1 → 9.3.2 e wrapper do Gradle 9.5.1 → 9.7.1 (checksum
