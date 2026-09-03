@@ -51,8 +51,8 @@
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.5",
     "@vitejs/plugin-react": "^5.2.0",
-    "@vitest/coverage-v8": "^4.1.11",
-    "electron": "^43.4.1",
+    "@vitest/coverage-v8": "^5.0.0",
+    "electron": "^44.1.1",
     "electron-builder": "^26.8.1",
     "electron-vite": "^5.0.0",
     "eslint": "^9.39.4",
@@ -64,7 +64,7 @@
     "typescript": "^5.5.2",
     "typescript-eslint": "^8.62.1",
     "vite": "^7.3.3",
-    "vitest": "^4.1.11"
+    "vitest": "^5.0.0"
   },
   "build": {
     "appId": "com.streamworks.hub",
