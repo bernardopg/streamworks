@@ -393,6 +393,24 @@ def _seed_reliability_catalog(data_dir, per_source, total=20):
                         ordinal += 1
 
 
+def test_suggest_quarantine_uses_fresh_evidence_not_cached_success(project_env):
+    reports = project_env["reports"] / iptv_pipeline.today_str()
+    reports.mkdir(parents=True, exist_ok=True)
+    (reports / "ranking.csv").write_text(
+        "source,total,tested,fresh_tested,fresh_valid,fresh_success_rate,valid,success_rate\n"
+        "stale-source,1000,1000,100,0,0.0,900,90.0\n",
+        encoding="utf-8",
+    )
+    (project_env["config"] / "sources.txt").write_text(
+        "stale-source|https://stale.example/list.m3u|g\n", encoding="utf-8"
+    )
+
+    suggestions = iptv_pipeline.suggest_quarantine(min_total=20)
+
+    assert [suggestion["source"] for suggestion in suggestions] == ["stale-source"]
+    assert suggestions[0]["success_rate"] == 0.0
+
+
 def test_suggest_quarantine_ignores_streams_skipped_without_test(project_env):
     reports = project_env["reports"] / iptv_pipeline.today_str()
     reports.mkdir(parents=True, exist_ok=True)

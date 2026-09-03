@@ -27,9 +27,10 @@ import time
 import uuid
 import xml.etree.ElementTree as ET
 import zlib
+from collections.abc import Set as AbstractSet
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable, Generator, Iterable, Iterator, cast
 from urllib.parse import parse_qsl, urlencode, urljoin, urlparse, urlsplit
@@ -92,6 +93,10 @@ CATALOG_ACTIVE_POINTER = PLAYLIST_DIR / "catalog-active.json"
 PERFORMANCE_HISTORY_PATH = DATA_DIR / "performance_history.json"
 
 _PIPELINE_RUN: ContextVar[PipelineRun | None] = ContextVar("pipeline_run", default=None)
+# Data de relatório do run ativo. Congelada na entrada do ``pipeline_run``:
+# fetch/merge/validate precisam concordar mesmo que o run cruze a meia-noite
+# local (merge leria ``data/raw/<amanhã>`` vazio caso recalculasse sozinho).
+_REPORT_DATE: ContextVar[str | None] = ContextVar("report_date", default=None)
 _CATALOG_MODES = {"off", "shadow", "candidate", "active"}
 _M3U_INLINE_URL = re.compile(r"(?:https?|rtmps?)://[^\s\"']+", re.IGNORECASE)
 
@@ -318,6 +323,25 @@ DEFAULT_CACHE_INCREMENTAL_VACUUM_PAGES = int(
     os.environ.get("IPTV_CACHE_INCREMENTAL_VACUUM_PAGES", "0")
 )
 DEFAULT_CACHE_BATCHED = _env_flag("IPTV_CACHE_BATCHED", True)
+# Amostra determinística dos cache hits revalidada em toda rodada. Evita que o
+# número de "válidos" seja interpretado como teste atual e mede o desvio do
+# cache sem transformar o daily em full-validation. Zero desabilita.
+try:
+    DEFAULT_CACHE_REVALIDATE_SAMPLE_PCT = min(
+        100.0, max(0.0, float(os.environ.get("IPTV_CACHE_REVALIDATE_SAMPLE_PCT", "5")))
+    )
+except ValueError:
+    DEFAULT_CACHE_REVALIDATE_SAMPLE_PCT = 5.0
+DEFAULT_CACHE_ADAPTIVE_MIN_SAMPLES = max(
+    1, int(os.environ.get("IPTV_CACHE_ADAPTIVE_MIN_SAMPLES", "5"))
+)
+DEFAULT_CACHE_ADAPTIVE_CONFIRM_PCT = min(
+    100.0,
+    max(0.0, float(os.environ.get("IPTV_CACHE_ADAPTIVE_CONFIRM_PCT", "50"))),
+)
+DEFAULT_CACHE_ADAPTIVE_VALID_TTL = max(
+    0, int(os.environ.get("IPTV_CACHE_ADAPTIVE_VALID_TTL", "3600"))
+)
 # Backoff para mortos crônicos: falhas definitivas consecutivas escalonam o
 # TTL de reteste (1×, 3×, 7×, 14× o invalid_definitive). Com a base de 1 dia,
 # um stream morto há 4+ runs só volta à fila a cada 2 semanas.
@@ -886,6 +910,33 @@ class ValidationCache:
                     batch,
                 )
 
+    def shorten_valid_hosts(self, hosts: AbstractSet[str], ttl_seconds: int) -> int:
+        """Reduz TTL de válidos cacheados em hosts reprovados pela amostra."""
+        if not hosts:
+            return 0
+        deadline = time.time() + max(0, ttl_seconds)
+        changed = 0
+        with self._lock, self._connection() as conn:  # type: ignore[var-annotated]
+            rows = conn.execute(
+                "SELECT url, cache_key, expires_at FROM stream_cache WHERE ok=1"
+            ).fetchall()
+            keys = [
+                str(key)
+                for url, key, expires_at in rows
+                if (urlparse(str(url)).hostname or "") in hosts
+                and (expires_at is None or float(expires_at) > deadline)
+            ]
+            for offset in range(0, len(keys), 400):
+                batch = keys[offset : offset + 400]
+                placeholders = ",".join("?" for _ in batch)
+                cur = conn.execute(
+                    f"UPDATE stream_cache SET expires_at = MIN(COALESCE(expires_at, ?), ?) "
+                    f"WHERE cache_key IN ({placeholders}) AND ok=1",
+                    (deadline, deadline, *batch),
+                )
+                changed += cur.rowcount
+        return changed
+
     def get_latency(self, url: str) -> float | None:
         """Retorna a latência (ms) em cache para a URL, ou None se ausente."""
         cached = self.get_many([url]).get(url)
@@ -987,6 +1038,11 @@ def today_str() -> str:
     return datetime.now().strftime("%Y-%m-%d")
 
 
+def report_date_str() -> str:
+    """Data de relatório do run ativo; fora de um run, o dia corrente."""
+    return _REPORT_DATE.get() or today_str()
+
+
 def current_pipeline_run() -> PipelineRun | None:
     """Retorna a execução ativa, ou ``None`` fora de uma orquestração."""
     return _PIPELINE_RUN.get()
@@ -1071,6 +1127,7 @@ def pipeline_run(run: PipelineRun | None = None) -> Iterator[PipelineRun]:
     )
     _recover_orphaned_catalog_runs(active.run_id)
     token = _PIPELINE_RUN.set(active)
+    date_token = _REPORT_DATE.set(today_str())
     try:
         yield active
     except BaseException:
@@ -1080,6 +1137,7 @@ def pipeline_run(run: PipelineRun | None = None) -> Iterator[PipelineRun]:
         _finish_pipeline_run(active, "completed")
     finally:
         _PIPELINE_RUN.reset(token)
+        _REPORT_DATE.reset(date_token)
 
 
 def _recover_orphaned_catalog_runs(current_run_id: str) -> None:
@@ -1512,8 +1570,24 @@ def suggest_quarantine(
                 total = int(row.get("total", 0) or 0)
                 tested = int(row.get("tested", total) or 0)
                 not_tested = int(row.get("not_tested", max(0, total - tested)) or 0)
-                valid = int(row.get("valid", 0) or 0)
-                success_rate = float(row.get("success_rate", 0) or 0)
+                # Com o contrato novo, quarentena só usa observações frescas.
+                # Cache é útil para publicação, mas não é evidência para retirar
+                # uma fonte da malha. CSV legado mantém o comportamento anterior.
+                has_fresh_metrics = bool(row.get("fresh_tested", "")) or (
+                    "fresh_success_rate" in row
+                )
+                if has_fresh_metrics:
+                    tested = int(row.get("fresh_tested", 0) or 0)
+                    valid = int(row.get("fresh_valid", 0) or 0)
+                    fresh_rate = row.get("fresh_success_rate")
+                    success_rate = (
+                        float(fresh_rate)
+                        if fresh_rate not in (None, "")
+                        else (valid / tested * 100 if tested else 0.0)
+                    )
+                else:
+                    valid = int(row.get("valid", 0) or 0)
+                    success_rate = float(row.get("success_rate", 0) or 0)
             except ValueError:
                 continue
             if (
@@ -1532,8 +1606,11 @@ def suggest_quarantine(
                 reason = "high_volume"
             else:
                 continue
-            low_health[row["source"]] = {
-                "source": row["source"],
+            source = str(row.get("source") or "")
+            if not source:
+                continue
+            low_health[slugify(source)] = {
+                "source": source,
                 "total": total,
                 "tested": tested,
                 "not_tested": not_tested,
@@ -1599,6 +1676,64 @@ def apply_quarantine(
     if applied:
         sources_path.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
     return applied
+
+
+def source_fresh_stability(
+    current_rows: list[dict[str, object]],
+    *,
+    today: str | None = None,
+    days: tuple[int, ...] = (7, 30),
+    min_tested: int = 10,
+) -> dict[str, dict[str, float | int | None]]:
+    """Calcula estabilidade diária apenas com observações frescas por source.
+
+    Cache e itens não testados não entram no denominador. Relatórios legados,
+    sem ``fresh_tested``, também são ignorados: inventar frescor a partir deles
+    reintroduziria exatamente o viés que esta métrica deve remover.
+    """
+    reference = datetime.strptime(today or today_str(), "%Y-%m-%d").date()
+    windows = tuple(sorted({max(1, int(window)) for window in days}))
+    samples: dict[str, list[tuple[date, float]]] = {}
+
+    def add_rows(rows: list[dict[str, object]], run_date: date) -> None:
+        for row in rows:
+            source = str(row.get("source") or "")
+            if not source or "fresh_tested" not in row:
+                continue
+            tested = _coerce_int(row.get("fresh_tested"))
+            if tested < min_tested:
+                continue
+            valid = _coerce_int(row.get("fresh_valid"))
+            samples.setdefault(source, []).append((run_date, 100.0 * valid / tested))
+
+    add_rows(current_rows, reference)
+    for offset in range(1, max(windows)):
+        report_date = reference - timedelta(days=offset)
+        path = REPORTS_DIR / report_date.isoformat() / "validation.json"
+        try:
+            report = json.loads(path.read_text(encoding="utf-8"))
+            rows = report.get("source_ranking")
+            if isinstance(rows, list):
+                add_rows([row for row in rows if isinstance(row, dict)], report_date)
+        except (OSError, ValueError, json.JSONDecodeError):
+            continue
+
+    result: dict[str, dict[str, float | int | None]] = {}
+    for source in {str(row.get("source") or "") for row in current_rows}:
+        values = samples.get(source, [])
+        summary: dict[str, float | int | None] = {}
+        for window in windows:
+            rates = [
+                rate
+                for observed, rate in values
+                if (reference - observed).days < window
+            ]
+            summary[f"fresh_uptime_{window}d"] = (
+                round(statistics.mean(rates), 2) if rates else None
+            )
+            summary[f"fresh_days_{window}d"] = len(rates)
+        result[source] = summary
+    return result
 
 
 def source_reliability(runs: int = 10, min_total: int = 20) -> list[dict[str, object]]:
@@ -3287,7 +3422,7 @@ def discover_sources(
     max_links: int = DEFAULT_DISCOVER_MAX_LINKS, workers: int = _DISCOVER_WORKERS
 ) -> dict:
     """Crawla seeds em paralelo, extrai URLs M3U e salva em `data/discovered/<data>/`."""
-    today = today_str()
+    today = report_date_str()
     out_dir = DISCOVERY_DIR / today
     cache_dir = DISCOVERY_DIR / "_cache"
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -3768,7 +3903,7 @@ def fetch_sources(
     limit: int = DEFAULT_FETCH_LIMIT,
 ) -> dict:
     """Download paralelo de todas as fontes configuradas → `data/raw/<data>/`."""
-    today = today_str()
+    today = report_date_str()
     out_dir = RAW_DIR / today
     report_dir = REPORTS_DIR / today
     report_dir.mkdir(parents=True, exist_ok=True)
@@ -4064,7 +4199,7 @@ def merge_playlists(
     input_root: Path | None = None, *, dry_run: bool | None = None
 ) -> dict:
     """Consolida todos os arquivos de `data/raw/<data>/` em `playlists/current/master.m3u` com dedup por URL."""
-    today = today_str()
+    today = report_date_str()
     input_root = input_root or (RAW_DIR / today)
     out_dir = MERGED_DIR / today
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -4317,7 +4452,7 @@ def is_non_stream_url(url: str) -> bool:
 @pipeline_stage
 def normalize_playlist(input_file: Path | None = None) -> dict:
     """Aplica filtros/regex, rejeita esquemas não-media e dedup; gera `normalized.m3u`."""
-    today = today_str()
+    today = report_date_str()
     input_file = input_file or (CURRENT_DIR / "master.m3u")
     if not input_file.exists():
         raise FileNotFoundError(f"playlist nao encontrada: {input_file}")
@@ -4991,7 +5126,7 @@ def _logo_coverage_percentages(
 @pipeline_stage
 def scan_logos(input_file: Path | None = None) -> dict[str, object]:
     """Coleta opcional de logos; falhas não afetam a playlist funcional."""
-    today = today_str()
+    today = report_date_str()
     input_file = input_file or (CURRENT_DIR / "normalized.m3u")
     if not input_file.exists():
         raise FileNotFoundError(f"playlist nao encontrada: {input_file}")
@@ -5773,7 +5908,7 @@ def validate_playlist(
     use_cache: bool = True,
 ) -> dict:
     """Valida streams em paralelo com cache SQLite e rate limiter; gera `functional.m3u` e `report.html`."""
-    today = today_str()
+    today = report_date_str()
     requested_input = input_file
     input_file = input_file or (CURRENT_DIR / "normalized.m3u")
     if not input_file.exists():
@@ -5825,6 +5960,7 @@ def validate_playlist(
     # P4-FEAT-019: latência observada por URL (ms), p/ análise de QoS.
     latency_map: dict[str, float] = {}
     cache_hits = 0
+    cache_revalidation_selected: set[str] = set()
     total_entries = 0
     entries_limited: list[Entry] = []
     for i, entry in enumerate(entries, 1):
@@ -5859,9 +5995,28 @@ def validate_playlist(
                 f"validate: erro lendo cache; seguindo sem cache. {exc}", level="error"
             )
             cache = None
+    revalidate_threshold = int(DEFAULT_CACHE_REVALIDATE_SAMPLE_PCT * 100)
+    revalidation_priority_urls: set[str] = set()
     for entry in entries_limited:
         cached = cached_by_url.get(entry.url)
         if cached is None:
+            to_test.append(entry)
+            continue
+        # A escolha usa a identidade da URL, não a ordem da playlist: a amostra
+        # permanece comparável entre runs e não concentra sempre no seu início.
+        bucket = (
+            int(hashlib.sha256(entry.url.encode("utf-8")).hexdigest()[:8], 16) % 10_000
+        )
+        parsed = urlparse(entry.url)
+        sensitive_query = any(
+            key in parsed.query.lower() for key in ("token", "auth", "sig", "expires")
+        )
+        priority = parsed.path.lower().endswith(".m3u8") or sensitive_query
+        threshold = min(10_000, revalidate_threshold * (3 if priority else 1))
+        if bucket < threshold:
+            cache_revalidation_selected.add(entry.url)
+            if priority:
+                revalidation_priority_urls.add(entry.url)
             to_test.append(entry)
             continue
         ok, detail, cached_latency = cached
@@ -5871,7 +6026,9 @@ def validate_playlist(
             latency_map[entry.url] = cached_latency
 
     feedback(
-        f"validate: cache_hits={cache_hits}/{total_entries} pendentes_para_teste={len(to_test)}"
+        f"validate: cache_hits={cache_hits}/{total_entries} "
+        f"cache_revalidar={len(cache_revalidation_selected)} "
+        f"pendentes_para_teste={len(to_test)}"
     )
 
     host_prefilter_skipped = 0
@@ -6299,6 +6456,59 @@ def validate_playlist(
     validated_ok = _coerce_int(outcome_summary["validated_ok"])
     tested_success_rate = _coerce_float(outcome_summary["tested_success_rate"])
     raw_success_rate = _coerce_float(outcome_summary["raw_success_rate"])
+    cached_valid = sum(
+        1 for _entry, ok, detail in results if ok and detail.startswith("[cache]")
+    )
+    cached_invalid = sum(
+        1 for _entry, ok, detail in results if not ok and detail.startswith("[cache]")
+    )
+    fresh_tested = max(0, tested_total - cache_hits)
+    fresh_valid = max(0, validated_ok - cached_valid)
+    fresh_success_rate = (
+        round((fresh_valid / fresh_tested) * 100, 2) if fresh_tested > 0 else 0.0
+    )
+    revalidation_results = [
+        (ok, detail)
+        for entry, ok, detail in results
+        if entry.url in cache_revalidation_selected and not _is_untested_skip(detail)
+    ]
+    revalidation_by_host: dict[str, list[bool]] = {}
+    for entry, ok, detail in results:
+        if entry.url in cache_revalidation_selected and not _is_untested_skip(detail):
+            host = urlparse(entry.url).hostname or ""
+            if host:
+                revalidation_by_host.setdefault(host, []).append(ok)
+    degraded_hosts = {
+        host
+        for host, outcomes in revalidation_by_host.items()
+        if len(outcomes) >= DEFAULT_CACHE_ADAPTIVE_MIN_SAMPLES
+        and (sum(outcomes) / len(outcomes) * 100) < DEFAULT_CACHE_ADAPTIVE_CONFIRM_PCT
+    }
+    shortened_cache_entries = 0
+    if cache is not None and degraded_hosts:
+        shortened_cache_entries = cache.shorten_valid_hosts(
+            degraded_hosts, DEFAULT_CACHE_ADAPTIVE_VALID_TTL
+        )
+    cache_adaptation = {
+        "min_samples": DEFAULT_CACHE_ADAPTIVE_MIN_SAMPLES,
+        "confirm_pct_threshold": DEFAULT_CACHE_ADAPTIVE_CONFIRM_PCT,
+        "reduced_valid_ttl_seconds": DEFAULT_CACHE_ADAPTIVE_VALID_TTL,
+        "degraded_hosts": sorted(degraded_hosts),
+        "stale_cache_invalidations": shortened_cache_entries,
+        "host_confirmation": {
+            host: round(sum(outcomes) / len(outcomes) * 100, 2)
+            for host, outcomes in sorted(revalidation_by_host.items())
+        },
+    }
+    cache_revalidation = {
+        "enabled": DEFAULT_CACHE_REVALIDATE_SAMPLE_PCT > 0,
+        "sample_pct": DEFAULT_CACHE_REVALIDATE_SAMPLE_PCT,
+        "selected": len(cache_revalidation_selected),
+        "tested": len(revalidation_results),
+        "valid": sum(1 for ok, _detail in revalidation_results if ok),
+        "invalid": sum(1 for ok, _detail in revalidation_results if not ok),
+        "priority_selected": len(revalidation_priority_urls),
+    }
 
     feedback(
         f"validate: concluido total={len(results)} valid={validated_ok} "
@@ -6327,16 +6537,29 @@ def validate_playlist(
     source_tested: dict[str, int] = {}
     source_not_tested: dict[str, int] = {}
     source_ok: dict[str, int] = {}
+    source_fresh_tested: dict[str, int] = {}
+    source_fresh_ok: dict[str, int] = {}
+    source_cached_valid: dict[str, int] = {}
+    source_hosts: dict[str, set[str]] = {}
     source_score: dict[str, float] = {}
     for entry, ok, detail in results:
         source = entry.source
         source_total[source] = source_total.get(source, 0) + 1
+        host = urlparse(entry.url).hostname
+        if host:
+            source_hosts.setdefault(source, set()).add(host)
         if _is_untested_skip(detail):
             source_not_tested[source] = source_not_tested.get(source, 0) + 1
             continue
         source_tested[source] = source_tested.get(source, 0) + 1
+        if detail.startswith("[cache]"):
+            if ok:
+                source_cached_valid[source] = source_cached_valid.get(source, 0) + 1
+            continue
+        source_fresh_tested[source] = source_fresh_tested.get(source, 0) + 1
         if ok:
             source_ok[source] = source_ok.get(source, 0) + 1
+            source_fresh_ok[source] = source_fresh_ok.get(source, 0) + 1
 
     for source in source_total:
         ok_count = source_ok.get(source, 0)
@@ -6390,8 +6613,11 @@ def validate_playlist(
             kv[0],
         ),
     ):
-        valid_count = source_ok.get(source, 0)
+        valid_count = source_ok.get(source, 0) + source_cached_valid.get(source, 0)
         tested_count = source_tested.get(source, 0)
+        fresh_tested_count = source_fresh_tested.get(source, 0)
+        fresh_valid_count = source_fresh_ok.get(source, 0)
+        cached_valid_count = source_cached_valid.get(source, 0)
         not_tested_source = source_not_tested.get(source, 0)
         failure_count = tested_count - valid_count
         success = round((valid_count / tested_count) * 100, 2) if tested_count else 0.0
@@ -6400,6 +6626,19 @@ def validate_playlist(
                 "source": source,
                 "total": total,
                 "tested": tested_count,
+                "fresh_tested": fresh_tested_count,
+                "fresh_valid": fresh_valid_count,
+                "fresh_success_rate": (
+                    round((fresh_valid_count / fresh_tested_count) * 100, 2)
+                    if fresh_tested_count
+                    else None
+                ),
+                "cached_valid": cached_valid_count,
+                "unique_streams": total,
+                "host_diversity": len(source_hosts.get(source, set())),
+                "net_contribution": round(
+                    fresh_valid_count + cached_valid_count * 0.1, 2
+                ),
                 "not_tested": not_tested_source,
                 "valid": valid_count,
                 "invalid": failure_count,
@@ -6407,6 +6646,19 @@ def validate_playlist(
                 "score": source_score.get(source, 0.0),
             }
         )
+    fresh_stability = source_fresh_stability(ranking_rows, today=today)
+    for row in ranking_rows:
+        row.update(fresh_stability.get(str(row["source"]), {}))
+    # O ranking operacional passa a favorecer contribuição observada, em vez de
+    # uma lista pequena com 100% ou volume bruto cacheado dominar a decisão.
+    ranking_rows.sort(
+        key=lambda row: (
+            -_coerce_float(row["net_contribution"]),
+            -_coerce_int(row["fresh_valid"]),
+            -_coerce_int(row["host_diversity"]),
+            str(row["source"]),
+        )
+    )
 
     stage_metrics: dict[str, dict[str, float | int]] = {}
     for stage, values in http_stage_durations.items():
@@ -6433,6 +6685,13 @@ def validate_playlist(
         "not_tested": not_tested_count,
         "not_tested_reasons": not_tested_reasons,
         "cache_hits": cache_hits,
+        "cached_valid": cached_valid,
+        "cached_invalid": cached_invalid,
+        "fresh_tested": fresh_tested,
+        "fresh_valid": fresh_valid,
+        "fresh_success_rate": fresh_success_rate,
+        "cache_revalidation": cache_revalidation,
+        "cache_adaptation": cache_adaptation,
         "cache_ttl": DEFAULT_CACHE_TTL,
         "cache_ttl_valid": DEFAULT_CACHE_TTL_VALID,
         "cache_ttl_invalid": DEFAULT_CACHE_TTL_INVALID,
@@ -6525,6 +6784,17 @@ def validate_playlist(
                 "source",
                 "total",
                 "tested",
+                "fresh_tested",
+                "fresh_valid",
+                "fresh_success_rate",
+                "cached_valid",
+                "unique_streams",
+                "host_diversity",
+                "net_contribution",
+                "fresh_uptime_7d",
+                "fresh_days_7d",
+                "fresh_uptime_30d",
+                "fresh_days_30d",
                 "not_tested",
                 "valid",
                 "invalid",
@@ -6538,6 +6808,17 @@ def validate_playlist(
                     row["source"],
                     row["total"],
                     row["tested"],
+                    row["fresh_tested"],
+                    row["fresh_valid"],
+                    row["fresh_success_rate"],
+                    row["cached_valid"],
+                    row["unique_streams"],
+                    row["host_diversity"],
+                    row["net_contribution"],
+                    row.get("fresh_uptime_7d"),
+                    row.get("fresh_days_7d"),
+                    row.get("fresh_uptime_30d"),
+                    row.get("fresh_days_30d"),
                     row["not_tested"],
                     row["valid"],
                     row["invalid"],
@@ -6666,8 +6947,32 @@ def render_validation_report_html(report: dict, report_dir: Path) -> Path:
     not_tested = max(0, int(report.get("not_tested", total - tested) or 0))
     valid = report.get("valid", 0)
     invalid = report.get("invalid", 0)
-    cache_hits = report.get("cache_hits", 0)
+    cache_hits = int(report.get("cache_hits", 0) or 0)
+    fresh_tested = int(report.get("fresh_tested", max(0, tested - cache_hits)) or 0)
+    fresh_valid = int(report.get("fresh_valid", max(0, valid - cache_hits)) or 0)
+    cached_valid = int(report.get("cached_valid", 0) or 0)
+    cache_revalidation = report.get("cache_revalidation")
+    if not isinstance(cache_revalidation, dict):
+        cache_revalidation = {}
+    cache_adaptation = report.get("cache_adaptation")
+    if not isinstance(cache_adaptation, dict):
+        cache_adaptation = {}
+    revalidated = int(cache_revalidation.get("tested", 0) or 0)
+    revalidated_valid = int(cache_revalidation.get("valid", 0) or 0)
+    cache_confirmed_rate = (
+        round(revalidated_valid / revalidated * 100, 1) if revalidated else 0.0
+    )
+    stale_cache_invalidations = int(
+        cache_adaptation.get("stale_cache_invalidations", 0) or 0
+    )
     success_pct = round((valid / tested) * 100, 1) if tested else 0.0
+    fresh_success_pct = float(
+        report.get(
+            "fresh_success_rate",
+            round((fresh_valid / fresh_tested) * 100, 1) if fresh_tested else 0.0,
+        )
+        or 0.0
+    )
     color_pct = (
         "#34d399"
         if success_pct >= 70
@@ -6711,9 +7016,12 @@ def render_validation_report_html(report: dict, report_dir: Path) -> Path:
             f"<tr>"
             f"<td>{esc(row.get('source', ''))}</td>"
             f"<td class='num'>{row.get('total', 0)}</td>"
-            f"<td class='num'>{row.get('tested', row.get('total', 0))}</td>"
+            f"<td class='num'>{row.get('fresh_tested', row.get('tested', row.get('total', 0)))}</td>"
+            f"<td class='num'>{row.get('fresh_valid', row.get('valid', 0))}</td>"
+            f"<td class='num'>{row.get('cached_valid', 0)}</td>"
+            f"<td class='num'>{row.get('host_diversity', 0)}</td>"
             f"<td class='num'>{row.get('not_tested', 0)}</td>"
-            f"<td class='num' style='color:#34d399'>{row.get('valid', 0)}</td>"
+            f"<td class='num' style='color:#34d399'>{row.get('net_contribution', row.get('valid', 0))}</td>"
             f"<td class='num' style='color:#fb7185'>{row.get('invalid', 0)}</td>"
             f"<td class='num' style='color:{bar_color}'><b>{rate:.1f}%</b>{bar}</td>"
             f"</tr>\n"
@@ -6785,7 +7093,12 @@ def render_validation_report_html(report: dict, report_dir: Path) -> Path:
 <p class="sub">Playlist de observação: <code>{esc(report.get("at_risk_playlist", ""))}</code></p>
 """
 
-    cache_note = f" ({cache_hits} do cache)" if cache_hits else ""
+    revalidation_note = ""
+    if cache_revalidation.get("enabled"):
+        revalidation_note = (
+            f" · amostra cache: {int(cache_revalidation.get('tested', 0) or 0):,}/"
+            f"{int(cache_revalidation.get('selected', 0) or 0):,} testada"
+        )
 
     page = f"""<!DOCTYPE html>
 <html lang="pt-BR">
@@ -6822,18 +7135,24 @@ li:last-child{{border-bottom:none}}
 
 <div class="cards">
   <div class="card"><div class="val">{total:,}</div><div class="lbl">pool</div></div>
-  <div class="card"><div class="val">{tested:,}</div><div class="lbl">testados{esc(cache_note)}</div></div>
+  <div class="card"><div class="val">{fresh_tested:,}</div><div class="lbl">testados agora</div></div>
+  <div class="card"><div class="val" style="color:#8b949e">{cache_hits:,}</div><div class="lbl">resultados do cache</div></div>
   <div class="card"><div class="val" style="color:#8b949e">{not_tested:,}</div><div class="lbl">não testados</div></div>
-  <div class="card"><div class="val" style="color:#34d399">{valid:,}</div><div class="lbl">válidos</div></div>
+  <div class="card"><div class="val" style="color:#34d399">{fresh_valid:,}</div><div class="lbl">válidos testados agora</div></div>
+  <div class="card"><div class="val" style="color:#a78bfa">{cached_valid:,}</div><div class="lbl">válidos do cache</div></div>
+  <div class="card"><div class="val" style="color:#22d3ee">{cache_confirmed_rate}%</div><div class="lbl">cache confirmado na amostra</div></div>
+  <div class="card"><div class="val" style="color:#fb7185">{stale_cache_invalidations:,}</div><div class="lbl">TTL de cache reduzido</div></div>
+  <div class="card"><div class="val" style="color:#34d399">{valid:,}</div><div class="lbl">válidos totais (fresco + cache)</div></div>
   <div class="card"><div class="val" style="color:#fb7185">{invalid:,}</div><div class="lbl">inválidos testados</div></div>
-  <div class="card"><div class="val" style="color:{color_pct}">{success_pct}%</div><div class="lbl">taxa de sucesso entre testados</div></div>
+  <div class="card"><div class="val" style="color:{color_pct}">{fresh_success_pct}%</div><div class="lbl">taxa de sucesso em testes atuais</div></div>
+  <div class="card"><div class="val" style="color:{color_pct}">{success_pct}%</div><div class="lbl">taxa incluindo cache</div></div>
   {raw_rate_card}
-  <div class="card"><div class="val" style="color:#8b949e">{cache_hits:,}</div><div class="lbl">cache hits</div></div>
 </div>
+<p class="sub">Cobertura fresca: {fresh_tested:,} testados agora; cache não é teste atual{esc(revalidation_note)}.</p>
 
 <h2>Ranking por fonte ({len(ranking)} fontes)</h2>
 <table>
-<thead><tr><th>Fonte</th><th class="num">Pool</th><th class="num">Testados</th><th class="num">Não testados</th><th class="num">Válidos</th><th class="num">Inválidos</th><th class="num">Taxa testada</th></tr></thead>
+<thead><tr><th>Fonte</th><th class="num">Pool único</th><th class="num">Testados agora</th><th class="num">Válidos agora</th><th class="num">Cache válido</th><th class="num">Hosts</th><th class="num">Não testados</th><th class="num">Contribuição líquida</th><th class="num">Inválidos</th><th class="num">Taxa testada</th></tr></thead>
 <tbody>{ranking_rows_html}</tbody>
 </table>
 
@@ -6988,7 +7307,7 @@ def resolve_profile_input(profile: dict[str, Any]) -> Path:
 @pipeline_stage
 def build_profiles() -> dict:
     """Gera recortes temáticos de `functional.m3u` conforme `config/profiles.json`."""
-    today = today_str()
+    today = report_date_str()
     profiles = load_profiles()
     PROFILE_CURRENT_DIR.mkdir(parents=True, exist_ok=True)
     out_dir = ARCHIVE_DIR / today / "profiles"
@@ -7149,6 +7468,9 @@ def _source_health_summary(
         if isinstance(row, dict) and row.get("source")
     }
     total_valid = sum(_coerce_int(row.get("valid")) for row in current_rows)
+    total_fresh_valid = sum(
+        _coerce_int(row.get("fresh_valid", row.get("valid"))) for row in current_rows
+    )
     comparisons: list[dict[str, Any]] = []
     for row in current_rows:
         source = str(row.get("source", ""))
@@ -7156,6 +7478,11 @@ def _source_health_summary(
         tested = _coerce_int(row.get("tested", total))
         not_tested = _coerce_int(row.get("not_tested", max(0, total - tested)))
         valid = _coerce_int(row.get("valid"))
+        fresh_tested = _coerce_int(row.get("fresh_tested", tested))
+        fresh_valid = _coerce_int(row.get("fresh_valid", valid))
+        cached_valid = _coerce_int(row.get("cached_valid"))
+        host_diversity = _coerce_int(row.get("host_diversity"))
+        net_contribution = float(row.get("net_contribution", fresh_valid) or 0)
         rate = float(row.get("success_rate", 0) or 0)
         previous = previous_by_source.get(source, {})
         previous_total = _coerce_int(previous.get("total"))
@@ -7170,6 +7497,16 @@ def _source_health_summary(
                 "not_tested": not_tested,
                 "valid": valid,
                 "success_rate": round(rate, 2),
+                "fresh_tested": fresh_tested,
+                "fresh_valid": fresh_valid,
+                "cached_valid": cached_valid,
+                "host_diversity": host_diversity,
+                "net_contribution": round(net_contribution, 2),
+                "fresh_contribution_pct": (
+                    round(fresh_valid / total_fresh_valid * 100, 2)
+                    if total_fresh_valid
+                    else 0.0
+                ),
                 "contribution_pct": (
                     round(valid / total_valid * 100, 2) if total_valid else 0.0
                 ),
@@ -7210,7 +7547,15 @@ def _source_health_summary(
         ],
         key=lambda row: (row["success_rate"], -row["tested"]),
     )[:20]
-    contributors = sorted(comparisons, key=lambda row: row["valid"], reverse=True)[:20]
+    contributors = sorted(
+        comparisons,
+        key=lambda row: (
+            float(row["net_contribution"]),
+            _coerce_int(row["fresh_valid"]),
+            _coerce_int(row["host_diversity"]),
+        ),
+        reverse=True,
+    )[:20]
     return {
         "configured_active": len(configured),
         "discovered": len(discovered),
@@ -7438,9 +7783,13 @@ def _record_stage_durations(
     return history
 
 
-def build_stats() -> dict:
-    """Agrega métricas de todos os relatórios do dia para o `latest.json` do dashboard."""
-    today = today_str()
+def build_stats(report_date: str | None = None) -> dict:
+    """Agrega métricas dos relatórios da data do run para o dashboard.
+
+    ``report_date`` impede que um daily iniciado antes da meia-noite publique
+    métricas vazias ao terminar no dia seguinte.
+    """
+    today = report_date or report_date_str()
     fetch_path = REPORTS_DIR / today / "fetch.json"
     merge_path = REPORTS_DIR / today / "merge.json"
     normalize_path = REPORTS_DIR / today / "normalize.json"
@@ -7502,6 +7851,12 @@ def build_stats() -> dict:
         "merged_entries": stats["merge"].get("entries", 0),
         "normalized_entries": stats["normalize"].get("entries_out", 0),
         "validated_entries": stats["validation"].get("valid", 0),
+        "fresh_tested_entries": _coerce_int(stats["validation"].get("fresh_tested")),
+        "fresh_valid_entries": _coerce_int(stats["validation"].get("fresh_valid")),
+        "fresh_success_rate": _coerce_float(
+            stats["validation"].get("fresh_success_rate")
+        ),
+        "cached_valid_entries": _coerce_int(stats["validation"].get("cached_valid")),
         "published_entries": stats["validation"].get(
             "published", stats["validation"].get("valid", 0)
         ),
@@ -8203,7 +8558,9 @@ def compact_daily_report(
 
 def _write_daily_report(report: dict) -> None:
     """Grava ``daily.json`` já podado, sem tocar no relatório em memória."""
-    (REPORTS_DIR / today_str() / "daily.json").write_text(
+    report_dir = REPORTS_DIR / str(report.get("report_date") or report_date_str())
+    report_dir.mkdir(parents=True, exist_ok=True)
+    (report_dir / "daily.json").write_text(
         json.dumps(compact_daily_report(report), ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
@@ -8226,6 +8583,11 @@ def _daily_refresh_in_run(
                 f"preset de validação inválido: {validation_preset}"
             ) from exc
     stage_durations: dict[str, float] = {}
+    # Data local capturada na entrada do run e congelada para todos os
+    # estágios via ``report_date_str()``: um run que cruza a meia-noite
+    # continua datando fetch/merge/validate/build_stats com o mesmo dia, e
+    # ``run.started_at`` (UTC) nunca separa as leituras das escritas.
+    report_date = report_date_str()
 
     def timed(stage: str, operation: Callable[[], Any]) -> Any:
         started = time.monotonic()
@@ -8254,13 +8616,14 @@ def _daily_refresh_in_run(
         report["logos"] = timed(
             "logos", lambda: scan_logos(CURRENT_DIR / "functional.m3u")
         )
-    stats = timed("stats", build_stats)
+    report["report_date"] = report_date
+    stats = timed("stats", lambda: build_stats(report_date))
     stats["stage_durations_seconds"] = stage_durations
     report["stats"] = stats
     report["dashboard"] = str(timed("dashboard", lambda: render_dashboard(stats)))
     report["archive"] = timed("archive", archive_outputs)
     report["stage_durations_seconds"] = stage_durations
-    report_dir = REPORTS_DIR / today_str()
+    report_dir = REPORTS_DIR / report_date
     report_dir.mkdir(parents=True, exist_ok=True)
     report["snapshot"] = publish_snapshot(
         run,
@@ -8289,7 +8652,7 @@ def _run_daily_in_workspace(
         )
     # O dashboard só é final depois que o diretório legado foi sincronizado e o
     # contexto deixou de apontar ao staging temporário.
-    final_stats = build_stats()
+    final_stats = build_stats(str(report.get("report_date") or run.started_at[:10]))
     durations = report.get("stage_durations_seconds", {})
     if isinstance(durations, dict):
         final_stats["stage_durations_seconds"] = durations

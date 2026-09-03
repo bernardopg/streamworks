@@ -15,7 +15,7 @@
 #   sync [data] — baixa resultados do droplet para a máquina local
 #   deploy      — envia src/, tools/, config/ e entrypoint para o droplet
 #   snapshot    — cria snapshot do droplet (backup completo na DO)
-#   stop        — desliga o droplet (para de cobrar, dados preservados)
+#   stop        — desliga o droplet (disk continua cobrado, dados preservados)
 #   start       — liga o droplet desligado
 #   ip          — mostra o IP público
 #   ssh         — abre shell SSH no droplet
@@ -50,7 +50,7 @@ Comandos:
   sync [data]  Baixa resultados para a máquina local
   deploy       Envia src/, tools/, config/ e entrypoint para o droplet
   snapshot     Cria snapshot do droplet na DigitalOcean (backup completo)
-  stop         Desliga o droplet (para de cobrar, dados preservados)
+  stop         Desliga o droplet (disk continua cobrado; dados preservados)
   start        Liga o droplet desligado
   restart      Reinicia o droplet
   ip           Mostra o IP público
@@ -272,9 +272,10 @@ cmd_stop() {
   ensure_doctl
   local id
   id="$(get_droplet_id)"
-  echo -e "${Y}■ Desligando droplet (dados preservados, para de cobrar compute)...${R}"
+  echo -e "${Y}■ Desligando droplet (dados preservados; o disk continua cobrado)...${R}"
   doctl compute droplet-action power-off "$id" --wait
   echo -e "${G}✓ Droplet desligado. Disk e snapshot são preservados.${R}"
+  echo -e "${Y}⚠ A DigitalOcean continua cobrando enquanto o droplet existir. Para encerrar a cobrança, destrua o droplet (doctl compute droplet delete) após garantir backup/snapshot.${R}"
 }
 
 cmd_start() {
@@ -325,7 +326,7 @@ cmd_cost() {
   echo -e "  Projeção 30d: \$${month_cost}"
   echo -e "  Plano:        s-2vcpu-4gb @ \$0,035710/h"
   echo ""
-  echo -e "  ${C}Dica: 'streamworks-droplet stop' desliga e para de cobrar.${R}"
+  echo -e "  ${C}Droplets desligados continuam cobrando disk; somente 'destroy' encerra a cobrança.${R}"
 }
 
 # ── Main ────────────────────────────────────────────────────────────────────

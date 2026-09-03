@@ -1,0 +1,133 @@
+name: streamworks
+
+x-streamworks: &streamworks
+  build:
+    context: ../..
+    dockerfile: deploy/docker/Dockerfile
+    args:
+      STREAMWORKS_UID: ${STREAMWORKS_UID:-1000}
+      STREAMWORKS_GID: ${STREAMWORKS_GID:-1000}
+  image: streamworks-local:${STREAMWORKS_IMAGE_TAG:-dev}
+  env_file:
+    - .env
+  environment:
+    STREAMWORKS_ROOT: /opt/streamworks
+    STREAMWORKS_PIPELINE_TZ: ${STREAMWORKS_PIPELINE_TZ:-America/Sao_Paulo}
+    STREAMWORKS_DISPLAY_TZ: ${STREAMWORKS_DISPLAY_TZ:-America/Sao_Paulo}
+    TZ: ${STREAMWORKS_PIPELINE_TZ:-America/Sao_Paulo}
+    PYTHONUNBUFFERED: "1"
+  volumes:
+    - ./.env:/opt/streamworks/.env:ro
+    - ${STREAMWORKS_CONFIG_DIR}:/opt/streamworks/config
+    - ${STREAMWORKS_DATA_DIR}:/opt/streamworks/data
+    - ${STREAMWORKS_PLAYLISTS_DIR}:/opt/streamworks/playlists
+    - ${STREAMWORKS_LOGS_DIR}:/opt/streamworks/logs
+    - streamworks-locks:/run/lock
+  restart: unless-stopped
+
+services:
+  control-room:
+    <<: *streamworks
+    command:
+      - /opt/streamworks/.venv/bin/python
+      - /opt/streamworks/src/control_room_server.py
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8472"
+    user: ${STREAMWORKS_UID:-1000}:${STREAMWORKS_GID:-1000}
+    cpus: 2.0
+    mem_limit: 3g
+    healthcheck:
+      test:
+        - CMD
+        - /opt/streamworks/.venv/bin/python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8472/api/state', timeout=3).read()"
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  scheduler:
+    <<: *streamworks
+    # O daemon cron do sistema precisa de root para ler /etc/cron.d; os jobs
+    # em si rodam como `streamworks` (campo usuário do streamworks.cron).
+    user: root
+    command: ["cron", "-f", "-L", "15"]
+    cpus: 10.0
+    mem_limit: 30g
+    stop_grace_period: 2m
+    healthcheck:
+      test: ["CMD-SHELL", "pgrep -x cron >/dev/null"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  telegram-bot:
+    <<: *streamworks
+    profiles: ["telegram"]
+    command:
+      - /opt/streamworks/.venv/bin/python
+      - /opt/streamworks/tools/ci/telegram_bot.py
+    user: ${STREAMWORKS_UID:-1000}:${STREAMWORKS_GID:-1000}
+    cpus: 1.0
+    mem_limit: 512m
+
+  tor:
+    <<: *streamworks
+    # Precisa de root no arranque para `chown -R debian-tor` do datadir;
+    # o processo tor em si cai para `--User debian-tor`.
+    user: root
+    command:
+      - /bin/sh
+      - -c
+      - >-
+        chown -R debian-tor:debian-tor /var/lib/tor &&
+        exec tor --User debian-tor --SocksPort 0.0.0.0:9050
+        --DataDirectory /var/lib/tor --Log 'notice stdout'
+    env_file: []
+    environment:
+      TZ: ${STREAMWORKS_PIPELINE_TZ:-America/Sao_Paulo}
+    volumes:
+      - tor-data:/var/lib/tor
+    cpus: 1.0
+    mem_limit: 512m
+
+  gateway:
+    image: caddy:2.10-alpine
+    env_file:
+      - .env
+    depends_on:
+      control-room:
+        condition: service_healthy
+    ports:
+      - 127.0.0.1:${STREAMWORKS_HTTP_PORT:-8080}:8080
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ${STREAMWORKS_DATA_DIR}:/srv/data:ro
+      - ${STREAMWORKS_PLAYLISTS_DIR}:/srv/playlists:ro
+    restart: unless-stopped
+    cpus: 1.0
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1:8080/healthz"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+
+  gitlab-runner:
+    image: gitlab/gitlab-runner:alpine
+    profiles: ["ci"]
+    volumes:
+      - ./runner/config:/etc/gitlab-runner
+      - /var/run/docker.sock:/var/run/docker.sock
+    devices:
+      - /dev/kvm:/dev/kvm
+    restart: unless-stopped
+    cpus: 1.0
+    mem_limit: 512m
+
+volumes:
+  streamworks-locks:
+  tor-data:

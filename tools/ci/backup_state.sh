@@ -76,7 +76,7 @@ backup_sqlite "catalog"
 
 # A árvore e o ponteiro precisam pertencer à mesma geração; o lock impede
 # cutover, rollback ou poda enquanto o tar é construído.
-state_paths=(playlists/current.json playlists/current playlists/snapshots)
+state_paths=(config playlists/current.json playlists/current playlists/snapshots)
 for optional in \
   playlists/catalog-promotion.json playlists/catalog-active.json playlists/candidates; do
   [ ! -e "${ROOT}/${optional}" ] || state_paths+=("$optional")

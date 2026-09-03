@@ -175,6 +175,14 @@ def test_stats_snapshot_keeps_only_compact_fields(tmp_path: Path) -> None:
                     "total_checked": 40687,
                     "valid": 20160,
                     "invalid": 20527,
+                    "fresh_tested": 10000,
+                    "fresh_valid": 6000,
+                    "fresh_success_rate": 60.0,
+                    "cached_valid": 14160,
+                    "cache_hits": 20000,
+                    "not_tested": 687,
+                    "cache_revalidation": {"sample_pct": 5, "tested": 1000},
+                    "cache_adaptation": {"stale_cache_invalidations": 50},
                     "source_ranking": [{"source": f"s{i}"} for i in range(60)],
                     "qos": {"huge": "x" * 1000},
                     "predictions": {"huge": "x" * 1000},
@@ -201,12 +209,23 @@ def test_stats_snapshot_keeps_only_compact_fields(tmp_path: Path) -> None:
     assert snapshot["stats"]["history"][-1]["date"] == "2026-07-14"
     validation = snapshot["latest_validation"]
     assert validation["total_checked"] == 40687
+    assert validation["fresh_tested"] == 10000
+    assert validation["fresh_success_rate"] == 60.0
+    assert validation["cache_revalidation"] == {"sample_pct": 5, "tested": 1000}
     assert len(validation["source_ranking"]) == 40
     assert set(validation) == {
         "today",
         "total_checked",
         "valid",
         "invalid",
+        "fresh_tested",
+        "fresh_valid",
+        "fresh_success_rate",
+        "cached_valid",
+        "cache_hits",
+        "not_tested",
+        "cache_revalidation",
+        "cache_adaptation",
         "source_ranking",
     }
     assert "qos" not in json.dumps(snapshot)

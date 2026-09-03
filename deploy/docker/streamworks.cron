@@ -1,0 +1,13 @@
+SHELL=/bin/bash
+PATH=/opt/streamworks/.venv/bin:/usr/local/bin:/usr/bin:/bin
+STREAMWORKS_ROOT=/opt/streamworks
+
+# Horários locais do host/container (TZ é definido no compose).
+0 2,14 * * * streamworks /opt/streamworks/tools/ci/run_pipeline_remote.sh >> /opt/streamworks/logs/cron.log 2>&1
+30 6 * * 6 streamworks /opt/streamworks/tools/ci/run_full_validation_remote.sh >> /opt/streamworks/logs/full-cron.log 2>&1
+0 9,21 * * * streamworks /opt/streamworks/tools/ci/watchdog.sh >> /opt/streamworks/logs/watchdog.log 2>&1
+0 11 * * 0 streamworks /opt/streamworks/tools/ci/backup_state.sh >> /opt/streamworks/logs/backup.log 2>&1
+30 5 * * 5 streamworks /opt/streamworks/tools/ci/source_health_remote.sh >> /opt/streamworks/logs/source-health.log 2>&1
+0 20 * * * streamworks /opt/streamworks/tools/ci/host_block_remote.sh >> /opt/streamworks/logs/host-block.log 2>&1
+0 4 * * * streamworks /opt/streamworks/tools/ci/retention_remote.sh >> /opt/streamworks/logs/retention.log 2>&1
+* * * * * streamworks /opt/streamworks/.venv/bin/python /opt/streamworks/tools/ci/publish_status.py >/dev/null 2>> /opt/streamworks/logs/status-publisher.log

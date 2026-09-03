@@ -327,6 +327,78 @@ def test_exhaustive_sources_are_reserved_for_the_full_validation(
     assert exhaustive == ["diaria", "gigante"], "a exaustiva cobre todas as fontes"
 
 
+def test_build_stats_uses_run_date_when_daily_crosses_midnight(
+    project_env, monkeypatch
+):
+    report_dir = project_env["reports"] / "2026-08-25"
+    report_dir.mkdir(parents=True)
+    (report_dir / "validation.json").write_text(
+        json.dumps({"valid": 12, "total_checked": 20}), encoding="utf-8"
+    )
+    monkeypatch.setattr(iptv_pipeline, "today_str", lambda: "2026-08-26")
+
+    stats = iptv_pipeline.build_stats("2026-08-25")
+
+    assert stats["today"] == "2026-08-25"
+    assert stats["metrics"]["validated_entries"] == 12
+
+
+def test_report_date_is_frozen_for_the_whole_run(project_env, monkeypatch):
+    # A primeira leitura é a entrada do run; todas as seguintes simulam o
+    # relógio já no "dia seguinte", venham elas de onde vier.
+    clock = iter(["2026-08-25"] + ["2026-08-26"] * 10)
+    monkeypatch.setattr(iptv_pipeline, "today_str", lambda: next(clock))
+
+    with iptv_pipeline.pipeline_run():
+        # Meia-noite local cruzou depois da entrada do run: fetch/merge/
+        # validate/build_stats continuam datando com o dia de início.
+        assert iptv_pipeline.report_date_str() == "2026-08-25"
+
+    # Fora do run volta ao dia corrente (aqui, o "dia seguinte" do relógio).
+    assert iptv_pipeline.report_date_str() == "2026-08-26"
+
+
+def test_source_fresh_stability_ignores_cached_history(
+    project_env, monkeypatch
+) -> None:
+    monkeypatch.setattr(iptv_pipeline, "today_str", lambda: "2026-08-25")
+    reports = project_env["reports"]
+    (reports / "2026-08-24").mkdir(parents=True)
+    (reports / "2026-08-24" / "validation.json").write_text(
+        json.dumps(
+            {
+                "source_ranking": [
+                    {
+                        "source": "boa",
+                        "fresh_tested": 20,
+                        "fresh_valid": 10,
+                    },
+                    # Formato legado: não há como inferir frescor, logo ignora.
+                    {"source": "legada", "tested": 100, "valid": 100},
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    stability = iptv_pipeline.source_fresh_stability(
+        [
+            {"source": "boa", "fresh_tested": 20, "fresh_valid": 20},
+            {"source": "legada", "fresh_tested": 20, "fresh_valid": 5},
+        ],
+        today="2026-08-25",
+    )
+
+    assert stability["boa"] == {
+        "fresh_uptime_7d": 75.0,
+        "fresh_days_7d": 2,
+        "fresh_uptime_30d": 75.0,
+        "fresh_days_30d": 2,
+    }
+    assert stability["legada"]["fresh_uptime_7d"] == 25.0
+    assert stability["legada"]["fresh_days_7d"] == 1
+
+
 def test_suggest_revival_skips_fresh_quarantine(project_env) -> None:
     src = iptv_pipeline.CONFIG_DIR / "sources.txt"
     src.write_text(

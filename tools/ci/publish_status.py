@@ -307,7 +307,20 @@ def write_status(
     return payload
 
 
-_VALIDATION_COMPACT_KEYS = ("today", "total_checked", "valid", "invalid")
+_VALIDATION_COMPACT_KEYS = (
+    "today",
+    "total_checked",
+    "valid",
+    "invalid",
+    "fresh_tested",
+    "fresh_valid",
+    "fresh_success_rate",
+    "cached_valid",
+    "cache_hits",
+    "not_tested",
+    "cache_revalidation",
+    "cache_adaptation",
+)
 
 
 def build_stats_snapshot(root: Path) -> dict[str, object] | None:

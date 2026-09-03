@@ -173,6 +173,13 @@ TESTED_COUNT=""
 SUCCESS_RATE=""
 NOT_TESTED_COUNT=""
 POOL_COUNT=""
+FRESH_TESTED_COUNT=""
+FRESH_VALID_COUNT=""
+CACHED_VALID_COUNT=""
+CACHE_HITS_COUNT=""
+CACHE_REVALIDATED_COUNT=""
+CACHE_REVALIDATION_SELECTED=""
+FRESH_SUCCESS_RATE=""
 REPORT_TODAY="${ROOT}/data/reports/${DATE}"
 
 FUNCTIONAL_PLAYLIST="${ROOT}/playlists/current/functional.m3u"
@@ -215,20 +222,47 @@ except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError) as exc:
     print(f"métricas de validação indisponíveis: {exc}", file=sys.stderr)
     sys.exit(1)
 
+cache_hits = int(report.get("cache_hits") or 0)
+fresh_tested = int(report.get("fresh_tested", max(0, tested - cache_hits)) or 0)
+fresh_valid = int(
+    report.get("fresh_valid", max(0, valid - int(report.get("cached_valid") or 0)))
+    or 0
+)
+cached_valid = int(report.get("cached_valid") or 0)
+fresh_success_rate = report.get("fresh_success_rate")
+if not isinstance(fresh_success_rate, (int, float)):
+    fresh_success_rate = (fresh_valid / fresh_tested * 100) if fresh_tested > 0 else 0.0
+revalidation = report.get("cache_revalidation") or {}
+if not isinstance(revalidation, dict):
+    revalidation = {}
 print(tested)
 print(valid)
 print(f"{float(rate):.1f}%")
 print(not_tested)
 print(pool)
+print(fresh_tested)
+print(fresh_valid)
+print(cached_valid)
+print(cache_hits)
+print(int(revalidation.get("tested") or 0))
+print(int(revalidation.get("selected") or 0))
+print(f"{float(fresh_success_rate):.1f}%")
 PY
   ) || true
 
-  if [ "${#VALIDATION_METRICS[@]}" -eq 5 ]; then
+  if [ "${#VALIDATION_METRICS[@]}" -eq 12 ]; then
     TESTED_COUNT="${VALIDATION_METRICS[0]}"
     VALIDATED_COUNT="${VALIDATION_METRICS[1]}"
     SUCCESS_RATE="${VALIDATION_METRICS[2]}"
     NOT_TESTED_COUNT="${VALIDATION_METRICS[3]}"
     POOL_COUNT="${VALIDATION_METRICS[4]}"
+    FRESH_TESTED_COUNT="${VALIDATION_METRICS[5]}"
+    FRESH_VALID_COUNT="${VALIDATION_METRICS[6]}"
+    CACHED_VALID_COUNT="${VALIDATION_METRICS[7]}"
+    CACHE_HITS_COUNT="${VALIDATION_METRICS[8]}"
+    CACHE_REVALIDATED_COUNT="${VALIDATION_METRICS[9]}"
+    CACHE_REVALIDATION_SELECTED="${VALIDATION_METRICS[10]}"
+    FRESH_SUCCESS_RATE="${VALIDATION_METRICS[11]}"
   fi
 fi
 
@@ -316,14 +350,20 @@ echo "fim: $(now '+%Y-%m-%d %H:%M:%S %Z') | status: ${PIPELINE_STATUS} | duraç�
 if [ "$PIPELINE_STATUS" = "ok" ]; then
   BODY="⏱️ Duração: ${DURATION}"
   [ -n "$TESTED_COUNT" ] && BODY="${BODY}
-📋 Testadas: ${TESTED_COUNT} de ${POOL_COUNT:-?} streams do pool"
+🔎 Testadas agora: ${FRESH_TESTED_COUNT:-?} de ${POOL_COUNT:-?} streams do pool"
   [ -n "$NOT_TESTED_COUNT" ] && BODY="${BODY}
 ⏭️ Não testadas: ${NOT_TESTED_COUNT} (host em circuito aberto ou prefiltrado)"
   BODY="${BODY}
-✅ Válidas agora: ${VALIDATED_COUNT:-?} streams
+✅ Válidas em teste atual: ${FRESH_VALID_COUNT:-?} streams
+💾 Cache: ${CACHE_HITS_COUNT:-?} resultados; ${CACHED_VALID_COUNT:-?} válidos em cache (${VALIDATED_COUNT:-?} válidas no total)"
+  [ -n "$CACHE_REVALIDATED_COUNT" ] && BODY="${BODY}
+🧪 Amostra do cache revalidada: ${CACHE_REVALIDATED_COUNT}/${CACHE_REVALIDATION_SELECTED}"
+  BODY="${BODY}
 📚 Publicadas após histerese: ${FUNCTIONAL_COUNT:-?} streams"
   [ -n "$SUCCESS_RATE" ] && BODY="${BODY}
-📊 Taxa de sucesso (só testadas): ${SUCCESS_RATE} (${RATE_DELTA}pp vs mediana)"
+📊 Taxa de sucesso em testes atuais: ${FRESH_SUCCESS_RATE:-?}"
+  [ -n "$SUCCESS_RATE" ] && BODY="${BODY}
+📈 Taxa incluindo cache: ${SUCCESS_RATE:-?} (${RATE_DELTA}pp vs mediana)"
   BODY="${BODY}
 📉 Vs. anterior: ${DELTA_PREVIOUS}% | vs. mediana: ${DELTA_BASELINE}%
 🎯 Score de qualidade: ${QUALITY_SCORE}/100

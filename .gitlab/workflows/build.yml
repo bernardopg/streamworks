@@ -17,7 +17,7 @@ portable-python:
   # Espelha o CPython embarcado por tools/prepare_python_runtime.sh (3.11.x).
   # As wheels nativas são instaladas pelo próprio interpretador portátil, mas
   # manter a imagem alinhada evita divergência silenciosa entre build e runtime.
-  image: python:3.11.16-slim@sha256:9c900dea9e8fb7e16277c179b555cc72d29a352dbc33cff48ad5a0412fd5bfc7
+  image: python:3.11.16-slim@sha256:9534e5a8e315485d4061ed659af0fd78a284c015f9b73661b41d6bab25604534
   extends: .rules:quality
   needs:
     - pytest
@@ -131,7 +131,7 @@ package-android:
 
 package-aur-metadata:
   stage: package
-  image: archlinux:base-devel@sha256:714acd1eef9ae997d95691b1c5220ada0076185b77857c1813f02de0fa83cf7b
+  image: archlinux:base-devel@sha256:84cd9ef000b3cff245ec028e87965b84724f4bf1cc63fc2741ba927b88515ed6
   extends:
     - .release-settings
     - .rules:tag
