@@ -311,8 +311,8 @@ DEFAULT_DISCOVER_FETCH_BACKOFF_MAX_RUNS = max(
 )
 
 # Feature: validation cache (IPTV_CACHE_TTL=0 desativa). Full-validations usam
-# um caminho privado por run, semeado a partir do cache ativo pelo runner
-# (fim do re-teste de ~40k URLs do zero: cache_hits=0 nas 5 fulls até 09-08),
+# um caminho privado vazio por run, preservando re-teste fresco das URLs
+# (cache_hits=0 nas 5 fulls até 09-08),
 # e só o promovem ao cache ativo depois do gate.
 VALIDATION_CACHE_PATH = Path(
     os.environ.get("IPTV_VALIDATION_CACHE_PATH", str(DATA_DIR / "validation_cache.db"))

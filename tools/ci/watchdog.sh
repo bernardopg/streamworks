@@ -124,8 +124,9 @@ from datetime import datetime
 
 try:
     row = json.load(open(sys.argv[1], encoding="utf-8"))
-except (OSError, json.JSONDecodeError):
-    raise SystemExit(0)
+    except (OSError, json.JSONDecodeError):
+        raise SystemExit(0)
+
     stamp = str(row.get("finished_at") or row.get("started_at") or "")
     updated = str(row.get("updated_at") or row.get("started_at") or "")
     try:
