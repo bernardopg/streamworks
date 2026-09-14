@@ -155,7 +155,7 @@ export IPTV_ACTIVE_PROBE=1
 export IPTV_FULL_QUALITY_GATE=1
 # Full como auditoria por padrão (não bloqueia a publicação); enforcing só
 # quando transitórios estabilizarem <15% com folga. Sobrescreva via ambiente.
-export IPTV_FULL_GATE_MODE="${IPTV_FULL_GATE_MODE:-audit}"
+export IPTV_FULL_GATE_MODE="${IPTV_FULL_GATE_MODE:-enforcing}"
 export IPTV_FULL_MAX_TRANSIENT_PCT="${IPTV_FULL_MAX_TRANSIENT_PCT:-15.0}"
 # Retry transitório da fase ativa + quarentena automática desligada por padrão.
 export IPTV_ACTIVE_TRANSIENT_RETRIES="${IPTV_ACTIVE_TRANSIENT_RETRIES:-1}"
@@ -226,6 +226,7 @@ export MALLOC_ARENA_MAX="${MALLOC_ARENA_MAX:-2}"
 export STREAMWORKS_ROOT="$ROOT"
 export PYTHONPATH="${ROOT}/src:${PYTHONPATH:-}"
 export IPTV_RUN_TYPE="full"
+export IPTV_FULL_GATE_MODE="enforcing"
 export STREAMWORKS_RUN_ID="$RUN_UUID"
 export STREAMWORKS_RUN_KIND="full"
 export STREAMWORKS_RUN_PRESET="$FULL_PRESET"

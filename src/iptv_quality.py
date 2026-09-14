@@ -19,7 +19,11 @@ def full_quality_gate(
     published = int(validation.get("published", valid))
     held = int((validation.get("hysteresis") or {}).get("held", 0))
     errors: list[str] = []
-    if total <= 0 or fresh != total or int(validation.get("not_tested", 0)):
+    not_tested = int(validation.get("not_tested", 0))
+    reasons = validation.get("not_tested_reasons") or {}
+    unsupported_drm = int(reasons.get("unsupported_drm", 0)) if isinstance(reasons, dict) else 0
+    actionable_not_tested = max(0, not_tested - unsupported_drm)
+    if total <= 0 or fresh != total or actionable_not_tested:
         errors.append("full sem cobertura fresca integral")
     if int(validation.get("cache_hits", 0)):
         errors.append("full reutilizou resultados de cache")

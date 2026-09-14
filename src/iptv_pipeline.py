@@ -594,7 +594,7 @@ DEFAULT_ACTIVE_DEFERRED_RETRY_LIMIT = max(
 # sobre o colapso de 27.4% observado em 2026-09-08 até a rede/fontes
 # estabilizarem; o gate de 20% em iptv_quality.py continua como referência.
 DEFAULT_FULL_GATE_MODE = (
-    os.environ.get("IPTV_FULL_GATE_MODE", "audit").strip().lower() or "audit"
+    os.environ.get("IPTV_FULL_GATE_MODE", "enforcing").strip().lower() or "enforcing"
 )
 try:
     DEFAULT_FULL_MAX_TRANSIENT_PCT = float(
@@ -6358,8 +6358,8 @@ def resolve_full_gate_mode() -> str:
     mode = (os.environ.get("IPTV_FULL_GATE_MODE", None) or "").strip().lower()
     if mode in {"audit", "enforcing"}:
         return mode
-    fallback = str(globals().get("DEFAULT_FULL_GATE_MODE", "audit")).lower()
-    return fallback if fallback in {"audit", "enforcing"} else "audit"
+    fallback = str(globals().get("DEFAULT_FULL_GATE_MODE", "enforcing")).lower()
+    return fallback if fallback in {"audit", "enforcing"} else "enforcing"
 
 
 def resolve_full_max_transient_pct() -> float:
