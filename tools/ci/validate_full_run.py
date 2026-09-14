@@ -298,6 +298,8 @@ def audit_published_snapshot(root: Path, requested_run_id: str | None = None) ->
         daily = _read_json(report_dir / "daily.json")
         snapshot = root / "playlists" / "snapshots" / run_id
         manifest = _read_json(snapshot / "manifest.json")
+        stats = daily.get("stats", {})
+        metrics = stats.get("metrics", {}) if isinstance(stats, dict) else {}
         if daily.get("status") != "published" or daily.get("run_id") != run_id:
             raise RuntimeError("daily publicado inconsistente")
         hashes = manifest.get("sha256", {})
@@ -307,7 +309,13 @@ def audit_published_snapshot(root: Path, requested_run_id: str | None = None) ->
             path = snapshot / str(relative)
             if not path.is_file() or _sha256(path) != str(expected):
                 raise RuntimeError(f"hash inválido no artefato {Path(relative).name}")
-        return {"ok": True, "run_id": run_id, "failures": [], "verified": len(hashes)}
+        return {
+            "ok": True,
+            "run_id": run_id,
+            "failures": [],
+            "verified": len(hashes),
+            "metrics": metrics if isinstance(metrics, dict) else {},
+        }
     except (OSError, RuntimeError, ValueError, KeyError) as exc:
         return {"ok": False, "run_id": run_id, "failures": [str(exc)]}
 
