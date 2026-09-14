@@ -4,8 +4,6 @@
 
 aguasdecoco.cdnxjp.space
 update.miicrosoft.es
-
-# Hosts 100% mortos em todos os runs recentes do catalogo (analise 2026-07-19).
 xown.site                # 663 streams, 0% ok
 longitudenow.site        # 455 streams, 0% ok
 lojamais.cyou            # 380 streams, 0% ok
@@ -13,10 +11,28 @@ tv.proyectox.vip         # 204 streams, 0% ok
 viamotionhsi.netplus.ch  # 115 streams, 0% ok
 fl1.moveonjoy.com        # 113 streams, 0% ok
 l.hilay.tv               # 101 streams, 0% ok
-
-# URLs de stitcher Pluto TV vindas de playlists de terceiros carregam token de
-# sessao alheio e nunca validam (grosso das falhas 403). Remover estas linhas
-# se o discover-fast oficial (fetch_fast_pluto) for integrado ao daily.
 service-stitcher.clusters.pluto.tv
 stitcher-ipv4.pluto.tv
 prd.pluto.tv             # cobre cfd-v4-service-stitcher-*.prd.pluto.tv
+epg.provider.plex.tv       # 3103 streams, 0 ok em 3 runs
+jiotvmblive.cdn.jio.com    # 1107 streams, 0 ok em 3 runs
+videos.impresa.pt          # 390 streams, 0 ok em 3 runs
+khala.futlivehd.com        # 351 streams, 0 ok em 3 runs
+cdn-uw2-prod.tsv2.amagi.tv # 292 streams, 0 ok em 3 runs
+live-manifest.production-public.tubi.io # 286 streams, 0 ok em 3 runs
+xameleon.phantemlis.top    # 238 streams, 0 ok em 3 runs
+livetv.hotstar.com         # 198 streams, 0 ok em 3 runs
+video-auth1.iol.pt         # 195 streams, 0 ok em 3 runs
+www.youtube.com            # 166 streams, 0 ok em 3 runs
+cdnlivetv.tv               # 145 streams, 0 ok em 3 runs
+jcevents.hotstar.com       # 141 streams, 0 ok em 3 runs
+iptv.kitv.live             # 140 streams, 0 ok em 3 runs
+31.148.48.15               # 112 streams, 0 ok em 3 runs
+ythls.armelin.one          # 111 streams, 0 ok em 3 runs
+livecdn-tc-livestream.rumsport10.live # 107 streams, 0 ok em 3 runs
+www.goodiptv.club  # auto: colapso 759->1 (2026-09-05 expira 2026-09-19)
+10.16.100.202            # tripped 2026-09-08 daily (IP privado, nunca válido na internet pública)
+10.16.100.206            # tripped 2026-09-08 daily (IP privado, nunca válido na internet pública)
+10.16.100.248            # tripped 2026-09-08 daily (IP privado, nunca válido na internet pública)
+fl3.moveonjoy.com        # tripped 2026-09-08 daily (irmão do fl1 já bloqueado, mesmo padrão)
+fl5.moveonjoy.com        # tripped 2026-09-08 daily (irmão do fl1 já bloqueado, mesmo padrão)

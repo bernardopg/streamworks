@@ -242,6 +242,9 @@ class TestValidateOutputFiles:
         assert csv_path.exists(), "ranking.csv deve ser criado"
         lines = csv_path.read_text(encoding="utf-8").strip().splitlines()
         assert lines[0].startswith("source"), "CSV deve ter header"
+        assert "unique_valid_contribution" in lines[0]
+        assert "probe_cost_per_fresh_valid_seconds" in lines[0]
+        assert "status_churn_30d_pct" in lines[0]
         assert len(lines) >= 2
 
     def test_report_has_source_ranking(self, project_env):
@@ -257,7 +260,18 @@ class TestValidateOutputFiles:
         assert len(report["source_ranking"]) > 0
         row = report["source_ranking"][0]
         assert all(
-            k in row for k in ("source", "total", "valid", "invalid", "success_rate")
+            k in row
+            for k in (
+                "source",
+                "total",
+                "valid",
+                "invalid",
+                "success_rate",
+                "unique_valid_contribution",
+                "stability_30d_pct",
+                "status_churn_30d_pct",
+                "probe_cost_per_fresh_valid_seconds",
+            )
         )
 
     def test_top_failures_in_report(self, project_env):
@@ -273,6 +287,69 @@ class TestValidateOutputFiles:
         # Deve ter pelo menos uma razão de falha (http=404)
         assert len(report["top_failures"]) >= 1
         assert report["top_failures"][0]["count"] == len(BAD_URLS)
+
+    def test_resource_sampler_records_peak_queue_and_ffmpeg_metrics(self, monkeypatch):
+        snapshots = iter(
+            [
+                {
+                    "open_fds": 10,
+                    "ffmpeg_processes": 1,
+                    "active_probes": 2,
+                    "queued_probes": 5,
+                },
+                {
+                    "open_fds": 14,
+                    "ffmpeg_processes": 3,
+                    "active_probes": 3,
+                    "queued_probes": 0,
+                },
+            ]
+        )
+        monkeypatch.setattr(
+            iptv_pipeline,
+            "_validation_resource_snapshot",
+            lambda **_kwargs: next(snapshots),
+        )
+        sampler = iptv_pipeline._ValidationResourceSampler(interval_seconds=0)
+
+        sampler.sample(active_probes=2, queued_probes=5, force=True)
+        sampler.sample(active_probes=3, queued_probes=0, force=True)
+        summary = sampler.summary()
+
+        assert len(summary["samples"]) == 2
+        assert summary["maxima"] == {
+            "open_fds": 14,
+            "ffmpeg_processes": 3,
+            "active_probes": 3,
+            "queued_probes": 5,
+        }
+
+    def test_resource_sampler_keeps_late_peak_after_series_limit(self, monkeypatch):
+        monkeypatch.setattr(iptv_pipeline, "DEFAULT_RESOURCE_MAX_SAMPLES", 2)
+        snapshots = iter(
+            [
+                {"open_fds": 10},
+                {"open_fds": 12},
+                {"open_fds": 99},
+            ]
+        )
+        monkeypatch.setattr(
+            iptv_pipeline,
+            "_validation_resource_snapshot",
+            lambda **_kwargs: next(snapshots),
+        )
+        sampler = iptv_pipeline._ValidationResourceSampler(interval_seconds=0)
+
+        sampler.sample(active_probes=0, queued_probes=2)
+        sampler.sample(active_probes=1, queued_probes=1)
+        sampler.sample(active_probes=0, queued_probes=0, force=True)
+        summary = sampler.summary()
+
+        assert len(summary["samples"]) == 2
+        assert summary["sample_count"] == 3
+        assert summary["samples_truncated"] is True
+        assert summary["maxima"]["open_fds"] == 99
+        assert summary["samples"][-1]["open_fds"] == 99
 
     def test_resource_signal_is_conditional_and_sanitized(self):
         assert iptv_pipeline._validation_resource_signal([("http=404", 1)]) is None
@@ -323,6 +400,34 @@ class TestValidateCache:
         assert report["valid"] == len(GOOD_URLS)
         assert report["fresh_tested"] == 0
         assert report["cached_valid"] == len(GOOD_URLS)
+
+    def test_full_mode_retests_cached_invalid_entries(self, project_env):
+        current = project_env["current"]
+        url = "https://recovered.example/live.m3u8"
+        _write_input(current, [url])
+        calls: list[str] = []
+
+        def recovered_validate(url, timeout, user_agent, *, auth=None, limiter=None):
+            calls.append(url)
+            return True, "http=200"
+
+        cache = ValidationCache(path=project_env["cache"])
+        cache.set(url, False, "preflight_http=403; failure=auth")
+        with (
+            patch.object(iptv_pipeline, "DEFAULT_CACHE_REUSE_INVALID", False),
+            patch.object(iptv_pipeline, "DEFAULT_CACHE_REVALIDATE_SAMPLE_PCT", 0.0),
+            patch.object(iptv_pipeline, "validate_stream", side_effect=recovered_validate),
+            patch.object(iptv_pipeline, "ValidationCache", return_value=cache),
+        ):
+            report = validate_playlist(
+                current / "normalized.m3u", timeout=5, workers=1, use_cache=True
+            )
+
+        assert calls == [url]
+        assert report["cache_hits"] == 0
+        assert report["fresh_tested"] == 1
+        assert report["fresh_valid"] == 1
+        assert report["valid"] == 1
 
     def test_cache_revalidation_sample_tests_cached_entries(self, project_env):
         current = project_env["current"]
@@ -393,15 +498,19 @@ class TestValidateCache:
 
         assert call_count == len(GOOD_URLS)
 
-    def test_results_written_to_cache(self, project_env):
+    def test_results_written_to_cache(self, project_env, monkeypatch):
         current = project_env["current"]
         _write_input(current, GOOD_URLS + BAD_URLS)
+        monkeypatch.setattr(iptv_pipeline, "DEFAULT_CACHE_FLUSH_BATCH_SIZE", 1)
 
         with patch.object(iptv_pipeline, "validate_stream", side_effect=_mock_validate):
-            validate_playlist(
+            report = validate_playlist(
                 current / "normalized.m3u", timeout=5, workers=2, use_cache=True
             )
 
+        assert report["async_http"]["cache_checkpoint_flushes"] == len(
+            GOOD_URLS + BAD_URLS
+        )
         cache = ValidationCache(path=project_env["cache"])
         for url in GOOD_URLS:
             result = cache.get(url)
@@ -620,3 +729,23 @@ def test_source_ranking_excludes_untested_circuit_skips(project_env):
     assert row["unique_streams"] == 2
     assert row["host_diversity"] == 2
     assert row["net_contribution"] == 1.0
+
+
+def test_report_fresh_valid_is_not_shadowed_by_last_source_row(project_env):
+    current = project_env["current"]
+    playlist = current / "normalized.m3u"
+    playlist.write_text(
+        "#EXTM3U\n"
+        '#EXTINF:-1 iptv-source="good-source",Good\n'
+        "https://alive.provider.net/live.m3u8\n"
+        '#EXTINF:-1 iptv-source="bad-source",Bad\n'
+        "https://dead.provider.net/live.m3u8\n",
+        encoding="utf-8",
+    )
+
+    with patch.object(iptv_pipeline, "validate_stream", side_effect=_mock_validate):
+        report = validate_playlist(playlist, timeout=2, workers=1, use_cache=False)
+
+    assert report["valid"] == 1
+    assert report["fresh_valid"] == 1
+    assert report["fresh_success_rate"] == 50.0

@@ -8,7 +8,7 @@
 # ════════════════════════════════════════════════════════════════════
 
 iptv-org-br|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/br.m3u|country/br/official|BRASIL — iptv-org canais abertos
-br-pluto|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/br_pluto.m3u|country/br/fast|BRASIL — Pluto TV (quarentena: 0% válido 2026-05-27)
+br-pluto|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/br_pluto.m3u|country/br/fast|BRASIL — Pluto TV (reativado 2026-09-04: amostra 4/12 ok)
 br-samsung|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/br_samsung.m3u|country/br/fast|BRASIL — Samsung TV Plus (grátis)
 br-m3u-cl|https://www.m3u.cl/lista/BR.m3u|country/br/community|BRASIL — M3U.CL curadoria
 
@@ -17,66 +17,34 @@ br-billy-krek|https://raw.githubusercontent.com/Billy-KreK/iptv-publico/refs/hea
 br-tenorioabs|https://raw.githubusercontent.com/tenorioabsgit/IPTV/refs/heads/main/playlist.m3u|country/br/community|BRASIL — tenorioabsgit
 br-pandonet-br|https://raw.githubusercontent.com/Pandonet/supreme-tribb/refs/heads/main/brasil.m3u|country/br/community|BRASIL — Pandonet brasil
 br-brasiliptv|https://raw.githubusercontent.com/Pandonet/supreme-tribb/refs/heads/main/brasiliptv.m3u|country/br/community|BRASIL — Brasiliptv
-br-pandonet-mayores|https://github.com/Pandonet/supreme-tribb/raw/refs/heads/main/mayoresiptv.m3u|country/br/community|BRASIL — Pandonet mayores (quarentena: 0% válido 2026-05-27)
+# br-pandonet-mayores|https://github.com/Pandonet/supreme-tribb/raw/refs/heads/main/mayoresiptv.m3u|country/br/community|BRASIL — Pandonet mayores (quarentena: 0% válido 2026-05-27)
 br-cinefilovadios|https://raw.githubusercontent.com/Pandonet/supreme-tribb/refs/heads/main/cinefilovadios.m3u|country/br/community|BRASIL — Cinefilovadios (reativado 2026-07-17: amostra 6/12 ok)
 br-cinedos|https://github.com/Pandonet/supreme-tribb/raw/refs/heads/main/cinedos.m3u|country/br/community|BRASIL — Cinedos (reativado 2026-07-03: amostra 5/8 ok)
 br-pasiondelhincha|https://raw.githubusercontent.com/pasiondelhincha/toritotv/387c17775d48e8d16d23dceec2826eaaa9582b47/BRASIL|country/br/community|BRASIL — pasiondelhincha
 br-telechancho|https://telechancho.github.io/telechancho-iptv/telechancho-infinity.m3u|country/br/community|BRASIL — Telechancho
-br-rcrodrigues|https://raw.githubusercontent.com/Rcrodrigues1301/IPTV-Brasil-m3u/refs/heads/main/IPTV-teste-01.m3u|country/br/community|BRASIL — Rcrodrigues1301
+# br-rcrodrigues|https://raw.githubusercontent.com/Rcrodrigues1301/IPTV-Brasil-m3u/refs/heads/main/IPTV-teste-01.m3u|country/br/community|BRASIL — Rcrodrigues1301 (quarentena: 0% valido 2026-09-04)
 br-iptv-com|https://raw.githubusercontent.com/iptv-com/iptv/refs/heads/main/lists/brazil.m3u|country/br/community|BRASIL — iptv-com
 br-joaoguidugli|https://github.com/joaoguidugli/FTA-IPTV-Brasil/raw/refs/heads/master/playlist.m3u8|country/br/community|BRASIL — joaoguidugli FTA (reativado 2026-07-03: amostra 2/12 ok)
-br-25011966v|https://raw.githubusercontent.com/25011966V/iptv/refs/heads/master/Teste|country/br/community|BRASIL — 25011966V (quarentena: 0% válido 2026-05-27)
-br-iptvbrazil|https://raw.githubusercontent.com/iptvbrazil/iptvbrazil/refs/heads/main/Lista-Suprema.m3u|country/br/community|BRASIL — iptvbrazil Lista Suprema (quarentena 2026-07-17: 76/2216 válidos, 3.43%)
-br-memorygame|https://raw.githubusercontent.com/Memorygamepro/iptv-brasil-2026/refs/heads/main/lista.m3u8|country/br/community|BRASIL — Memorygamepro (quarentena: 0% válido 2026-05-27)
+# br-25011966v|https://raw.githubusercontent.com/25011966V/iptv/refs/heads/master/Teste|country/br/community|BRASIL — 25011966V (quarentena: 0% válido 2026-05-27)
+# br-iptvbrazil|https://raw.githubusercontent.com/iptvbrazil/iptvbrazil/refs/heads/main/Lista-Suprema.m3u|country/br/community|BRASIL — iptvbrazil Lista Suprema (quarentena 2026-07-17: 76/2216 válidos, 3.43%)
+# br-memorygame|https://raw.githubusercontent.com/Memorygamepro/iptv-brasil-2026/refs/heads/main/lista.m3u8|country/br/community|BRASIL — Memorygamepro (quarentena: 0% válido 2026-05-27)
 br-plextv|https://raw.githubusercontent.com/Eletrovision373iptv/plextv-koyeb/refs/heads/main/lista_brasil.m3u|country/br/community|BRASIL — Plextv lista
 
 # Brasil — Ramys (coleção preservada com nomes únicos)
 br-ramys-01|https://raw.githubusercontent.com/Ramys/Iptv-Brasil-2026/refs/heads/master/CanaisBR01.m3u8|country/br/ramys|BRASIL — Ramys CanaisBR01 (reativado 2026-07-17: amostra 9/12 ok)
-br-ramys-02|https://raw.githubusercontent.com/Ramys/Iptv-Brasil-2026/refs/heads/master/CanaisBR02.m3u8|country/br/ramys|BRASIL — Ramys CanaisBR02 (quarentena: baixa taxa de sucesso)
-br-ramys-03|https://raw.githubusercontent.com/Ramys/Iptv-Brasil-2026/refs/heads/master/CanaisBR03.m3u8|country/br/ramys|BRASIL — Ramys CanaisBR03 (quarentena: arquivo ~100MB/376k entradas 2026-07-03 — amostra 12/12 ok mas inviável no fetch diário)
-br-ramys-04|https://raw.githubusercontent.com/Ramys/Iptv-Brasil-2026/refs/heads/master/CanaisBR04.m3u8|country/br/ramys|BRASIL — Ramys CanaisBR04 (quarentena: arquivo ~100MB/377k entradas 2026-07-03 — amostra 12/12 ok mas inviável no fetch diário)
-br-ramys-05|https://raw.githubusercontent.com/Ramys/Iptv-Brasil-2026/refs/heads/master/CanaisBR05.m3u8|country/br/ramys|BRASIL — Ramys CanaisBR05 (quarentena: baixa taxa de sucesso)
-br-ramys-06|https://raw.githubusercontent.com/Ramys/Iptv-Brasil-2026/refs/heads/master/CanaisBR06.m3u8|country/br/ramys|BRASIL — Ramys CanaisBR06 (quarentena: arquivo gigante ~201k entradas 2026-07-03 — amostra 7/12 ok mas inviável no fetch diário)
-# br-ramys-index|https://raw.githubusercontent.com/Ramys/Iptv-Brasil-2026/refs/heads/master/.github/Listas.m3u8|country/br/ramys|BRASIL — Ramys índice de listas (quarentena: 0% válido 2026-05-27) (quarentena: HTTP 404 persistente por 3 dias, confirmado 2026-08-13)
-
-# ════════════════════════════════════════════════════════════════════
-# GLOBAL — Índices curados e validados
-# ════════════════════════════════════════════════════════════════════
-
-# Índice oficial completo: mantém países/categorias menores que não justificam
-# uma fonte dedicada. A validação local continua sendo o gate de publicação.
-global-iptvorg-index|https://iptv-org.github.io/iptv/index.m3u|global/official|GLOBAL — índice completo oficial do iptv-org
-# Free-TV exige que cada canal seja gratuito e oficialmente distribuído; a
-# lista global complementa os recortes por país já mantidos abaixo.
-global-free-tv|https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8|global/fta|GLOBAL — Free-TV lista mundial FTA legal (curadoria quality-over-quantity)
-# Catálogo secundário com health checks próprios; não substitui a validação do
-# StreamWorks e fornece uma origem independente para variantes recuperáveis.
-global-iptv-nexus-online|https://dearbulut.github.io/iptv/playlists/online.m3u|global/validated|GLOBAL — IPTV Nexus streams aprovados no último health check upstream
-
-# Alternativas auditadas em 2026-08-10/11. Cada stream ainda passa pelo gate
-# local; métricas ou rótulos "active" do upstream jamais publicam um canal.
-# Tamanhos aferidos no droplet: 0,15–2,6 MB; evitam os agregadores gigantes.
-global-paratv-highest|https://raw.githubusercontent.com/Paradise-91/ParaTV/main/playlists/paratv/main/paratv-highest.m3u|global/community|GLOBAL — ParaTV maior resolução por canal (445 entradas na auditoria)
-global-zaman-active|https://raw.githubusercontent.com/Zaman-Topu/Ip-tv-Collection/main/FINAL_IPTV_ACTIVE.m3u|global/community|GLOBAL — BUG TV apenas base Active upstream (12.208 entradas na auditoria)
-global-sportlive18|https://raw.githubusercontent.com/sportlive18/All-Playlist/main/combined.m3u|global/community|GLOBAL — sportlive18 combined (1.495 entradas na auditoria)
-doms9-base|https://raw.githubusercontent.com/doms9/iptv/refs/heads/default/M3U8/base.m3u8|global/community|GLOBAL — doms9 base, URLs públicos validados upstream
-
-# Ungeoblocked mantém somente canais gratuitos e URLs sem bloqueio geográfico.
-# Os recortes pequenos preservam país/proveniência e evitam um agregador opaco.
-ungeoblocked-ch|https://raw.githubusercontent.com/matte-oss/iptv-ungeoblocked/main/countries/CH.m3u|country/ch/community|SUÍÇA — iptv-ungeoblocked FTA
-ungeoblocked-de|https://raw.githubusercontent.com/matte-oss/iptv-ungeoblocked/main/countries/DE.m3u|country/de/community|ALEMANHA — iptv-ungeoblocked FTA
-ungeoblocked-es|https://raw.githubusercontent.com/matte-oss/iptv-ungeoblocked/main/countries/ES.m3u|country/es/community|ESPANHA — iptv-ungeoblocked FTA
-ungeoblocked-fr|https://raw.githubusercontent.com/matte-oss/iptv-ungeoblocked/main/countries/FR.m3u|country/fr/community|FRANÇA — iptv-ungeoblocked FTA
-ungeoblocked-it|https://raw.githubusercontent.com/matte-oss/iptv-ungeoblocked/main/countries/IT.m3u|country/it/community|ITÁLIA — iptv-ungeoblocked FTA
-ungeoblocked-uk|https://raw.githubusercontent.com/matte-oss/iptv-ungeoblocked/main/countries/UK.m3u|country/uk/community|REINO UNIDO — iptv-ungeoblocked FTA
-ungeoblocked-us|https://raw.githubusercontent.com/matte-oss/iptv-ungeoblocked/main/countries/US.m3u|country/us/community|USA — iptv-ungeoblocked FTA
+# br-ramys-02|https://raw.githubusercontent.com/Ramys/Iptv-Brasil-2026/refs/heads/master/CanaisBR02.m3u8|country/br/ramys|BRASIL — Ramys CanaisBR02 (quarentena: baixa taxa de sucesso)
+br-ramys-03|https://raw.githubusercontent.com/Ramys/Iptv-Brasil-2026/refs/heads/master/CanaisBR03.m3u8|country/br/ramys|BRASIL — Ramys CanaisBR03 (reativado 2026-09-04: amostra 7/12 ok)
+# br-ramys-04|https://raw.githubusercontent.com/Ramys/Iptv-Brasil-2026/refs/heads/master/CanaisBR04.m3u8|country/br/ramys|BRASIL — Ramys CanaisBR04 (quarentena: arquivo ~100MB/377k entradas 2026-07-03 — amostra 12/12 ok mas inviável no fetch diário)
+# br-ramys-05|https://raw.githubusercontent.com/Ramys/Iptv-Brasil-2026/refs/heads/master/CanaisBR05.m3u8|country/br/ramys|BRASIL — Ramys CanaisBR05 (quarentena: baixa taxa de sucesso)
+# br-ramys-06|https://raw.githubusercontent.com/Ramys/Iptv-Brasil-2026/refs/heads/master/CanaisBR06.m3u8|country/br/ramys|BRASIL — Ramys CanaisBR06 (quarentena: arquivo gigante ~201k entradas 2026-07-03 — amostra 7/12 ok mas inviável no fetch diário)
+# br-ramys-index|https://raw.githubusercontent.com/Ramys/Iptv-Brasil-2026/refs/heads/master/.github/Listas.m3u8|country/br/ramys|BRASIL — Ramys índice de listas (quarentena: 0% válido 2026-05-27)
 
 # ════════════════════════════════════════════════════════════════════
 # GLOBAL — Ramys listas mundiais
 # ════════════════════════════════════════════════════════════════════
 
-# ramys-mundial-01|https://raw.githubusercontent.com/Ramys/Iptv-Brasil-2026/refs/heads/master/Lista%20Mundial01.m3u8|global/ramys|RAMYS — Lista Mundial 01 (quarentena: baixa taxa de sucesso) (quarentena: HTTP 404 persistente por 3 dias, confirmado 2026-08-13)
-# ramys-mundial-02|https://raw.githubusercontent.com/Ramys/Iptv-Brasil-2026/refs/heads/master/Lista%20Mundial02.m3u8|global/ramys|RAMYS — Lista Mundial 02 (removido: 404) (quarentena: HTTP 404 persistente por 3 dias, confirmado 2026-08-13)
+# ramys-mundial-01|https://raw.githubusercontent.com/Ramys/Iptv-Brasil-2026/refs/heads/master/Lista%20Mundial01.m3u8|global/ramys|RAMYS — Lista Mundial 01 (quarentena: baixa taxa de sucesso)
+# ramys-mundial-02|https://raw.githubusercontent.com/Ramys/Iptv-Brasil-2026/refs/heads/master/Lista%20Mundial02.m3u8|global/ramys|RAMYS — Lista Mundial 02 (removido: 404)
 
 # ════════════════════════════════════════════════════════════════════
 # MÉXICO
@@ -84,7 +52,7 @@ ungeoblocked-us|https://raw.githubusercontent.com/matte-oss/iptv-ungeoblocked/ma
 
 iptv-org-mx|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/mx.m3u|country/mx/official|MÉXICO — iptv-org canais abertos
 mx-pluto|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/mx_pluto.m3u|country/mx/fast|MÉXICO — Pluto TV
-# mx-tubi|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/mx_tubi.m3u|country/mx/fast|MÉXICO — Tubi TV (removido: 404) (quarentena: HTTP 404 persistente por 3 dias, confirmado 2026-08-13)
+# mx-tubi|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/mx_tubi.m3u|country/mx/fast|MÉXICO — Tubi TV (removido: 404)
 mx-samsung|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/mx_samsung.m3u|country/mx/fast|MÉXICO — Samsung TV Plus
 mx-m3u-cl|https://www.m3u.cl/lista/MX.m3u|country/mx/community|MÉXICO — M3U.CL
 
@@ -93,7 +61,7 @@ mx-m3u-cl|https://www.m3u.cl/lista/MX.m3u|country/mx/community|MÉXICO — M3U.C
 # ════════════════════════════════════════════════════════════════════
 
 iptv-org-ar|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/ar.m3u|country/ar/official|ARGENTINA — iptv-org canais abertos
-# ar-pluto|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/ar_pluto.m3u|country/ar/fast|ARGENTINA — Pluto TV (removido: 404) (quarentena: HTTP 404 persistente por 3 dias, confirmado 2026-08-13)
+# ar-pluto|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/ar_pluto.m3u|country/ar/fast|ARGENTINA — Pluto TV (removido: 404)
 ar-m3u-cl|https://www.m3u.cl/lista/AR.m3u|country/ar/community|ARGENTINA — M3U.CL
 
 # ════════════════════════════════════════════════════════════════════
@@ -101,8 +69,8 @@ ar-m3u-cl|https://www.m3u.cl/lista/AR.m3u|country/ar/community|ARGENTINA — M3U
 # ════════════════════════════════════════════════════════════════════
 
 iptv-org-cl|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/cl.m3u|country/cl/official|CHILE — iptv-org canais abertos
-# cl-pluto|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/cl_pluto.m3u|country/cl/fast|CHILE — Pluto TV (removido: 404) (quarentena: HTTP 404 persistente por 3 dias, confirmado 2026-08-13)
-# cl-samsung|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/cl_samsung.m3u|country/cl/fast|CHILE — Samsung TV Plus (removido: 404) (quarentena: HTTP 404 persistente por 3 dias, confirmado 2026-08-13)
+# cl-pluto|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/cl_pluto.m3u|country/cl/fast|CHILE — Pluto TV (removido: 404)
+# cl-samsung|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/cl_samsung.m3u|country/cl/fast|CHILE — Samsung TV Plus (removido: 404)
 cl-m3u-cl|https://www.m3u.cl/lista/CL.m3u|country/cl/community|CHILE — M3U.CL
 
 # ════════════════════════════════════════════════════════════════════
@@ -110,7 +78,7 @@ cl-m3u-cl|https://www.m3u.cl/lista/CL.m3u|country/cl/community|CHILE — M3U.CL
 # ════════════════════════════════════════════════════════════════════
 
 iptv-org-co|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/co.m3u|country/co/official|COLÔMBIA — iptv-org canais abertos
-# co-pluto|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/co_pluto.m3u|country/co/fast|COLÔMBIA — Pluto TV (removido: 404) (quarentena: HTTP 404 persistente por 3 dias, confirmado 2026-08-13)
+# co-pluto|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/co_pluto.m3u|country/co/fast|COLÔMBIA — Pluto TV (removido: 404)
 co-m3u-cl|https://www.m3u.cl/lista/CO.m3u|country/co/community|COLÔMBIA — M3U.CL
 
 # ════════════════════════════════════════════════════════════════════
@@ -160,7 +128,7 @@ us-tubi|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/us_tubi.m
 # ════════════════════════════════════════════════════════════════════
 
 iptv-org-ca|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/ca.m3u|country/ca/official|CANADÁ — iptv-org (reativado 2026-07-17: amostra 7/12 ok)
-# ca-tubi|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/ca_tubi.m3u|country/ca/fast|CANADÁ — Tubi TV (removido: 404) (quarentena: HTTP 404 persistente por 3 dias, confirmado 2026-08-13)
+# ca-tubi|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/ca_tubi.m3u|country/ca/fast|CANADÁ — Tubi TV (removido: 404)
 ca-samsung|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/ca_samsung.m3u|country/ca/fast|CANADÁ — Samsung TV Plus
 
 # ════════════════════════════════════════════════════════════════════
@@ -168,7 +136,7 @@ ca-samsung|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/ca_sam
 # ════════════════════════════════════════════════════════════════════
 
 iptv-org-pt|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/pt.m3u|country/pt/official|PORTUGAL — iptv-org canais abertos
-# pt-m3u-cl|https://www.m3u.cl/lista/PT.m3u|country/pt/community|PORTUGAL — M3U.CL (quarentena: erro PHP persistente por 7 dias, confirmado 2026-08-13)
+# pt-m3u-cl|https://www.m3u.cl/lista/PT.m3u|country/pt/community|PORTUGAL — M3U.CL (quarentena 2026-09-11: timeout em 5 runs consecutivos)
 
 # ════════════════════════════════════════════════════════════════════
 # ESPANHA
@@ -190,13 +158,13 @@ iptv-org-it|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/it.m3
 it-samsung|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/it_samsung.m3u|country/it/fast|ITÁLIA — Samsung TV Plus
 it-pluto|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/it_pluto.m3u|country/it/fast|ITÁLIA — Pluto TV
 
-# iptv-org-gb|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/gb.m3u|country/gb/official|REINO UNIDO — iptv-org (removido: 404) (quarentena: HTTP 404 persistente por 3 dias, confirmado 2026-08-13)
-# gb-samsung|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/gb_samsung.m3u|country/gb/fast|REINO UNIDO — Samsung TV Plus (removido: 404) (quarentena: HTTP 404 persistente por 3 dias, confirmado 2026-08-13)
-# gb-pluto|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/gb_pluto.m3u|country/gb/fast|REINO UNIDO — Pluto TV (removido: 404) (quarentena: HTTP 404 persistente por 3 dias, confirmado 2026-08-13)
+# iptv-org-gb|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/gb.m3u|country/gb/official|REINO UNIDO — iptv-org (removido: 404)
+# gb-samsung|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/gb_samsung.m3u|country/gb/fast|REINO UNIDO — Samsung TV Plus (removido: 404)
+# gb-pluto|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/gb_pluto.m3u|country/gb/fast|REINO UNIDO — Pluto TV (removido: 404)
 
 iptv-org-de|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/de.m3u|country/de/official|ALEMANHA — iptv-org (reativado 2026-07-17: amostra 7/12 ok)
 de-samsung|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/de_samsung.m3u|country/de/fast|ALEMANHA — Samsung TV Plus
-de-pluto|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/de_pluto.m3u|country/de/fast|ALEMANHA — Pluto TV (quarentena: 0% valido 2026-05-27)
+de-pluto|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/de_pluto.m3u|country/de/fast|ALEMANHA — Pluto TV (reativado 2026-09-04: amostra 9/12 ok)
 
 iptv-org-nl|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/nl.m3u|country/nl/official|PAÍSES BAIXOS — iptv-org
 nl-samsung|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/nl_samsung.m3u|country/nl/fast|PAÍSES BAIXOS — Samsung TV Plus
@@ -218,7 +186,7 @@ iptv-org-tr|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/tr.m3
 # ─── REINO UNIDO (substitui GB 404) ───
 iptv-org-uk|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/uk.m3u|country/uk/official|REINO UNIDO — iptv-org canais abertos
 uk-samsung|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/uk_samsung.m3u|country/uk/fast|REINO UNIDO — Samsung TV Plus
-uk-pluto|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/uk_pluto.m3u|country/uk/fast|REINO UNIDO — Pluto TV (quarentena: 0% valido 2026-05-27)
+uk-pluto|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/uk_pluto.m3u|country/uk/fast|REINO UNIDO — Pluto TV (reativado 2026-09-04: amostra 8/12 ok)
 
 # ─── NOVAS — Brasil ───
 br-dsgeletrobancada|https://github.com/dsgeletrobancada-dotcom/iptv-brasil/raw/refs/heads/main/lista.m3u|country/br/community|BRASIL — dsgeletrobancada
@@ -237,22 +205,20 @@ global-vbskycn-ipv6|https://github.com/vbskycn/iptv/raw/refs/heads/master/tv/ipt
 
 # ─── Free-TV / forks ───
 br-free-tv-iptv|https://raw.githubusercontent.com/Free-TV/IPTV/master/playlists/playlist_brazil.m3u8|country/br/community|BRASIL — Free-TV/IPTV playlist_brazil (canais abertos legais)
-br-glotovpa|https://raw.githubusercontent.com/glotovpa/Free-TV-IPTV/master/playlists/playlist_brazil.m3u8|country/br/community|BRASIL — glotovpa Free-TV fork playlist_brazil
-br-imerl|https://raw.githubusercontent.com/iMerl/Free-IPTV/master/playlists/playlist_brazil.m3u8|country/br/community|BRASIL — iMerl Free-IPTV playlist_brazil (quarentena: 0% válido 2026-05-27)
+# br-glotovpa|https://raw.githubusercontent.com/glotovpa/Free-TV-IPTV/master/playlists/playlist_brazil.m3u8|country/br/community|BRASIL — glotovpa Free-TV fork playlist_brazil (quarentena 2026-09-11: 0/7 streams válidos)
+# br-imerl|https://raw.githubusercontent.com/iMerl/Free-IPTV/master/playlists/playlist_brazil.m3u8|country/br/community|BRASIL — iMerl Free-IPTV playlist_brazil (quarentena: 0% válido 2026-05-27)
 
 # ─── Maurovsky ───
 br-maurovsky-main|https://raw.githubusercontent.com/Maurovsky/IPTV_BR/main/IPTV_BR.m3u|country/br/community|BRASIL — Maurovsky IPTV_BR principal
 br-maurovsky-tchello|https://raw.githubusercontent.com/Maurovsky/IPTV_BR/main/Tchello_TV.m3u|country/br/community|BRASIL — Maurovsky Tchello_TV (reativado 2026-07-17: amostra 3/12 ok)
-br-maurovsky-mauro|https://raw.githubusercontent.com/Maurovsky/IPTV_BR/main/Mauro.m3u8|country/br/community|BRASIL — Maurovsky Mauro curadoria (quarentena: 0% válido 2026-05-27)
+# br-maurovsky-mauro|https://raw.githubusercontent.com/Maurovsky/IPTV_BR/main/Mauro.m3u8|country/br/community|BRASIL — Maurovsky Mauro curadoria (quarentena: 0% válido 2026-05-27)
 
 # ─── mariosanthos ───
 br-mariosanthos-lista1|https://raw.githubusercontent.com/mariosanthos/IPTV/main/lista%20m3u|country/br/community|BRASIL — mariosanthos lista1 canais locais
 br-mariosanthos-lista2|https://raw.githubusercontent.com/mariosanthos/IPTV/main/lista2%20m3u|country/br/community|BRASIL — mariosanthos lista2 canais locais (reativado 2026-07-03: amostra 3/10 ok)
 
 # ─── emin-debug ───
-# A full de 2026-08-13 testou ativamente as 224.567 entradas: zero válidas.
-# Quarentenada para não consumir 60% de toda validação exaustiva sem cobertura.
-# br-emin-debug|https://gitlab.com/emin-debug-group/Emin-debug-project.m3u/-/raw/main/lista.m3u|country/br/community|BRASIL — emin-debug VOD/séries 224k entradas|exhaustive (quarentena: full 2026-08-13 testou 224.567/224.567, 0 válidas)
+# br-emin-debug|https://gitlab.com/emin-debug-group/Emin-debug-project.m3u/-/raw/main/lista.m3u|country/br/community|BRASIL — emin-debug VOD/séries 224k entradas (quarentena: dgflix.me NXDOMAIN + hubby.run sem resposta, amostra 0/8 2026-07-14)
 
 # ─── iprtl ───
 br-iprtl-freetv|https://raw.githubusercontent.com/iprtl/m3u/live/Freetv.m3u|country/br/community|BRASIL — iprtl Freetv (canais públicos BR+PT)
@@ -263,7 +229,7 @@ br-iptv-org-por|https://iptv-org.github.io/iptv/languages/por.m3u|country/br/agg
 
 # ─── Curadoria legal ───
 br-meutedio|https://tv.meuted.io/iptvlegal.m3u|country/br/community|BRASIL — TV Meu Tédio lista legal atualizada
-br-fabioam-gist|https://gist.github.com/fabioam/f8ea4c23b77ee43118df500f2c907fcd/raw|country/br/community|BRASIL — fabioam gist canais nacionais abertos (quarentena: 0% válido 2026-05-27)
+# br-fabioam-gist|https://gist.github.com/fabioam/f8ea4c23b77ee43118df500f2c907fcd/raw|country/br/community|BRASIL — fabioam gist canais nacionais abertos (quarentena: 0% válido 2026-05-27)
 
 # ════════════════════════════════════════════════════════════════════
 # BRASIL/GLOBAL — Novas fontes adicionadas em 2026-07-01 (expansão)
@@ -312,7 +278,7 @@ us-stirr|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/us_stirr
 
 freetv-portugal|https://raw.githubusercontent.com/Free-TV/IPTV/master/playlists/playlist_portugal.m3u8|country/pt/community|PORTUGAL — Free-TV/IPTV (FTA legal)
 freetv-usa|https://raw.githubusercontent.com/Free-TV/IPTV/master/playlists/playlist_usa.m3u8|country/us/community|USA — Free-TV/IPTV (FTA legal)
-global-yang-gather|https://raw.githubusercontent.com/YanG-1989/m3u/main/Gather.m3u|global/collection|GLOBAL — YanG-1989 agregador público (organizado por país)
+# global-yang-gather|https://raw.githubusercontent.com/YanG-1989/m3u/main/Gather.m3u|global/collection|GLOBAL — YanG-1989 agregador público (quarentena 2026-09-11: 0/125 válidos; 1.109 testes em runs confiáveis)
 
 # ════════════════════════════════════════════════════════════════════
 # GARIMPO 2026-07-03 — GitHub/GitLab, todas testadas com amostra real
@@ -335,31 +301,39 @@ global-ashik4u|https://raw.githubusercontent.com/ashik4u/iptv-m3u-bot/main/outpu
 # ════════════════════════════════════════════════════════════════════
 
 # ─── Global — Coleção mundial FAST/FTA ───
-global-john4787-world|https://raw.githubusercontent.com/John4787/IPTV/main/World%20-%20July%204.m3u|global/collection|GLOBAL — John4787 world FAST/FTA (News/Doco/Culture/Auto/Beaches — BBC/DW/AJ/PBS/Tubi) — nome de arquivo com data, rotativo
+# global-john4787-world|https://raw.githubusercontent.com/John4787/IPTV/main/World%20-%20July%204.m3u|global/collection|GLOBAL — John4787 world FAST/FTA (quarentena 2026-09-11: HTTP 404 em 5 runs consecutivos)
 
 # ─── Global — ECNTV (validador, Bangladesh/Asia + FAST) ───
 global-ecntv|https://raw.githubusercontent.com/aalmaruf1702/ecntv-m3u-checker/main/ECNTV_Validated_Playlist.m3u|global/collection|GLOBAL — ECNTV validador (2027 streams válidos de 7413, 27.3%) — Bangladesh/Asia + FAST, inclui feeds pagos
 
 # ─── Esportes — yIsus-mEx/Sports.M3U8 (redistribuição, arquivos estáveis) ───
 sports-yisus-tvtvhd|https://raw.githubusercontent.com/yIsus-mEx/Sports.M3U8/main/TVTVHD.m3u8|category/sports|ESPORTE — yIsus-mEx TVTVHD (ESPN/Fox/TNT/TyC/Sportv/Premiere via tvtvhd.com, referrer-spoofing)
-sports-yisus-roxie|https://raw.githubusercontent.com/yIsus-mEx/Sports.M3U8/main/Roxie.m3u8|category/sports|ESPORTE — yIsus-mEx Roxie (eventos ao vivo F1/IndyCar/MLB/Soccer via roxiestreams.su)
-sports-yisus-sharkstreams|https://raw.githubusercontent.com/yIsus-mEx/Sports.M3U8/main/SharkStreams.m3u8|category/sports|ESPORTE — yIsus-mEx SharkStreams (MLB/WNBA via sharkstreams.net, tokens expiram)
-sports-yisus-slapstreams-nhl|https://raw.githubusercontent.com/yIsus-mEx/Sports.M3U8/main/SlapStreams.NHL.m3u8|category/sports|ESPORTE — yIsus-mEx SlapStreams NHL
+# sports-yisus-roxie|https://raw.githubusercontent.com/yIsus-mEx/Sports.M3U8/main/Roxie.m3u8|category/sports|ESPORTE — yIsus-mEx Roxie (quarentena 2026-09-11: 0/15 streams válidos)
+# sports-yisus-sharkstreams|https://raw.githubusercontent.com/yIsus-mEx/Sports.M3U8/main/SharkStreams.m3u8|category/sports|ESPORTE — yIsus-mEx SharkStreams (quarentena 2026-09-11: 0/7 streams válidos)
+# sports-yisus-slapstreams-nhl|https://raw.githubusercontent.com/yIsus-mEx/Sports.M3U8/main/SlapStreams.NHL.m3u8|category/sports|ESPORTE — yIsus-mEx SlapStreams NHL (quarentena 2026-09-11: 0/18 streams válidos)
 sports-yisus-streameast-mlb|https://raw.githubusercontent.com/yIsus-mEx/Sports.M3U8/main/StreamEast.MLB.m3u8|category/sports|ESPORTE — yIsus-mEx StreamEast MLB
 sports-yisus-streameast-nba|https://raw.githubusercontent.com/yIsus-mEx/Sports.M3U8/main/StreamEast.NBA.m3u8|category/sports|ESPORTE — yIsus-mEx StreamEast NBA (sazonal: vazio fora da temporada)
 sports-yisus-mlbwebcast|https://raw.githubusercontent.com/yIsus-mEx/Sports.M3U8/main/MLBWebcast.m3u8|category/sports|ESPORTE — yIsus-mEx MLBWebcast
 
-# ════════════════════════════════════════════════════════════════════
-# VARREDURA GITHUB 2026-08-11 — inclusão explícita do mantenedor
-# Inclui listas de baixa taxa, legadas e grandes; full-validation decide
-# cada entrada sem cache, prefilter ou circuit breaker de host.
-# ════════════════════════════════════════════════════════════════════
+# Fontes versionadas adicionadas pelo deploy.
+global-iptvorg-index|https://iptv-org.github.io/iptv/index.m3u|global/official|GLOBAL — índice completo oficial do iptv-org
+global-free-tv|https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8|global/fta|GLOBAL — Free-TV lista mundial FTA legal (curadoria quality-over-quantity)
+global-iptv-nexus-online|https://dearbulut.github.io/iptv/playlists/online.m3u|global/validated|GLOBAL — IPTV Nexus streams aprovados no último health check upstream
+global-paratv-highest|https://raw.githubusercontent.com/Paradise-91/ParaTV/main/playlists/paratv/main/paratv-highest.m3u|global/community|GLOBAL — ParaTV maior resolução por canal (445 entradas na auditoria)
+global-zaman-active|https://raw.githubusercontent.com/Zaman-Topu/Ip-tv-Collection/main/FINAL_IPTV_ACTIVE.m3u|global/community|GLOBAL — BUG TV apenas base Active upstream (12.208 entradas na auditoria)
+global-sportlive18|https://raw.githubusercontent.com/sportlive18/All-Playlist/main/combined.m3u|global/community|GLOBAL — sportlive18 combined (1.495 entradas na auditoria)
+doms9-base|https://raw.githubusercontent.com/doms9/iptv/refs/heads/default/M3U8/base.m3u8|global/community|GLOBAL — doms9 base, URLs públicos validados upstream
+ungeoblocked-ch|https://raw.githubusercontent.com/matte-oss/iptv-ungeoblocked/main/countries/CH.m3u|country/ch/community|SUÍÇA — iptv-ungeoblocked FTA
+ungeoblocked-de|https://raw.githubusercontent.com/matte-oss/iptv-ungeoblocked/main/countries/DE.m3u|country/de/community|ALEMANHA — iptv-ungeoblocked FTA
+# ungeoblocked-es|https://raw.githubusercontent.com/matte-oss/iptv-ungeoblocked/main/countries/ES.m3u|country/es/community|ESPANHA — iptv-ungeoblocked FTA (quarentena 2026-09-11: 0/10 streams válidos)
+ungeoblocked-fr|https://raw.githubusercontent.com/matte-oss/iptv-ungeoblocked/main/countries/FR.m3u|country/fr/community|FRANÇA — iptv-ungeoblocked FTA
+ungeoblocked-it|https://raw.githubusercontent.com/matte-oss/iptv-ungeoblocked/main/countries/IT.m3u|country/it/community|ITÁLIA — iptv-ungeoblocked FTA
+ungeoblocked-uk|https://raw.githubusercontent.com/matte-oss/iptv-ungeoblocked/main/countries/UK.m3u|country/uk/community|REINO UNIDO — iptv-ungeoblocked FTA
+ungeoblocked-us|https://raw.githubusercontent.com/matte-oss/iptv-ungeoblocked/main/countries/US.m3u|country/us/community|USA — iptv-ungeoblocked FTA
 lls-fast-br|https://lls-ws.github.io/iptv/LLS_TV_br.m3u|country/br/community|BRASIL — LLS TV FAST (lista sem cabeçalho EXT M3U)
 br-miyasato-gardenol|https://raw.githubusercontent.com/miyasatojp/L2019/master/GARDENOL-IPTV-LITE.m3u|country/br/community|BRASIL — miyasatojp Gardenol IPTV Lite
-br-ramys-07|https://raw.githubusercontent.com/Ramys/Iptv-Brasil-2026/refs/heads/master/CanaisBR07.m3u8|country/br/ramys|BRASIL — Ramys CanaisBR07
-# A full de 2026-08-13 testou ativamente as 96.677 entradas: zero válidas.
-# ramys-italia|https://raw.githubusercontent.com/Ramys/Iptv-Brasil-2026/refs/heads/master/CanaisIt%C3%A1lia.m3u|country/it/ramys|ITÁLIA — Ramys CanaisItália|exhaustive (quarentena: full 2026-08-13 testou 96.677/96.677, 0 válidas)
-ramys-mundial-03|https://raw.githubusercontent.com/Ramys/Iptv-Brasil-2026/refs/heads/master/Lista%20Mundial03.m3u|global/ramys|RAMYS — Lista Mundial 03
+# br-ramys-07|https://raw.githubusercontent.com/Ramys/Iptv-Brasil-2026/refs/heads/master/CanaisBR07.m3u8|country/br/ramys|BRASIL — Ramys CanaisBR07 (quarentena 2026-09-11: HTTP 404 em 5 runs consecutivos)
+# ramys-mundial-03|https://raw.githubusercontent.com/Ramys/Iptv-Brasil-2026/refs/heads/master/Lista%20Mundial03.m3u|global/ramys|RAMYS — Lista Mundial 03 (quarentena 2026-09-11: HTTP 404 em 5 runs consecutivos)
 br-xkzin-01|https://raw.githubusercontent.com/xKzin/IPTV-Brazuka/main/IPTV-Brazuka.m3u|country/br/community|BRASIL — xKzin IPTV-Brazuka 01
 br-xkzin-02|https://raw.githubusercontent.com/xKzin/IPTV-Brazuka/main/IPTV-Brazuka2.m3u|country/br/community|BRASIL — xKzin IPTV-Brazuka 02
 br-xkzin-03|https://raw.githubusercontent.com/xKzin/IPTV-Brazuka/main/IPTV-Brazuka3.m3u|country/br/community|BRASIL — xKzin IPTV-Brazuka 03
@@ -373,27 +347,17 @@ br-xkzin-vod-04|https://raw.githubusercontent.com/xKzin/IPTV-Brazuka/main/Filmes
 br-xkzin-vod-05|https://raw.githubusercontent.com/xKzin/IPTV-Brazuka/main/Filmes%20e%20S%C3%A9ries5.m3u|country/br/community|BRASIL — xKzin filmes e séries 05
 br-xkzin-curso-ingles|https://raw.githubusercontent.com/xKzin/IPTV-Brazuka/refs/heads/main/Curso%20de%20Ingles.m3u|country/br/community|BRASIL — xKzin curso de inglês
 br-galsfw-live|https://raw.githubusercontent.com/galsfw/epg-brasil/refs/heads/main/playlists/canais_ao_vivo.m3u8|country/br/community|BRASIL — galsfw canais ao vivo; conteúdo passa por validação antes de publicação
-
-# Busca reversa 2026-08-11: endpoints publicados pelas fontes já configuradas.
-# O full-validation atribui o veredito de cada stream; variantes/supersets são
-# deliberados por solicitação do mantenedor, mesmo quando houver duplicação.
 global-zaman-geo|https://raw.githubusercontent.com/Zaman-Topu/Ip-tv-Collection/main/FINAL_IPTV_GEO.m3u|global/community|GLOBAL — BUG TV recorte geográfico
-global-zaman-complete|https://raw.githubusercontent.com/Zaman-Topu/Ip-tv-Collection/main/FINAL_IPTV_COMPLETE.m3u|global/community|GLOBAL — BUG TV catálogo completo (inclui inativos)
+# global-zaman-complete|https://raw.githubusercontent.com/Zaman-Topu/Ip-tv-Collection/main/FINAL_IPTV_COMPLETE.m3u|global/community|GLOBAL — BUG TV catálogo completo (inclui inativos) (quarentena: 0% valido 2026-09-04)
 doms9-tv|https://raw.githubusercontent.com/doms9/iptv/refs/heads/default/M3U8/TV.m3u8|global/community|GLOBAL — doms9 TV
-doms9-events|https://raw.githubusercontent.com/doms9/iptv/refs/heads/default/M3U8/events.m3u8|global/community|GLOBAL — doms9 eventos
+# doms9-events|https://raw.githubusercontent.com/doms9/iptv/refs/heads/default/M3U8/events.m3u8|global/community|GLOBAL — doms9 eventos (quarentena: 0% valido 2026-09-04)
 global-paratv-standard|https://raw.githubusercontent.com/Paradise-91/ParaTV/main/playlists/paratv/main/paratv.m3u|global/community|GLOBAL — ParaTV variante padrão
 miyasato-hermes|https://raw.githubusercontent.com/miyasatojp/L2019/master/Hermes.m3u|global/community|GLOBAL — miyasatojp Hermes
-global-yang-live|https://live.yang-1989.eu.org/Live.m3u|global/community|GLOBAL — YanG Live (endpoint publicado no README)
+# global-yang-live|https://live.yang-1989.eu.org/Live.m3u|global/community|GLOBAL — YanG Live (endpoint publicado no README) (quarentena: 0% valido 2026-09-04)
 global-yang-migu|https://raw.githubusercontent.com/YanG-1989/m3u/main/Migu.m3u|global/community|GLOBAL — YanG Migu
-global-romaxa-index|https://romaxa55.github.io/world_ip_tv/output/index.m3u|global/community|GLOBAL — Romaxa55 índice consolidado
-global-zbefine|https://raw.githubusercontent.com/zbefine/iptv/main/iptv.m3u|global/community|GLOBAL — zbefine (referenciado por cs3306)
+# global-romaxa-index|https://romaxa55.github.io/world_ip_tv/output/index.m3u|global/community|GLOBAL — Romaxa55 índice consolidado (quarentena: 4% valido 2026-09-04)
+# global-zbefine|https://raw.githubusercontent.com/zbefine/iptv/main/iptv.m3u|global/community|GLOBAL — zbefine (referenciado por cs3306) (quarentena: 4% valido 2026-09-04)
 global-wwb521|https://raw.githubusercontent.com/wwb521/live/main/tv.m3u|global/community|GLOBAL — wwb521 live (referenciado por cs3306)
-global-john4787-world-current|https://raw.githubusercontent.com/John4787/IPTV/main/World%20-%20August%209.m3u|global/community|GLOBAL — John4787 World snapshot atual
-sports-yisus-roxie-snapshot|https://raw.githubusercontent.com/yIsus-mEx/Sports.M3U8/main/Roxie.10.08.2026.m3u8|category/sports|ESPORTE — yIsus-mEx Roxie snapshot datado
-
-# FAST global — BuddyChewChew, gerado diariamente a partir de i.mjh.nz/jmp2.uk.
-# Samsung permanece ativa. A full de 2026-08-13 reprovou todas as variantes
-# únicas de Pluto e Tubi; Plex e Roku já haviam sido rejeitados por amostra.
-# fast-buddy-pluto-global|https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/plutotv_all.m3u|global/fast|Pluto TV global|exhaustive (quarentena: full 2026-08-13 testou 3/3 variantes únicas, 0 válidas)
-# fast-buddy-tubi|https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/tubi_all.m3u|country/us/fast|Tubi TV|exhaustive (quarentena: full 2026-08-13 testou 1/1 variante única, 0 válidas)
-fast-buddy-samsung-global|https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/samsungtvplus_all.m3u|global/fast|Samsung TV Plus global; 2.582 entradas com tvg-id; amostra 25,0% válida
+# global-john4787-world-current|https://raw.githubusercontent.com/John4787/IPTV/main/World%20-%20August%209.m3u|global/community|GLOBAL — John4787 World snapshot atual (quarentena 2026-09-11: HTTP 404 em 5 runs consecutivos)
+# sports-yisus-roxie-snapshot|https://raw.githubusercontent.com/yIsus-mEx/Sports.M3U8/main/Roxie.10.08.2026.m3u8|category/sports|ESPORTE — yIsus-mEx Roxie snapshot datado (quarentena 2026-09-11: HTTP 404 em 5 runs consecutivos)
+# fast-buddy-samsung-global|https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/samsungtvplus_all.m3u|global/fast|Samsung TV Plus global (quarentena 2026-09-11: 0/115 válidos; 1.135 testes em 10 runs)

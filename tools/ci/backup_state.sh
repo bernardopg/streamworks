@@ -15,7 +15,7 @@ DEST="${ROOT}/data/backups"
 NOTIFY="${ROOT}/tools/ci/notify_telegram.sh"
 PIPELINE_LOCK="${STREAMWORKS_PIPELINE_LOCK:-/run/lock/streamworks-pipeline.lock}"
 LOCK_WAIT="${STREAMWORKS_BACKUP_LOCK_WAIT:-14400}"
-export TZ="${STREAMWORKS_PIPELINE_TZ:-Europe/Berlin}"
+export TZ="${STREAMWORKS_PIPELINE_TZ:-America/Sao_Paulo}"
 DATE="$(date +%Y-%m-%d)"
 umask 077
 mkdir -p "$DEST"

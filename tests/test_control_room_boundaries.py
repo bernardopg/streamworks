@@ -300,8 +300,9 @@ def test_logo_proxy_rejects_unsafe_and_upstream_failures(monkeypatch) -> None:
         assert errors[-1][0] == 502
 
 
-def test_logo_proxy_limits_payload_and_writes_success(monkeypatch) -> None:
+def test_logo_proxy_limits_payload_and_writes_success(monkeypatch, tmp_path) -> None:
     handler = SimpleNamespace()
+    monkeypatch.setattr(crs, "LOGO_CACHE_DIR", tmp_path)
     store = SimpleNamespace(logo_allowed=lambda _url: True)
     errors: list[int] = []
     writes: list[tuple[bytes, str]] = []
@@ -337,6 +338,15 @@ def test_logo_proxy_limits_payload_and_writes_success(monkeypatch) -> None:
     )
     crs._logo_proxy_response(handler, store, "https://public.test/logo.png")
     assert writes == [(b"image", "image/png")]
+
+    # O segundo acesso é servido localmente mesmo se o upstream cair.
+    monkeypatch.setattr(
+        crs,
+        "urlopen",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(URLError("offline")),
+    )
+    crs._logo_proxy_response(handler, store, "https://public.test/logo.png")
+    assert writes == [(b"image", "image/png"), (b"image", "image/png")]
 
 
 def test_hls_proxy_contains_upstream_errors_and_rewrites_manifest(monkeypatch) -> None:

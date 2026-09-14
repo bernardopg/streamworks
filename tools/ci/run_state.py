@@ -1,0 +1,220 @@
+#!/usr/bin/env python3
+"""Estado estruturado e atômico das execuções operacionais do StreamWorks.
+
+Logs continuam úteis para diagnóstico, mas não são autoridade de lifecycle.
+Cada run possui um documento imutavelmente identificado por ``run_id`` e um
+ponteiro ``latest-<kind>.json`` atualizado a cada transição.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import tempfile
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+TERMINAL_STATUSES = {"completed", "failed", "skipped", "interrupted"}
+RUN_KINDS = {"daily", "full"}
+
+
+def now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _state_dir(root: Path) -> Path:
+    return root / "data" / "run-state"
+
+
+def _atomic_write(path: Path, payload: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    try:
+        os.fchmod(fd, 0o644)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(payload, handle, ensure_ascii=False, indent=2, sort_keys=True)
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, path)
+    finally:
+        try:
+            os.unlink(temporary)
+        except FileNotFoundError:
+            pass
+
+
+def _read(path: Path) -> dict[str, Any]:
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+        return value if isinstance(value, dict) else {}
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def state_path(root: Path, run_id: str) -> Path:
+    safe = "".join(ch for ch in run_id if ch.isalnum() or ch in {"-", "_"})
+    if not safe or safe != run_id:
+        raise ValueError("run_id inválido")
+    return _state_dir(root) / f"run-{safe}.json"
+
+
+def record_start(
+    root: Path,
+    *,
+    run_id: str,
+    kind: str,
+    preset: str,
+    slot: str,
+    log: str = "",
+    requested_by: str = "scheduler",
+    started_at: str | None = None,
+) -> dict[str, Any]:
+    if kind not in RUN_KINDS:
+        raise ValueError(f"kind inválido: {kind}")
+    payload: dict[str, Any] = {
+        "schema": "streamworks-run-state/v1",
+        "run_id": run_id,
+        "kind": kind,
+        "preset": preset,
+        "slot": slot,
+        "requested_by": requested_by,
+        "status": "running",
+        "started_at": started_at or now_iso(),
+        "updated_at": now_iso(),
+        "finished_at": None,
+        "exit_code": None,
+        "duration": None,
+        "log": log or None,
+    }
+    path = state_path(root, run_id)
+    existing = _read(path)
+    if existing.get("started_at"):
+        payload["started_at"] = existing["started_at"]
+    _atomic_write(path, payload)
+    _atomic_write(_state_dir(root) / f"latest-{kind}.json", payload)
+    return payload
+
+
+def record_finish(
+    root: Path,
+    *,
+    run_id: str,
+    status: str,
+    exit_code: int,
+    duration: str = "",
+    report: str = "",
+    reason: str = "",
+    finished_at: str | None = None,
+) -> dict[str, Any]:
+    if status not in TERMINAL_STATUSES:
+        raise ValueError(f"status terminal inválido: {status}")
+    path = state_path(root, run_id)
+    payload = _read(path)
+    if not payload:
+        raise FileNotFoundError(f"run sem estado inicial: {run_id}")
+    payload.update(
+        {
+            "status": status,
+            "exit_code": int(exit_code),
+            "duration": duration or None,
+            "report": report or None,
+            "reason": reason or None,
+            "finished_at": finished_at or now_iso(),
+            "updated_at": now_iso(),
+        }
+    )
+    _atomic_write(path, payload)
+    _atomic_write(_state_dir(root) / f"latest-{payload['kind']}.json", payload)
+    return payload
+
+
+def latest(root: Path, kind: str, *, terminal_only: bool = False) -> dict[str, Any]:
+    if kind not in RUN_KINDS:
+        raise ValueError(f"kind inválido: {kind}")
+    candidates: list[dict[str, Any]] = []
+    pointer = _read(_state_dir(root) / f"latest-{kind}.json")
+    if pointer:
+        candidates.append(pointer)
+    for path in _state_dir(root).glob("run-*.json"):
+        payload = _read(path)
+        if payload.get("kind") == kind:
+            candidates.append(payload)
+    if terminal_only:
+        candidates = [
+            row for row in candidates if row.get("status") in TERMINAL_STATUSES
+        ]
+    return max(
+        candidates,
+        key=lambda row: str(row.get("updated_at") or row.get("started_at") or ""),
+        default={},
+    )
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--root",
+        type=Path,
+        default=Path(os.environ.get("STREAMWORKS_ROOT", "/opt/streamworks")),
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    start = sub.add_parser("start")
+    start.add_argument("--run-id", required=True)
+    start.add_argument("--kind", choices=sorted(RUN_KINDS), required=True)
+    start.add_argument("--preset", required=True)
+    start.add_argument("--slot", required=True)
+    start.add_argument("--log", default="")
+    start.add_argument("--requested-by", default="scheduler")
+    start.add_argument("--started-at")
+
+    finish = sub.add_parser("finish")
+    finish.add_argument("--run-id", required=True)
+    finish.add_argument("--status", choices=sorted(TERMINAL_STATUSES), required=True)
+    finish.add_argument("--exit-code", type=int, required=True)
+    finish.add_argument("--duration", default="")
+    finish.add_argument("--report", default="")
+    finish.add_argument("--reason", default="")
+    finish.add_argument("--finished-at")
+
+    show = sub.add_parser("latest")
+    show.add_argument("--kind", choices=sorted(RUN_KINDS), required=True)
+    show.add_argument("--terminal-only", action="store_true")
+    return parser
+
+
+def main() -> int:
+    args = _parser().parse_args()
+    if args.command == "start":
+        payload = record_start(
+            args.root,
+            run_id=args.run_id,
+            kind=args.kind,
+            preset=args.preset,
+            slot=args.slot,
+            log=args.log,
+            requested_by=args.requested_by,
+            started_at=args.started_at,
+        )
+    elif args.command == "finish":
+        payload = record_finish(
+            args.root,
+            run_id=args.run_id,
+            status=args.status,
+            exit_code=args.exit_code,
+            duration=args.duration,
+            report=args.report,
+            reason=args.reason,
+            finished_at=args.finished_at,
+        )
+    else:
+        payload = latest(args.root, args.kind, terminal_only=args.terminal_only)
+    print(json.dumps(payload, ensure_ascii=False, sort_keys=True))
+    return 0 if payload else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

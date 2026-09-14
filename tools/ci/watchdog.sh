@@ -12,9 +12,19 @@
 # Histórico de contagens fica em logs/functional_count.history (1 linha/dia).
 
 set -euo pipefail
-export TZ="${STREAMWORKS_PIPELINE_TZ:-Europe/Berlin}"
 
-ROOT="/opt/streamworks"
+ROOT="${STREAMWORKS_ROOT:-/opt/streamworks}"
+# Carrega a configuração ANTES de resolver fuso e data. Sem isso o watchdog
+# calculava a data em outro fuso que os runners e, perto das 21h BRT, procurava
+# o log do dia seguinte e alertava "pipeline não rodou" com o pipeline saudável.
+if [ -f "${ROOT}/.env" ]; then
+  set -a
+  # shellcheck disable=SC1090,SC1091
+  . "${ROOT}/.env"
+  set +a
+fi
+export TZ="${STREAMWORKS_PIPELINE_TZ:-America/Sao_Paulo}"
+
 NOTIFY="${ROOT}/tools/ci/notify_telegram.sh"
 DATE="$(date +%Y-%m-%d)"
 LOG_FILE="${ROOT}/logs/pipeline-${DATE}.log"
@@ -23,10 +33,49 @@ HISTORY="${ROOT}/logs/functional_count.history"
 CHECK_TIMEOUT="${STREAMWORKS_WATCHDOG_CHECK_TIMEOUT:-120}"
 SOURCE_CHECK_TIMEOUT="${STREAMWORKS_WATCHDOG_SOURCE_TIMEOUT:-420}"
 
-ALERTS=""
-add_alert() {
-  ALERTS="${ALERTS}• $1
+# Severidades separadas: apenas `critical` e `warning` são acionáveis e entram
+# na contagem. `recovery`/`info` viram contexto, para que uma mensagem não
+# afirme "3 pontos requerem atenção" quando dois deles são meramente
+# informativos ou já se auto-resolveram.
+CRITICAL_ALERTS=""
+WARNING_ALERTS=""
+RECOVERY_NOTES=""
+INFO_NOTES=""
+
+add_critical() {
+  CRITICAL_ALERTS="${CRITICAL_ALERTS}• ❗ $1
 "
+}
+
+add_warning() {
+  WARNING_ALERTS="${WARNING_ALERTS}• ⚠️ $1
+"
+}
+
+add_recovery() {
+  RECOVERY_NOTES="${RECOVERY_NOTES}• ✅ $1
+"
+}
+
+add_info() {
+  INFO_NOTES="${INFO_NOTES}• ℹ️ $1
+"
+}
+
+# Compatibilidade com as checagens existentes: sem classificação explícita, o
+# evento é tratado como aviso acionável.
+add_alert() {
+  add_warning "$1"
+}
+
+add_classified() {
+  local line="$1"
+  case "${line,,}" in
+    *recuperad*|*reviveu*|*restabelecid*) add_recovery "$line" ;;
+    *crítica*|*critical*) add_critical "$line" ;;
+    *informativ*|*aguardando*) add_info "$line" ;;
+    *) add_warning "$line" ;;
+  esac
 }
 
 latest_full_success() {
@@ -60,24 +109,60 @@ if [ -n "$FULL_SUCCESS_LOG" ]; then
 fi
 
 # ── 1. Pipeline de hoje ─────────────────────────────────────────────────────
-if [ -f "$LOG_FILE" ] \
+# A autoridade é o estado terminal estruturado por run_id; o log só entra como
+# fallback em instalações que ainda não persistiram nenhum run-state.
+RUN_STATE_DIR="${ROOT}/data/run-state"
+DAILY_STATE_STATUS=""
+DAILY_STATE_DATE=""
+if [ -f "${RUN_STATE_DIR}/latest-daily.json" ]; then
+  read -r DAILY_STATE_STATUS DAILY_STATE_DATE < <(
+    "${ROOT}/.venv/bin/python" - "${RUN_STATE_DIR}/latest-daily.json" <<'PY' 2>/dev/null || true
+import json
+import sys
+from datetime import datetime
+
+try:
+    row = json.load(open(sys.argv[1], encoding="utf-8"))
+except (OSError, json.JSONDecodeError):
+    raise SystemExit(0)
+stamp = str(row.get("finished_at") or row.get("started_at") or "")
+try:
+    day = datetime.fromisoformat(stamp).astimezone().strftime("%Y-%m-%d")
+except ValueError:
+    day = ""
+print(f"{row.get('status', '')} {day}")
+PY
+  )
+fi
+
+if [ "$DAILY_STATE_STATUS" = "completed" ] && [ "$DAILY_STATE_DATE" = "$DATE" ]; then
+  : # execução diária terminou com sucesso hoje
+elif [ "$DAILY_STATE_STATUS" = "running" ]; then
+  add_info "Pipeline em execução na janela das $(date +%H:%M); aguardando estado terminal."
+elif [ "$DAILY_STATE_STATUS" = "skipped" ] && [ "$DAILY_STATE_DATE" = "$DATE" ]; then
+  add_info "Pipeline de hoje foi ignorado por lock/cooldown; nenhuma ação necessária."
+elif [ "$DAILY_STATE_STATUS" = "failed" ] && [ "$DAILY_STATE_DATE" = "$DATE" ]; then
+  add_critical "Pipeline de hoje terminou com falha (estado terminal registrado)."
+elif [ -f "$LOG_FILE" ] \
   && grep 'fim: .*status:' "$LOG_FILE" | tail -1 | grep -q "status: ok"; then
-  : # daily normal terminou com publicação saudável
+  : # fallback legado: daily normal terminou com publicação saudável
 elif [ "$FULL_COMPLETES_TODAY" -eq 1 ]; then
-  : # full-validation saudável publicou depois do último pipeline.log
+  add_recovery "Full-validation saudável publicou depois do último pipeline diário."
 elif pgrep -f run_pipeline_remote.sh >/dev/null \
   || pgrep -f run_full_validation_remote.sh >/dev/null; then
-  add_alert "Pipeline ainda em execução na janela das $(date +%H:%M); acompanhe duração e progresso."
+  add_info "Pipeline ainda em execução na janela das $(date +%H:%M); acompanhe duração e progresso."
 elif [ ! -f "$LOG_FILE" ]; then
-  add_alert "Pipeline de hoje NÃO rodou (sem log pipeline-${DATE}.log)."
+  add_critical "Pipeline de hoje NÃO rodou (sem log pipeline-${DATE}.log)."
 else
-  add_alert "Pipeline de hoje terminou SEM 'status: ok'. Veja o log."
+  add_critical "Pipeline de hoje terminou SEM 'status: ok'. Veja o log."
 fi
 
 # ── 2. Disco ────────────────────────────────────────────────────────────────
 DISK_PCT="$(df / --output=pcent | tail -1 | tr -dc '0-9')"
-if [ "$DISK_PCT" -ge 80 ]; then
-  add_alert "Disco em ${DISK_PCT}% de uso."
+if [ "$DISK_PCT" -ge 95 ]; then
+  add_critical "Disco em ${DISK_PCT}% de uso."
+elif [ "$DISK_PCT" -ge 80 ]; then
+  add_warning "Disco em ${DISK_PCT}% de uso."
 fi
 
 # ── 3. Queda de streams funcionais ──────────────────────────────────────────
@@ -91,7 +176,12 @@ if [ -f "$FUNCTIONAL" ]; then
   DROP_THRESHOLD="${IPTV_WATCHDOG_DROP_PCT:-15}"
   KEEP_PCT=$((100 - DROP_THRESHOLD))
   if [ -n "${LAST:-}" ] && [ "$LAST" -gt 0 ] && [ "$COUNT" -lt $((LAST * KEEP_PCT / 100)) ]; then
-    add_alert "Streams funcionais caíram de ${LAST} para ${COUNT} (-$(( (LAST - COUNT) * 100 / LAST ))%). Fonte pode ter quebrado."
+    DROP_PCT=$(( (LAST - COUNT) * 100 / LAST ))
+    if [ "$DROP_PCT" -ge 30 ]; then
+      add_critical "Streams funcionais caíram de ${LAST} para ${COUNT} (-${DROP_PCT}%). Fonte pode ter quebrado."
+    else
+      add_warning "Streams funcionais caíram de ${LAST} para ${COUNT} (-${DROP_PCT}%). Fonte pode ter quebrado."
+    fi
   fi
   # Uma linha por publicação distinta; mantém compatibilidade com o formato
   # legado de duas colunas e captura as duas rodadas diárias.
@@ -99,14 +189,14 @@ if [ -f "$FUNCTIONAL" ]; then
     echo "$(date -Is) ${COUNT}" >> "$HISTORY"
   fi
 else
-  add_alert "Playlist funcional não existe (${FUNCTIONAL})."
+  add_critical "Playlist funcional não existe (${FUNCTIONAL})."
 fi
 
 # ── 3c. Saúde comparativa robusta (mediana das últimas execuções) ─────────
-if PERFORMANCE_ALERTS="$(timeout "$CHECK_TIMEOUT" ${ROOT}/.venv/bin/python \
-  ${ROOT}/tools/ci/check_performance.py 2>&1)"; then
+if PERFORMANCE_ALERTS="$(timeout "$CHECK_TIMEOUT" "${ROOT}/.venv/bin/python" \
+  "${ROOT}/tools/ci/check_performance.py" 2>&1)"; then
   while IFS= read -r line; do
-    [ -n "$line" ] && add_alert "$line"
+    [ -n "$line" ] && add_classified "$line"
   done <<EOF_PERFORMANCE
 $PERFORMANCE_ALERTS
 EOF_PERFORMANCE
@@ -121,7 +211,7 @@ for alert in host_concentration_alerts():
     print(alert)
 ' 2>&1)"; then
   while IFS= read -r line; do
-    [ -n "$line" ] && add_alert "$line"
+    [ -n "$line" ] && add_classified "$line"
   done <<EOF_HOSTS
 $HOST_ALERTS
 EOF_HOSTS
@@ -141,7 +231,7 @@ else
 fi
 if [ -n "$SOURCE_ALERTS" ]; then
   while IFS= read -r line; do
-    [ -n "$line" ] && add_alert "$line"
+    [ -n "$line" ] && add_classified "$line"
   done <<EOF_SOURCES
 $SOURCE_ALERTS
 EOF_SOURCES
@@ -163,11 +253,11 @@ fi
 # ── 4c. Frescor da full-validation e orçamento do catálogo ─────────────────
 FULL_MAX_AGE_DAYS="${IPTV_FULL_VALIDATION_MAX_AGE_DAYS:-8}"
 if [ -z "$FULL_SUCCESS_LOG" ]; then
-  add_alert "Full-validation nunca concluiu com sucesso."
+  add_critical "Full-validation nunca concluiu com sucesso."
 else
   FULL_AGE_SECONDS=$(( $(date +%s) - $(stat -c %Y "$FULL_SUCCESS_LOG") ))
   if [ "$FULL_AGE_SECONDS" -gt $((FULL_MAX_AGE_DAYS * 86400)) ]; then
-    add_alert "Full-validation está há $((FULL_AGE_SECONDS / 86400)) dias sem sucesso (SLO: ${FULL_MAX_AGE_DAYS}d)."
+    add_warning "Full-validation está há $((FULL_AGE_SECONDS / 86400)) dias sem sucesso (SLO: ${FULL_MAX_AGE_DAYS}d)."
   fi
 fi
 
@@ -187,23 +277,53 @@ from iptv_pipeline import catalog_active_status
 status = catalog_active_status()
 sys.exit(0 if status.get("ready") or status.get("reason") == "active_pointer_missing" else 1)
 ' 2>/dev/null; then
-  add_alert "Catálogo: ponteiro active existe mas evidência está inválida — dailies operando como shadow."
+  add_critical "Catálogo: ponteiro active existe mas evidência está inválida — dailies operando como shadow."
 fi
 
 # ── 6. Dashboard compacto fresco e coerente com a playlist publicada ────────
-if ! DASHBOARD_HEALTH="$(timeout "$CHECK_TIMEOUT" ${ROOT}/.venv/bin/python \
-  ${ROOT}/tools/ci/publish_status.py --root ${ROOT} --check-dashboard 2>&1)"; then
-  add_alert "Dashboard operacional inválido: ${DASHBOARD_HEALTH:-sem detalhe}."
+if ! DASHBOARD_HEALTH="$(timeout "$CHECK_TIMEOUT" "${ROOT}/.venv/bin/python" \
+  "${ROOT}/tools/ci/publish_status.py" --root "${ROOT}" --check-dashboard 2>&1)"; then
+  add_critical "Dashboard operacional inválido: ${DASHBOARD_HEALTH:-sem detalhe}."
 fi
 
 # ── Notificação ─────────────────────────────────────────────────────────────
-if [ -n "$ALERTS" ]; then
-  "$NOTIFY" --warn "Watchdog" "$ALERTS" || true
+ACTIONABLE="${CRITICAL_ALERTS}${WARNING_ALERTS}"
+CONTEXT="${RECOVERY_NOTES}${INFO_NOTES}"
+
+if [ -n "$ACTIONABLE" ]; then
+  ALERT_COUNT="$(printf '%s' "$ACTIONABLE" | grep -c '^•')"
+  if [ -n "$CRITICAL_ALERTS" ]; then
+    SEVERITY_FLAG="--error"
+    SEVERITY_LABEL="🔴 crítico"
+  else
+    SEVERITY_FLAG="--warn"
+    SEVERITY_LABEL="🟡 aviso"
+  fi
+  BODY="🕒 $(date '+%F %R %Z')
+
+${SEVERITY_LABEL} — ${ALERT_COUNT} ponto(s) requer(em) atenção
+${ACTIONABLE}${CONTEXT:+
+ℹ️ Contexto (não acionável)
+${CONTEXT}}
+📍 Situação atual
+• Streams funcionais: ${COUNT:-?}
+• Disco: ${DISK_PCT}% usado
+• Full-validation: SLO de ${FULL_MAX_AGE_DAYS} dias
+
+➡️ Próximos passos
+• /status para execução, preset e estimativa
+• /logs 30 para o log ativo
+• /full overpowered para uma validação total quando não houver job ativo"
+  STREAMWORKS_TELEGRAM_EVENT_KEY="watchdog:$(date '+%Y-%m-%dT%H'):$(printf '%s' "$ACTIONABLE" | sha256sum | cut -c1-16)" \
+    "$NOTIFY" "$SEVERITY_FLAG" "⚠️ StreamWorks Watchdog" "$BODY" || true
   # Anexa o log de hoje se existir e o problema for do pipeline
   if [ -f "$LOG_FILE" ] && ! grep 'fim: .*status:' "$LOG_FILE" | tail -1 | grep -q "status: ok"; then
     "$NOTIFY" --file "$LOG_FILE" || true
   fi
-  echo "$(date '+%F %T') alertas enviados: $(printf '%s' "$ALERTS" | grep -c '^•')"
+  echo "$(date '+%F %T') alertas acionáveis enviados: ${ALERT_COUNT}"
 else
+  if [ -n "$CONTEXT" ]; then
+    printf '%s' "$CONTEXT" | sed "s/^/$(date '+%F %T') contexto: /"
+  fi
   echo "$(date '+%F %T') ok (functional=${COUNT:-?}, disk=${DISK_PCT}%)"
 fi

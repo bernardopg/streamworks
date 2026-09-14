@@ -149,7 +149,25 @@ def test_performance_never_reports_healthy_below_absolute_success_floor() -> Non
         {"date": "2026-08-12", "valid": 15100, "total": 45000, "success_rate": 34.2},
         {"date": "2026-08-13", "valid": 15200, "total": 45000, "success_rate": 34.4},
     ]
-    performance = iptv_pipeline._performance_summary(
+    collapsed = iptv_pipeline._performance_summary(
+        today="2026-08-14",
+        metrics={
+            "validated_entries": 5000,
+            "checked_entries": 45000,
+            "validation_not_tested": 0,
+            "normalized_entries": 45000,
+            "logos_accessible": 10000,
+        },
+        history=history,
+        source_health={"fetch_total": 100, "fetch_failed": 0},
+    )
+
+    assert collapsed["status"] == "critical"
+    assert any(alert["code"] == "below_success_slo" for alert in collapsed["alerts"])
+
+    # Série normal (21-40%): o piso antigo de 45% marcava critical em todos os
+    # runs; o piso de colapso (20%) deixa passar e os gates relativos julgam.
+    normal = iptv_pipeline._performance_summary(
         today="2026-08-14",
         metrics={
             "validated_entries": 15300,
@@ -161,6 +179,25 @@ def test_performance_never_reports_healthy_below_absolute_success_floor() -> Non
         history=history,
         source_health={"fetch_total": 100, "fetch_failed": 0},
     )
+    assert not any(alert["code"] == "below_success_slo" for alert in normal["alerts"])
 
-    assert performance["status"] == "critical"
-    assert any(alert["code"] == "below_success_slo" for alert in performance["alerts"])
+
+def test_source_health_classifies_fetch_failure_reasons(project_env) -> None:
+    summary = iptv_pipeline._source_health_summary(
+        fetch_rows=[
+            {"name": "dns", "status": "fail", "detail": "DNS não resolve"},
+            {"name": "timeout", "status": "fail", "detail": "timed out"},
+            {"name": "mirror", "status": "fail", "detail": "cache expirado sem mirror"},
+            {"name": "client", "status": "fail", "detail": "http=404"},
+            {"name": "ok", "status": "ok", "detail": "http=200"},
+        ],
+        ranking=[],
+        previous_ranking=[],
+    )
+
+    assert summary["failure_reasons"] == {
+        "dns": 1,
+        "http_4xx": 1,
+        "mirror_expired": 1,
+        "timeout": 1,
+    }

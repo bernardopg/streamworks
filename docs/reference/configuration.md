@@ -163,6 +163,35 @@ aguasdecoco.cdnxjp.space
 update.miicrosoft.es
 ```
 
+O container enxerga só a cópia viva (`STREAMWORKS_CONFIG_DIR`); o repo é a
+fonte versionada e o bot/host-block mutam o vivo. Sincronizar com:
+
+```bash
+python3 tools/ci/sync_config.py          # dry-run
+python3 tools/ci/sync_config.py --apply  # une blocked_hosts nos dois lados
+python3 tools/ci/sync_config.py --apply --pull-sources  # traz sources do vivo (backup .bak)
+```
+
+`sources.txt` nunca é escrito sem `--pull-sources` (o vivo vence, pois
+quarentenas/revives do bot são mais novos).
+
+### Auditoria de autenticação/headers (2026-09-12)
+
+- `IPTV-Nexus` publica os requisitos úteis dentro da própria playlist como
+  `#EXTVLCOPT:http-user-agent` e `#EXTVLCOPT:http-referrer`; o pipeline os
+  preserva e aplica. O README só acrescenta o aviso de geoblocking.
+- `ParaTV` não documenta cookies, credenciais, tokens nem headers adicionais.
+- `Zaman-Topu/Ip-tv-Collection` marca streams `GEO` como dependentes de VPN,
+  mas não oferece autenticação reutilizável.
+- `tenorioabsgit/IPTV` não possui instrução de autenticação/configuração.
+- `jmp2.uk` não exige configuração do cliente: ele emite um redirect com token
+  Pluto de curta duração. Após 699 respostas 403 no full anterior, voltou a
+  responder 200 e passou no ffmpeg em 2026-09-12; portanto não deve ser
+  bloqueado nem ter seu 403 reutilizado do cache.
+
+Hosts sem sucesso em três full runs ficam em `blocked_hosts.txt`; falhas apenas
+geográficas ou temporárias não justificam bloquear uma fonte inteira.
+
 ---
 
 ## `config/epgs.txt`
@@ -380,6 +409,15 @@ Todas sobrescrevem os padrões do código sem alterar arquivos de config.
 | `IPTV_CACHE_TTL_DEFINITIVE_INVALID` | `IPTV_CACHE_TTL_INVALID` | TTL para falhas não transitórias                              |
 | `IPTV_CACHE_INCREMENTAL_VACUUM_PAGES` | `0` | Páginas de compactação incremental após expurgo; `0` evita compactar no caminho diário |
 | `IPTV_CACHE_BATCHED` | `1` | Usa leitura/escrita SQLite em lote; `0` restaura temporariamente o caminho unitário para diagnóstico/rollback |
+| `IPTV_CACHE_FLUSH_BATCH_SIZE` | `500` | Resultados acumulados antes de cada checkpoint SQLite durante a validação |
+| `IPTV_VALIDATION_CACHE_PATH` | `data/validation_cache.db` | Caminho do cache; full-validation aponta para arquivo privado do run e promove somente após o gate |
+| `IPTV_RESOURCE_SAMPLE_SECONDS` | `15` | Intervalo da telemetria agregada de RSS, FDs e processos ffmpeg |
+| `IPTV_RESOURCE_MAX_SAMPLES` | `240` | Limite da série retida; máximos continuam sendo atualizados após o limite |
+| `STREAMWORKS_FULL_COOLDOWN_SECONDS` | `21600` | Janela que evita repetir full-validation com fingerprint idêntico |
+| `STREAMWORKS_FULL_FORCE` | `0` | `1` permite repetir uma full idêntica dentro do cooldown |
+| `STREAMWORKS_INTERMEDIATE_MAX_AGE_DAYS` | `14` | Retenção de diretórios regeneráveis em `raw/merged/normalized` |
+| `STREAMWORKS_RUN_CACHE_MAX_AGE_DAYS` | `2` | Retenção de caches privados órfãos/interrompidos |
+| `STREAMWORKS_QUEUE_HISTORY_MAX_AGE_DAYS` | `30` | Retenção dos estados terminais da fila de pipelines |
 
 O cache fica em `data/validation_cache.db` (SQLite, WAL mode, thread-safe).
 As chaves normalizam apenas host/esquema, porta-padrão, fragmento e `?` vazio;
@@ -485,11 +523,30 @@ verificação de reprodução.
 | `IPTV_DISCOVER_FETCH_BACKOFF` | `1` | Aplica backoff exponencial somente às fontes descobertas; fontes versionadas em `sources.txt` nunca são puladas. |
 | `IPTV_DISCOVER_FETCH_BACKOFF_MIN_FAILURES` | `3` | Falhas reais consecutivas antes de pular uma rodada. Sucesso ou recuperação após tentativa real zera o estado. |
 | `IPTV_DISCOVER_FETCH_BACKOFF_MAX_RUNS` | `14` | Teto de rodadas puladas na sequência 1, 2, 4, 8 e 14. Em rodada pulada, só cache raw recente pode ser reutilizado; não há request nem tentativa de mirror. |
-| `IPTV_HTTP_MAX_CONNECTIONS` | `IPTV_WORKERS` | Máximo de conexões no lote HTTP. |
+| `IPTV_HTTP_MAX_CONNECTIONS` | `IPTV_WORKERS` | Máximo de conexões na fase ativa/downloads. |
+| `IPTV_HTTP_PREFLIGHT_MAX_CONNECTIONS` | `64` | Teto só do preflight (sem ffmpeg concorrente): puro I/O com requests de 4s; limiar de HTTP puro medido em 64 conns. |
 | `IPTV_HTTP_MAX_PER_HOST` | `8` | Orçamento inicial por host; 429 e falhas transitórias o reduzem. |
 | `IPTV_HTTP_MAX_BYTES` | `32768` | Limite de bytes para preflight, manifesto HLS e Range progressivo. |
-| `IPTV_HTTP_RETRIES` | `1` | Retries para GET de preflight em timeout/DNS/conexão, 429 e 5xx. |
+| `IPTV_HTTP_RETRIES` | `0` | Retries do preflight. Transitórios (timeout/DNS/5xx) são adiados ao probe ativo com timeout cheio, então retry só re-esperava 4s sem mudar vereditos. |
+| `IPTV_ACTIVE_ADAPTIVE_TIMEOUT` | `1` | Timeout ativo menor para URLs com preflight lento (fail-fast em host congestionado). `0` volta ao timeout único. |
+| `IPTV_ACTIVE_SLOW_HOST_MS` | `3000` | Latência de preflight a partir da qual o probe usa o teto reduzido. |
+| `IPTV_ACTIVE_SLOW_HOST_TIMEOUT` | `12` | Teto reduzido (nível overpowered, que já entregava 21% de válidos). |
 | `IPTV_HTTP_RETRY_BUDGET_PER_HOST` | `2` | Máximo total de retries HTTP por host a cada execução. |
+| `IPTV_CACHE_REUSE_INVALID` | `1` | Reutiliza negativos dentro do TTL. O runner full define `0` para revalidar todo negativo, inclusive 000/DNS/timeouts e 401/403 temporários. |
+| `IPTV_ACTIVE_TRANSIENT_RETRIES` | `1` | Número de retries transitórios. Com `IPTV_ACTIVE_DEFERRED_RETRIES=1`, são executados numa segunda passagem após a fila principal. |
+| `IPTV_ACTIVE_DEFERRED_RETRIES` | `1` | Adia retries de timeout/conexão/5xx/429 para não bloquear candidatos rápidos. |
+| `IPTV_ACTIVE_FIRST_PASS_TIMEOUT` | `8` | Timeout curto da primeira passagem ativa quando retries tardios estão ligados. |
+| `IPTV_ACTIVE_DEFERRED_RETRY_LIMIT` | `2000` | Teto de candidatos da segunda passagem, priorizando URLs anteriormente válidas e aprovadas no preflight. O runner full sobrescreve com `STREAMWORKS_FULL_DEFERRED_RETRY_LIMIT` (padrão `10000`) para cobrir a fila transitória observada. |
+| `IPTV_HOST_CIRCUIT_BREAKER` | `1` | Abre budget por host após falhas consecutivas; itens pulados são `not_tested`, nunca inválidos. |
+| `IPTV_HOST_CIRCUIT_PROBE_EVERY` | `50` | Intervalo de itens pulados entre sondas de meia-abertura. |
+| `IPTV_FULL_GATE_MODE` | `audit` | `audit` grava `quality-*.json` e só avisa; `enforcing` volta a levantar `RuntimeError` e bloquear. |
+| `IPTV_FULL_MAX_TRANSIENT_PCT` | `15.0` | Teto de `transient_unresolved` do full gate (folga sobre os 27.4% de 2026-09-08). |
+| `IPTV_AUTO_QUARANTINE_TRANSIENT_HOSTS` | `0` | Com `1`, anexa hosts com circuito aberto a `blocked_hosts.txt` com TTL 14d. `0` só expõe `transient_host_suggestions` no relatório. |
+
+`ranking.csv` e `validation.json.source_ranking` expõem contribuição válida única,
+estabilidade e churn aproximado de status em 30 dias, tempo desperdiçado e custo
+de probe por válido fresco. O ranking usa contribuição/estabilidade primeiro e
+custo como desempate; taxa bruta isolada não remove uma fonte.
 
 Quando existe proxy SOCKS/Tor, o preflight assíncrono retorna ao caminho
 `curl`, que preserva DNS remoto (`socks5h`) sem exigir uma segunda biblioteca
@@ -499,58 +556,75 @@ streams efetivamente inválidos.
 
 ### Scanner de logos (P3)
 
-`streamworks logos` prioriza logos declaradas por `tvg-logo` e tenta o catálogo
-curado para entradas sem logo. A árvore real do `tv-logo/tv-logos` é indexada
-por país e alias exato; as URLs usam o SHA imutável listado pela API, portanto o
-scanner não fabrica caminhos. O manifesto fica em
-`data/cache/tv_logos_index.json`, é revalidado com ETag e continua utilizável
-em modo stale se o GitHub estiver temporariamente indisponível.
+`streamworks logos` prioriza a logo declarada, depois o índice oficial do
+`iptv-org` por `tvg-id`, aliases exatos e o índice curado `tv-logo/tv-logos`.
+Correspondência fuzzy permanece desativada. O scanner usa um User-Agent
+identificável — exigido pela Wikimedia —, valida conteúdo e redirects, bloqueia
+redes privadas e não herda proxies do ambiente.
 
-Esta é uma etapa independente e nunca remove streams da playlist funcional.
-URLs fora de HTTP(S), sem DNS público ou que resolvam para redes privadas são
-bloqueadas inclusive após redirects e durante a resolução usada na conexão. O
-scanner não herda proxies do ambiente, limita concorrência por host e revalida
-itens expirados com ETag/Last-Modified. O resultado fica em
-`data/reports/<data>/logo_report.json` e no catálogo local; URLs são persistidas
-somente como HMAC opaca e referência sem valores de query. Hosts com amostra
-mínima, zero sucesso e apenas falhas definitivas mantêm o cache por URL, mas
-observações redundantes dos runs seguintes são compactadas.
+HTTP 429 é transitório: tem TTL curto, ativa cooldown para o host e não entra na
+compactação de hosts mortos. Hosts sensíveis, por padrão `i.imgur.com`, são
+serializados, espaçados e limitados por run. URLs excedentes ficam `deferred` e
+voltam nos dailies seguintes; uma logo adiada ainda pode ser substituída no mesmo
+run por um fallback verificado.
 
-O relatório complementar `logo_unmatched.json` ordena os títulos ainda ausentes
-do índice por país, título normalizado, volume e fontes. Ele não contém URLs,
-queries ou credenciais: serve para confirmar o arquivo real e adicionar aliases
-exatos de maior impacto. Correspondência fuzzy permanece desativada.
+Corpos já validados são armazenados em `data/cache/logo_proxy`, por chave SHA-256
+opaca e com orçamento LRU. O control-room serve esse conteúdo no proxy sem novo
+hotlink. Falha de cache nunca afeta a playlist funcional.
+
+A herança entre canais equivalentes tenta primeiro `tvg-id` exato + país e depois
+título saneado + país. O relatório `logo_unmatched.json` usa o mesmo saneamento
+de ruído de fonte/contêiner do lookup e não expõe URLs, queries ou credenciais.
+`streams_with_accessible_logo` e os cortes por fonte/país incluem heranças; o
+campo `*_before_reuse` preserva a medição anterior para comparação.
 
 | Variável | Padrão | Descrição |
 | --- | --- | --- |
-| `IPTV_LOGO_SCAN` | `1` | Inclui o scanner no `streamworks daily`; `0` é rollback operacional. |
-| `IPTV_LOGO_TIMEOUT` | `8` | Timeout por logo em segundos. |
-| `IPTV_LOGO_MAX_BYTES` | `2097152` | Tamanho máximo lido para uma imagem. |
-| `IPTV_LOGO_CONCURRENCY` | `8` | Máximo de downloads de logo simultâneos. |
-| `IPTV_LOGO_MAX_PER_HOST` | `4` | Máximo simultâneo contra um mesmo host. |
-| `IPTV_LOGO_TTL` | `86400` | TTL em segundos da observação; evita novo GET da mesma URL. |
-| `IPTV_LOGO_NEGATIVE_TTL` | `604800` | TTL de 404/410, URL inválida ou bloqueada; evita repetir falhas permanentes por 7 dias. |
-| `IPTV_LOGO_ADOPT` | `1` | Reescreve `tvg-logo` nas playlists da execução com a logo verificada. |
-| `IPTV_LOGO_INDEX_TTL` | `604800` | TTL do manifesto real do `tv-logos`; após expirar, usa ETag e preserva o último índice válido em falha transitória. |
-| `IPTV_LOGO_INDEX_TIMEOUT` | `10` | Timeout em segundos para atualizar o índice fixo do GitHub. |
-| `IPTV_LOGO_DEAD_HOST_MIN_URLS` | `20` | Amostra mínima de URLs únicas para compactar observações redundantes de um host com 0% de acesso e somente falhas definitivas. |
-| `IPTV_LOGO_UNMATCHED_REPORT_LIMIT` | `1000` | Máximo de títulos distintos no ranking sanitizado `logo_unmatched.json`; `0` mantém somente os totais. |
-| `IPTV_LOGO_SIBLING_REUSE` | `1` | O mesmo canal vindo de outra fonte herda a logo já verificada no run, sem nenhuma requisição nova. A identidade é título normalizado + país, então não mistura homônimos de mercados diferentes. |
+| `IPTV_LOGO_SCAN` | `1` | Inclui o scanner no daily; `0` desativa a etapa. |
+| `IPTV_LOGO_TIMEOUT` | `8` | Timeout por tentativa, em segundos. |
+| `IPTV_LOGO_MAX_BYTES` | `2097152` | Máximo lido por imagem. |
+| `IPTV_LOGO_CONCURRENCY` | `8` | Downloads globais simultâneos. |
+| `IPTV_LOGO_MAX_PER_HOST` | `4` | Conexões simultâneas por host comum. |
+| `IPTV_LOGO_TTL` | `86400` | TTL de uma observação normal. |
+| `IPTV_LOGO_NEGATIVE_TTL` | `604800` | TTL de falha definitiva, como 404/410 ou imagem inválida. |
+| `IPTV_LOGO_TRANSIENT_TTL` | `900` | TTL curto de 429, cooldown ou orçamento esgotado. |
+| `IPTV_LOGO_USER_AGENT` | `StreamWorks-logo-index/1 (...)` | Identidade HTTP enviada a CDNs e Wikimedia. |
+| `IPTV_LOGO_RATE_LIMITED_HOSTS` | `i.imgur.com` | Hosts que recebem pacing e orçamento especial. |
+| `IPTV_LOGO_RATE_LIMIT_HOST_BUDGET` | `300` | Requests máximos por host sensível e run. |
+| `IPTV_LOGO_RATE_LIMIT_HOST_INTERVAL` | `0.2` | Intervalo mínimo entre requests ao host sensível. |
+| `IPTV_LOGO_RATE_LIMIT_COOLDOWN` | `300` | Cooldown mínimo após 429; `Retry-After` maior prevalece. |
+| `IPTV_LOGO_CANDIDATE_LIMIT` | `5` | Máximo de candidatos ordenados por entrada. |
+| `IPTV_LOGO_CACHE_MAX_BYTES` | `536870912` | Orçamento LRU do cache compartilhado com o proxy. |
+| `IPTV_LOGO_PROXY_CACHE_TTL` | `604800` | Retenção do corpo no proxy antes de buscar upstream. |
+| `IPTV_LOGO_ADOPT` | `1` | Reescreve `tvg-logo` com fallback verificado. |
+| `IPTV_LOGO_INDEX_TTL` | `604800` | TTL dos índices, revalidados por ETag. |
+| `IPTV_LOGO_INDEX_TIMEOUT` | `10` | Timeout para atualizar os índices. |
+| `IPTV_LOGO_DEAD_HOST_MIN_URLS` | `20` | Amostra mínima para compactar host definitivamente morto. |
+| `IPTV_LOGO_UNMATCHED_REPORT_LIMIT` | `1000` | Limite do ranking sanitizado para curadoria. |
+| `IPTV_LOGO_SIBLING_REUSE` | `1` | Herda primeiro por `tvg-id` exato + país e depois por título saneado + país. |
 
 ### Saúde comparativa, discovery e watchdog
 
-Cada `run_id` entra em `data/performance_history.json`; portanto as rodadas das
-02:00 e 14:00 são pontos distintos. O gate usa mediana das últimas sete
-execuções, compara também com a execução imediatamente anterior e não confunde
-sucesso técnico da publicação com saúde do catálogo.
+Cada `run_id` entra no schema v2 de `data/performance_history.json` com
+`run_kind`, `preset`, `slot`, `config_hash`, `image_digest`, `egress_id` opaco e
+`cohort_key`. O gate usa a mediana das últimas sete execuções da mesma coorte:
+daily/full, preset, janela, configuração, imagem ou egress diferentes não são
+misturados. Sem histórico comparável, `vs_baseline` e `vs_previous` ficam
+`null` e o estado é `warming_up`; sucesso técnico da publicação continua
+separado da saúde do catálogo.
 
 | Variável | Padrão | Descrição |
 | --- | --- | --- |
-| `STREAMWORKS_DISCOVERY_SCHEDULE` | `daily` | Descoberta na rodada das 02:00; aceita `weekly`, `always` e `off`. A rodada das 14:00 reutiliza o inventário. |
+| `STREAMWORKS_DISCOVERY_SCHEDULE` | `weekly` | No Docker, executa discovery apenas na rodada das 02:00 de sábado; aceita `daily`, `always` e `off`. As demais rodadas reutilizam o inventário e o backoff/ETag das fontes. |
+| `STREAMWORKS_PIPELINE_TZ` | `America/Sao_Paulo` | Fuso único de cron, runners, watchdog, bot e backup; evita procurar o relatório do dia seguinte antes da meia-noite local. |
+| `STREAMWORKS_RUN_ID` | UUID gerado | Correlação interna propagada por fila, runner, relatórios, estado e Telegram. Normalmente não deve ser definida manualmente. |
+| `STREAMWORKS_RUN_SLOT` | `manual`/`queued` | Identifica a janela/coorte operacional do run; o runner da fila injeta o valor. |
+| `STREAMWORKS_TELEGRAM_EVENT_KEY` | vazio | Chave interna `run_id:event_type`; quando presente, o envio passa pela outbox e ledger idempotente. |
 | `IPTV_HEALTH_VALID_WARN_PCT` | `8` | Queda percentual de streams funcionais contra a mediana que degrada a publicação. |
 | `IPTV_HEALTH_VALID_CRITICAL_PCT` | `15` | Queda percentual que classifica degradação crítica. |
 | `IPTV_HEALTH_RATE_WARN_PP` | `5` | Queda em pontos percentuais da taxa de sucesso para aviso. |
 | `IPTV_HEALTH_RATE_CRITICAL_PP` | `10` | Queda em pontos percentuais da taxa para estado crítico. |
+| `IPTV_HEALTH_SUCCESS_MIN_PCT` | `20` | Piso absoluto (detector de colapso do validador). Regressões normais usam os gates relativos à mediana; 45% antigo disparava critical em todos os runs da série 21–40%. |
 | `IPTV_WATCHDOG_DROP_PCT` | `15` | Proteção simples adicional contra queda entre playlists consecutivas. |
 | `IPTV_SOURCE_FAILURE_STREAK` | `2` | Falhas consecutivas para declarar source ativa quebrada. |
 | `IPTV_SOURCE_RECOVERY_STREAK` | `2` | Sucessos consecutivos para declarar recuperação de source ativa. |
@@ -657,7 +731,10 @@ IPTV_HOST_CONCURRENCY=2 IPTV_HOST_DELAY_MS=500 streamworks validate --timeout 30
 streamworks validate --preset fast
 streamworks validate --preset turbo
 streamworks validate --preset max
-streamworks full-validation --preset overnight
+streamworks validate --preset overpowered  # 56 workers / 12s, para hosts com ampla RAM/CPU
+streamworks validate --preset sweet-full    # 32 workers / 14s, equilíbrio cobertura x tempo (default da full)
+streamworks validate --preset sweet-daily   # 16 workers / 24s, equilíbrio do daily com cache (default do daily)
+streamworks full-validation --preset sweet-full
 ```
 
 ### Desativar cache para comparação limpa

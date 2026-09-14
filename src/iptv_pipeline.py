@@ -16,6 +16,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import socket
 import sqlite3
 import statistics
@@ -30,10 +31,13 @@ import zlib
 from collections.abc import Set as AbstractSet
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+
+from iptv_presets import VALIDATION_PRESETS
+from iptv_quality import full_quality_gate
 from typing import Any, Callable, Generator, Iterable, Iterator, cast
-from urllib.parse import parse_qsl, urlencode, urljoin, urlparse, urlsplit
+from urllib.parse import parse_qsl, unquote, urlencode, urljoin, urlparse, urlsplit
 from urllib.request import OpenerDirector, ProxyHandler, Request, build_opener, urlopen
 
 from iptv_catalog import (
@@ -53,18 +57,27 @@ from iptv_catalog import (
     sanitize_url,
 )
 from iptv_http import (
+    AdaptiveHostController,
     FailureKind,
     HttpDownloadJob,
     HttpDownloadResult,
     HttpValidationResult,
     run_http_download_batch,
     run_http_validation_batch,
+    http_batch_scope,
     socks_proxy_configured,
 )
 from iptv_logo import (
     ChannelLogoIndex,
     LogoResult,
+    LogoScanState,
+    LOGO_RATE_LIMITED_HOSTS,
+    LOGO_USER_AGENT,
+    _denoise_logo_title,
+    _source_noise_tokens,
+    _logo_slug,
     load_channel_logo_index,
+    load_logo_aliases,
     load_tv_logo_index,
     logo_candidates,
     normalize_logo_reference,
@@ -266,18 +279,6 @@ DEFAULT_VALIDATION_INFLIGHT_FACTOR = int(
     os.environ.get("IPTV_VALIDATION_INFLIGHT_FACTOR", "4")
 )
 
-# Presets de validação nomeados
-VALIDATION_PRESETS: dict[str, dict[str, int]] = {
-    "fast": {"workers": 64, "timeout": 5},
-    "turbo": {"workers": 96, "timeout": 4},
-    "max": {"workers": 128, "timeout": 4},
-    "moderate": {"workers": 32, "timeout": 15},
-    "thorough": {"workers": 16, "timeout": 30},
-    "overnight": {"workers": 8, "timeout": 60},
-    # Otimizado para Tor/SOCKS: poucos workers (latência + cortesia aos exit-nodes)
-    # e timeout alto pra acomodar o preflight elevado.
-    "tor": {"workers": 8, "timeout": 30},
-}
 # Publica ``group-title`` canônico (taxonomia de ``classify_category``) em vez
 # do grupo cru da fonte. ``IPTV_CANONICAL_GROUPS=0`` reverte sem reprocessar,
 # porque o grupo original fica preservado em ``iptv-group-raw``.
@@ -309,8 +310,13 @@ DEFAULT_DISCOVER_FETCH_BACKOFF_MAX_RUNS = max(
     1, int(os.environ.get("IPTV_DISCOVER_FETCH_BACKOFF_MAX_RUNS", "14"))
 )
 
-# Feature: validation cache (IPTV_CACHE_TTL=0 desativa)
-VALIDATION_CACHE_PATH = DATA_DIR / "validation_cache.db"
+# Feature: validation cache (IPTV_CACHE_TTL=0 desativa). Full-validations usam
+# um caminho privado por run, semeado a partir do cache ativo pelo runner
+# (fim do re-teste de ~40k URLs do zero: cache_hits=0 nas 5 fulls até 09-08),
+# e só o promovem ao cache ativo depois do gate.
+VALIDATION_CACHE_PATH = Path(
+    os.environ.get("IPTV_VALIDATION_CACHE_PATH", str(DATA_DIR / "validation_cache.db"))
+)
 DEFAULT_CACHE_TTL = int(os.environ.get("IPTV_CACHE_TTL", "604800"))
 DEFAULT_CACHE_TTL_VALID = int(
     os.environ.get("IPTV_CACHE_TTL_VALID", str(DEFAULT_CACHE_TTL))
@@ -323,6 +329,13 @@ DEFAULT_CACHE_INCREMENTAL_VACUUM_PAGES = int(
     os.environ.get("IPTV_CACHE_INCREMENTAL_VACUUM_PAGES", "0")
 )
 DEFAULT_CACHE_BATCHED = _env_flag("IPTV_CACHE_BATCHED", True)
+# Full-validations podem forçar o re-teste de todo negativo. Isso evita que
+# 000/DNS/timeouts e até 401/403 temporários (como os redirects do jmp2.uk)
+# contaminem a rodada seguinte durante todo o TTL do cache.
+DEFAULT_CACHE_REUSE_INVALID = _env_flag("IPTV_CACHE_REUSE_INVALID", True)
+DEFAULT_CACHE_FLUSH_BATCH_SIZE = max(
+    1, int(os.environ.get("IPTV_CACHE_FLUSH_BATCH_SIZE", "500"))
+)
 # Amostra determinística dos cache hits revalidada em toda rodada. Evita que o
 # número de "válidos" seja interpretado como teste atual e mede o desvio do
 # cache sem transformar o daily em full-validation. Zero desabilita.
@@ -332,12 +345,17 @@ try:
     )
 except ValueError:
     DEFAULT_CACHE_REVALIDATE_SAMPLE_PCT = 5.0
+# Loop vicioso quebrado em 2026-09-09: com confirm=50/min_samples=5, a queda de
+# qualidade dos dailies da tarde degradava hosts na amostra, o TTL válido
+# encolhia para 1h, o run seguinte re-testava ~11k entradas e virava 3h43m —
+# e a carga extra gerava mais transientes. confirm=30 exige fracasso real
+# (<30% de confirmação) para degradar; min_samples=20 evita degradar por ruído.
 DEFAULT_CACHE_ADAPTIVE_MIN_SAMPLES = max(
-    1, int(os.environ.get("IPTV_CACHE_ADAPTIVE_MIN_SAMPLES", "5"))
+    1, int(os.environ.get("IPTV_CACHE_ADAPTIVE_MIN_SAMPLES", "20"))
 )
 DEFAULT_CACHE_ADAPTIVE_CONFIRM_PCT = min(
     100.0,
-    max(0.0, float(os.environ.get("IPTV_CACHE_ADAPTIVE_CONFIRM_PCT", "50"))),
+    max(0.0, float(os.environ.get("IPTV_CACHE_ADAPTIVE_CONFIRM_PCT", "30"))),
 )
 DEFAULT_CACHE_ADAPTIVE_VALID_TTL = max(
     0, int(os.environ.get("IPTV_CACHE_ADAPTIVE_VALID_TTL", "3600"))
@@ -373,6 +391,16 @@ DEFAULT_ASYNC_HTTP = _env_flag("IPTV_ASYNC_HTTP", True)
 DEFAULT_HTTP_MAX_CONNECTIONS = int(
     os.environ.get("IPTV_HTTP_MAX_CONNECTIONS", str(DEFAULT_WORKERS))
 )
+# O preflight é a única fase sem ffmpeg concorrente: puro I/O HTTP com teto de
+# 4s por request. A calibração (docs/operations/docker-local.md) mediu o limiar
+# de HTTP puro em 64 conns (RTT p95 142ms); o colapso de DNS só aparecia com
+# probes ffmpeg somados (48 conns + 24 ffmpeg → DNS p95 6s). Durante o
+# preflight nenhum ffmpeg roda, então o orçamento pode ser o dobro da fase
+# ativa sem tocar no mesmo limite. O scheduler ficava em ~8% CPU no preflight:
+# o gargalo é espera de rede, não CPU local.
+DEFAULT_HTTP_PREFLIGHT_MAX_CONNECTIONS = int(
+    os.environ.get("IPTV_HTTP_PREFLIGHT_MAX_CONNECTIONS", "64")
+)
 # O preflight retém um resultado compacto por URL até o lote terminar. Catálogos
 # exaustivos com centenas de milhares de entradas são divididos para manter o
 # pico de memória independente do tamanho total.
@@ -381,9 +409,23 @@ DEFAULT_HTTP_PREFLIGHT_BATCH_SIZE = max(
 )
 DEFAULT_HTTP_MAX_PER_HOST = int(os.environ.get("IPTV_HTTP_MAX_PER_HOST", "8"))
 DEFAULT_HTTP_MAX_BYTES = int(os.environ.get("IPTV_HTTP_MAX_BYTES", "32768"))
-DEFAULT_HTTP_RETRIES = int(os.environ.get("IPTV_HTTP_RETRIES", "1"))
+# O preflight usa este módulo só na chamada de validação (fetch tem o próprio
+# DEFAULT_FETCH_RETRIES). Retry=0 é seguro aqui: falhas transitórias
+# (timeout/DNS/5xx/conexão) não viram veredito — são adiadas ao probe ativo
+# com timeout cheio. O retry=1 anterior só re-esperava até 4s antes de adiar,
+# dobrando o custo de host morto sem mudar nenhum veredito. Falhas
+# determinísticas (4xx/auth/conteúdo) jamais seriam salvas por retry.
+DEFAULT_HTTP_RETRIES = int(os.environ.get("IPTV_HTTP_RETRIES", "0"))
 DEFAULT_HTTP_RETRY_BUDGET_PER_HOST = int(
     os.environ.get("IPTV_HTTP_RETRY_BUDGET_PER_HOST", "2")
+)
+# Observabilidade de recursos durante a validação ativa. A amostragem é rara e
+# agregada: mede pressão real sem registrar URLs, títulos ou FDs individuais.
+DEFAULT_RESOURCE_SAMPLE_SECONDS = max(
+    1.0, float(os.environ.get("IPTV_RESOURCE_SAMPLE_SECONDS", "15"))
+)
+DEFAULT_RESOURCE_MAX_SAMPLES = max(
+    1, int(os.environ.get("IPTV_RESOURCE_MAX_SAMPLES", "240"))
 )
 DEFAULT_LOGO_SCAN = _env_flag("IPTV_LOGO_SCAN", True)
 DEFAULT_LOGO_TIMEOUT = int(os.environ.get("IPTV_LOGO_TIMEOUT", "8"))
@@ -392,6 +434,23 @@ DEFAULT_LOGO_CONCURRENCY = int(os.environ.get("IPTV_LOGO_CONCURRENCY", "8"))
 DEFAULT_LOGO_MAX_PER_HOST = int(os.environ.get("IPTV_LOGO_MAX_PER_HOST", "4"))
 DEFAULT_LOGO_TTL = int(os.environ.get("IPTV_LOGO_TTL", "86400"))
 DEFAULT_LOGO_NEGATIVE_TTL = int(os.environ.get("IPTV_LOGO_NEGATIVE_TTL", "604800"))
+# 429/cooldown são falhas transitórias do scanner, não evidência de logo morta.
+DEFAULT_LOGO_TRANSIENT_TTL = int(os.environ.get("IPTV_LOGO_TRANSIENT_TTL", "900"))
+DEFAULT_LOGO_RATE_LIMIT_HOST_BUDGET = int(
+    os.environ.get("IPTV_LOGO_RATE_LIMIT_HOST_BUDGET", "300")
+)
+DEFAULT_LOGO_RATE_LIMIT_HOST_INTERVAL = float(
+    os.environ.get("IPTV_LOGO_RATE_LIMIT_HOST_INTERVAL", "0.2")
+)
+DEFAULT_LOGO_RATE_LIMIT_COOLDOWN = float(
+    os.environ.get("IPTV_LOGO_RATE_LIMIT_COOLDOWN", "300")
+)
+DEFAULT_LOGO_CANDIDATE_LIMIT = max(
+    1, int(os.environ.get("IPTV_LOGO_CANDIDATE_LIMIT", "5"))
+)
+DEFAULT_LOGO_CACHE_MAX_BYTES = max(
+    0, int(os.environ.get("IPTV_LOGO_CACHE_MAX_BYTES", "536870912"))
+)
 DEFAULT_LOGO_ADOPT = _env_flag("IPTV_LOGO_ADOPT", True)
 DEFAULT_LOGO_INDEX_TTL = int(os.environ.get("IPTV_LOGO_INDEX_TTL", "604800"))
 # Logos oficiais do iptv-org casadas por ``tvg-id``. O índice curado por nome
@@ -497,6 +556,67 @@ DEFAULT_HOST_CIRCUIT_THRESHOLD = int(
 DEFAULT_HOST_CIRCUIT_PROBE_EVERY = int(
     os.environ.get("IPTV_HOST_CIRCUIT_PROBE_EVERY", "50")
 )
+# Timeout ativo adaptativo por latência de preflight. O preflight mede o TTFB
+# de cada URL (latency_ms); host que respondeu perto do teto de 4s raramente
+# sustenta o probe ffmpeg até o timeout cheio — cada um desses ocupa um worker
+# pelo timeout inteiro e forma a cauda da fase ativa. URLs com preflight lento
+# usam um teto menor (piso conservador = nível do overpowered, 12s, que já
+# entregava 21% de válidos). Vereditos não mudam de natureza: rápido continua
+# com timeout cheio; lento ganha fail-fast em vez de timeout integral.
+# IPTV_ACTIVE_ADAPTIVE_TIMEOUT=0 desliga (volta ao timeout único).
+DEFAULT_ACTIVE_ADAPTIVE_TIMEOUT = _env_flag("IPTV_ACTIVE_ADAPTIVE_TIMEOUT", True)
+DEFAULT_ACTIVE_SLOW_HOST_MS = max(
+    1, int(os.environ.get("IPTV_ACTIVE_SLOW_HOST_MS", "3000"))
+)
+DEFAULT_ACTIVE_SLOW_HOST_TIMEOUT = max(
+    1, int(os.environ.get("IPTV_ACTIVE_SLOW_HOST_TIMEOUT", "12"))
+)
+# Retry transitório exclusivo da fase ativa. O preflight usa retry=0 por
+# desenho (transitório adia p/ probe ativo em vez de re-esperar 4s); sem
+# retry no ativo, um timeout isolado vira `transient_unresolved` e reprova o
+# quality gate do full. 1 retry recupera jitter/DNS sem pagar cauda de timeout
+# cheio em host morto (host morto cai no circuit-breaker antes do retry em
+# massa). 0 desliga (volta ao comportamento anterior).
+DEFAULT_ACTIVE_TRANSIENT_RETRIES = max(
+    0, int(os.environ.get("IPTV_ACTIVE_TRANSIENT_RETRIES", "1"))
+)
+# Retentativas transitórias podem ser adiadas para uma segunda passagem. Assim
+# endpoints rápidos não ficam atrás da cauda de timeout.
+DEFAULT_ACTIVE_DEFERRED_RETRIES = _env_flag("IPTV_ACTIVE_DEFERRED_RETRIES", True)
+DEFAULT_ACTIVE_FIRST_PASS_TIMEOUT = max(
+    1, int(os.environ.get("IPTV_ACTIVE_FIRST_PASS_TIMEOUT", "8"))
+)
+DEFAULT_ACTIVE_DEFERRED_RETRY_LIMIT = max(
+    0, int(os.environ.get("IPTV_ACTIVE_DEFERRED_RETRY_LIMIT", "2000"))
+)
+# Full gate auditável. `audit` (padrão) sempre grava quality-*.json e só avisa;
+# `enforcing` volta a levantar RuntimeError. O teto padrão de 15% dá folga
+# sobre o colapso de 27.4% observado em 2026-09-08 até a rede/fontes
+# estabilizarem; o gate de 20% em iptv_quality.py continua como referência.
+DEFAULT_FULL_GATE_MODE = (
+    os.environ.get("IPTV_FULL_GATE_MODE", "audit").strip().lower() or "audit"
+)
+try:
+    DEFAULT_FULL_MAX_TRANSIENT_PCT = float(
+        os.environ.get("IPTV_FULL_MAX_TRANSIENT_PCT", "15.0")
+    )
+except ValueError:
+    DEFAULT_FULL_MAX_TRANSIENT_PCT = 15.0
+# Quarentena automática de hosts transitórios. Ligada por padrão desde
+# 2026-09-09: hosts com circuito aberto eram re-testados a cada run, pagavam
+# o timeout cheio, contaminavam a amostra do TTL adaptativo e formavam a
+# cauda dos dailies da tarde. Com =1, hosts com circuito aberto no run são
+# anexados a blocked_hosts.txt com TTL de 14 dias; o validate continua
+# expondo `transient_host_suggestions` para auditoria manual.
+DEFAULT_AUTO_QUARANTINE_TRANSIENT_HOSTS = _env_flag(
+    "IPTV_AUTO_QUARANTINE_TRANSIENT_HOSTS", True
+)
+DEFAULT_PREFLIGHT000_QUARANTINE_MIN_URLS = max(
+    1, int(os.environ.get("IPTV_PREFLIGHT000_QUARANTINE_MIN_URLS", "100"))
+)
+DEFAULT_PREFLIGHT000_QUARANTINE_MIN_PCT = max(
+    0.0, float(os.environ.get("IPTV_PREFLIGHT000_QUARANTINE_MIN_PCT", "50.0"))
+)
 # D4: quantos runs consecutivos um stream já publicado sobrevive a falhas
 # inconclusivas antes de sair do funcional. 0 desliga a histerese.
 DEFAULT_FUNCTIONAL_GRACE_RUNS = int(os.environ.get("IPTV_FUNCTIONAL_GRACE_RUNS", "2"))
@@ -599,6 +719,98 @@ def extract_auth(url: str) -> tuple[str, str | None]:
     if bearer:
         return url, f"Bearer {bearer}"
     return url, None
+
+
+_PLAYBACK_HEADER_NAMES = {
+    "user-agent": "User-Agent",
+    "referer": "Referer",
+    "referrer": "Referer",
+    "origin": "Origin",
+    "cookie": "Cookie",
+}
+_FORBIDDEN_PLAYBACK_HEADERS = {
+    "authorization",
+    "connection",
+    "content-length",
+    "host",
+    "proxy-authorization",
+    "proxy-connection",
+    "transfer-encoding",
+}
+
+
+def _safe_playback_header(name: str, value: str) -> tuple[str, str] | None:
+    """Normaliza headers M3U sem permitir injeção CRLF ou hop-by-hop."""
+    clean_name = name.strip().casefold().removeprefix("http-")
+    clean_value = value.strip().strip('"')
+    if (
+        not clean_value
+        or len(clean_value) > 2048
+        or "\r" in clean_value
+        or "\n" in clean_value
+        or clean_name in _FORBIDDEN_PLAYBACK_HEADERS
+    ):
+        return None
+    canonical = _PLAYBACK_HEADER_NAMES.get(clean_name)
+    if canonical is None:
+        return None
+    return canonical, clean_value
+
+
+def entry_playback_headers(entry: "Entry") -> dict[str, str]:
+    """Extrai contexto HTTP seguro de EXTVLCOPT/KODIPROP da entrada."""
+    headers: dict[str, str] = {}
+    for raw in entry.extra:
+        name = value = ""
+        if raw.startswith("#EXTVLCOPT:") and "=" in raw:
+            name, value = raw.removeprefix("#EXTVLCOPT:").split("=", 1)
+            if name.casefold() == "http-extra-headers":
+                for nested_name, nested_value in parse_qsl(
+                    value, keep_blank_values=False
+                ):
+                    safe = _safe_playback_header(nested_name, nested_value)
+                    if safe:
+                        headers[safe[0]] = safe[1]
+                continue
+        elif raw.startswith("#KODIPROP:inputstream.adaptive.stream_headers="):
+            value = raw.split("=", 1)[1]
+            for nested_name, nested_value in parse_qsl(value, keep_blank_values=False):
+                safe = _safe_playback_header(nested_name, nested_value)
+                if safe:
+                    headers[safe[0]] = safe[1]
+            continue
+        else:
+            continue
+        safe = _safe_playback_header(name, value)
+        if safe:
+            headers[safe[0]] = safe[1]
+    return headers
+
+
+def entry_request_context(entry: "Entry") -> str:
+    """Fingerprint opaco dos headers que alteram a resposta da mesma URL."""
+    headers = entry_playback_headers(entry)
+    if not headers:
+        return ""
+    payload = json.dumps(
+        sorted((key.casefold(), value) for key, value in headers.items()),
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
+
+
+def entry_uses_drm(entry: "Entry") -> bool:
+    """Indica entradas que dependem de licença/inputstream, não de ffmpeg puro."""
+    return any(
+        raw.startswith(
+            (
+                "#KODIPROP:inputstream.adaptive.license_type=",
+                "#KODIPROP:inputstream.adaptive.license_key=",
+            )
+        )
+        for raw in entry.extra
+    )
 
 
 # ─────────────────────────────────────────────── Feature: Validation Cache ──
@@ -741,23 +953,33 @@ class ValidationCache:
             return now <= float(cast(Any, expires_at))
         return legacy_ttl > 0 and now - float(cast(Any, checked_at)) <= legacy_ttl
 
+    @staticmethod
+    def _contextual_key(url: str, context: str = "") -> str:
+        key = canonicalize_stream_url(url).cache_key
+        return f"{key}|headers={context}" if context else key
+
     def get_many(
-        self, urls: Iterable[str]
+        self,
+        urls: Iterable[str],
+        contexts: dict[str, str] | None = None,
     ) -> dict[str, tuple[bool, str, float | None]]:
-        """Retorna resultados ainda válidos para URLs, usando uma consulta por lote."""
+        """Retorna resultados ainda válidos por URL e contexto de headers."""
         requested = list(dict.fromkeys(urls))
         if not requested or (
             self._ttl_valid <= 0 and self._ttl_invalid <= 0 and self._ttl_legacy <= 0
         ):
             return {}
-        identities = {url: canonicalize_stream_url(url) for url in requested}
+        contexts = contexts or {}
+        requested_keys = {
+            url: self._contextual_key(url, contexts.get(url, "")) for url in requested
+        }
         rows: list[tuple[object, ...]] = []
         # SQLite aceita normalmente 999 parâmetros; deixa margem para os dois INs.
         chunk_size = 400
         with self._lock, self._connection() as conn:  # type: ignore[var-annotated]
             for offset in range(0, len(requested), chunk_size):
                 chunk = requested[offset : offset + chunk_size]
-                keys = [identities[url].cache_key for url in chunk]
+                keys = [requested_keys[url] for url in chunk]
                 placeholders = ",".join("?" for _ in chunk)
                 rows.extend(
                     conn.execute(
@@ -776,20 +998,22 @@ class ValidationCache:
             rows_by_url.setdefault(str(row[0]), []).append(row)
             rows_by_key.setdefault(str(row[1]), []).append(row)
         for url in requested:
-            identity = identities[url]
+            requested_key = requested_keys[url]
             # As consultas já são bateladas; indexar as linhas também precisa
             # ser O(n). Varrer todas as linhas para cada URL tornava 40 mil
             # hits de cache um cruzamento quadrático de bilhões de comparações.
             matches = [
-                *rows_by_key.get(identity.cache_key, ()),
-                *rows_by_url.get(url, ()),
+                *rows_by_key.get(requested_key, ()),
+                # Fallback literal só vale sem contexto. Um resultado obtido
+                # sem Referer/UA não pode contaminar a variante com headers.
+                *(rows_by_url.get(url, ()) if not contexts.get(url) else ()),
             ]
             if not matches:
                 continue
             # A chave canônica vence uma entrada legada literal; depois, a mais nova.
             matches.sort(
                 key=lambda row: (
-                    row[1] == identity.cache_key,
+                    row[1] == requested_key,
                     float(cast(Any, row[4])),
                 ),
                 reverse=True,
@@ -808,16 +1032,27 @@ class ValidationCache:
         return (cached[0], cached[1]) if cached is not None else None
 
     def set(
-        self, url: str, ok: bool, detail: str, latency_ms: float | None = None
+        self,
+        url: str,
+        ok: bool,
+        detail: str,
+        latency_ms: float | None = None,
+        context: str = "",
     ) -> None:
         """Grava ou substitui resultado no cache com timestamp atual.
 
         `latency_ms` (P4-FEAT-019) é a latência observada do teste ativo, usada
         posteriormente pela análise de QoS. Pode ser None quando não medida.
         """
-        self.set_many([(url, ok, detail, latency_ms)])
+        self.set_many([(url, ok, detail, latency_ms, context)])
 
-    def set_many(self, values: Iterable[tuple[str, bool, str, float | None]]) -> None:
+    def set_many(
+        self,
+        values: Iterable[
+            tuple[str, bool, str, float | None]
+            | tuple[str, bool, str, float | None, str]
+        ],
+    ) -> None:
         """Grava resultados em uma única transação, substituindo chave canônica.
 
         Falhas definitivas consecutivas escalonam o TTL de reteste
@@ -826,19 +1061,24 @@ class ValidationCache:
         """
         staged = []
         now = time.time()
-        for url, ok, detail, latency_ms in values:
+        for value in values:
+            url, ok, detail, latency_ms = value[:4]
+            context = str(value[4]) if len(value) > 4 else ""
             ttl = self._policy.ttl_for(url, ok, detail)
             if ttl <= 0:
                 continue
             identity = canonicalize_stream_url(url)
+            contextual_key = self._contextual_key(url, context)
             storage_url = url
             if identity.authorization_fingerprint:
                 storage_url = f"{identity.sanitized_url}|auth={identity.authorization_fingerprint}"
+            if context:
+                storage_url = f"{storage_url}|headers={context}"
             definitive = not ok and ttl == self._policy.invalid_definitive
             staged.append(
                 (
                     storage_url,
-                    identity.cache_key,
+                    contextual_key,
                     bool(ok),
                     detail,
                     ttl,
@@ -1125,6 +1365,13 @@ def pipeline_run(run: PipelineRun | None = None) -> Iterator[PipelineRun]:
             CONFIG_DIR / "profiles.json",
         ]
     )
+    requested_run_id = os.environ.get("STREAMWORKS_RUN_ID", "").strip()
+    if requested_run_id:
+        active = PipelineRun(
+            run_id=requested_run_id,
+            started_at=active.started_at,
+            config_hash=active.config_hash,
+        )
     _recover_orphaned_catalog_runs(active.run_id)
     token = _PIPELINE_RUN.set(active)
     date_token = _REPORT_DATE.set(today_str())
@@ -1188,6 +1435,31 @@ def _finish_catalog_run(
         feedback(f"catalog: nao foi possivel finalizar run ({exc})", level="warn")
 
 
+def _operational_run_metadata(run: PipelineRun | None = None) -> dict[str, str]:
+    """Dimensões estáveis usadas para auditoria e comparação entre coortes."""
+    active = run or current_pipeline_run()
+    image_digest = os.environ.get("STREAMWORKS_IMAGE_DIGEST", "").strip()
+    if not image_digest:
+        try:
+            image_digest = (ROOT / ".image-digest").read_text(encoding="utf-8").strip()
+        except OSError:
+            image_digest = "unknown"
+    values = {
+        "run_kind": os.environ.get(
+            "STREAMWORKS_RUN_KIND", os.environ.get("IPTV_RUN_TYPE", "partial")
+        ).strip(),
+        "preset": os.environ.get("STREAMWORKS_RUN_PRESET", "unknown").strip(),
+        "slot": os.environ.get("STREAMWORKS_RUN_SLOT", "manual").strip(),
+        "config_hash": active.config_hash if active is not None else "unknown",
+        "image_digest": image_digest or "unknown",
+        "egress_id": os.environ.get("STREAMWORKS_EGRESS_ID", "unknown").strip()
+        or "unknown",
+    }
+    encoded = json.dumps(values, sort_keys=True, separators=(",", ":")).encode()
+    values["cohort_key"] = hashlib.sha256(encoded).hexdigest()[:20]
+    return values
+
+
 def attach_run_metadata(
     report: dict[str, Any], *, status: str = "completed"
 ) -> dict[str, Any]:
@@ -1195,6 +1467,7 @@ def attach_run_metadata(
     run = current_pipeline_run()
     if run is not None:
         report.update(run_metadata(run, status=status))
+        report.update(_operational_run_metadata(run))
     return report
 
 
@@ -1215,7 +1488,9 @@ def record_run_stage(stage: str, report: dict[str, Any]) -> None:
     atomic_write_json(
         path,
         {
+            **(existing if isinstance(existing, dict) else {}),
             **run_metadata(run, status="running"),
+            **_operational_run_metadata(run),
             "run_type": os.environ.get("IPTV_RUN_TYPE", "partial"),
             "stages": stages,
         },
@@ -1227,6 +1502,22 @@ def _run_report_path(run: PipelineRun) -> Path:
     name = f"run-{run.run_id}.json"
     existing = sorted(REPORTS_DIR.glob(f"*/{name}"))
     return existing[-1] if existing else REPORTS_DIR / today_str() / name
+
+
+def record_run_timing(stage: str, timing: dict[str, Any]) -> None:
+    """Checkpoint pequeno de timing, inclusive quando um estágio falha."""
+    run = current_pipeline_run()
+    if run is None:
+        return
+    path = _run_report_path(run)
+    existing = read_json_file(path, {})
+    if not isinstance(existing, dict):
+        existing = {}
+    timings = existing.get("stage_timings", {})
+    if not isinstance(timings, dict):
+        timings = {}
+    timings[stage] = timing
+    atomic_write_json(path, {**existing, "stage_timings": timings})
 
 
 def _finish_run_report(
@@ -1243,11 +1534,13 @@ def _finish_run_report(
     atomic_write_json(
         path,
         {
+            **existing,
             **run_metadata(
                 run,
                 status=status,
                 finished_at=finished_at or now_iso(),
             ),
+            **_operational_run_metadata(run),
             "run_type": existing.get(
                 "run_type", os.environ.get("IPTV_RUN_TYPE", "partial")
             ),
@@ -1272,7 +1565,7 @@ def pipeline_stage(func: Callable[..., Any]) -> Callable[..., Any]:
 @contextlib.contextmanager
 def daily_workspace(run: PipelineRun) -> Iterator[tuple[Path, Path]]:
     """Desvia ``current/`` para staging durante um daily e o restaura ao sair."""
-    global CURRENT_DIR, PROFILE_CURRENT_DIR
+    global CURRENT_DIR, PROFILE_CURRENT_DIR, FUNCTIONAL_GRACE_PATH
     legacy_current = CURRENT_DIR
     stage_root = legacy_current.parent / ".staging" / run.run_id
     stage_current = stage_root / "current"
@@ -1284,10 +1577,17 @@ def daily_workspace(run: PipelineRun) -> Iterator[tuple[Path, Path]]:
     old_current, old_profiles = CURRENT_DIR, PROFILE_CURRENT_DIR
     CURRENT_DIR = stage_current
     PROFILE_CURRENT_DIR = stage_current / "profiles"
+    old_grace = FUNCTIONAL_GRACE_PATH
+    FUNCTIONAL_GRACE_PATH = stage_root / "functional_grace.json"
+    if old_grace.exists():
+        shutil.copy2(old_grace, FUNCTIONAL_GRACE_PATH)
     try:
         yield stage_current, legacy_current
+        if FUNCTIONAL_GRACE_PATH.exists():
+            _atomic_copy_file(FUNCTIONAL_GRACE_PATH, old_grace)
     finally:
         CURRENT_DIR, PROFILE_CURRENT_DIR = old_current, old_profiles
+        FUNCTIONAL_GRACE_PATH = old_grace
         shutil.rmtree(stage_root, ignore_errors=True)
 
 
@@ -2574,7 +2874,7 @@ def download_file(
             "-w",
             "%{http_code}\t%{size_download}\t%{content_type}",
         ]
-        proc = subprocess.run(cmd, capture_output=True, text=True)
+        proc = subprocess.run(cmd, capture_output=True, text=True, errors="replace")
         if proc.returncode == 0:
             http_code, size_download, content_type = (
                 proc.stdout.strip().split("\t") + ["", "", ""]
@@ -3204,12 +3504,22 @@ def write_playlist(
             if section != current_section:
                 fh.write(f"# === {section} ===\n")
                 current_section = section
+            playback_meta = [
+                meta
+                for meta in entry.extra
+                if meta.startswith(("#EXTVLCOPT", "#KODIPROP", "#EXTGRP"))
+            ]
             for meta in entry.extra:
-                if not meta.startswith("#EXTINF:"):
+                if not meta.startswith(
+                    ("#EXTINF:", "#EXTVLCOPT", "#KODIPROP", "#EXTGRP")
+                ):
                     fh.write(f"{meta}\n")
             fh.write(
                 (entry.catalog_extinf or render_extinf(entry, rich=rich_titles)) + "\n"
             )
+            # VLC/Kodi associam opções ao item quando ficam entre EXTINF e URL.
+            for meta in playback_meta:
+                fh.write(f"{meta}\n")
             fh.write(entry.url + "\n\n")
 
 
@@ -3410,8 +3720,15 @@ def _discover_extract_links(
             continue
         if not host_allowed(parsed.netloc, allowlist):
             continue
-        lowered = url.lower()
+        lowered = unquote(url).casefold()
+        path_lowered = unquote(parsed.path).casefold()
         if "/xxx.m3u" in lowered or "nsfw" in lowered:
+            continue
+        # README/índices frequentemente publicam templates, não arquivos. Eles
+        # têm extensão válida e antes viravam fetch 404 garantido em todo run.
+        if re.search(r"[<>{}\[\]]", path_lowered) or re.search(
+            r"(?:^|/)(?:filename|country)(?:\.(?:m3u8?|pls)|/|$)", path_lowered
+        ):
             continue
         valid.add(url)
     return valid, len(found)
@@ -3625,6 +3942,84 @@ def _looks_like_error_page(path: Path, sample_bytes: int = 4096) -> str | None:
         if marker in sample:
             return marker
     return None
+
+
+def _dedup_fetch_manifest(
+    manifest: list[dict[str, object]],
+) -> dict[str, object]:
+    """Remove do disco arquivos raw byte-idênticos baixados no mesmo run.
+
+    Espelhos descobertos do mesmo upstream (ex.: centenas de disc-* da mesma
+    PLAYLISTS.md) chegam idênticos: 59% dos bytes do fetch de 2026-09-08 não
+    geravam nenhuma entrada única no merge. O vencedor por hash é o menor nome
+    de fonte, replicando exato o desempate do rank no merge — merge/validate
+    produzem resultado idêntico com menos parse e menos disco. Perdedores
+    mantêm status ok (sem backoff indevido) e apontam para o arquivo vencedor.
+    """
+    groups: dict[str, list[dict[str, object]]] = {}
+    for item in manifest:
+        if item.get("status") != "ok":
+            continue
+        path = Path(str(item.get("file") or ""))
+        if not path.is_file():
+            continue
+        try:
+            digest = hashlib.sha256()
+            with path.open("rb") as handle:
+                for chunk in iter(lambda: handle.read(1048576), b""):
+                    digest.update(chunk)
+        except OSError:
+            continue
+        groups.setdefault(digest.hexdigest(), []).append(item)
+    skipped = 0
+    saved = 0
+    group_rows: list[dict[str, object]] = []
+    for items in groups.values():
+        if len(items) < 2:
+            continue
+        ordered = sorted(
+            items,
+            key=lambda it: (
+                str(it.get("name", "")).casefold(),
+                str(it.get("file", "")),
+            ),
+        )
+        winner = ordered[0]
+        winner_path = Path(str(winner.get("file") or "")).resolve()
+        dup_names: list[str] = []
+        for loser in ordered[1:]:
+            loser_path = Path(str(loser.get("file") or ""))
+            try:
+                if loser_path.resolve() == winner_path:
+                    continue
+                size = loser_path.stat().st_size
+            except OSError:
+                continue
+            try:
+                loser_path.unlink()
+            except OSError:
+                continue
+            loser["file"] = winner["file"]
+            loser["detail"] = (
+                f"{loser.get('detail', '')} | duplicate_of={winner.get('name')} "
+                f"({size} B reaproveitados)"
+            )
+            dup_names.append(str(loser.get("name", "")))
+            skipped += 1
+            saved += size
+        if dup_names:
+            group_rows.append(
+                {
+                    "winner": winner.get("name"),
+                    "duplicates": dup_names[:20],
+                    "duplicate_count": len(dup_names),
+                }
+            )
+    return {
+        "duplicate_files_skipped": skipped,
+        "duplicate_bytes_saved": saved,
+        "duplicate_groups": group_rows[:25],
+    }
 
 
 def fetch_one_source(
@@ -4112,6 +4507,20 @@ def fetch_sources(
 
     complete_manifest = [item for item in manifest if item is not None]
 
+    dedup_stats: dict[str, object] = {
+        "duplicate_files_skipped": 0,
+        "duplicate_bytes_saved": 0,
+        "duplicate_groups": [],
+    }
+    if _env_flag("IPTV_FETCH_DEDUP_CONTENT", True):
+        dedup_stats = _dedup_fetch_manifest(complete_manifest)
+        if int(dedup_stats.get("duplicate_files_skipped", 0) or 0):
+            saved_mb = int(dedup_stats.get("duplicate_bytes_saved", 0) or 0) / 1e6
+            feedback(
+                f"fetch: {dedup_stats['duplicate_files_skipped']} arquivos "
+                f"byte-idênticos removidos ({saved_mb:.1f} MB reaproveitados)"
+            )
+
     # Proveniência da aquisição: detalhes e URL são saneados pelo repositório;
     # arquivos locais continuam apenas como referência para a execução atual.
     with catalog_shadow() as catalog:
@@ -4187,6 +4596,9 @@ def fetch_sources(
             "timeout": timeout,
             "limit": limit,
             "replaced_raw_files": replaced_raw_files,
+            "duplicate_files_skipped": dedup_stats.get("duplicate_files_skipped", 0),
+            "duplicate_bytes_saved": dedup_stats.get("duplicate_bytes_saved", 0),
+            "duplicate_groups": dedup_stats.get("duplicate_groups", []),
             "output": str(out_dir),
         }
     )
@@ -4667,10 +5079,13 @@ def validate_stream(
     auth: str | None = None,
     limiter: HostRateLimiter | None = None,
     preflighted: bool = False,
+    headers: dict[str, str] | None = None,
 ) -> tuple[bool, str]:
     """Testa um stream com preflight HTTP rápido e validação ativa; retorna `(ok, detalhe_falha)`."""
     clean_url, url_auth = extract_auth(url)
     effective_auth = auth or url_auth
+    playback_headers = dict(headers or {})
+    effective_user_agent = playback_headers.pop("User-Agent", user_agent)
     parsed = urlparse(clean_url)
     scheme = parsed.scheme.lower()
 
@@ -4696,8 +5111,10 @@ def validate_stream(
                 "--connect-timeout",
                 str(min(3, preflight_timeout)),
                 "-A",
-                user_agent,
+                effective_user_agent,
             ]
+            for header_name, header_value in playback_headers.items():
+                pre_cmd += ["-H", f"{header_name}: {header_value}"]
             if effective_auth:
                 pre_cmd += ["-H", f"Authorization: {effective_auth}"]
             pre_cmd += ["-o", "/dev/null", "-w", "%{http_code}", clean_url]
@@ -4706,6 +5123,7 @@ def validate_stream(
                     pre_cmd,
                     capture_output=True,
                     text=True,
+                    errors="replace",
                     timeout=preflight_timeout + 2,
                 )
                 preflight_code = (pre.stdout or "").strip()
@@ -4724,10 +5142,16 @@ def validate_stream(
                     active_probe_timeout,
                     DEFAULT_ACTIVE_PROBE_TIMEOUT,
                 )
-            # ffmpeg não suporta Authorization header diretamente; usa -headers
-            headers_opt = []
+            # ffmpeg recebe Referer/Origin/Cookie e Authorization via -headers.
+            ffmpeg_headers = dict(playback_headers)
             if effective_auth:
-                headers_opt = ["-headers", f"Authorization: {effective_auth}\r\n"]
+                ffmpeg_headers["Authorization"] = effective_auth
+            headers_opt = []
+            if ffmpeg_headers:
+                header_blob = "".join(
+                    f"{name}: {value}\r\n" for name, value in ffmpeg_headers.items()
+                )
+                headers_opt = ["-headers", header_blob]
             # sob SOCKS/Tor, envelopa em torsocks para tunelar sem vazar o IP real
             # (ffmpeg não fala SOCKS nativamente); --isolate-user isola o DNS também.
             prefix = (
@@ -4737,13 +5161,16 @@ def validate_stream(
             )
             _await_probe_memory_headroom()
             prlimit = shutil.which("prlimit")
-            if DEFAULT_FFMPEG_MEMORY_LIMIT_MIB > 0 and prlimit:
-                prefix = [
-                    prlimit,
-                    f"--as={DEFAULT_FFMPEG_MEMORY_LIMIT_MIB * 1024 * 1024}",
-                    "--",
-                    *prefix,
-                ]
+            if prlimit:
+                # Streams hostis derrubam o ffmpeg (SIGSEGV/SIGABRT) com
+                # frequência; core=0 evita que cada crash esperado grave um
+                # coredump e polua o journal do host com centenas de linhas.
+                limits = ["--core=0"]
+                if DEFAULT_FFMPEG_MEMORY_LIMIT_MIB > 0:
+                    limits.append(
+                        f"--as={DEFAULT_FFMPEG_MEMORY_LIMIT_MIB * 1024 * 1024}"
+                    )
+                prefix = [prlimit, *limits, "--", *prefix]
             resource_options: list[str] = []
             if DEFAULT_FFMPEG_MAX_ALLOC_BYTES > 0:
                 resource_options += [
@@ -4767,7 +5194,7 @@ def validate_stream(
                         "error",
                         *resource_options,
                         "-user_agent",
-                        user_agent,
+                        effective_user_agent,
                         *headers_opt,
                         "-i",
                         clean_url,
@@ -4781,8 +5208,16 @@ def validate_stream(
                     ],
                     capture_output=True,
                     text=True,
+                    errors="replace",
                     timeout=active_probe_timeout,
                 )
+                if proc.returncode < 0:
+                    signum = -proc.returncode
+                    try:
+                        signal_name = signal.Signals(signum).name
+                    except ValueError:
+                        signal_name = f"SIG{signum}"
+                    return False, f"[transient] ffmpeg_signal={signal_name}"
                 detail = (
                     (proc.stderr or proc.stdout or "ok").strip().replace("\n", " | ")
                 )
@@ -4800,8 +5235,10 @@ def validate_stream(
                 "--max-time",
                 str(timeout),
                 "-A",
-                user_agent,
+                effective_user_agent,
             ]
+            for header_name, header_value in playback_headers.items():
+                cmd += ["-H", f"{header_name}: {header_value}"]
             if effective_auth:
                 cmd += ["-H", f"Authorization: {effective_auth}"]
             cmd += ["-o", "/dev/null", "-w", "%{http_code}", clean_url]
@@ -4810,6 +5247,7 @@ def validate_stream(
                     cmd,
                     capture_output=True,
                     text=True,
+                    errors="replace",
                     timeout=timeout + 3,
                 )
                 code = (proc.stdout or "").strip()
@@ -4821,10 +5259,13 @@ def validate_stream(
                 return False, "timeout"
 
         if scheme in {"http", "https"}:
-            headers = {"User-Agent": user_agent}
+            request_headers = {
+                "User-Agent": effective_user_agent,
+                **playback_headers,
+            }
             if effective_auth:
-                headers["Authorization"] = effective_auth
-            request = Request(clean_url, headers=headers)
+                request_headers["Authorization"] = effective_auth
+            request = Request(clean_url, headers=request_headers)
             opener = _build_urllib_opener()
             try:
                 response = (
@@ -4855,6 +5296,8 @@ def validate_stream_timed(
     auth: str | None = None,
     limiter: HostRateLimiter | None = None,
     preflighted: bool = False,
+    headers: dict[str, str] | None = None,
+    max_retries: int | None = None,
 ) -> tuple[bool, str, float]:
     """Wrapper de `validate_stream` que mede latência de parede em ms (P4-FEAT-019).
 
@@ -4863,23 +5306,38 @@ def validate_stream_timed(
     `time.monotonic()` é usado por ser imune a ajustes do relógio de parede.
     """
     start = time.monotonic()
-    if preflighted:
+    attempts = 1 + max(0, int(globals().get("DEFAULT_ACTIVE_TRANSIENT_RETRIES", 1)))
+    # Env vence o default importado (testes monkeypatcham o env).
+    try:
+        attempts = 1 + max(
+            0, int(os.environ.get("IPTV_ACTIVE_TRANSIENT_RETRIES", str(attempts - 1)))
+        )
+    except ValueError:
+        pass
+    if max_retries is not None:
+        attempts = 1 + max(0, max_retries)
+    ok, detail = False, "not_attempted"
+    retries_used = 0
+    for attempt in range(max(1, attempts)):
+        probe_kwargs: dict[str, Any] = {
+            "auth": auth,
+            "limiter": limiter,
+        }
+        if preflighted:
+            probe_kwargs["preflighted"] = True
+        if headers:
+            probe_kwargs["headers"] = headers
         ok, detail = validate_stream(
             url,
             timeout,
             user_agent,
-            auth=auth,
-            limiter=limiter,
-            preflighted=True,
+            **probe_kwargs,
         )
-    else:
-        ok, detail = validate_stream(
-            url,
-            timeout,
-            user_agent,
-            auth=auth,
-            limiter=limiter,
-        )
+        if ok or attempt + 1 >= max(1, attempts) or not _is_transient_for_retry(detail):
+            break
+        retries_used += 1
+    if retries_used:
+        detail = f"{detail} | retry={retries_used}"
     latency_ms = round((time.monotonic() - start) * 1000.0, 2)
     return ok, detail, latency_ms
 
@@ -4997,6 +5455,15 @@ def _entry_logo_country(entry: Entry) -> str:
     return ""
 
 
+def _logo_tvg_identity(entry: Entry) -> tuple[str, str]:
+    """Identidade forte por tvg-id, sempre isolada por país."""
+    tvg_id = normalize_tvg_id(str(entry.attrs.get("tvg-id", ""))).casefold()
+    tvg_id = tvg_id.split("@", 1)[0].strip()
+    if not tvg_id:
+        return ("", "")
+    return (tvg_id, _entry_logo_country(entry))
+
+
 def _logo_identity(entry: Entry) -> tuple[str, str]:
     """Identidade de canal usada para herdar logo entre fontes diferentes.
 
@@ -5007,7 +5474,14 @@ def _logo_identity(entry: Entry) -> tuple[str, str]:
     title = normalize_channel_title(entry.title)
     if not title:
         return ("", "")
-    return (title, _entry_logo_country(entry))
+    # Mesma remoção de ruído da busca no índice: irmãos vindos de fontes
+    # diferentes ("jtbc brasil br tenorioabs" vs "jtbc") agrupam na mesma
+    # identidade e herdam a logo verificada. Afeta só logos, nunca streams.
+    country = _entry_logo_country(entry)
+    title = _denoise_logo_title(title, _source_noise_tokens(entry.source), country)
+    if not title:
+        return ("", "")
+    return (title, country)
 
 
 def _safe_logo_source_label(value: str) -> str:
@@ -5036,6 +5510,51 @@ def _safe_logo_report_title(value: str) -> str:
     return normalize_channel_title(cleaned)
 
 
+def _logo_alias_suggestions(
+    rows: list[dict[str, object]], logo_index=None, *, limit: int = 150
+) -> list[dict[str, object]]:
+    """Sugere aliases exatos verificados contra o índice (só sugestão).
+
+    Para títulos sem acerto no próprio país, verifica se o slug denoised
+    existe no índice sob OUTRO país. Quase sempre é falso cognato
+    ("sbs" australiana vs coreana) — por isso nada é aplicado: um humano
+    confirma o arquivo real e adiciona em config/logo_aliases.txt.
+    Slugs curtos (<3) são ignorados (ex.: "a" casaria com qualquer coisa).
+    """
+    suggestions: list[dict[str, object]] = []
+    if logo_index is None:
+        return suggestions
+    by_country = getattr(logo_index, "by_country_slug", None) or {}
+    for row in rows[: max(0, limit)]:
+        country = str(row.get("country", "")).casefold()
+        title = str(row.get("normalized_title", ""))
+        sources = row.get("sources") or []
+        top_source = sources[0].get("name", "") if isinstance(sources[0], dict) else ""
+        denoised = _denoise_logo_title(title, _source_noise_tokens(top_source), country)
+        slug = _logo_slug(denoised)
+        if len(slug) < 3:
+            continue
+        hits: dict[str, list[str]] = {}
+        for code, slugs in by_country.items():
+            if code == country:
+                continue
+            paths = slugs.get(slug, ())
+            if paths:
+                hits[code] = list(paths[:2])
+        if hits:
+            suggestions.append(
+                {
+                    "country": country,
+                    "title": title,
+                    "slug": slug,
+                    "streams": row.get("streams", 0),
+                    "file_countries": sorted(hits),
+                    "example_files": hits,
+                }
+            )
+    return suggestions
+
+
 def _logo_unmatched_report(
     entries: list[Entry],
     indexed_entry_ids: set[int],
@@ -5043,6 +5562,7 @@ def _logo_unmatched_report(
     today: str,
     index_source: str,
     index_tree_sha: str,
+    logo_index=None,
 ) -> dict[str, object]:
     """Ranking D10 seguro para criar aliases exatos no índice curado."""
     grouped: dict[tuple[str, str], collections.Counter[str]] = {}
@@ -5052,6 +5572,10 @@ def _logo_unmatched_report(
         if not country or id(entry) in indexed_entry_ids:
             continue
         title = _safe_logo_report_title(entry.title)
+        if not title:
+            continue
+        # Use o mesmo saneamento do lookup para tornar o ranking acionável.
+        title = _denoise_logo_title(title, _source_noise_tokens(entry.source), country)
         if not title:
             continue
         unmatched_streams += 1
@@ -5082,7 +5606,7 @@ def _logo_unmatched_report(
         for (country, title), sources in ranked[:DEFAULT_LOGO_UNMATCHED_REPORT_LIMIT]
     ]
     return {
-        "schema": "iptv-logo-unmatched/v1",
+        "schema": "iptv-logo-unmatched/v2",
         "today": today,
         "matching_policy": "country_plus_exact_alias",
         "fuzzy_matching": False,
@@ -5098,6 +5622,7 @@ def _logo_unmatched_report(
             "para os titulos de maior volume"
         ),
         "rows": rows,
+        "alias_suggestions": _logo_alias_suggestions(rows, logo_index),
     }
 
 
@@ -5153,6 +5678,10 @@ def scan_logos(input_file: Path | None = None) -> dict[str, object]:
         f"entries={logo_index.entries}"
         + (f" error={logo_index.error}" if logo_index.error else "")
     )
+    logo_alias_index = load_logo_aliases(CONFIG_DIR / "logo_aliases.txt")
+    alias_count = sum(len(slugs) for slugs in logo_alias_index.values())
+    if alias_count:
+        feedback(f"logos: {alias_count} aliases exatos carregados de logo_aliases.txt")
     channel_logo_index = (
         load_channel_logo_index(
             DATA_DIR / "cache" / "iptv_org_logos.json",
@@ -5178,6 +5707,9 @@ def scan_logos(input_file: Path | None = None) -> dict[str, object]:
             fallback_with_explicit=True,
             index=logo_index,
             channel_index=channel_logo_index,
+            source=entry.source,
+            alias_index=logo_alias_index,
+            limit=DEFAULT_LOGO_CANDIDATE_LIMIT,
         )
         rows = [(entry, url, origin, priority) for url, origin, priority in candidates]
         all_rows_by_entry[id(entry)] = rows
@@ -5192,8 +5724,25 @@ def scan_logos(input_file: Path | None = None) -> dict[str, object]:
             latest_by_url = catalog.latest_logo_observations(
                 url for _entry, url, _origin, _priority in all_candidate_rows
             )
+            cache_now = datetime.now(timezone.utc)
             for url, cached in latest_by_url.items():
-                if not cached.get("fresh"):
+                fresh = bool(cached.get("fresh"))
+                if fresh and (
+                    cached.get("http_status") == 429
+                    or str(cached.get("status") or "") in {"rate_limited", "deferred"}
+                ):
+                    try:
+                        checked_at = datetime.fromisoformat(
+                            str(cached.get("checked_at") or "")
+                        )
+                        if checked_at.tzinfo is None:
+                            checked_at = checked_at.replace(tzinfo=timezone.utc)
+                        fresh = (
+                            cache_now - checked_at
+                        ).total_seconds() < DEFAULT_LOGO_TRANSIENT_TTL
+                    except ValueError:
+                        fresh = False
+                if not fresh:
                     continue
                 cached_urls.add(url)
                 results[url] = LogoResult(
@@ -5214,6 +5763,7 @@ def scan_logos(input_file: Path | None = None) -> dict[str, object]:
                     last_modified=str(cached["last_modified"] or ""),
                 )
     revalidated_not_modified = 0
+    logo_scan_state = LogoScanState()
 
     def resolve_rows(rows: list[tuple[Entry, str, str, int]]) -> None:
         nonlocal revalidated_not_modified
@@ -5239,6 +5789,14 @@ def scan_logos(input_file: Path | None = None) -> dict[str, object]:
             concurrency=DEFAULT_LOGO_CONCURRENCY,
             max_per_host=DEFAULT_LOGO_MAX_PER_HOST,
             validators=validators,
+            user_agent=LOGO_USER_AGENT,
+            rate_limited_hosts=LOGO_RATE_LIMITED_HOSTS,
+            rate_limited_host_budget=DEFAULT_LOGO_RATE_LIMIT_HOST_BUDGET,
+            rate_limited_host_interval_seconds=DEFAULT_LOGO_RATE_LIMIT_HOST_INTERVAL,
+            rate_limit_default_cooldown_seconds=DEFAULT_LOGO_RATE_LIMIT_COOLDOWN,
+            state=logo_scan_state,
+            cache_dir=DATA_DIR / "cache" / "logo_proxy",
+            cache_max_bytes=DEFAULT_LOGO_CACHE_MAX_BYTES,
             progress=lambda completed, total: (
                 feedback(
                     f"logos: {completed}/{total} ({completed / max(1, total) * 100:.1f}%)"
@@ -5291,7 +5849,7 @@ def scan_logos(input_file: Path | None = None) -> dict[str, object]:
     indexed_entry_ids = {
         id(entry)
         for entry, _url, origin, _priority in all_candidate_rows
-        if origin == "curated_indexed"
+        if origin in {"iptv_org_channel", "curated_alias", "curated_indexed"}
     }
     index_eligible_entry_ids = {
         id(entry) for entry in entries if _entry_logo_country(entry)
@@ -5302,6 +5860,7 @@ def scan_logos(input_file: Path | None = None) -> dict[str, object]:
         today=today,
         index_source=logo_index.source,
         index_tree_sha=logo_index.tree_sha,
+        logo_index=logo_index,
     )
     selected_rows_by_entry: dict[int, list[tuple[Entry, str, str, int]]] = {}
     for row in candidate_rows:
@@ -5330,8 +5889,8 @@ def scan_logos(input_file: Path | None = None) -> dict[str, object]:
     adopted_logos: dict[str, str] = {}
     replace_existing_logos: set[str] = set()
     fallback_successes = 0
-    sibling_logos: dict[tuple[str, str], str] = {}
-    sibling_missing: list[tuple[Entry, tuple[str, str]]] = []
+    sibling_logos: dict[tuple[str, str, str], str] = {}
+    sibling_missing: list[tuple[Entry, list[tuple[str, str, str]]]] = []
     for entry in entries:
         entry_rows = selected_rows_by_entry.get(id(entry), [])
         candidate_results = [results[row[1]] for row in entry_rows if row[1] in results]
@@ -5391,27 +5950,58 @@ def scan_logos(input_file: Path | None = None) -> dict[str, object]:
             coverage_row["accessible"] += int(accessible)
             coverage_row["inaccessible"] += int(observed and not accessible)
             coverage_row["not_tested"] += int(not observed)
-        identity = _logo_identity(entry)
-        if identity[0]:
+        title_identity = _logo_identity(entry)
+        tvg_identity = _logo_tvg_identity(entry)
+        identities: list[tuple[str, str, str]] = []
+        if tvg_identity[0]:
+            identities.append(("tvg_id", tvg_identity[0], tvg_identity[1]))
+        if title_identity[0]:
+            identities.append(("title", title_identity[0], title_identity[1]))
+        if identities:
             if accessible:
-                sibling_logos.setdefault(identity, accessible_results[0].url)
+                for identity in identities:
+                    sibling_logos.setdefault(identity, accessible_results[0].url)
             else:
-                sibling_missing.append((entry, identity))
+                sibling_missing.append((entry, identities))
 
     # O mesmo canal chega por várias fontes: basta uma delas ter logo acessível
     # para as demais herdarem, sem nenhuma requisição extra. É a maior fonte de
     # cobertura disponível de graça — a adivinhação de URL curada acerta menos
     # de 1% das tentativas.
     reused_from_sibling = 0
+    reused_from_tvg_id = 0
     if DEFAULT_LOGO_SIBLING_REUSE:
-        for entry, identity in sibling_missing:
-            logo_url = sibling_logos.get(identity)
-            if not logo_url or entry.url in adopted_logos:
+        for entry, identities in sibling_missing:
+            matched_identity = next(
+                (identity for identity in identities if identity in sibling_logos), None
+            )
+            if matched_identity is None or entry.url in adopted_logos:
                 continue
-            adopted_logos[entry.url] = logo_url
+            adopted_logos[entry.url] = sibling_logos[matched_identity]
             if str(entry.attrs.get("tvg-logo", "")).strip():
                 replace_existing_logos.add(entry.url)
             reused_from_sibling += 1
+            reused_from_tvg_id += int(matched_identity[0] == "tvg_id")
+            category = classify_category(
+                entry.title,
+                entry.attrs,
+                source_group_raw=str(
+                    entry.attrs.get("iptv-group-raw", entry.source_group)
+                ),
+                source=entry.source,
+            )
+            for bucket, key in (
+                (by_source, entry.source or "unknown"),
+                (by_group, entry.source_group or "unknown"),
+                (by_country, category.country or "unknown"),
+                (by_category, category.genre or "unknown"),
+            ):
+                coverage_row = bucket[key]
+                coverage_row["accessible"] += 1
+                if coverage_row["inaccessible"]:
+                    coverage_row["inaccessible"] -= 1
+                elif coverage_row["not_tested"]:
+                    coverage_row["not_tested"] -= 1
         if reused_from_sibling:
             feedback(
                 f"logos: {reused_from_sibling} streams herdaram logo de um "
@@ -5466,6 +6056,10 @@ def scan_logos(input_file: Path | None = None) -> dict[str, object]:
                             if url in cached_urls:
                                 cached_dead_host_sample.add(host)
                         ttl = DEFAULT_LOGO_TTL
+                        if result.status in {"rate_limited", "deferred"} or (
+                            result.http_status == 429
+                        ):
+                            ttl = min(ttl, DEFAULT_LOGO_TRANSIENT_TTL)
                         if result.status in {"blocked", "invalid", "too_large"} or (
                             result.http_status in {404, 410}
                         ):
@@ -5518,6 +6112,7 @@ def scan_logos(input_file: Path | None = None) -> dict[str, object]:
             # versão sem logo e o compare do cutover rejeita o candidato.
             _record_rendered_structure(CURRENT_DIR / "normalized.m3u")
 
+    streams_with_logo_after_reuse = streams_with_accessible_logo + reused_from_sibling
     report = attach_run_metadata(
         {
             "schema": "iptv-logo-report/v1",
@@ -5527,8 +6122,11 @@ def scan_logos(input_file: Path | None = None) -> dict[str, object]:
             "with_declared_logo": len(declared),
             "invalid_declared_logo": invalid_declared,
             "without_declared_logo": len(entries) - len(declared),
-            "streams_with_accessible_logo": streams_with_accessible_logo,
+            "streams_with_accessible_logo": streams_with_logo_after_reuse,
             "streams_without_accessible_logo": len(entries)
+            - streams_with_logo_after_reuse,
+            "streams_with_accessible_logo_before_reuse": streams_with_accessible_logo,
+            "streams_without_accessible_logo_before_reuse": len(entries)
             - streams_with_accessible_logo,
             "unique_logo_urls": len(used_candidate_urls),
             "statuses": dict(sorted(statuses.items())),
@@ -5546,6 +6144,14 @@ def scan_logos(input_file: Path | None = None) -> dict[str, object]:
             "max_per_host": DEFAULT_LOGO_MAX_PER_HOST,
             "ttl_seconds": DEFAULT_LOGO_TTL,
             "negative_ttl_seconds": DEFAULT_LOGO_NEGATIVE_TTL,
+            "transient_ttl_seconds": DEFAULT_LOGO_TRANSIENT_TTL,
+            "user_agent": LOGO_USER_AGENT,
+            "rate_limited_hosts": sorted(LOGO_RATE_LIMITED_HOSTS),
+            "rate_limited_host_budget": DEFAULT_LOGO_RATE_LIMIT_HOST_BUDGET,
+            "rate_limited_host_interval_seconds": DEFAULT_LOGO_RATE_LIMIT_HOST_INTERVAL,
+            "rate_limit_default_cooldown_seconds": DEFAULT_LOGO_RATE_LIMIT_COOLDOWN,
+            "candidate_limit": DEFAULT_LOGO_CANDIDATE_LIMIT,
+            "cache_max_bytes": DEFAULT_LOGO_CACHE_MAX_BYTES,
             "logo_index_source": logo_index.source,
             "logo_index_entries": logo_index.entries,
             "logo_index_tree_sha": logo_index.tree_sha,
@@ -5567,8 +6173,8 @@ def scan_logos(input_file: Path | None = None) -> dict[str, object]:
             "fallback_successes": fallback_successes,
             "sibling_reuse_enabled": DEFAULT_LOGO_SIBLING_REUSE,
             "reused_from_sibling": reused_from_sibling,
-            "streams_with_logo_after_reuse": streams_with_accessible_logo
-            + reused_from_sibling,
+            "reused_from_tvg_id": reused_from_tvg_id,
+            "streams_with_logo_after_reuse": streams_with_logo_after_reuse,
             "adopted_logos": len(adopted_logos),
             "replaced_declared_logos": len(replace_existing_logos),
             "adopted_lines": adopted_lines,
@@ -5722,6 +6328,130 @@ def _is_inconclusive_failure(detail: str) -> bool:
     )
 
 
+def _is_transient_for_retry(detail: str) -> bool:
+    """True quando a falha merece 1 retry na fase ativa.
+
+    Transitório = host-down (timeout/=000/conexão/DNS) ou 5xx/429/rate_limit.
+    4xx/auth/conteúdo são vereditos definitivos e jamais são repetidos.
+    """
+    lowered = (detail or "").lower()
+    if _is_host_down_failure(lowered):
+        return True
+    return any(
+        marker in lowered
+        for marker in (
+            "http=429",
+            "http=500",
+            "http=502",
+            "http=503",
+            "http=504",
+            "rate_limit",
+            "rate-limited",
+            "http_5xx",
+            "transient",
+        )
+    )
+
+
+def resolve_full_gate_mode() -> str:
+    """Modo efetivo do full gate: `audit` (padrão) ou `enforcing`."""
+    mode = (os.environ.get("IPTV_FULL_GATE_MODE", None) or "").strip().lower()
+    if mode in {"audit", "enforcing"}:
+        return mode
+    fallback = str(globals().get("DEFAULT_FULL_GATE_MODE", "audit")).lower()
+    return fallback if fallback in {"audit", "enforcing"} else "audit"
+
+
+def resolve_full_max_transient_pct() -> float:
+    """Teto efetivo de transitórios do full gate (padrão 15%)."""
+    raw = os.environ.get("IPTV_FULL_MAX_TRANSIENT_PCT", None)
+    if raw is not None:
+        try:
+            value = float(raw)
+            if 0 <= value <= 100:
+                return value
+        except ValueError:
+            pass
+    try:
+        fallback = float(globals().get("DEFAULT_FULL_MAX_TRANSIENT_PCT", 15.0))
+    except (TypeError, ValueError):
+        return 15.0
+    return fallback if 0 <= fallback <= 100 else 15.0
+
+
+def suggest_transient_hosts(
+    tripped_hosts: set[str] | list[str],
+    host_skip_counts: dict[str, int] | None = None,
+    *,
+    min_urls: int = 100,
+    min_transient_pct: float = 50.0,
+    total_by_host: dict[str, int] | None = None,
+) -> list[dict[str, object]]:
+    """Sugestões de quarentena p/ hosts que colapsaram no run corrente.
+
+    Entrada primária: `tripped_hosts` (circuito aberto na fase ativa, i.e.
+    falhas de conexão consecutivas >= threshold, incluindo trips herdadas do
+    preflight com `=000`/timeout). Quando `total_by_host` é informado, exige
+    `min_urls` e estima `transient_pct ~= skips/total`; sem ele, todo host com
+    circuito aberto vira sugestão (o circuito já exige K falhas consecutivas).
+    Retorna lista ordenada por skips desc, pronta p/ `apply_blocked_hosts`.
+    """
+    suggestions: list[dict[str, object]] = []
+    host_skip_counts = host_skip_counts or {}
+    total_by_host = total_by_host or {}
+    for host in sorted(set(tripped_hosts)):
+        skips = int(host_skip_counts.get(host, 0))
+        total = int(total_by_host.get(host, 0))
+        if total_by_host:
+            if total < max(1, min_urls):
+                continue
+            pct = (skips / max(1, total)) * 100 if skips else 100.0
+            if pct < min_transient_pct and skips < max(1, min_urls):
+                continue
+        suggestions.append(
+            {
+                "host": host,
+                "streams": total or skips,
+                "reason": "circuit-open-transient",
+                "skips": skips,
+            }
+        )
+    suggestions.sort(key=lambda i: (-int(i.get("skips", 0)), str(i.get("host"))))
+    return suggestions
+
+
+def classify_validation_outcome(entry: Entry, ok: bool, detail: str) -> str:
+    """Classificação operacional estável; detalhes brutos continuam no relatório."""
+    lowered = (detail or "").casefold()
+    if ok:
+        return "functional"
+    if entry_uses_drm(entry) or "unsupported-drm" in lowered:
+        return "unsupported_drm"
+    if _is_untested_skip(detail):
+        return "not_tested"
+    if _is_transient_for_retry(detail):
+        return "transient"
+    if "401" in lowered:
+        return "auth_required"
+    if "403" in lowered:
+        return "headers_or_geo_blocked"
+    if "451" in lowered or "geo" in lowered:
+        return "geo_blocked"
+    if (
+        "content_invalid" in lowered
+        or "invalid hls" in lowered
+        or "html response" in lowered
+    ):
+        return "content_invalid"
+    if any(marker in lowered for marker in ("http=404", "http=410", "http_4xx")):
+        return "dead_http"
+    if any(
+        marker in lowered for marker in ("ffmpeg", "invalid data", "decoder", "codec")
+    ):
+        return "decoder_failure"
+    return "other_failure"
+
+
 def _is_untested_skip(detail: str) -> bool:
     """True quando o stream não chegou a ser testado no run.
 
@@ -5731,7 +6461,9 @@ def _is_untested_skip(detail: str) -> bool:
     sobre o que foi testado.
     """
     return (
-        detail.startswith(("[host-prefilter]", "[circuit-breaker]"))
+        detail.startswith(
+            ("[host-prefilter]", "[circuit-breaker]", "[unsupported-drm]")
+        )
         or "failure=skipped_host" in detail
     )
 
@@ -5828,6 +6560,8 @@ def _summarize_validation_outcomes(
             reason = (
                 "host_prefilter"
                 if detail.startswith("[host-prefilter]")
+                else "unsupported_drm"
+                if detail.startswith("[unsupported-drm]")
                 else "host_circuit"
             )
             not_tested_reasons[reason] = not_tested_reasons.get(reason, 0) + 1
@@ -5856,6 +6590,276 @@ def _summarize_validation_outcomes(
     }
 
 
+def _validation_metric_contract(report: dict[str, Any]) -> dict[str, Any]:
+    """Valida o contrato canônico antes de qualquer snapshot ser promovido."""
+    pool = _coerce_int(report.get("total_checked"))
+    tested = _coerce_int(report.get("tested_total"))
+    not_tested = _coerce_int(report.get("not_tested"))
+    fresh_tested = _coerce_int(report.get("fresh_tested"))
+    cache_hits = _coerce_int(report.get("cache_hits"))
+    validated = _coerce_int(report.get("valid"))
+    fresh_valid = _coerce_int(report.get("fresh_valid"))
+    cached_valid = _coerce_int(report.get("cached_valid"))
+    cached_invalid = _coerce_int(report.get("cached_invalid"))
+    invalid = _coerce_int(report.get("invalid"))
+    published = _coerce_int(report.get("published"))
+    hysteresis = report.get("hysteresis") or {}
+    held = _coerce_int(hysteresis.get("held")) if isinstance(hysteresis, dict) else 0
+
+    equations = {
+        "pool_equals_tested_plus_not_tested": pool == tested + not_tested,
+        "tested_equals_fresh_plus_cache": tested == fresh_tested + cache_hits,
+        "cache_equals_valid_plus_invalid": cache_hits == cached_valid + cached_invalid,
+        "validated_equals_fresh_plus_cached": validated == fresh_valid + cached_valid,
+        "tested_equals_valid_plus_invalid": tested == validated + invalid,
+        "published_equals_validated_plus_hysteresis": published == validated + held,
+    }
+    errors = [name for name, valid in equations.items() if not valid]
+    return {
+        "schema": "streamworks-validation-metrics/v1",
+        "valid": not errors,
+        "errors": errors,
+        "equations": equations,
+        "canonical": {
+            "pool_total": pool,
+            "tested_total": tested,
+            "not_tested_total": not_tested,
+            "fresh_tested": fresh_tested,
+            "cache_hits": cache_hits,
+            "validated_total": validated,
+            "fresh_valid": fresh_valid,
+            "cached_valid": cached_valid,
+            "invalid_total": invalid,
+            "published_total": published,
+            "hysteresis_held": held,
+        },
+    }
+
+
+def _host_probe_ranking(
+    results: list[tuple[Entry, bool, str]], latency_map: dict[str, float]
+) -> list[dict[str, Any]]:
+    """Agrega contribuição e custo observado por host sem expor URLs."""
+    rows: dict[str, dict[str, Any]] = {}
+    for entry, ok, detail in results:
+        host = (urlparse(entry.url).hostname or "unknown").casefold()
+        row = rows.setdefault(
+            host,
+            {
+                "host": host,
+                "total": 0,
+                "tested": 0,
+                "not_tested": 0,
+                "fresh_tested": 0,
+                "fresh_valid": 0,
+                "cache_hits": 0,
+                "cached_valid": 0,
+                "valid": 0,
+                "fresh_probe_seconds": 0.0,
+                "wasted_probe_seconds": 0.0,
+            },
+        )
+        row["total"] += 1
+        if _is_untested_skip(detail):
+            row["not_tested"] += 1
+            continue
+        row["tested"] += 1
+        if ok:
+            row["valid"] += 1
+        if detail.startswith("[cache]"):
+            row["cache_hits"] += 1
+            if ok:
+                row["cached_valid"] += 1
+            continue
+        row["fresh_tested"] += 1
+        if ok:
+            row["fresh_valid"] += 1
+        elapsed = max(0.0, float(latency_map.get(entry.url, 0.0) or 0.0)) / 1000.0
+        row["fresh_probe_seconds"] += elapsed
+        if not ok:
+            row["wasted_probe_seconds"] += elapsed
+
+    ranked = []
+    for row in rows.values():
+        row["fresh_probe_seconds"] = round(row["fresh_probe_seconds"], 3)
+        row["wasted_probe_seconds"] = round(row["wasted_probe_seconds"], 3)
+        row["fresh_success_rate"] = (
+            round(row["fresh_valid"] / row["fresh_tested"] * 100, 2)
+            if row["fresh_tested"]
+            else None
+        )
+        row["probe_cost_per_fresh_valid_seconds"] = (
+            round(row["fresh_probe_seconds"] / row["fresh_valid"], 3)
+            if row["fresh_valid"]
+            else None
+        )
+        ranked.append(row)
+    return sorted(
+        ranked,
+        key=lambda row: (
+            -float(row["wasted_probe_seconds"]),
+            -int(row["fresh_tested"]),
+            str(row["host"]),
+        ),
+    )
+
+
+def _host_balanced_batches(
+    entries: list[Entry], batch_size: int
+) -> Iterator[list[Entry]]:
+    """Distribui hosts entre batches com stride para uniformizar a duração.
+
+    O preenchimento guloso anterior (lote 1 = passes 1-2 de todos os hosts,
+    lote N = passes finais só dos hosts gigantes) concentrava os hosts pesados
+    nos últimos lotes: no run 2026-09-07 os lotes 9-10 consumiram 44% do
+    preflight (410s + 1145s) em 20% das URLs. Aqui cada lote recebe 1 de cada
+    N entradas da sequência round-robin (stride), então todos os lotes têm o
+    mesmo mix de hosts/passes e tamanhos que diferem em no máximo 1 — o
+    makespan tende a total/N em vez de max(lote).
+    """
+    grouped: dict[str, collections.deque[Entry]] = {}
+    for entry in entries:
+        host = (urlparse(entry.url).hostname or "").casefold()
+        grouped.setdefault(host, collections.deque()).append(entry)
+    if not grouped:
+        return
+    num_batches = max(1, -(-len(entries) // max(1, batch_size)))
+    buckets: list[list[Entry]] = [[] for _ in range(num_batches)]
+    sizes = [0] * num_batches
+    # Deal em ordem pass-major (passo 0 de todos os hosts, depois passo 1,
+    # ...) sempre para o lote atualmente menor. Todo lote recebe o mesmo mix
+    # de hosts/passes com tamanhos que diferem em no máximo ~nº de hosts, em
+    # vez de concentrar os passes finais dos hosts gigantes nos últimos lotes
+    # (o guloso anterior punha 44% do preflight em 20% das URLs).
+    hosts = collections.deque(grouped)
+    pass_index = 0
+    while hosts:
+        # Rotação acumulada: sem ela a ordem dos hosts se repete idêntica a
+        # cada passo e cada host cai sempre no mesmo lote (o min-deal vira
+        # ciclo determinístico). Rodando 1 posição por passo, as entradas de
+        # um host gigante espalham-se por todos os lotes.
+        if pass_index:
+            hosts.rotate(-1)
+        for _ in range(len(hosts)):
+            host = hosts.popleft()
+            entry = grouped[host].popleft()
+            smallest = min(range(num_batches), key=sizes.__getitem__)
+            buckets[smallest].append(entry)
+            sizes[smallest] += 1
+            if grouped[host]:
+                hosts.append(host)
+            else:
+                del grouped[host]
+        pass_index += 1
+    for batch in buckets:
+        if batch:
+            yield batch
+
+
+def _validation_resource_snapshot(
+    *, active_probes: int = 0, queued_probes: int = 0
+) -> dict[str, int]:
+    """Snapshot agregado do processo e dos filhos ffmpeg visíveis em Linux."""
+    signal: dict[str, int] = {
+        "active_probes": max(0, active_probes),
+        "queued_probes": max(0, queued_probes),
+        "ffmpeg_processes": 0,
+        "ffmpeg_rss_kib": 0,
+    }
+    try:
+        fd_paths = list(Path("/proc/self/fd").iterdir())
+    except OSError:
+        return signal
+    sockets = 0
+    for fd_path in fd_paths:
+        try:
+            if fd_path.resolve().name.startswith("socket:"):
+                sockets += 1
+        except OSError:
+            continue
+    signal.update({"open_fds": len(fd_paths), "open_sockets": sockets})
+    try:
+        status = Path("/proc/self/status").read_text(encoding="utf-8")
+        for line in status.splitlines():
+            if line.startswith("VmRSS:"):
+                signal["rss_kib"] = int(line.split()[1])
+                break
+    except (OSError, ValueError, IndexError):
+        pass
+    # O container contém somente os processos StreamWorks; ainda assim a
+    # assinatura é limitada a executáveis ffmpeg, sem cmdline nem URLs.
+    for proc in Path("/proc").glob("[0-9]*"):
+        try:
+            cmdline = (proc / "cmdline").read_bytes()
+            if b"ffmpeg" not in cmdline:
+                continue
+            status = (proc / "status").read_text(encoding="utf-8")
+            rss = next(
+                (
+                    int(line.split()[1])
+                    for line in status.splitlines()
+                    if line.startswith("VmRSS:")
+                ),
+                0,
+            )
+        except (OSError, ValueError, IndexError):
+            continue
+        signal["ffmpeg_processes"] += 1
+        signal["ffmpeg_rss_kib"] += rss
+    try:
+        import resource
+
+        signal["fd_limit_soft"] = int(resource.getrlimit(resource.RLIMIT_NOFILE)[0])
+    except (ImportError, OSError, ValueError):
+        pass
+    return signal
+
+
+class _ValidationResourceSampler:
+    """Amostra recursos em cadência fixa e retém somente máximos e série curta."""
+
+    def __init__(
+        self, interval_seconds: float = DEFAULT_RESOURCE_SAMPLE_SECONDS
+    ) -> None:
+        self.interval_seconds = interval_seconds
+        self.started_at = time.monotonic()
+        self.last_sample_at = 0.0
+        self.samples: list[dict[str, int | float]] = []
+        self.maxima: dict[str, int] = {}
+        self.sample_count = 0
+
+    def sample(
+        self, *, active_probes: int, queued_probes: int, force: bool = False
+    ) -> None:
+        now = time.monotonic()
+        if not force and now - self.last_sample_at < self.interval_seconds:
+            return
+        snapshot: dict[str, int | float] = dict(
+            _validation_resource_snapshot(
+                active_probes=active_probes, queued_probes=queued_probes
+            )
+        )
+        snapshot["elapsed_seconds"] = round(now - self.started_at, 2)
+        self.sample_count += 1
+        for key, value in snapshot.items():
+            if isinstance(value, int):
+                self.maxima[key] = max(self.maxima.get(key, 0), value)
+        if len(self.samples) < DEFAULT_RESOURCE_MAX_SAMPLES:
+            self.samples.append(snapshot)
+        elif force:
+            # Preserva o início da série e garante que a amostra terminal apareça.
+            self.samples[-1] = snapshot
+        self.last_sample_at = now
+
+    def summary(self) -> dict[str, Any]:
+        return {
+            "samples": self.samples,
+            "sample_count": self.sample_count,
+            "samples_truncated": self.sample_count > len(self.samples),
+            "maxima": self.maxima,
+        }
+
+
 def _validation_resource_signal(
     top_failures: list[tuple[str, int]],
 ) -> dict[str, int] | None:
@@ -5869,36 +6873,29 @@ def _validation_resource_signal(
         for detail, _ in top_failures
     ):
         return None
-    try:
-        fd_paths = list(Path("/proc/self/fd").iterdir())
-    except OSError:
-        return {}
-    sockets = 0
-    for fd_path in fd_paths:
-        try:
-            if fd_path.resolve().name.startswith("socket:"):
-                sockets += 1
-        except OSError:
-            continue
-    signal = {"open_fds": len(fd_paths), "open_sockets": sockets}
-    try:
-        status = Path("/proc/self/status").read_text(encoding="utf-8")
-        for line in status.splitlines():
-            if line.startswith("VmRSS:"):
-                signal["rss_kib"] = int(line.split()[1])
-                break
-    except (OSError, ValueError, IndexError):
-        pass
-    try:
-        import resource
-
-        signal["fd_limit_soft"] = int(resource.getrlimit(resource.RLIMIT_NOFILE)[0])
-    except (ImportError, OSError, ValueError):
-        pass
-    return signal
+    return _validation_resource_snapshot()
 
 
 @pipeline_stage
+def _validate_stream_timed_compat(
+    url: str,
+    timeout: int,
+    user_agent: str,
+    kwargs: dict[str, Any],
+) -> tuple[bool, str, float]:
+    """Chama probes novos sem quebrar doubles legados de testes/extensões."""
+    try:
+        return validate_stream_timed(url, timeout, user_agent, **kwargs)
+    except TypeError as exc:
+        if "unexpected keyword argument" not in str(exc):
+            raise
+        legacy_kwargs = {
+            key: value for key, value in kwargs.items() if key in {"auth", "limiter"}
+        }
+        return validate_stream_timed(url, timeout, user_agent, **legacy_kwargs)
+
+
+@http_batch_scope()
 def validate_playlist(
     input_file: Path | None = None,
     timeout: int = DEFAULT_TIMEOUT,
@@ -5975,11 +6972,17 @@ def validate_playlist(
         if i % 2000 == 0:
             feedback(f"validate: leitura {i}/{total_entries} entradas...")
 
+    cache_context_by_url = {
+        entry.url: entry_request_context(entry) for entry in entries_limited
+    }
     cached_by_url: dict[str, tuple[bool, str, float | None]] = {}
     if cache is not None:
         try:
             if DEFAULT_CACHE_BATCHED:
-                cached_by_url = cache.get_many(entry.url for entry in entries_limited)
+                cached_by_url = cache.get_many(
+                    (entry.url for entry in entries_limited),
+                    cache_context_by_url,
+                )
             else:
                 for entry in entries_limited:
                     legacy_cached = cache.get(entry.url)
@@ -5997,9 +7000,17 @@ def validate_playlist(
             cache = None
     revalidate_threshold = int(DEFAULT_CACHE_REVALIDATE_SAMPLE_PCT * 100)
     revalidation_priority_urls: set[str] = set()
+    drm_unsupported = 0
     for entry in entries_limited:
+        if entry_uses_drm(entry):
+            results.append((entry, False, "[unsupported-drm] license-required"))
+            drm_unsupported += 1
+            continue
         cached = cached_by_url.get(entry.url)
         if cached is None:
+            to_test.append(entry)
+            continue
+        if not cached[0] and not DEFAULT_CACHE_REUSE_INVALID:
             to_test.append(entry)
             continue
         # A escolha usa a identidade da URL, não a ordem da playlist: a amostra
@@ -6111,7 +7122,34 @@ def validate_playlist(
 
     valid_seen = sum(1 for _, ok, _ in results if ok)
     checked_so_far = len(results)
-    cache_updates: list[tuple[str, bool, str, float | None]] = []
+    cache_updates: list[tuple[str, bool, str, float | None, str]] = []
+    cache_flushes = 0
+
+    def flush_cache_updates(*, force: bool = False) -> None:
+        """Cria checkpoints limitados para que uma interrupção não perca o run."""
+        nonlocal cache, cache_flushes
+        if cache is None or not cache_updates:
+            return
+        if not force and len(cache_updates) < DEFAULT_CACHE_FLUSH_BATCH_SIZE:
+            return
+        pending = list(cache_updates)
+        try:
+            if DEFAULT_CACHE_BATCHED:
+                cache.set_many(pending)
+            else:
+                for update in pending:
+                    cache.set(*update)
+        except RuntimeError as exc:
+            feedback(
+                f"validate: erro gravando checkpoint de cache; {exc}", level="error"
+            )
+            cache = None
+        else:
+            cache_flushes += 1
+        finally:
+            cache_updates.clear()
+
+    transient_urls: set[str] = set()
     preflighted_urls: set[str] = set()
     preflight_details: dict[str, str] = {}
     http_stage_counts: dict[str, int] = {}
@@ -6120,6 +7158,7 @@ def validate_playlist(
     circuit_skipped = 0
     async_preflight_deferred = 0
     async_http_batches = 0
+    async_http_batch_timings: list[dict[str, Any]] = []
     use_async_http = (
         DEFAULT_ASYNC_HTTP
         and DEFAULT_HTTP_PREFLIGHT
@@ -6127,13 +7166,25 @@ def validate_playlist(
         and validate_stream is _DEFAULT_VALIDATE_STREAM
         and validate_stream_timed is _DEFAULT_VALIDATE_STREAM_TIMED
     )
+    preflight_controller: AdaptiveHostController | None = None
     if use_async_http and to_test:
         http_remaining: list[Entry] = []
         batch_size = DEFAULT_HTTP_PREFLIGHT_BATCH_SIZE
-        batch_total = (len(to_test) + batch_size - 1) // batch_size
+        batches = list(_host_balanced_batches(to_test, batch_size))
+        batch_total = len(batches)
+        processed = 0
         aggregate_max_fields = {"limit", "active", "circuit_open_for_ms"}
-        for batch_index, start in enumerate(range(0, len(to_test), batch_size), 1):
-            batch = to_test[start : start + batch_size]
+        # Um controller por run (não por lote): hosts que colapsaram no lote 1
+        # entram nos seguintes já em cooldown, sem reaprender o colapso a 4s
+        # por URL. Cooldowns são temporais com meia-abertura, então host
+        # recuperado volta a ser sondado normalmente.
+        preflight_controller = AdaptiveHostController(
+            initial_limit=max(1, DEFAULT_HTTP_MAX_PER_HOST),
+            max_limit=max(1, DEFAULT_HTTP_MAX_PER_HOST),
+            failure_threshold=max(1, DEFAULT_HOST_CIRCUIT_THRESHOLD),
+            retry_budget_per_host=max(0, DEFAULT_HTTP_RETRY_BUDGET_PER_HOST),
+        )
+        for batch_index, batch in enumerate(batches, 1):
             http_entries = [
                 entry
                 for entry in batch
@@ -6141,8 +7192,27 @@ def validate_playlist(
             ]
             if not http_entries:
                 http_remaining.extend(batch)
+                processed += len(batch)
+                feedback(
+                    f"validate: preflight HTTP lote {batch_index}/{batch_total} "
+                    f"processado={processed}/{len(to_test)} sem URLs HTTP"
+                )
                 continue
-            pairs = [(entry.url, extract_auth(entry.url)[1]) for entry in http_entries]
+            pairs = []
+            for entry in http_entries:
+                authorization = extract_auth(entry.url)[1]
+                playback_headers = entry_playback_headers(entry)
+                if playback_headers:
+                    pairs.append((entry.url, authorization, playback_headers))
+                else:
+                    pairs.append((entry.url, authorization))
+            batch_started = time.monotonic()
+            # O controller é compartilhado entre lotes (ver acima): as
+            # estatísticas vindas da chamada são acumuladas do run, então o
+            # merge abaixo consome deltas contra este snapshot — sem isso as
+            # contagens somadas (successes/failures/trips/...) seriam
+            # contadas uma vez por lote.
+            stats_before = preflight_controller.stats()
             try:
                 http_results, batch_host_stats = run_http_validation_batch(
                     urls=pairs,
@@ -6153,7 +7223,7 @@ def validate_playlist(
                     max_connections=max(
                         1,
                         min(
-                            DEFAULT_HTTP_MAX_CONNECTIONS,
+                            DEFAULT_HTTP_PREFLIGHT_MAX_CONNECTIONS,
                             max(1, workers)
                             * max(1, DEFAULT_VALIDATION_INFLIGHT_FACTOR),
                         ),
@@ -6166,25 +7236,39 @@ def validate_playlist(
                     # três falhas abria cedo demais e devolvia milhares de
                     # SKIPPED_HOST antes de observar URLs suficientes.
                     failure_threshold=max(1, DEFAULT_HOST_CIRCUIT_THRESHOLD),
+                    controller=preflight_controller,
                 )
                 async_http_batches += 1
             except Exception as exc:
+                duration_seconds = round(time.monotonic() - batch_started, 2)
+                async_http_batch_timings.append(
+                    {
+                        "batch": batch_index,
+                        "items": len(batch),
+                        "duration_seconds": duration_seconds,
+                        "status": "fallback",
+                    }
+                )
                 http_remaining.extend(batch)
+                processed += len(batch)
                 feedback(
                     f"validate: lote HTTP {batch_index}/{batch_total} indisponivel; "
-                    f"fallback ativo ({type(exc).__name__}: {exc})",
+                    f"fallback ativo ({type(exc).__name__}: {exc}) "
+                    f"processado={processed}/{len(to_test)} duration={duration_seconds}s",
                     level="warn",
                 )
                 continue
             for host, host_stats in batch_host_stats.items():
                 aggregate = adaptive_host_stats.setdefault(host, {})
+                base_stats = stats_before.get(host, {})
                 for key, metric_value in host_stats.items():
                     previous = aggregate.get(key, 0)
-                    aggregate[key] = (
-                        max(previous, metric_value)
-                        if key in aggregate_max_fields
-                        else previous + metric_value
-                    )
+                    if key in aggregate_max_fields:
+                        aggregate[key] = max(previous, metric_value)
+                    else:
+                        # Contadores monotônicos: consome só o delta do lote.
+                        delta = metric_value - base_stats.get(key, 0)
+                        aggregate[key] = previous + max(0, delta)
             for entry in batch:
                 outcome: HttpValidationResult | None = http_results.get(entry.url)
                 if outcome is None:
@@ -6198,15 +7282,38 @@ def validate_playlist(
                         stage_result.duration_ms
                     )
                 if not outcome.ok:
-                    if outcome.failure is FailureKind.SKIPPED_HOST:
+                    if outcome.failure is FailureKind.SKIPPED_HOST or (
+                        DEFAULT_ACTIVE_PROBE
+                        and outcome.failure
+                        in {
+                            FailureKind.DNS,
+                            FailureKind.TIMEOUT,
+                            FailureKind.CONNECT,
+                            FailureKind.RATE_LIMITED,
+                            FailureKind.HTTP_5XX,
+                        }
+                    ):
                         # O circuito adaptativo do preflight protege a sessão,
                         # mas não observou esta URL; o probe ativo ainda a testa.
                         http_remaining.append(entry)
                         async_preflight_deferred += 1
+                        if outcome.failure is not FailureKind.SKIPPED_HOST:
+                            transient_urls.add(entry.url)
+                            # Bypass the short HTTP check, NOT the decoder.
+                            preflighted_urls.add(entry.url)
+                            preflight_details[entry.url] = "transient_recovery"
                         continue
                     detail = f"[http] {outcome.compact_detail()}"
                     results.append((entry, False, detail))
-                    cache_updates.append((entry.url, False, detail, outcome.latency_ms))
+                    cache_updates.append(
+                        (
+                            entry.url,
+                            False,
+                            detail,
+                            outcome.latency_ms,
+                            cache_context_by_url.get(entry.url, ""),
+                        )
+                    )
                     continue
                 preflighted_urls.add(entry.url)
                 preflight_details[entry.url] = outcome.detail
@@ -6216,14 +7323,37 @@ def validate_playlist(
                 else:
                     detail = f"[http] {outcome.compact_detail()}"
                     results.append((entry, True, detail))
-                    cache_updates.append((entry.url, True, detail, outcome.latency_ms))
+                    cache_updates.append(
+                        (
+                            entry.url,
+                            True,
+                            detail,
+                            outcome.latency_ms,
+                            cache_context_by_url.get(entry.url, ""),
+                        )
+                    )
                     valid_seen += 1
-            if batch_index == 1 or batch_index == batch_total or batch_index % 10 == 0:
-                feedback(
-                    f"validate: preflight HTTP lote {batch_index}/{batch_total} "
-                    f"processado={min(start + len(batch), len(to_test))}/{len(to_test)}"
-                )
+            duration_seconds = round(time.monotonic() - batch_started, 2)
+            async_http_batch_timings.append(
+                {
+                    "batch": batch_index,
+                    "items": len(batch),
+                    "duration_seconds": duration_seconds,
+                    "status": "completed",
+                }
+            )
+            processed += len(batch)
+            flush_cache_updates(force=True)
+            feedback(
+                f"validate: preflight HTTP lote {batch_index}/{batch_total} "
+                f"processado={processed}/{len(to_test)} "
+                f"duration={duration_seconds}s"
+            )
         to_test = http_remaining
+        # O preflight já resolveu definitivamente parte do catálogo. Sem esta
+        # atualização, o progresso terminava abaixo de 100% e omitia inválidos.
+        checked_so_far = len(results)
+        valid_seen = sum(1 for _, ok, _ in results if ok)
 
     active_tests = len(to_test)
     active_done = 0
@@ -6236,19 +7366,37 @@ def validate_playlist(
     host_probes_sent: dict[str, int] = {}
     half_open_probes = 0
     half_open_recoveries = 0
+    adaptive_timeouts_applied = 0
+    if DEFAULT_HOST_CIRCUIT_BREAKER and preflight_controller is not None:
+        # Propaga trips do preflight: hosts com circuito aberto agora pulam a
+        # fase ativa sem gastar timeouts de ffmpeg. Host recuperado (cooldown
+        # vencido) não é propagado; as sondas de meia-abertura da fase ativa
+        # continuam reavaliando. Full-validation (breaker off) não herda nada.
+        inherited = 0
+        for host in preflight_controller.open_hosts():
+            if host not in tripped_hosts:
+                tripped_hosts.add(host)
+                inherited += 1
+        if inherited:
+            feedback(
+                f"validate: circuit-breaker herdou {inherited} hosts com "
+                "circuito aberto do preflight"
+            )
     max_inflight = max(1, max(1, workers) * max(1, DEFAULT_VALIDATION_INFLIGHT_FACTOR))
     max_inflight = min(max_inflight, active_tests) if active_tests else 0
+    resource_sampler = _ValidationResourceSampler()
+    resource_sampler.sample(active_probes=0, queued_probes=active_tests, force=True)
     if active_tests > 0:
         feedback(
             f"validate: iniciando {active_tests} testes ativos "
             f"(workers={workers} timeout={timeout}s max_inflight={max_inflight})"
         )
     with cf.ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
-        pending_iter = iter(to_test)
+        pending_iter = iter(next(_host_balanced_batches(to_test, len(to_test)), []))
         future_map: dict[cf.Future[tuple[bool, str, float]], Entry] = {}
 
         def submit_next() -> bool:
-            nonlocal circuit_skipped, half_open_probes
+            nonlocal circuit_skipped, half_open_probes, adaptive_timeouts_applied
             while True:
                 try:
                     next_entry = next(pending_iter)
@@ -6279,23 +7427,41 @@ def validate_playlist(
                     )
                     continue
                 break
+            entry_timeout = timeout
+            if DEFAULT_ACTIVE_ADAPTIVE_TIMEOUT and next_entry.url in preflighted_urls:
+                preflight_ms = latency_map.get(next_entry.url)
+                if (
+                    preflight_ms is not None
+                    and preflight_ms >= DEFAULT_ACTIVE_SLOW_HOST_MS
+                ):
+                    entry_timeout = max(
+                        1, min(timeout, DEFAULT_ACTIVE_SLOW_HOST_TIMEOUT)
+                    )
+                    if entry_timeout < timeout:
+                        adaptive_timeouts_applied += 1
+            playback_headers = entry_playback_headers(next_entry)
+            first_pass_timeout = entry_timeout
+            first_pass_retries: int | None = None
+            if DEFAULT_ACTIVE_DEFERRED_RETRIES:
+                first_pass_timeout = min(
+                    entry_timeout, DEFAULT_ACTIVE_FIRST_PASS_TIMEOUT
+                )
+                first_pass_retries = 0
+            probe_kwargs: dict[str, Any] = {
+                "limiter": limiter,
+                "max_retries": first_pass_retries,
+            }
             if next_entry.url in preflighted_urls:
-                future = pool.submit(
-                    validate_stream_timed,
-                    next_entry.url,
-                    timeout,
-                    USER_AGENT,
-                    limiter=limiter,
-                    preflighted=True,
-                )
-            else:
-                future = pool.submit(
-                    validate_stream_timed,
-                    next_entry.url,
-                    timeout,
-                    USER_AGENT,
-                    limiter=limiter,
-                )
+                probe_kwargs["preflighted"] = True
+            if playback_headers:
+                probe_kwargs["headers"] = playback_headers
+            future = pool.submit(
+                _validate_stream_timed_compat,
+                next_entry.url,
+                first_pass_timeout,
+                USER_AGENT,
+                probe_kwargs,
+            )
             future_map[future] = next_entry
             return True
 
@@ -6329,8 +7495,19 @@ def validate_playlist(
                     http_stage_durations.setdefault("active_probe", []).append(
                         latency_ms or 0.0
                     )
-                if cache is not None:
-                    cache_updates.append((entry.url, ok, detail, latency_ms))
+                if entry.url in transient_urls and not ok:
+                    detail = f"[transient] {detail}"
+                if cache is not None and (ok or entry.url not in transient_urls):
+                    cache_updates.append(
+                        (
+                            entry.url,
+                            ok,
+                            detail,
+                            latency_ms,
+                            cache_context_by_url.get(entry.url, ""),
+                        )
+                    )
+                    flush_cache_updates()
                 if ok:
                     valid_seen += 1
                 if DEFAULT_HOST_CIRCUIT_BREAKER:
@@ -6366,6 +7543,10 @@ def validate_playlist(
                 results.append((entry, ok, detail))
                 checked_so_far += 1
                 active_done += 1
+                resource_sampler.sample(
+                    active_probes=len(future_map),
+                    queued_probes=max(0, active_tests - active_done - len(future_map)),
+                )
                 if progress_every > 0 and (
                     active_done == 1
                     or active_done % progress_every == 0
@@ -6377,19 +7558,105 @@ def validate_playlist(
                         f"valid={valid_seen} invalid={checked_so_far - valid_seen} "
                         f"[ativos {active_done}/{active_tests}]"
                     )
+    deferred_retries_attempted = 0
+    deferred_retries_recovered = 0
+    if DEFAULT_ACTIVE_DEFERRED_RETRIES and DEFAULT_ACTIVE_TRANSIENT_RETRIES > 0:
+        active_urls = {entry.url for entry in to_test}
+        candidates = [
+            (index, entry, detail)
+            for index, (entry, ok, detail) in enumerate(results)
+            if (
+                entry.url in active_urls
+                and not ok
+                and _is_transient_for_retry(detail)
+                and not _is_untested_skip(detail)
+            )
+        ]
+        # Primeiro preserva canais que já funcionaram e os que passaram pelo
+        # preflight HTTP; riqueza de metadados desempata dentro do limite.
+        candidates.sort(
+            key=lambda item: (
+                not bool(cached_by_url.get(item[1].url, (False, "", None))[0]),
+                item[1].url not in preflighted_urls,
+                -source_richness.get(item[1].source, 0.0),
+                item[1].url,
+            )
+        )
+        candidates = candidates[:DEFAULT_ACTIVE_DEFERRED_RETRY_LIMIT]
+        deferred_retries_attempted = len(candidates)
+        if candidates:
+            feedback(
+                "validate: iniciando segunda passagem tardia "
+                f"candidatos={len(candidates)} timeout={timeout}s"
+            )
+            retry_workers = max(1, min(workers, 16))
+            with cf.ThreadPoolExecutor(max_workers=retry_workers) as retry_pool:
+                retry_futures: dict[
+                    cf.Future[tuple[bool, str, float]], tuple[int, Entry, str]
+                ] = {}
+                for index, entry, first_detail in candidates:
+                    kwargs: dict[str, Any] = {
+                        "limiter": limiter,
+                        "max_retries": 0,
+                    }
+                    if entry.url in preflighted_urls:
+                        kwargs["preflighted"] = True
+                    playback_headers = entry_playback_headers(entry)
+                    if playback_headers:
+                        kwargs["headers"] = playback_headers
+                    future = retry_pool.submit(
+                        _validate_stream_timed_compat,
+                        entry.url,
+                        timeout,
+                        USER_AGENT,
+                        kwargs,
+                    )
+                    retry_futures[future] = (index, entry, first_detail)
+                for future in cf.as_completed(retry_futures):
+                    index, entry, first_detail = retry_futures[future]
+                    try:
+                        ok, detail, retry_latency = future.result()
+                    except Exception as exc:
+                        ok, detail, retry_latency = False, f"exception: {exc}", None
+                    total_latency = (latency_map.get(entry.url) or 0.0) + (
+                        retry_latency or 0.0
+                    )
+                    latency_map[entry.url] = total_latency
+                    if ok:
+                        deferred_retries_recovered += 1
+                    final_detail = (
+                        f"{detail} | deferred_retry=1"
+                        if ok
+                        else f"[transient] {detail} | deferred_retry=1; first={first_detail[:160]}"
+                    )
+                    results[index] = (entry, ok, final_detail)
+                    if cache is not None:
+                        cache_updates.append(
+                            (
+                                entry.url,
+                                ok,
+                                final_detail,
+                                total_latency,
+                                cache_context_by_url.get(entry.url, ""),
+                            )
+                        )
+            flush_cache_updates(force=True)
+            feedback(
+                "validate: segunda passagem concluida "
+                f"recuperados={deferred_retries_recovered}/{deferred_retries_attempted}"
+            )
+
+    resource_sampler.sample(active_probes=0, queued_probes=0, force=True)
+    resource_summary = resource_sampler.summary()
     to_test.clear()
     cache_maintenance_end = {"removed": 0, "vacuum_pages": 0}
+    flush_cache_updates(force=True)
     if cache is not None:
         try:
-            if DEFAULT_CACHE_BATCHED:
-                cache.set_many(cache_updates)
-            else:
-                for update in cache_updates:
-                    cache.set(*update)
             cache_maintenance_end = cache.maintain()
         except RuntimeError as exc:
             feedback(
-                f"validate: erro gravando/manutendo cache; ignorando. {exc}",
+                f"validate: erro mantendo cache; ignorando. {exc}",
                 level="error",
             )
             cache = None
@@ -6451,7 +7718,15 @@ def validate_playlist(
     not_tested_count = _coerce_int(outcome_summary["not_tested_count"])
     not_tested_reasons = cast(dict[str, int], outcome_summary["not_tested_reasons"])
     top_failures = cast(list[tuple[str, int]], outcome_summary["top_failures"])
+    failure_classes = collections.Counter(
+        classify_validation_outcome(entry, ok, detail) for entry, ok, detail in results
+    )
     resource_signal = _validation_resource_signal(top_failures)
+    resource_summary["eagain_failures"] = sum(
+        count
+        for detail, count in top_failures
+        if "resource temporarily unavailable" in detail.lower()
+    )
     tested_total = _coerce_int(outcome_summary["tested_total"])
     validated_ok = _coerce_int(outcome_summary["validated_ok"])
     tested_success_rate = _coerce_float(outcome_summary["tested_success_rate"])
@@ -6526,6 +7801,15 @@ def validate_playlist(
             + "; ".join(f"{reason}={count}" for reason, count in top_failures[:5]),
             level="warn",
         )
+    resource_maxima = cast(dict[str, int], resource_summary.get("maxima", {}))
+    feedback(
+        "validate: recursos "
+        f"amostras={len(resource_summary['samples'])} "
+        f"ffmpeg_peak={resource_maxima.get('ffmpeg_processes', 0)} "
+        f"rss_peak_kib={resource_maxima.get('rss_kib', 0)} "
+        f"fds_peak={resource_maxima.get('open_fds', 0)} "
+        f"eagain={resource_summary['eagain_failures']}",
+    )
     if resource_signal is not None:
         feedback(
             "validate: sinal de recurso local "
@@ -6540,6 +7824,9 @@ def validate_playlist(
     source_fresh_tested: dict[str, int] = {}
     source_fresh_ok: dict[str, int] = {}
     source_cached_valid: dict[str, int] = {}
+    source_fresh_probe_ms: dict[str, float] = {}
+    source_wasted_probe_ms: dict[str, float] = {}
+    source_failure_classes: dict[str, collections.Counter[str]] = {}
     source_hosts: dict[str, set[str]] = {}
     source_score: dict[str, float] = {}
     for entry, ok, detail in results:
@@ -6557,9 +7844,21 @@ def validate_playlist(
                 source_cached_valid[source] = source_cached_valid.get(source, 0) + 1
             continue
         source_fresh_tested[source] = source_fresh_tested.get(source, 0) + 1
+        probe_ms = float(latency_map.get(entry.url) or 0.0)
+        source_fresh_probe_ms[source] = (
+            source_fresh_probe_ms.get(source, 0.0) + probe_ms
+        )
+        failure_class = classify_validation_outcome(entry, ok, detail)
+        source_failure_classes.setdefault(source, collections.Counter())[
+            failure_class
+        ] += 1
         if ok:
             source_ok[source] = source_ok.get(source, 0) + 1
             source_fresh_ok[source] = source_fresh_ok.get(source, 0) + 1
+        else:
+            source_wasted_probe_ms[source] = (
+                source_wasted_probe_ms.get(source, 0.0) + probe_ms
+            )
 
     for source in source_total:
         ok_count = source_ok.get(source, 0)
@@ -6639,6 +7938,15 @@ def validate_playlist(
                 "net_contribution": round(
                     fresh_valid_count + cached_valid_count * 0.1, 2
                 ),
+                "fresh_probe_seconds": round(
+                    source_fresh_probe_ms.get(source, 0.0) / 1000.0, 2
+                ),
+                "wasted_probe_seconds": round(
+                    source_wasted_probe_ms.get(source, 0.0) / 1000.0, 2
+                ),
+                "failure_classes": dict(
+                    sorted(source_failure_classes.get(source, {}).items())
+                ),
                 "not_tested": not_tested_source,
                 "valid": valid_count,
                 "invalid": failure_count,
@@ -6649,12 +7957,27 @@ def validate_playlist(
     fresh_stability = source_fresh_stability(ranking_rows, today=today)
     for row in ranking_rows:
         row.update(fresh_stability.get(str(row["source"]), {}))
-    # O ranking operacional passa a favorecer contribuição observada, em vez de
-    # uma lista pequena com 100% ou volume bruto cacheado dominar a decisão.
+        row["unique_valid_contribution"] = row["valid"]
+        uptime_30d = row.get("fresh_uptime_30d")
+        row["stability_30d_pct"] = uptime_30d
+        row["status_churn_30d_pct"] = (
+            round(2 * min(float(uptime_30d), 100.0 - float(uptime_30d)), 2)
+            if isinstance(uptime_30d, (int, float))
+            else None
+        )
+        row_fresh_valid = _coerce_int(row["fresh_valid"])
+        row["probe_cost_per_fresh_valid_seconds"] = (
+            round(_coerce_float(row["fresh_probe_seconds"]) / row_fresh_valid, 3)
+            if row_fresh_valid
+            else None
+        )
+    # Favorece contribuição válida única e estável, usando o custo como
+    # desempate. Uma fonte volumosa/redundante não domina apenas por tamanho.
     ranking_rows.sort(
         key=lambda row: (
-            -_coerce_float(row["net_contribution"]),
-            -_coerce_int(row["fresh_valid"]),
+            -_coerce_float(row["unique_valid_contribution"]),
+            -_coerce_float(row["stability_30d_pct"]),
+            _coerce_float(row["probe_cost_per_fresh_valid_seconds"]),
             -_coerce_int(row["host_diversity"]),
             str(row["source"]),
         )
@@ -6680,11 +8003,19 @@ def validate_playlist(
         "total_checked": len(results),
         "valid": validated_ok,
         "published": len(valid),
+        "transient_deferred": len(transient_urls),
+        "transient_recovered": sum(
+            1 for entry, ok, _ in results if ok and entry.url in transient_urls
+        ),
+        "transient_unresolved": sum(
+            1 for entry, ok, _ in results if not ok and entry.url in transient_urls
+        ),
         "hysteresis": grace_stats,
         "invalid": invalid_count,
         "not_tested": not_tested_count,
         "not_tested_reasons": not_tested_reasons,
         "cache_hits": cache_hits,
+        "cache_reuse_invalid": DEFAULT_CACHE_REUSE_INVALID,
         "cached_valid": cached_valid,
         "cached_invalid": cached_invalid,
         "fresh_tested": fresh_tested,
@@ -6723,8 +8054,11 @@ def validate_playlist(
             if use_async_http
             else "legacy_or_monkeypatched",
             "max_connections": DEFAULT_HTTP_MAX_CONNECTIONS,
+            "preflight_max_connections": DEFAULT_HTTP_PREFLIGHT_MAX_CONNECTIONS,
             "batch_size": DEFAULT_HTTP_PREFLIGHT_BATCH_SIZE,
             "batches": async_http_batches,
+            "batch_timings": async_http_batch_timings,
+            "cache_checkpoint_flushes": cache_flushes,
             "max_per_host": DEFAULT_HTTP_MAX_PER_HOST,
             "max_bytes": DEFAULT_HTTP_MAX_BYTES,
             "retries": DEFAULT_HTTP_RETRIES,
@@ -6733,14 +8067,34 @@ def validate_playlist(
         },
         "validation_stages": stage_metrics,
         "adaptive_hosts": adaptive_host_stats,
+        "resource_samples": resource_summary,
         "circuit_skipped": circuit_skipped,
         "async_preflight_deferred": async_preflight_deferred,
         "circuit_breaker_enabled": DEFAULT_HOST_CIRCUIT_BREAKER,
         "circuit_breaker_threshold": DEFAULT_HOST_CIRCUIT_THRESHOLD,
         "circuit_tripped_hosts": sorted(tripped_hosts),
+        "transient_host_suggestions": suggest_transient_hosts(
+            tripped_hosts,
+            {
+                h: int(host_skips_since_probe.get(h, 0))
+                + (1 if h in tripped_hosts else 0)
+                for h in tripped_hosts
+            },
+        ),
+        "active_transient_retries": DEFAULT_ACTIVE_TRANSIENT_RETRIES,
+        "active_deferred_retries": DEFAULT_ACTIVE_DEFERRED_RETRIES,
+        "active_first_pass_timeout": DEFAULT_ACTIVE_FIRST_PASS_TIMEOUT,
+        "deferred_retries_attempted": deferred_retries_attempted,
+        "deferred_retries_recovered": deferred_retries_recovered,
+        "unsupported_drm": drm_unsupported,
+        "failure_classes": dict(sorted(failure_classes.items())),
         "circuit_half_open_probes": half_open_probes,
         "circuit_half_open_recoveries": half_open_recoveries,
         "circuit_probe_every": DEFAULT_HOST_CIRCUIT_PROBE_EVERY,
+        "active_adaptive_timeout": DEFAULT_ACTIVE_ADAPTIVE_TIMEOUT,
+        "active_adaptive_applied": adaptive_timeouts_applied,
+        "active_slow_host_ms": DEFAULT_ACTIVE_SLOW_HOST_MS,
+        "active_slow_host_timeout": DEFAULT_ACTIVE_SLOW_HOST_TIMEOUT,
         "socks_proxy": is_socks_proxy_configured(),
         "active_probe": DEFAULT_ACTIVE_PROBE,
         "active_probe_timeout": (
@@ -6767,6 +8121,14 @@ def validate_playlist(
         "raw_success_rate": raw_success_rate,
         "tested_success_rate": tested_success_rate,
         "source_ranking": ranking_rows,
+        "host_probe_ranking": _host_probe_ranking(results, latency_map),
+        "probe_optimization": {
+            "strategy": "within_run_circuit_breaker_with_half_open_canaries",
+            "active_probes_avoided": circuit_skipped,
+            "half_open_canary_probes": half_open_probes,
+            "half_open_recoveries": half_open_recoveries,
+            "canary_every_skipped": DEFAULT_HOST_CIRCUIT_PROBE_EVERY,
+        },
         "invalid_samples": invalid_samples,
         "top_failures": [
             {"detail": detail, "count": count} for detail, count in top_failures
@@ -6774,6 +8136,26 @@ def validate_playlist(
     }
     if resource_signal is not None:
         report["resource_signal"] = resource_signal
+    if DEFAULT_AUTO_QUARANTINE_TRANSIENT_HOSTS and tripped_hosts:
+        try:
+            applied = apply_blocked_hosts(
+                [{"host": h, "streams": 0} for h in sorted(tripped_hosts)],
+                ttl_days=14,
+            )
+            report["auto_quarantine_applied"] = applied
+            if applied:
+                feedback(
+                    f"validate: auto-quarentena aplicou {applied} hosts transitórios (TTL 14d)"
+                )
+        except OSError as exc:
+            report["auto_quarantine_applied"] = 0
+            feedback(f"validate: auto-quarentena falhou: {exc}", level="warn")
+    else:
+        report["auto_quarantine_applied"] = 0
+    report["metrics_contract"] = _validation_metric_contract(report)
+    if not report["metrics_contract"]["valid"]:
+        failures = ", ".join(report["metrics_contract"]["errors"])
+        raise ValueError(f"contrato de métricas da validação violado: {failures}")
     attach_run_metadata(report)
     report_dir = REPORTS_DIR / today
     report_dir.mkdir(parents=True, exist_ok=True)
@@ -6791,6 +8173,12 @@ def validate_playlist(
                 "unique_streams",
                 "host_diversity",
                 "net_contribution",
+                "unique_valid_contribution",
+                "fresh_probe_seconds",
+                "wasted_probe_seconds",
+                "probe_cost_per_fresh_valid_seconds",
+                "stability_30d_pct",
+                "status_churn_30d_pct",
                 "fresh_uptime_7d",
                 "fresh_days_7d",
                 "fresh_uptime_30d",
@@ -6815,6 +8203,12 @@ def validate_playlist(
                     row["unique_streams"],
                     row["host_diversity"],
                     row["net_contribution"],
+                    row["unique_valid_contribution"],
+                    row["fresh_probe_seconds"],
+                    row["wasted_probe_seconds"],
+                    row["probe_cost_per_fresh_valid_seconds"],
+                    row["stability_30d_pct"],
+                    row["status_churn_30d_pct"],
                     row.get("fresh_uptime_7d"),
                     row.get("fresh_days_7d"),
                     row.get("fresh_uptime_30d"),
@@ -7426,6 +8820,24 @@ def _median_metric(rows: list[dict[str, Any]], key: str) -> float:
     return round(float(statistics.median(values)), 2) if values else 0.0
 
 
+def _source_failure_kind(row: dict[str, Any]) -> str:
+    """Classifica falhas de aquisição sem expor URL ou detalhes sensíveis."""
+    detail = str(row.get("detail", "")).casefold()
+    status = str(row.get("status", "")).casefold()
+    text = f"{status} {detail}"
+    if "mirror" in text and ("expir" in text or "cache" in text):
+        return "mirror_expired"
+    if "dns" in text or "resolve" in text or "name or service" in text:
+        return "dns"
+    if "timeout" in text or "timed out" in text:
+        return "timeout"
+    if "http=4" in text or "http_4" in text or " 4xx" in text:
+        return "http_4xx"
+    if "http=5" in text or "http_5" in text or " 5xx" in text:
+        return "http_5xx"
+    return "other"
+
+
 def _source_health_summary(
     *,
     fetch_rows: list[dict[str, Any]],
@@ -7556,6 +8968,11 @@ def _source_health_summary(
         ),
         reverse=True,
     )[:20]
+    failure_reasons: dict[str, int] = {}
+    for row in fetch_failed:
+        kind = _source_failure_kind(row)
+        failure_reasons[kind] = failure_reasons.get(kind, 0) + 1
+
     return {
         "configured_active": len(configured),
         "discovered": len(discovered),
@@ -7565,6 +8982,7 @@ def _source_health_summary(
         "fetch_recovered": len(fetch_recovered),
         "fetch_backoff_skipped": len(fetch_backoff_skipped),
         "fetch_failed": len(fetch_failed),
+        "failure_reasons": dict(sorted(failure_reasons.items())),
         "fetch_success_pct": (
             round(len(fetch_usable) / len(fetch_rows) * 100, 2) if fetch_rows else 0.0
         ),
@@ -7623,9 +9041,22 @@ def _performance_summary(
         "checked_median": _median_metric(prior, "total"),
         "success_rate_median": _median_metric(prior, "success_rate"),
     }
-    valid_delta_pct = _percentage_delta(current_valid, baseline["valid_median"])
-    checked_delta_pct = _percentage_delta(current_checked, baseline["checked_median"])
-    rate_delta_pp = round(current_rate - baseline["success_rate_median"], 2)
+    has_baseline = bool(prior)
+    valid_delta_pct = (
+        _percentage_delta(current_valid, baseline["valid_median"])
+        if has_baseline
+        else None
+    )
+    checked_delta_pct = (
+        _percentage_delta(current_checked, baseline["checked_median"])
+        if has_baseline
+        else None
+    )
+    rate_delta_pp = (
+        round(current_rate - baseline["success_rate_median"], 2)
+        if has_baseline
+        else None
+    )
     previous_valid = float(previous.get("valid", 0) or 0)
     previous_rate = float(previous.get("success_rate", 0) or 0)
 
@@ -7638,7 +9069,12 @@ def _performance_summary(
     def add_alert(level: str, code: str, message: str) -> None:
         alerts.append({"level": level, "code": code, "message": message})
 
-    success_floor = float(os.environ.get("IPTV_HEALTH_SUCCESS_MIN_PCT", "45"))
+    # Piso absoluto: detector de colapso do validador, não meta de catálogo. O
+    # piso anterior (45%) disparava critical em 12/12 runs de 2026-09-03/08
+    # (série 21-40%, mediana ~29%): fadiga de alarme que enterrava regressões
+    # reais. Regressões normais já são cobertas pelos gates relativos à mediana
+    # (±pp); aqui só colapso (<20%) é critical.
+    success_floor = float(os.environ.get("IPTV_HEALTH_SUCCESS_MIN_PCT", "20"))
     if current_tested and current_rate < success_floor:
         add_alert(
             "critical",
@@ -7659,13 +9095,13 @@ def _performance_summary(
                 "functional_drop",
                 f"streams funcionais {abs(valid_delta_pct):.1f}% abaixo da mediana",
             )
-        if rate_delta_pp <= -rate_critical:
+        if rate_delta_pp is not None and rate_delta_pp <= -rate_critical:
             add_alert(
                 "critical",
                 "success_rate_drop",
                 f"taxa de sucesso {abs(rate_delta_pp):.1f}pp abaixo da mediana",
             )
-        elif rate_delta_pp <= -rate_warn:
+        elif rate_delta_pp is not None and rate_delta_pp <= -rate_warn:
             add_alert(
                 "warning",
                 "success_rate_drop",
@@ -7714,14 +9150,16 @@ def _performance_summary(
             "success_rate": current_rate,
         },
         "vs_baseline": {
-            "valid_delta": int(current_valid - baseline["valid_median"]),
+            "valid_delta": (
+                int(current_valid - baseline["valid_median"]) if has_baseline else None
+            ),
             "valid_delta_pct": valid_delta_pct,
             "checked_delta_pct": checked_delta_pct,
             "success_rate_delta_pp": rate_delta_pp,
         },
         "vs_previous": {
             "date": previous.get("date"),
-            "valid_delta": int(current_valid - previous_valid),
+            "valid_delta": int(current_valid - previous_valid) if previous else None,
             "valid_delta_pct": _percentage_delta(current_valid, previous_valid),
             "success_rate_delta_pp": (
                 round(current_rate - previous_rate, 2) if previous else None
@@ -7763,7 +9201,7 @@ def _record_performance_run(
     history = history[-max(1, keep) :]
     atomic_write_json(
         PERFORMANCE_HISTORY_PATH,
-        {"schema": "streamworks-performance-history/v1", "runs": history},
+        {"schema": "streamworks-performance-history/v2", "runs": history},
     )
     return history
 
@@ -7778,7 +9216,7 @@ def _record_stage_durations(
             break
     atomic_write_json(
         PERFORMANCE_HISTORY_PATH,
-        {"schema": "streamworks-performance-history/v1", "runs": history},
+        {"schema": "streamworks-performance-history/v2", "runs": history},
     )
     return history
 
@@ -7960,12 +9398,23 @@ def build_stats(report_date: str | None = None) -> dict:
                 )
     stats["history"] = history
     persisted_run_history = _load_performance_history()
-    persisted_dates = {
-        str(row.get("date", "")) for row in persisted_run_history if row.get("date")
-    }
-    comparison_history = [
-        row for row in history if str(row.get("date", "")) not in persisted_dates
-    ] + persisted_run_history
+    cohort = _operational_run_metadata()
+    comparable_runs = [
+        row
+        for row in persisted_run_history
+        if str(row.get("cohort_key", "")) == cohort["cohort_key"]
+    ]
+    # Dados legados não têm dimensões suficientes para uma comparação segura.
+    # Só entram no fallback de execuções parciais fora dos runners operacionais.
+    if cohort["run_kind"] == "partial":
+        persisted_dates = {
+            str(row.get("date", "")) for row in persisted_run_history if row.get("date")
+        }
+        comparison_history = [
+            row for row in history if str(row.get("date", "")) not in persisted_dates
+        ] + persisted_run_history
+    else:
+        comparison_history = comparable_runs
     previous_validation: dict[str, Any] = {}
     previous_days = [item for item in history if str(item.get("date", "")) != today]
     if previous_days:
@@ -7976,7 +9425,7 @@ def build_stats(report_date: str | None = None) -> dict:
     previous_run = next(
         (
             row
-            for row in reversed(persisted_run_history)
+            for row in reversed(comparable_runs)
             if str(row.get("run_id", "")) != performance_run_id
         ),
         {},
@@ -8001,10 +9450,12 @@ def build_stats(report_date: str | None = None) -> dict:
         current_run_id=performance_run_id,
     )
     performance = stats["performance"]
+    performance["cohort"] = cohort
     source_health = stats["source_health"]
     current_point = {
         "run_id": performance_run_id,
         "date": today,
+        **cohort,
         "generated_at": now_iso(),
         "valid": _coerce_int(stats["metrics"].get("validated_entries")),
         "total": _coerce_int(stats["metrics"].get("checked_entries")),
@@ -8566,6 +10017,52 @@ def _write_daily_report(report: dict) -> None:
     )
 
 
+def _stage_work_items(stage: str, result: Any) -> int | None:
+    """Extrai o denominador de throughput da saída conhecida de cada estágio."""
+    if isinstance(result, list):
+        return len(result)
+    if not isinstance(result, dict):
+        return None
+    keys = {
+        "discover": ("discovered", "total"),
+        "fetch": ("total",),
+        "epgs": ("tested", "total"),
+        "merge": ("entries",),
+        "normalize": ("entries_out",),
+        "validate": ("total_checked",),
+        "profiles": ("count",),
+        "logos": ("streams_total",),
+    }.get(stage, ())
+    for key in keys:
+        value = result.get(key)
+        if isinstance(value, (int, float)) and value >= 0:
+            return int(value)
+    return None
+
+
+def _stage_timing(
+    stage: str,
+    started_at: datetime,
+    duration_seconds: float,
+    result: Any,
+    *,
+    status: str,
+) -> dict[str, Any]:
+    """Cria telemetria serializável de um estágio, incluindo throughput quando há denominador."""
+    duration = round(max(0.0, duration_seconds), 2)
+    payload: dict[str, Any] = {
+        "status": status,
+        "started_at": started_at.isoformat(timespec="seconds"),
+        "finished_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "duration_seconds": duration,
+    }
+    items = _stage_work_items(stage, result)
+    if items is not None:
+        payload["items"] = items
+        payload["items_per_second"] = round(items / duration, 3) if duration else None
+    return payload
+
+
 def _daily_refresh_in_run(
     run: PipelineRun,
     legacy_current: Path,
@@ -8583,6 +10080,7 @@ def _daily_refresh_in_run(
                 f"preset de validação inválido: {validation_preset}"
             ) from exc
     stage_durations: dict[str, float] = {}
+    stage_timings: dict[str, dict[str, Any]] = {}
     # Data local capturada na entrada do run e congelada para todos os
     # estágios via ``report_date_str()``: um run que cruza a meia-noite
     # continua datando fetch/merge/validate/build_stats com o mesmo dia, e
@@ -8590,11 +10088,23 @@ def _daily_refresh_in_run(
     report_date = report_date_str()
 
     def timed(stage: str, operation: Callable[[], Any]) -> Any:
+        started_at = datetime.now(timezone.utc)
         started = time.monotonic()
+        result: Any = None
+        status = "completed"
         try:
-            return operation()
+            result = operation()
+            return result
+        except BaseException:
+            status = "failed"
+            raise
         finally:
-            stage_durations[stage] = round(time.monotonic() - started, 2)
+            duration = time.monotonic() - started
+            stage_durations[stage] = round(duration, 2)
+            stage_timings[stage] = _stage_timing(
+                stage, started_at, duration, result, status=status
+            )
+            record_run_timing(stage, stage_timings[stage])
 
     report: dict[str, Any] = {
         "discover": timed("discover", discover_sources)
@@ -8607,8 +10117,39 @@ def _daily_refresh_in_run(
         "merge": timed("merge", merge_playlists),
         "normalize": timed("normalize", normalize_playlist),
         "validate": timed("validate", lambda: validate_playlist(**validation_kwargs)),
-        "profiles": timed("profiles", build_profiles),
     }
+    if _env_flag("IPTV_FULL_QUALITY_GATE", False):
+        prior = []
+        for path in REPORTS_DIR.glob("*/run-*.json"):
+            candidate = read_json_file(path, {})
+            if (
+                isinstance(candidate, dict)
+                and candidate.get("run_type") == "full"
+                and candidate.get("status") == "completed"
+                and candidate.get("run_id") != run.run_id
+            ):
+                prior.append(candidate)
+        previous = (
+            max(prior, key=lambda item: item.get("started_at", "")) if prior else {}
+        )
+        gate_mode = resolve_full_gate_mode()
+        gate_max_transient = resolve_full_max_transient_pct()
+        quality = full_quality_gate(
+            report["validate"],
+            previous.get("stages", {}).get("validate"),
+            max_transient_pct=gate_max_transient,
+        )
+        quality["gate_mode"] = gate_mode
+        quality["gate_max_transient_pct"] = gate_max_transient
+        atomic_write_json(
+            REPORTS_DIR / report_date / f"quality-{run.run_id}.json", quality
+        )
+        if not quality["ok"]:
+            message = "Full quality gate: " + "; ".join(quality["errors"])
+            if gate_mode == "enforcing":
+                raise RuntimeError(message)
+            feedback(f"{message} [gate_mode=audit: publicação segue]", level="warn")
+    report["profiles"] = timed("profiles", build_profiles)
     if DEFAULT_LOGO_SCAN:
         # Logos só têm valor nas URLs que serão publicadas. Escanear o
         # normalizado validava milhares de imagens de streams já rejeitados e
@@ -8623,6 +10164,7 @@ def _daily_refresh_in_run(
     report["dashboard"] = str(timed("dashboard", lambda: render_dashboard(stats)))
     report["archive"] = timed("archive", archive_outputs)
     report["stage_durations_seconds"] = stage_durations
+    report["stage_timings"] = stage_timings
     report_dir = REPORTS_DIR / report_date
     report_dir.mkdir(parents=True, exist_ok=True)
     report["snapshot"] = publish_snapshot(
@@ -8656,6 +10198,9 @@ def _run_daily_in_workspace(
     durations = report.get("stage_durations_seconds", {})
     if isinstance(durations, dict):
         final_stats["stage_durations_seconds"] = durations
+        timings = report.get("stage_timings", {})
+        if isinstance(timings, dict):
+            final_stats["stage_timings"] = timings
         run_history = _record_stage_durations(run.run_id, durations)
         final_stats["run_history"] = [
             {key: value for key, value in row.items() if key != "source_ranking"}

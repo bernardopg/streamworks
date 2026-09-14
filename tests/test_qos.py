@@ -273,3 +273,22 @@ class TestQosValidationIntegration:
         assert urls[0] in playlist_content
         assert urls[1] not in playlist_content
         assert cache.get_latency(urls[0]) == 300.0
+
+
+def test_qos_cold_start_cannot_reach_excellent(tmp_path) -> None:
+    """Sem histórico, disponibilidade neutra (50) trava o teto em 77.5 < 80.
+
+    Documenta o quirk observado nos runs 2026-09-03/04 (excellent=0): não foi
+    mudança de critério — o tier excellent exige histórico arquivado.
+    """
+    entry = _entry("Canal A", "http://fast.example/a.m3u8", tvg_id="CanalA.br")
+    report = iptv_qos.build_qos_report(
+        "2026-09-04",
+        [(entry, True, "ok")],
+        {"http://fast.example/a.m3u8": 100.0},
+        reports_dir=tmp_path / "reports",
+        archive_dir=tmp_path / "archive",
+    )
+    assert report["history_days_used"] == 0
+    assert report["tiers"]["excellent"] == 0
+    assert max(s["qos_score"] for s in report["streams"]) < 80.0

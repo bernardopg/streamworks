@@ -7,6 +7,7 @@ import importlib
 import io
 import json
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -61,30 +62,55 @@ def test_counts_logs_and_small_formatters(bot, monkeypatch) -> None:
     assert "2 streams funcionais" in bot.cmd_count()
 
 
+def test_progress_prefers_latest_validation_over_completed_preflight(bot) -> None:
+    log = bot.ROOT / "logs" / "full-validation-runner-test.log"
+    log.write_text(
+        """started_at=2026-09-03T22:08:16-03:00
+preset=overpowered
+[info] validate: preflight HTTP lote 5/5 processado=43761/43761
+[info] validate: 13200/43761 (30.2%) valid=8575 invalid=4625 [ativos 13200/20863]
+""",
+        encoding="utf-8",
+    )
+
+    message, signature = bot._run_progress()
+
+    assert "Etapa atual: validação" in message
+    assert "13,200/43,761 (30.2%)" in message
+    assert "8,575 válidos" in message
+    assert "faltam 7,663" in message
+    assert signature.startswith("validate:13200:8575:4625")
+
+
 def test_status_trigger_and_logs_paths(bot, monkeypatch) -> None:
     monkeypatch.setattr(bot, "sh", lambda *_a, **_k: CommandResult(stdout="ok"))
     monkeypatch.setattr(bot, "pipeline_running", lambda: False)
     monkeypatch.setattr(bot, "functional_count", lambda: 17)
-    assert "pipeline ocioso" in bot.cmd_status()
-    assert "Sem log" in bot.cmd_status()
+    assert "Nenhuma execução ativa" in bot.cmd_status()
+    assert "Último pipeline" in bot.cmd_status()
 
     monkeypatch.setattr(bot, "pipeline_running", lambda: True)
-    assert "já está rodando" in bot.cmd_trigger()
+    assert "Já existe uma execução ativa" in bot.cmd_trigger()
     assert bot.cmd_logs("abc") == "Nenhum log disponível."
 
     bot.MANUAL_LOG.write_text("linha\n", encoding="utf-8")
     assert "últimas 7" in bot.cmd_logs("7")
 
-    calls = []
+    requests = []
 
-    class FakeProcess:
-        def __init__(self, *args, **kwargs):
-            calls.append((args, kwargs))
+    def enqueue(_root, kind, preset, *, force=False):
+        requests.append((kind, preset, force))
+        return {"id": "job-1", "status": "pending"}
 
     monkeypatch.setattr(bot, "pipeline_running", lambda: False)
-    monkeypatch.setattr(bot.subprocess, "Popen", FakeProcess)
-    assert "disparado" in bot.cmd_trigger()
-    assert calls
+    monkeypatch.setattr(bot, "enqueue_job", enqueue)
+    assert "enfileirado" in bot.cmd_trigger("overpowered")
+    assert requests[-1] == ("daily", "overpowered", False)
+    assert "Full-validation enfileirada" in bot.cmd_full()
+    assert requests[-1] == ("full", "sweet-full", False)
+    assert "Cooldown ignorado" in bot.cmd_full("thorough force")
+    assert requests[-1] == ("full", "thorough", True)
+    assert "overpowered: 56 workers / 12s" in bot.cmd_presets()
 
 
 def test_sources_catalog_and_report(bot, monkeypatch) -> None:
@@ -393,11 +419,92 @@ def test_main_recovers_from_command_and_poll_errors(bot, monkeypatch, capsys) ->
 
     monkeypatch.setattr(bot, "api_call", api_call)
     monkeypatch.setattr(bot, "send", send)
+    monkeypatch.setattr(bot.random, "uniform", lambda _low, _high: 0.0)
     monkeypatch.setattr(bot.time, "sleep", lambda _seconds: None)
     with pytest.raises(KeyboardInterrupt):
         bot.main()
     assert any("Erro ao executar /status" in item for item in sent)
     assert "poll falhou" in capsys.readouterr().out
+
+
+def test_poll_retry_delay_is_exponential_capped_and_jittered(bot, monkeypatch) -> None:
+    monkeypatch.setattr(bot, "POLL_RETRY_BASE_SECONDS", 5.0)
+    monkeypatch.setattr(bot, "POLL_RETRY_MAX_SECONDS", 20.0)
+    monkeypatch.setattr(bot.random, "uniform", lambda _low, high: high)
+
+    assert bot._poll_retry_delay(1) == 6.0
+    assert bot._poll_retry_delay(2) == 12.0
+    assert bot._poll_retry_delay(9) == 24.0
+
+
+def test_progress_send_failure_does_not_consume_notification_window(
+    bot, monkeypatch
+) -> None:
+    monkeypatch.setattr(bot, "pipeline_running", lambda: True)
+    monkeypatch.setattr(bot, "_run_progress", lambda: ("progresso", "fetch:1:10"))
+    monkeypatch.setattr(bot.time, "time", lambda: 1000.0)
+    monkeypatch.setattr(
+        bot, "send", lambda _text: (_ for _ in ()).throw(TimeoutError())
+    )
+    bot.LAST_PROGRESS_NOTIFICATION = 0.0
+    bot.LAST_PROGRESS_SIGNATURE = ""
+
+    with pytest.raises(TimeoutError):
+        bot.maybe_send_progress_update()
+
+    assert bot.LAST_PROGRESS_NOTIFICATION == 0.0
+    assert bot.LAST_PROGRESS_SIGNATURE == ""
+
+
+def test_progress_uses_queue_start_when_locked_cron_appends_to_log(
+    bot, monkeypatch, tmp_path: Path
+) -> None:
+    queue = tmp_path / "data" / "pipeline-queue"
+    queue.mkdir(parents=True)
+    (queue / "current.json").write_text(
+        json.dumps(
+            {
+                "id": "run-active",
+                "kind": "daily",
+                "preset": "sweet-daily",
+                "status": "running",
+                "started_at": "2026-09-14T03:07:21+00:00",
+            }
+        ),
+        encoding="utf-8",
+    )
+    (tmp_path / "logs" / "pipeline-2026-09-14.log").write_text(
+        "início: 2026-09-14T00:07:21-03:00 | preset=sweet-daily\n"
+        "validate: 30000/39830 (75.3%) valid=5000 invalid=25000\n"
+        "início: 2026-09-14T02:00:01-03:00 | preset=sweet-daily\n"
+        "fim: 2026-09-14T02:00:03-03:00 | status: skipped_lock\n"
+        "validate: 32000/39830 (80.3%) valid=5500 invalid=26500\n",
+        encoding="utf-8",
+    )
+
+    class FixedDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            value = datetime(2026, 9, 14, 5, 15, 21, tzinfo=timezone.utc)
+            return value.astimezone(tz) if tz else value
+
+    monkeypatch.setattr(bot, "datetime", FixedDateTime)
+    message, _signature = bot._run_progress()
+
+    assert "Run: run-active" in message
+    assert "Tempo total: 2h08m" in message
+    assert "32,000/39,830" in message
+
+
+def test_direct_bot_send_is_audited(bot, monkeypatch, tmp_path: Path) -> None:
+    audit = tmp_path / "telegram-sent.log"
+    monkeypatch.setattr(bot, "TELEGRAM_SENT_LOG", audit)
+    monkeypatch.setattr(bot, "api_call", lambda *_args, **_kwargs: {"ok": True})
+
+    bot.send("linha 1\nlinha 2")
+
+    text = audit.read_text(encoding="utf-8")
+    assert "aceito bot: linha 1 linha 2" in text
 
 
 def test_handle_callback_routes_block_and_quarantine(bot, monkeypatch) -> None:

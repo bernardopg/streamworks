@@ -15,6 +15,23 @@ fi
 : "${TELEGRAM_BOT_TOKEN:?TELEGRAM_BOT_TOKEN ausente em $ENV_FILE}"
 : "${TELEGRAM_CHAT_ID:?TELEGRAM_CHAT_ID ausente em $ENV_FILE}"
 
+# Eventos operacionais identificados por run_id:event_type passam sempre pela
+# outbox. Assim a reserva, o envio e o ledger de entregas usam a mesma chave
+# tanto no caminho saudável quanto no retry; a chamada direta antiga só fica
+# para scripts legados sem chave semântica.
+if [ -n "${STREAMWORKS_TELEGRAM_EVENT_KEY:-}" ]; then
+  OUTBOX="$(dirname "${BASH_SOURCE[0]}")/telegram_outbox.py"
+  case "${1:-}" in
+    --success) MODE="success"; TITLE="${2:-Sucesso}"; BODY="${3:-}" ;;
+    --error)   MODE="error";   TITLE="${2:-Erro}";    BODY="${3:-}" ;;
+    --warn)    MODE="warn";    TITLE="${2:-Aviso}";   BODY="${3:-}" ;;
+    --info)    MODE="info";    TITLE="${2:-Info}";    BODY="${3:-}" ;;
+    --file)    exec python3 "$OUTBOX" file "${2:?--file exige caminho}" ;;
+    *)         MODE="info"; TITLE=""; BODY="${1:-}" ;;
+  esac
+  exec python3 "$OUTBOX" "$MODE" "$TITLE" "$BODY"
+fi
+
 API_BASE="${STREAMWORKS_TELEGRAM_API_BASE:-https://api.telegram.org}"
 API="${API_BASE%/}/bot${TELEGRAM_BOT_TOKEN}"
 SENT_LOG="${STREAMWORKS_TELEGRAM_LOG:-/opt/streamworks/logs/telegram-sent.log}"
@@ -57,6 +74,14 @@ print(str(value).replace("\n", " ")[:240])
 PY
 }
 
+_queue_retry() {
+  local kind="$1" audit="$2"
+  local mode="warn" title="Notificação pendente"
+  if [ "$kind" = "arquivo" ]; then mode="file"; title="$audit"; audit=""; fi
+  STREAMWORKS_TELEGRAM_DEFER=1 python3 "$(dirname "${BASH_SOURCE[0]}")/telegram_outbox.py" \
+    "$mode" "$title" "$audit" || echo "ERRO: não foi possível persistir notificação Telegram" >&2
+}
+
 _post() {
   local kind="$1" audit="$2"
   shift 2
@@ -65,6 +90,7 @@ _post() {
   if ! status="$(curl -sS --max-time 120 -o "$response" -w '%{http_code}' "$@")"; then
     rm -f "$response"
     _registra "falha ${kind} transporte"
+    _queue_retry "$kind" "$audit"
     echo "Telegram indisponível durante envio de ${kind}" >&2
     return 1
   fi
@@ -72,6 +98,7 @@ _post() {
     description="$(_api_description "$response")"
     rm -f "$response"
     _registra "falha ${kind} http=${status}: ${description}"
+    _queue_retry "$kind" "$audit"
     echo "Telegram recusou ${kind} (HTTP ${status}): ${description}" >&2
     return 1
   fi

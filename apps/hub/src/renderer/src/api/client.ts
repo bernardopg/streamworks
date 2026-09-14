@@ -356,6 +356,15 @@ export interface StatsSourceHealth {
   regressions?: SourceRegression[];
 }
 
+export interface StatsStageTiming {
+  status?: 'completed' | 'failed';
+  started_at?: string;
+  finished_at?: string;
+  duration_seconds?: number;
+  items?: number;
+  items_per_second?: number | null;
+}
+
 export interface StatsResponse {
   ok: boolean;
   generated: boolean;
@@ -366,6 +375,7 @@ export interface StatsResponse {
     performance?: StatsPerformance;
     source_health?: StatsSourceHealth;
     stage_durations_seconds?: Record<string, number>;
+    stage_timings?: Record<string, StatsStageTiming>;
     [k: string]: unknown;
   };
   latest_validation?: {

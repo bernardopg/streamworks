@@ -1,0 +1,10 @@
+# Aliases exatos de logo por país (curadoria humana, revisada).
+# Formato: country|slug|url — uma entrada por linha; `#` comenta.
+# O slug é o título normalizado (minúsculas, sem acento, `-` como separador),
+# como aparece em "normalized_title" de data/reports/<data>/logo_unmatched.json.
+# Regra de segurança: aliasar SOMENTE quando o arquivo real existe no índice
+# (tv-logos ou iptv-org) e representa o MESMO canal/marca — nunca por
+# semelhança ("sbs" australiana não é a coreana). Sugestões verificadas saem
+# em "alias_suggestions" do próprio logo_unmatched.json.
+# Exemplo:
+# br|sbt|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/brazil/sbt-br.png

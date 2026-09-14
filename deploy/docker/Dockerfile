@@ -18,9 +18,15 @@ RUN apt-get update \
 WORKDIR /opt/streamworks
 COPY --chown=streamworks:streamworks . /opt/streamworks
 
+RUN find src tools/ci deploy/docker -type f -print0 \
+    | sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1 > .image-digest \
+    && chown streamworks:streamworks .image-digest
+
+
 RUN python -m venv /opt/streamworks/.venv \
     && /opt/streamworks/.venv/bin/python -m pip install --no-cache-dir --upgrade pip \
     && /opt/streamworks/.venv/bin/python -m pip install --no-cache-dir -r requirements-runtime.txt \
+    && /opt/streamworks/.venv/bin/python -m pip install --no-cache-dir -r deploy/docker/requirements-docker.txt \
     && /opt/streamworks/.venv/bin/python -m pip install --no-cache-dir -e . \
     && chmod +x streamworks tools/ci/*.sh tools/ci/*.py \
     && install -m 0644 deploy/docker/streamworks.cron /etc/cron.d/streamworks \

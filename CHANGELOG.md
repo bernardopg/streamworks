@@ -7,6 +7,115 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Adicionado (consistência operacional)
+
+- Estado estruturado por execução em `tools/ci/run_state.py`
+  (`data/run-state/run-<id>.json` + ponteiros `latest-daily/full`). Daily e
+  full-validation registram início e estado terminal (`completed`, `failed`,
+  `skipped`, `interrupted`), e `publish_status.py`/watchdog passam a ler esse
+  estado em vez de inferir por `mtime` de log — um log incompleto não pode mais
+  substituir uma full bem-sucedida e produzir `last_full_validation=unknown`.
+- Contrato canônico de métricas da validação (`metrics_contract`), com gate que
+  bloqueia o relatório quando `pool = testados + não testados`,
+  `testados = frescos + cache`, `válidos = frescos válidos + cache válido` ou
+  `publicados = válidos + histerése` não fecham. `validate_full_run.py` recusa
+  publicação sem o contrato.
+- Coortes de desempenho: `run_kind`, `preset`, `slot`, `config_hash`,
+  `image_digest`, `egress_id` e `cohort_key` persistidos em
+  `performance_history` (schema v2); baselines comparam daily com daily e full
+  com full. Sem execução comparável, deltas permanecem nulos e Telegram/Hub
+  mostram “baseline em aquecimento”, em vez de inventar diferença contra zero.
+- Ranking de custo/contribuição por host (`host_probe_ranking`) e bloco
+  `probe_optimization` com probes evitados, canários half-open e recuperações.
+- Idempotência do Telegram por `run_id + event_type`
+  (`STREAMWORKS_TELEGRAM_EVENT_KEY`), com reserva sob lock e ledger de entregas;
+  chamadas repetidas depois de uma entrega confirmada não duplicam a mensagem.
+  Como a Bot API não oferece chave idempotente, timeout após aceite remoto ainda
+  é uma ambiguidade inevitável e pode resultar em reenvio.
+
+### Corrigido (consistência operacional)
+
+- `watchdog.sh` carrega `.env` antes de resolver fuso e data; todo o stack
+  (cron Docker, cron instalado, runners, bot, backup) usa `America/Sao_Paulo`.
+  O falso "pipeline não rodou" próximo das 21h BRT desaparece.
+- Alertas do watchdog classificados em `critical`, `warning`, `recovery` e
+  `info`; a contagem enviada conta apenas itens acionáveis, e pipeline em
+  execução ou skip por lock viram contexto, não alerta.
+- Heartbeat do bot encerra ao observar estado terminal da fila ou do run-state,
+  em vez de seguir lendo log antigo. Mensagens de progresso e conclusão exibem
+  o `run_id`, permitindo correlação inequívoca com fila, estado e relatório.
+- `publish_status.py` prioriza estado diário estruturado e, no fallback da full,
+  ignora logs mais novos sem marcador terminal; cooldown ou processo interrompido
+  não substituem a última full concluída por `unknown`.
+
+### Validado (Docker local, 2026-09-14)
+
+- Run real pela fila durável (`6e18f15424db46c5bcb5f831d0654603`,
+  `daily/sweet-daily`, origem Telegram) concluiu com exit `0` em `2h23m`; fila e
+  run-state terminaram em `completed`, com notificação inicial e final aceitas.
+- Contrato `streamworks-validation-metrics/v1` válido: pool 39.830 = 38.113
+  testados + 1.717 não testados; testados = 18.439 frescos + 19.674 cache;
+  válidos/publicados 9.532 = 6.170 frescos + 3.362 cache, sem histerese.
+  Taxa fresca 33,46%, taxa incluindo cache 25,01%, score 100 e baseline da nova
+  coorte em aquecimento. A validação consumiu cerca de 95% dos `2h23m`.
+
+### Adicionado (pipeline)
+
+- Preset de validação compatível `balanced` (12 workers, timeout 20 s), calibrado
+  empiricamente em 2026-09-04 para o link residencial com VPN desligada, em
+  duas rodadas de medição com o preflight real (HTTP + probes ffmpeg):
+  48 conns + 24 ffmpeg ainda inflava o DNS p95 para 6 s; a configuração final
+  de 24 conns + 12 ffmpeg estabilizou em RTT p95 76 ms e DNS p95 262 ms
+  (≈ baseline idle), com 41 erros de DNS em 5 min (ruído de hosts mortos).
+  `run_full_validation_remote.sh` usa 24 conexões e batch 2000 quando
+  `preset=balanced`. O default atual da full é `sweet-full` (32 workers/14 s);
+  `balanced` fica disponível para diagnóstico conservador sem derrubar a conexão.
+
+### Adicionado (Docker local)
+
+- Serviço `unbound` no `compose.yml` (imagem `madnuttah/unbound:1.26.0-1`, fixada
+  na versão upstream NLnet Labs) como cache DNS exclusivo dos containers, com IP
+  fixo `172.28.0.53` em subnet própria `172.28.0.0/16`. Configuração em
+  `deploy/docker/unbound.conf`: caches de 128m/256m/64m, negative-cache de 64m
+  (`cache-max-negative-ttl: 3600`), `serve-expired`, `prefetch`, DNSSEC ligado e
+  cópia local da zona raiz (RFC 7706). Sem porta publicada e com `access-control`
+  restrito à rede do compose.
+- Dependências `aiodns==4.0.4` e `pycares==5.0.1` via
+  `deploy/docker/requirements-docker.txt`, instaladas apenas na imagem Docker —
+  `requirements-runtime.txt` (Python portátil dos pacotes desktop) permanece
+  intocado.
+- `IPTV_DNS_NAMESERVERS` em `deploy/docker/.env` (e `.env.example`): valor `auto`
+  liga o resolvedor assíncrono do aiohttp lendo o `resolv.conf` do container;
+  vazio preserva o comportamento padrão fora do Docker.
+
+### Alterado (Docker local)
+
+- `Dockerfile`: instala `requirements-docker.txt` além de
+  `requirements-runtime.txt`.
+- `compose.yml`: bloco `build.network: host` na âncora `x-streamworks` e `dns:
+  172.28.0.53` nos serviços que herdam a âncora (o `gateway` e o
+  `gitlab-runner` não herdam e seguem pelo DNS padrão do Docker).
+- `src/iptv_http.py`: nova `build_dns_resolver()` (fail-soft, devolve `None` sem
+  `aiodns`), usada nos `TCPConnector` do `AsyncHttpClient`; `src/iptv_logo.py`:
+  `PublicLogoResolver` delega ao mesmo resolvedor quando disponível — a barreira
+  fail-closed anti-SSRF foi preservada.
+
+### Corrigido (Docker local)
+
+- Saturação do DNS do host em 2026-09-04: com `IPTV_WORKERS=32` e preflight de
+  catálogos com dezenas de milhares de hosts distintos, o caminho
+  `aiohttp → 127.0.0.11 → 127.0.0.53` afogou o `systemd-resolved` (stub) e a
+  máquina inteira ficou sem resolver nomes. Agora os containers resolvem via
+  Unbound (cache) com upstream no DNS do Mullvad; verificado em carga:
+  2100 consultas, 0 transações novas no `systemd-resolved` do host e 40 mil qps
+  em cache quente.
+- `docker compose build` falhava com Mullvad ativo: o `resolv.conf` dos passos
+  `RUN` de build chega a ter 5 nameservers, o glibc lê só os 3 primeiros e o
+  firewall do Mullvad bloqueia UDP/53 a partir das bridges do Docker — o `pip`
+  morria em `Temporary failure in name resolution`. Corrigido com
+  `build.network: host`, que monta o `resolv.conf` do host (`127.0.0.53`) nos
+  passos de build.
+
 ## [1.7.5] - 2026-09-03
 
 ### Adicionado (pipeline)

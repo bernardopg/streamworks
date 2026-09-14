@@ -185,6 +185,10 @@ PROXY_CHUNK_SIZE = int(os.environ.get("IPTV_HLS_PROXY_CHUNK_SIZE", "65536"))
 PROXY_MANIFEST_LIMIT = int(os.environ.get("IPTV_HLS_PROXY_MANIFEST_LIMIT", "2097152"))
 PROBE_CODEC_TIMEOUT = int(os.environ.get("IPTV_PROBE_CODEC_TIMEOUT", "10"))
 LOGO_MAX_BYTES = int(os.environ.get("IPTV_LOGO_PROXY_MAX_BYTES", "2097152"))
+LOGO_CACHE_DIR = Path(
+    os.environ.get("IPTV_LOGO_PROXY_CACHE_DIR", str(ROOT / "data" / "cache" / "logo_proxy"))
+)
+LOGO_CACHE_TTL = int(os.environ.get("IPTV_LOGO_PROXY_CACHE_TTL", "604800"))
 # Transcode HLS: diretório onde os segments .ts de cada sessão são escritos.
 TRANSCODE_HLS_DIR = Path(
     os.environ.get("IPTV_TRANSCODE_HLS_DIR", "/tmp/streamworks-transcode")
@@ -235,9 +239,14 @@ _VALIDATION_PRESET_LABELS = {
     "fast": "Rápido",
     "turbo": "Turbo",
     "max": "Máximo",
+    "overpowered": "Overpowered",
     "moderate": "Moderado",
+    "balanced": "Equilibrado",
     "thorough": "Completo",
     "overnight": "Overnight",
+    "tor": "Tor",
+    "sweet-full": "Sweet Full",
+    "sweet-daily": "Sweet Daily",
 }
 _PIPELINE_ENDPOINTS: dict[str, str] = {
     "/api/update": "update",
@@ -2515,6 +2524,54 @@ def _safe_send_error(
         return
 
 
+def _logo_cache_paths(url: str) -> tuple[Path, Path]:
+    key = hashlib.sha256(url.encode("utf-8")).hexdigest()
+    return LOGO_CACHE_DIR / f"{key}.bin", LOGO_CACHE_DIR / f"{key}.json"
+
+
+def _read_logo_proxy_cache(url: str) -> tuple[bytes, str] | None:
+    body_path, meta_path = _logo_cache_paths(url)
+    try:
+        if LOGO_CACHE_TTL >= 0 and time.time() - body_path.stat().st_mtime > LOGO_CACHE_TTL:
+            return None
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        content_type = str(meta.get("content_type") or "")
+        size = int(meta.get("bytes") or 0)
+        if not content_type.startswith("image/") or size <= 0 or size > LOGO_MAX_BYTES:
+            return None
+        data = body_path.read_bytes()
+        if len(data) != size:
+            return None
+        # O scanner poda por LRU aproximado; logos realmente usadas ficam novas.
+        os.utime(body_path, None)
+        os.utime(meta_path, None)
+        return data, content_type
+    except (OSError, TypeError, ValueError, json.JSONDecodeError):
+        return None
+
+
+def _write_logo_proxy_cache(url: str, data: bytes, content_type: str) -> None:
+    try:
+        LOGO_CACHE_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
+        body_path, meta_path = _logo_cache_paths(url)
+        suffix = f".{os.getpid()}.{threading.get_ident()}.tmp"
+        body_tmp = body_path.with_name(body_path.name + suffix)
+        meta_tmp = meta_path.with_name(meta_path.name + suffix)
+        body_tmp.write_bytes(data)
+        meta_tmp.write_text(
+            json.dumps(
+                {"content_type": content_type, "bytes": len(data)},
+                sort_keys=True,
+                separators=(",", ":"),
+            ),
+            encoding="utf-8",
+        )
+        body_tmp.replace(body_path)
+        meta_tmp.replace(meta_path)
+    except OSError:
+        return
+
+
 def _logo_proxy_response(
     handler: BaseHTTPRequestHandler, store: ChannelStore, url: str
 ) -> None:
@@ -2544,6 +2601,26 @@ def _logo_proxy_response(
             logo_host=parsed.hostname,
         )
         _safe_send_error(handler, HTTPStatus.FORBIDDEN, "logo host bloqueado")
+        return
+    cached = _read_logo_proxy_cache(url)
+    if cached is not None:
+        data, ct = cached
+        _log_http_event(
+            handler,
+            "logo_proxy",
+            status=200,
+            reason="cache_hit",
+            logo_host=parsed.hostname,
+            content_type=ct,
+            bytes=len(data),
+            duration_ms=int((time.monotonic() - started) * 1000),
+        )
+        _write_binary_response(
+            handler,
+            data,
+            content_type=ct,
+            cache_control="public, max-age=86400",
+        )
         return
     try:
         req = Request(url, headers={"User-Agent": USER_AGENT, "Accept": "image/*,*/*"})
@@ -2609,6 +2686,7 @@ def _logo_proxy_response(
         )
         _safe_send_error(handler, HTTPStatus.BAD_GATEWAY, "logo upstream error")
         return
+    _write_logo_proxy_cache(url, data, ct)
     _log_http_event(
         handler,
         "logo_proxy",

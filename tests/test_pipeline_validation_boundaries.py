@@ -78,13 +78,14 @@ def test_validate_stream_active_ffmpeg_uses_auth_and_torsocks(monkeypatch) -> No
         auth="Bearer private",
     ) == (True, "ok")
     command = commands[0]
-    assert command[:4] == [
+    assert command[:5] == [
         "/usr/bin/prlimit",
+        "--core=0",
         "--as=671088640",
         "--",
         "/usr/bin/torsocks",
     ]
-    assert command[4] == "--isolate"
+    assert command[5] == "--isolate"
     assert "-max_alloc" in command
     assert "134217728" in command
     assert "-threads" in command
@@ -302,3 +303,94 @@ def test_probe_playlist_health_samples_distributed_urls(monkeypatch) -> None:
         "https://stream.test/6.m3u8",
         "https://stream.test/8.m3u8",
     ]
+
+
+def _batch_entry(url: str) -> SimpleNamespace:
+    return SimpleNamespace(url=url)
+
+
+def test_host_balanced_batches_stride_spreads_heavy_hosts() -> None:
+    entries = [_batch_entry(f"https://heavy.example/{i}") for i in range(400)]
+    entries += [_batch_entry(f"https://h{i}.example/0") for i in range(200)]
+    batches = list(pipeline._host_balanced_batches(entries, 100))
+    assert len(batches) == 6
+    sizes = [len(batch) for batch in batches]
+    assert max(sizes) - min(sizes) <= 40
+    for batch in batches:
+        hosts = {entry.url.split("/")[2] for entry in batch}
+        assert "heavy.example" in hosts
+
+
+def test_host_balanced_batches_single_and_empty() -> None:
+    entries = [_batch_entry(f"https://a.example/{i}") for i in range(5)]
+    single = list(pipeline._host_balanced_batches(entries, 100))
+    assert len(single) == 1
+    assert len(single[0]) == 5
+    assert list(pipeline._host_balanced_batches([], 10)) == []
+
+
+def test_fetch_dedup_removes_byte_identical_files(tmp_path) -> None:
+    content = "#EXTM3U\n#EXTINF:-1,A\nhttp://a.test/1\n"
+    winner = tmp_path / "aaa.m3u"
+    dup = tmp_path / "zzz.m3u"
+    other = tmp_path / "outro.m3u"
+    winner.write_text(content, encoding="utf-8")
+    dup.write_text(content, encoding="utf-8")
+    other.write_text(content + "#EXTINF:-1,B\nhttp://a.test/2\n", encoding="utf-8")
+    failed = tmp_path / "falha.m3u"
+    failed.write_text(content, encoding="utf-8")
+    manifest = [
+        {"name": "zzz", "status": "ok", "file": str(dup), "detail": "http=200"},
+        {"name": "aaa", "status": "ok", "file": str(winner), "detail": "http=200"},
+        {"name": "outro", "status": "ok", "file": str(other), "detail": "http=200"},
+        {"name": "falha", "status": "fail", "file": str(failed), "detail": "timeout"},
+    ]
+    stats = pipeline._dedup_fetch_manifest(manifest)
+    assert stats["duplicate_files_skipped"] == 1
+    assert stats["duplicate_bytes_saved"] == len(content.encode("utf-8"))
+    assert not dup.exists()
+    assert winner.exists()
+    assert other.exists()
+    # Vencedor = menor nome (replica o desempate do rank no merge).
+    assert manifest[0]["file"] == str(winner)
+    assert "duplicate_of=aaa" in manifest[0]["detail"]
+    assert manifest[0]["status"] == "ok"
+    assert manifest[3]["status"] == "fail"
+
+
+def test_validate_stream_reports_ffmpeg_signal_as_transient(monkeypatch) -> None:
+    monkeypatch.setattr(pipeline.shutil, "which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr(
+        pipeline.subprocess,
+        "run",
+        lambda *_args, **_kwargs: SimpleNamespace(
+            returncode=-11, stderr="", stdout=""
+        ),
+    )
+
+    ok, detail = pipeline.validate_stream(
+        "https://stream.test/live.m3u8", 5, "test", preflighted=True
+    )
+
+    assert ok is False
+    assert detail == "[transient] ffmpeg_signal=SIGSEGV"
+    assert pipeline._is_transient_for_retry(detail) is True
+
+
+def test_validate_stream_decodes_subprocess_output_with_replace(monkeypatch) -> None:
+    """stderr do ffmpeg com bytes não-UTF8 (metadados Latin-1) não pode
+    derrubar o probe com UnicodeDecodeError (observado em run real)."""
+    monkeypatch.setattr(pipeline.shutil, "which", lambda name: f"/usr/bin/{name}")
+    seen: dict = {}
+
+    def fake_run(*args, **kwargs):
+        seen.update(kwargs)
+        return SimpleNamespace(returncode=0, stderr="ok", stdout="")
+
+    monkeypatch.setattr(pipeline.subprocess, "run", fake_run)
+    ok, detail = pipeline.validate_stream(
+        "https://stream.test/live.m3u8", 5, "test", preflighted=True
+    )
+    assert ok is True
+    assert seen.get("errors") == "replace"
+    assert seen.get("text") is True

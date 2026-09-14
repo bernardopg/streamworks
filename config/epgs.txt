@@ -75,3 +75,6 @@ mjh-pbs-all|https://i.mjh.nz/PBS/all.xml.gz|service/pbs|PBS (i.mjh.nz)
 
 # BuddyChewChew — XMLTV próprio do Tubi, atualizado pelo mesmo job da playlist.
 buddy-tubi|https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/tubi_epg.xml|service/tubi|Tubi TV; XMLTV válido, ~2,9 MB em 2026-08-12
+
+# Entradas ativas recuperadas do ambiente anterior.
+mjh-pluto-br|https://i.mjh.nz/PlutoTV/br.xml.gz|country/br|EPG Pluto TV Brasil (i.mjh.nz, atualizado diário — playlists m3u8 do site foram descontinuadas, só EPG)

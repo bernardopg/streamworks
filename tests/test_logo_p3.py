@@ -764,7 +764,8 @@ def test_logo_stage_lets_a_channel_inherit_a_sibling_logo(project_env, monkeypat
 
     report = iptv_pipeline.scan_logos(current / "normalized.m3u")
 
-    assert report["streams_with_accessible_logo"] == 1
+    assert report["streams_with_accessible_logo_before_reuse"] == 1
+    assert report["streams_with_accessible_logo"] == 2
     assert report["reused_from_sibling"] == 1
     assert report["streams_with_logo_after_reuse"] == 2
     assert report["adopted_logos"] == 1
@@ -944,3 +945,242 @@ def test_logo_candidates_keep_declared_logo_first() -> None:
         1,
     )
     assert any(origin == "iptv_org_channel" for _u, origin, _p in candidates)
+
+
+def test_logo_denoise_strips_source_and_container_noise() -> None:
+    denoise = iptv_logo._denoise_logo_title
+    tokens = iptv_logo._source_noise_tokens
+    assert denoise("JTBC Brasil BR TenorioABS", tokens("br-tenorioabs"), "us") == "jtbc"
+    assert (
+        denoise(
+            "Disney Channel Latin America Infantil disc iptv nexus repo 002",
+            tokens("disc-iptv-nexus-repo-002"),
+            "ar",
+        )
+        == "disney channel infantil iptv"
+    )
+    # Título limpo volta intacto: nenhuma chave nova é criada.
+    assert denoise("TV Brasil", set(), "br") == "tv brasil"
+    assert denoise("Discovery Channel", set(), "us") == "discovery channel"
+
+
+def test_logo_lookup_slugs_add_denoised_variants() -> None:
+    slugs = iptv_logo._logo_lookup_slugs("JTBC Brasil BR", "", "br")
+    assert "jtbc-brasil-br" in slugs
+    slugs = iptv_logo._logo_lookup_slugs(
+        "JTBC Brasil BR TenorioABS", "", "us", "br-tenorioabs"
+    )
+    assert "jtbc-brasil-br-tenorioabs" in slugs
+    assert "jtbc" in slugs
+
+
+def test_logo_aliases_load_and_lookup_priority(tmp_path) -> None:
+    path = tmp_path / "logo_aliases.txt"
+    path.write_text(
+        "# comentario\n"
+        "\n"
+        "br|sbt-brasil-br|https://cdn.example/sbt.png\n"
+        "br|sbt|https://cdn.example/sbt-curto.png\n"
+        "linha-malformada\n"
+        "us|x|nota://invalida\n",
+        encoding="utf-8",
+    )
+    aliases = iptv_logo.load_logo_aliases(path)
+    assert aliases == {
+        "br": {
+            "sbt-brasil-br": ["https://cdn.example/sbt.png"],
+            "sbt": ["https://cdn.example/sbt-curto.png"],
+        }
+    }
+    assert iptv_logo.load_logo_aliases(tmp_path / "ausente.txt") == {}
+
+    candidates = iptv_logo.logo_candidates(
+        title="SBT Brasil BR",
+        country_code="br",
+        fallback_with_explicit=True,
+        index=None,
+        alias_index=aliases,
+    )
+    assert ("https://cdn.example/sbt.png", "curated_alias", 3) in candidates
+
+    # Título poluído alcança o alias curto via variante denoised.
+    candidates = iptv_logo.logo_candidates(
+        title="SBT Brasil BR XYZCorp",
+        country_code="br",
+        fallback_with_explicit=True,
+        index=None,
+        source="br-xyzcorp",
+        alias_index=aliases,
+    )
+    assert ("https://cdn.example/sbt-curto.png", "curated_alias", 3) in candidates
+
+
+def test_logo_alias_suggestions_only_cross_country() -> None:
+    index = iptv_logo.TvLogoIndex.from_paths(
+        ["countries/australia/sbs-au.png", "countries/brazil/globo-br.png"]
+    )
+    rows = [
+        {
+            "country": "us",
+            "normalized_title": "sbs brasil br tenorioabs",
+            "streams": 15,
+            "sources": [{"name": "br-tenorioabs", "streams": 15}],
+        },
+        {
+            "country": "br",
+            "normalized_title": "globo",
+            "streams": 99,
+            "sources": [{"name": "x", "streams": 99}],
+        },
+        {
+            "country": "us",
+            "normalized_title": "a",
+            "streams": 2,
+            "sources": [{"name": "y", "streams": 2}],
+        },
+    ]
+    suggestions = iptv_pipeline._logo_alias_suggestions(rows, index)
+    assert len(suggestions) == 1
+    assert suggestions[0]["slug"] == "sbs"
+    assert suggestions[0]["file_countries"] == ["au"]
+
+
+def test_scan_one_classifies_429_and_parses_retry_after() -> None:
+    result = asyncio.run(
+        iptv_logo._scan_one(
+            _FakeSession([_FakeResponse(429, {"Retry-After": "37"})]),
+            "https://i.imgur.com/rate.png",
+            10,
+        )
+    )
+    assert result.status == "rate_limited"
+    assert result.http_status == 429
+    assert result.retry_after_seconds == 37
+
+
+def test_logo_scanner_uses_descriptive_user_agent_and_stops_host_on_429(
+    monkeypatch,
+) -> None:
+    calls: list[str] = []
+    headers: list[str] = []
+
+    async def fake_scan(session, url, *_args):
+        calls.append(url)
+        headers.append(session.headers.get("User-Agent", ""))
+        return LogoResult(url, "rate_limited", http_status=429, retry_after_seconds=60)
+
+    monkeypatch.setattr(iptv_logo, "_scan_one", fake_scan)
+    urls = [f"https://i.imgur.com/{index}.png" for index in range(4)]
+    results = iptv_logo.run_logo_scan(
+        urls,
+        concurrency=4,
+        rate_limited_hosts=frozenset({"i.imgur.com"}),
+        rate_limited_host_interval_seconds=0,
+        rate_limit_default_cooldown_seconds=60,
+    )
+
+    assert len(calls) == 1
+    assert headers == [iptv_logo.LOGO_USER_AGENT]
+    assert sorted(result.status for result in results.values()) == [
+        "deferred",
+        "deferred",
+        "deferred",
+        "rate_limited",
+    ]
+
+
+def test_logo_scanner_enforces_sensitive_host_budget(monkeypatch) -> None:
+    calls: list[str] = []
+
+    async def fake_scan(_session, url, *_args):
+        calls.append(url)
+        return LogoResult(url, "accessible")
+
+    monkeypatch.setattr(iptv_logo, "_scan_one", fake_scan)
+    urls = [f"https://i.imgur.com/{index}.png" for index in range(4)]
+    results = iptv_logo.run_logo_scan(
+        urls,
+        rate_limited_hosts=frozenset({"i.imgur.com"}),
+        rate_limited_host_budget=2,
+        rate_limited_host_interval_seconds=0,
+    )
+
+    assert len(calls) == 2
+    assert sum(result.status == "deferred" for result in results.values()) == 2
+
+
+def test_logo_scanner_populates_bounded_proxy_cache(tmp_path: Path) -> None:
+    logo = "https://logos.example/cached.png"
+    result = asyncio.run(
+        iptv_logo._scan_one(
+            _FakeSession(
+                [_FakeResponse(200, {"Content-Type": "image/png"}, b"\x89PNG\r\n\x1a\n")]
+            ),
+            logo,
+            32,
+            cache_dir=tmp_path,
+        )
+    )
+
+    key = iptv_logo.logo_cache_key(logo)
+    assert result.status == "accessible"
+    assert (tmp_path / f"{key}.bin").read_bytes() == b"\x89PNG\r\n\x1a\n"
+    assert json.loads((tmp_path / f"{key}.json").read_text())["content_type"] == "image/png"
+
+
+def test_logo_stage_inherits_by_exact_tvg_id_and_reports_effective_coverage(
+    project_env, monkeypatch
+) -> None:
+    current = project_env["current"]
+    good = "https://logos.example/uno.png"
+    dead = "https://logos.example/dos.png"
+    current.joinpath("normalized.m3u").write_text(
+        "#EXTM3U\n"
+        f'#EXTINF:-1 tvg-id="network.br" tvg-country="br" iptv-source="source-a" tvg-logo="{good}",Nome A HD\n'
+        "https://a.example/live.m3u8\n"
+        f'#EXTINF:-1 tvg-id="network.br" tvg-country="br" iptv-source="source-b" tvg-logo="{dead}",Nome totalmente diferente\n'
+        "https://b.example/live.m3u8\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(iptv_pipeline, "run_logo_scan", _scan_only(good))
+    monkeypatch.setattr(
+        iptv_pipeline,
+        "load_channel_logo_index",
+        lambda *_args, **_kwargs: iptv_logo.ChannelLogoIndex.empty(source="test"),
+    )
+
+    report = iptv_pipeline.scan_logos(current / "normalized.m3u")
+
+    assert report["streams_with_accessible_logo_before_reuse"] == 1
+    assert report["streams_with_accessible_logo"] == 2
+    assert report["streams_without_accessible_logo"] == 0
+    assert report["reused_from_tvg_id"] == 1
+    assert report["by_source"]["source-b"]["accessible"] == 1
+
+
+def test_logo_unmatched_report_denoises_source_and_country(project_env, monkeypatch) -> None:
+    current = project_env["current"]
+    current.joinpath("normalized.m3u").write_text(
+        "#EXTM3U\n"
+        '#EXTINF:-1 tvg-country="br" iptv-source="br-tenorioabs",JTBC Brasil BR Tenorioabs HD\n'
+        "https://stream.example/jtbc.m3u8\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        iptv_pipeline,
+        "load_tv_logo_index",
+        lambda *_args, **_kwargs: iptv_logo.TvLogoIndex.empty(source="test"),
+    )
+    monkeypatch.setattr(iptv_pipeline, "run_logo_scan", lambda **_kwargs: {})
+
+    iptv_pipeline.scan_logos(current / "normalized.m3u")
+    report = json.loads(
+        (
+            project_env["reports"]
+            / iptv_pipeline.today_str()
+            / "logo_unmatched.json"
+        ).read_text(encoding="utf-8")
+    )
+
+    assert report["schema"] == "iptv-logo-unmatched/v2"
+    assert report["rows"][0]["normalized_title"] == "jtbc"

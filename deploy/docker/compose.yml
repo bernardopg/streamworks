@@ -4,10 +4,23 @@ x-streamworks: &streamworks
   build:
     context: ../..
     dockerfile: deploy/docker/Dockerfile
+    # Builds compartilham a rede do host porque o Mullvad bloqueia UDP/53 a
+    # partir das bridges do Docker: o resolv.conf injetado nos RUN chega a ter
+    # 5 nameservers e o glibc so le os 3 primeiros, todos bloqueados, e o pip
+    # morre em "Temporary failure in name resolution". Em host o Docker monta
+    # o resolv.conf do host (127.0.0.53), que funciona. Detalhes no cabecalho
+    # de deploy/docker/unbound.conf e em docs/operations/docker-local.md.
+    network: host
     args:
       STREAMWORKS_UID: ${STREAMWORKS_UID:-1000}
       STREAMWORKS_GID: ${STREAMWORKS_GID:-1000}
   image: streamworks-local:${STREAMWORKS_IMAGE_TAG:-dev}
+  # O DNS embutido do Docker (127.0.0.11) continua respondendo por nome de
+  # servico; esta lista so troca o *upstream* dele, que antes era o
+  # systemd-resolved do host (127.0.0.53) e saturava sob o volume de
+  # resolucoes do pipeline. Ver deploy/docker/unbound.conf.
+  dns:
+    - 172.28.0.53
   env_file:
     - .env
   environment:
@@ -36,6 +49,10 @@ services:
       - --port
       - "8472"
     user: ${STREAMWORKS_UID:-1000}:${STREAMWORKS_GID:-1000}
+    # O Hub Electron usa esta API diretamente. Publicação só em loopback evita
+    # um segundo backend host e mantém o gateway como única borda de rede.
+    ports:
+      - "127.0.0.1:8472:8472"
     cpus: 2.0
     mem_limit: 3g
     healthcheck:
@@ -71,8 +88,20 @@ services:
       - /opt/streamworks/.venv/bin/python
       - /opt/streamworks/tools/ci/telegram_bot.py
     user: ${STREAMWORKS_UID:-1000}:${STREAMWORKS_GID:-1000}
+    # O bot apenas publica requests na fila durável; nunca hospeda o job pesado.
     cpus: 1.0
     mem_limit: 512m
+
+  pipeline-runner:
+    <<: *streamworks
+    profiles: ["telegram"]
+    command:
+      - /opt/streamworks/.venv/bin/python
+      - /opt/streamworks/tools/ci/pipeline_runner.py
+    user: ${STREAMWORKS_UID:-1000}:${STREAMWORKS_GID:-1000}
+    cpus: 10.0
+    mem_limit: 24g
+    stop_grace_period: 2m
 
   tor:
     <<: *streamworks
@@ -116,6 +145,30 @@ services:
       timeout: 5s
       retries: 3
 
+  unbound:
+    # Resolvedor recursivo proprio: sem forwarder publico, logo sem cota nem
+    # rate-limit de terceiro. Tag fixa e igual ao upstream NLnet Labs 1.26.0.
+    image: madnuttah/unbound:1.26.0-1
+    volumes:
+      - ./unbound.conf:/usr/local/unbound/unbound.conf:ro
+    networks:
+      default:
+        ipv4_address: 172.28.0.53
+    # Sem `dns:` proprio: o unbound e recursivo e nao consulta upstream algum,
+    # entao nao pode (nem precisa) apontar para si mesmo.
+    restart: unless-stopped
+    cpus: 2.0
+    mem_limit: 1g
+    healthcheck:
+      test: ["CMD", "/usr/local/unbound/sbin/healthcheck.sh"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    environment:
+      # O healthcheck.sh da imagem assume 5335; aqui escutamos em 53.
+      HEALTHCHECK_PORT: "53"
+
   gitlab-runner:
     image: gitlab/gitlab-runner:alpine
     profiles: ["ci"]
@@ -131,3 +184,12 @@ services:
 volumes:
   streamworks-locks:
   tor-data:
+
+networks:
+  # Subnet fixa porque o upstream do DNS embutido do Docker precisa de IP
+  # literal: nome de container nao e aceito nessa posicao. 172.28.0.0/16 foi
+  # escolhida por estar livre (em uso: 172.17.0.0/16 e 172.18.0.0/16).
+  default:
+    ipam:
+      config:
+        - subnet: 172.28.0.0/16

@@ -26,6 +26,41 @@ from iptv_http import (
 from iptv_pipeline import SourceSpec
 
 
+def _drive(coro):
+    return asyncio.run(coro)
+
+
+def test_controller_open_hosts_only_while_cooldown() -> None:
+    controller = AdaptiveHostController(failure_threshold=3)
+
+    async def scenario():
+        state = await controller.acquire("dead.test")
+        assert state is not None
+        for _ in range(3):
+            await controller.release(state, FailureKind.TIMEOUT)
+        assert controller.open_hosts() == ["dead.test"]
+        # Cooldown vencido + sonda com sucesso: host recuperado sai da lista.
+        controller._states["dead.test"].open_until = 0.0
+        probe = await controller.acquire("dead.test")
+        assert probe is not None
+        await controller.release(probe, FailureKind.NONE)
+        assert controller.open_hosts() == []
+
+    _drive(scenario())
+
+
+def test_validate_http_urls_accepts_shared_controller() -> None:
+    controller = AdaptiveHostController(failure_threshold=12)
+
+    async def scenario():
+        first = await controller.acquire("h.test")
+        assert first is not None
+        await controller.release(first, FailureKind.NONE)
+        assert controller.stats()["h.test"]["successes"] == 1
+
+    _drive(scenario())
+
+
 class _FixtureHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     retry_count = 0
@@ -539,6 +574,37 @@ def test_async_validation_bounds_live_tasks_to_global_connection_budget(monkeypa
     assert maximum == 3
 
 
+def test_http_preflight_batches_are_balanced_across_hosts(project_env) -> None:
+    source = iptv_pipeline.SourceSpec("src", "https://source.test/list.m3u", "Test")
+
+    def entry(title: str, url: str) -> iptv_pipeline.Entry:
+        return iptv_pipeline.Entry(
+            source=source.name,
+            source_url=source.url,
+            source_group=source.group,
+            source_notes="",
+            url=url,
+            title=title,
+        )
+
+    entries = [entry(f"A{i}", f"https://a.test/{i}") for i in range(4)] + [
+        entry(f"B{i}", f"https://b.test/{i}") for i in range(2)
+    ]
+
+    batches = list(iptv_pipeline._host_balanced_batches(entries, 3))
+
+    assert [[entry.title for entry in batch] for batch in batches] == [
+        ["A0", "B1", "A2"],
+        ["B0", "A1", "A3"],
+    ]
+    # Contrato: todo lote mistura os hosts (sem cauda de um host só) e os
+    # tamanhos diferem em no máximo 1.
+    hosts = [{entry.url.split("/")[2] for entry in batch} for batch in batches]
+    assert all(host == {"a.test", "b.test"} for host in hosts)
+    sizes = sorted(len(batch) for batch in batches)
+    assert sizes[-1] - sizes[0] <= 1
+
+
 def test_pipeline_uses_async_preflight_and_emits_stage_metrics(
     project_env, monkeypatch
 ):
@@ -551,9 +617,23 @@ def test_pipeline_uses_async_preflight_and_emits_stage_metrics(
             ),
             encoding="utf-8",
         )
-        monkeypatch.setattr(iptv_pipeline, "DEFAULT_ACTIVE_PROBE", False)
+        progress = []
+
+        def active_probe(*_args, **_kwargs) -> tuple[bool, str, float]:
+            return True, "stream=ok", 1.0
+
+        monkeypatch.setattr(iptv_pipeline, "DEFAULT_ACTIVE_PROBE", True)
         monkeypatch.setattr(iptv_pipeline, "DEFAULT_HOST_PREFILTER", False)
         monkeypatch.setattr(iptv_pipeline, "DEFAULT_ASYNC_HTTP", True)
+        monkeypatch.setattr(iptv_pipeline, "validate_stream_timed", active_probe)
+        monkeypatch.setattr(
+            iptv_pipeline, "_DEFAULT_VALIDATE_STREAM_TIMED", active_probe
+        )
+        monkeypatch.setattr(
+            iptv_pipeline,
+            "feedback",
+            lambda message, **_kwargs: progress.append(message),
+        )
         report = iptv_pipeline.validate_playlist(
             current / "normalized.m3u", timeout=2, workers=2, use_cache=False
         )
@@ -568,6 +648,17 @@ def test_pipeline_uses_async_preflight_and_emits_stage_metrics(
     assert report["valid"] == 1
     assert report["invalid"] == 1
     assert report["async_http"]["used"] is True
+    assert any("validate: 2/2 (100.0%)" in message for message in progress)
+    assert report["async_http"]["batch_timings"] == [
+        {
+            "batch": 1,
+            "items": 2,
+            "duration_seconds": pytest.approx(
+                report["async_http"]["batch_timings"][0]["duration_seconds"]
+            ),
+            "status": "completed",
+        }
+    ]
     assert "http_preflight" in saved["validation_stages"]
 
 
@@ -581,10 +672,12 @@ def test_pipeline_batches_async_preflight_to_bound_memory(project_env, monkeypat
         encoding="utf-8",
     )
     batch_sizes: list[int] = []
+    batch_scopes: list[dict | None] = []
 
     def successful_batch(**kwargs):
         pairs = list(kwargs["urls"])
         batch_sizes.append(len(pairs))
+        batch_scopes.append(iptv_http._BATCH_SCOPE.get())
         return (
             {url: HttpValidationResult(url, True, ()) for url, _auth in pairs},
             {},
@@ -601,6 +694,8 @@ def test_pipeline_batches_async_preflight_to_bound_memory(project_env, monkeypat
     )
 
     assert batch_sizes == [2, 2, 1]
+    assert all(scope is not None for scope in batch_scopes)
+    assert len({id(scope) for scope in batch_scopes}) == 1
     assert report["valid"] == 5
     assert report["invalid"] == 0
     assert report["async_http"]["batch_size"] == 2

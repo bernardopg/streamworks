@@ -90,6 +90,16 @@ def _full_run_fixture(tmp_path: Path) -> Path:
             "invalid": 3,
             "not_tested": 0,
             "published": 7,
+            "fresh_tested": 10,
+            "fresh_valid": 7,
+            "cache_hits": 0,
+            "cached_valid": 0,
+            "cached_invalid": 0,
+            "metrics_contract": {
+                "schema": "streamworks-validation-metrics/v1",
+                "valid": True,
+                "errors": [],
+            },
             "http_preflight_enabled": True,
             "active_probe": True,
             "host_prefilter_enabled": False,
@@ -172,6 +182,22 @@ def test_audit_full_run_uses_daily_envelope_across_midnight(tmp_path: Path) -> N
     assert result["metrics"]["snapshot_files_verified"] == 4
 
 
+def test_audit_full_run_rejects_validation_without_metric_contract(
+    tmp_path: Path,
+) -> None:
+    root = _full_run_fixture(tmp_path)
+    path = root / "data" / "reports" / "2026-08-11" / "validation.json"
+    report = json.loads(path.read_text(encoding="utf-8"))
+    report.pop("metrics_contract")
+    _write_json(path, report)
+
+    result = audit_full_run(root)
+
+    assert result["ok"] is False
+    assert result["coverage"]["streams"] is False
+    assert any("contrato canônico" in failure for failure in result["failures"])
+
+
 def test_audit_full_run_reports_empty_profiles(tmp_path: Path) -> None:
     root = _full_run_fixture(tmp_path)
     path = root / "data" / "reports" / "2026-08-11" / "profiles.json"
@@ -193,6 +219,25 @@ def test_audit_full_run_reports_empty_profiles(tmp_path: Path) -> None:
     assert result["metrics"]["profiles_total"] == 2
     assert result["metrics"]["profiles_empty"] == 1
     assert any("empty" in warning for warning in result["warnings"])
+
+
+def test_audit_full_run_accepts_explicitly_unsupported_drm(tmp_path: Path) -> None:
+    root = _full_run_fixture(tmp_path)
+    validation = root / "data" / "reports" / "2026-08-11" / "validation.json"
+    payload = json.loads(validation.read_text(encoding="utf-8"))
+    payload.update(
+        {
+            "tested_total": 9,
+            "invalid": 2,
+            "not_tested": 1,
+            "not_tested_reasons": {"unsupported_drm": 1},
+        }
+    )
+    _write_json(validation, payload)
+
+    result = audit_full_run(root)
+
+    assert result["ok"] is True
 
 
 def test_audit_full_run_rejects_untested_stream_and_corrupt_snapshot(

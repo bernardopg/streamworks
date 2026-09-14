@@ -39,18 +39,41 @@ def test_full_validation_uses_the_atomic_daily_publication_path() -> None:
         line for line in runner.splitlines() if not line.lstrip().startswith("#")
     )
 
-    assert "cli daily --preset overnight --no-discover" in code
+    assert 'cli daily --preset "$FULL_PRESET" --no-discover' in code
+    assert 'FULL_PRESET="${STREAMWORKS_FULL_VALIDATION_PRESET:-sweet-full}"' in code
+    assert 'export IPTV_VALIDATION_CACHE_PATH="$RUN_CACHE"' in code
+    assert "os.replace(source, target)" in code
+    assert "PRAGMA wal_checkpoint(TRUNCATE)" in code
+    assert 'rm -f "$CACHE" "${CACHE}-wal" "${CACHE}-shm"' not in code
+    assert 'full_validation_guard.py" check' in code
     assert "export IPTV_HTTP_PREFLIGHT=1" in code
     assert "export IPTV_DISCOVER_FETCH_BACKOFF=0" in code
     assert "export IPTV_FETCH_EXHAUSTIVE_SOURCES=1" in code
     assert "export IPTV_HOST_PREFILTER=0" in code
     assert "export IPTV_HOST_CIRCUIT_BREAKER=0" in code
+    assert 'export IPTV_HOST_CIRCUIT_PROBE_EVERY="${IPTV_HOST_CIRCUIT_PROBE_EVERY:-50}"' in code
+    assert 'export IPTV_CACHE_REUSE_INVALID="${IPTV_CACHE_REUSE_INVALID:-0}"' in code
+    assert 'export IPTV_ACTIVE_DEFERRED_RETRIES="${IPTV_ACTIVE_DEFERRED_RETRIES:-1}"' in code
+    assert 'export IPTV_ACTIVE_DEFERRED_RETRY_LIMIT="${STREAMWORKS_FULL_DEFERRED_RETRY_LIMIT:-10000}"' in code
     assert "export IPTV_FFMPEG_MEMORY_LIMIT_MIB=" in code
     assert "validate_full_run.py" in code
     assert "oom_before=" in code
     assert "Out of memory: Killed process" in code
     assert "snapshot-rollback --apply" in code
     assert "cli full-validation" not in code
+
+
+def test_telegram_uses_dedicated_durable_pipeline_runner() -> None:
+    compose = (CI_TOOLS.parents[1] / "deploy/docker/compose.yml").read_text(
+        encoding="utf-8"
+    )
+    bot = compose.split("  telegram-bot:", 1)[1].split("  pipeline-runner:", 1)[0]
+    runner = compose.split("  pipeline-runner:", 1)[1].split("  tor:", 1)[0]
+
+    assert "pipeline_runner.py" not in bot
+    assert "cpus: 1.0" in bot
+    assert "pipeline_runner.py" in runner
+    assert "cpus: 10.0" in runner
 
 
 def test_watchdog_accepts_only_a_newer_successful_full_validation() -> None:
@@ -95,6 +118,8 @@ def test_retention_runs_only_through_the_locked_wrapper() -> None:
     assert int(wait_default.group(1)) >= 4 * 3600 + 22 * 60
     # C6: os logs do runner de full-validation ficavam fora de qualquer poda.
     assert "full-validation-*.log" in retention
+    assert "INTERMEDIATE_MAX_AGE_DAYS" in retention
+    assert "validation-cache-runs" in retention
 
 
 def test_retention_reclaims_staging_left_by_interrupted_runs(tmp_path: Path) -> None:

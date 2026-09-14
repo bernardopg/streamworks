@@ -81,7 +81,7 @@ Nunca versione `.env` nem `runner/config/config.toml`.
 | Serviço | Função |
 | --- | --- |
 | `scheduler` | daily 02:00/14:00, full sábado 06:30, watchdog, backup, retenção, source-health, host-block e status por minuto |
-| `control-room` | API de catálogo em rede interna na porta 8472 |
+| `control-room` | API do Hub publicada apenas em `127.0.0.1:8472`; internamente também atende o gateway |
 | `gateway` | playlists/dashboard protegidos por token e três rotas read-only do catálogo em `127.0.0.1:8080` |
 | `tor` | SOCKS5 interno para o preset Tor; o daily normal continua com saída direta |
 | `telegram-bot` | perfil opcional `telegram` |
@@ -90,11 +90,11 @@ Nunca versione `.env` nem `runner/config/config.toml`.
 Comandos operacionais:
 
 ```bash
-# daily manual sem Telegram
-docker compose exec scheduler tools/ci/run_pipeline_remote.sh --no-notify
+# daily manual sem Telegram (sempre como UID/GID do StreamWorks)
+docker compose exec --user streamworks scheduler tools/ci/run_pipeline_remote.sh --no-notify
 
-# full-validation
-docker compose exec scheduler tools/ci/run_full_validation_remote.sh
+# full-validation manual; para retomada automática após reboot, prefira a fila do bot
+docker compose exec --user streamworks scheduler tools/ci/run_full_validation_remote.sh
 
 # logs
 docker compose logs -f scheduler control-room gateway
@@ -103,6 +103,144 @@ docker compose logs -f scheduler control-room gateway
 # rebuild após alterar código
 docker compose build && docker compose up -d
 ```
+
+## Estado por execução, métricas e Telegram
+
+Cada disparo recebe um `run_id` único, propagado pela fila, runner, pipeline,
+relatórios e Telegram. A autoridade de lifecycle fica em:
+
+- `data/run-state/run-<run_id>.json`: estado imutavelmente correlacionável do run;
+- `data/run-state/latest-daily.json` e `latest-full.json`: ponteiros atômicos;
+- `data/pipeline-queue/current.json`: item ativo da fila durável;
+- `data/reports/<data>/validation.json`: métricas e contrato matemático;
+- `data/performance_history.json`: histórico schema v2 com coortes equivalentes.
+
+Estados terminais são `completed`, `failed`, `skipped` e `interrupted`. O Hub e
+o watchdog preferem esse estado estruturado. O fallback legado da full considera
+somente logs com marcador explícito de sucesso/falha; um log de cooldown ou
+interrompido não rebaixa a última full concluída para `unknown`.
+
+Toda validação promovível precisa de `metrics_contract.schema =
+streamworks-validation-metrics/v1` e `valid=true`. O contrato verifica:
+
+```text
+pool = testados + não testados
+testados = testes frescos + cache
+válidos = válidos frescos + válidos em cache
+publicados = válidos + mantidos por histerese
+```
+
+O histórico só calcula deltas entre a mesma `cohort_key`, derivada de tipo,
+preset, slot, configuração, imagem e identidade opaca do egress. Enquanto não
+há run comparável, os deltas são `null` e a interface informa “baseline em
+aquecimento”; não compare esses valores com zero.
+
+Eventos Telegram de runners usam `run_id:event_type`. O notificador os entrega
+pela outbox `data/telegram-outbox`, sob lock, e registra aceites confirmados em
+`.delivered.json`; uma nova chamada da mesma chave após confirmação é ignorada.
+A Bot API não aceita chave idempotente: se o servidor aceitar e a conexão expirar
+antes da resposta, o retry ainda pode duplicar — essa ambiguidade não pode ser
+eliminada no cliente. Mensagens de progresso/fim incluem o `run_id` para
+correlação com os arquivos acima.
+
+Auditoria rápida:
+
+```bash
+RUN_ID="$(jq -r .run_id data/run-state/latest-daily.json)"
+jq . "data/run-state/run-${RUN_ID}.json"
+jq '.metrics_contract, .host_probe_ranking, .probe_optimization' \
+  "data/reports/$(date +%F)/validation.json"
+jq '.performance, .run_id' data/dashboard/latest.json
+```
+
+### Evidência pós-mudança (2026-09-14)
+
+O run real `6e18f15424db46c5bcb5f831d0654603`, enfileirado pelo Telegram como
+`daily/sweet-daily`, concluiu em `2h23m` com exit `0`. Fila e run-state ficaram
+`completed`; as notificações inicial e final foram aceitas. O contrato fechou:
+39.830 no pool, 38.113 testados, 1.717 não testados; 18.439 testes frescos,
+19.674 de cache; 6.170 válidos frescos + 3.362 cache = 9.532 publicados. A taxa
+fresca foi 33,46%, incluindo cache 25,01%, score 100. Como era o primeiro run da
+nova coorte, o status correto era `warming_up`. A fase `validate` consumiu cerca
+de 95% do tempo total e continua sendo o principal alvo de otimização.
+
+## Resolução DNS (Unbound)
+
+Desde 2026-09-04 os containers resolvem nomes através de um cache DNS próprio,
+o serviço `unbound` do compose (IP fixo `172.28.0.53` na subnet `172.28.0.0/16`),
+configurado em `deploy/docker/unbound.conf`.
+
+**Motivo:** o pipeline resolve dezenas de milhares de hosts distintos por
+execução (`IPTV_WORKERS=32`, preflight em lotes de 10 mil). Sem o cache, o
+caminho era `aiohttp → 127.0.0.11 → 127.0.0.53` e o `systemd-resolved` do host —
+um stub, não um resolvedor de alto volume — saturava em episódios de
+`i/o timeout` que deixavam a máquina inteira sem resolução de nomes.
+
+**Modo de operação:** forward (não recursivo). O firewall do Mullvad bloqueia
+UDP/53 a partir das bridges do Docker enquanto "local network sharing" está em
+`block`; medido em campo, somente o resolvedor do próprio Mullvad (`10.64.0.1`)
+responde. O `unbound.conf` o usa como upstream primário, com `1.1.1.1` e
+`9.9.9.9` como fallback para quando a VPN estiver desligada. DNSSEC permanece
+ligado. Se o Mullvad mudar essa política, ajustar `forward-addr` no
+`unbound.conf`.
+
+**Pontos de atenção:**
+
+- O DNS embutido do Docker (`127.0.0.11`) continua respondendo pelos nomes de
+  serviço do compose (`tor`, `control-room`, ...); o `dns: 172.28.0.53` nos
+  serviços troca apenas o upstream dele. O `gateway` e o `gitlab-runner` não
+  herdam a âncora e seguem pelo padrão.
+- `IPTV_DNS_NAMESERVERS=auto` (em `deploy/docker/.env`) liga o resolvedor
+  assíncrono `aiodns` no lugar do `ThreadedResolver` bloqueante do aiohttp.
+  Nunca aponte a variável para `172.28.0.53`: isso burlaria o `127.0.0.11` e
+  quebraria os nomes de serviço. Vazio fora do Docker preserva o padrão.
+- `aiodns`/`pycares` vivem só em `deploy/docker/requirements-docker.txt` (imagem
+  Docker). `requirements-runtime.txt` alimenta o Python portátil dos pacotes
+  desktop e não deve receber dependências nativas.
+- Builds usam `build.network: host`: com Mullvad ativo, o `resolv.conf` injetado
+  nos passos `RUN` de build pode ter 5 nameservers e o glibc só lê os 3
+  primeiros (todos bloqueados), derrubando o `pip`. Em rede do host, o Docker
+  monta o `resolv.conf` do host e a resolução funciona. A imagem expõe
+  `EXPOSE` nenhum e o build é do próprio checkout, sem código de terceiros nos
+  `RUN`.
+
+## Concorrência x VPN (limiar medido do link)
+
+Em 2026-09-04, um run full `overpowered` (192 conexões) com a VPN desligada
+saturou o roteador e derrubou o DNS de toda a casa (resolved do host com 285
+timeouts; Unbound com recursão média de 1,08 s). Um teste controlado de carga
+mediu o limiar do link, VPN off:
+
+| Conexões simultâneas | RTT p95 | DNS p95 | Veredito |
+|---|---|---|---|
+| 32 | 79 ms | 289 ms | confortável |
+| 64 | 142 ms | 280 ms | **limiar seguro** |
+| 96 | 218 ms | 474 ms | degradando |
+| 192 (overpowered) | ~1 s+ | timeouts | derruba a casa |
+
+**Regra de operação:**
+
+- `preset=overpowered` (192 conns): **somente com a VPN ligada** (o túnel
+  absorve a carga como fluxo único e o exit do Mullvad faz o trabalho).
+- `preset=balanced` (12 workers, timeout 20 s, 24 conexões ativas e batch
+  2000): perfil conservador disponível para diagnóstico em qualquer estado da
+  VPN; não é mais o default da full.
+- `preset=sweet-full` (24w/16s, default da full-validation) e
+  `preset=sweet-daily` (16w/24s, default do daily): pontos de equilíbrio
+  calibrados nos runs de 2026-09-03/05 — ~91% da cobertura do `balanced` em
+  ~57% do tempo (full) e −29% de tempo com a mesma cobertura (daily).
+
+Mudanças de infraestrutura feitas no mesmo diagnóstico: a rota default do wifi
+(`Bitter`) foi pinada com `ipv4.route-metric 600` (o dongle USB, métrica 100,
+é o único default — fim do flapping de rota sob check de conectividade falho)
+e `net.core.default_qdisc=fq_codel` persistido em `/etc/sysctl.d/90-anti-
+bufferbloat.conf`.
+
+**Calibração final do `balanced` (medida com o preflight real, HTTP + ffmpeg):**
+o teste puro de HTTP mediu limiar de 64 conns, mas os probes ffmpeg somam
+banda de vídeo real além das conexões — 48 conns + 24 ffmpeg ainda inflava o
+DNS p95 para 6 s. Configuração final: **24 conns + 12 workers**, estável em
+RTT p95 76 ms e DNS p95 262 ms com o run completo em execução.
 
 ## HTTPS público via Tailscale Funnel
 

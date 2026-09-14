@@ -24,6 +24,7 @@ VALIDATION_COMPLETED_RE = re.compile(
     r"invalid=(\d+) cache_hits=(\d+)"
 )
 STARTED_RE = re.compile(r"started_at=([^\n]+)")
+FULL_PRESET_RE = re.compile(r"^preset=([^\s]+)", re.MULTILINE)
 PIPELINE_START_RE = re.compile(r"início: ([^\n]+)")
 FINISHED_RE = re.compile(r"fim: ([^|]+) \| status: ([^|]+) \| duração: ([^\n]+)")
 FULL_SUCCESS_RE = re.compile(r"sucesso duration=([^ ]+) functional=(\d+)")
@@ -53,6 +54,14 @@ def _read_text(path: Path | None) -> str:
         return path.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return ""
+
+
+def _read_json_dict(path: Path) -> dict[str, object]:
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        return payload if isinstance(payload, dict) else {}
+    except (OSError, json.JSONDecodeError):
+        return {}
 
 
 def _process_commands() -> list[str]:
@@ -172,24 +181,82 @@ def _catalog_active_summary(root: Path, required: int = 7) -> dict[str, object]:
 
 
 def _full_job(root: Path, running: bool) -> dict[str, object] | None:
-    log = _latest((root / "logs").glob("full-validation-runner-*.log"))
-    if log is None and not running:
+    state_rows = [
+        _read_json_dict(path)
+        for path in (root / "data" / "run-state").glob("run-*.json")
+    ]
+    state_rows = [row for row in state_rows if row.get("kind") == "full"]
+    if running:
+        eligible = [row for row in state_rows if row.get("status") == "running"]
+    else:
+        # Cooldown/lock são decisões do scheduler, não resultados da última full.
+        eligible = [
+            row
+            for row in state_rows
+            if row.get("status") in {"completed", "failed", "interrupted"}
+        ]
+    state = max(
+        eligible,
+        key=lambda row: str(row.get("updated_at") or row.get("started_at") or ""),
+        default={},
+    )
+    if state:
+        log_name = str(state.get("log") or "")
+        log = Path(log_name) if log_name else None
+        if log is not None and not log.is_absolute():
+            log = root / "logs" / log
+        text = _read_text(log)
+        state_status = str(state.get("status"))
+        status = {
+            "completed": "success",
+            "failed": "failed",
+            "interrupted": "failed",
+            "running": "running",
+        }.get(state_status, state_status)
+        return {
+            "kind": "full-validation",
+            "run_id": state.get("run_id"),
+            "status": status,
+            "preset": state.get("preset") or "unknown",
+            "slot": state.get("slot") or "manual",
+            "started_at": state.get("started_at"),
+            "updated_at": state.get("updated_at"),
+            "finished_at": state.get("finished_at"),
+            "progress": _progress(text),
+            "duration": state.get("duration"),
+            "exit_code": state.get("exit_code"),
+            "log": log.name if log else None,
+            "state_source": "structured",
+        }
+
+    # Compatibilidade para instalações ainda sem estado v1. Logs de cooldown ou
+    # interrompidos não são resultados: selecione o terminal mais recente, não
+    # simplesmente o maior mtime (causa original de status=unknown).
+    legacy_logs = sorted(
+        (root / "logs").glob("full-validation-runner-*.log"),
+        key=lambda candidate: candidate.stat().st_mtime,
+        reverse=True,
+    )
+    selected: tuple[Path, str, re.Match[str] | None, re.Match[str] | None] | None = None
+    for candidate in legacy_logs:
+        text = _read_text(candidate)
+        success = FULL_SUCCESS_RE.search(text)
+        failure = FULL_FAILURE_RE.search(text)
+        if running or success or failure:
+            selected = (candidate, text, success, failure)
+            break
+    if selected is None:
         return None
-    text = _read_text(log)
+    log, text, success, failure = selected
     started = STARTED_RE.search(text)
-    success = FULL_SUCCESS_RE.search(text)
-    failure = FULL_FAILURE_RE.search(text)
-    status = "running" if running else "unknown"
-    if not running and success:
-        status = "success"
-    elif not running and failure:
-        status = "failed"
+    preset = FULL_PRESET_RE.search(text)
+    status = "running" if running else "success" if success else "failed"
     return {
         "kind": "full-validation",
         "status": status,
-        "preset": "overnight",
+        "preset": preset.group(1) if preset else "overnight",
         "started_at": _local_iso(started.group(1).strip()) if started else None,
-        "updated_at": _mtime_iso(log) if log else None,
+        "updated_at": _mtime_iso(log),
         "progress": _progress(text),
         "duration": success.group(1)
         if success
@@ -197,11 +264,48 @@ def _full_job(root: Path, running: bool) -> dict[str, object] | None:
         if failure
         else None,
         "exit_code": int(failure.group(1)) if failure else 0 if success else None,
-        "log": log.name if log else None,
+        "log": log.name,
+        "state_source": "legacy-terminal-log",
     }
 
 
 def _last_pipeline(root: Path) -> dict[str, object] | None:
+    state_rows = [
+        _read_json_dict(path)
+        for path in (root / "data" / "run-state").glob("run-*.json")
+    ]
+    state_rows = [
+        row
+        for row in state_rows
+        if row.get("kind") == "daily"
+        and row.get("status") in {"running", "completed", "failed", "interrupted"}
+    ]
+    state = max(
+        state_rows,
+        key=lambda row: str(row.get("updated_at") or row.get("started_at") or ""),
+        default={},
+    )
+    if state:
+        status = {
+            "completed": "ok",
+            "failed": "failed",
+            "interrupted": "failed",
+            "running": "running",
+        }.get(str(state.get("status")), str(state.get("status")))
+        log_value = str(state.get("log") or "")
+        return {
+            "run_id": state.get("run_id"),
+            "status": status,
+            "preset": state.get("preset"),
+            "slot": state.get("slot"),
+            "started_at": state.get("started_at"),
+            "finished_at": state.get("finished_at"),
+            "duration": state.get("duration"),
+            "updated_at": state.get("updated_at"),
+            "log": Path(log_value).name if log_value else None,
+            "state_source": "structured",
+        }
+
     log = _latest((root / "logs").glob("pipeline-*.log"))
     if log is None:
         return None
@@ -216,6 +320,7 @@ def _last_pipeline(root: Path) -> dict[str, object] | None:
         "duration": finished.group(3).strip() if finished else None,
         "updated_at": _mtime_iso(log),
         "log": log.name,
+        "state_source": "legacy-log",
     }
 
 
@@ -238,6 +343,28 @@ def _daily_job(root: Path, running: bool) -> dict[str, object] | None:
     }
 
 
+def _queued_job(root: Path) -> dict[str, object] | None:
+    path = root / "data" / "pipeline-queue" / "current.json"
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(payload, dict) or payload.get("status") not in {
+        "pending",
+        "running",
+    }:
+        return None
+    kind = "full-validation" if payload.get("kind") == "full" else "daily"
+    return {
+        "kind": kind,
+        "status": payload["status"],
+        "preset": payload.get("preset"),
+        "requested_at": payload.get("requested_at"),
+        "started_at": payload.get("started_at"),
+        "request_id": payload.get("id"),
+    }
+
+
 def build_status(
     root: Path,
     *,
@@ -249,8 +376,26 @@ def build_status(
     )
     full_running = _has_process(commands, FULL_PROCESS_MARKER)
     daily_running = _has_process(commands, DAILY_PROCESS_MARKER)
-    full = _full_job(root, full_running)
-    active_job = full if full_running else _daily_job(root, daily_running)
+    queued = _queued_job(root)
+    queued_full_running = bool(
+        queued
+        and queued.get("kind") == "full-validation"
+        and queued.get("status") == "running"
+    )
+    full = _full_job(root, full_running or queued_full_running)
+    active_job = queued or (full if full_running else _daily_job(root, daily_running))
+    if queued and queued.get("kind") == "full-validation":
+        # A fila durável é a autoridade do lifecycle. O log continua fornecendo
+        # progresso/duração, mas não pode rebaixar um job running para unknown.
+        full = {
+            **(full or {}),
+            **queued,
+            "progress": (full or {}).get("progress"),
+            "updated_at": (full or {}).get("updated_at"),
+            "duration": None,
+            "exit_code": None,
+            "log": (full or {}).get("log"),
+        }
     usage = shutil.disk_usage(root)
     current = root / "playlists" / "current"
     functional = current / "functional.m3u"

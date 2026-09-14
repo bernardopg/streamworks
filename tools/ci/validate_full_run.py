@@ -168,6 +168,12 @@ def audit_full_run(root: Path, requested_run_id: str | None = None) -> dict[str,
             or validation.get("status") != "completed"
         ):
             fail("streams", "validação de streams não pertence ao run publicado")
+        contract = validation.get("metrics_contract") or {}
+        if contract.get("schema") != "streamworks-validation-metrics/v1":
+            fail("streams", "validação não contém contrato canônico de métricas")
+        elif not contract.get("valid"):
+            errors = ", ".join(str(item) for item in contract.get("errors", []))
+            fail("streams", f"contrato de métricas violado: {errors}")
         total = int(validation.get("total_checked", 0))
         tested = int(validation.get("tested_total", -1))
         valid = int(validation.get("valid", 0))
@@ -182,14 +188,23 @@ def audit_full_run(root: Path, requested_run_id: str | None = None) -> dict[str,
                 "streams_invalid": invalid,
                 "streams_not_tested": not_tested,
                 "streams_published": published,
+                "streams_held": int((validation.get("hysteresis") or {}).get("held", 0)),
+                "streams_transient_unresolved": int(validation.get("transient_unresolved", 0)),
             }
         )
         if total != normalized:
             fail("streams", "validação não cobre toda a lista normalizada")
         if tested + not_tested != total or valid + invalid + not_tested != total:
             fail("streams", "contagens da validação são incoerentes")
-        if not_tested:
-            fail("streams", f"{not_tested} streams não testados")
+        not_tested_reasons = validation.get("not_tested_reasons") or {}
+        unsupported_drm = int(not_tested_reasons.get("unsupported_drm", 0))
+        actionable_not_tested = max(0, not_tested - unsupported_drm)
+        if actionable_not_tested:
+            fail(
+                "streams",
+                f"{actionable_not_tested} streams testáveis não testados "
+                f"({unsupported_drm} DRM incompatíveis excluídos)",
+            )
         required_modes = (
             bool(validation.get("http_preflight_enabled")),
             bool(validation.get("active_probe")),

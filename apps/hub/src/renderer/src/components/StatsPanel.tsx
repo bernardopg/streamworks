@@ -104,6 +104,7 @@ export default function StatsPanel({ backendReady }: Props) {
   const performance = data?.stats?.performance
   const sourceHealth = data?.stats?.source_health
   const durations = data?.stats?.stage_durations_seconds ?? {}
+  const stageTimings = Object.entries(data?.stats?.stage_timings ?? {})
   const slowestStage = Object.entries(durations).sort((a, b) => b[1] - a[1])[0]
   const regressions = sourceHealth?.regressions ?? []
   const logoCoverage = metrics?.normalized_entries
@@ -217,6 +218,20 @@ export default function StatsPanel({ backendReady }: Props) {
             hint={slowestStage ? `${slowestStage[1].toFixed(1)} segundos` : 'duração indisponível'}
             tone="ink"
           />
+        </div>
+      )}
+
+      {stageTimings.length > 0 && (
+        <div className="rounded-2xl border border-white/10 bg-[#0A0A14]/88 p-5 shadow-card backdrop-blur-2xl">
+          <h2 className="mb-3 text-[11px] font-bold uppercase tracking-wider text-ink-400">Pipeline · duração e throughput por etapa</h2>
+          <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+            {stageTimings.map(([stage, timing]) => (
+              <div key={stage} className="rounded-lg bg-white/[0.03] px-3 py-2 text-xs">
+                <div className="flex justify-between gap-2"><span className="font-bold text-ink-200">{stage}</span><span className="tabular-nums text-ink-400">{timing.duration_seconds?.toFixed(1) ?? '—'}s</span></div>
+                <div className="mt-1 text-ink-500">{timing.items != null ? `${timing.items.toLocaleString('pt-BR')} itens` : 'sem denominador'}{timing.items_per_second != null ? ` · ${timing.items_per_second.toFixed(1)}/s` : ''}</div>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 

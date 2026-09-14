@@ -266,6 +266,8 @@ def test_discovery_link_extraction_normalizes_github_and_placeholders() -> None:
       <a href="/owner/repo/blob/main/lista.m3u">lista</a>
       https://github.com/Free-TV/IPTV/blob/master/playlist.m3u8
       https://iptv-org.github.io/iptv/raw/&lt;FILENAME&gt;.m3u
+      https://raw.githubusercontent.com/owner/repo/main/COUNTRY.m3u
+      https://raw.githubusercontent.com/owner/repo/main/{country}.m3u8
       https://raw.githubusercontent.com/owner/repo/main/ok.m3u
     """
     valid, _ = pipeline._discover_extract_links(

@@ -8,6 +8,8 @@ para curl, pois ``aiohttp`` não implementa SOCKS sem uma dependência adicional
 from __future__ import annotations
 
 import asyncio
+import contextlib
+from contextvars import ContextVar
 import json
 import os
 from pathlib import Path
@@ -21,6 +23,49 @@ from typing import Iterable
 from urllib.parse import urljoin, urlsplit
 
 import aiohttp
+
+
+def build_dns_resolver() -> "aiohttp.abc.AbstractResolver | None":
+    """Resolvedor assíncrono opcional; ``None`` mantém o padrão do aiohttp.
+
+    Sem ``aiodns`` o aiohttp usa ``ThreadedResolver``, que roda ``getaddrinfo``
+    bloqueante num thread pool. Com ``IPTV_WORKERS`` alto isso produz dezenas de
+    resoluções bloqueantes simultâneas e foi um dos fatores que saturaram o DNS
+    do host em 2026-09-04 (ver ``deploy/docker/unbound.conf``).
+
+    A função é deliberadamente fail-soft: ``aiodns`` só existe na imagem Docker
+    (``deploy/docker/requirements-docker.txt``), nunca no Python portátil dos
+    pacotes desktop. Fora do container ela devolve ``None`` e o comportamento
+    permanece exatamente o de antes.
+
+    ``IPTV_DNS_NAMESERVERS`` aceita três formas:
+
+    ``""`` / ausente
+        Devolve ``None``. Comportamento histórico, usado fora do Docker.
+    ``"auto"``
+        Usa ``aiodns`` lendo o ``/etc/resolv.conf`` do container. É o valor do
+        ``deploy/docker/.env``: preserva a resolução de nomes de serviço do
+        compose (``tor``, ``control-room``, ...), que é respondida por
+        127.0.0.11, enquanto os nomes externos seguem para o Unbound, porque
+        ``compose.yml`` já aponta o *upstream* do 127.0.0.11 para ele.
+    lista de IPs separados por vírgula
+        Fixa os nameservers. Evite dentro do compose: apontar direto para o
+        Unbound faria os nomes de serviço pararem de resolver.
+    """
+    raw = os.environ.get("IPTV_DNS_NAMESERVERS", "").strip()
+    if not raw:
+        return None
+    try:
+        if raw.casefold() == "auto":
+            return aiohttp.AsyncResolver()
+        nameservers = [item for token in raw.split(",") if (item := token.strip())]
+        if not nameservers:
+            return None
+        return aiohttp.AsyncResolver(nameservers=nameservers)
+    except (RuntimeError, ImportError, OSError):
+        # RuntimeError é o que o aiohttp levanta quando aiodns não está
+        # instalado. Qualquer falha aqui é degradação, nunca interrupção.
+        return None
 
 
 class FailureKind(StrEnum):
@@ -219,6 +264,20 @@ class AdaptiveHostController:
             for host, state in sorted(self._states.items())
         }
 
+    def open_hosts(self) -> list[str]:
+        """Hosts com circuito aberto AGORA (cooldown vigente).
+
+        Usado para propagar trips do preflight ao breaker da fase ativa: host
+        recuperado (cooldown vencido) não é propagado — volta ao ciclo normal
+        e as sondas de meia-abertura da fase ativa continuam valendo.
+        """
+        now = time.monotonic()
+        return sorted(
+            host
+            for host, state in self._states.items()
+            if state.trips > 0 and state.open_until > now
+        )
+
 
 def socks_proxy_configured(environ: dict[str, str] | None = None) -> bool:
     env = environ or os.environ
@@ -320,8 +379,13 @@ class AsyncHttpClient:
         self.max_bytes = max(1, max_bytes)
         self.retries = max(0, retries)
         self._session: aiohttp.ClientSession | None = None
+        self._resolver: aiohttp.abc.AbstractResolver | None = None
 
     async def __aenter__(self) -> "AsyncHttpClient":
+        # Quando ``resolver`` é ``None`` o aiohttp instancia o ``DefaultResolver``
+        # e assume a posse dele; ao receber um resolver pronto ele *não* fecha,
+        # então guardamos a referência para encerrar no ``__aexit__``.
+        self._resolver = build_dns_resolver()
         # Python 3.13 corrigiu no asyncio o vazamento que esta opção contornava;
         # mantê-la nessas versões só produz DeprecationWarning no aiohttp.
         if sys.version_info < (3, 13):  # pragma: no cover - Python 3.13+ only
@@ -330,12 +394,14 @@ class AsyncHttpClient:
                 limit_per_host=self.max_per_host,
                 ttl_dns_cache=300,
                 enable_cleanup_closed=True,
+                resolver=self._resolver,
             )
         else:
             connector = aiohttp.TCPConnector(
                 limit=self.max_connections,
                 limit_per_host=self.max_per_host,
                 ttl_dns_cache=300,
+                resolver=self._resolver,
             )
         timeout = aiohttp.ClientTimeout(
             total=self.timeout_seconds,
@@ -354,6 +420,9 @@ class AsyncHttpClient:
         if self._session is not None:
             await self._session.close()
             self._session = None
+        if self._resolver is not None:
+            await self._resolver.close()
+            self._resolver = None
 
     async def get_limited(
         self, url: str, *, headers: dict[str, str] | None = None
@@ -416,6 +485,7 @@ class AsyncHttpClient:
         controller: AdaptiveHostController,
         *,
         authorization: str | None = None,
+        request_headers: dict[str, str] | None = None,
     ) -> HttpValidationResult:
         parsed = urlsplit(url)
         host = (parsed.hostname or "").casefold()
@@ -434,7 +504,9 @@ class AsyncHttpClient:
         failure = FailureKind.UNKNOWN
         stages: list[StageResult] = []
         try:
-            headers = {"Authorization": authorization} if authorization else None
+            headers = dict(request_headers or {})
+            if authorization:
+                headers["Authorization"] = authorization
             try:
                 status, content_type, body, elapsed = await self.get_with_retries(
                     url, controller, state, headers=headers
@@ -713,8 +785,49 @@ class AsyncHttpClient:
             await controller.release(state, failure)
 
 
+_BATCH_SCOPE: ContextVar[dict | None] = ContextVar("http_batch_scope", default=None)
+
+
+@contextlib.contextmanager
+def http_batch_scope():
+    """Reuse one event loop, connector and DNS cache across synchronous batches."""
+    scope: dict = {}
+    token = _BATCH_SCOPE.set(scope)
+    try:
+        yield
+    finally:
+        try:
+            runner = scope.get("runner")
+            if runner is not None:
+                try:
+                    if scope.get("client") is not None:
+                        runner.run(scope["client"].__aexit__(None, None, None))
+                finally:
+                    runner.close()
+        finally:
+            _BATCH_SCOPE.reset(token)
+
+
+@contextlib.asynccontextmanager
+async def _batch_client(**kwargs):
+    scope = _BATCH_SCOPE.get()
+    if scope is None:
+        async with AsyncHttpClient(**kwargs) as client:
+            yield client
+        return
+    if scope.get("config") != kwargs:
+        if scope.get("client") is not None:
+            await scope.pop("client").__aexit__(None, None, None)
+        client = AsyncHttpClient(**kwargs)
+        await client.__aenter__()
+        scope.update(client=client, config=kwargs)
+    yield scope["client"]
+
+
 async def validate_http_urls(
-    urls: Iterable[tuple[str, str | None]],
+    urls: Iterable[
+        tuple[str, str | None] | tuple[str, str | None, dict[str, str]]
+    ],
     *,
     timeout_seconds: float,
     user_agent: str,
@@ -724,15 +837,23 @@ async def validate_http_urls(
     retries: int = 1,
     retry_budget_per_host: int = 2,
     failure_threshold: int = 12,
+    controller: AdaptiveHostController | None = None,
 ) -> tuple[dict[str, HttpValidationResult], dict[str, dict[str, int | float]]]:
-    """Valida URLs HTTP em lote compartilhando sessão, DNS cache e conexões."""
-    controller = AdaptiveHostController(
-        initial_limit=max_per_host,
-        max_limit=max_per_host,
-        failure_threshold=failure_threshold,
-        retry_budget_per_host=retry_budget_per_host,
-    )
-    async with AsyncHttpClient(
+    """Valida URLs HTTP em lote compartilhando sessão, DNS cache e conexões.
+
+    Um ``controller`` externo pode ser reutilizado entre lotes do mesmo run:
+    hosts que colapsaram no lote 1 entram nos lotes seguintes já em cooldown,
+    sem reaprender o colapso a 4s por URL. Cooldowns são temporais, então um
+    host recuperado volta a ser sondado normalmente (meia-abertura).
+    """
+    if controller is None:
+        controller = AdaptiveHostController(
+            initial_limit=max_per_host,
+            max_limit=max_per_host,
+            failure_threshold=failure_threshold,
+            retry_budget_per_host=retry_budget_per_host,
+        )
+    async with _batch_client(
         timeout_seconds=timeout_seconds,
         user_agent=user_agent,
         max_connections=max_connections,
@@ -752,11 +873,20 @@ async def validate_http_urls(
         async def worker() -> None:
             nonlocal next_index
             while next_index < len(pairs):
-                url, authorization = pairs[next_index]
+                item = pairs[next_index]
                 next_index += 1
+                url, authorization = item[:2]
+                request_headers = item[2] if len(item) > 2 else None
+                validate_kwargs: dict[str, object] = {
+                    "authorization": authorization,
+                }
+                if request_headers:
+                    validate_kwargs["request_headers"] = request_headers
                 responses.append(
                     await client.validate_url(
-                        url, controller, authorization=authorization
+                        url,
+                        controller,
+                        **validate_kwargs,  # type: ignore[arg-type]
                     )
                 )
 
@@ -773,7 +903,12 @@ def run_http_validation_batch(
     **kwargs: object,
 ) -> tuple[dict[str, HttpValidationResult], dict[str, dict[str, int | float]]]:
     """Ponte síncrona deliberadamente única para a execução do pipeline."""
-    return asyncio.run(validate_http_urls(**kwargs))  # type: ignore[arg-type]
+    scope = _BATCH_SCOPE.get()
+    if scope is None:
+        return asyncio.run(validate_http_urls(**kwargs))  # type: ignore[arg-type]
+    if "runner" not in scope:
+        scope["runner"] = asyncio.Runner()
+    return scope["runner"].run(validate_http_urls(**kwargs))  # type: ignore[arg-type]
 
 
 async def download_http_jobs(

@@ -11,7 +11,7 @@
 #   run_pipeline_remote.sh --no-notify     # sem Telegram (debug)
 #
 # Variáveis de ambiente (lidas de /opt/streamworks/.env):
-#   STREAMWORKS_PIPELINE_PRESET  overnight | moderate | fast | ... (default: overnight)
+#   STREAMWORKS_PIPELINE_PRESET  sweet-daily | overnight | moderate | fast | ... (default: sweet-daily)
 #   TELEGRAM_BOT_TOKEN           token do bot
 #   TELEGRAM_CHAT_ID             chat id de destino
 
@@ -30,10 +30,9 @@ if [ -f "$ENV_FILE" ]; then
   set +a
 fi
 
-# O cron do droplet usa Europe/Berlin. Fixar a zona aqui evita que a data
-# exibida no Telegram dependa de uma eventual alteração da zona do sistema.
-PIPELINE_TZ="${STREAMWORKS_PIPELINE_TZ:-Europe/Berlin}"
-DISPLAY_TZ="${STREAMWORKS_DISPLAY_TZ:-America/Sao_Paulo}"
+# Um único fuso operacional governa cron, data dos relatórios e mensagens.
+PIPELINE_TZ="${STREAMWORKS_PIPELINE_TZ:-America/Sao_Paulo}"
+DISPLAY_TZ="${STREAMWORKS_DISPLAY_TZ:-$PIPELINE_TZ}"
 now() {
   TZ="$PIPELINE_TZ" date "$@"
 }
@@ -47,9 +46,29 @@ STARTED_AT="$(now '+%Y-%m-%d %H:%M %Z')"
 STARTED_AT_DISPLAY="$(TZ="$DISPLAY_TZ" date '+%Y-%m-%d %H:%M %Z')"
 PIPELINE_LOCK="${STREAMWORKS_PIPELINE_LOCK:-/run/lock/streamworks-pipeline.lock}"
 
-PRESET="${STREAMWORKS_PIPELINE_PRESET:-overnight}"
+PRESET="${STREAMWORKS_PIPELINE_PRESET:-sweet-daily}"
 NOTIFY="yes"
 NOTIFY_SCRIPT="${ROOT}/tools/ci/notify_telegram.sh"
+RUN_UUID="${STREAMWORKS_RUN_ID:-$(python3 -c 'import uuid; print(uuid.uuid4())')}"
+# O estado estruturado nunca pode derrubar a execução: se o venv ainda não foi
+# criado, cai para o interpretador do sistema e, no limite, apenas não registra.
+if [ -x "${VENV}/bin/python" ]; then
+  STATE_PY="${VENV}/bin/python"
+else
+  STATE_PY="$(command -v python3 || true)"
+fi
+run_state() {
+  [ -n "$STATE_PY" ] || return 0
+  "$STATE_PY" "$ROOT/tools/ci/run_state.py" --root "$ROOT" "$@" >/dev/null 2>&1 || true
+}
+RUN_SLOT="${STREAMWORKS_RUN_SLOT:-manual}"
+REQUESTED_BY="${STREAMWORKS_RUN_REQUESTED_BY:-scheduler}"
+EGRESS_RAW="$(curl -sS --max-time 5 ifconfig.me 2>/dev/null || true)"
+if [ -n "$EGRESS_RAW" ]; then
+  STREAMWORKS_EGRESS_ID="${STREAMWORKS_EGRESS_ID:-sha256:$(printf '%s' "$EGRESS_RAW" | sha256sum | cut -c1-16)}"
+else
+  STREAMWORKS_EGRESS_ID="${STREAMWORKS_EGRESS_ID:-unknown}"
+fi
 
 # Parse de argumentos
 while [ $# -gt 0 ]; do
@@ -75,8 +94,13 @@ if ! flock -n 9; then
     echo "$(now '+%F %T %Z') ${SKIP_MESSAGE}"
     echo "fim: $(now '+%Y-%m-%d %H:%M:%S %Z') | status: skipped_lock | duração: 0h00m"
   } | tee -a "$LOG_FILE"
+  run_state start --run-id "$RUN_UUID" --kind daily --preset "$PRESET" \
+    --slot "$RUN_SLOT" --log "$LOG_FILE" --requested-by "$REQUESTED_BY"
+  run_state finish --run-id "$RUN_UUID" --status skipped --exit-code 75 \
+    --duration 0h00m --reason lock_busy
   if [ "$NOTIFY" = "yes" ] && [ -x "$NOTIFY_SCRIPT" ]; then
-    "$NOTIFY_SCRIPT" --warn "Pipeline diário ignorado por lock" "$SKIP_MESSAGE" || true
+    STREAMWORKS_TELEGRAM_EVENT_KEY="${RUN_UUID}:skipped-lock" \
+      "$NOTIFY_SCRIPT" --warn "Pipeline diário ignorado por lock" "$SKIP_MESSAGE" || true
   fi
   exit 75
 fi
@@ -85,11 +109,20 @@ fi
 export STREAMWORKS_ROOT="$ROOT"
 export PYTHONPATH="${ROOT}/src:${PYTHONPATH:-}"
 export IPTV_RUN_TYPE="daily"
+export STREAMWORKS_RUN_ID="$RUN_UUID"
+export STREAMWORKS_RUN_KIND="daily"
+export STREAMWORKS_RUN_PRESET="$PRESET"
+export STREAMWORKS_RUN_SLOT="$RUN_SLOT"
+export STREAMWORKS_RUN_REQUESTED_BY="$REQUESTED_BY"
+export STREAMWORKS_EGRESS_ID
 PYTHON="${VENV}/bin/python"
 notificar() {
+  local event_type="$1"
+  shift
   [ "$NOTIFY" = "yes" ] || return 0
   [ -x "$NOTIFY_SCRIPT" ] || return 0
-  "$NOTIFY_SCRIPT" "$@" || true
+  STREAMWORKS_TELEGRAM_EVENT_KEY="${RUN_UUID}:${event_type}" \
+    "$NOTIFY_SCRIPT" "$@" || true
 }
 
 elapsed() {
@@ -109,7 +142,11 @@ elapsed() {
   echo "=============================================="
 } | tee -a "$LOG_FILE"
 
-notificar --info "Pipeline iniciado" "Data de referência: ${DATE} (${PIPELINE_TZ})
+run_state start --run-id "$RUN_UUID" --kind daily --preset "$PRESET" \
+  --slot "$RUN_SLOT" --log "$LOG_FILE" --requested-by "$REQUESTED_BY"
+
+notificar started --info "Pipeline iniciado" "Run: ${RUN_UUID}
+Data de referência: ${DATE} (${PIPELINE_TZ})
 Início: ${STARTED_AT} / ${STARTED_AT_DISPLAY}
 Preset: ${PRESET}
 Você será avisado ao concluir."
@@ -277,6 +314,7 @@ QUALITY_SCORE="?"
 DELTA_BASELINE="?"
 DELTA_PREVIOUS="?"
 RATE_DELTA="?"
+BASELINE_RUNS="0"
 SOURCES_OK="?"
 SOURCES_TOTAL="?"
 SOURCES_FAILED="?"
@@ -305,12 +343,17 @@ performance = latest.get("performance") or {}
 source = latest.get("source_health") or {}
 durations = daily.get("stage_durations_seconds") or {}
 slowest = max(durations, key=durations.get) if durations else "?"
+
+def display(value):
+    return "?" if value is None else value
+
 values = [
     performance.get("status", "unknown"),
     performance.get("quality_score", "?"),
     (performance.get("vs_baseline") or {}).get("valid_delta_pct", "?"),
     (performance.get("vs_previous") or {}).get("valid_delta_pct", "?"),
     (performance.get("vs_baseline") or {}).get("success_rate_delta_pp", "?"),
+    (performance.get("baseline") or {}).get("runs", 0),
     source.get("fetch_ok", "?"),
     source.get("fetch_total", "?"),
     source.get("fetch_failed", "?"),
@@ -321,23 +364,24 @@ values = [
     durations.get(slowest, "?"),
 ]
 for value in values:
-    print(value)
+    print(display(value))
 PY
 )
-if [ "${#HEALTH_METRICS[@]}" -eq 13 ]; then
+if [ "${#HEALTH_METRICS[@]}" -eq 14 ]; then
   HEALTH_STATUS="${HEALTH_METRICS[0]}"
   QUALITY_SCORE="${HEALTH_METRICS[1]}"
   DELTA_BASELINE="${HEALTH_METRICS[2]}"
   DELTA_PREVIOUS="${HEALTH_METRICS[3]}"
   RATE_DELTA="${HEALTH_METRICS[4]}"
-  SOURCES_OK="${HEALTH_METRICS[5]}"
-  SOURCES_TOTAL="${HEALTH_METRICS[6]}"
-  SOURCES_FAILED="${HEALTH_METRICS[7]}"
-  SOURCES_RECOVERED="${HEALTH_METRICS[8]}"
-  SOURCES_BACKOFF="${HEALTH_METRICS[9]}"
-  LOGO_COVERAGE="${HEALTH_METRICS[10]}"
-  SLOWEST_STAGE="${HEALTH_METRICS[11]}"
-  SLOWEST_SECONDS="${HEALTH_METRICS[12]}"
+  BASELINE_RUNS="${HEALTH_METRICS[5]}"
+  SOURCES_OK="${HEALTH_METRICS[6]}"
+  SOURCES_TOTAL="${HEALTH_METRICS[7]}"
+  SOURCES_FAILED="${HEALTH_METRICS[8]}"
+  SOURCES_RECOVERED="${HEALTH_METRICS[9]}"
+  SOURCES_BACKOFF="${HEALTH_METRICS[10]}"
+  LOGO_COVERAGE="${HEALTH_METRICS[11]}"
+  SLOWEST_STAGE="${HEALTH_METRICS[12]}"
+  SLOWEST_SECONDS="${HEALTH_METRICS[13]}"
 fi
 
 # O rodapé precisa existir antes da notificação e do anexo: watchdog e usuário
@@ -346,9 +390,20 @@ echo "" | tee -a "$LOG_FILE"
 echo "==============================================" | tee -a "$LOG_FILE"
 echo "fim: $(now '+%Y-%m-%d %H:%M:%S %Z') | status: ${PIPELINE_STATUS} | duração: ${DURATION}" | tee -a "$LOG_FILE"
 
+if [ "$PIPELINE_STATUS" = "ok" ]; then
+  RUN_TERMINAL_STATUS="completed"
+  RUN_EXIT_CODE=0
+else
+  RUN_TERMINAL_STATUS="failed"
+  RUN_EXIT_CODE=1
+fi
+run_state finish --run-id "$RUN_UUID" --status "$RUN_TERMINAL_STATUS" \
+  --exit-code "$RUN_EXIT_CODE" --duration "$DURATION" --report "$VALIDATION_REPORT"
+
 # ── Notificação final ───────────────────────────────────────────────────────
 if [ "$PIPELINE_STATUS" = "ok" ]; then
-  BODY="⏱️ Duração: ${DURATION}"
+  BODY="🆔 Run: ${RUN_UUID}
+⏱️ Duração: ${DURATION}"
   [ -n "$TESTED_COUNT" ] && BODY="${BODY}
 🔎 Testadas agora: ${FRESH_TESTED_COUNT:-?} de ${POOL_COUNT:-?} streams do pool"
   [ -n "$NOT_TESTED_COUNT" ] && BODY="${BODY}
@@ -362,10 +417,21 @@ if [ "$PIPELINE_STATUS" = "ok" ]; then
 📚 Publicadas após histerese: ${FUNCTIONAL_COUNT:-?} streams"
   [ -n "$SUCCESS_RATE" ] && BODY="${BODY}
 📊 Taxa de sucesso em testes atuais: ${FRESH_SUCCESS_RATE:-?}"
-  [ -n "$SUCCESS_RATE" ] && BODY="${BODY}
-📈 Taxa incluindo cache: ${SUCCESS_RATE:-?} (${RATE_DELTA}pp vs mediana)"
+  if [ -n "$SUCCESS_RATE" ] && [ "$RATE_DELTA" != "?" ]; then
+    BODY="${BODY}
+📈 Taxa incluindo cache: ${SUCCESS_RATE} (${RATE_DELTA}pp vs mediana da coorte)"
+  elif [ -n "$SUCCESS_RATE" ]; then
+    BODY="${BODY}
+📈 Taxa incluindo cache: ${SUCCESS_RATE} (baseline da coorte em aquecimento)"
+  fi
+  if [ "$DELTA_PREVIOUS" != "?" ] && [ "$DELTA_BASELINE" != "?" ]; then
+    BODY="${BODY}
+📉 Vs. anterior da coorte: ${DELTA_PREVIOUS}% | vs. mediana: ${DELTA_BASELINE}%"
+  else
+    BODY="${BODY}
+🧭 Baseline: ${BASELINE_RUNS} run(s) comparável(is); deltas ainda indisponíveis"
+  fi
   BODY="${BODY}
-📉 Vs. anterior: ${DELTA_PREVIOUS}% | vs. mediana: ${DELTA_BASELINE}%
 🎯 Score de qualidade: ${QUALITY_SCORE}/100
 📡 Fontes avaliadas: ${SOURCES_OK}/${SOURCES_TOTAL}; ${SOURCES_RECOVERED} recuperadas; ${SOURCES_BACKOFF} em backoff; ${SOURCES_FAILED} falhas reais
 🖼️ Logos acessíveis: ${LOGO_COVERAGE}%
@@ -374,14 +440,16 @@ if [ "$PIPELINE_STATUS" = "ok" ]; then
 📁 Log: ${LOG_SIZE}"
 
   if [ "$HEALTH_STATUS" = "critical" ]; then
-    notificar --warn "Pipeline publicado com degradação crítica" "$BODY"
+    notificar completed-critical --warn "Pipeline publicado com degradação crítica" "$BODY"
   elif [ "$HEALTH_STATUS" = "degraded" ]; then
-    notificar --warn "Pipeline publicado com degradação" "$BODY"
+    notificar completed-degraded --warn "Pipeline publicado com degradação" "$BODY"
+  elif [ "$HEALTH_STATUS" = "warming_up" ]; then
+    notificar completed --success "Pipeline publicado; baseline em aquecimento" "$BODY"
   else
-    notificar --success "Pipeline publicado e saudável" "$BODY"
+    notificar completed --success "Pipeline publicado e saudável" "$BODY"
   fi
 else
-  notificar --error "Pipeline falhou" "Duração: ${DURATION}
+  notificar failed --error "Pipeline falhou" "Duração: ${DURATION}
 ${ERROR_DETAIL}
 
 Veja o log completo."
@@ -392,7 +460,7 @@ if [ "$NOTIFY" = "yes" ] && [ -n "${LOG_SIZE:-}" ] \
   && { [ "$PIPELINE_STATUS" != "ok" ] || [ "$HEALTH_STATUS" = "degraded" ] || [ "$HEALTH_STATUS" = "critical" ]; }; then
   LOG_BYTES="$(stat -c%s "$LOG_FILE" 2>/dev/null || echo 0)"
   if [ "$LOG_BYTES" -lt 10485760 ]; then  # < 10MB
-    notificar --file "$LOG_FILE" || true
+    notificar diagnostic-log --file "$LOG_FILE" || true
   fi
 fi
 

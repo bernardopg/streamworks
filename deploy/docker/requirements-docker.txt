@@ -1,0 +1,18 @@
+# Dependencias exclusivas da imagem Docker do streamworks.
+#
+# NAO mover para requirements-runtime.txt: aquele arquivo alimenta o Python
+# portatil (python-build-standalone) embarcado nos pacotes desktop Linux, via
+# tools/prepare_python_runtime.sh. pycares e uma extensao C; incluir la mudaria
+# o sha256 do runtime e acoplaria o empacotamento desktop a uma wheel binaria
+# sem necessidade nenhuma, ja que o resolvedor assincrono so importa dentro dos
+# containers.
+#
+# Motivo (2026-09-04): sem aiodns o aiohttp usa ThreadedResolver, que executa
+# getaddrinfo *bloqueante* num thread pool. Com IPTV_WORKERS=32 isso vira
+# dezenas de resolucoes bloqueantes simultaneas por container e foi um dos dois
+# fatores que derrubaram o DNS do host. Com aiodns a resolucao vira UDP
+# assincrono, sem custo de thread. Ver deploy/docker/unbound.conf.
+#
+# Versoes exatas, mesma politica de requirements-runtime.txt.
+aiodns==4.0.4
+pycares==5.0.1

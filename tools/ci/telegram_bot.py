@@ -13,36 +13,74 @@ from __future__ import annotations
 import fcntl
 import json
 import os
+import random
+import re
 import subprocess
+import sys
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from bot_commands import CommandResult, run_command, run_locked_command
+from pipeline_queue import enqueue_job
+from telegram_outbox import drain as drain_outbox
 
 ROOT = Path(os.environ.get("STREAMWORKS_ROOT", "/opt/streamworks"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
+from iptv_presets import DEFAULT_FULL_PRESET, VALIDATION_PRESETS  # noqa: E402
+
 ENV_FILE = ROOT / ".env"
 OFFSET_FILE = ROOT / "logs" / "bot.offset"
 PIPELINE_SCRIPT = ROOT / "tools" / "ci" / "run_pipeline_remote.sh"
+FULL_PIPELINE_SCRIPT = ROOT / "tools" / "ci" / "run_full_validation_remote.sh"
 MANUAL_LOG = ROOT / "logs" / "manual.log"
+FULL_MANUAL_LOG = ROOT / "logs" / "full-manual.log"
+TELEGRAM_SENT_LOG = ROOT / "logs" / "telegram-sent.log"
+PROGRESS_STATE_FILE = ROOT / "logs" / "bot-progress.json"
 FUNCTIONAL = ROOT / "playlists" / "current" / "functional.m3u"
 PIPELINE_LOCK = Path(
     os.environ.get("STREAMWORKS_PIPELINE_LOCK", "/run/lock/streamworks-pipeline.lock")
 )
 SOURCES_TXT = ROOT / "config" / "sources.txt"
 STATS_JSON = ROOT / "data" / "dashboard" / "stats.json"
+PIPELINE_STATUS_JSON = ROOT / "data" / "dashboard" / "pipeline-status.json"
+PIPELINE_QUEUE_STATE = ROOT / "data" / "pipeline-queue" / "current.json"
 ACTIVE_POINTER = ROOT / "playlists" / "catalog-active.json"
 PROMOTION_POINTER = ROOT / "playlists" / "catalog-promotion.json"
 STREAMWORKS = ROOT / "streamworks"
 PYTHON = ROOT / ".venv" / "bin" / "python"
 
 POLL_TIMEOUT = 50
-PIPELINE_ZONE = ZoneInfo(os.environ.get("STREAMWORKS_PIPELINE_TZ", "Europe/Berlin"))
+POLL_RETRY_BASE_SECONDS = float(os.environ.get("STREAMWORKS_TELEGRAM_RETRY_BASE", "5"))
+POLL_RETRY_MAX_SECONDS = float(os.environ.get("STREAMWORKS_TELEGRAM_RETRY_MAX", "300"))
+POLL_RETRY_ALERT_FAILURES = int(
+    os.environ.get("STREAMWORKS_TELEGRAM_RETRY_ALERT_FAILURES", "6")
+)
+PIPELINE_ZONE = ZoneInfo(os.environ.get("STREAMWORKS_PIPELINE_TZ", "America/Sao_Paulo"))
 DISPLAY_ZONE = ZoneInfo(os.environ.get("STREAMWORKS_DISPLAY_TZ", "America/Sao_Paulo"))
+PROGRESS_NOTIFY_SECONDS = 10 * 60
+PRESETS = {
+    name: (row["workers"], row["timeout"]) for name, row in VALIDATION_PRESETS.items()
+}
+START_RE = re.compile(r"(?:início:|started_at=)\s*([^\n|]+)")
+PRESET_RE = re.compile(r"(?:preset:|preset=)\s*([^\s]+)")
+VALIDATE_PROGRESS_RE = re.compile(
+    r"validate:\s*(\d+)/(\d+)\s*\(([\d.]+)%\)\s*valid=(\d+)\s*invalid=(\d+)"
+    r"(?:\s*\[ativos\s*(\d+)/(\d+)\])?",
+    re.IGNORECASE,
+)
+FETCH_PROGRESS_RE = re.compile(r"fetch:\s*(\d+)/(\d+)\s*\(([\d.]+)%\)")
+PREFLIGHT_PROGRESS_RE = re.compile(
+    r"preflight HTTP lote (\d+)/(\d+) processado=(\d+)/(\d+)"
+)
+LAST_PROGRESS_NOTIFICATION = 0.0
+LAST_PROGRESS_SIGNATURE = ""
+LAST_PROGRESS_SAMPLE: tuple[float, str, int, int] | None = None
+LAST_PROGRESS_RUN = ""
 
 
 def load_env() -> dict[str, str]:
@@ -71,12 +109,31 @@ def api_call(method: str, payload: dict, timeout: int = 60) -> dict:
         return json.load(resp)
 
 
+def _audit_send(status: str, kind: str, text: str) -> None:
+    """Registra envios do bot na mesma trilha dos scripts, sem credenciais."""
+    summary = " ".join(text.splitlines())[:3700]
+    try:
+        TELEGRAM_SENT_LOG.parent.mkdir(parents=True, exist_ok=True)
+        with TELEGRAM_SENT_LOG.open("a", encoding="utf-8") as log:
+            log.write(
+                f"{datetime.now(timezone.utc).isoformat()} | {status} {kind}: {summary}\n"
+            )
+        TELEGRAM_SENT_LOG.chmod(0o600)
+    except OSError as exc:
+        print(f"auditoria Telegram indisponível: {exc}", flush=True)
+
+
 def send(text: str, buttons: list[list[dict]] | None = None) -> None:
     # Sem parse_mode: logs e nomes de canais contêm caracteres que quebram Markdown
     payload: dict = {"chat_id": CHAT_ID, "text": text[:4000]}
     if buttons:
         payload["reply_markup"] = {"inline_keyboard": buttons}
-    api_call("sendMessage", payload)
+    try:
+        api_call("sendMessage", payload)
+    except Exception:
+        _audit_send("falha", "bot", text)
+        raise
+    _audit_send("aceito", "bot", text)
 
 
 def answer_callback(callback_id: str, text: str = "") -> None:
@@ -106,9 +163,36 @@ def _command_output(result: CommandResult, limit: int = 3000) -> str:
     return result.output[-limit:] or "sem saída"
 
 
+def _queued_job() -> dict:
+    state = _read_json(PIPELINE_QUEUE_STATE)
+    return state if state.get("status") in {"pending", "running"} else {}
+
+
+def _terminal_run_observed() -> bool:
+    """Retorna terminalidade estruturada para cessar heartbeat imediatamente."""
+    queue = _read_json(PIPELINE_QUEUE_STATE)
+    if queue.get("status") in {"pending", "running"}:
+        return False
+    pointers = [
+        _read_json(ROOT / "data" / "run-state" / "latest-daily.json"),
+        _read_json(ROOT / "data" / "run-state" / "latest-full.json"),
+    ]
+    latest = max(
+        (row for row in pointers if row),
+        key=lambda row: str(row.get("updated_at") or row.get("started_at") or ""),
+        default={},
+    )
+    if latest.get("status") == "running":
+        return False
+    return queue.get("status") in {"completed", "failed", "skipped"} or latest.get(
+        "status"
+    ) in {"completed", "failed", "skipped", "interrupted"}
+
+
 def pipeline_running() -> bool:
-    """Sonda o mesmo flock usado por cron/manual — determinístico, sem race
-    de pgrep entre dois /trigger consecutivos."""
+    """Sonda fila durável e o mesmo flock usado por cron/manual."""
+    if _queued_job():
+        return True
     try:
         with PIPELINE_LOCK.open("a") as fh:
             fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -163,43 +247,326 @@ def _performance_line(stats: dict) -> str:
     return f"{labels.get(status, '⚪ saúde indisponível')} ({_signed(delta, '%')} vs mediana)"
 
 
+def _latest_run_log() -> Path | None:
+    candidates = list((ROOT / "logs").glob("pipeline-????-??-??.log"))
+    candidates.extend((ROOT / "logs").glob("full-validation-runner-*.log"))
+    return (
+        max(candidates, key=lambda path: path.stat().st_mtime) if candidates else None
+    )
+
+
+def _started_at(text: str) -> datetime | None:
+    matches = list(START_RE.finditer(text))
+    match = matches[-1] if matches else None
+    if not match:
+        return None
+    raw = match.group(1).strip().replace(" -03", " -03:00")
+    try:
+        value = datetime.fromisoformat(raw)
+    except ValueError:
+        return None
+    return value.replace(tzinfo=value.tzinfo or PIPELINE_ZONE)
+
+
+def _duration_label(seconds: float) -> str:
+    minutes = max(0, int(seconds // 60))
+    return f"{minutes // 60}h{minutes % 60:02d}m"
+
+
+def _run_progress() -> tuple[str, str]:
+    queued = _queued_job()
+    if queued.get("status") == "pending":
+        kind = "full-validation" if queued.get("kind") == "full" else "pipeline diário"
+        preset = queued.get("preset", "detectando…")
+        return (
+            f"🕒 {kind} aguardando o runner\nPreset: {preset}",
+            f"queued:{queued.get('id', 'unknown')}",
+        )
+    log = _latest_run_log()
+    if log is None:
+        return "Sem log ativo ainda; aguardando a inicialização.", "waiting"
+    if queued.get("started_at"):
+        try:
+            if (
+                log.stat().st_mtime
+                < datetime.fromisoformat(queued["started_at"]).timestamp()
+            ):
+                return (
+                    "Runner iniciado; aguardando o log desta execução.",
+                    f"waiting:{queued['id']}",
+                )
+        except (ValueError, TypeError):
+            pass
+    text = log.read_text(encoding="utf-8", errors="replace")
+    presets = PRESET_RE.findall(text)
+    starts = list(START_RE.finditer(text))
+    queue_is_running = queued.get("status") == "running" and bool(queued.get("id"))
+    if starts and not queue_is_running:
+        text = text[starts[-1].start() :]
+    # Reset ETA/dedup pelo run_id quando a fila está disponível. Um cron que
+    # encontra o lock pode anexar outro "início" ao mesmo daily log; esse marker
+    # não pertence ao run ativo e não deve zerar tempo/ETA.
+    global LAST_PROGRESS_RUN, LAST_PROGRESS_SAMPLE, LAST_PROGRESS_SIGNATURE
+    identity = (
+        f"queue:{queued['id']}"
+        if queue_is_running
+        else f"{log.name}:{starts[-1].group(1) if starts else ''}"
+    )
+    if identity != LAST_PROGRESS_RUN:
+        LAST_PROGRESS_RUN = identity
+        LAST_PROGRESS_SAMPLE = None
+        LAST_PROGRESS_SIGNATURE = ""
+    label = (
+        "full-validation"
+        if log.name.startswith("full-validation")
+        else "pipeline diário"
+    )
+    lines = [f"🔄 {label} em execução"]
+    if queued.get("id"):
+        lines.append(f"Run: {queued['id']}")
+    preset = queued.get("preset") if queue_is_running else None
+    lines.append(f"Preset: {preset or (presets[-1] if presets else 'detectando…')}")
+    started = None
+    if queue_is_running and queued.get("started_at"):
+        try:
+            started = datetime.fromisoformat(str(queued["started_at"]))
+        except (TypeError, ValueError):
+            pass
+    started = started or _started_at(text)
+    if started:
+        elapsed = (datetime.now(started.tzinfo) - started).total_seconds()
+        lines.append(f"Tempo total: {_duration_label(elapsed)}")
+
+    # Seleciona o último evento cronologicamente no log, não o último padrão da
+    # lista. Assim um preflight já concluído nunca encobre a validação atual.
+    events: list[tuple[int, str, tuple[str, ...]]] = []
+    events.extend(
+        (match.start(), "validação", match.groups())
+        for match in VALIDATE_PROGRESS_RE.finditer(text)
+    )
+    events.extend(
+        (match.start(), "fetch", match.groups())
+        for match in FETCH_PROGRESS_RE.finditer(text)
+    )
+    events.extend(
+        (match.start(), "preflight HTTP", match.groups())
+        for match in PREFLIGHT_PROGRESS_RE.finditer(text)
+    )
+    if not events:
+        lines.append(
+            "Progresso numérico ainda indisponível; use /logs 30 para o detalhe."
+        )
+        return "\n".join(lines), f"{log.name}:{log.stat().st_mtime_ns}"
+
+    _, stage, values = max(events, key=lambda event: event[0])
+    if stage == "validação":
+        completed, total, pct, valid, invalid, active_done, active_total = values
+        lines.extend(
+            (
+                f"Etapa atual: validação — {int(completed):,}/{int(total):,} ({float(pct):.1f}%)",
+                f"Resultados: ✅ {int(valid):,} válidos · ❌ {int(invalid):,} inválidos",
+            )
+        )
+        if active_done and active_total:
+            remaining = max(0, int(active_total) - int(active_done))
+            lines.append(
+                f"Probes ativos: {int(active_done):,}/{int(active_total):,} · faltam {remaining:,}"
+            )
+        signature = (
+            f"validate:{completed}:{valid}:{invalid}:{active_done}:{active_total}"
+        )
+    elif stage == "preflight HTTP":
+        batch, batches, completed, total = values
+        lines.append(
+            f"Etapa atual: preflight HTTP — lote {batch}/{batches}, {int(completed):,}/{int(total):,}"
+        )
+        signature = f"preflight:{batch}:{completed}:{total}"
+    else:
+        completed, total, pct = values
+        lines.append(
+            f"Etapa atual: fetch — {int(completed):,}/{int(total):,} ({float(pct):.1f}%)"
+        )
+        signature = f"fetch:{completed}:{total}"
+
+    activity_age = max(0, time.time() - log.stat().st_mtime)
+    lines.append(f"Última atividade no log: há {_duration_label(activity_age)}")
+    if activity_age >= 15 * 60:
+        lines.append(
+            "⚠️ Sem novo registro há 15+ min; o bot seguirá monitorando antes de sinalizar falha."
+        )
+    return "\n".join(lines), signature
+
+
 def cmd_status() -> str:
     up = sh("uptime -p && uptime | grep -o 'load average.*'").output
-    log = today_log()
-    if log.exists():
-        mtime = _mtime_label(log)
-        tail = sh(f"tail -3 {log}").output
-        log_info = f"Log de hoje (últ. atividade {mtime}):\n{tail}"
-    else:
-        log_info = "Sem log de pipeline hoje ainda."
-    running = (
-        "🟢 pipeline RODANDO agora" if pipeline_running() else "⚪ pipeline ocioso"
-    )
     stats = _read_json(STATS_JSON)
+    status = _read_json(PIPELINE_STATUS_JSON)
+    if pipeline_running():
+        run_info, _ = _run_progress()
+    else:
+        raw_last = status.get("last_pipeline")
+        last: dict = raw_last if isinstance(raw_last, dict) else {}
+        log = _latest_run_log()
+        log_info = (
+            f"\nLog de hoje: {log.name} (atividade {_mtime_label(log)})" if log else ""
+        )
+        run_info = f"⚪ Nenhuma execução ativa\nÚltimo pipeline: {last.get('status', 'indisponível')} ({last.get('duration', '—')}){log_info}"
     return (
-        f"📊 Status do droplet\n\n{up}\n\n{running}\n"
-        f"{_performance_line(stats)}\n"
-        f"📺 Streams funcionais: {functional_count()}\n\n{log_info}"
+        f"📊 StreamWorks — status\n\n{run_info}\n\n"
+        f"📺 Streams funcionais: {functional_count():,}\n{_performance_line(stats)}\n"
+        f"💽 Recursos: {up.strip() or 'indisponível'}\n\n"
+        "Atalhos: /logs 30 · /trigger balanced · /full balanced"
     )
 
 
-def cmd_trigger() -> str:
+def _preset_or_error(arg: str, default: str) -> tuple[str, str | None]:
+    preset = arg.strip().lower() or default
+    if preset not in PRESETS:
+        return "", f"⚠️ Preset inválido: {preset}. Use /presets para ver as opções."
+    return preset, None
+
+
+def cmd_trigger(arg: str = "") -> str:
+    preset, error = _preset_or_error(arg, "overnight")
+    if error:
+        return error
     if pipeline_running():
-        return "⚠️ Pipeline já está rodando. Use /logs para acompanhar."
-    with MANUAL_LOG.open("a") as out:
-        subprocess.Popen(
-            ["bash", str(PIPELINE_SCRIPT)],
-            stdout=out,
-            stderr=subprocess.STDOUT,
-            start_new_session=True,
+        return f"⚠️ Já existe uma execução ativa.\n\n{_run_progress()[0]}"
+    request = enqueue_job(ROOT, "daily", preset)
+    if request.get("status") == "busy":
+        return "⚠️ Já existe uma solicitação de pipeline pendente ou em execução."
+    workers, timeout = PRESETS[preset]
+    return f"🚀 Pipeline diário enfileirado\nPreset: {preset} ({workers} workers, {timeout}s)\nAtualizações automáticas a cada 10 minutos."
+
+
+def cmd_full(arg: str = "") -> str:
+    fields = arg.strip().lower().split()
+    force = len(fields) == 2 and fields[1] in {"force", "--force"}
+    preset_arg = fields[0] if fields else ""
+    preset, error = _preset_or_error(preset_arg, DEFAULT_FULL_PRESET)
+    if error:
+        return error
+    if len(fields) > 1 and not force:
+        return "⚠️ Opção inválida. Use /full <preset> [force]."
+    if pipeline_running():
+        return f"⚠️ Já existe uma execução ativa.\n\n{_run_progress()[0]}"
+    request = enqueue_job(ROOT, "full", preset, force=force)
+    if request.get("status") == "busy":
+        return "⚠️ Já existe uma solicitação de pipeline pendente ou em execução."
+    workers, timeout = PRESETS[preset]
+    override = "\n⚠️ Cooldown ignorado por solicitação explícita." if force else ""
+    return f"🚀 Full-validation enfileirada\nPreset: {preset} ({workers} workers, {timeout}s)\nCobertura total, cache privado e publicação atômica.{override}"
+
+
+def cmd_presets() -> str:
+    options = "\n".join(
+        f"• {name}: {workers} workers / {timeout}s"
+        for name, (workers, timeout) in PRESETS.items()
+    )
+    return f"⚙️ Presets disponíveis\n\n{options}\n\nUso: /trigger <preset> ou /full <preset> [force]"
+
+
+def _progress_position(signature: str) -> tuple[str, int, int] | None:
+    fields = signature.split(":")
+    try:
+        if fields[0] == "validate":
+            return "validação", int(fields[4]), int(fields[5])
+        if fields[0] == "preflight":
+            return "preflight HTTP", int(fields[2]), int(fields[3])
+        if fields[0] == "fetch":
+            return "fetch", int(fields[1]), int(fields[2])
+    except (IndexError, ValueError):
+        return None
+    return None
+
+
+def _estimate_remaining(signature: str, now: float) -> str | None:
+    global LAST_PROGRESS_SAMPLE
+    position = _progress_position(signature)
+    if position is None:
+        return None
+    stage, completed, total = position
+    previous = LAST_PROGRESS_SAMPLE
+    LAST_PROGRESS_SAMPLE = (now, stage, completed, total)
+    if previous is None:
+        return "Estimativa: calculando a taxa desta etapa."
+    previous_at, previous_stage, previous_done, previous_total = previous
+    if stage != previous_stage or total != previous_total or completed <= previous_done:
+        return None
+    rate = (completed - previous_done) / max(1, now - previous_at)
+    return f"Estimativa desta etapa: ~{_duration_label((total - completed) / rate)} restantes"
+
+
+def _load_progress_state() -> None:
+    global \
+        LAST_PROGRESS_NOTIFICATION, \
+        LAST_PROGRESS_SIGNATURE, \
+        LAST_PROGRESS_SAMPLE, \
+        LAST_PROGRESS_RUN
+    state = _read_json(PROGRESS_STATE_FILE)
+    try:
+        LAST_PROGRESS_NOTIFICATION = float(state.get("notified_at", 0.0))
+        LAST_PROGRESS_SIGNATURE = str(state.get("signature", ""))
+        LAST_PROGRESS_RUN = str(state.get("run", ""))
+        sample = state.get("sample")
+        LAST_PROGRESS_SAMPLE = (
+            (float(sample[0]), str(sample[1]), int(sample[2]), int(sample[3]))
+            if isinstance(sample, list) and len(sample) == 4
+            else None
         )
-    return "🚀 Pipeline disparado em background. Você receberá as notificações de cada etapa."
+    except (TypeError, ValueError):
+        LAST_PROGRESS_NOTIFICATION = 0.0
+        LAST_PROGRESS_SIGNATURE = ""
+        LAST_PROGRESS_SAMPLE = None
+
+
+def _save_progress_state() -> None:
+    payload = {
+        "run": LAST_PROGRESS_RUN,
+        "notified_at": LAST_PROGRESS_NOTIFICATION,
+        "signature": LAST_PROGRESS_SIGNATURE,
+        "sample": list(LAST_PROGRESS_SAMPLE) if LAST_PROGRESS_SAMPLE else None,
+    }
+    temporary = PROGRESS_STATE_FILE.with_suffix(".tmp")
+    try:
+        PROGRESS_STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+        temporary.write_text(json.dumps(payload), encoding="utf-8")
+        os.replace(temporary, PROGRESS_STATE_FILE)
+    except OSError as exc:
+        temporary.unlink(missing_ok=True)
+        print(f"estado do heartbeat indisponível: {exc}", flush=True)
+
+
+def maybe_send_progress_update() -> None:
+    global LAST_PROGRESS_NOTIFICATION, LAST_PROGRESS_SIGNATURE
+    now = time.time()
+    if (
+        not pipeline_running()
+        or _terminal_run_observed()
+        or now - LAST_PROGRESS_NOTIFICATION < PROGRESS_NOTIFY_SECONDS
+    ):
+        return
+    message, signature = _run_progress()
+    if signature == LAST_PROGRESS_SIGNATURE:
+        if now - LAST_PROGRESS_NOTIFICATION < 3 * PROGRESS_NOTIFY_SECONDS:
+            return
+        message = f"⚠️ Heartbeat sem novo progresso\n\n{message}"
+    else:
+        estimate = _estimate_remaining(signature, now)
+        if estimate:
+            message = f"{message}\n{estimate}"
+        message = f"⏳ Progresso real do run\n\n{message}"
+    send(message)
+    # Uma falha da Bot API não pode consumir a janela nem suprimir o retry.
+    LAST_PROGRESS_NOTIFICATION = now
+    LAST_PROGRESS_SIGNATURE = signature
+    _save_progress_state()
 
 
 def cmd_logs(arg: str) -> str:
     n = int(arg) if arg.isdigit() else 20
-    log = today_log()
-    if not log.exists():
+    log = _latest_run_log() if pipeline_running() else today_log()
+    if log is None or not log.exists():
         log = MANUAL_LOG
     if not log.exists():
         return "Nenhum log disponível."
@@ -466,9 +833,13 @@ def cmd_report() -> str:
 
 HELP = (
     "🤖 StreamWorks Pipeline Bot\n\n"
-    "/status — droplet + último pipeline\n"
-    "/trigger — dispara o pipeline agora\n"
-    "/logs [n] — últimas n linhas do log (padrão 20)\n"
+    "🚀 Execuções\n"
+    "/trigger [preset] — pipeline diário (padrão: overnight)\n"
+    "/full [preset] [force] — validação total (padrão: balanced)\n"
+    "/presets — workers e timeout disponíveis\n"
+    "/status — execução, progresso, ETA e saúde\n"
+    "/logs [n] — últimas n linhas do log ativo (padrão 20)\n\n"
+    "📊 Catálogo e operação\n"
     "/count — streams funcionais\n"
     "/disk — uso de disco\n"
     "/sources — fontes ativas × quarentena\n"
@@ -494,7 +865,11 @@ def handle(text: str) -> tuple[str, list | None]:
     if cmd == "/status":
         return cmd_status(), None
     if cmd == "/trigger":
-        return cmd_trigger(), None
+        return (cmd_trigger(arg) if arg else cmd_trigger()), None
+    if cmd == "/full":
+        return (cmd_full(arg) if arg else cmd_full()), None
+    if cmd == "/presets":
+        return cmd_presets(), None
     if cmd == "/logs":
         return cmd_logs(arg), None
     if cmd == "/count":
@@ -520,8 +895,16 @@ def register_commands() -> None:
         {
             "commands": [
                 {"command": "status", "description": "Droplet + último pipeline"},
-                {"command": "trigger", "description": "Dispara o pipeline agora"},
-                {"command": "logs", "description": "Últimas linhas do log"},
+                {
+                    "command": "trigger",
+                    "description": "Pipeline diário: /trigger [preset]",
+                },
+                {
+                    "command": "full",
+                    "description": "Validação total: /full [preset] [force]",
+                },
+                {"command": "presets", "description": "Workers e timeout por preset"},
+                {"command": "logs", "description": "Últimas linhas do log ativo"},
                 {"command": "count", "description": "Streams funcionais"},
                 {"command": "disk", "description": "Uso de disco"},
                 {"command": "sources", "description": "Fontes ativas × quarentena"},
@@ -546,12 +929,34 @@ def read_offset() -> int:
         return 0
 
 
+def _poll_retry_delay(failures: int) -> float:
+    """Backoff exponencial com jitter para não martelar Telegram/DNS indisponível."""
+    base = max(0.0, POLL_RETRY_BASE_SECONDS)
+    maximum = max(base, POLL_RETRY_MAX_SECONDS)
+    exponent = min(30, max(0, failures - 1))
+    delay = min(maximum, base * (2**exponent))
+    return round(delay + random.uniform(0.0, delay * 0.2), 2)
+
+
 def main() -> None:
-    register_commands()
+    # Command registration is cosmetic: a DNS outage must not prevent boot.
+    try:
+        register_commands()
+    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, OSError) as exc:
+        print(f"registro de comandos adiado: {type(exc).__name__}", flush=True)
+    _load_progress_state()
     offset = read_offset()
+    failures = 0
+    outage_alerted = False
     print(f"bot online (offset={offset})", flush=True)
     while True:
         try:
+            # Delivery and heartbeat failures must not starve incoming commands.
+            try:
+                drain_outbox(ROOT, TOKEN, str(CHAT_ID))
+                maybe_send_progress_update()
+            except (OSError, ValueError) as exc:
+                print(f"notificação adiada: {type(exc).__name__}", flush=True)
             resp = api_call(
                 "getUpdates",
                 {
@@ -561,6 +966,13 @@ def main() -> None:
                 },
                 timeout=POLL_TIMEOUT + 10,
             )
+            if outage_alerted:
+                print(
+                    f"poll recuperado após {failures} falhas consecutivas; offset={offset}",
+                    flush=True,
+                )
+            failures = 0
+            outage_alerted = False
             for update in resp.get("result", []):
                 offset = update["update_id"] + 1
                 OFFSET_FILE.write_text(str(offset))
@@ -593,8 +1005,18 @@ def main() -> None:
                     except Exception as exc:  # noqa: BLE001 — bot não pode morrer por comando
                         send(f"❌ Erro ao executar {text}: {exc}")
         except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
-            print(f"poll falhou ({exc}); retry em 5s", flush=True)
-            time.sleep(5)
+            failures += 1
+            delay = _poll_retry_delay(failures)
+            if failures >= POLL_RETRY_ALERT_FAILURES and not outage_alerted:
+                print(
+                    "⚠️ Telegram indisponível: "
+                    f"{failures} falhas consecutivas ({type(exc).__name__}); "
+                    "o offset e o heartbeat seguem preservados.",
+                    flush=True,
+                )
+                outage_alerted = True
+            print(f"poll falhou ({exc}); retry em {delay:g}s", flush=True)
+            time.sleep(delay)
 
 
 if __name__ == "__main__":

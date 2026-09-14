@@ -233,6 +233,10 @@ def test_pipeline_run_marks_stage_manifest_failed(project_env) -> None:
 
     with pytest.raises(RuntimeError, match="falha controlada"):
         with pipeline_run(run):
+            pipeline.record_run_timing(
+                "test",
+                {"status": "failed", "duration_seconds": 1.5},
+            )
             pipeline.record_run_stage("test", {"run_id": run.run_id, "status": "ok"})
             raise RuntimeError("falha controlada")
 
@@ -241,6 +245,10 @@ def test_pipeline_run_marks_stage_manifest_failed(project_env) -> None:
     assert payload["status"] == "failed"
     assert payload["finished_at"]
     assert payload["stages"]["test"]["status"] == "ok"
+    assert payload["stage_timings"]["test"] == {
+        "status": "failed",
+        "duration_seconds": 1.5,
+    }
 
 
 def test_pipeline_run_recovers_orphaned_running_catalog_run(project_env) -> None:

@@ -363,3 +363,31 @@ def test_catalog_promote_fails_closed_on_missing_or_rejected_evidence(
     )
     with pytest.raises(RuntimeError, match="não aprovado"):
         pipeline.catalog_promote(run_id)
+
+
+def test_stage_timing_exposes_duration_and_throughput() -> None:
+    started = pipeline.datetime(2026, 9, 4, tzinfo=pipeline.timezone.utc)
+
+    timing = pipeline._stage_timing(
+        "validate",
+        started,
+        2.0,
+        {"total_checked": 100},
+        status="completed",
+    )
+
+    assert timing["status"] == "completed"
+    assert timing["started_at"] == "2026-09-04T00:00:00+00:00"
+    assert timing["duration_seconds"] == 2.0
+    assert timing["items"] == 100
+    assert timing["items_per_second"] == 50.0
+
+
+def test_stage_timing_keeps_failed_stage_without_throughput() -> None:
+    started = pipeline.datetime(2026, 9, 4, tzinfo=pipeline.timezone.utc)
+
+    timing = pipeline._stage_timing("fetch", started, 0.5, None, status="failed")
+
+    assert timing["status"] == "failed"
+    assert timing["duration_seconds"] == 0.5
+    assert "items" not in timing

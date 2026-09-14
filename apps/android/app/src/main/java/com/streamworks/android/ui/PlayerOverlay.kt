@@ -422,6 +422,7 @@ fun ChannelDetailSheet(
                     name = group.display_name,
                     fallbackKey = group.key,
                     modifier = Modifier.size(76.dp).clip(RoundedCornerShape(16.dp)),
+                    fallbackLogos = group.variants.map { it.logo },
                 )
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Text(

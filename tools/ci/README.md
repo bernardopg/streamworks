@@ -10,7 +10,7 @@ validação pesada que não faz sentido no laptop. Código fica em `/opt/streamw
 ```bash
 tools/ci/droplet.sh status     # droplet + último pipeline
 tools/ci/droplet.sh trigger    # dispara pipeline agora
-tools/ci/droplet.sh full       # valida todas as URLs, overnight e cache novo
+tools/ci/droplet.sh full       # valida todas as URLs, preset sweet-full e cache privado
 tools/ci/droplet.sh full-status # processo + últimas métricas de progresso
 tools/ci/droplet.sh full-watch # acompanha o log exaustivo em tempo real
 tools/ci/droplet.sh watch      # tail -f do log
@@ -58,15 +58,24 @@ uma playlist parcial seja publicada. O backup semanal passa a incluir o
 catálogo assim que ele existir.
 
 As execuções diárias usam cache. Para uma reavaliação realmente exaustiva,
-`droplet.sh full` preserva o cache anterior, cria um novo, desativa o preflight
-curto, desliga prefilter e circuit breaker coletivos e testa cada URL com
-ffmpeg. A publicação continua passando pelo `daily`,
+`droplet.sh full` preserva o cache ativo, cria um cache privado por run, usa o
+preflight HTTP apenas para rejeições definitivas, desliga prefilter e circuit
+breaker coletivos e confirma no ffmpeg cada endpoint que passou ou foi adiado. A publicação continua passando pelo `daily`,
 com um único `run_id`, staging e troca atômica do snapshot; o job não escreve
 mais uma playlist legada separada do ponteiro consumido pelo Android. Um lock
-global impede concorrência com cron, bot e outros disparos manuais. Backup,
+global impede concorrência com cron, bot e outros disparos manuais. No Docker,
+o bot publica `/trigger` e `/full` em `data/pipeline-queue`; o serviço
+`pipeline-runner` consome a fila com recursos próprios. Reiniciar só o bot não
+encerra o job. A full promove o cache privado apenas após o gate e aplica
+cooldown de 6 horas para fingerprint idêntico (`STREAMWORKS_FULL_FORCE=1`
+força uma repetição auditável). Backup,
 retenção, saúde de fontes, auto-block e full-validation notificam falha ou
-adiamento; o backup semanal também confirma sucesso. O notificador só registra
-um envio após a Bot API responder `ok: true` e mantém a auditoria com modo
+adiamento; o backup semanal também confirma sucesso. Cada run persiste lifecycle
+em `data/run-state/run-<id>.json`, e o contrato de métricas precisa fechar antes
+da promoção. O notificador só registra um envio após a Bot API responder
+`ok: true`; eventos de run passam pela outbox idempotente por
+`run_id:event_type` (timeout remoto permanece inerentemente ambíguo) e mantêm a
+auditoria com modo
 `0600`.
 
 `publish_status.py` gera atomicamente

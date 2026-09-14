@@ -25,12 +25,41 @@ def _write_m3u(path: Path, count: int) -> None:
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+def test_build_status_reports_queued_full_validation(tmp_path: Path) -> None:
+    queue = tmp_path / "data/pipeline-queue"
+    queue.mkdir(parents=True)
+    (queue / "current.json").write_text(
+        json.dumps(
+            {
+                "id": "request-1",
+                "kind": "full",
+                "preset": "overpowered",
+                "status": "pending",
+                "requested_at": "2026-09-04T12:00:00+00:00",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    payload = publish_status.build_status(tmp_path, process_commands=[])
+
+    assert payload["active_job"] == {
+        "kind": "full-validation",
+        "status": "pending",
+        "preset": "overpowered",
+        "requested_at": "2026-09-04T12:00:00+00:00",
+        "started_at": None,
+        "request_id": "request-1",
+    }
+
+
 def test_build_status_reports_active_full_validation(tmp_path: Path) -> None:
     root = tmp_path / "streamworks"
     logs = root / "logs"
     logs.mkdir(parents=True)
     (logs / "full-validation-runner-20260714-040506.log").write_text(
         """started_at=2026-07-14T04:05:10
+preset=overpowered
 [info] validate: 750/40687 (1.84%) valid=151 invalid=599 [ativos 750/40687]
 """,
         encoding="utf-8",
@@ -74,6 +103,7 @@ fim: 2026-07-14 02:09:09 CEST | status: ok | duração: 0h09m
     )
 
     assert payload["active_job"]["kind"] == "full-validation"
+    assert payload["active_job"]["preset"] == "overpowered"
     active_started = datetime.fromisoformat(payload["active_job"]["started_at"])
     assert active_started.utcoffset() is not None
     assert payload["active_job"]["progress"] == {
@@ -516,3 +546,35 @@ def test_public_dashboard_access_adds_only_traversal_bits(tmp_path: Path) -> Non
 
     missing = tmp_path / "missing"
     assert publish_status.ensure_public_dashboard_access(missing) is False
+
+
+def test_queue_running_status_overrides_unknown_full_log(tmp_path: Path) -> None:
+    root = tmp_path / "streamworks"
+    queue = root / "data" / "pipeline-queue"
+    queue.mkdir(parents=True)
+    queue.joinpath("current.json").write_text(
+        json.dumps(
+            {
+                "id": "job-1",
+                "kind": "full",
+                "preset": "sweet-full",
+                "status": "running",
+                "requested_at": "2026-09-10T00:00:00+00:00",
+                "started_at": "2026-09-10T00:00:01+00:00",
+            }
+        ),
+        encoding="utf-8",
+    )
+    logs = root / "logs"
+    logs.mkdir(parents=True)
+    logs.joinpath("full-validation-runner-20260909-210000.log").write_text(
+        "[info] validate: 100/1000 (10.0%) valid=20 invalid=80\n",
+        encoding="utf-8",
+    )
+
+    status = publish_status.build_status(root, process_commands=[])
+
+    assert status["active_job"]["status"] == "running"
+    assert status["last_full_validation"]["status"] == "running"
+    assert status["last_full_validation"]["request_id"] == "job-1"
+    assert status["last_full_validation"]["progress"]["completed"] == 100

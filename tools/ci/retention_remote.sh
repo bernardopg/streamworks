@@ -29,6 +29,9 @@ PIPELINE_LOCK="${STREAMWORKS_PIPELINE_LOCK:-/run/lock/streamworks-pipeline.lock}
 LOCK_WAIT="${STREAMWORKS_RETENTION_LOCK_WAIT:-21600}"
 LOG_MAX_AGE_DAYS="${STREAMWORKS_LOG_MAX_AGE_DAYS:-14}"
 ARCHIVE_MAX_AGE_DAYS="${STREAMWORKS_ARCHIVE_MAX_AGE_DAYS:-60}"
+INTERMEDIATE_MAX_AGE_DAYS="${STREAMWORKS_INTERMEDIATE_MAX_AGE_DAYS:-14}"
+RUN_CACHE_MAX_AGE_DAYS="${STREAMWORKS_RUN_CACHE_MAX_AGE_DAYS:-2}"
+QUEUE_HISTORY_MAX_AGE_DAYS="${STREAMWORKS_QUEUE_HISTORY_MAX_AGE_DAYS:-30}"
 
 exec 9>"$PIPELINE_LOCK"
 started="$(date +%s)"
@@ -121,6 +124,38 @@ step "poda de snapshots" \
 
 step "compressão de relatórios antigos" \
   "$PYTHON" "${ROOT}/streamworks" cli compress-old --min-age-days 7
+
+# Raw/merged/normalized são intermediários regeneráveis. Snapshots publicados,
+# relatórios e caches de rollback têm retenção independente e não entram aqui.
+# Invocada indiretamente pelo wrapper step.
+# shellcheck disable=SC2329
+prune_intermediates() {
+  local area
+  for area in raw merged normalized; do
+    [ ! -d "${ROOT}/data/${area}" ] || find "${ROOT}/data/${area}" \
+      -mindepth 1 -maxdepth 1 -type d -mtime "+${INTERMEDIATE_MAX_AGE_DAYS}" \
+      -exec rm -rf {} +
+  done
+}
+step "intermediários raw/merged/normalized" prune_intermediates
+
+# Invocada indiretamente pelo wrapper step.
+# shellcheck disable=SC2329
+prune_run_caches() {
+  [ ! -d "${ROOT}/data/validation-cache-runs" ] || find \
+    "${ROOT}/data/validation-cache-runs" -maxdepth 1 -type f \
+    -name 'validation_cache-full-*.db*' -mtime "+${RUN_CACHE_MAX_AGE_DAYS}" -delete
+}
+step "caches privados de runs interrompidos" prune_run_caches
+
+# Invocada indiretamente pelo wrapper step.
+# shellcheck disable=SC2329
+prune_queue_history() {
+  [ ! -d "${ROOT}/data/pipeline-queue/history" ] || find \
+    "${ROOT}/data/pipeline-queue/history" -maxdepth 1 -type f -name '*.json' \
+    -mtime "+${QUEUE_HISTORY_MAX_AGE_DAYS}" -delete
+}
+step "histórico da fila de pipelines" prune_queue_history
 
 step "arquivos comprimidos fora da janela" \
   find "${ROOT}/data/reports" "${ROOT}/playlists/archive" -maxdepth 1 \

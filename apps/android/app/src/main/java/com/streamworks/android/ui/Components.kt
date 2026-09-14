@@ -55,11 +55,25 @@ private fun initials(name: String): String {
     return words.take(2).joinToString("") { it.first().uppercase() }.ifBlank { "SW" }
 }
 
+internal fun orderedLogoCandidates(primary: String, fallbacks: List<String>): List<String> =
+    (listOf(primary) + fallbacks)
+        .filter { it.startsWith("http://") || it.startsWith("https://") }
+        .distinct()
+
 @Composable
-fun ChannelLogo(logo: String, name: String, fallbackKey: String, modifier: Modifier = Modifier) {
+fun ChannelLogo(
+    logo: String,
+    name: String,
+    fallbackKey: String,
+    modifier: Modifier = Modifier,
+    fallbackLogos: List<String> = emptyList(),
+) {
     val colors = SW.brandColors(fallbackKey)
-    val hasLogo = logo.isNotBlank() && logo.startsWith("http")
-    var logoLoaded by remember(logo) { mutableStateOf(false) }
+    val logos = remember(logo, fallbackLogos) { orderedLogoCandidates(logo, fallbackLogos) }
+    var activeIndex by remember(logos) { mutableStateOf(0) }
+    val activeLogo = logos.getOrNull(activeIndex)
+    val hasLogo = activeLogo != null
+    var logoLoaded by remember(activeLogo) { mutableStateOf(false) }
     Box(modifier, contentAlignment = Alignment.Center) {
         // Camada de fallback: gradiente de marca + iniciais — some assim que a logo real carrega.
         if (!hasLogo || !logoLoaded) {
@@ -77,15 +91,18 @@ fun ChannelLogo(logo: String, name: String, fallbackKey: String, modifier: Modif
                 )
             }
         }
-        if (hasLogo) {
+        if (activeLogo != null) {
             AsyncImage(
-                model = logo,
+                model = activeLogo,
                 contentDescription = name,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(10.dp),
-                onState = { state -> logoLoaded = state is AsyncImagePainter.State.Success },
+                onState = { state ->
+                    logoLoaded = state is AsyncImagePainter.State.Success
+                    if (state is AsyncImagePainter.State.Error) activeIndex += 1
+                },
             )
         }
     }
@@ -138,7 +155,13 @@ fun PosterCard(
                 .then(if (pressed) Modifier.neonGlow(SW.Violet, 14, 0.5f) else Modifier)
                 .background(SW.Elevated),
         ) {
-            ChannelLogo(group.logo, group.display_name, group.key, Modifier.fillMaxSize())
+            ChannelLogo(
+                group.logo,
+                group.display_name,
+                group.key,
+                Modifier.fillMaxSize(),
+                fallbackLogos = group.variants.map { it.logo },
+            )
             // Véu inferior para legibilidade dos badges.
             Box(
                 Modifier
@@ -227,6 +250,7 @@ fun SearchResultRow(
             name = group.display_name,
             fallbackKey = group.key,
             modifier = Modifier.size(64.dp).clip(RoundedCornerShape(14.dp)),
+            fallbackLogos = group.variants.map { it.logo },
         )
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(

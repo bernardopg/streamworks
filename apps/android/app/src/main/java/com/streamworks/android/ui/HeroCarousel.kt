@@ -123,7 +123,13 @@ fun HeroCarousel(
                 .clip(RoundedCornerShape(20.dp)),
             contentAlignment = Alignment.Center,
         ) {
-            ChannelLogo(current.logo, current.display_name, current.key, Modifier.fillMaxSize())
+            ChannelLogo(
+                current.logo,
+                current.display_name,
+                current.key,
+                Modifier.fillMaxSize(),
+                fallbackLogos = current.variants.map { it.logo },
+            )
         }
 
         // Conteúdo inferior.
@@ -274,7 +280,13 @@ fun HeroCompact(
                 Modifier.size(80.dp).clip(RoundedCornerShape(14.dp)),
                 contentAlignment = Alignment.Center,
             ) {
-                ChannelLogo(current.logo, current.display_name, current.key, Modifier.fillMaxSize())
+                ChannelLogo(
+                    current.logo,
+                    current.display_name,
+                    current.key,
+                    Modifier.fillMaxSize(),
+                    fallbackLogos = current.variants.map { it.logo },
+                )
             }
 
             Column(

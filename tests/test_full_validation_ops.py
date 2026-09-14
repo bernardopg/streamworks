@@ -76,10 +76,11 @@ def test_full_validation_success_with_pre_normalize(
         timeout=3,
         input_file=original,
         progress_every=5,
-        preset="moderate",
+        preset="overpowered",
         lock_dir=tmp_path / "lock",
     )
     assert result["input"] == str(normalized)
+    assert stages[2][1][1:3] == (12, 56)
     assert [stage[0] for stage in stages] == [
         "merge",
         "normalize",
@@ -90,7 +91,9 @@ def test_full_validation_success_with_pre_normalize(
     ]
     assert notifications[-1][2]["urgency"] == "normal"
     assert not (tmp_path / "lock").exists()
-    assert any("preset=moderate" in item[0] for item in feedback)
+    assert any(
+        "preset=overpowered workers=56 timeout=12s" in item[0] for item in feedback
+    )
 
 
 def test_full_validation_uses_latest_raw_snapshot(monkeypatch, tmp_path: Path) -> None:
