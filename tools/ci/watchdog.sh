@@ -114,8 +114,9 @@ fi
 RUN_STATE_DIR="${ROOT}/data/run-state"
 DAILY_STATE_STATUS=""
 DAILY_STATE_DATE=""
+DAILY_STATE_UPDATED_EPOCH=""
 if [ -f "${RUN_STATE_DIR}/latest-daily.json" ]; then
-  read -r DAILY_STATE_STATUS DAILY_STATE_DATE < <(
+  read -r DAILY_STATE_STATUS DAILY_STATE_DATE DAILY_STATE_UPDATED_EPOCH < <(
     "${ROOT}/.venv/bin/python" - "${RUN_STATE_DIR}/latest-daily.json" <<'PY' 2>/dev/null || true
 import json
 import sys
@@ -125,12 +126,15 @@ try:
     row = json.load(open(sys.argv[1], encoding="utf-8"))
 except (OSError, json.JSONDecodeError):
     raise SystemExit(0)
-stamp = str(row.get("finished_at") or row.get("started_at") or "")
-try:
-    day = datetime.fromisoformat(stamp).astimezone().strftime("%Y-%m-%d")
-except ValueError:
-    day = ""
-print(f"{row.get('status', '')} {day}")
+    stamp = str(row.get("finished_at") or row.get("started_at") or "")
+    updated = str(row.get("updated_at") or row.get("started_at") or "")
+    try:
+        day = datetime.fromisoformat(stamp).astimezone().strftime("%Y-%m-%d")
+        updated_epoch = int(datetime.fromisoformat(updated).timestamp())
+    except ValueError:
+        day = ""
+        updated_epoch = 0
+    print(f"{row.get('status', '')} {day} {updated_epoch}")
 PY
   )
 fi
@@ -138,7 +142,14 @@ fi
 if [ "$DAILY_STATE_STATUS" = "completed" ] && [ "$DAILY_STATE_DATE" = "$DATE" ]; then
   : # execução diária terminou com sucesso hoje
 elif [ "$DAILY_STATE_STATUS" = "running" ]; then
-  add_info "Pipeline em execução na janela das $(date +%H:%M); aguardando estado terminal."
+  RUNNING_STALE_SECONDS="${STREAMWORKS_WATCHDOG_RUNNING_STALE_SECONDS:-21600}"
+  RUNNING_AGE=0
+  [ -n "$DAILY_STATE_UPDATED_EPOCH" ] && RUNNING_AGE=$(( $(date +%s) - DAILY_STATE_UPDATED_EPOCH ))
+  if pgrep -f run_pipeline_remote.sh >/dev/null || [ "$RUNNING_AGE" -lt "$RUNNING_STALE_SECONDS" ]; then
+    add_info "Pipeline em execução na janela das $(date +%H:%M); aguardando estado terminal."
+  else
+    add_critical "Pipeline diário ficou preso em estado running sem atividade recente."
+  fi
 elif [ "$DAILY_STATE_STATUS" = "skipped" ] && [ "$DAILY_STATE_DATE" = "$DATE" ]; then
   add_info "Pipeline de hoje foi ignorado por lock/cooldown; nenhuma ação necessária."
 elif [ "$DAILY_STATE_STATUS" = "failed" ] && [ "$DAILY_STATE_DATE" = "$DATE" ]; then

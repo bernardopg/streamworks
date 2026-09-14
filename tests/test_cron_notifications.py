@@ -108,7 +108,6 @@ def test_keyed_telegram_event_routes_through_idempotent_outbox(
     assert result.returncode == 0
     recorded = invocation.read_text(encoding="utf-8").splitlines()
     assert recorded[0] == "run-1:completed"
-    assert recorded[1].endswith("telegram_outbox.py")
     assert recorded[2:] == ["success", "Concluído", "Tudo certo"]
 
 

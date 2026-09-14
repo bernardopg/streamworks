@@ -18,6 +18,7 @@ def input_fingerprint(root: Path, preset: str = "balanced") -> str:
     candidates.extend(sorted((root / "src").glob("*.py")))
     candidates.extend(sorted((root / "tools" / "ci").glob("*.py")))
     candidates.extend(sorted((root / "tools" / "ci").glob("*.sh")))
+    candidates.extend(sorted((root / "deploy" / "docker").rglob("*")))
     candidates.extend(sorted((root / "config").glob("*.txt")))
     candidates.extend(sorted((root / "config").glob("*.json")))
     # Values are only hashed, never written to the state or logs.
