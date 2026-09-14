@@ -539,7 +539,7 @@ verificação de reprodução.
 | `IPTV_ACTIVE_DEFERRED_RETRY_LIMIT` | `2000` | Teto de candidatos da segunda passagem, priorizando URLs anteriormente válidas e aprovadas no preflight. O runner full sobrescreve com `STREAMWORKS_FULL_DEFERRED_RETRY_LIMIT` (padrão `10000`) para cobrir a fila transitória observada. |
 | `IPTV_HOST_CIRCUIT_BREAKER` | `1` | Abre budget por host após falhas consecutivas; itens pulados são `not_tested`, nunca inválidos. |
 | `IPTV_HOST_CIRCUIT_PROBE_EVERY` | `50` | Intervalo de itens pulados entre sondas de meia-abertura. |
-| `IPTV_FULL_GATE_MODE` | `audit` | `audit` grava `quality-*.json` e só avisa; `enforcing` volta a levantar `RuntimeError` e bloquear. |
+| `IPTV_FULL_GATE_MODE` | `enforcing` | `enforcing` grava `quality-*.json` e bloqueia promoção quando o gate falha; `audit` apenas avisa. |
 | `IPTV_FULL_MAX_TRANSIENT_PCT` | `15.0` | Teto de `transient_unresolved` do full gate (folga sobre os 27.4% de 2026-09-08). |
 | `IPTV_AUTO_QUARANTINE_TRANSIENT_HOSTS` | `0` | Com `1`, anexa hosts com circuito aberto a `blocked_hosts.txt` com TTL 14d. `0` só expõe `transient_host_suggestions` no relatório. |
 
