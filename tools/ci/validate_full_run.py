@@ -288,14 +288,39 @@ def audit_full_run(root: Path, requested_run_id: str | None = None) -> dict[str,
     }
 
 
+def audit_published_snapshot(root: Path, requested_run_id: str | None = None) -> dict[str, Any]:
+    pointer = _read_json(root / "playlists" / "current.json")
+    run_id = requested_run_id or str(pointer.get("run_id", ""))
+    if not run_id:
+        return {"ok": False, "run_id": "", "failures": ["ponteiro sem run_id"]}
+    try:
+        report_dir = _matching_report_dir(root, run_id)
+        daily = _read_json(report_dir / "daily.json")
+        snapshot = root / "playlists" / "snapshots" / run_id
+        manifest = _read_json(snapshot / "manifest.json")
+        if daily.get("status") != "published" or daily.get("run_id") != run_id:
+            raise RuntimeError("daily publicado inconsistente")
+        hashes = manifest.get("sha256", {})
+        if manifest.get("run_id") != run_id or not isinstance(hashes, dict):
+            raise RuntimeError("manifesto publicado inconsistente")
+        for relative, expected in hashes.items():
+            path = snapshot / str(relative)
+            if not path.is_file() or _sha256(path) != str(expected):
+                raise RuntimeError(f"hash inválido no artefato {Path(relative).name}")
+        return {"ok": True, "run_id": run_id, "failures": [], "verified": len(hashes)}
+    except (OSError, RuntimeError, ValueError, KeyError) as exc:
+        return {"ok": False, "run_id": run_id, "failures": [str(exc)]}
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path("/opt/streamworks"))
     parser.add_argument(
         "--run-id", help="audita um snapshot específico em vez do ponteiro atual"
     )
+    parser.add_argument("--integrity-only", action="store_true")
     args = parser.parse_args()
-    result = audit_full_run(args.root, args.run_id)
+    result = audit_published_snapshot(args.root, args.run_id) if args.integrity_only else audit_full_run(args.root, args.run_id)
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0 if result["ok"] else 2
 

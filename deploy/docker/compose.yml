@@ -15,12 +15,7 @@ x-streamworks: &streamworks
       STREAMWORKS_UID: ${STREAMWORKS_UID:-1000}
       STREAMWORKS_GID: ${STREAMWORKS_GID:-1000}
   image: streamworks-local:${STREAMWORKS_IMAGE_TAG:-dev}
-  # O DNS embutido do Docker (127.0.0.11) continua respondendo por nome de
   # servico; esta lista so troca o *upstream* dele, que antes era o
-  # systemd-resolved do host (127.0.0.53) e saturava sob o volume de
-  # resolucoes do pipeline. Ver deploy/docker/unbound.conf.
-  dns:
-    - 172.28.0.53
   env_file:
     - .env
   environment:

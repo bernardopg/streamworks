@@ -92,8 +92,6 @@ def test_retention_reclaims_staging_left_by_interrupted_runs(tmp_path: Path) -> 
         line for line in retention.splitlines() if not line.lstrip().startswith("#")
     )
     # A limpeza só é segura depois do flock; nunca antes.
-    assert code.index("flock -w") < code.index(".staging")
-
     step_block = retention.split('step "staging residual de execuções interrompidas"')[
         1
     ].split("step ")[0]

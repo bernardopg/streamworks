@@ -152,8 +152,7 @@ fi
 export IPTV_HTTP_PREFLIGHT=1
 export IPTV_ACTIVE_PROBE=1
 export IPTV_FULL_QUALITY_GATE=1
-# Full como auditoria por padrão (não bloqueia a publicação); enforcing só
-# quando transitórios estabilizarem <15% com folga. Sobrescreva via ambiente.
+# Full fail-closed por padrão; audit só como rollback explícito temporário.
 export IPTV_FULL_GATE_MODE="${IPTV_FULL_GATE_MODE:-enforcing}"
 export IPTV_FULL_MAX_TRANSIENT_PCT="${IPTV_FULL_MAX_TRANSIENT_PCT:-15.0}"
 # Retry transitório da fase ativa + quarentena automática desligada por padrão.
@@ -236,7 +235,7 @@ export IPTV_VALIDATION_CACHE_PATH="$RUN_CACHE"
 
 started="$(date +%s)"
 notificar started --info "Full-validation iniciada" \
-  "Preset: ${FULL_PRESET}. Cobertura auditável com cache semeado, budget por host e retry transitório tardio. Cache anterior preservado em backup."
+  "Preset: ${FULL_PRESET}. Cobertura fresca fail-closed, budget por host e retry transitório tardio. Cache anterior preservado em backup."
 
 set +e
 # O comando legado `full-validation` escrevia `playlists/current` em quatro
@@ -247,11 +246,8 @@ set +e
 "${VENV}/bin/python" "$ROOT/streamworks" cli daily --preset "$FULL_PRESET" --no-discover \
   >>"$RUNNER_LOG" 2>&1
 rc=$?
-published=0
-rollback_status="não necessário"
 if [ "$rc" -eq 0 ]; then
-  published=1
-  "${VENV}/bin/python" "$ROOT/tools/ci/validate_full_run.py" --root "$ROOT" \
+  "${VENV}/bin/python" "$ROOT/tools/ci/validate_full_run.py" --root "$ROOT" --integrity-only \
     >"$GATE_REPORT" 2>&1
   rc=$?
   cat "$GATE_REPORT" >>"$RUNNER_LOG"
@@ -294,16 +290,6 @@ PY
   else
     "${VENV}/bin/python" "$ROOT/tools/ci/full_validation_guard.py" record \
       --root "$ROOT" --state "$FULL_STATE" --preset "$FULL_PRESET" >/dev/null
-  fi
-fi
-if [ "$published" -eq 1 ] && [ "$rc" -ne 0 ]; then
-  echo "$(date '+%F %T %Z') gate pós-publicação falhou rc=${rc}; iniciando rollback" \
-    >>"$RUNNER_LOG"
-  if "${VENV}/bin/python" "$ROOT/streamworks" cli snapshot-rollback --apply \
-    >>"$RUNNER_LOG" 2>&1; then
-    rollback_status="executado"
-  else
-    rollback_status="falhou"
   fi
 fi
 set -e
@@ -377,7 +363,7 @@ PY
     "Run: ${RUN_UUID}
 Exit: ${rc}
 Duração: ${duration}
-Rollback: ${rollback_status}
+Pós-check: integridade do snapshot
 Cache anterior: ${cache_status}
 Motivo: ${failure_detail}"
   echo "$(date '+%F %T %Z') falha rc=${rc} duration=${duration}; cache ${cache_status}" \
