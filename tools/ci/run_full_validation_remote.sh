@@ -122,15 +122,14 @@ elif [ "$guard_rc" -ne 0 ] && [ "$guard_rc" -ne 75 ]; then
   exit "$guard_rc"
 fi
 
-# Backup do cache ativo + semente do run. Até 2026-09-08 o cache privado
-# nascia vazio e TODA full re-testava ~40k URLs do zero (cache_hits=0 em
-# 100% dos runs). Com a semente, TTLs de válidos (7d) e o backoff de mortos
-# crônicos (até 14x) passam a valer também na full. O lock compartilhado
+# Backup do cache ativo; o RUN_CACHE começa vazio para que a full revalide
+# todas as entradas testáveis com cache_hits=0. O cache privado só é
+# promovido depois do gate. O lock compartilhado
 # (flock 9) garante que nenhum daily escreve no cache durante a cópia.
 backup_cache="${BACKUP_DIR}/validation_cache-pre-full-${RUN_ID}.db"
 rm -f "$RUN_CACHE" "${RUN_CACHE}-wal" "${RUN_CACHE}-shm"
 if [ -f "$CACHE" ]; then
-  "${VENV}/bin/python" - "$CACHE" "$backup_cache" "$RUN_CACHE" <<'PY'
+  "${VENV}/bin/python" - "$CACHE" "$backup_cache" <<'PY'
 import sqlite3
 import sys
 
