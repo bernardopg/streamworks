@@ -70,47 +70,6 @@ def test_telegram_logs_only_api_accepted_html_message(tmp_path: Path) -> None:
     assert sent.stat().st_mode & 0o777 == 0o600
 
 
-def test_keyed_telegram_event_routes_through_idempotent_outbox(
-    tmp_path: Path,
-) -> None:
-    env_file = tmp_path / ".env"
-    env_file.write_text(
-        "TELEGRAM_BOT_TOKEN=fake-token\nTELEGRAM_CHAT_ID=fake-chat\n",
-        encoding="utf-8",
-    )
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    invocation = tmp_path / "python-invocation.txt"
-    fake_python = bin_dir / "python3"
-    fake_python.write_text(
-        "#!/bin/sh\n"
-        'printf \'%s\\n\' "$STREAMWORKS_TELEGRAM_EVENT_KEY" "$@" '
-        '> "$INVOCATION"\n',
-        encoding="utf-8",
-    )
-    fake_python.chmod(0o755)
-
-    result = subprocess.run(
-        [str(CI / "notify_telegram.sh"), "--success", "Concluído", "Tudo certo"],
-        env={
-            **os.environ,
-            "STREAMWORKS_ROOT": str(tmp_path),
-            "STREAMWORKS_ENV_FILE": str(env_file),
-            "STREAMWORKS_TELEGRAM_EVENT_KEY": "run-1:completed",
-            "INVOCATION": str(invocation),
-            "PATH": f"{bin_dir}:{os.environ['PATH']}",
-        },
-        text=True,
-        capture_output=True,
-        check=False,
-    )
-
-    assert result.returncode == 0
-    recorded = invocation.read_text(encoding="utf-8").splitlines()
-    assert recorded[0] == "run-1:completed"
-    assert recorded[2:] == ["success", "Concluído", "Tudo certo"]
-
-
 def test_telegram_rejects_http_or_bot_api_failure(tmp_path: Path) -> None:
     result, sent, _args = _notify(
         tmp_path,

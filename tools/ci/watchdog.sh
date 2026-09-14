@@ -124,18 +124,18 @@ from datetime import datetime
 
 try:
     row = json.load(open(sys.argv[1], encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        raise SystemExit(0)
+except (OSError, json.JSONDecodeError):
+    raise SystemExit(0)
 
-    stamp = str(row.get("finished_at") or row.get("started_at") or "")
-    updated = str(row.get("updated_at") or row.get("started_at") or "")
-    try:
-        day = datetime.fromisoformat(stamp).astimezone().strftime("%Y-%m-%d")
-        updated_epoch = int(datetime.fromisoformat(updated).timestamp())
-    except ValueError:
-        day = ""
-        updated_epoch = 0
-    print(f"{row.get('status', '')} {day} {updated_epoch}")
+stamp = str(row.get("finished_at") or row.get("started_at") or "")
+updated = str(row.get("updated_at") or row.get("started_at") or "")
+try:
+    day = datetime.fromisoformat(stamp).astimezone().strftime("%Y-%m-%d")
+    updated_epoch = int(datetime.fromisoformat(updated).timestamp())
+except ValueError:
+    day = ""
+    updated_epoch = 0
+print(f"{row.get('status', '')} {day} {updated_epoch}")
 PY
   )
 fi
