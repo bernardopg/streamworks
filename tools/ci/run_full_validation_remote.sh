@@ -2,8 +2,8 @@
 # Validação exaustiva do catálogo no droplet.
 #
 # Diferenças para o pipeline diário:
-# - semeia um cache SQLite privado por run a partir do cache ativo (backup do
-#   anterior fica em data/backups/); no sucesso o run substitui o ativo;
+# - usa um cache SQLite privado vazio por run e preserva o cache ativo anterior
+#   em data/backups/; no sucesso o run substitui o ativo;
 # - testa todas as URLs: preflight HTTP assíncrono e ffmpeg nos endpoints vivos;
 # - desativa backoff, prefilter e circuit breaker coletivos por host;
 # - usa o preset sweet-full (32 workers, timeout de 14s), configurável
