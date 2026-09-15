@@ -58,6 +58,10 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   válidos/publicados 9.532 = 6.170 frescos + 3.362 cache, sem histerese.
   Taxa fresca 33,46%, taxa incluindo cache 25,01%, score 100 e baseline da nova
   coorte em aquecimento. A validação consumiu cerca de 95% dos `2h23m`.
+- Full real fail-closed em 15/09 (`6143a26af6bc49c88255db86ee8d59ed`):
+  39.515 streams frescos, zero cache hit e 243 DRM explicitamente não suportados.
+  O contrato fechou, mas 7.151 transitórios (17,99%) excederam o teto de 15%; o
+  cutover foi bloqueado, mantendo o snapshot e o cache ativos anteriores.
 
 ### Adicionado (pipeline)
 

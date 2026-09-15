@@ -164,6 +164,14 @@ fresca foi 33,46%, incluindo cache 25,01%, score 100. Como era o primeiro run da
 nova coorte, o status correto era `warming_up`. A fase `validate` consumiu cerca
 de 95% do tempo total e continua sendo o principal alvo de otimização.
 
+Em 15/09, a full real `6143a26af6bc49c88255db86ee8d59ed` revalidou
+39.515 streams sem nenhum cache hit; os 243 não testados eram exatamente DRM
+não suportado. O contrato de métricas fechou, mas 7.151 falhas transitórias
+(17,99%) excederam o teto de 15%. O gate `enforcing` bloqueou o cutover, manteve
+o ponteiro no run diário `371c45ff-6d4d-4423-9187-12b3b49eaa30`, preservou o
+cache ativo e notificou a falha e o log no Telegram. Essa é a prova operacional
+do comportamento fail-closed; o resultado não deve ser promovido manualmente.
+
 ## Resolução DNS (Unbound)
 
 Desde 2026-09-04 os containers resolvem nomes através de um cache DNS próprio,

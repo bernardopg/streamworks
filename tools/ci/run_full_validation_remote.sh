@@ -246,7 +246,10 @@ set +e
 "${VENV}/bin/python" "$ROOT/streamworks" cli daily --preset "$FULL_PRESET" --no-discover \
   >>"$RUNNER_LOG" 2>&1
 rc=$?
+published=0
+rollback_status="não necessário"
 if [ "$rc" -eq 0 ]; then
+  published=1
   "${VENV}/bin/python" "$ROOT/tools/ci/validate_full_run.py" --root "$ROOT" --integrity-only \
     >"$GATE_REPORT" 2>&1
   rc=$?
@@ -290,6 +293,16 @@ PY
   else
     "${VENV}/bin/python" "$ROOT/tools/ci/full_validation_guard.py" record \
       --root "$ROOT" --state "$FULL_STATE" --preset "$FULL_PRESET" >/dev/null
+  fi
+fi
+if [ "$published" -eq 1 ] && [ "$rc" -ne 0 ]; then
+  echo "$(date '+%F %T %Z') pós-check de integridade falhou rc=${rc}; iniciando rollback" \
+    >>"$RUNNER_LOG"
+  if "${VENV}/bin/python" "$ROOT/streamworks" cli snapshot-rollback --apply \
+    >>"$RUNNER_LOG" 2>&1; then
+    rollback_status="executado"
+  else
+    rollback_status="falhou"
   fi
 fi
 set -e
@@ -347,23 +360,34 @@ else
   [ ! -f "$failed_cache" ] || gzip -f "$failed_cache"
   cache_status="preservado sem substituição"
   failure_detail="pipeline ou gate sem detalhe estruturado"
-  if [ -s "$GATE_REPORT" ]; then
-    failure_detail="$("${VENV}/bin/python" - "$GATE_REPORT" <<'PY'
+  detail_report="$GATE_REPORT"
+  if [ ! -s "$detail_report" ]; then
+    quality_report="$(find "$ROOT/data/reports" -type f -name "quality-${RUN_UUID}.json" -print -quit 2>/dev/null || true)"
+    [ -z "$quality_report" ] || detail_report="$quality_report"
+  fi
+  if [ -s "$detail_report" ]; then
+    failure_detail="$("${VENV}/bin/python" - "$detail_report" <<'PY'
 import json
 import sys
 try:
-    failures = json.load(open(sys.argv[1], encoding="utf-8")).get("failures", [])
+    payload = json.load(open(sys.argv[1], encoding="utf-8"))
+    failures = payload.get("failures") or payload.get("errors") or []
     print("; ".join(str(item) for item in failures[:3]) or "gate recusou a publicação")
 except (OSError, json.JSONDecodeError):
     print("gate sem relatório JSON válido")
 PY
 )"
   fi
+  if [ "$published" -eq 1 ]; then
+    publication_status="cutover revertido; rollback ${rollback_status}"
+  else
+    publication_status="não promovida (fail-closed)"
+  fi
   notificar failed --error "Full-validation falhou" \
     "Run: ${RUN_UUID}
 Exit: ${rc}
 Duração: ${duration}
-Pós-check: integridade do snapshot
+Publicação: ${publication_status}
 Cache anterior: ${cache_status}
 Motivo: ${failure_detail}"
   echo "$(date '+%F %T %Z') falha rc=${rc} duration=${duration}; cache ${cache_status}" \
