@@ -67,7 +67,9 @@ def logo_cache_key(url: str) -> str:
     return hashlib.sha256(url.encode("utf-8")).hexdigest()
 
 
-def _cache_logo_body(cache_dir: Path | None, url: str, body: bytes, content_type: str) -> None:
+def _cache_logo_body(
+    cache_dir: Path | None, url: str, body: bytes, content_type: str
+) -> None:
     if cache_dir is None:
         return
     try:
@@ -96,9 +98,7 @@ def _prune_logo_cache(cache_dir: Path | None, max_bytes: int) -> int:
     if cache_dir is None or max_bytes <= 0 or not cache_dir.exists():
         return 0
     try:
-        bodies = sorted(
-            cache_dir.glob("*.bin"), key=lambda path: path.stat().st_mtime
-        )
+        bodies = sorted(cache_dir.glob("*.bin"), key=lambda path: path.stat().st_mtime)
         total = sum(path.stat().st_size for path in bodies)
     except OSError:
         return 0
@@ -573,18 +573,39 @@ _LOGO_COUNTRY_WORDS = {
 # country=us), onde o mapa por código não alcança "brasil"/"br".
 _LOGO_GEO_GLOBAL = frozenset(
     {
-        "brasil", "brazil", "brasileiro", "brasileira", "br",
-        "portugal", "mexico", "argentina", "chile", "colombia",
-        "venezuela", "peru", "uruguai", "paraguai", "espana", "spain",
-        "italia", "italy", "franca", "france", "alemanha", "deutschland",
-        "usa", "america", "europa", "latina", "latin", "latino",
+        "brasil",
+        "brazil",
+        "brasileiro",
+        "brasileira",
+        "br",
+        "portugal",
+        "mexico",
+        "argentina",
+        "chile",
+        "colombia",
+        "venezuela",
+        "peru",
+        "uruguai",
+        "paraguai",
+        "espana",
+        "spain",
+        "italia",
+        "italy",
+        "franca",
+        "france",
+        "alemanha",
+        "deutschland",
+        "usa",
+        "america",
+        "europa",
+        "latina",
+        "latin",
+        "latino",
     }
 )
 
 
-def _denoise_logo_title(
-    title: str, noise: set[str], country_code: str = ""
-) -> str:
+def _denoise_logo_title(title: str, noise: set[str], country_code: str = "") -> str:
     """Remove do título tokens de ruído (fonte + contêiner + país)."""
     import unicodedata as _unicodedata
 
@@ -658,9 +679,7 @@ def _logo_lookup_slugs(
     # título + generics de playlist). Aditiva: nunca remove as chaves acima,
     # só acrescenta chances de acerto para títulos como "jtbc brasil br
     # tenorioabs" ou "... disc iptv nexus repo 002".
-    denoised = _denoise_logo_title(
-        title, _source_noise_tokens(source), country_code
-    )
+    denoised = _denoise_logo_title(title, _source_noise_tokens(source), country_code)
     if denoised and denoised.casefold() != title.casefold():
         values.append(_logo_slug(denoised))
         values.append(_logo_slug(denoised.split("•", 1)[0].split(" | ", 1)[0]))
@@ -1055,7 +1074,10 @@ async def scan_logo_urls(
                         retry_after_seconds=cooldown_until - now,
                     )
                 attempted = scan_state.requests_by_host.get(host, 0)
-                if rate_limited_host_budget >= 0 and attempted >= rate_limited_host_budget:
+                if (
+                    rate_limited_host_budget >= 0
+                    and attempted >= rate_limited_host_budget
+                ):
                     return LogoResult(url, "deferred", error="host_budget")
                 interval = max(0.0, rate_limited_host_interval_seconds)
                 wait = interval - (now - host_last_started.get(host, 0.0))
@@ -1069,7 +1091,9 @@ async def scan_logo_urls(
                         max(0.0, rate_limit_default_cooldown_seconds),
                         result.retry_after_seconds,
                     )
-                    scan_state.cooldown_until_by_host[host] = time.monotonic() + cooldown
+                    scan_state.cooldown_until_by_host[host] = (
+                        time.monotonic() + cooldown
+                    )
                 return result
 
         tasks = [asyncio.create_task(scan_with_slot(url)) for url in unique]

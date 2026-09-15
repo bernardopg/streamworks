@@ -4514,8 +4514,8 @@ def fetch_sources(
     }
     if _env_flag("IPTV_FETCH_DEDUP_CONTENT", True):
         dedup_stats = _dedup_fetch_manifest(complete_manifest)
-        if int(dedup_stats.get("duplicate_files_skipped", 0) or 0):
-            saved_mb = int(dedup_stats.get("duplicate_bytes_saved", 0) or 0) / 1e6
+        if _coerce_int(dedup_stats.get("duplicate_files_skipped", 0)):
+            saved_mb = _coerce_int(dedup_stats.get("duplicate_bytes_saved", 0)) / 1e6
             feedback(
                 f"fetch: {dedup_stats['duplicate_files_skipped']} arquivos "
                 f"byte-idênticos removidos ({saved_mb:.1f} MB reaproveitados)"
@@ -5529,7 +5529,9 @@ def _logo_alias_suggestions(
         country = str(row.get("country", "")).casefold()
         title = str(row.get("normalized_title", ""))
         sources = row.get("sources") or []
-        top_source = sources[0].get("name", "") if isinstance(sources[0], dict) else ""
+        top_source = ""
+        if isinstance(sources, list) and sources and isinstance(sources[0], dict):
+            top_source = str(sources[0].get("name", ""))
         denoised = _denoise_logo_title(title, _source_noise_tokens(top_source), country)
         slug = _logo_slug(denoised)
         if len(slug) < 3:
@@ -6416,7 +6418,9 @@ def suggest_transient_hosts(
                 "skips": skips,
             }
         )
-    suggestions.sort(key=lambda i: (-int(i.get("skips", 0)), str(i.get("host"))))
+    suggestions.sort(
+        key=lambda i: (-_coerce_int(i.get("skips", 0)), str(i.get("host")))
+    )
     return suggestions
 
 
@@ -7198,7 +7202,9 @@ def validate_playlist(
                     f"processado={processed}/{len(to_test)} sem URLs HTTP"
                 )
                 continue
-            pairs = []
+            pairs: list[
+                tuple[str, str | None] | tuple[str, str | None, dict[str, str]]
+            ] = []
             for entry in http_entries:
                 authorization = extract_auth(entry.url)[1]
                 playback_headers = entry_playback_headers(entry)
@@ -8152,9 +8158,10 @@ def validate_playlist(
             feedback(f"validate: auto-quarentena falhou: {exc}", level="warn")
     else:
         report["auto_quarantine_applied"] = 0
-    report["metrics_contract"] = _validation_metric_contract(report)
-    if not report["metrics_contract"]["valid"]:
-        failures = ", ".join(report["metrics_contract"]["errors"])
+    metrics_contract = _validation_metric_contract(report)
+    report["metrics_contract"] = metrics_contract
+    if not metrics_contract["valid"]:
+        failures = ", ".join(metrics_contract["errors"])
         raise ValueError(f"contrato de métricas da validação violado: {failures}")
     attach_run_metadata(report)
     report_dir = REPORTS_DIR / today
@@ -10071,7 +10078,7 @@ def _daily_refresh_in_run(
     include_discovery: bool = True,
 ) -> dict:
     """Executa o fluxo diário dentro de uma execução já identificada."""
-    validation_kwargs: dict[str, int] = {}
+    validation_kwargs: dict[str, Any] = {}
     if validation_preset:
         try:
             validation_kwargs = dict(VALIDATION_PRESETS[validation_preset])

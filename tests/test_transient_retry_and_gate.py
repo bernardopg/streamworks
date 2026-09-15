@@ -172,7 +172,9 @@ def test_full_candidate_gate_rejects_any_non_drm_coverage_gap() -> None:
     result = full_candidate_gate(report)
 
     assert result["ok"] is False
-    assert any("streams testáveis não testados" in failure for failure in result["failures"])
+    assert any(
+        "streams testáveis não testados" in failure for failure in result["failures"]
+    )
 
 
 def test_full_candidate_gate_rejects_incoherent_logo_report() -> None:

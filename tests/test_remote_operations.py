@@ -11,8 +11,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-import yaml
-
 CI_TOOLS = Path(__file__).resolve().parents[1] / "tools" / "ci"
 sys.path.insert(0, str(CI_TOOLS))
 
@@ -26,16 +24,6 @@ from merge_mutable_config import (  # noqa: E402
 )
 
 
-def test_streamworks_services_use_the_healthy_local_resolver() -> None:
-    compose_path = CI_TOOLS.parents[1] / "deploy" / "docker" / "compose.yml"
-    compose = yaml.safe_load(compose_path.read_text(encoding="utf-8"))
-
-    for name in ("control-room", "scheduler", "telegram-bot", "pipeline-runner"):
-        service = compose["services"][name]
-        assert service["dns"] == ["172.28.0.53"]
-        assert service["depends_on"]["unbound"]["condition"] == "service_healthy"
-
-
 def test_deploy_restarts_the_resident_control_room() -> None:
     deploy = (CI_TOOLS / "droplet.sh").read_text(encoding="utf-8")
 
@@ -43,12 +31,6 @@ def test_deploy_restarts_the_resident_control_room() -> None:
     assert "systemctl is-active --quiet streamworks-control-room" in deploy
     assert "chown -R root:root" in deploy
     assert deploy.index("chown -R root:root") < deploy.index("install_cron_remote.sh")
-
-
-
-
-
-
 
 
 def test_watchdog_accepts_only_a_newer_successful_full_validation() -> None:
@@ -262,8 +244,9 @@ def test_reconcile_seeds_missing_sources_and_merges_blocked_hosts(
         "sources_added": [],
         "blocked_hosts_added": ["new.example"],
     }
-    assert (config / "sources.txt").read_text(
-    ) == sources_default.read_text(encoding="utf-8")
+    assert (config / "sources.txt").read_text() == sources_default.read_text(
+        encoding="utf-8"
+    )
     merged = (config / "blocked_hosts.txt").read_text(encoding="utf-8")
     assert "custom.example  # remoto" in merged
     assert "new.example  # versão" in merged

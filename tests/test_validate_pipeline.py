@@ -416,7 +416,9 @@ class TestValidateCache:
         with (
             patch.object(iptv_pipeline, "DEFAULT_CACHE_REUSE_INVALID", False),
             patch.object(iptv_pipeline, "DEFAULT_CACHE_REVALIDATE_SAMPLE_PCT", 0.0),
-            patch.object(iptv_pipeline, "validate_stream", side_effect=recovered_validate),
+            patch.object(
+                iptv_pipeline, "validate_stream", side_effect=recovered_validate
+            ),
             patch.object(iptv_pipeline, "ValidationCache", return_value=cache),
         ):
             report = validate_playlist(

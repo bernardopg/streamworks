@@ -188,8 +188,12 @@ def audit_full_run(root: Path, requested_run_id: str | None = None) -> dict[str,
                 "streams_invalid": invalid,
                 "streams_not_tested": not_tested,
                 "streams_published": published,
-                "streams_held": int((validation.get("hysteresis") or {}).get("held", 0)),
-                "streams_transient_unresolved": int(validation.get("transient_unresolved", 0)),
+                "streams_held": int(
+                    (validation.get("hysteresis") or {}).get("held", 0)
+                ),
+                "streams_transient_unresolved": int(
+                    validation.get("transient_unresolved", 0)
+                ),
             }
         )
         if total != normalized:
@@ -288,7 +292,9 @@ def audit_full_run(root: Path, requested_run_id: str | None = None) -> dict[str,
     }
 
 
-def audit_published_snapshot(root: Path, requested_run_id: str | None = None) -> dict[str, Any]:
+def audit_published_snapshot(
+    root: Path, requested_run_id: str | None = None
+) -> dict[str, Any]:
     pointer = _read_json(root / "playlists" / "current.json")
     run_id = requested_run_id or str(pointer.get("run_id", ""))
     if not run_id:
@@ -304,7 +310,10 @@ def audit_published_snapshot(root: Path, requested_run_id: str | None = None) ->
         candidate_audit = _read_json(candidate_audit_path)
         if daily.get("status") != "published" or daily.get("run_id") != run_id:
             raise RuntimeError("daily publicado inconsistente")
-        if candidate_audit.get("ok") is not True or candidate_audit.get("run_id") != run_id:
+        if (
+            candidate_audit.get("ok") is not True
+            or candidate_audit.get("run_id") != run_id
+        ):
             raise RuntimeError("gate pré-publicação ausente ou inconsistente")
         metrics = candidate_audit.get("metrics", {})
         hashes = manifest.get("sha256", {})

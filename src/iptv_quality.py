@@ -1,4 +1,5 @@
 """Fail-closed quality gate for full runs, independent of publication/hysteresis."""
+
 from __future__ import annotations
 
 from typing import Any
@@ -21,7 +22,9 @@ def full_quality_gate(
     errors: list[str] = []
     not_tested = int(validation.get("not_tested", 0))
     reasons = validation.get("not_tested_reasons") or {}
-    unsupported_drm = int(reasons.get("unsupported_drm", 0)) if isinstance(reasons, dict) else 0
+    unsupported_drm = (
+        int(reasons.get("unsupported_drm", 0)) if isinstance(reasons, dict) else 0
+    )
     if total <= 0 or fresh + unsupported_drm != total or not_tested != unsupported_drm:
         errors.append("full sem cobertura fresca integral")
     if int(validation.get("cache_hits", 0)):
@@ -121,7 +124,10 @@ def full_candidate_gate(report: dict[str, Any]) -> dict[str, Any]:
         fail("streams", "validação ausente ou inválida")
     else:
         contract = validation.get("metrics_contract") or {}
-        if validation.get("run_id") != run_id or validation.get("status") != "completed":
+        if (
+            validation.get("run_id") != run_id
+            or validation.get("status") != "completed"
+        ):
             fail("streams", "validação não pertence ao candidato")
         if contract.get("schema") != "streamworks-validation-metrics/v1":
             fail("streams", "contrato canônico de métricas ausente")
@@ -150,7 +156,9 @@ def full_candidate_gate(report: dict[str, Any]) -> dict[str, Any]:
         if tested + not_tested != total or valid + invalid + not_tested != total:
             fail("streams", "contagens da validação são incoerentes")
         reasons = validation.get("not_tested_reasons") or {}
-        unsupported_drm = int(reasons.get("unsupported_drm", 0)) if isinstance(reasons, dict) else 0
+        unsupported_drm = (
+            int(reasons.get("unsupported_drm", 0)) if isinstance(reasons, dict) else 0
+        )
         if not_tested != unsupported_drm:
             fail("streams", "há streams testáveis não testados")
         exhaustive = (
@@ -173,7 +181,11 @@ def full_candidate_gate(report: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(rows, list) or not rows:
             fail("profiles", "nenhum perfil foi gerado")
         else:
-            empty = [str(row.get("slug", "unknown")) for row in rows if int(row.get("entries", 0)) == 0]
+            empty = [
+                str(row.get("slug", "unknown"))
+                for row in rows
+                if int(row.get("entries", 0)) == 0
+            ]
             metrics.update(profiles_total=len(rows), profiles_empty=len(empty))
             if empty:
                 warnings.append(f"{len(empty)} perfis vazios: " + ", ".join(empty))

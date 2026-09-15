@@ -825,9 +825,7 @@ async def _batch_client(**kwargs):
 
 
 async def validate_http_urls(
-    urls: Iterable[
-        tuple[str, str | None] | tuple[str, str | None, dict[str, str]]
-    ],
+    urls: Iterable[tuple[str, str | None] | tuple[str, str | None, dict[str, str]]],
     *,
     timeout_seconds: float,
     user_agent: str,

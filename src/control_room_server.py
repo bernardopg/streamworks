@@ -186,7 +186,9 @@ PROXY_MANIFEST_LIMIT = int(os.environ.get("IPTV_HLS_PROXY_MANIFEST_LIMIT", "2097
 PROBE_CODEC_TIMEOUT = int(os.environ.get("IPTV_PROBE_CODEC_TIMEOUT", "10"))
 LOGO_MAX_BYTES = int(os.environ.get("IPTV_LOGO_PROXY_MAX_BYTES", "2097152"))
 LOGO_CACHE_DIR = Path(
-    os.environ.get("IPTV_LOGO_PROXY_CACHE_DIR", str(ROOT / "data" / "cache" / "logo_proxy"))
+    os.environ.get(
+        "IPTV_LOGO_PROXY_CACHE_DIR", str(ROOT / "data" / "cache" / "logo_proxy")
+    )
 )
 LOGO_CACHE_TTL = int(os.environ.get("IPTV_LOGO_PROXY_CACHE_TTL", "604800"))
 # Transcode HLS: diretório onde os segments .ts de cada sessão são escritos.
@@ -2532,7 +2534,10 @@ def _logo_cache_paths(url: str) -> tuple[Path, Path]:
 def _read_logo_proxy_cache(url: str) -> tuple[bytes, str] | None:
     body_path, meta_path = _logo_cache_paths(url)
     try:
-        if LOGO_CACHE_TTL >= 0 and time.time() - body_path.stat().st_mtime > LOGO_CACHE_TTL:
+        if (
+            LOGO_CACHE_TTL >= 0
+            and time.time() - body_path.stat().st_mtime > LOGO_CACHE_TTL
+        ):
             return None
         meta = json.loads(meta_path.read_text(encoding="utf-8"))
         content_type = str(meta.get("content_type") or "")

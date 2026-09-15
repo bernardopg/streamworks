@@ -98,7 +98,10 @@ def test_async_validator_forwards_entry_headers(monkeypatch) -> None:
         return await client.validate_url(
             "https://media.example/live.ts",
             controller,
-            request_headers={"User-Agent": "entry", "Referer": "https://portal.example/"},
+            request_headers={
+                "User-Agent": "entry",
+                "Referer": "https://portal.example/",
+            },
         )
 
     result = asyncio.run(exercise())

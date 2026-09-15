@@ -1114,7 +1114,11 @@ def test_logo_scanner_populates_bounded_proxy_cache(tmp_path: Path) -> None:
     result = asyncio.run(
         iptv_logo._scan_one(
             _FakeSession(
-                [_FakeResponse(200, {"Content-Type": "image/png"}, b"\x89PNG\r\n\x1a\n")]
+                [
+                    _FakeResponse(
+                        200, {"Content-Type": "image/png"}, b"\x89PNG\r\n\x1a\n"
+                    )
+                ]
             ),
             logo,
             32,
@@ -1125,7 +1129,10 @@ def test_logo_scanner_populates_bounded_proxy_cache(tmp_path: Path) -> None:
     key = iptv_logo.logo_cache_key(logo)
     assert result.status == "accessible"
     assert (tmp_path / f"{key}.bin").read_bytes() == b"\x89PNG\r\n\x1a\n"
-    assert json.loads((tmp_path / f"{key}.json").read_text())["content_type"] == "image/png"
+    assert (
+        json.loads((tmp_path / f"{key}.json").read_text())["content_type"]
+        == "image/png"
+    )
 
 
 def test_logo_stage_inherits_by_exact_tvg_id_and_reports_effective_coverage(
@@ -1158,7 +1165,9 @@ def test_logo_stage_inherits_by_exact_tvg_id_and_reports_effective_coverage(
     assert report["by_source"]["source-b"]["accessible"] == 1
 
 
-def test_logo_unmatched_report_denoises_source_and_country(project_env, monkeypatch) -> None:
+def test_logo_unmatched_report_denoises_source_and_country(
+    project_env, monkeypatch
+) -> None:
     current = project_env["current"]
     current.joinpath("normalized.m3u").write_text(
         "#EXTM3U\n"
@@ -1176,9 +1185,7 @@ def test_logo_unmatched_report_denoises_source_and_country(project_env, monkeypa
     iptv_pipeline.scan_logos(current / "normalized.m3u")
     report = json.loads(
         (
-            project_env["reports"]
-            / iptv_pipeline.today_str()
-            / "logo_unmatched.json"
+            project_env["reports"] / iptv_pipeline.today_str() / "logo_unmatched.json"
         ).read_text(encoding="utf-8")
     )
 

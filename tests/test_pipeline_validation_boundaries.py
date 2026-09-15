@@ -363,9 +363,7 @@ def test_validate_stream_reports_ffmpeg_signal_as_transient(monkeypatch) -> None
     monkeypatch.setattr(
         pipeline.subprocess,
         "run",
-        lambda *_args, **_kwargs: SimpleNamespace(
-            returncode=-11, stderr="", stdout=""
-        ),
+        lambda *_args, **_kwargs: SimpleNamespace(returncode=-11, stderr="", stdout=""),
     )
 
     ok, detail = pipeline.validate_stream(

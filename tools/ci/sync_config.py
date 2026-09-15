@@ -36,7 +36,10 @@ def live_config_dir(explicit: str | None) -> Path:
     env = os.environ.get("STREAMWORKS_CONFIG_DIR", "").strip()
     if env:
         return Path(env)
-    for candidate in (REPO_ROOT / "deploy" / "docker" / ".env", Path("/opt/streamworks/.env")):
+    for candidate in (
+        REPO_ROOT / "deploy" / "docker" / ".env",
+        Path("/opt/streamworks/.env"),
+    ):
         try:
             for line in candidate.read_text(encoding="utf-8").splitlines():
                 line = line.strip()
@@ -46,7 +49,9 @@ def live_config_dir(explicit: str | None) -> Path:
                         return Path(value)
         except OSError:
             continue
-    raise SystemExit("dir vivo não encontrado: use --live-dir ou STREAMWORKS_CONFIG_DIR")
+    raise SystemExit(
+        "dir vivo não encontrado: use --live-dir ou STREAMWORKS_CONFIG_DIR"
+    )
 
 
 def parse_blocked(path: Path) -> tuple[list[str], dict[str, str]]:
@@ -71,7 +76,9 @@ def parse_blocked(path: Path) -> tuple[list[str], dict[str, str]]:
 
 def atomic_write(path: Path, content: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=f".{path.name}.", suffix=".tmp")
+    fd, tmp = tempfile.mkstemp(
+        dir=str(path.parent), prefix=f".{path.name}.", suffix=".tmp"
+    )
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             handle.write(content)
@@ -159,13 +166,17 @@ def main(argv: list[str] | None = None) -> int:
 
     print(f"repo: {repo_dir}")
     print(f"vivo: {live_dir}")
-    blocked = sync_blocked(repo_dir / "blocked_hosts.txt", live_dir / "blocked_hosts.txt", args.apply)
+    blocked = sync_blocked(
+        repo_dir / "blocked_hosts.txt", live_dir / "blocked_hosts.txt", args.apply
+    )
     print(
         f"blocked_hosts: repo={blocked['repo_hosts']} vivo={blocked['live_hosts']} "
         f"unido={blocked['merged_hosts']} conflitos={len(blocked['conflicts'])} "
         f"{blocked['conflicts'] if blocked['conflicts'] else ''}"
     )
-    print(f"  -> {'APLICADO nos dois lados' if blocked['applied'] else 'sem escrita' + (' (igual)' if not blocked['changed'] else ' (use --apply)')}")
+    print(
+        f"  -> {'APLICADO nos dois lados' if blocked['applied'] else 'sem escrita' + (' (igual)' if not blocked['changed'] else ' (use --apply)')}"
+    )
 
     repo_active, repo_commented = parse_sources(repo_dir / "sources.txt")
     live_active, live_commented = parse_sources(live_dir / "sources.txt")
@@ -186,7 +197,9 @@ def main(argv: list[str] | None = None) -> int:
         shutil.copy2(live_path, repo_path)
         print(f"  -> vivo copiado para repo (backup em {backup})")
     elif only_live or only_repo or status_flips:
-        print("  -> sources só relata (vivo vence; use --pull-sources p/ trazer ao repo)")
+        print(
+            "  -> sources só relata (vivo vence; use --pull-sources p/ trazer ao repo)"
+        )
 
     for epg_file in ("epgs.txt", "epgs.local.txt"):
         repo_active, _ = parse_sources(repo_dir / epg_file)
