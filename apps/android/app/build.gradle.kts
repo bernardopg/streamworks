@@ -150,7 +150,7 @@ dependencies {
     implementation("androidx.media3:media3-datasource-okhttp:1.11.0")
     implementation("androidx.media3:media3-ui:1.11.0")
     implementation("androidx.media3:media3-session:1.11.0")
-    implementation("androidx.media3:media3-cast:1.11.0")
+    implementation("androidx.media3:media3-cast:1.11.1")
     implementation("androidx.leanback:leanback:1.2.0")
     implementation("androidx.mediarouter:mediarouter:1.8.1")
     implementation("com.google.android.gms:play-services-cast-framework:22.3.1")
