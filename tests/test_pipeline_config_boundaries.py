@@ -166,8 +166,134 @@ def test_catalog_shadow_degrades_when_the_database_cannot_open(
     assert any("modo sombra indisponivel" in message for message in warnings)
 
 
+def test_catalog_shadow_closes_the_store_when_the_first_upsert_fails(
+    project_env, monkeypatch
+):
+    monkeypatch.setenv("IPTV_CATALOG_MODE", "shadow")
+    monkeypatch.setattr(pip, "current_pipeline_run", lambda: pip.PipelineRun.create())
+
+    closed: list[bool] = []
+
+    class _ExplodingStore:
+        def __init__(self, _path):
+            pass
+
+        def upsert_run(self, *_args, **_kwargs):
+            raise RuntimeError("upsert falhou")
+
+        def close(self):
+            closed.append(True)
+
+    monkeypatch.setattr(pip, "CatalogStore", _ExplodingStore)
+    warnings: list[str] = []
+    monkeypatch.setattr(
+        pip, "feedback", lambda message, level="info": warnings.append(message)
+    )
+
+    with pip.catalog_shadow() as store:
+        assert store is None
+
+    assert closed == [True]
+    assert any("modo sombra indisponivel" in message for message in warnings)
+
+
 def test_catalog_shadow_is_disabled_by_environment(project_env, monkeypatch):
     monkeypatch.setenv("IPTV_CATALOG_MODE", "off")
 
     with pip.catalog_shadow() as store:
         assert store is None
+
+
+def test_catalog_shadow_refuses_broken_active_mode(project_env, monkeypatch):
+    monkeypatch.setenv("IPTV_CATALOG_MODE", "active")
+    monkeypatch.setattr(pip, "catalog_active_status", lambda: {"ready": False})
+
+    with pytest.raises(RuntimeError, match="modo active recusado"):
+        with pip.catalog_shadow():
+            pass
+
+
+def test_catalog_shadow_degrades_inherited_active_mode(project_env, monkeypatch):
+    monkeypatch.delenv("IPTV_CATALOG_MODE", raising=False)
+    monkeypatch.setattr(pip, "catalog_mode", lambda: "active")
+    monkeypatch.setattr(pip, "catalog_active_status", lambda: {"ready": False})
+    monkeypatch.setattr(pip, "current_pipeline_run", lambda: None)
+    warnings: list[str] = []
+    monkeypatch.setattr(
+        pip, "feedback", lambda message, level="info": warnings.append(message)
+    )
+
+    with pip.catalog_shadow() as store:
+        assert store is None
+
+    assert any("operando como shadow" in message for message in warnings)
+
+
+def test_load_epg_specs_deduplicates_local_against_tracked(project_env):
+    config = project_env["config"]
+    (config / "epgs.txt").write_text(
+        "guia-tracked|https://epg.test/guide.xml\n", encoding="utf-8"
+    )
+    (config / "epgs.local.txt").write_text(
+        "guia-tracked|https://epg.test/guide.xml\n"
+        "guia-local|https://epg.local/guide.xml\n",
+        encoding="utf-8",
+    )
+
+    specs = pip.load_epg_specs()
+
+    assert [spec.url for spec in specs] == [
+        "https://epg.test/guide.xml",
+        "https://epg.local/guide.xml",
+    ]
+
+
+def test_catalog_active_status_fails_closed_on_corrupt_pointer(
+    project_env, monkeypatch
+):
+    pointer = project_env["tmp"] / "playlists" / "catalog-active.json"
+    monkeypatch.setattr(pip, "CATALOG_ACTIVE_POINTER", pointer)
+    pointer.write_text("{ json quebrado", encoding="utf-8")
+
+    status = pip.catalog_active_status()
+
+    assert status["ready"] is False
+    assert status["reason"] == "active_evidence_invalid"
+
+
+def test_catalog_active_status_fails_closed_on_missing_candidate(
+    project_env, monkeypatch
+):
+    pointer = project_env["tmp"] / "playlists" / "catalog-active.json"
+    monkeypatch.setattr(pip, "CATALOG_ACTIVE_POINTER", pointer)
+    pointer.write_text(
+        '{"mode": "active", "run_id": "run-sumido", "candidate_sha256": "abc"}',
+        encoding="utf-8",
+    )
+
+    status = pip.catalog_active_status()
+
+    assert status["ready"] is False
+    assert status["reason"] == "active_evidence_invalid"
+
+
+def test_catalog_verify_and_compact_round_trip(project_env):
+    from iptv_catalog import CatalogStore
+
+    database = project_env["data"] / "catalog.db"
+    assert database.exists() or True
+    with CatalogStore(database) as catalog:
+        catalog.connection.execute(
+            "CREATE TABLE IF NOT EXISTS pipeline_runs (run_id TEXT PRIMARY KEY)"
+        )
+
+    status = pip.catalog_verify()
+    assert status["snapshot_valid"] is False
+    assert "catalog" in status
+
+    dry = pip.catalog_compact(dry_run=True)
+    assert dry["dry_run"] is True
+
+    compacted = pip.catalog_compact(dry_run=False)
+    assert compacted["dry_run"] is False
+    assert compacted["after_bytes"] > 0

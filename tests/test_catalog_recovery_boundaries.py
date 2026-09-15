@@ -164,6 +164,35 @@ def test_catalog_integrity_checks_are_opt_in_cached_and_fail_closed(
     catalog_module._QUICK_CHECKED_CATALOGS.discard(path.resolve())
 
 
+def test_constructor_failure_closes_the_sqlite_connection(
+    tmp_path: Path, monkeypatch
+) -> None:
+    closed: list[bool] = []
+
+    class _RecordingConnection:
+        row_factory = None
+
+        def execute(self, _statement: str) -> None:
+            return None
+
+        def close(self) -> None:
+            closed.append(True)
+
+    monkeypatch.setattr(
+        catalog_module.sqlite3, "connect", lambda *_a, **_k: _RecordingConnection()
+    )
+
+    def _explode(_self):
+        raise RuntimeError("corrompido")
+
+    monkeypatch.setattr(CatalogStore, "_check_integrity", _explode)
+
+    with pytest.raises(RuntimeError, match="corrompido"):
+        CatalogStore(tmp_path / "catalog.db")
+
+    assert closed == [True]
+
+
 def test_explicit_integrity_audit_rejects_corruption(tmp_path: Path) -> None:
     store = _bare_store(tmp_path / "catalog.db", _IntegrityConnection("corrupt"))
     with pytest.raises(CatalogCorruptionError, match="integrity_check"):

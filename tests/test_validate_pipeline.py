@@ -13,7 +13,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from conftest import make_m3u
 import iptv_pipeline
-from iptv_pipeline import validate_playlist, ValidationCache
+from iptv_catalog import CatalogStore
+from iptv_pipeline import PipelineRun, pipeline_run, validate_playlist, ValidationCache
 
 # ─────────────────────────────────── helpers ─────────────────────────────────
 
@@ -751,3 +752,386 @@ def test_report_fresh_valid_is_not_shadowed_by_last_source_row(project_env):
     assert report["valid"] == 1
     assert report["fresh_valid"] == 1
     assert report["fresh_success_rate"] == 50.0
+
+
+# ───────────────── proveniência e resiliência no catálogo ─────────────────
+
+
+def _recording_cache(**overrides):
+    cache = Mock()
+    cache.get_many.return_value = {}
+    cache.get.return_value = None
+    cache.get_latency.return_value = None
+    cache.maintain.return_value = {"removed": 0, "vacuum_pages": 0}
+    cache.shorten_valid_hosts.return_value = 0
+    for name, value in overrides.items():
+        setattr(cache, name, value)
+    return cache
+
+
+def test_validate_playlist_records_provenance_in_catalog(project_env):
+    current = project_env["current"]
+    urls = GOOD_URLS + BAD_URLS
+    _write_input(current, urls)
+
+    run = PipelineRun.create([])
+    with pipeline_run(run):
+        report = validate_playlist(
+            current / "normalized.m3u", timeout=5, workers=2, use_cache=False
+        )
+
+    assert report["total_checked"] == len(urls)
+    with CatalogStore(project_env["data"] / "catalog.db") as catalog:
+        row = catalog.connection.execute(
+            "SELECT COUNT(*) FROM validation_results"
+        ).fetchone()
+    assert row[0] == len(urls)
+
+
+def test_validate_playlist_provenance_failure_is_not_fatal(project_env, monkeypatch):
+    current = project_env["current"]
+    _write_input(current, GOOD_URLS)
+    warnings: list[str] = []
+    monkeypatch.setattr(
+        iptv_pipeline,
+        "feedback",
+        lambda message, level="info": warnings.append(message),
+    )
+
+    def broken_preload(self, *_args, **_kwargs):
+        raise RuntimeError("catálogo indisponível")
+
+    monkeypatch.setattr(CatalogStore, "preload_identity_caches", broken_preload)
+
+    run = PipelineRun.create([])
+    with pipeline_run(run):
+        with patch.object(iptv_pipeline, "validate_stream", side_effect=_mock_validate):
+            report = validate_playlist(
+                current / "normalized.m3u", timeout=5, workers=2, use_cache=False
+            )
+
+    assert report["valid"] == len(GOOD_URLS)
+    assert any("nao foi possivel registrar validacao" in w for w in warnings)
+
+
+def test_metrics_contract_violation_fails_validation(project_env, monkeypatch):
+    current = project_env["current"]
+    _write_input(current, GOOD_URLS)
+    monkeypatch.setattr(
+        iptv_pipeline,
+        "_validation_metric_contract",
+        lambda _report: {
+            "schema": "streamworks-validation-metrics/v1",
+            "valid": False,
+            "errors": ["cache_hits negativo"],
+        },
+    )
+
+    with pytest.raises(ValueError, match="contrato de métricas"):
+        validate_playlist(
+            current / "normalized.m3u", timeout=5, workers=2, use_cache=False
+        )
+
+
+# ────────────────────── preflight HTTP assíncrono ──────────────────────
+
+
+def test_preflight_batch_without_http_urls_stays_in_active_probe(
+    project_env, monkeypatch
+):
+    current = project_env["current"]
+    urls = ["rtsp://cam.invalid/stream1", "rtsp://cam.invalid/stream2"]
+    _write_input(current, urls)
+
+    batch_calls: list[list[str]] = []
+
+    def recording_batch(**kwargs):
+        batch_calls.append([pair[0] for pair in kwargs["urls"]])
+        return {}, {}
+
+    monkeypatch.setattr(iptv_pipeline, "run_http_validation_batch", recording_batch)
+    monkeypatch.setattr(iptv_pipeline, "DEFAULT_HTTP_PREFLIGHT_BATCH_SIZE", 1)
+    warnings: list[str] = []
+    monkeypatch.setattr(
+        iptv_pipeline,
+        "feedback",
+        lambda message, level="info": warnings.append(message),
+    )
+    with patch.object(iptv_pipeline.shutil, "which", return_value=None):
+        report = validate_playlist(
+            current / "normalized.m3u", timeout=2, workers=1, use_cache=False
+        )
+
+    assert batch_calls == []
+    assert report["total_checked"] == 2
+    assert any("sem URLs HTTP" in w for w in warnings)
+
+
+def test_preflight_http_batch_failure_falls_back_to_active_probe(
+    project_env, monkeypatch
+):
+    current = project_env["current"]
+    urls = ["http://dead.invalid/a.m3u8", "http://dead.invalid/b.m3u8"]
+    _write_input(current, urls)
+
+    def exploding_batch(**_kwargs):
+        raise RuntimeError("event loop quebrado")
+
+    monkeypatch.setattr(iptv_pipeline, "run_http_validation_batch", exploding_batch)
+    warnings: list[str] = []
+    monkeypatch.setattr(
+        iptv_pipeline,
+        "feedback",
+        lambda message, level="info": warnings.append(message),
+    )
+    with patch.object(iptv_pipeline.shutil, "which", return_value=None):
+        report = validate_playlist(
+            current / "normalized.m3u", timeout=2, workers=1, use_cache=False
+        )
+
+    assert report["total_checked"] == 2
+    assert report["async_http"]["batches"] == 0
+    assert report["async_http"]["batch_timings"][0]["status"] == "fallback"
+    assert any("indisponivel" in w for w in warnings)
+
+
+# ───────────────────────── resiliência do cache ─────────────────────────
+
+
+def test_cache_checkpoint_failure_disables_cache(project_env, monkeypatch):
+    current = project_env["current"]
+    _write_input(current, GOOD_URLS)
+    monkeypatch.setattr(iptv_pipeline, "DEFAULT_CACHE_FLUSH_BATCH_SIZE", 1)
+    monkeypatch.setattr(iptv_pipeline, "DEFAULT_CACHE_BATCHED", False)
+    warnings: list[str] = []
+    monkeypatch.setattr(
+        iptv_pipeline,
+        "feedback",
+        lambda message, level="info": warnings.append(message),
+    )
+
+    cache = _recording_cache(set=Mock(side_effect=RuntimeError("disco cheio")))
+    with (
+        patch.object(iptv_pipeline, "ValidationCache", return_value=cache),
+        patch.object(iptv_pipeline, "validate_stream", side_effect=_mock_validate),
+    ):
+        report = validate_playlist(
+            current / "normalized.m3u", timeout=5, workers=2, use_cache=True
+        )
+
+    assert report["valid"] == len(GOOD_URLS)
+    assert any("erro gravando checkpoint" in w for w in warnings)
+    cache.set.assert_called()
+
+
+def test_cache_maintenance_failure_at_end_is_contained(project_env, monkeypatch):
+    current = project_env["current"]
+    _write_input(current, GOOD_URLS)
+    monkeypatch.setattr(iptv_pipeline, "DEFAULT_CACHE_FLUSH_BATCH_SIZE", 1)
+    warnings: list[str] = []
+    monkeypatch.setattr(
+        iptv_pipeline,
+        "feedback",
+        lambda message, level="info": warnings.append(message),
+    )
+
+    cache = _recording_cache(
+        maintain=Mock(
+            side_effect=[
+                {"removed": 0, "vacuum_pages": 0},
+                RuntimeError("vacuo travou"),
+            ]
+        )
+    )
+    with (
+        patch.object(iptv_pipeline, "ValidationCache", return_value=cache),
+        patch.object(iptv_pipeline, "validate_stream", side_effect=_mock_validate),
+    ):
+        report = validate_playlist(
+            current / "normalized.m3u", timeout=5, workers=2, use_cache=True
+        )
+
+    assert report["valid"] == len(GOOD_URLS)
+    assert any("erro mantendo cache" in w for w in warnings)
+
+
+# ─────────────────── classificação e contexto de entrada ───────────────────
+
+
+def _entry(url: str, *, extra: list[str] | None = None) -> iptv_pipeline.Entry:
+    return iptv_pipeline.Entry(
+        source="s",
+        source_url="https://fonte.test/lista.m3u",
+        source_group="g",
+        source_notes="",
+        url=url,
+        title="T",
+        extra=extra or [],
+    )
+
+
+def test_entry_playback_headers_parse_safe_extras_only():
+    entry = _entry(
+        "https://stream.test/live",
+        extra=[
+            "#EXTVLCOPT:http-user-agent=AgenteDeTeste/1.0",
+            "#EXTVLCOPT:http-extra-headers=Referer=https://origem.test",
+            "#KODIPROP:inputstream.adaptive.stream_headers=Referer=https://origem2.test",
+        ],
+    )
+
+    headers = iptv_pipeline.entry_playback_headers(entry)
+
+    assert headers["User-Agent"] == "AgenteDeTeste/1.0"
+    assert headers["Referer"] == "https://origem2.test"
+    forbidden = {"Cookie", "Authorization", "Cookie2"}
+    assert not forbidden & set(headers)
+
+
+def test_entry_host_normalizes_and_tolerates_garbage():
+    assert iptv_pipeline.entry_host(_entry("https://Host.Example:8443/live")) == (
+        "host.example"
+    )
+    assert iptv_pipeline.entry_host(_entry("sem esquema")) == ""
+    assert iptv_pipeline.entry_host(_entry("http://[::1/quebrada")) == ""
+
+
+def test_classify_validation_outcome_buckets():
+    entry = _entry("https://stream.test/live")
+    drm_entry = _entry(
+        "https://stream.test/drm",
+        extra=["#KODIPROP:inputstream.adaptive.license_type=clearkey"],
+    )
+    classify = iptv_pipeline.classify_validation_outcome
+
+    assert classify(entry, True, "http=200") == "functional"
+    assert classify(drm_entry, False, "qualquer") == "unsupported_drm"
+    assert (
+        classify(entry, False, "[host-prefilter] host=h sample_success=0.00%")
+        == "not_tested"
+    )
+    assert classify(entry, False, "http=429") == "transient"
+    assert classify(entry, False, "http=401") == "auth_required"
+    assert classify(entry, False, "http=403") == "headers_or_geo_blocked"
+    assert classify(entry, False, "http=451 geo") == "geo_blocked"
+    assert classify(entry, False, "html response recebida") == "content_invalid"
+    assert classify(entry, False, "http=404") == "dead_http"
+    assert classify(entry, False, "ffmpeg morreu") == "decoder_failure"
+    assert classify(entry, False, "motivo desconhecido") == "other_failure"
+
+
+def test_cache_read_failure_continues_without_cache(project_env, monkeypatch):
+    current = project_env["current"]
+    _write_input(current, GOOD_URLS)
+    warnings: list[str] = []
+    monkeypatch.setattr(
+        iptv_pipeline,
+        "feedback",
+        lambda message, level="info": warnings.append(message),
+    )
+
+    cache = _recording_cache(
+        get_many=Mock(side_effect=RuntimeError("cache travado na leitura"))
+    )
+    with (
+        patch.object(iptv_pipeline, "ValidationCache", return_value=cache),
+        patch.object(iptv_pipeline, "validate_stream", side_effect=_mock_validate),
+    ):
+        report = validate_playlist(
+            current / "normalized.m3u", timeout=5, workers=2, use_cache=True
+        )
+
+    assert report["valid"] == len(GOOD_URLS)
+    assert any("erro lendo cache" in w for w in warnings)
+
+
+def test_best_effort_summaries_never_break_validation(project_env, monkeypatch):
+    current = project_env["current"]
+    _write_input(current, GOOD_URLS)
+    warnings: list[str] = []
+    monkeypatch.setattr(
+        iptv_pipeline,
+        "feedback",
+        lambda message, level="info": warnings.append(message),
+    )
+
+    def broken_module(name: str):
+        return type(name, (), {})
+
+    def _boom(*_args, **_kwargs):
+        raise RuntimeError("serviço auxiliar indisponível")
+
+    for module, builder in (
+        ("iptv_qos", "build_qos_report"),
+        ("iptv_predictive", "build_prediction_report"),
+        ("iptv_live", "build_live_guide_report"),
+    ):
+        broken = type(module, (), {})
+        setattr(broken, builder, staticmethod(_boom))
+        monkeypatch.setitem(iptv_pipeline.sys.modules, module, broken)
+
+    with patch.object(iptv_pipeline, "validate_stream", side_effect=_mock_validate):
+        report = validate_playlist(
+            current / "normalized.m3u", timeout=5, workers=2, use_cache=False
+        )
+
+    assert report["valid"] == len(GOOD_URLS)
+    assert report["qos"] == {}
+    assert report["predictions"] == {}
+    assert report["live_guide"] == {}
+    assert any("analise de QoS falhou" in w for w in warnings)
+    assert any("predicao de falha falhou" in w for w in warnings)
+    assert any("guia live falhou" in w for w in warnings)
+
+
+def test_normalize_playlist_drops_unusable_schemes_and_assets(project_env):
+    current = project_env["current"]
+    entries = [
+        ("id1", "Bom", "https://stream.test/live.m3u8"),
+        ("id2", "Esquema estranho", "ftp://arquivos.test/file.m3u8"),
+        ("id3", "Asset de site", "https://site.test/logo.png"),
+    ]
+    (current / "master.m3u").write_text(make_m3u(*entries), encoding="utf-8")
+
+    result = iptv_pipeline.normalize_playlist()
+
+    normalized = (current / "normalized.m3u").read_text(encoding="utf-8")
+    assert "stream.test" in normalized
+    assert "ftp://" not in normalized
+    assert "logo.png" not in normalized
+    assert result["dropped"] >= 2
+    assert result["dropped_non_stream"] == 1
+
+
+def test_recover_failed_fetch_uses_mirror_and_gives_up_cleanly(project_env):
+    today = iptv_pipeline.today_str()
+    target = project_env["raw"] / "g" / "fonte.m3u"
+    spec = iptv_pipeline.SourceSpec(
+        name="fonte",
+        url="https://fonte.test/x.m3u",
+        group="g",
+        mirror="https://espelho.test/x.m3u",
+    )
+
+    def fake_download(_url, path, timeout=10):
+        del timeout
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("#EXTM3U\n", encoding="utf-8")
+        return True, "http=200", path.stat().st_size
+
+    with patch.object(iptv_pipeline, "download_file", side_effect=fake_download):
+        recovered = iptv_pipeline._recover_failed_fetch(spec, target, today, 10)
+
+    assert recovered is not None
+    assert recovered["status"] == "recovered"
+    assert recovered["recovered_from"] == "mirror"
+
+    orfa = iptv_pipeline.SourceSpec(
+        name="orfa", url="https://fonte.test/y.m3u", group="g"
+    )
+    assert (
+        iptv_pipeline._recover_failed_fetch(
+            orfa, project_env["raw"] / "y.m3u", today, 10
+        )
+        is None
+    )
