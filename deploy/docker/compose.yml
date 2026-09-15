@@ -127,7 +127,7 @@ services:
     mem_limit: 512m
 
   gateway:
-    image: caddy:2.10-alpine
+    image: caddy:2.11-alpine
     env_file:
       - .env
     depends_on:
