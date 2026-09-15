@@ -10,7 +10,7 @@ from pathlib import Path
 CI_TOOLS = Path(__file__).resolve().parents[1] / "tools" / "ci"
 sys.path.insert(0, str(CI_TOOLS))
 
-from validate_full_run import audit_full_run  # noqa: E402
+from validate_full_run import audit_full_run, audit_published_snapshot  # noqa: E402
 
 
 def _write_json(path: Path, payload: object) -> None:
@@ -180,6 +180,36 @@ def test_audit_full_run_uses_daily_envelope_across_midnight(tmp_path: Path) -> N
     assert result["metrics"]["sources_tested"] == 2
     assert result["metrics"]["streams_tested"] == 10
     assert result["metrics"]["snapshot_files_verified"] == 4
+
+
+def test_integrity_audit_reuses_the_successful_prepublication_metrics(
+    tmp_path: Path,
+) -> None:
+    root = _full_run_fixture(tmp_path)
+    report_dir = root / "data" / "reports" / "2026-08-11"
+    _write_json(
+        report_dir / "full-candidate-audit-run-complete.json",
+        {
+            "ok": True,
+            "run_id": "run-complete",
+            "metrics": {"streams_tested": 10, "streams_published": 7},
+        },
+    )
+
+    result = audit_published_snapshot(root)
+
+    assert result["ok"] is True
+    assert result["metrics"]["streams_tested"] == 10
+    assert result["metrics"]["snapshot_files_verified"] == 4
+
+
+def test_integrity_audit_fails_closed_without_prepublication_gate(
+    tmp_path: Path,
+) -> None:
+    result = audit_published_snapshot(_full_run_fixture(tmp_path))
+
+    assert result["ok"] is False
+    assert any("gate pré-publicação" in failure for failure in result["failures"])
 
 
 def test_audit_full_run_rejects_validation_without_metric_contract(

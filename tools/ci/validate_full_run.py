@@ -298,10 +298,15 @@ def audit_published_snapshot(root: Path, requested_run_id: str | None = None) ->
         daily = _read_json(report_dir / "daily.json")
         snapshot = root / "playlists" / "snapshots" / run_id
         manifest = _read_json(snapshot / "manifest.json")
-        stats = daily.get("stats", {})
-        metrics = stats.get("metrics", {}) if isinstance(stats, dict) else {}
+        candidate_audit_path = report_dir / f"full-candidate-audit-{run_id}.json"
+        if not candidate_audit_path.is_file():
+            raise RuntimeError("gate pré-publicação ausente ou inconsistente")
+        candidate_audit = _read_json(candidate_audit_path)
         if daily.get("status") != "published" or daily.get("run_id") != run_id:
             raise RuntimeError("daily publicado inconsistente")
+        if candidate_audit.get("ok") is not True or candidate_audit.get("run_id") != run_id:
+            raise RuntimeError("gate pré-publicação ausente ou inconsistente")
+        metrics = candidate_audit.get("metrics", {})
         hashes = manifest.get("sha256", {})
         if manifest.get("run_id") != run_id or not isinstance(hashes, dict):
             raise RuntimeError("manifesto publicado inconsistente")
@@ -309,12 +314,14 @@ def audit_published_snapshot(root: Path, requested_run_id: str | None = None) ->
             path = snapshot / str(relative)
             if not path.is_file() or _sha256(path) != str(expected):
                 raise RuntimeError(f"hash inválido no artefato {Path(relative).name}")
+        metrics = dict(metrics) if isinstance(metrics, dict) else {}
+        metrics["snapshot_files_verified"] = len(hashes)
         return {
             "ok": True,
             "run_id": run_id,
             "failures": [],
             "verified": len(hashes),
-            "metrics": metrics if isinstance(metrics, dict) else {},
+            "metrics": metrics,
         }
     except (OSError, RuntimeError, ValueError, KeyError) as exc:
         return {"ok": False, "run_id": run_id, "failures": [str(exc)]}
@@ -328,7 +335,11 @@ def main() -> int:
     )
     parser.add_argument("--integrity-only", action="store_true")
     args = parser.parse_args()
-    result = audit_published_snapshot(args.root, args.run_id) if args.integrity_only else audit_full_run(args.root, args.run_id)
+    result = (
+        audit_published_snapshot(args.root, args.run_id)
+        if args.integrity_only
+        else audit_full_run(args.root, args.run_id)
+    )
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0 if result["ok"] else 2
 

@@ -44,5 +44,159 @@ def full_quality_gate(
             drop_pct = (1 - (valid / max(1, total)) / (old_valid / old_total)) * 100
             if drop_pct > max_valid_drop_pct:
                 errors.append(f"queda de confirmações frescas: {drop_pct:.1f}%")
-    return {"ok": not errors, "errors": errors, "transient_pct": round(transient_pct, 2),
-            "held_pct": round(held_pct, 2), "valid_drop_pct": drop_pct}
+    return {
+        "ok": not errors,
+        "errors": errors,
+        "transient_pct": round(transient_pct, 2),
+        "held_pct": round(held_pct, 2),
+        "valid_drop_pct": drop_pct,
+    }
+
+
+def full_candidate_gate(report: dict[str, Any]) -> dict[str, Any]:
+    """Validate every deterministic full-run artifact before snapshot cutover."""
+    run_id = str(report.get("run_id", ""))
+    failures: list[str] = []
+    warnings: list[str] = []
+    metrics: dict[str, int] = {}
+
+    def fail(stage: str, message: str) -> None:
+        failures.append(f"{stage}: {message}")
+
+    fetch = report.get("fetch")
+    if isinstance(fetch, dict):
+        tested_sources = int(fetch.get("total", 0))
+        failed_sources = int(fetch.get("fail", 0))
+        skipped_sources = int(fetch.get("backoff_skipped", 0))
+        if fetch.get("run_id") != run_id or fetch.get("status") != "completed":
+            fail("sources", "fetch não pertence ao candidato")
+    else:
+        tested_sources = failed_sources = skipped_sources = 0
+        fail("sources", "fetch ausente ou inválido")
+    metrics.update(
+        sources_tested=tested_sources,
+        source_failures=failed_sources,
+        sources_skipped=skipped_sources,
+    )
+    if tested_sources <= 0:
+        fail("sources", "fetch não contém fontes testadas")
+    if skipped_sources:
+        fail("sources", f"{skipped_sources} fontes não foram testadas")
+    if failed_sources:
+        warnings.append(f"{failed_sources} fontes externas falharam")
+
+    epgs = report.get("epgs")
+    if not isinstance(epgs, dict):
+        fail("epgs", "relatório ausente ou inválido")
+    else:
+        total_epgs = int(epgs.get("total", 0))
+        tested_epgs = int(epgs.get("tested", -1))
+        invalid_epgs = int(epgs.get("invalid", 0))
+        metrics.update(epgs_tested=tested_epgs, epgs_invalid=invalid_epgs)
+        if epgs.get("run_id") != run_id or epgs.get("status") != "completed":
+            fail("epgs", "relatório não pertence ao candidato")
+        if tested_epgs != total_epgs:
+            fail("epgs", "nem todas as fontes EPG foram testadas")
+        if invalid_epgs:
+            warnings.append(f"{invalid_epgs} fontes EPG externas falharam")
+
+    merge = report.get("merge")
+    normalize = report.get("normalize")
+    normalized = -1
+    for name, payload in (("merge", merge), ("normalize", normalize)):
+        if not isinstance(payload, dict):
+            fail("lists", f"{name} ausente ou inválido")
+        elif payload.get("run_id") != run_id or payload.get("status") != "completed":
+            fail("lists", f"{name} não pertence ao candidato")
+    if isinstance(merge, dict) and isinstance(normalize, dict):
+        merged = int(merge.get("entries", 0))
+        normalized = int(normalize.get("entries_out", 0))
+        metrics.update(entries_merged=merged, entries_normalized=normalized)
+        if merged <= 0 or normalized <= 0 or normalized > merged:
+            fail("lists", "contagens de merge/normalize são incoerentes")
+
+    validation = report.get("validate")
+    published = -1
+    if not isinstance(validation, dict):
+        fail("streams", "validação ausente ou inválida")
+    else:
+        contract = validation.get("metrics_contract") or {}
+        if validation.get("run_id") != run_id or validation.get("status") != "completed":
+            fail("streams", "validação não pertence ao candidato")
+        if contract.get("schema") != "streamworks-validation-metrics/v1":
+            fail("streams", "contrato canônico de métricas ausente")
+        elif not contract.get("valid"):
+            fail("streams", "contrato canônico de métricas violado")
+        total = int(validation.get("total_checked", 0))
+        tested = int(validation.get("tested_total", -1))
+        valid = int(validation.get("valid", 0))
+        invalid = int(validation.get("invalid", 0))
+        not_tested = int(validation.get("not_tested", -1))
+        published = int(validation.get("published", valid))
+        held = int((validation.get("hysteresis") or {}).get("held", 0))
+        transient = int(validation.get("transient_unresolved", 0))
+        metrics.update(
+            streams_total=total,
+            streams_tested=tested,
+            streams_valid=valid,
+            streams_invalid=invalid,
+            streams_not_tested=not_tested,
+            streams_published=published,
+            streams_held=held,
+            streams_transient_unresolved=transient,
+        )
+        if total != normalized:
+            fail("streams", "validação não cobre toda a lista normalizada")
+        if tested + not_tested != total or valid + invalid + not_tested != total:
+            fail("streams", "contagens da validação são incoerentes")
+        reasons = validation.get("not_tested_reasons") or {}
+        unsupported_drm = int(reasons.get("unsupported_drm", 0)) if isinstance(reasons, dict) else 0
+        if not_tested != unsupported_drm:
+            fail("streams", "há streams testáveis não testados")
+        exhaustive = (
+            bool(validation.get("http_preflight_enabled"))
+            and bool(validation.get("active_probe"))
+            and not bool(validation.get("host_prefilter_enabled"))
+            and not bool(validation.get("circuit_breaker_enabled"))
+            and int(validation.get("ffmpeg_memory_limit_mib", 0)) > 0
+        )
+        if not exhaustive:
+            fail("streams", "modo exaustivo ou proteção de memória não foi aplicado")
+
+    profiles = report.get("profiles")
+    if not isinstance(profiles, dict):
+        fail("profiles", "relatório ausente ou inválido")
+    else:
+        rows = profiles.get("profiles")
+        if profiles.get("run_id") != run_id or profiles.get("status") != "completed":
+            fail("profiles", "relatório não pertence ao candidato")
+        if not isinstance(rows, list) or not rows:
+            fail("profiles", "nenhum perfil foi gerado")
+        else:
+            empty = [str(row.get("slug", "unknown")) for row in rows if int(row.get("entries", 0)) == 0]
+            metrics.update(profiles_total=len(rows), profiles_empty=len(empty))
+            if empty:
+                warnings.append(f"{len(empty)} perfis vazios: " + ", ".join(empty))
+
+    logos = report.get("logos")
+    if not isinstance(logos, dict):
+        fail("logos", "relatório ausente ou inválido")
+    else:
+        logo_total = int(logos.get("streams_total", -1))
+        accessible = int(logos.get("streams_with_accessible_logo", 0))
+        missing = int(logos.get("streams_without_accessible_logo", 0))
+        metrics.update(logos_accessible=accessible, logos_missing=missing)
+        if logos.get("run_id") != run_id or logos.get("status") != "completed":
+            fail("logos", "relatório não pertence ao candidato")
+        if logo_total != published or accessible + missing != logo_total:
+            fail("logos", "cobertura não corresponde à playlist candidata")
+        if missing:
+            warnings.append(f"{missing} streams candidatos sem logo acessível")
+
+    return {
+        "ok": not failures,
+        "run_id": run_id,
+        "metrics": metrics,
+        "warnings": warnings,
+        "failures": failures,
+    }

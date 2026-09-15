@@ -15,7 +15,15 @@ x-streamworks: &streamworks
       STREAMWORKS_UID: ${STREAMWORKS_UID:-1000}
       STREAMWORKS_GID: ${STREAMWORKS_GID:-1000}
   image: streamworks-local:${STREAMWORKS_IMAGE_TAG:-dev}
-  # servico; esta lista so troca o *upstream* dele, que antes era o
+  # Em rede customizada, o Docker mantém 127.0.0.11 para nomes de serviço e
+  # encaminha consultas externas ao servidor abaixo (visível como ExtServers
+  # em /etc/resolv.conf). Assim control-room/tor continuam resolvíveis enquanto
+  # o volume do pipeline deixa de atingir o systemd-resolved do host.
+  dns:
+    - 172.28.0.53
+  depends_on:
+    unbound:
+      condition: service_healthy
   env_file:
     - .env
   environment:

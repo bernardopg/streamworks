@@ -196,7 +196,7 @@ PY
 cd "$COMPOSE_DIR"
 docker compose config --quiet
 docker compose build control-room
-docker compose up -d --no-build control-room scheduler tor gateway
+docker compose up -d --no-build unbound control-room scheduler tor gateway
 
 echo "Stack iniciada."
 echo "  Estado operacional: $ROOT/{data,playlists,logs}"

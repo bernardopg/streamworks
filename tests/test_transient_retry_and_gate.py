@@ -3,7 +3,7 @@
 Cobre as correções aplicadas após o full de 2026-09-08
 (RuntimeError: falhas transitórias não resolvidas: 27.4%):
 - só transitório (timeout/=000/5xx) repete; 403/404 nunca repetem;
-- gate padrão é audit com teto 15%;
+- full remoto força gate enforcing com teto 15%;
 - hosts com circuito aberto viram sugestão de quarentena.
 """
 
@@ -20,7 +20,7 @@ from iptv_pipeline import (
     resolve_full_max_transient_pct,
     suggest_transient_hosts,
 )
-from iptv_quality import full_quality_gate
+from iptv_quality import full_candidate_gate, full_quality_gate
 
 
 def test_transient_for_retry_only_transient() -> None:
@@ -114,6 +114,75 @@ def test_full_gate_enforcing_blocks_high_transient() -> None:
     # 10% passa.
     validation["transient_unresolved"] = 100
     assert full_quality_gate(validation, None, max_transient_pct=15.0)["ok"] is True
+
+
+def _candidate_report() -> dict:
+    run_id = "full-1"
+    stage = {"run_id": run_id, "status": "completed"}
+    return {
+        "run_id": run_id,
+        "fetch": {**stage, "total": 10, "fail": 1, "backoff_skipped": 0},
+        "epgs": {**stage, "total": 2, "tested": 2, "invalid": 0},
+        "merge": {**stage, "entries": 5},
+        "normalize": {**stage, "entries_out": 4},
+        "validate": {
+            **stage,
+            "metrics_contract": {
+                "schema": "streamworks-validation-metrics/v1",
+                "valid": True,
+            },
+            "total_checked": 4,
+            "tested_total": 3,
+            "valid": 2,
+            "invalid": 1,
+            "not_tested": 1,
+            "not_tested_reasons": {"unsupported_drm": 1},
+            "published": 2,
+            "hysteresis": {"held": 0},
+            "transient_unresolved": 0,
+            "http_preflight_enabled": True,
+            "active_probe": True,
+            "host_prefilter_enabled": False,
+            "circuit_breaker_enabled": False,
+            "ffmpeg_memory_limit_mib": 640,
+        },
+        "profiles": {**stage, "profiles": [{"slug": "all", "entries": 2}]},
+        "logos": {
+            **stage,
+            "streams_total": 2,
+            "streams_with_accessible_logo": 1,
+            "streams_without_accessible_logo": 1,
+        },
+    }
+
+
+def test_full_candidate_gate_accepts_coherent_artifacts() -> None:
+    result = full_candidate_gate(_candidate_report())
+
+    assert result["ok"] is True
+    assert result["metrics"]["streams_tested"] == 3
+    assert result["metrics"]["streams_not_tested"] == 1
+    assert result["failures"] == []
+
+
+def test_full_candidate_gate_rejects_any_non_drm_coverage_gap() -> None:
+    report = _candidate_report()
+    report["validate"]["not_tested_reasons"] = {"host_circuit": 1}
+
+    result = full_candidate_gate(report)
+
+    assert result["ok"] is False
+    assert any("streams testáveis não testados" in failure for failure in result["failures"])
+
+
+def test_full_candidate_gate_rejects_incoherent_logo_report() -> None:
+    report = _candidate_report()
+    report["logos"]["streams_total"] = 3
+
+    result = full_candidate_gate(report)
+
+    assert result["ok"] is False
+    assert any("logos: cobertura" in failure for failure in result["failures"])
 
 
 def test_suggest_transient_hosts_lists_tripped() -> None:

@@ -35,7 +35,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from iptv_presets import VALIDATION_PRESETS
-from iptv_quality import full_quality_gate
+from iptv_quality import full_candidate_gate, full_quality_gate
 from typing import Any, Callable, Generator, Iterable, Iterator, cast
 from urllib.parse import parse_qsl, unquote, urlencode, urljoin, urlparse, urlsplit
 from urllib.request import OpenerDirector, ProxyHandler, Request, build_opener, urlopen
@@ -10167,6 +10167,17 @@ def _daily_refresh_in_run(
     report["stage_timings"] = stage_timings
     report_dir = REPORTS_DIR / report_date
     report_dir.mkdir(parents=True, exist_ok=True)
+    if _env_flag("IPTV_FULL_QUALITY_GATE", False):
+        candidate_audit = full_candidate_gate({**report, "run_id": run.run_id})
+        atomic_write_json(
+            report_dir / f"full-candidate-audit-{run.run_id}.json",
+            candidate_audit,
+        )
+        if not candidate_audit["ok"]:
+            message = "Full candidate gate: " + "; ".join(candidate_audit["failures"])
+            if resolve_full_gate_mode() == "enforcing":
+                raise RuntimeError(message)
+            feedback(f"{message} [gate_mode=audit: publicação segue]", level="warn")
     report["snapshot"] = publish_snapshot(
         run,
         source_dir=CURRENT_DIR,

@@ -11,6 +11,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import yaml
+
 CI_TOOLS = Path(__file__).resolve().parents[1] / "tools" / "ci"
 sys.path.insert(0, str(CI_TOOLS))
 
@@ -22,6 +24,16 @@ from merge_mutable_config import (  # noqa: E402
     reconcile,
     seed_sources,
 )
+
+
+def test_streamworks_services_use_the_healthy_local_resolver() -> None:
+    compose_path = CI_TOOLS.parents[1] / "deploy" / "docker" / "compose.yml"
+    compose = yaml.safe_load(compose_path.read_text(encoding="utf-8"))
+
+    for name in ("control-room", "scheduler", "telegram-bot", "pipeline-runner"):
+        service = compose["services"][name]
+        assert service["dns"] == ["172.28.0.53"]
+        assert service["depends_on"]["unbound"]["condition"] == "service_healthy"
 
 
 def test_deploy_restarts_the_resident_control_room() -> None:
@@ -88,9 +100,6 @@ def test_retention_reclaims_staging_left_by_interrupted_runs(tmp_path: Path) -> 
     Executa o trecho real do script, não uma cópia dele.
     """
     retention = (CI_TOOLS / "retention_remote.sh").read_text(encoding="utf-8")
-    code = "\n".join(
-        line for line in retention.splitlines() if not line.lstrip().startswith("#")
-    )
     # A limpeza só é segura depois do flock; nunca antes.
     step_block = retention.split('step "staging residual de execuções interrompidas"')[
         1
