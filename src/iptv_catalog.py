@@ -1009,21 +1009,25 @@ class CatalogStore:
         self.path = Path(path)
         _private_directory(self.path.parent)
         self.connection = sqlite3.connect(self.path, timeout=10, isolation_level=None)
-        self.connection.row_factory = sqlite3.Row
-        self.connection.execute("PRAGMA foreign_keys=ON")
-        self.connection.execute("PRAGMA busy_timeout=10000")
-        self.connection.execute("PRAGMA journal_mode=WAL")
-        self.connection.execute("PRAGMA synchronous=NORMAL")
-        # Os estágios registram múltiplos fatos da mesma variante/logo. Evitar
-        # repetir UPSERT+SELECT dentro da mesma conexão reduz I/O aleatório sem
-        # guardar URLs ou credenciais (as chaves são HMACs já usadas no banco).
-        self._variant_ids: dict[str, int] = {}
-        self._logo_asset_keys: dict[str, int] = {}
-        self._source_ids: dict[tuple[str, str], int] = {}
-        self._origin_payload_ids: dict[str, int] = {}
-        self._check_integrity()
-        self.migrate()
-        self._secure_database_files()
+        try:
+            self.connection.row_factory = sqlite3.Row
+            self.connection.execute("PRAGMA foreign_keys=ON")
+            self.connection.execute("PRAGMA busy_timeout=10000")
+            self.connection.execute("PRAGMA journal_mode=WAL")
+            self.connection.execute("PRAGMA synchronous=NORMAL")
+            # Os estágios registram múltiplos fatos da mesma variante/logo. Evitar
+            # repetir UPSERT+SELECT dentro da mesma conexão reduz I/O aleatório sem
+            # guardar URLs ou credenciais (as chaves são HMACs já usadas no banco).
+            self._variant_ids: dict[str, int] = {}
+            self._logo_asset_keys: dict[str, int] = {}
+            self._source_ids: dict[tuple[str, str], int] = {}
+            self._origin_payload_ids: dict[str, int] = {}
+            self._check_integrity()
+            self.migrate()
+            self._secure_database_files()
+        except BaseException:
+            self.connection.close()
+            raise
 
     def close(self) -> None:
         self._secure_database_files()

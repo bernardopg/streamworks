@@ -1337,12 +1337,15 @@ def catalog_shadow() -> Iterator[CatalogStore | None]:
     if run is None:
         yield None
         return
+    store: CatalogStore | None = None
     try:
         # Calculado tardiamente para respeitar workspaces de teste/operação que
         # redirecionam ``DATA_DIR`` sem reimportar o módulo.
         store = CatalogStore(DATA_DIR / "catalog.db")
         store.upsert_run(run)
     except Exception as exc:
+        if store is not None:
+            store.close()
         feedback(
             f"catalog: modo sombra indisponivel ({type(exc).__name__}: {exc})",
             level="warn",
