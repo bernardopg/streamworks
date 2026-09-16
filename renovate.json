@@ -126,6 +126,8 @@
       "allowedVersions": "<10"
     }
   ],
-  "prTitle": "chore(deps): {{depName}} {{newVersion}}",
+  "commitMessageTopic": "{{depName}}",
+  "commitMessageAction": "",
+  "commitMessageExtra": "{{newVersion}}",
   "prBody": "Atualização automática via Renovate. Verifique se os testes passam antes de fazer merge."
 }

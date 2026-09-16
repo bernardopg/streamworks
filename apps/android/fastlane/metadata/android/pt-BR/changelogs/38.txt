@@ -1,0 +1,1 @@
+Pipeline operacional mais resiliente, com validação fail-closed antes do cutover, observabilidade ampliada, DNS assíncrono no Docker e correções de catálogo, logos e reprodução.

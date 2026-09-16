@@ -7,6 +7,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [1.7.6] - 2026-09-15
+
 ### Adicionado (consistência operacional)
 
 - Estado estruturado por execução em `tools/ci/run_state.py`
@@ -1326,7 +1328,12 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Primeira release pública do StreamWorks Hub, pipeline Python e aplicativo
   Android/Android TV.
 
-[Não lançado]: https://gitlab.com/bernardopg/streamworks/-/compare/v1.7.1...main
+[Não lançado]: https://gitlab.com/bernardopg/streamworks/-/compare/v1.7.6...main
+[1.7.6]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.7.6
+[1.7.5]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.7.5
+[1.7.4]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.7.4
+[1.7.3]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.7.3
+[1.7.2]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.7.2
 [1.7.1]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.7.1
 [1.7.0]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.7.0
 [1.6.0]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.6.0
