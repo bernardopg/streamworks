@@ -1111,6 +1111,57 @@ def test_channel_store_logo_allowed_accepts_logo_candidates(monkeypatch) -> None
     assert store.logo_allowed("https://cdn.example/other.png") is False
 
 
+def test_channel_groups_sort_and_filter_by_country(monkeypatch) -> None:
+    store = ChannelStore()
+    monkeypatch.setattr(store, "refresh", lambda: None)
+    groups = [
+        {"key": "z", "display_name": "Zeta", "country": "BR", "variants": []},
+        {"key": "a", "display_name": "Álpha", "country": "AR", "variants": []},
+        {"key": "b", "display_name": "Beta", "country": "BR", "variants": []},
+    ]
+    store._by_category_groups = {"esportes": groups}
+    store._all_channel_groups = groups
+
+    result = store.get_channel_groups(category="esportes", sort_by="country")
+    assert [(item["country"], item["display_name"]) for item in result["groups"]] == [
+        ("AR", "Álpha"),
+        ("BR", "Beta"),
+        ("BR", "Zeta"),
+    ]
+    assert result["countries"] == [
+        {"country": "AR", "count": 1},
+        {"country": "BR", "count": 2},
+    ]
+    filtered = store.get_channel_groups(
+        category="esportes", country="BR", sort_by="country"
+    )
+    assert [item["display_name"] for item in filtered["groups"]] == ["Beta", "Zeta"]
+
+
+def test_image_payload_complete_rejects_truncated_known_formats() -> None:
+    png_prefix = b"\x89PNG\r\n\x1a\nbody"
+    assert not crs._image_payload_complete(png_prefix, "image/png")
+    assert crs._image_payload_complete(
+        png_prefix + b"\x00\x00\x00\x00IEND\xaeB`\x82",
+        "image/png",
+    )
+    assert not crs._image_payload_complete(b"not xml", "image/svg+xml")
+    assert not crs._image_payload_complete(b"<svg>", "image/svg+xml")
+    assert crs._image_payload_complete(
+        b'<svg xmlns="http://www.w3.org/2000/svg"></svg>',
+        "image/svg+xml",
+    )
+    assert not crs._image_payload_complete(b"", "image/jpeg")
+    assert crs._image_payload_complete(b"\xff\xd8body\xff\xd9\n", "image/jpeg")
+    assert not crs._image_payload_complete(b"\xff\xd8body", "image/jpg")
+    assert crs._image_payload_complete(b"GIF89abody;\n", "image/gif")
+    assert not crs._image_payload_complete(b"GIF87abody", "image/gif")
+    webp = b"RIFF" + (8).to_bytes(4, "little") + b"WEBPdata"
+    assert crs._image_payload_complete(webp, "image/webp")
+    assert not crs._image_payload_complete(webp[:-1], "image/webp")
+    assert crs._image_payload_complete(b"opaque", "image/avif; charset=binary")
+
+
 def test_channel_store_prefers_complete_snapshot(monkeypatch, tmp_path) -> None:
     import hashlib
 

@@ -98,6 +98,26 @@ fi
 echo "$(date '+%F %T %Z') lock adquirido waited=$(( $(date +%s) - lock_started ))s" \
   | tee -a "$RUNNER_LOG"
 echo "started_at=$(date -Is)" | tee -a "$RUNNER_LOG"
+
+# Contexto de conexão do momento em que o run efetivamente começa (pós-lock):
+# VPN, egress IP/país/cidade, interface, DNS e proxy. Vai para o run-state
+# (aba Operações + benchmarks) e para a notificação de início.
+CONTEXT_FILE="$LOG_DIR/connection-${RUN_UUID}.json"
+"$STATE_PY" "$ROOT/tools/ci/connection_context.py" --out "$CONTEXT_FILE" >/dev/null 2>&1 || true
+if [ -f "$CONTEXT_FILE" ]; then
+  run_state context --run-id "$RUN_UUID" --context-file "$CONTEXT_FILE" || true
+  CONTEXT_LINE="$("$STATE_PY" -c 'import json,sys; print(json.load(sys.stdin).get("summary") or "")' <"$CONTEXT_FILE" 2>/dev/null || true)"
+  # VPN ativa ⇒ o túnel absorve a concorrência como fluxo único (limiar
+  # medido: 192 conns só derrubaram DNS com a VPN DESLIGADA). Escala os
+  # workers do preset p/ 32 na full; sem VPN, calibração original vale.
+  if "$STATE_PY" -c 'import json,sys; c=json.load(sys.stdin); sys.exit(0 if (c.get("vpn") or {}).get("active") or (c.get("egress") or {}).get("mullvad_exit_ip") else 1)' <"$CONTEXT_FILE" 2>/dev/null; then
+    export IPTV_PRESET_WORKERS="${IPTV_PRESET_WORKERS_VPN:-32}"
+    echo "$(date '+%F %T %Z') VPN ativa: IPTV_PRESET_WORKERS=${IPTV_PRESET_WORKERS} (override)" \
+      | tee -a "$RUNNER_LOG"
+  fi
+else
+  CONTEXT_LINE=""
+fi
 echo "preset=${FULL_PRESET}" | tee -a "$RUNNER_LOG"
 echo "force=${FULL_FORCE}" | tee -a "$RUNNER_LOG"
 
@@ -210,9 +230,15 @@ export IPTV_HOST_CIRCUIT_PROBE_EVERY="${IPTV_HOST_CIRCUIT_PROBE_EVERY:-50}"
 export IPTV_CACHE_REUSE_INVALID="${IPTV_CACHE_REUSE_INVALID:-0}"
 export IPTV_ACTIVE_DEFERRED_RETRIES="${IPTV_ACTIVE_DEFERRED_RETRIES:-1}"
 export IPTV_ACTIVE_FIRST_PASS_TIMEOUT="${IPTV_ACTIVE_FIRST_PASS_TIMEOUT:-8}"
-# O full anterior encontrou 7.188 candidatos transitórios; 2.000 não cobriam
-# nem um terço. O teto continua explícito para impedir crescimento ilimitado.
-export IPTV_ACTIVE_DEFERRED_RETRY_LIMIT="${STREAMWORKS_FULL_DEFERRED_RETRY_LIMIT:-10000}"
+# Piso de timeout só da 2ª passagem: hosts que só respondem devagar precisam
+# de mais tempo na retentativa, não de uma tentativa igual à 1ª (diagnóstico
+# do run 65835ed0: 33,8% de recuperação com 18s indica cauda sensível a
+# timeout). 0 preserva o timeout da 1ª passagem.
+export IPTV_ACTIVE_DEFERRED_RETRY_TIMEOUT="${IPTV_ACTIVE_DEFERRED_RETRY_TIMEOUT:-24}"
+# O full de 2026-09-16/17 encontrou 11.241 candidatos transitórios; 10.000 não
+# cobriam o volume e deixaram 8.005 sem veredito (20,2% > teto de 15%). O teto
+# continua explícito para impedir crescimento ilimitado.
+export IPTV_ACTIVE_DEFERRED_RETRY_LIMIT="${STREAMWORKS_FULL_DEFERRED_RETRY_LIMIT:-15000}"
 export IPTV_FFMPEG_MEMORY_LIMIT_MIB="${IPTV_FFMPEG_MEMORY_LIMIT_MIB:-640}"
 export IPTV_FFMPEG_MAX_ALLOC_BYTES="${IPTV_FFMPEG_MAX_ALLOC_BYTES:-134217728}"
 export IPTV_FFMPEG_THREADS="${IPTV_FFMPEG_THREADS:-1}"
@@ -235,7 +261,8 @@ export IPTV_VALIDATION_CACHE_PATH="$RUN_CACHE"
 
 started="$(date +%s)"
 notificar started --info "Full-validation iniciada" \
-  "Preset: ${FULL_PRESET}. Cobertura fresca fail-closed, budget por host e retry transitório tardio. Cache anterior preservado em backup."
+  "Preset: ${FULL_PRESET}. Cobertura fresca fail-closed, budget por host e retry transitório tardio. Cache anterior preservado em backup.${CONTEXT_LINE:+
+${CONTEXT_LINE}}"
 
 set +e
 # O comando legado `full-validation` escrevia `playlists/current` em quatro

@@ -76,6 +76,7 @@ ruvector.db
 .ruff_cache/
 .venv
 .tokensave/
+.codegraph/
 
 # Local analysis and scratch notes
 /.gitlab-ci-local/

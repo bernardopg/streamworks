@@ -12,12 +12,15 @@ interface Props {
 }
 
 export default function OperationsPanel({ backendError, ...statusProps }: Props) {
+  const backendLabel = statusProps.backendState?.backend_mode === 'docker-local'
+    ? 'Docker local'
+    : 'Backend local'
   return (
     <section className="min-h-full px-[var(--page-pad)] py-7 sm:py-10" aria-label="Operações do backend">
       <div className="mx-auto w-full max-w-6xl">
         <header className="mb-6 max-w-3xl">
           <div className="mb-2 text-[10px] font-black uppercase tracking-[0.24em] text-violet-300">
-            Backend local
+            {backendLabel}
           </div>
           <h1 className="text-2xl font-black tracking-tight text-white sm:text-3xl">Operações</h1>
           <p className="mt-2 text-sm leading-6 text-ink-500">
@@ -32,7 +35,10 @@ export default function OperationsPanel({ backendError, ...statusProps }: Props)
             {backendError}
           </div>
         )}
-        <RemoteStatusPanel backendReady={statusProps.backendReady} />
+        <RemoteStatusPanel
+          backendReady={statusProps.backendReady}
+          backendState={statusProps.backendState}
+        />
         <StatusOverview {...statusProps} />
       </div>
     </section>

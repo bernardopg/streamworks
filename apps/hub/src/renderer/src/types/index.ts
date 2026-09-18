@@ -27,6 +27,8 @@ export interface Channel {
   tvg_id: string;
   /** Enriquecimento opcional do catálogo do mesmo snapshot, sem URL adicional. */
   catalog?: CatalogMetadata;
+  /** Categorias do backend às quais o canal pertence. */
+  categories?: string[];
 }
 
 export interface Category {
@@ -56,6 +58,7 @@ export interface ChannelGroup {
   qualities: Channel["quality"][];
   variant_count: number;
   catalog?: CatalogMetadata;
+  categories?: string[];
   primary: ChannelVariant;
   variants: ChannelVariant[];
 }
@@ -66,6 +69,7 @@ export interface ChannelGroupsResponse {
   total: number;
   offset: number;
   limit: number;
+  countries?: { country: string; count: number }[];
   groups: ChannelGroup[];
 }
 
@@ -102,6 +106,7 @@ export interface BackendStateResponse {
   dashboard: string;
   hls_proxy: boolean;
   web_app?: boolean;
+  backend_mode?: 'docker-local' | 'local-process' | string;
 }
 
 export interface KodiStatus {
@@ -151,6 +156,92 @@ export interface RunInsights {
     distinct_groups: number;
     top_groups: [string, number][];
   };
+}
+
+export interface RunHistoryResults {
+  total: number;
+  valid: number;
+  published: number;
+  invalid: number;
+  cache_hits: number;
+}
+
+export interface RunHistoryQuality {
+  ok: boolean;
+  errors: string[];
+  transient_pct: number;
+  held_pct: number;
+  gate_mode: string;
+  gate_max_transient_pct: number;
+  valid_drop_pct: number | null;
+}
+
+export interface RunHistoryConnection {
+  schema?: string;
+  collected_at?: string;
+  run_id?: string | null;
+  run_kind?: string | null;
+  preset?: string | null;
+  hostname?: string;
+  summary?: string;
+  egress?: {
+    ip?: string | null;
+    country?: string | null;
+    city?: string | null;
+    organization?: string | null;
+    asn_organization?: string | null;
+    mullvad_exit_ip?: boolean;
+    source?: string;
+  } | null;
+  vpn?: {
+    active?: boolean;
+    client?: string | null;
+    client_connected?: boolean;
+    client_status?: string | null;
+    default_interface?: string | null;
+    tunnel_interface?: boolean;
+  } | null;
+  dns?: {
+    resolv_conf?: string[];
+    iptv_nameservers_env?: string | null;
+    unbound?: boolean | string;
+  } | null;
+  proxy?: {
+    http_proxy?: string | null;
+    https_proxy?: string | null;
+    all_proxy?: string | null;
+    no_proxy?: string | null;
+    tor_socks?: boolean;
+    tor_reachable?: boolean;
+  } | null;
+}
+
+export interface RunHistoryEntry {
+  run_id: string;
+  kind: 'full' | 'daily' | string;
+  preset: string;
+  status: 'completed' | 'ok' | 'failed' | 'running' | 'skipped' | 'unknown' | string;
+  exit_code: number | null;
+  started_at: string;
+  finished_at: string | null;
+  duration: string | null;
+  results: RunHistoryResults | null;
+  quality: RunHistoryQuality | null;
+  connection: RunHistoryConnection | null;
+  has_snapshot: boolean;
+  is_active: boolean;
+}
+
+export interface RunHistoryResponse {
+  ok: boolean;
+  runs: RunHistoryEntry[];
+}
+
+export interface ActivateRunResponse {
+  ok: boolean;
+  error?: string;
+  run_id?: string;
+  status?: string;
 }
 
 export interface RemoteJobProgress {

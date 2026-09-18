@@ -589,6 +589,30 @@ DEFAULT_ACTIVE_FIRST_PASS_TIMEOUT = max(
 DEFAULT_ACTIVE_DEFERRED_RETRY_LIMIT = max(
     0, int(os.environ.get("IPTV_ACTIVE_DEFERRED_RETRY_LIMIT", "2000"))
 )
+# Diagnóstico de 2026-09-16/17: a 2ª passagem reusava o timeout da 1ª passagem
+# (ex.: 18s), mas hosts que só respondem sob rede congestionada precisam de
+# mais tempo, não de uma segunda tentativa igual à primeira. 0 preserva o
+# comportamento antigo (timeout da 1ª passagem); >0 vira um piso aplicado só
+# na retentativa tardia.
+DEFAULT_ACTIVE_DEFERRED_RETRY_TIMEOUT = max(
+    0, int(os.environ.get("IPTV_ACTIVE_DEFERRED_RETRY_TIMEOUT", "0"))
+)
+# Slow lane: hosts cronicamente lentos nas últimas N fulls (falha ≥6s média e
+# quase sempre inválidos) são re-testados ao FINAL do run com timeout longo, em
+# vez de pagarem timeout cheio na 1ª passada e contaminarem a fase ativa.
+# Critério conservador: o host precisa qualificar em TODAS as últimas N
+# execuções full — colapso isolado de egress não coloca ninguém na lane.
+DEFAULT_SLOW_LANE = _env_flag("IPTV_SLOW_LANE", True)
+DEFAULT_SLOW_LANE_RUNS = max(1, int(os.environ.get("IPTV_SLOW_LANE_RUNS", "3")))
+DEFAULT_SLOW_LANE_MIN_FAILS = max(
+    1, int(os.environ.get("IPTV_SLOW_LANE_MIN_FAILS", "5"))
+)
+DEFAULT_SLOW_LANE_MIN_AVG_SECONDS = max(
+    0.0, float(os.environ.get("IPTV_SLOW_LANE_MIN_AVG_SECONDS", "15"))
+)
+DEFAULT_SLOW_LANE_MAX_SUCCESS_PCT = max(
+    0.0, float(os.environ.get("IPTV_SLOW_LANE_MAX_SUCCESS_PCT", "15"))
+)
 # Full gate auditável. `audit` (padrão) sempre grava quality-*.json e só avisa;
 # `enforcing` volta a levantar RuntimeError. O teto padrão de 15% dá folga
 # sobre o colapso de 27.4% observado em 2026-09-08 até a rede/fontes
@@ -7049,15 +7073,44 @@ def validate_playlist(
         f"pendentes_para_teste={len(to_test)}"
     )
 
+    # Slow lane: URLs de hosts cronicamente lentos saem da fila principal e
+    # voltam ao final do run com timeout longo (ver _load_slow_lane_hosts).
+    # Placeholders ocupam a posição do resultado desde já; o passe tardio os
+    # sobrescreve — contrato de cobertura fresca fica intacto.
+    slow_lane_hosts: set[str] = set()
+    slow_lane_entries: list[Entry] = []
+    slow_lane_slots: dict[str, int] = {}
+    if DEFAULT_SLOW_LANE and to_test:
+        slow_lane_hosts = _load_slow_lane_hosts()
+    if slow_lane_hosts:
+        remaining_to_test: list[Entry] = []
+        for entry in to_test:
+            host = (urlparse(entry.url).hostname or "").casefold()
+            if host in slow_lane_hosts:
+                slow_lane_entries.append(entry)
+                slow_lane_slots[entry.url] = len(results)
+                results.append((entry, False, "[slow-lane] aguardando re-teste tardio"))
+            else:
+                remaining_to_test.append(entry)
+        if slow_lane_entries:
+            to_test = remaining_to_test
+            feedback(
+                f"validate: slow-lane {len(slow_lane_entries)} URLs de "
+                f"{len(slow_lane_hosts)} hosts cronicamente lentos adiadas para o fim do run",
+                level="warn",
+            )
+        else:
+            slow_lane_hosts = set()
+
     host_prefilter_skipped = 0
     host_prefilter_hosts: list[dict[str, Any]] = []
     if to_test and DEFAULT_HOST_PREFILTER:
         by_host: dict[str, list[Entry]] = {}
         for entry in to_test:
-            host = urlparse(entry.url).hostname
-            if not host:
+            prefilter_host = urlparse(entry.url).hostname
+            if not prefilter_host:
                 continue
-            by_host.setdefault(host, []).append(entry)
+            by_host.setdefault(prefilter_host, []).append(entry)
 
         blocked_hosts: dict[str, float] = {}
         probe_timeout = max(1, min(timeout, DEFAULT_HOST_PREFILTER_TIMEOUT))
@@ -7593,12 +7646,27 @@ def validate_playlist(
         )
         candidates = candidates[:DEFAULT_ACTIVE_DEFERRED_RETRY_LIMIT]
         deferred_retries_attempted = len(candidates)
+        deferred_retries_done = 0
         if candidates:
+            retry_timeout = max(timeout, DEFAULT_ACTIVE_DEFERRED_RETRY_TIMEOUT)
+            # A retentativa é HTTP puro e I/O-bound: a rede já sustenta as 64
+            # conexões do preflight, então o cap legado de 16 workers esticava
+            # a cauda silenciosa (11.699×24s/16 ≈ 4h53m de pior caso no run
+            # 26683f1d). Cap por env, default 32 — o limitador por-host (8)
+            # continua protegendo hotspots.
+            try:
+                retry_workers_cap = max(
+                    1, int(os.environ.get("IPTV_ACTIVE_DEFERRED_RETRY_WORKERS", "32"))
+                )
+            except ValueError:
+                retry_workers_cap = 32
+            retry_workers = max(1, min(workers * 2, retry_workers_cap))
             feedback(
                 "validate: iniciando segunda passagem tardia "
-                f"candidatos={len(candidates)} timeout={timeout}s"
+                f"candidatos={len(candidates)} timeout={retry_timeout}s "
+                f"workers={retry_workers} "
+                f"eta_max_s={len(candidates) * retry_timeout // retry_workers}"
             )
-            retry_workers = max(1, min(workers, 16))
             with cf.ThreadPoolExecutor(max_workers=retry_workers) as retry_pool:
                 retry_futures: dict[
                     cf.Future[tuple[bool, str, float]], tuple[int, Entry, str]
@@ -7616,7 +7684,7 @@ def validate_playlist(
                     future = retry_pool.submit(
                         _validate_stream_timed_compat,
                         entry.url,
-                        timeout,
+                        retry_timeout,
                         USER_AGENT,
                         kwargs,
                     )
@@ -7627,6 +7695,14 @@ def validate_playlist(
                         ok, detail, retry_latency = future.result()
                     except Exception as exc:
                         ok, detail, retry_latency = False, f"exception: {exc}", None
+                    deferred_retries_done += 1
+                    if deferred_retries_done % 250 == 0:
+                        feedback(
+                            "validate: segunda passagem "
+                            f"{deferred_retries_done}/{deferred_retries_attempted} "
+                            f"({deferred_retries_done / max(1, deferred_retries_attempted) * 100:.1f}%) "
+                            f"recuperados={deferred_retries_recovered}"
+                        )
                     total_latency = (latency_map.get(entry.url) or 0.0) + (
                         retry_latency or 0.0
                     )
@@ -7654,6 +7730,69 @@ def validate_playlist(
                 "validate: segunda passagem concluida "
                 f"recuperados={deferred_retries_recovered}/{deferred_retries_attempted}"
             )
+
+    slow_lane_recovered = 0
+    if DEFAULT_SLOW_LANE and slow_lane_entries:
+        lane_timeout = max(timeout, DEFAULT_ACTIVE_DEFERRED_RETRY_TIMEOUT)
+        try:
+            lane_workers_cap = max(
+                1, int(os.environ.get("IPTV_ACTIVE_DEFERRED_RETRY_WORKERS", "32"))
+            )
+        except ValueError:
+            lane_workers_cap = 32
+        lane_workers = max(1, min(workers * 2, lane_workers_cap))
+        feedback(
+            f"validate: slow-lane re-testando {len(slow_lane_entries)} URLs adiadas "
+            f"timeout={lane_timeout}s workers={lane_workers}"
+        )
+        with cf.ThreadPoolExecutor(max_workers=lane_workers) as lane_pool:
+            lane_futures: dict[
+                cf.Future[tuple[bool, str, float]], tuple[Entry, int]
+            ] = {}
+            for entry in slow_lane_entries:
+                kwargs_lane: dict[str, Any] = {"limiter": limiter, "max_retries": 0}
+                playback_headers = entry_playback_headers(entry)
+                if playback_headers:
+                    kwargs_lane["headers"] = playback_headers
+                future = lane_pool.submit(
+                    _validate_stream_timed_compat,
+                    entry.url,
+                    lane_timeout,
+                    USER_AGENT,
+                    kwargs_lane,
+                )
+                lane_futures[future] = (entry, slow_lane_slots[entry.url])
+            lane_done = 0
+            for future in cf.as_completed(lane_futures):
+                entry, slot = lane_futures[future]
+                try:
+                    ok, detail, lane_latency = future.result()
+                except Exception as exc:
+                    ok, detail, lane_latency = False, f"exception: {exc}", None
+                if ok:
+                    slow_lane_recovered += 1
+                results[slot] = (entry, ok, f"[slow-lane] {detail}")
+                if cache is not None:
+                    cache_updates.append(
+                        (
+                            entry.url,
+                            ok,
+                            f"[slow-lane] {detail}",
+                            lane_latency,
+                            cache_context_by_url.get(entry.url, ""),
+                        )
+                    )
+                lane_done += 1
+                if lane_done % 250 == 0:
+                    feedback(
+                        f"validate: slow-lane {lane_done}/{len(slow_lane_entries)} "
+                        f"recuperados={slow_lane_recovered}"
+                    )
+        flush_cache_updates(force=True)
+        feedback(
+            "validate: slow-lane concluida "
+            f"recuperados={slow_lane_recovered}/{len(slow_lane_entries)}"
+        )
 
     resource_sampler.sample(active_probes=0, queued_probes=0, force=True)
     resource_summary = resource_sampler.summary()
@@ -7841,9 +7980,9 @@ def validate_playlist(
     for entry, ok, detail in results:
         source = entry.source
         source_total[source] = source_total.get(source, 0) + 1
-        host = urlparse(entry.url).hostname
-        if host:
-            source_hosts.setdefault(source, set()).add(host)
+        stat_host = urlparse(entry.url).hostname
+        if stat_host:
+            source_hosts.setdefault(source, set()).add(stat_host)
         if _is_untested_skip(detail):
             source_not_tested[source] = source_not_tested.get(source, 0) + 1
             continue
@@ -8095,6 +8234,12 @@ def validate_playlist(
         "active_first_pass_timeout": DEFAULT_ACTIVE_FIRST_PASS_TIMEOUT,
         "deferred_retries_attempted": deferred_retries_attempted,
         "deferred_retries_recovered": deferred_retries_recovered,
+        "slow_lane": {
+            "enabled": DEFAULT_SLOW_LANE,
+            "hosts": len(slow_lane_hosts),
+            "deferred": len(slow_lane_entries),
+            "recovered": slow_lane_recovered,
+        },
         "unsupported_drm": drm_unsupported,
         "failure_classes": dict(sorted(failure_classes.items())),
         "circuit_half_open_probes": half_open_probes,
@@ -9191,6 +9336,93 @@ def _load_performance_history() -> list[dict[str, Any]]:
     return [row for row in rows if isinstance(row, dict)]
 
 
+def _load_run_connection(run_id: str) -> dict[str, Any] | None:
+    """Contexto de conexão (VPN/egress/DNS/proxy) registrado pelo runner.
+
+    O runner grava o snapshot em ``data/run-state/run-<run_id>.json`` no início
+    do run; aqui apenas refletimos no histórico de performance para permitir
+    benchmarks por egress (ex.: mesma coorte com Mullvad ligado/desligado).
+    """
+    if not run_id:
+        return None
+    safe = "".join(ch for ch in run_id if ch.isalnum() or ch in {"-", "_"})
+    if not safe or safe != run_id:
+        return None
+    state = read_json_file(DATA_DIR / "run-state" / f"run-{safe}.json", {})
+    if not isinstance(state, dict):
+        return None
+    connection = state.get("connection")
+    return connection if isinstance(connection, dict) and connection else None
+
+
+def _load_slow_lane_hosts() -> set[str]:
+    """Hosts cronicamente lentos nas últimas N execuções full.
+
+    Fonte: ``host_probe_ranking`` dos ``validation.json`` mais recentes cujo
+    ``run_kind`` seja ``full``. Critério por run (todos precisam qualificar):
+    falhas ≥ ``IPTV_SLOW_LANE_MIN_FAILS``, custo médio por falha ≥
+    ``IPTV_SLOW_LANE_MIN_AVG_SECONDS`` e taxa de sucesso <
+    ``IPTV_SLOW_LANE_MAX_SUCCESS_PCT``. Com menos de N fulls no histórico, a
+    lane fica desligada — preferimos subestimar do que adiá-la injustamente.
+    """
+    if not DEFAULT_SLOW_LANE or not REPORTS_DIR.is_dir():
+        return set()
+    date_dirs = sorted(
+        (p for p in REPORTS_DIR.iterdir() if p.is_dir()),
+        key=lambda p: p.name,
+        reverse=True,
+    )
+    qualifying: set[str] | None = None
+    used = 0
+    for directory in date_dirs:
+        path = directory / "validation.json"
+        if not path.is_file():
+            continue
+        try:
+            raw = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        if not re.search(r'"run_kind"\s*:\s*"full"', raw):
+            continue
+        try:
+            report = json.loads(raw)
+        except json.JSONDecodeError:
+            continue
+        used += 1
+        ok_hosts: set[str] = set()
+        for row in report.get("host_probe_ranking") or []:
+            if not isinstance(row, dict):
+                continue
+            if "fresh_tested" in row or "fresh_valid" in row:
+                tested = int(row.get("fresh_tested") or 0)
+                valid = int(row.get("fresh_valid") or 0)
+            else:
+                # Compatibilidade com relatórios anteriores ao contrato de
+                # métricas frescas.
+                tested = int(row.get("total") or 0)
+                valid = int(row.get("valid") or 0)
+            fails = max(0, tested - valid)
+            if fails < DEFAULT_SLOW_LANE_MIN_FAILS:
+                continue
+            wasted = float(row.get("wasted_probe_seconds") or 0)
+            if wasted / fails < DEFAULT_SLOW_LANE_MIN_AVG_SECONDS:
+                continue
+            if (
+                float(row.get("fresh_success_rate") or 0)
+                >= DEFAULT_SLOW_LANE_MAX_SUCCESS_PCT
+            ):
+                continue
+            host = str(row.get("host") or "").casefold()
+            if host:
+                ok_hosts.add(host)
+        qualifying = ok_hosts if qualifying is None else qualifying & ok_hosts
+        if not qualifying or used >= DEFAULT_SLOW_LANE_RUNS:
+            break
+    if used < DEFAULT_SLOW_LANE_RUNS or not qualifying:
+        return set()
+    return qualifying
+
+
 def _record_performance_run(
     row: dict[str, Any], keep: int = 180
 ) -> list[dict[str, Any]]:
@@ -9481,6 +9713,9 @@ def build_stats(report_date: str | None = None) -> dict:
         ),
         "health_status": performance.get("status", "unknown"),
         "quality_score": performance.get("quality_score", 0),
+        # Contexto de conexão coletado no início do run (VPN/egress/DNS/proxy):
+        # permite comparar benchmarks entre egresses (VPN on/off, DNS, proxy).
+        "connection": _load_run_connection(run_id=performance_run_id),
         "source_ranking": [
             {
                 "source": str(row.get("source", "")),
@@ -9938,6 +10173,155 @@ def snapshot_rollback(run_id: str = "", apply: bool = False) -> dict[str, object
     return result
 
 
+def _read_log_tail(path: Path, max_bytes: int = 2 * 1024 * 1024) -> str:
+    """Lê somente o fim de logs operacionais potencialmente grandes."""
+    try:
+        with path.open("rb") as handle:
+            handle.seek(0, os.SEEK_END)
+            size = handle.tell()
+            handle.seek(max(0, size - max_bytes))
+            data = handle.read(max_bytes)
+    except OSError:
+        return ""
+    return data.decode("utf-8", errors="ignore")
+
+
+def _full_run_quality(run_id: str) -> dict[str, object] | None:
+    """Retorna o relatório de quality gate mais recente para um run."""
+    if not REPORTS_DIR.is_dir():
+        return None
+    matches = sorted(REPORTS_DIR.glob(f"*/quality-{run_id}.json"), reverse=True)
+    for path in matches:
+        report = read_json_file(path, {})
+        if isinstance(report, dict) and report:
+            return report
+    return None
+
+
+def full_run_history(limit: int = 30) -> list[dict[str, object]]:
+    """Histórico de runs full/daily para a aba Operações do app.
+
+    Junta `data/pipeline-queue/history/*.json` (fila), `data/run-state/run-*.json`
+    (estado canônico), o `quality-<run_id>.json` do gate (`full_quality_gate`) e a
+    linha final `validate: concluido ...` do log correspondente. Marca qual run
+    está atualmente publicado em `playlists/current/` via o ponteiro
+    `current.json`. Somente leitura — não altera nenhum arquivo.
+    """
+    queue_dir = DATA_DIR / "pipeline-queue" / "history"
+    entries: dict[str, dict[str, object]] = {}
+    if queue_dir.is_dir():
+        for item in queue_dir.glob("*.json"):
+            data = read_json_file(item, {})
+            if isinstance(data, dict) and data.get("id"):
+                entries[str(data["id"])] = dict(data)
+
+    state_dir = DATA_DIR / "run-state"
+    if state_dir.is_dir():
+        for item in state_dir.glob("run-*.json"):
+            data = read_json_file(item, {})
+            run_id = str(data.get("run_id") or "") if isinstance(data, dict) else ""
+            if not run_id:
+                continue
+            merged = entries.get(run_id, {"id": run_id})
+            merged.update(data)
+            merged["id"] = run_id
+            entries[run_id] = merged
+
+    quality_by_run: dict[str, dict[str, object]] = {}
+    reports_dir = DATA_DIR / "reports"
+    if reports_dir.is_dir():
+        for item in reports_dir.glob("*/quality-*.json"):
+            run_id = item.stem.removeprefix("quality-")
+            quality_by_run[run_id] = read_json_file(item, {})
+
+    pointer = read_json_file(CURRENT_SNAPSHOT_POINTER, {})
+    active_run_id = (
+        str(pointer.get("run_id") or "") if isinstance(pointer, dict) else ""
+    )
+
+    results_re = re.compile(
+        r"validate: concluido total=(\d+) valid=(\d+) publicados=(\d+) "
+        r"invalid=(\d+) cache_hits=(\d+)"
+    )
+    log_dir = ROOT / "logs"
+
+    rows: list[dict[str, object]] = []
+    for run_id, data in entries.items():
+        kind = str(data.get("kind", "full"))
+        preset = str(data.get("preset", ""))
+        status = str(data.get("status", "unknown"))
+        exit_code = data.get("exit_code")
+        started_at = str(data.get("started_at") or "")
+        finished_at = str(data.get("finished_at") or "") or None
+        duration = str(data.get("duration") or "") or None
+        log_name = str(data.get("log", "")).rsplit("/", 1)[-1]
+        results: dict[str, int] | None = None
+        if log_name:
+            log_path = log_dir / log_name
+            text = _read_log_tail(log_path)
+            match = None
+            for match in results_re.finditer(text):
+                pass
+            if match:
+                total, valid, published, invalid, cache_hits = match.groups()
+                results = {
+                    "total": int(total),
+                    "valid": int(valid),
+                    "published": int(published),
+                    "invalid": int(invalid),
+                    "cache_hits": int(cache_hits),
+                }
+        quality = quality_by_run.get(run_id)
+        snapshot_dir = SNAPSHOTS_DIR / run_id
+        has_snapshot = (snapshot_dir / "manifest.json").is_file()
+        connection = (
+            data.get("connection") if isinstance(data.get("connection"), dict) else None
+        )
+        rows.append(
+            {
+                "run_id": run_id,
+                "kind": kind,
+                "preset": preset,
+                "status": status,
+                "exit_code": exit_code,
+                "started_at": started_at,
+                "finished_at": finished_at,
+                "duration": duration,
+                "results": results,
+                "quality": quality if isinstance(quality, dict) and quality else None,
+                "connection": connection,
+                "has_snapshot": has_snapshot,
+                "is_active": bool(run_id) and run_id == active_run_id,
+            }
+        )
+
+    rows.sort(key=lambda row: str(row.get("started_at") or ""), reverse=True)
+    return rows[: max(1, limit)]
+
+
+def activate_full_run(run_id: str) -> dict[str, object]:
+    """Publica manualmente um snapshot já existente (troca a lista servida).
+
+    Fina camada sobre `snapshot_rollback`, que já reconfere cada hash do
+    manifesto antes de reapontar `current.json`; aqui só traduzimos falhas em
+    uma resposta JSON estável para a aba Operações do app.
+    """
+    safe = "".join(ch for ch in run_id if ch.isalnum() or ch in {"-", "_"})
+    if not safe or safe != run_id:
+        return {"ok": False, "error": "run_id inválido"}
+    quality = _full_run_quality(run_id)
+    if quality is not None and quality.get("ok") is False:
+        return {
+            "ok": False,
+            "error": "run reprovado pelo quality gate não pode ser publicado",
+        }
+    try:
+        result = snapshot_rollback(run_id=run_id, apply=True)
+    except (FileNotFoundError, RuntimeError) as exc:
+        return {"ok": False, "error": str(exc)}
+    return {"ok": True, **result}
+
+
 # D1: cada estágio já grava o próprio relatório em ``data/reports/<dia>``.
 # Reembutir essas listas em ``daily.json`` custava 182 MB por execução em
 # produção sem acrescentar informação. O relatório em memória continua íntegro
@@ -10089,6 +10473,20 @@ def _daily_refresh_in_run(
             raise ValueError(
                 f"preset de validação inválido: {validation_preset}"
             ) from exc
+        # Override operacional de concorrência sem criar preset novo. Uso
+        # principal: full-validation com Mullvad ativo (o túnel absorve a
+        # carga como fluxo único e o exit faz o trabalho), onde o link
+        # doméstico deixou de ser o gargalo. Calibração VPN-off segue valendo
+        # quando a variável não está definida.
+        override_workers = (os.environ.get("IPTV_PRESET_WORKERS") or "").strip()
+        if override_workers:
+            try:
+                validation_kwargs["workers"] = max(1, int(override_workers))
+            except ValueError:
+                feedback(
+                    f"IPTV_PRESET_WORKERS inválido: {override_workers!r}; usando preset",
+                    level="warn",
+                )
     stage_durations: dict[str, float] = {}
     stage_timings: dict[str, dict[str, Any]] = {}
     # Data local capturada na entrada do run e congelada para todos os

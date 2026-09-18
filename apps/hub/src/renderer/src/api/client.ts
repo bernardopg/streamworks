@@ -1,4 +1,5 @@
 import type {
+  ActivateRunResponse,
   BackendStateResponse,
   CategoriesResponse,
   ChannelGroupsResponse,
@@ -6,6 +7,7 @@ import type {
   KodiStatusResponse,
   PresetsResponse,
   RemoteStatusResponse,
+  RunHistoryResponse,
   RunInsights,
 } from '@/types'
 
@@ -86,6 +88,8 @@ export async function fetchChannelGroups(opts: {
   category?: string
   q?: string
   brand?: string
+  country?: string
+  sort?: 'country'
   limit?: number
   offset?: number
 } = {}): Promise<ChannelGroupsResponse> {
@@ -95,6 +99,8 @@ export async function fetchChannelGroups(opts: {
   // O filtro de marca precisa do servidor: filtrar só as páginas já baixadas
   // mostrava um SporTV de 5 e parava de paginar.
   if (opts.brand) params.set('brand', opts.brand)
+  if (opts.country != null) params.set('country', opts.country)
+  if (opts.sort) params.set('sort', opts.sort)
   if (opts.limit != null) params.set('limit', String(opts.limit))
   if (opts.offset != null) params.set('offset', String(opts.offset))
   const qs = params.toString()
@@ -135,6 +141,14 @@ export async function fetchValidationPresets(): Promise<PresetsResponse> {
 
 export async function fetchRunInsights(signal?: AbortSignal): Promise<RunInsights> {
   return get('/api/run-insights', signal)
+}
+
+export async function fetchRunHistory(limit = 30, signal?: AbortSignal): Promise<RunHistoryResponse> {
+  return get(`/api/run-history?limit=${limit}`, signal)
+}
+
+export async function activateRun(runId: string): Promise<ActivateRunResponse> {
+  return post('/api/run-history/activate', { run_id: runId })
 }
 
 export async function apiPlay(url: string, title: string): Promise<void> {

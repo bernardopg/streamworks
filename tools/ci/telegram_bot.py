@@ -75,6 +75,15 @@ FETCH_PROGRESS_RE = re.compile(r"fetch:\s*(\d+)/(\d+)\s*\(([\d.]+)%\)")
 PREFLIGHT_PROGRESS_RE = re.compile(
     r"preflight HTTP lote (\d+)/(\d+) processado=(\d+)/(\d+)"
 )
+# 2ª passagem tardia (com telemetry de 2026-09-17): linha de início carrega o
+# pior caso de duração (eta_max_s), progresso é logado a cada 250 conclusões.
+RETRY_START_RE = re.compile(
+    r"iniciando segunda passagem tardia candidatos=(\d+) timeout=(\d+)s "
+    r"workers=(\d+) eta_max_s=(\d+)"
+)
+RETRY_PROGRESS_RE = re.compile(
+    r"segunda passagem (\d+)/(\d+) \(([\d.]+)%\) recuperados=(\d+)"
+)
 LAST_PROGRESS_NOTIFICATION = 0.0
 LAST_PROGRESS_SIGNATURE = ""
 LAST_PROGRESS_SAMPLE: tuple[float, str, int, int] | None = None
@@ -350,6 +359,10 @@ def _run_progress() -> tuple[str, str]:
         (match.start(), "preflight HTTP", match.groups())
         for match in PREFLIGHT_PROGRESS_RE.finditer(text)
     )
+    events.extend(
+        (match.start(), "2ª passagem", match.groups())
+        for match in RETRY_PROGRESS_RE.finditer(text)
+    )
     if not events:
         lines.append(
             "Progresso numérico ainda indisponível; use /logs 30 para o detalhe."
@@ -379,6 +392,18 @@ def _run_progress() -> tuple[str, str]:
             f"Etapa atual: preflight HTTP — lote {batch}/{batches}, {int(completed):,}/{int(total):,}"
         )
         signature = f"preflight:{batch}:{completed}:{total}"
+    elif stage == "2ª passagem":
+        completed, total, pct, recovered = values
+        lines.append(
+            f"Etapa atual: 2ª passagem tardia — {int(completed):,}/{int(total):,} ({float(pct):.1f}%)"
+        )
+        lines.append(f"Recuperados até agora: ✅ {int(recovered):,}")
+        eta_max = RETRY_START_RE.search(text)
+        if eta_max:
+            lines.append(
+                f"ETA máx desta etapa: ~{_duration_label(int(eta_max.group(4)))}"
+            )
+        signature = f"retry:{completed}:{total}:{recovered}"
     else:
         completed, total, pct = values
         lines.append(
@@ -471,6 +496,8 @@ def _progress_position(signature: str) -> tuple[str, int, int] | None:
             return "validação", int(fields[4]), int(fields[5])
         if fields[0] == "preflight":
             return "preflight HTTP", int(fields[2]), int(fields[3])
+        if fields[0] == "retry":
+            return "2ª passagem tardia", int(fields[1]), int(fields[2])
         if fields[0] == "fetch":
             return "fetch", int(fields[1]), int(fields[2])
     except (IndexError, ValueError):

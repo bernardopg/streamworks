@@ -151,18 +151,20 @@ describe('App', () => {
     vi.mocked(fetchCategoryBrands).mockResolvedValue({ ok: true, category: '', brands: [] })
   })
 
-  it('carrega categorias, abre player pela hero e fecha pelo Escape', async () => {
+  it('carrega categorias sem hero, abre player pelo card e fecha pelo Escape', async () => {
     const user = userEvent.setup()
     render(<App />)
 
     await user.click(screen.getByRole('button', { name: /abrir biblioteca pelo hub/i }))
 
-    await waitFor(
-      () => expect(screen.getByRole('button', { name: /hero destaque canal/i })).toBeInTheDocument(),
+    const card = await screen.findByRole(
+      'button',
+      { name: /assistir destaque canal/i },
       { timeout: 4000 },
     )
+    expect(screen.queryByRole('button', { name: /hero/i })).not.toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: /hero destaque canal/i }))
+    await user.click(card)
     expect(screen.getByRole('dialog', { name: /player mock destaque canal/i })).toBeInTheDocument()
     expect(screen.getByText(/title playing destaque canal/i)).toBeInTheDocument()
 

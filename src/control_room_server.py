@@ -22,6 +22,7 @@ import sys
 import threading
 import time
 import unicodedata
+import xml.etree.ElementTree as ElementTree
 from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import lru_cache
@@ -212,6 +213,9 @@ CATALOG_READ_TOKENS = tuple(
     if token.strip()
 )
 CONTROL_API_VERSION = 3
+BACKEND_MODE = os.environ.get("STREAMWORKS_BACKEND_MODE", "").strip() or (
+    "docker-local" if Path("/.dockerenv").exists() else "local-process"
+)
 CONTROL_API_CAPABILITIES = (
     "scoped_job_control",
     "operations_page",
@@ -219,6 +223,7 @@ CONTROL_API_CAPABILITIES = (
     "catalog_snapshot_budget",
     "catalog_snapshot_v2",
     "catalog_read_auth",
+    "run_history",
 )
 URI_ATTR_RE = re.compile(r'URI="([^"]+)"')
 mimetypes.add_type("application/manifest+json", ".webmanifest")
@@ -281,8 +286,10 @@ from iptv_pipeline import (
     SNAPSHOTS_DIR,
     USER_AGENT,
     VALIDATION_PRESETS,
+    activate_full_run,
     build_stats,
     catalog_variant_fingerprint,
+    full_run_history,
     parse_playlist_file,
     render_dashboard,
 )  # noqa: E402
@@ -1077,6 +1084,7 @@ def _build_channel_groups(
                 "quality": ch.get("quality", "SD"),
                 "tvg_id": ch.get("tvg_id", ""),
                 "catalog": ch.get("catalog", {}),
+                "categories": ch.get("categories", []),
                 "label": _variant_label(ch),
             }
         )
@@ -1121,6 +1129,13 @@ def _build_channel_groups(
                 "qualities": qualities,
                 "variant_count": len(variants),
                 "catalog": variants[0].get("catalog", {}) if variants else {},
+                "categories": sorted(
+                    {
+                        category
+                        for variant in variants
+                        for category in variant.get("categories", [])
+                    }
+                ),
                 "primary": variants[0],
                 "variants": variants,
             }
@@ -1629,6 +1644,18 @@ class ChannelStore:
             # grafia "0N" pode estar numa prateleira e a do "1" em outra.
             first_channel_aliases = _first_channel_aliases(channels)
 
+            # Persiste a associação com categorias em cada favorito salvo pela UI.
+            # Assim a primeira seção de uma categoria mostra só seus favoritos,
+            # inclusive quando o card não pertence à primeira página paginada.
+            category_memberships: dict[str, set[str]] = collections.defaultdict(set)
+            for cat, category_channels in by_category_raw.items():
+                for channel in category_channels:
+                    category_memberships[channel["id"]].add(cat)
+            for channel in channels:
+                channel["categories"] = sorted(
+                    category_memberships.get(channel["id"], set())
+                )
+
             # Pré-computa grupos por categoria (nome-base + variantes).
             by_category_groups: dict[str, list[dict]] = {
                 cat: _build_channel_groups(
@@ -1840,57 +1867,84 @@ class ChannelStore:
         limit: int = 40,
         offset: int = 0,
         brand: str = "",
+        country: str = "",
+        sort_by: str = "",
     ) -> dict:
-        """Retorna grupos de canais (nome-base + variantes), paginados por GRUPO."""
+        """Retorna grupos paginados, com filtros e países disponíveis."""
         self.refresh()
         with self._lock:
             if category and category in self._by_category_groups:
                 pool = self._by_category_groups[category]
             else:
-                # Sem categoria: agrupa o catálogo inteiro (mais caro; usado raro).
                 pool = self._all_channel_groups
 
             if brand:
-                # A sidebar filtrava só as páginas já baixadas: com 548 grupos em
-                # Esportes, escolher "SPORTV" mostrava o único card da primeira
-                # página e parava de paginar. O recorte tem de vir do servidor,
-                # que enxerga a prateleira inteira.
                 wanted = brand.strip().casefold()
                 pool = [
-                    g
-                    for g in pool
-                    if (g.get("brand") or g.get("display_name", "")).casefold()
+                    group
+                    for group in pool
+                    if (group.get("brand") or group.get("display_name", "")).casefold()
                     == wanted
                 ]
 
             if query:
-                q = query.lower()
-                # O nome exibido é UMA grafia entre as variantes do grupo. Buscar
-                # só nele escondia o card de quem digitou outra: o grupo do
-                # Premiere Clubes se exibe como "Premiere 1", e procurar por
-                # "clubes" (ou por "sportv 01") não achava nada. Os títulos das
-                # variantes e a marca entram na comparação.
+                wanted_query = query.casefold()
                 pool = [
-                    g
-                    for g in pool
-                    if q in g["display_name"].lower()
-                    or q in g.get("brand", "").lower()
-                    or q in g.get("group", "").lower()
+                    group
+                    for group in pool
+                    if wanted_query in group["display_name"].casefold()
+                    or wanted_query in group.get("brand", "").casefold()
+                    or wanted_query in group.get("group", "").casefold()
                     or any(
-                        q in v.get("title", "").lower()
-                        or q in v.get("source", "").lower()
-                        for v in g["variants"]
+                        wanted_query in variant.get("title", "").casefold()
+                        or wanted_query in variant.get("source", "").casefold()
+                        for variant in group["variants"]
                     )
                 ]
+
+            country_counts = collections.Counter(
+                str(group.get("country") or "").upper() for group in pool
+            )
+            countries = [
+                {"country": code, "count": count}
+                for code, count in sorted(country_counts.items())
+            ]
+
+            if country:
+                wanted_country = country.strip().upper()
+                if wanted_country == "__UNKNOWN__":
+                    wanted_country = ""
+                pool = [
+                    group
+                    for group in pool
+                    if str(group.get("country") or "").upper() == wanted_country
+                ]
+
+            if sort_by == "country":
+                pool = sorted(
+                    pool,
+                    key=lambda group: (
+                        not bool(group.get("country")),
+                        str(group.get("country") or ""),
+                        str(group.get("display_name") or "").casefold(),
+                        str(group.get("key") or ""),
+                    ),
+                )
 
             total = len(pool)
             limit = min(max(1, limit), 200)
             offset = max(0, offset)
             page = [
-                {k: v for k, v in g.items() if not k.startswith("_")}
-                for g in pool[offset : offset + limit]
+                {key: value for key, value in group.items() if not key.startswith("_")}
+                for group in pool[offset : offset + limit]
             ]
-            return {"total": total, "offset": offset, "limit": limit, "groups": page}
+            return {
+                "total": total,
+                "offset": offset,
+                "limit": limit,
+                "countries": countries,
+                "groups": page,
+            }
 
     def get_category_brands(self, category: str) -> dict:
         """Lista completa de marcas (emissoras) de uma categoria, com contagem
@@ -2374,6 +2428,7 @@ _MUTATING_PATHS = {
     "/api/validate",
     "/api/cancel",
     "/api/config/save",
+    "/api/run-history/activate",
     *_PIPELINE_ENDPOINTS,
 }
 
@@ -2531,6 +2586,31 @@ def _logo_cache_paths(url: str) -> tuple[Path, Path]:
     return LOGO_CACHE_DIR / f"{key}.bin", LOGO_CACHE_DIR / f"{key}.json"
 
 
+def _image_payload_complete(data: bytes, content_type: str) -> bool:
+    """Rejeita imagens truncadas antes que entrem no cache persistente."""
+    media_type = content_type.partition(";")[0].strip().lower()
+    if not data:
+        return False
+    if media_type == "image/png" and data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return data.endswith(b"\x00\x00\x00\x00IEND\xaeB`\x82")
+    if media_type in {"image/jpeg", "image/jpg"} and data.startswith(b"\xff\xd8"):
+        return data.rstrip().endswith(b"\xff\xd9")
+    if media_type == "image/gif" and data.startswith((b"GIF87a", b"GIF89a")):
+        return data.rstrip().endswith(b";")
+    if media_type == "image/webp" and len(data) >= 12 and data[:4] == b"RIFF":
+        return data[8:12] == b"WEBP" and int.from_bytes(data[4:8], "little") + 8 == len(
+            data
+        )
+    if media_type == "image/svg+xml":
+        if not data.lstrip().startswith(b"<"):
+            return False
+        try:
+            ElementTree.fromstring(data)
+        except ElementTree.ParseError:
+            return False
+    return True
+
+
 def _read_logo_proxy_cache(url: str) -> tuple[bytes, str] | None:
     body_path, meta_path = _logo_cache_paths(url)
     try:
@@ -2545,7 +2625,9 @@ def _read_logo_proxy_cache(url: str) -> tuple[bytes, str] | None:
         if not content_type.startswith("image/") or size <= 0 or size > LOGO_MAX_BYTES:
             return None
         data = body_path.read_bytes()
-        if len(data) != size:
+        if len(data) != size or not _image_payload_complete(data, content_type):
+            body_path.unlink(missing_ok=True)
+            meta_path.unlink(missing_ok=True)
             return None
         # O scanner poda por LRU aproximado; logos realmente usadas ficam novas.
         os.utime(body_path, None)
@@ -2644,17 +2726,26 @@ def _logo_proxy_response(
                     handler, HTTPStatus.BAD_GATEWAY, "logo upstream nao e imagem"
                 )
                 return
+            expected_length = resp.headers.get("Content-Length")
             data = _read_limited_response(resp, LOGO_MAX_BYTES)
-    except ValueError:
+            if expected_length and int(expected_length) != len(data):
+                raise ValueError("incomplete image response")
+            if not _image_payload_complete(data, ct):
+                raise ValueError("incomplete image payload")
+    except ValueError as exc:
+        incomplete = "incomplete image" in str(exc)
         _log_http_event(
             handler,
             "logo_proxy",
             status=502,
-            reason="upstream_too_large",
+            reason="upstream_incomplete_image" if incomplete else "upstream_too_large",
             logo_host=parsed.hostname,
             limit=LOGO_MAX_BYTES,
         )
-        _safe_send_error(handler, HTTPStatus.BAD_GATEWAY, "logo upstream excede limite")
+        message = (
+            "logo upstream incompleta" if incomplete else "logo upstream excede limite"
+        )
+        _safe_send_error(handler, HTTPStatus.BAD_GATEWAY, message)
         return
     except HTTPError as exc:
         code = exc.code
@@ -3969,6 +4060,7 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                     "dashboard": str(DASHBOARD_FILE),
                     "hls_proxy": True,
                     "web_app": (WEB_APP_DIR / "index.html").is_file(),
+                    "backend_mode": BACKEND_MODE,
                 }
                 json_response(
                     self,
@@ -3980,6 +4072,20 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
 
             if parsed.path == "/api/run-insights":
                 json_response(self, latest_run_insights(), cache_control="no-cache")
+                return
+
+            if parsed.path == "/api/run-history":
+                query = parse_qs(parsed.query)
+                try:
+                    limit = int(query.get("limit", ["30"])[0])
+                except (TypeError, ValueError):
+                    limit = 30
+                limit = max(1, min(100, limit))
+                json_response(
+                    self,
+                    {"ok": True, "runs": full_run_history(limit=limit)},
+                    cache_control="no-cache",
+                )
                 return
 
             if parsed.path == "/api/categories":
@@ -4016,13 +4122,21 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                 cat = query.get("category", [""])[0].strip()
                 q = query.get("q", [""])[0].strip()
                 brand = query.get("brand", [""])[0].strip()
+                country = query.get("country", [""])[0].strip()
+                sort_by = query.get("sort", [""])[0].strip()
                 try:
                     limit = min(int(query.get("limit", ["40"])[0]), 200)
                     offset = max(int(query.get("offset", ["0"])[0]), 0)
                 except (ValueError, IndexError):
                     limit, offset = 40, 0
                 result = store.get_channel_groups(
-                    category=cat, query=q, limit=limit, offset=offset, brand=brand
+                    category=cat,
+                    query=q,
+                    limit=limit,
+                    offset=offset,
+                    brand=brand,
+                    country=country,
+                    sort_by=sort_by,
                 )
                 json_response(
                     self, {"ok": True, "run_id": store.published_run_id(), **result}
@@ -4267,6 +4381,21 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                 if parsed.path == "/api/stop":
                     state = mpv.stop()
                     json_response(self, {"ok": True, "mpv": state})
+                    return
+
+                if parsed.path == "/api/run-history/activate":
+                    run_id = str(payload.get("run_id", "")).strip()
+                    if not run_id:
+                        json_response(
+                            self,
+                            {"ok": False, "error": "run_id obrigatorio"},
+                            status=400,
+                        )
+                        return
+                    activation = activate_full_run(run_id)
+                    json_response(
+                        self, activation, status=200 if activation.get("ok") else 409
+                    )
                     return
 
                 if parsed.path == "/api/kodi/setup":

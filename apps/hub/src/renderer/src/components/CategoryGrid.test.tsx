@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { AppContext } from '@/context/AppContext'
 import { channelToGroup } from '@/lib/groups'
@@ -42,6 +42,53 @@ describe('CategoryGrid', () => {
 
     expect(screen.getAllByRole('button', { name: /assistir sportv/i })).toHaveLength(1)
     expect(consoleError).not.toHaveBeenCalled()
+  })
+
+  it('mostra favoritos primeiro e países em ordem alfabética', async () => {
+    const argentina = {
+      ...channelToGroup({ ...sportv, id: 'zeta', title: 'Zeta Sports', categories: ['esportes'] }),
+      country: 'AR',
+    }
+    const brasil = {
+      ...channelToGroup({ ...sportv, id: 'alpha', title: 'Alpha Sports', categories: ['esportes'] }),
+      country: 'BR',
+    }
+    vi.mocked(fetchChannelGroups).mockResolvedValue({
+      ok: true,
+      total: 1,
+      offset: 0,
+      limit: 60,
+      countries: [{ country: 'AR', count: 1 }, { country: 'BR', count: 1 }],
+      groups: [argentina],
+    })
+
+    render(
+      <AppContext.Provider value={{
+        favorites: [brasil.primary], isFavorite: id => id === brasil.primary.id, toggleFavorite: vi.fn(),
+        history: [], pushHistory: vi.fn(), removeHistory: vi.fn(), clearHistory: vi.fn(),
+        nowPlaying: null, mpvAvailable: true,
+      }}>
+        <CategoryGrid
+          category={{ slug: 'esportes', title: 'Esportes', count: 2 }}
+          groups={[brasil, argentina]}
+          countries={[{ country: 'BR', count: 1 }, { country: 'AR', count: 1 }]}
+          brandFilter={null}
+          onPlay={vi.fn()}
+          onClearBrand={vi.fn()}
+        />
+      </AppContext.Provider>,
+    )
+
+    expect(screen.getAllByRole('heading', { level: 3 }).map(heading => heading.textContent)).toEqual([
+      'Favoritos',
+      '🇦🇷 Argentina',
+    ])
+    expect(screen.getAllByRole('button', { name: /assistir alpha sports/i })).toHaveLength(1)
+
+    fireEvent.click(screen.getByRole('button', { name: /argentina/i }))
+    await waitFor(() => expect(fetchChannelGroups).toHaveBeenCalledWith(
+      expect.objectContaining({ category: 'esportes', country: 'AR', sort: 'country' }),
+    ))
   })
 
   it('pede o recorte da marca ao servidor em vez de filtrar a página carregada', async () => {

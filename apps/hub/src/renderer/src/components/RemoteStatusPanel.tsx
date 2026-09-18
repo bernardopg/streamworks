@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { fetchRemoteStatus } from '@/api/client'
-import type { RemoteJobStatus, RemoteStatusResponse } from '@/types'
+import type { BackendStateResponse, RemoteJobStatus, RemoteStatusResponse } from '@/types'
 
 const POLL_INTERVAL_MS = 30_000
 
@@ -24,14 +24,20 @@ function jobLabel(job: RemoteJobStatus): string {
   return job.kind
 }
 
-export default function RemoteStatusPanel({ backendReady }: { backendReady: boolean }) {
+export default function RemoteStatusPanel({ backendReady, backendState }: {
+  backendReady: boolean
+  backendState: BackendStateResponse | null
+}) {
   const [status, setStatus] = useState<RemoteStatusResponse | null>(null)
   const [loading, setLoading] = useState(true)
+  const remoteDisabledRef = useRef(false)
 
   const refresh = useCallback(async () => {
     if (!backendReady) return
     try {
-      setStatus(await fetchRemoteStatus())
+      const next = await fetchRemoteStatus()
+      remoteDisabledRef.current = next.configured === false
+      setStatus(next)
     } catch (error) {
       setStatus({
         ok: false,
@@ -49,7 +55,9 @@ export default function RemoteStatusPanel({ backendReady }: { backendReady: bool
       return
     }
     void refresh()
-    const timer = window.setInterval(() => void refresh(), POLL_INTERVAL_MS)
+    const timer = window.setInterval(() => {
+      if (!remoteDisabledRef.current) void refresh()
+    }, POLL_INTERVAL_MS)
     return () => window.clearInterval(timer)
   }, [backendReady, refresh])
 
@@ -60,16 +68,41 @@ export default function RemoteStatusPanel({ backendReady }: { backendReady: bool
 
   if (loading) {
     return (
-      <section className="mb-5 animate-pulse rounded-2xl border border-sky-400/10 bg-sky-400/[0.035] p-5" aria-label="Carregando status do droplet">
+      <section className="mb-5 animate-pulse rounded-2xl border border-sky-400/10 bg-sky-400/[0.035] p-5" aria-label="Detectando backend ativo">
         <div className="h-4 w-40 rounded bg-white/10" />
         <div className="mt-4 h-16 rounded-xl bg-white/[0.04]" />
       </section>
     )
   }
 
+  if (status?.configured === false) {
+    const docker = backendState?.backend_mode === 'docker-local'
+    return (
+      <section className="mb-5 rounded-2xl border border-emerald-400/20 bg-emerald-400/[0.05] p-5" aria-label="Backend local ativo">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <div className="flex items-center gap-2 text-[10px] font-black uppercase tracking-[0.2em] text-emerald-300">
+              <span className="h-2 w-2 rounded-full bg-emerald-300" />
+              Backend detectado automaticamente
+            </div>
+            <h2 className="mt-1.5 text-xl font-black text-white">
+              {docker ? 'Docker local' : 'Processo local'}
+            </h2>
+            <p className="mt-1 text-sm text-ink-400">
+              Operações conectadas ao serviço em 127.0.0.1:8472. Nenhum backend remoto configurado.
+            </p>
+          </div>
+          <span className="w-fit rounded-full border border-emerald-400/20 bg-emerald-400/10 px-3 py-1 text-[10px] font-black uppercase tracking-wider text-emerald-200">
+            {backendReady ? 'Ativo' : 'Iniciando'}
+          </span>
+        </div>
+      </section>
+    )
+  }
+
   if (!status?.ok) {
     return (
-      <section className="mb-5 rounded-2xl border border-amber-400/20 bg-amber-400/[0.05] p-5" aria-label="Status do droplet indisponível">
+      <section className="mb-5 rounded-2xl border border-amber-400/20 bg-amber-400/[0.05] p-5" aria-label="Status remoto indisponível">
         <div className="flex items-center justify-between gap-3">
           <div>
             <div className="text-[10px] font-black uppercase tracking-[0.2em] text-amber-300">DigitalOcean</div>

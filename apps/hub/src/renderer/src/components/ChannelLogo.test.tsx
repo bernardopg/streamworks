@@ -1,5 +1,5 @@
-import { fireEvent, render, screen } from '@testing-library/react'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Channel } from '@/types'
 import ChannelLogo from './ChannelLogo'
 
@@ -37,6 +37,17 @@ describe('ChannelLogo', () => {
       'src',
       'http://127.0.0.1:8472/api/logo-proxy?url=https%3A%2F%2Fcdn.example%2Fespn.png',
     )
+  })
+
+  it('mantém fallback estável até a imagem terminar de decodificar', async () => {
+    render(<ChannelLogo channel={channel} />)
+
+    const image = screen.getByAltText('ESPN HD')
+    expect(image).toHaveClass('invisible')
+    Object.defineProperty(image, 'decode', { value: vi.fn().mockResolvedValue(undefined) })
+    fireEvent.load(image)
+
+    await waitFor(() => expect(image).toHaveClass('visible'))
   })
 
   it('tenta o proximo candidato quando a logo principal falha', () => {

@@ -142,13 +142,25 @@ elapsed() {
   echo "=============================================="
 } | tee -a "$LOG_FILE"
 
+# Contexto de conexão (VPN/egress/DNS/proxy) do início do run — vai para o
+# run-state (aba Operações + benchmarks) e para a notificação de início.
+CONTEXT_FILE="$LOG_DIR/connection-${RUN_UUID}.json"
+"$STATE_PY" "$ROOT/tools/ci/connection_context.py" --out "$CONTEXT_FILE" >/dev/null 2>&1 || true
+if [ -f "$CONTEXT_FILE" ]; then
+  CONTEXT_LINE="$("$STATE_PY" -c 'import json,sys; print(json.load(sys.stdin).get("summary") or "")' <"$CONTEXT_FILE" 2>/dev/null || true)"
+else
+  CONTEXT_LINE=""
+fi
+
 run_state start --run-id "$RUN_UUID" --kind daily --preset "$PRESET" \
-  --slot "$RUN_SLOT" --log "$LOG_FILE" --requested-by "$REQUESTED_BY"
+  --slot "$RUN_SLOT" --log "$LOG_FILE" --requested-by "$REQUESTED_BY" \
+  ${CONTEXT_FILE:+--context-file "$CONTEXT_FILE"}
 
 notificar started --info "Pipeline iniciado" "Run: ${RUN_UUID}
 Data de referência: ${DATE} (${PIPELINE_TZ})
 Início: ${STARTED_AT} / ${STARTED_AT_DISPLAY}
-Preset: ${PRESET}
+Preset: ${PRESET}${CONTEXT_LINE:+
+${CONTEXT_LINE}}
 Você será avisado ao concluir."
 
 # ── Execução do pipeline ────────────────────────────────────────────────────

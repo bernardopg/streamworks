@@ -71,6 +71,7 @@ def record_start(
     log: str = "",
     requested_by: str = "scheduler",
     started_at: str | None = None,
+    connection: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     if kind not in RUN_KINDS:
         raise ValueError(f"kind inválido: {kind}")
@@ -89,12 +90,38 @@ def record_start(
         "duration": None,
         "log": log or None,
     }
+    if isinstance(connection, dict) and connection:
+        payload["connection"] = connection
     path = state_path(root, run_id)
     existing = _read(path)
     if existing.get("started_at"):
         payload["started_at"] = existing["started_at"]
     _atomic_write(path, payload)
     _atomic_write(_state_dir(root) / f"latest-{kind}.json", payload)
+    return payload
+
+
+def record_connection(
+    root: Path, *, run_id: str, connection: dict[str, Any]
+) -> dict[str, Any]:
+    """Anexa/atualiza o contexto de conexão de um run já registrado.
+
+    A full coleta o contexto só depois de adquirir o lock (o estado inicial
+    nasce antes, para o watchdog enxergar o run), então este update pontual
+    preenche ``connection`` sem tocar nos demais campos.
+    """
+    if not isinstance(connection, dict) or not connection:
+        raise ValueError("connection vazio")
+    path = state_path(root, run_id)
+    payload = _read(path)
+    if not payload:
+        raise FileNotFoundError(f"run sem estado inicial: {run_id}")
+    payload["connection"] = connection
+    payload["updated_at"] = now_iso()
+    _atomic_write(path, payload)
+    _atomic_write(
+        _state_dir(root) / f"latest-{payload.get('kind', 'full')}.json", payload
+    )
     return payload
 
 
@@ -170,6 +197,15 @@ def _parser() -> argparse.ArgumentParser:
     start.add_argument("--log", default="")
     start.add_argument("--requested-by", default="scheduler")
     start.add_argument("--started-at")
+    start.add_argument(
+        "--context-file",
+        type=Path,
+        help="JSON do connection_context.py embutido como ``connection``",
+    )
+
+    context = sub.add_parser("context", help="anexa contexto de conexão a um run")
+    context.add_argument("--run-id", required=True)
+    context.add_argument("--context-file", type=Path, required=True)
 
     finish = sub.add_parser("finish")
     finish.add_argument("--run-id", required=True)
@@ -186,6 +222,16 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _load_context(path: Path | None) -> dict[str, Any] | None:
+    if path is None:
+        return None
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    return value if isinstance(value, dict) and value else None
+
+
 def main() -> int:
     args = _parser().parse_args()
     if args.command == "start":
@@ -198,6 +244,14 @@ def main() -> int:
             log=args.log,
             requested_by=args.requested_by,
             started_at=args.started_at,
+            connection=_load_context(args.context_file),
+        )
+    elif args.command == "context":
+        connection = _load_context(args.context_file)
+        if not connection:
+            raise SystemExit(f"contexto ausente ou inválido: {args.context_file}")
+        payload = record_connection(
+            args.root, run_id=args.run_id, connection=connection
         )
     elif args.command == "finish":
         payload = record_finish(

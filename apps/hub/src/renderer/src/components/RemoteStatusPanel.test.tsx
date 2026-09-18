@@ -36,7 +36,7 @@ describe('RemoteStatusPanel', () => {
       last_pipeline: { status: 'ok', duration: '0h09m' },
     })
 
-    render(<RemoteStatusPanel backendReady={true} />)
+    render(<RemoteStatusPanel backendReady={true} backendState={null} />)
 
     await waitFor(() => expect(screen.getByText('Full-validation exaustiva')).toBeInTheDocument())
     expect(screen.getByText('1.84%')).toBeInTheDocument()
@@ -53,9 +53,18 @@ describe('RemoteStatusPanel', () => {
       error: 'status remoto não configurado',
     })
 
-    render(<RemoteStatusPanel backendReady={true} />)
+    render(<RemoteStatusPanel
+      backendReady={true}
+      backendState={{
+        ok: true,
+        dashboard: '',
+        hls_proxy: true,
+        backend_mode: 'docker-local',
+        mpv: { running: false, socket: '' },
+      }}
+    />)
 
-    await waitFor(() => expect(screen.getByText('Status remoto indisponível')).toBeInTheDocument())
-    expect(screen.getByText('status remoto não configurado')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByText('Docker local')).toBeInTheDocument())
+    expect(screen.getByText(/nenhum backend remoto configurado/i)).toBeInTheDocument()
   })
 })
