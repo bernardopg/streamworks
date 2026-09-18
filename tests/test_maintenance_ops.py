@@ -173,6 +173,199 @@ def test_snapshot_rollback_refuses_corrupted_snapshot(project_env, monkeypatch):
     assert json.loads(pointer.read_text(encoding="utf-8"))["run_id"] == "run-live"
 
 
+def test_full_run_history_merges_queue_state_quality_and_log(project_env, monkeypatch):
+    data_dir = project_env["data"]
+    root = project_env["tmp"]
+    logs_dir = root / "logs"
+    logs_dir.mkdir()
+    (data_dir / "pipeline-queue" / "history").mkdir(parents=True)
+    (data_dir / "run-state").mkdir(parents=True)
+    snapshots = project_env["tmp"] / "snapshots"
+    monkeypatch.setattr(iptv_pipeline, "ROOT", root)
+    monkeypatch.setattr(iptv_pipeline, "SNAPSHOTS_DIR", snapshots)
+    pointer = project_env["tmp"] / "current.json"
+    pointer.write_text(json.dumps({"run_id": "run-failed"}), encoding="utf-8")
+    monkeypatch.setattr(iptv_pipeline, "CURRENT_SNAPSHOT_POINTER", pointer)
+
+    (data_dir / "pipeline-queue" / "history" / "run-failed.json").write_text(
+        json.dumps({"id": "run-failed", "kind": "full", "preset": "sweet-daily"}),
+        encoding="utf-8",
+    )
+    (data_dir / "run-state" / "run-run-failed.json").write_text(
+        json.dumps(
+            {
+                "run_id": "run-failed",
+                "status": "failed",
+                "exit_code": 1,
+                "started_at": "2026-09-17T01:00:00+00:00",
+                "finished_at": "2026-09-17T02:00:00+00:00",
+                "duration": "1h00m",
+                "log": "/opt/streamworks/logs/full-run-failed.log",
+            }
+        ),
+        encoding="utf-8",
+    )
+    (logs_dir / "full-run-failed.log").write_text(
+        "[info] validate: concluido total=100 valid=60 publicados=60 invalid=40 cache_hits=0\n",
+        encoding="utf-8",
+    )
+    (data_dir / "reports" / "2026-09-17").mkdir(parents=True)
+    (data_dir / "reports" / "2026-09-17" / "quality-run-failed.json").write_text(
+        json.dumps(
+            {
+                "ok": False,
+                "errors": ["falhas transitórias não resolvidas: 22.0%"],
+                "transient_pct": 22.0,
+                "held_pct": 0.0,
+                "gate_mode": "enforcing",
+                "gate_max_transient_pct": 15.0,
+                "valid_drop_pct": None,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    rows = iptv_pipeline.full_run_history(limit=10)
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["run_id"] == "run-failed"
+    assert row["status"] == "failed"
+    assert row["results"] == {
+        "total": 100,
+        "valid": 60,
+        "published": 60,
+        "invalid": 40,
+        "cache_hits": 0,
+    }
+    assert row["quality"]["transient_pct"] == 22.0
+    assert row["is_active"] is True
+    assert row["has_snapshot"] is False
+
+
+def test_run_history_helpers_handle_missing_and_partial_data(project_env, monkeypatch):
+    data_dir = project_env["data"]
+    root = project_env["tmp"]
+    monkeypatch.setattr(iptv_pipeline, "ROOT", root)
+    snapshots = root / "snapshots"
+    monkeypatch.setattr(iptv_pipeline, "SNAPSHOTS_DIR", snapshots)
+    pointer = root / "current.json"
+    pointer.write_text("[]", encoding="utf-8")
+    monkeypatch.setattr(iptv_pipeline, "CURRENT_SNAPSHOT_POINTER", pointer)
+
+    assert iptv_pipeline._load_run_connection("") is None
+    assert iptv_pipeline._load_run_connection("../unsafe") is None
+    assert iptv_pipeline._load_run_connection("missing") is None
+    state_dir = data_dir / "run-state"
+    state_dir.mkdir()
+    (state_dir / "run-invalid.json").write_text("[]", encoding="utf-8")
+    assert iptv_pipeline._load_run_connection("invalid") is None
+    (state_dir / "run-empty-connection.json").write_text("{}", encoding="utf-8")
+    assert iptv_pipeline._load_run_connection("empty-connection") is None
+    (state_dir / "run-connected.json").write_text(
+        json.dumps({"connection": {"summary": "Mullvad ligada"}}),
+        encoding="utf-8",
+    )
+    assert iptv_pipeline._load_run_connection("connected") == {
+        "summary": "Mullvad ligada"
+    }
+
+    assert iptv_pipeline._read_log_tail(root / "missing.log") == ""
+    large = root / "large.log"
+    large.write_bytes(b"prefix\xff" + b"x" * 32 + b"tail")
+    assert iptv_pipeline._read_log_tail(large, max_bytes=12) == "xxxxxxxx tail".replace(
+        " ", ""
+    )
+
+    assert iptv_pipeline._full_run_quality("missing") is None
+    reports = data_dir / "reports" / "2026-09-18"
+    reports.mkdir(parents=True, exist_ok=True)
+    (reports / "quality-empty.json").write_text("{}", encoding="utf-8")
+    assert iptv_pipeline._full_run_quality("empty") is None
+    (reports / "quality-approved.json").write_text(
+        json.dumps({"ok": True}), encoding="utf-8"
+    )
+    assert iptv_pipeline._full_run_quality("approved") == {"ok": True}
+
+    queue_dir = data_dir / "pipeline-queue" / "history"
+    queue_dir.mkdir(parents=True)
+    (queue_dir / "ignored.json").write_text("{}", encoding="utf-8")
+    (queue_dir / "older.json").write_text(
+        json.dumps({"id": "older", "started_at": "2026-09-17T01:00:00Z"}),
+        encoding="utf-8",
+    )
+    (state_dir / "run-newer.json").write_text(
+        json.dumps(
+            {
+                "run_id": "newer",
+                "kind": "daily",
+                "started_at": "2026-09-18T01:00:00Z",
+                "connection": "invalid",
+                "log": "no-summary.log",
+            }
+        ),
+        encoding="utf-8",
+    )
+    (state_dir / "run-empty.json").write_text("{}", encoding="utf-8")
+    (root / "logs").mkdir()
+    (root / "logs" / "no-summary.log").write_text("sem resumo\n", encoding="utf-8")
+    (snapshots / "newer").mkdir(parents=True)
+    (snapshots / "newer" / "manifest.json").write_text("{}", encoding="utf-8")
+
+    rows = iptv_pipeline.full_run_history(limit=0)
+
+    assert len(rows) == 1
+    assert rows[0]["run_id"] == "newer"
+    assert rows[0]["kind"] == "daily"
+    assert rows[0]["results"] is None
+    assert rows[0]["quality"] is None
+    assert rows[0]["connection"] is None
+    assert rows[0]["has_snapshot"] is True
+    assert rows[0]["is_active"] is False
+
+
+def test_activate_full_run_publishes_verified_snapshot(project_env, monkeypatch):
+    snapshots = project_env["tmp"] / "snapshots"
+    _publish_snapshot_dir(snapshots, "run-new", body="#EXTM3U\nnew\n", stamp_offset=60)
+    pointer = project_env["tmp"] / "current.json"
+    pointer.write_text(json.dumps({"run_id": "run-old"}), encoding="utf-8")
+    legacy_current = project_env["current"]
+    monkeypatch.setattr(iptv_pipeline, "SNAPSHOTS_DIR", snapshots)
+    monkeypatch.setattr(iptv_pipeline, "CURRENT_SNAPSHOT_POINTER", pointer)
+    monkeypatch.setattr(iptv_pipeline, "CURRENT_DIR", legacy_current)
+
+    result = iptv_pipeline.activate_full_run("run-new")
+    assert result["ok"] is True
+    assert result["status"] == "rolled_back"
+    assert json.loads(pointer.read_text(encoding="utf-8"))["run_id"] == "run-new"
+    assert (legacy_current / "functional.m3u").read_text() == "#EXTM3U\nnew\n"
+
+    missing = iptv_pipeline.activate_full_run("does-not-exist")
+    assert missing["ok"] is False
+    assert "error" in missing
+
+    invalid = iptv_pipeline.activate_full_run("../etc/passwd")
+    assert invalid == {"ok": False, "error": "run_id inválido"}
+
+
+def test_activate_full_run_refuses_failed_quality_gate(project_env, monkeypatch):
+    snapshots = project_env["tmp"] / "snapshots"
+    _publish_snapshot_dir(snapshots, "run-rejected", body="#EXTM3U\nrejected\n")
+    monkeypatch.setattr(iptv_pipeline, "SNAPSHOTS_DIR", snapshots)
+    reports = project_env["data"] / "reports" / "2026-09-18"
+    reports.mkdir(parents=True)
+    (reports / "quality-run-rejected.json").write_text(
+        json.dumps({"ok": False, "errors": ["transient_pct acima do teto"]}),
+        encoding="utf-8",
+    )
+
+    result = iptv_pipeline.activate_full_run("run-rejected")
+
+    assert result == {
+        "ok": False,
+        "error": "run reprovado pelo quality gate não pode ser publicado",
+    }
+
+
 def test_apply_logo_overrides_fills_only_missing_logo(project_env):
     current = project_env["current"]
     content = (

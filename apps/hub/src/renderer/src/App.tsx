@@ -6,7 +6,6 @@ import { AppContext } from '@/context/AppContext'
 import { useFavorites } from '@/hooks/useFavorites'
 import { useHistory } from '@/hooks/useHistory'
 import Sidebar, { SYSTEM_SLUGS } from '@/components/Sidebar'
-import Hero from '@/components/Hero'
 import CategoryRow from '@/components/CategoryRow'
 import CategoryGrid from '@/components/CategoryGrid'
 import EmptyState from '@/components/EmptyState'
@@ -24,6 +23,7 @@ import { customCategorySlug, useSidebarPreferences } from '@/hooks/useSidebarPre
 interface CategoryData {
   category: Category
   groups: ChannelGroup[]
+  countries: { country: string; count: number }[]
   loaded: boolean
 }
 
@@ -208,11 +208,16 @@ export default function App() {
 
     requestedCategorySlugs.current.add(slug)
     try {
-      const res = await fetchChannelGroups({ category: slug, limit: 40 })
+      const res = await fetchChannelGroups({ category: slug, sort: 'country', limit: 60 })
       if (res.ok) {
         setCategoryData(prev => {
           const next = new Map(prev)
-          next.set(slug, { category: cat, groups: res.groups, loaded: true })
+          next.set(slug, {
+            category: cat,
+            groups: res.groups,
+            countries: res.countries ?? [],
+            loaded: true,
+          })
           return next
         })
       } else {
@@ -301,13 +306,24 @@ export default function App() {
       const groups = new Map<string, ChannelGroup>()
       for (const data of sourceData) for (const group of data?.groups ?? []) groups.set(group.key, group)
       const category = sidebarPreferences.allCategories.find(item => item.slug === slug)
-      if (category) map.set(slug, { category, groups: [...groups.values()], loaded: sourceData.every(Boolean) && sourceData.every(data => data?.loaded) })
+      if (category) {
+        const countryCounts = new Map<string, number>()
+        for (const data of sourceData) {
+          for (const entry of data?.countries ?? []) {
+            countryCounts.set(entry.country, (countryCounts.get(entry.country) ?? 0) + entry.count)
+          }
+        }
+        map.set(slug, {
+          category,
+          groups: [...groups.values()],
+          countries: [...countryCounts].map(([country, count]) => ({ country, count })),
+          loaded: sourceData.every(Boolean) && sourceData.every(data => data?.loaded),
+        })
+      }
     }
     return map
   }, [categoryData, sidebarPreferences.allCategories, sidebarPreferences.preferences.custom])
 
-  const featuredGroups = categoryData.get('destaque')?.groups ?? []
-  const heroChannel = featuredGroups[0]?.primary ?? null
   const activeData = categoryData.get(activeCategory) ?? customCategoryData.get(activeCategory)
   const showFocusedSkeleton = backendReady
     && !activeCategory.startsWith('__')
@@ -469,13 +485,9 @@ export default function App() {
               <LoadingState />
             ) : (
               <>
-                {heroChannel && activeCategory !== '__favorites__' && activeCategory !== '__history__' && (
-                  <Hero channel={heroChannel} onPlay={openPlayer} />
-                )}
-
                 <div className="space-y-7 px-[var(--page-pad)] py-5 sm:py-6 desktop:space-y-9 desktop:py-7">
                   {/* Favoritos (virtual row) */}
-                  {favorites.length > 0 && (activeCategory === '__favorites__' || activeCategory === 'destaque') && (
+                  {favorites.length > 0 && activeCategory === '__favorites__' && (
                     <CategoryRow
                       category={{ ...VIRTUAL_FAVORITES, count: favorites.length }}
                       groups={favorites.map(channelToGroup)}
@@ -494,7 +506,7 @@ export default function App() {
                   )}
 
                   {/* Histórico (virtual row) */}
-                  {history.length > 0 && (activeCategory === '__history__' || activeCategory === 'destaque') && (
+                  {history.length > 0 && activeCategory === '__history__' && (
                     <CategoryRow
                       category={{ ...VIRTUAL_HISTORY, count: history.length }}
                       groups={history.map(channelToGroup)}
@@ -512,27 +524,13 @@ export default function App() {
                     />
                   )}
 
-                  {/* Em Destaque: fileiras horizontais (preview por categoria) */}
-                  {activeCategory === 'destaque' && categories.map(cat => {
-                    const data = categoryData.get(cat.slug)
-                    if (!data?.loaded || data.groups.length === 0) return null
-                    return (
-                      <CategoryRow
-                        key={cat.slug}
-                        category={cat}
-                        groups={data.groups}
-                        onPlay={openPlayer}
-                        isActive={false}
-                      />
-                    )
-                  })}
-
-                  {/* Categoria focada: grid em grade + filtro de marca */}
-                  {activeCategory !== 'destaque' && !activeCategory.startsWith('__') && activeData?.loaded && activeData.groups.length > 0 && (
+                  {/* Categoria focada: favoritos primeiro, depois países em ordem alfabética. */}
+                  {!activeCategory.startsWith('__') && activeData?.loaded && activeData.groups.length > 0 && (
                     <CategoryGrid
                       key={activeData.category.slug}
                       category={activeData.category}
                       groups={activeData.groups}
+                      countries={activeData.countries}
                       brandFilter={activeBrand}
                       onPlay={openPlayer}
                       onClearBrand={() => setActiveBrand(null)}

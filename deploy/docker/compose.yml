@@ -32,6 +32,7 @@ x-streamworks: &streamworks
     STREAMWORKS_DISPLAY_TZ: ${STREAMWORKS_DISPLAY_TZ:-America/Sao_Paulo}
     TZ: ${STREAMWORKS_PIPELINE_TZ:-America/Sao_Paulo}
     PYTHONUNBUFFERED: "1"
+    STREAMWORKS_BACKEND_MODE: docker-local
   volumes:
     - ./.env:/opt/streamworks/.env:ro
     - ${STREAMWORKS_CONFIG_DIR}:/opt/streamworks/config

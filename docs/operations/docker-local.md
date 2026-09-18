@@ -233,10 +233,58 @@ mediu o limiar do link, VPN off:
 - `preset=balanced` (12 workers, timeout 20 s, 24 conexões ativas e batch
   2000): perfil conservador disponível para diagnóstico em qualquer estado da
   VPN; não é mais o default da full.
-- `preset=sweet-full` (24w/16s, default da full-validation) e
-  `preset=sweet-daily` (16w/24s, default do daily): pontos de equilíbrio
+- `preset=sweet-full` (32w/14s, default da full-validation) e
+  `preset=sweet-daily` (16w/18s, default do daily): pontos de equilíbrio
   calibrados nos runs de 2026-09-03/05 — ~91% da cobertura do `balanced` em
-  ~57% do tempo (full) e −29% de tempo com a mesma cobertura (daily).
+  ~57% do tempo (full) e −29% de tempo com a mesma cobertura (daily). Valores
+  canônicos em `src/iptv_presets.py`; o 24s do daily virou 18s porque esticava
+  a cauda dos ~2k timeouts/run sem recuperar válidos.
+
+### Full-validation com Mullvad ativo: A/B medido (2026-09-17)
+
+O A/B controlado (`65835ed0…` VPN-off vs `26683f1d…` VPN-on, mesmo preset
+`sweet-daily`, mesmo pool ~38–39k, zero cache nos dois) confirmou o tunneling
+como alavanca de qualidade **e** de tempo:
+
+| Métrica | VPN-off | VPN-on | Δ |
+|---|---|---|---|
+| Preflight (8 lotes) | 64min (lotes 190–888s) | 33min (lotes 224–262s) | **−48%** |
+| **Degrau 32w (run `6bec9e39`)** | — | **2h18m total, 15.809 publicados, transitórios 13,52%, valid_drop 0,02%, QoS excellent 4.116** | **−50% vs 16w** |
+| Lote 1 (DNS-bound) | 685,6s | 262,2s | **2,6×** |
+| Streams indo para probe ffmpeg | 29.221 | 25.045 | **−14%** (preflight resolveu mais conclusivamente) |
+| Transitórios não resolvidos (gate ≤15%) | 20,2% ❌ | **14,44% ✅** | publicado |
+| Fase ativa (16w) | ~2h50m (29k probes) | 1h50m (25k probes, 3,8/s) | −40% |
+| Recuperação da 2ª passagem | 3.380/10.000 (34%) | 3.724/11.699 (31,8%) | estável |
+| Resultado | fail-closed, nada publicado | **15.963 publicados** | — |
+
+**Mecanismo:** com a VPN ligada o tráfego vira fluxo único pelo exit e o link
+deixa de ser o gargalo por conexão. O exit `br-sao-wg-202` (São Paulo) foi
+escolhido por auto-select = menor RTT desde BH; teto medido do túnel com
+Cloudflare-SP: **~360 Mbps agregados** (8 conexões paralelas ≈ 1 conexão — já
+no joelho da curva).
+
+**Auto-scaling de workers (2026-09-17):** o runner da full coleta o contexto de
+conexão pós-lock e, quando detecta VPN ativa (`vpn.active` ou
+`mullvad_exit_ip`), exporta `IPTV_PRESET_WORKERS=32` (ajustável via
+`IPTV_PRESET_WORKERS_VPN`). Sem VPN, a calibração original vale — os 192 conns
+do overpowered só derrubaram DNS da casa com a VPN **desligada**.
+
+**Escada de concorrência** (um env var por degrau, zero código; plano completo e critérios em `performance-roadmap.md`):
+32 (atual) → 64 → parar. Critério para subir: lotes de preflight uniformes
+(±10%), `transient_pct` ≤ 14%, válidos ≥ run anterior, tiers de QoS estáveis,
+`eagain=0`. **Não saltar para 128**: demanda de banda (~256–512 Mbps para
+probes de 2–4 Mbps) encosta/pass do teto de ~360 Mbps → saturação → RTT sobe →
+falsos timeouts → transientes sobem e o gate reprova (ou, pior, válidos
+perdidos na 1ª run de coorte nova, quando o `valid_drop_pct` ainda não tem
+baseline). A telemetria que decide já está no `validation.json`
+(`async_http.batch_timings`, `failure_classes`, `host_probe_ranking`) e no
+`quality-*.json`.
+
+**Cauda lenta conhecida:** ~3,8k falhas/ run custam ≥6s cada (hosts como
+`cdn4.skygo.mn` 19s/falha, `ott-balancer.tvri.go.id` 26s/falha) — ~61min
+cumulativos por full. Candidato futuro a "slow lane" (retestar por último com
+timeout longo em vez de pagar 18s×URL na 1ª passada). `blocked_hosts.txt` já
+cobre os 0%-em-3-runs (38 hosts, ~6,7k URLs poupadas por run).
 
 Mudanças de infraestrutura feitas no mesmo diagnóstico: a rota default do wifi
 (`Bitter`) foi pinada com `ipv4.route-metric 600` (o dongle USB, métrica 100,

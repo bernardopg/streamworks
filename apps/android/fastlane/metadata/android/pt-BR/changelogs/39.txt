@@ -1,0 +1,1 @@
+Histórico de execuções com rollback seguro, diagnóstico de rede e quality gate. Pipeline mais rápido com segunda passagem otimizada e slow lane para hosts lentos. Catálogo agora agrupa e filtra canais por país, com carregamento de logos mais resiliente.

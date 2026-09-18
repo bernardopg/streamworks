@@ -7,6 +7,129 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [1.8.0] - 2026-09-18
+
+### Resultado do degrau 48 workers + estreia da slow lane (run `eb3dd92a…`, 2026-09-18)
+
+- **2h12m, 16.308 publicados (recorde da série), transitórios 13,39%**
+  (melhor marca: 20,2% → 14,44% → 13,52% → 13,39%), `valid_drop_pct = −2,92%`
+  (taxa de sucesso subiu). Gate `ok:true`, cutover atômico; o daily das 02:00
+  herdou o cache fresco e republicou 16.263 em 40min.
+- Slow lane estreou: 14 hosts / 127 URLs adiadas, 9 recuperadas (7,1% —
+  moribundos confirmados), custo de cauda ~95s no fim do run.
+- Critérios de aceite: 4/5 (uniformidade de lotes falhou — dispersão 129% por
+  variância do túnel de madrugada — mas o dano que ela antecipa não se
+  materializou). Veredito e regra de rollback em
+  `docs/operations/performance-roadmap.md`.
+
+### Adicionado (slow lane e degrau 48w)
+
+- **Slow lane** (`IPTV_SLOW_LANE=1`, default): hosts cronicamente lentos
+  (custo ≥15s por falha, sucesso <15%, amostra ≥5 falhas, em todas as últimas
+  3 fulls — via `host_probe_ranking` dos `validation.json`) saem da fila
+  principal e são re-testados ao final do run com timeout longo e 32 workers.
+  Elimina ~31min de parede por run pagos a hosts moribundos sem perder
+  cobertura (placeholders sobrescritos no final; métricas em
+  `validation.json.slow_lane`). Testes em `tests/test_slow_lane.py`.
+- **Degrau 48w aplicado**: `IPTV_PRESET_WORKERS_VPN=48` em
+  `deploy/docker/.env` — critérios de aceite e rollback (remover a env) em
+  `docs/operations/performance-roadmap.md`.
+- **ETA da 2ª passagem no Telegram**: o bot reconhece as linhas da 2ª passagem
+  (`segunda passagem X/Y (%) recuperados=Z`) como etapa de progresso e extrai
+  `eta_max_s` da linha de início — fim da leitura de "travado".
+- **Contexto de conexão em containers sem `ip`**: fallback para
+  `/proc/net/route` quando o binário não existe (container via `network:host`).
+- Corrida de melhorias 32w validada em produção (`6bec9e39…`): 2h18m,
+  15.809 publicados, transitórios 13,52%, `valid_drop_pct` 0,02% — dobro da
+  concorrência, qualidade idêntica. Detalhes no
+  `docs/operations/performance-roadmap.md`.
+
+### Resultado do degrau 32 workers (run `6bec9e39…`, 2026-09-17)
+
+- **2h18m, 15.809 publicados, transitórios 13,52% (gate `ok:true`),
+  `valid_drop_pct = 0,02%`** — dobro da concorrência com qualidade idêntica
+  (success rate 41,77% vs 41,78%). Válidos no ar: functional.m3u promovido.
+  `validate` caiu de 14.116s para 7.856s (−44%); 2ª passagem ~43min (de 1h33m);
+  recuperação 3.495/10.961 (31,9%). `ffmpeg_peak=32`, RSS pico 732 MB,
+  `eagain=0` — sem sinal de saturação.
+- `performance_history.json` agora registra os dois runs com `connection`
+  embutido (benchmark por egress operando de ponta a ponta).
+- Roadmap de performance e critérios do próximo degrau (48w) em
+  `docs/operations/performance-roadmap.md`.
+
+### Alterado (concorrência e telemetria da full-validation)
+
+- Resultado do A/B Mullvad (`26683f1d…`, 2026-09-17): **PASSOU e publicou** —
+  15.963 funcionais, transitórios não resolvidos **14,44%** (< teto 15%), gate
+  `ok:true`, em **4h04m** (vs 4h36m do run VPN-off que reprovou com 20,2%).
+  Preflight −48% (64min→33min), −4.176 probes na fase ativa, lote 1 2,6× mais
+  rápido. Recuperação da 2ª passagem: 3.724/11.699 (31,8%).
+- Novo `IPTV_PRESET_WORKERS` (override de workers do preset sem criar preset
+  novo). O runner da full ativa `IPTV_PRESET_WORKERS=32` automaticamente quando
+  o contexto de conexão detecta VPN ativa (`IPTV_PRESET_WORKERS_VPN` ajusta);
+  sem VPN, calibração de 2026-09-03/05 segue valendo.
+- 2ª passagem tardia: concorrência sobe de `min(workers,16)` para
+  `min(workers*2, IPTV_ACTIVE_DEFERRED_RETRY_WORKERS|32)` — rede já sustenta 64
+  conns de preflight; pior caso do run anterior era ~4h53m de bloco silencioso.
+- Telemetria da 2ª passagem: linha de início agora traz workers e `eta_max_s`,
+  e progresso é logado a cada 250 conclusões (`X/Y (%) recuperados=Z`) — o bot
+  volta a enxergar progresso durante a etapa que antes era 100% silenciosa.
+
+### Adicionado (contexto de conexão por run)
+
+- `tools/ci/connection_context.py`: snapshot de conexão no início de cada run
+  (VPN/egress/rede/DNS/proxy). Fonte primária `am.i.mullvad.net/json` +
+  `mullvad status` + rota default + resolv.conf + probe do unbound; best-effort
+  (nunca falha o run). Schema `streamworks-connection-context/v1`.
+- Runner full e daily coletam o contexto pós-lock e o gravam no run-state
+  (`run_state context --context-file`) e no corpo da notificação Telegram de
+  início (`VPN: … · Egress: … · Rede: … · DNS: …`). Daily embute via
+  `run_state start --context-file`.
+- Contexto refletido no benchmark (`performance_history.runs[].connection`,
+  `_load_run_connection`) e na API/HUB (`GET /api/run-history` →
+  `entry.connection`; painel "Playlists e histórico" exibe VPN, egress,
+  provedor, interface, DNS, unbound, proxy e horário de coleta).
+- Experimento Mullvad (2026-09-17): relay `br-sao-wg-202` (São Paulo,
+  DataPacket, egress `169.150.198.82`), auto-select = menor ping desde BH.
+  Full `26683f1d…` (preset `sweet-daily`, A/B do run `65835ed0` VPN-off)
+  disparada pela fila durável. Lote 1 de preflight: 262s vs 685,6s VPN-off.
+- GEO `Zaman-Topu/Ip-tv-Collection` esclarecido: o `FINAL_IPTV_GEO.m3u` é
+  multi-país (India ~93: Zee5 `z5amshls.akamaized.net` + botallen.live;
+  Bangladesh ~83: digijadoo; UK ~50: BBC `uk-live.akamaized.net`; Vietnam 45:
+  fptplay; além IT/FR/AR/DE/SO) — não existe "um" GEO correto. Mullvad não tem
+  exit na Índia/Bangladesh/Vietnã; tem UK/IT/FR/AR/DE/TR.
+
+### Alterado (full-validation)
+
+- Diagnóstico do run `65835ed0…` (2026-09-16/17, 20,2% transitórios não
+  resolvidos): 11.241 candidatos na 1ª passagem, orçamento de retry de 10.000
+  e piso de 18s deixaram 8.005 sem veredito. Recuperação de 33,8% na 2ª
+  passagem indica cauda sensível a timeout, não classificador falso. Ranking
+  por host (`host_probe_ranking`) mostra falhas lentas (≥6s/falha,
+  provável timeout) dispersas em 1.791 hosts distintos — cauda longa, sem
+  culpado único — consumindo 74% do tempo perdido do run.
+- Novo `IPTV_ACTIVE_DEFERRED_RETRY_TIMEOUT` (padrão 0 = comportamento
+  anterior): piso de timeout aplicado somente à 2ª passagem tardia
+  (`max(timeout, piso)`), sem afetar a 1ª passagem nem o preset.
+- `run_full_validation_remote.sh`: teto de retry sobe de 10.000 para 15.000
+  (`STREAMWORKS_FULL_DEFERRED_RETRY_LIMIT`) e exporta
+  `IPTV_ACTIVE_DEFERRED_RETRY_TIMEOUT=24` — só full-validation; o daily
+  (`sweet-daily` 18s) preserva a calibração de cauda de 2026-09-03/05.
+  Docker local rebuilt e recriado (`deploy/docker/.env` fixa o teto em 15000).
+- `IPTV_AUTO_QUARANTINE_TRANSIENT_HOSTS` permanece 0 na full, por design: os
+  4 lotes assíncronos do run variaram 190s–888s (4,7×) sob carga idêntica,
+  sugerindo degradação de egress na janela — uma única noite ruim não pode
+  bloquear ~1.791 hosts por 14 dias. Quarentena segue manual (auditoria de
+  `transient_host_suggestions` + `blocked_hosts.txt`).
+- Hub Electron: aba "Playlists e histórico" em Operações. `GET /api/run-history`
+  junta fila (`pipeline-queue/history`), run-state, `quality-<run_id>.json` e a
+  linha final do log; `POST /api/run-history/activate` publica um snapshot
+  anterior verificado (`snapshot_rollback`, SHA-256 por artefato), sem
+  revalidar. Runs reprovados pelo quality gate permanecem bloqueados. Painel
+  segue a identidade visual existente (cards, pills,
+  tabular-nums).
+
+
 ## [1.7.6] - 2026-09-15
 
 ### Adicionado (consistência operacional)
@@ -1328,7 +1451,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Primeira release pública do StreamWorks Hub, pipeline Python e aplicativo
   Android/Android TV.
 
-[Não lançado]: https://gitlab.com/bernardopg/streamworks/-/compare/v1.7.6...main
+[Não lançado]: https://gitlab.com/bernardopg/streamworks/-/compare/v1.8.0...main
+[1.8.0]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.8.0
 [1.7.6]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.7.6
 [1.7.5]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.7.5
 [1.7.4]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.7.4

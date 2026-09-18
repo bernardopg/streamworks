@@ -1,0 +1,1 @@
+Run history with safe rollback, network diagnostics and quality gates. Faster pipeline with an optimized second pass and a slow lane for persistently slow hosts. The catalog now groups and filters channels by country, with more resilient logo loading.

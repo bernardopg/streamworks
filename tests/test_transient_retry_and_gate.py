@@ -116,6 +116,63 @@ def test_full_gate_enforcing_blocks_high_transient() -> None:
     assert full_quality_gate(validation, None, max_transient_pct=15.0)["ok"] is True
 
 
+def test_full_quality_gate_reports_coverage_cache_history_and_drop() -> None:
+    validation = {
+        "total_checked": 100,
+        "fresh_tested": 90,
+        "fresh_valid": 10,
+        "transient_unresolved": 30,
+        "published": 20,
+        "hysteresis": {"held": 10},
+        "not_tested": 10,
+        "not_tested_reasons": "invalid",
+        "cache_hits": 1,
+    }
+    previous = {"total_checked": 100, "fresh_valid": 80}
+
+    result = full_quality_gate(
+        validation,
+        previous,
+        max_transient_pct=20,
+        max_valid_drop_pct=20,
+        max_held_pct=20,
+    )
+
+    assert result["ok"] is False
+    assert result["transient_pct"] == 30
+    assert result["held_pct"] == 50
+    assert result["valid_drop_pct"] == 87.5
+    assert len(result["errors"]) == 5
+
+    validation.update({"total_checked": 0, "fresh_tested": 0, "fresh_valid": 0})
+    result = full_quality_gate(validation, {"total_checked": 1, "fresh_valid": 0})
+    assert "nenhum stream confirmado agora" in result["errors"]
+    assert result["valid_drop_pct"] is None
+
+    differently_sized_previous = {"total_checked": 1000, "fresh_valid": 800}
+    validation.update(
+        {
+            "total_checked": 100,
+            "fresh_tested": 100,
+            "fresh_valid": 100,
+            "not_tested": 0,
+            "not_tested_reasons": {},
+            "cache_hits": 0,
+            "transient_unresolved": 0,
+            "published": 100,
+            "hysteresis": {"held": 0},
+        }
+    )
+    assert (
+        full_quality_gate(validation, differently_sized_previous)["valid_drop_pct"]
+        is None
+    )
+    stable_previous = {"total_checked": 100, "fresh_valid": 100}
+    stable = full_quality_gate(validation, stable_previous)
+    assert stable["ok"] is True
+    assert stable["valid_drop_pct"] == 0
+
+
 def _candidate_report() -> dict:
     run_id = "full-1"
     stage = {"run_id": run_id, "status": "completed"}
@@ -154,6 +211,90 @@ def _candidate_report() -> dict:
             "streams_without_accessible_logo": 1,
         },
     }
+
+
+def test_full_candidate_gate_reports_missing_artifacts() -> None:
+    result = full_candidate_gate({"run_id": "missing"})
+
+    assert result["ok"] is False
+    assert result["metrics"] == {
+        "sources_tested": 0,
+        "source_failures": 0,
+        "sources_skipped": 0,
+    }
+    assert len(result["failures"]) == 8
+
+
+def test_full_candidate_gate_rejects_invalid_contract_and_empty_profiles() -> None:
+    report = _candidate_report()
+    report["validate"]["metrics_contract"]["schema"] = "legacy"
+    report["profiles"]["profiles"] = []
+    report["logos"].update(
+        {
+            "streams_with_accessible_logo": 2,
+            "streams_without_accessible_logo": 0,
+        }
+    )
+
+    result = full_candidate_gate(report)
+
+    assert result["ok"] is False
+    assert any("contrato canônico" in failure for failure in result["failures"])
+    assert any("nenhum perfil" in failure for failure in result["failures"])
+    assert not any("sem logo" in warning for warning in result["warnings"])
+
+
+def test_full_candidate_gate_reports_incoherent_artifacts() -> None:
+    report = _candidate_report()
+    report["fetch"].update(
+        {"run_id": "other", "status": "failed", "total": 0, "backoff_skipped": 2}
+    )
+    report["epgs"].update(
+        {"run_id": "other", "status": "failed", "tested": 1, "invalid": 1}
+    )
+    report["merge"].update({"run_id": "other", "entries": 0})
+    report["normalize"].update({"status": "failed", "entries_out": 5})
+    report["validate"].update(
+        {
+            "run_id": "other",
+            "status": "failed",
+            "metrics_contract": {
+                "schema": "streamworks-validation-metrics/v1",
+                "valid": False,
+            },
+            "total_checked": 3,
+            "tested_total": 1,
+            "valid": 1,
+            "invalid": 0,
+            "not_tested": 0,
+            "not_tested_reasons": "invalid",
+            "http_preflight_enabled": False,
+            "active_probe": False,
+            "host_prefilter_enabled": True,
+            "circuit_breaker_enabled": True,
+            "ffmpeg_memory_limit_mib": 0,
+        }
+    )
+    report["profiles"].update(
+        {
+            "run_id": "other",
+            "status": "failed",
+            "profiles": [{"slug": "empty", "entries": 0}],
+        }
+    )
+    report["logos"].update(
+        {
+            "run_id": "other",
+            "status": "failed",
+            "streams_without_accessible_logo": 2,
+        }
+    )
+
+    result = full_candidate_gate(report)
+
+    assert result["ok"] is False
+    assert len(result["failures"]) >= 12
+    assert len(result["warnings"]) >= 3
 
 
 def test_full_candidate_gate_accepts_coherent_artifacts() -> None:

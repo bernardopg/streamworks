@@ -16,6 +16,20 @@ from iptv_catalog import CatalogStore
 from iptv_logo import LogoResult
 
 
+def test_retry_after_seconds_accepts_delta_http_date_and_invalid_values() -> None:
+    assert iptv_logo._retry_after_seconds("") == 0
+    assert iptv_logo._retry_after_seconds("12.5") == 12.5
+    assert iptv_logo._retry_after_seconds("-1") == 0
+    assert iptv_logo._retry_after_seconds("invalid") == 0
+    assert (
+        iptv_logo._retry_after_seconds(
+            "Thu, 01 Jan 1970 00:01:00 GMT",
+            now=0,
+        )
+        == 60
+    )
+
+
 def test_logo_reference_validation_rejects_playlist_garbage() -> None:
     assert iptv_logo.normalize_logo_reference("https://cdn.example/logo.png")
     assert iptv_logo.normalize_logo_reference(" hhttps://cdn.example/logo.png ") == ""

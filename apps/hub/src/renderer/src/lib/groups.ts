@@ -17,6 +17,7 @@ export function channelToGroup(channel: Channel): ChannelGroup {
     quality: channel.quality,
     qualities: [channel.quality],
     variant_count: 1,
+    categories: channel.categories,
     primary: variant,
     variants: [variant],
   }

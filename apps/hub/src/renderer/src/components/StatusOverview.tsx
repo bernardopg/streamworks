@@ -5,8 +5,9 @@ import { usePlaylistRefresh } from '@/hooks/usePlaylistRefresh'
 import PipelinePanel from './PipelinePanel'
 import KodiPanel from './KodiPanel'
 import RunInsightsPanel from './RunInsightsPanel'
+import RunHistoryPanel from './RunHistoryPanel'
 
-type Tab = 'validate' | 'pipeline' | 'kodi' | 'insights'
+type Tab = 'validate' | 'pipeline' | 'kodi' | 'insights' | 'history'
 
 interface Props {
   categories: Category[]
@@ -109,6 +110,7 @@ export default function StatusOverview({ categories, backendState, backendReady,
     pipeline: 'Pipeline',
     kodi: 'Kodi',
     insights: 'Insights',
+    history: 'Playlists e histórico',
   }
 
   return (
@@ -272,6 +274,11 @@ export default function StatusOverview({ categories, backendState, backendReady,
         {/* ── Insights tab ── */}
         {activeTab === 'insights' && (
           <RunInsightsPanel backendReady={backendReady} />
+        )}
+
+        {/* ── Playlists e histórico tab ── */}
+        {activeTab === 'history' && (
+          <RunHistoryPanel backendReady={backendReady} onPlaylistUpdated={onPlaylistUpdated} />
         )}
       </div>
     </section>
