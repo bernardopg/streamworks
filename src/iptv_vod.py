@@ -1,0 +1,353 @@
+"""Classificação e catálogo local para filmes e séries.
+
+O pipeline linear só retira uma entrada quando existe evidência estrutural de
+VOD. Nomes editoriais isolados (por exemplo, "Universal TV Séries") não são
+suficientes, pois também descrevem canais lineares.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import re
+import sqlite3
+import tempfile
+import unicodedata
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path, PurePosixPath
+from typing import Iterable, Mapping, Protocol
+from urllib.parse import unquote, urlsplit
+
+VOD_CATALOG_SCHEMA_VERSION = 1
+
+
+class VodEntry(Protocol):
+    """Interface mínima compartilhada com ``iptv_pipeline.Entry``."""
+
+    url: str
+    title: str
+    source: str
+    source_group: str
+
+    @property
+    def attrs(self) -> Mapping[str, str]: ...
+
+
+@dataclass(frozen=True)
+class VodClassification:
+    kind: str
+    reason: str
+
+
+@dataclass(frozen=True)
+class VodMetadata:
+    kind: str
+    title: str
+    series_title: str
+    season: int | None
+    episode: int | None
+    year: int | None
+    country: str
+    language: str
+    genre: str
+    quality: str
+
+
+_VIDEO_SUFFIXES = frozenset({".avi", ".m4v", ".mkv", ".mov", ".mp4", ".webm", ".wmv"})
+_SERIES_SEGMENTS = frozenset({"episode", "episodes", "serie", "series", "tvshow", "tvshows"})
+_MOVIE_SEGMENTS = frozenset({"film", "films", "filme", "filmes", "movie", "movies"})
+_EPISODE_RE = re.compile(
+    r"(?:\bS(?P<s1>\d{1,3})[ ._-]*E(?P<e1>\d{1,4})\b|"
+    r"\b(?P<s2>\d{1,3})x(?P<e2>\d{1,4})\b|"
+    r"\b(?:temporada|season)[ ._-]*(?P<s3>\d{1,3}).{0,18}?"
+    r"(?:ep(?:is[oó]dio)?|episode)[ ._-]*(?P<e3>\d{1,4})\b|"
+    r"\b(?:ep(?:is[oó]dio)?|episode)[ ._-]*(?P<e4>\d{1,4})\b)",
+    re.IGNORECASE,
+)
+_SOURCE_VOD_RE = re.compile(r"(?:^|[-_/])vod(?:$|[-_/])", re.IGNORECASE)
+_SERIES_LABEL_RE = re.compile(r"\b(?:s[eé]ries?|series|temporada|season|episodes?)\b", re.IGNORECASE)
+_MOVIE_LABEL_RE = re.compile(r"\b(?:filmes?|movies?|cinema|pel[ií]culas?)\b", re.IGNORECASE)
+_RECORDING_LABEL_RE = re.compile(
+    r"\b(?:programas?|gravados?|recordings?|catch[ ._-]*up|replay)\b",
+    re.IGNORECASE,
+)
+_YEAR_RE = re.compile(r"(?:^|[ (\[._-])((?:19|20)\d{2})(?=$|[ )\]._,-])")
+_QUALITY_RE = re.compile(r"\b(4k|uhd|fhd|full[ ._-]*hd|1080p|720p|hd|sd)\b", re.IGNORECASE)
+_GENERIC_SERIES_GROUPS = {"serie", "series", "série", "séries", "vod", "tvshows", "episodes"}
+
+
+def _declared_kind(attrs: Mapping[str, str]) -> str:
+    for name in ("iptv-vod-kind", "vod-type", "media-type", "content-type", "type"):
+        value = str(attrs.get(name, "")).strip().casefold()
+        if value in {"episode", "episodes", "serie", "series", "tvshow", "tvshows"}:
+            return "series"
+        if value in {"film", "films", "filme", "filmes", "movie", "movies", "vod"}:
+            return "movie"
+        if value in {"program", "programs", "programa", "programas", "recording", "recordings", "catchup", "replay"}:
+            return "recording"
+    return ""
+
+
+def classify_vod(entry: VodEntry) -> VodClassification | None:
+    """Classifica VOD somente com evidência estrutural forte."""
+    declared = _declared_kind(entry.attrs)
+    if declared:
+        return VodClassification(declared, "declared")
+
+    parsed = urlsplit(entry.url)
+    decoded_path = unquote(parsed.path)
+    segments = {segment.casefold() for segment in decoded_path.split("/") if segment}
+    if segments & _SERIES_SEGMENTS:
+        return VodClassification("series", "url-path")
+    if segments & _MOVIE_SEGMENTS:
+        return VodClassification("movie", "url-path")
+
+    text = " ".join(
+        (
+            entry.title,
+            str(entry.attrs.get("group-title", "")),
+            entry.source_group,
+            PurePosixPath(decoded_path).name,
+        )
+    )
+    episodic = bool(_EPISODE_RE.search(text))
+    series_label = bool(_SERIES_LABEL_RE.search(text))
+    recording_label = bool(_RECORDING_LABEL_RE.search(text))
+    kind = "series" if episodic or series_label else ("recording" if recording_label else "movie")
+    if _SOURCE_VOD_RE.search(entry.source) or _SOURCE_VOD_RE.search(entry.source_group):
+        return VodClassification(kind, "source-vod")
+    if PurePosixPath(decoded_path.casefold()).suffix in _VIDEO_SUFFIXES:
+        if episodic:
+            kind = "series"
+        elif _RECORDING_LABEL_RE.search(text):
+            kind = "recording"
+        elif _MOVIE_LABEL_RE.search(text):
+            kind = "movie"
+        return VodClassification(kind, "static-video")
+    return None
+
+
+def _fold(value: str) -> str:
+    normalized = unicodedata.normalize("NFKD", value)
+    return " ".join(
+        "".join(ch for ch in normalized if not unicodedata.combining(ch)).casefold().split()
+    )
+
+
+def _clean_title(value: str) -> str:
+    value = value.split(" • VOD ·", 1)[0].strip()
+    return " ".join(value.split()) or "Sem título"
+
+
+def _country(entry: VodEntry) -> str:
+    declared = str(entry.attrs.get("tvg-country", "")).split(";", 1)[0].strip().upper()
+    if re.fullmatch(r"[A-Z]{2}", declared):
+        return declared
+    match = re.search(r"(?:^|/)country/([a-z]{2})(?:/|$)", entry.source_group, re.IGNORECASE)
+    return match.group(1).upper() if match else ""
+
+
+def _quality(title: str) -> str:
+    match = _QUALITY_RE.search(title)
+    if not match:
+        return ""
+    value = match.group(1).casefold().replace(" ", "").replace("-", "").replace("_", "")
+    if value in {"4k", "uhd"}:
+        return "4K"
+    if value in {"fhd", "fullhd", "1080p"}:
+        return "FHD"
+    if value in {"hd", "720p"}:
+        return "HD"
+    return "SD"
+
+
+def extract_vod_metadata(entry: VodEntry) -> VodMetadata:
+    """Extrai campos navegáveis sem depender da forma de uma fonte específica."""
+    attrs = entry.attrs
+    title = _clean_title(str(attrs.get("tvg-name", "")) or entry.title)
+    declared = _declared_kind(attrs)
+    episode_match = _EPISODE_RE.search(title)
+    kind = (
+        "episode"
+        if declared == "series" or episode_match
+        else ("recording" if declared == "recording" else "movie")
+    )
+
+    season: int | None = None
+    episode: int | None = None
+    series_title = ""
+    if kind == "episode":
+        if episode_match:
+            groups = episode_match.groupdict()
+            season_raw = groups.get("s1") or groups.get("s2") or groups.get("s3")
+            episode_raw = groups.get("e1") or groups.get("e2") or groups.get("e3") or groups.get("e4")
+            season = int(season_raw) if season_raw else 1
+            episode = int(episode_raw) if episode_raw else None
+            series_title = title[: episode_match.start()].strip(" ._-:|")
+        raw_group = str(attrs.get("iptv-group-raw", "") or attrs.get("iptv-group", "")).strip()
+        if (not series_title or len(series_title) < 2) and raw_group.casefold() not in _GENERIC_SERIES_GROUPS:
+            series_title = raw_group
+        series_title = series_title or title
+
+    year_match = _YEAR_RE.search(title)
+    raw_group = str(attrs.get("iptv-group-raw", "") or attrs.get("iptv-group", "")).strip()
+    genre = str(attrs.get("genre", "") or attrs.get("category", "") or raw_group).strip()
+    genre_folded = _fold(genre).replace(" ", "-")
+    if (
+        genre.casefold() in _GENERIC_SERIES_GROUPS
+        or genre.startswith("VOD ·")
+        or re.match(r"^(?:country|global|category|language)[-/]", genre_folded)
+    ):
+        genre = (
+            "Séries"
+            if kind == "episode"
+            else ("Programas" if kind == "recording" else "Filmes")
+        )
+
+    return VodMetadata(
+        kind=kind,
+        title=title,
+        series_title=series_title,
+        season=season,
+        episode=episode,
+        year=int(year_match.group(1)) if year_match else None,
+        country=_country(entry),
+        language=str(attrs.get("tvg-language", "")).strip(),
+        genre=genre,
+        quality=_quality(title),
+    )
+
+
+def _stable_id(prefix: str, value: str) -> str:
+    return f"{prefix}_{hashlib.sha256(value.encode('utf-8')).hexdigest()[:20]}"
+
+
+def build_vod_database(
+    entries: Iterable[VodEntry],
+    target: Path,
+    *,
+    source_playlist: str = "",
+    run_id: str = "",
+) -> dict[str, int | str]:
+    """Materializa catálogo SQLite VOD e promove o arquivo atomicamente."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{target.name}.", suffix=".tmp", dir=target.parent)
+    os.close(fd)
+    tmp = Path(tmp_name)
+    movie_count = episode_count = recording_count = 0
+    batch: list[tuple[object, ...]] = []
+    try:
+        connection = sqlite3.connect(tmp)
+        connection.executescript(
+            """
+            PRAGMA journal_mode=OFF;
+            PRAGMA synchronous=FULL;
+            CREATE TABLE metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+            CREATE TABLE items (
+              id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('movie','episode','recording')),
+              title TEXT NOT NULL, title_search TEXT NOT NULL,
+              series_id TEXT NOT NULL DEFAULT '', series_title TEXT NOT NULL DEFAULT '',
+              series_title_search TEXT NOT NULL DEFAULT '', season INTEGER, episode INTEGER, year INTEGER,
+              country TEXT NOT NULL DEFAULT '', language TEXT NOT NULL DEFAULT '',
+              genre TEXT NOT NULL DEFAULT '', quality TEXT NOT NULL DEFAULT '',
+              logo TEXT NOT NULL DEFAULT '', url TEXT NOT NULL,
+              source TEXT NOT NULL DEFAULT '', source_group TEXT NOT NULL DEFAULT '',
+              group_raw TEXT NOT NULL DEFAULT '', tvg_id TEXT NOT NULL DEFAULT ''
+            );
+            CREATE TABLE series (
+              id TEXT PRIMARY KEY, title TEXT NOT NULL, title_search TEXT NOT NULL,
+              year INTEGER, country TEXT NOT NULL DEFAULT '', language TEXT NOT NULL DEFAULT '',
+              genre TEXT NOT NULL DEFAULT '', logo TEXT NOT NULL DEFAULT '',
+              episode_count INTEGER NOT NULL, season_count INTEGER NOT NULL
+            );
+            CREATE INDEX idx_items_kind_title ON items(kind, title_search, id);
+            CREATE INDEX idx_items_series_episode ON items(series_id, season, episode, title_search);
+            CREATE INDEX idx_items_filters ON items(kind, country, genre);
+            CREATE INDEX idx_series_title ON series(title_search, id);
+            CREATE INDEX idx_series_filters ON series(country, genre);
+            """
+        )
+        now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        connection.executemany(
+            "INSERT INTO metadata(key,value) VALUES(?,?)",
+            (
+                ("schema_version", str(VOD_CATALOG_SCHEMA_VERSION)),
+                ("built_at", now),
+                ("source_playlist", source_playlist),
+                ("run_id", run_id),
+            ),
+        )
+        insert_sql = """
+            INSERT OR IGNORE INTO items(
+              id,kind,title,title_search,series_id,series_title,series_title_search,
+              season,episode,year,country,language,genre,quality,logo,url,source,
+              source_group,group_raw,tvg_id
+            ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        """
+        for entry in entries:
+            metadata = extract_vod_metadata(entry)
+            series_id = _stable_id("series", _fold(metadata.series_title)) if metadata.series_title else ""
+            item_id = _stable_id("vod", entry.url)
+            batch.append(
+                (
+                    item_id, metadata.kind, metadata.title, _fold(metadata.title), series_id,
+                    metadata.series_title, _fold(metadata.series_title), metadata.season,
+                    metadata.episode, metadata.year,
+                    metadata.country, metadata.language, metadata.genre, metadata.quality,
+                    str(entry.attrs.get("tvg-logo", "")).strip(), entry.url, entry.source,
+                    entry.source_group,
+                    str(entry.attrs.get("iptv-group-raw", "") or entry.attrs.get("iptv-group", "")).strip(),
+                    str(entry.attrs.get("tvg-id", "")).strip(),
+                )
+            )
+            if metadata.kind == "episode":
+                episode_count += 1
+            elif metadata.kind == "recording":
+                recording_count += 1
+            else:
+                movie_count += 1
+            if len(batch) >= 2_000:
+                connection.executemany(insert_sql, batch)
+                batch.clear()
+        if batch:
+            connection.executemany(insert_sql, batch)
+        connection.execute(
+            """
+            INSERT INTO series(id,title,title_search,year,country,language,genre,logo,episode_count,season_count)
+            SELECT series_id, MIN(series_title), MIN(series_title_search), MIN(year), MAX(country),
+                   MAX(language), MAX(genre), MAX(logo), COUNT(*),
+                   COUNT(DISTINCT COALESCE(season, 1))
+            FROM items WHERE kind='episode' AND series_id<>'' GROUP BY series_id
+            """
+        )
+        series_count = int(connection.execute("SELECT COUNT(*) FROM series").fetchone()[0])
+        connection.executemany(
+            "INSERT INTO metadata(key,value) VALUES(?,?)",
+            (
+                ("movies", str(movie_count)),
+                ("recordings", str(recording_count)),
+                ("episodes", str(episode_count)),
+                ("series", str(series_count)),
+            ),
+        )
+        connection.commit()
+        integrity = connection.execute("PRAGMA integrity_check").fetchone()[0]
+        connection.close()
+        if integrity != "ok":
+            raise RuntimeError(f"catálogo VOD inválido: {integrity}")
+        with tmp.open("rb") as handle:
+            os.fsync(handle.fileno())
+        tmp.replace(target)
+        os.chmod(target, 0o644)
+        return {
+            "schema_version": VOD_CATALOG_SCHEMA_VERSION,
+            "movies": movie_count,
+            "series": series_count,
+            "recordings": recording_count,
+            "episodes": episode_count,
+            "total": movie_count + recording_count + episode_count,
+            "output": str(target),
+        }
+    finally:
+        tmp.unlink(missing_ok=True)

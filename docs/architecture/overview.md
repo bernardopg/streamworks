@@ -54,11 +54,16 @@ config/sources.txt
   → ingestão com run_id e proveniência
   → parsing M3U
   → normalização, deduplicação auditável e taxonomia
-  → validação em lote (cache/TTL e orçamento por host)
-  → histórico de QoS e logos no catálogo SQLite local
-  → snapshot imutável + playlists/current de compatibilidade
+  ├─ canais → validação linear → functional.m3u → Ao vivo
+  └─ VOD → validação independente → vod.m3u + vod.db → Cinema
+  → snapshots imutáveis e ponteiros atômicos separados
   → API / Hub / PWA / Kodi
 ```
+
+O catálogo linear e o VOD possuem domínios de publicação distintos. O daily
+não espera o VOD, e uma falha em filmes/séries não altera quarentena, cache de
+histerese, snapshot ou playlist de canais. O Hub expõe as rotas hash `#/live/*`
+e `#/cinema`; Cinema consulta `/api/vod/*` no banco SQLite da geração VOD.
 
 M3U e XMLTV são contratos de saída. O catálogo é estado local e, enquanto
 `IPTV_CATALOG_MODE=shadow`, não altera a exportação. `playlists/current.json`

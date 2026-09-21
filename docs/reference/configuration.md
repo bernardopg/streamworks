@@ -40,9 +40,13 @@ name|url|group|notes|mode
 
 O catálogo padrão combina índices oficiais (`iptv-org`, TDTChannels e M3UPT),
 listas FTA com política legal explícita (Free-TV e iptv-ungeoblocked) e uma
-origem secundária com health checks próprios (IPTV Nexus). Todos continuam
-passando pela validação ativa local; o status declarado pelo upstream nunca é
-usado como veredito.
+origem secundária com health checks próprios (IPTV Nexus/dearbulut). Para
+ampliar cobertura, a configuração inclui `online.m3u` e o `index.m3u` canônico
+do projeto; não repete as 177 projeções por país, idioma e categoria, pois elas
+contêm as mesmas URLs. Os atributos `tvg-country`, `tvg-language`, `group-title`
+e `nexus-score` preservam esses critérios no catálogo. Todos continuam passando
+pela validação ativa local; o status declarado pelo upstream nunca é usado como
+veredito.
 
 No droplet, `tools/ci/droplet.sh deploy` acrescenta defaults ainda ausentes por
 nome ou URL. Uma linha já existente, mesmo comentada, é preservada para que uma
@@ -526,6 +530,7 @@ verificação de reprodução.
 | `IPTV_HTTP_MAX_CONNECTIONS` | `IPTV_WORKERS` | Máximo de conexões na fase ativa/downloads. |
 | `IPTV_HTTP_PREFLIGHT_MAX_CONNECTIONS` | `64` | Teto só do preflight (sem ffmpeg concorrente): puro I/O com requests de 4s; limiar de HTTP puro medido em 64 conns. |
 | `IPTV_HTTP_MAX_PER_HOST` | `8` | Orçamento inicial por host; 429 e falhas transitórias o reduzem. |
+| `IPTV_VOD_HTTP_MAX_PER_HOST` | `24` | Concorrência por host exclusiva de `streamworks vod`; não altera o pipeline linear. |
 | `IPTV_HTTP_MAX_BYTES` | `32768` | Limite de bytes para preflight, manifesto HLS e Range progressivo. |
 | `IPTV_HTTP_RETRIES` | `0` | Retries do preflight. Transitórios (timeout/DNS/5xx) são adiados ao probe ativo com timeout cheio, então retry só re-esperava 4s sem mudar vereditos. |
 | `IPTV_ACTIVE_ADAPTIVE_TIMEOUT` | `1` | Timeout ativo menor para URLs com preflight lento (fail-fast em host congestionado). `0` volta ao timeout único. |

@@ -78,3 +78,4 @@ buddy-tubi|https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/mai
 
 # Entradas ativas recuperadas do ambiente anterior.
 mjh-pluto-br|https://i.mjh.nz/PlutoTV/br.xml.gz|country/br|EPG Pluto TV Brasil (i.mjh.nz, atualizado diário — playlists m3u8 do site foram descontinuadas, só EPG)
+dearbulut-global|https://dearbulut.github.io/iptv/epg/guide.xml.gz|global/dearbulut|dearbulut/iptv — guia XMLTV global usado pela matriz de playlists

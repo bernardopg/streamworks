@@ -424,12 +424,14 @@ def publish_snapshot(
     artifacts: Iterable[str] = (
         "master.m3u",
         "normalized.m3u",
+        "vod-normalized.m3u",
         "functional.m3u",
         "qos_best.m3u",
         "at_risk.m3u",
         "live.m3u",
         "profiles",
     ),
+    metadata: Mapping[str, object] | None = None,
 ) -> dict[str, object]:
     """Publica uma cópia imutável de artefatos e depois troca um único ponteiro.
 
@@ -464,12 +466,17 @@ def publish_snapshot(
             for path in sorted(tmp_dir.rglob("*"))
             if path.is_file()
         }
+        protected = {"run_id", "started_at", "config_hash", "artifacts", "sha256", "snapshot"}
+        extra = {
+            key: value for key, value in (metadata or {}).items() if key not in protected
+        }
         manifest = {
             "run_id": run.run_id,
             "started_at": run.started_at,
             "config_hash": run.config_hash,
             "artifacts": copied,
             "sha256": hashes,
+            **extra,
         }
         atomic_write_json(tmp_dir / "manifest.json", manifest)
         _fsync_directory(tmp_dir)
@@ -872,11 +879,17 @@ def classify_category(
         if pattern.search(lowered):
             genre = candidate
             break
-    kind = (
-        "vod"
-        if re.search(r"\b(?:vod|filme|movie|s[eé]rie|epis[oó]dio)\b", lowered)
-        else "linear"
-    )
+    declared_kind = _attr(attrs, "iptv-content-kind", "content-kind").casefold()
+    if declared_kind in {"linear", "vod"}:
+        kind = declared_kind
+    elif _attr(attrs, "iptv-vod-kind"):
+        kind = "vod"
+    else:
+        kind = (
+            "vod"
+            if re.search(r"\b(?:vod|filme|movie|s[eé]rie|epis[oó]dio)\b", lowered)
+            else "linear"
+        )
     quality_match = _QUALITY_RE.search(text)
     quality = (
         quality_match.group(0).lower().replace(".", "") if quality_match else "unknown"

@@ -5,9 +5,10 @@
 [![release](https://gitlab.com/bernardopg/streamworks/-/badges/release.svg)](https://gitlab.com/bernardopg/streamworks/-/releases)
 
 StreamWorks é uma plataforma local-first para descobrir, organizar, validar e
-reproduzir canais ao vivo. Um único **StreamWorks Hub** atende desktop,
-browser/PWA e operações; o Android usa o mesmo catálogo e a mesma identidade em
-um app nativo.
+reproduzir canais ao vivo e conteúdo sob demanda. Um único **StreamWorks Hub**
+atende desktop, browser/PWA e operações; **Ao vivo** e **Cinema** têm catálogos
+e publicações independentes. O Android usa o mesmo catálogo linear e a mesma
+identidade em um app nativo.
 
 ![StreamWorks](assets/streamworks.png)
 
@@ -46,6 +47,7 @@ Exemplos operacionais:
 ```bash
 streamworks update
 streamworks validate --preset moderate
+streamworks vod       # valida filmes/séries e publica vod.m3u + vod.db
 streamworks daily
 streamworks web --local --port 9000
 ```

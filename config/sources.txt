@@ -55,6 +55,7 @@ mx-pluto|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/mx_pluto
 # mx-tubi|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/mx_tubi.m3u|country/mx/fast|MÉXICO — Tubi TV (removido: 404)
 mx-samsung|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/mx_samsung.m3u|country/mx/fast|MÉXICO — Samsung TV Plus
 mx-m3u-cl|https://www.m3u.cl/lista/MX.m3u|country/mx/community|MÉXICO — M3U.CL
+mx-ivantapia|https://raw.githubusercontent.com/ivantapia882804/rasta12/main/prr.txt|country/mx/community|MÉXICO — ivantapia882804 rasta12 (misto: música/24-7/religião; 111 URLs únicas, amostra 12: 5 ok/3 404/2 timeout/1 400)
 
 # ════════════════════════════════════════════════════════════════════
 # ARGENTINA
@@ -361,3 +362,30 @@ global-wwb521|https://raw.githubusercontent.com/wwb521/live/main/tv.m3u|global/c
 # global-john4787-world-current|https://raw.githubusercontent.com/John4787/IPTV/main/World%20-%20August%209.m3u|global/community|GLOBAL — John4787 World snapshot atual (quarentena 2026-09-11: HTTP 404 em 5 runs consecutivos)
 # sports-yisus-roxie-snapshot|https://raw.githubusercontent.com/yIsus-mEx/Sports.M3U8/main/Roxie.10.08.2026.m3u8|category/sports|ESPORTE — yIsus-mEx Roxie snapshot datado (quarentena 2026-09-11: HTTP 404 em 5 runs consecutivos)
 # fast-buddy-samsung-global|https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/samsungtvplus_all.m3u|global/fast|Samsung TV Plus global (quarentena 2026-09-11: 0/115 válidos; 1.135 testes em 10 runs)
+
+# Candidatos novos — pesquisa 2026-09-19 (verificados 200 no host antes de ativar)
+br-samuelsantos-cattv|https://raw.githubusercontent.com/SamuelSantos-R/cattv-playlist/main/playlist/br.m3u|country/br/community|BRASIL — SamuelSantos-R cattv-playlist (200; 163 EXTINF; canais abertos com http-referrer explícito)
+global-bugsfree-br|https://raw.githubusercontent.com/bugsfreeweb/LiveTVCollector/main/BugsfreeStreams/Output/StreamLinks-BR.m3u|country/br/community|BRASIL — bugsfreeweb LiveTVCollector recorte BR (200; 300 EXTINF; entradas com tvg-last-checked, coletor com re-checagem própria)
+global-ariatv-br-stable|https://raw.githubusercontent.com/aria-tv/aria/main/stable/Brazil%20%F0%9F%87%A7%F0%9F%87%B7.m3u|country/br/community|BRASIL — aria-tv recorte stable/Brazil (200; 215 EXTINF; projeto marca tvg-status, aqui somente o subset já filtrado como stable)
+global-dearbulut-index|https://dearbulut.github.io/iptv/playlists/index.m3u|global/dearbulut|GLOBAL — dearbulut/iptv índice canônico; preserva tvg-country, tvg-language, group-title e nexus-score de 177 países sem duplicar as projeções por país/categoria/idioma
+
+# Sessão 2026 — novas fontes analisadas e testadas por amostragem (VOD/filmes/séries incluído)
+br-mariosanthos-infantil|https://raw.githubusercontent.com/mariosanthos/IPTV/main/Infantilm3u|country/br/community|BRASIL — mariosanthos infantil
+br-mariosanthos-vod|https://raw.githubusercontent.com/mariosanthos/IPTV/main/sobdemanda|country/br/community|BRASIL — mariosanthos sob demanda (filmes/desenhos, 593 linhas)
+br-newclews|https://raw.githubusercontent.com/newclews/iptvlist/main/iptv.m3u|country/br/community|BRASIL — newclews TV ao vivo + rádios (537 streams; muitos via jmp2.uk redirect pra Pluto)
+br-jfmarcos|https://gist.githubusercontent.com/jfmarcos/2d9b72f11d50587694a42fb46acc8055/raw/|country/br/community|BRASIL — jfmarcos canais locais/regionais (98 streams; qualidade moderada)
+br-jymsnsl3|https://raw.githubusercontent.com/JYMSNSL3/IPTV/main/Brasil_TvHd_Full.m3u|country/br/community|BRASIL — JYMSNSL3 canais + filmes/séries (1947 streams, inclui grupo FILMES)
+br-evangelend|https://raw.githubusercontent.com/evangelend/iptv/main/iptv.m3u|country/br/community|BRASIL — evangelend canais + filmes/séries/animes (783 streams)
+br-fernn92|https://raw.githubusercontent.com/Fernn92/IPTV/main/TV.m3u|country/br/community|BRASIL — Fernn92 filmes/séries/variedades (60 canais)
+br-maurovsky-kids|https://raw.githubusercontent.com/Maurovsky/IPTV_BR/main/KIDS.m3u|country/br/community|BRASIL — Maurovsky infantil (247 linhas)
+latam-polopopo-sports|https://gist.githubusercontent.com/polopopo291-png/a76bbf62e3043cc4e5d64ca192d85eb9/raw/|category/sports|ESPORTE — ESPN/Deportes LatAm via polopopo291-png (7 canais; amostra 4/6 ok)
+pt-wolfteam|https://raw.githubusercontent.com/WolfTeam010/LISTA-IPTV-PERSONALIZADO-12-08-2024/main/pt.m3u8|country/pt/community|PORTUGAL — WolfTeam010 pt.m3u8 (821 streams; EPG via bit.ly)
+jp-wolfteam|https://raw.githubusercontent.com/WolfTeam010/LISTA-IPTV-PERSONALIZADO-12-08-2024/main/jp.m3u8|country/jp/community|JAPÃO — WolfTeam010 jp.m3u8
+mx-dk2071-canales|https://raw.githubusercontent.com/dk2071/ListaDK/main/canales.m3u|country/mx/community|MÉXICO — dk2071 canales (equivalente ao canales1.html/canales2.0.html do usuário, resolvido pro .m3u real; 1506 linhas)
+mx-dk2071-xottplayer|https://raw.githubusercontent.com/dk2071/ListaDK/main/xottplayer.m3u|country/mx/community|MÉXICO — dk2071 xottplayer (equivalente ao xottplayer.html do usuário; 1562 linhas, superset de canales)
+mx-dk2071-vod-01|https://raw.githubusercontent.com/dk2071/ListaDK/main/ListaDKs-Pelis1-23.m3u|country/mx/community|MÉXICO — dk2071 filmes 01 (1180 linhas, type=movie)
+mx-dk2071-vod-02|https://raw.githubusercontent.com/dk2071/ListaDK/main/ListaDKs-Pelis2-23.m3u|country/mx/community|MÉXICO — dk2071 filmes 02 (8602 linhas, type=movie)
+# global-gitea-jpt-brazil|https://gitea.jpt.land/jpt/IPTV/raw/branch/master/playlists/playlist_brazil.m3u8|country/br/community|BRASIL — gitea.jpt.land mirror (quarentena: só 11 EXTINF, 2 apontam pra link do YouTube em vez de stream — precisa filtro antes de promover)
+# cn-ytw8-gzyd|https://raw.githubusercontent.com/ytw8/zb/master/gzyd.m3u|country/cn/community|CHINA — ytw8 gzyd (quarentena: URLs são gateway multicast de operadora chinesa, amostra 0/6 — só funciona dentro da rede ISP da China)
+# latam-lesterguitarrista|https://raw.githubusercontent.com/lesterguitarrista/listam3u/main/m3u|global/community|GLOBAL — lesterguitarrista mix cine/anime/24-7 (458 canais; quarentena: aspas curvas “ ” em vez de retas quebram parsing de group-title em parte das linhas, precisa normalização antes de promover)
+adult-iptvjs-all|https://raw.githubusercontent.com/iptvjs/iptv/main/adultiptv_all.m3u|category/adult|ADULTO — iptvjs adultiptv_all (categorizado explicitamente, requer age-gate na UI)

@@ -28,6 +28,7 @@ streamworks update
 
 ```
 [normalized.m3u] → validate (cache + rate limit) → functional.m3u + ranking.csv
+[vod-normalized.m3u] → vod (cache + HTTP range) → vod.m3u
 ```
 
 ```bash
@@ -50,7 +51,8 @@ streamworks daily
 streamworks fetch     # baixar fontes
 streamworks merge     # consolidar
 streamworks normalize # filtrar/limpar
-streamworks validate  # testar streams
+streamworks validate  # testar canais lineares
+streamworks vod       # testar filmes e séries em pipeline independente
 streamworks profiles  # gerar recortes
 streamworks dashboard # publicar HTML
 streamworks archive   # snapshot diário
@@ -140,6 +142,49 @@ streamworks validate --no-cache --timeout 15 --workers 8
 streamworks validate --preset thorough
 streamworks validate --input playlists/current/master.m3u --limit 500
 ```
+
+---
+
+### `vod`
+
+Valida filmes e séries separados por `normalize`, sem atrasar ou colocar hosts
+em quarentena no pipeline de canais lineares. Por padrão usa preflight HTTP com
+range e cache compartilhado; FFmpeg é opcional porque arquivos MP4/MKV podem
+ser grandes e multiplicariam o tempo da rodada.
+
+```bash
+streamworks vod [--input <path>] [--timeout N] [--workers N] [--limit N] [--progress-every N] [--no-cache] [--active-probe]
+```
+
+Entradas e saídas:
+
+- `playlists/current/vod-normalized.m3u`: candidatos separados pelo `normalize`;
+- `playlists/current/vod.m3u`: filmes e episódios aprovados;
+- `playlists/current/vod.db`: catálogo SQLite consumido pelo Hub;
+- `playlists/vod-current.json`: ponteiro atômico da geração VOD ativa;
+- `playlists/vod-snapshots/<run_id>/`: par imutável `vod.m3u` + `vod.db` com hashes;
+- `data/vod-reports/<data>/validation.json`: métricas da rodada;
+- `data/vod-validated/<data>/vod.m3u` e `vod.db`: artefatos datados;
+- `playlists/archive/<data>/vod.m3u`: cópia operacional.
+
+Atributos `iptv-content-kind="vod"` e `iptv-vod-kind="movie|series|recording"` ficam no
+M3U para a futura integração do Hub/Electron. O grupo de origem permanece em
+`iptv-group-raw`.
+
+```bash
+streamworks normalize
+streamworks vod
+streamworks vod --limit 1000                 # amostra sem FFmpeg
+streamworks vod --active-probe --limit 100   # auditoria profunda
+```
+
+A publicação é independente e transacional: o ponteiro só muda quando playlist
+e banco passam pela geração completa. Falha VOD preserva tanto a geração VOD
+anterior quanto todos os artefatos lineares.
+
+A concorrência por host usa `IPTV_VOD_HTTP_MAX_PER_HOST` (padrão `24`). A
+validação VOD nunca executa autoquarentena, evitando efeitos colaterais sobre
+canais do mesmo provedor.
 
 ---
 
@@ -811,7 +856,7 @@ streamworks remove-cron
 streamworks install-cron --schedule '0 5 * * *' --command daily --replace-existing
 ```
 
-Comandos permitidos para automação: `daily`, `update`, `validate`, `full-validation`, `fetch`, `merge`, `normalize`, `profiles`, `dashboard`.
+Comandos permitidos para automação: `daily`, `update`, `validate`, `vod`, `full-validation`, `fetch`, `merge`, `normalize`, `profiles`, `dashboard`.
 
 ---
 

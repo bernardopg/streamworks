@@ -79,6 +79,32 @@ naturalmente em 2026-09-18.
 - **Overlap preflight×fase ativa**: fases são bandwidth-bound; ganho incerto.
   Só reavaliar depois do degrau 48w.
 
+## Falha `f0c273e3` (2026-09-19) — relay Mullvad errado, não os 48w
+
+Run `f0c273e32b9f4406beb71e90e56d3f6f` (`sweet-full`, 48w) **reprovou no gate**:
+`transient_pct = 16,23%` (teto 15%), `valid_drop_pct = +5,70%` vs o recorde
+`eb3dd92a` (15.985 válidos contra 16.308; taxa 40,28% vs 42,72%). Cache
+preservado, nada publicado — fail-closed correto, catalogo não degradou.
+
+**Causa raiz confirmada**: o Mullvad conectou no relay `br-sao-wg-304`
+(103.139.178.204, hospedado por **HostRoyale**) em vez do relay usado por
+`26683f1d`, `6bec9e39` e `eb3dd92a` — sempre `169.150.198.x`, hospedado por
+**DataPacket**. São Paulo tem 4 relays Mullvad: dois DataPacket
+(`br-sao-wg-201/202`) e dois HostRoyale (`br-sao-wg-303/304`); o seletor
+automático caiu no par errado desta vez.
+
+Evidência de que o relay (não os 48w) foi a causa: os lotes de preflight
+ficaram uniformes (186–253s, sem o pico de dispersão do run aceito) e as
+principais quedas concentraram-se em três agregadores globais/multi-CDN —
+`global-cs3306` 84,8%→30,7%, `global-free-tv` 63,6%→36,4%,
+`ungeoblocked-uk` 45,5%→18,2% — padrão de bloqueio/rate-limit de CDN contra
+aquele IP específico, não degradação de fonte nem saturação do túnel.
+
+**Correção aplicada**: `mullvad relay set location br sao br-sao-wg-201` no
+host, fixando o relay DataPacket e removendo os HostRoyale da seleção
+automática para as próximas fulls. Se o relay pinado cair, trocar para
+`br-sao-wg-202` (mesmo provedor) antes de rebaixar workers.
+
 ## Não fazer (avaliado e descartado)
 
 - **Pular re-probe de falhas rápidas definitivas** (18k URLs × 0,65s ≈ 12min de

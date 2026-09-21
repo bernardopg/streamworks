@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 TERMINAL_STATUSES = {"completed", "failed", "skipped", "interrupted"}
-RUN_KINDS = {"daily", "full"}
+RUN_KINDS = {"daily", "full", "vod"}
 
 
 def now_iso() -> str:

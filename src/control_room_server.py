@@ -224,6 +224,7 @@ CONTROL_API_CAPABILITIES = (
     "catalog_snapshot_v2",
     "catalog_read_auth",
     "run_history",
+    "vod_catalog",
 )
 URI_ATTR_RE = re.compile(r'URI="([^"]+)"')
 mimetypes.add_type("application/manifest+json", ".webmanifest")
@@ -300,6 +301,7 @@ from iptv_catalog import (
     atomic_write_json,
     publish_snapshot,
 )  # noqa: E402
+from iptv_vod_catalog import VodCatalog  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Channel catalog — organized by category for the Netflix-style UI
@@ -2414,6 +2416,15 @@ def _log_http_event(
 
 
 _LOCAL_ORIGIN_HOSTS = {"127.0.0.1", "localhost", "::1", "10.0.2.2"}
+# `tailscale serve` (tailnet-only, sem Funnel) preserva o Host/Origin com o
+# hostname MagicDNS em vez do IP CGNAT, o que os checks acima nao cobrem por
+# padrao. So alcancavel por quem esta na tailnet (o tailscaled so expoe alvos
+# `serve` sem Funnel para peers da propria tailnet), entao confiar aqui nao
+# amplia a superficie alem do que a rede Tailscale ja restringe. Configuravel
+# via env para nao fixar no codigo o hostname MagicDNS deste host.
+_TAILNET_HOSTNAME = os.environ.get("STREAMWORKS_TAILNET_HOSTNAME", "").strip().lower()
+if _TAILNET_HOSTNAME:
+    _LOCAL_ORIGIN_HOSTS.add(_TAILNET_HOSTNAME)
 # Redes sobrepostas usadas por mesh VPN (Tailscale): o range CGNAT (RFC 6598)
 # e o prefixo ULA fd7a:115c:a1e0::/48 não são "privados" segundo ipaddress,
 # mas são seguros de confiar na LAN doméstica (iPad/iPhone via Tailscale).
@@ -3953,6 +3964,11 @@ def _terminate_current_job() -> None:
 
 
 def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
+    vod_store = VodCatalog(
+        ROOT / "playlists" / "vod-current.json",
+        CURRENT_DIR / "vod.db",
+    )
+
     class Handler(BaseHTTPRequestHandler):
         server_version = "IPTVControlRoom/1.0"
         _status: int = 0
@@ -4085,6 +4101,76 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                     self,
                     {"ok": True, "runs": full_run_history(limit=limit)},
                     cache_control="no-cache",
+                )
+                return
+
+            if parsed.path == "/api/vod/summary":
+                json_response(
+                    self,
+                    {"ok": True, **vod_store.summary()},
+                    cache_control="no-cache",
+                )
+                return
+
+            if parsed.path in {"/api/vod/movies", "/api/vod/recordings"}:
+                query = parse_qs(parsed.query)
+                try:
+                    limit = max(1, min(int(query.get("limit", ["60"])[0]), 200))
+                    offset = max(0, int(query.get("offset", ["0"])[0]))
+                except (TypeError, ValueError):
+                    limit, offset = 60, 0
+                list_vod = (
+                    vod_store.recordings
+                    if parsed.path.endswith("/recordings")
+                    else vod_store.movies
+                )
+                result = list_vod(
+                    query=query.get("q", [""])[0].strip(),
+                    country=query.get("country", [""])[0].strip(),
+                    genre=query.get("genre", [""])[0].strip(),
+                    limit=limit,
+                    offset=offset,
+                )
+                json_response(self, {"ok": True, **result})
+                return
+
+            if parsed.path == "/api/vod/series":
+                query = parse_qs(parsed.query)
+                try:
+                    limit = max(1, min(int(query.get("limit", ["60"])[0]), 200))
+                    offset = max(0, int(query.get("offset", ["0"])[0]))
+                except (TypeError, ValueError):
+                    limit, offset = 60, 0
+                result = vod_store.series(
+                    query=query.get("q", [""])[0].strip(),
+                    country=query.get("country", [""])[0].strip(),
+                    genre=query.get("genre", [""])[0].strip(),
+                    limit=limit,
+                    offset=offset,
+                )
+                json_response(self, {"ok": True, **result})
+                return
+
+            if parsed.path.startswith("/api/vod/series/") and parsed.path.endswith("/episodes"):
+                parts = parsed.path.strip("/").split("/")
+                if len(parts) != 5:
+                    json_response(
+                        self,
+                        {"ok": False, "error": "série inválida"},
+                        status=HTTPStatus.NOT_FOUND,
+                    )
+                    return
+                query = parse_qs(parsed.query)
+                try:
+                    season = int(query["season"][0]) if "season" in query else None
+                except (TypeError, ValueError):
+                    season = None
+                result = vod_store.episodes(unquote(parts[3]), season=season)
+                missing = result.get("available", True) and result.get("series") is None
+                json_response(
+                    self,
+                    {"ok": not missing, **result},
+                    status=HTTPStatus.NOT_FOUND if missing else HTTPStatus.OK,
                 )
                 return
 

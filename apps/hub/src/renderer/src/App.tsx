@@ -18,6 +18,7 @@ import DebugPanel from '@/components/DebugPanel'
 import SettingsPanel from '@/components/SettingsPanel'
 import ProfilePanel from '@/components/ProfilePanel'
 import HubPanel from '@/components/HubPanel'
+import CinemaPanel from '@/components/CinemaPanel'
 import { customCategorySlug, useSidebarPreferences } from '@/hooks/useSidebarPreferences'
 
 interface CategoryData {
@@ -37,6 +38,22 @@ const VIRTUAL_FAVORITES: Category = { slug: '__favorites__', title: 'Meus Favori
 const VIRTUAL_HISTORY: Category = { slug: '__history__', title: 'Assistido Recentemente', count: 0 }
 
 type BackendRefreshResult = 'ready' | 'retry' | 'incompatible' | 'aborted'
+const CINEMA_SLUG = '__cinema__'
+
+function categoryFromRoute(): string {
+  const route = window.location.hash.replace(/^#\/?/, '').split('/').filter(Boolean)
+  if (route[0] === 'cinema') return CINEMA_SLUG
+  if (route[0] === 'live') return route[1] || 'destaque'
+  if (route[0] === 'operations') return '__operations__'
+  return '__hub__'
+}
+
+function routeForCategory(slug: string): string {
+  if (slug === CINEMA_SLUG) return '#/cinema'
+  if (slug === '__hub__') return '#/hub'
+  if (slug === '__operations__' || SYSTEM_SLUGS.includes(slug)) return `#/operations/${slug.replace(/^__|__$/g, '')}`
+  return `#/live/${slug}`
+}
 
 function sortCategories(items: Category[]): Category[] {
   return [...items].sort((a, b) => {
@@ -66,7 +83,7 @@ export default function App() {
 
   const [categories, setCategories] = useState<Category[]>([])
   const sidebarPreferences = useSidebarPreferences(categories)
-  const [activeCategory, setActiveCategory] = useState<string>('__hub__')
+  const [activeCategory, setActiveCategory] = useState<string>(() => categoryFromRoute())
   const [activeBrand, setActiveBrand] = useState<string | null>(null)
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [fullBrands, setFullBrands] = useState<Record<string, { brand: string; count: number }[]>>({})
@@ -366,6 +383,22 @@ export default function App() {
     setActiveCategory(slug)
     setActiveBrand(null)
     setSidebarOpen(false)
+    const route = routeForCategory(slug)
+    if (window.location.hash !== route) window.history.pushState(null, '', route)
+  }, [])
+
+  useEffect(() => {
+    const syncRoute = () => {
+      setActiveCategory(categoryFromRoute())
+      setActiveBrand(null)
+      setSidebarOpen(false)
+    }
+    window.addEventListener('hashchange', syncRoute)
+    window.addEventListener('popstate', syncRoute)
+    return () => {
+      window.removeEventListener('hashchange', syncRoute)
+      window.removeEventListener('popstate', syncRoute)
+    }
   }, [])
 
   const selectBrand = useCallback((slug: string, brand: string) => {
@@ -440,13 +473,15 @@ export default function App() {
             />
           </div>
 
-          <main className="min-w-0 flex-1 overflow-y-auto overflow-x-hidden scroll-smooth bg-black/[0.10]" aria-label="Biblioteca IPTV" aria-busy={!backendReady || showFocusedSkeleton}>
+          <main className="min-w-0 flex-1 overflow-y-auto overflow-x-hidden scroll-smooth bg-black/[0.10]" aria-label="Biblioteca IPTV" data-route={activeCategory === CINEMA_SLUG ? 'cinema' : 'live'} aria-busy={!backendReady || showFocusedSkeleton}>
             {activeCategory === '__hub__' ? (
               <HubPanel
                 backendReady={backendReady}
                 backendState={backendState}
                 onNavigate={selectCategory}
               />
+            ) : activeCategory === CINEMA_SLUG ? (
+              <CinemaPanel onPlay={openPlayer} />
             ) : activeCategory === '__operations__' ? (
               <OperationsPanel
                 categories={categories}

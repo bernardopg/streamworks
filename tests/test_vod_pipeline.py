@@ -1,0 +1,250 @@
+"""Contratos do pipeline separado de filmes e séries."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import iptv_ops
+import iptv_pipeline as pipeline
+from iptv_catalog import classify_category
+from iptv_pipeline import Entry, normalize_playlist, partition_normalized_media
+from iptv_vod import build_vod_database, classify_vod, extract_vod_metadata
+from iptv_vod_catalog import VodCatalog
+
+
+def _entry(
+    url: str,
+    *,
+    title: str = "Título",
+    source: str = "fixture",
+    group: str = "Teste",
+    attrs: dict[str, str] | None = None,
+) -> Entry:
+    return Entry(
+        source=source,
+        source_url="https://source.example/list.m3u",
+        source_group="country/br/test",
+        source_notes="",
+        url=url,
+        title=title,
+        attrs={"group-title": group, **(attrs or {})},
+    )
+
+
+def test_classify_vod_uses_structural_signals_without_stealing_linear_channels() -> (
+    None
+):
+    assert (
+        classify_vod(_entry("https://cdn.example/series/u/p/show/S01E02.mp4")).kind
+        == "series"
+    )
+    assert (
+        classify_vod(_entry("https://cdn.example/movie/u/p/film.mkv")).kind == "movie"
+    )
+    assert (
+        classify_vod(
+            _entry("https://cdn.example/files/show.S02E07.mp4", title="Show S02E07")
+        ).kind
+        == "series"
+    )
+    assert (
+        classify_vod(
+            _entry(
+                "https://linear.example/universal.m3u8",
+                title="Universal TV Séries",
+                group="Filmes e Séries",
+            )
+        )
+        is None
+    )
+    assert (
+        classify_vod(
+            _entry(
+                "https://linear.example/cine.m3u8",
+                source="cat-iptvorg-movies",
+                group="Movies",
+            )
+        )
+        is None
+    )
+
+
+def test_partition_normalized_media_adds_stable_vod_metadata() -> None:
+    live = _entry("https://linear.example/channel.m3u8", title="Canal")
+    episode = _entry(
+        "https://vod.example/series/u/p/show/S01E01.mp4",
+        title="Show S01E01",
+        group="Catálogo antigo",
+    )
+    movie = _entry("https://vod.example/movie/u/p/film.mp4", title="Filme 2025")
+
+    streams, vod, stats = partition_normalized_media([live, episode, movie])
+
+    assert streams == [live]
+    assert vod == [episode, movie]
+    assert stats["by_kind"] == {"movie": 1, "series": 1}
+    assert episode.attrs["group-title"] == "VOD · Séries"
+    assert episode.attrs["iptv-group-raw"] == "Catálogo antigo"
+    assert episode.attrs["iptv-content-kind"] == "vod"
+    assert movie.attrs["iptv-vod-kind"] == "movie"
+    assert (
+        classify_category(
+            movie.title, movie.attrs, movie.source_group, movie.source
+        ).content_kind
+        == "vod"
+    )
+
+
+def test_normalize_writes_independent_stream_and_vod_inputs(project_env) -> None:
+    master = project_env["current"] / "master.m3u"
+    master.write_text(
+        """#EXTM3U
+#EXTINF:-1 group-title="TV",Canal linear
+https://linear.example/channel.m3u8
+#EXTINF:-1 group-title="Catálogo",Filme
+https://media.example/movie/u/p/film.mp4
+#EXTINF:-1 group-title="Catálogo",Show S01E01
+https://media.example/series/u/p/show/S01E01.mp4
+""",
+        encoding="utf-8",
+    )
+
+    report = normalize_playlist(master)
+
+    stream_text = (project_env["current"] / "normalized.m3u").read_text(
+        encoding="utf-8"
+    )
+    vod_text = (project_env["current"] / "vod-normalized.m3u").read_text(
+        encoding="utf-8"
+    )
+    assert "channel.m3u8" in stream_text
+    assert "/movie/" not in stream_text
+    assert "/series/" not in stream_text
+    assert "/movie/" in vod_text
+    assert "/series/" in vod_text
+    assert report["entries_out"] == 1
+    assert report["vod_entries"] == 2
+    assert report["entries_out_total"] == 3
+
+
+def test_validate_vod_uses_isolated_workspace_and_promotes_vod_playlist(
+    project_env, monkeypatch
+) -> None:
+    source = project_env["current"] / "vod-normalized.m3u"
+    source.write_text("#EXTM3U\n", encoding="utf-8")
+    original_current = pipeline.CURRENT_DIR
+    observed: dict[str, object] = {}
+
+    def fake_validate(input_file, **kwargs):
+        observed["input"] = input_file
+        observed["kwargs"] = kwargs
+        observed["active_probe"] = pipeline.DEFAULT_ACTIVE_PROBE
+        pipeline.CURRENT_DIR.mkdir(parents=True, exist_ok=True)
+        (pipeline.CURRENT_DIR / "functional.m3u").write_text(
+            "#EXTM3U\nhttps://vod.example/movie.mp4\n", encoding="utf-8"
+        )
+        day = pipeline.today_str()
+        report_dir = pipeline.REPORTS_DIR / day
+        report_dir.mkdir(parents=True, exist_ok=True)
+        (report_dir / "validation.json").write_text("{}", encoding="utf-8")
+        dated = pipeline.VALIDATED_DIR / day
+        dated.mkdir(parents=True, exist_ok=True)
+        (dated / "functional.m3u").write_text("#EXTM3U\n", encoding="utf-8")
+        return {"today": day, "valid": 1, "total_checked": 1}
+
+    monkeypatch.setattr(pipeline, "validate_playlist", fake_validate)
+
+    report = pipeline.validate_vod_playlist(source, workers=7)
+
+    assert pipeline.CURRENT_DIR == original_current
+    assert observed["input"] == source.resolve()
+    assert observed["active_probe"] is False
+    assert observed["kwargs"]["include_auxiliary"] is False
+    assert (project_env["current"] / "vod.m3u").is_file()
+    assert (project_env["current"] / "vod.db").is_file()
+    assert (project_env["current"].parent / "vod-current.json").is_file()
+    assert report["validation_kind"] == "vod"
+    assert Path(report["archive_output"]).is_file()
+    on_disk = json.loads(
+        (
+            project_env["data"]
+            / "vod-reports"
+            / pipeline.today_str()
+            / "validation.json"
+        ).read_text(encoding="utf-8")
+    )
+    assert on_disk["validation_kind"] == "vod"
+    assert on_disk["output"].endswith("/vod.m3u")
+
+
+def test_vod_metadata_and_sqlite_catalog_group_series(tmp_path: Path) -> None:
+    episodes = [
+        _entry(
+            f"https://vod.example/series/show/S01E0{number}.mp4",
+            title=f"Minha Série S01E0{number}",
+            group="SERIE",
+            attrs={"iptv-vod-kind": "series", "tvg-country": "BR"},
+        )
+        for number in (1, 2)
+    ]
+    movie = _entry(
+        "https://vod.example/movie/film.mp4",
+        title="Meu Filme (2025) FHD",
+        attrs={"iptv-vod-kind": "movie", "tvg-country": "PT"},
+    )
+    metadata = extract_vod_metadata(episodes[0])
+    assert (metadata.kind, metadata.series_title, metadata.season, metadata.episode) == (
+        "episode",
+        "Minha Série",
+        1,
+        1,
+    )
+
+    database = tmp_path / "vod.db"
+    report = build_vod_database([*episodes, movie], database, run_id="vod-run")
+    assert report == {
+        "schema_version": 1,
+        "movies": 1,
+        "series": 1,
+        "recordings": 0,
+        "episodes": 2,
+        "total": 3,
+        "output": str(database),
+    }
+
+    catalog = VodCatalog(tmp_path / "missing-pointer.json", database)
+    assert catalog.summary()["available"] is True
+    assert catalog.movies()["items"][0]["title"] == "Meu Filme (2025) FHD"
+    series = catalog.series()["items"][0]
+    detail = catalog.episodes(series["id"])
+    assert [item["episode"] for item in detail["items"]] == [1, 2]
+
+
+def test_recorded_program_is_distinct_from_movies() -> None:
+    entry = _entry(
+        "https://vod.example/files/jornal-de-ontem.mp4",
+        title="Jornal de ontem",
+        group="Programas gravados",
+    )
+    result = classify_vod(entry)
+    assert result is not None
+    assert result.kind == "recording"
+    entry.attrs["iptv-vod-kind"] = result.kind
+    assert extract_vod_metadata(entry).kind == "recording"
+
+
+def test_episode_abbreviation_is_classified_as_series() -> None:
+    result = classify_vod(
+        _entry(
+            "https://vod.example/files/assimquefunciona01.mp4",
+            title="Assim que funciona ep01",
+        )
+    )
+    assert result is not None
+    assert result.kind == "series"
+
+
+def test_both_shipped_parsers_expose_vod_command() -> None:
+    assert iptv_ops.build_parser().parse_args(["vod", "--limit", "2"]).limit == 2
+    assert pipeline.build_parser().parse_args(["vod", "--limit", "3"]).limit == 3

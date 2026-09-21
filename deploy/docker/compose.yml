@@ -40,6 +40,10 @@ x-streamworks: &streamworks
     - ${STREAMWORKS_PLAYLISTS_DIR}:/opt/streamworks/playlists
     - ${STREAMWORKS_LOGS_DIR}:/opt/streamworks/logs
     - streamworks-locks:/run/lock
+    # apps/hub/out fica fora do build (.dockerignore) porque muda com
+    # `npm run build` do frontend sem precisar de rebuild de imagem; o
+    # control-room serve esse renderer buildado em /app (PWA p/ Safari/iPad).
+    - ../../apps/hub/out/renderer:/opt/streamworks/apps/hub/out/renderer:ro
   restart: unless-stopped
 
 services:
@@ -55,6 +59,10 @@ services:
     user: ${STREAMWORKS_UID:-1000}:${STREAMWORKS_GID:-1000}
     # O Hub Electron usa esta API diretamente. Publicação só em loopback evita
     # um segundo backend host e mantém o gateway como única borda de rede.
+    # Acesso remoto (iPhone/iPad) vai por `tailscale serve --https=8472`, que
+    # fala com este loopback direto sem precisar publicar a porta na interface
+    # tailscale0 (evita conflito de bind entre docker-proxy e o listener TLS
+    # do tailscaled na mesma IP:porta).
     ports:
       - "127.0.0.1:8472:8472"
     cpus: 2.0

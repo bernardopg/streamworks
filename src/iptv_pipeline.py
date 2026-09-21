@@ -67,6 +67,7 @@ from iptv_http import (
     http_batch_scope,
     socks_proxy_configured,
 )
+from iptv_vod import VodClassification, build_vod_database, classify_vod
 from iptv_logo import (
     ChannelLogoIndex,
     LogoResult,
@@ -1635,6 +1636,7 @@ def sync_legacy_current(snapshot_source: Path, legacy_current: Path) -> None:
     for name in (
         "master.m3u",
         "normalized.m3u",
+        "vod-normalized.m3u",
         "functional.m3u",
         "qos_best.m3u",
         "at_risk.m3u",
@@ -4888,6 +4890,47 @@ def is_non_stream_url(url: str) -> bool:
     return urlsplit(url).path.lower().endswith(_NON_STREAM_SUFFIXES)
 
 
+def partition_normalized_media(
+    entries: Iterable[Entry],
+) -> tuple[list[Entry], list[Entry], dict[str, Any]]:
+    """Separa canais lineares de VOD sem inferir apenas pelo nome editorial.
+
+    Entradas VOD recebem atributos estáveis para o futuro catálogo do Hub. O
+    grupo original permanece em ``iptv-group-raw`` para auditoria e eventual
+    reclassificação sem novo download.
+    """
+    streams: list[Entry] = []
+    vod: list[Entry] = []
+    by_kind: collections.Counter[str] = collections.Counter()
+    by_reason: collections.Counter[str] = collections.Counter()
+    for entry in entries:
+        classification: VodClassification | None = classify_vod(entry)
+        if classification is None:
+            streams.append(entry)
+            continue
+        raw_group = str(entry.attrs.get("group-title", "")).strip()
+        if raw_group:
+            entry.attrs.setdefault("iptv-group-raw", raw_group)
+        entry.attrs["group-title"] = {
+            "series": "VOD · Séries",
+            "recording": "VOD · Programas",
+        }.get(classification.kind, "VOD · Filmes")
+        entry.attrs["iptv-content-kind"] = "vod"
+        entry.attrs["iptv-vod-kind"] = classification.kind
+        vod.append(entry)
+        by_kind[classification.kind] += 1
+        by_reason[classification.reason] += 1
+    return (
+        streams,
+        vod,
+        {
+            "total": len(vod),
+            "by_kind": dict(sorted(by_kind.items())),
+            "by_reason": dict(sorted(by_reason.items())),
+        },
+    )
+
+
 @pipeline_stage
 def normalize_playlist(input_file: Path | None = None) -> dict:
     """Aplica filtros/regex, rejeita esquemas não-media e dedup; gera `normalized.m3u`."""
@@ -5020,6 +5063,17 @@ def normalize_playlist(input_file: Path | None = None) -> dict:
             entry.attrs["tvg-id"] = slugify(
                 f"{entry.source}-{base_title}-{entry.source_group}"
             )
+
+    all_normalized = normalized
+    normalized, vod_normalized, vod_partition = partition_normalized_media(
+        all_normalized
+    )
+    feedback(
+        f"normalize: streams={len(normalized):,} vod={len(vod_normalized):,} "
+        f"(filmes={vod_partition['by_kind'].get('movie', 0):,} "
+        f"series={vod_partition['by_kind'].get('series', 0):,})"
+    )
+
     # A escolha do representante já foi materializada pelo merge/normalize.
     # Persisti-la como proveniência própria evita que o exportador direto tenha
     # de inferir novamente uma decisão histórica a partir de todas as origens
@@ -5029,7 +5083,7 @@ def normalize_playlist(input_file: Path | None = None) -> dict:
         if catalog is not None and run is not None:
             try:
                 with catalog.transaction():
-                    for ordinal, entry in enumerate(normalized, 1):
+                    for ordinal, entry in enumerate(all_normalized, 1):
                         # Marca a estrutura já selecionada sem alterar a Entry
                         # que será escrita na playlist. Origem crua usa a URL
                         # remota da fonte, portanto não pode ser distinguida
@@ -5047,26 +5101,43 @@ def normalize_playlist(input_file: Path | None = None) -> dict:
                     level="warn",
                 )
     normalized_current = CURRENT_DIR / "normalized.m3u"
+    vod_normalized_current = CURRENT_DIR / "vod-normalized.m3u"
     out_dir = NORMALIZED_DIR / today
     out_dir.mkdir(parents=True, exist_ok=True)
     write_playlist(
         normalized_current,
         normalized,
         "IPTV Normalized",
-        "Lista organizada com nomes ricos e filtros aplicados",
+        "Canais lineares organizados com nomes ricos e filtros aplicados",
         rich_titles=True,
     )
-    # Releia o artefato já serializado: ``render_extinf`` pode enriquecer o
+    write_playlist(
+        vod_normalized_current,
+        vod_normalized,
+        "StreamWorks VOD Normalized",
+        "Filmes e séries separados do pipeline de canais lineares",
+        rich_titles=True,
+    )
+    # Releia os artefatos já serializados: ``render_extinf`` pode enriquecer
     # título e atributos. Esta é a estrutura exata que o exportador direto
     # precisa reproduzir, sem recorrer ao snapshot de uma execução anterior.
     _record_rendered_structure(normalized_current)
+    _record_rendered_structure(vod_normalized_current)
     write_playlist(
         out_dir / "normalized.m3u",
         normalized,
         "IPTV Normalized",
-        "Lista organizada com nomes ricos e filtros aplicados",
+        "Canais lineares organizados com nomes ricos e filtros aplicados",
         rich_titles=True,
         extra_comments=[f"INPUT: {input_file}", f"DROPPED: {dropped}"],
+    )
+    write_playlist(
+        out_dir / "vod-normalized.m3u",
+        vod_normalized,
+        "StreamWorks VOD Normalized",
+        "Filmes e séries separados do pipeline de canais lineares",
+        rich_titles=True,
+        extra_comments=[f"INPUT: {input_file}", f"VOD: {len(vod_normalized)}"],
     )
 
     report = {
@@ -5075,6 +5146,10 @@ def normalize_playlist(input_file: Path | None = None) -> dict:
         "output": str(normalized_current),
         "entries_in": total_in,
         "entries_out": len(normalized),
+        "entries_out_total": len(all_normalized),
+        "vod_output": str(vod_normalized_current),
+        "vod_entries": len(vod_normalized),
+        "vod_partition": vod_partition,
         "dropped": dropped,
         "dropped_blocked_host": dropped_blocked_host,
         "dropped_non_stream": dropped_non_stream,
@@ -6934,6 +7009,8 @@ def validate_playlist(
     limit: int = DEFAULT_VALIDATION_LIMIT,
     progress_every: int = 50,
     use_cache: bool = True,
+    *,
+    include_auxiliary: bool = True,
 ) -> dict:
     """Valida streams em paralelo com cache SQLite e rate limiter; gera `functional.m3u` e `report.html`."""
     today = report_date_str()
@@ -8378,6 +8455,14 @@ def validate_playlist(
 
     _compute_validation_baseline(today, ranking_rows)
 
+    # Análises auxiliares são úteis para canais lineares, mas não pertencem ao
+    # pipeline VOD. Esvaziar temporariamente a coleção preserva as integrações
+    # existentes sem gerar rankings QoS/live gigantes para filmes e séries.
+    validation_results = results
+    if not include_auxiliary:
+        results = []
+        report["auxiliary_analysis"] = False
+
     # P4-FEAT-019: análise de QoS por stream (latência + histórico) e clustering
     # em tiers. Isolada em iptv_qos para manter validate_playlist focado.
     active_run = current_pipeline_run()
@@ -8470,6 +8555,7 @@ def validate_playlist(
     except Exception as exc:
         feedback(f"validate: guia live falhou (ignorando): {exc}", level="warn")
     report["live_guide"] = live_guide_summary
+    results = validation_results
 
     report_html = render_validation_report_html(report, report_dir)
     report["report_html"] = str(report_html)
@@ -8486,6 +8572,188 @@ def validate_playlist(
     )
     record_run_stage("validate", report)
     return report
+
+
+def validate_vod_playlist(
+    input_file: Path | None = None,
+    timeout: int = 12,
+    workers: int = 64,
+    limit: int = 0,
+    progress_every: int = 1_000,
+    use_cache: bool = True,
+    *,
+    active_probe: bool = False,
+) -> dict[str, object]:
+    """Valida o catálogo VOD sem bloquear nem sobrescrever canais lineares.
+
+    Reutiliza a implementação madura de validação em um workspace isolado.
+    VOD usa HTTP range como verificação padrão; ``active_probe`` habilita o
+    FFmpeg quando uma auditoria mais cara for desejada. O cache SQLite continua
+    compartilhado, portanto execuções posteriores aproveitam todo o trabalho.
+    """
+    global CURRENT_DIR, PROFILE_CURRENT_DIR, REPORTS_DIR, VALIDATED_DIR
+    global FUNCTIONAL_GRACE_PATH, PERFORMANCE_HISTORY_PATH, DEFAULT_ACTIVE_PROBE
+    global DEFAULT_HTTP_MAX_CONNECTIONS, DEFAULT_HTTP_PREFLIGHT_MAX_CONNECTIONS
+    global DEFAULT_HTTP_MAX_PER_HOST, DEFAULT_AUTO_QUARANTINE_TRANSIENT_HOSTS
+
+    source = (input_file or (CURRENT_DIR / "vod-normalized.m3u")).resolve()
+    if not source.is_file():
+        raise FileNotFoundError(f"playlist VOD não encontrada: {source}")
+
+    live_current = CURRENT_DIR
+    vod_reports_root = DATA_DIR / "vod-reports"
+    vod_validated_root = DATA_DIR / "vod-validated"
+    work_root = DATA_DIR / "vod-work" / uuid.uuid4().hex
+    work_current = work_root / "current"
+    work_current.mkdir(parents=True, exist_ok=True)
+    target = live_current / "vod.m3u"
+    max_per_host = max(1, int(os.environ.get("IPTV_VOD_HTTP_MAX_PER_HOST", "24")))
+
+    previous = (
+        CURRENT_DIR,
+        PROFILE_CURRENT_DIR,
+        REPORTS_DIR,
+        VALIDATED_DIR,
+        FUNCTIONAL_GRACE_PATH,
+        PERFORMANCE_HISTORY_PATH,
+        DEFAULT_ACTIVE_PROBE,
+        DEFAULT_HTTP_MAX_CONNECTIONS,
+        DEFAULT_HTTP_PREFLIGHT_MAX_CONNECTIONS,
+        DEFAULT_HTTP_MAX_PER_HOST,
+        DEFAULT_AUTO_QUARANTINE_TRANSIENT_HOSTS,
+    )
+    try:
+        CURRENT_DIR = work_current
+        PROFILE_CURRENT_DIR = work_current / "profiles"
+        REPORTS_DIR = vod_reports_root
+        VALIDATED_DIR = vod_validated_root
+        FUNCTIONAL_GRACE_PATH = DATA_DIR / "vod_grace.json"
+        PERFORMANCE_HISTORY_PATH = DATA_DIR / "vod_performance_history.json"
+        DEFAULT_ACTIVE_PROBE = active_probe
+        DEFAULT_HTTP_MAX_CONNECTIONS = max(workers, 1)
+        DEFAULT_HTTP_PREFLIGHT_MAX_CONNECTIONS = max(workers, 1)
+        DEFAULT_HTTP_MAX_PER_HOST = max_per_host
+        # Falhas VOD não podem colocar um host compartilhado em quarentena no
+        # pipeline de canais lineares.
+        DEFAULT_AUTO_QUARANTINE_TRANSIENT_HOSTS = False
+
+        report = validate_playlist(
+            source,
+            timeout=timeout,
+            workers=workers,
+            limit=limit,
+            progress_every=progress_every,
+            use_cache=use_cache,
+            include_auxiliary=False,
+        )
+        generated = work_current / "functional.m3u"
+        if not generated.is_file():
+            raise RuntimeError("validação VOD não gerou functional.m3u intermediário")
+
+        # Catálogo e playlist formam uma geração VOD independente. O ponteiro
+        # só muda depois que ambos estão completos; o daily linear nunca lê ou
+        # publica esses artefatos.
+        vod_run = PipelineRun.create((source,))
+        requested_run_id = os.environ.get("STREAMWORKS_RUN_ID", "").strip()
+        if requested_run_id:
+            vod_run = PipelineRun(
+                run_id=requested_run_id,
+                started_at=vod_run.started_at,
+                config_hash=vod_run.config_hash,
+            )
+        publish_dir = work_root / "publish"
+        publish_dir.mkdir(parents=True, exist_ok=True)
+        publish_playlist = publish_dir / "vod.m3u"
+        publish_database = publish_dir / "vod.db"
+        _atomic_copy_file(generated, publish_playlist)
+        database = build_vod_database(
+            iter_playlist_file(
+                generated,
+                SourceSpec("vod-validated", str(generated), "vod", "validated"),
+            ),
+            publish_database,
+            source_playlist=str(source),
+            run_id=vod_run.run_id,
+        )
+        vod_snapshot = publish_snapshot(
+            vod_run,
+            source_dir=publish_dir,
+            snapshots_dir=live_current.parent / "vod-snapshots",
+            pointer_path=live_current.parent / "vod-current.json",
+            report_path=vod_reports_root / "published.json",
+            artifacts=("vod.m3u", "vod.db"),
+            metadata={
+                "contract": "streamworks_vod_snapshot_v1",
+                "database_schema": database["schema_version"],
+                "counts": {
+                    key: database[key]
+                    for key in ("movies", "series", "recordings", "episodes", "total")
+                },
+            },
+        )
+        _atomic_copy_file(publish_playlist, target)
+        _atomic_copy_file(publish_database, live_current / "vod.db")
+
+        today = str(report.get("today") or today_str())
+        archive_target = ARCHIVE_DIR / today / "vod.m3u"
+        _atomic_copy_file(publish_playlist, archive_target)
+        _atomic_copy_file(publish_database, vod_validated_root / today / "vod.db")
+        dated_functional = vod_validated_root / today / "functional.m3u"
+        if dated_functional.is_file():
+            _atomic_copy_file(dated_functional, vod_validated_root / today / "vod.m3u")
+            dated_functional.unlink()
+
+        report.update(
+            {
+                "validation_kind": "vod",
+                "input": str(source),
+                "output": str(target),
+                "archive_output": str(archive_target),
+                "active_probe": active_probe,
+                "http_max_per_host": max_per_host,
+                "database": database,
+                "snapshot": vod_snapshot,
+            }
+        )
+        report_path = vod_reports_root / today / "validation.json"
+        try:
+            on_disk = json.loads(report_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            on_disk = {}
+        on_disk.update(
+            {
+                key: report[key]
+                for key in (
+                    "validation_kind",
+                    "input",
+                    "output",
+                    "archive_output",
+                    "active_probe",
+                    "http_max_per_host",
+                    "database",
+                    "snapshot",
+                )
+            }
+        )
+        report_path.write_text(
+            json.dumps(on_disk, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+        return report
+    finally:
+        (
+            CURRENT_DIR,
+            PROFILE_CURRENT_DIR,
+            REPORTS_DIR,
+            VALIDATED_DIR,
+            FUNCTIONAL_GRACE_PATH,
+            PERFORMANCE_HISTORY_PATH,
+            DEFAULT_ACTIVE_PROBE,
+            DEFAULT_HTTP_MAX_CONNECTIONS,
+            DEFAULT_HTTP_PREFLIGHT_MAX_CONNECTIONS,
+            DEFAULT_HTTP_MAX_PER_HOST,
+            DEFAULT_AUTO_QUARANTINE_TRANSIENT_HOSTS,
+        ) = previous
+        shutil.rmtree(work_root, ignore_errors=True)
 
 
 def render_validation_report_html(report: dict, report_dir: Path) -> Path:
@@ -9935,12 +10203,18 @@ def _slim_dashboard_stats(stats: dict) -> dict:
 
 
 def archive_outputs(today: str | None = None) -> dict:
-    """Copia saídas correntes (master, normalized, functional, profiles) para `playlists/archive/<data>/`."""
+    """Copia saídas correntes (streams, VOD e perfis) para o arquivo diário."""
     today = today or today_str()
     dest = ARCHIVE_DIR / today
     dest.mkdir(parents=True, exist_ok=True)
     copied: list[str] = []
-    for name in ["master.m3u", "normalized.m3u", "functional.m3u"]:
+    for name in [
+        "master.m3u",
+        "normalized.m3u",
+        "vod-normalized.m3u",
+        "functional.m3u",
+        "vod.m3u",
+    ]:
         src = CURRENT_DIR / name
         if src.exists():
             shutil.copy2(src, dest / name)
@@ -10199,7 +10473,7 @@ def _full_run_quality(run_id: str) -> dict[str, object] | None:
 
 
 def full_run_history(limit: int = 30) -> list[dict[str, object]]:
-    """Histórico de runs full/daily para a aba Operações do app.
+    """Histórico de runs full/daily/VOD para a aba Operações do app.
 
     Junta `data/pipeline-queue/history/*.json` (fila), `data/run-state/run-*.json`
     (estado canônico), o `quality-<run_id>.json` do gate (`full_quality_gate`) e a
@@ -10238,6 +10512,10 @@ def full_run_history(limit: int = 30) -> list[dict[str, object]]:
     active_run_id = (
         str(pointer.get("run_id") or "") if isinstance(pointer, dict) else ""
     )
+    vod_pointer = read_json_file(ROOT / "playlists" / "vod-current.json", {})
+    active_vod_run_id = (
+        str(vod_pointer.get("run_id") or "") if isinstance(vod_pointer, dict) else ""
+    )
 
     results_re = re.compile(
         r"validate: concluido total=(\d+) valid=(\d+) publicados=(\d+) "
@@ -10272,8 +10550,14 @@ def full_run_history(limit: int = 30) -> list[dict[str, object]]:
                     "cache_hits": int(cache_hits),
                 }
         quality = quality_by_run.get(run_id)
-        snapshot_dir = SNAPSHOTS_DIR / run_id
-        has_snapshot = (snapshot_dir / "manifest.json").is_file()
+        if kind == "vod":
+            has_snapshot = (
+                ROOT / "playlists" / "vod-snapshots" / run_id / "manifest.json"
+            ).is_file()
+            is_active = bool(run_id) and run_id == active_vod_run_id
+        else:
+            has_snapshot = (SNAPSHOTS_DIR / run_id / "manifest.json").is_file()
+            is_active = bool(run_id) and run_id == active_run_id
         connection = (
             data.get("connection") if isinstance(data.get("connection"), dict) else None
         )
@@ -10291,7 +10575,7 @@ def full_run_history(limit: int = 30) -> list[dict[str, object]]:
                 "quality": quality if isinstance(quality, dict) and quality else None,
                 "connection": connection,
                 "has_snapshot": has_snapshot,
-                "is_active": bool(run_id) and run_id == active_run_id,
+                "is_active": is_active,
             }
         )
 
@@ -11894,6 +12178,28 @@ def build_parser() -> argparse.ArgumentParser:
         )
 
     p.set_defaults(func=_run_validate)
+
+    p = sub.add_parser(
+        "vod", help="valida filmes e séries sem bloquear o pipeline de canais"
+    )
+    p.add_argument("--input", default="")
+    p.add_argument("--timeout", type=int, default=12)
+    p.add_argument("--workers", type=int, default=64)
+    p.add_argument("--limit", type=int, default=0)
+    p.add_argument("--progress-every", type=int, default=1_000)
+    p.add_argument("--no-cache", action="store_true")
+    p.add_argument("--active-probe", action="store_true")
+    p.set_defaults(
+        func=lambda args: validate_vod_playlist(
+            Path(args.input).expanduser() if args.input else None,
+            timeout=args.timeout,
+            workers=args.workers,
+            limit=args.limit,
+            progress_every=args.progress_every,
+            use_cache=not args.no_cache,
+            active_probe=args.active_probe,
+        )
+    )
 
     p = sub.add_parser("epgs", help="valida todas as fontes XMLTV/EPG")
     p.add_argument("--timeout", type=int, default=DEFAULT_EPG_TIMEOUT)

@@ -11,6 +11,12 @@ Complementa `docs/catalog-auth-v2.md`, que descreve autenticação e transporte.
 | `streamworks_catalog_snapshot_v1` | `GET /api/catalog-snapshot` | `control_room_server.py` | Hub, Android |
 | `streamworks_catalog_manifest_v2` | `GET /api/catalog-v2/manifest` | `control_room_server.py` | Hub, Android |
 | `streamworks_catalog_chunk_v2` | `GET /api/catalog-v2/chunks/<run_id>/<chunk_id>` | `control_room_server.py` | Hub, Android |
+| `streamworks_vod_snapshot_v1` | `playlists/vod-current.json` | `streamworks vod` | Control Room |
+
+O catálogo VOD tem namespace próprio no Control Room: `GET /api/vod/summary`,
+`/api/vod/movies`, `/api/vod/recordings`, `/api/vod/series` e
+`/api/vod/series/<id>/episodes`. Ele nunca entra nos chunks do catálogo linear;
+o Hub navega nele pela rota `#/cinema` e entrega a URL escolhida ao mesmo player.
 
 O campo `contract` viaja em todo payload e é verificado antes de qualquer uso.
 Um consumidor que receba identificador desconhecido recusa o payload e preserva

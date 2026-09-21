@@ -31,6 +31,60 @@ export interface Channel {
   categories?: string[];
 }
 
+export interface VodItem {
+  id: string;
+  title: string;
+  year?: number | null;
+  country: string;
+  language: string;
+  genre: string;
+  quality?: string;
+  logo: string;
+  url: string;
+  source: string;
+  season?: number | null;
+  episode?: number | null;
+}
+export interface VodSeries {
+  id: string;
+  title: string;
+  year?: number | null;
+  country: string;
+  language: string;
+  genre: string;
+  logo: string;
+  episode_count: number;
+  season_count: number;
+}
+export interface VodFacet { value: string; count: number }
+export interface VodSummary {
+  ok: boolean;
+  available: boolean;
+  run_id?: string | null;
+  built_at?: string;
+  movies: number;
+  series: number;
+  recordings: number;
+  episodes: number;
+  countries: VodFacet[];
+  genres: VodFacet[];
+}
+export interface VodListResponse<T> {
+  ok: boolean;
+  available: boolean;
+  total: number;
+  offset: number;
+  limit: number;
+  items: T[];
+}
+export interface VodEpisodesResponse {
+  ok: boolean;
+  available: boolean;
+  series: VodSeries | null;
+  season?: number;
+  seasons: { season: number; episode_count: number }[];
+  items: VodItem[];
+}
 export interface Category {
   slug: string;
   title: string;

@@ -5,8 +5,8 @@ import ChannelLogo from './ChannelLogo'
 import BrandMark from './BrandMark'
 import {
   BadgeCheck, Baby, BarChart3, Bug, ChevronRight, Church, CircleUserRound,
-  Clapperboard, Clock3, Globe2, Heart, Home, Languages, Layers3, ListVideo,
-  Music2, Newspaper, Radio, Search, Settings, Sparkles, Trophy, Wrench,
+  Clapperboard, Clock3, Film, Globe2, Heart, Home, Languages, Layers3, ListVideo,
+  Music2, Newspaper, Radio, RadioTower, Search, Settings, Sparkles, Trophy, Wrench,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 
@@ -15,6 +15,8 @@ export interface BrandEntry { brand: string; count: number }
 const CATEGORY_ICONS: Record<string, LucideIcon> = {
   __hub__: Home,
   __operations__: Wrench,
+  __cinema__: Film,
+  __live__: RadioTower,
   __favorites__: Heart,
   __history__: Clock3,
   destaque: Sparkles,
@@ -45,6 +47,8 @@ export const SYSTEM_ITEMS: { slug: string; title: string }[] = [
 ]
 export const HUB_SLUG = '__hub__'
 export const OPERATIONS_SLUG = '__operations__'
+export const CINEMA_SLUG = '__cinema__'
+export const LIVE_SLUG = '__live__'
 export const SYSTEM_SLUGS = [HUB_SLUG, OPERATIONS_SLUG, ...SYSTEM_ITEMS.map(i => i.slug)]
 
 interface Props {
@@ -72,7 +76,7 @@ export default function Sidebar({
 }: Props) {
   const hasFavorites = categories.some(c => c.slug === '__favorites__')
   const hasHistory = categories.some(c => c.slug === '__history__')
-  const regularCats = categories.filter(c => !c.slug.startsWith('__'))
+  const regularCats = categories.filter(c => !c.slug.startsWith('__') && c.slug !== 'destaque')
   const [expanded, setExpanded] = useState<string | null>(activeCategory)
 
   // Mantém a categoria ativa expandida quando trocada por fora (ex: busca, hero).
@@ -118,6 +122,20 @@ export default function Sidebar({
             count={0}
             active={activeCategory === HUB_SLUG}
             onClick={() => onSelectCategory(HUB_SLUG)}
+          />
+          <SidebarItem
+            slug={LIVE_SLUG}
+            title="Ao vivo"
+            count={0}
+            active={activeCategory === 'destaque'}
+            onClick={() => onSelectCategory('destaque')}
+          />
+          <SidebarItem
+            slug={CINEMA_SLUG}
+            title="Cinema"
+            count={0}
+            active={activeCategory === CINEMA_SLUG}
+            onClick={() => onSelectCategory(CINEMA_SLUG)}
           />
           <SidebarItem
             slug={OPERATIONS_SLUG}

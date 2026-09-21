@@ -19,7 +19,8 @@ notifica quando os serviços ficam prontos e encerra processos filhos ao sair.
 ## Áreas internas
 
 - Hub: plataformas e ambientes.
-- Biblioteca: destaques, categorias, marcas, busca e player.
+- **Ao vivo** (`#/live/*`): destaques, categorias, países, marcas, busca e player de canais lineares.
+- **Cinema** (`#/cinema`): filmes, séries, temporadas, episódios, países e gêneros vindos do snapshot VOD independente.
 - Pessoal: favoritos, recentes e perfil.
 - Operações: estatísticas, pipeline, Kodi, diagnóstico e configuração.
 

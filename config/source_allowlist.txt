@@ -21,3 +21,4 @@ github.io
 i.mjh.nz
 codeberg.org
 bitbucket.org
+gist.githubusercontent.com

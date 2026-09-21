@@ -9,6 +9,11 @@ import type {
   RemoteStatusResponse,
   RunHistoryResponse,
   RunInsights,
+  VodEpisodesResponse,
+  VodItem,
+  VodListResponse,
+  VodSeries,
+  VodSummary,
 } from '@/types'
 
 // No Electron o renderer roda em origem própria e fala com o backend por URL
@@ -115,6 +120,50 @@ export interface CategoryBrandsResponse {
 
 export async function fetchCategoryBrands(category: string): Promise<CategoryBrandsResponse> {
   return get(`/api/category-brands?category=${encodeURIComponent(category)}`)
+}
+
+export async function fetchVodSummary(signal?: AbortSignal): Promise<VodSummary> {
+  return get('/api/vod/summary', signal)
+}
+
+function vodListPath(kind: 'movies' | 'series' | 'recordings', opts: {
+  q?: string
+  country?: string
+  genre?: string
+  limit?: number
+  offset?: number
+}): string {
+  const params = new URLSearchParams()
+  if (opts.q) params.set('q', opts.q)
+  if (opts.country) params.set('country', opts.country)
+  if (opts.genre) params.set('genre', opts.genre)
+  if (opts.limit != null) params.set('limit', String(opts.limit))
+  if (opts.offset != null) params.set('offset', String(opts.offset))
+  const query = params.toString()
+  return `/api/vod/${kind}${query ? `?${query}` : ''}`
+}
+
+export async function fetchVodMovies(
+  opts: Parameters<typeof vodListPath>[1] = {},
+): Promise<VodListResponse<VodItem>> {
+  return get(vodListPath('movies', opts))
+}
+
+export async function fetchVodRecordings(
+  opts: Parameters<typeof vodListPath>[1] = {},
+): Promise<VodListResponse<VodItem>> {
+  return get(vodListPath('recordings', opts))
+}
+
+export async function fetchVodSeries(
+  opts: Parameters<typeof vodListPath>[1] = {},
+): Promise<VodListResponse<VodSeries>> {
+  return get(vodListPath('series', opts))
+}
+
+export async function fetchVodEpisodes(seriesId: string, season?: number): Promise<VodEpisodesResponse> {
+  const query = season == null ? '' : `?season=${season}`
+  return get(`/api/vod/series/${encodeURIComponent(seriesId)}/episodes${query}`)
 }
 
 export async function fetchBackendState(signal?: AbortSignal): Promise<BackendStateResponse> {

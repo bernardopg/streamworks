@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Bot Telegram interativo do pipeline StreamWorks — roda no droplet (systemd).
 
-Comandos: /status, /trigger, /logs [n], /count, /disk, /sources, /catalog,
-/quarantine, /hosts, /blockhosts, /report, /help
+Comandos: /status, /trigger, /full, /vodstatus, /logs [n], /count, /disk,
+/sources, /catalog, /quarantine, /hosts, /blockhosts, /report, /help
 Responde apenas ao TELEGRAM_CHAT_ID configurado em /opt/streamworks/.env.
 Long polling via getUpdates; offset persistido em logs/bot.offset para não
 reprocessar mensagens após restart.
@@ -42,6 +42,9 @@ PROGRESS_STATE_FILE = ROOT / "logs" / "bot-progress.json"
 FUNCTIONAL = ROOT / "playlists" / "current" / "functional.m3u"
 PIPELINE_LOCK = Path(
     os.environ.get("STREAMWORKS_PIPELINE_LOCK", "/run/lock/streamworks-pipeline.lock")
+)
+VOD_LOCK = Path(
+    os.environ.get("STREAMWORKS_VOD_LOCK", "/run/lock/streamworks-vod.lock")
 )
 SOURCES_TXT = ROOT / "config" / "sources.txt"
 STATS_JSON = ROOT / "data" / "dashboard" / "stats.json"
@@ -183,6 +186,7 @@ def _terminal_run_observed() -> bool:
     pointers = [
         _read_json(ROOT / "data" / "run-state" / "latest-daily.json"),
         _read_json(ROOT / "data" / "run-state" / "latest-full.json"),
+        _read_json(ROOT / "data" / "run-state" / "latest-vod.json"),
     ]
     latest = max(
         (row for row in pointers if row),
@@ -196,25 +200,43 @@ def _terminal_run_observed() -> bool:
     ) in {"completed", "failed", "skipped", "interrupted"}
 
 
-def pipeline_running() -> bool:
-    """Sonda fila durável e o mesmo flock usado por cron/manual."""
-    if _queued_job():
-        return True
+def _lock_busy(path: Path) -> bool | None:
+    """True quando o flock está ocupado; None quando o lock não pôde ser lido."""
     try:
-        with PIPELINE_LOCK.open("a") as fh:
-            fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            fcntl.flock(fh, fcntl.LOCK_UN)
+        with path.open("a") as handle:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(handle, fcntl.LOCK_UN)
         return False
     except BlockingIOError:
         return True
     except OSError:
+        return None
+
+
+def pipeline_running() -> bool:
+    """Sonda a fila durável e os locks independentes de linear e VOD."""
+    if _queued_job():
+        return True
+    linear_busy = _lock_busy(PIPELINE_LOCK)
+    vod_busy = _lock_busy(VOD_LOCK)
+    if linear_busy is True or vod_busy is True:
+        return True
+    if linear_busy is None:
         # Lock inacessível (ex.: permissão): cai no comportamento antigo.
-        return (
+        linear_busy = (
             subprocess.run(
                 ["pgrep", "-f", "run_pipeline_remote.sh"], capture_output=True
             ).returncode
             == 0
         )
+    if vod_busy is None:
+        vod_busy = (
+            subprocess.run(
+                ["pgrep", "-f", "run_vod_remote.sh"], capture_output=True
+            ).returncode
+            == 0
+        )
+    return bool(linear_busy or vod_busy)
 
 
 def functional_count() -> int:
@@ -257,6 +279,7 @@ def _performance_line(stats: dict) -> str:
 def _latest_run_log() -> Path | None:
     candidates = list((ROOT / "logs").glob("pipeline-????-??-??.log"))
     candidates.extend((ROOT / "logs").glob("full-validation-runner-*.log"))
+    candidates.extend((ROOT / "logs").glob("vod-runner-*.log"))
     return (
         max(candidates, key=lambda path: path.stat().st_mtime) if candidates else None
     )
@@ -324,7 +347,9 @@ def _run_progress() -> tuple[str, str]:
         LAST_PROGRESS_SAMPLE = None
         LAST_PROGRESS_SIGNATURE = ""
     label = (
-        "full-validation"
+        "pipeline VOD"
+        if log.name.startswith("vod-runner")
+        else "full-validation"
         if log.name.startswith("full-validation")
         else "pipeline diário"
     )
@@ -420,6 +445,50 @@ def _run_progress() -> tuple[str, str]:
     return "\n".join(lines), signature
 
 
+def _latest_vod_log() -> Path | None:
+    candidates = list((ROOT / "logs").glob("vod-runner-*.log"))
+    return (
+        max(candidates, key=lambda path: path.stat().st_mtime) if candidates else None
+    )
+
+
+def cmd_vodstatus() -> str:
+    state = _read_json(ROOT / "data" / "run-state" / "latest-vod.json")
+    pointer = _read_json(ROOT / "playlists" / "vod-current.json")
+    log = _latest_vod_log()
+    running = _lock_busy(VOD_LOCK) is True
+    lines = ["🎬 Pipeline VOD"]
+    if running:
+        lines.append("🔄 Validação em execução")
+    elif state:
+        lines.append(f"Último status: {state.get('status', 'desconhecido')}")
+    else:
+        lines.append("Nenhuma execução VOD registrada ainda.")
+    if state:
+        if state.get("run_id"):
+            lines.append(f"Run: {state['run_id']}")
+        if state.get("started_at"):
+            lines.append(f"Início: {state['started_at']}")
+        if state.get("duration"):
+            lines.append(f"Duração: {state['duration']}")
+    counts = pointer.get("counts") if isinstance(pointer, dict) else None
+    if isinstance(counts, dict):
+        lines.append(
+            "Catálogo ativo: "
+            f"{int(counts.get('movies', 0)):,} filmes · "
+            f"{int(counts.get('series', 0)):,} séries · "
+            f"{int(counts.get('recordings', 0)):,} programas · "
+            f"{int(counts.get('episodes', 0)):,} episódios"
+        )
+    elif pointer.get("run_id"):
+        lines.append(f"Snapshot ativo: {pointer['run_id']}")
+    if log:
+        lines.append(f"Log: {log.name} (atividade {_mtime_label(log)})")
+    if running:
+        lines.append("Atualizações automáticas continuam a cada 10 minutos.")
+    return "\n".join(lines)
+
+
 def cmd_status() -> str:
     up = sh("uptime -p && uptime | grep -o 'load average.*'").output
     stats = _read_json(STATS_JSON)
@@ -438,7 +507,7 @@ def cmd_status() -> str:
         f"📊 StreamWorks — status\n\n{run_info}\n\n"
         f"📺 Streams funcionais: {functional_count():,}\n{_performance_line(stats)}\n"
         f"💽 Recursos: {up.strip() or 'indisponível'}\n\n"
-        "Atalhos: /logs 30 · /trigger balanced · /full balanced"
+        "Atalhos: /logs 30 · /trigger balanced · /full balanced · /vodstatus"
     )
 
 
@@ -861,6 +930,7 @@ HELP = (
     "🚀 Execuções\n"
     "/trigger [preset] — pipeline diário (padrão: overnight)\n"
     "/full [preset] [force] — validação total (padrão: balanced)\n"
+    "/vodstatus — progresso e último snapshot do pipeline VOD\n"
     "/presets — workers e timeout disponíveis\n"
     "/status — execução, progresso, ETA e saúde\n"
     "/logs [n] — últimas n linhas do log ativo (padrão 20)\n\n"
@@ -893,6 +963,8 @@ def handle(text: str) -> tuple[str, list | None]:
         return (cmd_trigger(arg) if arg else cmd_trigger()), None
     if cmd == "/full":
         return (cmd_full(arg) if arg else cmd_full()), None
+    if cmd == "/vodstatus":
+        return cmd_vodstatus(), None
     if cmd == "/presets":
         return cmd_presets(), None
     if cmd == "/logs":
@@ -927,6 +999,10 @@ def register_commands() -> None:
                 {
                     "command": "full",
                     "description": "Validação total: /full [preset] [force]",
+                },
+                {
+                    "command": "vodstatus",
+                    "description": "Progresso e snapshot do pipeline VOD",
                 },
                 {"command": "presets", "description": "Workers e timeout por preset"},
                 {"command": "logs", "description": "Últimas linhas do log ativo"},

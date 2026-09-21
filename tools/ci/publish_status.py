@@ -16,8 +16,12 @@ from typing import Iterable
 
 FULL_PROCESS_MARKER = "run_full_validation_remote.sh"
 DAILY_PROCESS_MARKER = "run_pipeline_remote.sh"
+VOD_PROCESS_MARKER = "run_vod_remote.sh"
 PROGRESS_RE = re.compile(
     r"validate: (\d+)/(\d+) \(([\d.]+)%\) valid=(\d+) invalid=(\d+)"
+)
+PREFLIGHT_PROGRESS_RE = re.compile(
+    r"preflight HTTP lote (\d+)/(\d+) processado=(\d+)/(\d+)"
 )
 VALIDATION_COMPLETED_RE = re.compile(
     r"validate: concluido total=(\d+) valid=(\d+) publicados=(\d+) "
@@ -91,17 +95,47 @@ def _progress(text: str) -> dict[str, int | float] | None:
             "valid": int(valid),
             "invalid": int(invalid),
         }
+    candidates: list[tuple[int, dict[str, int | float]]] = []
     matches = list(PROGRESS_RE.finditer(text))
-    if not matches:
+    if matches:
+        match = matches[-1]
+        completed, total, percent, valid, invalid = match.groups()
+        candidates.append(
+            (
+                match.start(),
+                {
+                    "completed": int(completed),
+                    "total": int(total),
+                    "percent": float(percent),
+                    "valid": int(valid),
+                    "invalid": int(invalid),
+                },
+            )
+        )
+    preflights = list(PREFLIGHT_PROGRESS_RE.finditer(text))
+    if preflights:
+        match = preflights[-1]
+        batch, batches, completed, total = match.groups()
+        total_int = int(total)
+        candidates.append(
+            (
+                match.start(),
+                {
+                    "completed": int(completed),
+                    "total": total_int,
+                    "percent": round((int(completed) / total_int) * 100, 2)
+                    if total_int
+                    else 0.0,
+                    "valid": 0,
+                    "invalid": 0,
+                    "batch": int(batch),
+                    "batches": int(batches),
+                },
+            )
+        )
+    if not candidates:
         return None
-    completed, total, percent, valid, invalid = matches[-1].groups()
-    return {
-        "completed": int(completed),
-        "total": int(total),
-        "percent": float(percent),
-        "valid": int(valid),
-        "invalid": int(invalid),
-    }
+    return max(candidates, key=lambda item: item[0])[1]
 
 
 def _count_m3u(path: Path) -> int:
@@ -343,6 +377,53 @@ def _daily_job(root: Path, running: bool) -> dict[str, object] | None:
     }
 
 
+def _vod_job(root: Path, running: bool) -> dict[str, object] | None:
+    state_rows = [
+        _read_json_dict(path)
+        for path in (root / "data" / "run-state").glob("run-*.json")
+    ]
+    state_rows = [
+        row
+        for row in state_rows
+        if row.get("kind") == "vod"
+        and row.get("status") in {"running", "completed", "failed", "interrupted"}
+    ]
+    if running:
+        state_rows = [row for row in state_rows if row.get("status") == "running"]
+    state = max(
+        state_rows,
+        key=lambda row: str(row.get("updated_at") or row.get("started_at") or ""),
+        default={},
+    )
+    if not state:
+        return None
+    log_value = str(state.get("log") or "")
+    log = Path(log_value) if log_value else None
+    if log is not None and not log.is_absolute():
+        log = root / "logs" / log
+    status = {
+        "completed": "ok",
+        "failed": "failed",
+        "interrupted": "failed",
+        "running": "running",
+    }.get(str(state.get("status")), str(state.get("status")))
+    return {
+        "kind": "vod",
+        "run_id": state.get("run_id"),
+        "status": status,
+        "preset": state.get("preset") or "vod",
+        "slot": state.get("slot") or "manual",
+        "started_at": state.get("started_at"),
+        "updated_at": state.get("updated_at"),
+        "finished_at": state.get("finished_at"),
+        "progress": _progress(_read_text(log)),
+        "duration": state.get("duration"),
+        "exit_code": state.get("exit_code"),
+        "log": log.name if log else None,
+        "state_source": "structured",
+    }
+
+
 def _queued_job(root: Path) -> dict[str, object] | None:
     path = root / "data" / "pipeline-queue" / "current.json"
     try:
@@ -376,6 +457,7 @@ def build_status(
     )
     full_running = _has_process(commands, FULL_PROCESS_MARKER)
     daily_running = _has_process(commands, DAILY_PROCESS_MARKER)
+    vod_running = _has_process(commands, VOD_PROCESS_MARKER)
     queued = _queued_job(root)
     queued_full_running = bool(
         queued
@@ -383,7 +465,12 @@ def build_status(
         and queued.get("status") == "running"
     )
     full = _full_job(root, full_running or queued_full_running)
-    active_job = queued or (full if full_running else _daily_job(root, daily_running))
+    vod = _vod_job(root, vod_running)
+    active_job = (
+        queued
+        or (full if full_running else _daily_job(root, daily_running))
+        or (vod if vod_running else None)
+    )
     if queued and queued.get("kind") == "full-validation":
         # A fila durável é a autoridade do lifecycle. O log continua fornecendo
         # progresso/duração, mas não pode rebaixar um job running para unknown.
@@ -409,6 +496,7 @@ def build_status(
         "active_job": active_job,
         "last_full_validation": full,
         "last_pipeline": _last_pipeline(root),
+        "last_vod": vod,
         "catalog": {
             "functional": _count_m3u(functional),
             "normalized": _count_m3u(normalized),

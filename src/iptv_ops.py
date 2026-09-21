@@ -131,6 +131,7 @@ from iptv_pipeline import (  # noqa: E402
     today_str,
     validate_epg_sources,
     validate_playlist,
+    validate_vod_playlist,
 )
 
 import iptv_diagnostics  # noqa: E402
@@ -201,6 +202,7 @@ ALLOWED_AUTOMATION_COMMANDS = {
     "daily",
     "update",
     "validate",
+    "vod",
     "full-validation",
     "fetch",
     "merge",
@@ -2188,6 +2190,32 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     p.set_defaults(func=_run_validate_ops)
+
+    p = sub.add_parser(
+        "vod", help="valida filmes e séries sem bloquear o pipeline de canais"
+    )
+    p.add_argument("--input", default="")
+    p.add_argument("--timeout", type=int, default=12)
+    p.add_argument("--workers", type=int, default=64)
+    p.add_argument("--limit", type=int, default=0)
+    p.add_argument("--progress-every", type=int, default=1_000)
+    p.add_argument("--no-cache", action="store_true")
+    p.add_argument(
+        "--active-probe",
+        action="store_true",
+        help="confirma cada VOD com FFmpeg (muito mais lento)",
+    )
+    p.set_defaults(
+        func=lambda args: validate_vod_playlist(
+            Path(args.input).expanduser() if args.input else None,
+            timeout=args.timeout,
+            workers=args.workers,
+            limit=args.limit,
+            progress_every=args.progress_every,
+            use_cache=not args.no_cache,
+            active_probe=args.active_probe,
+        )
+    )
 
     p = sub.add_parser("epgs", help="valida todas as fontes XMLTV/EPG")
     p.add_argument("--timeout", type=int, default=DEFAULT_EPG_TIMEOUT)

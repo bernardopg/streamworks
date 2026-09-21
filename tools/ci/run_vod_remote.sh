@@ -1,0 +1,279 @@
+#!/usr/bin/env bash
+# Runner operacional do pipeline VOD.
+#
+# Mantém o VOD isolado do pipeline linear: lock, log, run-state e eventos
+# Telegram usam um namespace próprio. A notificação final resume validação,
+# cache, catálogo SQLite e snapshot atômico publicado.
+#
+# Uso:
+#   run_vod_remote.sh                         # valida playlists/current/vod-normalized.m3u
+#   run_vod_remote.sh --limit 1000            # repassa argumentos ao `streamworks vod`
+#   run_vod_remote.sh --no-notify             # sem Telegram (debug)
+
+set -euo pipefail
+
+ROOT="${STREAMWORKS_ROOT:-/opt/streamworks}"
+ENV_FILE="${ROOT}/.env"
+if [ -f "$ENV_FILE" ]; then
+  set -a
+  # shellcheck disable=SC1090
+  . "$ENV_FILE"
+  set +a
+fi
+
+PIPELINE_TZ="${STREAMWORKS_PIPELINE_TZ:-America/Sao_Paulo}"
+DISPLAY_TZ="${STREAMWORKS_DISPLAY_TZ:-$PIPELINE_TZ}"
+now() {
+  TZ="$PIPELINE_TZ" date "$@"
+}
+
+VENV="${ROOT}/.venv"
+LOG_DIR="${ROOT}/logs"
+DATE="$(now +%Y-%m-%d)"
+RUN_UUID="${STREAMWORKS_RUN_ID:-$(python3 -c 'import uuid; print(uuid.uuid4())')}"
+RUN_STAMP="$(now +%Y%m%d-%H%M%S)"
+LOG_FILE="${LOG_DIR}/vod-runner-${RUN_STAMP}.log"
+START_EPOCH="$(date +%s)"
+STARTED_AT="$(now '+%Y-%m-%d %H:%M %Z')"
+STARTED_AT_DISPLAY="$(TZ="$DISPLAY_TZ" date '+%Y-%m-%d %H:%M %Z')"
+VOD_LOCK="${STREAMWORKS_VOD_LOCK:-/run/lock/streamworks-vod.lock}"
+NOTIFY="yes"
+NOTIFY_SCRIPT="${ROOT}/tools/ci/notify_telegram.sh"
+RUN_SLOT="${STREAMWORKS_RUN_SLOT:-manual}"
+REQUESTED_BY="${STREAMWORKS_RUN_REQUESTED_BY:-scheduler}"
+VOD_ARGS=()
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --no-notify)
+      NOTIFY="no"
+      shift
+      ;;
+    *)
+      VOD_ARGS+=("$1")
+      shift
+      ;;
+  esac
+done
+
+if [ -x "${VENV}/bin/python" ]; then
+  PYTHON="${VENV}/bin/python"
+else
+  PYTHON="$(command -v python3 || true)"
+fi
+STATE_PY="$PYTHON"
+run_state() {
+  [ -n "$STATE_PY" ] || return 0
+  "$STATE_PY" "$ROOT/tools/ci/run_state.py" --root "$ROOT" "$@" >/dev/null 2>&1 || true
+}
+
+notificar() {
+  local event_type="$1"
+  shift
+  [ "$NOTIFY" = "yes" ] || return 0
+  [ -x "$NOTIFY_SCRIPT" ] || return 0
+  STREAMWORKS_TELEGRAM_EVENT_KEY="${RUN_UUID}:${event_type}" \
+    "$NOTIFY_SCRIPT" "$@" || true
+}
+
+elapsed() {
+  local end secs
+  end="$(date +%s)"
+  secs=$((end - START_EPOCH))
+  printf '%dh%02dm' $((secs / 3600)) $(((secs % 3600) / 60))
+}
+
+write_footer() {
+  local status="$1"
+  echo "" | tee -a "$LOG_FILE"
+  echo "==============================================" | tee -a "$LOG_FILE"
+  echo "fim: $(now '+%Y-%m-%d %H:%M:%S %Z') | status: ${status} | duração: $(elapsed)" | tee -a "$LOG_FILE"
+}
+
+on_signal() {
+  local signal_name="$1"
+  echo "⚠️ pipeline VOD interrompido por ${signal_name}" | tee -a "$LOG_FILE"
+  write_footer "interrupted"
+  run_state finish --run-id "$RUN_UUID" --status interrupted --exit-code 143 \
+    --duration "$(elapsed)" --reason "signal_${signal_name}"
+  notificar interrupted --warn "Pipeline VOD interrompido" "Run: ${RUN_UUID}
+Sinal: ${signal_name}
+Duração: $(elapsed)
+O snapshot anterior foi preservado."
+  exit 143
+}
+trap 'on_signal TERM' TERM
+trap 'on_signal INT' INT
+
+mkdir -p "$LOG_DIR"
+
+# Lock independente do pipeline linear: um VOD nunca bloqueia daily/full e um
+# segundo VOD é recusado imediatamente com telemetria própria.
+exec 8>"$VOD_LOCK"
+if ! flock -n 8; then
+  SKIP_MESSAGE="pipeline VOD ignorado: outra validação VOD está ativa ($VOD_LOCK)"
+  {
+    echo "=============================================="
+    echo "StreamWorks VOD Pipeline — ${DATE}"
+    echo "início: $(now '+%Y-%m-%d %H:%M:%S %Z')"
+    echo "$(now '+%F %T %Z') ${SKIP_MESSAGE}"
+    echo "fim: $(now '+%Y-%m-%d %H:%M:%S %Z') | status: skipped_lock | duração: 0h00m"
+  } | tee -a "$LOG_FILE"
+  run_state start --run-id "$RUN_UUID" --kind vod --preset vod \
+    --slot "$RUN_SLOT" --log "$LOG_FILE" --requested-by "$REQUESTED_BY"
+  run_state finish --run-id "$RUN_UUID" --status skipped --exit-code 75 \
+    --duration 0h00m --reason lock_busy
+  notificar skipped-lock --warn "Pipeline VOD ignorado por lock" "$SKIP_MESSAGE"
+  exit 75
+fi
+
+export STREAMWORKS_ROOT="$ROOT"
+export PYTHONPATH="${ROOT}/src:${PYTHONPATH:-}"
+export IPTV_RUN_TYPE="vod"
+export STREAMWORKS_RUN_ID="$RUN_UUID"
+export STREAMWORKS_RUN_KIND="vod"
+export STREAMWORKS_RUN_PRESET="vod"
+export STREAMWORKS_RUN_SLOT="$RUN_SLOT"
+export STREAMWORKS_RUN_REQUESTED_BY="$REQUESTED_BY"
+
+EGRESS_RAW="$(curl -sS --max-time 5 ifconfig.me 2>/dev/null || true)"
+if [ -n "$EGRESS_RAW" ]; then
+  STREAMWORKS_EGRESS_ID="${STREAMWORKS_EGRESS_ID:-sha256:$(printf '%s' "$EGRESS_RAW" | sha256sum | cut -c1-16)}"
+else
+  STREAMWORKS_EGRESS_ID="${STREAMWORKS_EGRESS_ID:-unknown}"
+fi
+export STREAMWORKS_EGRESS_ID
+
+{
+  echo "=============================================="
+  echo "StreamWorks VOD Pipeline — ${DATE}"
+  echo "preset: vod"
+  echo "início: $(now '+%Y-%m-%d %H:%M:%S %Z')"
+  echo "host:   $(hostname) ($(curl -s --max-time 5 ifconfig.me 2>/dev/null || echo '?'))"
+  echo "=============================================="
+} | tee -a "$LOG_FILE"
+
+CONTEXT_FILE="$LOG_DIR/connection-${RUN_UUID}.json"
+if [ -n "$STATE_PY" ]; then
+  "$STATE_PY" "$ROOT/tools/ci/connection_context.py" --out "$CONTEXT_FILE" >/dev/null 2>&1 || true
+fi
+if [ -f "$CONTEXT_FILE" ] && [ -n "$STATE_PY" ]; then
+  CONTEXT_LINE="$("$STATE_PY" -c 'import json,sys; print(json.load(sys.stdin).get("summary") or "")' <"$CONTEXT_FILE" 2>/dev/null || true)"
+else
+  CONTEXT_LINE=""
+fi
+
+run_state start --run-id "$RUN_UUID" --kind vod --preset vod \
+  --slot "$RUN_SLOT" --log "$LOG_FILE" --requested-by "$REQUESTED_BY" \
+  ${CONTEXT_FILE:+--context-file "$CONTEXT_FILE"}
+
+notificar started --info "Pipeline VOD iniciado" "Run: ${RUN_UUID}
+Data de referência: ${DATE} (${PIPELINE_TZ})
+Início: ${STARTED_AT} / ${STARTED_AT_DISPLAY}
+Entrada: playlists/current/vod-normalized.m3u${CONTEXT_LINE:+
+${CONTEXT_LINE}}
+Lock separado do pipeline linear: ${VOD_LOCK}
+Você será avisado ao concluir."
+
+PIPELINE_STATUS="ok"
+ERROR_DETAIL=""
+
+echo "" | tee -a "$LOG_FILE"
+echo "── [vod] $(now '+%H:%M:%S') ──" | tee -a "$LOG_FILE"
+if "$PYTHON" "$ROOT/streamworks" cli vod "${VOD_ARGS[@]}" >>"$LOG_FILE" 2>&1; then
+  echo "✅ vod concluído" | tee -a "$LOG_FILE"
+else
+  RC=$?
+  echo "❌ vod FALHOU (exit ${RC})" | tee -a "$LOG_FILE"
+  PIPELINE_STATUS="failed"
+  ERROR_DETAIL="Etapa 'vod' falhou (exit ${RC}). Veja o log anexo."
+fi
+
+REPORT_TODAY="${ROOT}/data/vod-reports/${DATE}"
+VOD_REPORT="${REPORT_TODAY}/validation.json"
+if [ ! -f "$VOD_REPORT" ]; then
+  # O relatório do pipeline segue a data UTC do run; perto da meia-noite ela
+  # pode diferir da data operacional local. Como o lock VOD impede concorrência,
+  # o relatório mais recente é seguro neste ponto.
+  VOD_REPORT="$(find "${ROOT}/data/vod-reports" -mindepth 2 -maxdepth 2 \
+    -name validation.json -type f -printf '%T@ %p\n' 2>/dev/null \
+    | sort -nr | head -n 1 | cut -d' ' -f2- || true)"
+fi
+
+DURATION="$(elapsed)"
+LOG_SIZE="$(du -h "$LOG_FILE" | cut -f1)"
+write_footer "$PIPELINE_STATUS"
+
+if [ "$PIPELINE_STATUS" = "ok" ]; then
+  RUN_TERMINAL_STATUS="completed"
+  RUN_EXIT_CODE=0
+else
+  RUN_TERMINAL_STATUS="failed"
+  RUN_EXIT_CODE=1
+fi
+run_state finish --run-id "$RUN_UUID" --status "$RUN_TERMINAL_STATUS" \
+  --exit-code "$RUN_EXIT_CODE" --duration "$DURATION" ${VOD_REPORT:+--report "$VOD_REPORT"}
+
+if [ "$PIPELINE_STATUS" = "ok" ]; then
+  VOD_SUMMARY=""
+  if [ -n "$VOD_REPORT" ] && [ -f "$VOD_REPORT" ]; then
+    VOD_SUMMARY="$({ "$PYTHON" - "$VOD_REPORT" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+try:
+    report = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+except (OSError, json.JSONDecodeError) as exc:
+    print(f"Relatório indisponível: {exc}")
+    raise SystemExit(0)
+
+def integer(*values: object) -> int:
+    for value in values:
+        if isinstance(value, bool):
+            continue
+        if isinstance(value, (int, float)):
+            return int(value)
+    return 0
+
+def rate(value: object) -> str:
+    return f"{float(value):.1f}%" if isinstance(value, (int, float)) else "?"
+
+database = report.get("database") if isinstance(report.get("database"), dict) else {}
+snapshot = report.get("snapshot") if isinstance(report.get("snapshot"), dict) else {}
+lines = [
+    f"🎬 Filmes: {integer(database.get('movies')):,}",
+    f"📺 Séries: {integer(database.get('series')):,}",
+    f"🧩 Episódios: {integer(database.get('episodes')):,}",
+    f"🎙️ Programas: {integer(database.get('recordings')):,}",
+    f"📦 Publicados: {integer(database.get('total'), report.get('valid')):,}",
+    f"🔎 Testadas agora: {integer(report.get('fresh_tested')):,} de {integer(report.get('total_checked')):,}",
+    f"💾 Cache: {integer(report.get('cache_hits')):,} resultados; {integer(report.get('cached_valid')):,} válidos",
+    f"📊 Taxa em testes atuais: {rate(report.get('fresh_success_rate'))}",
+    f"📈 Taxa incluindo cache: {rate(report.get('tested_success_rate'))}",
+]
+if snapshot.get("snapshot"):
+    lines.append(f"🗂️ Snapshot: {snapshot['snapshot']}")
+if database.get("schema_version"):
+    lines.append(f"🧱 Catálogo SQLite: schema v{database['schema_version']}")
+print("\n".join(lines))
+PY
+; } 2>/dev/null || true)"
+  fi
+  notificar completed --success "Pipeline VOD publicado" "🆔 Run: ${RUN_UUID}
+⏱️ Duração: ${DURATION}
+${VOD_SUMMARY}
+📄 Log: ${LOG_FILE} (${LOG_SIZE})"
+else
+  notificar failed --error "Pipeline VOD falhou" "🆔 Run: ${RUN_UUID}
+⏱️ Duração: ${DURATION}
+
+${ERROR_DETAIL}
+O snapshot anterior foi preservado. Veja o log completo."
+  LOG_BYTES="$(stat -c%s "$LOG_FILE" 2>/dev/null || echo 0)"
+  if [ "$LOG_BYTES" -lt 10485760 ]; then
+    notificar diagnostic-log --file "$LOG_FILE" || true
+  fi
+fi
+
+[ "$PIPELINE_STATUS" = "ok" ]

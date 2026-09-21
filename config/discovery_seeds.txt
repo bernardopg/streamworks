@@ -38,3 +38,19 @@ zaman_topu_readme_raw|https://raw.githubusercontent.com/Zaman-Topu/Ip-tv-Collect
 doms9_readme_raw|https://raw.githubusercontent.com/doms9/iptv/default/readme.md|discovery|doms9: base, eventos e EPG XMLTV (nome case-sensitive)|crawl
 iprtl_readme_raw|https://raw.githubusercontent.com/iprtl/m3u/live/README.md|discovery|iprtl: Freetv, Pluto e guias para PT/BR|crawl
 sportlive18_readme_raw|https://raw.githubusercontent.com/sportlive18/All-Playlist/main/README.md|discovery|sportlive18: índice da playlist combined|crawl
+
+# Candidatos novos — pesquisa 2026-09-19, verificados 200 no host
+bugsfree_livetv_repo|https://github.com/bugsfreeweb/LiveTVCollector|discovery|LiveTVCollector: coletor com re-checagem propria (tvg-last-checked) e indices por pais no GitHub Pages|crawl
+bugsfree_livetv_readme_raw|https://raw.githubusercontent.com/bugsfreeweb/LiveTVCollector/main/README.md|discovery|README cru do LiveTVCollector com indice de paises/categorias|crawl
+aria_tv_repo|https://github.com/aria-tv/aria|discovery|aria-tv: playlists com tvg-status (stable/unstable/not-working) auto-marcado por checagem propria|crawl
+samuelsantos_cattv_repo|https://github.com/SamuelSantos-R/cattv-playlist|discovery|cattv-playlist: curadoria BR com http-referrer explicito por canal|crawl índice da playlist combined|crawl
+
+mariosanthos_iptv_repo|https://github.com/mariosanthos/IPTV|discovery|Repo BR (lista m3u, infantil, sob demanda) mencionado no gist do jfmarcos|crawl
+dk2071_listadk_repo|https://github.com/dk2071/ListaDK|discovery|Repo MX com canales/xottplayer/filmes (Pelis 1 e 2)|crawl
+ivantapia_rasta12_repo|https://github.com/ivantapia882804/rasta12|discovery|Repo MX (prr.txt/android.m3u), atualizado por update_list.py|crawl
+jymsnsl3_iptv_repo|https://github.com/JYMSNSL3/IPTV|discovery|Repo BR grande (canais + filmes/series)|crawl
+maurovsky_iptv_br_repo|https://github.com/Maurovsky/IPTV_BR|discovery|Repo BR (IPTV_BR, KIDS, Mauro, Tchello)|crawl
+evangelend_iptv_repo|https://github.com/evangelend/iptv|discovery|Repo BR (canais + filmes/series/animes)|crawl
+newclews_iptvlist_repo|https://github.com/newclews/iptvlist|discovery|Repo BR (TV ao vivo + radios via jmp2.uk)|crawl
+wolfteam010_repo|https://github.com/WolfTeam010/LISTA-IPTV-PERSONALIZADO-12-08-2024|discovery|Repo PT/JP (pt.m3u8, jp.m3u8); Iptv3.m3u8 excluido de proposito (credenciais de painel pago vazado)|crawl
+iptvjs_repo|https://github.com/iptvjs/iptv|discovery|Repo CN/adulto (adultiptv_*, cctv, unicom mobile)|crawl
