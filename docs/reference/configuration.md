@@ -429,6 +429,15 @@ query strings permanecem distintas por segurança. A validação consulta e grav
 em lote, remove entradas expiradas no início/fim da execução e registra a
 manutenção em `validation.json`.
 
+### Fichas do Cinema (TMDB/OMDb)
+
+| Variável | Padrão | Descrição |
+| --- | --- | --- |
+| `TMDB_API_TOKEN` | — | Token de leitura (v4) do TMDB. Sem ele, `vod-enrich` e o hook pós-VOD não rodam. |
+| `OMDB_API_KEY` | — | Opcional. Acrescenta notas IMDb, Rotten Tomatoes e Metacritic. |
+
+No Docker, as duas ficam em `deploy/docker/.env` (fora do git, permissão `600`).
+
 ### Execuções e snapshots
 
 Cada estágio operacional recebe um `run_id` UUID, presente nos relatórios e no

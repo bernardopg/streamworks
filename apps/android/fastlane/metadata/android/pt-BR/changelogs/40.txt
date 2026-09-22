@@ -1,0 +1,1 @@
+Versão de manutenção alinhada ao StreamWorks 1.9.0. O cliente Android mantém o catálogo nativo; o Hub desktop ganha capas HD e ficha do TMDB no Cinema e uma área de Operações reorganizada.

@@ -7,6 +7,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [1.9.0] - 2026-09-22
+
 ### Adicionado
 
 - **Capas HD e ficha técnica no Cinema** via TMDB (`TMDB_API_TOKEN`), com OMDb
@@ -63,6 +65,17 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   `with sqlite3.connect()` não fecha a conexão. O enrich completo morria com
   `unable to open database file` depois de cerca de 1.000 chaves (ulimit 1024
   do container).
+- `print_json` injetava códigos ANSI no JSON quando a saída ia para pipe ou
+  arquivo, porque o rich obedece `FORCE_COLOR` mesmo sem TTY. Fora de
+  terminal, o JSON sai cru.
+
+### Documentação
+
+- `docs/reference/commands.md` documenta `vod-enrich`, e
+  `docs/reference/configuration.md` documenta `TMDB_API_TOKEN` e
+  `OMDB_API_KEY`.
+- `docs/platforms/hub.md` descreve as novas abas de Operações e a ficha TMDB
+  no Cinema.
 
 ## [1.8.0] - 2026-09-18
 
@@ -1508,7 +1521,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Primeira release pública do StreamWorks Hub, pipeline Python e aplicativo
   Android/Android TV.
 
-[Não lançado]: https://gitlab.com/bernardopg/streamworks/-/compare/v1.8.0...main
+[Não lançado]: https://gitlab.com/bernardopg/streamworks/-/compare/v1.9.0...main
+[1.9.0]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.9.0
 [1.8.0]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.8.0
 [1.7.6]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.7.6
 [1.7.5]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.7.5

@@ -186,6 +186,26 @@ A concorrência por host usa `IPTV_VOD_HTTP_MAX_PER_HOST` (padrão `24`). A
 validação VOD nunca executa autoquarentena, evitando efeitos colaterais sobre
 canais do mesmo provedor.
 
+### `vod-enrich`
+
+```bash
+streamworks vod-enrich [--budget N] [--kind movie|series|all] [--workers N] [--refresh]
+```
+
+Busca no TMDB a ficha de filmes e séries da geração VOD ativa (pôster e
+backdrop HD, sinopse, elenco, duração, classificação indicativa, notas e
+temporadas) e grava em `data/cache/vod_metadata.db`, fora do snapshot. Com
+`OMDB_API_KEY`, anexa as notas IMDb, Rotten Tomatoes e Metacritic.
+
+- `--budget` (padrão `3000`): títulos novos por execução; `0` processa todos.
+- `--kind` (padrão `all`): restringe a filmes ou séries.
+- `--workers` (padrão `8`): requisições paralelas ao TMDB.
+- `--refresh`: ignora o cache fresco (found vale 180 dias, miss 30 dias).
+
+Sem `TMDB_API_TOKEN`, sai com código 2. O `streamworks vod` roda o mesmo
+enriquecimento com budget depois de publicar, e no Telegram `/enrich` o
+enfileira na fila do `pipeline-runner`.
+
 ---
 
 ### `full-validation`

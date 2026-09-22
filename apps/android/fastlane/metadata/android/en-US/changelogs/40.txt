@@ -1,0 +1,1 @@
+Maintenance release aligned with StreamWorks 1.9.0. The Android client keeps its native catalog; the desktop Hub gains HD posters and TMDB details in Cinema and a reorganized Operations area.

@@ -20,9 +20,12 @@ notifica quando os serviços ficam prontos e encerra processos filhos ao sair.
 
 - Hub: plataformas e ambientes.
 - **Ao vivo** (`#/live/*`): destaques, categorias, países, marcas, busca e player de canais lineares.
-- **Cinema** (`#/cinema`): filmes, séries, temporadas, episódios, países e gêneros vindos do snapshot VOD independente.
+- **Cinema** (`#/cinema`): filmes, séries, temporadas, episódios, países e gêneros vindos do snapshot VOD independente, com pôster, backdrop e ficha técnica do TMDB quando `vod-enrich` já rodou.
 - Pessoal: favoritos, recentes e perfil.
-- Operações: estatísticas, pipeline, Kodi, diagnóstico e configuração.
+- **Operações**: visão geral (VPN, cron, integrações, últimos runs e fila),
+  validação com card por preset e benchmark, pipeline, estatísticas, insights,
+  histórico, Kodi, diagnóstico e configuração. Estatísticas é uma aba de
+  Operações; `#/operations/stats` abre direto nela.
 
 ## Desktop Linux
 
