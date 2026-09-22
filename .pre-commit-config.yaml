@@ -36,6 +36,37 @@ repos:
       - id: check-toml
       - id: check-merge-conflict
 
+  # Piso de cobertura do CI (93%), medido em src/ com branch coverage.
+  # `pytest` sozinho não falha por cobertura; sem este hook a suíte passa verde
+  # local e o job `pytest` reprova por `--cov-fail-under=93` — a origem mais
+  # comum de retrabalho pós-commit. Roda em qualquer commit que toque src/,
+  # tests/ ou tools/, inclusive quando os arquivos estão staged.
+  - repo: local
+    hooks:
+      - id: pytest-coverage-gate
+        name: pytest com piso de cobertura (93%)
+        entry: .venv/bin/python -m pytest tests -q --tb=short -W error
+        language: system
+        args:
+          - --ignore=tests/test_benchmarks.py
+          - --cov=src
+          - --cov-branch
+          - --cov-fail-under=93
+        pass_filenames: false
+        files: ^(src|tests|tools)/.*\.py$
+        stages: [pre-commit]
+
+      # Mantém CLAUDE.md, GEMINI.md, copilot-instructions.md e a regra do Cursor
+      # apontando para AGENTS.md. Sem isso, cada agente obedece um conjunto de
+      # regras próprio e o pipeline volta a reprovar pelo mesmo motivo.
+      - id: agent-instructions-sync
+        name: instruções de agentes sincronizadas com AGENTS.md
+        entry: .venv/bin/python tools/check_agent_instructions.py
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-commit]
+
 # Configuração extra
 default_stages: [commit]
 fail_fast: false

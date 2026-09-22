@@ -1,9 +1,16 @@
+@AGENTS.md
+
 # StreamWorks — contexto para agentes
+
+As regras canônicas (gates do CI, armadilhas, convenções e checklist de
+conclusão) vivem em [`AGENTS.md`](AGENTS.md) e são importadas acima. Não
+duplique conteúdo aqui: qualquer regra nova vai em `AGENTS.md` e vale para
+Claude Code, Codex, Cursor, Copilot, Gemini, opencode, Qwen, Aider e afins.
+
+## Arquitetura (resumo)
 
 O entrypoint público é somente `streamworks`; wrappers `iptv-*` e as antigas
 GUIs Tk foram removidos.
-
-## Arquitetura
 
 - `apps/hub/`: Electron, React e PWA. A mesma UI serve desktop e browser.
 - `apps/android/`: cliente nativo Kotlin/Compose, independente do backend.
@@ -22,16 +29,17 @@ streamworks doctor            # diagnóstico
 streamworks install           # integração XDG no Linux
 ```
 
-Validação proporcional:
+Validação proporcional (`AGENTS.md` traz a tabela completa de gates):
 
 ```bash
-pytest tests/ -q
+pytest tests -q --tb=short -W error --ignore=tests/test_benchmarks.py \
+  --cov=src --cov-branch --cov-fail-under=93
 ruff check src tests tools
 ruff format --check src tests tools
 mypy src
-cd apps/hub && npm run lint && npm run typecheck && npm run test:unit && npm run build
+cd apps/hub && npm run lint && npm run typecheck && npm run test:coverage && npm run build
 cd apps/android && ./gradlew testDebugUnitTest lintDebug assembleDebug --no-daemon
-shellcheck tools/ci/*.sh
+shellcheck tools/ci/*.sh tools/*.sh
 ```
 
 Use ShellCheck **0.11.x** local. O CI roda `koalaman/shellcheck-alpine:v0.11.0`

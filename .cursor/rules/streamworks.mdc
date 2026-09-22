@@ -1,0 +1,22 @@
+---
+description: Gates de CI, armadilhas e convenções do StreamWorks
+alwaysApply: true
+---
+
+# StreamWorks — regras do projeto
+
+A fonte única de regras para agentes deste repositório é [`AGENTS.md`](../AGENTS.md).
+Leia o arquivo completo; ele define os gates de CI, as armadilhas conhecidas, as
+convenções e o checklist de conclusão.
+
+Pontos que mais causam retrabalho e que valem mesmo sem ler o resto:
+
+- `ruff format --check src tests tools` é gate bloqueante: `ruff check` limpo não
+  garante formatação correta.
+- `pytest` roda com `--cov-fail-under=93` sobre `src/` inteiro (branch coverage):
+  código novo em `src/` exige teste no mesmo commit.
+- Sempre confira o **exit code**: a suíte pode passar e o job falhar pela
+  cobertura.
+- `shellcheck` local precisa ser 0.11.x (mesma major do CI).
+- Nada de artefato gerado versionado (`apps/hub/out/`, `graphify-out/`,
+  `*.tsbuildinfo`, playlists, logs, bancos, keystores, tokens).

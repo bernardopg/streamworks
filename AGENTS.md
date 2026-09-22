@@ -1,0 +1,108 @@
+# StreamWorks — instruções para agentes
+
+Este arquivo é a **fonte única** de regras para qualquer agente de código
+(Claude Code, Codex, Cursor, Copilot, Gemini, opencode, Qwen, Aider, Antigravity
+e afins). `CLAUDE.md`, `GEMINI.md` e `.github/copilot-instructions.md` são
+ponteiros finos para cá — edite só este arquivo e rode
+`python tools/check_agent_instructions.py` para validar a sincronia.
+
+<!-- headroom:memory-instructions -->
+
+## Memória
+
+Use the `headroom_memory` MCP server for persistent cross-session knowledge.
+
+**Before** answering questions about prior decisions, conventions, project context,
+architecture, user preferences, org info, codenames, debugging history, or anything
+from past sessions — call `memory_search` first.
+
+**After** making durable decisions, discovering conventions, or learning important
+facts — call `memory_save` to persist them for future sessions.
+
+Memory is your first source of truth for anything not visible in the current conversation.
+
+## O que o CI exige (gate de merge)
+
+O pipeline só passa com os comandos abaixo. Rode-os **antes** de dizer que um
+trabalho terminou; eles são baratos e nenhum é opcional.
+
+```bash
+pytest tests -q --tb=short -W error --ignore=tests/test_benchmarks.py \
+  --cov=src --cov-branch --cov-fail-under=93
+ruff check src tests tools
+ruff format --check src tests tools
+mypy src
+yamllint .gitlab-ci.yml .gitlab/workflows .gitlab/issue_templates \
+  .gitlab/merge_request_templates
+python tools/check_release_metadata.py
+python tools/check_android_release_config.py
+shellcheck tools/ci/*.sh tools/*.sh
+cd apps/hub && npm run lint && npm run typecheck && npm run test:coverage && npm run build
+cd apps/android && ./gradlew testDebugUnitTest lintDebug assembleDebug --no-daemon
+```
+
+`pytest` (gate de cobertura) roda na imagem **3.11**; `pytest-versions` reexecuta
+a suíte na **3.14**. Vale o piso: não use sintaxe ou tipagem indisponível em 3.11.
+
+## Armadilhas que já reprovaram o pipeline
+
+1. **`ruff format` roda no CI e não perdoa nada.** `ruff check` (lint) não vê
+   formatação. Toda edição em `src/`, `tests/` ou `tools/` termina com
+   `ruff format src tests tools`. Nunca tente "já deixar formatado" à mão:
+   linha com 89+ colunas, coleção literal longa e `assert` comprido são fontes
+   recorrentes de reprovação.
+2. **A cobertura é um gate de 93% sobre `src/` inteiro, com branch coverage.**
+   Código novo em `src/` sem teste derruba o total. Ao adicionar módulo, rotas,
+   branches de erro ou `if/else`, adicione testes no mesmo commit — não confie em
+   "a suíte passou": `1841 passed` convive com `Coverage failure`.
+3. **Sempre olhe o exit code.** `pytest` retorna 1 só por cobertura; o resumo
+   verde no fim da saída não significa que o gate passou.
+4. **ShellCheck local precisa ser 0.11.x (mesma major do CI).** A 0.10 do apt do
+   Debian deixa passar SC2015 que o runner reprova (queimou a tag `v1.1.15`).
+5. **`-W error` transforma warning em falha** (`DeprecationWarning`,
+   `ResourceWarning`, ...). Não silencie; corrija.
+6. **Nada de artefato gerado versionado** (`apps/hub/out/`, `graphify-out/`,
+   `*.tsbuildinfo`, `ruvector.db`, playlists, logs, bancos, keystores, tokens).
+   `tests/test_repo_hygiene.py` cobre isso.
+7. **`yamllint` com `line-length max: 120`** e `truthy` restrito a
+   `true`/`false` — cuidado ao editar `.gitlab-ci.yml` e `.gitlab/workflows/`.
+
+## Quando cada gate é obrigatório
+
+| Mudança                                  | Gates obrigatórios                                                      |
+| ---------------------------------------- | ----------------------------------------------------------------------- |
+| `src/`, `tests/`, `tools/*.py`           | `ruff check`, `ruff format --check`, `mypy src`, `pytest` com cobertura |
+| `tools/**/*.sh`                          | `shellcheck` (0.11.x)                                                   |
+| `apps/hub/**`                            | `npm run lint`, `typecheck`, `test:coverage`, `build`                   |
+| `.gitlab-ci.yml`, `.gitlab/**`, `*.yml`  | `yamllint`                                                              |
+| `pyproject.toml`, `CHANGELOG.md`, versão | `tools/check_release_metadata.py`                                       |
+| `apps/android/**`                        | `./gradlew testDebugUnitTest lintDebug assembleDebug --no-daemon`       |
+| `config/*.txt`                           | `python tools/ci/check_sources.py` (quando aplicável)                   |
+
+## Convenções do repositório
+
+- Entrypoint público é só `streamworks`; wrappers `iptv-*` e GUIs Tk foram
+  removidos. Não reintroduza.
+- `apps/hub/`: Electron + React + PWA (mesma UI para desktop e browser).
+- `apps/android/`: cliente nativo Kotlin/Compose, independente do backend.
+- `src/`: pipeline, CLI e `control_room_server.py`.
+- `docs/architecture/overview.md`: mapa canônico do projeto.
+- Comentários e docs em pt-BR; preserve o _porquê_ das decisões já registradas.
+- Preserve os fallbacks de playback de `docs/architecture/playback.md`.
+- Conventional Commits (`feat(vod): ...`, `fix(hub): ...`), corpo explicando o
+  _porquê_ e a validação rodada.
+- Não invente stacks: Python stdlib + `aiohttp` + `rich`/`rich-argparse` no
+  backend; React/Tailwind/Vitest no Hub; Kotlin/Compose no Android.
+- Artefatos git-ignored: nunca `git add -f` em `data/`, `logs/`, `playlists/`,
+  `build/`, `.venv/`.
+
+## Antes de declarar concluído
+
+1. Rode os gates da tabela para o que você tocou (ou diga explicitamente que não
+   rodou e por quê).
+2. Se adicionou código em `src/`, confirme `TOTAL ... 93%` ou mais na saída da
+   cobertura.
+3. Se mexeu em `apps/hub`, rode `npm run build` — `build-hub` depende de
+   `eslint`, `typescript` e `vitest`.
+4. No resumo final, liste os comandos executados e o resultado. Não declare
+   sucesso sem ter visto o exit code 0.

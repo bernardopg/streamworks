@@ -52,7 +52,6 @@ __pycache__/
 *.swo
 
 # Local tooling state
-/AGENTS.md
 .serena/
 headroom_memory.db
 *.db
