@@ -615,6 +615,28 @@ function resolveFinalUrl(url: string): Promise<string> {
 
 // ── iptv:// protocol handler (native Electron, usa net.fetch) ─────────────
 
+function abortableBody(
+  source: ReadableStream<Uint8Array> | null,
+  upstream: AbortController,
+): ReadableStream<Uint8Array> | null {
+  if (!source) return null;
+  const reader = source.getReader();
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        const next = await reader.read();
+        if (next.done) controller.close();
+        else controller.enqueue(next.value);
+      } catch (err) {
+        controller.error(err);
+      }
+    },
+    cancel(reason) {
+      upstream.abort(reason);
+    },
+  });
+}
+
 function setupIptvProtocol(): void {
   session.defaultSession.protocol.handle("iptv", async (request) => {
     let targetUrl: string;
@@ -637,10 +659,20 @@ function setupIptvProtocol(): void {
       return new Response("Bad request", { status: 400 });
     }
 
+    // VOD progressivo (MP4/MKV) só é seekable se o Range do <video> chegar ao
+    // upstream e o 206 voltar com Content-Range. Sem isso o Chromium recebe o
+    // arquivo desde o byte 0 a cada seek e o filme reinicia em 00:00.
+    const range = request.headers.get("range");
+    // Quando o <video> aborta a requisição (seek, troca de canal), o Electron
+    // cancela o stream devolvido pelo handler, mas não repassa isso ao corpo do
+    // net.fetch. Sem abortar à mão a conexão upstream segue aberta; seis delas
+    // esgotam o pool por host do Chromium e todo stream daquele host trava.
+    const upstream = new AbortController();
     try {
       const resp = await net.fetch(targetUrl, {
         bypassCustomProtocolHandlers: true,
-        headers: UPSTREAM_HEADERS,
+        headers: range ? { ...UPSTREAM_HEADERS, Range: range } : UPSTREAM_HEADERS,
+        signal: upstream.signal,
       } as RequestInit);
 
       const contentType = resp.headers.get("content-type") ?? "";
@@ -735,14 +767,18 @@ function setupIptvProtocol(): void {
             }
           },
           cancel(reason) {
-            void reader.cancel(reason).catch(() => {});
+            upstream.abort(reason);
           },
         });
         return new Response(body, { status: resp.status, headers: outHeaders });
       }
 
       outHeaders["Content-Type"] = contentType || "application/octet-stream";
-      return new Response(resp.body, {
+      for (const name of ["Content-Length", "Content-Range", "Accept-Ranges"]) {
+        const value = resp.headers.get(name);
+        if (value) outHeaders[name] = value;
+      }
+      return new Response(abortableBody(resp.body, upstream), {
         status: resp.status,
         headers: outHeaders,
       });

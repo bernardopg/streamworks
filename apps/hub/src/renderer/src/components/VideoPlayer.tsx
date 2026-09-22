@@ -12,6 +12,7 @@ const loadMpegts = () => import('mpegts.js').then(m => m.default)
 const loadDashjs = () => import('dashjs')
 import ChannelLogo from './ChannelLogo'
 import QualityBadge from './QualityBadge'
+import SeekBar from './SeekBar'
 import { proxyUrl, hlsTsProxyUrl, hlsTranscodeProxyUrl, fetchChannels, apiProbe, apiPlay, isElectron } from '@/api/client'
 import { useAppContext } from '@/context/AppContext'
 import { usePlayerKeyboard } from './usePlayerKeyboard'
@@ -1210,16 +1211,12 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
                   {isVod && playbackDuration > 0 ? (
                     <div className="flex min-w-[12rem] flex-1 items-center gap-2">
                       <span className="w-12 text-right font-mono text-[11px] text-ink-300">{formatPlaybackTime(playbackPosition)}</span>
-                      <input
-                        type="range"
-                        min={0}
-                        max={playbackDuration}
-                        step={1}
-                        value={Math.min(playbackPosition, playbackDuration)}
-                        onChange={event => handleSeek(Number(event.target.value))}
-                        className="min-w-0 flex-1 accent-violet-500"
-                        aria-label="Posição do vídeo"
-                        aria-valuetext={`${formatPlaybackTime(playbackPosition)} de ${formatPlaybackTime(playbackDuration)}`}
+                      <SeekBar
+                        videoRef={videoRef}
+                        position={playbackPosition}
+                        duration={playbackDuration}
+                        onSeek={handleSeek}
+                        formatTime={formatPlaybackTime}
                       />
                       <span className="w-12 font-mono text-[11px] text-ink-300">{formatPlaybackTime(playbackDuration)}</span>
                     </div>
