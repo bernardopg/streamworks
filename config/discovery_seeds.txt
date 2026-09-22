@@ -54,3 +54,7 @@ evangelend_iptv_repo|https://github.com/evangelend/iptv|discovery|Repo BR (canai
 newclews_iptvlist_repo|https://github.com/newclews/iptvlist|discovery|Repo BR (TV ao vivo + radios via jmp2.uk)|crawl
 wolfteam010_repo|https://github.com/WolfTeam010/LISTA-IPTV-PERSONALIZADO-12-08-2024|discovery|Repo PT/JP (pt.m3u8, jp.m3u8); Iptv3.m3u8 excluido de proposito (credenciais de painel pago vazado)|crawl
 iptvjs_repo|https://github.com/iptvjs/iptv|discovery|Repo CN/adulto (adultiptv_*, cctv, unicom mobile)|crawl
+
+# VOD/filmes — pesquisa 2026-09-21
+jromero88_iptv_repo|https://github.com/jromero88/iptv|discovery|Repo com SciFi.m3u (episódios archive.org); VOD.m3u do README está 404|crawl
+fantis_compilado_repo|https://github.com/fantis/compilado|discovery|Repo BR com arquivo filmes (3433 EXTINF, parcialmente morto)|crawl

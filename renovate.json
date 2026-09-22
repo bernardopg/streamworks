@@ -1,22 +1,13 @@
 {
-  "$schema": "https://docs.renovate.io/renovate-schema.json",
-  "extends": [
-    "config:recommended",
-    ":disableRateLimiting"
-  ],
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", ":disableRateLimiting"],
   "prHourlyLimit": 2,
   "prConcurrentLimit": 4,
   "dependencyDashboard": true,
   "timezone": "America/Sao_Paulo",
-  "schedule": [
-    "after 02:00 every weekday"
-  ],
-  "labels": [
-    "dependencies"
-  ],
-  "assignees": [
-    "bernardopg"
-  ],
+  "schedule": ["after 02:00 every weekday"],
+  "labels": ["dependencies"],
+  "assignees": ["bernardopg"],
   "gitlabci": {
     "managerFilePatterns": [
       "/\\.gitlab-ci\\.ya?ml$/",
@@ -33,96 +24,64 @@
         "mypy",
         "coverage"
       ],
-      "matchUpdateTypes": [
-        "patch",
-        "minor"
-      ],
+      "matchUpdateTypes": ["patch", "minor"],
       "groupName": "python-dev-deps",
       "automerge": true,
       "automergeType": "pr"
     },
     {
       "description": "Agrupar patch/minor de npm dev-deps em um PR",
-      "matchManagers": [
-        "npm"
-      ],
-      "matchDepTypes": [
-        "devDependencies"
-      ],
-      "matchUpdateTypes": [
-        "patch",
-        "minor"
-      ],
+      "matchManagers": ["npm"],
+      "matchDepTypes": ["devDependencies"],
+      "matchUpdateTypes": ["patch", "minor"],
       "groupName": "npm-dev-deps",
       "automerge": true,
       "automergeType": "pr"
     },
     {
       "description": "Major updates separados, sem auto-merge",
-      "matchUpdateTypes": [
-        "major"
-      ],
+      "matchUpdateTypes": ["major"],
       "automerge": false
     },
     {
       "description": "Electron e dependências de runtime - mais conservador",
-      "matchPackageNames": [
-        "electron",
-        "electron-builder",
-        "electron-vite"
-      ],
+      "matchPackageNames": ["electron", "electron-builder", "electron-vite"],
       "automerge": false
     },
     {
       "description": "Imagens do CI: trocar imagem base troca toolchain, revisar sempre",
-      "matchManagers": [
-        "gitlabci"
-      ],
+      "matchManagers": ["gitlabci"],
       "groupName": "ci-images",
       "automerge": false
     },
     {
       "description": "Piso da matriz Python. `.python-base` (base.yml) e o runtime portátil (build.yml) provam que 3.11 continua suportado, conforme requires-python. Sem este limite o Renovate promove ambos para a última minor e o piso deixa de ser testado — só o digest/patch pode subir.",
-      "matchManagers": [
-        "gitlabci"
-      ],
+      "matchManagers": ["gitlabci"],
       "matchFileNames": [
         ".gitlab/workflows/base.yml",
         ".gitlab/workflows/build.yml"
       ],
-      "matchDepNames": [
-        "python"
-      ],
+      "matchDepNames": ["python"],
       "allowedVersions": "<3.12"
     },
     {
       "description": "Vite 8 está travado pelo electron-vite: o 5.0.0 (último estável) declara peer `vite ^5 || ^6 || ^7`, e o suporte a 8 só existe no 6.0.0-beta. O toolchain de build de um app publicado não vai depender de beta. `@vitejs/plugin-react@6` exige `vite ^8`, então sobe junto. DESTRAVAR quando electron-vite 6 sair estável: remover esta regra e subir os três no mesmo MR.",
-      "matchPackageNames": [
-        "vite",
-        "@vitejs/plugin-react"
-      ],
+      "matchPackageNames": ["vite", "@vitejs/plugin-react"],
       "allowedVersions": "<8"
     },
     {
       "description": "TypeScript 7 está travado pelo typescript-eslint: o 8.68.0 (último) declara peer `typescript >=4.8.4 <6.1.0` e ainda não há major com suporte. DESTRAVAR quando sair typescript-eslint compatível: remover esta regra e subir os dois no mesmo MR.",
-      "matchPackageNames": [
-        "typescript"
-      ],
+      "matchPackageNames": ["typescript"],
       "allowedVersions": "<7"
     },
     {
       "description": "eslint-plugin-react-hooks 7 ativa as regras do React Compiler (set-state-in-effect, purity, refs) e acusa 17 erros em 13 arquivos do renderer. Não é bump, é refatoração de efeitos — tem MR próprio. DESTRAVAR junto com esse trabalho.",
-      "matchPackageNames": [
-        "eslint-plugin-react-hooks"
-      ],
+      "matchPackageNames": ["eslint-plugin-react-hooks"],
       "allowedVersions": "<7"
     },
     {
       "description": "ESLint 10 está acoplado ao item acima: o primeiro eslint-plugin-react-hooks que aceita `eslint ^10` é o 7.1.1, e não existe versão-ponte (5.2.0, 6.1.1 e 7.0.0 param em ^9). Subir o ESLint exige portanto zerar antes os 17 achados do React Compiler. DESTRAVAR junto com a refatoração de efeitos, subindo eslint, @eslint/js e eslint-plugin-react-hooks no mesmo MR.",
-      "matchPackageNames": [
-        "eslint",
-        "@eslint/js"
-      ],
+      "matchPackageNames": ["eslint", "@eslint/js"],
       "allowedVersions": "<10"
     }
   ],
