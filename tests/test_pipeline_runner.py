@@ -88,3 +88,27 @@ def test_full_guard_changes_with_code_and_honors_cooldown(tmp_path: Path) -> Non
     source.write_text("two")
     assert guard.input_fingerprint(tmp_path) != fingerprint
     assert not guard.should_skip(state, fingerprint, 3600, now=10**12)
+
+
+def test_vod_enrich_job_skips_preset_and_runs_cli(tmp_path: Path, monkeypatch) -> None:
+    job = queue_api.enqueue_job(
+        tmp_path, "vod-enrich", "", options={"budget": 0, "media": "series"}
+    )
+    calls = []
+    monkeypatch.setattr(
+        runner.subprocess,
+        "run",
+        lambda command, **kwargs: (
+            calls.append(command) or subprocess.CompletedProcess(command, 0)
+        ),
+    )
+
+    assert runner.run_once(tmp_path) is True
+
+    assert calls[0][0] == sys.executable
+    assert calls[0][1].endswith("src/iptv_ops.py")
+    assert calls[0][2:] == ["vod-enrich", "--budget", "0", "--kind", "series"]
+    history = json.loads(
+        (tmp_path / "data/pipeline-queue/history" / f"{job['id']}.json").read_text()
+    )
+    assert history["status"] == "completed"

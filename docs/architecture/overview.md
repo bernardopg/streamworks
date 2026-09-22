@@ -74,6 +74,14 @@ VOD preenchem o cache só quando `TMDB_API_TOKEN` existe. Uma falha de rede vira
 aviso e nunca derruba a geração. O áudio (`legendado`/`dublado`/`dual`) sai das
 marcas do título, porque nenhuma API sabe o que *este* stream carrega.
 
+No Telegram, `/enrich` enfileira o `vod-enrich` na mesma fila durável do daily e
+do full (`data/pipeline-queue`), então o runner nunca o roda em paralelo com a
+validação. O estado vai para `data/run-state/latest-vod-enrich.json`, e é dele
+que o bot tira três coisas:
+- o progresso;
+- a cobertura mostrada no `/vodstatus`;
+- o aviso único de conclusão, enviado pela outbox.
+
 M3U e XMLTV são contratos de saída. O catálogo é estado local e, enquanto
 `IPTV_CATALOG_MODE=shadow`, não altera a exportação. `playlists/current.json`
 é o ponteiro atômico para o snapshot consistente; detalhes operacionais e

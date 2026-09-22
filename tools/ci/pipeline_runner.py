@@ -14,6 +14,7 @@ import json
 import os
 import signal
 import subprocess
+import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -64,7 +65,17 @@ def _command(root: Path, job: dict[str, Any]) -> tuple[list[str], dict[str, str]
     env["STREAMWORKS_RUN_ID"] = str(job["id"])
     env["STREAMWORKS_RUN_SLOT"] = str(job.get("slot") or "queued")
     env["STREAMWORKS_RUN_REQUESTED_BY"] = str(job.get("requested_by") or "telegram")
-    if job["kind"] == "full":
+    if job["kind"] == "vod-enrich":
+        command = [
+            sys.executable,
+            str(root / "src" / "iptv_ops.py"),
+            "vod-enrich",
+            "--budget",
+            str(job.get("budget", 3000)),
+            "--kind",
+            str(job.get("media", "all")),
+        ]
+    elif job["kind"] == "full":
         command = ["bash", str(root / "tools" / "ci" / "run_full_validation_remote.sh")]
         env["STREAMWORKS_FULL_VALIDATION_PRESET"] = str(job["preset"])
         if job.get("force"):

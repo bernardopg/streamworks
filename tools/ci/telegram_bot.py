@@ -2,7 +2,7 @@
 """Bot Telegram interativo do pipeline StreamWorks — roda no droplet (systemd).
 
 Comandos: /status, /trigger, /full, /vodstatus, /logs [n], /count, /disk,
-/sources, /catalog, /quarantine, /hosts, /blockhosts, /report, /help
+/enrich, /sources, /catalog, /quarantine, /hosts, /blockhosts, /report, /help
 Responde apenas ao TELEGRAM_CHAT_ID configurado em /opt/streamworks/.env.
 Long polling via getUpdates; offset persistido em logs/bot.offset para não
 reprocessar mensagens após restart.
@@ -11,6 +11,7 @@ reprocessar mensagens após restart.
 from __future__ import annotations
 
 import fcntl
+import html
 import json
 import os
 import random
@@ -28,10 +29,12 @@ from zoneinfo import ZoneInfo
 from bot_commands import CommandResult, run_command, run_locked_command
 from pipeline_queue import enqueue_job
 from telegram_outbox import drain as drain_outbox
+from telegram_outbox import enqueue as enqueue_outbox
 
 ROOT = Path(os.environ.get("STREAMWORKS_ROOT", "/opt/streamworks"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 from iptv_presets import DEFAULT_FULL_PRESET, VALIDATION_PRESETS  # noqa: E402
+from iptv_vod_metadata import metadata_coverage  # noqa: E402
 
 ENV_FILE = ROOT / ".env"
 OFFSET_FILE = ROOT / "logs" / "bot.offset"
@@ -50,6 +53,10 @@ SOURCES_TXT = ROOT / "config" / "sources.txt"
 STATS_JSON = ROOT / "data" / "dashboard" / "stats.json"
 PIPELINE_STATUS_JSON = ROOT / "data" / "dashboard" / "pipeline-status.json"
 PIPELINE_QUEUE_STATE = ROOT / "data" / "pipeline-queue" / "current.json"
+VOD_ENRICH_STATE = ROOT / "data" / "run-state" / "latest-vod-enrich.json"
+VOD_METADATA_DB = ROOT / "data" / "cache" / "vod_metadata.db"
+ENRICH_DEFAULT_BUDGET = 3000
+ENRICH_NOTIFY_MAX_AGE = 24 * 3600
 ACTIVE_POINTER = ROOT / "playlists" / "catalog-active.json"
 PROMOTION_POINTER = ROOT / "playlists" / "catalog-promotion.json"
 STREAMWORKS = ROOT / "streamworks"
@@ -305,6 +312,17 @@ def _duration_label(seconds: float) -> str:
 
 def _run_progress() -> tuple[str, str]:
     queued = _queued_job()
+    if queued.get("kind") == "vod-enrich":
+        # O enrich não escreve no log do pipeline; o progresso vem do estado dele.
+        state = _read_json(VOD_ENRICH_STATE)
+        step = state.get("last_log") or "iniciando…"
+        if queued.get("status") == "pending":
+            step = "aguardando o runner"
+        return (
+            f"🖼️ vod-enrich em execução\nOrçamento: {_budget_label(queued.get('budget'))}"
+            f" · {queued.get('media', 'all')}\nEtapa: {step}",
+            f"vod-enrich:{queued.get('id', 'unknown')}:{step}",
+        )
     if queued.get("status") == "pending":
         kind = "full-validation" if queued.get("kind") == "full" else "pipeline diário"
         preset = queued.get("preset", "detectando…")
@@ -484,9 +502,109 @@ def cmd_vodstatus() -> str:
         lines.append(f"Snapshot ativo: {pointer['run_id']}")
     if log:
         lines.append(f"Log: {log.name} (atividade {_mtime_label(log)})")
+    lines.extend(_enrich_lines())
     if running:
         lines.append("Atualizações automáticas continuam a cada 10 minutos.")
     return "\n".join(lines)
+
+
+def _budget_label(budget: object) -> str:
+    return "todos" if budget in (0, "0") else f"{int(budget or 0):,} títulos"
+
+
+def _enrich_summary(summary: dict) -> str:
+    return (
+        f"{int(summary.get('found', 0)):,} encontrados · "
+        f"{int(summary.get('miss', 0)):,} sem correspondência · "
+        f"{int(summary.get('skipped', 0)):,} em cache · "
+        f"{int(summary.get('errors', 0)):,} erros"
+    )
+
+
+def _enrich_lines() -> list[str]:
+    """Cobertura das fichas TMDB e o último vod-enrich, para /vodstatus."""
+    lines: list[str] = []
+    coverage = metadata_coverage(VOD_METADATA_DB)
+    labels = {"movie": "filmes", "series": "séries"}
+    parts = [
+        f"{labels[kind]} {coverage[kind]['found']:,} ✓ / "
+        f"{coverage[kind]['miss']:,} sem match"
+        for kind in labels
+        if kind in coverage
+    ]
+    if parts:
+        lines.append("🖼️ Fichas TMDB: " + " · ".join(parts))
+    pending = sum(row["omdb_pending"] for row in coverage.values())
+    if pending:
+        lines.append(f"Notas IMDb pendentes (cota OMDb): {pending:,}")
+    state = _read_json(VOD_ENRICH_STATE)
+    if state.get("status") == "running":
+        lines.append(f"🔄 vod-enrich: {state.get('last_log') or 'iniciando…'}")
+    elif state.get("status") == "completed":
+        lines.append(f"Último enrich: {_enrich_summary(state.get('summary') or {})}")
+    elif state.get("status") == "failed":
+        lines.append(f"❌ Último enrich falhou: {state.get('error', '?')}")
+    return lines
+
+
+def cmd_enrich(arg: str = "") -> str:
+    budget, media = ENRICH_DEFAULT_BUDGET, "all"
+    for field in arg.lower().split():
+        if field in {"all", "todos"}:
+            budget = 0
+        elif field in {"movie", "series"}:
+            media = field
+        elif field.isdigit():
+            budget = int(field)
+        else:
+            return "⚠️ Uso: /enrich [n|all] [movie|series]"
+    if not (os.environ.get("TMDB_API_TOKEN") or ENV.get("TMDB_API_TOKEN")):
+        return "⚠️ TMDB_API_TOKEN ausente no .env; o vod-enrich não tem como rodar."
+    if pipeline_running():
+        return f"⚠️ Já existe uma execução ativa.\n\n{_run_progress()[0]}"
+    request = enqueue_job(
+        ROOT, "vod-enrich", "", options={"budget": budget, "media": media}
+    )
+    if request.get("status") == "busy":
+        return "⚠️ Já existe uma solicitação de pipeline pendente ou em execução."
+    return (
+        f"🖼️ vod-enrich enfileirado\nOrçamento: {_budget_label(budget)} · {media}\n"
+        "Aviso aqui quando terminar; progresso em /vodstatus."
+    )
+
+
+def maybe_notify_enrich() -> None:
+    """Avisa o fim de qualquer vod-enrich (bot, CLI ou pós-VOD) uma única vez.
+
+    A outbox deduplica por ``event_key``; a janela de 24 h evita reenviar um
+    resultado antigo depois que o ledger de entregas for podado.
+    """
+    state = _read_json(VOD_ENRICH_STATE)
+    finished = str(state.get("finished_at") or "")
+    if state.get("status") not in {"completed", "failed"} or not finished:
+        return
+    try:
+        age = time.time() - datetime.fromisoformat(finished).timestamp()
+    except ValueError:
+        return
+    if age > ENRICH_NOTIFY_MAX_AGE:
+        return
+    if state["status"] == "failed":
+        text = (
+            "❌ <b>vod-enrich falhou</b>\n\n"
+            f"{html.escape(str(state.get('error', 'erro desconhecido')))}"
+        )
+    else:
+        text = (
+            "✅ <b>Fichas do Cinema atualizadas</b>\n\n"
+            f"{_enrich_summary(state.get('summary') or {})}"
+        )
+        if state.get("omdb_exhausted"):
+            text += (
+                "\n⚠️ Cota diária do OMDb esgotada: as notas IMDb completam "
+                "no próximo enrich."
+            )
+    enqueue_outbox(ROOT, text=text, event_key=f"vod-enrich:{finished}")
 
 
 def cmd_status() -> str:
@@ -930,7 +1048,8 @@ HELP = (
     "🚀 Execuções\n"
     "/trigger [preset] — pipeline diário (padrão: overnight)\n"
     "/full [preset] [force] — validação total (padrão: balanced)\n"
-    "/vodstatus — progresso e último snapshot do pipeline VOD\n"
+    "/vodstatus — progresso, snapshot e fichas TMDB do VOD\n"
+    "/enrich [n|all] [movie|series] — capas e fichas TMDB do Cinema\n"
     "/presets — workers e timeout disponíveis\n"
     "/status — execução, progresso, ETA e saúde\n"
     "/logs [n] — últimas n linhas do log ativo (padrão 20)\n\n"
@@ -965,6 +1084,8 @@ def handle(text: str) -> tuple[str, list | None]:
         return (cmd_full(arg) if arg else cmd_full()), None
     if cmd == "/vodstatus":
         return cmd_vodstatus(), None
+    if cmd == "/enrich":
+        return cmd_enrich(arg), None
     if cmd == "/presets":
         return cmd_presets(), None
     if cmd == "/logs":
@@ -1003,6 +1124,10 @@ def register_commands() -> None:
                 {
                     "command": "vodstatus",
                     "description": "Progresso e snapshot do pipeline VOD",
+                },
+                {
+                    "command": "enrich",
+                    "description": "Capas e fichas TMDB: /enrich [n|all]",
                 },
                 {"command": "presets", "description": "Workers e timeout por preset"},
                 {"command": "logs", "description": "Últimas linhas do log ativo"},
@@ -1056,6 +1181,7 @@ def main() -> None:
             try:
                 drain_outbox(ROOT, TOKEN, str(CHAT_ID))
                 maybe_send_progress_update()
+                maybe_notify_enrich()
             except (OSError, ValueError) as exc:
                 print(f"notificação adiada: {type(exc).__name__}", flush=True)
             resp = api_call(

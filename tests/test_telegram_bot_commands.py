@@ -525,3 +525,101 @@ def test_handle_callback_routes_block_and_quarantine(bot, monkeypatch) -> None:
         bot, "streamworks_cli_locked", lambda *a: CommandResult(busy=True)
     )
     assert "Pipeline rodando" in bot.handle_callback("blk:x")
+
+
+def _enrich_state(bot, **state) -> None:
+    bot.VOD_ENRICH_STATE.parent.mkdir(parents=True, exist_ok=True)
+    bot.VOD_ENRICH_STATE.write_text(json.dumps(state), encoding="utf-8")
+
+
+def test_enrich_command_validates_and_enqueues(bot, monkeypatch) -> None:
+    assert "Uso: /enrich" in bot.cmd_enrich("xpto")
+    monkeypatch.delenv("TMDB_API_TOKEN", raising=False)
+    assert "TMDB_API_TOKEN ausente" in bot.cmd_enrich()
+
+    monkeypatch.setenv("TMDB_API_TOKEN", "tok")
+    reply = bot.cmd_enrich("all series")
+    assert "todos · series" in reply
+    job = json.loads(bot.PIPELINE_QUEUE_STATE.read_text(encoding="utf-8"))
+    assert (job["kind"], job["budget"], job["media"]) == ("vod-enrich", 0, "series")
+
+    # Com o job na fila, o progresso vem do estado do enrich, não do log linear.
+    assert "Já existe uma execução ativa" in bot.handle("/enrich 50")[0]
+    assert "aguardando o runner" in bot._run_progress()[0]
+    job["status"] = "running"
+    bot.PIPELINE_QUEUE_STATE.write_text(json.dumps(job), encoding="utf-8")
+    _enrich_state(bot, status="running", last_log="vod-enrich movie: 250/900")
+    message, signature = bot._run_progress()
+    assert "Etapa: vod-enrich movie: 250/900" in message
+    assert signature.endswith("250/900")
+
+    monkeypatch.setattr(bot, "pipeline_running", lambda: False)
+    assert "pendente ou em execução" in bot.cmd_enrich("120 movie")
+
+
+def test_vodstatus_shows_metadata_coverage_and_last_enrich(bot, monkeypatch) -> None:
+    monkeypatch.setattr(
+        bot,
+        "metadata_coverage",
+        lambda _path: {
+            "movie": {"found": 1200, "miss": 30, "omdb_pending": 4},
+            "series": {"found": 80, "miss": 2, "omdb_pending": 0},
+        },
+    )
+    _enrich_state(
+        bot,
+        status="completed",
+        summary={"found": 5, "miss": 1, "skipped": 10, "errors": 0},
+    )
+    text = bot.cmd_vodstatus()
+    assert "Fichas TMDB: filmes 1,200 ✓ / 30 sem match · séries 80 ✓" in text
+    assert "Notas IMDb pendentes (cota OMDb): 4" in text
+    assert "Último enrich: 5 encontrados · 1 sem correspondência" in text
+
+    _enrich_state(bot, status="running")
+    assert "🔄 vod-enrich: iniciando…" in bot.cmd_vodstatus()
+    _enrich_state(bot, status="failed", error="HTTPError: 401")
+    assert "Último enrich falhou: HTTPError: 401" in bot.cmd_vodstatus()
+    monkeypatch.setattr(bot, "metadata_coverage", lambda _path: {})
+    assert "Fichas" not in bot.cmd_vodstatus()
+
+
+def test_enrich_completion_is_notified_once(bot) -> None:
+    outbox = bot.ROOT / "data" / "telegram-outbox"
+    bot.maybe_notify_enrich()
+    _enrich_state(bot, status="running")
+    bot.maybe_notify_enrich()
+    _enrich_state(bot, status="completed", finished_at="não é data")
+    bot.maybe_notify_enrich()
+    _enrich_state(bot, status="completed", finished_at="2020-01-01T00:00:00+00:00")
+    bot.maybe_notify_enrich()
+    assert not list(outbox.glob("*.json"))
+
+    now = datetime.now(timezone.utc).isoformat()
+    _enrich_state(
+        bot,
+        status="completed",
+        finished_at=now,
+        summary={"found": 7, "miss": 2, "skipped": 0, "errors": 1},
+        omdb_exhausted=True,
+    )
+    bot.maybe_notify_enrich()
+    bot.maybe_notify_enrich()
+    items = [json.loads(p.read_text()) for p in outbox.glob("*.json")]
+    assert len(items) == 1
+    assert "Fichas do Cinema atualizadas" in items[0]["text"]
+    assert "7 encontrados" in items[0]["text"]
+    assert "Cota diária do OMDb esgotada" in items[0]["text"]
+
+    _enrich_state(bot, status="failed", finished_at=now + "x", error="<Erro>")
+    bot.VOD_ENRICH_STATE.write_text(
+        json.dumps({"status": "failed", "finished_at": now, "error": "<boom>"}),
+        encoding="utf-8",
+    )
+    for item in outbox.glob("*.json"):
+        item.unlink()
+    (outbox / ".delivered.json").unlink(missing_ok=True)
+    bot.maybe_notify_enrich()
+    failed = [json.loads(p.read_text()) for p in outbox.glob("*.json")]
+    assert "vod-enrich falhou" in failed[0]["text"]
+    assert "&lt;boom&gt;" in failed[0]["text"]

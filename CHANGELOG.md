@@ -24,6 +24,15 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   - `TitleDrawer` para filmes;
   - `SeriesDrawer` com a ficha da série;
   - atribuição ao TMDB.
+- Telegram:
+  - `/enrich [n|all] [movie|series]` enfileira o `vod-enrich` na fila durável;
+    o `pipeline-runner` executa o job como os demais;
+  - `/vodstatus` mostra a cobertura das fichas TMDB, as notas IMDb pendentes e
+    o estado do último enrich;
+  - o progresso automático acompanha o enrich;
+  - o fim do enrich (sucesso, falha ou cota OMDb esgotada) chega uma vez pela
+    outbox.
+  - O estado fica em `data/run-state/latest-vod-enrich.json`.
 
 ### Corrigido
 
