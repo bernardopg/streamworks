@@ -341,3 +341,18 @@ def test_systemd_and_cron_status_with_installed_entries(
     assert cron["installed"] is True
     assert cron["schedule"] == "5 4 * * *"
     assert cron["command"] == "update"
+
+
+def test_print_json_so_colore_em_terminal(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import json
+    import sys
+
+    monkeypatch.setenv("FORCE_COLOR", "3")
+    iptv_ops.print_json({"a": 1})
+    assert json.loads(capsys.readouterr().out) == {"a": 1}
+
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+    iptv_ops.print_json({"a": 1})
+    assert "\x1b[" in capsys.readouterr().out

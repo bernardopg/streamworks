@@ -194,6 +194,11 @@ def as_text(value: object) -> str:
 
 def print_json(value: object) -> None:
     raw = json.dumps(value, ensure_ascii=False, indent=2)
+    # JSON em pipe ou arquivo é contrato de máquina: o rich obedece a
+    # FORCE_COLOR mesmo sem TTY e injetaria ANSI no meio do documento.
+    if not sys.stdout.isatty():
+        print(raw)
+        return
     try:
         from rich import print_json as _rich_print_json
 
