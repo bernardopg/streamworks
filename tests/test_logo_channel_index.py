@@ -13,19 +13,6 @@ import pytest
 import iptv_logo
 
 
-class SilentHTTPError(HTTPError):
-    """HTTPError que não emite ResourceWarning no __del__ (Python 3.14+).
-
-    HTTPError herda de tempfile._TemporaryFileWrapper, cujo __del__ fecha
-    o fp implicitamente e emite ResourceWarning se não foi fechado explicitamente.
-    Como o código de produção captura a exceção mas não chama close(), o warning
-    ocorre na coleta de lixo. Esta subclasse silencia o warning.
-    """
-
-    def __del__(self) -> None:
-        pass
-
-
 SCHEMA = iptv_logo._CHANNEL_LOGO_CACHE_SCHEMA
 RECORD = {
     "channel": "Globo.br",
@@ -67,7 +54,7 @@ def _write_cache(path: Path, *, fetched_at: int, etag: str = "") -> None:
 
 def _http_error(code: int):
     def _raise(*_args: object, **_kwargs: object) -> Any:
-        raise SilentHTTPError("https://iptv-org.test", code, "err", {}, None)  # type: ignore[arg-type]
+        raise HTTPError("https://iptv-org.test", code, "err", {}, None)  # type: ignore[arg-type]
 
     return _raise
 

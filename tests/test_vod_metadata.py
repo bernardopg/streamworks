@@ -35,19 +35,6 @@ from iptv_vod_metadata import (
 from test_vod_catalog import _build_database, _build_signed_snapshot
 
 
-class SilentHTTPError(HTTPError):
-    """HTTPError que não emite ResourceWarning no __del__ (Python 3.14+).
-
-    HTTPError herda de tempfile._TemporaryFileWrapper, cujo __del__ fecha
-    o fp implicitamente e emite ResourceWarning se não foi fechado explicitamente.
-    Como o código de produção captura a exceção mas não chama close(), o warning
-    ocorre na coleta de lixo. Esta subclasse silencia o warning.
-    """
-
-    def __del__(self) -> None:
-        pass
-
-
 MOVIE_DETAILS = {
     "id": 10,
     "title": "Filme de Ação",
@@ -285,7 +272,11 @@ def test_omdb_quota_stops_calls_and_marks_pending() -> None:
 
 
 def _http_error(code: int, headers: dict[str, str] | None = None) -> HTTPError:
-    return SilentHTTPError("https://x", code, "err", headers or {}, io.BytesIO(b""))  # type: ignore[arg-type]
+    # Os fakes levantam o erro sem passar por _http_json, que é quem fecha o
+    # corpo em produção; já fechado, o 3.14 não emite ResourceWarning no GC.
+    error = HTTPError("https://x", code, "err", headers or {}, io.BytesIO(b""))  # type: ignore[arg-type]
+    error.close()
+    return error
 
 
 def test_http_json_retries_429_and_maps_404(monkeypatch: pytest.MonkeyPatch) -> None:

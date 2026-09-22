@@ -241,6 +241,9 @@ def load_channel_logo_index(
                 records, source="remote", etag=str(payload["etag"])
             )
     except HTTPError as exc:
+        # HTTPError carrega o corpo da resposta; sem close() o 3.14 emite
+        # ResourceWarning na coleta de lixo.
+        exc.close()
         if exc.code == 304 and cached is not None:
             cached["fetched_at"] = now
             _write_logo_index_cache(cache_path, cached)
@@ -450,6 +453,9 @@ def load_tv_logo_index(
                 etag=str(payload["etag"]),
             )
     except HTTPError as exc:
+        # HTTPError carrega o corpo da resposta; sem close() o 3.14 emite
+        # ResourceWarning na coleta de lixo.
+        exc.close()
         if exc.code == 304 and cached is not None:
             cached["fetched_at"] = now
             _write_logo_index_cache(cache_path, cached)
