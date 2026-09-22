@@ -258,7 +258,7 @@ if database.get("schema_version"):
     lines.append(f"🧱 Catálogo SQLite: schema v{database['schema_version']}")
 print("\n".join(lines))
 PY
-; } 2>/dev/null || true)"
+} 2>/dev/null || true)"
   fi
   notificar completed --success "Pipeline VOD publicado" "🆔 Run: ${RUN_UUID}
 ⏱️ Duração: ${DURATION}
