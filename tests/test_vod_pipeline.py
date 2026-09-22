@@ -194,7 +194,12 @@ def test_vod_metadata_and_sqlite_catalog_group_series(tmp_path: Path) -> None:
         attrs={"iptv-vod-kind": "movie", "tvg-country": "PT"},
     )
     metadata = extract_vod_metadata(episodes[0])
-    assert (metadata.kind, metadata.series_title, metadata.season, metadata.episode) == (
+    assert (
+        metadata.kind,
+        metadata.series_title,
+        metadata.season,
+        metadata.episode,
+    ) == (
         "episode",
         "Minha Série",
         1,
@@ -248,3 +253,78 @@ def test_episode_abbreviation_is_classified_as_series() -> None:
 def test_both_shipped_parsers_expose_vod_command() -> None:
     assert iptv_ops.build_parser().parse_args(["vod", "--limit", "2"]).limit == 2
     assert pipeline.build_parser().parse_args(["vod", "--limit", "3"]).limit == 3
+
+
+def test_classify_vod_declared_kind_short_circuits() -> None:
+    result = classify_vod(
+        _entry("https://cdn.example/files/x.mp4", attrs={"type": "movie"})
+    )
+    assert result is not None
+    assert (result.kind, result.reason) == ("movie", "declared")
+
+
+def test_classify_vod_source_vod_marker_wins_over_default_kind() -> None:
+    result = classify_vod(
+        _entry(
+            "https://cdn.example/files/random.mp4",
+            title="Random Show",
+            source="feed-vod-1",
+        )
+    )
+    assert result is not None
+    assert result.reason == "source-vod"
+
+
+def test_classify_vod_static_video_movie_label() -> None:
+    result = classify_vod(
+        _entry(
+            "https://cdn.example/files/aventura.mp4",
+            title="Grande Filme de Aventura",
+            group="Cinema",
+        )
+    )
+    assert result is not None
+    assert (result.kind, result.reason) == ("movie", "static-video")
+
+
+def test_quality_labels_cover_4k_hd_and_sd() -> None:
+    assert extract_vod_metadata(_entry("x.mp4", title="Filme UHD")).quality == "4K"
+    assert extract_vod_metadata(_entry("x.mp4", title="Filme 720p")).quality == "HD"
+    assert extract_vod_metadata(_entry("x.mp4", title="Filme SD")).quality == "SD"
+
+
+def test_series_metadata_falls_back_to_group_without_episode_match() -> None:
+    metadata = extract_vod_metadata(
+        _entry(
+            "https://vod.example/series/show.mp4",
+            title="Grande Série Sem Episodio",
+            attrs={"type": "series", "iptv-group-raw": "Comédia Nacional"},
+        )
+    )
+    assert metadata.kind == "episode"
+    assert metadata.season is None
+    assert metadata.episode is None
+    assert metadata.series_title == "Comédia Nacional"
+
+
+def test_genre_prefixed_with_vod_marker_is_normalized() -> None:
+    metadata = extract_vod_metadata(
+        _entry(
+            "https://vod.example/movie/film.mp4",
+            title="Grande Aventura",
+            attrs={"genre": "VOD · Ação"},
+        )
+    )
+    assert metadata.kind == "movie"
+    assert metadata.genre == "Filmes"
+
+
+def test_build_vod_database_flushes_batch_at_flush_boundary(tmp_path: Path) -> None:
+    entries = [
+        _entry(f"https://vod.example/movie/film-{i}.mp4", title=f"Filme {i}")
+        for i in range(2_000)
+    ]
+    database = tmp_path / "vod-batch.db"
+    report = build_vod_database(entries, database, run_id="vod-batch-run")
+    assert report["movies"] == 2_000
+    assert report["total"] == 2_000

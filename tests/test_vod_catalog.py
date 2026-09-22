@@ -1,0 +1,412 @@
+"""Contratos do catálogo de leitura do snapshot VOD (``iptv_vod_catalog``).
+
+Este módulo serve o Hub por HTTP, então os ramos que importam são os de
+**disponibilidade**: apontador ausente, apontador corrompido, hash divergente,
+fallback para o banco legado e a resolução de temporada em ``episodes``. São
+caminhos que o operador vê como "catálogo vazio" em produção e que, sem teste,
+só aparecem no meio de um run.
+
+O apontador é montado no formato real publicado pelo pipeline: ``run_id``
+apontando para ``vod-snapshots/<run_id>`` com ``manifest.json`` contendo
+``contract`` e ``sha256`` de cada arquivo.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import sqlite3
+from pathlib import Path
+
+from iptv_pipeline import Entry
+from iptv_vod import build_vod_database
+from iptv_vod_catalog import VOD_SNAPSHOT_CONTRACT, VodCatalog, _fold
+
+
+def _entry(
+    url: str,
+    *,
+    title: str = "Título",
+    source: str = "fixture",
+    group: str = "Teste",
+    attrs: dict[str, str] | None = None,
+) -> Entry:
+    return Entry(
+        source=source,
+        source_url="https://source.example/list.m3u",
+        source_group="country/br/test",
+        source_notes="",
+        url=url,
+        title=title,
+        attrs={"group-title": group, **(attrs or {})},
+    )
+
+
+def _fixture_entries() -> list[Entry]:
+    """Duas temporadas da mesma série, dois filmes e um programa gravado."""
+    episodes = [
+        _entry(
+            f"https://vod.example/series/show/S01E0{number}.mp4",
+            title=f"Minha Série S01E0{number}",
+            group="SERIE",
+            attrs={
+                "iptv-vod-kind": "series",
+                "tvg-country": "BR",
+                "genre": "Drama",
+            },
+        )
+        for number in (1, 2)
+    ]
+    second_season = _entry(
+        "https://vod.example/series/show/S02E01.mp4",
+        title="Minha Série S02E01",
+        group="SERIE",
+        attrs={
+            "iptv-vod-kind": "series",
+            "tvg-country": "BR",
+            "genre": "Drama",
+        },
+    )
+    movies = [
+        _entry(
+            "https://vod.example/movie/acao.mp4",
+            title="Filme de Ação (2025)",
+            group="Filmes",
+            attrs={
+                "iptv-vod-kind": "movie",
+                "tvg-country": "PT",
+                "genre": "Ação",
+            },
+        ),
+        _entry(
+            "https://vod.example/movie/comedia.mp4",
+            title="Comédia Nacional (2024)",
+            group="Filmes",
+            attrs={
+                "iptv-vod-kind": "movie",
+                "tvg-country": "BR",
+                "genre": "Comédia",
+            },
+        ),
+    ]
+    recording = _entry(
+        "https://vod.example/files/programa.mp4",
+        title="Programa gravado",
+        group="Programas gravados",
+        attrs={"iptv-vod-kind": "recording", "tvg-country": "BR"},
+    )
+    return [*episodes, second_season, *movies, recording]
+
+
+def _build_database(tmp_path: Path) -> Path:
+    database = tmp_path / "vod.db"
+    build_vod_database(_fixture_entries(), database, run_id="run-fixture")
+    return database
+
+
+def _build_signed_snapshot(tmp_path: Path) -> tuple[Path, Path]:
+    """Monta apontador + snapshot com sha256 válido, como o pipeline publica.
+
+    Retorna ``(pointer_path, database)``.
+    """
+    snapshot = tmp_path / "vod-snapshots" / "run-fixture"
+    snapshot.mkdir(parents=True)
+    database = snapshot / "vod.db"
+    build_vod_database(_fixture_entries(), database, run_id="run-fixture")
+    manifest = {
+        "run_id": "run-fixture",
+        "contract": VOD_SNAPSHOT_CONTRACT,
+        "built_at": "2026-09-21T00:00:00+00:00",
+        "sha256": {"vod.db": hashlib.sha256(database.read_bytes()).hexdigest()},
+    }
+    (snapshot / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    pointer = tmp_path / "vod-current.json"
+    pointer.write_text(
+        json.dumps({"run_id": "run-fixture", "snapshot": str(snapshot)}),
+        encoding="utf-8",
+    )
+    return pointer, database
+
+
+def test_fold_normalizes_accents_and_case() -> None:
+    """``_fold`` é a chave de busca: acento, caixa e espaço redundante somem."""
+    assert _fold("  Filme de Ação  ") == "filme de acao"
+    assert _fold("SÉRIES") == "series"
+
+
+def test_unavailable_catalog_returns_empty_contracts(tmp_path: Path) -> None:
+    """Sem apontador e sem legado, toda consulta é vazio — nunca exceção."""
+    catalog = VodCatalog(tmp_path / "ausente.json")
+
+    summary = catalog.summary()
+    assert summary["available"] is False
+    assert summary["run_id"] is None
+    assert (summary["movies"], summary["series"]) == (0, 0)
+    assert summary["countries"] == [] and summary["genres"] == []
+
+    for method in (catalog.movies, catalog.series, catalog.recordings):
+        payload = method()
+        assert payload["available"] is False
+        assert payload["items"] == []
+
+    episodes = catalog.episodes("qualquer")
+    assert episodes["available"] is False
+    assert episodes["seasons"] == [] and episodes["series"] is None
+
+
+def test_summary_reports_counts_and_facets_from_signed_snapshot(
+    tmp_path: Path,
+) -> None:
+    pointer, _database = _build_signed_snapshot(tmp_path)
+
+    summary = VodCatalog(pointer).summary()
+
+    assert summary["available"] is True
+    assert summary["run_id"] == "run-fixture"
+    assert summary["built_at"]  # carimbo do build, não vazio
+    assert summary["movies"] == 2
+    assert summary["recordings"] == 1
+    assert summary["episodes"] == 3
+    assert {row["value"] for row in summary["countries"]} == {"BR", "PT"}
+    assert {row["value"] for row in summary["genres"]} >= {"Ação", "Drama"}
+
+
+def test_pointer_is_read_once_and_reused_across_queries(tmp_path: Path) -> None:
+    """``_refresh`` só relê quando o mtime muda: o cache por mtime é contrato."""
+    pointer, _database = _build_signed_snapshot(tmp_path)
+    catalog = VodCatalog(pointer)
+
+    assert catalog.summary()["available"] is True
+    first_mtime = catalog._pointer_mtime
+    # Segunda consulta com o mesmo mtime não invalida o cache.
+    assert catalog.movies()["available"] is True
+    assert catalog._pointer_mtime == first_mtime
+
+
+def test_rejects_snapshot_with_wrong_contract(tmp_path: Path) -> None:
+    """Contrato divergente é recusado — protege contra schema de outra versão."""
+    pointer, _database = _build_signed_snapshot(tmp_path)
+    manifest_path = tmp_path / "vod-snapshots" / "run-fixture" / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["contract"] = "outro_contrato_v9"
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    assert VodCatalog(pointer).summary()["available"] is False
+
+
+def test_rejects_snapshot_with_wrong_run_id(tmp_path: Path) -> None:
+    """``run_id`` do manifest precisa bater com o do apontador."""
+    pointer, _database = _build_signed_snapshot(tmp_path)
+    manifest_path = tmp_path / "vod-snapshots" / "run-fixture" / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["run_id"] = "outro-run"
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    assert VodCatalog(pointer).summary()["available"] is False
+
+
+def test_rejects_snapshot_when_hash_diverges(tmp_path: Path) -> None:
+    """Banco adulterado (ou cópia parcial) não é servido."""
+    pointer, database = _build_signed_snapshot(tmp_path)
+    database.write_bytes(database.read_bytes() + b"-- adulterado")
+
+    assert VodCatalog(pointer).summary()["available"] is False
+
+
+def test_rejects_snapshot_with_empty_run_id(tmp_path: Path) -> None:
+    """Apontador sem ``run_id`` é recusado mesmo com snapshot válido no disco."""
+    pointer, _database = _build_signed_snapshot(tmp_path)
+    (tmp_path / "vod-current.json").write_text(
+        json.dumps({"run_id": "", "snapshot": str(tmp_path)}), encoding="utf-8"
+    )
+
+    assert VodCatalog(pointer).summary()["available"] is False
+
+
+def test_rejects_snapshot_when_sha256_is_absent(tmp_path: Path) -> None:
+    """Manifest sem hash não é confiável: ausência de ``sha256`` recusa."""
+    pointer, _database = _build_signed_snapshot(tmp_path)
+    manifest_path = tmp_path / "vod-snapshots" / "run-fixture" / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["sha256"] = {}
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    assert VodCatalog(pointer).summary()["available"] is False
+
+
+def test_corrupt_pointer_falls_back_to_legacy_database(tmp_path: Path) -> None:
+    """Apontador ilegível não derruba o catálogo: usa o banco legado."""
+    database = _build_database(tmp_path)
+    pointer = tmp_path / "vod-current.json"
+    pointer.write_text("{isto não é json", encoding="utf-8")
+
+    summary = VodCatalog(pointer, database).summary()
+
+    assert summary["available"] is True
+    assert summary["run_id"] == "legacy"
+    assert summary["movies"] == 2
+
+
+def test_missing_pointer_and_absent_legacy_stay_unavailable(tmp_path: Path) -> None:
+    """Legado apontando para arquivo inexistente também cai no vazio."""
+    catalog = VodCatalog(tmp_path / "ausente.json", tmp_path / "sem-legado.db")
+
+    assert catalog.summary()["available"] is False
+
+
+def test_movies_filter_by_query_country_and_genre(tmp_path: Path) -> None:
+    pointer, _database = _build_signed_snapshot(tmp_path)
+    catalog = VodCatalog(pointer)
+
+    assert catalog.movies()["total"] == 2
+    # A busca dobra o acento: "comedia" encontra "Comédia Nacional (2024)".
+    assert catalog.movies(query="comedia")["total"] == 1
+    assert catalog.movies(country="pt")["total"] == 1
+    # Gênero de série não vaza para o filtro de filmes.
+    assert catalog.movies(genre="Drama")["total"] == 0
+    assert catalog.movies(genre="Ação")["total"] == 1
+
+
+def test_movies_pagination_reports_total_but_limits_items(tmp_path: Path) -> None:
+    pointer, _database = _build_signed_snapshot(tmp_path)
+    catalog = VodCatalog(pointer)
+
+    page = catalog.movies(limit=1, offset=0)
+    assert page["total"] == 2
+    assert page["limit"] == 1 and page["offset"] == 0
+    assert len(page["items"]) == 1
+
+    second = catalog.movies(limit=1, offset=1)
+    assert len(second["items"]) == 1
+    assert second["items"][0]["title"] != page["items"][0]["title"]
+
+
+def test_movies_items_expose_catalog_fields(tmp_path: Path) -> None:
+    pointer, _database = _build_signed_snapshot(tmp_path)
+
+    item = VodCatalog(pointer).movies(country="PT")["items"][0]
+
+    assert item["title"] == "Filme de Ação (2025)"
+    assert item["country"] == "PT"
+    assert item["year"] == 2025
+    assert item["url"].startswith("https://vod.example/")
+
+
+def test_series_and_recordings_are_separated_by_kind(tmp_path: Path) -> None:
+    pointer, _database = _build_signed_snapshot(tmp_path)
+    catalog = VodCatalog(pointer)
+
+    series = catalog.series()
+    assert series["total"] == 1
+    assert series["items"][0]["title"] == "Minha Série"
+    assert series["items"][0]["episode_count"] == 3
+    assert series["items"][0]["season_count"] == 2
+
+    recordings = catalog.recordings()
+    assert recordings["total"] == 1
+    assert recordings["items"][0]["title"] == "Programa gravado"
+
+    assert catalog.series(query="inexistente")["total"] == 0
+    assert catalog.series(country="BR")["total"] == 1
+    assert catalog.series(genre="Comédia")["total"] == 0
+
+
+def test_episodes_defaults_to_first_season_and_lists_seasons(
+    tmp_path: Path,
+) -> None:
+    """Sem ``season`` explícito, seleciona a menor temporada disponível."""
+    pointer, _database = _build_signed_snapshot(tmp_path)
+    series_id = VodCatalog(pointer).series()["items"][0]["id"]
+
+    detail = VodCatalog(pointer).episodes(series_id)
+
+    assert detail["available"] is True
+    assert detail["series"]["title"] == "Minha Série"
+    # seasons[0] é a S01 → default; S02 existe mas não é a selecionada.
+    assert detail["season"] == 1
+    assert [row["season"] for row in detail["seasons"]] == [1, 2]
+    assert [item["episode"] for item in detail["items"]] == [1, 2]
+
+
+def test_episodes_accepts_explicit_season(tmp_path: Path) -> None:
+    pointer, _database = _build_signed_snapshot(tmp_path)
+    catalog = VodCatalog(pointer)
+    series_id = catalog.series()["items"][0]["id"]
+
+    detail = catalog.episodes(series_id, season=2)
+
+    assert detail["season"] == 2
+    assert [item["episode"] for item in detail["items"]] == [1]
+
+
+def test_episodes_unknown_series_returns_empty_shell(tmp_path: Path) -> None:
+    """Série inexistente: disponível porém vazia, não 500."""
+    pointer, _database = _build_signed_snapshot(tmp_path)
+
+    detail = VodCatalog(pointer).episodes("serie-inexistente")
+
+    assert detail == {
+        "available": True,
+        "series": None,
+        "seasons": [],
+        "items": [],
+    }
+
+
+def test_episodes_without_rows_falls_back_to_season_one(tmp_path: Path) -> None:
+    """Série cadastrada sem episódios: ``seasons`` vazio → seleção é 1.
+
+    Cobre o ramo ``seasons else 1`` de ``episodes``. O banco é montado à mão
+    porque ``build_vod_database`` nunca cria uma série sem episódios.
+    """
+    database = _build_database(tmp_path)
+    pointer = tmp_path / "vod-current.json"
+    pointer.write_text("{ilegível", encoding="utf-8")
+    catalog = VodCatalog(pointer, database)
+    series_id = catalog.series()["items"][0]["id"]
+    # Remove os episódios mantendo a linha da série: estado que só SQL cru
+    # produz, e que o default de temporada precisa tolerar.
+    with sqlite3.connect(database) as connection:
+        connection.execute("DELETE FROM items WHERE series_id=?", (series_id,))
+
+    detail = catalog.episodes(series_id)
+
+    assert detail["season"] == 1
+    assert detail["seasons"] == []
+    assert detail["items"] == []
+
+
+def test_query_combines_with_country_and_genre_filters(tmp_path: Path) -> None:
+    """``_where`` junta kind + query + país + gênero numa cláusula só."""
+    pointer, _database = _build_signed_snapshot(tmp_path)
+    catalog = VodCatalog(pointer)
+
+    assert catalog.movies(query="comedia", country="BR", genre="Comédia")["total"] == 1
+    assert catalog.movies(query="comedia", country="PT")["total"] == 0
+
+
+def test_pointer_without_snapshot_path_falls_back_to_default_layout(
+    tmp_path: Path,
+) -> None:
+    """Sem ``snapshot`` explícito, resolve para ``vod-snapshots/<run_id>``."""
+    snapshot = tmp_path / "vod-snapshots" / "run-fixture"
+    snapshot.mkdir(parents=True)
+    database = snapshot / "vod.db"
+    build_vod_database(_fixture_entries(), database, run_id="run-fixture")
+    manifest = {
+        "run_id": "run-fixture",
+        "contract": VOD_SNAPSHOT_CONTRACT,
+        "built_at": "2026-09-21T00:00:00+00:00",
+        "sha256": {"vod.db": hashlib.sha256(database.read_bytes()).hexdigest()},
+    }
+    (snapshot / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    pointer = tmp_path / "vod-current.json"
+    pointer.write_text(
+        json.dumps({"run_id": "run-fixture", "snapshot": "/nao-existe"}),
+        encoding="utf-8",
+    )
+
+    summary = VodCatalog(pointer).summary()
+
+    assert summary["available"] is True
+    assert summary["run_id"] == "run-fixture"

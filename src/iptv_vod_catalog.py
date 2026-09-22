@@ -16,7 +16,9 @@ VOD_SNAPSHOT_CONTRACT = "streamworks_vod_snapshot_v1"
 def _fold(value: str) -> str:
     normalized = unicodedata.normalize("NFKD", value)
     return " ".join(
-        "".join(ch for ch in normalized if not unicodedata.combining(ch)).casefold().split()
+        "".join(ch for ch in normalized if not unicodedata.combining(ch))
+        .casefold()
+        .split()
     )
 
 
@@ -66,7 +68,11 @@ class VodCatalog:
                 return
             self._pointer_mtime = mtime
             database, manifest = _verified_snapshot(self.pointer_path)
-            if database is None and self.legacy_database and self.legacy_database.is_file():
+            if (
+                database is None
+                and self.legacy_database
+                and self.legacy_database.is_file()
+            ):
                 database = self.legacy_database
                 manifest = {"run_id": "legacy", "snapshot": str(database.parent)}
             self._database = database
@@ -83,7 +89,9 @@ class VodCatalog:
         return connection
 
     @staticmethod
-    def _facets(connection: sqlite3.Connection, table: str) -> dict[str, list[dict[str, Any]]]:
+    def _facets(
+        connection: sqlite3.Connection, table: str
+    ) -> dict[str, list[dict[str, Any]]]:
         facets: dict[str, list[dict[str, Any]]] = {}
         for field in ("country", "genre"):
             rows = connection.execute(
@@ -109,7 +117,9 @@ class VodCatalog:
                 "genres": [],
             }
         try:
-            metadata = dict(connection.execute("SELECT key,value FROM metadata").fetchall())
+            metadata = dict(
+                connection.execute("SELECT key,value FROM metadata").fetchall()
+            )
             facets = self._facets(connection, "items")
             with self._lock:
                 run_id = self._manifest.get("run_id")
@@ -163,14 +173,26 @@ class VodCatalog:
         if connection is None:
             return {"available": False, "total": 0, "items": []}
         try:
-            where, params = self._where(query=query, country=country, genre=genre, kind="movie")
-            total = int(connection.execute(f"SELECT COUNT(*) FROM items WHERE {where}", params).fetchone()[0])
+            where, params = self._where(
+                query=query, country=country, genre=genre, kind="movie"
+            )
+            total = int(
+                connection.execute(
+                    f"SELECT COUNT(*) FROM items WHERE {where}", params
+                ).fetchone()[0]
+            )
             rows = connection.execute(
                 f"SELECT id,title,year,country,language,genre,quality,logo,url,source "
                 f"FROM items WHERE {where} ORDER BY title_search,id LIMIT ? OFFSET ?",
                 (*params, limit, offset),
             ).fetchall()
-            return {"available": True, "total": total, "offset": offset, "limit": limit, "items": [dict(row) for row in rows]}
+            return {
+                "available": True,
+                "total": total,
+                "offset": offset,
+                "limit": limit,
+                "items": [dict(row) for row in rows],
+            }
         finally:
             connection.close()
 
@@ -224,13 +246,23 @@ class VodCatalog:
             return {"available": False, "total": 0, "items": []}
         try:
             where, params = self._where(query=query, country=country, genre=genre)
-            total = int(connection.execute(f"SELECT COUNT(*) FROM series WHERE {where}", params).fetchone()[0])
+            total = int(
+                connection.execute(
+                    f"SELECT COUNT(*) FROM series WHERE {where}", params
+                ).fetchone()[0]
+            )
             rows = connection.execute(
                 f"SELECT id,title,year,country,language,genre,logo,episode_count,season_count "
                 f"FROM series WHERE {where} ORDER BY title_search,id LIMIT ? OFFSET ?",
                 (*params, limit, offset),
             ).fetchall()
-            return {"available": True, "total": total, "offset": offset, "limit": limit, "items": [dict(row) for row in rows]}
+            return {
+                "available": True,
+                "total": total,
+                "offset": offset,
+                "limit": limit,
+                "items": [dict(row) for row in rows],
+            }
         finally:
             connection.close()
 
@@ -253,7 +285,11 @@ class VodCatalog:
                     (series_id,),
                 ).fetchall()
             ]
-            selected = season if season is not None else (int(seasons[0]["season"]) if seasons else 1)
+            selected = (
+                season
+                if season is not None
+                else (int(seasons[0]["season"]) if seasons else 1)
+            )
             rows = connection.execute(
                 "SELECT id,title,season,episode,year,country,language,genre,quality,logo,url,source "
                 "FROM items WHERE series_id=? AND COALESCE(season,1)=? "

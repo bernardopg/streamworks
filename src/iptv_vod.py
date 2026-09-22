@@ -55,7 +55,9 @@ class VodMetadata:
 
 
 _VIDEO_SUFFIXES = frozenset({".avi", ".m4v", ".mkv", ".mov", ".mp4", ".webm", ".wmv"})
-_SERIES_SEGMENTS = frozenset({"episode", "episodes", "serie", "series", "tvshow", "tvshows"})
+_SERIES_SEGMENTS = frozenset(
+    {"episode", "episodes", "serie", "series", "tvshow", "tvshows"}
+)
 _MOVIE_SEGMENTS = frozenset({"film", "films", "filme", "filmes", "movie", "movies"})
 _EPISODE_RE = re.compile(
     r"(?:\bS(?P<s1>\d{1,3})[ ._-]*E(?P<e1>\d{1,4})\b|"
@@ -66,15 +68,29 @@ _EPISODE_RE = re.compile(
     re.IGNORECASE,
 )
 _SOURCE_VOD_RE = re.compile(r"(?:^|[-_/])vod(?:$|[-_/])", re.IGNORECASE)
-_SERIES_LABEL_RE = re.compile(r"\b(?:s[eé]ries?|series|temporada|season|episodes?)\b", re.IGNORECASE)
-_MOVIE_LABEL_RE = re.compile(r"\b(?:filmes?|movies?|cinema|pel[ií]culas?)\b", re.IGNORECASE)
+_SERIES_LABEL_RE = re.compile(
+    r"\b(?:s[eé]ries?|series|temporada|season|episodes?)\b", re.IGNORECASE
+)
+_MOVIE_LABEL_RE = re.compile(
+    r"\b(?:filmes?|movies?|cinema|pel[ií]culas?)\b", re.IGNORECASE
+)
 _RECORDING_LABEL_RE = re.compile(
     r"\b(?:programas?|gravados?|recordings?|catch[ ._-]*up|replay)\b",
     re.IGNORECASE,
 )
 _YEAR_RE = re.compile(r"(?:^|[ (\[._-])((?:19|20)\d{2})(?=$|[ )\]._,-])")
-_QUALITY_RE = re.compile(r"\b(4k|uhd|fhd|full[ ._-]*hd|1080p|720p|hd|sd)\b", re.IGNORECASE)
-_GENERIC_SERIES_GROUPS = {"serie", "series", "série", "séries", "vod", "tvshows", "episodes"}
+_QUALITY_RE = re.compile(
+    r"\b(4k|uhd|fhd|full[ ._-]*hd|1080p|720p|hd|sd)\b", re.IGNORECASE
+)
+_GENERIC_SERIES_GROUPS = {
+    "serie",
+    "series",
+    "série",
+    "séries",
+    "vod",
+    "tvshows",
+    "episodes",
+}
 
 
 def _declared_kind(attrs: Mapping[str, str]) -> str:
@@ -84,7 +100,16 @@ def _declared_kind(attrs: Mapping[str, str]) -> str:
             return "series"
         if value in {"film", "films", "filme", "filmes", "movie", "movies", "vod"}:
             return "movie"
-        if value in {"program", "programs", "programa", "programas", "recording", "recordings", "catchup", "replay"}:
+        if value in {
+            "program",
+            "programs",
+            "programa",
+            "programas",
+            "recording",
+            "recordings",
+            "catchup",
+            "replay",
+        }:
             return "recording"
     return ""
 
@@ -114,7 +139,11 @@ def classify_vod(entry: VodEntry) -> VodClassification | None:
     episodic = bool(_EPISODE_RE.search(text))
     series_label = bool(_SERIES_LABEL_RE.search(text))
     recording_label = bool(_RECORDING_LABEL_RE.search(text))
-    kind = "series" if episodic or series_label else ("recording" if recording_label else "movie")
+    kind = (
+        "series"
+        if episodic or series_label
+        else ("recording" if recording_label else "movie")
+    )
     if _SOURCE_VOD_RE.search(entry.source) or _SOURCE_VOD_RE.search(entry.source_group):
         return VodClassification(kind, "source-vod")
     if PurePosixPath(decoded_path.casefold()).suffix in _VIDEO_SUFFIXES:
@@ -131,7 +160,9 @@ def classify_vod(entry: VodEntry) -> VodClassification | None:
 def _fold(value: str) -> str:
     normalized = unicodedata.normalize("NFKD", value)
     return " ".join(
-        "".join(ch for ch in normalized if not unicodedata.combining(ch)).casefold().split()
+        "".join(ch for ch in normalized if not unicodedata.combining(ch))
+        .casefold()
+        .split()
     )
 
 
@@ -144,7 +175,9 @@ def _country(entry: VodEntry) -> str:
     declared = str(entry.attrs.get("tvg-country", "")).split(";", 1)[0].strip().upper()
     if re.fullmatch(r"[A-Z]{2}", declared):
         return declared
-    match = re.search(r"(?:^|/)country/([a-z]{2})(?:/|$)", entry.source_group, re.IGNORECASE)
+    match = re.search(
+        r"(?:^|/)country/([a-z]{2})(?:/|$)", entry.source_group, re.IGNORECASE
+    )
     return match.group(1).upper() if match else ""
 
 
@@ -181,18 +214,31 @@ def extract_vod_metadata(entry: VodEntry) -> VodMetadata:
         if episode_match:
             groups = episode_match.groupdict()
             season_raw = groups.get("s1") or groups.get("s2") or groups.get("s3")
-            episode_raw = groups.get("e1") or groups.get("e2") or groups.get("e3") or groups.get("e4")
+            episode_raw = (
+                groups.get("e1")
+                or groups.get("e2")
+                or groups.get("e3")
+                or groups.get("e4")
+            )
             season = int(season_raw) if season_raw else 1
             episode = int(episode_raw) if episode_raw else None
             series_title = title[: episode_match.start()].strip(" ._-:|")
-        raw_group = str(attrs.get("iptv-group-raw", "") or attrs.get("iptv-group", "")).strip()
-        if (not series_title or len(series_title) < 2) and raw_group.casefold() not in _GENERIC_SERIES_GROUPS:
+        raw_group = str(
+            attrs.get("iptv-group-raw", "") or attrs.get("iptv-group", "")
+        ).strip()
+        if (
+            not series_title or len(series_title) < 2
+        ) and raw_group.casefold() not in _GENERIC_SERIES_GROUPS:
             series_title = raw_group
         series_title = series_title or title
 
     year_match = _YEAR_RE.search(title)
-    raw_group = str(attrs.get("iptv-group-raw", "") or attrs.get("iptv-group", "")).strip()
-    genre = str(attrs.get("genre", "") or attrs.get("category", "") or raw_group).strip()
+    raw_group = str(
+        attrs.get("iptv-group-raw", "") or attrs.get("iptv-group", "")
+    ).strip()
+    genre = str(
+        attrs.get("genre", "") or attrs.get("category", "") or raw_group
+    ).strip()
     genre_folded = _fold(genre).replace(" ", "-")
     if (
         genre.casefold() in _GENERIC_SERIES_GROUPS
@@ -232,7 +278,9 @@ def build_vod_database(
 ) -> dict[str, int | str]:
     """Materializa catálogo SQLite VOD e promove o arquivo atomicamente."""
     target.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(prefix=f".{target.name}.", suffix=".tmp", dir=target.parent)
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=f".{target.name}.", suffix=".tmp", dir=target.parent
+    )
     os.close(fd)
     tmp = Path(tmp_name)
     movie_count = episode_count = recording_count = 0
@@ -287,17 +335,36 @@ def build_vod_database(
         """
         for entry in entries:
             metadata = extract_vod_metadata(entry)
-            series_id = _stable_id("series", _fold(metadata.series_title)) if metadata.series_title else ""
+            series_id = (
+                _stable_id("series", _fold(metadata.series_title))
+                if metadata.series_title
+                else ""
+            )
             item_id = _stable_id("vod", entry.url)
             batch.append(
                 (
-                    item_id, metadata.kind, metadata.title, _fold(metadata.title), series_id,
-                    metadata.series_title, _fold(metadata.series_title), metadata.season,
-                    metadata.episode, metadata.year,
-                    metadata.country, metadata.language, metadata.genre, metadata.quality,
-                    str(entry.attrs.get("tvg-logo", "")).strip(), entry.url, entry.source,
+                    item_id,
+                    metadata.kind,
+                    metadata.title,
+                    _fold(metadata.title),
+                    series_id,
+                    metadata.series_title,
+                    _fold(metadata.series_title),
+                    metadata.season,
+                    metadata.episode,
+                    metadata.year,
+                    metadata.country,
+                    metadata.language,
+                    metadata.genre,
+                    metadata.quality,
+                    str(entry.attrs.get("tvg-logo", "")).strip(),
+                    entry.url,
+                    entry.source,
                     entry.source_group,
-                    str(entry.attrs.get("iptv-group-raw", "") or entry.attrs.get("iptv-group", "")).strip(),
+                    str(
+                        entry.attrs.get("iptv-group-raw", "")
+                        or entry.attrs.get("iptv-group", "")
+                    ).strip(),
                     str(entry.attrs.get("tvg-id", "")).strip(),
                 )
             )
@@ -321,7 +388,9 @@ def build_vod_database(
             FROM items WHERE kind='episode' AND series_id<>'' GROUP BY series_id
             """
         )
-        series_count = int(connection.execute("SELECT COUNT(*) FROM series").fetchone()[0])
+        series_count = int(
+            connection.execute("SELECT COUNT(*) FROM series").fetchone()[0]
+        )
         connection.executemany(
             "INSERT INTO metadata(key,value) VALUES(?,?)",
             (

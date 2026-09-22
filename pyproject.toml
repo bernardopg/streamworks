@@ -57,3 +57,4 @@ py-modules = ["control_room_server", "streamworks_hub", "iptv_http", "iptv_live"
 
 [tool.setuptools.package-data]
 "*" = ["*.txt", "*.json", "*.html", "*.css", "*.js"]
+

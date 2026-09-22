@@ -223,3 +223,112 @@ def test_root_serves_dashboard_when_file_exists(monkeypatch, tmp_path: Path) -> 
         status, body = _get(port, "/")
     assert status == HTTPStatus.OK
     assert b"dashboard" in body
+
+
+# ---------------------------------------------------------------------------
+# /api/vod/* — leitura do catálogo VOD publicado pelo pipeline
+# ---------------------------------------------------------------------------
+
+
+def _vod_server(monkeypatch, tmp_path: Path):
+    """Publica um snapshot VOD real e aponta ``crs.vod_store`` para ele."""
+    import hashlib
+    import json as json_module
+
+    from iptv_pipeline import Entry
+    from iptv_vod import build_vod_database
+    from iptv_vod_catalog import VOD_SNAPSHOT_CONTRACT
+
+    playlists_dir = tmp_path / "playlists"
+    current_dir = tmp_path / "current"
+    playlists_dir.mkdir()
+    current_dir.mkdir()
+    snapshot = playlists_dir / "vod-snapshots" / "run-http"
+    snapshot.mkdir(parents=True)
+    database = snapshot / "vod.db"
+    entry = Entry(
+        source="fixture",
+        source_url="https://source.example/list.m3u",
+        source_group="country/br/test",
+        source_notes="",
+        url="https://vod.example/series/show/S01E01.mp4",
+        title="Minha Série S01E01",
+        attrs={
+            "group-title": "SERIE",
+            "iptv-vod-kind": "series",
+            "tvg-country": "BR",
+        },
+    )
+    build_vod_database([entry], database, run_id="run-http")
+    manifest = {
+        "run_id": "run-http",
+        "contract": VOD_SNAPSHOT_CONTRACT,
+        "built_at": "2026-09-21T00:00:00+00:00",
+        "sha256": {"vod.db": hashlib.sha256(database.read_bytes()).hexdigest()},
+    }
+    (snapshot / "manifest.json").write_text(
+        json_module.dumps(manifest), encoding="utf-8"
+    )
+    pointer = playlists_dir / "vod-current.json"
+    pointer.write_text(
+        json_module.dumps({"run_id": "run-http", "snapshot": str(snapshot)}),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(crs, "ROOT", tmp_path)
+    monkeypatch.setattr(crs, "CURRENT_DIR", current_dir)
+
+
+def test_vod_summary_reports_published_snapshot(monkeypatch, tmp_path: Path) -> None:
+    _vod_server(monkeypatch, tmp_path)
+    with server_for() as port:
+        status, body = _get(port, "/api/vod/summary")
+    assert status == HTTPStatus.OK
+    data = json.loads(body)
+    assert data["ok"] is True
+    assert data["available"] is True
+    assert data["episodes"] == 1
+
+
+def test_vod_movies_and_recordings_accept_pagination(
+    monkeypatch, tmp_path: Path
+) -> None:
+    _vod_server(monkeypatch, tmp_path)
+    with server_for() as port:
+        status, body = _get(port, "/api/vod/movies?limit=999&offset=-1")
+        rec_status, rec_body = _get(port, "/api/vod/recordings?limit=bad")
+    assert status == HTTPStatus.OK
+    assert json.loads(body)["ok"] is True
+    assert rec_status == HTTPStatus.OK
+    assert json.loads(rec_body)["ok"] is True
+
+
+def test_vod_series_lists_published_series(monkeypatch, tmp_path: Path) -> None:
+    _vod_server(monkeypatch, tmp_path)
+    with server_for() as port:
+        status, body = _get(port, "/api/vod/series")
+    assert status == HTTPStatus.OK
+    data = json.loads(body)
+    assert data["ok"] is True
+    assert data["total"] == 1
+
+
+def test_vod_series_episodes_returns_season(monkeypatch, tmp_path: Path) -> None:
+    _vod_server(monkeypatch, tmp_path)
+    with server_for() as port:
+        _, series_body = _get(port, "/api/vod/series")
+        series_id = json.loads(series_body)["items"][0]["id"]
+        status, body = _get(port, f"/api/vod/series/{series_id}/episodes?season=1")
+    assert status == HTTPStatus.OK
+    data = json.loads(body)
+    assert data["ok"] is True
+    assert data["series"]["id"] == series_id
+
+
+def test_vod_series_episodes_unknown_series_returns_404(
+    monkeypatch, tmp_path: Path
+) -> None:
+    _vod_server(monkeypatch, tmp_path)
+    with server_for() as port:
+        status, body = _get(port, "/api/vod/series/nao-existe/episodes")
+    assert status == HTTPStatus.NOT_FOUND
+    assert json.loads(body)["ok"] is False

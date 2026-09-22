@@ -4151,7 +4151,9 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                 json_response(self, {"ok": True, **result})
                 return
 
-            if parsed.path.startswith("/api/vod/series/") and parsed.path.endswith("/episodes"):
+            if parsed.path.startswith("/api/vod/series/") and parsed.path.endswith(
+                "/episodes"
+            ):
                 parts = parsed.path.strip("/").split("/")
                 if len(parts) != 5:
                     json_response(

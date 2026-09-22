@@ -466,9 +466,18 @@ def publish_snapshot(
             for path in sorted(tmp_dir.rglob("*"))
             if path.is_file()
         }
-        protected = {"run_id", "started_at", "config_hash", "artifacts", "sha256", "snapshot"}
+        protected = {
+            "run_id",
+            "started_at",
+            "config_hash",
+            "artifacts",
+            "sha256",
+            "snapshot",
+        }
         extra = {
-            key: value for key, value in (metadata or {}).items() if key not in protected
+            key: value
+            for key, value in (metadata or {}).items()
+            if key not in protected
         }
         manifest = {
             "run_id": run.run_id,
