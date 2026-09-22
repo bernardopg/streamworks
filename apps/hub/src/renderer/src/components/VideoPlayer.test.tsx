@@ -6,6 +6,7 @@ import type { Channel, ChannelVariant, StreamProbeResult } from '@/types'
 import VideoPlayer, {
   detectKind,
   detectKindFromContentType,
+  formatPlaybackTime,
   kindLabel,
   probeFailureMessage,
 } from '@/components/VideoPlayer'
@@ -323,6 +324,15 @@ beforeEach(() => {
 
 afterEach(() => {
   removeElectron()
+})
+
+describe('formatPlaybackTime', () => {
+  it('formata durações curtas e longas', () => {
+    expect(formatPlaybackTime(5)).toBe('0:05')
+    expect(formatPlaybackTime(65)).toBe('1:05')
+    expect(formatPlaybackTime(3661)).toBe('1:01:01')
+    expect(formatPlaybackTime(Number.POSITIVE_INFINITY)).toBe('0:00')
+  })
 })
 
 describe('detectKind / detectKindFromContentType', () => {
@@ -908,6 +918,17 @@ describe('VideoPlayer - controles, atalhos e drawer', () => {
     fireEvent.keyDown(window, { key: 'ArrowDown' })
     fireEvent.keyDown(window, { key: 'ArrowDown' })
     expect(getVideo().volume).toBeCloseTo(0.4)
+  })
+
+  it('setas laterais navegam dez segundos na timeline', async () => {
+    await renderPlaying()
+    const video = getVideo()
+    Object.defineProperty(video, 'duration', { configurable: true, value: 120 })
+    video.currentTime = 50
+    fireEvent.keyDown(window, { key: 'ArrowRight' })
+    expect(video.currentTime).toBe(60)
+    fireEvent.keyDown(window, { key: 'ArrowLeft' })
+    expect(video.currentTime).toBe(50)
   })
 
   it('"?" abre e Escape fecha o painel de atalhos sem fechar o player', async () => {

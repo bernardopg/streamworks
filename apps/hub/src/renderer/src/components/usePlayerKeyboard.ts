@@ -46,6 +46,14 @@ export function usePlayerKeyboard(options: PlayerKeyboardOptions): void {
         handleVolume(Math.max(0, Math.min(1, volume + (key === 'ArrowUp' ? 0.1 : -0.1))))
         return
       }
+      if (key === 'ArrowLeft' || key === 'ArrowRight') {
+        const video = videoRef.current
+        if (!video || !Number.isFinite(video.duration)) return
+        event.preventDefault()
+        const delta = key === 'ArrowLeft' ? -10 : 10
+        video.currentTime = Math.max(0, Math.min(video.duration, video.currentTime + delta))
+        return
+      }
       if (key !== ' ') return
       if (event.target instanceof HTMLInputElement || event.target instanceof HTMLButtonElement) return
       event.preventDefault()

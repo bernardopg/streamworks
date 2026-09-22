@@ -163,12 +163,23 @@ function kindLabel(kind: StreamKind): string {
   }
 }
 
+function formatPlaybackTime(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return '0:00'
+  const total = Math.floor(seconds)
+  const hours = Math.floor(total / 3600)
+  const minutes = Math.floor((total % 3600) / 60)
+  const remainder = total % 60
+  return hours > 0
+    ? `${hours}:${String(minutes).padStart(2, '0')}:${String(remainder).padStart(2, '0')}`
+    : `${minutes}:${String(remainder).padStart(2, '0')}`
+}
+
 /** Pill de estado do playback no topo do painel lateral. */
-function StatusPill({ status }: { status: Status }) {
+function StatusPill({ status, vod = false }: { status: Status; vod?: boolean }) {
   const map: Record<Status, { label: string; cls: string; dot: string; pulse?: boolean }> = {
     probing: { label: 'Verificando', cls: 'border-amber-400/25 bg-amber-400/10 text-amber-200', dot: 'bg-amber-300', pulse: true },
     loading: { label: 'Conectando', cls: 'border-violet-400/25 bg-violet-400/10 text-violet-200', dot: 'bg-violet-300', pulse: true },
-    playing: { label: 'Ao vivo', cls: 'border-emerald-400/25 bg-emerald-400/10 text-emerald-200', dot: 'bg-emerald-300', pulse: true },
+    playing: { label: vod ? 'Reproduzindo' : 'Ao vivo', cls: 'border-emerald-400/25 bg-emerald-400/10 text-emerald-200', dot: 'bg-emerald-300', pulse: true },
     error: { label: 'Falha', cls: 'border-red-400/25 bg-red-400/10 text-red-300', dot: 'bg-red-400' },
     mpv: { label: 'No mpv', cls: 'border-sky-400/25 bg-sky-400/10 text-sky-200', dot: 'bg-sky-300' },
   }
@@ -247,6 +258,8 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [controlsVisible, setControlsVisible] = useState(true)
   const [paused, setPaused] = useState(false)
+  const [playbackPosition, setPlaybackPosition] = useState(0)
+  const [playbackDuration, setPlaybackDuration] = useState(0)
   const [streamNote, setStreamNote] = useState('')
   // O banner de degradação é dispensável; enquanto a fonte estiver ruim o
   // contador voltaria a atingir o limiar e o reexibiria a cada 3 s.
@@ -258,6 +271,7 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
   const hideTimerRef = useRef<number | null>(null)
   const { mpvAvailable } = useAppContext()
   const streamKind = detectKind(channel.url)
+  const isVod = ['movie', 'episode', 'recording'].includes(channel.catalog?.kind ?? '')
 
   // Auto-hide dos controles (estilo YouTube/Netflix): mostra ao mexer o mouse,
   // some após 3s parado. Fica fixo enquanto pausado, drawer aberto ou hover nos controles.
@@ -783,19 +797,38 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
     else v.pause()
   }, [])
 
-  // Sincroniza estado pausado com o elemento de vídeo.
+  // Sincroniza estado pausado e timeline com o elemento de vídeo.
   useEffect(() => {
     const v = videoRef.current
     if (!v) return
+    setPlaybackPosition(0)
+    setPlaybackDuration(0)
     const onPause = () => setPaused(true)
     const onPlaying = () => setPaused(false)
+    const syncTimeline = () => {
+      setPlaybackPosition(Number.isFinite(v.currentTime) ? v.currentTime : 0)
+      setPlaybackDuration(Number.isFinite(v.duration) && v.duration > 0 ? v.duration : 0)
+    }
     v.addEventListener('pause', onPause)
     v.addEventListener('playing', onPlaying)
+    v.addEventListener('timeupdate', syncTimeline)
+    v.addEventListener('durationchange', syncTimeline)
+    v.addEventListener('loadedmetadata', syncTimeline)
     return () => {
       v.removeEventListener('pause', onPause)
       v.removeEventListener('playing', onPlaying)
+      v.removeEventListener('timeupdate', syncTimeline)
+      v.removeEventListener('durationchange', syncTimeline)
+      v.removeEventListener('loadedmetadata', syncTimeline)
     }
   }, [channel.id, mode])
+
+  const handleSeek = useCallback((seconds: number) => {
+    const video = videoRef.current
+    if (!video || !Number.isFinite(seconds)) return
+    video.currentTime = Math.max(0, Math.min(seconds, playbackDuration || seconds))
+    setPlaybackPosition(video.currentTime)
+  }, [playbackDuration])
 
   useEffect(() => {
     const v = videoRef.current
@@ -909,7 +942,7 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
         aria-hidden={!drawerOpen}
       >
         <div className="mb-5 flex items-center justify-between">
-          <StatusPill status={status} />
+          <StatusPill status={status} vod={isVod} />
           <button
             onClick={() => setDrawerOpen(false)}
             className="flex h-11 w-11 items-center justify-center rounded-xl border border-white/10 text-ink-400 transition hover:border-white/25 hover:text-white focus:outline-none focus:ring-2 focus:ring-violet-500/40"
@@ -1174,7 +1207,23 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
                     className="w-28 accent-violet-500"
                     aria-label="Volume"
                   />
-                  <div className="min-w-0 flex-1 truncate text-xs text-ink-300">{connectionNote}</div>
+                  {isVod && playbackDuration > 0 ? (
+                    <div className="flex min-w-[12rem] flex-1 items-center gap-2">
+                      <span className="w-12 text-right font-mono text-[11px] text-ink-300">{formatPlaybackTime(playbackPosition)}</span>
+                      <input
+                        type="range"
+                        min={0}
+                        max={playbackDuration}
+                        step={1}
+                        value={Math.min(playbackPosition, playbackDuration)}
+                        onChange={event => handleSeek(Number(event.target.value))}
+                        className="min-w-0 flex-1 accent-violet-500"
+                        aria-label="Posição do vídeo"
+                        aria-valuetext={`${formatPlaybackTime(playbackPosition)} de ${formatPlaybackTime(playbackDuration)}`}
+                      />
+                      <span className="w-12 font-mono text-[11px] text-ink-300">{formatPlaybackTime(playbackDuration)}</span>
+                    </div>
+                  ) : <div className="min-w-0 flex-1 truncate text-xs text-ink-300">{connectionNote}</div>}
                   {hlsLevels.length > 1 && (
                     <div className="flex items-center gap-1">
                       <button
@@ -1227,6 +1276,7 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
                         ['M', 'Mudo'],
                         ['F', 'Tela cheia'],
                         ['↑ / ↓', 'Volume +10% / −10%'],
+                        ['← / →', 'Voltar / avançar 10s em vídeos'],
                         ['?', 'Mostrar atalhos'],
                         ['Esc', 'Fechar player'],
                       ].map(([key, desc]) => (
@@ -1250,4 +1300,4 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
 }
 
 // Exportado só para os testes unitários das funções puras de detecção/mensagem.
-export { detectKind, detectKindFromContentType, kindLabel, probeFailureMessage }
+export { detectKind, detectKindFromContentType, formatPlaybackTime, kindLabel, probeFailureMessage }

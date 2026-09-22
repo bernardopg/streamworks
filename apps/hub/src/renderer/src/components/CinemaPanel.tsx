@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Clapperboard, Film, Layers3, Play, Search, Tv2, X } from 'lucide-react'
 import { fetchVodEpisodes, fetchVodMovies, fetchVodRecordings, fetchVodSeries, fetchVodSummary } from '@/api/client'
 import type { Channel, VodItem, VodSeries, VodSummary } from '@/types'
@@ -25,7 +25,7 @@ function compact(value: number): string {
   return new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumFractionDigits: 1 }).format(value)
 }
 
-function asChannel(item: VodItem): Channel {
+function asChannel(item: VodItem, kind: 'movie' | 'episode' | 'recording'): Channel {
   const quality = ['SD', 'HD', 'FHD', '4K'].includes(item.quality ?? '')
     ? item.quality as Channel['quality']
     : 'HD'
@@ -43,7 +43,7 @@ function asChannel(item: VodItem): Channel {
     catalog: {
       country: item.country,
       language: item.language,
-      kind: item.episode == null ? 'movie' : 'episode',
+      kind,
       genre: item.genre,
       quality,
       validation_status: 'ok',
@@ -53,6 +53,9 @@ function asChannel(item: VodItem): Channel {
 
 export default function CinemaPanel({ onPlay }: Props) {
   const [summary, setSummary] = useState<VodSummary>(EMPTY_SUMMARY)
+  const [summaryLoading, setSummaryLoading] = useState(true)
+  const [summaryError, setSummaryError] = useState('')
+  const [summaryRetry, setSummaryRetry] = useState(0)
   const [tab, setTab] = useState<Tab>('movies')
   const [movies, setMovies] = useState<VodItem[]>([])
   const [recordings, setRecordings] = useState<VodItem[]>([])
@@ -66,14 +69,20 @@ export default function CinemaPanel({ onPlay }: Props) {
   const [loading, setLoading] = useState(true)
   const [loadingMore, setLoadingMore] = useState(false)
   const [error, setError] = useState('')
+  const listRequestRef = useRef(0)
 
   useEffect(() => {
     const controller = new AbortController()
+    setSummaryLoading(true)
+    setSummaryError('')
     fetchVodSummary(controller.signal)
       .then(setSummary)
-      .catch(err => { if (!controller.signal.aborted) setError(err instanceof Error ? err.message : String(err)) })
+      .catch(err => {
+        if (!controller.signal.aborted) setSummaryError(err instanceof Error ? err.message : String(err))
+      })
+      .finally(() => { if (!controller.signal.aborted) setSummaryLoading(false) })
     return () => controller.abort()
-  }, [])
+  }, [summaryRetry])
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedQuery(query.trim()), 220)
@@ -81,7 +90,9 @@ export default function CinemaPanel({ onPlay }: Props) {
   }, [query])
 
   const load = useCallback(async (append = false) => {
-    append ? setLoadingMore(true) : setLoading(true)
+    const requestId = ++listRequestRef.current
+    if (append) setLoadingMore(true)
+    else setLoading(true)
     setError('')
     try {
       const currentLength = tab === 'movies'
@@ -92,6 +103,8 @@ export default function CinemaPanel({ onPlay }: Props) {
       const response = tab === 'movies'
         ? await fetchVodMovies(options)
         : (tab === 'recordings' ? await fetchVodRecordings(options) : await fetchVodSeries(options))
+      if (requestId !== listRequestRef.current) return
+      if (!response.available) throw new Error('O catálogo VOD ainda não está disponível.')
       if (tab === 'series') {
         const next = response.items as VodSeries[]
         setSeries(previous => append ? [...previous, ...next] : next)
@@ -103,10 +116,12 @@ export default function CinemaPanel({ onPlay }: Props) {
       }
       setTotal(response.total)
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+      if (requestId === listRequestRef.current) setError(err instanceof Error ? err.message : String(err))
     } finally {
-      setLoading(false)
-      setLoadingMore(false)
+      if (requestId === listRequestRef.current) {
+        setLoading(false)
+        setLoadingMore(false)
+      }
     }
   }, [country, debouncedQuery, genre, movies.length, recordings.length, series.length, tab])
 
@@ -121,10 +136,12 @@ export default function CinemaPanel({ onPlay }: Props) {
     [movies, recordings, series, tab],
   )
 
-  if (!loading && !summary.available) {
-    return (
-      <CinemaUnavailable />
-    )
+  if (summaryError) {
+    return <CinemaUnavailable error={summaryError} onRetry={() => setSummaryRetry(value => value + 1)} />
+  }
+
+  if (!summaryLoading && !summary.available) {
+    return <CinemaUnavailable />
   }
 
   return (
@@ -182,14 +199,19 @@ export default function CinemaPanel({ onPlay }: Props) {
           </div>
         </div>
 
-        {error && <div className="mb-6 rounded-xl border border-red-400/20 bg-red-500/10 px-4 py-3 text-sm text-red-200">{error}</div>}
+        {error && (
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-400/20 bg-red-500/10 px-4 py-3 text-sm text-red-200" role="alert">
+            <span>{error}</span>
+            <button onClick={() => void load(false)} className="rounded-lg border border-red-200/20 px-3 py-1.5 text-xs font-black transition hover:bg-red-100/10">Tentar novamente</button>
+          </div>
+        )}
 
         {loading ? <PosterSkeleton /> : (
           <>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 desktop:grid-cols-5 min-[1500px]:grid-cols-6">
               {tab === 'series'
                 ? series.map(item => <SeriesCard key={item.id} item={item} onClick={() => setSelectedSeries(item)} />)
-                : (tab === 'movies' ? movies : recordings).map(item => <PosterCard key={item.id} item={item} onClick={() => onPlay(asChannel(item))} />)}
+                : (tab === 'movies' ? movies : recordings).map(item => <PosterCard key={item.id} item={item} onClick={() => onPlay(asChannel(item, tab === 'movies' ? 'movie' : 'recording'))} />)}
             </div>
             {visible === 0 && <div className="py-20 text-center text-sm text-ink-500">Nenhum título encontrado com estes filtros.</div>}
             {visible < total && (
@@ -203,7 +225,7 @@ export default function CinemaPanel({ onPlay }: Props) {
         )}
       </section>
 
-      {selectedSeries && <SeriesDrawer series={selectedSeries} onClose={() => setSelectedSeries(null)} onPlay={item => onPlay(asChannel(item))} />}
+      {selectedSeries && <SeriesDrawer series={selectedSeries} onClose={() => setSelectedSeries(null)} onPlay={item => { setSelectedSeries(null); onPlay(asChannel(item, 'episode')) }} />}
     </div>
   )
 }
@@ -245,19 +267,50 @@ function SeriesDrawer({ series, onClose, onPlay }: { series: VodSeries; onClose:
   const [seasons, setSeasons] = useState<{ season: number; episode_count: number }[]>([])
   const [items, setItems] = useState<VodItem[]>([])
   const [loading, setLoading] = useState(true)
-  useEffect(() => {
+  const [error, setError] = useState('')
+  const requestRef = useRef(0)
+  const dialogRef = useRef<HTMLElement>(null)
+
+  const loadSeason = useCallback(async (selectedSeason?: number) => {
+    const requestId = ++requestRef.current
+    setSeason(selectedSeason)
     setLoading(true)
-    fetchVodEpisodes(series.id, season).then(response => {
+    setError('')
+    try {
+      const response = await fetchVodEpisodes(series.id, selectedSeason)
+      if (requestId !== requestRef.current) return
+      if (!response.available) throw new Error('Os episódios desta série ainda não estão disponíveis.')
       setSeasons(response.seasons)
       setItems(response.items)
-      if (season == null) setSeason(response.season)
-    }).finally(() => setLoading(false))
-  }, [series.id, season])
+      setSeason(response.season)
+    } catch (err) {
+      if (requestId === requestRef.current) setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      if (requestId === requestRef.current) setLoading(false)
+    }
+  }, [series.id])
+
+  useEffect(() => {
+    void loadSeason()
+    dialogRef.current?.focus()
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        onClose()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      requestRef.current += 1
+      window.removeEventListener('keydown', onKeyDown)
+    }
+  }, [loadSeason, onClose])
+
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/70 backdrop-blur-sm" onMouseDown={event => { if (event.currentTarget === event.target) onClose() }}>
-      <aside className="h-full w-full max-w-2xl overflow-y-auto border-l border-white/10 bg-[#0b0b12] shadow-2xl">
+      <aside ref={dialogRef} role="dialog" aria-modal="true" aria-label={`Episódios de ${series.title}`} tabIndex={-1} className="h-full w-full max-w-2xl overflow-y-auto border-l border-white/10 bg-[#0b0b12] shadow-2xl">
         <header className="sticky top-0 z-10 flex items-start gap-4 border-b border-white/10 bg-[#0b0b12]/95 p-5 backdrop-blur-xl"><div className="h-24 w-16 flex-shrink-0 overflow-hidden rounded-lg"><PosterImage logo={series.logo} title={series.title} /></div><div className="min-w-0 flex-1"><div className="text-[10px] font-black uppercase tracking-[0.22em] text-violet-300">Série</div><h2 className="mt-1 text-2xl font-black leading-tight">{series.title}</h2><div className="mt-2 text-xs text-ink-500">{series.season_count} temporadas · {series.episode_count} episódios</div></div><button onClick={onClose} aria-label="Fechar série" className="flex h-11 w-11 items-center justify-center rounded-xl border border-white/10 text-ink-400 hover:text-white"><X /></button></header>
-        <div className="p-5"><div className="mb-5 flex gap-2 overflow-x-auto">{seasons.map(item => <button key={item.season} onClick={() => setSeason(item.season)} className={`min-h-10 flex-shrink-0 rounded-lg px-4 text-xs font-black ${season === item.season ? 'bg-violet-500 text-white' : 'border border-white/10 text-ink-400'}`}>Temporada {item.season}</button>)}</div>{loading ? <div className="py-16 text-center text-sm text-ink-500">Carregando episódios…</div> : <div className="space-y-2">{items.map(item => <button key={item.id} onClick={() => onPlay(item)} className="group flex min-h-16 w-full items-center gap-4 rounded-xl border border-white/[0.07] bg-white/[0.025] p-3 text-left transition hover:border-violet-400/35 hover:bg-violet-500/10"><span className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-violet-500/15 text-violet-300 group-hover:bg-violet-500 group-hover:text-white"><Play size={14} fill="currentColor" /></span><span className="min-w-0 flex-1"><strong className="line-clamp-1 text-sm">{item.title}</strong><span className="mt-1 block text-[11px] text-ink-600">Episódio {item.episode ?? '—'} {item.quality ? `· ${item.quality}` : ''}</span></span></button>)}</div>}</div>
+        <div className="p-5"><div className="mb-5 flex gap-2 overflow-x-auto">{seasons.map(item => <button key={item.season} onClick={() => void loadSeason(item.season)} aria-pressed={season === item.season} className={`min-h-10 flex-shrink-0 rounded-lg px-4 text-xs font-black ${season === item.season ? 'bg-violet-500 text-white' : 'border border-white/10 text-ink-400'}`}>Temporada {item.season} <span className="opacity-60">({item.episode_count})</span></button>)}</div>{loading ? <div className="py-16 text-center text-sm text-ink-500">Carregando episódios…</div> : error ? <div className="py-16 text-center" role="alert"><p className="text-sm text-red-200">{error}</p><button onClick={() => void loadSeason(season)} className="mt-4 min-h-10 rounded-lg border border-red-300/20 px-4 text-xs font-black text-red-100">Tentar novamente</button></div> : items.length === 0 ? <div className="py-16 text-center text-sm text-ink-500">Nenhum episódio encontrado nesta temporada.</div> : <div className="space-y-2">{items.map(item => <button key={item.id} onClick={() => onPlay(item)} className="group flex min-h-16 w-full items-center gap-4 rounded-xl border border-white/[0.07] bg-white/[0.025] p-3 text-left transition hover:border-violet-400/35 hover:bg-violet-500/10"><span className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-violet-500/15 text-violet-300 group-hover:bg-violet-500 group-hover:text-white"><Play size={14} fill="currentColor" /></span><span className="min-w-0 flex-1"><strong className="line-clamp-1 text-sm">{item.title}</strong><span className="mt-1 block text-[11px] text-ink-600">Episódio {item.episode ?? '—'} {item.quality ? `· ${item.quality}` : ''}</span></span></button>)}</div>}</div>
       </aside>
     </div>
   )
@@ -267,6 +320,6 @@ function PosterSkeleton() {
   return <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 desktop:grid-cols-5 min-[1500px]:grid-cols-6">{Array.from({ length: 12 }, (_, index) => <div key={index} className="skeleton aspect-[2/3] rounded-xl" />)}</div>
 }
 
-function CinemaUnavailable() {
-  return <div className="flex min-h-full items-center justify-center px-6"><div className="max-w-md text-center"><Clapperboard size={54} className="mx-auto mb-5 text-amber-300/45" /><h1 className="text-2xl font-black text-white">Cinema em preparação</h1><p className="mt-3 text-sm leading-relaxed text-ink-500">A playlist VOD ainda está sendo validada. Quando a primeira geração terminar, filmes e séries aparecerão aqui automaticamente.</p><code className="mt-5 inline-block rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-xs text-amber-200">streamworks vod</code></div></div>
+function CinemaUnavailable({ error, onRetry }: { error?: string; onRetry?: () => void }) {
+  return <div className="flex min-h-full items-center justify-center px-6"><div className="max-w-md text-center"><Clapperboard size={54} className="mx-auto mb-5 text-amber-300/45" /><h1 className="text-2xl font-black text-white">{error ? 'Cinema indisponível' : 'Cinema em preparação'}</h1><p className="mt-3 text-sm leading-relaxed text-ink-500">{error ? `Não foi possível consultar o catálogo: ${error}` : 'A playlist VOD ainda está sendo validada. Quando a primeira geração terminar, filmes e séries aparecerão aqui automaticamente.'}</p>{onRetry ? <button onClick={onRetry} className="mt-5 min-h-11 rounded-xl border border-amber-300/25 bg-amber-300/10 px-5 text-sm font-black text-amber-200 transition hover:bg-amber-300/20">Tentar novamente</button> : <code className="mt-5 inline-block rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-xs text-amber-200">streamworks vod</code>}</div></div>
 }

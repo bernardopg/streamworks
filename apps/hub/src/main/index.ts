@@ -1620,7 +1620,6 @@ let exitAfterBackendShutdown = false;
 app.on("before-quit", (event) => {
   isQuitting = true;
   if (exitAfterBackendShutdown) {
-    event.preventDefault();
     return;
   }
   if (!pythonServer) {
