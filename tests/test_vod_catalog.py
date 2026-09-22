@@ -13,6 +13,7 @@ apontando para ``vod-snapshots/<run_id>`` com ``manifest.json`` contendo
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import sqlite3
@@ -366,7 +367,7 @@ def test_episodes_without_rows_falls_back_to_season_one(tmp_path: Path) -> None:
     series_id = catalog.series()["items"][0]["id"]
     # Remove os episódios mantendo a linha da série: estado que só SQL cru
     # produz, e que o default de temporada precisa tolerar.
-    with sqlite3.connect(database) as connection:
+    with contextlib.closing(sqlite3.connect(database)) as connection, connection:
         connection.execute("DELETE FROM items WHERE series_id=?", (series_id,))
 
     detail = catalog.episodes(series_id)
