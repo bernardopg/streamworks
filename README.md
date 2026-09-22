@@ -1,16 +1,20 @@
+<div align="center">
+  <img src="assets/streamworks.png" alt="StreamWorks" width="250" />
+
 # StreamWorks
 
-[![pipeline](https://gitlab.com/bernardopg/streamworks/badges/main/pipeline.svg)](https://gitlab.com/bernardopg/streamworks/-/pipelines)
-[![coverage](https://gitlab.com/bernardopg/streamworks/badges/main/coverage.svg)](https://gitlab.com/bernardopg/streamworks/-/graphs/main/charts)
-[![release](https://gitlab.com/bernardopg/streamworks/-/badges/release.svg)](https://gitlab.com/bernardopg/streamworks/-/releases)
+  <p>
+    <a href="https://gitlab.com/bernardopg/streamworks/-/pipelines"><img src="https://gitlab.com/bernardopg/streamworks/badges/main/pipeline.svg" alt="pipeline" /></a>
+    <a href="https://gitlab.com/bernardopg/streamworks/-/graphs/main/charts"><img src="https://gitlab.com/bernardopg/streamworks/badges/main/coverage.svg" alt="coverage" /></a>
+    <a href="https://gitlab.com/bernardopg/streamworks/-/releases"><img src="https://gitlab.com/bernardopg/streamworks/-/badges/release.svg" alt="release" /></a>
+  </p>
+</div>
 
 StreamWorks é uma plataforma local-first para descobrir, organizar, validar e
 reproduzir canais ao vivo e conteúdo sob demanda. Um único **StreamWorks Hub**
 atende desktop, browser/PWA e operações; **Ao vivo** e **Cinema** têm catálogos
 e publicações independentes. O Android usa o mesmo catálogo linear e a mesma
 identidade em um app nativo.
-
-![StreamWorks](assets/streamworks.png)
 
 ## Comece aqui
 
@@ -35,12 +39,12 @@ O primeiro início instala as dependências do renderer e gera o build local.
 
 ## Um launcher, quatro ambientes
 
-| Plataforma | Como abrir | Ambiente |
-| --- | --- | --- |
-| Hub desktop | `streamworks` | Electron · Linux/Windows/macOS |
-| Web e iOS | `streamworks web` | PWA · Safari/Chromium · LAN |
-| Android e TV | `cd apps/android && ./gradlew assembleDebug` | Kotlin · Compose · Media3 |
-| Operações | `streamworks <comando>` | Python · CLI local |
+| Plataforma   | Como abrir                                   | Ambiente                       |
+| ------------ | -------------------------------------------- | ------------------------------ |
+| Hub desktop  | `streamworks`                                | Electron · Linux/Windows/macOS |
+| Web e iOS    | `streamworks web`                            | PWA · Safari/Chromium · LAN    |
+| Android e TV | `cd apps/android && ./gradlew assembleDebug` | Kotlin · Compose · Media3      |
+| Operações    | `streamworks <comando>`                      | Python · CLI local             |
 
 Exemplos operacionais:
 
@@ -84,13 +88,13 @@ remove entradas antigas como `IPTV Control Room` e `IPTV Manager`.
 
 ## Distribuição
 
-| Destino | Artefatos | Disponibilidade |
-| --- | --- | --- |
-| Linux portátil | `.AppImage`, `.tar.xz`, `.zip` | Espelho público GitLab |
-| Linux nativo | `.deb`, `.rpm`, `.pacman` | Espelho público GitLab |
-| Arch Linux/AUR | `PKGBUILD`, `.SRCINFO` | Publicação automática em releases |
-| Android | `.apk`, `.aab` | Espelho público GitLab |
-| Verificação | `SHA256SUMS`, SBOM CycloneDX | Espelho público GitLab |
+| Destino        | Artefatos                      | Disponibilidade                   |
+| -------------- | ------------------------------ | --------------------------------- |
+| Linux portátil | `.AppImage`, `.tar.xz`, `.zip` | Espelho público GitLab            |
+| Linux nativo   | `.deb`, `.rpm`, `.pacman`      | Espelho público GitLab            |
+| Arch Linux/AUR | `PKGBUILD`, `.SRCINFO`         | Publicação automática em releases |
+| Android        | `.apk`, `.aab`                 | Espelho público GitLab            |
+| Verificação    | `SHA256SUMS`, SBOM CycloneDX   | Espelho público GitLab            |
 
 Build Linux local: `cd apps/hub && npm run package:linux`. Para Android, veja
 [Android](docs/platforms/android.md); para browser/iPhone/iPad, veja
