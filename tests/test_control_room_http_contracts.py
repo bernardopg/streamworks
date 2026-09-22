@@ -703,3 +703,19 @@ def test_catalog_v2_chunk_path_without_a_chunk_id_is_not_found():
         status, data = _raw_get(port, "/api/catalog-v2/chunks/run-1")
     assert status == HTTPStatus.NOT_FOUND
     assert json.loads(data)["error"] == "chunk inválido"
+
+
+def test_operations_overview_endpoint_serves_backend_snapshot(
+    monkeypatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(crs, "ROOT", tmp_path)
+    monkeypatch.setattr(crs, "shutil_which", lambda _binary: None)
+    with server_for() as (port, _store):
+        data = payload(request(port, "GET", "/api/operations/overview")[2])
+        presets = payload(request(port, "GET", "/api/presets")[2])
+
+    assert data["ok"] is True
+    assert data["schedule"] == {"available": False, "timezone": None, "jobs": []}
+    assert data["network"] == {"observed": False}
+    assert {item["id"] for item in data["integrations"]} >= {"telegram", "tmdb"}
+    assert all("description" in item for item in presets["presets"])

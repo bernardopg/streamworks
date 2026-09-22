@@ -146,7 +146,7 @@ def test_electron_loads_validation_presets_from_backend_contract() -> None:
     assert "fetchValidationPresets" in client
     assert "get('/api/presets')" in client
     assert "fetchValidationPresets()" in status_overview
-    assert "response.presets.map" in status_overview
+    assert "const options = response.presets" in status_overview
     assert "const PRESETS" not in status_overview
 
 

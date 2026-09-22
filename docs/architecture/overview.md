@@ -39,6 +39,11 @@ droplet — veja [Topologia de frontend](#topologia-de-frontend).
   adaptativo por host.
 - `iptv_logo.py`: coleta opcional, limitada e segura de logos.
 - `control_room_server.py`: API, catálogo, proxy de mídia e automação local.
+- `control_room_overview.py`: visão geral da aba Operações
+  (`/api/operations/overview`) e catálogo de presets com benchmark. Só lê
+  arquivos: o cron do Docker, `data/run-state/latest-*.json` (VPN e egress do
+  último run), `data/performance_history.json` e a presença das variáveis do
+  `.env`, nunca os valores.
 - `reporting/dashboard/`: template de relatório HTML gerado; não é um app.
 
 ### Android (`apps/android`)

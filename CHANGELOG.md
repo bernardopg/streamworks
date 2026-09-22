@@ -33,6 +33,20 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   - o fim do enrich (sucesso, falha ou cota OMDb esgotada) chega uma vez pela
     outbox.
   - O estado fica em `data/run-state/latest-vod-enrich.json`.
+- Operações do Hub reorganizadas:
+  - aba **Visão geral** (padrão), servida por `GET /api/operations/overview`.
+    Mostra VPN, IP de saída, DNS e proxy do último run. Lista os jobs do
+    `deploy/docker/streamworks.cron` com a próxima execução e a última
+    atividade, e destaca os jobs conhecidos que não estão agendados (VOD,
+    `vod-enrich`). Mostra as integrações do `.env` (só se estão configuradas,
+    nunca os valores), os últimos runs e a fila;
+  - **Estatísticas** saiu da barra lateral e virou aba de Operações. O slug
+    antigo `#/operations/stats` abre direto nela;
+  - a aba **Validar** passou a ter um card por preset, com descrição, workers,
+    timeout, mediana de tempo e de válidos medida em
+    `data/performance_history.json`. Presets sem runs mostram uma estimativa
+    extrapolada, marcada com `≈`. `/api/presets` ganhou `description`,
+    `benchmark`, `estimate_seconds` e `estimate_basis`.
 
 ### Corrigido
 

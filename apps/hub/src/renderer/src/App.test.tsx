@@ -107,18 +107,19 @@ vi.mock('@/components/TitleBar', () => ({
 }))
 
 vi.mock('@/components/OperationsPanel', () => ({
-  default: ({ onPlaylistUpdated, backendError }: {
+  default: ({ onPlaylistUpdated, backendError, initialTab }: {
     onPlaylistUpdated?: () => void
     backendError?: string | null
+    initialTab?: string
   }) => (
     <div>
       <button onClick={onPlaylistUpdated}>Operations panel</button>
+      {initialTab && <span>Operations tab {initialTab}</span>}
       {backendError && <div role="alert">{backendError}</div>}
     </div>
   ),
 }))
 
-vi.mock('@/components/StatsPanel', () => ({ default: () => <div>Stats panel</div> }))
 vi.mock('@/components/DebugPanel', () => ({ default: () => <div>Debug panel</div> }))
 vi.mock('@/components/SettingsPanel', () => ({ default: () => <div>Settings panel</div> }))
 vi.mock('@/components/ProfilePanel', () => ({ default: () => <div>Profile panel</div> }))
@@ -228,8 +229,10 @@ describe('App', () => {
     await user.click(screen.getByRole('button', { name: /operations panel/i }))
     await waitFor(() => expect(fetchCategories).toHaveBeenCalledTimes(2))
 
+    // Estatísticas mora na aba de Operações; o slug antigo abre direto nela.
     await user.click(within(sidebar).getByRole('button', { name: 'Stats' }))
-    expect(screen.getByText('Stats panel')).toBeInTheDocument()
+    expect(screen.getByText('Operations tab stats')).toBeInTheDocument()
+    expect(window.location.hash).toBe('#/operations/stats')
 
     await user.click(within(sidebar).getByRole('button', { name: 'Debug' }))
     expect(screen.getByText('Debug panel')).toBeInTheDocument()

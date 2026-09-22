@@ -1,6 +1,6 @@
 import type { BackendStateResponse, Category } from '@/types'
 import RemoteStatusPanel from './RemoteStatusPanel'
-import StatusOverview from './StatusOverview'
+import StatusOverview, { type OperationsTab } from './StatusOverview'
 
 interface Props {
   categories: Category[]
@@ -9,6 +9,7 @@ interface Props {
   backendError?: string | null
   mpvAvailable: boolean
   onPlaylistUpdated: () => void
+  initialTab?: OperationsTab
 }
 
 export default function OperationsPanel({ backendError, ...statusProps }: Props) {
@@ -24,7 +25,7 @@ export default function OperationsPanel({ backendError, ...statusProps }: Props)
           </div>
           <h1 className="text-2xl font-black tracking-tight text-white sm:text-3xl">Operações</h1>
           <p className="mt-2 text-sm leading-6 text-ink-500">
-            Acompanhe a saúde do serviço, valide a lista, execute etapas do pipeline e configure o Kodi sem ocupar espaço da biblioteca.
+            Rede, VPN, agendamentos e integrações do backend num só lugar. Valide a lista, execute etapas do pipeline, acompanhe as estatísticas e configure o Kodi.
           </p>
         </header>
         {backendError && (

@@ -5,6 +5,8 @@ import { CardGridSkeleton, BlockSkeleton } from './PanelSkeleton'
 
 interface Props {
   backendReady: boolean
+  /** Renderizado dentro da aba Estatísticas de Operações: sem margem de página. */
+  embedded?: boolean
 }
 
 function MetricCard({ label, value, hint, tone = 'violet' }: {
@@ -76,7 +78,7 @@ function SuccessTrend({ history }: { history: StatsHistoryPoint[] }) {
   )
 }
 
-export default function StatsPanel({ backendReady }: Props) {
+export default function StatsPanel({ backendReady, embedded = false }: Props) {
   const [data, setData] = useState<StatsResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [err, setErr] = useState<string | null>(null)
@@ -112,7 +114,7 @@ export default function StatsPanel({ backendReady }: Props) {
     : 0
 
   return (
-    <section className="mx-[var(--page-pad)] my-5 space-y-5 desktop:my-7 desktop:space-y-6" aria-busy={loading}>
+    <section className={embedded ? 'space-y-5' : 'mx-[var(--page-pad)] my-5 space-y-5 desktop:my-7 desktop:space-y-6'} aria-busy={loading}>
       <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-xl font-black tracking-tight text-ink-50">Estatísticas</h1>

@@ -5,6 +5,7 @@ import type {
   ChannelGroupsResponse,
   ChannelsResponse,
   KodiStatusResponse,
+  OperationsOverviewResponse,
   PresetsResponse,
   RemoteStatusResponse,
   RunHistoryResponse,
@@ -186,6 +187,10 @@ export async function fetchKodiStatus(): Promise<KodiStatusResponse> {
 
 export async function fetchValidationPresets(): Promise<PresetsResponse> {
   return get('/api/presets')
+}
+
+export async function fetchOperationsOverview(signal?: AbortSignal): Promise<OperationsOverviewResponse> {
+  return get('/api/operations/overview', signal)
 }
 
 export async function fetchRunInsights(signal?: AbortSignal): Promise<RunInsights> {

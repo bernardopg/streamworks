@@ -27,3 +27,26 @@ VALIDATION_PRESETS: dict[str, dict[str, int]] = {
     "sweet-daily": {"workers": 16, "timeout": 18},
 }
 DEFAULT_FULL_PRESET = "sweet-full"
+
+# Texto da aba Validar do Hub. Descreve para que cada preset serve, não os
+# números (workers/timeout), que a UI já mostra ao lado.
+PRESET_DESCRIPTIONS: dict[str, str] = {
+    "fast": "Checagem rápida da lista atual. Timeout curto: servidores lentos "
+    "saem como inválidos.",
+    "turbo": "Mais paralelismo que o rápido. Bom com banda sobrando e poucos "
+    "hosts lentos.",
+    "max": "Paralelismo máximo. Pode saturar DNS e roteador; use só em rede forte.",
+    "overpowered": "Perfil pesado das fulls antigas: muita concorrência e "
+    "timeout médio.",
+    "moderate": "Meio-termo entre velocidade e tolerância a servidores lentos.",
+    "balanced": "Pouca concorrência e timeout folgado. Poupa a rede às custas "
+    "de tempo.",
+    "thorough": "Validação cuidadosa: recupera streams lentos, mas demora mais.",
+    "overnight": "Para rodar de madrugada: timeout longo e baixa concorrência.",
+    "tor": "Valida pelo proxy SOCKS do Tor configurado em Configurações. "
+    "Lento por natureza.",
+    "sweet-full": "Calibrado para a validação completa semanal: melhor "
+    "relação válidos/tempo medida.",
+    "sweet-daily": "Calibrado para o daily das 02:00 e 14:00: segura a cauda "
+    "de timeouts da tarde.",
+}

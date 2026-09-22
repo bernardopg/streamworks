@@ -4,7 +4,7 @@ import { backendHost } from '@/api/client'
 import ChannelLogo from './ChannelLogo'
 import BrandMark from './BrandMark'
 import {
-  BadgeCheck, Baby, BarChart3, Bug, ChevronRight, Church, CircleUserRound,
+  BadgeCheck, Baby, Bug, ChevronRight, Church, CircleUserRound,
   Clapperboard, Clock3, Film, Globe2, Heart, Home, Languages, Layers3, ListVideo,
   Music2, Newspaper, Radio, RadioTower, Search, Settings, Sparkles, Trophy, Wrench,
 } from 'lucide-react'
@@ -31,7 +31,6 @@ const CATEGORY_ICONS: Record<string, LucideIcon> = {
   internacional: Globe2,
   oficiais: BadgeCheck,
   todos: ListVideo,
-  __stats__: BarChart3,
   __debug__: Bug,
   __settings__: Settings,
   __profile__: CircleUserRound,
@@ -40,7 +39,6 @@ const CATEGORY_ICONS: Record<string, LucideIcon> = {
 // Itens do grupo "Sistema" — seções dedicadas (não-categorias) renderizadas no
 // painel central via slugs virtuais, igual a __favorites__/__history__.
 export const SYSTEM_ITEMS: { slug: string; title: string }[] = [
-  { slug: '__stats__', title: 'Estatísticas' },
   { slug: '__debug__', title: 'Debug' },
   { slug: '__settings__', title: 'Configurações' },
   { slug: '__profile__', title: 'Perfil' },

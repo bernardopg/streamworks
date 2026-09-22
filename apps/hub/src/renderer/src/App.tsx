@@ -13,7 +13,6 @@ import VideoPlayer from '@/components/VideoPlayer'
 import SearchOverlay from '@/components/SearchOverlay'
 import TitleBar from '@/components/TitleBar'
 import OperationsPanel from '@/components/OperationsPanel'
-import StatsPanel from '@/components/StatsPanel'
 import DebugPanel from '@/components/DebugPanel'
 import SettingsPanel from '@/components/SettingsPanel'
 import ProfilePanel from '@/components/ProfilePanel'
@@ -44,14 +43,14 @@ function categoryFromRoute(): string {
   const route = window.location.hash.replace(/^#\/?/, '').split('/').filter(Boolean)
   if (route[0] === 'cinema') return CINEMA_SLUG
   if (route[0] === 'live') return route[1] || 'destaque'
-  if (route[0] === 'operations') return '__operations__'
+  if (route[0] === 'operations') return route[1] === 'stats' ? '__stats__' : '__operations__'
   return '__hub__'
 }
 
 function routeForCategory(slug: string): string {
   if (slug === CINEMA_SLUG) return '#/cinema'
   if (slug === '__hub__') return '#/hub'
-  if (slug === '__operations__' || SYSTEM_SLUGS.includes(slug)) return `#/operations/${slug.replace(/^__|__$/g, '')}`
+  if (slug === '__operations__' || slug === '__stats__' || SYSTEM_SLUGS.includes(slug)) return `#/operations/${slug.replace(/^__|__$/g, '')}`
   return `#/live/${slug}`
 }
 
@@ -482,8 +481,11 @@ export default function App() {
               />
             ) : activeCategory === CINEMA_SLUG ? (
               <CinemaPanel onPlay={openPlayer} />
-            ) : activeCategory === '__operations__' ? (
+            ) : activeCategory === '__operations__' || activeCategory === '__stats__' ? (
+              // Estatísticas virou aba de Operações; o slug antigo abre direto nela.
               <OperationsPanel
+                key={activeCategory}
+                initialTab={activeCategory === '__stats__' ? 'stats' : undefined}
                 categories={categories}
                 backendState={backendState}
                 backendReady={backendReady}
@@ -493,7 +495,6 @@ export default function App() {
               />
             ) : SYSTEM_SLUGS.includes(activeCategory) ? (
               <>
-                {activeCategory === '__stats__' && <StatsPanel backendReady={backendReady} />}
                 {activeCategory === '__debug__' && <DebugPanel />}
                 {activeCategory === '__settings__' && <SettingsPanel backendReady={backendReady} />}
                 {activeCategory === '__profile__' && (

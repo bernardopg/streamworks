@@ -26,7 +26,7 @@ describe('OperationsPanel', () => {
   it('renderiza header e subtítulo', () => {
     render(<OperationsPanel {...baseProps} />)
     expect(screen.getByText('Operações')).toBeTruthy()
-    expect(screen.getByText(/Acompanhe a saúde/)).toBeTruthy()
+    expect(screen.getByText(/Rede, VPN, agendamentos/)).toBeTruthy()
   })
 
   it('não mostra alerta quando não há backendError', () => {

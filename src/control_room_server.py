@@ -302,6 +302,7 @@ from iptv_catalog import (
     publish_snapshot,
 )  # noqa: E402
 from iptv_vod_catalog import VodCatalog  # noqa: E402
+from control_room_overview import operations_overview, preset_catalog  # noqa: E402
 from iptv_vod_metadata import DEFAULT_CACHE_PATH as VOD_METADATA_CACHE  # noqa: E402
 
 # ---------------------------------------------------------------------------
@@ -3664,19 +3665,11 @@ def _playlist_status_data() -> dict:
 
 
 def _validation_presets_payload() -> dict:
-    presets = []
-    for preset_id, config in VALIDATION_PRESETS.items():
-        workers = int(config["workers"])
-        timeout = int(config["timeout"])
-        presets.append(
-            {
-                "id": preset_id,
-                "label": _VALIDATION_PRESET_LABELS.get(preset_id, preset_id.title()),
-                "workers": workers,
-                "timeout": timeout,
-                "hint": f"{workers}w · {timeout}s",
-            }
-        )
+    presets = preset_catalog(
+        VALIDATION_PRESETS,
+        _VALIDATION_PRESET_LABELS,
+        DATA_DIR / "performance_history.json",
+    )
     return {"presets": presets, "default": "fast"}
 
 
@@ -4086,6 +4079,10 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                     etag=_json_etag(payload),
                     cache_control="no-cache",
                 )
+                return
+
+            if parsed.path == "/api/operations/overview":
+                json_response(self, operations_overview(ROOT), cache_control="no-cache")
                 return
 
             if parsed.path == "/api/run-insights":

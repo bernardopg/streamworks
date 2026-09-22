@@ -2,12 +2,25 @@ import { useEffect, useState } from 'react'
 import type { BackendStateResponse, Category, ValidationPreset } from '@/types'
 import { apiBase, fetchValidationPresets } from '@/api/client'
 import { usePlaylistRefresh } from '@/hooks/usePlaylistRefresh'
+import { formatDuration } from '@/lib/format'
+import OperationsOverview from './OperationsOverview'
+import StatsPanel from './StatsPanel'
 import PipelinePanel from './PipelinePanel'
 import KodiPanel from './KodiPanel'
 import RunInsightsPanel from './RunInsightsPanel'
 import RunHistoryPanel from './RunHistoryPanel'
 
-type Tab = 'validate' | 'pipeline' | 'kodi' | 'insights' | 'history'
+export type OperationsTab = 'overview' | 'validate' | 'pipeline' | 'stats' | 'insights' | 'history' | 'kodi'
+
+const TAB_LABELS: Record<OperationsTab, string> = {
+  overview: 'Visão geral',
+  validate: 'Validar',
+  pipeline: 'Pipeline',
+  stats: 'Estatísticas',
+  insights: 'Insights',
+  history: 'Playlists e histórico',
+  kodi: 'Kodi',
+}
 
 interface Props {
   categories: Category[]
@@ -16,6 +29,7 @@ interface Props {
   mpvAvailable: boolean
   activeCategory?: string
   onPlaylistUpdated?: () => void
+  initialTab?: OperationsTab
 }
 
 function formatCount(value: number): string {
@@ -53,15 +67,54 @@ function Metric({ value, label }: { value: string; label: string }) {
   )
 }
 
-type PresetOption = Pick<ValidationPreset, 'id' | 'label' | 'hint'>
-
-const FALLBACK_PRESETS: PresetOption[] = [
-  { id: 'fast', label: 'Rápido', hint: '64w · 5s' },
-  { id: 'moderate', label: 'Moderado', hint: '32w · 15s' },
-  { id: 'thorough', label: 'Completo', hint: '16w · 30s' },
+const FALLBACK_PRESETS: ValidationPreset[] = [
+  { id: 'fast', label: 'Rápido', hint: '64w · 5s', workers: 64, timeout: 5 },
+  { id: 'moderate', label: 'Moderado', hint: '32w · 15s', workers: 32, timeout: 15 },
+  { id: 'thorough', label: 'Completo', hint: '16w · 30s', workers: 16, timeout: 30 },
 ]
 
-export default function StatusOverview({ categories, backendState, backendReady, mpvAvailable, activeCategory, onPlaylistUpdated }: Props) {
+function PresetCard({ preset, selected, onSelect }: { preset: ValidationPreset; selected: boolean; onSelect: () => void }) {
+  const bench = preset.benchmark
+  const measured = preset.estimate_basis === 'benchmark'
+  return (
+    <button
+      onClick={onSelect}
+      aria-pressed={selected}
+      className={`flex flex-col gap-2 rounded-xl border p-3 text-left transition focus:outline-none focus:ring-2 focus:ring-violet-500/40 ${
+        selected
+          ? 'border-violet-400/50 bg-violet-400/10'
+          : 'border-white/10 bg-white/[0.02] hover:border-white/20'
+      }`}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-sm font-black text-white">{preset.label}</span>
+        <span className="font-mono text-[10px] text-ink-500">{preset.workers} workers · {preset.timeout}s</span>
+      </div>
+      {preset.description && <p className="text-[11px] leading-5 text-ink-400">{preset.description}</p>}
+      <div className="mt-auto flex flex-wrap items-baseline gap-x-3 gap-y-1 border-t border-white/5 pt-2 text-[11px]">
+        {preset.estimate_seconds != null ? (
+          <span className={measured ? 'font-bold text-emerald-300' : 'text-amber-300'} title={measured ? 'Mediana medida' : `Extrapolado de ${preset.estimate_basis}`}>
+            {measured ? '' : '≈ '}{formatDuration(preset.estimate_seconds)} validando
+          </span>
+        ) : (
+          <span className="text-ink-600">sem estimativa</span>
+        )}
+        {bench ? (
+          <span className="text-ink-500">
+            {bench.runs} {bench.runs === 1 ? 'run' : 'runs'}
+            {bench.valid != null && ` · ${Math.round(bench.valid).toLocaleString('pt-BR')} válidos`}
+            {bench.success_rate != null && ` (${bench.success_rate.toFixed(1)}%)`}
+            {bench.total_seconds != null && ` · pipeline ${formatDuration(bench.total_seconds)}`}
+          </span>
+        ) : (
+          <span className="text-ink-600">sem benchmark</span>
+        )}
+      </div>
+    </button>
+  )
+}
+
+export default function StatusOverview({ categories, backendState, backendReady, mpvAvailable, activeCategory, onPlaylistUpdated, initialTab = 'overview' }: Props) {
   const totalChannels = categories.find(cat => cat.slug === 'todos')?.count
     ?? categories.reduce((sum, cat) => sum + (cat.slug === 'destaque' ? 0 : cat.count), 0)
   const active = categories.find(cat => cat.slug === activeCategory)
@@ -70,8 +123,8 @@ export default function StatusOverview({ categories, backendState, backendReady,
 
   const [showLog, setShowLog] = useState(false)
   const [preset, setPreset] = useState('fast')
-  const [presets, setPresets] = useState<PresetOption[]>(FALLBACK_PRESETS)
-  const [activeTab, setActiveTab] = useState<Tab>('validate')
+  const [presets, setPresets] = useState<ValidationPreset[]>(FALLBACK_PRESETS)
+  const [activeTab, setActiveTab] = useState<OperationsTab>(initialTab)
 
   const { status, validateStatus, isRefreshing, startRefresh, cancelRefresh } = usePlaylistRefresh(onPlaylistUpdated)
 
@@ -82,7 +135,7 @@ export default function StatusOverview({ categories, backendState, backendReady,
     fetchValidationPresets()
       .then(response => {
         if (cancelled || !response.ok || response.presets.length === 0) return
-        const options = response.presets.map(({ id, label, hint }) => ({ id, label, hint }))
+        const options = response.presets
         setPresets(options)
         setPreset(current => options.some(option => option.id === current)
           ? current
@@ -104,14 +157,6 @@ export default function StatusOverview({ categories, backendState, backendReady,
   const age = status ? formatAge(status.age_seconds) : { label: '…', stale: false, critical: false }
 
   const lastLines = validateStatus?.log.slice(-6) ?? []
-
-  const TAB_LABELS: Record<Tab, string> = {
-    validate: 'Validar',
-    pipeline: 'Pipeline',
-    kodi: 'Kodi',
-    insights: 'Insights',
-    history: 'Playlists e histórico',
-  }
 
   return (
     <section className="overflow-hidden rounded-2xl border border-white/10 bg-[#0A0A14]/88 shadow-card backdrop-blur-2xl" aria-label="Status e ferramentas do backend">
@@ -154,10 +199,11 @@ export default function StatusOverview({ categories, backendState, backendReady,
 
       {/* Tab bar */}
       <div className="flex items-center gap-1 overflow-x-auto border-t border-white/8 px-4 pt-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:px-5">
-        {(Object.keys(TAB_LABELS) as Tab[]).map(tab => (
+        {(Object.keys(TAB_LABELS) as OperationsTab[]).map(tab => (
           <button
             key={tab}
             onClick={() => setActiveTab(tab)}
+            aria-current={activeTab === tab ? 'page' : undefined}
             className={`min-h-11 px-4 py-2 text-[11px] font-bold uppercase tracking-wider transition-colors ${
               activeTab === tab
                 ? 'border-b-2 border-violet-400 text-violet-200'
@@ -173,27 +219,19 @@ export default function StatusOverview({ categories, backendState, backendReady,
       <div className="p-4 pt-3 sm:p-5 sm:pt-4">
         {/* ── Validar tab ── */}
         {activeTab === 'validate' && (
-          <div className="flex flex-col gap-2">
+          <div className="flex flex-col gap-3">
+            <p className="text-xs leading-5 text-ink-500">
+              Revalida a lista atual com o preset escolhido. Tempos em verde são a mediana medida nos runs do pipeline;
+              em amarelo, extrapolação a partir do preset com mais runs.
+            </p>
+            {!isRefreshing && (
+              <div className="grid gap-2 sm:grid-cols-2 desktop:grid-cols-3">
+                {presets.map(p => (
+                  <PresetCard key={p.id} preset={p} selected={preset === p.id} onSelect={() => setPreset(p.id)} />
+                ))}
+              </div>
+            )}
             <div className="flex flex-wrap items-center gap-2">
-              {/* Preset selector */}
-              {!isRefreshing && (
-                <div className="flex items-center gap-1">
-                  {presets.map(p => (
-                    <button
-                      key={p.id}
-                      onClick={() => setPreset(p.id)}
-                      title={p.hint}
-                      className={`min-h-9 rounded-full border px-3 py-1 text-[10px] font-bold transition ${
-                        preset === p.id
-                          ? 'border-violet-400/40 bg-violet-400/15 text-violet-200'
-                          : 'border-white/10 text-ink-600 hover:text-ink-400'
-                      }`}
-                    >
-                      {p.label}
-                    </button>
-                  ))}
-                </div>
-              )}
 
               <button
                 onClick={() => void startRefresh(preset)}
@@ -211,7 +249,7 @@ export default function StatusOverview({ categories, backendState, backendReady,
                     Validando…
                   </>
                 ) : (
-                  <>&#8635; Validar lista</>
+                  <>&#8635; Validar com {presets.find(p => p.id === preset)?.label ?? preset}</>
                 )}
               </button>
 
@@ -260,6 +298,10 @@ export default function StatusOverview({ categories, backendState, backendReady,
             )}
           </div>
         )}
+
+        {activeTab === 'overview' && <OperationsOverview backendReady={backendReady} />}
+
+        {activeTab === 'stats' && <StatsPanel backendReady={backendReady} embedded />}
 
         {/* ── Pipeline tab ── */}
         {activeTab === 'pipeline' && (

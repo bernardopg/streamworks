@@ -21,6 +21,14 @@ vi.mock('./PipelinePanel', () => ({
   ),
 }))
 
+vi.mock('./OperationsOverview', () => ({
+  default: ({ backendReady }: { backendReady: boolean }) => <div>Visão geral mock {String(backendReady)}</div>,
+}))
+
+vi.mock('./StatsPanel', () => ({
+  default: ({ embedded }: { embedded?: boolean }) => <div>Stats mock {String(embedded)}</div>,
+}))
+
 vi.mock('./KodiPanel', () => ({
   default: ({ backendReady }: { backendReady: boolean }) => (
     <div>Kodi mock {backendReady ? 'ready' : 'waiting'}</div>
@@ -68,8 +76,37 @@ describe('StatusOverview', () => {
       ok: true,
       default: 'deep',
       presets: [
-        { id: 'deep', label: 'Profundo', hint: '16w · 30s', workers: 16, timeout: 30 },
-        { id: 'fast', label: 'Rápido', hint: '64w · 5s', workers: 64, timeout: 5 },
+        {
+          id: 'deep',
+          label: 'Profundo',
+          hint: '16w · 30s',
+          workers: 16,
+          timeout: 30,
+          description: 'Validação cuidadosa.',
+          estimate_seconds: 7200,
+          estimate_basis: 'benchmark',
+          benchmark: {
+            runs: 3,
+            validate_seconds: 7200,
+            total_seconds: 9000,
+            urls: 50000,
+            valid: 16046,
+            success_rate: 31.25,
+            kinds: ['daily'],
+            last_date: '2026-09-22',
+          },
+        },
+        {
+          id: 'fast',
+          label: 'Rápido',
+          hint: '64w · 5s',
+          workers: 64,
+          timeout: 5,
+          estimate_seconds: 600,
+          estimate_basis: 'deep',
+          benchmark: { runs: 1, validate_seconds: 600, total_seconds: null, urls: null, valid: null, success_rate: null, kinds: [], last_date: null },
+        },
+        { id: 'tor', label: 'Tor', hint: '8w · 30s', workers: 8, timeout: 30, benchmark: null, estimate_seconds: null },
       ],
     })
     mockRefreshState()
@@ -87,6 +124,7 @@ describe('StatusOverview', () => {
         backendReady={true}
         mpvAvailable={true}
         activeCategory="esportes"
+        initialTab="validate"
       />,
     )
 
@@ -98,9 +136,19 @@ describe('StatusOverview', () => {
     expect(screen.getByText('120')).toBeInTheDocument()
     expect(screen.getByText(/lista: 1d atrás/i)).toBeInTheDocument()
 
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Profundo' })).toBeInTheDocument())
-    await user.click(screen.getByRole('button', { name: 'Profundo' }))
-    await user.click(screen.getByRole('button', { name: /validar lista/i }))
+    const deep = await screen.findByRole('button', { name: /^profundo/i })
+    expect(deep).toHaveTextContent('Validação cuidadosa.')
+    expect(deep).toHaveTextContent('2h 00min validando')
+    expect(deep).toHaveTextContent('3 runs · 16.046 válidos (31.3%) · pipeline 2h 30min')
+    const fast = screen.getByRole('button', { name: /^rápido/i })
+    expect(fast).toHaveTextContent('≈ 10min validando')
+    expect(fast).toHaveTextContent('1 run')
+    const tor = screen.getByRole('button', { name: /^tor/i })
+    expect(tor).toHaveTextContent('sem estimativa')
+    expect(tor).toHaveTextContent('sem benchmark')
+    await user.click(deep)
+    expect(deep).toHaveAttribute('aria-pressed', 'true')
+    await user.click(screen.getByRole('button', { name: /validar com profundo/i }))
 
     expect(fetchValidationPresets).toHaveBeenCalledTimes(1)
     expect(startRefresh).toHaveBeenCalledWith('deep')
@@ -138,6 +186,8 @@ describe('StatusOverview', () => {
     expect(screen.getByText('mpv não detectado')).toBeInTheDocument()
     expect(screen.queryByText('na seção')).not.toBeInTheDocument()
 
+    expect(screen.getByText('Visão geral mock false')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Validar' }))
     await user.click(screen.getByRole('button', { name: /ver log/i }))
     expect(screen.getByText('line 1')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /cancelar/i })).toBeDisabled()
@@ -149,5 +199,9 @@ describe('StatusOverview', () => {
 
     await user.click(screen.getByRole('button', { name: 'Kodi' }))
     expect(screen.getByText(/kodi mock waiting/i)).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Estatísticas' }))
+    expect(screen.getByText('Stats mock true')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Estatísticas' })).toHaveAttribute('aria-current', 'page')
   })
 })

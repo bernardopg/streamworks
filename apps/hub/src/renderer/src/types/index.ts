@@ -208,12 +208,86 @@ export interface KodiStatusResponse {
   kodi: KodiStatus;
 }
 
+/** Mediana dos runs do preset em data/performance_history.json. */
+export interface PresetBenchmark {
+  runs: number;
+  validate_seconds: number | null;
+  total_seconds: number | null;
+  urls: number | null;
+  valid: number | null;
+  success_rate: number | null;
+  kinds: string[];
+  last_date: string | null;
+}
+
 export interface ValidationPreset {
   id: string;
   label: string;
   workers: number;
   timeout: number;
   hint: string;
+  description?: string;
+  benchmark?: PresetBenchmark | null;
+  /** Segundos de validação: benchmark do preset ou extrapolação de outro. */
+  estimate_seconds?: number | null;
+  /** 'benchmark' ou o id do preset usado na extrapolação. */
+  estimate_basis?: string | null;
+}
+
+export interface OperationsRun {
+  status?: string;
+  preset?: string;
+  started_at?: string;
+  finished_at?: string;
+  duration?: number | string;
+  exit_code?: number;
+  slot?: string;
+  requested_by?: string;
+  last_log?: string;
+}
+
+export interface ScheduledJob {
+  id: string;
+  label: string;
+  description: string;
+  scheduled: boolean;
+  cron?: string;
+  when?: string;
+  next_run?: string | null;
+  last_activity?: string;
+  last_run?: OperationsRun;
+}
+
+export interface IntegrationStatus {
+  id: string;
+  label: string;
+  description: string;
+  configured: boolean;
+  missing: string[];
+}
+
+export interface NetworkOverview {
+  observed: boolean;
+  observed_at?: string;
+  run_id?: string;
+  run_kind?: string;
+  vpn_on?: boolean;
+  vpn_label?: string;
+  egress?: { ip?: string; city?: string; country?: string; organization?: string };
+  dns?: { unbound: boolean; resolvers: string[] };
+  tor_socks?: boolean;
+  http_proxy?: boolean;
+}
+
+/** GET /api/operations/overview — nunca traz valores de segredos. */
+export interface OperationsOverviewResponse {
+  ok: boolean;
+  generated_at: string;
+  network: NetworkOverview;
+  schedule: { available: boolean; timezone: string | null; jobs: ScheduledJob[] };
+  integrations: IntegrationStatus[];
+  runs: Record<string, OperationsRun>;
+  queue: { id?: string; kind?: string; preset?: string; status?: string; requested_by?: string; created_at?: string } | null;
 }
 
 export interface PresetsResponse {
