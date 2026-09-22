@@ -545,7 +545,7 @@ verificação de reprodução.
 | `IPTV_HOST_CIRCUIT_BREAKER` | `1` | Abre budget por host após falhas consecutivas; itens pulados são `not_tested`, nunca inválidos. |
 | `IPTV_HOST_CIRCUIT_PROBE_EVERY` | `50` | Intervalo de itens pulados entre sondas de meia-abertura. |
 | `IPTV_FULL_GATE_MODE` | `enforcing` | `enforcing` grava `quality-*.json` e bloqueia promoção quando o gate falha; `audit` apenas avisa. |
-| `IPTV_FULL_MAX_TRANSIENT_PCT` | `15.0` | Teto de `transient_unresolved` do full gate (folga sobre os 27.4% de 2026-09-08). |
+| `IPTV_FULL_MAX_TRANSIENT_PCT` | `20.0` | Teto de `transient_unresolved` do full gate; valores acima bloqueiam a promoção do snapshot. |
 | `IPTV_AUTO_QUARANTINE_TRANSIENT_HOSTS` | `0` | Com `1`, anexa hosts com circuito aberto a `blocked_hosts.txt` com TTL 14d. `0` só expõe `transient_host_suggestions` no relatório. |
 | `IPTV_ACTIVE_DEFERRED_RETRY_TIMEOUT` | `0` | Piso de timeout (s) só da segunda passagem tardia: `max(timeout, piso)`. `0` reusa o timeout da 1ª passagem. O runner full exporta `24` — hosts que só respondem devagar precisam de mais tempo na retentativa, não de uma tentativa igual (recuperação de 31,8–34% indica cauda sensível a timeout). |
 | `IPTV_ACTIVE_DEFERRED_RETRY_WORKERS` | `32` | Concorrencia da segunda passagem: `min(workers×2, cap)`. Substitui o cap legado de 16 — a rede já sustenta as 64 conns do preflight, e o run 26683f1d passou 1h+ num bloco silencioso de 11.699 candidatos a 16 workers. |

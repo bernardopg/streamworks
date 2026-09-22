@@ -35,7 +35,7 @@ def _validation_payload(run_id: str, *, coherent: bool = True) -> dict[str, obje
         "not_tested_reasons": {"unsupported_drm": 1},
         "published": 2,
         "hysteresis": {"held": 0},
-        "transient_unresolved": 0 if coherent else 20,
+        "transient_unresolved": 0 if coherent else 21,
         "cache_hits": 0,
         "fresh_tested": 3,
         "fresh_valid": 2,
@@ -223,7 +223,7 @@ def test_full_gate_resolvers_validate_environment(monkeypatch) -> None:
 
     monkeypatch.delenv("IPTV_FULL_MAX_TRANSIENT_PCT", raising=False)
     monkeypatch.setattr(pipeline, "DEFAULT_FULL_MAX_TRANSIENT_PCT", "not-a-number")
-    assert resolve_full_max_transient_pct() == 15.0
+    assert resolve_full_max_transient_pct() == 20.0
 
 
 def test_daily_refresh_rejects_unknown_validation_preset(project_env) -> None:

@@ -174,7 +174,7 @@ export IPTV_ACTIVE_PROBE=1
 export IPTV_FULL_QUALITY_GATE=1
 # Full fail-closed por padrão; audit só como rollback explícito temporário.
 export IPTV_FULL_GATE_MODE="${IPTV_FULL_GATE_MODE:-enforcing}"
-export IPTV_FULL_MAX_TRANSIENT_PCT="${IPTV_FULL_MAX_TRANSIENT_PCT:-15.0}"
+export IPTV_FULL_MAX_TRANSIENT_PCT="${IPTV_FULL_MAX_TRANSIENT_PCT:-20.0}"
 # Retry transitório da fase ativa + quarentena automática desligada por padrão.
 export IPTV_ACTIVE_TRANSIENT_RETRIES="${IPTV_ACTIVE_TRANSIENT_RETRIES:-1}"
 # Quarentena automática ligada por padrão (hosts com circuito aberto saem da

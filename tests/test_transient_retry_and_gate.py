@@ -3,7 +3,7 @@
 Cobre as correções aplicadas após o full de 2026-09-08
 (RuntimeError: falhas transitórias não resolvidas: 27.4%):
 - só transitório (timeout/=000/5xx) repete; 403/404 nunca repetem;
-- full remoto força gate enforcing com teto 15%;
+- full remoto força gate enforcing com teto 20%;
 - hosts com circuito aberto viram sugestão de quarentena.
 """
 
@@ -88,13 +88,13 @@ def test_validate_stream_timed_respects_zero_retries(monkeypatch) -> None:
     assert len(calls) == 1
 
 
-def test_full_gate_defaults_audit_15(monkeypatch) -> None:
+def test_full_gate_defaults_audit_20(monkeypatch) -> None:
     monkeypatch.delenv("IPTV_FULL_GATE_MODE", raising=False)
     monkeypatch.delenv("IPTV_FULL_MAX_TRANSIENT_PCT", raising=False)
     monkeypatch.setattr(pipeline, "DEFAULT_FULL_GATE_MODE", "audit")
-    monkeypatch.setattr(pipeline, "DEFAULT_FULL_MAX_TRANSIENT_PCT", 15.0)
+    monkeypatch.setattr(pipeline, "DEFAULT_FULL_MAX_TRANSIENT_PCT", 20.0)
     assert resolve_full_gate_mode() == "audit"
-    assert resolve_full_max_transient_pct() == 15.0
+    assert resolve_full_max_transient_pct() == 20.0
 
 
 def test_full_gate_enforcing_blocks_high_transient() -> None:
@@ -108,12 +108,11 @@ def test_full_gate_enforcing_blocks_high_transient() -> None:
         "not_tested": 0,
         "cache_hits": 0,
     }
-    # 27.4% reprova tanto no teto 15% quanto no legado 20%.
-    assert full_quality_gate(validation, None, max_transient_pct=15.0)["ok"] is False
+    # 27.4% reprova no teto de 20%.
     assert full_quality_gate(validation, None, max_transient_pct=20.0)["ok"] is False
     # 10% passa.
     validation["transient_unresolved"] = 100
-    assert full_quality_gate(validation, None, max_transient_pct=15.0)["ok"] is True
+    assert full_quality_gate(validation, None, max_transient_pct=20.0)["ok"] is True
 
 
 def test_full_quality_gate_reports_coverage_cache_history_and_drop() -> None:

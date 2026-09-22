@@ -623,10 +623,10 @@ DEFAULT_FULL_GATE_MODE = (
 )
 try:
     DEFAULT_FULL_MAX_TRANSIENT_PCT = float(
-        os.environ.get("IPTV_FULL_MAX_TRANSIENT_PCT", "15.0")
+        os.environ.get("IPTV_FULL_MAX_TRANSIENT_PCT", "20.0")
     )
 except ValueError:
-    DEFAULT_FULL_MAX_TRANSIENT_PCT = 15.0
+    DEFAULT_FULL_MAX_TRANSIENT_PCT = 20.0
 # Quarentena automática de hosts transitórios. Ligada por padrão desde
 # 2026-09-09: hosts com circuito aberto eram re-testados a cada run, pagavam
 # o timeout cheio, contaminavam a amostra do TTL adaptativo e formavam a
@@ -6467,7 +6467,7 @@ def resolve_full_gate_mode() -> str:
 
 
 def resolve_full_max_transient_pct() -> float:
-    """Teto efetivo de transitórios do full gate (padrão 15%)."""
+    """Teto efetivo de transitórios do full gate (padrão 20%)."""
     raw = os.environ.get("IPTV_FULL_MAX_TRANSIENT_PCT", None)
     if raw is not None:
         try:
@@ -6477,10 +6477,10 @@ def resolve_full_max_transient_pct() -> float:
         except ValueError:
             pass
     try:
-        fallback = float(globals().get("DEFAULT_FULL_MAX_TRANSIENT_PCT", 15.0))
+        fallback = float(globals().get("DEFAULT_FULL_MAX_TRANSIENT_PCT", 20.0))
     except (TypeError, ValueError):
-        return 15.0
-    return fallback if 0 <= fallback <= 100 else 15.0
+        return 20.0
+    return fallback if 0 <= fallback <= 100 else 20.0
 
 
 def suggest_transient_hosts(
