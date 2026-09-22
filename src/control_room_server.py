@@ -302,6 +302,7 @@ from iptv_catalog import (
     publish_snapshot,
 )  # noqa: E402
 from iptv_vod_catalog import VodCatalog  # noqa: E402
+from iptv_vod_metadata import DEFAULT_CACHE_PATH as VOD_METADATA_CACHE  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Channel catalog — organized by category for the Netflix-style UI
@@ -3967,6 +3968,7 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
     vod_store = VodCatalog(
         ROOT / "playlists" / "vod-current.json",
         CURRENT_DIR / "vod.db",
+        VOD_METADATA_CACHE,
     )
 
     class Handler(BaseHTTPRequestHandler):

@@ -10,6 +10,8 @@ import unicodedata
 from pathlib import Path
 from typing import Any
 
+from iptv_vod_metadata import audio_flag, lookup_cached, match_key
+
 VOD_SNAPSHOT_CONTRACT = "streamworks_vod_snapshot_v1"
 
 
@@ -50,9 +52,15 @@ def _verified_snapshot(pointer_path: Path) -> tuple[Path | None, dict[str, Any]]
 class VodCatalog:
     """Consultas paginadas contra uma geração VOD consistente e somente leitura."""
 
-    def __init__(self, pointer_path: Path, legacy_database: Path | None = None) -> None:
+    def __init__(
+        self,
+        pointer_path: Path,
+        legacy_database: Path | None = None,
+        metadata_db: Path | None = None,
+    ) -> None:
         self.pointer_path = pointer_path
         self.legacy_database = legacy_database
+        self.metadata_db = metadata_db
         self._lock = threading.Lock()
         self._pointer_mtime = -1.0
         self._database: Path | None = None
@@ -87,6 +95,20 @@ class VodCatalog:
         connection = sqlite3.connect(f"file:{database}?mode=ro", uri=True, timeout=5)
         connection.row_factory = sqlite3.Row
         return connection
+
+    def _with_meta(self, rows: list[Any], kind: str) -> list[dict[str, Any]]:
+        """Anexa ``audio`` e a ficha do cache TMDB (``meta``) a uma página."""
+        items = [dict(row) for row in rows]
+        keys = [match_key(str(item["title"]))[0] for item in items]
+        cached = (
+            lookup_cached(self.metadata_db, kind, keys)
+            if self.metadata_db and kind in {"movie", "series"}
+            else {}
+        )
+        for item, key in zip(items, keys, strict=True):
+            item["audio"] = audio_flag(str(item["title"]))
+            item["meta"] = cached.get(key)
+        return items
 
     @staticmethod
     def _facets(
@@ -191,7 +213,7 @@ class VodCatalog:
                 "total": total,
                 "offset": offset,
                 "limit": limit,
-                "items": [dict(row) for row in rows],
+                "items": self._with_meta(rows, "movie"),
             }
         finally:
             connection.close()
@@ -227,7 +249,7 @@ class VodCatalog:
                 "total": total,
                 "offset": offset,
                 "limit": limit,
-                "items": [dict(row) for row in rows],
+                "items": self._with_meta(rows, "recording"),
             }
         finally:
             connection.close()
@@ -261,7 +283,7 @@ class VodCatalog:
                 "total": total,
                 "offset": offset,
                 "limit": limit,
-                "items": [dict(row) for row in rows],
+                "items": self._with_meta(rows, "series"),
             }
         finally:
             connection.close()
@@ -298,7 +320,7 @@ class VodCatalog:
             ).fetchall()
             return {
                 "available": True,
-                "series": dict(series),
+                "series": self._with_meta([series], "series")[0],
                 "season": selected,
                 "seasons": seasons,
                 "items": [dict(row) for row in rows],

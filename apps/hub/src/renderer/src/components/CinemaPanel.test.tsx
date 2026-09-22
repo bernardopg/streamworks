@@ -46,6 +46,31 @@ const episode = {
   episode: 1,
 }
 
+const tmdbMeta = {
+  tmdb_id: 10,
+  imdb_id: 'tt001',
+  poster_path: '/poster.jpg',
+  backdrop_path: '/backdrop.jpg',
+  title: 'Título Oficial',
+  original_title: 'Original Title',
+  year: 2025,
+  overview: 'Uma sinopse.',
+  genres: ['Ação', 'Drama'],
+  runtime: 118,
+  seasons: null,
+  episodes: null,
+  status: 'Released',
+  network: '',
+  certification: '16',
+  vote: 7.4,
+  vote_count: 900,
+  directors: ['Diretora'],
+  cast: [{ name: 'Atriz', character: 'Heroína', profile_path: '/a.jpg' }],
+  imdb_rating: 7.9,
+  metascore: 70,
+  rt: '91%',
+}
+
 beforeEach(() => {
   vi.clearAllMocks()
   vi.mocked(api.fetchVodSummary).mockResolvedValue({
@@ -102,6 +127,10 @@ describe('CinemaPanel', () => {
     expect(screen.getByText(/streamworks cinema/i)).toBeInTheDocument()
 
     fireEvent.click(card)
+    const dialog = await screen.findByRole('dialog', { name: /detalhes de filme teste/i })
+    expect(dialog).toHaveTextContent('2025 · Drama')
+    fireEvent.click(screen.getByRole('button', { name: /assistir/i }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(onPlay).toHaveBeenCalledWith(expect.objectContaining({
       id: 'vod_1',
       title: 'Filme Teste',
@@ -109,6 +138,58 @@ describe('CinemaPanel', () => {
       quality: 'FHD',
       catalog: expect.objectContaining({ kind: 'movie' }),
     }))
+  })
+
+  it('usa capa HD do TMDB, mostra a ficha e cai para o logo se a capa falhar', async () => {
+    vi.mocked(api.fetchVodMovies).mockResolvedValue({
+      ok: true, available: true, total: 1, offset: 0, limit: 60,
+      items: [{ ...movie, logo: 'https://logo.example/f.png', audio: 'legendado', meta: tmdbMeta }],
+    })
+    const onPlay = vi.fn()
+    const { container } = render(<CinemaPanel onPlay={onPlay} />)
+
+    const card = await screen.findByRole('button', { name: /filme teste/i })
+    const poster = card.querySelector('img') as HTMLImageElement
+    expect(poster.src).toBe('https://image.tmdb.org/t/p/w500/poster.jpg')
+    expect(poster.getAttribute('srcset')).toContain('w780/poster.jpg 780w')
+    expect(card).toHaveTextContent('7.9')
+    expect(card).toHaveTextContent('LEG')
+    expect(card).toHaveTextContent('Título Oficial')
+    expect(container.querySelector('section img')?.getAttribute('src')).toBe('https://image.tmdb.org/t/p/w1280/backdrop.jpg')
+
+    fireEvent.error(poster)
+    expect(card.querySelector('img')?.getAttribute('src')).toBe('https://logo.example/f.png')
+    fireEvent.error(card.querySelector('img') as HTMLImageElement)
+    expect(card.querySelector('img')).toBeNull()
+
+    fireEvent.click(card)
+    const dialog = await screen.findByRole('dialog', { name: /detalhes de título oficial/i })
+    for (const text of ['Original Title', '1h 58min', '16', 'Legendado', 'Ação', 'Rotten Tomatoes', '91%', 'Metacritic', 'Uma sinopse.', 'Diretora', 'Atriz', 'Heroína']) {
+      expect(dialog).toHaveTextContent(text)
+    }
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+    fireEvent.click(card)
+    fireEvent.click(await screen.findByRole('button', { name: /assistir/i }))
+    expect(onPlay).toHaveBeenCalledWith(expect.objectContaining({ logo: 'https://image.tmdb.org/t/p/w342/poster.jpg' }))
+  })
+
+  it('mostra ficha da série com temporadas do TMDB', async () => {
+    vi.mocked(api.fetchVodSeries).mockResolvedValue({
+      ok: true, available: true, total: 1, offset: 0, limit: 60,
+      items: [{ ...series, audio: 'dual', meta: { ...tmdbMeta, title: 'Série Oficial', seasons: 4, runtime: 45, network: 'Rede', status: 'Ended', imdb_rating: null, metascore: null, rt: '', vote: 8.2, vote_count: 10, poster_path: '', cast: [{ name: 'Sem Foto', character: '', profile_path: '' }] } }],
+    })
+    render(<CinemaPanel onPlay={vi.fn()} />)
+    fireEvent.click(screen.getByRole('button', { name: /^séries$/i }))
+    const card = await screen.findByRole('button', { name: /série teste/i })
+    expect(card).toHaveTextContent('4 temp.')
+    expect(card).not.toHaveTextContent('8.2')
+    fireEvent.click(card)
+    const dialog = await screen.findByRole('dialog', { name: /episódios de série teste/i })
+    for (const text of ['Série Oficial', '4 temporadas', '45min', 'Rede', 'Ended', 'Dual áudio', 'Criação', 'TMDB', 'Sem Foto']) {
+      expect(dialog).toHaveTextContent(text)
+    }
   })
 
   it('troca para séries sem misturar a consulta de filmes', async () => {

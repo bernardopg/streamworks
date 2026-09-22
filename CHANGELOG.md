@@ -7,6 +7,40 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Adicionado
+
+- **Capas HD e ficha técnica no Cinema** via TMDB (`TMDB_API_TOKEN`), com OMDb
+  opcional (`OMDB_API_KEY`) para IMDb, Rotten Tomatoes e Metacritic. O cache
+  SQLite fica em `data/cache/vod_metadata.db`, fora do snapshot VOD. Miss expira
+  em 30 dias e found em 180 dias.
+- `streamworks vod-enrich [--budget N] [--kind movie|series|all] [--workers N]
+  [--refresh]`. O mesmo enriquecimento roda, com budget, depois da publicação do
+  VOD.
+- Hub:
+  - pôster `w342/w500/w780` com `srcset` e fallback para o logo e depois para a
+    inicial;
+  - badge de nota e chip LEG/DUB/DUAL;
+  - backdrop no hero;
+  - `TitleDrawer` para filmes;
+  - `SeriesDrawer` com a ficha da série;
+  - atribuição ao TMDB.
+
+### Corrigido
+
+- O matcher do TMDB perdia títulos conhecidos. Agora, quando a busca estrita
+  falha, ele tenta:
+  - o ano dentro da busca ("Mulher-Maravilha 1984");
+  - uma janela de ±3 anos ("Marighella (2019)" é 2021 no TMDB);
+  - os títulos alternativos dos candidatos ("Orações para Bobby").
+
+  Ele também tira rótulos de catálogo (`S01`, `T5`, `Série`, `Dorama`) e aceita
+  título que é só o ano ("1917"). A cobertura de capa foi de 94,7% para 96,0%
+  nos filmes e de 93,5% para 95,9% nas séries.
+- `vod-enrich` vazava um descritor por consulta ao cache, porque
+  `with sqlite3.connect()` não fecha a conexão. O enrich completo morria com
+  `unable to open database file` depois de cerca de 1.000 chaves (ulimit 1024
+  do container).
+
 ## [1.8.0] - 2026-09-18
 
 ### Resultado do degrau 48 workers + estreia da slow lane (run `eb3dd92a…`, 2026-09-18)

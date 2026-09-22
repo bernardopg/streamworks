@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Clapperboard, Film, Layers3, Play, Search, Tv2, X } from 'lucide-react'
+import { Clapperboard, Film, Layers3, Play, Search, Star, Tv2, X } from 'lucide-react'
 import { fetchVodEpisodes, fetchVodMovies, fetchVodRecordings, fetchVodSeries, fetchVodSummary } from '@/api/client'
-import type { Channel, VodItem, VodSeries, VodSummary } from '@/types'
+import type { Channel, VodItem, VodMeta, VodSeries, VodSummary } from '@/types'
 import { countryFlag, countryName } from '@/lib/country'
 
 interface Props {
@@ -25,6 +25,26 @@ function compact(value: number): string {
   return new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumFractionDigits: 1 }).format(value)
 }
 
+const TMDB_IMAGE = 'https://image.tmdb.org/t/p/'
+const POSTER_SIZES = '(min-width: 1500px) 16vw, (min-width: 1024px) 20vw, (min-width: 768px) 25vw, (min-width: 640px) 33vw, 50vw'
+
+function tmdbImage(path: string | undefined, width: string): string {
+  return path ? `${TMDB_IMAGE}${width}${path}` : ''
+}
+
+function rating(meta?: VodMeta | null): number | null {
+  if (meta?.imdb_rating) return meta.imdb_rating
+  return meta?.vote && meta.vote_count >= 20 ? meta.vote : null
+}
+
+function runtimeLabel(minutes?: number | null): string {
+  if (!minutes) return ''
+  return minutes >= 60 ? `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, '0')}min` : `${minutes}min`
+}
+
+const AUDIO_LABEL: Record<string, string> = { legendado: 'LEG', dublado: 'DUB', dual: 'DUAL' }
+const AUDIO_TEXT: Record<string, string> = { legendado: 'Legendado', dublado: 'Dublado', dual: 'Dual áudio' }
+
 function asChannel(item: VodItem, kind: 'movie' | 'episode' | 'recording'): Channel {
   const quality = ['SD', 'HD', 'FHD', '4K'].includes(item.quality ?? '')
     ? item.quality as Channel['quality']
@@ -33,7 +53,7 @@ function asChannel(item: VodItem, kind: 'movie' | 'episode' | 'recording'): Chan
     id: item.id,
     title: item.title,
     url: item.url,
-    logo: item.logo,
+    logo: tmdbImage(item.meta?.poster_path, 'w342') || item.logo,
     group: item.genre || 'Cinema',
     group_raw: item.genre,
     genre: item.genre,
@@ -61,6 +81,7 @@ export default function CinemaPanel({ onPlay }: Props) {
   const [recordings, setRecordings] = useState<VodItem[]>([])
   const [series, setSeries] = useState<VodSeries[]>([])
   const [selectedSeries, setSelectedSeries] = useState<VodSeries | null>(null)
+  const [selectedMovie, setSelectedMovie] = useState<VodItem | null>(null)
   const [query, setQuery] = useState('')
   const [debouncedQuery, setDebouncedQuery] = useState('')
   const [country, setCountry] = useState('')
@@ -129,12 +150,13 @@ export default function CinemaPanel({ onPlay }: Props) {
 
   const visible = tab === 'movies' ? movies.length : (tab === 'recordings' ? recordings.length : series.length)
   const title = tab === 'movies' ? 'Filmes' : (tab === 'recordings' ? 'Programas' : 'Séries')
-  const hero = useMemo(
-    () => tab === 'movies'
-      ? movies.find(item => item.logo)
-      : (tab === 'recordings' ? recordings.find(item => item.logo) : series.find(item => item.logo)),
-    [movies, recordings, series, tab],
-  )
+  const hero = useMemo(() => {
+    const list: (VodItem | VodSeries)[] = tab === 'movies' ? movies : (tab === 'recordings' ? recordings : series)
+    const backdrop = list.find(item => item.meta?.backdrop_path)
+    if (backdrop) return { src: tmdbImage(backdrop.meta?.backdrop_path, 'w1280'), backdrop: true }
+    const logo = list.find(item => item.logo)
+    return logo ? { src: logo.logo, backdrop: false } : null
+  }, [movies, recordings, series, tab])
 
   if (summaryError) {
     return <CinemaUnavailable error={summaryError} onRetry={() => setSummaryRetry(value => value + 1)} />
@@ -147,8 +169,8 @@ export default function CinemaPanel({ onPlay }: Props) {
   return (
     <div className="min-h-full bg-[#08080d] pb-16 text-white">
       <section className="relative isolate min-h-[280px] overflow-hidden border-b border-white/10 px-[var(--page-pad)] py-10 sm:min-h-[340px] sm:py-14">
-        {hero?.logo && (
-          <img src={hero.logo} alt="" className="absolute inset-0 -z-20 h-full w-full object-cover opacity-20 blur-sm scale-105" />
+        {hero && (
+          <img src={hero.src} alt="" className={`absolute inset-0 -z-20 h-full w-full object-cover ${hero.backdrop ? 'object-top opacity-35' : 'opacity-20 blur-sm scale-105'}`} />
         )}
         <div className="absolute inset-0 -z-10 bg-[radial-gradient(circle_at_78%_10%,rgba(245,158,11,0.18),transparent_34%),linear-gradient(90deg,#08080d_12%,rgba(8,8,13,0.80)_58%,#08080d)]" />
         <div className="mx-auto flex max-w-[1600px] flex-col justify-end">
@@ -211,7 +233,7 @@ export default function CinemaPanel({ onPlay }: Props) {
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 desktop:grid-cols-5 min-[1500px]:grid-cols-6">
               {tab === 'series'
                 ? series.map(item => <SeriesCard key={item.id} item={item} onClick={() => setSelectedSeries(item)} />)
-                : (tab === 'movies' ? movies : recordings).map(item => <PosterCard key={item.id} item={item} onClick={() => onPlay(asChannel(item, tab === 'movies' ? 'movie' : 'recording'))} />)}
+                : (tab === 'movies' ? movies : recordings).map(item => <PosterCard key={item.id} item={item} onClick={() => tab === 'movies' ? setSelectedMovie(item) : onPlay(asChannel(item, 'recording'))} />)}
             </div>
             {visible === 0 && <div className="py-20 text-center text-sm text-ink-500">Nenhum título encontrado com estes filtros.</div>}
             {visible < total && (
@@ -225,6 +247,11 @@ export default function CinemaPanel({ onPlay }: Props) {
         )}
       </section>
 
+      <p className="mx-auto max-w-[1600px] px-[var(--page-pad)] text-[11px] leading-relaxed text-ink-700">
+        Capas, sinopses e fichas técnicas: <a href="https://www.themoviedb.org" target="_blank" rel="noreferrer" className="text-ink-500 underline-offset-2 hover:underline">TMDB</a>. Este produto usa a API do TMDB, mas não é endossado nem certificado pelo TMDB.
+      </p>
+
+      {selectedMovie && <TitleDrawer item={selectedMovie} onClose={() => setSelectedMovie(null)} onPlay={() => { setSelectedMovie(null); onPlay(asChannel(selectedMovie, 'movie')) }} />}
       {selectedSeries && <SeriesDrawer series={selectedSeries} onClose={() => setSelectedSeries(null)} onPlay={item => { setSelectedSeries(null); onPlay(asChannel(item, 'episode')) }} />}
     </div>
   )
@@ -238,27 +265,125 @@ function TabButton({ active, onClick, icon, children }: { active: boolean; onCli
   return <button onClick={onClick} className={`flex min-h-10 items-center gap-2 rounded-lg px-4 text-sm font-black transition ${active ? 'bg-amber-300 text-black' : 'text-ink-500 hover:text-white'}`}>{icon}{children}</button>
 }
 
-function PosterImage({ logo, title }: { logo: string; title: string }) {
-  const [failed, setFailed] = useState(false)
-  if (!logo || failed) return <div className="flex h-full items-center justify-center bg-[radial-gradient(circle_at_top,#292536,#0a0a10_68%)] text-4xl font-black text-white/15">{title.slice(0, 1)}</div>
-  return <img src={logo} alt="" loading="lazy" onError={() => setFailed(true)} className="h-full w-full object-cover" />
+function PosterImage({ logo, title, meta, sizes = POSTER_SIZES }: { logo: string; title: string; meta?: VodMeta | null; sizes?: string }) {
+  const poster = meta?.poster_path ?? ''
+  const sources = [poster && tmdbImage(poster, 'w500'), logo].filter(Boolean)
+  const [index, setIndex] = useState(0)
+  const src = sources[index]
+  if (!src) return <div className="flex h-full items-center justify-center bg-[radial-gradient(circle_at_top,#292536,#0a0a10_68%)] text-4xl font-black text-white/15">{title.slice(0, 1)}</div>
+  const hd = poster && index === 0
+  return <img src={src} srcSet={hd ? `${tmdbImage(poster, 'w342')} 342w, ${tmdbImage(poster, 'w500')} 500w, ${tmdbImage(poster, 'w780')} 780w` : undefined} sizes={hd ? sizes : undefined} alt="" loading="lazy" decoding="async" onError={() => setIndex(value => value + 1)} className="h-full w-full object-cover" />
+}
+
+function PosterBadges({ item }: { item: VodItem | VodSeries }) {
+  const score = rating(item.meta)
+  const audio = item.audio ? AUDIO_LABEL[item.audio] : ''
+  return (
+    <>
+      {score && <span className="absolute left-2 top-2 flex items-center gap-1 rounded-md bg-black/70 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-200"><Star size={10} fill="currentColor" />{score.toFixed(1)}</span>}
+      {audio && <span className="absolute bottom-3 right-2 rounded-md border border-white/15 bg-black/70 px-1.5 py-0.5 font-mono text-[10px] text-white/80">{audio}</span>}
+    </>
+  )
 }
 
 function PosterCard({ item, onClick }: { item: VodItem; onClick: () => void }) {
+  const title = item.meta?.title || item.title
   return (
-    <button onClick={onClick} className="group overflow-hidden rounded-xl border border-white/[0.08] bg-[#101018] text-left transition hover:-translate-y-1 hover:border-amber-300/40 hover:shadow-[0_18px_50px_rgba(0,0,0,.45)] focus:outline-none focus:ring-2 focus:ring-amber-300/50">
-      <div className="relative aspect-[2/3] overflow-hidden"><PosterImage logo={item.logo} title={item.title} /><div className="absolute inset-0 bg-gradient-to-t from-black via-transparent to-transparent" /><span className="absolute bottom-3 left-3 flex h-11 w-11 items-center justify-center rounded-full bg-amber-300 text-black opacity-0 shadow-xl transition group-hover:opacity-100"><Play size={18} fill="currentColor" /></span>{item.quality && <span className="absolute right-2 top-2 rounded-md bg-black/70 px-1.5 py-0.5 font-mono text-[10px] text-amber-200">{item.quality}</span>}</div>
-      <div className="p-3"><h3 className="line-clamp-2 min-h-10 text-sm font-black leading-tight">{item.title}</h3><div className="mt-2 flex items-center gap-1.5 text-[11px] text-ink-600"><span>{item.year ?? '—'}</span><span>·</span><span className="truncate">{item.genre || 'Filme'}</span></div></div>
+    <button onClick={onClick} aria-label={item.title} className="group overflow-hidden rounded-xl border border-white/[0.08] bg-[#101018] text-left transition hover:-translate-y-1 hover:border-amber-300/40 hover:shadow-[0_18px_50px_rgba(0,0,0,.45)] focus:outline-none focus:ring-2 focus:ring-amber-300/50">
+      <div className="relative aspect-[2/3] overflow-hidden"><PosterImage logo={item.logo} title={title} meta={item.meta} /><div className="absolute inset-0 bg-gradient-to-t from-black via-transparent to-transparent" /><span className="absolute bottom-3 left-3 flex h-11 w-11 items-center justify-center rounded-full bg-amber-300 text-black opacity-0 shadow-xl transition group-hover:opacity-100"><Play size={18} fill="currentColor" /></span>{item.quality && <span className="absolute right-2 top-2 rounded-md bg-black/70 px-1.5 py-0.5 font-mono text-[10px] text-amber-200">{item.quality}</span>}<PosterBadges item={item} /></div>
+      <div className="p-3"><h3 className="line-clamp-2 min-h-10 text-sm font-black leading-tight">{title}</h3><div className="mt-2 flex items-center gap-1.5 text-[11px] text-ink-600"><span>{item.meta?.year ?? item.year ?? '—'}</span><span>·</span><span className="truncate">{item.meta?.genres[0] || item.genre || 'Filme'}</span></div></div>
     </button>
   )
 }
 
 function SeriesCard({ item, onClick }: { item: VodSeries; onClick: () => void }) {
+  const title = item.meta?.title || item.title
   return (
-    <button onClick={onClick} className="group overflow-hidden rounded-xl border border-white/[0.08] bg-[#101018] text-left transition hover:-translate-y-1 hover:border-violet-300/40 focus:outline-none focus:ring-2 focus:ring-violet-300/50">
-      <div className="relative aspect-[2/3] overflow-hidden"><PosterImage logo={item.logo} title={item.title} /><div className="absolute inset-0 bg-gradient-to-t from-black via-transparent to-transparent" /><span className="absolute bottom-3 left-3 rounded-full border border-white/15 bg-black/70 px-3 py-1.5 text-xs font-black text-white">Ver episódios</span></div>
-      <div className="p-3"><h3 className="line-clamp-2 min-h-10 text-sm font-black leading-tight">{item.title}</h3><div className="mt-2 text-[11px] text-ink-600">{item.season_count} temp. · {item.episode_count} ep.</div></div>
+    <button onClick={onClick} aria-label={item.title} className="group overflow-hidden rounded-xl border border-white/[0.08] bg-[#101018] text-left transition hover:-translate-y-1 hover:border-violet-300/40 focus:outline-none focus:ring-2 focus:ring-violet-300/50">
+      <div className="relative aspect-[2/3] overflow-hidden"><PosterImage logo={item.logo} title={title} meta={item.meta} /><div className="absolute inset-0 bg-gradient-to-t from-black via-transparent to-transparent" /><span className="absolute bottom-3 left-3 rounded-full border border-white/15 bg-black/70 px-3 py-1.5 text-xs font-black text-white">Ver episódios</span><PosterBadges item={item} /></div>
+      <div className="p-3"><h3 className="line-clamp-2 min-h-10 text-sm font-black leading-tight">{title}</h3><div className="mt-2 truncate text-[11px] text-ink-600">{item.meta?.seasons ?? item.season_count} temp. · {item.episode_count} ep.{item.meta?.genres[0] ? ` · ${item.meta.genres[0]}` : ''}</div></div>
     </button>
+  )
+}
+
+const CERTIFICATION_STYLE: Record<string, string> = {
+  L: 'bg-green-600 text-white',
+  '10': 'bg-sky-500 text-white',
+  '12': 'bg-yellow-400 text-black',
+  '14': 'bg-orange-500 text-white',
+  '16': 'bg-red-600 text-white',
+  '18': 'bg-black text-white ring-1 ring-white/30',
+}
+
+function MetaDetails({ meta, audio, accent }: { meta?: VodMeta | null; audio?: string; accent: 'amber' | 'violet' }) {
+  if (!meta && !audio) return null
+  const facts = [meta?.year, runtimeLabel(meta?.runtime), meta?.seasons ? `${meta.seasons} temporadas` : '', meta?.network].filter(Boolean)
+  const scores = [
+    meta?.imdb_rating ? ['IMDb', meta.imdb_rating.toFixed(1)] : null,
+    meta?.rt ? ['Rotten Tomatoes', meta.rt] : null,
+    meta?.metascore ? ['Metacritic', String(meta.metascore)] : null,
+    meta?.vote && meta.vote_count ? ['TMDB', meta.vote.toFixed(1)] : null,
+  ].filter((value): value is string[] => value !== null)
+  const chip = accent === 'amber' ? 'border-amber-200/15 bg-amber-100/[0.06] text-amber-100' : 'border-violet-300/20 bg-violet-500/10 text-violet-100'
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center gap-2 text-xs text-ink-400">
+        {meta?.certification && <span title="Classificação indicativa" className={`rounded px-1.5 py-0.5 font-mono text-[11px] font-black ${CERTIFICATION_STYLE[meta.certification] ?? 'border border-white/20 text-white'}`}>{meta.certification}</span>}
+        {facts.map((fact, index) => <span key={String(fact)}>{index > 0 && <span className="mr-2 text-ink-700">·</span>}{fact}</span>)}
+        {audio && AUDIO_TEXT[audio] && <span className="rounded-md border border-white/15 px-1.5 py-0.5 text-[11px] font-bold text-white/80">{AUDIO_TEXT[audio]}</span>}
+      </div>
+      {!!meta?.genres.length && <div className="flex flex-wrap gap-2">{meta.genres.map(genre => <span key={genre} className={`rounded-full border px-3 py-1 text-xs ${chip}`}>{genre}</span>)}</div>}
+      {scores.length > 0 && <div className="flex flex-wrap gap-2">{scores.map(([label, value]) => <div key={label} className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2"><div className="text-[10px] font-black uppercase tracking-[0.18em] text-ink-600">{label}</div><div className="mt-0.5 flex items-center gap-1 text-lg font-black text-white">{label === 'IMDb' && <Star size={14} className="text-amber-300" fill="currentColor" />}{value}</div></div>)}</div>}
+      {meta?.overview && <p className="text-sm leading-relaxed text-ink-300">{meta.overview}</p>}
+      {!!meta?.directors.length && <div className="text-xs text-ink-500"><span className="font-black uppercase tracking-[0.18em] text-ink-600">{meta.seasons ? 'Criação' : 'Direção'}</span> <span className="ml-2 text-ink-300">{meta.directors.join(', ')}</span></div>}
+      {!!meta?.cast.length && (
+        <div>
+          <div className="mb-3 text-[10px] font-black uppercase tracking-[0.18em] text-ink-600">Elenco</div>
+          <div className="flex gap-3 overflow-x-auto pb-2">{meta.cast.map(person => <div key={`${person.name}-${person.character}`} className="w-20 flex-shrink-0 text-center"><div className="mx-auto h-16 w-16 overflow-hidden rounded-full bg-white/[0.06]">{person.profile_path ? <img src={tmdbImage(person.profile_path, 'w185')} alt="" loading="lazy" className="h-full w-full object-cover" /> : <div className="flex h-full items-center justify-center text-lg font-black text-white/20">{person.name.slice(0, 1)}</div>}</div><div className="mt-2 line-clamp-2 text-[11px] font-bold leading-tight text-ink-300">{person.name}</div>{person.character && <div className="mt-0.5 line-clamp-1 text-[10px] text-ink-600">{person.character}</div>}</div>)}</div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function useDrawer(onClose: () => void) {
+  const dialogRef = useRef<HTMLElement>(null)
+  useEffect(() => {
+    dialogRef.current?.focus()
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        onClose()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [onClose])
+  return dialogRef
+}
+
+function Backdrop({ meta }: { meta?: VodMeta | null }) {
+  if (!meta?.backdrop_path) return null
+  return <div className="relative aspect-video max-h-72 w-full overflow-hidden"><img src={tmdbImage(meta.backdrop_path, 'w1280')} alt="" className="h-full w-full object-cover" /><div className="absolute inset-0 bg-gradient-to-t from-[#0b0b12] via-[#0b0b12]/30 to-transparent" /></div>
+}
+
+function TitleDrawer({ item, onClose, onPlay }: { item: VodItem; onClose: () => void; onPlay: () => void }) {
+  const dialogRef = useDrawer(onClose)
+  const meta = item.meta
+  const title = meta?.title || item.title
+  return (
+    <div className="fixed inset-0 z-50 flex justify-end bg-black/70 backdrop-blur-sm" onMouseDown={event => { if (event.currentTarget === event.target) onClose() }}>
+      <aside ref={dialogRef} role="dialog" aria-modal="true" aria-label={`Detalhes de ${title}`} tabIndex={-1} className="relative h-full w-full max-w-2xl overflow-y-auto border-l border-white/10 bg-[#0b0b12] shadow-2xl">
+        <button onClick={onClose} aria-label="Fechar filme" className="absolute right-5 top-5 z-10 flex h-11 w-11 items-center justify-center rounded-xl border border-white/10 bg-black/50 text-ink-400 backdrop-blur hover:text-white"><X /></button>
+        <Backdrop meta={meta} />
+        <div className={`relative flex items-end gap-5 px-5 ${meta?.backdrop_path ? '-mt-24' : 'pt-5'}`}><div className="aspect-[2/3] w-28 flex-shrink-0 overflow-hidden rounded-lg shadow-[0_18px_50px_rgba(0,0,0,.6)] sm:w-36"><PosterImage logo={item.logo} title={title} meta={meta} sizes="144px" /></div><div className="min-w-0 flex-1 pb-1 pr-12"><div className="text-[10px] font-black uppercase tracking-[0.22em] text-amber-300">Filme</div><h2 className="mt-1 text-2xl font-black leading-tight sm:text-3xl">{title}</h2>{meta?.original_title && meta.original_title !== title && <div className="mt-1 text-xs text-ink-500">{meta.original_title}</div>}</div></div>
+        <div className="space-y-6 p-5">
+          <button onClick={onPlay} className="flex min-h-12 items-center gap-2 rounded-xl bg-amber-300 px-6 text-sm font-black text-black transition hover:bg-amber-200"><Play size={18} fill="currentColor" />Assistir{item.quality && <span className="ml-1 rounded bg-black/15 px-1.5 py-0.5 font-mono text-[10px]">{item.quality}</span>}</button>
+          <MetaDetails meta={meta} audio={item.audio} accent="amber" />
+          {!meta && <p className="text-sm text-ink-500">{[item.year, item.genre].filter(Boolean).join(' · ') || 'Sem ficha técnica para este título.'}</p>}
+        </div>
+      </aside>
+    </div>
   )
 }
 
@@ -269,7 +394,8 @@ function SeriesDrawer({ series, onClose, onPlay }: { series: VodSeries; onClose:
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const requestRef = useRef(0)
-  const dialogRef = useRef<HTMLElement>(null)
+  const dialogRef = useDrawer(onClose)
+  const title = series.meta?.title || series.title
 
   const loadSeason = useCallback(async (selectedSeason?: number) => {
     const requestId = ++requestRef.current
@@ -292,24 +418,15 @@ function SeriesDrawer({ series, onClose, onPlay }: { series: VodSeries; onClose:
 
   useEffect(() => {
     void loadSeason()
-    dialogRef.current?.focus()
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault()
-        onClose()
-      }
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => {
-      requestRef.current += 1
-      window.removeEventListener('keydown', onKeyDown)
-    }
-  }, [loadSeason, onClose])
+    return () => { requestRef.current += 1 }
+  }, [loadSeason])
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/70 backdrop-blur-sm" onMouseDown={event => { if (event.currentTarget === event.target) onClose() }}>
       <aside ref={dialogRef} role="dialog" aria-modal="true" aria-label={`Episódios de ${series.title}`} tabIndex={-1} className="h-full w-full max-w-2xl overflow-y-auto border-l border-white/10 bg-[#0b0b12] shadow-2xl">
-        <header className="sticky top-0 z-10 flex items-start gap-4 border-b border-white/10 bg-[#0b0b12]/95 p-5 backdrop-blur-xl"><div className="h-24 w-16 flex-shrink-0 overflow-hidden rounded-lg"><PosterImage logo={series.logo} title={series.title} /></div><div className="min-w-0 flex-1"><div className="text-[10px] font-black uppercase tracking-[0.22em] text-violet-300">Série</div><h2 className="mt-1 text-2xl font-black leading-tight">{series.title}</h2><div className="mt-2 text-xs text-ink-500">{series.season_count} temporadas · {series.episode_count} episódios</div></div><button onClick={onClose} aria-label="Fechar série" className="flex h-11 w-11 items-center justify-center rounded-xl border border-white/10 text-ink-400 hover:text-white"><X /></button></header>
+        <header className="sticky top-0 z-10 flex items-start gap-4 border-b border-white/10 bg-[#0b0b12]/95 p-5 backdrop-blur-xl"><div className="h-24 w-16 flex-shrink-0 overflow-hidden rounded-lg"><PosterImage logo={series.logo} title={title} meta={series.meta} sizes="64px" /></div><div className="min-w-0 flex-1"><div className="text-[10px] font-black uppercase tracking-[0.22em] text-violet-300">Série</div><h2 className="mt-1 text-2xl font-black leading-tight">{title}</h2><div className="mt-2 text-xs text-ink-500">{series.season_count} temporadas · {series.episode_count} episódios{series.meta?.status ? ` · ${series.meta.status}` : ''}</div></div><button onClick={onClose} aria-label="Fechar série" className="flex h-11 w-11 items-center justify-center rounded-xl border border-white/10 text-ink-400 hover:text-white"><X /></button></header>
+        <Backdrop meta={series.meta} />
+        {(series.meta || series.audio) && <div className="border-b border-white/10 p-5"><MetaDetails meta={series.meta} audio={series.audio} accent="violet" /></div>}
         <div className="p-5"><div className="mb-5 flex gap-2 overflow-x-auto">{seasons.map(item => <button key={item.season} onClick={() => void loadSeason(item.season)} aria-pressed={season === item.season} className={`min-h-10 flex-shrink-0 rounded-lg px-4 text-xs font-black ${season === item.season ? 'bg-violet-500 text-white' : 'border border-white/10 text-ink-400'}`}>Temporada {item.season} <span className="opacity-60">({item.episode_count})</span></button>)}</div>{loading ? <div className="py-16 text-center text-sm text-ink-500">Carregando episódios…</div> : error ? <div className="py-16 text-center" role="alert"><p className="text-sm text-red-200">{error}</p><button onClick={() => void loadSeason(season)} className="mt-4 min-h-10 rounded-lg border border-red-300/20 px-4 text-xs font-black text-red-100">Tentar novamente</button></div> : items.length === 0 ? <div className="py-16 text-center text-sm text-ink-500">Nenhum episódio encontrado nesta temporada.</div> : <div className="space-y-2">{items.map(item => <button key={item.id} onClick={() => onPlay(item)} className="group flex min-h-16 w-full items-center gap-4 rounded-xl border border-white/[0.07] bg-white/[0.025] p-3 text-left transition hover:border-violet-400/35 hover:bg-violet-500/10"><span className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-violet-500/15 text-violet-300 group-hover:bg-violet-500 group-hover:text-white"><Play size={14} fill="currentColor" /></span><span className="min-w-0 flex-1"><strong className="line-clamp-1 text-sm">{item.title}</strong><span className="mt-1 block text-[11px] text-ink-600">Episódio {item.episode ?? '—'} {item.quality ? `· ${item.quality}` : ''}</span></span></button>)}</div>}</div>
       </aside>
     </div>

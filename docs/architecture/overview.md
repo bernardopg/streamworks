@@ -65,6 +65,15 @@ não espera o VOD, e uma falha em filmes/séries não altera quarentena, cache d
 histerese, snapshot ou playlist de canais. O Hub expõe as rotas hash `#/live/*`
 e `#/cinema`; Cinema consulta `/api/vod/*` no banco SQLite da geração VOD.
 
+A ficha dos títulos (pôster/backdrop HD, sinopse, elenco, duração, classificação
+indicativa, notas e temporadas) vem do TMDB, com OMDb opcional para IMDb, RT e
+Metacritic. Ela fica em `data/cache/vod_metadata.db`, fora do snapshot: `vod.db`
+não muda de schema nem de hash, e `/api/vod/*` anexa `meta` e `audio` por página
+com leitura somente leitura. `streamworks vod-enrich` e o hook pós-publicação do
+VOD preenchem o cache só quando `TMDB_API_TOKEN` existe. Uma falha de rede vira
+aviso e nunca derruba a geração. O áudio (`legendado`/`dublado`/`dual`) sai das
+marcas do título, porque nenhuma API sabe o que *este* stream carrega.
+
 M3U e XMLTV são contratos de saída. O catálogo é estado local e, enquanto
 `IPTV_CATALOG_MODE=shadow`, não altera a exportação. `playlists/current.json`
 é o ponteiro atômico para o snapshot consistente; detalhes operacionais e

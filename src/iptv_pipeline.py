@@ -68,6 +68,9 @@ from iptv_http import (
     socks_proxy_configured,
 )
 from iptv_vod import VodClassification, build_vod_database, classify_vod
+from iptv_vod_metadata import DEFAULT_CACHE_PATH as VOD_METADATA_CACHE
+from iptv_vod_metadata import DEFAULT_STATE_PATH as VOD_ENRICH_STATE
+from iptv_vod_metadata import enrich_from_env
 from iptv_logo import (
     ChannelLogoIndex,
     LogoResult,
@@ -8693,6 +8696,17 @@ def validate_vod_playlist(
         )
         _atomic_copy_file(publish_playlist, target)
         _atomic_copy_file(publish_database, live_current / "vod.db")
+        # Capas e ficha técnica do TMDB entram num cache fora do snapshot; falha
+        # de rede ou cota nunca derruba a geração VOD já publicada.
+        try:
+            enrich_from_env(
+                publish_database,
+                VOD_METADATA_CACHE,
+                state_path=VOD_ENRICH_STATE,
+                log=feedback,
+            )
+        except Exception as exc:  # noqa: BLE001
+            feedback(f"vod-enrich ignorado: {type(exc).__name__}: {exc}", level="warn")
 
         today = str(report.get("today") or today_str())
         archive_target = ARCHIVE_DIR / today / "vod.m3u"

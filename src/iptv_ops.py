@@ -67,6 +67,14 @@ CRON_WORKSPACE_PATTERN = re.compile(
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
+from iptv_vod_catalog import _verified_snapshot  # noqa: E402
+from iptv_vod_metadata import (  # noqa: E402
+    DEFAULT_CACHE_PATH as VOD_METADATA_CACHE,
+)
+from iptv_vod_metadata import (  # noqa: E402
+    DEFAULT_STATE_PATH as VOD_ENRICH_STATE,
+)
+from iptv_vod_metadata import enrich_from_env  # noqa: E402
 from iptv_pipeline import (  # noqa: E402
     RAW_DIR,
     REPORTS_DIR,
@@ -1593,6 +1601,30 @@ def _cmd_cloud_sync_push(args: argparse.Namespace) -> dict[str, Any]:
     return push_cloud_sync_bundle(args.remote, bundle, dry_run=args.dry_run)
 
 
+def _run_vod_enrich(args: argparse.Namespace) -> object:
+    playlists = ROOT / "playlists"
+    database, _ = _verified_snapshot(playlists / "vod-current.json")
+    database = database or playlists / "current" / "vod.db"
+    if not database.is_file():
+        raise RuntimeError("catálogo VOD ausente; rode `streamworks vod` antes")
+    summary = enrich_from_env(
+        database,
+        VOD_METADATA_CACHE,
+        state_path=VOD_ENRICH_STATE,
+        kinds=("movie", "series") if args.kind == "all" else (args.kind,),
+        budget=args.budget,
+        workers=args.workers,
+        refresh=args.refresh,
+        log=feedback,
+    )
+    if summary is None:
+        raise RuntimeError(
+            "defina TMDB_API_TOKEN (API Read Access Token em "
+            "themoviedb.org/settings/api); OMDB_API_KEY é opcional"
+        )
+    return summary
+
+
 def _run_validate_ops(args: argparse.Namespace) -> object:
     workers, timeout = args.workers, args.timeout
     if args.preset:
@@ -2216,6 +2248,20 @@ def build_parser() -> argparse.ArgumentParser:
             active_probe=args.active_probe,
         )
     )
+
+    p = sub.add_parser(
+        "vod-enrich", help="busca capas e ficha técnica no TMDB para o Cinema"
+    )
+    p.add_argument(
+        "--budget",
+        type=int,
+        default=3000,
+        help="títulos novos por execução (0 = todos)",
+    )
+    p.add_argument("--kind", choices=("movie", "series", "all"), default="all")
+    p.add_argument("--workers", type=int, default=8)
+    p.add_argument("--refresh", action="store_true", help="ignora o cache fresco")
+    p.set_defaults(func=_run_vod_enrich)
 
     p = sub.add_parser("epgs", help="valida todas as fontes XMLTV/EPG")
     p.add_argument("--timeout", type=int, default=DEFAULT_EPG_TIMEOUT)

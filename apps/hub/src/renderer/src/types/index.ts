@@ -44,6 +44,33 @@ export interface VodItem {
   source: string;
   season?: number | null;
   episode?: number | null;
+  audio?: string;
+  meta?: VodMeta | null;
+}
+/** Ficha do TMDB (e notas do OMDb) anexada pelo backend a filmes e séries. */
+export interface VodMeta {
+  tmdb_id: number;
+  imdb_id: string;
+  poster_path: string;
+  backdrop_path: string;
+  title: string;
+  original_title: string;
+  year?: number | null;
+  overview: string;
+  genres: string[];
+  runtime?: number | null;
+  seasons?: number | null;
+  episodes?: number | null;
+  status: string;
+  network: string;
+  certification: string;
+  vote?: number | null;
+  vote_count: number;
+  directors: string[];
+  cast: { name: string; character: string; profile_path: string }[];
+  imdb_rating?: number | null;
+  metascore?: number | null;
+  rt: string;
 }
 export interface VodSeries {
   id: string;
@@ -55,6 +82,8 @@ export interface VodSeries {
   logo: string;
   episode_count: number;
   season_count: number;
+  audio?: string;
+  meta?: VodMeta | null;
 }
 export interface VodFacet { value: string; count: number }
 export interface VodSummary {
