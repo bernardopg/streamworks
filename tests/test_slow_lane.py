@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 import iptv_pipeline
 
 
@@ -125,3 +127,66 @@ def test_slow_lane_ignores_daily_and_partial_reports(tmp_path, monkeypatch):
         encoding="utf-8",
     )
     assert iptv_pipeline._load_slow_lane_hosts() == set()
+
+
+@pytest.mark.parametrize("use_cache", [True, False])
+def test_slow_lane_retests_deferred_urls_at_end_of_run(
+    project_env, monkeypatch, use_cache
+):
+    current = project_env["current"]
+    slow = [f"http://slow.example/{n}.m3u8" for n in range(250)]
+    lines = ["#EXTM3U"]
+    for index, url in enumerate(slow):
+        lines.append(f'#EXTINF:-1 iptv-source="s",Lento {index}')
+        if index == 0:
+            lines.append("#EXTVLCOPT:http-user-agent=Player")
+        lines.append(url)
+    lines += ['#EXTINF:-1 iptv-source="s",Rapido', "http://fast.example/live.m3u8"]
+    (current / "normalized.m3u").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    calls: list[tuple[str, int, dict]] = []
+
+    def probe(url, timeout, _user_agent, **kwargs):
+        calls.append((url, timeout, kwargs))
+        if url == slow[1]:
+            raise RuntimeError("socket morreu")
+        return url != slow[2], "ok", 0.5
+
+    monkeypatch.setattr(iptv_pipeline, "validate_stream_timed", probe)
+    monkeypatch.setattr(iptv_pipeline, "DEFAULT_SLOW_LANE", True)
+    monkeypatch.setattr(
+        iptv_pipeline, "_load_slow_lane_hosts", lambda: {"slow.example"}
+    )
+    monkeypatch.setattr(iptv_pipeline, "DEFAULT_HOST_CIRCUIT_BREAKER", False)
+    monkeypatch.setattr(iptv_pipeline, "DEFAULT_ACTIVE_DEFERRED_RETRIES", False)
+    monkeypatch.setenv("IPTV_ACTIVE_DEFERRED_RETRY_WORKERS", "muitos")
+    logs: list[str] = []
+    monkeypatch.setattr(
+        iptv_pipeline, "feedback", lambda message, **_kw: logs.append(message)
+    )
+
+    report = iptv_pipeline.validate_playlist(use_cache=use_cache, workers=1)
+
+    # O host rápido roda na fila principal; os lentos só no passe tardio,
+    # com timeout longo e sem retry.
+    assert calls[0][0] == "http://fast.example/live.m3u8"
+    lane = {url: (timeout, kwargs) for url, timeout, kwargs in calls[1:]}
+    assert set(lane) == set(slow)
+    assert lane[slow[0]][1]["headers"]["User-Agent"] == "Player"
+    assert all(kwargs["max_retries"] == 0 for _t, kwargs in lane.values())
+    assert min(t for t, _k in lane.values()) >= (
+        iptv_pipeline.DEFAULT_ACTIVE_DEFERRED_RETRY_TIMEOUT
+    )
+    assert report["slow_lane"] == {
+        "enabled": True,
+        "hosts": 1,
+        "deferred": 250,
+        "recovered": 248,
+    }
+    assert report["valid"] == 249
+    assert any("workers=2" in line for line in logs)
+    assert any("slow-lane 250/250" in line for line in logs)
+    assert any("recuperados=248/250" in line for line in logs)
+
+    cache = iptv_pipeline.ValidationCache(path=project_env["cache"])
+    expected = (True, "[slow-lane] ok") if use_cache else None
+    assert cache.get(slow[3]) == expected
