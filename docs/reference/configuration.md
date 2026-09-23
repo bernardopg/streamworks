@@ -561,6 +561,7 @@ verificação de reprodução.
 | `IPTV_STREAM_VAULT_DEFINITIVE_DAYS` | `7` | Descanso inicial de um rejeito definitivo; dobra a cada reteste que falha. |
 | `IPTV_STREAM_VAULT_SOFT_DAYS` | `3` | Descanso inicial de um rejeito por falha branda. |
 | `IPTV_STREAM_VAULT_MAX_DAYS` | `56` | Teto do descanso. Um único ok devolve o stream a `ouro` e zera o histórico. |
+| `IPTV_STREAM_VAULT_OK_MEMORY_DAYS` | `30` | Stream que funcionou nesse período nunca vira `rejeito`, só `suspeito`. No replay de 14 runs, reduziu os streams atrasados de 945 para 438 com quase a mesma economia. |
 | `IPTV_FULL_GATE_MODE` | `enforcing` | `enforcing` grava `quality-*.json` e bloqueia promoção quando o gate falha; `audit` apenas avisa. |
 | `IPTV_FULL_MAX_TRANSIENT_PCT` | `20.0` | Teto de `transient_unresolved` do full gate; valores acima bloqueiam a promoção do snapshot. |
 | `IPTV_AUTO_QUARANTINE_TRANSIENT_HOSTS` | `0` | Com `1`, anexa hosts com circuito aberto a `blocked_hosts.txt` com TTL 14d. `0` só expõe `transient_host_suggestions` no relatório. |

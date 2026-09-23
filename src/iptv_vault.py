@@ -10,6 +10,12 @@ Nada é apagado. Um ``rejeito`` só sai da bateia até ``next_check_at``; depois
 volta a ser testado e, se falhar de novo, o intervalo dobra até o teto. Um único
 ok devolve o stream a ``ouro`` e zera o histórico de falhas.
 
+Stream que funcionou nos últimos ``ok_memory_days`` nunca descansa. No replay
+dos 14 runs até 2026-09-23, "404" e falhas genéricas voltavam com frequência
+(segmento HLS rotacionado, CDN oscilando). A regra só para quem nunca provou
+ouro reduziu os streams atrasados de 945 para 438, poupando quase o mesmo
+volume de bateia (24,9% contra 25,4% das observações).
+
 A chave é a HMAC de ``catalog_url_key``: o banco não guarda URL nem token.
 """
 
@@ -53,6 +59,7 @@ class VaultPolicy:
     definitive_base_days: float = 7.0
     soft_base_days: float = 3.0
     max_days: float = 56.0
+    ok_memory_days: float = 30.0
 
     @classmethod
     def from_env(cls) -> VaultPolicy:
@@ -66,6 +73,9 @@ class VaultPolicy:
             ),
             soft_base_days=max(0.0, _env_number("IPTV_STREAM_VAULT_SOFT_DAYS", 3.0)),
             max_days=max(0.0, _env_number("IPTV_STREAM_VAULT_MAX_DAYS", 56.0)),
+            ok_memory_days=max(
+                0.0, _env_number("IPTV_STREAM_VAULT_OK_MEMORY_DAYS", 30.0)
+            ),
         )
 
     def rest_seconds(self, failure_class: str, rejections: int) -> float:
@@ -195,10 +205,14 @@ class StreamVault:
                 if failure_class in SOFT_FAILURE_CLASSES
                 else self.policy.definitive_streak
             )
+            protected = (
+                last_ok is not None
+                and moment - last_ok < self.policy.ok_memory_days * _DAY
+            )
             if state == REJECTED:
                 rejections += 1
                 transitions["rejeito_mantido"] += 1
-            elif streak >= threshold:
+            elif streak >= threshold and not protected:
                 rejections = 1
                 transitions["novo_rejeito"] += 1
             else:

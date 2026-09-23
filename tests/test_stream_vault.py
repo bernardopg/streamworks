@@ -60,11 +60,26 @@ def test_soft_failures_need_more_evidence_and_rest_less(tmp_path) -> None:
     assert policy.rest_seconds("transient", 5) == 4 * DAY
 
 
+def test_recently_good_stream_never_rests(tmp_path) -> None:
+    path = tmp_path / "vault.db"
+    policy = VaultPolicy(definitive_streak=1, ok_memory_days=30)
+    with StreamVault(path, policy) as vault:
+        vault.record([("k", True, "functional")], now=0)
+        vault.record([("k", False, "dead_http")], now=DAY)
+        vault.record([("k", False, "dead_http")], now=2 * DAY)
+        assert _state(path, "k")[:2] == (SUSPECT, 2)
+        # A memória do ouro expira: sem ok há 30 dias, volta a poder descansar.
+        vault.record([("k", False, "dead_http")], now=31 * DAY)
+        assert _state(path, "k")[0] == REJECTED
+
+
 def test_policy_reads_environment(monkeypatch) -> None:
     monkeypatch.setenv("IPTV_STREAM_VAULT_DEFINITIVE_STREAK", "2")
     monkeypatch.setenv("IPTV_STREAM_VAULT_SOFT_DAYS", "invalido")
+    monkeypatch.setenv("IPTV_STREAM_VAULT_OK_MEMORY_DAYS", "10")
     policy = VaultPolicy.from_env()
     assert policy.definitive_streak == 2
+    assert policy.ok_memory_days == 10.0
     assert policy.soft_base_days == 3.0
 
 
