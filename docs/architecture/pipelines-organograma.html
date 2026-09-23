@@ -19,6 +19,7 @@
       --yellow: #d29922;
       --red: #f85149;
       --purple: #bc8cff;
+      --gold: #e3b341;
     }
 
     * {
@@ -88,6 +89,10 @@
       border-color: var(--accent);
     }
 
+    .tab.gold {
+      border-color: var(--gold);
+    }
+
     .panel {
       max-width: 1200px;
       margin: 12px auto 0;
@@ -108,17 +113,67 @@
       color: var(--accent);
     }
 
-    .panel .desc {
+    .panel h3 {
+      font-size: .95rem;
+      margin: 18px 0 8px;
+      color: var(--gold);
+    }
+
+    .panel .desc,
+    .panel p {
       color: var(--muted);
       font-size: .88rem;
       margin-bottom: 14px;
-      line-height: 1.5;
+      line-height: 1.55;
+    }
+
+    .panel p strong,
+    .panel li strong {
+      color: var(--text);
+    }
+
+    .panel ul {
+      color: var(--muted);
+      font-size: .88rem;
+      line-height: 1.55;
+      margin: 0 0 14px 20px;
     }
 
     .mermaid {
       display: flex;
       justify-content: center;
       overflow-x: auto;
+      margin-bottom: 8px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: .84rem;
+      margin: 6px 0 14px;
+    }
+
+    th,
+    td {
+      border: 1px solid var(--border);
+      padding: 7px 9px;
+      text-align: left;
+      vertical-align: top;
+      line-height: 1.45;
+    }
+
+    th {
+      background: var(--panel2);
+      color: var(--text);
+    }
+
+    td {
+      color: var(--muted);
+    }
+
+    td:first-child {
+      color: var(--gold);
+      white-space: nowrap;
     }
 
     .legend {
@@ -158,10 +213,35 @@
       border: 1px solid var(--purple);
     }
 
+    .dot.r {
+      background: #3d0f0f;
+      border: 1px solid var(--red);
+    }
+
     .note {
       color: var(--muted);
       font-size: .8rem;
       margin-top: 12px;
+      line-height: 1.5;
+    }
+
+    .callout {
+      border-left: 3px solid var(--gold);
+      background: var(--panel2);
+      padding: 10px 14px;
+      border-radius: 6px;
+      margin: 10px 0 14px;
+      color: var(--text);
+      font-size: .87rem;
+      line-height: 1.55;
+    }
+
+    .callout.red {
+      border-left-color: var(--red);
+    }
+
+    .callout.green {
+      border-left-color: var(--green);
     }
 
     code {
@@ -175,323 +255,659 @@
 
 <body>
   <header>
-      <h1>StreamWorks <small>— organograma funcional dos pipelines</small></h1>
+    <h1>StreamWorks <small>— organograma funcional dos pipelines</small></h1>
     <div class="sub">
-      Fluxo diário <code>daily_refresh</code> e pipelines auxiliares: fontes, streams, EPGs, logos,
-      QoS/preditivo, catálogo e operações. Gerado a partir do código em <code>src/</code>.
+      Do cron no Docker até a playlist publicada. As abas 0 e 1 explicam o sistema com a analogia do
+      garimpo e mostram o cofre implementado. As abas 2 a 9 detalham cada etapa. Números medidos no
+      full <code>27dfacc7</code> e no daily <code>b68fe893</code> de 23/09/2026.
     </div>
   </header>
 
   <div class="tabs">
-    <div class="tab active" data-tab="overview">1. Visão geral (daily)</div>
-    <div class="tab" data-tab="sources">2. Fontes</div>
-    <div class="tab" data-tab="streams">3. Streams (validação)</div>
-    <div class="tab" data-tab="epg">4. EPGs</div>
-    <div class="tab" data-tab="logos">5. Logos</div>
-    <div class="tab" data-tab="qos">6. QoS / Preditivo / Live</div>
-    <div class="tab" data-tab="catalog">7. Catálogo &amp; publicação</div>
-    <div class="tab" data-tab="ops">8. Ops / Control Room</div>
+    <div class="tab gold active" data-tab="analogy">0. A mina (analogia)</div>
+    <div class="tab gold" data-tab="vault">1. O cofre</div>
+    <div class="tab" data-tab="overview">2. Visão geral</div>
+    <div class="tab" data-tab="schedule">3. Agenda e fila</div>
+    <div class="tab" data-tab="sources">4. Fontes e hosts</div>
+    <div class="tab" data-tab="streams">5. Validação</div>
+    <div class="tab" data-tab="logos">6. Logos</div>
+    <div class="tab" data-tab="qos">7. QoS / Preditivo / Live</div>
+    <div class="tab" data-tab="catalog">8. Catálogo e publicação</div>
+    <div class="tab" data-tab="ops">9. Ops</div>
   </div>
 
-  <!-- ============ 1. VISÃO GERAL ============ -->
-  <div class="panel active" id="tab-overview">
-    <h2>Fluxo diário completo — <code>python -m src.iptv_pipeline daily</code></h2>
+  <!-- ============ 0. ANALOGIA ============ -->
+  <div class="panel active" id="tab-analogy">
+    <h2>A mina de ouro — o sistema inteiro numa analogia</h2>
+    <p>
+      O StreamWorks é um <strong>garimpo</strong>. Cada fonte (<code>config/sources.txt</code>) é uma
+      <strong>jazida</strong>. Cada URL de stream é uma <strong>pá de terra</strong>. Um stream que
+      funciona é uma <strong>pepita</strong>. A playlist publicada é a <strong>vitrine da joalheria</strong>.
+      Duas vezes por dia um <strong>turno</strong> (daily) roda. Uma vez por semana acontece uma
+      <strong>auditoria geral</strong> (full).
+    </p>
+
+    <div class="mermaid">
+      flowchart LR
+      J["Jazidas&lt;br/&gt;1.643 fontes"] -->|"caminhão&lt;br/&gt;fetch"| P["Pátio&lt;br/&gt;347.549 pás&lt;br/&gt;merge"]
+      P -->|"peneira grossa&lt;br/&gt;normalize"| G["Cascalho de VOD&lt;br/&gt;297.947 pás&lt;br/&gt;galpão vod-enrich"]
+      P -->|"peneira grossa&lt;br/&gt;normalize"| L["Pás de live&lt;br/&gt;42.841"]
+      L -->|"bateia&lt;br/&gt;validate"| O["Pepitas&lt;br/&gt;18.208"]
+      L -->|"bateia"| T["Terra&lt;br/&gt;24.397"]
+      O -->|"selo&lt;br/&gt;logos"| E["Etiquetadas"]
+      E -->|"embalagens&lt;br/&gt;profiles, QoS"| V[("Vitrine&lt;br/&gt;snapshot publicado")]
+      O -.->|"anotado"| LR[("Livro-razão&lt;br/&gt;catalog.db")]
+      T -.->|"anotado"| LR
+      T -.->|"caderno com validade"| CD["Caderno do garimpeiro&lt;br/&gt;validation_cache.db"]
+
+      classDef gold fill:#3d330f,stroke:#e3b341,color:#e6edf3
+      classDef dirt fill:#3d0f0f,stroke:#f85149,color:#e6edf3
+      classDef pub fill:#2e0f3d,stroke:#bc8cff,color:#e6edf3
+      class O,E gold
+      class T dirt
+      class V,LR,CD pub
+    </div>
+
+    <h3>Quem é quem</h3>
+    <table>
+      <tr>
+        <th>Na mina</th>
+        <th>No StreamWorks</th>
+        <th>O que faz de verdade</th>
+      </tr>
+      <tr>
+        <td>Prospector</td>
+        <td><code>discover</code></td>
+        <td>Segue links de <code>discovery_seeds.txt</code> e acha novas jazidas. Desligado no full.</td>
+      </tr>
+      <tr>
+        <td>Caminhão</td>
+        <td><code>fetch</code> (36 s)</td>
+        <td>Baixa a playlist de cada uma das 1.643 fontes para <code>data/raw/&lt;data&gt;/</code>. Toda vez, de todas.</td>
+      </tr>
+      <tr>
+        <td>Pátio</td>
+        <td><code>merge</code> (4 min)</td>
+        <td>Junta tudo num <code>master.m3u</code> e descarta pás idênticas (284 mil duplicatas).</td>
+      </tr>
+      <tr>
+        <td>Peneira grossa</td>
+        <td><code>normalize</code> (6 min)</td>
+        <td>Separa VOD (filmes e séries vão para outro galpão), descarta terra de veios interditados
+          (<code>blocked_hosts.txt</code>, 7 mil pás), padroniza grupos. Sobram 42,8 mil pás de live.</td>
+      </tr>
+      <tr>
+        <td>Bateia</td>
+        <td><code>validate</code> (2h05)</td>
+        <td>Testa cada pá: olhada rápida (preflight HTTP), teste de ácido (ffmpeg), segunda lavagem das
+          duvidosas. É onde o tempo vai: <strong>88% do turno</strong>.</td>
+      </tr>
+      <tr>
+        <td>Caderno do garimpeiro</td>
+        <td><code>validation_cache.db</code></td>
+        <td>“Esta pá eu já testei.” Ouro vale 7 dias (HLS 14 h). Terra não é mais reaproveitada pelo
+          caderno em nenhum run: quem guarda a terra conhecida é o cofre.</td>
+      </tr>
+      <tr>
+        <td>Cofre</td>
+        <td><code>stream_vault.db</code> + <code>vault.m3u</code></td>
+        <td>Estado de cada pá: ouro, suspeito ou rejeito. Rejeito descansa fora da bateia com reteste
+          em 7, 14, 28, 56 dias. Guarda também as pepitas resgatadas de jazidas interditadas (aba 1).</td>
+      </tr>
+      <tr>
+        <td>Cofre de carência</td>
+        <td>hysteresis (<code>functional_grace.json</code>)</td>
+        <td>Pepita que perdeu brilho hoje fica 2 turnos na vitrine antes de sair.</td>
+      </tr>
+      <tr>
+        <td>Selo da pepita</td>
+        <td><code>logos</code></td>
+        <td>Põe etiqueta (logo) em cada pepita aprovada. Não reprova ninguém.</td>
+      </tr>
+      <tr>
+        <td>Quilate / ferrugem</td>
+        <td>QoS / preditivo</td>
+        <td>Classifica a pureza (latência) e avisa quais pepitas estão enferrujando (<code>at_risk.m3u</code>).</td>
+      </tr>
+      <tr>
+        <td>Vitrine</td>
+        <td>snapshot + <code>current.json</code></td>
+        <td>Troca a vitrine inteira de uma vez (atômico). Hub, PWA e Android olham só a vitrine.</td>
+      </tr>
+      <tr>
+        <td>Livro-razão</td>
+        <td><code>catalog.db</code></td>
+        <td>Registra cada pá, de que jazida veio e o resultado de cada bateia. Sabe muita coisa,
+          mas <strong>ninguém consultava antes de bater a bateia</strong>. Hoje alimenta as sugestões de
+          bloqueio e a estabilidade.</td>
+      </tr>
+      <tr>
+        <td>Interditar jazida</td>
+        <td>quarentena</td>
+        <td>Comenta a fonte em <code>sources.txt</code>, depois de copiar as pepitas dela para o cofre.</td>
+      </tr>
+      <tr>
+        <td>Interditar veio</td>
+        <td>blocked host</td>
+        <td>Um host (veio) cruza várias jazidas. Bloqueado, sai na peneira grossa, antes da bateia.</td>
+      </tr>
+      <tr>
+        <td>Parar um veio no meio do turno</td>
+        <td>circuit breaker</td>
+        <td>Após 12 falhas seguidas no mesmo host, para de testar nele. Desligado nos runs agendados e manuais
+          desde que o cofre passou a cuidar da terra conhecida.</td>
+      </tr>
+      <tr>
+        <td>Capataz e rádio</td>
+        <td>Telegram bot, Control Room, watchdog</td>
+        <td>Disparam turnos (<code>/full</code>), avisam falhas, mostram o painel.</td>
+      </tr>
+    </table>
+
+    <h3>O problema que motivou o cofre (medido em 23/09)</h3>
+    <div class="callout red">
+      Toda semana o caminhão traz de volta a mesma terra, e a bateia lava tudo de novo. No full de 23/09,
+      <strong>34% do tempo de bateia</strong> (70.710 de 209.799 probe-segundos) foi gasto em pás que deram
+      terra. O livro-razão já sabe que <strong>19.627 pás deram terra nos 6 últimos turnos</strong> e que
+      <strong>99 veios</strong> (3.691 pás) nunca deram ouro em 10 turnos. Mesmo assim, o caminhão traz
+      essa terra e a bateia lava tudo de novo.
+    </div>
+    <div class="callout">
+      E o caso inverso: a jazida <code>global-zaman-complete</code> tem 2.281 pás e dá <strong>7 pepitas</strong>
+      (0,31%). Custa 2 h de probe por turno. Se for interditada hoje, as 7 pepitas somem junto. Somando as 19
+      jazidas abaixo de 10%, são <strong>139 pepitas únicas</strong>, que só elas fornecem.
+    </div>
+  </div>
+
+  <!-- ============ 1. SEU ESQUEMA x HOJE ============ -->
+  <div class="panel" id="tab-vault">
+    <h2>O cofre — seu esquema, implementado</h2>
+    <p>
+      Seu desenho tem três ideias. <strong>(1)</strong> Dar nota a cada fonte. <strong>(2)</strong> Fontes boas
+      continuam alimentando a lista. <strong>(3)</strong> Das fontes ruins, guardar só as pepitas num
+      <code>.db</code> próprio e devolvê-las à lista. As três estão no código desde 23/09/2026
+      (<code>src/iptv_vault.py</code> e <code>rescue_sources_to_vault</code> em <code>src/iptv_pipeline.py</code>).
+    </p>
+
+    <table>
+      <tr>
+        <th>Ideia do esquema</th>
+        <th>Antes de 23/09</th>
+        <th>Agora</th>
+      </tr>
+      <tr>
+        <td>Nota por fonte</td>
+        <td><code>ranking.csv</code> com taxa, uptime, custo por pepita e contribuição única.</td>
+        <td>Igual, mais a coluna <code>vault_skipped</code>: pás da fonte que descansam no cofre contam como
+          terra na nota. Sem isso, a nota de uma fonte ruim subiria justamente porque o cofre parou de testá-la.</td>
+      </tr>
+      <tr>
+        <td>Fonte boa → volta à lista</td>
+        <td>Fonte fora da quarentena continua em <code>sources.txt</code>.</td>
+        <td>Igual.</td>
+      </tr>
+      <tr>
+        <td>Fonte ruim → pepitas no <code>.db</code></td>
+        <td>A quarentena comentava a fonte inteira; as pepitas saíam da vitrine no run seguinte.</td>
+        <td><code>apply_quarantine</code> copia antes os streams funcionais da fonte para
+          <code>data/vault/vault.m3u</code>. Toda sexta (05:30) aposenta fontes abaixo de 10%, inclusive as de
+          alto volume que antes pediam revisão humana.</td>
+      </tr>
+      <tr>
+        <td><code>.db</code> saudável como fonte</td>
+        <td>O <code>catalog.db</code> só registrava; a bateia recebia só o que o caminhão trazia.</td>
+        <td><code>vault.m3u</code> entra no merge como a fonte <code>streamworks-vault</code>, com a origem
+          preservada em <code>iptv-vault-origin</code>.</td>
+      </tr>
+      <tr>
+        <td>Não re-peneirar terra conhecida</td>
+        <td>O caderno lembrava terra por 3 dias; o full descartava o caderno e lavava tudo.</td>
+        <td><code>data/stream_vault.db</code> guarda o estado de cada stream. <code>rejeito</code> descansa fora
+          da bateia até o reteste agendado, em todos os runs (daily, full, manual).</td>
+      </tr>
+    </table>
+
+    <h3>Antes: o ciclo re-peneirava tudo</h3>
+    <div class="mermaid">
+      flowchart LR
+      SRC["sources.txt&lt;br/&gt;1.643 fontes"] --> F["fetch&lt;br/&gt;tudo, sempre"]
+      F --> N["normalize&lt;br/&gt;42.841 pás"]
+      N --> C{"caderno&lt;br/&gt;TTL 3 dias"}
+      C -- "daily: lembra" --> SKIP["pula 18.739"]
+      C -- "full: ignora" --> B["bateia&lt;br/&gt;todas as pás"]
+      C -- "vencido" --> B
+      B --> OK["18.208 pepitas"]
+      B --> BAD["24.397 terra"]
+      BAD -. "3 dias depois" .-> F
+      OK --> LR[("catalog.db&lt;br/&gt;só registra")]
+      BAD --> LR
+      Q["quarentena&lt;br/&gt;comenta fonte"] -. "pepitas perdidas" .-> SRC
+
+      classDef bad fill:#3d0f0f,stroke:#f85149,color:#e6edf3
+      classDef ok fill:#0f3d2e,stroke:#3fb950,color:#e6edf3
+      class BAD,Q bad
+      class OK ok
+    </div>
+
+    <h3>Agora: o cofre</h3>
+    <p>
+      O cofre não é uma lista paralela. É uma tabela de estado por stream, com chave HMAC (sem URL nem token).
+      <strong>Nada é apagado.</strong> Terra conhecida volta à bateia com intervalo crescente, e um único ok
+      devolve o stream ao ouro.
+    </p>
+    <div class="mermaid">
+      flowchart TD
+      SRC["sources.txt&lt;br/&gt;fontes ativas"] --> F["fetch"]
+      VAULTM[("vault.m3u&lt;br/&gt;jazida própria")] --> M
+      F --> M["merge"]
+      M --> N["normalize"]
+      N --> ST{"stream_vault.db&lt;br/&gt;estado e próximo teste"}
+      ST -- "novo, ouro ou suspeito" --> B["bateia"]
+      ST -- "rejeito vencido" --> B
+      ST -- "rejeito descansando" --> HOLD["não testa&lt;br/&gt;not_tested: vault_rejected"]
+      B --> R{"resultado fresco"}
+      R -- "ok" --> GOLD[("OURO&lt;br/&gt;vitrine")]
+      R -- "falha" --> SUS["SUSPEITO&lt;br/&gt;conta falha seguida"]
+      SUS -- "3 seguidas: 404, TLS, DNS...&lt;br/&gt;6 seguidas: timeout, 401, 403, geo" --> DEAD["REJEITO&lt;br/&gt;descansa 7 dias (3 se brando)&lt;br/&gt;dobra até 56"]
+      DEAD --> ST
+      GOLD --> ST
+
+      SCORE["sex 05:30&lt;br/&gt;nota menor que 10%"] --> TOK{"tem stream&lt;br/&gt;tokenizado válido?"}
+      TOK -- "sim" --> KEEP["fonte fica ativa&lt;br/&gt;o link precisa renovar"]
+      TOK -- "não" --> EXT["copia pepitas&lt;br/&gt;para vault.m3u"]
+      EXT --> RET["comenta a fonte&lt;br/&gt;quarentena: cofre N"]
+      EXT --> VAULTM
+
+      classDef bad fill:#3d0f0f,stroke:#f85149,color:#e6edf3
+      classDef ok fill:#3d330f,stroke:#e3b341,color:#e6edf3
+      classDef warn fill:#3d2e0f,stroke:#d29922,color:#e6edf3
+      class DEAD,HOLD bad
+      class GOLD,VAULTM,EXT ok
+      class ST,R,TOK warn
+    </div>
+
+    <table>
+      <tr>
+        <th>Regra</th>
+        <th>Valor</th>
+        <th>Por quê</th>
+      </tr>
+      <tr>
+        <td>Falha definitiva</td>
+        <td>3 seguidas; descanso 7 → 14 → 28 → 56 dias</td>
+        <td>404/410, TLS, DNS, conteúdo e decoder raramente voltam sozinhos.</td>
+      </tr>
+      <tr>
+        <td>Falha branda</td>
+        <td>6 seguidas; descanso 3 → 6 → 12... até 56 dias</td>
+        <td>Timeout, 401, 403 e geo dependem de token, egress e horário (jmp2.uk voltou horas depois de um 403 geral).</td>
+      </tr>
+      <tr>
+        <td>Evidência</td>
+        <td>Só resultado fresco do run</td>
+        <td>Cache e itens pulados não contam como observação nova.</td>
+      </tr>
+      <tr>
+        <td>Tokenizado</td>
+        <td>Nunca vai para <code>vault.m3u</code></td>
+        <td>Sem a fonte, o link expira. A automação mantém ativa a fonte que ainda entrega token válido.</td>
+      </tr>
+      <tr>
+        <td>Gates do full</td>
+        <td><code>vault_rejected</code> é pulo intencional</td>
+        <td>Igual ao DRM: não reprova a promoção do snapshot.</td>
+      </tr>
+    </table>
+    <div class="note">Variáveis <code>IPTV_STREAM_VAULT*</code> em <code>docs/reference/configuration.md</code>.
+      <code>IPTV_STREAM_VAULT=0</code> volta ao comportamento anterior.</div>
+  </div>
+
+  <!-- ============ 2. VISÃO GERAL ============ -->
+  <div class="panel" id="tab-overview">
+    <h2>Fluxo completo de um run — <code>daily_refresh</code></h2>
     <div class="desc">
-      Cada estágio é um comando executável isolado (<code>discover</code>, <code>fetch</code>,
-      <code>epgs</code>, <code>merge</code>, <code>normalize</code>, <code>validate</code>,
-      <code>logos</code>, <code>profiles</code>), encadeado por <code>daily_refresh</code> dentro de um
-      <code>PipelineRun</code> (run_id imutável). Tudo roda num workspace diário
-      (<code>data/raw/&lt;data&gt;</code>) e termina em snapshot publicado.
+      O daily e o full executam a mesma sequência de estágios dentro de um <code>PipelineRun</code> (run_id
+      imutável). A diferença está nas variáveis de ambiente: o full liga fontes exaustivas, desliga
+      discovery, cache de inválidos e circuit breaker. Cada estágio grava fatos no
+      <code>catalog.db</code> e termina em snapshot atômico.
     </div>
     <div class="mermaid">
       flowchart TD
-      START(["cron / CI / manual"]) --> DAILY["`daily_refresh&lt;br/&gt;pipeline_run(run_id)`"]
-      DAILY --> WS["`daily_workspace&lt;br/&gt;staging do dia`"]
-      WS --> D1{"`discover?&lt;br/&gt;IPTV_DISCOVER`"}
-      D1 -- sim --> DIS["`discover_sources&lt;br/&gt;seeds → novas fontes&lt;br/&gt;data/discovered/`"]
-      D1 -- não --> X1["skip"]
+      START(["cron do scheduler&lt;br/&gt;ou fila pipeline-queue"]) --> DAILY["daily_refresh&lt;br/&gt;pipeline_run(run_id)"]
+      DAILY --> D1{"discover?&lt;br/&gt;só no daily"}
+      D1 -- sim --> DIS["discover_sources&lt;br/&gt;data/discovered/"]
+      D1 -- não --> FETCH
       DIS --> FETCH
-      X1 --> FETCH
-      FETCH["`fetch_sources&lt;br/&gt;fontes diretas + descobertas&lt;br/&gt;data/raw/(data)/`"]
-      FETCH --> EPG{"`EPG ligado?&lt;br/&gt;IPTV_EPG_VALIDATION`"}
-      EPG -- sim --> EPGS["`validate_epg_sources&lt;br/&gt;fontes XMLTV`"]
-      EPG -- não --> X2["skip"]
-      EPGS --> MERGE
-      X2 --> MERGE
-      MERGE["`merge_playlists&lt;br/&gt;master.m3u`"]
-      MERGE --> NORM["`normalize_playlist&lt;br/&gt;filtros + dedup&lt;br/&gt;normalized.m3u`"]
-      NORM --> VAL["`validate_playlist&lt;br/&gt;testa streams&lt;br/&gt;functional.m3u`"]
-      VAL --> LOGO{"`logos?&lt;br/&gt;IPTV_LOGO_SCAN`"}
-      LOGO -- sim --> LG["`scan_logos&lt;br/&gt;functional.m3u`"]
-      LOGO -- não --> X3["skip"]
-      LG --> PROF
-      X3 --> PROF
-      PROF["`build_profiles&lt;br/&gt;profiles/ temáticos`"]
-      PROF --> STATS["build_stats"]
-      STATS --> DASH["`render_dashboard&lt;br/&gt;data/dashboard/`"]
-      DASH --> ARC["`archive_outputs&lt;br/&gt;data/archive/`"]
-      ARC --> SNAP["`publish_snapshot&lt;br/&gt;playlists/snapshots/(run_id)/&lt;br/&gt;+ current.json`"]
-      SNAP --> SYNC["sync_legacy_current"]
-      SYNC --> CUT{"`modo active?&lt;br/&gt;catalog-active.json`"}
-      CUT -- sim --> ADV["`catalog_cutover_advance&lt;br/&gt;export+compare+promote+activate`"]
+      FETCH["fetch_sources&lt;br/&gt;1.643 fontes, 36 s&lt;br/&gt;data/raw/(data)/"]
+      FETCH --> EPGS["validate_epg_sources&lt;br/&gt;58 XMLTV, 7 s"]
+      EPGS --> MERGE["merge_playlists&lt;br/&gt;347.549 entradas, 4 min"]
+      MERGE --> NORM["normalize_playlist&lt;br/&gt;blocked hosts + dedup&lt;br/&gt;42.841 live, 6 min"]
+      NORM --> VOD["vod-normalized.m3u&lt;br/&gt;297.947 VOD"]
+      NORM --> VAL["validate_playlist&lt;br/&gt;18.208 funcionais, 2h05"]
+      VAL --> QOS["QoS + preditivo + live guide"]
+      QOS --> LG["scan_logos&lt;br/&gt;6 min"]
+      LG --> PROF["build_profiles&lt;br/&gt;33 perfis"]
+      PROF --> STATS["build_stats + dashboard"]
+      STATS --> ARC["archive_outputs"]
+      ARC --> SNAP["publish_snapshot&lt;br/&gt;snapshots/(run_id)/ + current.json"]
+      SNAP --> CUT{"catálogo active?"}
+      CUT -- sim --> ADV["catalog_cutover_advance"]
       CUT -- não --> FIM
-      ADV --> FIM(["`Relatório run.json&lt;br/&gt;data/reports/(data)/run.json`"])
-      FIM --> DASHFINAL[("`Dashboard + playlists&lt;br/&gt;playlists/current/*`")]
+      ADV --> FIM(["run.json + run-(id).json&lt;br/&gt;data/reports/(data)/"])
 
       classDef stage fill:#0f3d2e,stroke:#3fb950,color:#e6edf3
       classDef opt fill:#3d2e0f,stroke:#d29922,color:#e6edf3
       classDef pub fill:#2e0f3d,stroke:#bc8cff,color:#e6edf3
-      class DIS,FETCH,MERGE,NORM,VAL,PROF,STATS,DASH stage
-      class EPG,LOGO,D1,CUT opt
-      class SNAP,ADV,FIM,DASHFINAL pub
+      classDef hot fill:#3d0f0f,stroke:#f85149,color:#e6edf3
+      class DIS,FETCH,EPGS,MERGE,NORM,QOS,LG,PROF,STATS,ARC stage
+      class D1,CUT opt
+      class SNAP,ADV,FIM,VOD pub
+      class VAL hot
     </div>
     <div class="legend">
-      <span><i class="dot s"></i> estágio funcional</span>
-      <span><i class="dot a"></i> decisão / opcional (env)</span>
+      <span><i class="dot s"></i> estágio</span>
+      <span><i class="dot r"></i> gargalo (88% do tempo)</span>
+      <span><i class="dot a"></i> decisão</span>
       <span><i class="dot c"></i> publicação / persistência</span>
     </div>
-    <div class="note">Artefatos finais: <code>master.m3u</code> (bruto), <code>normalized.m3u</code> (limpo),
-      <code>functional.m3u</code> (validado), <code>at_risk.m3u</code> (preditivo),
-      <code>qos_best.m3u</code> (QoS), <code>live.m3u</code> (guia live), <code>profiles/</code> (temáticos).
-    </div>
+    <h3>Daily, full e disparo manual</h3>
+    <table>
+      <tr>
+        <th>Aspecto</th>
+        <th>Daily (02:00, 14:00 e <code>/trigger</code>)</th>
+        <th>Full (sábado 06:30 e <code>/full</code>)</th>
+      </tr>
+      <tr>
+        <td>Preset</td>
+        <td colspan="2"><code>sweet-full</code> em todos (32 workers, 14 s; 48 com VPN). Em 23/09 ele publicou
+          18.208 streams contra 10.884 do antigo <code>sweet-daily</code>.</td>
+      </tr>
+      <tr>
+        <td>Cofre</td>
+        <td colspan="2">Ligado em todos: rejeitos descansam; o resto é testado.</td>
+      </tr>
+      <tr>
+        <td>Caderno (cache)</td>
+        <td>Compartilhado; reusa só positivos</td>
+        <td>Privado e vazio por run</td>
+      </tr>
+      <tr>
+        <td>Circuit breaker / prefilter</td>
+        <td colspan="2">Desligados; segunda passagem com timeout 24 s e até 15.000 retentativas</td>
+      </tr>
+      <tr>
+        <td>Fontes</td>
+        <td>Sem as exaustivas; discovery às 02:00</td>
+        <td>Inclui <code>mode=exhaustive</code>; sem discovery</td>
+      </tr>
+    </table>
   </div>
 
-  <!-- ============ 2. FONTES ============ -->
+  <!-- ============ 3. AGENDA E FILA ============ -->
+  <div class="panel" id="tab-schedule">
+    <h2>Agenda e fila — Docker local</h2>
+    <div class="desc">
+      O droplet da DigitalOcean foi desativado. Tudo roda no <code>deploy/docker/compose.yml</code>.
+      O container <code>scheduler</code> roda o cron (<code>streamworks.cron</code>, fuso
+      America/Sao_Paulo). O <code>pipeline-runner</code> consome a fila durável
+      <code>data/pipeline-queue/</code>, que aceita um job ativo por vez. O bot do Telegram enfileira jobs
+      manuais.
+    </div>
+    <div class="mermaid">
+      flowchart LR
+      subgraph CRON["scheduler (cron)"]
+      C1["02:00 e 14:00&lt;br/&gt;daily"]
+      C2["sáb 06:30&lt;br/&gt;full"]
+      C3["04:00 retenção"]
+      C4["20:00 auto-block&lt;br/&gt;hosts em colapso"]
+      C5["sex 05:30&lt;br/&gt;source-health"]
+      C6["09:00 e 21:00 watchdog"]
+      C7["dom 11:00 backup"]
+      C8["cada minuto&lt;br/&gt;publish_status"]
+      end
+      BOT["telegram-bot&lt;br/&gt;/full /trigger /enrich"] --> Q[("pipeline-queue&lt;br/&gt;pending → running")]
+      Q --> RUN["pipeline-runner&lt;br/&gt;daily | full | vod-enrich"]
+      C1 --> LOCK{{"flock&lt;br/&gt;/run/lock"}}
+      C2 --> LOCK
+      RUN --> LOCK
+      LOCK --> PIPE["iptv_pipeline daily"]
+      PIPE --> CR["control-room&lt;br/&gt;API + Hub"]
+      CR --> GW["gateway (Caddy)"]
+
+      classDef stage fill:#0f3d2e,stroke:#3fb950,color:#e6edf3
+      classDef pub fill:#2e0f3d,stroke:#bc8cff,color:#e6edf3
+      class RUN,PIPE,BOT,CR stage
+      class Q,GW pub
+    </div>
+    <div class="note">Containers: <code>scheduler</code>, <code>pipeline-runner</code>, <code>telegram-bot</code>,
+      <code>control-room</code>, <code>gateway</code>, <code>unbound</code> (DNS), <code>tor</code>. O código
+      roda da imagem: mudanças em <code>src/</code> só valem depois do rebuild.</div>
+  </div>
+
+  <!-- ============ 4. FONTES ============ -->
   <div class="panel" id="tab-sources">
-    <h2>Pipeline de fontes — descoberta, quarentena e bloqueio</h2>
+    <h2>Fontes e hosts — nota, quarentena, bloqueio, revive</h2>
     <div class="desc">
-      Fontes entram por <code>config/sources.txt</code> (diretas) ou descoberta a partir de
-      <code>config/discovery_seeds.txt</code>. A saúde de cada fonte é monitorada e há automação
-      de quarentena (fontes instáveis), bloqueio (hosts 100% mortos) e revival.
+      Há dois níveis de interdição. <strong>Fonte</strong> (jazida) é a linha em <code>sources.txt</code>.
+      <strong>Host</strong> (veio) é o domínio do stream, que aparece em várias fontes. Os dois ciclos são
+      independentes.
     </div>
     <div class="mermaid">
       flowchart TD
-      subgraph ENTRADA["ENTRADA"]
-      SEEDS["config/discovery_seeds.txt"] --> DIS["`discover_sources&lt;br/&gt;crawler de links&lt;br/&gt;data/discovered/`"]
-      SRC["config/sources.txt"] --> FETCH["fetch_sources"]
-      DIS --> FETCH
+      subgraph NOTA["Nota da fonte (todo run)"]
+      RK["ranking.csv&lt;br/&gt;success_rate, uptime 7/30d,&lt;br/&gt;custo por pepita, contribuição única"]
       end
-      subgraph CICLO["CICLO DE SAÚDE (comandos de manutenção)"]
-      REL["`source_reliability&lt;br/&gt;confiabilidade por fonte`"] --> Q1{"instável?"}
-      Q1 -- sim --> QUAR["`suggest_quarantine&lt;br/&gt;→ apply_quarantine&lt;br/&gt;quarentena do dia`"]
-      Q1 -- não --> VIVO[("fonte saudável")]
-      QUAR --> TREND["suggest_quarantine_trend"]
-      TREND --> BLK{"100% morto?"}
-      BLK -- sim --> HOSTS["`suggest_blocked_hosts&lt;br/&gt;→ apply_blocked_hosts&lt;br/&gt;config/blocked_hosts.txt`"]
-      HOSTS --> EXPIRE["`expire_blocked_hosts&lt;br/&gt;expira bloqueios antigos`"]
-      BLK -- não --> REVIVAL["`suggest_revival&lt;br/&gt;→ apply_revival&lt;br/&gt;reintegra fontes`"]
-      REL --> ALERT["`host_concentration_alerts&lt;br/&gt;concentração por host`"]
-      REL --> HEALTH["probe_playlist_health"]
+      subgraph FONTE["Ciclo da fonte (sex 05:30)"]
+      RK --> SQ["suggest_quarantine&lt;br/&gt;menos de 10%,&lt;br/&gt;rejeitos contam como terra"]
+      SQ --> AQ["apply_quarantine&lt;br/&gt;resgata pepitas ao cofre,&lt;br/&gt;comenta a linha"]
+      AQ --> LOST[("vault.m3u&lt;br/&gt;pepitas seguem na vitrine")]
+      TR["suggest_quarantine_trend&lt;br/&gt;0% na janela"] --> AQ
+      AQ -. "prazo" .-> RV["suggest_revival&lt;br/&gt;→ apply_revival"]
       end
-      FETCH --> MERGE["merge_playlists"]
-      BLK -. "`bloqueios respeitados&lt;br/&gt;no fetch/validate`" .-> FETCH
+      subgraph HOST["Ciclo do host"]
+      COL["20:00 diário&lt;br/&gt;suggest_collapsed_hosts&lt;br/&gt;caiu 90% do pico"] --> AB["apply_blocked_hosts&lt;br/&gt;TTL 14 dias"]
+      DEAD["sex 05:30&lt;br/&gt;suggest_blocked_hosts&lt;br/&gt;0 ok na janela"] --> TG["só sugere no Telegram&lt;br/&gt;/blockhosts aplica"]
+      TG --> AB
+      AB --> BH[("blocked_hosts.txt")]
+      BH --> EXP["expire_blocked_hosts"]
+      end
+      BH -. "corta no normalize" .-> NORM["normalize"]
+      RUNTIME["cofre&lt;br/&gt;rejeitos descansam&lt;br/&gt;em todos os runs"] -. "no validate" .-> NORM
 
       classDef stage fill:#0f3d2e,stroke:#3fb950,color:#e6edf3
       classDef warn fill:#3d2e0f,stroke:#d29922,color:#e6edf3
-      class DIS,FETCH,REL,TREND,EXPIRE,REVIVAL stage
-      class Q1,BLK warn
+      classDef bad fill:#3d0f0f,stroke:#f85149,color:#e6edf3
+      class RK,SQ,TR,RV,COL,DEAD,EXP stage
+      class TG,RUNTIME warn
+      class LOST stage
     </div>
-    <div class="note">Comandos: <code>discover</code>, <code>fetch</code>, <code>suggest-*</code>/<code>apply-*</code>
-      (quarentena, blocked hosts, revival), <code>probe-health</code>.</div>
+    <div class="callout red">
+      Em 23/09, um bug fazia a janela de runs contar runs de VOD/manutenção sem validação.
+      <code>suggest_blocked_hosts</code> com mais de 3 runs sempre retornava vazio, e
+      <code>stability_persistent_dead</code> ficava sempre 0. Corrigido: com a janela certa, surgem 99 hosts
+      mortos (0 ok em 10 runs, 20 URLs ou mais), com 3.691 URLs.
+    </div>
   </div>
 
-  <!-- ============ 3. STREAMS ============ -->
+  <!-- ============ 5. VALIDAÇÃO ============ -->
   <div class="panel" id="tab-streams">
-    <h2>Validação de streams — <code>validate_playlist</code></h2>
+    <h2>Validação de streams — a bateia em cinco lavagens</h2>
     <div class="desc">
-      Lê <code>normalized.m3u</code> em streaming, consulta o cache SQLite
-      (<code>data/validation_cache.db</code>), respeita o rate limiter por host e dispara
-      sondas HTTP/HLS em paralelo. Saídas: <code>functional.m3u</code> + relatório HTML.
+      <code>validate_playlist</code> lê <code>normalized.m3u</code> em streaming. Tempos do full de 23/09
+      (7.496 s no total).
     </div>
     <div class="mermaid">
       flowchart TD
-      IN["normalized.m3u"] --> STREAM["`entradas em streaming&lt;br/&gt;limit / presets de workers+timeout`"]
-      STREAM --> CACHE{"`cache SQLite&lt;br/&gt;ValidationCache`"}
-      CACHE -- hit válido --> HIT["`resultado do cache&lt;br/&gt;TTL http/hls`"]
-      CACHE -- miss --> LIMIT["`HostRateLimiter&lt;br/&gt;semáforo por host`"]
-      LIMIT --> HTTP["`run_http_validation_batch&lt;br/&gt;AsyncHttpClient (aiohttp)`"]
-      HTTP --> ADAPT["`AdaptiveHostController&lt;br/&gt;ajusta paralelismo p/ hosts`"]
-      HTTP --> PROBE{"HLS?"}
-      PROBE -- sim --> MANIFEST["`probe de manifest&lt;br/&gt;.m3u8 + segmento`"]
-      PROBE -- não --> DIRECT["HEAD/GET direto"]
-      MANIFEST --> LAT["`latência observada&lt;br/&gt;latency_map (QoS)`"]
-      DIRECT --> LAT
-      HIT --> SUM["`sumarização&lt;br/&gt;_summarize_validation_outcomes`"]
-      LAT --> SUM
-      SUM --> GRACE{"`hysteresis&lt;br/&gt;functional_grace.json`"}
-      GRACE -- "caiu, mas em graça" --> KEEP["mantém na functional"]
-      GRACE -- ok --> OK[("functional.m3u")]
-      GRACE -- reprovado --> RISK["`at_risk.m3u&lt;br/&gt;preditivo`"]
-      OK --> REPORT["`report.html&lt;br/&gt;+ relatório JSON do dia`"]
-      REPORT --> COMPARE["`compare_validations&lt;br/&gt;date_a vs date_b`"]
+      IN["normalized.m3u&lt;br/&gt;42.841"] --> VLT{"cofre&lt;br/&gt;rejeito descansando?"}
+      VLT -- sim --> REST["not_tested&lt;br/&gt;vault_rejected"]
+      VLT -- não --> CACHE{"caderno&lt;br/&gt;validation_cache.db"}
+      CACHE -- "hit válido / inválido" --> SUM
+      CACHE -- "miss" --> DRM{"DRM?"}
+      DRM -- sim --> NT["not_tested&lt;br/&gt;287"]
+      DRM -- não --> SL{"host crônico&lt;br/&gt;lento?"}
+      SL -- sim --> LANE["slow-lane&lt;br/&gt;41 URLs, ao final"]
+      SL -- não --> PRE["1. preflight HTTP assíncrono&lt;br/&gt;11 lotes, 64 conexões&lt;br/&gt;≈ 31 min"]
+      PRE -- "404, 403, TLS" --> SUM
+      PRE -- "passou" --> ACT["2. probe ativo ffmpeg&lt;br/&gt;29.144 testes, 192 em voo&lt;br/&gt;timeout 8 s, ≈ 40 min"]
+      ACT -- "transitório" --> SEC["3. segunda passagem&lt;br/&gt;14.114 retentativas, timeout 24 s&lt;br/&gt;recupera 4.507, ≈ 50 min"]
+      ACT --> SUM
+      SEC --> SUM
+      LANE --> LANE2["4. slow-lane&lt;br/&gt;timeout 24 s"]
+      LANE2 --> SUM["sumarização&lt;br/&gt;failure_classes"]
+      SUM --> GRACE{"5. hysteresis&lt;br/&gt;functional_grace.json"}
+      GRACE -- "ok ou em carência" --> OK[("functional.m3u")]
+      GRACE -- "reprovado" --> INV["inválido&lt;br/&gt;+ catalog.db"]
+      SUM -. "resultados frescos" .-> VLT
 
       classDef stage fill:#0f3d2e,stroke:#3fb950,color:#e6edf3
       classDef warn fill:#3d2e0f,stroke:#d29922,color:#e6edf3
-      class STREAM,LIMIT,HTTP,ADAPT,MANIFEST,LAT,SUM,REPORT,COMPARE stage
-      class CACHE,PROBE,GRACE warn
+      classDef hot fill:#3d0f0f,stroke:#f85149,color:#e6edf3
+      class PRE,LANE2,SUM stage
+      class VLT,CACHE,DRM,SL,GRACE warn
+      class ACT,SEC hot
     </div>
-    <div class="note">Sondas via <code>src/iptv_http.py</code>; tipos de falha classificados
-      (<code>FailureKind</code>): timeout, DNS, TLS, status HTTP etc.</div>
+    <h3>Mais workers resolveriam?</h3>
+    <p>
+      Na fase ativa, o container usou só 2 a 5 dos 12 cores e cerca de 2 GiB de 24 GiB. O gargalo é espera de
+      rede (timeouts de streams mortos), não CPU. A calibragem registrada em
+      <code>run_full_validation_remote.sh</code> mostra que 192 conexões derrubam o DNS do host. O ganho
+      está em <strong>não enviar terra conhecida para a bateia</strong>. Na segunda passagem, 524 hosts
+      recuperaram zero; só <code>thor.lhmtv.gq</code> gerou 512 retentativas.
+    </p>
   </div>
 
-  <!-- ============ 4. EPG ============ -->
-  <div class="panel" id="tab-epg">
-    <h2>Validação de EPGs — <code>validate_epg_sources</code></h2>
-    <div class="desc">
-      Testa todas as fontes XMLTV (<code>config/epgs.txt</code> + <code>epgs.local.txt</code>) e
-      exige assinatura XMLTV real. Downloads limitados a um prefixo (raiz <code>&lt;tv&gt;</code>)
-      para não baixar guias de centenas de MiB. Falhas não derrubam o daily — ficam no relatório.
-    </div>
-    <div class="mermaid">
-      flowchart TD
-      EPGS["`config/epgs.txt&lt;br/&gt;+ epgs.local.txt`"] --> LOAD["load_epg_specs"]
-      LOAD --> WORKERS["`paralelo (workers)&lt;br/&gt;timeout por fonte`"]
-      WORKERS --> CHK{"`URL válida?&lt;br/&gt;_validate_epg_url`"}
-      CHK -- inválida --> INV["`status=invalid&lt;br/&gt;motivo de config`"]
-      CHK -- válida --> DL["`download_file&lt;br/&gt;limitado a max_bytes&lt;br/&gt;prefixo (tv)`"]
-      DL --> SIG{"`assinatura XMLTV?&lt;br/&gt;_xmltv_payload_prefix`"}
-      SIG -- ok --> OK[("`fonte EPG OK&lt;br/&gt;cache em data/epg-cache`")]
-      SIG -- falhou --> FAIL["`status=failed&lt;br/&gt;sem URL/erro bruto no relatório`"]
-      OK --> REP["`relatório sanitizado&lt;br/&gt;(sem URLs privadas)`"]
-      FAIL --> REP
-
-      classDef stage fill:#0f3d2e,stroke:#3fb950,color:#e6edf3
-      classDef warn fill:#3d2e0f,stroke:#d29922,color:#e6edf3
-      class LOAD,WORKERS,DL,REP stage
-      class CHK,SIG warn
-    </div>
-    <div class="note">Comando: <code>epgs</code>. Ligável por <code>IPTV_EPG_VALIDATION</code>;
-      timeout em <code>IPTV_EPG_TIMEOUT</code>.</div>
-  </div>
-
-  <!-- ============ 5. LOGOS ============ -->
+  <!-- ============ 6. LOGOS ============ -->
   <div class="panel" id="tab-logos">
-    <h2>Pipeline de logos — <code>scan_logos</code></h2>
+    <h2>Logos — o selo da pepita</h2>
     <div class="desc">
-      Escaneia as URLs de logo declaradas na playlist publicada (<code>functional.m3u</code>).
-      Usa índices de canais conhecidos (<code>ChannelLogoIndex</code>/<code>TvLogoIndex</code>) e
-      resolve DNS público para evitar envenenamento; falhas de logo NUNCA bloqueiam a playlist.
+      Roda só sobre <code>functional.m3u</code>. Uma falha de logo nunca reprova stream. Em 23/09:
+      10.534 de 18.208 streams com logo acessível (57,9%).
     </div>
     <div class="mermaid">
       flowchart TD
-      FUNC["`functional.m3u&lt;br/&gt;URLs que serão publicadas`"] --> PARSE["`parse entradas&lt;br/&gt;atributos logo/icon`"]
-      PARSE --> INDEX{"`logo em índice?&lt;br/&gt;ChannelLogoIndex / TvLogoIndex&lt;br/&gt;cache local`"}
-      INDEX -- sim --> KNOWN["usar logo canônica do índice"]
-      INDEX -- não --> RESOLVE["`PublicLogoResolver&lt;br/&gt;DNS público (aiohttp)`"]
-      RESOLVE --> GET["`GET da logo&lt;br/&gt;timeout + tamanho`"]
-      KNOWN --> VERIFY["verifica HTTP/status/tipo"]
-      GET --> VERIFY
-      VERIFY --> R{"ok?"}
-      R -- sim --> RELAT["logo válida"]
-      R -- não --> WARN["`falha registrada&lt;br/&gt;não bloqueia playlist`"]
-      RELAT --> OUT[("`relatório de logos&lt;br/&gt;+ index cache atualizado`")]
-      WARN --> OUT
+      FUNC["functional.m3u"] --> CAND["candidatas por stream&lt;br/&gt;declarada, índice tv-logos,&lt;br/&gt;índice iptv-org por tvg-id,&lt;br/&gt;logo_aliases.txt"]
+      CAND --> MEM{"observação fresca&lt;br/&gt;no catalog.db?"}
+      MEM -- sim --> RES
+      MEM -- "vencida: ETag" --> SCAN
+      MEM -- não --> SCAN["scan_logo_urls&lt;br/&gt;24 conexões, 4 por host,&lt;br/&gt;DNS público"]
+      SCAN --> IMG{"i.imgur.com?"}
+      IMG -- sim --> BUD["orçamento 300 por run&lt;br/&gt;0,2 s entre requisições&lt;br/&gt;429: cooldown"]
+      BUD -- "excedeu" --> DEF["deferred&lt;br/&gt;mantém última accessible"]
+      IMG -- não --> RES
+      BUD --> RES["resultado"]
+      DEF --> RES
+      RES --> FB{"declarada falhou?"}
+      FB -- sim --> FALL["fallback: próxima candidata"]
+      FB -- não --> SIB["herda de canal irmão&lt;br/&gt;907 streams"]
+      FALL --> SIB
+      SIB --> ADOPT["reescreve tvg-logo&lt;br/&gt;2.306 streams adotaram"]
+      ADOPT --> OUT[("logo_report.json&lt;br/&gt;logo_unmatched.json")]
 
       classDef stage fill:#0f3d2e,stroke:#3fb950,color:#e6edf3
       classDef warn fill:#3d2e0f,stroke:#d29922,color:#e6edf3
-      class PARSE,RESOLVE,GET,VERIFY,OUT stage
-      class INDEX,R warn
+      class CAND,SCAN,BUD,FALL,SIB,ADOPT stage
+      class MEM,IMG,FB warn
     </div>
-    <div class="note">Comando: <code>logos</code>. Ligável por <code>IPTV_LOGO_SCAN</code>; roda sobre
-      <code>functional.m3u</code> (não sobre o normalizado, para não validar imagens de streams rejeitados).
+    <div class="note">
+      Correções de 23/09: <strong>(1)</strong> um ETag com surrogate UTF-8 abortava a gravação de todas as
+      observações do run. <strong>(2)</strong> <code>deferred</code> do imgur apagava a última logo
+      acessível; agora ela é mantida, estimativa de +774 streams. Próximos ganhos: orçamento do imgur
+      (5.566 adiadas) e as <code>alias_suggestions</code> de <code>logo_unmatched.json</code>
+      (12.614 entradas sem match).
     </div>
   </div>
 
-  <!-- ============ 6. QoS / PREDITIVO / LIVE ============ -->
+  <!-- ============ 7. QoS / PREDITIVO / LIVE ============ -->
   <div class="panel" id="tab-qos">
     <h2>QoS, preditivo e guia live</h2>
     <div class="desc">
-      Camadas analíticas sobre o histórico de validação e o catálogo: QoS (<code>src/iptv_qos.py</code>)
-      classifica streams por latência/disponibilidade, o preditivo (<code>src/iptv_predictive.py</code>)
-      sinaliza risco com base em tendências históricas e o guia live (<code>src/iptv_live.py</code>)
-      cruza entradas com horários de programação.
+      Camadas analíticas sobre o resultado da validação. QoS (<code>src/iptv_qos.py</code>) mede o quilate
+      por latência e disponibilidade. O preditivo (<code>src/iptv_predictive.py</code>) aponta ferrugem. O
+      guia live (<code>src/iptv_live.py</code>) cruza canais com EPG.
     </div>
     <div class="mermaid">
       flowchart TD
       subgraph QOS["QoS"]
-      HIST["`histórico de URLs&lt;br/&gt;data/archive + reports`"] --> QREP["`build_qos_report&lt;br/&gt;latência, disponibilidade, percentis`"]
-      QREP --> TIER{"tier por score"}
-      TIER -- melhor por canal --> QBEST["_recommend_best_per_channel"]
-      QBEST --> QOUT["`qos_best.m3u&lt;br/&gt;playlists/current/`"]
-      TIER --> QWRITE["write_qos_report"]
+      HIST["histórico + latência do run"] --> QREP["build_qos_report"]
+      QREP --> TIER{"tier&lt;br/&gt;excellent, good,&lt;br/&gt;marginal, poor"}
+      TIER --> QBEST["melhor por canal"]
+      QBEST --> QOUT["qos_best.m3u"]
       end
       subgraph PRED["Preditivo"]
-      PHIST["histórico + latência"] --> SIG["`_signals&lt;br/&gt;risco por URL`"]
-      SIG --> RISK["_risk_tier"]
-      RISK --> AR["`at_risk.m3u&lt;br/&gt;candidatos a queda`"]
-      AR --> GRACE["`functional_grace.json&lt;br/&gt;hysteresis p/ validate`"]
+      PHIST["histórico de 6 dias"] --> SIG["sinais de risco"]
+      SIG --> RISK["high, medium, low"]
+      RISK --> AR["at_risk.m3u"]
       end
       subgraph LIVE["Guia live"]
-      FUNC2["functional.m3u"] --> LG2["`build_live_guide_report&lt;br/&gt;canal + slot de horário`"]
-      LG2 --> LOUT["`live.m3u&lt;br/&gt;playlists/current/`"]
+      FUNC2["functional.m3u + EPG"] --> LG2["build_live_guide_report"]
+      LG2 --> LOUT["live.m3u"]
       end
 
       classDef stage fill:#0f3d2e,stroke:#3fb950,color:#e6edf3
       classDef warn fill:#3d2e0f,stroke:#d29922,color:#e6edf3
-      class QREP,QBEST,QWRITE,SIG,RISK,LG2 stage
+      class QREP,QBEST,SIG,RISK,LG2 stage
       class TIER warn
     </div>
-    <div class="note">SLOs e diagnóstico: <code>src/iptv_diagnostics.py</code> avalia metas de
-      <code>config/slo.json</code> a partir de eventos (<code>src/iptv_events.py</code>).
-    </div>
   </div>
 
-  <!-- ============ 7. CATÁLOGO ============ -->
+  <!-- ============ 8. CATÁLOGO ============ -->
   <div class="panel" id="tab-catalog">
-    <h2>Catálogo &amp; publicação — <code>src/iptv_catalog.py</code></h2>
+    <h2>Catálogo e publicação — o livro-razão</h2>
     <div class="desc">
-      O catálogo SQLite (<code>data/catalog.db</code>) é o estado de longo prazo: sanitiza URLs
-      (fingerprints, sem segredos), promove runs por evidência e mantém ponteiros atômicos com
-      rollback. Fluxo de promoção: export → compare → promote → activate → advance.
+      <code>data/catalog.db</code> guarda fatos de cada run, sem URLs com segredo (HMAC e refs saneadas).
+      Tabelas: <code>pipeline_runs</code>, <code>sources</code>, <code>source_fetches</code>,
+      <code>streams</code>, <code>stream_variants</code>, <code>stream_origins</code>,
+      <code>validation_results</code>, <code>channel_resolutions</code>, <code>logo_assets</code>,
+      <code>logo_observations</code>. É a base natural do cofre proposto na aba 1.
     </div>
     <div class="mermaid">
       flowchart TD
-      RUN["`run publicado&lt;br/&gt;playlists/snapshots/(run_id)`"] --> EXP["`catalog-export&lt;br/&gt;gera candidato M3U`"]
-      EXP --> CMP["`catalog-compare&lt;br/&gt;candidato vs snapshot`"]
-      CMP --> REQ{"`evidência?&lt;br/&gt;≥7 runs&lt;br/&gt;catalog-cutover-status`"}
-      REQ -- não --> STOP["aguarda mais runs"]
-      REQ -- sim --> PROM["`catalog-promote&lt;br/&gt;ponteiro atômico`"]
-      PROM --> ACT["`catalog-activate&lt;br/&gt;modo active + rollback legado`"]
-      ACT --> ADV2["`catalog-advance&lt;br/&gt;avança pointer&lt;br/&gt;(daily automático)`"]
-      ACT --> RB["`catalog-rollback&lt;br/&gt;restaura pointer anterior`"]
-      ADV2 --> PTR["playlists/catalog-active.json"]
-      PTR --> STORE[("`data/catalog.db&lt;br/&gt;CatalogStore`")]
-      STORE --> STATS2["catalog-stats / verify / compact"]
-      STORE --> BACKFILL["`catalog-backfill-structure&lt;br/&gt;v3 / legado`"]
+      ST["merge, normalize, validate, logos"] -->|"fatos"| STORE[("catalog.db")]
+      STORE --> REL["source_reliability&lt;br/&gt;F6 tendência"]
+      STORE --> STAB["catalog_stability_stats&lt;br/&gt;sempre ok, morto, oscilando"]
+      STORE --> SUG["suggest_blocked_hosts&lt;br/&gt;suggest_collapsed_hosts"]
+      STORE --> EXP["catalog-export&lt;br/&gt;candidato M3U"]
+      EXP --> CMP["catalog-compare"]
+      CMP --> PROM["promote → activate"]
+      PROM --> ADV["advance no daily"]
+      PROM --> RB["rollback"]
+      ADV --> PTR["catalog-active.json"]
+      STORE --> MAINT["compact, retenção de runs"]
+      RUN["snapshot publicado"] --> PTR2["playlists/current.json"]
+      PTR2 --> CONS["Hub, PWA, Android"]
 
       classDef stage fill:#0f3d2e,stroke:#3fb950,color:#e6edf3
-      classDef warn fill:#3d2e0f,stroke:#d29922,color:#e6edf3
-      class EXP,CMP,PROM,ACT,ADV2,STATS2,BACKFILL stage
-      class REQ warn
+      classDef pub fill:#2e0f3d,stroke:#bc8cff,color:#e6edf3
+      class REL,STAB,SUG,EXP,CMP,PROM,ADV,MAINT stage
+      class STORE,PTR,PTR2 pub
     </div>
-    <div class="note">Segurança: <code>sanitize_url</code> / <code>catalog_url_key</code> — URLs
-      privadas nunca vazam para relatórios; exportação usa refs sanitizadas.</div>
   </div>
 
-  <!-- ============ 8. OPS ============ -->
+  <!-- ============ 9. OPS ============ -->
   <div class="panel" id="tab-ops">
-    <h2>Operações — Control Room, Ops runtime, hub</h2>
+    <h2>Operações — capataz, rádio e painel</h2>
     <div class="desc">
-      Camada operacional que observa e controla o pipeline: servidor de control room
-      (<code>src/control_room_server.py</code>), runtime de automação (<code>src/iptv_ops.py</code>),
-      eventos estruturados (<code>src/iptv_events.py</code>) e diagnóstico de SLOs.
+      O Control Room (<code>src/control_room_server.py</code>) serve API e Hub. O bot
+      (<code>tools/ci/telegram_bot.py</code>) dispara jobs e envia alertas. <code>publish_status.py</code>
+      publica o estado a cada minuto. O watchdog cobra SLOs de <code>config/slo.json</code>.
     </div>
     <div class="mermaid">
       flowchart TD
-      PIPE["`iptv_pipeline.py&lt;br/&gt;daily + comandos`"] --> EV["`iptv_events.py&lt;br/&gt;eventos JSON por dia`"]
-      EV --> DIAG["`iptv_diagnostics.py&lt;br/&gt;SLOs config/slo.json&lt;br/&gt;process/api/contract/network/cache/renderer`"]
-      DIAG --> RELAT2["`relatório de SLOs&lt;br/&gt;format_text`"]
-      OPS["`iptv_ops.py&lt;br/&gt;OpsRuntime&lt;br/&gt;automação operacional`"] --> PIPE
-      OPS --> CONTROL["`control_room_server.py&lt;br/&gt;ControlRoomHTTPServer&lt;br/&gt;painel + API local`"]
-      CONTROL --> DASH2[("`Dashboard HTML&lt;br/&gt;data/dashboard/`")]
-      HUB["`streamworks_hub.py&lt;br/&gt;hub + launch desktop`"] --> PIPE
-      RELAT2 --> DASH2
+      PIPE["pipeline-runner"] --> EV["logs + run-state&lt;br/&gt;pipeline-status.json"]
+      EV --> PUB["publish_status.py&lt;br/&gt;cada minuto"]
+      PUB --> BOT["telegram-bot&lt;br/&gt;progresso a cada 10 min"]
+      EV --> WD["watchdog.sh&lt;br/&gt;SLOs"]
+      WD --> BOT
+      BOT -->|"/full /trigger /blockhosts"| Q[("pipeline-queue")]
+      Q --> PIPE
+      PIPE --> CR["control-room&lt;br/&gt;API v2 + Hub"]
+      CR --> HUB["Hub desktop / PWA"]
+      CR --> AND["Android&lt;br/&gt;snapshot publicado"]
 
       classDef stage fill:#0f3d2e,stroke:#3fb950,color:#e6edf3
-      class EV,DIAG,OPS,CONTROL,HUB stage
-    </div>
-    <div class="note">Ponteiros e snapshots: <code>playlists/current.json</code>,
-      <code>playlists/catalog-active.json</code>, rollback atômico via <code>catalog-rollback</code>.
+      classDef pub fill:#2e0f3d,stroke:#bc8cff,color:#e6edf3
+      class PIPE,PUB,BOT,WD,CR stage
+      class Q,EV pub
     </div>
   </div>
 
@@ -514,30 +930,32 @@
       flowchart: { curve: "basis", nodeSpacing: 45, rankSpacing: 55 }
     });
 
-    // Renderização sob demanda: cada diagrama só é desenhado quando o
-    // painel correspondente fica visível (display:block). Renderizar com
-    // o container em display:none produz SVGs quebrados/zerados no
+    // Renderização sob demanda: cada painel pode ter vários diagramas, e cada
+    // um só é desenhado quando o painel fica visível (display:block).
+    // Renderizar com o container em display:none produz SVGs quebrados no
     // Mermaid, que é a causa mais comum de "diagrama não aparece".
     var renderedPanels = {};
     var mermaidCounter = 0;
 
     async function renderPanel(panel) {
       if (!panel || renderedPanels[panel.id]) return;
-      var container = panel.querySelector(".mermaid");
-      if (!container) return;
-      var source = container.textContent.trim();
-      try {
-        var graphId = "mmd-diagram-" + (++mermaidCounter);
-        var result = await mermaid.render(graphId, source);
-        container.innerHTML = result.svg;
-        renderedPanels[panel.id] = true;
-      } catch (err) {
-        console.error("Erro ao renderizar Mermaid em " + panel.id, err);
-        container.innerHTML =
-          '<pre style="color:#f85149;white-space:pre-wrap;text-align:left;">' +
-          "Erro ao renderizar diagrama: " +
-          (err && err.message ? err.message : String(err)) +
-          "</pre>";
+      renderedPanels[panel.id] = true;
+      var containers = panel.querySelectorAll(".mermaid");
+      for (var i = 0; i < containers.length; i++) {
+        var container = containers[i];
+        var source = container.textContent.trim();
+        try {
+          var graphId = "mmd-diagram-" + (++mermaidCounter);
+          var result = await mermaid.render(graphId, source);
+          container.innerHTML = result.svg;
+        } catch (err) {
+          console.error("Erro ao renderizar Mermaid em " + panel.id, err);
+          container.innerHTML =
+            '<pre style="color:#f85149;white-space:pre-wrap;text-align:left;">' +
+            "Erro ao renderizar diagrama: " +
+            (err && err.message ? err.message : String(err)) +
+            "</pre>";
+        }
       }
     }
 
