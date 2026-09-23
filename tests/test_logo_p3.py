@@ -644,6 +644,109 @@ def test_logo_stage_revalidates_expired_asset_with_http_validators(
     assert report["statuses"] == {"accessible": 1}
 
 
+def test_logo_stage_keeps_last_accessible_logo_when_budget_defers(
+    project_env, monkeypatch
+):
+    current = project_env["current"]
+    logo = "https://i.imgur.com/channel.png"
+    current.joinpath("normalized.m3u").write_text(
+        make_m3u(("one", "Canal", "https://stream.example/live.m3u8")).replace(
+            'group-title="Test"', f'group-title="Test" tvg-logo="{logo}"'
+        ),
+        encoding="utf-8",
+    )
+    # ETag em Latin-1 chega do aiohttp com surrogate e não pode abortar o
+    # registro das observações do run.
+    monkeypatch.setattr(
+        iptv_pipeline,
+        "run_logo_scan",
+        lambda **_kwargs: {
+            logo: LogoResult(
+                logo, "accessible", "image/png", 12, http_status=200, etag='"v\udce9"'
+            )
+        },
+    )
+    first = iptv_pipeline.scan_logos(current / "normalized.m3u")
+    assert first["statuses"] == {"accessible": 1}
+    with CatalogStore(project_env["data"] / "catalog.db") as store:
+        store.connection.execute(
+            "UPDATE logo_observations SET expires_at='2000-01-01T00:00:00+00:00'"
+        )
+
+    monkeypatch.setattr(
+        iptv_pipeline,
+        "run_logo_scan",
+        lambda **_kwargs: {logo: LogoResult(logo, "deferred", error="host_budget")},
+    )
+    second = iptv_pipeline.scan_logos(current / "normalized.m3u")
+    assert second["statuses"] == {"accessible": 1}
+    assert second["cached"] == 1
+    with CatalogStore(project_env["data"] / "catalog.db") as store:
+        # A validade vencida é mantida para a URL voltar à fila do orçamento.
+        expires = {
+            row[0]
+            for row in store.connection.execute(
+                "SELECT expires_at FROM logo_observations"
+            )
+        }
+        assert expires == {"2000-01-01T00:00:00+00:00"}
+        # Observações "deferred" antigas não escondem o último accessible.
+        store.connection.execute(
+            "UPDATE logo_observations SET status='deferred', "
+            "checked_at='2999-01-01T00:00:00+00:00' WHERE run_id=?",
+            (second["run_id"],),
+        )
+    third = iptv_pipeline.scan_logos(current / "normalized.m3u")
+    assert third["statuses"] == {"accessible": 1}
+
+
+def test_logo_scan_queue_starts_with_never_checked_and_stalest(
+    project_env, monkeypatch
+):
+    current = project_env["current"]
+    logos = [f"https://i.imgur.com/{name}.png" for name in ("a", "b", "c")]
+    rows = [
+        (f"s{index}", f"Canal {index}", f"https://stream.example/{index}.m3u8")
+        for index in range(3)
+    ]
+    playlist = make_m3u(*rows)
+    for index, logo in enumerate(logos):
+        playlist = playlist.replace(
+            f'tvg-id="s{index}"', f'tvg-id="s{index}" tvg-logo="{logo}"', 1
+        )
+    current.joinpath("normalized.m3u").write_text(playlist, encoding="utf-8")
+    monkeypatch.setattr(
+        iptv_pipeline,
+        "run_logo_scan",
+        lambda **kwargs: {
+            url: LogoResult(url, "accessible", "image/png", 1, http_status=200)
+            for url in kwargs["urls"]
+        },
+    )
+    iptv_pipeline.scan_logos(current / "normalized.m3u")
+    with CatalogStore(project_env["data"] / "catalog.db") as store:
+        store.connection.execute(
+            "UPDATE logo_observations SET expires_at='2000-01-01T00:00:00+00:00', "
+            "checked_at=CASE WHEN logo_key=(SELECT logo_key FROM logo_assets "
+            "WHERE original_url_ref LIKE '%/a.png') THEN '2026-01-02' "
+            "ELSE '2026-01-01' END"
+        )
+        # "c" nunca foi observada: deve abrir a fila.
+        store.connection.execute(
+            "DELETE FROM logo_observations WHERE logo_key=(SELECT logo_key "
+            "FROM logo_assets WHERE original_url_ref LIKE '%/c.png')"
+        )
+    seen: list[list[str]] = []
+
+    def record(**kwargs):
+        seen.append(list(kwargs["urls"]))
+        return {url: LogoResult(url, "deferred") for url in kwargs["urls"]}
+
+    monkeypatch.setattr(iptv_pipeline, "run_logo_scan", record)
+    iptv_pipeline.scan_logos(current / "normalized.m3u")
+    assert seen[0] == [logos[2], logos[1], logos[0]]
+
+
 def test_logo_catalog_never_persists_query_values(project_env, monkeypatch):
     current = project_env["current"]
     logo = "https://logos.example/channel.png?token=top-secret&size=large"

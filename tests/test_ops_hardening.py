@@ -150,6 +150,26 @@ def test_suggest_and_apply_blocked_hosts(project_env):
     assert iptv_pipeline.suggest_blocked_hosts(runs=2, min_streams=3) == []
 
 
+def test_run_windows_ignore_completed_runs_without_validation(project_env):
+    results = []
+    for offset in (1, 2):
+        results.append((offset, "https://dead.example/a.ts", False))
+        results.append((offset, "https://alive.example/a.ts", True))
+    _seed_catalog(project_env["data"], results)
+    # Runs de VOD/manutenção terminam "completed" sem validar streams; antes
+    # ocupavam a janela e zeravam estabilidade e sugestões de bloqueio.
+    with CatalogStore(project_env["data"] / "catalog.db") as catalog:
+        with catalog.transaction():
+            run = PipelineRun("run-vod", "2026-07-20T00:00:00", "cfg")
+            catalog.upsert_run(run, status="completed", finished_at=run.started_at)
+
+    stats = iptv_pipeline.catalog_stability_stats(runs=2)
+    assert stats["persistent_dead"] == 1
+    assert stats["always_ok"] == 1
+    suggestions = iptv_pipeline.suggest_blocked_hosts(runs=2, min_streams=1)
+    assert [s["host"] for s in suggestions] == ["dead.example"]
+
+
 def test_host_concentration_alerts_on_big_host_drop(project_env):
     current = project_env["current"]
 

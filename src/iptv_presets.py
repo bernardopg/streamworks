@@ -27,6 +27,9 @@ VALIDATION_PRESETS: dict[str, dict[str, int]] = {
     "sweet-daily": {"workers": 16, "timeout": 18},
 }
 DEFAULT_FULL_PRESET = "sweet-full"
+# Um preset para tudo: daily agendado, /trigger e /full. Em 2026-09-23 o
+# sweet-full publicou 18.208 streams contra 10.884 do sweet-daily no mesmo dia.
+DEFAULT_PIPELINE_PRESET = DEFAULT_FULL_PRESET
 
 # Texto da aba Validar do Hub. Descreve para que cada preset serve, não os
 # números (workers/timeout), que a UI já mostra ao lado.

@@ -106,6 +106,8 @@ def test_status_trigger_and_logs_paths(bot, monkeypatch) -> None:
     monkeypatch.setattr(bot, "enqueue_job", enqueue)
     assert "enfileirado" in bot.cmd_trigger("overpowered")
     assert requests[-1] == ("daily", "overpowered", False)
+    assert "sweet-full" in bot.cmd_trigger()
+    assert requests[-1] == ("daily", "sweet-full", False)
     assert "Full-validation enfileirada" in bot.cmd_full()
     assert requests[-1] == ("full", "sweet-full", False)
     assert "Cooldown ignorado" in bot.cmd_full("thorough force")

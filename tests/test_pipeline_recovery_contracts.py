@@ -157,7 +157,7 @@ def test_apply_quarantine_only_comments_exact_suggestions(project_env) -> None:
         == 1
     )
     content = sources.read_text(encoding="utf-8")
-    assert f"# {selected} (quarentena: 2% valido 2026-07-22)" in content
+    assert f"# {selected} (quarentena: 2% valido, cofre 0 2026-07-22)" in content
     assert untouched in content
 
 

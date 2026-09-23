@@ -49,6 +49,7 @@ from iptv_catalog import (
     atomic_write_json,
     canonical_group_label,
     canonicalize_stream_url,
+    catalog_url_key,
     catalog_variant_fingerprint,
     classify_category,
     normalize_channel_title,
@@ -56,6 +57,7 @@ from iptv_catalog import (
     run_metadata,
     sanitize_url,
 )
+from iptv_catalog import _SENSITIVE_QUERY_KEY as _TOKEN_QUERY_KEY
 from iptv_http import (
     AdaptiveHostController,
     FailureKind,
@@ -71,6 +73,7 @@ from iptv_vod import VodClassification, build_vod_database, classify_vod
 from iptv_vod_metadata import DEFAULT_CACHE_PATH as VOD_METADATA_CACHE
 from iptv_vod_metadata import DEFAULT_STATE_PATH as VOD_ENRICH_STATE
 from iptv_vod_metadata import enrich_from_env
+from iptv_vault import StreamVault, VaultPolicy
 from iptv_logo import (
     ChannelLogoIndex,
     LogoResult,
@@ -551,6 +554,10 @@ DEFAULT_HOST_PREFILTER_TIMEOUT = int(os.environ.get("IPTV_HOST_PREFILTER_TIMEOUT
 # pulamos os streams restantes daquele host sem sondá-los. Códigos HTTP reais
 # (404/403) NÃO abrem o circuito: respondem rápido e provam que o host vive.
 DEFAULT_HOST_CIRCUIT_BREAKER = _env_flag("IPTV_HOST_CIRCUIT_BREAKER", True)
+# Cofre de streams (``iptv_vault``): URLs com falhas seguidas descansam fora da
+# bateia com reteste espaçado (7, 14, 28, 56 dias). Vale para daily, full e
+# disparos manuais; 0 volta a testar tudo a cada run.
+DEFAULT_STREAM_VAULT = _env_flag("IPTV_STREAM_VAULT", True)
 DEFAULT_HOST_CIRCUIT_THRESHOLD = int(
     os.environ.get("IPTV_HOST_CIRCUIT_THRESHOLD", "12")
 )
@@ -1909,12 +1916,17 @@ def suggest_quarantine(
                     "fresh_success_rate" in row
                 )
                 if has_fresh_metrics:
-                    tested = int(row.get("fresh_tested", 0) or 0)
+                    # Streams descansando no cofre falharam em runs seguidos:
+                    # são evidência fresca de terra, não ausência de sinal. Sem
+                    # somá-los, a taxa de uma fonte ruim subiria justamente
+                    # porque o cofre parou de testá-la.
+                    vault_skipped = int(row.get("vault_skipped", 0) or 0)
+                    tested = int(row.get("fresh_tested", 0) or 0) + vault_skipped
                     valid = int(row.get("fresh_valid", 0) or 0)
                     fresh_rate = row.get("fresh_success_rate")
                     success_rate = (
                         float(fresh_rate)
-                        if fresh_rate not in (None, "")
+                        if fresh_rate not in (None, "") and not vault_skipped
                         else (valid / tested * 100 if tested else 0.0)
                     )
                 else:
@@ -1984,23 +1996,149 @@ def _attach_source_lines(
     return suggestions
 
 
+VAULT_SOURCE_NAME = "streamworks-vault"
+
+
+def _is_tokenized_stream(url: str) -> bool:
+    """URL que só funciona enquanto a fonte reemite o link (token, assinatura).
+
+    Guardá-la no cofre sem a fonte seria guardar uma pepita que apodrece: o
+    token expira e ninguém mais entrega o link novo.
+    """
+    try:
+        query = urlsplit(url).query
+    except ValueError:
+        return True
+    return any(
+        _TOKEN_QUERY_KEY.search(key)
+        for key, _value in parse_qsl(query, keep_blank_values=True)
+    )
+
+
+def rescue_sources_to_vault(
+    sources: Iterable[str], *, dry_run: bool = False, date: str | None = None
+) -> dict[str, dict[str, int]]:
+    """Copia para o cofre (``vault.m3u``) os streams funcionais das *sources*.
+
+    Lê a playlist publicada, não o raw: só pepitas já validadas entram. URLs
+    tokenizadas são contadas e deixadas de fora (ver ``_is_tokenized_stream``).
+    Retorna ``{slug: {"rescued", "already", "tokenized"}}``; ``rescued`` inclui as
+    que já estavam no cofre. Com ``dry_run`` nada é gravado.
+    """
+    report = {
+        slugify(name): {"rescued": 0, "already": 0, "tokenized": 0}
+        for name in sources
+        if name
+    }
+    functional = CURRENT_DIR / "functional.m3u"
+    if not report or not functional.is_file():
+        return report
+    vault_path = stream_vault_playlist_path()
+    kept: dict[str, Entry] = {}
+    if vault_path.is_file():
+        for entry in iter_playlist_file(vault_path):
+            kept[canonicalize_stream_url(entry.url).cache_key] = entry
+    added = 0
+    today = date or today_str()
+    for entry in iter_playlist_file(functional):
+        origin = entry.attrs.get("iptv-source") or entry.source
+        stats = report.get(slugify(origin))
+        if stats is None:
+            continue
+        if _is_tokenized_stream(entry.url):
+            stats["tokenized"] += 1
+            continue
+        stats["rescued"] += 1
+        key = canonicalize_stream_url(entry.url).cache_key
+        if key in kept:
+            stats["already"] += 1
+            continue
+        attrs = dict(entry.attrs)
+        attrs["iptv-source"] = VAULT_SOURCE_NAME
+        attrs["iptv-vault-origin"] = origin
+        attrs["iptv-vault-added"] = today
+        kept[key] = replace(
+            entry,
+            source=VAULT_SOURCE_NAME,
+            source_group="vault",
+            attrs=attrs,
+            raw_extinf="",
+            catalog_extinf="",
+            title_rendered=True,
+        )
+        added += 1
+    if added and not dry_run:
+        vault_path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = vault_path.with_name(f".{vault_path.name}.tmp")
+        write_playlist(
+            temporary,
+            kept.values(),
+            "StreamWorks Vault",
+            "Streams resgatados de fontes aposentadas",
+        )
+        os.replace(temporary, vault_path)
+    return report
+
+
 def apply_quarantine(
-    suggestions: list[dict[str, object]], date: str | None = None
+    suggestions: list[dict[str, object]],
+    date: str | None = None,
+    *,
+    protect_tokenized: bool = False,
 ) -> int:
-    """Comenta em config/sources.txt as fontes de *suggestions*; retorna quantas foram comentadas."""
+    """Comenta em config/sources.txt as fontes de *suggestions*; retorna quantas foram comentadas.
+
+    Antes de comentar, os streams funcionais da fonte vão para o cofre: a
+    jazida sai do fetch, as pepitas continuam na vitrine. Com
+    ``protect_tokenized`` (automação), uma fonte que ainda entrega streams
+    tokenizados válidos fica ativa, porque sem ela o link não se renova.
+    """
     if not suggestions:
         return 0
     today = date or today_str()
     sources_path = CONFIG_DIR / "sources.txt"
     lines = sources_path.read_text(encoding="utf-8").splitlines()
-    by_line = {s["line"]: s for s in suggestions}
+
+    def names(item: dict[str, object]) -> list[str]:
+        return [
+            str(item.get(key) or "")
+            for key in ("source", "config_name")
+            if item.get(key)
+        ]
+
+    preview = rescue_sources_to_vault(
+        [name for item in suggestions for name in names(item)],
+        dry_run=True,
+        date=today,
+    )
+
+    def rescue_of(item: dict[str, object]) -> dict[str, int]:
+        totals = {"rescued": 0, "already": 0, "tokenized": 0}
+        for slug in {slugify(name) for name in names(item)}:
+            for key, value in preview.get(slug, {}).items():
+                totals[key] += value
+        return totals
+
+    accepted = [
+        item
+        for item in suggestions
+        if not (protect_tokenized and rescue_of(item)["tokenized"])
+    ]
+    if not accepted:
+        return 0
+    rescue_sources_to_vault(
+        [name for item in accepted for name in names(item)], date=today
+    )
+    by_line = {s["line"]: s for s in accepted}
     applied = 0
     new_lines: list[str] = []
     for line in lines:
         info = by_line.get(line)
         if info is not None:
+            rescued = rescue_of(info)["rescued"]
             new_lines.append(
-                f"# {line} (quarentena: {info['success_rate']:.0f}% valido {today})"
+                f"# {line} (quarentena: {_coerce_float(info['success_rate']):.0f}% "
+                f"valido, cofre {rescued} {today})"
             )
             applied += 1
         else:
@@ -2093,6 +2231,7 @@ def source_reliability(runs: int = 10, min_total: int = 20) -> list[dict[str, ob
             WITH recent AS (
               SELECT run_id, ROW_NUMBER() OVER (ORDER BY started_at DESC) AS rn
               FROM pipeline_runs WHERE status='completed'
+                AND EXISTS (SELECT 1 FROM validation_results v WHERE v.run_id=pipeline_runs.run_id)
               ORDER BY started_at DESC LIMIT ?
             )
             SELECT so.source_id AS sid, r.rn AS rn,
@@ -2207,6 +2346,7 @@ def suggest_blocked_hosts(
                 WITH recent AS (
                   SELECT run_id FROM pipeline_runs
                   WHERE status='completed'
+                    AND EXISTS (SELECT 1 FROM validation_results v WHERE v.run_id=pipeline_runs.run_id)
                   ORDER BY started_at DESC LIMIT ?
                 )
                 SELECT s.host,
@@ -2270,6 +2410,7 @@ def suggest_collapsed_hosts(
                      ROW_NUMBER() OVER (ORDER BY started_at DESC) AS rn
               FROM pipeline_runs
               WHERE status='completed'
+                AND EXISTS (SELECT 1 FROM validation_results v WHERE v.run_id=pipeline_runs.run_id)
               ORDER BY started_at DESC LIMIT ?
             )
             SELECT s.host AS host, r.rn AS rn,
@@ -4649,6 +4790,11 @@ def merge_playlists(
     out_dir.mkdir(parents=True, exist_ok=True)
 
     files = list(iter_playlist_files(input_root)) if input_root.exists() else []
+    # O cofre é uma jazida própria: entra no merge como qualquer fonte baixada,
+    # e seus streams passam pela mesma bateia e pelo mesmo estado do cofre.
+    vault_playlist = stream_vault_playlist_path()
+    if DEFAULT_STREAM_VAULT and vault_playlist.is_file():
+        files.append(vault_playlist)
     if dry_run is None:
         dry_run = _env_flag("IPTV_DEDUP_DRY_RUN", False)
     allowlist = {
@@ -5881,6 +6027,13 @@ def scan_logos(input_file: Path | None = None) -> dict[str, object]:
         )
         if not to_scan:
             return
+        # O orçamento por host (i.imgur.com: 300 de ~5 mil URLs por run) é gasto
+        # na ordem da fila. Nunca checadas e observações mais antigas primeiro
+        # fazem o orçamento girar pelo acervo, em vez de revalidar sempre o
+        # mesmo começo da playlist.
+        to_scan.sort(
+            key=lambda url: str((latest_by_url.get(url) or {}).get("checked_at") or "")
+        )
         validators = {
             url: (
                 str(latest_by_url[url].get("etag") or ""),
@@ -5913,18 +6066,36 @@ def scan_logos(input_file: Path | None = None) -> dict[str, object]:
             ),
         )
         for url, result in scanned.items():
-            if result.status != "not_modified" or url not in latest_by_url:
+            previous = latest_by_url.get(url)
+            # Adiado pelo orçamento do host (i.imgur.com ~5 mil URLs vs 300
+            # requisições/run): mantém a última logo acessível, ainda vencida,
+            # em vez de derrubar o stream para "sem logo". A validade antiga é
+            # preservada (cached_urls) para a URL voltar à fila do orçamento.
+            stale_accessible = (
+                result.status == "deferred"
+                and previous is not None
+                and previous.get("status") == "accessible"
+            )
+            if previous is None or (
+                result.status != "not_modified" and not stale_accessible
+            ):
                 results[url] = result
                 continue
-            previous = latest_by_url[url]
-            revalidated_not_modified += 1
+            if stale_accessible:
+                cached_urls.add(url)
+            else:
+                revalidated_not_modified += 1
             results[url] = LogoResult(
                 url=url,
                 status=str(previous["status"]),
                 content_type=str(previous["content_type"] or ""),
                 bytes_count=int(cast(Any, previous["bytes"] or 0)),
                 sha256=str(previous["sha256"] or ""),
-                http_status=304,
+                http_status=(
+                    304
+                    if not stale_accessible
+                    else cast(Any, previous.get("http_status"))
+                ),
                 error="",
                 duration_ms=result.duration_ms,
                 final_url=result.final_url or str(previous["final_url_ref"] or ""),
@@ -6571,10 +6742,22 @@ def _is_untested_skip(detail: str) -> bool:
     """
     return (
         detail.startswith(
-            ("[host-prefilter]", "[circuit-breaker]", "[unsupported-drm]")
+            ("[host-prefilter]", "[circuit-breaker]", "[unsupported-drm]", "[vault]")
         )
         or "failure=skipped_host" in detail
     )
+
+
+def stream_vault_path() -> Path:
+    """Estado do cofre; resolvido na chamada para seguir ``DATA_DIR``."""
+    configured = os.environ.get("IPTV_STREAM_VAULT_PATH", "")
+    return Path(configured) if configured else DATA_DIR / "stream_vault.db"
+
+
+def stream_vault_playlist_path() -> Path:
+    """Jazida própria: pepitas resgatadas de fontes aposentadas."""
+    configured = os.environ.get("IPTV_STREAM_VAULT_PLAYLIST", "")
+    return Path(configured) if configured else DATA_DIR / "vault" / "vault.m3u"
 
 
 def _grace_key(url: str) -> str:
@@ -6671,6 +6854,8 @@ def _summarize_validation_outcomes(
                 if detail.startswith("[host-prefilter]")
                 else "unsupported_drm"
                 if detail.startswith("[unsupported-drm]")
+                else "vault_rejected"
+                if detail.startswith("[vault]")
                 else "host_circuit"
             )
             not_tested_reasons[reason] = not_tested_reasons.get(reason, 0) + 1
@@ -7112,10 +7297,36 @@ def validate_playlist(
     revalidate_threshold = int(DEFAULT_CACHE_REVALIDATE_SAMPLE_PCT * 100)
     revalidation_priority_urls: set[str] = set()
     drm_unsupported = 0
+    vault_keys: dict[str, str] = {}
+    vault_resting: dict[str, tuple[float, int]] = {}
+    vault_enabled = DEFAULT_STREAM_VAULT
+    if vault_enabled:
+        try:
+            vault_keys = {
+                entry.url: catalog_url_key(entry.url) for entry in entries_limited
+            }
+            with StreamVault(stream_vault_path()) as vault:
+                vault_resting = vault.resting(vault_keys.values())
+        except (sqlite3.Error, OSError) as exc:
+            feedback(f"validate: cofre desativado; {exc}", level="error")
+            vault_enabled = False
+    vault_skipped = 0
     for entry in entries_limited:
         if entry_uses_drm(entry):
             results.append((entry, False, "[unsupported-drm] license-required"))
             drm_unsupported += 1
+            continue
+        resting = vault_resting.get(vault_keys.get(entry.url, ""))
+        if resting is not None:
+            next_check = datetime.fromtimestamp(resting[0]).date().isoformat()
+            results.append(
+                (
+                    entry,
+                    False,
+                    f"[vault] rejeito ate {next_check} falhas={resting[1]}",
+                )
+            )
+            vault_skipped += 1
             continue
         cached = cached_by_url.get(entry.url)
         if cached is None:
@@ -7149,6 +7360,7 @@ def validate_playlist(
 
     feedback(
         f"validate: cache_hits={cache_hits}/{total_entries} "
+        f"cofre_descansando={vault_skipped} "
         f"cache_revalidar={len(cache_revalidation_selected)} "
         f"pendentes_para_teste={len(to_test)}"
     )
@@ -7929,6 +8141,34 @@ def validate_playlist(
                     f"catalog: nao foi possivel registrar validacao ({exc})",
                     level="warn",
                 )
+    vault_report: dict[str, object] = {
+        "enabled": vault_enabled,
+        "skipped": vault_skipped,
+        "transitions": {},
+        "states": {},
+    }
+    if vault_enabled:
+        try:
+            with StreamVault(stream_vault_path(), VaultPolicy.from_env()) as vault:
+                transitions = vault.record(
+                    (
+                        vault_keys.get(entry.url) or catalog_url_key(entry.url),
+                        ok,
+                        classify_validation_outcome(entry, ok, detail),
+                    )
+                    for entry, ok, detail in results
+                    if not _is_untested_skip(detail)
+                    and not detail.startswith("[cache]")
+                )
+                vault_report["transitions"] = dict(sorted(transitions.items()))
+                vault_report["states"] = dict(sorted(vault.stats().items()))
+            feedback(
+                f"validate: cofre descansando={vault_skipped} "
+                f"transicoes={vault_report['transitions']} "
+                f"estados={vault_report['states']}"
+            )
+        except (sqlite3.Error, OSError) as exc:
+            feedback(f"validate: cofre nao atualizado; {exc}", level="error")
     valid, grace_stats = _apply_functional_hysteresis(results)
     if grace_stats["held"] or grace_stats["expired"]:
         feedback(
@@ -8057,6 +8297,7 @@ def validate_playlist(
     source_failure_classes: dict[str, collections.Counter[str]] = {}
     source_hosts: dict[str, set[str]] = {}
     source_score: dict[str, float] = {}
+    source_vault_skipped: dict[str, int] = {}
     for entry, ok, detail in results:
         source = entry.source
         source_total[source] = source_total.get(source, 0) + 1
@@ -8065,6 +8306,8 @@ def validate_playlist(
             source_hosts.setdefault(source, set()).add(stat_host)
         if _is_untested_skip(detail):
             source_not_tested[source] = source_not_tested.get(source, 0) + 1
+            if detail.startswith("[vault]"):
+                source_vault_skipped[source] = source_vault_skipped.get(source, 0) + 1
             continue
         source_tested[source] = source_tested.get(source, 0) + 1
         if detail.startswith("[cache]"):
@@ -8176,6 +8419,7 @@ def validate_playlist(
                     sorted(source_failure_classes.get(source, {}).items())
                 ),
                 "not_tested": not_tested_source,
+                "vault_skipped": source_vault_skipped.get(source, 0),
                 "valid": valid_count,
                 "invalid": failure_count,
                 "success_rate": success,
@@ -8297,6 +8541,7 @@ def validate_playlist(
         "adaptive_hosts": adaptive_host_stats,
         "resource_samples": resource_summary,
         "circuit_skipped": circuit_skipped,
+        "stream_vault": vault_report,
         "async_preflight_deferred": async_preflight_deferred,
         "circuit_breaker_enabled": DEFAULT_HOST_CIRCUIT_BREAKER,
         "circuit_breaker_threshold": DEFAULT_HOST_CIRCUIT_THRESHOLD,
@@ -8419,6 +8664,7 @@ def validate_playlist(
                 "fresh_uptime_30d",
                 "fresh_days_30d",
                 "not_tested",
+                "vault_skipped",
                 "valid",
                 "invalid",
                 "success_rate",
@@ -8449,6 +8695,7 @@ def validate_playlist(
                     row.get("fresh_uptime_30d"),
                     row.get("fresh_days_30d"),
                     row["not_tested"],
+                    row["vault_skipped"],
                     row["valid"],
                     row["invalid"],
                     row["success_rate"],
@@ -11783,6 +12030,7 @@ def catalog_stability_stats(runs: int = 6) -> dict[str, object]:
             str(row[0])
             for row in catalog.connection.execute(
                 "SELECT run_id FROM pipeline_runs WHERE status='completed' "
+                "AND EXISTS (SELECT 1 FROM validation_results v WHERE v.run_id=pipeline_runs.run_id) "
                 "ORDER BY started_at DESC LIMIT ?",
                 (max(1, runs),),
             ).fetchall()

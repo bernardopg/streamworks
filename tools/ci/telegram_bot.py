@@ -33,7 +33,11 @@ from telegram_outbox import enqueue as enqueue_outbox
 
 ROOT = Path(os.environ.get("STREAMWORKS_ROOT", "/opt/streamworks"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
-from iptv_presets import DEFAULT_FULL_PRESET, VALIDATION_PRESETS  # noqa: E402
+from iptv_presets import (  # noqa: E402
+    DEFAULT_FULL_PRESET,
+    DEFAULT_PIPELINE_PRESET,
+    VALIDATION_PRESETS,
+)
 from iptv_vod_metadata import metadata_coverage  # noqa: E402
 
 ENV_FILE = ROOT / ".env"
@@ -625,7 +629,7 @@ def cmd_status() -> str:
         f"📊 StreamWorks — status\n\n{run_info}\n\n"
         f"📺 Streams funcionais: {functional_count():,}\n{_performance_line(stats)}\n"
         f"💽 Recursos: {up.strip() or 'indisponível'}\n\n"
-        "Atalhos: /logs 30 · /trigger balanced · /full balanced · /vodstatus"
+        "Atalhos: /logs 30 · /trigger · /full · /vodstatus"
     )
 
 
@@ -637,7 +641,7 @@ def _preset_or_error(arg: str, default: str) -> tuple[str, str | None]:
 
 
 def cmd_trigger(arg: str = "") -> str:
-    preset, error = _preset_or_error(arg, "overnight")
+    preset, error = _preset_or_error(arg, DEFAULT_PIPELINE_PRESET)
     if error:
         return error
     if pipeline_running():

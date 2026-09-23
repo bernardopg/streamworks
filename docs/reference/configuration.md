@@ -553,6 +553,14 @@ verificação de reprodução.
 | `IPTV_ACTIVE_DEFERRED_RETRY_LIMIT` | `2000` | Teto de candidatos da segunda passagem, priorizando URLs anteriormente válidas e aprovadas no preflight. O runner full sobrescreve com `STREAMWORKS_FULL_DEFERRED_RETRY_LIMIT` (padrão `15000` desde 2026-09-17, quando o run real mediu 11.241 candidatos e 10.000 deixaram 8.005 sem veredito). |
 | `IPTV_HOST_CIRCUIT_BREAKER` | `1` | Abre budget por host após falhas consecutivas; itens pulados são `not_tested`, nunca inválidos. |
 | `IPTV_HOST_CIRCUIT_PROBE_EVERY` | `50` | Intervalo de itens pulados entre sondas de meia-abertura. |
+| `IPTV_STREAM_VAULT` | `1` | Cofre de streams (`src/iptv_vault.py`). Stream com falhas frescas seguidas vira `rejeito` e descansa fora da validação até o reteste agendado; o pulo conta como `not_tested` com motivo `vault_rejected`, aceito pelos gates do full. `0` testa tudo a cada run. |
+| `IPTV_STREAM_VAULT_PATH` | `data/stream_vault.db` | Estado por stream (chave HMAC, sem URL). Compartilhado por daily, full e disparos manuais. |
+| `IPTV_STREAM_VAULT_PLAYLIST` | `data/vault/vault.m3u` | Jazida própria: streams funcionais resgatados de fontes em quarentena. Entra no merge como fonte `streamworks-vault`. |
+| `IPTV_STREAM_VAULT_DEFINITIVE_STREAK` | `3` | Falhas seguidas (404/410, TLS, DNS, conteúdo inválido, decoder) para virar `rejeito`. |
+| `IPTV_STREAM_VAULT_SOFT_STREAK` | `6` | Falhas seguidas de timeout, 401, 403 ou geo para virar `rejeito`: dependem de token, egress e horário. |
+| `IPTV_STREAM_VAULT_DEFINITIVE_DAYS` | `7` | Descanso inicial de um rejeito definitivo; dobra a cada reteste que falha. |
+| `IPTV_STREAM_VAULT_SOFT_DAYS` | `3` | Descanso inicial de um rejeito por falha branda. |
+| `IPTV_STREAM_VAULT_MAX_DAYS` | `56` | Teto do descanso. Um único ok devolve o stream a `ouro` e zera o histórico. |
 | `IPTV_FULL_GATE_MODE` | `enforcing` | `enforcing` grava `quality-*.json` e bloqueia promoção quando o gate falha; `audit` apenas avisa. |
 | `IPTV_FULL_MAX_TRANSIENT_PCT` | `20.0` | Teto de `transient_unresolved` do full gate; valores acima bloqueiam a promoção do snapshot. |
 | `IPTV_AUTO_QUARANTINE_TRANSIENT_HOSTS` | `0` | Com `1`, anexa hosts com circuito aberto a `blocked_hosts.txt` com TTL 14d. `0` só expõe `transient_host_suggestions` no relatório. |
@@ -754,8 +762,8 @@ streamworks validate --preset fast
 streamworks validate --preset turbo
 streamworks validate --preset max
 streamworks validate --preset overpowered  # 56 workers / 12s, para hosts com ampla RAM/CPU
-streamworks validate --preset sweet-full    # 32 workers / 14s, equilíbrio cobertura x tempo (default da full)
-streamworks validate --preset sweet-daily   # 16 workers / 24s, equilíbrio do daily com cache (default do daily)
+streamworks validate --preset sweet-full    # 32 workers / 14s, default do daily, do full e do /trigger
+streamworks validate --preset sweet-daily   # 16 workers / 18s, perfil antigo do daily (só explícito)
 streamworks full-validation --preset sweet-full
 ```
 

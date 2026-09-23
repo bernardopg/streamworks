@@ -11,7 +11,7 @@
 #   run_pipeline_remote.sh --no-notify     # sem Telegram (debug)
 #
 # Variáveis de ambiente (lidas de /opt/streamworks/.env):
-#   STREAMWORKS_PIPELINE_PRESET  sweet-daily | overnight | moderate | fast | ... (default: sweet-daily)
+#   STREAMWORKS_PIPELINE_PRESET  sweet-full | sweet-daily | overnight | ... (default: sweet-full)
 #   TELEGRAM_BOT_TOKEN           token do bot
 #   TELEGRAM_CHAT_ID             chat id de destino
 
@@ -46,7 +46,7 @@ STARTED_AT="$(now '+%Y-%m-%d %H:%M %Z')"
 STARTED_AT_DISPLAY="$(TZ="$DISPLAY_TZ" date '+%Y-%m-%d %H:%M %Z')"
 PIPELINE_LOCK="${STREAMWORKS_PIPELINE_LOCK:-/run/lock/streamworks-pipeline.lock}"
 
-PRESET="${STREAMWORKS_PIPELINE_PRESET:-sweet-daily}"
+PRESET="${STREAMWORKS_PIPELINE_PRESET:-sweet-full}"
 NOTIFY="yes"
 NOTIFY_SCRIPT="${ROOT}/tools/ci/notify_telegram.sh"
 RUN_UUID="${STREAMWORKS_RUN_ID:-$(python3 -c 'import uuid; print(uuid.uuid4())')}"
@@ -115,6 +115,25 @@ export STREAMWORKS_RUN_PRESET="$PRESET"
 export STREAMWORKS_RUN_SLOT="$RUN_SLOT"
 export STREAMWORKS_RUN_REQUESTED_BY="$REQUESTED_BY"
 export STREAMWORKS_EGRESS_ID
+# Mesmo perfil de validação do full para daily e disparos manuais. Em
+# 2026-09-23 o daily (sweet-daily, cache de inválidos por 3 dias, circuit
+# breaker) publicou 10.884 streams em 2h25 de validação; o full (sweet-full,
+# sem negativos reaproveitados) publicou 18.208 em 2h05. O cofre de streams
+# (IPTV_STREAM_VAULT) passou a tirar da bateia a terra comprovada, então não é
+# mais preciso reaproveitar negativo de 3 dias nem pular host no meio do run.
+# Cada valor continua sobrescrevível pelo .env.
+if [ "$PRESET" = "sweet-full" ]; then
+  export IPTV_HTTP_MAX_CONNECTIONS="${IPTV_HTTP_MAX_CONNECTIONS:-32}"
+  export IPTV_HTTP_PREFLIGHT_MAX_CONNECTIONS="${IPTV_HTTP_PREFLIGHT_MAX_CONNECTIONS:-64}"
+  export IPTV_HTTP_PREFLIGHT_BATCH_SIZE="${IPTV_HTTP_PREFLIGHT_BATCH_SIZE:-4000}"
+  export IPTV_CACHE_REUSE_INVALID="${IPTV_CACHE_REUSE_INVALID:-0}"
+  export IPTV_HOST_CIRCUIT_BREAKER="${IPTV_HOST_CIRCUIT_BREAKER_DAILY:-0}"
+  export IPTV_HOST_PREFILTER="${IPTV_HOST_PREFILTER_DAILY:-0}"
+  export IPTV_ACTIVE_DEFERRED_RETRIES="${IPTV_ACTIVE_DEFERRED_RETRIES:-1}"
+  export IPTV_ACTIVE_FIRST_PASS_TIMEOUT="${IPTV_ACTIVE_FIRST_PASS_TIMEOUT:-8}"
+  export IPTV_ACTIVE_DEFERRED_RETRY_TIMEOUT="${IPTV_ACTIVE_DEFERRED_RETRY_TIMEOUT:-24}"
+  export IPTV_ACTIVE_DEFERRED_RETRY_LIMIT="${STREAMWORKS_DAILY_DEFERRED_RETRY_LIMIT:-15000}"
+fi
 PYTHON="${VENV}/bin/python"
 notificar() {
   local event_type="$1"

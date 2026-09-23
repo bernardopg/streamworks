@@ -41,6 +41,7 @@ echo "StreamWorks source-health — $(date '+%F %T %Z') (lock aguardado: ${waite
 
 SUMMARY="$(PYTHONPATH="${ROOT}/src" "$PYTHON" - <<'PY'
 from iptv_pipeline import (
+    CONFIG_DIR,
     apply_quarantine,
     apply_revival,
     suggest_blocked_hosts,
@@ -52,22 +53,31 @@ from iptv_pipeline import (
 lines = []
 errors = 0
 try:
-    suggestions = suggest_quarantine()
-    # Limiar duro (low_rate) e volume inteiramente pulado pelo circuit breaker
-    # (untested_volume) são aplicados; alto volume de falhas testadas ainda
-    # requer decisão humana porque pode conter uma cauda válida importante.
-    to_apply = [s for s in suggestions if s.get("reason") != "high_volume"]
-    review = [s for s in suggestions if s.get("reason") == "high_volume"]
-    applied = apply_quarantine(to_apply) if to_apply else 0
-    names = ", ".join(str(s.get("source", "?")) for s in to_apply[:5])
+    # Abaixo de 10% a fonte custa mais bateia do que entrega. A cauda válida
+    # que antes exigia decisão humana (high_volume) agora vai para o cofre
+    # antes de a fonte sair do fetch; só fontes com streams tokenizados
+    # válidos ficam ativas, porque sem elas o link não se renova.
+    suggestions = suggest_quarantine(min_success_pct=10.0)
+    applied = (
+        apply_quarantine(suggestions, protect_tokenized=True) if suggestions else 0
+    )
+    active = set(
+        (CONFIG_DIR / "sources.txt").read_text(encoding="utf-8").splitlines()
+    )
+    retired = [s for s in suggestions if s.get("line") not in active]
+    kept = [s for s in suggestions if s.get("line") in active]
+    names = ", ".join(str(s.get("source", "?")) for s in retired[:5])
     noun = "fonte" if applied == 1 else "fontes"
-    lines.append(f"🚧 Quarentena: {applied} {noun}" + (f" ({names})" if names else ""))
-    if review:
+    lines.append(
+        f"🚧 Quarentena com resgate ao cofre: {applied} {noun}"
+        + (f" ({names})" if names else "")
+    )
+    if kept:
         names = ", ".join(
             f"{s.get('source', '?')} ({s.get('success_rate', 0):.0f}%)"
-            for s in review[:5]
+            for s in kept[:5]
         )
-        lines.append(f"⚠️ Volume alto de inválidas (revisar): {names}")
+        lines.append(f"🔑 Mantidas por streams tokenizados válidos: {names}")
 except Exception as exc:  # noqa: BLE001 — demais diagnósticos ainda executam
     errors += 1
     lines.append(f"🚧 Quarentena falhou: {type(exc).__name__}: {exc}")

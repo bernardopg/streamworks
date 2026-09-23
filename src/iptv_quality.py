@@ -4,6 +4,16 @@ from __future__ import annotations
 
 from typing import Any
 
+# Pulos por decisão, não por falta de cobertura: DRM que o player não toca e
+# rejeitos do cofre, que falharam em runs seguidos e têm reteste agendado.
+_INTENTIONAL_NOT_TESTED = ("unsupported_drm", "vault_rejected")
+
+
+def _intentional_not_tested(reasons: object) -> int:
+    if not isinstance(reasons, dict):
+        return 0
+    return sum(int(reasons.get(key, 0) or 0) for key in _INTENTIONAL_NOT_TESTED)
+
 
 def full_quality_gate(
     validation: dict[str, Any],
@@ -21,10 +31,7 @@ def full_quality_gate(
     held = int((validation.get("hysteresis") or {}).get("held", 0))
     errors: list[str] = []
     not_tested = int(validation.get("not_tested", 0))
-    reasons = validation.get("not_tested_reasons") or {}
-    unsupported_drm = (
-        int(reasons.get("unsupported_drm", 0)) if isinstance(reasons, dict) else 0
-    )
+    unsupported_drm = _intentional_not_tested(validation.get("not_tested_reasons"))
     if total <= 0 or fresh + unsupported_drm != total or not_tested != unsupported_drm:
         errors.append("full sem cobertura fresca integral")
     if int(validation.get("cache_hits", 0)):
@@ -155,10 +162,7 @@ def full_candidate_gate(report: dict[str, Any]) -> dict[str, Any]:
             fail("streams", "validação não cobre toda a lista normalizada")
         if tested + not_tested != total or valid + invalid + not_tested != total:
             fail("streams", "contagens da validação são incoerentes")
-        reasons = validation.get("not_tested_reasons") or {}
-        unsupported_drm = (
-            int(reasons.get("unsupported_drm", 0)) if isinstance(reasons, dict) else 0
-        )
+        unsupported_drm = _intentional_not_tested(validation.get("not_tested_reasons"))
         if not_tested != unsupported_drm:
             fail("streams", "há streams testáveis não testados")
         exhaustive = (

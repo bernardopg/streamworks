@@ -202,12 +202,17 @@ def audit_full_run(root: Path, requested_run_id: str | None = None) -> dict[str,
             fail("streams", "contagens da validação são incoerentes")
         not_tested_reasons = validation.get("not_tested_reasons") or {}
         unsupported_drm = int(not_tested_reasons.get("unsupported_drm", 0))
-        actionable_not_tested = max(0, not_tested - unsupported_drm)
+        # Rejeitos do cofre falharam em runs seguidos e descansam com reteste
+        # agendado: é pulo por evidência, não perda de cobertura.
+        vault_rejected = int(not_tested_reasons.get("vault_rejected", 0))
+        metrics["streams_vault_resting"] = vault_rejected
+        actionable_not_tested = max(0, not_tested - unsupported_drm - vault_rejected)
         if actionable_not_tested:
             fail(
                 "streams",
                 f"{actionable_not_tested} streams testáveis não testados "
-                f"({unsupported_drm} DRM incompatíveis excluídos)",
+                f"({unsupported_drm} DRM incompatíveis e {vault_rejected} "
+                "rejeitos do cofre excluídos)",
             )
         required_modes = (
             bool(validation.get("http_preflight_enabled")),

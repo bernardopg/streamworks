@@ -1895,6 +1895,13 @@ class CatalogStore:
         duration_ms: float | None = None,
     ) -> None:
         """Persiste observação de logo sem alterar a elegibilidade do stream."""
+        # aiohttp decodifica cabeçalhos com surrogateescape: um ETag/MIME em
+        # Latin-1 chegava aqui com surrogates e o INSERT abortava a transação
+        # inteira do estágio, perdendo todas as observações do run.
+        content_type, error, etag, last_modified, final_url = (
+            value.encode("utf-8", "replace").decode("utf-8")
+            for value in (content_type, error, etag, last_modified, final_url)
+        )
         canonical = logo_url_key(logo_url)
         now = datetime.now(timezone.utc).isoformat(timespec="seconds")
         suffix = Path(urlsplit(canonical).path).suffix.lower().lstrip(".") or "unknown"
@@ -1985,7 +1992,12 @@ class CatalogStore:
     def latest_logo_observations(
         self, urls: Iterable[str], *, now: str | None = None
     ) -> dict[str, dict[str, object]]:
-        """Retorna em lote a observação mais recente e seu estado de frescor."""
+        """Retorna em lote a observação mais recente e seu estado de frescor.
+
+        ``deferred`` só vence quando é a única observação: é o orçamento do
+        próprio scan (i.imgur.com), não um veredito sobre a logo, e não pode
+        esconder o último ``accessible`` conhecido.
+        """
         now = now or datetime.now(timezone.utc).isoformat(timespec="seconds")
         requested = list(dict.fromkeys(urls))
         by_key: dict[str, list[str]] = {}
@@ -2003,7 +2015,7 @@ class CatalogStore:
                       FROM logo_assets a
                       JOIN logo_observations o ON o.logo_key=a.logo_key
                      WHERE a.canonical_url IN ({marks})
-                     ORDER BY o.checked_at DESC""",
+                     ORDER BY o.status='deferred', o.checked_at DESC""",
                 chunk,
             ).fetchall()
             seen: set[str] = set()
