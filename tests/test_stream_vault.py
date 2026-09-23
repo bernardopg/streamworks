@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import csv
 import json
 import sqlite3
@@ -16,7 +17,7 @@ DAY = 86_400.0
 
 
 def _state(path, key):
-    with sqlite3.connect(path) as conn:
+    with contextlib.closing(sqlite3.connect(path)) as conn:
         return conn.execute(
             "SELECT state, fail_streak, rejections, next_check_at "
             "FROM stream_state WHERE key=?",
@@ -127,8 +128,9 @@ def test_validation_rests_rejected_streams_and_retests_when_due(
     assert rows["fonte"]["vault_skipped"] == "1"
 
     # Prazo vencido: o rejeito volta à bateia no run seguinte.
-    with sqlite3.connect(iptv_pipeline.stream_vault_path()) as conn:
+    with contextlib.closing(sqlite3.connect(iptv_pipeline.stream_vault_path())) as conn:
         conn.execute("UPDATE stream_state SET next_check_at=0")
+        conn.commit()
     calls.clear()
     report = iptv_pipeline.validate_playlist(use_cache=False, workers=1)
     assert sorted(calls) == [alive, dead]
