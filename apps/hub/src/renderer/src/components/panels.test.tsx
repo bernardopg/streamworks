@@ -17,6 +17,7 @@ vi.mock('@/api/client', () => ({
         profiles_total: 5, qos_recommendations: 0, qos_excellent: 3,
         predicted_high_risk: 2, predicted_at_risk: 1,
         live_streams: 0, live_channels: 10, live_programs_now: 0,
+        vault_resting: 20759, vault_rescued: 76,
       },
       history: [
         { date: '2026-05-28', success_rate: 47.4, valid: 400, total: 900, merged: 1000 },
@@ -84,6 +85,8 @@ describe('StatsPanel', () => {
     expect(screen.getByText('br-regression')).toBeInTheDocument()
     expect(screen.getByText('validate')).toBeInTheDocument()
     expect(screen.getByText(/Ranking de fontes/i)).toBeInTheDocument()
+    expect(screen.getByText('20.759')).toBeInTheDocument()
+    expect(screen.getByText(/76 resgatados de fontes aposentadas/)).toBeInTheDocument()
   })
 })
 

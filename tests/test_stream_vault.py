@@ -316,3 +316,119 @@ def test_quality_gates_accept_resting_vault_streams() -> None:
     result = full_candidate_gate(report)
     assert not any("não testados" in failure for failure in result["failures"])
     assert json.dumps(result)
+
+
+def _catalog_history(project_env, outcomes):
+    """outcomes: [(url, source, [ok por run])] → runs completos no catálogo."""
+    from types import SimpleNamespace
+
+    from iptv_catalog import CatalogStore, PipelineRun
+
+    runs = max(len(flags) for _url, _source, flags in outcomes)
+    with CatalogStore(project_env["data"] / "catalog.db") as catalog:
+        with catalog.transaction():
+            for index in range(runs):
+                run = PipelineRun(f"run-{index}", f"2026-09-{10 + index:02d}", "c")
+                catalog.upsert_run(run, status="completed", finished_at=run.started_at)
+                for ordinal, (url, source, flags) in enumerate(outcomes):
+                    entry = SimpleNamespace(
+                        url=url,
+                        source=source,
+                        source_url=f"https://{source}.example/l.m3u",
+                        source_group="g",
+                        title=source,
+                    )
+                    catalog.record_entry(run, entry, ordinal)
+                    catalog.record_validation(
+                        run,
+                        entry,
+                        flags[index],
+                        "ok" if flags[index] else "[http] http=404",
+                        None,
+                        False,
+                    )
+
+
+def test_seed_wake_and_report_through_cli(project_env) -> None:
+    import iptv_ops
+
+    dead = "http://dead.example/a.m3u8"
+    _catalog_history(
+        project_env,
+        [
+            (dead, "fraca", [False, False, False]),
+            ("http://alive.example/b.m3u8", "boa", [True, True, True]),
+        ],
+    )
+
+    def run(*argv):
+        args = iptv_ops.build_parser().parse_args(["vault", *argv])
+        return args.func(args)
+
+    seeded = run("seed", "--runs", "3")
+    assert seeded["states"]["rejeito"] == 1 and seeded["states"]["ouro"] == 1
+    with pytest.raises(FileExistsError):
+        run("seed")
+    assert run("seed", "--force")["states"]["rejeito"] == 1
+
+    from iptv_catalog import catalog_url_key
+
+    key = catalog_url_key(dead)
+    with StreamVault(iptv_pipeline.stream_vault_path()) as vault:
+        vault.connection.execute(
+            "UPDATE stream_state SET next_check_at=9e12 WHERE key=?", (key,)
+        )
+        vault.connection.commit()
+    assert run("retest", "--host", "alive.example")["woken"] == 0
+    assert run("retest", "--source", "fraca")["woken"] == 1
+    with StreamVault(iptv_pipeline.stream_vault_path()) as vault:
+        vault.connection.execute("UPDATE stream_state SET next_check_at=9e12")
+        vault.connection.commit()
+    assert run("retest", "--host", "dead.example")["woken"] == 1
+    assert run("retest", "--all")["woken"] == 0
+    with pytest.raises(ValueError):
+        run("retest")
+
+    report = run()
+    assert report["action"] == "stats"
+    assert report["states"]["rejeito"] == 1
+    assert report["rescued_streams"] == 0
+
+
+def test_seed_requires_catalog(project_env) -> None:
+    with pytest.raises(FileNotFoundError):
+        iptv_pipeline.stream_vault_seed()
+
+
+def test_unretire_restores_source_and_releases_vault_copy(project_env) -> None:
+    import iptv_ops
+
+    suggestion = _quarantine_setup(project_env)
+    iptv_pipeline.apply_quarantine([suggestion], date="2026-09-23")
+    assert iptv_pipeline.stream_vault_report()["rescued_by_source"] == {"fraca": 1}
+
+    args = iptv_ops.build_parser().parse_args(
+        ["vault", "unretire", "--source", "fraca"]
+    )
+    assert args.func(args) == {"action": "unretire", "revived": 1, "released": 1}
+    sources = (project_env["config"] / "sources.txt").read_text(encoding="utf-8")
+    assert (
+        sources.startswith("fraca|") and "(reativado" in sources and "manual" in sources
+    )
+    assert "ouro.example" not in iptv_pipeline.stream_vault_playlist_path().read_text(
+        encoding="utf-8"
+    )
+    # Fonte já ativa: só limpa eventuais cópias.
+    assert args.func(args) == {"action": "unretire", "revived": 0, "released": 0}
+    bad = iptv_ops.build_parser().parse_args(["vault", "unretire"])
+    with pytest.raises(ValueError):
+        bad.func(bad)
+    assert iptv_pipeline.release_sources_from_vault([]) == 0
+
+
+def test_stats_expose_vault_metrics(project_env) -> None:
+    suggestion = _quarantine_setup(project_env)
+    iptv_pipeline.apply_quarantine([suggestion])
+    report = iptv_pipeline.stream_vault_report()
+    assert report["rescued_streams"] == 1
+    assert report["states"] == {}

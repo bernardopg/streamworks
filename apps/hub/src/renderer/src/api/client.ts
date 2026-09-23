@@ -375,6 +375,8 @@ export interface StatsMetrics {
   logos_declared?: number;
   logos_accessible?: number;
   logo_candidates_accessible?: number;
+  vault_resting?: number;
+  vault_rescued?: number;
 }
 
 export interface StatsHistoryPoint {

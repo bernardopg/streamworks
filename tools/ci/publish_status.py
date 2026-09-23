@@ -551,6 +551,8 @@ _VALIDATION_COMPACT_KEYS = (
     "cached_valid",
     "cache_hits",
     "not_tested",
+    "not_tested_reasons",
+    "stream_vault",
     "cache_revalidation",
     "cache_adaptation",
 )

@@ -197,6 +197,12 @@ export default function StatsPanel({ backendReady, embedded = false }: Props) {
             tone="violet"
           />
           <MetricCard
+            label="Cofre · fora da validação"
+            value={(metrics.vault_resting ?? 0).toLocaleString('pt-BR')}
+            hint={`${(metrics.vault_rescued ?? 0).toLocaleString('pt-BR')} resgatados de fontes aposentadas`}
+            tone="amber"
+          />
+          <MetricCard
             label="Vs. execução anterior"
             value={signed(performance?.vs_previous?.valid_delta_pct, '%')}
             hint="streams funcionais"

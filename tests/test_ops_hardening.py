@@ -378,9 +378,10 @@ def test_recover_failed_fetch_none_without_cache_or_mirror(project_env):
 # ─────────────────────────── F6: confiabilidade por fonte ───────────────────
 
 
-def _seed_reliability_catalog(data_dir, per_source, total=20):
+def _seed_reliability_catalog(data_dir, per_source, total=20, resting=0):
     """per_source: {name: {offset: ok_count}} → semeia `total` variantes por run,
-    ligando cada variante à fonte (stream_origins) e à validação."""
+    ligando cada variante à fonte (stream_origins) e à validação. As últimas
+    ``resting`` variantes de cada run ficam descansando no cofre."""
     with CatalogStore(data_dir / "catalog.db") as catalog:
         runs: dict[int, PipelineRun] = {}
         with catalog.transaction():
@@ -409,7 +410,18 @@ def _seed_reliability_catalog(data_dir, per_source, total=20):
                             title=f"{name} {i}",
                         )
                         catalog.record_entry(run, entry, ordinal)
-                        catalog.record_validation(run, entry, ok, "d", None, False)
+                        if i >= total - resting:
+                            catalog.record_validation(
+                                run,
+                                entry,
+                                False,
+                                "[vault] rejeito ate 2026-08-01 falhas=3",
+                                None,
+                                False,
+                                tested=False,
+                            )
+                        else:
+                            catalog.record_validation(run, entry, ok, "d", None, False)
                         ordinal += 1
 
 
@@ -486,6 +498,15 @@ def test_source_reliability_computes_series(project_env):
     assert abs(steady["trend_pp"]) < 1.0
     # ordenado por pior tendência primeiro
     assert series[0]["name"] == "declining"
+
+
+def test_source_reliability_counts_vault_rests_as_failures(project_env):
+    # 10 testadas (todas ok) + 10 descansando no cofre: 50%, não 100%.
+    _seed_reliability_catalog(
+        project_env["data"], {"fraca": {1: 10, 2: 10}}, resting=10
+    )
+    series = iptv_pipeline.source_reliability(runs=2, min_total=20)
+    assert series[0]["rates"] == [50.0, 50.0]
 
 
 def test_suggest_quarantine_trend_flags_declining_source(project_env):

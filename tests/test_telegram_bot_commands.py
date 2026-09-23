@@ -625,3 +625,41 @@ def test_enrich_completion_is_notified_once(bot) -> None:
     failed = [json.loads(p.read_text()) for p in outbox.glob("*.json")]
     assert "vod-enrich falhou" in failed[0]["text"]
     assert "&lt;boom&gt;" in failed[0]["text"]
+
+
+def test_vault_command_reports_states_and_schedules_retest(bot, monkeypatch) -> None:
+    from iptv_vault import StreamVault
+
+    assert "Cofre ainda não criado" in bot.cmd_vault()
+    data = bot.ROOT / "data"
+    with StreamVault(data / "stream_vault.db") as vault:
+        vault.record([("k", True, "functional")])
+    (data / "vault").mkdir()
+    (data / "vault" / "vault.m3u").write_text(
+        '#EXTINF:-1 iptv-vault-origin="fraca",X\nhttp://x/1\n', encoding="utf-8"
+    )
+    text = bot.handle("/vault")[0]
+    assert "Ouro: 1" in text and "fraca: 1" in text
+
+    assert "Use /vault retest" in bot.cmd_vault("retest")
+    calls = []
+
+    def cli(*args, **_kw):
+        calls.append(args)
+        return CommandResult(stdout='{"woken": 3}')
+
+    monkeypatch.setattr(bot, "streamworks_cli_locked", cli)
+    assert "3 rejeitos" in bot.cmd_vault("retest all")
+    assert calls[-1] == ("vault", "retest", "--all")
+    bot.cmd_vault("retest dead.example")
+    assert calls[-1] == ("vault", "retest", "--host", "dead.example")
+    monkeypatch.setattr(
+        bot, "streamworks_cli_locked", lambda *_a, **_k: CommandResult(busy=True)
+    )
+    assert "Pipeline rodando" in bot.cmd_vault("retest all")
+    monkeypatch.setattr(
+        bot,
+        "streamworks_cli_locked",
+        lambda *_a, **_k: CommandResult(returncode=1, stderr="erro"),
+    )
+    assert "não agendado" in bot.cmd_vault("retest all")

@@ -73,12 +73,16 @@ PY
 
 backup_sqlite "validation_cache"
 backup_sqlite "catalog"
+# Cofre: estado por stream. Sem ele o reteste espaçado recomeça do zero e só
+# volta a economizar validação depois de três runs.
+[ ! -f "${ROOT}/data/stream_vault.db" ] || backup_sqlite "stream_vault"
 
 # A árvore e o ponteiro precisam pertencer à mesma geração; o lock impede
 # cutover, rollback ou poda enquanto o tar é construído.
 state_paths=(config playlists/current.json playlists/current playlists/snapshots)
 for optional in \
-  playlists/catalog-promotion.json playlists/catalog-active.json playlists/candidates; do
+  playlists/catalog-promotion.json playlists/catalog-active.json playlists/candidates \
+  data/vault; do
   [ ! -e "${ROOT}/${optional}" ] || state_paths+=("$optional")
 done
 STATE_ARCHIVE="${DEST}/playlist-state-${DATE}.tar.gz"
@@ -106,6 +110,7 @@ find "$DEST" -maxdepth 1 -type f -name 'validation_cache-failed-*.db' \
 prune -name 'validation_cache-failed-*.db.gz'
 prune -name 'catalog-*.db.gz'
 prune -name 'catalog-*.db'
+prune -name 'stream_vault-*.db.gz'
 prune -name 'playlist-state-*.tar.gz'
 prune -name 'env-*.bak'
 # Resíduos vazios de versões antigas da verificação SQLite.

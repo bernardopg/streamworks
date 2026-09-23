@@ -564,6 +564,33 @@
         <td>Igual ao DRM: não reprova a promoção do snapshot.</td>
       </tr>
     </table>
+    <h3>Operar o cofre</h3>
+    <table>
+      <tr>
+        <th>Ação</th>
+        <th>Comando</th>
+      </tr>
+      <tr>
+        <td>Ver estados e resgatados</td>
+        <td><code>streamworks cli vault</code> · Telegram <code>/vault</code> · Hub, aba Estatísticas</td>
+      </tr>
+      <tr>
+        <td>Antecipar reteste</td>
+        <td><code>streamworks cli vault retest --host X | --source Y | --all</code> · <code>/vault retest X|all</code></td>
+      </tr>
+      <tr>
+        <td>Desfazer aposentadoria</td>
+        <td><code>streamworks cli vault unretire --source Y</code> (descomenta e tira as cópias do cofre)</td>
+      </tr>
+      <tr>
+        <td>Reconstruir do histórico</td>
+        <td><code>streamworks cli vault seed [--runs 14] [--force]</code></td>
+      </tr>
+      <tr>
+        <td>Backup</td>
+        <td>Domingo 11:00: <code>stream_vault-*.db.gz</code> e <code>data/vault/</code> no tar de estado</td>
+      </tr>
+    </table>
     <div class="note">Variáveis <code>IPTV_STREAM_VAULT*</code> em <code>docs/reference/configuration.md</code>.
       <code>IPTV_STREAM_VAULT=0</code> volta ao comportamento anterior.</div>
   </div>

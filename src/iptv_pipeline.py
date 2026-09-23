@@ -2080,6 +2080,158 @@ def rescue_sources_to_vault(
     return report
 
 
+def release_sources_from_vault(sources: Iterable[str]) -> int:
+    """Remove do ``vault.m3u`` os streams resgatados das *sources* reativadas.
+
+    A fonte volta a entregá-los pelo fetch; manter a cópia no cofre só
+    duplicaria a origem. Retorna quantos streams saíram.
+    """
+    slugs = {slugify(name) for name in sources if name}
+    vault_path = stream_vault_playlist_path()
+    if not slugs or not vault_path.is_file():
+        return 0
+    kept: list[Entry] = []
+    released = 0
+    for entry in iter_playlist_file(vault_path):
+        if slugify(entry.attrs.get("iptv-vault-origin", "")) in slugs:
+            released += 1
+            continue
+        kept.append(entry)
+    if released:
+        temporary = vault_path.with_name(f".{vault_path.name}.tmp")
+        write_playlist(
+            temporary,
+            kept,
+            "StreamWorks Vault",
+            "Streams resgatados de fontes aposentadas",
+        )
+        os.replace(temporary, vault_path)
+    return released
+
+
+def stream_vault_report() -> dict[str, object]:
+    """Resumo do cofre para CLI, bot e ``stats.json``: estados e jazida própria."""
+    report: dict[str, object] = {"enabled": DEFAULT_STREAM_VAULT}
+    path = stream_vault_path()
+    if path.is_file():
+        with StreamVault(path) as vault:
+            report["states"] = dict(sorted(vault.stats().items()))
+    else:
+        report["states"] = {}
+    origins: collections.Counter[str] = collections.Counter()
+    vault_playlist = stream_vault_playlist_path()
+    if vault_playlist.is_file():
+        for entry in iter_playlist_file(vault_playlist):
+            origins[entry.attrs.get("iptv-vault-origin") or "?"] += 1
+    report["rescued_streams"] = sum(origins.values())
+    report["rescued_by_source"] = dict(origins.most_common())
+    return report
+
+
+def stream_vault_wake(
+    *, host: str = "", source: str = "", everything: bool = False
+) -> int:
+    """Antecipa o reteste de rejeitos de um host, de uma fonte ou de todos.
+
+    O cofre só guarda HMAC; o catálogo liga host e fonte às chaves.
+    """
+    if not (host or source or everything):
+        raise ValueError("informe host, fonte ou todos")
+    with StreamVault(stream_vault_path()) as vault:
+        if everything:
+            return vault.wake()
+        catalog_path = DATA_DIR / "catalog.db"
+        if not catalog_path.exists():
+            return 0
+        with CatalogStore(catalog_path) as catalog:
+            if host:
+                rows = catalog.connection.execute(
+                    "SELECT cache_key FROM streams WHERE host=?",
+                    (host.strip().casefold(),),
+                ).fetchall()
+            else:
+                rows = catalog.connection.execute(
+                    """SELECT DISTINCT s.cache_key
+                         FROM sources src
+                         JOIN stream_origins o ON o.source_id=src.source_id
+                         JOIN stream_variants v ON v.variant_id=o.variant_id
+                         JOIN streams s ON s.stream_id=v.stream_id
+                        WHERE src.name=?""",
+                    (source.strip(),),
+                ).fetchall()
+        return vault.wake(str(row[0]) for row in rows)
+
+
+def stream_vault_seed(runs: int = 14, *, force: bool = False) -> dict[str, object]:
+    """Reconstrói o cofre a partir do histórico fresco do ``catalog.db``.
+
+    Reproduz os últimos *runs* runs com validação em ordem cronológica, como se
+    o cofre já existisse: falhas de quem estaria descansando não contam, oks
+    sempre contam. Sem isso um cofre perdido leva três runs para voltar a
+    economizar. Recusa sobrescrever estado existente sem ``force``.
+    """
+    path = stream_vault_path()
+    if path.exists() and not force:
+        raise FileExistsError(f"{path} já existe; use force para recriar")
+    catalog_path = DATA_DIR / "catalog.db"
+    if not catalog_path.exists():
+        raise FileNotFoundError(catalog_path)
+    for suffix in ("", "-wal", "-shm"):
+        path.with_name(path.name + suffix).unlink(missing_ok=True)
+    placeholder = Entry("", "", "", "", "", "")
+    replayed: list[dict[str, object]] = []
+    with CatalogStore(catalog_path) as catalog:
+        window = catalog.connection.execute(
+            """SELECT run_id, started_at FROM pipeline_runs p
+                WHERE status='completed'
+                  AND EXISTS (SELECT 1 FROM validation_results v WHERE v.run_id=p.run_id)
+                ORDER BY started_at DESC LIMIT ?""",
+            (max(1, runs),),
+        ).fetchall()[::-1]
+        with StreamVault(path, VaultPolicy.from_env()) as vault:
+            for run_id, started_at in window:
+                observations: dict[str, tuple[bool, str]] = {}
+                for key, status, detail in catalog.connection.execute(
+                    """SELECT s.cache_key, v.status, v.detail_sanitized
+                         FROM validation_results v
+                         JOIN stream_variants sv ON sv.variant_id=v.variant_id
+                         JOIN streams s ON s.stream_id=sv.stream_id
+                        WHERE v.run_id=? AND v.cache_hit=0
+                          AND v.status IN ('ok','failed')""",
+                    (run_id,),
+                ):
+                    ok = status == "ok"
+                    if observations.get(str(key), (False, ""))[0]:
+                        continue
+                    observations[str(key)] = (
+                        ok,
+                        "functional"
+                        if ok
+                        else classify_validation_outcome(
+                            placeholder, False, str(detail or "")
+                        ),
+                    )
+                moment = datetime.fromisoformat(str(started_at)).timestamp()
+                resting = vault.resting(observations, now=moment)
+                transitions = vault.record(
+                    (
+                        (key, ok, failure_class)
+                        for key, (ok, failure_class) in observations.items()
+                        if ok or key not in resting
+                    ),
+                    now=moment,
+                )
+                replayed.append(
+                    {
+                        "run_id": str(run_id),
+                        "observations": len(observations),
+                        "transitions": dict(sorted(transitions.items())),
+                    }
+                )
+            states = dict(sorted(vault.stats().items()))
+    return {"runs": replayed, "states": states}
+
+
 def apply_quarantine(
     suggestions: list[dict[str, object]],
     date: str | None = None,
@@ -2209,6 +2361,10 @@ def source_fresh_stability(
 def source_reliability(runs: int = 10, min_total: int = 20) -> list[dict[str, object]]:
     """F6: série temporal de confiabilidade por fonte a partir de catalog.db.
 
+    Streams descansando no cofre (``[vault]``) contam como falha: são rejeitos
+    com falhas seguidas, e sem eles a taxa de uma fonte ruim subiria só porque
+    o cofre parou de testá-los.
+
     Para cada fonte e cada um dos últimos ``runs`` runs completos, calcula a
     taxa de sucesso (variantes ``ok`` / variantes originadas daquela fonte) e
     resume em ``uptime_pct`` (média), ``volatility`` (desvio-padrão em pontos)
@@ -2226,8 +2382,21 @@ def source_reliability(runs: int = 10, min_total: int = 20) -> list[dict[str, ob
             "SELECT source_id, name FROM sources"
         ).fetchall():
             names[int(sid)] = str(name)
+        # Catálogos legados (v4) não têm detail_sanitized; sem ele não há como
+        # distinguir descanso do cofre, e a série segue só com ok/failed.
+        columns = {
+            str(row[1])
+            for row in catalog.connection.execute(
+                "PRAGMA table_info(validation_results)"
+            )
+        }
+        vault_rest = (
+            "OR vr.detail_sanitized LIKE '[vault]%'"
+            if "detail_sanitized" in columns
+            else ""
+        )
         for sid, rn, total, ok in catalog.connection.execute(
-            """
+            f"""
             WITH recent AS (
               SELECT run_id, ROW_NUMBER() OVER (ORDER BY started_at DESC) AS rn
               FROM pipeline_runs WHERE status='completed'
@@ -2236,6 +2405,7 @@ def source_reliability(runs: int = 10, min_total: int = 20) -> list[dict[str, ob
             )
             SELECT so.source_id AS sid, r.rn AS rn,
                    COUNT(DISTINCT CASE WHEN vr.status IN ('ok','failed')
+                                         {vault_rest}
                                        THEN so.variant_id END) AS total,
                    COUNT(DISTINCT CASE WHEN vr.status='ok' THEN so.variant_id END) AS ok
             FROM stream_origins so
@@ -2787,6 +2957,30 @@ def suggest_revival(
     return candidates
 
 
+def stream_vault_unretire(source: str, date: str | None = None) -> dict[str, int]:
+    """Desfaz a aposentadoria de *source*: descomenta a linha e tira do cofre.
+
+    Decisão manual; não exige amostra como ``suggest_revival``.
+    """
+    lines = (CONFIG_DIR / "sources.txt").read_text(encoding="utf-8").splitlines()
+    target = slugify(source)
+    matches = [
+        {"line": line, "config_name": spec.name, "source": spec.name}
+        for _idx, line, spec in _iter_quarantined_lines(lines)
+        if slugify(spec.name) == target
+    ]
+    before = stream_vault_report()["rescued_by_source"]
+    released = sum(
+        int(count)
+        for name, count in cast(dict[str, int], before).items()
+        if slugify(name) == target
+    )
+    revived = apply_revival(matches, date=date)
+    if not revived:
+        released = release_sources_from_vault([source])
+    return {"revived": revived, "released": released}
+
+
 def apply_revival(candidates: list[dict[str, object]], date: str | None = None) -> int:
     """Descomenta em config/sources.txt as fontes de *candidates*; retorna quantas foram reativadas."""
     if not candidates:
@@ -2803,15 +2997,23 @@ def apply_revival(candidates: list[dict[str, object]], date: str | None = None) 
             body = line.strip().lstrip("#").strip()
             # remove nota final de quarentena/reativação anterior
             body = re.sub(r"\s*\((?:quarentena|reativado)[^)]*\)\s*$", "", body)
-            new_lines.append(
-                f"{body} (reativado {today}: amostra "
-                f"{info['sample_ok']}/{info['sample_total']} ok)"
+            evidence = (
+                f"amostra {info['sample_ok']}/{info['sample_total']} ok"
+                if "sample_ok" in info
+                else "manual"
             )
+            new_lines.append(f"{body} (reativado {today}: {evidence})")
             applied += 1
         else:
             new_lines.append(line)
     if applied:
         sources_path.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
+        # A fonte volta a entregar os streams; a cópia do cofre sai.
+        release_sources_from_vault(
+            str(item.get(key) or "")
+            for item in candidates
+            for key in ("source", "config_name")
+        )
     return applied
 
 
@@ -10097,6 +10299,23 @@ def build_stats(report_date: str | None = None) -> dict:
     cache_hits = _coerce_int(stats["validation"].get("cache_hits"))
     stats["metrics"]["validation_cache_hit_pct"] = (
         round(cache_hits / checked_entries * 100, 2) if checked_entries else 0.0
+    )
+
+    # Cofre: quanto ficou fora da validação e quanto veio de fontes aposentadas.
+    vault_run = stats["validation"].get("stream_vault") or {}
+    try:
+        vault_summary = stream_vault_report()
+    except (sqlite3.Error, OSError) as exc:
+        feedback(f"stats: cofre indisponivel ({exc})", level="warn")
+        vault_summary = {}
+    stats["stream_vault"] = vault_summary
+    stats["metrics"].update(
+        {
+            "vault_resting": _coerce_int(
+                vault_run.get("skipped") if isinstance(vault_run, dict) else 0
+            ),
+            "vault_rescued": _coerce_int(vault_summary.get("rescued_streams")),
+        }
     )
 
     # Estabilidade da base validada (catálogo); falha aqui não derruba stats.

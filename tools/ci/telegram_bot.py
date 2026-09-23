@@ -2,7 +2,7 @@
 """Bot Telegram interativo do pipeline StreamWorks — roda no droplet (systemd).
 
 Comandos: /status, /trigger, /full, /vodstatus, /logs [n], /count, /disk,
-/enrich, /sources, /catalog, /quarantine, /hosts, /blockhosts, /report, /help
+/enrich, /sources, /catalog, /quarantine, /hosts, /vault, /blockhosts, /report, /help
 Responde apenas ao TELEGRAM_CHAT_ID configurado em /opt/streamworks/.env.
 Long polling via getUpdates; offset persistido em logs/bot.offset para não
 reprocessar mensagens após restart.
@@ -10,6 +10,7 @@ reprocessar mensagens após restart.
 
 from __future__ import annotations
 
+import collections
 import fcntl
 import html
 import json
@@ -38,6 +39,7 @@ from iptv_presets import (  # noqa: E402
     DEFAULT_PIPELINE_PRESET,
     VALIDATION_PRESETS,
 )
+from iptv_vault import StreamVault  # noqa: E402
 from iptv_vod_metadata import metadata_coverage  # noqa: E402
 
 ENV_FILE = ROOT / ".env"
@@ -938,6 +940,51 @@ def cmd_quarantine_apply() -> tuple[str, None]:
     return f"🚧 Quarentena aplicada:\n\n{_command_output(result)}", None
 
 
+VAULT_ORIGIN_RE = re.compile(r'iptv-vault-origin="([^"]*)"')
+
+
+def cmd_vault(arg: str = "") -> str:
+    """Estado do cofre; ``/vault retest <host>`` antecipa o reteste do host."""
+    fields = arg.split()
+    if fields and fields[0].lower() == "retest":
+        target = fields[1] if len(fields) > 1 else ""
+        if not target:
+            return "⚠️ Use /vault retest <host> ou /vault retest all."
+        option = ["--all"] if target.lower() == "all" else ["--host", target]
+        result = streamworks_cli_locked("vault", "retest", *option)
+        if result.busy:
+            return "🟢 Pipeline rodando — tente /vault retest depois."
+        if not result.ok:
+            return f"❌ Reteste não agendado:\n\n{_command_output(result)}"
+        woken = int((_parse_json(result) or {}).get("woken", 0))
+        return f"⏰ {woken:,} rejeitos voltam à validação no próximo run."
+    lines = ["🗄️ Cofre de streams"]
+    path = ROOT / "data" / "stream_vault.db"
+    if path.is_file():
+        with StreamVault(path) as vault:
+            states = vault.stats()
+        lines.append(
+            f"🟡 Ouro: {states.get('ouro', 0):,} · "
+            f"Suspeitos: {states.get('suspeito', 0):,} · "
+            f"Rejeitos: {states.get('rejeito', 0):,}"
+        )
+        lines.append(
+            f"😴 Descansando fora da validação: {states.get('rejeito_em_descanso', 0):,}"
+        )
+    else:
+        lines.append("Cofre ainda não criado.")
+    playlist = ROOT / "data" / "vault" / "vault.m3u"
+    origins = collections.Counter(
+        VAULT_ORIGIN_RE.findall(playlist.read_text(encoding="utf-8"))
+        if playlist.is_file()
+        else []
+    )
+    lines.append(f"💎 Resgatados de fontes aposentadas: {sum(origins.values()):,}")
+    lines.extend(f"  • {name}: {count}" for name, count in origins.most_common(5))
+    lines.append("Reteste antecipado: /vault retest <host> | all")
+    return "\n".join(lines)
+
+
 def cmd_hosts() -> tuple[str, list | None]:
     result = streamworks_cli_locked("hosts-block")
     if result.busy:
@@ -1064,6 +1111,7 @@ HELP = (
     "/catalog — ponteiros e gate do catálogo\n"
     "/quarantine — candidatas (botões p/ aplicar); /quarantine apply aplica tudo\n"
     "/hosts — hosts 100% mortos (botões p/ bloquear um a um)\n"
+    "/vault — cofre de streams; /vault retest <host>|all antecipa reteste\n"
     "/blockhosts — aplica blocklist de hosts em lote\n"
     "/report — métricas do último pipeline\n"
     "/help — esta mensagem"
@@ -1088,6 +1136,8 @@ def handle(text: str) -> tuple[str, list | None]:
         return (cmd_full(arg) if arg else cmd_full()), None
     if cmd == "/vodstatus":
         return cmd_vodstatus(), None
+    if cmd == "/vault":
+        return cmd_vault(arg), None
     if cmd == "/enrich":
         return cmd_enrich(arg), None
     if cmd == "/presets":
@@ -1144,6 +1194,7 @@ def register_commands() -> None:
                     "description": "Sugestões de quarentena (dry-run)",
                 },
                 {"command": "hosts", "description": "Hosts 100% mortos (dry-run)"},
+                {"command": "vault", "description": "Cofre de streams e reteste"},
                 {"command": "blockhosts", "description": "Aplica blocklist de hosts"},
                 {"command": "report", "description": "Métricas do último pipeline"},
                 {"command": "help", "description": "Ajuda"},

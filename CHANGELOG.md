@@ -7,6 +7,55 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Adicionado
+
+- **Cofre de streams** (`src/iptv_vault.py`, `data/stream_vault.db`): cada
+  stream fica em ouro, suspeito ou rejeito.
+  - Vira rejeito após 3 falhas definitivas seguidas (404, TLS, DNS, conteúdo) ou
+    6 brandas (timeout, 401, 403, geo). Fica fora da validação com reteste em 7,
+    14, 28 e 56 dias; 3 dias para falhas brandas.
+  - Stream com ok nos últimos 30 dias nunca descansa.
+  - O pulo aparece como `not_tested: vault_rejected`, aceito pelos gates do full.
+  - No primeiro daily, 20.759 streams descansaram e a validação caiu de 2h25
+    para 29 min.
+- **Jazida própria** (`data/vault/vault.m3u`): `apply_quarantine` copia os
+  streams funcionais da fonte antes de comentá-la, e o merge injeta o arquivo
+  como a fonte `streamworks-vault`.
+  - URLs tokenizadas ficam de fora.
+  - A reativação de uma fonte remove as cópias dela.
+- `streamworks vault [stats|retest|seed|unretire]` com `--host`, `--source`,
+  `--all`, `--runs` e `--force`.
+  - `seed` reconstrói o cofre a partir do `catalog.db`.
+  - `unretire` desfaz uma aposentadoria.
+- Telegram: `/vault` e `/vault retest <host>|all`.
+- Hub: card "Cofre" na aba Estatísticas.
+- `stats.json`: `vault_resting` e `vault_rescued`.
+- `ranking.csv`: coluna `vault_skipped`.
+- Backup semanal inclui `stream_vault.db` e `data/vault/`.
+
+### Alterado
+
+- `sweet-full` é o preset do daily agendado, do `/trigger` e do full. O daily
+  usa o perfil de validação do full: sem reúso de negativos, sem circuit breaker
+  e com segunda passagem de 24 s. Em 2026-09-23, publicou 18.208 streams contra
+  10.884 do `sweet-daily`.
+- A source-health semanal aposenta fontes abaixo de 10%, inclusive as de alto
+  volume, com resgate ao cofre. Mantém ativas as fontes com streams tokenizados
+  válidos.
+- A nota da fonte (`suggest_quarantine`, `source_reliability`) conta streams em
+  descanso como falha.
+- O orçamento de logos do i.imgur.com começa pelas URLs nunca checadas ou mais
+  antigas.
+
+### Corrigido
+
+- `suggest_blocked_hosts`, `suggest_collapsed_hosts`, `source_reliability` e
+  `catalog_stability_stats` ignoram runs sem validação. Runs de VOD zeravam as
+  sugestões e a estabilidade.
+- Um ETag com surrogate UTF-8 abortava a gravação de todas as observações de
+  logo do run.
+- Uma URL adiada pelo orçamento do imgur apagava a última logo acessível.
+
 ## [1.9.0] - 2026-09-22
 
 ### Adicionado

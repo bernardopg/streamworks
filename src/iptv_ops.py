@@ -136,6 +136,10 @@ from iptv_pipeline import (  # noqa: E402
     suggest_collapsed_hosts,
     apply_blocked_hosts,
     host_concentration_alerts,
+    stream_vault_report,
+    stream_vault_seed,
+    stream_vault_unretire,
+    stream_vault_wake,
     today_str,
     validate_epg_sources,
     validate_playlist,
@@ -1474,6 +1478,21 @@ def _cmd_hosts_block(args: argparse.Namespace) -> dict[str, Any]:
     return {"mode": "apply", "applied": applied, "hosts": suggestions}
 
 
+def _cmd_vault(args: argparse.Namespace) -> dict[str, Any]:
+    if args.action == "retest":
+        woken = stream_vault_wake(
+            host=args.host or "", source=args.source or "", everything=args.all
+        )
+        return {"action": "retest", "woken": woken}
+    if args.action == "seed":
+        return {"action": "seed", **stream_vault_seed(args.runs, force=args.force)}
+    if args.action == "unretire":
+        if not args.source:
+            raise ValueError("vault unretire exige --source")
+        return {"action": "unretire", **stream_vault_unretire(args.source)}
+    return {"action": "stats", **stream_vault_report()}
+
+
 def _cmd_dashboard_compare(args: argparse.Namespace) -> dict[str, Any]:
     result = compare_dashboard_snapshots(args.left or None, args.right or None)
     if getattr(args, "open", False):
@@ -2505,6 +2524,28 @@ def build_parser() -> argparse.ArgumentParser:
         help="anexa ao blocked_hosts.txt; sem esta flag é dry-run",
     )
     p.set_defaults(func=_cmd_hosts_block)
+
+    p = sub.add_parser(
+        "vault",
+        help="cofre de streams: estados, reteste antecipado, reconstrução e reativação",
+    )
+    p.add_argument(
+        "action",
+        nargs="?",
+        default="stats",
+        choices=["stats", "retest", "seed", "unretire"],
+        help="stats (padrão), retest, seed a partir do catalog.db, unretire",
+    )
+    p.add_argument("--host", help="retest: rejeitos deste host")
+    p.add_argument("--source", help="retest/unretire: fonte pelo nome")
+    p.add_argument("--all", action="store_true", help="retest: todos os rejeitos")
+    p.add_argument(
+        "--runs", type=int, default=14, help="seed: runs do histórico (padrão: 14)"
+    )
+    p.add_argument(
+        "--force", action="store_true", help="seed: recria o cofre existente"
+    )
+    p.set_defaults(func=_cmd_vault)
 
     p = sub.add_parser(
         "hosts-concentration",

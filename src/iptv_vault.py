@@ -259,6 +259,31 @@ class StreamVault:
             )
         return transitions
 
+    def wake(self, keys: Iterable[str] | None = None) -> int:
+        """Antecipa o reteste de rejeitos: todos, ou só as *keys* informadas.
+
+        O estado fica ``rejeito``; se o stream falhar de novo, o descanso
+        seguinte dobra como em qualquer reteste. Retorna quantos acordaram.
+        """
+        with self.connection:
+            if keys is None:
+                return self.connection.execute(
+                    "UPDATE stream_state SET next_check_at=0 "
+                    "WHERE state=? AND next_check_at>0",
+                    (REJECTED,),
+                ).rowcount
+            woken = 0
+            wanted = list(dict.fromkeys(keys))
+            for offset in range(0, len(wanted), 500):
+                chunk = wanted[offset : offset + 500]
+                marks = ",".join("?" for _ in chunk)
+                woken += self.connection.execute(
+                    f"UPDATE stream_state SET next_check_at=0 WHERE state=? "
+                    f"AND next_check_at>0 AND key IN ({marks})",
+                    (REJECTED, *chunk),
+                ).rowcount
+            return woken
+
     def stats(self, now: float | None = None) -> Mapping[str, int]:
         moment = time.time() if now is None else now
         counts = {
