@@ -48,7 +48,20 @@ Para `effectiveKind === 'hls'`, a ordem é:
 
 ### Vídeo progressivo
 
-- O renderer usa o `<video>` nativo com URL proxied.
+- No Electron, o renderer usa o `<video>` nativo com URL proxied (`iptv://stream`,
+  com `Range`).
+- No navegador (PWA, Safari/iOS), o renderer usa `/stream-transcode?vod=1`. O
+  Safari abre 5–10 `Range` paralelos por arquivo; nas origens Xtream cada um
+  refaz a cadeia de 302 até a CDN, estoura o timeout e já levou o Cloudflare da
+  CDN a bloquear o IP do host. O backend lê o arquivo por uma conexão sequencial
+  e entrega HLS EVENT completo (`-hls_list_size 0`, `#EXT-X-START:TIME-OFFSET=0`),
+  com sessão de 30 min (`IPTV_TRANSCODE_VOD_TTL`) e um VOD ativo por vez.
+- O `/hls-proxy` recalcula o fim do `Content-Range` a partir do `Content-Length`
+  (`_consistent_content_range`): painéis Xtream respondem `bytes=0-1` com
+  `Content-Range` até o fim do arquivo, e o AVFoundation aborta.
+- Filmes e episódios não estão na playlist live; a allowlist anti-SSRF do proxy
+  consulta o catálogo VOD publicado (`VodCatalog.has_url`). URL fora dos dois
+  recebe 403 com `errorCode: "not_in_catalog"`.
 - Também possui timeout de startup para evitar spinner infinito.
 
 ## Por que `loadeddata` é o sinal de sucesso

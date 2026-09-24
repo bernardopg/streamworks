@@ -176,7 +176,7 @@ export default function SearchOverlay({ onClose, onPlay }: Props) {
       aria-labelledby="search-title"
       tabIndex={-1}
       aria-busy={loading}
-      className="fixed inset-0 z-50 flex flex-col bg-bg-base/95 pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] backdrop-blur-md animate-fade-in"
+      className="fixed inset-0 z-50 flex flex-col bg-bg-base/95 pb-safe pt-safe px-safe backdrop-blur-md animate-fade-in"
       onClick={(e) => { if (e.target === e.currentTarget) onClose() }}
       onKeyDown={(e) => {
         if (e.key !== 'Tab') return

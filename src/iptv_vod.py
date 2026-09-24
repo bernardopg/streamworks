@@ -312,6 +312,7 @@ def build_vod_database(
             CREATE INDEX idx_items_kind_title ON items(kind, title_search, id);
             CREATE INDEX idx_items_series_episode ON items(series_id, season, episode, title_search);
             CREATE INDEX idx_items_filters ON items(kind, country, genre);
+            CREATE INDEX idx_items_url ON items(url);
             CREATE INDEX idx_series_title ON series(title_search, id);
             CREATE INDEX idx_series_filters ON series(country, genre);
             """

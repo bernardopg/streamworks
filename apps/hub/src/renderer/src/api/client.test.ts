@@ -181,6 +181,9 @@ describe('api client', () => {
     expect(hlsTranscodeProxyUrl('http://x.test/live.ts')).toBe(
       '/stream-transcode?url=http%3A%2F%2Fx.test%2Flive.ts',
     )
+    expect(hlsTranscodeProxyUrl('http://x.test/f.mp4', true)).toBe(
+      '/stream-transcode?url=http%3A%2F%2Fx.test%2Ff.mp4&vod=1',
+    )
   })
 
   it('backendHost: padrão do Electron ou host da própria página no navegador', () => {

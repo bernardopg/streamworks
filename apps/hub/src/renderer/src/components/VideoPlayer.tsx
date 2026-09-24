@@ -220,6 +220,7 @@ function probeFailureMessage(probe: StreamProbeResult, kind: StreamKind): string
   }
   if (probe.error) {
     const code = (probe as StreamProbeResult & { errorCode?: string }).errorCode
+    if (code === 'not_in_catalog') return `O backend recusou a URL porque ela não está no catálogo publicado. Atualize a biblioteca; se persistir, a geração do catálogo e a do backend divergem.`
     if (code === 'timeout') return `Timeout — a origem não respondeu em ${PROBE_TIMEOUT_LABEL}. O servidor pode estar sobrecarregado ou geograficamente distante.`
     if (code === 'refused') return `Conexão recusada — o servidor não está respondendo na porta do stream. O serviço pode estar fora do ar.`
     if (code === 'dns') return `Host não encontrado — falha de DNS. O domínio pode ter mudado ou estar fora do ar.`
@@ -686,8 +687,15 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
         tryNative(hlsTranscodeProxyUrl(url), finalError, 25000)
       }
     } else if (effectiveKind === 'progressive') {
-      // Vídeo progressivo (MP4, WebM) — player nativo funciona em todo lugar.
-      tryNative(proxied, finalError)
+      if (isElectron()) {
+        // Vídeo progressivo (MP4, WebM): o player nativo do Chromium lê direto.
+        tryNative(proxied, finalError)
+      } else {
+        // Safari abre 5–10 Range paralelos por arquivo; na origem Xtream a
+        // rajada estoura o timeout e leva o Cloudflare da CDN a bloquear o
+        // host. O backend lê em uma conexão só e entrega HLS completo.
+        tryNative(hlsTranscodeProxyUrl(url, true), finalError, 30000)
+      }
     } else {
       // Kind desconhecido (URL sem extensão): IPTV costuma ser MPEG-TS ou HLS.
       if (isElectron()) {
@@ -892,7 +900,7 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
       aria-label={`Player — ${channel.title}`}
       tabIndex={-1}
       aria-busy={status === 'probing' || status === 'loading'}
-      className="fixed inset-0 z-50 flex bg-[#050508]/98 pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] text-ink-100 animate-fade-in"
+      className="pt-safe pb-safe px-safe fixed inset-0 z-50 flex bg-[#050508]/98 text-ink-100 animate-fade-in"
       onKeyDown={(e) => {
         if (e.key !== 'Tab') return
         const root = containerRef.current
@@ -937,8 +945,8 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
         />
       )}
       <aside
-        className={`absolute inset-y-0 left-0 z-40 flex w-[min(88vw,360px)] flex-col overflow-y-auto border-r border-white/10 bg-bg-surface/95 p-4 shadow-card backdrop-blur-2xl transition-transform duration-200 sm:p-5 ${
-          drawerOpen ? 'translate-x-0' : '-translate-x-full'
+        className={`absolute bottom-[var(--safe-bottom)] left-[var(--safe-left)] top-[var(--safe-top)] z-40 flex w-[min(88vw,360px)] flex-col overflow-y-auto border-r border-white/10 bg-bg-surface/95 p-4 shadow-card backdrop-blur-2xl transition-transform duration-200 sm:p-5 ${
+          drawerOpen ? 'translate-x-0' : '-translate-x-[calc(100%+var(--safe-left))]'
         }`}
         aria-hidden={!drawerOpen}
       >

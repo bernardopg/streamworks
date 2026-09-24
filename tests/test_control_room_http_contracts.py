@@ -312,7 +312,7 @@ def test_get_proxy_status_config_and_static_routes(monkeypatch, tmp_path: Path) 
     routed = []
 
     def route(name):
-        def responder(handler, *_args):
+        def responder(handler, *_args, **_kwargs):
             routed.append(name)
             crs.json_response(handler, {"ok": True, "route": name})
 

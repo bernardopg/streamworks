@@ -158,6 +158,25 @@ class VodCatalog:
         finally:
             connection.close()
 
+    def has_url(self, url: str) -> bool:
+        """Diz se ``url`` pertence à geração VOD publicada.
+
+        Alimenta a allowlist anti-SSRF do proxy web: sem isso todo filme e
+        episódio recebia 403 no Safari, que não tem o protocolo ``iptv://``.
+        Gerações antigas não têm ``idx_items_url`` e caem numa varredura de
+        ~50 ms; o chamador memoriza o acerto para os Range seguintes.
+        """
+        connection = self._connect()
+        if connection is None:
+            return False
+        try:
+            row = connection.execute(
+                "SELECT 1 FROM items WHERE url = ? LIMIT 1", (url,)
+            ).fetchone()
+            return row is not None
+        finally:
+            connection.close()
+
     @staticmethod
     def _where(
         *,

@@ -20,6 +20,13 @@
     --card-min: clamp(154px, 21vw, 210px);
     --card-gap: clamp(12px, 1.6vw, 18px);
     --hero-min: clamp(230px, 32dvh, 360px);
+    /* index.html usa viewport-fit=cover + status bar black-translucent: no
+       iPhone o conteúdo desenha sob o notch e o relógio, e cabe à página
+       reservar a área. Fora do iOS (Electron, desktop) os insets valem 0. */
+    --safe-top: env(safe-area-inset-top, 0px);
+    --safe-right: env(safe-area-inset-right, 0px);
+    --safe-bottom: env(safe-area-inset-bottom, 0px);
+    --safe-left: env(safe-area-inset-left, 0px);
   }
 
   * {
@@ -179,6 +186,23 @@
 }
 
 @layer utilities {
+  .pt-safe {
+    padding-top: var(--safe-top);
+  }
+
+  .pb-safe {
+    padding-bottom: var(--safe-bottom);
+  }
+
+  .pr-safe {
+    padding-right: var(--safe-right);
+  }
+
+  .px-safe {
+    padding-left: var(--safe-left);
+    padding-right: var(--safe-right);
+  }
+
   .text-gradient-violet {
     background: linear-gradient(135deg, #c19eff 0%, #7c3aed 100%);
     -webkit-background-clip: text;

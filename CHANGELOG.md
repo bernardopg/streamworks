@@ -32,6 +32,12 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - `stats.json`: `vault_resting` e `vault_rescued`.
 - `ranking.csv`: coluna `vault_skipped`.
 - Backup semanal inclui `stream_vault.db` e `data/vault/`.
+- PWA no iPhone/iPad:
+  - safe-area do notch com variáveis `--safe-*` e utilitários `pt/pb/pr/px-safe`
+    na topbar, na raiz do app, nos drawers do Cinema, na busca e no player;
+  - filmes e episódios no navegador tocam por `/stream-transcode?vod=1`: HLS EVENT
+    completo lido da origem por uma conexão só, sessão de 30 min
+    (`IPTV_TRANSCODE_VOD_TTL`) e um VOD ativo por vez.
 
 ### Alterado
 
@@ -55,6 +61,12 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Um ETag com surrogate UTF-8 abortava a gravação de todas as observações de
   logo do run.
 - Uma URL adiada pelo orçamento do imgur apagava a última logo acessível.
+- Nenhum filme ou episódio tocava no Safari (403 "url fora do catalogo
+  local"): a allowlist do proxy web agora consulta o catálogo VOD publicado
+  (`VodCatalog.has_url`, índice `idx_items_url`). O 403 traz
+  `errorCode: "not_in_catalog"`, com mensagem própria no player.
+- O `/hls-proxy` corrige o `Content-Range` incoerente dos painéis Xtream, que
+  fazia o AVFoundation abortar o vídeo progressivo.
 
 ## [1.9.0] - 2026-09-22
 

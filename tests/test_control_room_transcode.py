@@ -231,6 +231,64 @@ def test_transcode_session_create_reuse_and_gc(monkeypatch, tmp_path: Path) -> N
     assert not session_dir.exists()
 
 
+def test_transcode_session_vod_playlist_completa_e_conexao_unica(
+    monkeypatch, tmp_path: Path
+) -> None:
+    runtime = Runtime(proc=Proc())
+    monkeypatch.setattr(crs, "_probe_codecs", lambda *_a, **_k: ("h264", "aac"))
+    monkeypatch.setattr(
+        crs,
+        "_video_bitstream_is_damaged",
+        lambda *_a, **_k: pytest.fail("VOD não abre conexão extra de diagnóstico"),
+    )
+    monkeypatch.setattr(crs.secrets, "token_hex", lambda _size: "vod1")
+    other = Proc()
+    crs._transcode_sessions["old"] = {"url_key": "x", "proc": other, "vod": True}
+
+    url = "https://vod.test/movie/1.mp4"
+    sid = crs._get_or_start_transcode_session(
+        "/bin/ffmpeg", url, vod=True, runtime=runtime
+    )
+    assert sid == "vod1"
+    # Um espectador de VOD por vez: o filme anterior para de baixar.
+    assert other.terminated
+    command = runtime.commands[0][0]
+    assert "+igndts" not in " ".join(command)
+    assert command[command.index("-hls_list_size") + 1] == "0"
+    assert command[command.index("-hls_playlist_type") + 1] == "event"
+    assert "-hls_flags" not in command
+    assert crs._transcode_sessions[sid]["ttl"] == crs.TRANSCODE_VOD_SESSION_TTL
+
+    # ffmpeg terminou o remux: a sessão continua servível em vez de refazer.
+    runtime.proc.returncode = 0
+    again = crs._get_or_start_transcode_session(
+        "/bin/ffmpeg", url, vod=True, runtime=runtime
+    )
+    assert again == sid and len(runtime.commands) == 1
+
+    # Pausa maior que o TTL do ao vivo não coleta o VOD.
+    runtime.clock += crs.TRANSCODE_SESSION_TTL + 10
+    crs._gc_transcode_sessions(runtime=runtime)
+    assert sid in crs._transcode_sessions
+
+    playlist = tmp_path / "vod.m3u8"
+    playlist.write_text(
+        "#EXTM3U\n#EXT-X-PLAYLIST-TYPE:EVENT\n#EXTINF:6,\nseg_00000.ts\n"
+    )
+    crs._transcode_sessions[sid]["playlist"] = playlist
+    monkeypatch.setattr(crs, "_get_or_start_transcode_session", lambda *_a, **_k: sid)
+    handler = Handler()
+    crs.transcode_proxy_response(
+        handler,
+        Relay(),
+        url,
+        vod=True,
+        runtime=Runtime(binaries={"ffmpeg": "/bin/ffmpeg"}),
+    )
+    assert handler.status == HTTPStatus.OK
+    assert b"#EXT-X-START:TIME-OFFSET=0" in handler.wfile.getvalue()
+
+
 def test_transcode_proxy_missing_ffmpeg_lost_dead_success_and_timeout(
     monkeypatch, tmp_path: Path
 ) -> None:

@@ -168,3 +168,35 @@ def test_relay_e_catalogo_resolvem_o_mesmo_arquivo(workspace):
     assert crs.HlsRelay()._current_library() == crs.ChannelStore()._playlist_path()
     crs._ensure_active_snapshot()
     assert crs.HlsRelay()._current_library() == crs.ChannelStore()._playlist_path()
+
+
+def test_allowlist_libera_vod_do_catalogo_e_memoriza(workspace):
+    """Regressão do 403 em todo VOD no Safari: filmes vivem no vod.db, não na
+    playlist live, e o proxy web só consultava a playlist live."""
+    (workspace["current"] / "functional.m3u").write_text(PLAYLIST, encoding="utf-8")
+    consultas: list[str] = []
+
+    def lookup(url: str) -> bool:
+        consultas.append(url)
+        return url == "https://vod.test/filme.mp4"
+
+    assert crs.HlsRelay().is_allowed("https://vod.test/filme.mp4") is False
+    relay = crs.HlsRelay(catalog_lookup=lookup)
+    assert relay.is_allowed("https://vod.test/filme.mp4") is True
+    # Range seguintes não voltam ao banco.
+    assert relay.is_allowed("https://vod.test/filme.mp4") is True
+    assert relay.is_allowed("https://intruso.test/x.mp4") is False
+    assert consultas == ["https://vod.test/filme.mp4", "https://intruso.test/x.mp4"]
+
+
+def test_content_range_da_origem_xtream_e_alinhado_ao_corpo() -> None:
+    # Safari/iOS aborta o MP4 quando o fim do Content-Range não bate com o
+    # Content-Length; painéis Xtream sempre anunciam o arquivo até o fim.
+    fix = crs._consistent_content_range
+    assert fix("bytes 0-1195527928/1195527929", "2") == "bytes 0-1/1195527929"
+    assert fix("bytes 1000-1999/5000", "1000") == "bytes 1000-1999/5000"
+    assert fix("bytes 10-99/*", "5") == "bytes 10-14/*"
+    assert fix("bytes 0-9/10", None) == "bytes 0-9/10"
+    assert fix("bytes 0-9/10", "0") == "bytes 0-9/10"
+    assert fix("bytes */10", "3") == "bytes */10"
+    assert fix(None, "3") is None

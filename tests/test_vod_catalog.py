@@ -411,3 +411,30 @@ def test_pointer_without_snapshot_path_falls_back_to_default_layout(
 
     assert summary["available"] is True
     assert summary["run_id"] == "run-fixture"
+
+
+def test_has_url_recognizes_only_published_items(tmp_path: Path) -> None:
+    """A allowlist do proxy web depende disto para liberar filmes no Safari."""
+    pointer, _database = _build_signed_snapshot(tmp_path)
+    catalog = VodCatalog(pointer)
+
+    assert catalog.has_url("https://vod.example/movie/acao.mp4") is True
+    assert catalog.has_url("https://vod.example/series/show/S02E01.mp4") is True
+    assert catalog.has_url("https://intruso.example/filme.mp4") is False
+
+
+def test_has_url_without_catalog_denies(tmp_path: Path) -> None:
+    assert VodCatalog(tmp_path / "ausente.json").has_url("https://x/y.mp4") is False
+
+
+def test_built_database_indexes_urls(tmp_path: Path) -> None:
+    """Sem o índice cada Range do player varre ~285 mil linhas do vod.db."""
+    database = _build_database(tmp_path)
+    with contextlib.closing(sqlite3.connect(database)) as connection:
+        names = {
+            row[0]
+            for row in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'index'"
+            )
+        }
+    assert "idx_items_url" in names

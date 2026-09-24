@@ -20,6 +20,12 @@ describe('TitleBar', () => {
     window.electron = undefined
   })
 
+  it('reserva a área do notch no iPhone', () => {
+    // Sem isso o botão do menu fica sob o relógio no Safari/PWA (viewport-fit=cover).
+    render(<TitleBar onToggleSidebar={() => {}} />)
+    expect(screen.getByRole('banner')).toHaveClass('pt-safe', 'h-[calc(3rem+var(--safe-top))]')
+  })
+
   it('mostra busca quando não há reprodução ativa', async () => {
     const user = userEvent.setup()
     const onSearch = vi.fn()

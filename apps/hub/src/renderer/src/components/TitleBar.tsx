@@ -22,7 +22,7 @@ export default function TitleBar({ nowPlaying, onSearch, onToggleSidebar }: Prop
   }
 
   return (
-    <header className="drag-region relative z-20 flex h-12 flex-shrink-0 items-center gap-3 border-b border-white/[0.08] bg-[#0B0B12] px-3 shadow-[0_1px_0_rgba(255,255,255,0.025)]">
+    <header className="drag-region relative z-20 pt-safe flex h-[calc(3rem+var(--safe-top))] flex-shrink-0 items-center gap-3 border-b border-white/[0.08] bg-[#0B0B12] px-3 shadow-[0_1px_0_rgba(255,255,255,0.025)]">
       <div className="no-drag flex min-w-0 flex-1 items-center gap-2.5">
         {onToggleSidebar && (
           <button

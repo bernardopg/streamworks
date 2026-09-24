@@ -715,6 +715,27 @@ Vulkan no Wayland, `ProduceSkia`/mailbox inexistente e o aviso de cache do
 Fontconfig), resumindo quantas foram omitidas ao sair.
 `STREAMWORKS_VERBOSE_GPU_LOGS=1` mostra tudo de novo.
 
+### Proxy e transcode do player web
+
+Usados pelo `control_room_server.py` quando o player roda no navegador (PWA,
+Safari/iPad/iPhone), que não tem o protocolo `iptv://` do Electron.
+
+| Variável | Padrão | Descrição |
+| -------- | ------ | --------- |
+| `IPTV_HLS_PROXY_TIMEOUT` | `20` | Timeout (s) do `/hls-proxy` ao abrir a origem. |
+| `IPTV_HLS_PROXY_CHUNK_SIZE` | `65536` | Bytes por leitura repassada pelo `/hls-proxy`. |
+| `IPTV_TRANSCODE_TIMEOUT` | `20` | `-rw_timeout` (s) do ffmpeg do `/stream-transcode`. |
+| `IPTV_TRANSCODE_HLS_DIR` | `/tmp/streamworks-transcode` | Diretório das sessões HLS geradas pelo ffmpeg. |
+| `IPTV_TRANSCODE_HLS_SEG_DURATION` | `3` | Duração do segmento no ao vivo. O VOD usa 6 s fixos. |
+| `IPTV_TRANSCODE_HLS_KEEP` | `6` | Segmentos mantidos na janela deslizante do ao vivo. |
+| `IPTV_TRANSCODE_TTL` | `120` | Segundos sem acesso até encerrar uma sessão ao vivo. |
+| `IPTV_TRANSCODE_VOD_TTL` | `1800` | Segundos sem acesso até encerrar uma sessão VOD (`?vod=1`). Com a playlist completa o Safari para de pedir o manifest, e uma pausa longa não pode apagar o filme já remuxado. |
+
+No navegador, filme e episódio (progressivo) vão a `/stream-transcode?vod=1`:
+o ffmpeg lê a origem por uma conexão sequencial e grava HLS EVENT completo. Só
+um VOD fica ativo por vez, porque contas Xtream limitam conexões. Detalhes em
+`docs/architecture/playback.md`.
+
 ### Alertas de queda de qualidade
 
 | Variável                | Padrão | Descrição                                                                                         |

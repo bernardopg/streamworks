@@ -73,10 +73,10 @@ vi.mock('@/api/client', () => ({
     (window as unknown as { electron?: unknown }).electron
       ? `iptv://stream?mode=hls-ts&url=${encodeURIComponent(url)}`
       : `/stream-transcode?url=${encodeURIComponent(url)}`,
-  hlsTranscodeProxyUrl: (url: string) =>
+  hlsTranscodeProxyUrl: (url: string, vod = false) =>
     (window as unknown as { electron?: unknown }).electron
       ? `iptv://stream?mode=hls-transcode&url=${encodeURIComponent(url)}`
-      : `/stream-transcode?url=${encodeURIComponent(url)}`,
+      : `/stream-transcode?url=${encodeURIComponent(url)}${vod ? '&vod=1' : ''}`,
   fetchChannels: vi.fn(),
   apiProbe: vi.fn().mockResolvedValue({ ok: true, status: 200 }),
   apiPlay: vi.fn().mockResolvedValue(undefined),
@@ -460,6 +460,7 @@ describe('probeFailureMessage - mensagens por status HTTP e erro de rede', () =>
     expect(probeFailureMessage({ ok: false, error: 'x', errorCode: 'dns' } as StreamProbeResult, 'hls')).toContain('DNS')
     expect(probeFailureMessage({ ok: false, error: 'x', errorCode: 'reset' } as StreamProbeResult, 'hls')).toContain('resetada')
     expect(probeFailureMessage({ ok: false, error: 'x', errorCode: 'tls' } as StreamProbeResult, 'hls')).toContain('TLS')
+    expect(probeFailureMessage({ ok: false, error: 'x', errorCode: 'not_in_catalog' } as StreamProbeResult, 'progressive')).toContain('catálogo publicado')
   })
 
   it('erro de rede genérico cita o erro; para mpegts acrescenta contexto de live', () => {
@@ -529,6 +530,16 @@ describe('VideoPlayer - probe e estados de erro', () => {
     await waitFor(() => expect(getVideo().getAttribute('src')).toContain('/stream-transcode'))
     // hls.js NÃO é usado no modo Safari (transcode é HLS nativo via video.src)
     expect(h.hlsInstances.length).toBe(0)
+  })
+
+  it('sem window.electron VOD progressivo vai ao transcode em modo vod', async () => {
+    // Safari abre vários Range paralelos no MP4; o backend lê em uma conexão.
+    removeElectron()
+    const { apiProbe } = await import('@/api/client')
+    vi.mocked(apiProbe).mockResolvedValueOnce({ ok: true, status: 200, contentType: 'video/mp4' })
+    renderPlayer({ channel: channel({ url: 'http://example.test/movie/1.mp4' }) })
+    await waitFor(() => expect(getVideo().getAttribute('src')).toContain('&vod=1'))
+    expect(getVideo().getAttribute('src')).toContain('/stream-transcode')
   })
 
   it('no erro busca fontes alternativas com o mesmo título e reproduz ao clicar', async () => {

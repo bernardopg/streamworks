@@ -23,7 +23,7 @@ import threading
 import time
 import unicodedata
 import xml.etree.ElementTree as ElementTree
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from functools import lru_cache
 from http import HTTPStatus
@@ -199,6 +199,10 @@ TRANSCODE_HLS_DIR = Path(
 TRANSCODE_HLS_SEG_DURATION = int(os.environ.get("IPTV_TRANSCODE_HLS_SEG_DURATION", "3"))
 TRANSCODE_HLS_KEEP_SEGS = int(os.environ.get("IPTV_TRANSCODE_HLS_KEEP", "6"))
 TRANSCODE_SESSION_TTL = int(os.environ.get("IPTV_TRANSCODE_TTL", "120"))
+# VOD: com ENDLIST o Safari para de pedir o manifest; pausa longa não pode
+# apagar o filme já remuxado.
+TRANSCODE_VOD_SESSION_TTL = int(os.environ.get("IPTV_TRANSCODE_VOD_TTL", "1800"))
+TRANSCODE_VOD_SEG_DURATION = 6
 CONTROL_TOKEN = os.environ.get("IPTV_CONTROL_TOKEN") or secrets.token_urlsafe(32)
 CONTROL_TOKEN_COOKIE = "iptv_control_token"
 CONTROL_TOKEN_HEADER = "X-IPTV-Control-Token"
@@ -2160,11 +2164,14 @@ class ControlRoomHTTPServer(ThreadingHTTPServer):
 
 
 class HlsRelay:
-    def __init__(self) -> None:
+    def __init__(self, catalog_lookup: Callable[[str], bool] | None = None) -> None:
         self.library_mtime = 0.0
         self.library_path: Path | None = None
         self.allowed_urls: set[str] = set()
         self.dynamic_urls: set[str] = set()
+        # Filmes e episódios não estão na playlist live; o catálogo VOD responde
+        # por eles. None = só a playlist live.
+        self.catalog_lookup = catalog_lookup
 
     def _current_library(self) -> Path:
         """Mesma playlist que o catálogo serve — ver ``_active_playlist_path``.
@@ -2204,7 +2211,12 @@ class HlsRelay:
         if not self._is_http_url(url):
             return False
         self.refresh()
-        return url in self.allowed_urls or url in self.dynamic_urls
+        if url in self.allowed_urls or url in self.dynamic_urls:
+            return True
+        if self.catalog_lookup is not None and self.catalog_lookup(url):
+            self.remember(url)
+            return True
+        return False
 
     def remember(self, url: str) -> None:
         if self._is_http_url(url):
@@ -2946,6 +2958,25 @@ def _looks_like_hls_manifest(url: str, content_type: str) -> bool:
     }
 
 
+_CONTENT_RANGE_RE = re.compile(r"bytes (\d+)-(\d+)/(\d+|\*)")
+
+
+def _consistent_content_range(
+    content_range: str | None, length: str | None
+) -> str | None:
+    """Alinha o fim do ``Content-Range`` ao corpo que a origem realmente manda.
+
+    Painéis Xtream respondem ``Range: bytes=0-1`` com ``Content-Length: 2`` e
+    ``Content-Range: bytes 0-<fim do arquivo>/<total>``. Chrome e mpv ignoram a
+    contradição; o AVFoundation do Safari/iOS aborta o vídeo progressivo.
+    """
+    match = _CONTENT_RANGE_RE.fullmatch((content_range or "").strip())
+    if not match or not (length or "").isdigit() or int(length or 0) <= 0:
+        return content_range
+    start = int(match.group(1))
+    return f"bytes {start}-{start + int(length or 0) - 1}/{match.group(3)}"
+
+
 def _send_upstream_stream(
     handler: BaseHTTPRequestHandler,
     response,
@@ -2958,7 +2989,9 @@ def _send_upstream_stream(
     try:
         handler.send_response(status)
         handler.send_header("Content-Type", content_type)
-        if length := response.headers.get("Content-Length"):
+        length = response.headers.get("Content-Length")
+        content_range = _consistent_content_range(content_range, length)
+        if length:
             handler.send_header("Content-Length", length)
         handler.send_header("Cache-Control", "no-store")
         _send_cors_headers(handler)
@@ -3109,7 +3142,11 @@ def stream_probe_response(
     if not url or not relay.is_allowed(url):
         json_response(
             handler,
-            {"ok": False, "error": "url fora do catalogo local"},
+            {
+                "ok": False,
+                "error": "url fora do catalogo local",
+                "errorCode": "not_in_catalog",
+            },
             status=HTTPStatus.FORBIDDEN,
         )
         return
@@ -3370,7 +3407,7 @@ def _gc_transcode_sessions(*, runtime: ControlRoomRuntime | None = None) -> None
     with _transcode_lock:
         for sid, sess in list(_transcode_sessions.items()):
             last = sess.get("last_access", 0)
-            if now - last > TRANSCODE_SESSION_TTL:
+            if now - last > sess.get("ttl", TRANSCODE_SESSION_TTL):
                 proc = sess.get("proc")
                 if proc and proc.poll() is None:
                     proc.terminate()
@@ -3385,17 +3422,25 @@ def _get_or_start_transcode_session(
     ffmpeg: str,
     url: str,
     *,
+    vod: bool = False,
     runtime: ControlRoomRuntime | None = None,
 ) -> str:
     """Retorna o ID de uma sessão de transcode HLS para a URL dada.
 
     Reusa sessão existente se ativa; senão inicia um novo ffmpeg que segmenta
     o stream em HLS no diretório temporário da sessão.
+
+    ``vod=True`` é o caminho de filmes/episódios no Safari. O ``<video>`` do
+    iOS abre 5–10 ``Range`` paralelos por arquivo; nas origens Xtream cada um
+    refaz a cadeia de 302 e a rajada levou o Cloudflare da CDN a bloquear o
+    IP do host. Aqui o ffmpeg lê a origem por uma conexão sequencial e grava
+    uma playlist EVENT completa (sem apagar segmentos), que o Safari toca e
+    permite buscar até onde o remux já chegou.
     """
     runtime = runtime or DEFAULT_CONTROL_ROOM_RUNTIME
     _gc_transcode_sessions(runtime=runtime)
     # chave canônica por URL (estável entre requests do mesmo stream)
-    url_key = hashlib.sha256(url.encode()).hexdigest()[:16]
+    url_key = hashlib.sha256(f"{vod}:{url}".encode()).hexdigest()[:16]
 
     with _transcode_lock:
         for sid, sess in _transcode_sessions.items():
@@ -3405,7 +3450,19 @@ def _get_or_start_transcode_session(
                 if proc is not None and proc.poll() is None:
                     sess["last_access"] = runtime.now()
                     return sid
+                # VOD terminado continua servível até o TTL.
+                if vod and proc is not None and proc.returncode == 0:
+                    sess["last_access"] = runtime.now()
+                    return sid
                 # Sessão morta: será coletada pelo GC; cria uma nova abaixo.
+        if vod:
+            # ponytail: um espectador de VOD por vez. Contas Xtream limitam
+            # conexões; o filme anterior não pode seguir baixando. Com vários
+            # espectadores simultâneos, trocar por limite por cliente.
+            for sess in _transcode_sessions.values():
+                proc = sess.get("proc")
+                if sess.get("vod") and proc is not None and proc.poll() is None:
+                    proc.terminate()
 
     # Nova sessão
     sid = secrets.token_hex(8)
@@ -3415,12 +3472,14 @@ def _get_or_start_transcode_session(
     video_codec, audio_codec = _probe_codecs(ffmpeg, url, runtime=runtime)
     # Codec incompatível exige recodificar; bitstream H.264 corrompido também,
     # porque copiar preserva o defeito que já derrubou o caminho direto.
+    # O detector de bitstream lê MPEG-TS ao vivo; em VOD seria mais uma
+    # conexão à origem para um defeito que arquivo MP4 não tem.
     needs_video_transcode = video_codec not in (
         "h264",
         "avc",
         "",
         None,
-    ) or _video_bitstream_is_damaged(ffmpeg, url, runtime=runtime)
+    ) or (not vod and _video_bitstream_is_damaged(ffmpeg, url, runtime=runtime))
     needs_audio_transcode = audio_codec not in ("aac", "", None)
 
     if needs_video_transcode:
@@ -3450,6 +3509,35 @@ def _get_or_start_transcode_session(
 
     playlist = sess_dir / "stream.m3u8"
     seg_pattern = str(sess_dir / "seg_%05d.ts")
+    if vod:
+        input_args = ["-i", url]
+        hls_args = [
+            "-hls_time",
+            str(TRANSCODE_VOD_SEG_DURATION),
+            "-hls_list_size",
+            "0",
+            "-hls_playlist_type",
+            "event",
+        ]
+    else:
+        input_args = [
+            # Input MPEG-TS cru: PTS faltante e frames corrompidos derrubariam o
+            # segmentador; tolere e regenere timestamps antes do -i.
+            "-fflags",
+            "+discardcorrupt+genpts+igndts+ignidx",
+            "-err_detect",
+            "ignore_err",
+            "-i",
+            url,
+        ]
+        hls_args = [
+            "-hls_time",
+            str(TRANSCODE_HLS_SEG_DURATION),
+            "-hls_list_size",
+            str(TRANSCODE_HLS_KEEP_SEGS),
+            "-hls_flags",
+            "delete_segments+append_list+omit_endlist",
+        ]
     cmd = [
         ffmpeg,
         "-hide_banner",
@@ -3460,14 +3548,7 @@ def _get_or_start_transcode_session(
         USER_AGENT,
         "-rw_timeout",
         str(TRANSCODE_TIMEOUT * 1_000_000),
-        # Input MPEG-TS cru: PTS faltante e frames corrompidos derrubariam o
-        # segmentador; tolere e regenere timestamps antes do -i.
-        "-fflags",
-        "+discardcorrupt+genpts+igndts+ignidx",
-        "-err_detect",
-        "ignore_err",
-        "-i",
-        url,
+        *input_args,
         "-map",
         "0:v:0",
         "-map",
@@ -3476,12 +3557,7 @@ def _get_or_start_transcode_session(
         *a_args,
         "-f",
         "hls",
-        "-hls_time",
-        str(TRANSCODE_HLS_SEG_DURATION),
-        "-hls_list_size",
-        str(TRANSCODE_HLS_KEEP_SEGS),
-        "-hls_flags",
-        "delete_segments+append_list+omit_endlist",
+        *hls_args,
         "-hls_segment_type",
         "mpegts",
         "-hls_segment_filename",
@@ -3505,6 +3581,8 @@ def _get_or_start_transcode_session(
             "playlist": playlist,
             "started": runtime.now(),
             "last_access": runtime.now(),
+            "vod": vod,
+            "ttl": TRANSCODE_VOD_SESSION_TTL if vod else TRANSCODE_SESSION_TTL,
         }
     return sid
 
@@ -3514,6 +3592,7 @@ def transcode_proxy_response(
     relay: HlsRelay,
     url: str,
     *,
+    vod: bool = False,
     runtime: ControlRoomRuntime | None = None,
 ) -> None:
     """Fallback final do player web (Safari/iPad): devolve um manifest HLS
@@ -3529,7 +3608,11 @@ def transcode_proxy_response(
     if not url or not relay.is_allowed(url):
         json_response(
             handler,
-            {"ok": False, "error": "url fora do catalogo local"},
+            {
+                "ok": False,
+                "error": "url fora do catalogo local",
+                "errorCode": "not_in_catalog",
+            },
             status=HTTPStatus.FORBIDDEN,
         )
         return
@@ -3542,7 +3625,7 @@ def transcode_proxy_response(
         )
         return
 
-    sid = _get_or_start_transcode_session(ffmpeg, url, runtime=runtime)
+    sid = _get_or_start_transcode_session(ffmpeg, url, vod=vod, runtime=runtime)
     with _transcode_lock:
         sess = _transcode_sessions.get(sid)
         if sess:
@@ -3568,7 +3651,7 @@ def transcode_proxy_response(
         with _transcode_lock:
             s = _transcode_sessions.get(sid)
             proc = s.get("proc") if s else None
-        if proc and proc.poll() is not None:
+        if proc and proc.poll() is not None and not (vod and proc.returncode == 0):
             json_response(
                 handler,
                 {"ok": False, "error": "ffmpeg encerrou (origem morta?)"},
@@ -3599,6 +3682,10 @@ def transcode_proxy_response(
                 out.append(stripped)
         else:
             out.append(line)
+        if vod and stripped.startswith("#EXT-X-PLAYLIST-TYPE"):
+            # Sem ENDLIST o player começa perto da borda, como no ao vivo; o
+            # filme tem de abrir no início mesmo com o remux adiantado.
+            out.append("#EXT-X-START:TIME-OFFSET=0")
     manifest = "\n".join(out) + "\n"
     data = manifest.encode()
 
@@ -3957,12 +4044,16 @@ def _terminate_current_job() -> None:
         pass
 
 
-def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
-    vod_store = VodCatalog(
+def _vod_catalog() -> VodCatalog:
+    return VodCatalog(
         ROOT / "playlists" / "vod-current.json",
         CURRENT_DIR / "vod.db",
         VOD_METADATA_CACHE,
     )
+
+
+def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
+    vod_store = _vod_catalog()
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "IPTVControlRoom/1.0"
@@ -4325,7 +4416,12 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
 
             if parsed.path == "/stream-transcode":
                 query = parse_qs(parsed.query)
-                transcode_proxy_response(self, relay, query.get("url", [""])[0])
+                transcode_proxy_response(
+                    self,
+                    relay,
+                    query.get("url", [""])[0],
+                    vod=query.get("vod", [""])[0] == "1",
+                )
                 return
 
             if parsed.path == "/stream-seg":
@@ -5225,6 +5321,7 @@ def main() -> int:
     # geração anterior até o próximo pipeline local.
     print(f"[snapshot] {_ensure_active_snapshot()}", flush=True)
     relay = HlsRelay()
+    relay.catalog_lookup = _vod_catalog().has_url
     relay.refresh()
     store = ChannelStore()
     threading.Thread(target=store.refresh, daemon=True).start()

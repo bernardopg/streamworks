@@ -232,9 +232,10 @@ export function hlsTsProxyUrl(url: string): string {
 
 // Último fallback para HLS com áudio fora do suporte do Chromium/MSE (ex.: MP2):
 // ffmpeg copia o vídeo e transcodifica só o áudio para AAC em MP4 fragmentado.
-export function hlsTranscodeProxyUrl(url: string): string {
+// `vod` pede playlist completa (EVENT) em vez da janela deslizante do ao vivo.
+export function hlsTranscodeProxyUrl(url: string, vod = false): string {
   if (isElectron()) return `iptv://stream?mode=hls-transcode&url=${encodeURIComponent(url)}`
-  return `${apiBase()}/stream-transcode?url=${encodeURIComponent(url)}`
+  return `${apiBase()}/stream-transcode?url=${encodeURIComponent(url)}${vod ? '&vod=1' : ''}`
 }
 
 // Probe da origem para o modo web — mesmo contrato do stream:probe do Electron.

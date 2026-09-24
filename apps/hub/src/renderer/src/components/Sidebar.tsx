@@ -83,7 +83,7 @@ export default function Sidebar({
   }, [activeCategory])
 
   return (
-    <aside className="flex h-full w-[min(86vw,320px)] flex-shrink-0 flex-col overflow-y-auto overflow-x-hidden border-r border-white/10 bg-[#07070D]/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl ipadLandscape:w-20 desktop:w-72 desktop:bg-[#07070D]/88" aria-label="Navegação da biblioteca">
+    <aside className="flex h-full w-[min(86vw,320px)] flex-shrink-0 flex-col overflow-y-auto overflow-x-hidden border-r border-white/10 bg-[#07070D]/95 pb-safe backdrop-blur-xl ipadLandscape:w-20 desktop:w-72 desktop:bg-[#07070D]/88" aria-label="Navegação da biblioteca">
       <div className="px-4 pb-4 pt-5 ipadLandscape:px-2 desktop:px-4">
         <div className="mb-4 rounded-2xl border border-white/10 bg-white/[0.035] p-3 ipadLandscape:p-2 desktop:p-3">
           <div className="mb-1 flex items-center gap-2 ipadLandscape:justify-center desktop:justify-start">
