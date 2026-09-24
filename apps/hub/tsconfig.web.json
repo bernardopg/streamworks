@@ -24,11 +24,9 @@
       "DOM",
       "DOM.Iterable"
     ],
-    "ignoreDeprecations": "5.0",
-    "baseUrl": ".",
     "paths": {
       "@/*": [
-        "src/renderer/src/*"
+        "./src/renderer/src/*"
       ]
     }
   }
