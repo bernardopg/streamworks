@@ -159,8 +159,8 @@ services:
 
   unbound:
     # Resolvedor recursivo proprio: sem forwarder publico, logo sem cota nem
-    # rate-limit de terceiro. Tag fixa e igual ao upstream NLnet Labs 1.26.0.
-    image: madnuttah/unbound:1.26.0-1
+    # rate-limit de terceiro. Tag fixa e igual ao upstream NLnet Labs 1.26.1.
+    image: madnuttah/unbound:1.26.1-0
     volumes:
       - ./unbound.conf:/usr/local/unbound/unbound.conf:ro
     networks:
