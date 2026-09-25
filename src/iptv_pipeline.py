@@ -332,6 +332,14 @@ DEFAULT_CACHE_TTL_INVALID = int(
     os.environ.get("IPTV_CACHE_TTL_INVALID", str(min(DEFAULT_CACHE_TTL, 86400)))
 )
 DEFAULT_CACHE_POLICY = CacheTtlPolicy.from_environment()
+VOD_VALIDATION_CACHE_PATH = Path(
+    os.environ.get(
+        "IPTV_VOD_VALIDATION_CACHE_PATH", str(DATA_DIR / "vod_validation_cache.db")
+    )
+)
+DEFAULT_VOD_CACHE_TTL_VALID = int(
+    os.environ.get("IPTV_VOD_CACHE_TTL_VALID", str(7 * 86400))
+)
 DEFAULT_CACHE_INCREMENTAL_VACUUM_PAGES = int(
     os.environ.get("IPTV_CACHE_INCREMENTAL_VACUUM_PAGES", "0")
 )
@@ -414,7 +422,22 @@ DEFAULT_HTTP_PREFLIGHT_MAX_CONNECTIONS = int(
 DEFAULT_HTTP_PREFLIGHT_BATCH_SIZE = max(
     1, int(os.environ.get("IPTV_HTTP_PREFLIGHT_BATCH_SIZE", "10000"))
 )
+# URLs puladas pelo circuito do preflight (SKIPPED_HOST) voltam ao próprio
+# preflight depois do cooldown, até N rodadas, antes de cair na fase ativa.
+# No VOD de 2026-09-22, 209.588 URLs de um host saudável foram para a fase
+# ativa sequencial (4h30) porque o circuito abriu por uma rajada curta.
+DEFAULT_HTTP_PREFLIGHT_SKIP_REQUEUE_ROUNDS = max(
+    0, int(os.environ.get("IPTV_HTTP_PREFLIGHT_SKIP_REQUEUE_ROUNDS", "3"))
+)
+DEFAULT_HTTP_PREFLIGHT_REQUEUE_MAX_WAIT = max(
+    0.0, float(os.environ.get("IPTV_HTTP_PREFLIGHT_REQUEUE_MAX_WAIT", "120"))
+)
 DEFAULT_HTTP_MAX_PER_HOST = int(os.environ.get("IPTV_HTTP_MAX_PER_HOST", "8"))
+# Os probes via curl só leem o status. Sem teto, um arquivo de filme era baixado
+# até o --max-time: o host-prefilter do VOD de 2026-09-24 puxou 11 GB em 13 min
+# em amostras de 4 s. Com Content-Length acima do teto o curl aborta logo após
+# os headers (exit 63) e o -w ainda imprime o status recebido.
+CURL_PROBE_MAX_FILESIZE = 1024 * 1024
 DEFAULT_HTTP_MAX_BYTES = int(os.environ.get("IPTV_HTTP_MAX_BYTES", "32768"))
 # O preflight usa este módulo só na chamada de validação (fetch tem o próprio
 # DEFAULT_FETCH_RETRIES). Retry=0 é seguro aqui: falhas transitórias
@@ -546,6 +569,9 @@ DEFAULT_HOST_PREFILTER_MIN_SUCCESS_PCT = float(
     os.environ.get("IPTV_HOST_PREFILTER_MIN_SUCCESS_PCT", "2")
 )
 DEFAULT_HOST_PREFILTER_TIMEOUT = int(os.environ.get("IPTV_HOST_PREFILTER_TIMEOUT", "5"))
+DEFAULT_HOST_PREFILTER_SAMPLE_WORKERS = max(
+    1, int(os.environ.get("IPTV_HOST_PREFILTER_SAMPLE_WORKERS", "16"))
+)
 
 # F1: circuit-breaker por host dentro do estágio de validação. Um host morto
 # (DNS caído, connection refused, timeout) faz cada stream restante gastar o
@@ -1757,6 +1783,17 @@ def load_blocked_hosts() -> set[str]:
         if raw:
             blocked.add(raw)
     return blocked
+
+
+def is_host_blocked(host: str, blocked_hosts: set[str]) -> bool:
+    """Host exato ou subdomínio de um host bloqueado.
+
+    Percorre os sufixos do host rótulo a rótulo em vez de varrer a lista:
+    com milhares de hosts bloqueados e ~1M entradas, o ``any(endswith)``
+    custava minutos no normalize.
+    """
+    labels = host.split(".")
+    return any(".".join(labels[i:]) in blocked_hosts for i in range(len(labels)))
 
 
 def load_epg_specs() -> list[SourceSpec]:
@@ -5328,14 +5365,7 @@ def normalize_playlist(input_file: Path | None = None) -> dict:
             dropped_non_stream += 1
             continue
         host = (urlparse(entry.url).hostname or "").lower().strip(".")
-        if (
-            host
-            and blocked_hosts
-            and any(
-                host == blocked or host.endswith(f".{blocked}")
-                for blocked in blocked_hosts
-            )
-        ):
+        if host and blocked_hosts and is_host_blocked(host, blocked_hosts):
             dropped += 1
             dropped_blocked_host += 1
             continue
@@ -5561,6 +5591,8 @@ def validate_stream(
                 "-sS",
                 "--max-time",
                 str(preflight_timeout),
+                "--max-filesize",
+                str(CURL_PROBE_MAX_FILESIZE),
                 "--connect-timeout",
                 str(min(3, preflight_timeout)),
                 "-A",
@@ -5687,6 +5719,8 @@ def validate_stream(
                 "-sS",
                 "--max-time",
                 str(timeout),
+                "--max-filesize",
+                str(CURL_PROBE_MAX_FILESIZE),
                 "-A",
                 effective_user_agent,
             ]
@@ -7623,16 +7657,24 @@ def validate_playlist(
                 else sample_size_default
             )
             sample_size = min(desired_sample, len(host_entries))
-            sample_ok = 0
-            for sample_entry in host_entries[:sample_size]:
-                ok, _ = validate_stream(
-                    sample_entry.url,
-                    probe_timeout,
-                    USER_AGENT,
-                    limiter=limiter,
+            # Amostras em paralelo (o limiter segue impondo o teto por host):
+            # em série, 100 amostras de 1,5 s num painel VOD custavam 2,5 min.
+            with cf.ThreadPoolExecutor(
+                max_workers=min(sample_size, DEFAULT_HOST_PREFILTER_SAMPLE_WORKERS)
+            ) as sample_pool:
+                sample_ok = sum(
+                    1
+                    for ok, _ in sample_pool.map(
+                        lambda sample_entry: validate_stream(
+                            sample_entry.url,
+                            probe_timeout,
+                            USER_AGENT,
+                            limiter=limiter,
+                        ),
+                        host_entries[:sample_size],
+                    )
+                    if ok
                 )
-                if ok:
-                    sample_ok += 1
             success_pct = (sample_ok / sample_size) * 100
             host_prefilter_hosts.append(
                 {
@@ -7711,6 +7753,7 @@ def validate_playlist(
     adaptive_host_stats: dict[str, dict[str, int | float]] = {}
     circuit_skipped = 0
     async_preflight_deferred = 0
+    preflight_skip_requeued = 0
     async_http_batches = 0
     async_http_batch_timings: list[dict[str, Any]] = []
     use_async_http = (
@@ -7726,6 +7769,9 @@ def validate_playlist(
         batch_size = DEFAULT_HTTP_PREFLIGHT_BATCH_SIZE
         batches = list(_host_balanced_batches(to_test, batch_size))
         batch_total = len(batches)
+        batch_rounds = [0] * batch_total
+        skipped_for_requeue: list[Entry] = []
+        requeue_round = 0
         processed = 0
         aggregate_max_fields = {"limit", "active", "circuit_open_for_ms"}
         # Um controller por run (não por lote): hosts que colapsaram no lote 1
@@ -7738,7 +7784,43 @@ def validate_playlist(
             failure_threshold=max(1, DEFAULT_HOST_CIRCUIT_THRESHOLD),
             retry_budget_per_host=max(0, DEFAULT_HTTP_RETRY_BUDGET_PER_HOST),
         )
-        for batch_index, batch in enumerate(batches, 1):
+        batch_index = 0
+        while True:
+            if batch_index >= len(batches):
+                if (
+                    not skipped_for_requeue
+                    or requeue_round >= DEFAULT_HTTP_PREFLIGHT_SKIP_REQUEUE_ROUNDS
+                ):
+                    break
+                requeue_round += 1
+                requeue_hosts = {
+                    (urlparse(entry.url).hostname or "").lower()
+                    for entry in skipped_for_requeue
+                }
+                wait_seconds = min(
+                    DEFAULT_HTTP_PREFLIGHT_REQUEUE_MAX_WAIT,
+                    preflight_controller.seconds_until_closed(requeue_hosts),
+                )
+                feedback(
+                    f"validate: preflight rodada {requeue_round} reenfileira "
+                    f"{len(skipped_for_requeue)} URLs puladas por circuito "
+                    f"({len(requeue_hosts)} hosts, espera {wait_seconds:.0f}s)"
+                )
+                if wait_seconds > 0:
+                    time.sleep(wait_seconds)
+                preflight_controller.wait_for_probe = True
+                requeue_batches = list(
+                    _host_balanced_batches(skipped_for_requeue, batch_size)
+                )
+                skipped_for_requeue = []
+                batches.extend(requeue_batches)
+                batch_rounds.extend([requeue_round] * len(requeue_batches))
+                batch_total = len(batches)
+                continue
+            batch = batches[batch_index]
+            batch_round = batch_rounds[batch_index]
+            batch_index += 1
+            requeued_in_batch = 0
             http_entries = [
                 entry
                 for entry in batch
@@ -7838,6 +7920,21 @@ def validate_playlist(
                         stage_result.duration_ms
                     )
                 if not outcome.ok:
+                    if (
+                        outcome.failure is FailureKind.SKIPPED_HOST
+                        and batch_round < DEFAULT_HTTP_PREFLIGHT_SKIP_REQUEUE_ROUNDS
+                        and preflight_controller.host_successes(
+                            (urlparse(entry.url).hostname or "").lower()
+                        )
+                        > 0
+                    ):
+                        # Host que já respondeu neste run: o circuito abriu por
+                        # uma rajada, não por o host estar morto. A URL volta ao
+                        # preflight depois do cooldown em vez da fase ativa.
+                        skipped_for_requeue.append(entry)
+                        preflight_skip_requeued += 1
+                        requeued_in_batch += 1
+                        continue
                     if outcome.failure is FailureKind.SKIPPED_HOST or (
                         DEFAULT_ACTIVE_PROBE
                         and outcome.failure
@@ -7898,13 +7995,17 @@ def validate_playlist(
                     "status": "completed",
                 }
             )
-            processed += len(batch)
+            processed += len(batch) - requeued_in_batch
             flush_cache_updates(force=True)
+            requeue_note = (
+                f" reenfileiradas={requeued_in_batch}" if requeued_in_batch else ""
+            )
             feedback(
                 f"validate: preflight HTTP lote {batch_index}/{batch_total} "
                 f"processado={processed}/{len(to_test)} "
-                f"duration={duration_seconds}s"
+                f"duration={duration_seconds}s{requeue_note}"
             )
+        preflight_controller.wait_for_probe = False
         to_test = http_remaining
         # O preflight já resolveu definitivamente parte do catálogo. Sem esta
         # atualização, o progresso terminava abaixo de 100% e omitia inválidos.
@@ -8745,6 +8846,7 @@ def validate_playlist(
         "circuit_skipped": circuit_skipped,
         "stream_vault": vault_report,
         "async_preflight_deferred": async_preflight_deferred,
+        "preflight_skip_requeued": preflight_skip_requeued,
         "circuit_breaker_enabled": DEFAULT_HOST_CIRCUIT_BREAKER,
         "circuit_breaker_threshold": DEFAULT_HOST_CIRCUIT_THRESHOLD,
         "circuit_tripped_hosts": sorted(tripped_hosts),
@@ -9047,6 +9149,7 @@ def validate_vod_playlist(
     global FUNCTIONAL_GRACE_PATH, PERFORMANCE_HISTORY_PATH, DEFAULT_ACTIVE_PROBE
     global DEFAULT_HTTP_MAX_CONNECTIONS, DEFAULT_HTTP_PREFLIGHT_MAX_CONNECTIONS
     global DEFAULT_HTTP_MAX_PER_HOST, DEFAULT_AUTO_QUARANTINE_TRANSIENT_HOSTS
+    global VALIDATION_CACHE_PATH, DEFAULT_CACHE_POLICY
 
     source = (input_file or (CURRENT_DIR / "vod-normalized.m3u")).resolve()
     if not source.is_file():
@@ -9073,6 +9176,8 @@ def validate_vod_playlist(
         DEFAULT_HTTP_PREFLIGHT_MAX_CONNECTIONS,
         DEFAULT_HTTP_MAX_PER_HOST,
         DEFAULT_AUTO_QUARANTINE_TRANSIENT_HOSTS,
+        VALIDATION_CACHE_PATH,
+        DEFAULT_CACHE_POLICY,
     )
     try:
         CURRENT_DIR = work_current
@@ -9088,6 +9193,16 @@ def validate_vod_playlist(
         # Falhas VOD não podem colocar um host compartilhado em quarentena no
         # pipeline de canais lineares.
         DEFAULT_AUTO_QUARANTINE_TRANSIENT_HOSTS = False
+        # Cache próprio: a full linear troca o validation_cache.db pelo cache
+        # privado dela no fim do run, e o VOD de 2026-09-24 começou com
+        # cache_hits=0 de 288 mil. Arquivo de filme não muda de veredito em
+        # dias, então o válido dura VOD_CACHE_TTL_VALID; tokens seguem curtos.
+        VALIDATION_CACHE_PATH = VOD_VALIDATION_CACHE_PATH
+        DEFAULT_CACHE_POLICY = replace(
+            DEFAULT_CACHE_POLICY,
+            valid_http=DEFAULT_VOD_CACHE_TTL_VALID,
+            valid_hls=DEFAULT_VOD_CACHE_TTL_VALID,
+        )
 
         report = validate_playlist(
             source,
@@ -9215,6 +9330,8 @@ def validate_vod_playlist(
             DEFAULT_HTTP_PREFLIGHT_MAX_CONNECTIONS,
             DEFAULT_HTTP_MAX_PER_HOST,
             DEFAULT_AUTO_QUARANTINE_TRANSIENT_HOSTS,
+            VALIDATION_CACHE_PATH,
+            DEFAULT_CACHE_POLICY,
         ) = previous
         shutil.rmtree(work_root, ignore_errors=True)
 

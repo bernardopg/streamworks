@@ -170,6 +170,11 @@ class AdaptiveHostController:
         self.cooldown_seconds = max(1.0, cooldown_seconds)
         self.max_cooldown_seconds = max(self.cooldown_seconds, max_cooldown_seconds)
         self.retry_budget_per_host = max(0, retry_budget_per_host)
+        # Com True, quem chega durante a sonda de meia-abertura espera o
+        # veredito em vez de sair como SKIPPED_HOST. As rodadas de reenfileiramento
+        # do preflight ligam isto: sem esperar, a sonda de um host recuperado
+        # fazia o lote inteiro ser pulado de novo.
+        self.wait_for_probe = False
         self._states: dict[str, HostState] = {}
         self._condition = asyncio.Condition()
 
@@ -182,7 +187,10 @@ class AdaptiveHostController:
                 if state.probing:
                     # D3: sonda em voo decide o host; os demais seguem pulados
                     # até o veredito, senão a rajada que abriu o circuito volta.
-                    return None
+                    if not self.wait_for_probe:
+                        return None
+                    await self._condition.wait()
+                    continue
                 if state.trips:
                     # Cooldown venceu: libera exatamente uma requisição.
                     state.probing = True
@@ -218,7 +226,15 @@ class AdaptiveHostController:
                     state.limit = max(1, state.limit // 2)
                 else:
                     state.limit = max(1, state.limit - 1)
-                if probing or state.failures >= self.failure_threshold:
+                # Requisições que já estavam em voo quando o circuito abriu
+                # terminam falhando em rajada. Sem o teste de ``open_until``
+                # cada uma reabria o circuito e dobrava o cooldown: no VOD de
+                # 2026-09-22 uma rajada de 24 timeouts virou 13 trips e 600 s
+                # pulando um host com 74 mil sucessos.
+                circuit_closed = state.open_until <= time.monotonic()
+                if probing or (
+                    circuit_closed and state.failures >= self.failure_threshold
+                ):
                     # D3: cada reabertura falha alonga o cooldown, então um host
                     # morto custa uma sonda por janela em vez de uma por URL.
                     state.trips += 1
@@ -263,6 +279,23 @@ class AdaptiveHostController:
             }
             for host, state in sorted(self._states.items())
         }
+
+    def host_successes(self, host: str) -> int:
+        state = self._states.get(host)
+        return state.successes if state else 0
+
+    def seconds_until_closed(self, hosts: Iterable[str]) -> float:
+        """Maior espera, em segundos, até o cooldown de *hosts* vencer."""
+        now = time.monotonic()
+        # Circuito já fechado tem open_until no passado (ou 0): espera zero.
+        return max(
+            (
+                max(0.0, self._states[host].open_until - now)
+                for host in hosts
+                if host in self._states
+            ),
+            default=0.0,
+        )
 
     def open_hosts(self) -> list[str]:
         """Hosts com circuito aberto AGORA (cooldown vigente).

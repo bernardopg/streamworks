@@ -742,6 +742,15 @@ def test_apply_blocked_hosts_deduplicates_and_preserves_existing_file(
     assert content.count("new.test") == 1
 
 
+def test_is_host_blocked_matches_exact_and_label_suffix_only() -> None:
+    blocked = {"dead.test", "1.2.3.4"}
+    assert pipeline.is_host_blocked("dead.test", blocked)
+    assert pipeline.is_host_blocked("cdn.a.dead.test", blocked)
+    assert pipeline.is_host_blocked("1.2.3.4", blocked)
+    assert not pipeline.is_host_blocked("notdead.test", blocked)
+    assert not pipeline.is_host_blocked("dead.test.example", blocked)
+
+
 @pytest.mark.parametrize(
     ("url", "reason"),
     [

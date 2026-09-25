@@ -185,6 +185,36 @@ def test_active_probe_has_independent_timeout_budget(monkeypatch) -> None:
     assert seen == [30]
 
 
+def test_curl_probes_cap_the_downloaded_body(monkeypatch) -> None:
+    """Probe de status não pode baixar o filme inteiro até o --max-time."""
+    monkeypatch.setattr(
+        pipeline.shutil,
+        "which",
+        lambda name: "/usr/bin/curl" if name == "curl" else None,
+    )
+    commands: list[list[str]] = []
+
+    def run(cmd, *_args, **_kwargs):
+        commands.append(cmd)
+        return SimpleNamespace(stdout="200", stderr="", returncode=63)
+
+    monkeypatch.setattr(pipeline.subprocess, "run", run)
+    monkeypatch.setattr(pipeline, "DEFAULT_HTTP_PREFLIGHT", True)
+    assert pipeline.validate_stream("https://vod.test/movie/1.mp4", 2, "t") == (
+        True,
+        "http=200",
+    )
+    monkeypatch.setattr(pipeline, "DEFAULT_HTTP_PREFLIGHT", False)
+    assert pipeline.validate_stream("https://vod.test/movie/2.mp4", 2, "t") == (
+        True,
+        "http=200",
+    )
+    assert len(commands) == 2
+    for cmd in commands:
+        index = cmd.index("--max-filesize")
+        assert cmd[index + 1] == str(pipeline.CURL_PROBE_MAX_FILESIZE)
+
+
 def test_validate_stream_curl_fallback_success_failure_and_timeout(monkeypatch) -> None:
     monkeypatch.setattr(
         pipeline.shutil,

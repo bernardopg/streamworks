@@ -112,3 +112,55 @@ automática para as próximas fulls. Se o relay pinado cair, trocar para
 - **Teto do SLO acima de 15%**: com a cadeia atual (Mullvad + 32w + retry 15k@24s)
   o transitório caiu a 13,5% sem afrouxar nada — afrouxar esconde regressão real.
 - **Workers ≥ 96 na fase ativa**: saturação de banda do túnel (ver critérios).
+
+## Relays Mullvad e VOD (2026-09-24)
+
+Benchmark dos seis relays brasileiros, com a mesma amostra de 200 streams
+funcionais, download de 50 MB e três pedidos sequenciais à CDN VOD
+(`fontedecanais`, atrás de Cloudflare):
+
+| Relay | Provedor | Banda | TTFB live p50/p90 | Live ok | VOD |
+|---|---|---|---|---|---|
+| `br-for-wg-001` | Zenlayer | 123 Mbps | 1.306 / 4.843 ms | 96,0% | 206 |
+| `br-for-wg-002` | Zenlayer | 120 Mbps | 1.310 / 6.294 ms | 95,0% | 206 |
+| `br-sao-wg-201` | DataPacket | 149 Mbps | 1.247 / 6.338 ms | 95,0% | 403 |
+| `br-sao-wg-202` | DataPacket | 145 Mbps | 1.290 / 6.357 ms | 95,0% | 403 |
+| `br-sao-wg-303` | HostRoyale | 77 Mbps | 2.538 / 7.590 ms | 95,0% | 403 |
+| `br-sao-wg-304` | HostRoyale | 60 Mbps | 1.985 / 7.964 ms | 95,5% | 403 |
+
+O 403 do VOD não é bloqueio do nosso IP: os HostRoyale nunca rodaram VOD e
+também recebem "Attention Required", assim como relays M247/DataPacket de
+AR/CL/CO/PE/MX/US/ZA/TR/UA. Os 12 relays Zenlayer (BR, ID, MY, PH, TH, US-WAS)
+passam. É regra do Cloudflare por rede de origem. **Escolha: `mullvad relay set
+location br for`** para live e VOD; São Paulo DataPacket tem ~20% mais banda,
+mas perde o catálogo VOD inteiro.
+
+Limite de concorrência na CDN VOD, medido por SOCKS5 Mullvad descartável
+(`us-was-wg-socks5-00x.relays.mullvad.net:1080`, Zenlayer, sem tocar o túnel
+do pipeline), rampa de 60 s por nível parando no primeiro 403 acima de 1%:
+
+| Conexões | req/s | p50 |
+|---|---|---|
+| 24 | 8,3 | 2,8 s |
+| 48 | 14,6 | 3,0 s |
+| 64 | 20,7 | 2,9 s |
+| 96 | 27,2 | 3,3 s |
+| 128 | 29,2 | 4,0 s |
+
+96 conexões sustentadas por 9 min: 34,7 req/s, 0,12% de 403 esparsos, IP ainda
+liberado no fim. A vazão satura entre 96 e 128 (p50 sobe): o gargalo passa a
+ser o painel, não o Cloudflare. `IPTV_VOD_HTTP_MAX_PER_HOST=64` no `.env`. Para
+remedir, repita a rampa em outro relay Zenlayer por SOCKS5.
+
+Duas causas estruturais da lentidão foram corrigidas no mesmo dia:
+
+- **Cache**: o VOD compartilhava `validation_cache.db`, que a full linear
+  substitui pelo cache privado dela; o VOD de 09-24 começou com
+  `cache_hits=0/288.706`. Agora usa `data/vod_validation_cache.db` com válido
+  de 7 dias (`IPTV_VOD_CACHE_TTL_VALID`).
+- **Circuito do preflight**: requisições em voo que falhavam depois do circuito
+  aberto reabriam e dobravam o cooldown (13 trips, 600 s, num host com 74 mil
+  sucessos), e 209.588 URLs caíam na fase ativa sequencial (4h30). Agora só a
+  sonda de meia-abertura estende o backoff, e URLs puladas de host que já
+  respondeu voltam ao preflight após o cooldown
+  (`IPTV_HTTP_PREFLIGHT_SKIP_REQUEUE_ROUNDS`, padrão 3).

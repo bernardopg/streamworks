@@ -872,6 +872,119 @@ def test_failed_half_open_probe_backs_off_instead_of_retrying_every_url() -> Non
     assert second - first > 1.0
 
 
+def test_in_flight_failures_do_not_escalate_an_open_circuit() -> None:
+    """Rajada de timeouts em voo abre o circuito uma vez, sem dobrar o cooldown."""
+
+    async def exercise() -> int:
+        controller = AdaptiveHostController(
+            initial_limit=4,
+            failure_threshold=1,
+            cooldown_seconds=30.0,
+            max_cooldown_seconds=600.0,
+        )
+        in_flight = [await controller.acquire("burst.test") for _ in range(4)]
+        for state in in_flight:
+            assert state is not None
+            await controller.release(state, FailureKind.TIMEOUT)
+        return controller._states["burst.test"].trips
+
+    assert asyncio.run(exercise()) == 1
+
+
+def test_wait_for_probe_holds_callers_until_half_open_verdict() -> None:
+    """Rodada de reenfileiramento: quem chega durante a sonda espera o veredito."""
+
+    async def exercise() -> tuple[bool, float, int]:
+        controller = AdaptiveHostController(
+            initial_limit=2, failure_threshold=1, cooldown_seconds=30.0
+        )
+        state = await controller.acquire("flaky.test")
+        assert state is not None
+        await controller.release(state, FailureKind.NONE)
+        state = await controller.acquire("flaky.test")
+        assert state is not None
+        await controller.release(state, FailureKind.TIMEOUT)
+        waiting = controller.seconds_until_closed(["flaky.test", "unknown.test"])
+        controller._states["flaky.test"].open_until = 0.0
+        assert controller.seconds_until_closed(["flaky.test"]) == 0.0
+        controller.wait_for_probe = True
+        probe = await controller.acquire("flaky.test")
+        assert probe is not None and probe.probing
+        follower = asyncio.create_task(controller.acquire("flaky.test"))
+        await asyncio.sleep(0)
+        assert not follower.done()
+        await controller.release(probe, FailureKind.NONE)
+        admitted = await follower
+        assert admitted is not None
+        await controller.release(admitted, FailureKind.NONE)
+        return admitted.probing, waiting, controller.host_successes("flaky.test")
+
+    probing, waiting, successes = asyncio.run(exercise())
+    assert probing is False
+    assert 0 < waiting <= 30.0
+    assert successes == 3
+
+
+def test_pipeline_requeues_circuit_skips_of_healthy_host_into_preflight(
+    project_env, monkeypatch
+):
+    """Circuito aberto por rajada: a URL volta ao preflight, não à fase ativa."""
+    current = project_env["current"]
+    first = "https://flaky.example/movie/1.mp4"
+    second = "https://flaky.example/movie/2.mp4"
+    current.joinpath("normalized.m3u").write_text(
+        make_m3u(("one", "Filme 1", first), ("two", "Filme 2", second)),
+        encoding="utf-8",
+    )
+    calls: list[list[str]] = []
+
+    def batch(**kwargs):
+        urls = [pair[0] for pair in kwargs["urls"]]
+        calls.append(urls)
+        controller = kwargs["controller"]
+        controller._states.setdefault(
+            "flaky.example", iptv_http.HostState(1)
+        ).successes += 1
+        ok = HttpValidationResult(
+            first, True, (), FailureKind.NONE, "http=206; media=http"
+        )
+        results = {}
+        for url in urls:
+            if url == second and len(calls) == 1:
+                results[url] = HttpValidationResult(
+                    url, False, (), FailureKind.SKIPPED_HOST, "host circuit open"
+                )
+            else:
+                results[url] = HttpValidationResult(
+                    url, True, ok.stages, FailureKind.NONE, ok.detail
+                )
+        return results, {}
+
+    active_calls: list[str] = []
+
+    def active_probe(value, *_args, **_kwargs):
+        active_calls.append(value)
+        return True, "active-ok", 12.0
+
+    monkeypatch.setattr(iptv_pipeline, "run_http_validation_batch", batch)
+    monkeypatch.setattr(iptv_pipeline, "validate_stream_timed", active_probe)
+    monkeypatch.setattr(iptv_pipeline, "_DEFAULT_VALIDATE_STREAM_TIMED", active_probe)
+    monkeypatch.setattr(iptv_pipeline, "DEFAULT_ACTIVE_PROBE", False)
+    monkeypatch.setattr(iptv_pipeline, "DEFAULT_HOST_PREFILTER", False)
+    monkeypatch.setattr(iptv_pipeline, "DEFAULT_ASYNC_HTTP", True)
+    monkeypatch.setattr(iptv_pipeline, "DEFAULT_HTTP_PREFLIGHT_REQUEUE_MAX_WAIT", 0.0)
+
+    report = iptv_pipeline.validate_playlist(
+        current / "normalized.m3u", timeout=2, workers=1, use_cache=False
+    )
+
+    assert calls == [[first, second], [second]]
+    assert active_calls == []
+    assert report["valid"] == 2
+    assert report["preflight_skip_requeued"] == 1
+    assert report["async_preflight_deferred"] == 0
+
+
 def test_non_stream_content_types_are_rejected() -> None:
     """D7: imagem e afins respondem 200 e passavam por stream válido."""
     assert iptv_http._NON_STREAM_CONTENT_TYPE.search("image/png")

@@ -134,12 +134,16 @@ def test_validate_vod_uses_isolated_workspace_and_promotes_vod_playlist(
     source = project_env["current"] / "vod-normalized.m3u"
     source.write_text("#EXTM3U\n", encoding="utf-8")
     original_current = pipeline.CURRENT_DIR
+    original_cache_path = pipeline.VALIDATION_CACHE_PATH
+    original_policy = pipeline.DEFAULT_CACHE_POLICY
     observed: dict[str, object] = {}
 
     def fake_validate(input_file, **kwargs):
         observed["input"] = input_file
         observed["kwargs"] = kwargs
         observed["active_probe"] = pipeline.DEFAULT_ACTIVE_PROBE
+        observed["cache_path"] = pipeline.VALIDATION_CACHE_PATH
+        observed["policy"] = pipeline.DEFAULT_CACHE_POLICY
         pipeline.CURRENT_DIR.mkdir(parents=True, exist_ok=True)
         (pipeline.CURRENT_DIR / "functional.m3u").write_text(
             "#EXTM3U\nhttps://vod.example/movie.mp4\n", encoding="utf-8"
@@ -158,6 +162,16 @@ def test_validate_vod_uses_isolated_workspace_and_promotes_vod_playlist(
     report = pipeline.validate_vod_playlist(source, workers=7)
 
     assert pipeline.CURRENT_DIR == original_current
+    # Cache e TTL próprios durante o VOD, restaurados depois.
+    assert observed["cache_path"] == pipeline.VOD_VALIDATION_CACHE_PATH
+    assert pipeline.VALIDATION_CACHE_PATH == original_cache_path
+    assert observed["policy"].valid_http == pipeline.DEFAULT_VOD_CACHE_TTL_VALID
+    assert observed["policy"].valid_hls == pipeline.DEFAULT_VOD_CACHE_TTL_VALID
+    assert (
+        observed["policy"].valid_tokenized
+        == pipeline.DEFAULT_CACHE_POLICY.valid_tokenized
+    )
+    assert pipeline.DEFAULT_CACHE_POLICY == original_policy
     assert observed["input"] == source.resolve()
     assert observed["active_probe"] is False
     assert observed["kwargs"]["include_auxiliary"] is False
