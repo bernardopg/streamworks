@@ -44,6 +44,33 @@ def _control_room_state_is_disposable(tmp_path_factory, monkeypatch):
     monkeypatch.setattr(crs, "REPORTS_DIR", root / "reports")
 
 
+@pytest.fixture(autouse=True)
+def _pipeline_state_is_disposable(tmp_path_factory, monkeypatch):
+    """Mesma proteção para o estado de produção lido pelo ``iptv_pipeline``.
+
+    ``data/`` e ``playlists/`` do repositório são bind mounts do backend Docker.
+    ``FUNCTIONAL_GRACE_PATH`` é calculado no import, então patchar ``DATA_DIR``
+    (``project_env``) não o desviava: em 2026-09-25 um ``validate_playlist`` de
+    teste gravou 2 entradas em ``data/functional_grace.json`` e o full seguinte
+    publicou sem histerese (0 mantidos contra 2.564). O cofre segue ``DATA_DIR``
+    na chamada; sem ``project_env`` ele também cairia no ``data/`` real.
+    """
+    import iptv_pipeline as pip
+
+    root = tmp_path_factory.mktemp("pipeline-state")
+    for name, path in {
+        "FUNCTIONAL_GRACE_PATH": root / "functional_grace.json",
+        "PERFORMANCE_HISTORY_PATH": root / "performance_history.json",
+        "SNAPSHOTS_DIR": root / "snapshots",
+        "CANDIDATES_DIR": root / "candidates",
+        "CURRENT_SNAPSHOT_POINTER": root / "current.json",
+        "CATALOG_PROMOTION_POINTER": root / "catalog-promotion.json",
+        "CATALOG_ACTIVE_POINTER": root / "catalog-active.json",
+    }.items():
+        monkeypatch.setattr(pip, name, path)
+    monkeypatch.setattr(pip, "DATA_DIR", root / "data")
+
+
 @pytest.fixture()
 def project_env(tmp_path, monkeypatch):
     """Cria estrutura de diretórios isolada e patcha globais do iptv_pipeline."""
@@ -105,6 +132,9 @@ def project_env(tmp_path, monkeypatch):
     monkeypatch.setattr(pip, "ARCHIVE_DIR", archive_dir)
     monkeypatch.setattr(pip, "PROFILE_CURRENT_DIR", profile_current_dir)
     monkeypatch.setattr(pip, "VALIDATION_CACHE_PATH", cache_path)
+    monkeypatch.setattr(
+        pip, "FUNCTIONAL_GRACE_PATH", data_dir / "functional_grace.json"
+    )
     monkeypatch.setattr(
         pip,
         "load_tv_logo_index",
