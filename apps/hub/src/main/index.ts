@@ -1521,14 +1521,33 @@ function createWindow(): void {
   });
 
   if (process.env.ELECTRON_RENDERER_URL) {
-    void mainWindow.loadURL(process.env.ELECTRON_RENDERER_URL);
+    const devWindow = mainWindow;
+    void clearStaleServiceWorkers().then(() => devWindow.loadURL(process.env.ELECTRON_RENDERER_URL!));
   } else {
     void loadRendererWithFallback(mainWindow);
   }
 }
 
+// Versões anteriores registravam o service worker da PWA também no Electron.
+// Persistido no perfil, ele interceptava a navegação do start seguinte para
+// /app/ e ela nunca concluía (janela vazia; o hub-e2e falhava em ~50% dos
+// segundos starts). Limpar antes de carregar resolve perfis antigos; o
+// renderer não registra mais dentro do Electron.
+let staleServiceWorkersCleared: Promise<void> | null = null;
+
+function clearStaleServiceWorkers(): Promise<void> {
+  staleServiceWorkersCleared ??= session.defaultSession
+    .clearStorageData({ storages: ["serviceworkers", "cachestorage"] })
+    .catch((err: unknown) => {
+      const detail = err instanceof Error ? err.message : String(err);
+      pushLog("main", `limpeza de service workers falhou: ${detail}`, "warn");
+    });
+  return staleServiceWorkersCleared;
+}
+
 async function loadRendererWithFallback(window: BrowserWindow): Promise<void> {
   const renderer = join(__dirname, "..", "renderer", "index.html");
+  await clearStaleServiceWorkers();
   // O backend serve o mesmo build e emite o cookie HttpOnly usado pelos
   // controles. Manter renderer e API na mesma origem também permite reutilizar
   // com segurança um backend já ativo na porta 8472 em qualquer plataforma.

@@ -75,6 +75,11 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- Hub desktop: o service worker da PWA, registrado também no Electron e
+  persistido no perfil, interceptava a navegação do start seguinte para `/app/`,
+  que nunca concluía (janela vazia). O processo principal limpa service workers
+  e caches antes de carregar a página, e o renderer não registra mais o worker
+  dentro do Electron. O `hub-e2e` falhava em ~50% dos segundos starts.
 - Cada probe de stream abria um `pipeline_run` no `catalog.db`: o commit
   `173ebe0` deslocou o `@pipeline_stage` de `validate_playlist` para
   `_validate_stream_timed_compat`, que roda em threads sem o contexto do run.

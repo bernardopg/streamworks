@@ -24,6 +24,21 @@ describe('configureServiceWorker', () => {
     expect(getRegistrations).not.toHaveBeenCalled()
   })
 
+  it('não registra dentro do Electron', async () => {
+    const register = vi.fn()
+    const getRegistrations = vi.fn()
+
+    await configureServiceWorker({
+      protocol: 'http:',
+      isSecureContext: true,
+      embedded: true,
+      serviceWorker: { register, getRegistrations },
+    })
+
+    expect(register).not.toHaveBeenCalled()
+    expect(getRegistrations).not.toHaveBeenCalled()
+  })
+
   it('não registra em file e remove somente legado do StreamWorks', async () => {
     const fileRegistration = registration('file:///opt/streamworks/out/renderer/')
     const webRegistration = registration('https://example.test/app/')
