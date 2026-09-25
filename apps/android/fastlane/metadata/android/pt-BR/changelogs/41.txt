@@ -1,0 +1,1 @@
+Versão alinhada ao StreamWorks 1.10.0. O cliente Android mantém o catálogo nativo; o backend ganha o cofre de streams, uma validação mais rápida para canais FAST e um bot do Telegram com menus de preset.
