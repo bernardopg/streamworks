@@ -7406,7 +7406,9 @@ def _validation_resource_signal(
     return _validation_resource_snapshot()
 
 
-@pipeline_stage
+# Sem @pipeline_stage de propósito: roda em threads do pool, sem o contextvar do
+# run, e o decorator abria um pipeline_run no catalog.db a cada probe (~31 mil
+# por full), marcando o run como completed no meio da validação.
 def _validate_stream_timed_compat(
     url: str,
     timeout: int,
@@ -7425,6 +7427,7 @@ def _validate_stream_timed_compat(
         return validate_stream_timed(url, timeout, user_agent, **legacy_kwargs)
 
 
+@pipeline_stage
 @http_batch_scope()
 def validate_playlist(
     input_file: Path | None = None,

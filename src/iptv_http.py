@@ -25,6 +25,24 @@ from urllib.parse import urljoin, urlsplit
 import aiohttp
 
 
+def _drop_orphan_dns_errors(
+    loop: asyncio.AbstractEventLoop, context: dict[str, object]
+) -> None:
+    """Descarta o OSError de resolução órfão que o aiohttp joga no loop.
+
+    Quando o timeout da requisição vence antes do DNS, o aiohttp mantém a
+    resolução num future blindado; se ela falhar depois (SERVFAIL em rajada do
+    DNS do Mullvad), o erro sem dono virava ~18 linhas de traceback por host no
+    log do run. A falha já chegou à requisição como timeout/DNS e entra no
+    retry transitório, então aqui não há nada a relatar.
+    """
+    if isinstance(context.get("exception"), OSError) and "shielded future" in str(
+        context.get("message", "")
+    ):
+        return
+    loop.default_exception_handler(context)
+
+
 def build_dns_resolver() -> "aiohttp.abc.AbstractResolver | None":
     """Resolvedor assíncrono opcional; ``None`` mantém o padrão do aiohttp.
 
@@ -419,6 +437,10 @@ class AsyncHttpClient:
         # e assume a posse dele; ao receber um resolver pronto ele *não* fecha,
         # então guardamos a referência para encerrar no ``__aexit__``.
         self._resolver = build_dns_resolver()
+        loop = asyncio.get_running_loop()
+        if loop.get_exception_handler() is None:
+            # Fica no loop após o __aexit__: o future órfão pode falhar depois.
+            loop.set_exception_handler(_drop_orphan_dns_errors)
         # Python 3.13 corrigiu no asyncio o vazamento que esta opção contornava;
         # mantê-la nessas versões só produz DeprecationWarning no aiohttp.
         if sys.version_info < (3, 13):  # pragma: no cover - Python 3.13+ only

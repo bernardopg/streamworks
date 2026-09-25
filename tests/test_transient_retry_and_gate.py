@@ -360,3 +360,20 @@ def test_blocked_hosts_contains_private_and_moveonjoy_siblings() -> None:
         "fl5.moveonjoy.com",
     ):
         assert host in blocked
+
+
+def test_probe_in_worker_thread_does_not_open_pipeline_run(monkeypatch) -> None:
+    import concurrent.futures as cf
+
+    opened: list[object] = []
+    monkeypatch.setattr(pipeline, "pipeline_run", lambda *a: opened.append(a))
+    monkeypatch.setattr(
+        pipeline, "validate_stream_timed", lambda *_a, **_k: (True, "ok", 1.0)
+    )
+    with cf.ThreadPoolExecutor(max_workers=1) as pool:
+        result = pool.submit(
+            pipeline._validate_stream_timed_compat, "http://x/a.m3u8", 5, "ua", {}
+        ).result()
+    assert result == (True, "ok", 1.0)
+    assert opened == []
+    assert hasattr(pipeline.validate_playlist, "__wrapped__")

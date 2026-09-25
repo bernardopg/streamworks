@@ -1061,3 +1061,24 @@ def test_download_url_handles_transport_exception(tmp_path, monkeypatch):
     assert result.failure in {FailureKind.CONNECT, FailureKind.UNKNOWN}
     assert not (tmp_path / "file.ts").exists()
     assert not (tmp_path / ".file.ts.part").exists()
+
+
+def test_orphan_dns_error_from_shielded_future_is_dropped() -> None:
+    seen: list[dict] = []
+
+    async def scenario() -> None:
+        loop = asyncio.get_running_loop()
+        async with AsyncHttpClient(timeout_seconds=1, user_agent="t"):
+            pass
+        assert loop.get_exception_handler() is iptv_http._drop_orphan_dns_errors
+        loop.default_exception_handler = seen.append  # type: ignore[method-assign]
+        orphan = OSError(None, "DNS server returned general failure")
+        loop.call_exception_handler(
+            {"message": "OSError exception in shielded future", "exception": orphan}
+        )
+        assert seen == []
+        other = {"message": "Task exception was never retrieved", "exception": orphan}
+        loop.call_exception_handler(other)
+        assert seen == [other]
+
+    asyncio.run(scenario())

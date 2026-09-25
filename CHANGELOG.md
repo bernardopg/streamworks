@@ -55,6 +55,14 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- Cada probe de stream abria um `pipeline_run` no `catalog.db`: o commit
+  `173ebe0` deslocou o `@pipeline_stage` de `validate_playlist` para
+  `_validate_stream_timed_compat`, que roda em threads sem o contexto do run.
+  Eram ~31 mil escritas por full, avisos `database is locked` e o run marcado
+  `completed` no meio da validação.
+- O `OSError` órfão de resolução DNS que o aiohttp joga no loop deixou de virar
+  um traceback de ~18 linhas por host no log do run.
+
 - `suggest_blocked_hosts`, `suggest_collapsed_hosts`, `source_reliability` e
   `catalog_stability_stats` ignoram runs sem validação. Runs de VOD zeravam as
   sugestões e a estabilidade.
