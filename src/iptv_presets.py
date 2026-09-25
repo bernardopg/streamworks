@@ -48,8 +48,8 @@ PRESET_DESCRIPTIONS: dict[str, str] = {
     "overnight": "Para rodar de madrugada: timeout longo e baixa concorrência.",
     "tor": "Valida pelo proxy SOCKS do Tor configurado em Configurações. "
     "Lento por natureza.",
-    "sweet-full": "Calibrado para a validação completa semanal: melhor "
+    "sweet-full": "Padrão do daily, do /trigger e da full semanal: melhor "
     "relação válidos/tempo medida.",
-    "sweet-daily": "Calibrado para o daily das 02:00 e 14:00: segura a cauda "
-    "de timeouts da tarde.",
+    "sweet-daily": "Versão leve do sweet-full: menos workers e timeout maior, "
+    "segura a cauda de timeouts da tarde.",
 }

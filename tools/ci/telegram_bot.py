@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Bot Telegram interativo do pipeline StreamWorks — roda no droplet (systemd).
+"""Bot Telegram interativo do pipeline StreamWorks — serviço `telegram-bot` do
+backend Docker local (deploy/docker/compose.yml).
 
-Comandos: /status, /trigger, /full, /vodstatus, /logs [n], /count, /disk,
-/enrich, /sources, /catalog, /quarantine, /hosts, /vault, /blockhosts, /report, /help
+Comandos: /status, /trigger, /full, /agenda, /vodstatus, /logs [n], /count,
+/disk, /enrich, /sources, /catalog, /quarantine, /hosts, /vault, /blockhosts,
+/report, /help. /trigger e /full sem preset respondem com botões de preset.
 Responde apenas ao TELEGRAM_CHAT_ID configurado em /opt/streamworks/.env.
 Long polling via getUpdates; offset persistido em logs/bot.offset para não
 reprocessar mensagens após restart.
@@ -23,7 +25,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -37,6 +39,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 from iptv_presets import (  # noqa: E402
     DEFAULT_FULL_PRESET,
     DEFAULT_PIPELINE_PRESET,
+    PRESET_DESCRIPTIONS,
     VALIDATION_PRESETS,
 )
 from iptv_vault import StreamVault  # noqa: E402
@@ -58,6 +61,7 @@ VOD_LOCK = Path(
 SOURCES_TXT = ROOT / "config" / "sources.txt"
 STATS_JSON = ROOT / "data" / "dashboard" / "stats.json"
 PIPELINE_STATUS_JSON = ROOT / "data" / "dashboard" / "pipeline-status.json"
+CRON_FILE = Path(os.environ.get("STREAMWORKS_CRON_FILE", "/etc/cron.d/streamworks"))
 PIPELINE_QUEUE_STATE = ROOT / "data" / "pipeline-queue" / "current.json"
 VOD_ENRICH_STATE = ROOT / "data" / "run-state" / "latest-vod-enrich.json"
 VOD_METADATA_DB = ROOT / "data" / "cache" / "vod_metadata.db"
@@ -88,6 +92,8 @@ VALIDATE_PROGRESS_RE = re.compile(
     re.IGNORECASE,
 )
 FETCH_PROGRESS_RE = re.compile(r"fetch:\s*(\d+)/(\d+)\s*\(([\d.]+)%\)")
+# Etapa após a validação; sem ela o aviso ficava preso em "2ª passagem 99%".
+LOGOS_PROGRESS_RE = re.compile(r"logos:\s*(\d+)/(\d+)\s*\(([\d.]+)%\)")
 PREFLIGHT_PROGRESS_RE = re.compile(
     r"preflight HTTP lote (\d+)/(\d+) processado=(\d+)/(\d+)"
 )
@@ -267,6 +273,9 @@ def today_log() -> Path:
 def _mtime_label(path: Path) -> str:
     instant = datetime.fromtimestamp(path.stat().st_mtime, tz=PIPELINE_ZONE)
     local = instant.astimezone(DISPLAY_ZONE)
+    # Com os dois fusos iguais (padrão no Docker local) a hora dupla só confunde.
+    if local.utcoffset() == instant.utcoffset():
+        return f"{local:%d/%m %H:%M}"
     return f"{local:%H:%M %Z} / {instant:%H:%M %Z}"
 
 
@@ -412,6 +421,10 @@ def _run_progress() -> tuple[str, str]:
         (match.start(), "2ª passagem", match.groups())
         for match in RETRY_PROGRESS_RE.finditer(text)
     )
+    events.extend(
+        (match.start(), "logos", match.groups())
+        for match in LOGOS_PROGRESS_RE.finditer(text)
+    )
     if not events:
         lines.append(
             "Progresso numérico ainda indisponível; use /logs 30 para o detalhe."
@@ -421,24 +434,33 @@ def _run_progress() -> tuple[str, str]:
     _, stage, values = max(events, key=lambda event: event[0])
     if stage == "validação":
         completed, total, pct, valid, invalid, active_done, active_total = values
-        lines.extend(
-            (
-                f"Etapa atual: validação — {int(completed):,}/{int(total):,} ({float(pct):.1f}%)",
-                f"Resultados: ✅ {int(valid):,} válidos · ❌ {int(invalid):,} inválidos",
-            )
-        )
         if active_done and active_total:
+            # O total do validate conta cofre e reprovados no preflight como já
+            # processados (63% com o probe em 33%); o probe é o que falta de fato.
             remaining = max(0, int(active_total) - int(active_done))
+            active_pct = 100 * int(active_done) / max(1, int(active_total))
             lines.append(
-                f"Probes ativos: {int(active_done):,}/{int(active_total):,} · faltam {remaining:,}"
+                f"Etapa atual: probe ativo — {int(active_done):,}/{int(active_total):,} "
+                f"({active_pct:.1f}%) · faltam {remaining:,}"
             )
+            lines.append(
+                f"Pool: {int(completed):,}/{int(total):,} decididos (inclui cofre e preflight)"
+            )
+        else:
+            lines.append(
+                f"Etapa atual: validação — {int(completed):,}/{int(total):,} ({float(pct):.1f}%)"
+            )
+        lines.append(
+            f"Resultados: ✅ {int(valid):,} válidos · ❌ {int(invalid):,} inválidos"
+        )
         signature = (
             f"validate:{completed}:{valid}:{invalid}:{active_done}:{active_total}"
         )
     elif stage == "preflight HTTP":
         batch, batches, completed, total = values
         lines.append(
-            f"Etapa atual: preflight HTTP — lote {batch}/{batches}, {int(completed):,}/{int(total):,}"
+            f"Etapa atual: preflight HTTP — lote {batch}/{batches}, "
+            f"{int(completed):,}/{int(total):,} ({100 * int(completed) / max(1, int(total)):.1f}%)"
         )
         signature = f"preflight:{batch}:{completed}:{total}"
     elif stage == "2ª passagem":
@@ -448,7 +470,8 @@ def _run_progress() -> tuple[str, str]:
         )
         lines.append(f"Recuperados até agora: ✅ {int(recovered):,}")
         eta_max = RETRY_START_RE.search(text)
-        if eta_max:
+        # O pior caso só informa no começo; depois a taxa medida é melhor.
+        if eta_max and int(completed) * 10 < int(total):
             lines.append(
                 f"ETA máx desta etapa: ~{_duration_label(int(eta_max.group(4)))}"
             )
@@ -456,9 +479,9 @@ def _run_progress() -> tuple[str, str]:
     else:
         completed, total, pct = values
         lines.append(
-            f"Etapa atual: fetch — {int(completed):,}/{int(total):,} ({float(pct):.1f}%)"
+            f"Etapa atual: {stage} — {int(completed):,}/{int(total):,} ({float(pct):.1f}%)"
         )
-        signature = f"fetch:{completed}:{total}"
+        signature = f"{stage}:{completed}:{total}"
 
     activity_age = max(0, time.time() - log.stat().st_mtime)
     lines.append(f"Última atividade no log: há {_duration_label(activity_age)}")
@@ -613,6 +636,20 @@ def maybe_notify_enrich() -> None:
     enqueue_outbox(ROOT, text=text, event_key=f"vod-enrich:{finished}")
 
 
+STATUS_BUTTONS = [
+    [
+        {"text": "🔄 Atualizar", "callback_data": "cmd:status"},
+        {"text": "📜 Log", "callback_data": "cmd:logs"},
+        {"text": "📈 Relatório", "callback_data": "cmd:report"},
+    ],
+    [
+        {"text": "🚀 Pipeline", "callback_data": "cmd:trigger"},
+        {"text": "🧪 Full", "callback_data": "cmd:full"},
+        {"text": "🗓️ Agenda", "callback_data": "cmd:agenda"},
+    ],
+]
+
+
 def cmd_status() -> str:
     up = sh("uptime -p && uptime | grep -o 'load average.*'").output
     stats = _read_json(STATS_JSON)
@@ -624,14 +661,86 @@ def cmd_status() -> str:
         last: dict = raw_last if isinstance(raw_last, dict) else {}
         log = _latest_run_log()
         log_info = (
-            f"\nLog de hoje: {log.name} (atividade {_mtime_label(log)})" if log else ""
+            f"\nÚltimo log: {log.name} (atividade {_mtime_label(log)})" if log else ""
         )
-        run_info = f"⚪ Nenhuma execução ativa\nÚltimo pipeline: {last.get('status', 'indisponível')} ({last.get('duration', '—')}){log_info}"
+        upcoming = next_scheduled_runs(limit=1)
+        next_info = f"\nPróximo agendado: {upcoming[0]}" if upcoming else ""
+        run_info = (
+            "⚪ Nenhuma execução ativa\n"
+            f"Último pipeline: {last.get('status', 'indisponível')} "
+            f"({last.get('duration', '—')}){log_info}{next_info}"
+        )
     return (
         f"📊 StreamWorks — status\n\n{run_info}\n\n"
         f"📺 Streams funcionais: {functional_count():,}\n{_performance_line(stats)}\n"
-        f"💽 Recursos: {up.strip() or 'indisponível'}\n\n"
-        "Atalhos: /logs 30 · /trigger · /full · /vodstatus"
+        f"💽 Host: {up.strip() or 'indisponível'}"
+    )
+
+
+CRON_LABELS = {
+    "run_pipeline_remote.sh": "🚀 pipeline diário",
+    "run_full_validation_remote.sh": "🧪 full-validation",
+    "watchdog.sh": "🩺 watchdog",
+    "source_health_remote.sh": "📡 saúde das fontes",
+    "host_block_remote.sh": "🚫 bloqueio de hosts",
+    "retention_remote.sh": "🧹 retenção",
+    "backup_state.sh": "💾 backup",
+}
+WEEKDAYS = ("seg", "ter", "qua", "qui", "sex", "sáb", "dom")
+
+
+def _cron_field(field: str, value: int) -> bool:
+    # ponytail: só "*" e listas numéricas; é o que streamworks.cron usa.
+    return field == "*" or str(value) in field.split(",")
+
+
+def _scheduled_jobs() -> list[tuple[str, str, str, str]]:
+    """(minuto, hora, dia-da-semana, rótulo) dos jobs relevantes do cron."""
+    try:
+        lines = CRON_FILE.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return []
+    jobs = []
+    for line in lines:
+        fields = line.split()
+        if len(fields) < 7 or line.lstrip().startswith("#"):
+            continue
+        label = next((text for key, text in CRON_LABELS.items() if key in line), "")
+        if label:
+            jobs.append((fields[0], fields[1], fields[4], label))
+    return jobs
+
+
+def next_scheduled_runs(limit: int = 5, now: datetime | None = None) -> list[str]:
+    """Próximas execuções agendadas, lidas do cron do contêiner scheduler."""
+    jobs = _scheduled_jobs()
+    cursor = (now or datetime.now(PIPELINE_ZONE)).replace(second=0, microsecond=0)
+    found: list[str] = []
+    for _ in range(8 * 24 * 60):
+        cursor += timedelta(minutes=1)
+        cron_dow = (cursor.weekday() + 1) % 7  # cron: 0 = domingo
+        for minute, hour, dow, label in jobs:
+            if (
+                _cron_field(minute, cursor.minute)
+                and _cron_field(hour, cursor.hour)
+                and _cron_field(dow, cron_dow)
+            ):
+                found.append(
+                    f"{WEEKDAYS[cursor.weekday()]} {cursor:%d/%m %H:%M} — {label}"
+                )
+        if len(found) >= limit:
+            break
+    return found[:limit]
+
+
+def cmd_agenda() -> str:
+    upcoming = next_scheduled_runs(limit=8)
+    if not upcoming:
+        return f"🗓️ Agenda indisponível: {CRON_FILE} não encontrado."
+    return (
+        f"🗓️ Próximas execuções ({PIPELINE_ZONE.key})\n\n"
+        + "\n".join(f"• {row}" for row in upcoming)
+        + "\n\nDisparo manual: /trigger ou /full."
     )
 
 
@@ -640,6 +749,48 @@ def _preset_or_error(arg: str, default: str) -> tuple[str, str | None]:
     if preset not in PRESETS:
         return "", f"⚠️ Preset inválido: {preset}. Use /presets para ver as opções."
     return preset, None
+
+
+def _workers_label(preset: str, kind: str) -> str:
+    """Workers efetivos: a full com VPN usa IPTV_PRESET_WORKERS_VPN no runner."""
+    workers, timeout = PRESETS[preset]
+    label = f"{workers} workers, {timeout}s"
+    vpn_workers = (
+        os.environ.get("IPTV_PRESET_WORKERS_VPN")
+        or ENV.get("IPTV_PRESET_WORKERS_VPN")
+        or ""
+    ).strip()
+    if kind == "full" and vpn_workers.isdigit() and int(vpn_workers) != workers:
+        label += f"; {vpn_workers} workers com VPN"
+    return label
+
+
+def preset_menu(kind: str) -> tuple[str, list]:
+    """Teclado de presets para /trigger e /full sem argumento."""
+    default = DEFAULT_FULL_PRESET if kind == "full" else DEFAULT_PIPELINE_PRESET
+    names = [default, *(name for name in PRESETS if name != default)]
+    buttons = [
+        {
+            "text": f"{'⭐ ' if name == default else ''}{name}",
+            "callback_data": f"run:{kind}:{name}",
+        }
+        for name in names
+    ]
+    rows = [buttons[:1], *[buttons[i : i + 2] for i in range(1, len(buttons), 2)]]
+    if kind == "full":
+        title = "🧪 Full-validation — escolha o preset"
+        detail = "Revalida o pool inteiro, sem cache, e publica de forma atômica."
+        usage = "Texto: /full <preset> [force] (force ignora o cooldown de 6h)."
+    else:
+        title = "🚀 Pipeline diário — escolha o preset"
+        detail = "Fetch, validação com cache e publicação; o mesmo run das 02:00/14:00."
+        usage = "Texto: /trigger <preset>."
+    text = (
+        f"{title}\n\n{detail}\n"
+        f"⭐ {default} ({_workers_label(default, kind)}): "
+        f"{PRESET_DESCRIPTIONS.get(default, '')}\n\n{usage}\n/presets explica cada um."
+    )
+    return text, rows
 
 
 def cmd_trigger(arg: str = "") -> str:
@@ -651,8 +802,10 @@ def cmd_trigger(arg: str = "") -> str:
     request = enqueue_job(ROOT, "daily", preset)
     if request.get("status") == "busy":
         return "⚠️ Já existe uma solicitação de pipeline pendente ou em execução."
-    workers, timeout = PRESETS[preset]
-    return f"🚀 Pipeline diário enfileirado\nPreset: {preset} ({workers} workers, {timeout}s)\nAtualizações automáticas a cada 10 minutos."
+    return (
+        f"🚀 Pipeline diário enfileirado\nPreset: {preset} ({_workers_label(preset, 'daily')})\n"
+        "Progresso aqui a cada 10 min; /status a qualquer momento."
+    )
 
 
 def cmd_full(arg: str = "") -> str:
@@ -669,17 +822,25 @@ def cmd_full(arg: str = "") -> str:
     request = enqueue_job(ROOT, "full", preset, force=force)
     if request.get("status") == "busy":
         return "⚠️ Já existe uma solicitação de pipeline pendente ou em execução."
-    workers, timeout = PRESETS[preset]
-    override = "\n⚠️ Cooldown ignorado por solicitação explícita." if force else ""
-    return f"🚀 Full-validation enfileirada\nPreset: {preset} ({workers} workers, {timeout}s)\nCobertura total, cache privado e publicação atômica.{override}"
+    override = "\n⚠️ Cooldown de 6h ignorado (force)." if force else ""
+    return (
+        f"🧪 Full-validation enfileirada\nPreset: {preset} ({_workers_label(preset, 'full')})\n"
+        "Revalida o pool inteiro sem cache e publica de forma atômica.\n"
+        f"Progresso aqui a cada 10 min; /status a qualquer momento.{override}"
+    )
 
 
 def cmd_presets() -> str:
     options = "\n".join(
-        f"• {name}: {workers} workers / {timeout}s"
+        f"{'⭐' if name == DEFAULT_FULL_PRESET else '•'} {name}: {workers} workers / {timeout}s"
+        f"\n   {PRESET_DESCRIPTIONS.get(name, '')}".rstrip()
         for name, (workers, timeout) in PRESETS.items()
     )
-    return f"⚙️ Presets disponíveis\n\n{options}\n\nUso: /trigger <preset> ou /full <preset> [force]"
+    return (
+        f"⚙️ Presets de validação\n\n{options}\n\n"
+        f"⭐ padrão do daily, do /trigger e do /full.\n"
+        "Toque em /trigger ou /full para escolher por botão."
+    )
 
 
 def _progress_position(signature: str) -> tuple[str, int, int] | None:
@@ -691,8 +852,8 @@ def _progress_position(signature: str) -> tuple[str, int, int] | None:
             return "preflight HTTP", int(fields[2]), int(fields[3])
         if fields[0] == "retry":
             return "2ª passagem tardia", int(fields[1]), int(fields[2])
-        if fields[0] == "fetch":
-            return "fetch", int(fields[1]), int(fields[2])
+        if fields[0] in {"fetch", "logos"}:
+            return fields[0], int(fields[1]), int(fields[2])
     except (IndexError, ValueError):
         return None
     return None
@@ -773,7 +934,7 @@ def maybe_send_progress_update() -> None:
         estimate = _estimate_remaining(signature, now)
         if estimate:
             message = f"{message}\n{estimate}"
-        message = f"⏳ Progresso real do run\n\n{message}"
+        message = f"⏳ Andamento do run\n\n{message}\n\n/status para atalhos"
     send(message)
     # Uma falha da Bot API não pode consumir a janela nem suprimir o retry.
     LAST_PROGRESS_NOTIFICATION = now
@@ -799,9 +960,13 @@ def cmd_count() -> str:
 
 
 def cmd_disk() -> str:
-    disk = sh("df -h / | tail -2").output
-    largest = sh("du -sh /opt/streamworks/* 2>/dev/null | sort -rh | head -5").output
-    return f"💾 Disco:\n{disk}\n\nMaiores diretórios:\n{largest}"
+    # data/, logs/ e playlists/ são bind mounts do host; `df /` mediria só a
+    # camada do contêiner.
+    disk = sh(f"df -h {ROOT / 'data'} | tail -1").output
+    largest = sh(
+        f"du -sh {ROOT}/data/* {ROOT}/logs {ROOT}/playlists 2>/dev/null | sort -rh | head -6"
+    ).output
+    return f"💾 Disco (volume de dados)\n{disk}\n\nMaiores diretórios:\n{largest}"
 
 
 def _read_json(path: Path) -> dict:
@@ -920,7 +1085,7 @@ def cmd_quarantine() -> tuple[str, list | None]:
     names = [s.get("name") for s in (data or {}).get("sources", []) if s.get("name")]
     if not names:
         return "✅ Nenhuma fonte candidata a quarentena agora.", None
-    # F3: um toque comenta a fonte em sources.txt, sem SSH no droplet.
+    # F3: um toque comenta a fonte em sources.txt, sem abrir shell no contêiner.
     buttons = [
         [{"text": f"🚧 {name}", "callback_data": f"qnt:{name}"[:64]}]
         for name in names[:8]
@@ -1012,12 +1177,25 @@ def cmd_hosts() -> tuple[str, list | None]:
     return text, buttons
 
 
-def handle_callback(data: str) -> str:
-    """F3: executa a ação de um botão inline (bloqueia host / quarentena fonte)."""
+def handle_callback(data: str) -> tuple[str, list | None]:
+    """Executa um botão inline: comando, disparo com preset, bloqueio ou quarentena."""
     kind, _, target = data.partition(":")
     target = target.strip()
     if not target:
-        return "Ação inválida."
+        return "Ação inválida.", None
+    if kind == "cmd":
+        return handle(f"/{target}")
+    if kind == "run":
+        run_kind, _, preset = target.partition(":")
+        if run_kind == "full":
+            return cmd_full(preset), None
+        if run_kind == "daily":
+            return cmd_trigger(preset), None
+        return "Ação inválida.", None
+    return _apply_callback(kind, target), None
+
+
+def _apply_callback(kind: str, target: str) -> str:
     if kind == "blk":
         result = streamworks_cli_locked("hosts-block", "--host", target, "--apply")
         if result.busy:
@@ -1095,26 +1273,28 @@ def cmd_report() -> str:
 
 
 HELP = (
-    "🤖 StreamWorks Pipeline Bot\n\n"
-    "🚀 Execuções\n"
-    "/trigger [preset] — pipeline diário (padrão: overnight)\n"
-    "/full [preset] [force] — validação total (padrão: balanced)\n"
-    "/vodstatus — progresso, snapshot e fichas TMDB do VOD\n"
-    "/enrich [n|all] [movie|series] — capas e fichas TMDB do Cinema\n"
-    "/presets — workers e timeout disponíveis\n"
-    "/status — execução, progresso, ETA e saúde\n"
-    "/logs [n] — últimas n linhas do log ativo (padrão 20)\n\n"
-    "📊 Catálogo e operação\n"
+    "🤖 StreamWorks — backend Docker local\n\n"
+    "▶️ Executar\n"
+    f"/trigger — pipeline diário; sem preset abre os botões (padrão {DEFAULT_PIPELINE_PRESET})\n"
+    f"/full — full-validation; sem preset abre os botões (padrão {DEFAULT_FULL_PRESET})\n"
+    "/full <preset> force — ignora o cooldown de 6h\n"
+    "/enrich [n|all] [movie|series] — capas e fichas TMDB do Cinema\n\n"
+    "👀 Acompanhar\n"
+    "/status — execução, etapa, ETA e saúde (com atalhos)\n"
+    "/logs [n] — últimas n linhas do log ativo (padrão 20)\n"
+    "/agenda — próximas execuções do cron\n"
+    "/vodstatus — VOD: snapshot e fichas TMDB\n"
+    "/report — métricas do último pipeline\n\n"
+    "📦 Catálogo e fontes\n"
     "/count — streams funcionais\n"
-    "/disk — uso de disco\n"
-    "/sources — fontes ativas × quarentena\n"
+    "/sources — fontes ativas, fetch e contribuição\n"
     "/catalog — ponteiros e gate do catálogo\n"
-    "/quarantine — candidatas (botões p/ aplicar); /quarantine apply aplica tudo\n"
-    "/hosts — hosts 100% mortos (botões p/ bloquear um a um)\n"
-    "/vault — cofre de streams; /vault retest <host>|all antecipa reteste\n"
-    "/blockhosts — aplica blocklist de hosts em lote\n"
-    "/report — métricas do último pipeline\n"
-    "/help — esta mensagem"
+    "/vault — cofre de streams; /vault retest <host>|all\n\n"
+    "🛠️ Manutenção\n"
+    "/quarantine — fontes candidatas (botões); /quarantine apply aplica todas\n"
+    "/hosts — hosts 100% mortos (botões); /blockhosts bloqueia em lote\n"
+    "/presets — workers, timeout e uso de cada preset\n"
+    "/disk — uso do volume de dados"
 )
 
 
@@ -1129,11 +1309,13 @@ def handle(text: str) -> tuple[str, list | None]:
     if cmd == "/hosts":
         return cmd_hosts()
     if cmd == "/status":
-        return cmd_status(), None
+        return cmd_status(), STATUS_BUTTONS
     if cmd == "/trigger":
-        return (cmd_trigger(arg) if arg else cmd_trigger()), None
+        return (cmd_trigger(arg), None) if arg.strip() else preset_menu("daily")
     if cmd == "/full":
-        return (cmd_full(arg) if arg else cmd_full()), None
+        return (cmd_full(arg), None) if arg.strip() else preset_menu("full")
+    if cmd == "/agenda":
+        return cmd_agenda(), None
     if cmd == "/vodstatus":
         return cmd_vodstatus(), None
     if cmd == "/vault":
@@ -1166,37 +1348,35 @@ def register_commands() -> None:
         "setMyCommands",
         {
             "commands": [
-                {"command": "status", "description": "Droplet + último pipeline"},
+                {"command": "status", "description": "Execução atual, ETA e saúde"},
                 {
                     "command": "trigger",
-                    "description": "Pipeline diário: /trigger [preset]",
+                    "description": "Pipeline diário (escolhe preset)",
                 },
-                {
-                    "command": "full",
-                    "description": "Validação total: /full [preset] [force]",
-                },
-                {
-                    "command": "vodstatus",
-                    "description": "Progresso e snapshot do pipeline VOD",
-                },
+                {"command": "full", "description": "Full-validation (escolhe preset)"},
+                {"command": "logs", "description": "Últimas linhas do log ativo"},
+                {"command": "agenda", "description": "Próximas execuções agendadas"},
+                {"command": "report", "description": "Métricas do último pipeline"},
+                {"command": "vodstatus", "description": "VOD: snapshot e fichas TMDB"},
                 {
                     "command": "enrich",
                     "description": "Capas e fichas TMDB: /enrich [n|all]",
                 },
-                {"command": "presets", "description": "Workers e timeout por preset"},
-                {"command": "logs", "description": "Últimas linhas do log ativo"},
                 {"command": "count", "description": "Streams funcionais"},
-                {"command": "disk", "description": "Uso de disco"},
-                {"command": "sources", "description": "Fontes ativas × quarentena"},
+                {"command": "sources", "description": "Saúde das fontes"},
                 {"command": "catalog", "description": "Ponteiros e gate do catálogo"},
+                {"command": "vault", "description": "Cofre de streams e reteste"},
                 {
                     "command": "quarantine",
-                    "description": "Sugestões de quarentena (dry-run)",
+                    "description": "Fontes candidatas à quarentena",
                 },
-                {"command": "hosts", "description": "Hosts 100% mortos (dry-run)"},
-                {"command": "vault", "description": "Cofre de streams e reteste"},
-                {"command": "blockhosts", "description": "Aplica blocklist de hosts"},
-                {"command": "report", "description": "Métricas do último pipeline"},
+                {"command": "hosts", "description": "Hosts 100% mortos"},
+                {
+                    "command": "blockhosts",
+                    "description": "Bloqueia hosts mortos em lote",
+                },
+                {"command": "presets", "description": "Workers e uso de cada preset"},
+                {"command": "disk", "description": "Uso do volume de dados"},
                 {"command": "help", "description": "Ajuda"},
             ]
         },
@@ -1267,12 +1447,14 @@ def main() -> None:
                         print(f"callback ignorado: chat {cb_chat}", flush=True)
                         continue
                     data = callback.get("data") or ""
+                    buttons = None
                     try:
-                        reply = handle_callback(data)
+                        reply, buttons = handle_callback(data)
                     except Exception as exc:  # noqa: BLE001 — bot não pode morrer por callback
                         reply = f"❌ Erro na ação {data}: {exc}"
-                    answer_callback(callback.get("id", ""), reply)
-                    send(reply)
+                    # O toast só confirma o toque; a resposta completa vem na mensagem.
+                    answer_callback(callback.get("id", ""), reply.splitlines()[0])
+                    send(reply, buttons)
                     continue
                 msg = update.get("message") or {}
                 chat_id = (msg.get("chat") or {}).get("id")

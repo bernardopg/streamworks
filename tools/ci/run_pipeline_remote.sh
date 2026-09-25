@@ -175,12 +175,15 @@ run_state start --run-id "$RUN_UUID" --kind daily --preset "$PRESET" \
   --slot "$RUN_SLOT" --log "$LOG_FILE" --requested-by "$REQUESTED_BY" \
   ${CONTEXT_FILE:+--context-file "$CONTEXT_FILE"}
 
-notificar started --info "Pipeline iniciado" "Run: ${RUN_UUID}
+# Com fusos iguais (padrão do Docker local) a hora dupla só repetia o valor.
+STARTED_LABEL="$STARTED_AT"
+[ "$STARTED_AT" = "$STARTED_AT_DISPLAY" ] || STARTED_LABEL="${STARTED_AT} / ${STARTED_AT_DISPLAY}"
+notificar started --info "Pipeline diário iniciado" "Run: ${RUN_UUID}
 Data de referência: ${DATE} (${PIPELINE_TZ})
-Início: ${STARTED_AT} / ${STARTED_AT_DISPLAY}
+Início: ${STARTED_LABEL}
 Preset: ${PRESET}${CONTEXT_LINE:+
 ${CONTEXT_LINE}}
-Você será avisado ao concluir."
+Progresso a cada 10 min; /status a qualquer momento."
 
 # ── Execução do pipeline ────────────────────────────────────────────────────
 PIPELINE_STATUS="ok"

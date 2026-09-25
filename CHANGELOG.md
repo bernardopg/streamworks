@@ -15,6 +15,10 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   96% dos 4.707 recuperados na 2ª passagem eram desse tipo. Knobs
   `IPTV_SLOW_START_LANE`, `IPTV_SLOW_START_MIN_VALID` e
   `IPTV_SLOW_START_MIN_AVG_SECONDS`.
+- Telegram: `/trigger` e `/full` sem preset respondem com botões de preset
+  (padrão marcado com ⭐); `/status` ganhou atalhos; novo `/agenda` lista as
+  próximas execuções lidas do cron do contêiner.
+
 - **Cofre de streams** (`src/iptv_vault.py`, `data/stream_vault.db`): cada
   stream fica em ouro, suspeito ou rejeito.
   - Vira rejeito após 3 falhas definitivas seguidas (404, TLS, DNS, conteúdo) ou
@@ -47,7 +51,16 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Alterado
 
+- Telegram atualizado para o backend Docker local: sem menções ao droplet,
+  `/help` e menu de comandos reescritos, `/presets` descreve cada preset,
+  `/disk` mede o volume de dados, horário duplicado só quando os fusos diferem.
+- Progresso do run no Telegram mostra a porcentagem do probe ativo (o total do
+  pool conta cofre e preflight como feitos), reconhece a etapa de logos e só
+  mostra o ETA máximo da 2ª passagem nos primeiros 10%.
+- O watchdog resume transições de fontes acima de 8 linhas; a troca em massa de
+  `sources.txt` de 2026-09-24 gerou um alerta de 71 itens.
 - Com VPN ativa, o runner full usa na 2ª passagem os mesmos workers do 1º passe.
+
 - `sweet-full` é o preset do daily agendado, do `/trigger` e do full. O daily
   usa o perfil de validação do full: sem reúso de negativos, sem circuit breaker
   e com segunda passagem de 24 s. Em 2026-09-23, publicou 18.208 streams contra

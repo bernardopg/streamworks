@@ -267,8 +267,11 @@ export IPTV_VALIDATION_CACHE_PATH="$RUN_CACHE"
 
 started="$(date +%s)"
 notificar started --info "Full-validation iniciada" \
-  "Preset: ${FULL_PRESET}. Cobertura fresca fail-closed, budget por host e retry transitório tardio. Cache anterior preservado em backup.${CONTEXT_LINE:+
-${CONTEXT_LINE}}"
+  "Run: ${RUN_UUID}
+Preset: ${FULL_PRESET}${IPTV_PRESET_WORKERS:+ · ${IPTV_PRESET_WORKERS} workers}
+Revalida o pool inteiro sem cache; só publica se o gate aprovar.${CONTEXT_LINE:+
+${CONTEXT_LINE}}
+Progresso a cada 10 min; /status a qualquer momento."
 
 set +e
 # O comando legado `full-validation` escrevia `playlists/current` em quatro
@@ -380,8 +383,7 @@ Confirmados agora: ${gate_metrics[7]:-?}
 Mantidos por histórico: ${gate_metrics[8]:-?}
 Perfis: ${gate_metrics[4]:-?}
 Logos acessíveis: ${gate_metrics[5]:-?}
-Hashes verificados: ${gate_metrics[6]:-?}
-OOM: nenhum"
+Hashes verificados: ${gate_metrics[6]:-?}"
   echo "$(date '+%F %T %Z') sucesso duration=${duration} functional=${count}" \
     | tee -a "$RUNNER_LOG"
 else

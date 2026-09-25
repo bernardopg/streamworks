@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Saúde semanal das fontes StreamWorks — roda no droplet via cron (sexta 05:30,
+# Saúde semanal das fontes StreamWorks — roda no contêiner scheduler (sexta 05:30,
 # antes do discovery de sábado). Aplica quarentena em fontes com taxa de
 # sucesso muito baixa (ranking.csv de hoje) e reativa quarentenas que voltaram
 # a responder. Sinaliza (sem aplicar) fontes com confiabilidade em queda pela

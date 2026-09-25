@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Watchdog do pipeline StreamWorks — roda no droplet às 09:00 e 21:00 Berlim,
-# depois das duas janelas diárias. Alerta no Telegram quando algo está errado;
+# Watchdog do pipeline StreamWorks — roda no contêiner scheduler do backend
+# Docker local às 09:00 e 21:00 (America/Sao_Paulo), depois das duas janelas
+# diárias. Alerta no Telegram quando algo está errado;
 # silencioso quando tudo ok (sem spam).
 #
 # Checagens:
@@ -80,7 +81,7 @@ add_classified() {
 
 latest_full_success() {
   # O runner escreve o marcador apenas depois de o `daily` fazer o cutover
-  # atômico. Ordenar por mtime também tolera logs antigos retidos no droplet.
+  # atômico. Ordenar por mtime também tolera logs antigos retidos em logs/.
   local candidate
   while IFS= read -r candidate; do
     if grep -q 'sucesso duration=' "$candidate"; then
@@ -242,11 +243,19 @@ else
   SOURCE_ALERTS=""
 fi
 if [ -n "$SOURCE_ALERTS" ]; then
+  # Uma troca em massa de sources.txt (ex.: aposentar 144 fontes) gerou 71
+  # linhas numa única mensagem. Mostra as primeiras e resume o resto.
+  SOURCE_ALERT_LIMIT="${STREAMWORKS_WATCHDOG_SOURCE_LINES:-8}"
+  SOURCE_ALERT_TOTAL="$(printf '%s\n' "$SOURCE_ALERTS" | grep -c . || true)"
   while IFS= read -r line; do
     [ -n "$line" ] && add_classified "$line"
   done <<EOF_SOURCES
-$SOURCE_ALERTS
+$(printf '%s\n' "$SOURCE_ALERTS" | grep . | head -n "$SOURCE_ALERT_LIMIT")
 EOF_SOURCES
+  if [ "$SOURCE_ALERT_TOTAL" -gt "$SOURCE_ALERT_LIMIT" ]; then
+    add_warning "Mais $((SOURCE_ALERT_TOTAL - SOURCE_ALERT_LIMIT)) transições de fontes omitidas; veja /sources e logs/watchdog.log."
+    printf '%s\n' "$SOURCE_ALERTS" | sed "s/^/$(date '+%F %T') fonte: /"
+  fi
 fi
 
 # ── 4b. Orçamento do snapshot publicado (M3-SIZE-BUDGET) ───────────────────
@@ -323,11 +332,11 @@ ${CONTEXT}}
 • Full-validation: SLO de ${FULL_MAX_AGE_DAYS} dias
 
 ➡️ Próximos passos
-• /status para execução, preset e estimativa
+• /status para execução, etapa e estimativa
 • /logs 30 para o log ativo
-• /full overpowered para uma validação total quando não houver job ativo"
+• /full para escolher o preset de uma validação total"
   STREAMWORKS_TELEGRAM_EVENT_KEY="watchdog:$(date '+%Y-%m-%dT%H'):$(printf '%s' "$ACTIONABLE" | sha256sum | cut -c1-16)" \
-    "$NOTIFY" "$SEVERITY_FLAG" "⚠️ StreamWorks Watchdog" "$BODY" || true
+    "$NOTIFY" "$SEVERITY_FLAG" "StreamWorks Watchdog" "$BODY" || true
   # Anexa o log de hoje se existir e o problema for do pipeline
   if [ -f "$LOG_FILE" ] && ! grep 'fim: .*status:' "$LOG_FILE" | tail -1 | grep -q "status: ok"; then
     "$NOTIFY" --file "$LOG_FILE" || true

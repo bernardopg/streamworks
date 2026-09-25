@@ -75,8 +75,8 @@ preset=overpowered
 
     message, signature = bot._run_progress()
 
-    assert "Etapa atual: validação" in message
-    assert "13,200/43,761 (30.2%)" in message
+    assert "Etapa atual: probe ativo — 13,200/20,863 (63.3%)" in message
+    assert "Pool: 13,200/43,761" in message
     assert "8,575 válidos" in message
     assert "faltam 7,663" in message
     assert signature.startswith("validate:13200:8575:4625")
@@ -110,7 +110,7 @@ def test_status_trigger_and_logs_paths(bot, monkeypatch) -> None:
     assert requests[-1] == ("daily", "sweet-full", False)
     assert "Full-validation enfileirada" in bot.cmd_full()
     assert requests[-1] == ("full", "sweet-full", False)
-    assert "Cooldown ignorado" in bot.cmd_full("thorough force")
+    assert "Cooldown de 6h ignorado" in bot.cmd_full("thorough force")
     assert requests[-1] == ("full", "thorough", True)
     assert "overpowered: 56 workers / 12s" in bot.cmd_presets()
 
@@ -355,9 +355,11 @@ def test_status_with_log_disk_and_lock_fallback(bot, monkeypatch) -> None:
         bot, "sh", lambda command, **_k: CommandResult(stdout=f"out:{command}")
     )
     status = bot.cmd_status()
-    assert "Log de hoje" in status
+    assert "Último log" in status
     assert "linha" not in status  # conteúdo vem do comando simulado
-    assert "/" in bot._mtime_label(log)
+    assert ":" in bot._mtime_label(log)
+    bot.DISPLAY_ZONE = bot.ZoneInfo("UTC")
+    assert " / " in bot._mtime_label(log)
     disk = bot.cmd_disk()
     assert "df -h" in disk and "du -sh" in disk
 
@@ -365,8 +367,6 @@ def test_status_with_log_disk_and_lock_fallback(bot, monkeypatch) -> None:
 def test_routing_all_operational_commands(bot, monkeypatch) -> None:
     original_sources = bot.cmd_sources
     commands = {
-        "/status": "status",
-        "/trigger": "trigger",
         "/count": "count",
         "/sources": "sources",
         "/catalog": "catalog",
@@ -510,23 +510,23 @@ def test_direct_bot_send_is_audited(bot, monkeypatch, tmp_path: Path) -> None:
 
 
 def test_handle_callback_routes_block_and_quarantine(bot, monkeypatch) -> None:
-    # F3: botões inline chamam apply direto, sem SSH no droplet.
+    # F3: botões inline chamam apply direto, sem shell no contêiner.
     calls = []
     monkeypatch.setattr(
         bot,
         "streamworks_cli_locked",
         lambda *a: calls.append(a) or CommandResult(stdout="ok"),
     )
-    assert "bloqueado" in bot.handle_callback("blk:jmp2.uk")
+    assert "bloqueado" in bot.handle_callback("blk:jmp2.uk")[0]
     assert calls[-1] == ("hosts-block", "--host", "jmp2.uk", "--apply")
-    assert "quarentena" in bot.handle_callback("qnt:foo")
+    assert "quarentena" in bot.handle_callback("qnt:foo")[0]
     assert calls[-1] == ("quarantine-check", "--source", "foo", "--apply")
-    assert "inválida" in bot.handle_callback("blk:")
-    assert "desconhecida" in bot.handle_callback("zzz:x")
+    assert "inválida" in bot.handle_callback("blk:")[0]
+    assert "desconhecida" in bot.handle_callback("zzz:x")[0]
     monkeypatch.setattr(
         bot, "streamworks_cli_locked", lambda *a: CommandResult(busy=True)
     )
-    assert "Pipeline rodando" in bot.handle_callback("blk:x")
+    assert "Pipeline rodando" in bot.handle_callback("blk:x")[0]
 
 
 def _enrich_state(bot, **state) -> None:
@@ -663,3 +663,85 @@ def test_vault_command_reports_states_and_schedules_retest(bot, monkeypatch) -> 
         lambda *_a, **_k: CommandResult(returncode=1, stderr="erro"),
     )
     assert "não agendado" in bot.cmd_vault("retest all")
+
+
+def test_trigger_and_full_without_preset_offer_buttons(bot, monkeypatch) -> None:
+    requests = []
+
+    def enqueue(_root, kind, preset, *, force=False):
+        requests.append((kind, preset, force))
+        return {"id": "job-1", "status": "pending"}
+
+    monkeypatch.setattr(bot, "pipeline_running", lambda: False)
+    monkeypatch.setattr(bot, "enqueue_job", enqueue)
+    monkeypatch.setenv("IPTV_PRESET_WORKERS_VPN", "56")
+
+    text, rows = bot.handle("/trigger")
+    assert "escolha o preset" in text and not requests
+    flat = [button for row in rows for button in row]
+    assert flat[0] == {"text": "⭐ sweet-full", "callback_data": "run:daily:sweet-full"}
+    assert len(flat) == len(bot.PRESETS)
+    assert all(len(b["callback_data"].encode()) <= 64 for b in flat)
+
+    text, rows = bot.handle("/full")
+    assert "56 workers com VPN" in text
+    assert rows[0][0]["callback_data"] == "run:full:sweet-full"
+
+    reply, buttons = bot.handle_callback("run:daily:thorough")
+    assert "enfileirado" in reply and buttons is None
+    assert requests[-1] == ("daily", "thorough", False)
+    reply, _ = bot.handle_callback("run:full:sweet-full")
+    assert "56 workers com VPN" in reply
+    assert requests[-1] == ("full", "sweet-full", False)
+    assert "inválida" in bot.handle_callback("run:weekly:fast")[0]
+    assert bot.handle("/trigger fast")[1] is None
+    assert requests[-1] == ("daily", "fast", False)
+
+    monkeypatch.setattr(bot, "cmd_status", lambda: "status")
+    assert bot.handle_callback("cmd:status") == ("status", bot.STATUS_BUTTONS)
+    assert "⭐ sweet-full" in bot.cmd_presets()
+
+
+def test_agenda_reads_cron_and_orders_next_runs(bot) -> None:
+    bot.CRON_FILE = bot.ROOT / "streamworks.cron"
+    assert "indisponível" in bot.cmd_agenda()
+    bot.CRON_FILE.write_text(
+        "CRON_TZ=America/Sao_Paulo\n"
+        "# 0 1 * * * streamworks watchdog.sh\n"
+        "0 2,14 * * * streamworks X=1 /opt/streamworks/tools/ci/run_pipeline_remote.sh\n"
+        "30 6 * * 6 streamworks /opt/streamworks/tools/ci/run_full_validation_remote.sh\n"
+        "* * * * * streamworks /opt/streamworks/tools/ci/publish_status.py\n",
+        encoding="utf-8",
+    )
+    # Sexta 25/09/2026 15:00: próximos são 02:00 e 14:00 de sábado e a full 06:30.
+    now = datetime(2026, 9, 25, 15, 0, tzinfo=bot.PIPELINE_ZONE)
+    assert bot.next_scheduled_runs(limit=3, now=now) == [
+        "sáb 26/09 02:00 — 🚀 pipeline diário",
+        "sáb 26/09 06:30 — 🧪 full-validation",
+        "sáb 26/09 14:00 — 🚀 pipeline diário",
+    ]
+    assert "Próximas execuções" in bot.cmd_agenda()
+    assert bot.handle("/agenda")[0].startswith("🗓️")
+
+
+def test_progress_follows_logos_after_second_pass(bot) -> None:
+    log = bot.ROOT / "logs" / "full-validation-runner-logos.log"
+    log.write_text(
+        "started_at=2026-09-25T15:09:59-03:00\npreset=sweet-full\n"
+        "[info] validate: iniciando segunda passagem tardia candidatos=100 "
+        "timeout=24s workers=32 eta_max_s=6235\n"
+        "[info] validate: segunda passagem 5/100 (5.0%) recuperados=4\n",
+        encoding="utf-8",
+    )
+    message, _ = bot._run_progress()
+    assert "ETA máx desta etapa" in message
+    with log.open("a", encoding="utf-8") as handle:
+        handle.write(
+            "[info] validate: segunda passagem 99/100 (99.0%) recuperados=60\n"
+        )
+    assert "ETA máx" not in bot._run_progress()[0]
+    with log.open("a", encoding="utf-8") as handle:
+        handle.write("[info] logos: 1500/10301 (14.6%)\n")
+    message, signature = bot._run_progress()
+    assert "Etapa atual: logos — 1,500/10,301 (14.6%)" in message
+    assert bot._progress_position(signature) == ("logos", 1500, 10301)
