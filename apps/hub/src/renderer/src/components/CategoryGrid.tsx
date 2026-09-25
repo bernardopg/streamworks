@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Category, Channel, ChannelGroup, ChannelVariant } from '@/types'
-import { fetchChannelGroups } from '@/api/client'
+import { fetchCategoryBrands, fetchChannelGroups } from '@/api/client'
+import type { CategoryBrandsResponse } from '@/api/client'
 import ChannelCard from './ChannelCard'
+import FilterDropdown from './FilterDropdown'
 import EmptyState from './EmptyState'
 import { useArrowNav } from '@/hooks/useArrowNav'
 import { useAppContext } from '@/context/AppContext'
@@ -47,7 +49,11 @@ interface Props {
   brandFilter: string | null
   onPlay: (channel: Channel, mode?: 'inline' | 'mpv', variants?: ChannelVariant[]) => void
   onClearBrand: () => void
+  /** Emissora escolhida no dropdown; o estado vive no App (a sidebar usa o mesmo). */
+  onSelectBrand?: (brand: string) => void
 }
+
+type Facet = CategoryBrandsResponse['brands'][number]
 
 export default function CategoryGrid({
   category,
@@ -56,6 +62,7 @@ export default function CategoryGrid({
   brandFilter,
   onPlay,
   onClearBrand,
+  onSelectBrand,
 }: Props) {
   const { favorites } = useAppContext()
   const sentinelRef = useRef<HTMLDivElement>(null)
@@ -64,10 +71,30 @@ export default function CategoryGrid({
   const [groups, setGroups] = useState(() => uniqueGroups(initialGroups))
   const [countries, setCountries] = useState(initialCountries)
   const [country, setCountry] = useState('')
+  const [sport, setSport] = useState('')
+  const [facets, setFacets] = useState<Facet[]>([])
   const [query, setQuery] = useState('')
   const [debouncedQuery, setDebouncedQuery] = useState('')
   const [loadingMore, setLoadingMore] = useState(false)
   const [hasMore, setHasMore] = useState(category.count > initialGroups.length)
+
+  useEffect(() => {
+    let cancelled = false
+    fetchCategoryBrands(category.slug)
+      .then(response => { if (!cancelled && response.ok) setFacets(response.brands) })
+      .catch(() => { if (!cancelled) setFacets([]) })
+    return () => { cancelled = true }
+  }, [category.slug])
+
+  const sportLabels = useMemo(
+    () => new Set(facets.filter(facet => facet.kind === 'sport').map(facet => facet.brand)),
+    [facets],
+  )
+  // A sidebar filtra modalidade pelo mesmo parâmetro `brand`; aqui ela aparece
+  // no dropdown de modalidade, não no de emissora.
+  const brandIsSport = brandFilter != null && sportLabels.has(brandFilter)
+  const sportValue = sport || (brandIsSport ? brandFilter : '')
+  const brandValue = brandFilter && !brandIsSport ? brandFilter : ''
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedQuery(query.trim()), 220)
@@ -75,15 +102,15 @@ export default function CategoryGrid({
   }, [query])
 
   useEffect(() => {
-    if (brandFilter || country || debouncedQuery) return
+    if (brandFilter || sport || country || debouncedQuery) return
     const uniqueInitialGroups = uniqueGroups(initialGroups)
     setGroups(uniqueInitialGroups)
     setCountries(initialCountries)
     setHasMore(category.count > uniqueInitialGroups.length)
-  }, [category.slug, category.count, initialGroups, initialCountries, brandFilter, country, debouncedQuery])
+  }, [category.slug, category.count, initialGroups, initialCountries, brandFilter, sport, country, debouncedQuery])
 
   useEffect(() => {
-    if (!brandFilter && !country && !debouncedQuery) return
+    if (!brandFilter && !sport && !country && !debouncedQuery) return
     let cancelled = false
     loadingMoreRef.current = true
     setGroups([])
@@ -92,6 +119,7 @@ export default function CategoryGrid({
     fetchChannelGroups({
       category: category.slug,
       brand: brandFilter ?? undefined,
+      sport: sport || undefined,
       country: country || undefined,
       q: debouncedQuery || undefined,
       sort: 'country',
@@ -117,7 +145,7 @@ export default function CategoryGrid({
       cancelled = true
       loadingMoreRef.current = false
     }
-  }, [category.slug, brandFilter, country, debouncedQuery])
+  }, [category.slug, brandFilter, sport, country, debouncedQuery])
 
   const loadMore = useCallback(async () => {
     if (loadingMoreRef.current || !hasMore) return
@@ -128,6 +156,7 @@ export default function CategoryGrid({
       const response = await fetchChannelGroups({
         category: category.slug,
         brand: brandFilter ?? undefined,
+        sport: sport || undefined,
         country: country || undefined,
         q: debouncedQuery || undefined,
         sort: 'country',
@@ -147,7 +176,7 @@ export default function CategoryGrid({
       loadingMoreRef.current = false
       setLoadingMore(false)
     }
-  }, [brandFilter, category.slug, country, debouncedQuery, groups.length, hasMore])
+  }, [brandFilter, sport, category.slug, country, debouncedQuery, groups.length, hasMore])
 
   useEffect(() => {
     const element = sentinelRef.current
@@ -162,11 +191,27 @@ export default function CategoryGrid({
 
   const countryOptions = useMemo(() => countries
     .map(entry => ({
-      ...entry,
       value: entry.country || UNKNOWN_COUNTRY,
       label: countryLabel(entry.country),
+      icon: countryFlag(entry.country) ?? '◌',
+      count: entry.count,
     }))
     .sort((left, right) => left.label.localeCompare(right.label, 'pt-BR', { sensitivity: 'base' })), [countries])
+  const sportOptions = useMemo(() => facets
+    .filter(facet => facet.kind === 'sport')
+    .map(facet => ({ value: facet.brand, label: facet.brand, count: facet.count })), [facets])
+  const brandOptions = useMemo(() => facets
+    .filter(facet => facet.kind !== 'sport')
+    .map(facet => ({ value: facet.brand, label: facet.brand, count: facet.count })), [facets])
+
+  const selectSport = useCallback((next: string) => {
+    setSport(next)
+    if (brandIsSport) onClearBrand()
+  }, [brandIsSport, onClearBrand])
+  const selectBrand = useCallback((next: string) => {
+    if (!next) onClearBrand()
+    else onSelectBrand?.(next)
+  }, [onClearBrand, onSelectBrand])
 
   const favoriteGroups = useMemo(() => {
     const byVariant = new Map<string, ChannelGroup>()
@@ -180,14 +225,16 @@ export default function CategoryGrid({
         if (!belongsToCategory) return false
         const code = (channel.catalog?.country ?? '').toUpperCase()
         if (country && (country === UNKNOWN_COUNTRY ? code !== '' : code !== country)) return false
-        if (brandFilter && !channel.title.toLocaleUpperCase('pt-BR').includes(brandFilter.toLocaleUpperCase('pt-BR'))) return false
+        // Favorito não carrega modalidade: só entra se o servidor o devolveu.
+        if (sportValue && !byVariant.has(channel.id)) return false
+        if (brandValue && !channel.title.toLocaleUpperCase('pt-BR').includes(brandValue.toLocaleUpperCase('pt-BR'))) return false
         if (debouncedQuery && !channel.title.toLocaleLowerCase('pt-BR').includes(debouncedQuery.toLocaleLowerCase('pt-BR'))) return false
         return true
       })
       .map(channel => byVariant.get(channel.id) ?? channelToGroup(channel))
 
     return sortGroups(uniqueGroups(selected))
-  }, [favorites, groups, category.slug, country, brandFilter, debouncedQuery])
+  }, [favorites, groups, category.slug, country, sportValue, brandValue, debouncedQuery])
 
   const favoriteGroupKeys = useMemo(() => new Set(favoriteGroups.map(group => group.key)), [favoriteGroups])
   const countrySections = useMemo(() => {
@@ -243,17 +290,14 @@ export default function CategoryGrid({
             )}
           </label>
 
-          <div className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" aria-label="Filtrar por país">
-            <CountryButton active={!country} label="Todos" count={countries.reduce((sum, item) => sum + item.count, 0)} onClick={() => setCountry('')} />
-            {countryOptions.map(option => (
-              <CountryButton
-                key={option.value}
-                active={country === option.value}
-                label={`${countryFlag(option.country) ?? '◌'} ${option.label}`}
-                count={option.count}
-                onClick={() => setCountry(option.value)}
-              />
-            ))}
+          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filtros">
+            <FilterDropdown label="País" options={countryOptions} value={country} onChange={setCountry} />
+            {sportOptions.length > 0 && (
+              <FilterDropdown label="Modalidade" options={sportOptions} value={sportValue} onChange={selectSport} allLabel="Todas" />
+            )}
+            {brandOptions.length > 0 && onSelectBrand && (
+              <FilterDropdown label="Emissora" options={brandOptions} value={brandValue} onChange={selectBrand} allLabel="Todas" />
+            )}
           </div>
         </div>
       </header>
@@ -297,6 +341,7 @@ export default function CategoryGrid({
           onAction={() => {
             setQuery('')
             setCountry('')
+            setSport('')
             onClearBrand()
           }}
         />
@@ -315,28 +360,6 @@ export default function CategoryGrid({
         </div>
       )}
     </section>
-  )
-}
-
-function CountryButton({ active, label, count, onClick }: {
-  active: boolean
-  label: string
-  count: number
-  onClick: () => void
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`flex min-h-10 flex-shrink-0 items-center gap-2 rounded-full border px-3 py-2 text-xs font-bold transition ${
-        active
-          ? 'border-violet-400/40 bg-violet-500/20 text-violet-100'
-          : 'border-white/10 bg-white/[0.025] text-ink-400 hover:border-white/20 hover:text-white'
-      }`}
-    >
-      <span>{label}</span>
-      <span className="font-mono text-[10px] text-ink-600">{count}</span>
-    </button>
   )
 }
 

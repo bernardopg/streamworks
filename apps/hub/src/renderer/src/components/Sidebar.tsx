@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { Fragment, useState, useEffect } from 'react'
 import type { Category, Channel } from '@/types'
 import { backendHost } from '@/api/client'
 import ChannelLogo from './ChannelLogo'
@@ -10,7 +10,9 @@ import {
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 
-export interface BrandEntry { brand: string; count: number }
+// `kind: 'sport'` marca modalidades (NBA, Lutas...) que o backend lista antes
+// das emissoras; o filtro usa o mesmo parâmetro `brand`.
+export interface BrandEntry { brand: string; count: number; kind?: 'sport' | 'brand' }
 
 const CATEGORY_ICONS: Record<string, LucideIcon> = {
   __hub__: Home,
@@ -324,11 +326,20 @@ function CategoryNavItem({
 
       {open && (
         <div className="mb-1 ml-5 mt-1 space-y-0.5 border-l border-white/10 pl-2 animate-fade-in ipadLandscape:hidden desktop:block">
-          {brands.map(b => {
+          {brands.map((b, index) => {
             const on = activeBrand === b.brand
+            const hasSports = brands.some(entry => entry.kind === 'sport')
+            const heading = hasSports && (index === 0 || brands[index - 1].kind !== b.kind)
+              ? (b.kind === 'sport' ? 'Modalidades' : 'Emissoras')
+              : null
             return (
+              <Fragment key={`${b.kind ?? 'brand'}:${b.brand}`}>
+              {heading && (
+                <p className="px-2.5 pb-0.5 pt-2 text-[10px] font-semibold uppercase tracking-wider text-ink-700">
+                  {heading}
+                </p>
+              )}
               <button
-                key={b.brand}
                 onClick={() => onSelectBrand(b.brand)}
                 aria-pressed={on}
                 className={`flex min-h-9 w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium transition focus:outline-none focus:ring-2 focus:ring-violet-500/30 ${
@@ -344,6 +355,7 @@ function CategoryNavItem({
                   {b.count}
                 </span>
               </button>
+              </Fragment>
             )
           })}
         </div>

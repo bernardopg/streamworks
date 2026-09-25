@@ -4,9 +4,12 @@ import { AppContext } from '@/context/AppContext'
 import { channelToGroup } from '@/lib/groups'
 import type { Channel } from '@/types'
 import CategoryGrid from './CategoryGrid'
-import { fetchChannelGroups } from '@/api/client'
+import { fetchCategoryBrands, fetchChannelGroups } from '@/api/client'
 
-vi.mock('@/api/client', () => ({ fetchChannelGroups: vi.fn() }))
+vi.mock('@/api/client', () => ({
+  fetchChannelGroups: vi.fn(),
+  fetchCategoryBrands: vi.fn().mockResolvedValue({ ok: true, category: '', brands: [] }),
+}))
 
 const sportv: Channel = {
   id: 'sportv',
@@ -85,7 +88,9 @@ describe('CategoryGrid', () => {
     ])
     expect(screen.getAllByRole('button', { name: /assistir alpha sports/i })).toHaveLength(1)
 
-    fireEvent.click(screen.getByRole('button', { name: /argentina/i }))
+    // País agora é um dropdown: abre a lista e escolhe a opção.
+    fireEvent.click(screen.getByRole('button', { name: /^país/i }))
+    fireEvent.click(screen.getByRole('option', { name: /argentina/i }).querySelector('button')!)
     await waitFor(() => expect(fetchChannelGroups).toHaveBeenCalledWith(
       expect.objectContaining({ category: 'esportes', country: 'AR', sort: 'country' }),
     ))
@@ -136,5 +141,48 @@ describe('CategoryGrid', () => {
     expect(fetchChannelGroups).toHaveBeenCalledWith(
       expect.objectContaining({ category: 'esportes', brand: 'SPORTV' }),
     )
+  })
+
+  it('filtra por modalidade e emissora pelos dropdowns', async () => {
+    vi.mocked(fetchCategoryBrands).mockResolvedValue({
+      ok: true,
+      category: 'esportes',
+      brands: [
+        { brand: 'NBA', count: 3, kind: 'sport' },
+        { brand: 'Lutas', count: 2, kind: 'sport' },
+        { brand: 'ESPN', count: 6, kind: 'brand' },
+      ],
+    })
+    vi.mocked(fetchChannelGroups).mockResolvedValue({
+      ok: true, total: 1, offset: 0, limit: 60, groups: [channelToGroup(sportv)],
+    })
+    const onSelectBrand = vi.fn()
+
+    render(
+      <AppContext.Provider value={{
+        favorites: [], isFavorite: () => false, toggleFavorite: vi.fn(),
+        history: [], pushHistory: vi.fn(), removeHistory: vi.fn(), clearHistory: vi.fn(),
+        nowPlaying: null, mpvAvailable: true,
+      }}>
+        <CategoryGrid
+          category={{ slug: 'esportes', title: 'Esportes', count: 1 }}
+          groups={[channelToGroup(sportv)]}
+          brandFilter={null}
+          onPlay={vi.fn()}
+          onClearBrand={vi.fn()}
+          onSelectBrand={onSelectBrand}
+        />
+      </AppContext.Provider>,
+    )
+
+    fireEvent.click(await screen.findByRole('button', { name: /^modalidade/i }))
+    fireEvent.click(screen.getByRole('option', { name: /lutas/i }).querySelector('button')!)
+    await waitFor(() => expect(fetchChannelGroups).toHaveBeenCalledWith(
+      expect.objectContaining({ category: 'esportes', sport: 'Lutas' }),
+    ))
+
+    fireEvent.click(screen.getByRole('button', { name: /^emissora/i }))
+    fireEvent.click(screen.getByRole('option', { name: /espn/i }).querySelector('button')!)
+    expect(onSelectBrand).toHaveBeenCalledWith('ESPN')
   })
 })

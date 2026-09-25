@@ -1,0 +1,156 @@
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { ChevronDown, Check, X } from 'lucide-react'
+
+export interface FilterOption {
+  value: string
+  label: string
+  count?: number
+  icon?: string
+}
+
+interface Props {
+  label: string
+  options: FilterOption[]
+  /** Valor selecionado; `''` significa "todos". */
+  value: string
+  onChange: (value: string) => void
+  allLabel?: string
+  /** Busca dentro da lista; ligada por padrão quando há muitas opções. */
+  searchable?: boolean
+}
+
+// Dropdown genérico de filtro. A lista de países e de modalidades não cabia em
+// uma fileira de chips: o que passava da largura sumia sem rolagem visível.
+// Qualquer filtro novo da grade reaproveita este componente.
+export default function FilterDropdown({
+  label, options, value, onChange, allLabel = 'Todos', searchable,
+}: Props) {
+  const [open, setOpen] = useState(false)
+  const [query, setQuery] = useState('')
+  const rootRef = useRef<HTMLDivElement>(null)
+  const searchRef = useRef<HTMLInputElement>(null)
+  const listId = useId()
+  const withSearch = searchable ?? options.length > 8
+  const selected = options.find(option => option.value === value)
+  const total = options.reduce((sum, option) => sum + (option.count ?? 0), 0)
+
+  const visible = useMemo(() => {
+    const needle = query.trim().toLocaleLowerCase('pt-BR')
+    if (!needle) return options
+    return options.filter(option => option.label.toLocaleLowerCase('pt-BR').includes(needle))
+  }, [options, query])
+
+  useEffect(() => {
+    if (!open) return
+    const onPointer = (event: MouseEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false)
+    }
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') setOpen(false) }
+    document.addEventListener('mousedown', onPointer)
+    document.addEventListener('keydown', onKey)
+    if (withSearch) searchRef.current?.focus()
+    return () => {
+      document.removeEventListener('mousedown', onPointer)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [open, withSearch])
+
+  useEffect(() => { if (!open) setQuery('') }, [open])
+
+  const choose = (next: string) => {
+    onChange(next)
+    setOpen(false)
+  }
+
+  return (
+    <div ref={rootRef} className="relative">
+      <div
+        className={`flex min-h-10 items-center rounded-xl border text-xs font-bold transition ${
+          value
+            ? 'border-violet-400/40 bg-violet-500/20 text-violet-100'
+            : 'border-white/10 bg-white/[0.025] text-ink-300 hover:border-white/20 hover:text-white'
+        }`}
+      >
+        <button
+          type="button"
+          onClick={() => setOpen(previous => !previous)}
+          aria-haspopup="listbox"
+          aria-expanded={open}
+          aria-controls={listId}
+          className="flex min-h-10 items-center gap-2 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-violet-500/40"
+        >
+          <span className="text-ink-600">{label}:</span>
+          <span className="max-w-[12rem] truncate">
+            {selected ? `${selected.icon ? `${selected.icon} ` : ''}${selected.label}` : allLabel}
+          </span>
+          <ChevronDown size={14} aria-hidden="true" className={`transition-transform ${open ? 'rotate-180' : ''}`} />
+        </button>
+        {value && (
+          <button
+            type="button"
+            onClick={() => choose('')}
+            aria-label={`Limpar filtro ${label}`}
+            className="mr-1 rounded-lg p-1.5 text-violet-300 hover:bg-white/10 hover:text-white"
+          >
+            <X size={12} aria-hidden="true" />
+          </button>
+        )}
+      </div>
+
+      {open && (
+        <div className="absolute left-0 top-full z-30 mt-2 w-72 overflow-hidden rounded-xl border border-white/10 bg-[#12121a] shadow-2xl animate-fade-in">
+          {withSearch && (
+            <div className="border-b border-white/8 p-2">
+              <input
+                ref={searchRef}
+                value={query}
+                onChange={event => setQuery(event.target.value)}
+                placeholder={`Buscar ${label.toLocaleLowerCase('pt-BR')}`}
+                aria-label={`Buscar ${label.toLocaleLowerCase('pt-BR')}`}
+                className="min-h-9 w-full rounded-lg border border-white/10 bg-black/30 px-3 text-xs text-white outline-none placeholder:text-ink-700 focus:border-violet-400/40"
+              />
+            </div>
+          )}
+          <ul id={listId} role="listbox" aria-label={label} className="max-h-80 overflow-y-auto py-1">
+            <DropdownItem label={allLabel} count={total || undefined} active={!value} onClick={() => choose('')} />
+            {visible.map(option => (
+              <DropdownItem
+                key={option.value}
+                label={`${option.icon ? `${option.icon} ` : ''}${option.label}`}
+                count={option.count}
+                active={option.value === value}
+                onClick={() => choose(option.value)}
+              />
+            ))}
+            {visible.length === 0 && (
+              <li className="px-3 py-2 text-xs text-ink-600">Nada encontrado</li>
+            )}
+          </ul>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function DropdownItem({ label, count, active, onClick }: {
+  label: string
+  count?: number
+  active: boolean
+  onClick: () => void
+}) {
+  return (
+    <li role="option" aria-selected={active}>
+      <button
+        type="button"
+        onClick={onClick}
+        className={`flex min-h-9 w-full items-center gap-2 px-3 py-1.5 text-left text-xs font-medium transition ${
+          active ? 'bg-violet-500/20 text-violet-100' : 'text-ink-300 hover:bg-white/[0.05] hover:text-white'
+        }`}
+      >
+        <span className="w-3.5 flex-shrink-0">{active && <Check size={13} aria-hidden="true" />}</span>
+        <span className="min-w-0 flex-1 truncate">{label}</span>
+        {count != null && <span className="font-mono text-[10px] text-ink-600">{count}</span>}
+      </button>
+    </li>
+  )
+}

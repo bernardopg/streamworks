@@ -63,6 +63,35 @@ describe('Sidebar', () => {
     expect(onClearHistory).toHaveBeenCalledTimes(1)
   })
 
+  it('separa modalidades esportivas das emissoras e filtra pela modalidade', async () => {
+    const user = userEvent.setup()
+    const onSelectBrand = vi.fn()
+
+    render(
+      <Sidebar
+        categories={[{ slug: 'esportes', title: 'Esportes', count: 44 }]}
+        activeCategory="destaque"
+        brandsByCategory={{
+          esportes: [
+            { brand: 'NBA', count: 3, kind: 'sport' },
+            { brand: 'Lutas', count: 2, kind: 'sport' },
+            { brand: 'ESPN', count: 6, kind: 'brand' },
+          ],
+        }}
+        onSelectCategory={vi.fn()}
+        onSelectBrand={onSelectBrand}
+        onSearch={vi.fn()}
+        nowPlaying={null}
+      />,
+    )
+
+    await user.click(screen.getByRole('button', { name: /expandir esportes/i }))
+    expect(await screen.findByText('Modalidades')).toBeInTheDocument()
+    expect(screen.getByText('Emissoras')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /^Lutas/ }))
+    expect(onSelectBrand).toHaveBeenCalledWith('esportes', 'Lutas')
+  })
+
   it('expande marcas da categoria e dispara filtro por marca', async () => {
     const user = userEvent.setup()
     const onSelectBrand = vi.fn()

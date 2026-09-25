@@ -94,6 +94,7 @@ export async function fetchChannelGroups(opts: {
   category?: string
   q?: string
   brand?: string
+  sport?: string
   country?: string
   sort?: 'country'
   limit?: number
@@ -105,6 +106,7 @@ export async function fetchChannelGroups(opts: {
   // O filtro de marca precisa do servidor: filtrar só as páginas já baixadas
   // mostrava um SporTV de 5 e parava de paginar.
   if (opts.brand) params.set('brand', opts.brand)
+  if (opts.sport) params.set('sport', opts.sport)
   if (opts.country != null) params.set('country', opts.country)
   if (opts.sort) params.set('sort', opts.sort)
   if (opts.limit != null) params.set('limit', String(opts.limit))
@@ -116,7 +118,7 @@ export async function fetchChannelGroups(opts: {
 export interface CategoryBrandsResponse {
   ok: boolean
   category: string
-  brands: { brand: string; count: number }[]
+  brands: { brand: string; count: number; kind?: 'sport' | 'brand' }[]
 }
 
 export async function fetchCategoryBrands(category: string): Promise<CategoryBrandsResponse> {

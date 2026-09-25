@@ -354,7 +354,7 @@ export default function App() {
   // Marcas (emissoras) por categoria, derivadas dos grupos já carregados.
   // Ex: esportes -> [{brand:'ESPN', count:6}, {brand:'PREMIERE', count:5}, ...]
   const brandsByCategory = useMemo(() => {
-    const map: Record<string, { brand: string; count: number }[]> = {}
+    const map: Record<string, { brand: string; count: number; kind?: 'sport' | 'brand' }[]> = {}
     for (const category of categories) {
       const slug = category.slug
       const data = categoryData.get(slug)
@@ -368,12 +368,18 @@ export default function App() {
     }
     for (const custom of sidebarPreferences.preferences.custom) {
       const counts = new Map<string, number>()
+      const kinds = new Map<string, 'sport' | 'brand'>()
       for (const source of custom.sourceSlugs) {
-        for (const entry of map[source] ?? []) counts.set(entry.brand, (counts.get(entry.brand) ?? 0) + entry.count)
+        for (const entry of map[source] ?? []) {
+          counts.set(entry.brand, (counts.get(entry.brand) ?? 0) + entry.count)
+          if (entry.kind) kinds.set(entry.brand, entry.kind)
+        }
       }
+      // Modalidades primeiro, como no backend; dentro de cada tipo, por contagem.
       map[customCategorySlug(custom.id)] = [...counts.entries()]
-        .map(([brand, count]) => ({ brand, count }))
-        .sort((a, b) => b.count - a.count || a.brand.localeCompare(b.brand, 'pt-BR'))
+        .map(([brand, count]) => ({ brand, count, kind: kinds.get(brand) }))
+        .sort((a, b) => Number(b.kind === 'sport') - Number(a.kind === 'sport')
+          || b.count - a.count || a.brand.localeCompare(b.brand, 'pt-BR'))
     }
     return map
   }, [categories, categoryData, fullBrands, sidebarPreferences.preferences.custom])
@@ -570,6 +576,7 @@ export default function App() {
                       brandFilter={activeBrand}
                       onPlay={openPlayer}
                       onClearBrand={() => setActiveBrand(null)}
+                      onSelectBrand={brand => setActiveBrand(brand)}
                     />
                   )}
 
