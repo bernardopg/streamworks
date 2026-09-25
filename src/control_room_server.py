@@ -300,10 +300,12 @@ from iptv_pipeline import (
 )  # noqa: E402
 from iptv_catalog import (
     CANONICAL_GENRE_LABELS,
+    COUNTRY_LABELS,
     CatalogStore,
     PipelineRun,
     atomic_write_json,
     publish_snapshot,
+    title_country,
 )  # noqa: E402
 from iptv_vod_catalog import VodCatalog  # noqa: E402
 from control_room_overview import operations_overview, preset_catalog  # noqa: E402
@@ -475,7 +477,9 @@ _VARIANT_TAG_RE = re.compile(r"\s*[\[\(][^\[\]\(\)]*[\]\)]")
 # (Stingray Rock Alternative).
 _ALT_FEED_RE = re.compile(r"\bALT\b", re.IGNORECASE)
 # Sufixo de feed alternativo via dígito sobrescrito (¹²³⁴…) ou "²" colado.
-_SUPERSCRIPT_RE = re.compile(r"[¹²³⁰-⁹]+")
+# Letras modificadoras também: "Desimpedidos ᴴᴰ" usa ᴴᴰ como selo de qualidade,
+# e o NFKD as transformava em "HD" colado ao nome depois da limpeza de qualidade.
+_SUPERSCRIPT_RE = re.compile(r"[¹²³⁰-⁹\u02b0-\u02ff\u1d2c-\u1d6a]+")
 # Ruído de pontuação/separadores nas pontas.
 _EDGE_NOISE_RE = re.compile(r"^[\s\-\|•·:]+|[\s\-\|•·:]+$")
 # Número de canal colado ao nome: "ESPN2" -> "ESPN 2" (só quando há letra antes).
@@ -532,6 +536,7 @@ _COUNTRY_CODES = {
     "SPAIN": "ES",
     "ESPANHA": "ES",
     "ESPAÑA": "ES",
+    "ESPANA": "ES",
     "UK": "GB",
     "GB": "GB",
     "UNITED KINGDOM": "GB",
@@ -550,6 +555,20 @@ def _country_code(value: object) -> str:
         if token in _COUNTRY_CODES:
             return _COUNTRY_CODES[token]
     return _COUNTRY_CODES.get(raw, "")
+
+
+def _catalog_country(value: object) -> str:
+    """País gravado no catálogo, em ISO-3166 alpha-2 maiúsculo.
+
+    O catálogo grava qualquer país ("ru", "in", "ua"); `_country_code` só aceita
+    a tabela curta porque também lê siglas soltas em títulos, onde "Dios Te Ve"
+    não é Venezuela.
+    """
+    code = _country_code(value)
+    if code:
+        return code
+    raw = str(value or "").strip()
+    return raw.upper() if raw.casefold() in COUNTRY_LABELS else ""
 
 
 def _strip_country_prefix(title: str) -> tuple[str, str]:
@@ -684,6 +703,17 @@ _KEY_PUNCT_RE = re.compile(r"[^\w\s+&]", re.UNICODE)
 
 @lru_cache(maxsize=65536)
 def _channel_group_key(clean_title: str) -> str:
+    country, key = _group_key_parts(clean_title)
+    return f"{country}{key}" if country else key
+
+
+def _title_group_country(clean_title: str) -> str:
+    """País que o próprio título declara na chave do card (vazio se nenhum)."""
+    return _group_key_parts(clean_title)[0]
+
+
+@lru_cache(maxsize=65536)
+def _group_key_parts(clean_title: str) -> tuple[str, str]:
     """Chave de agrupamento tolerante a grafia.
 
     Deriva do nome-base e ainda remove emoji, símbolos decorativos, pontuação
@@ -719,12 +749,133 @@ def _channel_group_key(clean_title: str) -> str:
     # "Clubes" ("Premiere 02 Clubes" = "PREMIERE 2"). Sem o apelido, o mesmo
     # canal rendia até três cards. "Premiere" sozinho fica de fora: não dá para
     # afirmar que é o canal 1.
-    premiere_match = re.fullmatch(r"PREMIERE(\d{0,3})(?:CLUBES|FC)?", key)
-    if premiere_match and key != "PREMIERE":
-        number = premiere_match.group(1)
+    # O número também aparece depois do sufixo ("Premiere Clubes 2" é o
+    # Premiere 2), o nome antigo PFC vem numerado ("PFC 2") e há erros de
+    # digitação recorrentes (PREMEIRE, PRIMIERE).
+    premiere_match = _PREMIERE_KEY_RE.fullmatch(key)
+    # O nome sozinho ("Premiere", "Premeire") não diz qual canal é.
+    if premiere_match and (key == "PFC" or re.search(r"\d|CLUBE|FC$", key)):
+        number = premiere_match.group("pre") or premiere_match.group("post") or ""
+        number = number.lstrip("0") or ("1" if number else "")
         key = "PREMIERECLUBES" if number in ("", "1") else f"PREMIERE{number}"
+    edition_country, key = _split_edition(key)
+    country = country or edition_country
+    key = _KEY_ALIASES.get(key, key)
+    dazn_match = re.fullmatch(r"DAZNSPORTS?(\d{0,3})", key)
+    if dazn_match:
+        key = f"DAZN{dazn_match.group(1)}"
+    # "BR SPORT N" é como algumas listas brasileiras rebatizam o ESPN N.
+    br_sport = re.fullmatch(r"BRSPORTS?(\d{0,3})", key)
+    if br_sport:
+        key = f"ESPN{br_sport.group(1)}"
+        country = "BR"
+    # Canais que só existem no Brasil: a edição vem do canal, não da fonte.
+    # A grade portuguesa do DAZN chega com o mesmo nome, mas o usuário a quer
+    # no card brasileiro.
+    if re.fullmatch(r"(?:DAZN|CAZETV)\d{0,3}", key):
+        country = "BR"
+    # Nessas famílias o canal 1 é o nome sem número: "ESPN 1" é o ESPN.
+    first_channel = re.fullmatch(r"(ESPN|SPORTV|DAZN|CAZETV)0*1", key)
+    if first_channel:
+        key = first_channel.group(1)
     key = key or _channel_base_name(title_without_country)
-    return f"{country}{key}" if country else key
+    return country, key
+
+
+_PREMIERE_KEY_RE = re.compile(
+    r"(?:PREMIERE|PREMEIRE|PRIMIERE|PFC)"
+    r"(?P<pre>\d{0,3})(?:CLUBES?|FC)?(?P<post>\d{0,3})"
+)
+
+
+# Apelidos exatos de chave: grafias e nomes antigos do mesmo canal. PFC é o
+# Premiere Futebol Clube, nome antigo do Premiere Clubes; "Desempedido" é o
+# erro de digitação mais comum do Desimpedidos.
+_KEY_ALIASES = {
+    "PFC": "PREMIERECLUBES",
+    "DESEMPEDIDO": "DESIMPEDIDOS",
+    "DESEMPEDIDOS": "DESIMPEDIDOS",
+    "DESIMPEDIDO": "DESIMPEDIDOS",
+}
+# Marcas internacionais com edição por país escrita no nome: "ESPN Brasil 4" é
+# a edição brasileira do ESPN 4, não outro canal. A lista é fechada porque em
+# nomes comuns o país faz parte da identidade ("TV Brasil", "Canal Brasil").
+_EDITION_RE = re.compile(
+    r"(?P<brand>ESPN|DAZN|FOXSPORTS|TNTSPORTS|ELEVENSPORTS|DISNEY\+?|STAR\+)"
+    r"(?P<edition>BRASIL|BRAZIL|ARGENTINA|MEXICO|CHILE|COLOMBIA|PORTUGAL|ESPANA)"
+    r"(?P<number>\d{0,3})"
+)
+
+
+def _split_edition(key: str) -> tuple[str, str]:
+    """Separa o país escrito no nome de uma marca internacional."""
+    match = _EDITION_RE.fullmatch(key)
+    if not match:
+        return "", key
+    return (
+        _country_code(match.group("edition")),
+        f"{match.group('brand')}{match.group('number')}",
+    )
+
+
+# Modalidades esportivas buscáveis na sidebar ao lado das emissoras. Ordem
+# importa só para a exibição; um canal pode ter mais de uma ("ESPN NBA" é NBA).
+_SPORT_TAG_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
+    (
+        "Futebol",
+        re.compile(
+            r"futebol(?! americano)|f[uú]tbol(?! americano)|soccer|^premiere\b|\bpfc\b"
+            r"|brasileir[aã]o|libertadores|champions|premier league|la ?liga"
+            r"|bundesliga|canal goat|caz[eé] ?tv|desimpedidos|футбол",
+            re.I,
+        ),
+    ),
+    ("NBA", re.compile(r"\bnba\b|basquete|basketball|baloncesto", re.I)),
+    ("NFL", re.compile(r"\bnfl\b|redzone|futebol americano|f[uú]tbol americano", re.I)),
+    ("MLB", re.compile(r"\bmlb\b|baseball|beisebol|b[eé]isbol", re.I)),
+    ("NHL", re.compile(r"\bnhl\b|hockey|h[oó]quei", re.I)),
+    (
+        "Lutas",
+        re.compile(
+            r"\bufc\b|\bmma\b|\bboxe|boxing|boxeo|wrestling|\bwwe\b|\baew\b|\bpfl\b"
+            r"|combate|combat\b|\blutas?\b|fight|ringside|bellator|glory",
+            re.I,
+        ),
+    ),
+    (
+        "Automobilismo",
+        re.compile(
+            r"\bf1\b|f[oó]rmula ?1|nascar|moto ?gp|indycar|motorsport|racer\b", re.I
+        ),
+    ),
+    ("Tênis", re.compile(r"t[eê]nis|tennis|\batp\b|\bwta\b", re.I)),
+    ("Golfe", re.compile(r"\bgolf", re.I)),
+)
+
+
+@lru_cache(maxsize=65536)
+def _sport_tags(display_name: str, group_raw: str = "") -> tuple[str, ...]:
+    text = f"{display_name} {group_raw}"
+    return tuple(label for label, pattern in _SPORT_TAG_RULES if pattern.search(text))
+
+
+def _brand_facets(groups: list[dict]) -> list[dict[str, object]]:
+    """Filtros da sidebar: modalidades esportivas primeiro, depois emissoras."""
+    sports: collections.Counter[str] = collections.Counter()
+    brands: collections.Counter[str] = collections.Counter()
+    for group in groups:
+        sports.update(group.get("sports") or ())
+        brand = str(group.get("brand") or group.get("display_name") or "")
+        if brand:
+            brands[brand] += 1
+    order = {label: index for index, (label, _) in enumerate(_SPORT_TAG_RULES)}
+    return [
+        {"brand": label, "count": sports[label], "kind": "sport"}
+        for label in sorted(sports, key=lambda label: order[label])
+    ] + [
+        {"brand": brand, "count": count, "kind": "brand"}
+        for brand, count in sorted(brands.items(), key=lambda item: (-item[1], item[0]))
+    ]
 
 
 @lru_cache(maxsize=65536)
@@ -745,6 +896,17 @@ def _channel_brand(clean_title: str) -> str:
     compact_brand = re.sub(r"\s+", "", brand)
     if re.fullmatch(r"BAND(?:SPORTS?|ESPORTES?)", compact_brand):
         return "BAND SPORTS"
+    edition = _EDITION_RE.fullmatch(compact_brand)
+    if edition:
+        return re.sub(r"(SPORTS)$", r" \1", edition.group("brand"))
+    if re.fullmatch(r"DAZNSPORTS?", compact_brand):
+        return "DAZN"
+    if _PREMIERE_KEY_RE.fullmatch(compact_brand):
+        return "PREMIERE"
+    if re.fullmatch(r"BRSPORTS?", compact_brand):
+        return "ESPN"
+    if compact_brand in _KEY_ALIASES:
+        return "DESIMPEDIDOS"
     return brand or base
 
 
@@ -942,6 +1104,91 @@ def _decor_noise_score(name: str) -> int:
     return len(_NON_BMP_RE.findall(name)) + len(_DECOR_SYMBOL_RE.findall(name))
 
 
+_DRACO_LOGO = "https://img.nnl.pw/draco/{}.png"
+_CAZETV_LOGO = "https://raw.githubusercontent.com/iprtl/p1/master/logo/cazetv.webp"
+# Famílias brasileiras com nome e logo padronizados. As fontes grafam o mesmo
+# canal de dez jeitos ("sportv", "SPORTV 2 HD", "Sportv 02") e cada uma traz a
+# própria logo; o card mudava de cara conforme a variante principal. Chave é a
+# chave de grupo completa (país + nome); valor é (nome, logo).
+_CANONICAL_FAMILIES: tuple[
+    tuple[re.Pattern[str], Callable[[str], tuple[str, str]]], ...
+] = (
+    (
+        re.compile(r"BRESPN(\d?)"),
+        lambda n: (
+            f"ESPN {n}".strip(),
+            _DRACO_LOGO.format(f"espn-{n}" if n else "espn")
+            if n in ("", "2", "3", "4", "5", "6")
+            else "",
+        ),
+    ),
+    (
+        re.compile(r"BRSPORTV(\d?)"),
+        lambda n: (
+            f"SporTV {n}".strip(),
+            _DRACO_LOGO.format(f"sportv{n}" if n in ("2", "3") else "sportv"),
+        ),
+    ),
+    (
+        re.compile(r"BRPREMIERE(\d)"),
+        lambda n: (f"Premiere {n}", _DRACO_LOGO.format("premiere")),
+    ),
+    (
+        re.compile(r"BRPREMIERE(CLUBES\+?|B)"),
+        lambda suffix: (
+            {"CLUBES": "Premiere Clubes", "CLUBES+": "Premiere Clubes +"}.get(
+                suffix, f"Premiere {suffix}"
+            ),
+            _DRACO_LOGO.format("premiere"),
+        ),
+    ),
+    (
+        re.compile(r"BRCAZETV(\d?)"),
+        lambda n: (f"CazéTV {int(n or 1):02d}", _CAZETV_LOGO),
+    ),
+    (
+        re.compile(r"BRDAZN(\d?)"),
+        # Logos numeradas oficiais (tv-logos). As fontes mandavam logos do
+        # Eleven e da versão portuguesa nos cards do DAZN.
+        lambda n: (
+            f"DAZN {n or 1}",
+            f"{_TV_LOGO_RAW_BASE}/belgium/dazn-{n or 1}-be.png"
+            if (n or "1") in "123456"
+            else "",
+        ),
+    ),
+)
+
+
+@lru_cache(maxsize=1)
+def _canonical_logo_urls() -> frozenset[str]:
+    """Logos das famílias padronizadas, liberadas no proxy de logos.
+
+    O proxy só serve logos que aparecem no catálogo; estas vêm do código, não
+    da playlist, e sem a liberação o card ficava com a logo quebrada.
+    """
+    keys = [
+        f"BR{family}{number}"
+        for family in ("ESPN", "SPORTV", "PREMIERE", "CAZETV", "DAZN")
+        for number in ("", *map(str, range(1, 10)))
+    ] + ["BRPREMIERECLUBES"]
+    urls = set()
+    for key in keys:
+        canonical = _canonical_presentation(key)
+        if canonical and canonical[1]:
+            urls.add(normalize_logo_url(canonical[1]))
+    return frozenset(urls)
+
+
+def _canonical_presentation(key: str) -> tuple[str, str] | None:
+    """Nome e logo oficiais de uma família padronizada, se a chave for dela."""
+    for pattern, build in _CANONICAL_FAMILIES:
+        match = pattern.fullmatch(key)
+        if match:
+            return build(match.group(1))
+    return None
+
+
 def _pick_display_name(candidates: list[str]) -> str:
     """Nome do grupo: o mais limpo entre as variantes.
 
@@ -952,7 +1199,16 @@ def _pick_display_name(candidates: list[str]) -> str:
     """
     if not candidates:
         return ""
-    return min(candidates, key=lambda name: (_decor_noise_score(name), len(name)))
+    # Grafia que só existe como apelido ("Pfc", "DESEMPEDIDO") perde para o
+    # nome oficial quando ele aparece em alguma variante.
+    official = [
+        name
+        for name in candidates
+        if re.sub(r"[^A-Z]", "", _strip_accents(name).upper()) not in _KEY_ALIASES
+    ]
+    return min(
+        official or candidates, key=lambda name: (_decor_noise_score(name), len(name))
+    )
 
 
 def _pick_group_label(votes: "collections.Counter[str]") -> str:
@@ -1039,6 +1295,14 @@ def _build_channel_groups(
     for ch in channels:
         key = _channel_group_key(ch["title"])
         key = aliases.get(key, key)
+        # Título sem país ("Dazn 02 HD") herda o país do canal para cair no
+        # mesmo card da grafia com país ("Dazn 02 Br HD"). Sem isso a mesma
+        # edição virava dois cards e a portuguesa um terceiro, todos iguais.
+        channel_country = _catalog_country((ch.get("catalog") or {}).get("country"))
+        key_country = _title_group_country(ch["title"])
+        if channel_country and not key_country:
+            key = f"{channel_country}{key}"
+            key_country = channel_country
         logo_candidates = ch.get("logo_candidates") or []
         grp = groups.get(key)
         if grp is None:
@@ -1056,13 +1320,16 @@ def _build_channel_groups(
                 "_seen_urls": set(),
                 "_group_votes": collections.Counter(),
                 "_country_votes": collections.Counter(),
+                # País que entrou na chave: é ele que separa este card dos
+                # das outras edições, então é ele que o card exibe.
+                "_key_country": key_country,
                 "variants": [],
             }
             groups[key] = grp
             order.append(key)
         if ch.get("group"):
             grp["_group_votes"][ch["group"]] += 1
-        country = _country_code((ch.get("catalog") or {}).get("country"))
+        country = _catalog_country((ch.get("catalog") or {}).get("country"))
         if country:
             grp["_country_votes"][country] += 1
         grp["_display_candidates"].append(_channel_display_name(ch["title"]))
@@ -1119,14 +1386,34 @@ def _build_channel_groups(
             if country_votes
             else ""
         )
+        if grp["_key_country"]:
+            grp["country"] = grp["_key_country"]
         grp["display_name"] = (
             _pick_display_name(grp["_display_candidates"]) or grp["display_name"]
         )
+        canonical = _canonical_presentation(key)
+        if canonical:
+            grp["display_name"], canonical_logo = canonical
+            if canonical_logo:
+                # Logo oficial da família em todas as variantes: o card mostra
+                # a logo da variante principal, que muda com a qualidade.
+                grp["logo"] = canonical_logo
+                grp["logo_candidates"] = [canonical_logo] + [
+                    logo for logo in grp["logo_candidates"] if logo != canonical_logo
+                ]
+                for variant in variants:
+                    variant["logo"] = canonical_logo
+                    variant["logo_candidates"] = [canonical_logo] + [
+                        logo
+                        for logo in variant.get("logo_candidates") or []
+                        if logo != canonical_logo
+                    ]
         result.append(
             {
                 "key": key,
                 "display_name": grp["display_name"],
                 "brand": grp["brand"],
+                "sports": list(_sport_tags(grp["display_name"], grp["group_raw"])),
                 "logo": grp["logo"],
                 "logo_candidates": grp["logo_candidates"],
                 "group": grp["group"],
@@ -1170,7 +1457,9 @@ def _profile_matches_channel(channel: dict, profile: dict) -> bool:
 
     regions = {str(region).lower() for region in profile.get("regions", [])}
     if regions:
-        country = _country_code((channel.get("catalog") or {}).get("country")).lower()
+        country = _catalog_country(
+            (channel.get("catalog") or {}).get("country")
+        ).lower()
         if not country or country not in regions:
             return False
 
@@ -1434,7 +1723,13 @@ class ChannelStore:
                     attrs.get("tvg-id", ""),
                     attrs.get("iptv-group-raw", ""),
                 )
-                if inferred_country and not _country_code(catalog.get("country")):
+                # Bandeira, sigla ou alfabeto no próprio título vencem o país
+                # gravado no catálogo, que pode ter vindo só do nome da fonte
+                # (Матч!Футбол numa lista "br-*" aparecia como brasileiro).
+                declared_country = _catalog_country(title_country(raw_title))
+                if declared_country:
+                    catalog["country"] = declared_country
+                elif inferred_country and not _catalog_country(catalog.get("country")):
                     catalog["country"] = inferred_country
                 channel["catalog"] = catalog
                 channel["logo_candidates"] = _logo_candidates_for_channel(channel)
@@ -1729,19 +2024,10 @@ class ChannelStore:
                 category: [_snapshot_group(group) for group in groups]
                 for category, groups in self._by_category_groups.items()
             }
-            brands_by_category: dict[str, list[dict[str, object]]] = {}
-            for category, groups in groups_by_category.items():
-                counts: dict[str, int] = {}
-                for group in groups:
-                    brand = str(group.get("brand") or group.get("display_name") or "")
-                    if brand:
-                        counts[brand] = counts.get(brand, 0) + 1
-                brands_by_category[category] = [
-                    {"brand": brand, "count": count}
-                    for brand, count in sorted(
-                        counts.items(), key=lambda item: (-item[1], item[0])
-                    )
-                ]
+            brands_by_category = {
+                category: _brand_facets(groups)
+                for category, groups in groups_by_category.items()
+            }
 
             source_count = len(
                 {
@@ -1877,8 +2163,13 @@ class ChannelStore:
         brand: str = "",
         country: str = "",
         sort_by: str = "",
+        sport: str = "",
     ) -> dict:
-        """Retorna grupos paginados, com filtros e países disponíveis."""
+        """Retorna grupos paginados, com filtros e países disponíveis.
+
+        ``brand`` casa emissora ou modalidade (a sidebar usa um parâmetro só);
+        ``sport`` casa só modalidade, para combinar com uma emissora.
+        """
         self.refresh()
         with self._lock:
             if category and category in self._by_category_groups:
@@ -1893,6 +2184,15 @@ class ChannelStore:
                     for group in pool
                     if (group.get("brand") or group.get("display_name", "")).casefold()
                     == wanted
+                    or wanted in (tag.casefold() for tag in group.get("sports") or ())
+                ]
+            if sport:
+                wanted_sport = sport.strip().casefold()
+                pool = [
+                    group
+                    for group in pool
+                    if wanted_sport
+                    in (tag.casefold() for tag in group.get("sports") or ())
                 ]
 
             if query:
@@ -1959,22 +2259,16 @@ class ChannelStore:
         de grupos. Usado pela sidebar para o dropdown de filtro."""
         self.refresh()
         with self._lock:
-            groups = self._by_category_groups.get(category, [])
-            counts: dict[str, int] = {}
-            for g in groups:
-                brand = g.get("brand") or g.get("display_name", "")
-                counts[brand] = counts.get(brand, 0) + 1
-        brands = [
-            {"brand": b, "count": c}
-            for b, c in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
-        ]
-        return {"category": category, "brands": brands}
+            groups = list(self._by_category_groups.get(category, []))
+        return {"category": category, "brands": _brand_facets(groups)}
 
     def logo_allowed(self, logo_url: str) -> bool:
         """Return True only for remote logos present in the loaded channel catalog."""
         normalized = normalize_logo_url(logo_url)
         if not normalized:
             return False
+        if normalized in _canonical_logo_urls():
+            return True
         self.refresh()
         with self._lock:
             for ch in self._channels:
@@ -4300,6 +4594,7 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                 cat = query.get("category", [""])[0].strip()
                 q = query.get("q", [""])[0].strip()
                 brand = query.get("brand", [""])[0].strip()
+                sport = query.get("sport", [""])[0].strip()
                 country = query.get("country", [""])[0].strip()
                 sort_by = query.get("sort", [""])[0].strip()
                 try:
@@ -4315,6 +4610,7 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                     brand=brand,
                     country=country,
                     sort_by=sort_by,
+                    sport=sport,
                 )
                 json_response(
                     self, {"ok": True, "run_id": store.published_run_id(), **result}

@@ -39,7 +39,8 @@ object ChannelGrouping {
     // Marcador de feed alternativo solto: "Canal Goat (BR) alt H265". Só a
     // palavra exata "alt" — "Alternative" é nome real (Stingray Rock Alternative).
     private val ALT_FEED_RE = Regex("""\bALT\b""", RegexOption.IGNORE_CASE)
-    private val SUPERSCRIPT_RE = Regex("""[¹²³⁰-⁹]+""")
+    // Letras modificadoras também: "Desimpedidos ᴴᴰ" usa ᴴᴰ como selo de qualidade.
+    private val SUPERSCRIPT_RE = Regex("""[¹²³⁰-⁹\u02b0-\u02ff\u1d2c-\u1d6a]+""")
     private val EDGE_NOISE_RE = Regex("""^[\s\-|•·:]+|[\s\-|•·:]+$""")
     private val GLUED_NUM_RE = Regex("""([A-Za-z])(\d{1,2})$""")
     private val TRAILING_NUM_RE = Regex("""\s+\d{1,3}$""")
@@ -79,7 +80,33 @@ object ChannelGrouping {
     private val WHITESPACE_RE = Regex("""\s+""")
     private val BAND_SPORTS_RE = Regex("""BAND(?:SPORTS?|ESPORTES?)(\d{0,3})""")
     private val BAND_BRAND_RE = Regex("""BAND(?:SPORTS?|ESPORTES?)""")
-    private val PREMIERE_RE = Regex("""PREMIERE(\d{0,3})(?:CLUBES|FC)?""")
+    // Número antes ou depois do sufixo ("Premiere Clubes 2"), nome antigo PFC
+    // numerado e erros de digitação recorrentes (PREMEIRE, PRIMIERE).
+    private val PREMIERE_RE =
+        Regex("""(?:PREMIERE|PREMEIRE|PRIMIERE|PFC)(\d{0,3})(?:CLUBES?|FC)?(\d{0,3})""")
+    private val PREMIERE_QUALIFIER_RE = Regex("""\d|CLUBE|FC$""")
+    private val BR_SPORT_RE = Regex("""BRSPORTS?(\d{0,3})""")
+    private val BR_SPORT_BRAND_RE = Regex("""BRSPORTS?""")
+    private val BR_ONLY_RE = Regex("""(?:DAZN|CAZETV)\d{0,3}""")
+    private val FIRST_CHANNEL_RE = Regex("""(ESPN|SPORTV|DAZN|CAZETV)0*1""")
+    private val DAZN_SPORTS_RE = Regex("""DAZNSPORTS?(\d{0,3})""")
+    private val DAZN_BRAND_RE = Regex("""DAZNSPORTS?""")
+
+    // Apelidos exatos de chave: PFC é o nome antigo do Premiere Clubes;
+    // "Desempedido" é o erro de digitação mais comum do Desimpedidos.
+    private val KEY_ALIASES = mapOf(
+        "PFC" to "PREMIERECLUBES",
+        "DESEMPEDIDO" to "DESIMPEDIDOS",
+        "DESEMPEDIDOS" to "DESIMPEDIDOS",
+        "DESIMPEDIDO" to "DESIMPEDIDOS",
+    )
+
+    // Marcas internacionais com edição por país no nome: "ESPN Brasil 4" é a
+    // edição brasileira do ESPN 4. Lista fechada: "TV Brasil" é nome próprio.
+    private val EDITION_RE = Regex(
+        "(ESPN|DAZN|FOXSPORTS|TNTSPORTS|ELEVENSPORTS|DISNEY\\+?|STAR\\+)" +
+            "(BRASIL|BRAZIL|ARGENTINA|MEXICO|CHILE|COLOMBIA|PORTUGAL|ESPANA)(\\d{0,3})",
+    )
 
     private val COUNTRY_CODES = mapOf(
         "BR" to "BR", "BRA" to "BR", "BRAZIL" to "BR", "BRASIL" to "BR",
@@ -89,7 +116,7 @@ object ChannelGrouping {
         "CO" to "CO", "COL" to "CO", "COLOMBIA" to "CO", "COLÔMBIA" to "CO",
         "MX" to "MX", "MEX" to "MX", "MEXICO" to "MX", "MÉXICO" to "MX",
         "PT" to "PT", "PORTUGAL" to "PT",
-        "ES" to "ES", "SPAIN" to "ES", "ESPANHA" to "ES", "ESPAÑA" to "ES",
+        "ES" to "ES", "SPAIN" to "ES", "ESPANHA" to "ES", "ESPAÑA" to "ES", "ESPANA" to "ES",
         "UK" to "GB", "GB" to "GB", "UNITED KINGDOM" to "GB", "REINO UNIDO" to "GB",
     )
 
@@ -301,9 +328,11 @@ object ChannelGrouping {
         // ("Premiere Clubes", "Premiere 1", "Premiere 01 Clubes") mais o nome
         // antigo "Premiere FC". "Premiere" sozinho fica de fora: não dá para
         // afirmar que é o canal 1.
-        if (key != "PREMIERE") {
+        // O nome sozinho ("Premiere", "Premeire") não diz qual canal é.
+        if (key == "PFC" || PREMIERE_QUALIFIER_RE.containsMatchIn(key)) {
             PREMIERE_RE.matchEntire(key)?.let {
-                val number = it.groupValues[1]
+                val raw = it.groupValues[1].ifEmpty { it.groupValues[2] }
+                val number = raw.trimStart('0').ifEmpty { if (raw.isEmpty()) "" else "1" }
                 key = if (number.isEmpty() || number == "1") {
                     "PREMIERECLUBES"
                 } else {
@@ -311,6 +340,21 @@ object ChannelGrouping {
                 }
             }
         }
+        EDITION_RE.matchEntire(key)?.let {
+            if (country.isEmpty()) country = countryCode(it.groupValues[2])
+            key = it.groupValues[1] + it.groupValues[3]
+        }
+        key = KEY_ALIASES[key] ?: key
+        DAZN_SPORTS_RE.matchEntire(key)?.let { key = "DAZN${it.groupValues[1]}" }
+        // "BR SPORT N" é como algumas listas brasileiras rebatizam o ESPN N.
+        BR_SPORT_RE.matchEntire(key)?.let {
+            key = "ESPN${it.groupValues[1]}"
+            country = "BR"
+        }
+        // Canais que só existem no Brasil: a edição vem do canal, não da fonte.
+        if (BR_ONLY_RE.matches(key)) country = "BR"
+        // Nessas famílias o canal 1 é o nome sem número: "ESPN 1" é o ESPN.
+        FIRST_CHANNEL_RE.matchEntire(key)?.let { key = it.groupValues[1] }
         if (key.isEmpty()) key = channelBaseName(withoutCountry)
         return if (country.isNotEmpty()) "$country$key" else key
     }
@@ -325,9 +369,15 @@ object ChannelGrouping {
         val brand = TRAILING_NUM_RE.replace(base, "").trim()
         // "Premiere Clubes" é programação da mesma emissora: um filtro só.
         if (brand == "PREMIERE" || brand.startsWith("PREMIERE ")) return "PREMIERE"
-        if (BAND_BRAND_RE.matchEntire(WHITESPACE_RE.replace(brand, "")) != null) {
-            return "BAND SPORTS"
+        val compactBrand = WHITESPACE_RE.replace(brand, "")
+        if (BAND_BRAND_RE.matchEntire(compactBrand) != null) return "BAND SPORTS"
+        EDITION_RE.matchEntire(compactBrand)?.let {
+            return it.groupValues[1].replace(Regex("SPORTS$"), " SPORTS")
         }
+        if (DAZN_BRAND_RE.matchEntire(compactBrand) != null) return "DAZN"
+        if (PREMIERE_RE.matches(compactBrand)) return "PREMIERE"
+        if (BR_SPORT_BRAND_RE.matches(compactBrand)) return "ESPN"
+        if (compactBrand in KEY_ALIASES) return "DESIMPEDIDOS"
         return brand.ifBlank { base }
     }
 

@@ -192,8 +192,9 @@ class ChannelGroupingTest {
 
     @Test
     fun `channelGroupKey cola espacos e ignora pontuacao decorativa`() {
-        assertEquals("CAZETV", ChannelGrouping.channelGroupKey("Cazé TV FHD"))
-        assertEquals("CAZETV", ChannelGrouping.channelGroupKey("CazeTV"))
+        // CazéTV só existe no Brasil: a chave já nasce com a edição BR.
+        assertEquals("BRCAZETV", ChannelGrouping.channelGroupKey("Cazé TV FHD"))
+        assertEquals("BRCAZETV", ChannelGrouping.channelGroupKey("CazeTV"))
         assertEquals("CANALGOAT", ChannelGrouping.channelGroupKey("Canal Goat!"))
         // "SPORT TV" continua distinto de "SPORTV".
         assertEquals("SPORTTV", ChannelGrouping.channelGroupKey("Sport TV HD"))
@@ -265,7 +266,12 @@ class ChannelGroupingTest {
             ChannelGrouping.channelGroupKey("BR: Dazn 2"),
             ChannelGrouping.channelGroupKey("Dazn 02 Br HD"),
         )
+        // Em geral cada edição tem seu card; o DAZN vai todo para o Brasil.
         assertNotEquals(
+            ChannelGrouping.channelGroupKey("Canal 5 MX"),
+            ChannelGrouping.channelGroupKey("Canal 5 CO"),
+        )
+        assertEquals(
             ChannelGrouping.channelGroupKey("Dazn 01 Pt HD"),
             ChannelGrouping.channelGroupKey("Dazn 01 Br HD"),
         )
@@ -295,20 +301,20 @@ class ChannelGroupingTest {
     @Test
     fun `canal 1 com e sem zero a esquerda vira um card so`() {
         val channels = listOf(
-            Channel(id = "1", title = "Dazn 01 HD", url = "http://a1", source = "a"),
-            Channel(id = "2", title = "Dazn 02 HD", url = "http://a2", source = "a"),
-            Channel(id = "3", title = "Dazn 1", url = "http://b1", source = "b"),
-            Channel(id = "4", title = "Dazn 2", url = "http://b2", source = "b"),
+            Channel(id = "1", title = "Canal Goat 01 HD", url = "http://a1", source = "a"),
+            Channel(id = "2", title = "Canal Goat 02 HD", url = "http://a2", source = "a"),
+            Channel(id = "3", title = "Canal Goat 1", url = "http://b1", source = "b"),
+            Channel(id = "4", title = "Canal Goat 2", url = "http://b2", source = "b"),
             // Controle: sem grafia "Arte 0N", "Arte 1" é nome próprio.
             Channel(id = "5", title = "Arte HD", url = "http://a3", source = "a"),
             Channel(id = "6", title = "Arte 1 HD", url = "http://a4", source = "a"),
         )
         val aliases = ChannelGrouping.firstChannelAliases(channels)
-        assertEquals(mapOf("DAZN1" to "DAZN"), aliases)
+        assertEquals(mapOf("CANALGOAT1" to "CANALGOAT"), aliases)
         val groups = ChannelGrouping.buildChannelGroups(channels, aliases)
             .associateBy({ it.key }, { g -> g.variants.map { it.title }.sorted() })
-        assertEquals(listOf("Dazn 01 HD", "Dazn 1"), groups["DAZN"])
-        assertEquals(listOf("Dazn 02 HD", "Dazn 2"), groups["DAZN2"])
+        assertEquals(listOf("Canal Goat 01 HD", "Canal Goat 1"), groups["CANALGOAT"])
+        assertEquals(listOf("Canal Goat 02 HD", "Canal Goat 2"), groups["CANALGOAT2"])
         assertEquals(listOf("Arte HD"), groups["ARTE"])
         assertEquals(listOf("Arte 1 HD"), groups["ARTE1"])
     }

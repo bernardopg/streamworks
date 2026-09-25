@@ -512,10 +512,26 @@ _QUALITY_RE = re.compile(
     r"\b(?:sd|hd|fhd|uhd|4k|8k|h\.?(?:264|265)|hevc|av1|\d{3,4}p|backup)\b", re.I
 )
 _MOJIBAKE_RE = re.compile(r"(?:Ã.|Â.|â€|ðŸ)")
+# Regras por nome, aplicadas só ao título, ao grupo e ao tvg-name. O nome da
+# fonte ficou de fora: "br\b" casava com "br-iprtl-pluto" e todo canal russo ou
+# indiano de fonte "br-*" aparecia como brasileiro. Marcas internacionais (CNN,
+# Fox, ESPN) também saíram: "Fox Sports Argentina" virava Estados Unidos.
 _COUNTRY_RULES = (
-    ("br", re.compile(r"\b(?:brasil|brazil|br\b|globo|sbt|record|band)", re.I)),
-    ("pt", re.compile(r"\b(?:portugal|portugu[eê]s)", re.I)),
-    ("us", re.compile(r"\b(?:usa|united states|cnn|fox)", re.I)),
+    ("br", re.compile(r"\b(?:brasil|brazil|globo|sbt|record|band)\b", re.I)),
+    ("pt", re.compile(r"\b(?:portugal|portugu[eê]s|rtp\d?|sic|tvi)\b", re.I)),
+    ("ar", re.compile(r"\bargentin[ao]?\b", re.I)),
+    ("mx", re.compile(r"\bm[eé]xico\b", re.I)),
+    ("cl", re.compile(r"\bchile\b", re.I)),
+    ("co", re.compile(r"\bcolombia\b", re.I)),
+    ("pe", re.compile(r"\bper[uú]\b", re.I)),
+    ("uy", re.compile(r"\buruguay\b", re.I)),
+    ("ve", re.compile(r"\bvenezuela\b", re.I)),
+    ("es", re.compile(r"\b(?:espa[ñn]a|spain)\b", re.I)),
+    ("us", re.compile(r"\b(?:usa|united states|estados unidos)\b", re.I)),
+    ("gb", re.compile(r"\b(?:united kingdom|reino unido)\b", re.I)),
+    ("in", re.compile(r"\b(?:india|hindi|tamil|telugu)\b", re.I)),
+    ("ru", re.compile(r"\b(?:russia|rossiya)\b", re.I)),
+    ("ua", re.compile(r"\bukrain[ae]\b", re.I)),
     # Marcadores CJK aparecem no grupo das fontes chinesas, que não usam
     # ``tvg-country``. Regiões específicas vêm antes do continente.
     ("tw", re.compile(r"台湾|台灣")),
@@ -537,7 +553,11 @@ _GENRE_RULES = (
         re.compile(
             r"\b(?:sports?|esporte|deporte|futebol|f[uú]tbol|soccer|nba|nfl|nhl|mlb"
             r"|ufc|tennis|t[eê]nis|f1|formula ?1|premier league|la ?liga|espn"
-            r"|sportv|dazn|eurosport|olymp)|体育|竞技|спорт|رياضة",
+            r"|sportv|dazn|eurosport|olymp|bandsports|pfc|combate|desimpedidos"
+            r"|canal goat|caz[eé] ?tv|(?<!golden )(?<!universal )(?<!viju\+ )"
+            r"premiere(?: ?\d{1,2}| clubes| fc)\b"
+            r"|mma|boxe|boxing|wrestling|wwe|pfl|nascar|moto ?gp|rugby|cricket"
+            r"|golf|basquete|v[oô]lei)|体育|竞技|спорт|матч|футбол|رياضة",
             re.I,
         ),
     ),
@@ -777,6 +797,10 @@ CANONICAL_GROUP_FALLBACK = "Geral"
 CANONICAL_GENRE_LABELS = frozenset(_GENRE_LABELS.values())
 
 
+# Rótulo pt-BR por ISO-3166 alpha-2; a chave define os países conhecidos.
+COUNTRY_LABELS = _COUNTRY_LABELS
+
+
 def canonical_group_label(genre: str, country: str = "unknown") -> str:
     """Rótulo estável de categoria para publicar em ``group-title``.
 
@@ -845,6 +869,65 @@ _SOURCE_COUNTRY_RE = re.compile(r"^([a-z]{2})[-_]")
 _COUNTRY_ALIASES = {"uk": "gb"}
 
 
+_FLAG_RE = re.compile("([\U0001f1e6-\U0001f1ff])([\U0001f1e6-\U0001f1ff])")
+# Sigla de país escrita no título: "AR: TyC", "AR | TyC", "Desimpedidos (BR)",
+# "[PT] Sport TV", "Dazn 01 Br HD". A forma solta só aceita siglas que não são
+# palavras comuns em títulos ("de", "it", "in", "es" ficam de fora).
+_TITLE_CODE_BOUNDED_RE = re.compile(
+    r"(?:^\s*(?P<prefix>[a-z]{2})\s*[:|]|[(\[](?P<wrapped>[a-z]{2})[)\]])", re.I
+)
+_TITLE_CODE_LOOSE_RE = re.compile(
+    r"(?<=\s)(?P<code>br|pt|ar|mx|cl|co|pe|uy|py|ve|ec|bo|us|uk)(?=\s|$)", re.I
+)
+_UKRAINIAN_RE = re.compile(r"[ієїґІЄЇҐ]")
+_SCRIPT_RULES = (
+    ("ru", re.compile(r"[\u0400-\u04FF]")),
+    ("in", re.compile(r"[\u0900-\u0D7F]")),
+    ("gr", re.compile(r"[\u0370-\u03FF]")),
+    ("il", re.compile(r"[\u0590-\u05FF]")),
+)
+
+
+def _known_country(code: str) -> str:
+    code = _COUNTRY_ALIASES.get(code.casefold(), code.casefold())
+    return code if code in _COUNTRY_LABELS else ""
+
+
+def flag_country(text: str) -> str:
+    """País da primeira bandeira emoji (🇷🇺 → ru) com rótulo conhecido."""
+    for first, second in _FLAG_RE.findall(text):
+        code = _known_country(
+            chr(ord(first) - 0x1F1E6 + 97) + chr(ord(second) - 0x1F1E6 + 97)
+        )
+        if code:
+            return code
+    return ""
+
+
+def title_country(title: str) -> str:
+    """País declarado no próprio título: bandeira, sigla, escrita do alfabeto.
+
+    São marcas que o autor da lista escreveu no canal, por isso vencem o país
+    da fonte: "Матч!Футбол 1 🇷🇺" numa lista brasileira continua russo.
+    """
+    code = flag_country(title)
+    if code:
+        return code
+    for match in _TITLE_CODE_BOUNDED_RE.finditer(title):
+        code = _known_country(match.group("prefix") or match.group("wrapped") or "")
+        if code:
+            return code
+    loose = _TITLE_CODE_LOOSE_RE.search(title)
+    if loose:
+        return _known_country(loose.group("code"))
+    if _UKRAINIAN_RE.search(title):
+        return "ua"
+    for code, pattern in _SCRIPT_RULES:
+        if pattern.search(title):
+            return code
+    return ""
+
+
 def _structured_country(group: str, tvg_id: str, source: str) -> str:
     """País declarado por convenção de nome, não inferido do texto do canal."""
     for pattern, value, curated_only in (
@@ -874,13 +957,21 @@ def classify_category(
     country = _attr(attrs, "tvg-country", "country").casefold() or "unknown"
     language = _attr(attrs, "tvg-language", "language").casefold() or "unknown"
     genre = "unknown"
-    for candidate, pattern in _COUNTRY_RULES:
-        if country == "unknown" and pattern.search(lowered):
-            country = candidate
+    # Ordem de confiança: atributo explícito, marca no título, sufixo do
+    # tvg-id, nome do país/emissora no título ou grupo e, por último, a
+    # convenção de nome do grupo e da fonte.
     if country == "unknown":
-        country = (
-            _structured_country(group, _attr(attrs, "tvg-id"), source) or "unknown"
-        )
+        country = title_country(corrected) or "unknown"
+    if country == "unknown":
+        country = _structured_country("", _attr(attrs, "tvg-id"), "") or "unknown"
+    if country == "unknown":
+        named = " ".join((corrected, group, _attr(attrs, "tvg-name")))
+        for candidate, pattern in _COUNTRY_RULES:
+            if pattern.search(named):
+                country = candidate
+                break
+    if country == "unknown":
+        country = _structured_country(group, "", source) or "unknown"
     for candidate, pattern in _LANGUAGE_RULES:
         if language == "unknown" and pattern.search(lowered):
             language = candidate
