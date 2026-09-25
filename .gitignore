@@ -88,3 +88,11 @@ ruvector.db
 /DONE.md
 /PLAN.md
 /TODO.md
+
+.cursor/
+.github/
+AGENTS.md
+CLAUDE.md
+.codex
+
+htmlcov/

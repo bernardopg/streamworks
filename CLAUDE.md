@@ -19,6 +19,10 @@ GUIs Tk foram removidos.
 - `config/`: fontes, filtros e perfis.
 - `docs/architecture/overview.md`: mapa canônico do projeto.
 
+## Backend
+
+Está em contêineres Docker na máquina local.
+
 ## Comandos
 
 ```bash
