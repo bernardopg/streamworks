@@ -112,7 +112,13 @@ if [ -f "$CONTEXT_FILE" ]; then
   # workers do preset p/ 32 na full; sem VPN, calibração original vale.
   if "$STATE_PY" -c 'import json,sys; c=json.load(sys.stdin); sys.exit(0 if (c.get("vpn") or {}).get("active") or (c.get("egress") or {}).get("mullvad_exit_ip") else 1)' <"$CONTEXT_FILE" 2>/dev/null; then
     export IPTV_PRESET_WORKERS="${IPTV_PRESET_WORKERS_VPN:-32}"
-    echo "$(date '+%F %T %Z') VPN ativa: IPTV_PRESET_WORKERS=${IPTV_PRESET_WORKERS} (override)" \
+    # A 2ª passagem e as lanes tardias são I/O puro: no full a3954b69 a CPU
+    # ficou em 0,5–2 núcleos com o teto padrão de 32. Com a VPN absorvendo a
+    # concorrência, usam os mesmos workers do 1º passe. Só aqui (full + VPN):
+    # sem VPN, 192 conexões já derrubaram o DNS e o daily mantém o padrão.
+    export IPTV_ACTIVE_DEFERRED_RETRY_WORKERS="${IPTV_ACTIVE_DEFERRED_RETRY_WORKERS:-$IPTV_PRESET_WORKERS}"
+    echo "$(date '+%F %T %Z') VPN ativa: IPTV_PRESET_WORKERS=${IPTV_PRESET_WORKERS}" \
+      "IPTV_ACTIVE_DEFERRED_RETRY_WORKERS=${IPTV_ACTIVE_DEFERRED_RETRY_WORKERS} (override)" \
       | tee -a "$RUNNER_LOG"
   fi
 else

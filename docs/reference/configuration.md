@@ -566,13 +566,16 @@ verificação de reprodução.
 | `IPTV_FULL_MAX_TRANSIENT_PCT` | `20.0` | Teto de `transient_unresolved` do full gate; valores acima bloqueiam a promoção do snapshot. |
 | `IPTV_AUTO_QUARANTINE_TRANSIENT_HOSTS` | `0` | Com `1`, anexa hosts com circuito aberto a `blocked_hosts.txt` com TTL 14d. `0` só expõe `transient_host_suggestions` no relatório. |
 | `IPTV_ACTIVE_DEFERRED_RETRY_TIMEOUT` | `0` | Piso de timeout (s) só da segunda passagem tardia: `max(timeout, piso)`. `0` reusa o timeout da 1ª passagem. O runner full exporta `24` — hosts que só respondem devagar precisam de mais tempo na retentativa, não de uma tentativa igual (recuperação de 31,8–34% indica cauda sensível a timeout). |
-| `IPTV_ACTIVE_DEFERRED_RETRY_WORKERS` | `32` | Concorrencia da segunda passagem: `min(workers×2, cap)`. Substitui o cap legado de 16 — a rede já sustenta as 64 conns do preflight, e o run 26683f1d passou 1h+ num bloco silencioso de 11.699 candidatos a 16 workers. |
+| `IPTV_ACTIVE_DEFERRED_RETRY_WORKERS` | `32` | Concorrencia da segunda passagem e das lanes tardias: `min(workers×2, cap)`. Substitui o cap legado de 16 — a rede já sustenta as 64 conns do preflight, e o run 26683f1d passou 1h+ num bloco silencioso de 11.699 candidatos a 16 workers. Com VPN ativa, o runner full exporta o mesmo valor de `IPTV_PRESET_WORKERS` (a etapa é I/O puro; no full a3954b69 a CPU ficou em 0,5–2 núcleos com 32). |
 | `IPTV_PRESET_WORKERS` | — | Sobrescreve os workers do preset de validação sem criar preset novo. Definido automaticamente pelo runner full quando a VPN está ativa (ver abaixo). |
 | `IPTV_SLOW_LANE` | `1` | Slow lane: hosts cronicamente lentos (≥15s por falha, sucesso <15%, amostra ≥5, nas últimas 3 fulls) saem da fila principal e são re-testados ao final com timeout longo. `0` desliga. |
 | `IPTV_SLOW_LANE_RUNS` | `3` | Fulls consecutivas em que o host precisa qualificar. |
 | `IPTV_SLOW_LANE_MIN_FAILS` | `5` | Amostra mínima de falhas por run para o host qualificar. |
 | `IPTV_SLOW_LANE_MIN_AVG_SECONDS` | `15` | Custo médio mínimo por falha (s) para qualificar. |
 | `IPTV_SLOW_LANE_MAX_SUCCESS_PCT` | `15` | Taxa de sucesso máxima para qualificar (%). |
+| `IPTV_SLOW_START_LANE` | `1` | Lane de início lento: hosts **válidos** cujo primeiro frame passa do timeout do 1º passe (FAST com SSAI: wurl, amagi, cloudfront) pulam o 1º passe e vão direto ao passe tardio de timeout longo. Decide pelo full mais recente em que o host teve amostra suficiente, dentro das últimas `IPTV_SLOW_LANE_RUNS` fulls. Só atua com `IPTV_ACTIVE_DEFERRED_RETRIES=1`. `0` desliga. |
+| `IPTV_SLOW_START_MIN_VALID` | `3` | Válidos frescos mínimos do host no full para decidir. |
+| `IPTV_SLOW_START_MIN_AVG_SECONDS` | `IPTV_ACTIVE_FIRST_PASS_TIMEOUT` | Latência média dos válidos (s) a partir da qual o host entra na lane. |
 
 `ranking.csv` e `validation.json.source_ranking` expõem contribuição válida única,
 estabilidade e churn aproximado de status em 30 dias, tempo desperdiçado e custo

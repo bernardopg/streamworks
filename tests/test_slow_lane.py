@@ -178,7 +178,9 @@ def test_slow_lane_retests_deferred_urls_at_end_of_run(
     )
     assert report["slow_lane"] == {
         "enabled": True,
+        "slow_start_enabled": True,
         "hosts": 1,
+        "slow_start_hosts": 0,
         "deferred": 250,
         "recovered": 248,
     }
@@ -190,3 +192,94 @@ def test_slow_lane_retests_deferred_urls_at_end_of_run(
     cache = iptv_pipeline.ValidationCache(path=project_env["cache"])
     expected = (True, "[slow-lane] ok") if use_cache else None
     assert cache.get(slow[3]) == expected
+
+
+def _timed_row(host: str, *, tested: int, valid: int, valid_seconds: float) -> dict:
+    wasted = (tested - valid) * 2.0
+    return {
+        "host": host,
+        "fresh_tested": tested,
+        "fresh_valid": valid,
+        "fresh_probe_seconds": valid_seconds + wasted,
+        "wasted_probe_seconds": wasted,
+        "fresh_success_rate": round(valid / max(1, tested) * 100, 2),
+    }
+
+
+def test_slow_start_selects_valid_hosts_slower_than_first_pass(tmp_path, monkeypatch):
+    monkeypatch.setattr(iptv_pipeline, "REPORTS_DIR", tmp_path)
+    monkeypatch.setattr(iptv_pipeline, "DEFAULT_SLOW_START_MIN_AVG_SECONDS", 10.0)
+    monkeypatch.setattr(iptv_pipeline, "DEFAULT_ACTIVE_DEFERRED_RETRIES", True)
+    # Mais recente decide: wurl ficou lento; old.example ficou rápido no último full.
+    _write_full_validation(
+        tmp_path,
+        "2026-09-21",
+        [
+            _timed_row("old.example", tested=10, valid=10, valid_seconds=250),
+            _timed_row("antigo.example", tested=5, valid=5, valid_seconds=100),
+        ],
+    )
+    _write_full_validation(
+        tmp_path,
+        "2026-09-25",
+        [
+            _timed_row("wurl.example", tested=30, valid=25, valid_seconds=25 * 22),
+            _timed_row("rapido.example", tested=30, valid=28, valid_seconds=28 * 4),
+            _timed_row("pouco.example", tested=3, valid=2, valid_seconds=2 * 30),
+            _timed_row("old.example", tested=10, valid=10, valid_seconds=10 * 3),
+            "linha inválida",
+        ],
+    )
+    (tmp_path / "2026-09-24").mkdir()
+    (tmp_path / "2026-09-24" / "validation.json").write_text("[]", encoding="utf-8")
+    assert iptv_pipeline._load_slow_start_hosts() == {
+        "wurl.example",
+        "antigo.example",
+    }
+
+    monkeypatch.setattr(iptv_pipeline, "DEFAULT_ACTIVE_DEFERRED_RETRIES", False)
+    assert iptv_pipeline._load_slow_start_hosts() == set()
+    monkeypatch.setattr(iptv_pipeline, "DEFAULT_ACTIVE_DEFERRED_RETRIES", True)
+    monkeypatch.setattr(iptv_pipeline, "DEFAULT_SLOW_START_LANE", False)
+    assert iptv_pipeline._load_slow_start_hosts() == set()
+
+
+def test_slow_start_hosts_skip_first_pass_and_use_long_timeout(
+    project_env, monkeypatch
+):
+    current = project_env["current"]
+    (current / "normalized.m3u").write_text(
+        "#EXTM3U\n"
+        '#EXTINF:-1 iptv-source="s",Lento\nhttp://lento.example/a.m3u8\n'
+        '#EXTINF:-1 iptv-source="s",Rapido\nhttp://rapido.example/b.m3u8\n',
+        encoding="utf-8",
+    )
+    calls: list[tuple[str, int]] = []
+
+    def probe(url, timeout, _user_agent, **_kwargs):
+        calls.append((url, timeout))
+        return True, "ok", 0.5
+
+    monkeypatch.setattr(iptv_pipeline, "validate_stream_timed", probe)
+    # A slow lane clássica desligada não pode desligar a de início lento.
+    monkeypatch.setattr(iptv_pipeline, "DEFAULT_SLOW_LANE", False)
+    monkeypatch.setattr(
+        iptv_pipeline, "_load_slow_start_hosts", lambda: {"lento.example"}
+    )
+    monkeypatch.setattr(iptv_pipeline, "DEFAULT_HOST_CIRCUIT_BREAKER", False)
+    monkeypatch.setattr(iptv_pipeline, "DEFAULT_ACTIVE_DEFERRED_RETRIES", True)
+    monkeypatch.setattr(iptv_pipeline, "DEFAULT_ACTIVE_FIRST_PASS_TIMEOUT", 3)
+    monkeypatch.setattr(iptv_pipeline, "DEFAULT_ACTIVE_DEFERRED_RETRY_TIMEOUT", 24)
+    logs: list[str] = []
+    monkeypatch.setattr(
+        iptv_pipeline, "feedback", lambda message, **_kw: logs.append(message)
+    )
+
+    report = iptv_pipeline.validate_playlist(use_cache=False, workers=1)
+
+    assert [t for url, t in calls if "lento" in url] == [24]
+    assert [t for url, t in calls if "rapido" in url] == [3]
+    assert report["slow_lane"]["slow_start_hosts"] == 1
+    assert report["slow_lane"]["recovered"] == 1
+    assert report["valid"] == 2
+    assert any("início lento=1" in line for line in logs)

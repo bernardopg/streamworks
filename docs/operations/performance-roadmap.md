@@ -66,6 +66,26 @@ recovered). Knobs: `IPTV_SLOW_LANE`, `IPTV_SLOW_LANE_RUNS` (3),
 0% absolutos. O critério multi-run exige 3 fulls no histórico: ativou
 naturalmente em 2026-09-18.
 
+## Lane de início lento — ✅ implementada (2026-09-25)
+
+No full `a3954b69` (1h57m, 22.040 publicados), 96% dos 4.707 streams recuperados
+na 2ª passagem levaram 18–32 s até o primeiro frame, contra 4,4 s de média no
+1º passe. São canais FAST com SSAI (wurl, amagi, cloudfront, jmp2.uk): o 1º passe
+de 10 s nunca os aprovava e gastava ~12,6 h-worker só para adiá-los. A slow lane
+não os pegava, porque exige sucesso < 15%.
+
+`_load_slow_start_hosts` seleciona hosts com ≥ 3 válidos frescos cuja latência
+média dos válidos passou do timeout do 1º passe, no full mais recente em que o
+host apareceu. Eles entram no mesmo passe tardio da slow lane (timeout 24 s).
+Válidos no 1º passe ficam sempre abaixo do limiar, e a medição dentro da lane
+continua acima dele, então o host não oscila entre runs. No histórico de
+2026-09-25 a seleção deu 342 hosts. Métricas em
+`validation.json.slow_lane.slow_start_hosts`.
+
+No mesmo run, a 2ª passagem rodou com 32 workers e CPU ociosa; com VPN ativa o
+runner full passou a exportar `IPTV_ACTIVE_DEFERRED_RETRY_WORKERS` igual aos
+workers do 1º passe (56).
+
 ## Melhorias menores (backlog)
 
 - **ETA no heartbeat do bot**: a linha `iniciando segunda passagem tardia …

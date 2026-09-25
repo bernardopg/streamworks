@@ -650,6 +650,26 @@ DEFAULT_SLOW_LANE_MIN_AVG_SECONDS = max(
 DEFAULT_SLOW_LANE_MAX_SUCCESS_PCT = max(
     0.0, float(os.environ.get("IPTV_SLOW_LANE_MAX_SUCCESS_PCT", "15"))
 )
+# Lane de início lento: hosts que FUNCIONAM, mas cujo primeiro frame demora mais
+# que o 1º passe. No full a3954b69 (2026-09-25), 96% dos 4.707 recuperados na
+# 2ª passagem levaram 18–32 s (FAST com SSAI: wurl, amagi, cloudfront): o
+# 1º passe de 10 s gastava ~12,6 h-worker só para adiá-los. A slow lane acima
+# não os pega porque exige sucesso < 15%. Critério: no full mais recente em que o
+# host teve ≥ MIN_VALID válidos frescos, a latência média dos válidos passou do
+# timeout do 1º passe (padrão). Válidos no 1º passe ficam sempre abaixo dele,
+# então média acima significa que a maioria só passou no timeout longo; a
+# medição dentro da lane continua acima do limiar, sem oscilar entre runs.
+DEFAULT_SLOW_START_LANE = _env_flag("IPTV_SLOW_START_LANE", True)
+DEFAULT_SLOW_START_MIN_VALID = max(
+    1, int(os.environ.get("IPTV_SLOW_START_MIN_VALID", "3"))
+)
+DEFAULT_SLOW_START_MIN_AVG_SECONDS = max(
+    0.0,
+    float(
+        os.environ.get("IPTV_SLOW_START_MIN_AVG_SECONDS")
+        or DEFAULT_ACTIVE_FIRST_PASS_TIMEOUT
+    ),
+)
 # Full gate auditável. `audit` (padrão) sempre grava quality-*.json e só avisa;
 # `enforcing` volta a levantar RuntimeError. O teto padrão de 15% dá folga
 # sobre o colapso de 27.4% observado em 2026-09-08 até a rede/fontes
@@ -7609,10 +7629,16 @@ def validate_playlist(
     # Placeholders ocupam a posição do resultado desde já; o passe tardio os
     # sobrescreve — contrato de cobertura fresca fica intacto.
     slow_lane_hosts: set[str] = set()
+    slow_start_hosts: set[str] = set()
     slow_lane_entries: list[Entry] = []
     slow_lane_slots: dict[str, int] = {}
-    if DEFAULT_SLOW_LANE and to_test:
-        slow_lane_hosts = _load_slow_lane_hosts()
+    if to_test:
+        # As duas lanes compartilham o passe tardio de timeout longo: uma adia
+        # hosts quase mortos, a outra hosts vivos que só abrem depois do 1º passe.
+        if DEFAULT_SLOW_LANE:
+            slow_lane_hosts = _load_slow_lane_hosts()
+        slow_start_hosts = _load_slow_start_hosts() - slow_lane_hosts
+        slow_lane_hosts |= slow_start_hosts
     if slow_lane_hosts:
         remaining_to_test: list[Entry] = []
         for entry in to_test:
@@ -7627,11 +7653,14 @@ def validate_playlist(
             to_test = remaining_to_test
             feedback(
                 f"validate: slow-lane {len(slow_lane_entries)} URLs de "
-                f"{len(slow_lane_hosts)} hosts cronicamente lentos adiadas para o fim do run",
+                f"{len(slow_lane_hosts)} hosts adiadas para o fim do run "
+                f"(cronicamente lentos={len(slow_lane_hosts - slow_start_hosts)} "
+                f"início lento={len(slow_start_hosts)})",
                 level="warn",
             )
         else:
             slow_lane_hosts = set()
+            slow_start_hosts = set()
 
     host_prefilter_skipped = 0
     host_prefilter_hosts: list[dict[str, Any]] = []
@@ -8330,7 +8359,7 @@ def validate_playlist(
             )
 
     slow_lane_recovered = 0
-    if DEFAULT_SLOW_LANE and slow_lane_entries:
+    if slow_lane_entries:
         lane_timeout = max(timeout, DEFAULT_ACTIVE_DEFERRED_RETRY_TIMEOUT)
         try:
             lane_workers_cap = max(
@@ -8868,7 +8897,9 @@ def validate_playlist(
         "deferred_retries_recovered": deferred_retries_recovered,
         "slow_lane": {
             "enabled": DEFAULT_SLOW_LANE,
+            "slow_start_enabled": DEFAULT_SLOW_START_LANE,
             "hosts": len(slow_lane_hosts),
+            "slow_start_hosts": len(slow_start_hosts),
             "deferred": len(slow_lane_entries),
             "recovered": slow_lane_recovered,
         },
@@ -10216,34 +10247,14 @@ def _load_slow_lane_hosts() -> set[str]:
     ``IPTV_SLOW_LANE_MAX_SUCCESS_PCT``. Com menos de N fulls no histórico, a
     lane fica desligada — preferimos subestimar do que adiá-la injustamente.
     """
-    if not DEFAULT_SLOW_LANE or not REPORTS_DIR.is_dir():
+    if not DEFAULT_SLOW_LANE:
         return set()
-    date_dirs = sorted(
-        (p for p in REPORTS_DIR.iterdir() if p.is_dir()),
-        key=lambda p: p.name,
-        reverse=True,
-    )
     qualifying: set[str] | None = None
     used = 0
-    for directory in date_dirs:
-        path = directory / "validation.json"
-        if not path.is_file():
-            continue
-        try:
-            raw = path.read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            continue
-        if not re.search(r'"run_kind"\s*:\s*"full"', raw):
-            continue
-        try:
-            report = json.loads(raw)
-        except json.JSONDecodeError:
-            continue
+    for ranking in _recent_full_host_rankings(DEFAULT_SLOW_LANE_RUNS):
         used += 1
         ok_hosts: set[str] = set()
-        for row in report.get("host_probe_ranking") or []:
-            if not isinstance(row, dict):
-                continue
+        for row in ranking:
             if "fresh_tested" in row or "fresh_valid" in row:
                 tested = int(row.get("fresh_tested") or 0)
                 valid = int(row.get("fresh_valid") or 0)
@@ -10267,11 +10278,64 @@ def _load_slow_lane_hosts() -> set[str]:
             if host:
                 ok_hosts.add(host)
         qualifying = ok_hosts if qualifying is None else qualifying & ok_hosts
-        if not qualifying or used >= DEFAULT_SLOW_LANE_RUNS:
+        if not qualifying:
             break
     if used < DEFAULT_SLOW_LANE_RUNS or not qualifying:
         return set()
     return qualifying
+
+
+def _recent_full_host_rankings(limit: int) -> Iterator[list[dict[str, Any]]]:
+    """``host_probe_ranking`` dos ``limit`` fulls mais recentes, do mais novo."""
+    if not REPORTS_DIR.is_dir():
+        return
+    used = 0
+    for directory in sorted(
+        (p for p in REPORTS_DIR.iterdir() if p.is_dir()),
+        key=lambda p: p.name,
+        reverse=True,
+    ):
+        path = directory / "validation.json"
+        try:
+            raw = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        if not re.search(r'"run_kind"\s*:\s*"full"', raw):
+            continue
+        try:
+            report = json.loads(raw)
+        except json.JSONDecodeError:
+            continue
+        rows = report.get("host_probe_ranking") if isinstance(report, dict) else None
+        yield [row for row in rows or [] if isinstance(row, dict)]
+        used += 1
+        if used >= limit:
+            return
+
+
+def _load_slow_start_hosts() -> set[str]:
+    """Hosts válidos cujo primeiro frame costuma passar do timeout do 1º passe.
+
+    Decide pelo full mais recente em que o host teve amostra suficiente, olhando
+    até ``IPTV_SLOW_LANE_RUNS`` fulls. A latência dos válidos é derivada do
+    ranking já publicado (``fresh_probe_seconds`` − ``wasted_probe_seconds``).
+    Só faz sentido com a 2ª passagem ligada: sem ela o 1º passe já usa o
+    timeout cheio e não há o que antecipar.
+    """
+    if not (DEFAULT_SLOW_START_LANE and DEFAULT_ACTIVE_DEFERRED_RETRIES):
+        return set()
+    decided: dict[str, bool] = {}
+    for ranking in _recent_full_host_rankings(DEFAULT_SLOW_LANE_RUNS):
+        for row in ranking:
+            host = str(row.get("host") or "").casefold()
+            valid = int(row.get("fresh_valid") or 0)
+            if not host or host in decided or valid < DEFAULT_SLOW_START_MIN_VALID:
+                continue
+            valid_seconds = float(row.get("fresh_probe_seconds") or 0) - float(
+                row.get("wasted_probe_seconds") or 0
+            )
+            decided[host] = valid_seconds / valid >= DEFAULT_SLOW_START_MIN_AVG_SECONDS
+    return {host for host, slow in decided.items() if slow}
 
 
 def _record_performance_run(
