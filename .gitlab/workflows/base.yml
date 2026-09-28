@@ -35,7 +35,7 @@
   # deve seguir a tag `python:latest`: `pytest`, `ruff` e `mypy` herdam daqui e
   # são a única prova de que 3.11 continua funcionando. O topo da matriz é
   # coberto por `pytest-versions`, que sobrescreve a imagem para 3.14.
-  image: python:3.11.16-slim@sha256:da047cb8f9d1d98e5c070f5300ba9f7274e33b8fc0e5be5ed88740aed1b95ba9
+  image: python:3.11.16-slim@sha256:e41613d42d4891e4930f79523f93f81bbc7632584ec65e36ab055f41a800b41e
   extends: .rules:quality
   variables:
     PIP_CACHE_DIR: $CI_PROJECT_DIR/.cache/pip
@@ -75,7 +75,7 @@
 .android-base:
   # AGP 9.3 + Kotlin 2.4 compilam com `JavaVersion.VERSION_26`; um JDK menor
   # aborta a configuração do projeto antes de qualquer tarefa.
-  image: eclipse-temurin:26-jdk-jammy@sha256:67a829749773eb1c5a656ee478cc25b1968f3c0a05d3ba342b4998fce6688f89
+  image: eclipse-temurin:26-jdk-jammy@sha256:17ca8117dee868aa291e706b7c7aec8d80c6da51dc00febd30bfb91f09843fb1
   extends: .rules:android
   variables:
     ANDROID_SDK_ROOT: $CI_PROJECT_DIR/.android-sdk
