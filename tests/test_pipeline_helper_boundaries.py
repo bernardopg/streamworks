@@ -321,6 +321,43 @@ def test_direct_hls_source_is_materialized_as_one_stream(tmp_path: Path) -> None
     assert entries[0].title == "direct-live"
 
 
+def test_channel_list_with_hls_metadata_is_not_materialized(tmp_path: Path) -> None:
+    spec = pipeline.SourceSpec("channels", "https://source.test/list.m3u8", "group")
+    target = tmp_path / "channels.m3u"
+    target.write_text(
+        '#EXTM3U\n#EXT-X-SESSION-DATA:DATA-ID="x",VALUE="y"\n'
+        '#EXTINF:-1 tvg-name="Canal",Canal\nhttps://stream.test/live.m3u8\n',
+        encoding="utf-8",
+    )
+
+    manifest = pipeline._fetch_manifest_entry(
+        spec, target, True, "http=200", target.stat().st_size
+    )
+
+    assert manifest["direct_stream"] is False
+    assert [entry.url for entry in pipeline.iter_playlist_file(target, spec)] == [
+        "https://stream.test/live.m3u8"
+    ]
+
+
+def test_hls_master_is_materialized_as_one_stream(tmp_path: Path) -> None:
+    spec = pipeline.SourceSpec("master", "https://stream.test/master.m3u8", "group")
+    target = tmp_path / "master.m3u"
+    target.write_text(
+        "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000000\nlow.m3u8\n",
+        encoding="utf-8",
+    )
+
+    manifest = pipeline._fetch_manifest_entry(
+        spec, target, True, "http=200", target.stat().st_size
+    )
+
+    assert manifest["direct_stream"] is True
+    assert [entry.url for entry in pipeline.iter_playlist_file(target, spec)] == [
+        spec.url
+    ]
+
+
 def test_async_fetch_removes_inline_basic_auth_from_request_url(
     project_env, monkeypatch
 ) -> None:

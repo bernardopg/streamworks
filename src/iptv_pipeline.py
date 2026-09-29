@@ -4485,7 +4485,10 @@ def _looks_like_hls_manifest(path: Path, sample_bytes: int = 262_144) -> bool:
             sample = handle.read(sample_bytes).decode("utf-8", errors="ignore")
     except OSError:
         return False
-    return any(line.lstrip().startswith("#EXT-X-") for line in sample.splitlines())
+    return any(
+        line.lstrip().startswith(("#EXT-X-TARGETDURATION:", "#EXT-X-STREAM-INF:"))
+        for line in sample.splitlines()
+    )
 
 
 def _looks_like_playlist_content(path: Path, sample_bytes: int = 262_144) -> bool:
