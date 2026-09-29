@@ -300,10 +300,12 @@ from iptv_pipeline import (
 )  # noqa: E402
 from iptv_catalog import (
     CANONICAL_GENRE_LABELS,
+    COUNTRY_CURATION_PATH,
     COUNTRY_LABELS,
     CatalogStore,
     PipelineRun,
     atomic_write_json,
+    channel_country,
     publish_snapshot,
     title_country,
 )  # noqa: E402
@@ -621,16 +623,38 @@ def _strip_country_suffix(title: str) -> tuple[str, str]:
 
 
 def _infer_channel_country(
-    title: str, tvg_country: object = "", tvg_id: object = "", group_raw: object = ""
+    title: str,
+    tvg_country: object = "",
+    tvg_id: object = "",
+    group_raw: object = "",
+    source: str = "",
 ) -> str:
     """Obtém país confiável, sem adivinhar a partir do nome da fonte."""
+    # Curadoria humana primeiro: o registro gravado no SQLite pode ter sido
+    # escrito antes da correção, então o overlay precisa vencer o valor antigo
+    # e não apenas preencher lacunas.
+    curated = channel_country(title, str(tvg_id or ""), source)
+    if curated:
+        return curated
     for value in (tvg_country, _base_name_parts(title)[0]):
         code = _country_code(value)
         if code:
             return code
-    tvg_match = re.search(r"\.([a-z]{2})$", str(tvg_id or ""), re.IGNORECASE)
+    folded_id = str(tvg_id or "")
+    tvg_match = re.search(r"\.([a-z]{2})$", folded_id, re.IGNORECASE)
     if tvg_match:
         code = _country_code(tvg_match.group(1))
+        if code:
+            return code
+    # Grupo que é exatamente a sigla do mercado ("iptv-group-raw=\"US\"") e
+    # último token do tvg-id no formato das fontes agregadoras
+    # ("br-tenorioabs-fubo-sports-us"). Ambos descrevem o CANAL, então vencem a
+    # convenção do nome da fonte — que descreve quem publicou a lista.
+    if str(group_raw or "").strip().upper() in _COUNTRY_CODES:
+        return str(_country_code(group_raw))
+    trailing = re.search(r"(?:^|[-_. ])([a-z]{2})$", folded_id, re.IGNORECASE)
+    if trailing:
+        code = _country_code(trailing.group(1))
         if code:
             return code
     raw = str(group_raw or "").replace("_", " ").replace("-", " ")
@@ -1591,6 +1615,7 @@ class ChannelStore:
         self._categories: list[dict] = []
         self._mtime: float = 0.0
         self._profiles_mtime: float = 0.0
+        self._country_curation_signature: tuple[int, int] = (0, 0)
         self._path: Path | None = None
         self._run_id: str | None = None
         self._v2_generations: collections.OrderedDict[str, dict[str, object]] = (
@@ -1655,6 +1680,11 @@ class ChannelStore:
         path = self._playlist_path()
         profiles_mtime = self._get_profiles_mtime()
         try:
+            country_stat = COUNTRY_CURATION_PATH.stat()
+            country_signature = (country_stat.st_mtime_ns, country_stat.st_size)
+        except OSError:
+            country_signature = (0, 0)
+        try:
             mtime = path.stat().st_mtime if path.exists() else 0.0
         except OSError:
             mtime = 0.0
@@ -1664,11 +1694,14 @@ class ChannelStore:
                 self._path == path
                 and self._mtime == mtime
                 and self._profiles_mtime == profiles_mtime
+                and self._country_curation_signature == country_signature
             ):
                 return
             self._path = path
             self._mtime = mtime
             self._profiles_mtime = profiles_mtime
+            self._country_curation_signature = country_signature
+            self._v2_generations.clear()
 
             if not path.exists():
                 self._channels = []
@@ -1722,14 +1755,22 @@ class ChannelStore:
                     attrs.get("tvg-country", ""),
                     attrs.get("tvg-id", ""),
                     attrs.get("iptv-group-raw", ""),
+                    entry.source or "",
                 )
-                # Bandeira, sigla ou alfabeto no próprio título vencem o país
-                # gravado no catálogo, que pode ter vindo só do nome da fonte
-                # (Матч!Футбол numa lista "br-*" aparecia como brasileiro).
+                # Ordem: curadoria humana (última palavra do mantenedor),
+                # depois bandeira/sigla no título, depois o resto. O registro
+                # em SQLite pode ter sido escrito antes da correção e ainda
+                # dizer "br" para canal que a lista republica sob prefixo
+                # brasileiro, então a curadoria precisa vencê-lo de fato.
                 declared_country = _catalog_country(title_country(raw_title))
-                if declared_country:
+                curated_country = channel_country(
+                    raw_title, attrs.get("tvg-id", ""), entry.source or ""
+                )
+                if curated_country:
+                    catalog["country"] = curated_country
+                elif declared_country:
                     catalog["country"] = declared_country
-                elif inferred_country and not _catalog_country(catalog.get("country")):
+                elif inferred_country:
                     catalog["country"] = inferred_country
                 channel["catalog"] = catalog
                 channel["logo_candidates"] = _logo_candidates_for_channel(channel)

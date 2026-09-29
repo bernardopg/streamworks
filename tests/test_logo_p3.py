@@ -1308,3 +1308,102 @@ def test_logo_unmatched_report_denoises_source_and_country(
 
     assert report["schema"] == "iptv-logo-unmatched/v2"
     assert report["rows"][0]["normalized_title"] == "jtbc"
+
+
+def _logo_country_entry(
+    source: str,
+    source_group: str,
+    attrs: dict[str, str] | None = None,
+    title: str = "Canal",
+) -> iptv_pipeline.Entry:
+    return iptv_pipeline.Entry(
+        source=source,
+        source_url="https://source.example/list.m3u",
+        source_group=source_group,
+        source_notes="",
+        url="https://stream.example/live.m3u8",
+        title=title,
+        attrs=dict(attrs or {}),
+    )
+
+
+def test_entry_logo_country_prefers_group_placename_over_source_prefix() -> None:
+    """Grupo "Portugal Sportv" em fonte br- infere pt (conteúdo PT)."""
+    entry = _logo_country_entry("br-galsfw-live", "Portugal Sportv")
+    assert iptv_pipeline._entry_logo_country(entry) == "pt"
+    entry = _logo_country_entry("br-galsfw-live", "Portugal Esportes")
+    assert iptv_pipeline._entry_logo_country(entry) == "pt"
+    # Sem topônimo no grupo, cai no prefixo da fonte.
+    entry = _logo_country_entry("br-galsfw-live", "Esportes PPV")
+    assert iptv_pipeline._entry_logo_country(entry) == "br"
+
+
+def test_entry_logo_country_group_suffix_source_and_explicit_precedence() -> None:
+    """Sufixo global-bugsfree-br e precedência tvg-id/tvg-country."""
+    entry = _logo_country_entry(
+        "global-bugsfree-br",
+        "Outdoor",
+        {"tvg-id": "global-bugsfree-br-fish-tv-720p-outdoor"},
+    )
+    assert iptv_pipeline._entry_logo_country(entry) == "br"
+    # tvg-id .br vence o grupo PT.
+    entry = _logo_country_entry(
+        "br-galsfw-live", "Portugal Sportv", {"tvg-id": "NSports.br"}
+    )
+    assert iptv_pipeline._entry_logo_country(entry) == "br"
+    # tvg-country vence tudo.
+    entry = _logo_country_entry(
+        "br-galsfw-live", "Portugal Sportv", {"tvg-country": "PT"}
+    )
+    assert iptv_pipeline._entry_logo_country(entry) == "pt"
+    # Global sem pista continua vazio (sem forçar br).
+    entry = _logo_country_entry("global-ashik4u", "Sports")
+    assert iptv_pipeline._entry_logo_country(entry) == ""
+
+
+def test_entry_logo_country_aligns_with_curation_and_structured_signals() -> None:
+    entry = _logo_country_entry(
+        "br-tenorioabs",
+        "Others",
+        {"tvg-id": "br-tenorioabs-fubo-sports-us"},
+        "fubo Sports",
+    )
+    country = iptv_pipeline._entry_logo_country(entry)
+    assert country == "us"
+    assert iptv_logo.logo_candidates(
+        title=entry.title,
+        tvg_id=entry.attrs["tvg-id"],
+        country_code=country,
+        alias_index={"us": {"fubo-sports": ["https://cdn.example/fubo.png"]}},
+    ) == [("https://cdn.example/fubo.png", "curated_alias", 3)]
+    assert (
+        iptv_pipeline._entry_logo_country(
+            _logo_country_entry("br-agg", "US", title="FOX Sports")
+        )
+        == "us"
+    )
+    assert (
+        iptv_pipeline._entry_logo_country(
+            _logo_country_entry("br-agg", "UK", title="Canal X")
+        )
+        == "gb"
+    )
+    assert iptv_logo.logo_candidates(
+        title="FIFA",
+        country_code="gb",
+        alias_index={"uk": {"fifa": ["https://cdn.example/fifa.png"]}},
+    ) == [("https://cdn.example/fifa.png", "curated_alias", 3)]
+    assert (
+        iptv_pipeline._entry_logo_country(
+            _logo_country_entry("br-agg", "US", title="AYM Sports")
+        )
+        == "mx"
+    )
+    assert (
+        iptv_pipeline._entry_logo_country(
+            _logo_country_entry(
+                "streamworks-vault", "global-community", title="Slopes (USA) (🇺🇸)"
+            )
+        )
+        == "us"
+    )

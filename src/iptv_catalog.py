@@ -20,9 +20,12 @@ import unicodedata
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
+from functools import lru_cache
 from pathlib import Path
 from typing import Iterable, Iterator, Mapping
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+from iptv_slug import lookup_slugs as channel_lookup_slugs
 
 
 _DEFAULT_PORTS = {"http": 80, "https": 443, "rtmp": 1935, "rtmps": 1935}
@@ -527,7 +530,7 @@ _COUNTRY_RULES = (
     ("uy", re.compile(r"\buruguay\b", re.I)),
     ("ve", re.compile(r"\bvenezuela\b", re.I)),
     ("es", re.compile(r"\b(?:espa[ñn]a|spain)\b", re.I)),
-    ("us", re.compile(r"\b(?:usa|united states|estados unidos)\b", re.I)),
+    ("us", re.compile(r"\b(?:usa|eua|united states|estados unidos)\b", re.I)),
     ("gb", re.compile(r"\b(?:united kingdom|reino unido)\b", re.I)),
     ("in", re.compile(r"\b(?:india|hindi|tamil|telugu)\b", re.I)),
     ("ru", re.compile(r"\b(?:russia|rossiya)\b", re.I)),
@@ -866,7 +869,103 @@ def _attr(attrs: Mapping[str, str], *names: str) -> str:
 _GROUP_COUNTRY_RE = re.compile(r"(?:^|[\s/_·-])country[-_]([a-z]{2})(?:[-_/\s]|$)")
 _TVG_ID_COUNTRY_RE = re.compile(r"\.([a-z]{2})$")
 _SOURCE_COUNTRY_RE = re.compile(r"^([a-z]{2})[-_]")
+#: Último token do ``tvg-id`` como sigla ("br-tenorioabs-fubo-sports-us").
+#: Fontes agregadoras montam o id com ``-`` no fim, e não com o ``.xx`` que o
+#: iptv-org usa; sem esta forma o país do canal ficava invisível e a
+#: classificação caía no prefixo da fonte (``br-``), carimbando Brasil em
+#: canal americano.
+_TRAILING_COUNTRY_RE = re.compile(r"(?:^|[-_. ])([a-z]{2})$")
+#: Siglas aceitas nos sinais FRACOS de país: grupo que é exatamente a sigla
+#: ("iptv-group=\"US\"") e último token do ``tvg-id``. É um conjunto curado, e
+#: não a tabela ISO inteira: nela "TV" é Tuvalu, "NO" é Noruega, "IN" é Índia e
+#: "IS" é Islândia — e "TV" é rótulo de grupo real em fontes LatAm. O resto
+#: continua vindo de ``tvg-country``, do título, do ``_COUNTRY_RULES`` no
+#: grupo ou, por último, do prefixo da fonte.
+_CURATED_COUNTRY_CODES = frozenset(
+    {"br", "us", "ar", "cl", "co", "mx", "pt", "es", "gb", "uk"}
+)
 _COUNTRY_ALIASES = {"uk": "gb"}
+
+#: Curadoria humana de país por canal (``config/channel_countries.txt``).
+#: Distinta da curadoria de logo: ela corrige a BANDEIRA do card, não a arte.
+COUNTRY_CURATION_PATH = (
+    Path(__file__).resolve().parents[1] / "config" / "channel_countries.txt"
+)
+
+
+def load_channel_countries(path: Path) -> dict[str, str]:
+    """Carrega ``país|slug`` da curadoria manual de país.
+
+    Mesmo formato do ``config/logo_aliases.txt`` (``país|slug``) e mesma
+    filosofia: arquivo ausente ou ilegível devolve mapa vazio (curadoria é
+    opcional), linha malformada é ignorada em silêncio e país que não está no
+    catálogo de rótulos também — não dá para aceitar "xx", senão uma typo
+    viraria um código inventado.
+
+    O valor sai em minúsculas ("uk" vira "gb" pelo alias) para casar com o que
+    ``classify_category`` escreve no catálogo.
+    """
+    countries: dict[str, str] = {}
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return countries
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = [part.strip() for part in line.split("|")]
+        if len(parts) not in (2, 3):
+            continue
+        raw_country, slug = parts[0].casefold(), parts[1].casefold()
+        if not slug or not raw_country:
+            continue
+        country = _COUNTRY_ALIASES.get(raw_country, raw_country)
+        if country not in _COUNTRY_LABELS:
+            continue
+        countries[slug] = country
+    return countries
+
+
+@lru_cache(maxsize=4)
+def _channel_countries_cached(path: str, mtime_ns: int, size: int) -> dict[str, str]:
+    """Cache por ``(path, mtime, size)``: editar o arquivo basta, sem reiniciar."""
+    del mtime_ns, size  # a assinatura só existe para invalidar a entrada
+    return load_channel_countries(Path(path))
+
+
+def channel_countries(path: Path | None = None) -> Mapping[str, str]:
+    """Curadoria de país vigente; sem arquivo, mapa vazio."""
+    target = path or COUNTRY_CURATION_PATH
+    try:
+        stat = target.stat()
+    except OSError:
+        return {}
+    return _channel_countries_cached(str(target), stat.st_mtime_ns, stat.st_size)
+
+
+def channel_country(
+    title: str,
+    tvg_id: str = "",
+    source: str = "",
+    curation: Mapping[str, str] | None = None,
+) -> str:
+    """País curado à mão para o canal, ou ``""``.
+
+    Usa o MESMO vocabulário de slugs da curadoria de logo
+    (``iptv_slug.lookup_slugs``): "Slopes", "Slopes | Galxy TV 3" e
+    "Slopes (USA)" caem na mesma linha curada. Nenhum sinal automático aqui —
+    este é o veredito do humano que corrigiu o caso por ter olhado o canal.
+    """
+    curated = channel_countries() if curation is None else curation
+    if not curated:
+        return ""
+    for slug in channel_lookup_slugs(
+        title, tvg_id=tvg_id, country_code="", source=source
+    ):
+        if code := curated.get(slug):
+            return code
+    return ""
 
 
 _FLAG_RE = re.compile("([\U0001f1e6-\U0001f1ff])([\U0001f1e6-\U0001f1ff])")
@@ -877,7 +976,7 @@ _TITLE_CODE_BOUNDED_RE = re.compile(
     r"(?:^\s*(?P<prefix>[a-z]{2})\s*[:|]|[(\[](?P<wrapped>[a-z]{2})[)\]])", re.I
 )
 _TITLE_CODE_LOOSE_RE = re.compile(
-    r"(?<=\s)(?P<code>br|pt|ar|mx|cl|co|pe|uy|py|ve|ec|bo|us|uk)(?=\s|$)", re.I
+    r"(?<!\S)(?P<code>br|pt|ar|mx|cl|co|pe|uy|py|ve|ec|bo|us|uk)(?=\s|$)", re.I
 )
 _UKRAINIAN_RE = re.compile(r"[ієїґІЄЇҐ]")
 _SCRIPT_RULES = (
@@ -930,9 +1029,22 @@ def title_country(title: str) -> str:
 
 def _structured_country(group: str, tvg_id: str, source: str) -> str:
     """País declarado por convenção de nome, não inferido do texto do canal."""
+    folded_group = group.casefold().strip()
+    folded_id = tvg_id.casefold()
+    # Grupo que é EXATAMENTE a sigla do país ("iptv-group=\"US\"" nas listas que
+    # repassam o mercado do canal) e último token do ``tvg-id`` no mesmo
+    # formato. Vêm antes do prefixo da fonte porque descrevem o canal, enquanto
+    # o prefixo descreve quem publicou a lista: ``br-tenorioabs`` republica
+    # canal americano, e o ``br-`` não é país do canal.
+    if folded_group in _CURATED_COUNTRY_CODES:
+        return _COUNTRY_ALIASES.get(folded_group, folded_group)
+    if match := _TRAILING_COUNTRY_RE.search(folded_id):
+        token = match.group(1)
+        if token in _CURATED_COUNTRY_CODES:
+            return _COUNTRY_ALIASES.get(token, token)
     for pattern, value, curated_only in (
-        (_GROUP_COUNTRY_RE, group.casefold(), False),
-        (_TVG_ID_COUNTRY_RE, tvg_id.casefold(), False),
+        (_GROUP_COUNTRY_RE, folded_group, False),
+        (_TVG_ID_COUNTRY_RE, folded_id, False),
         # O prefixo da fonte é o sinal mais fraco: "uk-samsung" é país, mas
         # "ar-m3u-cl" também casaria. Só aceita código com rótulo conhecido.
         (_SOURCE_COUNTRY_RE, source.casefold(), True),
@@ -957,10 +1069,16 @@ def classify_category(
     country = _attr(attrs, "tvg-country", "country").casefold() or "unknown"
     language = _attr(attrs, "tvg-language", "language").casefold() or "unknown"
     genre = "unknown"
-    # Ordem de confiança: atributo explícito, marca no título, sufixo do
-    # tvg-id, nome do país/emissora no título ou grupo e, por último, a
-    # convenção de nome do grupo e da fonte.
-    if country == "unknown":
+    # Ordem de confiança: curadoria humana (config/channel_countries.txt),
+    # atributo explícito, marca no título, sufixo do tvg-id, nome do
+    # país/emissora no título ou grupo e, por último, a convenção de nome do
+    # grupo e da fonte. A curadoria vem primeiro porque existe justamente para
+    # os casos em que todos os sinais concordam em ERRAR (lista brasileira
+    # republicando canal de fora sob o prefixo ``br-`` da fonte).
+    curated = channel_country(corrected, _attr(attrs, "tvg-id"), source)
+    if curated:
+        country = curated
+    elif country == "unknown":
         country = title_country(corrected) or "unknown"
     if country == "unknown":
         country = _structured_country("", _attr(attrs, "tvg-id"), "") or "unknown"

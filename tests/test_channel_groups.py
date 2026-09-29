@@ -145,6 +145,24 @@ def test_country_prefix_unifies_brand_but_not_channel_identity():
     )
 
 
+def test_infer_channel_country_uses_group_code_and_tvg_id_token():
+    """Mesma correção do catálogo, no servidor que monta o card do Hub."""
+    # Grupo que é exatamente a sigla do mercado.
+    assert crs._infer_channel_country("FOX Sports", "", "LN_2D77A7BA", "US") == "US"
+    # Último token do tvg-id no formato das fontes agregadoras.
+    assert (
+        crs._infer_channel_country(
+            "fubo Sports", "", "br-tenorioabs-fubo-sports-us", ""
+        )
+        == "US"
+    )
+    # Rótulo de 2 letras fora do conjunto curado não vira bandeira ("TV" é
+    # Tuvalu na tabela ISO, mas aqui é só o nome do grupo).
+    assert crs._infer_channel_country("ESPN Deportes", "", "", "TV") == ""
+    # Sem nenhum sinal, continua vazio em vez de adivinhar.
+    assert crs._infer_channel_country("Canal Qualquer", "", "", "Esportes") == ""
+
+
 def test_country_suffix_separates_editions_without_splitting_the_brand():
     """ "Dazn 01 Br" e "Dazn 01 Pt" são edições do mesmo canal, não marcas novas."""
     assert crs._channel_brand("Dazn 01 Br HD") == "DAZN"

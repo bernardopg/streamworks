@@ -1,0 +1,64 @@
+# Curadoria humana de país por canal (correção de bandeira).
+# Formato: país|slug — mesma ordem do config/logo_aliases.txt; uma entrada por
+# linha, `#` comenta. Linhas de 3 campos (país|slug|nota) também passam; a nota
+# é ignorada pelo parser.
+#
+# ESTE arquivo corrige o CARD (a bandeira), não a arte — a arte é
+# config/logo_aliases.txt. O slug é o MESMO vocabulário dos dois: os slugs de
+# um canal saem de iptv_slug.lookup_slugs e cobrem todas as grafias ("Slopes",
+# "Slopes | Galxy TV 3", "Slopes (720p)" caem todos em `slopes`).
+#
+# Semântica do campo: país da MARCA (casa do canal), não idioma do feed nem
+# pasta em que a lista o pôs. "Portugal Esportes" do agregador brasileiro é
+# disponibilidade, não nacionalidade — por isso o Motorvision é `de`.
+#
+# Ordem na classificação: a curadoria vem ANTES de tvg-country, título, tvg-id,
+# grupo e fonte. Existe justamente para os casos em que todos os sinais
+# automáticos concordam em ERRAR (lista "br-*" republicando canal de fora).
+# Por isso: só se cura com evidência da MESMA marca — iptv-org (`Xxx.yyy`) ou
+# tv-logos (`countries/...`) confirmam a identidade; parecença nunca vale.
+#
+# ── Pendências sem arte/país confirmado em nenhum índice ────────────────────
+# Sem alias porque iptv-org e tv-logos não têm o canal (0 hits): rugbypass
+# (RugbyPass TV), golfpass (GolfPass) e rugby-zone (RugbyZoneTV: iptv-org diz
+# .fr, a lista agrupa em "US" e a web não resolve — conflito aberto). Assim
+# que houver evidência, uma linha por slug resolve.
+
+# ── EUA ─────────────────────────────────────────────────────────────────────
+# Choppertown.us / FTF Sports|EUA / Slopes: canais FAST americanos repassados
+# por br-meutedio e br-tenorioabs, sem sinal de país no payload.
+us|choppertown
+us|ftf-sports
+us|fubo-sports-network
+us|nhra-championship-drag-racing-1
+us|nhra-championship-drag-racing-2
+us|nhra-championship-drag-racing-3
+us|nhra-championship-drag-racing-5
+us|slopes
+
+# ── México ──────────────────────────────────────────────────────────────────
+# AyMSports.mx (iptv-org, in_use=true) — o tvg-id `aymsports` casa com o canal
+# mexicano; a pasta "US" da lista brasileira é só um balde de canais de fora.
+mx|aym-sports
+mx|aym-sports-2
+
+# ── Países Baixos ───────────────────────────────────────────────────────────
+# FightBox.nl (iptv-org, in_use=true). Não é canal brasileiro só porque
+# br-maurovsky o publica.
+nl|fightbox
+
+# ── Alemanha ────────────────────────────────────────────────────────────────
+# Motorvision TV GmbH (Motorvision.de no iptv-org; tv-logos tem
+# countries/germany/motorvision-tv-de.png). As variantes numeradas e o feed
+# "Castelaño y Inglés" são do mesmo canal — idioma não é país.
+de|motorvision
+de|motorvision-2
+de|motorvision-3
+de|motorvision-4
+de|motorvision-10
+de|motorvision-14
+de|motorvision-15
+de|motorvision-castelano-y-ingles
+de|motorvision-castelano-y-ingles-link-2
+# Selo explícito "|PT" no título = edição portuguesa do canal alemão.
+pt|motorvision-pt

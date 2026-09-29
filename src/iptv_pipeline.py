@@ -51,6 +51,7 @@ from iptv_catalog import (
     canonicalize_stream_url,
     catalog_url_key,
     catalog_variant_fingerprint,
+    channel_country,
     classify_category,
     normalize_channel_title,
     publish_snapshot,
@@ -58,6 +59,7 @@ from iptv_catalog import (
     sanitize_url,
 )
 from iptv_catalog import _SENSITIVE_QUERY_KEY as _TOKEN_QUERY_KEY
+from iptv_catalog import _structured_country
 from iptv_http import (
     AdaptiveHostController,
     FailureKind,
@@ -5942,6 +5944,10 @@ _COUNTRY_NAME_TO_CODE = {
 
 def _entry_logo_country(entry: Entry) -> str:
     """Infere país sem forçar Brasil em canais realmente globais."""
+    if curated := channel_country(
+        entry.title, str(entry.attrs.get("tvg-id", "")), entry.source
+    ):
+        return curated
     for raw in (
         str(entry.attrs.get("tvg-country", "")),
         str(entry.attrs.get("country", "")),
@@ -5954,10 +5960,45 @@ def _entry_logo_country(entry: Entry) -> str:
     tvg_id = str(entry.attrs.get("tvg-id", "")).casefold()
     if match := re.search(r"\.([a-z]{2})$", tvg_id):
         return match.group(1)
+    if structured := _structured_country("", tvg_id, ""):
+        return structured
     group = entry.source_group.casefold()
+    if structured := _structured_country(group, "", ""):
+        return structured
+    # Grupo operacional com país explícito ("Portugal Esportes",
+    # "country-br-ramys"): o rótulo do upstream identifica o mercado do
+    # canal mesmo quando a fonte agregadora tem outro prefixo
+    # (ex.: "Portugal Sportv" dentro de br-galsfw-live é conteúdo PT).
+    # Só topônimos inequívocos entram aqui — nunca palavra de marca.
+    for placename, code in (
+        ("portugal", "pt"),
+        ("portuguesa", "pt"),
+        ("português", "pt"),
+        ("portugues", "pt"),
+        ("brasil", "br"),
+        ("brazil", "br"),
+        ("españa", "es"),
+        ("espana", "es"),
+        ("argentina", "ar"),
+        ("méxico", "mx"),
+        ("mexico", "mx"),
+        ("colombia", "co"),
+        ("colômbia", "co"),
+        ("chile", "cl"),
+        ("uruguay", "uy"),
+        ("uruguai", "uy"),
+    ):
+        if placename in group:
+            return code
     if match := re.search(r"(?:^|/)(?:country/)?([a-z]{2})(?:/|$)", group):
         return match.group(1)
-    if match := re.match(r"^([a-z]{2})[-_]", entry.source.casefold()):
+    source_folded = entry.source.casefold()
+    if match := re.match(r"^([a-z]{2})[-_]", source_folded):
+        return match.group(1)
+    # Fonte global com sufixo de país ("global-bugsfree-br"): a única pista
+    # de mercado está no fim do nome, sem prefixo xx-. Aceita só quando o
+    # tvg-id também não termina em .xx (esse já teria retornado acima).
+    if match := re.search(r"[-_]([a-z]{2})$", source_folded):
         return match.group(1)
     return ""
 

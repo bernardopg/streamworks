@@ -8,3 +8,279 @@
 # em "alias_suggestions" do próprio logo_unmatched.json.
 # Exemplo:
 # br|sbt|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/brazil/sbt-br.png
+# ── Curadoria esportes (2026-09-27, functional 2026-09-27 + tv_logos tree d32e347) ──
+# A chave é o país INFERIDO pelo pipeline (_entry_logo_country): tvg-country >
+# tvg-id (.br) > topônimo no grupo ("Portugal Esportes" → pt) > prefixo da
+# fonte (br-). Grupo PT em fonte br- agora infere pt de verdade, por isso os
+# aliases de Sport TV / Eurosport-PT estão sob a chave pt.
+# Padrão estético: tudo tv-logos, exceto marcas sem arquivo no índice (URLs do
+# iptv-org validadas com in_use=true em data/cache/iptv_org_logos.json).
+# BR com arquivo BR verificado (arte distinta por número onde existe).
+br|sportv-01|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/brazil/sportv-br.png
+br|sportv-02|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/brazil/sportv2-br.png
+br|sportv-03|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/brazil/sportv3-br.png
+br|sportv-3|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/brazil/sportv3-br.png
+br|premiere-01-clubes|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/brazil/premiere-br.png
+br|premiere-02-clubes|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/brazil/premiere-br.png
+br|premiere-03-clubes|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/brazil/premiere-br.png
+br|premiere-04-clubes|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/brazil/premiere-br.png
+br|premiere-05-clubes|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/brazil/premiere-br.png
+br|premiere-06-clubes|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/brazil/premiere-br.png
+br|premiere-clubes|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/brazil/premiere-br.png
+br|band-sports|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/brazil/band-sports-br.png
+br|espn-4|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/brazil/espn-4-br.png
+br|espn-04|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/brazil/espn-4-br.png
+br|espn-5|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/brazil/espn-5-br.png
+br|espn-05|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/brazil/espn-5-br.png
+br|espn-extra|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/brazil/espn-extra-br.png
+br|ge|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/brazil/ge-tv-br.png
+br|woohoo|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/brazil/woohoo-br.png
+br|woohoo-surf|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/brazil/woohoo-br.png
+br|xsports|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/brazil/x-sports-br.png
+br|xsports-br|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/brazil/x-sports-br.png
+br|x-sports-alt|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/brazil/x-sports-br.png
+br|x-sport|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/brazil/x-sports-br.png
+# ESPN sem feed BR no índice: mesma marca, feed latino (arte numerada distinta).
+# espn-01 não existe em nenhum país: usa a arte base (colisão documentada).
+br|espn|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/world-latin-america/espn-lam.png
+br|espn-01|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/world-latin-america/espn-lam.png
+br|espn-2|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/world-latin-america/espn-2-lam.png
+br|espn-3|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/world-latin-america/espn-3-lam.png
+br|espn-6|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/world-latin-america/espn-6-lam.png
+br|espn-7|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/world-latin-america/espn-7-lam.png
+br|espn-premium|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/world-latin-america/espn-premium-lam.png
+# DAZN: sem feed BR no índice; arte neutra int. 01→dazn1, 02→dazn2, demais→base
+# (só existem 3 artes int: colisão documentada para 03/04/05 e rótulos de lista).
+br|dazn-01|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/international/dazn1-int.png
+br|dazn-1|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/international/dazn1-int.png
+br|dazn-01-br|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/international/dazn1-int.png
+br|dazn-01-pt|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/international/dazn1-int.png
+br|dazn-02|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/international/dazn2-int.png
+br|dazn-2|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/international/dazn2-int.png
+br|dazn-02-br|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/international/dazn2-int.png
+br|dazn-02-pt|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/international/dazn2-int.png
+br|dazn-03|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/international/dazn-int.png
+br|dazn-3|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/international/dazn-int.png
+br|dazn-03-br|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/international/dazn-int.png
+br|dazn-03-pt|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/international/dazn-int.png
+br|dazn-04|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/international/dazn-int.png
+br|dazn-4|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/international/dazn-int.png
+br|dazn-04-br|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/international/dazn-int.png
+br|dazn-04-pt|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/international/dazn-int.png
+br|dazn-05|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/international/dazn-int.png
+br|dazn-5|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/international/dazn-int.png
+br|dazn-sports-03|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/international/dazn-int.png
+br|dazn-sports-04|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/international/dazn-int.png
+br|dazn-combat|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/international/dazn-int.png
+br|dazn-ringside|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/international/dazn-int.png
+# Disney+ (rótulos de lista galsfw com conteúdo ESPN): tudo na mesma arte.
+br|disney-03-futebol|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/international/disney-plus-int.png
+br|disney-futebol-01|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/international/disney-plus-int.png
+br|disney-futebol-02|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/international/disney-plus-int.png
+br|disney-futebol-03|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/international/disney-plus-int.png
+br|disney-futebol-04|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/international/disney-plus-int.png
+br|disney-futebol-05|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/international/disney-plus-int.png
+br|disney-futebol-06|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/international/disney-plus-int.png
+br|disney-futebol-07|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/international/disney-plus-int.png
+br|disney-futebol-08|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/international/disney-plus-int.png
+br|disney-futebol-09|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/international/disney-plus-int.png
+br|disney-tenis-01|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/international/disney-plus-int.png
+br|disney-tenis-03|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/international/disney-plus-int.png
+br|disney-tenis-04|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/international/disney-plus-int.png
+br|disney-tenis-05|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/international/disney-plus-int.png
+br|disney-tenis-06|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/international/disney-plus-int.png
+br|disney-tenis-07|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/international/disney-plus-int.png
+br|disney-outros-09|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/international/disney-plus-int.png
+br|disney-outros-10|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/international/disney-plus-int.png
+# Sport TV Portugal (grupo "Portugal Sportv/Esportes" agora infere pt em
+# _entry_logo_country; cai no prefixo br- só se o grupo não disser nada).
+pt|sport-01|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/portugal/sport-tv-1-pt.png
+pt|sport-02|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/portugal/sport-tv-2-pt.png
+pt|sport-03|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/portugal/sport-tv-3-pt.png
+pt|sport-04|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/portugal/sport-tv-4-pt.png
+pt|sport-05|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/portugal/sport-tv-5-pt.png
+pt|sport-06|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/portugal/sport-tv-6-pt.png
+pt|sport|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/portugal/sport-tv-mais-pt.png
+# Eurosport em grupo PT ("Portugal Esportes"): arte DE 1:1 por número. Não é o
+# feed PT, mas é a mesma marca numerada — sem falso cognato de país vizinho.
+pt|eurosport-01|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/germany/eurosport-1-de.png
+pt|eurosport-02|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/germany/eurosport-2-de.png
+# TNT Sports: mesma marca, feed latino (inclui o typo "premiun" observado).
+br|tnt-sports|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/world-latin-america/tnt-sports-lam.png
+br|tnt-sports-premium|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/world-latin-america/tnt-sports-premium-lam.png
+br|tnt-sports-premiun|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/world-latin-america/tnt-sports-premium-lam.png
+# Sem arquivo no tv-logos: URLs do iptv-org (in_use=true); fora do padrão tv-logos.
+br|combate|https://i.imgur.com/ZPYK5jr.png
+br|caze|https://upload.wikimedia.org/wikipedia/en/thumb/6/64/Caz%C3%A9TV_logo.svg/1280px-Caz%C3%A9TV_logo.svg.png
+br|caze-02|https://upload.wikimedia.org/wikipedia/en/thumb/6/64/Caz%C3%A9TV_logo.svg/1280px-Caz%C3%A9TV_logo.svg.png
+br|caze-br|https://upload.wikimedia.org/wikipedia/en/thumb/6/64/Caz%C3%A9TV_logo.svg/1280px-Caz%C3%A9TV_logo.svg.png
+br|cazetv|https://upload.wikimedia.org/wikipedia/en/thumb/6/64/Caz%C3%A9TV_logo.svg/1280px-Caz%C3%A9TV_logo.svg.png
+br|cazetv-vpn|https://upload.wikimedia.org/wikipedia/en/thumb/6/64/Caz%C3%A9TV_logo.svg/1280px-Caz%C3%A9TV_logo.svg.png
+# ── Marcas pendentes (2026-09-27; só MESMA marca, sem falso cognato) ──
+# Canal OFF e Fish TV têm arquivo BR no índice: slug remove "canal/tv".
+br|off|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/brazil/canal-off-br.png
+br|fish|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/brazil/fish-tv-br.png
+# NSports e Racer: sem arquivo no tv-logos; iptv-org .br com in_use=true.
+# NSports.br tem tvg-id exato e já resolve via iptv_org_channel sem alias;
+# o alias cobre os títulos que chegam sem tvg-id útil (EsportesPPV).
+br|nsports|https://i.imgur.com/7QnJojr.png
+br|racer-brasil|https://i.imgur.com/4eaKYJu.png
+br|racer|https://i.imgur.com/4eaKYJu.png
+# UFC: sem feed BR em nenhum índice; mesma marca, feed US (arte única;
+# Fight Pass usa a sua; colisão documentada para o rótulo genérico).
+br|ufc|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/united-states/ufc-us.png
+br|ufc-br|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/united-states/ufc-us.png
+br|ufc-fight-pass-02|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/united-states/ufc-fight-pass-us.png
+# FIFA+: FAST global (slugs por idioma observados no functional); sem feed BR.
+# Arte única do iptv-org (FIFAPlus.uk, wikimedia, in_use=true); colisão
+# documentada entre PT/FR/ES/MX/US — todas apontam para a mesma arte.
+br|fifa|https://upload.wikimedia.org/wikipedia/commons/thumb/9/9c/FIFA%2B_(2025).svg/960px-FIFA%2B_(2025).svg.png
+br|fifa-plus-br|https://upload.wikimedia.org/wikipedia/commons/thumb/9/9c/FIFA%2B_(2025).svg/960px-FIFA%2B_(2025).svg.png
+br|fifa-women|https://upload.wikimedia.org/wikipedia/commons/thumb/9/9c/FIFA%2B_(2025).svg/960px-FIFA%2B_(2025).svg.png
+br|fifa-pt|https://upload.wikimedia.org/wikipedia/commons/thumb/9/9c/FIFA%2B_(2025).svg/960px-FIFA%2B_(2025).svg.png
+br|fifa-fr|https://upload.wikimedia.org/wikipedia/commons/thumb/9/9c/FIFA%2B_(2025).svg/960px-FIFA%2B_(2025).svg.png
+br|fifa-de|https://upload.wikimedia.org/wikipedia/commons/thumb/9/9c/FIFA%2B_(2025).svg/960px-FIFA%2B_(2025).svg.png
+br|fifa-it|https://upload.wikimedia.org/wikipedia/commons/thumb/9/9c/FIFA%2B_(2025).svg/960px-FIFA%2B_(2025).svg.png
+br|fifa-mx|https://upload.wikimedia.org/wikipedia/commons/thumb/9/9c/FIFA%2B_(2025).svg/960px-FIFA%2B_(2025).svg.png
+br|fifa-us|https://upload.wikimedia.org/wikipedia/commons/thumb/9/9c/FIFA%2B_(2025).svg/960px-FIFA%2B_(2025).svg.png
+br|fifa-fi|https://upload.wikimedia.org/wikipedia/commons/thumb/9/9c/FIFA%2B_(2025).svg/960px-FIFA%2B_(2025).svg.png
+br|fifa-pl|https://upload.wikimedia.org/wikipedia/commons/thumb/9/9c/FIFA%2B_(2025).svg/960px-FIFA%2B_(2025).svg.png
+br|fifa-es-latam|https://upload.wikimedia.org/wikipedia/commons/thumb/9/9c/FIFA%2B_(2025).svg/960px-FIFA%2B_(2025).svg.png
+br|fifa-en-espanol-es|https://upload.wikimedia.org/wikipedia/commons/thumb/9/9c/FIFA%2B_(2025).svg/960px-FIFA%2B_(2025).svg.png
+br|fifa-en-espanol-us|https://upload.wikimedia.org/wikipedia/commons/thumb/9/9c/FIFA%2B_(2025).svg/960px-FIFA%2B_(2025).svg.png
+br|fifa-french|https://upload.wikimedia.org/wikipedia/commons/thumb/9/9c/FIFA%2B_(2025).svg/960px-FIFA%2B_(2025).svg.png
+br|fifa-hispanic-america|https://upload.wikimedia.org/wikipedia/commons/thumb/9/9c/FIFA%2B_(2025).svg/960px-FIFA%2B_(2025).svg.png
+br|fifa-italy|https://upload.wikimedia.org/wikipedia/commons/thumb/9/9c/FIFA%2B_(2025).svg/960px-FIFA%2B_(2025).svg.png
+br|fifa-portuguese|https://upload.wikimedia.org/wikipedia/commons/thumb/9/9c/FIFA%2B_(2025).svg/960px-FIFA%2B_(2025).svg.png
+br|fifa-women-fi|https://upload.wikimedia.org/wikipedia/commons/thumb/9/9c/FIFA%2B_(2025).svg/960px-FIFA%2B_(2025).svg.png
+# GOAT (arte oficial do canal, validada 200 image/png 33 kB em 2026-09-27).
+br|goat|https://canalgoat.com.br/static/img/canal-goat-logo-yellow.png
+br|goat-02|https://canalgoat.com.br/static/img/canal-goat-logo-yellow.png
+br|goat-br-alt-h265|https://canalgoat.com.br/static/img/canal-goat-logo-yellow.png
+# Desimpedidos (arte oficial, validada 200 image/png 23 kB em 2026-09-27).
+br|desimpedidos|https://www.desimpedidos.com.br/assets/logos/LOGO_DESIMPEDIDOS_BRANCO.png
+br|desimpedidos-br|https://www.desimpedidos.com.br/assets/logos/LOGO_DESIMPEDIDOS_BRANCO.png
+br|desimpedidos-h265-br|https://www.desimpedidos.com.br/assets/logos/LOGO_DESIMPEDIDOS_BRANCO.png
+# Nosso Futebol = nome antigo da SportyNet (arte oficial wikimedia, sem
+# rastreador; validada 200 image/svg+xml em 2026-09-27). Alias duplo: o nome
+# antigo observado e o nome atual.
+br|nosso-futebol|https://upload.wikimedia.org/wikipedia/commons/0/00/Logotipo_da_SportyNet.svg
+br|sportynet|https://upload.wikimedia.org/wikipedia/commons/0/00/Logotipo_da_SportyNet.svg
+# ── Global / US / UK esportivos (mesma regra: só MESMA marca) ──
+# tvg-id .us/.uk resolve sozinho via iptv_org_channel; o alias cobre os
+# títulos que chegam sem tvg-id útil (slugs genéricos de lista).
+# ESPN US numeradas distintas (tv-logos não tem; iptv-org oficial in_use).
+us|espnews|https://upload.wikimedia.org/wikipedia/commons/thumb/1/1b/ESPNews.svg/960px-ESPNews.svg.png
+us|espnu|https://i.imgur.com/HiBrysh.png
+us|espn8-the-ocho|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/international/espn-int.png
+us|espn-usa|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/international/espn-int.png
+# Ligas US (logos oficiais do iptv-org, validadas 200 em 2026-09-27).
+us|nba|https://upload.wikimedia.org/wikipedia/en/thumb/d/d2/NBA_TV.svg/960px-NBA_TV.svg.png
+us|nfl-channel|https://i.imgur.com/mPGtwAP.png
+us|nfl-network|https://upload.wikimedia.org/wikipedia/en/thumb/8/8f/NFL_Network_logo.svg/960px-NFL_Network_logo.svg.png
+# beIN / Fubo / SportsGrid / NBCSportsNOW (mesma marca do título).
+us|bein-sports-xtra|https://i.imgur.com/RLrMBlm.png
+us|bein-sports-xtra-en-espanol|https://i.imgur.com/RLrMBlm.png
+us|fubo-sports-network|https://upload.wikimedia.org/wikipedia/commons/thumb/e/e3/Fubo_Sports_Network_2023_Logo.webp/960px-Fubo_Sports_Network_2023_Logo.webp.png
+us|sportsgrid|https://i.imgur.com/ulGKX30.png
+us|nbc-sports-now|https://i.imgur.com/EzNf2Yx.png
+# Lutas US (mesma marca; PFLMMA/Racer têm tvg-id exato no iptv-org).
+us|pfl-mma|https://provider-static.plex.tv/epg/cms/production/96dd0531-b500-4bd4-93ca-763cbf46defe/1500x1000_PFL_SHIELD_DARK_BG_-_Allie_Dinsmore.png
+us|wwe-network|https://upload.wikimedia.org/wikipedia/commons/thumb/8/88/WWE_Network_logo.svg/500px-WWE_Network_logo.svg.png
+us|racer-network|https://upload.wikimedia.org/wikipedia/en/7/74/Racer_Network.jpg
+us|racer-select|https://i.imgur.com/CurtYvn.png
+# beIN / FIFA em fonte UK sem tvg-id útil (mesma marca).
+uk|bein-sports-xtra|https://i.imgur.com/RLrMBlm.png
+uk|fifa|https://upload.wikimedia.org/wikipedia/commons/thumb/9/9c/FIFA%2B_(2025).svg/960px-FIFA%2B_(2025).svg.png
+uk|fifa-women|https://upload.wikimedia.org/wikipedia/commons/thumb/9/9c/FIFA%2B_(2025).svg/960px-FIFA%2B_(2025).svg.png
+# ESPN LatAm em fonte tv- sem país (mesma marca numerada, feed LAM).
+tv|espn-2-centro|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/world-latin-america/espn-2-lam.png
+tv|espn-2-latin|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/world-latin-america/espn-2-lam.png
+tv|espn-2-sur|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/world-latin-america/espn-2-lam.png
+tv|espn-3-centro|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/world-latin-america/espn-3-lam.png
+tv|espn-3-sur|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/world-latin-america/espn-3-lam.png
+tv|espn-4|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/world-latin-america/espn-4-lam.png
+tv|espn-5|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/world-latin-america/espn-5-lam.png
+tv|espn-5-centro|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/world-latin-america/espn-5-lam.png
+tv|espn-5-sur|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/world-latin-america/espn-5-lam.png
+tv|espn-7|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/world-latin-america/espn-7-lam.png
+tv|espn-7-sur|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/world-latin-america/espn-7-lam.png
+tv|espn-centro|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/world-latin-america/espn-lam.png
+tv|espn-chile|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/world-latin-america/espn-lam.png
+tv|tnt-sports|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/world-latin-america/tnt-sports-lam.png
+tv|tnt-sports-premiun|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/world-latin-america/tnt-sports-premium-lam.png
+# ── Leva screenshots (2026-09-27; canais exibidos com bandeira errada) ──
+# AYM Sports é canal MX sem arte em nenhum índice (0 hits em tv-logos e
+# iptv-org). Sem MESMA marca para apontar, fica SEM alias — aliasar com arte
+# de outra marca (ex.: DAZN) violaria a regra do cabeçalho. Slugs mapeados
+# para quando o upstream publicar: aym-sports, aym-sports-2, mx-aym-sports.
+# AYM Sports: arte oficial existe no iptv-org (AyMSports.mx, in_use=true),
+# validada 200 image/png 184 kB. Confirma que é canal MX; o alias cobre as
+# chaves que o pipeline infere errado (fonte br- / grupo "US" genérico).
+mx|aym-sports|https://i.imgur.com/yu3Bpbd.png
+us|aym-sports|https://i.imgur.com/yu3Bpbd.png
+tv|aym-sports-2|https://i.imgur.com/yu3Bpbd.png
+br|mx-aym-sports|https://i.imgur.com/yu3Bpbd.png
+# Fubo Sports Network: uma única arte para os três slugs observados
+# (fubo-sports, fubo-sports-network, ☆ Fubo Sports Network) — era o que
+# fazia o mesmo canal aparecer com duas artes diferentes na UI.
+us|fubo-sports|https://upload.wikimedia.org/wikipedia/commons/thumb/e/e3/Fubo_Sports_Network_2023_Logo.webp/960px-Fubo_Sports_Network_2023_Logo.webp.png
+br|fubo-sports-network|https://upload.wikimedia.org/wikipedia/commons/thumb/e/e3/Fubo_Sports_Network_2023_Logo.webp/960px-Fubo_Sports_Network_2023_Logo.webp.png
+# Choppertown (iptv-org Choppertown.us, in_use=true; 200 imagem/png 43 kB).
+us|choppertown|https://i.imgur.com/U6cu5Ms.png
+br|choppertown-eua|https://i.imgur.com/U6cu5Ms.png
+br|choppertown-link-3|https://i.imgur.com/U6cu5Ms.png
+# FightBox: arte internacional no tv-logos (marca única, sem feed BR).
+nl|fightbox|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/international/fightbox-int.png
+br|fightbox|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/international/fightbox-int.png
+# FOX Sports: EUA usa a arte US; a família LAM/MX mantém a arte LAM (o MX
+# não tem arte por número no índice, só fox-sports-premium-mx).
+us|fox-sports|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/united-states/fox-sports-us.png
+us|fox-sports-1|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/united-states/fox-sports-1-us.png
+tv|fox-sports-2|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/world-latin-america/fox-sports-2-lam.png
+tv|fox-sports-3|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/world-latin-america/fox-sports-3-lam.png
+mx|fox-sports-2-mx-gua1|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/world-latin-america/fox-sports-2-lam.png
+mx|fox-sports-2-mx-gua5|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/world-latin-america/fox-sports-2-lam.png
+mx|fox-sports-mx-hon1|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/world-latin-america/fox-sports-lam.png
+mx|fox-sports-premium-gua5|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/mexico/fox-sports-premium-mx.png
+# FTF Sports (iptv-org FTFSports.us, in_use=true; 200 imagem/png 16 kB).
+us|ftf-sports|https://i.imgur.com/yvUjOI3.png
+br|ftf-sports-eua-2|https://i.imgur.com/yvUjOI3.png
+# NBC Sports NOW (iptv-org NBCSportsNOW.us) e NBC Sports base (tv-logos US).
+tv|nbc-sports-now|https://i.imgur.com/EzNf2Yx.png
+pt|nbc-sports|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/united-states/nbc-sports-us.png
+# Motorvision TV: marca alemã; arte DE do tv-logos para todas as chaves que o
+# pipeline infere errado (br- de agregadores, "Portugal Esportes" → pt).
+de|motorvision|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/germany/motorvision-tv-de.png
+br|motorvision|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/germany/motorvision-tv-de.png
+pt|motorvision|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/germany/motorvision-tv-de.png
+br|motorvision-pt|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/germany/motorvision-tv-de.png
+br|motorvision-2|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/germany/motorvision-tv-de.png
+br|motorvision-3|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/germany/motorvision-tv-de.png
+br|motorvision-4|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/germany/motorvision-tv-de.png
+br|motorvision-10|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/germany/motorvision-tv-de.png
+br|motorvision-14|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/germany/motorvision-tv-de.png
+br|motorvision-15|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/germany/motorvision-tv-de.png
+br|motorvision-castelano-y-ingles|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/germany/motorvision-tv-de.png
+br|motorvision-castelano-y-ingles-link-2|https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/germany/motorvision-tv-de.png
+# NHRA (iptv-org NHRATV.us, in_use=true; 200 imagem/png 120 kB).
+us|nhra|https://i.imgur.com/jZgcm4k.png
+us|nhra-tv|https://i.imgur.com/jZgcm4k.png
+br|nhra|https://i.imgur.com/jZgcm4k.png
+br|nhra-championship-drag-racing-1|https://i.imgur.com/jZgcm4k.png
+br|nhra-championship-drag-racing-2|https://i.imgur.com/jZgcm4k.png
+br|nhra-championship-drag-racing-3|https://i.imgur.com/jZgcm4k.png
+br|nhra-championship-drag-racing-5|https://i.imgur.com/jZgcm4k.png
+# Slopes (iptv-org SlopesTV.us, in_use=true; 200 imagem/png 25 kB). O slug de
+# "Slopes TV (720p)" colapsa para `slopes` (o sufixo `tv` é removido por
+# _logo_slug), então a mesma chave cobre o rótulo com e sem "TV".
+us|slopes|https://i.imgur.com/8bzAfgK.png
+br|slopes|https://i.imgur.com/8bzAfgK.png
+br|slopes-galxy-2|https://i.imgur.com/8bzAfgK.png
+br|slopes-galxy-3|https://i.imgur.com/8bzAfgK.png
+# Rugby Zone TV (iptv-org RugbyZoneTV.fr, in_use=true; 200 imagem/png 13 kB).
+us|rugby-zone|https://i.imgur.com/wVCxf9s.png
+# SEM arte em nenhum índice (0 hits em tv-logos e iptv-org) — ficam sem alias
+# para não violar a regra do cabeçalho. Slugs observados para quando houver
+# arte oficial: rugbypass (br/be/uk, RugbyPass TV) e golfpass (us, GolfPass —
+# Golf Channel tem arte própria, mas é OUTRA marca).

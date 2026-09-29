@@ -12,7 +12,6 @@ import re
 import socket
 import tempfile
 import time
-import unicodedata
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -25,6 +24,25 @@ import aiohttp
 from aiohttp.abc import ResolveResult
 
 from iptv_http import build_dns_resolver
+
+# Vocabulário de slugs compartilhado com a curadoria de país
+# (config/channel_countries.txt, lida por iptv_catalog): uma implementação só,
+# senão o mesmo título geraria slugs diferentes nos dois arquivos de curadoria.
+# Os nomes privados viram alias para não quebrar os importers históricos
+# (iptv_pipeline importa `_logo_slug`, `_denoise_logo_title`,
+# `_source_noise_tokens`) nem os testes.
+from iptv_slug import (
+    denoise_logo_title,
+    logo_slug,
+    lookup_slugs,
+    source_noise_tokens,
+)
+
+# Aliases privados históricos: iptv_pipeline e os testes importam por estes
+# nomes, então o movimento para iptv_slug não pode quebrar a assinatura.
+_denoise_logo_title = denoise_logo_title
+_logo_slug = logo_slug
+_source_noise_tokens = source_noise_tokens
 
 
 @dataclass(frozen=True)
@@ -508,139 +526,6 @@ def normalize_logo_reference(value: str) -> str:
     return cleaned
 
 
-def _logo_slug(value: str) -> str:
-    value = value.replace("&", " and ")
-    ascii_value = (
-        unicodedata.normalize("NFKD", value).encode("ascii", "ignore").decode()
-    )
-    ascii_value = re.sub(
-        r"\b(?:fhd|uhd|hd|sd|4k|backup|live|canal|channel|tv|\d{3,4}p)\b",
-        "",
-        ascii_value.casefold(),
-    )
-    return re.sub(r"[^a-z0-9]+", "-", ascii_value).strip("-")
-
-
-# Ruído de contêiner que vaza de slugs/nomes de fonte para títulos upstream
-# ("brasil br tenorioabs", "playlist m3u8 brasil br iprtl freetv",
-# "... infantil disc iptv nexus repo 002"). Nenhum canal real se chama assim;
-# ``\b`` impede tocar "Discovery" (só "disc" isolado). Usado só em variantes
-# extras de busca — recall aditivo, sem alterar as chaves existentes.
-_LOGO_CONTAINER_NOISE_RE = re.compile(
-    r"\b(?:playlist|playlists|lista|listas|m3u8?|repo|repos|readme|read|raw|"
-    r"github|gitlab|main|master|index|indices|disc|nexus)\b"
-)
-
-# Palavras legítimas que também ocorrem em slugs de fonte e NÃO são ruído
-# (identidade editorial ou cobertas pela chave country separada).
-_LOGO_NOISE_KEEP = frozenset({"global", "iptv", "live", "freetv", "free", "tv"})
-
-
-def _source_noise_tokens(source: str) -> set[str]:
-    """Tokens do slug da fonte candidatos a ruído no título."""
-    return {
-        token
-        for token in re.split(r"[^a-z0-9]+", source.casefold())
-        if len(token) >= 4 and token not in _LOGO_NOISE_KEEP and not token.isdigit()
-    }
-
-
-# Palavras de país que vazam para o título junto com o ruído de contêiner
-# ("jtbc brasil br tenorioabs"). Removidas só na variante denoised (o país já
-# é chave separada da busca), nunca nas chaves atuais.
-_LOGO_COUNTRY_WORDS = {
-    "br": {"brasil", "brazil", "brazilian", "brasileiro", "brasileira", "br"},
-    "us": {"usa", "america", "american", "americana", "americano", "eeuu", "us"},
-    "mx": {"mexico", "mexicano", "mexicana", "mx"},
-    "ar": {"argentina", "argentino", "argentina", "argentine", "ar"},
-    "cl": {"chile", "chileno", "chilena", "cl"},
-    "co": {"colombia", "colombiano", "colombiana", "co"},
-    "ve": {"venezuela", "venezolano", "venezolana", "ve"},
-    "pe": {"peru", "peruano", "peruana", "pe"},
-    "pt": {"portugal", "portugues", "portuguesa", "pt"},
-    "es": {"espana", "spain", "spanish", "espanhol", "espanhola", "es"},
-    "it": {"italia", "italy", "italiano", "italiana", "it"},
-    "fr": {"franca", "france", "french", "frances", "fr"},
-    "uk": {"uk", "britain", "british", "england", "english", "reino", "unido"},
-    "gb": {"gb", "britain", "british", "england", "english", "reino", "unido"},
-    "de": {"germany", "deutschland", "german", "alemao", "alema", "de"},
-    "ru": {"russia", "russian", "russo", "russa", "ru"},
-    "ua": {"ukraine", "ucrania", "ucraniano", "ucraniana", "ua"},
-    "in": {"india", "indian", "indio", "in"},
-    "ca": {"canada", "canadian", "canadense", "ca"},
-}
-
-
-# Geo global aplicada SOMENTE em títulos já comprovadamente poluídos (com
-# ruído de fonte/contêiner). Títulos limpos ("TV Brasil") nunca são tocados,
-# então não há regressão nos acertos atuais: o pior caso de um falso positivo
-# é uma variante extra que erra como as demais. Necessário porque parte do
-# upstream rotula o país errado (ex.: "jtbc brasil br tenorioabs" com
-# country=us), onde o mapa por código não alcança "brasil"/"br".
-_LOGO_GEO_GLOBAL = frozenset(
-    {
-        "brasil",
-        "brazil",
-        "brasileiro",
-        "brasileira",
-        "br",
-        "portugal",
-        "mexico",
-        "argentina",
-        "chile",
-        "colombia",
-        "venezuela",
-        "peru",
-        "uruguai",
-        "paraguai",
-        "espana",
-        "spain",
-        "italia",
-        "italy",
-        "franca",
-        "france",
-        "alemanha",
-        "deutschland",
-        "usa",
-        "america",
-        "europa",
-        "latina",
-        "latin",
-        "latino",
-    }
-)
-
-
-def _denoise_logo_title(title: str, noise: set[str], country_code: str = "") -> str:
-    """Remove do título tokens de ruído (fonte + contêiner + país)."""
-    import unicodedata as _unicodedata
-
-    folded = _unicodedata.normalize("NFKD", title.casefold())
-    folded = "".join(ch for ch in folded if not _unicodedata.combining(ch))
-    folded = re.sub(r"\s+", " ", folded).strip()
-    text = folded
-    if noise:
-        pattern = r"\b(?:" + "|".join(sorted(re.escape(tok) for tok in noise)) + r")\b"
-        text = re.sub(pattern, " ", text)
-    text = _LOGO_CONTAINER_NOISE_RE.sub(" ", text)
-    text = re.sub(r"\s+", " ", text).strip()
-    if text == folded:
-        return folded
-    # Título poluído confirmado: aplica o geo do código e, em seguida, o geo
-    # global para alcançar palavras de país com rótulo errado no upstream.
-    # Títulos limpos retornam intactos acima: nenhuma chave nova é criada.
-    geo = _LOGO_COUNTRY_WORDS.get((country_code or "").casefold(), set())
-    if geo:
-        pattern = r"\b(?:" + "|".join(sorted(re.escape(tok) for tok in geo)) + r")\b"
-        text = re.sub(pattern, " ", text)
-        text = re.sub(r"\s+", " ", text).strip()
-    pattern = r"\b(?:" + "|".join(sorted(_LOGO_GEO_GLOBAL)) + r")\b"
-    text = re.sub(pattern, " ", text)
-    # Números avulsos de lote ("repo 002") também são contêiner.
-    text = re.sub(r"\b\d{2,}\b", " ", text)
-    return re.sub(r"\s+", " ", text).strip()
-
-
 def load_logo_aliases(path: Path) -> dict[str, dict[str, list[str]]]:
     """Carrega aliases exatos de logo (`country|slug|url`).
 
@@ -668,34 +553,9 @@ def load_logo_aliases(path: Path) -> dict[str, dict[str, list[str]]]:
     return aliases
 
 
-def _logo_lookup_slugs(
-    title: str, tvg_id: str, country_code: str, source: str = ""
-) -> list[str]:
-    """Extrai aliases determinísticos sem fazer correspondência fuzzy."""
-    primary_title = title.split("•", 1)[0]
-    channel_title = primary_title.split(" | ", 1)[0]
-    tvg_without_country = re.sub(r"\.[a-z]{2,3}(?:\([^)]*\))?$", "", tvg_id.casefold())
-    values = [
-        _logo_slug(title),
-        _logo_slug(primary_title),
-        _logo_slug(channel_title),
-        _logo_slug(tvg_without_country),
-    ]
-    # Variante com ruído de contêiner removido (slugs de fonte vazados para o
-    # título + generics de playlist). Aditiva: nunca remove as chaves acima,
-    # só acrescenta chances de acerto para títulos como "jtbc brasil br
-    # tenorioabs" ou "... disc iptv nexus repo 002".
-    denoised = _denoise_logo_title(title, _source_noise_tokens(source), country_code)
-    if denoised and denoised.casefold() != title.casefold():
-        values.append(_logo_slug(denoised))
-        values.append(_logo_slug(denoised.split("•", 1)[0].split(" | ", 1)[0]))
-    code_prefix = f"{country_code}-"
-    values.extend(
-        value.removeprefix(code_prefix)
-        for value in list(values)
-        if value.startswith(code_prefix)
-    )
-    return list(dict.fromkeys(value for value in values if value))
+# O corpo do lookup mora em iptv_slug.lookup_slugs; o alias mantém o nome
+# histórico que logo_candidates e os testes usam.
+_logo_lookup_slugs = lookup_slugs
 
 
 def logo_candidates(
@@ -735,12 +595,17 @@ def logo_candidates(
     if alias_index:
         # Alias exato curado por humano: mesma confiança do índice (3), mas
         # avaliado antes por ser decisão explícita, não casamento textual.
-        for slug in slugs:
-            for url in alias_index.get(code, {}).get(slug, ()):
-                if all(url != value[0] for value in values):
-                    values.append((url, "curated_alias", 3))
-                if len(values) >= limit:
-                    return values[:limit]
+        # A curadoria usa "uk" e o catálogo grava "gb" para o mesmo mercado.
+        country_codes = (
+            (code, "uk") if code == "gb" else (code, "gb") if code == "uk" else (code,)
+        )
+        for country in country_codes:
+            for slug in slugs:
+                for url in alias_index.get(country, {}).get(slug, ()):
+                    if all(url != value[0] for value in values):
+                        values.append((url, "curated_alias", 3))
+                    if len(values) >= limit:
+                        return values[:limit]
     if index is None:
         return values[:limit]
     urls = index.lookup(code, slugs)

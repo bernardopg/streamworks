@@ -413,8 +413,93 @@ def test_canonical_taxonomy_covers_multilingual_groups_and_labels_them():
     assert canonical_group_label("kids", "br") == "Infantil"
     # Sem gênero, o país ainda separa; sem país, um balde único e explícito.
     assert canonical_group_label("unknown", "br") == "Brasil"
+
+
+def test_country_from_explicit_group_and_tvg_id_token_beats_source_prefix():
+    """Agregador br- que republica canal de fora não carimba o canal como BR.
+
+    ``br-tenorioabs``/``br-meutedio`` são fontes brasileiras; o canal que elas
+    republicam tem o país no grupo (``iptv-group="US"``) ou no fim do tvg-id
+    (``...-fubo-sports-us``). Sem esses dois sinais, a classificação caía na
+    convenção do prefixo da fonte e todo canal estrangeiro dessas listas
+    aparecia com bandeira do Brasil no Hub.
+    """
+    cases = (
+        # Grupo que é exatamente a sigla do mercado.
+        # A curadoria da marca mexicana vence o balde genérico "US".
+        ("AYM Sports", {"tvg-id": "aymsports"}, "US", "mx"),
+        ("FOX Sports", {}, "US", "us"),
+        ("NHRA TV", {"tvg-id": "nhratv"}, "US", "us"),
+        # Último token do tvg-id no formato das fontes agregadoras (grupo sem
+        # país, senão o sinal forte mascararia o teste).
+        (
+            "fubo Sports",
+            {"tvg-id": "br-tenorioabs-fubo-sports-us"},
+            "Others",
+            "us",
+        ),
+        (
+            "NBC Sports NOW",
+            {"tvg-id": "br-tenorioabs-nbc-sports-now-us"},
+            "Others",
+            "us",
+        ),
+        # País escrito no título em português ("Choppertown | EUA").
+        ("Choppertown | EUA", {}, "Esportes em inglês", "us"),
+        # Sigla de país abrindo o título ("MX AYM SPORTS").
+        ("MX AYM SPORTS", {}, "Uncategorized", "mx"),
+    )
+    for title, attrs, group, expected in cases:
+        category = classify_category(title, attrs, group, "br-tenorioabs")
+        assert category.country == expected, (title, category.country)
+
+
+def test_country_weak_signals_stay_curated_and_do_not_invent_countries():
+    """Rótulos de 2 letras fora do conjunto curado não viram país.
+
+    "TV" é Tuvalu e "NO" é Noruega na tabela ISO, mas são rótulos operacionais
+    reais nas fontes LatAm: aceitar qualquer sigla transformaria o grupo "TV"
+    em bandeira de Tuvalu. O conjunto curado limita os sinais fracos.
+    """
+    assert classify_category("ESPN Deportes", {}, "TV", "").country == "unknown"
+    assert (
+        classify_category("Canal X", {"tvg-id": "fonte-canal-x-tv"}, "TV", "").country
+        == "unknown"
+    )
+    assert classify_category("Canal X", {}, "UK", "br-agg").country == "gb"
+    assert (
+        classify_category(
+            "Canal X", {"tvg-id": "br-agg-canal-x-uk"}, "Others", "br-agg"
+        ).country
+        == "gb"
+    )
+    # Canais brasileiros seguem brasileiros: o prefixo da fonte continua valendo
+    # quando nenhum sinal melhor aparece.
+    assert (
+        classify_category("Canal Goat 02 HD", {}, "Esportes PPV", "br-galsfw").country
+        == "br"
+    )
+    assert (
+        classify_category("DESIMPEDIDOS", {}, "TV AO VIVO", "br-newclews").country
+        == "br"
+    )
     assert canonical_group_label("unknown", "zz") == "ZZ"
     assert canonical_group_label("unknown", "unknown") == "Geral"
+
+
+def test_country_curation_parses_valid_rows_and_matches_parenthesized_usa(tmp_path):
+    path = tmp_path / "channel_countries.txt"
+    path.write_text("us|slopes\nxx|erro\nmalformada\n", encoding="utf-8")
+    curated = iptv_catalog.load_channel_countries(path)
+    assert curated == {"slopes": "us"}
+    assert iptv_catalog.channel_country("Slopes (USA)", curation=curated) == "us"
+    assert iptv_catalog.channel_country("Slopes (USA) (🇺🇸)", curation=curated) == "us"
+    assert (
+        classify_category(
+            "Slopes (USA)", {"tvg-country": "BR"}, "Others", "br-agg"
+        ).country
+        == "us"
+    )
 
 
 def test_catalog_v4_migration_deduplicates_origin_payloads(

@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 
 import control_room_server as crs
+import iptv_catalog
 
 
 def _write_snapshot(
@@ -138,6 +139,39 @@ def test_profiles_mtime_and_profiles_file_tolerate_missing_paths(tmp_path, monke
     assert store._load_profiles() == []
     (tmp_path / "profiles.json").write_text('[{"name": "familia"}]', encoding="utf-8")
     assert store._load_profiles() == [{"name": "familia"}]
+
+
+def test_channel_store_overrides_stale_country_and_reloads_curation(
+    snapshot_env, monkeypatch, tmp_path
+):
+    playlist = snapshot_env["current"] / "functional.m3u"
+    playlist.write_text(
+        '#EXTM3U\n#EXTINF:-1 iptv-group-raw="US" iptv-source="br-agg",FOX Sports\n'
+        "https://stream.example/fox.m3u8\n"
+        '#EXTINF:-1 iptv-source="br-agg" tvg-country="BR",Slopes (USA)\n'
+        "https://stream.example/slopes.m3u8\n",
+        encoding="utf-8",
+    )
+    curation = tmp_path / "channel_countries.txt"
+    curation.write_text("us|slopes\n", encoding="utf-8")
+    monkeypatch.setattr(crs, "COUNTRY_CURATION_PATH", curation)
+    monkeypatch.setattr(iptv_catalog, "COUNTRY_CURATION_PATH", curation)
+    store = crs.ChannelStore()
+    monkeypatch.setattr(
+        store,
+        "_catalog_metadata",
+        lambda _run_id, _urls: {"https://stream.example/fox.m3u8": {"country": "br"}},
+    )
+    store.refresh()
+    countries = {ch["raw_title"]: ch["catalog"]["country"] for ch in store._channels}
+    assert countries == {"FOX Sports": "US", "Slopes (USA)": "us"}
+
+    store._v2_generations["old"] = {"run_id": "old"}
+    curation.write_text("mx|slopes\n# nova curadoria\n", encoding="utf-8")
+    store.refresh()
+    countries = {ch["raw_title"]: ch["catalog"]["country"] for ch in store._channels}
+    assert countries == {"FOX Sports": "US", "Slopes (USA)": "mx"}
+    assert not store._v2_generations
 
 
 def test_catalog_metadata_is_empty_without_run_id_or_database(snapshot_env):
