@@ -382,6 +382,16 @@ o socket Docker do host; isso equivale a acesso root ao host. Aceite somente
 jobs do projeto confiável e mantenha branches/tags protegidas para segredos de
 release.
 
+O runner e os containers de job resolvem nomes pelo Unbound (`172.28.0.53`):
+o serviço tem `dns:` no `compose.yml`, e os jobs rodam em
+`network_mode = "streamworks_default"` com `dns = ["172.28.0.53"]` no
+`config.toml`. O `/etc/docker/daemon.json` do host lista `10.64.0.1` (DNS do
+Mullvad) antes de `1.1.1.1`; com a VPN desligada, cada consulta esperava 5 s
+pelo primeiro e o `npx playwright install` do `hub-e2e` estourava o limite de
+30 s. Não resolva isso com `dns-opts timeout:1` no daemon: o DNS embutido
+(`127.0.0.11`) das redes do compose deixa de alcançar o failover e o runner
+perde `gitlab.com` (medido em 2026-09-29).
+
 ## Backup e recuperação
 
 O backup semanal versionado continua criando cópias SQLite consistentes e um tar

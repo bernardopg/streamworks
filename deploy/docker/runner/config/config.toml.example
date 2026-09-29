@@ -20,6 +20,9 @@ shutdown_timeout = 30
     cpus = "5"
     memory = "10g"
     volumes = ["/cache"]
+    # Jobs na rede do compose resolvem pelo Unbound (ver docker-local.md).
+    network_mode = "streamworks_default"
+    dns = ["172.28.0.53"]
     devices = ["/dev/kvm"]
 
   [runners.cache]

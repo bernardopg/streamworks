@@ -184,6 +184,17 @@ services:
   gitlab-runner:
     image: gitlab/gitlab-runner:alpine
     profiles: ["ci"]
+    # Mesmo Unbound dos serviços do pipeline. O daemon.json do host lista
+    # 10.64.0.1 (DNS do Mullvad) antes de 1.1.1.1; com a VPN desligada cada
+    # consulta esperava 5 s pelo primeiro, e o download do Chromium do
+    # Playwright (limite de 30 s) falhava no hub-e2e. O Unbound troca de
+    # upstream sozinho e guarda cache. Os containers de job usam o mesmo
+    # resolvedor por network_mode/dns no runner/config/config.toml.
+    dns:
+      - 172.28.0.53
+    depends_on:
+      unbound:
+        condition: service_healthy
     volumes:
       - ./runner/config:/etc/gitlab-runner
       - /var/run/docker.sock:/var/run/docker.sock
