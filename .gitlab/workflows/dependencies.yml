@@ -3,7 +3,7 @@ renovate:
   # Tag oficial do runner Linux compartilhado gratuito. Todos os demais jobs
   # herdam `ci` e continuam no runner próprio.
   tags: ["saas-linux-small-amd64"]
-  image: renovate/renovate:44.115.0@sha256:8da62a36328dfe84b2dd98e518e0b800a6d123d74eac422570b4abf1cd5bedc8
+  image: renovate/renovate:44.115.13@sha256:0c04185c9e7ea5284da22ea0b2a2c88dcd3687badd8feb6c71691659b380df9b
   interruptible: false
   rules:
     - if: $CI_PIPELINE_SOURCE == "schedule"
