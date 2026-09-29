@@ -7,6 +7,29 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Adicionado
+
+- **Curadoria de país por canal** (`config/channel_countries.txt`, formato
+  `país|slug`): vence todos os sinais automáticos no pipeline, no catálogo e no
+  Control Room, para listas brasileiras que republicam canal de fora sob o
+  prefixo `br-`. Os slugs vêm de `src/iptv_slug.py`, o mesmo vocabulário da
+  curadoria de logo.
+- País do canal também sai do grupo que é só a sigla (`"US"`) e do último token
+  do `tvg-id` (`...-sports-us`), antes do prefixo da fonte.
+
+### Corrigido
+
+- Lista de canais com `#EXT-X-SESSION-DATA` deixou de ser tratada como stream
+  HLS direto: só `#EXT-X-TARGETDURATION` ou `#EXT-X-STREAM-INF` marcam manifesto.
+- Alias de logo curado com `uk` casa com canal gravado como `gb`, e vice-versa.
+
+### Dependências
+
+- Hub: `@types/node` 26.6.3, `typescript-eslint` 8.71.0, `vitest` e
+  `@vitest/coverage-v8` 5.0.2. Python dev: `coverage` 7.16.2, `pytest-mock` 3.16.0.
+- Renovate: `@vitejs/plugin-react` travado em `<6` (exige vite 8, que o
+  electron-vite 5 não aceita) e `multidict` em `<7` (aiohttp 3.14.3 exige `<7.0`).
+
 ## [1.10.0] - 2026-09-25
 
 ### Adicionado

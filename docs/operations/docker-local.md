@@ -327,6 +327,39 @@ app. O Funnel depende
 do host ligado; para disponibilidade 24/7, mantenha esta máquina ligada ou mova
 somente `gateway`/publicação para o `homesystem`.
 
+### Tailscale e Mullvad ao mesmo tempo
+
+O acesso remoto ao host (Serve na porta 8472, Funnel e SSH) passa pelo
+Tailscale, então ligar o Mullvad não pode derrubá-lo. Três peças no host, fora
+deste repositório, garantem isso:
+
+- `/etc/systemd/system/tailscaled.service.d/mullvad-split-tunnel.conf`:
+  `ExecStartPost=mullvad split-tunnel add $MAINPID`. O `tailscaled` sai do
+  túnel, e o plano de controle, o DERP e o UDP direto usam a interface física.
+- `/etc/nftables.d/mullvad-tailscale.nft`, carregado por
+  `tailscale-mullvad.service`: marca com `ct mark 0x00000f41` e
+  `meta mark 0x6d6f6c65` o tráfego de e para `100.64.0.0/10` e
+  `fd7a:115c:a1e0::/48` (entrada só via `tailscale0`). Sem isso, a regra 5209
+  do Mullvad (antes da 5270 do Tailscale) e o firewall dele descartam o tráfego
+  da tailnet. A mesma tabela restaura o `ct mark` que o `CONNMARK` do Tailscale
+  corrompe nos pacotes excluídos.
+- `mullvad lockdown-mode` desligado e LAN sharing em `allow`.
+
+Validado em 2026-09-29 com o Mullvad conectado (`us-mia-wg-001`): iPhone em 4G
+seguiu em conexão direta (28–135 ms) e o `controlplane` respondeu 200. A queda
+de 2026-09-28 não foi do Mullvad: a máquina estava numa rede com inspeção TLS
+Fortinet (`certificate signed by unknown authority` para
+`controlplane.tailscale.com`), que bloqueava o Tailscale antes da VPN subir.
+
+Para testar de longe sem risco de perder o acesso, arme o rollback antes:
+
+```bash
+sudo systemd-run --unit=mullvad-rollback --on-active=100 /usr/bin/mullvad disconnect
+mullvad connect --wait
+tailscale ping -c 3 <peer> && tailscale status
+sudo systemctl stop mullvad-rollback.timer   # só se tudo respondeu
+```
+
 ## GitLab Runner
 
 O runner antigo `streamworks-local-docker` (ID 54297080) estava `stale`; seu

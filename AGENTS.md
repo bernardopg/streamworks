@@ -21,6 +21,19 @@ facts — call `memory_save` to persist them for future sessions.
 
 Memory is your first source of truth for anything not visible in the current conversation.
 
+## Ambiente operacional atual
+
+A produção do StreamWorks roda no Docker **local** definido em
+`deploy/docker/compose.yml`; o droplet é histórico e não é o alvo operacional.
+Antes de analisar runs ou testar fontes, confira os containers em execução e
+os bind mounts efetivos com `docker inspect`. O `config/` do pipeline vem de
+`STREAMWORKS_CONFIG_DIR` em `deploy/docker/.env` (atualmente
+`/home/bitter/.local/share/streamworks-docker/config`), enquanto `data/`,
+`logs/` e `playlists/` são montados deste checkout. Não trate `config/` do
+repositório como configuração efetiva, nem use o droplet para validar o
+pipeline local. Testes de rede e reprodução devem usar o egress do container
+`streamworks-pipeline-runner-1`.
+
 ## O que o CI exige (gate de merge)
 
 O pipeline só passa com os comandos abaixo. Rode-os **antes** de dizer que um
