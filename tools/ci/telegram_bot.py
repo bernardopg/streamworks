@@ -207,13 +207,19 @@ def _terminal_run_observed() -> bool:
         _read_json(ROOT / "data" / "run-state" / "latest-full.json"),
         _read_json(ROOT / "data" / "run-state" / "latest-vod.json"),
     ]
+    # Qualquer ponteiro ainda "running" vence: o daily, a full e o VOD têm
+    # ponteiros próprios, e fechar um run antigo (reconcile de órfão ou
+    # ``run_state finish`` manual) grava ``updated_at`` mais novo que o da full
+    # em curso. Escolher só o mais recente por ``updated_at`` silenciava o
+    # heartbeat de uma full viva (2026-09-29, run a4d99766). Órfão "running"
+    # com lock livre não prende o heartbeat: ``pipeline_running`` já barra.
+    if any(row.get("status") == "running" for row in pointers):
+        return False
     latest = max(
         (row for row in pointers if row),
         key=lambda row: str(row.get("updated_at") or row.get("started_at") or ""),
         default={},
     )
-    if latest.get("status") == "running":
-        return False
     return queue.get("status") in {"completed", "failed", "skipped"} or latest.get(
         "status"
     ) in {"completed", "failed", "skipped", "interrupted"}

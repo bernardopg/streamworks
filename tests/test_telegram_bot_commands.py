@@ -745,3 +745,27 @@ def test_progress_follows_logos_after_second_pass(bot) -> None:
     message, signature = bot._run_progress()
     assert "Etapa atual: logos — 1,500/10,301 (14.6%)" in message
     assert bot._progress_position(signature) == ("logos", 1500, 10301)
+
+
+def test_closing_old_daily_does_not_silence_running_full(bot) -> None:
+    states = bot.ROOT / "data" / "run-state"
+    states.mkdir(parents=True)
+    (states / "latest-full.json").write_text(
+        json.dumps({"status": "running", "updated_at": "2026-09-29T22:43:21+00:00"}),
+        encoding="utf-8",
+    )
+    # Órfão fechado depois do início da full: ``updated_at`` mais novo.
+    (states / "latest-daily.json").write_text(
+        json.dumps(
+            {"status": "interrupted", "updated_at": "2026-09-30T00:13:24+00:00"}
+        ),
+        encoding="utf-8",
+    )
+
+    assert bot._terminal_run_observed() is False
+
+    (states / "latest-full.json").write_text(
+        json.dumps({"status": "completed", "updated_at": "2026-09-30T03:00:00+00:00"}),
+        encoding="utf-8",
+    )
+    assert bot._terminal_run_observed() is True

@@ -25,6 +25,10 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Run daily/full interrompido por parada dos containers não fica mais
   `running` para sempre: o `scheduler` fecha órfãos como `interrupted` ao
   subir (`run_state.py reconcile`), só quando o lock do pipeline está livre.
+- Telegram: fechar um run antigo (reconcile ou `run_state finish` manual) não
+  silencia mais o heartbeat de uma full em curso. O bot tomava o ponteiro com
+  `updated_at` mais novo como o run atual; agora qualquer ponteiro `running`
+  mantém o heartbeat.
 
 ### Alterado
 
