@@ -40,7 +40,9 @@ waited=$(( $(date +%s) - started ))
 echo "=============================================="
 echo "StreamWorks host-block — $(date '+%F %T %Z') (lock aguardado: ${waited}s)"
 
-args=(cli hosts-block --collapse)
+# --with-dead soma os hosts com 0 ok nos últimos 3 runs (min. 100 streams):
+# painel morto nunca "colapsa" e ficava de fora do auto-block.
+args=(cli hosts-block --collapse --with-dead)
 if [ "$APPLY" = "1" ]; then
   args+=(--apply)
 fi
@@ -79,7 +81,7 @@ names = ", ".join(
     for row in rows[:5]
     if isinstance(row, dict)
 )
-print(f"🚫 Auto-block de colapso: {len(rows)} hosts — {names}")
+print(f"🚫 Auto-block de colapso/mortos: {len(rows)} hosts — {names}")
 PY
 )" || summary_rc=$?
 if [ "$summary_rc" -ne 0 ] && [ "$summary_rc" -ne 3 ]; then

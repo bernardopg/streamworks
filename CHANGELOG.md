@@ -35,6 +35,13 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Watchdog: orçamento do `catalog.db` sobe de 6 GiB para 12 GiB
   (`IPTV_CATALOG_WARN_BYTES`). Os ~9 GB atuais são a janela útil de 10 runs,
   sem página livre para recuperar com VACUUM.
+- Auto-block diário (`host_block_remote.sh`) passa a usar
+  `hosts-block --collapse --with-dead`: hosts com 0 ok nos últimos 3 runs
+  entram com o mesmo TTL de 14 dias. Painel morto nunca "colapsa" e ficava fora.
+- Fontes: 23 listas novas (`disc26-*`) achadas por busca reversa dos hosts
+  produtivos da full `a4d99766` em repositórios com push em 2026; 12 hosts
+  mortos (~28 mil URLs, 404/403/sem resposta direto e via VPN) bloqueados até
+  2026-10-14.
 
 ### Dependências
 

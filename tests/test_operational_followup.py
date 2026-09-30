@@ -49,7 +49,8 @@ def test_host_block_notifies_the_hosts_it_applied(tmp_path: Path) -> None:
 
     assert result.returncode == 0
     assert (
-        "Auto-block de colapso: 2 hosts — one.test (3), two.test (1)" in result.stdout
+        "Auto-block de colapso/mortos: 2 hosts — one.test (3), two.test (1)"
+        in result.stdout
     )
     assert "Auto-block de hosts" in (tmp_path / "notifications.log").read_text()
 

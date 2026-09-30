@@ -153,6 +153,37 @@ def test_hosts_block_targets_single_host(monkeypatch) -> None:
     assert applied_rows == [[{"host": "jmp2.uk"}]]
 
 
+def test_hosts_block_collapse_with_dead_merges_zero_ok_hosts(monkeypatch) -> None:
+    monkeypatch.setattr(
+        iptv_ops, "suggest_collapsed_hosts", lambda **_: [{"host": "fell.test"}]
+    )
+    monkeypatch.setattr(
+        iptv_ops,
+        "suggest_blocked_hosts",
+        lambda **_: [{"host": "fell.test"}, {"host": "dead.test", "streams": 900}],
+    )
+    applied = []
+    monkeypatch.setattr(
+        iptv_ops,
+        "apply_blocked_hosts",
+        lambda rows, ttl_days=None: applied.append((rows, ttl_days)) or len(rows),
+    )
+    args = argparse.Namespace(
+        host=None,
+        collapse=True,
+        with_dead=True,
+        runs=3,
+        floor=50,
+        drop_pct=90.0,
+        min_streams=100,
+        ttl_days=14,
+        apply=True,
+    )
+    done = iptv_ops._cmd_hosts_block(args)
+    assert [row["host"] for row in done["hosts"]] == ["fell.test", "dead.test"]
+    assert applied[0][1] == 14
+
+
 def test_quarantine_check_filters_by_source(monkeypatch) -> None:
     # F3: botão inline quarentena só a fonte nomeada, não todas as sugeridas.
     monkeypatch.setattr(

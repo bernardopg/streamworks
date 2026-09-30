@@ -1463,6 +1463,19 @@ def _cmd_hosts_block(args: argparse.Namespace) -> dict[str, Any]:
         suggestions = suggest_collapsed_hosts(
             runs=args.runs, floor=args.floor, drop_pct=args.drop_pct
         )
+        if getattr(args, "with_dead", False):
+            # Painéis que nunca responderam (0 ok na janela) não "colapsam": sem
+            # pico não há queda. Na full a4d99766 (2026-09-29) onze hosts assim
+            # somaram ~28 mil URLs e ~25 min de preflight em rodadas de
+            # reenfileiramento por circuito. Entram com o mesmo TTL.
+            seen = {str(row.get("host")) for row in suggestions}
+            suggestions += [
+                row
+                for row in suggest_blocked_hosts(
+                    runs=args.runs, min_streams=args.min_streams
+                )
+                if str(row.get("host")) not in seen
+            ]
         if not args.apply:
             return {
                 "mode": "dry-run",
@@ -2513,6 +2526,11 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         default=14,
         help="dias até reavaliar o auto-bloqueio de colapso (padrão: 14)",
+    )
+    p.add_argument(
+        "--with-dead",
+        action="store_true",
+        help="com --collapse, inclui hosts com 0 ok na janela (mesmo TTL)",
     )
     p.add_argument(
         "--host",
