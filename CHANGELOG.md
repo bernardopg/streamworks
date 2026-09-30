@@ -22,6 +22,9 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Lista de canais com `#EXT-X-SESSION-DATA` deixou de ser tratada como stream
   HLS direto: só `#EXT-X-TARGETDURATION` ou `#EXT-X-STREAM-INF` marcam manifesto.
 - Alias de logo curado com `uk` casa com canal gravado como `gb`, e vice-versa.
+- Run daily/full interrompido por parada dos containers não fica mais
+  `running` para sempre: o `scheduler` fecha órfãos como `interrupted` ao
+  subir (`run_state.py reconcile`), só quando o lock do pipeline está livre.
 
 ### Dependências
 

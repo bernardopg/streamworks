@@ -83,7 +83,16 @@ services:
     # O daemon cron do sistema precisa de root para ler /etc/cron.d; os jobs
     # em si rodam como `streamworks` (campo usuário do streamworks.cron).
     user: root
-    command: ["cron", "-f", "-L", "15"]
+    # Antes do cron, fecha runs que ficaram "running" porque o container parou
+    # no meio (SIGKILL não passa por trap). Só age com o lock do pipeline livre.
+    command:
+      - /bin/sh
+      - -c
+      - >-
+        su -s /bin/sh streamworks -c
+        '/opt/streamworks/.venv/bin/python /opt/streamworks/tools/ci/run_state.py reconcile'
+        || true;
+        exec cron -f -L 15
     cpus: 10.0
     mem_limit: 30g
     stop_grace_period: 2m

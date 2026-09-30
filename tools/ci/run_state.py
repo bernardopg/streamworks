@@ -9,6 +9,7 @@ ponteiro ``latest-<kind>.json`` atualizado a cada transição.
 from __future__ import annotations
 
 import argparse
+import fcntl
 import json
 import os
 import tempfile
@@ -158,6 +159,50 @@ def record_finish(
     return payload
 
 
+def reconcile_orphans(
+    root: Path, lock_path: Path, kinds: tuple[str, ...] = ("daily", "full")
+) -> list[str]:
+    """Fecha como ``interrupted`` runs ``running`` sem dono vivo.
+
+    Daily e full só gravam ``running`` segurando o flock do pipeline. Parar os
+    containers mata os jobs do cron com SIGKILL (o cron não repassa o SIGTERM),
+    então nenhum trap chega a gravar o estado terminal e o watchdog acusava
+    "preso em running" para sempre. Se o lock está livre, ninguém executa: todo
+    ``running`` desses tipos é órfão. Lock ocupado significa run vivo, e nada
+    é tocado.
+    """
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    closed: list[str] = []
+    with lock_path.open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return closed
+        for path in sorted(_state_dir(root).glob("run-*.json")):
+            payload = _read(path)
+            if payload.get("status") != "running" or payload.get("kind") not in kinds:
+                continue
+            payload.update(
+                {
+                    "status": "interrupted",
+                    "exit_code": 137,
+                    "reason": "orphaned_after_restart",
+                    "finished_at": now_iso(),
+                }
+            )
+            # ``updated_at`` fica como estava: ``latest()`` ordena por ele, e
+            # fechar um órfão antigo não pode fazê-lo passar à frente de um run
+            # mais novo.
+            _atomic_write(path, payload)
+            # O ponteiro só acompanha se ainda aponta para este run: fechar um
+            # órfão antigo não pode esconder um run mais novo.
+            pointer = _state_dir(root) / f"latest-{payload['kind']}.json"
+            if _read(pointer).get("run_id") == payload["run_id"]:
+                _atomic_write(pointer, payload)
+            closed.append(str(payload["run_id"]))
+    return closed
+
+
 def latest(root: Path, kind: str, *, terminal_only: bool = False) -> dict[str, Any]:
     if kind not in RUN_KINDS:
         raise ValueError(f"kind inválido: {kind}")
@@ -216,6 +261,19 @@ def _parser() -> argparse.ArgumentParser:
     finish.add_argument("--reason", default="")
     finish.add_argument("--finished-at")
 
+    reconcile = sub.add_parser(
+        "reconcile", help="fecha runs running órfãos quando o lock está livre"
+    )
+    reconcile.add_argument(
+        "--lock",
+        type=Path,
+        default=Path(
+            os.environ.get(
+                "STREAMWORKS_PIPELINE_LOCK", "/run/lock/streamworks-pipeline.lock"
+            )
+        ),
+    )
+
     show = sub.add_parser("latest")
     show.add_argument("--kind", choices=sorted(RUN_KINDS), required=True)
     show.add_argument("--terminal-only", action="store_true")
@@ -264,6 +322,10 @@ def main() -> int:
             reason=args.reason,
             finished_at=args.finished_at,
         )
+    elif args.command == "reconcile":
+        closed = reconcile_orphans(args.root, args.lock)
+        print(json.dumps({"interrupted": closed}, ensure_ascii=False))
+        return 0
     else:
         payload = latest(args.root, args.kind, terminal_only=args.terminal_only)
     print(json.dumps(payload, ensure_ascii=False, sort_keys=True))

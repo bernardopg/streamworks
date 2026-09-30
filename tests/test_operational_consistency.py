@@ -9,6 +9,7 @@ outbox podia reenviar o mesmo evento após um timeout ambíguo.
 from __future__ import annotations
 
 import importlib.util
+import json
 import sys
 from pathlib import Path
 
@@ -56,6 +57,37 @@ def test_run_state_records_lifecycle_and_latest_terminal(tmp_path: Path) -> None
 
     terminal = run_state.latest(tmp_path, "full", terminal_only=True)
     assert terminal["run_id"] == "run-b"
+
+
+def test_run_state_reconcile_closes_orphans_only_when_lock_is_free(
+    tmp_path: Path,
+) -> None:
+    import fcntl
+
+    lock = tmp_path / "pipeline.lock"
+    for run_id, kind in (("old", "daily"), ("new", "daily"), ("vod", "vod")):
+        run_state.record_start(
+            tmp_path, run_id=run_id, kind=kind, preset="sweet-full", slot="daily-14"
+        )
+    run_state.record_finish(tmp_path, run_id="new", status="completed", exit_code=0)
+    run_state.record_start(
+        tmp_path, run_id="orphan", kind="full", preset="sweet-full", slot="manual"
+    )
+
+    with lock.open("a") as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        assert run_state.reconcile_orphans(tmp_path, lock) == []
+
+    assert run_state.reconcile_orphans(tmp_path, lock) == ["old", "orphan"]
+    states = tmp_path / "data" / "run-state"
+    old = json.loads((states / "run-old.json").read_text(encoding="utf-8"))
+    assert old["status"] == "interrupted"
+    assert old["reason"] == "orphaned_after_restart"
+    # Fechar o órfão antigo não rebaixa o ponteiro do daily mais novo.
+    assert run_state.latest(tmp_path, "daily")["run_id"] == "new"
+    assert run_state.latest(tmp_path, "full")["status"] == "interrupted"
+    vod = json.loads((states / "run-vod.json").read_text(encoding="utf-8"))
+    assert vod["status"] == "running"
 
 
 def test_run_state_rejects_unknown_status(tmp_path: Path) -> None:

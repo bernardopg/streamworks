@@ -115,6 +115,14 @@ relatórios e Telegram. A autoridade de lifecycle fica em:
 - `data/reports/<data>/validation.json`: métricas e contrato matemático;
 - `data/performance_history.json`: histórico schema v2 com coortes equivalentes.
 
+Parar os containers no meio de um daily ou de uma full mata os jobs do cron
+com SIGKILL, e nenhum trap grava o estado terminal. Por isso o `scheduler`
+roda `tools/ci/run_state.py reconcile` antes do cron: se o lock do pipeline
+está livre, todo run `daily`/`full` ainda `running` é fechado como
+`interrupted` (`reason=orphaned_after_restart`). Com o lock ocupado, nada é
+tocado. Sem isso, o watchdog acusava "Pipeline diário ficou preso em estado
+running" (caso do run `0c58c3bd` de 2026-09-28).
+
 Estados terminais são `completed`, `failed`, `skipped` e `interrupted`. O Hub e
 o watchdog preferem esse estado estruturado. O fallback legado da full considera
 somente logs com marcador explícito de sucesso/falha; um log de cooldown ou
