@@ -738,6 +738,7 @@ _COUNTRY_LABELS = {
     "dk": "Dinamarca",
     "ec": "Equador",
     "es": "Espanha",
+    "eu": "Europa",
     "fi": "Finlândia",
     "fr": "França",
     "gb": "Reino Unido",

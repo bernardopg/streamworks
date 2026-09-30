@@ -88,7 +88,10 @@ object ChannelGrouping {
     private val BR_SPORT_RE = Regex("""BRSPORTS?(\d{0,3})""")
     private val BR_SPORT_BRAND_RE = Regex("""BRSPORTS?""")
     private val BR_ONLY_RE = Regex("""(?:DAZN|CAZETV)\d{0,3}""")
-    private val FIRST_CHANNEL_RE = Regex("""(ESPN|SPORTV|DAZN|CAZETV)0*1""")
+    private val FIRST_CHANNEL_RE = Regex("""(ESPN|SPORTV|SPORTTV|DAZN|CAZETV)0*1""")
+    private val XSPORTS_RE = Regex("""XSPORTS?(\d{0,3})""")
+    private val SMALL_CAPS: Map<Char, Char> =
+        "ᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘǫʀꜱᴛᴜᴠᴡʏᴢ".zip("ABCDEFGHIJKLMNOPQRSTUVWYZ").toMap()
     private val DAZN_SPORTS_RE = Regex("""DAZNSPORTS?(\d{0,3})""")
     private val DAZN_BRAND_RE = Regex("""DAZNSPORTS?""")
 
@@ -208,6 +211,8 @@ object ChannelGrouping {
             t = TITLE_PIPE_CC_RE.replace(t, "").trim()
             t = CODEC_SUFFIX_RE.replace(t, "").trim()
         }
+        // Versaletes ("Globo sᴘ") são enfeite: sem a troca viravam outro card.
+        t = t.map { SMALL_CAPS[it] ?: it }.joinToString("")
         return t.ifBlank { title.trim() }
     }
 
@@ -345,6 +350,8 @@ object ChannelGrouping {
             key = it.groupValues[1] + it.groupValues[3]
         }
         key = KEY_ALIASES[key] ?: key
+        // "XSport" e "X Sports" são o mesmo canal; o 2 segue separado.
+        XSPORTS_RE.matchEntire(key)?.let { key = "XSPORTS${it.groupValues[1]}" }
         DAZN_SPORTS_RE.matchEntire(key)?.let { key = "DAZN${it.groupValues[1]}" }
         // "BR SPORT N" é como algumas listas brasileiras rebatizam o ESPN N.
         BR_SPORT_RE.matchEntire(key)?.let {

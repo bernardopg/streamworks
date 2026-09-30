@@ -45,6 +45,12 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Contexto de conexão repete a consulta a `am.i.mullvad.net` até 3 vezes: uma
   resposta não-JSON logo após recriar os containers fazia a full rodar com 32
   workers em vez dos 56 do túnel.
+- Esportes do Brasil: BandSports, X Sports e SportyNet ganham nome e logo
+  padronizados como ESPN/SporTV; "XSport" junta ao X Sports. "SportTV 1/2"
+  (dois T) é o Sport TV português, Eurosport vira edição europeia (EU) e o
+  Red Bull TV dessas listas vai para o card britânico. Globo SP e Record SP
+  (versaletes normalizados, logo da rede) passam a Notícias; TV Paraná Turismo,
+  TVE Bahia e Universal Premiere saem da prateleira de esportes.
 
 ### Dependências
 

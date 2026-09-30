@@ -599,8 +599,6 @@ def test_channel_group_key_merges_spelling_variants(title, expected):
         # `+` faz parte do nome: METV+ é outro canal.
         ("ME TV", "METV+"),
         ("&TV", "TV"),
-        # NFKD decompõe Ⓢ em S: sem cuidado, o XSport ucraniano virava XSPORTS.
-        ("XSport Ⓢ", "XSPORTS"),
         # O número do canal continua significativo.
         ("ESPN", "ESPN 2"),
     ],
@@ -795,3 +793,55 @@ def test_canonical_logos_pass_the_logo_proxy_allowlist(monkeypatch) -> None:
     assert store.logo_allowed(crs._DRACO_LOGO.format("premiere"))
     assert store.logo_allowed(f"{crs._TV_LOGO_RAW_BASE}/belgium/dazn-2-be.png")
     assert not store.logo_allowed("https://evil.test/logo.png")
+
+
+def test_brazilian_sport_families_normalized_2026_09_30(monkeypatch) -> None:
+    key = crs._channel_group_key
+    # Versaletes não abrem card à parte do Globo/Record SP.
+    assert key(crs._clean_title("Globo sᴘ ⚽️ 🇧🇷")) == "GLOBOSP"
+    assert key(crs._clean_title("Record sᴘ")) == "RECORDSP"
+    # XSport é o X Sports; o 2 continua separado.
+    assert key("Xsport FHD") == key("X Sports") == "XSPORTS"
+    assert key("X SPORTS 2") == "XSPORTS2"
+    # "SportTV 1" é o Sport TV português, canal 1.
+    assert key("SportTV 1") == key("Sport TV 01") == "SPORTTV"
+    assert crs._canonical_presentation("BRBANDSPORTS") == (
+        "BandSports",
+        crs._DRACO_LOGO.format("band-sports"),
+    )
+    assert crs._canonical_presentation("BRXSPORTS2")[0] == "X Sports 2"
+    assert crs._canonical_presentation("BRGLOBOSP") == (
+        "Globo SP",
+        crs._DRACO_LOGO.format("globo"),
+    )
+    assert crs._canonical_presentation("BRSPORTYNET3") == (
+        "SportyNet 3",
+        crs._SPORTYNET_LOGO,
+    )
+    store = crs.ChannelStore()
+    monkeypatch.setattr(store, "refresh", lambda: None)
+    store._channels = []
+    assert store.logo_allowed(crs._SPORTYNET_LOGO)
+    assert store.logo_allowed(crs._DRACO_LOGO.format("x-sports"))
+
+
+def test_foreign_editions_and_non_sport_channels() -> None:
+    edition = crs._foreign_edition_country
+    assert edition("SportTV 2", "BR") == "PT"
+    assert edition("Eurosport 2 HD", "BR") == "EU"
+    assert edition("Red Bull TV", "BR") == "GB"
+    # País declarado por outra fonte não é trocado.
+    assert edition("Eurosport 1 HD", "RU") == "RU"
+    assert edition("SporTV 2", "BR") == "BR"
+
+    sports = {"slug": "brasil-esportes", "include": ["esporte", "premiere"]}
+    news = {"slug": "brasil-noticias", "include": ["noticia"]}
+    universal = {**_ch("Universal Premiere HD", "http://1"), "group": "Brasil"}
+    parana = {**_ch("TV Parana Turismo", "http://2"), "group": "✅ ESPORTES ESTADUAIS"}
+    globo = {**_ch("Globo SP", "http://3"), "group": "All Sports"}
+    for channel in (universal, parana, globo):
+        assert not crs._profile_matches_channel(channel, sports)
+    assert crs._fallback_category(
+        globo, [("esportes", sports), ("noticias", news)]
+    ) == ("noticias")
+    assert crs._fallback_category(parana, [("esportes", sports)]) == ""

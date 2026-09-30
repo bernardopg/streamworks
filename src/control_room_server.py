@@ -431,6 +431,9 @@ def _fix_mojibake(s: str) -> str:
     return s
 
 
+_SMALL_CAPS = str.maketrans("ᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘǫʀꜱᴛᴜᴠᴡʏᴢ", "ABCDEFGHIJKLMNOPQRSTUVWYZ")
+
+
 def _clean_title(title: str) -> str:
     t = _TITLE_BULLET_RE.sub("", title).strip()
     t = _TITLE_PIPE_CC_RE.sub("", t).strip()
@@ -445,6 +448,9 @@ def _clean_title(title: str) -> str:
         t = _TITLE_BULLET_RE.sub("", t).strip()
         t = _TITLE_PIPE_CC_RE.sub("", t).strip()
         t = _CODEC_SUFFIX_RE.sub("", t).strip()
+    # Versaletes ("Globo sᴘ", "Record sᴘ") são enfeite: sem a troca o canal
+    # virava a chave BRGLOBOSᴘ, um card à parte do Globo SP.
+    t = t.translate(_SMALL_CAPS)
     return t or title.strip()
 
 
@@ -785,6 +791,10 @@ def _group_key_parts(clean_title: str) -> tuple[str, str]:
     edition_country, key = _split_edition(key)
     country = country or edition_country
     key = _KEY_ALIASES.get(key, key)
+    # "XSport" e "X Sports" são o mesmo canal; o 2 segue separado.
+    xsports_match = re.fullmatch(r"XSPORTS?(\d{0,3})", key)
+    if xsports_match:
+        key = f"XSPORTS{xsports_match.group(1)}"
     dazn_match = re.fullmatch(r"DAZNSPORTS?(\d{0,3})", key)
     if dazn_match:
         key = f"DAZN{dazn_match.group(1)}"
@@ -799,7 +809,7 @@ def _group_key_parts(clean_title: str) -> tuple[str, str]:
     if re.fullmatch(r"(?:DAZN|CAZETV)\d{0,3}", key):
         country = "BR"
     # Nessas famílias o canal 1 é o nome sem número: "ESPN 1" é o ESPN.
-    first_channel = re.fullmatch(r"(ESPN|SPORTV|DAZN|CAZETV)0*1", key)
+    first_channel = re.fullmatch(r"(ESPN|SPORTV|SPORTTV|DAZN|CAZETV)0*1", key)
     if first_channel:
         key = first_channel.group(1)
     key = key or _channel_base_name(title_without_country)
@@ -821,6 +831,47 @@ _KEY_ALIASES = {
     "DESEMPEDIDOS": "DESIMPEDIDOS",
     "DESIMPEDIDO": "DESIMPEDIDOS",
 }
+# Canais estrangeiros que listas brasileiras republicam e o catálogo herda como
+# BR pelo prefixo da fonte. O SporTV brasileiro é "SporTV" (um T): "Sport TV N"
+# é a grade portuguesa. Eurosport é pan-europeu e o Red Bull TV dessas listas é
+# o feed britânico. Só corrige país herdado (vazio ou BR), nunca um declarado.
+_FOREIGN_EDITIONS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"SPORTTV\d{0,3}\+?"), "PT"),
+    (re.compile(r"EUROSPORT\d{0,3}"), "EU"),
+    (re.compile(r"REDBULLTV"), "GB"),
+)
+
+
+def _foreign_edition_country(clean_title: str, country: str) -> str:
+    """País real de um canal estrangeiro herdado como brasileiro."""
+    if country not in ("", "BR"):
+        return country
+    title_country, key = _group_key_parts(clean_title)
+    if title_country:
+        return country
+    for pattern, edition in _FOREIGN_EDITIONS:
+        if pattern.fullmatch(key):
+            return edition
+    return country
+
+
+# Canais que as fontes penduram em grupos de esporte sem serem de esporte:
+# "ESPORTES ESTADUAIS" leva a TV educativa que transmite o estadual, "All
+# Sports" leva a Globo/Record SP e a palavra-chave "premiere" pegava o
+# Universal Premiere. Chave de grupo (sem país) → (prateleira, rótulo do card).
+_GENRE_OVERRIDES: dict[str, tuple[str, str]] = {
+    "GLOBOSP": ("noticias", "Notícias"),
+    "RECORDSP": ("noticias", "Notícias"),
+    "TVPARANATURISMO": ("", "Entretenimento"),
+    "TVEBAHIA": ("", "Entretenimento"),
+    "UNIVERSALPREMIERE": ("filmes-series", "Filmes"),
+}
+
+
+def _genre_override(clean_title: str) -> tuple[str, str] | None:
+    return _GENRE_OVERRIDES.get(_group_key_parts(clean_title)[1])
+
+
 # Marcas internacionais com edição por país escrita no nome: "ESPN Brasil 4" é
 # a edição brasileira do ESPN 4, não outro canal. A lista é fechada porque em
 # nomes comuns o país faz parte da identidade ("TV Brasil", "Canal Brasil").
@@ -1130,6 +1181,11 @@ def _decor_noise_score(name: str) -> int:
 
 _DRACO_LOGO = "https://img.nnl.pw/draco/{}.png"
 _CAZETV_LOGO = "https://raw.githubusercontent.com/iprtl/p1/master/logo/cazetv.webp"
+_SPORTYNET_LOGO = (
+    "https://media.licdn.com/dms/image/v2/D4D0BAQHMo-XwSe9VaA/company-logo_200_200/"
+    "B4DZfqS6OLHAAM-/0/1751982515588/sportynetbrasil_logo"
+    "?e=2147483647&v=beta&t=MlJxly_3QTRXxzdgcf_cp6gr-sfEdtsOPRb1jDKiz20"
+)
 # Famílias brasileiras com nome e logo padronizados. As fontes grafam o mesmo
 # canal de dez jeitos ("sportv", "SPORTV 2 HD", "Sportv 02") e cada uma traz a
 # própria logo; o card mudava de cara conforme a variante principal. Chave é a
@@ -1167,6 +1223,30 @@ _CANONICAL_FAMILIES: tuple[
         ),
     ),
     (
+        # Praças de São Paulo com nome e logo da rede: a fonte do Globo SP
+        # mandava a logo do Canal Gov.
+        re.compile(r"BR(GLOBO|RECORD)SP()"),
+        lambda network: (
+            f"{network.title()} SP",
+            _DRACO_LOGO.format("globo" if network == "GLOBO" else "rede-record"),
+        ),
+    ),
+    (
+        re.compile(r"BRBANDSPORTS(\d?)"),
+        lambda n: (f"BandSports {n}".strip(), _DRACO_LOGO.format("band-sports")),
+    ),
+    (
+        re.compile(r"BRXSPORTS(\d?)"),
+        # O draco só tem a logo do canal principal; o número fica no nome.
+        lambda n: (f"X Sports {n}".strip(), _DRACO_LOGO.format("x-sports")),
+    ),
+    (
+        re.compile(r"BRSPORTYNET(\d?)"),
+        # A logo da Wikipédia é traço preto em fundo transparente e some no
+        # card escuro; esta é a da própria emissora.
+        lambda n: (f"SportyNet {n}".strip(), _SPORTYNET_LOGO),
+    ),
+    (
         re.compile(r"BRCAZETV(\d?)"),
         lambda n: (f"CazéTV {int(n or 1):02d}", _CAZETV_LOGO),
     ),
@@ -1193,7 +1273,18 @@ def _canonical_logo_urls() -> frozenset[str]:
     """
     keys = [
         f"BR{family}{number}"
-        for family in ("ESPN", "SPORTV", "PREMIERE", "CAZETV", "DAZN")
+        for family in (
+            "ESPN",
+            "SPORTV",
+            "PREMIERE",
+            "CAZETV",
+            "DAZN",
+            "BANDSPORTS",
+            "XSPORTS",
+            "SPORTYNET",
+            "GLOBOSP",
+            "RECORDSP",
+        )
         for number in ("", *map(str, range(1, 10)))
     ] + ["BRPREMIERECLUBES"]
     urls = set()
@@ -1463,6 +1554,9 @@ def _build_channel_groups(
 
 
 def _profile_matches_channel(channel: dict, profile: dict) -> bool:
+    override = _genre_override(channel["title"])
+    if override and _CATEGORY_MAP.get(str(profile.get("slug", ""))) != override[0]:
+        return False
     title_lower = channel["title"].lower()
     group_lower = channel["group"].lower()
     source = channel.get("source", "")
@@ -1529,6 +1623,9 @@ def _thematic_keyword_profiles(profiles: list[dict]) -> list[tuple[str, dict]]:
 
 def _fallback_category(channel: dict, keyword_profiles: list[tuple[str, dict]]) -> str:
     """Primeira prateleira temática cujas palavras-chave descrevem o canal."""
+    override = _genre_override(channel["title"])
+    if override:
+        return override[0] if override[0] in _THEMATIC_CATEGORIES else ""
     for category, profile in keyword_profiles:
         if _profile_matches_channel(channel, profile):
             return category
@@ -1772,6 +1869,14 @@ class ChannelStore:
                     catalog["country"] = declared_country
                 elif inferred_country:
                     catalog["country"] = inferred_country
+                edition = _foreign_edition_country(
+                    clean, _catalog_country(catalog.get("country"))
+                )
+                if edition and edition != _catalog_country(catalog.get("country")):
+                    catalog["country"] = edition.casefold()
+                override = _genre_override(clean)
+                if override:
+                    channel["group"] = override[1]
                 channel["catalog"] = catalog
                 channel["logo_candidates"] = _logo_candidates_for_channel(channel)
                 channels.append(channel)
