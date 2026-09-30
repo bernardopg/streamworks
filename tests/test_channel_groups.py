@@ -886,3 +886,31 @@ def test_borrowed_logo_is_dropped_and_sport_tags_cover_competitions() -> None:
     store = crs.ChannelStore()
     store._channels = []
     assert store.logo_allowed(crs._canonical_presentation("BRLNF2")[1])
+
+
+def test_international_sport_brands_get_edition_and_logo() -> None:
+    def card(title: str, country: str = "BR") -> str:
+        clean = crs._clean_title(title)
+        edition = crs._foreign_edition_country(clean, country)
+        return edition + crs._group_key_parts(clean)[1]
+
+    assert card("Hard Knocks") == card("Hard Knocks Fight Championship")
+    assert card("Hard Knocks") == "CAHARDKNOCKSFIGHTING"
+    assert card("TNA Wrestling") == "USTNAWRESTLING"
+    assert card("Flograppliing Eventos") == "USFLOGRAPPLING"
+    assert card("SportOutdoor.TV") == "ITSPORTOUTDOORTV"
+    assert crs._channel_group_key("801 NSports") == "BRNSPORTS"
+    for key in ("BRNSPORTS", "BRNSPORTS2SC", "ITSPORTOUTDOORTV", "BRPFLMMA"):
+        presentation = crs._canonical_presentation(key)
+        assert presentation is not None and presentation[1]
+    assert (
+        crs._canonical_presentation("BRNSPORTS2")[1]
+        == (crs._canonical_presentation("BRNSPORTS")[1])
+    )
+
+
+def test_intl_family_prefix_is_a_real_country_code() -> None:
+    # "WIN SPORTS" não é "WI" + NSports.
+    assert crs._canonical_presentation("WINSPORTS") is None
+    assert crs._canonical_presentation("COWINSPORTS") is None
+    assert crs._canonical_presentation("NSPORTS")[0] == "NSports"

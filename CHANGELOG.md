@@ -61,6 +61,13 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   SporTV 5–9, "NBA Pass" junta ao League Pass e jogos avulsos da MLS viram o
   feed numerado do Season Pass. Nova modalidade "Vôlei" e competições
   brasileiras entram na faceta Futebol.
+- Logos oficiais: Paulistão (também no Paulistão Play/YouTube), Copinha 2026,
+  Catarinense 2026, OneFootball (ícone do app), NSports (padrão único),
+  PFL MMA, SportOutdoor.tv, TNA Wrestling, Hard Knocks Fighting e
+  FloGrappling. SportOutdoor.tv (IT), TNA e FloGrappling (US) e Hard Knocks
+  Fighting (CA, os streams são da promoção de MMA, não da série) saem do card
+  brasileiro. O proxy de logos aceita PNG com metadado depois do IEND, que
+  derrubava a logo do Paulistão como "upstream incompleta".
 
 ### Dependências
 

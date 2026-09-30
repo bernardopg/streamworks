@@ -811,7 +811,7 @@ def _group_key_parts(clean_title: str) -> tuple[str, str]:
     # Canais que só existem no Brasil: a edição vem do canal, não da fonte.
     # A grade portuguesa do DAZN chega com o mesmo nome, mas o usuário a quer
     # no card brasileiro.
-    if re.fullmatch(r"(?:DAZN|CAZETV)\d{0,3}", key):
+    if re.fullmatch(r"(?:DAZN|CAZETV|NSPORTS)\d{0,3}", key):
         country = "BR"
     # Nessas famílias o canal 1 é o nome sem número: "ESPN 1" é o ESPN.
     first_channel = re.fullmatch(r"(ESPN|SPORTV|SPORTTV|DAZN|CAZETV)0*1", key)
@@ -839,11 +839,16 @@ _KEY_ALIASES = {
 # Canais estrangeiros que listas brasileiras republicam e o catálogo herda como
 # BR pelo prefixo da fonte. O SporTV brasileiro é "SporTV" (um T): "Sport TV N"
 # é a grade portuguesa. Eurosport é pan-europeu e o Red Bull TV dessas listas é
-# o feed britânico. Só corrige país herdado (vazio ou BR), nunca um declarado.
+# o feed britânico. SportOutdoor.tv é italiano (gto2000), TNA e FloGrappling
+# são americanos e o Hard Knocks Fighting é uma promoção de Calgary. Só corrige país herdado (vazio ou BR), nunca um declarado.
 _FOREIGN_EDITIONS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"SPORTTV\d{0,3}\+?"), "PT"),
     (re.compile(r"EUROSPORT\d{0,3}"), "EU"),
     (re.compile(r"REDBULLTV"), "GB"),
+    (re.compile(r"SPORTOUTDOORTV"), "IT"),
+    (re.compile(r"TNAWRESTLING"), "US"),
+    (re.compile(r"HARDKNOCKSFIGHTING"), "CA"),
+    (re.compile(r"FLOGRAPPLING"), "US"),
 )
 
 
@@ -909,7 +914,13 @@ _KEY_REWRITES: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"MLS0*(\d{1,2})[A-Z].*VS.*"), r"MLSSEASONPASS\1"),
     (re.compile(r"FURACAOTV"), "REDEFURACAO"),
     (re.compile(r"TRACESPORTS?STARS"), "TRACESPORTSTARS"),
-    (re.compile(r"HARDKNOCKS?FIGHT(?:ING|CHAMPIONSHIP)"), "HARDKNOCKSFIGHTING"),
+    # Os streams "Hard Knocks" dessas listas são a promoção canadense de MMA,
+    # não a série da HBO.
+    (re.compile(r"HARDKNOCKS?(?:FIGHT(?:ING|CHAMPIONSHIP))?"), "HARDKNOCKSFIGHTING"),
+    (re.compile(r"TNAWRESTLING\w*"), "TNAWRESTLING"),
+    (re.compile(r"PFL(?:MMA|PROFESSIONALFIGHTERSLEAGUE)"), "PFLMMA"),
+    # Número de canal de lista FAST colado na frente ("801 NSports").
+    (re.compile(r"\d{3,4}NSPORTS"), "NSPORTS"),
     (re.compile(r"FLOGRAPP?LI+NG(?:EVENTOS)?"), "FLOGRAPPLING"),
     (re.compile(r"NFLNETWORK\w*"), "NFLNETWORK"),
     (re.compile(r"NHLNETWORK\w*"), "NHLNETWORK"),
@@ -1258,9 +1269,18 @@ _SPORT_FAMILIES: tuple[tuple[str, str, str], ...] = (
     ("PAULISTAOPLAY", "Paulistão Play", f"{_WIKI_PT}/1/1c/Paulist%C3%A3o_2026.png"),
     ("PAULISTAOYT", "Paulistão YouTube", f"{_WIKI_PT}/1/1c/Paulist%C3%A3o_2026.png"),
     ("PARANAENSE", "Paranaense", f"{_WIKI_PT}/d/d0/ParanaenseFutebol.png"),
-    ("CATARINENSE", "Catarinense", ""),
+    (
+        "CATARINENSE",
+        "Catarinense",
+        f"{_WIKI_COMMONS_THUMB}/8/86/Campeonatocatarinense2026.jpg/"
+        "500px-Campeonatocatarinense2026.jpg",
+    ),
     ("CAMPEONATOPARAIBANO", "Paraibano", ""),
-    ("COPINHA", "Copinha", ""),
+    (
+        "COPINHA",
+        "Copinha",
+        f"{_WIKI_COMMONS_THUMB}/e/ee/Logo_Copinha_2026.png/500px-Logo_Copinha_2026.png",
+    ),
     ("COPADOBRASIL", "Copa do Brasil", f"{_WIKI_PT}/9/96/CopaDoBrasil.png"),
     (
         "COPADONORDESTE",
@@ -1292,7 +1312,6 @@ _SPORT_FAMILIES: tuple[tuple[str, str, str], ...] = (
         f"{_WIKI_COMMONS_THUMB}/c/c7/Major_League_Soccer_logo.svg/"
         "500px-Major_League_Soccer_logo.svg.png",
     ),
-    ("ONEFOOTBALL", "OneFootball", ""),
     (
         "NBALEAGUEPASS",
         "NBA League Pass",
@@ -1338,11 +1357,57 @@ _SPORT_FAMILIES: tuple[tuple[str, str, str], ...] = (
         "Trace Sport Stars",
         f"{_TV_LOGO_RAW_BASE}/france/trace-sport-stars-fr.png",
     ),
-    ("HARDKNOCKSFIGHTING", "Hard Knocks Fighting", ""),
-    ("FLOGRAPPLING", "FloGrappling", ""),
-    ("NSPORTS", "NSports", ""),
     ("ZAPPINGSPORTS", "Zapping Sports", ""),
     ("FSPORTS", "F Sports", ""),
+)
+
+
+# Marcas de esporte que valem em qualquer edição (o card pode ser BR, US,
+# CA, IT...): mesmo nome e logo oficial seja qual for o país. Revisão de
+# 2026-09-30 — várias chegavam sem logo ou com uma logo por fonte.
+# Arte oficial do NSports. O site nsports.com.br devolve HTML para o
+# User-Agent do proxy de logos, então vale a cópia usada pelas fontes.
+_NSPORTS_LOGO = "https://i.imgur.com/7QnJojr.png"
+_COUNTRY_PREFIX_ALTERNATION = "|".join(sorted(code.upper() for code in COUNTRY_LABELS))
+_INTL_SPORT_FAMILIES: tuple[tuple[str, str, str], ...] = (
+    (
+        "NSPORTS",
+        "NSports",
+        _NSPORTS_LOGO,
+    ),
+    (
+        "NSPORTS2SC",
+        "NSports 2 SC",
+        _NSPORTS_LOGO,
+    ),
+    ("ONEFOOTBALL", "OneFootball", "https://onefootball.com/next-assets/favicon.png"),
+    (
+        "SPORTOUTDOORTV",
+        "SportOutdoor.tv",
+        "https://tvpnlogopeu.samsungcloud.tv/platform/image/sourcelogo/vc/00/02/34/"
+        "ITBA3300022EA_20260113T032817SQUARE.png",
+    ),
+    (
+        "PFLMMA",
+        "PFL MMA",
+        f"{_WIKI_COMMONS_THUMB}/5/56/Professional_Fighters_League_Primary_Logo.jpg/"
+        "500px-Professional_Fighters_League_Primary_Logo.jpg",
+    ),
+    (
+        "TNAWRESTLING",
+        "TNA Wrestling",
+        "https://images.pluto.tv/channels/62ea4dadce395f0007086df2/colorLogoPNG.png",
+    ),
+    (
+        "HARDKNOCKSFIGHTING",
+        "Hard Knocks Fighting",
+        "https://upload.wikimedia.org/wikipedia/commons/9/90/HK_Logo_Wiki.png",
+    ),
+    (
+        "FLOGRAPPLING",
+        "FloGrappling",
+        "https://d6fm3yzmawlcs.cloudfront.net/favicons/new-favicon/apple-touch-icon.png",
+    ),
 )
 
 
@@ -1410,6 +1475,15 @@ _CANONICAL_FAMILIES: tuple[
         (re.compile(rf"BR{key}(\d{{0,2}})"), _numbered(name, logo))
         for key, name, logo in _SPORT_FAMILIES
     ),
+    *(
+        (
+            # Prefixo só de país real: sem a lista, "WINSPORTS" virava "WI" +
+            # "NSPORTS" e o Win Sports ganhava a logo do NSports.
+            re.compile(rf"(?:{_COUNTRY_PREFIX_ALTERNATION})?{key}(\d{{0,2}})"),
+            _numbered(name, logo),
+        )
+        for key, name, logo in _INTL_SPORT_FAMILIES
+    ),
     (
         re.compile(r"BRCAZETV(\d?)"),
         lambda n: (f"CazéTV {int(n or 1):02d}", _CAZETV_LOGO),
@@ -1452,6 +1526,7 @@ def _canonical_logo_urls() -> frozenset[str]:
         for number in ("", *map(str, range(1, 10)))
     ] + ["BRPREMIERECLUBES"]
     keys += [f"BR{key.replace(chr(92), '')}" for key, _, _ in _SPORT_FAMILIES]
+    keys += [key for key, _, _ in _INTL_SPORT_FAMILIES]
     urls = set()
     for key in keys:
         canonical = _canonical_presentation(key)
@@ -3224,7 +3299,9 @@ def _image_payload_complete(data: bytes, content_type: str) -> bool:
     if not data:
         return False
     if media_type == "image/png" and data.startswith(b"\x89PNG\r\n\x1a\n"):
-        return data.endswith(b"\x00\x00\x00\x00IEND\xaeB`\x82")
+        # Alguns editores gravam metadados depois do IEND (o logo do Paulistão
+        # na Wikipédia traz um bloco "SEFT" da Samsung). Truncado não tem IEND.
+        return b"\x00\x00\x00\x00IEND\xaeB`\x82" in data
     if media_type in {"image/jpeg", "image/jpg"} and data.startswith(b"\xff\xd8"):
         return data.rstrip().endswith(b"\xff\xd9")
     if media_type == "image/gif" and data.startswith((b"GIF87a", b"GIF89a")):

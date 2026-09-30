@@ -1145,6 +1145,11 @@ def test_image_payload_complete_rejects_truncated_known_formats() -> None:
         png_prefix + b"\x00\x00\x00\x00IEND\xaeB`\x82",
         "image/png",
     )
+    # Metadado depois do IEND (logo do Paulistão na Wikipédia) não é truncamento.
+    assert crs._image_payload_complete(
+        png_prefix + b"\x00\x00\x00\x00IEND\xaeB`\x82" + b"SEFT\x00",
+        "image/png",
+    )
     assert not crs._image_payload_complete(b"not xml", "image/svg+xml")
     assert not crs._image_payload_complete(b"<svg>", "image/svg+xml")
     assert crs._image_payload_complete(

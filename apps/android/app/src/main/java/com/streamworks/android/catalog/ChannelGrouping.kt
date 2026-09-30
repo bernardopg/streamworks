@@ -87,7 +87,7 @@ object ChannelGrouping {
     private val PREMIERE_QUALIFIER_RE = Regex("""\d|CLUBE|FC$""")
     private val BR_SPORT_RE = Regex("""BRSPORTS?(\d{0,3})""")
     private val BR_SPORT_BRAND_RE = Regex("""BRSPORTS?""")
-    private val BR_ONLY_RE = Regex("""(?:DAZN|CAZETV)\d{0,3}""")
+    private val BR_ONLY_RE = Regex("""(?:DAZN|CAZETV|NSPORTS)\d{0,3}""")
     private val FIRST_CHANNEL_RE = Regex("""(ESPN|SPORTV|SPORTTV|DAZN|CAZETV)0*1""")
     private val XSPORTS_RE = Regex("""XSPORTS?(\d{0,3})""")
     private val SMALL_CAPS: Map<Char, Char> =
@@ -106,7 +106,10 @@ object ChannelGrouping {
         Regex("""MLS0*(\d{1,2})[A-Z].*VS.*""") to "MLSSEASONPASS$1",
         Regex("""FURACAOTV""") to "REDEFURACAO",
         Regex("""TRACESPORTS?STARS""") to "TRACESPORTSTARS",
-        Regex("""HARDKNOCKS?FIGHT(?:ING|CHAMPIONSHIP)""") to "HARDKNOCKSFIGHTING",
+        Regex("""HARDKNOCKS?(?:FIGHT(?:ING|CHAMPIONSHIP))?""") to "HARDKNOCKSFIGHTING",
+        Regex("""TNAWRESTLING\w*""") to "TNAWRESTLING",
+        Regex("""PFL(?:MMA|PROFESSIONALFIGHTERSLEAGUE)""") to "PFLMMA",
+        Regex("""\d{3,4}NSPORTS""") to "NSPORTS",
         Regex("""FLOGRAPP?LI+NG(?:EVENTOS)?""") to "FLOGRAPPLING",
         Regex("""NFLNETWORK\w*""") to "NFLNETWORK",
         Regex("""NHLNETWORK\w*""") to "NHLNETWORK",
