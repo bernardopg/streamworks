@@ -33,3 +33,14 @@ def test_proxy_info_formats_ipv6_authority(monkeypatch) -> None:
     info = connection_context._proxy_info()
 
     assert info["all_proxy"] == "socks5://[2001:db8::1]:9050"
+
+
+def test_egress_info_retries_non_json_answer(monkeypatch) -> None:
+    answers = iter(["<html>busy</html>", '{"ip": "1.2.3.4", "mullvad_exit_ip": true}'])
+    monkeypatch.setattr(connection_context, "_run", lambda *_a, **_k: next(answers))
+    monkeypatch.setattr(connection_context.time, "sleep", lambda _s: None)
+
+    info = connection_context._egress_info()
+
+    assert info["mullvad_exit_ip"] is True
+    assert info["ip"] == "1.2.3.4"

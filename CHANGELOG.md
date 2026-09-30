@@ -42,6 +42,9 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   produtivos da full `a4d99766` em repositórios com push em 2026; 12 hosts
   mortos (~28 mil URLs, 404/403/sem resposta direto e via VPN) bloqueados até
   2026-10-14.
+- Contexto de conexão repete a consulta a `am.i.mullvad.net` até 3 vezes: uma
+  resposta não-JSON logo após recriar os containers fazia a full rodar com 32
+  workers em vez dos 56 do túnel.
 
 ### Dependências
 

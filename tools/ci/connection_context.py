@@ -16,6 +16,7 @@ import argparse
 import json
 import os
 import subprocess
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -42,17 +43,29 @@ def _run(cmd: list[str], timeout: int = 6) -> str:
 
 def _egress_info() -> dict[str, Any]:
     """IP público + geolocalização + flag de exit Mullvad (endpoint gratuito)."""
-    raw = _run(
-        ["curl", "-sS", "--max-time", "8", "https://am.i.mullvad.net/json"],
-        timeout=10,
-    )
+    # Três tentativas: na full 5f9f2154 (2026-09-30), logo após recriar os
+    # containers, uma única resposta não-JSON virou "VPN inativa" e a full
+    # rodou com 32 workers em vez dos 56 calibrados para o túnel.
+    raw = ""
+    data = None
+    for attempt in range(3):
+        if attempt:
+            time.sleep(2 * attempt)
+        raw = _run(
+            ["curl", "-sS", "--max-time", "8", "https://am.i.mullvad.net/json"],
+            timeout=10,
+        )
+        try:
+            data = json.loads(raw) if raw else None
+        except json.JSONDecodeError:
+            data = None
+        if isinstance(data, dict):
+            break
     if not raw:
         # Fallback legado do runner: só o IP.
         ip = _run(["curl", "-sS", "--max-time", "5", "ifconfig.me"])
         return {"ip": ip or None, "source": "ifconfig.me"}
-    try:
-        data = json.loads(raw)
-    except json.JSONDecodeError:
+    if not isinstance(data, dict):
         return {"source": "am.i.mullvad.net", "parse_error": True}
     return {
         "ip": data.get("ip"),
