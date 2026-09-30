@@ -791,6 +791,11 @@ def _group_key_parts(clean_title: str) -> tuple[str, str]:
     edition_country, key = _split_edition(key)
     country = country or edition_country
     key = _KEY_ALIASES.get(key, key)
+    for pattern, replacement in _KEY_REWRITES:
+        rewritten = pattern.fullmatch(key)
+        if rewritten:
+            key = rewritten.expand(replacement)
+            break
     # "XSport" e "X Sports" são o mesmo canal; o 2 segue separado.
     xsports_match = re.fullmatch(r"XSPORTS?(\d{0,3})", key)
     if xsports_match:
@@ -868,8 +873,47 @@ _GENRE_OVERRIDES: dict[str, tuple[str, str]] = {
 }
 
 
+# Logos que fontes penduram em canais de outra marca: uma lista usa a da
+# CazéTV em todo feed de evento (Copinha, NBA Pass, UFC Fight Pass...) e outra
+# a do Canal Gov. Fragmento da URL → chave que tem direito a ela.
+_BORROWED_LOGOS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("Caz%C3%A9TV_logo", re.compile(r"CAZETV\d*")),
+    ("canal-gov-br", re.compile(r"CANALGOV\w*")),
+)
+
+
+def _borrowed_logo(clean_title: str, logo: str) -> bool:
+    """A logo pertence a outra marca e não deve ilustrar este canal."""
+    key = _group_key_parts(clean_title)[1]
+    return any(
+        fragment in logo and not owner.fullmatch(key)
+        for fragment, owner in _BORROWED_LOGOS
+    )
+
+
 def _genre_override(clean_title: str) -> tuple[str, str] | None:
     return _GENRE_OVERRIDES.get(_group_key_parts(clean_title)[1])
+
+
+# Grafias do mesmo canal de esporte que as fontes escrevem de outro jeito.
+# Revisão da prateleira de esportes em 2026-09-30:
+# - "Sportv N Sinal Extra" são os sinais extras numerados do próprio SporTV;
+# - "NBA Pass N" é o NBA League Pass N;
+# - jogos avulsos da MLS ("Mls 05 New York RB Vs Inter Miami 7 30 PM ET Sat")
+#   são o feed N do MLS Season Pass, que muda de jogo toda rodada;
+# - "Furacão TV" é a Rede Furacão do Athletico; Trace Sport(s) Stars e Hard
+#   Knock(s) Fighting têm duas grafias; FloGrappling vem com typo.
+_KEY_REWRITES: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"SPORTV(\d{1,2})SINALEXTRA"), r"SPORTV\1"),
+    (re.compile(r"NBAPASS(\d{0,3})"), r"NBALEAGUEPASS\1"),
+    (re.compile(r"MLS0*(\d{1,2})[A-Z].*VS.*"), r"MLSSEASONPASS\1"),
+    (re.compile(r"FURACAOTV"), "REDEFURACAO"),
+    (re.compile(r"TRACESPORTS?STARS"), "TRACESPORTSTARS"),
+    (re.compile(r"HARDKNOCKS?FIGHT(?:ING|CHAMPIONSHIP)"), "HARDKNOCKSFIGHTING"),
+    (re.compile(r"FLOGRAPP?LI+NG(?:EVENTOS)?"), "FLOGRAPPLING"),
+    (re.compile(r"NFLNETWORK\w*"), "NFLNETWORK"),
+    (re.compile(r"NHLNETWORK\w*"), "NHLNETWORK"),
+)
 
 
 # Marcas internacionais com edição por país escrita no nome: "ESPN Brasil 4" é
@@ -901,11 +945,14 @@ _SPORT_TAG_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
         re.compile(
             r"futebol(?! americano)|f[uú]tbol(?! americano)|soccer|^premiere\b|\bpfc\b"
             r"|brasileir[aã]o|libertadores|champions|premier league|la ?liga"
-            r"|bundesliga|canal goat|caz[eé] ?tv|desimpedidos|футбол",
+            r"|bundesliga|canal goat|caz[eé] ?tv|desimpedidos|футбол|paulist[aã]o"
+            r"|copinha|copa do (?:brasil|nordeste)|catarinense|paranaense|paraibano"
+            r"|onefootball|\bmls\b|futsal|\blnf\b|furac[aã]o",
             re.I,
         ),
     ),
     ("NBA", re.compile(r"\bnba\b|basquete|basketball|baloncesto", re.I)),
+    ("Vôlei", re.compile(r"v[oô]lei|volleyball|voleibol|superliga", re.I)),
     ("NFL", re.compile(r"\bnfl\b|redzone|futebol americano|f[uú]tbol americano", re.I)),
     ("MLB", re.compile(r"\bmlb\b|baseball|beisebol|b[eé]isbol", re.I)),
     ("NHL", re.compile(r"\bnhl\b|hockey|h[oó]quei", re.I)),
@@ -913,7 +960,8 @@ _SPORT_TAG_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
         "Lutas",
         re.compile(
             r"\bufc\b|\bmma\b|\bboxe|boxing|boxeo|wrestling|\bwwe\b|\baew\b|\bpfl\b"
-            r"|combate|combat\b|\blutas?\b|fight|ringside|bellator|glory",
+            r"|combate|combat\b|\blutas?\b|fight|ringside|bellator|glory|grappl"
+            r"|\btna\b",
             re.I,
         ),
     ),
@@ -1186,6 +1234,118 @@ _SPORTYNET_LOGO = (
     "B4DZfqS6OLHAAM-/0/1751982515588/sportynetbrasil_logo"
     "?e=2147483647&v=beta&t=MlJxly_3QTRXxzdgcf_cp6gr-sfEdtsOPRb1jDKiz20"
 )
+
+
+def _numbered(name: str, logo: str) -> Callable[[str], tuple[str, str]]:
+    """Nome da família com o número do canal ("Copinha 3"); 1 fica sem número."""
+    return lambda n: (f"{name} {int(n)}" if n and int(n) > 1 else name, logo)
+
+
+_WIKI_PT = "https://upload.wikimedia.org/wikipedia/pt"
+_WIKI_COMMONS_THUMB = "https://upload.wikimedia.org/wikipedia/commons/thumb"
+# Famílias numeradas de esporte (revisão de 2026-09-30): canais de campeonato,
+# feeds de streaming e ligas. Muitas chegavam com a logo da CazéTV, que uma
+# fonte pendura em todo feed de evento. Chave sem país → (nome, logo); logo
+# vazia deixa o card com a logo da própria variante ou as iniciais.
+_SPORT_FAMILIES: tuple[tuple[str, str, str], ...] = (
+    (
+        "CANALGOAT",
+        "Canal GOAT",
+        "https://canalgoat.com.br/static/img/canal-goat-logo-yellow.png",
+    ),
+    ("COMBATE", "Combate", _DRACO_LOGO.format("combate")),
+    ("GETV", "ge TV", _DRACO_LOGO.format("ge-tv")),
+    ("PAULISTAOPLAY", "Paulistão Play", f"{_WIKI_PT}/1/1c/Paulist%C3%A3o_2026.png"),
+    ("PAULISTAOYT", "Paulistão YouTube", f"{_WIKI_PT}/1/1c/Paulist%C3%A3o_2026.png"),
+    ("PARANAENSE", "Paranaense", f"{_WIKI_PT}/d/d0/ParanaenseFutebol.png"),
+    ("CATARINENSE", "Catarinense", ""),
+    ("CAMPEONATOPARAIBANO", "Paraibano", ""),
+    ("COPINHA", "Copinha", ""),
+    ("COPADOBRASIL", "Copa do Brasil", f"{_WIKI_PT}/9/96/CopaDoBrasil.png"),
+    (
+        "COPADONORDESTE",
+        "Copa do Nordeste",
+        f"{_WIKI_PT}/4/46/Logo_da_Copa_do_Nordeste.jpg",
+    ),
+    ("CAMPALEMAO", "Bundesliga", f"{_WIKI_PT}/f/f9/Bundesliga_logo_%282017%29.png"),
+    ("LNF", "LNF Futsal", f"{_WIKI_PT}/e/ee/LogoLNF.png"),
+    (
+        "SUPERLIGAVOLEI",
+        "Superliga de Vôlei",
+        f"{_WIKI_PT}/d/d0/Superligamasculinalogo.png",
+    ),
+    (
+        "FURACAOPLAY",
+        "Furacão Play",
+        f"{_WIKI_COMMONS_THUMB}/4/43/Athletico_Paranaense_%28Logo_2019%29.svg/"
+        "500px-Athletico_Paranaense_%28Logo_2019%29.svg.png",
+    ),
+    (
+        "REDEFURACAO",
+        "Rede Furacão",
+        f"{_WIKI_COMMONS_THUMB}/4/43/Athletico_Paranaense_%28Logo_2019%29.svg/"
+        "500px-Athletico_Paranaense_%28Logo_2019%29.svg.png",
+    ),
+    (
+        "MLSSEASONPASS",
+        "MLS Season Pass",
+        f"{_WIKI_COMMONS_THUMB}/c/c7/Major_League_Soccer_logo.svg/"
+        "500px-Major_League_Soccer_logo.svg.png",
+    ),
+    ("ONEFOOTBALL", "OneFootball", ""),
+    (
+        "NBALEAGUEPASS",
+        "NBA League Pass",
+        f"{_TV_LOGO_RAW_BASE}/united-states/nba-league-pass-us.png",
+    ),
+    (
+        "NBABRASIL",
+        "NBA Brasil",
+        f"{_TV_LOGO_RAW_BASE}/united-states/nba-league-pass-us.png",
+    ),
+    (
+        "UFCFIGHTPASS",
+        "UFC Fight Pass",
+        f"{_TV_LOGO_RAW_BASE}/united-states/ufc-fight-pass-us.png",
+    ),
+    (
+        "DISNEY\\+FUTEBOL",
+        "Disney+ Futebol",
+        f"{_TV_LOGO_RAW_BASE}/international/disney-plus-int.png",
+    ),
+    (
+        "DISNEY\\+TENIS",
+        "Disney+ Tênis",
+        f"{_TV_LOGO_RAW_BASE}/international/disney-plus-int.png",
+    ),
+    (
+        "NFLNETWORK",
+        "NFL Network",
+        f"{_TV_LOGO_RAW_BASE}/united-states/nfl-network-us.png",
+    ),
+    (
+        "NHLNETWORK",
+        "NHL Network",
+        f"{_TV_LOGO_RAW_BASE}/united-states/nhl-network-us.png",
+    ),
+    (
+        "TENNISCHANNEL",
+        "Tennis Channel",
+        f"{_TV_LOGO_RAW_BASE}/united-states/tennis-channel-us.png",
+    ),
+    (
+        "TRACESPORTSTARS",
+        "Trace Sport Stars",
+        f"{_TV_LOGO_RAW_BASE}/france/trace-sport-stars-fr.png",
+    ),
+    ("HARDKNOCKSFIGHTING", "Hard Knocks Fighting", ""),
+    ("FLOGRAPPLING", "FloGrappling", ""),
+    ("NSPORTS", "NSports", ""),
+    ("ZAPPINGSPORTS", "Zapping Sports", ""),
+    ("FSPORTS", "F Sports", ""),
+)
+
+
 # Famílias brasileiras com nome e logo padronizados. As fontes grafam o mesmo
 # canal de dez jeitos ("sportv", "SPORTV 2 HD", "Sportv 02") e cada uma traz a
 # própria logo; o card mudava de cara conforme a variante principal. Chave é a
@@ -1246,6 +1406,10 @@ _CANONICAL_FAMILIES: tuple[
         # card escuro; esta é a da própria emissora.
         lambda n: (f"SportyNet {n}".strip(), _SPORTYNET_LOGO),
     ),
+    *(
+        (re.compile(rf"BR{key}(\d{{0,2}})"), _numbered(name, logo))
+        for key, name, logo in _SPORT_FAMILIES
+    ),
     (
         re.compile(r"BRCAZETV(\d?)"),
         lambda n: (f"CazéTV {int(n or 1):02d}", _CAZETV_LOGO),
@@ -1287,6 +1451,7 @@ def _canonical_logo_urls() -> frozenset[str]:
         )
         for number in ("", *map(str, range(1, 10)))
     ] + ["BRPREMIERECLUBES"]
+    keys += [f"BR{key.replace(chr(92), '')}" for key, _, _ in _SPORT_FAMILIES]
     urls = set()
     for key in keys:
         canonical = _canonical_presentation(key)
@@ -1874,6 +2039,8 @@ class ChannelStore:
                 )
                 if edition and edition != _catalog_country(catalog.get("country")):
                     catalog["country"] = edition.casefold()
+                if _borrowed_logo(clean, channel["logo"]):
+                    channel["logo"] = ""
                 override = _genre_override(clean)
                 if override:
                     channel["group"] = override[1]

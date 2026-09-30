@@ -97,6 +97,21 @@ object ChannelGrouping {
 
     // Apelidos exatos de chave: PFC é o nome antigo do Premiere Clubes;
     // "Desempedido" é o erro de digitação mais comum do Desimpedidos.
+    // Grafias do mesmo canal de esporte (mesma lista de _KEY_REWRITES do
+    // control_room_server.py): sinais extras do SporTV, NBA Pass, jogos avulsos
+    // da MLS, Furacão TV, Trace/Hard Knocks/FloGrappling e NFL/NHL Network.
+    private val KEY_REWRITES: List<Pair<Regex, String>> = listOf(
+        Regex("""SPORTV(\d{1,2})SINALEXTRA""") to "SPORTV$1",
+        Regex("""NBAPASS(\d{0,3})""") to "NBALEAGUEPASS$1",
+        Regex("""MLS0*(\d{1,2})[A-Z].*VS.*""") to "MLSSEASONPASS$1",
+        Regex("""FURACAOTV""") to "REDEFURACAO",
+        Regex("""TRACESPORTS?STARS""") to "TRACESPORTSTARS",
+        Regex("""HARDKNOCKS?FIGHT(?:ING|CHAMPIONSHIP)""") to "HARDKNOCKSFIGHTING",
+        Regex("""FLOGRAPP?LI+NG(?:EVENTOS)?""") to "FLOGRAPPLING",
+        Regex("""NFLNETWORK\w*""") to "NFLNETWORK",
+        Regex("""NHLNETWORK\w*""") to "NHLNETWORK",
+    )
+
     private val KEY_ALIASES = mapOf(
         "PFC" to "PREMIERECLUBES",
         "DESEMPEDIDO" to "DESIMPEDIDOS",
@@ -350,6 +365,9 @@ object ChannelGrouping {
             key = it.groupValues[1] + it.groupValues[3]
         }
         key = KEY_ALIASES[key] ?: key
+        KEY_REWRITES.firstOrNull { (pattern, _) -> pattern.matches(key) }?.let { (pattern, replacement) ->
+            key = pattern.replace(key, replacement)
+        }
         // "XSport" e "X Sports" são o mesmo canal; o 2 segue separado.
         XSPORTS_RE.matchEntire(key)?.let { key = "XSPORTS${it.groupValues[1]}" }
         DAZN_SPORTS_RE.matchEntire(key)?.let { key = "DAZN${it.groupValues[1]}" }

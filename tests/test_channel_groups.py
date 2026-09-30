@@ -845,3 +845,44 @@ def test_foreign_editions_and_non_sport_channels() -> None:
         globo, [("esportes", sports), ("noticias", news)]
     ) == ("noticias")
     assert crs._fallback_category(parana, [("esportes", sports)]) == ""
+
+
+@pytest.mark.parametrize(
+    ("title", "key", "name"),
+    [
+        ("Sportv 5 Sinal Extra", "BRSPORTV5", "SporTV 5"),
+        ("NBA Pass 10", "BRNBALEAGUEPASS10", "NBA League Pass 10"),
+        (
+            "Mls 05 New York RB Vs Inter Miami 7 30 PM ET Sat",
+            "BRMLSSEASONPASS5",
+            "MLS Season Pass 5",
+        ),
+        ("Furacao TV", "BRREDEFURACAO", "Rede Furacão"),
+        ("Hard Knocks Fight Championship", "BRHARDKNOCKSFIGHTING", None),
+        ("Paulistao Play 02", "BRPAULISTAOPLAY2", "Paulistão Play 2"),
+        ("Camp Alemao 01", "BRCAMPALEMAO", "Bundesliga"),
+        ("Disney+ Tenis 02 HD", "BRDISNEY+TENIS2", "Disney+ Tênis 2"),
+        ("Canal Goat 03", "BRCANALGOAT3", "Canal GOAT 3"),
+    ],
+)
+def test_brazilian_sport_feeds_share_family_name_and_logo(
+    title: str, key: str, name: str | None
+) -> None:
+    card_key = "BR" + crs._group_key_parts(crs._clean_title(title))[1]
+    assert card_key == key
+    presentation = crs._canonical_presentation(card_key)
+    assert presentation is not None
+    if name:
+        assert presentation[0] == name
+
+
+def test_borrowed_logo_is_dropped_and_sport_tags_cover_competitions() -> None:
+    caze = "https://upload.wikimedia.org/x/1280px-Caz%C3%A9TV_logo.svg.png"
+    assert crs._borrowed_logo("Copinha 01", caze)
+    assert not crs._borrowed_logo("Caze TV 02", caze)
+    assert crs._sport_tags("Superliga de Vôlei") == ("Vôlei",)
+    assert "Futebol" in crs._sport_tags("Paulistão Play 2")
+    assert "Lutas" in crs._sport_tags("FloGrappling")
+    store = crs.ChannelStore()
+    store._channels = []
+    assert store.logo_allowed(crs._canonical_presentation("BRLNF2")[1])

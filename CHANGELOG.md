@@ -51,6 +51,16 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   Red Bull TV dessas listas vai para o card britânico. Globo SP e Record SP
   (versaletes normalizados, logo da rede) passam a Notícias; TV Paraná Turismo,
   TVE Bahia e Universal Premiere saem da prateleira de esportes.
+- Revisão da prateleira de esportes do Brasil (173 → 167 cards): 32 famílias
+  de campeonatos, feeds de streaming e ligas ganham nome e logo únicos
+  (Paulistão Play/YouTube, Copinha, Bundesliga, Paranaense, Copa do Nordeste,
+  Copa do Brasil, LNF Futsal, Superliga de Vôlei, Canal GOAT, Furacão, NBA
+  League Pass, UFC Fight Pass, Disney+ Futebol/Tênis, MLS Season Pass, NFL/NHL
+  Network, entre outras). A logo da CazéTV, que uma fonte pendura em todo feed
+  de evento, sai de ~70 cards de outros canais. Sinais extras do SporTV viram
+  SporTV 5–9, "NBA Pass" junta ao League Pass e jogos avulsos da MLS viram o
+  feed numerado do Season Pass. Nova modalidade "Vôlei" e competições
+  brasileiras entram na faceta Futebol.
 
 ### Dependências
 
