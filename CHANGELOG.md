@@ -26,6 +26,12 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   `running` para sempre: o `scheduler` fecha órfãos como `interrupted` ao
   subir (`run_state.py reconcile`), só quando o lock do pipeline está livre.
 
+### Alterado
+
+- Watchdog: orçamento do `catalog.db` sobe de 6 GiB para 12 GiB
+  (`IPTV_CATALOG_WARN_BYTES`). Os ~9 GB atuais são a janela útil de 10 runs,
+  sem página livre para recuperar com VACUUM.
+
 ### Dependências
 
 - Hub: `@types/node` 26.6.3, `typescript-eslint` 8.71.0, `vitest` e

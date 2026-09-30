@@ -283,7 +283,10 @@ else
 fi
 
 CATALOG_DB="${ROOT}/data/catalog.db"
-CATALOG_WARN_BYTES="${IPTV_CATALOG_WARN_BYTES:-6442450944}"
+# 12 GiB: com o pool em ~2 M entradas, a janela de 10 runs que F6 e o cutover
+# leem ocupa ~9 GB sem página livre (freelist 0, medido em 2026-09-29). O
+# teto antigo de 6 GiB alertava sobre dado útil, não sobre crescimento.
+CATALOG_WARN_BYTES="${IPTV_CATALOG_WARN_BYTES:-12884901888}"
 if [ -f "$CATALOG_DB" ]; then
   CATALOG_BYTES="$(stat -c %s "$CATALOG_DB")"
   if [ "$CATALOG_BYTES" -ge "$CATALOG_WARN_BYTES" ]; then
