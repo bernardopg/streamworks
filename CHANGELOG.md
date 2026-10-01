@@ -32,6 +32,9 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Alterado
 
+- **Control Room: dashboard reorganizado por seções** (Controle, Fontes,
+  Performance e Histórico): reduz o scroll e mantém player, catálogo e
+  diagnóstico agrupados, preservando DOM, payload e fallbacks de reprodução.
 - Watchdog: orçamento do `catalog.db` sobe de 6 GiB para 12 GiB
   (`IPTV_CATALOG_WARN_BYTES`). Os ~9 GB atuais são a janela útil de 10 runs,
   sem página livre para recuperar com VACUUM.

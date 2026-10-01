@@ -418,7 +418,8 @@
     batchExportBtn.onclick = exportBatchM3u;
   }
 
-  function renderEntries() {
+  function renderEntries(preserveScroll = false) {
+    const scrollTop = preserveScroll ? listEl.scrollTop : 0;
     const entries = filteredEntries();
     lastEntries = entries;
     visibleEntryCount = entries.length;
@@ -427,6 +428,7 @@
 
     if (!entries.length) {
       resetPlayer("Nenhum resultado para o recorte atual.");
+      listEl.scrollTop = 0;
       loadMoreBtn.hidden = true;
       const empty = document.createElement("div");
       empty.className = "empty-state";
@@ -486,7 +488,7 @@
         selectedEntry = entry;
         hydratePlayer(entry);
         saveUiState();
-        renderEntries();
+        renderEntries(true);
       };
       const img = row.querySelector(".channel-logo img");
       if (img) {
@@ -500,6 +502,7 @@
       frag.appendChild(row);
     });
     listEl.appendChild(frag);
+    listEl.scrollTop = scrollTop;
     loadMoreBtn.hidden = entries.length <= renderLimit;
     loadMoreBtn.textContent = `Mostrar mais ${Math.min(renderStep, Math.max(0, entries.length - renderLimit)).toLocaleString("pt-BR")} canais`;
     renderSummary();
@@ -1125,7 +1128,7 @@
     // Autoplay ao navegar por setas somente se o usuário já iniciou playback
     hydratePlayer(selectedEntry);
     saveUiState();
-    renderEntries();
+    renderEntries(true);
     requestAnimationFrame(() => {
       listEl
         .querySelector(".entry.active")
@@ -1156,7 +1159,7 @@
   };
   loadMoreBtn.onclick = () => {
     renderLimit += renderStep;
-    renderEntries();
+    renderEntries(true);
   };
   playBtn.onclick = () => {
     _userSelectedChannel = true;
@@ -1192,6 +1195,63 @@
     );
   });
 
+  // --- Section navigation -------------------------------------------------
+  // O control room deixou de ser um scroll único (hero + player + tabelas +
+  // gráficos empilhados): cada grupo vive numa seção alternada pela nav da
+  // topbar. O hash preserva a seção entre reloads.
+  const sectionNames = ["controle", "fontes", "performance", "historico"];
+
+  function activateSection(name, { updateHistory = false, scroll = true } = {}) {
+    if (!sectionNames.includes(name)) name = "controle";
+    document.querySelectorAll("[data-section]").forEach((button) => {
+      const isActive = button.dataset.section === name;
+      button.classList.toggle("active", isActive);
+      if (isActive) {
+        button.setAttribute("aria-current", "page");
+      } else {
+        button.removeAttribute("aria-current");
+      }
+    });
+    document.querySelectorAll("[data-section-panel]").forEach((panel) => {
+      panel.hidden = panel.dataset.sectionPanel !== name;
+    });
+    if (updateHistory && `#${name}` !== window.location.hash) {
+      history.pushState(null, "", `#${name}`);
+    }
+    if (name === "historico") {
+      // Chart.js mede o canvas no render; a seção nasce hidden (0x0), então ao
+      // abrir o Histórico forçamos resize para recalcular o tamanho real.
+      requestAnimationFrame(() => {
+        Object.values(_chartInstances).forEach((chart) => chart.resize());
+      });
+    }
+    if (scroll) window.scrollTo({ top: 0, behavior: "instant" });
+  }
+
+  document.querySelectorAll("[data-section]").forEach((button) => {
+    button.addEventListener("click", () =>
+      activateSection(button.dataset.section || "controle", { updateHistory: true }),
+    );
+  });
+
+  // Os atalhos do mobile-dock (#search/#player/#library) vivem na seção
+  // Controle: garante que ela esteja visível antes do anchor scroll.
+  document.querySelectorAll(".mobile-dock a").forEach((link) => {
+    link.addEventListener("click", () => activateSection("controle", { scroll: false }));
+  });
+
+  // Restaurar a URL não escreve outro item no histórico. Os anchors de
+  // Controle mantêm o scroll nativo; inclusive ao usar Voltar/Avançar.
+  function restoreSection() {
+    const name = window.location.hash.slice(1);
+    if (sectionNames.includes(name) || !name) {
+      activateSection(name || "controle", { scroll: false });
+    } else if (["search", "player", "library"].includes(name)) {
+      activateSection("controle", { scroll: false });
+    }
+  }
+  window.addEventListener("hashchange", restoreSection);
+
   window.addEventListener("keydown", (event) => {
     const active = document.activeElement;
     const isTyping =
@@ -1202,9 +1262,15 @@
     if (isTyping) return;
     if (event.key === "/" && document.activeElement !== searchEl) {
       event.preventDefault();
+      activateSection("controle", { updateHistory: true });
       searchEl.focus();
       searchEl.select();
+      return;
     }
+    // Não capturar setas/Enter dos botões de navegação nem iniciar playback
+    // enquanto o usuário consulta tabelas e gráficos de outra seção.
+    if (document.querySelector('[data-section-panel="controle"]').hidden) return;
+    if (active?.closest("button, a")) return;
     if (event.key === "ArrowDown") {
       event.preventDefault();
       selectEntryByOffset(1);
@@ -1231,6 +1297,7 @@
   renderPerformance();
   renderCharts();
   renderEntries();
+  restoreSection();
 
   if (!data.entries.length) {
     resetPlayer();
