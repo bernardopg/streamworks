@@ -7,6 +7,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [1.11.0] - 2026-09-30
+
 ### Adicionado
 
 - **Curadoria de país por canal** (`config/channel_countries.txt`, formato
@@ -1689,7 +1691,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Primeira release pública do StreamWorks Hub, pipeline Python e aplicativo
   Android/Android TV.
 
-[Não lançado]: https://gitlab.com/bernardopg/streamworks/-/compare/v1.10.0...main
+[Não lançado]: https://gitlab.com/bernardopg/streamworks/-/compare/v1.11.0...main
+[1.11.0]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.11.0
 [1.10.0]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.10.0
 [1.9.0]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.9.0
 [1.8.0]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.8.0
