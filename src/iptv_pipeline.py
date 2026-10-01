@@ -35,6 +35,8 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from iptv_presets import VALIDATION_PRESETS
+from iptv_run_progress import advance as advance_run_progress
+from iptv_run_progress import observe_phase
 from iptv_quality import full_candidate_gate, full_quality_gate
 from typing import Any, Callable, Generator, Iterable, Iterator, cast
 from urllib.parse import parse_qsl, unquote, urlencode, urljoin, urlparse, urlsplit
@@ -1635,6 +1637,32 @@ def _finish_run_report(
     )
 
 
+def operation_phase(name: str) -> contextlib.AbstractContextManager[None]:
+    """Subfase sanitizada; execução isolada sem run continua sem efeitos."""
+    run = current_pipeline_run()
+    return (
+        observe_phase(DATA_DIR, run.run_id, name)
+        if run is not None
+        else contextlib.nullcontext()
+    )
+
+
+def observed_operation(
+    name: str,
+) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
+    """Instrumenta operação inteira, incluindo períodos sem contadores."""
+
+    def decorate(func: Callable[..., Any]) -> Callable[..., Any]:
+        @functools.wraps(func)
+        def wrapped(*args: Any, **kwargs: Any) -> Any:
+            with operation_phase(name):
+                return func(*args, **kwargs)
+
+        return wrapped
+
+    return decorate
+
+
 def pipeline_stage(func: Callable[..., Any]) -> Callable[..., Any]:
     """Garante run_id também para comandos de estágio executados isoladamente."""
 
@@ -1653,7 +1681,9 @@ def daily_workspace(run: PipelineRun) -> Iterator[tuple[Path, Path]]:
     """Desvia ``current/`` para staging durante um daily e o restaura ao sair."""
     global CURRENT_DIR, PROFILE_CURRENT_DIR, FUNCTIONAL_GRACE_PATH
     legacy_current = CURRENT_DIR
-    stage_root = legacy_current.parent / ".staging" / run.run_id
+    # Uma nova tentativa nunca reutiliza intermediários parcialmente gravados.
+    # O staging abandonado fica preservado para diagnóstico/retenção.
+    stage_root = legacy_current.parent / ".staging" / f"{run.run_id}-{uuid.uuid4().hex}"
     stage_current = stage_root / "current"
     stage_root.parent.mkdir(parents=True, exist_ok=True)
     if legacy_current.exists():
@@ -3904,6 +3934,7 @@ def iter_playlist_files(root: Path) -> Iterable[Path]:
     yield from sorted(p for p in root.rglob("*.m3u") if p.is_file())
 
 
+@observed_operation("playlist.serialize")
 def write_playlist(
     path: Path,
     entries: Iterable[Entry],
@@ -3933,7 +3964,8 @@ def write_playlist(
             fh.write(f"# {comment}\n")
         fh.write("\n")
         current_section = None
-        for entry in entries:
+        ordinal = 0
+        for ordinal, entry in enumerate(entries, 1):
             section = f"{entry.source_group} / {entry.source}"
             if section != current_section:
                 fh.write(f"# === {section} ===\n")
@@ -3955,6 +3987,9 @@ def write_playlist(
             for meta in playback_meta:
                 fh.write(f"{meta}\n")
             fh.write(entry.url + "\n\n")
+            if ordinal == 1 or ordinal % 1000 == 0:
+                advance_run_progress(ordinal)
+        advance_run_progress(ordinal, ordinal)
 
 
 _DISCOVER_CACHE_TTL = int(os.environ.get("IPTV_DISCOVER_CACHE_TTL", "86400"))
@@ -5044,6 +5079,7 @@ def fetch_sources(
 
 
 @pipeline_stage
+@observed_operation("merge")
 def merge_playlists(
     input_root: Path | None = None, *, dry_run: bool | None = None
 ) -> dict:
@@ -5150,13 +5186,15 @@ def merge_playlists(
         if capped:
             stat["capped_at"] = DEFAULT_SOURCE_MAX_ENTRIES
         file_stats.append(stat)
+        advance_run_progress(i, len(files))
         if i == 1 or i % 100 == 0 or i == len(files):
             feedback(
                 f"merge: {i}/{len(files)} arquivos processados, {len(candidates)} entradas únicas"
             )
 
     entries = [entry for _rank, entry in candidates.values()]
-    entries.sort(key=lambda e: (e.source_group, e.source, e.title.lower(), e.url))
+    with operation_phase("merge.sort"):
+        entries.sort(key=lambda e: (e.source_group, e.source, e.title.lower(), e.url))
     master_current = CURRENT_DIR / "master.m3u"
     if not dry_run:
         write_playlist(
@@ -5226,11 +5264,18 @@ def merge_playlists(
     with catalog_shadow() as catalog:
         run = current_pipeline_run()
         if catalog is not None and run is not None:
-            ids = ambiguous_tvg_ids(entry for entry, _ordinal in origins)
+            with operation_phase("merge.catalog_identity"):
+                ids = ambiguous_tvg_ids(entry for entry, _ordinal in origins)
             try:
-                with catalog.transaction():
-                    for entry, ordinal in origins:
+                with catalog.transaction(), operation_phase("merge.catalog_persist"):
+                    for completed, (entry, ordinal) in enumerate(origins, 1):
                         catalog.record_entry(run, entry, ordinal, ambiguous_ids=ids)
+                        if (
+                            completed == 1
+                            or completed % 1000 == 0
+                            or completed == len(origins)
+                        ):
+                            advance_run_progress(completed, len(origins))
             except Exception as exc:
                 feedback(
                     f"catalog: nao foi possivel registrar proveniencia ({exc})",
@@ -5245,6 +5290,7 @@ def merge_playlists(
     return report
 
 
+@observed_operation("catalog.rendered_structure")
 def _record_rendered_structure(playlist: Path) -> None:
     """Registra no catálogo a estrutura exata de um M3U já renderizado.
 
@@ -5270,6 +5316,8 @@ def _record_rendered_structure(playlist: Path) -> None:
                     iter_playlist_file(playlist, source), 1
                 ):
                     catalog.record_entry(run, entry, ordinal)
+                    if ordinal == 1 or ordinal % 1000 == 0:
+                        advance_run_progress(ordinal)
         except Exception as exc:
             feedback(
                 f"catalog: nao foi possivel registrar normalizacao renderizada ({exc})",
@@ -5345,6 +5393,7 @@ def partition_normalized_media(
 
 
 @pipeline_stage
+@observed_operation("normalize")
 def normalize_playlist(input_file: Path | None = None) -> dict:
     """Aplica filtros/regex, rejeita esquemas não-media e dedup; gera `normalized.m3u`."""
     today = report_date_str()
@@ -5380,6 +5429,8 @@ def normalize_playlist(input_file: Path | None = None) -> dict:
 
     for i, entry in enumerate(entry_iter, 1):
         total_in = i
+        if i == 1 or i % 1000 == 0:
+            advance_run_progress(i)
         if not entry.url.startswith(
             ("http://", "https://", "rtmp://", "rtmps://", "rtp://", "udp://")
         ):
@@ -5453,7 +5504,10 @@ def normalize_playlist(input_file: Path | None = None) -> dict:
         f"(blocked_hosts={dropped_blocked_host:,} "
         f"nao_stream={dropped_non_stream:,})"
     )
-    normalized.sort(key=lambda e: (e.source_group, e.source, e.title.lower(), e.url))
+    with operation_phase("normalize.sort"):
+        normalized.sort(
+            key=lambda e: (e.source_group, e.source, e.title.lower(), e.url)
+        )
     # ``render_extinf`` gera tvg-id para entradas que não o declaram. Faça a
     # mesma materialização antes de registrar a proveniência, ou o catálogo
     # ficaria sem um atributo presente no M3U publicado.
@@ -5488,7 +5542,10 @@ def normalize_playlist(input_file: Path | None = None) -> dict:
         run = current_pipeline_run()
         if catalog is not None and run is not None:
             try:
-                with catalog.transaction():
+                with (
+                    catalog.transaction(),
+                    operation_phase("normalize.catalog_persist"),
+                ):
                     for ordinal, entry in enumerate(all_normalized, 1):
                         # Marca a estrutura já selecionada sem alterar a Entry
                         # que será escrita na playlist. Origem crua usa a URL
@@ -5501,6 +5558,12 @@ def normalize_playlist(input_file: Path | None = None) -> dict:
                             ),
                             ordinal,
                         )
+                        if (
+                            ordinal == 1
+                            or ordinal % 1000 == 0
+                            or ordinal == len(all_normalized)
+                        ):
+                            advance_run_progress(ordinal, len(all_normalized))
             except Exception as exc:
                 feedback(
                     f"catalog: nao foi possivel registrar normalizacao ({exc})",

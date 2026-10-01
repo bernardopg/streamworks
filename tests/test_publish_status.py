@@ -50,6 +50,7 @@ def test_build_status_reports_queued_full_validation(tmp_path: Path) -> None:
         "requested_at": "2026-09-04T12:00:00+00:00",
         "started_at": None,
         "request_id": "request-1",
+        "attempt": 0,
     }
 
 

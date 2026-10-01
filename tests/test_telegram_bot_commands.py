@@ -32,6 +32,84 @@ def bot(tmp_path: Path, monkeypatch):
     sys.modules.pop("telegram_bot", None)
 
 
+@pytest.mark.parametrize("status", ["completed", "failed", "interrupted", "skipped"])
+def test_terminal_job_does_not_emit_phantom_heartbeat(bot, status):
+    bot.PIPELINE_QUEUE_STATE.parent.mkdir(parents=True)
+    bot.PIPELINE_QUEUE_STATE.write_text(json.dumps({"id": "run", "status": "running"}))
+    path = bot.ROOT / "data/run-state/run-run.json"
+    path.parent.mkdir()
+    path.write_text(json.dumps({"run_id": "run", "status": status}))
+    assert bot._queued_job() == {}
+    assert bot._terminal_run_observed() is True
+
+
+def test_local_activity_and_progress_are_distinct(bot):
+    queued = {"id": "run", "status": "running"}
+    path = bot.ROOT / "data/run-progress/run.json"
+    path.parent.mkdir(parents=True)
+    payload = {
+        "run_id": "run",
+        "status": "running",
+        "stage": "normalize.catalog_persist",
+        "phase_id": "phase",
+        "heartbeat_at": datetime.now(timezone.utc).isoformat(),
+        "completed": None,
+        "total": None,
+    }
+    path.write_text(json.dumps(payload))
+    message, signature = bot._local_phase_progress(queued)
+    assert "persistência da normalização" in message
+    assert "sem avanço confirmado" in message
+    assert "ETA" not in message
+    assert signature == "local:phase:None"
+    payload.update(
+        completed=100,
+        total=200,
+        last_progress_at=datetime.now(timezone.utc).isoformat(),
+    )
+    path.write_text(json.dumps(payload))
+    message, signature = bot._local_phase_progress(queued)
+    assert "100/200" in message
+    assert "Último avanço funcional" in message
+    assert signature == "local:phase:100"
+    bot.PIPELINE_QUEUE_STATE.parent.mkdir(parents=True, exist_ok=True)
+    bot.PIPELINE_QUEUE_STATE.write_text(
+        json.dumps({**queued, "kind": "full", "preset": "sweet-full"})
+    )
+    message, signature = bot._run_progress()
+    assert "persistência da normalização" in message
+    assert signature == "local:phase:100"
+
+
+@pytest.mark.parametrize(
+    "patch",
+    [
+        {"run_id": "old"},
+        {"status": "completed"},
+        {"heartbeat_at": "invalid"},
+        {"heartbeat_at": "2000-01-01T00:00:00+00:00"},
+        {"stage": 1},
+        {"stage": "http://secret"},
+    ],
+)
+def test_local_activity_rejects_stale_or_untrusted_checkpoint(bot, patch):
+    path = bot.ROOT / "data/run-progress/run.json"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        json.dumps(
+            {
+                "run_id": "run",
+                "status": "running",
+                "stage": "merge",
+                "heartbeat_at": datetime.now(timezone.utc).isoformat(),
+                **patch,
+            }
+        )
+    )
+    assert bot._local_phase_progress({"id": "run", "status": "running"}) is None
+    assert bot._local_phase_progress({"id": "run", "status": "pending"}) is None
+
+
 def test_pipeline_running_uses_flock(bot) -> None:
     assert bot.pipeline_running() is False
     with bot.PIPELINE_LOCK.open("a") as held:

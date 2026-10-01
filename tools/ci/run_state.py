@@ -55,6 +55,14 @@ def _read(path: Path) -> dict[str, Any]:
         return {}
 
 
+def _write_latest_if_matching(root: Path, payload: dict[str, Any]) -> None:
+    """Atualizar um run antigo não troca a identidade do ponteiro atual."""
+    path = _state_dir(root) / f"latest-{payload['kind']}.json"
+    current = _read(path)
+    if not current or current.get("run_id") == payload["run_id"]:
+        _atomic_write(path, payload)
+
+
 def state_path(root: Path, run_id: str) -> Path:
     safe = "".join(ch for ch in run_id if ch.isalnum() or ch in {"-", "_"})
     if not safe or safe != run_id:
@@ -95,11 +103,56 @@ def record_start(
         payload["connection"] = connection
     path = state_path(root, run_id)
     existing = _read(path)
-    if existing.get("started_at"):
+    if existing.get("started_at") and existing.get("status") == "running":
         payload["started_at"] = existing["started_at"]
+    for key in ("attempt", "previous_started_at"):
+        if existing.get(key) is not None:
+            payload[key] = existing[key]
     _atomic_write(path, payload)
     _atomic_write(_state_dir(root) / f"latest-{kind}.json", payload)
     return payload
+
+
+def record_retry(root: Path, run_id: str, attempt: int) -> None:
+    """Reabre lifecycle antes do claim; preserva o início da tentativa anterior."""
+    path = state_path(root, run_id)
+    payload = _read(path)
+    if not payload:
+        return
+    payload.update(
+        status="pending",
+        attempt=attempt,
+        previous_started_at=payload.get("started_at"),
+        updated_at=now_iso(),
+        finished_at=None,
+        exit_code=None,
+        duration=None,
+        report=None,
+        reason=None,
+    )
+    _atomic_write(path, payload)
+    _write_latest_if_matching(root, payload)
+
+
+def reconcile_queue_state(root: Path, payload: dict[str, Any]) -> None:
+    """Fecha o ponteiro fantasma, mantendo running/ para recuperação do runner."""
+    queue = root / "data" / "pipeline-queue"
+    queue.mkdir(parents=True, exist_ok=True)
+    with (queue / ".queue.lock").open("a") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        current = _read(queue / "current.json")
+        if (
+            current.get("id") != payload.get("run_id")
+            or current.get("status") != "running"
+        ):
+            return
+        current.update(
+            status=payload["status"],
+            exit_code=payload["exit_code"],
+            finished_at=payload["finished_at"],
+            reason=payload.get("reason"),
+        )
+        _atomic_write(queue / "current.json", current)
 
 
 def record_connection(
@@ -136,6 +189,7 @@ def record_finish(
     report: str = "",
     reason: str = "",
     finished_at: str | None = None,
+    attempt: int | None = None,
 ) -> dict[str, Any]:
     if status not in TERMINAL_STATUSES:
         raise ValueError(f"status terminal inválido: {status}")
@@ -154,8 +208,13 @@ def record_finish(
             "updated_at": now_iso(),
         }
     )
+    # O runner conhece o ordinal de recovery até quando o retry é esgotado;
+    # publicá-lo junto ao terminal evita uma janela artificial de pending.
+    if attempt is not None:
+        payload["attempt"] = attempt
     _atomic_write(path, payload)
-    _atomic_write(_state_dir(root) / f"latest-{payload['kind']}.json", payload)
+    _write_latest_if_matching(root, payload)
+    reconcile_queue_state(root, payload)
     return payload
 
 
@@ -199,6 +258,7 @@ def reconcile_orphans(
             pointer = _state_dir(root) / f"latest-{payload['kind']}.json"
             if _read(pointer).get("run_id") == payload["run_id"]:
                 _atomic_write(pointer, payload)
+            reconcile_queue_state(root, payload)
             closed.append(str(payload["run_id"]))
     return closed
 

@@ -194,12 +194,20 @@ def _command_output(result: CommandResult, limit: int = 3000) -> str:
 
 def _queued_job() -> dict:
     state = _read_json(PIPELINE_QUEUE_STATE)
+    if state.get("status") == "running" and state.get("id"):
+        run = _read_json(ROOT / "data/run-state" / f"run-{state['id']}.json")
+        if run.get("status") in {"completed", "failed", "interrupted", "skipped"}:
+            return {}
     return state if state.get("status") in {"pending", "running"} else {}
 
 
 def _terminal_run_observed() -> bool:
     """Retorna terminalidade estruturada para cessar heartbeat imediatamente."""
     queue = _read_json(PIPELINE_QUEUE_STATE)
+    if queue.get("status") == "running" and queue.get("id"):
+        run = _read_json(ROOT / "data/run-state" / f"run-{queue['id']}.json")
+        if run.get("status") in {"completed", "failed", "interrupted", "skipped"}:
+            return True
     if queue.get("status") in {"pending", "running"}:
         return False
     pointers = [
@@ -331,6 +339,65 @@ def _duration_label(seconds: float) -> str:
     return f"{minutes // 60}h{minutes % 60:02d}m"
 
 
+def _local_phase_progress(queued: dict) -> tuple[str, str] | None:
+    """Checkpoint do run ativo; atividade nunca vira progresso ou ETA fictícios."""
+    if queued.get("status") != "running" or not queued.get("id"):
+        return None
+    state = _read_json(ROOT / "data/run-progress" / f"{queued['id']}.json")
+    if (
+        state.get("run_id") != queued["id"]
+        or state.get("status") != "running"
+        or str(state.get("attempt", "0")) != str(queued.get("attempt", "0"))
+    ):
+        return None
+    try:
+        heartbeat_age = (
+            time.time() - datetime.fromisoformat(state["heartbeat_at"]).timestamp()
+        )
+    except (KeyError, TypeError, ValueError):
+        return None
+    if heartbeat_age < 0 or heartbeat_age > 120:
+        return None
+    stage = state.get("stage")
+    if not isinstance(stage, str):
+        return None
+    labels = {
+        "merge": "merge",
+        "merge.sort": "ordenação do merge",
+        "merge.catalog_identity": "identidade do catálogo",
+        "merge.catalog_persist": "persistência do merge no catálogo",
+        "normalize": "normalização",
+        "normalize.sort": "ordenação da normalização",
+        "normalize.catalog_persist": "persistência da normalização no catálogo",
+        "playlist.serialize": "serialização da playlist",
+        "catalog.rendered_structure": "persistência da estrutura serializada",
+    }
+    # Somente nomes definidos no código são apresentados; o JSON é dado externo.
+    if stage not in labels:
+        return None
+    lines = [
+        f"Etapa atual: {labels[stage]}",
+        f"Atividade do processo confirmada há {max(0, int(heartbeat_age))}s",
+    ]
+    completed, total = state.get("completed"), state.get("total")
+    if isinstance(completed, int) and completed >= 0:
+        denominator = f"/{total:,}" if isinstance(total, int) and total > 0 else ""
+        lines.append(f"Avanço confirmado: {completed:,}{denominator} itens")
+    else:
+        lines.append("Processo ativo sem avanço confirmado; subetapa sem contadores.")
+    if state.get("last_progress_at"):
+        try:
+            age = max(
+                0,
+                time.time()
+                - datetime.fromisoformat(state["last_progress_at"]).timestamp(),
+            )
+            lines.append(f"Último avanço funcional há {int(age)}s")
+        except (TypeError, ValueError):
+            pass
+    return "\n".join(lines), f"local:{state.get('phase_id')}:{completed}"
+
+
 def _run_progress() -> tuple[str, str]:
     queued = _queued_job()
     if queued.get("kind") == "vod-enrich":
@@ -353,6 +420,10 @@ def _run_progress() -> tuple[str, str]:
         )
     log = _latest_run_log()
     if log is None:
+        local_phase = _local_phase_progress(queued)
+        if local_phase is not None:
+            message, signature = local_phase
+            return f"Run: {queued['id']}\n{message}", signature
         return "Sem log ativo ainda; aguardando a inicialização.", "waiting"
     if queued.get("started_at"):
         try:
@@ -410,6 +481,11 @@ def _run_progress() -> tuple[str, str]:
 
     # Seleciona o último evento cronologicamente no log, não o último padrão da
     # lista. Assim um preflight já concluído nunca encobre a validação atual.
+    local_phase = _local_phase_progress(queued)
+    if local_phase is not None:
+        message, signature = local_phase
+        return "\n".join([*lines, message]), signature
+
     events: list[tuple[int, str, tuple[str, ...]]] = []
     events.extend(
         (match.start(), "validação", match.groups())
@@ -935,7 +1011,7 @@ def maybe_send_progress_update() -> None:
     if signature == LAST_PROGRESS_SIGNATURE:
         if now - LAST_PROGRESS_NOTIFICATION < 3 * PROGRESS_NOTIFY_SECONDS:
             return
-        message = f"⚠️ Heartbeat sem novo progresso\n\n{message}"
+        message = f"⚠️ Processo ativo sem novo avanço confirmado\n\n{message}"
     else:
         estimate = _estimate_remaining(signature, now)
         if estimate:

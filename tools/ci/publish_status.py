@@ -435,6 +435,10 @@ def _queued_job(root: Path) -> dict[str, object] | None:
         "running",
     }:
         return None
+    if payload.get("status") == "running" and payload.get("id"):
+        run = _read_json_dict(root / "data/run-state" / f"run-{payload['id']}.json")
+        if run.get("status") in {"completed", "failed", "interrupted", "skipped"}:
+            return None
     kind = "full-validation" if payload.get("kind") == "full" else "daily"
     return {
         "kind": kind,
@@ -443,6 +447,7 @@ def _queued_job(root: Path) -> dict[str, object] | None:
         "requested_at": payload.get("requested_at"),
         "started_at": payload.get("started_at"),
         "request_id": payload.get("id"),
+        "attempt": payload.get("attempt", 0),
     }
 
 
@@ -483,6 +488,45 @@ def build_status(
             "exit_code": None,
             "log": (full or {}).get("log"),
         }
+    if queued and queued.get("request_id"):
+        activity = _read_json_dict(
+            root / "data/run-progress" / f"{queued['request_id']}.json"
+        )
+        try:
+            age = (
+                now or datetime.now().astimezone()
+            ).timestamp() - datetime.fromisoformat(activity["heartbeat_at"]).timestamp()
+        except (KeyError, TypeError, ValueError):
+            age = -1
+        if (
+            activity.get("run_id") == queued["request_id"]
+            and activity.get("status") == "running"
+            and str(activity.get("attempt", "0")) == str(queued.get("attempt", "0"))
+            and 0 <= age <= 120
+        ):
+            # Exportar só campos do contrato; dados externos não viram URLs/headers.
+            safe_activity = {
+                key: activity[key]
+                for key in (
+                    "schema",
+                    "run_id",
+                    "attempt",
+                    "status",
+                    "stage",
+                    "phase_id",
+                    "heartbeat_at",
+                    "last_progress_at",
+                    "completed",
+                    "total",
+                    "phase_started_at",
+                    "phase_elapsed_seconds",
+                )
+                if key in activity
+            }
+            if active_job is not None:
+                active_job["local_activity"] = safe_activity
+            if queued.get("kind") == "full-validation" and full is not None:
+                full["local_activity"] = safe_activity
     usage = shutil.disk_usage(root)
     current = root / "playlists" / "current"
     functional = current / "functional.m3u"
