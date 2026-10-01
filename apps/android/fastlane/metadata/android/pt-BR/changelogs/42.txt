@@ -1,0 +1,1 @@
+Versão alinhada ao StreamWorks 1.11.0. O backend ganha curadoria de país por canal, revisão da prateleira de esportes do Brasil e o dashboard do Control Room reorganizado por seções, com correções em runs órfãos e no heartbeat do Telegram.

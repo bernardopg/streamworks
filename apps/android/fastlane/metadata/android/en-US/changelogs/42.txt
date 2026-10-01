@@ -1,0 +1,1 @@
+Release aligned with StreamWorks 1.11.0. The backend gains per-channel country curation, a revamped Brazilian sports shelf and a Control Room dashboard reorganized into sections, with fixes for orphaned runs and the Telegram heartbeat.
