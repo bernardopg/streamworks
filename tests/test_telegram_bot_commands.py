@@ -43,6 +43,39 @@ def test_terminal_job_does_not_emit_phantom_heartbeat(bot, status):
     assert bot._terminal_run_observed() is True
 
 
+@pytest.mark.parametrize(
+    "stage",
+    [
+        "validate",
+        "validate.fingerprint",
+        "validate.preflight.batch",
+        "validate.preflight.cooldown",
+        "validate.probes",
+        "validate.retests",
+        "validate.slow_lane",
+    ],
+)
+def test_validation_phase_labels_keep_activity_distinct_from_progress(bot, stage):
+    path = bot.ROOT / "data/run-progress/run.json"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        json.dumps(
+            {
+                "run_id": "run",
+                "status": "running",
+                "stage": stage,
+                "phase_id": "phase",
+                "heartbeat_at": datetime.now(timezone.utc).isoformat(),
+                "completed": None,
+            }
+        )
+    )
+    text, signature = bot._local_phase_progress({"id": "run", "status": "running"})
+    assert "sem avanço confirmado" in text
+    assert "ETA" not in text
+    assert signature == "local:phase:None"
+
+
 def test_local_activity_and_progress_are_distinct(bot):
     queued = {"id": "run", "status": "running"}
     path = bot.ROOT / "data/run-progress/run.json"

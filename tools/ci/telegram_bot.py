@@ -362,6 +362,13 @@ def _local_phase_progress(queued: dict) -> tuple[str, str] | None:
     if not isinstance(stage, str):
         return None
     labels = {
+        "validate": "validação",
+        "validate.fingerprint": "identidade da entrada/coorte",
+        "validate.preflight.batch": "lote HTTP (inclui fila e retries)",
+        "validate.preflight.cooldown": "cooldown do preflight",
+        "validate.probes": "probes ativos",
+        "validate.retests": "segunda passagem",
+        "validate.slow_lane": "slow-lane",
         "merge": "merge",
         "merge.sort": "ordenação do merge",
         "merge.catalog_identity": "identidade do catálogo",

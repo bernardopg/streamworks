@@ -1545,6 +1545,7 @@ def _operational_run_metadata(run: PipelineRun | None = None) -> dict[str, str]:
     }
     encoded = json.dumps(values, sort_keys=True, separators=(",", ":")).encode()
     values["cohort_key"] = hashlib.sha256(encoded).hexdigest()[:20]
+    values["attempt"] = os.environ.get("STREAMWORKS_RUN_ATTEMPT", "0")
     return values
 
 
@@ -1661,6 +1662,49 @@ def observed_operation(
         return wrapped
 
     return decorate
+
+
+def _validation_input_identity(path: Path, entries: list[Entry]) -> dict[str, str]:
+    """Identidade opaca da entrada e população selecionada, sem exportar streams."""
+    try:
+        with operation_phase("validate.fingerprint"):
+            with path.open("rb") as stream:
+                input_sha256 = hashlib.file_digest(stream, "sha256").hexdigest()
+            cohort = hashlib.sha256()
+            for index, entry in enumerate(entries, 1):
+                payload = json.dumps(
+                    [
+                        entry.url,
+                        entry.title,
+                        entry.attrs,
+                        entry.extra,
+                        entry.source,
+                        entry.source_group,
+                    ],
+                    sort_keys=True,
+                    separators=(",", ":"),
+                    ensure_ascii=False,
+                ).encode("utf-8")
+                cohort.update(len(payload).to_bytes(8, "big"))
+                cohort.update(payload)
+                if index == 1 or index % 1000 == 0:
+                    advance_run_progress(index, len(entries))
+            advance_run_progress(len(entries), len(entries))
+            return {"input_sha256": input_sha256, "cohort_sha256": cohort.hexdigest()}
+    except OSError:
+        # Ausência de telemetria impede comparação, nunca a validação de streams.
+        feedback("validate: fingerprint indisponivel (erro de leitura)", level="warn")
+        return {}
+
+
+@observed_operation("validate.preflight.batch")
+def _observed_http_preflight_batch(**kwargs: Any) -> Any:
+    """Lote inteiro, incluindo fila/retries; nunca criar uma fase por URL."""
+    total = len(kwargs["urls"])
+    advance_run_progress(0, total)
+    result = run_http_validation_batch(**kwargs)
+    advance_run_progress(len(result[0]), total)
+    return result
 
 
 def pipeline_stage(func: Callable[..., Any]) -> Callable[..., Any]:
@@ -7555,6 +7599,7 @@ def _validate_stream_timed_compat(
 
 
 @pipeline_stage
+@observed_operation("validate")
 @http_batch_scope()
 def validate_playlist(
     input_file: Path | None = None,
@@ -7634,6 +7679,7 @@ def validate_playlist(
         if i % 2000 == 0:
             feedback(f"validate: leitura {i}/{total_entries} entradas...")
 
+    validation_identity = _validation_input_identity(input_file, entries_limited)
     cache_context_by_url = {
         entry.url: entry_request_context(entry) for entry in entries_limited
     }
@@ -7946,7 +7992,8 @@ def validate_playlist(
                     f"({len(requeue_hosts)} hosts, espera {wait_seconds:.0f}s)"
                 )
                 if wait_seconds > 0:
-                    time.sleep(wait_seconds)
+                    with operation_phase("validate.preflight.cooldown"):
+                        time.sleep(wait_seconds)
                 preflight_controller.wait_for_probe = True
                 requeue_batches = list(
                     _host_balanced_batches(skipped_for_requeue, batch_size)
@@ -7991,7 +8038,7 @@ def validate_playlist(
             # contadas uma vez por lote.
             stats_before = preflight_controller.stats()
             try:
-                http_results, batch_host_stats = run_http_validation_batch(
+                http_results, batch_host_stats = _observed_http_preflight_batch(
                     urls=pairs,
                     timeout_seconds=max(
                         1, min(timeout, DEFAULT_HTTP_PREFLIGHT_TIMEOUT_EFFECTIVE)
@@ -8187,7 +8234,10 @@ def validate_playlist(
             f"validate: iniciando {active_tests} testes ativos "
             f"(workers={workers} timeout={timeout}s max_inflight={max_inflight})"
         )
-    with cf.ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
+    with (
+        operation_phase("validate.probes"),
+        cf.ThreadPoolExecutor(max_workers=max(1, workers)) as pool,
+    ):
         pending_iter = iter(next(_host_balanced_batches(to_test, len(to_test)), []))
         future_map: dict[cf.Future[tuple[bool, str, float]], Entry] = {}
 
@@ -8339,6 +8389,7 @@ def validate_playlist(
                 results.append((entry, ok, detail))
                 checked_so_far += 1
                 active_done += 1
+                advance_run_progress(active_done, active_tests)
                 resource_sampler.sample(
                     active_probes=len(future_map),
                     queued_probes=max(0, active_tests - active_done - len(future_map)),
@@ -8401,7 +8452,10 @@ def validate_playlist(
                 f"workers={retry_workers} "
                 f"eta_max_s={len(candidates) * retry_timeout // retry_workers}"
             )
-            with cf.ThreadPoolExecutor(max_workers=retry_workers) as retry_pool:
+            with (
+                operation_phase("validate.retests"),
+                cf.ThreadPoolExecutor(max_workers=retry_workers) as retry_pool,
+            ):
                 retry_futures: dict[
                     cf.Future[tuple[bool, str, float]], tuple[int, Entry, str]
                 ] = {}
@@ -8430,6 +8484,9 @@ def validate_playlist(
                     except Exception as exc:
                         ok, detail, retry_latency = False, f"exception: {exc}", None
                     deferred_retries_done += 1
+                    advance_run_progress(
+                        deferred_retries_done, deferred_retries_attempted
+                    )
                     if deferred_retries_done % 250 == 0:
                         feedback(
                             "validate: segunda passagem "
@@ -8479,7 +8536,10 @@ def validate_playlist(
             f"validate: slow-lane re-testando {len(slow_lane_entries)} URLs adiadas "
             f"timeout={lane_timeout}s workers={lane_workers}"
         )
-        with cf.ThreadPoolExecutor(max_workers=lane_workers) as lane_pool:
+        with (
+            operation_phase("validate.slow_lane"),
+            cf.ThreadPoolExecutor(max_workers=lane_workers) as lane_pool,
+        ):
             lane_futures: dict[
                 cf.Future[tuple[bool, str, float]], tuple[Entry, int]
             ] = {}
@@ -8517,6 +8577,7 @@ def validate_playlist(
                         )
                     )
                 lane_done += 1
+                advance_run_progress(lane_done, len(slow_lane_entries))
                 if lane_done % 250 == 0:
                     feedback(
                         f"validate: slow-lane {lane_done}/{len(slow_lane_entries)} "
@@ -8928,6 +8989,9 @@ def validate_playlist(
         "invalid": invalid_count,
         "not_tested": not_tested_count,
         "not_tested_reasons": not_tested_reasons,
+        **validation_identity,
+        "cache_mode": "reuse" if use_cache else "refresh",
+        "include_auxiliary": include_auxiliary,
         "cache_hits": cache_hits,
         "cache_reuse_invalid": DEFAULT_CACHE_REUSE_INVALID,
         "cached_valid": cached_valid,

@@ -51,7 +51,9 @@ Esses contratos foram exercitados em diretórios temporários, incluindo exits
 
 Subfases instrumentadas: merge/ordenação/identidade/persistência do catálogo,
 normalização/ordenação/persistência, serialização M3U e registro da estrutura
-serializada. `phase_timings` guarda duração, CPU, pico RSS do processo e deltas
+serializada, além de validação/fingerprint/preflight/cooldown/probes/retests e
+slow-lane. `phase_timings` retém até 256 registros por tentativa; a contagem total
+e o truncamento são explícitos. Guarda duração, CPU, pico RSS do processo e deltas
 I/O quando `/proc/self/io` estiver disponível. As métricas são **inclusivas**:
 Não somar o pai com suas subfases. RSS é pico acumulado do processo, não RAM
 alocada exclusivamente por uma fase; não representa consumo dos containers.
@@ -76,6 +78,11 @@ por nome de subfase e compara suas medianas. Contador conhecido e equivalente
 Antes de promover uma otimização, usar mesmas fontes/configuração/egress,
 comparar artefatos e estados terminais e preservar fallbacks de playback.
 Aumentar workers não é uma solução presumida para trabalho CPU-bound local.
+
+O modo `--require-comparable` cruza perfis com manifestos de run e recusa lacunas
+ou divergências com exit 3. Consulte [baseline de validação](validation-baseline.md)
+para fingerprints, escopo, cache, limitações e a ordem D3–D8; passar esse gate
+mínimo não comprova equivalência funcional ou causalidade.
 
 ## Segurança operacional deste rollout
 

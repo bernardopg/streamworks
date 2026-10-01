@@ -16,6 +16,10 @@ from pathlib import Path
 from typing import Any, Iterator
 
 
+# Cardinalidade por tentativa, não por stream. Comparação denuncia truncamento.
+MAX_PHASE_TIMINGS = 256
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
@@ -80,6 +84,8 @@ class Recorder:
         self.stop = threading.Event()
         self.stack: list[Phase] = []
         self.timings: list[dict[str, Any]] = []
+        self.timings_count = 0
+        self.prior_truncation = False
         self.error: str | None = None
         try:
             previous = json.loads(self.path.read_text())
@@ -88,7 +94,16 @@ class Recorder:
                 isinstance(timings, list)
                 and str(previous.get("attempt", "0")) == self.attempt
             ):
-                self.timings = timings
+                self.timings = timings[-MAX_PHASE_TIMINGS:]
+                self.prior_truncation = (
+                    previous.get("phase_timings_truncated", False) is not False
+                )
+                count = previous.get("phase_timings_count")
+                self.timings_count = (
+                    count
+                    if type(count) is int and count >= len(timings)
+                    else len(timings)
+                )
         except (OSError, ValueError, AttributeError):
             pass
         self.thread = threading.Thread(target=self._heartbeat, daemon=True)
@@ -111,6 +126,9 @@ class Recorder:
                 "last_progress_at": phase.last_progress_at if phase else None,
                 "metrics": phase.metrics() if phase else {},
                 "phase_timings": self.timings,
+                "phase_timings_count": self.timings_count,
+                "phase_timings_truncated": self.prior_truncation
+                or self.timings_count > len(self.timings),
                 "metrics_scope": "process_inclusive_nested_phases",
             }
             temporary = self.path.with_suffix(".tmp")
@@ -187,6 +205,8 @@ def observe_phase(
                     **phase.metrics(),
                 }
             )
+            recorder.timings_count += 1
+            recorder.timings = recorder.timings[-MAX_PHASE_TIMINGS:]
             # Mantém a fase encerrada no último checkpoint externo.
             if owner:
                 recorder.publish(status)
