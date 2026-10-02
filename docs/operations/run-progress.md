@@ -41,11 +41,39 @@ Esses contratos foram exercitados em diretórios temporários, incluindo exits
   externa; checkpoints são atômicos, a cada 30 segundos e nas transições.
   Sem run ativo, a instrumentação não cria arquivos nem threads.
 - Heartbeat confirma atividade do código de instrumentação, **não avanço**.
-  Contadores só mudam no processamento de itens. Ordenação, por exemplo, pode
+  Inicializar em zero ou reduzir/resetar o contador não atualiza o timestamp de
+  avanço funcional; o reset limpa o timestamp anterior. Alterar somente o total
+  também não representa avanço. Inicialização/reset publica um checkpoint
+  imediato, sem escrita por resultado individual.
+  Contadores só avançam no processamento de itens. Ordenação, por exemplo, pode
   ter heartbeat sem contador. Telegram mostra essa diferença, não inventa ETA
   ou percentual e ignora checkpoints de outra tentativa ou com mais de 120s.
 - Nomes de operação são fixos; checkpoints não contêm URLs, títulos, tokens ou
   caminhos de streams. Falha de gravação da telemetria não derruba o pipeline.
+
+## Notificações do Telegram
+
+A fila ativa determina título, run e tentativa, não o arquivo com mtime mais
+recente. O bot só usa o log indicado pelo run-state correspondente, ainda
+`running` e com a mesma tentativa, dentro de `logs/` (inclusive após resolver
+symlinks). Sem essa correlação, mantém identidade e checkpoint válido da fila,
+sem herdar o log diário de um cron ignorado pelo lock. O fallback legado para
+VOD/execuções sem fila permanece disponível.
+
+Polling lê no máximo a cauda de 128 KiB, descartando a primeira linha parcial;
+não relê o log inteiro a cada consulta. Se evidência antiga saiu dessa janela,
+não inventa contadores. Durante preflight, mostra o acumulado processado e lotes
+concluídos do último registro disponível, separado dos resultados retornados
+no lote atual. A próxima numeração é inferida somente enquanto o último lote
+concluído é menor que o total registrado; no fim da rodada, sinaliza que a
+numeração do reprocessamento/transição ainda não está confirmada. Esses valores
+não são aprovações nem percentual global do pipeline, e skips/reenfileiradas
+não são sucesso. Zero é inicialização/ausência de resultados confirmados;
+na transição aguarda o primeiro checkpoint, sem chamar o lote de “sem contadores”.
+Cooldown é espera deliberada. Não há ETA inventada nem instrumentação por URL.
+
+As regressões usam arquivos e diretórios temporários, sem envio ao Telegram,
+rede, execução pesada ou alteração de containers.
 
 ## Perfil e comparação
 

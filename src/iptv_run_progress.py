@@ -148,10 +148,18 @@ class Recorder:
     def advance(self, completed: int, total: int | None = None) -> None:
         with self.lock:
             phase = self.stack[-1]
-            if completed != phase.completed:
-                phase.completed = completed
+            previous = phase.completed
+            initialize = previous is None
+            reset = previous is not None and completed < previous
+            if completed > (previous or 0):
                 phase.last_progress_at = _now()
+            elif reset:
+                phase.last_progress_at = None
+            phase.completed = completed
             phase.total = total
+            # Um checkpoint na inicialização/reset; nunca um write por resultado.
+            if initialize or reset:
+                self.publish()
 
 
 _ACTIVE: contextvars.ContextVar[Recorder | None] = contextvars.ContextVar(

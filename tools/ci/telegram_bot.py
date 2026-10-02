@@ -81,6 +81,7 @@ POLL_RETRY_ALERT_FAILURES = int(
 PIPELINE_ZONE = ZoneInfo(os.environ.get("STREAMWORKS_PIPELINE_TZ", "America/Sao_Paulo"))
 DISPLAY_ZONE = ZoneInfo(os.environ.get("STREAMWORKS_DISPLAY_TZ", "America/Sao_Paulo"))
 PROGRESS_NOTIFY_SECONDS = 10 * 60
+MAX_PROGRESS_LOG_BYTES = 128 * 1024
 PRESETS = {
     name: (row["workers"], row["timeout"]) for name, row in VALIDATION_PRESETS.items()
 }
@@ -321,6 +322,41 @@ def _latest_run_log() -> Path | None:
     )
 
 
+def _active_run_log(queued: dict) -> Path | None:
+    """Fila ativa nunca herda log de outro run/attempt ou fora de logs/."""
+    state = _read_json(ROOT / "data/run-state" / f"run-{queued['id']}.json")
+    if (
+        state.get("run_id") != queued["id"]
+        or state.get("status") != "running"
+        or str(state.get("attempt", 0)) != str(queued.get("attempt", 0))
+        or not isinstance(state.get("log"), str)
+    ):
+        return None
+    try:
+        path = Path(state["log"])
+        if not path.is_absolute():
+            path = ROOT / path
+        path = path.resolve()
+        path.relative_to((ROOT / "logs").resolve())
+        return path if path.is_file() else None
+    except (OSError, ValueError, RuntimeError):
+        return None
+
+
+def _read_progress_log(path: Path) -> str:
+    """Polling lê só a cauda limitada, não milhões de linhas do full."""
+    try:
+        with path.open("rb") as stream:
+            size = stream.seek(0, 2)
+            stream.seek(max(0, size - MAX_PROGRESS_LOG_BYTES))
+            data = stream.read(MAX_PROGRESS_LOG_BYTES)
+        if size > MAX_PROGRESS_LOG_BYTES:
+            data = data.partition(b"\n")[2]
+        return data.decode("utf-8", errors="replace")
+    except OSError:
+        return ""
+
+
 def _started_at(text: str) -> datetime | None:
     matches = list(START_RE.finditer(text))
     match = matches[-1] if matches else None
@@ -339,7 +375,7 @@ def _duration_label(seconds: float) -> str:
     return f"{minutes // 60}h{minutes % 60:02d}m"
 
 
-def _local_phase_progress(queued: dict) -> tuple[str, str] | None:
+def _local_phase_progress(queued: dict, log_text: str = "") -> tuple[str, str] | None:
     """Checkpoint do run ativo; atividade nunca vira progresso ou ETA fictícios."""
     if queued.get("status") != "running" or not queued.get("id"):
         return None
@@ -387,12 +423,52 @@ def _local_phase_progress(queued: dict) -> tuple[str, str] | None:
         f"Atividade do processo confirmada há {max(0, int(heartbeat_age))}s",
     ]
     completed, total = state.get("completed"), state.get("total")
-    if isinstance(completed, int) and completed >= 0:
-        denominator = f"/{total:,}" if isinstance(total, int) and total > 0 else ""
-        lines.append(f"Avanço confirmado: {completed:,}{denominator} itens")
+    batch_stage = stage in {"validate.preflight.batch", "validate.preflight.cooldown"}
+    if batch_stage:
+        batches = list(PREFLIGHT_PROGRESS_RE.finditer(log_text))
+        if batches:
+            batch, count, processed, population = map(int, batches[-1].groups())
+            if 0 < batch <= count and 0 <= processed <= population and population > 0:
+                if stage == "validate.preflight.batch" and batch < count:
+                    lines.append(
+                        f"Próximo lote esperado: lote {batch + 1}/{count} (inferido)"
+                    )
+                if stage == "validate.preflight.batch" and batch == count:
+                    lines.append(
+                        "Transição/reprocessamento de rodada; numeração atual ainda não confirmada."
+                    )
+                lines.append(f"Lotes concluídos no último registro: {batch}/{count}")
+                lines.append(
+                    f"Acumulado processado no preflight: {processed:,}/{population:,} entradas"
+                )
+                lines.append(
+                    "Skips/reenfileiradas não são aprovações; os resultados do lote atual chegam ao seu término."
+                )
+    if stage == "validate.preflight.cooldown":
+        lines.append(
+            "Espera deliberada; processo ativo sem avanço confirmado nesta subetapa."
+        )
+    elif type(completed) is int and completed > 0:
+        denominator = f"/{total:,}" if type(total) is int and total > 0 else ""
+        prefix = (
+            "Resultados retornados neste lote" if batch_stage else "Avanço confirmado"
+        )
+        lines.append(f"{prefix}: {completed:,}{denominator} itens")
+    elif batch_stage:
+        if type(completed) is not int or completed < 0:
+            lines.append(
+                "Aguardando primeiro checkpoint de resultados deste lote; sem avanço confirmado."
+            )
+        else:
+            denominator = f"/{total:,}" if type(total) is int and total > 0 else ""
+            lines.append(
+                f"Resultados deste lote: 0{denominator}; nenhum resultado concluído confirmado neste checkpoint."
+            )
+    elif type(completed) is int and completed == 0:
+        lines.append("Contador inicializado em zero; sem avanço funcional confirmado.")
     else:
         lines.append("Processo ativo sem avanço confirmado; subetapa sem contadores.")
-    if state.get("last_progress_at"):
+    if type(completed) is int and completed > 0 and state.get("last_progress_at"):
         try:
             age = max(
                 0,
@@ -425,13 +501,35 @@ def _run_progress() -> tuple[str, str]:
             f"🕒 {kind} aguardando o runner\nPreset: {preset}",
             f"queued:{queued.get('id', 'unknown')}",
         )
-    log = _latest_run_log()
+    queue_is_running = queued.get("status") == "running" and bool(queued.get("id"))
+    label = {"full": "full-validation", "daily": "pipeline diário"}.get(
+        queued.get("kind"), "pipeline"
+    )
+    log = _active_run_log(queued) if queue_is_running else _latest_run_log()
     if log is None:
+        lines = (
+            [f"🔄 {label} em execução", f"Run: {queued['id']}"]
+            if queue_is_running
+            else []
+        )
+        if queued.get("preset"):
+            lines.append(f"Preset: {queued['preset']}")
+        if queue_is_running and queued.get("started_at"):
+            try:
+                started = datetime.fromisoformat(
+                    queued["started_at"].replace("Z", "+00:00")
+                )
+                elapsed = max(0, (datetime.now(timezone.utc) - started).total_seconds())
+                lines.append(f"Tempo total: {_duration_label(elapsed)}")
+            except (ValueError, TypeError):
+                pass
         local_phase = _local_phase_progress(queued)
         if local_phase is not None:
             message, signature = local_phase
-            return f"Run: {queued['id']}\n{message}", signature
-        return "Sem log ativo ainda; aguardando a inicialização.", "waiting"
+            return "\n".join([*lines, message]), signature
+        return "\n".join(
+            [*lines, "Sem log correlacionado ainda; aguardando inicialização."]
+        ), f"waiting:{queued.get('id', 'unknown')}"
     if queued.get("started_at"):
         try:
             if (
@@ -442,12 +540,11 @@ def _run_progress() -> tuple[str, str]:
                     "Runner iniciado; aguardando o log desta execução.",
                     f"waiting:{queued['id']}",
                 )
-        except (ValueError, TypeError):
+        except (OSError, ValueError, TypeError):
             pass
-    text = log.read_text(encoding="utf-8", errors="replace")
+    text = _read_progress_log(log)
     presets = PRESET_RE.findall(text)
     starts = list(START_RE.finditer(text))
-    queue_is_running = queued.get("status") == "running" and bool(queued.get("id"))
     if starts and not queue_is_running:
         text = text[starts[-1].start() :]
     # Reset ETA/dedup pelo run_id quando a fila está disponível. Um cron que
@@ -463,13 +560,14 @@ def _run_progress() -> tuple[str, str]:
         LAST_PROGRESS_RUN = identity
         LAST_PROGRESS_SAMPLE = None
         LAST_PROGRESS_SIGNATURE = ""
-    label = (
-        "pipeline VOD"
-        if log.name.startswith("vod-runner")
-        else "full-validation"
-        if log.name.startswith("full-validation")
-        else "pipeline diário"
-    )
+    if not queue_is_running:
+        label = (
+            "pipeline VOD"
+            if log.name.startswith("vod-runner")
+            else "full-validation"
+            if log.name.startswith("full-validation")
+            else "pipeline diário"
+        )
     lines = [f"🔄 {label} em execução"]
     if queued.get("id"):
         lines.append(f"Run: {queued['id']}")
@@ -488,7 +586,7 @@ def _run_progress() -> tuple[str, str]:
 
     # Seleciona o último evento cronologicamente no log, não o último padrão da
     # lista. Assim um preflight já concluído nunca encobre a validação atual.
-    local_phase = _local_phase_progress(queued)
+    local_phase = _local_phase_progress(queued, text)
     if local_phase is not None:
         message, signature = local_phase
         return "\n".join([*lines, message]), signature

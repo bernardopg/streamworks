@@ -595,6 +595,19 @@ def test_progress_uses_queue_start_when_locked_cron_appends_to_log(
         encoding="utf-8",
     )
 
+    states = tmp_path / "data/run-state"
+    states.mkdir(parents=True)
+    (states / "run-run-active.json").write_text(
+        json.dumps(
+            {
+                "run_id": "run-active",
+                "status": "running",
+                "attempt": 0,
+                "log": str(tmp_path / "logs/pipeline-2026-09-14.log"),
+            }
+        )
+    )
+
     class FixedDateTime(datetime):
         @classmethod
         def now(cls, tz=None):
