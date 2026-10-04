@@ -38,6 +38,7 @@ const h = vi.hoisted(() => ({
     emit: (ev: string, ...args: unknown[]) => void
     initialize: ReturnType<typeof import('vitest')['vi']['fn']>
     updateSettings: ReturnType<typeof import('vitest')['vi']['fn']>
+    extend: ReturnType<typeof import('vitest')['vi']['fn']>
     destroy: ReturnType<typeof import('vitest')['vi']['fn']>
   }>,
   // Simula dash.js estourando dentro de initialize() — acontece de verdade com
@@ -65,17 +66,17 @@ function makeEmitter() {
 vi.mock('@/api/client', () => ({
   // Os testes instalam window.electron fake, então o player segue o caminho Electron.
   isElectron: () => Boolean((window as unknown as { electron?: unknown }).electron),
-  proxyUrl: (url: string) =>
+  proxyUrl: (url: string, context?: string) =>
     (window as unknown as { electron?: unknown }).electron
-      ? `iptv://stream?url=${encodeURIComponent(url)}`
+      ? `iptv://stream?url=${encodeURIComponent(url)}${context ? `&context=${context}` : ''}`
       : `/hls-proxy?url=${encodeURIComponent(url)}`,
-  hlsTsProxyUrl: (url: string) =>
+  hlsTsProxyUrl: (url: string, context?: string) =>
     (window as unknown as { electron?: unknown }).electron
-      ? `iptv://stream?mode=hls-ts&url=${encodeURIComponent(url)}`
+      ? `iptv://stream?mode=hls-ts&url=${encodeURIComponent(url)}${context ? `&context=${context}` : ''}`
       : `/stream-transcode?url=${encodeURIComponent(url)}`,
-  hlsTranscodeProxyUrl: (url: string, vod = false) =>
+  hlsTranscodeProxyUrl: (url: string, vod = false, context?: string) =>
     (window as unknown as { electron?: unknown }).electron
-      ? `iptv://stream?mode=hls-transcode&url=${encodeURIComponent(url)}`
+      ? `iptv://stream?mode=hls-transcode&url=${encodeURIComponent(url)}${context ? `&context=${context}` : ''}`
       : `/stream-transcode?url=${encodeURIComponent(url)}${vod ? '&vod=1' : ''}`,
   fetchChannels: vi.fn(),
   apiProbe: vi.fn().mockResolvedValue({ ok: true, status: 200 }),
@@ -172,6 +173,7 @@ vi.mock('dashjs', () => {
             initialized = true
           }),
           updateSettings: vi.fn(),
+          extend: vi.fn(),
           // Fiel ao dash.js: destroy() passa por attachView(), que lança uma
           // string crua (não um Error) quando initialize() ainda não rodou. O
           // mock antigo era um vi.fn() silencioso e por isso a suíte passava
@@ -741,6 +743,37 @@ describe('VideoPlayer - caminho MPEG-TS e content-type override', () => {
     fireEvent(getVideo(), new Event('error'))
     await waitErrorPanel()
     expect(screen.getAllByText(/MPEG-TS live/).length).toBeGreaterThan(0)
+  })
+
+  it('leva os headers ao probe e mantém contexto nos fallbacks HLS/TS/transcode', async () => {
+    const headers = { 'User-Agent': 'Source UA', Referer: 'https://source.test', Cookie: 'sid=test' }
+    const electron = installElectron({ streamProbe: vi.fn().mockResolvedValue({ ok: true, playbackContext: 'opaque-source' }) })
+    renderPlayer({ channel: channel({ headers }) })
+    await waitFor(() => expect(h.hlsInstances.length).toBe(1))
+    expect(electron.streamProbe).toHaveBeenCalledWith('http://example.test/globo.m3u8', headers)
+    expect(h.hlsInstances[0].loadSource).toHaveBeenCalledWith(expect.stringContaining('&context=opaque-source'))
+    h.hlsInstances[0].emit('hlsError', 'event', { fatal: true })
+    await waitFor(() => expect(h.mpegtsPlayers.length).toBe(1))
+    h.mpegtsPlayers[0].emit('mpegtsError')
+    await waitFor(() => expect(getVideo().getAttribute('src')).toContain('mode=hls-transcode'))
+    expect(getVideo().getAttribute('src')).toContain('&context=opaque-source')
+    expect(getVideo().getAttribute('src')).not.toContain('sid=')
+  })
+
+  it('mantém a base DASH e encaminha manifest/segmentos com o contexto', async () => {
+    const headers = { Referer: 'https://source.test' }
+    const electron = installElectron({ streamProbe: vi.fn().mockResolvedValue({ ok: true, playbackContext: 'dash-source' }) })
+    renderPlayer({ channel: channel({ url: 'https://cdn.test/manifest.mpd', headers }) })
+    await waitFor(() => expect(h.dashPlayers.length).toBe(1))
+    expect(electron.streamProbe).toHaveBeenCalledWith('https://cdn.test/manifest.mpd', headers)
+    const player = h.dashPlayers[0]
+    expect(player.initialize).toHaveBeenCalledWith(getVideo(), 'https://cdn.test/manifest.mpd', true)
+    const factory = player.extend.mock.calls[0][1] as () => { modifyRequestURL: (url: string) => string; modifyRequestHeader: (request: unknown) => unknown }
+    const modifier = factory()
+    expect(modifier.modifyRequestURL('https://cdn.test/segment.m4s')).toContain('&context=dash-source')
+    expect(modifier.modifyRequestURL('iptv://stream?url=a')).toBe('iptv://stream?url=a')
+    const request = {}
+    expect(modifier.modifyRequestHeader(request)).toBe(request)
   })
 
   it('Content-Type video/mp4 sobrepõe extensão .ts e usa player nativo', async () => {

@@ -8,6 +8,7 @@ suficientes, pois também descrevem canais lineares.
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import re
 import sqlite3
@@ -19,7 +20,9 @@ from pathlib import Path, PurePosixPath
 from typing import Iterable, Mapping, Protocol
 from urllib.parse import unquote, urlsplit
 
-VOD_CATALOG_SCHEMA_VERSION = 1
+from iptv_playback_headers import playback_headers
+
+VOD_CATALOG_SCHEMA_VERSION = 2
 
 
 class VodEntry(Protocol):
@@ -301,7 +304,8 @@ def build_vod_database(
               genre TEXT NOT NULL DEFAULT '', quality TEXT NOT NULL DEFAULT '',
               logo TEXT NOT NULL DEFAULT '', url TEXT NOT NULL,
               source TEXT NOT NULL DEFAULT '', source_group TEXT NOT NULL DEFAULT '',
-              group_raw TEXT NOT NULL DEFAULT '', tvg_id TEXT NOT NULL DEFAULT ''
+              group_raw TEXT NOT NULL DEFAULT '', tvg_id TEXT NOT NULL DEFAULT '',
+              headers TEXT NOT NULL DEFAULT '{}'
             );
             CREATE TABLE series (
               id TEXT PRIMARY KEY, title TEXT NOT NULL, title_search TEXT NOT NULL,
@@ -331,8 +335,8 @@ def build_vod_database(
             INSERT OR IGNORE INTO items(
               id,kind,title,title_search,series_id,series_title,series_title_search,
               season,episode,year,country,language,genre,quality,logo,url,source,
-              source_group,group_raw,tvg_id
-            ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+              source_group,group_raw,tvg_id,headers
+            ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
         """
         for entry in entries:
             metadata = extract_vod_metadata(entry)
@@ -367,6 +371,10 @@ def build_vod_database(
                         or entry.attrs.get("iptv-group", "")
                     ).strip(),
                     str(entry.attrs.get("tvg-id", "")).strip(),
+                    json.dumps(
+                        playback_headers(getattr(entry, "extra", ())),
+                        ensure_ascii=False,
+                    ),
                 )
             )
             if metadata.kind == "episode":

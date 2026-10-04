@@ -2,11 +2,11 @@ import { contextBridge, ipcRenderer } from "electron";
 import type { IpcRendererEvent } from "electron";
 
 contextBridge.exposeInMainWorld("electron", {
-  mpvPlay: (url: string, title: string) =>
-    ipcRenderer.invoke("mpv:play", url, title),
+  mpvPlay: (url: string, title: string, headers?: Record<string, string>) =>
+    ipcRenderer.invoke("mpv:play", url, title, headers),
   mpvCheck: () => ipcRenderer.invoke("mpv:check"),
   shellOpen: (url: string) => ipcRenderer.invoke("shell:open", url),
-  streamProbe: (url: string) => ipcRenderer.invoke("stream:probe", url),
+  streamProbe: (url: string, headers?: Record<string, string>) => ipcRenderer.invoke("stream:probe", url, headers),
   getWindowPreferences: () => ipcRenderer.invoke("window:get-preferences"),
   setMinimizeToTray: (enabled: boolean) =>
     ipcRenderer.invoke("window:set-minimize-to-tray", enabled),

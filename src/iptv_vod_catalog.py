@@ -10,6 +10,7 @@ import unicodedata
 from pathlib import Path
 from typing import Any
 
+from iptv_playback_headers import sanitize_playback_headers
 from iptv_vod_metadata import audio_flag, lookup_cached, match_key
 
 VOD_SNAPSHOT_CONTRACT = "streamworks_vod_snapshot_v1"
@@ -98,7 +99,7 @@ class VodCatalog:
 
     def _with_meta(self, rows: list[Any], kind: str) -> list[dict[str, Any]]:
         """Anexa ``audio`` e a ficha do cache TMDB (``meta``) a uma página."""
-        items = [dict(row) for row in rows]
+        items = [self._with_headers(row) for row in rows]
         keys = [match_key(str(item["title"]))[0] for item in items]
         cached = (
             lookup_cached(self.metadata_db, kind, keys)
@@ -109,6 +110,25 @@ class VodCatalog:
             item["audio"] = audio_flag(str(item["title"]))
             item["meta"] = cached.get(key)
         return items
+
+    @staticmethod
+    def _header_column(connection: sqlite3.Connection) -> str:
+        # Snapshots antigos permanecem somente leitura, sem migração em produção.
+        columns = {row[1] for row in connection.execute("PRAGMA table_info(items)")}
+        return ",headers " if "headers" in columns else ", '{}' AS headers "
+
+    @staticmethod
+    def _with_headers(row: Any) -> dict[str, Any]:
+        item = dict(row)
+        if "headers" in item:
+            try:
+                values = json.loads(item["headers"])
+            except (ValueError, TypeError):
+                values = None
+            item["headers"] = (
+                sanitize_playback_headers(values) if isinstance(values, dict) else {}
+            )
+        return item
 
     @staticmethod
     def _facets(
@@ -223,8 +243,9 @@ class VodCatalog:
                 ).fetchone()[0]
             )
             rows = connection.execute(
-                f"SELECT id,title,year,country,language,genre,quality,logo,url,source "
-                f"FROM items WHERE {where} ORDER BY title_search,id LIMIT ? OFFSET ?",
+                "SELECT id,title,year,country,language,genre,quality,logo,url,source"
+                + self._header_column(connection)
+                + f"FROM items WHERE {where} ORDER BY title_search,id LIMIT ? OFFSET ?",
                 (*params, limit, offset),
             ).fetchall()
             return {
@@ -259,8 +280,9 @@ class VodCatalog:
                 ).fetchone()[0]
             )
             rows = connection.execute(
-                f"SELECT id,title,year,country,language,genre,quality,logo,url,source "
-                f"FROM items WHERE {where} ORDER BY title_search,id LIMIT ? OFFSET ?",
+                "SELECT id,title,year,country,language,genre,quality,logo,url,source"
+                + self._header_column(connection)
+                + f"FROM items WHERE {where} ORDER BY title_search,id LIMIT ? OFFSET ?",
                 (*params, limit, offset),
             ).fetchall()
             return {
@@ -332,8 +354,9 @@ class VodCatalog:
                 else (int(seasons[0]["season"]) if seasons else 1)
             )
             rows = connection.execute(
-                "SELECT id,title,season,episode,year,country,language,genre,quality,logo,url,source "
-                "FROM items WHERE series_id=? AND COALESCE(season,1)=? "
+                "SELECT id,title,season,episode,year,country,language,genre,quality,logo,url,source"
+                + self._header_column(connection)
+                + "FROM items WHERE series_id=? AND COALESCE(season,1)=? "
                 "ORDER BY COALESCE(episode,999999),title_search,id",
                 (series_id, selected),
             ).fetchall()
@@ -342,7 +365,7 @@ class VodCatalog:
                 "series": self._with_meta([series], "series")[0],
                 "season": selected,
                 "seasons": seasons,
-                "items": [dict(row) for row in rows],
+                "items": [self._with_headers(row) for row in rows],
             }
         finally:
             connection.close()

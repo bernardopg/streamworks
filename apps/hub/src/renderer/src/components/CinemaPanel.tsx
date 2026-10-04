@@ -53,6 +53,7 @@ function asChannel(item: VodItem, kind: 'movie' | 'episode' | 'recording'): Chan
     id: item.id,
     title: item.title,
     url: item.url,
+    headers: item.headers,
     logo: tmdbImage(item.meta?.poster_path, 'w342') || item.logo,
     group: item.genre || 'Cinema',
     group_raw: item.genre,

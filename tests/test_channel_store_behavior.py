@@ -12,6 +12,7 @@ import control_room_server as crs
 def _entry(title, url, *, source="src", group="TV", logo="", tvg_id=""):
     return SimpleNamespace(
         title=title,
+        extra=["#EXTVLCOPT:http-user-agent=Channel UA"],
         url=url,
         source=source,
         attrs={
@@ -72,11 +73,13 @@ def test_channel_store_refresh_categories_groups_search_and_logos(
     assert sports["total"] == 1
     assert sports["channels"][0]["logo"] == logo
     assert "raw_title" not in sports["channels"][0]
+    assert sports["channels"][0]["headers"] == {"User-Agent": "Channel UA"}
 
     searched = store.get_channels(query="community")
     assert searched["total"] == 1
     groups = store.get_channel_groups("esportes", query="sport")
     assert groups["total"] >= 1
+    assert groups["groups"][0]["variants"][0]["headers"] == {"User-Agent": "Channel UA"}
     assert all(not key.startswith("_") for key in groups["groups"][0])
     all_groups = store.get_channel_groups(query="cnn")
     assert all_groups["total"] == 1

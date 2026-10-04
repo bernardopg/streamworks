@@ -218,8 +218,8 @@ export async function apiStop(): Promise<void> {
 // Roteia o stream pelo handler nativo iptv:// registrado no processo principal.
 // Usa net.fetch do Electron: segue redirects, HTTP/2, sem restrições CORS/CSP.
 // No navegador o equivalente é o /hls-proxy do backend Python (mesma origem).
-export function proxyUrl(url: string): string {
-  if (isElectron()) return `iptv://stream?url=${encodeURIComponent(url)}`
+export function proxyUrl(url: string, context?: string): string {
+  if (isElectron()) return `iptv://stream?url=${encodeURIComponent(url)}${context ? `&context=${encodeURIComponent(context)}` : ''}`
   return `${apiBase()}/hls-proxy?url=${encodeURIComponent(url)}`
 }
 
@@ -227,16 +227,16 @@ export function proxyUrl(url: string): string {
 // estabiliza no Chromium. O main process concatena segmentos TS e entrega para
 // mpegts.js como stream contínuo. Sem Electron não há relay HLS→TS: o fallback
 // vai direto para o transcode do backend.
-export function hlsTsProxyUrl(url: string): string {
-  if (isElectron()) return `iptv://stream?mode=hls-ts&url=${encodeURIComponent(url)}`
+export function hlsTsProxyUrl(url: string, context?: string): string {
+  if (isElectron()) return `iptv://stream?mode=hls-ts&url=${encodeURIComponent(url)}${context ? `&context=${encodeURIComponent(context)}` : ''}`
   return hlsTranscodeProxyUrl(url)
 }
 
 // Último fallback para HLS com áudio fora do suporte do Chromium/MSE (ex.: MP2):
 // ffmpeg copia o vídeo e transcodifica só o áudio para AAC em MP4 fragmentado.
 // `vod` pede playlist completa (EVENT) em vez da janela deslizante do ao vivo.
-export function hlsTranscodeProxyUrl(url: string, vod = false): string {
-  if (isElectron()) return `iptv://stream?mode=hls-transcode&url=${encodeURIComponent(url)}`
+export function hlsTranscodeProxyUrl(url: string, vod = false, context?: string): string {
+  if (isElectron()) return `iptv://stream?mode=hls-transcode&url=${encodeURIComponent(url)}${context ? `&context=${encodeURIComponent(context)}` : ''}`
   return `${apiBase()}/stream-transcode?url=${encodeURIComponent(url)}${vod ? '&vod=1' : ''}`
 }
 

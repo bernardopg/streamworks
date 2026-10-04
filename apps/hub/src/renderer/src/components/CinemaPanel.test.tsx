@@ -22,6 +22,7 @@ const movie = {
   logo: '',
   url: 'https://vod.example/filme.mp4',
   source: 'fixture',
+  headers: { 'User-Agent': 'Cinema UA', Referer: 'https://cinema.test' },
 }
 
 const series = {
@@ -136,6 +137,7 @@ describe('CinemaPanel', () => {
       title: 'Filme Teste',
       url: 'https://vod.example/filme.mp4',
       quality: 'FHD',
+      headers: movie.headers,
       catalog: expect.objectContaining({ kind: 'movie' }),
     }))
   })

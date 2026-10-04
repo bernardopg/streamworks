@@ -15,6 +15,7 @@ export interface Channel {
   id: string;
   title: string;
   url: string;
+  headers?: Record<string, string>;
   logo: string;
   logo_candidates?: string[];
   group: string;
@@ -41,6 +42,7 @@ export interface VodItem {
   quality?: string;
   logo: string;
   url: string;
+  headers?: Record<string, string>;
   source: string;
   season?: number | null;
   episode?: number | null;
@@ -455,6 +457,7 @@ export interface RemoteStatusResponse {
 }
 
 export interface StreamProbeResult {
+  playbackContext?: string;
   ok: boolean;
   status?: number;
   contentType?: string;
@@ -484,10 +487,11 @@ declare global {
       mpvPlay: (
         url: string,
         title: string,
+        headers?: Record<string, string>,
       ) => Promise<{ ok: boolean; error?: string }>;
       mpvCheck: () => Promise<{ available: boolean }>;
       shellOpen: (url: string) => Promise<{ ok: boolean; error?: string }>;
-      streamProbe: (url: string) => Promise<StreamProbeResult>;
+      streamProbe: (url: string, headers?: Record<string, string>) => Promise<StreamProbeResult>;
       getWindowPreferences: () => Promise<{ minimizeToTray: boolean; trayAvailable: boolean }>;
       setMinimizeToTray: (enabled: boolean) => Promise<{ minimizeToTray: boolean; trayAvailable: boolean }>;
       windowMinimize: () => Promise<void>;

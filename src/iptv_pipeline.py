@@ -40,6 +40,8 @@ from iptv_run_progress import observe_phase
 from iptv_quality import full_candidate_gate, full_quality_gate
 from typing import Any, Callable, Generator, Iterable, Iterator, cast
 from urllib.parse import parse_qsl, unquote, urlencode, urljoin, urlparse, urlsplit
+
+from iptv_playback_headers import playback_headers, split_playback_url
 from urllib.request import OpenerDirector, ProxyHandler, Request, build_opener, urlopen
 
 from iptv_catalog import (
@@ -806,70 +808,9 @@ def extract_auth(url: str) -> tuple[str, str | None]:
     return url, None
 
 
-_PLAYBACK_HEADER_NAMES = {
-    "user-agent": "User-Agent",
-    "referer": "Referer",
-    "referrer": "Referer",
-    "origin": "Origin",
-    "cookie": "Cookie",
-}
-_FORBIDDEN_PLAYBACK_HEADERS = {
-    "authorization",
-    "connection",
-    "content-length",
-    "host",
-    "proxy-authorization",
-    "proxy-connection",
-    "transfer-encoding",
-}
-
-
-def _safe_playback_header(name: str, value: str) -> tuple[str, str] | None:
-    """Normaliza headers M3U sem permitir injeção CRLF ou hop-by-hop."""
-    clean_name = name.strip().casefold().removeprefix("http-")
-    clean_value = value.strip().strip('"')
-    if (
-        not clean_value
-        or len(clean_value) > 2048
-        or "\r" in clean_value
-        or "\n" in clean_value
-        or clean_name in _FORBIDDEN_PLAYBACK_HEADERS
-    ):
-        return None
-    canonical = _PLAYBACK_HEADER_NAMES.get(clean_name)
-    if canonical is None:
-        return None
-    return canonical, clean_value
-
-
 def entry_playback_headers(entry: "Entry") -> dict[str, str]:
     """Extrai contexto HTTP seguro de EXTVLCOPT/KODIPROP da entrada."""
-    headers: dict[str, str] = {}
-    for raw in entry.extra:
-        name = value = ""
-        if raw.startswith("#EXTVLCOPT:") and "=" in raw:
-            name, value = raw.removeprefix("#EXTVLCOPT:").split("=", 1)
-            if name.casefold() == "http-extra-headers":
-                for nested_name, nested_value in parse_qsl(
-                    value, keep_blank_values=False
-                ):
-                    safe = _safe_playback_header(nested_name, nested_value)
-                    if safe:
-                        headers[safe[0]] = safe[1]
-                continue
-        elif raw.startswith("#KODIPROP:inputstream.adaptive.stream_headers="):
-            value = raw.split("=", 1)[1]
-            for nested_name, nested_value in parse_qsl(value, keep_blank_values=False):
-                safe = _safe_playback_header(nested_name, nested_value)
-                if safe:
-                    headers[safe[0]] = safe[1]
-            continue
-        else:
-            continue
-        safe = _safe_playback_header(name, value)
-        if safe:
-            headers[safe[0]] = safe[1]
-    return headers
+    return playback_headers(entry.extra)
 
 
 def entry_request_context(entry: "Entry") -> str:
@@ -3657,6 +3598,8 @@ def _parse_m3u_file(
             pending_meta.append(line)
             continue
         if URL_RE.match(line):
+            line, url_meta = split_playback_url(line)
+            pending_meta.extend(url_meta)
             attrs, title = parse_extinf(pending_extinf)
             if not title:
                 title = urlparse(line).path.rsplit("/", 1)[-1] or line
@@ -3720,6 +3663,8 @@ def _iter_m3u_file(
             pending_meta.append(line)
             continue
         if URL_RE.match(line):
+            line, url_meta = split_playback_url(line)
+            pending_meta.extend(url_meta)
             attrs, title = parse_extinf(pending_extinf)
             if not title:
                 title = urlparse(line).path.rsplit("/", 1)[-1] or line

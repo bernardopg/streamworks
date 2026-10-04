@@ -18,6 +18,7 @@ import { fileURLToPath, pathToFileURL } from "url";
 import { spawn, execFile, ChildProcess } from "child_process";
 import { cpSync, existsSync, mkdirSync } from "fs";
 import { randomBytes } from "crypto";
+import { Readable } from "node:stream";
 import {
   isBackendPortConflict,
   isCompatibleBackendState,
@@ -31,6 +32,10 @@ import {
   secureWebPreferences,
   TRUSTED_IPC_CHANNELS,
 } from "./securityPolicy";
+import { PlaybackContexts, UPSTREAM_HEADERS, upstreamHeaders, sanitizePlaybackHeaders,
+  rewriteHlsManifest, resolveSegmentUrl, ffmpegHeaderLines, mpvHeaderArgs,
+} from "./playbackHeaders";
+import type { PlaybackHeaders } from "./playbackHeaders";
 import { createStreamGate } from "./streamGate";
 import {
   DAMAGED_VIDEO_PROBE_SECONDS,
@@ -286,47 +291,7 @@ let externalBackendWatchdogFailures = 0;
 let backendRestartAttempts = 0;
 let backendShutdownPromise: Promise<void> | null = null;
 
-const UPSTREAM_HEADERS = {
-  "User-Agent":
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-  Accept: "*/*",
-  "Accept-Encoding": "identity",
-  Connection: "keep-alive",
-};
-
-// ── HLS manifest URL rewriter ──────────────────────────────────────────────
-
-function resolveSegmentUrl(segment: string, base: URL): string {
-  try {
-    return new URL(segment, base).toString();
-  } catch {
-    return segment;
-  }
-}
-
-function rewriteHlsManifest(manifest: string, baseUrl: string): string {
-  let base: URL;
-  try {
-    base = new URL(baseUrl);
-  } catch {
-    return manifest;
-  }
-  const proxyBase = "iptv://stream?url=";
-
-  return manifest
-    .split("\n")
-    .map((line) => {
-      const trimmed = line.trim();
-      if (trimmed === "") return line;
-      if (trimmed.startsWith("#")) {
-        return line.replace(/URI="([^"]+)"/g, (_m, uri) => {
-          return `URI="${proxyBase}${encodeURIComponent(resolveSegmentUrl(uri, base))}"`;
-        });
-      }
-      return proxyBase + encodeURIComponent(resolveSegmentUrl(trimmed, base));
-    })
-    .join("\n");
-}
+const playbackContexts = new PlaybackContexts();
 
 function parseHlsLines(manifest: string): string[] {
   return manifest
@@ -335,11 +300,57 @@ function parseHlsLines(manifest: string): string[] {
     .filter((line) => line.length > 0);
 }
 
-async function fetchUpstreamText(url: string): Promise<string> {
-  const resp = await net.fetch(url, {
-    bypassCustomProtocolHandlers: true,
-    headers: UPSTREAM_HEADERS,
-  } as RequestInit);
+// Chromium descarta Cookie em redirects automáticos. Cada salto recebe o
+// contexto declarado, sem compartilhar cookies pela session do renderer.
+async function fetchUpstream(url: string, headers: PlaybackHeaders, signal?: AbortSignal): Promise<Response> {
+  let current = url;
+  for (let hop = 0; hop <= 8; hop++) {
+    const result = await new Promise<Response | string>((resolve, reject) => {
+      const req = net.request({ url: current, redirect: "manual", useSessionCookies: !headers.Cookie, referrerPolicy: headers.Referer ? "unsafe-url" : undefined });
+      const abort = () => { cleanup(); req.abort(); };
+      const cleanup = () => signal?.removeEventListener("abort", abort);
+      // ClientRequest é Writable: close pode ocorrer após enviar o GET,
+      // enquanto a resposta ainda é infinita. O cleanup pertence à resposta.
+      req.on("error", (error) => { cleanup(); reject(error); });
+      if (signal?.aborted) { reject(new Error("Upstream aborted")); req.abort(); return; }
+      signal?.addEventListener("abort", abort, { once: true });
+      for (const [name, value] of Object.entries(headers)) req.setHeader(name, value);
+      req.on("redirect", (_status, _method, redirectUrl) => {
+        const next = safeHttpUrl(redirectUrl);
+        cleanup();
+        if (next) resolve(next);
+        else reject(new Error("Unsupported upstream redirect"));
+        req.abort();
+      });
+      req.on("response", (incoming) => {
+        const source = incoming as unknown as Readable;
+        source.on("end", cleanup);
+        source.on("close", cleanup);
+        source.on("error", cleanup);
+        const responseHeaders = new Headers();
+        for (const [name, value] of Object.entries(incoming.headers)) {
+          responseHeaders.set(name, Array.isArray(value) ? value.join(", ") : value);
+        }
+        const upstream = new AbortController();
+        upstream.signal.addEventListener("abort", abort, { once: true });
+        const nullBody = [204, 205, 304].includes(incoming.statusCode);
+        if (nullBody) source.resume();
+        const body = nullBody ? null : abortableBody(Readable.toWeb(source) as ReadableStream<Uint8Array>, upstream);
+        const response = new Response(body, { status: incoming.statusCode, headers: responseHeaders });
+        // Guarda a URL real para resolver os caminhos relativos do HLS.
+        Object.defineProperty(response, "url", { value: current });
+        resolve(response);
+      });
+      req.end();
+    });
+    if (typeof result !== "string") return result;
+    current = result;
+  }
+  throw new Error("Too many upstream redirects");
+}
+
+async function fetchUpstreamText(url: string, headers: PlaybackHeaders): Promise<string> {
+  const resp = await fetchUpstream(url, headers);
   return resp.text();
 }
 
@@ -380,9 +391,9 @@ function parseHlsSegments(manifest: string, baseUrl: string): string[] {
     .map((line) => resolveSegmentUrl(line, base));
 }
 
-async function createHlsTsRelayResponse(targetUrl: string): Promise<Response> {
+async function createHlsTsRelayResponse(targetUrl: string, headers: PlaybackHeaders): Promise<Response> {
   let mediaUrl = targetUrl;
-  const initialManifest = await fetchUpstreamText(targetUrl);
+  const initialManifest = await fetchUpstreamText(targetUrl, headers);
   if (initialManifest.includes("#EXT-X-STREAM-INF")) {
     mediaUrl = pickHlsVariant(initialManifest, targetUrl);
   }
@@ -397,7 +408,7 @@ async function createHlsTsRelayResponse(targetUrl: string): Promise<Response> {
       gate.attach(controller);
       try {
         while (!cancelled) {
-          const manifest = await fetchUpstreamText(mediaUrl);
+          const manifest = await fetchUpstreamText(mediaUrl, headers);
           const targetDuration = parseHlsTargetDuration(manifest);
           const segments = parseHlsSegments(manifest, mediaUrl);
           const pending = segments.filter((segment) => !sent.has(segment));
@@ -406,10 +417,7 @@ async function createHlsTsRelayResponse(targetUrl: string): Promise<Response> {
           for (const segment of batch) {
             if (cancelled) break;
             sent.add(segment);
-            const resp = await net.fetch(segment, {
-              bypassCustomProtocolHandlers: true,
-              headers: UPSTREAM_HEADERS,
-            } as RequestInit);
+            const resp = await fetchUpstream(segment, headers);
             if (!resp.ok) continue;
             gate.enqueue(new Uint8Array(await resp.arrayBuffer()));
           }
@@ -467,6 +475,7 @@ async function probeDamagedVideo(
   ffmpegPath: string,
   targetUrl: string,
   headerLines: string,
+  userAgent: string,
 ): Promise<boolean> {
   return new Promise((resolve) => {
     let stderr = "";
@@ -480,7 +489,7 @@ async function probeDamagedVideo(
     };
     const probe = spawn(
       ffmpegPath,
-      damageProbeArgs(targetUrl, headerLines, UPSTREAM_HEADERS["User-Agent"]),
+      damageProbeArgs(targetUrl, headerLines, userAgent),
       { stdio: ["ignore", "ignore", "pipe"] },
     );
     // Teto duro: origem que nunca responde não pode adiar o fallback para sempre.
@@ -491,21 +500,18 @@ async function probeDamagedVideo(
   });
 }
 
-async function createHlsTranscodeResponse(targetUrl: string): Promise<Response> {
+async function createHlsTranscodeResponse(targetUrl: string, headers: PlaybackHeaders): Promise<Response> {
   const ffmpegPath = await findFfmpegPath();
   if (!ffmpegPath) {
     return new Response("ffmpeg não encontrado para transcodificar áudio incompatível", { status: 503 });
   }
 
-  const headerLines = Object.entries(UPSTREAM_HEADERS)
-    .filter(([key]) => key.toLowerCase() !== "connection")
-    .map(([key, value]) => `${key}: ${value}`)
-    .join("\r\n");
+  const headerLines = ffmpegHeaderLines(headers);
 
   // Este é o último recurso: hls.js e o relay TS já falharam. Se o vídeo chega
   // corrompido da origem, `-c:v copy` propaga o defeito e o Chromium devolve
   // MEDIA_ERR_DECODE — o fallback falharia pelo mesmo motivo do caminho direto.
-  const damaged = await probeDamagedVideo(ffmpegPath, targetUrl, headerLines);
+  const damaged = await probeDamagedVideo(ffmpegPath, targetUrl, headerLines, headers["User-Agent"]);
   const videoArgs = damaged
     ? ["-c:v", "libx264", "-preset", "veryfast", "-b:v", "2M", "-maxrate", "2.5M",
        "-bufsize", "4M", "-profile:v", "high", "-pix_fmt", "yuv420p"]
@@ -523,7 +529,7 @@ async function createHlsTranscodeResponse(targetUrl: string): Promise<Response> 
       // truncados; sem isto o re-codificador (-c:a aac) morre em exit 255.
       "-fflags", "+discardcorrupt+genpts+igndts+ignidx",
       "-err_detect", "ignore_err",
-      "-user_agent", UPSTREAM_HEADERS["User-Agent"],
+      "-user_agent", headers["User-Agent"],
       "-headers", `${headerLines}\r\n`,
       "-i", targetUrl,
       "-map", "0:v:0",
@@ -575,45 +581,13 @@ async function createHlsTranscodeResponse(targetUrl: string): Promise<Response> 
   });
 }
 
-// net.fetch NÃO popula resp.url com a URL final após redirects (vem vazio).
-// Sem a URL final, segmentos com path absoluto (/hls/seg.ts) num manifest que
-// foi redirecionado resolvem contra o HOST ERRADO (origem em vez do destino),
-// retornam 403 e o vídeo fica preto. net.request expõe a URL final no evento
-// 'redirect'. Resolvemos a cadeia uma vez e usamos como base do rewrite.
-function resolveFinalUrl(url: string): Promise<string> {
-  return new Promise((resolve) => {
-    let last = url;
-    let settled = false;
-    const done = (): void => {
-      if (settled) return;
-      settled = true;
-      resolve(last);
-    };
-    try {
-      const req = net.request({ url, redirect: "follow" });
-      for (const [k, v] of Object.entries(UPSTREAM_HEADERS)) req.setHeader(k, v);
-      req.on("redirect", (_status, _method, redirectUrl) => {
-        last = redirectUrl;
-        req.followRedirect();
-      });
-      req.on("response", (res) => {
-        // Já temos a URL final nos headers; não precisamos do corpo aqui.
-        res.on("data", () => {});
-        res.on("end", done);
-        res.on("error", done);
-        // Aborta cedo: streams live nunca terminam o 'end' sozinhos.
-        try { req.abort(); } catch { /* noop */ }
-        done();
-      });
-      req.on("error", done);
-      req.end();
-    } catch {
-      done();
-    }
-  });
+// Mantém o probe como fallback para respostas sem URL final. O transporte
+// controlado já conserva a base real, inclusive os headers em cada redirect.
+async function resolveFinalUrl(url: string, headers: PlaybackHeaders): Promise<string> {
+  return (await probeStream(url, headers)).finalUrl || url;
 }
 
-// ── iptv:// protocol handler (native Electron, usa net.fetch) ─────────────
+// ── iptv:// protocol handler (native Electron, usa net.request) ─────────────
 
 function abortableBody(
   source: ReadableStream<Uint8Array> | null,
@@ -640,8 +614,16 @@ function abortableBody(
 function setupIptvProtocol(): void {
   session.defaultSession.protocol.handle("iptv", async (request) => {
     let targetUrl: string;
+    let context: string | undefined;
+    let headers = upstreamHeaders({});
     try {
       const parsed = new URL(request.url);
+      context = parsed.searchParams.get("context") || undefined;
+      if (context) {
+        const specific = playbackContexts.get(context);
+        if (!specific) return new Response("Unknown playback context", { status: 403 });
+        headers = upstreamHeaders(specific);
+      }
       const urlParam = parsed.searchParams.get("url");
       if (!urlParam)
         return new Response("Missing url parameter", { status: 400 });
@@ -650,10 +632,10 @@ function setupIptvProtocol(): void {
         return new Response("Unsupported upstream protocol", { status: 400 });
       targetUrl = safeUrl;
       if (parsed.searchParams.get("mode") === "hls-ts") {
-        return createHlsTsRelayResponse(targetUrl);
+        return createHlsTsRelayResponse(targetUrl, headers);
       }
       if (parsed.searchParams.get("mode") === "hls-transcode") {
-        return createHlsTranscodeResponse(targetUrl);
+        return createHlsTranscodeResponse(targetUrl, headers);
       }
     } catch {
       return new Response("Bad request", { status: 400 });
@@ -669,11 +651,7 @@ function setupIptvProtocol(): void {
     // esgotam o pool por host do Chromium e todo stream daquele host trava.
     const upstream = new AbortController();
     try {
-      const resp = await net.fetch(targetUrl, {
-        bypassCustomProtocolHandlers: true,
-        headers: range ? { ...UPSTREAM_HEADERS, Range: range } : UPSTREAM_HEADERS,
-        signal: upstream.signal,
-      } as RequestInit);
+      const resp = await fetchUpstream(targetUrl, range ? { ...headers, Range: range } : headers, upstream.signal);
 
       const contentType = resp.headers.get("content-type") ?? "";
       const ctBase = contentType.toLowerCase().split(";")[0].trim();
@@ -728,16 +706,16 @@ function setupIptvProtocol(): void {
             done = next.done;
             if (next.value) chunks.push(next.value);
           }
-          // net.fetch deixa resp.url vazio; sem a URL final, segmentos com path
-          // absoluto resolvem no host errado → 403 → tela preta. Resolve a
-          // cadeia de redirects para obter a base correta do rewrite.
+          // Transportes antigos podem deixar resp.url vazio; sem a URL final,
+          // segmentos relativos resolvem no host errado. O probe usa o
+          // mesmo contexto para obter a base correta do rewrite.
           let baseUrl = responseUrl;
           if (!resp.url) {
-            const finalUrl = await resolveFinalUrl(targetUrl);
+            const finalUrl = await resolveFinalUrl(targetUrl, headers);
             if (finalUrl) baseUrl = finalUrl;
           }
           const buf = Buffer.concat(chunks.map((chunk) => Buffer.from(chunk)));
-          const rewritten = rewriteHlsManifest(buf.toString("utf-8"), baseUrl);
+          const rewritten = rewriteHlsManifest(buf.toString("utf-8"), baseUrl, context);
           outHeaders["Content-Type"] =
             "application/vnd.apple.mpegurl; charset=utf-8";
           return new Response(rewritten, {
@@ -1229,6 +1207,7 @@ async function findMpvPath(): Promise<string | null> {
 
 async function probeStream(
   url: string,
+  headers: PlaybackHeaders = UPSTREAM_HEADERS,
 ): Promise<{
   ok: boolean;
   status?: number;
@@ -1281,32 +1260,44 @@ async function probeStream(
         try { req?.abort(); } catch { /* noop */ }
         resolve(result);
       };
-      try {
-        const activeReq = net.request({ url, redirect: "follow" });
-        req = activeReq;
-        for (const [k, v] of Object.entries(UPSTREAM_HEADERS)) activeReq.setHeader(k, v);
-        activeReq.on("redirect", (_status, _method, redirectUrl) => {
-          finalUrl = redirectUrl;
-          activeReq.followRedirect();
-        });
-        activeReq.on("response", (resp) => {
-          const status = resp.statusCode;
-          const header = resp.headers["content-type"];
-          const contentType = Array.isArray(header) ? header[0] : (header ?? "");
-          const alive =
-            (status >= 200 && status < 400) ||
-            status === 416 ||
-            status === 405;
-          resp.on("data", () => {});
-          resp.on("error", () => {});
-          settle({ ok: alive, status, contentType, finalUrl });
-        });
-        activeReq.on("error", (err) => settle({ ok: false, error: err.message, errorCode: "network" }));
-        activeReq.end();
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        settle({ ok: false, error: msg, errorCode: "network" });
-      }
+      const open = (requestUrl: string, hop: number): void => {
+        try {
+          const activeReq = net.request({ url: requestUrl, redirect: "manual", referrerPolicy: headers.Referer ? "unsafe-url" : undefined });
+          req = activeReq;
+          for (const [k, v] of Object.entries(headers)) activeReq.setHeader(k, v);
+          activeReq.on("redirect", (_status, _method, redirectUrl) => {
+            const safe = safeHttpUrl(redirectUrl);
+            if (!safe || hop >= 8) {
+              settle({ ok: false, error: "Redirect inválido ou cadeia longa", errorCode: "redirect" });
+              return;
+            }
+            finalUrl = safe;
+            req = null;
+            activeReq.abort();
+            open(safe, hop + 1);
+          });
+          activeReq.on("response", (resp) => {
+            const status = resp.statusCode;
+            const header = resp.headers["content-type"];
+            const contentType = Array.isArray(header) ? header[0] : (header ?? "");
+            const alive =
+              (status >= 200 && status < 400) ||
+              status === 416 ||
+              status === 405;
+            resp.on("data", () => {});
+            resp.on("error", () => {});
+            settle({ ok: alive, status, contentType, finalUrl });
+          });
+          activeReq.on("error", (err) => {
+            if (req === activeReq) settle({ ok: false, error: err.message, errorCode: "network" });
+          });
+          activeReq.end();
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          settle({ ok: false, error: msg, errorCode: "network" });
+        }
+      };
+      open(url, 0);
     });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -1713,7 +1704,7 @@ handleTrustedIpc("window:set-minimize-to-tray", async (_event, enabled: unknown)
   return setMinimizeToTray(enabled);
 });
 
-handleTrustedIpc("mpv:play", async (_event, url: string, title: string) => {
+handleTrustedIpc("mpv:play", async (_event, url: string, title: string, headers: unknown) => {
   const playbackUrl = safePlaybackUrl(url);
   if (!playbackUrl) {
     return { ok: false, error: "protocolo de playback bloqueado" };
@@ -1728,7 +1719,7 @@ handleTrustedIpc("mpv:play", async (_event, url: string, title: string) => {
   try {
     const child = spawn(
       mpvPath,
-      ["--title=" + title, "--force-media-title=" + title, playbackUrl],
+      ["--title=" + title, "--force-media-title=" + title, ...mpvHeaderArgs(headers), playbackUrl],
       {
         detached: true,
         stdio: "ignore",
@@ -1746,7 +1737,11 @@ handleTrustedIpc("mpv:check", async () => ({
   available: Boolean(await findMpvPath()),
 }));
 
-handleTrustedIpc("stream:probe", async (_event, url: string) => probeStream(url));
+handleTrustedIpc("stream:probe", async (_event, url: string, input: unknown) => {
+  const headers = sanitizePlaybackHeaders(input);
+  const result = await probeStream(url, upstreamHeaders(headers));
+  return { ...result, playbackContext: result.ok ? playbackContexts.create(headers) : undefined };
+});
 
 handleTrustedIpc("shell:open", async (_event, url: string) => {
   try {

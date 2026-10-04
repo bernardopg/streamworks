@@ -67,7 +67,7 @@ def test_hls_manifest_rewrite_uses_response_url_after_redirects() -> None:
     assert "const responseUrl = resp.url || targetUrl" in source
     # O rewrite usa baseUrl, que parte de responseUrl mas é corrigido via
     # resolveFinalUrl quando resp.url vem vazio (host final pós-redirect).
-    assert 'rewriteHlsManifest(buf.toString("utf-8"), baseUrl)' in source
+    assert 'rewriteHlsManifest(buf.toString("utf-8"), baseUrl, context)' in source
     assert "let baseUrl = responseUrl" in source
     assert "targetUrl) ||" in source
     assert "responseUrl)" in source
@@ -91,10 +91,10 @@ def test_main_resolves_final_url_for_redirected_hls() -> None:
     source = MAIN_TS.read_text(encoding="utf-8")
     assert "function resolveFinalUrl" in source
     assert "net.request" in source
-    assert 'req.on("redirect"' in source
+    assert 'activeReq.on("redirect"' in source
     # O fluxo HLS usa a URL resolvida quando resp.url vem vazio.
     assert "if (!resp.url)" in source
-    assert "resolveFinalUrl(targetUrl)" in source
+    assert "resolveFinalUrl(targetUrl, headers)" in source
 
 
 def test_main_enables_sandbox_with_commonjs_preload() -> None:

@@ -110,6 +110,41 @@ Correções relevantes:
 
 Todas as URLs upstream passam por `safeHttpUrl`, aceitando apenas `http:` e `https:`.
 
+## Headers específicos da fonte
+
+O parser aceita EXTVLCOPT/KODIPROP e a anotação Kodi `URL|User-Agent=...&Referer=...`.
+A anotação é convertida para metadata M3U, mantendo a URL limpa. O validador,
+o catálogo VOD SQLite (schema 2) e os canais live compartilham a allowlist
+User-Agent, Referer, Origin e Cookie; valores de controle e headers de transporte
+como Host/Connection/Content-Length não são aceitos. Catálogos schema 1 continuam
+legíveis com `headers: {}`.
+
+O renderer envia `Channel.headers` para `streamProbe(url, headers)` pelo preload.
+O main aplica os headers ao probe e retorna `playbackContext`, um token opaco
+armazenado em memória. Proxy, Range, resolução de redirects, variantes HLS,
+EXT-X-MEDIA, chaves e mapas de inicialização usam o mesmo contexto. Os links
+reescritos têm `&context=<token>`, sem colocar cookies ou Referer no link.
+Os contextos são isolados e limitados a 128 entradas com descarte da menos usada;
+um token desconhecido retorna 403 para impedir reprodução com headers trocados.
+
+No Chromium, Referer HTTPS→HTTP precisa de política explícita por requisição.
+Redirects automáticos também descartam Cookie. O transporte usa `net.request`
+com até oito redirects controlados, reaplicando os headers declarados, preservando
+streaming e cancelamento. A URL final é conservada para resolver HLS relativo.
+
+O relay HLS→TS, o probe de vídeo danificado, o transcode ffmpeg e o fallback mpv
+recebem os mesmos headers. Para DASH com contexto, RequestModifier encaminha
+as requisições pelo proxy enquanto o dash.js conserva a base HTTP real do MPD.
+Os caminhos sem headers mantêm os defaults existentes. Este transporte é do
+Electron; o proxy web/PWA não recebeu suporte a headers por item nesta mudança.
+
+O snapshot publicado deve ser reconstruído pelo pipeline atualizado para incluir
+metadata ausente nos bancos antigos; o cliente não inventa headers retroativamente.
+A prova de integração fica em `apps/hub/e2e/playbackHeaders.spec.ts`: origem HTTP
+local protegida, IPC/protocolo Electron reais, redirect, HLS/chaves/segmentos,
+Range 206 e fallbacks TS/ffmpeg. Nenhum header substitui credenciais ou sessões
+que o provedor exige, nem corrige domínio que não resolve.
+
 ## Avisos de inicialização no Linux
 
 Dois avisos aparecem em toda sessão Wayland e são externos ao projeto. Ambos

@@ -100,6 +100,16 @@ describe('api client', () => {
     )
   })
 
+  it('propaga somente o token opaco em todos os modos Electron', () => {
+    window.electron = {} as Window['electron']
+    const urls = [proxyUrl('https://cdn.test/a', 'opaque'), hlsTsProxyUrl('https://cdn.test/a', 'opaque'), hlsTranscodeProxyUrl('https://cdn.test/a', false, 'opaque')]
+    for (const url of urls) expect(new URL(url).searchParams.get('context')).toBe('opaque')
+    window.electron = undefined
+    expect(proxyUrl('https://cdn.test/a', 'opaque')).not.toContain('context=')
+    expect(hlsTsProxyUrl('https://cdn.test/a', 'opaque')).not.toContain('context=')
+    expect(hlsTranscodeProxyUrl('https://cdn.test/a', false, 'opaque')).not.toContain('context=')
+  })
+
   it('propaga erro HTTP de chamadas GET', async () => {
     fetchMock.mockResolvedValue({ ok: false, status: 503, json: vi.fn() })
 

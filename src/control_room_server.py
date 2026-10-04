@@ -309,6 +309,7 @@ from iptv_catalog import (
     publish_snapshot,
     title_country,
 )  # noqa: E402
+from iptv_playback_headers import playback_headers
 from iptv_vod_catalog import VodCatalog  # noqa: E402
 from control_room_overview import operations_overview, preset_catalog  # noqa: E402
 from iptv_vod_metadata import DEFAULT_CACHE_PATH as VOD_METADATA_CACHE  # noqa: E402
@@ -1705,6 +1706,7 @@ def _build_channel_groups(
                 "id": ch["id"],
                 "title": ch["title"],
                 "url": url,
+                "headers": ch.get("headers", {}),
                 "logo": ch.get("logo", ""),
                 "logo_candidates": logo_candidates,
                 "group": ch.get("group", ""),
@@ -2074,6 +2076,7 @@ class ChannelStore:
                     "title": clean,
                     "raw_title": raw_title,
                     "url": url,
+                    "headers": playback_headers(getattr(entry, "extra", ())),
                     "logo": attrs.get("tvg-logo", ""),
                     "group": attrs.get("group-title", ""),
                     "group_raw": attrs.get("iptv-group-raw", ""),
