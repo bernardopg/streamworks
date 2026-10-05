@@ -7,6 +7,37 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Adicionado
+
+- Headers de reprodução por item (`User-Agent`, `Referer`, `Origin`, `Cookie`)
+  atravessam parser M3U, catálogo VOD e canais ao vivo até o Electron, em
+  probes, redirects, HLS, DASH, Range e fallbacks ffmpeg/mpv.
+- Perfis de validação auditáveis: subfases, histórico limitado de tentativas e
+  identidade opaca de entrada/coorte para comparar baselines.
+- Poda pós-release (`prune-releases`, `tools/ci/prune_releases.py`): o projeto
+  privado guarda só a release corrente e o espelho público as três últimas.
+- Limpeza diária do host do runner (`tools/ci/host_ci_cleanup.sh`): caches
+  órfãos, imagens sem tag antigas e tags `streamworks-local` excedentes.
+
+### Alterado
+
+- Cache Android do CI com chave única `android-v4`, gravada só pelo branch
+  padrão: tags e MRs passam a compilar com cache quente e o host deixa de
+  acumular 1–2,5 GB por ref.
+- Retenção do GitLab: `keep_latest_artifact` desligado e pipelines apagados
+  automaticamente após 30 dias nos dois projetos.
+- Dependências: Electron 44.5.1, lucide-react 1.52, Vitest 5.0.3,
+  typescript-eslint 8.71.1, mypy 2.4.0, Ruff 0.16.10 e imagens do CI.
+
+### Corrigido
+
+- Progresso do run preserva a identidade do run/attempt enfileirado; heartbeat
+  e reset não simulam avanço.
+- Runner preserva recuperação terminal e pointers novos após crash entre
+  escritas.
+- `hub-e2e` instala `ffmpeg`, exigido pelo E2E de headers, e o teste de headers
+  fecha a conexão SQLite que reprovava `pytest-versions` (3.14) no main.
+
 ## [1.11.0] - 2026-09-30
 
 ### Adicionado

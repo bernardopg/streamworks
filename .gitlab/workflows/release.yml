@@ -85,3 +85,26 @@ publish-public-release:
       --notes-file /tmp/release-notes.md
       --use-package-registry
       --package-name streamworks
+
+# Poda pós-release: o Package Registry genérico não tem retenção por versão e
+# cada release soma ~1 GB por projeto (55 GB no namespace gratuito em
+# 2026-10-05). O privado guarda só a release corrente — o histórico público
+# existe em streamworks-releases, que mantém as três últimas para downgrade.
+# `allow_failure`: a release já foi publicada; poda falha não pode reprová-la.
+prune-releases:
+  stage: release
+  image: python:3.14-slim@sha256:c3e521df8b2b498a7a682e7e18676771cb80c6b75b8699af886b2d554ce40151
+  extends:
+    - .release-settings
+    - .rules:tag
+  interruptible: false
+  allow_failure: true
+  needs:
+    - publish-release
+    - publish-public-release
+  script:
+    - >-
+      GITLAB_TOKEN="$PUBLIC_RELEASE_TOKEN"
+      python tools/ci/prune_releases.py "$PUBLIC_RELEASE_PROJECT" --keep 3
+    # Por último: depende de o CI_JOB_TOKEN poder apagar pacotes e releases.
+    - python tools/ci/prune_releases.py "$CI_PROJECT_PATH" --keep 1

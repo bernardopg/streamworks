@@ -46,7 +46,7 @@ importa o backend completo. Em tags, `package-linux` também inicia o AppImage
 final sob Xvfb e exige uma resposta válida de `/api/state`; a release é
 bloqueada se o runtime publicado não conseguir subir o backend real.
 
-O job Python mede branches, exige pelo menos 87% de cobertura combinada e usa
+O job Python mede branches, exige pelo menos 93% de cobertura combinada e usa
 `-W error`. Vazamentos de arquivos, sockets ou recursos assíncronos são, assim,
 falhas de release em vez de avisos descartáveis. O limite é uma baseline
 anti-regressão; módulos críticos mantêm metas mais altas nos testes locais
@@ -144,6 +144,27 @@ archives do checkout completo. Como todo pacote Python/Electron, os artefatos
 contêm os componentes de runtime necessários à execução. Pacotes AUR não
 contêm binários no repositório: o `PKGBUILD` referencia o AppImage imutável do
 espelho.
+
+### Retenção e armazenamento
+
+O namespace GitLab é gratuito, então nada que regenere ou que já exista em
+outro lugar fica guardado indefinidamente:
+
+- `keep_latest_artifact=false` e limpeza automática de pipelines após 30 dias
+  nos dois projetos. Com a trava de "último artefato" ligada, cada tag mantinha
+  ~1 GB de artefatos para sempre, duplicando o Package Registry.
+- O job `prune-releases` roda ao fim de toda tag (`tools/ci/prune_releases.py`):
+  o projeto privado guarda só a release corrente e o espelho público as três
+  últimas, para downgrade. A primeira poda (2026-10-05) removeu 94 releases e
+  pacotes e liberou ~35 GB.
+- O cache Android usa a chave única `android-v4`, gravada apenas pelo branch
+  padrão e lida por tags e MRs. A chave antiga por ref criava 1–2,5 GB por tag
+  sem reuso e fazia toda release compilar com cache frio.
+- No host do runner, o timer de usuário `docker-runner-cleanup` executa
+  `tools/ci/host_ci_cleanup.sh` diariamente: remove contêineres de job
+  encerrados, `cache.zip` sem escrita há 14 dias, imagens sem tag além das
+  duas mais novas por repositório e tags `streamworks-local` além das três
+  mais novas. Use `--dry-run` para conferir antes.
 
 Os pacotes Linux incluem um runtime CPython 3.11 verificável e relocável com
 dependências de produção fixadas em `requirements-runtime.txt`; por isso o

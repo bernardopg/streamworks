@@ -131,9 +131,17 @@
     # wrapper e modules-2 (jars imutáveis baixados dos repositórios) são
     # seguros; a corrupção veio dos outputs mutáveis de transforms, que
     # continuam fora do cache.
-    key: android-v3-$CI_COMMIT_REF_SLUG
+    #
+    # Chave única para todos os refs: com `android-v3-$CI_COMMIT_REF_SLUG` cada
+    # tag e branch criava um cache.zip de 1-2,5 GB nunca reaproveitado (~30 GB
+    # órfãos no host em 2026-10-05) e tags/MRs começavam frios. Só o branch
+    # padrão grava (ANDROID_CACHE_POLICY no workflow); os demais apenas leem, o
+    # que torna `unprotect` seguro: um MR não consegue envenenar o cache que a
+    # tag de release consome. O Gradle expira sozinho jars sem uso há 30 dias.
+    key: android-v4
+    unprotect: true
     paths:
       - .android-sdk/
       - .gradle/wrapper/
       - .gradle/caches/modules-2/
-    policy: pull-push
+    policy: $ANDROID_CACHE_POLICY
