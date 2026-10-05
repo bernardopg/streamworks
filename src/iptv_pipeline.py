@@ -10712,7 +10712,7 @@ def build_stats(report_date: str | None = None) -> dict:
             REPORTS_DIR / str(previous_days[-1]["date"]) / "validation.json", {}
         )
     performance_run_id = str(stats.get("run_id") or f"legacy:{today}")
-    previous_run = next(
+    previous_run: dict[str, Any] = next(
         (
             row
             for row in reversed(comparable_runs)
