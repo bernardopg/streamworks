@@ -2,6 +2,7 @@
 
 import json
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -53,7 +54,7 @@ def test_pipe_headers_survive_catalog_and_all_item_types(
     }
     assert catalog.recordings()["items"][0]["headers"] == {"User-Agent": "Recorder"}
     # Gerações legadas continuam legíveis e devolvem contexto vazio.
-    with sqlite3.connect(db) as connection:
+    with closing(sqlite3.connect(db)) as connection, connection:
         connection.execute("ALTER TABLE items DROP COLUMN headers")
     assert catalog.movies()["items"][0]["headers"] == {}
     assert catalog.episodes(series["id"])["items"][0]["headers"] == {}
