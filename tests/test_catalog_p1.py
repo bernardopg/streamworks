@@ -25,6 +25,22 @@ import iptv_pipeline
 from conftest import make_m3u
 
 
+def test_consumer_fingerprint_index_is_created_on_existing_catalog(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "catalog.db"
+    with CatalogStore(path) as store:
+        store.connection.execute("DROP INDEX idx_stream_variants_secret_fingerprint")
+    with CatalogStore(path) as store:
+        plan = store.connection.execute(
+            "EXPLAIN QUERY PLAN SELECT variant_id FROM stream_variants WHERE secret_fingerprint=?",
+            ("safe-hmac",),
+        ).fetchall()
+        assert any(
+            "idx_stream_variants_secret_fingerprint" in str(row[3]) for row in plan
+        )
+
+
 def _entry(url: str, title: str = "Canal Teste", **attrs: str) -> SimpleNamespace:
     return SimpleNamespace(
         url=url,

@@ -137,9 +137,9 @@ fun PlayerActionPill(
     val haptic = rememberHaptics()
     androidx.compose.foundation.layout.Box(
         Modifier
-            .size(42.dp)
+            .size(48.dp)
             .clip(androidx.compose.foundation.shape.CircleShape)
-            .glassSurface(21)
+            .glassSurface(24)
             .clickable { haptic(); onClick() },
         contentAlignment = Alignment.Center,
     ) {

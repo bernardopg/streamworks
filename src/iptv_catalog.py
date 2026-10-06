@@ -1256,6 +1256,16 @@ class CatalogStore:
             self._origin_payload_ids: dict[str, int] = {}
             self._check_integrity()
             self.migrate()
+            # O snapshot consulta HMACs em lotes; sem índice cada lote varria
+            # todas as variantes e prendia o catálogo por vários minutos.
+            if any(
+                row[1] == "secret_fingerprint"
+                for row in self.connection.execute("PRAGMA table_info(stream_variants)")
+            ):
+                self.connection.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_stream_variants_secret_fingerprint "
+                    "ON stream_variants(secret_fingerprint)"
+                )
             self._secure_database_files()
         except BaseException:
             self.connection.close()

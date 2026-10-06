@@ -1,6 +1,15 @@
 package com.streamworks.android.ui
 
 import android.app.Activity
+import android.content.res.Configuration
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -17,6 +26,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -100,6 +110,7 @@ internal fun nextVariantUrl(group: ChannelGroup, currentUrl: String): String? {
 fun PlayerOverlay(
     controller: PlaybackController,
     group: ChannelGroup,
+    isInPip: Boolean = false,
     currentUrl: String,
     reloadToken: Long,
     onPickVariant: (String) -> Unit,
@@ -111,26 +122,34 @@ fun PlayerOverlay(
     onToggleRelatedFavorite: (ChannelGroup) -> Unit = {},
     onPlayRelated: (ChannelGroup) -> Unit = {},
 ) {
-    var error by remember(currentUrl) { mutableStateOf<String?>(null) }
-    var playerState by remember(currentUrl) { mutableStateOf(PlayerState.BUFFERING) }
+    var error by remember(currentUrl, reloadToken) { mutableStateOf<String?>(null) }
+    var playerState by remember(currentUrl, reloadToken) { mutableStateOf(PlayerState.BUFFERING) }
     var exo by remember { mutableStateOf<ExoPlayer?>(null) }
-    var autoTried by remember(currentUrl) { mutableStateOf(false) }
+    var autoTried by remember(currentUrl, reloadToken) { mutableStateOf(false) }
+    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    var fullscreen by remember(landscape) { mutableStateOf(landscape) }
+    val casting = controller.isCasting
     val haptic = rememberHaptics()
     val view = LocalView.current
     val context = LocalContext.current
-    val activity = context as? Activity
+    val activity = LocalActivity.current
+    val expandedVideo = fullscreen || isInPip
+    BackHandler(enabled = fullscreen && !isInPip) { fullscreen = false }
+    DisposableEffect(activity, fullscreen) {
+        val bars = activity?.window?.let { WindowCompat.getInsetsController(it, view) }
+        if (fullscreen) {
+            bars?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            bars?.hide(WindowInsetsCompat.Type.systemBars())
+        }
+        onDispose { if (fullscreen) bars?.show(WindowInsetsCompat.Type.systemBars()) }
+    }
 
     val nextUrl: String? = remember(currentUrl, group) {
         nextVariantUrl(group, currentUrl)
     }
 
-    DisposableEffect(Unit) {
-        view.keepScreenOn = true
-        onDispose { view.keepScreenOn = false }
-    }
-
-    LaunchedEffect(error) {
-        if (error != null && !autoTried && nextUrl != null) {
+    LaunchedEffect(error, currentUrl, reloadToken, casting) {
+        if (error != null && !casting && !autoTried && nextUrl != null) {
             autoTried = true
             kotlinx.coroutines.delay(1400)
             error = null
@@ -138,7 +157,7 @@ fun PlayerOverlay(
         }
     }
 
-    LaunchedEffect(currentUrl, reloadToken, playerState) {
+    LaunchedEffect(currentUrl, reloadToken, playerState, casting) {
         if (playerState != PlayerState.BUFFERING || controller.isCasting) return@LaunchedEffect
         kotlinx.coroutines.delay(PLAYBACK_BUFFER_TIMEOUT_MS)
         if (playerState == PlayerState.BUFFERING && error == null && !controller.isCasting) {
@@ -157,9 +176,9 @@ fun PlayerOverlay(
     }
 
     Box(Modifier.fillMaxSize().background(SW.Ink)) {
-        Column(Modifier.fillMaxSize().systemBarsPadding()) {
+        Column(if (isInPip) Modifier.fillMaxSize() else Modifier.fillMaxSize().systemBarsPadding()) {
             // Barra superior em vidro.
-            Row(
+            if (!isInPip) Row(
                 Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -181,19 +200,15 @@ fun PlayerOverlay(
                     )
                 }
                 CastRouteButton()
-                PlayerActionPill(PlayerActionIcons.pip, "Picture-in-picture") { enterPip(activity) }
-                PlayerActionPill(PlayerActionIcons.report, "Reportar fonte ruim", tint = SW.Rose) {
-                    onReportBadSource(currentUrl)
-                    if (nextUrl != null) onPickVariant(nextUrl)
-                }
+                PlayerActionPill(if (fullscreen) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen, "Alternar tela cheia") { fullscreen = !fullscreen }
+                if (!casting) PlayerActionPill(PlayerActionIcons.pip, "Picture-in-picture") { enterPip(activity) }
                 PlayerActionPill(Icons.Filled.Close, "Fechar") { onClose() }
             }
 
             // Vídeo.
             Box(
-                Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(16f / 9f)
+                (if (expandedVideo) Modifier.fillMaxWidth().weight(1f)
+                else Modifier.fillMaxWidth().aspectRatio(16f / 9f))
                     .background(Color.Black),
                 contentAlignment = Alignment.Center,
             ) {
@@ -203,14 +218,17 @@ fun PlayerOverlay(
                     title = group.display_name,
                     subtitle = group.group.ifBlank { group.brand },
                     reloadToken = reloadToken,
+                    headers = (group.variants.firstOrNull { it.url == currentUrl } ?: group.primary).headers,
+                    resumePlayback = group.primary.id.startsWith("vod:"),
                     onState = { playerState = it; if (it != PlayerState.ERROR) error = null },
                     onError = { error = it },
                     onPlayerReady = { exo = it },
                     modifier = Modifier.fillMaxSize(),
+                    showController = !isInPip && playerState != PlayerState.ERROR,
                 )
 
-                if (playerState != PlayerState.ERROR && !controller.isCasting) {
-                    PlayerGestureLayer(player = exo, modifier = Modifier.fillMaxSize())
+                if (playerState != PlayerState.ERROR && !controller.isCasting && !isInPip) {
+                    PlayerGestureLayer(player = exo, modifier = Modifier.fillMaxWidth().fillMaxHeight(0.65f).align(Alignment.TopCenter))
                 }
 
                 if (controller.isCasting) {
@@ -284,9 +302,24 @@ fun PlayerOverlay(
                 }
             }
 
-            Column(
+            if (!expandedVideo) Column(
                 Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
             ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Fonte atual", color = SW.TextMuted, style = MaterialTheme.typography.labelMedium)
+                        val variant = group.variants.firstOrNull { it.url == currentUrl } ?: group.primary
+                        Text("${variant.source.ifBlank { "Origem não informada" }} · ${variant.quality}", color = SW.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    PlayerActionPill(PlayerActionIcons.report, "Reportar fonte ruim", tint = SW.Rose) {
+                        onReportBadSource(currentUrl)
+                        if (nextUrl != null) onPickVariant(nextUrl)
+                    }
+                }
+                controller.castNotice?.let { Text(it, modifier = Modifier.padding(horizontal = 18.dp), color = SW.Rose, style = MaterialTheme.typography.bodySmall) }
                 // Seletor de fontes.
                 if (group.variant_count > 1) {
                     Spacer(Modifier.height(18.dp))

@@ -62,18 +62,25 @@ object M3uParser {
     private fun parseM3uLines(lines: Sequence<String>, source: SourceSpec): List<Entry> {
         val entries = ArrayList<Entry>()
         var pendingExtinf = ""
+        val pendingHeaders = linkedMapOf<String, String>()
 
         for (rawLine in lines) {
             val line = rawLine.removePrefix("\uFEFF").trimEnd('\r', '\n').trim()
             if (line.isEmpty() || line == "#EXTM3U") continue
 
             when {
-                line.startsWith("#EXTINF:") -> pendingExtinf = line
-                line.startsWith("#") -> {
-                    // #EXTGRP, #EXTVLCOPT, #KODIPROP e afins — ignorados aqui
-                    // (normalize só preserva metadados úteis; o app não os usa).
+                line.startsWith("#EXTINF:") -> { pendingExtinf = line; pendingHeaders.clear() }
+                line.startsWith("#EXTVLCOPT:") || line.startsWith("#KODIPROP:") -> {
+                    val pair = line.substringAfter(':')
+                    val key = pair.substringBefore('=')
+                    val value = pair.substringAfter('=', "")
+                    if (key.endsWith("stream_headers") || key.endsWith("manifest_headers")) {
+                        pendingHeaders.putAll(com.streamworks.android.player.StreamHeaders.parse(value))
+                    } else pendingHeaders.putAll(com.streamworks.android.player.StreamHeaders.sanitize(mapOf(key to value)))
                 }
+                line.startsWith("#") -> Unit
                 URL_RE.containsMatchIn(line) -> {
+                    val (url, inlineHeaders) = com.streamworks.android.player.StreamHeaders.splitUrl(line)
                     val (attrs, extinfTitle) = parseExtinf(pendingExtinf)
                     val title = extinfTitle.ifBlank {
                         line.substringAfterLast('/').substringBefore('?').ifBlank { "Canal" }
@@ -82,15 +89,17 @@ object M3uParser {
                         Entry(
                             source = source.name,
                             sourceGroup = source.group,
-                            url = line,
+                            url = url,
                             title = title,
                             attrs = attrs,
                             rawExtinf = pendingExtinf,
+                            headers = pendingHeaders + inlineHeaders,
                         ),
                     )
                     pendingExtinf = ""
+                    pendingHeaders.clear()
                 }
-                else -> pendingExtinf = ""
+                else -> { pendingExtinf = ""; pendingHeaders.clear() }
             }
         }
         return entries

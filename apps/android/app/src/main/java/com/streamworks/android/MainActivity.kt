@@ -14,6 +14,9 @@ import com.streamworks.android.ui.createPipParams
 
 class MainActivity : ComponentActivity() {
 
+    private val localNetworkPermission = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+    ) { granted -> DiagnosticsLogger.log("network", "local_network_permission", mapOf("granted" to granted.toString())) }
     private val pipState = androidx.compose.runtime.mutableStateOf(false)
     private val startup = androidx.compose.runtime.mutableStateOf<String?>(null)
     private val startupToken = androidx.compose.runtime.mutableLongStateOf(0L)
@@ -23,6 +26,10 @@ class MainActivity : ComponentActivity() {
         CrashLogger.install(applicationContext)
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // Android 17 passa a exigir autorização também para LAN e Cast.
+        if (Build.VERSION.SDK_INT >= 37 &&
+            checkSelfPermission(android.Manifest.permission.ACCESS_LOCAL_NETWORK) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) localNetworkPermission.launch(android.Manifest.permission.ACCESS_LOCAL_NETWORK)
         startup.value = parseStartup(intent)
         DiagnosticsLogger.log(
             "app",

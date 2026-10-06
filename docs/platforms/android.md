@@ -38,13 +38,41 @@ download para outro host. Detalhes e matriz de testes em
 
 Sem a propriedade, ou com o Hub indisponível, não há mudança de comportamento.
 
+O cache usa leitura/escrita JSON em stream com substituição atômica, evitando
+uma cópia integral em texto de catálogos grandes. O provisionamento privado do
+Moto G7 foi validado via Tailscale HTTPS, com credenciais de catálogo e controle
+no Keystore: 35.081 canais / 133 fontes e reprodução real pelo Cinema. Chaves de
+integrações do backend não precisam ser copiadas para o Android. O teste opt-in
+`ConnectedDeviceProvisionTest` recebe segredos por arquivo privado e comprova
+autorização de controle sem disparar jobs. Protocolo e limites na revisão abaixo.
+
 ### Segurança de rede
 
 Em LAN, o backend aceita apenas clientes de ranges privados, loopback,
-link-local e Tailscale, e endpoints mutáveis exigem token. Remotamente, o Caddy
-do droplet publica só as rotas de leitura do catálogo — o app nunca alcança
-endpoints de controle. HTTP simples é aceito porque parte das fontes IPTV ainda
+link-local e Tailscale, e endpoints mutáveis exigem token. A produção operacional
+é o Docker local; a política do gateway efetivamente usado determina quais rotas
+estão acessíveis remotamente. O token de leitura do catálogo não autoriza
+operações de controle. HTTP simples é aceito porque parte das fontes IPTV ainda
 não oferece HTTPS.
+
+### Navegação e conexão com a máquina
+
+O menu lateral reúne categorias, favoritos, recentes, Cinema, Operações e
+conexões. Configure a URL-base da máquina (LAN ou Tailscale) e teste `/api/status`.
+Cinema oferece busca/paginação, filmes, séries, temporadas/episódios e programas
+gravados no player nativo. Operações tem estado/log e ações com confirmação,
+autorizadas por token separado e vinculado ao servidor. Atalhos ao Hub no
+navegador continuam disponíveis sem tokens; a política do gateway determina o
+acesso. URL salva, catálogo e resposta HTTP não comprovam saúde de containers.
+No Android 17, conceda a permissão LAN solicitada para servidores locais.
+
+A indicação de VPN vem do Android e não confirma login no Tailscale. Google Cast
+exige Play Services e receptor compatível que consiga alcançar a URL do vídeo;
+a VPN do telefone não é compartilhada com a televisão. Não há suporte universal
+DLNA/Miracast ou espelhamento nesta implementação.
+
+Escopo das correções, pendências e aceitação física em
+[Revisão do Android](android-review.md).
 
 ## Stack
 
@@ -63,7 +91,15 @@ cd apps/android
 ./gradlew testDebugUnitTest lintDebug assembleDebug --no-daemon
 ```
 
+Use JDK 26 ou superior (validação local com JDK 27); o source/target Java do
+projeto é 26. Target SDK 37, minSdk 26.
+
 APK: `apps/android/app/build/outputs/apk/debug/app-debug.apk`.
+
+Com dados pessoais, prefira instalação `adb install -r` dos dois APKs e
+`am instrument` direto. Uma rodada de `connectedDebugAndroidTest` desinstalou o
+app no teardown e apagou dados locais. Incidente e protocolo seguro em
+[Revisão do Android](android-review.md).
 
 Instalação no dispositivo conectado:
 

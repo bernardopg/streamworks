@@ -31,6 +31,7 @@ data class Entry(
     val title: String,
     val attrs: Map<String, String>,
     val rawExtinf: String = "",
+    val headers: Map<String, String> = emptyMap(),
 )
 
 /** Canal já limpo e classificado (espelha o dict `channel` do backend Python). */
@@ -44,6 +45,7 @@ data class Channel(
     val source: String = "",
     val quality: String = "SD",
     val tvg_id: String = "",
+    val headers: Map<String, String> = emptyMap(),
 )
 
 /** Variante = Channel + rótulo curto para o popup de seleção. */
@@ -58,6 +60,7 @@ data class ChannelVariant(
     val quality: String = "SD",
     val tvg_id: String = "",
     val label: String = "",
+    val headers: Map<String, String> = emptyMap(),
 )
 
 /** Grupo de canais (nome-base + variantes). Espelha /api/channel-groups. */

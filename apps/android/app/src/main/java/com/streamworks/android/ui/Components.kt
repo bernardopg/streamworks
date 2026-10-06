@@ -70,7 +70,7 @@ fun ChannelLogo(
 ) {
     val colors = SW.brandColors(fallbackKey)
     val logos = remember(logo, fallbackLogos) { orderedLogoCandidates(logo, fallbackLogos) }
-    var activeIndex by remember(logos) { mutableStateOf(0) }
+    var activeIndex by remember(logos) { androidx.compose.runtime.mutableIntStateOf(0) }
     val activeLogo = logos.getOrNull(activeIndex)
     val hasLogo = activeLogo != null
     var logoLoaded by remember(activeLogo) { mutableStateOf(false) }

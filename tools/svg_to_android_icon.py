@@ -148,8 +148,16 @@ def run_magick(*args: str) -> None:
         sys.exit(1)
 
 
+def legacy_mask(variant: str, size: int) -> str:
+    """Máscaras distintas com cantos transparentes para launchers legados."""
+    if variant == "ic_launcher_round":
+        center = size / 2
+        return f"circle {center},{center} {center},1"
+    return f"roundrectangle 1,1 {size - 2},{size - 2} {size / 5},{size / 5}"
+
+
 def generate_mipmap_pngs(fg_svg: Path) -> None:
-    """Composite the foreground SVG on BG_COLOR for every mipmap density."""
+    """Compõe o foreground e aplica a silhueta, sem alterar o adaptive icon."""
     for density, size in MIPMAP_DENSITIES:
         out_dir = ANDROID_RES / f"mipmap-{density}"
         out_dir.mkdir(parents=True, exist_ok=True)
@@ -167,6 +175,20 @@ def generate_mipmap_pngs(fg_svg: Path) -> None:
                 "center",
                 "-compose",
                 "over",
+                "-composite",
+                "-alpha",
+                "set",
+                "(",
+                "-size",
+                f"{size}x{size}",
+                "xc:none",
+                "-fill",
+                "white",
+                "-draw",
+                legacy_mask(variant, size),
+                ")",
+                "-compose",
+                "DstIn",
                 "-composite",
                 "-strip",
                 str(out_dir / f"{variant}.png"),

@@ -80,6 +80,7 @@ SNAPSHOT_VARIANT_FIELDS = frozenset(
         "quality",
         "tvg_id",
         "label",
+        "headers",
     }
 )
 

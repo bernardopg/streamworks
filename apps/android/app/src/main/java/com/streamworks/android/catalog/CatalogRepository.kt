@@ -1,5 +1,7 @@
 package com.streamworks.android.catalog
 
+import com.streamworks.android.data.withCancellableResponse
+import com.streamworks.android.data.cancellationAware
 import android.app.ActivityManager
 import android.content.Context
 import android.net.ConnectivityManager
@@ -25,6 +27,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.async
+import kotlinx.serialization.json.decodeFromStream
+import kotlinx.serialization.json.encodeToStream
 import kotlinx.serialization.json.Json
 import kotlin.coroutines.resume
 import okhttp3.OkHttpClient
@@ -92,11 +96,12 @@ class CatalogRepository(private val context: Context) {
     private data class SourceLoad(val entries: List<Entry>, val successful: Boolean)
 
     /** Carrega o snapshot do cache em disco, se existir. Retorna true se carregou. */
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
     suspend fun loadCached(): Boolean = withContext(Dispatchers.IO) {
         if (!cachePath.exists()) return@withContext false
         runCatching {
-            val snap = cacheFile.openRead().bufferedReader().use { reader ->
-                json.decodeFromString<CatalogSnapshot>(reader.readText())
+            val snap = cacheFile.openRead().buffered().use { input ->
+                json.decodeFromStream<CatalogSnapshot>(input)
             }
             _snapshot.value = snap
             DiagnosticsLogger.log(
@@ -133,7 +138,7 @@ class CatalogRepository(private val context: Context) {
     suspend fun sync(concurrency: Int? = null): Result<CatalogSnapshot> = syncMutex.withLock {
         withContext(Dispatchers.IO) {
             val effectiveConcurrency = (concurrency ?: defaultConcurrency()).coerceIn(1, 6)
-            runCatching {
+            cancellationAware {
             fetchPublishedSnapshot()?.let { snap ->
                 writeCached(snap)
                 _snapshot.value = snap
@@ -152,7 +157,7 @@ class CatalogRepository(private val context: Context) {
                         "endpoint_host" to safeHost(publishedCatalogUrl),
                     ),
                 )
-                return@runCatching snap
+                return@cancellationAware snap
             }
             val sources = SourcesLoader.loadSources(context)
             val profiles = SourcesLoader.loadProfiles(context)
@@ -251,6 +256,7 @@ class CatalogRepository(private val context: Context) {
                         source = e.source,
                         quality = ChannelGrouping.detectQuality(rawTitle),
                         tvg_id = e.attrs["tvg-id"].orEmpty(),
+                        headers = e.headers,
                     ),
                 )
             }
@@ -316,15 +322,15 @@ class CatalogRepository(private val context: Context) {
         }
     }
 
-    private fun fetchAndParse(spec: SourceSpec): SourceLoad {
+    private suspend fun fetchAndParse(spec: SourceSpec): SourceLoad {
         val (cleanUrl, auth) = extractAuth(spec.url)
-        return runCatching {
+        return cancellationAware {
             val builder = Request.Builder()
                 .url(cleanUrl)
                 .header("User-Agent", userAgent)
                 .header("Accept", "*/*")
             if (auth != null) builder.header("Authorization", auth)
-            httpClient.newCall(builder.build()).execute().use { resp ->
+            httpClient.withCancellableResponse(builder.build()) { resp ->
                 if (!resp.isSuccessful) {
                     DiagnosticsLogger.log(
                         "catalog",
@@ -336,7 +342,7 @@ class CatalogRepository(private val context: Context) {
                             "host" to safeHost(cleanUrl),
                         ),
                     )
-                    return SourceLoad(emptyList(), successful = false)
+                    return@withCancellableResponse SourceLoad(emptyList(), successful = false)
                 }
                 val entries = resp.body.charStream().buffered().use { reader ->
                     M3uParser.parseM3u(reader, spec)
@@ -351,7 +357,7 @@ class CatalogRepository(private val context: Context) {
                             "host" to safeHost(cleanUrl),
                         ),
                     )
-                    return SourceLoad(emptyList(), successful = false)
+                    return@withCancellableResponse SourceLoad(emptyList(), successful = false)
                 }
                 DiagnosticsLogger.log(
                     "catalog",
@@ -415,7 +421,7 @@ class CatalogRepository(private val context: Context) {
     }
 
     /** Busca somente um snapshot completo e limitado; qualquer falha preserva o fallback. */
-    private fun fetchPublishedSnapshot(): CatalogSnapshot? {
+    private suspend fun fetchPublishedSnapshot(): CatalogSnapshot? {
         if (publishedCatalogUrl.isBlank()) return null
         return fetchPublishedSnapshotV2() ?: fetchPublishedSnapshotV1()
     }
@@ -426,26 +432,26 @@ class CatalogRepository(private val context: Context) {
             .header("User-Agent", userAgent)
             .header("Accept", "application/json")
             .header("X-Streamworks-Correlation-ID", correlationId)
-        credentialStore.bearerToken().takeIf { it.isNotBlank() }?.let {
+        com.streamworks.android.data.validatedHttpToken(credentialStore.bearerToken()).takeIf { it.isNotBlank() }?.let {
             builder.header("Authorization", "Bearer $it")
         }
         return builder
     }
 
-    private fun fetchPublishedSnapshotV2(): CatalogSnapshot? {
+    private suspend fun fetchPublishedSnapshotV2(): CatalogSnapshot? {
         val base = publishedCatalogUrl.trimEnd('/')
         val manifestUrl = "$base/api/catalog-v2/manifest"
         val correlationId = UUID.randomUUID().toString()
-        return runCatching {
+        return cancellationAware {
             val builder = requestBuilder(manifestUrl, correlationId)
             manifestEtagPath.takeIf { it.isFile }?.readText()?.trim()?.takeIf { it.isNotBlank() }
                 ?.let { builder.header("If-None-Match", it) }
-            httpClient.newCall(builder.build()).execute().use { response ->
+            httpClient.withCancellableResponse(builder.build()) responseBlock@{ response ->
                 if (response.code in setOf(401, 403)) throw CatalogAuthenticationException()
                 if (response.code == 304) {
-                    return@use _snapshot.value?.takeIf { it.origin == "published" }
+                    return@responseBlock _snapshot.value?.takeIf { it.origin == "published" }
                 }
-                if (response.code in setOf(404, 406, 501, 503)) return@use null
+                if (response.code in setOf(404, 406, 501, 503)) return@responseBlock null
                 if (!response.isSuccessful) throw IOException("manifesto v2 respondeu HTTP ${response.code}")
                 val raw = response.body.byteStream().use {
                     it.readAtMost(V2_MANIFEST_MAX_BYTES, "manifesto v2")
@@ -528,7 +534,7 @@ class CatalogRepository(private val context: Context) {
      * prefixo entra de volta aqui e a checagem de origem passa a exigi-lo, para
      * que um manifesto adulterado continue sem conseguir apontar para fora.
      */
-    private fun validatedChunkFile(
+    private suspend fun validatedChunkFile(
         base: String,
         runId: String,
         descriptor: CatalogV2ChunkDescriptor,
@@ -544,7 +550,7 @@ class CatalogRepository(private val context: Context) {
         val resolved = chunkUri(baseUri, runId, descriptor.path)
         val temp = File(chunkCacheDir, ".${descriptor.sha256}.${UUID.randomUUID()}.tmp")
         try {
-            httpClient.newCall(requestBuilder(resolved.toString(), correlationId).build()).execute().use { response ->
+            httpClient.withCancellableResponse(requestBuilder(resolved.toString(), correlationId).build()) { response ->
                 if (response.code in setOf(401, 403)) throw CatalogAuthenticationException()
                 if (!response.isSuccessful) throw IOException("chunk v2 respondeu HTTP ${response.code}")
                 response.body.byteStream().use { input ->
@@ -594,7 +600,7 @@ class CatalogRepository(private val context: Context) {
             .forEach { it.delete() }
     }
 
-    private fun fetchPublishedSnapshotV1(): CatalogSnapshot? {
+    private suspend fun fetchPublishedSnapshotV1(): CatalogSnapshot? {
         if (publishedCatalogUrl.isBlank()) return null
         val endpoint = runCatching {
             val base = URI(publishedCatalogUrl)
@@ -607,9 +613,9 @@ class CatalogRepository(private val context: Context) {
         }
         _progress.value = SyncProgress(phase = SyncPhase.FETCHING, total = 1)
         val correlationId = UUID.randomUUID().toString()
-        return runCatching {
+        return cancellationAware {
             val request = requestBuilder(endpoint, correlationId).build()
-            httpClient.newCall(request).execute().use { response ->
+            httpClient.withCancellableResponse(request) { response ->
                 if (response.code in setOf(401, 403)) {
                     throw CatalogAuthenticationException()
                 }
@@ -659,10 +665,13 @@ class CatalogRepository(private val context: Context) {
         return output.toByteArray()
     }
 
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
     private fun writeCached(snapshot: CatalogSnapshot) {
         val stream = cacheFile.startWrite()
         try {
-            stream.write(json.encodeToString(snapshot).toByteArray(Charsets.UTF_8))
+            // Serialização incremental evita duplicar o catálogo como String
+            // UTF-16 e ByteArray; a gravação continua atômica.
+            json.encodeToStream(snapshot, stream)
             cacheFile.finishWrite(stream)
         } catch (error: Exception) {
             cacheFile.failWrite(stream)

@@ -526,6 +526,20 @@ def _kotlin_data_class_fields(source: str, name: str) -> set[str]:
     return set(re.findall(r"^\s*val\s+(\w+)\s*:", body, flags=re.MULTILINE))
 
 
+def test_snapshot_variant_preserves_playback_headers() -> None:
+    variant = {
+        "id": "one",
+        "url": "https://media/stream",
+        "headers": {"Referer": "https://media/"},
+        "discarded": "not-for-client",
+    }
+    assert crs._snapshot_variant(variant) == {
+        "id": "one",
+        "url": "https://media/stream",
+        "headers": {"Referer": "https://media/"},
+    }
+
+
 def test_snapshot_allowlist_matches_the_android_model() -> None:
     """M3-SIZE-BUDGET: o servidor poda tudo que o cliente não declara.
 

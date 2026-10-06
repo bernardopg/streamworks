@@ -29,15 +29,16 @@ fun CastRouteButton(modifier: Modifier = Modifier) {
 
     Box(
         modifier
-            .size(42.dp)
+            .size(48.dp)
             .clip(CircleShape)
             .glassSurface(21),
         contentAlignment = Alignment.Center,
     ) {
         AndroidView(
-            modifier = Modifier.size(24.dp),
+            modifier = Modifier.size(48.dp),
             factory = { ctx ->
                 MediaRouteButton(ctx).apply {
+                    contentDescription = "Transmitir para TV ou dispositivo Google Cast"
                     runCatching { CastButtonFactory.setUpMediaRouteButton(ctx, this) }
                 }
             },

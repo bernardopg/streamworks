@@ -13,6 +13,8 @@ import com.streamworks.android.data.DiagnosticsLogger
 import com.streamworks.android.data.DiagnosticsShare
 import com.streamworks.android.data.UserPrefs
 import com.streamworks.android.data.ControlRoomEndpoint
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
@@ -49,17 +51,24 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
      * Persiste a URL do Control Room e ressincroniza. URL inválida não é
      * gravada: o erro volta em [endpointError] e o catálogo atual fica intacto.
      */
-    fun saveControlRoomUrl(raw: String, allowCleartext: Boolean, token: String = "") {
+    fun saveControlRoomUrl(raw: String, allowCleartext: Boolean, token: String = "") = viewModelScope.launch {
         val normalized = ControlRoomEndpoint.normalize(raw, allowCleartext)
         if (normalized.isFailure) {
             _endpointError.value = normalized.exceptionOrNull()?.message ?: "URL inválida"
-            return
+            return@launch
+        }
+        syncJob?.cancelAndJoin()
+        if (token.isBlank() && normalized.getOrNull() != controlRoomUrl.value) {
+            repo.catalogCredentials.clear().onFailure {
+                _endpointError.value = "Não foi possível remover a credencial da máquina anterior"
+                return@launch
+            }
         }
         if (token.isNotBlank()) {
             val saved = repo.catalogCredentials.save(token)
             if (saved.isFailure) {
                 _endpointError.value = saved.exceptionOrNull()?.message ?: "Token inválido"
-                return
+                return@launch
             }
         }
         repo.controlRoom.save(raw, allowCleartext)
@@ -76,9 +85,11 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Volta ao modo standalone e reconstrói do catálogo embarcado. */
-    fun clearControlRoomUrl() {
+    fun clearControlRoomUrl() = viewModelScope.launch {
+        syncJob?.cancelAndJoin()
+        val removed = repo.catalogCredentials.clear()
+        if (removed.isFailure) { _endpointError.value = "Não foi possível remover a credencial"; return@launch }
         repo.controlRoom.clear()
-        repo.catalogCredentials.clear()
         _endpointError.value = null
         DiagnosticsLogger.log("endpoint", "control_room_cleared")
         sync()
@@ -88,6 +99,10 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     val history = prefs.history
     val searchHistory = prefs.searchHistory
     val reportedUrls = prefs.reportedUrls
+    private val _remoteDestination = MutableStateFlow<String?>(null)
+    val remoteDestination = _remoteDestination.asStateFlow()
+    fun openRemote(destination: String) { _remoteDestination.value = destination; closeSearch() }
+    fun closeRemote() { _remoteDestination.value = null }
 
     private val _selectedCategory = MutableStateFlow<String?>(null)
     val selectedCategory: StateFlow<String?> = _selectedCategory.asStateFlow()
@@ -162,8 +177,11 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     fun heroItems(snap: CatalogSnapshot): List<ChannelGroup> =
         snap.groupsByCategory["destaque"].orEmpty()
 
+    private var syncJob: Job? = null
+
     init {
-        viewModelScope.launch {
+        syncJob = viewModelScope.launch {
+            repo.catalogCredentials.refresh()
             repo.loadCached()
             // Mesmo com cache, atualiza em segundo plano para não perpetuar listas obsoletas.
             repo.sync()
@@ -171,8 +189,9 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun sync() {
+        if (syncJob?.isActive == true) return
         DiagnosticsLogger.log("ui", "sync_requested")
-        viewModelScope.launch { repo.sync() }
+        syncJob = viewModelScope.launch { repo.sync() }
     }
 
     fun selectCategory(slug: String?) {

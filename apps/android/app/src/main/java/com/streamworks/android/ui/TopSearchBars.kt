@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -91,13 +92,15 @@ fun TopBar(
     onSync: () -> Unit,
     onSettings: () -> Unit,
     onExportDiagnostics: () -> Unit,
+    onMenu: () -> Unit = onSettings,
 ) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            IconPill(Icons.Filled.Menu, "Abrir navegação", onClick = onMenu)
             Box(
                 Modifier
                     .size(38.dp)
@@ -107,16 +110,15 @@ fun TopBar(
             ) {
                 Text("S", color = Color.White, style = MaterialTheme.typography.titleLarge)
             }
-            Column {
-                Text(title, color = SW.TextPrimary, style = MaterialTheme.typography.titleLarge)
-                Text(subtitle, color = SW.VioletSoft, style = MaterialTheme.typography.labelMedium)
+            Column(Modifier.weight(1f)) {
+                Text(title, color = SW.TextPrimary, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(subtitle, color = SW.VioletSoft, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             IconPill(Icons.Filled.Search, "Buscar", onClick = onSearch)
             IconPill(Icons.Filled.Refresh, "Atualizar", spinning = syncing, onClick = onSync)
-            IconPill(Icons.Filled.Settings, "Configurar catalogo", onClick = onSettings)
-            IconPill(Icons.Filled.BugReport, "Exportar diagnostico", onClick = onExportDiagnostics)
+            // Configuração e diagnóstico ficam no drawer para não cortar o título.
         }
     }
 }
@@ -128,21 +130,22 @@ private fun IconPill(
     spinning: Boolean = false,
     onClick: () -> Unit,
 ) {
-    val transition = rememberInfiniteTransition(label = "spin")
-    val spin by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            tween(900, easing = androidx.compose.animation.core.LinearEasing),
-        ),
-        label = "rot",
-    )
-    val rotation = if (spinning) spin else 0f
+    // Nenhum relógio de animação fica ativo para ícones estáticos.
+    val rotation = if (spinning) {
+        val transition = rememberInfiniteTransition(label = "spin")
+        val spin by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(tween(900, easing = androidx.compose.animation.core.LinearEasing)),
+            label = "rot",
+        )
+        spin
+    } else 0f
     Box(
         Modifier
-            .size(42.dp)
+            .size(48.dp)
             .clip(CircleShape)
-            .glassSurface(21)
+            .glassSurface(24)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {

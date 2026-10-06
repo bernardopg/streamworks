@@ -1,5 +1,13 @@
 package com.streamworks.android.ui
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.rememberDrawerState
+import androidx.compose.material3.DrawerValue
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedVisibility
@@ -62,7 +70,6 @@ import androidx.compose.ui.platform.LocalView
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -76,7 +83,6 @@ import com.streamworks.android.catalog.SyncProgress
 import com.streamworks.android.player.PipState
 import com.streamworks.android.player.PlaybackController
 import com.streamworks.android.player.PlayerState
-import com.streamworks.android.player.StreamPlayer
 import com.streamworks.android.player.rememberPlaybackController
 
 @Composable
@@ -89,6 +95,7 @@ fun StreamworksRoot(vm: CatalogViewModel, isInPip: Boolean = false) {
     val controlRoomUrl by vm.controlRoomUrl.collectAsStateWithLifecycle()
     val catalogTokenConfigured by vm.catalogTokenConfigured.collectAsStateWithLifecycle()
     val endpointError by vm.endpointError.collectAsStateWithLifecycle()
+    val remoteDestination by vm.remoteDestination.collectAsStateWithLifecycle()
     val playback = rememberPlaybackController()
     val activity = LocalActivity.current
 
@@ -100,9 +107,10 @@ fun StreamworksRoot(vm: CatalogViewModel, isInPip: Boolean = false) {
         vm.closeDetails()
     }
 
-    LaunchedEffect(nowPlaying != null) {
-        PipState.eligible = nowPlaying != null
-        updatePipEligibility(activity, nowPlaying != null)
+    val pipEligible = nowPlaying != null && playback.current?.isCasting != true
+    LaunchedEffect(pipEligible) {
+        PipState.eligible = pipEligible
+        updatePipEligibility(activity, pipEligible)
     }
     DisposableEffect(activity) {
         onDispose {
@@ -111,30 +119,15 @@ fun StreamworksRoot(vm: CatalogViewModel, isInPip: Boolean = false) {
         }
     }
 
-    if (isInPip && nowPlaying != null) {
-        val req = nowPlaying!!
-        Box(Modifier.fillMaxSize().background(Color.Black)) {
-            StreamPlayer(
-                controller = playback.require(),
-                url = req.variant.url,
-                title = req.group.display_name,
-                subtitle = req.group.group.ifBlank { req.group.brand },
-                onState = {},
-                onError = {},
-                showController = false,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
-        return
-    }
-
+    // A superfície permanece no mesmo ponto da composição durante a animação
+    // do PiP, em vez de desmontar/reconstruir a árvore inteira do player.
     Box(
         Modifier
             .fillMaxSize()
             .background(SW.appBackground),
     ) {
         val snap = snapshot
-        when (snap) {
+        if (!isInPip) when (snap) {
             null -> SyncScreen(
                 progress,
                 onRetry = vm::sync,
@@ -153,7 +146,11 @@ fun StreamworksRoot(vm: CatalogViewModel, isInPip: Boolean = false) {
             )
         }
 
-        details?.let { g ->
+        if (!isInPip) remoteDestination?.let { destination ->
+            RemoteHubScreen(controlRoomUrl, destination == "operations", vm::closeRemote, vm::play)
+        }
+
+        if (!isInPip) details?.let { g ->
             ChannelDetailSheet(
                 group = g,
                 isFavorite = favorites.any { it.id == g.primary.id },
@@ -166,14 +163,16 @@ fun StreamworksRoot(vm: CatalogViewModel, isInPip: Boolean = false) {
 
         nowPlaying?.let { req ->
             val related = remember(req.group.key, snap) {
-                snap?.groupsByCategory?.values?.flatten()
+                snap?.groupsByCategory?.values?.asSequence()?.flatten()
                     ?.filter { it.key != req.group.key && req.group.group.isNotBlank() && it.group == req.group.group }
                     ?.distinctBy { it.key }
                     ?.take(20)
+                    ?.toList()
                     ?: emptyList()
             }
             PlayerOverlay(
                 controller = playback.require(),
+                isInPip = isInPip,
                 group = req.group,
                 currentUrl = req.variant.url,
                 reloadToken = req.reloadToken,
@@ -213,10 +212,35 @@ private fun CatalogScreen(
     val history by vm.history.collectAsStateWithLifecycle()
     val progress by vm.progress.collectAsStateWithLifecycle()
     var settingsOpen by remember { mutableStateOf(false) }
+    val drawer = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
+    fun navigate(action: () -> Unit) {
+        vm.closeSearch()
+        action()
+        scope.launch { drawer.close() }
+    }
 
     val syncing = progress.phase == SyncPhase.FETCHING || progress.phase == SyncPhase.BUILDING
     val columns = LocalDeviceProfile.current.posterColumns
     val profile = LocalDeviceProfile.current
+    ModalNavigationDrawer(
+        drawerState = drawer,
+        gesturesEnabled = !searchOpen && !settingsOpen,
+        drawerContent = {
+            CatalogDrawer(
+                categories = snap.categories, selectedCategory = selectedCategory, homeFocus = homeFocus,
+                onHome = { navigate { vm.selectCategory(null) } },
+                onCategory = { slug -> navigate { vm.selectCategory(slug) } },
+                onFavorites = { navigate(vm::showFavorites) },
+                onRecents = { navigate(vm::showRecents) },
+                onConnection = { navigate { settingsOpen = true } },
+                onCinema = { navigate { vm.openRemote("cinema") } },
+                onOperations = { navigate { vm.openRemote("operations") } },
+                onSync = { navigate(vm::sync) },
+                onDiagnostics = { navigate(vm::exportDiagnostics) },
+            )
+        },
+    ) {
     Box(Modifier.fillMaxSize()) {
         BackHandler(enabled = homeFocus != null) { vm.selectCategory(null) }
         PullToRefreshBox(
@@ -242,6 +266,7 @@ private fun CatalogScreen(
                     settingsOpen = true
                 },
                 onExportDiagnostics = vm::exportDiagnostics,
+                onMenu = { scope.launch { drawer.open() } },
             )
             }
 
@@ -278,6 +303,8 @@ private fun CatalogScreen(
                     .fillMaxSize()
                     .background(SW.Ink)
                     .systemBarsPadding()
+                    .imePadding()
+                    .verticalScroll(rememberScrollState())
                     .padding(24.dp),
             ) {
                 Column(Modifier.fillMaxWidth()) {
@@ -286,14 +313,14 @@ private fun CatalogScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Column {
+                        Column(Modifier.weight(1f)) {
                             Text(
-                                "Catálogo remoto",
+                                "Conexões",
                                 color = SW.TextPrimary,
                                 style = MaterialTheme.typography.headlineSmall,
                             )
                             Text(
-                                "Endpoint HTTPS e credencial protegida",
+                                "Android, VPN e Control Room",
                                 color = SW.TextMuted,
                                 style = MaterialTheme.typography.bodySmall,
                             )
@@ -314,6 +341,8 @@ private fun CatalogScreen(
                         }
                     }
                     Spacer(Modifier.height(22.dp))
+                    ConnectionPanel(controlRoomUrl, snap, progress)
+                    Spacer(Modifier.height(22.dp))
                     ControlRoomPanel(
                         url = controlRoomUrl,
                         tokenConfigured = catalogTokenConfigured,
@@ -326,5 +355,7 @@ private fun CatalogScreen(
             }
         }
         BackHandler(enabled = settingsOpen) { settingsOpen = false }
+        BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
+    }
     }
 }

@@ -1,9 +1,7 @@
 package com.streamworks.android.player
 
 import android.content.Context
-import android.view.ViewGroup
 import android.os.SystemClock
-import android.graphics.Rect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -12,13 +10,10 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.ui.PlayerView
 import com.streamworks.android.data.DiagnosticsLogger
-import com.streamworks.android.player.PipState
 
 private const val UA =
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
@@ -36,12 +31,14 @@ enum class PlayerState { BUFFERING, PLAYING, ERROR }
 class PlaybackControllerHandle(context: Context) {
     private val appContext = context.applicationContext
 
-    var current: PlaybackController? = null
-        private set
+    private val currentState = androidx.compose.runtime.mutableStateOf<PlaybackController?>(null)
+    var current: PlaybackController?
+        get() = currentState.value
+        private set(value) { currentState.value = value }
 
     /** Cria o controlador na primeira reprodução e reaproveita depois disso. */
     fun require(): PlaybackController =
-        current ?: PlaybackController(appContext).also { current = it }
+        current ?: PlaybackOwner.acquireUi(appContext).also { current = it }
 
     /** No-op enquanto nada tiver sido reproduzido. */
     fun stopAndClear() {
@@ -49,7 +46,7 @@ class PlaybackControllerHandle(context: Context) {
     }
 
     fun release() {
-        current?.release()
+        if (current != null) PlaybackOwner.releaseUi()
         current = null
     }
 }
@@ -78,6 +75,8 @@ fun StreamPlayer(
     showController: Boolean = true,
     onPlayerReady: (ExoPlayer) -> Unit = {},
     onIsPlayingChanged: (Boolean) -> Unit = {},
+    headers: Map<String, String> = emptyMap(),
+    resumePlayback: Boolean = false,
 ) {
     val activePlayer = controller.activePlayer
     val mediaStartedAtMs = remember(url, reloadToken) { SystemClock.elapsedRealtime() }
@@ -91,14 +90,20 @@ fun StreamPlayer(
         onPlayerReady(controller.localPlayer)
     }
 
-    LaunchedEffect(url, title, subtitle, reloadToken) {
-        onState(PlayerState.BUFFERING)
+    LaunchedEffect(url, title, subtitle, reloadToken, headers) {
         DiagnosticsLogger.log(
             "player",
             "media_loading",
             mapOf("title" to title, "subtitle" to subtitle, "url_hash" to url.hashCode().toString()),
         )
-        controller.setMedia(url, title, subtitle, forceReload = reloadToken > 0)
+        controller.setMedia(url, title, subtitle, reloadToken = reloadToken, headers = headers, resumePlayback = resumePlayback)
+        // Um pedido idempotente não emite outro READY: preserve o estado real
+        // ao recriar a superfície em vez de deixar um spinner artificial.
+        when (controller.activePlayer.playbackState) {
+            Player.STATE_READY -> currentOnState.value(PlayerState.PLAYING)
+            Player.STATE_BUFFERING -> currentOnState.value(PlayerState.BUFFERING)
+            else -> Unit // IDLE/ENDED não representam sinal reproduzindo.
+        }
     }
 
     DisposableEffect(activePlayer) {
@@ -140,30 +145,15 @@ fun StreamPlayer(
             }
         }
         activePlayer.addListener(listener)
+        // A troca local/Cast pode ocorrer depois do evento READY do destino.
+        listener.onPlaybackStateChanged(activePlayer.playbackState)
+        listener.onIsPlayingChanged(activePlayer.isPlaying)
+        activePlayer.playerError?.let(listener::onPlayerError)
         onDispose { activePlayer.removeListener(listener) }
     }
 
-    AndroidView(
-        modifier = modifier,
-        factory = { ctx ->
-            PlayerView(ctx).apply {
-                layoutParams = ViewGroup.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                )
-                setBackgroundColor(Color.Black.value.toInt())
-                setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
-                useController = showController
-                player = activePlayer
-            }
-        },
-        update = {
-            it.useController = showController
-            if (it.player !== activePlayer) it.player = activePlayer
-            val sourceRect = Rect()
-            if (it.getGlobalVisibleRect(sourceRect)) PipState.sourceRect = sourceRect
-        },
-    )
+    NativePlayerSurface(activePlayer, modifier, showController)
+
 }
 
 private fun playbackErrorMessage(error: PlaybackException): String {

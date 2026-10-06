@@ -1,6 +1,9 @@
 package com.streamworks.android.ui
 
 import android.app.Activity
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -96,7 +99,7 @@ fun SyncScreen(
     onClearEndpoint: () -> Unit = {},
 ) {
     Column(
-        Modifier.fillMaxSize().systemBarsPadding().padding(32.dp),
+        Modifier.fillMaxSize().systemBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(32.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -181,7 +184,7 @@ internal fun ControlRoomPanel(
     var draft by remember(url) { mutableStateOf(url) }
     var tokenDraft by remember { mutableStateOf("") }
     var allowCleartext by remember(url) { mutableStateOf(url.startsWith("http://")) }
-    val connected = url.isNotBlank()
+    val connected = url.isNotBlank() // Configuração, não prova de conectividade.
 
     Row(
         Modifier
@@ -196,10 +199,10 @@ internal fun ControlRoomPanel(
             Modifier
                 .size(8.dp)
                 .clip(CircleShape)
-                .background(if (connected) SW.Emerald else SW.TextMuted),
+                .background(if (connected) SW.VioletSoft else SW.TextMuted),
         )
         Text(
-            if (connected) "Control Room: ${hostLabel(url)}" else "Modo standalone",
+            if (connected) "Servidor configurado: ${hostLabel(url)}" else "Modo standalone",
             color = SW.TextSecondary,
             style = MaterialTheme.typography.labelLarge,
         )
@@ -211,7 +214,7 @@ internal fun ControlRoomPanel(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(
-                "Endereço do Hub na rede, por exemplo https://hub.local:8000. " +
+                "Endereço base da máquina na LAN ou no Tailscale, por exemplo https://maquina.ts.net. " +
                     "Sem endereço, o catálogo é montado a partir das fontes " +
                     "embarcadas no app.",
                 color = SW.TextMuted,

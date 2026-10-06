@@ -95,12 +95,56 @@ class PlaybackController(context: Context) {
 
     val mediaSession: MediaSession = MediaSession.Builder(appContext, localPlayer)
         .setId("streamworks-main")
+        .setCallback(object : MediaSession.Callback {
+            override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult =
+                if (controller.isTrusted || controller.packageName == appContext.packageName) super.onConnect(session, controller)
+                else MediaSession.ConnectionResult.reject()
+        })
         .build()
 
     private var currentItem: MediaItem? = null
     private var currentUrl: String? = null
+    private var currentReloadToken: Long = 0
+    private var currentHeaders: Map<String, String> = emptyMap()
+    private val progressStore = PlaybackProgress(appContext)
+    private var resumable = false
+    private fun saveProgress() {
+        val url = currentUrl ?: return
+        // Não sobrescreve o ponto anterior com o zero transitório de outro item
+        // ou do receiver enquanto o destino ainda está carregando.
+        val state = activePlayer.playbackState
+        if (resumable && activePlayer.duration > 0 && (state == Player.STATE_READY || state == Player.STATE_ENDED)) {
+            progressStore.save(url, activePlayer.currentPosition, activePlayer.duration)
+        }
+    }
+    private val progressHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val progressTick = object : Runnable {
+        override fun run() {
+            if (resumable && activePlayer.isPlaying) {
+                saveProgress()
+                progressHandler.postDelayed(this, 10000)
+            }
+        }
+    }
+    private val progressListener = object : Player.Listener {
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            progressHandler.removeCallbacks(progressTick)
+            if (resumable && activePlayer.isPlaying) progressHandler.postDelayed(progressTick, 10000)
+            else saveProgress()
+        }
+        override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+            saveProgress()
+        }
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            if (playbackState == Player.STATE_ENDED) saveProgress()
+        }
+    }
+    private val castNoticeState = androidx.compose.runtime.mutableStateOf<String?>(null)
+    val castNotice: String? get() = castNoticeState.value
 
     init {
+        localPlayer.addListener(progressListener)
+        castPlayer?.addListener(progressListener)
         castPlayer?.setSessionAvailabilityListener(
             object : SessionAvailabilityListener {
                 override fun onCastSessionAvailable() {
@@ -112,21 +156,40 @@ class PlaybackController(context: Context) {
                 }
             },
         )
+        // Uma sessão pode já existir quando o controlador nasce de forma lazy.
+        if (castPlayer?.isCastSessionAvailable == true) switchTo(castPlayer)
     }
 
-    fun setMedia(url: String, title: String, subtitle: String, forceReload: Boolean = false) {
-        if (!forceReload && url == currentUrl && activePlayer.mediaItemCount > 0) return
-        if (forceReload) {
+    fun setMedia(url: String, title: String, subtitle: String, reloadToken: Long = 0, headers: Map<String, String> = emptyMap(), resumePlayback: Boolean = false) {
+        val cleanHeaders = StreamHeaders.sanitize(headers)
+        if (!shouldReplaceMedia(url, reloadToken, currentUrl, currentReloadToken, activePlayer.mediaItemCount > 0) && cleanHeaders == currentHeaders) return
+        saveProgress()
+        if (isCasting && cleanHeaders.isNotEmpty()) {
+            currentItem = null // Não recarrega a URL anterior com contexto do próximo item.
+            switchTo(localPlayer)
+            castNoticeState.value = "Esta fonte exige headers privados. Reprodução mantida no dispositivo; o receptor Cast padrão não aceita esses headers."
+        } else castNoticeState.value = null
+        currentHeaders = cleanHeaders
+        if (url == currentUrl && reloadToken != currentReloadToken) {
             activePlayer.stop()
             activePlayer.clearMediaItems()
         }
         currentUrl = url
+        currentReloadToken = reloadToken
+        resumable = resumePlayback
         val metadata = MediaMetadata.Builder()
             .setTitle(title)
             .setArtist(subtitle)
             .build()
+        val mime = when (detectKind(url)) {
+            Kind.HLS -> MimeTypes.APPLICATION_M3U8
+            Kind.DASH -> MimeTypes.APPLICATION_MPD
+            Kind.MPEGTS -> MimeTypes.VIDEO_MP2T
+            else -> null
+        }
         val item = MediaItem.Builder()
             .setUri(url)
+            .setMimeType(mime)
             .setMediaMetadata(metadata)
             .build()
         currentItem = item
@@ -136,12 +199,27 @@ class PlaybackController(context: Context) {
         } else {
             activePlayer.setMediaItem(item)
         }
+        appContext.startService(android.content.Intent(appContext, MediaPlaybackService::class.java))
         activePlayer.prepare()
+        if (resumable) activePlayer.seekTo(progressStore.read(url))
         activePlayer.playWhenReady = true
     }
 
-    private fun localSource(url: String, item: MediaItem, metadata: MediaMetadata): MediaSource? =
-        when (detectKind(url)) {
+    private fun localSource(url: String, item: MediaItem, metadata: MediaMetadata): MediaSource? {
+        // Factory por item; cookies não atravessam redirects/segmentos para
+        // outra origem, porta ou downgrade de HTTPS. Referer/UA atendem CDNs.
+        val sourceClient = if ("Cookie" in currentHeaders) okHttp.newBuilder()
+            .addNetworkInterceptor { chain ->
+                val request = chain.request()
+                val scoped = if (StreamHeaders.sameOrigin(url, request.url.toString())) request
+                    else request.newBuilder().removeHeader("Cookie").build()
+                chain.proceed(scoped)
+            }.build() else okHttp
+        val dataSourceFactory = DefaultDataSource.Factory(appContext,
+            OkHttpDataSource.Factory(sourceClient).setUserAgent(currentHeaders["User-Agent"] ?: UA)
+                .setDefaultRequestProperties(currentHeaders),
+        )
+        return when (detectKind(url)) {
             Kind.HLS -> HlsMediaSource.Factory(dataSourceFactory)
                 .setAllowChunklessPreparation(true)
                 .createMediaSource(item)
@@ -151,10 +229,15 @@ class PlaybackController(context: Context) {
                 MediaItem.Builder().setUri(url).setMimeType(MimeTypes.VIDEO_MP2T)
                     .setMediaMetadata(metadata).build(),
             )
-            Kind.UNKNOWN -> null
+            Kind.UNKNOWN -> DefaultMediaSourceFactory(dataSourceFactory).createMediaSource(item)
         }
+    }
 
     fun switchTo(target: Player) {
+        if (target === castPlayer && currentHeaders.isNotEmpty()) {
+            castNoticeState.value = "Esta fonte exige headers privados. Use a reprodução local; o receptor Cast padrão não recebe credenciais da fonte."
+            return
+        }
         if (activePlayer === target) return
         val item = currentItem
         val position = activePlayer.currentPosition.coerceAtLeast(0)
@@ -162,6 +245,7 @@ class PlaybackController(context: Context) {
         activePlayer.pause()
         activePlayerState.value = target
         castingState.value = target === castPlayer
+        mediaSession.setPlayer(target)
         if (item != null) {
             if (target === localPlayer) {
                 val url = item.localConfiguration?.uri?.toString().orEmpty()
@@ -185,19 +269,30 @@ class PlaybackController(context: Context) {
 
     /** Stops hidden audio/video when the overlay is dismissed. */
     fun stopAndClear() {
+        saveProgress()
+        resumable = false
         currentItem = null
         currentUrl = null
+        currentReloadToken = 0
         castPlayer?.apply {
             stop()
             clearMediaItems()
         }
         localPlayer.stop()
         localPlayer.clearMediaItems()
-        activePlayerState.value = localPlayer
-        castingState.value = false
+        // Continua respeitando uma sessão Cast conectada ao selecionar outro canal.
+        val target = if (castPlayer?.isCastSessionAvailable == true) castPlayer else localPlayer
+        activePlayerState.value = target
+        castingState.value = target === castPlayer
+        mediaSession.setPlayer(target)
+        appContext.stopService(android.content.Intent(appContext, MediaPlaybackService::class.java))
     }
 
     fun release() {
+        saveProgress()
+        progressHandler.removeCallbacks(progressTick)
+        localPlayer.removeListener(progressListener)
+        castPlayer?.removeListener(progressListener)
         mediaSession.release()
         castPlayer?.release()
         localPlayer.release()

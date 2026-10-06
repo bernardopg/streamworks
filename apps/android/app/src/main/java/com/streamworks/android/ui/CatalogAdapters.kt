@@ -96,6 +96,7 @@ fun Channel.asGroup(): ChannelGroup {
         id = id, title = title, url = url, logo = logo, group = group,
         source = source, quality = quality, tvg_id = tvg_id,
         label = "$quality · ${source.ifBlank { "fonte" }}",
+        headers = headers,
     )
     return ChannelGroup(
         key = id,
@@ -113,6 +114,6 @@ fun Channel.asGroup(): ChannelGroup {
 
 fun ChannelVariant.toChannel() = Channel(
     id = id, title = title, url = url, logo = logo, group = group,
-    source = source, quality = quality, tvg_id = tvg_id,
+    source = source, quality = quality, tvg_id = tvg_id, headers = headers,
 )
 

@@ -74,9 +74,9 @@ object ChannelGrouping {
     private val DECOR_SYMBOL_RE =
         Regex("""[\u2000-\u2bff\u3000-\u303f\ufe00-\ufe0f\u200d]""")
     // `+` e `&` ficam de fora: distinguem canais (METV+ ≠ METV, &TV ≠ TV).
-    // `(?U)` é obrigatório: sem ele o `\w` do Java é ASCII e a chave perdia todo
-    // nome em cirilico/CJK/hangul ("2004年春晚" virava "2004").
-    private val KEY_PUNCT_RE = Regex("""(?U)[^\w\s+&]""")
+    // Categorias Unicode explícitas funcionam no JVM e no ICU do Android;
+    // o flag (?U) do Java lança PatternSyntaxException no aparelho.
+    private val KEY_PUNCT_RE = Regex("""[^\p{L}\p{N}\p{M}\p{Pc}\s+&]""")
     private val WHITESPACE_RE = Regex("""\s+""")
     private val BAND_SPORTS_RE = Regex("""BAND(?:SPORTS?|ESPORTES?)(\d{0,3})""")
     private val BAND_BRAND_RE = Regex("""BAND(?:SPORTS?|ESPORTES?)""")
@@ -526,6 +526,7 @@ object ChannelGrouping {
                     quality = ch.quality,
                     tvg_id = ch.tvg_id,
                     label = variantLabel(ch),
+                    headers = ch.headers,
                 ),
             )
         }
