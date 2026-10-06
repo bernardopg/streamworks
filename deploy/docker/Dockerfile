@@ -1,4 +1,4 @@
-FROM python:3.14.7-slim-bookworm
+FROM python:3.14.8-slim-bookworm
 
 ARG STREAMWORKS_UID=1000
 ARG STREAMWORKS_GID=1000
