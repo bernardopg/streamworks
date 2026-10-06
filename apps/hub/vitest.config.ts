@@ -12,6 +12,10 @@ export default defineConfig({
     globals: true,
     setupFiles: ['./src/renderer/test/setup.ts'],
     include: ['src/**/*.test.{ts,tsx}'],
+    // Testes com muitas interações de userEvent passam de 5 s (padrão) quando o
+    // runner local roda dois jobs em paralelo com cobertura v8: o
+    // ProfilePanel estourou o limite no pipeline 2915250160 sem falha real.
+    testTimeout: 15_000,
     coverage: {
       provider: 'v8',
       // Sem `all`: removido no Vitest 4. O relatório volta a cobrir arquivos

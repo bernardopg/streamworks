@@ -80,6 +80,12 @@
   variables:
     ANDROID_SDK_ROOT: $CI_PROJECT_DIR/.android-sdk
     GRADLE_USER_HOME: $CI_PROJECT_DIR/.gradle
+    # O fastzip gravou o cache.zip de ~900 MB com CRC errado no
+    # kotlin-compiler-embeddable (pipeline 2915249857, 2026-10-05); a extração
+    # parcial derrubou android-emulator-smoke e o android-debug do MR !57.
+    # Só estes jobs voltam ao arquivador padrão, mais lento; o resto mantém o
+    # fastzip do `.gitlab-ci.yml`.
+    FF_USE_FASTZIP: "false"
   before_script:
     - mkdir -p "$ANDROID_SDK_ROOT/cmdline-tools"
     # curl/unzip só são necessários para baixar os cmdline-tools; com o cache
