@@ -75,7 +75,7 @@
 .android-base:
   # AGP 9.3 + Kotlin 2.4 compilam com `JavaVersion.VERSION_26`; um JDK menor
   # aborta a configuração do projeto antes de qualquer tarefa.
-  image: eclipse-temurin:26-jdk-jammy@sha256:17ca8117dee868aa291e706b7c7aec8d80c6da51dc00febd30bfb91f09843fb1
+  image: eclipse-temurin:26-jdk-jammy@sha256:4bf91476c01ff04acfff3ef5abe79e2d705de4044d15a7ac9f2002b593a4c323
   extends: .rules:android
   variables:
     ANDROID_SDK_ROOT: $CI_PROJECT_DIR/.android-sdk
