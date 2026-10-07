@@ -31,6 +31,33 @@ recuperados, métricas de recursos e rollback. Gates e validação por component
 seguem `AGENTS.md`. O `TODO.md` operacional permanece local/Git-ignored; este
 contrato documenta a ordem de trabalho no repositório, sem publicar o TODO.
 
+## Ingestão incremental e fila por host
+
+`IPTV_INCREMENTAL_INGEST=1` é o padrão. O cache privado em
+`data/cache/ingest/` reutiliza inventário VOD e origens equivalentes de runs
+concluídos, com SQL em lote. Nunca reutiliza aprovação de playback, cache de
+validação ou grace. A coleta, seleção e partição continuam integrais; nenhuma
+fonte ou entrada positiva é retirada para reduzir tempo.
+
+Conteúdo completo, tokens, headers, configuração efetiva, curadoria de país,
+ambiguidade e código determinam invalidação. Na origem crua, a coorte inteira
+também precisa permanecer equivalente. Normalização e estrutura renderizada
+separam lineares de VOD: alterar canais não obriga a reingerir o mesmo VOD.
+Headers da playlist e da primeira origem renderizada recebem data/run atual.
+Cache ausente, corrompido, sem permissão, podado ou associado a run incompleto
+retorna ao processamento integral. `IPTV_INCREMENTAL_INGEST=0` desativa a
+reutilização para comparação ou rollback, sem mudar as decisões de validação.
+
+Retentativas e slow-lane intercalam os hosts dos candidatos já selecionados,
+preservando prioridade dentro de cada host, workers, concorrência por host,
+timeouts, limites, retries e headers. Isso reduz threads esperando o mesmo
+semáforo; não aumenta o número de probes nem reduz cobertura.
+
+Um replay cold/warm com artefatos e metadados equivalentes mede ingestão local.
+Um modelo com o limitador real mede distribuição dos workers. Ambos precisam
+de confirmação em um ciclo completo para atribuir redução ao tempo total,
+que também depende da rede, entrada e estado do cache de validação.
+
 ## Instrumentação preparada para D4
 
 `validate` é pai inclusivo de:

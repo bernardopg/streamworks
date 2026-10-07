@@ -38,7 +38,7 @@ from iptv_presets import VALIDATION_PRESETS
 from iptv_run_progress import advance as advance_run_progress
 from iptv_run_progress import observe_phase
 from iptv_quality import full_candidate_gate, full_quality_gate
-from typing import Any, Callable, Generator, Iterable, Iterator, cast
+from typing import Any, Callable, Generator, Iterable, Iterator, TypeVar, cast
 from urllib.parse import parse_qsl, unquote, urlencode, urljoin, urlparse, urlsplit
 
 from iptv_playback_headers import playback_headers, split_playback_url
@@ -56,6 +56,7 @@ from iptv_catalog import (
     catalog_url_key,
     catalog_variant_fingerprint,
     channel_country,
+    channel_countries,
     classify_category,
     normalize_channel_title,
     publish_snapshot,
@@ -5067,6 +5068,226 @@ def fetch_sources(
     return summary
 
 
+@functools.lru_cache(maxsize=1)
+def _ingest_code_signature() -> str:
+    digest = hashlib.sha256()
+    for name in ("iptv_pipeline.py", "iptv_catalog.py", "iptv_vod.py", "iptv_slug.py"):
+        digest.update(Path(__file__).with_name(name).read_bytes())
+    return digest.hexdigest()
+
+
+def _ingest_signature(run: PipelineRun) -> str:
+    config = hashlib.sha256()
+    for path in sorted(CONFIG_DIR.iterdir()):
+        if path.is_file() and path.suffix in {".txt", ".json"}:
+            config.update(path.name.encode())
+            config.update(path.read_bytes())
+    policy = {
+        "config": run.config_hash,
+        "effective_config": config.hexdigest(),
+        "code": _ingest_code_signature(),
+        "schema": CATALOG_SCHEMA_VERSION,
+        "canonical_groups": DEFAULT_CANONICAL_GROUPS,
+        "country_curation": dict(channel_countries()),
+        "environment": {k: v for k, v in os.environ.items() if k.startswith("IPTV_")},
+    }
+    return hashlib.sha256(json.dumps(policy, sort_keys=True).encode()).hexdigest()
+
+
+def _ingest_fingerprint(entries: Iterable[tuple[Entry, int]]) -> str:
+    digest = hashlib.sha256()
+    for entry, ordinal in entries:
+        digest.update(
+            json.dumps(
+                [
+                    ordinal,
+                    entry.source,
+                    entry.source_group,
+                    entry.source_notes,
+                    entry.url,
+                    entry.title,
+                    entry.attrs,
+                    entry.extra,
+                    entry.raw_extinf,
+                    entry.title_rendered,
+                    entry.catalog_extinf,
+                ],
+                ensure_ascii=False,
+                sort_keys=True,
+                separators=(",", ":"),
+            ).encode()
+        )
+        digest.update(b"\n")
+    return digest.hexdigest()
+
+
+def _save_ingest_state(path: Path, state: dict[str, Any]) -> None:
+    try:
+        atomic_write_json(path, state)
+    except OSError as exc:
+        feedback(
+            f"ingest: cache indisponível ({type(exc).__name__}); processamento integral preservado",
+            level="warn",
+        )
+
+
+def _persist_ingest_batch(
+    catalog: CatalogStore,
+    run: PipelineRun,
+    entries: list[tuple[Entry, int]],
+    key: str,
+    *,
+    ambiguous_ids: set[str] | None = None,
+    reusable: bool = True,
+    context_signature: str = "",
+) -> bool:
+    """Cache só de ingestão: identidade e decisões de playback continuam frescas."""
+    if not entries:
+        return False
+    enabled = reusable and _env_flag("IPTV_INCREMENTAL_INGEST", True)
+    path = (
+        DATA_DIR
+        / "cache"
+        / "ingest"
+        / f"{hashlib.sha256(key.encode()).hexdigest()}.json"
+    )
+    signature = (
+        hashlib.sha256(
+            (
+                _ingest_signature(run)
+                + json.dumps(sorted(ambiguous_ids or ()))
+                + context_signature
+            ).encode()
+        ).hexdigest()
+        if enabled
+        else ""
+    )
+    digest = _ingest_fingerprint(entries) if enabled else ""
+    ref = sanitize_url(entries[0][0].source_url)
+    names = sorted({entry.source for entry, _ in entries})
+    cached = read_json_file(path, {}) if enabled else {}
+    if (
+        isinstance(cached, dict)
+        and cached.get("digest") == digest
+        and cached.get("signature") == signature
+        and cached.get("count") == len(entries)
+        and catalog.copy_entry_origins(
+            run,
+            str(cached.get("run_id", "")),
+            str(cached.get("ref", "")),
+            ref,
+            expected_count=len(entries),
+            source_names=names,
+        )
+    ):
+        advance_run_progress(len(entries), len(entries))
+        _save_ingest_state(path, {**cached, "run_id": run.run_id, "ref": ref})
+        return True
+    if not catalog._variant_ids:
+        catalog.preload_identity_caches(variants=True)
+    for completed, (entry, ordinal) in enumerate(entries, 1):
+        catalog.record_entry(run, entry, ordinal, ambiguous_ids=ambiguous_ids)
+        if completed == 1 or completed % 1000 == 0 or completed == len(entries):
+            advance_run_progress(completed, len(entries))
+    if enabled:
+        _save_ingest_state(
+            path,
+            {
+                "digest": digest,
+                "signature": signature,
+                "run_id": run.run_id,
+                "ref": ref,
+                "count": len(entries),
+            },
+        )
+    return False
+
+
+def _write_vod_inventory(path: Path, entries: list[Entry]) -> bool:
+    """VOD só muda de inventário quando conteúdo/configuração/semântica mudam."""
+    run = current_pipeline_run()
+    enabled = run is not None and _env_flag("IPTV_INCREMENTAL_INGEST", True)
+    cache_dir = DATA_DIR / "cache" / "ingest"
+    state_path = cache_dir / "vod-inventory.json"
+    template = cache_dir / "vod-inventory.m3u"
+    digest = (
+        _ingest_fingerprint(
+            (entry, ordinal) for ordinal, entry in enumerate(entries, 1)
+        )
+        if enabled
+        else ""
+    )
+    signature = _ingest_signature(run) if enabled and run is not None else ""
+    state = read_json_file(state_path, {}) if enabled else {}
+    reused = False
+    if (
+        isinstance(state, dict)
+        and state.get("digest") == digest
+        and state.get("signature") == signature
+        and template.is_file()
+    ):
+        try:
+            with template.open("rb") as handle:
+                valid = hashlib.file_digest(handle, "sha256").hexdigest() == state.get(
+                    "sha256"
+                )
+        except OSError:
+            valid = False
+        if valid:
+            # Header fresco (EPGs, data e run); o corpo completo conserva URLs,
+            # títulos, opções de playback, grupos e a ordem da geração anterior.
+            write_playlist(
+                path,
+                (),
+                "StreamWorks VOD Normalized",
+                "Filmes e séries separados do pipeline de canais lineares",
+                rich_titles=True,
+            )
+            try:
+                with template.open("rb") as source, path.open("ab") as target:
+                    for line in source:
+                        if not line.strip():
+                            break
+                    shutil.copyfileobj(source, target)
+            except OSError:
+                # Cache é opcional; uma leitura parcial exige reescrever tudo.
+                pass
+            else:
+                advance_run_progress(len(entries), len(entries))
+                reused = True
+    if not reused:
+        write_playlist(
+            path,
+            entries,
+            "StreamWorks VOD Normalized",
+            "Filmes e séries separados do pipeline de canais lineares",
+            rich_titles=True,
+        )
+    if enabled and not reused:
+        try:
+            cache_dir.mkdir(parents=True, exist_ok=True)
+            cache_dir.chmod(0o700)
+            _atomic_copy_file(path, template)
+            template.chmod(0o600)
+            with template.open("rb") as handle:
+                artifact_digest = hashlib.file_digest(handle, "sha256").hexdigest()
+            _save_ingest_state(
+                state_path,
+                {
+                    "digest": digest,
+                    "signature": signature,
+                    "sha256": artifact_digest,
+                    "count": len(entries),
+                },
+            )
+        except OSError as exc:
+            feedback(
+                f"ingest: inventário de cache indisponível ({type(exc).__name__}); VOD integral preservado",
+                level="warn",
+            )
+    return reused
+
+
 @pipeline_stage
 @observed_operation("merge")
 def merge_playlists(
@@ -5084,6 +5305,7 @@ def merge_playlists(
     vault_playlist = stream_vault_playlist_path()
     if DEFAULT_STREAM_VAULT and vault_playlist.is_file():
         files.append(vault_playlist)
+    file_stems = collections.Counter(file.stem for file in files)
     if dry_run is None:
         dry_run = _env_flag("IPTV_DEDUP_DRY_RUN", False)
     allowlist = {
@@ -5257,14 +5479,38 @@ def merge_playlists(
                 ids = ambiguous_tvg_ids(entry for entry, _ordinal in origins)
             try:
                 with catalog.transaction(), operation_phase("merge.catalog_persist"):
-                    for completed, (entry, ordinal) in enumerate(origins, 1):
-                        catalog.record_entry(run, entry, ordinal, ambiguous_ids=ids)
-                        if (
-                            completed == 1
-                            or completed % 1000 == 0
-                            or completed == len(origins)
-                        ):
-                            advance_run_progress(completed, len(origins))
+                    # Uma variante pode ter sido enriquecida por outra fonte no
+                    # run anterior. Só reutilize origem crua com a coorte inteira
+                    # equivalente, preservando também os metadados não selecionados.
+                    cohort = (
+                        _ingest_fingerprint(origins)
+                        if _env_flag("IPTV_INCREMENTAL_INGEST", True)
+                        else ""
+                    )
+                    grouped: dict[str, list[tuple[Entry, int]]] = {}
+                    for entry, ordinal in origins:
+                        grouped.setdefault(entry.source_url, []).append(
+                            (entry, ordinal)
+                        )
+                    reused_entries = 0
+                    for source_url, batch in grouped.items():
+                        file = Path(source_url)
+                        reused = _persist_ingest_batch(
+                            catalog,
+                            run,
+                            batch,
+                            f"merge:{file.parent.name}/{file.name}",
+                            ambiguous_ids=ids,
+                            reusable=file_stems[file.stem] == 1
+                            and all(entry.source == file.stem for entry, _ in batch),
+                            context_signature=cohort,
+                        )
+                        if reused:
+                            reused_entries += len(batch)
+                    report["catalog_ingest"] = {
+                        "reused_entries": reused_entries,
+                        "entries": len(origins),
+                    }
             except Exception as exc:
                 feedback(
                     f"catalog: nao foi possivel registrar proveniencia ({exc})",
@@ -5292,21 +5538,64 @@ def _record_rendered_structure(playlist: Path) -> None:
         if catalog is None or run is None:
             return
         try:
-            catalog.preload_identity_caches(variants=True)
+            suffix = "/vod" if playlist.name == "vod-normalized.m3u" else ""
             source = SourceSpec(
                 "catalog-normalized-rendered",
-                f"catalog-normalized-rendered://{run.run_id}",
+                f"catalog-normalized-rendered://{run.run_id}{suffix}",
                 "catalog",
                 "rendered",
                 "catalog",
             )
+            path = DATA_DIR / "cache" / "ingest" / f"rendered-{playlist.name}.json"
+            enabled = _env_flag("IPTV_INCREMENTAL_INGEST", True)
+            signature = _ingest_signature(run) if enabled else ""
+            with playlist.open("rb") as handle:
+                for line in handle:
+                    if not line.strip():
+                        break
+                digest = hashlib.file_digest(handle, "sha256").hexdigest()
+            cached = read_json_file(path, {}) if enabled else {}
             with catalog.transaction():
-                for ordinal, entry in enumerate(
-                    iter_playlist_file(playlist, source), 1
+                if (
+                    isinstance(cached, dict)
+                    and cached.get("digest") == digest
+                    and cached.get("signature") == signature
+                    and isinstance(cached.get("count"), int)
+                    and catalog.copy_entry_origins(
+                        run,
+                        str(cached.get("run_id", "")),
+                        str(cached.get("ref", "")),
+                        source.url,
+                        expected_count=cached["count"],
+                    )
                 ):
-                    catalog.record_entry(run, entry, ordinal)
-                    if ordinal == 1 or ordinal % 1000 == 0:
-                        advance_run_progress(ordinal)
+                    count = cached["count"]
+                    # O parser anexa o header à primeira entrada. Atualize só
+                    # ela para não carregar data/run_id da geração anterior.
+                    first = next(iter_playlist_file(playlist, source), None)
+                    if first is not None:
+                        catalog.record_entry(run, first, 1)
+                    advance_run_progress(count, count)
+                else:
+                    catalog.preload_identity_caches(variants=True)
+                    count = 0
+                    for count, entry in enumerate(
+                        iter_playlist_file(playlist, source), 1
+                    ):
+                        catalog.record_entry(run, entry, count)
+                        if count == 1 or count % 1000 == 0:
+                            advance_run_progress(count)
+            if enabled:
+                _save_ingest_state(
+                    path,
+                    {
+                        "digest": digest,
+                        "signature": signature,
+                        "run_id": run.run_id,
+                        "ref": source.url,
+                        "count": count,
+                    },
+                )
         except Exception as exc:
             feedback(
                 f"catalog: nao foi possivel registrar normalizacao renderizada ({exc})",
@@ -5535,24 +5824,24 @@ def normalize_playlist(input_file: Path | None = None) -> dict:
                     catalog.transaction(),
                     operation_phase("normalize.catalog_persist"),
                 ):
-                    for ordinal, entry in enumerate(all_normalized, 1):
-                        # Marca a estrutura já selecionada sem alterar a Entry
-                        # que será escrita na playlist. Origem crua usa a URL
-                        # remota da fonte, portanto não pode ser distinguida
-                        # pelo caminho de ``data/raw``.
-                        catalog.record_entry(
-                            run,
-                            replace(
-                                entry, source_url=f"catalog-normalized://{run.run_id}"
-                            ),
-                            ordinal,
+                    for kind, population in (
+                        ("linear", normalized),
+                        ("vod", vod_normalized),
+                    ):
+                        suffix = "/vod" if kind == "vod" else ""
+                        selected = [
+                            (
+                                replace(
+                                    entry,
+                                    source_url=f"catalog-normalized://{run.run_id}{suffix}",
+                                ),
+                                ordinal,
+                            )
+                            for ordinal, entry in enumerate(population, 1)
+                        ]
+                        _persist_ingest_batch(
+                            catalog, run, selected, f"normalize:{kind}"
                         )
-                        if (
-                            ordinal == 1
-                            or ordinal % 1000 == 0
-                            or ordinal == len(all_normalized)
-                        ):
-                            advance_run_progress(ordinal, len(all_normalized))
             except Exception as exc:
                 feedback(
                     f"catalog: nao foi possivel registrar normalizacao ({exc})",
@@ -5569,13 +5858,8 @@ def normalize_playlist(input_file: Path | None = None) -> dict:
         "Canais lineares organizados com nomes ricos e filtros aplicados",
         rich_titles=True,
     )
-    write_playlist(
-        vod_normalized_current,
-        vod_normalized,
-        "StreamWorks VOD Normalized",
-        "Filmes e séries separados do pipeline de canais lineares",
-        rich_titles=True,
-    )
+    with operation_phase("normalize.vod_inventory"):
+        vod_reused = _write_vod_inventory(vod_normalized_current, vod_normalized)
     # Releia os artefatos já serializados: ``render_extinf`` pode enriquecer
     # título e atributos. Esta é a estrutura exata que o exportador direto
     # precisa reproduzir, sem recorrer ao snapshot de uma execução anterior.
@@ -5607,6 +5891,7 @@ def normalize_playlist(input_file: Path | None = None) -> dict:
         "entries_out_total": len(all_normalized),
         "vod_output": str(vod_normalized_current),
         "vod_entries": len(vod_normalized),
+        "vod_ingest": {"reused": vod_reused, "entries": len(vod_normalized)},
         "vod_partition": vod_partition,
         "dropped": dropped,
         "dropped_blocked_host": dropped_blocked_host,
@@ -7522,6 +7807,30 @@ def _validation_resource_signal(
     return _validation_resource_snapshot()
 
 
+_HostItem = TypeVar("_HostItem")
+
+
+def _host_fair_order(
+    items: Iterable[_HostItem], url_of: Callable[[_HostItem], str]
+) -> list[_HostItem]:
+    """Mesmos candidatos; threads não ficam presas atrás do limite de um host."""
+    queues: dict[str, collections.deque[_HostItem]] = {}
+    for item in items:
+        url = url_of(item)
+        try:
+            host = urlsplit(url).hostname or url
+        except ValueError:
+            host = url
+        queues.setdefault(host, collections.deque()).append(item)
+    ordered: list[_HostItem] = []
+    while queues:
+        for host in list(queues):
+            ordered.append(queues[host].popleft())
+            if not queues[host]:
+                del queues[host]
+    return ordered
+
+
 # Sem @pipeline_stage de propósito: roda em threads do pool, sem o contextvar do
 # run, e o decorator abria um pipeline_run no catalog.db a cada probe (~31 mil
 # por full), marcando o run como completed no meio da validação.
@@ -8375,15 +8684,14 @@ def validate_playlist(
             )
         )
         candidates = candidates[:DEFAULT_ACTIVE_DEFERRED_RETRY_LIMIT]
+        candidates = _host_fair_order(candidates, lambda item: item[1].url)
         deferred_retries_attempted = len(candidates)
         deferred_retries_done = 0
         if candidates:
             retry_timeout = max(timeout, DEFAULT_ACTIVE_DEFERRED_RETRY_TIMEOUT)
-            # A retentativa é HTTP puro e I/O-bound: a rede já sustenta as 64
-            # conexões do preflight, então o cap legado de 16 workers esticava
-            # a cauda silenciosa (11.699×24s/16 ≈ 4h53m de pior caso no run
-            # 26683f1d). Cap por env, default 32 — o limitador por-host (8)
-            # continua protegendo hotspots.
+            # A retentativa também pode executar FFmpeg. Conserva o cap 32 e
+            # o limite por host: a fila justa evita ocupar threads esperando
+            # o mesmo host sem aumentar probes, timeout ou pressão de memória.
             try:
                 retry_workers_cap = max(
                     1, int(os.environ.get("IPTV_ACTIVE_DEFERRED_RETRY_WORKERS", "32"))
@@ -8488,7 +8796,7 @@ def validate_playlist(
             lane_futures: dict[
                 cf.Future[tuple[bool, str, float]], tuple[Entry, int]
             ] = {}
-            for entry in slow_lane_entries:
+            for entry in _host_fair_order(slow_lane_entries, lambda item: item.url):
                 kwargs_lane: dict[str, Any] = {"limiter": limiter, "max_retries": 0}
                 playback_headers = entry_playback_headers(entry)
                 if playback_headers:

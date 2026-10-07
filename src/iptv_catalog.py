@@ -1956,6 +1956,100 @@ class CatalogStore:
         )
         return variant_id
 
+    def copy_entry_origins(
+        self,
+        run: PipelineRun,
+        previous_run_id: str,
+        previous_ref: str,
+        target_ref: str,
+        *,
+        expected_count: int,
+        source_names: Iterable[str] | None = None,
+    ) -> bool:
+        """Reutiliza ingestão equivalente; nenhum resultado de playback é copiado.
+
+        O chamador verifica conteúdo/semântica e mantém a transação. A origem
+        precisa estar completa em um run terminal da mesma configuração.
+        """
+        previous = self.connection.execute(
+            "SELECT status,config_hash FROM pipeline_runs WHERE run_id=?",
+            (previous_run_id,),
+        ).fetchone()
+        if (
+            previous_run_id == run.run_id
+            or expected_count <= 0
+            or previous is None
+            or tuple(previous) != ("completed", run.config_hash)
+        ):
+            return False
+        names = tuple(source_names or ())
+        previous_ref = sanitize_url(previous_ref)
+        target_ref = sanitize_url(target_ref)
+        scope = "o.run_id=? AND s.url_ref=?"
+        args: tuple[object, ...] = (previous_run_id, previous_ref)
+        if names:
+            scope += f" AND s.name IN ({','.join('?' for _ in names)})"
+            args += names
+        count, resolved = self.connection.execute(
+            "SELECT COUNT(*),COUNT(c.variant_id) FROM stream_origins o "
+            "JOIN sources s USING(source_id) LEFT JOIN channel_resolutions c "
+            "ON c.run_id=o.run_id AND c.variant_id=o.variant_id WHERE " + scope,
+            args,
+        ).fetchone()
+        if count != expected_count or resolved != expected_count:
+            return False
+        self.connection.execute(
+            "INSERT INTO sources(name,url_ref,source_group,metadata_json) "
+            "SELECT DISTINCT s.name,?,s.source_group,s.metadata_json "
+            "FROM stream_origins o JOIN sources s USING(source_id) WHERE "
+            + scope
+            + " ON CONFLICT(name,url_ref) DO UPDATE SET "
+            "source_group=excluded.source_group,metadata_json=excluded.metadata_json",
+            (target_ref, *args),
+        )
+        self.connection.execute(
+            "INSERT INTO stream_origins(run_id,variant_id,source_id,payload_id,ordinal) "
+            "SELECT ?,o.variant_id,t.source_id,o.payload_id,o.ordinal "
+            "FROM stream_origins o JOIN sources s USING(source_id) "
+            "JOIN sources t ON t.name=s.name AND t.url_ref=? WHERE "
+            + scope
+            + " ON CONFLICT(run_id,source_id,ordinal) DO UPDATE SET "
+            "variant_id=excluded.variant_id,payload_id=excluded.payload_id",
+            (run.run_id, target_ref, *args),
+        )
+        columns = (
+            "variant_id,channel_key,strategy,confidence,title_normalized,country,"
+            "language,kind,genre,quality,reason"
+        )
+        self.connection.execute(
+            f"INSERT INTO channel_resolutions(run_id,{columns}) SELECT ?,"
+            + ",".join(f"c.{column}" for column in columns.split(","))
+            + " FROM channel_resolutions c WHERE c.run_id=? AND c.variant_id IN "
+            "(SELECT o.variant_id FROM stream_origins o JOIN sources s USING(source_id) WHERE "
+            + scope
+            + ") ON CONFLICT(run_id,variant_id) DO UPDATE SET "
+            + ",".join(
+                f"{column}=excluded.{column}" for column in columns.split(",")[1:]
+            ),
+            (run.run_id, previous_run_id, *args),
+        )
+        now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        self.connection.execute(
+            "UPDATE stream_variants SET last_seen_at=? WHERE variant_id IN "
+            "(SELECT o.variant_id FROM stream_origins o JOIN sources s USING(source_id) WHERE "
+            + scope
+            + ")",
+            (now, *args),
+        )
+        self.connection.execute(
+            "UPDATE streams SET last_seen_at=? WHERE stream_id IN "
+            "(SELECT v.stream_id FROM stream_origins o JOIN sources s USING(source_id) "
+            "JOIN stream_variants v USING(variant_id) WHERE " + scope + ")",
+            (now, *args),
+        )
+        self._source_ids.clear()
+        return True
+
     def backfill_origin_structure(
         self, run: PipelineRun, entry: object, ordinal: int
     ) -> bool:
