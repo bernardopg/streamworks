@@ -5479,14 +5479,11 @@ def merge_playlists(
                 ids = ambiguous_tvg_ids(entry for entry, _ordinal in origins)
             try:
                 with catalog.transaction(), operation_phase("merge.catalog_persist"):
-                    # Uma variante pode ter sido enriquecida por outra fonte no
-                    # run anterior. Só reutilize origem crua com a coorte inteira
-                    # equivalente, preservando também os metadados não selecionados.
-                    cohort = (
-                        _ingest_fingerprint(origins)
-                        if _env_flag("IPTV_INCREMENTAL_INGEST", True)
-                        else ""
-                    )
+                    # O digest de cada lote cobre a entrada já enriquecida e a
+                    # assinatura inclui os IDs ambíguos globais. Assim, uma fonte
+                    # alterada invalida o próprio lote (e qualquer lote cuja
+                    # identidade global mudou), sem descartar o cache das fontes
+                    # anteriores que permaneceram byte-equivalentes.
                     grouped: dict[str, list[tuple[Entry, int]]] = {}
                     for entry, ordinal in origins:
                         grouped.setdefault(entry.source_url, []).append(
@@ -5503,7 +5500,6 @@ def merge_playlists(
                             ambiguous_ids=ids,
                             reusable=file_stems[file.stem] == 1
                             and all(entry.source == file.stem for entry, _ in batch),
-                            context_signature=cohort,
                         )
                         if reused:
                             reused_entries += len(batch)

@@ -182,6 +182,31 @@ def test_incremental_vod_keeps_all_outputs_and_current_run_provenance(
         assert "token=private" not in p.read_text()
 
 
+def test_merge_reuses_unchanged_source_when_another_source_changes(project_env):
+    raw_dir = pipeline.RAW_DIR / pipeline.today_str() / "incremental"
+    raw_dir.mkdir(parents=True)
+    source_a = raw_dir / "source-a.m3u"
+    source_b = raw_dir / "source-b.m3u"
+    source_a.write_text(
+        '#EXTM3U\n#EXTINF:-1 tvg-id="a",Canal A\nhttps://a.example/live.m3u8\n'
+    )
+    source_b.write_text(
+        '#EXTM3U\n#EXTINF:-1 tvg-id="b",Canal B\nhttps://b.example/live.m3u8\n'
+    )
+
+    with pipeline.pipeline_run():
+        first = pipeline.merge_playlists()
+    assert first["catalog_ingest"] == {"reused_entries": 0, "entries": 2}
+
+    source_b.write_text(
+        '#EXTM3U\n#EXTINF:-1 tvg-id="b",Canal B novo\nhttps://b.example/new-live.m3u8\n'
+    )
+    with pipeline.pipeline_run():
+        second = pipeline.merge_playlists()
+
+    assert second["catalog_ingest"] == {"reused_entries": 1, "entries": 2}
+
+
 def test_host_fair_order_preserves_candidates_and_per_host_priority():
     entries = [
         pipeline.Entry(
