@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "streamworks"
-version = "1.11.0"
+version = "1.12.0"
 description = "StreamWorks Hub: streaming, operações e distribuição multiplataforma"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -57,4 +57,9 @@ py-modules = ["control_room_server", "streamworks_hub", "iptv_http", "iptv_live"
 
 [tool.setuptools.package-data]
 "*" = ["*.txt", "*.json", "*.html", "*.css", "*.js"]
+
+[tool.pytest.ini_options]
+# O executável `pytest` não inclui necessariamente o checkout em sys.path no
+# Python 3.11/3.14 do CI; os testes de ferramentas precisam importar `tools/`.
+pythonpath = ["."]
 

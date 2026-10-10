@@ -7,8 +7,18 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [1.12.0] - 2026-10-09
+
 ### Adicionado
 
+- Android nativo conectado ao Control Room: Cinema e Operações, configuração
+  segura de endpoint e credenciais, catálogo remoto, reprodução com
+  MediaSession/PiP, retomada de VOD e suporte aos headers permitidos por item.
+- Ingestão incremental separa as coortes linear e VOD, reutiliza resultados
+  somente sob identidade auditável e volta ao processamento integral quando o
+  cache está ausente, inválido ou incompatível.
+- Validação intercala candidatos por host para reduzir espera concentrada sem
+  aumentar probes, concorrência, timeouts ou perda de cobertura.
 - Headers de reprodução por item (`User-Agent`, `Referer`, `Origin`, `Cookie`)
   atravessam parser M3U, catálogo VOD e canais ao vivo até o Electron, em
   probes, redirects, HLS, DASH, Range e fallbacks ffmpeg/mpv.
@@ -31,6 +41,9 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- Gate Python inclui o checkout no caminho de importação dos testes e o smoke
+  Android aceita qualquer contagem positiva da suíte instrumentada, sem falhar
+  quando novos testes são adicionados.
 - Progresso do run preserva a identidade do run/attempt enfileirado; heartbeat
   e reset não simulam avanço.
 - Runner preserva recuperação terminal e pointers novos após crash entre

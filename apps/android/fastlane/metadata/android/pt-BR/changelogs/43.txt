@@ -1,0 +1,1 @@
+StreamWorks 1.12.0 conecta o app Android ao Cinema e às Operações do Control Room, melhora reprodução nativa, PiP, retomada e headers por mídia. O pipeline ganha ingestão incremental auditável e distribuição justa por host. Também inclui correções de progresso, recuperação e estabilidade do CI.
