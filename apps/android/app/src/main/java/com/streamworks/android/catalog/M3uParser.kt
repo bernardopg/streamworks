@@ -5,14 +5,14 @@ import java.io.BufferedReader
 /**
  * Porte do parser M3U de `iptv_pipeline.py`.
  *
- * - [parseExtinf] espelha `parse_extinf` (ATTR_RE + título após a primeira vírgula).
+ * - [parseExtinf] espelha `parse_extinf` (aspas escapadas + vírgula fora de atributos).
  * - [parseM3u] espelha `_parse_m3u_file` (pareia #EXTINF com a URL seguinte, BOM, directives).
  * - [normalize] espelha `normalize_playlist` (schemes permitidos, BLOCK_PATTERNS, dedup por URL).
  */
 object M3uParser {
 
-    // ATTR_RE = re.compile(r'([A-Za-z0-9_-]+)="([^"]*)"')
-    private val ATTR_RE = Regex("""([A-Za-z0-9_-]+)="([^"]*)"""")
+    // ATTR_RE = re.compile(r'([A-Za-z0-9_-]+)="((?:\\.|[^"\\])*)"')
+    private val ATTR_RE = Regex("""([A-Za-z0-9_-]+)="((?:\\.|[^"\\])*)"""")
 
     // URL_RE = r"^[a-zA-Z][a-zA-Z0-9+.-]*://"
     private val URL_RE = Regex("""^[a-zA-Z][a-zA-Z0-9+.\-]*://""")
@@ -33,19 +33,35 @@ object M3uParser {
         Regex("""test\s*stream""", RegexOption.IGNORE_CASE),
     )
 
+    private fun splitExtinfBody(body: String): Pair<String, String> {
+        var quoted = false
+        var backslashes = 0
+        body.forEachIndexed { index, char ->
+            if (char == '\\') {
+                backslashes += 1
+                return@forEachIndexed
+            }
+            val escaped = backslashes % 2 == 1
+            backslashes = 0
+            if (char == '"' && !escaped) {
+                quoted = !quoted
+            } else if (char == ',' && !quoted) {
+                return body.substring(0, index) to body.substring(index + 1)
+            }
+        }
+        return body to ""
+    }
+
     /** Parseia uma linha #EXTINF → (attrs, title). */
     fun parseExtinf(line: String): Pair<Map<String, String>, String> {
         val body = if (line.startsWith("#EXTINF:")) line.substring(8) else line
+        val (metadata, rawTitle) = splitExtinfBody(body)
         val attrs = LinkedHashMap<String, String>()
-        for (m in ATTR_RE.findAll(body)) {
+        for (m in ATTR_RE.findAll(metadata)) {
             attrs[m.groupValues[1]] = m.groupValues[2]
+                .replace(Regex("""\\(["\\])"""), "$1")
         }
-        val title = if (body.contains(",")) {
-            body.substringAfter(",").trim()
-        } else {
-            ""
-        }
-        return attrs to title
+        return attrs to rawTitle.trim()
     }
 
     /**

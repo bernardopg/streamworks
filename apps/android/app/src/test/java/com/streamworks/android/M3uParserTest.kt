@@ -43,6 +43,24 @@ class M3uParserTest {
     }
 
     @Test
+    fun `parseExtinf ignora virgula dentro de atributo`() {
+        val (attrs, title) = M3uParser.parseExtinf(
+            """#EXTINF:-1 tvg-id="Ed, Edd y Eddy" group-title="Kids",Channel"""
+        )
+        assertEquals("Ed, Edd y Eddy", attrs["tvg-id"])
+        assertEquals("Channel", title)
+    }
+
+    @Test
+    fun `parseExtinf reverte aspas e barras escapadas`() {
+        val (attrs, title) = M3uParser.parseExtinf(
+            """#EXTINF:-1 tvg-name="A \"quoted\" name \\ path",Channel"""
+        )
+        assertEquals("A \"quoted\" name \\ path", attrs["tvg-name"])
+        assertEquals("Channel", title)
+    }
+
+    @Test
     fun `parseM3u pareia EXTINF com URL seguinte`() {
         val content = """
             #EXTM3U

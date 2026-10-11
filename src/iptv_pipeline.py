@@ -732,7 +732,7 @@ URL_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*://")
 DISCOVERY_RE = re.compile(
     r"https?://[^\s\"'<>]+?(?:\.m3u8?|\.m3u|\.pls)(?:\?[^\s\"'<>]*)?", re.I
 )
-ATTR_RE = re.compile(r'([A-Za-z0-9_-]+)="([^"]*)"')
+ATTR_RE = re.compile(r'([A-Za-z0-9_-]+)="((?:\\.|[^"\\])*)"')
 TVG_ID_QUALITY_SUFFIX_RE = re.compile(r"@(?:SD|HD|FHD|UHD|4K)$", re.IGNORECASE)
 HREF_RE = re.compile(r'href=["\']([^"\']+)["\']', re.I)
 BLOCK_PATTERNS = [
@@ -3580,12 +3580,34 @@ def validate_epg_sources(
     return report
 
 
+def _split_extinf_body(body: str) -> tuple[str, str]:
+    """Separa metadados/título na primeira vírgula fora de aspas."""
+    quoted = False
+    backslashes = 0
+    for index, char in enumerate(body):
+        if char == "\\":
+            backslashes += 1
+            continue
+        escaped = backslashes % 2 == 1
+        backslashes = 0
+        if char == '"' and not escaped:
+            quoted = not quoted
+        elif char == "," and not quoted:
+            return body[:index], body[index + 1 :]
+    return body, ""
+
+
+def _unescape_extinf_attr(value: str) -> str:
+    """Reverte apenas escapes que o serializador EXTINF produz."""
+    return re.sub(r'\\(["\\])', r"\1", value)
+
+
 def parse_extinf(line: str) -> tuple[dict[str, str], str]:
     """Parseia linha `#EXTINF` → `(attrs_dict, title)`."""
     body = line[8:] if line.startswith("#EXTINF:") else line
-    attrs = {k: v for k, v in ATTR_RE.findall(body)}
-    title = body.split(",", 1)[1].strip() if "," in body else ""
-    return attrs, title
+    metadata, title = _split_extinf_body(body)
+    attrs = {k: _unescape_extinf_attr(v) for k, v in ATTR_RE.findall(metadata)}
+    return attrs, title.strip()
 
 
 def build_display_name(entry: Entry) -> str:

@@ -62,6 +62,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   `jromero88/iptv`, cujo README listava dezenas de arquivos removidos.
 - Circuit breaker diário volta a ficar ativo e publica trips, probes evitadas,
   canários half-open e recuperações por run.
+- Parser `EXTINF` respeita vírgulas dentro de atributos e reverte aspas/barras
+  escapadas, evitando títulos corrompidos e divergência no cutover do catálogo.
 
 ## [1.11.0] - 2026-09-30
 

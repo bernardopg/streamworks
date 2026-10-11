@@ -71,10 +71,22 @@ class TestParseExtinf:
         assert title == ""
 
     def test_title_with_comma_inside(self):
-        # Título contém vírgula — apenas a primeira vírgula separa attrs do título
+        # Título contém vírgula — apenas a primeira vírgula fora de aspas separa.
         line = '#EXTINF:-1 tvg-id="x",One, Two, Three'
         _, title = parse_extinf(line)
         assert title == "One, Two, Three"
+
+    def test_comma_inside_attribute_does_not_start_title(self):
+        line = '#EXTINF:-1 tvg-id="Ed, Edd y Eddy" group-title="Kids",Channel'
+        attrs, title = parse_extinf(line)
+        assert attrs["tvg-id"] == "Ed, Edd y Eddy"
+        assert title == "Channel"
+
+    def test_escaped_quote_and_backslash_round_trip(self):
+        line = '#EXTINF:-1 tvg-name="A \\"quoted\\" name \\\\ path",Channel'
+        attrs, title = parse_extinf(line)
+        assert attrs["tvg-name"] == 'A "quoted" name \\ path'
+        assert title == "Channel"
 
     def test_no_attrs(self):
         line = "#EXTINF:-1,Canal Simples"
