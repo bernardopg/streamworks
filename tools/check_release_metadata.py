@@ -26,13 +26,9 @@ def _match(path: str, pattern: str) -> str:
 def main() -> int:
     pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     package = json.loads((ROOT / "apps/hub/package.json").read_text(encoding="utf-8"))
-    package_lock = json.loads(
-        (ROOT / "apps/hub/package-lock.json").read_text(encoding="utf-8")
-    )
     versions = {
         "pyproject.toml": str(pyproject["project"]["version"]),
         "apps/hub/package.json": str(package["version"]),
-        "apps/hub/package-lock.json": str(package_lock["version"]),
         "src/streamworks_hub.py": _match(
             "src/streamworks_hub.py", r'^APP_VERSION = "([^"]+)"'
         ),

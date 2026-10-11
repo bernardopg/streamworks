@@ -31,7 +31,10 @@
     },
     {
       "description": "Agrupar patch/minor de npm dev-deps em um PR",
-      "matchManagers": ["npm"],
+      "matchManagers": [
+        "npm",
+        "bun"
+      ],
       "matchDepTypes": ["devDependencies"],
       "matchUpdateTypes": ["patch", "minor"],
       "groupName": "npm-dev-deps",

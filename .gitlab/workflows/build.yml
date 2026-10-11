@@ -65,7 +65,8 @@ package-linux:
       ca-certificates curl libasound2 libgbm1 libgtk-3-0 libnotify4
       libnss3 libxss1 libxtst6 xauth xvfb xz-utils zip
     - cd apps/hub
-    - npm ci --prefer-offline --no-audit
+    - npm install -g bun@1.4.3 --prefer-offline --no-audit
+    - bun install --frozen-lockfile
   script:
     - npm run package:linux:native
     - >-

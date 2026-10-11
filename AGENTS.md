@@ -97,6 +97,9 @@ a suíte na **3.14**. Vale o piso: não use sintaxe ou tipagem indisponível em 
 - Entrypoint público é só `streamworks`; wrappers `iptv-*` e GUIs Tk foram
   removidos. Não reintroduza.
 - `apps/hub/`: Electron + React + PWA (mesma UI para desktop e browser).
+  Package manager é **Bun** (`bun.lock`; instale com `bun install`), mas os
+  scripts rodam em Node (`npm run ...`) — vitest 5 e electron-vite não
+  suportam o runtime Bun. Não reintroduza `package-lock.json`.
 - `apps/android/`: cliente nativo Kotlin/Compose, independente do backend.
 - `src/`: pipeline, CLI e `control_room_server.py`.
 - `docs/architecture/overview.md`: mapa canônico do projeto.

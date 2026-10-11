@@ -181,7 +181,7 @@ sendo requisito apenas para desenvolvimento e execução pelo checkout.
    `CI_COMMIT_TAG=vMAJOR.MINOR.PATCH python tools/check_release_metadata.py`,
    que é o job `release-metadata` e
    falha em qualquer divergência entre `pyproject.toml`,
-   `src/streamworks_hub.py`, `apps/hub/package.json`, `package-lock.json`,
+   `src/streamworks_hub.py`, `apps/hub/package.json`,
    `HubPanel.tsx`, `build.gradle.kts`, notas fastlane do `versionCode`,
    `PKGBUILD` e `.SRCINFO`.
 4. Recompile o renderer com `streamworks desktop --rebuild` (ou

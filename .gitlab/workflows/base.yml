@@ -57,19 +57,26 @@
   extends: .rules:quality
   variables:
     npm_config_cache: $CI_PROJECT_DIR/.cache/npm
+    BUN_INSTALL_CACHE_DIR: $CI_PROJECT_DIR/.cache/bun
+    # Bun é o package manager do Hub (~25x mais rápido que `npm ci` no install,
+    # medido localmente); os scripts continuam em Node porque vitest 5 e
+    # electron-vite não suportam o runtime Bun. O Bun entra via npm global para
+    # reaproveitar a imagem node pinada; o tarball fica no cache npm.
     # Sem ELECTRON_SKIP_BINARY_DOWNLOAD: o Electron 42 deixou de publicar script
-    # de instalação, então `npm ci` nunca baixa o binário e a variável virou
-    # letra morta. Quem precisa do binário agora o pede explicitamente com
+    # de instalação, então o install de deps nunca baixa o binário e a variável
+    # virou letra morta. Quem precisa do binário agora o pede explicitamente com
     # `npx install-electron` (ver hub-e2e).
   before_script:
+    - npm install -g bun@1.4.3 --prefer-offline --no-audit
     - cd apps/hub
-    - npm ci --prefer-offline --no-audit
+    - bun install --frozen-lockfile
   cache:
     key:
       files:
-        - apps/hub/package-lock.json
+        - apps/hub/bun.lock
     paths:
       - .cache/npm/
+      - .cache/bun/
     policy: pull
 
 .android-base:

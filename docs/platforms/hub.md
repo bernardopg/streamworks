@@ -12,7 +12,7 @@ streamworks desktop --dev   # hot reload
 streamworks desktop --rebuild
 ```
 
-Na primeira execução, o launcher usa `npm ci`, compila o renderer e abre o
+Na primeira execução, o launcher usa `bun install`, compila o renderer e abre o
 Electron. O aplicativo mantém instância única, inicia o backend, registra tray,
 notifica quando os serviços ficam prontos e encerra processos filhos ao sair.
 
