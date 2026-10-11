@@ -18,6 +18,7 @@ from iptv_http import (
     FailureKind,
     HttpDownloadJob,
     HttpValidationResult,
+    StageResult,
     benchmark_http_validation,
     run_http_download_batch,
     run_http_validation_batch,
@@ -1082,3 +1083,33 @@ def test_orphan_dns_error_from_shielded_future_is_dropped() -> None:
         assert seen == [other]
 
     asyncio.run(scenario())
+
+
+def test_http_batch_deadline_returns_completed_subset(monkeypatch) -> None:
+    async def slow_validate(self, url, controller, **kwargs):
+        del self, controller, kwargs
+        if url.endswith("fast"):
+            await asyncio.sleep(0)
+            return HttpValidationResult(
+                url=url,
+                ok=True,
+                stages=(StageResult("head", True, 1, status=200),),
+                failure=FailureKind.NONE,
+                detail="ok",
+            )
+        await asyncio.sleep(1)
+        raise AssertionError("a tarefa lenta deveria ser cancelada")
+
+    monkeypatch.setattr(AsyncHttpClient, "validate_url", slow_validate)
+    results, _stats = asyncio.run(
+        iptv_http.validate_http_urls(
+            [("https://example.test/fast", None), ("https://example.test/slow", None)],
+            timeout_seconds=1,
+            user_agent="test",
+            max_connections=2,
+            max_per_host=2,
+            batch_deadline_seconds=0.02,
+        )
+    )
+
+    assert list(results) == ["https://example.test/fast"]

@@ -22,7 +22,7 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
-from typing import Iterable, Iterator, Mapping
+from typing import Callable, Iterable, Iterator, Mapping
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from iptv_slug import lookup_slugs as channel_lookup_slugs
@@ -1237,7 +1237,13 @@ def _origin_payload_hash(
 class CatalogStore:
     """Repositório SQLite local do catálogo, seguro para reabrir em cada estágio."""
 
-    def __init__(self, path: Path):
+    def __init__(
+        self,
+        path: Path,
+        *,
+        check_integrity: bool = True,
+        migrate_schema: bool = True,
+    ):
         self.path = Path(path)
         _private_directory(self.path.parent)
         self.connection = sqlite3.connect(self.path, timeout=10, isolation_level=None)
@@ -1254,8 +1260,10 @@ class CatalogStore:
             self._logo_asset_keys: dict[str, int] = {}
             self._source_ids: dict[tuple[str, str], int] = {}
             self._origin_payload_ids: dict[str, int] = {}
-            self._check_integrity()
-            self.migrate()
+            if check_integrity:
+                self._check_integrity()
+            if migrate_schema:
+                self.migrate()
             # O snapshot consulta HMACs em lotes; sem índice cada lote varria
             # todas as variantes e prendia o catálogo por vários minutos.
             if any(
@@ -1313,11 +1321,25 @@ class CatalogStore:
             raise CatalogCorruptionError(f"catalog quick_check failed: {result}")
         _QUICK_CHECKED_CATALOGS.add(resolved)
 
-    def verify_integrity(self) -> None:
+    def verify_quick_integrity(self) -> None:
+        """Executa o check rápido usado no cutover e na rotina diária."""
+        result = self.connection.execute("PRAGMA quick_check(1)").fetchone()[0]
+        if result != "ok":
+            raise CatalogCorruptionError(f"catalog quick_check failed: {result}")
+        _QUICK_CHECKED_CATALOGS.add(self.path.resolve())
+
+    def verify_integrity(self, *, progress: Callable[[], int] | None = None) -> None:
         """Executa a auditoria SQLite completa sob demanda operacional."""
-        result = self.connection.execute("PRAGMA integrity_check").fetchone()[0]
+        if progress is not None:
+            self.connection.set_progress_handler(progress, 100_000)
+        try:
+            result = self.connection.execute("PRAGMA integrity_check").fetchone()[0]
+        finally:
+            if progress is not None:
+                self.connection.set_progress_handler(None, 0)
         if result != "ok":
             raise CatalogCorruptionError(f"catalog integrity_check failed: {result}")
+        _QUICK_CHECKED_CATALOGS.add(self.path.resolve())
 
     def migrate(self) -> None:
         version = int(self.connection.execute("PRAGMA user_version").fetchone()[0])

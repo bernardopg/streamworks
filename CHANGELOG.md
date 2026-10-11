@@ -7,7 +7,7 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
-## [1.12.0] - 2026-10-09
+## [1.12.0] - 2026-10-11
 
 ### Adicionado
 
@@ -38,6 +38,10 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   automaticamente após 30 dias nos dois projetos.
 - Dependências: Electron 44.5.1, lucide-react 1.52, Vitest 5.0.3,
   typescript-eslint 8.71.1, mypy 2.4.0, Ruff 0.16.10 e imagens do CI.
+- `sweet-full`, CLI e runners usam 56 workers como padrão; lotes de preflight
+  têm deadline de 10 minutos e itens pendentes seguem para a fase ativa.
+- EPGs com falha repetida entram em backoff diário exponencial, mas continuam
+  sendo retestados integralmente pela validação full.
 
 ### Corrigido
 
@@ -50,6 +54,14 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   escritas.
 - `hub-e2e` instala `ffmpeg`, exigido pelo E2E de headers, e o teste de headers
   fecha a conexão SQLite que reprovava `pytest-versions` (3.14) no main.
+- Baseline de desempenho reaproveita runs compatíveis quando só slot ou imagem
+  mudam, sem misturar tipos de run, configuração ou egress.
+- Verificação diária/cutover do catálogo usa `quick_check`; a auditoria profunda
+  virou `catalog-verify --deep`, com progresso periódico.
+- Discovery descarta placeholders codificados e o seed redundante do repositório
+  `jromero88/iptv`, cujo README listava dezenas de arquivos removidos.
+- Circuit breaker diário volta a ficar ativo e publica trips, probes evitadas,
+  canários half-open e recuperações por run.
 
 ## [1.11.0] - 2026-09-30
 

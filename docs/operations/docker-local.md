@@ -241,7 +241,7 @@ mediu o limiar do link, VPN off:
 - `preset=balanced` (12 workers, timeout 20 s, 24 conexões ativas e batch
   2000): perfil conservador disponível para diagnóstico em qualquer estado da
   VPN; não é mais o default da full.
-- `preset=sweet-full` (32w/14s, default da full-validation) e
+- `preset=sweet-full` (56w/14s, default da full-validation) e
   `preset=sweet-daily` (16w/18s, default do daily): pontos de equilíbrio
   calibrados nos runs de 2026-09-03/05 — ~91% da cobertura do `balanced` em
   ~57% do tempo (full) e −29% de tempo com a mesma cobertura (daily). Valores

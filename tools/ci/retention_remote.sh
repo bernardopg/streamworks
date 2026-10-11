@@ -32,6 +32,7 @@ ARCHIVE_MAX_AGE_DAYS="${STREAMWORKS_ARCHIVE_MAX_AGE_DAYS:-60}"
 INTERMEDIATE_MAX_AGE_DAYS="${STREAMWORKS_INTERMEDIATE_MAX_AGE_DAYS:-14}"
 RUN_CACHE_MAX_AGE_DAYS="${STREAMWORKS_RUN_CACHE_MAX_AGE_DAYS:-2}"
 QUEUE_HISTORY_MAX_AGE_DAYS="${STREAMWORKS_QUEUE_HISTORY_MAX_AGE_DAYS:-30}"
+CORRUPT_CATALOG_MAX_AGE_DAYS="${STREAMWORKS_CORRUPT_CATALOG_MAX_AGE_DAYS:-1}"
 
 exec 9>"$PIPELINE_LOCK"
 started="$(date +%s)"
@@ -104,6 +105,11 @@ step "rotação de logs operacionais" rotate_operational_logs
 # 2026-07-25 sem nenhum código que o referenciasse.
 step "cópias .pre-prune do catálogo" \
   find "${ROOT}/data" -maxdepth 1 -type f -name '*.pre-prune' -mtime +7 -delete
+# Catálogos diagnosticados como corrompidos são úteis só durante a investigação.
+# Um prazo curto evita manter dezenas de GiB sem retenção depois da restauração.
+step "catálogos corrompidos já diagnosticados" \
+  find "${ROOT}/data" -maxdepth 1 -type f -name 'catalog-corrupt-*.db*' \
+  -mtime "+${CORRUPT_CATALOG_MAX_AGE_DAYS}" -delete
 
 step "sidecars SQLite residuais de backups" \
   find "${ROOT}/data/backups" -maxdepth 1 -type f \

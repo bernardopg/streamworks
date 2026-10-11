@@ -891,6 +891,7 @@ async def validate_http_urls(
     retry_budget_per_host: int = 2,
     failure_threshold: int = 12,
     controller: AdaptiveHostController | None = None,
+    batch_deadline_seconds: float | None = None,
 ) -> tuple[dict[str, HttpValidationResult], dict[str, dict[str, int | float]]]:
     """Valida URLs HTTP em lote compartilhando sessão, DNS cache e conexões.
 
@@ -948,7 +949,21 @@ async def validate_http_urls(
             for _ in range(min(max_connections, len(pairs)))
         ]
         if workers:
-            await asyncio.gather(*workers)
+            try:
+                if batch_deadline_seconds is None:
+                    await asyncio.gather(*workers)
+                else:
+                    async with asyncio.timeout(max(0.001, batch_deadline_seconds)):
+                        await asyncio.gather(*workers)
+            except TimeoutError:
+                # Resultados concluídos continuam úteis; o chamador encaminha
+                # URLs ausentes à validação ativa sem bloquear o lote inteiro.
+                pass
+            finally:
+                for task in workers:
+                    if not task.done():
+                        task.cancel()
+                await asyncio.gather(*workers, return_exceptions=True)
     return {result.url: result for result in responses}, controller.stats()
 
 

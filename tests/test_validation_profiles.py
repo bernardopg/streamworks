@@ -10,6 +10,7 @@ import pytest
 
 import iptv_pipeline as pipeline
 import iptv_run_progress as progress
+from iptv_presets import VALIDATION_PRESETS
 from iptv_catalog import PipelineRun
 
 
@@ -225,3 +226,8 @@ def test_phase_history_is_bounded_and_truncation_survives_reload(
     assert len(restored["phase_timings"]) == 3
     assert restored["phase_timings_count"] == (101 if saved_count == 100 else 4)
     assert restored["phase_timings_truncated"] is True
+
+
+def test_sweet_full_uses_56_workers_by_default() -> None:
+    assert VALIDATION_PRESETS["sweet-full"]["workers"] == 56
+    assert pipeline.DEFAULT_WORKERS == 56

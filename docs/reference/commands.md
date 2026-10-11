@@ -72,7 +72,7 @@ streamworks update [--workers N] [--timeout N] [--progress-every N] [--limit N]
 
 | Flag               | Padrão | Descrição                         |
 | ------------------ | ------ | --------------------------------- |
-| `--workers`        | `32`   | Threads de download paralelo      |
+| `--workers`        | `56`   | Threads de download paralelo      |
 | `--timeout`        | `45`   | Timeout HTTP em segundos          |
 | `--progress-every` | `25`   | Log a cada N fontes               |
 | `--limit`          | `0`    | Processar só N fontes (0 = todas) |
@@ -96,7 +96,7 @@ streamworks validate [--input <path>] [--timeout N] [--workers N] [--limit N] [-
 | ------------------ | ---------------------------------- | ---------------------------------------------------------------------- |
 | `--input`          | `playlists/current/normalized.m3u` | Playlist de entrada                                                    |
 | `--timeout`        | `15`                               | Timeout por stream (segundos)                                          |
-| `--workers`        | `32`                               | Threads de validação paralela                                          |
+| `--workers`        | `56`                               | Threads de validação paralela                                          |
 | `--limit`          | `0`                                | Validar só N streams (0 = todos)                                       |
 | `--progress-every` | `50`                               | Log a cada N streams                                                   |
 | `--no-cache`       | `false`                            | Ignora e descarta o cache de validação                                 |
@@ -265,7 +265,7 @@ streamworks fetch [--workers N] [--timeout N] [--progress-every N] [--limit N]
 
 | Flag               | Padrão | Descrição           |
 | ------------------ | ------ | ------------------- |
-| `--workers`        | `32`   | Threads de download |
+| `--workers`        | `56`   | Threads de download |
 | `--timeout`        | `45`   | Timeout por fonte   |
 | `--progress-every` | `25`   | Log a cada N fontes |
 | `--limit`          | `0`    | Baixar só N fontes  |

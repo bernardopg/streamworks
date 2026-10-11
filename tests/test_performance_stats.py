@@ -201,3 +201,43 @@ def test_source_health_classifies_fetch_failure_reasons(project_env) -> None:
         "mirror_expired": 1,
         "timeout": 1,
     }
+
+
+def test_comparison_history_falls_back_when_only_slot_and_image_change() -> None:
+    cohort = {
+        "cohort_key": "new",
+        "run_kind": "daily",
+        "preset": "sweet-full",
+        "config_hash": "config-a",
+        "egress_id": "egress-a",
+    }
+    history = [
+        {
+            **cohort,
+            "cohort_key": "old",
+            "slot": "daily-02",
+            "image_digest": "old-image",
+            "run_id": "previous",
+        }
+    ]
+
+    selected, scope = iptv_pipeline._select_comparison_history(history, cohort)
+
+    assert [row["run_id"] for row in selected] == ["previous"]
+    assert scope == "compatible_egress"
+
+
+def test_comparison_history_never_mixes_run_kinds() -> None:
+    cohort = {
+        "cohort_key": "new",
+        "run_kind": "daily",
+        "preset": "sweet-full",
+        "config_hash": "config-a",
+        "egress_id": "egress-a",
+    }
+    history = [{**cohort, "cohort_key": "old", "run_kind": "full"}]
+
+    selected, scope = iptv_pipeline._select_comparison_history(history, cohort)
+
+    assert selected == []
+    assert scope == "unavailable"

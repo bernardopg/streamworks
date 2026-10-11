@@ -56,5 +56,4 @@ wolfteam010_repo|https://github.com/WolfTeam010/LISTA-IPTV-PERSONALIZADO-12-08-2
 iptvjs_repo|https://github.com/iptvjs/iptv|discovery|Repo CN/adulto (adultiptv_*, cctv, unicom mobile)|crawl
 
 # VOD/filmes — pesquisa 2026-09-21
-jromero88_iptv_repo|https://github.com/jromero88/iptv|discovery|Repo com SciFi.m3u (episódios archive.org); VOD.m3u do README está 404|crawl
 fantis_compilado_repo|https://github.com/fantis/compilado|discovery|Repo BR com arquivo filmes (3433 EXTINF, parcialmente morto)|crawl

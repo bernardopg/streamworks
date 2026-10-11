@@ -77,3 +77,38 @@ def test_validate_epg_sources_reports_download_failure_without_leaking_url(
         }
     ]
     assert "secret" not in json.dumps(report)
+
+
+def test_daily_epg_validation_backs_off_repeated_failures(project_env, monkeypatch):
+    (project_env["config"] / "epgs.txt").write_text(
+        "down|https://epg.example/down.xml|epg|Down\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("STREAMWORKS_RUN_KIND", "daily")
+    monkeypatch.setattr(pipeline, "DEFAULT_EPG_BACKOFF_FAILURES", 2)
+    calls = 0
+
+    def fail_download(*_args, **_kwargs):
+        nonlocal calls
+        calls += 1
+        return False, "offline", 0
+
+    monkeypatch.setattr(pipeline, "download_file", fail_download)
+
+    first = pipeline.validate_epg_sources(timeout=1, workers=1)
+    second = pipeline.validate_epg_sources(timeout=1, workers=1)
+    third = pipeline.validate_epg_sources(timeout=1, workers=1)
+
+    assert first["invalid"] == 1
+    assert second["invalid"] == 1
+    assert third["tested"] == 0
+    assert third["backoff"] == 1
+    assert third["results"][0]["status"] == "backoff"
+    assert calls == 2
+    state = json.loads(
+        (project_env["data"] / "epg-validation-backoff.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert len(state["sources"]) == 1
+    assert "https://" not in json.dumps(state)

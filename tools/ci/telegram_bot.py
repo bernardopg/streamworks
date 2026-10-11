@@ -947,7 +947,7 @@ def _workers_label(preset: str, kind: str) -> str:
         or ENV.get("IPTV_PRESET_WORKERS_VPN")
         or ""
     ).strip()
-    if kind == "full" and vpn_workers.isdigit() and int(vpn_workers) != workers:
+    if kind == "full" and vpn_workers.isdigit():
         label += f"; {vpn_workers} workers com VPN"
     return label
 

@@ -395,7 +395,9 @@ Todas sobrescrevem os padrões do código sem alterar arquivos de config.
 | Variável                        | Padrão                           | Descrição                                              |
 | ------------------------------- | -------------------------------- | ------------------------------------------------------ |
 | `IPTV_TIMEOUT`                  | `20`                             | Timeout por stream durante validação (segundos)        |
-| `IPTV_WORKERS`                  | `32`                             | Threads de validação paralela                          |
+| `IPTV_WORKERS`                  | `56`                             | Threads de validação paralela                          |
+| `IPTV_EPG_BACKOFF_FAILURES`     | `2`                              | Falhas EPG consecutivas antes do backoff no daily     |
+| `IPTV_EPG_BACKOFF_MAX_DAYS`     | `7`                              | Teto exponencial do backoff EPG; o full sempre retesta |
 | `VALIDATION_LIMIT`              | `0`                              | Validar só N streams (0 = todos)                       |
 | `IPTV_FULL_VALIDATION_LOCK_DIR` | `/tmp/iptv-full-validation.lock` | Diretório de lock usado pelo comando `full-validation` |
 
@@ -538,6 +540,7 @@ verificação de reprodução.
 | `IPTV_DISCOVER_FETCH_BACKOFF_MAX_RUNS` | `14` | Teto de rodadas puladas na sequência 1, 2, 4, 8 e 14. Em rodada pulada, só cache raw recente pode ser reutilizado; não há request nem tentativa de mirror. |
 | `IPTV_HTTP_MAX_CONNECTIONS` | `IPTV_WORKERS` | Máximo de conexões na fase ativa/downloads. |
 | `IPTV_HTTP_PREFLIGHT_MAX_CONNECTIONS` | `64` | Teto só do preflight (sem ffmpeg concorrente): puro I/O com requests de 4s; limiar de HTTP puro medido em 64 conns. |
+| `IPTV_HTTP_PREFLIGHT_BATCH_DEADLINE` | `600` | Prazo por lote em segundos; itens restantes seguem para a fase ativa, sem falso negativo. |
 | `IPTV_HTTP_MAX_PER_HOST` | `8` | Orçamento inicial por host; 429 e falhas transitórias o reduzem. |
 | `IPTV_VOD_HTTP_MAX_PER_HOST` | `24` | Concorrência por host exclusiva de `streamworks vod`; não altera o pipeline linear. |
 | `IPTV_HTTP_MAX_BYTES` | `32768` | Limite de bytes para preflight, manifesto HLS e Range progressivo. |
@@ -566,7 +569,7 @@ verificação de reprodução.
 | `IPTV_FULL_MAX_TRANSIENT_PCT` | `20.0` | Teto de `transient_unresolved` do full gate; valores acima bloqueiam a promoção do snapshot. |
 | `IPTV_AUTO_QUARANTINE_TRANSIENT_HOSTS` | `0` | Com `1`, anexa hosts com circuito aberto a `blocked_hosts.txt` com TTL 14d. `0` só expõe `transient_host_suggestions` no relatório. |
 | `IPTV_ACTIVE_DEFERRED_RETRY_TIMEOUT` | `0` | Piso de timeout (s) só da segunda passagem tardia: `max(timeout, piso)`. `0` reusa o timeout da 1ª passagem. O runner full exporta `24` — hosts que só respondem devagar precisam de mais tempo na retentativa, não de uma tentativa igual (recuperação de 31,8–34% indica cauda sensível a timeout). |
-| `IPTV_ACTIVE_DEFERRED_RETRY_WORKERS` | `32` | Concorrencia da segunda passagem e das lanes tardias: `min(workers×2, cap)`. Substitui o cap legado de 16 — a rede já sustenta as 64 conns do preflight, e o run 26683f1d passou 1h+ num bloco silencioso de 11.699 candidatos a 16 workers. Com VPN ativa, o runner full exporta o mesmo valor de `IPTV_PRESET_WORKERS` (a etapa é I/O puro; no full a3954b69 a CPU ficou em 0,5–2 núcleos com 32). |
+| `IPTV_ACTIVE_DEFERRED_RETRY_WORKERS` | `56` | Concorrência da segunda passagem e das lanes tardias: `min(workers×2, cap)`. O padrão acompanha `IPTV_WORKERS`; 48 passou sem OOM/EAGAIN e 56 é o próximo patamar observado. |
 | `IPTV_PRESET_WORKERS` | — | Sobrescreve os workers do preset de validação sem criar preset novo. Definido automaticamente pelo runner full quando a VPN está ativa (ver abaixo). |
 | `IPTV_SLOW_LANE` | `1` | Slow lane: hosts cronicamente lentos (≥15s por falha, sucesso <15%, amostra ≥5, nas últimas 3 fulls) saem da fila principal e são re-testados ao final com timeout longo. `0` desliga. |
 | `IPTV_SLOW_LANE_RUNS` | `3` | Fulls consecutivas em que o host precisa qualificar. |
@@ -787,7 +790,7 @@ streamworks validate --preset fast
 streamworks validate --preset turbo
 streamworks validate --preset max
 streamworks validate --preset overpowered  # 56 workers / 12s, para hosts com ampla RAM/CPU
-streamworks validate --preset sweet-full    # 32 workers / 14s, default do daily, do full e do /trigger
+streamworks validate --preset sweet-full    # 56 workers / 14s, default do daily, do full e do /trigger
 streamworks validate --preset sweet-daily   # 16 workers / 18s, perfil antigo do daily (só explícito)
 streamworks full-validation --preset sweet-full
 ```

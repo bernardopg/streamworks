@@ -1338,7 +1338,7 @@ def run_update(**kwargs: Any) -> None:
     stage("fetch")
     fetch_result = fetch_sources(
         int(kwargs.get("timeout", 45)),
-        int(kwargs.get("workers", 32)),
+        int(kwargs.get("workers", 56)),
         int(kwargs.get("progress_every", 25)),
         int(kwargs.get("limit", 0)),
     )
@@ -2072,7 +2072,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=lambda args: catalog_stats())
 
     p = sub.add_parser("catalog-verify", help="verifica catálogo e snapshot atual")
-    p.set_defaults(func=lambda args: catalog_verify())
+    p.add_argument(
+        "--deep",
+        action="store_true",
+        help="executa integrity_check completo (uso semanal, pode levar horas)",
+    )
+    p.set_defaults(func=lambda args: catalog_verify(deep=args.deep))
 
     p = sub.add_parser("catalog-compact", help="compacta catálogo; requer --apply")
     p.add_argument(
@@ -2198,7 +2203,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     p = sub.add_parser("update", help="fetch -> merge -> normalize -> profiles")
-    p.add_argument("--workers", type=int, default=32)
+    p.add_argument("--workers", type=int, default=56)
     p.add_argument("--timeout", type=int, default=45)
     p.add_argument("--progress-every", type=int, default=25)
     p.add_argument("--limit", type=int, default=0)
@@ -2213,7 +2218,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("fetch", help="baixa fontes diretas e descobertas")
     p.add_argument("--timeout", type=int, default=45)
-    p.add_argument("--workers", type=int, default=32)
+    p.add_argument("--workers", type=int, default=56)
     p.add_argument("--progress-every", type=int, default=25)
     p.add_argument("--limit", type=int, default=0)
     p.set_defaults(
@@ -2245,7 +2250,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("validate", help="valida streams e gera a playlist funcional")
     p.add_argument("--input", default="")
     p.add_argument("--timeout", type=int, default=15)
-    p.add_argument("--workers", type=int, default=32)
+    p.add_argument("--workers", type=int, default=56)
     p.add_argument("--limit", type=int, default=0)
     p.add_argument("--progress-every", type=int, default=50)
     p.add_argument(

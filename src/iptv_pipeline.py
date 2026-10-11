@@ -38,7 +38,7 @@ from iptv_presets import VALIDATION_PRESETS
 from iptv_run_progress import advance as advance_run_progress
 from iptv_run_progress import observe_phase
 from iptv_quality import full_candidate_gate, full_quality_gate
-from typing import Any, Callable, Generator, Iterable, Iterator, TypeVar, cast
+from typing import Any, Callable, Generator, Iterable, Iterator, Mapping, TypeVar, cast
 from urllib.parse import parse_qsl, unquote, urlencode, urljoin, urlparse, urlsplit
 
 from iptv_playback_headers import playback_headers, split_playback_url
@@ -287,7 +287,7 @@ def _env_flag(name: str, default: bool) -> bool:
 
 
 DEFAULT_TIMEOUT = int(os.environ.get("IPTV_TIMEOUT", "20"))
-DEFAULT_WORKERS = int(os.environ.get("IPTV_WORKERS", "32"))
+DEFAULT_WORKERS = int(os.environ.get("IPTV_WORKERS", "56"))
 DEFAULT_VALIDATION_LIMIT = int(os.environ.get("VALIDATION_LIMIT", "0"))
 DEFAULT_VALIDATION_INFLIGHT_FACTOR = int(
     os.environ.get("IPTV_VALIDATION_INFLIGHT_FACTOR", "4")
@@ -306,6 +306,12 @@ DEFAULT_EPG_VALIDATION = _env_flag("IPTV_EPG_VALIDATION", True)
 DEFAULT_EPG_TIMEOUT = max(1, int(os.environ.get("IPTV_EPG_TIMEOUT", "30")))
 DEFAULT_EPG_WORKERS = max(1, int(os.environ.get("IPTV_EPG_WORKERS", "4")))
 DEFAULT_EPG_MAX_BYTES = max(65536, int(os.environ.get("IPTV_EPG_MAX_BYTES", "4194304")))
+DEFAULT_EPG_BACKOFF_FAILURES = max(
+    1, int(os.environ.get("IPTV_EPG_BACKOFF_FAILURES", "2"))
+)
+DEFAULT_EPG_BACKOFF_MAX_DAYS = max(
+    1, int(os.environ.get("IPTV_EPG_BACKOFF_MAX_DAYS", "7"))
+)
 # Teto de bytes por fonte no download (0 = ilimitado). Fontes gigantes (dumps de
 # centenas de MB) são truncadas via Range HTTP em vez de abortadas, permitindo
 # ingerir a cabeça da lista sem estourar o merge/validate diário.
@@ -428,6 +434,11 @@ DEFAULT_HTTP_PREFLIGHT_MAX_CONNECTIONS = int(
 # pico de memória independente do tamanho total.
 DEFAULT_HTTP_PREFLIGHT_BATCH_SIZE = max(
     1, int(os.environ.get("IPTV_HTTP_PREFLIGHT_BATCH_SIZE", "10000"))
+)
+# URLs sem resultado ao estourar o prazo seguem para a fase ativa, sem falso
+# negativo e sem perder resultados já concluídos.
+DEFAULT_HTTP_PREFLIGHT_BATCH_DEADLINE = max(
+    1.0, float(os.environ.get("IPTV_HTTP_PREFLIGHT_BATCH_DEADLINE", "600"))
 )
 # URLs puladas pelo circuito do preflight (SKIPPED_HOST) voltam ao próprio
 # preflight depois do cooldown, até N rodadas, antes de cair na fase ativa.
@@ -3427,10 +3438,35 @@ def validate_epg_sources(
     timeout = max(1, timeout)
     workers = max(1, workers)
     max_bytes = max(65536, max_bytes)
+    active_hashes = {hashlib.sha256(spec.url.encode()).hexdigest() for spec in specs}
+    epg_backoff_path = DATA_DIR / "epg-validation-backoff.json"
+    raw_backoff = read_json_file(epg_backoff_path, {})
+    backoff_state = (
+        raw_backoff.get("sources", {}) if isinstance(raw_backoff, dict) else {}
+    )
+    if not isinstance(backoff_state, dict):
+        backoff_state = {}
+    apply_backoff = os.environ.get("STREAMWORKS_RUN_KIND", "partial") == "daily"
+    now_epoch = time.time()
 
     def check(index_spec: tuple[int, SourceSpec]) -> dict[str, Any]:
         index, spec = index_spec
         safe_name = spec.name[:120] if "://" not in spec.name else f"epg-{index + 1}"
+        source_hash = hashlib.sha256(spec.url.encode()).hexdigest()
+        source_state = backoff_state.get(source_hash, {})
+        if (
+            apply_backoff
+            and isinstance(source_state, dict)
+            and float(source_state.get("next_retry_at", 0) or 0) > now_epoch
+        ):
+            return {
+                "name": safe_name,
+                "status": "backoff",
+                "detail": "temporarily_deferred",
+                "bytes": 0,
+                "compressed": False,
+                "source_hash": source_hash,
+            }
         if reason := _validate_epg_url(spec.url):
             return {
                 "name": safe_name,
@@ -3455,6 +3491,7 @@ def validate_epg_sources(
                     "detail": "download_failed",
                     "bytes": 0,
                     "compressed": False,
+                    "source_hash": source_hash,
                 }
             with target.open("rb") as handle:
                 payload = handle.read(max_bytes)
@@ -3466,6 +3503,7 @@ def validate_epg_sources(
             "detail": "xmltv" if valid else "invalid_xmltv_signature",
             "bytes": min(int(size or len(payload)), len(payload)),
             "compressed": compressed,
+            "source_hash": source_hash,
         }
 
     results: list[dict[str, Any]] = []
@@ -3482,15 +3520,53 @@ def validate_epg_sources(
                         f"epgs: {checked}/{len(specs)} valid={valid_so_far} "
                         f"invalid={checked - valid_so_far}"
                     )
+    next_state: dict[str, dict[str, int | float]] = {}
+    for row in results:
+        source_hash = str(row.pop("source_hash", ""))
+        if not source_hash:
+            continue
+        previous = backoff_state.get(source_hash, {})
+        if row["status"] == "valid":
+            continue
+        if row["status"] == "backoff" and isinstance(previous, dict):
+            next_state[source_hash] = previous
+            continue
+        failures = (
+            int(previous.get("failures", 0) or 0) + 1
+            if isinstance(previous, dict)
+            else 1
+        )
+        retry_days = min(
+            DEFAULT_EPG_BACKOFF_MAX_DAYS,
+            2 ** max(0, failures - DEFAULT_EPG_BACKOFF_FAILURES),
+        )
+        next_state[source_hash] = {
+            "failures": failures,
+            "next_retry_at": now_epoch + retry_days * 86400
+            if failures >= DEFAULT_EPG_BACKOFF_FAILURES
+            else 0,
+        }
+    atomic_write_json(
+        epg_backoff_path,
+        {
+            "version": 1,
+            "sources": {
+                key: value for key, value in next_state.items() if key in active_hashes
+            },
+        },
+    )
     results.sort(key=lambda row: str(row["name"]))
     valid_count = sum(row["status"] == "valid" for row in results)
+    backoff_count = sum(row["status"] == "backoff" for row in results)
+    tested_count = len(results) - backoff_count
     report: dict[str, Any] = {
         "today": today_str(),
         "status": "completed",
         "total": len(specs),
-        "tested": len(results),
+        "tested": tested_count,
         "valid": valid_count,
-        "invalid": len(results) - valid_count,
+        "invalid": tested_count - valid_count,
+        "backoff": backoff_count,
         "timeout": timeout,
         "workers": workers,
         "max_bytes": max_bytes,
@@ -8189,6 +8265,7 @@ def validate_playlist(
     circuit_skipped = 0
     async_preflight_deferred = 0
     preflight_skip_requeued = 0
+    preflight_deadline_deferred = 0
     async_http_batches = 0
     async_http_batch_timings: list[dict[str, Any]] = []
     use_async_http = (
@@ -8311,6 +8388,7 @@ def validate_playlist(
                     # SKIPPED_HOST antes de observar URLs suficientes.
                     failure_threshold=max(1, DEFAULT_HOST_CIRCUIT_THRESHOLD),
                     controller=preflight_controller,
+                    batch_deadline_seconds=DEFAULT_HTTP_PREFLIGHT_BATCH_DEADLINE,
                 )
                 async_http_batches += 1
             except Exception as exc:
@@ -8332,6 +8410,8 @@ def validate_playlist(
                     level="warn",
                 )
                 continue
+            batch_missing = len({entry.url for entry in batch} - http_results.keys())
+            preflight_deadline_deferred += batch_missing
             for host, host_stats in batch_host_stats.items():
                 aggregate = adaptive_host_stats.setdefault(host, {})
                 base_stats = stats_before.get(host, {})
@@ -8423,14 +8503,15 @@ def validate_playlist(
                     )
                     valid_seen += 1
             duration_seconds = round(time.monotonic() - batch_started, 2)
-            async_http_batch_timings.append(
-                {
-                    "batch": batch_index,
-                    "items": len(batch),
-                    "duration_seconds": duration_seconds,
-                    "status": "completed",
-                }
-            )
+            batch_timing: dict[str, Any] = {
+                "batch": batch_index,
+                "items": len(batch),
+                "duration_seconds": duration_seconds,
+                "status": "deadline" if batch_missing else "completed",
+            }
+            if batch_missing:
+                batch_timing["deadline_deferred"] = batch_missing
+            async_http_batch_timings.append(batch_timing)
             processed += len(batch) - requeued_in_batch
             flush_cache_updates(force=True)
             requeue_note = (
@@ -8690,10 +8771,16 @@ def validate_playlist(
             # o mesmo host sem aumentar probes, timeout ou pressão de memória.
             try:
                 retry_workers_cap = max(
-                    1, int(os.environ.get("IPTV_ACTIVE_DEFERRED_RETRY_WORKERS", "32"))
+                    1,
+                    int(
+                        os.environ.get(
+                            "IPTV_ACTIVE_DEFERRED_RETRY_WORKERS",
+                            str(DEFAULT_WORKERS),
+                        )
+                    ),
                 )
             except ValueError:
-                retry_workers_cap = 32
+                retry_workers_cap = DEFAULT_WORKERS
             retry_workers = max(1, min(workers * 2, retry_workers_cap))
             feedback(
                 "validate: iniciando segunda passagem tardia "
@@ -8776,10 +8863,16 @@ def validate_playlist(
         lane_timeout = max(timeout, DEFAULT_ACTIVE_DEFERRED_RETRY_TIMEOUT)
         try:
             lane_workers_cap = max(
-                1, int(os.environ.get("IPTV_ACTIVE_DEFERRED_RETRY_WORKERS", "32"))
+                1,
+                int(
+                    os.environ.get(
+                        "IPTV_ACTIVE_DEFERRED_RETRY_WORKERS",
+                        str(DEFAULT_WORKERS),
+                    )
+                ),
             )
         except ValueError:
-            lane_workers_cap = 32
+            lane_workers_cap = DEFAULT_WORKERS
         lane_workers = max(1, min(workers * 2, lane_workers_cap))
         feedback(
             f"validate: slow-lane re-testando {len(slow_lane_entries)} URLs adiadas "
@@ -9283,6 +9376,8 @@ def validate_playlist(
             "max_connections": DEFAULT_HTTP_MAX_CONNECTIONS,
             "preflight_max_connections": DEFAULT_HTTP_PREFLIGHT_MAX_CONNECTIONS,
             "batch_size": DEFAULT_HTTP_PREFLIGHT_BATCH_SIZE,
+            "batch_deadline_seconds": DEFAULT_HTTP_PREFLIGHT_BATCH_DEADLINE,
+            "deadline_deferred": preflight_deadline_deferred,
             "batches": async_http_batches,
             "batch_timings": async_http_batch_timings,
             "cache_checkpoint_flushes": cache_flushes,
@@ -9299,6 +9394,21 @@ def validate_playlist(
         "stream_vault": vault_report,
         "async_preflight_deferred": async_preflight_deferred,
         "preflight_skip_requeued": preflight_skip_requeued,
+        "circuit_breaker": {
+            "active_probes_avoided": circuit_skipped,
+            "preflight_probes_avoided": preflight_skip_requeued,
+            "trips": sum(
+                int(row.get("circuit_trips", 0)) for row in adaptive_host_stats.values()
+            ),
+            "half_open_canaries": sum(
+                int(row.get("half_open_probes", 0))
+                for row in adaptive_host_stats.values()
+            ),
+            "recoveries": sum(
+                int(row.get("circuit_recoveries", 0))
+                for row in adaptive_host_stats.values()
+            ),
+        },
         "circuit_breaker_enabled": DEFAULT_HOST_CIRCUIT_BREAKER,
         "circuit_breaker_threshold": DEFAULT_HOST_CIRCUIT_THRESHOLD,
         "circuit_tripped_hosts": sorted(tripped_hosts),
@@ -10798,6 +10908,50 @@ def _record_stage_durations(
     return history
 
 
+def _select_comparison_history(
+    history: list[dict[str, Any]],
+    cohort: Mapping[str, str],
+    *,
+    exclude_run_id: str = "",
+) -> tuple[list[dict[str, Any]], str]:
+    """Escolhe o baseline mais estrito disponível sem depender do slot.
+
+    ``slot`` e ``image_digest`` identificam implantação/agenda, não a carga de
+    trabalho. Se a coorte exata ainda está fria, preservamos preset, config e
+    egress antes de relaxar apenas o egress. Nunca misturamos tipos de run.
+    """
+    eligible = [
+        row
+        for row in history
+        if not exclude_run_id or str(row.get("run_id", "")) != exclude_run_id
+    ]
+    exact = [
+        row
+        for row in eligible
+        if str(row.get("cohort_key", "")) == cohort.get("cohort_key", "")
+    ]
+    if exact:
+        return exact, "exact"
+
+    scopes = (
+        ("compatible_egress", ("run_kind", "preset", "config_hash", "egress_id")),
+        ("compatible_config", ("run_kind", "preset", "config_hash")),
+    )
+    for scope, dimensions in scopes:
+        if any(
+            not cohort.get(key) or cohort.get(key) == "unknown" for key in dimensions
+        ):
+            continue
+        rows = [
+            row
+            for row in eligible
+            if all(str(row.get(key, "")) == cohort[key] for key in dimensions)
+        ]
+        if rows:
+            return rows, scope
+    return [], "unavailable"
+
+
 def build_stats(report_date: str | None = None) -> dict:
     """Agrega métricas dos relatórios da data do run para o dashboard.
 
@@ -10993,11 +11147,12 @@ def build_stats(report_date: str | None = None) -> dict:
     stats["history"] = history
     persisted_run_history = _load_performance_history()
     cohort = _operational_run_metadata()
-    comparable_runs = [
-        row
-        for row in persisted_run_history
-        if str(row.get("cohort_key", "")) == cohort["cohort_key"]
-    ]
+    performance_run_id = str(stats.get("run_id") or f"legacy:{today}")
+    comparable_runs, comparison_scope = _select_comparison_history(
+        persisted_run_history,
+        cohort,
+        exclude_run_id=performance_run_id,
+    )
     # Dados legados não têm dimensões suficientes para uma comparação segura.
     # Só entram no fallback de execuções parciais fora dos runners operacionais.
     if cohort["run_kind"] == "partial":
@@ -11015,7 +11170,6 @@ def build_stats(report_date: str | None = None) -> dict:
         previous_validation = read_json_file(
             REPORTS_DIR / str(previous_days[-1]["date"]) / "validation.json", {}
         )
-    performance_run_id = str(stats.get("run_id") or f"legacy:{today}")
     previous_run: dict[str, Any] = next(
         (
             row
@@ -11045,6 +11199,11 @@ def build_stats(report_date: str | None = None) -> dict:
     )
     performance = stats["performance"]
     performance["cohort"] = cohort
+    baseline = performance.get("baseline")
+    if isinstance(baseline, dict):
+        baseline["scope"] = (
+            "legacy_partial" if cohort["run_kind"] == "partial" else comparison_scope
+        )
     source_health = stats["source_health"]
     current_point = {
         "run_id": performance_run_id,
@@ -12892,13 +13051,38 @@ def catalog_stability_stats(runs: int = 6) -> dict[str, object]:
     }
 
 
-def catalog_verify() -> dict[str, object]:
-    """Verifica integridade SQLite e o ponteiro do snapshot atual."""
+def catalog_verify(*, deep: bool = False) -> dict[str, object]:
+    """Verifica o catálogo; a auditoria profunda é sempre opt-in."""
     path = DATA_DIR / "catalog.db"
-    stats = catalog_stats()
+    started = time.monotonic()
     if path.exists():
-        with CatalogStore(path) as catalog:
-            catalog.verify_integrity()
+        # A verificação explícita vem antes das estatísticas para evitar dois
+        # quick_check consecutivos em catálogos grandes.
+        with CatalogStore(
+            path,
+            check_integrity=False,
+            migrate_schema=False,
+        ) as catalog:
+            if deep:
+                feedback("catalog-verify: iniciando integrity_check profundo")
+                last_progress = [started]
+
+                def report_integrity_progress() -> int:
+                    now = time.monotonic()
+                    if now - last_progress[0] >= 60:
+                        elapsed = int(now - started)
+                        feedback(
+                            "catalog-verify: integrity_check em andamento "
+                            f"elapsed={elapsed}s"
+                        )
+                        last_progress[0] = now
+                    return 0
+
+                catalog.verify_integrity(progress=report_integrity_progress)
+            else:
+                catalog.verify_quick_integrity()
+    stats = catalog_stats()
+    integrity_mode = "deep" if deep else "quick"
     pointer_ok = False
     if CURRENT_SNAPSHOT_POINTER.exists():
         try:
@@ -12914,6 +13098,8 @@ def catalog_verify() -> dict[str, object]:
             pointer_ok = False
     return {
         "catalog": stats,
+        "integrity_mode": integrity_mode,
+        "integrity_duration_seconds": round(time.monotonic() - started, 3),
         "snapshot_pointer": str(CURRENT_SNAPSHOT_POINTER),
         "snapshot_valid": pointer_ok,
     }
@@ -13305,7 +13491,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=lambda args: catalog_stats())
 
     p = sub.add_parser("catalog-verify", help="verifica catálogo e snapshot atual")
-    p.set_defaults(func=lambda args: catalog_verify())
+    p.add_argument(
+        "--deep",
+        action="store_true",
+        help="executa integrity_check completo (uso semanal, pode levar horas)",
+    )
+    p.set_defaults(func=lambda args: catalog_verify(deep=args.deep))
 
     p = sub.add_parser("catalog-compact", help="compacta catálogo; requer --apply")
     p.add_argument("--apply", action="store_true", help="executa VACUUM explicitamente")

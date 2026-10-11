@@ -442,3 +442,29 @@ def test_catalog_export_handles_utf8_split_at_encoding_sample_boundary(
 
     result = iptv_pipeline.catalog_export_candidate(run.run_id, snapshot_dir=snapshot)
     assert result["entries"] == 1
+
+
+def test_catalog_verify_uses_quick_check_unless_deep_is_explicit(
+    project_env, monkeypatch
+):
+    path = project_env["data"] / "catalog.db"
+    with CatalogStore(path):
+        pass
+    calls: list[str] = []
+    monkeypatch.setattr(
+        CatalogStore,
+        "verify_quick_integrity",
+        lambda self: calls.append("quick"),
+    )
+    monkeypatch.setattr(
+        CatalogStore,
+        "verify_integrity",
+        lambda self, **kwargs: calls.append("deep"),
+    )
+
+    quick = iptv_pipeline.catalog_verify()
+    deep = iptv_pipeline.catalog_verify(deep=True)
+
+    assert quick["integrity_mode"] == "quick"
+    assert deep["integrity_mode"] == "deep"
+    assert calls == ["quick", "deep"]

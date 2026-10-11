@@ -6,7 +6,7 @@
 #   em data/backups/; no sucesso o run substitui o ativo;
 # - testa todas as URLs: preflight HTTP assíncrono e ffmpeg nos endpoints vivos;
 # - desativa backoff, prefilter e circuit breaker coletivos por host;
-# - usa o preset sweet-full (32 workers, timeout de 14s), configurável
+# - usa o preset sweet-full (56 workers, timeout de 14s), configurável
 #   (overpowered 56/12 é o giro rápido; balanced 12/20 está aposentado);
 # - publica pelo mesmo `daily` atômico do cron, mas sem discovery;
 # - compartilha lock com cron, bot e pipeline diário.
@@ -109,9 +109,9 @@ if [ -f "$CONTEXT_FILE" ]; then
   CONTEXT_LINE="$("$STATE_PY" -c 'import json,sys; print(json.load(sys.stdin).get("summary") or "")' <"$CONTEXT_FILE" 2>/dev/null || true)"
   # VPN ativa ⇒ o túnel absorve a concorrência como fluxo único (limiar
   # medido: 192 conns só derrubaram DNS com a VPN DESLIGADA). Escala os
-  # workers do preset p/ 32 na full; sem VPN, calibração original vale.
+  # workers do preset em 56 na full; 48 já passou e 56 deve ser observado no próximo baseline.
   if "$STATE_PY" -c 'import json,sys; c=json.load(sys.stdin); sys.exit(0 if (c.get("vpn") or {}).get("active") or (c.get("egress") or {}).get("mullvad_exit_ip") else 1)' <"$CONTEXT_FILE" 2>/dev/null; then
-    export IPTV_PRESET_WORKERS="${IPTV_PRESET_WORKERS_VPN:-32}"
+    export IPTV_PRESET_WORKERS="${IPTV_PRESET_WORKERS_VPN:-56}"
     # A 2ª passagem e as lanes tardias são I/O puro: no full a3954b69 a CPU
     # ficou em 0,5–2 núcleos com o teto padrão de 32. Com a VPN absorvendo a
     # concorrência, usam os mesmos workers do 1º passe. Só aqui (full + VPN):
@@ -197,16 +197,15 @@ if [ "$FULL_PRESET" = "overpowered" ]; then
   export IPTV_HTTP_PREFLIGHT_MAX_CONNECTIONS="${IPTV_HTTP_PREFLIGHT_MAX_CONNECTIONS:-64}"
   export IPTV_HTTP_PREFLIGHT_BATCH_SIZE="${IPTV_HTTP_PREFLIGHT_BATCH_SIZE:-5000}"
 elif [ "$FULL_PRESET" = "sweet-full" ]; then
-  # 32 workers x inflight 4 = 128 probes + 64 conns de preflight (limiar de
-  # HTTP puro, sem ffmpeg concorrente), batch 4000 (~10 lotes p/ 40k). O
-  # overpowered provou 2x (224 inflight) sem OOM nem colapso de DNS; o 128
-  # fica na metade da pressão com a vazão do recalibre de 2026-09-09.
-  export IPTV_HTTP_MAX_CONNECTIONS="${IPTV_HTTP_MAX_CONNECTIONS:-32}"
+  # 56 workers x inflight 4 = 224 probes + 64 conns de preflight. O degrau 48
+  # passou sem OOM/EAGAIN; deadline por lote e limite de sockets contêm o novo
+  # patamar enquanto o baseline warm de 56 é observado.
+  export IPTV_HTTP_MAX_CONNECTIONS="${IPTV_HTTP_MAX_CONNECTIONS:-56}"
   export IPTV_HTTP_PREFLIGHT_MAX_CONNECTIONS="${IPTV_HTTP_PREFLIGHT_MAX_CONNECTIONS:-64}"
   export IPTV_HTTP_PREFLIGHT_BATCH_SIZE="${IPTV_HTTP_PREFLIGHT_BATCH_SIZE:-4000}"
 elif [ "$FULL_PRESET" = "sweet-daily" ]; then
   # Daily com cache: to_test menor, batch 5000 mantém 3-5 lotes.
-  export IPTV_HTTP_MAX_CONNECTIONS="${IPTV_HTTP_MAX_CONNECTIONS:-32}"
+  export IPTV_HTTP_MAX_CONNECTIONS="${IPTV_HTTP_MAX_CONNECTIONS:-56}"
   export IPTV_HTTP_PREFLIGHT_MAX_CONNECTIONS="${IPTV_HTTP_PREFLIGHT_MAX_CONNECTIONS:-64}"
   export IPTV_HTTP_PREFLIGHT_BATCH_SIZE="${IPTV_HTTP_PREFLIGHT_BATCH_SIZE:-5000}"
 elif [ "$FULL_PRESET" = "balanced" ]; then
