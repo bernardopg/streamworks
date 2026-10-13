@@ -98,8 +98,9 @@ a suíte na **3.14**. Vale o piso: não use sintaxe ou tipagem indisponível em 
   removidos. Não reintroduza.
 - `apps/hub/`: Electron + React + PWA (mesma UI para desktop e browser).
   Package manager é **Bun** (`bun.lock`; instale com `bun install`), mas os
-  scripts rodam em Node (`npm run ...`) — vitest 5 e electron-vite não
-  suportam o runtime Bun. Não reintroduza `package-lock.json`.
+  scripts rodam em Node (`npm run ...`) — os testes com Vitest falharam sob
+  Bun; o build experimental passou, mas não migramos o runtime das ferramentas.
+  Não reintroduza `package-lock.json`.
 - `apps/android/`: cliente nativo Kotlin/Compose, independente do backend.
 - `src/`: pipeline, CLI e `control_room_server.py`.
 - `docs/architecture/overview.md`: mapa canônico do projeto.

@@ -7,7 +7,7 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
-## [1.12.0] - 2026-10-11
+## [1.12.0] - 2026-10-12
 
 ### Adicionado
 
@@ -31,6 +31,10 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Alterado
 
+- Hub adota Bun 1.4.3 para instalação e auditoria, com `bun.lock` único.
+  Builds, testes e scripts continuam em Node; o launcher usa instalação
+  congelada e recompila quando o lockfile muda.
+- Runtime portátil atualiza aiohttp para 3.14.5.
 - Cache Android do CI com chave única `android-v4`, gravada só pelo branch
   padrão: tags e MRs passam a compilar com cache quente e o host deixa de
   acumular 1–2,5 GB por ref.

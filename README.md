@@ -18,7 +18,9 @@ identidade em um app nativo.
 
 ## Comece aqui
 
-Para desenvolver pelo checkout, use Python 3.11+, Node.js 22+ e npm. Os pacotes
+Para desenvolver pelo checkout, use Python 3.11+, Node.js 24 e Bun 1.4.3.
+Instale as dependências do Hub com `cd apps/hub && bun install --frozen-lockfile`;
+os scripts (`npm run ...`) continuam em Node. Os pacotes
 Linux já incluem o runtime Python do backend. FFmpeg é necessário para
 transcode no Safari; mpv é um fallback opcional no desktop.
 

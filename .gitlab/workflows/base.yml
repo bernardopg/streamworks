@@ -59,8 +59,8 @@
     npm_config_cache: $CI_PROJECT_DIR/.cache/npm
     BUN_INSTALL_CACHE_DIR: $CI_PROJECT_DIR/.cache/bun
     # Bun é o package manager do Hub (~25x mais rápido que `npm ci` no install,
-    # medido localmente); os scripts continuam em Node porque vitest 5 e
-    # electron-vite não suportam o runtime Bun. O Bun entra via npm global para
+    # medido localmente); os scripts continuam em Node porque a suíte Vitest
+    # falhou sob Bun. O Bun entra via npm global para
     # reaproveitar a imagem node pinada; o tarball fica no cache npm.
     # Sem ELECTRON_SKIP_BINARY_DOWNLOAD: o Electron 42 deixou de publicar script
     # de instalação, então o install de deps nunca baixa o binário e a variável
