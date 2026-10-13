@@ -57,7 +57,8 @@ anti-regressão; módulos críticos mantêm metas mais altas nos testes locais
 | Componente | Versões testadas na CI | Por quê |
 | --- | --- | --- |
 | Python | 3.11 e 3.14 (`pytest-versions`) | 3.11 é o piso de `requires-python` e o runtime embarcado nos pacotes Linux; 3.14 é o topo usado em `validate` e nas máquinas de desenvolvimento |
-| Node | 22 (`.node-base`) | Versão do Node embutida no Electron empacotado; testar outra validaria um runtime que nenhum usuário executa |
+| Node | 24 (`.node-base`) | Runtime das ferramentas de build e testes; Electron usa seu próprio Node embarcado |
+| Bun | 1.4.3 | Instalação congelada pelo `bun.lock` e auditoria; não substitui o runtime Node dos scripts |
 | Java | 26 (Temurin, `.android-base`) | JDK exigido pelo AGP 9.4 e alvo de `sourceCompatibility`/`jvmTarget` do módulo Android |
 
 Só o Python varia entre o que a CI executa e o que o usuário executa, então é o

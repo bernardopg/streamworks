@@ -117,6 +117,7 @@ def _run(command: Sequence[str], *, cwd: Path, filter_gpu_noise: bool = False) -
 HUB_BUILD_INPUTS = (
     "src",
     "package.json",
+    "bun.lock",
     "electron.vite.config.ts",
     "tailwind.config.ts",
     "postcss.config.js",
@@ -151,7 +152,7 @@ def _prepare_hub(root: Path, *, rebuild: bool = False) -> int:
     hub = root / "apps" / "hub"
     if not (hub / "node_modules").is_dir():
         print("[StreamWorks] Instalando dependências do Hub…")
-        code = _run(("npm", "ci", "--prefer-offline"), cwd=hub)
+        code = _run(("bun", "install", "--frozen-lockfile"), cwd=hub)
         if code:
             return code
     if rebuild or _hub_build_is_stale(hub):

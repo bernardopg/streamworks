@@ -36,7 +36,7 @@ node-dependency-audit:
   # `bun audit` consulta o registry a partir do bun.lock: dispensa o
   # `bun install` herdado de .node-base e só precisa do binário do Bun.
   # Diferente do `npm audit --omit=dev` anterior, audita também devDeps —
-  # intencional: vite/eslint/etc. entram no bundle de build do Hub.
+  # intencional: essas ferramentas executam código durante o build do Hub.
   before_script:
     - npm install -g bun@1.4.3 --prefer-offline --no-audit
     - cd apps/hub

@@ -103,7 +103,7 @@ def test_prepare_hub_installs_and_builds_when_missing(monkeypatch, tmp_path) -> 
         lambda command, **kwargs: calls.append((command, kwargs)) or 0,
     )
     assert streamworks_hub._prepare_hub(tmp_path) == 0
-    assert calls[0][0][:2] == ("npm", "ci")
+    assert calls[0][0] == ("bun", "install", "--frozen-lockfile")
     assert calls[1][0] == ("npm", "run", "build")
 
     calls.clear()
@@ -148,6 +148,43 @@ def test_prepare_hub_rebuilds_when_sources_are_newer_than_the_bundle(
     os.utime(manifest, (4_000, 4_000))
     assert streamworks_hub._prepare_hub(tmp_path) == 0
     assert calls == [("npm", "run", "build")]
+
+
+def test_prepare_hub_rebuilds_when_lockfile_changes(monkeypatch, tmp_path) -> None:
+    hub = tmp_path / "apps" / "hub"
+    (hub / "node_modules").mkdir(parents=True)
+    (hub / "out" / "renderer").mkdir(parents=True)
+    built = hub / "out" / "renderer" / "index.html"
+    built.write_text("ok", encoding="utf-8")
+    os.utime(built, (1_000, 1_000))
+    lock = hub / "bun.lock"
+    lock.write_text("{}", encoding="utf-8")
+    os.utime(lock, (2_000, 2_000))
+    calls = []
+    monkeypatch.setattr(
+        streamworks_hub,
+        "_run",
+        lambda command, **kwargs: calls.append(command) or 0,
+    )
+    assert streamworks_hub._prepare_hub(tmp_path) == 0
+    assert calls == [("npm", "run", "build")]
+
+
+def test_prepare_hub_missing_bun_stops_before_build(
+    monkeypatch, tmp_path, capsys
+) -> None:
+    hub = tmp_path / "apps" / "hub"
+    hub.mkdir(parents=True)
+    calls = []
+
+    def missing_bun(command, **kwargs):
+        calls.append(command)
+        raise FileNotFoundError(2, "missing", "bun")
+
+    monkeypatch.setattr(streamworks_hub.subprocess, "call", missing_bun)
+    assert streamworks_hub._prepare_hub(tmp_path) == 127
+    assert calls == [["bun", "install", "--frozen-lockfile"]]
+    assert "Dependência ausente: bun" in capsys.readouterr().err
 
 
 def test_prepare_and_launch_propagate_failures(monkeypatch, tmp_path) -> None:
