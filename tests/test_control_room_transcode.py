@@ -362,3 +362,13 @@ def test_transcode_segment_missing_unavailable_and_success(tmp_path: Path) -> No
     crs.transcode_segment_response(handler, "sid", "00001", runtime=Runtime())
     assert handler.status == HTTPStatus.OK
     assert handler.wfile.getvalue() == b"segment"
+
+
+def test_transcode_gc_loop_runs_until_shutdown(monkeypatch) -> None:
+    waits = iter([False, False, True])
+    shutdown = SimpleNamespace(wait=lambda _timeout: next(waits))
+    monkeypatch.setattr(crs, "_server_shutting_down", shutdown)
+    calls = []
+    monkeypatch.setattr(crs, "_gc_transcode_sessions", lambda: calls.append(1))
+    crs._transcode_gc_loop()
+    assert len(calls) == 2

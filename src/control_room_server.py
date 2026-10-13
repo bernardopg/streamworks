@@ -200,6 +200,7 @@ TRANSCODE_HLS_DIR = Path(
 TRANSCODE_HLS_SEG_DURATION = int(os.environ.get("IPTV_TRANSCODE_HLS_SEG_DURATION", "3"))
 TRANSCODE_HLS_KEEP_SEGS = int(os.environ.get("IPTV_TRANSCODE_HLS_KEEP", "6"))
 TRANSCODE_SESSION_TTL = int(os.environ.get("IPTV_TRANSCODE_TTL", "120"))
+TRANSCODE_GC_INTERVAL = 30
 # VOD: com ENDLIST o Safari para de pedir o manifest; pausa longa não pode
 # apagar o filme já remuxado.
 TRANSCODE_VOD_SESSION_TTL = int(os.environ.get("IPTV_TRANSCODE_VOD_TTL", "1800"))
@@ -4106,6 +4107,16 @@ def _gc_transcode_sessions(*, runtime: ControlRoomRuntime | None = None) -> None
                     shutil.rmtree(d, ignore_errors=True)
 
 
+def _transcode_gc_loop() -> None:
+    """Coleta sessões de transcode abandonadas mesmo sem novo request.
+
+    O GC só rodava ao abrir outro transcode; fechar o player sem abrir outro
+    canal deixava o ffmpeg ao vivo segmentando (~2 núcleos) por dias.
+    """
+    while not _server_shutting_down.wait(TRANSCODE_GC_INTERVAL):
+        _gc_transcode_sessions()
+
+
 def _get_or_start_transcode_session(
     ffmpeg: str,
     url: str,
@@ -6017,6 +6028,9 @@ def main() -> int:
     threading.Thread(target=store.refresh, daemon=True).start()
     threading.Thread(
         target=_remote_playlist_sync_loop, daemon=True, name="remote-playlist-sync"
+    ).start()
+    threading.Thread(
+        target=_transcode_gc_loop, daemon=True, name="transcode-gc"
     ).start()
     try:
         server = ControlRoomHTTPServer(

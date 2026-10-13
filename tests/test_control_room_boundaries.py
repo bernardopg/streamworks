@@ -218,6 +218,7 @@ def test_main_initializes_and_always_closes_server(monkeypatch) -> None:
         "relay.refresh",
         "thread.start",
         "thread.start",
+        "thread.start",
         "server.init",
         "open",
         "server.serve",
