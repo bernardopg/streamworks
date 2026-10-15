@@ -40,6 +40,18 @@ SAMPLE_SIZE = 400
 
 #: Casos-limite que a amostra aleatória pode não sortear, um por regra.
 EDGE_CASES = (
+    # Numeração técnica FAST, sem apagar números que fazem parte do nome.
+    "802 Desimpedidos",
+    "2312 Desimpedidos (BR) alt H265",
+    "10022 Desimpedidos H265 (BR)",
+    "805 CANAL GOAT",
+    "1073 Glory Kick Boxing (BR)",
+    "2328 Tennis TV Classics (BR)",
+    "360 TuneBox",
+    "1001 Noites",
+    "24 Kitchen",
+    "ESPN 2",
+    "Canal Goat 3",
     # Número com zero à esquerda (canal-base e numerado).
     "Sportv 01 UHD",
     "Sportv 02 FHD",

@@ -81,6 +81,36 @@ def test_padded_channel_number_merges_with_the_unpadded_spelling():
     assert crs._channel_display_name("Sportv 01 UHD") == "Sportv"
 
 
+@pytest.mark.parametrize(
+    "numbered, canonical",
+    [
+        ("802 Desimpedidos", "Desimpedidos"),
+        ("2312 Desimpedidos (BR) alt H265", "Desimpedidos (BR) alt H265"),
+        ("10022 Desimpedidos H265 (BR)", "Desimpedidos H265 (BR)"),
+        ("805 CANAL GOAT", "CANAL GOAT"),
+        ("1073 Glory Kick Boxing (BR)", "Glory Kick Boxing (BR)"),
+        ("2328 Tennis TV Classics (BR)", "Tennis TV Classics (BR)"),
+    ],
+)
+def test_fast_channel_numbers_are_source_variants(numbered, canonical):
+    assert crs._clean_title(numbered) == canonical
+    assert crs._channel_group_key(numbered) == crs._channel_group_key(canonical)
+    assert crs._channel_brand(numbered) == crs._channel_brand(canonical)
+    assert crs._channel_display_name(numbered) == crs._channel_display_name(canonical)
+    groups = crs._build_channel_groups(
+        [_ch(numbered, "http://one"), _ch(canonical, "http://two")]
+    )
+    assert len(groups) == 1
+    assert len(groups[0]["variants"]) == 2
+
+
+@pytest.mark.parametrize(
+    "title", ["360 TuneBox", "1001 Noites", "24 Kitchen", "ESPN 2", "Canal Goat 3"]
+)
+def test_fast_number_cleanup_preserves_editorial_numbers(title):
+    assert crs._clean_title(title) == title
+
+
 def test_premiere_clubes_aliases_land_on_a_single_group():
     """Premiere Clubes = Premiere 1 = Premiere 01 Clubes = Premiere FC."""
     aliases = (

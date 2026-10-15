@@ -22,6 +22,11 @@ object ChannelGrouping {
         RegexOption.IGNORE_CASE,
     )
     private val MULTISPACE_RE = Regex("""\s{2,}""")
+    // Numeração FAST apenas nos nomes confirmados; "360 TuneBox" permanece intacto.
+    private val FAST_CHANNEL_NUMBER_RE = Regex(
+        """^\d{3,5}\s+(?=(?:DESIMPEDIDOS|CANAL\s*GOAT|GLORY\s+KICK\s*BOXING|TENNIS\s+TV\s+CLASSICS)\b)""",
+        RegexOption.IGNORE_CASE,
+    )
 
     private val GARBAGE_MARKERS = listOf(
         "chrome/", "mozilla/", "gecko)", "tvg-id=", "iptv-group=", "tvg-logo=", "tvg-name=",
@@ -231,6 +236,7 @@ object ChannelGrouping {
         }
         // Versaletes ("Globo sᴘ") são enfeite: sem a troca viravam outro card.
         t = t.map { SMALL_CAPS[it] ?: it }.joinToString("")
+        t = FAST_CHANNEL_NUMBER_RE.replace(t, "")
         return t.ifBlank { title.trim() }
     }
 
@@ -302,7 +308,7 @@ object ChannelGrouping {
     private fun computeBaseNameParts(cleanTitle: String): Pair<String, String> {
         val (prefixCountry, afterPrefix) = splitCountryPrefix(cleanTitle)
         val (pipeCountry, afterPipe) = splitPipePrefix(afterPrefix)
-        var t = SUPERSCRIPT_RE.replace(afterPipe, "")
+        var t = SUPERSCRIPT_RE.replace(FAST_CHANNEL_NUMBER_RE.replace(afterPipe, ""), "")
         t = VARIANT_TAG_RE.replace(t, "")
         t = QUALITY_TOKEN_RE.replace(t, " ")
         t = ALT_FEED_RE.replace(t, " ")
@@ -412,7 +418,7 @@ object ChannelGrouping {
     /** Nome humano: remove qualidade/tags mas preserva acentos e capitalização. */
     fun channelDisplayName(cleanTitle: String): String {
         val (_, withoutCountry) = splitCountryPrefix(cleanTitle)
-        var t = splitPipePrefix(withoutCountry).second
+        var t = FAST_CHANNEL_NUMBER_RE.replace(splitPipePrefix(withoutCountry).second, "")
         t = SUPERSCRIPT_RE.replace(t, "")
         t = VARIANT_TAG_RE.replace(t, "")
         t = QUALITY_TOKEN_RE.replace(t, " ")

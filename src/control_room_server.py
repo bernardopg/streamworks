@@ -436,6 +436,11 @@ def _fix_mojibake(s: str) -> str:
 
 
 _SMALL_CAPS = str.maketrans("ᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘǫʀꜱᴛᴜᴠᴡʏᴢ", "ABCDEFGHIJKLMNOPQRSTUVWYZ")
+# Numeração FAST, apenas nos nomes confirmados para não apagar "360 TuneBox".
+_FAST_CHANNEL_NUMBER_RE = re.compile(
+    r"^\d{3,5}\s+(?=(?:DESIMPEDIDOS|CANAL\s*GOAT|GLORY\s+KICK\s*BOXING|TENNIS\s+TV\s+CLASSICS)\b)",
+    re.IGNORECASE,
+)
 
 
 def _clean_title(title: str) -> str:
@@ -455,6 +460,7 @@ def _clean_title(title: str) -> str:
     # Versaletes ("Globo sᴘ", "Record sᴘ") são enfeite: sem a troca o canal
     # virava a chave BRGLOBOSᴘ, um card à parte do Globo SP.
     t = t.translate(_SMALL_CAPS)
+    t = _FAST_CHANNEL_NUMBER_RE.sub("", t)
     return t or title.strip()
 
 
@@ -698,6 +704,7 @@ def _base_name_parts(clean_title: str) -> tuple[str, str]:
     """
     country, t = _strip_country_prefix(clean_title)
     pipe_country, t = _split_pipe_prefix(t)  # "MIXER | ESPN" -> "ESPN"
+    t = _FAST_CHANNEL_NUMBER_RE.sub("", t)
     country = country or pipe_country
     t = _SUPERSCRIPT_RE.sub("", t)  # COMBATE HD² -> COMBATE HD
     t = _VARIANT_TAG_RE.sub("", t)  # remove [ALTER], (TCL TV)…
@@ -1053,6 +1060,7 @@ def _channel_display_name(clean_title: str) -> str:
     """Nome humano do card sem prefixo técnico de país/qualidade/feed."""
     _, title_without_country = _strip_country_prefix(clean_title)
     t = _strip_pipe_prefix(title_without_country)
+    t = _FAST_CHANNEL_NUMBER_RE.sub("", t)
     t = _SUPERSCRIPT_RE.sub("", t)
     t = _VARIANT_TAG_RE.sub("", t)
     t = _QUALITY_TOKEN_RE.sub(" ", t)

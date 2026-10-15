@@ -10,6 +10,22 @@
       "display_name": "+Perfil"
     },
     {
+      "title": "1001 Noites",
+      "clean_title": "1001 Noites",
+      "group_key": "1001NOITES",
+      "base_name": "1001 NOITES",
+      "brand": "1001 NOITES",
+      "display_name": "1001 Noites"
+    },
+    {
+      "title": "10022 Desimpedidos H265 (BR)",
+      "clean_title": "Desimpedidos H265 (BR)",
+      "group_key": "DESIMPEDIDOS",
+      "base_name": "DESIMPEDIDOS",
+      "brand": "DESIMPEDIDOS",
+      "display_name": "Desimpedidos"
+    },
+    {
       "title": "1006 Grjngo Brasil (BR)",
       "clean_title": "1006 Grjngo Brasil (BR)",
       "group_key": "1006GRJNGOBRASIL",
@@ -18,12 +34,44 @@
       "display_name": "1006 Grjngo Brasil"
     },
     {
+      "title": "1073 Glory Kick Boxing (BR)",
+      "clean_title": "Glory Kick Boxing (BR)",
+      "group_key": "GLORYKICKBOXING",
+      "base_name": "GLORY KICK BOXING",
+      "brand": "GLORY KICK BOXING",
+      "display_name": "Glory Kick Boxing"
+    },
+    {
       "title": "137 Hardcore Pawn Negócios Extremos (BR)",
       "clean_title": "137 Hardcore Pawn Negócios Extremos (BR)",
       "group_key": "137HARDCOREPAWNNEGOCIOSEXTREMOS",
       "base_name": "137 HARDCORE PAWN NEGOCIOS EXTREMOS",
       "brand": "137 HARDCORE PAWN NEGOCIOS EXTREMOS",
       "display_name": "137 Hardcore Pawn Negócios Extremos"
+    },
+    {
+      "title": "2312 Desimpedidos (BR) alt H265",
+      "clean_title": "Desimpedidos (BR) alt H265",
+      "group_key": "DESIMPEDIDOS",
+      "base_name": "DESIMPEDIDOS",
+      "brand": "DESIMPEDIDOS",
+      "display_name": "Desimpedidos"
+    },
+    {
+      "title": "2328 Tennis TV Classics (BR)",
+      "clean_title": "Tennis TV Classics (BR)",
+      "group_key": "TENNISTVCLASSICS",
+      "base_name": "TENNIS TV CLASSICS",
+      "brand": "TENNIS TV CLASSICS",
+      "display_name": "Tennis TV Classics"
+    },
+    {
+      "title": "24 Kitchen",
+      "clean_title": "24 Kitchen",
+      "group_key": "24KITCHEN",
+      "base_name": "24 KITCHEN",
+      "brand": "24 KITCHEN",
+      "display_name": "24 Kitchen"
     },
     {
       "title": "24/7 | Friends",
@@ -74,6 +122,14 @@
       "display_name": "30A Investment Pitch"
     },
     {
+      "title": "360 TuneBox",
+      "clean_title": "360 TuneBox",
+      "group_key": "360TUNEBOX",
+      "base_name": "360 TUNEBOX",
+      "brand": "360 TUNEBOX",
+      "display_name": "360 TuneBox"
+    },
+    {
       "title": "430 FailArmy",
       "clean_title": "430 FailArmy",
       "group_key": "430FAILARMY",
@@ -104,6 +160,22 @@
       "base_name": "711 FREETV FAMILIA",
       "brand": "711 FREETV FAMILIA",
       "display_name": "711 FreeTV Familia"
+    },
+    {
+      "title": "802 Desimpedidos",
+      "clean_title": "Desimpedidos",
+      "group_key": "DESIMPEDIDOS",
+      "base_name": "DESIMPEDIDOS",
+      "brand": "DESIMPEDIDOS",
+      "display_name": "Desimpedidos"
+    },
+    {
+      "title": "805 CANAL GOAT",
+      "clean_title": "CANAL GOAT",
+      "group_key": "CANALGOAT",
+      "base_name": "CANAL GOAT",
+      "brand": "CANAL GOAT",
+      "display_name": "CANAL GOAT"
     },
     {
       "title": "830 Real Emergency",
@@ -458,6 +530,14 @@
       "display_name": "Canal Goat"
     },
     {
+      "title": "Canal Goat 3",
+      "clean_title": "Canal Goat 3",
+      "group_key": "CANALGOAT3",
+      "base_name": "CANAL GOAT 3",
+      "brand": "CANAL GOAT",
+      "display_name": "Canal Goat 3"
+    },
+    {
       "title": "Canal Institucional",
       "clean_title": "Canal Institucional",
       "group_key": "CANALINSTITUCIONAL",
@@ -728,6 +808,14 @@
       "base_name": "DISCOVERY PAKISTAN",
       "brand": "DISCOVERY PAKISTAN",
       "display_name": "DISCOVERY PAKISTAN"
+    },
+    {
+      "title": "ESPN 2",
+      "clean_title": "ESPN 2",
+      "group_key": "ESPN2",
+      "base_name": "ESPN 2",
+      "brand": "ESPN",
+      "display_name": "ESPN 2"
     },
     {
       "title": "ESPN BRASIL 4",
