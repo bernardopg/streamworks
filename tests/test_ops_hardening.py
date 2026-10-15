@@ -150,6 +150,47 @@ def test_suggest_and_apply_blocked_hosts(project_env):
     assert iptv_pipeline.suggest_blocked_hosts(runs=2, min_streams=3) == []
 
 
+def test_blocked_and_collapsed_hosts_ignore_untested_skips(project_env):
+    # Cofre/circuit breaker gravam ``skipped``: o host não foi testado e isso
+    # não pode virar evidência de host morto nem de colapso.
+    with CatalogStore(project_env["data"] / "catalog.db") as catalog:
+        with catalog.transaction():
+            for offset in (1, 2, 3, 4):
+                run = PipelineRun(
+                    f"run-{offset}", f"2026-07-{10 + offset:02d}T00:00:00", "cfg"
+                )
+                catalog.upsert_run(run, status="completed", finished_at=run.started_at)
+                for i in range(5):
+                    entry = SimpleNamespace(url=f"https://rest.example/{i}.ts")
+                    catalog.record_validation(
+                        run, entry, False, "[vault] rejeito", None, False, tested=False
+                    )
+                ok_count = 30 if offset <= 2 else 0
+                for i in range(30):
+                    entry = SimpleNamespace(url=f"https://tripped.example/{i}.ts")
+                    if offset <= 2:
+                        catalog.record_validation(
+                            run, entry, i < ok_count, "d", None, False
+                        )
+                    else:
+                        catalog.record_validation(
+                            run,
+                            entry,
+                            False,
+                            "[circuit-breaker]",
+                            None,
+                            False,
+                            tested=False,
+                        )
+    assert iptv_pipeline.suggest_blocked_hosts(runs=2, min_streams=3) == []
+    assert (
+        iptv_pipeline.suggest_collapsed_hosts(
+            runs=2, floor=5, drop_pct=90.0, baseline_runs=10, min_peak=20
+        )
+        == []
+    )
+
+
 def test_run_windows_ignore_completed_runs_without_validation(project_env):
     results = []
     for offset in (1, 2):
@@ -187,6 +228,13 @@ def test_host_concentration_alerts_on_big_host_drop(project_env):
     alerts = iptv_pipeline.host_concentration_alerts(min_streams=500)
     assert len(alerts) == 1
     assert "big.example" in alerts[0] and "600" in alerts[0]
+
+    # Bloqueado por nós (bot/auto-block): sumir da playlist não é queda.
+    write_functional(600)
+    iptv_pipeline.host_concentration_alerts(min_streams=500)
+    iptv_pipeline.apply_blocked_hosts([{"host": "example"}])
+    write_functional(0)
+    assert iptv_pipeline.host_concentration_alerts(min_streams=500) == []
 
 
 def test_catalog_mode_inherits_active_pointer(project_env, monkeypatch):

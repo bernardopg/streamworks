@@ -179,6 +179,12 @@ elif [ "$DISK_PCT" -ge 80 ]; then
 fi
 
 # ── 3. Queda de streams funcionais ──────────────────────────────────────────
+# A queda contra a última medição só vira alerta quando a saúde comparativa
+# (3c, mediana das últimas execuções) está indisponível. Com as duas ativas, a
+# mesma queda gerava dois alertas com números diferentes (functional.m3u vs.
+# válidos) e limiares diferentes.
+DROP_ALERT=""
+DROP_SEVERITY=""
 if [ -f "$FUNCTIONAL" ]; then
   COUNT="$(grep -c '^#EXTINF' "$FUNCTIONAL" || true)"
   COUNT="${COUNT:-0}"
@@ -190,11 +196,9 @@ if [ -f "$FUNCTIONAL" ]; then
   KEEP_PCT=$((100 - DROP_THRESHOLD))
   if [ -n "${LAST:-}" ] && [ "$LAST" -gt 0 ] && [ "$COUNT" -lt $((LAST * KEEP_PCT / 100)) ]; then
     DROP_PCT=$(( (LAST - COUNT) * 100 / LAST ))
-    if [ "$DROP_PCT" -ge 30 ]; then
-      add_critical "Streams funcionais caíram de ${LAST} para ${COUNT} (-${DROP_PCT}%). Fonte pode ter quebrado."
-    else
-      add_warning "Streams funcionais caíram de ${LAST} para ${COUNT} (-${DROP_PCT}%). Fonte pode ter quebrado."
-    fi
+    DROP_ALERT="Streams funcionais caíram de ${LAST} para ${COUNT} (-${DROP_PCT}%). Fonte pode ter quebrado."
+    DROP_SEVERITY="warning"
+    [ "$DROP_PCT" -ge 30 ] && DROP_SEVERITY="critical"
   fi
   # Uma linha por publicação distinta; mantém compatibilidade com o formato
   # legado de duas colunas e captura as duas rodadas diárias.
@@ -215,6 +219,14 @@ $PERFORMANCE_ALERTS
 EOF_PERFORMANCE
 else
   add_alert "Vigia comparativo falhou: $(printf '%s' "$PERFORMANCE_ALERTS" | tail -n 1)."
+  PERFORMANCE_ALERTS="indisponível"
+fi
+if [ -n "$DROP_ALERT" ] && [[ "$PERFORMANCE_ALERTS" == *indisponível* ]]; then
+  if [ "$DROP_SEVERITY" = "critical" ]; then
+    add_critical "$DROP_ALERT"
+  else
+    add_warning "$DROP_ALERT"
+  fi
 fi
 
 # ── 3b. Concentração por host (queda de um host grande some no total) ──────

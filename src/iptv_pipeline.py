@@ -2588,6 +2588,8 @@ def suggest_blocked_hosts(
     Um host é candidato quando acumula pelo menos ``min_streams`` variantes
     validadas nos últimos ``runs`` runs completos do catálogo e nenhuma delas
     respondeu ``ok`` em nenhum desses runs. Hosts já bloqueados são omitidos.
+    Só resultados testados contam: stream em descanso no cofre ou pulado pelo
+    circuit breaker (``skipped``) não é evidência, a mesma regra do cofre.
     """
     path = DATA_DIR / "catalog.db"
     if not path.exists():
@@ -2613,6 +2615,7 @@ def suggest_blocked_hosts(
                 JOIN stream_variants v ON v.variant_id = vr.variant_id
                 JOIN streams s ON s.stream_id = v.stream_id
                 WHERE s.host IS NOT NULL AND s.host != ''
+                  AND vr.status IN ('ok', 'failed')
                 GROUP BY s.host
                 HAVING streams >= ?
                    AND runs_seen >= ?
@@ -2649,8 +2652,9 @@ def suggest_collapsed_hosts(
     CADA um dos últimos ``runs`` runs completos, os streams ok ficaram abaixo
     de ``floor`` E abaixo de ``pico * (1 - drop_pct/100)`` — desde que o pico na
     janela de ``baseline_runs`` tenha sido ao menos ``min_peak`` (host já foi
-    grande). Exige presença em todos os ``runs`` recentes para não bloquear por
-    ausência de sinal. O bloqueio deve ser aplicado com TTL (ver
+    grande). Exige presença testada em todos os ``runs`` recentes para não
+    bloquear por ausência de sinal: um run em que o host só teve ``skipped``
+    (cofre/circuit breaker) não conta como presença. O bloqueio deve ser aplicado com TTL (ver
     ``apply_blocked_hosts(ttl_days=...)``) para ser reavaliado depois.
     """
     path = DATA_DIR / "catalog.db"
@@ -2676,6 +2680,7 @@ def suggest_collapsed_hosts(
             JOIN stream_variants v ON v.variant_id = vr.variant_id
             JOIN streams s ON s.stream_id = v.stream_id
             WHERE s.host IS NOT NULL AND s.host != ''
+              AND vr.status IN ('ok', 'failed')
             GROUP BY s.host, r.rn
             """,
             (max(1, baseline_runs),),
@@ -2836,11 +2841,16 @@ def host_concentration_alerts(
                 counts[host] = counts.get(host, 0) + 1
     state_path = DATA_DIR / "host_counts.json"
     previous = read_json_file(state_path, {})
+    # Host bloqueado de propósito (bot, auto-block) some da playlist por decisão
+    # nossa; acusar a "queda" dele no watchdog seria alarme falso.
+    blocked = load_blocked_hosts()
     drops: list[tuple[str, int, int, int]] = []
     if isinstance(previous, dict):
         for host, before in previous.items():
             before_count = _coerce_int(before)
             if before_count < min_streams:
+                continue
+            if any(host == b or host.endswith(f".{b}") for b in blocked):
                 continue
             now_count = counts.get(str(host), 0)
             if now_count < before_count * (1 - drop_pct / 100.0):

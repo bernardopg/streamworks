@@ -662,7 +662,7 @@ separado da saúde do catálogo.
 | `IPTV_HEALTH_RATE_WARN_PP` | `5` | Queda em pontos percentuais da taxa de sucesso para aviso. |
 | `IPTV_HEALTH_RATE_CRITICAL_PP` | `10` | Queda em pontos percentuais da taxa para estado crítico. |
 | `IPTV_HEALTH_SUCCESS_MIN_PCT` | `20` | Piso absoluto (detector de colapso do validador). Regressões normais usam os gates relativos à mediana; 45% antigo disparava critical em todos os runs da série 21–40%. |
-| `IPTV_WATCHDOG_DROP_PCT` | `15` | Proteção simples adicional contra queda entre playlists consecutivas. |
+| `IPTV_WATCHDOG_DROP_PCT` | `15` | Queda entre playlists consecutivas; só alerta quando a saúde comparativa (mediana) está indisponível. |
 | `IPTV_SOURCE_FAILURE_STREAK` | `2` | Falhas consecutivas para declarar source ativa quebrada. |
 | `IPTV_SOURCE_RECOVERY_STREAK` | `2` | Sucessos consecutivos para declarar recuperação de source ativa. |
 | `IPTV_QUARANTINE_REVIVAL_STREAK` | `3` | Sucessos consecutivos antes de sugerir reativação. |
