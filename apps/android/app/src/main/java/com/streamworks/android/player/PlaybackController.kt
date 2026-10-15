@@ -8,10 +8,12 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.dash.DashMediaSource
 import androidx.media3.exoplayer.hls.HlsMediaSource
@@ -56,7 +58,10 @@ class PlaybackController(context: Context) {
         OkHttpDataSource.Factory(okHttp).setUserAgent(UA),
     )
 
-    val localPlayer: ExoPlayer = ExoPlayer.Builder(appContext)
+    // Decoder que falha ao iniciar (perfil/resolução não suportados pelo SoC)
+    // passa para o próximo, inclusive o de software. Falha no meio da
+    // decodificação continua sendo erro de playback.
+    val localPlayer: ExoPlayer = ExoPlayer.Builder(appContext, DefaultRenderersFactory(appContext).setEnableDecoderFallback(true))
         .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
         .setAudioAttributes(
             AudioAttributes.Builder()
@@ -106,6 +111,9 @@ class PlaybackController(context: Context) {
     private var currentUrl: String? = null
     private var currentReloadToken: Long = 0
     private var currentHeaders: Map<String, String> = emptyMap()
+    // TS original enquanto o HLS negociado da mesma origem ainda é tentado.
+    private var fallbackTsUrl: String? = null
+    private var liveTsReopens = 0
     private val progressStore = PlaybackProgress(appContext)
     private var resumable = false
     private fun saveProgress() {
@@ -136,7 +144,11 @@ class PlaybackController(context: Context) {
             saveProgress()
         }
         override fun onPlaybackStateChanged(playbackState: Int) {
-            if (playbackState == Player.STATE_ENDED) saveProgress()
+            if (playbackState == Player.STATE_READY) liveTsReopens = 0
+            if (playbackState == Player.STATE_ENDED) {
+                saveProgress()
+                reopenEndedLiveTs()
+            }
         }
     }
     private val castNoticeState = androidx.compose.runtime.mutableStateOf<String?>(null)
@@ -181,28 +193,67 @@ class PlaybackController(context: Context) {
             .setTitle(title)
             .setArtist(subtitle)
             .build()
-        val mime = when (detectKind(url)) {
+        liveTsReopens = 0
+        // Headers privados podem não valer no caminho HLS; mantém a URL publicada.
+        val hlsCandidate = if (resumable || cleanHeaders.isNotEmpty()) null else xtreamHlsCandidate(url)
+        fallbackTsUrl = hlsCandidate?.let { url }
+        load(hlsCandidate ?: url, metadata)
+        appContext.startService(android.content.Intent(appContext, MediaPlaybackService::class.java))
+        if (resumable) activePlayer.seekTo(progressStore.read(url))
+    }
+
+    private fun load(playUrl: String, metadata: MediaMetadata) {
+        val mime = when (detectKind(playUrl)) {
             Kind.HLS -> MimeTypes.APPLICATION_M3U8
             Kind.DASH -> MimeTypes.APPLICATION_MPD
             Kind.MPEGTS -> MimeTypes.VIDEO_MP2T
             else -> null
         }
         val item = MediaItem.Builder()
-            .setUri(url)
+            .setUri(playUrl)
             .setMimeType(mime)
             .setMediaMetadata(metadata)
             .build()
         currentItem = item
         if (activePlayer === localPlayer) {
-            val source = localSource(url, item, metadata)
+            val source = localSource(playUrl, item, metadata)
             if (source != null) localPlayer.setMediaSource(source) else localPlayer.setMediaItem(item)
         } else {
             activePlayer.setMediaItem(item)
         }
-        appContext.startService(android.content.Intent(appContext, MediaPlaybackService::class.java))
         activePlayer.prepare()
-        if (resumable) activePlayer.seekTo(progressStore.read(url))
         activePlayer.playWhenReady = true
+    }
+
+    /**
+     * Recupera erros que têm caminho conhecido na mesma fonte. Retorna true
+     * quando a falha foi tratada e a UI não deve mostrar erro.
+     */
+    fun recoverFrom(error: PlaybackException): Boolean {
+        val ts = fallbackTsUrl
+        if (ts != null) {
+            // Painel sem HLS para este canal: volta ao TS publicado.
+            fallbackTsUrl = null
+            load(ts, currentItem?.mediaMetadata ?: MediaMetadata.EMPTY)
+            return true
+        }
+        if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
+            // Live HLS ficou para trás da janela: volta para a borda.
+            activePlayer.seekToDefaultPosition()
+            activePlayer.prepare()
+            return true
+        }
+        return false
+    }
+
+    /** Painel Xtream fecha o TS live com EOF limpo; reabre como mpv/VLC. */
+    private fun reopenEndedLiveTs() {
+        val item = currentItem ?: return
+        val playUrl = item.localConfiguration?.uri?.toString().orEmpty()
+        if (resumable || activePlayer !== localPlayer || detectKind(playUrl) != Kind.MPEGTS) return
+        if (liveTsReopens >= MAX_LIVE_TS_REOPENS) return
+        liveTsReopens += 1
+        load(playUrl, item.mediaMetadata)
     }
 
     private fun localSource(url: String, item: MediaItem, metadata: MediaMetadata): MediaSource? {
@@ -220,7 +271,7 @@ class PlaybackController(context: Context) {
                 .setDefaultRequestProperties(currentHeaders),
         )
         return when (detectKind(url)) {
-            Kind.HLS -> HlsMediaSource.Factory(dataSourceFactory)
+            Kind.HLS -> HlsMediaSource.Factory(OriginalUriDataSource.Factory(dataSourceFactory))
                 .setAllowChunklessPreparation(true)
                 .createMediaSource(item)
             Kind.DASH -> DashMediaSource.Factory(dataSourceFactory).createMediaSource(item)
@@ -274,6 +325,7 @@ class PlaybackController(context: Context) {
         currentItem = null
         currentUrl = null
         currentReloadToken = 0
+        fallbackTsUrl = null
         castPlayer?.apply {
             stop()
             clearMediaItems()

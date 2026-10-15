@@ -134,6 +134,14 @@ fun StreamPlayer(
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                if (controller.recoverFrom(error)) {
+                    DiagnosticsLogger.log(
+                        "player",
+                        "playback_recovered",
+                        mapOf("code" to error.errorCodeName, "url_hash" to currentUrl.value.hashCode().toString()),
+                    )
+                    return
+                }
                 currentOnState.value(PlayerState.ERROR)
                 DiagnosticsLogger.logError(
                     "player",

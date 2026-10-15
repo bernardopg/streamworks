@@ -4,6 +4,7 @@ import com.streamworks.android.data.catalogConnectionLabel
 import com.streamworks.android.data.remoteHubUrl
 import com.streamworks.android.data.serverResponseLabel
 import com.streamworks.android.player.shouldReplaceMedia
+import com.streamworks.android.player.xtreamHlsCandidate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -89,5 +90,16 @@ class ConnectionAndPlaybackTest {
         assertFalse(shouldReplaceMedia("u1", 1, "u1", 1, true))
         assertTrue(shouldReplaceMedia("u2", 0, "u1", 1, true))
         assertTrue(shouldReplaceMedia("u1", 0, "u1", 0, false))
+    }
+
+    @Test
+    fun xtreamLiveTsPrefersOriginHls() {
+        assertEquals("http://panel:80/u/p/306838.m3u8", xtreamHlsCandidate("http://panel:80/u/p/306838.ts"))
+        assertEquals("https://panel/live/u/p/7.m3u8?t=1", xtreamHlsCandidate("https://panel/live/u/p/7.ts?t=1"))
+        assertNull(xtreamHlsCandidate("http://panel/movie/u/p/7.mp4"))
+        assertNull(xtreamHlsCandidate("http://panel/u/p/canal.ts"))
+        assertNull(xtreamHlsCandidate("http://cdn/a/b/c/1.ts"))
+        assertNull(xtreamHlsCandidate("rtmp://panel/u/p/1.ts"))
+        assertNull(xtreamHlsCandidate("http://panel/u/p/1.m3u8"))
     }
 }
