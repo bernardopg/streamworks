@@ -35,6 +35,11 @@ def test_install_socks_patch_routes_public_and_bypasses_private(monkeypatch) -> 
         lambda address, timeout, source: ("direct", address, timeout, source),
     )
     monkeypatch.setattr(pipeline, "_is_no_proxy_host", lambda host: host == "localhost")
+    # O patch troca socket.create_connection global; sem isto o proxy falso
+    # vazava para os testes seguintes que abrem conexões HTTP reais.
+    monkeypatch.setattr(
+        pipeline.socket, "create_connection", pipeline.socket.create_connection
+    )
 
     pipeline._install_socks_patch()
 
