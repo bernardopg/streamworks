@@ -6,8 +6,9 @@ TZ=America/Sao_Paulo
 STREAMWORKS_PIPELINE_TZ=America/Sao_Paulo
 
 # Todos os horários e datas de relatório usam o mesmo fuso operacional.
-0 2 * * * streamworks STREAMWORKS_RUN_SLOT=daily-02 /opt/streamworks/tools/ci/run_pipeline_remote.sh >> /opt/streamworks/logs/cron.log 2>&1
-0 14 * * * streamworks STREAMWORKS_RUN_SLOT=daily-14 /opt/streamworks/tools/ci/run_pipeline_remote.sh >> /opt/streamworks/logs/cron.log 2>&1
+# Uma validação por dia, à meia-noite: o run das 14:00 disputava rede e CPU
+# com o uso do dia e foi removido em 2026-10-15.
+0 0 * * * streamworks STREAMWORKS_RUN_SLOT=daily-00 /opt/streamworks/tools/ci/run_pipeline_remote.sh >> /opt/streamworks/logs/cron.log 2>&1
 30 6 * * 6 streamworks STREAMWORKS_RUN_SLOT=weekly-06 /opt/streamworks/tools/ci/run_full_validation_remote.sh >> /opt/streamworks/logs/full-cron.log 2>&1
 0 9,21 * * * streamworks /opt/streamworks/tools/ci/watchdog.sh >> /opt/streamworks/logs/watchdog.log 2>&1
 0 11 * * 0 streamworks /opt/streamworks/tools/ci/backup_state.sh >> /opt/streamworks/logs/backup.log 2>&1

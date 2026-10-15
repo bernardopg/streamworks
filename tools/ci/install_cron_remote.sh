@@ -27,9 +27,8 @@ cat >>"$TMP" <<EOF
 CRON_TZ=America/Sao_Paulo
 TZ=America/Sao_Paulo
 STREAMWORKS_PIPELINE_TZ=America/Sao_Paulo
-# Snapshot atômico e catálogo no mesmo run_id. A rodada da tarde pula discovery.
-0 2 * * * STREAMWORKS_RUN_SLOT=daily-02 ${ROOT}/tools/ci/run_pipeline_remote.sh >> ${ROOT}/logs/cron.log 2>&1
-0 14 * * * STREAMWORKS_RUN_SLOT=daily-14 ${ROOT}/tools/ci/run_pipeline_remote.sh >> ${ROOT}/logs/cron.log 2>&1
+# Snapshot atômico e catálogo no mesmo run_id; uma validação por dia, à meia-noite.
+0 0 * * * STREAMWORKS_RUN_SLOT=daily-00 ${ROOT}/tools/ci/run_pipeline_remote.sh >> ${ROOT}/logs/cron.log 2>&1
 # Full-validation semanal após a janela noturna de sábado. Usa o mesmo flock e
 # espera até quatro horas pela cauda excepcional do daily antes de sair 75.
 30 6 * * 6 STREAMWORKS_RUN_SLOT=weekly-06 ${ROOT}/tools/ci/run_full_validation_remote.sh >> ${ROOT}/logs/full-cron.log 2>&1

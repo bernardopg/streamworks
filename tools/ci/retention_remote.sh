@@ -24,8 +24,8 @@ PIPELINE_LOCK="${STREAMWORKS_PIPELINE_LOCK:-/run/lock/streamworks-pipeline.lock}
 # O catálogo ampliado levou o daily de 0h59m para 4h22m, então a espera de duas
 # horas fazia esta janela (04:00) desistir todo dia enquanto o daily das 02:00
 # ainda rodava — e sem poda o catalog.db dobrou (3,0 GB → 6,6 GB em 24 h). Seis
-# horas cobrem o pior caso medido com folga e ainda terminam antes do daily das
-# 14:00; perder a poda é mais caro do que esperar.
+# horas cobrem o pior caso medido com folga (o daily agora começa à 00:00);
+# perder a poda é mais caro do que esperar.
 LOCK_WAIT="${STREAMWORKS_RETENTION_LOCK_WAIT:-21600}"
 LOG_MAX_AGE_DAYS="${STREAMWORKS_LOG_MAX_AGE_DAYS:-14}"
 ARCHIVE_MAX_AGE_DAYS="${STREAMWORKS_ARCHIVE_MAX_AGE_DAYS:-60}"

@@ -222,16 +222,18 @@ Etapa '${stage_name}' também falhou (exit ${rc})."
 # Um único ``daily`` mantém fetch, merge, normalize, validate, perfis e
 # dashboard no mesmo run_id e publica snapshot/current.json atomicamente. Os
 # estágios separados não conseguiam produzir essa geração consistente.
-# A rodada das 02:00 atualiza descoberta diariamente para ampliar e refrescar
-# a malha. A rodada das 14:00 reaproveita o inventário e evita crawler
-# duplicado. ``weekly`` preserva o comportamento antigo de sábado.
+# Só a rodada agendada da meia-noite (slot daily-00) faz descoberta; disparos
+# manuais reaproveitam o inventário e evitam crawler duplicado. O slot, e não
+# a hora, decide: um run que esperou o lock passa da meia-noite e ainda conta.
+# ``weekly`` preserva o comportamento antigo de sábado.
 TODAY_DOW="$(now +%u)"  # 1=Seg ... 7=Dom
-RUN_HOUR="$(now +%H)"
+SCHEDULED_RUN="no"
+[ "$RUN_SLOT" = "daily-00" ] && SCHEDULED_RUN="yes"
 DISCOVERY_SCHEDULE="${STREAMWORKS_DISCOVERY_SCHEDULE:-daily}"
 INCLUDE_DISCOVERY="no"
 case "$DISCOVERY_SCHEDULE" in
-  daily)  [ "$RUN_HOUR" = "02" ] && INCLUDE_DISCOVERY="yes" ;;
-  weekly) [ "$RUN_HOUR" = "02" ] && [ "$TODAY_DOW" = "6" ] && INCLUDE_DISCOVERY="yes" ;;
+  daily)  [ "$SCHEDULED_RUN" = "yes" ] && INCLUDE_DISCOVERY="yes" ;;
+  weekly) [ "$SCHEDULED_RUN" = "yes" ] && [ "$TODAY_DOW" = "6" ] && INCLUDE_DISCOVERY="yes" ;;
   always) INCLUDE_DISCOVERY="yes" ;;
   off)    ;;
   *) echo "STREAMWORKS_DISCOVERY_SCHEDULE inválido: $DISCOVERY_SCHEDULE" >&2; exit 2 ;;

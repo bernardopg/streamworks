@@ -80,7 +80,7 @@ Nunca versione `.env` nem `runner/config/config.toml`.
 
 | Serviço | Função |
 | --- | --- |
-| `scheduler` | daily 02:00/14:00, full sábado 06:30, watchdog, backup, retenção, source-health, host-block e status por minuto |
+| `scheduler` | daily 00:00, full sábado 06:30, watchdog, backup, retenção, source-health, host-block e status por minuto |
 | `control-room` | API do Hub publicada apenas em `127.0.0.1:8472`; internamente também atende o gateway |
 | `gateway` | playlists/dashboard protegidos por token e três rotas read-only do catálogo em `127.0.0.1:8080` |
 | `tor` | SOCKS5 interno para o preset Tor; o daily normal continua com saída direta |

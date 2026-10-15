@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Watchdog do pipeline StreamWorks — roda no contêiner scheduler do backend
-# Docker local às 09:00 e 21:00 (America/Sao_Paulo), depois das duas janelas
-# diárias. Alerta no Telegram quando algo está errado;
+# Docker local às 09:00 e 21:00 (America/Sao_Paulo); o daily único começa à
+# 00:00. Alerta no Telegram quando algo está errado;
 # silencioso quando tudo ok (sem spam).
 #
 # Checagens:

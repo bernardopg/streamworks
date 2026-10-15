@@ -970,7 +970,7 @@ def preset_menu(kind: str) -> tuple[str, list]:
         usage = "Texto: /full <preset> [force] (force ignora o cooldown de 6h)."
     else:
         title = "🚀 Pipeline diário — escolha o preset"
-        detail = "Fetch, validação com cache e publicação; o mesmo run das 02:00/14:00."
+        detail = "Fetch, validação com cache e publicação; o mesmo run da 00:00."
         usage = "Texto: /trigger <preset>."
     text = (
         f"{title}\n\n{detail}\n"

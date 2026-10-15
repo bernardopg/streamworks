@@ -23,7 +23,7 @@ tools/ci/droplet.sh snapshot   # snapshot completo na DO
 
 | Quando (Berlim) | O quê |
 |---|---|
-| 02:00 e 14:00 | `run_pipeline_remote.sh` — `daily` com um único `run_id`, snapshot atômico e preset overnight; a rodada das 02:00 atualiza a descoberta |
+| 00:00 | `run_pipeline_remote.sh` — `daily` com um único `run_id` e snapshot atômico; a rodada agendada (slot `daily-00`) atualiza a descoberta |
 | sáb 06:30 | `run_full_validation_remote.sh` — cache novo, probe exaustivo e publicação atômica pelo `daily` |
 | 09:00 e 21:00 | `watchdog.sh` — alerta se pipeline falhou, disco ≥80% ou queda >30% de streams |
 | sex 05:30 | `source_health_remote.sh` — quarentena, revival e tendências das fontes |

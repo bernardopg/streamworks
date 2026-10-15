@@ -118,7 +118,7 @@ def test_maintenance_failures_have_notifications_and_nonzero_status() -> None:
     assert "STREAMWORKS_SOURCE_HEALTH_LOCK_WAIT:-14400" in source_health
     assert 'exit "$summary_rc"' in source_health
     assert '"$NOTIFY" --error "Saúde das fontes falhou"' in source_health
-    assert "Discovery roda diariamente às 02:00" in source_health
+    assert "Discovery roda diariamente às 00:00" in source_health
 
 
 def test_full_validation_messages_use_real_newlines_and_long_lock_wait() -> None:

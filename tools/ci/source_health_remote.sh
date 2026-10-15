@@ -144,7 +144,7 @@ echo "$SUMMARY"
 if [ -x "$NOTIFY" ]; then
   if [ "$summary_rc" -eq 0 ]; then
     "$NOTIFY" --info "Saúde das fontes" "${SUMMARY}
-Discovery roda diariamente às 02:00; esta análise ocorre após o daily de sexta." || true
+Discovery roda diariamente às 00:00; esta análise ocorre após o daily de sexta." || true
   else
     "$NOTIFY" --error "Saúde das fontes falhou" "${SUMMARY}
 Uma ou mais análises falharam; veja logs/source-health.log." || true
