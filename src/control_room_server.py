@@ -2865,6 +2865,7 @@ class HlsRelay:
         self.library_path: Path | None = None
         self.allowed_urls: set[str] = set()
         self.dynamic_urls: set[str] = set()
+        self.playback_aliases: dict[str, str] = {}
         # Filmes e episódios não estão na playlist live; o catálogo VOD responde
         # por eles. None = só a playlist live.
         self.catalog_lookup = catalog_lookup
@@ -2897,6 +2898,12 @@ class HlsRelay:
             for entry in parse_playlist_file(path)
             if self._is_http_url(entry.url.strip())
         }
+        self.playback_aliases = {
+            playback: original
+            for playback, original in self.playback_aliases.items()
+            if original in self.allowed_urls
+            or (self.catalog_lookup is not None and self.catalog_lookup(original))
+        }
 
     def _is_http_url(self, url: str) -> bool:
         parsed = urlparse(url)
@@ -2907,9 +2914,10 @@ class HlsRelay:
         if not self._is_http_url(url):
             return False
         self.refresh()
-        if url in self.allowed_urls or url in self.dynamic_urls:
+        original = self.playback_aliases.get(url, url)
+        if original in self.allowed_urls or url in self.dynamic_urls:
             return True
-        if self.catalog_lookup is not None and self.catalog_lookup(url):
+        if self.catalog_lookup is not None and self.catalog_lookup(original):
             self.remember(url)
             return True
         return False
@@ -2917,6 +2925,10 @@ class HlsRelay:
     def remember(self, url: str) -> None:
         if self._is_http_url(url):
             self.dynamic_urls.add(url)
+
+    def remember_playback(self, original: str, playback: str) -> None:
+        self.playback_aliases[playback] = original
+        self.remember(playback)
 
     def proxy_path(self, url: str) -> str:
         self.remember(url)
@@ -3149,6 +3161,7 @@ _MUTATING_PATHS = {
     "/api/validate",
     "/api/cancel",
     "/api/config/save",
+    "/api/runtime-settings",
     "/api/run-history/activate",
     *_PIPELINE_ENDPOINTS,
 }
@@ -3169,7 +3182,6 @@ def _is_trusted_client_host(hostname: str) -> bool:
     O range CGNAT 100.64.0.0/10 (RFC 6598) é tratado como confiável porque é
     o endereçamento usado pela Tailscale/VPN mesh na LAN doméstica — sem isso,
     o iPad acessando via IP da Tailscale tomaria 403 em todo endpoint.
-    "/api/runtime-settings",
     """
     host = (hostname or "").lower()
     if host in _LOCAL_ORIGIN_HOSTS:
@@ -3684,7 +3696,9 @@ def _send_upstream_stream(
     content_type: str,
     content_range: str | None,
     accept_ranges: str | None,
+    reopen: Callable | None = None,
 ) -> None:
+    current = response
     try:
         handler.send_response(status)
         handler.send_header("Content-Type", content_type)
@@ -3700,17 +3714,111 @@ def _send_upstream_stream(
         if accept_ranges:
             handler.send_header("Accept-Ranges", accept_ranges)
         handler.end_headers()
+        failures = 0
+        pending = bytearray()
+        packet_size = 0
         while True:
-            chunk = response.read(PROXY_CHUNK_SIZE)
-            if not chunk:
+            if current is not None:
+                try:
+                    chunk = getattr(current, "read1", current.read)(PROXY_CHUNK_SIZE)
+                except (TimeoutError, URLError, OSError):
+                    if reopen is None:
+                        raise
+                    chunk = b""
+                if chunk:
+                    if reopen is not None and packet_size >= 0:
+                        failures = 0
+                        pending.extend(chunk)
+                        if not packet_size:
+                            sync = _find_ts_sync(pending)
+                            if sync is None:
+                                if len(pending) < _TS_SYNC_SEARCH_LIMIT:
+                                    continue
+                                # Não é TS: repassa como veio, sem alinhar.
+                                print(
+                                    "[playback] TS: sem sync, repasse cru",
+                                    file=sys.stderr,
+                                )
+                                packet_size = -1
+                                chunk = bytes(pending)
+                                pending.clear()
+                            else:
+                                packet_size, start = sync
+                                del pending[:start]
+                        if packet_size > 0:
+                            complete = len(pending) // packet_size * packet_size
+                            chunk = bytes(pending[:complete])
+                            del pending[:complete]
+                        if not chunk:
+                            continue
+                    handler.wfile.write(chunk)
+                    if reopen is not None:
+                        handler.wfile.flush()
+                    failures = 0
+                    continue
+            if reopen is None:
                 break
-            handler.wfile.write(chunk)
+            if current is not None:
+                current.close()
+                current = None
+            # Uma conexão pode terminar no meio dos 188/192/204 bytes do pacote.
+            pending.clear()
+            packet_size = min(packet_size, 0)
+            if failures >= 6:
+                print("[playback] TS: limite de reconexoes sem dados", file=sys.stderr)
+                break
+            failures += 1
+            print(f"[playback] TS: reconexao {failures}", file=sys.stderr)
+            time.sleep(min(3, 0.25 * 2 ** (failures - 1)))
+            try:
+                current = reopen()
+                if not _is_continuous_ts(current):
+                    break
+            except HTTPError as exc:
+                exc.close()
+            except (URLError, OSError):
+                pass
     except (BrokenPipeError, ConnectionResetError):
         return
+    finally:
+        if current is not None and current is not response:
+            current.close()
+
+
+# (tamanho do pacote, deslocamento do 0x47): TS, M2TS com timestamp, TS+FEC.
+_TS_LAYOUTS = ((188, 0), (192, 4), (204, 0))
+_TS_SYNC_SEARCH_LIMIT = 64 * 1024
+
+
+def _find_ts_sync(buf: bytes | bytearray) -> tuple[int, int] | None:
+    """Tamanho e início do primeiro trecho com três pacotes TS seguidos.
+
+    O sync pode não estar no byte zero (lixo antes do primeiro pacote); o
+    demuxer do navegador só procura uma vez, então o alinhamento é feito aqui.
+    """
+    sync = buf.find(0x47)
+    while sync >= 0:
+        for size, offset in _TS_LAYOUTS:
+            start = sync - offset
+            last = sync + size * 2
+            if start >= 0 and last < len(buf) and buf[sync + size] == buf[last] == 0x47:
+                return size, start
+        sync = buf.find(0x47, sync + 1)
+    return None
+
+
+def _is_continuous_ts(response) -> bool:
+    return (
+        response.status == HTTPStatus.OK
+        and not response.headers.get("Content-Length")
+        and not response.headers.get("Content-Range")
+        and response.headers.get_content_type()
+        in {"video/mp2t", "video/mpeg", "audio/mp2t", "application/octet-stream"}
+    )
 
 
 def hls_proxy_response(
-    handler: BaseHTTPRequestHandler, relay: HlsRelay, url: str
+    handler: BaseHTTPRequestHandler, relay: HlsRelay, url: str, *, live: bool = False
 ) -> None:
     url = url.strip()
     if not relay.is_allowed(url):
@@ -3734,7 +3842,8 @@ def hls_proxy_response(
 
     try:
         request = Request(url, headers=headers)
-        with urlopen(request, timeout=PROXY_TIMEOUT) as response:
+        timeout = min(PROXY_TIMEOUT, 8) if live else PROXY_TIMEOUT
+        with urlopen(request, timeout=timeout) as response:
             final_url = response.geturl() or url
             content_type = (
                 response.headers.get_content_type() or "application/octet-stream"
@@ -3754,6 +3863,11 @@ def hls_proxy_response(
                     content_type=content_type,
                     content_range=content_range,
                     accept_ranges=accept_ranges,
+                    reopen=(
+                        (lambda: urlopen(request, timeout=timeout))
+                        if live and not range_header and _is_continuous_ts(response)
+                        else None
+                    ),
                 )
                 return
     except HTTPError as exc:
@@ -3823,6 +3937,58 @@ def _probe_error_code(exc: Exception) -> str:
     return "network"
 
 
+# host -> (painel serve HLS, expira em): só o primeiro canal de um painel
+# sem HLS paga a tentativa; os demais vão direto ao probe do TS.
+_origin_hls_hosts: dict[str, tuple[bool, float]] = {}
+_ORIGIN_HLS_TTL = 30 * 60
+
+
+def _probe_origin_hls(url: str, relay: HlsRelay, runtime, headers: dict) -> dict | None:
+    """Painéis Xtream também oferecem HLS; não presuma que todo .ts é infinito.
+
+    Medido em 2026-10-15: a conta com ``active_cons`` 8 para ``max_connections``
+    3 derrubava cada conexão TS em 2–3 s, enquanto o ``.m3u8`` do mesmo canal
+    rendeu 90 s seguidos sem falha de segmento.
+    """
+    parsed = urlparse(url)
+    if not re.fullmatch(r"/(?:live/)?[^/]+/[^/]+/\d+\.ts", parsed.path, re.I):
+        return None
+    known = _origin_hls_hosts.get(parsed.netloc)
+    if known and not known[0] and known[1] > runtime.now():
+        return None
+    candidate = parsed._replace(path=parsed.path[:-3] + ".m3u8").geturl()
+    # Range de 1 KiB do probe TS truncaria o manifesto ou levaria a 416.
+    headers = {k: v for k, v in headers.items() if k.lower() != "range"}
+    _origin_hls_hosts[parsed.netloc] = (False, runtime.now() + _ORIGIN_HLS_TTL)
+    try:
+        with runtime.open_url(
+            Request(candidate, headers=headers), timeout=min(PROXY_TIMEOUT, 3)
+        ) as response:
+            final = response.geturl() or candidate
+            raw = response.read(min(PROXY_MANIFEST_LIMIT, 8192))
+            manifest = raw.decode("utf-8-sig", errors="replace").lstrip()
+            if not manifest.startswith("#EXTM3U") or not (
+                "#EXT-X-STREAM-INF:" in manifest
+                or ("#EXT-X-TARGETDURATION:" in manifest and "#EXTINF:" in manifest)
+            ):
+                return None
+            _origin_hls_hosts[parsed.netloc] = (True, runtime.now() + _ORIGIN_HLS_TTL)
+            relay.remember_playback(url, candidate)
+            relay.remember(final)
+            return {
+                "ok": True,
+                "status": int(response.status),
+                "contentType": "application/x-mpegurl",
+                "finalUrl": final,
+                "playbackUrl": candidate,
+            }
+    except HTTPError as exc:
+        exc.close()
+    except (URLError, OSError, ValueError):
+        pass
+    return None
+
+
 def stream_probe_response(
     handler: BaseHTTPRequestHandler,
     relay: HlsRelay,
@@ -3859,6 +4025,9 @@ def stream_probe_response(
             "Range": "bytes=0-1023",
         },
     )
+    if preferred := _probe_origin_hls(url, relay, runtime, dict(req.header_items())):
+        json_response(handler, preferred)
+        return
     try:
         with runtime.open_url(req, timeout=PROXY_TIMEOUT) as response:
             final_url = response.geturl() or url
@@ -4097,6 +4266,10 @@ def _count_damage_markers(stderr: str) -> int:
 
 _transcode_sessions: dict[str, dict] = {}
 _transcode_lock = threading.Lock()
+_transcode_start_lock = threading.Lock()
+# Reinícios seguidos de um live que morre antes de 60 s; depois disso a
+# playlist para de crescer e o player troca de caminho/fonte.
+_TRANSCODE_MAX_RESTARTS = 6
 
 
 def _gc_transcode_sessions(*, runtime: ControlRoomRuntime | None = None) -> None:
@@ -4127,7 +4300,46 @@ def _transcode_gc_loop() -> None:
         _gc_transcode_sessions()
 
 
+def _capture_transcode_errors(pipe, errors: collections.deque) -> None:
+    """Drena stderr sem bloquear o FFmpeg nem guardar URLs/um log ilimitado."""
+    try:
+        for raw in pipe:
+            line = re.sub(
+                r"https?://\S+", "<URL>", raw.decode(errors="replace")
+            ).strip()[:512]
+            if line:
+                errors.append(line)
+                print(f"[playback] ffmpeg: {line}", file=sys.stderr)
+    finally:
+        pipe.close()
+
+
+def _start_transcode_process(cmd: list[str], runtime, errors: collections.deque):
+    proc = runtime.popen(
+        cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, start_new_session=True
+    )
+    pipe = getattr(proc, "stderr", None)
+    if pipe is not None:
+        threading.Thread(
+            target=_capture_transcode_errors, args=(pipe, errors), daemon=True
+        ).start()
+    return proc
+
+
 def _get_or_start_transcode_session(
+    ffmpeg: str,
+    url: str,
+    *,
+    vod: bool = False,
+    runtime: ControlRoomRuntime | None = None,
+) -> str:
+    # Probes demoram: outro reload não pode abrir uma segunda conexão à fonte.
+    # O lock de leitura das sessões fica livre para servir segmentos existentes.
+    with _transcode_start_lock:
+        return _start_transcode_session(ffmpeg, url, vod=vod, runtime=runtime)
+
+
+def _start_transcode_session(
     ffmpeg: str,
     url: str,
     *,
@@ -4163,7 +4375,24 @@ def _get_or_start_transcode_session(
                 if vod and proc is not None and proc.returncode == 0:
                     sess["last_access"] = runtime.now()
                     return sid
-                # Sessão morta: será coletada pelo GC; cria uma nova abaixo.
+                if not vod:
+                    # append_list relê a playlist existente e marca a descontinuidade;
+                    # outra sessão aqui faria MEDIA-SEQUENCE voltar a zero.
+                    # Cada reload da playlist chega aqui: origem morta não pode
+                    # virar um FFmpeg novo a cada poucos segundos.
+                    now = runtime.now()
+                    restarted = sess.get("restarted_at", sess.get("started", now))
+                    restarts = 0 if now - restarted > 60 else sess.get("restarts", 0)
+                    sess["last_access"] = now
+                    if restarts < _TRANSCODE_MAX_RESTARTS and now - restarted >= min(
+                        30, 2**restarts
+                    ):
+                        sess["proc"] = _start_transcode_process(
+                            sess["cmd"], runtime, sess["errors"]
+                        )
+                        sess["restarts"] = restarts + 1
+                        sess["restarted_at"] = now
+                    return sid
         if vod:
             # ponytail: um espectador de VOD por vez. Contas Xtream limitam
             # conexões; o filme anterior não pode seguir baixando. Com vários
@@ -4230,6 +4459,18 @@ def _get_or_start_transcode_session(
         ]
     else:
         input_args = [
+            "-reconnect",
+            "1",
+            "-reconnect_streamed",
+            "1",
+            "-reconnect_delay_max",
+            "5",
+            # EOF de segmento HLS é normal; EOF de TS contínuo exige reabertura.
+            *(
+                []
+                if urlparse(url).path.lower().endswith((".m3u8", ".m3u"))
+                else ["-reconnect_at_eof", "1"]
+            ),
             # Input MPEG-TS cru: PTS faltante e frames corrompidos derrubariam o
             # segmentador; tolere e regenere timestamps antes do -i.
             "-fflags",
@@ -4275,17 +4516,15 @@ def _get_or_start_transcode_session(
         "+resend_headers",
         str(playlist),
     ]
-    proc = runtime.popen(
-        cmd,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        start_new_session=True,
-    )
+    errors: collections.deque[str] = collections.deque(maxlen=8)
+    proc = _start_transcode_process(cmd, runtime, errors)
     with _transcode_lock:
         _transcode_sessions[sid] = {
             "url": url,
             "url_key": url_key,
             "proc": proc,
+            "cmd": cmd,
+            "errors": errors,
             "dir": sess_dir,
             "playlist": playlist,
             "started": runtime.now(),
@@ -5117,7 +5356,12 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
 
             if parsed.path == "/hls-proxy":
                 query = parse_qs(parsed.query)
-                hls_proxy_response(self, relay, query.get("url", [""])[0])
+                hls_proxy_response(
+                    self,
+                    relay,
+                    query.get("url", [""])[0],
+                    live=query.get("live", [""])[0] == "1",
+                )
                 return
 
             if parsed.path == "/api/probe":
@@ -5194,6 +5438,10 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                     stats_payload["latest_validation"] = _latest_validation_report()
                     stats_payload["source"] = "local"
                 json_response(self, stats_payload)
+                return
+
+            if parsed.path == "/api/runtime-settings":
+                json_response(self, runtime_settings.payload(CONFIG_DIR))
                 return
 
             if parsed.path.startswith("/api/config/"):
@@ -5402,6 +5650,11 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                     )
                     return
 
+                if parsed.path == "/api/runtime-settings":
+                    result = runtime_settings.save(CONFIG_DIR, payload.get("env"))
+                    json_response(self, result, status=200 if result["ok"] else 400)
+                    return
+
                 if parsed.path == "/api/config/save":
                     name = str(payload.get("name", "")).strip()
                     result = _save_config(
@@ -5448,10 +5701,6 @@ def _config_payload(name: str) -> dict:
     if fmt == "json":
         try:
             return {
-            if parsed.path == "/api/runtime-settings":
-                json_response(self, runtime_settings.payload(CONFIG_DIR))
-                return
-
                 "ok": True,
                 "name": name,
                 "format": "json",
@@ -5658,11 +5907,6 @@ def latest_run_insights() -> dict[str, object]:
                         norm.get("canonical_groups_applied", 0)
                     ),
                     "distinct_groups": len(counts) if isinstance(counts, dict) else 0,
-                if parsed.path == "/api/runtime-settings":
-                    result = runtime_settings.save(CONFIG_DIR, payload.get("env"))
-                    json_response(self, result, status=200 if result["ok"] else 400)
-                    return
-
                     "top_groups": [[name, int(value)] for name, value in top_groups],
                 }
                 date_seen = True

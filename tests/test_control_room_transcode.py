@@ -3,6 +3,10 @@
 from __future__ import annotations
 
 import io
+import json
+from concurrent.futures import ThreadPoolExecutor
+import threading
+import time
 import socket
 import subprocess
 from http import HTTPStatus
@@ -47,6 +51,9 @@ class Relay:
 
     def remember(self, url):
         self.remembered.append(url)
+
+    def remember_playback(self, original, playback):
+        self.remember(playback)
 
 
 class Response:
@@ -119,6 +126,7 @@ class Runtime:
 @pytest.fixture(autouse=True)
 def _clear_sessions(monkeypatch, tmp_path):
     crs._transcode_sessions.clear()
+    monkeypatch.setattr(crs, "_origin_hls_hosts", {})
     monkeypatch.setattr(crs, "TRANSCODE_HLS_DIR", tmp_path / "transcode")
     yield
     crs._transcode_sessions.clear()
@@ -144,6 +152,83 @@ def test_probe_success_http_error_and_forbidden() -> None:
         handler, Relay(), "https://stream.test", runtime=Runtime(responses=[error])
     )
     assert b'"status": 404' in handler.wfile.getvalue()
+
+
+@pytest.mark.parametrize("valid", [True, False])
+def test_probe_negotiates_verified_origin_hls_without_rewriting_catalog(valid):
+    class Candidate(Response):
+        def read(self, limit):
+            assert limit <= 8192
+            return (
+                b"#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXTINF:4,\nseg.ts\n"
+                if valid
+                else b"not HLS"
+            )
+
+    original = "https://provider.test/live/user/pass/71911.ts?key=value"
+    canonical = original.replace(".ts?", ".m3u8?")
+    runtime = Runtime(
+        responses=[
+            Candidate("https://edge.test/index.m3u8", "application/x-mpegurl"),
+            Response(),
+        ]
+    )
+    requests = []
+    open_url = runtime.open_url
+
+    def recording_open(request, **kwargs):
+        requests.append(request.full_url)
+        return open_url(request, **kwargs)
+
+    runtime.open_url = recording_open
+    handler, relay = Handler(), Relay()
+    crs.stream_probe_response(handler, relay, original, runtime=runtime)
+    payload = json.loads(handler.wfile.getvalue())
+    assert requests[0] == canonical
+    if valid:
+        assert payload["playbackUrl"] == canonical
+        assert payload["contentType"] == "application/x-mpegurl"
+        assert relay.remembered == [canonical, "https://edge.test/index.m3u8"]
+        assert len(requests) == 1
+    else:
+        assert "playbackUrl" not in payload
+        assert requests == [canonical, original]
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        URLError("offline"),
+        HTTPError("https://x", 404, "missing", {}, None),
+        ValueError("invalid"),
+    ],
+)
+def test_hls_negotiation_failure_preserves_original_ts(failure):
+    runtime = Runtime(responses=[failure, Response()])
+    handler = Handler()
+    crs.stream_probe_response(
+        handler, Relay(), "https://provider.test/user/pass/42.ts", runtime=runtime
+    )
+    assert json.loads(handler.wfile.getvalue())["ok"]
+
+
+def test_hls_negotiation_drops_range_and_skips_host_without_hls():
+    class Recording(Runtime):
+        def open_url(self, request, *, timeout):
+            seen.append((request.full_url, request.get_header("Range"), timeout))
+            return super().open_url(request, timeout=timeout)
+
+    seen = []
+    runtime = Recording(responses=[URLError("sem hls"), Response(), Response()])
+    for channel in ("1", "2"):
+        crs.stream_probe_response(
+            Handler(), Relay(), f"https://panel.test/u/p/{channel}.ts", runtime=runtime
+        )
+    candidate, probe_one, probe_two = seen
+    assert candidate == ("https://panel.test/u/p/1.m3u8", None, 3)
+    # O segundo canal do mesmo painel não paga outra tentativa de HLS.
+    assert probe_one[0].endswith("/1.ts") and probe_two[0].endswith("/2.ts")
+    assert probe_one[1] == "bytes=0-1023"
 
 
 def test_probe_curl_fallback_success_and_failure_codes() -> None:
@@ -229,6 +314,100 @@ def test_transcode_session_create_reuse_and_gc(monkeypatch, tmp_path: Path) -> N
     assert runtime.proc.terminated is True
     assert sid not in crs._transcode_sessions
     assert not session_dir.exists()
+
+
+@pytest.mark.parametrize("suffix", ["live.ts", "live.m3u8"])
+def test_live_transcode_reconnects_without_looping_hls_segments(monkeypatch, suffix):
+    runtime = Runtime()
+    monkeypatch.setattr(crs, "_probe_codecs", lambda *_a, **_k: ("h264", "aac"))
+    monkeypatch.setattr(crs, "_video_bitstream_is_damaged", lambda *_a, **_k: False)
+    crs._get_or_start_transcode_session(
+        "/bin/ffmpeg", f"https://stream.test/{suffix}", runtime=runtime
+    )
+    cmd = runtime.commands[0][0]
+    assert cmd[cmd.index("-reconnect") + 1] == "1"
+    assert cmd[cmd.index("-reconnect_streamed") + 1] == "1"
+    assert ("-reconnect_at_eof" in cmd) == suffix.endswith(".ts")
+    assert cmd.index("-reconnect") < cmd.index("-i")
+    assert runtime.commands[0][1]["stderr"] == subprocess.PIPE
+
+
+def test_live_restart_keeps_playlist_and_does_not_probe_again(monkeypatch):
+    runtime = Runtime()
+    monkeypatch.setattr(crs, "_probe_codecs", lambda *_a, **_k: ("h264", "aac"))
+    monkeypatch.setattr(crs, "_video_bitstream_is_damaged", lambda *_a, **_k: False)
+    url = "https://stream.test/live.ts"
+    sid = crs._get_or_start_transcode_session("/bin/ffmpeg", url, runtime=runtime)
+    playlist = crs._transcode_sessions[sid]["playlist"]
+    playlist.write_text("#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:20\n")
+    runtime.proc.returncode = 0  # FFmpeg pode devolver zero apesar do corte HTTP.
+    runtime.clock += 1  # primeiro reinício respeita o backoff de 1 s
+    monkeypatch.setattr(crs, "_probe_codecs", lambda *_a, **_k: pytest.fail("reprobe"))
+    assert (
+        crs._get_or_start_transcode_session("/bin/ffmpeg", url, runtime=runtime) == sid
+    )
+    assert len(runtime.commands) == 2
+    assert runtime.commands[0][0] == runtime.commands[1][0]
+    assert playlist.read_text().endswith("SEQUENCE:20\n")
+
+
+def test_dead_live_restarts_with_backoff_and_limit(monkeypatch):
+    runtime = Runtime()
+    runtime.step = 0
+    monkeypatch.setattr(crs, "_probe_codecs", lambda *_a, **_k: ("h264", "aac"))
+    monkeypatch.setattr(crs, "_video_bitstream_is_damaged", lambda *_a, **_k: False)
+    url = "https://stream.test/live.ts"
+    crs._get_or_start_transcode_session("/bin/ffmpeg", url, runtime=runtime)
+    runtime.proc.returncode = 1
+    starts = []
+    for _ in range(200):
+        # reload da playlist a cada 0,5 s com a origem sempre morta
+        runtime.clock += 0.5
+        before = len(runtime.commands)
+        crs._get_or_start_transcode_session("/bin/ffmpeg", url, runtime=runtime)
+        if len(runtime.commands) > before:
+            starts.append(runtime.clock)
+    assert len(starts) == crs._TRANSCODE_MAX_RESTARTS
+    gaps = [b - a for a, b in zip(starts, starts[1:])]
+    assert gaps == sorted(gaps) and gaps[0] >= 2
+    # Um live que tocou mais de 60 s volta a ter reinícios disponíveis.
+    runtime.clock += 61
+    crs._get_or_start_transcode_session("/bin/ffmpeg", url, runtime=runtime)
+    assert len(runtime.commands) == 1 + crs._TRANSCODE_MAX_RESTARTS + 1
+
+
+def test_simultaneous_manifest_requests_share_one_upstream(monkeypatch):
+    runtime = Runtime()
+    barrier = threading.Barrier(2)
+
+    def probe(*_args, **_kwargs):
+        time.sleep(0.05)
+        return "h264", "aac"
+
+    monkeypatch.setattr(crs, "_probe_codecs", probe)
+    monkeypatch.setattr(crs, "_video_bitstream_is_damaged", lambda *_a, **_k: False)
+
+    def open_manifest():
+        barrier.wait(timeout=2)
+        return crs._get_or_start_transcode_session(
+            "/bin/ffmpeg", "https://stream.test/live.ts", runtime=runtime
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [pool.submit(open_manifest) for _ in range(2)]
+        ids = [future.result(timeout=3) for future in futures]
+    assert ids[0] == ids[1]
+    assert len(runtime.commands) == 1
+
+
+def test_transcode_errors_are_bounded_and_redacted(capsys):
+    errors = crs.collections.deque(maxlen=8)
+    pipe = io.BytesIO(b"\n" + b"error https://provider.test/secret/live.ts\n" * 12)
+    crs._capture_transcode_errors(pipe, errors)
+    assert pipe.closed
+    assert len(errors) == 8
+    assert list(errors) == ["error <URL>"] * 8
+    assert "secret" not in capsys.readouterr().err
 
 
 def test_transcode_session_vod_playlist_completa_e_conexao_unica(

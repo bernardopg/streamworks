@@ -457,6 +457,7 @@ export interface RemoteStatusResponse {
 }
 
 export interface StreamProbeResult {
+  playbackUrl?: string
   playbackContext?: string;
   ok: boolean;
   status?: number;

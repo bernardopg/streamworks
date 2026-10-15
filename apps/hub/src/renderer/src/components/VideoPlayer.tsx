@@ -53,6 +53,10 @@ const PTS_OVERLAP_THRESHOLD = 150
 // timeout; percorrer as seis variantes de um canal popular deixaria o usuário
 // dois minutos e meio olhando para um spinner.
 const MAX_AUTO_SOURCE_FALLBACKS = 3
+// Cobre as seis reconexões do relay (~10 s de espera somada) sem deixar a
+// tela parada pelos 20 s anteriores.
+const LIVE_STALL_TIMEOUT_MS = 12000
+const LIVE_GAP_JUMP_MAX_S = 5
 
 function destroyMpegts(player: mpegts.Player): void {
   try {
@@ -325,7 +329,9 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
     setStreamNote('')
     streamNoteDismissedRef.current = false
 
-    const url = channel.url.trim()
+    let url = channel.url.trim()
+    // TS original quando o probe trocou para o HLS da mesma origem.
+    let negotiatedFrom: string | null = null
     const kind = detectKind(url)
     let playbackContext: string | undefined
     let proxied = proxyUrl(url)
@@ -389,6 +395,10 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
       }
 
       playbackContext = probe.playbackContext
+      if (probe.playbackUrl && probe.playbackUrl !== url) {
+        negotiatedFrom = url
+        url = probe.playbackUrl
+      }
       proxied = proxyUrl(url, playbackContext)
 
       // Content-Type do servidor é mais confiável que a extensão da URL
@@ -412,7 +422,9 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
 
       const statusLabel = probe.status ? `HTTP ${probe.status}` : 'origem respondeu'
       const ctLabel = probe.contentType ? ` · ${probe.contentType.split(';')[0]}` : ''
-      const kindInfo = effectiveKind !== kind ? ` → detectado como ${kindLabel(effectiveKind)}` : ''
+      const kindInfo = negotiatedFrom
+        ? ' → HLS da própria origem'
+        : effectiveKind !== kind ? ` → detectado como ${kindLabel(effectiveKind)}` : ''
       setConnectionNote(`${kindLabel(kind)} · ${statusLabel}${ctLabel}${kindInfo}`)
     }
 
@@ -427,9 +439,43 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
       )
     )
 
+    let recoverLive = finalError
+    let monitoringLive = false
     const markReady = () => {
       if (!stillCurrent()) return
       setStatus('playing')
+      if (isVod || monitoringLive) return
+      monitoringLive = true
+      let position = video.currentTime
+      let lastProgress = Date.now()
+      const onEnded = () => recoverLive('A transmissão ao vivo terminou inesperadamente.')
+      video.addEventListener('ended', onEnded)
+      const timer = window.setInterval(() => {
+        if (!stillCurrent()) return
+        const now = Date.now()
+        if (video.paused || video.seeking || Math.abs(video.currentTime - position) > 0.05) {
+          position = video.currentTime
+          lastProgress = now
+          return
+        }
+        // Reconexão do proxy ou segmento perdido deixam um buraco curto no
+        // buffer; o Chromium para nele em vez de saltar.
+        for (let i = 0; i < video.buffered.length; i++) {
+          const start = video.buffered.start(i)
+          if (start > video.currentTime && start - video.currentTime < LIVE_GAP_JUMP_MAX_S) {
+            video.currentTime = start + 0.05
+            return
+          }
+        }
+        if (now - lastProgress >= LIVE_STALL_TIMEOUT_MS) {
+          recoverLive(`A transmissão ao vivo ficou sem avançar por ${LIVE_STALL_TIMEOUT_MS / 1000} segundos.`)
+        }
+      }, 1000)
+      loadCleanupRef.current.push(() => {
+        window.clearInterval(timer)
+        video.removeEventListener('ended', onEnded)
+        monitoringLive = false
+      })
     }
 
     const tryMpegTs = async (src: string, onFail: () => void) => {
@@ -453,10 +499,17 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
         video.removeEventListener('loadeddata', onLoadedData)
         for (const cleanup of loadCleanupRef.current.splice(0)) cleanup()
         if (mpegtsRef.current) { destroyMpegts(mpegtsRef.current); mpegtsRef.current = null }
+        recoverLive = finalError
         onFail()
       }
+      recoverLive = failOnce
       const onLoadedData = () => {
         clearStartupTimer()
+        // A origem envia um cache inicial (~20 s); abre perto da borda uma vez.
+        if (!isVod && video.buffered.length) {
+          const edge = video.buffered.end(video.buffered.length - 1)
+          if (edge - video.currentTime > 6) video.currentTime = edge - 3
+        }
         markReady()
       }
       // Quando o <video> entra em erro (.error != null), o append loop do
@@ -471,24 +524,30 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
       let ptsCount = 0
       const onMpegtsLog = (type: unknown, str: unknown) => {
         if (type !== 'warn' || typeof str !== 'string') return
-        if (!str.includes(PTS_OVERLAP_NEEDLE)) return
-        if (streamNoteDismissedRef.current) return
+        const repeatedDts = str.includes('dtsCorrection:') && str.includes('overlap.')
+        if (!str.includes(PTS_OVERLAP_NEEDLE) && !repeatedDts) return
+        if (streamNoteDismissedRef.current && !repeatedDts) return
         const now = Date.now()
         if (now - ptsWindowStart > PTS_OVERLAP_WINDOW_MS) { ptsWindowStart = now; ptsCount = 0 }
         ptsCount += 1
         if (ptsCount >= PTS_OVERLAP_THRESHOLD) {
+          // O cache repetido pode virar DTS negativo e um salto de 2^32 ms no MSE.
+          if (repeatedDts) { failOnce(); return }
           setStreamNote('Áudio com timestamps sobrepostos — fonte instável. Considere outra fonte ou canal.')
           ptsWindowStart = now
           ptsCount = 0
         }
       }
       const player = mpegts.createPlayer(
-        { type: 'mpegts', url: src, isLive: true },
+        // O worker nasce em blob: e não consegue resolver URLs relativas.
+        { type: 'mpegts', url: new URL(src, window.location.href).href, isLive: !isVod },
         {
           enableWorker: true,
-          // Latency chasing pula/acelera quando o buffer cresce → stutter.
-          // Desligado: prioriza playback liso sobre latência mínima.
-          liveBufferLatencyChasing: false,
+          // A origem reenvia ~20 s em cada abertura; limite folgado evita atraso
+          // crescente sem perseguir a borda frágil de 0,5 s do padrão.
+          liveBufferLatencyChasing: !isVod,
+          liveBufferLatencyMaxLatency: 8,
+          liveBufferLatencyMinRemain: 3,
           lazyLoad: false,
           reuseRedirectedURL: true,
           autoCleanupSourceBuffer: true,
@@ -499,6 +558,7 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
         },
       )
       mpegtsRef.current = player
+      video.dataset.streamEngine = 'mpegts'
       player.attachMediaElement(video)
       // addLogListener liga Log.ENABLE_CALLBACK; precisa vir antes do load()
       // para que o worker do transmuxer já nasça reemitindo os logs.
@@ -526,6 +586,7 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
       const Hls = await loadHls()
       if (!stillCurrent()) return
       if (!Hls.isSupported()) { onFail(); return }
+      video.dataset.streamEngine = src.includes('/stream-transcode?') ? 'hls-ffmpeg' : 'hls'
       let failed = false
       let startupTimer: number | null = null
       const clearStartupTimer = () => {
@@ -539,8 +600,12 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
         failed = true
         clearStartupTimer()
         if (hlsRef.current) { hlsRef.current.destroy(); hlsRef.current = null }
+        for (const cleanup of loadCleanupRef.current.splice(0)) cleanup()
+        recoverLive = finalError
         onFail()
       }
+      // Live travado ou encerrado tenta o próximo caminho da mesma fonte.
+      recoverLive = failOnce
       const hls = new Hls({
         enableWorker: true,
         // Low-latency mantém o player na borda do buffer → trava com jitter.
@@ -548,7 +613,12 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
         lowLatencyMode: false,
         maxBufferLength: 30,
         backBufferLength: 30,
-        liveSyncDurationCount: 4,
+        // Desktop e web iguais: 3 segmentos da borda é o mínimo que o hls.js
+        // sustenta sem rebuffer (6 s fixos ficavam dentro de um segmento de
+        // 5–10 s); acima de 6 segmentos acelera até 1,05x em vez de saltar.
+        liveSyncDurationCount: 3,
+        liveMaxLatencyDurationCount: 6,
+        maxLiveSyncPlaybackRate: 1.05,
         // Retries maiores: segmentos pelo relay local podem demorar; não desistir no 1º erro.
         manifestLoadingMaxRetry: 4,
         levelLoadingMaxRetry: 4,
@@ -573,30 +643,45 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
       hls.on(Hls.Events.ERROR, (_e, data) => {
         if (data.fatal) failOnce()
       })
+      // HEVC sem decoder no navegador (Chrome/Linux) só falharia no timeout;
+      // a normalização em H.264 começa já.
+      hls.on(Hls.Events.BUFFER_CODECS, (_e, data) => {
+        const tracks = Object.values(data) as Array<{ container?: string; codec?: string } | undefined>
+        const unsupported = tracks.some(t => t?.container && t.codec
+          && window.MediaSource?.isTypeSupported && !MediaSource.isTypeSupported(`${t.container}; codecs="${t.codec}"`))
+        if (unsupported) failOnce()
+      })
     }
 
     const tryNative = (src: string, onFail: () => void, timeoutMs = 10000) => {
-      let startupTimer: number | null = window.setTimeout(() => {
-        cleanup()
-        onFail()
-      }, timeoutMs)
-      const cleanup = () => {
+      let failed = false
+      let startupTimer: number | null = window.setTimeout(() => onErr(), timeoutMs)
+      const clearStartup = () => {
         if (startupTimer != null) {
           window.clearTimeout(startupTimer)
           startupTimer = null
         }
-        video.removeEventListener('error', onErr)
         video.removeEventListener('loadeddata', onReady)
-        video.removeEventListener('loadedmetadata', onReady)
         video.removeEventListener('canplay', onReady)
       }
-      const onErr = () => { cleanup(); onFail() }
-      const onReady = () => { cleanup(); markReady() }
+      const cleanup = () => {
+        clearStartup()
+        video.removeEventListener('error', onErr)
+      }
+      const onErr = () => {
+        if (failed || !stillCurrent()) return
+        failed = true
+        cleanup()
+        onFail()
+      }
+      // Metadados não comprovam decodificação; erros posteriores ainda precisam do fallback.
+      const onReady = () => { clearStartup(); markReady() }
+      loadCleanupRef.current.push(cleanup)
       video.addEventListener('error', onErr, { once: true })
       video.addEventListener('loadeddata', onReady, { once: true })
-      video.addEventListener('loadedmetadata', onReady, { once: true })
       video.addEventListener('canplay', onReady, { once: true })
       video.src = src
+      video.dataset.streamEngine = src.includes('/stream-transcode?') ? 'native-hls-ffmpeg' : 'native'
       video.play().catch(() => {})
     }
 
@@ -659,6 +744,22 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
       }
     }
 
+    const tryNormalizedHls = (target = url) => {
+      const src = hlsTranscodeProxyUrl(target, false, playbackContext)
+      setConnectionNote(prev => `${prev} · reprodução normalizada em HLS`)
+      tryHls(src, () => tryNative(src, finalError, 25000))
+    }
+
+    const playMpegTs = (target: string) => {
+      const direct = proxyUrl(target, playbackContext)
+      // Chrome/Firefox também transmuxam TS via MSE, sem FFmpeg/segmentação.
+      // Safari sem suporte e codecs incompatíveis preservam o fallback HLS.
+      const liveUrl = isElectron() || isVod ? direct : `${direct}&live=1`
+      tryMpegTs(liveUrl, () => isElectron()
+        ? tryNative(hlsTranscodeProxyUrl(target, false, playbackContext), finalError, 25000)
+        : tryNormalizedHls(target))
+    }
+
     if (effectiveKind === 'dash') {
       // MPDs de CDN normalmente já mandam Access-Control-Allow-Origin: *, então
       // tentamos a URL direta primeiro (dash.js resolve segmentos relativos
@@ -674,29 +775,25 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
       // Retentar pelo proxy só faz sentido quando a falha foi de rede/CORS; com
       // DRM o resultado é o mesmo e o usuário esperaria ~30 s por nada.
       tryDash(url, (drm) => (drm ? drmFail() : tryDash(proxied, dashFail)))
+    } else if (effectiveKind === 'hls' && negotiatedFrom) {
+      // HLS negociado: se o manifesto da origem falhar, volta ao TS original.
+      const original = negotiatedFrom
+      tryHls(proxied, () => {
+        setConnectionNote(prev => `${prev} · HLS falhou, voltando ao MPEG-TS`)
+        playMpegTs(original)
+      })
     } else if (effectiveKind === 'hls') {
       if (isElectron()) {
         // Desktop: hls.js via MSE é estável no Chromium e toca a maioria dos
         // streams direto. Fallbacks para codecs/containers exóticos.
         tryHls(proxied, () => tryMpegTs(hlsTsProxyUrl(url, playbackContext), () => tryNative(hlsTranscodeProxyUrl(url, false, playbackContext), finalError, 25000)))
       } else {
-        // Safari/iPad: o HLS nativo falha em muitos streams (HEVC, codecs
-        // exóticos, audio split) — o teste real mostrou tela preta com áudio
-        // ou decode errors. O transcode-HLS do backend sempre funciona porque
-        // converte tudo para H.264+AAC segmentado em .ts (HLS que o Safari
-        // domina). Ir direto ao transcode evita 10s de tela preta inútil.
-        tryNative(hlsTranscodeProxyUrl(url, false, playbackContext), finalError, 25000)
+        // Chrome pode consumir HLS genuíno da origem sem passar pelo FFmpeg.
+        // Safari sem MSE preserva a normalização e o fallback nativo existentes.
+        tryHls(proxied, tryNormalizedHls)
       }
     } else if (effectiveKind === 'mpegts') {
-      if (isElectron()) {
-        // Electron: mpegts.js via relay HLS→TS lida com MPEG-TS instável.
-        // Se o decode de hardware recusar o stream (VA-API `error decoding
-        // stream` em TS com PTS quebrado), o transcode reescreve em H.264+AAC.
-        tryMpegTs(proxied, () => tryNative(hlsTranscodeProxyUrl(url, false, playbackContext), finalError, 25000))
-      } else {
-        // Safari: não suporta MPEG-TS via MSE; transcode segmenta em HLS.
-        tryNative(hlsTranscodeProxyUrl(url, false, playbackContext), finalError, 25000)
-      }
+      playMpegTs(url)
     } else if (effectiveKind === 'progressive') {
       if (isElectron()) {
         // Vídeo progressivo (MP4, WebM): o player nativo do Chromium lê direto.
@@ -713,10 +810,10 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
         tryMpegTs(proxied, () => tryHls(proxied, () => tryNative(proxied, finalError)))
       } else {
         // Safari: transcode resolve qualquer formato (HLS, MPEG-TS, exótico).
-        tryNative(hlsTranscodeProxyUrl(url, false, playbackContext), finalError, 25000)
+        tryNormalizedHls()
       }
     }
-  }, [channel.url, channel.id, channel.source, channel.headers, variants, onPlay, destroyPlayers, mpvAvailable, onSwitchMode])
+  }, [channel.url, channel.id, channel.source, channel.headers, variants, onPlay, destroyPlayers, mpvAvailable, onSwitchMode, isVod])
 
   // Trocar de canal (outro grupo de variantes) zera o histórico de tentativas;
   // alternar entre fontes do mesmo grupo preserva.
@@ -1063,7 +1160,7 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
           )}
           {status === 'error' && (
             <p className="pt-2 text-xs leading-relaxed text-ink-600">
-              Falha persistente costuma ser source morto. Rode uma nova validação para limpar a lista.
+              A conexão, o formato ou o player pode estar instável. Tente outra fonte.
             </p>
           )}
         </div>

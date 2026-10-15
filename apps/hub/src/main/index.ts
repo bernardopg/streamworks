@@ -37,6 +37,7 @@ import { PlaybackContexts, UPSTREAM_HEADERS, upstreamHeaders, sanitizePlaybackHe
 } from "./playbackHeaders";
 import type { PlaybackHeaders } from "./playbackHeaders";
 import { createStreamGate } from "./streamGate";
+import { createOriginHlsNegotiator, isReconnectableLive, reconnectingLiveBody, type ReopenUpstream } from "./liveRelay";
 import {
   DAMAGED_VIDEO_PROBE_SECONDS,
   damageProbeArgs,
@@ -406,9 +407,20 @@ async function createHlsTsRelayResponse(targetUrl: string, headers: PlaybackHead
   const body = new ReadableStream<Uint8Array>({
     async start(controller) {
       gate.attach(controller);
+      let failures = 0;
       try {
         while (!cancelled) {
-          const manifest = await fetchUpstreamText(mediaUrl, headers);
+          let manifest: string;
+          try {
+            manifest = await fetchUpstreamText(mediaUrl, headers);
+            failures = 0;
+          } catch (err) {
+            // Uma playlist que falha uma vez não encerra o live; o player
+            // ainda tem buffer para cobrir alguns segundos de retentativa.
+            if (++failures > 5) throw err;
+            await sleep(1000 * failures);
+            continue;
+          }
           const targetDuration = parseHlsTargetDuration(manifest);
           const segments = parseHlsSegments(manifest, mediaUrl);
           const pending = segments.filter((segment) => !sent.has(segment));
@@ -417,9 +429,13 @@ async function createHlsTsRelayResponse(targetUrl: string, headers: PlaybackHead
           for (const segment of batch) {
             if (cancelled) break;
             sent.add(segment);
-            const resp = await fetchUpstream(segment, headers);
-            if (!resp.ok) continue;
-            gate.enqueue(new Uint8Array(await resp.arrayBuffer()));
+            try {
+              const resp = await fetchUpstream(segment, headers);
+              if (!resp.ok) continue;
+              gate.enqueue(new Uint8Array(await resp.arrayBuffer()));
+            } catch {
+              // segmento perdido vira um salto curto; o gap é pulado no renderer
+            }
           }
 
           if (manifest.includes("#EXT-X-ENDLIST")) break;
@@ -531,6 +547,10 @@ async function createHlsTranscodeResponse(targetUrl: string, headers: PlaybackHe
       "-err_detect", "ignore_err",
       "-user_agent", headers["User-Agent"],
       "-headers", `${headerLines}\r\n`,
+      // Origem live que fecha a conexão não pode encerrar o fMP4 do player.
+      // reconnect_at_eof em HLS refaria cada segmento em loop; só vale para TS.
+      "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5",
+      ...(/\.m3u8?($|\?)/i.test(targetUrl) ? [] : ["-reconnect_at_eof", "1"]),
       "-i", targetUrl,
       "-map", "0:v:0",
       "-map", "0:a:0?",
@@ -650,6 +670,13 @@ function setupIptvProtocol(): void {
     // net.fetch. Sem abortar à mão a conexão upstream segue aberta; seis delas
     // esgotam o pool por host do Chromium e todo stream daquele host trava.
     const upstream = new AbortController();
+    const reopenLive: ReopenUpstream = async (signal) => {
+      const next = await fetchUpstream(targetUrl, headers, signal);
+      // 502 de limite de conexões ou página HTML não são mídia: conta como falha.
+      if (next.ok && !/^text\//i.test(next.headers.get("content-type") ?? "")) return next.body;
+      await next.body?.cancel().catch(() => {});
+      return null;
+    };
     try {
       const resp = await fetchUpstream(targetUrl, range ? { ...headers, Range: range } : headers, upstream.signal);
 
@@ -726,28 +753,7 @@ function setupIptvProtocol(): void {
         // Não era manifest — repassa o primeiro chunk já lido e continua o
         // stream sem bufferizar. Isso cobre .m3u8 que vira MPEG-TS live.
         outHeaders["Content-Type"] = contentType || "application/octet-stream";
-        const body = new ReadableStream<Uint8Array>({
-          async start(controller) {
-            if (firstChunk.length) controller.enqueue(firstChunk);
-            if (firstRead.done) {
-              controller.close();
-              return;
-            }
-            try {
-              while (true) {
-                const next = await reader.read();
-                if (next.done) break;
-                if (next.value) controller.enqueue(next.value);
-              }
-              controller.close();
-            } catch (streamErr) {
-              controller.error(streamErr);
-            }
-          },
-          cancel(reason) {
-            upstream.abort(reason);
-          },
-        });
+        const body = reconnectingLiveBody(reader, reopenLive, upstream, firstChunk);
         return new Response(body, { status: resp.status, headers: outHeaders });
       }
 
@@ -756,7 +762,9 @@ function setupIptvProtocol(): void {
         const value = resp.headers.get(name);
         if (value) outHeaders[name] = value;
       }
-      return new Response(abortableBody(resp.body, upstream), {
+      const live = resp.status === 200 && resp.body
+        && isReconnectableLive(contentType, resp.headers.get("content-length"), Boolean(range));
+      return new Response(live ? reconnectingLiveBody(resp.body!.getReader(), reopenLive, upstream) : abortableBody(resp.body, upstream), {
         status: resp.status,
         headers: outHeaders,
       });
@@ -1737,10 +1745,44 @@ handleTrustedIpc("mpv:check", async () => ({
   available: Boolean(await findMpvPath()),
 }));
 
+// Lê só o começo do candidato .m3u8; 3 s bastam para um manifesto pequeno.
+async function fetchManifestHead(url: string, headers: PlaybackHeaders): Promise<string | null> {
+  const upstream = new AbortController();
+  const timer = setTimeout(() => upstream.abort(), 3000);
+  try {
+    const resp = await fetchUpstream(url, headers, upstream.signal);
+    if (!resp.ok || !resp.body) return null;
+    const reader = resp.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    while (size < 8192) {
+      const next = await reader.read();
+      if (next.done) break;
+      chunks.push(next.value);
+      size += next.value.length;
+    }
+    return Buffer.concat(chunks).subarray(0, 8192).toString("utf8");
+  } finally {
+    clearTimeout(timer);
+    upstream.abort();
+  }
+}
+
+const negotiateOriginHls = createOriginHlsNegotiator((url) => fetchManifestHead(url, UPSTREAM_HEADERS));
+
 handleTrustedIpc("stream:probe", async (_event, url: string, input: unknown) => {
   const headers = sanitizePlaybackHeaders(input);
-  const result = await probeStream(url, upstreamHeaders(headers));
-  return { ...result, playbackContext: result.ok ? playbackContexts.create(headers) : undefined };
+  const upstream = upstreamHeaders(headers);
+  // Headers privados da fonte mudam a resposta; o cache por host não os conhece.
+  const playbackUrl = Object.keys(headers).length ? null : await negotiateOriginHls(url);
+  const result = playbackUrl
+    ? { ok: true, status: 200, contentType: "application/x-mpegurl", finalUrl: playbackUrl }
+    : await probeStream(url, upstream);
+  return {
+    ...result,
+    playbackUrl: playbackUrl ?? undefined,
+    playbackContext: result.ok ? playbackContexts.create(headers) : undefined,
+  };
 });
 
 handleTrustedIpc("shell:open", async (_event, url: string) => {

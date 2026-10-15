@@ -26,6 +26,8 @@ const h = vi.hoisted(() => ({
   mpegtsSupported: true,
   logListeners: [] as Array<(...args: unknown[]) => void>,
   mpegtsPlayers: [] as Array<{
+    url: string
+    config: { liveBufferLatencyChasing: boolean; liveBufferLatencyMaxLatency: number; liveBufferLatencyMinRemain: number }
     handlers: Map<string, Array<(...args: unknown[]) => void>>
     emit: (ev: string, ...args: unknown[]) => void
     attachMediaElement: ReturnType<typeof import('vitest')['vi']['fn']>
@@ -98,6 +100,7 @@ vi.mock('hls.js', () => {
       MANIFEST_PARSED: 'hlsManifestParsed',
       LEVEL_SWITCHED: 'hlsLevelSwitched',
       ERROR: 'hlsError',
+      BUFFER_CODECS: 'hlsBufferCodecs',
     }
 
     handlers: Map<string, Array<(...args: unknown[]) => void>>
@@ -130,11 +133,13 @@ vi.mock('mpegts.js', () => ({
         h.logListeners = h.logListeners.filter(x => x !== l)
       },
     },
-    createPlayer: (_cfg: unknown, _opts: unknown) => {
+    createPlayer: (cfg: { url: string }, opts: { liveBufferLatencyChasing: boolean; liveBufferLatencyMaxLatency: number; liveBufferLatencyMinRemain: number }) => {
       const em = makeEmitter()
       const teardownCalls: string[] = []
       const track = (name: string) => vi.fn(() => { teardownCalls.push(name) })
       const player = {
+        url: cfg.url,
+        config: opts,
         handlers: em.handlers,
         emit: em.emit,
         on: em.on,
@@ -325,7 +330,95 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.useRealTimers()
   removeElectron()
+})
+
+describe('VideoPlayer - recuperação após iniciar', () => {
+  it.each(['loadedmetadata', 'loadeddata', 'canplay'])('erro nativo após %s ainda tenta outra fonte', async event => {
+    removeElectron()
+    h.mpegtsSupported = false
+    h.hlsSupported = false
+    const current = channel({ url: 'http://example.test/live.ts' })
+    const next = channel({ id: 'next', url: 'http://example.test/next.ts' })
+    const variants = [current, next]
+    const { onPlay } = renderPlayer({ channel: current, variants })
+    await waitFor(() => expect(getVideo().getAttribute('src')).toContain('/stream-transcode'))
+    fireEvent(getVideo(), new Event(event))
+    fireEvent(getVideo(), new Event('error'))
+    expect(onPlay).toHaveBeenCalledExactlyOnceWith(next, 'inline', variants)
+  })
+
+  async function startLive(catalog?: Channel['catalog']) {
+    const current = channel({ catalog })
+    const next = channel({ id: 'next', url: 'http://example.test/next.m3u8' })
+    const variants = [current, next]
+    const utils = renderPlayer({ channel: current, variants })
+    await waitFor(() => expect(h.hlsInstances.length).toBe(1))
+    const video = getVideo()
+    Object.defineProperty(video, 'paused', { configurable: true, value: false })
+    vi.useFakeTimers()
+    fireEvent(video, new Event('loadeddata'))
+    return { ...utils, video, next, variants }
+  }
+
+  it('live que chega ao fim tenta o relay da mesma fonte antes de trocar', async () => {
+    const { video, onPlay } = await startLive()
+    fireEvent(video, new Event('ended'))
+    await act(() => vi.dynamicImportSettled())
+    expect(onPlay).not.toHaveBeenCalled()
+    // Electron: HLS que encerra passa pelo relay HLS→TS antes de outra fonte.
+    expect(h.mpegtsPlayers).toHaveLength(1)
+  })
+
+  it('live sem avanço por 12 segundos recorre uma única vez', async () => {
+    const { onPlay } = await startLive()
+    act(() => vi.advanceTimersByTime(11000))
+    expect(h.mpegtsPlayers).toHaveLength(0)
+    act(() => vi.advanceTimersByTime(2000))
+    await act(() => vi.dynamicImportSettled())
+    expect(h.mpegtsPlayers).toHaveLength(1)
+    act(() => vi.advanceTimersByTime(30000))
+    await act(() => vi.dynamicImportSettled())
+    expect(h.mpegtsPlayers).toHaveLength(1)
+    expect(onPlay).not.toHaveBeenCalled()
+  })
+
+  it('avanço real, pausa e seek não são tratados como travamento', async () => {
+    const { video, onPlay, unmount } = await startLive()
+    for (let i = 1; i <= 30; i++) {
+      video.currentTime = i
+      act(() => vi.advanceTimersByTime(1000))
+    }
+    Object.defineProperty(video, 'paused', { configurable: true, value: true })
+    act(() => vi.advanceTimersByTime(30000))
+    Object.defineProperty(video, 'paused', { configurable: true, value: false })
+    Object.defineProperty(video, 'seeking', { configurable: true, value: true })
+    act(() => vi.advanceTimersByTime(30000))
+    expect(onPlay).not.toHaveBeenCalled()
+    unmount()
+    act(() => vi.advanceTimersByTime(30000))
+    expect(onPlay).not.toHaveBeenCalled()
+  })
+
+  it('buraco curto no buffer após reconexão é saltado em vez de travar', async () => {
+    const { video, onPlay } = await startLive()
+    video.currentTime = 10
+    Object.defineProperty(video, 'buffered', {
+      configurable: true,
+      value: { length: 2, start: (i: number) => [0, 11.5][i], end: (i: number) => [10, 40][i] },
+    })
+    act(() => vi.advanceTimersByTime(2000))
+    expect(video.currentTime).toBeCloseTo(11.55)
+    expect(onPlay).not.toHaveBeenCalled()
+  })
+
+  it('VOD pode terminar ou permanecer parado sem trocar de fonte', async () => {
+    const { video, onPlay } = await startLive({ kind: 'movie' })
+    fireEvent(video, new Event('ended'))
+    act(() => vi.advanceTimersByTime(30000))
+    expect(onPlay).not.toHaveBeenCalled()
+  })
 })
 
 describe('formatPlaybackTime', () => {
@@ -519,6 +612,7 @@ describe('VideoPlayer - probe e estados de erro', () => {
     // Modo web (Safari/iPad): HLS nativo é instável; o player vai direto ao
     // transcode-HLS do backend. O probe HTTP substitui o IPC do Electron.
     removeElectron()
+    h.hlsSupported = false
     const { apiProbe } = await import('@/api/client')
     let resolveProbe!: (result: StreamProbeResult) => void
     vi.mocked(apiProbe).mockImplementationOnce(() => new Promise(resolve => {
@@ -542,6 +636,95 @@ describe('VideoPlayer - probe e estados de erro', () => {
     renderPlayer({ channel: channel({ url: 'http://example.test/movie/1.mp4' }) })
     await waitFor(() => expect(getVideo().getAttribute('src')).toContain('&vod=1'))
     expect(getVideo().getAttribute('src')).toContain('/stream-transcode')
+  })
+
+  it('Chrome web tenta MPEG-TS direto antes de gerar HLS no backend', async () => {
+    removeElectron()
+    renderPlayer({ channel: channel({ url: 'http://example.test/live.ts' }) })
+    await waitFor(() => expect(h.mpegtsPlayers).toHaveLength(1))
+    expect(h.mpegtsPlayers[0].url).toBe(new URL(`/hls-proxy?url=${encodeURIComponent('http://example.test/live.ts')}&live=1`, window.location.href).href)
+    expect(getVideo().getAttribute('src') ?? '').not.toContain('/stream-transcode')
+    h.mpegtsPlayers[0].emit('mpegtsError')
+    await waitFor(() => expect(h.hlsInstances).toHaveLength(1))
+    expect(h.hlsInstances[0].loadSource).toHaveBeenCalledWith(expect.stringContaining('/stream-transcode'))
+    h.hlsInstances[0].emit('hlsError', 'event', { fatal: true })
+    await waitFor(() => expect(getVideo().getAttribute('src')).toContain('/stream-transcode'))
+  })
+
+  it('prefere HLS verificado na origem e dispensa TS e FFmpeg', async () => {
+    removeElectron()
+    const { apiProbe } = await import('@/api/client')
+    const playbackUrl = 'https://provider.test/user/pass/42.m3u8'
+    vi.mocked(apiProbe).mockResolvedValueOnce({ ok: true, status: 200, contentType: 'application/x-mpegurl', playbackUrl })
+    renderPlayer({ channel: channel({ url: 'https://provider.test/user/pass/42.ts' }) })
+    await waitFor(() => expect(h.hlsInstances).toHaveLength(1))
+    expect(h.hlsInstances[0].loadSource).toHaveBeenCalledWith(`/hls-proxy?url=${encodeURIComponent(playbackUrl)}`)
+    expect(h.mpegtsPlayers).toHaveLength(0)
+    expect(getVideo().dataset.streamEngine).toBe('hls')
+  })
+
+  it('HEVC sem decoder no navegador normaliza sem esperar o timeout', async () => {
+    removeElectron()
+    const support = vi.fn((type: string) => !type.includes('hvc1'))
+    vi.stubGlobal('MediaSource', { isTypeSupported: support })
+    try {
+      renderPlayer({ channel: channel({ url: 'http://example.test/live.m3u8' }) })
+      await waitFor(() => expect(h.hlsInstances).toHaveLength(1))
+      h.hlsInstances[0].emit('hlsBufferCodecs', 'event', { audio: { container: 'audio/mp4', codec: 'mp4a.40.2' } })
+      expect(h.hlsInstances).toHaveLength(1)
+      h.hlsInstances[0].emit('hlsBufferCodecs', 'event', { video: { container: 'video/mp4', codec: 'hvc1.1.6.L120.90' } })
+      await waitFor(() => expect(h.hlsInstances).toHaveLength(2))
+      expect(h.hlsInstances[1].loadSource).toHaveBeenCalledWith(expect.stringContaining('/stream-transcode'))
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('HLS negociado que falha volta ao MPEG-TS original da mesma fonte', async () => {
+    removeElectron()
+    const { apiProbe } = await import('@/api/client')
+    const original = 'https://provider.test/user/pass/42.ts'
+    const playbackUrl = 'https://provider.test/user/pass/42.m3u8'
+    vi.mocked(apiProbe).mockResolvedValueOnce({ ok: true, status: 200, contentType: 'application/x-mpegurl', playbackUrl })
+    const { onPlay } = renderPlayer({ channel: channel({ url: original }) })
+    await waitFor(() => expect(h.hlsInstances).toHaveLength(1))
+    h.hlsInstances[0].emit('hlsError', 'event', { fatal: true })
+    await waitFor(() => expect(h.mpegtsPlayers).toHaveLength(1))
+    expect(h.mpegtsPlayers[0].url).toBe(new URL(`/hls-proxy?url=${encodeURIComponent(original)}&live=1`, window.location.href).href)
+    expect(onPlay).not.toHaveBeenCalled()
+  })
+
+  it('web sem suporte MPEG-TS preserva o fallback HLS nativo do Safari', async () => {
+    removeElectron()
+    h.mpegtsSupported = false
+    h.hlsSupported = false
+    renderPlayer({ channel: channel({ url: 'http://example.test/live.ts' }) })
+    await waitFor(() => expect(getVideo().getAttribute('src')).toContain('/stream-transcode'))
+    expect(h.mpegtsPlayers).toHaveLength(0)
+  })
+
+  it('timestamps duplicados em excesso normalizam a mesma fonte antes de corromper a timeline', async () => {
+    removeElectron()
+    const { onPlay } = renderPlayer({ channel: channel({ url: 'http://example.test/unstable.ts' }) })
+    await waitFor(() => expect(h.mpegtsPlayers).toHaveLength(1))
+    const listener = h.logListeners[0]
+    for (let i = 0; i < 200; i++) act(() => listener('warn', 'Dropping 1 audio frame due to dtsCorrection: -20000 ms overlap.'))
+    await waitFor(() => expect(h.hlsInstances).toHaveLength(1))
+    expect(h.hlsInstances[0].loadSource).toHaveBeenCalledWith(expect.stringContaining('/stream-transcode'))
+    expect(onPlay).not.toHaveBeenCalled()
+  })
+
+  it.each([false, true])('buffer inicial de TS live encurta atraso sem buscar em VOD=%s', async vod => {
+    renderPlayer({ channel: channel({ url: 'http://example.test/live.ts', ...(vod ? { catalog: { kind: 'movie' } } : {}) }) })
+    await waitFor(() => expect(h.mpegtsPlayers).toHaveLength(1))
+    const video = getVideo()
+    expect(h.mpegtsPlayers[0].config).toMatchObject({ liveBufferLatencyChasing: !vod, liveBufferLatencyMaxLatency: 8, liveBufferLatencyMinRemain: 3 })
+    Object.defineProperty(video, 'buffered', {
+      configurable: true,
+      value: { length: 1, start: () => 0, end: () => 24 },
+    })
+    fireEvent(video, new Event('loadeddata'))
+    expect(video.currentTime).toBe(vod ? 0 : 21)
   })
 
   it('no erro busca fontes alternativas com o mesmo título e reproduz ao clicar', async () => {

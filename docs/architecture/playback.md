@@ -2,6 +2,134 @@
 
 Este documento descreve a arquitetura de reprodução do app desktop (`streamworks desktop`), com foco nos fallbacks usados para fontes IPTV live que funcionam no `mpv`, mas podem falhar no Chromium/Electron.
 
+O player nativo só confirma a inicialização em `loadeddata`/`canplay`.
+`loadedmetadata` pode vir imediatamente antes de um erro de demux; o listener
+de erro permanece ativo durante toda a carga e é removido ao trocar de canal.
+Nos canais live, fim inesperado ou 12 segundos sem avanço de `currentTime`
+acionam primeiro o próximo caminho da mesma fonte (relay, `mpegts.js` ou
+normalização FFmpeg) e só depois a troca de fonte. Os 12 s cobrem as seis
+reconexões do relay (~10 s de espera somada). Pausa, seek e VOD ficam fora dessa
+detecção; ter HTTP 200 ou metadados não comprova reprodução contínua.
+
+Painéis Xtream encerram a conexão live com EOF limpo após poucos segundos
+(medido em 2026-10-15: `149.102.252.201` fechou 4 de 4 conexões entre 2 e 13 s
+e aceitou reabrir na hora). A causa é o limite de conexões da conta: o
+`player_api.php` do mesmo painel informou `max_connections` 3 com
+`active_cons` 8 (credencial compartilhada por outros clientes). Do egress do
+`pipeline-runner`, três conexões TS isoladas terminaram em 2,3–3,1 s, enquanto o
+`.m3u8` do mesmo canal rendeu 90 s seguidos (23 segmentos, nenhuma falha). Por
+isso o caminho preferido é o HLS da própria origem; religar o TS é remendo,
+porque cada reabertura reenvia ~20 s de cache e repete timestamps. Repassado ao `<video>`, esse EOF virava `ended`, e
+o play seguinte recomeçava do início do buffer. O proxy `iptv://stream` agora
+reabre a origem e mantém a resposta ao player aberta (`liveRelay.ts`) quando a
+resposta é TS/octet-stream sem `Content-Length` e sem `Range`; desiste após seis
+reaberturas seguidas sem nenhum byte. Os dois relays (Electron e
+`/hls-proxy?live=1`) entregam só pacotes TS inteiros: procuram três sync bytes
+`0x47` seguidos em qualquer deslocamento e descartam a cauda cortada antes da
+próxima conexão. O demuxer do `mpegts.js` procura o sync uma única vez; sem esse
+alinhamento um corte no meio do pacote congelava o vídeo. Sem sync em 64 KiB a
+resposta não é TS e passa sem alinhamento. O relay HLS→TS tolera falhas transitórias
+de playlist e segmento, e o ffmpeg do transcode usa `-reconnect` (com
+`-reconnect_at_eof` só fora de HLS). O buraco curto que a reconexão deixa no
+buffer MSE é saltado pelo monitor de live no renderer.
+
+## Reprodução web e continuidade ao vivo
+
+Para URLs de painel no formato `/[live/]usuario/senha/id.ts`, o probe (web em
+`/api/probe`, desktop no IPC `stream:probe`, Android no `PlaybackController`)
+testa o mesmo endereço com `.m3u8`, na mesma origem e com os mesmos parâmetros,
+sem o `Range` do probe TS e com timeout de 3 s. Um painel sem HLS fica
+lembrado por 30 min por host, então só o primeiro canal dele paga a tentativa.
+Se o HLS negociado falhar no player, ele volta ao TS original da mesma fonte
+antes de qualquer normalização ou troca de fonte. Só
+seleciona esse caminho após ler até 8 KiB e verificar um manifesto HLS real.
+Devolve `playbackUrl` com a URL canônica (sem fixar tokens de redirects) e
+autoriza esse endereço no relay; o catálogo publicado continua intacto.
+O endereço negociado guarda vínculo com a URL original: continua autorizado
+após publicação de outro snapshot que mantenha o canal e é revogado quando o
+canal sai do catálogo. A atualização da lista não exige interromper o player.
+Falha/timeout/manifesto inválido preserva o TS original. Nas duas origens ESPN
+testadas, essa negociação obteve HLS genuíno: o Chrome usa `hls.js` diretamente,
+sem FFmpeg nem concatenação manual de respostas TS encerradas pelo painel.
+
+No navegador, MPEG-TS também tenta `mpegts.js` antes do FFmpeg. A biblioteca
+transmuxa os pacotes em MP4 para o MediaSource do navegador, sem recodificar
+vídeo/áudio nem esperar a criação de segmentos HLS. Se não houver suporte MSE
+ou o decode falhar, permanece o fallback `/stream-transcode`, consumido por
+`hls.js`/MSE onde há suporte e pelo HLS nativo no Safari/iOS. Um live que termina ou deixa de avançar também pode
+acionar esse fallback, antes de abandonar a fonte.
+
+Esse caminho usa `/hls-proxy?url=...&live=1`: o backend entrega os bytes assim
+que chegam (`read1`), com timeout de leitura de até 8 s. Em TS sem tamanho,
+sem Range e HTTP 200, EOF/queda reabre a URL original mantendo a resposta ao
+player aberta. Pacotes TS de 188/192/204 bytes são repassados inteiros; a cauda
+incompleta de uma conexão cortada é descartada antes de anexar a próxima, para
+não deslocar o sync do demuxer. São até seis tentativas consecutivas sem dados, com espera
+crescente limitada a 3 s; receber bytes zera o contador. VOD, segmentos finitos
+e requisições Range não são reabertos como live. Pausar não interrompe o
+download (`lazyLoad: false`); o buffer antigo é descartado automaticamente. Se a
+origem mandar mais de 6 s de cache no primeiro carregamento, o live começa a 3 s
+da borda disponível, sem aplicar seek inicial a filmes ou episódios.
+Durante o live, o controle de latência só salta quando o buffer à frente passa
+de 8 s e conserva 3 s de margem; evita acumular o cache reenviado pela origem
+sem usar a borda agressiva de 0,5 s. VOD não usa esse controle.
+
+Na ESPN FHD, reconexões também repetiram ~20 s de timestamps. O caminho TS
+direto descartou áudio sobreposto, mas em teste prolongado sua timeline saltou
+~2^32 ms e terminou. Um flood de sobreposições DTS agora aciona a normalização
+da mesma fonte antes dessa corrupção, mesmo se o aviso visual foi dispensado.
+Desktop e web usam a mesma latência no `hls.js`: três segmentos da borda e, acima
+de seis, correção suave de velocidade limitada a 1,05x. O alvo fixo de 6 s
+ficava dentro de um único segmento de 5–10 s e provocava rebuffer. O buffer local não é o atraso do evento.
+
+O fallback FFmpeg web também reconecta. `reconnect_at_eof` fica fora de entradas
+HLS, pois o fim de cada segmento é normal. Se o processo terminar, a sessão live
+reutiliza comando, diretório e playlist com `append_list`, preservando os números
+dos segmentos e sinalizando descontinuidade, sem refazer probes de codecs. Como cada reload da playlist pode reiniciar o
+processo, os reinícios têm backoff (1, 2, 4… até 30 s) e limite de seis
+seguidos; um live que tocou mais de 60 s recupera o crédito. Esgotado o limite,
+a playlist para de crescer e o monitor de live do player muda de caminho.
+O stderr é drenado e tem URLs ocultadas; só as últimas oito mensagens ficam
+em memória. O nome "transcode" do endpoint é histórico: H.264/AAC saudável é
+copiado (remux); só codecs incompatíveis ou vídeo detectado como danificado
+exigem recodificação.
+
+| Entrada | Significado | Tratamento |
+| --- | --- | --- |
+| MPEG-TS (`.ts`, `.m2ts`, `.mpegts`) | Pacotes contínuos de áudio/vídeo, comuns em TV ao vivo | `mpegts.js`/MSE; fallback FFmpeg/HLS |
+| HLS (`.m3u8`, `.m3u`) | Playlist HTTP que aponta para segmentos TS ou MP4 | `hls.js` direto; web pode normalizar em FFmpeg/HLS e usar fallback nativo; desktop também tem relay HLS→TS |
+| DASH (`.mpd`) | Manifest HTTP com segmentos e qualidades adaptativas | `dash.js`, depois proxy; DRM exige suporte/licença próprios |
+| MP4/M4V, WebM, MOV, MKV, AVI, MPG/MPEG, 3GP | Arquivos progressivos; nem todo codec/container é nativo no navegador | Desktop: vídeo nativo; web: FFmpeg/HLS EVENT para permitir seek sem conexões Range à origem |
+| RTMP / RTSP | Protocolos de streaming que o navegador não abre diretamente | Player externo `mpv` |
+| Sem extensão / desconhecida | A URL não revela o formato | Probe HTTP refina por Content-Type/redirect; conserva os fallbacks existentes |
+
+H.264/H.265 são codecs de vídeo e AAC/MP2 são codecs de áudio; não são protocolos.
+MP4/TS são containers. HLS e DASH organizam o transporte em segmentos, portanto
+adicionam uma janela de buffer; TS contínuo elimina essa etapa, mas a origem
+ainda pode entregar uma transmissão já atrasada. Buffer local não mede o atraso
+em relação ao evento real. Cinco minutos sem erro demonstram continuidade nessa
+janela, não garantem disponibilidade infinita do provedor.
+
+No web, o `hls.js` confere em `BUFFER_CODECS` se o navegador decodifica as
+faixas encontradas (`MediaSource.isTypeSupported`). HEVC sem decoder (Chrome no
+Linux) passa direto à normalização em H.264, sem esperar o timeout de 8 s:
+no SporTV FHD (HEVC 1080p) o primeiro frame caiu de 12 s para 4 s. O Electron
+decodifica HEVC por hardware e não chega a esse fallback.
+
+## Android
+
+O cliente nativo segue a mesma ordem sem depender do backend. Live Xtream
+`.ts` sem headers privados abre primeiro o `.m3u8` equivalente no
+`HlsMediaSource`; erro nesse caminho volta ao TS publicado sem mostrar falha.
+Um TS live que termina (EOF do painel) é reaberto até seis vezes seguidas sem
+voltar a tocar, e `BEHIND_LIVE_WINDOW` volta para a borda do live. Recargas da playlist HLS usam a URL pedida, não o destino do redirect
+(`OriginalUriDataSource`): o painel redireciona o `.m3u8` para um endereço com
+token que devolve `404` assim que outra sessão da conta abre, e o Media3
+recarregava por esse token, caindo no TS. O `/hls-proxy` do Hub já recarregava
+pela URL original. O fallback
+de decoder do Media3 fica ligado: decoder que falha ao iniciar passa ao próximo,
+inclusive o de software.
+
 ## Componentes envolvidos
 
 | Arquivo | Responsabilidade |
