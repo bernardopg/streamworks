@@ -13,6 +13,11 @@ if [ -f "$ENV_FILE" ]; then
   . "$ENV_FILE"
   set +a
 fi
+# Ajustes salvos pela UI (config/runtime_settings.json) vencem o .env e
+# valem a partir deste run, sem recriar o contêiner.
+if RUNTIME_EXPORTS="$("${ROOT}/.venv/bin/python" "${ROOT}/src/runtime_settings.py" --export "${ROOT}/config" 2>/dev/null)"; then
+  eval "$RUNTIME_EXPORTS"
+fi
 
 PYTHON="${ROOT}/.venv/bin/python"
 NOTIFY="${ROOT}/tools/ci/notify_telegram.sh"

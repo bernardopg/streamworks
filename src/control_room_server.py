@@ -313,6 +313,7 @@ from iptv_catalog import (
 )  # noqa: E402
 from iptv_playback_headers import playback_headers
 from iptv_vod_catalog import VodCatalog  # noqa: E402
+import runtime_settings  # noqa: E402
 from control_room_overview import operations_overview, preset_catalog  # noqa: E402
 from iptv_vod_metadata import DEFAULT_CACHE_PATH as VOD_METADATA_CACHE  # noqa: E402
 
@@ -3160,6 +3161,7 @@ def _is_trusted_client_host(hostname: str) -> bool:
     O range CGNAT 100.64.0.0/10 (RFC 6598) é tratado como confiável porque é
     o endereçamento usado pela Tailscale/VPN mesh na LAN doméstica — sem isso,
     o iPad acessando via IP da Tailscale tomaria 403 em todo endpoint.
+    "/api/runtime-settings",
     """
     host = (hostname or "").lower()
     if host in _LOCAL_ORIGIN_HOSTS:
@@ -5438,6 +5440,10 @@ def _config_payload(name: str) -> dict:
     if fmt == "json":
         try:
             return {
+            if parsed.path == "/api/runtime-settings":
+                json_response(self, runtime_settings.payload(CONFIG_DIR))
+                return
+
                 "ok": True,
                 "name": name,
                 "format": "json",
@@ -5644,6 +5650,11 @@ def latest_run_insights() -> dict[str, object]:
                         norm.get("canonical_groups_applied", 0)
                     ),
                     "distinct_groups": len(counts) if isinstance(counts, dict) else 0,
+                if parsed.path == "/api/runtime-settings":
+                    result = runtime_settings.save(CONFIG_DIR, payload.get("env"))
+                    json_response(self, result, status=200 if result["ok"] else 400)
+                    return
+
                     "top_groups": [[name, int(value)] for name, value in top_groups],
                 }
                 date_seen = True

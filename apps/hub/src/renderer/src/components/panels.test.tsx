@@ -43,11 +43,23 @@ vi.mock('@/api/client', () => ({
   }),
   getConfig: vi.fn().mockResolvedValue({ ok: true, name: 'filters', format: 'text', content: 'padrao1\n' }),
   saveConfig: vi.fn().mockResolvedValue({ ok: true, name: 'filters', bytes: 10 }),
+  getRuntimeSettings: vi.fn().mockResolvedValue({
+    ok: true,
+    settings: [
+      { key: 'IPTV_PRESET_WORKERS', group: 'Validação', label: 'Workers do preset', help: '', kind: 'int', minimum: 1, maximum: 256, choices: [] },
+      { key: 'IPTV_LOGO_SCAN', group: 'Logos', label: 'Varredura de logos', help: '', kind: 'bool', minimum: null, maximum: null, choices: [] },
+      { key: 'IPTV_FULL_GATE_MODE', group: 'Qualidade', label: 'Modo do full gate', help: '', kind: 'choice', minimum: null, maximum: null, choices: ['enforcing', 'audit'] },
+    ],
+    values: { IPTV_FULL_GATE_MODE: 'audit' },
+    base: { IPTV_PRESET_WORKERS: '56', IPTV_LOGO_SCAN: '1' },
+  }),
+  saveRuntimeSettings: vi.fn().mockImplementation(async (env: Record<string, string>) => ({ ok: true, env })),
 }))
 
 import StatsPanel from './StatsPanel'
 import DebugPanel from './DebugPanel'
 import SettingsPanel from './SettingsPanel'
+import { saveRuntimeSettings } from '@/api/client'
 import ProfilePanel from './ProfilePanel'
 
 const sampleChannel: Channel = {
@@ -104,7 +116,33 @@ describe('SettingsPanel', () => {
     expect(screen.getByText('Configurações')).toBeInTheDocument()
     expect(screen.getByText('Pipeline')).toBeInTheDocument()
     expect(screen.getByText('Fontes')).toBeInTheDocument()
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Filtros' }))
     await waitFor(() => expect(screen.getByRole('textbox')).not.toBeDisabled())
+  })
+
+  it('ajustes do pipeline: valida limites, restaura e salva só overrides', async () => {
+    const user = userEvent.setup()
+    vi.mocked(saveRuntimeSettings).mockClear()
+    render(<SettingsPanel backendReady={true} />)
+    const workers = await screen.findByLabelText(/Workers do preset/)
+    expect(workers).toHaveAttribute('placeholder', '.env: 56')
+    expect(screen.getByLabelText(/Varredura de logos/)).toBeChecked()
+    const save = screen.getByRole('button', { name: 'Salvar' })
+    expect(save).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: 'Restaurar' }))  // IPTV_FULL_GATE_MODE
+    expect(screen.queryByRole('button', { name: 'Restaurar' })).toBeNull()
+
+    await user.type(workers, '999')
+    expect(screen.getByText('máximo 256')).toBeInTheDocument()
+    expect(save).toBeDisabled()
+    await user.clear(workers)
+    await user.type(workers, '48')
+    await user.click(screen.getByLabelText(/Varredura de logos/))
+    expect(screen.getAllByRole('button', { name: 'Restaurar' })).toHaveLength(2)
+    await user.click(save)
+
+    expect(saveRuntimeSettings).toHaveBeenCalledWith({ IPTV_PRESET_WORKERS: '48', IPTV_LOGO_SCAN: '0' })
+    expect(await screen.findByText(/próximo run/)).toBeInTheDocument()
   })
 
   it('permite configurar minimizar para a bandeja no desktop', async () => {

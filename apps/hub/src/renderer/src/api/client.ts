@@ -481,6 +481,34 @@ export async function getConfig(name: ConfigName): Promise<ConfigResponse> {
   return get(`/api/config/${name}`)
 }
 
+export interface RuntimeSetting {
+  key: string
+  group: string
+  label: string
+  help: string
+  kind: 'int' | 'float' | 'bool' | 'choice'
+  minimum: number | null
+  maximum: number | null
+  choices: string[]
+}
+
+export interface RuntimeSettingsResponse {
+  ok: boolean
+  settings: RuntimeSetting[]
+  /** Ajustes salvos pela UI; vencem o .env no próximo run. */
+  values: Record<string, string>
+  /** Valor herdado do .env do compose, quando existe. */
+  base: Record<string, string>
+}
+
+export async function getRuntimeSettings(): Promise<RuntimeSettingsResponse> {
+  return get('/api/runtime-settings')
+}
+
+export async function saveRuntimeSettings(env: Record<string, string>): Promise<{ ok: boolean; env?: Record<string, string>; error?: string }> {
+  return post('/api/runtime-settings', { env })
+}
+
 export async function saveConfig(
   name: ConfigName,
   content: unknown,

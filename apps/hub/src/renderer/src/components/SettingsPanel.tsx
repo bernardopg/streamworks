@@ -1,14 +1,16 @@
 import { useState, useEffect, useCallback } from 'react'
 import { getConfig, saveConfig } from '@/api/client'
 import type { ConfigName } from '@/api/client'
+import RuntimeSettingsForm from './RuntimeSettingsForm'
 
 interface Props {
   backendReady: boolean
 }
 
-type Tab = 'geral' | 'fontes' | 'filtros' | 'bloqueados' | 'player' | 'desktop'
+type Tab = 'ajustes' | 'geral' | 'fontes' | 'filtros' | 'bloqueados' | 'player' | 'desktop'
 
 const TABS: { id: Tab; label: string; config?: ConfigName; format: 'json' | 'text' }[] = [
+  { id: 'ajustes', label: 'Ajustes', format: 'json' },
   { id: 'geral', label: 'Pipeline', config: 'gui_settings', format: 'json' },
   { id: 'fontes', label: 'Fontes', config: 'sources', format: 'text' },
   { id: 'filtros', label: 'Filtros', config: 'filters', format: 'text' },
@@ -238,7 +240,7 @@ function DesktopSettings() {
 }
 
 export default function SettingsPanel({ backendReady }: Props) {
-  const [tab, setTab] = useState<Tab>('geral')
+  const [tab, setTab] = useState<Tab>('ajustes')
   const current = TABS.find(t => t.id === tab)!
 
   return (
@@ -263,7 +265,9 @@ export default function SettingsPanel({ backendReady }: Props) {
           ))}
         </div>
         <div className="p-3 sm:p-4">
-          {tab === 'player'
+          {tab === 'ajustes'
+            ? <RuntimeSettingsForm backendReady={backendReady} />
+            : tab === 'player'
             ? <PlayerSettings />
             : tab === 'desktop'
               ? <DesktopSettings />
