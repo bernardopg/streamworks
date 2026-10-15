@@ -109,6 +109,44 @@ adb shell am force-stop com.streamworks.android
 adb shell monkey -p com.streamworks.android 1
 ```
 
+### Emulador local
+
+O SDK fica em `~/Android/Sdk` (ou `$ANDROID_HOME`), fora do git.
+`tools/android_emulator.sh` reinstala o que faltar e sobe a AVD
+`streamworks-api37` (API 37, `google_apis`, x86_64, exige `/dev/kvm`):
+
+```bash
+tools/android_emulator.sh setup   # cmdline-tools (sha1 conferido), emulator, image, AVD
+tools/android_emulator.sh start   # HEADLESS=1 para rodar sem janela
+export ANDROID_SERIAL=emulator-5554
+tools/android_emulator.sh stop
+```
+
+Com um aparelho USB conectado, `adb` sem `-s`/`ANDROID_SERIAL` não sabe qual
+usar. O decoder `c2.goldfish.h264.decoder` do emulador falhou no meio da
+decodificação de lives H.264 reais (2026-10-15), mesmo com `-gpu host`: use o
+emulador para UI, sync e fluxo de erro, e aparelho físico para medir playback.
+O `espresso-core` 3.7.0 é fixado no `androidTest` porque o 3.5 trazido pelo
+`ui-test-junit4` chama `InputManager.getInstance`, removido na API 37.
+
+### Soak de canais live
+
+`LiveSoakTest` toca canais reais em sequência e registra primeiro frame,
+segundos travados, caminho final (`hls`/`ts`) e erros recuperados no logcat
+(tag `LiveSoak`, sem URL). Só roda com `liveChannels` (JSON
+`[{"title","url"}]` em Base64), portanto não depende de rede no CI:
+
+```bash
+adb shell am instrument -w -e class com.streamworks.android.LiveSoakTest \
+  -e soakSeconds 90 -e liveChannels "$(base64 -w0 canais.json)" \
+  com.streamworks.android.test/androidx.test.runner.AndroidJUnitRunner
+adb logcat -d -s LiveSoak:I
+```
+
+O aparelho usa o DNS da própria rede: domínios que só o resolvedor do stack
+conhece (ex.: `ennai.top`) falham com `IO_NETWORK` no celular e tocam no
+desktop.
+
 ## Release
 
 O keystore nunca é versionado. Configure fora do repositório:
