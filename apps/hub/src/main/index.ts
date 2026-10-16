@@ -548,9 +548,10 @@ async function createHlsTranscodeResponse(targetUrl: string, headers: PlaybackHe
       "-user_agent", headers["User-Agent"],
       "-headers", `${headerLines}\r\n`,
       // Origem live que fecha a conexão não pode encerrar o fMP4 do player.
-      // reconnect_at_eof em HLS refaria cada segmento em loop; só vale para TS.
+      // reconnect_at_eof só vale para TS live: em HLS refaria cada segmento e
+      // num arquivo (mp4/mkv) reabriria o VOD em loop infinito no fim.
       "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5",
-      ...(/\.m3u8?($|\?)/i.test(targetUrl) ? [] : ["-reconnect_at_eof", "1"]),
+      ...(/\.(ts|m2ts|mpegts)($|\?)/i.test(new URL(targetUrl).pathname) ? ["-reconnect_at_eof", "1"] : []),
       "-i", targetUrl,
       "-map", "0:v:0",
       "-map", "0:a:0?",
@@ -670,6 +671,7 @@ function setupIptvProtocol(): void {
     // net.fetch. Sem abortar à mão a conexão upstream segue aberta; seis delas
     // esgotam o pool por host do Chromium e todo stream daquele host trava.
     const upstream = new AbortController();
+    const liveHint = new URL(request.url).searchParams.get("live") === "1";
     const reopenLive: ReopenUpstream = async (signal) => {
       const next = await fetchUpstream(targetUrl, headers, signal);
       // 502 de limite de conexões ou página HTML não são mídia: conta como falha.
@@ -753,7 +755,7 @@ function setupIptvProtocol(): void {
         // Não era manifest — repassa o primeiro chunk já lido e continua o
         // stream sem bufferizar. Isso cobre .m3u8 que vira MPEG-TS live.
         outHeaders["Content-Type"] = contentType || "application/octet-stream";
-        const body = reconnectingLiveBody(reader, reopenLive, upstream, firstChunk);
+        const body = reconnectingLiveBody(reader, liveHint ? reopenLive : null, upstream, firstChunk);
         return new Response(body, { status: resp.status, headers: outHeaders });
       }
 
@@ -762,7 +764,10 @@ function setupIptvProtocol(): void {
         const value = resp.headers.get(name);
         if (value) outHeaders[name] = value;
       }
-      const live = resp.status === 200 && resp.body
+      // Só o stream principal marcado pelo renderer (live=1) é religado: um
+      // segmento, chave ou init em octet-stream chunked também chega sem
+      // Content-Length e não pode ser reaberto nem alinhado como TS.
+      const live = liveHint && resp.status === 200 && resp.body
         && isReconnectableLive(contentType, resp.headers.get("content-length"), Boolean(range));
       return new Response(live ? reconnectingLiveBody(resp.body!.getReader(), reopenLive, upstream) : abortableBody(resp.body, upstream), {
         status: resp.status,

@@ -4465,11 +4465,12 @@ def _start_transcode_session(
             "1",
             "-reconnect_delay_max",
             "5",
-            # EOF de segmento HLS é normal; EOF de TS contínuo exige reabertura.
+            # EOF de TS contínuo exige reabertura; em HLS o fim de cada segmento
+            # é normal e num arquivo (mp4/mkv) reabriria o conteúdo em loop.
             *(
-                []
-                if urlparse(url).path.lower().endswith((".m3u8", ".m3u"))
-                else ["-reconnect_at_eof", "1"]
+                ["-reconnect_at_eof", "1"]
+                if urlparse(url).path.lower().endswith((".ts", ".m2ts", ".mpegts"))
+                else []
             ),
             # Input MPEG-TS cru: PTS faltante e frames corrompidos derrubariam o
             # segmentador; tolere e regenere timestamps antes do -i.

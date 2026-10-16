@@ -316,7 +316,7 @@ def test_transcode_session_create_reuse_and_gc(monkeypatch, tmp_path: Path) -> N
     assert not session_dir.exists()
 
 
-@pytest.mark.parametrize("suffix", ["live.ts", "live.m3u8"])
+@pytest.mark.parametrize("suffix", ["live.ts", "live.m3u8", "filme.mp4", "canal"])
 def test_live_transcode_reconnects_without_looping_hls_segments(monkeypatch, suffix):
     runtime = Runtime()
     monkeypatch.setattr(crs, "_probe_codecs", lambda *_a, **_k: ("h264", "aac"))

@@ -754,7 +754,8 @@ export default function VideoPlayer({ channel, mode, variants, onClose, onSwitch
       const direct = proxyUrl(target, playbackContext)
       // Chrome/Firefox também transmuxam TS via MSE, sem FFmpeg/segmentação.
       // Safari sem suporte e codecs incompatíveis preservam o fallback HLS.
-      const liveUrl = isElectron() || isVod ? direct : `${direct}&live=1`
+      // live=1 libera a reconexão só para o stream principal (main e /hls-proxy).
+      const liveUrl = isVod ? direct : `${direct}&live=1`
       tryMpegTs(liveUrl, () => isElectron()
         ? tryNative(hlsTranscodeProxyUrl(target, false, playbackContext), finalError, 25000)
         : tryNormalizedHls(target))

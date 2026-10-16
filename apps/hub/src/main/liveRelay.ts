@@ -38,7 +38,7 @@ export function findTsSync(buf: Uint8Array): { size: number; start: number } | n
  * única vez; uma conexão cortada no meio de um pacote deslocaria todo o resto
  * e congelaria o vídeo. Cada nova conexão volta a procurar o sync.
  */
-export function tsAligner(): { push(chunk: Uint8Array): Uint8Array; reset(): void } {
+export function tsAligner(): { push(chunk: Uint8Array): Uint8Array; reset(): void; flush(): Uint8Array } {
   let pending = EMPTY;
   let size = 0; // 0 = procurando sync; -1 = não é TS
   return {
@@ -68,9 +68,20 @@ export function tsAligner(): { push(chunk: Uint8Array): Uint8Array; reset(): voi
       pending = buf.slice(complete);
       return buf.subarray(0, complete);
     },
+    // Nova conexão: a cauda cortada de um pacote é descartada e o sync é
+    // procurado de novo. Sem sync ainda, os bytes ficam para o flush.
     reset() {
+      if (size > 0) {
+        pending = EMPTY;
+        size = 0;
+      }
+    },
+    // Resposta curta que terminou antes de achar o sync não é TS: devolve o que
+    // foi retido em vez de engolir os bytes.
+    flush() {
+      const rest = size > 0 ? EMPTY : pending;
       pending = EMPTY;
-      if (size > 0) size = 0;
+      return rest;
     },
   };
 }
@@ -81,16 +92,20 @@ export function isReconnectableLive(contentType: string, contentLength: string |
   return !rangeRequested && !contentLength && LIVE_TS_TYPES.has(base);
 }
 
+/**
+ * Corpo do player. Com `reopen`, um live: alinha pacotes TS e reabre a origem
+ * após EOF. Sem `reopen`, só repassa os bytes (segmentos, chaves, VOD).
+ */
 export function reconnectingLiveBody(
   reader: ReadableStreamDefaultReader<Uint8Array>,
-  reopen: ReopenUpstream,
+  reopen: ReopenUpstream | null,
   upstream: AbortController,
   head: Uint8Array | null = null,
   { maxFailures = 6, delayMs = (n) => Math.min(3000, 250 * 2 ** (n - 1)) }: LiveRelayOptions = {},
 ): ReadableStream<Uint8Array> {
   let current: ReadableStreamDefaultReader<Uint8Array> | null = reader;
   let failures = 0;
-  const aligner = tsAligner();
+  const aligner = reopen ? tsAligner() : { push: (chunk: Uint8Array) => chunk, reset() {}, flush: () => EMPTY };
   const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
   return new ReadableStream<Uint8Array>({
@@ -121,7 +136,7 @@ export function reconnectingLiveBody(
           aligner.reset();
         }
         failures += 1;
-        if (failures > maxFailures) break;
+        if (!reopen || failures > maxFailures) break;
         await sleep(delayMs(failures));
         if (upstream.signal.aborted) return;
         try {
@@ -131,7 +146,11 @@ export function reconnectingLiveBody(
           // falha de rede conta como tentativa sem bytes
         }
       }
-      if (!upstream.signal.aborted) controller.close();
+      if (!upstream.signal.aborted) {
+        const rest = aligner.flush();
+        if (rest.length) controller.enqueue(rest);
+        controller.close();
+      }
     },
     cancel(reason) {
       upstream.abort(reason);

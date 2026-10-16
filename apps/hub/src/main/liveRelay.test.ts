@@ -140,3 +140,16 @@ describe('createOriginHlsNegotiator', () => {
     expect(xtreamHlsCandidate('rtmp://a/u/p/1.ts')).toBeNull()
   })
 })
+
+describe('reconnectingLiveBody sem live=1', () => {
+  it('repassa segmento, chave ou init intactos e não reabre a origem', async () => {
+    const body = reconnectingLiveBody(streamOf([1, 2], [3, 4]).getReader(), null, new AbortController(), new Uint8Array([0]), fast)
+    expect(await drain(body)).toEqual([0, 1, 2, 3, 4])
+  })
+
+  it('live que termina sem sync TS devolve os bytes retidos', async () => {
+    const reopen = vi.fn().mockResolvedValue(null)
+    const body = reconnectingLiveBody(streamOf([9, 9, 9]).getReader(), reopen, new AbortController(), null, { maxFailures: 1, ...fast })
+    expect(await drain(body)).toEqual([9, 9, 9])
+  })
+})
