@@ -1,36 +1,32 @@
-<?xml version="1.0" encoding="UTF-8"?>
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
 <!--
-  Streamworks — Android monochrome icon (master SVG)
+  Streamworks — Android adaptive-icon monochrome (master SVG)
 
-  Used for Android 13+ themed icons. The system tints this with the
-  user's wallpaper palette. Keep it simple — thin strokes disappear
-  at themed-icon scale. Use fills and bold strokes only.
+  Redesenhado em 2026-10-15 a partir de assets/streamworks.png (o ícone do
+  Hub): arcos de sinal, trilhos que convergem num losango com play e arco
+  inferior. Só <path> com cor sólida: tools/svg_to_android_icon.py não
+  converte gradiente, por isso o arco inferior é violeta + ciano.
 
-  Run `python3 tools/svg_to_android_icon.py` to regenerate.
+  Viewport: 108×108 dp (canvas do adaptive icon). Zona segura: círculo r=33
+  centrado em (54,54); todo o desenho cabe nela.
+
+  Regenere os recursos com `python3 tools/svg_to_android_icon.py`.
+  Cores: verde #55F36A, violeta #A855F7, ciano #2DD4BF, fundo #07070D.
 -->
-<svg xmlns="http://www.w3.org/2000/svg"
-     xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
-     width="108" height="108" viewBox="0 0 108 108"
-     inkscape:label="Streamworks Android Monochrome">
-
-  <g id="reference" inkscape:label="Safe zone (não exportar)"
-     inkscape:groupmode="layer">
-    <circle cx="54" cy="54" r="33" fill="none"
-            stroke="#FF0000" stroke-width="0.5" stroke-dasharray="2 2"
-            opacity="0.5"/>
-    <line x1="54" y1="0" x2="54" y2="108" stroke="#FF0000"
-          stroke-width="0.2" opacity="0.2"/>
-    <line x1="0" y1="54" x2="108" y2="54" stroke="#FF0000"
-          stroke-width="0.2" opacity="0.2"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="108" height="108" viewBox="0 0 108 108">
+  <g id="reference" style="display:none">
+    <circle id="safe-zone" cx="54" cy="54" r="33" fill="none" stroke="#ff0000" stroke-dasharray="2,2" />
   </g>
-
-  <g id="icon" inkscape:label="Ícone" inkscape:groupmode="layer">
-    <!-- Diamond outline -->
-    <path d="M54,32 L76,54 L54,76 L32,54 Z"
-          fill="none" stroke="#FFFFFF" stroke-width="4"
-          stroke-linecap="round" stroke-linejoin="round"/>
-    <!-- Play triangle -->
-    <path d="M50,45 L63,54 L50,63 Z"
-          fill="#FFFFFF"/>
+  <g id="icon">
+    <path d="M 37.9,30.8 Q 54,14.4 70.2,30.8" fill="none" stroke="#FFFFFF" stroke-width="4.2" stroke-linecap="round" />
+    <path d="M 43.3,36.6 Q 54,24.6 64.7,36.6" fill="none" stroke="#FFFFFF" stroke-width="3.4" stroke-linecap="round" />
+    <path d="M 28,41 H 37 C 41,41 43.5,43 45,46.5" fill="none" stroke="#FFFFFF" stroke-width="4.4" stroke-linecap="round" />
+    <path d="M 80,41 H 71 C 67,41 64.5,43 63,46.5" fill="none" stroke="#FFFFFF" stroke-width="4.4" stroke-linecap="round" />
+    <path d="M 28,69 H 37 C 41,69 43.5,67 45,63.5" fill="none" stroke="#FFFFFF" stroke-width="4.4" stroke-linecap="round" />
+    <path d="M 80,69 H 71 C 67,69 64.5,67 63,63.5" fill="none" stroke="#FFFFFF" stroke-width="4.4" stroke-linecap="round" />
+    <path d="M 54,40.4 L 68.4,54.7 L 54,69 L 39.6,54.7 Z" fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+    <path d="M 51,49.6 L 51,59.8 L 59.4,54.7 Z" fill="#FFFFFF" />
+    <path d="M 38.2,78.1 Q 45,85.6 54,85.8" fill="none" stroke="#FFFFFF" stroke-width="3.6" stroke-linecap="round" />
+    <path d="M 54,85.8 Q 63,85.6 69.8,78.1" fill="none" stroke="#FFFFFF" stroke-width="3.6" stroke-linecap="round" />
   </g>
 </svg>

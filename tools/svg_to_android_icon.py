@@ -167,6 +167,9 @@ def generate_mipmap_pngs(fg_svg: Path) -> None:
                 f"{size}x{size}",
                 f"xc:{BG_COLOR}",
                 "(",
+                # Sem isto o SVG é rasterizado sobre branco.
+                "-background",
+                "none",
                 str(fg_svg),
                 "-resize",
                 f"{size}x{size}",
@@ -207,6 +210,8 @@ def generate_fastlane_pngs(fg_svg: Path) -> None:
             f"{FASTLANE_SIZE}x{FASTLANE_SIZE}",
             f"xc:{BG_COLOR}",
             "(",
+            "-background",
+            "none",
             str(fg_svg),
             "-resize",
             f"{FASTLANE_SIZE}x{FASTLANE_SIZE}",
