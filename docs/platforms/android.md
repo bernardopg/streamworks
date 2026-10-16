@@ -148,9 +148,19 @@ tools/android_emulator.sh stop
 ```
 
 Com um aparelho USB conectado, `adb` sem `-s`/`ANDROID_SERIAL` não sabe qual
-usar. O decoder `c2.goldfish.h264.decoder` do emulador falhou no meio da
-decodificação de lives H.264 reais (2026-10-15), mesmo com `-gpu host`: use o
-emulador para UI, sync e fluxo de erro, e aparelho físico para medir playback.
+usar. A imagem `google_apis` traz Google Play Services, então o emulador
+exercita o botão e o seletor de Cast, que não aparecem no Moto G7 (LineageOS sem
+GMS). O emulador usa NAT próprio e não enxerga receptores Cast da LAN por mDNS:
+ele valida a UI do Cast; transmitir de fato exige aparelho com GMS na mesma rede.
+O decoder `c2.goldfish.h264.decoder` falhou no meio de lives H.264 reais
+(2026-10-15), mesmo com `-gpu host`; o player prefere o decoder de software e o
+emulador toca os lives, mas medições de desempenho continuam no aparelho físico.
+O `start` desliga o aviso de primeira vez da tela imersiva e as notificações
+flutuantes, que cobriam o player e roubavam toques dos testes.
+
+Para usar o catálogo real no emulador, provisione-o como em
+[Revisão do Android](android-review.md): `ConnectedDeviceProvisionTest` com o
+JSON enviado por stdin para `cache/device-provision.json`.
 O `espresso-core` 3.7.0 é fixado no `androidTest` porque o 3.5 trazido pelo
 `ui-test-junit4` chama `InputManager.getInstance`, removido na API 37.
 

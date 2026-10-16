@@ -3,7 +3,6 @@ package com.streamworks.android
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
@@ -12,7 +11,9 @@ import com.streamworks.android.data.DiagnosticsLogger
 import com.streamworks.android.player.PipState
 import com.streamworks.android.ui.createPipParams
 
-class MainActivity : ComponentActivity() {
+// FragmentActivity (subclasse de ComponentActivity): o seletor de Cast do
+// MediaRouteButton é um DialogFragment e lança IllegalStateException sem ela.
+class MainActivity : androidx.fragment.app.FragmentActivity() {
 
     private val localNetworkPermission = registerForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),

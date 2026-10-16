@@ -1,11 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
+    <style name="AppTheme" parent="Theme.AppCompat.NoActionBar">
         <item name="android:windowActionBar">false</item>
         <item name="android:windowNoTitle">true</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:navigationBarColor">#07070D</item>
         <item name="android:statusBarColor">#07070D</item>
+        <!-- O MediaRouter (botão e seletor de Cast) lê estas cores do AppCompat e
+             recusa cor translúcida; sem elas o app caía em aparelhos com GMS. -->
+        <item name="colorPrimary">#07070D</item>
+        <item name="colorPrimaryDark">#07070D</item>
+        <item name="colorAccent">#A78BFA</item>
+        <item name="android:colorBackground">#07070D</item>
         <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
     </style>
 </resources>

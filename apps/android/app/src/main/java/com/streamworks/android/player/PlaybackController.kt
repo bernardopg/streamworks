@@ -46,6 +46,17 @@ class PlaybackController(context: Context) {
 
     private val appContext = context.applicationContext
 
+    /**
+     * Os decoders `c2.goldfish.*` do emulador falharam no meio de lives H.264
+     * reais (2026-10-15, mesmo com -gpu host); o de software `c2.android.*`
+     * decodifica. Em aparelho real esses nomes não existem e a ordem não muda.
+     */
+    private val emulatorDecodersLast = androidx.media3.exoplayer.mediacodec.MediaCodecSelector { mimeType, secure, tunneling ->
+        androidx.media3.exoplayer.mediacodec.MediaCodecSelector.DEFAULT
+            .getDecoderInfos(mimeType, secure, tunneling)
+            .sortedBy { it.name.startsWith("c2.goldfish.") }
+    }
+
     private val okHttp = OkHttpClient.Builder()
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
@@ -61,7 +72,12 @@ class PlaybackController(context: Context) {
     // Decoder que falha ao iniciar (perfil/resolução não suportados pelo SoC)
     // passa para o próximo, inclusive o de software. Falha no meio da
     // decodificação continua sendo erro de playback.
-    val localPlayer: ExoPlayer = ExoPlayer.Builder(appContext, DefaultRenderersFactory(appContext).setEnableDecoderFallback(true))
+    val localPlayer: ExoPlayer = ExoPlayer.Builder(
+        appContext,
+        DefaultRenderersFactory(appContext)
+            .setEnableDecoderFallback(true)
+            .setMediaCodecSelector(emulatorDecodersLast),
+    )
         .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
         .setAudioAttributes(
             AudioAttributes.Builder()

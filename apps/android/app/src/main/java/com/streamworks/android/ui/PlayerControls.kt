@@ -234,7 +234,8 @@ internal fun PlayerControls(
                     ) {
                         if (seekable) ControlIcon(Icons.Filled.Replay10, "Voltar 10 segundos", size = 30) { poke(); seekBy(-DOUBLE_TAP_SEEK_MS) }
                         // Carregando: o spinner do player ocupa o centro, como no YouTube.
-                        if (buffering) Spacer(Modifier.size(if (landscape) 64.dp else 56.dp)) else Box(
+                        // Pausado em buffering, o play continua disponível.
+                        if (buffering && playWhenReady) Spacer(Modifier.size(if (landscape) 64.dp else 56.dp)) else Box(
                             Modifier
                                 .size(if (landscape) 64.dp else 56.dp)
                                 .clip(CircleShape)

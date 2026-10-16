@@ -23,18 +23,28 @@ class NativeSystemPlaybackTest {
         val deadline = System.currentTimeMillis() + 5000
         while (System.currentTimeMillis() < deadline) {
             val pending = java.util.ArrayDeque<android.view.accessibility.AccessibilityNodeInfo>()
-            automation.rootInActiveWindow?.let { pending.add(it) }
+            // No emulador uma janela do sistema pode virar a "ativa": varre todas.
+            automation.serviceInfo = automation.serviceInfo.apply {
+                flags = flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+            }
+            automation.windows.mapNotNullTo(pending) { it.root }
+            if (pending.isEmpty()) automation.rootInActiveWindow?.let { pending.add(it) }
             var visited = 0
+            var controlsShown = false
             while (pending.isNotEmpty() && visited++ < 500) {
                 val node = pending.removeFirst()
+                if (node.contentDescription?.toString() == "Fechar player") controlsShown = true
                 if ((node.text?.toString() == label || node.contentDescription?.toString() == label) &&
                     (node.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK) ||
                         node.parent?.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK) == true)) return
                 (0 until node.childCount).forEach { index -> node.getChild(index)?.let { pending.add(it) } }
             }
-            // Os controles somem sozinhos durante a reprodução: um toque no vídeo os revela.
-            val metrics = InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics
-            automation.executeShellCommand("input tap ${metrics.widthPixels / 2} ${metrics.heightPixels / 3}").close()
+            // Os controles somem sozinhos durante a reprodução: um toque no vídeo os
+            // revela. Tocar com eles visíveis os esconderia (o botão some no buffering).
+            if (!controlsShown) {
+                val metrics = InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics
+                automation.executeShellCommand("input tap ${metrics.widthPixels / 2} ${metrics.heightPixels / 3}").close()
+            }
             Thread.sleep(400)
         }
         throw AssertionError("controle ausente: $label")

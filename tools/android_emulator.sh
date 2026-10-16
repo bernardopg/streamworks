@@ -58,6 +58,10 @@ start() {
     until [ "$("$ADB" -s "$serial" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; do
         sleep 2
     done
+    # Diálogo de 1ª vez da tela imersiva e avisos flutuantes (login Google)
+    # cobrem o player e roubam os toques dos testes.
+    "$ADB" -s "$serial" shell settings put secure immersive_mode_confirmations confirmed
+    "$ADB" -s "$serial" shell settings put global heads_up_notifications_enabled 0
     echo "Emulador $AVD pronto: ANDROID_SERIAL=$serial"
 }
 
