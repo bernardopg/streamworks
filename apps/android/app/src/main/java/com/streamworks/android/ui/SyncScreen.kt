@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
@@ -99,21 +98,12 @@ fun SyncScreen(
     onClearEndpoint: () -> Unit = {},
 ) {
     Column(
-        Modifier.fillMaxSize().systemBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(32.dp),
+        Modifier.fillMaxSize().safeAreaPadding().imePadding().verticalScroll(rememberScrollState()).padding(32.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        // Wordmark com glow neon.
-        Box(
-            Modifier
-                .size(72.dp)
-                .clip(RoundedCornerShape(20.dp))
-                .neonGlow(SW.Violet, 20, 0.55f)
-                .background(Brush.linearGradient(listOf(SW.Violet, SW.VioletDeep)), RoundedCornerShape(20.dp)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text("S", color = Color.White, style = MaterialTheme.typography.displayMedium)
-        }
+        // Mesmo logo do Hub, com o glow violeta da marca.
+        BrandMark(72.dp, Modifier.neonGlow(SW.Violet, 20, 0.45f))
         Spacer(Modifier.height(20.dp))
         Text("StreamWorks", color = SW.TextPrimary, style = MaterialTheme.typography.headlineLarge)
         Text(

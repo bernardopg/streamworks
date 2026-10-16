@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
@@ -249,13 +248,13 @@ private fun CatalogScreen(
             modifier = Modifier.fillMaxSize(),
         ) {
         LazyColumn(
-            Modifier.fillMaxSize().systemBarsPadding(),
+            Modifier.fillMaxSize().safeAreaPadding(),
             contentPadding = PaddingValues(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(22.dp),
         ) {
-            // Top bar.
+            // Top bar; com a busca aberta a SearchBar ocupa o mesmo lugar.
             item {
-                TopBar(
+                if (searchOpen) Spacer(Modifier.height(56.dp)) else TopBar(
                     title = "StreamWorks",
                     subtitle = "${snap.channelCount} canais · ${snap.sourceCount} fontes" + relativeAge(snap.builtAt),
                     syncing = syncing,
@@ -302,7 +301,7 @@ private fun CatalogScreen(
                 Modifier
                     .fillMaxSize()
                     .background(SW.Ink)
-                    .systemBarsPadding()
+                    .safeAreaPadding()
                     .imePadding()
                     .verticalScroll(rememberScrollState())
                     .padding(24.dp),

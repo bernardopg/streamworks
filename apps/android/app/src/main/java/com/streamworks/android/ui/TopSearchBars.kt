@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
@@ -95,21 +94,13 @@ fun TopBar(
     onMenu: () -> Unit = onSettings,
 ) {
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             IconPill(Icons.Filled.Menu, "Abrir navegação", onClick = onMenu)
-            Box(
-                Modifier
-                    .size(38.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Brush.linearGradient(listOf(SW.Violet, SW.VioletDeep)), RoundedCornerShape(12.dp)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text("S", color = Color.White, style = MaterialTheme.typography.titleLarge)
-            }
+            BrandMark(32.dp)
             Column(Modifier.weight(1f)) {
                 Text(title, color = SW.TextPrimary, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(subtitle, color = SW.VioletSoft, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -143,13 +134,13 @@ private fun IconPill(
     } else 0f
     Box(
         Modifier
-            .size(48.dp)
+            .size(40.dp)
             .clip(CircleShape)
-            .glassSurface(24)
+            .glassSurface(20)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, contentDescription = desc, tint = SW.TextPrimary, modifier = Modifier.size(20.dp).rotate(rotation))
+        Icon(icon, contentDescription = desc, tint = SW.TextPrimary, modifier = Modifier.size(18.dp).rotate(rotation))
     }
 }
 
@@ -165,7 +156,8 @@ fun SearchBar(
     Row(
         Modifier
             .fillMaxWidth()
-            .systemBarsPadding()
+            .background(SW.Ink)
+            .safeAreaPadding()
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),

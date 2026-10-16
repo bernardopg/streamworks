@@ -8,12 +8,19 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.exclude
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 
 /**
  * Design system "Cinema OLED" — fiel ao app Electron (.impeccable.md).
@@ -118,5 +125,28 @@ fun StreamworksTheme(content: @Composable () -> Unit) {
         colorScheme = colors,
         typography = streamworksTypography(),
         content = content,
+    )
+}
+
+/**
+ * Barras do sistema + recorte da câmera. `systemBarsPadding` ignora o notch:
+ * em paisagem o furo da câmera cobria o começo dos títulos.
+ */
+fun Modifier.safeAreaPadding(): Modifier = this.composed {
+    windowInsetsPadding(
+        androidx.compose.foundation.layout.WindowInsets.safeDrawing
+            .exclude(androidx.compose.foundation.layout.WindowInsets.ime),
+    )
+}
+
+/** Mesmo bitmap do `BrandMark` do Hub (icons/icon-512.png). */
+@Composable
+fun BrandMark(size: androidx.compose.ui.unit.Dp, modifier: Modifier = Modifier) {
+    androidx.compose.foundation.Image(
+        painter = androidx.compose.ui.res.painterResource(com.streamworks.android.R.drawable.brand_mark),
+        contentDescription = null,
+        modifier = modifier
+            .size(size)
+            .clip(RoundedCornerShape(size * 0.26f)),
     )
 }

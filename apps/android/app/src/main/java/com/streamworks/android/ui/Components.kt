@@ -124,7 +124,7 @@ fun QualityBadge(quality: String, modifier: Modifier = Modifier) {
 
 // ---- Poster card ---------------------------------------------------------
 
-private val POSTER_W = 150.dp
+private val POSTER_W = 132.dp
 
 @Composable
 fun PosterCard(
@@ -427,13 +427,13 @@ fun CategoryChip(label: String, count: Int, selected: Boolean, onClick: () -> Un
     val bg = if (selected) SW.Violet else SW.GlassFill
     Box(
         Modifier
-            .clip(RoundedCornerShape(11.dp))
-            .then(if (selected) Modifier.neonGlow(SW.Violet, 11, 0.35f) else Modifier)
-            .background(bg, RoundedCornerShape(11.dp))
-            .then(if (selected) Modifier else Modifier.glassSurface(11))
-            .focusHalo(11)
+            .clip(RoundedCornerShape(10.dp))
+            .then(if (selected) Modifier.neonGlow(SW.Violet, 10, 0.35f) else Modifier)
+            .background(bg, RoundedCornerShape(10.dp))
+            .then(if (selected) Modifier else Modifier.glassSurface(10))
+            .focusHalo(10)
             .clickable { haptic(); onClick() }
-            .padding(horizontal = 14.dp, vertical = 9.dp),
+            .padding(horizontal = 12.dp, vertical = 7.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(

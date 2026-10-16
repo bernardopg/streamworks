@@ -40,7 +40,7 @@ internal fun RemoteHubScreen(base: String, operations: Boolean, onClose: () -> U
         }
     }
     BackHandler { if (!operations && state.series != null) vm.load() else onClose() }
-    Column(Modifier.fillMaxSize().background(SW.Ink).systemBarsPadding().imePadding().padding(horizontal = 18.dp)) {
+    Column(Modifier.fillMaxSize().background(SW.Ink).safeAreaPadding().imePadding().padding(horizontal = 18.dp)) {
         Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(if (operations) "Operações" else "Cinema", color = SW.TextPrimary, style = MaterialTheme.typography.headlineMedium)

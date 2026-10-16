@@ -36,7 +36,7 @@ class NativeUiTest {
         }
         compose.onNodeWithText("Cinema").performScrollTo().performClick()
         compose.runOnIdle { assertEquals("cinema", selected) }
-        compose.onNodeWithText("Operações e validações").performScrollTo().performClick()
+        compose.onNodeWithText("Operações").performScrollTo().performClick()
         compose.runOnIdle { assertEquals("operations", selected) }
     }
 
