@@ -72,7 +72,6 @@ fun StreamPlayer(
     onError: (String) -> Unit,
     modifier: Modifier = Modifier,
     reloadToken: Long = 0,
-    showController: Boolean = true,
     onPlayerReady: (ExoPlayer) -> Unit = {},
     onIsPlayingChanged: (Boolean) -> Unit = {},
     headers: Map<String, String> = emptyMap(),
@@ -160,7 +159,7 @@ fun StreamPlayer(
         onDispose { activePlayer.removeListener(listener) }
     }
 
-    NativePlayerSurface(activePlayer, modifier, showController)
+    NativePlayerSurface(activePlayer, modifier)
 
 }
 

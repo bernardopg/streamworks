@@ -84,6 +84,31 @@ Escopo das correções, pendências e aceitação física em
   estrutura de mipmaps — está documentado em
   [Ícones e identidade visual](../reference/icons.md).
 
+## Player
+
+O overlay segue o app do YouTube, com as cores do StreamWorks:
+
+- um toque mostra ou oculta os controles, que somem sozinhos após 3 s de
+  reprodução; dois toques nas metades buscam ±10 s quando há janela de busca;
+- topo: fechar (seta para baixo), Cast, legendas (CC) e engrenagem, que abre a
+  folha com fonte, faixa de áudio e "reportar fonte ruim";
+- centro: play/pause (o spinner ocupa o lugar durante o carregamento) e ±10 s;
+- base: "AO VIVO" (vermelho na borda do live; toque volta à borda) ou tempo do
+  VOD, PiP e girar a tela; a barra de busca só aparece em VOD ou live com
+  janela de pelo menos 2 min;
+- brilho à esquerda e volume à direita são sliders verticais como no app da
+  Netflix, visíveis só com os controles: o resto da tela não captura arrasto.
+
+Não há botão de tela cheia: em paisagem o vídeo ocupa a tela toda, imersivo.
+"Girar" força a orientação oposta e devolve o controle ao sensor quando o
+aparelho chega fisicamente nela; Back em paisagem volta para retrato. Telas e
+controles usam `safeAreaPadding()` (barras + recorte da câmera), porque
+`systemBarsPadding` deixava o notch cobrir o começo dos títulos em paisagem.
+
+A marca no app é o mesmo bitmap do `BrandMark` do Hub
+(`res/drawable-nodpi/brand_mark.webp`), e o ícone adaptativo redesenha o logo a
+partir de `assets/streamworks-android-fg.svg`.
+
 ## Build e teste
 
 ```bash

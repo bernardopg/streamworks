@@ -32,7 +32,10 @@ class NativeSystemPlaybackTest {
                         node.parent?.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK) == true)) return
                 (0 until node.childCount).forEach { index -> node.getChild(index)?.let { pending.add(it) } }
             }
-            Thread.sleep(100)
+            // Os controles somem sozinhos durante a reprodução: um toque no vídeo os revela.
+            val metrics = InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics
+            automation.executeShellCommand("input tap ${metrics.widthPixels / 2} ${metrics.heightPixels / 3}").close()
+            Thread.sleep(400)
         }
         throw AssertionError("controle ausente: $label")
     }
@@ -70,7 +73,8 @@ class NativeSystemPlaybackTest {
                 Thread.sleep(500)
                 instrumentation.runOnMainSync {
                     org.junit.Assert.assertFalse(controller!!.localPlayer.isPlaying)
-                    assertTrue("pausa não gravou retomada", com.streamworks.android.player.PlaybackProgress(context).read("$base/fixture.mp4") in 6100L..9000L)
+                    val saved = com.streamworks.android.player.PlaybackProgress(context).read("$base/fixture.mp4")
+                    assertTrue("pausa não gravou retomada: $saved ms", saved in 6100L..9000L)
                 }
                 clickPlaybackAction("Reproduzir")
                 Thread.sleep(500)

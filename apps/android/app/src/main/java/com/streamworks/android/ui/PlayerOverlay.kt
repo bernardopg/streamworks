@@ -5,8 +5,6 @@ import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.material.icons.filled.Fullscreen
-import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -30,7 +28,11 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
@@ -43,6 +45,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BugReport
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
@@ -71,7 +74,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
-import androidx.media3.exoplayer.ExoPlayer
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -124,25 +126,27 @@ fun PlayerOverlay(
 ) {
     var error by remember(currentUrl, reloadToken) { mutableStateOf<String?>(null) }
     var playerState by remember(currentUrl, reloadToken) { mutableStateOf(PlayerState.BUFFERING) }
-    var exo by remember { mutableStateOf<ExoPlayer?>(null) }
     var autoTried by remember(currentUrl, reloadToken) { mutableStateOf(false) }
+    var showSettings by remember { mutableStateOf(false) }
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-    var fullscreen by remember(landscape) { mutableStateOf(landscape) }
     val casting = controller.isCasting
     val haptic = rememberHaptics()
     val view = LocalView.current
-    val context = LocalContext.current
     val activity = LocalActivity.current
-    val expandedVideo = fullscreen || isInPip
-    BackHandler(enabled = fullscreen && !isInPip) { fullscreen = false }
-    DisposableEffect(activity, fullscreen) {
+    val rotation = remember(activity) { activity?.let { RotationController(it) } }
+    // Paisagem é a tela cheia: o vídeo ocupa tudo sem precisar de botão.
+    val immersive = landscape && !isInPip
+    DisposableEffect(activity, immersive) {
         val bars = activity?.window?.let { WindowCompat.getInsetsController(it, view) }
-        if (fullscreen) {
+        if (immersive) {
             bars?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             bars?.hide(WindowInsetsCompat.Type.systemBars())
         }
-        onDispose { if (fullscreen) bars?.show(WindowInsetsCompat.Type.systemBars()) }
+        onDispose { if (immersive) bars?.show(WindowInsetsCompat.Type.systemBars()) }
     }
+    DisposableEffect(rotation) { onDispose { rotation?.release() } }
+    // Como no YouTube, voltar em paisagem sai da tela cheia antes de fechar.
+    BackHandler(enabled = immersive) { rotation?.toggle(landscape = true) }
 
     val nextUrl: String? = remember(currentUrl, group) {
         nextVariantUrl(group, currentUrl)
@@ -175,166 +179,125 @@ fun PlayerOverlay(
         }
     }
 
-    Box(Modifier.fillMaxSize().background(SW.Ink)) {
-        Column(if (isInPip) Modifier.fillMaxSize() else Modifier.fillMaxSize().systemBarsPadding()) {
-            // Barra superior em vidro.
-            if (!isInPip) Row(
-                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        group.display_name,
-                        color = SW.TextPrimary,
-                        style = MaterialTheme.typography.titleLarge,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        group.group.ifBlank { group.brand },
-                        color = SW.TextMuted,
-                        style = MaterialTheme.typography.labelMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                CastRouteButton()
-                PlayerActionPill(if (fullscreen) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen, "Alternar tela cheia") { fullscreen = !fullscreen }
-                if (!casting) PlayerActionPill(PlayerActionIcons.pip, "Picture-in-picture") { enterPip(activity) }
-                PlayerActionPill(Icons.Filled.Close, "Fechar") { onClose() }
-            }
+    val subtitle = group.group.ifBlank { group.brand }
+    val variant = group.variants.firstOrNull { it.url == currentUrl } ?: group.primary
 
-            // Vídeo.
+    Box(Modifier.fillMaxSize().background(if (immersive || isInPip) Color.Black else SW.Ink)) {
+        Column(Modifier.fillMaxSize()) {
+            // Retrato: faixa preta sob a status bar/notch, vídeo 16:9 logo abaixo.
             Box(
-                (if (expandedVideo) Modifier.fillMaxWidth().weight(1f)
-                else Modifier.fillMaxWidth().aspectRatio(16f / 9f))
-                    .background(Color.Black),
-                contentAlignment = Alignment.Center,
+                (if (immersive || isInPip) Modifier.fillMaxSize() else Modifier.fillMaxWidth())
+                    .background(Color.Black)
+                    .then(if (immersive || isInPip) Modifier else Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))),
             ) {
-                StreamPlayer(
-                    controller = controller,
-                    url = currentUrl,
-                    title = group.display_name,
-                    subtitle = group.group.ifBlank { group.brand },
-                    reloadToken = reloadToken,
-                    headers = (group.variants.firstOrNull { it.url == currentUrl } ?: group.primary).headers,
-                    resumePlayback = group.primary.id.startsWith("vod:"),
-                    onState = { playerState = it; if (it != PlayerState.ERROR) error = null },
-                    onError = { error = it },
-                    onPlayerReady = { exo = it },
-                    modifier = Modifier.fillMaxSize(),
-                    showController = !isInPip && playerState != PlayerState.ERROR,
-                )
+                Box(
+                    (if (immersive || isInPip) Modifier.fillMaxSize() else Modifier.fillMaxWidth().aspectRatio(16f / 9f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    StreamPlayer(
+                        controller = controller,
+                        url = currentUrl,
+                        title = group.display_name,
+                        subtitle = subtitle,
+                        reloadToken = reloadToken,
+                        headers = variant.headers,
+                        resumePlayback = group.primary.id.startsWith("vod:"),
+                        onState = { playerState = it; if (it != PlayerState.ERROR) error = null },
+                        onError = { error = it },
+                        modifier = Modifier.fillMaxSize(),
+                    )
 
-                if (playerState != PlayerState.ERROR && !controller.isCasting && !isInPip) {
-                    PlayerGestureLayer(player = exo, modifier = Modifier.fillMaxWidth().fillMaxHeight(0.65f).align(Alignment.TopCenter))
-                }
-
-                if (controller.isCasting) {
-                    Box(
-                        Modifier
-                            .align(Alignment.TopCenter)
-                            .padding(top = 12.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .glassSurface(14, strong = true)
-                            .padding(horizontal = 14.dp, vertical = 8.dp),
-                    ) {
-                        Text("Transmitindo na TV", color = SW.TextPrimary, style = MaterialTheme.typography.labelLarge)
+                    if (playerState == PlayerState.BUFFERING && error == null && !casting) {
+                        CircularProgressIndicator(color = SW.VioletSoft, strokeWidth = 3.dp, modifier = Modifier.size(44.dp))
                     }
-                }
 
-                if (playerState == PlayerState.BUFFERING && error == null && !controller.isCasting) {
-                    Column(
-                        Modifier.fillMaxSize().background(Color(0x99000000)),
-                        verticalArrangement = Arrangement.Center,
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        CircularProgressIndicator(color = SW.VioletSoft, strokeWidth = 3.dp, modifier = Modifier.size(40.dp))
-                        Spacer(Modifier.height(12.dp))
-                        Text("Carregando sinal…", color = SW.TextSecondary, style = MaterialTheme.typography.labelLarge)
+                    if (casting) {
+                        Box(
+                            Modifier
+                                .align(Alignment.Center)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xCC0D0D18))
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                        ) {
+                            Text("Transmitindo na TV", color = SW.TextPrimary, style = MaterialTheme.typography.labelLarge)
+                        }
                     }
-                }
 
-                error?.let { msg ->
-                    Column(
-                        Modifier
-                            .fillMaxSize()
-                            .background(Color(0xE6000000))
-                            .padding(24.dp),
-                        verticalArrangement = Arrangement.Center,
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Text("Não foi possível reproduzir", color = SW.Rose, style = MaterialTheme.typography.titleMedium)
-                        Spacer(Modifier.height(6.dp))
-                        Text(msg, color = SW.TextSecondary, style = MaterialTheme.typography.bodyMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                        Spacer(Modifier.height(16.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Row(
-                                Modifier
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .glassSurface(12)
-                                    .clickable { haptic(); error = null; onRetry() }
-                                    .padding(horizontal = 18.dp, vertical = 11.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(7.dp),
-                            ) {
-                                Icon(Icons.Filled.Refresh, contentDescription = null, tint = SW.TextPrimary, modifier = Modifier.size(17.dp))
-                                Text("Tentar de novo", color = SW.TextPrimary, style = MaterialTheme.typography.labelLarge)
-                            }
-                            if (nextUrl != null) {
-                                Row(
-                                    Modifier
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .neonGlow(SW.Violet, 12, 0.4f)
-                                        .background(SW.Violet, RoundedCornerShape(12.dp))
-                                        .clickable { haptic(); error = null; onPickVariant(nextUrl) }
-                                        .padding(horizontal = 18.dp, vertical = 11.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                                ) {
-                                    Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(17.dp))
-                                    Text("Próxima fonte", color = Color.White, style = MaterialTheme.typography.labelLarge)
+                    if (!isInPip && error == null) {
+                        PlayerControls(
+                            player = controller.activePlayer,
+                            title = group.display_name,
+                            subtitle = subtitle,
+                            landscape = immersive,
+                            casting = casting,
+                            onClose = onClose,
+                            onPip = if (casting) null else ({ enterPip(activity) }),
+                            onRotate = { rotation?.toggle(landscape) },
+                            onSettings = { showSettings = true },
+                            castButton = { CastRouteButton() },
+                        )
+                    }
+
+                    error?.let { msg ->
+                        Column(
+                            Modifier
+                                .fillMaxSize()
+                                .background(Color(0xE6000000))
+                                .padding(20.dp),
+                            verticalArrangement = Arrangement.Center,
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text("Não foi possível reproduzir", color = SW.Rose, style = MaterialTheme.typography.titleMedium)
+                            Spacer(Modifier.height(4.dp))
+                            Text(msg, color = SW.TextSecondary, style = MaterialTheme.typography.bodyMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                            Spacer(Modifier.height(14.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                PlayerTextButton(Icons.Filled.Refresh, "Tentar de novo", primary = false) { haptic(); error = null; onRetry() }
+                                if (nextUrl != null) PlayerTextButton(Icons.Filled.PlayArrow, "Próxima fonte", primary = true) {
+                                    haptic(); error = null; onPickVariant(nextUrl)
                                 }
+                                PlayerTextButton(Icons.Filled.Close, "Fechar", primary = false) { onClose() }
                             }
                         }
                     }
                 }
             }
 
-            if (!expandedVideo) Column(
-                Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
+            if (!immersive && !isInPip) Column(
+                Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+                    .verticalScroll(rememberScrollState()),
             ) {
+                // Título abaixo do vídeo, como no YouTube em retrato.
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp),
+                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text("Fonte atual", color = SW.TextMuted, style = MaterialTheme.typography.labelMedium)
-                        val variant = group.variants.firstOrNull { it.url == currentUrl } ?: group.primary
-                        Text("${variant.source.ifBlank { "Origem não informada" }} · ${variant.quality}", color = SW.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(group.display_name, color = SW.TextPrimary, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            listOf(subtitle, variant.source.ifBlank { "origem não informada" }, variant.quality).filter { it.isNotBlank() }.joinToString("  ·  "),
+                            color = SW.TextMuted,
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                     PlayerActionPill(PlayerActionIcons.report, "Reportar fonte ruim", tint = SW.Rose) {
                         onReportBadSource(currentUrl)
                         if (nextUrl != null) onPickVariant(nextUrl)
                     }
                 }
-                controller.castNotice?.let { Text(it, modifier = Modifier.padding(horizontal = 18.dp), color = SW.Rose, style = MaterialTheme.typography.bodySmall) }
-                // Seletor de fontes.
+                controller.castNotice?.let { Text(it, modifier = Modifier.padding(horizontal = 16.dp), color = SW.Rose, style = MaterialTheme.typography.bodySmall) }
                 if (group.variant_count > 1) {
-                    Spacer(Modifier.height(18.dp))
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 18.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(9.dp),
-                    ) {
-                        Box(Modifier.size(4.dp, 17.dp).clip(RoundedCornerShape(2.dp)).background(SW.VioletSoft))
-                        Text("Fontes disponíveis", color = SW.TextPrimary, style = MaterialTheme.typography.titleMedium)
-                    }
-                    Spacer(Modifier.height(11.dp))
+                    Spacer(Modifier.height(14.dp))
+                    SectionLabel("Fontes disponíveis", SW.VioletSoft)
+                    Spacer(Modifier.height(10.dp))
                     LazyRow(
-                        contentPadding = PaddingValues(horizontal = 18.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         items(group.variants, key = { it.id + it.url }) { v: ChannelVariant ->
                             VariantChip(v, active = v.url == currentUrl) { onPickVariant(v.url) }
@@ -342,25 +305,13 @@ fun PlayerOverlay(
                     }
                 }
 
-                // Relacionados: outros canais do mesmo grupo/categoria, preenche o espaço
-                // ocioso abaixo do player (padrão "browse enquanto assiste" de Netflix/YouTube).
+                // Relacionados preenchem o espaço abaixo do player (browse enquanto assiste).
                 if (relatedGroups.isNotEmpty()) {
-                    Spacer(Modifier.height(20.dp))
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 18.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(9.dp),
-                    ) {
-                        Box(Modifier.size(4.dp, 17.dp).clip(RoundedCornerShape(2.dp)).background(SW.Emerald))
-                        Text(
-                            "Mais de ${group.group.ifBlank { group.brand }}",
-                            color = SW.TextPrimary,
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                    }
-                    Spacer(Modifier.height(11.dp))
+                    Spacer(Modifier.height(18.dp))
+                    SectionLabel("Mais de $subtitle", SW.Emerald)
+                    Spacer(Modifier.height(10.dp))
                     LazyRow(
-                        contentPadding = PaddingValues(horizontal = 18.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         items(relatedGroups, key = { it.key }) { g: ChannelGroup ->
@@ -376,6 +327,121 @@ fun PlayerOverlay(
                 Spacer(Modifier.height(24.dp))
             }
         }
+
+        if (showSettings) PlayerSettingsSheet(
+            player = controller.activePlayer,
+            group = group,
+            currentUrl = currentUrl,
+            onPickVariant = { showSettings = false; onPickVariant(it) },
+            onReport = {
+                showSettings = false
+                onReportBadSource(currentUrl)
+                if (nextUrl != null) onPickVariant(nextUrl)
+            },
+            onDismiss = { showSettings = false },
+        )
+    }
+}
+
+@Composable
+private fun SectionLabel(text: String, accent: Color) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(Modifier.size(3.dp, 15.dp).clip(RoundedCornerShape(2.dp)).background(accent))
+        Text(text, color = SW.TextPrimary, style = MaterialTheme.typography.titleMedium)
+    }
+}
+
+@Composable
+private fun PlayerTextButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, primary: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .then(if (primary) Modifier.background(SW.Violet, RoundedCornerShape(10.dp)) else Modifier.glassSurface(10))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+        Text(label, color = Color.White, style = MaterialTheme.typography.labelLarge)
+    }
+}
+
+/** Folha de ajustes da engrenagem: fonte, áudio e denúncia, como no YouTube. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PlayerSettingsSheet(
+    player: androidx.media3.common.Player,
+    group: ChannelGroup,
+    currentUrl: String,
+    onPickVariant: (String) -> Unit,
+    onReport: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val audioGroups = player.currentTracks.groups.filter { it.type == androidx.media3.common.C.TRACK_TYPE_AUDIO && it.isSupported }
+    androidx.compose.material3.ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = SW.Surface,
+        contentWindowInsets = { WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal) },
+    ) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 12.dp)) {
+            SheetHeading("Fonte")
+            group.variants.forEach { v ->
+                SheetRow(
+                    "${v.source.ifBlank { "fonte" }} · ${v.quality}",
+                    selected = v.url == currentUrl,
+                ) { onPickVariant(v.url) }
+            }
+            if (audioGroups.size > 1) {
+                SheetHeading("Áudio")
+                audioGroups.forEach { g ->
+                    val format = g.getTrackFormat(0)
+                    SheetRow(format.label ?: format.language ?: "Faixa de áudio", selected = g.isSelected) {
+                        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                            .setOverrideForType(androidx.media3.common.TrackSelectionOverride(g.mediaTrackGroup, 0))
+                            .build()
+                        onDismiss()
+                    }
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Row(
+                Modifier.fillMaxWidth().clickable(onClick = onReport).padding(horizontal = 20.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Icon(PlayerActionIcons.report, contentDescription = null, tint = SW.Rose, modifier = Modifier.size(20.dp))
+                Text("Reportar fonte ruim e trocar", color = SW.Rose, style = MaterialTheme.typography.bodyLarge)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SheetHeading(text: String) {
+    Text(
+        text.uppercase(),
+        modifier = Modifier.padding(start = 20.dp, top = 10.dp, bottom = 4.dp),
+        color = SW.TextFaint,
+        style = MaterialTheme.typography.labelSmall,
+    )
+}
+
+@Composable
+private fun SheetRow(label: String, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
+            if (selected) Icon(Icons.Filled.Check, contentDescription = "Selecionada", tint = SW.VioletSoft, modifier = Modifier.size(20.dp))
+        }
+        Text(label, color = if (selected) SW.TextPrimary else SW.TextSecondary, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -433,7 +499,7 @@ fun ChannelDetailSheet(
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
                 .background(SW.Surface)
-                .systemBarsPadding()
+                .safeAreaPadding()
                 .padding(20.dp)
                 .clickable(
                     interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
