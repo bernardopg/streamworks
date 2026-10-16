@@ -7,6 +7,44 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [1.13.0] - 2026-10-15
+
+### Adicionado
+
+- Ajustes do pipeline editáveis pela UI (`config/runtime_settings.json`),
+  aplicados por cima do `.env` no início de cada run, sem recriar contêineres.
+- Player Android no modelo do app do YouTube: controles que somem sozinhos,
+  toque duplo para ±10 s, CC, engrenagem com fonte/áudio/denúncia, PiP e girar
+  a tela; paisagem é a tela cheia e brilho/volume são sliders verticais no
+  estilo Netflix.
+- Sidebar Android com seções, ícones e contadores do Hub, mesmo logo do Hub no
+  app e ícone adaptativo redesenhado a partir do logo.
+- `tools/android_emulator.sh` (SDK, AVD API 37 com Google Play Services) e
+  `LiveSoakTest` para medir canais ao vivo reais no aparelho.
+
+### Alterado
+
+- Uma única validação diária, à 00:00 (slot `daily-00`), que também faz a
+  descoberta; o run das 14:00 foi removido.
+- Desktop e web usam a mesma latência no `hls.js` e detectam travamento de live
+  em 12 s, tentando outro caminho da mesma fonte antes de trocar de fonte.
+
+### Corrigido
+
+- Lives Xtream que caíam em 2–3 s (conta acima do limite de conexões): Hub,
+  web e Android preferem o `.m3u8` da própria origem e voltam ao TS se falhar;
+  o Android recarrega a playlist pela URL original, não pelo token expirado.
+- Relays TS do Electron e do `/hls-proxy` entregam só pacotes inteiros, com
+  sync em qualquer deslocamento; só o stream marcado `live=1` é religado, e o
+  FFmpeg só usa `reconnect_at_eof` em `.ts`, sem reabrir VOD em loop.
+- Reinícios do FFmpeg live com backoff e limite; HEVC sem decoder no navegador
+  vai direto à normalização em H.264.
+- Cast no Android não derruba mais o app em aparelhos com Google Play Services.
+- Notch não cobre mais textos em paisagem; busca não se sobrepõe ao cabeçalho.
+- Canais FAST com numeração no título voltam a agrupar com a emissora.
+- Alertas de host e de queda sem falsos positivos de streams não testados ou
+  hosts bloqueados de propósito.
+
 ## [1.12.0] - 2026-10-12
 
 ### Adicionado

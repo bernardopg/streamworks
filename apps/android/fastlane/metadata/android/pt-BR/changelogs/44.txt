@@ -1,0 +1,1 @@
+StreamWorks 1.13.0 corrige canais ao vivo Xtream que caíam, preferindo o HLS do próprio painel no Android e no desktop. O player Android foi redesenhado no estilo YouTube, com brilho e volume como na Netflix, giro sem botão de tela cheia, logo e sidebar do Hub e Cast funcionando.
