@@ -917,3 +917,43 @@ def test_android_release_config_rejects_unusable_endpoints():
     assert "127.0.0.1" in check("http://127.0.0.1:8000")
     assert "não existe" in check("http://10.0.2.2:8000")
     assert "endereço base" in check("https://hub.example/?token=x")
+
+
+def test_catalog_prune_keeps_resolutions_only_for_recent_and_published_runs(
+    project_env,
+):
+    """channel_resolutions ocupava 9,2 GB na janela de 10 runs sem ser lida."""
+    _seed_catalog(
+        project_env["data"],
+        [(offset, f"https://host.example/{offset}.ts", True) for offset in range(1, 6)],
+    )
+    with CatalogStore(project_env["data"] / "catalog.db") as catalog:
+        with catalog.transaction():
+            catalog.connection.execute(
+                """INSERT INTO channel_resolutions
+                   SELECT run_id, variant_id, 'k', 's', 1.0, 't', 'BR', 'pt',
+                          'live', 'g', 'hd', 'r'
+                     FROM validation_results"""
+            )
+    iptv_pipeline.CURRENT_SNAPSHOT_POINTER.write_text(
+        json.dumps({"run_id": "run-1"}), encoding="utf-8"
+    )
+
+    result = iptv_pipeline.catalog_prune(
+        keep_runs=5, history_runs=5, resolution_runs=2, dry_run=False
+    )
+
+    with CatalogStore(project_env["data"] / "catalog.db") as catalog:
+        runs = {
+            str(row[0])
+            for row in catalog.connection.execute(
+                "SELECT DISTINCT run_id FROM channel_resolutions"
+            )
+        }
+        validations = catalog.connection.execute(
+            "SELECT COUNT(DISTINCT run_id) FROM validation_results"
+        ).fetchone()[0]
+    assert runs == {"run-5", "run-4", "run-1"}
+    assert result["deleted"]["channel_resolutions"] == 2
+    assert result["resolution_runs"] == 2
+    assert validations == 5

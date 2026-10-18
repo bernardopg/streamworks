@@ -10,6 +10,10 @@ STREAMWORKS_PIPELINE_TZ=America/Sao_Paulo
 # com o uso do dia e foi removido em 2026-10-15.
 0 0 * * * streamworks STREAMWORKS_RUN_SLOT=daily-00 /opt/streamworks/tools/ci/run_pipeline_remote.sh >> /opt/streamworks/logs/cron.log 2>&1
 30 6 * * 6 streamworks STREAMWORKS_RUN_SLOT=weekly-06 /opt/streamworks/tools/ci/run_full_validation_remote.sh >> /opt/streamworks/logs/full-cron.log 2>&1
+# VOD semanal no domingo, depois do daily e da retenção e longe da full de
+# sábado: até 2026-10-18 só rodava à mão e o catálogo de filmes/séries ficou
+# duas semanas parado (último run em 04/10). Lock próprio; não segura o daily.
+0 7 * * 0 streamworks STREAMWORKS_RUN_SLOT=weekly-vod /opt/streamworks/tools/ci/run_vod_remote.sh >> /opt/streamworks/logs/vod-cron.log 2>&1
 0 9,21 * * * streamworks /opt/streamworks/tools/ci/watchdog.sh >> /opt/streamworks/logs/watchdog.log 2>&1
 0 11 * * 0 streamworks /opt/streamworks/tools/ci/backup_state.sh >> /opt/streamworks/logs/backup.log 2>&1
 30 5 * * 5 streamworks /opt/streamworks/tools/ci/source_health_remote.sh >> /opt/streamworks/logs/source-health.log 2>&1

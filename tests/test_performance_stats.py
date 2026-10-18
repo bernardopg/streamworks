@@ -241,3 +241,32 @@ def test_comparison_history_never_mixes_run_kinds() -> None:
 
     assert selected == []
     assert scope == "unavailable"
+
+
+def test_comparison_history_relaxes_until_scope_has_min_runs() -> None:
+    """Config e egress mudavam a cada run e o baseline nunca se formava."""
+    cohort = {
+        "cohort_key": "new",
+        "run_kind": "daily",
+        "preset": "sweet-full",
+        "config_hash": "config-new",
+        "egress_id": "egress-new",
+    }
+    same_egress = {**cohort, "cohort_key": "a", "run_id": "same-egress"}
+    other = [
+        {**cohort, "cohort_key": f"o{i}", "config_hash": "config-old", "run_id": str(i)}
+        for i in range(3)
+    ]
+
+    selected, scope = iptv_pipeline._select_comparison_history(
+        [same_egress, *other], cohort
+    )
+
+    assert scope == "compatible_kind"
+    assert len(selected) == 4
+
+    selected, scope = iptv_pipeline._select_comparison_history(
+        [same_egress, *other], cohort, min_runs=1
+    )
+    assert scope == "compatible_egress"
+    assert [row["run_id"] for row in selected] == ["same-egress"]

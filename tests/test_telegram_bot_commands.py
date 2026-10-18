@@ -893,3 +893,60 @@ def test_closing_old_daily_does_not_silence_running_full(bot) -> None:
         encoding="utf-8",
     )
     assert bot._terminal_run_observed() is True
+
+
+@pytest.mark.parametrize(
+    ("stage", "expected"),
+    [
+        ("merge.catalog_persist", "persistência do merge"),
+        ("validate.probes", "Etapa atual: fetch"),
+    ],
+)
+def test_cron_run_uses_checkpoint_outside_validation(bot, stage, expected):
+    """Daily do cron não passa pela fila; merge parecia "fetch 100%" parado."""
+    state = bot.ROOT / "data/run-state/latest-daily.json"
+    state.parent.mkdir(parents=True)
+    state.write_text(json.dumps({"run_id": "cron-run", "status": "running"}))
+    progress = bot.ROOT / "data/run-progress/cron-run.json"
+    progress.parent.mkdir(parents=True)
+    progress.write_text(
+        json.dumps(
+            {
+                "run_id": "cron-run",
+                "status": "running",
+                "stage": stage,
+                "phase_id": "phase",
+                "heartbeat_at": datetime.now(timezone.utc).isoformat(),
+                "completed": 10,
+                "total": 20,
+            }
+        )
+    )
+    log = bot.ROOT / "logs/pipeline-2026-10-17.log"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.write_text("início: 2026-10-17 00:00:02 -03\n[info] fetch: 5/5 (100.0%)\n")
+
+    message, _signature = bot._run_progress()
+
+    assert expected in message
+
+
+def test_unknown_command_echoes_what_was_typed(bot):
+    text, _buttons = bot.handle("/statsu agora")
+    assert "/statsu" in text
+
+
+def test_degraded_performance_line_names_the_cause(bot):
+    line = bot._performance_line(
+        {
+            "stats": {
+                "performance": {
+                    "status": "degraded",
+                    "vs_baseline": {"valid_delta_pct": 15.5},
+                    "alerts": [{"message": "3/1763 fontes falharam no fetch"}],
+                }
+            }
+        }
+    )
+    assert "+15.5%" in line
+    assert "Motivo: 3/1763 fontes falharam no fetch" in line

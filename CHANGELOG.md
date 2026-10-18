@@ -7,6 +7,37 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Corrigido
+
+- Baseline de saúde: cada escopo de comparação exige 3 runs e há um último
+  escopo por tipo + preset. Com egress do Mullvad e `config_hash` mudando a
+  cada run, o catálogo ficava em "baseline em formação" enquanto a taxa caía de
+  47% para 37% (17/10) sem alerta.
+- Circuit-breaker do probe: timeout depois de preflight HTTP 2xx/3xx não conta
+  mais como host fora do ar (abriu 221 circuitos em 17/10, contra 130 em 16/10).
+- 2ª passagem tardia: breaker próprio por host (vale também na full) e
+  prioridade para streams publicados no run anterior, que a histerese seguraria
+  sem prova; a full de 17/10 reprovou com 21,2% do publicado dependente de
+  histórico, e um host morto consumiu 2.876 retentativas.
+- Bot: daily e full do cron passam a usar o checkpoint de `run-progress` fora da
+  validação (merge/normalize não aparecem mais como "fetch 100%" parado), o
+  status degradado mostra o motivo, e comando desconhecido é ecoado.
+- Watchdog: "fonte voltou ao normal" vira contexto, não ponto de atenção.
+- Relatório de fontes separa "confiabilidade caindo" de "uptime baixo".
+
+### Alterado
+
+- `catalog-prune` guarda `channel_resolutions` só dos 3 runs mais recentes e dos
+  runs apontados por `current.json`/catálogo (9,2 GB de 31 GB do `catalog.db`).
+- VOD agendado aos domingos às 07:00 (`weekly-vod`); só rodava à mão.
+- Daily e full deixam de gravar o inventário VOD no `catalog.db` do run linear
+  (`IPTV_CATALOG_PERSIST_VOD=1` religa): eram 2,59 M de 5,97 M origens por run,
+  ~37 min de persistência e nenhum leitor (o Cinema usa o `vod.db`).
+- Preflight HTTP: o AIMD por host pode subir de 8 até
+  `IPTV_HTTP_PREFLIGHT_MAX_PER_HOST` (padrão 24). Com teto igual ao piso, os
+  hosts com milhares de URLs seguravam cada lote em ~280 s (12 req/s com 64
+  conexões na full de 17/10).
+
 ## [1.13.0] - 2026-10-15
 
 ### Adicionado

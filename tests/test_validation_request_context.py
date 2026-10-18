@@ -196,3 +196,50 @@ def test_transient_retry_runs_after_first_pass(project_env, monkeypatch) -> None
     assert report["deferred_retries_attempted"] == 1
     assert report["deferred_retries_recovered"] == 1
     assert classify_validation_outcome(_entry(), False, "timeout") == "transient"
+
+
+def test_deferred_retry_gives_up_on_host_that_keeps_timing_out(
+    project_env, monkeypatch
+) -> None:
+    current = project_env["current"]
+    dead = [f"http://dead.example/{index}" for index in range(6)]
+    flaky_url = "http://alive.example/live"
+    (current / "normalized.m3u").write_text(
+        "#EXTM3U\n"
+        + "".join(
+            f'#EXTINF:-1 iptv-source="source-{index}",Canal {index}\n{url}\n'
+            for index, url in enumerate([*dead, flaky_url])
+        ),
+        encoding="utf-8",
+    )
+    attempts: dict[str, int] = {}
+
+    def probe(url, _timeout, _user_agent, **_kwargs):
+        attempts[url] = attempts.get(url, 0) + 1
+        if url == flaky_url:
+            return attempts[url] > 1, "timeout" if attempts[url] == 1 else "ok"
+        return False, "timeout"
+
+    monkeypatch.setattr(iptv_pipeline, "validate_stream", probe)
+    monkeypatch.setattr(iptv_pipeline, "DEFAULT_ACTIVE_DEFERRED_RETRIES", True)
+    monkeypatch.setattr(iptv_pipeline, "DEFAULT_ACTIVE_TRANSIENT_RETRIES", 1)
+    monkeypatch.setattr(iptv_pipeline, "DEFAULT_ACTIVE_DEFERRED_RETRY_LIMIT", 50)
+    monkeypatch.setattr(iptv_pipeline, "DEFAULT_HOST_CIRCUIT_BREAKER", False)
+    monkeypatch.setattr(iptv_pipeline, "DEFAULT_HOST_CIRCUIT_THRESHOLD", 2)
+    monkeypatch.setenv("IPTV_ACTIVE_DEFERRED_RETRY_WORKERS", "1")
+
+    report = validate_playlist(use_cache=False, workers=1)
+
+    # 1ª passagem testa tudo; a 2ª desiste do host após 2 timeouts seguidos.
+    assert sum(attempts[url] for url in dead) == len(dead) + 2
+    assert attempts[flaky_url] == 2
+    assert report["deferred_retries_attempted"] == len(dead) + 1
+    assert report["deferred_retries_recovered"] == 1
+    assert report["fresh_tested"] == len(dead) + 1
+
+
+def test_host_answered_preflight_marks_slow_host_not_down() -> None:
+    assert iptv_pipeline._host_answered_preflight("timeout | preflight=http=206")
+    assert iptv_pipeline._host_answered_preflight("timeout | preflight=http=302")
+    assert not iptv_pipeline._host_answered_preflight("timeout | preflight=http=000")
+    assert not iptv_pipeline._host_answered_preflight("timeout")

@@ -119,6 +119,7 @@ def _public_body(path: Path) -> list[str]:
 def test_incremental_vod_keeps_all_outputs_and_current_run_provenance(
     project_env, monkeypatch
 ):
+    monkeypatch.setattr(pipeline, "DEFAULT_CATALOG_PERSIST_VOD", True)
     source = pipeline.RAW_DIR / pipeline.today_str() / "vod-br" / "mixed.m3u"
     source.parent.mkdir(parents=True)
     source.write_text(
@@ -342,3 +343,29 @@ def test_bulk_copy_rolls_back_with_the_stage(tmp_path):
             ).fetchone()[0]
             == 0
         )
+
+
+def test_vod_inventory_stays_out_of_linear_catalog_by_default(project_env):
+    """2,59 M de 5,97 M origens por run eram VOD que nenhum leitor consome."""
+    source = pipeline.RAW_DIR / pipeline.today_str() / "vod-br" / "mixed.m3u"
+    source.parent.mkdir(parents=True)
+    source.write_text(
+        '#EXTM3U\n#EXTINF:-1 group-title="TV",Canal\nhttps://live.example/c.m3u8\n'
+        '#EXTINF:-1 group-title="Catálogo",Filme\nhttps://vod.example/movie/u/p/1.mp4\n'
+    )
+    with pipeline.pipeline_run() as run:
+        pipeline.merge_playlists()
+        report = pipeline.normalize_playlist()
+    assert report["vod_entries"] == 1
+    assert "vod.example" in (pipeline.CURRENT_DIR / "vod-normalized.m3u").read_text()
+    with CatalogStore(project_env["data"] / "catalog.db") as catalog:
+        refs = {
+            str(row[0])
+            for row in catalog.connection.execute(
+                "SELECT DISTINCT s.url_ref FROM stream_origins o "
+                "JOIN sources s USING(source_id) WHERE o.run_id=? "
+                "AND s.url_ref LIKE 'catalog-normalized%'",
+                (run.run_id,),
+            )
+        }
+    assert refs and not any(ref.endswith("/vod") for ref in refs)

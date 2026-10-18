@@ -122,13 +122,21 @@ try:
         retired = apply_quarantine(dead)
         names = ", ".join(str(t.get("source", "?")) for t in dead[:5])
         lines.append(f"⚰️ Fontes mortas aposentadas: {retired} ({names})")
-    if bleeding:
-        names = ", ".join(
-            f"{t.get('source', '?')} ({t.get('uptime_pct', 0):.0f}%, "
-            f"{t.get('trend_pp', 0):+.0f}pp)"
-            for t in bleeding[:5]
-        )
-        lines.append(f"📉 Confiabilidade caindo ({len(bleeding)}, revisar): {names}")
+    # "Caindo" só para tendência negativa; uptime baixo e estável (ou subindo)
+    # é outra decisão de revisão e antes aparecia como queda com "+1pp".
+    declining = [t for t in bleeding if t.get("reason") == "declining"]
+    low_uptime = [t for t in bleeding if t.get("reason") != "declining"]
+    for label, group in (
+        ("📉 Confiabilidade caindo", declining),
+        ("🪫 Uptime baixo", low_uptime),
+    ):
+        if group:
+            names = ", ".join(
+                f"{t.get('source', '?')} ({t.get('uptime_pct', 0):.0f}%, "
+                f"{t.get('trend_pp', 0):+.0f}pp)"
+                for t in group[:5]
+            )
+            lines.append(f"{label} ({len(group)}, revisar): {names}")
 except Exception as exc:  # noqa: BLE001
     errors += 1
     lines.append(f"📉 Análise de tendência falhou: {type(exc).__name__}: {exc}")
