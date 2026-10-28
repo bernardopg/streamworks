@@ -14,7 +14,33 @@
       "/\\.gitlab/workflows/.*\\.ya?ml$/"
     ]
   },
+  "customManagers": [
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["/\\.gitlab/workflows/.*\\.ya?ml$/"],
+      "matchStrings": ["npm install -g bun@(?<currentValue>[0-9]+\\.[0-9]+\\.[0-9]+)"],
+      "depNameTemplate": "bun",
+      "datasourceTemplate": "npm"
+    }
+  ],
   "packageRules": [
+    {
+      "description": "Manter os plugins Kotlin sincronizados",
+      "matchPackageNames": ["org.jetbrains.kotlin.plugin.compose", "org.jetbrains.kotlin.plugin.serialization"],
+      "groupName": "kotlin-plugins"
+    },
+    {
+      "description": "Manter a suíte adicional em Python 3.14",
+      "matchManagers": ["gitlabci"],
+      "matchFileNames": [".gitlab/workflows/tests.yml"],
+      "matchDepNames": ["python"],
+      "allowedVersions": "<3.15"
+    },
+    {
+      "description": "Manter Bun do Hub e CI na mesma versão",
+      "matchPackageNames": ["bun"],
+      "groupName": "bun"
+    },
     {
       "description": "Agrupar patch/minor de dev-deps Python em um PR",
       "matchPackageNames": [

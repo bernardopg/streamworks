@@ -38,7 +38,7 @@ node-dependency-audit:
   # Diferente do `npm audit --omit=dev` anterior, audita também devDeps —
   # intencional: essas ferramentas executam código durante o build do Hub.
   before_script:
-    - npm install -g bun@1.4.3 --prefer-offline --no-audit
+    - npm install -g bun@1.4.4 --prefer-offline --no-audit
     - cd apps/hub
   script:
     - bun audit --audit-level=high
@@ -46,7 +46,7 @@ node-dependency-audit:
 trivy:
   stage: security
   image:
-    name: aquasec/trivy:0.75.0@sha256:af6acf9a6b85dfe389a1941505c0ce9efef52a4719635e1a962f022a3d855daa
+    name: aquasec/trivy:0.76.1@sha256:790fd66d1697395d8693d1acaa1ea702406a20f109b6fc7bac8db623eca6c06c
     entrypoint: [""]
   extends: .rules:quality
   needs: []

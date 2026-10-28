@@ -85,7 +85,7 @@ hub-e2e:
       apt-get install -y -qq --no-install-recommends
       ffmpeg libgtk-3-0 libnotify4 libxss1 libxtst6 python3 xauth xvfb
     - cd apps/hub
-    - npm install -g bun@1.4.3 --prefer-offline --no-audit
+    - npm install -g bun@1.4.4 --prefer-offline --no-audit
     - bun install --frozen-lockfile
     # `electron.launch()` do Playwright resolve o binário via `require('electron')`,
     # que desde a v42 o baixa sob demanda na primeira chamada. Puxar aqui mantém a

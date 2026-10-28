@@ -1,6 +1,6 @@
 release-quality-gate:
   stage: verify
-  image: alpine:3.24@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6
+  image: alpine:3.24@sha256:be2656061b536c1883c4034790e21d0a09c5aaaf51968b89368a3c0371ea2c9a
   extends: .rules:tag
   script:
     - echo "todos os validadores anteriores concluíram com sucesso"
@@ -8,7 +8,7 @@ release-quality-gate:
 publish-release:
   stage: release
   image:
-    name: registry.gitlab.com/gitlab-org/cli@sha256:ca113f949a17d119984884b8937ae7aeff7b471ecaafc6ade015cc9c23707fc9
+    name: registry.gitlab.com/gitlab-org/cli@sha256:f6837b5aea075ca297281b554556d2fc4f8fb291ace6b48286790790dce622cd
   extends:
     - .release-settings
     - .rules:tag
@@ -47,7 +47,7 @@ publish-release:
 publish-public-release:
   stage: release
   image:
-    name: registry.gitlab.com/gitlab-org/cli@sha256:ca113f949a17d119984884b8937ae7aeff7b471ecaafc6ade015cc9c23707fc9
+    name: registry.gitlab.com/gitlab-org/cli@sha256:f6837b5aea075ca297281b554556d2fc4f8fb291ace6b48286790790dce622cd
   extends:
     - .release-settings
     - .rules:tag

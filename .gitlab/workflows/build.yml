@@ -44,7 +44,7 @@ portable-python:
 
 package-linux:
   stage: package
-  image: electronuserland/builder:24@sha256:e41cd059a4fdc0831ccd2a55cb59cbc6b73dc5f44c625778f7fda38874a70df3
+  image: electronuserland/builder:24@sha256:22c93521ff6ea682e7ef153bb4846d90b769aa3b3f3f3be9ec9090aabc3e877c
   extends:
     - .node-base
     - .rules:tag
@@ -65,7 +65,7 @@ package-linux:
       ca-certificates curl libasound2 libgbm1 libgtk-3-0 libnotify4
       libnss3 libxss1 libxtst6 xauth xvfb xz-utils zip
     - cd apps/hub
-    - npm install -g bun@1.4.3 --prefer-offline --no-audit
+    - npm install -g bun@1.4.4 --prefer-offline --no-audit
     - bun install --frozen-lockfile
   script:
     - npm run package:linux:native
@@ -132,7 +132,7 @@ package-android:
 
 package-aur-metadata:
   stage: package
-  image: archlinux:base-devel@sha256:996c3a1d6b0d87b01242f6fcd8cfa3ad3eece1a67ab5c8f108e20af1d7b97bdd
+  image: archlinux:base-devel@sha256:3cbf69d2d5958d6a294f3722c5668e6187c4df8e00fa27f72352f0bf83e495e1
   extends:
     - .release-settings
     - .rules:tag
@@ -166,7 +166,7 @@ package-aur-metadata:
 
 release-manifest:
   stage: package
-  image: alpine:3.24@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6
+  image: alpine:3.24@sha256:be2656061b536c1883c4034790e21d0a09c5aaaf51968b89368a3c0371ea2c9a
   extends: .rules:tag
   needs:
     - job: package-linux

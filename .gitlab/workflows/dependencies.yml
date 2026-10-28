@@ -3,13 +3,14 @@ renovate:
   # Tag oficial do runner Linux compartilhado gratuito. Todos os demais jobs
   # herdam `ci` e continuam no runner próprio.
   tags: ["saas-linux-small-amd64"]
-  image: renovate/renovate:44.151.2@sha256:9ea828b38867af0ca5f269e6c5feace9e74e7f035da150bb16f8c5f70bf2e6e8
+  image: renovate/renovate:44.190.0@sha256:dd348d05edcfba67e30826fb471d5bdee4868c68798abf3719a53915629503f1
   interruptible: false
   rules:
     - if: $CI_PIPELINE_SOURCE == "schedule"
     - when: never
   variables:
     RENOVATE_PLATFORM: gitlab
+    RENOVATE_ALLOWED_UNSAFE_EXECUTIONS: gradleWrapper
     RENOVATE_ENDPOINT: $CI_API_V4_URL
     RENOVATE_GIT_AUTHOR: Bernardo Pinto Gomes <bernardopgomes@hotmail.com>
     LOG_LEVEL: info

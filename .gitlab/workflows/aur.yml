@@ -1,6 +1,6 @@
 publish-aur:
   stage: release
-  image: archlinux:base-devel@sha256:996c3a1d6b0d87b01242f6fcd8cfa3ad3eece1a67ab5c8f108e20af1d7b97bdd
+  image: archlinux:base-devel@sha256:3cbf69d2d5958d6a294f3722c5668e6187c4df8e00fa27f72352f0bf83e495e1
   extends:
     - .release-settings
     - .rules:tag
