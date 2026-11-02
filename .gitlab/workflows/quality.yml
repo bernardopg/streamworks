@@ -1,6 +1,6 @@
 ci-config:
   stage: validate
-  image: python:3.14-slim@sha256:a2b82f3c48559aa0a8446d9af49826b6e2b2016f4cd2afabfe6013ec53729170
+  image: python:3.15-slim@sha256:8c13a3f37a6a5b71498228e902c4b9f51c1f7900d49fabf71f9a650c6120e0d0
   extends: .rules:quality
   needs: []
   before_script:
@@ -10,7 +10,7 @@ ci-config:
 
 release-metadata:
   stage: validate
-  image: python:3.14-slim@sha256:a2b82f3c48559aa0a8446d9af49826b6e2b2016f4cd2afabfe6013ec53729170
+  image: python:3.15-slim@sha256:8c13a3f37a6a5b71498228e902c4b9f51c1f7900d49fabf71f9a650c6120e0d0
   extends: .rules:quality
   needs: []
   script:
@@ -74,7 +74,7 @@ shellcheck:
 
 desktop-files:
   stage: lint
-  image: debian:13-slim@sha256:62bd423aeee912639ca8ee681c2b762cb3e25137e0a92b20be455898a9f034ad
+  image: debian:13-slim@sha256:f6b08b09a05725f9431502d3b5714f5c4576e82c1a84fa1debe0c24a7e0c3ec4
   extends: .rules:quality
   needs: []
   before_script:
