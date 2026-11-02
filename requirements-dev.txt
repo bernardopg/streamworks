@@ -1,11 +1,11 @@
 # Dependências de desenvolvimento — não necessárias em produção
 # Instalar: pip install -r requirements-dev.txt
-coverage==7.16.2
-mypy==2.4.0
-ruff==0.16.10
-pytest==9.1.1
+coverage==7.17.0
+mypy==2.4.1
+ruff==0.17.3
+pytest==9.2.0
 pytest-cov==7.1.0
-pytest-mock==3.16.0
+pytest-mock==3.17.0
 rich==15.0.0
 rich-argparse==1.8.0
 # Mesmo pin do job yamllint em .gitlab/workflows/quality.yml.

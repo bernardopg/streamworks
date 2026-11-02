@@ -28,7 +28,8 @@ export default defineConfig({
     // 22 mil linhas, servido também à PWA pela rede local. Sourcemap fica de
     // fora do pacote para não dobrar o tamanho.
     build: {
-      minify: "esbuild",
+      // Vite 8: minificador nativo (Oxc); esbuild virou dependência opcional.
+      minify: true,
       cssMinify: true,
     },
     css: {

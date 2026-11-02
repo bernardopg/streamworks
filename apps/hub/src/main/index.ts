@@ -14,8 +14,8 @@ import {
   screen,
 } from "electron";
 import type { Event, IpcMainInvokeEvent, NativeImage } from "electron";
-import { join, dirname } from "path";
-import { fileURLToPath, pathToFileURL } from "url";
+import { join } from "path";
+import { pathToFileURL } from "url";
 import { spawn, execFile, ChildProcess } from "child_process";
 import { cpSync, existsSync, mkdirSync } from "fs";
 import { randomBytes } from "crypto";
@@ -53,7 +53,8 @@ import {
   type WindowPreferences,
 } from "./windowPreferences";
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
+// `__dirname` vem do electron-vite 6, que o injeta no ESM do processo main
+// (`import.meta.dirname`); declará-lo aqui duplicava o identificador.
 const PROCESS_STARTED_AT = Date.now() - Math.round(process.uptime() * 1000);
 
 nativeTheme.themeSource = "dark";
