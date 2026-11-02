@@ -2,7 +2,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
-import { fetchBackendState, fetchCategories, fetchChannelGroups, fetchCategoryBrands } from '@/api/client'
+import { apiProbe, fetchBackendState, fetchCategories, fetchChannelGroups, fetchCategoryBrands } from '@/api/client'
 import type { Category, Channel, ChannelGroup } from '@/types'
 import { channelToGroup } from '@/lib/groups'
 
@@ -173,6 +173,7 @@ describe('App', () => {
       groups: [groupOf(opts.category ?? 'generic', `${opts.category ?? 'Generic'} Canal`)],
     }))
     vi.mocked(fetchCategoryBrands).mockResolvedValue({ ok: true, category: '', brands: [] })
+    vi.mocked(apiProbe).mockResolvedValue({ ok: true })
   })
 
   it('carrega categorias sem hero, abre player pelo card e fecha pelo Escape', async () => {

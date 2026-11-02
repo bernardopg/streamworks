@@ -47,12 +47,14 @@ describe('streamProbe', () => {
       .mockResolvedValueOnce({ ok: true })
       .mockRejectedValueOnce(new Error('ipc caiu'))
       .mockRejectedValueOnce('texto')
+      .mockImplementationOnce(() => { throw new Error('síncrono') })
     window.electron = { streamProbe } as unknown as Window['electron']
     await probeStream('https://c.test/a.m3u8', { Referer: 'https://r.test' })
     expect(streamProbe).toHaveBeenCalledWith('https://c.test/a.m3u8', { Referer: 'https://r.test' })
     expect(await probeStream('https://c.test/b.m3u8')).toEqual({ ok: false, error: 'ipc caiu' })
     expect(await probeStream('https://c.test/c.m3u8')).toEqual({ ok: false, error: 'texto' })
     expect(streamProbe).toHaveBeenLastCalledWith('https://c.test/c.m3u8')
+    expect(await probeStream('https://c.test/d.m3u8')).toEqual({ ok: false, error: 'síncrono' })
   })
 
   it('prefetch ignora URLs vazias e RTMP e limita o cache', async () => {

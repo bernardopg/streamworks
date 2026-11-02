@@ -22,10 +22,11 @@ function cacheKey(url: string, headers?: Record<string, string>): string {
 }
 
 function runProbe(url: string, headers?: Record<string, string>): Promise<StreamProbeResult> {
-  const request = window.electron?.streamProbe
+  // Promise.resolve + then: exceção síncrona da bridge também vira falha do
+  // probe, em vez de escapar do timer de prefetch do card.
+  return Promise.resolve().then(() => (window.electron?.streamProbe
     ? window.electron.streamProbe(url, ...(headers ? [headers] : []))
-    : apiProbe(url)
-  return request.catch((err): StreamProbeResult => ({
+    : apiProbe(url))).catch((err): StreamProbeResult => ({
     ok: false,
     error: err instanceof Error ? err.message : String(err),
   }))
