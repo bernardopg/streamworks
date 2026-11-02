@@ -72,7 +72,7 @@ add_alert() {
 add_classified() {
   local line="$1"
   case "${line,,}" in
-    *recuperad*|*reviveu*|*restabelecid*) add_recovery "$line" ;;
+    *recuperad*|*reviveu*|*restabelecid*|*"voltou ao normal"*) add_recovery "$line" ;;
     *crítica*|*critical*) add_critical "$line" ;;
     *informativ*|*aguardando*) add_info "$line" ;;
     *) add_warning "$line" ;;

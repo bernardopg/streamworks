@@ -81,7 +81,7 @@ rotate_operational_logs() {
   local stamp path bytes archive
   stamp="$(date +%Y%m%d-%H%M%S)"
   for name in cron manual watchdog backup bot source-health retention \
-    status-publisher host-block full-cron telegram-sent; do
+    status-publisher host-block full-cron vod-cron telegram-sent; do
     path="${ROOT}/logs/${name}.log"
     [ -f "$path" ] || continue
     bytes="$(stat -c%s "$path")"

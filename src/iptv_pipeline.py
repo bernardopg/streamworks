@@ -451,6 +451,15 @@ DEFAULT_HTTP_PREFLIGHT_REQUEUE_MAX_WAIT = max(
     0.0, float(os.environ.get("IPTV_HTTP_PREFLIGHT_REQUEUE_MAX_WAIT", "120"))
 )
 DEFAULT_HTTP_MAX_PER_HOST = int(os.environ.get("IPTV_HTTP_MAX_PER_HOST", "8"))
+# Teto do AIMD por host só no preflight (começa em IPTV_HTTP_MAX_PER_HOST e sobe
+# +1 a cada 3 sucessos, caindo à metade na falha). Com teto = piso = 8, os hosts
+# gigantes (streams2.sofast.tv com 12 mil URLs, ~820 por lote) seguravam a
+# barreira de cada lote em ~280s: a full de 2026-10-17 fez 12 req/s com 64
+# conexões e timeout de 4s, ou seja, conexões ociosas esperando a cauda.
+DEFAULT_HTTP_PREFLIGHT_MAX_PER_HOST = max(
+    DEFAULT_HTTP_MAX_PER_HOST,
+    int(os.environ.get("IPTV_HTTP_PREFLIGHT_MAX_PER_HOST", "24")),
+)
 # Os probes via curl só leem o status. Sem teto, um arquivo de filme era baixado
 # até o --max-time: o host-prefilter do VOD de 2026-09-24 puxou 11 GB em 13 min
 # em amostras de 4 s. Com Content-Length acima do teto o curl aborta logo após
@@ -602,8 +611,21 @@ DEFAULT_HOST_CIRCUIT_BREAKER = _env_flag("IPTV_HOST_CIRCUIT_BREAKER", True)
 # bateia com reteste espaçado (7, 14, 28, 56 dias). Vale para daily, full e
 # disparos manuais; 0 volta a testar tudo a cada run.
 DEFAULT_STREAM_VAULT = _env_flag("IPTV_STREAM_VAULT", True)
+# Inventário VOD no catalog.db do run linear. Nenhum leitor o consome: o
+# exportador direto e a série F6 juntam com ``validation_results`` (só linear) e
+# o Cinema lê o ``vod.db`` do pipeline VOD. Em 2026-10-18 eram 2,59 M das 5,97 M
+# origens por run e ~37 min de daily/full (persistência + estrutura renderizada).
+DEFAULT_CATALOG_PERSIST_VOD = _env_flag("IPTV_CATALOG_PERSIST_VOD", False)
 DEFAULT_HOST_CIRCUIT_THRESHOLD = int(
     os.environ.get("IPTV_HOST_CIRCUIT_THRESHOLD", "12")
+)
+# Breaker próprio da 2ª passagem tardia. Vale também na full (cujo breaker
+# principal é desligado para a cobertura ficar integral): os candidatos já foram
+# testados na 1ª passagem, então pular o restante de um host que segue sem
+# responder não reduz cobertura. Em 2026-10-17 um único host mediatailor
+# consumiu 2.876 retentativas e ~20 min sem nenhuma recuperação.
+DEFAULT_DEFERRED_RETRY_HOST_BREAKER = _env_flag(
+    "IPTV_DEFERRED_RETRY_HOST_BREAKER", True
 )
 # D3: a cada N streams pulados de um host aberto, um vira sonda de
 # meia-abertura. Sem isso o host colapsado fica fora do run inteiro — eram
@@ -5928,10 +5950,10 @@ def normalize_playlist(input_file: Path | None = None) -> dict:
                     catalog.transaction(),
                     operation_phase("normalize.catalog_persist"),
                 ):
-                    for kind, population in (
-                        ("linear", normalized),
-                        ("vod", vod_normalized),
-                    ):
+                    populations = [("linear", normalized)]
+                    if DEFAULT_CATALOG_PERSIST_VOD:
+                        populations.append(("vod", vod_normalized))
+                    for kind, population in populations:
                         suffix = "/vod" if kind == "vod" else ""
                         selected = [
                             (
@@ -5968,7 +5990,8 @@ def normalize_playlist(input_file: Path | None = None) -> dict:
     # título e atributos. Esta é a estrutura exata que o exportador direto
     # precisa reproduzir, sem recorrer ao snapshot de uma execução anterior.
     _record_rendered_structure(normalized_current)
-    _record_rendered_structure(vod_normalized_current)
+    if DEFAULT_CATALOG_PERSIST_VOD:
+        _record_rendered_structure(vod_normalized_current)
     write_playlist(
         out_dir / "normalized.m3u",
         normalized,
@@ -7325,6 +7348,20 @@ def _is_host_down_failure(detail: str) -> bool:
     return any(marker in lowered for marker in _HOST_DOWN_MARKERS)
 
 
+_PREFLIGHT_ANSWERED_RE = re.compile(r"preflight=http=[23]\d\d")
+
+
+def _host_answered_preflight(detail: str) -> bool:
+    """True quando o preflight HTTP do mesmo stream recebeu 2xx/3xx.
+
+    Um timeout do probe depois disso prova host lento, não host fora do ar. Em
+    2026-10-17, via Mullvad, CDNs FAST respondiam ``http=206`` e estouravam o
+    probe; contadas como queda, abriram 221 circuitos (130 no dia anterior) e
+    pularam centenas de streams vivos.
+    """
+    return bool(_PREFLIGHT_ANSWERED_RE.search(detail))
+
+
 # D4: falhas que não provam que o stream morreu. Um 404/403 é veredito; um
 # timeout, um 5xx ou um host que colapsou no run é ruído de uma execução.
 _INCONCLUSIVE_FAILURE_MARKERS = (
@@ -8324,7 +8361,7 @@ def validate_playlist(
         # recuperado volta a ser sondado normalmente.
         preflight_controller = AdaptiveHostController(
             initial_limit=max(1, DEFAULT_HTTP_MAX_PER_HOST),
-            max_limit=max(1, DEFAULT_HTTP_MAX_PER_HOST),
+            max_limit=max(1, DEFAULT_HTTP_PREFLIGHT_MAX_PER_HOST),
             failure_threshold=max(1, DEFAULT_HOST_CIRCUIT_THRESHOLD),
             retry_budget_per_host=max(0, DEFAULT_HTTP_RETRY_BUDGET_PER_HOST),
         )
@@ -8411,7 +8448,9 @@ def validate_playlist(
                             * max(1, DEFAULT_VALIDATION_INFLIGHT_FACTOR),
                         ),
                     ),
-                    max_per_host=max(1, DEFAULT_HTTP_MAX_PER_HOST),
+                    # O conector só fixa o teto; quem decide a concorrência
+                    # real por host é o AIMD do ``preflight_controller``.
+                    max_per_host=max(1, DEFAULT_HTTP_PREFLIGHT_MAX_PER_HOST),
                     max_bytes=max(1024, DEFAULT_HTTP_MAX_BYTES),
                     retries=max(0, DEFAULT_HTTP_RETRIES),
                     retry_budget_per_host=max(0, DEFAULT_HTTP_RETRY_BUDGET_PER_HOST),
@@ -8721,7 +8760,11 @@ def validate_playlist(
                     valid_seen += 1
                 if DEFAULT_HOST_CIRCUIT_BREAKER:
                     result_host = urlparse(entry.url).hostname or ""
-                    if result_host:
+                    if result_host and (
+                        ok
+                        or not _is_host_down_failure(detail)
+                        or not _host_answered_preflight(detail)
+                    ):
                         if ok or not _is_host_down_failure(detail):
                             host_down_streak[result_host] = 0
                             if result_host in tripped_hosts:
@@ -8782,10 +8825,14 @@ def validate_playlist(
                 and not _is_untested_skip(detail)
             )
         ]
-        # Primeiro preserva canais que já funcionaram e os que passaram pelo
-        # preflight HTTP; riqueza de metadados desempata dentro do limite.
+        # Primeiro preserva canais publicados no run anterior (na full o cache
+        # vem vazio, e sem isso a histerese segurava sem prova 21% do
+        # publicado e reprovava o gate), depois os que já funcionaram e os que
+        # passaram pelo preflight HTTP; riqueza de metadados desempata.
+        previously_published = _load_functional_grace()["published"]
         candidates.sort(
             key=lambda item: (
+                _grace_key(item[1].url) not in previously_published,
                 not bool(cached_by_url.get(item[1].url, (False, "", None))[0]),
                 item[1].url not in preflighted_urls,
                 -source_richness.get(item[1].source, 0.0),
@@ -8827,6 +8874,45 @@ def validate_playlist(
                 retry_futures: dict[
                     cf.Future[tuple[bool, str, float]], tuple[int, Entry, str]
                 ] = {}
+                retry_host_streak: dict[str, int] = {}
+                retry_dead_hosts: set[str] = set()
+                retry_breaker_lock = threading.Lock()
+
+                def retry_probe(
+                    url: str, retry_kwargs: dict[str, Any]
+                ) -> tuple[bool, str, float]:
+                    host = urlparse(url).hostname or ""
+                    breaker = DEFAULT_DEFERRED_RETRY_HOST_BREAKER and bool(host)
+                    if breaker:
+                        with retry_breaker_lock:
+                            if host in retry_dead_hosts:
+                                return False, f"[circuit-breaker] host={host} down", 0.0
+                    ok, detail, latency = _validate_stream_timed_compat(
+                        url, retry_timeout, USER_AGENT, retry_kwargs
+                    )
+                    if not breaker:
+                        return ok, detail, latency
+                    # Contado no worker: a fila já está toda submetida, e só
+                    # assim o host morto é cortado antes das próximas retiradas.
+                    with retry_breaker_lock:
+                        if ok or not _is_host_down_failure(detail):
+                            retry_host_streak[host] = 0
+                        else:
+                            streak = retry_host_streak.get(host, 0) + 1
+                            retry_host_streak[host] = streak
+                            if (
+                                host not in retry_dead_hosts
+                                and streak >= DEFAULT_HOST_CIRCUIT_THRESHOLD
+                            ):
+                                retry_dead_hosts.add(host)
+                                feedback(
+                                    "validate: segunda passagem desistiu de "
+                                    f"host={host} apos {streak} falhas de "
+                                    "conexao seguidas",
+                                    level="warn",
+                                )
+                    return ok, detail, latency
+
                 for index, entry, first_detail in candidates:
                     kwargs: dict[str, Any] = {
                         "limiter": limiter,
@@ -8837,13 +8923,7 @@ def validate_playlist(
                     playback_headers = entry_playback_headers(entry)
                     if playback_headers:
                         kwargs["headers"] = playback_headers
-                    future = retry_pool.submit(
-                        _validate_stream_timed_compat,
-                        entry.url,
-                        retry_timeout,
-                        USER_AGENT,
-                        kwargs,
-                    )
+                    future = retry_pool.submit(retry_probe, entry.url, kwargs)
                     retry_futures[future] = (index, entry, first_detail)
                 for future in cf.as_completed(retry_futures):
                     index, entry, first_detail = retry_futures[future]
@@ -8868,13 +8948,15 @@ def validate_playlist(
                     latency_map[entry.url] = total_latency
                     if ok:
                         deferred_retries_recovered += 1
+                    retry_skipped = detail.startswith("[circuit-breaker]")
                     final_detail = (
                         f"{detail} | deferred_retry=1"
                         if ok
                         else f"[transient] {detail} | deferred_retry=1; first={first_detail[:160]}"
                     )
                     results[index] = (entry, ok, final_detail)
-                    if cache is not None:
+                    # Pulo do breaker não é veredito sobre a URL; não vai ao cache.
+                    if cache is not None and not retry_skipped:
                         cache_updates.append(
                             (
                                 entry.url,
@@ -10945,30 +11027,34 @@ def _select_comparison_history(
     cohort: Mapping[str, str],
     *,
     exclude_run_id: str = "",
+    min_runs: int = 3,
 ) -> tuple[list[dict[str, Any]], str]:
     """Escolhe o baseline mais estrito disponível sem depender do slot.
 
     ``slot`` e ``image_digest`` identificam implantação/agenda, não a carga de
     trabalho. Se a coorte exata ainda está fria, preservamos preset, config e
     egress antes de relaxar apenas o egress. Nunca misturamos tipos de run.
+
+    Cada escopo precisa de ``min_runs`` execuções antes de ser aceito: em
+    2026-10 o egress do Mullvad mudava a cada conexão e a quarentena automática
+    reescrevia ``sources.txt`` (novo ``config_hash``), então o escopo estrito
+    tinha 0 ou 1 run e o catálogo ficava em "baseline em formação" enquanto a
+    taxa caía de 47% para 37% sem alerta. O último escopo (tipo + preset)
+    sobrevive a essas trocas; sem nenhum com ``min_runs``, vale o mais estrito
+    não vazio.
     """
     eligible = [
         row
         for row in history
         if not exclude_run_id or str(row.get("run_id", "")) != exclude_run_id
     ]
-    exact = [
-        row
-        for row in eligible
-        if str(row.get("cohort_key", "")) == cohort.get("cohort_key", "")
-    ]
-    if exact:
-        return exact, "exact"
-
     scopes = (
+        ("exact", ("cohort_key",)),
         ("compatible_egress", ("run_kind", "preset", "config_hash", "egress_id")),
         ("compatible_config", ("run_kind", "preset", "config_hash")),
+        ("compatible_kind", ("run_kind", "preset")),
     )
+    fallback: tuple[list[dict[str, Any]], str] = ([], "unavailable")
     for scope, dimensions in scopes:
         if any(
             not cohort.get(key) or cohort.get(key) == "unknown" for key in dimensions
@@ -10979,9 +11065,11 @@ def _select_comparison_history(
             for row in eligible
             if all(str(row.get(key, "")) == cohort[key] for key in dimensions)
         ]
-        if rows:
+        if len(rows) >= max(1, min_runs):
             return rows, scope
-    return [], "unavailable"
+        if rows and not fallback[0]:
+            fallback = (rows, scope)
+    return fallback
 
 
 def build_stats(report_date: str | None = None) -> dict:
@@ -11568,14 +11656,8 @@ def compress_old_data(min_age_days: int = 7, dry_run: bool = False) -> dict[str,
     return result
 
 
-def prune_snapshots(keep: int = 10, apply: bool = False) -> dict[str, object]:
-    """Remove snapshots antigos preservando os referenciados por ponteiros.
-
-    Protege qualquer run_id citado em current.json, catalog-active.json e
-    catalog-promotion.json, além do rollback imediatamente anterior. Cadeias
-    legadas de ``previous_pointer`` não podem tornar a retenção ilimitada.
-    """
-    keep = max(1, keep)
+def _pointer_run_ids() -> set[str]:
+    """run_ids citados pelos ponteiros publicados, ativos e de rollback."""
     protected: set[str] = set()
 
     def collect(data: object, *, include_previous: bool = True) -> None:
@@ -11594,7 +11676,18 @@ def prune_snapshots(keep: int = 10, apply: bool = False) -> dict[str, object]:
         CATALOG_PROMOTION_POINTER,
     ):
         collect(read_json_file(pointer, {}))
+    return protected
 
+
+def prune_snapshots(keep: int = 10, apply: bool = False) -> dict[str, object]:
+    """Remove snapshots antigos preservando os referenciados por ponteiros.
+
+    Protege qualquer run_id citado em current.json, catalog-active.json e
+    catalog-promotion.json, além do rollback imediatamente anterior. Cadeias
+    legadas de ``previous_pointer`` não podem tornar a retenção ilimitada.
+    """
+    keep = max(1, keep)
+    protected = _pointer_run_ids()
     snapshots = (
         sorted(
             (p for p in SNAPSHOTS_DIR.iterdir() if p.is_dir()),
@@ -13160,12 +13253,21 @@ def catalog_compact(*, dry_run: bool = True) -> dict[str, object]:
 
 
 # D2: tabelas por run que crescem sem teto. ``validation_results`` fica de
-_PRUNABLE_RUN_TABLES = ("stream_origins", "channel_resolutions", "logo_observations")
+_PRUNABLE_RUN_TABLES = ("stream_origins", "logo_observations")
+# ``channel_resolutions`` só é lida para o run publicado (metadados de
+# consumidor) e para a cópia incremental a partir do run anterior; a série do
+# F6 não a usa. Com a janela de 10 runs ocupava 9,2 GB de 31 GB em 2026-10-17
+# e deixava o catalog.db acima do orçamento mesmo depois da poda.
+_RESOLUTION_RUN_TABLES = ("channel_resolutions",)
 _HISTORY_RUN_TABLES = ("validation_results", "source_fetches")
 
 
 def catalog_prune(
-    *, keep_runs: int = 10, history_runs: int = 60, dry_run: bool = True
+    *,
+    keep_runs: int = 10,
+    history_runs: int = 60,
+    resolution_runs: int = 3,
+    dry_run: bool = True,
 ) -> dict[str, object]:
     """D2: remove fatos por run fora da janela e recupera espaço.
 
@@ -13187,6 +13289,7 @@ def catalog_prune(
             "dry_run": dry_run,
             "keep_runs": keep_runs,
             "history_runs": history_runs,
+            "resolution_runs": resolution_runs,
             "reason": "catalog_missing",
             "deleted": {},
             "warning": warning,
@@ -13228,7 +13331,11 @@ def catalog_prune(
                 0
             ]
         )
+        keep_resolutions = sorted(
+            set(keep[: max(1, resolution_runs)]) | _pointer_run_ids()
+        )
         placeholders = ",".join("?" for _ in keep) or "''"
+        resolution_placeholders = ",".join("?" for _ in keep_resolutions) or "''"
         history_placeholders = ",".join("?" for _ in keep_history) or "''"
         deleted: dict[str, int] = {}
         for table in _PRUNABLE_RUN_TABLES:
@@ -13237,6 +13344,15 @@ def catalog_prune(
                     f"SELECT COUNT(*) FROM {table} "  # noqa: S608 - nome fixo
                     f"WHERE run_id NOT IN ({placeholders})",
                     keep,
+                ).fetchone()[0]
+            )
+            deleted[table] = count
+        for table in _RESOLUTION_RUN_TABLES:
+            count = int(
+                catalog.connection.execute(
+                    f"SELECT COUNT(*) FROM {table} "  # noqa: S608 - nome fixo
+                    f"WHERE run_id NOT IN ({resolution_placeholders})",
+                    keep_resolutions,
                 ).fetchone()[0]
             )
             deleted[table] = count
@@ -13255,6 +13371,7 @@ def catalog_prune(
                 "dry_run": True,
                 "keep_runs": keep_runs,
                 "history_runs": history_runs,
+                "resolution_runs": resolution_runs,
                 "total_runs": total_runs,
                 "pruned_runs": max(0, total_runs - len(keep)),
                 "incomplete_runs": incomplete_runs,
@@ -13270,6 +13387,12 @@ def catalog_prune(
                     f"DELETE FROM {table} "  # noqa: S608 - nome fixo
                     f"WHERE run_id NOT IN ({placeholders})",
                     keep,
+                )
+            for table in _RESOLUTION_RUN_TABLES:
+                catalog.connection.execute(
+                    f"DELETE FROM {table} "  # noqa: S608 - nome fixo
+                    f"WHERE run_id NOT IN ({resolution_placeholders})",
+                    keep_resolutions,
                 )
             for table in _HISTORY_RUN_TABLES:
                 catalog.connection.execute(
@@ -13292,6 +13415,7 @@ def catalog_prune(
         "dry_run": False,
         "keep_runs": keep_runs,
         "history_runs": history_runs,
+        "resolution_runs": resolution_runs,
         "total_runs": total_runs,
         "pruned_runs": max(0, total_runs - len(keep)),
         "incomplete_runs": incomplete_runs,

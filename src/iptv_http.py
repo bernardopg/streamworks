@@ -357,6 +357,28 @@ def _failure_from_status(status: int) -> FailureKind:
     return FailureKind.NONE
 
 
+_HTML_CONTENT_TYPE = re.compile(r"(?:text/html|application/xhtml)", re.I)
+
+
+def _failure_from_response(status: int, content_type: str, body: bytes) -> FailureKind:
+    """Falha pelo status e pela recusa disfarçada de sucesso.
+
+    Painéis Xtream acima do limite de conexões da conta respondem 200 com
+    ``text/html`` e corpo vazio em vez de 429. No VOD de 2026-10-18, a 64
+    conexões por host, isso marcou 577 mil URLs como "html response" definitivo;
+    retestadas uma a uma, entregavam ``video/mp4``. Como limite de taxa, a URL
+    fica inconclusiva e o AIMD do host reduz a concorrência.
+    """
+    failure = _failure_from_status(status)
+    if (
+        failure is FailureKind.NONE
+        and not body.strip()
+        and _HTML_CONTENT_TYPE.search(content_type)
+    ):
+        return FailureKind.RATE_LIMITED
+    return failure
+
+
 def _failure_from_exception(exc: BaseException) -> FailureKind:
     if isinstance(exc, (asyncio.TimeoutError, TimeoutError)):
         return FailureKind.TIMEOUT
@@ -522,7 +544,7 @@ class AsyncHttpClient:
                 ):
                     raise
             else:
-                failure = _failure_from_status(result[0])
+                failure = _failure_from_response(result[0], result[1], result[2])
                 if (
                     failure not in {FailureKind.RATE_LIMITED, FailureKind.HTTP_5XX}
                     or attempt >= self.retries
@@ -574,7 +596,7 @@ class AsyncHttpClient:
                 return HttpValidationResult(
                     url, False, tuple(stages), failure, type(exc).__name__
                 )
-            failure = _failure_from_status(status)
+            failure = _failure_from_response(status, content_type, body)
             if failure is not FailureKind.NONE:
                 stages.append(
                     StageResult(
@@ -590,8 +612,8 @@ class AsyncHttpClient:
                 return HttpValidationResult(
                     url, False, tuple(stages), failure, f"http={status}"
                 )
-            if re.search(
-                r"(?:text/html|application/xhtml)", content_type, re.I
+            if _HTML_CONTENT_TYPE.search(
+                content_type
             ) or body.lstrip().lower().startswith((b"<!doctype html", b"<html")):
                 failure = FailureKind.CONTENT_INVALID
                 stages.append(

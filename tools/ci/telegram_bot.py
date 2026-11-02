@@ -202,6 +202,24 @@ def _queued_job() -> dict:
     return state if state.get("status") in {"pending", "running"} else {}
 
 
+def _scheduled_run() -> dict:
+    """Run do cron em curso no formato da fila, para ler o checkpoint dele.
+
+    Daily e full agendados não passam pela fila; sem isso o bot só via o log, e
+    merge/normalize (~70 min sem linha de progresso) apareciam como "fetch 100%"
+    seguido de "Processo ativo sem novo avanço confirmado".
+    """
+    for name in ("latest-daily.json", "latest-full.json"):
+        row = _read_json(ROOT / "data" / "run-state" / name)
+        if row.get("status") == "running" and row.get("run_id"):
+            return {
+                "id": row["run_id"],
+                "status": "running",
+                "attempt": str(row.get("attempt", "0")),
+            }
+    return {}
+
+
 def _terminal_run_observed() -> bool:
     """Retorna terminalidade estruturada para cessar heartbeat imediatamente."""
     queue = _read_json(PIPELINE_QUEUE_STATE)
@@ -310,7 +328,17 @@ def _performance_line(stats: dict) -> str:
         "warming_up": "🔵 baseline em formação",
     }
     delta = (performance.get("vs_baseline") or {}).get("valid_delta_pct")
-    return f"{labels.get(status, '⚪ saúde indisponível')} ({_signed(delta, '%')} vs mediana)"
+    line = f"{labels.get(status, '⚪ saúde indisponível')} ({_signed(delta, '%')} vs mediana)"
+    # "degradado (+15.5% vs mediana)" parecia contraditório: o status também
+    # vem de falha de fetch ou de taxa, que a variação de válidos não mostra.
+    causes = [
+        str(alert.get("message"))
+        for alert in performance.get("alerts") or []
+        if isinstance(alert, dict) and alert.get("message")
+    ]
+    if status in {"degraded", "critical"} and causes:
+        line += f"\nMotivo: {'; '.join(causes[:3])}"
+    return line
 
 
 def _latest_run_log() -> Path | None:
@@ -587,6 +615,16 @@ def _run_progress() -> tuple[str, str]:
     # Seleciona o último evento cronologicamente no log, não o último padrão da
     # lista. Assim um preflight já concluído nunca encobre a validação atual.
     local_phase = _local_phase_progress(queued, text)
+    if local_phase is None and not queue_is_running:
+        # Só fora da validação: lá o log traz válidos/inválidos e alimenta o ETA.
+        scheduled = _scheduled_run()
+        checkpoint = (
+            _read_json(ROOT / "data/run-progress" / f"{scheduled['id']}.json")
+            if scheduled
+            else {}
+        )
+        if scheduled and not str(checkpoint.get("stage", "")).startswith("validate"):
+            local_phase = _local_phase_progress(scheduled, text)
     if local_phase is not None:
         message, signature = local_phase
         return "\n".join([*lines, message]), signature
@@ -1527,7 +1565,9 @@ def handle(text: str) -> tuple[str, list | None]:
         return cmd_report(), None
     if cmd in ("/help", "/start"):
         return HELP, None
-    return "Comando desconhecido. /help para a lista.", None
+    # Ecoa o comando: o log de envio guarda só a resposta, e em 2026-10-16 não
+    # dava para saber o que tinha sido digitado.
+    return f"Comando desconhecido: {cmd[:40]}. /help para a lista.", None
 
 
 def register_commands() -> None:

@@ -505,3 +505,24 @@ def test_droplet_deploy_requires_the_expected_version() -> None:
     assert "remote_version=" in deploy
     assert 'if [ -z "$expected_version" ]' in deploy
     assert '"$remote_version" != "$expected_version"' in deploy
+
+
+def test_watchdog_counts_source_recovery_as_context(tmp_path) -> None:
+    """'Fonte X voltou ao normal' entrava em "N ponto(s) requer(em) atenção"."""
+    script = (CI_TOOLS / "watchdog.sh").read_text(encoding="utf-8")
+    start = script.index('CRITICAL_ALERTS=""')
+    end = script.index("\n}\n", script.index("add_classified() {")) + 3
+    probe = tmp_path / "probe.sh"
+    probe.write_text(
+        script[start:end]
+        + "add_classified \"Fonte 'x' voltou ao normal.\"\n"
+        + "add_classified \"Fonte 'y' QUEBROU (ausente do fetch.json).\"\n"
+        + 'printf "W=%s\\nR=%s" "$WARNING_ALERTS" "$RECOVERY_NOTES"\n',
+        encoding="utf-8",
+    )
+    output = subprocess.run(
+        ["bash", str(probe)], capture_output=True, text=True, check=True
+    ).stdout
+    warnings, recoveries = output.split("R=", 1)
+    assert "QUEBROU" in warnings and "voltou ao normal" not in warnings
+    assert "voltou ao normal" in recoveries

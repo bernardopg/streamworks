@@ -80,6 +80,7 @@ class _FixtureHandler(BaseHTTPRequestHandler):
         routes = {
             "/ok.ts": (200, "video/mp2t", b"stream-data"),
             "/html": (200, "text/html", b"<!doctype html><html>nope</html>"),
+            "/xtream-full": (200, "text/html; charset=UTF-8", b""),
             "/playlist.m3u8": (
                 200,
                 "application/vnd.apple.mpegurl",
@@ -208,6 +209,7 @@ def test_http_batch_classifies_progressive_hls_html_and_rate_limit_offline():
                 (f"{base}/playlist.m3u8", None),
                 (f"{base}/html", None),
                 (f"{base}/rate", None),
+                (f"{base}/xtream-full", None),
             ],
             timeout_seconds=2,
             user_agent="StreamWorks-Test",
@@ -225,6 +227,8 @@ def test_http_batch_classifies_progressive_hls_html_and_rate_limit_offline():
     }
     assert results[f"{base}/html"].failure is FailureKind.CONTENT_INVALID
     assert results[f"{base}/rate"].failure is FailureKind.RATE_LIMITED
+    # Painel Xtream acima do limite da conta: 200 text/html vazio.
+    assert results[f"{base}/xtream-full"].failure is FailureKind.RATE_LIMITED
     assert len(hosts) == 1
 
 
