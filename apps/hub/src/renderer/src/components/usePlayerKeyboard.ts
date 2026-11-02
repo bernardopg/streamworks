@@ -12,6 +12,17 @@ interface PlayerKeyboardOptions {
   toggleMute: () => void
   toggleFullscreen: () => void
   handleClose: () => void
+  /** Mini-player: o teclado volta para a biblioteca. */
+  minimized?: boolean
+  onZap?: (direction: 1 | -1) => void
+  onLastChannel?: () => void
+}
+
+const ZAP_KEYS: Record<string, 1 | -1> = {
+  PageUp: -1,
+  ChannelUp: -1,
+  PageDown: 1,
+  ChannelDown: 1,
 }
 
 /** Atalhos e precedência de Escape isolados do ciclo de playback. */
@@ -19,9 +30,10 @@ export function usePlayerKeyboard(options: PlayerKeyboardOptions): void {
   const {
     mode, videoRef, drawerOpen, setDrawerOpen, showShortcuts, setShowShortcuts,
     volume, handleVolume, toggleMute, toggleFullscreen, handleClose,
+    minimized = false, onZap, onLastChannel,
   } = options
   useEffect(() => {
-    if (mode !== 'inline') return
+    if (mode !== 'inline' || minimized) return
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.isComposing || event.key === 'Process') return
       const key = event.key
@@ -31,6 +43,13 @@ export function usePlayerKeyboard(options: PlayerKeyboardOptions): void {
         if (drawerOpen) { setDrawerOpen(false); return }
         handleClose()
         return
+      }
+      // Controle remoto/teclado: canal anterior/próximo da lista que abriu o player.
+      if (key in ZAP_KEYS && onZap) {
+        event.preventDefault(); onZap(ZAP_KEYS[key]); return
+      }
+      if (key === 'Backspace' && onLastChannel && !(event.target instanceof HTMLInputElement)) {
+        event.preventDefault(); onLastChannel(); return
       }
       if (key === 'm' || key === 'M') {
         event.preventDefault(); toggleMute(); return
@@ -65,7 +84,8 @@ export function usePlayerKeyboard(options: PlayerKeyboardOptions): void {
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [
-    drawerOpen, handleClose, handleVolume, mode, setDrawerOpen, setShowShortcuts,
-    showShortcuts, toggleFullscreen, toggleMute, videoRef, volume,
+    drawerOpen, handleClose, handleVolume, minimized, mode, onLastChannel, onZap,
+    setDrawerOpen, setShowShortcuts, showShortcuts, toggleFullscreen, toggleMute,
+    videoRef, volume,
   ])
 }

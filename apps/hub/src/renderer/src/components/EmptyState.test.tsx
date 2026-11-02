@@ -11,7 +11,7 @@ describe('EmptyState', () => {
 
   it('usa ícone padrão quando não fornecido', () => {
     const { container } = render(<EmptyState title="Vazio" message="msg" />)
-    expect(container.querySelector('[aria-hidden]')?.textContent).toBe('◎')
+    expect(container.querySelector('[aria-hidden] svg')).not.toBeNull()
   })
 
   it('usa ícone customizado', () => {

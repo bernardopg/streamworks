@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { countryFlag, countryName } from './country'
+import { countryFlag, countryName, preferredCountry } from './country'
 
 describe('country presentation', () => {
   it('converte os países conhecidos em bandeira e rótulo acessível', () => {
@@ -11,4 +11,13 @@ describe('country presentation', () => {
     expect(countryFlag('')).toBeNull()
     expect(countryFlag('Brasil')).toBeNull()
   })
+
+  it('escolhe o país preferido pelo idioma, com Brasil como padrão', () => {
+    expect(preferredCountry(['pt-PT', 'pt-BR'])).toBe('PT')
+    expect(preferredCountry(['en', 'es_AR'])).toBe('AR')
+    expect(preferredCountry(['pt'])).toBe('BR')
+    expect(preferredCountry([])).toBe('BR')
+    expect(preferredCountry()).toMatch(/^[A-Z]{2}$/)
+  })
 })
+

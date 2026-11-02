@@ -69,7 +69,7 @@ function SuccessTrend({ history }: { history: StatsHistoryPoint[] }) {
           )
         })}
       </svg>
-      <div className="mt-1.5 flex justify-between text-[10px] text-ink-600">
+      <div className="mt-1.5 flex justify-between text-[10px] text-ink-500">
         <span>{points[0]?.date}</span>
         <span>último: {points[points.length - 1]?.success_rate.toFixed(1)}%</span>
         <span>{points[points.length - 1]?.date}</span>
@@ -285,7 +285,7 @@ export default function StatsPanel({ backendReady, embedded = false }: Props) {
               const rate = r.success_rate ?? (r.total ? (r.valid / r.total) * 100 : 0)
               return (
                 <div key={r.source + i} className="flex items-center gap-3 rounded-lg px-2 py-1.5 hover:bg-white/[0.03]">
-                  <span className="w-6 text-right text-[11px] tabular-nums text-ink-600">{i + 1}</span>
+                  <span className="w-6 text-right text-[11px] tabular-nums text-ink-500">{i + 1}</span>
                   <span className="flex-1 truncate text-sm text-ink-200" title={r.source}>{r.source}</span>
                   <span className="text-[11px] tabular-nums text-ink-500">{r.valid}/{r.total}</span>
                   <span className={`w-14 text-right text-xs font-bold tabular-nums ${

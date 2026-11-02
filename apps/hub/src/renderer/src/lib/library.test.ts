@@ -1,0 +1,126 @@
+import { beforeEach, describe, expect, it } from 'vitest'
+import type { Channel } from '@/types'
+import { channelToGroup } from './groups'
+import * as library from './library'
+
+function channel(id: string, extra: Partial<Channel> = {}): Channel {
+  return { id, title: `Canal ${id}`, url: `http://x/${id}`, logo: '', group: 'G', source: 's', quality: 'HD', tvg_id: id, ...extra }
+}
+
+beforeEach(() => localStorage.clear())
+
+describe('library', () => {
+  it('migra favoritos e recentes da v1 e carimba quando há dados', () => {
+    localStorage.setItem('iptv_favorites_v1', JSON.stringify([channel('a'), { id: '' }, 'lixo']))
+    localStorage.setItem('iptv_history_v1', JSON.stringify([channel('h')]))
+    const state = library.loadLibrary(42)
+    expect(state.favorites).toEqual([{ key: 'a', channel: channel('a'), addedAt: 0 }])
+    expect(state.history.map(item => item.id)).toEqual(['h'])
+    expect(state.updatedAt).toBe(42)
+
+    localStorage.clear()
+    expect(library.loadLibrary(42)).toEqual(library.EMPTY_LIBRARY)
+    localStorage.setItem('iptv_favorites_v1', '{ruim')
+    expect(library.loadLibrary(42).favorites).toEqual([])
+  })
+
+  it('lê e grava a v2 descartando entradas inválidas', () => {
+    library.saveLibrary({
+      updatedAt: 7,
+      favorites: [{ key: 'K', channel: channel('a'), addedAt: 1 }, { key: '', channel: channel('b'), addedAt: 1 }],
+      history: [channel('h'), { id: 1 } as unknown as Channel],
+      vodProgress: {
+        m: { channel: channel('m'), position: 100, duration: 200, updatedAt: 1 },
+        bad: { channel: channel('x'), position: Number.NaN, duration: 1, updatedAt: 1 },
+      },
+    })
+    const state = library.loadLibrary()
+    expect(state.updatedAt).toBe(7)
+    expect(state.favorites.map(entry => entry.key)).toEqual(['K'])
+    expect(state.history.map(item => item.id)).toEqual(['h'])
+    expect(Object.keys(state.vodProgress)).toEqual(['m'])
+    localStorage.setItem(library.LIBRARY_KEY, JSON.stringify({ updatedAt: 'x', vodProgress: 3 }))
+    expect(library.loadLibrary()).toEqual(library.EMPTY_LIBRARY)
+  })
+
+  it('converte para o documento do backend e de volta', () => {
+    const state = library.toggleFavorite(library.EMPTY_LIBRARY, channelToGroup(channel('a')), 5)
+    const document = library.toDocument(state)
+    expect(document.updated_at).toBe(5)
+    expect(library.fromDocument(document)).toEqual(state)
+  })
+
+  it('favorita pelo grupo e reconhece favoritos antigos pela variante', () => {
+    const group = { ...channelToGroup(channel('v1')), key: 'GRUPO' }
+    let state = library.toggleFavorite(library.EMPTY_LIBRARY, group, 1)
+    expect(state.favorites[0].key).toBe('GRUPO')
+    expect(library.groupIsFavorite(library.favoriteKeys(state), group)).toBe(true)
+
+    const legacy = { ...library.EMPTY_LIBRARY, favorites: [{ key: 'v1', channel: channel('v1'), addedAt: 0 }] }
+    expect(library.groupIsFavorite(library.favoriteKeys(legacy), group)).toBe(true)
+    state = library.toggleFavorite(legacy, group, 2)
+    expect(state.favorites).toEqual([])
+  })
+
+  it('atualiza chaves antigas e URLs dos favoritos resolvidos', () => {
+    const fresh = { ...channelToGroup(channel('v2', { url: 'http://novo' })), key: 'GRUPO' }
+    const state = {
+      ...library.EMPTY_LIBRARY,
+      favorites: [
+        { key: 'v1', channel: channel('v1'), addedAt: 1 },
+        { key: 'GRUPO', channel: channel('v2'), addedAt: 2 },
+        { key: 'outro', channel: channel('o'), addedAt: 3 },
+      ],
+    }
+    const next = library.refreshFavorites(state, { v1: fresh, GRUPO: fresh }, 9)
+    expect(next.favorites.map(entry => [entry.key, entry.channel.url])).toEqual([
+      ['GRUPO', 'http://novo'],
+      ['outro', 'http://x/o'],
+    ])
+    expect(next.updatedAt).toBe(9)
+    expect(library.refreshFavorites(next, { GRUPO: fresh }, 10)).toBe(next)
+  })
+
+  it('importa exportações v2 e listas v1 sem duplicar', () => {
+    const base = { ...library.EMPTY_LIBRARY, favorites: [{ key: 'A', channel: channel('a'), addedAt: 1 }] }
+    const { state, imported } = library.importFavorites(base, [
+      { key: 'A', channel: channel('a2'), addedAt: 0 },
+      channel('b'),
+      { key: 'C' },
+      null,
+    ], 3)
+    expect(imported).toBe(2)
+    expect(state.favorites.map(entry => [entry.key, entry.channel.id, entry.addedAt])).toEqual([
+      ['A', 'a2', 3],
+      ['b', 'b', 3],
+    ])
+  })
+
+  it('mantém recentes únicos e limitados', () => {
+    let state = library.EMPTY_LIBRARY
+    for (let i = 0; i < library.MAX_HISTORY + 3; i += 1) state = library.pushHistory(state, channel(`c${i}`), i)
+    state = library.pushHistory(state, channel('c5'), 99)
+    expect(state.history).toHaveLength(library.MAX_HISTORY)
+    expect(state.history[0].id).toBe('c5')
+    expect(library.removeHistory(state, 'c5', 100).history.some(item => item.id === 'c5')).toBe(false)
+    expect(library.clearHistory(state, 101)).toMatchObject({ history: [], updatedAt: 101 })
+  })
+
+  it('grava, poda e remove o progresso de VOD', () => {
+    const movie = channel('m')
+    let state = library.saveVodProgress(library.EMPTY_LIBRARY, movie, 600, 1200, 1)
+    expect(library.continueWatching(state)).toEqual([{ channel: movie, position: 600, duration: 1200, updatedAt: 1 }])
+    expect(library.saveVodProgress(state, movie, 600, 0, 2)).toBe(state)
+    expect(library.saveVodProgress(state, movie, Number.NaN, 10, 2)).toBe(state)
+    expect(library.saveVodProgress(library.EMPTY_LIBRARY, movie, 5, 1200, 2)).toBe(library.EMPTY_LIBRARY)
+    state = library.saveVodProgress(state, movie, 1190, 1200, 3)
+    expect(state.vodProgress).toEqual({})
+
+    for (let i = 0; i < library.MAX_VOD_PROGRESS + 2; i += 1) {
+      state = library.saveVodProgress(state, channel(`m${i}`), 100, 1000, i)
+    }
+    expect(Object.keys(state.vodProgress)).toHaveLength(library.MAX_VOD_PROGRESS)
+    expect(state.vodProgress.m0).toBeUndefined()
+    expect(library.continueWatching(state)[0].channel.id).toBe(`m${library.MAX_VOD_PROGRESS + 1}`)
+  })
+})

@@ -1,7 +1,9 @@
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { ExternalLink, Heart, Play, Search, SearchX, X } from 'lucide-react'
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import type { Channel } from '@/types'
 import { fetchChannels } from '@/api/client'
 import { useAppContext } from '@/context/AppContext'
+import { channelToGroup } from '@/lib/groups'
 import ChannelLogo from './ChannelLogo'
 import QualityBadge from './QualityBadge'
 
@@ -226,7 +228,7 @@ export default function SearchOverlay({ onClose, onPlay }: Props) {
       {/* Search bar */}
       <div className="flex flex-shrink-0 items-center gap-3 border-b border-violet-600/15 px-[var(--page-pad)] py-4 sm:gap-4 sm:py-5">
         <h2 id="search-title" className="sr-only">Buscar canais</h2>
-        <span className="text-violet-400 text-lg" aria-hidden="true">⌕</span>
+        <Search size={20} className="text-violet-400" aria-hidden="true" />
         <input
           ref={inputRef}
           type="text"
@@ -238,7 +240,7 @@ export default function SearchOverlay({ onClose, onPlay }: Props) {
           onChange={e => handleChange(e.target.value)}
           onCompositionStart={() => { composingRef.current = true }}
           onCompositionEnd={() => { composingRef.current = false }}
-          className="flex-1 bg-transparent text-lg text-ink-100 placeholder:text-ink-600
+          className="flex-1 bg-transparent text-lg text-ink-100 placeholder:text-ink-500
                      focus:outline-none caret-violet-400"
         />
         {loading && (
@@ -246,29 +248,30 @@ export default function SearchOverlay({ onClose, onPlay }: Props) {
         )}
         <button
           onClick={onClose}
-          className="min-h-11 rounded border border-ink-700 px-3 py-2 font-mono text-sm text-ink-500 transition-colors hover:text-ink-200 focus:outline-none focus:ring-2 focus:ring-violet-500/40"
+          className="flex min-h-11 min-w-11 items-center justify-center rounded border border-ink-700 px-3 py-2 font-mono text-sm text-ink-500 transition-colors hover:text-ink-200 focus:outline-none focus:ring-2 focus:ring-violet-500/40"
           aria-label="Fechar busca"
         >
-          ESC
+          <span className="touch-hide">ESC</span>
+          <X size={18} className="hidden [@media(hover:none)]:block" aria-hidden="true" />
         </button>
       </div>
 
-      <div id={hintId} className="px-[var(--page-pad)] pt-3 text-[11px] text-ink-600">
+      <div id={hintId} className="touch-hide px-[var(--page-pad)] pt-3 text-[11px] text-ink-500">
         <span className="font-mono">↑↓</span> navegar · <span className="font-mono">Enter</span> reproduzir · <span className="font-mono">Ctrl/⌘+Enter</span> mpv · <span className="font-mono">ESC</span> fechar
       </div>
 
       {/* Results */}
       <div className="flex-1 overflow-y-auto px-[var(--page-pad)] py-4">
         {query.trim() && !loading && results.length === 0 && (
-          <div className="text-center py-16 text-ink-600">
-            <div className="text-3xl mb-3">◎</div>
+          <div className="text-center py-16 text-ink-500">
+            <SearchX size={36} className="mx-auto mb-3" aria-hidden="true" />
             <div>Nenhum canal encontrado para "{query}"</div>
           </div>
         )}
 
         {results.length > 0 && (
           <>
-            <div className="text-xs text-ink-600 mb-3 font-mono">
+            <div className="text-xs text-ink-500 mb-3 font-mono">
               {total > 60 ? `60+ de ${total}` : total} resultado{total !== 1 ? 's' : ''}
             </div>
 
@@ -293,10 +296,10 @@ export default function SearchOverlay({ onClose, onPlay }: Props) {
         )}
 
         {!query.trim() && (
-          <div className="text-center py-16 text-ink-600">
+          <div className="text-center py-16 text-ink-500">
             <div className="text-4xl mb-3 opacity-40">🔍</div>
             <div className="text-sm">Digite para buscar entre todos os canais</div>
-            <div className="text-xs mt-1 text-ink-700">
+            <div className="text-xs mt-1 text-ink-500">
               Pressione <kbd className="border border-ink-700 rounded px-1 font-mono">ESC</kbd> para fechar
             </div>
           </div>
@@ -317,7 +320,10 @@ interface ResultProps {
 
 function SearchResult({ id, channel, query, active, onSetActive, onPlay }: ResultProps) {
   const { isFavorite, toggleFavorite, mpvAvailable } = useAppContext()
-  const fav = isFavorite(channel.id)
+  // A busca devolve variantes avulsas: o favorito fica pelo id da variante e o
+  // backend o resolve para o grupo atual na tela de favoritos.
+  const group = useMemo(() => channelToGroup(channel), [channel])
+  const fav = isFavorite(group)
 
   const highlight = (text: string) => {
     if (!query.trim()) return text
@@ -383,7 +389,7 @@ function SearchResult({ id, channel, query, active, onSetActive, onPlay }: Resul
       <div className="flex items-center gap-2 flex-shrink-0">
         <QualityBadge quality={channel.quality} />
         {channel.source && (
-          <span className="text-[10px] font-mono text-ink-600 hidden md:block">{channel.source}</span>
+          <span className="text-[10px] font-mono text-ink-500 hidden md:block">{channel.source}</span>
         )}
       </div>
 
@@ -391,22 +397,23 @@ function SearchResult({ id, channel, query, active, onSetActive, onPlay }: Resul
       <div className="touch-visible-actions flex gap-1.5 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
         <button
           type="button"
-          onClick={e => { e.stopPropagation(); toggleFavorite(channel) }}
+          onClick={e => { e.stopPropagation(); toggleFavorite(group) }}
           title={fav ? 'Remover favorito' : 'Favoritar'}
           aria-label={fav ? `Remover ${channel.title} dos favoritos` : `Adicionar ${channel.title} aos favoritos`}
           aria-pressed={fav ? 'true' : 'false'}
           className={`flex h-11 w-11 items-center justify-center rounded-md border text-sm transition-all focus:outline-none focus:ring-2 focus:ring-red-500/30
             ${fav ? 'text-red-400 border-red-500/40 bg-red-500/15' : 'text-ink-500 border-ink-700 bg-bg-elevated hover:text-red-400'}`}
         >
-          {fav ? '♥' : '♡'}
+          <Heart size={16} fill={fav ? 'currentColor' : 'none'} aria-hidden="true" />
         </button>
         <button
           type="button"
           onClick={e => { e.stopPropagation(); onPlay(channel, 'inline') }}
           aria-label={`Reproduzir ${channel.title} no player interno`}
-          className="flex h-11 w-11 items-center justify-center rounded-md bg-violet-600/80 text-sm text-white transition-colors hover:bg-violet-500 focus:outline-none focus:ring-2 focus:ring-violet-500/35"
+          // No toque a linha inteira já toca; o botão só tira espaço do título.
+          className="touch-hide flex h-11 w-11 items-center justify-center rounded-md bg-violet-600/80 text-sm text-white transition-colors hover:bg-violet-500 focus:outline-none focus:ring-2 focus:ring-violet-500/35"
         >
-          ▶
+          <Play size={15} fill="currentColor" aria-hidden="true" />
         </button>
         {mpvAvailable && (
           <button
@@ -414,9 +421,9 @@ function SearchResult({ id, channel, query, active, onSetActive, onPlay }: Resul
             onClick={e => { e.stopPropagation(); onPlay(channel, 'mpv') }}
             title="Abrir no mpv"
             aria-label={`Abrir ${channel.title} no mpv`}
-            className="flex h-11 w-11 items-center justify-center rounded-md border border-ink-700 bg-bg-elevated text-sm text-ink-400 transition-colors hover:text-emerald-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+            className="touch-hide flex h-11 w-11 items-center justify-center rounded-md border border-ink-700 bg-bg-elevated text-sm text-ink-400 transition-colors hover:text-emerald-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
           >
-            ⧉
+            <ExternalLink size={15} aria-hidden="true" />
           </button>
         )}
       </div>

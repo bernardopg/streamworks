@@ -62,7 +62,7 @@ function Metric({ value, label }: { value: string; label: string }) {
   return (
     <div className="min-w-0 border-l border-white/10 pl-4 first:border-l-0 first:pl-0">
       <div className="truncate text-lg font-black leading-none text-white">{value}</div>
-      <div className="mt-1 text-[10px] font-bold uppercase tracking-[0.18em] text-ink-600">{label}</div>
+      <div className="mt-1 text-[10px] font-bold uppercase tracking-[0.18em] text-ink-500">{label}</div>
     </div>
   )
 }
@@ -97,7 +97,7 @@ function PresetCard({ preset, selected, onSelect }: { preset: ValidationPreset; 
             {measured ? '' : '≈ '}{formatDuration(preset.estimate_seconds)} validando
           </span>
         ) : (
-          <span className="text-ink-600">sem estimativa</span>
+          <span className="text-ink-500">sem estimativa</span>
         )}
         {bench ? (
           <span className="text-ink-500">
@@ -107,7 +107,7 @@ function PresetCard({ preset, selected, onSelect }: { preset: ValidationPreset; 
             {bench.total_seconds != null && ` · pipeline ${formatDuration(bench.total_seconds)}`}
           </span>
         ) : (
-          <span className="text-ink-600">sem benchmark</span>
+          <span className="text-ink-500">sem benchmark</span>
         )}
       </div>
     </button>
@@ -207,7 +207,7 @@ export default function StatusOverview({ categories, backendState, backendReady,
             className={`min-h-11 px-4 py-2 text-[11px] font-bold uppercase tracking-wider transition-colors ${
               activeTab === tab
                 ? 'border-b-2 border-violet-400 text-violet-200'
-                : 'text-ink-600 hover:text-ink-300'
+                : 'text-ink-500 hover:text-ink-300'
             }`}
           >
             {TAB_LABELS[tab]}
@@ -273,7 +273,7 @@ export default function StatusOverview({ categories, backendState, backendReady,
                 <div className="flex items-center gap-2">
                   <button
                     onClick={() => setShowLog(v => !v)}
-                    className="min-h-9 rounded px-2 text-[10px] text-ink-600 underline hover:text-ink-400 focus:outline-none focus:ring-2 focus:ring-violet-500/30"
+                    className="min-h-9 rounded px-2 text-[10px] text-ink-500 underline hover:text-ink-400 focus:outline-none focus:ring-2 focus:ring-violet-500/30"
                   >
                     {showLog ? 'ocultar log' : 'ver log'}
                   </button>

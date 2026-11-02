@@ -1,7 +1,12 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { AppContext } from '@/context/AppContext'
+import type { AppContextValue } from '@/context/AppContext'
+import { fetchGuide } from '@/api/client'
+import { resetGuideCache } from '@/lib/guide'
+import { makeAppContext } from '../../test/appContext'
 import { fetchChannels } from '@/api/client'
+import { clearProbeCache } from '@/lib/streamProbe'
 import type { Channel, ChannelVariant, StreamProbeResult } from '@/types'
 import VideoPlayer, {
   detectKind,
@@ -81,6 +86,7 @@ vi.mock('@/api/client', () => ({
       ? `iptv://stream?mode=hls-transcode&url=${encodeURIComponent(url)}${context ? `&context=${context}` : ''}`
       : `/stream-transcode?url=${encodeURIComponent(url)}${vod ? '&vod=1' : ''}`,
   fetchChannels: vi.fn(),
+  fetchGuide: vi.fn().mockResolvedValue({ ok: true, ready: true, guide: {} }),
   apiProbe: vi.fn().mockResolvedValue({ ok: true, status: 200 }),
   apiPlay: vi.fn().mockResolvedValue(undefined),
 }))
@@ -235,22 +241,14 @@ function renderPlayer(opts: {
   mode?: 'inline' | 'mpv'
   variants?: ChannelVariant[]
   mpvAvailable?: boolean
+  props?: Partial<React.ComponentProps<typeof VideoPlayer>>
+  context?: Partial<AppContextValue>
 } = {}) {
   const ch = opts.channel ?? channel()
   const onClose = vi.fn()
   const onSwitchMode = vi.fn()
   const onPlay = vi.fn()
-  const ctx = {
-    favorites: [],
-    isFavorite: vi.fn().mockReturnValue(false),
-    toggleFavorite: vi.fn(),
-    history: [],
-    pushHistory: vi.fn(),
-    removeHistory: vi.fn(),
-    clearHistory: vi.fn(),
-    nowPlaying: null,
-    mpvAvailable: opts.mpvAvailable ?? true,
-  }
+  const ctx = makeAppContext({ mpvAvailable: opts.mpvAvailable ?? true, ...opts.context })
   const utils = render(
     <AppContext.Provider value={ctx}>
       <VideoPlayer
@@ -260,6 +258,7 @@ function renderPlayer(opts: {
         onClose={onClose}
         onSwitchMode={onSwitchMode}
         onPlay={onPlay}
+        {...opts.props}
       />
     </AppContext.Provider>,
   )
@@ -273,6 +272,7 @@ function renderPlayer(opts: {
         onClose={onClose}
         onSwitchMode={onSwitchMode}
         onPlay={onPlay}
+        {...opts.props}
       />
     </AppContext.Provider>,
   )
@@ -299,6 +299,8 @@ async function waitErrorPanel() {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  clearProbeCache()
+  resetGuideCache()
   localStorage.clear()
   h.hlsSupported = true
   h.mpegtsSupported = true
@@ -1266,3 +1268,260 @@ describe('VideoPlayer - failover automático entre fontes', () => {
     expect(onPlay).not.toHaveBeenCalled()
   })
 })
+
+describe('VideoPlayer - zapping, mini-player e continuar assistindo', () => {
+  async function startHls(opts: Parameters<typeof renderPlayer>[0] = {}) {
+    const view = renderPlayer(opts)
+    await waitFor(() => expect(h.hlsInstances.length).toBe(1))
+    fireEvent(getVideo(), new Event('loadeddata'))
+    await waitPlaying()
+    return view
+  }
+
+  it('troca de canal pelos botões e pelo teclado e volta ao último canal', async () => {
+    const onZap = vi.fn()
+    const onLastChannel = vi.fn()
+    await startHls({ props: { onZap, onLastChannel } })
+    fireEvent.click(screen.getByRole('button', { name: 'Canal anterior' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Próximo canal' }))
+    fireEvent.keyDown(window, { key: 'PageDown' })
+    fireEvent.keyDown(window, { key: 'ChannelUp' })
+    expect(onZap.mock.calls.map(call => call[0])).toEqual([-1, 1, 1, -1])
+    fireEvent.click(screen.getByRole('button', { name: 'Voltar ao último canal' }))
+    fireEvent.keyDown(window, { key: 'Backspace' })
+    expect(onLastChannel).toHaveBeenCalledTimes(2)
+  })
+
+  it('sem lista de zapping não mostra os botões nem captura PageUp', async () => {
+    await startHls()
+    expect(screen.queryByRole('button', { name: 'Próximo canal' })).not.toBeInTheDocument()
+    fireEvent.keyDown(window, { key: 'PageUp' })
+    expect(screen.getByRole('dialog', { name: /player/i })).toBeInTheDocument()
+  })
+
+  it('mini-player não prende o teclado e tem controles compactos', async () => {
+    const onToggleMinimize = vi.fn()
+    const onZap = vi.fn()
+    const { onClose } = await startHls({ props: { minimized: true, onToggleMinimize, onZap } })
+    const dialog = screen.getByRole('dialog', { name: /player/i })
+    expect(dialog).toHaveAttribute('data-minimized', 'true')
+    expect(dialog).not.toHaveAttribute('aria-modal')
+    fireEvent.keyDown(window, { key: 'Escape' })
+    fireEvent.keyDown(window, { key: 'PageDown' })
+    fireEvent.keyDown(dialog, { key: 'Tab' })
+    expect(onClose).not.toHaveBeenCalled()
+    expect(screen.queryByRole('button', { name: /abrir\/fechar painel/i })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Próximo canal' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Canal anterior' }))
+    expect(onZap).toHaveBeenCalledTimes(2)
+    fireEvent.click(screen.getByRole('button', { name: 'Pausar' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Alternar mudo' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Expandir player' }))
+    expect(onToggleMinimize).toHaveBeenCalled()
+  })
+
+  it('mini-player mostra erro compacto com acesso às opções', async () => {
+    const onToggleMinimize = vi.fn()
+    installElectron({ streamProbe: vi.fn().mockResolvedValue({ ok: false, status: 404 }) })
+    renderPlayer({ props: { minimized: true, onToggleMinimize } })
+    expect(await screen.findByText('Fonte indisponível')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Ver opções' }))
+    expect(onToggleMinimize).toHaveBeenCalled()
+  })
+
+  it('minimizar a partir da tela cheia sai da tela cheia', async () => {
+    const exit = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(document, 'exitFullscreen', { configurable: true, value: exit })
+    Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => document.body })
+    const onToggleMinimize = vi.fn()
+    const view = renderPlayer({ props: { onToggleMinimize } })
+    fireEvent.click(screen.getByRole('button', { name: 'Minimizar player' }))
+    expect(onToggleMinimize).toHaveBeenCalled()
+    view.rerender(
+      <AppContext.Provider value={makeAppContext()}>
+        <VideoPlayer channel={view.channel} mode="inline" onClose={view.onClose} onSwitchMode={view.onSwitchMode} onPlay={view.onPlay} minimized onToggleMinimize={onToggleMinimize} />
+      </AppContext.Provider>,
+    )
+    expect(exit).toHaveBeenCalled()
+  })
+
+  it('Picture-in-Picture entra e sai pelo botão (API padrão)', async () => {
+    Object.defineProperty(document, 'pictureInPictureEnabled', { configurable: true, value: true })
+    const exitPictureInPicture = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(document, 'exitPictureInPicture', { configurable: true, value: exitPictureInPicture })
+    let pipElement: Element | null = null
+    Object.defineProperty(document, 'pictureInPictureElement', { configurable: true, get: () => pipElement })
+    const request = vi.fn().mockResolvedValue({})
+    Object.defineProperty(HTMLVideoElement.prototype, 'requestPictureInPicture', { configurable: true, value: request })
+    try {
+      await startHls()
+      const video = getVideo()
+      expect(video).toHaveAttribute('autopictureinpicture')
+      fireEvent.click(screen.getByRole('button', { name: 'Picture-in-Picture' }))
+      expect(request).toHaveBeenCalled()
+      pipElement = video
+      fireEvent(video, new Event('enterpictureinpicture'))
+      fireEvent.click(screen.getByRole('button', { name: 'Sair do Picture-in-Picture' }))
+      expect(exitPictureInPicture).toHaveBeenCalled()
+      pipElement = null
+      fireEvent(video, new Event('leavepictureinpicture'))
+      expect(screen.getByRole('button', { name: 'Picture-in-Picture' })).toHaveAttribute('aria-pressed', 'false')
+    } finally {
+      Object.defineProperty(document, 'pictureInPictureEnabled', { configurable: true, value: false })
+      delete (HTMLVideoElement.prototype as { requestPictureInPicture?: unknown }).requestPictureInPicture
+    }
+  })
+
+  it('no iPhone usa o modo de apresentação do WebKit para PiP e tela cheia', async () => {
+    const proto = HTMLVideoElement.prototype as unknown as Record<string, unknown>
+    const setMode = vi.fn(function (this: Record<string, unknown>, mode: string) { this.webkitPresentationMode = mode })
+    proto.webkitSupportsPresentationMode = () => true
+    proto.webkitSetPresentationMode = setMode
+    proto.webkitEnterFullscreen = vi.fn()
+    const requestFullscreen = HTMLElement.prototype.requestFullscreen
+    Object.defineProperty(HTMLElement.prototype, 'requestFullscreen', { configurable: true, value: undefined })
+    try {
+      await startHls()
+      const video = getVideo()
+      fireEvent.click(screen.getByRole('button', { name: 'Picture-in-Picture' }))
+      expect(setMode).toHaveBeenLastCalledWith('picture-in-picture')
+      fireEvent(video, new Event('webkitpresentationmodechanged'))
+      fireEvent.click(screen.getByRole('button', { name: 'Sair do Picture-in-Picture' }))
+      expect(setMode).toHaveBeenLastCalledWith('inline')
+      fireEvent.click(screen.getByRole('button', { name: 'Tela cheia' }))
+      expect(proto.webkitEnterFullscreen).toHaveBeenCalled()
+    } finally {
+      delete proto.webkitSupportsPresentationMode
+      delete proto.webkitSetPresentationMode
+      delete proto.webkitEnterFullscreen
+      Object.defineProperty(HTMLElement.prototype, 'requestFullscreen', { configurable: true, value: requestFullscreen })
+    }
+  })
+
+  it('no app da Tela de Início do iPhone explica que o PiP só funciona no Safari', async () => {
+    const nav = navigator as Navigator & { standalone?: boolean }
+    const userAgent = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (iPhone; CPU iPhone OS 18_6)')
+    Object.defineProperty(nav, 'standalone', { configurable: true, value: true })
+    try {
+      renderPlayer()
+      expect(screen.getByText(/Picture-in-Picture não funciona no app da Tela de Início/)).toBeInTheDocument()
+    } finally {
+      userAgent.mockRestore()
+      delete (nav as { standalone?: boolean }).standalone
+    }
+  })
+
+  it('autoplay bloqueado toca mudo e oferece Ativar som', async () => {
+    const play = vi.spyOn(HTMLMediaElement.prototype, 'play')
+      .mockRejectedValueOnce(Object.assign(new Error('gesto'), { name: 'NotAllowedError' }))
+      .mockResolvedValue(undefined)
+    try {
+      await startHls()
+      const hls = h.hlsInstances[0]
+      hls.emit('hlsManifestParsed', null, { levels: [] })
+      const unmute = await screen.findByRole('button', { name: 'Ativar som' })
+      expect(getVideo().muted).toBe(true)
+      fireEvent.click(unmute)
+      expect(getVideo().muted).toBe(false)
+      expect(localStorage.getItem('iptv_muted')).toBe('0')
+      expect(screen.queryByRole('button', { name: 'Ativar som' })).not.toBeInTheDocument()
+    } finally {
+      play.mockRestore()
+    }
+  })
+
+  it('toque no vídeo mostra os controles em vez de pausar', async () => {
+    const matchMedia = window.matchMedia
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      value: (query: string) => ({
+        matches: query === '(hover: none)', media: query, addEventListener: () => {}, removeEventListener: () => {},
+      }),
+    })
+    try {
+      await startHls()
+      const video = getVideo()
+      const bar = () => screen.getByRole('button', { name: 'Alternar mudo' }).parentElement!
+      expect(bar()).toHaveClass('opacity-100')
+      fireEvent.click(video)
+      expect(bar()).toHaveClass('opacity-0')
+      fireEvent.click(video)
+      expect(bar()).toHaveClass('opacity-100')
+      expect(screen.queryByRole('button', { name: 'Continuar' })).not.toBeInTheDocument()
+    } finally {
+      Object.defineProperty(window, 'matchMedia', { configurable: true, value: matchMedia })
+    }
+  })
+
+  it('retoma o VOD da posição salva e grava o progresso', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const saveVodProgress = vi.fn()
+    const movie = channel({ id: 'filme', url: 'http://example.test/filme.m3u8', catalog: { kind: 'movie' } })
+    await startHls({
+      channel: movie,
+      context: {
+        vodProgressFor: vi.fn().mockReturnValue({ channel: movie, position: 600, duration: 3600, updatedAt: 1 }),
+        saveVodProgress,
+      },
+    })
+    const video = getVideo()
+    Object.defineProperty(video, 'duration', { configurable: true, value: 3600 })
+    fireEvent(video, new Event('loadedmetadata'))
+    expect(video.currentTime).toBe(600)
+    video.currentTime = 700
+    Object.defineProperty(video, 'paused', { configurable: true, value: false })
+    await act(async () => { await vi.advanceTimersByTimeAsync(5100) })
+    expect(saveVodProgress).toHaveBeenCalledWith(movie, 700, 3600)
+    fireEvent(video, new Event('pause'))
+    expect(saveVodProgress).toHaveBeenCalledTimes(2)
+  })
+
+  it('não retoma perto do fim nem sem duração conhecida', async () => {
+    const movie = channel({ id: 'quase', url: 'http://example.test/quase.m3u8', catalog: { kind: 'episode' } })
+    const saveVodProgress = vi.fn()
+    const view = await startHls({
+      channel: movie,
+      context: { vodProgressFor: vi.fn().mockReturnValue({ channel: movie, position: 3598, duration: 3600, updatedAt: 1 }), saveVodProgress },
+    })
+    const video = getVideo()
+    fireEvent(video, new Event('loadedmetadata'))
+    Object.defineProperty(video, 'duration', { configurable: true, value: 3600 })
+    fireEvent(video, new Event('loadedmetadata'))
+    expect(video.currentTime).toBe(0)
+    view.unmount()
+    expect(saveVodProgress).not.toHaveBeenCalled()
+  })
+
+  it('cabeçalho mostra programa atual, resolução real e título sem sufixo da fonte', async () => {
+    vi.mocked(fetchGuide).mockResolvedValue({
+      ok: true,
+      ready: true,
+      guide: {
+        'globo-hd': {
+          now: { title: 'Jornal Hoje', start: Date.now() / 1000 - 60, stop: Date.now() / 1000 + 600, description: 'Notícias do dia' },
+          next: { title: 'Novela', start: Date.now() / 1000 + 600, stop: Date.now() / 1000 + 3600 },
+        },
+      },
+    })
+    await startHls({ channel: channel({ title: 'Globo HD 🇧🇷 (Op. 2)' }) })
+    expect(await screen.findByText(/Agora: Jornal Hoje/)).toBeInTheDocument()
+    expect(screen.getByText(/A seguir: Novela/)).toBeInTheDocument()
+    expect(screen.getAllByText('Globo HD').length).toBeGreaterThan(0)
+    expect(screen.getByText('Notícias do dia')).toBeInTheDocument()
+    const video = getVideo()
+    Object.defineProperty(video, 'videoHeight', { configurable: true, value: 720 })
+    fireEvent(video, new Event('resize'))
+    expect(screen.getByTitle('Resolução real do vídeo')).toHaveTextContent('720p')
+  })
+
+  it('numera fontes repetidas na gaveta', async () => {
+    const variants = [
+      { ...channel({ id: 'a', source: 'igual' }), label: 'HD · igual' },
+      { ...channel({ id: 'b', source: 'igual' }), label: 'HD · igual' },
+    ]
+    renderPlayer({ channel: variants[0], variants })
+    expect(screen.getByText('Fonte 1 · igual')).toBeInTheDocument()
+    expect(screen.getByText('Fonte 2 · igual')).toBeInTheDocument()
+  })
+})
+

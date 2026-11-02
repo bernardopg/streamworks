@@ -58,7 +58,7 @@ function Field({ setting, value, base, onChange }: {
           {setting.label}
           {overridden && <span className="rounded bg-violet-400/15 px-1.5 py-0.5 text-[10px] font-bold uppercase text-violet-200">ajustado</span>}
         </label>
-        <p className="mt-0.5 font-mono text-[10px] text-ink-600">{setting.key}</p>
+        <p className="mt-0.5 font-mono text-[10px] text-ink-500">{setting.key}</p>
         {setting.help && <p className="mt-1 text-xs text-ink-500">{setting.help}</p>}
         {error && <p className="mt-1 text-xs text-red-300">{error}</p>}
       </div>
@@ -139,7 +139,7 @@ export default function RuntimeSettingsForm({ backendReady }: { backendReady: bo
             className={`min-h-11 rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
               dirty && !invalid
                 ? 'border-violet-400/30 bg-violet-400/15 text-violet-100 hover:bg-violet-400/25'
-                : 'cursor-not-allowed border-white/10 bg-white/[0.03] text-ink-600'
+                : 'cursor-not-allowed border-white/10 bg-white/[0.03] text-ink-500'
             }`}>
             {saving ? 'Salvando…' : 'Salvar'}
           </button>

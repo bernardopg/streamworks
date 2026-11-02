@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Search, SearchX, X } from 'lucide-react'
 import type { Category, Channel, ChannelGroup, ChannelVariant } from '@/types'
 import { fetchCategoryBrands, fetchChannelGroups } from '@/api/client'
 import type { CategoryBrandsResponse } from '@/api/client'
@@ -8,7 +9,7 @@ import EmptyState from './EmptyState'
 import { useArrowNav } from '@/hooks/useArrowNav'
 import { useAppContext } from '@/context/AppContext'
 import { channelToGroup } from '@/lib/groups'
-import { countryFlag, countryName } from '@/lib/country'
+import { countryFlag, countryName, preferredCountry } from '@/lib/country'
 
 const GRID_STYLE: React.CSSProperties = {
   gridTemplateColumns: 'repeat(auto-fill, minmax(var(--card-min), 1fr))',
@@ -51,6 +52,8 @@ interface Props {
   onClearBrand: () => void
   /** Emissora escolhida no dropdown; o estado vive no App (a sidebar usa o mesmo). */
   onSelectBrand?: (brand: string) => void
+  /** Lista na ordem da tela, para o zapping do player seguir o que se vê. */
+  onGroupsChange?: (groups: ChannelGroup[]) => void
 }
 
 type Facet = CategoryBrandsResponse['brands'][number]
@@ -63,8 +66,9 @@ export default function CategoryGrid({
   onPlay,
   onClearBrand,
   onSelectBrand,
+  onGroupsChange,
 }: Props) {
-  const { favorites } = useAppContext()
+  const { favoriteEntries } = useAppContext()
   const sentinelRef = useRef<HTMLDivElement>(null)
   const loadingMoreRef = useRef(false)
   const onArrowNav = useArrowNav('grid')
@@ -77,6 +81,7 @@ export default function CategoryGrid({
   const [debouncedQuery, setDebouncedQuery] = useState('')
   const [loadingMore, setLoadingMore] = useState(false)
   const [hasMore, setHasMore] = useState(category.count > initialGroups.length)
+  const [homeCountry] = useState(preferredCountry)
 
   useEffect(() => {
     let cancelled = false
@@ -214,27 +219,30 @@ export default function CategoryGrid({
   }, [onClearBrand, onSelectBrand])
 
   const favoriteGroups = useMemo(() => {
-    const byVariant = new Map<string, ChannelGroup>()
+    const byKey = new Map<string, ChannelGroup>()
     for (const group of groups) {
-      for (const variant of group.variants) byVariant.set(variant.id, group)
+      byKey.set(group.key, group)
+      for (const variant of group.variants) byKey.set(variant.id, group)
     }
 
-    const selected = favorites
-      .filter(channel => {
-        const belongsToCategory = channel.categories?.includes(category.slug) || byVariant.has(channel.id)
+    const selected = favoriteEntries
+      .filter(entry => {
+        const channel = entry.channel
+        const loaded = byKey.has(entry.key)
+        const belongsToCategory = loaded || channel.categories?.includes(category.slug)
         if (!belongsToCategory) return false
-        const code = (channel.catalog?.country ?? '').toUpperCase()
+        const code = (byKey.get(entry.key)?.country ?? channel.catalog?.country ?? '').toUpperCase()
         if (country && (country === UNKNOWN_COUNTRY ? code !== '' : code !== country)) return false
         // Favorito não carrega modalidade: só entra se o servidor o devolveu.
-        if (sportValue && !byVariant.has(channel.id)) return false
+        if (sportValue && !loaded) return false
         if (brandValue && !channel.title.toLocaleUpperCase('pt-BR').includes(brandValue.toLocaleUpperCase('pt-BR'))) return false
         if (debouncedQuery && !channel.title.toLocaleLowerCase('pt-BR').includes(debouncedQuery.toLocaleLowerCase('pt-BR'))) return false
         return true
       })
-      .map(channel => byVariant.get(channel.id) ?? channelToGroup(channel))
+      .map(entry => byKey.get(entry.key) ?? { ...channelToGroup(entry.channel), key: entry.key })
 
     return sortGroups(uniqueGroups(selected))
-  }, [favorites, groups, category.slug, country, sportValue, brandValue, debouncedQuery])
+  }, [favoriteEntries, groups, category.slug, country, sportValue, brandValue, debouncedQuery])
 
   const favoriteGroupKeys = useMemo(() => new Set(favoriteGroups.map(group => group.key)), [favoriteGroups])
   const countrySections = useMemo(() => {
@@ -248,45 +256,57 @@ export default function CategoryGrid({
     }
     return [...sections.entries()]
       .map(([code, sectionGroups]) => ({ code, label: countryLabel(code), groups: sortGroups(sectionGroups) }))
-      .sort((left, right) => left.label.localeCompare(right.label, 'pt-BR', { sensitivity: 'base' }))
-  }, [groups, favoriteGroupKeys])
+      // País do sistema primeiro (Brasil, para pt-BR); o resto em ordem alfabética.
+      .sort((left, right) => Number(right.code === homeCountry) - Number(left.code === homeCountry)
+        || left.label.localeCompare(right.label, 'pt-BR', { sensitivity: 'base' }))
+  }, [groups, favoriteGroupKeys, homeCountry])
+
+  const orderedGroups = useMemo(
+    () => [...favoriteGroups, ...countrySections.flatMap(section => section.groups)],
+    [countrySections, favoriteGroups],
+  )
+  useEffect(() => { onGroupsChange?.(orderedGroups) }, [onGroupsChange, orderedGroups])
 
   const visibleCount = groups.length + favoriteGroups.filter(group => !groups.some(item => item.key === group.key)).length
+  const filtered = Boolean(brandFilter || sport || country || debouncedQuery)
+  // Sem filtro, o total da categoria (o mesmo número da sidebar); com filtro,
+  // o que já veio do servidor, com "+" enquanto houver mais páginas.
+  const countLabel = filtered ? `${visibleCount}${hasMore ? '+' : ''}` : String(Math.max(category.count, visibleCount))
 
   return (
     <section className="mx-auto w-full max-w-[1600px] animate-fade-in" aria-label={category.title}>
-      <header className="mb-5 border-b border-white/8 pb-5">
+      <header className="mb-4 border-b border-white/8 pb-4 sm:mb-5 sm:pb-5">
         <div className="flex flex-wrap items-center gap-3">
           <div className="h-5 w-1 flex-shrink-0 rounded-full bg-gradient-to-b from-violet-400 to-violet-700" />
           <h2 className="text-base font-black tracking-tight text-white">{category.title}</h2>
-          <span className="font-mono text-xs text-ink-700">{visibleCount}{hasMore ? '+' : ''}</span>
+          <span className="font-mono text-xs text-ink-400">{countLabel}</span>
           {brandFilter && (
             <button
               onClick={onClearBrand}
               className="flex items-center gap-1.5 rounded-full border border-violet-400/30 bg-violet-500/15 px-3 py-1 text-xs font-bold text-violet-100 transition hover:bg-violet-500/25 focus:outline-none focus:ring-2 focus:ring-violet-500/40"
             >
-              {brandFilter}<span className="text-violet-300">✕</span>
+              {brandFilter}<X size={13} className="text-violet-300" aria-hidden="true" />
             </button>
           )}
         </div>
 
-        <div className="mt-4 flex flex-col gap-3">
+        <div className="mt-3 flex flex-col gap-2.5 sm:mt-4 sm:gap-3">
           <label className="relative block max-w-xl">
             <span className="sr-only">Buscar canais em {category.title}</span>
-            <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-ink-600">⌕</span>
+            <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-500" aria-hidden="true" />
             <input
               value={query}
               onChange={event => setQuery(event.target.value)}
               placeholder={`Buscar em ${category.title}`}
-              className="min-h-11 w-full rounded-xl border border-white/10 bg-black/20 py-2 pl-9 pr-10 text-sm text-white outline-none transition placeholder:text-ink-700 focus:border-violet-400/40 focus:ring-2 focus:ring-violet-500/20"
+              className="min-h-10 w-full rounded-xl border border-white/10 bg-black/20 py-2 pl-9 pr-10 text-base sm:min-h-11 sm:text-sm text-white outline-none transition placeholder:text-ink-500 focus:border-violet-400/40 focus:ring-2 focus:ring-violet-500/20"
             />
             {query && (
               <button
                 type="button"
                 onClick={() => setQuery('')}
                 aria-label="Limpar busca"
-                className="absolute inset-y-0 right-2 px-2 text-ink-600 hover:text-white"
-              >✕</button>
+                className="absolute inset-y-0 right-2 flex items-center px-2 text-ink-500 hover:text-white"
+              ><X size={15} aria-hidden="true" /></button>
             )}
           </label>
 
@@ -309,6 +329,7 @@ export default function CategoryGrid({
           onPlay={onPlay}
           onKeyDown={onArrowNav}
           accent="emerald"
+          hideGroup={category.title}
         />
       )}
 
@@ -320,6 +341,7 @@ export default function CategoryGrid({
             groups={section.groups}
             onPlay={onPlay}
             onKeyDown={onArrowNav}
+            hideGroup={category.title}
           />
         ))}
 
@@ -334,7 +356,7 @@ export default function CategoryGrid({
 
       {!loadingMore && visibleCount === 0 && (
         <EmptyState
-          icon="⊘"
+          icon={<SearchX size={40} aria-hidden="true" />}
           title="Nenhum canal encontrado"
           message="Altere a busca, o país ou a emissora selecionada."
           actionLabel="Limpar filtros"
@@ -363,23 +385,26 @@ export default function CategoryGrid({
   )
 }
 
-function ChannelSection({ title, groups, onPlay, onKeyDown, accent = 'violet' }: {
+function ChannelSection({ title, groups, onPlay, onKeyDown, accent = 'violet', hideGroup }: {
   title: string
   groups: ChannelGroup[]
   onPlay: Props['onPlay']
   onKeyDown: React.KeyboardEventHandler<HTMLElement>
   accent?: 'violet' | 'emerald'
+  hideGroup?: string
 }) {
   return (
-    <section className="mb-8" aria-label={title}>
+    // `content-visibility` pula layout e pintura das seções fora da tela: com
+    // centenas de cards a grade não precisa de virtualização manual.
+    <section className="cv-auto mb-6 sm:mb-8" aria-label={title}>
       <div className="mb-3 flex items-center gap-2">
         <div className={`h-4 w-1 rounded-full ${accent === 'emerald' ? 'bg-emerald-400' : 'bg-violet-400'}`} />
         <h3 className="text-sm font-black text-white">{title}</h3>
-        <span className="font-mono text-[10px] text-ink-700">{groups.length}</span>
+        <span className="font-mono text-[10px] text-ink-400">{groups.length}</span>
       </div>
       <div className="grid gap-[var(--card-gap)]" style={GRID_STYLE} onKeyDown={onKeyDown}>
         {groups.map(group => (
-          <ChannelCard key={group.key} group={group} onPlay={onPlay} layout="grid" />
+          <ChannelCard key={group.key} group={group} onPlay={onPlay} layout="grid" hideGroup={hideGroup} />
         ))}
       </div>
     </section>

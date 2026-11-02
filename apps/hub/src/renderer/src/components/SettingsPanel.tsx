@@ -98,7 +98,7 @@ function ConfigEditor({ config, format, backendReady }: { config: ConfigName; fo
             className={`min-h-11 rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
               dirty
                 ? 'border-violet-400/30 bg-violet-400/15 text-violet-100 hover:bg-violet-400/25'
-                : 'border-white/10 bg-white/[0.03] text-ink-600 cursor-not-allowed'
+                : 'border-white/10 bg-white/[0.03] text-ink-500 cursor-not-allowed'
             }`}
           >
             {saving ? 'Salvando…' : 'Salvar'}
@@ -126,7 +126,7 @@ function ConfigEditor({ config, format, backendReady }: { config: ConfigName; fo
       )}
 
       {format === 'text' && config === 'sources' && (
-        <p className="text-[11px] text-ink-600">
+        <p className="text-[11px] text-ink-500">
           Formato por linha: <span className="font-mono text-ink-400">nome|url|grupo|notas</span>. Linhas com # são comentários.
         </p>
       )}
@@ -161,7 +161,7 @@ function PlayerSettings() {
         <input value={name} onChange={e => setName(e.target.value)} placeholder="Você"
           className="w-full rounded-lg border border-white/10 bg-black/40 px-3 py-2 text-sm text-ink-200 outline-none focus:border-violet-400/40" />
       </div>
-      <p className="text-[11px] text-ink-600">Preferências do player ficam no navegador (localStorage), aplicadas na próxima reprodução.</p>
+      <p className="text-[11px] text-ink-500">Preferências do player ficam no navegador (localStorage), aplicadas na próxima reprodução.</p>
     </div>
   )
 }

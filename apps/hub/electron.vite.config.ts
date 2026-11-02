@@ -24,6 +24,13 @@ export default defineConfig({
       },
     },
     plugins: [react()],
+    // O electron-vite não minifica por padrão: o index.js saía com 1,07 MB e
+    // 22 mil linhas, servido também à PWA pela rede local. Sourcemap fica de
+    // fora do pacote para não dobrar o tamanho.
+    build: {
+      minify: "esbuild",
+      cssMinify: true,
+    },
     css: {
       postcss: resolve("postcss.config.js"),
     },

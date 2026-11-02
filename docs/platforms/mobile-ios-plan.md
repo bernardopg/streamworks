@@ -148,6 +148,13 @@ uma recusa de política, não falha de rede.
 
 ## F3 — Live mostra o primeiro frame e fica preto
 
+> Implementado em 2026-11-01: HLS nativo primeiro no iPhone/iPad, autoplay
+> bloqueado vira reprodução muda com "Ativar som", segunda espera no cold
+> start do `/stream-transcode`, cache de 10 min dos ffprobe por URL e 502
+> quando um live esgota os reinícios do ffmpeg (antes a playlist parada
+> deixava a tela preta). O stderr já ia para o log em `_capture_transcode_errors`.
+> Falta a verificação manual no iPhone.
+
 ### Atualização de 2026-09-22 (relato do usuário)
 
 O stream **toca** depois de recarregar o player ou trocar para uma fonte
@@ -246,6 +253,13 @@ segmento) para saber qual domina.
 ---
 
 ## F4 — Tudo grande demais no celular (referência: Netflix)
+
+> Implementado em 2026-11-01 (itens 1–5, 7, 8 e 10; o 6 já tinha saído com a
+> nova tela inicial). Grade em 3 colunas no celular e 5 deitado, card compacto,
+> Cinema em 3 colunas, filtros numa linha, barra de abas inferior, player com
+> linha do tempo acima dos botões e sem volume no toque, iPad com trilho de
+> ícones e 4 colunas. Item 9 (drawer de VOD) ficou como estava. Verificado por
+> emulação em 375×812, 812×375, 810×1080, 1180×820 e 1280×800.
 
 ### Medições (Chrome, 375×812, UA de iPhone)
 

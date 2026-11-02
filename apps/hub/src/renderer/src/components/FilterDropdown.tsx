@@ -65,7 +65,7 @@ export default function FilterDropdown({
   return (
     <div ref={rootRef} className="relative">
       <div
-        className={`flex min-h-10 items-center rounded-xl border text-xs font-bold transition ${
+        className={`flex min-h-9 items-center rounded-xl border text-xs font-bold transition sm:min-h-10 ${
           value
             ? 'border-violet-400/40 bg-violet-500/20 text-violet-100'
             : 'border-white/10 bg-white/[0.025] text-ink-300 hover:border-white/20 hover:text-white'
@@ -77,10 +77,14 @@ export default function FilterDropdown({
           aria-haspopup="listbox"
           aria-expanded={open}
           aria-controls={listId}
-          className="flex min-h-10 items-center gap-2 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-violet-500/40"
+          className="flex min-h-9 items-center gap-1.5 rounded-xl px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-violet-500/40 sm:min-h-10 sm:gap-2 sm:py-2"
         >
-          <span className="text-ink-600">{label}:</span>
-          <span className="max-w-[12rem] truncate">
+          {/* No celular "Todos" some: "País ▾" já diz que não há filtro e os
+              três filtros cabem numa linha de 375 pt. */}
+          <span className={selected ? 'hidden text-ink-500 sm:inline' : 'text-ink-400 sm:text-ink-500'}>
+            {label}<span className="hidden sm:inline">:</span>
+          </span>
+          <span className={`max-w-[9rem] truncate sm:max-w-[12rem] ${selected ? '' : 'hidden sm:inline'}`}>
             {selected ? `${selected.icon ? `${selected.icon} ` : ''}${selected.label}` : allLabel}
           </span>
           <ChevronDown size={14} aria-hidden="true" className={`transition-transform ${open ? 'rotate-180' : ''}`} />
@@ -98,7 +102,8 @@ export default function FilterDropdown({
       </div>
 
       {open && (
-        <div className="absolute left-0 top-full z-30 mt-2 w-72 overflow-hidden rounded-xl border border-white/10 bg-[#12121a] shadow-2xl animate-fade-in">
+        // Celular: folha inferior (a lista de 288 pt saía da tela no 3º filtro).
+        <div className="pb-safe fixed inset-x-0 bottom-0 z-50 max-h-[70dvh] overflow-hidden rounded-t-2xl border border-white/10 bg-[#12121a] shadow-2xl animate-fade-in sm:absolute sm:inset-x-auto sm:bottom-auto sm:left-0 sm:top-full sm:z-30 sm:mt-2 sm:w-72 sm:rounded-xl sm:pb-0">
           {withSearch && (
             <div className="border-b border-white/8 p-2">
               <input
@@ -107,7 +112,7 @@ export default function FilterDropdown({
                 onChange={event => setQuery(event.target.value)}
                 placeholder={`Buscar ${label.toLocaleLowerCase('pt-BR')}`}
                 aria-label={`Buscar ${label.toLocaleLowerCase('pt-BR')}`}
-                className="min-h-9 w-full rounded-lg border border-white/10 bg-black/30 px-3 text-xs text-white outline-none placeholder:text-ink-700 focus:border-violet-400/40"
+                className="min-h-9 w-full rounded-lg border border-white/10 bg-black/30 px-3 text-xs text-white outline-none placeholder:text-ink-500 focus:border-violet-400/40"
               />
             </div>
           )}
@@ -123,7 +128,7 @@ export default function FilterDropdown({
               />
             ))}
             {visible.length === 0 && (
-              <li className="px-3 py-2 text-xs text-ink-600">Nada encontrado</li>
+              <li className="px-3 py-2 text-xs text-ink-500">Nada encontrado</li>
             )}
           </ul>
         </div>
@@ -149,7 +154,7 @@ function DropdownItem({ label, count, active, onClick }: {
       >
         <span className="w-3.5 flex-shrink-0">{active && <Check size={13} aria-hidden="true" />}</span>
         <span className="min-w-0 flex-1 truncate">{label}</span>
-        {count != null && <span className="font-mono text-[10px] text-ink-600">{count}</span>}
+        {count != null && <span className="font-mono text-[10px] text-ink-500">{count}</span>}
       </button>
     </li>
   )

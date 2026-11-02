@@ -99,7 +99,7 @@ export default function KodiPanel({ backendReady }: Props) {
             value={epgUrl}
             onChange={e => setEpgUrl(e.target.value)}
             placeholder="URL do EPG (opcional)"
-            className="min-h-11 flex-1 rounded-lg border border-white/10 bg-white/5 px-3 text-[11px] text-ink-200 placeholder:text-ink-600 focus:border-violet-400/40 focus:outline-none"
+            className="min-h-11 flex-1 rounded-lg border border-white/10 bg-white/5 px-3 text-[11px] text-ink-200 placeholder:text-ink-500 focus:border-violet-400/40 focus:outline-none"
           />
         </div>
       </div>
@@ -151,7 +151,7 @@ export default function KodiPanel({ backendReady }: Props) {
       {/* Refresh */}
       <button
         onClick={() => void refresh()}
-        className="flex min-h-11 items-center text-[10px] text-ink-600 underline hover:text-ink-400 focus:outline-none focus:ring-2 focus:ring-violet-500/30"
+        className="flex min-h-11 items-center text-[10px] text-ink-500 underline hover:text-ink-400 focus:outline-none focus:ring-2 focus:ring-violet-500/30"
       >
         atualizar status
       </button>

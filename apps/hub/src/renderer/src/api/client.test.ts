@@ -216,9 +216,28 @@ describe('api client', () => {
     fetchMock.mockResolvedValue(okJson({ ok: true, groups: [] }))
     await fetchChannelGroups({ category: 'news', limit: 10 })
     expect(fetchMock).toHaveBeenCalledWith(
-      '/api/channel-groups?category=news&limit=10',
+      '/api/channel-groups?category=news&limit=10&compact=1',
       { headers: {}, credentials: 'include' },
     )
+  })
+
+  it('fetchChannelGroups reconstrói primary e logos do formato compacto', async () => {
+    const first = { id: 'a', title: 'A', url: 'u', logo: 'l', logo_candidates: ['l', 'm'], label: 'SD' }
+    const explicit = { ...first, id: 'z' }
+    fetchMock.mockResolvedValue(okJson({
+      ok: true,
+      groups: [
+        { key: 'g', variants: [first, { ...first, id: 'b', logo_candidates: undefined }] },
+        { key: 'h', primary: explicit, variants: [first], logo_candidates: ['x'] },
+        { key: 'vazio', variants: [] },
+      ],
+    }))
+    const response = await fetchChannelGroups({ category: 'news' })
+    expect(response.groups[0].primary.id).toBe('a')
+    expect(response.groups[0].logo_candidates).toEqual(['l', 'm'])
+    expect(response.groups[1].primary.id).toBe('z')
+    expect(response.groups[1].logo_candidates).toEqual(['x'])
+    expect(response.groups[2].primary).toBeUndefined()
   })
 
   it('fetchChannels sem opts não produz querystring', async () => {

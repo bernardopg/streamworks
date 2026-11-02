@@ -1,3 +1,4 @@
+import { Copy } from 'lucide-react'
 import { useState, useEffect } from 'react'
 import type { Channel, ChannelGroup, ChannelVariant } from '@/types'
 import ChannelLogo from './ChannelLogo'
@@ -98,7 +99,7 @@ export default function Hero({ channel: initial, onPlay }: Props) {
               className="btn-ghost inline-flex items-center gap-2 text-sm"
               title="Copiar URL do stream"
             >
-              <span>⎘</span>
+              <Copy size={15} aria-hidden="true" />
               <span className="hidden xs:inline">Copiar URL</span>
             </button>
           </div>

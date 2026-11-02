@@ -473,6 +473,8 @@ export interface PlayerState {
   mode: "inline" | "mpv";
   /** Variantes (fonte/qualidade) do mesmo canal, para troca ao vivo no player. */
   variants?: ChannelVariant[];
+  /** Mini-player no canto: a biblioteca continua navegável por trás. */
+  minimized?: boolean;
 }
 
 export interface LogEntry {

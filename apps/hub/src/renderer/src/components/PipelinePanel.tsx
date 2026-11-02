@@ -1,3 +1,4 @@
+import { Ban, Check, X } from 'lucide-react'
 import { useState, useCallback, useEffect, useRef } from 'react'
 import {
   apiUpdate, apiFetch, apiMerge, apiNormalize,
@@ -31,9 +32,9 @@ function StateIcon({ state }: { state: StepState }) {
   if (state === 'running') return (
     <span className="h-3 w-3 rounded-full border-2 border-violet-400 border-t-transparent animate-spin" aria-hidden />
   )
-  if (state === 'ok') return <span className="text-emerald-400 text-xs font-black" aria-hidden>✓</span>
-  if (state === 'error') return <span className="text-red-400 text-xs font-black" aria-hidden>✗</span>
-  if (state === 'cancelled') return <span className="text-amber-400 text-xs font-black" aria-hidden>⊘</span>
+  if (state === 'ok') return <Check size={13} className="text-emerald-400" aria-hidden />
+  if (state === 'error') return <X size={13} className="text-red-400" aria-hidden />
+  if (state === 'cancelled') return <Ban size={13} className="text-amber-400" aria-hidden />
   return null
 }
 
@@ -209,7 +210,7 @@ export default function PipelinePanel({ disabled = false, onJobComplete }: Props
             <StateIcon state={states[step.id]} />
             {step.label}
           </span>
-          <span className="text-[10px] font-normal text-ink-600 hidden sm:inline">{step.hint}</span>
+          <span className="text-[10px] font-normal text-ink-500 hidden sm:inline">{step.hint}</span>
         </button>
       ))}
 
@@ -230,7 +231,7 @@ export default function PipelinePanel({ disabled = false, onJobComplete }: Props
                 ? 'border-red-400/20 bg-red-400/8 text-red-400'
                 : states[step.id] === 'cancelled'
                 ? 'border-amber-400/20 bg-amber-400/8 text-amber-400'
-                : 'border-white/10 text-ink-600 hover:border-white/20 hover:text-ink-300 disabled:cursor-not-allowed disabled:opacity-40'
+                : 'border-white/10 text-ink-500 hover:border-white/20 hover:text-ink-300 disabled:cursor-not-allowed disabled:opacity-40'
             }`}
           >
             <StateIcon state={states[step.id]} />
@@ -262,7 +263,7 @@ export default function PipelinePanel({ disabled = false, onJobComplete }: Props
         <div>
           <button
             onClick={() => setShowLog(v => !v)}
-            className="text-[10px] text-ink-600 underline hover:text-ink-400"
+            className="text-[10px] text-ink-500 underline hover:text-ink-400"
           >
             {showLog ? 'ocultar log' : 'ver log'}
           </button>

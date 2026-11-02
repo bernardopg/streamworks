@@ -1,10 +1,16 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppContext } from '@/context/AppContext'
 import type { Channel, ChannelGroup, ChannelVariant } from '@/types'
 import { channelToGroup } from '@/lib/groups'
 import ChannelCard from './ChannelCard'
+import { prefetchProbe } from '@/lib/streamProbe'
+import { fetchGuide } from '@/api/client'
+import { resetGuideCache } from '@/lib/guide'
+
+vi.mock('@/lib/streamProbe', () => ({ prefetchProbe: vi.fn() }))
+vi.mock('@/api/client', () => ({ fetchGuide: vi.fn(), apiBase: () => '' }))
 
 const channel: Channel = {
   id: 'espn',
@@ -38,15 +44,20 @@ const multiGroup: ChannelGroup = {
   ],
 }
 
-function renderCard(group: ChannelGroup = singleGroup, overrides = {}) {
+function renderCard(group: ChannelGroup = singleGroup, overrides = {}, hideGroup?: string) {
   const value = {
     favorites: [],
+    favoriteEntries: [],
     isFavorite: vi.fn().mockReturnValue(false),
     toggleFavorite: vi.fn(),
+    importFavorites: vi.fn(),
     history: [],
     pushHistory: vi.fn(),
     removeHistory: vi.fn(),
     clearHistory: vi.fn(),
+    continueWatching: [],
+    vodProgressFor: vi.fn(),
+    saveVodProgress: vi.fn(),
     nowPlaying: null,
     mpvAvailable: true,
     ...overrides,
@@ -54,11 +65,18 @@ function renderCard(group: ChannelGroup = singleGroup, overrides = {}) {
   const onPlay = vi.fn()
   render(
     <AppContext.Provider value={value}>
-      <ChannelCard group={group} onPlay={onPlay} />
+      <ChannelCard group={group} onPlay={onPlay} hideGroup={hideGroup} />
     </AppContext.Provider>,
   )
   return { value, onPlay }
 }
+
+beforeEach(() => {
+  vi.mocked(fetchGuide).mockReset()
+  vi.mocked(fetchGuide).mockResolvedValue({ ok: true, ready: true, guide: {} })
+  vi.mocked(prefetchProbe).mockReset()
+  resetGuideCache()
+})
 
 describe('ChannelCard', () => {
   it('grupo com 1 variante reproduz direto por clique e teclado', async () => {
@@ -81,18 +99,76 @@ describe('ChannelCard', () => {
     expect(screen.getByLabelText('Brasil')).toHaveTextContent('🇧🇷')
   })
 
-  it('grupo com várias variantes abre o seletor e reproduz a variante escolhida', async () => {
+  it('grupo com várias variantes toca a melhor fonte e troca pelo botão Fontes', async () => {
     const user = userEvent.setup()
     const { onPlay } = renderCard(multiGroup)
-    const card = screen.getByRole('button', { name: /espn — 2 fontes/i })
+    const card = screen.getByRole('button', { name: /assistir espn — 2 fontes/i })
 
-    // Primeiro clique abre o popover, não reproduz.
+    // Um clique toca a primária com a lista de variantes para o player.
     await user.click(card)
-    expect(onPlay).not.toHaveBeenCalled()
+    expect(onPlay).toHaveBeenLastCalledWith(multiGroup.primary, 'inline', multiGroup.variants)
 
-    // Escolher a variante HD/fonte-b reproduz com a lista de variantes.
+    await user.click(screen.getByRole('button', { name: /escolher fonte de espn/i }))
     await user.click(screen.getByRole('menuitem', { name: /fonte-b/i }))
-    expect(onPlay).toHaveBeenCalledWith(multiGroup.variants[1], 'inline', multiGroup.variants)
+    expect(onPlay).toHaveBeenLastCalledWith(multiGroup.variants[1], 'inline', multiGroup.variants)
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /escolher fonte de espn/i }))
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /escolher fonte de espn/i }))
+    await user.click(screen.getByRole('button', { name: /fechar seletor/i }))
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /escolher fonte de espn/i }))
+    await user.click(screen.getByRole('button', { name: /abrir melhor fonte no mpv/i }))
+    expect(onPlay).toHaveBeenLastCalledWith(multiGroup.primary, 'mpv', multiGroup.variants)
+    await user.click(screen.getByRole('button', { name: /escolher fonte de espn/i }))
+    await user.click(document.body)
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+  })
+
+  it('numera fontes com o mesmo nome no seletor', async () => {
+    const user = userEvent.setup()
+    const same = {
+      ...multiGroup,
+      variants: multiGroup.variants.map(v => ({ ...v, source: 'igual' })),
+    }
+    renderCard(same, { nowPlaying: same.variants[1] })
+    await user.click(screen.getByRole('button', { name: /escolher fonte de espn/i }))
+    expect(screen.getByRole('menuitem', { name: /fonte 1 · igual/i })).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: /fonte 2 · igual\s*on/i })).toBeInTheDocument()
+  })
+
+  it('antecipa o probe no hover e cancela ao sair', () => {
+    vi.useFakeTimers()
+    try {
+      renderCard()
+      const card = screen.getByRole('button', { name: /assistir espn hd/i })
+      fireEvent.mouseEnter(card)
+      fireEvent.mouseLeave(card)
+      vi.advanceTimersByTime(500)
+      expect(prefetchProbe).not.toHaveBeenCalled()
+      fireEvent.focus(card)
+      fireEvent.mouseEnter(card)
+      vi.advanceTimersByTime(300)
+      expect(prefetchProbe).toHaveBeenCalledTimes(1)
+      expect(prefetchProbe).toHaveBeenCalledWith(singleGroup.primary)
+      fireEvent.blur(card)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('mostra o programa atual e esconde grupo redundante e bandeira do título', async () => {
+    vi.mocked(fetchGuide).mockResolvedValue({
+      ok: true,
+      ready: true,
+      guide: { espn: { now: { title: 'SportsCenter', start: 0, stop: Date.now() / 1000 + 600 } } },
+    })
+    renderCard({ ...singleGroup, display_name: 'ESPN HD 🇧🇷', country: 'BR' }, {}, 'Esportes')
+    expect(screen.getByRole('button', { name: 'Assistir ESPN HD' })).toBeInTheDocument()
+    expect(screen.queryByText('Esportes')).not.toBeInTheDocument()
+    expect(await screen.findByText('SportsCenter')).toBeInTheDocument()
   })
 
   it('aciona favorito, mpv e cópia de URL sem disparar reprodução inline', async () => {
@@ -105,7 +181,7 @@ describe('ChannelCard', () => {
     const { value, onPlay } = renderCard(singleGroup, { isFavorite: vi.fn().mockReturnValue(true) })
 
     await user.click(screen.getByRole('button', { name: /remover favorito/i }))
-    expect(value.toggleFavorite).toHaveBeenCalledWith(singleGroup.primary)
+    expect(value.toggleFavorite).toHaveBeenCalledWith(singleGroup)
     expect(onPlay).not.toHaveBeenCalled()
 
     await user.click(screen.getByRole('button', { name: /abrir espn hd no mpv/i }))

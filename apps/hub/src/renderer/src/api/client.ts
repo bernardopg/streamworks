@@ -2,6 +2,7 @@ import type {
   ActivateRunResponse,
   BackendStateResponse,
   CategoriesResponse,
+  ChannelGroup,
   ChannelGroupsResponse,
   ChannelsResponse,
   KodiStatusResponse,
@@ -111,8 +112,72 @@ export async function fetchChannelGroups(opts: {
   if (opts.sort) params.set('sort', opts.sort)
   if (opts.limit != null) params.set('limit', String(opts.limit))
   if (opts.offset != null) params.set('offset', String(opts.offset))
-  const qs = params.toString()
-  return get(`/api/channel-groups${qs ? '?' + qs : ''}`)
+  // Formato compacto: ~36% do peso do completo (primária não se repete e só
+  // ela traz logos candidatos). Backends antigos ignoram e mandam o completo.
+  params.set('compact', '1')
+  const response = await get<ChannelGroupsResponse>(`/api/channel-groups?${params.toString()}`)
+  if (Array.isArray(response.groups)) response.groups = response.groups.map(expandCompactGroup)
+  return response
+}
+
+/** Reconstrói os campos que o modo `compact=1` omite por serem redundantes. */
+export function expandCompactGroup(group: ChannelGroup): ChannelGroup {
+  const variants = group.variants ?? []
+  const primary = group.primary ?? variants[0]
+  if (!primary) return group
+  return {
+    ...group,
+    primary,
+    variants,
+    logo_candidates: group.logo_candidates ?? primary.logo_candidates,
+  }
+}
+
+/** Grupos atuais por chave de grupo (favoritos novos) ou id de variante (antigos). */
+export async function lookupChannelGroups(keys: string[]): Promise<Record<string, ChannelGroup>> {
+  const unique = [...new Set(keys.filter(Boolean))].slice(0, 500)
+  if (unique.length === 0) return {}
+  const response = await get<{ ok: boolean; groups?: Record<string, ChannelGroup> }>(
+    `/api/channel-groups/lookup?keys=${encodeURIComponent(unique.join(','))}`,
+  )
+  const groups: Record<string, ChannelGroup> = {}
+  for (const [key, group] of Object.entries(response.groups ?? {})) groups[key] = expandCompactGroup(group)
+  return groups
+}
+
+export interface GuideProgramme {
+  title: string
+  start: number
+  stop: number
+  description?: string
+}
+
+export interface GuideResponse {
+  ok: boolean
+  ready: boolean
+  loading?: boolean
+  guide: Record<string, { now?: GuideProgramme; next?: GuideProgramme }>
+}
+
+export async function fetchGuide(ids: string[], signal?: AbortSignal): Promise<GuideResponse> {
+  return get(`/api/guide?ids=${encodeURIComponent(ids.join(','))}`, signal)
+}
+
+export interface PreferencesDocument {
+  updated_at: number
+  favorites: unknown[]
+  history: unknown[]
+  vod_progress: Record<string, unknown>
+}
+
+export async function fetchPreferences(): Promise<{ ok: boolean; preferences: PreferencesDocument }> {
+  return get('/api/preferences')
+}
+
+export async function savePreferences(
+  preferences: PreferencesDocument,
+): Promise<{ ok: boolean; saved: boolean; preferences: PreferencesDocument }> {
+  return post('/api/preferences', { preferences })
 }
 
 export interface CategoryBrandsResponse {

@@ -2,6 +2,10 @@
 /* Config legado carregado explicitamente: Tailwind 4 não o descobre sozinho. */
 @config "../../../tailwind.config.ts";
 
+/* Tela com espaço para os cards grandes. O celular deitado (812×375) passa
+   do `sm` pela largura, mas com 375 pt de altura cabia uma fileira só. */
+@custom-variant roomy (@media (min-width: 640px) and (min-height: 501px));
+
 @layer base {
   :root {
     color-scheme: dark;
@@ -27,6 +31,39 @@
     --safe-right: env(safe-area-inset-right, 0px);
     --safe-bottom: env(safe-area-inset-bottom, 0px);
     --safe-left: env(safe-area-inset-left, 0px);
+    /* Altura da barra de abas do celular (zero acima de md). */
+    --tabbar-height: 0px;
+  }
+
+  /* iPhone: 3 cards por linha (antes 2, ~4 canais por tela) e respiros
+     menores. Tablet e desktop mantêm os valores fluidos acima. */
+  @media (max-width: 639px) {
+    :root {
+      --page-pad: 12px;
+      --card-min: 100px;
+      --card-gap: 8px;
+    }
+  }
+
+  /* iPad em retrato: o trilho de ícones come 80 pt; 4 colunas em vez de 3. */
+  @media (min-width: 640px) and (max-width: 1023px) and (min-height: 501px) {
+    :root {
+      --card-min: 140px;
+    }
+  }
+
+  @media (min-width: 640px) and (max-height: 500px) {
+    :root {
+      --page-pad: 12px;
+      --card-min: 118px;
+      --card-gap: 8px;
+    }
+  }
+
+  @media (max-width: 767px) {
+    :root {
+      --tabbar-height: calc(56px + var(--safe-bottom));
+    }
   }
 
   * {
@@ -210,6 +247,12 @@
     background-clip: text;
   }
 
+  /* Seções da grade fora da tela não fazem layout nem pintura. */
+  .cv-auto {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 720px;
+  }
+
   .line-clamp-2 {
     display: -webkit-box;
     line-clamp: 2;
@@ -234,5 +277,16 @@
     .touch-hide {
       display: none !important;
     }
+  }
+}
+
+/* Fora das camadas de propósito: estilo sem @layer vence os utilitários
+   (text-xs/text-sm). O Safari do iPhone dá zoom na página ao focar um campo
+   com fonte abaixo de 16 px e não desfaz ao sair dele. */
+@media (hover: none) and (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  textarea,
+  select {
+    font-size: 16px;
   }
 }

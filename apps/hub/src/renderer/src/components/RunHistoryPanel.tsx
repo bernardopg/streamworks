@@ -77,7 +77,7 @@ function Stat({ value, label, accent }: { value: string; label: string; accent?:
   return (
     <div className="min-w-[64px]">
       <div className={`text-sm font-black tabular-nums leading-none ${accent ?? 'text-ink-100'}`}>{value}</div>
-      <div className="mt-1 text-[9px] font-bold uppercase tracking-wider text-ink-600">{label}</div>
+      <div className="mt-1 text-[9px] font-bold uppercase tracking-wider text-ink-500">{label}</div>
     </div>
   )
 }
@@ -288,7 +288,7 @@ export default function RunHistoryPanel({ backendReady, onPlaylistUpdated }: Pro
                         Quality gate reprovado — publicação bloqueada.
                       </span>
                     ) : (
-                      <span className="text-[11px] text-ink-600">
+                      <span className="text-[11px] text-ink-500">
                         Sem snapshot em disco — não pode ser publicada sem revalidar.
                       </span>
                     )}
@@ -306,7 +306,7 @@ export default function RunHistoryPanel({ backendReady, onPlaylistUpdated }: Pro
 function Detail({ label, value }: { label: string; value: string }) {
   return (
     <div>
-      <div className="text-[9px] font-bold uppercase tracking-wider text-ink-600">{label}</div>
+      <div className="text-[9px] font-bold uppercase tracking-wider text-ink-500">{label}</div>
       <div className="mt-0.5 truncate font-semibold text-ink-200" title={value}>{value}</div>
     </div>
   )
