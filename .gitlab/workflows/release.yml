@@ -8,7 +8,7 @@ release-quality-gate:
 publish-release:
   stage: release
   image:
-    name: registry.gitlab.com/gitlab-org/cli@sha256:f6837b5aea075ca297281b554556d2fc4f8fb291ace6b48286790790dce622cd
+    name: registry.gitlab.com/gitlab-org/cli@sha256:9ec98acf58abe1c9982fd1a5f544bd9a1a4ae5420c83c75b39eb8b08c93f621a
   extends:
     - .release-settings
     - .rules:tag
@@ -47,7 +47,7 @@ publish-release:
 publish-public-release:
   stage: release
   image:
-    name: registry.gitlab.com/gitlab-org/cli@sha256:f6837b5aea075ca297281b554556d2fc4f8fb291ace6b48286790790dce622cd
+    name: registry.gitlab.com/gitlab-org/cli@sha256:9ec98acf58abe1c9982fd1a5f544bd9a1a4ae5420c83c75b39eb8b08c93f621a
   extends:
     - .release-settings
     - .rules:tag
@@ -93,7 +93,7 @@ publish-public-release:
 # `allow_failure`: a release já foi publicada; poda falha não pode reprová-la.
 prune-releases:
   stage: release
-  image: python:3.14-slim@sha256:a2b82f3c48559aa0a8446d9af49826b6e2b2016f4cd2afabfe6013ec53729170
+  image: python:3.15-slim@sha256:8c13a3f37a6a5b71498228e902c4b9f51c1f7900d49fabf71f9a650c6120e0d0
   extends:
     - .release-settings
     - .rules:tag
