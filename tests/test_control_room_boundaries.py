@@ -717,3 +717,27 @@ def test_pipeline_job_reports_spawn_failures_without_leaking_state(monkeypatch):
     assert "binário ausente" in message
     assert crs._update_state["running"] is False
     assert crs._update_state["exitcode"] == -1
+
+
+def test_logo_proxy_serves_cache_without_dns_lookup(monkeypatch, tmp_path) -> None:
+    monkeypatch.setattr(crs, "LOGO_CACHE_DIR", tmp_path)
+    monkeypatch.setattr(crs, "_log_http_event", lambda *_args, **_kwargs: None)
+    png = b"\x89PNG\r\n\x1a\n" + b"\x00\x00\x00\x00IEND\xaeB`\x82"
+    url = "https://public.test/logo.png"
+    crs._write_logo_proxy_cache(url, png, "image/png")
+    monkeypatch.setattr(
+        crs,
+        "_is_private_network_host",
+        lambda _host: (_ for _ in ()).throw(AssertionError("DNS no cache hit")),
+    )
+    sent: list[tuple[bytes, str]] = []
+    monkeypatch.setattr(
+        crs,
+        "_write_binary_response",
+        lambda _handler, data, *, content_type, cache_control: sent.append(
+            (data, content_type)
+        ),
+    )
+    store = SimpleNamespace(logo_allowed=lambda _url: True)
+    crs._logo_proxy_response(SimpleNamespace(), store, url)
+    assert sent == [(png, "image/png")]

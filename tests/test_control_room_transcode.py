@@ -126,6 +126,7 @@ class Runtime:
 @pytest.fixture(autouse=True)
 def _clear_sessions(monkeypatch, tmp_path):
     crs._transcode_sessions.clear()
+    crs._transcode_probe_cache.clear()
     monkeypatch.setattr(crs, "_origin_hls_hosts", {})
     monkeypatch.setattr(crs, "TRANSCODE_HLS_DIR", tmp_path / "transcode")
     yield
@@ -551,3 +552,69 @@ def test_transcode_gc_loop_runs_until_shutdown(monkeypatch) -> None:
     monkeypatch.setattr(crs, "_gc_transcode_sessions", lambda: calls.append(1))
     crs._transcode_gc_loop()
     assert len(calls) == 2
+
+
+def test_transcode_probe_is_cached_per_url(monkeypatch):
+    runtime = Runtime()
+    calls = []
+
+    def probe(_ffmpeg, url, **_kwargs):
+        calls.append(url)
+        return ("h264", "aac") if "vivo" in url else ("", "")
+
+    monkeypatch.setattr(crs, "_probe_codecs", probe)
+    monkeypatch.setattr(crs, "_video_bitstream_is_damaged", lambda *_a, **_k: True)
+    first = crs._probe_transcode_input(
+        "ff", "https://x/vivo", vod=False, runtime=runtime
+    )
+    again = crs._probe_transcode_input(
+        "ff", "https://x/vivo", vod=False, runtime=runtime
+    )
+    assert first == again == ("h264", "aac", True)
+    # Origem fora (probe vazio) não fica em cache.
+    crs._probe_transcode_input("ff", "https://x/morto", vod=False, runtime=runtime)
+    crs._probe_transcode_input("ff", "https://x/morto", vod=False, runtime=runtime)
+    assert calls == ["https://x/vivo", "https://x/morto", "https://x/morto"]
+    runtime.clock += crs._TRANSCODE_PROBE_TTL + 1
+    crs._probe_transcode_input("ff", "https://x/vivo", vod=True, runtime=runtime)
+    assert calls[-1] == "https://x/vivo"
+    assert crs._transcode_probe_cache["https://x/vivo"][3] is False
+    for index in range(260):
+        crs._transcode_probe_cache[f"k{index}"] = (runtime.clock, "h264", "", False)
+    crs._probe_transcode_input("ff", "https://x/novo-vivo", vod=False, runtime=runtime)
+    assert list(crs._transcode_probe_cache) == ["https://x/novo-vivo"]
+
+
+def test_exhausted_live_session_answers_bad_gateway(monkeypatch, tmp_path: Path):
+    runtime = Runtime(binaries={"ffmpeg": "/bin/ffmpeg"})
+    playlist = tmp_path / "stream.m3u8"
+    playlist.write_text("#EXTM3U\n#EXTINF:3,\nseg_00001.ts\n", encoding="utf-8")
+    proc = Proc(returncode=1)
+
+    def exhausted(*_args, **_kwargs):
+        crs._transcode_sessions["old"] = {
+            "playlist": playlist,
+            "proc": proc,
+            "restarts": crs._TRANSCODE_MAX_RESTARTS,
+        }
+        return "old"
+
+    monkeypatch.setattr(crs, "_get_or_start_transcode_session", exhausted)
+    handler = Handler()
+    crs.transcode_proxy_response(handler, Relay(), "url", runtime=runtime)
+    assert handler.status == HTTPStatus.BAD_GATEWAY
+    # Ainda com reinícios disponíveis, a playlist existente segue servida.
+    crs._transcode_sessions.clear()
+    monkeypatch.setattr(
+        crs,
+        "_get_or_start_transcode_session",
+        lambda *_a, **_k: (
+            crs._transcode_sessions.setdefault(
+                "ok", {"playlist": playlist, "proc": proc, "restarts": 1}
+            )
+            and "ok"
+        ),
+    )
+    handler = Handler()
+    crs.transcode_proxy_response(handler, Relay(), "url", runtime=runtime)
+    assert handler.status == HTTPStatus.OK

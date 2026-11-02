@@ -313,6 +313,8 @@ from iptv_catalog import (
 )  # noqa: E402
 from iptv_playback_headers import playback_headers
 from iptv_vod_catalog import VodCatalog  # noqa: E402
+import hub_guide  # noqa: E402
+import hub_preferences  # noqa: E402
 import runtime_settings  # noqa: E402
 from control_room_overview import operations_overview, preset_catalog  # noqa: E402
 from iptv_vod_metadata import DEFAULT_CACHE_PATH as VOD_METADATA_CACHE  # noqa: E402
@@ -1963,6 +1965,9 @@ class ChannelStore:
         self._by_category: dict[str, list[dict]] = {}
         self._by_category_groups: dict[str, list[dict]] = {}
         self._categories: list[dict] = []
+        # Allowlist do proxy de logos: um scan linear por pedido custava ~260 ms
+        # com 35 mil canais e, sob o lock, enfileirava a API inteira atrás dos logos.
+        self._logo_urls: frozenset[str] = frozenset()
         self._mtime: float = 0.0
         self._profiles_mtime: float = 0.0
         self._country_curation_signature: tuple[int, int] = (0, 0)
@@ -2059,6 +2064,7 @@ class ChannelStore:
                 self._by_category = {}
                 self._by_category_groups = {}
                 self._categories = []
+                self._logo_urls = frozenset()
                 return
 
             entries = list(parse_playlist_file(path))
@@ -2393,6 +2399,7 @@ class ChannelStore:
             self._by_category = by_category
             self._by_category_groups = by_category_groups
             self._categories = categories
+            self._logo_urls = self._logo_allowlist(channels)
 
     def get_categories(self) -> list[dict]:
         self.refresh()
@@ -2664,6 +2671,50 @@ class ChannelStore:
             groups = list(self._by_category_groups.get(category, []))
         return {"category": category, "brands": _brand_facets(groups)}
 
+    def lookup_groups(self, keys: list[str]) -> dict[str, dict]:
+        """Grupos atuais por `key` do grupo ou por `id` de uma de suas variantes.
+
+        Favoritos guardam a chave do grupo (estável entre runs); os antigos
+        guardavam o id da variante, que muda quando a URL muda. Os dois formatos
+        resolvem para o grupo publicado agora.
+        """
+        self.refresh()
+        wanted = {key for key in keys if key}
+        found: dict[str, dict] = {}
+        with self._lock:
+            for group in self._all_channel_groups:
+                if not wanted:
+                    break
+                key = group.get("key")
+                if key in wanted:
+                    found[key] = group
+                    wanted.discard(key)
+                for variant in group.get("variants") or []:
+                    variant_id = variant.get("id")
+                    if variant_id in wanted:
+                        found[variant_id] = group
+                        wanted.discard(variant_id)
+        return found
+
+    def tvg_ids(self) -> frozenset[str]:
+        """`tvg-id` do catálogo carregado; o guia só indexa esses canais."""
+        self.refresh()
+        with self._lock:
+            return frozenset(
+                str(ch.get("tvg_id") or "").strip().lower()
+                for ch in self._channels
+                if ch.get("tvg_id")
+            )
+
+    @staticmethod
+    def _logo_allowlist(channels: list[dict]) -> frozenset[str]:
+        return frozenset(
+            normalized
+            for ch in channels
+            for url in (ch.get("logo", ""), *(ch.get("logo_candidates") or []))
+            if (normalized := normalize_logo_url(url))
+        )
+
     def logo_allowed(self, logo_url: str) -> bool:
         """Return True only for remote logos present in the loaded channel catalog."""
         normalized = normalize_logo_url(logo_url)
@@ -2673,11 +2724,7 @@ class ChannelStore:
             return True
         self.refresh()
         with self._lock:
-            for ch in self._channels:
-                allowed = [ch.get("logo", ""), *(ch.get("logo_candidates") or [])]
-                if any(normalize_logo_url(url) == normalized for url in allowed):
-                    return True
-            return False
+            return normalized in self._logo_urls
 
 
 @dataclass(frozen=True)
@@ -3047,6 +3094,83 @@ def _read_limited_response(response, limit: int) -> bytes:
     return b"".join(chunks)
 
 
+#: Abaixo disso o cabeçalho gzip e a CPU custam mais do que economizam.
+_GZIP_MIN_BYTES = 1024
+_COMPRESSIBLE_STATIC_SUFFIXES = frozenset(
+    {".js", ".mjs", ".css", ".html", ".json", ".svg", ".webmanifest", ".map", ".txt"}
+)
+#: Assets do Vite têm hash no nome: um rebuild gera outro arquivo, nunca muda este.
+_IMMUTABLE_CACHE = "public, max-age=31536000, immutable"
+
+
+def _accepts_gzip(handler: BaseHTTPRequestHandler) -> bool:
+    headers = getattr(handler, "headers", None) or {}
+    return "gzip" in str(headers.get("Accept-Encoding", "")).lower()
+
+
+@lru_cache(maxsize=64)
+def _gzip_static(path: str, mtime_ns: int, size: int) -> bytes:
+    """Comprime um arquivo estático uma vez por versão (mtime/tamanho)."""
+    del mtime_ns, size  # só compõem a chave do cache
+    return gzip.compress(Path(path).read_bytes(), compresslevel=9)
+
+
+def _static_cache_control(target: Path) -> str | None:
+    # HTML sem cache: assets do Vite têm hash no nome, mas o index da PWA
+    # precisa refletir cada rebuild imediatamente no Safari.
+    if target.suffix in (".html", ".webmanifest"):
+        return "no-cache"
+    try:
+        target.relative_to(WEB_APP_DIR / "assets")
+    except ValueError:
+        return None
+    return _IMMUTABLE_CACHE
+
+
+#: Campos do catálogo que o Hub lê nos cards e no player; o resto é auditoria.
+_COMPACT_CATALOG_FIELDS = ("country", "validation_status", "kind")
+
+
+def _compact_catalog(catalog: object) -> dict[str, object] | None:
+    if not isinstance(catalog, dict):
+        return None
+    return {key: catalog[key] for key in _COMPACT_CATALOG_FIELDS if key in catalog}
+
+
+def _compact_channel_group(group: dict) -> dict:
+    """Versão enxuta de um grupo para a grade do Hub (`compact=1`).
+
+    O grupo completo repetia a variante primária em `primary` e em
+    `variants[0]`, e cada variante trazia até 8 logos candidatos e a ficha de
+    auditoria do catálogo: ~7,5 KB por grupo. O card só precisa dos logos da
+    primária; as demais variantes mantêm URL, headers e rótulos para tocar.
+    """
+    variants = group.get("variants") or []
+    compact_variants = []
+    for index, variant in enumerate(variants):
+        item = {key: value for key, value in variant.items() if key != "group_raw"}
+        if index > 0:
+            item.pop("logo_candidates", None)
+        if "catalog" in item:
+            item["catalog"] = _compact_catalog(item["catalog"])
+        compact_variants.append(item)
+    compact = {
+        key: value
+        for key, value in group.items()
+        if key not in ("variants", "primary", "logo_candidates", "group_raw")
+    }
+    if "catalog" in compact:
+        compact["catalog"] = _compact_catalog(compact["catalog"])
+    compact["variants"] = compact_variants
+    primary = group.get("primary")
+    if primary is not None and (not variants or primary != variants[0]):
+        # Só omite `primary` quando ela é a 1ª variante; o cliente reconstrói.
+        compact["primary"] = {
+            key: value for key, value in primary.items() if key != "group_raw"
+        }
+    return compact
+
+
 def _write_binary_response(
     handler: BaseHTTPRequestHandler,
     data: bytes,
@@ -3054,12 +3178,16 @@ def _write_binary_response(
     content_type: str,
     status: int = HTTPStatus.OK,
     cache_control: str | None = None,
+    content_encoding: str | None = None,
 ) -> None:
     handler.send_response(status)
     handler.send_header("Content-Type", content_type)
     handler.send_header("Content-Length", str(len(data)))
     if cache_control:
         handler.send_header("Cache-Control", cache_control)
+    if content_encoding:
+        handler.send_header("Content-Encoding", content_encoding)
+        handler.send_header("Vary", "Accept-Encoding")
     _send_cors_headers(handler)
     _set_control_cookie(handler)
     try:
@@ -3163,8 +3291,12 @@ _MUTATING_PATHS = {
     "/api/config/save",
     "/api/runtime-settings",
     "/api/run-history/activate",
+    "/api/preferences",
     *_PIPELINE_ENDPOINTS,
 }
+#: Leituras com dados pessoais (favoritos guardam URLs com credenciais): exigem
+#: o mesmo token de controle das mutações, que a PWA recebe por cookie.
+_PRIVATE_READ_PATHS = {"/api/preferences"}
 
 
 def _split_host(value: str) -> str:
@@ -3249,6 +3381,16 @@ def _cookie_token(handler: BaseHTTPRequestHandler) -> str:
 def _authorized_mutation(handler: BaseHTTPRequestHandler, path: str) -> bool:
     if path not in _MUTATING_PATHS:
         return True
+    return _authorized_control(handler)
+
+
+def _authorized_private_read(handler: BaseHTTPRequestHandler, path: str) -> bool:
+    if path not in _PRIVATE_READ_PATHS:
+        return True
+    return _authorized_control(handler)
+
+
+def _authorized_control(handler: BaseHTTPRequestHandler) -> bool:
     if not _is_local_origin(getattr(handler, "headers", {}).get("Origin", "")):
         json_response(
             handler,
@@ -3415,16 +3557,8 @@ def _logo_proxy_response(
         )
         _safe_send_error(handler, HTTPStatus.FORBIDDEN, "logo fora do catalogo local")
         return
-    if _is_private_network_host(parsed.hostname):
-        _log_http_event(
-            handler,
-            "logo_proxy",
-            status=403,
-            reason="blocked_private_host",
-            logo_host=parsed.hostname,
-        )
-        _safe_send_error(handler, HTTPStatus.FORBIDDEN, "logo host bloqueado")
-        return
+    # O cache só contém o que já passou pela checagem de rede privada no
+    # download; consultá-lo antes evita um getaddrinfo por logo já servido.
     cached = _read_logo_proxy_cache(url)
     if cached is not None:
         data, ct = cached
@@ -3444,6 +3578,16 @@ def _logo_proxy_response(
             content_type=ct,
             cache_control="public, max-age=86400",
         )
+        return
+    if _is_private_network_host(parsed.hostname):
+        _log_http_event(
+            handler,
+            "logo_proxy",
+            status=403,
+            reason="blocked_private_host",
+            logo_host=parsed.hostname,
+        )
+        _safe_send_error(handler, HTTPStatus.FORBIDDEN, "logo host bloqueado")
         return
     try:
         req = Request(url, headers={"User-Agent": USER_AGENT, "Accept": "image/*,*/*"})
@@ -3556,6 +3700,36 @@ def _if_none_match_matches(raw_header: str, etag: str) -> bool:
     )
 
 
+_GUIDE_LOCK = threading.Lock()
+_GUIDE_INDEX: hub_guide.GuideIndex | None = None
+
+
+def _guide_index(store: ChannelStore) -> hub_guide.GuideIndex:
+    """Índice único do processo, criado no 1º pedido (o boot não baixa guias)."""
+    global _GUIDE_INDEX
+    with _GUIDE_LOCK:
+        if _GUIDE_INDEX is None:
+            from iptv_pipeline import load_epg_urls
+
+            _GUIDE_INDEX = hub_guide.GuideIndex(
+                load_epg_urls,
+                store.tvg_ids,
+                fetch=lambda url: hub_guide.download_guide(url, USER_AGENT),
+            )
+        return _GUIDE_INDEX
+
+
+def _guide_payload(store: ChannelStore, raw_ids: str) -> dict[str, object]:
+    ids = [item for item in raw_ids.split(",") if item.strip()]
+    index = _guide_index(store)
+    index.ensure_fresh()
+    return {
+        "ok": True,
+        **index.status(),
+        "guide": index.lookup(ids[: hub_guide.MAX_IDS_PER_REQUEST]),
+    }
+
+
 def json_response(
     handler: BaseHTTPRequestHandler,
     payload: dict[str, object],
@@ -3582,9 +3756,16 @@ def json_response(
         except (BrokenPipeError, ConnectionResetError):
             return
         return
+    # Grupos de canais passam de 400 KB em JSON; na PWA pela LAN isso pesa.
+    compressed = len(raw) >= _GZIP_MIN_BYTES and _accepts_gzip(handler)
+    if compressed:
+        raw = gzip.compress(raw, compresslevel=5)
     handler.send_response(status)
     handler.send_header("Content-Type", "application/json; charset=utf-8")
     handler.send_header("Content-Length", str(len(raw)))
+    if compressed:
+        handler.send_header("Content-Encoding", "gzip")
+        handler.send_header("Vary", "Accept-Encoding")
     if etag:
         handler.send_header("ETag", etag)
     if cache_control:
@@ -4270,6 +4451,11 @@ _transcode_start_lock = threading.Lock()
 # Reinícios seguidos de um live que morre antes de 60 s; depois disso a
 # playlist para de crescer e o player troca de caminho/fonte.
 _TRANSCODE_MAX_RESTARTS = 6
+# Resultado dos ffprobe por URL. Abrir o mesmo canal de novo (outro aparelho,
+# zapping de volta) refazia dois probes contra a origem antes do 1º segmento:
+# era o "cold start" que estourava o prazo do player no iPhone (IOS3).
+_TRANSCODE_PROBE_TTL = 600
+_transcode_probe_cache: dict[str, tuple[float, str | None, str | None, bool]] = {}
 
 
 def _gc_transcode_sessions(*, runtime: ControlRoomRuntime | None = None) -> None:
@@ -4324,6 +4510,32 @@ def _start_transcode_process(cmd: list[str], runtime, errors: collections.deque)
             target=_capture_transcode_errors, args=(pipe, errors), daemon=True
         ).start()
     return proc
+
+
+def _probe_transcode_input(
+    ffmpeg: str, url: str, *, vod: bool, runtime: ControlRoomRuntime
+) -> tuple[str | None, str | None, bool]:
+    """Codecs e defeito de bitstream da origem, com cache curto por URL."""
+    cached = _transcode_probe_cache.get(url)
+    now = runtime.now()
+    if cached and now - cached[0] < _TRANSCODE_PROBE_TTL:
+        return cached[1], cached[2], cached[3]
+    video_codec, audio_codec = _probe_codecs(ffmpeg, url, runtime=runtime)
+    # Codec incompatível exige recodificar; bitstream H.264 corrompido também,
+    # porque copiar preserva o defeito que já derrubou o caminho direto.
+    # O detector de bitstream lê MPEG-TS ao vivo; em VOD seria mais uma
+    # conexão à origem para um defeito que arquivo MP4 não tem.
+    damaged = (
+        not vod
+        and video_codec in ("h264", "avc", "", None)
+        and _video_bitstream_is_damaged(ffmpeg, url, runtime=runtime)
+    )
+    # Probe vazio (origem fora) não entra no cache: a próxima tentativa refaz.
+    if video_codec or audio_codec:
+        if len(_transcode_probe_cache) > 256:
+            _transcode_probe_cache.clear()
+        _transcode_probe_cache[url] = (now, video_codec, audio_codec, damaged)
+    return video_codec, audio_codec, damaged
 
 
 def _get_or_start_transcode_session(
@@ -4407,17 +4619,19 @@ def _start_transcode_session(
     sess_dir = TRANSCODE_HLS_DIR / sid
     sess_dir.mkdir(parents=True, exist_ok=True)
 
-    video_codec, audio_codec = _probe_codecs(ffmpeg, url, runtime=runtime)
-    # Codec incompatível exige recodificar; bitstream H.264 corrompido também,
-    # porque copiar preserva o defeito que já derrubou o caminho direto.
-    # O detector de bitstream lê MPEG-TS ao vivo; em VOD seria mais uma
-    # conexão à origem para um defeito que arquivo MP4 não tem.
-    needs_video_transcode = video_codec not in (
-        "h264",
-        "avc",
-        "",
-        None,
-    ) or (not vod and _video_bitstream_is_damaged(ffmpeg, url, runtime=runtime))
+    video_codec, audio_codec, damaged = _probe_transcode_input(
+        ffmpeg, url, vod=vod, runtime=runtime
+    )
+    needs_video_transcode = (
+        video_codec
+        not in (
+            "h264",
+            "avc",
+            "",
+            None,
+        )
+        or damaged
+    )
     needs_audio_transcode = audio_codec not in ("aac", "", None)
 
     if needs_video_transcode:
@@ -4613,6 +4827,21 @@ def transcode_proxy_response(
             handler,
             {"ok": False, "error": "timeout aguardando transcode"},
             status=HTTPStatus.GATEWAY_TIMEOUT,
+        )
+        return
+
+    # Live sem ffmpeg e sem reinícios restantes: a playlist parou de crescer.
+    # Servi-la faria o Safari esperar para sempre numa tela preta; o 502 faz o
+    # <video> disparar `error` e o player tentar outra fonte.
+    with _transcode_lock:
+        s = _transcode_sessions.get(sid) or {}
+        proc = s.get("proc")
+        exhausted = s.get("restarts", 0) >= _TRANSCODE_MAX_RESTARTS
+    if not vod and exhausted and proc is not None and proc.poll() is not None:
+        json_response(
+            handler,
+            {"ok": False, "error": "ffmpeg encerrou e nao reinicia mais"},
+            status=HTTPStatus.BAD_GATEWAY,
         )
         return
 
@@ -5001,13 +5230,25 @@ def _vod_catalog() -> VodCatalog:
     )
 
 
+#: Conexão ociosa entre pedidos fecha depois disto (cada uma prende uma thread).
+_KEEPALIVE_IDLE_SECONDS = 15
+_STREAMING_PATH_PREFIXES = ("/hls-proxy", "/stream")
+
+
 def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
     vod_store = _vod_catalog()
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "IPTVControlRoom/1.0"
+        # Keep-alive: com HTTP/1.0 cada logo, chamada de API e asset abria uma
+        # conexão TCP nova. Na PWA pela LAN/Tailscale isso somava um handshake
+        # por pedido. Respostas sem tamanho conhecido fecham a conexão (abaixo).
+        protocol_version = "HTTP/1.1"
         _status: int = 0
         _bytes: int = 0
+        _has_length: bool = False
+        _body_consumed: bool = False
+        _parsed: bool = False
 
         def send_response(self, code, message=None):  # type: ignore[override]
             # Único ponto por onde todas as respostas passam, inclusive
@@ -5020,11 +5261,45 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
             # conhecido sem embrulhar wfile; é o que alimenta o orçamento de
             # bytes do snapshot publicado.
             if str(keyword).lower() == "content-length":
+                self._has_length = True
                 try:
                     self._bytes = int(value)
                 except (TypeError, ValueError):
                     self._bytes = 0
             super().send_header(keyword, value)
+
+        def end_headers(self) -> None:  # type: ignore[override]
+            if self._must_close():
+                if not self.close_connection:
+                    super().send_header("Connection", "close")
+                self.close_connection = True
+            super().end_headers()
+
+        def _must_close(self) -> bool:
+            """Conexão não pode ser reaproveitada depois desta resposta."""
+            if self.request_version != "HTTP/1.1":
+                return False
+            path = urlparse(getattr(self, "path", "") or "").path
+            # Proxies de mídia repassam o Content-Length da origem e podem
+            # entregar menos bytes; fechar mantém o fim do corpo inequívoco.
+            if path.startswith(_STREAMING_PATH_PREFIXES):
+                return True
+            # Sem tamanho, o fim do corpo é o fim da conexão (204/304 não têm corpo).
+            if not self._has_length and self._status not in (
+                HTTPStatus.NO_CONTENT,
+                HTTPStatus.NOT_MODIFIED,
+            ):
+                return True
+            # Corpo de POST não lido ficaria no socket e viraria o "próximo pedido".
+            pending = int(self.headers.get("Content-Length", "0") or 0)
+            return pending > 0 and not self._body_consumed
+
+        def parse_request(self) -> bool:  # type: ignore[override]
+            # A espera ociosa entre pedidos tem prazo; o tratamento, não (um
+            # proxy de mídia escreve por minutos).
+            self.connection.settimeout(None)
+            self._parsed = True
+            return super().parse_request()
 
         def handle_one_request(self) -> None:
             """Mede cada request e registra no bucket `api` da trilha.
@@ -5034,12 +5309,18 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
             """
             self._status = 0
             self._bytes = 0
+            self._has_length = False
+            self._body_consumed = False
+            self._parsed = False
+            self.connection.settimeout(_KEEPALIVE_IDLE_SECONDS)
             started = time.monotonic()
             try:
                 super().handle_one_request()
             finally:
                 path = urlparse(getattr(self, "path", "") or "").path
-                if path.startswith("/api/"):
+                # Em keep-alive a última volta só lê o EOF do cliente; `path`
+                # ainda é o do pedido anterior e não pode virar outro evento.
+                if self._parsed and path.startswith("/api/"):
                     status = self._status or 0
                     iptv_events.emit(
                         "api",
@@ -5244,6 +5525,22 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                 )
                 return
 
+            if parsed.path == "/api/channel-groups/lookup":
+                keys = parse_qs(parsed.query).get("keys", [""])[0].split(",")
+                found = store.lookup_groups([key.strip() for key in keys[:500]])
+                json_response(
+                    self,
+                    {
+                        "ok": True,
+                        "run_id": store.published_run_id(),
+                        "groups": {
+                            key: _compact_channel_group(group)
+                            for key, group in found.items()
+                        },
+                    },
+                )
+                return
+
             if parsed.path == "/api/channel-groups":
                 query = parse_qs(parsed.query)
                 cat = query.get("category", [""])[0].strip()
@@ -5267,6 +5564,14 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                     sort_by=sort_by,
                     sport=sport,
                 )
+                if query.get("compact", [""])[0] == "1":
+                    result = {
+                        **result,
+                        "groups": [
+                            _compact_channel_group(group)
+                            for group in result.get("groups") or []
+                        ],
+                    }
                 json_response(
                     self, {"ok": True, "run_id": store.published_run_id(), **result}
                 )
@@ -5445,6 +5750,23 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                 json_response(self, runtime_settings.payload(CONFIG_DIR))
                 return
 
+            if parsed.path == "/api/guide":
+                ids = parse_qs(parsed.query).get("ids", [""])[0]
+                json_response(
+                    self, _guide_payload(store, ids), cache_control="no-cache"
+                )
+                return
+
+            if parsed.path == "/api/preferences":
+                if not _authorized_private_read(self, parsed.path):
+                    return
+                json_response(
+                    self,
+                    {"ok": True, "preferences": hub_preferences.load(DATA_DIR)},
+                    cache_control="no-store",
+                )
+                return
+
             if parsed.path.startswith("/api/config/"):
                 name = parsed.path[len("/api/config/") :].strip("/")
                 json_response(self, _config_payload(name))
@@ -5473,16 +5795,27 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                 self.send_error(HTTPStatus.NOT_FOUND, "not found")
                 return
 
-            data = target.read_bytes()
             mime, _ = mimetypes.guess_type(target.name)
             content_type = (mime or "application/octet-stream") + (
                 "; charset=utf-8" if mime and mime.startswith("text/") else ""
             )
-            # HTML sem cache: assets do Vite têm hash no nome, mas o index da
-            # PWA precisa refletir cada rebuild imediatamente no Safari.
-            cache = "no-cache" if target.suffix in (".html", ".webmanifest") else None
+            stat = target.stat()
+            encoding = None
+            if (
+                target.suffix in _COMPRESSIBLE_STATIC_SUFFIXES
+                and stat.st_size >= _GZIP_MIN_BYTES
+                and _accepts_gzip(self)
+            ):
+                data = _gzip_static(str(target), stat.st_mtime_ns, stat.st_size)
+                encoding = "gzip"
+            else:
+                data = target.read_bytes()
             _write_binary_response(
-                self, data, content_type=content_type, cache_control=cache
+                self,
+                data,
+                content_type=content_type,
+                cache_control=_static_cache_control(target),
+                content_encoding=encoding,
             )
 
         def do_POST(self) -> None:
@@ -5495,6 +5828,7 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                 return
             size = int(self.headers.get("Content-Length", "0") or 0)
             raw = self.rfile.read(size) if size > 0 else b"{}"
+            self._body_consumed = True
             try:
                 payload = json.loads(raw.decode("utf-8") or "{}")
             except json.JSONDecodeError:
@@ -5648,6 +5982,21 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                         self,
                         {"ok": ok, "message": msg},
                         status=int(cancel_status),
+                    )
+                    return
+
+                if parsed.path == "/api/preferences":
+                    try:
+                        saved, current = hub_preferences.save(
+                            DATA_DIR, payload.get("preferences")
+                        )
+                    except hub_preferences.PreferencesError as exc:
+                        json_response(
+                            self, {"ok": False, "error": str(exc)}, status=400
+                        )
+                        return
+                    json_response(
+                        self, {"ok": True, "saved": saved, "preferences": current}
                     )
                     return
 

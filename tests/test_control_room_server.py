@@ -1099,16 +1099,19 @@ def test_logo_candidates_include_curated_and_generated_fallbacks() -> None:
 def test_channel_store_logo_allowed_accepts_logo_candidates(monkeypatch) -> None:
     store = ChannelStore()
     candidate = "https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/brazil/espn-br.png"
-    store._channels = [
-        {
-            "logo": "",
-            "logo_candidates": [candidate],
-        }
-    ]
+    store._logo_urls = ChannelStore._logo_allowlist(
+        [
+            {"logo": "", "logo_candidates": [candidate]},
+            {"logo": "//cdn.example/relative.png"},
+            {"logo": "file:///tmp/local.png", "logo_candidates": None},
+        ]
+    )
     monkeypatch.setattr(store, "refresh", lambda: None)
 
     assert store.logo_allowed(candidate) is True
+    assert store.logo_allowed("https://cdn.example/relative.png") is True
     assert store.logo_allowed("https://cdn.example/other.png") is False
+    assert store.logo_allowed("file:///tmp/local.png") is False
 
 
 def test_channel_groups_sort_and_filter_by_country(monkeypatch) -> None:

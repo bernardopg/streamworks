@@ -733,3 +733,234 @@ def test_operations_overview_endpoint_serves_backend_snapshot(
     assert data["network"] == {"observed": False}
     assert {item["id"] for item in data["integrations"]} >= {"telegram", "tmdb"}
     assert all("description" in item for item in presets["presets"])
+
+
+def _get_with_headers(port, path, **extra_headers):
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
+    headers = {"Host": f"127.0.0.1:{port}"}
+    headers.update(extra_headers)
+    connection.request("GET", path, headers=headers)
+    response = connection.getresponse()
+    data = response.read()
+    headers = dict(response.getheaders())
+    # Vary aparece duas vezes (Origin do CORS e Accept-Encoding); junta as duas.
+    headers["Vary"] = ", ".join(response.msg.get_all("Vary") or [])
+    connection.close()
+    return response.status, headers, data
+
+
+def test_pwa_assets_are_gzipped_and_immutable(monkeypatch, tmp_path: Path) -> None:
+    import gzip
+
+    web = tmp_path / "renderer"
+    (web / "assets").mkdir(parents=True)
+    script = "console.log('streamworks');\n" * 200
+    (web / "assets" / "index-abc123.js").write_text(script, encoding="utf-8")
+    (web / "assets" / "tiny-abc123.js").write_text("x", encoding="utf-8")
+    (web / "index.html").write_text("<!doctype html>" + " " * 2000, encoding="utf-8")
+    monkeypatch.setattr(crs, "WEB_APP_DIR", web)
+    monkeypatch.setattr(
+        crs, "STATIC_ALIASES", (("app", web),) + tuple(crs.STATIC_ALIASES[1:])
+    )
+    crs._gzip_static.cache_clear()
+
+    with server_for() as (port, _):
+        status, headers, data = _get_with_headers(
+            port, "/app/assets/index-abc123.js", **{"Accept-Encoding": "gzip"}
+        )
+        assert status == 200
+        assert headers["Content-Encoding"] == "gzip"
+        assert "Accept-Encoding" in headers["Vary"]
+        assert headers["Cache-Control"] == "public, max-age=31536000, immutable"
+        assert gzip.decompress(data).decode() == script
+
+        status, headers, data = _get_with_headers(port, "/app/assets/index-abc123.js")
+        assert "Content-Encoding" not in headers and data.decode() == script
+
+        _, headers, data = _get_with_headers(
+            port, "/app/assets/tiny-abc123.js", **{"Accept-Encoding": "gzip"}
+        )
+        assert "Content-Encoding" not in headers and data == b"x"
+
+        _, headers, _ = _get_with_headers(port, "/app/", **{"Accept-Encoding": "gzip"})
+        assert headers["Cache-Control"] == "no-cache"
+        assert headers["Content-Encoding"] == "gzip"
+
+
+def test_large_json_is_gzipped_only_when_accepted() -> None:
+    import gzip
+
+    class BigStore(Store):
+        def get_channel_groups(self, **kwargs):
+            groups = [{"display_name": f"Canal {i}"} for i in range(200)]
+            return {"total": len(groups), "groups": groups, "received": kwargs}
+
+    with server_for(BigStore()) as (port, _):
+        path = "/api/channel-groups?category=todos"
+        _, headers, data = _get_with_headers(port, path, **{"Accept-Encoding": "gzip"})
+        assert headers["Content-Encoding"] == "gzip"
+        assert len(payload(gzip.decompress(data))["groups"]) == 200
+        _, headers, data = _get_with_headers(port, path)
+        assert "Content-Encoding" not in headers
+        assert len(payload(data)["groups"]) == 200
+
+
+def test_channel_groups_compact_drops_duplicated_fields() -> None:
+    variant = {
+        "id": "a",
+        "url": "https://stream.test/a.m3u8",
+        "headers": {"Referer": "https://ref.test"},
+        "logo": "https://logo.test/a.png",
+        "logo_candidates": ["https://logo.test/a.png", "https://logo.test/b.png"],
+        "group_raw": "Esportes 🇧🇷",
+        "tvg_id": "Canal.br",
+        "catalog": {"country": "BR", "validation_status": "ok", "confidence": 0.9},
+    }
+    second = {**variant, "id": "b", "url": "https://stream.test/b.m3u8"}
+    other_primary = {**variant, "id": "z"}
+
+    class GroupStore(Store):
+        def get_channel_groups(self, **kwargs):
+            group = {
+                "key": "canal",
+                "logo_candidates": variant["logo_candidates"],
+                "group_raw": "Esportes",
+                "catalog": {"country": "BR", "strategy": "tvg_id"},
+                "primary": variant,
+                "variants": [variant, second],
+            }
+            odd = {**group, "key": "odd", "primary": other_primary}
+            return {"total": 2, "groups": [group, odd]}
+
+    with server_for(GroupStore()) as (port, _):
+        full = payload(request(port, "GET", "/api/channel-groups?category=x")[2])
+        compact = payload(
+            request(port, "GET", "/api/channel-groups?category=x&compact=1")[2]
+        )
+    assert full["groups"][0]["primary"] == variant
+    group, odd = compact["groups"]
+    assert "primary" not in group and "logo_candidates" not in group
+    assert group["catalog"] == {"country": "BR"}
+    first, rest = group["variants"]
+    assert first["logo_candidates"] == variant["logo_candidates"]
+    assert first["headers"] == variant["headers"] and first["tvg_id"] == "Canal.br"
+    assert first["catalog"] == {"country": "BR", "validation_status": "ok"}
+    assert "group_raw" not in first and "logo_candidates" not in rest
+    assert odd["primary"]["id"] == "z" and "group_raw" not in odd["primary"]
+
+
+def test_channel_groups_lookup_returns_compact_groups() -> None:
+    class LookupStore(Store):
+        def lookup_groups(self, keys):
+            self.keys = keys
+            variant = {"id": "v1", "url": "u", "group_raw": "x", "logo_candidates": []}
+            return {"ESPN": {"key": "ESPN", "primary": variant, "variants": [variant]}}
+
+    store = LookupStore()
+    with server_for(store) as (port, _):
+        body = payload(
+            request(port, "GET", "/api/channel-groups/lookup?keys=ESPN,%20v9")[2]
+        )
+    assert store.keys == ["ESPN", "v9"]
+    assert body["run_id"] == "run-1"
+    assert body["groups"]["ESPN"]["variants"] == [
+        {"id": "v1", "url": "u", "logo_candidates": []}
+    ]
+    assert "primary" not in body["groups"]["ESPN"]
+
+
+def test_channel_store_lookup_groups_by_key_and_variant(monkeypatch) -> None:
+    store = crs.ChannelStore()
+    store._all_channel_groups = [
+        {"key": "A", "variants": [{"id": "a1"}]},
+        {"key": "B", "variants": [{"id": "b1"}, {"id": "b2"}]},
+        {"key": "C", "variants": [{"id": "c1"}]},
+    ]
+    monkeypatch.setattr(store, "refresh", lambda: None)
+    found = store.lookup_groups(["A", "b2", "", "zz"])
+    assert {key: group["key"] for key, group in found.items()} == {"A": "A", "b2": "B"}
+    assert store.lookup_groups([]) == {}
+
+
+def test_keep_alive_reuses_connection_and_closes_when_needed(monkeypatch) -> None:
+    import socket
+
+    monkeypatch.setattr(crs, "shutil_which", lambda _binary: None)
+    monkeypatch.setattr(crs, "kodi_status", lambda: {"kodi_binary": ""})
+
+    with server_for() as (port, _):
+        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
+        host = {"Host": f"127.0.0.1:{port}"}
+        connection.request("GET", "/api/state", headers=host)
+        first = connection.getresponse()
+        first.read()
+        sock = connection.sock
+        connection.request("GET", "/api/categories", headers=host)
+        second = connection.getresponse()
+        second.read()
+        # Mesmo socket: o servidor manteve a conexão aberta entre pedidos.
+        assert connection.sock is sock
+        assert first.status == second.status == 200
+        assert second.getheader("Connection") != "close"
+
+        # POST recusado antes de ler o corpo: a conexão não pode ser reusada.
+        connection.request(
+            "POST",
+            "/api/play",
+            body=b'{"url": "x"}',
+            headers={**host, "Content-Type": "application/json"},
+        )
+        refused = connection.getresponse()
+        refused.read()
+        assert refused.status == HTTPStatus.UNAUTHORIZED
+        assert refused.getheader("Connection") == "close"
+        connection.close()
+
+        # HTTP/1.0 continua fechando como antes.
+        raw = socket.create_connection(("127.0.0.1", port), timeout=3)
+        raw.sendall(
+            f"GET /api/state HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\n\r\n".encode()
+        )
+        data = b""
+        while chunk := raw.recv(65536):
+            data += chunk
+        raw.close()
+        assert data.startswith(b"HTTP/1.1 200")
+
+
+def test_streaming_paths_and_unknown_length_close_the_connection(monkeypatch) -> None:
+    def stream_without_length(handler, *_args, **_kwargs):
+        handler.send_response(HTTPStatus.OK)
+        handler.send_header("Content-Type", "video/mp2t")
+        handler.end_headers()
+        handler.wfile.write(b"ts-bytes")
+
+    monkeypatch.setattr(crs, "hls_proxy_response", stream_without_length)
+    with server_for() as (port, _):
+        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
+        connection.request(
+            "GET", "/hls-proxy?url=x", headers={"Host": f"127.0.0.1:{port}"}
+        )
+        response = connection.getresponse()
+        assert response.read() == b"ts-bytes"
+        assert response.getheader("Connection") == "close"
+        connection.close()
+
+
+def test_idle_keep_alive_connection_times_out(monkeypatch) -> None:
+    import socket
+
+    monkeypatch.setattr(crs, "_KEEPALIVE_IDLE_SECONDS", 0.2)
+    with server_for() as (port, _):
+        raw = socket.create_connection(("127.0.0.1", port), timeout=3)
+        raw.sendall(
+            f"GET /api/state HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n".encode()
+        )
+        first = raw.recv(65536)
+        assert first.startswith(b"HTTP/1.1 200")
+        rest = b""
+        # Sem novo pedido, o servidor encerra a conexão ociosa.
+        while chunk := raw.recv(65536):
+            rest += chunk
+        raw.close()
+        assert rest == b"" or rest.endswith(b"}")
