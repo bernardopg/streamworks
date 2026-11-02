@@ -1,0 +1,1 @@
+StreamWorks 1.14.0 makes the Hub much faster (channel logos, startup and player opening), adds channel zapping, a now/next guide, a mini-player, Picture-in-Picture and favorites synced across devices, and adapts the web app to iPhone and iPad. Android gets an updated network library.

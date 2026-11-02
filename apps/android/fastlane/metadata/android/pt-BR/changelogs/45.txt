@@ -1,0 +1,1 @@
+StreamWorks 1.14.0 deixa o Hub bem mais rápido (logos, abertura e início do player), traz troca de canal, guia agora/a seguir, mini-player, Picture-in-Picture e favoritos sincronizados entre aparelhos, e adapta o web app para iPhone e iPad. No Android, a biblioteca de rede foi atualizada.
