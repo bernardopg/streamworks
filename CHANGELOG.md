@@ -7,6 +7,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [1.14.0] - 2026-11-02
+
 ### Adicionado
 
 - Hub: troca de canal no player (`PageUp`/`PageDown`, `ChannelUp`/`ChannelDown`
@@ -27,30 +29,6 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   mudo com "Ativar som". Barra de abas inferior no celular, grade em 3 colunas
   (5 deitado), seletor de fontes e filtros como folha inferior, menu lateral em
   trilho de ícones no iPad em pé e campos sem zoom do Safari.
-
-### Corrigido
-
-- Live no Safari ficava em tela preta quando o ffmpeg esgotava os reinícios:
-  o manifesto parado agora responde 502 e o player troca de fonte.
-- Proxy de logos: a allowlist percorria os 35 mil canais sob o lock do
-  catálogo em cada pedido (~260 ms), enfileirando a API inteira atrás dos
-  logos (até 8,2 s por logo e 4,2 s num `/api/state`). Agora é um conjunto
-  reconstruído na recarga do catálogo, e logos em cache não consultam DNS.
-- Baseline de saúde: cada escopo de comparação exige 3 runs e há um último
-  escopo por tipo + preset. Com egress do Mullvad e `config_hash` mudando a
-  cada run, o catálogo ficava em "baseline em formação" enquanto a taxa caía de
-  47% para 37% (17/10) sem alerta.
-- Circuit-breaker do probe: timeout depois de preflight HTTP 2xx/3xx não conta
-  mais como host fora do ar (abriu 221 circuitos em 17/10, contra 130 em 16/10).
-- 2ª passagem tardia: breaker próprio por host (vale também na full) e
-  prioridade para streams publicados no run anterior, que a histerese seguraria
-  sem prova; a full de 17/10 reprovou com 21,2% do publicado dependente de
-  histórico, e um host morto consumiu 2.876 retentativas.
-- Bot: daily e full do cron passam a usar o checkpoint de `run-progress` fora da
-  validação (merge/normalize não aparecem mais como "fetch 100%" parado), o
-  status degradado mostra o motivo, e comando desconhecido é ecoado.
-- Watchdog: "fonte voltou ao normal" vira contexto, não ponto de atenção.
-- Relatório de fontes separa "confiabilidade caindo" de "uptime baixo".
 
 ### Alterado
 
@@ -81,6 +59,33 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   `IPTV_HTTP_PREFLIGHT_MAX_PER_HOST` (padrão 24). Com teto igual ao piso, os
   hosts com milhares de URLs seguravam cada lote em ~280 s (12 req/s com 64
   conexões na full de 17/10).
+- Build do Hub em Vite 8 com electron-vite 6 (renderer ~5x mais rápido para
+  compilar) e rodada de patch/minor: hls.js 1.7.4, Electron 44.10.1,
+  lucide-react 1.66, ruff 0.17, pytest 9.2 e mypy 2.4.1.
+
+### Corrigido
+
+- Live no Safari ficava em tela preta quando o ffmpeg esgotava os reinícios:
+  o manifesto parado agora responde 502 e o player troca de fonte.
+- Proxy de logos: a allowlist percorria os 35 mil canais sob o lock do
+  catálogo em cada pedido (~260 ms), enfileirando a API inteira atrás dos
+  logos (até 8,2 s por logo e 4,2 s num `/api/state`). Agora é um conjunto
+  reconstruído na recarga do catálogo, e logos em cache não consultam DNS.
+- Baseline de saúde: cada escopo de comparação exige 3 runs e há um último
+  escopo por tipo + preset. Com egress do Mullvad e `config_hash` mudando a
+  cada run, o catálogo ficava em "baseline em formação" enquanto a taxa caía de
+  47% para 37% (17/10) sem alerta.
+- Circuit-breaker do probe: timeout depois de preflight HTTP 2xx/3xx não conta
+  mais como host fora do ar (abriu 221 circuitos em 17/10, contra 130 em 16/10).
+- 2ª passagem tardia: breaker próprio por host (vale também na full) e
+  prioridade para streams publicados no run anterior, que a histerese seguraria
+  sem prova; a full de 17/10 reprovou com 21,2% do publicado dependente de
+  histórico, e um host morto consumiu 2.876 retentativas.
+- Bot: daily e full do cron passam a usar o checkpoint de `run-progress` fora da
+  validação (merge/normalize não aparecem mais como "fetch 100%" parado), o
+  status degradado mostra o motivo, e comando desconhecido é ecoado.
+- Watchdog: "fonte voltou ao normal" vira contexto, não ponto de atenção.
+- Relatório de fontes separa "confiabilidade caindo" de "uptime baixo".
 
 ## [1.13.0] - 2026-10-15
 
@@ -1866,7 +1871,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Primeira release pública do StreamWorks Hub, pipeline Python e aplicativo
   Android/Android TV.
 
-[Não lançado]: https://gitlab.com/bernardopg/streamworks/-/compare/v1.11.0...main
+[Não lançado]: https://gitlab.com/bernardopg/streamworks/-/compare/v1.14.0...main
+[1.14.0]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.14.0
 [1.11.0]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.11.0
 [1.10.0]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.10.0
 [1.9.0]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.9.0

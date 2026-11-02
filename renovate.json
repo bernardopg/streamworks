@@ -94,16 +94,6 @@
       "allowedVersions": "<3.12"
     },
     {
-      "description": "Vite 8 está travado pelo electron-vite: o 5.0.0 (último estável) declara peer `vite ^5 || ^6 || ^7`, e o suporte a 8 só existe no 6.0.0-beta. O toolchain de build de um app publicado não vai depender de beta. `@vitejs/plugin-react@6` exige `vite ^8`, então sobe junto. DESTRAVAR quando electron-vite 6 sair estável: remover esta regra e subir os três no mesmo MR.",
-      "matchPackageNames": ["vite"],
-      "allowedVersions": "<8"
-    },
-    {
-      "description": "Par da regra do Vite: `@vitejs/plugin-react@6` exige `vite ^8`. Precisa de regra própria porque o teto `<8` do vite deixava passar o 6.x do plugin (e abriu o MR !53, que só falha no npm ERESOLVE). DESTRAVAR junto com o vite.",
-      "matchPackageNames": ["@vitejs/plugin-react"],
-      "allowedVersions": "<6"
-    },
-    {
       "description": "multidict 7 está travado pelo aiohttp: o 3.14.3 (último) declara `multidict<7.0,>=4.5`. DESTRAVAR quando sair aiohttp que aceite o 7.",
       "matchPackageNames": ["multidict"],
       "allowedVersions": "<7"
