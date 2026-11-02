@@ -1,14 +1,21 @@
 import {
-  Activity,
   ArrowUpRight,
   CheckCircle2,
+  Clapperboard,
   Globe2,
   MonitorPlay,
+  Play,
+  Radio,
+  Search,
   Smartphone,
   TerminalSquare,
 } from 'lucide-react'
-import type { BackendStateResponse } from '@/types'
+import type { BackendStateResponse, Channel, ChannelGroup, ChannelVariant } from '@/types'
+import type { VodProgress } from '@/lib/library'
+import { channelToGroup } from '@/lib/groups'
+import { formatPlaybackClock } from '@/lib/format'
 import BrandMark from './BrandMark'
+import CategoryRow from './CategoryRow'
 
 export const VERSION = '1.13.0'
 const ANDROID_GUIDE = 'https://gitlab.com/bernardopg/streamworks/-/blob/main/docs/platforms/android.md'
@@ -17,14 +24,17 @@ interface Props {
   backendReady: boolean
   backendState: BackendStateResponse | null
   onNavigate: (slug: string) => void
+  onPlay?: (channel: Channel, mode?: 'inline' | 'mpv', variants?: ChannelVariant[]) => void
+  onSearch?: () => void
+  favorites?: ChannelGroup[]
+  history?: Channel[]
+  continueWatching?: VodProgress[]
 }
 
-interface PlatformCard {
+interface PlatformLink {
   name: string
-  description: string
   environment: string
   icon: typeof MonitorPlay
-  accent: string
   action: string
   run: () => void
 }
@@ -47,23 +57,35 @@ function environmentLabel(): string {
   return names[window.electron.platform] ?? 'Desktop nativo'
 }
 
-export default function HubPanel({ backendReady, backendState, onNavigate }: Props) {
-  const platforms: PlatformCard[] = [
+const noop = () => {}
+
+/**
+ * Início do Hub: o que a pessoa estava vendo vem primeiro (continuar,
+ * recentes, favoritos). As plataformas viraram uma faixa compacta no rodapé —
+ * antes ocupavam a tela inteira como vitrine, dentro do próprio app.
+ */
+export default function HubPanel({
+  backendReady,
+  backendState,
+  onNavigate,
+  onPlay = noop,
+  onSearch,
+  favorites = [],
+  history = [],
+  continueWatching = [],
+}: Props) {
+  const platforms: PlatformLink[] = [
     {
       name: 'TV & Desktop',
-      description: 'Biblioteca, busca e player adaptativo em uma experiência nativa.',
       environment: environmentLabel(),
       icon: MonitorPlay,
-      accent: 'from-violet-500/25 to-fuchsia-500/5 text-violet-200',
       action: 'Abrir biblioteca',
       run: () => onNavigate('destaque'),
     },
     {
       name: 'Web & iOS',
-      description: 'A mesma interface como PWA para Safari, iPhone, iPad e browsers.',
       environment: 'Browser · PWA · LAN',
       icon: Globe2,
-      accent: 'from-cyan-500/20 to-blue-500/5 text-cyan-200',
       action: window.electron ? 'Abrir no browser' : 'Usar nesta tela',
       run: () => window.electron
         ? openExternal('http://127.0.0.1:8472/app/')
@@ -71,45 +93,100 @@ export default function HubPanel({ backendReady, backendState, onNavigate }: Pro
     },
     {
       name: 'Android & TV',
-      description: 'App Kotlin/Compose otimizado para toque, controle remoto e Android TV.',
       environment: 'Android · TV · Cast',
       icon: Smartphone,
-      accent: 'from-emerald-500/20 to-teal-500/5 text-emerald-200',
       action: 'Guia de distribuição',
       run: () => openExternal(ANDROID_GUIDE),
     },
     {
       name: 'Operações & CLI',
-      description: 'Pipeline, fontes, validação, diagnósticos e automação local.',
       environment: 'Python · Local-first',
       icon: TerminalSquare,
-      accent: 'from-amber-500/20 to-orange-500/5 text-amber-100',
       action: 'Abrir operações',
       run: () => onNavigate('__operations__'),
     },
   ]
+  const empty = favorites.length === 0 && history.length === 0 && continueWatching.length === 0
 
   return (
-    <section className="relative flex min-h-full items-center justify-center overflow-hidden px-[var(--page-pad)] py-10 sm:py-14" aria-label="StreamWorks Hub">
-      <div className="pointer-events-none absolute left-1/2 top-1/2 h-[620px] w-[620px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-violet-600/[0.08] blur-3xl" />
-      <div className="relative w-full max-w-5xl">
-        <header className="mx-auto mb-8 max-w-2xl text-center sm:mb-10">
-          <div className="mx-auto mb-5 flex h-20 w-20 items-center justify-center rounded-[26px] border border-violet-300/20 bg-white/[0.04] shadow-[0_0_60px_rgba(124,58,237,0.24)] backdrop-blur-xl">
-            <BrandMark className="h-14 w-14" />
+    <section className="mx-auto w-full max-w-[1600px] space-y-6 px-[var(--page-pad)] py-5 sm:space-y-8 sm:py-8" aria-label="StreamWorks Hub">
+      <header className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-2xl border border-violet-300/20 bg-white/[0.04] sm:h-12 sm:w-12">
+            <BrandMark className="h-7 w-7 sm:h-9 sm:w-9" />
+          </span>
+          <div className="min-w-0">
+            <h1 className="text-lg font-black tracking-tight text-white sm:text-2xl">
+              {empty ? 'Bem-vindo ao StreamWorks' : 'Continue de onde parou'}
+            </h1>
+            <p className="mt-0.5 flex items-center gap-1.5 text-xs text-ink-400">
+              <CheckCircle2 size={13} className={backendReady ? 'text-emerald-400' : 'text-amber-400'} aria-hidden="true" />
+              Backend {backendReady ? 'pronto' : 'iniciando'}
+              <span className="text-ink-500">·</span>
+              {backendState?.web_app ? 'PWA disponível' : 'PWA preparando'}
+            </p>
           </div>
-          <div className="mb-3 flex items-center justify-center gap-2 text-[10px] font-black uppercase tracking-[0.24em] text-violet-300">
-            <span>StreamWorks Hub</span>
-            <span className="rounded-full border border-white/10 bg-white/[0.04] px-2 py-1 font-mono tracking-normal text-ink-400">v{VERSION}</span>
-          </div>
-          <h1 className="text-balance text-3xl font-black tracking-[-0.035em] text-white sm:text-5xl">
-            Uma central. Todas as plataformas.
-          </h1>
-          <p className="mx-auto mt-4 max-w-xl text-sm leading-6 text-ink-400 sm:text-base">
-            Escolha onde assistir ou operar. O catálogo, a identidade e o backend permanecem consistentes em qualquer ambiente.
-          </p>
-        </header>
+        </div>
+        {/* No celular a barra de abas já leva a Ao vivo, Cinema e Buscar. */}
+        <div className="hidden flex-wrap gap-2 md:flex">
+          <button type="button" onClick={() => onNavigate('destaque')} className="btn-violet inline-flex min-h-11 items-center gap-2 text-sm">
+            <Radio size={16} aria-hidden="true" /> Ao vivo
+          </button>
+          <button type="button" onClick={() => onNavigate('__cinema__')} className="btn-ghost inline-flex min-h-11 items-center gap-2 text-sm">
+            <Clapperboard size={16} aria-hidden="true" /> Cinema
+          </button>
+          {onSearch && (
+            <button type="button" onClick={onSearch} className="btn-ghost inline-flex min-h-11 items-center gap-2 text-sm">
+              <Search size={16} aria-hidden="true" /> Buscar
+            </button>
+          )}
+        </div>
+      </header>
 
-        <div className="grid gap-3 sm:grid-cols-2 sm:gap-4">
+      {continueWatching.length > 0 && (
+        <section aria-label="Continuar assistindo">
+          <h2 className="mb-3 text-sm font-black text-white">Continuar assistindo</h2>
+          <div className="flex gap-3 overflow-x-auto pb-2">
+            {continueWatching.slice(0, 12).map(entry => (
+              <ResumeCard key={entry.channel.id} entry={entry} onPlay={() => onPlay(entry.channel)} />
+            ))}
+          </div>
+        </section>
+      )}
+
+      {history.length > 0 && (
+        <CategoryRow
+          category={{ slug: '__home_history__', title: 'Assistido recentemente', count: history.length }}
+          groups={history.map(channelToGroup)}
+          onPlay={onPlay}
+          isActive={false}
+        />
+      )}
+
+      {favorites.length > 0 && (
+        <CategoryRow
+          category={{ slug: '__home_favorites__', title: 'Meus favoritos', count: favorites.length }}
+          groups={favorites}
+          onPlay={onPlay}
+          isActive={false}
+        />
+      )}
+
+      {empty && (
+        <div className="rounded-3xl border border-white/10 bg-white/[0.03] px-6 py-10 text-center">
+          <Play size={30} className="mx-auto mb-3 text-violet-300" aria-hidden="true" />
+          <h2 className="text-base font-black text-white">Nada assistido ainda</h2>
+          <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-ink-400">
+            Abra um canal ao vivo ou um filme. O que você assistir e favoritar aparece aqui, em qualquer aparelho conectado a este backend.
+          </p>
+        </div>
+      )}
+
+      <footer aria-label="Plataformas">
+        <h2 className="mb-3 flex items-center gap-2 text-[10px] font-black uppercase tracking-[0.2em] text-ink-500">
+          Plataformas <span className="rounded-full border border-white/10 px-2 py-0.5 font-mono tracking-normal text-ink-400">v{VERSION}</span>
+        </h2>
+        <div className="grid gap-2 sm:grid-cols-2 desktop:grid-cols-4">
           {platforms.map(platform => {
             const Icon = platform.icon
             return (
@@ -117,41 +194,47 @@ export default function HubPanel({ backendReady, backendState, onNavigate }: Pro
                 key={platform.name}
                 type="button"
                 onClick={platform.run}
-                className="group relative min-h-48 overflow-hidden rounded-3xl border border-white/10 bg-[#0d0d1a]/85 p-5 text-left shadow-[0_22px_60px_rgba(0,0,0,0.24)] backdrop-blur-xl transition duration-200 hover:-translate-y-0.5 hover:border-violet-300/30 hover:bg-[#121225] focus:outline-none focus:ring-2 focus:ring-violet-400/50 sm:p-6"
+                className="group flex min-h-16 items-center gap-3 rounded-2xl border border-white/10 bg-[#0d0d1a]/85 px-4 py-3 text-left transition hover:border-violet-300/30 hover:bg-[#121225] focus:outline-none focus:ring-2 focus:ring-violet-400/50"
               >
-                <div className={`absolute inset-0 bg-gradient-to-br opacity-80 ${platform.accent}`} />
-                <div className="relative flex h-full flex-col">
-                  <div className="mb-5 flex items-start justify-between">
-                    <span className="flex h-11 w-11 items-center justify-center rounded-2xl border border-white/10 bg-black/25 text-current shadow-inner">
-                      <Icon size={21} strokeWidth={1.8} />
-                    </span>
-                    <span className="rounded-full border border-white/10 bg-black/20 px-2.5 py-1 font-mono text-[10px] text-ink-300">v{VERSION}</span>
-                  </div>
-                  <h2 className="text-lg font-black tracking-tight text-white">{platform.name}</h2>
-                  <p className="mt-2 flex-1 text-sm leading-5 text-ink-400">{platform.description}</p>
-                  <div className="mt-5 flex items-end justify-between gap-3">
-                    <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.14em] text-ink-500">
-                      <Activity size={12} /> {platform.environment}
-                    </span>
-                    <span className="inline-flex items-center gap-1 text-xs font-bold text-white transition group-hover:text-violet-200">
-                      {platform.action} <ArrowUpRight size={14} />
-                    </span>
-                  </div>
-                </div>
+                <span className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl border border-white/10 bg-black/25 text-violet-200">
+                  <Icon size={19} strokeWidth={1.8} aria-hidden="true" />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-black text-white">{platform.name}</span>
+                  <span className="block truncate text-[11px] text-ink-400">{platform.environment}</span>
+                </span>
+                <span className="sr-only">{platform.action}</span>
+                <ArrowUpRight size={15} className="flex-shrink-0 text-ink-500 transition group-hover:text-violet-200" aria-hidden="true" />
               </button>
             )
           })}
         </div>
-
-        <footer className="mt-5 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-[11px] text-ink-600">
-          <span className="inline-flex items-center gap-1.5">
-            <CheckCircle2 size={13} className={backendReady ? 'text-emerald-400' : 'text-amber-400'} />
-            Backend {backendReady ? 'pronto' : 'iniciando'}
-          </span>
-          <span>{backendState?.web_app ? 'PWA disponível' : 'PWA preparando'}</span>
-          <span>Local-first · sem conta obrigatória</span>
-        </footer>
-      </div>
+      </footer>
     </section>
+  )
+}
+
+function ResumeCard({ entry, onPlay }: { entry: VodProgress; onPlay: () => void }) {
+  const percent = Math.min(100, Math.round((entry.position / entry.duration) * 100))
+  return (
+    <button
+      type="button"
+      onClick={onPlay}
+      aria-label={`Continuar ${entry.channel.title} de ${formatPlaybackClock(entry.position)}`}
+      className="group w-40 flex-shrink-0 overflow-hidden rounded-xl border border-white/[0.08] bg-[#101018] text-left transition hover:border-amber-300/40 focus:outline-none focus:ring-2 focus:ring-amber-300/50"
+    >
+      <div className="relative aspect-[2/3] overflow-hidden bg-[radial-gradient(circle_at_top,#292536,#0a0a10_68%)]">
+        {entry.channel.logo
+          ? <img src={entry.channel.logo} alt="" loading="lazy" className="h-full w-full object-cover" />
+          : <div className="flex h-full items-center justify-center text-3xl font-black text-white/15">{entry.channel.title.slice(0, 1)}</div>}
+        <div className="absolute inset-x-0 bottom-0 h-1 bg-white/15">
+          <div className="h-full bg-amber-300" style={{ width: `${percent}%` }} />
+        </div>
+      </div>
+      <div className="p-2.5">
+        <div className="line-clamp-2 text-xs font-black leading-tight text-white">{entry.channel.title}</div>
+        <div className="mt-1 text-[10px] text-ink-400">{formatPlaybackClock(entry.position)} de {formatPlaybackClock(entry.duration)}</div>
+      </div>
+    </button>
   )
 }

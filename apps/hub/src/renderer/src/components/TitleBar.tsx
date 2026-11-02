@@ -1,4 +1,4 @@
-import { Maximize2, Minus, X } from 'lucide-react'
+import { Maximize2, Menu, Minus, Search, X } from 'lucide-react'
 import { useState } from 'react'
 import type { Channel } from '@/types'
 import { backendHost } from '@/api/client'
@@ -27,10 +27,10 @@ export default function TitleBar({ nowPlaying, onSearch, onToggleSidebar }: Prop
         {onToggleSidebar && (
           <button
             onClick={onToggleSidebar}
-            className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg border border-white/10 text-ink-300 transition hover:border-violet-400/30 hover:bg-violet-500/10 hover:text-white focus:outline-none focus:ring-2 focus:ring-violet-500/40 ipadLandscape:hidden"
+            className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg border border-white/10 text-ink-300 transition hover:border-violet-400/30 hover:bg-violet-500/10 hover:text-white focus:outline-none focus:ring-2 focus:ring-violet-500/40 md:hidden"
             aria-label="Abrir/fechar menu lateral"
           >
-            ☰
+            <Menu size={16} aria-hidden="true" />
           </button>
         )}
         <BrandMark className="h-6 w-6 flex-shrink-0 rounded-md" />
@@ -41,31 +41,36 @@ export default function TitleBar({ nowPlaying, onSearch, onToggleSidebar }: Prop
       </div>
 
       <div className="no-drag flex min-w-0 flex-1 justify-center">
-        {nowPlaying ? (
-          <div className="hidden max-w-full items-center gap-2 rounded-lg border border-emerald-400/20 bg-emerald-400/[0.08] px-3 py-1.5 md:flex">
-            <div className="h-1.5 w-1.5 flex-shrink-0 rounded-full bg-emerald-300 animate-pulse" />
-            <span className="truncate text-xs text-emerald-100">
-              <span className="font-black uppercase tracking-wider text-emerald-300">Ao vivo </span>
-              {nowPlaying.title}
-            </span>
-          </div>
-        ) : onSearch ? (
-          <button
-            onClick={onSearch}
-            className="hidden h-8 w-[clamp(180px,28vw,320px)] max-w-full items-center gap-2 rounded-lg border border-white/10 bg-black/20 px-3 text-left text-[11px] text-ink-500 transition hover:border-violet-400/35 hover:bg-violet-500/[0.07] hover:text-ink-300 focus:outline-none focus:ring-2 focus:ring-violet-500/40 md:flex"
-            title="Buscar canais (/ ou Ctrl K)"
-            aria-label="Buscar canais"
-          >
-            <span className="text-violet-300">⌕</span>
-            <span className="flex-1">Buscar canais</span>
-            <kbd className="rounded border border-white/10 bg-white/[0.035] px-1.5 py-0.5 font-mono text-[9px] text-ink-600">/</kbd>
-          </button>
-        ) : null}
+        {/* Busca global única do app (a sidebar só repete em telas estreitas).
+            Fica disponível também durante a reprodução, ao lado do chip. */}
+        <div className="flex min-w-0 items-center gap-2">
+          {onSearch && (
+            <button
+              onClick={onSearch}
+              className="hidden h-8 w-[clamp(160px,24vw,300px)] max-w-full items-center gap-2 rounded-lg border border-white/10 bg-black/20 px-3 text-left text-[11px] text-ink-400 transition hover:border-violet-400/35 hover:bg-violet-500/[0.07] hover:text-ink-200 focus:outline-none focus:ring-2 focus:ring-violet-500/40 md:flex"
+              title="Buscar canais (/ ou Ctrl K)"
+              aria-label="Buscar canais"
+            >
+              <Search size={13} className="text-violet-300" aria-hidden="true" />
+              <span className="flex-1">Buscar canais</span>
+              <kbd className="rounded border border-white/10 bg-white/[0.035] px-1.5 py-0.5 font-mono text-[9px] text-ink-400">/</kbd>
+            </button>
+          )}
+          {nowPlaying && (
+            <div className="hidden min-w-0 max-w-[28vw] items-center gap-2 rounded-lg border border-emerald-400/20 bg-emerald-400/[0.08] px-3 py-1.5 desktop:flex">
+              <div className="h-1.5 w-1.5 flex-shrink-0 rounded-full bg-emerald-300 animate-pulse" />
+              <span className="truncate text-xs text-emerald-100">
+                <span className="font-black uppercase tracking-wider text-emerald-300">Ao vivo </span>
+                {nowPlaying.title}
+              </span>
+            </div>
+          )}
+        </div>
       </div>
 
       <div className="no-drag flex min-w-0 flex-1 items-center justify-end gap-3">
         <div
-          className="hidden max-w-44 items-center gap-1.5 truncate rounded-lg border border-white/[0.08] bg-black/20 px-2.5 py-1 font-mono text-[10px] text-ink-500 desktop:flex"
+          className="hidden max-w-44 items-center gap-1.5 truncate rounded-lg border border-white/[0.08] bg-black/20 px-2.5 py-1 font-mono text-[10px] text-ink-400 desktop:flex"
           title={`Backend local: ${backendHost()}`}
         >
           <span className="h-1.5 w-1.5 flex-shrink-0 rounded-full bg-emerald-400" />

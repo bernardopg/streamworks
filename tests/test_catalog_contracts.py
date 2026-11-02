@@ -422,6 +422,8 @@ class TestLiveEndpointsContract:
                 headers={"Host": f"127.0.0.1:{port}", "If-None-Match": etag},
             )
             response = connection.getresponse()
+            response.read()
+            connection.close()
             assert response.status == 304
 
     def test_catalog_v2_chunk_endpoint_returns_raw_bytes_with_etag(self, monkeypatch):

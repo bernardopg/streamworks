@@ -1,16 +1,22 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
-import { fetchBackendState, fetchCategories, fetchChannelGroups, fetchCategoryBrands } from '@/api/client'
+import { apiProbe, fetchBackendState, fetchCategories, fetchChannelGroups, fetchCategoryBrands } from '@/api/client'
 import type { Category, Channel, ChannelGroup } from '@/types'
 import { channelToGroup } from '@/lib/groups'
 
 vi.mock('@/api/client', () => ({
+  apiProbe: vi.fn().mockResolvedValue({ ok: true }),
   fetchBackendState: vi.fn(),
   fetchCategories: vi.fn(),
   fetchChannelGroups: vi.fn(),
   fetchCategoryBrands: vi.fn(),
+  fetchGuide: vi.fn().mockResolvedValue({ ok: true, ready: true, guide: {} }),
+  fetchPreferences: vi.fn().mockRejectedValue(new Error('sem rota')),
+  savePreferences: vi.fn(),
+  lookupChannelGroups: vi.fn().mockResolvedValue({}),
+  apiBase: () => '',
 }))
 
 function channel(id: string, title: string): Channel {
@@ -81,9 +87,20 @@ vi.mock('@/components/CategoryRow', () => ({
 }))
 
 vi.mock('@/components/VideoPlayer', () => ({
-  default: ({ channel, onClose }: { channel: Channel; onClose: () => void }) => (
-    <div role="dialog" aria-label={`Player mock ${channel.title}`}>
+  default: ({ channel, onClose, onZap, onLastChannel, onToggleMinimize, minimized }: {
+    channel: Channel
+    onClose: () => void
+    onZap?: (direction: 1 | -1) => void
+    onLastChannel?: () => void
+    onToggleMinimize?: () => void
+    minimized?: boolean
+  }) => (
+    <div role="dialog" aria-label={`Player mock ${channel.title}`} data-minimized={minimized ? 'true' : 'false'}>
       <button onClick={onClose}>Close player</button>
+      {onZap && <button onClick={() => onZap(1)}>Zap next</button>}
+      {onZap && <button onClick={() => onZap(-1)}>Zap previous</button>}
+      {onLastChannel && <button onClick={onLastChannel}>Last channel</button>}
+      <button onClick={onToggleMinimize}>Toggle mini</button>
     </div>
   ),
 }))
@@ -124,14 +141,20 @@ vi.mock('@/components/DebugPanel', () => ({ default: () => <div>Debug panel</div
 vi.mock('@/components/SettingsPanel', () => ({ default: () => <div>Settings panel</div> }))
 vi.mock('@/components/ProfilePanel', () => ({ default: () => <div>Profile panel</div> }))
 vi.mock('@/components/HubPanel', () => ({
-  default: ({ onNavigate }: { onNavigate: (slug: string) => void }) => (
-    <button onClick={() => onNavigate('destaque')}>Abrir biblioteca pelo Hub</button>
+  default: ({ onNavigate, history = [] }: { onNavigate: (slug: string) => void; history?: Channel[] }) => (
+    <div>
+      <button onClick={() => onNavigate('destaque')}>Abrir biblioteca pelo Hub</button>
+      <span>Hub recentes {history.length}</span>
+    </div>
   ),
 }))
 
 describe('App', () => {
   beforeEach(() => {
     vi.resetAllMocks()
+    // A rota vive no hash; sem isto um teste começa onde o anterior parou.
+    window.history.replaceState(null, '', '#/hub')
+    localStorage.clear()
     window.electron = {
       mpvCheck: vi.fn().mockResolvedValue({ available: true }),
     } as Window['electron']
@@ -150,6 +173,7 @@ describe('App', () => {
       groups: [groupOf(opts.category ?? 'generic', `${opts.category ?? 'Generic'} Canal`)],
     }))
     vi.mocked(fetchCategoryBrands).mockResolvedValue({ ok: true, category: '', brands: [] })
+    vi.mocked(apiProbe).mockResolvedValue({ ok: true })
   })
 
   it('carrega categorias sem hero, abre player pelo card e fecha pelo Escape', async () => {
@@ -245,4 +269,65 @@ describe('App', () => {
 
     await user.click(within(sidebar).getByRole('button', { name: 'Destaque' }))
   })
+
+  it('zapeia pela grade, volta ao último canal e mantém atalhos com o mini-player', async () => {
+    const user = userEvent.setup()
+    vi.mocked(fetchChannelGroups).mockImplementation(async () => ({
+      ok: true,
+      total: 2,
+      offset: 0,
+      limit: 60,
+      groups: [groupOf('a', 'Alfa Canal'), groupOf('b', 'Beta Canal')],
+    }))
+    render(<App />)
+    await user.click(screen.getByRole('button', { name: /abrir biblioteca pelo hub/i }))
+    await user.click(await screen.findByRole('button', { name: /assistir alfa canal/i }, { timeout: 4000 }))
+    expect(screen.getByRole('dialog', { name: /player mock alfa canal/i })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Last channel' })).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Zap next' }))
+    expect(screen.getByRole('dialog', { name: /player mock beta canal/i })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Zap next' }))
+    expect(screen.getByRole('dialog', { name: /player mock alfa canal/i })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Zap previous' }))
+    expect(screen.getByRole('dialog', { name: /player mock beta canal/i })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Last channel' }))
+    expect(screen.getByRole('dialog', { name: /player mock alfa canal/i })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Toggle mini' }))
+    expect(screen.getByRole('dialog', { name: /player mock/i })).toHaveAttribute('data-minimized', 'true')
+    await user.keyboard('/')
+    expect(screen.getByRole('dialog', { name: /search mock/i })).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog', { name: /search mock/i })).not.toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    expect(screen.getByRole('dialog', { name: /player mock/i })).toBeInTheDocument()
+    await user.keyboard('{Control>}k{/Control}')
+    expect(screen.getByRole('dialog', { name: /search mock/i })).toBeInTheDocument()
+  })
+
+  it('não pré-busca categorias no boot e carrega só a aberta', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await waitFor(() => expect(fetchCategories).toHaveBeenCalled())
+    await new Promise(resolve => setTimeout(resolve, 400))
+    expect(fetchChannelGroups).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: /abrir biblioteca pelo hub/i }))
+    await waitFor(() => expect(fetchChannelGroups).toHaveBeenCalledWith(expect.objectContaining({ category: 'destaque' })))
+    expect(vi.mocked(fetchChannelGroups).mock.calls.every(call => call[0].category === 'destaque')).toBe(true)
+  })
+
+  it('mantém o mesmo estado quando o poll do backend não mudou', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      render(<App />)
+      await waitFor(() => expect(fetchCategories).toHaveBeenCalled())
+      await act(async () => { await vi.advanceTimersByTimeAsync(10_500) })
+      expect(fetchBackendState).toHaveBeenCalledTimes(2)
+      expect(screen.getByText('Hub recentes 0')).toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })
+

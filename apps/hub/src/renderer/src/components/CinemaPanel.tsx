@@ -3,6 +3,10 @@ import { Clapperboard, Film, Layers3, Play, Search, Star, Tv2, X } from 'lucide-
 import { fetchVodEpisodes, fetchVodMovies, fetchVodRecordings, fetchVodSeries, fetchVodSummary } from '@/api/client'
 import type { Channel, VodItem, VodMeta, VodSeries, VodSummary } from '@/types'
 import { countryFlag, countryName } from '@/lib/country'
+import { formatPlaybackClock } from '@/lib/format'
+import { useAppContext } from '@/context/AppContext'
+import type { VodProgress } from '@/lib/library'
+import FilterDropdown from './FilterDropdown'
 
 interface Props {
   onPlay: (channel: Channel) => void
@@ -92,6 +96,31 @@ export default function CinemaPanel({ onPlay }: Props) {
   const [loadingMore, setLoadingMore] = useState(false)
   const [error, setError] = useState('')
   const listRequestRef = useRef(0)
+  const { continueWatching } = useAppContext()
+  const resumable = useMemo(
+    () => continueWatching.filter(entry => ['movie', 'episode', 'recording'].includes(entry.channel.catalog?.kind ?? '')),
+    [continueWatching],
+  )
+  // Abas sem títulos somem depois que o resumo chega ("0 programas" não ajuda).
+  const tabCounts: Record<Tab, number> = { movies: summary.movies, series: summary.series, recordings: summary.recordings }
+  const tabVisible = (value: Tab) => summaryLoading || tabCounts[value] > 0
+  const countryOptions = useMemo(() => summary.countries.map(facet => ({
+    value: facet.value,
+    label: countryName(facet.value) ?? facet.value,
+    icon: countryFlag(facet.value) ?? undefined,
+    count: facet.count,
+  })), [summary.countries])
+  const genreOptions = useMemo(
+    () => summary.genres.map(facet => ({ value: facet.value, label: facet.value, count: facet.count })),
+    [summary.genres],
+  )
+
+  useEffect(() => {
+    if (summaryLoading || tabCounts[tab] > 0) return
+    const firstWithTitles = (['movies', 'series', 'recordings'] as Tab[]).find(value => tabCounts[value] > 0)
+    if (firstWithTitles) setTab(firstWithTitles)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [summaryLoading, summary.movies, summary.series, summary.recordings])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -169,56 +198,62 @@ export default function CinemaPanel({ onPlay }: Props) {
 
   return (
     <div className="min-h-full bg-[#08080d] pb-16 text-white">
-      <section className="relative isolate min-h-[280px] overflow-hidden border-b border-white/10 px-[var(--page-pad)] py-10 sm:min-h-[340px] sm:py-14">
+      {/* Hero compacto: o catálogo aparece já na primeira dobra. */}
+      <section className="relative isolate overflow-hidden border-b border-white/10 px-[var(--page-pad)] py-4 sm:py-8">
         {hero && (
-          <img src={hero.src} alt="" className={`absolute inset-0 -z-20 h-full w-full object-cover ${hero.backdrop ? 'object-top opacity-35' : 'opacity-20 blur-sm scale-105'}`} />
+          <img src={hero.src} alt="" className={`absolute inset-0 -z-20 h-full w-full object-cover ${hero.backdrop ? 'object-top opacity-25' : 'opacity-15 blur-sm scale-105'}`} />
         )}
-        <div className="absolute inset-0 -z-10 bg-[radial-gradient(circle_at_78%_10%,rgba(245,158,11,0.18),transparent_34%),linear-gradient(90deg,#08080d_12%,rgba(8,8,13,0.80)_58%,#08080d)]" />
-        <div className="mx-auto flex max-w-[1600px] flex-col justify-end">
-          <div className="mb-4 flex items-center gap-2 text-xs font-black uppercase tracking-[0.28em] text-amber-300">
-            <Clapperboard size={18} /> StreamWorks Cinema
+        <div className="absolute inset-0 -z-10 bg-[radial-gradient(circle_at_78%_10%,rgba(245,158,11,0.16),transparent_34%),linear-gradient(90deg,#08080d_12%,rgba(8,8,13,0.82)_58%,#08080d)]" />
+        <div className="mx-auto flex max-w-[1600px] flex-wrap items-end justify-between gap-4">
+          <div>
+            <div className="mb-2 flex items-center gap-2 text-[10px] font-black uppercase tracking-[0.24em] text-amber-300 sm:text-xs sm:tracking-[0.28em]">
+              <Clapperboard size={18} /> StreamWorks Cinema
+            </div>
+            <h1 className="text-2xl font-black leading-none tracking-[-0.035em] sm:text-4xl">
+              Filmes, séries e programas
+            </h1>
           </div>
-          <h1 className="max-w-3xl text-4xl font-black leading-[0.95] tracking-[-0.045em] sm:text-6xl">
-            Histórias para assistir<br /><span className="text-amber-300">no seu tempo.</span>
-          </h1>
-          <p className="mt-5 max-w-xl text-sm leading-relaxed text-ink-400 sm:text-base">
-            Filmes, séries e programas gravados vivem em um catálogo próprio, sem interferir nos canais ao vivo.
-          </p>
-          <div className="mt-7 flex flex-wrap gap-2">
-            <Metric icon={<Film size={15} />} value={summary.movies} label="filmes" />
-            <Metric icon={<Tv2 size={15} />} value={summary.series} label="séries" />
-            <Metric icon={<Layers3 size={15} />} value={summary.episodes} label="episódios" />
-            <Metric icon={<Play size={15} />} value={summary.recordings} label="programas" />
+          <div className="hidden flex-wrap gap-2 sm:flex">
+            {summary.movies > 0 && <Metric icon={<Film size={15} />} value={summary.movies} label="filmes" />}
+            {summary.series > 0 && <Metric icon={<Tv2 size={15} />} value={summary.series} label="séries" />}
+            {summary.episodes > 0 && <Metric icon={<Layers3 size={15} />} value={summary.episodes} label="episódios" />}
+            {summary.recordings > 0 && <Metric icon={<Play size={15} />} value={summary.recordings} label="programas" />}
           </div>
         </div>
       </section>
 
-      <section className="mx-auto max-w-[1600px] px-[var(--page-pad)] py-7">
+      {resumable.length > 0 && (
+        <section className="mx-auto max-w-[1600px] px-[var(--page-pad)] pt-6" aria-label="Continuar assistindo">
+          <h2 className="mb-3 text-sm font-black text-white">Continuar assistindo</h2>
+          <div className="flex gap-3 overflow-x-auto pb-2">
+            {resumable.slice(0, 12).map(entry => <ResumePoster key={entry.channel.id} entry={entry} onPlay={() => onPlay(entry.channel)} />)}
+          </div>
+        </section>
+      )}
+
+      <section className="mx-auto max-w-[1600px] px-[var(--page-pad)] py-5 sm:py-7">
         <div className="mb-6 flex flex-col gap-4 border-b border-white/10 pb-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex rounded-xl border border-white/10 bg-black/30 p-1">
-              <TabButton active={tab === 'movies'} onClick={() => { setTab('movies'); setSelectedSeries(null) }} icon={<Film size={16} />}>Filmes</TabButton>
-              <TabButton active={tab === 'series'} onClick={() => setTab('series')} icon={<Tv2 size={16} />}>Séries</TabButton>
-              <TabButton active={tab === 'recordings'} onClick={() => { setTab('recordings'); setSelectedSeries(null) }} icon={<Play size={16} />}>Programas</TabButton>
+              {tabVisible('movies') && <TabButton active={tab === 'movies'} onClick={() => { setTab('movies'); setSelectedSeries(null) }} icon={<Film size={16} />}>Filmes</TabButton>}
+              {tabVisible('series') && <TabButton active={tab === 'series'} onClick={() => setTab('series')} icon={<Tv2 size={16} />}>Séries</TabButton>}
+              {tabVisible('recordings') && <TabButton active={tab === 'recordings'} onClick={() => { setTab('recordings'); setSelectedSeries(null) }} icon={<Play size={16} />}>Programas</TabButton>}
             </div>
-            <div className="font-mono text-xs text-ink-600">{compact(total)} títulos</div>
+            <div className="hidden font-mono text-xs text-ink-400 sm:block">{compact(total)} títulos</div>
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-[minmax(240px,1fr)_180px_220px]">
-            <label className="relative">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+            <label className="relative min-w-0 flex-1">
               <span className="sr-only">Buscar no Cinema</span>
-              <Search size={16} className="pointer-events-none absolute left-3 top-3.5 text-ink-600" />
-              <input value={query} onChange={event => setQuery(event.target.value)} placeholder={`Buscar em ${title.toLowerCase()}`} className="min-h-11 w-full rounded-xl border border-white/10 bg-black/25 pl-10 pr-10 text-sm outline-none transition placeholder:text-ink-700 focus:border-amber-400/45 focus:ring-2 focus:ring-amber-400/15" />
+              <Search size={16} className="pointer-events-none absolute left-3 top-3.5 text-ink-500" />
+              <input value={query} onChange={event => setQuery(event.target.value)} placeholder={`Buscar em ${title.toLowerCase()}`} className="min-h-11 w-full rounded-xl border border-white/10 bg-black/25 pl-10 pr-10 text-sm outline-none transition placeholder:text-ink-500 focus:border-amber-400/45 focus:ring-2 focus:ring-amber-400/15" />
               {query && <button onClick={() => setQuery('')} aria-label="Limpar busca" className="absolute right-2 top-2 flex h-7 w-7 items-center justify-center text-ink-500 hover:text-white"><X size={15} /></button>}
             </label>
-            <select value={country} onChange={event => setCountry(event.target.value)} className="min-h-11 rounded-xl border border-white/10 bg-[#101018] px-3 text-sm text-ink-300 outline-none focus:border-amber-400/45">
-              <option value="">Todos os países</option>
-              {summary.countries.map(facet => <option key={facet.value} value={facet.value}>{countryFlag(facet.value)} {countryName(facet.value) ?? facet.value} · {compact(facet.count)}</option>)}
-            </select>
-            <select value={genre} onChange={event => setGenre(event.target.value)} className="min-h-11 rounded-xl border border-white/10 bg-[#101018] px-3 text-sm text-ink-300 outline-none focus:border-amber-400/45">
-              <option value="">Todos os gêneros</option>
-              {summary.genres.map(facet => <option key={facet.value} value={facet.value}>{facet.value} · {compact(facet.count)}</option>)}
-            </select>
+            {/* Mesmo dropdown dos filtros do Ao vivo (antes, <select> nativo). */}
+            <div className="flex flex-wrap gap-2" role="group" aria-label="Filtros do Cinema">
+              {countryOptions.length > 0 && <FilterDropdown label="País" options={countryOptions} value={country} onChange={setCountry} />}
+              {genreOptions.length > 0 && <FilterDropdown label="Gênero" options={genreOptions} value={genre} onChange={setGenre} />}
+            </div>
           </div>
         </div>
 
@@ -231,7 +266,7 @@ export default function CinemaPanel({ onPlay }: Props) {
 
         {loading ? <PosterSkeleton /> : (
           <>
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 desktop:grid-cols-5 min-[1500px]:grid-cols-6">
+            <div className="grid grid-cols-3 gap-2 sm:gap-3 md:grid-cols-4 desktop:grid-cols-5 min-[1500px]:grid-cols-6">
               {tab === 'series'
                 ? series.map(item => <SeriesCard key={item.id} item={item} onClick={() => setSelectedSeries(item)} />)
                 : (tab === 'movies' ? movies : recordings).map(item => <PosterCard key={item.id} item={item} onClick={() => tab === 'movies' ? setSelectedMovie(item) : onPlay(asChannel(item, 'recording'))} />)}
@@ -248,13 +283,26 @@ export default function CinemaPanel({ onPlay }: Props) {
         )}
       </section>
 
-      <p className="mx-auto max-w-[1600px] px-[var(--page-pad)] text-[11px] leading-relaxed text-ink-700">
+      <p className="mx-auto max-w-[1600px] px-[var(--page-pad)] text-[11px] leading-relaxed text-ink-500">
         Capas, sinopses e fichas técnicas: <a href="https://www.themoviedb.org" target="_blank" rel="noreferrer" className="text-ink-500 underline-offset-2 hover:underline">TMDB</a>. Este produto usa a API do TMDB, mas não é endossado nem certificado pelo TMDB.
       </p>
 
       {selectedMovie && <TitleDrawer item={selectedMovie} onClose={() => setSelectedMovie(null)} onPlay={() => { setSelectedMovie(null); onPlay(asChannel(selectedMovie, 'movie')) }} />}
       {selectedSeries && <SeriesDrawer series={selectedSeries} onClose={() => setSelectedSeries(null)} onPlay={item => { setSelectedSeries(null); onPlay(asChannel(item, 'episode')) }} />}
     </div>
+  )
+}
+
+function ResumePoster({ entry, onPlay }: { entry: VodProgress; onPlay: () => void }) {
+  const percent = Math.min(100, Math.round((entry.position / entry.duration) * 100))
+  return (
+    <button onClick={onPlay} aria-label={`Continuar ${entry.channel.title}`} className="group w-36 flex-shrink-0 overflow-hidden rounded-xl border border-white/[0.08] bg-[#101018] text-left transition hover:border-amber-300/40 focus:outline-none focus:ring-2 focus:ring-amber-300/50">
+      <div className="relative aspect-[2/3] overflow-hidden">
+        <PosterImage logo={entry.channel.logo} title={entry.channel.title} sizes="144px" />
+        <div className="absolute inset-x-0 bottom-0 h-1 bg-white/15"><div className="h-full bg-amber-300" style={{ width: `${percent}%` }} /></div>
+      </div>
+      <div className="p-2.5"><div className="line-clamp-2 text-xs font-black leading-tight">{entry.channel.title}</div><div className="mt-1 text-[10px] text-ink-400">Parou em {formatPlaybackClock(entry.position)}</div></div>
+    </button>
   )
 }
 
@@ -292,7 +340,7 @@ function PosterCard({ item, onClick }: { item: VodItem; onClick: () => void }) {
   return (
     <button onClick={onClick} aria-label={item.title} className="group overflow-hidden rounded-xl border border-white/[0.08] bg-[#101018] text-left transition hover:-translate-y-1 hover:border-amber-300/40 hover:shadow-[0_18px_50px_rgba(0,0,0,.45)] focus:outline-none focus:ring-2 focus:ring-amber-300/50">
       <div className="relative aspect-[2/3] overflow-hidden"><PosterImage logo={item.logo} title={title} meta={item.meta} /><div className="absolute inset-0 bg-gradient-to-t from-black via-transparent to-transparent" /><span className="absolute bottom-3 left-3 flex h-11 w-11 items-center justify-center rounded-full bg-amber-300 text-black opacity-0 shadow-xl transition group-hover:opacity-100"><Play size={18} fill="currentColor" /></span>{item.quality && <span className="absolute right-2 top-2 rounded-md bg-black/70 px-1.5 py-0.5 font-mono text-[10px] text-amber-200">{item.quality}</span>}<PosterBadges item={item} /></div>
-      <div className="p-3"><h3 className="line-clamp-2 min-h-10 text-sm font-black leading-tight">{title}</h3><div className="mt-2 flex items-center gap-1.5 text-[11px] text-ink-600"><span>{item.meta?.year ?? item.year ?? '—'}</span><span>·</span><span className="truncate">{item.meta?.genres[0] || item.genre || 'Filme'}</span></div></div>
+      <div className="p-2 sm:p-3"><h3 className="line-clamp-2 min-h-8 text-xs font-black leading-tight sm:min-h-10 sm:text-sm">{title}</h3><div className="mt-2 flex items-center gap-1.5 text-[11px] text-ink-500"><span>{item.meta?.year ?? item.year ?? '—'}</span><span>·</span><span className="truncate">{item.meta?.genres[0] || item.genre || 'Filme'}</span></div></div>
     </button>
   )
 }
@@ -302,7 +350,7 @@ function SeriesCard({ item, onClick }: { item: VodSeries; onClick: () => void })
   return (
     <button onClick={onClick} aria-label={item.title} className="group overflow-hidden rounded-xl border border-white/[0.08] bg-[#101018] text-left transition hover:-translate-y-1 hover:border-violet-300/40 focus:outline-none focus:ring-2 focus:ring-violet-300/50">
       <div className="relative aspect-[2/3] overflow-hidden"><PosterImage logo={item.logo} title={title} meta={item.meta} /><div className="absolute inset-0 bg-gradient-to-t from-black via-transparent to-transparent" /><span className="absolute bottom-3 left-3 rounded-full border border-white/15 bg-black/70 px-3 py-1.5 text-xs font-black text-white">Ver episódios</span><PosterBadges item={item} /></div>
-      <div className="p-3"><h3 className="line-clamp-2 min-h-10 text-sm font-black leading-tight">{title}</h3><div className="mt-2 truncate text-[11px] text-ink-600">{item.meta?.seasons ?? item.season_count} temp. · {item.episode_count} ep.{item.meta?.genres[0] ? ` · ${item.meta.genres[0]}` : ''}</div></div>
+      <div className="p-2 sm:p-3"><h3 className="line-clamp-2 min-h-8 text-xs font-black leading-tight sm:min-h-10 sm:text-sm">{title}</h3><div className="mt-2 truncate text-[11px] text-ink-500">{item.meta?.seasons ?? item.season_count} temp. · {item.episode_count} ep.{item.meta?.genres[0] ? ` · ${item.meta.genres[0]}` : ''}</div></div>
     </button>
   )
 }
@@ -330,17 +378,17 @@ function MetaDetails({ meta, audio, accent }: { meta?: VodMeta | null; audio?: s
     <div className="space-y-5">
       <div className="flex flex-wrap items-center gap-2 text-xs text-ink-400">
         {meta?.certification && <span title="Classificação indicativa" className={`rounded px-1.5 py-0.5 font-mono text-[11px] font-black ${CERTIFICATION_STYLE[meta.certification] ?? 'border border-white/20 text-white'}`}>{meta.certification}</span>}
-        {facts.map((fact, index) => <span key={String(fact)}>{index > 0 && <span className="mr-2 text-ink-700">·</span>}{fact}</span>)}
+        {facts.map((fact, index) => <span key={String(fact)}>{index > 0 && <span className="mr-2 text-ink-500">·</span>}{fact}</span>)}
         {audio && AUDIO_TEXT[audio] && <span className="rounded-md border border-white/15 px-1.5 py-0.5 text-[11px] font-bold text-white/80">{AUDIO_TEXT[audio]}</span>}
       </div>
       {!!meta?.genres.length && <div className="flex flex-wrap gap-2">{meta.genres.map(genre => <span key={genre} className={`rounded-full border px-3 py-1 text-xs ${chip}`}>{genre}</span>)}</div>}
-      {scores.length > 0 && <div className="flex flex-wrap gap-2">{scores.map(([label, value]) => <div key={label} className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2"><div className="text-[10px] font-black uppercase tracking-[0.18em] text-ink-600">{label}</div><div className="mt-0.5 flex items-center gap-1 text-lg font-black text-white">{label === 'IMDb' && <Star size={14} className="text-amber-300" fill="currentColor" />}{value}</div></div>)}</div>}
+      {scores.length > 0 && <div className="flex flex-wrap gap-2">{scores.map(([label, value]) => <div key={label} className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2"><div className="text-[10px] font-black uppercase tracking-[0.18em] text-ink-500">{label}</div><div className="mt-0.5 flex items-center gap-1 text-lg font-black text-white">{label === 'IMDb' && <Star size={14} className="text-amber-300" fill="currentColor" />}{value}</div></div>)}</div>}
       {meta?.overview && <p className="text-sm leading-relaxed text-ink-300">{meta.overview}</p>}
-      {!!meta?.directors.length && <div className="text-xs text-ink-500"><span className="font-black uppercase tracking-[0.18em] text-ink-600">{meta.seasons ? 'Criação' : 'Direção'}</span> <span className="ml-2 text-ink-300">{meta.directors.join(', ')}</span></div>}
+      {!!meta?.directors.length && <div className="text-xs text-ink-500"><span className="font-black uppercase tracking-[0.18em] text-ink-500">{meta.seasons ? 'Criação' : 'Direção'}</span> <span className="ml-2 text-ink-300">{meta.directors.join(', ')}</span></div>}
       {!!meta?.cast.length && (
         <div>
-          <div className="mb-3 text-[10px] font-black uppercase tracking-[0.18em] text-ink-600">Elenco</div>
-          <div className="flex gap-3 overflow-x-auto pb-2">{meta.cast.map(person => <div key={`${person.name}-${person.character}`} className="w-20 flex-shrink-0 text-center"><div className="mx-auto h-16 w-16 overflow-hidden rounded-full bg-white/[0.06]">{person.profile_path ? <img src={tmdbImage(person.profile_path, 'w185')} alt="" loading="lazy" className="h-full w-full object-cover" /> : <div className="flex h-full items-center justify-center text-lg font-black text-white/20">{person.name.slice(0, 1)}</div>}</div><div className="mt-2 line-clamp-2 text-[11px] font-bold leading-tight text-ink-300">{person.name}</div>{person.character && <div className="mt-0.5 line-clamp-1 text-[10px] text-ink-600">{person.character}</div>}</div>)}</div>
+          <div className="mb-3 text-[10px] font-black uppercase tracking-[0.18em] text-ink-500">Elenco</div>
+          <div className="flex gap-3 overflow-x-auto pb-2">{meta.cast.map(person => <div key={`${person.name}-${person.character}`} className="w-20 flex-shrink-0 text-center"><div className="mx-auto h-16 w-16 overflow-hidden rounded-full bg-white/[0.06]">{person.profile_path ? <img src={tmdbImage(person.profile_path, 'w185')} alt="" loading="lazy" className="h-full w-full object-cover" /> : <div className="flex h-full items-center justify-center text-lg font-black text-white/20">{person.name.slice(0, 1)}</div>}</div><div className="mt-2 line-clamp-2 text-[11px] font-bold leading-tight text-ink-300">{person.name}</div>{person.character && <div className="mt-0.5 line-clamp-1 text-[10px] text-ink-500">{person.character}</div>}</div>)}</div>
         </div>
       )}
     </div>
@@ -428,14 +476,14 @@ function SeriesDrawer({ series, onClose, onPlay }: { series: VodSeries; onClose:
         <header className="sticky top-0 z-10 flex items-start gap-4 border-b border-white/10 bg-[#0b0b12]/95 p-5 backdrop-blur-xl"><div className="h-24 w-16 flex-shrink-0 overflow-hidden rounded-lg"><PosterImage logo={series.logo} title={title} meta={series.meta} sizes="64px" /></div><div className="min-w-0 flex-1"><div className="text-[10px] font-black uppercase tracking-[0.22em] text-violet-300">Série</div><h2 className="mt-1 text-2xl font-black leading-tight">{title}</h2><div className="mt-2 text-xs text-ink-500">{series.season_count} temporadas · {series.episode_count} episódios{series.meta?.status ? ` · ${series.meta.status}` : ''}</div></div><button onClick={onClose} aria-label="Fechar série" className="flex h-11 w-11 items-center justify-center rounded-xl border border-white/10 text-ink-400 hover:text-white"><X /></button></header>
         <Backdrop meta={series.meta} />
         {(series.meta || series.audio) && <div className="border-b border-white/10 p-5"><MetaDetails meta={series.meta} audio={series.audio} accent="violet" /></div>}
-        <div className="p-5"><div className="mb-5 flex gap-2 overflow-x-auto">{seasons.map(item => <button key={item.season} onClick={() => void loadSeason(item.season)} aria-pressed={season === item.season} className={`min-h-10 flex-shrink-0 rounded-lg px-4 text-xs font-black ${season === item.season ? 'bg-violet-500 text-white' : 'border border-white/10 text-ink-400'}`}>Temporada {item.season} <span className="opacity-60">({item.episode_count})</span></button>)}</div>{loading ? <div className="py-16 text-center text-sm text-ink-500">Carregando episódios…</div> : error ? <div className="py-16 text-center" role="alert"><p className="text-sm text-red-200">{error}</p><button onClick={() => void loadSeason(season)} className="mt-4 min-h-10 rounded-lg border border-red-300/20 px-4 text-xs font-black text-red-100">Tentar novamente</button></div> : items.length === 0 ? <div className="py-16 text-center text-sm text-ink-500">Nenhum episódio encontrado nesta temporada.</div> : <div className="space-y-2">{items.map(item => <button key={item.id} onClick={() => onPlay(item)} className="group flex min-h-16 w-full items-center gap-4 rounded-xl border border-white/[0.07] bg-white/[0.025] p-3 text-left transition hover:border-violet-400/35 hover:bg-violet-500/10"><span className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-violet-500/15 text-violet-300 group-hover:bg-violet-500 group-hover:text-white"><Play size={14} fill="currentColor" /></span><span className="min-w-0 flex-1"><strong className="line-clamp-1 text-sm">{item.title}</strong><span className="mt-1 block text-[11px] text-ink-600">Episódio {item.episode ?? '—'} {item.quality ? `· ${item.quality}` : ''}</span></span></button>)}</div>}</div>
+        <div className="p-5"><div className="mb-5 flex gap-2 overflow-x-auto">{seasons.map(item => <button key={item.season} onClick={() => void loadSeason(item.season)} aria-pressed={season === item.season} className={`min-h-10 flex-shrink-0 rounded-lg px-4 text-xs font-black ${season === item.season ? 'bg-violet-500 text-white' : 'border border-white/10 text-ink-400'}`}>Temporada {item.season} <span className="opacity-60">({item.episode_count})</span></button>)}</div>{loading ? <div className="py-16 text-center text-sm text-ink-500">Carregando episódios…</div> : error ? <div className="py-16 text-center" role="alert"><p className="text-sm text-red-200">{error}</p><button onClick={() => void loadSeason(season)} className="mt-4 min-h-10 rounded-lg border border-red-300/20 px-4 text-xs font-black text-red-100">Tentar novamente</button></div> : items.length === 0 ? <div className="py-16 text-center text-sm text-ink-500">Nenhum episódio encontrado nesta temporada.</div> : <div className="space-y-2">{items.map(item => <button key={item.id} onClick={() => onPlay(item)} className="group flex min-h-16 w-full items-center gap-4 rounded-xl border border-white/[0.07] bg-white/[0.025] p-3 text-left transition hover:border-violet-400/35 hover:bg-violet-500/10"><span className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-violet-500/15 text-violet-300 group-hover:bg-violet-500 group-hover:text-white"><Play size={14} fill="currentColor" /></span><span className="min-w-0 flex-1"><strong className="line-clamp-1 text-sm">{item.title}</strong><span className="mt-1 block text-[11px] text-ink-500">Episódio {item.episode ?? '—'} {item.quality ? `· ${item.quality}` : ''}</span></span></button>)}</div>}</div>
       </aside>
     </div>
   )
 }
 
 function PosterSkeleton() {
-  return <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 desktop:grid-cols-5 min-[1500px]:grid-cols-6">{Array.from({ length: 12 }, (_, index) => <div key={index} className="skeleton aspect-[2/3] rounded-xl" />)}</div>
+  return <div className="grid grid-cols-3 gap-2 sm:gap-3 md:grid-cols-4 desktop:grid-cols-5 min-[1500px]:grid-cols-6">{Array.from({ length: 12 }, (_, index) => <div key={index} className="skeleton aspect-[2/3] rounded-xl" />)}</div>
 }
 
 function CinemaUnavailable({ error, onRetry }: { error?: string; onRetry?: () => void }) {

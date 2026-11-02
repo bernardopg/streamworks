@@ -18,7 +18,7 @@ identidade em um app nativo.
 
 ## Comece aqui
 
-Para desenvolver pelo checkout, use Python 3.11+, Node.js 24 e Bun 1.4.3.
+Para desenvolver pelo checkout, use Python 3.11+, Node.js 24 e Bun 1.4.4.
 Instale as dependências do Hub com `cd apps/hub && bun install --frozen-lockfile`;
 os scripts (`npm run ...`) continuam em Node. Os pacotes
 Linux já incluem o runtime Python do backend. FFmpeg é necessário para

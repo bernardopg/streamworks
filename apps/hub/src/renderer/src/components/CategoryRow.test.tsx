@@ -7,6 +7,7 @@ import CategoryRow from './CategoryRow'
 import { fetchChannelGroups } from '@/api/client'
 
 vi.mock('@/api/client', () => ({
+  apiProbe: vi.fn().mockResolvedValue({ ok: true }),
   fetchChannelGroups: vi.fn(),
 }))
 

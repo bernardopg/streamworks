@@ -14,7 +14,7 @@ function Metric({ value, label, accent }: { value: string; label: string; accent
   return (
     <div className="min-w-0 border-l border-white/10 pl-4 first:border-l-0 first:pl-0">
       <div className={`truncate text-lg font-black leading-none ${accent ?? 'text-white'}`}>{value}</div>
-      <div className="mt-1 text-[10px] font-bold uppercase tracking-[0.18em] text-ink-600">{label}</div>
+      <div className="mt-1 text-[10px] font-bold uppercase tracking-[0.18em] text-ink-500">{label}</div>
     </div>
   )
 }
@@ -45,7 +45,7 @@ export default function RunInsightsPanel({ backendReady }: Props) {
   if (!insights || !insights.ok) {
     return (
       <div className="flex flex-col gap-3 text-sm text-ink-500" aria-label="Insights do último run">
-        <p className="text-ink-600">
+        <p className="text-ink-500">
           Sem relatório de enriquecimento disponível. Os dados aparecem depois do
           primeiro pipeline run com categorias canônicas (D11) e herança de logo (D10).
         </p>
@@ -63,7 +63,7 @@ export default function RunInsightsPanel({ backendReady }: Props) {
   return (
     <div className="flex flex-col gap-5" aria-label="Insights do último run">
       {insights.date && (
-        <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-600">
+        <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-500">
           Run de {insights.date}
         </p>
       )}
@@ -92,7 +92,7 @@ export default function RunInsightsPanel({ backendReady }: Props) {
             <Metric value={formatCount(logos.adopted_logos)} label="adotadas" />
           </div>
           {logos.sibling_reuse_enabled && (
-            <p className="mt-2 text-xs text-ink-600">
+            <p className="mt-2 text-xs text-ink-500">
               Mesmo canal de outra fonte herdou a logo já verificada — sem nova requisição.
             </p>
           )}
@@ -119,14 +119,14 @@ export default function RunInsightsPanel({ backendReady }: Props) {
                       title={`${formatCount(count)} canais`}
                     >
                       <span className="font-semibold text-white">{name}</span>
-                      <span className="text-ink-600">{formatCount(count)}</span>
+                      <span className="text-ink-500">{formatCount(count)}</span>
                     </span>
                   ))}
                 </div>
               )}
             </>
           ) : (
-            <p className="text-xs text-ink-600">
+            <p className="text-xs text-ink-500">
               Categorias canônicas desligadas (<code className="text-ink-400">IPTV_CANONICAL_GROUPS=0</code>).
               O group-title exibido é o cru declarado por cada fonte.
             </p>

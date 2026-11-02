@@ -1,10 +1,12 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
+import { AlertTriangle, CircleDashed, Heart, History } from 'lucide-react'
 import { fetchBackendState, fetchCategories, fetchChannelGroups, fetchCategoryBrands } from '@/api/client'
-import type { BackendStateResponse, Category, Channel, ChannelGroup, PlayerState } from '@/types'
+import type { BackendStateResponse, Category, Channel, ChannelGroup, ChannelVariant, PlayerState } from '@/types'
 import { channelToGroup } from '@/lib/groups'
 import { AppContext } from '@/context/AppContext'
-import { useFavorites } from '@/hooks/useFavorites'
-import { useHistory } from '@/hooks/useHistory'
+import type { AppContextValue } from '@/context/AppContext'
+import { useLibrary } from '@/hooks/useLibrary'
+import { useFavoriteGroups } from '@/hooks/useFavoriteGroups'
 import Sidebar, { SYSTEM_SLUGS } from '@/components/Sidebar'
 import CategoryRow from '@/components/CategoryRow'
 import CategoryGrid from '@/components/CategoryGrid'
@@ -12,6 +14,7 @@ import EmptyState from '@/components/EmptyState'
 import VideoPlayer from '@/components/VideoPlayer'
 import SearchOverlay from '@/components/SearchOverlay'
 import TitleBar from '@/components/TitleBar'
+import MobileTabBar from '@/components/MobileTabBar'
 import OperationsPanel from '@/components/OperationsPanel'
 import DebugPanel from '@/components/DebugPanel'
 import SettingsPanel from '@/components/SettingsPanel'
@@ -63,6 +66,15 @@ function sortCategories(items: Category[]): Category[] {
   })
 }
 
+function sameBackendState(left: BackendStateResponse | null, right: BackendStateResponse): boolean {
+  return left !== null && JSON.stringify(left) === JSON.stringify(right)
+}
+
+/** Grupo da lista que contém o canal (pela variante ou pela chave). */
+function groupIndexOf(groups: ChannelGroup[], channel: Channel): number {
+  return groups.findIndex(group => group.key === channel.id || group.variants.some(variant => variant.id === channel.id))
+}
+
 function waitForRetry(ms: number, signal: AbortSignal): Promise<void> {
   if (signal.aborted) return Promise.resolve()
   return new Promise(resolve => {
@@ -77,9 +89,6 @@ function waitForRetry(ms: number, signal: AbortSignal): Promise<void> {
 }
 
 export default function App() {
-  const { favorites, isFavorite, toggle: toggleFavorite } = useFavorites()
-  const { history, push: pushHistory, remove: removeHistory, clear: clearHistory } = useHistory()
-
   const [categories, setCategories] = useState<Category[]>([])
   const sidebarPreferences = useSidebarPreferences(categories)
   const [activeCategory, setActiveCategory] = useState<string>(() => categoryFromRoute())
@@ -88,6 +97,10 @@ export default function App() {
   const [fullBrands, setFullBrands] = useState<Record<string, { brand: string; count: number }[]>>({})
   const [categoryData, setCategoryData] = useState<Map<string, CategoryData>>(new Map())
   const [player, setPlayer] = useState<PlayerState>({ channel: null, isOpen: false, mode: 'inline' })
+  // Lista da tela que abriu o player: base do zapping (canal anterior/próximo).
+  const [zapList, setZapList] = useState<ChannelGroup[]>([])
+  const [lastChannel, setLastChannel] = useState<{ channel: Channel; variants?: ChannelVariant[] } | null>(null)
+  const playerRef = useRef(player)
   const [searchOpen, setSearchOpen] = useState(false)
   const [backendReady, setBackendReady] = useState(false)
   const [backendBootstrapComplete, setBackendBootstrapComplete] = useState(false)
@@ -97,6 +110,15 @@ export default function App() {
   const requestedCategorySlugs = useRef<Set<string>>(new Set())
   const backendFailures = useRef(0)
   const backendRefreshInFlight = useRef<Promise<BackendRefreshResult> | null>(null)
+  const library = useLibrary(backendReady)
+  const { favorites, history, pushHistory, clearHistory } = library
+  const favoriteGroups = useFavoriteGroups(
+    library.favoriteEntries,
+    backendReady && (activeCategory === '__favorites__' || activeCategory === '__hub__'),
+    library.refreshFavorites,
+  )
+
+  useEffect(() => { playerRef.current = player }, [player])
 
   useEffect(() => {
     if (window.electron) {
@@ -114,7 +136,9 @@ export default function App() {
         const state = await fetchBackendState(signal)
         if (state.ok) {
           backendFailures.current = 0
-          setBackendState(state)
+          // Poll a cada 10 s: só troca o objeto quando algo mudou, senão a
+          // árvore inteira (e os cards) redesenhava sem motivo.
+          setBackendState(previous => (sameBackendState(previous, state) ? previous : state))
           setBackendReady(true)
           setError(null)
           if (!window.electron) setMpvAvailable(Boolean(state.mpv_available))
@@ -244,18 +268,14 @@ export default function App() {
     }
   }, [categories])
 
-  useEffect(() => {
-    if (!backendReady || categories.length === 0) return
-    const timers = categories.map((cat, i) =>
-      window.setTimeout(() => void loadCategory(cat.slug), i * 100)
-    )
-    return () => timers.forEach(timer => window.clearTimeout(timer))
-  }, [backendReady, categories, loadCategory])
-
+  // Só a categoria aberta (ou as fontes de uma categoria personalizada) é
+  // carregada. Antes o boot pré-buscava as 12 categorias: ~3,6 MB de JSON
+  // mesmo com o usuário parado na tela inicial.
   useEffect(() => {
     if (!backendReady || activeCategory.startsWith('__')) return
-    void loadCategory(activeCategory)
-  }, [activeCategory, backendReady, loadCategory])
+    const custom = sidebarPreferences.preferences.custom.find(item => customCategorySlug(item.id) === activeCategory)
+    for (const slug of custom?.sourceSlugs ?? [activeCategory]) void loadCategory(slug)
+  }, [activeCategory, backendReady, loadCategory, sidebarPreferences.preferences.custom])
 
   // Lista COMPLETA de marcas da categoria focada (a sidebar usa isto em vez de
   // derivar só da 1ª página de grupos carregada).
@@ -276,14 +296,38 @@ export default function App() {
     return () => cleanups.forEach(cleanup => cleanup?.())
   }, [activeCategory, backendReady, loadCategoryBrands, sidebarPreferences.preferences.custom])
 
-  const openPlayer = useCallback((channel: Channel, mode: 'inline' | 'mpv' = 'inline', variants?: import('@/types').ChannelVariant[]) => {
-    setPlayer({ channel, isOpen: true, mode, variants })
+  const openPlayer = useCallback((channel: Channel, mode: 'inline' | 'mpv' = 'inline', variants?: ChannelVariant[]) => {
+    const previous = playerRef.current
+    // "Último canal" só muda quando troca de canal, não de fonte do mesmo canal.
+    if (
+      previous.isOpen && previous.channel && previous.channel.id !== channel.id
+      && !(variants ?? []).some(variant => variant.id === previous.channel?.id)
+    ) {
+      setLastChannel({ channel: previous.channel, variants: previous.variants })
+    }
+    setPlayer(p => ({ channel, isOpen: true, mode, variants, minimized: p.isOpen ? p.minimized : false }))
     pushHistory(channel)
   }, [pushHistory])
 
   const closePlayer = useCallback(() => {
-    setPlayer(p => ({ ...p, isOpen: false, channel: null }))
+    setPlayer(p => ({ ...p, isOpen: false, channel: null, minimized: false }))
   }, [])
+
+  const toggleMinimized = useCallback(() => {
+    setPlayer(p => ({ ...p, minimized: !p.minimized }))
+  }, [])
+
+  const zapIndex = player.channel ? groupIndexOf(zapList, player.channel) : -1
+  const canZap = zapIndex >= 0 && zapList.length > 1
+  const zap = useCallback((direction: 1 | -1) => {
+    if (!canZap) return
+    const next = zapList[(zapIndex + direction + zapList.length) % zapList.length]
+    openPlayer(next.primary, 'inline', next.variant_count > 1 ? next.variants : undefined)
+  }, [canZap, openPlayer, zapIndex, zapList])
+
+  const goToLastChannel = useCallback(() => {
+    if (lastChannel) openPlayer(lastChannel.channel, 'inline', lastChannel.variants)
+  }, [lastChannel, openPlayer])
 
   const switchPlayerMode = useCallback((mode: 'inline' | 'mpv') => {
     setPlayer(p => p.mode === mode ? p : { ...p, mode })
@@ -297,22 +341,24 @@ export default function App() {
       // If a modal or control already handled it, don't double-handle.
       if (e.defaultPrevented) return
 
+      // Mini-player não captura o teclado: a navegação continua normal.
+      const playerFocused = player.isOpen && !player.minimized
       if (e.key === 'Escape') {
-        if (player.isOpen) { closePlayer(); return }
         if (searchOpen) { setSearchOpen(false); return }
+        if (playerFocused) { closePlayer(); return }
       }
-      if (e.key === '/' && !player.isOpen && !searchOpen) {
+      if (e.key === '/' && !playerFocused && !searchOpen) {
         e.preventDefault()
         setSearchOpen(true)
       }
-      if ((e.key === 'k' || e.key === 'K') && (e.ctrlKey || e.metaKey) && !player.isOpen && !searchOpen) {
+      if ((e.key === 'k' || e.key === 'K') && (e.ctrlKey || e.metaKey) && !playerFocused && !searchOpen) {
         e.preventDefault()
         setSearchOpen(true)
       }
     }
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
-  }, [player.isOpen, searchOpen, closePlayer])
+  }, [player.isOpen, player.minimized, searchOpen, closePlayer])
 
   const customCategoryData = useMemo(() => {
     const map = new Map<string, CategoryData>()
@@ -339,6 +385,18 @@ export default function App() {
     }
     return map
   }, [categoryData, sidebarPreferences.allCategories, sidebarPreferences.preferences.custom])
+
+  const historyGroups = useMemo(() => history.map(channelToGroup), [history])
+  useEffect(() => {
+    if (activeCategory === '__favorites__') setZapList(favoriteGroups)
+    else if (activeCategory === '__history__' || activeCategory === '__hub__') setZapList(historyGroups)
+  }, [activeCategory, favoriteGroups, historyGroups])
+
+  const contextValue = useMemo<AppContextValue>(() => ({
+    ...library,
+    nowPlaying: player.channel,
+    mpvAvailable,
+  }), [library, mpvAvailable, player.channel])
 
   const activeData = categoryData.get(activeCategory) ?? customCategoryData.get(activeCategory)
   const showFocusedSkeleton = backendReady
@@ -430,23 +488,12 @@ export default function App() {
   ]
 
   return (
-    <AppContext.Provider value={{
-      favorites,
-      isFavorite,
-      toggleFavorite,
-      history,
-      pushHistory,
-      removeHistory,
-      clearHistory,
-      nowPlaying: player.channel,
-      mpvAvailable,
-    }}>
+    <AppContext.Provider value={contextValue}>
       <div className="px-safe relative flex h-full min-h-[var(--shell-height)] flex-col overflow-hidden bg-[#07070D] text-ink-100">
         <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,rgba(124,58,237,0.10),transparent_22%),linear-gradient(90deg,rgba(255,255,255,0.025)_1px,transparent_1px),linear-gradient(180deg,rgba(255,255,255,0.018)_1px,transparent_1px)] bg-[length:auto,44px_44px,44px_44px]" />
         <TitleBar
           nowPlaying={player.channel}
           onSearch={() => setSearchOpen(true)}
-          onToggleSidebar={() => setSidebarOpen(o => !o)}
         />
 
         <div className="relative flex min-h-0 flex-1 overflow-hidden">
@@ -455,10 +502,10 @@ export default function App() {
             <button
               onClick={() => setSidebarOpen(false)}
               aria-label="Fechar menu lateral"
-              className="absolute inset-0 z-30 bg-black/60 backdrop-blur-sm ipadLandscape:hidden"
+              className="absolute inset-0 z-30 bg-black/60 backdrop-blur-sm md:hidden"
             />
           )}
-          <div className={`absolute inset-y-0 left-0 z-40 transition-transform duration-200 ipadLandscape:static ipadLandscape:z-auto ipadLandscape:translate-x-0 ${
+          <div className={`absolute inset-y-0 bottom-[var(--tabbar-height)] left-0 z-40 transition-transform duration-200 md:static md:z-auto md:translate-x-0 ${
             sidebarOpen ? 'translate-x-0' : '-translate-x-full'
           }`}>
             <Sidebar
@@ -478,12 +525,17 @@ export default function App() {
             />
           </div>
 
-          <main className="min-w-0 flex-1 overflow-y-auto overflow-x-hidden scroll-smooth bg-black/[0.10]" aria-label="Biblioteca IPTV" data-route={activeCategory === CINEMA_SLUG ? 'cinema' : 'live'} aria-busy={!backendReady || showFocusedSkeleton}>
+          <main className="min-w-0 flex-1 overflow-y-auto overflow-x-hidden scroll-smooth bg-black/[0.10] pb-[var(--tabbar-height)]" aria-label="Biblioteca IPTV" data-route={activeCategory === CINEMA_SLUG ? 'cinema' : 'live'} aria-busy={!backendReady || showFocusedSkeleton}>
             {activeCategory === '__hub__' ? (
               <HubPanel
                 backendReady={backendReady}
                 backendState={backendState}
                 onNavigate={selectCategory}
+                onPlay={openPlayer}
+                onSearch={() => setSearchOpen(true)}
+                favorites={favoriteGroups}
+                history={history}
+                continueWatching={library.continueWatching}
               />
             ) : activeCategory === CINEMA_SLUG ? (
               <CinemaPanel onPlay={openPlayer} />
@@ -531,15 +583,15 @@ export default function App() {
                   {/* Favoritos (virtual row) */}
                   {favorites.length > 0 && activeCategory === '__favorites__' && (
                     <CategoryRow
-                      category={{ ...VIRTUAL_FAVORITES, count: favorites.length }}
-                      groups={favorites.map(channelToGroup)}
+                      category={{ ...VIRTUAL_FAVORITES, count: favoriteGroups.length }}
+                      groups={favoriteGroups}
                       onPlay={openPlayer}
                       isActive={activeCategory === '__favorites__'}
                     />
                   )}
                   {favorites.length === 0 && activeCategory === '__favorites__' && (
                     <EmptyState
-                      icon="♥"
+                      icon={<Heart size={40} aria-hidden="true" />}
                       title="Nenhum favorito ainda"
                       message="Clique no coração de um canal para salvá-lo aqui e ter acesso rápido depois."
                       actionLabel="Explorar canais"
@@ -551,14 +603,14 @@ export default function App() {
                   {history.length > 0 && activeCategory === '__history__' && (
                     <CategoryRow
                       category={{ ...VIRTUAL_HISTORY, count: history.length }}
-                      groups={history.map(channelToGroup)}
+                      groups={historyGroups}
                       onPlay={openPlayer}
                       isActive={activeCategory === '__history__'}
                     />
                   )}
                   {history.length === 0 && activeCategory === '__history__' && (
                     <EmptyState
-                      icon="↺"
+                      icon={<History size={40} aria-hidden="true" />}
                       title="Nada assistido ainda"
                       message="Os canais que você abrir aparecem aqui para você retomar de onde parou."
                       actionLabel="Explorar canais"
@@ -577,6 +629,7 @@ export default function App() {
                       onPlay={openPlayer}
                       onClearBrand={() => setActiveBrand(null)}
                       onSelectBrand={brand => setActiveBrand(brand)}
+                      onGroupsChange={setZapList}
                     />
                   )}
 
@@ -602,8 +655,20 @@ export default function App() {
             onClose={closePlayer}
             onSwitchMode={switchPlayerMode}
             onPlay={openPlayer}
+            minimized={Boolean(player.minimized)}
+            onToggleMinimize={toggleMinimized}
+            onZap={canZap ? zap : undefined}
+            onLastChannel={lastChannel ? goToLastChannel : undefined}
           />
         )}
+
+        <MobileTabBar
+          activeCategory={activeCategory}
+          onNavigate={selectCategory}
+          onSearch={() => { setSearchOpen(true); setSidebarOpen(false) }}
+          onMenu={() => setSidebarOpen(open => !open)}
+          menuOpen={sidebarOpen}
+        />
 
         {searchOpen && (
           <SearchOverlay
@@ -644,7 +709,7 @@ function BackendUnavailableState({ message, onRetry, onOperations }: {
 }) {
   return (
     <div className="flex min-h-full flex-col items-center justify-center bg-bg-base px-6 py-12 text-ink-400">
-      <div className="mb-4 text-5xl opacity-40">⚠</div>
+      <AlertTriangle size={48} className="mb-4 text-amber-300/60" aria-hidden="true" />
       <div className="mb-2 text-lg font-semibold text-ink-200">Backend indisponível</div>
       <div className="max-w-md text-center text-sm leading-relaxed">{message}</div>
       <div className="mt-4 rounded-xl border border-violet-500/15 bg-bg-elevated px-4 py-3 text-xs text-ink-500">
@@ -674,7 +739,7 @@ function FocusedCategorySkeleton() {
 function EmptyCategoryState({ title, message, onSearch }: { title: string; message: string; onSearch: () => void }) {
   return (
     <div className="animate-fade-in rounded-2xl border border-violet-500/10 bg-bg-surface/60 px-[var(--page-pad)] py-10 text-center sm:py-12">
-      <div className="mb-3 text-4xl opacity-40">◎</div>
+      <CircleDashed size={40} className="mx-auto mb-3 text-ink-500" aria-hidden="true" />
       <h2 className="mb-2 text-base font-bold text-ink-200">{title}</h2>
       <p className="mx-auto max-w-lg text-sm leading-relaxed text-ink-500">{message}</p>
       <button onClick={onSearch} className="btn-ghost mt-6 text-sm">

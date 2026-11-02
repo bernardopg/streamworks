@@ -1,12 +1,14 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { AppContext } from '@/context/AppContext'
+import { makeAppContext } from '../../test/appContext'
 import { channelToGroup } from '@/lib/groups'
 import type { Channel } from '@/types'
 import CategoryGrid from './CategoryGrid'
 import { fetchCategoryBrands, fetchChannelGroups } from '@/api/client'
 
 vi.mock('@/api/client', () => ({
+  apiProbe: vi.fn().mockResolvedValue({ ok: true }),
   fetchChannelGroups: vi.fn(),
   fetchCategoryBrands: vi.fn().mockResolvedValue({ ok: true, category: '', brands: [] }),
 }))
@@ -28,11 +30,7 @@ describe('CategoryGrid', () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
 
     render(
-      <AppContext.Provider value={{
-        favorites: [], isFavorite: () => false, toggleFavorite: vi.fn(),
-        history: [], pushHistory: vi.fn(), removeHistory: vi.fn(), clearHistory: vi.fn(),
-        nowPlaying: null, mpvAvailable: true,
-      }}>
+      <AppContext.Provider value={makeAppContext()}>
         <CategoryGrid
           category={{ slug: 'esportes', title: 'Esportes', count: 1 }}
           groups={[group, group]}
@@ -66,11 +64,11 @@ describe('CategoryGrid', () => {
     })
 
     render(
-      <AppContext.Provider value={{
-        favorites: [brasil.primary], isFavorite: id => id === brasil.primary.id, toggleFavorite: vi.fn(),
-        history: [], pushHistory: vi.fn(), removeHistory: vi.fn(), clearHistory: vi.fn(),
-        nowPlaying: null, mpvAvailable: true,
-      }}>
+      <AppContext.Provider value={makeAppContext({
+        favorites: [brasil.primary],
+        favoriteEntries: [{ key: brasil.key, channel: brasil.primary, addedAt: 1 }],
+        isFavorite: group => group.key === brasil.key,
+      })}>
         <CategoryGrid
           category={{ slug: 'esportes', title: 'Esportes', count: 2 }}
           groups={[brasil, argentina]}
@@ -120,11 +118,7 @@ describe('CategoryGrid', () => {
     })
 
     render(
-      <AppContext.Provider value={{
-        favorites: [], isFavorite: () => false, toggleFavorite: vi.fn(),
-        history: [], pushHistory: vi.fn(), removeHistory: vi.fn(), clearHistory: vi.fn(),
-        nowPlaying: null, mpvAvailable: true,
-      }}>
+      <AppContext.Provider value={makeAppContext()}>
         <CategoryGrid
           category={{ slug: 'esportes', title: 'Esportes', count: 548 }}
           groups={[channelToGroup(sportv)]}
@@ -159,11 +153,7 @@ describe('CategoryGrid', () => {
     const onSelectBrand = vi.fn()
 
     render(
-      <AppContext.Provider value={{
-        favorites: [], isFavorite: () => false, toggleFavorite: vi.fn(),
-        history: [], pushHistory: vi.fn(), removeHistory: vi.fn(), clearHistory: vi.fn(),
-        nowPlaying: null, mpvAvailable: true,
-      }}>
+      <AppContext.Provider value={makeAppContext()}>
         <CategoryGrid
           category={{ slug: 'esportes', title: 'Esportes', count: 1 }}
           groups={[channelToGroup(sportv)]}
@@ -185,4 +175,32 @@ describe('CategoryGrid', () => {
     fireEvent.click(screen.getByRole('option', { name: /espn/i }).querySelector('button')!)
     expect(onSelectBrand).toHaveBeenCalledWith('ESPN')
   })
+
+  it('abre pelo país do sistema, mostra o total da categoria e informa a ordem ao zapping', () => {
+    const languages = vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['pt-BR'])
+    const make = (id: string, title: string, country: string) => ({ ...channelToGroup({ ...sportv, id, title }), country })
+    const groups = [make('ar', 'Zeta AR', 'AR'), make('br', 'Alpha BR', 'BR'), make('cl', 'Beta CL', 'CL')]
+    const onGroupsChange = vi.fn()
+    render(
+      <AppContext.Provider value={makeAppContext()}>
+        <CategoryGrid
+          category={{ slug: 'esportes', title: 'Esportes', count: 703 }}
+          groups={groups}
+          brandFilter={null}
+          onPlay={vi.fn()}
+          onClearBrand={vi.fn()}
+          onGroupsChange={onGroupsChange}
+        />
+      </AppContext.Provider>,
+    )
+    expect(screen.getAllByRole('heading', { level: 3 }).map(heading => heading.textContent)).toEqual([
+      '🇧🇷 Brasil',
+      '🇦🇷 Argentina',
+      '🇨🇱 Chile',
+    ])
+    expect(screen.getByText('703')).toBeInTheDocument()
+    expect(onGroupsChange).toHaveBeenLastCalledWith([groups[1], groups[0], groups[2]])
+    languages.mockRestore()
+  })
 })
+

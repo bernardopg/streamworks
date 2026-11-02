@@ -1,8 +1,9 @@
 # StreamWorks Hub
 
-O Hub é o launcher e a aplicação principal. A tela inicial apresenta em grade
-as superfícies TV/Desktop, Web/iOS, Android/TV e Operações/CLI, com versão,
-descrição e ambiente. Todas levam à mesma identidade e ao mesmo catálogo.
+O Hub é o launcher e a aplicação principal. A tela inicial mostra o que a
+pessoa estava vendo (continuar assistindo, recentes e favoritos) e uma faixa
+com as superfícies TV/Desktop, Web/iOS, Android/TV e Operações/CLI. Todas levam
+à mesma identidade e ao mesmo catálogo.
 
 ## Abrir
 
@@ -18,7 +19,7 @@ notifica quando os serviços ficam prontos e encerra processos filhos ao sair.
 
 ## Áreas internas
 
-- Hub: plataformas e ambientes.
+- Hub: continuar assistindo, recentes, favoritos e plataformas.
 - **Ao vivo** (`#/live/*`): destaques, categorias, países, marcas, busca e player de canais lineares.
 - **Cinema** (`#/cinema`): filmes, séries, temporadas, episódios, países e gêneros vindos do snapshot VOD independente, com pôster, backdrop e ficha técnica do TMDB quando `vod-enrich` já rodou.
 - Pessoal: favoritos, recentes e perfil.
@@ -26,6 +27,35 @@ notifica quando os serviços ficam prontos e encerra processos filhos ao sair.
   validação com card por preset e benchmark, pipeline, estatísticas, insights,
   histórico, Kodi, diagnóstico e configuração. Estatísticas é uma aba de
   Operações; `#/operations/stats` abre direto nela.
+
+## Player
+
+- Um clique no card toca a melhor fonte; "Fontes" no card e a gaveta do player
+  trocam de fonte. O probe da origem fica em cache por 3 min e é antecipado
+  quando o card recebe hover ou foco.
+- `PageUp`/`PageDown` (ou `ChannelUp`/`ChannelDown` de controle remoto) trocam
+  de canal na ordem da tela que abriu o player; `Backspace` volta ao último.
+- Minimizar deixa o player num canto e devolve o teclado à biblioteca;
+  Picture-in-Picture usa o suporte nativo do Chromium/Safari.
+- Filmes e episódios retomam da posição salva (a partir de 30 s e até 95%).
+
+## Dados pessoais e guia
+
+Favoritos, recentes e progresso de VOD ficam no `localStorage` e, com o
+backend pronto, em `data/hub-preferences.json` via `GET`/`POST
+/api/preferences` (mesmo token de controle das mutações; última escrita vence
+pelo `updated_at`). Favoritos guardam a chave do grupo; os antigos, por id de
+variante, são resolvidos por `GET /api/channel-groups/lookup?keys=` e migrados.
+
+`GET /api/guide?ids=` devolve o programa atual e o próximo por `tvg-id`. O
+índice é montado sob demanda a partir de `config/epgs.txt` (e
+`epgs.local.txt`), guarda só os canais do catálogo numa janela de 2 h para trás
+e 18 h para frente, e é refeito a cada 6 h; enquanto indexa, a resposta traz
+`ready: false`.
+
+`GET /api/channel-groups?compact=1` omite `primary` quando ela é a primeira
+variante, os logos candidatos das variantes secundárias e a ficha de auditoria
+do catálogo; o Hub sempre pede o formato compacto.
 
 ## Desktop Linux
 
@@ -89,3 +119,32 @@ npm run test:e2e
 
 O smoke Electron reutiliza um perfil temporário entre dois starts e verifica a
 URL final, sandbox, preload, token de controle, IPCs e bloqueio de navegação.
+
+## Roadmap do Hub
+
+Derivado da auditoria de 2026-11-01 (Hub `v1.13.0`). As tarefas detalhadas,
+com critérios de aceite, ficam no `TODO.md` local (IDs `HUB-P*`, `HUB-F*` e
+`HUB-U*`); aqui fica o que é durável.
+
+Linha de base medida na PWA local: LCP 187 ms e CLS 0,01, mas logos levavam
+até 8,2 s pelo proxy, o player esperava ~3 s de probe antes de carregar, o boot
+baixava ~3,6 MB de grupos e o `index.js` saía sem minificar (1,07 MB).
+
+1. **Desempenho:** allowlist de logos em O(1); probe em cache e antecipado;
+   boot que carrega só a categoria aberta; payload compacto de grupos; sem
+   redesenho global a cada poll; assets minificados, com gzip e cache
+   imutável.
+2. **Funcionalidade:** zapping e último canal no player; guia "agora / a
+   seguir"; mini-player e Picture-in-Picture; um clique toca a melhor fonte;
+   favoritos por grupo, persistidos no backend; janela que lembra tamanho e
+   posição; país preferido primeiro; continuar assistindo no Cinema.
+3. **UI:** início com conteúdo em vez de vitrine de plataformas; Cinema mais
+   direto; player sem jargão técnico; menos buscas e rótulos repetidos;
+   filtros e ícones consistentes; logos sem sobrepor selos; contraste 4,5:1.
+
+Fora do escopo desta rodada: keep-alive HTTP/1.1 no control-room (exige
+revisar todas as respostas em streaming) e o consumo de `/api/preferences`
+pelo app Android.
+
+Status em 2026-11-01: todos os itens de desempenho, funcionalidade e UI acima
+foram implementados; seguem pendentes apenas os dois itens fora de escopo.

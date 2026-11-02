@@ -7,8 +7,35 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Adicionado
+
+- Hub: troca de canal no player (`PageUp`/`PageDown`, `ChannelUp`/`ChannelDown`
+  e botões) seguindo a lista da tela, `Backspace` volta ao último canal,
+  mini-player no canto com a biblioteca navegável e Picture-in-Picture.
+- Guia "agora / a seguir" no card e no player, lido em streaming dos XMLTV de
+  `config/epgs.txt` (`/api/guide`, índice em memória atualizado a cada 6 h).
+- Favoritos, recentes e "continuar assistindo" persistidos no backend
+  (`/api/preferences`, exige o token de controle), compartilhados entre o
+  Electron e a PWA. Favoritos passam a usar a chave do grupo; os da v1 são
+  migrados e resolvidos para o grupo atual (`/api/channel-groups/lookup`).
+- Cinema retoma filmes e episódios de onde pararam e mostra o progresso.
+- Janela do desktop lembra tamanho, posição e maximizado; o padrão sobe de
+  980×760 para 1280×800 (cabia abaixo do breakpoint do menu lateral).
+- PWA no iPhone e iPad: Picture-in-Picture numa aba do Safari (automático ao
+  sair do app a partir da tela cheia nativa; o app da Tela de Início não tem
+  PiP no iOS e o player avisa), tela cheia nativa e AirPlay pelo HLS nativo; autoplay bloqueado toca
+  mudo com "Ativar som". Barra de abas inferior no celular, grade em 3 colunas
+  (5 deitado), seletor de fontes e filtros como folha inferior, menu lateral em
+  trilho de ícones no iPad em pé e campos sem zoom do Safari.
+
 ### Corrigido
 
+- Live no Safari ficava em tela preta quando o ffmpeg esgotava os reinícios:
+  o manifesto parado agora responde 502 e o player troca de fonte.
+- Proxy de logos: a allowlist percorria os 35 mil canais sob o lock do
+  catálogo em cada pedido (~260 ms), enfileirando a API inteira atrás dos
+  logos (até 8,2 s por logo e 4,2 s num `/api/state`). Agora é um conjunto
+  reconstruído na recarga do catálogo, e logos em cache não consultam DNS.
 - Baseline de saúde: cada escopo de comparação exige 3 runs e há um último
   escopo por tipo + preset. Com egress do Mullvad e `config_hash` mudando a
   cada run, o catálogo ficava em "baseline em formação" enquanto a taxa caía de
@@ -26,6 +53,23 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Relatório de fontes separa "confiabilidade caindo" de "uptime baixo".
 
 ### Alterado
+
+- Hub: início com "continuar assistindo", recentes e favoritos; plataformas
+  viram uma faixa compacta. Cinema com hero compacto, abas vazias ocultas e os
+  mesmos filtros do Ao vivo. Clique no card toca a melhor fonte (a escolha de
+  fonte fica no botão secundário e na gaveta do player, com fontes de mesmo
+  nome numeradas). Player sem Content-Type/HTTP no cabeçalho e com a resolução
+  real. País do sistema primeiro na grade, uma busca global, ícones Lucide no
+  lugar de glifos e contraste AA nos textos secundários.
+- Desempenho do Hub: o boot carrega só a categoria aberta (antes, as 12, cerca
+  de 3,6 MB de JSON); `compact=1` em `/api/channel-groups` reduz a página de
+  Esportes de 436 KB para 157 KB (14 KB com gzip); o probe do stream fica em
+  cache por 3 min e é antecipado no hover do card; o poll de 10 s não redesenha
+  mais a grade; o renderer sai minificado (`index.js` de 1,07 MB para 492 KB).
+- Control Room: JSON grande e assets da PWA com gzip; assets com hash usam
+  `Cache-Control: immutable`.
+- Control Room fala HTTP/1.1 com keep-alive (fecha em proxies de mídia e
+  respostas sem tamanho) e guarda os ffprobe do transcode por 10 min.
 
 - `catalog-prune` guarda `channel_resolutions` só dos 3 runs mais recentes e dos
   runs apontados por `current.json`/catálogo (9,2 GB de 31 GB do `catalog.db`).

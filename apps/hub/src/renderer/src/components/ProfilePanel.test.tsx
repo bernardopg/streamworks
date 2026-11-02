@@ -16,6 +16,8 @@ const category = (slug: string, title: string): Category =>
 function renderPanel(props: Partial<React.ComponentProps<typeof ProfilePanel>> = {}, overrides = {}) {
   const context = {
     favorites: [channel('f1')],
+    favoriteEntries: [{ key: 'F1', channel: channel('f1'), addedAt: 1 }],
+    importFavorites: vi.fn((items: unknown[]) => items.length - 1),
     isFavorite: () => true,
     toggleFavorite: vi.fn(),
     history: [channel('h1'), channel('h2', 'Filmes'), channel('h3', '')],
@@ -92,26 +94,23 @@ describe('ProfilePanel', () => {
     click.mockRestore()
   })
 
-  it('importa favoritos mesclando por id e reporta falhas', async () => {
-    localStorage.setItem('iptv_favorites_v1', JSON.stringify([channel('a'), channel('b')]))
+  it('importa favoritos pelo contexto e reporta falhas', async () => {
     const user = userEvent.setup()
-    renderPanel()
+    const context = renderPanel()
     const picker = vi.spyOn(HTMLInputElement.prototype, 'click')
     await user.click(screen.getByRole('button', { name: 'Importar JSON' }))
     expect(picker).toHaveBeenCalled()
     picker.mockRestore()
 
-    importFile(JSON.stringify([{ ...channel('b'), title: 'Novo B' }, channel('c'), { id: '' }]))
-    await screen.findByText('3 favoritos importados. Recarregue para aplicar.')
-    const saved = JSON.parse(localStorage.getItem('iptv_favorites_v1') ?? '[]') as Channel[]
-    expect(saved.map(c => c.id)).toEqual(['a', 'b', 'c'])
-    expect(saved[1].title).toBe('Novo B')
+    const items = [{ ...channel('b'), title: 'Novo B' }, channel('c'), { id: '' }]
+    importFile(JSON.stringify(items))
+    await screen.findByText('2 favoritos importados.')
+    expect(context.importFavorites).toHaveBeenCalledWith(items)
 
     importFile('{"id":1}')
     await screen.findByText('Falha ao importar: formato inválido')
     importFile('não é json')
     await screen.findByText(/^Falha ao importar: /)
-
     const input = document.querySelector('input[type="file"]') as HTMLInputElement
     fireEvent.change(input, { target: { files: [] } })
   })

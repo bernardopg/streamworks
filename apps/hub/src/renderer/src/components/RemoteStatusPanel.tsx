@@ -165,7 +165,7 @@ export default function RemoteStatusPanel({ backendReady, backendState }: {
             </div>
             <div className="text-right text-xs tabular-nums text-ink-400">
               <span className="text-emerald-300">{number(progress.valid)} válidas</span>
-              <span className="mx-2 text-ink-600">·</span>
+              <span className="mx-2 text-ink-500">·</span>
               <span>{number(progress.invalid)} inválidas</span>
             </div>
           </div>
@@ -195,7 +195,7 @@ export default function RemoteStatusPanel({ backendReady, backendState }: {
 function Metric({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
     <div className="rounded-xl border border-white/[0.07] bg-black/15 px-3 py-2.5">
-      <div className="text-[9px] font-bold uppercase tracking-wider text-ink-600">{label}</div>
+      <div className="text-[9px] font-bold uppercase tracking-wider text-ink-500">{label}</div>
       <div className="mt-1 text-base font-black tabular-nums text-ink-100">{value}</div>
       {hint && <div className="text-[10px] text-ink-500">{hint}</div>}
     </div>

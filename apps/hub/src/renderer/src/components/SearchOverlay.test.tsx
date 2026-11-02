@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppContext } from '@/context/AppContext'
+import { makeAppContext } from '../../test/appContext'
 import { fetchChannels } from '@/api/client'
 import type { Channel } from '@/types'
 import SearchOverlay from './SearchOverlay'
@@ -23,18 +24,7 @@ function channel(id: string, title: string): Channel {
 }
 
 function renderSearch(overrides = {}) {
-  const value = {
-    favorites: [],
-    isFavorite: vi.fn().mockReturnValue(false),
-    toggleFavorite: vi.fn(),
-    history: [],
-    pushHistory: vi.fn(),
-    removeHistory: vi.fn(),
-    clearHistory: vi.fn(),
-    nowPlaying: null,
-    mpvAvailable: true,
-    ...overrides,
-  }
+  const value = makeAppContext(overrides)
   const onClose = vi.fn()
   const onPlay = vi.fn()
   render(
@@ -106,7 +96,7 @@ describe('SearchOverlay', () => {
     fireEvent.click(screen.getByRole('button', { name: /remover espn hd dos favoritos/i }))
     fireEvent.click(screen.getByRole('button', { name: /abrir espn hd no mpv/i }))
 
-    expect(value.toggleFavorite).toHaveBeenCalledWith(expect.objectContaining({ id: 'espn' }))
+    expect(value.toggleFavorite).toHaveBeenCalledWith(expect.objectContaining({ key: 'espn' }))
     expect(onPlay).toHaveBeenCalledWith(expect.objectContaining({ id: 'espn' }), 'mpv')
     expect(onClose).toHaveBeenCalledTimes(1)
   })

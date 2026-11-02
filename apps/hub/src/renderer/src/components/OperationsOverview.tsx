@@ -46,7 +46,7 @@ function runTone(status: string | undefined): 'ok' | 'warn' | 'bad' | 'off' {
 function Row({ label, value }: { label: string; value: React.ReactNode }) {
   return (
     <div className="flex items-baseline justify-between gap-3 py-1 text-xs">
-      <span className="text-ink-600">{label}</span>
+      <span className="text-ink-500">{label}</span>
       <span className="min-w-0 truncate text-right font-semibold text-ink-200">{value}</span>
     </div>
   )
@@ -59,7 +59,7 @@ function RunLine({ kind, run }: { kind: string; run: OperationsRun }) {
     <li className="flex items-center justify-between gap-3 border-b border-white/5 py-2 last:border-b-0">
       <div className="min-w-0">
         <div className="text-sm font-bold text-ink-100">{RUN_LABELS[kind] ?? kind}</div>
-        <div className="truncate text-[11px] text-ink-600">
+        <div className="truncate text-[11px] text-ink-500">
           {[run.preset, duration, when && relativeTime(when), run.requested_by && `por ${run.requested_by}`]
             .filter(Boolean)
             .join(' · ')}
@@ -114,7 +114,7 @@ export default function OperationsOverview({ backendReady }: { backendReady: boo
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between gap-3 text-[11px] text-ink-600">
+      <div className="flex items-center justify-between gap-3 text-[11px] text-ink-500">
         <span>Atualizado {relativeTime(data.generated_at)}</span>
         <button
           onClick={() => void refresh()}
@@ -140,7 +140,7 @@ export default function OperationsOverview({ backendReady }: { backendReady: boo
               <Row label="Provedor" value={egress.organization ?? '—'} />
               <Row label="DNS" value={`${network.dns?.unbound ? 'Unbound' : 'sistema'} · ${network.dns?.resolvers.join(', ') || '—'}`} />
               <Row label="Proxy" value={[network.tor_socks && 'Tor SOCKS', network.http_proxy && 'HTTP'].filter(Boolean).join(' + ') || 'nenhum'} />
-              <p className="mt-2 text-[11px] text-ink-600">
+              <p className="mt-2 text-[11px] text-ink-500">
                 Observado no run {network.run_kind} {relativeTime(network.observed_at)}. A VPN roda no host; o valor é o do último run.
               </p>
             </>
@@ -166,13 +166,13 @@ export default function OperationsOverview({ backendReady }: { backendReady: boo
       <Card
         title="Agendamentos"
         aside={schedule.available
-          ? <span className="text-[11px] text-ink-600">{schedule.timezone} · {jobs.length - missingJobs} de {jobs.length} agendados</span>
+          ? <span className="text-[11px] text-ink-500">{schedule.timezone} · {jobs.length - missingJobs} de {jobs.length} agendados</span>
           : <Badge tone="bad">cron não encontrado</Badge>}
       >
         {schedule.available ? (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[640px] text-left text-xs">
-              <thead className="text-[10px] uppercase tracking-[0.14em] text-ink-600">
+              <thead className="text-[10px] uppercase tracking-[0.14em] text-ink-500">
                 <tr>
                   <th className="py-2 pr-3 font-bold">Job</th>
                   <th className="py-2 pr-3 font-bold">Quando</th>
@@ -186,7 +186,7 @@ export default function OperationsOverview({ backendReady }: { backendReady: boo
                   <tr key={job.id} className={`border-t border-white/5 ${job.scheduled ? '' : 'bg-amber-400/[0.03]'}`}>
                     <td className="py-2 pr-3">
                       <div className="font-bold text-ink-100">{job.label}</div>
-                      <div className="text-[11px] text-ink-600">{job.description}</div>
+                      <div className="text-[11px] text-ink-500">{job.description}</div>
                     </td>
                     <td className="py-2 pr-3 text-ink-300" title={job.cron}>{job.when ?? '—'}</td>
                     <td className="py-2 pr-3 text-ink-300">{job.scheduled ? relativeTime(job.next_run) : '—'}</td>
@@ -208,7 +208,7 @@ export default function OperationsOverview({ backendReady }: { backendReady: boo
 
       <Card
         title="Integrações"
-        aside={<span className="text-[11px] text-ink-600">{integrations.length - missingIntegrations} de {integrations.length} configuradas</span>}
+        aside={<span className="text-[11px] text-ink-500">{integrations.length - missingIntegrations} de {integrations.length} configuradas</span>}
       >
         <ul className="grid gap-2 sm:grid-cols-2 desktop:grid-cols-3">
           {integrations.map(item => (

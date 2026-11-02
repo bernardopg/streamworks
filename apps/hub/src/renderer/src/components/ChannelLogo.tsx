@@ -7,6 +7,8 @@ interface Props {
   channel: Channel
   className?: string
   size?: 'sm' | 'md' | 'lg'
+  /** Substitui o espaçamento padrão do tamanho (ex.: reservar a faixa dos selos). */
+  padding?: string
 }
 
 function initials(title: string): string {
@@ -70,7 +72,7 @@ interface LoadState {
   loadedSrc: string
 }
 
-export default function ChannelLogo({ channel, className = '', size = 'md' }: Props) {
+export default function ChannelLogo({ channel, className = '', size = 'md', padding: paddingOverride }: Props) {
   const logos = uniqueLogos(channel)
   const signature = `${channel.id}\u0000${logos.join('\u0000')}`
   const [state, setState] = useState<LoadState>({ signature, index: 0, loadedSrc: '' })
@@ -79,7 +81,7 @@ export default function ChannelLogo({ channel, className = '', size = 'md' }: Pr
   const loaded = state.signature === signature && state.loadedSrc === src && Boolean(src)
   const background = gradientFor(channel.id)
   const fontSize = size === 'sm' ? 'text-xs' : size === 'lg' ? 'text-2xl' : 'text-base'
-  const padding = size === 'sm' ? 'p-2' : size === 'lg' ? 'p-5' : 'p-3'
+  const padding = paddingOverride ?? (size === 'sm' ? 'p-2' : size === 'lg' ? 'p-5' : 'p-3')
   const frameClass = `relative flex ${className} ${padding} items-center justify-center overflow-hidden`
 
   const showLoadedImage = async (event: SyntheticEvent<HTMLImageElement>) => {

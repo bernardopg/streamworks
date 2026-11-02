@@ -164,11 +164,11 @@ export default function DebugPanel(): React.JSX.Element {
         }}
       >
         {filtered.length === 0 ? (
-          <div className="py-10 text-center text-ink-600">Sem logs {filter !== 'all' ? `de nível "${filter}"` : 'ainda'}.</div>
+          <div className="py-10 text-center text-ink-500">Sem logs {filter !== 'all' ? `de nível "${filter}"` : 'ainda'}.</div>
         ) : (
           filtered.map((l, i) => (
             <div key={l.ts + '-' + i} className="flex gap-2 py-0.5 hover:bg-white/[0.02]">
-              <span className="shrink-0 text-ink-700">{fmtTime(l.ts)}</span>
+              <span className="shrink-0 text-ink-500">{fmtTime(l.ts)}</span>
               <span className={`shrink-0 rounded border px-1 text-[9px] uppercase ${SOURCE_BADGE[l.source] ?? SOURCE_BADGE.main}`}>
                 {l.source}
               </span>

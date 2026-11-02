@@ -1,12 +1,10 @@
 import { useState, useMemo, useRef, useCallback } from 'react'
 import { useAppContext } from '@/context/AppContext'
-import type { Channel } from '@/types'
 import type { Category } from '@/types'
 import type { CustomSidebarCategory } from '@/hooks/useSidebarPreferences'
 import { Check, ChevronDown, ChevronUp, Eye, EyeOff, Layers3, Pencil, Plus, X } from 'lucide-react'
 
 const DISPLAY_NAME_KEY = 'iptv_display_name'
-const FAVORITES_KEY = 'iptv_favorites_v1'
 
 function StatTile({ value, label }: { value: string | number; label: string }) {
   return (
@@ -34,7 +32,7 @@ export default function ProfilePanel({
   customSidebarCategories = [], onSidebarVisibilityChange, onMoveSidebarCategory,
   onAddSidebarCategory, onRemoveSidebarCategory, onRenameSidebarCategory,
 }: Props): React.JSX.Element {
-  const { favorites, history, clearHistory, mpvAvailable, removeHistory } = useAppContext()
+  const { favorites, favoriteEntries, importFavorites: importFavoriteItems, history, clearHistory, mpvAvailable, removeHistory } = useAppContext()
   const [name, setName] = useState(() => localStorage.getItem(DISPLAY_NAME_KEY) ?? '')
   const [editing, setEditing] = useState(false)
   const [importMsg, setImportMsg] = useState<string | null>(null)
@@ -60,14 +58,14 @@ export default function ProfilePanel({
   }, [name])
 
   const exportFavorites = useCallback(() => {
-    const blob = new Blob([JSON.stringify(favorites, null, 2)], { type: 'application/json' })
+    const blob = new Blob([JSON.stringify(favoriteEntries, null, 2)], { type: 'application/json' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
     a.download = 'iptv-favoritos.json'
     a.click()
     URL.revokeObjectURL(url)
-  }, [favorites])
+  }, [favoriteEntries])
 
   const importFavorites = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
@@ -75,21 +73,18 @@ export default function ProfilePanel({
     const reader = new FileReader()
     reader.onload = () => {
       try {
-        const parsed = JSON.parse(String(reader.result)) as Channel[]
+        const parsed = JSON.parse(String(reader.result)) as unknown
         if (!Array.isArray(parsed)) throw new Error('formato inválido')
-        // Mescla com favoritos existentes (dedup por id) e persiste no mesmo key do hook.
-        const existing = JSON.parse(localStorage.getItem(FAVORITES_KEY) ?? '[]') as Channel[]
-        const byId = new Map(existing.map(c => [c.id, c]))
-        for (const c of parsed) if (c?.id) byId.set(c.id, c)
-        localStorage.setItem(FAVORITES_KEY, JSON.stringify([...byId.values()]))
-        setImportMsg(`${parsed.length} favoritos importados. Recarregue para aplicar.`)
+        // Aceita a exportação atual (chave do grupo) e a antiga (lista de canais).
+        const imported = importFavoriteItems(parsed)
+        setImportMsg(`${imported} favoritos importados.`)
       } catch (err) {
         setImportMsg(`Falha ao importar: ${err instanceof Error ? err.message : String(err)}`)
       }
     }
     reader.readAsText(file)
     e.target.value = ''
-  }, [])
+  }, [importFavoriteItems])
 
   const initial = (name.trim() || 'V')[0].toUpperCase()
 
@@ -134,7 +129,7 @@ export default function ProfilePanel({
           ) : (
             <button onClick={() => setEditing(true)} className="group flex items-center gap-2 text-left">
               <h1 className="text-2xl font-black tracking-tight text-ink-50">{name.trim() || 'Você'}</h1>
-              <span className="touch-visible-actions text-xs text-ink-600 opacity-100 transition sm:opacity-0 sm:group-hover:opacity-100">editar</span>
+              <span className="touch-visible-actions text-xs text-ink-500 opacity-100 transition sm:opacity-0 sm:group-hover:opacity-100">editar</span>
             </button>
           )}
           <p className="text-sm text-ink-500">
@@ -180,13 +175,13 @@ export default function ProfilePanel({
                       className="min-w-0 flex-1 rounded-lg border border-violet-400/30 bg-black/40 px-2.5 py-1.5 text-sm text-ink-100 outline-none"
                     />
                   ) : (
-                    <span className={`min-w-0 flex-1 truncate text-sm font-medium ${hidden ? 'text-ink-700 line-through' : 'text-ink-200'}`}>{category.title}</span>
+                    <span className={`min-w-0 flex-1 truncate text-sm font-medium ${hidden ? 'text-ink-500 line-through' : 'text-ink-200'}`}>{category.title}</span>
                   )}
-                  <button disabled={index === 0} onClick={() => onMoveSidebarCategory?.(category.slug, -1)} className="flex h-8 w-8 items-center justify-center rounded-lg text-ink-600 transition hover:bg-white/5 hover:text-ink-200 disabled:opacity-20" aria-label={`Mover ${category.title} para cima`}><ChevronUp size={15} /></button>
-                  <button disabled={index === sidebarCategories.length - 1} onClick={() => onMoveSidebarCategory?.(category.slug, 1)} className="flex h-8 w-8 items-center justify-center rounded-lg text-ink-600 transition hover:bg-white/5 hover:text-ink-200 disabled:opacity-20" aria-label={`Mover ${category.title} para baixo`}><ChevronDown size={15} /></button>
+                  <button disabled={index === 0} onClick={() => onMoveSidebarCategory?.(category.slug, -1)} className="flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition hover:bg-white/5 hover:text-ink-200 disabled:opacity-20" aria-label={`Mover ${category.title} para cima`}><ChevronUp size={15} /></button>
+                  <button disabled={index === sidebarCategories.length - 1} onClick={() => onMoveSidebarCategory?.(category.slug, 1)} className="flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition hover:bg-white/5 hover:text-ink-200 disabled:opacity-20" aria-label={`Mover ${category.title} para baixo`}><ChevronDown size={15} /></button>
                   <button
                     onClick={() => onSidebarVisibilityChange?.(category.slug, hidden)}
-                    className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${hidden ? 'text-ink-700 hover:bg-white/5 hover:text-ink-300' : 'text-violet-300 hover:bg-violet-400/10'}`}
+                    className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${hidden ? 'text-ink-500 hover:bg-white/5 hover:text-ink-300' : 'text-violet-300 hover:bg-violet-400/10'}`}
                     aria-label={hidden ? `Mostrar ${category.title}` : `Ocultar ${category.title}`}
                     title={hidden ? 'Mostrar no menu' : 'Ocultar do menu'}
                   >
@@ -195,13 +190,13 @@ export default function ProfilePanel({
                   {editingCategory === category.slug ? (
                     <>
                       <button onClick={saveCategoryRename} disabled={!editingCategoryTitle.trim()} className="flex h-8 w-8 items-center justify-center rounded-lg text-emerald-300 transition hover:bg-emerald-400/10 disabled:opacity-30" aria-label={`Salvar nome de ${category.title}`}><Check size={15} /></button>
-                      <button onClick={() => setEditingCategory(null)} className="flex h-8 w-8 items-center justify-center rounded-lg text-ink-600 transition hover:bg-white/5 hover:text-ink-200" aria-label="Cancelar renomeação"><X size={15} /></button>
+                      <button onClick={() => setEditingCategory(null)} className="flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition hover:bg-white/5 hover:text-ink-200" aria-label="Cancelar renomeação"><X size={15} /></button>
                     </>
                   ) : (
-                    <button onClick={() => startCategoryRename(category)} className="flex h-8 w-8 items-center justify-center rounded-lg text-ink-600 transition hover:bg-white/5 hover:text-violet-200" aria-label={`Renomear ${category.title}`} title="Renomear"><Pencil size={14} /></button>
+                    <button onClick={() => startCategoryRename(category)} className="flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition hover:bg-white/5 hover:text-violet-200" aria-label={`Renomear ${category.title}`} title="Renomear"><Pencil size={14} /></button>
                   )}
                   {custom && (
-                    <button onClick={() => onRemoveSidebarCategory?.(custom.id)} className="flex h-8 w-8 items-center justify-center rounded-lg text-ink-700 transition hover:bg-red-500/10 hover:text-red-300" aria-label={`Excluir categoria ${category.title}`} title="Excluir"><X size={15} /></button>
+                    <button onClick={() => onRemoveSidebarCategory?.(custom.id)} className="flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition hover:bg-red-500/10 hover:text-red-300" aria-label={`Excluir categoria ${category.title}`} title="Excluir"><X size={15} /></button>
                   )}
                 </div>
               )
@@ -210,7 +205,7 @@ export default function ProfilePanel({
 
           <div className="mt-5 border-t border-white/10 pt-4">
             <h3 className="text-xs font-bold text-ink-300">Criar categoria personalizada</h3>
-            <p className="mt-1 text-[11px] text-ink-600">Combine seções existentes em um único atalho.</p>
+            <p className="mt-1 text-[11px] text-ink-500">Combine seções existentes em um único atalho.</p>
             <div className="mt-3 flex flex-col gap-2 sm:flex-row">
               <input
                 value={customTitle}
@@ -218,7 +213,7 @@ export default function ProfilePanel({
                 onKeyDown={event => { if (event.key === 'Enter') createCustomCategory() }}
                 placeholder="Ex.: Minha programação"
                 aria-label="Nome da categoria personalizada"
-                className="min-w-0 flex-1 rounded-xl border border-white/10 bg-black/30 px-3 py-2 text-sm text-ink-100 outline-none placeholder:text-ink-700 focus:border-violet-400/40"
+                className="min-w-0 flex-1 rounded-xl border border-white/10 bg-black/30 px-3 py-2 text-sm text-ink-100 outline-none placeholder:text-ink-500 focus:border-violet-400/40"
               />
               <button onClick={createCustomCategory} disabled={!customTitle.trim() || customSources.length === 0} className="btn-ghost inline-flex items-center justify-center gap-2 text-xs disabled:opacity-40">
                 <Plus size={14} /> Criar
@@ -232,7 +227,7 @@ export default function ProfilePanel({
                     key={category.slug}
                     onClick={() => setCustomSources(previous => selected ? previous.filter(slug => slug !== category.slug) : [...previous, category.slug])}
                     aria-pressed={selected}
-                    className={`rounded-full border px-3 py-1 text-[11px] font-semibold transition ${selected ? 'border-violet-400/30 bg-violet-400/15 text-violet-100' : 'border-white/10 bg-white/[0.025] text-ink-600 hover:text-ink-300'}`}
+                    className={`rounded-full border px-3 py-1 text-[11px] font-semibold transition ${selected ? 'border-violet-400/30 bg-violet-400/15 text-violet-100' : 'border-white/10 bg-white/[0.025] text-ink-500 hover:text-ink-300'}`}
                   >
                     {category.title}
                   </button>
@@ -267,8 +262,8 @@ export default function ProfilePanel({
             {history.slice(0, 20).map(ch => (
               <div key={ch.id} className="flex items-center gap-3 rounded-lg px-2 py-1.5 hover:bg-white/[0.03]">
                 <span className="flex-1 truncate text-sm text-ink-200">{ch.title}</span>
-                <span className="text-[11px] text-ink-600">{ch.group}</span>
-                <button onClick={() => removeHistory(ch.id)} className="text-ink-700 hover:text-red-300" aria-label={`Remover ${ch.title} do histórico`}>✕</button>
+                <span className="text-[11px] text-ink-500">{ch.group}</span>
+                <button onClick={() => removeHistory(ch.id)} className="text-ink-500 hover:text-red-300" aria-label={`Remover ${ch.title} do histórico`}><X size={14} aria-hidden="true" /></button>
               </div>
             ))}
           </div>

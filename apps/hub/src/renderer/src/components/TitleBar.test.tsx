@@ -38,11 +38,11 @@ describe('TitleBar', () => {
     expect(screen.getByText(window.location.host)).toBeInTheDocument()
   })
 
-  it('mostra o canal ao vivo no lugar da busca', () => {
+  it('mantém a busca ao lado do canal ao vivo', () => {
     render(<TitleBar nowPlaying={channel} onSearch={vi.fn()} />)
 
     expect(screen.getByText('News 24')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /buscar canais/i })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /buscar canais/i })).toBeInTheDocument()
   })
 
   it('controla a janela pelos botões circulares do header desktop', async () => {

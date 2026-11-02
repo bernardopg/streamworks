@@ -58,7 +58,8 @@ export default {
           200: "#E5E7EB",
           300: "#D1D5DB",
           400: "#9CA3AF",
-          500: "#6B7280",
+          // Clareado de #6B7280 (4,1:1) para passar AA (4,5:1) sobre o fundo escuro.
+          500: "#7D8491",
           600: "#4B5563",
           700: "#374151",
           800: "#1F2937",

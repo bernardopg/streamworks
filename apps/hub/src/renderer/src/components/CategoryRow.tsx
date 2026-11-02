@@ -86,7 +86,7 @@ export default function CategoryRow({ category, groups: initialGroups, onPlay, i
           }`}>
             {category.title}
           </h2>
-          <span className="font-mono text-xs text-ink-700">
+          <span className="font-mono text-xs text-ink-500">
             {groups.length}{hasMore ? '+' : ''}
           </span>
         </div>

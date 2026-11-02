@@ -2,6 +2,8 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import CinemaPanel from './CinemaPanel'
 import * as api from '@/api/client'
+import { AppContext } from '@/context/AppContext'
+import { makeAppContext } from '../../test/appContext'
 
 vi.mock('@/api/client', () => ({
   fetchVodSummary: vi.fn(),
@@ -78,9 +80,9 @@ beforeEach(() => {
     ok: true,
     available: true,
     movies: 1,
-    series: 0,
+    series: 1,
     recordings: 0,
-    episodes: 0,
+    episodes: 1,
     countries: [{ value: 'BR', count: 1 }],
     genres: [{ value: 'Drama', count: 1 }],
   })
@@ -256,5 +258,48 @@ describe('CinemaPanel', () => {
     expect(screen.getByText(/backend offline/i)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /tentar novamente/i }))
     expect(await screen.findByRole('button', { name: /filme teste/i })).toBeInTheDocument()
+  })
+
+  it('esconde abas vazias, filtra por país e gênero e mostra continuar assistindo', async () => {
+    const onPlay = vi.fn()
+    const resumed = {
+      channel: { id: 'vod_9', title: 'Pela metade', url: 'u', logo: '', group: 'Cinema', source: 's', quality: 'HD' as const, tvg_id: 'vod_9', catalog: { kind: 'movie' } },
+      position: 1800,
+      duration: 3600,
+      updatedAt: 1,
+    }
+    const live = { ...resumed, channel: { ...resumed.channel, id: 'live', catalog: { kind: 'linear' } } }
+    render(
+      <AppContext.Provider value={makeAppContext({ continueWatching: [resumed, live] })}>
+        <CinemaPanel onPlay={onPlay} />
+      </AppContext.Provider>,
+    )
+    await screen.findByRole('button', { name: /filme teste/i })
+    expect(screen.queryByRole('button', { name: /^programas$/i })).not.toBeInTheDocument()
+    expect(screen.queryByText('programas')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Continuar Pela metade' }))
+    expect(onPlay).toHaveBeenCalledWith(resumed.channel)
+    expect(screen.getByText('Parou em 30:00')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /^país/i }))
+    fireEvent.click(screen.getByRole('option', { name: /brasil/i }).querySelector('button')!)
+    await waitFor(() => expect(api.fetchVodMovies).toHaveBeenLastCalledWith(expect.objectContaining({ country: 'BR' })))
+    fireEvent.click(screen.getByRole('button', { name: /^gênero/i }))
+    fireEvent.click(screen.getByRole('option', { name: /drama/i }).querySelector('button')!)
+    await waitFor(() => expect(api.fetchVodMovies).toHaveBeenLastCalledWith(expect.objectContaining({ genre: 'Drama' })))
+  })
+
+  it('abre na primeira aba com títulos quando não há filmes', async () => {
+    vi.mocked(api.fetchVodSummary).mockResolvedValue({
+      ok: true, available: true, movies: 0, series: 1, recordings: 0, episodes: 1,
+      countries: [], genres: [],
+    })
+    vi.mocked(api.fetchVodSeries).mockResolvedValue({
+      ok: true, available: true, total: 1, offset: 0, limit: 60, items: [series],
+    })
+    render(<CinemaPanel onPlay={vi.fn()} />)
+    expect(await screen.findByRole('button', { name: /série teste/i })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^filmes$/i })).not.toBeInTheDocument()
   })
 })

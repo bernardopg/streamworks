@@ -11,6 +11,7 @@ import {
   protocol,
   Tray,
   Notification,
+  screen,
 } from "electron";
 import type { Event, IpcMainInvokeEvent, NativeImage } from "electron";
 import { join, dirname } from "path";
@@ -44,7 +45,13 @@ import {
   isDamagedVideo,
 } from "./damagedVideo";
 import { BOOT_ID, emitEvent, setEventsRoot } from "./events";
-import { loadWindowPreferences, saveWindowPreferences } from "./windowPreferences";
+import {
+  initialWindowBounds,
+  loadWindowPreferences,
+  MIN_WINDOW_SIZE,
+  saveWindowPreferences,
+  type WindowPreferences,
+} from "./windowPreferences";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PROCESS_STARTED_AT = Date.now() - Math.round(process.uptime() * 1000);
@@ -179,15 +186,53 @@ let packagedWorkspaceRoot: string | null | undefined;
 const DEFAULT_MINIMIZE_TO_TRAY =
   process.platform !== "linux" || process.env.STREAMWORKS_CLOSE_TO_TRAY === "1";
 let minimizeToTrayEnabled = DEFAULT_MINIMIZE_TO_TRAY;
+let windowState: Pick<WindowPreferences, "bounds" | "maximized"> = {};
+const WINDOW_STATE_SAVE_DELAY_MS = 500;
 
 function windowPreferencesPath(): string {
   return join(app.getPath("userData"), "window-preferences.json");
 }
 
 function loadDesktopWindowPreferences(): void {
-  minimizeToTrayEnabled = loadWindowPreferences(windowPreferencesPath(), {
+  const stored = loadWindowPreferences(windowPreferencesPath(), {
     minimizeToTray: DEFAULT_MINIMIZE_TO_TRAY,
-  }).minimizeToTray;
+  });
+  minimizeToTrayEnabled = stored.minimizeToTray;
+  windowState = { bounds: stored.bounds, maximized: stored.maximized };
+}
+
+function persistWindowPreferences(): boolean {
+  return saveWindowPreferences(windowPreferencesPath(), {
+    minimizeToTray: minimizeToTrayEnabled,
+    ...(windowState.bounds ? { bounds: windowState.bounds } : {}),
+    ...(windowState.maximized ? { maximized: true } : {}),
+  });
+}
+
+/** Guarda tamanho/posição "normais" e o estado maximizado para o próximo start. */
+function trackWindowState(win: BrowserWindow): void {
+  let timer: NodeJS.Timeout | null = null;
+  const capture = (): void => {
+    if (win.isDestroyed() || win.isMinimized() || win.isFullScreen()) return;
+    windowState = { bounds: win.getNormalBounds(), maximized: win.isMaximized() };
+  };
+  const schedule = (): void => {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => {
+      timer = null;
+      capture();
+      persistWindowPreferences();
+    }, WINDOW_STATE_SAVE_DELAY_MS);
+    timer.unref();
+  };
+  for (const event of ["resize", "move", "maximize", "unmaximize"] as const) {
+    win.on(event as "resize", schedule);
+  }
+  win.on("close", () => {
+    if (timer) clearTimeout(timer);
+    capture();
+    persistWindowPreferences();
+  });
 }
 
 function windowPreferencesSnapshot(): { minimizeToTray: boolean; trayAvailable: boolean } {
@@ -196,7 +241,7 @@ function windowPreferencesSnapshot(): { minimizeToTray: boolean; trayAvailable: 
 
 function setMinimizeToTray(enabled: boolean): { minimizeToTray: boolean; trayAvailable: boolean } {
   minimizeToTrayEnabled = enabled;
-  const saved = saveWindowPreferences(windowPreferencesPath(), { minimizeToTray: enabled });
+  const saved = persistWindowPreferences();
   if (!saved) pushLog("main", "não foi possível salvar preferência de minimizar para a bandeja", "warn");
   return windowPreferencesSnapshot();
 }
@@ -1411,11 +1456,15 @@ function setupTray(): void {
 }
 
 function createWindow(): void {
+  // O 1º item é o monitor principal: sem histórico, o padrão é limitado a ele.
+  const workAreas = [
+    screen.getPrimaryDisplay().workArea,
+    ...screen.getAllDisplays().map((display) => display.workArea),
+  ];
   mainWindow = new BrowserWindow({
-    width: 980,
-    height: 760,
-    minWidth: 720,
-    minHeight: 560,
+    ...initialWindowBounds(windowState.bounds, workAreas),
+    minWidth: MIN_WINDOW_SIZE.width,
+    minHeight: MIN_WINDOW_SIZE.height,
     backgroundColor: "#07070D",
     // Janela sem moldura nativa: os três controles ficam no mesmo header do
     // renderer e não disputam espaço com busca ou status.
@@ -1434,6 +1483,9 @@ function createWindow(): void {
       relaunchDisplayName: "StreamWorks Hub",
     });
   }
+
+  if (windowState.maximized) mainWindow.maximize();
+  trackWindowState(mainWindow);
 
   const revealWindow = (): void => {
     if (!mainWindow || mainWindow.isDestroyed() || mainWindow.isVisible()) return;
