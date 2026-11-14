@@ -19,6 +19,7 @@ import re
 import sqlite3
 from pathlib import Path
 from collections.abc import Set as AbstractSet
+from contextlib import closing
 from datetime import date, timedelta
 from hashlib import sha256
 from typing import Any, Iterable, Mapping
@@ -360,7 +361,8 @@ def run_source_triage(
     unique: dict[str, int] = {}
     if run_id and catalog_path.exists():
         uri = f"file:{catalog_path}?mode=ro"
-        with sqlite3.connect(uri, uri=True) as conn:
+        # closing(): o context manager do sqlite3 só faz commit, não fecha.
+        with closing(sqlite3.connect(uri, uri=True)) as conn:
             unique = cross_source_unique_valid(conn, run_id)
     try:
         lines = sources_path.read_text(encoding="utf-8").splitlines()

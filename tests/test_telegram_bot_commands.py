@@ -952,19 +952,32 @@ def test_degraded_performance_line_names_the_cause(bot):
     assert "Motivo: 3/1763 fontes falharam no fetch" in line
 
 
+_OPEN_HTTP_ERRORS: list = []
+
+
+@pytest.fixture(autouse=True)
+def _close_http_errors():
+    """HTTPError mantém a resposta aberta; o Python 3.14 avisa ResourceWarning."""
+    yield
+    while _OPEN_HTTP_ERRORS:
+        _OPEN_HTTP_ERRORS.pop().close()
+
+
 def _http_error(bot, code: int, body: bytes = b"", headers: dict | None = None):
     import email.message
 
     message = email.message.Message()
     for key, value in (headers or {}).items():
         message[key] = value
-    return bot.urllib.error.HTTPError(
+    error = bot.urllib.error.HTTPError(
         "https://api.telegram.org/botX/getUpdates",
         code,
         "erro",
         message,
         io.BytesIO(body),
     )
+    _OPEN_HTTP_ERRORS.append(error)
+    return error
 
 
 def test_retry_after_prefers_telegram_body_then_header_and_caps(

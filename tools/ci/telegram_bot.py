@@ -1825,6 +1825,10 @@ def main() -> None:
         except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
             failures += 1
             delay = record_poll_failure(health, exc, failures)
+            if isinstance(exc, urllib.error.HTTPError):
+                # HTTPError carrega a resposta aberta; sem fechar, o 3.14 avisa
+                # ResourceWarning a cada falha de polling.
+                exc.close()
             if failures >= POLL_RETRY_ALERT_FAILURES and not outage_alerted:
                 message = (
                     "⚠️ Telegram indisponível: "

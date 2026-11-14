@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 import iptv_ops
@@ -69,8 +70,9 @@ def test_config_states_reads_active_and_commented_lines() -> None:
     assert states == {"ativa": "active", "parada": "quarantined"}
 
 
-def test_cross_source_unique_valid_counts_only_single_source_hits() -> None:
+def test_cross_source_unique_valid_counts_only_single_source_hits(request) -> None:
     conn = sqlite3.connect(":memory:")
+    request.addfinalizer(conn.close)
     conn.executescript(
         """
         CREATE TABLE sources(source_id INTEGER PRIMARY KEY, name TEXT);
@@ -187,7 +189,7 @@ def _write_day(reports: Path, day: str, ranking: list[dict], fetch: list[dict]) 
 
 
 def _catalog(path: Path) -> None:
-    with sqlite3.connect(path) as conn:
+    with closing(sqlite3.connect(path)) as conn, conn:
         conn.executescript(
             """
             CREATE TABLE sources(source_id INTEGER PRIMARY KEY, name TEXT);
