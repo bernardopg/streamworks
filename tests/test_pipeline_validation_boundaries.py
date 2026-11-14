@@ -92,8 +92,10 @@ def test_validate_stream_active_ffmpeg_uses_auth_and_torsocks(monkeypatch) -> No
     assert command[5] == "--isolate"
     assert "-max_alloc" in command
     assert "134217728" in command
-    assert "-threads" in command
-    assert "1" in command
+    # -threads antes do -i (decoder) e depois (saída).
+    input_at = command.index("-i")
+    assert command[input_at - 2 : input_at] == ["-threads", "1"]
+    assert command.count("-threads") == 2
     assert "Authorization: Bearer private\r\n" in command
     assert timeouts == [3]
     # ffmpeg 7 sob prlimit --as: sem limitar arenas, threads esgotam o espaço

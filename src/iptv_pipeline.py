@@ -6279,6 +6279,14 @@ def validate_stream(
                         "-user_agent",
                         effective_user_agent,
                         *headers_opt,
+                        # Opção de ENTRADA: limita as threads do decoder. Depois do
+                        # -i ela só vale para a saída; o h264/hevc do ffmpeg 7 abria
+                        # threads por núcleo e estourava o prlimit --as com
+                        # "get_buffer() failed"/"pthread_create() failed" (A/B de
+                        # 2026-11-14: 57/100 -> 75/100 no controle, 2/44 -> 43/44
+                        # nos streams perdidos na full).
+                        "-threads",
+                        str(DEFAULT_FFMPEG_THREADS),
                         "-i",
                         clean_url,
                         "-t",
