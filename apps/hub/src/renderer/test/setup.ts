@@ -1,5 +1,11 @@
 import '@testing-library/jest-dom/vitest'
+import { configure } from '@testing-library/react'
 import { vi, beforeEach } from 'vitest'
+
+// O runner do CI divide a máquina com o pipeline de produção; com carga alta,
+// o waitFor/findBy padrão de 1 s estourava antes do React terminar de renderar
+// (ex.: Hero.test.tsx no MR !76). 5 s cabe folgado no testTimeout de 15 s.
+configure({ asyncUtilTimeout: 5_000 })
 
 // jsdom não implementa estes — players e scroll dependem deles.
 Object.defineProperty(window.HTMLMediaElement.prototype, 'play', {
