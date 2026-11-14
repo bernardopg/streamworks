@@ -64,7 +64,7 @@ def test_retention_runs_only_through_the_locked_wrapper() -> None:
         assert command not in managed
         assert command in retention
 
-    assert "0 4 * * * ${ROOT}/tools/ci/retention_remote.sh" in managed
+    assert "0 6 * * * ${ROOT}/tools/ci/retention_remote.sh" in managed
     # O daily passou de 0h59m para 4h22m com o catálogo ampliado. Com a espera
     # antiga de 2h a retenção das 04:00 desistia todo dia e o catalog.db
     # dobrava de tamanho sem poda.
@@ -526,3 +526,37 @@ def test_watchdog_counts_source_recovery_as_context(tmp_path) -> None:
     warnings, recoveries = output.split("R=", 1)
     assert "QUEBROU" in warnings and "voltou ao normal" not in warnings
     assert "voltou ao normal" in recoveries
+
+
+def test_retention_keeps_raw_for_mirror_and_only_recent_derived(tmp_path: Path) -> None:
+    """V4-ARTIFACT-STORAGE: raw cobre o espelho de 7 dias; merged/normalized,
+    que só são lidos no dia corrente, ficam com dois dias."""
+    retention = (CI_TOOLS / "retention_remote.sh").read_text(encoding="utf-8")
+    start = retention.index("prune_intermediates() {")
+    end = retention.index("\n}\n", start) + 3
+    import time as _time
+
+    now = _time.time()
+    for area in ("raw", "merged", "normalized"):
+        for age in (0, 1, 3, 9):
+            folder = tmp_path / "data" / area / f"d{age}"
+            folder.mkdir(parents=True)
+            stamp = now - age * 86400 - 3600
+            os.utime(folder, (stamp, stamp))
+
+    script = (
+        'ROOT="$1"\nINTERMEDIATE_MAX_AGE_DAYS=14\n'
+        'RAW_MAX_AGE_DAYS="${RAW:-7}"\nDERIVED_MAX_AGE_DAYS="${DERIVED:-1}"\n'
+        + retention[start:end]
+        + "prune_intermediates\n"
+    )
+    subprocess.run(["bash", "-c", script, "bash", str(tmp_path)], check=True)
+
+    def kept(area: str) -> list[str]:
+        return sorted(path.name for path in (tmp_path / "data" / area).iterdir())
+
+    assert kept("raw") == ["d0", "d1", "d3"]
+    assert kept("merged") == ["d0", "d1"]
+    assert kept("normalized") == ["d0", "d1"]
+    assert 'RAW_MAX_AGE_DAYS="${STREAMWORKS_RAW_MAX_AGE_DAYS:-' in retention
+    assert 'DERIVED_MAX_AGE_DAYS="${STREAMWORKS_DERIVED_MAX_AGE_DAYS:-1}"' in retention

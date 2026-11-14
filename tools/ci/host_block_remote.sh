@@ -30,6 +30,14 @@ APPLY="${STREAMWORKS_HOST_BLOCK_APPLY:-1}"
 # job desaparecer. Esperar é seguro: a análise precisa do resultado completo e
 # a próxima execução só ocorreria 24 horas depois.
 LOCK_WAIT="${STREAMWORKS_HOST_BLOCK_LOCK_WAIT:-14400}"
+# R4-CRON-CADENCE: estado observável do job (data/run-state/aux-host-block.json).
+# O watchdog lê esse estado para alertar e reagendar adiamentos por lock; uma
+# falha ao gravar o estado nunca derruba o job.
+aux_state() {
+  "$PYTHON" "${ROOT}/tools/ci/run_state.py" --root "$ROOT" aux --job host-block "$@" \
+    >/dev/null 2>&1 || true
+}
+
 exec 9>"$PIPELINE_LOCK"
 started="$(date +%s)"
 if ! flock -w "$LOCK_WAIT" 9; then
@@ -38,9 +46,11 @@ if ! flock -w "$LOCK_WAIT" 9; then
   if [ -x "$NOTIFY" ]; then
     "$NOTIFY" --warn "Auto-block de hosts adiado" "$message" || true
   fi
+  aux_state --status deferred_lock --lock-waited "$LOCK_WAIT"
   exit 75
 fi
 waited=$(( $(date +%s) - started ))
+aux_state --status started --lock-waited "$waited"
 
 echo "=============================================="
 echo "StreamWorks host-block — $(date '+%F %T %Z') (lock aguardado: ${waited}s)"
@@ -57,6 +67,7 @@ OUTPUT="$("$PYTHON" "${ROOT}/streamworks" "${args[@]}" 2>&1)" || {
   if [ -x "$NOTIFY" ]; then
     "$NOTIFY" --error "Auto-block de hosts falhou" "$OUTPUT" || true
   fi
+  aux_state --status failed --exit-code 1
   exit 1
 }
 
@@ -100,4 +111,5 @@ if [ -x "$NOTIFY" ] && [ "$summary_rc" -ne 3 ]; then
   "$NOTIFY" --info "Auto-block de hosts" "$SUMMARY" || true
 fi
 
+aux_state --status completed --exit-code 0
 echo "fim: $(date '+%F %T %Z')"

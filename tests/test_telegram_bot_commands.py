@@ -950,3 +950,158 @@ def test_degraded_performance_line_names_the_cause(bot):
     )
     assert "+15.5%" in line
     assert "Motivo: 3/1763 fontes falharam no fetch" in line
+
+
+def _http_error(bot, code: int, body: bytes = b"", headers: dict | None = None):
+    import email.message
+
+    message = email.message.Message()
+    for key, value in (headers or {}).items():
+        message[key] = value
+    return bot.urllib.error.HTTPError(
+        "https://api.telegram.org/botX/getUpdates",
+        code,
+        "erro",
+        message,
+        io.BytesIO(body),
+    )
+
+
+def test_retry_after_prefers_telegram_body_then_header_and_caps(
+    bot, monkeypatch
+) -> None:
+    body = json.dumps({"parameters": {"retry_after": 42}}).encode()
+    assert bot._retry_after_seconds(_http_error(bot, 429, body)) == 42.0
+    assert (
+        bot._retry_after_seconds(
+            _http_error(bot, 429, b"nao-json", {"Retry-After": "17"})
+        )
+        == 17.0
+    )
+    monkeypatch.setattr(bot, "POLL_RETRY_AFTER_MAX_SECONDS", 60.0)
+    huge = json.dumps({"parameters": {"retry_after": 99999}}).encode()
+    assert bot._retry_after_seconds(_http_error(bot, 429, huge)) == 60.0
+    assert bot._retry_after_seconds(_http_error(bot, 429, b"{}")) == 0.0
+    assert bot._retry_after_seconds(_http_error(bot, 502)) == 0.0
+    assert bot._retry_after_seconds(TimeoutError()) == 0.0
+
+
+def test_poll_error_class_is_closed_set(bot) -> None:
+    assert bot._poll_error_class(_http_error(bot, 429)) == "http_429"
+    assert bot._poll_error_class(_http_error(bot, 502)) == "http_5xx"
+    assert bot._poll_error_class(_http_error(bot, 401)) == "http_4xx"
+    assert bot._poll_error_class(json.JSONDecodeError("x", "y", 0)) == "invalid_json"
+    assert bot._poll_error_class(TimeoutError()) == "timeout"
+    assert bot._poll_error_class(bot.urllib.error.URLError(TimeoutError())) == "timeout"
+    assert bot._poll_error_class(bot.urllib.error.URLError("unreachable")) == "network"
+
+
+def test_poll_health_aggregates_failures_and_recovery(bot, monkeypatch) -> None:
+    monkeypatch.setattr(bot, "POLL_RETRY_ALERT_FAILURES", 2)
+    monkeypatch.setattr(bot.random, "uniform", lambda _low, _high: 0.0)
+    health: dict = {}
+    body = json.dumps({"parameters": {"retry_after": 900}}).encode()
+
+    first = bot.record_poll_failure(health, bot.urllib.error.URLError("dns"), 1)
+    assert first == bot._poll_retry_delay(1)
+    assert health["status"] == "degraded" and health["last_error_class"] == "network"
+    second = bot.record_poll_failure(health, _http_error(bot, 429, body), 2)
+    assert second == 900.0
+    stored = json.loads(bot.TELEGRAM_HEALTH_FILE.read_text(encoding="utf-8"))
+    assert stored["status"] == "outage"
+    assert stored["total_retries"] == 2 and stored["last_retry_after"] == 900.0
+    assert "outage_since" in stored and "token" not in json.dumps(stored).lower()
+
+    bot.record_poll_recovery(health, 2)
+    stored = json.loads(bot.TELEGRAM_HEALTH_FILE.read_text(encoding="utf-8"))
+    assert stored["status"] == "ok" and stored["consecutive_failures"] == 0
+    assert stored["last_recovered_after"] == 2 and "outage_since" not in stored
+    assert stored["total_retries"] == 2
+
+
+def test_poll_health_write_failure_is_not_fatal(bot, monkeypatch, capsys) -> None:
+    blocker = bot.ROOT / "arquivo-no-lugar-do-diretorio"
+    blocker.write_text("x", encoding="utf-8")
+    monkeypatch.setattr(bot, "TELEGRAM_HEALTH_FILE", blocker / "health.json")
+    bot._write_poll_health({"status": "ok"})
+    assert "não gravada" in capsys.readouterr().out
+    bot.TELEGRAM_HEALTH_FILE = bot.ROOT / "ausente.json"
+    assert bot._read_poll_health() == {}
+    bot.TELEGRAM_HEALTH_FILE.write_text("[]", encoding="utf-8")
+    assert bot._read_poll_health() == {}
+
+
+def test_alternative_channel_posts_only_when_configured(
+    bot, monkeypatch, capsys
+) -> None:
+    monkeypatch.setattr(bot, "ALERT_WEBHOOK_URL", "")
+    assert bot._alert_alternative_channel("x", "outage") is False
+
+    posted: list = []
+
+    class Response:
+        status = 204
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+    def urlopen(request, timeout):
+        posted.append((request.full_url, json.loads(request.data), timeout))
+        return Response()
+
+    monkeypatch.setattr(bot, "ALERT_WEBHOOK_URL", "https://ntfy.example/streamworks")
+    monkeypatch.setattr(bot.urllib.request, "urlopen", urlopen)
+    assert bot._alert_alternative_channel("Telegram caiu", "outage") is True
+    assert posted[0][1] == {
+        "text": "Telegram caiu",
+        "source": "streamworks",
+        "status": "outage",
+    }
+
+    def broken(_request, timeout):
+        raise bot.urllib.error.URLError("offline")
+
+    monkeypatch.setattr(bot.urllib.request, "urlopen", broken)
+    assert bot._alert_alternative_channel("x", "outage") is False
+    assert "canal alternativo falhou" in capsys.readouterr().out
+
+
+def test_main_alerts_once_and_recovers_with_health(bot, monkeypatch, capsys) -> None:
+    monkeypatch.setattr(bot, "POLL_RETRY_ALERT_FAILURES", 2)
+    calls = 0
+
+    def api_call(method, *_args, **_kwargs):
+        nonlocal calls
+        if method == "setMyCommands":
+            return {}
+        calls += 1
+        if calls <= 3:
+            raise bot.urllib.error.URLError("offline")
+        if calls == 4:
+            return {"result": []}
+        raise KeyboardInterrupt
+
+    alerts: list = []
+    monkeypatch.setattr(bot, "api_call", api_call)
+    monkeypatch.setattr(
+        bot, "_alert_alternative_channel", lambda text, status: alerts.append(status)
+    )
+    monkeypatch.setattr(bot.random, "uniform", lambda _low, _high: 0.0)
+    monkeypatch.setattr(bot.time, "sleep", lambda _seconds: None)
+    bot.TELEGRAM_HEALTH_FILE.parent.mkdir(parents=True, exist_ok=True)
+    bot.TELEGRAM_HEALTH_FILE.write_text(
+        json.dumps({"status": "outage", "consecutive_failures": 4}), encoding="utf-8"
+    )
+
+    with pytest.raises(KeyboardInterrupt):
+        bot.main()
+
+    assert alerts == ["outage", "recovered"]
+    stored = json.loads(bot.TELEGRAM_HEALTH_FILE.read_text(encoding="utf-8"))
+    assert stored["status"] == "ok" and stored["last_recovered_after"] == 3
+    output = capsys.readouterr().out
+    assert output.count("Telegram indisponível") == 1
+    assert "poll falhou (network, 3x)" in output

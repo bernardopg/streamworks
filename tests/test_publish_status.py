@@ -579,3 +579,32 @@ def test_queue_running_status_overrides_unknown_full_log(tmp_path: Path) -> None
     assert status["last_full_validation"]["status"] == "running"
     assert status["last_full_validation"]["request_id"] == "job-1"
     assert status["last_full_validation"]["progress"]["completed"] == 100
+
+
+def test_build_status_exposes_sanitized_telegram_health(tmp_path: Path) -> None:
+    """E6/R9: o Hub mostra a queda do Telegram por um canal que não é ele."""
+    assert (
+        publish_status.build_status(tmp_path, process_commands=[])["telegram"] is None
+    )
+    health = tmp_path / "data" / "run-state" / "telegram-health.json"
+    health.parent.mkdir(parents=True, exist_ok=True)
+    health.write_text(
+        json.dumps(
+            {
+                "status": "outage",
+                "consecutive_failures": 7,
+                "total_retries": 30,
+                "last_error_class": "network",
+                "outage_since": "2026-11-14T03:00:00+00:00",
+                "next_retry_in": 300,
+                "segredo": "nao-vaza",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    telegram = publish_status.build_status(tmp_path, process_commands=[])["telegram"]
+
+    assert telegram["status"] == "outage"
+    assert telegram["consecutive_failures"] == 7
+    assert "segredo" not in telegram and "next_retry_in" not in telegram

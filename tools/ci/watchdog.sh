@@ -306,6 +306,35 @@ if [ -f "$CATALOG_DB" ]; then
   fi
 fi
 
+# ── 4d. Jobs auxiliares (R4-CRON-CADENCE) ──────────────────────────────────
+# Retenção, auto-block, source-health e backup esperam o flock do pipeline. Um
+# adiamento por lock deixa de ser só uma linha de log: vira aviso aqui e o job
+# é relançado em segundo plano (idempotente, sob o mesmo flock), uma vez por
+# janela do watchdog. STREAMWORKS_WATCHDOG_RESCHEDULE=0 desliga o relançamento.
+RESCHEDULE_AUX="${STREAMWORKS_WATCHDOG_RESCHEDULE:-1}"
+if AUX_ISSUES="$(timeout "$CHECK_TIMEOUT" "${ROOT}/.venv/bin/python" \
+  "${ROOT}/tools/ci/run_state.py" --root "$ROOT" aux-health 2>&1)"; then
+  while IFS=$'\t' read -r aux_severity aux_job aux_reschedule aux_script aux_message; do
+    [ -n "${aux_job:-}" ] || continue
+    if [ "$aux_reschedule" = "1" ] && [ "$RESCHEDULE_AUX" = "1" ] \
+      && [ -x "${ROOT}/tools/ci/${aux_script}" ] \
+      && ! pgrep -f "tools/ci/${aux_script}" >/dev/null; then
+      setsid nohup "${ROOT}/tools/ci/${aux_script}" \
+        >>"${ROOT}/logs/${aux_job}.log" 2>&1 </dev/null &
+      echo "$(date '+%F %T') reagendado: ${aux_job} (${aux_script})"
+    fi
+    if [ "$aux_severity" = "critical" ]; then
+      add_critical "$aux_message"
+    else
+      add_warning "$aux_message"
+    fi
+  done <<EOF_AUX
+$AUX_ISSUES
+EOF_AUX
+else
+  add_alert "Vigia de jobs auxiliares falhou: $(printf '%s' "$AUX_ISSUES" | tail -n 1)."
+fi
+
 # ── 5. Catálogo active com evidência quebrada (pipeline degrada p/ shadow) ──
 if ! PYTHONPATH="${ROOT}/src" "${ROOT}/.venv/bin/python" -c '
 import sys

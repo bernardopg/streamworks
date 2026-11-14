@@ -238,11 +238,19 @@ def audit_full_run(root: Path, requested_run_id: str | None = None) -> dict[str,
                 for row in profile_rows
                 if isinstance(row, dict) and int(row.get("entries", 0) or 0) == 0
             ]
+            broken_profiles = [
+                str(row.get("slug") or "unknown")
+                for row in profile_rows
+                if isinstance(row, dict)
+                and not row.get("contract_ok", int(row.get("entries", 0) or 0) > 0)
+            ]
             metrics["profiles_total"] = len(profile_rows)
             metrics["profiles_empty"] = len(empty_profiles)
-            if empty_profiles:
+            metrics["profiles_contract_broken"] = len(broken_profiles)
+            if broken_profiles:
                 warnings.append(
-                    f"{len(empty_profiles)} perfis vazios: " + ", ".join(empty_profiles)
+                    f"{len(broken_profiles)} perfis abaixo do contrato: "
+                    + ", ".join(broken_profiles)
                 )
     except (RuntimeError, TypeError, ValueError) as exc:
         fail("profiles", str(exc))

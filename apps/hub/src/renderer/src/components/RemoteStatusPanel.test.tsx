@@ -67,4 +67,50 @@ describe('RemoteStatusPanel', () => {
     await waitFor(() => expect(screen.getByText('Docker local')).toBeInTheDocument())
     expect(screen.getByText(/nenhum backend remoto configurado/i)).toBeInTheDocument()
   })
+
+  it('avisa no Hub quando o Telegram está indisponível', async () => {
+    vi.mocked(fetchRemoteStatus).mockResolvedValue({
+      ok: true,
+      configured: true,
+      generated_at: new Date().toISOString(),
+      host: 'streamworks-pipeline',
+      active_job: null,
+      catalog: { functional: 1, normalized: 1 },
+      cache: { entries: 1, valid: 1, invalid: 0 },
+      system: { disk_percent: 7, disk_free_bytes: 1 },
+      telegram: { status: 'outage', consecutive_failures: 7, outage_since: new Date().toISOString() },
+    })
+
+    render(<RemoteStatusPanel backendReady={true} backendState={null} />)
+
+    const badge = await screen.findByRole('status')
+    expect(badge).toHaveTextContent('Telegram indisponível')
+    expect(badge).toHaveTextContent('7 falhas')
+  })
+
+  it('mostra Telegram instável sem contagem e some quando ok', async () => {
+    vi.mocked(fetchRemoteStatus).mockResolvedValue({
+      ok: true,
+      configured: true,
+      generated_at: new Date().toISOString(),
+      host: 'h',
+      active_job: null,
+      telegram: { status: 'degraded' },
+    })
+    const { unmount } = render(<RemoteStatusPanel backendReady={true} backendState={null} />)
+    expect(await screen.findByRole('status')).toHaveTextContent('Telegram instável')
+    unmount()
+
+    vi.mocked(fetchRemoteStatus).mockResolvedValue({
+      ok: true,
+      configured: true,
+      generated_at: new Date().toISOString(),
+      host: 'h',
+      active_job: null,
+      telegram: { status: 'ok' },
+    })
+    render(<RemoteStatusPanel backendReady={true} backendState={null} />)
+    await waitFor(() => expect(fetchRemoteStatus).toHaveBeenCalled())
+    expect(screen.queryByText(/Telegram/)).not.toBeInTheDocument()
+  })
 })

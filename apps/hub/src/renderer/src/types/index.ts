@@ -454,6 +454,16 @@ export interface RemoteStatusResponse {
     disk_percent: number;
     disk_free_bytes: number;
   };
+  /** E6/R9: saúde agregada do polling do bot; null quando nunca registrada. */
+  telegram?: {
+    status: 'ok' | 'degraded' | 'outage' | string;
+    consecutive_failures?: number | null;
+    total_retries?: number | null;
+    last_error_class?: string | null;
+    outage_since?: string | null;
+    recovered_at?: string | null;
+    updated_at?: string | null;
+  } | null;
 }
 
 export interface StreamProbeResult {

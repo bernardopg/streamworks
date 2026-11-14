@@ -75,7 +75,13 @@ from iptv_vod_metadata import (  # noqa: E402
     DEFAULT_STATE_PATH as VOD_ENRICH_STATE,
 )
 from iptv_vod_metadata import enrich_from_env  # noqa: E402
+from iptv_source_triage import format_summary, run_source_triage  # noqa: E402
+from iptv_report_archive import report_series  # noqa: E402
 from iptv_pipeline import (  # noqa: E402
+    CONFIG_DIR,
+    DATA_DIR,
+    DISCOVERED_QUARANTINE_PATH,
+    load_discovered_specs,
     RAW_DIR,
     REPORTS_DIR,
     CURRENT_DIR,
@@ -1443,6 +1449,53 @@ def _cmd_quarantine_check(args: argparse.Namespace) -> dict[str, Any]:
     return {"mode": "apply", "applied": applied, "sources": suggestions}
 
 
+def _cmd_source_triage(args: argparse.Namespace) -> dict[str, Any] | str:
+    """E3/R8: ranking sanitizado com decisão por fonte (sem URL nem token)."""
+    report = run_source_triage(
+        reports_dir=REPORTS_DIR,
+        catalog_path=DATA_DIR / "catalog.db",
+        sources_path=CONFIG_DIR / "sources.txt",
+        report_date=args.date or today_str(),
+        limit=args.limit,
+        write=not args.no_write,
+        discovered_urls={
+            spec.name: spec.url
+            for spec in load_discovered_specs(include_quarantined=True)
+        },
+        quarantine_path=DISCOVERED_QUARANTINE_PATH,
+        apply_discovered=args.apply,
+    )
+    if args.summary:
+        return format_summary(report, limit=args.limit)
+    return {key: value for key, value in report.items() if key != "sources"}
+
+
+def _cmd_report_series(args: argparse.Namespace) -> dict[str, Any]:
+    """E7: série diária lendo diretório quente e ``.tar.gz`` da retenção."""
+    rows = report_series(
+        REPORTS_DIR, args.name, days=args.days, end=args.end or today_str()
+    )
+    summary: list[dict[str, Any]] = []
+    for row in rows:
+        payload = row["payload"] if isinstance(row["payload"], dict) else {}
+        summary.append(
+            {
+                "date": row["date"],
+                "location": row["location"],
+                "status": payload.get("status"),
+                "run_id": payload.get("run_id"),
+            }
+        )
+    return {
+        "name": args.name,
+        "days": args.days,
+        "hot": sum(1 for row in rows if row["location"] == "hot"),
+        "archive": sum(1 for row in rows if row["location"] == "archive"),
+        "missing": [row["date"] for row in rows if row["location"] == "missing"],
+        "rows": summary,
+    }
+
+
 def _cmd_source_reliability(args: argparse.Namespace) -> dict[str, Any]:
     sources = source_reliability(runs=args.runs, min_total=args.min_total)
     return {"runs": args.runs, "sources": sources, "count": len(sources)}
@@ -2044,6 +2097,36 @@ def build_parser() -> argparse.ArgumentParser:
         help="ignora runs em que a fonte teve menos variantes que isto (padrão: 20)",
     )
     p.set_defaults(func=_cmd_source_reliability)
+
+    p = sub.add_parser(
+        "report-series",
+        help="E7: série diária de um relatório (quente ou .tar.gz), com lacunas",
+    )
+    p.add_argument("--name", default="daily.json", help="arquivo (padrão: daily.json)")
+    p.add_argument("--days", type=int, default=10, help="dias (padrão: 10)")
+    p.add_argument("--end", default=None, help="último dia (padrão: hoje)")
+    p.set_defaults(func=_cmd_report_series)
+
+    p = sub.add_parser(
+        "source-triage",
+        help="E3/R8: decisão por fonte (manter/corrigir/quarentenar/revisar), sem URL",
+    )
+    p.add_argument("--date", default=None, help="data do relatório (padrão: hoje)")
+    p.add_argument(
+        "--limit", type=int, default=10, help="piores fontes listadas (padrão: 10)"
+    )
+    p.add_argument(
+        "--no-write",
+        action="store_true",
+        help="não grava data/reports/<data>/source_triage.json",
+    )
+    p.add_argument("--summary", action="store_true", help="imprime o resumo de texto")
+    p.add_argument(
+        "--apply",
+        action="store_true",
+        help="aplica a quarentena por TTL às descobertas com decisão quarantine",
+    )
+    p.set_defaults(func=_cmd_source_triage)
 
     p = sub.add_parser("daily", help="executa o fluxo diário completo")
     p.add_argument(

@@ -322,7 +322,7 @@ global-iptvorg-index|https://iptv-org.github.io/iptv/index.m3u|global/official|G
 global-iptv-nexus-online|https://dearbulut.github.io/iptv/playlists/online.m3u|global/validated|GLOBAL — IPTV Nexus streams aprovados no último health check upstream
 global-paratv-highest|https://raw.githubusercontent.com/Paradise-91/ParaTV/main/playlists/paratv/main/paratv-highest.m3u|global/community|GLOBAL — ParaTV maior resolução por canal (445 entradas na auditoria)
 global-zaman-active|https://raw.githubusercontent.com/Zaman-Topu/Ip-tv-Collection/main/FINAL_IPTV_ACTIVE.m3u|global/community|GLOBAL — BUG TV apenas base Active upstream (12.208 entradas na auditoria)
-global-sportlive18|https://raw.githubusercontent.com/sportlive18/All-Playlist/main/combined.m3u|global/community|GLOBAL — sportlive18 combined (1.495 entradas na auditoria)
+global-sportlive18|https://raw.githubusercontent.com/sportlive18/All-Playlist/main/Combined.m3u|global/community|GLOBAL — sportlive18 combined (1.495 entradas na auditoria) (2026-11-14: upstream renomeou para Combined.m3u; combined.m3u dava 404)
 doms9-base|https://raw.githubusercontent.com/doms9/iptv/refs/heads/default/M3U8/base.m3u8|global/community|GLOBAL — doms9 base, URLs públicos validados upstream (reativado 2026-09-25: amostra 4/12 ok) (reativado 2026-10-23: amostra 3/12 ok)
 # ungeoblocked-ch|https://raw.githubusercontent.com/matte-oss/iptv-ungeoblocked/main/countries/CH.m3u|country/ch/community|SUÍÇA — iptv-ungeoblocked FTA [aposentada 2026-09-24 full c5048bbf: 0 funcionais; 0 entradas em hosts bloqueados e amostra 0/1 no resto]
 ungeoblocked-de|https://raw.githubusercontent.com/matte-oss/iptv-ungeoblocked/main/countries/DE.m3u|country/de/community|ALEMANHA — iptv-ungeoblocked FTA

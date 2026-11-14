@@ -78,6 +78,15 @@ POLL_RETRY_MAX_SECONDS = float(os.environ.get("STREAMWORKS_TELEGRAM_RETRY_MAX", 
 POLL_RETRY_ALERT_FAILURES = int(
     os.environ.get("STREAMWORKS_TELEGRAM_RETRY_ALERT_FAILURES", "6")
 )
+# E6/R9: Retry-After do Telegram vence o backoff local, mas com teto para um
+# valor absurdo não congelar o polling por horas.
+POLL_RETRY_AFTER_MAX_SECONDS = float(
+    os.environ.get("STREAMWORKS_TELEGRAM_RETRY_AFTER_MAX", "3600")
+)
+TELEGRAM_HEALTH_FILE = ROOT / "data" / "run-state" / "telegram-health.json"
+# Canal alternativo para o alerta de indisponibilidade do próprio Telegram:
+# POST JSON {"text", "source", "status"} (ntfy, Discord, Slack-compatível...).
+ALERT_WEBHOOK_URL = os.environ.get("STREAMWORKS_ALERT_WEBHOOK_URL", "").strip()
 PIPELINE_ZONE = ZoneInfo(os.environ.get("STREAMWORKS_PIPELINE_TZ", "America/Sao_Paulo"))
 DISPLAY_ZONE = ZoneInfo(os.environ.get("STREAMWORKS_DISPLAY_TZ", "America/Sao_Paulo"))
 PROGRESS_NOTIFY_SECONDS = 10 * 60
@@ -1626,6 +1635,115 @@ def _poll_retry_delay(failures: int) -> float:
     return round(delay + random.uniform(0.0, delay * 0.2), 2)
 
 
+def _retry_after_seconds(exc: BaseException) -> float:
+    """Espera pedida pelo Telegram num 429 (``parameters.retry_after``/header)."""
+    if not isinstance(exc, urllib.error.HTTPError) or exc.code != 429:
+        return 0.0
+    value: object = None
+    try:
+        body = json.loads(exc.read() or b"{}")
+        if isinstance(body, dict):
+            value = (body.get("parameters") or {}).get("retry_after")
+    except (OSError, ValueError, AttributeError):
+        value = None
+    if value is None and exc.headers is not None:
+        value = exc.headers.get("Retry-After")
+    try:
+        seconds = float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return 0.0
+    return max(0.0, min(seconds, POLL_RETRY_AFTER_MAX_SECONDS))
+
+
+def _poll_error_class(exc: BaseException) -> str:
+    """Classe fechada do erro de polling: agregável e sem URL/token."""
+    if isinstance(exc, urllib.error.HTTPError):
+        if exc.code == 429:
+            return "http_429"
+        return "http_5xx" if exc.code >= 500 else "http_4xx"
+    if isinstance(exc, json.JSONDecodeError):
+        return "invalid_json"
+    if isinstance(exc, TimeoutError):
+        return "timeout"
+    reason = getattr(exc, "reason", None)
+    if isinstance(reason, TimeoutError):
+        return "timeout"
+    return "network"
+
+
+def _read_poll_health() -> dict:
+    try:
+        value = json.loads(TELEGRAM_HEALTH_FILE.read_text(encoding="utf-8"))
+        return value if isinstance(value, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _write_poll_health(health: dict) -> None:
+    """Estado agregado do polling; falha de disco nunca derruba o bot."""
+    try:
+        TELEGRAM_HEALTH_FILE.parent.mkdir(parents=True, exist_ok=True)
+        temporary = TELEGRAM_HEALTH_FILE.with_suffix(".json.tmp")
+        temporary.write_text(
+            json.dumps(health, ensure_ascii=False, sort_keys=True), encoding="utf-8"
+        )
+        temporary.replace(TELEGRAM_HEALTH_FILE)
+    except OSError as exc:
+        print(f"saúde do Telegram não gravada: {type(exc).__name__}", flush=True)
+
+
+def _alert_alternative_channel(text: str, status: str) -> bool:
+    """Avisa fora do Telegram quando o próprio Telegram está indisponível."""
+    if not ALERT_WEBHOOK_URL.startswith(("https://", "http://")):
+        return False
+    request = urllib.request.Request(
+        ALERT_WEBHOOK_URL,
+        data=json.dumps(
+            {"text": text, "source": "streamworks", "status": status}
+        ).encode(),
+        headers={"Content-Type": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=10) as response:
+            return 200 <= int(getattr(response, "status", 200)) < 300
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        print(f"canal alternativo falhou: {type(exc).__name__}", flush=True)
+        return False
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def record_poll_failure(health: dict, exc: BaseException, failures: int) -> float:
+    """Atualiza o agregado de falhas e devolve a espera até a próxima tentativa."""
+    retry_after = _retry_after_seconds(exc)
+    delay = max(_poll_retry_delay(failures), retry_after)
+    health["status"] = "outage" if failures >= POLL_RETRY_ALERT_FAILURES else "degraded"
+    health["consecutive_failures"] = failures
+    health["total_retries"] = int(health.get("total_retries") or 0) + 1
+    health["last_error_class"] = _poll_error_class(exc)
+    health["last_retry_after"] = retry_after or None
+    health["next_retry_in"] = delay
+    health.setdefault("outage_since", _now_iso())
+    health["updated_at"] = _now_iso()
+    _write_poll_health(health)
+    return delay
+
+
+def record_poll_recovery(health: dict, failures: int) -> None:
+    health.update(
+        status="ok",
+        consecutive_failures=0,
+        last_recovered_after=failures,
+        recovered_at=_now_iso(),
+        updated_at=_now_iso(),
+        next_retry_in=None,
+    )
+    health.pop("outage_since", None)
+    _write_poll_health(health)
+
+
 def main() -> None:
     # Command registration is cosmetic: a DNS outage must not prevent boot.
     try:
@@ -1636,6 +1754,9 @@ def main() -> None:
     offset = read_offset()
     failures = 0
     outage_alerted = False
+    health = _read_poll_health()
+    if health.get("status") != "ok":
+        record_poll_recovery(health, int(health.get("consecutive_failures") or 0))
     print(f"bot online (offset={offset})", flush=True)
     while True:
         try:
@@ -1660,6 +1781,12 @@ def main() -> None:
                     f"poll recuperado após {failures} falhas consecutivas; offset={offset}",
                     flush=True,
                 )
+                _alert_alternative_channel(
+                    f"StreamWorks: Telegram voltou após {failures} falhas consecutivas.",
+                    "recovered",
+                )
+            if failures:
+                record_poll_recovery(health, failures)
             failures = 0
             outage_alerted = False
             for update in resp.get("result", []):
@@ -1697,16 +1824,23 @@ def main() -> None:
                         send(f"❌ Erro ao executar {text}: {exc}")
         except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
             failures += 1
-            delay = _poll_retry_delay(failures)
+            delay = record_poll_failure(health, exc, failures)
             if failures >= POLL_RETRY_ALERT_FAILURES and not outage_alerted:
-                print(
+                message = (
                     "⚠️ Telegram indisponível: "
-                    f"{failures} falhas consecutivas ({type(exc).__name__}); "
-                    "o offset e o heartbeat seguem preservados.",
-                    flush=True,
+                    f"{failures} falhas consecutivas ({_poll_error_class(exc)}); "
+                    "o offset e o heartbeat seguem preservados."
                 )
+                print(message, flush=True)
+                _alert_alternative_channel(f"StreamWorks: {message}", "outage")
                 outage_alerted = True
-            print(f"poll falhou ({exc}); retry em {delay:g}s", flush=True)
+            # Uma linha agregada por falha; o incidente é o estado em
+            # telegram-health.json, não cada tentativa.
+            print(
+                f"poll falhou ({_poll_error_class(exc)}, {failures}x); "
+                f"retry em {delay:g}s",
+                flush=True,
+            )
             time.sleep(delay)
 
 

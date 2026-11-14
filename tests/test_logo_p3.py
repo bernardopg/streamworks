@@ -1407,3 +1407,11 @@ def test_entry_logo_country_aligns_with_curation_and_structured_signals() -> Non
         )
         == "us"
     )
+
+
+def test_entry_logo_country_ignores_format_suffix_in_source_name() -> None:
+    """E5: "latam-maximax150-tv" não é Tuvalu; sufixo de formato não é mercado."""
+    entry = _logo_country_entry("latam-maximax150-tv", "Deportes", {})
+    assert iptv_pipeline._entry_logo_country(entry) == ""
+    entry = _logo_country_entry("global-bugsfree-br", "Outdoor", {})
+    assert iptv_pipeline._entry_logo_country(entry) == "br"

@@ -20,6 +20,21 @@ from typing import Any
 TERMINAL_STATUSES = {"completed", "failed", "skipped", "interrupted"}
 RUN_KINDS = {"daily", "full", "vod"}
 
+# R4-CRON-CADENCE: jobs auxiliares que disputam o flock do pipeline. A cadência
+# (dias) define quando a ausência de conclusão vira atraso; o script e o log são
+# o que o watchdog relança quando o job foi adiado pelo lock.
+AUX_JOBS: dict[str, dict[str, Any]] = {
+    "retention": {"cadence_days": 1, "script": "retention_remote.sh"},
+    "host-block": {"cadence_days": 1, "script": "host_block_remote.sh"},
+    "source-health": {"cadence_days": 7, "script": "source_health_remote.sh"},
+    "backup": {"cadence_days": 7, "script": "backup_state.sh"},
+}
+AUX_STATUSES = {"started", "completed", "failed", "deferred_lock"}
+AUX_HISTORY_LIMIT = 30
+# Um job auxiliar dura minutos; "started" sem conclusão depois disso é um
+# processo morto (SIGKILL do recreate) e não deve ficar invisível.
+AUX_STALE_STARTED_SECONDS = 6 * 3600
+
 
 def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -285,6 +300,140 @@ def latest(root: Path, kind: str, *, terminal_only: bool = False) -> dict[str, A
     )
 
 
+def _aux_path(root: Path, job: str) -> Path:
+    if job not in AUX_JOBS:
+        raise ValueError(f"job auxiliar inválido: {job}")
+    return _state_dir(root) / f"aux-{job}.json"
+
+
+def record_aux(
+    root: Path,
+    *,
+    job: str,
+    status: str,
+    lock_waited_s: int | None = None,
+    exit_code: int | None = None,
+    detail: str = "",
+    at: str | None = None,
+) -> dict[str, Any]:
+    """Registra uma transição de job auxiliar com histórico curto.
+
+    ``deferred_lock`` marca o job como pendente de reagendamento até a próxima
+    conclusão; ``completed`` limpa a pendência e o contador de adiamentos.
+    """
+    if status not in AUX_STATUSES:
+        raise ValueError(f"status auxiliar inválido: {status}")
+    path = _aux_path(root, job)
+    payload = _read(path) or {
+        "schema": "streamworks-aux-job/v1",
+        "job": job,
+        "history": [],
+    }
+    stamp = at or now_iso()
+    event: dict[str, Any] = {"status": status, "at": stamp}
+    if lock_waited_s is not None:
+        event["lock_waited_s"] = int(lock_waited_s)
+    if exit_code is not None:
+        event["exit_code"] = int(exit_code)
+    if detail:
+        event["detail"] = detail[:200]
+    history = payload.get("history")
+    history = list(history) if isinstance(history, list) else []
+    history.append(event)
+    payload["history"] = history[-AUX_HISTORY_LIMIT:]
+    payload["status"] = status
+    payload["updated_at"] = stamp
+    if status == "started":
+        payload["last_started_at"] = stamp
+        if lock_waited_s is not None:
+            payload["last_lock_waited_s"] = int(lock_waited_s)
+    elif status == "completed":
+        payload["last_completed_at"] = stamp
+        payload["pending_reschedule"] = False
+        payload["deferred_count"] = 0
+    elif status == "deferred_lock":
+        payload["pending_reschedule"] = True
+        payload["deferred_count"] = int(payload.get("deferred_count") or 0) + 1
+    else:
+        payload["last_failed_at"] = stamp
+    _atomic_write(path, payload)
+    return payload
+
+
+def _parse_iso(value: Any) -> datetime | None:
+    try:
+        parsed = datetime.fromisoformat(str(value))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+
+def aux_health(root: Path, now: datetime | None = None) -> list[dict[str, Any]]:
+    """Diagnóstico dos jobs auxiliares para o watchdog.
+
+    Retorna somente problemas: adiado pelo lock (reagendável), falha, início
+    sem término ou conclusão mais velha que 1,5x a cadência. Job sem nenhum
+    histórico é tolerado (instalação nova ainda sem o primeiro disparo).
+    """
+    current = now or datetime.now(timezone.utc)
+    issues: list[dict[str, Any]] = []
+    for job, spec in AUX_JOBS.items():
+        payload = _read(_aux_path(root, job))
+        if not payload:
+            continue
+        status = payload.get("status")
+        updated = _parse_iso(payload.get("updated_at"))
+        if payload.get("pending_reschedule") or status == "deferred_lock":
+            count = int(payload.get("deferred_count") or 1)
+            issues.append(
+                {
+                    "job": job,
+                    "severity": "warning",
+                    "reschedule": True,
+                    "message": f"{job} adiado pelo lock do pipeline ({count}x).",
+                }
+            )
+            continue
+        if status == "failed":
+            issues.append(
+                {
+                    "job": job,
+                    "severity": "warning",
+                    "reschedule": False,
+                    "message": f"{job} terminou com falha; veja logs/{job}.log.",
+                }
+            )
+            continue
+        if (
+            status == "started"
+            and updated is not None
+            and (current - updated).total_seconds() > AUX_STALE_STARTED_SECONDS
+        ):
+            issues.append(
+                {
+                    "job": job,
+                    "severity": "warning",
+                    "reschedule": True,
+                    "message": f"{job} iniciou e não registrou término.",
+                }
+            )
+            continue
+        completed = _parse_iso(payload.get("last_completed_at"))
+        limit = float(spec["cadence_days"]) * 1.5 * 86400
+        if completed is not None and (current - completed).total_seconds() > limit:
+            days = (current - completed).total_seconds() / 86400
+            issues.append(
+                {
+                    "job": job,
+                    "severity": "warning",
+                    "reschedule": False,
+                    "message": f"{job} sem conclusão há {days:.1f} dias"
+                    f" (cadência {spec['cadence_days']}d).",
+                }
+            )
+    return issues
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -332,6 +481,19 @@ def _parser() -> argparse.ArgumentParser:
                 "STREAMWORKS_PIPELINE_LOCK", "/run/lock/streamworks-pipeline.lock"
             )
         ),
+    )
+
+    aux = sub.add_parser("aux", help="registra transição de job auxiliar (R4)")
+    aux.add_argument("--job", choices=sorted(AUX_JOBS), required=True)
+    aux.add_argument("--status", choices=sorted(AUX_STATUSES), required=True)
+    aux.add_argument("--lock-waited", type=int)
+    aux.add_argument("--exit-code", type=int)
+    aux.add_argument("--detail", default="")
+
+    sub.add_parser(
+        "aux-health",
+        help="lista problemas dos jobs auxiliares (TSV: severidade, job, "
+        "reagendar, script, mensagem)",
     )
 
     show = sub.add_parser("latest")
@@ -382,6 +544,30 @@ def main() -> int:
             reason=args.reason,
             finished_at=args.finished_at,
         )
+    elif args.command == "aux":
+        payload = record_aux(
+            args.root,
+            job=args.job,
+            status=args.status,
+            lock_waited_s=args.lock_waited,
+            exit_code=args.exit_code,
+            detail=args.detail,
+        )
+    elif args.command == "aux-health":
+        for issue in aux_health(args.root):
+            script = AUX_JOBS[issue["job"]]["script"]
+            print(
+                "\t".join(
+                    [
+                        issue["severity"],
+                        issue["job"],
+                        "1" if issue["reschedule"] else "0",
+                        script,
+                        issue["message"],
+                    ]
+                )
+            )
+        return 0
     elif args.command == "reconcile":
         closed = reconcile_orphans(args.root, args.lock)
         print(json.dumps({"interrupted": closed}, ensure_ascii=False))

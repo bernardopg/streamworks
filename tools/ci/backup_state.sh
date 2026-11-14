@@ -20,6 +20,14 @@ DATE="$(date +%Y-%m-%d)"
 umask 077
 mkdir -p "$DEST"
 
+# R4-CRON-CADENCE: estado observável do job (data/run-state/aux-backup.json).
+# O watchdog lê esse estado para alertar e reagendar adiamentos por lock; uma
+# falha ao gravar o estado nunca derruba o job.
+aux_state() {
+  "${ROOT}/.venv/bin/python" "${ROOT}/tools/ci/run_state.py" --root "$ROOT" aux --job backup "$@" \
+    >/dev/null 2>&1 || true
+}
+
 notify() {
   [ -x "$NOTIFY" ] || return 0
   "$NOTIFY" "$@" || true
@@ -31,6 +39,7 @@ on_error() {
   message="Backup semanal falhou (exit ${rc}). Estado publicado não foi alterado; veja logs/backup.log."
   echo "$(date '+%F %T %Z') ${message}" >&2
   notify --error "Backup semanal falhou" "$message"
+  aux_state --status failed --exit-code "$rc"
   exit "$rc"
 }
 trap on_error ERR
@@ -41,9 +50,11 @@ if ! flock -w "$LOCK_WAIT" 9; then
   message="Backup não iniciou: pipeline ativo por mais de ${LOCK_WAIT}s."
   echo "$(date '+%F %T %Z') ${message}"
   notify --warn "Backup semanal adiado" "$message"
+  aux_state --status deferred_lock --lock-waited "$LOCK_WAIT"
   exit 75
 fi
 waited=$(( $(date +%s) - started ))
+aux_state --status started --lock-waited "$waited"
 echo "StreamWorks backup — $(date '+%F %T %Z') (lock aguardado: ${waited}s)"
 
 backup_sqlite() {
@@ -119,6 +130,7 @@ find "$DEST" -maxdepth 1 -type f \
 
 size="$(du -sh "$DEST" | cut -f1)"
 echo "$(date '+%F %T %Z') backup concluído: ${size} em ${DEST}"
+aux_state --status completed --exit-code 0
 notify --success "Backup semanal concluído" \
   "SQLite verificado com quick_check.
 Ponteiro, playlists e snapshots verificados no arquivo tar.
