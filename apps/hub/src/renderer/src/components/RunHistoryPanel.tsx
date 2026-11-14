@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { RunHistoryConnection, RunHistoryEntry } from '@/types'
 import { activateRun, fetchRunHistory } from '@/api/client'
+import { deferEffect } from '@/lib/deferEffect'
 
 interface Props {
   backendReady: boolean
@@ -104,9 +105,7 @@ export default function RunHistoryPanel({ backendReady, onPlaylistUpdated }: Pro
     }
   }, [backendReady])
 
-  useEffect(() => {
-    void refresh()
-  }, [refresh])
+  useEffect(() => deferEffect(refresh), [refresh])
 
   const handleActivate = useCallback(async (runId: string) => {
     if (activating) return

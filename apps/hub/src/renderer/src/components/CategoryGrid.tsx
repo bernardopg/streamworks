@@ -72,15 +72,15 @@ export default function CategoryGrid({
   const sentinelRef = useRef<HTMLDivElement>(null)
   const loadingMoreRef = useRef(false)
   const onArrowNav = useArrowNav('grid')
-  const [groups, setGroups] = useState(() => uniqueGroups(initialGroups))
+  const [groups, setGroups] = useState(() => (brandFilter ? [] : uniqueGroups(initialGroups)))
   const [countries, setCountries] = useState(initialCountries)
   const [country, setCountry] = useState('')
   const [sport, setSport] = useState('')
   const [facets, setFacets] = useState<Facet[]>([])
   const [query, setQuery] = useState('')
   const [debouncedQuery, setDebouncedQuery] = useState('')
-  const [loadingMore, setLoadingMore] = useState(false)
-  const [hasMore, setHasMore] = useState(category.count > initialGroups.length)
+  const [loadingMore, setLoadingMore] = useState(Boolean(brandFilter))
+  const [hasMore, setHasMore] = useState(!brandFilter && category.count > initialGroups.length)
   const [homeCountry] = useState(preferredCountry)
 
   useEffect(() => {
@@ -106,21 +106,42 @@ export default function CategoryGrid({
     return () => window.clearTimeout(timer)
   }, [query])
 
-  useEffect(() => {
-    if (brandFilter || sport || country || debouncedQuery) return
-    const uniqueInitialGroups = uniqueGroups(initialGroups)
-    setGroups(uniqueInitialGroups)
-    setCountries(initialCountries)
-    setHasMore(category.count > uniqueInitialGroups.length)
-  }, [category.slug, category.count, initialGroups, initialCountries, brandFilter, sport, country, debouncedQuery])
+  // Estado derivado de props/filtros ajustado durante o render (padrão do
+  // React), e não em efeito: sem filtro a grade volta aos grupos iniciais;
+  // com filtro novo ela esvazia e mostra carregando até a busca abaixo.
+  const view = {
+    slug: category.slug,
+    count: category.count,
+    initialGroups,
+    initialCountries,
+    brandFilter,
+    sport,
+    country,
+    debouncedQuery,
+  }
+  const [previousView, setPreviousView] = useState(view)
+  const viewChanged = (Object.keys(view) as (keyof typeof view)[])
+    .some(key => view[key] !== previousView[key])
+  if (viewChanged) {
+    const filterChanged = (['slug', 'brandFilter', 'sport', 'country', 'debouncedQuery'] as const)
+      .some(key => view[key] !== previousView[key])
+    setPreviousView(view)
+    if (!brandFilter && !sport && !country && !debouncedQuery) {
+      const uniqueInitialGroups = uniqueGroups(initialGroups)
+      setGroups(uniqueInitialGroups)
+      setCountries(initialCountries)
+      setHasMore(category.count > uniqueInitialGroups.length)
+    } else if (filterChanged) {
+      setGroups([])
+      setHasMore(false)
+      setLoadingMore(true)
+    }
+  }
 
   useEffect(() => {
     if (!brandFilter && !sport && !country && !debouncedQuery) return
     let cancelled = false
     loadingMoreRef.current = true
-    setGroups([])
-    setHasMore(false)
-    setLoadingMore(true)
     fetchChannelGroups({
       category: category.slug,
       brand: brandFilter ?? undefined,

@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { fetchKodiStatus, apiKodiSetup, apiKodiInstallAddon, apiKodiInstallInputstreams } from '@/api/client'
 import type { KodiStatus } from '@/types'
+import { deferEffect } from '@/lib/deferEffect'
 
 function StatusBadge({ ok, label }: { ok: boolean; label: string }) {
   return (
@@ -34,7 +35,7 @@ export default function KodiPanel({ backendReady }: Props) {
     } catch { /* backend not ready */ }
   }, [backendReady])
 
-  useEffect(() => { void refresh() }, [refresh])
+  useEffect(() => deferEffect(refresh), [refresh])
 
   const withFeedback = useCallback(async (action: () => Promise<{ ok: boolean; message?: string; kodi?: KodiStatus }>) => {
     setLoading(true)

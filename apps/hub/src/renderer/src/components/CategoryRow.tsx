@@ -23,9 +23,20 @@ export default function CategoryRow({ category, groups: initialGroups, onPlay, i
     !category.slug.startsWith('__') && category.count > initialGroups.length
   )
 
-  useEffect(() => {
+  // Props novas reiniciam a fileira durante o render (estado derivado); só o
+  // scroll do DOM fica no efeito.
+  const [previous, setPrevious] = useState({ slug: category.slug, count: category.count, initialGroups })
+  if (
+    previous.slug !== category.slug
+    || previous.count !== category.count
+    || previous.initialGroups !== initialGroups
+  ) {
+    setPrevious({ slug: category.slug, count: category.count, initialGroups })
     setGroups(initialGroups)
     setHasMore(!category.slug.startsWith('__') && category.count > initialGroups.length)
+  }
+
+  useEffect(() => {
     scrollRef.current?.scrollTo({ left: 0 })
   }, [category.slug, category.count, initialGroups])
 

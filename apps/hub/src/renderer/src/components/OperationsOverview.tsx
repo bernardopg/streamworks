@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { fetchOperationsOverview } from '@/api/client'
 import { formatDuration, relativeTime } from '@/lib/format'
 import type { OperationsOverviewResponse, OperationsRun } from '@/types'
+import { deferEffect } from '@/lib/deferEffect'
 
 const RUN_LABELS: Record<string, string> = {
   daily: 'Pipeline daily',
@@ -91,8 +92,11 @@ export default function OperationsOverview({ backendReady }: { backendReady: boo
   useEffect(() => {
     if (!backendReady) return
     const controller = new AbortController()
-    void refresh(controller.signal)
-    return () => controller.abort()
+    const cancel = deferEffect(() => refresh(controller.signal))
+    return () => {
+      cancel()
+      controller.abort()
+    }
   }, [backendReady, refresh])
 
   if (!backendReady) return <p className="text-sm text-ink-500">Aguardando o backend…</p>

@@ -3,6 +3,7 @@ import { getConfig, saveConfig } from '@/api/client'
 import type { ConfigName } from '@/api/client'
 import RuntimeSettingsForm from './RuntimeSettingsForm'
 import DeviceTokensPanel from './DeviceTokensPanel'
+import { deferEffect } from '@/lib/deferEffect'
 
 interface Props {
   backendReady: boolean
@@ -55,7 +56,7 @@ function ConfigEditor({ config, format, backendReady }: { config: ConfigName; fo
     }
   }, [config, format, backendReady])
 
-  useEffect(() => { void load() }, [load])
+  useEffect(() => deferEffect(load), [load])
 
   const save = useCallback(async () => {
     setSaving(true)

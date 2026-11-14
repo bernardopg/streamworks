@@ -55,7 +55,12 @@ export default function FilterDropdown({
     }
   }, [open, withSearch])
 
-  useEffect(() => { if (!open) setQuery('') }, [open])
+  // A busca zera ao fechar; ajustado no render quando `open` muda, sem efeito.
+  const [wasOpen, setWasOpen] = useState(open)
+  if (wasOpen !== open) {
+    setWasOpen(open)
+    if (!open) setQuery('')
+  }
 
   const choose = (next: string) => {
     onChange(next)

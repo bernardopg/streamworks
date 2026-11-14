@@ -25,6 +25,7 @@ import { isAppleMobile, useMediaQuery } from '@/lib/media'
 import * as presentation from '@/lib/videoPresentation'
 import { useAppContext } from '@/context/AppContext'
 import { usePlayerKeyboard } from './usePlayerKeyboard'
+import { deferEffect } from '@/lib/deferEffect'
 
 // Erro de keySystem do dash.js: sem CDM/licença nenhuma tentativa extra ajuda,
 // então o player pula o retry pelo proxy e avisa direto.
@@ -273,7 +274,11 @@ export default function VideoPlayer({
   const [hlsLevels, setHlsLevels] = useState<Array<{height: number, bitrate: number}>>([])
   const [hlsCurrentLevel, setHlsCurrentLevel] = useState<number>(-1)
   const [currentBitrate, setCurrentBitrate] = useState<number>(0)
-  const [altSources, setAltSources] = useState<Channel[]>([])
+  const [altSourcesState, setAltSources] = useState<{ channelId: string; list: Channel[] }>({ channelId: '', list: [] })
+  // Alternativas só valem em erro e para o canal que as pediu (derivado).
+  const altSources = status === 'error' && altSourcesState.channelId === channel.id
+    ? altSourcesState.list
+    : []
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [controlsVisible, setControlsVisible] = useState(true)
   const [paused, setPaused] = useState(false)
@@ -315,15 +320,20 @@ export default function VideoPlayer({
     hideTimerRef.current = window.setTimeout(() => setControlsVisible(false), 3000)
   }, [])
 
+  // Entrar/sair do modo fixo ou trocar de canal mostra os controles; ajuste
+  // feito no render (estado derivado), o efeito só agenda o auto-hide.
+  const [controlsContext, setControlsContext] = useState({ keep: keepControls, id: channel.id })
+  if (controlsContext.keep !== keepControls || controlsContext.id !== channel.id) {
+    setControlsContext({ keep: keepControls, id: channel.id })
+    setControlsVisible(true)
+  }
+
   useEffect(() => {
-    if (keepControls) {
-      if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current)
-      setControlsVisible(true)
-      return
-    }
-    revealControls()
+    if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current)
+    if (keepControls) return
+    hideTimerRef.current = window.setTimeout(() => setControlsVisible(false), 3000)
     return () => { if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current) }
-  }, [keepControls, revealControls, channel.id])
+  }, [keepControls, channel.id])
 
   const destroyPlayers = useCallback((resetState = true) => {
     if (hlsRef.current) { hlsRef.current.destroy(); hlsRef.current = null }
@@ -903,12 +913,9 @@ export default function VideoPlayer({
   }, [channel.id])
 
   useEffect(() => {
-    if (mode === 'mpv') {
-      void openMpv()
-    } else {
-      void loadInline()
-    }
+    const cancel = deferEffect(() => (mode === 'mpv' ? openMpv() : loadInline()))
     return () => {
+      cancel()
       loadSeqRef.current += 1
       destroyPlayers(false)
     }
@@ -926,11 +933,14 @@ export default function VideoPlayer({
   }, [])
 
   useEffect(() => {
-    if (status !== 'error') { setAltSources([]); return }
+    if (status !== 'error') return
     let cancelled = false
     fetchChannels({ q: channel.title, limit: 10 }).then(res => {
       if (!cancelled && res.ok) {
-        setAltSources(res.channels.filter(c => c.id !== channel.id && c.title.toLowerCase() === channel.title.toLowerCase()).slice(0, 4))
+        setAltSources({
+          channelId: channel.id,
+          list: res.channels.filter(c => c.id !== channel.id && c.title.toLowerCase() === channel.title.toLowerCase()).slice(0, 4),
+        })
       }
     }).catch(() => {})
     return () => { cancelled = true }
@@ -1109,11 +1119,16 @@ export default function VideoPlayer({
   })
 
   // Ao recolher para o mini-player, sai da tela cheia e fecha a gaveta.
+  const [wasMinimized, setWasMinimized] = useState(minimized)
+  if (wasMinimized !== minimized) {
+    setWasMinimized(minimized)
+    if (minimized) {
+      setDrawerOpen(false)
+      setShowShortcuts(false)
+    }
+  }
   useEffect(() => {
-    if (!minimized) return
-    setDrawerOpen(false)
-    setShowShortcuts(false)
-    if (document.fullscreenElement) void document.exitFullscreen().catch(() => {})
+    if (minimized && document.fullscreenElement) void document.exitFullscreen().catch(() => {})
   }, [minimized])
 
   useEffect(() => {

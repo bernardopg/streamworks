@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { fetchRemoteStatus } from '@/api/client'
 import type { BackendStateResponse, RemoteJobStatus, RemoteStatusResponse } from '@/types'
+import { deferEffect } from '@/lib/deferEffect'
 
 const POLL_INTERVAL_MS = 30_000
 
@@ -30,6 +31,7 @@ export default function RemoteStatusPanel({ backendReady, backendState }: {
 }) {
   const [status, setStatus] = useState<RemoteStatusResponse | null>(null)
   const [loading, setLoading] = useState(true)
+  const [stale, setStale] = useState(false)
   const remoteDisabledRef = useRef(false)
 
   const refresh = useCallback(async () => {
@@ -38,6 +40,9 @@ export default function RemoteStatusPanel({ backendReady, backendState }: {
       const next = await fetchRemoteStatus()
       remoteDisabledRef.current = next.configured === false
       setStatus(next)
+      // Idade calculada na resposta, não no render (react-hooks/purity): o
+      // polling refaz a conta a cada POLL_INTERVAL_MS.
+      setStale(Boolean(next.generated_at) && Date.now() - Date.parse(next.generated_at ?? '') > 150_000)
     } catch (error) {
       setStatus({
         ok: false,
@@ -50,23 +55,20 @@ export default function RemoteStatusPanel({ backendReady, backendState }: {
   }, [backendReady])
 
   useEffect(() => {
-    if (!backendReady) {
-      setLoading(false)
-      return
-    }
-    void refresh()
+    if (!backendReady) return
+    const cancel = deferEffect(refresh)
     const timer = window.setInterval(() => {
       if (!remoteDisabledRef.current) void refresh()
     }, POLL_INTERVAL_MS)
-    return () => window.clearInterval(timer)
+    return () => {
+      cancel()
+      window.clearInterval(timer)
+    }
   }, [backendReady, refresh])
 
-  const stale = useMemo(() => {
-    if (!status?.generated_at) return false
-    return Date.now() - Date.parse(status.generated_at) > 150_000
-  }, [status?.generated_at])
-
-  if (loading) {
+  // Sem backend não há o que detectar: o esqueleto só aparece com consulta
+  // em andamento (antes um setLoading(false) síncrono no efeito fazia isso).
+  if (loading && backendReady) {
     return (
       <section className="mb-5 animate-pulse rounded-2xl border border-sky-400/10 bg-sky-400/[0.035] p-5" aria-label="Detectando backend ativo">
         <div className="h-4 w-40 rounded bg-white/10" />
