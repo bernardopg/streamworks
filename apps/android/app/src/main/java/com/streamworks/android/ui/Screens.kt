@@ -210,6 +210,7 @@ private fun CatalogScreen(
     val favorites by vm.favorites.collectAsStateWithLifecycle()
     val history by vm.history.collectAsStateWithLifecycle()
     val progress by vm.progress.collectAsStateWithLifecycle()
+    val preferencesSync by vm.preferencesSync.collectAsStateWithLifecycle()
     var settingsOpen by remember { mutableStateOf(false) }
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
@@ -340,7 +341,7 @@ private fun CatalogScreen(
                         }
                     }
                     Spacer(Modifier.height(22.dp))
-                    ConnectionPanel(controlRoomUrl, snap, progress)
+                    ConnectionPanel(controlRoomUrl, snap, progress, preferencesSync, vm::syncPreferences)
                     Spacer(Modifier.height(22.dp))
                     ControlRoomPanel(
                         url = controlRoomUrl,

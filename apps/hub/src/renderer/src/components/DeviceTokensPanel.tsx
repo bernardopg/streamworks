@@ -1,0 +1,159 @@
+import { useCallback, useEffect, useState } from 'react'
+import { createDevice, listDevices, revokeDevice } from '@/api/client'
+import type { DeviceRecord } from '@/api/client'
+
+// HUB-F5-ANDROID: o Android só alcança o gateway; cada aparelho recebe um
+// token próprio (catálogo + favoritos/recentes), mostrado uma única vez e
+// revogável sem afetar os demais nem o token de controle desta interface.
+
+function when(seconds: number | null): string {
+  if (!seconds) return 'nunca'
+  return new Date(seconds * 1000).toLocaleString('pt-BR')
+}
+
+export default function DeviceTokensPanel({ backendReady }: { backendReady: boolean }) {
+  const [devices, setDevices] = useState<DeviceRecord[]>([])
+  const [label, setLabel] = useState('')
+  const [issued, setIssued] = useState<{ label: string; token: string } | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [copied, setCopied] = useState(false)
+
+  const load = useCallback(async () => {
+    if (!backendReady) return
+    try {
+      const res = await listDevices()
+      setDevices(res.devices ?? [])
+      setError(null)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    }
+  }, [backendReady])
+
+  useEffect(() => { void load() }, [load])
+
+  const issue = async () => {
+    const name = label.trim()
+    if (!name) return
+    setBusy(true)
+    setError(null)
+    setCopied(false)
+    try {
+      const res = await createDevice(name)
+      if (!res.ok || !res.token) throw new Error(res.error ?? 'Falha ao emitir o token')
+      setIssued({ label: name, token: res.token })
+      setLabel('')
+      await load()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const revoke = async (device: DeviceRecord) => {
+    setBusy(true)
+    setError(null)
+    try {
+      await revokeDevice(device.id)
+      await load()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const copy = async () => {
+    if (!issued) return
+    try {
+      await navigator.clipboard.writeText(issued.token)
+      setCopied(true)
+    } catch {
+      setError('Não foi possível copiar; selecione o token e copie manualmente.')
+    }
+  }
+
+  const active = devices.filter(device => !device.revoked_at)
+  const revoked = devices.filter(device => device.revoked_at)
+
+  return (
+    <div className="max-w-2xl space-y-4">
+      <p className="text-xs leading-relaxed text-ink-500">
+        No app Android, use como endpoint <code className="text-ink-300">https://&lt;gateway&gt;/catalog</code> e
+        cole o token do aparelho. Ele lê o catálogo e sincroniza favoritos e recentes com o Hub;
+        não autoriza nenhuma operação do pipeline.
+      </p>
+
+      <form
+        className="flex flex-wrap items-end gap-2"
+        onSubmit={event => { event.preventDefault(); void issue() }}
+      >
+        <label className="flex min-w-[14rem] flex-1 flex-col gap-1 text-[11px] font-bold uppercase tracking-wider text-ink-500">
+          Nome do aparelho
+          <input
+            value={label}
+            maxLength={64}
+            onChange={event => setLabel(event.target.value)}
+            placeholder="Ex.: TV da sala"
+            className="rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-sm font-normal normal-case tracking-normal text-ink-100"
+          />
+        </label>
+        <button
+          type="submit"
+          disabled={busy || !label.trim() || !backendReady}
+          className="min-h-11 rounded-lg bg-violet-500 px-4 text-sm font-bold text-white disabled:opacity-50"
+        >
+          Emitir token
+        </button>
+      </form>
+
+      {issued && (
+        <div role="alert" className="space-y-2 rounded-xl border border-emerald-400/25 bg-emerald-500/[0.06] p-3">
+          <p className="text-xs text-emerald-200">
+            Token de <strong>{issued.label}</strong>. Ele não será mostrado de novo: copie agora.
+          </p>
+          <code className="block break-all rounded bg-black/40 p-2 text-xs text-ink-100">{issued.token}</code>
+          <div className="flex gap-2">
+            <button type="button" onClick={() => void copy()} className="rounded-lg border border-white/15 px-3 py-1.5 text-xs text-ink-100">
+              {copied ? 'Copiado' : 'Copiar'}
+            </button>
+            <button type="button" onClick={() => setIssued(null)} className="rounded-lg px-3 py-1.5 text-xs text-ink-400">
+              Fechar
+            </button>
+          </div>
+        </div>
+      )}
+
+      {error && <p className="text-xs text-red-300">{error}</p>}
+
+      <ul className="divide-y divide-white/5 rounded-xl border border-white/10" aria-label="Aparelhos ativos">
+        {active.length === 0 && <li className="px-3 py-3 text-xs text-ink-500">Nenhum aparelho ativo.</li>}
+        {active.map(device => (
+          <li key={device.id} className="flex items-center justify-between gap-3 px-3 py-2.5">
+            <div>
+              <div className="text-sm font-bold text-ink-100">{device.label}</div>
+              <div className="text-[11px] text-ink-500">
+                {device.scopes.join(' + ')} · último uso {when(device.last_used_at)}
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void revoke(device)}
+              className="rounded-lg border border-rose-400/30 px-3 py-1.5 text-xs text-rose-200 disabled:opacity-50"
+            >
+              Revogar
+            </button>
+          </li>
+        ))}
+      </ul>
+
+      {revoked.length > 0 && (
+        <p className="text-[11px] text-ink-500">
+          Revogados: {revoked.map(device => device.label).join(', ')}
+        </p>
+      )}
+    </div>
+  )
+}

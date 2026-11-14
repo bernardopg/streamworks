@@ -30,7 +30,13 @@ import com.streamworks.android.data.deviceConnections
 import com.streamworks.android.data.remoteHubUrl
 
 @Composable
-internal fun ConnectionPanel(base: String, snapshot: CatalogSnapshot, progress: SyncProgress) {
+internal fun ConnectionPanel(
+    base: String,
+    snapshot: CatalogSnapshot,
+    progress: SyncProgress,
+    preferencesSync: String? = null,
+    onSyncPreferences: () -> Unit = {},
+) {
     val context = LocalContext.current
     val connections = remember(context) { deviceConnections(context.applicationContext) }
     val network = connections.collectAsStateWithLifecycle(DeviceConnection()).value
@@ -60,6 +66,10 @@ internal fun ConnectionPanel(base: String, snapshot: CatalogSnapshot, progress: 
                 Text(if (checking) "Testando conexão…" else "Testar conexão com a máquina")
             }
             serverResult?.let { Text("Último teste: $it", color = SW.TextSecondary, style = MaterialTheme.typography.bodySmall) }
+            OutlinedButton(onClick = onSyncPreferences) { Text("Sincronizar favoritos com o Hub") }
+            preferencesSync?.let {
+                Text("Favoritos: $it", color = SW.TextSecondary, style = MaterialTheme.typography.bodySmall)
+            }
             Text("Hub no navegador · autenticação própria do servidor", color = SW.TextMuted, style = MaterialTheme.typography.labelMedium)
             for ((route, label) in listOf("hub" to "Estado do servidor", "cinema" to "Cinema · filmes, séries e programas", "operations" to "Operações e validações")) {
                 OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = {

@@ -29,6 +29,32 @@ class UserPrefs(context: Context) {
     private val _reportedUrls = MutableStateFlow(loadStrings(KEY_REPORTED).toHashSet())
     val reportedUrls: StateFlow<Set<String>> = _reportedUrls.asStateFlow()
 
+    /**
+     * HUB-F5-ANDROID: carimbo (ms) da última mudança local de favoritos ou
+     * recentes. Compara com o `updated_at` do Hub: a escrita mais nova vence.
+     */
+    private val _updatedAt = MutableStateFlow(prefs.getLong(KEY_UPDATED_AT, 0L))
+    val updatedAt: StateFlow<Long> = _updatedAt.asStateFlow()
+
+    private fun touch(now: Long = System.currentTimeMillis()) {
+        // Monotônico: relógio do aparelho atrasado não pode "voltar" o carimbo.
+        val next = maxOf(now, _updatedAt.value + 1)
+        _updatedAt.value = next
+        prefs.edit { putLong(KEY_UPDATED_AT, next) }
+    }
+
+    /** Adota o documento do Hub sem gerar novo carimbo local. */
+    fun adoptRemote(favorites: List<Channel>, history: List<Channel>, updatedAt: Long) {
+        val nextFavorites = favorites.distinctBy { it.id }
+        val nextHistory = history.distinctBy { it.id }.take(MAX_HISTORY)
+        _favorites.value = nextFavorites
+        _history.value = nextHistory
+        save(KEY_FAVORITES, nextFavorites)
+        save(KEY_HISTORY, nextHistory)
+        _updatedAt.value = updatedAt
+        prefs.edit { putLong(KEY_UPDATED_AT, updatedAt) }
+    }
+
     private fun load(key: String): List<Channel> =
         runCatching {
             val raw = prefs.getString(key, null) ?: return emptyList()
@@ -60,6 +86,7 @@ class UserPrefs(context: Context) {
         }
         _favorites.value = next
         save(KEY_FAVORITES, next)
+        touch()
     }
 
     fun pushHistory(channel: Channel) {
@@ -67,11 +94,13 @@ class UserPrefs(context: Context) {
             .take(MAX_HISTORY)
         _history.value = next
         save(KEY_HISTORY, next)
+        touch()
     }
 
     fun clearHistory() {
         _history.value = emptyList()
         save(KEY_HISTORY, emptyList())
+        touch()
     }
 
     fun pushSearch(term: String) {
@@ -102,6 +131,7 @@ class UserPrefs(context: Context) {
         const val KEY_HISTORY = "history_v1"
         const val KEY_SEARCH = "search_v1"
         const val KEY_REPORTED = "reported_v1"
+        const val KEY_UPDATED_AT = "library_updated_at_v1"
         const val MAX_HISTORY = 20
         const val MAX_SEARCH = 12
     }

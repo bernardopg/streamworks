@@ -27,6 +27,27 @@
 		}
 	}
 
+	# HUB-F5-ANDROID: preferências do aparelho (favoritos/recentes) com o bearer
+	# por aparelho (escopo "preferences"). Só GET/POST desta rota; cookie e
+	# token de controle são removidos para que nada além do bearer do aparelho
+	# autorize a requisição vinda de fora.
+	@device_preferences {
+		path /catalog/api/preferences
+		method GET POST
+	}
+	handle @device_preferences {
+		uri strip_prefix /catalog
+		request_body {
+			max_size 1MB
+		}
+		reverse_proxy control-room:8472 {
+			header_up Host 127.0.0.1:8472
+			header_up -Cookie
+			header_up -X-IPTV-Control-Token
+			header_up -Origin
+		}
+	}
+
 	handle /healthz {
 		respond "ok" 200
 	}
