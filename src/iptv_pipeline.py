@@ -6261,6 +6261,12 @@ def validate_stream(
                     "-analyzeduration",
                     str(DEFAULT_FFMPEG_ANALYZE_DURATION_US),
                 ]
+            # Mesmo motivo do Dockerfile: limita arenas do glibc para o ffmpeg 7
+            # caber no prlimit --as fora do contêiner também.
+            probe_env = {
+                **os.environ,
+                "MALLOC_ARENA_MAX": os.environ.get("MALLOC_ARENA_MAX", "2"),
+            }
             try:
                 proc = subprocess.run(
                     [
@@ -6287,6 +6293,7 @@ def validate_stream(
                     text=True,
                     errors="replace",
                     timeout=active_probe_timeout,
+                    env=probe_env,
                 )
                 if proc.returncode < 0:
                     signum = -proc.returncode

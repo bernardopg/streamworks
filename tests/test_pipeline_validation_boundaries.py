@@ -65,11 +65,15 @@ def test_validate_stream_active_ffmpeg_uses_auth_and_torsocks(monkeypatch) -> No
     monkeypatch.setattr(pipeline, "USE_TORSOCKS_FOR_FFMPEG", True)
     monkeypatch.setattr(pipeline, "_TORSOCKS_BIN", "/usr/bin/torsocks")
 
+    envs: list[dict] = []
+
     def run(command, **kwargs):
         commands.append(command)
         timeouts.append(kwargs["timeout"])
+        envs.append(kwargs["env"])
         return SimpleNamespace(returncode=0, stderr="", stdout="")
 
+    monkeypatch.delenv("MALLOC_ARENA_MAX", raising=False)
     monkeypatch.setattr(pipeline.subprocess, "run", run)
     assert pipeline.validate_stream(
         "https://example.test/live",
@@ -92,6 +96,9 @@ def test_validate_stream_active_ffmpeg_uses_auth_and_torsocks(monkeypatch) -> No
     assert "1" in command
     assert "Authorization: Bearer private\r\n" in command
     assert timeouts == [3]
+    # ffmpeg 7 sob prlimit --as: sem limitar arenas, threads esgotam o espaço
+    # de endereço (A/B bookworm->trixie de 2026-11-14).
+    assert envs[0]["MALLOC_ARENA_MAX"] == "2"
 
     monkeypatch.setattr(
         pipeline.subprocess,

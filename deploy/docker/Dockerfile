@@ -1,9 +1,16 @@
-FROM python:3.14.8-slim-bookworm
+FROM python:3.14.10-slim-trixie
 
 ARG STREAMWORKS_UID=1000
 ARG STREAMWORKS_GID=1000
 
+# MALLOC_ARENA_MAX=2: o ffmpeg 7 (trixie) é multithread mesmo com -threads 1
+# e cada thread ganha uma arena glibc de 64 MiB de espaço de endereço. Sob o
+# prlimit --as de IPTV_FFMPEG_MEMORY_LIMIT_MIB (640) isso esgotava o limite:
+# get_buffer()/pthread_create() falhavam e streams bons viravam inválidos.
+# Amostra A/B de 2026-11-14 com regressões do bookworm->trixie: 3/12 sem o
+# limite, 12/12 com ele.
 ENV DEBIAN_FRONTEND=noninteractive \
+    MALLOC_ARENA_MAX=2 \
     PYTHONUNBUFFERED=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
     STREAMWORKS_ROOT=/opt/streamworks

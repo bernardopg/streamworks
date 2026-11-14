@@ -15,4 +15,4 @@
 #
 # Versoes exatas, mesma politica de requirements-runtime.txt.
 aiodns==4.0.4
-pycares==5.0.1
+pycares==5.2.1
