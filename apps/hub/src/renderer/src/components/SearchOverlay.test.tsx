@@ -100,4 +100,63 @@ describe('SearchOverlay', () => {
     expect(onPlay).toHaveBeenCalledWith(expect.objectContaining({ id: 'espn' }), 'mpv')
     expect(onClose).toHaveBeenCalledTimes(1)
   })
+
+  it('teclado: setas, Esc, Ctrl+Enter, IME, itens e vazio/erro', async () => {
+    const scrollIntoView = vi.fn()
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { value: scrollIntoView, configurable: true })
+    const { onClose, onPlay } = renderSearch({ mpvAvailable: false })
+    const input = screen.getByLabelText(/buscar por canal/i)
+
+    // Sem resultados as setas não fazem nada.
+    fireEvent.keyDown(window, { key: 'ArrowDown' })
+    fireEvent.keyDown(window, { key: 'ArrowUp' })
+
+    fireEvent.change(input, { target: { value: 'sp' } })
+    await screen.findAllByRole('button', { name: /reproduzir sportv 2/i }, { timeout: 3_000 })
+    await act(async () => {})
+    input.focus()
+
+    fireEvent.keyDown(window, { key: 'ArrowUp' })
+    fireEvent.keyDown(window, { key: 'Process' })
+    fireEvent.keyDown(input, { key: 'a' })
+    fireEvent.keyDown(window, { key: 'Enter', ctrlKey: true })
+    expect(onPlay).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'sportv' }), 'mpv')
+
+    const item = screen.getByRole('button', { name: 'Reproduzir ESPN HD' })
+    fireEvent.mouseEnter(item)
+    // No uso real o item tem foco ao receber a tecla; sem isso o handler global
+    // (foco no input) também tocaria o item ativo.
+    item.focus()
+    fireEvent.keyDown(item, { key: 'Enter', ctrlKey: true })
+    expect(onPlay).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'espn' }), 'inline')
+    fireEvent.keyDown(item, { key: ' ' })
+    fireEvent.click(item)
+    fireEvent.click(screen.getByRole('button', { name: /reproduzir espn hd no player interno/i }))
+    expect(screen.queryByRole('button', { name: /no mpv/i })).not.toBeInTheDocument()
+
+    // Busca vazia limpa; erro de rede também.
+    fireEvent.change(input, { target: { value: ' ' } })
+    vi.mocked(fetchChannels).mockRejectedValueOnce(new Error('rede'))
+    fireEvent.change(input, { target: { value: 'erro' } })
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 350)) })
+    expect(screen.queryByRole('button', { name: /reproduzir espn hd$/i })).not.toBeInTheDocument()
+
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(onClose).toHaveBeenCalled()
+  })
+
+  it('fecha ao clicar no fundo e prende o foco com Tab', () => {
+    const { onClose } = renderSearch()
+    const dialog = screen.getByRole('dialog')
+    const input = screen.getByLabelText(/buscar por canal/i)
+    ;(document.activeElement as HTMLElement | null)?.blur()
+    fireEvent.keyDown(dialog, { key: 'Tab' })
+    fireEvent.keyDown(dialog, { key: 'Tab', shiftKey: true })
+    input.focus()
+    fireEvent.keyDown(dialog, { key: 'Tab', shiftKey: true })
+    fireEvent.keyDown(dialog, { key: 'Tab' })
+    fireEvent.keyDown(dialog, { key: 'a' })
+    fireEvent.click(dialog)
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
 })

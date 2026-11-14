@@ -71,4 +71,19 @@ describe('ChannelLogo', () => {
       '/api/logo-proxy?url=https%3A%2F%2Fraw.githubusercontent.com%2Ftv-logo%2Ftv-logos%2Fmain%2Fcountries%2Fbrazil%2Fespn-br.png',
     )
   })
+
+  it.each([
+    ['//cdn.example/x.png', '/api/logo-proxy?url=https%3A%2F%2Fcdn.example%2Fx.png'],
+    ['data:image/png;base64,AAA', 'data:image/png;base64,AAA'],
+    ['assets/local.png', 'assets/local.png'],
+  ])('resolve %s para a origem certa', (logo, expected) => {
+    render(<ChannelLogo channel={{ ...channel, logo }} size="sm" />)
+    expect(screen.getByAltText('ESPN HD')).toHaveAttribute('src', expected)
+  })
+
+  it('sem logo mostra só o monograma, em tamanho grande', () => {
+    const { container } = render(<ChannelLogo channel={{ ...channel, logo: ' ' }} size="lg" padding="p-1" />)
+    expect(screen.queryByAltText('ESPN HD')).not.toBeInTheDocument()
+    expect(container.querySelector('.p-1')).not.toBeNull()
+  })
 })

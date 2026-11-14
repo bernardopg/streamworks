@@ -204,6 +204,8 @@ function DesktopSettings() {
   }
 
   if (!preferences) {
+    // Falha ao ler as preferências não pode virar esqueleto eterno.
+    if (error) return <p className="text-xs text-red-300">{error}</p>
     return <div className="skeleton h-28 max-w-xl rounded-xl" aria-label="Carregando preferências do desktop" />
   }
 
