@@ -28,10 +28,11 @@ export default tseslint.config(
       'react-hooks': reactHooks,
     },
     rules: {
-      // No v6 `configs.recommended` virou array flat e `.rules` dá undefined,
-      // o que desligava rules-of-hooks e exhaustive-deps sem aviso. O preset
-      // legacy expõe o mesmo par de regras como objeto.
-      ...reactHooks.configs['recommended-legacy'].rules,
+      // v7: `recommended` volta a ser objeto e inclui as regras do React
+      // Compiler (set-state-in-effect, refs, purity...). O preset legacy do
+      // v6 deixou de existir; sem ele `.rules` daria undefined e desligaria
+      // rules-of-hooks/exhaustive-deps sem aviso.
+      ...reactHooks.configs.recommended.rules,
       '@typescript-eslint/no-unused-vars': [
         'warn',
         { argsIgnorePattern: '^_', varsIgnorePattern: '^_' },

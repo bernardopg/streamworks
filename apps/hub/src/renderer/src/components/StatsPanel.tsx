@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { fetchStats } from '@/api/client'
 import type { StatsResponse, StatsHistoryPoint } from '@/api/client'
 import { CardGridSkeleton, BlockSkeleton } from './PanelSkeleton'
+import { deferEffect } from '@/lib/deferEffect'
 
 interface Props {
   backendReady: boolean
@@ -97,7 +98,7 @@ export default function StatsPanel({ backendReady, embedded = false }: Props) {
     }
   }, [backendReady])
 
-  useEffect(() => { void refresh() }, [refresh])
+  useEffect(() => deferEffect(refresh), [refresh])
 
   const metrics = data?.stats?.metrics
   const history = data?.stats?.history ?? []

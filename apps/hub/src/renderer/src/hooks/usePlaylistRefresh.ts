@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { cancelJob, fetchPlaylistStatus, fetchValidateStatus, startValidate } from '@/api/client'
 import type { PlaylistStatusResponse, ValidateStatusResponse } from '@/api/client'
+import { deferEffect } from '@/lib/deferEffect'
 
 export interface PlaylistRefreshState {
   status: PlaylistStatusResponse | null
@@ -74,7 +75,7 @@ export function usePlaylistRefresh(onComplete?: () => void): PlaylistRefreshStat
   }, [fetchStatus, onComplete, stopPoll])
 
   useEffect(() => {
-    void fetchStatus()
+    const cancel = deferEffect(fetchStatus)
     void fetchValidateStatus()
       .then(vs => {
         if (vs.kind === 'pipeline') return
@@ -86,7 +87,10 @@ export function usePlaylistRefresh(onComplete?: () => void): PlaylistRefreshStat
       })
       .catch(() => {})
     const t = setInterval(() => void fetchStatus(), 30_000)
-    return () => clearInterval(t)
+    return () => {
+      cancel()
+      clearInterval(t)
+    }
   }, [beginPolling, fetchStatus])
 
   const startRefresh = useCallback(async (preset = 'fast') => {

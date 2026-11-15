@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { createDevice, listDevices, revokeDevice } from '@/api/client'
 import type { DeviceRecord } from '@/api/client'
+import { deferEffect } from '@/lib/deferEffect'
 
 // HUB-F5-ANDROID: o Android só alcança o gateway; cada aparelho recebe um
 // token próprio (catálogo + favoritos/recentes), mostrado uma única vez e
@@ -30,7 +31,7 @@ export default function DeviceTokensPanel({ backendReady }: { backendReady: bool
     }
   }, [backendReady])
 
-  useEffect(() => { void load() }, [load])
+  useEffect(() => deferEffect(load), [load])
 
   const issue = async () => {
     const name = label.trim()

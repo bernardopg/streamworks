@@ -1,4 +1,4 @@
-import { Fragment, useState, useEffect } from 'react'
+import { Fragment, useState } from 'react'
 import type { Category, Channel } from '@/types'
 import { backendHost } from '@/api/client'
 import ChannelLogo from './ChannelLogo'
@@ -80,9 +80,12 @@ export default function Sidebar({
   const [expanded, setExpanded] = useState<string | null>(activeCategory)
 
   // Mantém a categoria ativa expandida quando trocada por fora (ex: busca, hero).
-  useEffect(() => {
+  // Ajuste durante o render quando a categoria ativa muda (estado derivado).
+  const [previousActive, setPreviousActive] = useState(activeCategory)
+  if (previousActive !== activeCategory) {
+    setPreviousActive(activeCategory)
     if (!activeCategory.startsWith('__')) setExpanded(activeCategory)
-  }, [activeCategory])
+  }
 
   return (
     <aside className="flex h-full w-[min(86vw,320px)] flex-shrink-0 flex-col overflow-y-auto overflow-x-hidden border-r border-white/10 bg-[#07070D]/95 pb-safe backdrop-blur-xl md:w-20 desktop:w-72 desktop:bg-[#07070D]/88" aria-label="Navegação da biblioteca">

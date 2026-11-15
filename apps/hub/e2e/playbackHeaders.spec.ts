@@ -79,7 +79,7 @@ test('Electron preserva headers por item em probe, HLS, Range e fallbacks', asyn
       const context = probe.playbackContext!
       const proxy = (url: string, mode = '') => `iptv://stream?url=${encodeURIComponent(url)}&context=${context}${mode ? `&mode=${mode}` : ''}`
       const checkedFetch = async (url: string, options?: RequestInit) => {
-        try { return await fetch(url, options) } catch (error) { throw new Error(`${url}: ${String(error)}`) }
+        try { return await fetch(url, options) } catch (error) { throw new Error(`${url}: ${String(error)}`, { cause: error }) }
       }
       const master = await checkedFetch(proxy(`${baseUrl}/redirect.m3u8`)).then(r => r.text())
       const variantUrl = master.split('\n').find(line => line.startsWith('iptv:'))!

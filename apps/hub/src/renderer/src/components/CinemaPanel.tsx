@@ -7,6 +7,7 @@ import { formatPlaybackClock } from '@/lib/format'
 import { useAppContext } from '@/context/AppContext'
 import type { VodProgress } from '@/lib/library'
 import FilterDropdown from './FilterDropdown'
+import { deferEffect } from '@/lib/deferEffect'
 
 interface Props {
   onPlay: (channel: Channel) => void
@@ -115,17 +116,17 @@ export default function CinemaPanel({ onPlay }: Props) {
     [summary.genres],
   )
 
-  useEffect(() => {
-    if (summaryLoading || tabCounts[tab] > 0) return
+  // Aba vazia depois que o resumo chega: ajuste durante o render (padrão do
+  // React para estado derivado de props/dados), sem efeito em cascata.
+  if (!summaryLoading && tabCounts[tab] === 0) {
     const firstWithTitles = (['movies', 'series', 'recordings'] as Tab[]).find(value => tabCounts[value] > 0)
     if (firstWithTitles) setTab(firstWithTitles)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [summaryLoading, summary.movies, summary.series, summary.recordings])
+  }
 
+  // `summaryLoading`/`summaryError` são reiniciados por quem pede nova
+  // tentativa (retrySummary); o efeito só busca.
   useEffect(() => {
     const controller = new AbortController()
-    setSummaryLoading(true)
-    setSummaryError('')
     fetchVodSummary(controller.signal)
       .then(setSummary)
       .catch(err => {
@@ -176,7 +177,7 @@ export default function CinemaPanel({ onPlay }: Props) {
     }
   }, [country, debouncedQuery, genre, movies.length, recordings.length, series.length, tab])
 
-  useEffect(() => { void load(false) }, [tab, debouncedQuery, country, genre]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => deferEffect(() => load(false)), [tab, debouncedQuery, country, genre]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const visible = tab === 'movies' ? movies.length : (tab === 'recordings' ? recordings.length : series.length)
   const title = tab === 'movies' ? 'Filmes' : (tab === 'recordings' ? 'Programas' : 'Séries')
@@ -189,7 +190,11 @@ export default function CinemaPanel({ onPlay }: Props) {
   }, [movies, recordings, series, tab])
 
   if (summaryError) {
-    return <CinemaUnavailable error={summaryError} onRetry={() => setSummaryRetry(value => value + 1)} />
+    return <CinemaUnavailable error={summaryError} onRetry={() => {
+      setSummaryLoading(true)
+      setSummaryError('')
+      setSummaryRetry(value => value + 1)
+    }} />
   }
 
   if (!summaryLoading && !summary.available) {
@@ -466,8 +471,11 @@ function SeriesDrawer({ series, onClose, onPlay }: { series: VodSeries; onClose:
   }, [series.id])
 
   useEffect(() => {
-    void loadSeason()
-    return () => { requestRef.current += 1 }
+    const cancel = deferEffect(loadSeason)
+    return () => {
+      cancel()
+      requestRef.current += 1
+    }
   }, [loadSeason])
 
   return (

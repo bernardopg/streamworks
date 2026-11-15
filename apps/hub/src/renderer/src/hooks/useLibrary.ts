@@ -3,6 +3,7 @@ import { fetchPreferences, savePreferences } from '@/api/client'
 import type { Channel, ChannelGroup } from '@/types'
 import * as library from '@/lib/library'
 import type { LibraryState, VodProgress } from '@/lib/library'
+import { deferEffect } from '@/lib/deferEffect'
 
 /** Espera após a última mudança antes de publicar no backend. */
 export const LIBRARY_SYNC_DEBOUNCE_MS = 1500
@@ -61,10 +62,13 @@ export function useLibrary(syncEnabled: boolean): LibraryApi {
 
   useEffect(() => {
     if (!syncEnabled) return
-    void pull()
+    const cancel = deferEffect(pull)
     const onVisible = () => { if (document.visibilityState === 'visible') void pull() }
     document.addEventListener('visibilitychange', onVisible)
-    return () => document.removeEventListener('visibilitychange', onVisible)
+    return () => {
+      cancel()
+      document.removeEventListener('visibilitychange', onVisible)
+    }
   }, [pull, syncEnabled])
 
   useEffect(() => {

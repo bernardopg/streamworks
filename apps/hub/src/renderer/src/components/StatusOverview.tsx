@@ -150,9 +150,13 @@ export default function StatusOverview({ categories, backendState, backendReady,
     }
   }, [backendReady])
 
-  useEffect(() => {
-    if (validateStatus?.exitcode != null && validateStatus.exitcode !== 0) setShowLog(true)
-  }, [validateStatus?.exitcode])
+  // Falha nova abre o log; ajuste no render quando o exit code muda.
+  const exitcode = validateStatus?.exitcode
+  const [previousExitcode, setPreviousExitcode] = useState(exitcode)
+  if (previousExitcode !== exitcode) {
+    setPreviousExitcode(exitcode)
+    if (exitcode != null && exitcode !== 0) setShowLog(true)
+  }
 
   const age = status ? formatAge(status.age_seconds) : { label: '…', stale: false, critical: false }
 

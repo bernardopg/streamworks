@@ -28,7 +28,11 @@ export default function DebugPanel(): React.JSX.Element {
   const [copyState, setCopyState] = useState<'idle' | 'ok' | 'fail'>('idle')
   const scrollRef = useRef<HTMLDivElement>(null)
   const pausedRef = useRef(paused)
-  pausedRef.current = paused
+  // Ref espelha o estado para os listeners globais; atualizar no efeito evita
+  // escrever ref durante o render (react-hooks/refs).
+  useEffect(() => {
+    pausedRef.current = paused
+  }, [paused])
 
   const hasBridge = Boolean(window.electron?.onServerLog)
 

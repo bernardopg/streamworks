@@ -97,16 +97,6 @@
       "description": "TypeScript 7 está travado pelo typescript-eslint: o 8.68.0 (último) declara peer `typescript >=4.8.4 <6.1.0` e ainda não há major com suporte. DESTRAVAR quando sair typescript-eslint compatível: remover esta regra e subir os dois no mesmo MR.",
       "matchPackageNames": ["typescript"],
       "allowedVersions": "<7"
-    },
-    {
-      "description": "eslint-plugin-react-hooks 7 ativa as regras do React Compiler (set-state-in-effect, purity, refs) e acusa 17 erros em 13 arquivos do renderer. Não é bump, é refatoração de efeitos — tem MR próprio. DESTRAVAR junto com esse trabalho.",
-      "matchPackageNames": ["eslint-plugin-react-hooks"],
-      "allowedVersions": "<7"
-    },
-    {
-      "description": "ESLint 10 está acoplado ao item acima: o primeiro eslint-plugin-react-hooks que aceita `eslint ^10` é o 7.1.1, e não existe versão-ponte (5.2.0, 6.1.1 e 7.0.0 param em ^9). Subir o ESLint exige portanto zerar antes os 17 achados do React Compiler. DESTRAVAR junto com a refatoração de efeitos, subindo eslint, @eslint/js e eslint-plugin-react-hooks no mesmo MR.",
-      "matchPackageNames": ["eslint", "@eslint/js"],
-      "allowedVersions": "<10"
     }
   ],
   "commitMessageTopic": "{{depName}}",

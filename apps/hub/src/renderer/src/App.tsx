@@ -22,6 +22,7 @@ import ProfilePanel from '@/components/ProfilePanel'
 import HubPanel from '@/components/HubPanel'
 import CinemaPanel from '@/components/CinemaPanel'
 import { customCategorySlug, useSidebarPreferences } from '@/hooks/useSidebarPreferences'
+import { deferEffect } from '@/lib/deferEffect'
 
 interface CategoryData {
   category: Category
@@ -98,7 +99,7 @@ export default function App() {
   const [categoryData, setCategoryData] = useState<Map<string, CategoryData>>(new Map())
   const [player, setPlayer] = useState<PlayerState>({ channel: null, isOpen: false, mode: 'inline' })
   // Lista da tela que abriu o player: base do zapping (canal anterior/próximo).
-  const [zapList, setZapList] = useState<ChannelGroup[]>([])
+  const [gridZapList, setGridZapList] = useState<ChannelGroup[]>([])
   const [lastChannel, setLastChannel] = useState<{ channel: Channel; variants?: ChannelVariant[] } | null>(null)
   const playerRef = useRef(player)
   const [searchOpen, setSearchOpen] = useState(false)
@@ -274,7 +275,9 @@ export default function App() {
   useEffect(() => {
     if (!backendReady || activeCategory.startsWith('__')) return
     const custom = sidebarPreferences.preferences.custom.find(item => customCategorySlug(item.id) === activeCategory)
-    for (const slug of custom?.sourceSlugs ?? [activeCategory]) void loadCategory(slug)
+    return deferEffect(() => {
+      for (const slug of custom?.sourceSlugs ?? [activeCategory]) void loadCategory(slug)
+    })
   }, [activeCategory, backendReady, loadCategory, sidebarPreferences.preferences.custom])
 
   // Lista COMPLETA de marcas da categoria focada (a sidebar usa isto em vez de
@@ -316,6 +319,15 @@ export default function App() {
   const toggleMinimized = useCallback(() => {
     setPlayer(p => ({ ...p, minimized: !p.minimized }))
   }, [])
+
+  const historyGroups = useMemo(() => history.map(channelToGroup), [history])
+  // Lista de zapping derivada: favoritos/recentes vêm direto da biblioteca;
+  // nas categorias comuns, a grade informa os grupos visíveis (onGroupsChange).
+  const zapList = activeCategory === '__favorites__'
+    ? favoriteGroups
+    : activeCategory === '__history__' || activeCategory === '__hub__'
+      ? historyGroups
+      : gridZapList
 
   const zapIndex = player.channel ? groupIndexOf(zapList, player.channel) : -1
   const canZap = zapIndex >= 0 && zapList.length > 1
@@ -386,11 +398,6 @@ export default function App() {
     return map
   }, [categoryData, sidebarPreferences.allCategories, sidebarPreferences.preferences.custom])
 
-  const historyGroups = useMemo(() => history.map(channelToGroup), [history])
-  useEffect(() => {
-    if (activeCategory === '__favorites__') setZapList(favoriteGroups)
-    else if (activeCategory === '__history__' || activeCategory === '__hub__') setZapList(historyGroups)
-  }, [activeCategory, favoriteGroups, historyGroups])
 
   const contextValue = useMemo<AppContextValue>(() => ({
     ...library,
@@ -629,7 +636,7 @@ export default function App() {
                       onPlay={openPlayer}
                       onClearBrand={() => setActiveBrand(null)}
                       onSelectBrand={brand => setActiveBrand(brand)}
-                      onGroupsChange={setZapList}
+                      onGroupsChange={setGridZapList}
                     />
                   )}
 
