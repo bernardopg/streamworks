@@ -32,6 +32,24 @@ ela publica o mesmo snapshot atômico do `daily`, porém registra o sucesso em
 mais recente que `pipeline-<data>.log`, portanto não mascara uma falha de daily
 ocorrida depois da full.
 
+### Indisponibilidade do próprio Telegram
+
+O bot grava `data/run-state/telegram-health.json` com o estado agregado do
+polling: `ok`, `degraded` ou `outage` (a partir de
+`STREAMWORKS_TELEGRAM_RETRY_ALERT_FAILURES`, padrão 6), falhas consecutivas,
+total de tentativas, classe fechada do último erro (`http_429`, `http_5xx`,
+`http_4xx`, `timeout`, `network`, `invalid_json`) e início da queda. Cada falha
+gera uma linha agregada no log, não um incidente.
+
+- 429: o `retry_after` do Telegram (corpo ou header `Retry-After`) vence o
+  backoff exponencial com jitter, limitado por
+  `STREAMWORKS_TELEGRAM_RETRY_AFTER_MAX` (padrão 3600 s).
+- Canal alternativo: o status remoto (`pipeline-status.json`, painel do Hub)
+  mostra "Telegram indisponível/instável". Com
+  `STREAMWORKS_ALERT_WEBHOOK_URL` definido, a queda e a recuperação também
+  saem por POST JSON `{"text", "source", "status"}` (ntfy, Discord, Slack
+  compatível), uma vez por incidente.
+
 ## Trilha de eventos e relatório ponta a ponta
 
 Hub (Electron), backend e pipeline gravam a mesma trilha JSONL diária em
@@ -128,6 +146,33 @@ Uma taxa de `tracked` estável e não nula merece investigação da causa, e nã
 só contenção: em 2026-08-04, as oito fontes contidas eram links de página do
 GitHub (`blob/`) e um placeholder HTML não desescapado — URLs que nunca
 poderiam responder com playlist. O crawler passou a normalizá-las.
+
+## Jobs auxiliares e cadência do cron
+
+Retenção, auto-block, source-health e backup disputam o mesmo flock do
+pipeline. Cada um grava `data/run-state/aux-<job>.json` com as transições
+`started`, `completed`, `failed` e `deferred_lock`, o tempo de espera pelo
+lock e as últimas 30 ocorrências.
+
+`deferred_lock` mantém `pending_reschedule: true` até a próxima conclusão. O
+watchdog (09:00 e 21:00) avisa e relança o job em segundo plano, sob o mesmo
+flock; `STREAMWORKS_WATCHDOG_RESCHEDULE=0` desliga o relançamento. Também
+viram aviso: falha, `started` sem término por mais de 6 h e conclusão mais
+antiga que 1,5x a cadência (1 dia para retenção e auto-block, 7 para
+source-health e backup).
+
+Grade em vigor desde 2026-11-14 (R4-CRON-CADENCE), medida contra a cauda do
+daily das 00:00, que terminou entre 03:27 e 05:26 nos 30 dias anteriores:
+
+| Job | Horário | Motivo |
+| --- | --- | --- |
+| retenção | diário 06:00 | fora da cauda do daily; termina antes da full de sábado 06:30 |
+| source-health | sexta 06:15 | depois da retenção e da cauda do daily |
+| auto-block | diário 20:00 | inalterado, sem colisão medida |
+| backup | domingo 11:00 | inalterado, depois do VOD de domingo 07:00 |
+
+Consulta rápida: `python tools/ci/run_state.py aux-health` imprime uma linha
+TSV por problema (severidade, job, reagendar, script, mensagem).
 
 ## Artefatos úteis
 

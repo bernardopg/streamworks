@@ -16,7 +16,13 @@ STREAMWORKS_PIPELINE_TZ=America/Sao_Paulo
 0 7 * * 0 streamworks STREAMWORKS_RUN_SLOT=weekly-vod /opt/streamworks/tools/ci/run_vod_remote.sh >> /opt/streamworks/logs/vod-cron.log 2>&1
 0 9,21 * * * streamworks /opt/streamworks/tools/ci/watchdog.sh >> /opt/streamworks/logs/watchdog.log 2>&1
 0 11 * * 0 streamworks /opt/streamworks/tools/ci/backup_state.sh >> /opt/streamworks/logs/backup.log 2>&1
-30 5 * * 5 streamworks /opt/streamworks/tools/ci/source_health_remote.sh >> /opt/streamworks/logs/source-health.log 2>&1
+# R4-CRON-CADENCE (2026-11-14): o daily das 00:00 terminou entre 03:27 e 05:26
+# nos 30 dias medidos; retenção às 04:00 esperou o lock em 3 de 10 dias e o
+# source-health de sexta às 05:30 chegou a cruzar a cauda. Retenção passa a
+# 06:00 (termina ~06:10, antes da full de sábado 06:30) e source-health a
+# sexta 06:15. Adiamentos por lock ficam em data/run-state/aux-*.json e o
+# watchdog reagenda.
+15 6 * * 5 streamworks /opt/streamworks/tools/ci/source_health_remote.sh >> /opt/streamworks/logs/source-health.log 2>&1
 0 20 * * * streamworks /opt/streamworks/tools/ci/host_block_remote.sh >> /opt/streamworks/logs/host-block.log 2>&1
-0 4 * * * streamworks /opt/streamworks/tools/ci/retention_remote.sh >> /opt/streamworks/logs/retention.log 2>&1
+0 6 * * * streamworks /opt/streamworks/tools/ci/retention_remote.sh >> /opt/streamworks/logs/retention.log 2>&1
 * * * * * streamworks /opt/streamworks/.venv/bin/python /opt/streamworks/tools/ci/publish_status.py >/dev/null 2>> /opt/streamworks/logs/status-publisher.log

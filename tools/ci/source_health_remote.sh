@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Saúde semanal das fontes StreamWorks — roda no contêiner scheduler (sexta 05:30,
+# Saúde semanal das fontes StreamWorks — roda no contêiner scheduler (sexta 06:15,
 # antes do discovery de sábado). Aplica quarentena em fontes com taxa de
 # sucesso muito baixa (ranking.csv de hoje) e reativa quarentenas que voltaram
 # a responder. Sinaliza (sem aplicar) fontes com confiabilidade em queda pela
@@ -28,6 +28,14 @@ PIPELINE_LOCK="${STREAMWORKS_PIPELINE_LOCK:-/run/lock/streamworks-pipeline.lock}
 # aconteceu em dois dos sete dias auditados. Espera em vez de pular.
 LOCK_WAIT="${STREAMWORKS_SOURCE_HEALTH_LOCK_WAIT:-14400}"
 
+# R4-CRON-CADENCE: estado observável do job (data/run-state/aux-source-health.json).
+# O watchdog lê esse estado para alertar e reagendar adiamentos por lock; uma
+# falha ao gravar o estado nunca derruba o job.
+aux_state() {
+  "$PYTHON" "${ROOT}/tools/ci/run_state.py" --root "$ROOT" aux --job source-health "$@" \
+    >/dev/null 2>&1 || true
+}
+
 # sources.txt não pode mudar no meio de um fetch; usa o mesmo lock do pipeline.
 exec 9>"$PIPELINE_LOCK"
 started="$(date +%s)"
@@ -35,11 +43,13 @@ if ! flock -w "$LOCK_WAIT" 9; then
   echo "$(date '+%F %T %Z') source-health ignorado: pipeline ativo por mais de ${LOCK_WAIT}s ($PIPELINE_LOCK)"
   if [ -x "$NOTIFY" ]; then
     "$NOTIFY" --warn "Saúde das fontes" \
-      "Execução semanal perdida: o pipeline segurou o lock por mais de ${LOCK_WAIT}s." || true
+      "Execução semanal adiada: o pipeline segurou o lock por mais de ${LOCK_WAIT}s; o watchdog reagenda." || true
   fi
+  aux_state --status deferred_lock --lock-waited "$LOCK_WAIT"
   exit 75
 fi
 waited=$(( $(date +%s) - started ))
+aux_state --status started --lock-waited "$waited"
 
 echo "=============================================="
 echo "StreamWorks source-health — $(date '+%F %T %Z') (lock aguardado: ${waited}s)"
@@ -141,6 +151,39 @@ except Exception as exc:  # noqa: BLE001
     errors += 1
     lines.append(f"📉 Análise de tendência falhou: {type(exc).__name__}: {exc}")
 
+try:
+    # E3/R8: ranking sanitizado com decisão por fonte. Só a quarentena por TTL
+    # de descobertas sem válido exclusivo é aplicada aqui; fontes do
+    # sources.txt seguem pela quarentena acima ou por revisão humana.
+    from iptv_pipeline import (
+        CONFIG_DIR as _CONFIG_DIR,
+        DATA_DIR,
+        DISCOVERED_QUARANTINE_PATH,
+        REPORTS_DIR,
+        load_discovered_specs,
+        today_str,
+    )
+    from iptv_source_triage import format_summary, run_source_triage
+
+    triage = run_source_triage(
+        reports_dir=REPORTS_DIR,
+        catalog_path=DATA_DIR / "catalog.db",
+        sources_path=_CONFIG_DIR / "sources.txt",
+        report_date=today_str(),
+        discovered_urls={
+            spec.name: spec.url
+            for spec in load_discovered_specs(include_quarantined=True)
+        },
+        quarantine_path=DISCOVERED_QUARANTINE_PATH,
+        apply_discovered=True,
+    )
+    lines.append(format_summary(triage))
+except FileNotFoundError:
+    lines.append("🧭 Triagem de fontes: validation.json de hoje ausente")
+except Exception as exc:  # noqa: BLE001
+    errors += 1
+    lines.append(f"🧭 Triagem de fontes falhou: {type(exc).__name__}: {exc}")
+
 print("\n".join(lines))
 raise SystemExit(1 if errors else 0)
 PY
@@ -160,4 +203,9 @@ Uma ou mais análises falharam; veja logs/source-health.log." || true
 fi
 
 echo "fim: $(date '+%F %T %Z') rc=${summary_rc}"
+if [ "$summary_rc" -eq 0 ]; then
+  aux_state --status completed --exit-code 0
+else
+  aux_state --status failed --exit-code "$summary_rc"
+fi
 exit "$summary_rc"

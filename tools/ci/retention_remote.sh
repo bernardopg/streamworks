@@ -30,9 +30,24 @@ LOCK_WAIT="${STREAMWORKS_RETENTION_LOCK_WAIT:-21600}"
 LOG_MAX_AGE_DAYS="${STREAMWORKS_LOG_MAX_AGE_DAYS:-14}"
 ARCHIVE_MAX_AGE_DAYS="${STREAMWORKS_ARCHIVE_MAX_AGE_DAYS:-60}"
 INTERMEDIATE_MAX_AGE_DAYS="${STREAMWORKS_INTERMEDIATE_MAX_AGE_DAYS:-14}"
+# V4-ARTIFACT-STORAGE (2026-11-14): 16 dias de raw+merged+normalized somavam
+# 29 GB (~2 GB/dia). Só o dia corrente de merged/normalized é lido pelo código
+# (merge, normalize e o sidecar de aliases dos perfis); o raw alimenta o
+# espelho de fetch, que aceita cache de até IPTV_FETCH_MIRROR_MAX_AGE_DAYS (7).
+# As janelas abaixo têm precedência sobre INTERMEDIATE_MAX_AGE_DAYS.
+RAW_MAX_AGE_DAYS="${STREAMWORKS_RAW_MAX_AGE_DAYS:-${IPTV_FETCH_MIRROR_MAX_AGE_DAYS:-7}}"
+DERIVED_MAX_AGE_DAYS="${STREAMWORKS_DERIVED_MAX_AGE_DAYS:-1}"
 RUN_CACHE_MAX_AGE_DAYS="${STREAMWORKS_RUN_CACHE_MAX_AGE_DAYS:-2}"
 QUEUE_HISTORY_MAX_AGE_DAYS="${STREAMWORKS_QUEUE_HISTORY_MAX_AGE_DAYS:-30}"
 CORRUPT_CATALOG_MAX_AGE_DAYS="${STREAMWORKS_CORRUPT_CATALOG_MAX_AGE_DAYS:-1}"
+
+# R4-CRON-CADENCE: estado observável do job (data/run-state/aux-retention.json).
+# O watchdog lê esse estado para alertar e reagendar adiamentos por lock; uma
+# falha ao gravar o estado nunca derruba o job.
+aux_state() {
+  "$PYTHON" "${ROOT}/tools/ci/run_state.py" --root "$ROOT" aux --job retention "$@" \
+    >/dev/null 2>&1 || true
+}
 
 exec 9>"$PIPELINE_LOCK"
 started="$(date +%s)"
@@ -42,9 +57,11 @@ if ! flock -w "$LOCK_WAIT" 9; then
   if [ -x "$NOTIFY" ]; then
     "$NOTIFY" --warn "Retenção adiada" "$message" || true
   fi
+  aux_state --status deferred_lock --lock-waited "$LOCK_WAIT"
   exit 75
 fi
 waited=$(( $(date +%s) - started ))
+aux_state --status started --lock-waited "$waited"
 
 echo "=============================================="
 echo "StreamWorks retenção — $(date '+%F %T %Z') (lock aguardado: ${waited}s)"
@@ -136,10 +153,15 @@ step "compressão de relatórios antigos" \
 # Invocada indiretamente pelo wrapper step.
 # shellcheck disable=SC2329
 prune_intermediates() {
-  local area
+  local area age
   for area in raw merged normalized; do
+    case "$area" in
+      raw) age="$RAW_MAX_AGE_DAYS" ;;
+      *) age="$DERIVED_MAX_AGE_DAYS" ;;
+    esac
+    [ "$age" -le "$INTERMEDIATE_MAX_AGE_DAYS" ] || age="$INTERMEDIATE_MAX_AGE_DAYS"
     [ ! -d "${ROOT}/data/${area}" ] || find "${ROOT}/data/${area}" \
-      -mindepth 1 -maxdepth 1 -type d -mtime "+${INTERMEDIATE_MAX_AGE_DAYS}" \
+      -mindepth 1 -maxdepth 1 -type d -mtime "+${age}" \
       -exec rm -rf {} +
   done
 }
@@ -189,6 +211,11 @@ with sqlite3.connect(path) as conn:
 " "$ROOT"
 
 echo "fim: $(date '+%F %T %Z') rc=${rc}"
+if [ "$rc" -eq 0 ]; then
+  aux_state --status completed --exit-code 0
+else
+  aux_state --status failed --exit-code "$rc"
+fi
 if [ "$rc" -ne 0 ] && [ -x "$NOTIFY" ]; then
   details="$(printf '%s; ' "${failures[@]}")"
   "$NOTIFY" --error "Retenção falhou" \

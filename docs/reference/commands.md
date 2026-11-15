@@ -591,6 +591,39 @@ streamworks source-reliability [--runs 10] [--min-total 20]
 A janela padrão é a mesma que `catalog-prune` preserva; encurtar a retenção do
 catálogo abaixo de `--runs` cega este relatório.
 
+### `source-triage`
+
+E3/R8: decisão sanitizada por fonte — `fix`, `quarantine`, `review` ou
+`keep` — a partir do `validation.json` e do `fetch.json` do dia e do
+`catalog.db`. Grava `data/reports/<data>/source_triage.json` sem URL, query
+nem token.
+
+| Flag | Padrão | Descrição |
+| --- | --- | --- |
+| `--date` | hoje | Data do relatório lido |
+| `--limit` | `10` | Quantas piores fontes listar em `worst` |
+| `--no-write` | desligado | Não grava `source_triage.json` |
+| `--summary` | desligado | Imprime o resumo de texto em vez do JSON |
+| `--apply` | desligado | Quarentena por TTL das descobertas com decisão `quarantine` |
+
+Regras (constantes em `src/iptv_source_triage.py`):
+
+- `fix`: fonte do `sources.txt` com fetch falho (DNS, timeout, 4xx, 5xx,
+  espelho expirado). Descoberta com fetch falho vira `quarantine` em vigor,
+  porque o backoff de discovery (D14) já adia novas tentativas.
+- `quarantine`: ao menos 20 testes frescos, menos de 10% válidos e **nenhum**
+  válido exclusivo (stream válido que só essa fonte entregou no run).
+- `review`: taxa abaixo de 10% com válidos exclusivos, ou estabilidade de 7
+  dias 15 pp abaixo da de 30 dias.
+- `keep`: o resto.
+
+`projected_quarantine` mostra testes e segundos de probe poupados por run e
+os válidos exclusivos que se perderiam. Fontes descobertas não têm linha no
+`sources.txt`; a quarentena delas fica em `data/discovered_quarantine.json`,
+chaveada pelo SHA-256 da URL, com prazo de 14 dias que dobra a cada
+reincidência (máximo 112). Na expiração a fonte volta ao fetch e é medida de
+novo. O source-health de sexta roda esta triagem com `--apply`.
+
 ### `hosts-block`
 
 Sugere (ou aplica) bloqueio de hosts que pararam de responder. No modo padrão

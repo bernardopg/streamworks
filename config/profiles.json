@@ -823,6 +823,7 @@
     "description": "Portugal e Espanha em uma playlist pronta para consumo.",
     "sources": [
       "iptv-org-pt",
+      "pt-m3upt",
       "pt-m3u-cl",
       "iptv-org-es",
       "es-samsung",
@@ -830,6 +831,7 @@
     ],
     "prefer_validated": true,
     "max_entries": 500,
+    "min_entries": 20,
     "epg_groups": [
       "country/es",
       "country/pt"

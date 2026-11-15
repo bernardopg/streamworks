@@ -153,6 +153,22 @@ export default function RemoteStatusPanel({ backendReady, backendState }: {
           <span className="rounded-full border border-white/10 bg-black/20 px-2.5 py-1 text-ink-300">
             Atualizado {relativeTime(status.generated_at)}
           </span>
+          {status.telegram && status.telegram.status !== 'ok' && (
+            <span
+              role="status"
+              className={
+                status.telegram.status === 'outage'
+                  ? 'rounded-full border border-rose-400/30 bg-rose-500/10 px-2.5 py-1 text-rose-200'
+                  : 'rounded-full border border-amber-400/30 bg-amber-500/10 px-2.5 py-1 text-amber-200'
+              }
+            >
+              Telegram {status.telegram.status === 'outage' ? 'indisponível' : 'instável'}
+              {status.telegram.consecutive_failures
+                ? ` · ${status.telegram.consecutive_failures} falhas`
+                : ''}
+              {status.telegram.outage_since ? ` desde ${relativeTime(status.telegram.outage_since)}` : ''}
+            </span>
+          )}
         </div>
       </div>
 

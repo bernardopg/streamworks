@@ -548,11 +548,35 @@ def build_status(
             **_catalog_active_summary(root),
         },
         "cache": _cache_counts(root / "data" / "validation_cache.db"),
+        "telegram": _telegram_health(root),
         "system": {
             "disk_percent": round((usage.used / usage.total) * 100, 1),
             "disk_free_bytes": usage.free,
         },
     }
+
+
+_TELEGRAM_HEALTH_FIELDS = (
+    "status",
+    "consecutive_failures",
+    "total_retries",
+    "last_error_class",
+    "outage_since",
+    "recovered_at",
+    "updated_at",
+)
+
+
+def _telegram_health(root: Path) -> dict[str, object] | None:
+    """E6/R9: canal alternativo do alerta de indisponibilidade do bot.
+
+    Só campos agregados e sanitizados do ``telegram-health.json``; o Hub mostra
+    o aviso mesmo quando o Telegram não consegue entregá-lo.
+    """
+    health = _read_json_dict(root / "data" / "run-state" / "telegram-health.json")
+    if not health:
+        return None
+    return {key: health.get(key) for key in _TELEGRAM_HEALTH_FIELDS}
 
 
 def _atomic_write_json(output: Path, payload: dict[str, object]) -> None:

@@ -38,6 +38,7 @@ from iptv_presets import VALIDATION_PRESETS
 from iptv_run_progress import advance as advance_run_progress
 from iptv_run_progress import observe_phase
 from iptv_quality import full_candidate_gate, full_quality_gate
+from iptv_report_archive import read_report_json
 from typing import Any, Callable, Generator, Iterable, Iterator, Mapping, TypeVar, cast
 from urllib.parse import parse_qsl, unquote, urlencode, urljoin, urlparse, urlsplit
 
@@ -2446,14 +2447,14 @@ def source_fresh_stability(
     add_rows(current_rows, reference)
     for offset in range(1, max(windows)):
         report_date = reference - timedelta(days=offset)
-        path = REPORTS_DIR / report_date.isoformat() / "validation.json"
-        try:
-            report = json.loads(path.read_text(encoding="utf-8"))
-            rows = report.get("source_ranking")
-            if isinstance(rows, list):
-                add_rows([row for row in rows if isinstance(row, dict)], report_date)
-        except (OSError, ValueError, json.JSONDecodeError):
-            continue
+        # E7: dias além de sete já estão em <data>.tar.gz; sem o leitor único
+        # a janela de 30 dias encolhia silenciosamente para sete.
+        report = read_report_json(
+            REPORTS_DIR, report_date.isoformat(), "validation.json"
+        )
+        rows = report.get("source_ranking") if isinstance(report, dict) else None
+        if isinstance(rows, list):
+            add_rows([row for row in rows if isinstance(row, dict)], report_date)
 
     result: dict[str, dict[str, float | int | None]] = {}
     for source in {str(row.get("source") or "") for row in current_rows}:
@@ -3180,13 +3181,34 @@ def latest_discovered_file() -> Path | None:
     return candidates[-1] if candidates else None
 
 
-def load_discovered_specs() -> list[SourceSpec]:
+DISCOVERED_QUARANTINE_PATH = DATA_DIR / "discovered_quarantine.json"
+
+
+def load_discovered_specs(*, include_quarantined: bool = False) -> list[SourceSpec]:
+    """Fontes do discovery vigente.
+
+    R8: descobertas em quarentena por TTL (``data/discovered_quarantine.json``,
+    chave = SHA-256 da URL) ficam fora do fetch até expirar; na expiração
+    voltam sozinhas e são medidas de novo.
+    """
     latest = latest_discovered_file()
-    return (
-        [replace(spec, discovered=True) for spec in load_specs(latest)]
-        if latest
-        else []
-    )
+    if not latest:
+        return []
+    specs = [replace(spec, discovered=True) for spec in load_specs(latest)]
+    if include_quarantined:
+        return specs
+    from iptv_source_triage import active_discovered_quarantine, url_fingerprint
+
+    blocked = active_discovered_quarantine(DISCOVERED_QUARANTINE_PATH, today_str())
+    if not blocked:
+        return specs
+    kept = [spec for spec in specs if url_fingerprint(spec.url) not in blocked]
+    if len(kept) != len(specs):
+        feedback(
+            f"discovery: {len(specs) - len(kept)} fonte(s) descoberta(s) em "
+            "quarentena por TTL (data/discovered_quarantine.json)"
+        )
+    return kept
 
 
 def load_all_fetch_specs() -> list[SourceSpec]:
@@ -4002,8 +4024,16 @@ def entry_host(entry: Entry) -> str:
         return ""
 
 
-def profile_matches(entry: Entry, profile: dict[str, Any]) -> bool:
-    """Retorna True se a Entry satisfaz todos os critérios do perfil (sources/groups/hosts/include/exclude/languages/regions)."""
+def profile_matches(
+    entry: Entry,
+    profile: dict[str, Any],
+    aliases: Mapping[str, AbstractSet[str]] | None = None,
+) -> bool:
+    """Retorna True se a Entry satisfaz todos os critérios do perfil (sources/groups/hosts/include/exclude/languages/regions).
+
+    ``aliases`` (URL -> fontes) faz o filtro ``sources`` aceitar qualquer fonte
+    que também entregou o stream, não só o representante escolhido no merge.
+    """
     text = entry_text_blob(entry)
     sources = {item.lower() for item in profile.get("sources", [])}
     groups = {item.lower() for item in profile.get("groups", [])}
@@ -4014,7 +4044,9 @@ def profile_matches(entry: Entry, profile: dict[str, Any]) -> bool:
     regions = {item.lower() for item in profile.get("regions", [])}
 
     if sources and entry.source.lower() not in sources:
-        return False
+        alternatives = (aliases or {}).get(entry.url, ())
+        if not any(name.lower() in sources for name in alternatives):
+            return False
     if groups and entry.source_group.lower() not in groups:
         return False
     if hosts and entry_host(entry) not in hosts:
@@ -5425,6 +5457,53 @@ def _write_vod_inventory(path: Path, entries: list[Entry]) -> bool:
     return reused
 
 
+SOURCE_ALIASES_NAME = "source_aliases.tsv.gz"
+
+
+def write_source_aliases(
+    path: Path, rows: Iterable[tuple[str, AbstractSet[str]]]
+) -> int:
+    """Grava ``url<TAB>fonte1,fonte2`` (gzip) das URLs vindas de várias fontes.
+
+    O merge mantém um único representante por identidade e o ``iptv-source``
+    dele é o que vai para a playlist. Perfis recortados por fonte (E4) usam
+    este sidecar para enxergar as demais fontes que também entregaram o
+    stream. A URL é a do representante exportado, a mesma da playlist.
+    """
+    import gzip
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(path.name + ".tmp")
+    count = 0
+    with gzip.open(temporary, "wt", encoding="utf-8") as handle:
+        for url, names in rows:
+            if "\t" in url or "\n" in url:
+                continue
+            handle.write(f"{url}\t{','.join(sorted(names))}\n")
+            count += 1
+    temporary.replace(path)
+    return count
+
+
+def load_source_aliases(
+    path: Path, urls: AbstractSet[str] | None = None
+) -> dict[str, set[str]]:
+    """Lê o sidecar; com ``urls`` guarda só as linhas dessas URLs."""
+    import gzip
+
+    aliases: dict[str, set[str]] = {}
+    try:
+        with gzip.open(path, "rt", encoding="utf-8") as handle:
+            for line in handle:
+                url, _, names = line.rstrip("\n").partition("\t")
+                if not names or (urls is not None and url not in urls):
+                    continue
+                aliases[url] = {name for name in names.split(",") if name}
+    except (OSError, EOFError):
+        return {}
+    return aliases
+
+
 @pipeline_stage
 @observed_operation("merge")
 def merge_playlists(
@@ -5457,6 +5536,9 @@ def merge_playlists(
     }
     # Conserva toda origem e escolhe representante determinístico só ao final.
     candidates: dict[str, tuple[tuple[object, ...], Entry]] = {}
+    # E4: fontes de todas as cópias de uma identidade. Só identidades com
+    # duplicata ganham conjunto, para não alocar 1,6 M sets no catálogo amplo.
+    source_aliases: dict[str, set[str]] = {}
     kept_by_source_url: collections.Counter[str] = collections.Counter()
     origins: list[tuple[Entry, int]] = []
     seen_literal: set[str] = set()
@@ -5505,6 +5587,8 @@ def merge_playlists(
             query_endpoints.setdefault(endpoint, set()).add(identity.canonical_url)
             previous = candidates.get(identity_key)
             if previous is not None:
+                aliases = source_aliases.setdefault(identity_key, {previous[1].source})
+                aliases.add(entry.source)
                 canonical_duplicates += 1
                 duplicates_by_host[host or "unknown"] = (
                     duplicates_by_host.get(host or "unknown", 0) + 1
@@ -5561,10 +5645,22 @@ def merge_playlists(
             extra_comments=[f"INPUT_ROOT: {input_root}"],
         )
 
+    alias_rows = 0
+    if not dry_run:
+        alias_rows = write_source_aliases(
+            out_dir / SOURCE_ALIASES_NAME,
+            (
+                (candidates[key][1].url, names)
+                for key, names in source_aliases.items()
+                if len(names) > 1
+            ),
+        )
+
     report = {
         "today": today,
         "files": len(files),
         "entries": len(entries),
+        "source_alias_urls": alias_rows,
         "literal_duplicates": literal_duplicates,
         "canonical_duplicates": canonical_duplicates,
         "dry_run": dry_run,
@@ -6472,9 +6568,16 @@ def _entry_logo_country(entry: Entry) -> str:
     # Fonte global com sufixo de país ("global-bugsfree-br"): a única pista
     # de mercado está no fim do nome, sem prefixo xx-. Aceita só quando o
     # tvg-id também não termina em .xx (esse já teria retornado acima).
-    if match := re.search(r"[-_]([a-z]{2})$", source_folded):
+    if (match := re.search(r"[-_]([a-z]{2})$", source_folded)) and (
+        match.group(1) not in _SOURCE_SUFFIX_NOT_COUNTRY
+    ):
         return match.group(1)
     return ""
+
+
+# Sufixos de duas letras que nomeiam formato, não mercado: "latam-maximax150-tv"
+# virava Tuvalu e 71 títulos LATAM caíam no índice de logo de um país sem canal.
+_SOURCE_SUFFIX_NOT_COUNTRY = frozenset({"tv", "fm", "hd", "sd", "hq", "lq", "ok"})
 
 
 def _logo_tvg_identity(entry: Entry) -> tuple[str, str]:
@@ -7265,11 +7368,10 @@ def _compute_validation_baseline(today: str, source_ranking: list[dict]) -> None
     base_date = date.fromisoformat(today)
     for delta in range(1, _ALERT_HISTORY_DAYS + 1):
         day = (base_date - timedelta(days=delta)).isoformat()
-        path = REPORTS_DIR / day / "validation.json"
-        if not path.exists():
+        data = read_report_json(REPORTS_DIR, day, "validation.json")
+        if not isinstance(data, dict):
             continue
         try:
-            data = json.loads(path.read_text(encoding="utf-8"))
             checked = data.get("total_checked", 0)
             valid = data.get("valid", 0)
             if checked >= _ALERT_MIN_ENTRIES:
@@ -10257,10 +10359,11 @@ li:last-child{{border-bottom:none}}
 
 
 def _load_validation(date: str) -> dict:
-    path = REPORTS_DIR / date / "validation.json"
-    if not path.exists():
+    data = read_report_json(REPORTS_DIR, date, "validation.json")
+    if not isinstance(data, dict):
+        path = REPORTS_DIR / date / "validation.json"
         raise FileNotFoundError(f"validation.json nao encontrado para {date}: {path}")
-    return json.loads(path.read_text(encoding="utf-8"))
+    return data
 
 
 def compare_validations(date_a: str, date_b: str) -> dict:
@@ -10402,6 +10505,8 @@ def build_profiles() -> dict:
             stale_profile.unlink()
 
     manifest: list[dict[str, Any]] = []
+    aliases_path = MERGED_DIR / today / SOURCE_ALIASES_NAME
+    aliases_cache: dict[Path, dict[str, set[str]]] = {}
     for profile in profiles:
         slug = slugify(str(profile["slug"]))
         input_file = resolve_profile_input(profile)
@@ -10422,10 +10527,22 @@ def build_profiles() -> dict:
             SourceSpec(input_file.stem, str(input_file), "profile", slug, "profile"),
         )
         input_entries = len(entries)
+        aliases: dict[str, set[str]] = {}
+        if profile.get("sources") and aliases_path.exists():
+            if input_file not in aliases_cache:
+                aliases_cache[input_file] = load_source_aliases(
+                    aliases_path, {entry.url for entry in entries}
+                )
+            aliases = aliases_cache[input_file]
         matched = []
+        via_alias = 0
         for entry in entries:
-            if not profile_matches(entry, profile):
+            if not profile_matches(entry, profile, aliases):
                 continue
+            if profile.get("sources") and entry.source.lower() not in {
+                str(item).lower() for item in profile.get("sources", [])
+            }:
+                via_alias += 1
             entry.extra = [
                 item
                 for item in entry.extra
@@ -10466,6 +10583,18 @@ def build_profiles() -> dict:
             extra_comments=[f"PROFILE: {slug}", f"INPUT: {input_file}"],
             epg_groups=epg_groups,
         )
+        # E4: contrato explícito por perfil. ``min_entries`` (padrão 1) define
+        # o mínimo esperado; ``optional`` aceita vazio legítimo. Só quebra de
+        # contrato vira aviso nos gates de qualidade.
+        min_entries = max(0, int(profile.get("min_entries", 1) or 0))
+        optional = bool(profile.get("optional", False))
+        contract_ok = optional or len(matched) >= min_entries
+        if not matched:
+            reason: str | None = "no-matching-entries"
+        elif not contract_ok:
+            reason = "below-min-entries"
+        else:
+            reason = None
         manifest.append(
             {
                 "slug": slug,
@@ -10474,9 +10603,13 @@ def build_profiles() -> dict:
                 "input": str(input_file),
                 "input_entries": input_entries,
                 "matched_before_limit": matched_before_limit,
+                "matched_via_alias": via_alias,
                 "entries": len(matched),
+                "min_entries": min_entries,
+                "optional": optional,
+                "contract_ok": contract_ok,
                 "status": "empty" if not matched else "completed",
-                "reason": "no-matching-entries" if not matched else None,
+                "reason": reason,
                 "output": str(current_path),
             }
         )

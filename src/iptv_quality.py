@@ -190,9 +190,22 @@ def full_candidate_gate(report: dict[str, Any]) -> dict[str, Any]:
                 for row in rows
                 if int(row.get("entries", 0)) == 0
             ]
-            metrics.update(profiles_total=len(rows), profiles_empty=len(empty))
-            if empty:
-                warnings.append(f"{len(empty)} perfis vazios: " + ", ".join(empty))
+            # E4: relatórios novos trazem ``contract_ok``; vazio declarado
+            # opcional não é aviso. Relatórios legados mantêm a regra antiga.
+            broken = [
+                str(row.get("slug", "unknown"))
+                for row in rows
+                if not row.get("contract_ok", int(row.get("entries", 0)) > 0)
+            ]
+            metrics.update(
+                profiles_total=len(rows),
+                profiles_empty=len(empty),
+                profiles_contract_broken=len(broken),
+            )
+            if broken:
+                warnings.append(
+                    f"{len(broken)} perfis abaixo do contrato: " + ", ".join(broken)
+                )
 
     logos = report.get("logos")
     if not isinstance(logos, dict):
