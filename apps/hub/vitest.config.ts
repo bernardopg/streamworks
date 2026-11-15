@@ -36,11 +36,14 @@ export default defineConfig({
       // (+27%) e 736 funções (+137%). Os números menores são os honestos; as
       // margens sobre o valor medido são as mesmas de antes (~4 pontos em
       // linhas/statements, ~3 em ramos, ~10 em funções).
+      // T2 (2026-11-14): medido 90,0% statements, 82,9% ramos, 88,3% funções e
+      // 93,0% linhas. Pisos ~2 pontos abaixo para absorver variação do v8 sem
+      // deixar a cobertura voltar aos 84% anteriores.
       thresholds: {
-        lines: 75,
-        functions: 59,
-        branches: 64,
-        statements: 71,
+        lines: 91,
+        functions: 86,
+        branches: 80,
+        statements: 88,
       },
     },
   },

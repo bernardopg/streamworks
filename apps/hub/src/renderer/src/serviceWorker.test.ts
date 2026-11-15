@@ -72,4 +72,25 @@ describe('configureServiceWorker', () => {
 
     expect(register).not.toHaveBeenCalled()
   })
+
+  it('usa o ambiente do navegador por padrão e ignora protocolos não file', async () => {
+    await expect(configureServiceWorker()).resolves.toBeUndefined()
+    const getRegistrations = vi.fn()
+    await configureServiceWorker({
+      protocol: 'http:',
+      isSecureContext: false,
+      serviceWorker: { register: vi.fn(), getRegistrations },
+    })
+    expect(getRegistrations).not.toHaveBeenCalled()
+  })
+
+  it('em file: ignora escopo inválido e segue sem CacheStorage', async () => {
+    const odd = registration('não é url')
+    await configureServiceWorker({
+      protocol: 'file:',
+      isSecureContext: false,
+      serviceWorker: { register: vi.fn(), getRegistrations: vi.fn().mockResolvedValue([odd]) },
+    })
+    expect(odd.unregister).not.toHaveBeenCalled()
+  })
 })

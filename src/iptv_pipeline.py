@@ -6261,6 +6261,12 @@ def validate_stream(
                     "-analyzeduration",
                     str(DEFAULT_FFMPEG_ANALYZE_DURATION_US),
                 ]
+            # Mesmo motivo do Dockerfile: limita arenas do glibc para o ffmpeg 7
+            # caber no prlimit --as fora do contêiner também.
+            probe_env = {
+                **os.environ,
+                "MALLOC_ARENA_MAX": os.environ.get("MALLOC_ARENA_MAX", "2"),
+            }
             try:
                 proc = subprocess.run(
                     [
@@ -6273,6 +6279,14 @@ def validate_stream(
                         "-user_agent",
                         effective_user_agent,
                         *headers_opt,
+                        # Opção de ENTRADA: limita as threads do decoder. Depois do
+                        # -i ela só vale para a saída; o h264/hevc do ffmpeg 7 abria
+                        # threads por núcleo e estourava o prlimit --as com
+                        # "get_buffer() failed"/"pthread_create() failed" (A/B de
+                        # 2026-11-14: 57/100 -> 75/100 no controle, 2/44 -> 43/44
+                        # nos streams perdidos na full).
+                        "-threads",
+                        str(DEFAULT_FFMPEG_THREADS),
                         "-i",
                         clean_url,
                         "-t",
@@ -6287,6 +6301,7 @@ def validate_stream(
                     text=True,
                     errors="replace",
                     timeout=active_probe_timeout,
+                    env=probe_env,
                 )
                 if proc.returncode < 0:
                     signum = -proc.returncode

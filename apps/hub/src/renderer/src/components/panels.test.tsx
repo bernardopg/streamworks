@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { AppContext } from '@/context/AppContext'
 import type { Channel } from '@/types'
@@ -59,7 +59,7 @@ vi.mock('@/api/client', () => ({
 import StatsPanel from './StatsPanel'
 import DebugPanel from './DebugPanel'
 import SettingsPanel from './SettingsPanel'
-import { saveRuntimeSettings } from '@/api/client'
+import { getConfig, saveConfig, saveRuntimeSettings } from '@/api/client'
 import ProfilePanel from './ProfilePanel'
 
 const sampleChannel: Channel = {
@@ -160,6 +160,97 @@ describe('SettingsPanel', () => {
     expect(toggle).not.toBeChecked()
     await user.click(toggle)
     expect(setMinimizeToTray).toHaveBeenCalledWith(true)
+  })
+})
+
+describe('SettingsPanel — editor e preferências locais', () => {
+  it('edita JSON: recusa inválido, salva válido, mostra erros e recarrega', async () => {
+    const user = userEvent.setup()
+    vi.mocked(getConfig).mockResolvedValue({ ok: true, name: 'gui_settings', format: 'json', content: { a: 1 } })
+    render(<SettingsPanel backendReady={true} />)
+    await user.click(screen.getByRole('button', { name: 'Pipeline' }))
+    const editor = await screen.findByRole('textbox')
+    await waitFor(() => expect((editor as HTMLTextAreaElement).value).toContain('"a": 1'))
+
+    fireEvent.change(editor, { target: { value: '{quebrado' } })
+    expect(screen.getByText('· não salvo')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Salvar' }))
+    expect(await screen.findByText(/JSON inválido/)).toBeInTheDocument()
+
+    fireEvent.change(editor, { target: { value: '{"a": 2}' } })
+    vi.mocked(saveConfig).mockResolvedValueOnce({ ok: true, bytes: 8 })
+    await user.click(screen.getByRole('button', { name: 'Salvar' }))
+    expect(await screen.findByText(/Salvo \(8 bytes\)/)).toBeInTheDocument()
+    expect(saveConfig).toHaveBeenLastCalledWith('gui_settings', { a: 2 })
+
+    fireEvent.change(editor, { target: { value: '{"a": 3}' } })
+    vi.mocked(saveConfig).mockResolvedValueOnce({ ok: false, error: 'recusado' })
+    await user.click(screen.getByRole('button', { name: 'Salvar' }))
+    expect(await screen.findByText('recusado')).toBeInTheDocument()
+
+    vi.mocked(saveConfig).mockRejectedValueOnce(new Error('offline'))
+    await user.click(screen.getByRole('button', { name: 'Salvar' }))
+    expect(await screen.findByText('offline')).toBeInTheDocument()
+
+    vi.mocked(getConfig).mockResolvedValueOnce({ ok: false, error: 'sem permissão' })
+    await user.click(screen.getByRole('button', { name: 'Recarregar' }))
+    expect(await screen.findByText('sem permissão')).toBeInTheDocument()
+    vi.mocked(getConfig).mockRejectedValueOnce(new Error('caiu'))
+    await user.click(screen.getByRole('button', { name: 'Recarregar' }))
+    expect(await screen.findByText('caiu')).toBeInTheDocument()
+  })
+
+  it('mostra dica de formato em Fontes e preferências do player persistem', async () => {
+    const user = userEvent.setup()
+    vi.mocked(getConfig).mockResolvedValue({ ok: true, name: 'sources', format: 'text', content: 'a|b' })
+    render(<SettingsPanel backendReady={true} />)
+    await user.click(screen.getByRole('button', { name: 'Fontes' }))
+    expect(await screen.findByText(/nome\|url\|grupo\|notas/)).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Player' }))
+    await user.click(screen.getByRole('checkbox', { name: 'Iniciar mudo' }))
+    expect(localStorage.getItem('iptv_muted')).toBe('1')
+    await user.type(screen.getByPlaceholderText('Você'), 'Ana')
+    expect(localStorage.getItem('iptv_display_name')).toBe('Ana')
+    fireEvent.change(screen.getByRole('slider'), { target: { value: '0.5' } })
+    expect(localStorage.getItem('iptv_volume')).toBe('0.5')
+  })
+
+  it('desktop: sem bridge explica, bandeja indisponível e falhas', async () => {
+    const user = userEvent.setup()
+    window.electron = undefined
+    const { unmount } = render(<SettingsPanel backendReady={true} />)
+    await user.click(screen.getByRole('button', { name: 'Desktop' }))
+    expect(screen.getByText(/apenas no aplicativo desktop/)).toBeInTheDocument()
+    unmount()
+
+    window.electron = {
+      getWindowPreferences: vi.fn().mockResolvedValue({ minimizeToTray: false, trayAvailable: false }),
+      setMinimizeToTray: vi.fn().mockRejectedValue(new Error('x')),
+    } as Window['electron']
+    const second = render(<SettingsPanel backendReady={true} />)
+    await user.click(screen.getByRole('button', { name: 'Desktop' }))
+    expect(await screen.findByText(/bandeja do sistema não está disponível/)).toBeInTheDocument()
+    second.unmount()
+
+    window.electron = {
+      getWindowPreferences: vi.fn().mockResolvedValue({ minimizeToTray: false, trayAvailable: true }),
+      setMinimizeToTray: vi.fn().mockRejectedValue(new Error('x')),
+    } as Window['electron']
+    const third = render(<SettingsPanel backendReady={true} />)
+    await user.click(screen.getByRole('button', { name: 'Desktop' }))
+    await user.click(await screen.findByRole('checkbox', { name: /minimizar para a bandeja/i }))
+    expect(await screen.findByText(/Não foi possível salvar/)).toBeInTheDocument()
+    third.unmount()
+
+    window.electron = {
+      getWindowPreferences: vi.fn().mockRejectedValue(new Error('x')),
+      setMinimizeToTray: vi.fn(),
+    } as Window['electron']
+    render(<SettingsPanel backendReady={true} />)
+    await user.click(screen.getByRole('button', { name: 'Desktop' }))
+    expect(await screen.findByText(/Não foi possível carregar/)).toBeInTheDocument()
+    window.electron = undefined
   })
 })
 

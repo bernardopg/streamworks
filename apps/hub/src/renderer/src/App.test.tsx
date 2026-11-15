@@ -2,7 +2,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
-import { apiProbe, fetchBackendState, fetchCategories, fetchChannelGroups, fetchCategoryBrands } from '@/api/client'
+import { apiProbe, fetchBackendState, fetchCategories, fetchChannelGroups, fetchCategoryBrands, lookupChannelGroups } from '@/api/client'
 import type { Category, Channel, ChannelGroup } from '@/types'
 import { channelToGroup } from '@/lib/groups'
 
@@ -328,6 +328,65 @@ describe('App', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('favoritos e recentes vazios mostram estado vazio e voltam à biblioteca', async () => {
+    const user = userEvent.setup()
+    window.history.replaceState(null, '', '#/live/__favorites__')
+    render(<App />)
+    expect(await screen.findByText('Nenhum favorito ainda')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Explorar canais' }))
+    expect(window.location.hash).toBe('#/live/destaque')
+
+    window.history.replaceState(null, '', '#/live/__history__')
+    window.dispatchEvent(new HashChangeEvent('hashchange'))
+    expect(await screen.findByText('Nada assistido ainda')).toBeInTheDocument()
+  })
+
+  it('favoritos e recentes salvos viram fileiras tocáveis', async () => {
+    const user = userEvent.setup()
+    const fav = channel('fav', 'Favorito Canal')
+    localStorage.setItem('iptv_library_v2', JSON.stringify({
+      updatedAt: 1,
+      favorites: [{ key: 'fav', channel: fav, addedAt: 1 }],
+      history: [channel('rec', 'Recente Canal')],
+      vodProgress: {},
+    }))
+    vi.mocked(lookupChannelGroups).mockResolvedValue({})
+    window.history.replaceState(null, '', '#/live/__favorites__')
+    render(<App />)
+    await user.click(await screen.findByRole('button', { name: 'Favorito Canal' }))
+    expect(screen.getByRole('dialog', { name: /player mock favorito canal/i })).toBeInTheDocument()
+
+    window.history.replaceState(null, '', '#/live/__history__')
+    window.dispatchEvent(new HashChangeEvent('hashchange'))
+    expect(await screen.findByRole('region', { name: 'row __history__' })).toBeInTheDocument()
+  })
+
+  it('backend incompatível numa categoria mostra o estado e as ações', async () => {
+    const user = userEvent.setup()
+    vi.mocked(fetchBackendState).mockRejectedValue(new Error(
+      'Backend incompatível: feche a versão antiga que ocupa a porta 8472 e abra o app novamente',
+    ))
+    window.history.replaceState(null, '', '#/live/esportes')
+    render(<App />)
+    expect(await screen.findByText('Backend indisponível')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Tentar novamente' }))
+    await waitFor(() => expect(fetchBackendState).toHaveBeenCalledTimes(2))
+    await user.click(screen.getByRole('button', { name: 'Abrir Operações' }))
+    expect(window.location.hash).toBe('#/operations/operations')
+  })
+
+  it('categoria sem canais oferece busca', async () => {
+    const user = userEvent.setup()
+    vi.mocked(fetchChannelGroups).mockResolvedValue({ ok: true, total: 0, offset: 0, limit: 60, groups: [] })
+    window.history.replaceState(null, '', '#/live/esportes')
+    render(<App />)
+    expect(await screen.findByText('Nada carregado nesta seção', {}, { timeout: 4000 })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Buscar canais' }))
+    expect(screen.getByRole('dialog', { name: /search mock/i })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Close search' }))
+    expect(screen.queryByRole('dialog', { name: /search mock/i })).not.toBeInTheDocument()
   })
 })
 

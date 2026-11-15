@@ -145,7 +145,7 @@ services:
     mem_limit: 512m
 
   gateway:
-    image: caddy:2.11-alpine
+    image: caddy:2.11.9-alpine
     env_file:
       - .env
     depends_on:
@@ -191,7 +191,9 @@ services:
       HEALTHCHECK_PORT: "53"
 
   gitlab-runner:
-    image: gitlab/gitlab-runner:alpine
+    # Tag fixa: "alpine" flutuava de versão a cada pull e o runner monta o
+    # docker.sock do host. O Renovate (docker-compose) sobe o pin por MR.
+    image: gitlab/gitlab-runner:alpine-v19.5.3
     profiles: ["ci"]
     # Mesmo Unbound dos serviços do pipeline. O daemon.json do host lista
     # 10.64.0.1 (DNS do Mullvad) antes de 1.1.1.1; com a VPN desligada cada
