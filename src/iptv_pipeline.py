@@ -217,7 +217,13 @@ def _socks_settings() -> tuple[int, str, int] | None:
 
 
 _SOCKET_PATCHED = False
-_ORIG_CREATE_CONNECTION = socket.create_connection
+# Sob importlib.reload, socket.create_connection pode já ser o patch SOCKS de
+# um import anterior. Recapturá-lo como "original" fazia o closure chamar a
+# si mesmo pelo global (RecursionError em conexões de loopback). O patch
+# guarda o original verdadeiro num atributo, recuperado aqui.
+_ORIG_CREATE_CONNECTION = getattr(
+    socket.create_connection, "_streamworks_original", socket.create_connection
+)
 
 
 def _install_socks_patch() -> None:
@@ -255,6 +261,7 @@ def _install_socks_patch() -> None:
         s.connect(address)
         return s
 
+    setattr(_socks_create_connection, "_streamworks_original", _ORIG_CREATE_CONNECTION)  # noqa: B010
     socket.create_connection = _socks_create_connection  # type: ignore[assignment]
     _SOCKET_PATCHED = True
 
