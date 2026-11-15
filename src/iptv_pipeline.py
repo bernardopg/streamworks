@@ -13374,7 +13374,8 @@ def catalog_verify(*, deep: bool = False) -> dict[str, object]:
             pointer_ok = snapshot.is_dir() and manifest.get("run_id") == pointer.get(
                 "run_id"
             )
-        except (OSError, TypeError, ValueError, json.JSONDecodeError):
+        except (AttributeError, OSError, TypeError, ValueError, json.JSONDecodeError):
+            # AttributeError: ponteiro JSON válido mas não-objeto ("[]").
             pointer_ok = False
     return {
         "catalog": stats,

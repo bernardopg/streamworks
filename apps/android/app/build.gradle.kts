@@ -167,6 +167,9 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-tooling")
 
     testImplementation("junit:junit:4.13.2")
+    // T3-REPO: servidor HTTP local para o cliente do catálogo publicado
+    // (mesma versão do okhttp de produção; sem rede externa nos testes).
+    testImplementation("com.squareup.okhttp3:mockwebserver3:5.5.1")
     androidTestImplementation("androidx.test:core-ktx:1.7.0")
     androidTestImplementation("androidx.test.ext:junit-ktx:1.3.0")
     androidTestImplementation("androidx.test:runner:1.7.0")

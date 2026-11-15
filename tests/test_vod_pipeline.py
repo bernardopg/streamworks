@@ -192,6 +192,51 @@ def test_validate_vod_uses_isolated_workspace_and_promotes_vod_playlist(
     assert on_disk["output"].endswith("/vod.m3u")
 
 
+def test_validate_vod_requires_intermediate_and_tolerates_enrich_failure(
+    project_env, monkeypatch
+) -> None:
+    source = project_env["current"] / "vod-normalized.m3u"
+    source.write_text("#EXTM3U\n", encoding="utf-8")
+    monkeypatch.setattr(
+        pipeline, "validate_playlist", lambda _input, **_kw: {"today": "2026-11-14"}
+    )
+    try:
+        pipeline.validate_vod_playlist(source)
+    except RuntimeError as exc:
+        assert "functional.m3u intermediário" in str(exc)
+    else:  # pragma: no cover - contrato
+        raise AssertionError("esperava RuntimeError sem functional.m3u")
+
+    def fake_validate(_input, **_kwargs):
+        (pipeline.CURRENT_DIR / "functional.m3u").write_text(
+            "#EXTM3U\nhttps://vod.example/movie.mp4\n", encoding="utf-8"
+        )
+        report_dir = pipeline.REPORTS_DIR / "2026-11-14"
+        report_dir.mkdir(parents=True, exist_ok=True)
+        (report_dir / "validation.json").write_text("{", encoding="utf-8")
+        return {"today": "2026-11-14", "valid": 1}
+
+    def broken_enrich(*_args, **_kwargs):
+        raise TimeoutError("tmdb fora")
+
+    logs: list[str] = []
+    monkeypatch.setattr(pipeline, "validate_playlist", fake_validate)
+    monkeypatch.setattr(pipeline, "enrich_from_env", broken_enrich)
+    monkeypatch.setattr(
+        pipeline, "feedback", lambda message, **_kw: logs.append(message)
+    )
+    monkeypatch.setenv("STREAMWORKS_RUN_ID", "vod-fixo")
+    report = pipeline.validate_vod_playlist(source)
+    assert report["snapshot"]["run_id"] == "vod-fixo"
+    assert any("vod-enrich ignorado" in line for line in logs)
+    on_disk = json.loads(
+        (
+            project_env["data"] / "vod-reports" / "2026-11-14" / "validation.json"
+        ).read_text(encoding="utf-8")
+    )
+    assert on_disk["validation_kind"] == "vod"
+
+
 def test_vod_metadata_and_sqlite_catalog_group_series(tmp_path: Path) -> None:
     episodes = [
         _entry(
