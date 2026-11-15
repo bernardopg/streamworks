@@ -180,6 +180,31 @@ export async function savePreferences(
   return post('/api/preferences', { preferences })
 }
 
+/** HUB-F5-ANDROID: credencial por aparelho (o segredo só volta na criação). */
+export interface DeviceRecord {
+  id: string
+  label: string
+  scopes: string[]
+  created_at: number
+  last_used_at: number | null
+  revoked_at: number | null
+}
+
+export async function listDevices(): Promise<{ ok: boolean; devices: DeviceRecord[]; error?: string }> {
+  return get('/api/devices')
+}
+
+export async function createDevice(
+  label: string,
+  scopes: string[] = ['catalog', 'preferences'],
+): Promise<{ ok: boolean; device?: DeviceRecord; token?: string; error?: string }> {
+  return post('/api/devices', { label, scopes })
+}
+
+export async function revokeDevice(id: string): Promise<{ ok: boolean; revoked?: boolean; error?: string }> {
+  return post('/api/devices/revoke', { id })
+}
+
 export interface CategoryBrandsResponse {
   ok: boolean
   category: string

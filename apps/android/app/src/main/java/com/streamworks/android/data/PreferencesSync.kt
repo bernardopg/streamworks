@@ -1,0 +1,152 @@
+package com.streamworks.android.data
+
+import com.streamworks.android.catalog.Channel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.util.concurrent.TimeUnit
+
+/**
+ * HUB-F5-ANDROID: favoritos e recentes compartilhados com o Hub.
+ *
+ * O documento é o mesmo `/api/preferences` da PWA/Electron (última escrita
+ * vence por `updated_at` em ms). O Android lê e grava só `favorites` e
+ * `history`; `vod_progress` e campos desconhecidos voltam intactos.
+ */
+data class RemotePreferences(
+    val updatedAt: Long,
+    val favorites: List<Channel>,
+    val history: List<Channel>,
+    val raw: JsonObject,
+)
+
+enum class PreferencesDecision { ADOPT_REMOTE, PUSH_LOCAL, IN_SYNC }
+
+object PreferencesDocument {
+    private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true; explicitNulls = false }
+
+    /** Hub guarda favoritos como `{key, channel, addedAt}`; recentes como Channel. */
+    fun parse(document: JsonObject): RemotePreferences {
+        val updatedAt = (document["updated_at"] as? JsonPrimitive)?.longOrNull
+            ?: (document["updated_at"] as? JsonPrimitive)?.content?.toDoubleOrNull()?.toLong()
+            ?: 0L
+        val favorites = (document["favorites"] as? JsonArray).orEmpty().mapNotNull { entry ->
+            (entry as? JsonObject)?.get("channel")?.let(::decodeChannel)
+        }
+        val history = (document["history"] as? JsonArray).orEmpty().mapNotNull(::decodeChannel)
+        return RemotePreferences(updatedAt, favorites.distinctBy { it.id }, history.distinctBy { it.id }, document)
+    }
+
+    private fun decodeChannel(element: JsonElement): Channel? = runCatching {
+        json.decodeFromJsonElement<Channel>(element).takeIf { it.id.isNotBlank() && it.url.isNotBlank() }
+    }.getOrNull()
+
+    /**
+     * Documento a enviar: preserva `vod_progress`, campos extras e a chave de
+     * grupo (`key`)/`addedAt` dos favoritos que o Hub já conhecia.
+     */
+    fun build(base: JsonObject?, updatedAt: Long, favorites: List<Channel>, history: List<Channel>): JsonObject {
+        val previous = (base?.get("favorites") as? JsonArray).orEmpty()
+            .mapNotNull { it as? JsonObject }
+            .associateBy { entry -> (entry["channel"] as? JsonObject)?.get("id")?.jsonPrimitive?.content.orEmpty() }
+        val favoriteEntries = favorites.take(MAX_FAVORITES).map { channel ->
+            val known = previous[channel.id]
+            buildJsonObject {
+                put("key", known?.get("key") ?: JsonPrimitive(channel.id))
+                put("channel", json.encodeToJsonElement(channel))
+                put("addedAt", known?.get("addedAt") ?: JsonPrimitive(updatedAt))
+            }
+        }
+        return buildJsonObject {
+            base?.forEach { (name, value) ->
+                if (name !in setOf("updated_at", "favorites", "history")) put(name, value)
+            }
+            if (base?.containsKey("vod_progress") != true) put("vod_progress", JsonObject(emptyMap()))
+            put("updated_at", updatedAt)
+            put("favorites", JsonArray(favoriteEntries))
+            put("history", JsonArray(history.take(MAX_HISTORY).map { json.encodeToJsonElement(it) }))
+        }
+    }
+
+    fun decide(localUpdatedAt: Long, remote: RemotePreferences): PreferencesDecision = when {
+        remote.updatedAt > localUpdatedAt -> PreferencesDecision.ADOPT_REMOTE
+        localUpdatedAt > remote.updatedAt -> PreferencesDecision.PUSH_LOCAL
+        else -> PreferencesDecision.IN_SYNC
+    }
+
+    const val MAX_FAVORITES = 500
+    const val MAX_HISTORY = 20
+}
+
+/** Falha de autenticação é estado próprio: a sincronização para até trocar o token. */
+class PreferencesUnauthorized(message: String) : IllegalStateException(message)
+
+class PreferencesSyncClient(
+    base: String,
+    private val bearer: () -> String,
+    private val client: OkHttpClient = OkHttpClient.Builder().callTimeout(20, TimeUnit.SECONDS)
+        .followRedirects(false).followSslRedirects(false).build(),
+) {
+    private val url = ControlRoomEndpoint.normalize(base, allowCleartext = true).getOrThrow().trimEnd('/') + "/api/preferences"
+    private val json = Json { ignoreUnknownKeys = true }
+
+    suspend fun fetch(): JsonObject = call(null)
+
+    suspend fun push(document: JsonObject): JsonObject =
+        call(buildJsonObject { put("preferences", document) })
+
+    private suspend fun call(payload: JsonObject?): JsonObject = withContext(Dispatchers.IO) {
+        val token = validatedHttpToken(bearer())
+        if (token.isBlank()) throw PreferencesUnauthorized("Sem token do aparelho")
+        val builder = Request.Builder().url(url).header("Authorization", "Bearer $token")
+            .header("Accept", "application/json")
+        if (payload != null) {
+            builder.post(payload.toString().toRequestBody("application/json".toMediaType()))
+        }
+        client.withCancellableResponse(builder.build()) { response ->
+            when (response.code) {
+                401, 403 -> throw PreferencesUnauthorized(
+                    "O token deste aparelho não autoriza favoritos (HTTP ${response.code}); emita um token de aparelho no Hub",
+                )
+                404 -> error("Servidor sem sincronização de favoritos (HTTP 404)")
+            }
+            check(response.isSuccessful) { "Servidor respondeu HTTP ${response.code}" }
+            val output = java.io.ByteArrayOutputStream()
+            response.body.byteStream().use { input ->
+                val buffer = ByteArray(8192)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    check(output.size() + count <= MAX_RESPONSE_BYTES) { "Resposta excede 2 MiB" }
+                    output.write(buffer, 0, count)
+                }
+            }
+            val body = output.toByteArray().toString(Charsets.UTF_8)
+            val root = json.parseToJsonElement(body).jsonObject
+            check(root["ok"]?.jsonPrimitive?.booleanOrNull == true) { "Resposta recusada ou incompatível" }
+            root["preferences"]?.jsonObject ?: error("Resposta sem preferências")
+        }
+    }
+
+    private companion object {
+        const val MAX_RESPONSE_BYTES = 2 * 1024 * 1024
+    }
+}
+
+private fun JsonArray?.orEmpty(): List<JsonElement> = this ?: emptyList()

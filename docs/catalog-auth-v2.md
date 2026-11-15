@@ -75,3 +75,34 @@ manifesto alvo (dry-run por padrão). `catalog-rollback` é outra coisa: ele
 desfaz apenas a troca de modo do catálogo e não muda o que os clientes leem.
 Procedimento, limites e ensaios medidos em
 [Catálogo e snapshots](operations/catalog.md).
+
+## Tokens por aparelho (catálogo + favoritos)
+
+Desde 2026-11-14 (HUB-F5-ANDROID) cada aparelho pode ter um token próprio,
+emitido no Hub em **Configurações → Aparelhos** ou pela CLI:
+
+```bash
+streamworks cli device-token create --label "TV da sala"   # mostra o token uma vez
+streamworks cli device-token list
+streamworks cli device-token revoke --id <id>
+```
+
+- O token (`swd_` + 256 bits) só aparece na emissão; `data/device-tokens.json`
+  (0600) guarda o SHA-256, nome, escopos, criação, último uso (resolução de
+  1 h) e revogação. Revogar um aparelho não afeta os outros.
+- Escopos: `catalog` (snapshot v1, manifesto e chunks v2 em modo `required`)
+  e `preferences` (`GET`/`POST /api/preferences`). O padrão é os dois. O
+  bearer de aparelho não autoriza nenhuma outra mutação nem a gestão de
+  aparelhos, que continua exigindo o token de controle.
+- O gateway publica `/catalog/api/preferences` só com `GET`/`POST`, corpo de
+  até 1 MB e sem repassar `Cookie`, `X-IPTV-Control-Token` nem `Origin`.
+- `IPTV_CATALOG_READ_TOKENS` continua valendo para leitura do catálogo; com
+  modo `required` basta haver tokens globais **ou** aparelhos cadastrados.
+
+No Android, informe o endpoint `https://<gateway>/catalog` e o token do
+aparelho. O app sincroniza favoritos e recentes com o Hub (última escrita
+vence pelo `updated_at`, como na PWA) depois de cada sincronização do catálogo
+e 2 s após uma mudança local; `vod_progress` e campos desconhecidos do
+documento são preservados. Um token só de catálogo recebe 401 em
+`/api/preferences`: o app mostra o motivo e suspende novas tentativas até o
+token ser trocado.

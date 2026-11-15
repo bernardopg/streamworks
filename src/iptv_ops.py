@@ -77,6 +77,7 @@ from iptv_vod_metadata import (  # noqa: E402
 from iptv_vod_metadata import enrich_from_env  # noqa: E402
 from iptv_source_triage import format_summary, run_source_triage  # noqa: E402
 from iptv_report_archive import report_series  # noqa: E402
+import device_tokens  # noqa: E402
 from iptv_pipeline import (  # noqa: E402
     CONFIG_DIR,
     DATA_DIR,
@@ -1470,6 +1471,19 @@ def _cmd_source_triage(args: argparse.Namespace) -> dict[str, Any] | str:
     return {key: value for key, value in report.items() if key != "sources"}
 
 
+def _cmd_device_token(args: argparse.Namespace) -> dict[str, Any]:
+    """HUB-F5-ANDROID: emite, lista e revoga credenciais por aparelho."""
+    if args.action == "create":
+        device, token = device_tokens.create(
+            DATA_DIR, args.label or "", args.scope or device_tokens.DEFAULT_SCOPES
+        )
+        # Única vez em que o segredo aparece; o arquivo guarda só o SHA-256.
+        return {"device": device, "token": token}
+    if args.action == "revoke":
+        return {"id": args.id, "revoked": device_tokens.revoke(DATA_DIR, args.id or "")}
+    return {"devices": device_tokens.list_devices(DATA_DIR)}
+
+
 def _cmd_report_series(args: argparse.Namespace) -> dict[str, Any]:
     """E7: série diária lendo diretório quente e ``.tar.gz`` da retenção."""
     rows = report_series(
@@ -2097,6 +2111,21 @@ def build_parser() -> argparse.ArgumentParser:
         help="ignora runs em que a fonte teve menos variantes que isto (padrão: 20)",
     )
     p.set_defaults(func=_cmd_source_reliability)
+
+    p = sub.add_parser(
+        "device-token",
+        help="HUB-F5-ANDROID: credencial por aparelho (catálogo e preferências)",
+    )
+    p.add_argument("action", choices=["create", "list", "revoke"])
+    p.add_argument("--label", help="nome do aparelho (create)")
+    p.add_argument(
+        "--scope",
+        action="append",
+        choices=sorted(device_tokens.SCOPES),
+        help="escopo; repita para vários (padrão: catalog e preferences)",
+    )
+    p.add_argument("--id", help="id do aparelho (revoke)")
+    p.set_defaults(func=_cmd_device_token)
 
     p = sub.add_parser(
         "report-series",

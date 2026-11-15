@@ -228,6 +228,7 @@ CONTROL_API_CAPABILITIES = (
     "published_catalog_snapshot",
     "catalog_snapshot_budget",
     "catalog_snapshot_v2",
+    "device_tokens",
     "catalog_read_auth",
     "run_history",
     "vod_catalog",
@@ -314,6 +315,7 @@ from iptv_catalog import (
 from iptv_playback_headers import playback_headers
 from iptv_vod_catalog import VodCatalog  # noqa: E402
 import hub_guide  # noqa: E402
+import device_tokens  # noqa: E402
 import hub_preferences  # noqa: E402
 import runtime_settings  # noqa: E402
 from control_room_overview import operations_overview, preset_catalog  # noqa: E402
@@ -3292,11 +3294,17 @@ _MUTATING_PATHS = {
     "/api/runtime-settings",
     "/api/run-history/activate",
     "/api/preferences",
+    "/api/devices",
+    "/api/devices/revoke",
     *_PIPELINE_ENDPOINTS,
 }
 #: Leituras com dados pessoais (favoritos guardam URLs com credenciais): exigem
 #: o mesmo token de controle das mutações, que a PWA recebe por cookie.
-_PRIVATE_READ_PATHS = {"/api/preferences"}
+_PRIVATE_READ_PATHS = {"/api/preferences", "/api/devices"}
+#: HUB-F5-ANDROID: rotas que também aceitam o bearer de um aparelho com o
+#: escopo indicado. Gestão de aparelhos (/api/devices*) continua só com o
+#: token de controle.
+_DEVICE_SCOPED_PATHS = {"/api/preferences": "preferences"}
 
 
 def _split_host(value: str) -> str:
@@ -3378,14 +3386,32 @@ def _cookie_token(handler: BaseHTTPRequestHandler) -> str:
     return ""
 
 
+def _device_authorized(handler: BaseHTTPRequestHandler, scope: str) -> bool:
+    """Bearer de aparelho válido e ativo com ``scope`` (sem resposta de erro)."""
+    raw = getattr(handler, "headers", {}).get(CATALOG_TOKEN_HEADER, "")
+    token = device_tokens.bearer_from_header(raw)
+    if not token:
+        return False
+    try:
+        return device_tokens.verify(DATA_DIR, token, scope) is not None
+    except OSError:
+        return False
+
+
 def _authorized_mutation(handler: BaseHTTPRequestHandler, path: str) -> bool:
     if path not in _MUTATING_PATHS:
+        return True
+    scope = _DEVICE_SCOPED_PATHS.get(path)
+    if scope and _device_authorized(handler, scope):
         return True
     return _authorized_control(handler)
 
 
 def _authorized_private_read(handler: BaseHTTPRequestHandler, path: str) -> bool:
     if path not in _PRIVATE_READ_PATHS:
+        return True
+    scope = _DEVICE_SCOPED_PATHS.get(path)
+    if scope and _device_authorized(handler, scope):
         return True
     return _authorized_control(handler)
 
@@ -3421,7 +3447,11 @@ def _authorized_catalog_read(handler: BaseHTTPRequestHandler, path: str) -> bool
         return True
     if CATALOG_AUTH_MODE == "local-open":
         return True
-    if CATALOG_AUTH_MODE != "required" or not CATALOG_READ_TOKENS:
+    if CATALOG_AUTH_MODE == "required" and _device_authorized(handler, "catalog"):
+        return True
+    if CATALOG_AUTH_MODE != "required" or not (
+        CATALOG_READ_TOKENS or device_tokens.path_for(DATA_DIR).exists()
+    ):
         json_response(
             handler,
             {"ok": False, "error": "autenticacao de catalogo mal configurada"},
@@ -5757,6 +5787,16 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                 )
                 return
 
+            if parsed.path == "/api/devices":
+                if not _authorized_private_read(self, parsed.path):
+                    return
+                json_response(
+                    self,
+                    {"ok": True, "devices": device_tokens.list_devices(DATA_DIR)},
+                    cache_control="no-store",
+                )
+                return
+
             if parsed.path == "/api/preferences":
                 if not _authorized_private_read(self, parsed.path):
                     return
@@ -5982,6 +6022,46 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                         self,
                         {"ok": ok, "message": msg},
                         status=int(cancel_status),
+                    )
+                    return
+
+                if parsed.path == "/api/devices":
+                    raw_scopes = payload.get("scopes")
+                    try:
+                        device, token = device_tokens.create(
+                            DATA_DIR,
+                            str(payload.get("label", "")),
+                            [str(item) for item in raw_scopes]
+                            if isinstance(raw_scopes, list)
+                            else device_tokens.DEFAULT_SCOPES,
+                        )
+                    except device_tokens.DeviceTokenError as exc:
+                        json_response(
+                            self, {"ok": False, "error": str(exc)}, status=400
+                        )
+                        return
+                    # O token aparece só nesta resposta; nunca em log/listagem.
+                    json_response(
+                        self,
+                        {"ok": True, "device": device, "token": token},
+                        cache_control="no-store",
+                    )
+                    return
+
+                if parsed.path == "/api/devices/revoke":
+                    try:
+                        revoked = device_tokens.revoke(
+                            DATA_DIR, str(payload.get("id", ""))
+                        )
+                    except device_tokens.DeviceTokenError as exc:
+                        json_response(
+                            self, {"ok": False, "error": str(exc)}, status=400
+                        )
+                        return
+                    json_response(
+                        self,
+                        {"ok": revoked, "revoked": revoked},
+                        status=200 if revoked else 404,
                     )
                     return
 

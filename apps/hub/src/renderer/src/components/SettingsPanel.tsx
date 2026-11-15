@@ -2,12 +2,13 @@ import { useState, useEffect, useCallback } from 'react'
 import { getConfig, saveConfig } from '@/api/client'
 import type { ConfigName } from '@/api/client'
 import RuntimeSettingsForm from './RuntimeSettingsForm'
+import DeviceTokensPanel from './DeviceTokensPanel'
 
 interface Props {
   backendReady: boolean
 }
 
-type Tab = 'ajustes' | 'geral' | 'fontes' | 'filtros' | 'bloqueados' | 'player' | 'desktop'
+type Tab = 'ajustes' | 'geral' | 'fontes' | 'filtros' | 'bloqueados' | 'player' | 'desktop' | 'aparelhos'
 
 const TABS: { id: Tab; label: string; config?: ConfigName; format: 'json' | 'text' }[] = [
   { id: 'ajustes', label: 'Ajustes', format: 'json' },
@@ -17,6 +18,7 @@ const TABS: { id: Tab; label: string; config?: ConfigName; format: 'json' | 'tex
   { id: 'bloqueados', label: 'Hosts bloqueados', config: 'blocked_hosts', format: 'text' },
   { id: 'player', label: 'Player', format: 'text' },
   { id: 'desktop', label: 'Desktop', format: 'text' },
+  { id: 'aparelhos', label: 'Aparelhos', format: 'text' },
 ]
 
 const PLAYER_KEYS = {
@@ -271,7 +273,9 @@ export default function SettingsPanel({ backendReady }: Props) {
             ? <PlayerSettings />
             : tab === 'desktop'
               ? <DesktopSettings />
-              : current.config && <ConfigEditor config={current.config} format={current.format} backendReady={backendReady} />}
+              : tab === 'aparelhos'
+                ? <DeviceTokensPanel backendReady={backendReady} />
+                : current.config && <ConfigEditor config={current.config} format={current.format} backendReady={backendReady} />}
         </div>
       </div>
     </section>

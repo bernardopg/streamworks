@@ -12,6 +12,13 @@ import com.streamworks.android.catalog.SyncProgress
 import com.streamworks.android.data.DiagnosticsLogger
 import com.streamworks.android.data.DiagnosticsShare
 import com.streamworks.android.data.UserPrefs
+import com.streamworks.android.data.PreferencesDecision
+import com.streamworks.android.data.PreferencesDocument
+import com.streamworks.android.data.PreferencesSyncClient
+import com.streamworks.android.data.PreferencesUnauthorized
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import com.streamworks.android.data.ControlRoomEndpoint
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
@@ -58,6 +65,8 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
             return@launch
         }
         syncJob?.cancelAndJoin()
+        // Token ou máquina nova: uma recusa anterior de favoritos não vale mais.
+        preferencesBlockedForToken = false
         if (token.isBlank() && normalized.getOrNull() != controlRoomUrl.value) {
             repo.catalogCredentials.clear().onFailure {
                 _endpointError.value = "Não foi possível remover a credencial da máquina anterior"
@@ -93,6 +102,62 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
         _endpointError.value = null
         DiagnosticsLogger.log("endpoint", "control_room_cleared")
         sync()
+    }
+
+    /** HUB-F5-ANDROID: último resultado da sincronização de favoritos/recentes. */
+    private val _preferencesSync = MutableStateFlow<String?>(null)
+    val preferencesSync: StateFlow<String?> = _preferencesSync.asStateFlow()
+    private val preferencesMutex = Mutex()
+    private var preferencesBlockedForToken = false
+
+    /**
+     * Sincroniza favoritos e recentes com o Hub pelo gateway (`<base>/api/preferences`)
+     * usando o token do aparelho. Standalone ou token só de catálogo: nada muda
+     * localmente; 401/403 suspende novas tentativas até o token ser trocado.
+     */
+    fun syncPreferences() = viewModelScope.launch {
+        val base = controlRoomUrl.value
+        if (base.isBlank() || preferencesBlockedForToken) return@launch
+        preferencesMutex.withLock {
+            runCatching {
+                val client = PreferencesSyncClient(base, { repo.catalogCredentials.bearerToken() })
+                val remote = PreferencesDocument.parse(client.fetch())
+                when (PreferencesDocument.decide(prefs.updatedAt.value, remote)) {
+                    PreferencesDecision.ADOPT_REMOTE -> {
+                        prefs.adoptRemote(remote.favorites, remote.history, remote.updatedAt)
+                        "Favoritos atualizados a partir do Hub"
+                    }
+                    PreferencesDecision.PUSH_LOCAL -> {
+                        val sent = client.push(
+                            PreferencesDocument.build(
+                                remote.raw, prefs.updatedAt.value, prefs.favorites.value, prefs.history.value,
+                            ),
+                        )
+                        val accepted = PreferencesDocument.parse(sent)
+                        if (accepted.updatedAt > prefs.updatedAt.value) {
+                            prefs.adoptRemote(accepted.favorites, accepted.history, accepted.updatedAt)
+                        }
+                        "Favoritos enviados ao Hub"
+                    }
+                    PreferencesDecision.IN_SYNC -> "Favoritos em dia com o Hub"
+                }
+            }.onSuccess { message ->
+                _preferencesSync.value = message
+                DiagnosticsLogger.log("preferences", "synced")
+            }.onFailure { error ->
+                if (error is PreferencesUnauthorized) preferencesBlockedForToken = true
+                _preferencesSync.value = error.message ?: "Falha ao sincronizar favoritos"
+                DiagnosticsLogger.log("preferences", "sync_failed", mapOf("kind" to error.javaClass.simpleName))
+            }
+        }
+    }
+
+    init {
+        // Mudança local de favoritos/recentes envia ao Hub com debounce; o
+        // primeiro valor (estado carregado do disco) não dispara envio.
+        viewModelScope.launch {
+            prefs.updatedAt.drop(1).debounce(2_000).collect { syncPreferences() }
+        }
     }
 
     val favorites = prefs.favorites
@@ -191,7 +256,10 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     fun sync() {
         if (syncJob?.isActive == true) return
         DiagnosticsLogger.log("ui", "sync_requested")
-        syncJob = viewModelScope.launch { repo.sync() }
+        syncJob = viewModelScope.launch {
+            repo.sync()
+            syncPreferences()
+        }
     }
 
     fun selectCategory(slug: String?) {
