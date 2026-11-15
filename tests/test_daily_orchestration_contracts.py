@@ -234,3 +234,77 @@ def test_daily_refresh_rejects_unknown_validation_preset(project_env) -> None:
             _daily_refresh_in_run(
                 run, project_env["current"], validation_preset="nao-existe"
             )
+
+
+def test_daily_refresh_worker_override_and_audit_failures(
+    project_env, monkeypatch
+) -> None:
+    """Gate em audit publica mesmo reprovado; workers inválidos caem no preset."""
+    preset = next(iter(pipeline.VALIDATION_PRESETS))
+    seen: list[dict] = []
+    logs: list[str] = []
+    monkeypatch.setenv("IPTV_FULL_QUALITY_GATE", "1")
+    monkeypatch.setenv("IPTV_FULL_GATE_MODE", "audit")
+    monkeypatch.setattr(
+        pipeline, "feedback", lambda message, **_kw: logs.append(message)
+    )
+    for workers in ("abc", "7"):
+        run = PipelineRun.create([])
+        _install_stage_fakes(monkeypatch, run.run_id, coherent=False)
+        monkeypatch.setattr(
+            pipeline,
+            "validate_playlist",
+            lambda **kwargs: (
+                seen.append(kwargs) or _validation_payload(run.run_id, coherent=False)
+            ),
+        )
+        monkeypatch.setattr(
+            pipeline,
+            "full_candidate_gate",
+            lambda _report: {"ok": False, "failures": ["poucos canais"]},
+        )
+        # Run full anterior concluído entra como baseline do quality gate.
+        prior_dir = project_env["reports"] / "2026-01-01"
+        prior_dir.mkdir(parents=True, exist_ok=True)
+        (prior_dir / "run-prior.json").write_text(
+            json.dumps(
+                {
+                    "run_type": "full",
+                    "status": "completed",
+                    "run_id": "prior",
+                    "started_at": "2026-01-01T00:00:00",
+                    "stages": {"validate": _validation_payload("prior")},
+                }
+            ),
+            encoding="utf-8",
+        )
+        monkeypatch.setenv("IPTV_PRESET_WORKERS", workers)
+        with pipeline_run(run):
+            report = _daily_refresh_in_run(
+                run, project_env["current"], validation_preset=preset
+            )
+        assert report["snapshot"] == f"snap-{run.run_id}"
+    assert seen[0]["workers"] == pipeline.VALIDATION_PRESETS[preset].get(
+        "workers", seen[0]["workers"]
+    )
+    assert seen[1]["workers"] == 7
+    assert any("IPTV_PRESET_WORKERS inválido" in line for line in logs)
+    assert any("Full candidate gate" in line for line in logs)
+    assert any("Full quality gate" in line for line in logs)
+
+
+def test_daily_refresh_enforcing_candidate_gate_blocks(
+    project_env, monkeypatch
+) -> None:
+    run = PipelineRun.create([])
+    monkeypatch.setenv("IPTV_FULL_QUALITY_GATE", "1")
+    monkeypatch.setenv("IPTV_FULL_GATE_MODE", "enforcing")
+    _install_stage_fakes(monkeypatch, run.run_id, coherent=True)
+    monkeypatch.setattr(
+        pipeline,
+        "full_candidate_gate",
+        lambda _report: {"ok": False, "failures": ["poucos canais"]},
+    )
+    with pytest.raises(RuntimeError, match="Full candidate gate"):
+        with pipeline_run(run):
+            _daily_refresh_in_run(run, project_env["current"])
