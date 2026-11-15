@@ -11,6 +11,7 @@ Cobre:
 from __future__ import annotations
 
 import importlib
+import socket
 import sys
 from pathlib import Path
 
@@ -40,6 +41,10 @@ def _reload_with_env(monkeypatch, **env):
     módulo original no teardown do monkeypatch.
     """
     torsocks = env.pop("_torsocks", None)
+    # O reload com SOCKS no ambiente troca socket.create_connection global;
+    # o monkeypatch devolve o original no teardown para não vazar o patch
+    # (e o proxy 127.0.0.1:9050) para os testes seguintes.
+    monkeypatch.setattr(socket, "create_connection", socket.create_connection)
     for var in _PROXY_VARS:
         monkeypatch.delenv(var, raising=False)
     for key, value in env.items():
@@ -225,5 +230,34 @@ def test_active_probe_override_forces_off_without_proxy(monkeypatch) -> None:
     mod = _reload_with_env(monkeypatch, IPTV_ACTIVE_PROBE="0")
     try:
         assert mod.DEFAULT_ACTIVE_PROBE is False
+    finally:
+        _restore(iptv_pipeline)
+
+
+# --------------------------------------------------------------------------- #
+# _install_socks_patch sob importlib.reload
+# --------------------------------------------------------------------------- #
+
+
+def test_reload_under_socks_keeps_true_original_connection(monkeypatch) -> None:
+    """Reimportar com SOCKS não pode tratar o patch anterior como original.
+
+    Antes, o segundo reload recapturava o closure patchado em
+    _ORIG_CREATE_CONNECTION; como o closure lê esse global, conexões de
+    loopback recursavam até RecursionError (visto com PySocks instalado).
+    """
+    original = socket.create_connection
+    fake_socks = type(sys)("socks")
+    fake_socks.SOCKS5 = 5
+    fake_socks.SOCKS4 = 4
+    fake_socks.socksocket = object
+    monkeypatch.setitem(sys.modules, "socks", fake_socks)
+    try:
+        _reload_with_env(monkeypatch, ALL_PROXY="socks5h://127.0.0.1:9050")
+        first_patch = socket.create_connection
+        assert first_patch is not original
+        mod = importlib.reload(iptv_pipeline)
+        assert mod._ORIG_CREATE_CONNECTION is original
+        assert socket.create_connection._streamworks_original is original
     finally:
         _restore(iptv_pipeline)

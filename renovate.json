@@ -94,11 +94,6 @@
       "allowedVersions": "<3.12"
     },
     {
-      "description": "multidict 7 está travado pelo aiohttp: o 3.14.3 (último) declara `multidict<7.0,>=4.5`. DESTRAVAR quando sair aiohttp que aceite o 7.",
-      "matchPackageNames": ["multidict"],
-      "allowedVersions": "<7"
-    },
-    {
       "description": "TypeScript 7 está travado pelo typescript-eslint: o 8.68.0 (último) declara peer `typescript >=4.8.4 <6.1.0` e ainda não há major com suporte. DESTRAVAR quando sair typescript-eslint compatível: remover esta regra e subir os dois no mesmo MR.",
       "matchPackageNames": ["typescript"],
       "allowedVersions": "<7"
