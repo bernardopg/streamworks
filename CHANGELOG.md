@@ -7,6 +7,63 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [1.15.0] - 2026-11-16
+
+### Adicionado
+
+- Token por aparelho (`swd_`, escopos `catalog` e `preferences`, revogável):
+  o Android lê o catálogo publicado e sincroniza favoritos e recentes com o
+  Hub pelo gateway. Gestão em `streamworks device-token create|list|revoke` e
+  na aba Aparelhos do Hub; o arquivo guarda só o SHA-256 do token.
+- Trava de publicação do VOD: queda acima de `IPTV_VOD_MAX_DROP_PCT` (50%)
+  contra o catálogo no ar mantém o snapshot anterior e avisa no Telegram
+  ("Pipeline VOD retido"). Se o run seguinte cair de novo, a queda é
+  publicada; `IPTV_VOD_FORCE_PUBLISH=1` força uma publicação manual.
+- Triagem de fontes (`streamworks source-triage`): decide corrigir, pôr em
+  quarentena, revisar ou manter por fonte, com contribuição exclusiva e efeito
+  projetado. Fontes descobertas ganham quarentena com TTL que dobra por
+  reincidência.
+- Jobs auxiliares registram estado em `data/run-state/aux-<job>.json`; o
+  watchdog avisa e relança o job adiado pelo lock.
+- `streamworks report-series` lê relatórios quentes e arquivados (`.tar.gz`);
+  a estabilidade de 30 dias deixa de encolher para sete dias.
+- Webhook opcional `STREAMWORKS_ALERT_WEBHOOK_URL` quando o próprio Telegram
+  cai; `Retry-After` do 429 passa a valer sobre o backoff.
+
+### Alterado
+
+- Imagem Docker em `python:3.14.10-slim-trixie` (ffmpeg 7.1, Tor 0.4.9.15) com
+  `MALLOC_ARENA_MAX=2`.
+- Hub: Electron 45, ESLint 10 com `eslint-plugin-react-hooks` 7, Vite 8.3,
+  Vitest 5.1, jsdom 31 e rodada de dependências. Android: Gradle 9.9.1,
+  AGP 9.5.1, `play-services-cast-framework` 23.
+- CI: Node 26 no Hub, JDK 27 no Android (bytecode segue em JVM 26),
+  cmdline-tools 22.0 (o 23.0 troca o `sdkmanager` por um CLI baixado em
+  tempo de execução e com telemetria), Python 3.11.18 no piso da matriz e
+  imagens com digest novo. O smoke do emulador Android roda sozinho e
+  bloqueia o merge em todo MR que toca Android ou CI.
+- Retenção: `raw` fica 7 dias e `merged`/`normalized` dois dias (29 GB caem
+  para ~8 GB). Retenção às 06:00 e source-health às sextas 06:15, depois do
+  daily.
+- Perfis aceitam qualquer fonte que entregou o stream (`source_aliases`) e
+  ganham contrato `min_entries`/`optional`.
+- `catalog.db`: removidos dois índices que duplicavam chaves (~790 MiB a menos
+  e uma escrita de índice a menos por resultado de validação).
+- Cobertura: pipeline em 96% e Hub em 90%, com pisos novos no Vitest.
+
+### Corrigido
+
+- Probe ffmpeg: `-threads 1` passa a ser opção de entrada. Depois do `-i` ele
+  só limitava a saída, os decoders abriam várias threads e estouravam o
+  `prlimit` de 640 MiB; streams bons viravam inválidos.
+- `catalog_verify` não quebra mais com um `current.json` válido que não é
+  objeto.
+- Python 3.14: `HTTPError` do polling do Telegram e conexões SQLite da triagem
+  eram deixados abertos.
+- Patch SOCKS recarregado corretamente, EPGs do iprtl e timeout do Gradle.
+- Logos BR: 102 aliases exatos e sufixos de formato (`-tv`, `-hd`) deixam de
+  virar país.
+
 ## [1.14.0] - 2026-11-02
 
 ### Adicionado
@@ -1871,7 +1928,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Primeira release pública do StreamWorks Hub, pipeline Python e aplicativo
   Android/Android TV.
 
-[Não lançado]: https://gitlab.com/bernardopg/streamworks/-/compare/v1.14.0...main
+[Não lançado]: https://gitlab.com/bernardopg/streamworks/-/compare/v1.15.0...main
+[1.15.0]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.15.0
 [1.14.0]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.14.0
 [1.11.0]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.11.0
 [1.10.0]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.10.0
