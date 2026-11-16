@@ -1,6 +1,6 @@
 release-quality-gate:
   stage: verify
-  image: alpine:3.24@sha256:be2656061b536c1883c4034790e21d0a09c5aaaf51968b89368a3c0371ea2c9a
+  image: alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
   extends: .rules:tag
   script:
     - echo "todos os validadores anteriores concluíram com sucesso"
@@ -8,7 +8,7 @@ release-quality-gate:
 publish-release:
   stage: release
   image:
-    name: registry.gitlab.com/gitlab-org/cli@sha256:9ec98acf58abe1c9982fd1a5f544bd9a1a4ae5420c83c75b39eb8b08c93f621a
+    name: registry.gitlab.com/gitlab-org/cli@sha256:28e300ff31bc0bb914ca983274177b9a9b12c77a9bd8478d420d4edfb3ec49cd
   extends:
     - .release-settings
     - .rules:tag
@@ -47,7 +47,7 @@ publish-release:
 publish-public-release:
   stage: release
   image:
-    name: registry.gitlab.com/gitlab-org/cli@sha256:9ec98acf58abe1c9982fd1a5f544bd9a1a4ae5420c83c75b39eb8b08c93f621a
+    name: registry.gitlab.com/gitlab-org/cli@sha256:28e300ff31bc0bb914ca983274177b9a9b12c77a9bd8478d420d4edfb3ec49cd
   extends:
     - .release-settings
     - .rules:tag
@@ -93,7 +93,7 @@ publish-public-release:
 # `allow_failure`: a release já foi publicada; poda falha não pode reprová-la.
 prune-releases:
   stage: release
-  image: python:3.15-slim@sha256:8c13a3f37a6a5b71498228e902c4b9f51c1f7900d49fabf71f9a650c6120e0d0
+  image: python:3.15-slim@sha256:65a65fc7b30b06cb6df4930fd4650697cb23f4c2698ab81fc87e4b031bc36928
   extends:
     - .release-settings
     - .rules:tag
