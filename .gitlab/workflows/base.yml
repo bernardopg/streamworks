@@ -83,7 +83,8 @@
   # AGP 9.5 + Kotlin 2.4 compilam com `JavaVersion.VERSION_26`; um JDK menor
   # aborta a configuração do projeto antes de qualquer tarefa. O JDK 27 roda o
   # Gradle e mantém o bytecode em 26 (o mesmo que o gate local com
-  # java-27-openjdk). A tag `27-jdk` é Ubuntu noble; não há variante jammy.
+  # java-27-openjdk). A tag `27-jdk` é Ubuntu 26.04 (resolute); não há variante
+  # jammy nem noble.
   image: eclipse-temurin:27-jdk@sha256:9d4c29a53a1a7a028416306d090080484602ccc43cc316404e12cabd133c7056
   extends: .rules:android
   variables:
@@ -99,15 +100,26 @@
     - mkdir -p "$ANDROID_SDK_ROOT/cmdline-tools"
     # curl/unzip só são necessários para baixar os cmdline-tools; com o cache
     # do SDK quente o apt inteiro é pulado.
+    # cmdline-tools 22.0 (15859902) de propósito: no 23.0 o `sdkmanager` virou
+    # shim do "Android CLI", que é baixado em tempo de execução sem versão nem
+    # checksum fixos e coleta métricas por padrão. O 22.0 é o último com o
+    # sdkmanager nativo (testado em 2026-11-16 no temurin 27). A versão é
+    # conferida no source.properties: o SDK vem do cache do runner e, só com o
+    # teste de existência do binário, uma versão antiga (ou o shim do 23.0)
+    # cacheada continuaria valendo depois de trocar o pin.
     - |
-      if [ ! -x "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
+      cmdline_tools="$ANDROID_SDK_ROOT/cmdline-tools/latest"
+      cmdline_revision="$(sed -n 's/^Pkg.Revision=//p' \
+        "$cmdline_tools/source.properties" 2>/dev/null || true)"
+      if [ "$cmdline_revision" != "22.0" ] || [ ! -x "$cmdline_tools/bin/sdkmanager" ]; then
+        rm -rf "$cmdline_tools"
         apt-get update -qq
         apt-get install -y -qq --no-install-recommends curl unzip
         curl --fail --silent --show-error --location \
           --output /tmp/cmdline-tools.zip \
-          https://dl.google.com/android/repository/commandlinetools-linux-16111833_latest.zip
+          https://dl.google.com/android/repository/commandlinetools-linux-15859902_latest.zip
         printf '%s  %s\n' \
-          '0877a1d048fe4a24efe2eff536ca4223f7adeb58648bb81909d33c446918cfa8' \
+          '4e4c464f145a7512b57d088ac6c278c03c9eea610886b35a5e0804e74eedf583' \
           /tmp/cmdline-tools.zip | sha256sum -c -
         unzip -q /tmp/cmdline-tools.zip -d "$ANDROID_SDK_ROOT/cmdline-tools"
         mv "$ANDROID_SDK_ROOT/cmdline-tools/cmdline-tools" \

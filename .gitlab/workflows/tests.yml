@@ -149,19 +149,20 @@ android-emulator-smoke:
     # descoberta de regressão do cliente Android até a tag, quando o custo de
     # corrigir é maior.
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    # Em MR que toca Android ou CI o job roda sozinho e bloqueia o merge desde
+    # 2026-11-16: manual, ele só rodava quando alguém lembrava, e a troca de
+    # JDK/cmdline-tools do MR !80 chegaria ao main sem passar pelo emulador.
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
       changes:
         - apps/android/**/*
         - .gitlab-ci.yml
         - .gitlab/workflows/**/*
-      when: manual
-      allow_failure: true
     - when: never
   script:
     - apt-get update -qq
     - >-
       apt-get install -y -qq --no-install-recommends
-      libasound2 libdbus-1-3 libfontconfig1 libfreetype6 libgl1 libnss3
+      libasound2t64 libdbus-1-3 libfontconfig1 libfreetype6 libgl1 libnss3
       libpulse0 libx11-6 libx11-xcb1 libxcb1 libxcomposite1 libxcursor1
       libxdamage1 libxext6 libxfixes3 libxi6 libxkbcommon0
       libxkbcommon-x11-0 libxkbfile1 libxrandr2 libxrender1 libxshmfence1
