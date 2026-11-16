@@ -86,7 +86,7 @@ O runner do projeto expõe o dispositivo sem elevar o container inteiro:
 ```
 
 Verificado em 2026-08-04 dentro da imagem do job — na época
-`eclipse-temurin:17-jdk-jammy`, hoje `26-jdk-jammy` — com essa exposição:
+`eclipse-temurin:17-jdk-jammy`, hoje `27-jdk` — com essa exposição:
 `emulator -accel-check`
 reporta `KVM (version 12) is installed and usable`, o AVD API 34 completa o
 boot em 32 s e `pm path android` e `/sdcard` respondem. `android_emulator_boot.sh`

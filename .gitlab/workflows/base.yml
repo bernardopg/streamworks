@@ -35,7 +35,7 @@
   # deve seguir a tag `python:latest`: `pytest`, `ruff` e `mypy` herdam daqui e
   # são a única prova de que 3.11 continua funcionando. O topo da matriz é
   # coberto por `pytest-versions`, que sobrescreve a imagem para 3.14.
-  image: python:3.11.16-slim@sha256:e41613d42d4891e4930f79523f93f81bbc7632584ec65e36ab055f41a800b41e
+  image: python:3.11.18-slim@sha256:07d4824036af339fa1b6ef769cc99d9c10a141769538b52b3b597c84f7a7b535
   extends: .rules:quality
   variables:
     PIP_CACHE_DIR: $CI_PROJECT_DIR/.cache/pip
@@ -53,7 +53,7 @@
     policy: pull-push
 
 .node-base:
-  image: node:24-slim@sha256:c86ecead9e55a5210ac1727de38a4ca840bf03dcaf34dc9749addbf383b1920c
+  image: node:26-slim@sha256:e6bedef217677b276c591795e169840edd9096dbf13f29df8ef8d1856b8820bc
   extends: .rules:quality
   variables:
     npm_config_cache: $CI_PROJECT_DIR/.cache/npm
@@ -80,9 +80,11 @@
     policy: pull
 
 .android-base:
-  # AGP 9.3 + Kotlin 2.4 compilam com `JavaVersion.VERSION_26`; um JDK menor
-  # aborta a configuração do projeto antes de qualquer tarefa.
-  image: eclipse-temurin:26-jdk-jammy@sha256:96507b1bd5db0c371b6695ac868924f2f058e64b73110ce073d7002985c61cbd
+  # AGP 9.5 + Kotlin 2.4 compilam com `JavaVersion.VERSION_26`; um JDK menor
+  # aborta a configuração do projeto antes de qualquer tarefa. O JDK 27 roda o
+  # Gradle e mantém o bytecode em 26 (o mesmo que o gate local com
+  # java-27-openjdk). A tag `27-jdk` é Ubuntu noble; não há variante jammy.
+  image: eclipse-temurin:27-jdk@sha256:9d4c29a53a1a7a028416306d090080484602ccc43cc316404e12cabd133c7056
   extends: .rules:android
   variables:
     ANDROID_SDK_ROOT: $CI_PROJECT_DIR/.android-sdk
@@ -103,9 +105,9 @@
         apt-get install -y -qq --no-install-recommends curl unzip
         curl --fail --silent --show-error --location \
           --output /tmp/cmdline-tools.zip \
-          https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+          https://dl.google.com/android/repository/commandlinetools-linux-16111833_latest.zip
         printf '%s  %s\n' \
-          '2d2d50857e4eb553af5a6dc3ad507a17adf43d115264b1afc116f95c92e5e258' \
+          '0877a1d048fe4a24efe2eff536ca4223f7adeb58648bb81909d33c446918cfa8' \
           /tmp/cmdline-tools.zip | sha256sum -c -
         unzip -q /tmp/cmdline-tools.zip -d "$ANDROID_SDK_ROOT/cmdline-tools"
         mv "$ANDROID_SDK_ROOT/cmdline-tools/cmdline-tools" \
