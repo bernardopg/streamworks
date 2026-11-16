@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from contextlib import closing
 import sqlite3
 import time
 from pathlib import Path
@@ -441,3 +442,52 @@ def test_validation_cache_maintain_reclaims_pages_after_purge(tmp_path: Path) ->
         conn.close()
 
     assert cache.maintain(vacuum_pages=4) == {"removed": 1, "vacuum_pages": 4}
+
+
+def test_catalog_drops_redundant_indexes_and_planner_uses_keys(tmp_path: Path) -> None:
+    path = tmp_path / "catalog.db"
+    CatalogStore(path).close()
+    # Banco antigo: os dois índices duplicados ainda existem no arquivo.
+    with closing(sqlite3.connect(path)) as raw, raw:
+        raw.execute(
+            "CREATE INDEX idx_validation_run_variant "
+            "ON validation_results(run_id, variant_id)"
+        )
+        raw.execute(
+            "CREATE INDEX idx_stream_variants_stream ON stream_variants(stream_id)"
+        )
+
+    store = CatalogStore(path)
+    try:
+        names = {
+            str(row[0])
+            for row in store.connection.execute(
+                "SELECT name FROM sqlite_master WHERE type='index'"
+            )
+        }
+        assert "idx_validation_run_variant" not in names
+        assert "idx_stream_variants_stream" not in names
+
+        def plan(sql: str) -> str:
+            rows = store.connection.execute(f"EXPLAIN QUERY PLAN {sql}").fetchall()
+            return " ".join(str(row[3]) for row in rows)
+
+        assert "sqlite_autoindex_validation_results_1" in plan(
+            "SELECT status FROM validation_results WHERE run_id='r' AND variant_id=1"
+        )
+        assert "sqlite_autoindex_stream_variants_1" in plan(
+            "SELECT variant_id FROM stream_variants WHERE stream_id=1"
+        )
+    finally:
+        store.close()
+
+    # Reabrir sem nada a remover não falha e não recria os índices.
+    CatalogStore(path).close()
+    with closing(sqlite3.connect(path)) as raw, raw:
+        assert (
+            raw.execute(
+                "SELECT count(*) FROM sqlite_master WHERE name IN "
+                "('idx_validation_run_variant', 'idx_stream_variants_stream')"
+            ).fetchone()[0]
+            == 0
+        )

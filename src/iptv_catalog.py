@@ -35,6 +35,9 @@ _SENSITIVE_QUERY_KEY = re.compile(
 )
 _TRANSIENT_FAILURES = ("timeout", "dns", "connect", "rate_limit", "429", "5xx")
 CATALOG_SCHEMA_VERSION = 5
+# Índices antigos que repetem a chave de um PRIMARY KEY/UNIQUE; ver
+# CatalogStore._drop_redundant_indexes.
+_REDUNDANT_INDEXES = ("idx_validation_run_variant", "idx_stream_variants_stream")
 _QUICK_CHECKED_CATALOGS: set[Path] = set()
 _URL_IN_METADATA = re.compile(r"(?:https?|rtmps?)://[^\s\"']+", re.IGNORECASE)
 
@@ -1264,6 +1267,7 @@ class CatalogStore:
                 self._check_integrity()
             if migrate_schema:
                 self.migrate()
+                self._drop_redundant_indexes()
             # O snapshot consulta HMACs em lotes; sem índice cada lote varria
             # todas as variantes e prendia o catálogo por vários minutos.
             if any(
@@ -1278,6 +1282,29 @@ class CatalogStore:
         except BaseException:
             self.connection.close()
             raise
+
+    def _drop_redundant_indexes(self) -> None:
+        """Remove índices que duplicam a chave de um índice implícito.
+
+        ``idx_validation_run_variant`` repete o PRIMARY KEY(run_id, variant_id)
+        de ``validation_results`` e ``idx_stream_variants_stream`` é prefixo do
+        UNIQUE(stream_id, ...) de ``stream_variants``: o planner já usa os
+        autoindexes. Em 2026-11-15 os dois somavam ~790 MiB do catalog.db e
+        cada linha de validação gravada pagava a escrita de um índice a mais.
+        A consulta prévia evita pedir lock de escrita quando não há nada a
+        remover (o caso de toda abertura depois da primeira).
+        """
+        placeholders = ",".join("?" for _ in _REDUNDANT_INDEXES)
+        present = [
+            str(row[0])
+            for row in self.connection.execute(
+                "SELECT name FROM sqlite_master WHERE type='index' "
+                f"AND name IN ({placeholders})",
+                _REDUNDANT_INDEXES,
+            )
+        ]
+        for name in present:
+            self.connection.execute(f"DROP INDEX IF EXISTS {name}")
 
     def close(self) -> None:
         self._secure_database_files()
@@ -1430,10 +1457,8 @@ class CatalogStore:
                   etag TEXT, last_modified TEXT, final_url_ref TEXT, duration_ms REAL,
                   PRIMARY KEY(run_id, variant_id, logo_key)
                 );
-            CREATE INDEX IF NOT EXISTS idx_stream_variants_stream ON stream_variants(stream_id);
             CREATE INDEX IF NOT EXISTS idx_origins_run_variant ON stream_origins(run_id, variant_id);
             CREATE INDEX IF NOT EXISTS idx_origins_payload ON stream_origins(payload_id);
-                CREATE INDEX IF NOT EXISTS idx_validation_run_variant ON validation_results(run_id, variant_id);
                 CREATE INDEX IF NOT EXISTS idx_validation_variant_checked ON validation_results(variant_id, checked_at DESC);
                 CREATE INDEX IF NOT EXISTS idx_logo_observations_expires ON logo_observations(expires_at);
             PRAGMA user_version=5;
