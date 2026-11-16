@@ -543,6 +543,9 @@ verificação de reprodução.
 | `IPTV_HTTP_PREFLIGHT_BATCH_DEADLINE` | `600` | Prazo por lote em segundos; itens restantes seguem para a fase ativa, sem falso negativo. |
 | `IPTV_HTTP_MAX_PER_HOST` | `8` | Orçamento inicial por host; 429 e falhas transitórias o reduzem. |
 | `IPTV_VOD_HTTP_MAX_PER_HOST` | `24` | Concorrência por host exclusiva de `streamworks vod`; não altera o pipeline linear. |
+| `IPTV_VOD_MAX_DROP_PCT` | `50` | Queda máxima de títulos contra o VOD publicado. Acima dela o snapshot anterior fica no ar e o Telegram avisa; se o run seguinte cair de novo, a geração menor é publicada. |
+| `IPTV_VOD_GATE_MIN_PREVIOUS` | `1000` | Tamanho mínimo do VOD publicado para a trava de queda valer. |
+| `IPTV_VOD_FORCE_PUBLISH` | `0` | `1` publica a geração VOD mesmo com queda acima do limite. Use só numa execução manual. |
 | `IPTV_HTTP_MAX_BYTES` | `32768` | Limite de bytes para preflight, manifesto HLS e Range progressivo. |
 | `IPTV_HTTP_RETRIES` | `0` | Retries do preflight. Transitórios (timeout/DNS/5xx) são adiados ao probe ativo com timeout cheio, então retry só re-esperava 4s sem mudar vereditos. |
 | `IPTV_ACTIVE_ADAPTIVE_TIMEOUT` | `1` | Timeout ativo menor para URLs com preflight lento (fail-fast em host congestionado). `0` volta ao timeout único. |

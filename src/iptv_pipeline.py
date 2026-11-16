@@ -361,6 +361,19 @@ VOD_VALIDATION_CACHE_PATH = Path(
 DEFAULT_VOD_CACHE_TTL_VALID = int(
     os.environ.get("IPTV_VOD_CACHE_TTL_VALID", str(7 * 86400))
 )
+# Trava de publicação do VOD. Um painel Xtream concentra quase todo o catálogo
+# e oscila entre runs semanais (cerejadoce.live: 58 mil títulos em 25/10, 7 mil
+# em 01/11, 22 mil em 08/11, 3 mil em 15/11). Sem trava, uma queda pontual
+# trocava o Cinema publicado por um catálogo com 1/5 do tamanho. Acima deste
+# percentual de queda o snapshot anterior fica no ar; a geração menor só é
+# publicada quando o run seguinte confirma a queda (ver _vod_publish_gate).
+DEFAULT_VOD_MAX_DROP_PCT = float(os.environ.get("IPTV_VOD_MAX_DROP_PCT", "50"))
+# Abaixo deste tamanho o catálogo anterior é pequeno demais para a comparação
+# significar algo (primeiro run, ambiente de teste).
+DEFAULT_VOD_GATE_MIN_PREVIOUS = int(
+    os.environ.get("IPTV_VOD_GATE_MIN_PREVIOUS", "1000")
+)
+VOD_PUBLISH_GATE_PATH = DATA_DIR / "vod_publish_gate.json"
 DEFAULT_CACHE_INCREMENTAL_VACUUM_PAGES = int(
     os.environ.get("IPTV_CACHE_INCREMENTAL_VACUUM_PAGES", "0")
 )
@@ -9930,6 +9943,83 @@ def validate_playlist(
     return report
 
 
+def _vod_publish_gate(
+    current: Mapping[str, object],
+    *,
+    run_id: str,
+    pointer_path: Path,
+    state_path: Path,
+    max_drop_pct: float | None = None,
+    min_previous: int | None = None,
+) -> dict[str, object]:
+    """Decide se a geração VOD nova pode substituir a publicada.
+
+    Retém (``held``) quando o total cai mais que ``max_drop_pct`` em relação ao
+    snapshot publicado. A retenção vale uma vez: se o run seguinte também cair
+    além do limite, a queda é tratada como real e publicada — um painel que
+    morreu de vez não pode congelar o Cinema com URLs mortas para sempre. Uma
+    publicação normal limpa o estado. ``IPTV_VOD_FORCE_PUBLISH=1`` ignora a
+    trava para uma publicação manual consciente.
+    """
+    limit = DEFAULT_VOD_MAX_DROP_PCT if max_drop_pct is None else max_drop_pct
+    floor = DEFAULT_VOD_GATE_MIN_PREVIOUS if min_previous is None else min_previous
+    raw_total = current.get("total")
+    current_total = int(raw_total) if isinstance(raw_total, (int, float)) else 0
+    pointer = read_json_file(pointer_path, {})
+    counts = pointer.get("counts") if isinstance(pointer, dict) else None
+    previous_total = int(counts.get("total") or 0) if isinstance(counts, dict) else 0
+    decision: dict[str, object] = {
+        "held": False,
+        "reason": "ok",
+        "current_total": current_total,
+        "previous_total": previous_total,
+        "previous_run_id": (
+            pointer.get("run_id") if isinstance(pointer, dict) else None
+        ),
+        "max_drop_pct": limit,
+        "drop_pct": None,
+    }
+    if previous_total < max(floor, 1):
+        decision["reason"] = "no_baseline"
+        return decision
+    drop_pct = round((previous_total - current_total) * 100.0 / previous_total, 1)
+    decision["drop_pct"] = drop_pct
+    if drop_pct <= limit:
+        state_path.unlink(missing_ok=True)
+        return decision
+    if _env_flag("IPTV_VOD_FORCE_PUBLISH", False):
+        decision["reason"] = "forced"
+        state_path.unlink(missing_ok=True)
+        return decision
+    state = read_json_file(state_path, {})
+    held_before = (
+        isinstance(state, dict)
+        and state.get("previous_run_id") == decision["previous_run_id"]
+        and state.get("held_run_id") not in (None, run_id)
+    )
+    if held_before:
+        # Segundo run seguido abaixo do limite contra o mesmo snapshot: a
+        # queda se confirmou, então publica e zera o estado.
+        decision["reason"] = "confirmed_drop"
+        decision["held_run_id"] = state.get("held_run_id")
+        state_path.unlink(missing_ok=True)
+        return decision
+    decision["held"] = True
+    decision["reason"] = "drop_above_limit"
+    atomic_write_json(
+        state_path,
+        {
+            "held_run_id": run_id,
+            "held_total": current_total,
+            "previous_run_id": decision["previous_run_id"],
+            "previous_total": previous_total,
+            "drop_pct": drop_pct,
+            "held_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        },
+    )
+    return decision
+
+
 def validate_vod_playlist(
     input_file: Path | None = None,
     timeout: int = 12,
@@ -10044,35 +10134,68 @@ def validate_vod_playlist(
             source_playlist=str(source),
             run_id=vod_run.run_id,
         )
-        vod_snapshot = publish_snapshot(
-            vod_run,
-            source_dir=publish_dir,
-            snapshots_dir=live_current.parent / "vod-snapshots",
-            pointer_path=live_current.parent / "vod-current.json",
-            report_path=vod_reports_root / "published.json",
-            artifacts=("vod.m3u", "vod.db"),
-            metadata={
-                "contract": "streamworks_vod_snapshot_v1",
-                "database_schema": database["schema_version"],
-                "counts": {
-                    key: database[key]
-                    for key in ("movies", "series", "recordings", "episodes", "total")
-                },
-            },
+        pointer_path = live_current.parent / "vod-current.json"
+        publish_gate = _vod_publish_gate(
+            database,
+            run_id=vod_run.run_id,
+            pointer_path=pointer_path,
+            state_path=VOD_PUBLISH_GATE_PATH,
         )
-        _atomic_copy_file(publish_playlist, target)
-        _atomic_copy_file(publish_database, live_current / "vod.db")
-        # Capas e ficha técnica do TMDB entram num cache fora do snapshot; falha
-        # de rede ou cota nunca derruba a geração VOD já publicada.
-        try:
-            enrich_from_env(
-                publish_database,
-                VOD_METADATA_CACHE,
-                state_path=VOD_ENRICH_STATE,
-                log=feedback,
+        vod_snapshot: dict[str, object] | None = None
+        if publish_gate["held"]:
+            feedback(
+                "vod: publicação RETIDA — "
+                f"{publish_gate['current_total']} títulos contra "
+                f"{publish_gate['previous_total']} publicados "
+                f"(-{publish_gate['drop_pct']}%, limite "
+                f"{publish_gate['max_drop_pct']}%). O snapshot anterior "
+                "continua no ar; o próximo run publica se a queda se repetir.",
+                level="warn",
             )
-        except Exception as exc:  # noqa: BLE001
-            feedback(f"vod-enrich ignorado: {type(exc).__name__}: {exc}", level="warn")
+        else:
+            if publish_gate["reason"] == "confirmed_drop":
+                feedback(
+                    "vod: queda confirmada em dois runs seguidos "
+                    f"(-{publish_gate['drop_pct']}%); publicando a geração nova.",
+                    level="warn",
+                )
+            vod_snapshot = publish_snapshot(
+                vod_run,
+                source_dir=publish_dir,
+                snapshots_dir=live_current.parent / "vod-snapshots",
+                pointer_path=pointer_path,
+                report_path=vod_reports_root / "published.json",
+                artifacts=("vod.m3u", "vod.db"),
+                metadata={
+                    "contract": "streamworks_vod_snapshot_v1",
+                    "database_schema": database["schema_version"],
+                    "counts": {
+                        key: database[key]
+                        for key in (
+                            "movies",
+                            "series",
+                            "recordings",
+                            "episodes",
+                            "total",
+                        )
+                    },
+                },
+            )
+            _atomic_copy_file(publish_playlist, target)
+            _atomic_copy_file(publish_database, live_current / "vod.db")
+            # Capas e ficha técnica do TMDB entram num cache fora do snapshot;
+            # falha de rede ou cota nunca derruba a geração VOD já publicada.
+            try:
+                enrich_from_env(
+                    publish_database,
+                    VOD_METADATA_CACHE,
+                    state_path=VOD_ENRICH_STATE,
+                    log=feedback,
+                )
+            except Exception as exc:  # noqa: BLE001
+                feedback(
+                    f"vod-enrich ignorado: {type(exc).__name__}: {exc}", level="warn"
+                )
 
         today = str(report.get("today") or today_str())
         archive_target = ARCHIVE_DIR / today / "vod.m3u"
@@ -10093,6 +10216,7 @@ def validate_vod_playlist(
                 "http_max_per_host": max_per_host,
                 "database": database,
                 "snapshot": vod_snapshot,
+                "publish_gate": publish_gate,
             }
         )
         report_path = vod_reports_root / today / "validation.json"
@@ -10112,6 +10236,7 @@ def validate_vod_playlist(
                     "http_max_per_host",
                     "database",
                     "snapshot",
+                    "publish_gate",
                 )
             }
         )

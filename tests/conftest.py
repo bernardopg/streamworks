@@ -66,6 +66,8 @@ def _pipeline_state_is_disposable(tmp_path_factory, monkeypatch):
         "CURRENT_SNAPSHOT_POINTER": root / "current.json",
         "CATALOG_PROMOTION_POINTER": root / "catalog-promotion.json",
         "CATALOG_ACTIVE_POINTER": root / "catalog-active.json",
+        "VOD_PUBLISH_GATE_PATH": root / "vod_publish_gate.json",
+        "VOD_VALIDATION_CACHE_PATH": root / "vod_validation_cache.db",
     }.items():
         monkeypatch.setattr(pip, name, path)
     monkeypatch.setattr(pip, "DATA_DIR", root / "data")

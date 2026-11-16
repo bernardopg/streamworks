@@ -241,7 +241,23 @@ def rate(value: object) -> str:
 
 database = report.get("database") if isinstance(report.get("database"), dict) else {}
 snapshot = report.get("snapshot") if isinstance(report.get("snapshot"), dict) else {}
-lines = [
+gate = report.get("publish_gate") if isinstance(report.get("publish_gate"), dict) else {}
+lines = []
+if gate.get("held"):
+    lines += [
+        f"⚠️ Publicação retida: {integer(gate.get('current_total')):,} títulos contra "
+        f"{integer(gate.get('previous_total')):,} no ar (-{gate.get('drop_pct')}%, "
+        f"limite {gate.get('max_drop_pct')}%).",
+        "O Cinema segue com o snapshot anterior. Se o próximo run cair de novo,"
+        " a geração nova é publicada.",
+        "",
+    ]
+elif gate.get("reason") == "confirmed_drop":
+    lines += [
+        f"⚠️ Queda confirmada em dois runs (-{gate.get('drop_pct')}%): geração nova publicada.",
+        "",
+    ]
+lines += [
     f"🎬 Filmes: {integer(database.get('movies')):,}",
     f"📺 Séries: {integer(database.get('series')):,}",
     f"🧩 Episódios: {integer(database.get('episodes')):,}",
@@ -260,7 +276,25 @@ print("\n".join(lines))
 PY
 } 2>/dev/null || true)"
   fi
-  notificar completed --success "Pipeline VOD publicado" "🆔 Run: ${RUN_UUID}
+  VOD_TITLE="Pipeline VOD publicado"
+  VOD_MODE="--success"
+  if [ -n "$VOD_REPORT" ] && [ -f "$VOD_REPORT" ] && "$PYTHON" - "$VOD_REPORT" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+try:
+    report = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+except (OSError, json.JSONDecodeError):
+    raise SystemExit(1)
+gate = report.get("publish_gate")
+raise SystemExit(0 if isinstance(gate, dict) and gate.get("held") else 1)
+PY
+  then
+    VOD_TITLE="Pipeline VOD retido: catálogo anterior mantido"
+    VOD_MODE="--warn"
+  fi
+  notificar completed "$VOD_MODE" "$VOD_TITLE" "🆔 Run: ${RUN_UUID}
 ⏱️ Duração: ${DURATION}
 ${VOD_SUMMARY}
 📄 Log: ${LOG_FILE} (${LOG_SIZE})"
