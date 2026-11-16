@@ -1,0 +1,1 @@
+StreamWorks 1.15.0 connects Android to the Hub with a per-device token: the published catalog plus favorites and recents now sync through the gateway. The backend validates more working channels, protects the Cinema library from sudden source drops and ships updated dependencies.
