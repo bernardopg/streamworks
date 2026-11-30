@@ -1,0 +1,46 @@
+name: Ambiente Android
+description: JDK 27, Android SDK pinado (cmdline-tools 22.0) e Gradle com cache.
+inputs:
+  sdk-packages:
+    description: Pacotes extras do sdkmanager (separados por espaço).
+    default: ""
+  cache-key:
+    description: >-
+      Prefixo da chave de cache do SDK. Jobs com `sdk-packages` diferentes
+      precisam de prefixos diferentes (ex.: o emulador e sua system image).
+    default: android-sdk
+runs:
+  using: composite
+  steps:
+    # AGP 9.5 + Kotlin 2.4 compilam com `JavaVersion.VERSION_26`; um JDK menor
+    # aborta a configuração do projeto antes de qualquer tarefa. O JDK 27 roda o
+    # Gradle e mantém o bytecode em 26 (o mesmo do gate local com
+    # java-27-openjdk).
+    - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      with:
+        distribution: temurin
+        java-version: "27"
+    - shell: bash
+      run: |
+        sdk="$RUNNER_TEMP/android-sdk"
+        {
+          echo "ANDROID_SDK_ROOT=$sdk"
+          # O AGP prefere ANDROID_HOME, que no runner aponta para o SDK
+          # pré-instalado (cmdline-tools novo, ver android_sdk_setup.sh).
+          echo "ANDROID_HOME=$sdk"
+        } >> "$GITHUB_ENV"
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/android-sdk
+        key: ${{ inputs.cache-key }}-${{ runner.os }}-${{ hashFiles('tools/ci/android_sdk_setup.sh') }}
+    - shell: bash
+      env:
+        SDK_PACKAGES: ${{ inputs.sdk-packages }}
+      run: |
+        # shellcheck disable=SC2086 # lista de pacotes separada por espaço
+        tools/ci/android_sdk_setup.sh $SDK_PACKAGES
+    # Grava cache só no branch padrão (comportamento padrão da action): um PR
+    # não consegue envenenar o cache que a tag de release consome. Não há cache
+    # de transforms/build-cache próprio: um archive parcial já deixou entradas
+    # ZLIB corrompidas e derrubou android-debug no runner antigo.
+    - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1

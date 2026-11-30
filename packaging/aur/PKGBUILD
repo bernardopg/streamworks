@@ -4,7 +4,7 @@ pkgver=1.15.0
 pkgrel=1
 pkgdesc='Streaming Hub local-first para desktop, web e operações'
 arch=('x86_64')
-url='https://gitlab.com/bernardopg/streamworks-releases'
+url='https://github.com/bernardopg/streamworks'
 license=('MIT')
 depends=(
   'alsa-lib'
@@ -25,15 +25,15 @@ provides=("streamworks=${pkgver}" "streamworks-hub=${pkgver}")
 conflicts=('streamworks' 'streamworks-hub')
 options=('!strip' '!debug')
 
-_release_base='https://gitlab.com/bernardopg/streamworks-releases/-/releases'
+_release_base='https://github.com/bernardopg/streamworks/releases'
 # Every size below is declared in the hicolor index.theme. Shipping a single
 # size leaves the launcher upscaling one bitmap; shipping a size outside the
 # theme index makes the lookup fail and fall back to a generic icon.
 _icon_sizes=(16 22 24 32 48 64 72 96 128 192 256 512)
 validpgpkeys=('BAA02ADB0110F341143B612200142FAC7F3B52D9') # StreamWorks Release
 source=(
-  "streamworks-${pkgver}.AppImage::${_release_base}/v${pkgver}/downloads/StreamWorks-Hub-${pkgver}-${CARCH}.AppImage"
-  "streamworks-${pkgver}.AppImage.asc::${_release_base}/v${pkgver}/downloads/StreamWorks-Hub-${pkgver}-${CARCH}.AppImage.asc"
+  "streamworks-${pkgver}.AppImage::${_release_base}/download/v${pkgver}/StreamWorks-Hub-${pkgver}-${CARCH}.AppImage"
+  "streamworks-${pkgver}.AppImage.asc::${_release_base}/download/v${pkgver}/StreamWorks-Hub-${pkgver}-${CARCH}.AppImage.asc"
   'streamworks.desktop'
   'LICENSE'
   'streamworks-16.png'

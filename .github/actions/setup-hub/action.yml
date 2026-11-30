@@ -1,0 +1,43 @@
+name: Ambiente do Hub
+description: Node, Bun e dependências do Hub (apps/hub) instaladas pelo bun.lock.
+inputs:
+  install:
+    description: "`true` roda `bun install --frozen-lockfile` em apps/hub."
+    default: "true"
+  save-cache:
+    description: >-
+      Só um job grava o cache do Bun (eslint). Os demais apenas leem, para não
+      haver vários escritores concorrentes da mesma chave.
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version: "26"
+    # Bun é o package manager do Hub (~25x mais rápido que `npm ci` no install,
+    # medido localmente); os scripts continuam em Node porque a suíte Vitest
+    # falhou sob Bun. A versão vem do `packageManager` do package.json, a mesma
+    # fonte que o desenvolvimento local usa.
+    - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      with:
+        bun-version-file: apps/hub/package.json
+    - if: inputs.save-cache == 'true'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.bun/install/cache
+        key: bun-${{ runner.os }}-${{ hashFiles('apps/hub/bun.lock') }}
+        restore-keys: bun-${{ runner.os }}-
+    - if: inputs.save-cache != 'true'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.bun/install/cache
+        key: bun-${{ runner.os }}-${{ hashFiles('apps/hub/bun.lock') }}
+        restore-keys: bun-${{ runner.os }}-
+    # Sem ELECTRON_SKIP_BINARY_DOWNLOAD: o Electron 42 deixou de publicar script
+    # de instalação, então o install de deps nunca baixa o binário. Quem precisa
+    # dele o pede explicitamente com `npx install-electron` (ver hub-e2e).
+    - if: inputs.install == 'true'
+      shell: bash
+      working-directory: apps/hub
+      run: bun install --frozen-lockfile

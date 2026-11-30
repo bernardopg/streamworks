@@ -78,19 +78,15 @@ ruvector.db
 .codegraph/
 
 # Local analysis and scratch notes
-/.gitlab-ci-local/
 /graphify-out/
 /.graphify_*
 /apps/hub/graphify-out/
-/deploy/docker/runner/config/*
-!/deploy/docker/runner/config/config.toml.example
 /COMMIT_NOTES.md
 /DONE.md
 /PLAN.md
 /TODO.md
 
 .cursor/
-.github/
 AGENTS.md
 CLAUDE.md
 .codex

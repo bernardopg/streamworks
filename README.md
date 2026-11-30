@@ -4,9 +4,10 @@
 # StreamWorks
 
   <p>
-    <a href="https://gitlab.com/bernardopg/streamworks/-/pipelines"><img src="https://gitlab.com/bernardopg/streamworks/badges/main/pipeline.svg" alt="pipeline" /></a>
-    <a href="https://gitlab.com/bernardopg/streamworks/-/graphs/main/charts"><img src="https://gitlab.com/bernardopg/streamworks/badges/main/coverage.svg" alt="coverage" /></a>
-    <a href="https://gitlab.com/bernardopg/streamworks/-/releases"><img src="https://gitlab.com/bernardopg/streamworks/-/badges/release.svg" alt="release" /></a>
+    <a href="https://github.com/bernardopg/streamworks/actions/workflows/ci.yml"><img src="https://github.com/bernardopg/streamworks/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI" /></a>
+    <a href="https://github.com/bernardopg/streamworks/actions/workflows/codeql.yml"><img src="https://github.com/bernardopg/streamworks/actions/workflows/codeql.yml/badge.svg?branch=main" alt="CodeQL" /></a>
+    <a href="https://github.com/bernardopg/streamworks/releases/latest"><img src="https://img.shields.io/github/v/release/bernardopg/streamworks?sort=semver" alt="release" /></a>
+    <a href="https://securityscorecards.dev/viewer/?uri=github.com/bernardopg/streamworks"><img src="https://api.securityscorecards.dev/projects/github.com/bernardopg/streamworks/badge" alt="OpenSSF Scorecard" /></a>
   </p>
 </div>
 
@@ -18,14 +19,15 @@ identidade em um app nativo.
 
 ## Comece aqui
 
-Para desenvolver pelo checkout, use Python 3.11+, Node.js 24 e Bun 1.4.4.
+Para desenvolver pelo checkout, use Python 3.11+, Node.js 26 e o Bun do
+`packageManager` de `apps/hub/package.json`.
 Instale as dependências do Hub com `cd apps/hub && bun install --frozen-lockfile`;
 os scripts (`npm run ...`) continuam em Node. Os pacotes
 Linux já incluem o runtime Python do backend. FFmpeg é necessário para
 transcode no Safari; mpv é um fallback opcional no desktop.
 
 ```bash
-git clone https://gitlab.com/bernardopg/streamworks.git
+git clone https://github.com/bernardopg/streamworks.git
 cd streamworks
 python -m pip install -e .
 
@@ -33,9 +35,8 @@ streamworks doctor   # verifica o ambiente
 streamworks          # abre o Hub
 ```
 
-Enquanto o código-fonte permanecer privado, o clone exige uma conta GitLab
-autorizada. Binários, checksums e SBOM são publicados separadamente no
-[espelho público](https://gitlab.com/bernardopg/streamworks-releases).
+Binários, checksums assinados e SBOM ficam nas
+[releases do GitHub](https://github.com/bernardopg/streamworks/releases).
 
 O primeiro início instala as dependências do renderer e gera o build local.
 
@@ -92,11 +93,11 @@ remove entradas antigas como `IPTV Control Room` e `IPTV Manager`.
 
 | Destino        | Artefatos                      | Disponibilidade                   |
 | -------------- | ------------------------------ | --------------------------------- |
-| Linux portátil | `.AppImage`, `.tar.xz`, `.zip` | Espelho público GitLab            |
-| Linux nativo   | `.deb`, `.rpm`, `.pacman`      | Espelho público GitLab            |
+| Linux portátil | `.AppImage`, `.tar.xz`, `.zip` | GitHub Releases                   |
+| Linux nativo   | `.deb`, `.rpm`, `.pacman`      | GitHub Releases                   |
 | Arch Linux/AUR | `PKGBUILD`, `.SRCINFO`         | Publicação automática em releases |
-| Android        | `.apk`, `.aab`                 | Espelho público GitLab            |
-| Verificação    | `SHA256SUMS`, SBOM CycloneDX   | Espelho público GitLab            |
+| Android        | `.apk`, `.aab`                 | GitHub Releases                   |
+| Verificação    | `SHA256SUMS`, SBOM CycloneDX   | GitHub Releases + atestação SLSA  |
 
 Build Linux local: `cd apps/hub && npm run package:linux`. Para Android, veja
 [Android](docs/platforms/android.md); para browser/iPhone/iPad, veja
@@ -131,7 +132,8 @@ O índice completo está em [docs/README.md](docs/README.md).
 ## Qualidade
 
 ```bash
-pytest tests/ -q -W error --cov=src --cov-branch --cov-fail-under=87
+pytest tests -q -W error --ignore=tests/test_benchmarks.py \
+  --cov=src --cov-branch --cov-fail-under=93
 ruff check src/ tests/
 mypy src/
 
@@ -145,5 +147,6 @@ cd ../android
 ./gradlew testDebugUnitTest lintDebug assembleDebug --no-daemon
 ```
 
-O pipeline GitLab executa essas validações e publica artefatos de release em
-tags. Credenciais, keystores, playlists e URLs privadas permanecem fora do Git.
+O [GitHub Actions](docs/ci-cd-release.md) executa essas validações em cada PR
+e publica artefatos de release em tags. `tools/ci/preflight.sh --all` reproduz
+os gates rápidos localmente. Credenciais, keystores, playlists e URLs privadas permanecem fora do Git.

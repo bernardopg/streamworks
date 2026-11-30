@@ -52,7 +52,11 @@ def main() -> int:
             )
         return 1
 
-    tag = os.environ.get("CI_COMMIT_TAG", "")
+    # RELEASE_TAG permite conferir uma tag localmente antes do push; no GitHub
+    # Actions a tag vem do próprio ref quando o workflow roda num push de tag.
+    tag = os.environ.get("RELEASE_TAG", "")
+    if not tag and os.environ.get("GITHUB_REF_TYPE") == "tag":
+        tag = os.environ.get("GITHUB_REF_NAME", "")
     if tag and tag != f"v{expected}":
         print(f"tag {tag} não corresponde à versão v{expected}", file=sys.stderr)
         return 1

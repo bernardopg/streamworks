@@ -68,17 +68,25 @@ run "$RUFF" format --check src tests tools
 step "mypy src"
 run "$MYPY" src
 
-step "yamllint (.gitlab-ci.yml .gitlab/workflows ...)"
-# yamllint é dependência de CI (não está em requirements-dev). Se o módulo não
-# existir localmente, avisa em vez de reprovar — não é um gate que o agente possa
-# instalar sem rede.
+step "yamllint (.github)"
+# yamllint está em requirements-dev. Se o módulo não existir no .venv, avisa em
+# vez de reprovar — não é um gate que o agente possa instalar sem rede.
 if [ "$RUN_LIST" -eq 1 ]; then
-  printf '  yamllint .gitlab-ci.yml .gitlab/workflows .gitlab/issue_templates .gitlab/merge_request_templates\n'
+  printf '  yamllint .github\n'
 elif "$PY" -c "import yamllint" 2>/dev/null; then
-  "$PY" -m yamllint .gitlab-ci.yml .gitlab/workflows \
-    .gitlab/issue_templates .gitlab/merge_request_templates
+  "$PY" -m yamllint .github
 else
   printf '  (pulado: yamllint ausente no .venv — uv pip install yamllint==1.38.0)\n'
+fi
+
+step "actionlint (.github/workflows)"
+# Mesma imagem pinada do job ci-config; sem Docker, avisa em vez de reprovar.
+if [ "$RUN_LIST" -eq 1 ]; then
+  printf '  docker run --rm -v %s:/repo -w /repo %s\n' "$ROOT" "$(tools/ci/ci_image.sh actionlint)"
+elif command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+  docker run --rm -v "$ROOT:/repo" -w /repo "$(tools/ci/ci_image.sh actionlint)" -color
+else
+  printf '  (pulado: Docker indisponível)\n'
 fi
 
 step "metadados de release"

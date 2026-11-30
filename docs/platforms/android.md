@@ -200,8 +200,8 @@ cd apps/android
 ./gradlew assembleRelease bundleRelease --no-daemon
 ```
 
-As tags do GitLab também geram APK/AAB quando as variáveis protegidas de
-assinatura estão configuradas.
+As tags `vX.Y.Z` também geram APK/AAB assinados no GitHub Actions, com os
+secrets do ambiente `release` ([CI/CD e releases](../ci-cd-release.md#secrets)).
 
 ## Estrutura
 

@@ -44,7 +44,10 @@ dev = [
 streamworks = "streamworks_hub:main"
 
 [project.urls]
-Repository = "https://gitlab.com/bernardopg/streamworks"
+Homepage = "https://github.com/bernardopg/streamworks"
+Repository = "https://github.com/bernardopg/streamworks"
+Issues = "https://github.com/bernardopg/streamworks/issues"
+Changelog = "https://github.com/bernardopg/streamworks/blob/main/CHANGELOG.md"
 
 [tool.setuptools.packages.find]
 where = ["src"]

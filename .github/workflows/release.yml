@@ -1,0 +1,453 @@
+# Release: gate de CI completo, pacotes, checksums assinados, GitHub Release e
+# AUR.
+#
+# - Push de tag `vMAJOR.MINOR.PATCH` publica. A tag é protegida por ruleset e
+#   precisa apontar para um commit do `main` que já passou no CI.
+# - `workflow_dispatch` no `main` faz o ensaio completo (assina com as chaves
+#   reais, monta o pacote AUR e autentica no AUR) sem publicar nada. É assim
+#   que se valida mudança neste arquivo ou nos secrets antes da próxima tag.
+#
+# Os secrets ficam no ambiente `release`, liberado só para tags `v*.*.*` e para
+# o `main`; nenhum job de PR consegue lê-los.
+name: Release
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  # Uma release pela metade (assets parciais, AUR sem release) é pior que
+  # esperar: nunca cancelar.
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  prepare:
+    name: Versão
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+      publish: ${{ steps.version.outputs.publish }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: version
+        run: |
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            tag="$GITHUB_REF_NAME"
+            publish=true
+          else
+            if [ "$GITHUB_REF_NAME" != "main" ]; then
+              echo "::error::o ensaio de release só roda no main"
+              exit 1
+            fi
+            tag="v$(sed -n 's/^version = "\(.*\)"$/\1/p' pyproject.toml | head -1)"
+            publish=false
+          fi
+          {
+            echo "tag=$tag"
+            echo "version=${tag#v}"
+            echo "publish=$publish"
+          } >> "$GITHUB_OUTPUT"
+          echo "release $tag (publicar: $publish)" >> "$GITHUB_STEP_SUMMARY"
+
+  ci:
+    name: CI
+    needs: [prepare]
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+      pull-requests: read
+
+  images:
+    name: Imagens pinadas
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      archlinux: ${{ steps.images.outputs.archlinux }}
+      electron-builder: ${{ steps.images.outputs.electron-builder }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: images
+        run: |
+          echo "archlinux=$(tools/ci/ci_image.sh archlinux)" >> "$GITHUB_OUTPUT"
+          echo "electron-builder=$(tools/ci/ci_image.sh electron-builder)" >> "$GITHUB_OUTPUT"
+
+  package-linux:
+    name: Pacotes Linux
+    needs: [prepare, ci, images]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    container:
+      image: ${{ needs.images.outputs.electron-builder }}
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends \
+            ca-certificates curl libasound2 libgbm1 libgtk-3-0 libnotify4 \
+            libnss3 libxss1 libxtst6 xauth xvfb xz-utils zip
+      - uses: ./.github/actions/setup-hub
+      # Sem ELECTRON_SKIP_BINARY_DOWNLOAD: o electron-builder baixa a
+      # distribuição que empacota pelo próprio @electron/get, sem consultar
+      # node_modules/electron/dist.
+      - working-directory: apps/hub
+        run: npm run package:linux:native
+      # O AppImage final precisa subir o backend real sob Xvfb e responder
+      # /api/state; a release é bloqueada se o runtime publicado não subir.
+      - working-directory: apps/hub
+        run: |
+          xvfb-run --auto-servernum \
+            sh ../../tools/smoke_linux_package.sh \
+            "dist/StreamWorks-Hub-${VERSION}-x86_64.AppImage"
+      # Gera os portáteis enquanto linux-unpacked ainda está local, para o job
+      # transportar só os assets finais e não ~1 GB de árvore intermediária.
+      - run: |
+          mkdir -p release-native release-archives
+          find apps/hub/dist -maxdepth 1 -type f \
+            \( -name '*.AppImage' -o -name '*.deb' -o -name '*.rpm' -o -name '*.pacman' \) \
+            -exec cp {} release-native/ \;
+          sh tools/package_linux_archives.sh
+          find apps/hub/dist -maxdepth 1 -type f \( -name '*.tar.xz' -o -name '*.zip' \) \
+            -exec cp {} release-archives/ \;
+          ls -l release-native release-archives
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-linux
+          path: |
+            release-native/
+            release-archives/
+          retention-days: 7
+          compression-level: 0
+
+  package-android:
+    name: APK/AAB assinados
+    needs: [prepare, ci]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment: release
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-android
+      - name: Assinar APK e AAB
+        env:
+          ANDROID_RELEASE_KEYSTORE_BASE64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 }}
+          STREAMWORKS_STORE_PASSWORD: ${{ secrets.STREAMWORKS_STORE_PASSWORD }}
+          STREAMWORKS_KEY_ALIAS: ${{ secrets.STREAMWORKS_KEY_ALIAS }}
+          STREAMWORKS_KEY_PASSWORD: ${{ secrets.STREAMWORKS_KEY_PASSWORD }}
+        run: |
+          test -n "$ANDROID_RELEASE_KEYSTORE_BASE64"
+          test -n "$STREAMWORKS_STORE_PASSWORD"
+          test -n "$STREAMWORKS_KEY_ALIAS"
+          test -n "$STREAMWORKS_KEY_PASSWORD"
+          trap 'rm -f apps/android/streamworks-release.jks' EXIT
+          printf '%s' "$ANDROID_RELEASE_KEYSTORE_BASE64" | base64 -d > apps/android/streamworks-release.jks
+          cd apps/android
+          # O build.gradle.kts lê as credenciais como propriedades Gradle;
+          # ORG_GRADLE_PROJECT_* evita expô-las na linha de comando do processo.
+          ORG_GRADLE_PROJECT_STREAMWORKS_STORE_PASSWORD="$STREAMWORKS_STORE_PASSWORD" \
+          ORG_GRADLE_PROJECT_STREAMWORKS_KEY_ALIAS="$STREAMWORKS_KEY_ALIAS" \
+          ORG_GRADLE_PROJECT_STREAMWORKS_KEY_PASSWORD="$STREAMWORKS_KEY_PASSWORD" \
+            ./gradlew assembleRelease bundleRelease --no-daemon
+      - run: |
+          mkdir -p release-android
+          cp apps/android/app/build/outputs/apk/release/app-release.apk \
+            "release-android/StreamWorks-Android-${VERSION}.apk"
+          cp apps/android/app/build/outputs/bundle/release/app-release.aab \
+            "release-android/StreamWorks-Android-${VERSION}.aab"
+          "$ANDROID_SDK_ROOT/build-tools/37.0.0/apksigner" verify --print-certs \
+            "release-android/StreamWorks-Android-${VERSION}.apk" | grep -m1 'SHA-256'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-android
+          path: release-android/
+          retention-days: 14
+          compression-level: 0
+
+  package-aur-metadata:
+    name: Metadados AUR
+    needs: [prepare, images, package-linux]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    container:
+      image: ${{ needs.images.outputs.archlinux }}
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      RELEASE_BASE: https://github.com/${{ github.repository }}/releases
+    steps:
+      - run: pacman -Syu --noconfirm --needed git python
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-linux
+      - run: |
+          useradd --create-home builder
+          install -d -o builder -g builder /tmp/aur-package
+          cp packaging/aur/PKGBUILD packaging/aur/streamworks.desktop LICENSE /tmp/aur-package/
+          sh tools/stage_aur_icons.sh /tmp/aur-package
+          python tools/render_aur_package.py \
+            --pkgbuild /tmp/aur-package/PKGBUILD \
+            --version "$VERSION" \
+            --appimage "release-native/StreamWorks-Hub-${VERSION}-x86_64.AppImage" \
+            --release-base "$RELEASE_BASE"
+          chown -R builder:builder /tmp/aur-package
+          su builder -c 'cd /tmp/aur-package && makepkg --printsrcinfo > .SRCINFO'
+          mkdir -p release-aur
+          cp /tmp/aur-package/PKGBUILD /tmp/aur-package/.SRCINFO release-aur/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-aur
+          path: release-aur/
+          include-hidden-files: true
+          retention-days: 90
+
+  release-manifest:
+    name: SBOM, checksums e assinatura
+    needs: [prepare, package-linux, package-android, package-aur-metadata]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Cada artifact num caminho explícito: um artifact de diretório único
+      # guarda os arquivos sem o prefixo, e o merge os despejaria na raiz.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-linux
+          path: .
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-android
+          path: release-android
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-aur
+          path: release-aur
+      - name: Instalar Syft
+        run: |
+          curl --fail --silent --show-error --location --output /tmp/syft.tar.gz \
+            https://github.com/anchore/syft/releases/download/v1.46.0/syft_1.46.0_linux_amd64.tar.gz
+          printf '%s  %s\n' \
+            'd654f678b709eb53c393d38519d5ed7d2e57205529404018614cfefa0fb2b5ca' \
+            /tmp/syft.tar.gz | sha256sum -c -
+          sudo tar -xzf /tmp/syft.tar.gz -C /usr/local/bin syft
+      - run: |
+          mkdir -p release-metadata
+          syft dir:. -o "cyclonedx-json=release-metadata/StreamWorks-${VERSION}.cdx.json"
+          cp CHANGELOG.md LICENSE release-metadata/
+          cd release-metadata
+          for file in \
+            ../release-native/* \
+            ../release-archives/* \
+            ../release-android/* \
+            ../release-aur/* \
+            ../release-aur/.SRCINFO \
+            CHANGELOG.md LICENSE StreamWorks-*.cdx.json; do
+            test -f "$file" || continue
+            sha256sum "$file"
+          done | sed 's#  \(.*/\)\?#  #' > SHA256SUMS
+          cat SHA256SUMS
+      # Assinatura obrigatória: o PKGBUILD do AUR valida o .asc do AppImage via
+      # validpgpkeys, então uma release sem assinatura seria inutilizável lá.
+      - name: Assinar SHA256SUMS e AppImage
+        env:
+          RELEASE_GPG_PRIVATE_KEY_B64: ${{ secrets.RELEASE_GPG_PRIVATE_KEY_B64 }}
+          RELEASE_GPG_PASSPHRASE: ${{ secrets.RELEASE_GPG_PASSPHRASE }}
+        run: |
+          test -n "$RELEASE_GPG_PRIVATE_KEY_B64"
+          test -n "$RELEASE_GPG_PASSPHRASE"
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"
+          install -d -m 0700 "$GNUPGHOME"
+          trap 'rm -rf "$GNUPGHOME"' EXIT
+          printf '%s' "$RELEASE_GPG_PRIVATE_KEY_B64" | base64 -d | gpg --batch --import
+          cd release-metadata
+          gpg --batch --armor --export > StreamWorks-release-key.asc
+          printf '%s' "$RELEASE_GPG_PASSPHRASE" > "$GNUPGHOME/passphrase"
+          gpg --batch --yes --armor --detach-sign --pinentry-mode loopback \
+            --passphrase-file "$GNUPGHOME/passphrase" \
+            --output SHA256SUMS.asc SHA256SUMS
+          gpg --batch --yes --armor --detach-sign --pinentry-mode loopback \
+            --passphrase-file "$GNUPGHOME/passphrase" \
+            --output "StreamWorks-Hub-${VERSION}-x86_64.AppImage.asc" \
+            "../release-native/StreamWorks-Hub-${VERSION}-x86_64.AppImage"
+          # A chave exportada precisa ser a publicada no repositório, senão o
+          # validpgpkeys do PKGBUILD e a verificação dos usuários reprovam.
+          gpg --batch --verify SHA256SUMS.asc SHA256SUMS
+          fpr() { gpg --show-keys --with-colons "$1" | awk -F: '$1 == "fpr" { print $10; exit }'; }
+          test "$(fpr StreamWorks-release-key.asc)" = \
+            "$(fpr ../packaging/keys/streamworks-release-key.asc)"
+      # Proveniência SLSA dos binários, verificável com `gh attestation verify`.
+      - if: needs.prepare.outputs.publish == 'true'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            release-native/*
+            release-archives/*
+            release-android/*
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-metadata
+          path: release-metadata/
+          retention-days: 90
+
+  publish-release:
+    name: GitHub Release
+    needs: [prepare, release-manifest]
+    if: needs.prepare.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ needs.prepare.outputs.tag }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-linux
+          path: .
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-android
+          path: release-android
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-aur
+          path: release-aur
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-metadata
+          path: release-metadata
+      # Só a seção `## [VERSÃO]` do changelog vira nota; o arquivo completo
+      # segue anexado para histórico.
+      - run: |
+          awk -v version="$VERSION" '
+            index($0, "## [" version "] - ") == 1 { emit = 1 }
+            emit && /^## \[/ && index($0, "## [" version "] - ") != 1 { exit }
+            emit { print }
+          ' CHANGELOG.md > "$RUNNER_TEMP/release-notes.md"
+          test -s "$RUNNER_TEMP/release-notes.md"
+      # Releases são imutáveis: nunca regravar uma tag. Se a release já existe
+      # (job repetido após falha posterior), só completa os assets que faltam.
+      - run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" --clobber release-native/* release-archives/* \
+              release-android/* release-aur/* release-aur/.SRCINFO release-metadata/*
+          else
+            gh release create "$TAG" --verify-tag --latest \
+              --title "StreamWorks ${TAG}" \
+              --notes-file "$RUNNER_TEMP/release-notes.md" \
+              release-native/* release-archives/* release-android/* \
+              release-aur/* release-aur/.SRCINFO release-metadata/*
+          fi
+
+  publish-aur:
+    name: AUR (streamworks-bin)
+    needs: [prepare, images, publish-release, package-aur-metadata]
+    # `publish-release` é pulado no ensaio; o AUR roda nos dois casos e só faz
+    # push quando a release foi publicada.
+    if: >-
+      !cancelled() && needs.package-aur-metadata.result == 'success' &&
+      (needs.publish-release.result == 'success' || needs.prepare.outputs.publish != 'true')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: release
+    container:
+      image: ${{ needs.images.outputs.archlinux }}
+    concurrency:
+      group: aur-streamworks-bin
+      cancel-in-progress: false
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      PUBLISH: ${{ needs.prepare.outputs.publish }}
+    steps:
+      - run: pacman -Syu --noconfirm --needed git namcap openssh
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-aur
+          path: release-aur
+      - name: Chave SSH do AUR
+        env:
+          AUR_SSH_PRIVATE_KEY_B64: ${{ secrets.AUR_SSH_PRIVATE_KEY_B64 }}
+          AUR_SSH_KNOWN_HOSTS: ${{ secrets.AUR_SSH_KNOWN_HOSTS }}
+        run: |
+          test -n "$AUR_SSH_PRIVATE_KEY_B64"
+          test -n "$AUR_SSH_KNOWN_HOSTS"
+          # O container roda como root com HOME=/github/home; o ssh lê ~ do
+          # passwd (/root), então a chave vai para lá.
+          install -d -m 0700 /root/.ssh
+          printf '%s' "$AUR_SSH_PRIVATE_KEY_B64" | base64 -d > /root/.ssh/id_ed25519
+          chmod 0600 /root/.ssh/id_ed25519
+          # A verificação de host nunca é desativada.
+          printf '%s\n' "$AUR_SSH_KNOWN_HOSTS" > /root/.ssh/known_hosts
+          chmod 0600 /root/.ssh/known_hosts
+      - run: |
+          useradd --create-home builder
+          git config --global user.name "StreamWorks Release Bot"
+          git config --global user.email "bernardopgomes@hotmail.com"
+          git config --global --add safe.directory '*'
+          git clone ssh://aur@aur.archlinux.org/streamworks-bin.git aur-package
+          git -C aur-package checkout -B master
+          if [ -f aur-package/PKGBUILD ]; then
+            published_pkgver=$(sed -n 's/^pkgver=//p' aur-package/PKGBUILD)
+            published_pkgrel=$(sed -n 's/^pkgrel=//p' aur-package/PKGBUILD)
+            test -n "$published_pkgver" && test -n "$published_pkgrel"
+            if [ "$(vercmp "${VERSION}-1" "${published_pkgver}-${published_pkgrel}")" -lt 0 ]; then
+              echo "::error::recusando downgrade do AUR: ${published_pkgver}-${published_pkgrel}"
+              exit 1
+            fi
+          fi
+          cp release-aur/PKGBUILD release-aur/.SRCINFO aur-package/
+          cp packaging/aur/streamworks.desktop LICENSE aur-package/
+          sh tools/stage_aur_icons.sh aur-package
+      # makepkg baixa o AppImage e a assinatura da release publicada e valida
+      # o .asc via validpgpkeys; por isso só roda depois de `publish-release`.
+      - if: env.PUBLISH == 'true'
+        run: |
+          chown -R builder:builder aur-package
+          su builder -c "gpg --import '$GITHUB_WORKSPACE/packaging/keys/streamworks-release-key.asc'"
+          su builder -c 'cd aur-package && makepkg --cleanbuild --nodeps --noconfirm'
+          su builder -c 'cd aur-package && namcap PKGBUILD streamworks-bin-*.pkg.tar.zst'
+          chown -R root:root aur-package
+      - if: env.PUBLISH != 'true'
+        run: |
+          # Ensaio: a release não existe, então o makepkg não tem o que baixar.
+          # O clone acima já provou a chave SSH; aqui só o lint do PKGBUILD.
+          namcap aur-package/PKGBUILD
+          git -C aur-package status --short
+      - if: env.PUBLISH == 'true'
+        working-directory: aur-package
+        run: |
+          git add PKGBUILD .SRCINFO streamworks.desktop streamworks-*.png LICENSE
+          # O pacote antigo publicava um único 128x128 com este nome.
+          git rm --cached --ignore-unmatch streamworks.png
+          if git diff --cached --quiet; then
+            echo "AUR já está em ${VERSION}"
+            exit 0
+          fi
+          git commit -m "streamworks-bin ${VERSION}"
+          git push origin master
+      - if: always()
+        run: rm -rf /root/.ssh aur-package

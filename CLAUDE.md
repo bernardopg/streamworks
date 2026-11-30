@@ -43,7 +43,7 @@ ruff format --check src tests tools
 mypy src
 cd apps/hub && npm run lint && npm run typecheck && npm run test:coverage && npm run build
 cd apps/android && ./gradlew testDebugUnitTest lintDebug assembleDebug --no-daemon
-shellcheck tools/ci/*.sh tools/*.sh
+shellcheck tools/ci/*.sh tools/docker/*.sh tools/*.sh
 ```
 
 Use ShellCheck **0.11.x** local. O CI roda `koalaman/shellcheck-alpine:v0.11.0`

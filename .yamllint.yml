@@ -7,6 +7,8 @@ rules:
     level: warning
   truthy:
     allowed-values: ["true", "false"]
+    # `on:` é a chave obrigatória dos workflows do GitHub Actions.
+    check-keys: false
   comments:
     min-spaces-from-content: 1
 

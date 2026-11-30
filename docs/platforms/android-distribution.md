@@ -1,8 +1,8 @@
 # Plano de distribuição do app Android
 
 Estado atual: APK e AAB assinados são publicados em cada tag SemVer pelo
-pipeline do GitLab e espelhados no projeto público, com `SHA256SUMS` assinado
-por GPG. O `versionCode` cresce a cada release e as notas correspondentes ficam
+workflow `Release` do GitHub Actions e anexados à GitHub Release, com
+`SHA256SUMS` assinado por GPG e atestação de proveniência. O `versionCode` cresce a cada release e as notas correspondentes ficam
 em `apps/android/fastlane/metadata/android/*/changelogs/`. Este documento decide **quais lojas** fazem sentido, em que
 ordem, e os passos concretos — incluindo as mudanças no workflow de release.
 
@@ -30,7 +30,7 @@ ela comporta.
 
 | Loja | Decisão | Flavor | Motivo |
 | --- | --- | --- | --- |
-| GitLab Releases (atual) | **Manter como canônico** | `full` | Já assinado e verificável; canal mais seguro, controle total |
+| GitHub Releases (atual) | **Manter como canônico** | `full` | Já assinado e verificável; canal mais seguro, controle total |
 | IzzyOnDroid | **Sim — alvo primário de "loja"** | `full` | Aceita APK direto do release, permite dep proprietária (Cast) com etiqueta, baixa fricção, atualiza sozinho |
 | Amazon Appstore | **Sim — para Fire TV/Android TV** | `byo` | Política de conteúdo mais tolerante que o Google; alcança a sala de estar |
 | Google Play | **Só com flavor `byo`, e mesmo assim com cautela** | `byo` | Ship com fontes embarcadas ≈ suspensão + risco de banir a conta |
@@ -113,8 +113,8 @@ sai do `CHANGELOG.md`.
 
 ## Fase 3 — Workflow de release: gerar e publicar por flavor
 
-Mudanças em `.gitlab/workflows/build.yml` (job `package-android`) e
-`release.yml`:
+Mudanças em `.github/workflows/release.yml` (jobs `package-android` e
+`release-manifest`):
 
 1. `package-android` passa a rodar
    `./gradlew assembleFullRelease bundleByoRelease bundleFossRelease` (AAB para
@@ -128,14 +128,15 @@ Mudanças em `.gitlab/workflows/build.yml` (job `package-android`) e
    chave `BAA02ADB…52D9`. Reaproveita o passo GPG existente.
 3. **IzzyOnDroid** consome automaticamente novos releases depois de aceito o
    RFP inicial (Request For Packaging) apontando para o `fastlane/metadata` e o
-   endpoint de releases do GitLab. Nenhum job novo: o bot deles faz polling.
+   endpoint de releases do GitHub. Nenhum job novo: o bot deles faz polling.
    Passo único e manual: abrir o RFP no repositório do IzzyOnDroid.
-4. **Google Play/Amazon** entram como jobs `manual` (gate humano), nunca
+4. **Google Play/Amazon** entram como jobs com aprovação manual (ambiente
+   com revisor obrigatório), nunca
    automáticos — publicação em loja com curadoria não deve disparar sozinha:
-   - `publish-play` (manual): usa a Google Play Developer API + service account
-     (`GOOGLE_PLAY_SA_JSON` protegida) via `fastlane supply` para subir o AAB
+   - `publish-play` (aprovação manual): usa a Google Play Developer API +
+     service account (`GOOGLE_PLAY_SA_JSON` em ambiente protegido) via `fastlane supply` para subir o AAB
      `byo` no track `internal` primeiro.
-   - `publish-amazon` (manual): Amazon Appstore aceita upload do APK `byo` via
+   - `publish-amazon` (aprovação manual): Amazon Appstore aceita upload do APK `byo` via
      API própria; começar manual pelo console até estabilizar.
 
 Os jobs de loja ficam `when: manual` + `.rules:tag`, então só existem em tags e
