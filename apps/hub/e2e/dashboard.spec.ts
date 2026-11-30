@@ -36,7 +36,18 @@ async function openDashboard(page: Page, hash = '') {
     METRIC_MERGED: '520', METRIC_VALIDATED: '90', METRIC_SUCCESS: '90',
     PAYLOAD_B64: Buffer.from(JSON.stringify(payload)).toString('base64'),
   }
-  const html = readFileSync(resolve(dashboardDir, 'index.html'), 'utf8')
+  const template = readFileSync(resolve(dashboardDir, 'index.html'), 'utf8')
+  // O template publicado carrega cada script de CDN com versão fixa e SRI.
+  const cdnScripts = template.match(/<script\s[^>]*src="https:\/\/[^"]+"[^>]*>/g) ?? []
+  expect(cdnScripts.length).toBeGreaterThan(0)
+  for (const tag of cdnScripts) {
+    expect(tag).toMatch(/integrity="sha384-[A-Za-z0-9+/=]+"/)
+    expect(tag).not.toContain('@latest')
+  }
+  // Os dublês abaixo não têm o mesmo hash do arquivo real; sem tirar o
+  // `integrity` só aqui, o navegador recusaria o script de teste.
+  const html = template
+    .replace(/\s+integrity="[^"]*"/g, '')
     .replace(/__([A-Z0-9_]+)__/g, (_, key: string) => replacements[key])
   await page.addInitScript(() => {
     const video = HTMLMediaElement.prototype
