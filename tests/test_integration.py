@@ -203,7 +203,7 @@ class TestNormalizePlaylist:
         assert report["dropped"] >= 1
         normalized = project_env["current"] / "normalized.m3u"
         content = normalized.read_text(encoding="utf-8")
-        assert "ok.real-stream.net" in content
+        assert "http://ok.real-stream.net/live.m3u8" in content
 
     def test_dedup_same_url(self, project_env):
         current = project_env["current"]
@@ -229,7 +229,7 @@ class TestNormalizePlaylist:
 
         normalized = current / "normalized.m3u"
         assert normalized.exists()
-        assert "ok.net" in normalized.read_text(encoding="utf-8")
+        assert "http://ok.net/s.m3u8" in normalized.read_text(encoding="utf-8")
 
     def test_custom_filter_applied(self, project_env):
         current = project_env["current"]

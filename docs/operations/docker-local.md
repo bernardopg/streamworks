@@ -321,7 +321,7 @@ Use o hostname `https://<maquina>.<tailnet>.ts.net` e mantenha os mesmos paths:
 ```
 
 Nesta instalação o endpoint público é
-`https://archlinux.taile4d68.ts.net`; o certificado Let's Encrypt e as rotas de
+`https://archlinux.<tailnet>.ts.net`; o certificado Let's Encrypt e as rotas de
 playlist/catálogo foram validados. O catálogo exige
 `Authorization: Bearer <IPTV_CATALOG_READ_TOKENS>`. O Hub recuperado já foi
 reapontado e os builds Android locais recebem esse endpoint por

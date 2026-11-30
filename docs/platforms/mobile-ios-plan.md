@@ -3,7 +3,7 @@
 Status: F1 e F2 implementados em 2026-09-22 e commitados em 2026-09-23, com o
 backend reconstruído. Falta a verificação manual no iPhone. F3 e F4 abertos. Tarefas espelhadas em `TODO.md` como IOS1–IOS4.
 
-Contexto: acesso por `https://archlinux.taile4d68.ts.net` (gateway Caddy
+Contexto: acesso por `https://archlinux.<tailnet>.ts.net` (gateway Caddy
 `127.0.0.1:8080` → `streamworks-control-room-1:8472`), Safari no iPhone XS
 (375×812 pt, notch). A mesma UI React serve Electron e PWA, então toda mudança
 visual precisa preservar o desktop (breakpoints `ipadLandscape` 1024 e
@@ -319,7 +319,7 @@ segmento) para saber qual domina.
 ## Fora do escopo, mas encontrado durante a análise
 
 - **Segurança**: o `tailscale serve status` mostra **Funnel ligado** em
-  `https://archlinux.taile4d68.ts.net` (porta 443 → gateway 8080). Isso expõe
+  `https://archlinux.<tailnet>.ts.net` (porta 443 → gateway 8080). Isso expõe
   o Hub à internet pública, não só à tailnet. `/stream-transcode` inicia um
   ffmpeg por requisição, o que permite esgotar CPU remotamente. Se o acesso é
   só do seu iPhone, use a porta 8443 (tailnet only), que já está configurada,

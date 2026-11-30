@@ -6,6 +6,7 @@ import json
 import sys
 from pathlib import Path
 from unittest.mock import Mock, patch
+from urllib.parse import urlparse
 
 import pytest
 
@@ -595,7 +596,7 @@ class TestValidateSpeedFeatures:
 
         def selective_validate(url, timeout, user_agent, *, auth=None, limiter=None):
             calls.append(url)
-            if "dead.big.provider.net" in url:
+            if urlparse(url).hostname == "dead.big.provider.net":
                 return False, "http=404"
             return True, "http=200"
 
@@ -666,7 +667,7 @@ def test_circuit_breaker_trips_and_skips_dead_host(project_env):
 
     assert report["valid"] == 0
     assert report["circuit_skipped"] >= 1
-    assert "dead.provider.net" in report["circuit_tripped_hosts"]
+    assert report["circuit_tripped_hosts"] == ["dead.provider.net"]
 
 
 def test_circuit_breaker_stays_closed_on_http_errors(project_env):
