@@ -1,8 +1,9 @@
 # Análise estática (SAST) do GitHub, no lugar do Semgrep do GitLab.
 #
-# Kotlin fica de fora: o extrator da CodeQL exige build e ainda não acompanha o
-# Kotlin 2.4 do app. Python, TypeScript/JavaScript e os próprios workflows são
-# analisados sem build.
+# Python, TypeScript/JavaScript e os próprios workflows são analisados sem
+# build. Kotlin (app Android) exige compilação: o job compila o app com o
+# mesmo ambiente do CI (JDK 27, SDK pinado) e com o compilador Kotlin dentro do
+# processo do Gradle, que é onde o extrator da CodeQL se acopla.
 name: CodeQL
 
 on:
@@ -24,20 +25,33 @@ jobs:
   analyze:
     name: CodeQL (${{ matrix.language }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     permissions:
       contents: read
       security-events: write
     strategy:
       fail-fast: false
       matrix:
-        language: [actions, javascript-typescript, python]
+        include:
+          - language: actions
+            build-mode: none
+          - language: javascript-typescript
+            build-mode: none
+          - language: python
+            build-mode: none
+          - language: java-kotlin
+            build-mode: manual
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Ambiente antes do init: a instalação do SDK não deve passar pelo tracer.
+      - if: matrix.language == 'java-kotlin'
+        uses: ./.github/actions/setup-android
       - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           languages: ${{ matrix.language }}
-          build-mode: none
+          build-mode: ${{ matrix.build-mode }}
           queries: security-extended
           config: |
             paths-ignore:
@@ -45,6 +59,14 @@ jobs:
               - apps/hub/dist
               - graphify-out
               - htmlcov
+      # `--rerun-tasks`: compilação vinda do cache do Gradle não passa pelo
+      # compilador e o extrator não veria nada.
+      - if: matrix.language == 'java-kotlin'
+        working-directory: apps/android
+        run: >-
+          ./gradlew :app:compileDebugKotlin
+          --no-daemon --rerun-tasks
+          -Pkotlin.compiler.execution.strategy=in-process
       - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           category: /language:${{ matrix.language }}

@@ -34,3 +34,15 @@ correção ou mitigação estar disponível.
 Não acesse dados de terceiros, não interrompa serviços e não faça testes que
 causem degradação. Relatórios de boa-fé que respeitem estas condições são
 bem-vindos.
+
+## Controles automáticos
+
+Todo pull request passa por varredura de segredos (TruffleHog em cada commit
+novo e Gitleaks na árvore), análise dos workflows (zizmor e actionlint), SAST
+(CodeQL para Python, TypeScript/JavaScript, Kotlin e workflows), auditoria de
+dependências (pip-audit, bun audit, OSV-Scanner, Trivy e dependency review) e
+pelo gate de testes. As dependências Python distribuídas instalam só por hash,
+as actions são pinadas por commit e as imagens por digest. O secret scanning
+com push protection, os alertas do Dependabot e o OpenSSF Scorecard ficam
+ligados no repositório. Detalhes em
+[CI/CD e releases](docs/ci-cd-release.md#segurança-no-gate).

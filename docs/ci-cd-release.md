@@ -9,15 +9,19 @@ removidos junto com o GitLab CI. Os workflows ficam em `.github/workflows/`:
 .github/
   workflows/
     ci.yml                   gate de merge (PR, push no main, workflow_call)
-    audit.yml                pip-audit, bun audit e Trivy; semanal e no gate
+    audit.yml                pip-audit, bun audit, OSV-Scanner e Trivy; semanal e no gate
     release.yml              tag vX.Y.Z: pacotes, assinatura, release e AUR
-    codeql.yml               SAST (Python, TypeScript/JS e os workflows)
+    codeql.yml               SAST (Python, TypeScript/JS, Kotlin e os workflows)
     dependency-review.yml    bloqueia dependência vulnerável nova em PR
+    dependency-graph.yml     envia o grafo resolvido do Gradle (alertas transitivos)
     scorecard.yml            OpenSSF Scorecard na aba Security
     dependabot-automerge.yml auto-merge dos grupos de baixo risco
   actions/                   setup compartilhado (Python, Hub, Android)
   ci-images/Dockerfile       pins por digest das imagens de ferramenta
+  ci-tools/                  ferramentas Python do CI instaladas por hash
   dependabot.yml             atualização de dependências
+  zizmor.yml                 configuração do zizmor
+.gitleaks.toml               exceções revisadas do Gitleaks
 ```
 
 ## Quando cada workflow executa
@@ -25,7 +29,7 @@ removidos junto com o GitLab CI. Os workflows ficam em `.github/workflows/`:
 | Origem | Resultado |
 | --- | --- |
 | Pull request | `CI`, `CodeQL` e `Dependency review`; Android só se o PR tocar `apps/android/`, `.github/` ou `tools/ci/android_*` |
-| Push no `main` | `CI` completo (inclui Android e emulador), `CodeQL` e `Scorecard` |
+| Push no `main` | `CI` completo (inclui Android e emulador), `CodeQL`, `Scorecard` e `Grafo de dependências` |
 | Tag `vMAJOR.MINOR.PATCH` | `Release`: o `CI` inteiro via `workflow_call`, pacotes, checksums assinados, GitHub Release e AUR |
 | `workflow_dispatch` de `Release` no `main` | ensaio completo da release, assinando com as chaves reais, sem publicar |
 | Toda segunda 03:00 (São Paulo) | `Auditoria`, `CodeQL` e `Scorecard` contra o `main` parado |
@@ -45,8 +49,8 @@ Todas as actions são pinadas por SHA de commit com a versão em comentário
 reprova uma action pinada por tag. O token padrão é só leitura em todos os
 workflows; cada job pede apenas a permissão de escrita de que precisa.
 
-As imagens de ferramenta (ShellCheck, actionlint, Trivy, electron-builder e
-Arch Linux) ficam em `.github/ci-images/Dockerfile`, um arquivo que nunca é
+As imagens de ferramenta (ShellCheck, actionlint, zizmor, TruffleHog, Gitleaks,
+OSV-Scanner, Trivy, electron-builder e Arch Linux) ficam em `.github/ci-images/Dockerfile`, um arquivo que nunca é
 construído: ele existe porque o Dependabot não atualiza imagens citadas em
 `docker run` ou `container:` de workflow, mas atualiza tag e digest de cada
 `FROM`. Os jobs leem a imagem com `tools/ci/ci_image.sh <estágio>`.
@@ -73,6 +77,48 @@ da cobertura vai para o resumo do job. Os workflows usam `shell: bash`
 explícito, que liga `-o pipefail`: sem ele, `pytest | tee` sairia 0 com a suíte
 reprovada.
 
+## Segurança no gate
+
+Todo PR, push no `main` e tag passam por estas verificações, além dos testes:
+
+| Job | Ferramenta | O que reprova |
+| --- | --- | --- |
+| `secrets` | TruffleHog | credencial **verificada** no provedor em qualquer commit novo (base do PR, `before` do push ou base do merge queue; sem base, todo o histórico do HEAD) |
+| `secrets` | Gitleaks | padrão de segredo na árvore do commit, com as exceções estreitas de `.gitleaks.toml` (caminho **e** linha) |
+| `ci-config` | zizmor | injeção de template, credencial persistida no checkout, pin solto, imagem sem digest e `cooldown` do Dependabot abaixo de 7 dias |
+| `ci-config` | yamllint e actionlint | YAML e semântica dos workflows (o actionlint roda o ShellCheck em cada `run:`) |
+| `audit` | pip-audit, bun audit, OSV-Scanner e Trivy | dependência com vulnerabilidade conhecida (Trivy: HIGH/CRITICAL com correção, misconfig e segredo) |
+| `docker-deps` | pip `--require-hashes` | fechamento incompleto ou hash divergente nas dependências da imagem Docker |
+
+O TruffleHog só reprova o que confirma no provedor porque o histórico legado
+traz URLs de playlists públicas de terceiros (tokens de CDN expirados) que
+gerariam centenas de achados não verificáveis; o Gitleaks cobre por padrão o
+que não tem verificação online. O mesmo Gitleaks roda no `pre-commit`, antes
+de o segredo chegar ao histórico. O CodeQL (Python, TypeScript/JS, Kotlin e
+workflows, suíte `security-extended`) e o dependency review rodam em workflows
+próprios no PR; o Scorecard e o secret scanning com push protection do GitHub
+completam a cobertura.
+
+Todo `actions/checkout` usa `persist-credentials: false`: nenhum job faz push
+com o `GITHUB_TOKEN`, e credencial gravada em `.git/config` só serviria para
+vazar via artifact, cache ou passo seguinte.
+
+### Dependências Python com hash
+
+O que vai para o usuário instala só por hash: `requirements-runtime.txt`
+(Python portátil dos pacotes Linux), `deploy/docker/requirements-docker.txt` e
+`deploy/docker/requirements-build.txt` (imagem Docker), além das ferramentas
+Python do CI em `.github/ci-tools/`. Cada arquivo é o fechamento transitivo
+completo com o sha256 de cada wheel/sdist publicado, e o `pip` roda com
+`--require-hashes`; a imagem instala o pacote com `--no-deps
+--no-build-isolation`, para o backend de build também vir dos pins. A imagem
+base do Dockerfile é pinada por digest. O Dependabot atualiza versão e hashes
+juntos; se uma versão nova trouxer uma dependência que não está no arquivo, o
+`docker-deps`, o `portable-python` ou o `pip-audit` falham no próprio PR, e o
+arquivo é regenerado com `uv pip compile --generate-hashes` (comando no
+cabeçalho de cada arquivo). `requirements-dev.txt` fixa só versão: é ambiente
+de CI e desenvolvimento, nunca é distribuído.
+
 ## Matriz de versões suportadas
 
 | Componente | Versões testadas na CI | Por quê |
@@ -93,7 +139,8 @@ cmdline-tools mais novo, e a partir do 23.0 o `sdkmanager` virou shim do
 "Android CLI", baixado em tempo de execução sem versão nem checksum fixos e com
 coleta de métricas por padrão. `tools/ci/android_sdk_setup.sh` instala o
 cmdline-tools 22.0 (último com o `sdkmanager` nativo) conferido por SHA-256,
-`platforms;android-37.0` e `build-tools;37.0.0`, e reinstala o build-tools se
+`platforms;android-37.1` (o app compila contra a API 37.1, exigida pelo
+Compose 1.13) e `build-tools;37.0.0`, e reinstala o build-tools se
 um binário exigido pelo AGP faltar no cache. O cache do SDK é por versão do
 script; o do Gradle (`gradle/actions/setup-gradle`) só é gravado pelo `main`,
 então um PR não consegue envenenar o cache que a tag de release consome.
@@ -305,14 +352,25 @@ ficam num grupo revisado à mão; TypeScript 7 fica bloqueado até o
 typescript-eslint aceitá-lo; os plugins Kotlin andam juntos. As imagens do CI
 (`.github/ci-images`) e as do backend Docker (`deploy/docker`) também são
 atualizadas, sempre com revisão manual. `cooldown` segura versões recém-
-publicadas por alguns dias, porque a maior parte dos pacotes comprometidos em
-registries públicos é retirada nesse intervalo.
+publicadas por 7 dias (14 para major), porque a maior parte dos pacotes
+comprometidos em registries públicos é retirada nesse intervalo; atualização de
+segurança não espera o cooldown.
 
 Os alertas e atualizações de segurança do Dependabot, o secret scanning com
 push protection e o relato privado de vulnerabilidades estão ligados no
-repositório. A análise estática (CodeQL) cobre Python, TypeScript/JavaScript e
-os próprios workflows; Kotlin fica de fora porque o extrator exige build e
-ainda não acompanha o Kotlin 2.4.
+repositório. A análise estática (CodeQL) cobre Python, TypeScript/JavaScript,
+Kotlin e os próprios workflows; o Kotlin é compilado no próprio job, com o
+compilador dentro do processo do Gradle e `--rerun-tasks`, porque compilação
+vinda de cache não passa pelo extrator. O `dependency-graph.yml` envia ao
+GitHub o grafo resolvido do Gradle a cada push no `main`, então dependência
+transitiva do Android também gera alerta do Dependabot.
+
+O `apps/hub/package.json` usa `overrides` aninhados para forçar
+`minimatch@^11.0.8` dentro de `app-builder-lib` e `@electron/universal`
+(GHSA-g3hv-75wg-m249, DoS em minimatch 7 a 11.0.0; o electron-builder 26.18
+ainda declara `^10`/`^9`). A API usada por eles (`minimatch()` e `Minimatch`) é
+a mesma na 11, e o empacotamento foi validado com `electron-builder --linux
+dir`. Remova a override quando o electron-builder depender da 11.
 
 ## Falhas e recuperação
 

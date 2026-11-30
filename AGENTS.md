@@ -53,6 +53,9 @@ ruff format --check src tests tools
 mypy src
 yamllint .github
 docker run --rm -v "$PWD:/repo" -w /repo "$(tools/ci/ci_image.sh actionlint)"
+docker run --rm -v "$PWD:/repo:ro" -w /repo -e GH_TOKEN "$(tools/ci/ci_image.sh zizmor)" .
+docker run --rm -v "$PWD:/repo:ro" -w /repo "$(tools/ci/ci_image.sh gitleaks)" \
+  git . --config .gitleaks.toml --log-opts=origin/main..HEAD --redact
 python tools/check_release_metadata.py
 python tools/check_android_release_config.py
 shellcheck tools/ci/*.sh tools/docker/*.sh tools/*.sh
@@ -89,7 +92,20 @@ a suíte na **3.14**. Vale o piso: não use sintaxe ou tipagem indisponível em 
 8. **Actions pinadas por SHA** (`uses: owner/action@<sha40> # vX.Y.Z`) e
    imagens de ferramenta só em `.github/ci-images/Dockerfile`, lidas com
    `tools/ci/ci_image.sh`. `tests/test_ci_workflows.py` reprova tag solta,
-   secret de release fora do ambiente `release` e job fora do `ci-ok`.
+   secret de release fora do ambiente `release`, job fora do `ci-ok` e
+   `actions/checkout` sem `persist-credentials: false`; o zizmor reprova
+   injeção de template e `cooldown` do Dependabot abaixo de 7 dias.
+9. **Dependências de produção só com hash.** `requirements-runtime.txt`,
+   `deploy/docker/requirements-*.txt` e `.github/ci-tools/*.txt` são o
+   fechamento transitivo com `--hash=sha256:` e instalam com
+   `--require-hashes`. Nunca adicione uma linha sem hash nem rode
+   `pip install --upgrade` nesses caminhos: pacote novo ou versão nova exige
+   regenerar o arquivo com `uv pip compile --generate-hashes` (comando no
+   cabeçalho). O job `docker-deps` reproduz a instalação da imagem.
+10. **Segredo nunca entra em commit.** O job `secrets` (TruffleHog por commit,
+    Gitleaks na árvore) e o hook `gitleaks` do pre-commit reprovam credencial.
+    Exceção nova em `.gitleaks.toml` só com caminho **e** padrão de linha, e
+    com o motivo escrito; nunca libere um diretório inteiro.
 
 ## Quando cada gate é obrigatório
 
@@ -98,7 +114,8 @@ a suíte na **3.14**. Vale o piso: não use sintaxe ou tipagem indisponível em 
 | `src/`, `tests/`, `tools/*.py`           | `ruff check`, `ruff format --check`, `mypy src`, `pytest` com cobertura |
 | `tools/**/*.sh`                          | `shellcheck` (0.11.x)                                                   |
 | `apps/hub/**`                            | `npm run lint`, `typecheck`, `test:coverage`, `build`                   |
-| `.github/**`, `*.yml`                    | `yamllint`, `actionlint`, `pytest tests/test_ci_workflows.py`           |
+| `.github/**`, `*.yml`                    | `yamllint`, `actionlint`, `zizmor`, `pytest tests/test_ci_workflows.py` |
+| `requirements-*.txt`, `deploy/docker/`   | hashes regenerados, `pip install --require-hashes` (job `docker-deps`)  |
 | `pyproject.toml`, `CHANGELOG.md`, versão | `tools/check_release_metadata.py`                                       |
 | `apps/android/**`                        | `./gradlew testDebugUnitTest lintDebug assembleDebug --no-daemon`       |
 | `config/*.txt`                           | `python tools/ci/check_sources.py` (quando aplicável)                   |

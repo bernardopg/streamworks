@@ -36,6 +36,14 @@ repos:
       - id: check-toml
       - id: check-merge-conflict
 
+  # Segredos no que está staged, com as mesmas exceções do job `secrets` do CI
+  # (.gitleaks.toml). Barrar aqui evita que a credencial chegue ao histórico,
+  # de onde só sai reescrevendo-o.
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks
+
   # Piso de cobertura do CI (93%), medido em src/ com branch coverage.
   # `pytest` sozinho não falha por cobertura; sem este hook a suíte passa verde
   # local e o job `pytest` reprova por `--cov-fail-under=93` — a origem mais
