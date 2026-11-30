@@ -36,6 +36,12 @@ pipeline local. Testes de rede e reprodução devem usar o egress do container
 
 ## O que o CI exige (gate de merge)
 
+O CI é o **GitHub Actions** hospedado (`.github/workflows/`, detalhes em
+`docs/ci-cd-release.md`); o GitLab e o runner local foram aposentados em
+2026-11-30. Não rode CI na máquina local nem reintroduza runner próprio: os
+comandos abaixo são a reprodução local dos gates, não um substituto do check
+`CI ok` do PR.
+
 O pipeline só passa com os comandos abaixo. Rode-os **antes** de dizer que um
 trabalho terminou; eles são baratos e nenhum é opcional.
 
@@ -45,11 +51,11 @@ pytest tests -q --tb=short -W error --ignore=tests/test_benchmarks.py \
 ruff check src tests tools
 ruff format --check src tests tools
 mypy src
-yamllint .gitlab-ci.yml .gitlab/workflows .gitlab/issue_templates \
-  .gitlab/merge_request_templates
+yamllint .github
+docker run --rm -v "$PWD:/repo" -w /repo "$(tools/ci/ci_image.sh actionlint)"
 python tools/check_release_metadata.py
 python tools/check_android_release_config.py
-shellcheck tools/ci/*.sh tools/*.sh
+shellcheck tools/ci/*.sh tools/docker/*.sh tools/*.sh
 cd apps/hub && npm run lint && npm run typecheck && npm run test:coverage && npm run build
 cd apps/android && ./gradlew testDebugUnitTest lintDebug assembleDebug --no-daemon
 ```
@@ -78,7 +84,12 @@ a suíte na **3.14**. Vale o piso: não use sintaxe ou tipagem indisponível em 
    `*.tsbuildinfo`, `ruvector.db`, playlists, logs, bancos, keystores, tokens).
    `tests/test_repo_hygiene.py` cobre isso.
 7. **`yamllint` com `line-length max: 120`** e `truthy` restrito a
-   `true`/`false` — cuidado ao editar `.gitlab-ci.yml` e `.gitlab/workflows/`.
+   `true`/`false` (a chave `on:` dos workflows é liberada) — cuidado ao editar
+   `.github/`. `actionlint` também roda o ShellCheck sobre cada `run:`.
+8. **Actions pinadas por SHA** (`uses: owner/action@<sha40> # vX.Y.Z`) e
+   imagens de ferramenta só em `.github/ci-images/Dockerfile`, lidas com
+   `tools/ci/ci_image.sh`. `tests/test_ci_workflows.py` reprova tag solta,
+   secret de release fora do ambiente `release` e job fora do `ci-ok`.
 
 ## Quando cada gate é obrigatório
 
@@ -87,7 +98,7 @@ a suíte na **3.14**. Vale o piso: não use sintaxe ou tipagem indisponível em 
 | `src/`, `tests/`, `tools/*.py`           | `ruff check`, `ruff format --check`, `mypy src`, `pytest` com cobertura |
 | `tools/**/*.sh`                          | `shellcheck` (0.11.x)                                                   |
 | `apps/hub/**`                            | `npm run lint`, `typecheck`, `test:coverage`, `build`                   |
-| `.gitlab-ci.yml`, `.gitlab/**`, `*.yml`  | `yamllint`                                                              |
+| `.github/**`, `*.yml`                    | `yamllint`, `actionlint`, `pytest tests/test_ci_workflows.py`           |
 | `pyproject.toml`, `CHANGELOG.md`, versão | `tools/check_release_metadata.py`                                       |
 | `apps/android/**`                        | `./gradlew testDebugUnitTest lintDebug assembleDebug --no-daemon`       |
 | `config/*.txt`                           | `python tools/ci/check_sources.py` (quando aplicável)                   |

@@ -15,7 +15,7 @@
     "workers": 64,
     "timeout": 18,
     "progress_every": 100,
-    "input": "/home/bitter/iptv/playlists/current/normalized.m3u"
+    "input": "/home/bitter/development/streamworks/playlists/current/normalized.m3u"
   },
   "control_room": {
     "host": "127.0.0.1",

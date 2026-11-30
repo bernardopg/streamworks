@@ -1,0 +1,464 @@
+# Gate de merge: lint, tipos, testes, segurança e builds de validação.
+#
+# Roda em PR, em push no `main` e, via `workflow_call`, como primeira etapa do
+# workflow de release (a tag só publica se este gate inteiro passar). O job
+# `ci-ok` agrega todos os outros e é o único check exigido pela proteção do
+# `main`, para que adicionar ou renomear um job não exija mexer na regra.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  merge_group:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  # Em PR o commit novo invalida o anterior; no `main` e em tags cada commit
+  # precisa do próprio resultado.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+  FORCE_COLOR: "1"
+
+defaults:
+  run:
+    # `shell: bash` explícito liga `-o pipefail`: sem ele, `pytest | tee` sairia
+    # 0 com a suíte reprovada.
+    shell: bash
+
+jobs:
+  changes:
+    name: Escopo do PR
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      android: ${{ steps.scope.outputs.android }}
+    steps:
+      - id: scope
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          # Android é o job mais caro (SDK + Gradle + emulador). Em PR ele só
+          # roda quando o PR toca o app ou a própria CI; `main`, tags e
+          # dispatch rodam sempre.
+          if [ "$EVENT" != "pull_request" ]; then
+            echo "android=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          files="$(gh pr diff "$PR" --repo "$REPO" --name-only)"
+          if printf '%s\n' "$files" | grep -Eq '^(apps/android/|\.github/|tools/ci/android_)'; then
+            echo "android=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "android=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  ci-config:
+    name: Config do CI
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-python-env
+        with:
+          python-version: "3.14"
+          install: none
+      - run: python -m pip install "$(grep '^yamllint==' requirements-dev.txt)"
+      - run: yamllint .github
+      - name: actionlint
+        run: docker run --rm -v "$PWD:/repo" -w /repo "$(tools/ci/ci_image.sh actionlint)" -color
+
+  release-metadata:
+    name: Metadados de release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-python-env
+        with:
+          python-version: "3.14"
+          install: none
+      # Em tag, também confere que a tag corresponde à versão dos manifestos.
+      - run: python tools/check_release_metadata.py
+      # M2-RELEASE-CONFIG: manifest do Android. A semente do endpoint é
+      # validada no build.gradle.kts, onde a propriedade é lida.
+      - run: python tools/check_android_release_config.py
+      - run: python tools/check_agent_instructions.py
+
+  ruff:
+    name: Ruff
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-python-env
+      - run: ruff check --output-format=github src tests tools
+      - run: ruff format --check src tests tools
+
+  mypy:
+    name: Mypy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-python-env
+      - run: mypy src
+
+  shellcheck:
+    name: ShellCheck
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: |
+          docker run --rm -v "$PWD:/mnt" -w /mnt --entrypoint sh \
+            "$(tools/ci/ci_image.sh shellcheck)" -c \
+            "shellcheck --version && find tools -type f -name '*.sh' -print0 | xargs -0 -r shellcheck"
+
+  desktop-files:
+    name: Arquivos .desktop
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends desktop-file-utils
+      - run: desktop-file-validate packaging/aur/streamworks.desktop
+      # Valida o entry que `streamworks install` realmente escreve, e não uma
+      # cópia paralela que pode divergir do código.
+      - run: |
+          python3 -c "import sys; sys.path.insert(0, 'src'); import streamworks_hub;
+          open('/tmp/streamworks.desktop', 'w').write(streamworks_hub.desktop_entry())"
+          desktop-file-validate /tmp/streamworks.desktop
+
+  pytest:
+    name: Pytest 3.11 + cobertura
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # PISO da matriz suportada (`requires-python = ">=3.11"`). Este job NÃO
+      # deve seguir a versão mais nova: `pytest`, `ruff` e `mypy` usam 3.11 e
+      # são a única prova de que 3.11 continua funcionando. O topo da matriz é
+      # coberto por `pytest-versions`.
+      - uses: ./.github/actions/setup-python-env
+      - name: pytest (gate de 93% com branch coverage)
+        run: |
+          pytest tests -q --tb=short -W error \
+            --ignore=tests/test_benchmarks.py \
+            --junitxml=pytest-report.xml --cov=src --cov-branch \
+            --cov-fail-under=93 --cov-report=xml --cov-report=term | tee pytest.log
+      - if: always()
+        run: |
+          total="$(grep -E '^TOTAL' pytest.log | tail -1 || true)"
+          {
+            echo "### Cobertura Python"
+            echo
+            echo '```'
+            echo "${total:-sem linha TOTAL (a suíte não chegou ao relatório)}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pytest-report
+          path: |
+            pytest-report.xml
+            coverage.xml
+          retention-days: 7
+          if-no-files-found: ignore
+
+  pytest-versions:
+    name: Pytest 3.14
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    # `pytest` já roda a suíte e a cobertura no piso 3.11. Este job cobre só o
+    # outro extremo suportado, para não executar a mesma suíte várias vezes.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-python-env
+        with:
+          python-version: "3.14"
+      - run: python --version
+      - run: |
+          pytest tests -q --tb=short -W error \
+            --ignore=tests/test_benchmarks.py --junitxml=pytest-report.xml
+
+  python-benchmarks:
+    name: Benchmarks Python
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-python-env
+      # Gate bloqueante: a segunda amostra só roda quando a primeira falha por
+      # ruído de CPU; uma regressão real continua falhando duas vezes. Coverage
+      # instrumenta cada linha e invalidaria os limites, por isso fica de fora.
+      - run: |
+          pytest tests/test_benchmarks.py -q --tb=short -W error \
+            --junitxml=benchmark-report.xml ||
+          pytest tests/test_benchmarks.py -q --tb=short -W error \
+            --junitxml=benchmark-report.xml
+
+  eslint:
+    name: ESLint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-hub
+        with:
+          save-cache: "true"
+      - run: npm run lint
+        working-directory: apps/hub
+
+  typescript:
+    name: TypeScript
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-hub
+      - run: npm run typecheck
+        working-directory: apps/hub
+
+  vitest:
+    name: Vitest + cobertura
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-hub
+      - run: |
+          npm run test:coverage -- \
+            --reporter=default --reporter=junit \
+            --outputFile.junit=test-results/vitest-junit.xml
+        working-directory: apps/hub
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vitest-report
+          path: |
+            apps/hub/test-results/
+            apps/hub/coverage/cobertura-coverage.xml
+          retention-days: 7
+          if-no-files-found: ignore
+
+  hub-e2e:
+    name: Hub E2E (Chromium + Electron)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-hub
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            ffmpeg libgtk-3-0t64 libnotify4 libxss1 libxtst6 xauth xvfb
+          # O Ubuntu 24.04 bloqueia user namespaces sem privilégio via
+          # AppArmor, e o sandbox do Chromium/Electron depende deles.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      # `electron.launch()` do Playwright resolve o binário via
+      # `require('electron')`, que desde a v42 o baixa sob demanda na primeira
+      # chamada. Puxar aqui mantém a rede fora do cronômetro do teste e faz a
+      # falha de download aparecer como falha de setup, não como timeout.
+      - working-directory: apps/hub
+        run: |
+          npx install-electron
+          npx playwright install --with-deps chromium
+      - working-directory: apps/hub
+        run: |
+          npm run build
+          xvfb-run --auto-servernum npm run test:e2e
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: hub-e2e-results
+          path: apps/hub/test-results/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  build-hub:
+    name: Build do Hub
+    needs: [eslint, typescript, vitest]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-hub
+      - run: npm run build
+        working-directory: apps/hub
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: hub-out
+          path: apps/hub/out/
+          retention-days: 7
+
+  portable-python:
+    name: Python portátil
+    needs: [pytest]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/python-runtime/*.tar.gz
+          key: python-runtime-${{ hashFiles('requirements-runtime.txt', 'tools/prepare_python_runtime.sh') }}
+      # Monta o CPython embarcado (3.11.x) com as wheels fixas e importa o
+      # backend completo com ele, como os pacotes desktop fazem.
+      - run: sh tools/prepare_python_runtime.sh
+      - run: |
+          PYTHONPATH=src build/python-runtime/python/bin/python3 -c \
+            'import aiohttp, control_room_server; print("runtime portátil:", aiohttp.__version__)'
+
+  android-debug:
+    name: Android debug
+    needs: [changes]
+    if: needs.changes.outputs.android == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-android
+      - working-directory: apps/android
+        run: >-
+          ./gradlew testDebugUnitTest lintDebug assembleDebug
+          createDebugUnitTestCoverageReport --no-daemon
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-debug
+          path: |
+            apps/android/app/build/outputs/apk/debug/
+            apps/android/app/build/reports/lint-results-debug.html
+            apps/android/app/build/reports/coverage/
+            apps/android/app/build/test-results/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  android-emulator-smoke:
+    name: Android emulador (instrumentação)
+    needs: [changes, android-debug]
+    if: needs.changes.outputs.android == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Só é bloqueante porque há KVM: sob TCG o system_server perde
+      # package/activity ou /sdcard mesmo após boot válido. Os runners Linux
+      # hospedados expõem /dev/kvm; a regra udev libera o acesso ao usuário.
+      - name: Habilitar KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |
+            sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          # O trigger é assíncrono: sem esperar a fila do udev, o teste abaixo
+          # às vezes ainda vê o modo antigo (falha intermitente em 2026-11-30).
+          sudo udevadm settle --timeout=30
+          if [ ! -w /dev/kvm ]; then
+            ls -l /dev/kvm || echo "::error::runner sem /dev/kvm"
+            exit 1
+          fi
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            libasound2t64 libdbus-1-3 libfontconfig1 libfreetype6 libgl1 libnss3 \
+            libpulse0 libx11-6 libx11-xcb1 libxcb1 libxcomposite1 libxcursor1 \
+            libxdamage1 libxext6 libxfixes3 libxi6 libxkbcommon0 \
+            libxkbcommon-x11-0 libxkbfile1 libxrandr2 libxrender1 libxshmfence1 \
+            libxtst6
+      # API 34 é a imagem com boot provado sob KVM; API 35 continua coberta no
+      # aparelho físico. Trocar a imagem exige repetir a medição.
+      - uses: ./.github/actions/setup-android
+        with:
+          cache-key: android-sdk-emulator
+          sdk-packages: emulator system-images;android-34;default;x86_64
+      - run: |
+          adb version
+          emulator -version
+          echo no | avdmanager create avd --force --name streamworks-ci \
+            --package "system-images;android-34;default;x86_64"
+      # Compila antes do AVD: Gradle e emulador simultâneos deixavam o shell
+      # Android sem resposta e o ddmlib perdia até o nível de API do aparelho.
+      - working-directory: apps/android
+        run: ./gradlew assembleDebug assembleDebugAndroidTest --no-daemon
+      - run: tools/ci/android_emulator_boot.sh emulator.log
+      # Executa o runner de instrumentação sem UTP: o coletor do Gradle tenta
+      # montar /sdcard e é instável no AVD.
+      - run: |
+          adb install -r -t apps/android/app/build/outputs/apk/debug/app-debug.apk
+          adb install -r -t \
+            apps/android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          adb shell am instrument -w \
+            com.streamworks.android.test/androidx.test.runner.AndroidJUnitRunner |
+            tee instrumentation.log
+          # `am instrument` sai 0 mesmo com teste reprovado, então o resultado
+          # vem do log. `INSTRUMENTATION_CODE` só existe no formato cru (`-r`);
+          # aqui a saída é legível, e nela `OK (N tests)` some tanto em falha
+          # quanto em crash do processo. Aceitar N positivo evita quebrar o
+          # gate ao ampliar a suíte.
+          grep -Eq '^OK \([1-9][0-9]* tests?\)$' instrumentation.log
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-emulator-smoke
+          path: |
+            emulator.log
+            instrumentation.log
+          retention-days: 7
+          if-no-files-found: ignore
+
+  audit:
+    name: Auditoria
+    uses: ./.github/workflows/audit.yml
+
+  ci-ok:
+    name: CI ok
+    if: always()
+    needs:
+      - changes
+      - ci-config
+      - release-metadata
+      - ruff
+      - mypy
+      - shellcheck
+      - desktop-files
+      - pytest
+      - pytest-versions
+      - python-benchmarks
+      - eslint
+      - typescript
+      - vitest
+      - hub-e2e
+      - build-hub
+      - portable-python
+      - android-debug
+      - android-emulator-smoke
+      - audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      # `skipped` é aceito: os jobs Android pulam em PR que não toca o app.
+      - env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          printf '%s' "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          if printf '%s' "$RESULTS" |
+            jq -e 'to_entries | map(.value.result) | any(. == "failure" or . == "cancelled")' >/dev/null; then
+            echo "::error::algum job obrigatório falhou ou foi cancelado"
+            exit 1
+          fi

@@ -10,11 +10,11 @@
 
 ## Relatar uma vulnerabilidade
 
-Não publique vulnerabilidades em issues, discussões ou merge requests
-públicos. No projeto GitLab, abra uma
-[nova issue](https://gitlab.com/bernardopg/streamworks/-/issues/new), marque-a
-como **confidencial antes de enviar** e inclua somente as pessoas necessárias.
-Se não tiver acesso ao projeto privado, envie o relato para
+Não publique vulnerabilidades em issues, discussões ou pull requests
+públicos. Use o relato privado do GitHub:
+[Security → Report a vulnerability](https://github.com/bernardopg/streamworks/security/advisories/new).
+O relato fica visível só para o mantenedor até a divulgação coordenada. Se não
+puder usar o GitHub, envie o relato para
 [bernardopgomes@hotmail.com](mailto:bernardopgomes@hotmail.com) com o assunto
 `[StreamWorks Security]`.
 

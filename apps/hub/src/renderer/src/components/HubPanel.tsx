@@ -18,7 +18,7 @@ import BrandMark from './BrandMark'
 import CategoryRow from './CategoryRow'
 
 export const VERSION = '1.15.0'
-const ANDROID_GUIDE = 'https://gitlab.com/bernardopg/streamworks/-/blob/main/docs/platforms/android.md'
+const ANDROID_GUIDE = 'https://github.com/bernardopg/streamworks/blob/main/docs/platforms/android.md'
 
 interface Props {
   backendReady: boolean

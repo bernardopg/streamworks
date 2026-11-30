@@ -2,8 +2,8 @@
 
 Este setup substitui o antigo droplet por uma stack no host Arch Linux e mantém
 os dados operacionais recuperados fora da imagem. Ele cobre pipeline agendado,
-full-validation, catálogo, playlists, dashboard, Tor opcional, bot Telegram,
-gateway HTTP e GitLab Runner com KVM.
+full-validation, catálogo, playlists, dashboard, Tor opcional, bot Telegram e
+gateway HTTP. O CI não roda aqui: é o GitHub Actions hospedado.
 
 ## Capacidade validada neste host
 
@@ -13,10 +13,7 @@ gateway HTTP e GitLab Runner com KVM.
 - Docker 29.7.2, ffmpeg 9.0.1, Tailscale e `/dev/kvm` disponíveis.
 
 É capacidade muito superior ao droplet antigo (2 vCPU/4 GiB/80 GiB). O
-`scheduler` recebe até 10 CPUs/30 GiB. O runner aceita dois jobs simultâneos,
-com teto de 5 CPUs/10 GiB por job. Isso corrige a configuração antiga
-`concurrent=1` sem estrangular Vitest: três jobs limitados a 3 CPUs causaram
-timeouts nos testes de UI durante a validação inicial.
+`scheduler` recebe até 10 CPUs/30 GiB.
 
 ## Pacotes do host
 
@@ -29,8 +26,7 @@ sudo systemctl enable --now docker tailscaled
 ```
 
 As dependências Python da aplicação, aiohttp, ffmpeg, curl, jq, cron e Tor ficam
-dentro da imagem. O
-Android Emulator dos jobs recebe `/dev/kvm` sem tornar o runner privilegiado.
+dentro da imagem.
 
 ## Estado recuperado
 
@@ -74,7 +70,7 @@ nos dados recuperados; atualize os consumidores para os tokens gerados. Preencha
 docker compose --profile telegram up -d telegram-bot
 ```
 
-Nunca versione `.env` nem `runner/config/config.toml`.
+Nunca versione `.env`.
 
 ## Serviços
 
@@ -85,7 +81,6 @@ Nunca versione `.env` nem `runner/config/config.toml`.
 | `gateway` | playlists/dashboard protegidos por token e três rotas read-only do catálogo em `127.0.0.1:8080` |
 | `tor` | SOCKS5 interno para o preset Tor; o daily normal continua com saída direta |
 | `telegram-bot` | perfil opcional `telegram` |
-| `gitlab-runner` | perfil opcional `ci`, executor Docker e `/dev/kvm` |
 
 Comandos operacionais:
 
@@ -204,8 +199,8 @@ ligado. Se o Mullvad mudar essa política, ajustar `forward-addr` no
 
 - O DNS embutido do Docker (`127.0.0.11`) continua respondendo pelos nomes de
   serviço do compose (`tor`, `control-room`, ...); o `dns: 172.28.0.53` nos
-  serviços troca apenas o upstream dele. O `gateway` e o `gitlab-runner` não
-  herdam a âncora e seguem pelo padrão.
+  serviços troca apenas o upstream dele. O `gateway` não herda a âncora e segue
+  pelo padrão.
 - `IPTV_DNS_NAMESERVERS=auto` (em `deploy/docker/.env`) liga o resolvedor
   assíncrono `aiodns` no lugar do `ThreadedResolver` bloqueante do aiohttp.
   Nunca aponte a variável para `172.28.0.53`: isso burlaria o `127.0.0.11` e
@@ -368,37 +363,44 @@ tailscale ping -c 3 <peer> && tailscale status
 sudo systemctl stop mullvad-rollback.timer   # só se tudo respondeu
 ```
 
-## GitLab Runner
+## CI fora do host
 
-O runner antigo `streamworks-local-docker` (ID 54297080) estava `stale`; seu
-token não foi recuperado e o cadastro foi removido depois da substituição. A
-instalação local criou o runner `streamworks-local-docker-arch` (ID 55895419),
-GitLab Runner 19.3.1, online, com tags `ci,kvm` e `run_untagged=false`.
+Desde 2026-11-30 nenhum job de CI roda nesta máquina: o CI é o GitHub Actions
+hospedado ([CI/CD e releases](../ci-cd-release.md)), inclusive o smoke do
+emulador Android, que usa o KVM dos runners do GitHub. O serviço
+`gitlab-runner` (perfil `ci`), `tools/docker/setup_gitlab_runner.sh` e o
+cadastro `streamworks-local-docker-arch` (ID 55895419) no GitLab foram
+removidos; o contêiner e a configuração com o token do runner foram apagados
+do host. O executor montava o socket Docker do host, o que equivalia a acesso
+root para qualquer job — mais um motivo para não reinstalá-lo.
 
-Para recriar o cadastro no futuro, crie um project runner no GitLab com essas
-tags, copie o token `glrt-...` e execute:
+## Limpeza do host
 
-```bash
-GITLAB_RUNNER_TOKEN='glrt-...' tools/docker/setup_gitlab_runner.sh
-cd deploy/docker
-docker compose --profile ci ps
-docker compose --profile ci logs -f gitlab-runner
+O timer de usuário `streamworks-docker-cleanup` executa
+`tools/docker/host_cleanup.sh` diariamente: remove imagens sem tag além das
+duas mais novas por repositório e tags `streamworks-local` além das três mais
+novas. A imagem em uso pelos contêineres nunca é removida. Use `--dry-run`
+para conferir antes. As units ficam em `~/.config/systemd/user/`:
+
+```ini
+# streamworks-docker-cleanup.service
+[Unit]
+Description=Limpeza diária das imagens do backend Docker do StreamWorks
+
+[Service]
+Type=oneshot
+ExecStart=%h/development/streamworks/tools/docker/host_cleanup.sh
+Nice=19
+IOSchedulingClass=idle
+
+# streamworks-docker-cleanup.timer
+[Timer]
+OnCalendar=daily
+Persistent=true
+
+[Install]
+WantedBy=timers.target
 ```
-
-A configuração fica em `deploy/docker/runner/config/config.toml`. O executor usa
-o socket Docker do host; isso equivale a acesso root ao host. Aceite somente
-jobs do projeto confiável e mantenha branches/tags protegidas para segredos de
-release.
-
-O runner e os containers de job resolvem nomes pelo Unbound (`172.28.0.53`):
-o serviço tem `dns:` no `compose.yml`, e os jobs rodam em
-`network_mode = "streamworks_default"` com `dns = ["172.28.0.53"]` no
-`config.toml`. O `/etc/docker/daemon.json` do host lista `10.64.0.1` (DNS do
-Mullvad) antes de `1.1.1.1`; com a VPN desligada, cada consulta esperava 5 s
-pelo primeiro e o `npx playwright install` do `hub-e2e` estourava o limite de
-30 s. Não resolva isso com `dns-opts timeout:1` no daemon: o DNS embutido
-(`127.0.0.11`) das redes do compose deixa de alcançar o failover e o runner
-perde `gitlab.com` (medido em 2026-09-29).
 
 ## Backup e recuperação
 

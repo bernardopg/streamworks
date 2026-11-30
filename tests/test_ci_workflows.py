@@ -1,97 +1,207 @@
-"""Regras de coerência dos workflows do GitLab CI."""
+"""Regras de coerência dos workflows do GitHub Actions."""
 
 from __future__ import annotations
 
-import json
+import re
 from pathlib import Path
+from typing import Any
 
-WORKFLOWS = Path(__file__).resolve().parents[1] / ".gitlab" / "workflows"
+import yaml
+
+ROOT = Path(__file__).resolve().parents[1]
+GITHUB = ROOT / ".github"
+WORKFLOWS = GITHUB / "workflows"
+ACTIONS = GITHUB / "actions"
+CI_IMAGES = GITHUB / "ci-images" / "Dockerfile"
+RELEASE_SECRETS = {
+    "ANDROID_RELEASE_KEYSTORE_BASE64",
+    "STREAMWORKS_STORE_PASSWORD",
+    "STREAMWORKS_KEY_ALIAS",
+    "STREAMWORKS_KEY_PASSWORD",
+    "AUR_SSH_PRIVATE_KEY_B64",
+    "AUR_SSH_KNOWN_HOSTS",
+    "RELEASE_GPG_PRIVATE_KEY_B64",
+    "RELEASE_GPG_PASSPHRASE",
+}
 
 
-def test_scheduled_pipeline_only_runs_scheduled_jobs() -> None:
-    """Schedules não devem repetir todo o gate de push só para rodar Renovate."""
-    root_ci = (WORKFLOWS.parents[1] / ".gitlab-ci.yml").read_text(encoding="utf-8")
-    base = (WORKFLOWS / "base.yml").read_text(encoding="utf-8")
-    security = (WORKFLOWS / "security.yml").read_text(encoding="utf-8")
-    schedule_rule = '- if: $CI_PIPELINE_SOURCE == "schedule"'
-    skip_schedule = '- if: $CI_PIPELINE_SOURCE == "schedule"\n      when: never'
+def _load(path: Path) -> dict[str, Any]:
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    assert isinstance(data, dict), path
+    # PyYAML (YAML 1.1) lê a chave `on` como booleano.
+    if True in data:
+        data["on"] = data.pop(True)
+    return data
 
-    quality_rules = base.split(".rules:quality:", 1)[1].split("\n\n", 1)[0]
-    android_rules = base.split(".rules:android:", 1)[1].split("\n\n", 1)[0]
-    emulator_rules = (
-        (WORKFLOWS / "tests.yml")
-        .read_text(encoding="utf-8")
-        .split("android-emulator-smoke:", 1)[1]
-        .split("rules:", 1)[1]
-        .split("script:", 1)[0]
+
+def _workflow_files() -> list[Path]:
+    return sorted(WORKFLOWS.glob("*.yml"))
+
+
+def _action_files() -> list[Path]:
+    return sorted(ACTIONS.glob("*/action.yml"))
+
+
+def _code_lines(path: Path) -> list[str]:
+    """Linhas sem comentários: eles citam o padrão errado para explicar o certo."""
+    return [
+        line
+        for line in path.read_text(encoding="utf-8").splitlines()
+        if not line.lstrip().startswith("#")
+    ]
+
+
+def _ci_jobs() -> dict[str, Any]:
+    jobs = _load(WORKFLOWS / "ci.yml")["jobs"]
+    assert isinstance(jobs, dict)
+    return jobs
+
+
+def _ci_image_stages() -> dict[str, str]:
+    stages: dict[str, str] = {}
+    for line in CI_IMAGES.read_text(encoding="utf-8").splitlines():
+        match = re.match(r"^FROM\s+(\S+)\s+AS\s+(\S+)\s*$", line, flags=re.IGNORECASE)
+        if match:
+            stages[match.group(2)] = match.group(1)
+    return stages
+
+
+def test_every_remote_action_is_pinned_by_commit_sha() -> None:
+    """Tag de action é mutável; só o SHA garante o código que roda com os secrets.
+
+    O comentário `# vX.Y.Z` na mesma linha é o que o Dependabot atualiza junto.
+    """
+    pinned = re.compile(r"^[\w.-]+/[\w./-]+@[0-9a-f]{40} # v\d+(\.\d+)*$")
+    for path in [*_workflow_files(), *_action_files()]:
+        for line in _code_lines(path):
+            match = re.search(r"\buses:\s*(\S.*)$", line)
+            if not match:
+                continue
+            ref = match.group(1).strip()
+            if ref.startswith("./"):
+                continue
+            assert pinned.match(ref), f"{path.name}: action sem pin por SHA: {ref}"
+
+
+def test_workflows_default_to_read_only_token() -> None:
+    for path in _workflow_files():
+        permissions = _load(path).get("permissions")
+        assert permissions in ({"contents": "read"}, "read-all"), (
+            f"{path.name}: permissions de topo precisa ser só leitura"
+        )
+
+
+def test_ci_gate_aggregates_every_job() -> None:
+    """`CI ok` é o único check exigido no `main`; um job fora dele não bloqueia."""
+    jobs = _ci_jobs()
+    gate = jobs["ci-ok"]
+    assert gate["if"] == "always()"
+    assert set(gate["needs"]) == set(jobs) - {"ci-ok"}
+
+
+def test_ci_runs_with_pipefail() -> None:
+    """Sem `shell: bash` explícito, `pytest | tee` mascararia a reprovação."""
+    for name in ("ci.yml", "audit.yml", "release.yml"):
+        workflow = _load(WORKFLOWS / name)
+        assert workflow["defaults"]["run"]["shell"] == "bash", name
+
+
+def test_schedule_runs_only_the_audit_not_the_whole_gate() -> None:
+    """A agenda semanal procura CVE nova; repetir a suíte inteira não acha nada."""
+    assert "schedule" not in _load(WORKFLOWS / "ci.yml")["on"]
+    audit = _load(WORKFLOWS / "audit.yml")
+    assert audit["on"]["schedule"]
+    assert "workflow_call" in audit["on"]
+    assert _ci_jobs()["audit"]["uses"] == "./.github/workflows/audit.yml"
+
+
+def test_release_reuses_the_full_ci_gate() -> None:
+    release = _load(WORKFLOWS / "release.yml")
+    assert release["on"]["push"]["tags"] == ["v[0-9]+.[0-9]+.[0-9]+"]
+    assert release["jobs"]["ci"]["uses"] == "./.github/workflows/ci.yml"
+    assert "workflow_call" in _load(WORKFLOWS / "ci.yml")["on"]
+    for name in ("package-linux", "package-android"):
+        assert "ci" in release["jobs"][name]["needs"], name
+    # Uma release pela metade é pior que esperar.
+    assert release["concurrency"]["cancel-in-progress"] is False
+
+
+def test_release_secrets_only_reach_jobs_in_the_release_environment() -> None:
+    """O ambiente `release` só libera tags `v*.*.*` e o `main`, nunca um PR."""
+    for path in _workflow_files():
+        for name, job in _load(path)["jobs"].items():
+            text = yaml.safe_dump(job)
+            used = {secret for secret in RELEASE_SECRETS if secret in text}
+            if used:
+                assert job.get("environment") == "release", (
+                    f"{path.name}:{name} usa {sorted(used)} fora do ambiente release"
+                )
+
+
+def test_dry_run_never_publishes() -> None:
+    jobs = _load(WORKFLOWS / "release.yml")["jobs"]
+    assert jobs["publish-release"]["if"] == "needs.prepare.outputs.publish == 'true'"
+    aur = yaml.safe_dump(jobs["publish-aur"])
+    assert "git push origin master" in aur
+    push_step = next(
+        step
+        for step in jobs["publish-aur"]["steps"]
+        if "git push" in step.get("run", "")
     )
-
-    workflow = root_ci.split("workflow:", 1)[1].split("stages:", 1)[0]
-    assert schedule_rule in workflow
-    assert skip_schedule in quality_rules
-    assert skip_schedule in android_rules
-    assert skip_schedule in emulator_rules
-    assert security.count("rules: !reference [.rules:quality, rules]") >= 2
+    assert push_step["if"] == "env.PUBLISH == 'true'"
 
 
-def test_runner_tags_keep_shared_minutes_for_renovate_only() -> None:
-    root_ci = (WORKFLOWS.parents[1] / ".gitlab-ci.yml").read_text(encoding="utf-8")
-    dependencies = (WORKFLOWS / "dependencies.yml").read_text(encoding="utf-8")
-    tests = (WORKFLOWS / "tests.yml").read_text(encoding="utf-8")
-
-    default = root_ci.split("default:", 1)[1]
-    renovate = dependencies.split("renovate:", 1)[1]
-    emulator = tests.split("android-emulator-smoke:", 1)[1]
-
-    assert "tags:\n    - ci" in default
-    assert 'tags: ["saas-linux-small-amd64"]' in renovate
-    assert "$RENOVATE_TOKEN" not in renovate
-    assert 'tags: ["kvm"]' in emulator
+def test_android_debug_starts_without_waiting_for_lint() -> None:
+    jobs = _ci_jobs()
+    assert jobs["android-debug"]["needs"] == ["changes"]
+    assert set(jobs["android-emulator-smoke"]["needs"]) == {"changes", "android-debug"}
 
 
-def test_renovate_branch_push_does_not_duplicate_merge_request_pipeline() -> None:
-    root_ci = (WORKFLOWS.parents[1] / ".gitlab-ci.yml").read_text(encoding="utf-8")
-    workflow = root_ci.split("workflow:", 1)[1].split("stages:", 1)[0]
-
-    assert (
-        '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH =~ /^renovate\\//'
-        in workflow
+def test_python_floor_and_top_of_matrix() -> None:
+    """3.11 é o piso de `requires-python`; 3.14 é o topo coberto à parte."""
+    action = _load(ACTIONS / "setup-python-env" / "action.yml")
+    assert action["inputs"]["python-version"]["default"] == "3.11"
+    jobs = _ci_jobs()
+    for name in ("pytest", "ruff", "mypy", "python-benchmarks"):
+        steps = jobs[name]["steps"]
+        setup = next(
+            s for s in steps if s.get("uses") == "./.github/actions/setup-python-env"
+        )
+        assert "python-version" not in setup.get("with", {}), name
+    versions = jobs["pytest-versions"]
+    assert "strategy" not in versions
+    setup = next(
+        s
+        for s in versions["steps"]
+        if s.get("uses") == "./.github/actions/setup-python-env"
     )
-
-
-def test_npm_cache_has_only_one_concurrent_writer() -> None:
-    base = (WORKFLOWS / "base.yml").read_text(encoding="utf-8")
-    quality = (WORKFLOWS / "quality.yml").read_text(encoding="utf-8")
-    node_base = base.split(".node-base:", 1)[1].split(".android-base:", 1)[0]
-    eslint = quality.split("eslint:", 1)[1].split("typescript:", 1)[0]
-
-    assert "policy: pull\n" in node_base
-    assert "policy: pull-push" in eslint
-
-
-def test_android_debug_starts_without_waiting_for_lint_stage() -> None:
-    tests = (WORKFLOWS / "tests.yml").read_text(encoding="utf-8")
-    android_debug = tests.split("android-debug:", 1)[1].split(
-        "android-emulator-smoke:", 1
-    )[0]
-
-    assert "needs: []" in android_debug
-
-
-def test_python_version_job_only_tests_the_uncovered_endpoint() -> None:
-    tests = (WORKFLOWS / "tests.yml").read_text(encoding="utf-8")
-    versions = tests.split("pytest-versions:", 1)[1].split("python-benchmarks:", 1)[0]
-
-    assert "parallel:" not in versions
-    assert "python:3.14-slim" in versions
+    assert setup["with"]["python-version"] == "3.14"
 
 
 def test_python_benchmark_retries_noise_without_weakening_limits() -> None:
-    tests = (WORKFLOWS / "tests.yml").read_text(encoding="utf-8")
-    benchmark = tests.split("python-benchmarks:", 1)[1].split("vitest:", 1)[0]
+    step = _ci_jobs()["python-benchmarks"]["steps"][-1]["run"]
+    assert step.count("pytest tests/test_benchmarks.py") == 2
+    assert "||" in step
+    assert "--cov" not in step
 
-    assert benchmark.count("pytest tests/test_benchmarks.py") == 2
-    assert "||" in benchmark
+
+def test_coverage_gate_is_enforced_in_ci() -> None:
+    run = "\n".join(step.get("run", "") for step in _ci_jobs()["pytest"]["steps"])
+    assert "--cov-fail-under=93" in run
+    assert "--cov-branch" in run
+    assert "-W error" in run
+
+
+def test_bun_cache_has_a_single_writer() -> None:
+    writers = []
+    for path in _workflow_files():
+        for name, job in _load(path)["jobs"].items():
+            for step in job.get("steps", []):
+                if step.get("uses") != "./.github/actions/setup-hub":
+                    continue
+                if step.get("with", {}).get("save-cache") == "true":
+                    writers.append(f"{path.name}:{name}")
+    assert writers == ["ci.yml:eslint"]
 
 
 def test_instrumentation_guard_matches_am_instrument_format() -> None:
@@ -100,19 +210,12 @@ def test_instrumentation_guard_matches_am_instrument_format() -> None:
     Sem `-r` a saída é legível e o grep nunca casa, reprovando um job cujos
     testes passaram — foi exatamente o que derrubou `android-emulator-smoke`.
     """
-    for workflow in sorted(WORKFLOWS.glob("*.yml")):
-        # Comentários citam o guard errado para explicar por que ele saiu.
-        text = "\n".join(
-            line
-            for line in workflow.read_text(encoding="utf-8").splitlines()
-            if not line.lstrip().startswith("#")
-        )
-        if "am instrument" not in text:
-            continue
-        if "am instrument -r" in text or "am instrument\n      -r" in text:
+    for path in _workflow_files():
+        text = "\n".join(_code_lines(path))
+        if "am instrument" not in text or re.search(r"am instrument\s+-r", text):
             continue
         assert "INSTRUMENTATION_CODE" not in text, (
-            f"{workflow.name} verifica INSTRUMENTATION_CODE sem `am instrument -r`"
+            f"{path.name} verifica INSTRUMENTATION_CODE sem `am instrument -r`"
         )
 
 
@@ -121,34 +224,74 @@ def test_shellcheck_is_pinned_and_never_installed_from_apt() -> None:
 
     A divergência já reprovou a tag `v1.1.15` num SC2015 que passava local.
     """
-    quality = (WORKFLOWS / "quality.yml").read_text(encoding="utf-8")
-
-    assert "koalaman/shellcheck-alpine:v0.11" in quality
-    for workflow in sorted(WORKFLOWS.glob("*.yml")):
-        for line in workflow.read_text(encoding="utf-8").splitlines():
-            if line.lstrip().startswith("#") or "apt-get install" not in line:
-                continue
-            assert "shellcheck" not in line, (
-                f"{workflow.name} instala shellcheck via apt em vez da imagem pinada"
-            )
-
-
-def test_renovate_sees_the_workflow_images_and_has_no_removed_presets() -> None:
-    """C9: o `gitlabci` default só casa `.gitlab-ci.yml`.
-
-    As imagens pinadas por digest vivem em `.gitlab/workflows/*.yml` e nunca
-    eram atualizadas. Os presets `:prHourlyLimit2`/`:prConcurrentLimit4` foram
-    removidos do Renovate e travavam o bot inteiro.
-    """
-    config = json.loads(
-        (WORKFLOWS.parents[1] / "renovate.json").read_text(encoding="utf-8")
+    assert _ci_image_stages()["shellcheck"].startswith(
+        "koalaman/shellcheck-alpine:v0.11"
     )
+    for path in [*_workflow_files(), *_action_files()]:
+        for line in _code_lines(path):
+            if "apt-get install" in line or "pacman -S" in line:
+                assert "shellcheck" not in line, f"{path.name} instala shellcheck"
 
-    patterns = config["gitlabci"]["managerFilePatterns"]
-    assert any("workflows" in pattern for pattern in patterns)
-    assert config["prHourlyLimit"] == 2
-    assert config["prConcurrentLimit"] == 4
-    assert config["dependencyDashboard"] is True
-    removed = {":prHourlyLimit2", ":prConcurrentLimit4"}
-    assert removed.isdisjoint(config["extends"])
-    assert "prPriority" not in config
+
+def test_ci_images_are_pinned_by_digest_and_referenced_stages_exist() -> None:
+    """O Dependabot atualiza tag e digest; uma tag solta mudaria a toolchain."""
+    stages = _ci_image_stages()
+    assert stages
+    for name, image in stages.items():
+        assert re.search(r":[^@]+@sha256:[0-9a-f]{64}$", image), f"{name}: {image}"
+    used = set()
+    for path in _workflow_files():
+        used |= set(
+            re.findall(r"ci_image\.sh ([\w-]+)", path.read_text(encoding="utf-8"))
+        )
+    assert used
+    assert used <= set(stages), f"estágios ausentes: {sorted(used - set(stages))}"
+
+
+def test_dependabot_covers_every_manifest_and_keeps_renovate_rules() -> None:
+    config = _load(GITHUB / "dependabot.yml")
+    updates = config["updates"]
+    covered = set()
+    for update in updates:
+        for directory in update.get("directories", [update.get("directory")]):
+            covered.add((update["package-ecosystem"], directory))
+    for expected in (
+        ("pip", "/"),
+        ("pip", "/deploy/docker"),
+        ("bun", "/apps/hub"),
+        ("gradle", "/apps/android"),
+        ("github-actions", "/"),
+        ("github-actions", "/.github/actions/*"),
+        ("docker", "/.github/ci-images"),
+        ("docker", "/deploy/docker"),
+        ("docker-compose", "/deploy/docker"),
+    ):
+        assert expected in covered, expected
+
+    bun = next(u for u in updates if u["package-ecosystem"] == "bun")
+    assert {
+        "dependency-name": "typescript",
+        "update-types": ["version-update:semver-major"],
+    } in (bun["ignore"])
+    assert "electron" in bun["groups"]["electron"]["patterns"]
+    pip = next(
+        u for u in updates if u["package-ecosystem"] == "pip" and u["directory"] == "/"
+    )
+    assert pip["groups"]["python-dev-deps"]["update-types"] == ["minor", "patch"]
+
+
+def test_automerge_only_merges_low_risk_dependabot_groups() -> None:
+    workflow = (WORKFLOWS / "dependabot-automerge.yml").read_text(encoding="utf-8")
+    job = _load(WORKFLOWS / "dependabot-automerge.yml")["jobs"]["automerge"]
+    assert job["if"] == "github.event.pull_request.user.login == 'dependabot[bot]'"
+    assert "semver-major" in workflow
+    assert "--auto" in workflow
+    groups = re.search(r"fromJSON\('(\[.*?\])'\)", workflow)
+    assert groups is not None
+    assert set(yaml.safe_load(groups.group(1))) == {"python-dev-deps", "npm-dev-deps"}
+
+
+def test_gitlab_ci_is_gone() -> None:
+    """A migração para o GitHub é completa: nada de pipeline paralelo esquecido."""
+    for legacy in (".gitlab-ci.yml", ".gitlab", "renovate.json"):
+        assert not (ROOT / legacy).exists(), legacy

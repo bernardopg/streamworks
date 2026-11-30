@@ -7,6 +7,32 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Alterado
+
+- Repositório, issues e releases migrados do GitLab para o GitHub
+  (`github.com/bernardopg/streamworks`), agora público. O CI passou a rodar no
+  GitHub Actions hospedado: gate `CI ok` em PR e no `main` (mesmos jobs do
+  GitLab CI, incluindo o smoke do emulador Android com KVM), auditoria semanal,
+  CodeQL, dependency review e OpenSSF Scorecard. A release por tag reaproveita
+  o gate inteiro, assina APK/AAB e `SHA256SUMS`, gera atestação SLSA, publica a
+  GitHub Release e atualiza o AUR; `workflow_dispatch` ensaia tudo sem
+  publicar.
+- Dependabot substitui o Renovate, com os mesmos agrupamentos e auto-merge só
+  para patch/minor de ferramentas de desenvolvimento.
+- O `PKGBUILD` do AUR baixa o AppImage e a assinatura da GitHub Release; as
+  releases v1.13.0 a v1.15.0 foram copiadas do espelho público do GitLab com
+  os mesmos arquivos.
+- Secrets de release ficam no ambiente `release`, liberado só para tags
+  `v*.*.*` e para o `main`.
+
+### Removido
+
+- GitLab CI (`.gitlab-ci.yml`, `.gitlab/`), Renovate, poda de releases do
+  Package Registry (`tools/ci/prune_releases.py`) e o GitLab Runner Docker
+  local (serviço `gitlab-runner`, `tools/docker/setup_gitlab_runner.sh`).
+  `tools/ci/host_ci_cleanup.sh` virou `tools/docker/host_cleanup.sh`, só com a
+  limpeza de imagens do backend.
+
 ## [1.15.0] - 2026-11-16
 
 ### Adicionado

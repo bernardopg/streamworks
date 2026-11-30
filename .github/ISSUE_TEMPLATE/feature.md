@@ -1,3 +1,9 @@
+---
+name: Funcionalidade
+about: Proposta de nova funcionalidade ou melhoria
+labels: [enhancement]
+---
+
 ## Problema
 
 Qual necessidade esta proposta resolve?

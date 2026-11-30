@@ -5,10 +5,10 @@
   "description": "StreamWorks Hub — unified desktop, web and operations launcher",
   "author": "Bernardo Pinto Gomes",
   "license": "MIT",
-  "homepage": "https://gitlab.com/bernardopg/streamworks",
+  "homepage": "https://github.com/bernardopg/streamworks",
   "repository": {
     "type": "git",
-    "url": "https://gitlab.com/bernardopg/streamworks.git"
+    "url": "https://github.com/bernardopg/streamworks.git"
   },
   "type": "module",
   "packageManager": "bun@1.4.4",
@@ -68,6 +68,7 @@
     "vitest": "^5.1.0"
   },
   "build": {
+    "publish": null,
     "appId": "com.streamworks.hub",
     "icon": "build/icons",
     "productName": "StreamWorks Hub",

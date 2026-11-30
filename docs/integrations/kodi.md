@@ -3,7 +3,7 @@
 Este projeto centraliza a configuração do Kodi para consumir a playlist validada em:
 
 ```text
-/home/bitter/iptv/playlists/current/functional.m3u
+/home/bitter/development/streamworks/playlists/current/functional.m3u
 ```
 
 O add-on usado é o `pvr.iptvsimple` / IPTV Simple Client. Ele lê M3U, XMLTV/EPG e logos de canal a partir dos metadados da playlist.
@@ -37,7 +37,7 @@ A configuração do add-on foi escrita em:
 Ela aponta para:
 
 ```text
-M3U: /home/bitter/iptv/playlists/current/functional.m3u
+M3U: /home/bitter/development/streamworks/playlists/current/functional.m3u
 EPG: https://iptv-epg.org/files/epg-br.xml.gz
 ```
 
@@ -57,28 +57,28 @@ EPG: 9 canais carregados
 Diagnosticar Kodi e add-ons:
 
 ```bash
-cd /home/bitter/iptv
+cd /home/bitter/development/streamworks
 streamworks kodi-status
 ```
 
 Instalar o `pvr.iptvsimple` compilado no perfil local do Kodi:
 
 ```bash
-cd /home/bitter/iptv
+cd /home/bitter/development/streamworks
 streamworks kodi-install-addon
 ```
 
 Instalar os `inputstream.*` compilados no perfil local do Kodi:
 
 ```bash
-cd /home/bitter/iptv
+cd /home/bitter/development/streamworks
 streamworks kodi-install-inputstreams
 ```
 
 Regravar apenas a configuração M3U/EPG do add-on:
 
 ```bash
-cd /home/bitter/iptv
+cd /home/bitter/development/streamworks
 streamworks kodi-addon
 ```
 
@@ -86,7 +86,7 @@ Usar uma playlist em NAS/servidor remoto, sem depender do filesystem local do
 host que roda o Kodi:
 
 ```bash
-cd /home/bitter/iptv
+cd /home/bitter/development/streamworks
 streamworks kodi-addon --url smb://nas.local/media/iptv/functional.m3u
 ```
 
@@ -94,7 +94,7 @@ Usar o StreamWorks como origem HTTP da playlist para um Kodi em outra máquina d
 rede. O servidor precisa estar acessível pelo IP informado:
 
 ```bash
-cd /home/bitter/iptv
+cd /home/bitter/development/streamworks
 streamworks control-room --host 0.0.0.0 --no-open
 streamworks kodi-setup --remote --control-room-url http://192.168.1.10:8472/
 ```
@@ -105,7 +105,7 @@ aceitos: `http`, `https`, `smb`, `nfs` e `upnp`.
 Configurar e abrir o Kodi:
 
 ```bash
-cd /home/bitter/iptv
+cd /home/bitter/development/streamworks
 streamworks kodi-setup
 ```
 
@@ -132,7 +132,7 @@ cmake --build /home/bitter/git-clones/pvr.iptvsimple/build-omega --parallel "$(n
 Depois copie para o Kodi com:
 
 ```bash
-cd /home/bitter/iptv
+cd /home/bitter/development/streamworks
 streamworks kodi-install-addon
 ```
 
@@ -163,7 +163,7 @@ cmake --build /home/bitter/git-clones/inputstreams-build-omega --parallel "$(npr
 Depois instale no Kodi com:
 
 ```bash
-cd /home/bitter/iptv
+cd /home/bitter/development/streamworks
 streamworks kodi-install-inputstreams
 ```
 

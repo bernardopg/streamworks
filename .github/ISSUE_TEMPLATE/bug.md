@@ -1,3 +1,9 @@
+---
+name: Bug
+about: Comportamento incorreto, crash ou regressão
+labels: [bug]
+---
+
 ## Resumo
 
 Descreva o comportamento observado e o impacto.

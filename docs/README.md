@@ -24,7 +24,7 @@ contém somente instalação, visão geral e comandos de entrada.
 - [Contratos do catálogo](reference/catalog-contracts.md) — versões, compatibilidade e matriz de testes.
 - [Ícones e identidade visual](reference/icons.md) — mestres SVG/PNG, pipeline e adaptive icons.
 - [Catálogo e snapshots](operations/catalog.md) — integridade, retenção, cutover e recuperação.
-- [Stack Docker local](operations/docker-local.md) — substituição do droplet, estado recuperado, HTTPS e GitLab Runner.
+- [Stack Docker local](operations/docker-local.md) — substituição do droplet, estado recuperado, HTTPS e limpeza do host.
 - [Dashboard do control-room](operations/control-room.md) — navegação, layout responsivo e testes de browser.
 - [Observabilidade](operations/observability.md) — Telegram, watchdog, métricas e diagnóstico.
 - [Kodi](integrations/kodi.md) — IPTV Simple e inputstreams.

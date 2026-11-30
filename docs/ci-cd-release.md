@@ -1,45 +1,63 @@
 # CI/CD e releases
 
-O GitLab CI valida o mesmo conjunto de componentes usado localmente e publica
-artefatos somente a partir de tags SemVer (`vMAJOR.MINOR.PATCH`). O arquivo
-`.gitlab-ci.yml` é o ponto de entrada; as definições ficam separadas em
-`.gitlab/workflows/` para manter a raiz legível:
+O CI roda no **GitHub Actions**, em runners hospedados (gratuitos para o
+repositório público). Nada de CI roda na máquina local desde 2026-11-30: o
+GitLab Runner Docker com KVM e o timer de limpeza dos caches dele foram
+removidos junto com o GitLab CI. Os workflows ficam em `.github/workflows/`:
 
 ```text
-.gitlab/workflows/
-  base.yml       regras, caches e templates comuns
-  quality.yml    lint, formatação e análise estática
-  tests.yml      testes Python, Hub e Android
-  security.yml   auditoria, secrets e SBOM
-  dependencies.yml atualizações semanais pelo Renovate
-  build.yml      builds reproduzíveis
-  release.yml    pacotes, checksums e release GitLab
-  aur.yml        validação e publicação de streamworks-bin
+.github/
+  workflows/
+    ci.yml                   gate de merge (PR, push no main, workflow_call)
+    audit.yml                pip-audit, bun audit e Trivy; semanal e no gate
+    release.yml              tag vX.Y.Z: pacotes, assinatura, release e AUR
+    codeql.yml               SAST (Python, TypeScript/JS e os workflows)
+    dependency-review.yml    bloqueia dependência vulnerável nova em PR
+    scorecard.yml            OpenSSF Scorecard na aba Security
+    dependabot-automerge.yml auto-merge dos grupos de baixo risco
+  actions/                   setup compartilhado (Python, Hub, Android)
+  ci-images/Dockerfile       pins por digest das imagens de ferramenta
+  dependabot.yml             atualização de dependências
 ```
 
-Os stages são `validate`, `lint`, `test`, `security`, `verify`, `build`,
-`package` e `release`. O gate de `verify` impede a publicação quando qualquer
-validador anterior falha, mesmo com a execução paralela por DAG.
-
-## Quando o pipeline executa
+## Quando cada workflow executa
 
 | Origem | Resultado |
 | --- | --- |
-| Merge request | lint, análise estática, testes e builds de validação |
-| Branch padrão | validação completa e artefatos temporários |
-| Tag SemVer protegida | validação, empacotamento, checksums, release privada e espelho binário público |
-| Outras branches | validações aplicáveis, sem publicação |
+| Pull request | `CI`, `CodeQL` e `Dependency review`; Android só se o PR tocar `apps/android/`, `.github/` ou `tools/ci/android_*` |
+| Push no `main` | `CI` completo (inclui Android e emulador), `CodeQL` e `Scorecard` |
+| Tag `vMAJOR.MINOR.PATCH` | `Release`: o `CI` inteiro via `workflow_call`, pacotes, checksums assinados, GitHub Release e AUR |
+| `workflow_dispatch` de `Release` no `main` | ensaio completo da release, assinando com as chaves reais, sem publicar |
+| Toda segunda 03:00 (São Paulo) | `Auditoria`, `CodeQL` e `Scorecard` contra o `main` parado |
 
-Jobs independentes usam DAG e cache por lockfile. Artefatos gerados não são
-versionados; expiram conforme a finalidade do job. Segredos só podem existir
-como variáveis GitLab mascaradas, protegidas e, quando possível, do tipo
-arquivo.
+O job `ci-ok` agrega todos os jobs do `ci.yml` e é o único check exigido pela
+proteção do `main`. Assim, adicionar ou renomear um job não exige mexer na
+regra, e um job pulado (Android em PR que não toca o app) não bloqueia o merge;
+um job que falhou ou foi cancelado bloqueia.
+
+As regras ficam em rulesets do repositório (Settings → Rules): o `main` só
+recebe mudanças por pull request com `CI ok` verde e conversas resolvidas, sem
+force-push nem exclusão; tags `v*` não podem ser apagadas nem movidas, então
+uma tag falha é recuperada com o próximo patch, nunca regravada.
+
+Todas as actions são pinadas por SHA de commit com a versão em comentário
+(`uses: actions/checkout@<sha> # v7.0.1`); `tests/test_ci_workflows.py`
+reprova uma action pinada por tag. O token padrão é só leitura em todos os
+workflows; cada job pede apenas a permissão de escrita de que precisa.
+
+As imagens de ferramenta (ShellCheck, actionlint, Trivy, electron-builder e
+Arch Linux) ficam em `.github/ci-images/Dockerfile`, um arquivo que nunca é
+construído: ele existe porque o Dependabot não atualiza imagens citadas em
+`docker run` ou `container:` de workflow, mas atualiza tag e digest de cada
+`FROM`. Os jobs leem a imagem com `tools/ci/ci_image.sh <estágio>`.
 
 O job `hub-e2e` compila o renderer e executa Chromium e Electron com Playwright
 em Linux headless. O smoke Web cobre recuperação de backend em inicialização; o
 smoke Electron reutiliza o mesmo perfil em dois starts e verifica a bridge,
 token de controle, IPCs e URL final. Trace, screenshot e logs sanitizados são
-retidos somente quando o teste falha.
+retidos somente quando o teste falha. O Ubuntu 24.04 bloqueia user namespaces
+sem privilégio via AppArmor, e o sandbox do Chromium depende deles, por isso o
+job libera `kernel.apparmor_restrict_unprivileged_userns` antes dos testes.
 
 O job `portable-python` monta o CPython embarcado com dependências fixas e
 importa o backend completo. Em tags, `package-linux` também inicia o AppImage
@@ -50,52 +68,50 @@ O job Python mede branches, exige pelo menos 93% de cobertura combinada e usa
 `-W error`. Vazamentos de arquivos, sockets ou recursos assíncronos são, assim,
 falhas de release em vez de avisos descartáveis. O limite é uma baseline
 anti-regressão; módulos críticos mantêm metas mais altas nos testes locais
-(`pipeline` e `control room` 90%, catálogo 95% e HTTP 95%).
+(`pipeline` e `control room` 90%, catálogo 95% e HTTP 95%). A linha `TOTAL`
+da cobertura vai para o resumo do job. Os workflows usam `shell: bash`
+explícito, que liga `-o pipefail`: sem ele, `pytest | tee` sairia 0 com a suíte
+reprovada.
 
 ## Matriz de versões suportadas
 
 | Componente | Versões testadas na CI | Por quê |
 | --- | --- | --- |
-| Python | 3.11 e 3.14 (`pytest-versions`) | 3.11 é o piso de `requires-python` e o runtime embarcado nos pacotes Linux; 3.14 é o topo usado em `validate` e nas máquinas de desenvolvimento |
-| Node | 24 (`.node-base`) | Runtime das ferramentas de build e testes; Electron usa seu próprio Node embarcado |
-| Bun | 1.4.4 | Instalação congelada pelo `bun.lock` e auditoria; não substitui o runtime Node dos scripts |
-| Java | 26 (Temurin, `.android-base`) | JDK exigido pelo AGP 9.4 e alvo de `sourceCompatibility`/`jvmTarget` do módulo Android |
+| Python | 3.11 e 3.14 (`pytest-versions`) | 3.11 é o piso de `requires-python` e o runtime embarcado nos pacotes Linux; 3.14 é o topo usado nas máquinas de desenvolvimento e na imagem Docker |
+| Node | 26 (`setup-hub`) | Runtime das ferramentas de build e testes; Electron usa seu próprio Node embarcado |
+| Bun | `packageManager` de `apps/hub/package.json` | Instalação congelada pelo `bun.lock` e auditoria; não substitui o runtime Node dos scripts |
+| Java | 27 (Temurin, `setup-android`) | Roda o Gradle; AGP 9.5 + Kotlin 2.4 compilam com `JavaVersion.VERSION_26` |
 
 Só o Python varia entre o que a CI executa e o que o usuário executa, então é o
 único com matriz. O job `pytest` mede cobertura uma vez, no piso; a matriz
 apenas garante que a suíte passa nas duas pontas do intervalo declarado.
 
-Os jobs bloqueantes da política de merge são todos os do pipeline: a branch
-`main` é protegida (sem force-push, push e merge restritos a mantenedores), e o
-projeto exige pipeline verde e discussões resolvidas, com merge sobre pipeline
-pulado desabilitado — um job que não roda não libera merge.
+## Android SDK
+
+Os jobs Android não usam o SDK pré-instalado no runner. Ele traz o
+cmdline-tools mais novo, e a partir do 23.0 o `sdkmanager` virou shim do
+"Android CLI", baixado em tempo de execução sem versão nem checksum fixos e com
+coleta de métricas por padrão. `tools/ci/android_sdk_setup.sh` instala o
+cmdline-tools 22.0 (último com o `sdkmanager` nativo) conferido por SHA-256,
+`platforms;android-37.0` e `build-tools;37.0.0`, e reinstala o build-tools se
+um binário exigido pelo AGP faltar no cache. O cache do SDK é por versão do
+script; o do Gradle (`gradle/actions/setup-gradle`) só é gravado pelo `main`,
+então um PR não consegue envenenar o cache que a tag de release consome.
 
 ## Emulador Android e KVM
 
-`android-emulator-smoke` roda no runner marcado com a tag `kvm`. Sob emulação
-por software o `system_server` perde `package`/`activity` ou `/sdcard` mesmo
-depois de `sys.boot_completed=1`, e era essa instabilidade — não o app — que
-mantinha o job fora do caminho bloqueante.
+`android-emulator-smoke` instala o APK e o APK de teste num AVD API 34 e roda a
+instrumentação. Sob emulação por software o `system_server` perde
+`package`/`activity` ou `/sdcard` mesmo depois de `sys.boot_completed=1`, e era
+essa instabilidade — não o app — que mantinha o job fora do caminho
+bloqueante. Os runners Linux hospedados do GitHub expõem `/dev/kvm`; o job só
+precisa da regra udev que libera o dispositivo ao usuário do runner, e
+`android_emulator_boot.sh` escolhe `-accel on` ou `-no-accel` pelo
+`emulator -accel-check`, então o script continua utilizável em máquina sem KVM
+— apenas mais lento e instável.
 
-O runner do projeto expõe o dispositivo sem elevar o container inteiro:
-
-```toml
-[runners.docker]
-  privileged = false
-  devices = ["/dev/kvm"]
-```
-
-Verificado em 2026-08-04 dentro da imagem do job — na época
-`eclipse-temurin:17-jdk-jammy`, hoje `27-jdk` — com essa exposição:
-`emulator -accel-check`
-reporta `KVM (version 12) is installed and usable`, o AVD API 34 completa o
-boot em 32 s e `pm path android` e `/sdcard` respondem. `android_emulator_boot.sh`
-escolhe `-accel on` ou `-no-accel` a partir do próprio `-accel-check`, então o
-script continua utilizável em máquina sem KVM — apenas mais lento e instável.
-
-Em tag o job é bloqueante: uma release não pode ser publicada com o smoke
-pulado ou tolerado. Se o runner com a tag `kvm` estiver offline, o pipeline da
-tag fica pendente, do mesmo modo que ocorre com a assinatura GPG.
+O job é bloqueante no `main`, em tags e em PR que toca Android ou CI: uma
+release não pode ser publicada com o smoke pulado ou tolerado.
 
 ## Catálogo local e cutover
 
@@ -111,7 +127,10 @@ modo sombra, verificadas localmente com `streamworks catalog-verify` e
 não retornar `ready: true`, a saída legada M3U/XMLTV permanece oficial. Veja
 [Catálogo e snapshots](operations/catalog.md) para recuperação e rollback.
 
-## Deploy operacional no droplet
+## Deploy operacional no droplet (histórico)
+
+O alvo operacional atual é o Docker local (`deploy/docker/compose.yml`); o
+procedimento abaixo fica registrado para o droplet legado.
 
 O droplet é configurado somente a partir deste repositório. Antes de uma
 implantação, crie o snapshot operacional; depois use `tools/ci/droplet.sh deploy`.
@@ -133,39 +152,35 @@ que uma rotina diária completa publique o primeiro estado consistente.
 | Pacote Linux | `.deb`, `.rpm`, `.pacman` | instalação nativa |
 | Arquivo Linux | `.tar.xz`, `.zip` | instalação e espelhamento manual |
 | Android | `.apk`, `.aab` | instalação e publicação em loja |
-| Arch Linux/AUR | `PKGBUILD`, `.SRCINFO` | pacote `streamworks-bin` |
-| Integridade | `SHA256SUMS` | verificação dos downloads |
-| Cadeia de suprimentos | SBOM CycloneDX | inventário de componentes |
+| Arch Linux/AUR | `PKGBUILD`, `SRCINFO` | pacote `streamworks-bin` (o `SRCINFO` da release é o `.SRCINFO` do AUR; o GitHub não aceita asset com ponto inicial) |
+| Integridade | `SHA256SUMS`, `SHA256SUMS.asc`, `.asc` do AppImage | verificação dos downloads |
+| Cadeia de suprimentos | SBOM CycloneDX, atestação SLSA | inventário e proveniência |
 
 Os formatos efetivamente anexados a uma release são os produzidos pelos jobs
-da tag, incluídos em `SHA256SUMS` e armazenados de forma permanente no Generic
-Package Registry. O workflow publica a mesma matriz binária no projeto
-principal e no espelho público `bernardopg/streamworks-releases`, sem criar
-archives do checkout completo. Como todo pacote Python/Electron, os artefatos
-contêm os componentes de runtime necessários à execução. Pacotes AUR não
-contêm binários no repositório: o `PKGBUILD` referencia o AppImage imutável do
-espelho.
+da tag e incluídos em `SHA256SUMS`, publicados como assets da
+[GitHub Release](https://github.com/bernardopg/streamworks/releases). Com o
+repositório público, não há mais espelho binário separado: o antigo projeto
+`streamworks-releases` do GitLab ficou arquivado com o histórico até a v1.15.0,
+e as releases v1.13.0, v1.14.0 e v1.15.0 foram copiadas para o GitHub com os
+mesmos arquivos e checksums. Nelas o `SHA256SUMS` assinado ainda cita
+`.SRCINFO`, publicado como `SRCINFO`; use `sha256sum -c --ignore-missing`
+ou confira esse arquivo pelo nome novo. Pacotes AUR não contêm binários no repositório: o
+`PKGBUILD` referencia o AppImage imutável da GitHub Release.
+
+Cada binário também recebe uma atestação de proveniência
+(`actions/attest-build-provenance`), verificável sem confiar no checksum
+publicado ao lado:
+
+```bash
+gh attestation verify StreamWorks-Hub-1.16.0-x86_64.AppImage --repo bernardopg/streamworks
+```
 
 ### Retenção e armazenamento
 
-O namespace GitLab é gratuito, então nada que regenere ou que já exista em
-outro lugar fica guardado indefinidamente:
-
-- `keep_latest_artifact=false` e limpeza automática de pipelines após 30 dias
-  nos dois projetos. Com a trava de "último artefato" ligada, cada tag mantinha
-  ~1 GB de artefatos para sempre, duplicando o Package Registry.
-- O job `prune-releases` roda ao fim de toda tag (`tools/ci/prune_releases.py`):
-  o projeto privado guarda só a release corrente e o espelho público as três
-  últimas, para downgrade. A primeira poda (2026-10-05) removeu 94 releases e
-  pacotes e liberou ~35 GB.
-- O cache Android usa a chave única `android-v4`, gravada apenas pelo branch
-  padrão e lida por tags e MRs. A chave antiga por ref criava 1–2,5 GB por tag
-  sem reuso e fazia toda release compilar com cache frio.
-- No host do runner, o timer de usuário `docker-runner-cleanup` executa
-  `tools/ci/host_ci_cleanup.sh` diariamente: remove contêineres de job
-  encerrados, `cache.zip` sem escrita há 14 dias, imagens sem tag além das
-  duas mais novas por repositório e tags `streamworks-local` além das três
-  mais novas. Use `--dry-run` para conferir antes.
+Releases e assets do GitHub não têm cota de armazenamento em repositório
+público, então todas as releases ficam; não há mais poda pós-release. Os
+artifacts entre jobs expiram em 7 a 90 dias conforme a finalidade (os
+metadados AUR e de release ficam 90 dias para depuração pós-release).
 
 Os pacotes Linux incluem um runtime CPython 3.11 verificável e relocável com
 dependências de produção fixadas em `requirements-runtime.txt`; por isso o
@@ -174,68 +189,93 @@ sendo requisito apenas para desenvolvimento e execução pelo checkout.
 
 ## Criar uma release
 
-1. Garanta que a branch padrão esteja verde e que o `CHANGELOG.md` esteja
-   atualizado.
-2. Confirme que o espelho público e todos os downloads referenciados pelo
-   `PKGBUILD` estão acessíveis sem autenticação.
-3. Atualize a versão em todos os manifestos e confirme com
-   `CI_COMMIT_TAG=vMAJOR.MINOR.PATCH python tools/check_release_metadata.py`,
-   que é o job `release-metadata` e
-   falha em qualquer divergência entre `pyproject.toml`,
-   `src/streamworks_hub.py`, `apps/hub/package.json`,
+1. Garanta que o `main` esteja verde e que o `CHANGELOG.md` esteja atualizado.
+2. Atualize a versão em todos os manifestos e confirme com
+   `RELEASE_TAG=vMAJOR.MINOR.PATCH python tools/check_release_metadata.py`,
+   que é o job `release-metadata` e falha em qualquer divergência entre
+   `pyproject.toml`, `src/streamworks_hub.py`, `apps/hub/package.json`,
    `HubPanel.tsx`, `build.gradle.kts`, notas fastlane do `versionCode`,
-   `PKGBUILD` e `.SRCINFO`.
-4. Recompile o renderer com `streamworks desktop --rebuild` (ou
+   `PKGBUILD` e `.SRCINFO`. No GitHub Actions a tag vem do próprio ref.
+3. Recompile o renderer com `streamworks desktop --rebuild` (ou
    `cd apps/hub && npm run build`) e confirme que a UI mostra a nova versão.
    `apps/hub/out/` não é versionado e nenhum job de CI o publica: sem o
    rebuild, o Hub continua servindo o bundle antigo com a versão anterior.
+4. Se mudou algo em `release.yml`, nos secrets ou na assinatura, rode o ensaio
+   antes da tag: `gh workflow run release.yml --ref main` executa o CI, os
+   pacotes, a assinatura Android e GPG e a autenticação no AUR sem publicar.
 5. Verifique que não existe uma tag com a versão escolhida (`git tag --list
    vMAJOR.MINOR.PATCH` não deve imprimir nada). Tags falhas são imutáveis: a
    recuperação sempre usa o próximo patch, nunca uma regravação.
 6. Crie uma tag assinada no formato `vMAJOR.MINOR.PATCH`, verifique a
-   assinatura localmente e envie-a ao GitLab. A tag deve apontar exatamente
-   para o commit da versão que passou em `main`.
-7. Acompanhe todos os jobs; não repita a tag com conteúdo diferente. O job AUR
+   assinatura localmente e envie-a ao GitHub. A tag deve apontar exatamente
+   para o commit da versão que passou no `main`.
+7. Acompanhe o workflow; não repita a tag com conteúdo diferente. O job AUR
    é bloqueante: release verde com pacote público antigo não é aceitável.
-8. Valide as releases privada e pública, suas notas extraídas da seção da
-   versão no `CHANGELOG.md`, checksums, assinaturas e instalação dos artefatos.
+8. Valide a release, as notas extraídas da seção da versão no `CHANGELOG.md`,
+   checksums, assinaturas e instalação dos artefatos.
 9. Confirme que o AUR publicou exatamente `MAJOR.MINOR.PATCH-1` e que o
    `PKGBUILD` baixa o AppImage e a assinatura da release imutável.
 
 Exemplo:
 
 ```bash
-git tag -s v1.1.0 -m "StreamWorks v1.1.0"
-git verify-tag v1.1.0
-git push origin v1.1.0
+git tag -s v1.16.0 -m "StreamWorks v1.16.0"
+git verify-tag v1.16.0
+git push origin v1.16.0
+gh run watch --exit-status "$(gh run list --workflow release.yml --limit 1 --json databaseId --jq '.[0].databaseId')"
 
 # Aceitação pós-publicação
-glab release view v1.1.0
+gh release view v1.16.0
 curl -fsSL 'https://aur.archlinux.org/rpc/v5/info/streamworks-bin' \
-  | jq -e '.results[0].Version == "1.1.0-1"'
+  | jq -e '.results[0].Version == "1.16.0-1"'
 ```
 
-Os jobs `publish-release` e `publish-public-release` usam somente a seção
-`## [MAJOR.MINOR.PATCH]` do changelog como notas. O arquivo completo continua
-anexado para histórico. `SHA256SUMS` deve cobrir todos os pacotes e metadados;
-`SHA256SUMS.asc` e a assinatura do AppImage devem validar com
-`packaging/keys/streamworks-release-key.asc`.
+O job `publish-release` usa somente a seção `## [MAJOR.MINOR.PATCH]` do
+changelog como notas. O arquivo completo continua anexado para histórico.
+`SHA256SUMS` deve cobrir todos os pacotes e metadados; `SHA256SUMS.asc` e a
+assinatura do AppImage devem validar com
+`packaging/keys/streamworks-release-key.asc`. Se o job falhar depois de criar
+a release, a reexecução só completa os assets que faltam (`gh release upload
+--clobber`), nunca cria outra release para a mesma tag.
+
+## Secrets
+
+Os secrets vivem no ambiente `release` do repositório (Settings →
+Environments), que só libera tags `v*.*.*` e o `main` (para o ensaio). Nenhum
+job de PR, nem de fork, chega a eles; `tests/test_ci_workflows.py` reprova um
+job que cite um desses secrets fora do ambiente `release`.
+
+| Job | Secrets | Uso |
+| --- | --- | --- |
+| `package-android` | `ANDROID_RELEASE_KEYSTORE_BASE64`, `STREAMWORKS_STORE_PASSWORD`, `STREAMWORKS_KEY_ALIAS`, `STREAMWORKS_KEY_PASSWORD` | APK/AAB assinados; as senhas chegam ao Gradle como `ORG_GRADLE_PROJECT_*`, fora da linha de comando |
+| `release-manifest` | `RELEASE_GPG_PRIVATE_KEY_B64`, `RELEASE_GPG_PASSPHRASE` | assina `SHA256SUMS` e o AppImage |
+| `publish-aur` | `AUR_SSH_PRIVATE_KEY_B64`, `AUR_SSH_KNOWN_HOSTS` | push no AUR com verificação de host |
+
+A publicação da release usa o `GITHUB_TOKEN` do próprio job (`contents:
+write`); não há token pessoal. Os antigos `PUBLIC_RELEASE_TOKEN` (espelho) e
+`RENOVATE_TOKEN` não têm equivalente: o espelho deixou de existir e o
+Dependabot usa a identidade do GitHub.
+
+Os valores foram portados do GitLab em 2026-11-30 sem passar em claro por
+nenhuma máquina: um job temporário num branch protegido cifrou cada variável
+com a chave pública do ambiente (sealed box libsodium, a mesma que a API do
+GitHub exige) e só o texto cifrado saiu no log; o branch, o pipeline e a
+proteção temporária foram apagados em seguida. Para trocar um valor:
+
+```bash
+gh secret set RELEASE_GPG_PASSPHRASE --env release --repo bernardopg/streamworks
+base64 -w0 apps/android/streamworks-release.jks |
+  gh secret set ANDROID_RELEASE_KEYSTORE_BASE64 --env release --repo bernardopg/streamworks
+```
+
+Chaves binárias são codificadas em base64 antes do cadastro.
 
 ## AUR
 
 A publicação automática requer uma conta AUR, a chave SSH pública cadastrada
-nela e a chave privada correspondente configurada no GitLab como variável
-protegida e mascarada. O host `aur.archlinux.org` deve ser verificado por
-`known_hosts`; a verificação de host nunca deve ser desativada.
-
-### Variáveis protegidas por job
-
-| Job | Variáveis | Obrigatoriedade |
-| --- | --- | --- |
-| Espelho binário público | `PUBLIC_RELEASE_TOKEN` | obrigatória; token de projeto com escopo `api` e função Maintainer |
-| AUR | `AUR_SSH_PRIVATE_KEY_B64`, `AUR_SSH_KNOWN_HOSTS` | obrigatórias para publicar no AUR e verificar o host SSH |
-| Android | `ANDROID_RELEASE_KEYSTORE_BASE64`, `STREAMWORKS_STORE_PASSWORD`, `STREAMWORKS_KEY_ALIAS`, `STREAMWORKS_KEY_PASSWORD` | obrigatórias para APK/AAB assinados |
-| Assinatura da release | `RELEASE_GPG_PRIVATE_KEY_B64`, `RELEASE_GPG_PASSPHRASE` | obrigatórias; `release-manifest` assina `SHA256SUMS` e o AppImage |
+nela e a chave privada correspondente no secret `AUR_SSH_PRIVATE_KEY_B64`. O
+host `aur.archlinux.org` é verificado por `AUR_SSH_KNOWN_HOSTS`; a verificação
+de host nunca deve ser desativada.
 
 A chave de assinatura é dedicada à release (fingerprint
 `BAA02ADB0110F341143B612200142FAC7F3B52D9`, pública versionada em
@@ -245,26 +285,40 @@ de qualquer usuário valida a assinatura automaticamente. O backup da chave
 privada e da passphrase fica fora do repositório, em
 `~/.streamworks-release-key/`.
 
-Chaves binárias devem ser codificadas em base64 antes do cadastro. Nenhuma
-dessas variáveis deve estar disponível em pipelines não protegidos.
+O job de publicação:
 
-O job de publicação deve:
+1. executa somente em tags SemVer (no ensaio, só autentica e roda o `namcap`);
+2. aguarda a release publicada, porque o `makepkg` baixa o AppImage dela;
+3. atualiza versão, URLs e hashes em `PKGBUILD` (`tools/render_aur_package.py`);
+4. regenera `.SRCINFO` com `makepkg --printsrcinfo`;
+5. valida o pacote em container Arch limpo com `makepkg` e `namcap`;
+6. recusa versões inferiores à já publicada;
+7. envia apenas metadados, desktop, ícones e licença ao repositório AUR.
 
-1. executar somente em tags SemVer protegidas;
-2. aguardar a criação dos artefatos e checksums;
-3. atualizar versão, URLs e hashes em `PKGBUILD`;
-4. regenerar `.SRCINFO` com `makepkg --printsrcinfo`;
-5. validar o pacote em ambiente Arch limpo;
-6. recusar versões inferiores à já publicada;
-7. enviar apenas metadados, desktop, ícone e licença ao repositório AUR.
+## Dependências
 
-A instalação por `yay -S streamworks-bin` estará disponível após a primeira
-publicação bem-sucedida. O código-fonte principal permanece privado; somente
-os artefatos de distribuição e sua verificação são expostos pelo espelho.
+O Dependabot (`.github/dependabot.yml`) substitui o Renovate e herda as
+regras dele: patch/minor de ferramentas de desenvolvimento Python e npm saem
+agrupados e com auto-merge (`dependabot-automerge.yml`, sempre atrás do check
+`CI ok`); majors saem separados e sem auto-merge; Electron e electron-builder
+ficam num grupo revisado à mão; TypeScript 7 fica bloqueado até o
+typescript-eslint aceitá-lo; os plugins Kotlin andam juntos. As imagens do CI
+(`.github/ci-images`) e as do backend Docker (`deploy/docker`) também são
+atualizadas, sempre com revisão manual. `cooldown` segura versões recém-
+publicadas por alguns dias, porque a maior parte dos pacotes comprometidos em
+registries públicos é retirada nesse intervalo.
+
+Os alertas e atualizações de segurança do Dependabot, o secret scanning com
+push protection e o relato privado de vulnerabilidades estão ligados no
+repositório. A análise estática (CodeQL) cobre Python, TypeScript/JavaScript e
+os próprios workflows; Kotlin fica de fora porque o extrator exige build e
+ainda não acompanha o Kotlin 2.4.
 
 ## Falhas e recuperação
 
 Corrija a causa no código ou workflow e crie uma nova versão patch. Tags e
 artefatos publicados são imutáveis; não substitua silenciosamente uma release.
-Em caso de comprometimento de credenciais, revogue a chave, suspenda o job AUR
-e siga a [Política de Segurança](../SECURITY.md).
+Em caso de comprometimento de credenciais, troque o secret no ambiente
+`release`, revogue a chave antiga, desabilite o workflow `Release` (`gh
+workflow disable release.yml`) até a troca terminar e siga a
+[Política de Segurança](../SECURITY.md).

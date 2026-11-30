@@ -1,0 +1,103 @@
+# Auditoria de dependências e do repositório.
+#
+# Faz parte do gate de CI (chamado por ci.yml) e roda sozinha toda segunda-feira,
+# porque uma CVE nova aparece sem nenhum commit: o `main` parado não pode ficar
+# verde por semanas com dependência vulnerável.
+name: Auditoria
+
+on:
+  workflow_call:
+  workflow_dispatch:
+  schedule:
+    # Segunda 03:00 em São Paulo, o mesmo horário do antigo schedule semanal.
+    - cron: "0 6 * * 1"
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  python-dependency-audit:
+    name: pip-audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - run: python -m pip install pip-audit==2.10.1
+      - run: |
+          pip-audit \
+            --requirement requirements-dev.txt \
+            --requirement requirements-runtime.txt \
+            --requirement deploy/docker/requirements-docker.txt \
+            --format=json --output=pip-audit.json
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pip-audit
+          path: pip-audit.json
+          retention-days: 7
+          if-no-files-found: ignore
+
+  node-dependency-audit:
+    name: bun audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # `bun audit` consulta o registry a partir do bun.lock: dispensa o
+      # `bun install`. Audita também devDeps de propósito: essas ferramentas
+      # executam código durante o build do Hub.
+      - uses: ./.github/actions/setup-hub
+        with:
+          install: "false"
+      - run: bun audit --audit-level=high
+        working-directory: apps/hub
+
+  trivy:
+    name: Trivy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      TRIVY_CACHE_DIR: /cache
+      TRIVY_NO_PROGRESS: "true"
+      # O ghcr.io limita downloads anônimos do banco; o espelho do Google vem
+      # primeiro e o ghcr fica de reserva.
+      TRIVY_DB_REPOSITORY: mirror.gcr.io/aquasec/trivy-db,ghcr.io/aquasecurity/trivy-db
+      TRIVY_JAVA_DB_REPOSITORY: mirror.gcr.io/aquasec/trivy-java-db,ghcr.io/aquasecurity/trivy-java-db
+      # Compartilhado pelos dois comandos abaixo para não divergirem.
+      TRIVY_SKIP_DIRS: >-
+        .git,.venv,apps/hub/node_modules,apps/hub/dist,apps/android/.gradle,apps/android/app/build,build,data,logs,playlists
+      # Lista de pins que nunca é construída (só o Dependabot lê): as regras de
+      # Dockerfile (ex.: DS-0002, USER não-root) não se aplicam a ela.
+      TRIVY_SKIP_FILES: .github/ci-images/Dockerfile
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/trivy
+          key: trivy-db-${{ github.run_id }}
+          restore-keys: trivy-db-
+      - run: |
+          trivy() {
+            docker run --rm \
+              -v "$PWD:/src" -w /src -v "$RUNNER_TEMP/trivy:/cache" \
+              -e TRIVY_CACHE_DIR -e TRIVY_NO_PROGRESS -e TRIVY_DB_REPOSITORY \
+              -e TRIVY_JAVA_DB_REPOSITORY -e TRIVY_SKIP_DIRS -e TRIVY_SKIP_FILES \
+              "$(tools/ci/ci_image.sh trivy)" "$@"
+          }
+          trivy fs --scanners vuln,misconfig,secret --severity HIGH,CRITICAL \
+            --ignore-unfixed --exit-code 1 .
+          trivy fs --format cyclonedx --output sbom-source.cdx.json .
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom-source
+          path: sbom-source.cdx.json
+          retention-days: 7
+          if-no-files-found: ignore

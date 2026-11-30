@@ -71,7 +71,7 @@ class LogoScanState:
 
 LOGO_USER_AGENT = os.environ.get(
     "IPTV_LOGO_USER_AGENT",
-    "StreamWorks-logo-index/1 (+https://gitlab.com/bernardopg/streamworks)",
+    "StreamWorks-logo-index/1 (+https://github.com/bernardopg/streamworks)",
 ).strip()
 LOGO_RATE_LIMITED_HOSTS = frozenset(
     host.strip().casefold()
