@@ -53,7 +53,13 @@ val publishedCatalogUrl = rawCatalogUrl
 
 android {
     namespace = "com.streamworks.android"
-    compileSdk = 37
+    // O Compose 1.13 (BOM 2026.11.01) exige compilar contra a API 37.1; o
+    // targetSdk segue em 37, então o comportamento em runtime não muda.
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     signingConfigs {
         create("releaseLocal") {
