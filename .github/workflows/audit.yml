@@ -73,6 +73,9 @@ jobs:
       # Compartilhado pelos dois comandos abaixo para não divergirem.
       TRIVY_SKIP_DIRS: >-
         .git,.venv,apps/hub/node_modules,apps/hub/dist,apps/android/.gradle,apps/android/app/build,build,data,logs,playlists
+      # Lista de pins que nunca é construída (só o Dependabot lê): as regras de
+      # Dockerfile (ex.: DS-0002, USER não-root) não se aplicam a ela.
+      TRIVY_SKIP_FILES: .github/ci-images/Dockerfile
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -85,7 +88,7 @@ jobs:
             docker run --rm \
               -v "$PWD:/src" -w /src -v "$RUNNER_TEMP/trivy:/cache" \
               -e TRIVY_CACHE_DIR -e TRIVY_NO_PROGRESS -e TRIVY_DB_REPOSITORY \
-              -e TRIVY_JAVA_DB_REPOSITORY -e TRIVY_SKIP_DIRS \
+              -e TRIVY_JAVA_DB_REPOSITORY -e TRIVY_SKIP_DIRS -e TRIVY_SKIP_FILES \
               "$(tools/ci/ci_image.sh trivy)" "$@"
           }
           trivy fs --scanners vuln,misconfig,secret --severity HIGH,CRITICAL \
