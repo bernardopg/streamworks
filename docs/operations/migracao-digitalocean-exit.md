@@ -1,7 +1,7 @@
 # Saída da DigitalOcean — análise de viabilidade e plano de migração
 
 > Levantamento feito em 2026-08-26 contra o estado real da conta DO, do
-> droplet `streamworks-pipeline` e das duas máquinas do tailnet `taile4d68.ts.net`.
+> droplet `streamworks-pipeline` e das duas máquinas do tailnet `<tailnet>.ts.net`.
 > Todos os números abaixo vieram de `doctl`, `ssh` e leitura do repositório.
 
 ## 1. Situação atual
@@ -176,14 +176,14 @@ atende exatamente uma delas.
 │                                                              │
 │  tailscale funnel --https=443  (file server, RAM ≈ 0)        │
 │           ↓                                                  │
-│  https://homesystem.taile4d68.ts.net/...   ← app Android      │
+│  https://homesystem.<tailnet>.ts.net/...   ← app Android      │
 │  TLS Let's Encrypt automático, sem abrir porta no roteador   │
 └──────────────────────────────────────────────────────────────┘
 ```
 
 **Por que Tailscale Funnel:**
 
-- Já está instalado e autenticado nas duas máquinas (tailnet `taile4d68.ts.net`).
+- Já está instalado e autenticado nas duas máquinas (tailnet `<tailnet>.ts.net`).
 - Incluso no plano **Personal, $0 "free forever"** — Funnel está marcado como
   disponível [para todos os planos](https://tailscale.com/docs/features/tailscale-funnel).
 - Fornece **HTTPS público com certificado válido**, resolvendo o requisito do
@@ -194,7 +194,7 @@ atende exatamente uma delas.
 
 **Limitações do Funnel a respeitar** (da doc oficial):
 - só portas `443`, `8443`, `10000`;
-- só nomes sob `taile4d68.ts.net` — a URL **muda**, exigindo reconfiguração do
+- só nomes sob `<tailnet>.ts.net` — a URL **muda**, exigindo reconfiguração do
   endpoint no app Android;
 - *"non-configurable bandwidth limits"* — a DO entregava 4 TB/mês; o Funnel não
   publica número. Para 59 MB de playlists e poucos clientes, deve ser irrelevante,
@@ -408,7 +408,7 @@ Investigar a viabilidade de (a) é a **tarefa técnica de maior valor** deste pl
 ### Fase 4 — Reapontar o app Android
 
 O endpoint sai de `https://104-248-36-113.sslip.io/catalog` para
-`https://homesystem.taile4d68.ts.net/catalog`. Conferir `docs/platforms/android.md`
+`https://homesystem.<tailnet>.ts.net/catalog`. Conferir `docs/platforms/android.md`
 e `docs/catalog-auth-v2.md`. Preservar `IPTV_CATALOG_READ_TOKENS` e
 `PLAYLIST_TOKEN` do `.env` — os caminhos com token continuam sendo o modelo de
 autorização.
@@ -473,7 +473,7 @@ doctl compute droplet list && doctl compute snapshot list && doctl balance get
 | 3 | **Baseline de validação de Frankfurt** | 🟠 Média | Toda a série histórica de `observability.md` foi medida do fra1. Do Brasil, latência, rotas e geo-bloqueio mudam — as taxas **vão mudar** | Recalibrar `IPTV_HEALTH_VALID_WARN_PCT=8` e `CRITICAL_PCT=15`, que senão disparam alarme falso na primeira semana |
 | 4 | **IP fixo e reputação de datacenter** | 🟠 Média | `104.248.36.113` era estável. IP residencial é dinâmico e algumas fontes tratam faixas residenciais de forma diferente | Funnel não depende de IP fixo. Efeito nas fontes só se mede rodando |
 | 5 | **Isolamento do workload** | 🟠 Média | O droplet era dedicado. Agora o pipeline divide o archinho com seu trabalho (builds, testes) e o homesystem serve junto com o **Home Assistant** | `nice`/`ionice` no pipeline; publicação estática mantém o homesystem em ~0 de RAM extra |
-| 6 | **URL estável e Caddy próprio** | 🟠 Média | Sai `sslip.io` + Caddy; entra `homesystem.taile4d68.ts.net`. Funnel é **beta**, só portas 443/8443/10000, com *"non-configurable bandwidth limits"* não publicados | Medir antes do corte; fallback Cloudflare Tunnel (~$10/ano de domínio) |
+| 6 | **URL estável e Caddy próprio** | 🟠 Média | Sai `sslip.io` + Caddy; entra `homesystem.<tailnet>.ts.net`. Funnel é **beta**, só portas 443/8443/10000, com *"non-configurable bandwidth limits"* não publicados | Medir antes do corte; fallback Cloudflare Tunnel (~$10/ano de domínio) |
 | 7 | **Snapshot em um comando** | 🟢 Baixa | `doctl ... snapshot` fazia backup completo da máquina | `backup_state.sh` já existe; btrfs no archinho tem snapshot nativo |
 | 8 | **SLA de 99,9% e suporte** | 🟢 Baixa | Havia SLA formal da DO | Na prática quem operava já era você; o suporte nunca entrou no loop |
 | 9 | **Banda de 1 Gbps / 4 TB** | 🟢 Baixa | Upload do homesystem medido: **11,3 MB/s (~90 Mbps)** | Sobra: as playlists são 59 MB e os clientes são poucos |

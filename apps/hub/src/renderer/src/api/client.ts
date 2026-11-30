@@ -427,7 +427,6 @@ export interface KodiActionResponse {
 }
 
 export async function apiKodiSetup(opts: {
-  list_path?: string;
   playlist_url?: string;
   remote?: boolean;
   control_room_url?: string;
@@ -436,16 +435,14 @@ export async function apiKodiSetup(opts: {
   return post('/api/kodi/setup', opts)
 }
 
-export async function apiKodiInstallAddon(opts: {
-  source?: string;
-} = {}): Promise<KodiActionResponse> {
-  return post('/api/kodi/install-addon', opts)
+// A origem dos addons vem só de STREAMWORKS_KODI_BUILD_ROOT no servidor; a API
+// recusa caminho local enviado pelo cliente.
+export async function apiKodiInstallAddon(): Promise<KodiActionResponse> {
+  return post('/api/kodi/install-addon', {})
 }
 
-export async function apiKodiInstallInputstreams(opts: {
-  source_root?: string;
-} = {}): Promise<KodiActionResponse> {
-  return post('/api/kodi/install-inputstreams', opts)
+export async function apiKodiInstallInputstreams(): Promise<KodiActionResponse> {
+  return post('/api/kodi/install-inputstreams', {})
 }
 
 // ── Estatísticas ─────────────────────────────────────────────────────────────

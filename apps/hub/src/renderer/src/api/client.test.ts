@@ -348,25 +348,25 @@ describe('api client', () => {
     })
   })
 
-  it('apiKodiInstallAddon posta source', async () => {
+  it('apiKodiInstallAddon posta corpo vazio (origem vem do servidor)', async () => {
     fetchMock.mockResolvedValue(okJson({ ok: true }))
-    await apiKodiInstallAddon({ source: 'file:///x' })
+    await apiKodiInstallAddon()
     expect(fetchMock).toHaveBeenCalledWith('/api/kodi/install-addon', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
-      body: JSON.stringify({ source: 'file:///x' }),
+      body: JSON.stringify({}),
     })
   })
 
-  it('apiKodiInstallInputstreams posta source_root', async () => {
+  it('apiKodiInstallInputstreams posta corpo vazio (origem vem do servidor)', async () => {
     fetchMock.mockResolvedValue(okJson({ ok: true }))
-    await apiKodiInstallInputstreams({ source_root: 'file:///y' })
+    await apiKodiInstallInputstreams()
     expect(fetchMock).toHaveBeenCalledWith('/api/kodi/install-inputstreams', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
-      body: JSON.stringify({ source_root: 'file:///y' }),
+      body: JSON.stringify({}),
     })
   })
 

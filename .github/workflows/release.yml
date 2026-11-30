@@ -40,6 +40,8 @@ jobs:
       publish: ${{ steps.version.outputs.publish }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - id: version
         run: |
           if [ "$GITHUB_REF_TYPE" = "tag" ]; then
@@ -77,6 +79,8 @@ jobs:
       electron-builder: ${{ steps.images.outputs.electron-builder }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - id: images
         run: |
           echo "archlinux=$(tools/ci/ci_image.sh archlinux)" >> "$GITHUB_OUTPUT"
@@ -87,12 +91,16 @@ jobs:
     needs: [prepare, ci, images]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    # A imagem vem de tools/ci/ci_image.sh, sempre tag@digest de
+    # .github/ci-images/Dockerfile; o zizmor não enxerga através do output.
     container:
-      image: ${{ needs.images.outputs.electron-builder }}
+      image: ${{ needs.images.outputs.electron-builder }}  # zizmor: ignore[unpinned-images]
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - run: |
           apt-get update -qq
           apt-get install -y -qq --no-install-recommends \
@@ -141,6 +149,8 @@ jobs:
       VERSION: ${{ needs.prepare.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/setup-android
       - name: Assinar APK e AAB
         env:
@@ -182,14 +192,18 @@ jobs:
     needs: [prepare, images, package-linux]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    # A imagem vem de tools/ci/ci_image.sh, sempre tag@digest de
+    # .github/ci-images/Dockerfile; o zizmor não enxerga através do output.
     container:
-      image: ${{ needs.images.outputs.archlinux }}
+      image: ${{ needs.images.outputs.archlinux }}  # zizmor: ignore[unpinned-images]
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
       RELEASE_BASE: https://github.com/${{ github.repository }}/releases
     steps:
       - run: pacman -Syu --noconfirm --needed git python
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-linux
@@ -232,6 +246,8 @@ jobs:
       VERSION: ${{ needs.prepare.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       # Cada artifact num caminho explícito: um artifact de diretório único
       # guarda os arquivos sem o prefixo, e o merge os despejaria na raiz.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -326,6 +342,8 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-linux
@@ -376,8 +394,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment: release
+    # A imagem vem de tools/ci/ci_image.sh, sempre tag@digest de
+    # .github/ci-images/Dockerfile; o zizmor não enxerga através do output.
     container:
-      image: ${{ needs.images.outputs.archlinux }}
+      image: ${{ needs.images.outputs.archlinux }}  # zizmor: ignore[unpinned-images]
     concurrency:
       group: aur-streamworks-bin
       cancel-in-progress: false
@@ -387,6 +407,8 @@ jobs:
     steps:
       - run: pacman -Syu --noconfirm --needed git namcap openssh
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-aur

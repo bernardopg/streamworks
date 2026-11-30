@@ -383,6 +383,11 @@ def test_post_play_stop_invalid_json_errors_and_unknown() -> None:
             )[2]
         )
         assert played["mpv"]["title"] == "Canal"
+        for bad in ("--script=/tmp/x.lua", "/etc/passwd", "file:///etc/passwd"):
+            status, _, data = request(
+                port, "POST", "/api/play", {"url": bad}, token=True
+            )
+            assert status == 400 and "esquemas aceitos" in payload(data)["error"]
         assert (
             payload(request(port, "POST", "/api/stop", {}, token=True)[2])["ok"] is True
         )
@@ -427,29 +432,30 @@ def test_post_kodi_install_validate_cancel_config_and_pipeline(monkeypatch) -> N
     monkeypatch.setattr(
         crs, "_start_pipeline_cmd", lambda command, label: (True, label, "job-p")
     )
+    monkeypatch.setenv("STREAMWORKS_KODI_BUILD_ROOT", "/srv/kodi-build")
     with server_for() as (port, _store):
         kodi = payload(request(port, "POST", "/api/kodi/setup", {}, token=True)[2])
         assert kodi["ok"] is False and "não foi encontrado" in kodi["message"]
         addon = payload(
-            request(
-                port,
-                "POST",
-                "/api/kodi/install-addon",
-                {"source": "/tmp/addon"},
-                token=True,
-            )[2]
+            request(port, "POST", "/api/kodi/install-addon", {}, token=True)[2]
         )
         assert addon["ok"] is True
+        assert addon["details"]["source"] == "/srv/kodi-build/pvr.iptvsimple"
         streams = payload(
-            request(
-                port,
-                "POST",
-                "/api/kodi/install-inputstreams",
-                {"source_root": "/tmp/addons"},
-                token=True,
-            )[2]
+            request(port, "POST", "/api/kodi/install-inputstreams", {}, token=True)[2]
         )
         assert streams["ok"] is True
+        assert streams["details"]["source"] == "/srv/kodi-build"
+        for path, field in (
+            ("/api/kodi/setup", "list_path"),
+            ("/api/kodi/install-addon", "source"),
+            ("/api/kodi/install-inputstreams", "source_root"),
+        ):
+            status, _headers, data = request(
+                port, "POST", path, {field: "/tmp/qualquer"}, token=True
+            )
+            assert status == 400
+            assert field in payload(data)["error"]
         validated = payload(
             request(port, "POST", "/api/validate", {"preset": "invalid"}, token=True)[2]
         )

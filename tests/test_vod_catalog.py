@@ -105,6 +105,11 @@ def _build_database(tmp_path: Path) -> Path:
     return database
 
 
+def test_vod_database_is_private_to_backend_user(tmp_path: Path) -> None:
+    database = _build_database(tmp_path)
+    assert database.stat().st_mode & 0o777 == 0o600
+
+
 def _build_signed_snapshot(tmp_path: Path) -> tuple[Path, Path]:
     """Monta apontador + snapshot com sha256 válido, como o pipeline publica.
 

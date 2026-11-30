@@ -7,7 +7,52 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Adicionado
+
+- Varredura de segredos no gate (`secrets`): TruffleHog em cada commit novo,
+  reprovando credencial verificada no provedor, e Gitleaks na árvore do commit
+  com exceções estreitas em `.gitleaks.toml`; o Gitleaks também roda no
+  `pre-commit`.
+- zizmor no job `ci-config` (injeção de template, credencial persistida, pins e
+  cooldown do Dependabot), OSV-Scanner na auditoria e o job `docker-deps`, que
+  instala as dependências da imagem Docker com `--require-hashes` em todo PR.
+- CodeQL também para Kotlin (app Android, compilado no próprio job) e envio do
+  grafo resolvido do Gradle ao GitHub (`dependency-graph.yml`), para alertas de
+  dependências transitivas do Android.
+
+### Segurança
+
+- `/api/play` só aceita URL `http`, `https`, `rtmp`, `rtmps` ou `rtsp`, e o mpv
+  recebe a URL depois de `--`: antes, um valor como `--script=...` virava
+  opção do player e um caminho local era aberto.
+- `/api/kodi/*` recusa `list_path`, `source` e `source_root` (HTTP 400): a
+  origem dos addons vem só de `STREAMWORKS_KODI_BUILD_ROOT`, e a API exposta na
+  LAN deixa de instalar `.so` de caminho arbitrário. A CLI mantém os caminhos.
+- `Origin` com caractere de controle deixa de ser ecoado em
+  `Access-Control-Allow-Origin` (header injection).
+- O catálogo VOD (`vod.db`) é gravado com permissão `0600`: as URLs podem
+  carregar credencial do provedor.
+- O Hub grava a trilha de eventos conferindo o limite no mesmo descritor da
+  escrita (sem corrida entre `stat` e `append`) e tira quebra de linha do erro
+  de upstream antes de logá-lo.
+- Scripts de CDN do relatório estático e do organograma com versão fixa e SRI
+  (`hls.js` 1.7.4, `chart.js` 4.6.2, Mermaid 11.17.2); o organograma desenha os
+  diagramas com `mermaid.run` e monta a mensagem de erro por `textContent`.
+- `minimatch` 11 forçado dentro do electron-builder (GHSA-g3hv-75wg-m249).
+- Dependências Python distribuídas (runtime portátil e imagem Docker) e o
+  pip-audit do CI instalam só por hash; `cffi` e `pycparser`, que ficavam fora
+  dos pins da imagem, entraram no fechamento. A imagem base do Dockerfile é
+  pinada por digest e o `pip install --upgrade pip` sem versão saiu.
+- `actions/checkout` sem credencial persistida em todos os workflows e
+  `cooldown` de 7 dias em todos os ecossistemas do Dependabot.
+- Documentação sem o nome do tailnet Tailscale.
+
 ### Alterado
+
+- Dependências: Compose BOM 2026.11.01 e mediarouter 1.9.0 (o app passa a
+  compilar contra a API 37.1, `targetSdk` segue 37), AGP 9.5.3, Gradle 9.9.2,
+  Electron 45.5.0, lucide-react 1.84.0, PyYAML 6.0.4, Ruff 0.17.6 e mypy 2.4.1
+  no pre-commit.
 
 - Repositório, issues e releases migrados do GitLab para o GitHub
   (`github.com/bernardopg/streamworks`), agora público. O CI passou a rodar no

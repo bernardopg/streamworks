@@ -1,0 +1,37 @@
+# Envia ao GitHub o grafo resolvido das dependências do Gradle (app Android).
+#
+# Sem isso o grafo do repositório só enxerga o que está escrito nos
+# build.gradle.kts: dependência transitiva (as que o Compose BOM e o Media3
+# puxam, por exemplo) não gera alerta do Dependabot nem entra no dependency
+# review. Python e Hub já têm lockfile/pins lidos direto pelo GitHub.
+name: Grafo de dependências
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dependency-graph-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gradle:
+    name: Gradle (Android)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      # Exigido pela API de dependency submission.
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # JDK 27 e SDK pinado: o AGP só configura o projeto com eles.
+      - uses: ./.github/actions/setup-android
+      - uses: gradle/actions/dependency-submission@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          build-root-directory: apps/android

@@ -5,7 +5,7 @@
 repos:
   # Ruff - lint + format Python (substitui black/isort/flake8)
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.16.10
+    rev: v0.17.6
     hooks:
       - id: ruff
         args: [--fix, --exit-non-zero-on-fix]
@@ -16,7 +16,7 @@ repos:
 
   # MyPy - typecheck Python (staged files only, para velocidade)
   - repo: https://github.com/pre-commit/mirrors-mypy
-    rev: v2.4.0
+    rev: v2.4.1
     hooks:
       - id: mypy
         args: [--config-file=mypy.ini, --show-error-codes, --pretty]
@@ -35,6 +35,14 @@ repos:
       - id: check-json
       - id: check-toml
       - id: check-merge-conflict
+
+  # Segredos no que está staged, com as mesmas exceções do job `secrets` do CI
+  # (.gitleaks.toml). Barrar aqui evita que a credencial chegue ao histórico,
+  # de onde só sai reescrevendo-o.
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks
 
   # Piso de cobertura do CI (93%), medido em src/ com branch coverage.
   # `pytest` sozinho não falha por cobertura; sem este hook a suíte passa verde

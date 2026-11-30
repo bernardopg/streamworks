@@ -9,8 +9,10 @@
 # - imagens do CI agrupadas e revisadas à mão (trocar imagem é trocar
 #   toolchain).
 #
-# `cooldown` segura versões recém-publicadas por alguns dias: a maior parte dos
-# pacotes comprometidos em registries públicos é retirada nesse intervalo.
+# `cooldown` segura versões recém-publicadas por 7 dias (14 para major) em todo
+# ecossistema: a maior parte dos pacotes comprometidos em registries públicos é
+# retirada nesse intervalo, e o zizmor (job `ci-config`) reprova menos que isso.
+# Atualizações de segurança do Dependabot não passam pelo cooldown.
 version: 2
 
 updates:
@@ -24,7 +26,7 @@ updates:
     open-pull-requests-limit: 4
     labels: [dependencies, python]
     cooldown:
-      default-days: 3
+      default-days: 7
       semver-major-days: 14
     groups:
       python-dev-deps:
@@ -57,11 +59,26 @@ updates:
       timezone: America/Sao_Paulo
     labels: [dependencies, python, docker]
     cooldown:
-      default-days: 3
+      default-days: 7
     groups:
       docker-python:
         patterns: ["*"]
         update-types: [minor, patch]
+
+  # Ferramentas Python do CI instaladas por hash (.github/ci-tools/).
+  - package-ecosystem: pip
+    directory: /.github/ci-tools
+    schedule:
+      interval: weekly
+      day: monday
+      time: "03:00"
+      timezone: America/Sao_Paulo
+    labels: [dependencies, ci]
+    cooldown:
+      default-days: 7
+    groups:
+      ci-tools:
+        patterns: ["*"]
 
   - package-ecosystem: bun
     directory: /apps/hub
@@ -73,7 +90,7 @@ updates:
     open-pull-requests-limit: 6
     labels: [dependencies, hub]
     cooldown:
-      default-days: 3
+      default-days: 7
       semver-major-days: 14
     ignore:
       # TypeScript 7 está travado pelo typescript-eslint, que declara peer
@@ -103,7 +120,7 @@ updates:
     open-pull-requests-limit: 4
     labels: [dependencies, android]
     cooldown:
-      default-days: 3
+      default-days: 7
       semver-major-days: 14
     groups:
       # Os plugins Kotlin precisam andar juntos com o compilador.
@@ -152,6 +169,8 @@ updates:
       time: "03:00"
       timezone: America/Sao_Paulo
     labels: [dependencies, docker]
+    cooldown:
+      default-days: 7
     ignore:
       # A linha de Python do backend acompanha o topo da matriz testada
       # (3.14, `pytest-versions`); subir a minor exige subir o CI junto.
@@ -166,6 +185,8 @@ updates:
       time: "03:00"
       timezone: America/Sao_Paulo
     labels: [dependencies, docker]
+    cooldown:
+      default-days: 7
     groups:
       compose-images:
         patterns: ["*"]
@@ -175,6 +196,8 @@ updates:
     schedule:
       interval: monthly
     labels: [dependencies]
+    cooldown:
+      default-days: 7
     groups:
       pre-commit:
         patterns: ["*"]

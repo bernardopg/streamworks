@@ -1,4 +1,4 @@
-FROM python:3.14.10-slim-trixie
+FROM python:3.14.10-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604
 
 ARG STREAMWORKS_UID=1000
 ARG STREAMWORKS_GID=1000
@@ -30,11 +30,16 @@ RUN find src tools/ci deploy/docker -type f -print0 \
     && chown streamworks:streamworks .image-digest
 
 
+# Toda dependência entra por hash (requirements-*.txt); o pacote em si entra
+# sem dependências e sem ambiente de build isolado, que baixaria o backend de
+# build fora dos pins. O pip da imagem base basta: atualizá-lo aqui seria um
+# download sem versão nem hash.
 RUN python -m venv /opt/streamworks/.venv \
-    && /opt/streamworks/.venv/bin/python -m pip install --no-cache-dir --upgrade pip \
-    && /opt/streamworks/.venv/bin/python -m pip install --no-cache-dir -r requirements-runtime.txt \
-    && /opt/streamworks/.venv/bin/python -m pip install --no-cache-dir -r deploy/docker/requirements-docker.txt \
-    && /opt/streamworks/.venv/bin/python -m pip install --no-cache-dir -e . \
+    && /opt/streamworks/.venv/bin/python -m pip install --no-cache-dir --require-hashes \
+       -r requirements-runtime.txt -r deploy/docker/requirements-docker.txt \
+       -r deploy/docker/requirements-build.txt \
+    && /opt/streamworks/.venv/bin/python -m pip install --no-cache-dir --no-deps \
+       --no-build-isolation -e . \
     && chmod +x streamworks tools/ci/*.sh tools/ci/*.py \
     && install -m 0644 deploy/docker/streamworks.cron /etc/cron.d/streamworks \
     && mkdir -p /run/lock /var/lib/tor \

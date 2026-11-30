@@ -84,6 +84,7 @@ PIP_DISABLE_PIP_VERSION_CHECK=1 \
   "$TMP_DIR/python/bin/python3" -m pip install \
   --no-cache-dir \
   --no-compile \
+  --require-hashes \
   --requirement "$RUNTIME_REQUIREMENTS"
 
 # Remove SDK, testes, gerenciadores e ferramentas de desenvolvimento sem apagar

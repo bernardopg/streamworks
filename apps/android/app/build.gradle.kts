@@ -53,7 +53,13 @@ val publishedCatalogUrl = rawCatalogUrl
 
 android {
     namespace = "com.streamworks.android"
-    compileSdk = 37
+    // O Compose 1.13 (BOM 2026.11.01) exige compilar contra a API 37.1; o
+    // targetSdk segue em 37, então o comportamento em runtime não muda.
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     signingConfigs {
         create("releaseLocal") {
@@ -131,7 +137,7 @@ android {
 }
 
 dependencies {
-    implementation(platform("androidx.compose:compose-bom:2026.09.00"))
+    implementation(platform("androidx.compose:compose-bom:2026.11.01"))
     implementation("androidx.core:core-splashscreen:1.2.0")
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("androidx.compose.foundation:foundation")
@@ -154,7 +160,7 @@ dependencies {
     implementation("androidx.media3:media3-cast:1.11.1")
     implementation("androidx.leanback:leanback:1.2.0")
     implementation("androidx.fragment:fragment-ktx:1.9.1")
-    implementation("androidx.mediarouter:mediarouter:1.8.1")
+    implementation("androidx.mediarouter:mediarouter:1.9.0")
     implementation("com.google.android.gms:play-services-cast-framework:23.0.0")
 
     // Rede + serialização + imagens.
@@ -177,7 +183,7 @@ dependencies {
     // ui-test-junit4 ainda puxa espresso 3.5, que chama InputManager.getInstance
     // (removido na API 37) e derruba todo teste instrumentado no emulador.
     androidTestImplementation("androidx.test.espresso:espresso-core:3.7.0")
-    androidTestImplementation(platform("androidx.compose:compose-bom:2026.09.00"))
+    androidTestImplementation(platform("androidx.compose:compose-bom:2026.11.01"))
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 }

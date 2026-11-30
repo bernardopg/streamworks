@@ -258,6 +258,7 @@ def test_dependabot_covers_every_manifest_and_keeps_renovate_rules() -> None:
     for expected in (
         ("pip", "/"),
         ("pip", "/deploy/docker"),
+        ("pip", "/.github/ci-tools"),
         ("bun", "/apps/hub"),
         ("gradle", "/apps/android"),
         ("github-actions", "/"),
@@ -295,3 +296,67 @@ def test_gitlab_ci_is_gone() -> None:
     """A migração para o GitHub é completa: nada de pipeline paralelo esquecido."""
     for legacy in (".gitlab-ci.yml", ".gitlab", "renovate.json"):
         assert not (ROOT / legacy).exists(), legacy
+
+
+def test_checkout_never_persists_the_token() -> None:
+    """Nenhum job faz push com o GITHUB_TOKEN; credencial em .git/config só
+    vazaria para artifact, cache ou passo seguinte (zizmor: artipacked)."""
+    for path in [*_workflow_files(), *_action_files()]:
+        data = _load(path)
+        jobs = data.get("jobs") or {"action": data.get("runs", {})}
+        for name, job in jobs.items():
+            for step in job.get("steps") or []:
+                if str(step.get("uses", "")).startswith("actions/checkout@"):
+                    with_ = step.get("with") or {}
+                    assert with_.get("persist-credentials") is False, (path, name)
+
+
+def test_dependabot_cooldown_is_at_least_a_week_everywhere() -> None:
+    for update in _load(GITHUB / "dependabot.yml")["updates"]:
+        cooldown = update.get("cooldown") or {}
+        assert cooldown.get("default-days", 0) >= 7, update["package-ecosystem"]
+
+
+def test_secret_scanners_gate_every_change() -> None:
+    steps = _ci_jobs()["secrets"]["steps"]
+    checkout = steps[0]
+    # TruffleHog precisa do histórico para varrer cada commit novo.
+    assert checkout["with"]["fetch-depth"] == 0
+    script = "\n".join(str(step.get("run", "")) for step in steps)
+    assert "ci_image.sh trufflehog" in script and "--results=verified" in script
+    assert "--fail" in script
+    assert "ci_image.sh gitleaks" in script and "--config .gitleaks.toml" in script
+    assert (ROOT / ".gitleaks.toml").is_file()
+    stages = _ci_image_stages()
+    for tool in ("trufflehog", "gitleaks", "zizmor", "osv-scanner"):
+        assert tool in stages, tool
+    config_steps = "\n".join(
+        str(step.get("run", "")) for step in _ci_jobs()["ci-config"]["steps"]
+    )
+    assert "ci_image.sh zizmor" in config_steps
+
+
+def test_production_python_dependencies_are_hash_pinned() -> None:
+    """Runtime portátil e imagem Docker só instalam o que tem pin e sha256."""
+    for name in (
+        "requirements-runtime.txt",
+        "deploy/docker/requirements-docker.txt",
+        "deploy/docker/requirements-build.txt",
+        ".github/ci-tools/requirements-audit.txt",
+    ):
+        text = (ROOT / name).read_text(encoding="utf-8")
+        blocks = re.split(r"\n(?=[A-Za-z0-9])", text.split("\n\n")[-1].strip())
+        pins = [block for block in blocks if "==" in block.split("\n")[0]]
+        assert pins, name
+        for block in pins:
+            assert "--hash=sha256:" in block, (name, block.split()[0])
+
+    dockerfile = (ROOT / "deploy/docker/Dockerfile").read_text(encoding="utf-8")
+    assert re.search(r"^FROM \S+@sha256:[0-9a-f]{64}$", dockerfile, re.M)
+    installs = re.findall(r"pip install[^&]*", dockerfile)
+    assert installs and all(
+        "--require-hashes" in cmd or "--no-deps" in cmd for cmd in installs
+    )
+    assert "--upgrade pip" not in dockerfile
+    runtime = (ROOT / "tools/prepare_python_runtime.sh").read_text(encoding="utf-8")
+    assert "--require-hashes" in runtime

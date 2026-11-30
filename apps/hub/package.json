@@ -33,7 +33,7 @@
   "dependencies": {
     "dashjs": "^5.3.0",
     "hls.js": "^1.7.4",
-    "lucide-react": "^1.73.0",
+    "lucide-react": "^1.84.0",
     "mpegts.js": "^1.8.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
@@ -53,7 +53,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
     "@vitest/coverage-v8": "^5.1.2",
-    "electron": "^45.3.2",
+    "electron": "^45.5.0",
     "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",
     "eslint": "^10.15.0",
@@ -127,7 +127,13 @@
     }
   },
   "overrides": {
-    "webworkify-webpack": "$webworkify-webpack"
+    "webworkify-webpack": "$webworkify-webpack",
+    "app-builder-lib": {
+      "minimatch": "^11.0.8"
+    },
+    "@electron/universal": {
+      "minimatch": "^11.0.8"
+    }
   },
   "allowScripts": {
     "electron-winstaller@5.4.0": true,

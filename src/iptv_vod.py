@@ -417,7 +417,9 @@ def build_vod_database(
         with tmp.open("rb") as handle:
             os.fsync(handle.fileno())
         tmp.replace(target)
-        os.chmod(target, 0o644)
+        # As URLs de VOD podem carregar credencial do provedor; só o usuário do
+        # backend (control-room, pipeline e Hub usam o mesmo UID) lê o banco.
+        os.chmod(target, 0o600)
         return {
             "schema_version": VOD_CATALOG_SCHEMA_VERSION,
             "movies": movie_count,

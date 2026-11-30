@@ -1,0 +1,7 @@
+# Configuração do zizmor (job `ci-config` do CI).
+rules:
+  # A sintaxe `$/...` para ação/workflow do próprio repositório ainda não é
+  # aceita pelo actionlint, que também roda no gate; `./...` é equivalente para
+  # código do mesmo commit.
+  self-repository:
+    disable: true

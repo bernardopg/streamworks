@@ -1,0 +1,23 @@
+# Gitleaks: regras padrão mais as exceções revisadas deste repositório.
+#
+# Cada exceção é estreita (caminho E padrão da linha) e diz por que não é
+# segredo. Não amplie para diretório inteiro: playlist, fixture e log novos
+# precisam continuar sendo inspecionados.
+title = "StreamWorks"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Fingerprint público da chave de assinatura das releases (validpgpkeys do AUR)"
+condition = "AND"
+paths = ['''^packaging/aur/(PKGBUILD|\.SRCINFO)$''']
+regexTarget = "line"
+regexes = ['''validpgpkeys''']
+
+[[allowlists]]
+description = "Chave de agrupamento de canal (hash do nome normalizado) na fixture de paridade"
+condition = "AND"
+paths = ['''^tests/fixtures/channel_grouping_parity\.json$''']
+regexTarget = "line"
+regexes = ['''"group_key":''']

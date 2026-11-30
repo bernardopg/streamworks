@@ -5,7 +5,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>StreamWorks — Organograma dos Pipelines</title>
-  <script src="https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@11.17.2/dist/mermaid.min.js"
+    integrity="sha384-EOXBFmc3gx5mb+vn0vPvvGqACToJD24hhacX5Yx+8NUUQrHIle/Qi5Bg9o3zKwW2"
+    crossorigin="anonymous"></script>
   <style>
     :root {
       --bg: #0d1117;
@@ -947,6 +949,7 @@
   <script>
     mermaid.initialize({
       startOnLoad: false,
+      securityLevel: "strict",
       theme: "dark",
       themeVariables: {
         darkMode: true,
@@ -968,26 +971,26 @@
     // Renderizar com o container em display:none produz SVGs quebrados no
     // Mermaid, que é a causa mais comum de "diagrama não aparece".
     var renderedPanels = {};
-    var mermaidCounter = 0;
 
+    // `mermaid.run` desenha no próprio nó (com o securityLevel "strict" do
+    // initialize); a página não monta HTML a partir de texto nem de mensagem
+    // de erro.
     async function renderPanel(panel) {
       if (!panel || renderedPanels[panel.id]) return;
       renderedPanels[panel.id] = true;
-      var containers = panel.querySelectorAll(".mermaid");
+      var containers = Array.prototype.slice.call(panel.querySelectorAll(".mermaid"));
       for (var i = 0; i < containers.length; i++) {
         var container = containers[i];
-        var source = container.textContent.trim();
         try {
-          var graphId = "mmd-diagram-" + (++mermaidCounter);
-          var result = await mermaid.render(graphId, source);
-          container.innerHTML = result.svg;
+          await mermaid.run({ nodes: [container] });
         } catch (err) {
           console.error("Erro ao renderizar Mermaid em " + panel.id, err);
-          container.innerHTML =
-            '<pre style="color:#f85149;white-space:pre-wrap;text-align:left;">' +
+          var pre = document.createElement("pre");
+          pre.style.cssText = "color:#f85149;white-space:pre-wrap;text-align:left;";
+          pre.textContent =
             "Erro ao renderizar diagrama: " +
-            (err && err.message ? err.message : String(err)) +
-            "</pre>";
+            (err && err.message ? err.message : String(err));
+          container.replaceChildren(pre);
         }
       }
     }

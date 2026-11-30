@@ -108,7 +108,7 @@ class TestRenderValidationReportHtml:
         report = _make_validation_report("2026-01-15", 10, 5)
         out = render_validation_report_html(report, tmp_path)
         content = out.read_text(encoding="utf-8")
-        assert "dead.net" in content
+        assert "http://dead.net/stream0.m3u8" in content
 
     def test_zero_invalid_no_crash(self, tmp_path):
         report = _make_validation_report("2026-01-15", 100, 100)

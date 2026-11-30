@@ -11,4 +11,4 @@ rich-argparse==1.8.0
 # yamllint do job ci-config (.github/workflows/ci.yml), que lê este pin.
 yamllint==1.38.0
 # Os testes dos workflows (tests/test_ci_workflows.py) leem o YAML.
-PyYAML==6.0.3
+PyYAML==6.0.4

@@ -22,3 +22,16 @@ FROM electronuserland/builder:24@sha256:22c93521ff6ea682e7ef153bb4846d90b769aa3b
 
 # makepkg, namcap e vercmp do pacote AUR.
 FROM archlinux:base-devel@sha256:fa2d4ce3310ddd90a4208e5168be8ad367da5129af1245f38fd2d803bcbe3239 AS archlinux
+
+# Segredos: TruffleHog verifica a credencial no provedor (só achado
+# confirmado reprova); Gitleaks cobre por padrão o que não tem verificação.
+FROM trufflesecurity/trufflehog:3.100.1@sha256:9c7a8325d43a4af2960d3f21d61a08981d8a1bf0542e007efa2e47097e386452 AS trufflehog
+
+FROM zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f AS gitleaks
+
+# Análise de segurança dos próprios workflows (injeção, credencial persistida,
+# pins, cooldown do Dependabot).
+FROM ghcr.io/zizmorcore/zizmor:1.33.1@sha256:ecd3ffe6158de1322e05a044ed43749bee12b1dccb7e1a7859bc6ac4b2a1c516 AS zizmor
+
+# Vulnerabilidades conhecidas (OSV.dev) em todos os lockfiles do repositório.
+FROM ghcr.io/google/osv-scanner:v2.7.1@sha256:a70ffffc2bfd33482953e5d6b64c6fcdb30239717a07b0f0d3ab2859ce3e4cde AS osv-scanner
