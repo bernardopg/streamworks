@@ -207,6 +207,10 @@ jobs:
           su builder -c 'cd /tmp/aur-package && makepkg --printsrcinfo > .SRCINFO'
           mkdir -p release-aur
           cp /tmp/aur-package/PKGBUILD /tmp/aur-package/.SRCINFO release-aur/
+          # O GitHub renomeia asset com ponto inicial (`.SRCINFO` vira
+          # `default.SRCINFO`), o que quebraria a linha do SHA256SUMS. A release
+          # publica a cópia `SRCINFO`; o AUR continua recebendo `.SRCINFO`.
+          cp /tmp/aur-package/.SRCINFO release-aur/SRCINFO
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-aur
@@ -260,7 +264,6 @@ jobs:
             ../release-archives/* \
             ../release-android/* \
             ../release-aur/* \
-            ../release-aur/.SRCINFO \
             CHANGELOG.md LICENSE StreamWorks-*.cdx.json; do
             test -f "$file" || continue
             sha256sum "$file"
@@ -353,13 +356,13 @@ jobs:
       - run: |
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" --clobber release-native/* release-archives/* \
-              release-android/* release-aur/* release-aur/.SRCINFO release-metadata/*
+              release-android/* release-aur/* release-metadata/*
           else
             gh release create "$TAG" --verify-tag --latest \
               --title "StreamWorks ${TAG}" \
               --notes-file "$RUNNER_TEMP/release-notes.md" \
               release-native/* release-archives/* release-android/* \
-              release-aur/* release-aur/.SRCINFO release-metadata/*
+              release-aur/* release-metadata/*
           fi
 
   publish-aur:

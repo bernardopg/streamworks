@@ -152,7 +152,7 @@ que uma rotina diária completa publique o primeiro estado consistente.
 | Pacote Linux | `.deb`, `.rpm`, `.pacman` | instalação nativa |
 | Arquivo Linux | `.tar.xz`, `.zip` | instalação e espelhamento manual |
 | Android | `.apk`, `.aab` | instalação e publicação em loja |
-| Arch Linux/AUR | `PKGBUILD`, `.SRCINFO` | pacote `streamworks-bin` |
+| Arch Linux/AUR | `PKGBUILD`, `SRCINFO` | pacote `streamworks-bin` (o `SRCINFO` da release é o `.SRCINFO` do AUR; o GitHub não aceita asset com ponto inicial) |
 | Integridade | `SHA256SUMS`, `SHA256SUMS.asc`, `.asc` do AppImage | verificação dos downloads |
 | Cadeia de suprimentos | SBOM CycloneDX, atestação SLSA | inventário e proveniência |
 
@@ -162,7 +162,9 @@ da tag e incluídos em `SHA256SUMS`, publicados como assets da
 repositório público, não há mais espelho binário separado: o antigo projeto
 `streamworks-releases` do GitLab ficou arquivado com o histórico até a v1.15.0,
 e as releases v1.13.0, v1.14.0 e v1.15.0 foram copiadas para o GitHub com os
-mesmos arquivos e checksums. Pacotes AUR não contêm binários no repositório: o
+mesmos arquivos e checksums. Nelas o `SHA256SUMS` assinado ainda cita
+`.SRCINFO`, publicado como `SRCINFO`; use `sha256sum -c --ignore-missing`
+ou confira esse arquivo pelo nome novo. Pacotes AUR não contêm binários no repositório: o
 `PKGBUILD` referencia o AppImage imutável da GitHub Release.
 
 Cada binário também recebe uma atestação de proveniência
