@@ -28,12 +28,24 @@ updates:
       semver-major-days: 14
     groups:
       python-dev-deps:
-        patterns: [coverage, mypy, pytest, pytest-*, ruff, yamllint]
+        patterns: [coverage, mypy, pytest, pytest-*, pyyaml, rich, rich-argparse, ruff, yamllint]
         update-types: [minor, patch]
       python-runtime:
-        # O runtime embarcado nos pacotes desktop precisa de versões
-        # coerentes entre si (aiohttp e suas dependências).
-        patterns: ["*"]
+        # O runtime embarcado nos pacotes desktop (requirements-runtime.txt)
+        # precisa de versões coerentes entre si: aiohttp e suas dependências.
+        # Lista explícita para uma ferramenta de dev nova não cair aqui.
+        patterns:
+          - aiohappyeyeballs
+          - aiohttp
+          - aiosignal
+          - attrs
+          - frozenlist
+          - idna
+          - multidict
+          - propcache
+          - typing-extensions
+          - typing_extensions
+          - yarl
         update-types: [minor, patch]
 
   - package-ecosystem: pip
