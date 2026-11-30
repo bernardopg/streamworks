@@ -821,7 +821,9 @@ function setupIptvProtocol(): void {
       });
     } catch (err: unknown) {
       // A mensagem vem do upstream: sem quebra de linha, não forja entrada no log.
-      const msg = (err instanceof Error ? err.message : String(err)).replace(/\n|\r/g, " ");
+      // Remover (e não trocar por espaço) é a forma que a query js/log-injection
+      // do CodeQL reconhece como sanitização.
+      const msg = (err instanceof Error ? err.message : String(err)).replace(/\n|\r/g, "");
       console.error("[iptv-proto] upstream error:", msg);
       return new Response(`Proxy error: ${msg}`, { status: 502 });
     }
