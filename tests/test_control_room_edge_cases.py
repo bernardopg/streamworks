@@ -486,6 +486,12 @@ def test_is_local_origin_rejects_foreign_hostname() -> None:
     assert crs._is_local_origin("http://evil.test") is False
 
 
+def test_is_local_origin_rejects_control_characters() -> None:
+    # O Origin volta em Access-Control-Allow-Origin: CR/LF abriria a resposta.
+    assert crs._is_local_origin("http://127.0.0.1:8472\r\nSet-Cookie: x=1") is False
+    assert crs._is_local_origin("http://127.0.0.1\x00") is False
+
+
 def test_is_local_origin_accepts_localhost_ip() -> None:
     assert crs._is_local_origin("http://127.0.0.1:8472") is True
 

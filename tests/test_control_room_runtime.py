@@ -125,7 +125,22 @@ def test_mpv_start_headless_success_missing_binary_and_timeout(
     monkeypatch.delenv("DISPLAY", raising=False)
     monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
     controller.ensure_started("https://stream.test/live", "Canal")
-    assert "--vo=null" in runtime.calls[0][0]
+    argv = runtime.calls[0][0]
+    assert "--vo=null" in argv
+    # A URL vem depois de `--`: o mpv não a interpreta como opção.
+    assert argv[-2:] == ["--", "https://stream.test/live"]
+
+    monkeypatch.setenv("DISPLAY", ":0")
+    windowed = FakeRuntime(create_socket=tmp_path / "windowed.sock")
+    gui = crs.MpvController(tmp_path / "windowed.sock", windowed)
+    monkeypatch.setattr(gui, "socket_alive", lambda: False)
+    gui.ensure_started("rtmp://stream.test/live", "Canal")
+    assert windowed.calls[0][0][-3:] == [
+        "--force-window=yes",
+        "--",
+        "rtmp://stream.test/live",
+    ]
+    monkeypatch.delenv("DISPLAY")
 
     missing = crs.MpvController(tmp_path / "missing.sock", FakeRuntime(binary=None))
     monkeypatch.setattr(missing, "socket_alive", lambda: False)
@@ -239,3 +254,32 @@ def test_hls_relay_current_library_prefers_functional(
     (tmp_path / "functional.m3u").write_text("#EXTM3U\n", encoding="utf-8")
     relay = crs.HlsRelay()
     assert relay._current_library() == tmp_path / "functional.m3u"
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "--script=/tmp/x.lua",
+        "/etc/passwd",
+        "file:///etc/passwd",
+        "av://lavfi:sine",
+        "https://",
+        "https://stream.test/a\r\nX: 1",
+        "",
+    ],
+)
+def test_mpv_rejects_non_stream_urls(tmp_path: Path, url: str) -> None:
+    runtime = FakeRuntime(create_socket=tmp_path / "mpv.sock")
+    controller = crs.MpvController(tmp_path / "mpv.sock", runtime)
+    with pytest.raises(ValueError):
+        controller.play(url, "Canal")
+    with pytest.raises(ValueError):
+        controller.ensure_started(url, "Canal")
+    assert runtime.calls == []
+
+
+@pytest.mark.parametrize(
+    "url", ["https://a.test/x", "HTTP://a.test", "rtmps://a.test/l", "rtsp://a:1/x"]
+)
+def test_validate_playable_url_accepts_catalog_schemes(url: str) -> None:
+    assert crs.validate_playable_url(f"  {url}  ") == url

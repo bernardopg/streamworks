@@ -75,6 +75,13 @@ cd /home/bitter/development/streamworks
 streamworks kodi-install-inputstreams
 ```
 
+Pelo Hub (API `/api/kodi/*`), a origem dos addons é sempre
+`STREAMWORKS_KODI_BUILD_ROOT` (padrão `~/git-clones/xbmc/addons-omega`) e a
+playlist é a padrão. A API recusa `source`, `source_root` e `list_path` com
+HTTP 400: ela pode ficar exposta na LAN, e aceitar caminho do cliente a
+transformaria num instalador de `.so` arbitrário. Caminhos explícitos continuam
+disponíveis só na CLI.
+
 Regravar apenas a configuração M3U/EPG do add-on:
 
 ```bash

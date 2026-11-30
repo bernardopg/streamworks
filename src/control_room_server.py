@@ -2757,6 +2757,23 @@ class ControlRoomRuntime:  # pragma: no cover - fronteira de I/O; testes injetam
 
 DEFAULT_CONTROL_ROOM_RUNTIME = ControlRoomRuntime()
 
+# Esquemas que o catálogo publica (veja `_load_catalog`). O mpv também abre
+# arquivo local, `av://lavfi:` e outros protocolos; aceitar só estes impede que
+# um POST em /api/play transforme o player em leitor de arquivos do host.
+MPV_PLAYABLE_SCHEMES = frozenset({"http", "https", "rtmp", "rtmps", "rtsp"})
+
+
+def validate_playable_url(url: str) -> str:
+    """URL de stream aceita pelo mpv; levanta ValueError para o resto."""
+    value = str(url or "").strip()
+    if any(ord(char) < 0x20 or ord(char) == 0x7F for char in value):
+        raise ValueError("url com caractere de controle")
+    parsed = urlparse(value)
+    if parsed.scheme.lower() not in MPV_PLAYABLE_SCHEMES or not parsed.netloc:
+        allowed = ", ".join(sorted(MPV_PLAYABLE_SCHEMES))
+        raise ValueError(f"url de stream invalida; esquemas aceitos: {allowed}")
+    return value
+
 
 class MpvController:
     def __init__(
@@ -2809,6 +2826,7 @@ class MpvController:
             raise RuntimeError("mpv IPC indisponivel")
 
     def ensure_started(self, url: str, title: str) -> None:
+        url = validate_playable_url(url)
         if self.socket_alive():
             return
         self.socket_path.unlink(missing_ok=True)
@@ -2823,10 +2841,12 @@ class MpvController:
             "--force-media-title=" + title,
         ]
         if os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"):
-            args.extend(["--force-window=yes", url])
+            args.append("--force-window=yes")
         else:
             # Keep mpv alive for server-side verification even without a GUI session.
-            args.extend(["--vo=null", "--ao=null", url])
+            args.extend(["--vo=null", "--ao=null"])
+        # `--` encerra as opções: nada vindo da URL vira flag do mpv.
+        args.extend(["--", url])
         self.runtime.popen(
             args,
             stdout=subprocess.DEVNULL,
@@ -2842,6 +2862,7 @@ class MpvController:
         raise RuntimeError("mpv nao abriu o socket IPC a tempo")
 
     def play(self, url: str, title: str) -> dict[str, object]:
+        url = validate_playable_url(url)
         self.ensure_started(url, title)
         self.command(["loadfile", url, "replace"])
         self.command(["set_property", "force-media-title", title])
@@ -3344,6 +3365,10 @@ def _is_trusted_client_host(hostname: str) -> bool:
 def _is_local_origin(origin: str) -> bool:
     if not origin:
         return True
+    # O valor volta em Access-Control-Allow-Origin; caractere de controle ali
+    # abriria a resposta para header injection.
+    if any(ord(char) < 0x20 or ord(char) == 0x7F for char in origin):
+        return False
     if origin in {"null", "file://"}:
         return True
     parsed = urlparse(origin)
@@ -5891,6 +5916,13 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                             self, {"ok": False, "error": "url obrigatoria"}, status=400
                         )
                         return
+                    try:
+                        url = validate_playable_url(url)
+                    except ValueError as exc:
+                        json_response(
+                            self, {"ok": False, "error": str(exc)}, status=400
+                        )
+                        return
                     state = mpv.play(url, title)
                     json_response(self, {"ok": True, "mpv": state})
                     return
@@ -5915,8 +5947,23 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                     )
                     return
 
+                if parsed.path in _KODI_PATH_ENDPOINTS and (
+                    rejected := _client_path_fields(payload)
+                ):
+                    json_response(
+                        self,
+                        {
+                            "ok": False,
+                            "error": (
+                                "caminho local nao e aceito pela API: "
+                                + ", ".join(rejected)
+                            ),
+                        },
+                        status=400,
+                    )
+                    return
+
                 if parsed.path == "/api/kodi/setup":
-                    list_path_raw = str(payload.get("list_path", "")).strip()
                     playlist_url = str(payload.get("playlist_url", "")).strip() or None
                     prefer_remote = bool(payload.get("remote", False))
                     control_room_url: str = (
@@ -5924,11 +5971,8 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                         or "http://127.0.0.1:8472/"
                     )
                     epg_url = str(payload.get("epg_url", "")).strip() or None
-                    list_path = (
-                        Path(list_path_raw).expanduser() if list_path_raw else None
-                    )
                     result: Mapping[str, object] = launch_kodi(
-                        list_path,
+                        None,
                         epg_url,
                         playlist_url=playlist_url,
                         prefer_remote=prefer_remote,
@@ -5952,21 +5996,9 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                     return
 
                 if parsed.path == "/api/kodi/install-addon":
-                    source_raw = str(payload.get("source", "")).strip()
-                    source = (
-                        Path(source_raw).expanduser()
-                        if source_raw
-                        else Path(
-                            os.environ.get(
-                                "STREAMWORKS_KODI_BUILD_ROOT",
-                                str(
-                                    Path.home() / "git-clones" / "xbmc" / "addons-omega"
-                                ),
-                            )
-                        )
-                        / "pvr.iptvsimple"
+                    result = install_kodi_iptv_simple(
+                        _kodi_build_root() / "pvr.iptvsimple"
                     )
-                    result = install_kodi_iptv_simple(source)
                     json_response(
                         self,
                         {
@@ -5979,20 +6011,7 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                     return
 
                 if parsed.path == "/api/kodi/install-inputstreams":
-                    source_raw = str(payload.get("source_root", "")).strip()
-                    source_root = (
-                        Path(source_raw).expanduser()
-                        if source_raw
-                        else Path(
-                            os.environ.get(
-                                "STREAMWORKS_KODI_BUILD_ROOT",
-                                str(
-                                    Path.home() / "git-clones" / "xbmc" / "addons-omega"
-                                ),
-                            )
-                        )
-                    )
-                    result = install_kodi_inputstreams(source_root)
+                    result = install_kodi_inputstreams(_kodi_build_root())
                     json_response(
                         self,
                         {
@@ -6112,6 +6131,34 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
             self.send_error(HTTPStatus.NOT_FOUND, "not found")
 
     return Handler
+
+
+# Os endpoints Kodi copiam um addon nativo (.so) para ~/.kodi e gravam o
+# caminho da playlist no settings.xml. Caminho vindo do cliente faria da API
+# (exposta na LAN pelo `streamworks web`) um instalador de binário arbitrário;
+# a origem é só a configuração do servidor (STREAMWORKS_KODI_BUILD_ROOT e a
+# playlist padrão). A CLI continua aceitando caminhos explícitos.
+_KODI_PATH_ENDPOINTS = frozenset(
+    {"/api/kodi/setup", "/api/kodi/install-addon", "/api/kodi/install-inputstreams"}
+)
+_KODI_CLIENT_PATH_FIELDS = ("list_path", "source", "source_root")
+
+
+def _client_path_fields(payload: Mapping[str, object]) -> list[str]:
+    return [
+        field
+        for field in _KODI_CLIENT_PATH_FIELDS
+        if str(payload.get(field) or "").strip()
+    ]
+
+
+def _kodi_build_root() -> Path:
+    return Path(
+        os.environ.get(
+            "STREAMWORKS_KODI_BUILD_ROOT",
+            str(Path.home() / "git-clones" / "xbmc" / "addons-omega"),
+        )
+    ).expanduser()
 
 
 def _config_payload(name: str) -> dict:

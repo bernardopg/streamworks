@@ -1,4 +1,4 @@
-import { appendFileSync, mkdirSync, statSync } from 'fs'
+import { closeSync, fstatSync, mkdirSync, openSync, writeSync } from 'fs'
 import { join } from 'path'
 import { randomUUID } from 'crypto'
 
@@ -106,12 +106,16 @@ export function emitEvent(stage: EventStage, event: string, fields: EventFields 
   if (!target) return
   try {
     mkdirSync(join(target, '..'), { recursive: true })
+    // O limite é conferido no mesmo descritor que recebe a escrita: um stat
+    // pelo caminho antes do append abriria corrida se o arquivo fosse trocado
+    // entre as duas chamadas.
+    const fd = openSync(target, 'a', 0o600)
     try {
-      if (statSync(target).size >= MAX_FILE_BYTES) return
-    } catch {
-      // Arquivo ainda não existe: seguir e criar.
+      if (fstatSync(fd).size >= MAX_FILE_BYTES) return
+      writeSync(fd, `${JSON.stringify(buildEvent(stage, event, fields))}\n`, null, 'utf-8')
+    } finally {
+      closeSync(fd)
     }
-    appendFileSync(target, `${JSON.stringify(buildEvent(stage, event, fields))}\n`, 'utf-8')
   } catch {
     return
   }
