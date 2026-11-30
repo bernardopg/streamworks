@@ -366,7 +366,13 @@ jobs:
             sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-          test -w /dev/kvm
+          # O trigger é assíncrono: sem esperar a fila do udev, o teste abaixo
+          # às vezes ainda vê o modo antigo (falha intermitente em 2026-11-30).
+          sudo udevadm settle --timeout=30
+          if [ ! -w /dev/kvm ]; then
+            ls -l /dev/kvm || echo "::error::runner sem /dev/kvm"
+            exit 1
+          fi
       - run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends \
