@@ -83,6 +83,11 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- Conexões HTTP ociosas saem do pool em 2 s (`IPTV_HTTP_KEEPALIVE_SECONDS`;
+  `0` fecha cada socket). O teto de conexões do aiohttp conta só as em uso, e
+  as ociosas em keep-alive ficavam 15 s abertas: no preflight da full de
+  01/12 o homelab teve até 611 conexões TCP estabelecidas com teto de 48, cada
+  uma ocupando a NAT do roteador.
 - Auto-block de hosts e quarentena de fontes não agem mais sobre evidência de
   validador sobrecarregado. Com 56 workers em 2 núcleos, os dailies de 24 a
   30/11 tiveram 40-74% de falhas transitórias (8-17% no laptop); o auto-block
