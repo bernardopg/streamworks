@@ -102,6 +102,20 @@ docker compose exec --user streamworks scheduler bash -c \
   '. tools/ci/load_env.sh; streamworks_load_env /opt/streamworks; env | grep ^IPTV_WORKERS'
 ```
 
+### Decisões automáticas e evidência degradada
+
+O auto-block de hosts (diário, 20:00) e o source-health (sexta, 06:15) tiram
+hosts e fontes do inventário a partir dos últimos runs. Antes de aplicar,
+ambos consultam `tools/ci/evidence_guard.py`: se algum dos 3 runs mais recentes
+teve mais de 35% de falhas transitórias (`failure_classes.transient /
+fresh_tested` no `validation.json`), o problema provável é o validador (CPU,
+memória, rede) e não o host, e o job só relata. Referência medida: 8-17% nos
+dailies saudáveis, 29% numa full, 40-74% com o homelab sobrecarregado.
+
+- `IPTV_EVIDENCE_MAX_TRANSIENT_PCT` ajusta o teto;
+- `STREAMWORKS_HOST_BLOCK_APPLY=0` e `STREAMWORKS_SOURCE_HEALTH_APPLY=0`
+  forçam o modo relatório à mão (o revive de fontes continua).
+
 ## Serviços
 
 | Serviço | Função |

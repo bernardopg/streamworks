@@ -51,6 +51,21 @@ aux_state --status started --lock-waited "$waited"
 echo "=============================================="
 echo "StreamWorks host-block — $(date '+%F %T %Z') (lock aguardado: ${waited}s)"
 
+# Bloquear por 14 dias pressupõe que a falha é do host. Com o validador
+# sobrecarregado (homelab, 24-30/11/2026) quase tudo falha por timeout e o
+# auto-block tirou do inventário hosts saudáveis; com evidência degradada o
+# job só relata (tools/ci/evidence_guard.py).
+if [ "$APPLY" = "1" ]; then
+  if ! GUARD="$("$PYTHON" "${ROOT}/tools/ci/evidence_guard.py" \
+    --reports-dir "${ROOT}/data/reports" 2>&1)"; then
+    APPLY=0
+    echo "$GUARD"
+    if [ -x "$NOTIFY" ]; then
+      "$NOTIFY" --warn "Auto-block só relatório" "$GUARD" || true
+    fi
+  fi
+fi
+
 # --with-dead soma os hosts com 0 ok nos últimos 3 runs (min. 100 streams):
 # painel morto nunca "colapsa" e ficava de fora do auto-block.
 args=(cli hosts-block --collapse --with-dead)
@@ -93,7 +108,11 @@ names = ", ".join(
     for row in rows[:5]
     if isinstance(row, dict)
 )
-print(f"🚫 Auto-block de colapso/mortos: {len(rows)} hosts — {names}")
+if isinstance(data, dict) and data.get("mode") == "dry-run":
+    # Sem --apply (à mão ou por evidência degradada) nada foi bloqueado.
+    print(f"🚫 Auto-block só relatório, não aplicado: {len(rows)} hosts — {names}")
+else:
+    print(f"🚫 Auto-block de colapso/mortos: {len(rows)} hosts — {names}")
 PY
 )" || summary_rc=$?
 if [ "$summary_rc" -ne 0 ] && [ "$summary_rc" -ne 3 ]; then
