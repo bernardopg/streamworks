@@ -50,6 +50,19 @@ aux_state --status started --lock-waited "$waited"
 echo "=============================================="
 echo "StreamWorks source-health — $(date '+%F %T %Z') (lock aguardado: ${waited}s)"
 
+# Quarentena e aposentadoria pressupõem que a falha é da fonte. Com o
+# validador sobrecarregado (homelab, 24-30/11/2026) fontes boas foram para a
+# quarentena; com evidência degradada nenhuma fonte sai, só é relatada.
+# STREAMWORKS_SOURCE_HEALTH_APPLY=0 força o mesmo modo à mão.
+export STREAMWORKS_SOURCE_HEALTH_APPLY="${STREAMWORKS_SOURCE_HEALTH_APPLY:-1}"
+if [ "$STREAMWORKS_SOURCE_HEALTH_APPLY" = "1" ]; then
+  if ! GUARD="$("$PYTHON" "${ROOT}/tools/ci/evidence_guard.py" \
+    --reports-dir "${ROOT}/data/reports" 2>&1)"; then
+    STREAMWORKS_SOURCE_HEALTH_APPLY=0
+    export STREAMWORKS_SOURCE_GUARD_REASON="$GUARD"
+  fi
+fi
+
 SUMMARY="$(PYTHONPATH="${ROOT}/src" "$PYTHON" - <<'PY'
 from iptv_pipeline import (
     CONFIG_DIR,
@@ -61,8 +74,17 @@ from iptv_pipeline import (
     suggest_revival,
 )
 
+import os
+
+# Só relatório: nenhuma fonte entra em quarentena nem é aposentada, nem as
+# descobertas. O revive continua: ele sonda a fonte agora, não depende dos
+# runs, e só devolve fontes ao inventário.
+APPLY = os.environ.get("STREAMWORKS_SOURCE_HEALTH_APPLY", "1") == "1"
 lines = []
 errors = 0
+if not APPLY:
+    reason = os.environ.get("STREAMWORKS_SOURCE_GUARD_REASON") or "desligado à mão"
+    lines.append(f"🛡️ Quarentena e aposentadoria só no relatório: {reason}")
 try:
     # Abaixo de 10% a fonte custa mais bateia do que entrega. A cauda válida
     # que antes exigia decisão humana (high_volume) agora vai para o cofre
@@ -70,7 +92,9 @@ try:
     # válidos ficam ativas, porque sem elas o link não se renova.
     suggestions = suggest_quarantine(min_success_pct=10.0)
     applied = (
-        apply_quarantine(suggestions, protect_tokenized=True) if suggestions else 0
+        apply_quarantine(suggestions, protect_tokenized=True)
+        if suggestions and APPLY
+        else 0
     )
     active = set(
         (CONFIG_DIR / "sources.txt").read_text(encoding="utf-8").splitlines()
@@ -79,10 +103,18 @@ try:
     kept = [s for s in suggestions if s.get("line") in active]
     names = ", ".join(str(s.get("source", "?")) for s in retired[:5])
     noun = "fonte" if applied == 1 else "fontes"
-    lines.append(
-        f"🚧 Quarentena com resgate ao cofre: {applied} {noun}"
-        + (f" ({names})" if names else "")
-    )
+    if not APPLY:
+        retired = suggestions
+        names = ", ".join(str(s.get("source", "?")) for s in retired[:5])
+        lines.append(
+            f"🚧 Quarentena sugerida, não aplicada: {len(retired)}"
+            + (f" ({names})" if names else "")
+        )
+    else:
+        lines.append(
+            f"🚧 Quarentena com resgate ao cofre: {applied} {noun}"
+            + (f" ({names})" if names else "")
+        )
     if kept:
         names = ", ".join(
             f"{s.get('source', '?')} ({s.get('success_rate', 0):.0f}%)"
@@ -125,9 +157,12 @@ try:
     dead = [t for t in trend if t.get("reason") == "dead"]
     bleeding = [t for t in trend if t.get("reason") != "dead"]
     if dead:
-        retired = apply_quarantine(dead)
         names = ", ".join(str(t.get("source", "?")) for t in dead[:5])
-        lines.append(f"⚰️ Fontes mortas aposentadas: {retired} ({names})")
+        if APPLY:
+            retired = apply_quarantine(dead)
+            lines.append(f"⚰️ Fontes mortas aposentadas: {retired} ({names})")
+        else:
+            lines.append(f"⚰️ Fontes mortas, não aposentadas: {len(dead)} ({names})")
     # "Caindo" só para tendência negativa; uptime baixo e estável (ou subindo)
     # é outra decisão de revisão e antes aparecia como queda com "+1pp".
     declining = [t for t in bleeding if t.get("reason") == "declining"]
@@ -171,7 +206,7 @@ try:
             for spec in load_discovered_specs(include_quarantined=True)
         },
         quarantine_path=DISCOVERED_QUARANTINE_PATH,
-        apply_discovered=True,
+        apply_discovered=APPLY,
     )
     lines.append(format_summary(triage))
 except FileNotFoundError:

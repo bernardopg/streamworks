@@ -83,6 +83,16 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- Auto-block de hosts e quarentena de fontes não agem mais sobre evidência de
+  validador sobrecarregado. Com 56 workers em 2 núcleos, os dailies de 24 a
+  30/11 tiveram 40-74% de falhas transitórias (8-17% no laptop); o auto-block
+  bloqueou por 14 dias ~30 hosts saudáveis (FAST da Roku, Tubi, sofast,
+  MediaTailor) e o source-health quarentenou fontes boas, o que cortou os
+  candidatos pela metade. `tools/ci/evidence_guard.py` lê a fração transitória
+  dos últimos 3 runs e, acima de 35% (`IPTV_EVIDENCE_MAX_TRANSIENT_PCT`), os
+  dois jobs só relatam. `STREAMWORKS_SOURCE_HEALTH_APPLY=0` força o mesmo
+  modo no source-health; o revive continua. O resumo do auto-block em modo
+  relatório deixa de dizer que bloqueou.
 - Os jobs do `scheduler` e do `pipeline-runner` passam a respeitar o
   `environment:` do compose, inclusive o `compose.override.yml` do host. O
   cron inicia cada job com ambiente limpo e os wrappers releem o `.env`, então
