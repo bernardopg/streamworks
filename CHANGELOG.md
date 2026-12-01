@@ -22,6 +22,9 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Segurança
 
+- `cross-spawn` 7.1.2 no lock do Hub (GHSA-ghv9-86vm-4v8m, injeção de comando ao
+  executar `.bat` no Windows; vem do `electron-builder` e do ESLint). A 7.1.2
+  corrige também a regressão da 7.1.0 com batch files achados no `PATH`.
 - `/api/play` só aceita URL `http`, `https`, `rtmp`, `rtmps` ou `rtsp`, e o mpv
   recebe a URL depois de `--`: antes, um valor como `--script=...` virava
   opção do player e um caminho local era aberto.
