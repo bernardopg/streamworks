@@ -68,9 +68,12 @@ add_alert() {
 
 add_classified() {
   local line="$1"
+  # Fora de locale UTF-8, `${line,,}` só converte ASCII: "CRÍTICA" vira
+  # "crÍtica". Até 2026-12 o cron rodava sem LANG e o alerta "Saúde do catálogo
+  # CRÍTICA" saía como aviso; o padrão cobre as duas formas.
   case "${line,,}" in
     *recuperad*|*reviveu*|*restabelecid*|*"voltou ao normal"*) add_recovery "$line" ;;
-    *crítica*|*critical*) add_critical "$line" ;;
+    *crítica*|*crÍtica*|*critical*) add_critical "$line" ;;
     *informativ*|*aguardando*) add_info "$line" ;;
     *) add_warning "$line" ;;
   esac
@@ -180,6 +183,10 @@ fi
 # (3c, mediana das últimas execuções) está indisponível. Com as duas ativas, a
 # mesma queda gerava dois alertas com números diferentes (functional.m3u vs.
 # válidos) e limiares diferentes.
+# Exceção: queda crítica (>=30%) da playlist publicada sempre alerta. A
+# mediana do 3c acompanha uma degradação que já dura alguns runs: em
+# 2026-11-26 a playlist caiu de 37.803 para 11.100 streams e o 3c, comparando
+# com dailies já degradados, viu só -3,1%.
 DROP_ALERT=""
 DROP_SEVERITY=""
 if [ -f "$FUNCTIONAL" ]; then
@@ -218,7 +225,8 @@ else
   add_alert "Vigia comparativo falhou: $(printf '%s' "$PERFORMANCE_ALERTS" | tail -n 1)."
   PERFORMANCE_ALERTS="indisponível"
 fi
-if [ -n "$DROP_ALERT" ] && [[ "$PERFORMANCE_ALERTS" == *indisponível* ]]; then
+if [ -n "$DROP_ALERT" ] \
+  && { [ "$DROP_SEVERITY" = "critical" ] || [[ "$PERFORMANCE_ALERTS" == *indisponível* ]]; }; then
   if [ "$DROP_SEVERITY" = "critical" ]; then
     add_critical "$DROP_ALERT"
   else

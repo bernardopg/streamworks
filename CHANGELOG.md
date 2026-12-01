@@ -91,6 +91,14 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   ~25 mil por run e a playlist publicada caiu de ~38 mil para ~11 mil streams.
   Na subida, `tools/ci/container_env.py` grava as chaves que o compose
   sobrescreve, e `tools/ci/load_env.sh` as reaplica depois do `.env`.
+- Watchdog: o alerta "Saúde do catálogo CRÍTICA" saía como aviso, porque o
+  cron roda sem `LANG` e o bash, em locale C, não converte "Í" para minúscula.
+  O crontab passa a definir `LANG=C.UTF-8`, e a classificação também aceita a
+  forma sem conversão.
+- Watchdog: queda de 30% ou mais da playlist publicada sempre gera alerta
+  crítico. A comparação pela mediana acompanha uma degradação que já dura
+  alguns runs: em 26/11 a playlist caiu de 37.803 para 11.100 streams e o
+  vigia comparativo viu só -3,1%.
 
 ## [1.15.0] - 2026-11-16
 
