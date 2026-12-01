@@ -107,6 +107,11 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- Docker: os contêineres rodam com `ulimits.core: 0`. O ffmpeg do probe recebe
+  SIGSEGV de streams quebrados como resultado esperado. Com core dump
+  habilitado, cada crash ia para o systemd-coredump do host (1.074 dumps em 14
+  dias), o que escondia crashes reais no diagnóstico do host.
+
 - Control-room (`/`): mpv, Kodi e o estado do servidor nunca funcionavam.
   As funções estavam entre parênteses e nunca eram definidas, e o topo dizia
   "online" mesmo sem servidor.
