@@ -44,6 +44,7 @@ RUN python -m venv /opt/streamworks/.venv \
     && install -m 0644 deploy/docker/streamworks.cron /etc/cron.d/streamworks \
     && mkdir -p /run/lock /var/lib/tor \
     && chown streamworks:streamworks /run/lock \
+    && install -d -m 0750 -o streamworks -g streamworks /run/streamworks \
     && chown debian-tor:debian-tor /var/lib/tor
 
 # Trivy DS-0002: rodar como não-root por padrão. Os serviços que precisam de

@@ -10,13 +10,9 @@
 set -uo pipefail
 
 ROOT="${STREAMWORKS_ROOT:-/opt/streamworks}"
-ENV_FILE="${ROOT}/.env"
-if [ -f "$ENV_FILE" ]; then
-  set -a
-  # shellcheck disable=SC1090
-  . "$ENV_FILE"
-  set +a
-fi
+# shellcheck disable=SC1091
+. "$(dirname "${BASH_SOURCE[0]}")/load_env.sh"
+streamworks_load_env "$ROOT"
 
 PYTHON="${ROOT}/.venv/bin/python"
 NOTIFY="${ROOT}/tools/ci/notify_telegram.sh"

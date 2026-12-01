@@ -81,6 +81,17 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   `tools/ci/host_ci_cleanup.sh` virou `tools/docker/host_cleanup.sh`, só com a
   limpeza de imagens do backend.
 
+### Corrigido
+
+- Os jobs do `scheduler` e do `pipeline-runner` passam a respeitar o
+  `environment:` do compose, inclusive o `compose.override.yml` do host. O
+  cron inicia cada job com ambiente limpo e os wrappers releem o `.env`, então
+  o override nunca valia: no homelab (2 núcleos) os dailies seguiam com 56
+  workers e 224 conexões em vez de 24 e 48, os timeouts subiram de ~4 mil para
+  ~25 mil por run e a playlist publicada caiu de ~38 mil para ~11 mil streams.
+  Na subida, `tools/ci/container_env.py` grava as chaves que o compose
+  sobrescreve, e `tools/ci/load_env.sh` as reaplica depois do `.env`.
+
 ## [1.15.0] - 2026-11-16
 
 ### Adicionado
