@@ -9,7 +9,7 @@ buildscript {
             classpath("com.google.guava:guava:33.7.2-jre") {
                 because("GHSA de guava < 33.7.2 (alerta Dependabot #9)")
             }
-            classpath("org.bouncycastle:bcprov-jdk18on:1.85") {
+            classpath("org.bouncycastle:bcprov-jdk18on:1.87") {
                 because("advisories critical/high de bcprov < 1.85 (#6, #7)")
             }
             classpath("org.bouncycastle:bcpkix-jdk18on:1.85") {
