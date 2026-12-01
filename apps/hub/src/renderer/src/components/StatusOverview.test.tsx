@@ -1,4 +1,7 @@
 import { render, screen } from '@testing-library/react'
+import { useState } from 'react'
+import type { ComponentProps } from 'react'
+import type { OperationsTab } from '@/lib/routes'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { BackendStateResponse, Category } from '@/types'
@@ -69,6 +72,14 @@ function mockRefreshState(overrides = {}) {
   })
 }
 
+type HarnessProps = Omit<ComponentProps<typeof StatusOverview>, 'tab' | 'onTabChange'> & { initialTab?: OperationsTab }
+
+/** A aba vem da rota no App; aqui o estado local faz o papel da URL. */
+function Harness({ initialTab = 'overview', ...props }: HarnessProps) {
+  const [tab, setTab] = useState<OperationsTab>(initialTab)
+  return <StatusOverview {...props} tab={tab} onTabChange={setTab} />
+}
+
 describe('StatusOverview', () => {
   beforeEach(() => {
     vi.resetAllMocks()
@@ -118,7 +129,7 @@ describe('StatusOverview', () => {
     mockRefreshState({ startRefresh })
 
     render(
-      <StatusOverview
+      <Harness
         categories={categories}
         backendState={backendState}
         backendReady={true}
@@ -171,7 +182,7 @@ describe('StatusOverview', () => {
     })
 
     render(
-      <StatusOverview
+      <Harness
         categories={categories}
         backendState={{ ...backendState, hls_proxy: false, mpv: { running: false, socket: '' } }}
         backendReady={false}
@@ -187,21 +198,21 @@ describe('StatusOverview', () => {
     expect(screen.queryByText('na seção')).not.toBeInTheDocument()
 
     expect(screen.getByText('Visão geral mock false')).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Validar' }))
+    await user.click(screen.getByRole('link', { name: 'Validar' }))
     await user.click(screen.getByRole('button', { name: /ver log/i }))
     expect(screen.getByText('line 1')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /cancelar/i })).toBeDisabled()
     expect(cancelRefresh).not.toHaveBeenCalled()
 
-    await user.click(screen.getByRole('button', { name: 'Pipeline' }))
+    await user.click(screen.getByRole('link', { name: 'Pipeline' }))
     expect(screen.getByText('Pipeline mock')).toBeDisabled()
     expect(onPlaylistUpdated).not.toHaveBeenCalled()
 
-    await user.click(screen.getByRole('button', { name: 'Kodi' }))
+    await user.click(screen.getByRole('link', { name: 'Kodi' }))
     expect(screen.getByText(/kodi mock waiting/i)).toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: 'Estatísticas' }))
+    await user.click(screen.getByRole('link', { name: 'Estatísticas' }))
     expect(screen.getByText('Stats mock true')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Estatísticas' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByRole('link', { name: 'Estatísticas' })).toHaveAttribute('aria-current', 'page')
   })
 })

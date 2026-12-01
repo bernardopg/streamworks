@@ -277,6 +277,27 @@ export async function fetchKodiStatus(): Promise<KodiStatusResponse> {
   return get('/api/kodi/status')
 }
 
+export interface PublishedPlaylist {
+  slug: string
+  title: string
+  description: string
+  section: string
+  /** ``null`` quando o arquivo ainda não foi gerado. */
+  entries: number | null
+  /** ``null`` sem PLAYLIST_TOKEN ou STREAMWORKS_PUBLIC_BASE_URL no backend. */
+  url: string | null
+}
+
+export interface PlaylistsResponse {
+  ok: boolean
+  playlists: PublishedPlaylist[]
+  links: boolean
+}
+
+export async function fetchPlaylists(signal?: AbortSignal): Promise<PlaylistsResponse> {
+  return get('/api/playlists', signal)
+}
+
 export async function fetchValidationPresets(): Promise<PresetsResponse> {
   return get('/api/presets')
 }

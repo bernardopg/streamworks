@@ -1,7 +1,7 @@
 [
   {
     "slug": "brasil-todos",
-    "title": "Brasil - Todos",
+    "title": "Brasil · Todos os canais",
     "description": "Todas as fontes brasileiras preservadas, sem recorte por categoria.",
     "sources": [
       "iptv-org-br",
@@ -39,11 +39,17 @@
       "service/pluto",
       "service/samsung",
       "service/plex"
-    ]
+    ],
+    "section": "Brasil",
+    "classified": {
+      "countries": [
+        "br"
+      ]
+    }
   },
   {
     "slug": "brasil-oficiais",
-    "title": "Brasil - Oficiais e FAST",
+    "title": "Brasil · Fontes oficiais e FAST",
     "description": "Brasil via iptv-org, Pluto TV, Samsung TV Plus e M3U.CL.",
     "sources": [
       "iptv-org-br",
@@ -57,11 +63,12 @@
       "country/br",
       "service/pluto",
       "service/samsung"
-    ]
+    ],
+    "section": "Brasil"
   },
   {
     "slug": "brasil-comunidade",
-    "title": "Brasil - Comunidade",
+    "title": "Brasil · Listas comunitárias",
     "description": "Listas brasileiras comunitárias separadas das fontes oficiais.",
     "sources": [
       "br-rcrodrigues",
@@ -86,11 +93,12 @@
     "epg_groups": [
       "country/br",
       "service/plex"
-    ]
+    ],
+    "section": "Brasil"
   },
   {
     "slug": "brasil-noticias",
-    "title": "Brasil - Notícias",
+    "title": "Brasil · Notícias",
     "description": "Canais brasileiros de jornalismo e notícias.",
     "sources": [
       "iptv-org-br",
@@ -129,11 +137,20 @@
       "country/br",
       "service/pluto",
       "service/samsung"
-    ]
+    ],
+    "section": "Brasil",
+    "classified": {
+      "countries": [
+        "br"
+      ],
+      "genres": [
+        "news"
+      ]
+    }
   },
   {
     "slug": "brasil-esportes",
-    "title": "Brasil - Esportes",
+    "title": "Brasil · Esportes",
     "description": "Canais brasileiros de esporte, futebol e eventos.",
     "sources": [
       "iptv-org-br",
@@ -177,11 +194,20 @@
       "country/br",
       "service/pluto",
       "category/sports"
-    ]
+    ],
+    "section": "Brasil",
+    "classified": {
+      "countries": [
+        "br"
+      ],
+      "genres": [
+        "sports"
+      ]
+    }
   },
   {
     "slug": "brasil-esportes-nexus",
-    "title": "Brasil - Esportes (Nexus)",
+    "title": "Brasil · Esportes (só origens Nexus)",
     "description": "Canais esportivos brasileiros validados nas origens Nexus, filtrados pelo país declarado.",
     "sources": [
       "global-iptv-nexus-online",
@@ -214,11 +240,13 @@
     "epg_groups": [
       "country/br",
       "category/sports"
-    ]
+    ],
+    "section": "Brasil",
+    "optional": true
   },
   {
     "slug": "brasil-filmes-series",
-    "title": "Brasil - Filmes e Séries",
+    "title": "Brasil · Filmes e séries",
     "description": "Canais brasileiros de filmes, séries, cinema e blocos 24h.",
     "sources": [
       "br-pluto",
@@ -264,11 +292,21 @@
       "country/br",
       "service/pluto",
       "service/samsung"
-    ]
+    ],
+    "section": "Brasil",
+    "classified": {
+      "countries": [
+        "br"
+      ],
+      "genres": [
+        "movies",
+        "series"
+      ]
+    }
   },
   {
     "slug": "brasil-infantil",
-    "title": "Brasil - Infantil",
+    "title": "Brasil · Infantil",
     "description": "Canais infantis, desenhos e animação em português.",
     "sources": [
       "iptv-org-br",
@@ -302,11 +340,20 @@
       "country/br",
       "service/pluto",
       "service/samsung"
-    ]
+    ],
+    "section": "Brasil",
+    "classified": {
+      "countries": [
+        "br"
+      ],
+      "genres": [
+        "kids"
+      ]
+    }
   },
   {
     "slug": "brasil-musica",
-    "title": "Brasil - Música",
+    "title": "Brasil · Música",
     "description": "Canais de música e videoclipes.",
     "sources": [
       "iptv-org-br",
@@ -338,11 +385,20 @@
       "country/br",
       "service/pluto",
       "service/samsung"
-    ]
+    ],
+    "section": "Brasil",
+    "classified": {
+      "countries": [
+        "br"
+      ],
+      "genres": [
+        "music"
+      ]
+    }
   },
   {
     "slug": "brasil-religiosos",
-    "title": "Brasil - Religiosos",
+    "title": "Brasil · Religiosos",
     "description": "Canais religiosos do Brasil.",
     "sources": [
       "iptv-org-br",
@@ -375,11 +431,66 @@
       "country/br",
       "service/pluto",
       "service/samsung"
-    ]
+    ],
+    "section": "Brasil",
+    "classified": {
+      "countries": [
+        "br"
+      ],
+      "genres": [
+        "religious"
+      ]
+    }
+  },
+  {
+    "slug": "brasil-abertos",
+    "title": "Brasil · TV aberta",
+    "description": "Canais da TV aberta brasileira: Globo, SBT, Record, Band, Cultura e afiliadas.",
+    "sources": [
+      "iptv-org-br",
+      "br-pluto",
+      "br-samsung",
+      "br-m3u-cl",
+      "br-tenorioabs",
+      "br-pandonet-br",
+      "br-brasiliptv",
+      "br-billy-krek",
+      "br-rcrodrigues",
+      "br-iptv-com",
+      "br-ramys-01",
+      "br-ramys-02"
+    ],
+    "include": [
+      "globo",
+      "sbt",
+      "record",
+      "band",
+      "cultura",
+      "cbn",
+      "gazeta",
+      "manchete",
+      "tv brasil",
+      "educativa",
+      "futura",
+      "multishow"
+    ],
+    "exclude": [
+      "adult",
+      "xxx",
+      "casino"
+    ],
+    "prefer_validated": true,
+    "max_entries": 300,
+    "epg_groups": [
+      "country/br",
+      "service/pluto",
+      "service/samsung"
+    ],
+    "section": "Brasil"
   },
   {
     "slug": "mexico",
-    "title": "México - Todos",
+    "title": "México · Todos os canais",
     "description": "Canais mexicanos validados em fontes dedicadas e nas origens globais Nexus.",
     "sources": [
       "iptv-org-mx",
@@ -399,11 +510,17 @@
     "epg_groups": [
       "country/mx",
       "service/pluto"
-    ]
+    ],
+    "section": "Países",
+    "classified": {
+      "countries": [
+        "mx"
+      ]
+    }
   },
   {
     "slug": "mexico-noticias",
-    "title": "México - Notícias",
+    "title": "México · Notícias",
     "description": "Notícias mexicanas validadas em fontes dedicadas e nas origens globais Nexus.",
     "sources": [
       "iptv-org-mx",
@@ -436,11 +553,21 @@
     "epg_groups": [
       "country/mx",
       "service/pluto"
-    ]
+    ],
+    "section": "Países",
+    "classified": {
+      "countries": [
+        "mx"
+      ],
+      "genres": [
+        "news"
+      ]
+    },
+    "optional": true
   },
   {
     "slug": "mexico-esportes",
-    "title": "México - Esportes",
+    "title": "México · Esportes",
     "description": "Esportes mexicanos validados em fontes dedicadas e nas origens globais Nexus.",
     "sources": [
       "iptv-org-mx",
@@ -477,11 +604,21 @@
       "country/mx",
       "service/pluto",
       "category/sports"
-    ]
+    ],
+    "section": "Países",
+    "classified": {
+      "countries": [
+        "mx"
+      ],
+      "genres": [
+        "sports"
+      ]
+    },
+    "optional": true
   },
   {
     "slug": "argentina",
-    "title": "Argentina - Todos",
+    "title": "Argentina · Todos os canais",
     "description": "Todas as fontes argentinas: iptv-org, Pluto TV e M3U.CL.",
     "sources": [
       "iptv-org-ar",
@@ -492,11 +629,17 @@
     "max_entries": 0,
     "epg_groups": [
       "country/ar"
-    ]
+    ],
+    "section": "Países",
+    "classified": {
+      "countries": [
+        "ar"
+      ]
+    }
   },
   {
     "slug": "chile",
-    "title": "Chile - Todos",
+    "title": "Chile · Todos os canais",
     "description": "Todas as fontes chilenas: iptv-org, Pluto TV, Samsung e M3U.CL.",
     "sources": [
       "iptv-org-cl",
@@ -508,11 +651,17 @@
     "max_entries": 0,
     "epg_groups": [
       "country/cl"
-    ]
+    ],
+    "section": "Países",
+    "classified": {
+      "countries": [
+        "cl"
+      ]
+    }
   },
   {
     "slug": "colombia",
-    "title": "Colômbia - Todos",
+    "title": "Colômbia · Todos os canais",
     "description": "Canais colombianos validados em fontes dedicadas e nas origens globais Nexus.",
     "sources": [
       "iptv-org-co",
@@ -529,11 +678,17 @@
     ],
     "epg_groups": [
       "country/co"
-    ]
+    ],
+    "section": "Países",
+    "classified": {
+      "countries": [
+        "co"
+      ]
+    }
   },
   {
     "slug": "venezuela",
-    "title": "Venezuela - Todos",
+    "title": "Venezuela · Todos os canais",
     "description": "Fontes venezuelanas: iptv-org e M3U.CL.",
     "sources": [
       "iptv-org-ve",
@@ -543,11 +698,17 @@
     "max_entries": 0,
     "epg_groups": [
       "global"
-    ]
+    ],
+    "section": "Países",
+    "classified": {
+      "countries": [
+        "ve"
+      ]
+    }
   },
   {
     "slug": "peru",
-    "title": "Peru - Todos",
+    "title": "Peru · Todos os canais",
     "description": "Fontes peruanas: iptv-org e M3U.CL.",
     "sources": [
       "iptv-org-pe",
@@ -557,11 +718,36 @@
     "max_entries": 0,
     "epg_groups": [
       "country/pe"
-    ]
+    ],
+    "section": "Países",
+    "classified": {
+      "countries": [
+        "pe"
+      ]
+    }
+  },
+  {
+    "slug": "us-wide",
+    "title": "Estados Unidos · Seleção ampla",
+    "description": "Pacote mais amplo para Estados Unidos: iptv-org, Pluto, Samsung e Tubi.",
+    "sources": [
+      "iptv-org-us",
+      "us-pluto",
+      "us-samsung",
+      "us-tubi"
+    ],
+    "prefer_validated": true,
+    "max_entries": 900,
+    "epg_groups": [
+      "country/us",
+      "service/pluto",
+      "service/samsung"
+    ],
+    "section": "Países"
   },
   {
     "slug": "latam-sul",
-    "title": "América do Sul",
+    "title": "América do Sul · Todos os países",
     "description": "Todos os países da América do Sul em fontes oficiais.",
     "sources": [
       "iptv-org-br",
@@ -595,11 +781,12 @@
       "country/cl",
       "country/pe",
       "global"
-    ]
+    ],
+    "section": "Regiões"
   },
   {
     "slug": "latam-central-caribe",
-    "title": "América Central e Caribe",
+    "title": "América Central e Caribe · Todos os países",
     "description": "América Central e Caribe em fontes dedicadas e nas origens globais Nexus.",
     "sources": [
       "iptv-org-cr",
@@ -637,11 +824,26 @@
       "country/pa",
       "country/sv",
       "global"
-    ]
+    ],
+    "section": "Regiões",
+    "classified": {
+      "countries": [
+        "cr",
+        "pa",
+        "hn",
+        "gt",
+        "sv",
+        "ni",
+        "cu",
+        "do",
+        "pr",
+        "jm"
+      ]
+    }
   },
   {
     "slug": "latam-priority",
-    "title": "LATAM Priority",
+    "title": "América Latina · Seleção (BR, AR, MX, CO)",
     "description": "Brasil, Argentina, México e Colômbia em fontes oficiais e comunitárias confiáveis.",
     "sources": [
       "iptv-org-br",
@@ -668,11 +870,12 @@
       "country/mx",
       "service/pluto",
       "global"
-    ]
+    ],
+    "section": "Regiões"
   },
   {
     "slug": "latam-esportes",
-    "title": "LATAM - Esportes",
+    "title": "América Latina · Esportes",
     "description": "Canais esportivos validados de toda a América Latina, inclusive origens Nexus.",
     "sources": [
       "iptv-org-br",
@@ -744,11 +947,30 @@
       "country/pe",
       "category/sports",
       "global"
-    ]
+    ],
+    "section": "Regiões",
+    "classified": {
+      "countries": [
+        "br",
+        "ar",
+        "mx",
+        "co",
+        "cl",
+        "ve",
+        "pe",
+        "uy",
+        "py",
+        "ec",
+        "bo"
+      ],
+      "genres": [
+        "sports"
+      ]
+    }
   },
   {
     "slug": "latam-noticias",
-    "title": "LATAM - Notícias",
+    "title": "América Latina · Notícias",
     "description": "Canais jornalísticos de toda a América Latina.",
     "sources": [
       "iptv-org-br",
@@ -796,30 +1018,30 @@
       "country/ar",
       "country/cl",
       "global"
-    ]
-  },
-  {
-    "slug": "portugues",
-    "title": "Português - Brasil e Portugal",
-    "description": "Conteúdo em português separado de Espanha e EUA.",
-    "sources": [
-      "iptv-org-br",
-      "br-pluto",
-      "br-samsung",
-      "br-m3u-cl",
-      "iptv-org-pt",
-      "pt-m3u-cl"
     ],
-    "prefer_validated": true,
-    "max_entries": 1200,
-    "epg_groups": [
-      "country/br",
-      "country/pt"
-    ]
+    "section": "Regiões",
+    "classified": {
+      "countries": [
+        "br",
+        "ar",
+        "mx",
+        "co",
+        "cl",
+        "ve",
+        "pe",
+        "uy",
+        "py",
+        "ec",
+        "bo"
+      ],
+      "genres": [
+        "news"
+      ]
+    }
   },
   {
     "slug": "iberia-focus",
-    "title": "Ibéria Focus",
+    "title": "Península Ibérica · Portugal e Espanha",
     "description": "Portugal e Espanha em uma playlist pronta para consumo.",
     "sources": [
       "iptv-org-pt",
@@ -835,29 +1057,12 @@
     "epg_groups": [
       "country/es",
       "country/pt"
-    ]
-  },
-  {
-    "slug": "us-wide",
-    "title": "USA Wide",
-    "description": "Pacote mais amplo para Estados Unidos: iptv-org, Pluto, Samsung e Tubi.",
-    "sources": [
-      "iptv-org-us",
-      "us-pluto",
-      "us-samsung",
-      "us-tubi"
     ],
-    "prefer_validated": true,
-    "max_entries": 900,
-    "epg_groups": [
-      "country/us",
-      "service/pluto",
-      "service/samsung"
-    ]
+    "section": "Regiões"
   },
   {
     "slug": "north-america",
-    "title": "América do Norte",
+    "title": "América do Norte · EUA e Canadá",
     "description": "Estados Unidos e Canadá em fontes oficiais e FAST.",
     "sources": [
       "iptv-org-us",
@@ -875,11 +1080,12 @@
       "country/ca",
       "service/pluto",
       "service/samsung"
-    ]
+    ],
+    "section": "Regiões"
   },
   {
     "slug": "europa",
-    "title": "Europa",
+    "title": "Europa · Principais países",
     "description": "Principais países europeus via iptv-org e serviços FAST.",
     "sources": [
       "iptv-org-gb",
@@ -922,11 +1128,219 @@
       "country/uk",
       "country/pt",
       "service/rakuten"
+    ],
+    "section": "Regiões"
+  },
+  {
+    "slug": "portugues",
+    "title": "Idioma · Português (Brasil e Portugal)",
+    "description": "Conteúdo em português separado de Espanha e EUA.",
+    "sources": [
+      "iptv-org-br",
+      "br-pluto",
+      "br-samsung",
+      "br-m3u-cl",
+      "iptv-org-pt",
+      "pt-m3u-cl"
+    ],
+    "prefer_validated": true,
+    "max_entries": 1200,
+    "epg_groups": [
+      "country/br",
+      "country/pt"
+    ],
+    "section": "Idiomas"
+  },
+  {
+    "slug": "idioma-espanhol",
+    "title": "Idioma · Espanhol",
+    "description": "Canais dos países hispanofalantes (Espanha e América Latina), agrupados por país.",
+    "section": "Idiomas",
+    "classified": {
+      "countries": [
+        "es",
+        "mx",
+        "ar",
+        "co",
+        "cl",
+        "pe",
+        "ve",
+        "ec",
+        "bo",
+        "py",
+        "uy",
+        "cr",
+        "pa",
+        "hn",
+        "gt",
+        "sv",
+        "ni",
+        "cu",
+        "do",
+        "pr"
+      ]
+    },
+    "group_by": "country",
+    "prefer_validated": true,
+    "max_entries": 0,
+    "epg_groups": [
+      "global"
+    ]
+  },
+  {
+    "slug": "idioma-ingles",
+    "title": "Idioma · Inglês",
+    "description": "Canais de EUA, Reino Unido, Canadá, Austrália, Irlanda e Nova Zelândia, agrupados por país.",
+    "section": "Idiomas",
+    "classified": {
+      "countries": [
+        "us",
+        "gb",
+        "ca",
+        "au",
+        "ie",
+        "nz"
+      ]
+    },
+    "group_by": "country",
+    "prefer_validated": true,
+    "max_entries": 0,
+    "epg_groups": [
+      "global"
+    ]
+  },
+  {
+    "slug": "news-and-docs",
+    "title": "Mundo · Notícias e documentários",
+    "description": "Recorte global por palavras-chave para jornalismo e documentários.",
+    "include": [
+      "news",
+      "noticias",
+      "notícia",
+      "document",
+      "documentary",
+      "documentario",
+      "documentário",
+      "cultura",
+      "culture"
+    ],
+    "exclude": [
+      "adult",
+      "xxx",
+      "casino"
+    ],
+    "prefer_validated": true,
+    "max_entries": 500,
+    "section": "Conteúdo"
+  },
+  {
+    "slug": "mundo-esportes",
+    "title": "Mundo · Esportes",
+    "description": "Canais de esporte de todos os países, agrupados por país.",
+    "section": "Conteúdo",
+    "classified": {
+      "genres": [
+        "sports"
+      ]
+    },
+    "group_by": "country",
+    "prefer_validated": true,
+    "max_entries": 0,
+    "epg_groups": [
+      "global"
+    ]
+  },
+  {
+    "slug": "mundo-filmes-series",
+    "title": "Mundo · Filmes e séries",
+    "description": "Canais de filmes e séries de todos os países, agrupados por país.",
+    "section": "Conteúdo",
+    "classified": {
+      "genres": [
+        "movies",
+        "series"
+      ]
+    },
+    "group_by": "country",
+    "prefer_validated": true,
+    "max_entries": 0,
+    "epg_groups": [
+      "global"
+    ]
+  },
+  {
+    "slug": "mundo-infantil",
+    "title": "Mundo · Infantil",
+    "description": "Canais infantis e de animação de todos os países, agrupados por país.",
+    "section": "Conteúdo",
+    "classified": {
+      "genres": [
+        "kids"
+      ]
+    },
+    "group_by": "country",
+    "prefer_validated": true,
+    "max_entries": 0,
+    "epg_groups": [
+      "global"
+    ]
+  },
+  {
+    "slug": "mundo-musica",
+    "title": "Mundo · Música",
+    "description": "Canais de música e videoclipes de todos os países, agrupados por país.",
+    "section": "Conteúdo",
+    "classified": {
+      "genres": [
+        "music"
+      ]
+    },
+    "group_by": "country",
+    "prefer_validated": true,
+    "max_entries": 0,
+    "epg_groups": [
+      "global"
+    ]
+  },
+  {
+    "slug": "mundo-documentarios",
+    "title": "Mundo · Documentários",
+    "description": "Documentários, ciência e viagem de todos os países, agrupados por país.",
+    "section": "Conteúdo",
+    "classified": {
+      "genres": [
+        "documentary",
+        "science",
+        "travel"
+      ]
+    },
+    "group_by": "country",
+    "prefer_validated": true,
+    "max_entries": 0,
+    "epg_groups": [
+      "global"
+    ]
+  },
+  {
+    "slug": "mundo-religiosos",
+    "title": "Mundo · Religiosos",
+    "description": "Canais religiosos de todos os países, agrupados por país.",
+    "section": "Conteúdo",
+    "classified": {
+      "genres": [
+        "religious"
+      ]
+    },
+    "group_by": "country",
+    "prefer_validated": true,
+    "max_entries": 0,
+    "epg_groups": [
+      "global"
     ]
   },
   {
     "slug": "global-fast",
-    "title": "Global FAST",
+    "title": "Serviços FAST · Pluto, Samsung, Tubi e outros",
     "description": "Canais FAST gratuitos validados, incluindo Samsung global e Tubi exaustivo.",
     "sources": [
       "br-pluto",
@@ -973,11 +1387,12 @@
       "service/distrotv",
       "service/peacock",
       "service/tubi"
-    ]
+    ],
+    "section": "Serviços"
   },
   {
     "slug": "global-alternatives",
-    "title": "Internacional — Alternativas Validadas",
+    "title": "Fontes alternativas · Somente validadas",
     "description": "Fontes públicas alternativas; somente entradas aprovadas na validação local.",
     "sources": [
       "global-paratv-highest",
@@ -988,34 +1403,12 @@
       "doms9-base"
     ],
     "prefer_validated": true,
-    "max_entries": 1600
-  },
-  {
-    "slug": "news-and-docs",
-    "title": "News & Docs",
-    "description": "Recorte global por palavras-chave para jornalismo e documentários.",
-    "include": [
-      "news",
-      "noticias",
-      "notícia",
-      "document",
-      "documentary",
-      "documentario",
-      "documentário",
-      "cultura",
-      "culture"
-    ],
-    "exclude": [
-      "adult",
-      "xxx",
-      "casino"
-    ],
-    "prefer_validated": true,
-    "max_entries": 500
+    "max_entries": 1600,
+    "section": "Serviços"
   },
   {
     "slug": "kodi-ready",
-    "title": "Kodi Ready",
+    "title": "Kodi · Seleção compacta do Brasil",
     "description": "Seleção compacta e validada de canais brasileiros para uso direto no Kodi: notícias, esportes, abertos e FAST.",
     "sources": [
       "iptv-org-br",
@@ -1044,51 +1437,7 @@
       "service/pluto",
       "service/samsung",
       "service/plex"
-    ]
-  },
-  {
-    "slug": "brasil-abertos",
-    "title": "Brasil - TV Aberta",
-    "description": "Canais da TV aberta brasileira: Globo, SBT, Record, Band, Cultura e afiliadas.",
-    "sources": [
-      "iptv-org-br",
-      "br-pluto",
-      "br-samsung",
-      "br-m3u-cl",
-      "br-tenorioabs",
-      "br-pandonet-br",
-      "br-brasiliptv",
-      "br-billy-krek",
-      "br-rcrodrigues",
-      "br-iptv-com",
-      "br-ramys-01",
-      "br-ramys-02"
     ],
-    "include": [
-      "globo",
-      "sbt",
-      "record",
-      "band",
-      "cultura",
-      "cbn",
-      "gazeta",
-      "manchete",
-      "tv brasil",
-      "educativa",
-      "futura",
-      "multishow"
-    ],
-    "exclude": [
-      "adult",
-      "xxx",
-      "casino"
-    ],
-    "prefer_validated": true,
-    "max_entries": 300,
-    "epg_groups": [
-      "country/br",
-      "service/pluto",
-      "service/samsung"
-    ]
+    "section": "Players"
   }
 ]

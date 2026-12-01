@@ -49,6 +49,7 @@ from iptv_catalog import (
     CATALOG_SCHEMA_VERSION,
     CacheTtlPolicy,
     CatalogStore,
+    Category,
     PipelineRun,
     ambiguous_tvg_ids,
     atomic_write_json,
@@ -3685,7 +3686,12 @@ def parse_extinf(line: str) -> tuple[dict[str, str], str]:
 
 
 def build_display_name(entry: Entry) -> str:
-    """Compõe nome de exibição enriquecido: título • grupo • fonte (sem duplicatas)."""
+    """Compõe nome de exibição enriquecido: título • grupo (sem duplicatas).
+
+    O nome da fonte (``disc-sportlive18-readme-raw-001``) já vai no atributo
+    ``iptv-source``; no título ele aparecia para quem usa a playlist num player
+    externo como parte do nome do canal.
+    """
     title = (
         entry.title.strip() or urlparse(entry.url).path.rsplit("/", 1)[-1] or entry.url
     )
@@ -3693,8 +3699,6 @@ def build_display_name(entry: Entry) -> str:
     group = entry.attrs.get("group-title") or entry.source_group
     if group and group.lower() not in title.lower():
         parts.append(group)
-    if entry.source and entry.source.lower() not in title.lower():
-        parts.append(entry.source)
     seen: list[str] = []
     for part in parts:
         if part and part not in seen:
@@ -4039,7 +4043,7 @@ def entry_host(entry: Entry) -> str:
 
 def profile_matches(
     entry: Entry,
-    profile: dict[str, Any],
+    profile: Mapping[str, Any],
     aliases: Mapping[str, AbstractSet[str]] | None = None,
 ) -> bool:
     """Retorna True se a Entry satisfaz todos os critérios do perfil (sources/groups/hosts/include/exclude/languages/regions).
@@ -4077,6 +4081,78 @@ def profile_matches(
         if not any(reg in entry_region for reg in regions):
             return False
     return True
+
+
+#: Critérios de ``profile_matches``; um perfil sem nenhum deles casa tudo.
+_PROFILE_LEGACY_KEYS = ("sources", "groups", "hosts", "include", "languages", "regions")
+_CLASSIFIED_KEYS = {"genres": "genre", "countries": "country", "languages": "language"}
+
+
+def profile_category(entry: Entry) -> Category:
+    """Classificação do catálogo (país, idioma, gênero) para recortar perfis.
+
+    O M3U publicado não carrega o país inferido (só 27% das entradas têm
+    ``tvg-country``), então recortar por ``tvg-country`` deixava "Brasil -
+    Esportes" com uma fração do que o Hub mostra. A mesma ``classify_category``
+    da normalização reconstrói país e gênero a partir de curadoria, título,
+    sufixo do ``tvg-id``, grupo e fonte.
+    """
+    group = " ".join(
+        value
+        for value in (
+            str(entry.attrs.get("group-title", "")),
+            str(entry.attrs.get("iptv-group-raw", "")),
+        )
+        if value
+    )
+    return classify_category(
+        entry.title, entry.attrs, source_group_raw=group, source=entry.source
+    )
+
+
+def classified_matches(category: Category, spec: Mapping[str, Any]) -> bool:
+    """``classified`` do perfil: cada chave presente precisa casar (E lógico).
+
+    ``genres``/``countries``/``languages`` usam os códigos de
+    ``classify_category`` (``sports``, ``br``...). Sem nenhuma dessas chaves o
+    recorte é vazio, nunca "tudo".
+    """
+    used = False
+    for key, attr_name in _CLASSIFIED_KEYS.items():
+        wanted = {str(item).casefold() for item in spec.get(key, []) if str(item)}
+        if not wanted:
+            continue
+        used = True
+        if str(getattr(category, attr_name, "")).casefold() not in wanted:
+            return False
+    excluded = {str(item).casefold() for item in spec.get("exclude_genres", [])}
+    if category.genre.casefold() in excluded:
+        return False
+    return used
+
+
+def profile_accepts(
+    entry: Entry,
+    profile: Mapping[str, Any],
+    aliases: Mapping[str, AbstractSet[str]] | None = None,
+    category: Category | None = None,
+) -> bool:
+    """Critérios legados (``profile_matches``) OU recorte ``classified``.
+
+    ``classified`` só amplia: a curadoria por fonte continua valendo, e o Hub,
+    que lê os mesmos perfis, ignora a chave. ``exclude`` vale para os dois.
+    """
+    spec = profile.get("classified")
+    if isinstance(spec, Mapping) and spec:
+        exclude = [str(item).lower() for item in profile.get("exclude", [])]
+        excluded = bool(exclude) and any(
+            token in entry_text_blob(entry) for token in exclude
+        )
+        if not excluded and category is not None and classified_matches(category, spec):
+            return True
+        if not any(profile.get(key) for key in _PROFILE_LEGACY_KEYS):
+            return False
+    return profile_matches(entry, profile, aliases)
 
 
 def entries_to_cards(entries: list[Entry], limit: int = 3000) -> list[dict[str, str]]:
@@ -10645,6 +10721,9 @@ def build_profiles() -> dict:
             stale_profile.unlink()
 
     manifest: list[dict[str, Any]] = []
+    # Classificação por URL, compartilhada entre perfis: a mesma entrada
+    # aparece em vários recortes e classificar custa regex sobre o título.
+    categories: dict[str, Category] = {}
     aliases_path = MERGED_DIR / today / SOURCE_ALIASES_NAME
     aliases_cache: dict[Path, dict[str, set[str]]] = {}
     for profile in profiles:
@@ -10676,9 +10755,22 @@ def build_profiles() -> dict:
             aliases = aliases_cache[input_file]
         matched = []
         via_alias = 0
+        classified = isinstance(profile.get("classified"), Mapping)
+        group_by = str(profile.get("group_by", "") or "")
         for entry in entries:
-            if not profile_matches(entry, profile, aliases):
+            category: Category | None = None
+            if classified or group_by == "country":
+                category = categories.get(entry.url)
+                if category is None:
+                    category = categories[entry.url] = profile_category(entry)
+            if not profile_accepts(entry, profile, aliases, category):
                 continue
+            if category is not None and category.country != "unknown":
+                # Players externos agrupam e filtram por país com este
+                # atributo; o M3U grande não o grava para poupar bytes.
+                entry.attrs.setdefault("tvg-country", category.country.upper())
+            if group_by == "country" and category is not None:
+                entry.attrs["group-title"] = canonical_group_label("", category.country)
             if profile.get("sources") and entry.source.lower() not in {
                 str(item).lower() for item in profile.get("sources", [])
             }:

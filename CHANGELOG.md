@@ -9,6 +9,19 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Adicionado
 
+- Hub: página **Playlists** (menu lateral, `#/playlists`) com as playlists
+  publicadas por seção, busca, contagem de canais, botão de copiar link e de
+  baixar o `.m3u`.
+
+- Página de playlists na API (`GET /api/playlists`): todas as playlists
+  publicadas agrupadas por seção, com o número de canais e o link pronto para
+  player externo.
+- Playlists por conteúdo para o mundo todo (Esportes, Filmes e séries,
+  Infantil, Música, Documentários, Religiosos) e por idioma (Espanhol, Inglês),
+  agrupadas por país.
+- Fontes FAST Xumo, Vizio WatchFree+ e TCL tv+ (via apsattv.com) na config do
+  homelab, depois de amostra pelo egress de produção.
+
 - Varredura de segredos no gate (`secrets`): TruffleHog em cada commit novo,
   reprovando credencial verificada no provedor, e Gitleaks na árvore do commit
   com exceções estreitas em `.gitleaks.toml`; o Gitleaks também roda no
@@ -83,6 +96,26 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- Hub: cada aba de Operações tem URL própria (`#/operations/kodi`...), e
+  Debug, Configurações e Perfil voltam para a mesma tela ao recarregar; antes
+  o link que o próprio menu gerava abria Operações.
+- Hub: o submenu de emissoras mostra as 12 maiores de cada tipo com "Mostrar
+  mais"; em "Todos os canais" ele renderizava 14 mil botões.
+- Hub no celular: o número de canais não é mais cortado ("17,9 …"), as abas
+  de Operações não quebram em duas linhas e o favorito e o seletor de fontes
+  dos cards ganharam área de toque de 44 px.
+- Hub: os cards deixam de mostrar o nome interno da fonte (`br-tenori…`);
+  ele fica no tooltip e no seletor de fontes do player.
+- Playlists publicadas reorganizadas: títulos no padrão "Seção · Recorte"
+  (`Brasil · Esportes`, `México · Todos os canais`), seção em cada perfil e
+  recorte pela classificação do catálogo. "Brasil · Esportes" passa de 22 para
+  175 canais, "Brasil · Infantil" de 4 para 71 e "Peru" de 2 para 384 na
+  playlist de 01/12. Os slugs não mudam.
+- O título dos canais nas playlists deixa de carregar o nome interno da fonte
+  (`Zee News • Esportes • disc-sportlive18-readme-raw-001`); ele continua no
+  atributo `iptv-source`.
+- O proxy de logos busca o arquivo cru de logos publicados como página do
+  GitHub (`github.com/.../blob/...`), que antes davam 502.
 - Conexões HTTP ociosas saem do pool em 2 s (`IPTV_HTTP_KEEPALIVE_SECONDS`;
   `0` fecha cada socket). O teto de conexões do aiohttp conta só as em uso, e
   as ociosas em keep-alive ficavam 15 s abertas: no preflight da full de

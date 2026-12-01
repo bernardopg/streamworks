@@ -124,20 +124,21 @@ vi.mock('@/components/TitleBar', () => ({
 }))
 
 vi.mock('@/components/OperationsPanel', () => ({
-  default: ({ onPlaylistUpdated, backendError, initialTab }: {
+  default: ({ onPlaylistUpdated, backendError, tab }: {
     onPlaylistUpdated?: () => void
     backendError?: string | null
-    initialTab?: string
+    tab?: string
   }) => (
     <div>
       <button onClick={onPlaylistUpdated}>Operations panel</button>
-      {initialTab && <span>Operations tab {initialTab}</span>}
+      {tab && tab !== 'overview' && <span>Operations tab {tab}</span>}
       {backendError && <div role="alert">{backendError}</div>}
     </div>
   ),
 }))
 
 vi.mock('@/components/DebugPanel', () => ({ default: () => <div>Debug panel</div> }))
+vi.mock('@/components/PlaylistsPanel', () => ({ default: () => <div>Playlists panel</div> }))
 vi.mock('@/components/SettingsPanel', () => ({ default: () => <div>Settings panel</div> }))
 vi.mock('@/components/ProfilePanel', () => ({ default: () => <div>Profile panel</div> }))
 vi.mock('@/components/HubPanel', () => ({
@@ -374,7 +375,27 @@ describe('App', () => {
     await user.click(screen.getByRole('button', { name: 'Tentar novamente' }))
     await waitFor(() => expect(fetchBackendState).toHaveBeenCalledTimes(2))
     await user.click(screen.getByRole('button', { name: 'Abrir Operações' }))
-    expect(window.location.hash).toBe('#/operations/operations')
+    expect(window.location.hash).toBe('#/operations')
+  })
+
+  it('recarregar numa página de sistema ou numa aba de Operações volta para ela', async () => {
+    window.history.replaceState(null, '', '#/operations/debug')
+    const { unmount } = render(<App />)
+    expect(await screen.findByText('Debug panel')).toBeInTheDocument()
+    unmount()
+
+    window.history.replaceState(null, '', '#/playlists')
+    const second = render(<App />)
+    expect(await screen.findByText('Playlists panel')).toBeInTheDocument()
+    second.unmount()
+
+    window.history.replaceState(null, '', '#/operations/kodi')
+    render(<App />)
+    expect(await screen.findByText('Operations tab kodi')).toBeInTheDocument()
+    window.dispatchEvent(new HashChangeEvent('hashchange'))
+    window.history.replaceState(null, '', '#/operations/insights')
+    window.dispatchEvent(new HashChangeEvent('hashchange'))
+    expect(await screen.findByText('Operations tab insights')).toBeInTheDocument()
   })
 
   it('categoria sem canais oferece busca', async () => {

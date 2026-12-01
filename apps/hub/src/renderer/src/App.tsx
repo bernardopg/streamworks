@@ -23,6 +23,9 @@ import HubPanel from '@/components/HubPanel'
 import CinemaPanel from '@/components/CinemaPanel'
 import { customCategorySlug, useSidebarPreferences } from '@/hooks/useSidebarPreferences'
 import { deferEffect } from '@/lib/deferEffect'
+import { CINEMA_SLUG, OPERATIONS_SLUG, PLAYLISTS_SLUG, parseRoute, routeHash } from '@/lib/routes'
+import type { OperationsTab } from '@/lib/routes'
+import PlaylistsPanel from '@/components/PlaylistsPanel'
 
 interface CategoryData {
   category: Category
@@ -41,22 +44,6 @@ const VIRTUAL_FAVORITES: Category = { slug: '__favorites__', title: 'Meus Favori
 const VIRTUAL_HISTORY: Category = { slug: '__history__', title: 'Assistido Recentemente', count: 0 }
 
 type BackendRefreshResult = 'ready' | 'retry' | 'incompatible' | 'aborted'
-const CINEMA_SLUG = '__cinema__'
-
-function categoryFromRoute(): string {
-  const route = window.location.hash.replace(/^#\/?/, '').split('/').filter(Boolean)
-  if (route[0] === 'cinema') return CINEMA_SLUG
-  if (route[0] === 'live') return route[1] || 'destaque'
-  if (route[0] === 'operations') return route[1] === 'stats' ? '__stats__' : '__operations__'
-  return '__hub__'
-}
-
-function routeForCategory(slug: string): string {
-  if (slug === CINEMA_SLUG) return '#/cinema'
-  if (slug === '__hub__') return '#/hub'
-  if (slug === '__operations__' || slug === '__stats__' || SYSTEM_SLUGS.includes(slug)) return `#/operations/${slug.replace(/^__|__$/g, '')}`
-  return `#/live/${slug}`
-}
 
 function sortCategories(items: Category[]): Category[] {
   return [...items].sort((a, b) => {
@@ -92,7 +79,8 @@ function waitForRetry(ms: number, signal: AbortSignal): Promise<void> {
 export default function App() {
   const [categories, setCategories] = useState<Category[]>([])
   const sidebarPreferences = useSidebarPreferences(categories)
-  const [activeCategory, setActiveCategory] = useState<string>(() => categoryFromRoute())
+  const [activeCategory, setActiveCategory] = useState<string>(() => parseRoute(window.location.hash).slug)
+  const [operationsTab, setOperationsTab] = useState<OperationsTab>(() => parseRoute(window.location.hash).tab)
   const [activeBrand, setActiveBrand] = useState<string | null>(null)
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [fullBrands, setFullBrands] = useState<Record<string, { brand: string; count: number }[]>>({})
@@ -449,17 +437,24 @@ export default function App() {
     return map
   }, [categories, categoryData, fullBrands, sidebarPreferences.preferences.custom])
 
-  const selectCategory = useCallback((slug: string) => {
-    setActiveCategory(slug)
+  const navigate = useCallback((slug: string, tab: OperationsTab = 'overview') => {
+    const route = routeHash(slug, tab)
+    const parsed = parseRoute(route)
+    setActiveCategory(parsed.slug)
+    setOperationsTab(parsed.tab)
     setActiveBrand(null)
     setSidebarOpen(false)
-    const route = routeForCategory(slug)
     if (window.location.hash !== route) window.history.pushState(null, '', route)
   }, [])
 
+  const selectCategory = useCallback((slug: string) => navigate(slug), [navigate])
+  const selectOperationsTab = useCallback((tab: OperationsTab) => navigate(OPERATIONS_SLUG, tab), [navigate])
+
   useEffect(() => {
     const syncRoute = () => {
-      setActiveCategory(categoryFromRoute())
+      const route = parseRoute(window.location.hash)
+      setActiveCategory(route.slug)
+      setOperationsTab(route.tab)
       setActiveBrand(null)
       setSidebarOpen(false)
     }
@@ -546,11 +541,12 @@ export default function App() {
               />
             ) : activeCategory === CINEMA_SLUG ? (
               <CinemaPanel onPlay={openPlayer} />
-            ) : activeCategory === '__operations__' || activeCategory === '__stats__' ? (
-              // Estatísticas virou aba de Operações; o slug antigo abre direto nela.
+            ) : activeCategory === PLAYLISTS_SLUG ? (
+              <PlaylistsPanel backendReady={backendReady} />
+            ) : activeCategory === OPERATIONS_SLUG ? (
               <OperationsPanel
-                key={activeCategory}
-                initialTab={activeCategory === '__stats__' ? 'stats' : undefined}
+                tab={operationsTab}
+                onTabChange={selectOperationsTab}
                 categories={categories}
                 backendState={backendState}
                 backendReady={backendReady}

@@ -210,7 +210,7 @@ function ChannelCard({ group, onPlay, layout = 'row', hideGroup }: Props) {
           type="button"
           onClick={e => { e.stopPropagation(); toggleFavorite(group) }}
           aria-pressed={fav ? 'true' : 'false'}
-          className={`absolute right-1 top-1 flex h-7 w-7 items-center justify-center rounded-full border backdrop-blur-md transition-all duration-150 focus:outline-none focus:ring-2 focus:ring-red-400/40 roomy:right-2 roomy:top-2 roomy:h-11 roomy:w-11 roomy:rounded-xl ${
+          className={`absolute right-1 top-1 flex h-7 w-7 items-center justify-center rounded-full border backdrop-blur-md before:absolute before:-inset-2 before:content-[''] roomy:before:hidden transition-all duration-150 focus:outline-none focus:ring-2 focus:ring-red-400/40 roomy:right-2 roomy:top-2 roomy:h-11 roomy:w-11 roomy:rounded-xl ${
             fav
               ? 'border-red-400/40 bg-red-500/20 text-red-300'
               : 'border-white/10 bg-black/45 text-ink-300 hover:text-white'
@@ -249,14 +249,19 @@ function ChannelCard({ group, onPlay, layout = 'row', hideGroup }: Props) {
               aria-haspopup="menu"
               aria-expanded={picker}
               aria-label={`${group.variant_count} fontes de ${title}`}
-              className="ml-auto flex-shrink-0 rounded-md border border-violet-400/25 bg-violet-500/15 px-1.5 py-0.5 font-mono text-[10px] text-violet-200 transition hover:border-violet-300/50 focus:outline-none focus:ring-2 focus:ring-violet-500/40"
+              className="relative ml-auto flex-shrink-0 rounded-md border border-violet-400/25 bg-violet-500/15 px-1.5 py-0.5 font-mono text-[10px] text-violet-200 transition before:absolute before:-inset-3 before:content-[''] roomy:before:hidden hover:border-violet-300/50 focus:outline-none focus:ring-2 focus:ring-violet-500/40"
             >
               {group.variant_count}<span className="hidden roomy:inline"> fontes</span>
             </button>
           ) : (
+            // O nome interno da fonte ("br-tenorioabs") não diz nada a quem
+            // assiste; fica no tooltip e no seletor de fontes do player.
             active.source && (
-              <span className="ml-auto hidden max-w-[74px] truncate rounded-md border border-white/[0.08] bg-white/[0.035] px-1.5 py-0.5 font-mono text-[10px] text-violet-300 roomy:inline">
-                {active.source}
+              <span
+                className="ml-auto hidden rounded-md border border-white/[0.08] bg-white/[0.035] px-1.5 py-0.5 font-mono text-[10px] text-ink-400 roomy:inline"
+                title={`Fonte: ${active.source}`}
+              >
+                1 fonte
               </span>
             )
           )}
