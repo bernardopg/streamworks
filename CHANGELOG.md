@@ -35,6 +35,11 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Segurança
 
+- Hub: `tar` fixado em `^8.0.4` via `overrides`. O `tar@7.5.23`, que o
+  electron-builder puxa por `app-builder-lib`, tem o GHSA-25mm-r35j-6hgm
+  (high: `UnpackSync` não termina depois de uma entrada com falha). A correção
+  só existe a partir da 8.0.0.
+
 - `cross-spawn` 7.1.2 no lock do Hub (GHSA-ghv9-86vm-4v8m, injeção de comando ao
   executar `.bat` no Windows; vem do `electron-builder` e do ESLint). A 7.1.2
   corrige também a regressão da 7.1.0 com batch files achados no `PATH`.
