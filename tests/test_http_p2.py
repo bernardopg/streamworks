@@ -1117,3 +1117,70 @@ def test_http_batch_deadline_returns_completed_subset(monkeypatch) -> None:
     )
 
     assert list(results) == ["https://example.test/fast"]
+
+
+def _idle_sockets(client: AsyncHttpClient) -> int:
+    session = client._session
+    assert session is not None
+    connector = session.connector
+    assert connector is not None
+    return sum(len(conns) for conns in connector._conns.values())  # type: ignore[attr-defined]
+
+
+def _keepalive_scenario(monkeypatch, value: str | None) -> tuple[int, int]:
+    """Sockets ociosos logo depois de uma resposta e após 1 s, com servidor keep-alive."""
+    from aiohttp import web
+
+    if value is None:
+        monkeypatch.delenv("IPTV_HTTP_KEEPALIVE_SECONDS", raising=False)
+    else:
+        monkeypatch.setenv("IPTV_HTTP_KEEPALIVE_SECONDS", value)
+
+    async def handler(_request: web.Request) -> web.Response:
+        return web.Response(body=b"#EXTM3U\n", content_type="application/x-mpegurl")
+
+    async def exercise() -> tuple[int, int]:
+        app = web.Application()
+        app.router.add_get("/ok.m3u8", handler)
+        runner = web.AppRunner(app)
+        await runner.setup()
+        site = web.TCPSite(runner, "127.0.0.1", 0)
+        await site.start()
+        port = site._server.sockets[0].getsockname()[1]  # type: ignore[union-attr]
+        try:
+            async with AsyncHttpClient(timeout_seconds=2, user_agent="test") as client:
+                await client.get_limited(f"http://127.0.0.1:{port}/ok.m3u8")
+                right_after = _idle_sockets(client)
+                await asyncio.sleep(1.0)
+                return right_after, _idle_sockets(client)
+        finally:
+            await runner.cleanup()
+
+    return asyncio.run(exercise())
+
+
+def test_idle_keepalive_sockets_are_released_quickly(monkeypatch):
+    """O ``limit`` do aiohttp não conta ociosas: elas precisam sair do pool cedo.
+
+    Com o keep-alive padrão de 15 s o preflight do homelab chegou a 611
+    conexões estabelecidas com teto de 48 (2026-12-01).
+    """
+    right_after, later = _keepalive_scenario(monkeypatch, "0.2")
+
+    assert right_after == 1  # a rajada ao mesmo host ainda reaproveita
+    assert later == 0
+
+
+def test_keepalive_zero_closes_every_socket(monkeypatch):
+    assert _keepalive_scenario(monkeypatch, "0") == (0, 0)
+
+
+def test_keepalive_setting_defaults_to_two_seconds(monkeypatch):
+    monkeypatch.delenv("IPTV_HTTP_KEEPALIVE_SECONDS", raising=False)
+    assert iptv_http._keepalive_seconds() == 2.0
+    monkeypatch.setenv("IPTV_HTTP_KEEPALIVE_SECONDS", "inválido")
+    assert iptv_http._keepalive_seconds() == 2.0
+    monkeypatch.setenv("IPTV_HTTP_KEEPALIVE_SECONDS", "-5")
+    assert iptv_http._keepalive_seconds() == 0.0
+    monkeypatch.setenv("IPTV_HTTP_KEEPALIVE_SECONDS", "0.5")
+    assert iptv_http._keepalive_seconds() == 0.5

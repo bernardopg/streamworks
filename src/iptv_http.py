@@ -19,7 +19,7 @@ import sys
 import time
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Iterable
+from typing import Any, Iterable
 from urllib.parse import urljoin, urlsplit
 
 import aiohttp
@@ -432,6 +432,23 @@ def _manifest_probe_reference(body: bytes, *, truncated: bool = False) -> str | 
     return references[-1]
 
 
+def _keepalive_seconds() -> float:
+    """Quanto uma conexão ociosa fica no pool do aiohttp (padrão 2 s).
+
+    O ``limit`` do ``TCPConnector`` conta só conexões em uso: as ociosas em
+    keep-alive (15 s no padrão do aiohttp) ficam fora da conta. No preflight,
+    que passa por centenas de hosts em poucos segundos, cada host deixava
+    sockets ociosos abertos, e com teto de 48 o homelab chegou a 611 conexões
+    TCP estabelecidas (2026-12-01), cada uma uma entrada na NAT do roteador.
+    Dois segundos ainda reaproveitam a conexão numa rajada ao mesmo host.
+    """
+    try:
+        value = float(os.environ.get("IPTV_HTTP_KEEPALIVE_SECONDS", "") or 2.0)
+    except ValueError:
+        return 2.0
+    return max(0.0, value)
+
+
 class AsyncHttpClient:
     """Uma ``ClientSession`` por execução com limites explícitos e ``trust_env``."""
 
@@ -465,21 +482,21 @@ class AsyncHttpClient:
             loop.set_exception_handler(_drop_orphan_dns_errors)
         # Python 3.13 corrigiu no asyncio o vazamento que esta opção contornava;
         # mantê-la nessas versões só produz DeprecationWarning no aiohttp.
-        if sys.version_info < (3, 13):  # pragma: no cover - Python 3.13+ only
-            connector = aiohttp.TCPConnector(
-                limit=self.max_connections,
-                limit_per_host=self.max_per_host,
-                ttl_dns_cache=300,
-                enable_cleanup_closed=True,
-                resolver=self._resolver,
-            )
+        keepalive = _keepalive_seconds()
+        connector_options: dict[str, Any] = {
+            "limit": self.max_connections,
+            "limit_per_host": self.max_per_host,
+            "ttl_dns_cache": 300,
+            "resolver": self._resolver,
+        }
+        if keepalive > 0:
+            connector_options["keepalive_timeout"] = keepalive
         else:
-            connector = aiohttp.TCPConnector(
-                limit=self.max_connections,
-                limit_per_host=self.max_per_host,
-                ttl_dns_cache=300,
-                resolver=self._resolver,
-            )
+            # Zero desliga o reaproveitamento: cada resposta fecha o socket.
+            connector_options["force_close"] = True
+        if sys.version_info < (3, 13):  # pragma: no cover - Python 3.13+ only
+            connector_options["enable_cleanup_closed"] = True
+        connector = aiohttp.TCPConnector(**connector_options)
         timeout = aiohttp.ClientTimeout(
             total=self.timeout_seconds,
             connect=min(10.0, self.timeout_seconds),
