@@ -15,6 +15,14 @@ x-streamworks: &streamworks
       STREAMWORKS_UID: ${STREAMWORKS_UID:-1000}
       STREAMWORKS_GID: ${STREAMWORKS_GID:-1000}
   image: streamworks-local:${STREAMWORKS_IMAGE_TAG:-dev}
+  # Sem core dump: o probe de streams roda ffmpeg contra fontes hostis e o
+  # SIGSEGV de um stream quebrado é resultado esperado, não bug. Com core
+  # habilitado, cada crash ia para o systemd-coredump do host (1074 dumps em 14
+  # dias) e mascarava crashes reais no doctor do host.
+  ulimits:
+    core:
+      soft: 0
+      hard: 0
   # Em rede customizada, o Docker mantém 127.0.0.11 para nomes de serviço e
   # encaminha consultas externas ao servidor abaixo (visível como ExtServers
   # em /etc/resolv.conf). Assim control-room/tor continuam resolvíveis enquanto

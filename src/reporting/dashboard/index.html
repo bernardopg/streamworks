@@ -3,6 +3,8 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#07070d" />
     <title>StreamWorks · Control Room</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -13,385 +15,397 @@
     <link rel="stylesheet" href="__STYLES_HREF__" />
   </head>
   <body>
+    <a class="skip-link" href="#main">Pular para o conteúdo</a>
     <div class="shell">
       <header class="topbar">
-        <div class="brand">
-          <div class="mark" aria-hidden="true"></div>
-          <div class="brand-text">
+        <a class="brand" href="#visao" aria-label="StreamWorks, visão geral">
+          <span class="mark" aria-hidden="true"></span>
+          <span class="brand-text">
             <b>StreamWorks</b>
-            <span>Control room — workspace local</span>
-          </div>
-        </div>
+            <span>Control room</span>
+          </span>
+        </a>
         <nav class="section-nav" aria-label="Seções do control room">
-          <button type="button" class="section-link active" data-section="controle" aria-current="page">
-            Controle
-          </button>
+          <button type="button" class="section-link" data-section="visao">Visão geral</button>
+          <button type="button" class="section-link" data-section="canais">Canais</button>
+          <button type="button" class="section-link" data-section="playlists">Playlists</button>
           <button type="button" class="section-link" data-section="fontes">Fontes</button>
           <button type="button" class="section-link" data-section="performance">Performance</button>
           <button type="button" class="section-link" data-section="historico">Histórico</button>
         </nav>
         <div class="topbar-meta">
-          <span class="dot" aria-hidden="true"></span>
-          <span>online</span>
-          <span class="meta-sep">·</span>
-          <code>__WORKSPACE__</code>
-          <span class="meta-sep">·</span>
-          <span>atualizado em __GENERATED_AT__</span>
+          <span id="backendPill" class="status-pill" data-state="checking" role="status">
+            <span class="dot" aria-hidden="true"></span>
+            <span id="backendPillText">verificando</span>
+          </span>
+          <a class="btn btn-primary hub-link" href="/app/">Abrir Hub</a>
         </div>
       </header>
 
-      <nav class="mobile-dock" aria-label="Navegação móvel rápida">
-        <a href="#search">Buscar</a>
-        <a href="#player">Player</a>
-        <a href="#library">Lista</a>
-      </nav>
-
-      <main class="content">
-        <!-- ================= Seção: Controle ================= -->
-        <section class="section active" data-section-panel="controle" aria-label="Sala de controle">
-          <header class="panel hero">
-            <div class="hero-main">
-              <div class="eyebrow">StreamWorks Operations</div>
-              <h1>Controle de sinal. Playback imediato.</h1>
-              <p class="hero-sub">
-                A biblioteca ativa usa <strong>__LIBRARY_LABEL__</strong> como base, cruza sinais de
-                fetch, validação e perfis, e entrega busca, triagem e playback rápido.
-              </p>
-              <div class="meta-line">
-                <span>Base ativa: <code>__LIBRARY_LABEL__</code></span>
-                <span>Workspace: <code>__WORKSPACE__</code></span>
-                <span>Perfis ativos: __PROFILES_TOTAL__</span>
-              </div>
+      <main id="main" class="content" tabindex="-1">
+        <!-- ================= Visão geral ================= -->
+        <section class="section" data-section-panel="visao" aria-labelledby="runTitle">
+          <header class="panel run-hero">
+            <div class="run-hero-main">
+              <div class="eyebrow">Último run publicado</div>
+              <h1 id="runTitle">Relatório do pipeline</h1>
+              <p id="runSubtitle" class="hero-sub">Gerado em <time>__GENERATED_AT__</time>.</p>
+              <ul id="runChips" class="chip-row" aria-label="Detalhes do run"></ul>
             </div>
-            <div class="stat-ribbon" aria-label="Métricas globais">
-              <div class="stat"><b>__METRIC_SOURCES__</b><span>fontes ingestão</span></div>
-              <div class="stat"><b>__METRIC_MERGED__</b><span>entradas master</span></div>
-              <div class="stat"><b>__METRIC_VALIDATED__</b><span>links funcional</span></div>
-              <div class="stat"><b>__METRIC_SUCCESS__%</b><span>taxa validação</span></div>
+            <div class="run-hero-side">
+              <span id="healthBadge" class="health-badge" data-status="warming_up">—</span>
+              <div class="score">
+                <strong id="qualityScoreHero">—</strong>
+                <span>score de qualidade</span>
+              </div>
             </div>
           </header>
 
-          <div class="control-grid">
-            <aside class="rail" aria-label="Filtros e status operacional">
-              <div class="panel">
-                <h2>Filtro e recorte</h2>
-                <input
-                  id="search"
-                  type="search"
-                  placeholder="Buscar -xxx, source:br-pluto, grupo:esportes…"
-                  aria-label="Buscar na biblioteca"
-                />
-                <div class="search-tools" aria-label="Atalhos de busca">
-                  <button type="button" data-search="globo">Globo</button>
-                  <button type="button" data-search="sport">Esportes</button>
-                  <button type="button" data-search="news">Notícias</button>
-                  <button type="button" data-search="film">Filmes</button>
-                  <button type="button" data-search="infantil">Infantil</button>
-                  <button type="button" data-search="musica">Música</button>
-                  <button type="button" data-search="record">Record</button>
-                  <button type="button" data-search="sbt">SBT</button>
+          <div id="kpiGrid" class="kpi-grid" aria-label="Indicadores do run"></div>
+
+          <div id="overviewAlerts" class="alert-stack" aria-live="polite"></div>
+
+          <div class="overview-grid">
+            <section class="panel" aria-labelledby="funnelTitle">
+              <header class="panel-head">
+                <div>
+                  <h2 id="funnelTitle">Funil do catálogo</h2>
+                  <p class="panel-sub">Do que foi baixado até o que foi publicado.</p>
                 </div>
-                <select id="groupFilter" aria-label="Filtrar por grupo" title="Filtrar por grupo">
-                  <option value="">Todos os grupos</option>
-                </select>
-                <select id="sourceFilter" aria-label="Filtrar por fonte" title="Filtrar por fonte">
-                  <option value="">Todas as fontes</option>
-                </select>
-                <select id="sortFilter" aria-label="Ordenar biblioteca" title="Ordenar biblioteca">
-                  <option value="title">Ordenar por título</option>
-                  <option value="group">Ordenar por grupo</option>
-                  <option value="source">Ordenar por fonte</option>
-                </select>
-                <div class="control-actions">
-                  <button id="clearFiltersBtn" type="button">Limpar filtros</button>
-                  <a class="ghost-link" href="../../playlists/current/functional.m3u"
-                    >Abrir functional.m3u</a
-                  >
+              </header>
+              <ol id="funnel" class="funnel"></ol>
+            </section>
+
+            <section class="panel" aria-labelledby="stagesTitle">
+              <header class="panel-head">
+                <div>
+                  <h2 id="stagesTitle">Tempo por etapa</h2>
+                  <p id="stagesTotal" class="panel-sub">—</p>
+                </div>
+              </header>
+              <div id="stageBar" class="stage-bar" aria-hidden="true"></div>
+              <ul id="stageList" class="stage-list"></ul>
+            </section>
+
+            <section class="panel span-2" aria-labelledby="failuresTitle">
+              <header class="panel-head">
+                <div>
+                  <h2 id="failuresTitle">Principais motivos de falha</h2>
+                  <p class="panel-sub">Streams testados neste run que não entraram no catálogo.</p>
+                </div>
+                <span id="failuresTotal" class="badge">—</span>
+              </header>
+              <ul id="failureList" class="bar-list"></ul>
+            </section>
+          </div>
+
+          <nav class="shortcut-grid" aria-label="Atalhos">
+            <a class="shortcut" href="/app/">
+              <strong>Hub completo</strong>
+              <span>Guia, favoritos, VOD e operações do pipeline.</span>
+            </a>
+            <a class="shortcut" href="#canais">
+              <strong>Assistir agora</strong>
+              <span>Busque um canal publicado e toque no navegador.</span>
+            </a>
+            <a class="shortcut" href="#playlists">
+              <strong>Playlists</strong>
+              <span>Links prontos para players externos.</span>
+            </a>
+          </nav>
+        </section>
+
+        <!-- ================= Canais ================= -->
+        <section class="section" data-section-panel="canais" hidden aria-labelledby="channelsTitle">
+          <header class="section-head">
+            <div class="eyebrow">Biblioteca publicada</div>
+            <h1 id="channelsTitle">Canais</h1>
+            <p id="channelsSub">Busque, filtre e toque qualquer canal validado no último run.</p>
+          </header>
+
+          <div class="channels-layout">
+            <section class="panel player-shell" aria-labelledby="playerTitle">
+              <header class="player-head">
+                <h2 id="playerTitle">Nenhum canal selecionado</h2>
+                <div id="playerMeta" class="chip-row"></div>
+              </header>
+              <div class="video-wrap">
+                <video id="player" controls playsinline preload="none"></video>
+                <div id="playerLoading" class="player-loading" hidden>
+                  <span class="spinner" aria-hidden="true"></span>
+                  <span>Conectando ao stream…</span>
+                </div>
+                <div id="videoEmpty" class="video-empty">
+                  <strong>Escolha um canal na lista</strong>
+                  <span>O player usa o relay HLS do servidor quando ele está ativo.</span>
                 </div>
               </div>
-
-              <div class="panel ops-panel">
-                <h3>Pulse / status operacional</h3>
-                <div class="ops-grid">
-                  <div class="ops-item">
-                    <span>Backend</span>
-                    <strong id="backendBadge">offline</strong>
-                    <small id="backendHint">Aguardando /api/state</small>
-                  </div>
-                  <div class="ops-item">
-                    <span>Kodi</span>
-                    <strong id="kodiBadge">desconhecido</strong>
-                    <small id="kodiHint">Aguardando diagnostico</small>
-                  </div>
-                  <div class="ops-item">
-                    <span>Perfil ativo</span>
-                    <strong id="activeProfileName">Todos os perfis</strong>
-                    <small id="activeProfileHint">Sem recorte forçado</small>
-                  </div>
-                  <div class="ops-item wide">
-                    <span>Seleção viva</span>
-                    <strong id="activeSelectionName">Nenhum item selecionado</strong>
-                    <small id="activeSelectionHint">Escolha uma entrada para playback</small>
-                  </div>
-                </div>
+              <div class="action-row">
+                <button id="playBtn" class="btn btn-primary" type="button" disabled>Assistir</button>
+                <button id="copyBtn" class="btn" type="button" disabled>Copiar URL</button>
+                <a id="openBtn" class="btn" href="#" target="_blank" rel="noreferrer" aria-disabled="true">
+                  Abrir URL original
+                </a>
+                <button id="mpvBtn" class="btn" type="button" hidden>Tocar no mpv</button>
+                <button id="stopMpvBtn" class="btn" type="button" hidden>Parar mpv</button>
               </div>
-
-              <div class="panel">
-                <h3>Perfis</h3>
-                <div id="profileStrip" class="profile-strip"></div>
-              </div>
-
-              <div class="panel">
-                <h3>Pack atual</h3>
-                <div id="profileManifest" class="list profile-manifest-list"></div>
-              </div>
-            </aside>
-
-            <div class="stage">
-              <div class="summary-grid" aria-label="Resumo da biblioteca">
-                <article class="summary-card">
-                  <span>Biblioteca ativa</span>
-                  <strong id="libraryMetric">__LIBRARY_ENTRIES__</strong>
-                  <small id="libraryHint">__LIBRARY_LABEL__</small>
-                </article>
-                <article class="summary-card">
-                  <span>Perfis publicados</span>
-                  <strong id="profileMetric">__PROFILES_TOTAL__</strong>
-                  <small id="profileHint">Recortes prontos para uso</small>
-                </article>
-                <article class="summary-card">
-                  <span>Resultados visíveis</span>
-                  <strong id="visibleMetric">—</strong>
-                  <small id="visibleHint">Filtragem em tempo real</small>
-                </article>
-                <article class="summary-card">
-                  <span>Selecionado agora</span>
-                  <strong id="selectionMetric">—</strong>
-                  <small id="selectionHint">Abra um item para tocar</small>
-                </article>
-              </div>
-
-              <div class="panel player-shell">
-                <header>
-                  <h2 id="playerTitle">Selecione um item da biblioteca</h2>
-                  <div id="playerMeta" class="micro"></div>
-                </header>
-                <div class="video-wrap">
-                  <video id="player" controls preload="none"></video>
-                  <div id="playerLoading" class="player-loading" hidden>
-                    <div class="player-spinner"></div>
-                    <span>Conectando ao stream…</span>
-                  </div>
-                  <div id="videoEmpty" class="video-empty">
-                    Selecione um canal — o player tenta o browser primeiro, com fallback para mpv se
-                    o stream bloquear CORS.
-                  </div>
-                </div>
+              <p id="playerStatus" class="footer-note" aria-live="polite">
+                Selecione um canal para começar.
+              </p>
+              <details id="kodiPanel" class="kodi-panel" hidden>
+                <summary>
+                  Kodi <span id="kodiBadge" class="badge">—</span>
+                </summary>
+                <p id="kodiHint" class="muted">—</p>
                 <div class="action-row">
-                  <button id="playBtn" class="primary" type="button">Assistir</button>
-                  <button id="mpvBtn" type="button" disabled>Abrir em mpv</button>
-                  <button id="stopMpvBtn" type="button" disabled>Parar mpv</button>
-                  <button id="kodiSetupBtn" type="button" disabled>Abrir no Kodi</button>
-                  <button id="kodiInputstreamsBtn" type="button" disabled>Corrigir Kodi</button>
-                  <a id="openBtn" href="#" target="_blank" rel="noreferrer">URL original</a>
-                  <button id="copyBtn" type="button">Copiar URL</button>
+                  <button id="kodiSetupBtn" class="btn" type="button">Abrir no Kodi</button>
+                  <button id="kodiInputstreamsBtn" class="btn" type="button">Instalar dependências</button>
                 </div>
-                <div id="playerStatus" class="footer-note" aria-live="polite">
-                  Selecione um canal para começar. O relay HLS local evita bloqueios CORS quando o
-                  backend está ativo.
-                </div>
-              </div>
+              </details>
+            </section>
 
-              <div id="library" class="panel">
-                <div class="library-head">
-                  <div>
-                    <h2>Biblioteca viva</h2>
-                    <div id="libraryCount" class="muted"></div>
-                  </div>
-                  <div class="library-tools">
-                    <div class="muted">Base ativa: <code>__LIBRARY_PATH__</code></div>
-                    <div id="resultsToolbar" class="results-toolbar">Sem filtros ativos.</div>
-                  </div>
+            <section id="library" class="panel library" aria-labelledby="libraryTitle">
+              <header class="panel-head">
+                <div>
+                  <h2 id="libraryTitle">Biblioteca</h2>
+                  <p id="libraryCount" class="panel-sub" aria-live="polite">Carregando…</p>
                 </div>
-                <div id="batchToolbar" class="batch-toolbar" hidden>
-                  <span id="batchCount">0 selecionados</span>
-                  <button id="batchSelectAll" type="button" class="btn-ghost-sm">
-                    Todos visíveis
-                  </button>
-                  <button id="batchClear" type="button" class="btn-ghost-sm">Limpar</button>
-                  <button id="batchExport" type="button" class="btn-accent-sm">Exportar M3U</button>
-                </div>
-                <div id="entryList" class="list"></div>
-                <button id="loadMoreBtn" class="load-more" type="button">Mostrar mais canais</button>
+              </header>
+              <div class="library-filters">
+                <label class="field grow">
+                  <span class="sr-only">Buscar canal</span>
+                  <input
+                    id="search"
+                    type="search"
+                    autocomplete="off"
+                    placeholder="Buscar por nome, grupo ou fonte  ( / )"
+                  />
+                </label>
+                <label class="field">
+                  <span class="sr-only">Categoria</span>
+                  <select id="categoryFilter">
+                    <option value="">Todas as categorias</option>
+                  </select>
+                </label>
               </div>
-            </div>
+              <p id="libraryNotice" class="notice" hidden></p>
+              <div id="entryList" class="entry-list" role="list"></div>
+              <button id="loadMoreBtn" class="btn load-more" type="button" hidden>Mostrar mais</button>
+            </section>
           </div>
         </section>
 
-        <!-- ================= Seção: Fontes ================= -->
-        <section class="section" data-section-panel="fontes" hidden aria-label="Fontes e ingestão">
+        <!-- ================= Playlists ================= -->
+        <section class="section" data-section-panel="playlists" hidden aria-labelledby="playlistsTitle">
+          <header class="section-head">
+            <div class="eyebrow">Saídas do pipeline</div>
+            <h1 id="playlistsTitle">Playlists</h1>
+            <p>Recortes publicados para players externos (Kodi, TiviMate, VLC, IPTV Smarters).</p>
+          </header>
+          <div class="toolbar">
+            <label class="field grow">
+              <span class="sr-only">Filtrar playlists</span>
+              <input id="playlistSearch" type="search" autocomplete="off" placeholder="Filtrar playlists" />
+            </label>
+            <span id="playlistCount" class="muted" aria-live="polite"></span>
+          </div>
+          <p id="playlistNotice" class="notice" hidden></p>
+          <div id="playlistSections" class="playlist-sections"></div>
+        </section>
+
+        <!-- ================= Fontes ================= -->
+        <section class="section" data-section-panel="fontes" hidden aria-labelledby="sourcesTitle">
           <header class="section-head">
             <div class="eyebrow">Ingestão</div>
-            <h1>Fontes</h1>
-            <p>
-              Ranking de qualidade por fonte e o resultado dos últimos downloads da malha de
-              ingestão.
-            </p>
+            <h1 id="sourcesTitle">Fontes</h1>
+            <p id="sourcesSub">Qualidade por fonte na validação e resultado do download de cada lista.</p>
           </header>
-          <div class="insight-grid">
-            <div class="panel">
-              <h2>Ranking de fontes</h2>
-              <div class="table-scroll" tabindex="0" role="region" aria-label="Ranking de fontes">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Fonte</th>
-                      <th>Válidas</th>
-                      <th>Inválidas</th>
-                      <th>Taxa %</th>
-                      <th>Score</th>
-                    </tr>
-                  </thead>
-                  <tbody id="rankingTable"></tbody>
-                </table>
-              </div>
-            </div>
-            <div class="panel">
-              <h2>Últimos downloads</h2>
-              <div class="table-scroll" tabindex="0" role="region" aria-label="Últimos downloads">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Grupo</th>
-                      <th>Fonte</th>
-                      <th>Status</th>
-                      <th>Linhas</th>
-                    </tr>
-                  </thead>
-                  <tbody id="fetchTable"></tbody>
-                </table>
-              </div>
-            </div>
+          <div class="segmented" role="tablist" aria-label="Visões de fontes">
+            <button type="button" role="tab" id="tabRanking" aria-controls="panelRanking" data-tab="ranking">
+              Ranking
+            </button>
+            <button type="button" role="tab" id="tabFetch" aria-controls="panelFetch" data-tab="fetch">
+              Downloads
+            </button>
           </div>
+
+          <section id="panelRanking" class="panel" role="tabpanel" aria-labelledby="tabRanking">
+            <div class="toolbar">
+              <label class="field grow">
+                <span class="sr-only">Filtrar fontes do ranking</span>
+                <input id="rankingSearch" type="search" autocomplete="off" placeholder="Filtrar fonte" />
+              </label>
+              <span id="rankingCount" class="muted" aria-live="polite"></span>
+            </div>
+            <div class="table-scroll" tabindex="0" role="region" aria-label="Ranking de fontes">
+              <table class="data-table responsive">
+                <thead>
+                  <tr>
+                    <th scope="col"><button type="button" data-sort="source">Fonte</button></th>
+                    <th scope="col" class="num"><button type="button" data-sort="valid">Válidas</button></th>
+                    <th scope="col" class="num"><button type="button" data-sort="invalid">Inválidas</button></th>
+                    <th scope="col" class="num"><button type="button" data-sort="success_rate">Taxa</button></th>
+                    <th scope="col" class="num"><button type="button" data-sort="fresh_uptime_30d">Estab. 30d</button></th>
+                    <th scope="col" class="num"><button type="button" data-sort="score">Score</button></th>
+                  </tr>
+                </thead>
+                <tbody id="rankingTable"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <section id="panelFetch" class="panel" role="tabpanel" aria-labelledby="tabFetch" hidden>
+            <div class="toolbar">
+              <label class="field grow">
+                <span class="sr-only">Filtrar downloads</span>
+                <input id="fetchSearch" type="search" autocomplete="off" placeholder="Filtrar fonte ou grupo" />
+              </label>
+              <label class="field">
+                <span class="sr-only">Status do download</span>
+                <select id="fetchStatus">
+                  <option value="">Todos os status</option>
+                  <option value="problem">Só com problema</option>
+                  <option value="ok">OK</option>
+                </select>
+              </label>
+              <span id="fetchCount" class="muted" aria-live="polite"></span>
+            </div>
+            <div class="table-scroll" tabindex="0" role="region" aria-label="Downloads de fontes">
+              <table class="data-table responsive">
+                <thead>
+                  <tr>
+                    <th scope="col"><button type="button" data-fetch-sort="name">Fonte</button></th>
+                    <th scope="col"><button type="button" data-fetch-sort="group">Grupo</button></th>
+                    <th scope="col"><button type="button" data-fetch-sort="status">Status</button></th>
+                    <th scope="col" class="num"><button type="button" data-fetch-sort="lines">Linhas</button></th>
+                  </tr>
+                </thead>
+                <tbody id="fetchTable"></tbody>
+              </table>
+            </div>
+            <button id="fetchMoreBtn" class="btn load-more" type="button" hidden>Mostrar mais</button>
+          </section>
         </section>
 
-        <!-- ================= Seção: Performance ================= -->
-        <section
-          class="section"
-          data-section-panel="performance"
-          hidden
-          aria-label="Performance comparativa do catálogo"
-        >
+        <!-- ================= Performance ================= -->
+        <section class="section" data-section-panel="performance" hidden aria-labelledby="performanceH1">
           <header class="section-head">
             <div class="eyebrow">Saúde do catálogo</div>
-            <h1>Performance</h1>
-            <p>
-              Comparação da execução atual com a anterior e com a mediana histórica, com as
-              regressões que mais pesam no resultado.
-            </p>
+            <h1 id="performanceH1">Performance</h1>
+            <p>Este run comparado ao anterior e à mediana dos últimos runs do mesmo tipo.</p>
           </header>
-          <section class="panel performance-panel" aria-label="Saúde comparativa do catálogo">
-            <div class="performance-head">
+          <section class="panel performance-panel" aria-labelledby="performanceTitle">
+            <div class="panel-head">
               <div>
-                <div class="eyebrow">Performance comparativa</div>
+                <div class="eyebrow">Comparativo</div>
                 <h2 id="performanceTitle">Baseline em formação</h2>
               </div>
               <span id="qualityScore" class="badge">—</span>
             </div>
             <div class="performance-grid">
               <article>
-                <span>Vs. execução anterior</span><strong id="previousDelta">—</strong
-                ><small>streams funcionais</small>
+                <span>Vs. run anterior</span><strong id="previousDelta">—</strong
+                ><small id="previousHint">streams válidos</small>
               </article>
               <article>
                 <span>Vs. mediana</span><strong id="baselineDelta">—</strong
-                ><small id="baselineHint">últimas execuções</small>
+                ><small id="baselineHint">últimos runs</small>
               </article>
               <article>
-                <span>Sources no fetch</span><strong id="sourceCoverage">—</strong
+                <span>Fontes baixadas</span><strong id="sourceCoverage">—</strong
                 ><small id="sourceCoverageHint">cobertura de ingestão</small>
               </article>
               <article>
                 <span>Logos acessíveis</span><strong id="logoCoverage">—</strong
-                ><small>sobre streams normalizados</small>
+                ><small>sobre os streams normalizados</small>
               </article>
               <article>
                 <span>Etapa mais lenta</span><strong id="slowestStage">—</strong
-                ><small id="slowestStageHint">duração da execução</small>
+                ><small id="slowestStageHint">duração</small>
               </article>
             </div>
-            <div id="performanceAlerts" class="performance-alerts"></div>
-            <h3>Maiores regressões por source</h3>
-            <div class="table-scroll" tabindex="0" role="region" aria-label="Regressões por fonte">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Source</th>
-                    <th>Válidas</th>
-                    <th>Δ válidas</th>
-                    <th>Δ taxa</th>
-                    <th>Contribuição</th>
-                  </tr>
-                </thead>
-                <tbody id="regressionTable"></tbody>
-              </table>
-            </div>
+            <div id="performanceAlerts" class="alert-stack"></div>
           </section>
+          <div class="overview-grid">
+            <section class="panel" aria-labelledby="regressionTitle">
+              <h2 id="regressionTitle">Maiores quedas por fonte</h2>
+              <div class="table-scroll" tabindex="0" role="region" aria-label="Quedas por fonte">
+                <table class="data-table responsive">
+                  <thead>
+                    <tr>
+                      <th scope="col">Fonte</th>
+                      <th scope="col" class="num">Válidas</th>
+                      <th scope="col" class="num">Δ válidas</th>
+                      <th scope="col" class="num">Δ taxa</th>
+                    </tr>
+                  </thead>
+                  <tbody id="regressionTable"></tbody>
+                </table>
+              </div>
+            </section>
+            <section class="panel" aria-labelledby="gainsTitle">
+              <h2 id="gainsTitle">Maiores ganhos por fonte</h2>
+              <div class="table-scroll" tabindex="0" role="region" aria-label="Ganhos por fonte">
+                <table class="data-table responsive">
+                  <thead>
+                    <tr>
+                      <th scope="col">Fonte</th>
+                      <th scope="col" class="num">Válidas</th>
+                      <th scope="col" class="num">Δ válidas</th>
+                      <th scope="col" class="num">Δ taxa</th>
+                    </tr>
+                  </thead>
+                  <tbody id="gainsTable"></tbody>
+                </table>
+              </div>
+            </section>
+          </div>
         </section>
 
-        <!-- ================= Seção: Histórico ================= -->
-        <section
-          class="section"
-          data-section-panel="historico"
-          hidden
-          aria-label="Histórico de validações"
-        >
+        <!-- ================= Histórico ================= -->
+        <section class="section" data-section-panel="historico" hidden aria-labelledby="historyTitle">
           <header class="section-head">
             <div class="eyebrow">Séries temporais</div>
-            <h1>Histórico</h1>
-            <p>Evolução das validações recentes: taxa de sucesso, streams válidos, falhas de sources e cobertura de logos.</p>
+            <h1 id="historyTitle">Histórico</h1>
+            <p id="historySub">Evolução dos últimos runs: sucesso, streams válidos, falhas de fontes e logos.</p>
           </header>
           <div class="charts-grid">
             <div class="panel chart-panel">
-              <h2>Taxa de sucesso histórica (%)</h2>
+              <h2>Taxa de sucesso dos testados (%)</h2>
               <div class="chart-wrap">
-                <canvas
-                  id="successRateChart"
-                  aria-label="Gráfico de taxa de sucesso ao longo do tempo"
-                ></canvas>
+                <canvas id="successRateChart" role="img" aria-label="Taxa de sucesso ao longo dos runs"></canvas>
               </div>
             </div>
             <div class="panel chart-panel">
-              <h2>Streams válidos por dia</h2>
+              <h2>Streams válidos por run</h2>
               <div class="chart-wrap">
-                <canvas
-                  id="validStreamsChart"
-                  aria-label="Gráfico de streams válidos por dia"
-                ></canvas>
+                <canvas id="validStreamsChart" role="img" aria-label="Streams válidos por run"></canvas>
               </div>
             </div>
             <div class="panel chart-panel">
-              <h2>Falhas de sources por execução</h2>
+              <h2>Fontes com falha por run</h2>
               <div class="chart-wrap">
-                <canvas
-                  id="sourceFailureChart"
-                  aria-label="Gráfico de falhas de sources"
-                ></canvas>
+                <canvas id="sourceFailureChart" role="img" aria-label="Fontes com falha por run"></canvas>
               </div>
             </div>
             <div class="panel chart-panel">
               <h2>Cobertura de logos (%)</h2>
               <div class="chart-wrap">
-                <canvas
-                  id="logoCoverageChart"
-                  aria-label="Gráfico de cobertura de logos"
-                ></canvas>
+                <canvas id="logoCoverageChart" role="img" aria-label="Cobertura de logos ao longo dos runs"></canvas>
               </div>
             </div>
           </div>
+          <p id="historyEmpty" class="notice" hidden>Ainda não há runs suficientes para o histórico.</p>
         </section>
       </main>
+
+      <footer class="page-foot">
+        <span>StreamWorks · relatório gerado em <time id="footGenerated">__GENERATED_AT__</time></span>
+        <span id="footRun"></span>
+      </footer>
     </div>
+
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
     <!-- Versões fixas com SRI: o relatório é publicado e um "@latest" do CDN
          executaria código não revisado no navegador de quem abre. -->

@@ -11804,8 +11804,9 @@ def render_dashboard(stats: dict | None = None) -> Path:
     if not library_path.exists():
         library_path = CURRENT_DIR / "master.m3u"
         library_label = "master.m3u"
-    # Limit parse for safety when library_path is a large file (normalized/master)
-    _library_parse_limit = 0 if library_label == "functional.m3u" else 30_000
+    # A biblioteca completa vem de /api/channels quando a página é servida pela
+    # control-room. Embutir os 42 mil canais levou o index.html a 59 MB (38 MB
+    # só de canais); fica só uma amostra para abrir o arquivo fora do servidor.
     entries = (
         parse_playlist_file(
             library_path,
@@ -11816,11 +11817,12 @@ def render_dashboard(stats: dict | None = None) -> Path:
                 "dashboard",
                 "dashboard",
             ),
-            max_entries=_library_parse_limit,
+            max_entries=DASHBOARD_EMBED_ENTRIES,
         )
         if library_path.exists()
         else []
     )
+    library_total = _count_playlist_entries(library_path)
 
     # Enrich manifest entries with filter fields from the raw profile config so
     # the JS client can apply profile filtering without a server round-trip.
@@ -11838,6 +11840,7 @@ def render_dashboard(stats: dict | None = None) -> Path:
                 "description": m.get("description", ""),
                 "entries": m.get("entries", 0),
                 "status": m.get("status", "ok"),
+                "section": m.get("section") or cfg.get("section", ""),
                 "sources": list(cfg.get("sources", [])),
                 "groups": list(cfg.get("groups", [])),
                 "hosts": list(cfg.get("hosts", [])),
@@ -11855,13 +11858,20 @@ def render_dashboard(stats: dict | None = None) -> Path:
         "library": {
             "path": str(library_path),
             "label": library_label,
-            "entries": len(entries),
+            "entries": library_total,
+            "embedded": len(entries),
         },
         "metrics": metrics,
-        "validation": validation,
+        "validation": _dashboard_validation(validation),
         "profiles": enriched_profiles,
-        "ranking": ranking[:30],
-        "fetch": fetch_rows[:50],
+        "ranking": [
+            _dashboard_ranking_row(row)
+            for row in ranking[:DASHBOARD_RANKING_ROWS]
+            if isinstance(row, dict)
+        ],
+        "fetch": [
+            _dashboard_fetch_row(row) for row in fetch_rows if isinstance(row, dict)
+        ],
         "history": stats.get("run_history") or stats.get("history", []),
         "performance": stats.get("performance", {}),
         "source_health": stats.get("source_health", {}),
@@ -11881,9 +11891,6 @@ def render_dashboard(stats: dict | None = None) -> Path:
     payload_json = json.dumps(payload, ensure_ascii=False)
     payload_b64 = base64.b64encode(payload_json.encode("utf-8")).decode("ascii")
 
-    checked = max(1, validation.get("total_checked", 1))
-    success_pct = round((validation.get("valid", 0) / checked) * 100, 2)
-
     dashboard_src = ROOT / "src" / "reporting" / "dashboard"
     template = (dashboard_src / "index.html").read_text(encoding="utf-8")
 
@@ -11897,19 +11904,12 @@ def render_dashboard(stats: dict | None = None) -> Path:
                 src.read_text(encoding="utf-8"), encoding="utf-8"
             )
 
+    # O resto da página é montado pelo app.js a partir do payload: assim o
+    # HTML não repete números que o JS formata (milhar, %, datas locais).
     replacements = {
         "__STYLES_HREF__": "styles.css",
         "__APP_HREF__": "app.js",
-        "__WORKSPACE__": html.escape(str(ROOT)),
-        "__GENERATED_AT__": html.escape(now_iso()),
-        "__LIBRARY_LABEL__": html.escape(library_label),
-        "__LIBRARY_PATH__": html.escape(str(library_path)),
-        "__LIBRARY_ENTRIES__": f"{len(entries):,}".replace(",", "."),
-        "__PROFILES_TOTAL__": str(metrics.get("profiles_total", 0)),
-        "__METRIC_SOURCES__": str(metrics.get("sources_total", 0)),
-        "__METRIC_MERGED__": str(metrics.get("merged_entries", 0)),
-        "__METRIC_VALIDATED__": str(metrics.get("validated_entries", 0)),
-        "__METRIC_SUCCESS__": str(success_pct),
+        "__GENERATED_AT__": html.escape(payload["generated_at"]),
         "__PAYLOAD_B64__": payload_b64,
     }
     for token, value in replacements.items():
@@ -11920,6 +11920,73 @@ def render_dashboard(stats: dict | None = None) -> Path:
         json.dumps(_slim_dashboard_stats(stats), ensure_ascii=False), encoding="utf-8"
     )
     return out_path
+
+
+DASHBOARD_EMBED_ENTRIES = 300
+DASHBOARD_RANKING_ROWS = 300
+DASHBOARD_TOP_FAILURES = 15
+_DASHBOARD_RANKING_KEYS = (
+    "source",
+    "total",
+    "tested",
+    "not_tested",
+    "valid",
+    "invalid",
+    "success_rate",
+    "fresh_success_rate",
+    "score",
+    "unique_valid_contribution",
+    "fresh_uptime_30d",
+)
+_DASHBOARD_FETCH_KEYS = (
+    "name",
+    "group",
+    "status",
+    "lines",
+    "bytes",
+    "http_status",
+    "mode",
+)
+
+
+def _count_playlist_entries(path: Path) -> int:
+    """Conta ``#EXTINF`` em streaming, sem montar as entradas."""
+    if not path.exists():
+        return 0
+    with path.open("rb") as handle:
+        return sum(1 for line in handle if line.startswith(b"#EXTINF"))
+
+
+def _dashboard_validation(validation: dict) -> dict:
+    """Escalares da validação, principais falhas e motivos de não teste.
+
+    Listas por host (``host_probe_ranking`` chegou a 5,5 MB) e os relatórios
+    aninhados ficam nos JSON de ``data/reports/``; a página não os lê.
+    """
+    slim: dict[str, Any] = {
+        key: value
+        for key, value in validation.items()
+        if isinstance(value, (int, float, str, bool)) or value is None
+    }
+    top = validation.get("top_failures")
+    if isinstance(top, list):
+        slim["top_failures"] = top[:DASHBOARD_TOP_FAILURES]
+    reasons = validation.get("not_tested_reasons")
+    if isinstance(reasons, dict):
+        slim["not_tested_reasons"] = reasons
+    return slim
+
+
+def _dashboard_ranking_row(row: dict) -> dict:
+    return {key: row[key] for key in _DASHBOARD_RANKING_KEYS if key in row}
+
+
+def _dashboard_fetch_row(row: dict) -> dict:
+    compact = {key: row[key] for key in _DASHBOARD_FETCH_KEYS if key in row}
+    detail = str(row.get("detail") or "")
+    if detail:
+        compact["detail"] = detail[:120]
+    return compact
 
 
 def _slim_dashboard_stats(stats: dict) -> dict:

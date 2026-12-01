@@ -175,15 +175,22 @@ def test_server_hls_detection_skips_binary_media_content_types() -> None:
     assert "if ct in _BINARY_MEDIA_CONTENT_TYPES:" in source
 
 
-def test_webui_does_not_call_detectBackend_in_outer_scope() -> None:
-    """detectBackend é uma IIFE com nome interno; chamá-la no escopo do init
-    lança ReferenceError e aborta a inicialização do dashboard."""
+def test_webui_backend_helpers_are_declared_and_detected_once() -> None:
+    """As funções de backend do dashboard são declarações de verdade.
+
+    Já estiveram entre parênteses, como `(async function detectBackend() {…});`:
+    sem `()` no fim, isso é uma expressão descartada, nunca executada nem
+    definida no escopo. Com isso, o estado do servidor, o mpv e o Kodi nunca
+    funcionaram. A detecção roda uma vez, e a biblioteca espera por ela.
+    """
     source = WEBUI_APP_JS.read_text(encoding="utf-8")
 
-    # A definição/auto-execução continua existindo…
-    assert "(async function detectBackend()" in source
-    # …mas não pode haver chamada solta `detectBackend();` no init.
-    assert "\n  detectBackend();" not in source
+    for name in ("callBackend", "detectBackend", "playInMpv", "detectKodi"):
+        assert f"  async function {name}(" in source
+        assert f"(async function {name}(" not in source
+    assert source.count("= detectBackend()") == 1
+    assert "const backendReady = detectBackend();" in source
+    assert "backendReady.then(startLibrary)" in source
 
 
 def test_videoplayer_supports_dash_internally() -> None:

@@ -333,6 +333,77 @@ class TestRenderDashboard:
         content = path.read_text(encoding="utf-8")
         assert "<script>" not in content.lower().replace("&lt;script&gt;", "")
 
+    @staticmethod
+    def _payload(path: Path) -> dict:
+        import base64
+        import re
+
+        html = path.read_text(encoding="utf-8")
+        match = re.search(r'<script id="payload"[^>]*>(.*?)</script>', html, re.S)
+        assert match
+        return json.loads(base64.b64decode(match.group(1)))
+
+    def test_embeds_only_a_sample_but_counts_the_whole_library(
+        self, project_env, monkeypatch
+    ):
+        # 42 mil canais embutidos levaram o index.html a 59 MB; a página busca a
+        # lista em /api/channels e o payload guarda só a amostra offline.
+        monkeypatch.setattr(pip, "DASHBOARD_EMBED_ENTRIES", 3)
+        lines = ["#EXTM3U"]
+        for i in range(10):
+            lines += [f'#EXTINF:-1 group-title="G",Canal {i}', f"http://h/{i}.m3u8"]
+        (project_env["current"] / "functional.m3u").write_text(
+            "\n".join(lines) + "\n", encoding="utf-8"
+        )
+        payload = self._payload(render_dashboard())
+        assert len(payload["entries"]) == 3
+        assert payload["library"] == {
+            "path": str(project_env["current"] / "functional.m3u"),
+            "label": "functional.m3u",
+            "entries": 10,
+            "embedded": 3,
+        }
+
+    def test_slims_validation_ranking_and_fetch(self, project_env):
+        stats = build_stats()
+        stats["validation"] = {
+            "valid": 5,
+            "tested_success_rate": 81.9,
+            "cache_mode": "reuse",
+            "missing": None,
+            "host_probe_ranking": [{"host": "h"}] * 50,
+            "source_ranking": [
+                {"source": "a", "valid": 3, "failure_classes": {"x": 1}, "score": 9}
+            ],
+            "top_failures": [{"detail": f"f{i}", "count": i} for i in range(40)],
+            "not_tested_reasons": {"vault_rejected": 7},
+        }
+        stats["fetch"] = [
+            {
+                "name": "a",
+                "status": "ok",
+                "lines": 2,
+                "file": "/x",
+                "detail": "d" * 300,
+            },
+            "lixo",
+        ]
+        payload = self._payload(render_dashboard(stats))
+        validation = payload["validation"]
+        assert "host_probe_ranking" not in validation
+        assert "source_ranking" not in validation
+        assert validation["missing"] is None
+        assert validation["cache_mode"] == "reuse"
+        assert len(validation["top_failures"]) == pip.DASHBOARD_TOP_FAILURES
+        assert validation["not_tested_reasons"] == {"vault_rejected": 7}
+        assert payload["ranking"] == [{"source": "a", "valid": 3, "score": 9}]
+        assert payload["fetch"] == [
+            {"name": "a", "status": "ok", "lines": 2, "detail": "d" * 120}
+        ]
+
+    def test_count_playlist_entries_handles_missing_file(self, tmp_path):
+        assert pip._count_playlist_entries(tmp_path / "nada.m3u") == 0
+
 
 # ---------------------------------------------------------------------------
 # compress_old_data

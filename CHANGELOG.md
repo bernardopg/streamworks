@@ -35,6 +35,11 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Segurança
 
+- Hub: `tar` fixado em `^8.0.4` via `overrides`. O `tar@7.5.23`, que o
+  electron-builder puxa por `app-builder-lib`, tem o GHSA-25mm-r35j-6hgm
+  (high: `UnpackSync` não termina depois de uma entrada com falha). A correção
+  só existe a partir da 8.0.0.
+
 - `cross-spawn` 7.1.2 no lock do Hub (GHSA-ghv9-86vm-4v8m, injeção de comando ao
   executar `.bat` no Windows; vem do `electron-builder` e do ESLint). A 7.1.2
   corrige também a regressão da 7.1.0 com batch files achados no `PATH`.
@@ -64,6 +69,17 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Documentação sem o nome do tailnet Tailscale.
 
 ### Alterado
+
+- Control-room (`/`): página raiz refeita.
+  - Novas seções: Visão geral (run, saúde, funil, tempo por etapa e falhas),
+    Canais, Playlists, Fontes, Performance e Histórico.
+  - A biblioteca vem de `/api/channels`, com busca, categoria e paginação, em
+    vez dos 42 mil canais embutidos.
+  - O `index.html` caiu de 59 MB para cerca de 1,2 MB; a primeira carga, de
+    4,9 s para 0,55 s.
+  - No celular, as tabelas viram cartões e nada estoura a largura.
+  - mpv e Kodi só aparecem onde existem.
+  - Saiu a exportação de seleção em lote para M3U.
 
 - Dependências: Compose BOM 2026.11.01 e mediarouter 1.9.0 (o app passa a
   compilar contra a API 37.1, `targetSdk` segue 37), AGP 9.5.3, Gradle 9.9.2,
@@ -95,6 +111,17 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   limpeza de imagens do backend.
 
 ### Corrigido
+
+- Docker: os contêineres rodam com `ulimits.core: 0`. O ffmpeg do probe recebe
+  SIGSEGV de streams quebrados como resultado esperado. Com core dump
+  habilitado, cada crash ia para o systemd-coredump do host (1.074 dumps em 14
+  dias), o que escondia crashes reais no diagnóstico do host.
+
+- Control-room (`/`): mpv, Kodi e o estado do servidor nunca funcionavam.
+  As funções estavam entre parênteses e nunca eram definidas, e o topo dizia
+  "online" mesmo sem servidor.
+- Control-room (`/`): a taxa de validação usava todos os candidatos como
+  denominador (37,85%). A página agora mostra o sucesso dos avaliados (81,9%).
 
 - Hub: cada aba de Operações tem URL própria (`#/operations/kodi`...), e
   Debug, Configurações e Perfil voltam para a mesma tela ao recarregar; antes

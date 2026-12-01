@@ -29,14 +29,16 @@ def test_webui_mobile_mode_has_touch_first_navigation() -> None:
     )
 
     assert "viewport-fit=cover" in html
-    assert 'class="mobile-dock"' in html
-    assert 'href="#search"' in html
-    assert 'href="#player"' in html
-    assert 'href="#library"' in html
-    assert "@media (max-width: 480px)" in css
-    assert ".mobile-dock" in css
+    # Navegação por seções rolável (com máscara nas bordas) em vez da dock
+    # Buscar/Player/Lista, e tabelas que viram cartões no celular.
+    assert 'class="section-nav"' in html
+    assert html.count("data-section=") == 6
+    assert 'class="data-table responsive"' in html
+    assert "@media (max-width: 720px)" in css
+    assert "--tap: 44px;" in css
+    assert "mask-image" in css
+    assert "content: attr(data-label);" in css
     assert "env(safe-area-inset-bottom)" in css
-    assert "min-height: 44px" in css
 
 
 def test_hub_uses_same_primary_palette() -> None:
