@@ -13,13 +13,9 @@
 set -euo pipefail
 
 ROOT="${STREAMWORKS_ROOT:-/opt/streamworks}"
-ENV_FILE="${ROOT}/.env"
-if [ -f "$ENV_FILE" ]; then
-  set -a
-  # shellcheck disable=SC1090
-  . "$ENV_FILE"
-  set +a
-fi
+# shellcheck disable=SC1091
+. "$(dirname "${BASH_SOURCE[0]}")/load_env.sh"
+streamworks_load_env "$ROOT"
 
 PIPELINE_TZ="${STREAMWORKS_PIPELINE_TZ:-America/Sao_Paulo}"
 DISPLAY_TZ="${STREAMWORKS_DISPLAY_TZ:-$PIPELINE_TZ}"

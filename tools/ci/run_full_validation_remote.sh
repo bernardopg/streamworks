@@ -15,7 +15,6 @@ set -euo pipefail
 
 ROOT="${STREAMWORKS_ROOT:-/opt/streamworks}"
 VENV="${ROOT}/.venv"
-ENV_FILE="${ROOT}/.env"
 LOG_DIR="${ROOT}/logs"
 BACKUP_DIR="${ROOT}/data/backups"
 CACHE="${ROOT}/data/validation_cache.db"
@@ -48,12 +47,9 @@ oom_kills() {
 }
 oom_before="$(oom_kills)"
 
-if [ -f "$ENV_FILE" ]; then
-  set -a
-  # shellcheck disable=SC1090
-  . "$ENV_FILE"
-  set +a
-fi
+# shellcheck disable=SC1091
+. "$(dirname "${BASH_SOURCE[0]}")/load_env.sh"
+streamworks_load_env "$ROOT"
 # Ajustes salvos pela UI (config/runtime_settings.json) vencem o .env e
 # valem a partir deste run, sem recriar o contêiner.
 if RUNTIME_EXPORTS="$("${ROOT}/.venv/bin/python" "${ROOT}/src/runtime_settings.py" --export "${ROOT}/config" 2>/dev/null)"; then

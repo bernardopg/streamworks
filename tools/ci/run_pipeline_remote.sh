@@ -19,16 +19,12 @@ set -euo pipefail
 
 # ── Configuração ────────────────────────────────────────────────────────────
 ROOT="${STREAMWORKS_ROOT:-/opt/streamworks}"
-ENV_FILE="${ROOT}/.env"
 
 # Carrega a configuração antes de calcular fuso, data e preset. Assim o
 # arquivo privado pode ajustar a operação sem alterar o script versionado.
-if [ -f "$ENV_FILE" ]; then
-  set -a
-  # shellcheck disable=SC1090
-  . "$ENV_FILE"
-  set +a
-fi
+# shellcheck disable=SC1091
+. "$(dirname "${BASH_SOURCE[0]}")/load_env.sh"
+streamworks_load_env "$ROOT"
 # Ajustes salvos pela UI (config/runtime_settings.json) vencem o .env e
 # valem a partir deste run, sem recriar o contêiner.
 if RUNTIME_EXPORTS="$("${ROOT}/.venv/bin/python" "${ROOT}/src/runtime_settings.py" --export "${ROOT}/config" 2>/dev/null)"; then

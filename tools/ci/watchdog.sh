@@ -18,12 +18,9 @@ ROOT="${STREAMWORKS_ROOT:-/opt/streamworks}"
 # Carrega a configuração ANTES de resolver fuso e data. Sem isso o watchdog
 # calculava a data em outro fuso que os runners e, perto das 21h BRT, procurava
 # o log do dia seguinte e alertava "pipeline não rodou" com o pipeline saudável.
-if [ -f "${ROOT}/.env" ]; then
-  set -a
-  # shellcheck disable=SC1090,SC1091
-  . "${ROOT}/.env"
-  set +a
-fi
+# shellcheck disable=SC1091
+. "$(dirname "${BASH_SOURCE[0]}")/load_env.sh"
+streamworks_load_env "$ROOT"
 export TZ="${STREAMWORKS_PIPELINE_TZ:-America/Sao_Paulo}"
 
 NOTIFY="${ROOT}/tools/ci/notify_telegram.sh"

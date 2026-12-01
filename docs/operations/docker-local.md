@@ -72,6 +72,36 @@ docker compose --profile telegram up -d telegram-bot
 
 Nunca versione `.env`.
 
+### Precedência da configuração nos jobs
+
+Os jobs agendados (cron do `scheduler`) e os da fila (`pipeline-runner`) leem
+a configuração nesta ordem, cada camada vencendo a anterior:
+
+1. `deploy/docker/.env`, relido a cada run;
+2. `environment:` do serviço no compose, inclusive o `compose.override.yml` do
+   host (é ali que um host pequeno reduz `IPTV_WORKERS`, por exemplo);
+3. ajustes salvos pela UI (`config/runtime_settings.json`).
+
+O cron do Debian inicia cada job com ambiente limpo. Por isso, na subida do
+contêiner, `tools/ci/container_env.py` grava em
+`/run/streamworks/container-env.sh` só as chaves cujo valor no compose difere
+do `.env`, e `tools/ci/load_env.sh` as reaplica depois do `.env`. Consequências:
+
+- editar no `.env` uma chave que o compose não sobrescreve vale no próximo run,
+  sem recriar nada;
+- mudar o `environment:` ou o override exige `docker compose up -d`, que
+  recria o contêiner e regrava o snapshot;
+- depois de editar o `.env`, prefira `docker compose up -d` a
+  `docker compose restart`: o restart regrava o snapshot com o ambiente antigo
+  do contêiner, e as chaves editadas passariam a contar como sobrescritas.
+
+Para conferir o que um job enxerga:
+
+```bash
+docker compose exec --user streamworks scheduler bash -c \
+  '. tools/ci/load_env.sh; streamworks_load_env /opt/streamworks; env | grep ^IPTV_WORKERS'
+```
+
 ## Serviços
 
 | Serviço | Função |

@@ -85,10 +85,16 @@ services:
     user: root
     # Antes do cron, fecha runs que ficaram "running" porque o container parou
     # no meio (SIGKILL não passa por trap). Só age com o lock do pipeline livre.
+    # O cron inicia cada job com ambiente limpo: o snapshot leva aos jobs o
+    # `environment:` deste serviço (inclusive o compose.override.yml do host),
+    # que tools/ci/load_env.sh reaplica depois do .env.
     command:
       - /bin/sh
       - -c
       - >-
+        /opt/streamworks/.venv/bin/python /opt/streamworks/tools/ci/container_env.py
+        snapshot --env-file /opt/streamworks/.env --owner streamworks
+        || echo 'container_env: snapshot falhou; jobs usam só o .env' >&2;
         su -s /bin/sh streamworks -c
         '/opt/streamworks/.venv/bin/python /opt/streamworks/tools/ci/run_state.py reconcile'
         || true;
@@ -116,9 +122,16 @@ services:
   pipeline-runner:
     <<: *streamworks
     profiles: ["telegram"]
+    # Os wrappers releem o .env; o snapshot preserva sobre ele o `environment:`
+    # deste serviço, como no scheduler.
     command:
-      - /opt/streamworks/.venv/bin/python
-      - /opt/streamworks/tools/ci/pipeline_runner.py
+      - /bin/sh
+      - -c
+      - >-
+        /opt/streamworks/.venv/bin/python /opt/streamworks/tools/ci/container_env.py
+        snapshot --env-file /opt/streamworks/.env
+        || echo 'container_env: snapshot falhou; jobs usam só o .env' >&2;
+        exec /opt/streamworks/.venv/bin/python /opt/streamworks/tools/ci/pipeline_runner.py
     user: ${STREAMWORKS_UID:-1000}:${STREAMWORKS_GID:-1000}
     cpus: 10.0
     mem_limit: 24g
