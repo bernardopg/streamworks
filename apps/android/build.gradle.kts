@@ -12,7 +12,7 @@ buildscript {
             classpath("org.bouncycastle:bcprov-jdk18on:1.85") {
                 because("advisories critical/high de bcprov < 1.85 (#6, #7)")
             }
-            classpath("org.bouncycastle:bcpkix-jdk18on:1.85") {
+            classpath("org.bouncycastle:bcpkix-jdk18on:1.87") {
                 because("advisory de bcpkix < 1.84 (#5); mesma versão do bcprov")
             }
             classpath("org.bouncycastle:bcutil-jdk18on:1.85") {
