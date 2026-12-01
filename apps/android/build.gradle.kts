@@ -18,7 +18,7 @@ buildscript {
             classpath("org.bouncycastle:bcutil-jdk18on:1.85") {
                 because("mantém o trio Bouncy Castle na mesma versão")
             }
-            classpath("org.bitbucket.b_c:jose4j:0.9.6") {
+            classpath("org.bitbucket.b_c:jose4j:0.9.7") {
                 because("advisory de jose4j < 0.9.6 (#4)")
             }
             classpath("org.jdom:jdom2:2.0.6.1") {
