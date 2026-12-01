@@ -2,10 +2,11 @@ import { Fragment, useState } from 'react'
 import type { Category, Channel } from '@/types'
 import { backendHost } from '@/api/client'
 import ChannelLogo from './ChannelLogo'
+import { SIDEBAR_BRAND_STEP, visibleBrands } from '@/lib/brandList'
 import BrandMark from './BrandMark'
 import {
   BadgeCheck, Baby, Bug, ChevronRight, Church, CircleUserRound,
-  Clapperboard, Clock3, Film, Globe2, Heart, Home, Languages, Layers3, ListVideo,
+  Clapperboard, Clock3, Film, Globe2, Heart, Home, Languages, Layers3, ListMusic, ListVideo,
   Music2, Newspaper, Radio, RadioTower, Search, Settings, Sparkles, Trophy, Wrench,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
@@ -18,6 +19,7 @@ const CATEGORY_ICONS: Record<string, LucideIcon> = {
   __hub__: Home,
   __operations__: Wrench,
   __cinema__: Film,
+  __playlists__: ListMusic,
   __live__: RadioTower,
   __favorites__: Heart,
   __history__: Clock3,
@@ -49,7 +51,8 @@ export const HUB_SLUG = '__hub__'
 export const OPERATIONS_SLUG = '__operations__'
 export const CINEMA_SLUG = '__cinema__'
 export const LIVE_SLUG = '__live__'
-export const SYSTEM_SLUGS = [HUB_SLUG, OPERATIONS_SLUG, ...SYSTEM_ITEMS.map(i => i.slug)]
+export const PLAYLISTS_SLUG = '__playlists__'
+export const SYSTEM_SLUGS = [HUB_SLUG, OPERATIONS_SLUG, PLAYLISTS_SLUG, ...SYSTEM_ITEMS.map(i => i.slug)]
 
 interface Props {
   categories: Category[]
@@ -140,6 +143,13 @@ export default function Sidebar({
             count={0}
             active={activeCategory === CINEMA_SLUG}
             onClick={() => onSelectCategory(CINEMA_SLUG)}
+          />
+          <SidebarItem
+            slug={PLAYLISTS_SLUG}
+            title="Playlists"
+            count={0}
+            active={activeCategory === PLAYLISTS_SLUG}
+            onClick={() => onSelectCategory(PLAYLISTS_SLUG)}
           />
           <SidebarItem
             slug={OPERATIONS_SLUG}
@@ -288,6 +298,8 @@ function CategoryNavItem({
   const Icon = CATEGORY_ICONS[category.slug] ?? Layers3
   const canExpand = brands.length > 0
   const open = expanded && canExpand
+  const [limit, setLimit] = useState(SIDEBAR_BRAND_STEP)
+  const { items: shown, hidden } = visibleBrands(brands, limit, activeBrand)
 
   return (
     <div>
@@ -330,10 +342,10 @@ function CategoryNavItem({
 
       {open && (
         <div className="mb-1 ml-5 mt-1 space-y-0.5 border-l border-white/10 pl-2 animate-fade-in md:hidden desktop:block">
-          {brands.map((b, index) => {
+          {shown.map((b, index) => {
             const on = activeBrand === b.brand
-            const hasSports = brands.some(entry => entry.kind === 'sport')
-            const heading = hasSports && (index === 0 || brands[index - 1].kind !== b.kind)
+            const hasSports = shown.some(entry => entry.kind === 'sport')
+            const heading = hasSports && (index === 0 || shown[index - 1].kind !== b.kind)
               ? (b.kind === 'sport' ? 'Modalidades' : 'Emissoras')
               : null
             return (
@@ -362,6 +374,15 @@ function CategoryNavItem({
               </Fragment>
             )
           })}
+          {hidden > 0 && (
+            <button
+              type="button"
+              onClick={() => setLimit(current => current + SIDEBAR_BRAND_STEP * 2)}
+              className="flex min-h-9 w-full items-center rounded-lg px-2.5 py-1.5 text-xs font-bold text-violet-300 transition hover:bg-white/[0.04] hover:text-violet-200 focus:outline-none focus:ring-2 focus:ring-violet-500/30"
+            >
+              Mostrar mais ({hidden})
+            </button>
+          )}
         </div>
       )}
     </div>

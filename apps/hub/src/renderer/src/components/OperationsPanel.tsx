@@ -1,6 +1,7 @@
 import type { BackendStateResponse, Category } from '@/types'
 import RemoteStatusPanel from './RemoteStatusPanel'
-import StatusOverview, { type OperationsTab } from './StatusOverview'
+import StatusOverview from './StatusOverview'
+import type { OperationsTab } from '@/lib/routes'
 
 interface Props {
   categories: Category[]
@@ -9,7 +10,8 @@ interface Props {
   backendError?: string | null
   mpvAvailable: boolean
   onPlaylistUpdated: () => void
-  initialTab?: OperationsTab
+  tab: OperationsTab
+  onTabChange: (tab: OperationsTab) => void
 }
 
 export default function OperationsPanel({ backendError, ...statusProps }: Props) {

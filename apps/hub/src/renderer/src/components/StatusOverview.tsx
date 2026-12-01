@@ -10,17 +10,10 @@ import KodiPanel from './KodiPanel'
 import RunInsightsPanel from './RunInsightsPanel'
 import RunHistoryPanel from './RunHistoryPanel'
 
-export type OperationsTab = 'overview' | 'validate' | 'pipeline' | 'stats' | 'insights' | 'history' | 'kodi'
+import { OPERATIONS_TABS, OPERATIONS_TAB_LABELS, routeHash } from '@/lib/routes'
+import type { OperationsTab } from '@/lib/routes'
 
-const TAB_LABELS: Record<OperationsTab, string> = {
-  overview: 'Visão geral',
-  validate: 'Validar',
-  pipeline: 'Pipeline',
-  stats: 'Estatísticas',
-  insights: 'Insights',
-  history: 'Playlists e histórico',
-  kodi: 'Kodi',
-}
+export type { OperationsTab }
 
 interface Props {
   categories: Category[]
@@ -29,7 +22,8 @@ interface Props {
   mpvAvailable: boolean
   activeCategory?: string
   onPlaylistUpdated?: () => void
-  initialTab?: OperationsTab
+  tab: OperationsTab
+  onTabChange: (tab: OperationsTab) => void
 }
 
 function formatCount(value: number): string {
@@ -60,8 +54,8 @@ function Pill({ ok, label }: { ok: boolean; label: string }) {
 
 function Metric({ value, label }: { value: string; label: string }) {
   return (
-    <div className="min-w-0 border-l border-white/10 pl-4 first:border-l-0 first:pl-0">
-      <div className="truncate text-lg font-black leading-none text-white">{value}</div>
+    <div className="shrink-0 border-l border-white/10 pl-4 first:border-l-0 first:pl-0">
+      <div className="whitespace-nowrap text-lg font-black leading-none text-white tabular-nums">{value}</div>
       <div className="mt-1 text-[10px] font-bold uppercase tracking-[0.18em] text-ink-500">{label}</div>
     </div>
   )
@@ -114,7 +108,7 @@ function PresetCard({ preset, selected, onSelect }: { preset: ValidationPreset; 
   )
 }
 
-export default function StatusOverview({ categories, backendState, backendReady, mpvAvailable, activeCategory, onPlaylistUpdated, initialTab = 'overview' }: Props) {
+export default function StatusOverview({ categories, backendState, backendReady, mpvAvailable, activeCategory, onPlaylistUpdated, tab: activeTab, onTabChange }: Props) {
   const totalChannels = categories.find(cat => cat.slug === 'todos')?.count
     ?? categories.reduce((sum, cat) => sum + (cat.slug === 'destaque' ? 0 : cat.count), 0)
   const active = categories.find(cat => cat.slug === activeCategory)
@@ -124,7 +118,6 @@ export default function StatusOverview({ categories, backendState, backendReady,
   const [showLog, setShowLog] = useState(false)
   const [preset, setPreset] = useState('fast')
   const [presets, setPresets] = useState<ValidationPreset[]>(FALLBACK_PRESETS)
-  const [activeTab, setActiveTab] = useState<OperationsTab>(initialTab)
 
   const { status, validateStatus, isRefreshing, startRefresh, cancelRefresh } = usePlaylistRefresh(onPlaylistUpdated)
 
@@ -193,7 +186,7 @@ export default function StatusOverview({ categories, backendState, backendReady,
             href={`${apiBase()}/`}
             target="_blank"
             rel="noreferrer"
-            className="inline-flex items-center justify-center rounded-xl border border-violet-400/20 bg-violet-400/10 px-3 py-2 text-xs font-black uppercase tracking-[0.16em] text-violet-200 transition hover:border-violet-300/40 hover:bg-violet-400/15 focus:outline-none focus:ring-2 focus:ring-violet-500/40"
+            className="inline-flex min-h-11 shrink-0 items-center justify-center whitespace-nowrap rounded-xl border border-violet-400/20 bg-violet-400/10 px-3 py-2 text-xs font-black uppercase tracking-[0.16em] text-violet-200 transition hover:border-violet-300/40 hover:bg-violet-400/15 focus:outline-none focus:ring-2 focus:ring-violet-500/40"
             title={backendState?.dashboard ? `Dashboard: ${backendState.dashboard}` : 'Abrir dashboard Python'}
           >
             Dashboard ↗
@@ -202,22 +195,30 @@ export default function StatusOverview({ categories, backendState, backendReady,
       </div>
 
       {/* Tab bar */}
-      <div className="flex items-center gap-1 overflow-x-auto border-t border-white/8 px-4 pt-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:px-5">
-        {(Object.keys(TAB_LABELS) as OperationsTab[]).map(tab => (
-          <button
+      <nav
+        aria-label="Seções de Operações"
+        className="flex snap-x items-center gap-1 overflow-x-auto border-t border-white/8 px-4 pt-2 [mask-image:linear-gradient(to_right,black_85%,transparent)] [scrollbar-width:none] sm:px-5 desktop:[mask-image:none] [&::-webkit-scrollbar]:hidden"
+      >
+        {OPERATIONS_TABS.map(tab => (
+          <a
             key={tab}
-            onClick={() => setActiveTab(tab)}
+            href={routeHash('__operations__', tab)}
+            onClick={event => {
+              if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return
+              event.preventDefault()
+              onTabChange(tab)
+            }}
             aria-current={activeTab === tab ? 'page' : undefined}
-            className={`min-h-11 px-4 py-2 text-[11px] font-bold uppercase tracking-wider transition-colors ${
+            className={`inline-flex min-h-11 shrink-0 snap-start items-center whitespace-nowrap px-4 py-2 text-[11px] font-bold uppercase tracking-wider transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-500/40 ${
               activeTab === tab
                 ? 'border-b-2 border-violet-400 text-violet-200'
                 : 'text-ink-500 hover:text-ink-300'
             }`}
           >
-            {TAB_LABELS[tab]}
-          </button>
+            {OPERATIONS_TAB_LABELS[tab]}
+          </a>
         ))}
-      </div>
+      </nav>
 
       {/* Tab content */}
       <div className="p-4 pt-3 sm:p-5 sm:pt-4">

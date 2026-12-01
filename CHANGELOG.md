@@ -9,6 +9,10 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Adicionado
 
+- Hub: página **Playlists** (menu lateral, `#/playlists`) com as playlists
+  publicadas por seção, busca, contagem de canais, botão de copiar link e de
+  baixar o `.m3u`.
+
 - Página de playlists na API (`GET /api/playlists`): todas as playlists
   publicadas agrupadas por seção, com o número de canais e o link pronto para
   player externo.
@@ -92,6 +96,16 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- Hub: cada aba de Operações tem URL própria (`#/operations/kodi`...), e
+  Debug, Configurações e Perfil voltam para a mesma tela ao recarregar; antes
+  o link que o próprio menu gerava abria Operações.
+- Hub: o submenu de emissoras mostra as 12 maiores de cada tipo com "Mostrar
+  mais"; em "Todos os canais" ele renderizava 14 mil botões.
+- Hub no celular: o número de canais não é mais cortado ("17,9 …"), as abas
+  de Operações não quebram em duas linhas e o favorito e o seletor de fontes
+  dos cards ganharam área de toque de 44 px.
+- Hub: os cards deixam de mostrar o nome interno da fonte (`br-tenori…`);
+  ele fica no tooltip e no seletor de fontes do player.
 - Playlists publicadas reorganizadas: títulos no padrão "Seção · Recorte"
   (`Brasil · Esportes`, `México · Todos os canais`), seção em cada perfil e
   recorte pela classificação do catálogo. "Brasil · Esportes" passa de 22 para
