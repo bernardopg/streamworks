@@ -1,554 +1,894 @@
-/* StreamWorks — client app
+/* StreamWorks — control room (página raiz da control-room)
  *
- * Consumes a base64-encoded JSON payload embedded in the page as
- * <script id="payload">, talks to the local server at /api/* for mpv
- * playback, and falls back to in-browser HLS.js when the backend is
- * offline. Keeping this external makes iteration on the UI fast.
+ * Lê o payload base64 embutido em <script id="payload"> (resumo do run,
+ * fontes, perfis e histórico) e, quando a página é servida pela control-room,
+ * busca a biblioteca e as playlists nas APIs: /api/channels, /api/categories
+ * e /api/playlists. Aberto como arquivo, usa a amostra de canais do payload.
+ *
+ * O player tenta HLS.js pelo relay /hls-proxy e cai para o vídeo nativo;
+ * mpv e Kodi só aparecem quando o servidor os oferece (desktop), conforme
+ * docs/architecture/playback.md.
  */
 (function () {
   "use strict";
 
   const payloadEl = document.getElementById("payload");
-  const data = JSON.parse(
-    new TextDecoder().decode(
-      Uint8Array.from(atob(payloadEl.textContent.trim()), (c) =>
+  const data = decodePayload(payloadEl ? payloadEl.textContent : "");
+
+  function decodePayload(text) {
+    try {
+      const bytes = Uint8Array.from(atob(String(text).trim()), (c) =>
         c.charCodeAt(0),
-      ),
-    ),
-  );
+      );
+      return JSON.parse(new TextDecoder().decode(bytes));
+    } catch {
+      return {};
+    }
+  }
 
-  // --- DOM handles -------------------------------------------------------
+  data.metrics = data.metrics || {};
+  data.validation = data.validation || {};
+  data.performance = data.performance || {};
+  data.source_health = data.source_health || {};
+  data.profiles = Array.isArray(data.profiles) ? data.profiles : [];
+  data.ranking = Array.isArray(data.ranking) ? data.ranking : [];
+  data.fetch = Array.isArray(data.fetch) ? data.fetch : [];
+  data.history = Array.isArray(data.history) ? data.history : [];
+  data.entries = Array.isArray(data.entries) ? data.entries : [];
+  data.library = data.library || {};
+
   const $ = (id) => document.getElementById(id);
-  const searchEl = $("search");
-  const groupFilterEl = $("groupFilter");
-  const sourceFilterEl = $("sourceFilter");
-  const sortFilterEl = $("sortFilter");
-  const clearFiltersBtn = $("clearFiltersBtn");
-  const loadMoreBtn = $("loadMoreBtn");
-  const listEl = $("entryList");
-  const countEl = $("libraryCount");
-  const profileStripEl = $("profileStrip");
-  const profileManifestEl = $("profileManifest");
-  const libraryMetricEl = $("libraryMetric");
-  const profileMetricEl = $("profileMetric");
-  const visibleMetricEl = $("visibleMetric");
-  const selectionMetricEl = $("selectionMetric");
-  const libraryHintEl = $("libraryHint");
-  const visibleHintEl = $("visibleHint");
-  const selectionHintEl = $("selectionHint");
-  const backendBadgeEl = $("backendBadge");
-  const backendHintEl = $("backendHint");
-  const kodiBadgeEl = $("kodiBadge");
-  const kodiHintEl = $("kodiHint");
-  const activeProfileNameEl = $("activeProfileName");
-  const activeProfileHintEl = $("activeProfileHint");
-  const activeSelectionNameEl = $("activeSelectionName");
-  const activeSelectionHintEl = $("activeSelectionHint");
-  const resultsToolbarEl = $("resultsToolbar");
-  const rankingTableEl = $("rankingTable");
-  const fetchTableEl = $("fetchTable");
-  const regressionTableEl = $("regressionTable");
-  const playerEl = $("player");
-  const playerTitleEl = $("playerTitle");
-  const playerMetaEl = $("playerMeta");
-  const playerStatusEl = $("playerStatus");
-  const videoEmptyEl = $("videoEmpty");
-  const playerLoadingEl = $("playerLoading");
-  const openBtn = $("openBtn");
-  const copyBtn = $("copyBtn");
-  const playBtn = $("playBtn");
-  const mpvBtn = $("mpvBtn");
-  const stopMpvBtn = $("stopMpvBtn");
-  const kodiSetupBtn = $("kodiSetupBtn");
-  const kodiInputstreamsBtn = $("kodiInputstreamsBtn");
-  const batchToolbarEl = $("batchToolbar");
-  const batchCountEl = $("batchCount");
-  const batchSelectAllBtn = $("batchSelectAll");
-  const batchClearBtn = $("batchClear");
-  const batchExportBtn = $("batchExport");
+  const STORAGE_KEY = "streamworks-control-room-v2";
+  const SECTIONS = [
+    "visao",
+    "canais",
+    "playlists",
+    "fontes",
+    "performance",
+    "historico",
+  ];
+  // Hashes antigos continuam abrindo a seção equivalente.
+  const SECTION_ALIASES = {
+    controle: "canais",
+    search: "canais",
+    player: "canais",
+    library: "canais",
+  };
+  const PAGE_SIZE = 60;
+  const FETCH_PAGE = 200;
 
-  // --- State -------------------------------------------------------------
-  const STORAGE_KEY = "streamworks-state-v1";
-  let activeProfile = "";
-  let selectedEntry = null;
-  let activeHls = null;
-  let backendAvailable = false;
-  let hlsProxyAvailable = false;
-  let mpvFallbackInFlight = false;
-  let visibleEntryCount = 0;
-  let renderLimit = 500;
-  const renderStep = 500;
-  let lastEntries = [];
-  let _userSelectedChannel = false; // autoplay só após interação explícita do usuário
-  const checkedEntries = new Set(); // URLs marcadas para batch
+  // --- Formatação ----------------------------------------------------------
+  const nf = new Intl.NumberFormat("pt-BR");
+  const pf = new Intl.NumberFormat("pt-BR", {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  });
 
-  // --- Static option population -----------------------------------------
-  const groups = [
-    ...new Set(data.entries.map((e) => e.group).filter(Boolean)),
-  ].sort();
-  const sources = [
-    ...new Set(data.entries.map((e) => e.source).filter(Boolean)),
-  ].sort();
-  for (const group of groups) {
-    const o = document.createElement("option");
-    o.value = group;
-    o.textContent = group;
-    groupFilterEl.appendChild(o);
-  }
-  for (const source of sources) {
-    const o = document.createElement("option");
-    o.value = source;
-    o.textContent = source;
-    sourceFilterEl.appendChild(o);
+  function num(value) {
+    // Number(null) e Number("") dão 0; aqui ausente continua ausente.
+    if (value == null || value === "") return null;
+    const n = Number(value);
+    return Number.isFinite(n) ? n : null;
   }
 
-  restoreUiState();
-
-  // --- Profiles strip ----------------------------------------------------
-  function renderProfiles() {
-    const all = document.createElement("button");
-    all.type = "button";
-    all.className = "profile-chip" + (!activeProfile ? " active" : "");
-    all.textContent = "Tudo";
-    all.onclick = () => {
-      activeProfile = "";
-      renderLimit = renderStep;
-      saveUiState();
-      renderProfiles();
-      renderEntries();
-    };
-    profileStripEl.replaceChildren(all);
-
-    for (const profile of data.profiles) {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className =
-        "profile-chip" + (activeProfile === profile.slug ? " active" : "");
-      button.textContent = profile.title;
-      button.title = profile.description || profile.title;
-      button.onclick = () => {
-        activeProfile = activeProfile === profile.slug ? "" : profile.slug;
-        renderLimit = renderStep;
-        saveUiState();
-        renderProfiles();
-        renderEntries();
-      };
-      profileStripEl.appendChild(button);
-    }
-    renderSummary();
+  function fmtInt(value) {
+    const n = num(value);
+    return n == null ? "—" : nf.format(Math.round(n));
   }
 
-  function renderProfileManifest() {
-    profileManifestEl.replaceChildren();
-    if (!data.profiles.length) {
-      const empty = document.createElement("div");
-      empty.className = "muted";
-      empty.textContent = "Nenhum perfil gerado ainda.";
-      profileManifestEl.appendChild(empty);
-      return;
-    }
-    for (const profile of data.profiles) {
-      const card = document.createElement("div");
-      card.className = "profile-card";
-      card.innerHTML = `
-        <strong>${escapeHtml(profile.title)}</strong>
-        <div class="micro">
-          <span class="badge">${profile.entries} itens</span>
-          <a class="badge" href="../../playlists/current/profiles/${encodeURIComponent(profile.slug)}.m3u">.m3u</a>
-        </div>
-        <div class="profile-description muted">${escapeHtml(profile.description || "Playlist personalizada")}</div>
-      `;
-      profileManifestEl.appendChild(card);
-    }
+  function fmtPct(value) {
+    const n = num(value);
+    return n == null ? "—" : `${pf.format(n)}%`;
   }
 
-  function activeProfileConfig() {
-    return data.profiles.find((p) => p.slug === activeProfile) || null;
+  function fmtSigned(value, suffix = "") {
+    const n = num(value);
+    if (n == null) return "—";
+    return `${n > 0 ? "+" : n < 0 ? "−" : ""}${pf.format(Math.abs(n))}${suffix}`;
   }
 
-  function profileLabel(profile) {
-    return profile ? profile.title : "Todos os perfis";
+  function fmtSignedInt(value) {
+    const n = num(value);
+    if (n == null) return "—";
+    return `${n > 0 ? "+" : n < 0 ? "−" : ""}${nf.format(Math.abs(Math.round(n)))}`;
   }
 
-  function entryMatchesProfile(entry, profile) {
-    if (!profile) return true;
-    const hay = entrySearchText(entry);
-    if (
-      profile.sources?.length &&
-      !profile.sources.map(normalizeText).includes(normalizeText(entry.source))
-    )
-      return false;
-    if (
-      profile.groups?.length &&
-      !profile.groups.map(normalizeText).includes(normalizeText(entry.group))
-    )
-      return false;
-    if (
-      profile.hosts?.length &&
-      !profile.hosts.map(normalizeText).includes(normalizeText(entry.host))
-    )
-      return false;
-    if (
-      profile.include?.length &&
-      !profile.include.some((t) => hay.includes(normalizeText(t)))
-    )
-      return false;
-    if (
-      profile.exclude?.length &&
-      profile.exclude.some((t) => hay.includes(normalizeText(t)))
-    )
-      return false;
-    if (profile.languages?.length) {
-      const lang = normalizeText(entry.language || "");
-      if (
-        !lang ||
-        !profile.languages.some((l) => lang.includes(normalizeText(l)))
-      )
-        return false;
-    }
-    if (profile.regions?.length) {
-      const country = normalizeText(entry.country || entry.group || "");
-      if (
-        !country ||
-        !profile.regions.some((r) => country.includes(normalizeText(r)))
-      )
-        return false;
-    }
-    return true;
+  function fmtDuration(seconds) {
+    const s = num(seconds);
+    if (s == null) return "—";
+    if (s < 60) return `${Math.round(s)} s`;
+    const minutes = Math.round(s / 60);
+    if (minutes < 60) return `${minutes} min`;
+    const h = Math.floor(minutes / 60);
+    const m = minutes % 60;
+    return `${h}h${String(m).padStart(2, "0")}`;
+  }
+
+  function parseDate(value) {
+    if (!value) return null;
+    const d = new Date(value);
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+
+  function fmtDateTime(value) {
+    const d = parseDate(value);
+    if (!d) return value ? String(value) : "—";
+    return d.toLocaleString("pt-BR", {
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  }
+
+  function fmtShortDate(value) {
+    const d = parseDate(value);
+    if (!d) return value ? String(value) : "";
+    return d.toLocaleString("pt-BR", {
+      day: "2-digit",
+      month: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  }
+
+  function plural(n, one, many) {
+    return `${fmtInt(n)} ${Number(n) === 1 ? one : many}`;
   }
 
   function normalizeText(value) {
     return String(value ?? "")
       .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[̀-ͯ]/g, "")
       .toLowerCase();
   }
 
-  function entrySearchText(entry) {
-    if (!entry._searchText) {
-      entry._searchText = normalizeText(
-        [
-          entry.display,
-          entry.title,
-          entry.group,
-          entry.source,
-          entry.host,
-          entry.url,
-          entry.tvg_id,
-          entry.tvg_name,
-          entry.language,
-          entry.country,
-        ].join(" "),
+  function el(tag, attrs = {}, children = []) {
+    const node = document.createElement(tag);
+    for (const [key, value] of Object.entries(attrs)) {
+      if (value == null || value === false) continue;
+      if (key === "class") node.className = value;
+      else if (key === "text") node.textContent = value;
+      else if (key === "dataset") Object.assign(node.dataset, value);
+      else if (key.startsWith("on") && typeof value === "function")
+        node.addEventListener(key.slice(2), value);
+      else node.setAttribute(key, value === true ? "" : String(value));
+    }
+    for (const child of [].concat(children)) {
+      if (child == null || child === false) continue;
+      node.append(child instanceof Node ? child : String(child));
+    }
+    return node;
+  }
+
+  function loadState() {
+    try {
+      return JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}") || {};
+    } catch {
+      return {};
+    }
+  }
+
+  const saved = loadState();
+
+  function saveState(patch) {
+    Object.assign(saved, patch);
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
+    } catch {
+      // Sem localStorage (arquivo local estrito ou modo privado): segue sem salvar.
+    }
+  }
+
+  let toastTimer = 0;
+  function toast(message) {
+    const node = $("toast");
+    node.textContent = message;
+    node.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      node.hidden = true;
+    }, 2600);
+  }
+
+  async function copyText(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Clipboard API exige contexto seguro; HTTP na LAN cai aqui.
+      const area = el("textarea", { class: "sr-only", readonly: true });
+      area.value = text;
+      document.body.append(area);
+      area.select();
+      let ok = false;
+      try {
+        ok = document.execCommand("copy");
+      } catch {
+        ok = false;
+      }
+      area.remove();
+      return ok;
+    }
+  }
+
+  // --- Backend -------------------------------------------------------------
+  const backend = {
+    available: false,
+    hlsProxy: false,
+    mpv: false,
+    kodi: false,
+  };
+  const servedByHttp = /^https?:$/.test(window.location.protocol);
+
+  async function callBackend(path, payload = {}, method = "POST", signal) {
+    const response = await fetch(path, {
+      method,
+      signal,
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: method === "GET" ? undefined : JSON.stringify(payload),
+    });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok || !body.ok) {
+      throw new Error(body.error || `${method} ${path} falhou (${response.status})`);
+    }
+    return body;
+  }
+
+  function setBackendPill(state, text) {
+    const pill = $("backendPill");
+    pill.dataset.state = state;
+    $("backendPillText").textContent = text;
+  }
+
+  async function detectBackend() {
+    if (!servedByHttp) {
+      setBackendPill("offline", "arquivo local");
+      return;
+    }
+    try {
+      const state = await callBackend("/api/state", {}, "GET");
+      backend.available = true;
+      backend.hlsProxy = Boolean(state.hls_proxy);
+      backend.mpv = Boolean(state.mpv_available);
+      const mode = state.backend_mode === "docker-local" ? "servidor" : "local";
+      setBackendPill("online", `online · ${mode}`);
+    } catch {
+      backend.available = false;
+      setBackendPill("offline", "servidor offline");
+    }
+  }
+
+  function logoUrl(raw) {
+    const logo = String(raw || "").trim();
+    if (!/^https?:\/\//i.test(logo)) return "";
+    return backend.available
+      ? `/api/logo-proxy?url=${encodeURIComponent(logo)}`
+      : logo;
+  }
+
+  // --- Navegação por seções ------------------------------------------------
+  let currentSection = "";
+  const sectionHooks = {};
+
+  function resolveSection(hash) {
+    const name = String(hash || "").replace(/^#/, "");
+    if (SECTIONS.includes(name)) return name;
+    return SECTION_ALIASES[name] || "visao";
+  }
+
+  function activateSection(name, { push = false, focus = false } = {}) {
+    const target = resolveSection(name);
+    for (const button of document.querySelectorAll("[data-section]")) {
+      const active = button.dataset.section === target;
+      button.classList.toggle("active", active);
+      if (active) button.setAttribute("aria-current", "page");
+      else button.removeAttribute("aria-current");
+    }
+    for (const panel of document.querySelectorAll("[data-section-panel]")) {
+      panel.hidden = panel.dataset.sectionPanel !== target;
+    }
+    if (push && window.location.hash !== `#${target}`) {
+      history.pushState(null, "", `#${target}`);
+    }
+    if (target !== currentSection) {
+      window.scrollTo({ top: 0, behavior: "instant" });
+      document
+        .querySelector(`[data-section="${target}"]`)
+        ?.scrollIntoView({ block: "nearest", inline: "center" });
+    }
+    currentSection = target;
+    sectionHooks[target]?.();
+    if (focus) $("main").focus({ preventScroll: true });
+  }
+
+  for (const button of document.querySelectorAll("[data-section]")) {
+    button.addEventListener("click", () =>
+      activateSection(button.dataset.section, { push: true }),
+    );
+  }
+  window.addEventListener("hashchange", () =>
+    activateSection(window.location.hash),
+  );
+  window.addEventListener("popstate", () =>
+    activateSection(window.location.hash),
+  );
+
+  // --- Visão geral -----------------------------------------------------------
+  const STATUS_LABELS = {
+    healthy: "Saudável",
+    degraded: "Degradado",
+    critical: "Crítico",
+    warming_up: "Em formação",
+  };
+  const STAGE_LABELS = {
+    fetch: "Download",
+    epgs: "EPG",
+    merge: "Merge",
+    normalize: "Normalização",
+    validate: "Validação",
+    profiles: "Playlists",
+    logos: "Logos",
+    stats: "Estatísticas",
+    dashboard: "Relatório",
+    archive: "Arquivo",
+  };
+  const RUN_KIND_LABELS = {
+    daily: "Run diário",
+    full: "Validação completa",
+    "full-validation": "Validação completa",
+    vod: "Run de VOD",
+  };
+
+  function currentRun() {
+    const runId = data.run_id || "";
+    const rows = data.history;
+    return (
+      rows.find((row) => row && row.run_id === runId) ||
+      rows[rows.length - 1] ||
+      {}
+    );
+  }
+
+  function renderOverview() {
+    const m = data.metrics;
+    const v = data.validation;
+    const perf = data.performance;
+    const health = data.source_health;
+    const run = currentRun();
+    const status = perf.status || run.health_status || "warming_up";
+
+    const kind = RUN_KIND_LABELS[run.run_kind] || "Run do pipeline";
+    const when = run.generated_at || data.generated_at;
+    $("runTitle").textContent = `${kind} de ${fmtShortDate(when) || "—"}`;
+    const durations = data.stage_durations_seconds || {};
+    const totalSeconds = Object.values(durations).reduce(
+      (acc, value) => acc + (num(value) || 0),
+      0,
+    );
+    $("runSubtitle").textContent =
+      `Relatório gerado em ${fmtDateTime(data.generated_at)}` +
+      (totalSeconds ? ` · execução de ${fmtDuration(totalSeconds)}` : "") +
+      ".";
+
+    const chips = $("runChips");
+    chips.replaceChildren();
+    const chip = (label, value, title) =>
+      value
+        ? chips.append(
+            el("li", { class: "chip", title: title || null }, [
+              el("span", { class: "chip-label", text: label }),
+              el("span", { text: value }),
+            ]),
+          )
+        : null;
+    chip("Preset", run.preset);
+    chip("Run", data.run_id ? String(data.run_id).slice(0, 8) : "", data.run_id);
+    const egress = run.connection?.egress;
+    const vpn = run.connection?.vpn;
+    if (egress) {
+      const where = [egress.city, egress.country].filter(Boolean).join(", ");
+      chip(
+        "Egress",
+        `${where || egress.ip || "?"}${vpn?.active ? " · VPN" : ""}`,
+        run.connection?.summary,
       );
     }
-    return entry._searchText;
+    if (run.image_digest) chip("Imagem", String(run.image_digest).slice(0, 12), run.image_digest);
+
+    const badge = $("healthBadge");
+    badge.dataset.status = status;
+    badge.textContent = STATUS_LABELS[status] || "Indisponível";
+    $("qualityScoreHero").textContent =
+      perf.quality_score == null ? "—" : `${perf.quality_score}/100`;
+
+    renderKpis(m, v, perf, health);
+    renderAlerts($("overviewAlerts"), perf.alerts);
+    renderFunnel(m, v);
+    renderStages(durations);
+    renderFailures(v);
+    $("footRun").textContent = data.run_id ? `run ${data.run_id}` : "";
   }
 
-  function entryLogo(entry) {
-    const logo = String(entry.logo || "").trim();
-    return /^https?:\/\//i.test(logo) ? logo : "";
+  function renderKpis(m, v, perf, health) {
+    const published = m.published_entries ?? m.validated_entries;
+    const prev = perf.vs_previous || {};
+    const logoPct =
+      perf.logos?.coverage_pct ??
+      (num(m.normalized_entries)
+        ? (Number(m.logos_accessible || 0) / Number(m.normalized_entries)) * 100
+        : null);
+    const kpis = [
+      {
+        label: "Canais publicados",
+        value: fmtInt(published),
+        hint:
+          prev.valid_delta_pct != null
+            ? `${fmtSigned(prev.valid_delta_pct, "%")} vs run anterior`
+            : "no catálogo funcional",
+        tone:
+          prev.valid_delta_pct == null
+            ? ""
+            : prev.valid_delta_pct >= 0
+              ? "good"
+              : "bad",
+        accent: true,
+      },
+      {
+        label: "Sucesso dos testados",
+        value: fmtPct(v.tested_success_rate),
+        hint: v.tested_total != null ? `${fmtInt(v.tested_total)} avaliados` : "",
+      },
+      {
+        label: "Candidatos únicos",
+        value: fmtInt(m.normalized_entries),
+        hint: `de ${fmtInt(m.merged_entries)} entradas baixadas`,
+      },
+      {
+        label: "Fontes baixadas",
+        value:
+          health.fetch_total != null
+            ? `${fmtInt(health.fetch_usable ?? health.fetch_ok)}/${fmtInt(health.fetch_total)}`
+            : fmtInt(m.sources_total),
+        hint:
+          health.fetch_failed != null
+            ? `${plural(health.fetch_failed, "falha", "falhas")} · ${fmtInt(health.fetch_recovered)} do cache`
+            : "",
+        tone: Number(health.fetch_failed) > 0 ? "warn" : "",
+      },
+      {
+        label: "Logos acessíveis",
+        value: fmtPct(logoPct),
+        hint: m.logos_accessible != null ? `${fmtInt(m.logos_accessible)} logos` : "",
+      },
+      {
+        label: "Playlists",
+        value: fmtInt(m.profiles_total ?? data.profiles.length),
+        hint: "recortes publicados",
+        href: "#playlists",
+      },
+    ];
+    const grid = $("kpiGrid");
+    grid.replaceChildren(
+      ...kpis.map((kpi) => {
+        const body = [
+          el("span", { class: "kpi-label", text: kpi.label }),
+          el("strong", { class: "kpi-value", text: kpi.value }),
+          kpi.hint
+            ? el("small", { class: `kpi-hint ${kpi.tone || ""}`, text: kpi.hint })
+            : null,
+        ];
+        return kpi.href
+          ? el("a", { class: "kpi", href: kpi.href }, body)
+          : el("article", { class: `kpi${kpi.accent ? " kpi-accent" : ""}` }, body);
+      }),
+    );
   }
 
-  function channelInitial(entry) {
-    const label = String(entry.title || entry.display || "?").trim();
+  function renderAlerts(container, alerts) {
+    container.replaceChildren();
+    for (const alert of alerts || []) {
+      const level = ["critical", "warning", "info"].includes(alert.level)
+        ? alert.level
+        : "warning";
+      container.append(
+        el("div", { class: `alert ${level}`, role: level === "critical" ? "alert" : null }, [
+          el("strong", { text: level === "critical" ? "Crítico" : level === "info" ? "Info" : "Atenção" }),
+          el("span", { text: alert.message || alert.code || "" }),
+        ]),
+      );
+    }
+  }
+
+  function renderFunnel(m, v) {
+    const candidates = num(m.normalized_entries) || 0;
+    const steps = [
+      {
+        label: "Entradas baixadas",
+        value: m.merged_entries,
+        hint: `de ${plural(m.sources_total ?? data.source_health.fetch_total, "fonte", "fontes")}`,
+        ratio: 1,
+      },
+      {
+        label: "Candidatos únicos",
+        value: m.normalized_entries,
+        hint: "após deduplicação, filtros e hosts bloqueados",
+        ratio: 1,
+      },
+      {
+        label: "Avaliados neste run",
+        value: v.tested_total,
+        hint: `${fmtInt(v.fresh_tested ?? m.fresh_tested_entries)} testes novos · ${fmtInt(v.cache_hits ?? m.validation_cache_hits)} do cache · ${fmtInt(v.not_tested ?? m.validation_not_tested)} em descanso`,
+      },
+      {
+        label: "Válidos",
+        value: m.validated_entries ?? v.valid,
+        hint: `${fmtPct(v.tested_success_rate)} dos avaliados`,
+      },
+      {
+        label: "Publicados",
+        value: m.published_entries ?? v.published,
+        hint: m.hysteresis_held
+          ? `${fmtInt(m.hysteresis_held)} mantidos por histerese`
+          : "no catálogo funcional",
+        tone: "good",
+      },
+    ];
+    $("funnel").replaceChildren(
+      ...steps.map((step) => {
+        const value = num(step.value);
+        const ratio =
+          step.ratio ?? (candidates && value != null ? value / candidates : 0);
+        const width = Math.max(2, Math.min(100, ratio * 100));
+        return el("li", { class: `funnel-step ${step.tone || ""}` }, [
+          el("div", { class: "funnel-row" }, [
+            el("span", { class: "funnel-label", text: step.label }),
+            el("strong", { class: "funnel-value", text: fmtInt(value) }),
+          ]),
+          el("div", { class: "meter", "aria-hidden": "true" }, [
+            el("span", { style: `width:${width.toFixed(1)}%` }),
+          ]),
+          el("small", { class: "funnel-hint", text: step.hint }),
+        ]);
+      }),
+    );
+  }
+
+  function renderStages(durations) {
+    const entries = Object.entries(durations)
+      .map(([key, value]) => [key, num(value) || 0])
+      .filter(([, value]) => value > 0);
+    const total = entries.reduce((acc, [, value]) => acc + value, 0);
+    $("stagesTotal").textContent = total
+      ? `Total de ${fmtDuration(total)} em ${entries.length} etapas.`
+      : "Sem tempos registrados neste run.";
+    const bar = $("stageBar");
+    const list = $("stageList");
+    bar.replaceChildren();
+    list.replaceChildren();
+    entries.forEach(([key, value], index) => {
+      const share = total ? (value / total) * 100 : 0;
+      const tone = `tone-${index % 6}`;
+      bar.append(
+        el("span", {
+          class: tone,
+          style: `flex-grow:${Math.max(share, 0.6).toFixed(2)}`,
+          title: `${STAGE_LABELS[key] || key}: ${fmtDuration(value)}`,
+        }),
+      );
+      list.append(
+        el("li", {}, [
+          el("span", { class: `swatch ${tone}`, "aria-hidden": "true" }),
+          el("span", { class: "stage-name", text: STAGE_LABELS[key] || key }),
+          el("span", { class: "stage-time", text: fmtDuration(value) }),
+          el("span", { class: "stage-share", text: `${pf.format(share)}%` }),
+        ]),
+      );
+    });
+  }
+
+  const FAILURE_RULES = [
+    [/html response/i, "Página HTML no lugar do stream"],
+    [/segment_http=404/i, "Segmento HLS não encontrado (404)"],
+    [/http=404/i, "Não encontrado (HTTP 404)"],
+    [/http=403/i, "Acesso negado (HTTP 403)"],
+    [/http=401|failure=auth/i, "Exige autenticação"],
+    [/http=400/i, "Requisição recusada (HTTP 400)"],
+    [/http=5\d\d/i, "Erro do servidor (HTTP 5xx)"],
+    [/http=000|connection|conex/i, "Sem conexão com o host"],
+    [/invalid hls manifest/i, "Manifesto HLS inválido"],
+    [/timeout/i, "Tempo esgotado"],
+    [/drm/i, "Protegido por DRM"],
+    [/decoder|ffprobe|ffmpeg/i, "Falha ao decodificar"],
+  ];
+
+  function failureLabel(detail) {
+    for (const [pattern, label] of FAILURE_RULES) {
+      if (pattern.test(detail)) return label;
+    }
+    return detail;
+  }
+
+  function failureStage(detail) {
+    const match = /^\[([a-z-]+)\]/i.exec(detail);
+    const stage = match ? match[1] : "";
     return (
-      normalizeText(label)
+      { "slow-lane": "reteste lento", transient: "transitório", http: "HTTP" }[
+        stage
+      ] || stage
+    );
+  }
+
+  function renderFailures(v) {
+    const rows = Array.isArray(v.top_failures) ? v.top_failures : [];
+    const list = $("failureList");
+    list.replaceChildren();
+    const total = rows.reduce((acc, row) => acc + (num(row.count) || 0), 0);
+    $("failuresTotal").textContent = total ? `${fmtInt(total)} nos principais` : "—";
+    if (!rows.length) {
+      list.append(el("li", { class: "empty", text: "Nenhuma falha registrada neste run." }));
+      return;
+    }
+    const max = Math.max(...rows.map((row) => num(row.count) || 0), 1);
+    for (const row of rows) {
+      const detail = String(row.detail || "");
+      const stage = failureStage(detail);
+      list.append(
+        el("li", { title: detail }, [
+          el("div", { class: "bar-row" }, [
+            el("span", { class: "bar-label" }, [
+              failureLabel(detail),
+              stage ? el("span", { class: "badge subtle", text: stage }) : null,
+            ]),
+            el("strong", { text: fmtInt(row.count) }),
+          ]),
+          el("div", { class: "meter bad", "aria-hidden": "true" }, [
+            el("span", { style: `width:${(((num(row.count) || 0) / max) * 100).toFixed(1)}%` }),
+          ]),
+        ]),
+      );
+    }
+  }
+
+  // --- Canais ----------------------------------------------------------------
+  const lib = {
+    mode: "loading", // api | embedded
+    items: [],
+    total: 0,
+    offset: 0,
+    query: saved.search || "",
+    category: saved.category || "",
+    controller: null,
+    loading: false,
+    started: false,
+  };
+  let selected = null;
+  let activeHls = null;
+  let userStarted = false;
+
+  const searchEl = $("search");
+  const categoryEl = $("categoryFilter");
+  const listEl = $("entryList");
+  const countEl = $("libraryCount");
+  const loadMoreBtn = $("loadMoreBtn");
+  const playerEl = $("player");
+  const playBtn = $("playBtn");
+  const copyBtn = $("copyBtn");
+  const openBtn = $("openBtn");
+  const mpvBtn = $("mpvBtn");
+  const stopMpvBtn = $("stopMpvBtn");
+  const statusEl = $("playerStatus");
+
+  searchEl.value = lib.query;
+
+  function fromApi(channel) {
+    const catalog = channel.catalog || {};
+    return {
+      id: channel.id,
+      display: channel.title,
+      title: channel.title,
+      url: channel.url,
+      logo: channel.logo,
+      group: channel.group,
+      source: channel.source,
+      quality: channel.quality,
+      country: catalog.country && catalog.country !== "unknown" ? catalog.country : "",
+    };
+  }
+
+  function embeddedMatches(entry, query) {
+    if (!query) return true;
+    const hay = normalizeText(
+      [entry.display, entry.title, entry.group, entry.source, entry.tvg_id].join(" "),
+    );
+    return normalizeText(query)
+      .split(/\s+/)
+      .filter(Boolean)
+      .every((token) => hay.includes(token));
+  }
+
+  async function loadCategories() {
+    if (!backend.available) return;
+    try {
+      const body = await callBackend("/api/categories", {}, "GET");
+      for (const cat of body.categories || []) {
+        categoryEl.append(
+          el("option", { value: cat.slug, text: `${cat.title} (${fmtInt(cat.count)})` }),
+        );
+      }
+      if (lib.category && [...categoryEl.options].some((o) => o.value === lib.category)) {
+        categoryEl.value = lib.category;
+      } else {
+        lib.category = "";
+      }
+    } catch {
+      categoryEl.disabled = true;
+    }
+  }
+
+  async function fetchChannels({ append = false } = {}) {
+    if (lib.mode === "embedded") {
+      const matches = data.entries.filter((entry) => embeddedMatches(entry, lib.query));
+      lib.items = matches;
+      lib.total = matches.length;
+      renderLibrary();
+      return;
+    }
+    lib.controller?.abort();
+    const controller = new AbortController();
+    lib.controller = controller;
+    lib.loading = true;
+    const offset = append ? lib.items.length : 0;
+    if (!append) countEl.textContent = "Carregando…";
+    loadMoreBtn.disabled = true;
+    const params = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(offset) });
+    if (lib.query) params.set("q", lib.query);
+    if (lib.category) params.set("category", lib.category);
+    try {
+      const body = await callBackend(`/api/channels?${params}`, {}, "GET", controller.signal);
+      const page = (body.channels || []).map(fromApi);
+      lib.items = append ? lib.items.concat(page) : page;
+      lib.total = Number(body.total || 0);
+      renderLibrary({ keepScroll: append });
+    } catch (error) {
+      if (error.name === "AbortError") return;
+      // API indisponível: segue com a amostra embutida em vez de lista vazia.
+      lib.mode = "embedded";
+      showLibraryNotice();
+      await fetchChannels();
+    } finally {
+      if (lib.controller === controller) lib.loading = false;
+      loadMoreBtn.disabled = false;
+    }
+  }
+
+  function showLibraryNotice() {
+    const notice = $("libraryNotice");
+    if (lib.mode !== "embedded") {
+      notice.hidden = true;
+      return;
+    }
+    notice.hidden = false;
+    notice.textContent = `Servidor indisponível: mostrando a amostra de ${fmtInt(data.entries.length)} canais embutida no relatório (de ${fmtInt(data.library.entries)}). Abra pela control-room para a lista completa.`;
+    categoryEl.disabled = true;
+  }
+
+  function renderLibrary({ keepScroll = false } = {}) {
+    const scrollTop = keepScroll ? listEl.scrollTop : 0;
+    const shown = lib.items.length;
+    countEl.textContent = lib.total
+      ? `${fmtInt(shown)} de ${fmtInt(lib.total)} ${lib.total === 1 ? "canal" : "canais"}`
+      : "Nenhum canal";
+    listEl.replaceChildren();
+    if (!shown) {
+      listEl.append(
+        el("div", { class: "empty-state" }, [
+          el("strong", { text: "Nenhum canal para este filtro." }),
+          el("span", { text: "Troque o termo de busca ou a categoria." }),
+        ]),
+      );
+      loadMoreBtn.hidden = true;
+      return;
+    }
+    const frag = document.createDocumentFragment();
+    lib.items.forEach((entry, index) => frag.append(entryRow(entry, index)));
+    listEl.append(frag);
+    listEl.scrollTop = scrollTop;
+    const remaining = lib.total - shown;
+    loadMoreBtn.hidden = remaining <= 0;
+    loadMoreBtn.textContent = `Mostrar mais ${fmtInt(Math.min(PAGE_SIZE, remaining))}`;
+  }
+
+  function initials(entry) {
+    return (
+      normalizeText(entry.display || entry.title || "?")
         .replace(/[^a-z0-9]/g, "")
         .slice(0, 2)
         .toUpperCase() || "?"
     );
   }
 
-  function setSearch(value) {
-    searchEl.value = value;
-    renderLimit = renderStep;
-    saveUiState();
-    renderEntries();
-    searchEl.focus();
-  }
-
-  function parseQuery(value) {
-    const result = {
-      include: [],
-      exclude: [],
-      fields: [],
-    };
-    for (const rawToken of normalizeText(value).split(/\s+/).filter(Boolean)) {
-      const negative = rawToken.startsWith("-");
-      const token = negative ? rawToken.slice(1) : rawToken;
-      if (!token) continue;
-      const fieldMatch = token.match(/^([a-z]+):(.*)$/);
-      if (fieldMatch) {
-        result.fields.push({
-          key: fieldMatch[1],
-          value: fieldMatch[2],
-          negative,
-        });
-      } else if (negative) {
-        result.exclude.push(token);
-      } else {
-        result.include.push(token);
-      }
-    }
-    return result;
-  }
-
-  function fieldValue(entry, key) {
-    const fields = {
-      title: `${entry.display || ""} ${entry.title || ""}`,
-      group: entry.group,
-      source: entry.source,
-      host: entry.host,
-      id: entry.tvg_id,
-      tvg: `${entry.tvg_id || ""} ${entry.tvg_name || ""}`,
-      url: entry.url,
-      language: entry.language,
-      lang: entry.language,
-      country: entry.country,
-    };
-    if (key === "logo") return entryLogo(entry) ? "yes true logo" : "no false";
-    return fields[key] ?? "";
-  }
-
-  function entryMatchesQuery(entry, parsedQuery) {
-    const hay = entrySearchText(entry);
-    if (
-      parsedQuery.include.length &&
-      !parsedQuery.include.every((token) => hay.includes(token))
-    )
-      return false;
-    if (parsedQuery.exclude.some((token) => hay.includes(token))) return false;
-    for (const field of parsedQuery.fields) {
-      const value = normalizeText(fieldValue(entry, field.key));
-      const matched = value.includes(field.value);
-      if (field.negative ? matched : !matched) return false;
-    }
-    return true;
-  }
-
-  function filteredEntries() {
-    const parsedQuery = parseQuery(searchEl.value.trim());
-    const group = groupFilterEl.value;
-    const source = sourceFilterEl.value;
-    const sortBy = sortFilterEl.value || "title";
-    const profile = activeProfileConfig();
-    const entries = data.entries.filter((entry) => {
-      if (!entryMatchesQuery(entry, parsedQuery)) return false;
-      if (group && entry.group !== group) return false;
-      if (source && entry.source !== source) return false;
-      return entryMatchesProfile(entry, profile);
-    });
-    const sorters = {
-      title: (a, b) =>
-        `${a.display || a.title}`.localeCompare(
-          `${b.display || b.title}`,
-          "pt-BR",
-        ),
-      group: (a, b) =>
-        `${a.group || ""}`.localeCompare(`${b.group || ""}`, "pt-BR") ||
-        `${a.display || a.title}`.localeCompare(
-          `${b.display || b.title}`,
-          "pt-BR",
-        ),
-      source: (a, b) =>
-        `${a.source || ""}`.localeCompare(`${b.source || ""}`, "pt-BR") ||
-        `${a.display || a.title}`.localeCompare(
-          `${b.display || b.title}`,
-          "pt-BR",
-        ),
-    };
-    entries.sort(sorters[sortBy] || sorters.title);
-    return entries;
-  }
-
-  // --- Batch selection ---------------------------------------------------
-  function updateBatchToolbar() {
-    const n = checkedEntries.size;
-    if (batchToolbarEl) batchToolbarEl.hidden = n === 0;
-    if (batchCountEl)
-      batchCountEl.textContent = `${n} selecionado${n !== 1 ? "s" : ""}`;
-  }
-
-  function exportBatchM3u() {
-    const entries = data.entries.filter((e) => checkedEntries.has(e.url));
-    if (!entries.length) return;
-    const lines = ["#EXTM3U"];
-    for (const e of entries) {
-      const attrs = [];
-      if (e.tvg_id) attrs.push(`tvg-id="${escapeAttr(e.tvg_id)}"`);
-      if (e.tvg_name) attrs.push(`tvg-name="${escapeAttr(e.tvg_name)}"`);
-      if (e.group) attrs.push(`group-title="${escapeAttr(e.group)}"`);
-      if (e.logo) attrs.push(`tvg-logo="${escapeAttr(e.logo)}"`);
-      lines.push(
-        `#EXTINF:-1 ${attrs.join(" ")},${(e.display || e.title || "").replace(/,/g, " ")}`,
-      );
-      lines.push(e.url);
-    }
-    const blob = new Blob([lines.join("\n") + "\n"], {
-      type: "application/x-mpegurl",
-    });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = `iptv-selecao-${entries.length}.m3u`;
-    a.click();
-    URL.revokeObjectURL(a.href);
-  }
-
-  function escapeAttr(s) {
-    return String(s).replace(/"/g, "&quot;");
-  }
-
-  if (batchSelectAllBtn) {
-    batchSelectAllBtn.onclick = () => {
-      lastEntries
-        .slice(0, renderLimit)
-        .forEach((e) => checkedEntries.add(e.url));
-      updateBatchToolbar();
-      renderEntries();
-    };
-  }
-  if (batchClearBtn) {
-    batchClearBtn.onclick = () => {
-      checkedEntries.clear();
-      updateBatchToolbar();
-      renderEntries();
-    };
-  }
-  if (batchExportBtn) {
-    batchExportBtn.onclick = exportBatchM3u;
-  }
-
-  function renderEntries(preserveScroll = false) {
-    const scrollTop = preserveScroll ? listEl.scrollTop : 0;
-    const entries = filteredEntries();
-    lastEntries = entries;
-    visibleEntryCount = entries.length;
-    countEl.textContent = `${entries.length.toLocaleString("pt-BR")} de ${data.entries.length.toLocaleString("pt-BR")} entradas · ${profileLabel(activeProfileConfig())}`;
-    listEl.replaceChildren();
-
-    if (!entries.length) {
-      resetPlayer("Nenhum resultado para o recorte atual.");
-      listEl.scrollTop = 0;
-      loadMoreBtn.hidden = true;
-      const empty = document.createElement("div");
-      empty.className = "empty-state";
-      empty.innerHTML = `
-        <strong>Nenhum resultado para o recorte atual.</strong>
-        <span>Altere o termo, o grupo ou o perfil para recuperar entradas.</span>
-      `;
-      listEl.appendChild(empty);
-      renderSummary();
-      return;
-    }
-
-    if (!entries.some((entry) => selectedEntry?.url === entry.url)) {
-      selectedEntry = entries[0] || null;
-      if (selectedEntry) {
-        hydratePlayer(selectedEntry);
-      }
-    }
-
-    const frag = document.createDocumentFragment();
-    entries.slice(0, renderLimit).forEach((entry) => {
-      const row = document.createElement("article");
-      const isChecked = checkedEntries.has(entry.url);
-      row.className =
-        "entry" +
-        (selectedEntry?.url === entry.url ? " active" : "") +
-        (isChecked ? " batch-checked" : "");
-      const logo = entryLogo(entry);
-      row.innerHTML = `
-        <input type="checkbox" class="entry-checkbox" aria-label="Selecionar ${escapeHtml(entry.display)}" ${isChecked ? "checked" : ""}>
-        <div class="channel-logo ${logo ? "" : "logo-fallback"}">
-          ${logo ? `<img src="${escapeHtml(logo)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<span>${escapeHtml(channelInitial(entry))}</span>`}
-        </div>
-        <div class="entry-body">
-          <strong>${escapeHtml(entry.display)}</strong>
-          <div class="micro">
-            <span class="badge">${escapeHtml(entry.group || "sem grupo")}</span>
-            <span class="badge">${escapeHtml(entry.source)}</span>
-            <span class="badge">${escapeHtml(entry.host || "-")}</span>
-          </div>
-        </div>
-      `;
-      const cb = row.querySelector(".entry-checkbox");
-      cb.onchange = (ev) => {
-        ev.stopPropagation();
-        if (cb.checked) {
-          checkedEntries.add(entry.url);
-        } else {
-          checkedEntries.delete(entry.url);
-        }
-        row.classList.toggle("batch-checked", cb.checked);
-        updateBatchToolbar();
-      };
-      row.onclick = (ev) => {
-        if (ev.target === cb) return;
-        _userSelectedChannel = true;
-        selectedEntry = entry;
-        hydratePlayer(entry);
-        saveUiState();
-        renderEntries(true);
-      };
-      const img = row.querySelector(".channel-logo img");
-      if (img) {
-        img.onerror = () => {
-          const box = row.querySelector(".channel-logo");
-          if (!box) return;
-          box.classList.add("logo-fallback");
-          box.innerHTML = `<span>${escapeHtml(channelInitial(entry))}</span>`;
-        };
-      }
-      frag.appendChild(row);
-    });
-    listEl.appendChild(frag);
-    listEl.scrollTop = scrollTop;
-    loadMoreBtn.hidden = entries.length <= renderLimit;
-    loadMoreBtn.textContent = `Mostrar mais ${Math.min(renderStep, Math.max(0, entries.length - renderLimit)).toLocaleString("pt-BR")} canais`;
-    renderSummary();
-  }
-
-  // --- Player ------------------------------------------------------------
-  function setPlayerLoading(loading) {
-    if (loading) {
-      playerLoadingEl.hidden = false;
-      videoEmptyEl.style.display = "none";
+  function logoBox(entry, className = "channel-logo") {
+    const src = logoUrl(entry.logo);
+    const box = el("span", { class: `${className}${src ? "" : " logo-fallback"}`, "aria-hidden": "true" });
+    if (src) {
+      const img = el("img", { src, alt: "", loading: "lazy", referrerpolicy: "no-referrer", decoding: "async" });
+      img.addEventListener("error", () => {
+        box.classList.add("logo-fallback");
+        box.replaceChildren(el("span", { text: initials(entry) }));
+      });
+      box.append(img);
     } else {
-      playerLoadingEl.hidden = true;
+      box.append(el("span", { text: initials(entry) }));
     }
+    return box;
   }
 
-  function hydratePlayer(entry) {
-    mpvFallbackInFlight = false;
-    playerTitleEl.textContent = entry.display;
-    const logo = entryLogo(entry);
-    playerMetaEl.innerHTML = `
-      ${logo ? `<span class="badge logo-badge"><img src="${escapeHtml(logo)}" alt="" loading="lazy" referrerpolicy="no-referrer"> logo</span>` : ""}
-      <span class="badge">${escapeHtml(entry.group || "sem grupo")}</span>
-      <span class="badge">${escapeHtml(entry.source)}</span>
-      <span class="badge">${escapeHtml(entry.host || "-")}</span>
-      ${entry.language ? `<span class="badge">${escapeHtml(entry.language)}</span>` : ""}
-      ${entry.country ? `<span class="badge">${escapeHtml(entry.country)}</span>` : ""}
-    `;
+  function entryRow(entry, index) {
+    const active = selected && selected.url === entry.url;
+    const meta = [entry.group, entry.country ? entry.country.toUpperCase() : "", entry.quality]
+      .filter(Boolean)
+      .join(" · ");
+    return el(
+      "button",
+      {
+        type: "button",
+        role: "listitem",
+        class: `entry${active ? " active" : ""}`,
+        "aria-current": active ? "true" : null,
+        dataset: { index: String(index) },
+        title: entry.source ? `Fonte: ${entry.source}` : null,
+        onclick: () => selectEntry(entry, { play: true }),
+      },
+      [
+        logoBox(entry),
+        el("span", { class: "entry-body" }, [
+          el("strong", { text: entry.display || entry.title || "Sem nome" }),
+          el("small", { text: meta || "sem grupo" }),
+        ]),
+      ],
+    );
+  }
+
+  function setPlayerEnabled(enabled) {
+    playBtn.disabled = !enabled;
+    copyBtn.disabled = !enabled;
+    openBtn.setAttribute("aria-disabled", enabled ? "false" : "true");
+    mpvBtn.disabled = !enabled;
+  }
+
+  function selectEntry(entry, { play = false } = {}) {
+    selected = entry;
+    $("playerTitle").textContent = entry.display || entry.title;
+    const meta = $("playerMeta");
+    meta.replaceChildren(
+      ...[entry.group, entry.country ? entry.country.toUpperCase() : "", entry.quality, entry.source]
+        .filter(Boolean)
+        .map((text) => el("span", { class: "badge", text })),
+    );
     openBtn.href = /^https?:\/\//i.test(entry.url) ? entry.url : "#";
-    videoEmptyEl.style.display = "none";
-    playerStatusEl.textContent = `Pronto: ${entry.display}`;
-    renderSummary();
-    if (_userSelectedChannel) {
+    setPlayerEnabled(true);
+    $("videoEmpty").hidden = true;
+    statusEl.textContent = `Pronto: ${entry.display || entry.title}.`;
+    for (const row of listEl.querySelectorAll(".entry")) {
+      const isActive = lib.items[Number(row.dataset.index)]?.url === entry.url;
+      row.classList.toggle("active", isActive);
+      if (isActive) row.setAttribute("aria-current", "true");
+      else row.removeAttribute("aria-current");
+    }
+    if (play) {
+      userStarted = true;
       playSelected();
+      if (window.matchMedia("(max-width: 900px)").matches) {
+        $("player").scrollIntoView({ block: "start", behavior: "smooth" });
+      }
     }
   }
 
-  function resetPlayer(message = "Selecione um canal para começar.") {
-    selectedEntry = null;
-    playerTitleEl.textContent = "Selecione um item da biblioteca";
-    playerMetaEl.replaceChildren();
-    openBtn.href = "#";
-    stopPlayback();
-    videoEmptyEl.textContent = message;
-    videoEmptyEl.style.display = "grid";
-    playerStatusEl.textContent = message;
-    renderSummary();
+  function setLoading(loading) {
+    $("playerLoading").hidden = !loading;
   }
 
   function stopPlayback() {
@@ -559,393 +899,492 @@
     playerEl.pause();
     playerEl.removeAttribute("src");
     playerEl.load();
-    setPlayerLoading(false);
+    setLoading(false);
   }
 
-  (async function callBackend(path, payload = {}, method = "POST") {
-    const response = await fetch(path, {
-      method,
-      headers: { "Content-Type": "application/json" },
-      body: method === "GET" ? undefined : JSON.stringify(payload),
-    });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok || !data.ok) {
-      throw new Error(data.error || `backend ${method} ${path} falhou`);
-    }
-    return data;
-  });
-
-  function _proxiedUrl(url) {
-    return hlsProxyAvailable
-      ? `/hls-proxy?url=${encodeURIComponent(url)}`
-      : url;
+  function proxied(url) {
+    return backend.hlsProxy ? `/hls-proxy?url=${encodeURIComponent(url)}` : url;
   }
 
-  function _tryNativeVideo(url) {
-    setPlayerLoading(true);
-    playerEl.src = url;
+  function playNative(src) {
+    setLoading(true);
+    playerEl.src = src;
     playerEl
       .play()
       .then(() => {
-        setPlayerLoading(false);
-        playerStatusEl.textContent =
-          "Playback via suporte nativo do navegador.";
+        setLoading(false);
+        statusEl.textContent = "Tocando pelo player nativo do navegador.";
       })
       .catch(() => {
-        setPlayerLoading(false);
-        playerStatusEl.textContent =
-          "O navegador não conseguiu tocar o stream. Use Abrir em mpv para playback confiável.";
+        setLoading(false);
+        statusEl.textContent = backend.mpv
+          ? "O navegador não tocou este stream. Tente no mpv."
+          : "O navegador não tocou este stream. Tente a URL original num player externo.";
       });
   }
 
   function playSelected() {
-    if (!selectedEntry) return;
-    mpvFallbackInFlight = false;
+    if (!selected) return;
     stopPlayback();
-    setPlayerLoading(true);
-
-    const url = selectedEntry.url;
+    const url = selected.url;
     const looksHls = /\.m3u8($|\?)/i.test(url);
-    // Quando proxy disponível, tentar HLS.js para todos os streams — o proxy
-    // detecta se é HLS e faz rewrite do manifest, ou encaminha o stream direto.
-    const useHlsJs =
-      window.Hls && Hls.isSupported() && (hlsProxyAvailable || looksHls);
-    const src = _proxiedUrl(url);
-
-    if (useHlsJs) {
-      activeHls = new Hls({ enableWorker: true, lowLatencyMode: true });
-      activeHls.loadSource(src);
-      activeHls.attachMedia(playerEl);
-      activeHls.on(Hls.Events.MANIFEST_PARSED, () => {
-        setPlayerLoading(false);
+    const src = proxied(url);
+    const canHls = window.Hls && window.Hls.isSupported();
+    if (canHls && (backend.hlsProxy || looksHls)) {
+      setLoading(true);
+      const hls = new window.Hls({ enableWorker: true, lowLatencyMode: true });
+      activeHls = hls;
+      hls.loadSource(src);
+      hls.attachMedia(playerEl);
+      hls.on(window.Hls.Events.MANIFEST_PARSED, () => {
+        setLoading(false);
         playerEl.play().catch(() => null);
+        statusEl.textContent = backend.hlsProxy
+          ? "Tocando pelo relay HLS do servidor."
+          : "Tocando via HLS.js.";
       });
-      activeHls.on(Hls.Events.ERROR, (_, info) => {
+      hls.on(window.Hls.Events.ERROR, (_event, info) => {
         if (!info.fatal) return;
-        setPlayerLoading(false);
-        const reason = info.details || info.type || "erro desconhecido";
-        // Se proxy disponível e HLS.js falhou por não ser HLS, tentar video nativo via proxy
-        if (
-          hlsProxyAvailable &&
-          info.type === Hls.ErrorTypes.NETWORK_ERROR &&
-          !looksHls
-        ) {
-          activeHls?.destroy();
+        setLoading(false);
+        // O relay devolve o stream cru quando não é HLS: tenta o vídeo nativo.
+        if (backend.hlsProxy && !looksHls && info.type === window.Hls.ErrorTypes.NETWORK_ERROR) {
+          hls.destroy();
           activeHls = null;
-          playerStatusEl.textContent = `Tentando player nativo (stream pode não ser HLS)…`;
-          _tryNativeVideo(src);
+          statusEl.textContent = "Tentando o player nativo…";
+          playNative(src);
           return;
         }
-        playerStatusEl.textContent = `Falha no browser (${reason}). Use Abrir em mpv para playback confiável.`;
+        statusEl.textContent = `Falha no navegador (${info.details || info.type || "erro"}).`;
       });
-      playerStatusEl.textContent = hlsProxyAvailable
-        ? "Conectando via relay HLS local…"
-        : "Conectando via HLS.js…";
+      statusEl.textContent = "Conectando…";
       return;
     }
-
-    // Fallback direto para video nativo (sem HLS.js)
-    _tryNativeVideo(src);
+    playNative(src);
   }
 
-  (async function playInMpv(reason = "") {
-    if (!selectedEntry) return;
-    if (!backendAvailable) {
-      playerStatusEl.textContent =
-        "Backend local indisponivel. Rode `streamworks control-room --open` para habilitar mpv.";
-      return;
-    }
+  async function playInMpv() {
+    if (!selected || !backend.mpv) return;
     stopPlayback();
     try {
-      const data = await callBackend("/api/play", {
-        url: selectedEntry.url,
-        title: selectedEntry.display,
+      const body = await callBackend("/api/play", {
+        url: selected.url,
+        title: selected.display,
       });
-      playerStatusEl.textContent = `${reason ? reason + ". " : ""}mpv ativo: ${data.mpv.title || selectedEntry.display}`;
+      statusEl.textContent = `Tocando no mpv: ${body.mpv?.title || selected.display}.`;
     } catch (error) {
-      playerStatusEl.textContent = `Falha ao tocar no mpv: ${error.message}`;
+      statusEl.textContent = `Falha ao tocar no mpv: ${error.message}`;
     }
-  });
+  }
 
-  (async function stopMpv() {
-    if (!backendAvailable) return;
+  async function stopMpv() {
     try {
       await callBackend("/api/stop", {});
-      playerStatusEl.textContent = "mpv parado.";
+      statusEl.textContent = "mpv parado.";
     } catch (error) {
-      playerStatusEl.textContent = `Falha ao parar mpv: ${error.message}`;
+      statusEl.textContent = `Falha ao parar o mpv: ${error.message}`;
     }
-  });
+  }
 
-  (async function detectKodi() {
-    if (!backendAvailable) {
-      kodiBadgeEl.textContent = "offline";
-      kodiHintEl.textContent = "Backend local indisponivel.";
-      kodiSetupBtn.disabled = true;
-      kodiInputstreamsBtn.disabled = true;
-      return;
-    }
+  async function detectKodi() {
+    if (!backend.available) return;
     try {
-      const data = await callBackend("/api/kodi/status", {}, "GET");
-      const status = data.kodi || {};
-      const missing = status.pvr_iptvsimple !== "installed";
+      const body = await callBackend("/api/kodi/status", {}, "GET");
+      const status = body.kodi || {};
+      // Sem binário do Kodi (contêiner, por exemplo) o painel nem aparece.
+      if (!status.kodi_binary) return;
+      backend.kodi = true;
+      $("kodiPanel").hidden = false;
+      const missingAddon = status.pvr_iptvsimple !== "installed";
       const missingInputs = status.missing_inputstreams || [];
-      kodiBadgeEl.textContent = missing
+      $("kodiBadge").textContent = missingAddon
         ? "addon ausente"
         : missingInputs.length
-          ? "deps pendentes"
+          ? "dependências pendentes"
           : "pronto";
-      kodiHintEl.textContent = missing
-        ? "Instale/ative PVR IPTV Simple Client no Kodi."
+      $("kodiHint").textContent = missingAddon
+        ? "Instale e ative o PVR IPTV Simple Client no Kodi."
         : missingInputs.length
-          ? `Instale no Kodi: ${missingInputs.join(", ")}.`
-          : `${status.default_playlist_exists ? "Playlist pronta" : "Playlist ausente"} · ${status.default_playlist || ""}`;
-      kodiSetupBtn.disabled = false;
-      kodiInputstreamsBtn.disabled = missing || !missingInputs.length;
-    } catch (error) {
-      kodiBadgeEl.textContent = "erro";
-      kodiHintEl.textContent = error.message;
-      kodiSetupBtn.disabled = true;
-      kodiInputstreamsBtn.disabled = true;
-    }
-  });
-
-  (async function openKodi() {
-    if (!backendAvailable) return;
-    try {
-      const data = await callBackend("/api/kodi/setup", {});
-      const status = data.kodi || {};
-      kodiBadgeEl.textContent =
-        status.pvr_iptvsimple === "missing" ? "addon ausente" : "abrindo";
-      kodiHintEl.textContent =
-        status.pvr_iptvsimple === "missing"
-          ? "Kodi abriu, mas falta instalar o PVR IPTV Simple Client."
-          : `Kodi ${status.kodi || "acionado"} com ${status.playlist || "playlist"}.`;
-      playerStatusEl.textContent = kodiHintEl.textContent;
-    } catch (error) {
-      kodiBadgeEl.textContent = "erro";
-      kodiHintEl.textContent = error.message;
-    }
-  });
-
-  (async function installKodiInputstreams() {
-    if (!backendAvailable) return;
-    kodiInputstreamsBtn.disabled = true;
-    kodiHintEl.textContent = "Instalando dependencias inputstream...";
-    try {
-      const data = await callBackend("/api/kodi/install-inputstreams", {});
-      const status = data.kodi?.status || {};
-      const missingInputs = status.missing_inputstreams || [];
-      kodiBadgeEl.textContent = missingInputs.length
-        ? "deps pendentes"
-        : "pronto";
-      kodiHintEl.textContent = missingInputs.length
-        ? `Ainda faltam: ${missingInputs.join(", ")}.`
-        : "Dependencias Kodi instaladas e habilitadas.";
-      playerStatusEl.textContent = kodiHintEl.textContent;
-      await detectKodi();
-    } catch (error) {
-      kodiBadgeEl.textContent = "erro";
-      kodiHintEl.textContent = error.message;
-    }
-  });
-
-  (async function detectBackend() {
-    try {
-      const data = await callBackend("/api/state", {}, "GET");
-      backendAvailable = true;
-      hlsProxyAvailable = Boolean(data.hls_proxy);
-      mpvBtn.disabled = false;
-      stopMpvBtn.disabled = false;
-      backendBadgeEl.textContent = data.mpv?.running
-        ? "online + mpv"
-        : "online";
-      backendHintEl.textContent = hlsProxyAvailable
-        ? "Relay local e API /api ativos para playback híbrido."
-        : "API ativa, mas sem relay HLS local.";
-      if (data.mpv?.running && !data.mpv?.idle) {
-        playerStatusEl.textContent = `StreamWorks online. mpv ativo: ${data.mpv.title || data.mpv.path || "tocando"}`;
-      } else {
-        playerStatusEl.textContent = hlsProxyAvailable
-          ? "StreamWorks online com relay HLS local. Clique em um canal para assistir diretamente no browser."
-          : "StreamWorks online. Clique em um canal para assistir — sem relay HLS, use mpv se aparecer CORS.";
-      }
-      await detectKodi();
+          ? `Falta instalar: ${missingInputs.join(", ")}.`
+          : `Playlist ${status.default_playlist_exists ? "pronta" : "ausente"}: ${status.default_playlist || "—"}`;
+      $("kodiInputstreamsBtn").disabled = missingAddon || !missingInputs.length;
     } catch {
-      backendAvailable = false;
-      hlsProxyAvailable = false;
-      mpvBtn.disabled = true;
-      stopMpvBtn.disabled = true;
-      backendBadgeEl.textContent = "offline";
-      backendHintEl.textContent =
-        "Inicie streamworks control-room --open para habilitar relay HLS e mpv.";
-      kodiBadgeEl.textContent = "offline";
-      kodiHintEl.textContent = "Inicie o StreamWorks para diagnosticar o Kodi.";
-      kodiSetupBtn.disabled = true;
-      kodiInputstreamsBtn.disabled = true;
-      playerStatusEl.textContent =
-        "StreamWorks backend indisponivel. Inicie com `streamworks control-room --open`; sem isso, so o fallback do navegador fica ativo.";
+      $("kodiPanel").hidden = true;
     }
+  }
+
+  async function kodiAction(path, button) {
+    button.disabled = true;
+    try {
+      const body = await callBackend(path, {});
+      const status = body.kodi?.status || body.kodi || {};
+      toast(status.pvr_iptvsimple === "missing" ? "Kodi aberto, mas sem o PVR IPTV Simple." : "Kodi acionado.");
+      await detectKodi();
+    } catch (error) {
+      toast(`Kodi: ${error.message}`);
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  let searchTimer = 0;
+  searchEl.addEventListener("input", () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => {
+      lib.query = searchEl.value.trim();
+      saveState({ search: lib.query });
+      fetchChannels();
+    }, 250);
+  });
+  categoryEl.addEventListener("change", () => {
+    lib.category = categoryEl.value;
+    saveState({ category: lib.category });
+    fetchChannels();
+  });
+  loadMoreBtn.addEventListener("click", () => fetchChannels({ append: true }));
+  playBtn.addEventListener("click", () => {
+    userStarted = true;
+    playSelected();
+  });
+  copyBtn.addEventListener("click", async () => {
+    if (!selected) return;
+    toast((await copyText(selected.url)) ? "URL copiada." : "Não foi possível copiar.");
+  });
+  openBtn.addEventListener("click", (event) => {
+    if (openBtn.getAttribute("aria-disabled") === "true") event.preventDefault();
+  });
+  mpvBtn.addEventListener("click", playInMpv);
+  stopMpvBtn.addEventListener("click", stopMpv);
+  $("kodiSetupBtn").addEventListener("click", (e) => kodiAction("/api/kodi/setup", e.currentTarget));
+  $("kodiInputstreamsBtn").addEventListener("click", (e) =>
+    kodiAction("/api/kodi/install-inputstreams", e.currentTarget),
+  );
+
+  async function startLibrary() {
+    if (lib.started) return;
+    lib.started = true;
+    lib.mode = backend.available ? "api" : "embedded";
+    showLibraryNotice();
+    mpvBtn.hidden = !backend.mpv;
+    stopMpvBtn.hidden = !backend.mpv;
+    if (!backend.hlsProxy && !backend.available) {
+      statusEl.textContent =
+        "Sem servidor: o navegador toca só streams que permitem CORS.";
+    }
+    await loadCategories();
+    await fetchChannels();
+    detectKodi();
+  }
+
+  function moveSelection(offset) {
+    if (!lib.items.length) return;
+    const current = lib.items.findIndex((entry) => entry.url === selected?.url);
+    const next = Math.min(lib.items.length - 1, Math.max(0, current + offset));
+    selectEntry(lib.items[next], { play: userStarted });
+    listEl
+      .querySelector(`.entry[data-index="${next}"]`)
+      ?.scrollIntoView({ block: "nearest" });
+    listEl.querySelector(`.entry[data-index="${next}"]`)?.focus({ preventScroll: true });
+  }
+
+  // --- Playlists -------------------------------------------------------------
+  const playlists = { items: null, links: false, loaded: false };
+
+  function profileFallback() {
+    return data.profiles.map((profile) => ({
+      slug: profile.slug,
+      title: profile.title,
+      description: profile.description,
+      section: profile.section || "",
+      entries: profile.entries,
+      url: "",
+    }));
+  }
+
+  async function loadPlaylists() {
+    if (playlists.loaded) return;
+    playlists.loaded = true;
+    if (backend.available) {
+      try {
+        const body = await callBackend("/api/playlists", {}, "GET");
+        playlists.items = body.playlists || [];
+        playlists.links = Boolean(body.links);
+      } catch {
+        playlists.items = null;
+      }
+    }
+    if (!playlists.items) {
+      playlists.items = profileFallback();
+      const notice = $("playlistNotice");
+      notice.hidden = false;
+      notice.textContent =
+        "Sem acesso à API de playlists: a lista vem do relatório e não tem links.";
+    } else if (!playlists.links) {
+      const notice = $("playlistNotice");
+      notice.hidden = false;
+      notice.textContent =
+        "O gateway de playlists não está configurado (PLAYLIST_TOKEN): os links ficam indisponíveis.";
+    }
+    renderPlaylists();
+  }
+
+  function splitTitle(item) {
+    const title = String(item.title || item.slug || "");
+    const parts = title.split(" · ");
+    if (parts.length > 1) return { section: parts[0], name: parts.slice(1).join(" · ") };
+    return { section: item.section || "Outras", name: title };
+  }
+
+  function renderPlaylists() {
+    const query = normalizeText($("playlistSearch").value.trim());
+    const container = $("playlistSections");
+    container.replaceChildren();
+    const groups = new Map();
+    let shown = 0;
+    for (const item of playlists.items || []) {
+      const hay = normalizeText(`${item.title} ${item.description} ${item.section} ${item.slug}`);
+      if (query && !hay.includes(query)) continue;
+      const { name } = splitTitle(item);
+      const section = item.section || splitTitle(item).section;
+      if (!groups.has(section)) groups.set(section, []);
+      groups.get(section).push({ ...item, name });
+      shown += 1;
+    }
+    $("playlistCount").textContent = `${plural(shown, "playlist", "playlists")}`;
+    if (!shown) {
+      container.append(
+        el("div", { class: "empty-state" }, [
+          el("strong", { text: "Nenhuma playlist para este filtro." }),
+        ]),
+      );
+      return;
+    }
+    for (const [section, items] of groups) {
+      container.append(
+        el("section", { class: "playlist-section", "aria-label": section }, [
+          el("h2", { text: section }),
+          el("div", { class: "playlist-grid" }, items.map(playlistCard)),
+        ]),
+      );
+    }
+  }
+
+  function playlistCard(item) {
+    const count = num(item.entries);
+    const ready = count != null;
+    const actions = [];
+    if (item.url) {
+      actions.push(
+        el("button", {
+          type: "button",
+          class: "btn btn-sm",
+          text: "Copiar link",
+          disabled: !ready,
+          onclick: async () =>
+            toast((await copyText(item.url)) ? `Link de ${item.title} copiado.` : "Não foi possível copiar."),
+        }),
+        ready
+          ? el("a", { class: "btn btn-sm", href: item.url, download: `${item.slug}.m3u`, text: "Baixar .m3u" })
+          : null,
+      );
+    }
+    return el("article", { class: `playlist-card${ready ? "" : " pending"}` }, [
+      el("header", {}, [
+        el("h3", { text: item.name || item.title }),
+        el("span", {
+          class: `badge ${ready ? "" : "subtle"}`,
+          text: ready ? plural(count, "canal", "canais") : "no próximo run",
+          title: ready ? null : "Playlist nova: será gerada no próximo run do pipeline.",
+        }),
+      ]),
+      item.description ? el("p", { class: "muted", text: item.description }) : null,
+      actions.length ? el("div", { class: "action-row" }, actions) : null,
+    ]);
+  }
+
+  $("playlistSearch").addEventListener("input", () => renderPlaylists());
+
+  // --- Fontes ------------------------------------------------------------------
+  const sources = {
+    tab: saved.sourcesTab === "fetch" ? "fetch" : "ranking",
+    rankingSort: { key: "valid", dir: -1 },
+    fetchSort: { key: "status", dir: 1 },
+    fetchLimit: FETCH_PAGE,
+  };
+
+  function rateTone(rate) {
+    if (rate == null) return "";
+    return rate >= 70 ? "good" : rate >= 40 ? "warn" : "bad";
+  }
+
+  function compare(a, b, key, dir) {
+    const x = a[key];
+    const y = b[key];
+    if (typeof x === "number" || typeof y === "number") {
+      return ((Number(x) || 0) - (Number(y) || 0)) * dir;
+    }
+    return String(x ?? "").localeCompare(String(y ?? ""), "pt-BR") * dir;
+  }
+
+  function markSort(selector, attr, state) {
+    for (const button of document.querySelectorAll(selector)) {
+      const th = button.closest("th");
+      const active = button.dataset[attr] === state.key;
+      th.setAttribute("aria-sort", active ? (state.dir > 0 ? "ascending" : "descending") : "none");
+    }
+  }
+
+  function td(label, content, className = "") {
+    return el("td", { "data-label": label, class: className || null }, content);
+  }
+
+  function renderRanking() {
+    const query = normalizeText($("rankingSearch").value.trim());
+    const rows = data.ranking
+      .filter((row) => !query || normalizeText(row.source).includes(query))
+      .sort((a, b) => compare(a, b, sources.rankingSort.key, sources.rankingSort.dir));
+    $("rankingCount").textContent = `${fmtInt(rows.length)} de ${fmtInt(data.ranking.length)}`;
+    markSort("[data-sort]", "sort", sources.rankingSort);
+    const body = $("rankingTable");
+    if (!rows.length) {
+      body.replaceChildren(el("tr", {}, [el("td", { colspan: "6", class: "muted", text: "Sem dados de validação." })]));
+      return;
+    }
+    body.replaceChildren(
+      ...rows.map((row) => {
+        const rate = num(row.success_rate);
+        return el("tr", {}, [
+          td("Fonte", el("code", { text: row.source || "" }), "cell-main"),
+          td("Válidas", el("span", { class: "pill good", text: fmtInt(row.valid) }), "num"),
+          td("Inválidas", el("span", { class: "pill bad", text: fmtInt(row.invalid) }), "num"),
+          td("Taxa", el("span", { class: `rate ${rateTone(rate)}`, text: fmtPct(rate) }), "num"),
+          td("Estab. 30d", fmtPct(row.fresh_uptime_30d), "num"),
+          td("Score", row.score == null ? "—" : pf.format(row.score), "num"),
+        ]);
+      }),
+    );
+  }
+
+  function fetchTone(status) {
+    const s = String(status || "").toLowerCase();
+    if (s === "ok") return "good";
+    if (s.startsWith("fail") || s.startsWith("error")) return "bad";
+    return "warn";
+  }
+
+  function renderFetch() {
+    const query = normalizeText($("fetchSearch").value.trim());
+    const statusFilter = $("fetchStatus").value;
+    const rows = data.fetch
+      .filter((row) => {
+        if (query && !normalizeText(`${row.name} ${row.group}`).includes(query)) return false;
+        const ok = String(row.status || "").toLowerCase() === "ok";
+        if (statusFilter === "ok" && !ok) return false;
+        if (statusFilter === "problem" && ok) return false;
+        return true;
+      })
+      .sort((a, b) => {
+        // Por padrão, problemas primeiro.
+        if (sources.fetchSort.key === "status") {
+          const order = { bad: 0, warn: 1, good: 2 };
+          const diff = order[fetchTone(a.status)] - order[fetchTone(b.status)];
+          if (diff) return diff * sources.fetchSort.dir;
+          return compare(a, b, "name", 1);
+        }
+        return compare(a, b, sources.fetchSort.key, sources.fetchSort.dir);
+      });
+    const problems = data.fetch.filter((row) => String(row.status).toLowerCase() !== "ok").length;
+    $("fetchCount").textContent = `${fmtInt(rows.length)} de ${fmtInt(data.fetch.length)} · ${plural(problems, "com problema", "com problema")}`;
+    markSort("[data-fetch-sort]", "fetchSort", sources.fetchSort);
+    const body = $("fetchTable");
+    const visible = rows.slice(0, sources.fetchLimit);
+    if (!visible.length) {
+      body.replaceChildren(el("tr", {}, [el("td", { colspan: "4", class: "muted", text: "Nenhum download para este filtro." })]));
+    } else {
+      body.replaceChildren(
+        ...visible.map((row) =>
+          el("tr", { title: row.detail || null }, [
+            td("Fonte", el("code", { text: row.name || "" }), "cell-main"),
+            td("Grupo", row.group || "—"),
+            td("Status", el("span", { class: `pill ${fetchTone(row.status)}`, text: row.status || "—" })),
+            td("Linhas", fmtInt(row.lines), "num"),
+          ]),
+        ),
+      );
+    }
+    const more = $("fetchMoreBtn");
+    const remaining = rows.length - visible.length;
+    more.hidden = remaining <= 0;
+    more.textContent = `Mostrar mais ${fmtInt(Math.min(FETCH_PAGE, remaining))}`;
+  }
+
+  function setSourcesTab(tab) {
+    sources.tab = tab;
+    saveState({ sourcesTab: tab });
+    for (const button of document.querySelectorAll("[data-tab]")) {
+      const active = button.dataset.tab === tab;
+      button.setAttribute("aria-selected", active ? "true" : "false");
+      button.tabIndex = active ? 0 : -1;
+    }
+    $("panelRanking").hidden = tab !== "ranking";
+    $("panelFetch").hidden = tab !== "fetch";
+  }
+
+  for (const button of document.querySelectorAll("[data-tab]")) {
+    button.addEventListener("click", () => setSourcesTab(button.dataset.tab));
+    button.addEventListener("keydown", (event) => {
+      if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
+      const next = sources.tab === "ranking" ? "fetch" : "ranking";
+      setSourcesTab(next);
+      document.querySelector(`[data-tab="${next}"]`).focus();
+    });
+  }
+  for (const button of document.querySelectorAll("[data-sort]")) {
+    button.addEventListener("click", () => {
+      const key = button.dataset.sort;
+      sources.rankingSort =
+        sources.rankingSort.key === key
+          ? { key, dir: -sources.rankingSort.dir }
+          : { key, dir: key === "source" ? 1 : -1 };
+      renderRanking();
+    });
+  }
+  for (const button of document.querySelectorAll("[data-fetch-sort]")) {
+    button.addEventListener("click", () => {
+      const key = button.dataset.fetchSort;
+      sources.fetchSort =
+        sources.fetchSort.key === key
+          ? { key, dir: -sources.fetchSort.dir }
+          : { key, dir: key === "lines" ? -1 : 1 };
+      renderFetch();
+    });
+  }
+  $("rankingSearch").addEventListener("input", renderRanking);
+  $("fetchSearch").addEventListener("input", () => {
+    sources.fetchLimit = FETCH_PAGE;
+    renderFetch();
+  });
+  $("fetchStatus").addEventListener("change", () => {
+    sources.fetchLimit = FETCH_PAGE;
+    renderFetch();
+  });
+  $("fetchMoreBtn").addEventListener("click", () => {
+    sources.fetchLimit += FETCH_PAGE;
+    renderFetch();
   });
 
-  function renderSummary() {
-    const profile = activeProfileConfig();
-    const query = searchEl.value.trim();
-    libraryMetricEl.textContent = Number(
-      data.library?.entries || data.entries.length,
-    ).toLocaleString("pt-BR");
-    profileMetricEl.textContent = data.profiles.length.toLocaleString("pt-BR");
-    visibleMetricEl.textContent = visibleEntryCount.toLocaleString("pt-BR");
-    selectionMetricEl.textContent = selectedEntry
-      ? selectedEntry.display
-      : "Nenhum";
-    libraryHintEl.textContent = `${data.library?.label || "biblioteca"} · ${data.generated_at.slice(0, 10)}`;
-    visibleHintEl.textContent = profileLabel(profile);
-    selectionHintEl.textContent = selectedEntry
-      ? `${selectedEntry.group || "sem grupo"} · ${selectedEntry.source || "fonte"}`
-      : "Abra um item para tocar";
-    activeProfileNameEl.textContent = profile
-      ? profile.title
-      : "Todos os perfis";
-    activeProfileHintEl.textContent =
-      profile?.description || "Sem recorte forçado";
-    activeSelectionNameEl.textContent = selectedEntry
-      ? selectedEntry.display
-      : "Nenhum item selecionado";
-    activeSelectionHintEl.textContent = selectedEntry
-      ? `${selectedEntry.group || "sem grupo"} · ${selectedEntry.source || "fonte"}`
-      : "Escolha uma entrada para playback";
-    const chips = [];
-    if (query) chips.push(`busca: ${query}`);
-    if (groupFilterEl.value) chips.push(`grupo: ${groupFilterEl.value}`);
-    if (sourceFilterEl.value) chips.push(`fonte: ${sourceFilterEl.value}`);
-    if (profile) chips.push(`perfil: ${profile.title}`);
-    chips.push(
-      `ordem: ${sortFilterEl.options[sortFilterEl.selectedIndex]?.textContent || "título"}`,
-    );
-    resultsToolbarEl.textContent = chips.join(" · ") || "Sem filtros ativos.";
+  function renderSourcesHead() {
+    const h = data.source_health;
+    if (h.fetch_total == null) return;
+    $("sourcesSub").textContent =
+      `${fmtInt(h.fetch_usable ?? h.fetch_ok)} de ${fmtInt(h.fetch_total)} listas baixadas neste run; ` +
+      `${fmtInt(h.sources_with_normalized_entries)} contribuíram com candidatos.`;
   }
 
-  // --- Historical charts -------------------------------------------------
-  let _chartInstances = {};
-  function renderCharts() {
-    if (typeof Chart === "undefined") return;
-    const history = Array.isArray(data.history) ? data.history : [];
-    if (!history.length) return;
-
-    const labels = history.map((h) => {
-      if (!h.generated_at) return h.date;
-      const instant = new Date(h.generated_at);
-      return Number.isNaN(instant.getTime())
-        ? h.date
-        : instant.toLocaleString("pt-BR", {
-            day: "2-digit",
-            month: "2-digit",
-            hour: "2-digit",
-            minute: "2-digit",
-          });
-    });
-    const successRates = history.map((h) => h.success_rate ?? 0);
-    const validCounts = history.map((h) => h.valid ?? 0);
-    const sourceFailures = history.map((h) => h.sources_failed ?? 0);
-    const logoCoverage = history.map((h) => h.logo_coverage_pct ?? 0);
-
-    const baseOptions = {
-      responsive: true,
-      maintainAspectRatio: false,
-      animation: { duration: 400 },
-      plugins: { legend: { display: false } },
-      scales: {
-        x: {
-          ticks: { color: "#9da8bb", font: { size: 11 }, maxTicksLimit: 10 },
-          grid: { color: "rgba(255,255,255,0.05)" },
-        },
-        y: {
-          ticks: { color: "#9da8bb", font: { size: 11 } },
-          grid: { color: "rgba(255,255,255,0.05)" },
-        },
-      },
-    };
-
-    function mkChart(id, type, datasetColor, borderColor, values, yLabel) {
-      const canvas = document.getElementById(id);
-      if (!canvas) return;
-      if (_chartInstances[id]) {
-        _chartInstances[id].destroy();
-      }
-      _chartInstances[id] = new Chart(canvas, {
-        type,
-        data: {
-          labels,
-          datasets: [
-            {
-              data: values,
-              backgroundColor: datasetColor,
-              borderColor,
-              borderWidth: 2,
-              pointRadius: 3,
-              tension: 0.3,
-              fill: type === "line",
-            },
-          ],
-        },
-        options: {
-          ...baseOptions,
-          scales: {
-            ...baseOptions.scales,
-            y: {
-              ...baseOptions.scales.y,
-              title: { display: !!yLabel, text: yLabel, color: "#9da8bb" },
-            },
-          },
-        },
-      });
-    }
-
-    mkChart(
-      "successRateChart",
-      "line",
-      "rgba(167,139,250,0.15)",
-      "#a78bfa",
-      successRates,
-      "%",
-    );
-    mkChart(
-      "validStreamsChart",
-      "bar",
-      "rgba(52,211,153,0.55)",
-      "#34d399",
-      validCounts,
-      "streams",
-    );
-    mkChart(
-      "sourceFailureChart",
-      "bar",
-      "rgba(251,113,133,0.55)",
-      "#fb7185",
-      sourceFailures,
-      "sources",
-    );
-    mkChart(
-      "logoCoverageChart",
-      "line",
-      "rgba(56,189,248,0.15)",
-      "#38bdf8",
-      logoCoverage,
-      "%",
-    );
-  }
-
-  function signed(value, suffix = "") {
-    return typeof value === "number"
-      ? `${value >= 0 ? "+" : ""}${value.toFixed(1)}${suffix}`
-      : "—";
-  }
-
+  // --- Performance -------------------------------------------------------------
   function renderPerformance() {
-    const performance = data.performance || {};
-    const source = data.source_health || {};
-    const status = performance.status || "warming_up";
+    const perf = data.performance;
+    const h = data.source_health;
+    const status = perf.status || "warming_up";
     const labels = {
       healthy: "Catálogo saudável",
       degraded: "Catálogo publicado com degradação",
@@ -954,352 +1393,181 @@
     };
     $("performanceTitle").textContent = labels[status] || "Saúde indisponível";
     $("performanceTitle").dataset.status = status;
-    $("qualityScore").textContent =
-      `score ${performance.quality_score ?? "—"}/100`;
-    $("previousDelta").textContent = signed(
-      performance.vs_previous?.valid_delta_pct,
-      "%",
-    );
-    $("baselineDelta").textContent = signed(
-      performance.vs_baseline?.valid_delta_pct,
-      "%",
-    );
-    $("baselineHint").textContent =
-      `mediana de ${performance.baseline?.runs ?? 0} execuções`;
+    $("qualityScore").textContent = `score ${perf.quality_score ?? "—"}/100`;
+    const prev = perf.vs_previous || {};
+    $("previousDelta").textContent = fmtSigned(prev.valid_delta_pct, "%");
+    $("previousDelta").dataset.tone = rateDelta(prev.valid_delta_pct);
+    $("previousHint").textContent =
+      prev.valid_delta != null
+        ? `${fmtSignedInt(prev.valid_delta)} válidos · ${fmtSigned(prev.success_rate_delta_pp, " pp")} na taxa`
+        : "streams válidos";
+    $("baselineDelta").textContent = fmtSigned(perf.vs_baseline?.valid_delta_pct, "%");
+    $("baselineDelta").dataset.tone = rateDelta(perf.vs_baseline?.valid_delta_pct);
+    $("baselineHint").textContent = `mediana de ${plural(perf.baseline?.runs ?? 0, "run", "runs")}`;
     $("sourceCoverage").textContent =
-      `${source.fetch_usable ?? source.fetch_ok ?? "—"}/${source.fetch_total ?? "—"}`;
+      h.fetch_total != null ? `${fmtInt(h.fetch_usable ?? h.fetch_ok)}/${fmtInt(h.fetch_total)}` : "—";
     $("sourceCoverageHint").textContent =
-      `${source.fetch_failed ?? "—"} falhas reais · ${source.fetch_recovered ?? "—"} recuperadas · ${source.fetch_backoff_skipped ?? "—"} backoff`;
-    $("logoCoverage").textContent =
-      `${performance.logos?.coverage_pct ?? "—"}%`;
+      `${plural(h.fetch_failed ?? 0, "falha real", "falhas reais")} · ${fmtInt(h.fetch_recovered)} do cache · ${fmtInt(h.fetch_backoff_skipped)} em backoff`;
+    $("logoCoverage").textContent = fmtPct(perf.logos?.coverage_pct);
     const durations = data.stage_durations_seconds || {};
     const slowest = Object.keys(durations).sort(
       (a, b) => Number(durations[b] || 0) - Number(durations[a] || 0),
     )[0];
-    $("slowestStage").textContent = slowest || "—";
-    $("slowestStageHint").textContent = slowest
-      ? `${Number(durations[slowest] || 0).toFixed(1)} segundos`
-      : "duração indisponível";
-    const alerts = $("performanceAlerts");
-    alerts.replaceChildren();
-    for (const alert of performance.alerts || []) {
-      const item = document.createElement("div");
-      item.className = `performance-alert ${alert.level || "warning"}`;
-      item.textContent = alert.message || alert.code;
-      alerts.appendChild(item);
-    }
-    regressionTableEl.replaceChildren();
-    const regressions = source.regressions || [];
-    if (!regressions.length) {
-      const tr = document.createElement("tr");
-      tr.innerHTML =
-        '<td colspan="5" class="muted">Nenhuma regressão comparável.</td>';
-      regressionTableEl.appendChild(tr);
+    $("slowestStage").textContent = slowest ? STAGE_LABELS[slowest] || slowest : "—";
+    $("slowestStageHint").textContent = slowest ? fmtDuration(durations[slowest]) : "duração indisponível";
+    renderAlerts($("performanceAlerts"), perf.alerts);
+    renderDeltaTable($("regressionTable"), h.regressions, "Nenhuma queda comparável.");
+    renderDeltaTable($("gainsTable"), h.gains, "Nenhum ganho comparável.");
+  }
+
+  function rateDelta(value) {
+    const n = num(value);
+    if (n == null || n === 0) return "";
+    return n > 0 ? "good" : "bad";
+  }
+
+  function renderDeltaTable(body, rows, emptyText) {
+    const list = Array.isArray(rows) ? rows.slice(0, 15) : [];
+    if (!list.length) {
+      body.replaceChildren(el("tr", {}, [el("td", { colspan: "4", class: "muted", text: emptyText })]));
       return;
     }
-    for (const row of regressions.slice(0, 15)) {
-      const tr = document.createElement("tr");
-      tr.innerHTML = `<td><code>${escapeHtml(row.source)}</code></td><td>${row.valid}</td><td class="rate-bad">${signed(row.valid_delta)}</td><td class="rate-bad">${signed(row.rate_delta_pp, "pp")}</td><td>${Number(row.contribution_pct || 0).toFixed(1)}%</td>`;
-      regressionTableEl.appendChild(tr);
-    }
+    body.replaceChildren(
+      ...list.map((row) =>
+        el("tr", {}, [
+          td("Fonte", el("code", { text: row.source || "" }), "cell-main"),
+          td("Válidas", fmtInt(row.valid), "num"),
+          td("Δ válidas", el("span", { class: `rate ${rateDelta(row.valid_delta)}`, text: fmtSignedInt(row.valid_delta) }), "num"),
+          td("Δ taxa", el("span", { class: `rate ${rateDelta(row.rate_delta_pp)}`, text: fmtSigned(row.rate_delta_pp, " pp") }), "num"),
+        ]),
+      ),
+    );
   }
 
-  // --- Rankings & fetch tables ------------------------------------------
-  function renderRanking() {
-    rankingTableEl.replaceChildren();
-    if (!data.ranking.length) {
-      const tr = document.createElement("tr");
-      tr.innerHTML =
-        '<td colspan="5" class="muted">Sem dados de validação ainda.</td>';
-      rankingTableEl.appendChild(tr);
+  // --- Histórico ---------------------------------------------------------------
+  const charts = {};
+
+  function renderCharts() {
+    const history = data.history;
+    const empty = history.length < 2;
+    $("historyEmpty").hidden = !empty;
+    if (typeof window.Chart === "undefined") {
+      $("historyEmpty").hidden = false;
+      $("historyEmpty").textContent =
+        "Os gráficos precisam do Chart.js, carregado do CDN. Sem internet, eles não aparecem.";
       return;
     }
-    for (const row of data.ranking) {
-      const rate = typeof row.success_rate === "number" ? row.success_rate : 0;
-      const rateClass =
-        rate >= 70 ? "rate-good" : rate >= 40 ? "rate-warn" : "rate-bad";
-      const tr = document.createElement("tr");
-      tr.innerHTML = `
-        <td><code>${escapeHtml(row.source || "")}</code></td>
-        <td><span class="pill pill-good">${row.valid ?? 0}</span></td>
-        <td><span class="pill pill-bad">${row.invalid ?? 0}</span></td>
-        <td class="rate-cell ${rateClass}">${rate.toFixed(1)}%</td>
-        <td>${row.score ?? ""}</td>`;
-      rankingTableEl.appendChild(tr);
-    }
-  }
-
-  function renderFetch() {
-    fetchTableEl.replaceChildren();
-    if (!data.fetch.length) {
-      const tr = document.createElement("tr");
-      tr.innerHTML =
-        '<td colspan="4" class="muted">Sem downloads registrados.</td>';
-      fetchTableEl.appendChild(tr);
-      return;
-    }
-    const sorted = [...data.fetch].sort(
-      (a, b) => (b.lines || 0) - (a.lines || 0),
-    );
-    for (const row of sorted) {
-      const status = String(row.status || "").toLowerCase();
-      const pill =
-        status === "ok"
-          ? "pill-good"
-          : status.startsWith("fail")
-            ? "pill-bad"
-            : "pill-warn";
-      const tr = document.createElement("tr");
-      tr.innerHTML = `
-        <td>${escapeHtml(row.group || "")}</td>
-        <td><code>${escapeHtml(row.name || "")}</code></td>
-        <td><span class="pill ${pill}">${escapeHtml(row.status || "-")}</span></td>
-        <td>${(row.lines || 0).toLocaleString("pt-BR")}</td>`;
-      fetchTableEl.appendChild(tr);
-    }
-  }
-
-  // --- Helpers -----------------------------------------------------------
-  function escapeHtml(value) {
-    return String(value ?? "")
-      .replaceAll("&", "&amp;")
-      .replaceAll("<", "&lt;")
-      .replaceAll(">", "&gt;")
-      .replaceAll('"', "&quot;")
-      .replaceAll("'", "&#39;");
-  }
-
-  function saveUiState() {
-    try {
-      localStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify({
-          search: searchEl.value,
-          group: groupFilterEl.value,
-          source: sourceFilterEl.value,
-          sort: sortFilterEl.value,
-          profile: activeProfile,
-          selectedUrl: selectedEntry?.url || "",
-        }),
-      );
-    } catch {
-      // localStorage may be unavailable when opened as a strict local file.
-    }
-  }
-
-  function restoreUiState() {
-    try {
-      const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
-      searchEl.value = saved.search || "";
-      if (saved.group && groups.includes(saved.group))
-        groupFilterEl.value = saved.group;
-      if (saved.source && sources.includes(saved.source))
-        sourceFilterEl.value = saved.source;
-      if (saved.sort) sortFilterEl.value = saved.sort;
-      if (
-        saved.profile &&
-        data.profiles.some((profile) => profile.slug === saved.profile)
-      ) {
-        activeProfile = saved.profile;
-      }
-      if (saved.selectedUrl) {
-        selectedEntry =
-          data.entries.find((entry) => entry.url === saved.selectedUrl) || null;
-      }
-    } catch {
-      return;
-    }
-  }
-
-  function selectEntryByOffset(offset) {
-    if (!lastEntries.length) return;
-    const currentIndex = Math.max(
-      0,
-      lastEntries.findIndex((entry) => entry.url === selectedEntry?.url),
-    );
-    const nextIndex = Math.min(
-      lastEntries.length - 1,
-      Math.max(0, currentIndex + offset),
-    );
-    selectedEntry = lastEntries[nextIndex];
-    if (nextIndex >= renderLimit) {
-      renderLimit = Math.ceil((nextIndex + 1) / renderStep) * renderStep;
-    }
-    // Autoplay ao navegar por setas somente se o usuário já iniciou playback
-    hydratePlayer(selectedEntry);
-    saveUiState();
-    renderEntries(true);
-    requestAnimationFrame(() => {
-      listEl
-        .querySelector(".entry.active")
-        ?.scrollIntoView({ block: "nearest" });
-    });
-  }
-
-  // --- Wiring ------------------------------------------------------------
-  copyBtn.onclick = async () => {
-    if (!selectedEntry) return;
-    try {
-      await navigator.clipboard.writeText(selectedEntry.url);
-      playerStatusEl.textContent = "URL copiada para a area de transferencia.";
-    } catch {
-      playerStatusEl.textContent = "Nao foi possivel copiar automaticamente.";
-    }
-  };
-  clearFiltersBtn.onclick = () => {
-    searchEl.value = "";
-    groupFilterEl.value = "";
-    sourceFilterEl.value = "";
-    sortFilterEl.value = "title";
-    activeProfile = "";
-    renderLimit = renderStep;
-    saveUiState();
-    renderProfiles();
-    renderEntries();
-  };
-  loadMoreBtn.onclick = () => {
-    renderLimit += renderStep;
-    renderEntries(true);
-  };
-  playBtn.onclick = () => {
-    _userSelectedChannel = true;
-    playSelected();
-  };
-  mpvBtn.onclick = () => playInMpv();
-  stopMpvBtn.onclick = () => stopMpv();
-  kodiSetupBtn.onclick = () => openKodi();
-  kodiInputstreamsBtn.onclick = () => installKodiInputstreams();
-  searchEl.oninput = () => {
-    renderLimit = renderStep;
-    saveUiState();
-    renderEntries();
-  };
-  groupFilterEl.onchange = () => {
-    renderLimit = renderStep;
-    saveUiState();
-    renderEntries();
-  };
-  sourceFilterEl.onchange = () => {
-    renderLimit = renderStep;
-    saveUiState();
-    renderEntries();
-  };
-  sortFilterEl.onchange = () => {
-    renderLimit = renderStep;
-    saveUiState();
-    renderEntries();
-  };
-  document.querySelectorAll("[data-search]").forEach((button) => {
-    button.addEventListener("click", () =>
-      setSearch(button.dataset.search || ""),
-    );
-  });
-
-  // --- Section navigation -------------------------------------------------
-  // O control room deixou de ser um scroll único (hero + player + tabelas +
-  // gráficos empilhados): cada grupo vive numa seção alternada pela nav da
-  // topbar. O hash preserva a seção entre reloads.
-  const sectionNames = ["controle", "fontes", "performance", "historico"];
-
-  function activateSection(name, { updateHistory = false, scroll = true } = {}) {
-    if (!sectionNames.includes(name)) name = "controle";
-    document.querySelectorAll("[data-section]").forEach((button) => {
-      const isActive = button.dataset.section === name;
-      button.classList.toggle("active", isActive);
-      if (isActive) {
-        button.setAttribute("aria-current", "page");
-      } else {
-        button.removeAttribute("aria-current");
-      }
-    });
-    document.querySelectorAll("[data-section-panel]").forEach((panel) => {
-      panel.hidden = panel.dataset.sectionPanel !== name;
-    });
-    if (updateHistory && `#${name}` !== window.location.hash) {
-      history.pushState(null, "", `#${name}`);
-    }
-    if (name === "historico") {
-      // Chart.js mede o canvas no render; a seção nasce hidden (0x0), então ao
-      // abrir o Histórico forçamos resize para recalcular o tamanho real.
-      requestAnimationFrame(() => {
-        Object.values(_chartInstances).forEach((chart) => chart.resize());
+    if (!history.length) return;
+    $("historySub").textContent = `Últimos ${plural(history.length, "run", "runs")}: sucesso dos testados, streams válidos, falhas de fontes e logos.`;
+    const labels = history.map((row) => fmtShortDate(row.generated_at) || row.date);
+    const grid = "rgba(255,255,255,0.06)";
+    const tick = "#a49dc4";
+    const base = {
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? false : { duration: 300 },
+      interaction: { mode: "index", intersect: false },
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          callbacks: {
+            label: (ctx) => ` ${nf.format(ctx.parsed.y)}`,
+          },
+        },
+      },
+      scales: {
+        x: { ticks: { color: tick, font: { size: 11 }, maxTicksLimit: 8, maxRotation: 0 }, grid: { color: grid } },
+        y: {
+          beginAtZero: true,
+          ticks: { color: tick, font: { size: 11 }, callback: (value) => nf.format(value) },
+          grid: { color: grid },
+        },
+      },
+    };
+    const make = (id, type, color, values) => {
+      const canvas = $(id);
+      if (!canvas) return;
+      charts[id]?.destroy();
+      charts[id] = new window.Chart(canvas, {
+        type,
+        data: {
+          labels,
+          datasets: [
+            {
+              data: values,
+              borderColor: color,
+              backgroundColor: type === "line" ? `${color}26` : `${color}b3`,
+              borderWidth: 2,
+              borderRadius: type === "bar" ? 4 : 0,
+              pointRadius: history.length > 30 ? 0 : 2.5,
+              tension: 0.3,
+              fill: type === "line",
+            },
+          ],
+        },
+        options: base,
       });
-    }
-    if (scroll) window.scrollTo({ top: 0, behavior: "instant" });
+    };
+    make("successRateChart", "line", "#a78bfa", history.map((row) => row.success_rate ?? null));
+    make("validStreamsChart", "bar", "#34d399", history.map((row) => row.valid ?? null));
+    make("sourceFailureChart", "bar", "#fb7185", history.map((row) => row.sources_failed ?? null));
+    make("logoCoverageChart", "line", "#38bdf8", history.map((row) => row.logo_coverage_pct ?? null));
   }
 
-  document.querySelectorAll("[data-section]").forEach((button) => {
-    button.addEventListener("click", () =>
-      activateSection(button.dataset.section || "controle", { updateHistory: true }),
-    );
-  });
-
-  // Os atalhos do mobile-dock (#search/#player/#library) vivem na seção
-  // Controle: garante que ela esteja visível antes do anchor scroll.
-  document.querySelectorAll(".mobile-dock a").forEach((link) => {
-    link.addEventListener("click", () => activateSection("controle", { scroll: false }));
-  });
-
-  // Restaurar a URL não escreve outro item no histórico. Os anchors de
-  // Controle mantêm o scroll nativo; inclusive ao usar Voltar/Avançar.
-  function restoreSection() {
-    const name = window.location.hash.slice(1);
-    if (sectionNames.includes(name) || !name) {
-      activateSection(name || "controle", { scroll: false });
-    } else if (["search", "player", "library"].includes(name)) {
-      activateSection("controle", { scroll: false });
-    }
-  }
-  window.addEventListener("hashchange", restoreSection);
-
+  // --- Teclado -----------------------------------------------------------------
   window.addEventListener("keydown", (event) => {
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
     const active = document.activeElement;
-    const isTyping =
+    const typing =
       active &&
-      (active === searchEl ||
-        ["INPUT", "SELECT", "TEXTAREA"].includes(active.tagName) ||
-        active.isContentEditable);
-    if (isTyping) return;
-    if (event.key === "/" && document.activeElement !== searchEl) {
+      (["INPUT", "SELECT", "TEXTAREA"].includes(active.tagName) || active.isContentEditable);
+    if (typing) return;
+    if (event.key === "/") {
       event.preventDefault();
-      activateSection("controle", { updateHistory: true });
+      activateSection("canais", { push: true });
       searchEl.focus();
       searchEl.select();
       return;
     }
-    // Não capturar setas/Enter dos botões de navegação nem iniciar playback
-    // enquanto o usuário consulta tabelas e gráficos de outra seção.
-    if (document.querySelector('[data-section-panel="controle"]').hidden) return;
-    if (active?.closest("button, a")) return;
+    if (currentSection !== "canais") return;
+    // Setas só navegam a lista quando o foco está nela (ou em lugar nenhum).
+    const inList = !active || active === document.body || listEl.contains(active);
+    if (!inList) return;
     if (event.key === "ArrowDown") {
       event.preventDefault();
-      selectEntryByOffset(1);
-    }
-    if (event.key === "ArrowUp") {
+      moveSelection(1);
+    } else if (event.key === "ArrowUp") {
       event.preventDefault();
-      selectEntryByOffset(-1);
-    }
-    if (event.key === "Enter" && selectedEntry) {
-      event.preventDefault();
-      _userSelectedChannel = true;
-      playSelected();
-    }
-    if (event.key.toLowerCase() === "p" && selectedEntry) {
-      event.preventDefault();
-      playInMpv();
+      moveSelection(-1);
     }
   });
 
-  renderProfiles();
-  renderProfileManifest();
+  // --- Inicialização -------------------------------------------------------------
+  // Biblioteca e playlists só começam depois de saber se há servidor; sem
+  // isso, a primeira visita cairia na amostra embutida por corrida.
+  const backendReady = detectBackend();
+  sectionHooks.canais = () => {
+    backendReady.then(startLibrary);
+  };
+  sectionHooks.playlists = () => {
+    backendReady.then(loadPlaylists);
+  };
+  sectionHooks.historico = () => {
+    // Chart.js mede o canvas ao desenhar; a seção nasce hidden (0×0).
+    requestAnimationFrame(() => {
+      for (const chart of Object.values(charts)) chart.resize();
+    });
+  };
+
+  $("footGenerated").textContent = fmtDateTime(data.generated_at);
+  renderOverview();
+  renderSourcesHead();
+  setSourcesTab(sources.tab);
   renderRanking();
   renderFetch();
   renderPerformance();
   renderCharts();
-  renderEntries();
-  restoreSection();
+  setPlayerEnabled(false);
 
-  if (!data.entries.length) {
-    resetPlayer();
-  }
+  activateSection(window.location.hash);
 })();

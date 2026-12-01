@@ -65,6 +65,17 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Alterado
 
+- Control-room (`/`): página raiz refeita.
+  - Novas seções: Visão geral (run, saúde, funil, tempo por etapa e falhas),
+    Canais, Playlists, Fontes, Performance e Histórico.
+  - A biblioteca vem de `/api/channels`, com busca, categoria e paginação, em
+    vez dos 42 mil canais embutidos.
+  - O `index.html` caiu de 59 MB para cerca de 1,2 MB; a primeira carga, de
+    4,9 s para 0,55 s.
+  - No celular, as tabelas viram cartões e nada estoura a largura.
+  - mpv e Kodi só aparecem onde existem.
+  - Saiu a exportação de seleção em lote para M3U.
+
 - Dependências: Compose BOM 2026.11.01 e mediarouter 1.9.0 (o app passa a
   compilar contra a API 37.1, `targetSdk` segue 37), AGP 9.5.3, Gradle 9.9.2,
   Electron 45.5.0, lucide-react 1.84.0, PyYAML 6.0.4, Ruff 0.17.6 e mypy 2.4.1
@@ -95,6 +106,12 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   limpeza de imagens do backend.
 
 ### Corrigido
+
+- Control-room (`/`): mpv, Kodi e o estado do servidor nunca funcionavam.
+  As funções estavam entre parênteses e nunca eram definidas, e o topo dizia
+  "online" mesmo sem servidor.
+- Control-room (`/`): a taxa de validação usava todos os candidatos como
+  denominador (37,85%). A página agora mostra o sucesso dos avaliados (81,9%).
 
 - Hub: cada aba de Operações tem URL própria (`#/operations/kodi`...), e
   Debug, Configurações e Perfil voltam para a mesma tela ao recarregar; antes
