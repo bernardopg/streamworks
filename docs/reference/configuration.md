@@ -247,6 +247,35 @@ Define os perfis temáticos gerados em `playlists/current/profiles/`.
 | `epg_groups`       | lista  | Grupos exatos de `epgs.txt` incluídos no cabeçalho; ausente inclui todos |
 | `prefer_validated` | bool   | Preferir `functional.m3u` como entrada                          |
 | `max_entries`      | int    | Limite de entradas no perfil                                    |
+| `section`          | string | Seção na página Playlists do Hub (`Brasil`, `Países`, `Regiões`, `Idiomas`, `Conteúdo`, `Serviços`, `Players`) |
+| `classified`       | objeto | Recorte pela classificação do catálogo; ver abaixo             |
+| `group_by`         | string | `country` troca o `group-title` pelo nome do país               |
+
+### Recorte classificado (`classified`)
+
+Só 27% das entradas publicadas trazem `tvg-country`, então `regions` sozinho
+deixava os recortes por país quase vazios. `classified` usa a mesma
+`classify_category` da normalização, que reconstrói país e gênero a partir da
+curadoria de `channel_countries.txt`, do título, do sufixo do `tvg-id`, do grupo e
+da fonte:
+
+| Chave            | Valores                                                        |
+| ---------------- | -------------------------------------------------------------- |
+| `countries`      | códigos ISO de 2 letras (`br`, `mx`, `gb`...)                  |
+| `genres`         | `sports`, `news`, `movies`, `series`, `kids`, `music`, `religious`, `documentary`, `science`, `travel`... |
+| `languages`      | idioma inferido pela classificação                             |
+| `exclude_genres` | gêneros descartados                                            |
+
+Cada chave presente precisa casar; sem nenhuma, o recorte é vazio. A entrada
+entra no perfil se casar com o recorte classificado **ou** com os critérios
+antigos (`sources`, `include`...), então a curadoria por fonte continua valendo e
+só ganha o que a classificação acrescenta. `exclude` vale para os dois caminhos.
+Toda entrada de um perfil classificado sai com `tvg-country` preenchido quando o
+país é conhecido. O Hub lê os mesmos perfis para montar as prateleiras e ignora
+`classified`.
+
+Os slugs são a URL das playlists em players externos e a chave das prateleiras
+do Hub: renomeie o `title`, nunca o `slug`.
 
 ### Exemplo de perfil
 

@@ -232,6 +232,7 @@ CONTROL_API_CAPABILITIES = (
     "catalog_read_auth",
     "run_history",
     "vod_catalog",
+    "published_playlists",
 )
 URI_ATTR_RE = re.compile(r'URI="([^"]+)"')
 mimetypes.add_type("application/manifest+json", ".webmanifest")
@@ -3078,6 +3079,29 @@ def normalize_logo_url(url: str) -> str:
     return value
 
 
+_GITHUB_BLOB_RE = re.compile(
+    r"^https?://github\.com/(?P<owner>[^/]+)/(?P<repo>[^/]+)/(?:blob|raw)/(?P<rest>.+)$"
+)
+
+
+def logo_fetch_url(url: str) -> str:
+    """URL que de fato devolve a imagem, para logos publicados como página.
+
+    Várias fontes apontam ``tvg-logo`` para ``github.com/<dono>/<repo>/blob/...``,
+    que é a página HTML do arquivo: o proxy recebia ``text/html`` e respondia
+    502 para cada canal desses. O arquivo cru fica em
+    ``raw.githubusercontent.com`` com o mesmo caminho. A checagem de catálogo
+    continua usando a URL original.
+    """
+    match = _GITHUB_BLOB_RE.match(url.split("?", 1)[0].split("#", 1)[0])
+    if not match:
+        return url
+    return (
+        f"https://raw.githubusercontent.com/{match['owner']}/{match['repo']}/"
+        f"{match['rest']}"
+    )
+
+
 def _is_private_network_host(hostname: str) -> bool:
     try:
         infos = socket.getaddrinfo(hostname, None, type=socket.SOCK_STREAM)
@@ -3634,18 +3658,22 @@ def _logo_proxy_response(
             cache_control="public, max-age=86400",
         )
         return
-    if _is_private_network_host(parsed.hostname):
+    fetch_url = logo_fetch_url(url)
+    fetch_host = urlparse(fetch_url).hostname or parsed.hostname
+    if _is_private_network_host(fetch_host):
         _log_http_event(
             handler,
             "logo_proxy",
             status=403,
             reason="blocked_private_host",
-            logo_host=parsed.hostname,
+            logo_host=fetch_host,
         )
         _safe_send_error(handler, HTTPStatus.FORBIDDEN, "logo host bloqueado")
         return
     try:
-        req = Request(url, headers={"User-Agent": USER_AGENT, "Accept": "image/*,*/*"})
+        req = Request(
+            fetch_url, headers={"User-Agent": USER_AGENT, "Accept": "image/*,*/*"}
+        )
         with urlopen(req, timeout=_LOGO_TIMEOUT) as resp:
             ct = resp.headers.get_content_type() or "image/png"
             if not ct.startswith("image/"):
@@ -4984,6 +5012,76 @@ def _playlist_status_data() -> dict:
     }
 
 
+_PLAYLIST_COUNT_CACHE: dict[Path, tuple[float, int]] = {}
+
+
+def _playlist_entry_count(path: Path) -> int | None:
+    """``#EXTINF`` do arquivo, com cache por mtime (a lista é lida a cada visita)."""
+    try:
+        mtime = path.stat().st_mtime
+    except OSError:
+        return None
+    cached = _PLAYLIST_COUNT_CACHE.get(path)
+    if cached and cached[0] == mtime:
+        return cached[1]
+    count = 0
+    with path.open("rb") as handle:
+        for line in handle:
+            if line.startswith(b"#EXTINF"):
+                count += 1
+    _PLAYLIST_COUNT_CACHE[path] = (mtime, count)
+    return count
+
+
+def _playlists_payload() -> dict:
+    """Playlists publicadas (perfis + funcional) agrupadas por seção.
+
+    O link usa a mesma rota protegida do gateway
+    (``/p/<PLAYLIST_TOKEN>/playlists/...``). Este endpoint só existe na
+    control-room, que no Docker escuta em 127.0.0.1: o token nunca sai pelo
+    gateway. Sem token ou sem URL pública configurados, o link fica ``None``.
+    """
+    base = os.environ.get("STREAMWORKS_PUBLIC_BASE_URL", "").strip().rstrip("/")
+    token = os.environ.get("PLAYLIST_TOKEN", "").strip()
+
+    def link(relative: str) -> str | None:
+        if not base or not token:
+            return None
+        return f"{base}/p/{quote(token, safe='')}/playlists/{relative}"
+
+    items: list[dict] = [
+        {
+            "slug": "functional",
+            "title": "Tudo · Todos os canais validados",
+            "description": "A playlist completa publicada pelo último run.",
+            "section": "Geral",
+            "entries": _playlist_entry_count(CURRENT_DIR / "functional.m3u"),
+            "url": link("functional.m3u"),
+        }
+    ]
+    try:
+        profiles = json.loads(PROFILES_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        profiles = []
+    for profile in profiles if isinstance(profiles, list) else []:
+        if not isinstance(profile, dict) or not profile.get("slug"):
+            continue
+        slug = str(profile["slug"])
+        items.append(
+            {
+                "slug": slug,
+                "title": str(profile.get("title") or slug),
+                "description": str(profile.get("description") or ""),
+                "section": str(profile.get("section") or "Outras"),
+                "entries": _playlist_entry_count(
+                    CURRENT_DIR / "profiles" / f"{slug}.m3u"
+                ),
+                "url": link(f"profiles/{quote(slug, safe='')}.m3u"),
+            }
+        )
+    return {"ok": True, "playlists": items, "links": bool(base and token)}
+
+
 def _validation_presets_payload() -> dict:
     presets = preset_catalog(
         VALIDATION_PRESETS,
@@ -5764,6 +5862,10 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                 query = parse_qs(parsed.query)
                 logo_url = query.get("url", [""])[0].strip()
                 _logo_proxy_response(self, store, logo_url)
+                return
+
+            if parsed.path == "/api/playlists":
+                json_response(self, _playlists_payload())
                 return
 
             if parsed.path == "/api/playlist-status":
