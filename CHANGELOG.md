@@ -35,11 +35,13 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Segurança
 
-- Android: o classpath de build (AGP e plugins) passou a fixar versões
-  corrigidas de guava, Bouncy Castle, jose4j, jdom2, commons-lang3 e
-  httpclient. Elas não entram no APK, mas fechavam 8 alertas do Dependabot
-  (1 crítico) que o job de segurança não conseguia atualizar sozinho
-  (`dependency_not_found`).
+- Android: versões corrigidas fixadas em todos os pontos onde guava, Bouncy
+  Castle, jose4j, jdom2, commons-lang3 e httpclient chegavam por dependência
+  transitiva. Isso fecha 8 alertas do Dependabot (1 crítico):
+  - no APK: a guava 33.3.1-android trazida pelo `media3-common` (agora
+    33.8.0-android);
+  - no classpath de build do AGP;
+  - no `androidLintTool`.
 
 - Hub: `tar` fixado em `^8.0.4` via `overrides`. O `tar@7.5.23`, que o
   electron-builder puxa por `app-builder-lib`, tem o GHSA-25mm-r35j-6hgm
