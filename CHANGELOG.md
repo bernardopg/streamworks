@@ -35,6 +35,12 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Segurança
 
+- Android: o classpath de build (AGP e plugins) passou a fixar versões
+  corrigidas de guava, Bouncy Castle, jose4j, jdom2, commons-lang3 e
+  httpclient. Elas não entram no APK, mas fechavam 8 alertas do Dependabot
+  (1 crítico) que o job de segurança não conseguia atualizar sozinho
+  (`dependency_not_found`).
+
 - Hub: `tar` fixado em `^8.0.4` via `overrides`. O `tar@7.5.23`, que o
   electron-builder puxa por `app-builder-lib`, tem o GHSA-25mm-r35j-6hgm
   (high: `UnpackSync` não termina depois de uma entrada com falha). A correção
