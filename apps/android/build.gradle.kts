@@ -6,7 +6,7 @@
 buildscript {
     dependencies {
         constraints {
-            classpath("com.google.guava:guava:33.7.2-jre") {
+            classpath("com.google.guava:guava:33.8.0-jre") {
                 because("GHSA de guava < 33.7.2 (alerta Dependabot #9)")
             }
             classpath("org.bouncycastle:bcprov-jdk18on:1.85") {
