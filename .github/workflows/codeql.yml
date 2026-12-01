@@ -48,6 +48,21 @@ jobs:
       # Ambiente antes do init: a instalação do SDK não deve passar pelo tracer.
       - if: matrix.language == 'java-kotlin'
         uses: ./.github/actions/setup-android
+      # Baixa o classpath de build e o do app antes do init, com nova tentativa:
+      # versão nova muda a chave do cache do Gradle, e o Maven Central chegou a
+      # responder 429 (Too Many Requests) e reprovar a análise. A compilação
+      # rastreada abaixo reaproveita o que ficou em ~/.gradle.
+      - if: matrix.language == 'java-kotlin'
+        working-directory: apps/android
+        run: |
+          for attempt in 1 2 3; do
+            if ./gradlew :app:dependencies --configuration debugCompileClasspath --no-daemon -q > /dev/null; then
+              exit 0
+            fi
+            echo "::warning::download das dependências falhou (tentativa $attempt de 3)"
+            sleep $((attempt * 45))
+          done
+          exit 1
       - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           languages: ${{ matrix.language }}
