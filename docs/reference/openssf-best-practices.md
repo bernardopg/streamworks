@@ -49,7 +49,7 @@ número do projeto e ponha o selo no README:
 | `repo_public` | Met | https://github.com/bernardopg/streamworks |
 | `repo_track` | Met | Git tracks every change, author and date. |
 | `repo_interim` | Met | All work lands on main through pull requests between releases; interim versions are public. |
-| `repo_distributed` | Met | Git. |
+| `repo_distributed` | Met | Git, a distributed version control system. |
 | `version_unique` | Met | Each release has a unique vX.Y.Z tag; tools/check_release_metadata.py keeps eight manifests on the same version. https://github.com/bernardopg/streamworks/releases |
 | `version_semver` | Met | Semantic Versioning, stated in the changelog. https://github.com/bernardopg/streamworks/blob/main/CHANGELOG.md |
 | `version_tags` | Met | Releases are git tags (v1.15.0), protected by a ruleset against deletion and rewriting. https://github.com/bernardopg/streamworks/tags |
