@@ -37,7 +37,7 @@
   "repo_interim_status": "Met",
   "repo_interim_justification": "All work lands on main through pull requests between releases; interim versions are public.",
   "repo_distributed_status": "Met",
-  "repo_distributed_justification": "Git.",
+  "repo_distributed_justification": "Git, a distributed version control system.",
   "version_unique_status": "Met",
   "version_unique_justification": "Each release has a unique vX.Y.Z tag; tools/check_release_metadata.py keeps eight manifests on the same version. https://github.com/bernardopg/streamworks/releases",
   "version_semver_status": "Met",
