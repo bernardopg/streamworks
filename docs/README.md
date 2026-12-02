@@ -22,17 +22,18 @@ contém somente instalação, visão geral e comandos de entrada.
 - [Comandos](reference/commands.md) — referência completa da CLI.
 - [Configuração](reference/configuration.md) — fontes, filtros, perfis e ambiente.
 - [Contratos do catálogo](reference/catalog-contracts.md) — versões, compatibilidade e matriz de testes.
-- [Ícones e identidade visual](reference/icons.md) — mestres SVG/PNG, pipeline e adaptive icons.
+- [Identidade visual e media kit](reference/brand.md) — símbolo, cores, tipografia e peças de divulgação.
+- [Ícones](reference/icons.md) — mestres SVG, pipeline por plataforma e adaptive icons.
 - [Catálogo e snapshots](operations/catalog.md) — integridade, retenção, cutover e recuperação.
 - [Stack Docker local](operations/docker-local.md) — substituição do droplet, estado recuperado, HTTPS e limpeza do host.
-- [Dashboard do control-room](operations/control-room.md) — navegação, layout responsivo e testes de browser.
+- [Dashboard do control-room](operations/control-room.md) — seções, modo offline, payload e testes de browser.
 - [Observabilidade](operations/observability.md) — Telegram, watchdog, métricas e diagnóstico.
 - [Kodi](integrations/kodi.md) — IPTV Simple e inputstreams.
-- [CI/CD e releases](ci-cd-release.md) — pipelines, artefatos, releases e AUR.
+- [CI/CD e releases](ci-cd-release.md) — pipelines, regras do `main`, auto-merge, fuzzing, artefatos, releases e AUR.
 
 ## Comunidade e governança
 
-- [Como contribuir](../CONTRIBUTING.md) — ambiente, testes e merge requests.
+- [Como contribuir](../CONTRIBUTING.md) — ambiente, testes e pull requests.
 - [Política de segurança](../SECURITY.md) — versões suportadas e reporte privado.
 - [Código de Conduta](../CODE_OF_CONDUCT.md) — comportamento e aplicação.
 - [Changelog](../CHANGELOG.md) — histórico em Keep a Changelog e SemVer.

@@ -1,47 +1,60 @@
-# Ícones e identidade visual
+# Ícones
 
-Todos os ícones do StreamWorks derivam de poucos arquivos mestres por scripts
-determinísticos. Editar um mestre e rodar o script propaga a mudança para
-todas as plataformas — nunca editar PNGs ou vector drawables gerados diretamente.
+Todos os ícones do StreamWorks derivam de poucos arquivos mestres vetoriais
+por scripts determinísticos. Editar um mestre e rodar o script propaga a
+mudança para todas as plataformas; nunca edite PNGs ou vector drawables
+gerados. Cores, tipografia e as peças de divulgação estão em
+[Identidade visual e media kit](brand.md).
 
 ## Arquivos mestres
 
 | Mestre | Formato | Gera | Plataforma |
 | ------ | ------- | ---- | ---------- |
-| `assets/streamworks.png` | PNG 1254×1254, fundo transparente | PWA, freedesktop hicolor, tray, favicon | Hub, Linux |
+| `assets/brand/streamworks-icon.svg` | SVG 1024×1024, tile arredondado com moldura | hicolor de 32 px para cima, PWA, favicon 32/48, `assets/streamworks.png` | Hub, Linux |
+| `assets/brand/streamworks-icon-small.svg` | SVG 1024×1024, tile com losango e play | hicolor de 16 a 24 px e favicon 16 | Hub, Linux |
+| `assets/brand/streamworks-icon-bleed.svg` | SVG 1024×1024, fundo até a borda | `apple-touch-icon` e ícones *maskable* da PWA | iOS, Android (PWA) |
 | `assets/streamworks-tray.svg` | SVG 64×64, simplificado | Tray icons (16–64 px + HiDPI) | Hub |
 | `assets/streamworks-android-fg.svg` | SVG 108×108, viewport adaptive | `ic_launcher_foreground.xml`, mipmaps, fastlane | Android |
 | `assets/streamworks-android-mono.svg` | SVG 108×108, silhueta | `ic_launcher_monochrome.xml` | Android |
 
-As cores canônicas são:
+Os três SVGs de `assets/brand/` saem de `tools/brand/build_brand.py`, que
+declara o traçado do símbolo uma única vez. O SVG do Android usa o mesmo
+traçado, só com cores sólidas, porque vector drawable não tem filtro nem o
+conversor aceita gradiente.
 
-| Cor       | Hex       | Uso                          |
-| --------- | --------- | ---------------------------- |
-| Verde     | `#55F36A` | Arcos de sinal, play triangle |
-| Roxo      | `#A855F7` | Metade esquerda do diamante   |
-| Ciano     | `#22D3EE` | Metade direita do diamante    |
-| Diamante  | `#0B1320` | Preenchimento do diamante     |
-| Fundo     | `#07070D` | Background do adaptive icon   |
+### Por que o mestre deixou de ser PNG
+
+Até a v1.15.0 o mestre era `assets/streamworks.png`, um raster de 1254×1254
+em que o quadrado arredondado media 1080×1178 px: mais alto que largo e fora
+do centro. Todo tamanho derivado herdava o formato torto, e cada plataforma
+compensava de um jeito (tile dentro de tile no *maskable*, cantos duplos no
+iOS). Agora o canvas é quadrado, o tile é centrado com margem de 6,25%, e as
+plataformas que aplicam máscara recebem a versão até a borda.
+`assets/streamworks.png` continua existindo, como exportação de 1024 px.
 
 ## Pipeline do Hub e Linux
 
 ```bash
+python tools/brand/build_brand.py   # só depois de mudar o símbolo
 tools/generate_brand_assets.sh
 ```
 
-Lê `assets/streamworks.png` e gera:
+Cada tamanho é rasterizado direto do vetor (nunca redimensionado de outro
+PNG):
 
-- **PWA**: `apps/hub/src/renderer/public/icons/icon-{192,512}.png`,
-  `icon-{192,512}-maskable.png` (com 20% de padding), favicons e
-  `apple-touch-icon.png`.
+- **PWA**: `apps/hub/src/renderer/public/icons/icon-{192,512}.png`, favicons,
+  `icon-{192,512}-maskable.png` e `apple-touch-icon.png` (os três últimos da
+  versão até a borda, com o símbolo dentro da zona segura de 80%).
 - **Freedesktop**: `assets/icons/hicolor/{N}x{N}/apps/streamworks.png` para
-  todo tamanho declarado no `index.theme` (16–512).
+  todo tamanho declarado no `index.theme` (16–512); até 24 px usa o ícone
+  pequeno.
 - **Electron/Hub**: `apps/hub/build/icons/{N}x{N}.png` (via
   `tools/prepare_electron_icons.sh` no build).
 - **Tray**: `streamworks-tray-{16,22,24,32,48,64}.png` +
   `@2x`/`@3x` a partir de `streamworks-tray.svg`.
+- **Media kit**: `assets/brand/png/`.
 
-Requer ImageMagick 7 (`magick`).
+Requer `rsvg-convert` (librsvg) e ImageMagick 7 (`magick`).
 
 ## Pipeline do Android
 

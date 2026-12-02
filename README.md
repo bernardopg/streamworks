@@ -1,29 +1,108 @@
 <div align="center">
-  <img src="assets/streamworks.png" alt="StreamWorks" width="250" />
 
-# StreamWorks
+<img src="assets/brand/png/readme-banner.png" alt="StreamWorks: streaming local-first, da fonte ao player" width="100%" />
 
-  <p>
-    <a href="https://github.com/bernardopg/streamworks/actions/workflows/ci.yml"><img src="https://github.com/bernardopg/streamworks/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI" /></a>
-    <a href="https://github.com/bernardopg/streamworks/actions/workflows/codeql.yml"><img src="https://github.com/bernardopg/streamworks/actions/workflows/codeql.yml/badge.svg?branch=main" alt="CodeQL" /></a>
-    <a href="https://github.com/bernardopg/streamworks/releases/latest"><img src="https://img.shields.io/github/v/release/bernardopg/streamworks?sort=semver" alt="release" /></a>
-    <a href="https://securityscorecards.dev/viewer/?uri=github.com/bernardopg/streamworks"><img src="https://api.securityscorecards.dev/projects/github.com/bernardopg/streamworks/badge" alt="OpenSSF Scorecard" /></a>
-  </p>
+<p>
+  <a href="https://github.com/bernardopg/streamworks/releases/latest"><img src="https://img.shields.io/github/v/release/bernardopg/streamworks?sort=semver&label=release&color=7c3aed" alt="Última release" /></a>
+  <a href="https://github.com/bernardopg/streamworks/actions/workflows/ci.yml"><img src="https://github.com/bernardopg/streamworks/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI" /></a>
+  <a href="https://github.com/bernardopg/streamworks/actions/workflows/codeql.yml"><img src="https://github.com/bernardopg/streamworks/actions/workflows/codeql.yml/badge.svg?branch=main" alt="CodeQL" /></a>
+  <a href="https://securityscorecards.dev/viewer/?uri=github.com/bernardopg/streamworks"><img src="https://api.securityscorecards.dev/projects/github.com/bernardopg/streamworks/badge" alt="OpenSSF Scorecard" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/bernardopg/streamworks?color=34d399" alt="Licença MIT" /></a>
+</p>
+
+<p>
+  <a href="#instalação"><b>Instalar</b></a> ·
+  <a href="#como-funciona"><b>Como funciona</b></a> ·
+  <a href="docs/README.md"><b>Documentação</b></a> ·
+  <a href="CHANGELOG.md"><b>Novidades</b></a> ·
+  <a href="CONTRIBUTING.md"><b>Contribuir</b></a>
+</p>
+
 </div>
 
-StreamWorks é uma plataforma local-first para descobrir, organizar, validar e
-reproduzir canais ao vivo e conteúdo sob demanda. Um único **StreamWorks Hub**
-atende desktop, browser/PWA e operações; **Ao vivo** e **Cinema** têm catálogos
-e publicações independentes. O Android usa o mesmo catálogo linear e a mesma
-identidade em um app nativo.
+**StreamWorks** junta as suas listas de streaming, testa cada canal e entrega
+só o que funciona, na TV, no computador, no celular e em qualquer player
+externo. Tudo roda na sua máquina ou no seu servidor: sem conta, sem nuvem e
+sem telemetria.
 
-## Comece aqui
+<div align="center">
+  <img src="docs/assets/screenshots/control-room-visao.png" alt="Control room: resumo do último run, funil do catálogo e tempo por etapa" width="92%" />
+</div>
 
-Para desenvolver pelo checkout, use Python 3.11+, Node.js 26 e o Bun do
-`packageManager` de `apps/hub/package.json`.
-Instale as dependências do Hub com `cd apps/hub && bun install --frozen-lockfile`;
-os scripts (`npm run ...`) continuam em Node. Os pacotes
-Linux já incluem o runtime Python do backend. FFmpeg é necessário para
+## Por que usar
+
+| | |
+| --- | --- |
+| **Só canais que tocam** | Cada stream passa por validação em estágios (HTTP, manifesto e decodificação real com FFmpeg). O que falha descansa e é retestado depois. |
+| **Um catálogo, todas as telas** | Hub desktop (Electron), PWA para browser e iPhone, app Android e Android TV nativo, Kodi e qualquer player que leia `.m3u`. |
+| **Organizado de verdade** | Deduplicação, identidade de canal, 150+ grupos normalizados, logos conferidos, guia de programação e playlists prontas por país, idioma e gênero. |
+| **Ao vivo e Cinema** | Canais lineares e filmes/séries têm catálogos e publicações independentes. |
+| **Operação visível** | Control room com funil do catálogo, motivos de falha, ranking de fontes e histórico. Alertas e comandos pelo Telegram. |
+| **Seu, do começo ao fim** | Local-first, código aberto (MIT), releases assinadas, SBOM e atestação SLSA. |
+
+## Instalação
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+**Linux (desktop)**
+
+Baixe o `.AppImage`, `.deb`, `.rpm` ou `.pacman` na
+[última release](https://github.com/bernardopg/streamworks/releases/latest).
+No Arch Linux:
+
+```bash
+yay -S streamworks-bin
+```
+
+Os pacotes já trazem o runtime Python do backend.
+
+</td>
+<td width="50%" valign="top">
+
+**Android e Android TV**
+
+Baixe o `.apk` na
+[última release](https://github.com/bernardopg/streamworks/releases/latest)
+e instale. O app funciona sozinho ou conectado ao catálogo do seu servidor.
+Detalhes em [Android](docs/platforms/android.md).
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+**Browser, iPhone e iPad**
+
+Com o backend rodando, abra o endereço dele no navegador e instale a PWA:
+
+```bash
+streamworks web
+```
+
+Veja [Web e iOS](docs/platforms/web-ios.md).
+
+</td>
+<td valign="top">
+
+**Servidor (Docker)**
+
+Pipeline agendado, control room, gateway de playlists e bot do Telegram em
+contêineres. Passo a passo em
+[Stack Docker](docs/operations/docker-local.md).
+
+</td>
+</tr>
+</table>
+
+Cada release publica `SHA256SUMS` assinado, SBOM CycloneDX e atestação de
+proveniência. Como conferir: [CI/CD e releases](docs/ci-cd-release.md).
+
+### A partir do código
+
+Requisitos: Python 3.11+, Node.js 26 e Bun (versão do `packageManager` de
+`apps/hub/package.json`). FFmpeg é necessário para a validação e para o
 transcode no Safari; mpv é um fallback opcional no desktop.
 
 ```bash
@@ -31,122 +110,120 @@ git clone https://github.com/bernardopg/streamworks.git
 cd streamworks
 python -m pip install -e .
 
-streamworks doctor   # verifica o ambiente
+streamworks doctor   # confere o ambiente
 streamworks          # abre o Hub
 ```
 
-Binários, checksums assinados e SBOM ficam nas
-[releases do GitHub](https://github.com/bernardopg/streamworks/releases).
+O primeiro início instala as dependências do Hub e gera o build local.
 
-O primeiro início instala as dependências do renderer e gera o build local.
+## Como funciona
 
-## Um launcher, quatro ambientes
+```mermaid
+flowchart LR
+    A[Fontes<br/>listas M3U e discovery] --> B[Fetch]
+    B --> C[Merge e<br/>deduplicação]
+    C --> D[Normalização<br/>grupos, país, logos]
+    D --> E[Validação<br/>HTTP, manifesto, FFmpeg]
+    E --> F[(Catálogo<br/>e snapshots)]
+    F --> G[Playlists .m3u<br/>por seção]
+    F --> H[Hub desktop<br/>e PWA]
+    F --> I[Android<br/>e Android TV]
+    G --> J[Kodi, TiviMate,<br/>VLC e outros]
+```
 
-| Plataforma   | Como abrir                                   | Ambiente                       |
-| ------------ | -------------------------------------------- | ------------------------------ |
-| Hub desktop  | `streamworks`                                | Electron · Linux/Windows/macOS |
-| Web e iOS    | `streamworks web`                            | PWA · Safari/Chromium · LAN    |
-| Android e TV | `cd apps/android && ./gradlew assembleDebug` | Kotlin · Compose · Media3      |
-| Operações    | `streamworks <comando>`                      | Python · CLI local             |
+1. **Você cadastra as fontes.** O StreamWorks não hospeda nem distribui
+   conteúdo: ele lê as listas que você configura em `config/sources.txt`.
+2. **O pipeline baixa, junta e normaliza.** Entradas duplicadas viram um canal
+   só, com país, gênero, idioma e logo.
+3. **A validação testa cada stream** e registra por que cada um falhou. Hosts
+   instáveis entram em quarentena e voltam sozinhos quando se recuperam.
+4. **A publicação é atômica.** Um run só substitui o catálogo se terminar bem;
+   o anterior continua no ar até lá.
+5. **Os clientes consomem o mesmo catálogo**: Hub, PWA, Android e as playlists
+   para players externos.
 
-Exemplos operacionais:
+<div align="center">
+  <img src="docs/assets/screenshots/control-room-historico.png" alt="Histórico: taxa de sucesso, streams válidos, falhas de fontes e logos ao longo dos runs" width="92%" />
+</div>
+
+## Um comando, quatro ambientes
+
+| Plataforma | Como abrir | Tecnologia |
+| --- | --- | --- |
+| Hub desktop | `streamworks` | Electron · Linux, Windows e macOS |
+| Web e iOS | `streamworks web` | PWA · Safari e Chromium na rede local |
+| Android e TV | [APK da release](https://github.com/bernardopg/streamworks/releases/latest) | Kotlin · Compose · Media3 |
+| Operações | `streamworks <comando>` | Python · CLI local |
 
 ```bash
-streamworks update
-streamworks validate --preset moderate
-streamworks vod       # valida filmes/séries e publica vod.m3u + vod.db
-streamworks daily
-streamworks web --local --port 9000
+streamworks update                      # baixa e normaliza, sem validar
+streamworks validate --preset moderate  # testa os streams
+streamworks daily                       # rotina completa com publicação
+streamworks vod                         # filmes e séries: vod.m3u + vod.db
+streamworks web --local --port 9000     # PWA em outra porta
+streamworks install                     # atalho e ícones no menu do Linux
 ```
+
+A referência completa está em [Comandos](docs/reference/commands.md).
+
+## Documentação
+
+| Para | Leia |
+| --- | --- |
+| Entender o projeto | [Arquitetura](docs/architecture/overview.md) · [Playback e fallbacks](docs/architecture/playback.md) |
+| Usar em cada plataforma | [Hub desktop](docs/platforms/hub.md) · [Web e iOS](docs/platforms/web-ios.md) · [Android](docs/platforms/android.md) · [Kodi](docs/integrations/kodi.md) |
+| Configurar | [Configuração](docs/reference/configuration.md) · [Comandos](docs/reference/commands.md) |
+| Operar um servidor | [Stack Docker](docs/operations/docker-local.md) · [Catálogo e snapshots](docs/operations/catalog.md) · [Control room](docs/operations/control-room.md) · [Observabilidade e Telegram](docs/operations/observability.md) |
+| Publicar e auditar | [CI/CD e releases](docs/ci-cd-release.md) · [Política de segurança](SECURITY.md) |
+| Usar a marca | [Identidade visual e media kit](docs/reference/brand.md) |
+
+O índice completo fica em [docs/README.md](docs/README.md).
+
+## Qualidade e segurança
+
+- **Testes:** mais de 2.400 testes Python com cobertura de branches acima de
+  93%, testes do Hub (Vitest e Playwright) e do Android (unidade e emulador).
+- **Gate único:** nada entra no `main` sem o check `CI ok`, com lint, tipos,
+  testes, auditoria de dependências, varredura de segredos e CodeQL.
+- **Fuzzing:** os parsers que leem texto de terceiros rodam sob Atheris.
+- **Cadeia de suprimentos:** dependências por hash, actions por SHA, imagens
+  por digest, SBOM e proveniência em cada release.
+
+Para reproduzir os gates localmente, veja [Como contribuir](CONTRIBUTING.md).
+Para relatar uma vulnerabilidade, use o
+[relato privado](https://github.com/bernardopg/streamworks/security/advisories/new).
 
 ## Estrutura
 
 ```text
-apps/
-  hub/                 Electron + React + PWA
-  android/             Android/Android TV nativo
-src/                   pipeline, servidor e CLI Python
-  reporting/dashboard/ relatório HTML gerado pelo pipeline
-config/                fontes, filtros e perfis versionados
-assets/                identidade visual e ícones de distribuição
-docs/                  documentação por plataforma e responsabilidade
-packaging/             integração dos sistemas operacionais
-tests/                 regressões Python e contratos de integração
-tools/                 geração de assets e smoke tests
-streamworks            único entrypoint do checkout
+apps/hub/        Electron + React + PWA (a mesma UI no desktop e no browser)
+apps/android/    app nativo para Android e Android TV
+src/             pipeline, servidor (control room) e CLI em Python
+config/          fontes, filtros e perfis de playlist
+deploy/docker/   stack do servidor
+docs/            documentação por plataforma e responsabilidade
+assets/          identidade visual e ícones
+packaging/       integração com os sistemas operacionais
+tests/, tools/   testes, fuzzing e ferramentas de build
 ```
 
-Builds, caches, playlists, logs e análises locais não são versionados.
+Builds, caches, playlists, logs e credenciais ficam fora do Git.
 
-## Desktop Linux
+## Contribuir
 
-Instale ou atualize a entrada XDG, todos os tamanhos do ícone e o launcher:
+Contribuições são bem-vindas: correções, documentação, traduções e
+ideias. Comece por [Como contribuir](CONTRIBUTING.md) e pelo
+[Código de Conduta](CODE_OF_CONDUCT.md). Dúvidas e propostas cabem nas
+[Discussions](https://github.com/bernardopg/streamworks/discussions); bugs,
+nas [issues](https://github.com/bernardopg/streamworks/issues).
 
-```bash
-streamworks install
-```
+## Aviso legal
 
-Isso mantém somente `StreamWorks Hub` no menu, atualiza os caches de ícones e
-remove entradas antigas como `IPTV Control Room` e `IPTV Manager`.
+O StreamWorks é uma ferramenta para organizar e reproduzir listas de streaming.
+O projeto não fornece, hospeda nem indexa conteúdo, e não tem vínculo com os
+canais ou serviços que aparecem nas listas configuradas por quem o usa. Cada
+pessoa é responsável por usar apenas fontes às quais tem direito de acesso.
 
-## Distribuição
+## Licença
 
-| Destino        | Artefatos                      | Disponibilidade                   |
-| -------------- | ------------------------------ | --------------------------------- |
-| Linux portátil | `.AppImage`, `.tar.xz`, `.zip` | GitHub Releases                   |
-| Linux nativo   | `.deb`, `.rpm`, `.pacman`      | GitHub Releases                   |
-| Arch Linux/AUR | `PKGBUILD`, `.SRCINFO`         | Publicação automática em releases |
-| Android        | `.apk`, `.aab`                 | GitHub Releases                   |
-| Verificação    | `SHA256SUMS`, SBOM CycloneDX   | GitHub Releases + atestação SLSA  |
-
-Build Linux local: `cd apps/hub && npm run package:linux`. Para Android, veja
-[Android](docs/platforms/android.md); para browser/iPhone/iPad, veja
-[Web e iOS](docs/platforms/web-ios.md).
-
-A instalação no Arch Linux após a publicação da release é:
-
-```bash
-yay -S streamworks-bin
-```
-
-O pacote AUR só é atualizado após a release pública e a validação real do
-pacote em um ambiente Arch limpo.
-
-## Documentação
-
-O índice completo está em [docs/README.md](docs/README.md).
-
-- [Arquitetura](docs/architecture/overview.md)
-- [Hub desktop](docs/platforms/hub.md)
-- [Playback e fallbacks](docs/architecture/playback.md)
-- [Comandos](docs/reference/commands.md)
-- [Configuração](docs/reference/configuration.md)
-- [Operação do catálogo, snapshots e recuperação](docs/operations/catalog.md)
-- [Observabilidade, watchdog e Telegram](docs/operations/observability.md)
-- [Kodi](docs/integrations/kodi.md)
-- [CI/CD e releases](docs/ci-cd-release.md)
-- [Como contribuir](CONTRIBUTING.md)
-- [Política de segurança](SECURITY.md)
-- [Changelog](CHANGELOG.md)
-
-## Qualidade
-
-```bash
-pytest tests -q -W error --ignore=tests/test_benchmarks.py \
-  --cov=src --cov-branch --cov-fail-under=93
-ruff check src/ tests/
-mypy src/
-
-cd apps/hub
-npm run lint
-npm run typecheck
-npm run test:coverage
-npm run build
-
-cd ../android
-./gradlew testDebugUnitTest lintDebug assembleDebug --no-daemon
-```
-
-O [GitHub Actions](docs/ci-cd-release.md) executa essas validações em cada PR
-e publica artefatos de release em tags. `tools/ci/preflight.sh --all` reproduz
-os gates rápidos localmente. Credenciais, keystores, playlists e URLs privadas permanecem fora do Git.
+[MIT](LICENSE) © Bernardo Pinto Gomes
