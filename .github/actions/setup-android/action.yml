@@ -4,6 +4,11 @@ inputs:
   sdk-packages:
     description: Pacotes extras do sdkmanager (separados por espaço).
     default: ""
+  prefetch-dependencies:
+    description: >-
+      Baixa as dependências do app Android (com nova tentativa) logo depois de
+      configurar o Gradle. Desligue em jobs que não usam o projeto Gradle.
+    default: "true"
   cache-key:
     description: >-
       Prefixo da chave de cache do SDK. Jobs com `sdk-packages` diferentes
@@ -44,3 +49,19 @@ runs:
     # de transforms/build-cache próprio: um archive parcial já deixou entradas
     # ZLIB corrompidas e derrubou android-debug no runner antigo.
     - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+    # Versão nova de dependência muda a chave do cache do Gradle e o job baixa o
+    # classpath inteiro de uma vez; o Maven Central já respondeu 429 aos
+    # runners compartilhados. Resolver aqui, com até 3 tentativas, deixa o
+    # ~/.gradle pronto para o build, a análise do CodeQL e o grafo.
+    - if: inputs.prefetch-dependencies == 'true'
+      shell: bash
+      working-directory: apps/android
+      run: |
+        for attempt in 1 2 3; do
+          if ./gradlew :app:dependencies --no-daemon -q > /dev/null; then
+            exit 0
+          fi
+          echo "::warning::download das dependências Android falhou (tentativa $attempt de 3)"
+          sleep $((attempt * 45))
+        done
+        exit 1
