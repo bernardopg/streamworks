@@ -35,6 +35,14 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Segurança
 
+- Fuzzing com Atheris (`fuzz.yml`, `tools/fuzz/`) dos parsers de M3U, de
+  fontes, de headers de playback e de slugs: em PR que toca esses módulos e
+  toda semana.
+- Ruleset do `main` endurecido: commits assinados, branch atualizado antes do
+  merge, revisões antigas descartadas a cada push e bloqueio por alerta alto
+  do CodeQL. Actions sem SHA passam a ser recusadas pelo repositório, e o CI
+  de fork exige liberação do mantenedor.
+
 - Android: versões corrigidas fixadas em todos os pontos onde guava, Bouncy
   Castle, jose4j, jdom2, commons-lang3 e httpclient chegavam por dependência
   transitiva. Isso fecha 8 alertas do Dependabot (1 crítico):
@@ -77,6 +85,11 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Documentação sem o nome do tailnet Tailscale.
 
 ### Alterado
+
+- CI: o auto-merge (`automerge.yml`) vale por padrão para todo PR do
+  mantenedor e do Dependabot; antes cobria só os grupos de dev do Dependabot.
+  Com o secret `AUTOMERGE_TOKEN`, o merge volta a disparar os workflows do
+  `main`.
 
 - Control-room (`/`): página raiz refeita.
   - Novas seções: Visão geral (run, saúde, funil, tempo por etapa e falhas),
