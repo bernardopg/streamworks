@@ -55,7 +55,8 @@ _HOST_RE = re.compile(
 _DATE_RE = re.compile(r"\b(20\d{2}-\d{2}-\d{2})\b")
 _QUARANTINE_RE = re.compile(r"\s*\(quarentena:\s*([^)]*)\)\s*$")
 _REVIVED_RE = re.compile(r"\s*\(reativado\s+(20\d{2}-\d{2}-\d{2}):\s*([^)]*)\)\s*$")
-_STATE_NOTE_RE = re.compile(r"\s*\((?:quarentena|reativado)[^)]*\)\s*$")
+# Uma fonte reativada e depois posta em quarentena acumula as duas notas.
+_STATE_NOTE_RE = re.compile(r"(?:\s*\((?:quarentena|reativado)[^)]*\))+\s*$")
 _EXPIRES_RE = re.compile(r"expira\s+(20\d{2}-\d{2}-\d{2})")
 _STREAMS_RE = re.compile(r"(\d+)\s+(?:streams|urls)")
 _RATE_RE = re.compile(r"(\d+(?:[.,]\d+)?)%")

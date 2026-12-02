@@ -1,0 +1,164 @@
+import type { ConfigItem, ConfigItemKind } from '@/api/client'
+
+export interface FieldSpec {
+  key: string
+  label: string
+  placeholder: string
+  help: string
+  mono?: boolean
+  multiline?: boolean
+  required?: boolean
+}
+
+export interface StateSpec {
+  label: string
+  tone: 'good' | 'warn' | 'bad' | 'muted'
+  help: string
+}
+
+export interface KindSpec {
+  title: string
+  singular: string
+  /** Título do card de criação. */
+  newTitle: string
+  intro: string
+  /** Quando a mudança passa a valer, em uma frase. */
+  applies: string
+  primary: string
+  fields: FieldSpec[]
+  states: Record<string, StateSpec>
+  defaultState: string
+}
+
+export const KIND_SPECS: Record<ConfigItemKind, KindSpec> = {
+  sources: {
+    title: 'Fontes',
+    singular: 'fonte',
+    newTitle: 'Nova fonte',
+    intro: 'Listas M3U que o pipeline baixa a cada run.',
+    applies: 'Vale no próximo run do pipeline e no próximo comando do Telegram, sem reiniciar nada.',
+    primary: 'name',
+    defaultState: 'active',
+    fields: [
+      { key: 'name', label: 'Nome', placeholder: 'br-minha-lista', help: 'Identificador único: letras, números, ponto, hífen e sublinhado.', mono: true, required: true },
+      { key: 'url', label: 'URL da lista', placeholder: 'https://raw.githubusercontent.com/usuario/repo/main/lista.m3u', help: 'Endereço direto do arquivo .m3u (no GitHub, a URL raw).', mono: true, required: true },
+      { key: 'group', label: 'Grupo', placeholder: 'country/br/community', help: 'country/<país>/<família> ou global/<família>. Define em quais playlists a fonte entra.', mono: true },
+      { key: 'notes', label: 'Descrição', placeholder: 'De onde vem e o que traz', help: 'Texto livre para você lembrar o que é esta fonte.', multiline: true },
+    ],
+    states: {
+      active: { label: 'Ativa', tone: 'good', help: 'Baixada em todo run.' },
+      quarantine: { label: 'Quarentena', tone: 'warn', help: 'Fora do download por baixa taxa de sucesso. Os canais bons continuam no cofre.' },
+      disabled: { label: 'Desligada', tone: 'muted', help: 'Fora do download por decisão sua.' },
+    },
+  },
+  blocked_hosts: {
+    title: 'Hosts bloqueados',
+    singular: 'host',
+    newTitle: 'Novo host',
+    intro: 'Domínios cujos streams são descartados antes da validação.',
+    applies: 'Vale no próximo run do pipeline. O bloqueio também cobre os subdomínios.',
+    primary: 'host',
+    defaultState: 'blocked',
+    fields: [
+      { key: 'host', label: 'Host', placeholder: 'cdn.exemplo.com', help: 'Só o domínio ou o IP, sem http:// nem caminho.', mono: true, required: true },
+      { key: 'note', label: 'Motivo', placeholder: '120 streams, nenhum respondeu em 3 runs', help: 'Por que este host foi bloqueado.', multiline: true },
+    ],
+    states: {
+      blocked: { label: 'Bloqueado', tone: 'bad', help: 'Streams deste host são descartados.' },
+      ignored: { label: 'Liberado', tone: 'muted', help: 'A linha fica guardada, mas o host volta a ser testado.' },
+    },
+  },
+  filters: {
+    title: 'Filtros',
+    singular: 'filtro',
+    newTitle: 'Novo filtro',
+    intro: 'Expressões regulares que removem lixo, placeholders e entradas de teste.',
+    applies: 'Vale no próximo run do pipeline.',
+    primary: 'pattern',
+    defaultState: 'active',
+    fields: [
+      { key: 'pattern', label: 'Expressão regular', placeholder: 'test\\s*stream', help: 'Comparada sem diferenciar maiúsculas com o nome, o grupo e a URL de cada entrada.', mono: true, required: true },
+    ],
+    states: {
+      active: { label: 'Ativo', tone: 'good', help: 'Aplicado em todo run.' },
+      disabled: { label: 'Desligado', tone: 'muted', help: 'Guardado, mas sem efeito.' },
+    },
+  },
+}
+
+export type SortKey = 'file' | 'name' | 'rate' | 'date'
+
+export function itemLabel(kind: ConfigItemKind, item: ConfigItem): string {
+  const value = item[KIND_SPECS[kind].primary as keyof ConfigItem]
+  return typeof value === 'string' && value ? value : item.id
+}
+
+/** Data mais recente conhecida do item: mudança pela UI ou a citada na nota. */
+export function itemDate(item: ConfigItem): string {
+  return (item.updated_at || item.state_date || '').slice(0, 10)
+}
+
+export function formatDate(value: string): string {
+  const [year, month, day] = value.slice(0, 10).split('-')
+  return year && month && day ? `${day}/${month}/${year}` : ''
+}
+
+function fold(value: string): string {
+  return value.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+}
+
+export function filterItems(items: ConfigItem[], query: string, state: string): ConfigItem[] {
+  const tokens = fold(query).split(/\s+/).filter(Boolean)
+  return items.filter(item => {
+    if (state && item.state !== state) return false
+    if (!tokens.length) return true
+    const hay = fold([item.id, item.url, item.group, item.notes, item.note, item.reason, item.pattern].filter(Boolean).join(' '))
+    return tokens.every(token => hay.includes(token))
+  })
+}
+
+export function sortItems(kind: ConfigItemKind, items: ConfigItem[], sort: SortKey): ConfigItem[] {
+  if (sort === 'file') return items
+  const sorted = [...items]
+  if (sort === 'name') {
+    sorted.sort((a, b) => itemLabel(kind, a).localeCompare(itemLabel(kind, b), 'pt-BR'))
+  } else if (sort === 'rate') {
+    // Sem resultado no último run vai para o fim, não para o topo.
+    sorted.sort((a, b) => (b.stats?.success_rate ?? -1) - (a.stats?.success_rate ?? -1))
+  } else {
+    sorted.sort((a, b) => itemDate(b).localeCompare(itemDate(a)))
+  }
+  return sorted
+}
+
+/** Mesmas regras do backend, para o erro aparecer no campo antes de salvar. */
+export function validateFields(kind: ConfigItemKind, fields: Record<string, string>): Record<string, string> {
+  const errors: Record<string, string> = {}
+  if (kind === 'sources') {
+    const name = (fields.name ?? '').trim()
+    const url = (fields.url ?? '').trim()
+    const group = (fields.group ?? '').trim()
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.test(name)) errors.name = 'Use letras, números, ponto, hífen e sublinhado, sem espaço.'
+    if (!/^https?:\/\/[^\s|]+$/i.test(url)) errors.url = 'Precisa começar com http:// ou https:// e não ter espaço.'
+    else if (/github\.com\/.*\/blob\//i.test(url)) errors.url = 'Use a URL raw do GitHub, não a página /blob/.'
+    if (group && !/^[A-Za-z0-9_./-]+$/.test(group)) errors.group = 'Use o formato country/br/community.'
+    if ((fields.notes ?? '').includes('|')) errors.notes = 'Não use o caractere |.'
+  } else if (kind === 'blocked_hosts') {
+    const host = (fields.host ?? '').trim().replace(/^https?:\/\//i, '').split(/[/:]/)[0]
+    if (!/^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+$/.test(host)) {
+      errors.host = 'Informe só o domínio ou o IP.'
+    }
+  } else {
+    const pattern = (fields.pattern ?? '').trim()
+    if (!pattern) errors.pattern = 'A expressão não pode ficar vazia.'
+    else if (pattern.startsWith('#')) errors.pattern = "Não pode começar com '#'."
+    else {
+      try {
+        new RegExp(pattern, 'i')
+      } catch (e) {
+        errors.pattern = `Expressão inválida: ${e instanceof Error ? e.message : String(e)}`
+      }
+    }
+  }
+  return errors
+}

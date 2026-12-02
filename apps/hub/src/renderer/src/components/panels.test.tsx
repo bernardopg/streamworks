@@ -42,6 +42,12 @@ vi.mock('@/api/client', () => ({
     },
   }),
   getConfig: vi.fn().mockResolvedValue({ ok: true, name: 'filters', format: 'text', content: 'padrao1\n' }),
+  getConfigItems: vi.fn().mockResolvedValue({
+    ok: true, kind: 'filters', file: 'filters.txt', states: ['active', 'disabled'],
+    counts: { active: 1, disabled: 0 }, total: 1, modified_at: '',
+    items: [{ id: 'padrao1', line: 1, state: 'active', reason: '', state_date: '', auto: false, updated_at: '', updated_by: '', pattern: 'padrao1' }],
+  }),
+  applyConfigItem: vi.fn().mockResolvedValue({ ok: true }),
   saveConfig: vi.fn().mockResolvedValue({ ok: true, name: 'filters', bytes: 10 }),
   getRuntimeSettings: vi.fn().mockResolvedValue({
     ok: true,
@@ -116,8 +122,15 @@ describe('SettingsPanel', () => {
     expect(screen.getByText('Configurações')).toBeInTheDocument()
     expect(screen.getByText('Pipeline')).toBeInTheDocument()
     expect(screen.getByText('Fontes')).toBeInTheDocument()
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Filtros' }))
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'Filtros' }))
+    // A lista de itens é o padrão; o texto cru fica como modo avançado.
+    expect(await screen.findByText('padrao1')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Adicionar filtro' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Editar como texto (avançado)' }))
     await waitFor(() => expect(screen.getByRole('textbox')).not.toBeDisabled())
+    await user.click(screen.getByRole('button', { name: 'Voltar para a lista' }))
+    expect(await screen.findByText('padrao1')).toBeInTheDocument()
   })
 
   it('ajustes do pipeline: valida limites, restaura e salva só overrides', async () => {
@@ -126,7 +139,7 @@ describe('SettingsPanel', () => {
     render(<SettingsPanel backendReady={true} />)
     const workers = await screen.findByLabelText(/Workers do preset/)
     expect(workers).toHaveAttribute('placeholder', '.env: 56')
-    expect(screen.getByLabelText(/Varredura de logos/)).toBeChecked()
+    expect(screen.getByRole('switch', { name: /Varredura de logos/ })).toBeChecked()
     const save = screen.getByRole('button', { name: 'Salvar' })
     expect(save).toBeDisabled()
     await user.click(screen.getByRole('button', { name: 'Restaurar' }))  // IPTV_FULL_GATE_MODE
@@ -137,12 +150,12 @@ describe('SettingsPanel', () => {
     expect(save).toBeDisabled()
     await user.clear(workers)
     await user.type(workers, '48')
-    await user.click(screen.getByLabelText(/Varredura de logos/))
+    await user.click(screen.getByRole('switch', { name: /Varredura de logos/ }))
     expect(screen.getAllByRole('button', { name: 'Restaurar' })).toHaveLength(2)
     await user.click(save)
 
     expect(saveRuntimeSettings).toHaveBeenCalledWith({ IPTV_PRESET_WORKERS: '48', IPTV_LOGO_SCAN: '0' })
-    expect(await screen.findByText(/próximo run/)).toBeInTheDocument()
+    expect(await screen.findByText(/Salvo\. Vale a partir do próximo run/)).toBeInTheDocument()
   })
 
   it('permite configurar minimizar para a bandeja no desktop', async () => {
@@ -205,6 +218,7 @@ describe('SettingsPanel — editor e preferências locais', () => {
     vi.mocked(getConfig).mockResolvedValue({ ok: true, name: 'sources', format: 'text', content: 'a|b' })
     render(<SettingsPanel backendReady={true} />)
     await user.click(screen.getByRole('button', { name: 'Fontes' }))
+    await user.click(await screen.findByRole('button', { name: 'Editar como texto (avançado)' }))
     expect(await screen.findByText(/nome\|url\|grupo\|notas/)).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Player' }))

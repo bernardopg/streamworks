@@ -62,6 +62,24 @@ def test_sources_are_parsed_with_state_reason_and_date(cfg: Path) -> None:
     assert items["br-velho"]["state"] == "disabled"
 
 
+def test_stacked_state_notes_do_not_leak_into_the_description(tmp_path: Path) -> None:
+    (tmp_path / "sources.txt").write_text(
+        "# br-billy|https://example.org/b.m3u|country/br/community|Billy "
+        "(reativado 2026-10-23: amostra 3/12 ok) "
+        "(quarentena: 6% valido, cofre 12 2026-10-30)\n",
+        encoding="utf-8",
+    )
+    item = ce.list_items("sources", tmp_path)["items"][0]
+    assert item["notes"] == "Billy" and item["state"] == "quarantine"
+    assert item["state_date"] == "2026-10-30"
+    ce.apply(
+        "sources", tmp_path, {"action": "state", "id": "br-billy", "state": "active"}
+    )
+    line = (tmp_path / "sources.txt").read_text(encoding="utf-8").strip()
+    assert line.startswith("br-billy|") and line.count("(") == 1
+    assert "(reativado 20" in line and line.endswith(": manual)")
+
+
 def test_hosts_and_filters_are_parsed(cfg: Path) -> None:
     hosts = _by_id(ce.list_items("blocked_hosts", cfg))
     assert list(hosts) == [

@@ -14,6 +14,17 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   compartilhamento) e o guia `docs/reference/brand.md`, com cores, tipografia
   e regras de uso.
 
+- Hub, Configurações: Fontes, Filtros e Hosts bloqueados viram listas de
+  itens. Cada item mostra estado, motivo, data e, nas fontes, a taxa de
+  sucesso do último run.
+  - Busca, filtro por estado, ordenação e paginação.
+  - Card de edição com ajuda e validação em cada campo.
+  - Ações: adicionar, ligar ou desligar, quarentena, liberar e apagar (com
+    confirmação e desfazer).
+  - As mudanças valem no próximo run e no próximo comando do Telegram, sem
+    deploy, e ficam registradas em `data/config_audit.jsonl`.
+- API `GET`/`POST /api/config-items` para as três listas.
+
 - Hub: página **Playlists** (menu lateral, `#/playlists`) com as playlists
   publicadas por seção, busca, contagem de canais, botão de copiar link e de
   baixar o `.m3u`.
@@ -98,6 +109,10 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 - README refeito: proposta em uma frase, telas reais do control room,
   instalação por plataforma, diagrama do pipeline e aviso legal.
+
+- Hub, aba Ajustes: busca por nome ou chave, grupos recolhíveis com a
+  contagem de ajustes, interruptores no lugar das caixas de seleção e a
+  origem de cada valor (definido aqui, herdado do `.env` ou padrão do código).
 
 - Control-room (`/`): página raiz refeita.
   - Novas seções: Visão geral (run, saúde, funil, tempo por etapa e falhas),
@@ -809,7 +824,6 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   revalidar. Runs reprovados pelo quality gate permanecem bloqueados. Painel
   segue a identidade visual existente (cards, pills,
   tabular-nums).
-
 
 ## [1.7.6] - 2026-09-15
 
