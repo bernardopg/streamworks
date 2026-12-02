@@ -76,8 +76,8 @@ android {
         applicationId = "com.streamworks.android"
         minSdk = 26
         targetSdk = 37
-        versionCode = 46
-        versionName = "1.15.0"
+        versionCode = 47
+        versionName = "1.20.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // URL opcional do Control Room na LAN. Sem ela, o app continua
         // standalone e sincroniza as fontes embarcadas.
