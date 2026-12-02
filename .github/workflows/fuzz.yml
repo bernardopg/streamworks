@@ -1,0 +1,80 @@
+# Fuzzing dos parsers que recebem texto de terceiros (listas M3U, linhas
+# #EXTINF, headers de playback e nomes de canal), com Atheris/libFuzzer.
+#
+# Em PR que toca os parsers roda 2 minutos, o bastante para pegar regressão
+# grosseira. Toda semana roda 20 minutos contra o `main` parado. Um crash
+# reprova o job e sobe o input como artifact para reprodução local
+# (`python tools/fuzz/fuzz_m3u.py crash-<hash>`).
+name: Fuzzing
+
+on:
+  pull_request:
+    paths:
+      - src/iptv_pipeline.py
+      - src/iptv_playback_headers.py
+      - src/iptv_slug.py
+      - tools/fuzz/**
+      - .github/workflows/fuzz.yml
+      - .github/ci-tools/requirements-fuzz.txt
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: Duração do fuzzing, em segundos
+        default: "600"
+  schedule:
+    # Segunda 04:00 em São Paulo, depois da auditoria semanal.
+    - cron: "0 7 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fuzz-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  atheris:
+    name: Atheris (parsers M3U)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      # Duas chamadas: cada arquivo é um fechamento com hashes independente.
+      - run: |
+          python -m pip install --require-hashes -r requirements-runtime.txt
+          python -m pip install --require-hashes -r .github/ci-tools/requirements-fuzz.txt
+      - env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_SECONDS: ${{ inputs.seconds }}
+        run: |
+          case "$EVENT_NAME" in
+            pull_request) seconds=120 ;;
+            schedule) seconds=1200 ;;
+            *) seconds="${INPUT_SECONDS:-600}" ;;
+          esac
+          case "$seconds" in
+            ''|*[!0-9]*) echo "::error::duração inválida: $seconds"; exit 1 ;;
+          esac
+          # O corpus de trabalho fica fora do checkout; as sementes versionadas
+          # entram só para leitura, como segundo diretório.
+          mkdir -p "$RUNNER_TEMP/corpus" fuzz-out
+          cd fuzz-out
+          python ../tools/fuzz/fuzz_m3u.py \
+            -max_total_time="$seconds" -timeout=10 -rss_limit_mb=2048 \
+            "$RUNNER_TEMP/corpus" ../tools/fuzz/corpus/m3u
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-crashes
+          path: fuzz-out/
+          retention-days: 30
+          if-no-files-found: ignore

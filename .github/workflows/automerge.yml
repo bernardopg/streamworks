@@ -1,0 +1,57 @@
+# Liga o auto-merge por padrão nos PRs do mantenedor e do Dependabot. O merge
+# continua esperando o check `CI ok` exigido pelo ruleset do `main`; nada entra
+# sem o gate verde. PR de fork ou de outro autor nunca passa por aqui: fica
+# para revisão manual do mantenedor.
+#
+# Para segurar um PR, abra como rascunho ou ponha o label `sem-automerge`
+# antes de abrir; depois de ligado, desligue com `gh pr merge --disable-auto`.
+#
+# Token: evento gerado com o GITHUB_TOKEN não dispara workflow. Os merges do
+# bot nos PRs #4 e #7 entraram no `main` sem CI, CodeQL nem grafo de
+# dependências. Com o secret AUTOMERGE_TOKEN (PAT fine-grained do mantenedor,
+# `contents` e `pull_requests` de escrita, cadastrado em Actions e em
+# Dependabot), o merge sai em nome dele e os workflows do `main` rodam. Sem o
+# secret, o workflow cai no GITHUB_TOKEN e avisa.
+name: Auto-merge
+
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+jobs:
+  automerge:
+    name: Auto-merge
+    if: >-
+      github.event.pull_request.draft == false &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      !contains(github.event.pull_request.labels.*.name, 'sem-automerge') &&
+      (github.event.pull_request.user.login == 'dependabot[bot]' ||
+      github.event.pull_request.user.login == github.repository_owner)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - env:
+          AUTOMERGE_TOKEN: ${{ secrets.AUTOMERGE_TOKEN }}
+          FALLBACK_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: |
+          if [ -n "$AUTOMERGE_TOKEN" ]; then
+            export GH_TOKEN="$AUTOMERGE_TOKEN"
+          else
+            export GH_TOKEN="$FALLBACK_TOKEN"
+            echo "::warning::AUTOMERGE_TOKEN ausente: o merge sai pelo GITHUB_TOKEN e não dispara os workflows do main"
+          fi
+          # Dependabot: squash (um commit por atualização). Mantenedor: merge
+          # commit, que preserva os commits revisados do PR.
+          if [ "$PR_AUTHOR" = "dependabot[bot]" ]; then
+            gh pr merge --auto --squash "$PR_URL"
+          else
+            gh pr merge --auto --merge "$PR_URL"
+          fi

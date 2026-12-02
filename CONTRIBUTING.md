@@ -16,7 +16,12 @@ Vulnerabilidades devem seguir a [Política de Segurança](SECURITY.md).
 
 Use [Conventional Commits](https://www.conventionalcommits.org/), por exemplo:
 `fix(hub): restaurar comunicação com o backend`. Prefira commits assinados
-quando sua conta GitHub estiver configurada para verificá-los.
+quando sua conta GitHub estiver configurada para verificá-los. O `main` exige
+commits assinados; contribuição externa sem assinatura entra por squash feito
+pelo mantenedor, com a autoria preservada.
+
+O CI de um pull request de fork só roda depois que o mantenedor libera a
+execução. O auto-merge vale apenas para PRs do mantenedor e do Dependabot.
 
 ## Ambiente de desenvolvimento
 

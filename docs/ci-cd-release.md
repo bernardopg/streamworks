@@ -15,7 +15,8 @@ removidos junto com o GitLab CI. Os workflows ficam em `.github/workflows/`:
     dependency-review.yml    bloqueia dependência vulnerável nova em PR
     dependency-graph.yml     envia o grafo resolvido do Gradle (alertas transitivos)
     scorecard.yml            OpenSSF Scorecard na aba Security
-    dependabot-automerge.yml auto-merge dos grupos de baixo risco
+    automerge.yml            auto-merge dos PRs do mantenedor e do Dependabot
+    fuzz.yml                 fuzzing dos parsers M3U com Atheris; em PR e semanal
   actions/                   setup compartilhado (Python, Hub, Android)
   ci-images/Dockerfile       pins por digest das imagens de ferramenta
   ci-tools/                  ferramentas Python do CI instaladas por hash
@@ -39,12 +40,44 @@ proteção do `main`. Assim, adicionar ou renomear um job não exige mexer na
 regra, e um job pulado (Android em PR que não toca o app) não bloqueia o merge;
 um job que falhou ou foi cancelado bloqueia.
 
-As regras ficam em rulesets do repositório (Settings → Rules): o `main` só
-recebe mudanças por pull request com `CI ok` verde e conversas resolvidas, sem
-force-push nem exclusão; tags `v*` não podem ser apagadas nem movidas, então
-uma tag falha é recuperada com o próximo patch, nunca regravada.
+As regras ficam em rulesets do repositório (Settings → Rules), sem nenhum
+bypass, nem para o administrador. O ruleset `main protegido` exige:
 
-Todas as actions são pinadas por SHA de commit com a versão em comentário
+- mudança só por pull request, com as conversas resolvidas;
+- `CI ok` verde com o branch atualizado em relação ao `main`;
+- commits assinados;
+- nenhum alerta novo do CodeQL de severidade alta ou crítica;
+- merge por merge commit ou squash, sem force-push nem exclusão do branch.
+
+O projeto tem um único mantenedor, então o ruleset não exige aprovação de
+revisor: ninguém pode aprovar o próprio PR, e a regra travaria todo merge. O
+Scorecard aponta isso em `Code-Review` e `Branch-Protection`; é uma limitação
+aceita, compensada pelo gate automático. PR de fork só roda o CI depois de
+liberado pelo mantenedor (aprovação exigida para todo contribuidor externo) e
+entra por squash, porque o commit do contribuidor pode não ser assinado.
+
+As tags `v*` não podem ser apagadas nem movidas, então uma tag falha é
+recuperada com o próximo patch, nunca regravada.
+
+### Auto-merge
+
+`automerge.yml` liga o auto-merge em todo PR aberto pelo dono do repositório
+ou pelo Dependabot, a partir de um branch do próprio repositório. O merge só
+acontece quando o ruleset é atendido. Ficam de fora: PR de fork, PR de outro
+autor, rascunho e PR com o label `sem-automerge`. Para desligar depois de
+aberto: `gh pr merge --disable-auto <número>`.
+
+O workflow usa o secret `AUTOMERGE_TOKEN` (PAT fine-grained do mantenedor,
+restrito a este repositório, com `Contents` e `Pull requests` de escrita). Ele
+precisa estar cadastrado duas vezes, em *Actions secrets* e em *Dependabot
+secrets*, porque PR do Dependabot só enxerga o segundo cofre. Sem o secret, o
+merge sai pelo `GITHUB_TOKEN` e **não dispara** CI, CodeQL nem o grafo de
+dependências no `main`: foi assim que os PRs #4 e #7 entraram sem verificação
+pós-merge.
+
+Todas as actions são pinadas por SHA de commit (o repositório recusa action
+sem SHA: *Require actions to be pinned to a full-length commit SHA*), com a
+versão em comentário
 (`uses: actions/checkout@<sha> # v7.0.1`); `tests/test_ci_workflows.py`
 reprova uma action pinada por tag. O token padrão é só leitura em todos os
 workflows; cada job pede apenas a permissão de escrita de que precisa.
@@ -89,6 +122,13 @@ Todo PR, push no `main` e tag passam por estas verificações, além dos testes:
 | `ci-config` | yamllint e actionlint | YAML e semântica dos workflows (o actionlint roda o ShellCheck em cada `run:`) |
 | `audit` | pip-audit, bun audit, OSV-Scanner e Trivy | dependência com vulnerabilidade conhecida (Trivy: HIGH/CRITICAL com correção, misconfig e segredo) |
 | `docker-deps` | pip `--require-hashes` | fechamento incompleto ou hash divergente nas dependências da imagem Docker |
+
+Fora do gate, `fuzz.yml` roda o Atheris (libFuzzer) sobre os parsers que
+recebem texto de terceiros: `parse_extinf`, `parse_source_line`, os headers de
+playback embutidos na URL e os slugs. O harness está em
+`tools/fuzz/fuzz_m3u.py`, com as sementes em `tools/fuzz/corpus/m3u/`. Ele roda
+2 minutos em PR que toca esses módulos e 20 minutos toda segunda; um crash
+reprova o job e publica o input no artifact `fuzz-crashes`.
 
 O TruffleHog só reprova o que confirma no provedor porque o histórico legado
 traz URLs de playlists públicas de terceiros (tokens de CDN expirados) que
@@ -346,9 +386,8 @@ O job de publicação:
 
 O Dependabot (`.github/dependabot.yml`) substitui o Renovate e herda as
 regras dele: patch/minor de ferramentas de desenvolvimento Python e npm saem
-agrupados e com auto-merge (`dependabot-automerge.yml`, sempre atrás do check
-`CI ok`); majors saem separados e sem auto-merge; Electron e electron-builder
-ficam num grupo revisado à mão; TypeScript 7 fica bloqueado até o
+agrupados; majors saem separados; Electron e electron-builder ficam num grupo
+próprio; TypeScript 7 fica bloqueado até o
 typescript-eslint aceitá-lo; os plugins Kotlin andam juntos. As imagens do CI
 (`.github/ci-images`) e as do backend Docker (`deploy/docker`) também são
 atualizadas, sempre com revisão manual. `cooldown` segura versões recém-

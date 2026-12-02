@@ -281,15 +281,34 @@ def test_dependabot_covers_every_manifest_and_keeps_renovate_rules() -> None:
     assert pip["groups"]["python-dev-deps"]["update-types"] == ["minor", "patch"]
 
 
-def test_automerge_only_merges_low_risk_dependabot_groups() -> None:
-    workflow = (WORKFLOWS / "dependabot-automerge.yml").read_text(encoding="utf-8")
-    job = _load(WORKFLOWS / "dependabot-automerge.yml")["jobs"]["automerge"]
-    assert job["if"] == "github.event.pull_request.user.login == 'dependabot[bot]'"
-    assert "semver-major" in workflow
-    assert "--auto" in workflow
-    groups = re.search(r"fromJSON\('(\[.*?\])'\)", workflow)
-    assert groups is not None
-    assert set(yaml.safe_load(groups.group(1))) == {"python-dev-deps", "npm-dev-deps"}
+def test_automerge_is_limited_to_maintainer_and_dependabot() -> None:
+    """Auto-merge por padrão só para o dono do repositório e o Dependabot.
+
+    PR de fork, rascunho ou com o label de exclusão fica de fora, e o merge
+    sempre espera o gate (`--auto`). O token próprio existe porque merge feito
+    com o GITHUB_TOKEN não dispara os workflows do `main`.
+    """
+    assert not (WORKFLOWS / "dependabot-automerge.yml").exists()
+    workflow = (WORKFLOWS / "automerge.yml").read_text(encoding="utf-8")
+    data = _load(WORKFLOWS / "automerge.yml")
+    job = data["jobs"]["automerge"]
+    condition = " ".join(job["if"].split())
+    assert "github.event.pull_request.user.login == 'dependabot[bot]'" in condition
+    assert (
+        "github.event.pull_request.user.login == github.repository_owner" in condition
+    )
+    assert (
+        "github.event.pull_request.head.repo.full_name == github.repository"
+        in condition
+    )
+    assert "github.event.pull_request.draft == false" in condition
+    assert "'sem-automerge'" in condition
+    assert "pull_request_target" not in workflow
+    assert workflow.count("gh pr merge --auto") == 2
+    assert "gh pr merge --squash" not in workflow
+    assert "secrets.AUTOMERGE_TOKEN" in workflow
+    assert job["permissions"] == {"contents": "write", "pull-requests": "write"}
+    assert data["permissions"] == {"contents": "read"}
 
 
 def test_gitlab_ci_is_gone() -> None:
