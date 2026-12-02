@@ -10,24 +10,25 @@ repositório: o site lê esse arquivo e propõe as respostas no formulário. Ao
 mudar uma prática, atualize o arquivo e a tabela abaixo;
 `tests/test_ci_workflows.py` reprova se os dois divergirem.
 
-Projeto no site: ainda não cadastrado. Depois do cadastro, registre aqui o
-número do projeto e ponha o selo no README:
+Projeto no site: [nº 17369](https://www.bestpractices.dev/projects/17369),
+cadastrado em 2026-12-01, com o nível *passing* em 100%. O selo está no README:
 
 ```markdown
-[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/<id>/badge)](https://www.bestpractices.dev/projects/<id>)
+[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/17369/badge)](https://www.bestpractices.dev/projects/17369)
 ```
 
-## Como cadastrar
+## Como atualizar as respostas
 
-1. Entre em <https://www.bestpractices.dev/pt-BR/projects/new> com a conta do
-   GitHub dona do repositório e informe
-   `https://github.com/bernardopg/streamworks` como página e repositório.
-2. Abra o nível *passing*. O site lê o `.bestpractices.json` do `main` e
-   destaca em amarelo as respostas propostas. Se algo ficar em branco, clique
-   em **Save (and continue) 🤖** para rodar a automação de novo.
-3. Como alternativa, `python tools/openssf_answers.py --url` imprime um link
-   que abre o formulário com as mesmas respostas propostas.
-4. Confira, salve e veja se o nível *passing* chegou a 100%.
+1. Altere `.bestpractices.json` e a tabela abaixo no mesmo commit.
+2. Entre em <https://www.bestpractices.dev/projects/17369/passing/edit> com a
+   conta do GitHub dona do repositório.
+3. Clique em **Save (and continue) 🤖**: o site relê o `.bestpractices.json`
+   do `main` e destaca as respostas propostas. Confira e salve.
+
+O link de *automation proposals* (`python tools/openssf_answers.py --url`) só
+serve para poucas respostas por vez: com as 67 justificativas a URL passa de
+14 kB e o site responde 414. No cadastro inicial, o formulário foi preenchido
+de uma vez a partir do JSON.
 
 ## Respostas
 

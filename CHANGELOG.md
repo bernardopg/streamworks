@@ -53,6 +53,9 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Segurança
 
+- Selo OpenSSF Best Practices no nível *passing* (projeto 17369), com as
+  respostas dos 67 critérios versionadas em `.bestpractices.json`.
+
 - Fuzzing com Atheris (`fuzz.yml`, `tools/fuzz/`) dos parsers de M3U, de
   fontes, de headers de playback e de slugs: em PR que toca esses módulos e
   toda semana.
