@@ -9,6 +9,11 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Adicionado
 
+- Identidade visual: media kit em `assets/brand/` (ícone, símbolo, símbolo em
+  uma cor, logo horizontal claro e escuro, banner e imagem de
+  compartilhamento) e o guia `docs/reference/brand.md`, com cores, tipografia
+  e regras de uso.
+
 - Hub: página **Playlists** (menu lateral, `#/playlists`) com as playlists
   publicadas por seção, busca, contagem de canais, botão de copiar link e de
   baixar o `.m3u`.
@@ -91,6 +96,9 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   Com o secret `AUTOMERGE_TOKEN`, o merge volta a disparar os workflows do
   `main`.
 
+- README refeito: proposta em uma frase, telas reais do control room,
+  instalação por plataforma, diagrama do pipeline e aviso legal.
+
 - Control-room (`/`): página raiz refeita.
   - Novas seções: Visão geral (run, saúde, funil, tempo por etapa e falhas),
     Canais, Playlists, Fontes, Performance e Histórico.
@@ -132,6 +140,13 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   limpeza de imagens do backend.
 
 ### Corrigido
+
+- Ícone do app: o mestre era um PNG de 1254×1254 com o quadrado arredondado
+  de 1080×1178 px, mais alto que largo e fora do centro, e todo tamanho
+  herdava o defeito. O mestre agora é um SVG quadrado
+  (`assets/brand/streamworks-icon.svg`), e cada tamanho é rasterizado do vetor.
+  - De 16 a 24 px o ícone usa uma versão simplificada (moldura e play).
+  - iOS e PWA *maskable* usam a versão até a borda, sem tile dentro de tile.
 
 - Docker: os contêineres rodam com `ulimits.core: 0`. O ffmpeg do probe recebe
   SIGSEGV de streams quebrados como resultado esperado. Com core dump

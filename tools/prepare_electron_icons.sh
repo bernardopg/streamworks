@@ -3,7 +3,7 @@
 #
 # electron-builder derives the packaged icon directories from `build.icon`.
 # Given a single PNG it creates one hicolor directory named after that PNG's
-# own dimensions; the master is 1254x1254, which no index.theme declares, so
+# own dimensions (the old master was 1254x1254, which no index.theme declares), so
 # deb/rpm/pacman/AppImage installs ended up with an icon the lookup ignores.
 # Given a directory of `NxN.png` files it ships every size instead.
 set -eu

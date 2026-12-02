@@ -2,7 +2,7 @@
 <!--
   Streamworks — Android adaptive-icon foreground (master SVG)
 
-  Redesenhado em 2026-10-15 a partir de assets/streamworks.png (o ícone do
+  Mesmo traçado de tools/brand/build_brand.py (o ícone do
   Hub): arcos de sinal, trilhos que convergem num losango com play e arco
   inferior. Só <path> com cor sólida: tools/svg_to_android_icon.py não
   converte gradiente, por isso o arco inferior é violeta + ciano.

@@ -143,3 +143,80 @@ def test_aur_package_installs_every_declared_size() -> None:
     assert [int(value) for value in match.group(1).split()] == SIZES
     for size in SIZES:
         assert f"'streamworks-{size}.png'" in pkgbuild
+
+
+BRAND = ROOT / "assets" / "brand"
+
+
+def _brand_builder():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "build_brand", ROOT / "tools" / "brand" / "build_brand.py"
+    )
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_brand_svgs_match_the_generator() -> None:
+    """Os SVGs versionados são exatamente o que o gerador produz.
+
+    Um SVG editado à mão (ou um gerador alterado sem regenerar) faria os PNGs
+    das plataformas divergirem do mestre sem ninguém notar.
+    """
+    builder = _brand_builder()
+    expected = {
+        "streamworks-icon.svg": builder.icon(),
+        "streamworks-icon-small.svg": builder.icon_small(),
+        "streamworks-icon-bleed.svg": builder.icon_bleed(),
+        "streamworks-mark.svg": builder.mark(),
+        "streamworks-mark-mono.svg": builder.mark_mono(),
+        "streamworks-logo-dark.svg": builder.logo(light=False),
+        "streamworks-logo-light.svg": builder.logo(light=True),
+        "social-preview.svg": builder.social_preview(),
+        "readme-banner.svg": builder.readme_banner(),
+    }
+    for name, content in expected.items():
+        assert (BRAND / name).read_text(encoding="utf-8") == content, (
+            f"{name} desatualizado; rode tools/brand/build_brand.py"
+        )
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "streamworks-icon.svg",
+        "streamworks-icon-small.svg",
+        "streamworks-icon-bleed.svg",
+    ],
+)
+def test_icon_masters_are_square(name: str) -> None:
+    """O mestre antigo era um PNG com o tile de 1080×1178 px, fora do centro."""
+    text = (BRAND / name).read_text(encoding="utf-8")
+    assert 'viewBox="0 0 1024 1024"' in text
+    tile = re.search(
+        r'<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)" rx', text
+    )
+    if tile:  # a versão até a borda não tem tile
+        x, y, width, height = (float(value) for value in tile.groups())
+        assert width == height
+        assert x == y
+        assert x + width / 2 == 512
+
+
+@pytest.mark.parametrize(
+    ("relative", "size"),
+    [
+        ("assets/streamworks.png", (1024, 1024)),
+        ("assets/brand/png/social-preview.png", (1280, 640)),
+        ("assets/brand/png/readme-banner.png", (1600, 520)),
+        ("apps/hub/src/renderer/public/icons/apple-touch-icon.png", (180, 180)),
+        ("apps/hub/src/renderer/public/icons/icon-512-maskable.png", (512, 512)),
+    ],
+)
+def test_exported_brand_pngs_have_the_expected_dimensions(
+    relative: str, size: tuple[int, int]
+) -> None:
+    assert _png_size(ROOT / relative) == size

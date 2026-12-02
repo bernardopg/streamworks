@@ -1,8 +1,11 @@
 # StreamWorks Design System
 
 Identidade dark/neon compartilhada pelo Hub, PWA, Android e relatórios. O
-master oficial é [`../streamworks.png`](../streamworks.png); assets derivados
-são gerados por `tools/generate_brand_assets.sh` e não devem ser editados à mão.
+master oficial do ícone é
+[`../brand/streamworks-icon.svg`](../brand/streamworks-icon.svg); assets
+derivados são gerados por `tools/brand/build_brand.py` e
+`tools/generate_brand_assets.sh` e não devem ser editados à mão. O media kit
+está em [`docs/reference/brand.md`](../../docs/reference/brand.md).
 
 ## Superfícies
 
