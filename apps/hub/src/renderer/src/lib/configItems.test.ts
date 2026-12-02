@@ -41,6 +41,9 @@ describe('configItems', () => {
     const bad = validateFields('sources', { name: 'com espaço', url: 'ftp://x', group: 'a b', notes: 'a|b' })
     expect(Object.keys(bad).sort()).toEqual(['group', 'name', 'notes', 'url'])
     expect(validateFields('sources', { name: 'ok', url: 'https://github.com/a/b/blob/main/x.m3u' }).url).toContain('raw')
+    // Host exato: domínio parecido ou citado no caminho não é a página do GitHub.
+    expect(validateFields('sources', { name: 'ok', url: 'https://github.com.exemplo.net/a/blob/x.m3u' })).toEqual({})
+    expect(validateFields('sources', { name: 'ok', url: 'https://exemplo.net/github.com/a/blob/x.m3u' })).toEqual({})
   })
 
   it('valida hosts e filtros', () => {

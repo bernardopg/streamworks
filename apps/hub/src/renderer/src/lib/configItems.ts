@@ -131,6 +131,16 @@ export function sortItems(kind: ConfigItemKind, items: ConfigItem[], sort: SortK
   return sorted
 }
 
+/** Página do GitHub (`/blob/`) em vez do arquivo cru; compara o host exato. */
+function isGithubBlobPage(url: string): boolean {
+  try {
+    const parsed = new URL(url)
+    return ['github.com', 'www.github.com'].includes(parsed.hostname.toLowerCase()) && parsed.pathname.includes('/blob/')
+  } catch {
+    return false
+  }
+}
+
 /** Mesmas regras do backend, para o erro aparecer no campo antes de salvar. */
 export function validateFields(kind: ConfigItemKind, fields: Record<string, string>): Record<string, string> {
   const errors: Record<string, string> = {}
@@ -140,7 +150,7 @@ export function validateFields(kind: ConfigItemKind, fields: Record<string, stri
     const group = (fields.group ?? '').trim()
     if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.test(name)) errors.name = 'Use letras, números, ponto, hífen e sublinhado, sem espaço.'
     if (!/^https?:\/\/[^\s|]+$/i.test(url)) errors.url = 'Precisa começar com http:// ou https:// e não ter espaço.'
-    else if (/github\.com\/.*\/blob\//i.test(url)) errors.url = 'Use a URL raw do GitHub, não a página /blob/.'
+    else if (isGithubBlobPage(url)) errors.url = 'Use a URL raw do GitHub, não a página /blob/.'
     if (group && !/^[A-Za-z0-9_./-]+$/.test(group)) errors.group = 'Use o formato country/br/community.'
     if ((fields.notes ?? '').includes('|')) errors.notes = 'Não use o caractere |.'
   } else if (kind === 'blocked_hosts') {

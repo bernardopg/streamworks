@@ -47,6 +47,7 @@ STATES = {
 AUDIT_FILE = "config_audit.jsonl"
 FILTER_OFF_PREFIX = "#off "
 
+_GITHUB_PAGE_HOSTS = frozenset({"github.com", "www.github.com"})
 _SOURCE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
 _HOST_RE = re.compile(
     r"^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,62})?"
@@ -177,7 +178,9 @@ def _validate_source(fields: Mapping[str, str]) -> dict[str, str]:
     parsed = urlparse(url)
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
         raise ConfigItemError("a URL precisa começar com http:// ou https://")
-    if "github.com" in parsed.hostname and "/blob/" in parsed.path:
+    # Host exato: "github.com" como substring casaria também
+    # "github.com.exemplo.net" ou um caminho que cite o domínio.
+    if parsed.hostname.lower() in _GITHUB_PAGE_HOSTS and "/blob/" in parsed.path:
         raise ConfigItemError(
             "use a URL raw do GitHub (raw.githubusercontent.com), não a página /blob/"
         )

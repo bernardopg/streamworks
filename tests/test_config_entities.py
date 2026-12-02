@@ -328,6 +328,34 @@ def test_invalid_operations_are_rejected_without_touching_the_file(
     assert after == before
 
 
+def test_github_blob_check_compares_the_exact_host(cfg: Path) -> None:
+    """Só github.com recusa /blob/; domínio parecido ou citado no caminho passa."""
+    for index, url in enumerate(
+        [
+            "https://github.com.exemplo.net/a/blob/x.m3u",
+            "https://exemplo.net/github.com/a/blob/x.m3u",
+            "https://raw.githubusercontent.com/a/b/main/blob/x.m3u",
+        ]
+    ):
+        ce.apply(
+            "sources",
+            cfg,
+            {"action": "add", "fields": {"name": f"ok-{index}", "url": url}},
+        )
+    with pytest.raises(ce.ConfigItemError, match="raw"):
+        ce.apply(
+            "sources",
+            cfg,
+            {
+                "action": "add",
+                "fields": {
+                    "name": "pagina",
+                    "url": "https://WWW.GitHub.com/a/b/blob/m/x.m3u",
+                },
+            },
+        )
+
+
 def test_duplicate_lines_stay_editable_and_bad_audit_lines_are_skipped(
     tmp_path: Path,
 ) -> None:
