@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 from typing import Any
@@ -379,3 +380,25 @@ def test_production_python_dependencies_are_hash_pinned() -> None:
     assert "--upgrade pip" not in dockerfile
     runtime = (ROOT / "tools/prepare_python_runtime.sh").read_text(encoding="utf-8")
     assert "--require-hashes" in runtime
+
+
+def test_openssf_answers_cover_every_passing_criterion() -> None:
+    """`.bestpractices.json` é lido pelo site do OpenSSF Best Practices.
+
+    Cada critério tem status e justificativa, nenhum fica em "?" (o site
+    ignora), e a tabela da documentação lista os mesmos critérios e status.
+    """
+    answers = json.loads((ROOT / ".bestpractices.json").read_text(encoding="utf-8"))
+    statuses = {
+        key.removesuffix("_status"): value
+        for key, value in answers.items()
+        if key.endswith("_status")
+    }
+    assert len(statuses) == 67
+    assert set(statuses.values()) <= {"Met", "N/A"}
+    doc = (ROOT / "docs" / "reference" / "openssf-best-practices.md").read_text(
+        encoding="utf-8"
+    )
+    for name, status in statuses.items():
+        assert len(answers[f"{name}_justification"]) >= 10, name
+        assert f"| `{name}` | {status} |" in doc, name
