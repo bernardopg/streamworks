@@ -7,6 +7,7 @@
   <a href="https://github.com/bernardopg/streamworks/actions/workflows/ci.yml"><img src="https://github.com/bernardopg/streamworks/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI" /></a>
   <a href="https://github.com/bernardopg/streamworks/actions/workflows/codeql.yml"><img src="https://github.com/bernardopg/streamworks/actions/workflows/codeql.yml/badge.svg?branch=main" alt="CodeQL" /></a>
   <a href="https://securityscorecards.dev/viewer/?uri=github.com/bernardopg/streamworks"><img src="https://api.securityscorecards.dev/projects/github.com/bernardopg/streamworks/badge" alt="OpenSSF Scorecard" /></a>
+  <a href="https://www.bestpractices.dev/projects/17369"><img src="https://www.bestpractices.dev/projects/17369/badge" alt="OpenSSF Best Practices" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/bernardopg/streamworks?color=34d399" alt="Licença MIT" /></a>
 </p>
 

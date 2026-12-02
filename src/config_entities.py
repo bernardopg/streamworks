@@ -1,0 +1,528 @@
+"""Fontes, hosts bloqueados e filtros como itens editáveis.
+
+Os três continuam guardados nos arquivos de texto de ``config/`` (o pipeline,
+o scheduler e o bot do Telegram leem esses arquivos a cada uso, então uma
+mudança vale no próximo run e no próximo comando, sem recriar contêiner). Este
+módulo dá a eles uma leitura estruturada, com estado, motivo e data, e
+operações de item: adicionar, editar, mudar de estado e apagar.
+
+Regras de preservação: cada operação reescreve só a linha do item. Cabeçalhos,
+comentários de seção e linhas em branco ficam como estão, e a escrita é
+atômica, com cópia ``.bak`` do arquivo anterior.
+
+Estados por tipo:
+
+- ``sources``: ``active``; ``quarantine`` (linha comentada com a nota
+  ``(quarentena: …)``, gravada pela automação ou pela UI); ``disabled`` (linha
+  comentada sem essa nota).
+- ``blocked_hosts``: ``blocked``; ``ignored`` (linha comentada: o host volta a
+  ser testado).
+- ``filters``: ``active``; ``disabled`` (prefixo ``#off``, para não confundir
+  com comentário livre).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import tempfile
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Mapping
+from urllib.parse import urlparse
+
+KINDS = ("sources", "blocked_hosts", "filters")
+FILES = {
+    "sources": "sources.txt",
+    "blocked_hosts": "blocked_hosts.txt",
+    "filters": "filters.txt",
+}
+STATES = {
+    "sources": ("active", "quarantine", "disabled"),
+    "blocked_hosts": ("blocked", "ignored"),
+    "filters": ("active", "disabled"),
+}
+AUDIT_FILE = "config_audit.jsonl"
+FILTER_OFF_PREFIX = "#off "
+
+_GITHUB_PAGE_HOSTS = frozenset({"github.com", "www.github.com"})
+_SOURCE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
+_HOST_RE = re.compile(
+    r"^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,62})?"
+    r"(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,62})?)*$"
+)
+_DATE_RE = re.compile(r"\b(20\d{2}-\d{2}-\d{2})\b")
+_QUARANTINE_RE = re.compile(r"\s*\(quarentena:\s*([^)]*)\)\s*$")
+_REVIVED_RE = re.compile(r"\s*\(reativado\s+(20\d{2}-\d{2}-\d{2}):\s*([^)]*)\)\s*$")
+# Uma fonte reativada e depois posta em quarentena acumula as duas notas.
+_STATE_NOTE_RE = re.compile(r"(?:\s*\((?:quarentena|reativado)[^)]*\))+\s*$")
+_EXPIRES_RE = re.compile(r"expira\s+(20\d{2}-\d{2}-\d{2})")
+_STREAMS_RE = re.compile(r"(\d+)\s+(?:streams|urls)")
+_RATE_RE = re.compile(r"(\d+(?:[.,]\d+)?)%")
+
+
+class ConfigItemError(ValueError):
+    """Entrada inválida do usuário; a mensagem vai direto para a UI."""
+
+
+@dataclass
+class Item:
+    id: str
+    line: int
+    state: str
+    fields: dict[str, str] = field(default_factory=dict)
+    reason: str = ""
+    state_date: str = ""
+    auto: bool = False
+
+    def to_json(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "line": self.line,
+            "state": self.state,
+            "reason": self.reason,
+            "state_date": self.state_date,
+            "auto": self.auto,
+            **self.fields,
+        }
+
+
+def _check_kind(kind: str) -> None:
+    if kind not in KINDS:
+        raise ConfigItemError(f"tipo de configuração desconhecido: {kind}")
+
+
+def _path(config_dir: Path, kind: str) -> Path:
+    return config_dir / FILES[kind]
+
+
+def _read_lines(path: Path) -> list[str]:
+    if not path.exists():
+        return []
+    return path.read_text(encoding="utf-8").splitlines()
+
+
+def _last_date(text: str) -> str:
+    dates = _DATE_RE.findall(text)
+    return dates[-1] if dates else ""
+
+
+# --- Fontes -------------------------------------------------------------------
+def _parse_source(line: str, number: int) -> Item | None:
+    raw = line.strip()
+    commented = raw.startswith("#")
+    body = raw.lstrip("#").strip() if commented else raw
+    parts = [part.strip() for part in body.split("|")]
+    if len(parts) < 2 or not re.match(r"^https?://", parts[1], re.IGNORECASE):
+        return None
+    if not _SOURCE_NAME_RE.match(parts[0]):
+        return None
+    notes = "|".join(parts[3:]) if len(parts) > 3 else ""
+    state, reason, state_date, auto = "active", "", "", False
+    quarantine = _QUARANTINE_RE.search(notes)
+    revived = _REVIVED_RE.search(notes)
+    if commented and quarantine:
+        state = "quarantine"
+        reason = quarantine.group(1).strip()
+        state_date = _last_date(reason)
+        auto = "cofre" in reason or bool(_RATE_RE.search(reason))
+    elif commented:
+        state = "disabled"
+        state_date = _last_date(notes)
+    elif revived:
+        state_date = revived.group(1)
+        reason = f"reativado: {revived.group(2).strip()}"
+    return Item(
+        id=parts[0],
+        line=number,
+        state=state,
+        reason=reason,
+        state_date=state_date,
+        auto=auto,
+        fields={
+            "name": parts[0],
+            "url": parts[1],
+            "group": parts[2] if len(parts) > 2 and parts[2] else "ungrouped",
+            "notes": _STATE_NOTE_RE.sub("", notes).strip(),
+        },
+    )
+
+
+def _format_source(fields: Mapping[str, str], state: str, reason: str) -> str:
+    notes = fields.get("notes", "").strip()
+    if state == "quarantine":
+        today = datetime.now(timezone.utc).astimezone().strftime("%Y-%m-%d")
+        detail = reason.strip() or "manual"
+        if not _DATE_RE.search(detail):
+            detail = f"{detail} {today}"
+        notes = f"{notes} (quarentena: {detail})".strip()
+    elif state == "active" and reason.startswith("reativado"):
+        notes = f"{notes} ({reason.replace('reativado: ', 'reativado ', 1)})".strip()
+    line = "|".join(
+        [fields["name"], fields["url"], fields.get("group") or "ungrouped", notes]
+    )
+    return line if state == "active" else f"# {line}"
+
+
+def _validate_source(fields: Mapping[str, str]) -> dict[str, str]:
+    name = str(fields.get("name", "")).strip()
+    url = str(fields.get("url", "")).strip()
+    group = str(fields.get("group", "")).strip() or "ungrouped"
+    notes = " ".join(str(fields.get("notes", "")).split())
+    if not _SOURCE_NAME_RE.match(name):
+        raise ConfigItemError(
+            "nome inválido: use letras, números, ponto, hífen e sublinhado"
+        )
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise ConfigItemError("a URL precisa começar com http:// ou https://")
+    # Host exato: "github.com" como substring casaria também
+    # "github.com.exemplo.net" ou um caminho que cite o domínio.
+    if parsed.hostname.lower() in _GITHUB_PAGE_HOSTS and "/blob/" in parsed.path:
+        raise ConfigItemError(
+            "use a URL raw do GitHub (raw.githubusercontent.com), não a página /blob/"
+        )
+    for label, value in (("url", url), ("grupo", group), ("notas", notes)):
+        if "|" in value or "\n" in value:
+            raise ConfigItemError(f"{label} não pode conter '|' nem quebra de linha")
+    if not re.match(r"^[A-Za-z0-9_./-]+$", group):
+        raise ConfigItemError("grupo inválido: use o formato country/br/community")
+    return {"name": name, "url": url, "group": group, "notes": notes}
+
+
+# --- Hosts bloqueados -----------------------------------------------------------
+def _parse_host(line: str, number: int) -> Item | None:
+    raw = line.strip()
+    if not raw:
+        return None
+    commented = raw.startswith("#")
+    body = raw.lstrip("#").strip() if commented else raw
+    host, _, note = body.partition("#")
+    host = host.strip()
+    # Cabeçalho ("# Hosts bloqueados na etapa normalize.") tem espaço e não é
+    # hostname; só linha comentada com um host sozinho conta como ignorada.
+    if not host or " " in host or not _HOST_RE.match(host) or "." not in host:
+        return None
+    note = note.strip()
+    expires = _EXPIRES_RE.search(note)
+    streams = _STREAMS_RE.search(note)
+    dated = _DATE_RE.search(note)
+    return Item(
+        id=host.lower(),
+        line=number,
+        state="ignored" if commented else "blocked",
+        reason=note,
+        state_date=dated.group(1) if dated else "",
+        auto=note.startswith("auto:") or note.startswith("tripped"),
+        fields={
+            "host": host.lower(),
+            "note": note,
+            "expires": expires.group(1) if expires else "",
+            "streams": streams.group(1) if streams else "",
+        },
+    )
+
+
+def _format_host(fields: Mapping[str, str], state: str) -> str:
+    note = fields.get("note", "").strip()
+    line = f"{fields['host']}  # {note}" if note else fields["host"]
+    return line if state == "blocked" else f"# {line}"
+
+
+def _validate_host(fields: Mapping[str, str]) -> dict[str, str]:
+    host = str(fields.get("host", "")).strip().lower()
+    if "://" in host:
+        host = urlparse(host).hostname or ""
+    host = host.split("/", 1)[0].split(":", 1)[0]
+    # "#" abre o comentário da linha; dentro da nota ele partiria o registro.
+    note = " ".join(str(fields.get("note", "")).replace("#", " ").split())
+    if not _HOST_RE.match(host) or "." not in host:
+        raise ConfigItemError("host inválido: informe só o domínio ou o IP")
+    return {"host": host, "note": note}
+
+
+# --- Filtros ----------------------------------------------------------------------
+def _parse_filter(line: str, number: int) -> Item | None:
+    raw = line.strip()
+    if not raw:
+        return None
+    disabled = raw.startswith(FILTER_OFF_PREFIX)
+    if raw.startswith("#") and not disabled:
+        return None
+    pattern = raw[len(FILTER_OFF_PREFIX) :].strip() if disabled else raw
+    if not pattern:
+        return None
+    return Item(
+        id=pattern,
+        line=number,
+        state="disabled" if disabled else "active",
+        fields={"pattern": pattern},
+    )
+
+
+def _format_filter(fields: Mapping[str, str], state: str) -> str:
+    pattern = fields["pattern"]
+    return pattern if state == "active" else f"{FILTER_OFF_PREFIX}{pattern}"
+
+
+def _validate_filter(fields: Mapping[str, str]) -> dict[str, str]:
+    pattern = str(fields.get("pattern", "")).strip()
+    if not pattern:
+        raise ConfigItemError("a expressão não pode ficar vazia")
+    if pattern.startswith("#"):
+        raise ConfigItemError("a expressão não pode começar com '#'")
+    if "\n" in pattern:
+        raise ConfigItemError("a expressão precisa caber em uma linha")
+    try:
+        re.compile(pattern, re.IGNORECASE)
+    except re.error as exc:
+        raise ConfigItemError(f"expressão regular inválida: {exc}") from exc
+    return {"pattern": pattern}
+
+
+_PARSERS = {
+    "sources": _parse_source,
+    "blocked_hosts": _parse_host,
+    "filters": _parse_filter,
+}
+_VALIDATORS = {
+    "sources": _validate_source,
+    "blocked_hosts": _validate_host,
+    "filters": _validate_filter,
+}
+_DEFAULT_STATE = {"sources": "active", "blocked_hosts": "blocked", "filters": "active"}
+
+
+def _format(kind: str, fields: Mapping[str, str], state: str, reason: str) -> str:
+    if kind == "sources":
+        return _format_source(fields, state, reason)
+    if kind == "blocked_hosts":
+        return _format_host(fields, state)
+    return _format_filter(fields, state)
+
+
+def parse_items(kind: str, lines: list[str]) -> list[Item]:
+    _check_kind(kind)
+    parser = _PARSERS[kind]
+    items: list[Item] = []
+    seen: set[str] = set()
+    for number, line in enumerate(lines, start=1):
+        item = parser(line, number)
+        if item is None:
+            continue
+        # Duplicata no arquivo: a primeira ocorrência responde pelo id; as
+        # outras ganham sufixo para continuarem editáveis.
+        if item.id in seen:
+            item.id = f"{item.id}@{number}"
+        seen.add(item.id)
+        items.append(item)
+    return items
+
+
+# --- Auditoria --------------------------------------------------------------------
+def _audit(data_dir: Path | None, record: dict[str, Any]) -> None:
+    if data_dir is None:
+        return
+    data_dir.mkdir(parents=True, exist_ok=True)
+    record = {"at": datetime.now(timezone.utc).isoformat(timespec="seconds"), **record}
+    with (data_dir / AUDIT_FILE).open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(record, ensure_ascii=False) + "\n")
+
+
+def read_audit(data_dir: Path, kind: str = "", limit: int = 100) -> list[dict]:
+    """Últimas mudanças, da mais nova para a mais antiga."""
+    path = data_dir / AUDIT_FILE
+    if not path.exists():
+        return []
+    records: list[dict] = []
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        try:
+            record = json.loads(raw)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(record, dict) and (not kind or record.get("kind") == kind):
+            records.append(record)
+    return records[::-1][: max(1, limit)]
+
+
+def _last_changes(data_dir: Path | None, kind: str) -> dict[str, dict]:
+    if data_dir is None:
+        return {}
+    latest: dict[str, dict] = {}
+    for record in read_audit(data_dir, kind, limit=100_000):
+        latest.setdefault(str(record.get("id")), record)
+    return latest
+
+
+# --- Leitura ------------------------------------------------------------------------
+def list_items(
+    kind: str,
+    config_dir: Path,
+    *,
+    data_dir: Path | None = None,
+    stats: Mapping[str, Mapping[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Itens do arquivo, com contagem por estado e a última mudança de cada um.
+
+    ``stats`` é o resultado do último run por id (taxa de sucesso, válidos,
+    status do download); quem chama decide de onde vem.
+    """
+    _check_kind(kind)
+    path = _path(config_dir, kind)
+    items = parse_items(kind, _read_lines(path))
+    changes = _last_changes(data_dir, kind)
+    counts = {state: 0 for state in STATES[kind]}
+    rows = []
+    for item in items:
+        counts[item.state] += 1
+        row = item.to_json()
+        change = changes.get(item.id)
+        row["updated_at"] = change.get("at", "") if change else ""
+        row["updated_by"] = change.get("actor", "") if change else ""
+        if stats and item.id in stats:
+            row["stats"] = dict(stats[item.id])
+        rows.append(row)
+    return {
+        "ok": True,
+        "kind": kind,
+        "file": FILES[kind],
+        "states": list(STATES[kind]),
+        "counts": counts,
+        "total": len(rows),
+        "modified_at": (
+            datetime.fromtimestamp(path.stat().st_mtime, timezone.utc).isoformat(
+                timespec="seconds"
+            )
+            if path.exists()
+            else ""
+        ),
+        "items": rows,
+    }
+
+
+# --- Escrita -------------------------------------------------------------------------
+def _write_lines(path: Path, lines: list[str]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists():
+        path.with_suffix(path.suffix + ".bak").write_bytes(path.read_bytes())
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write("\n".join(lines) + "\n")
+        os.replace(tmp, path)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+
+
+def _find(items: list[Item], item_id: str) -> Item:
+    for item in items:
+        if item.id == item_id:
+            return item
+    raise ConfigItemError(f"item não encontrado: {item_id}")
+
+
+def _check_duplicates(
+    kind: str, items: list[Item], fields: Mapping[str, str], skip: Item | None
+) -> None:
+    key = {"sources": "name", "blocked_hosts": "host", "filters": "pattern"}[kind]
+    for other in items:
+        if other is skip:
+            continue
+        if other.fields.get(key) == fields[key]:
+            raise ConfigItemError(f"já existe um item com este valor: {fields[key]}")
+        if kind == "sources" and other.fields.get("url") == fields["url"]:
+            raise ConfigItemError(f"a fonte {other.id} já usa esta URL")
+
+
+def apply(
+    kind: str,
+    config_dir: Path,
+    payload: Mapping[str, Any],
+    *,
+    data_dir: Path | None = None,
+    actor: str = "ui",
+) -> dict[str, Any]:
+    """Executa uma operação de item e devolve o item resultante.
+
+    ``payload["action"]``: ``add``, ``update``, ``state`` ou ``delete``.
+    """
+    _check_kind(kind)
+    action = str(payload.get("action", "")).strip()
+    path = _path(config_dir, kind)
+    lines = _read_lines(path)
+    items = parse_items(kind, lines)
+    raw_fields = payload.get("fields")
+    fields_in: Mapping[str, Any] = raw_fields if isinstance(raw_fields, Mapping) else {}
+    reason = " ".join(str(payload.get("reason", "")).split()).replace("|", "/")
+    state = str(payload.get("state", "")).strip()
+    before: dict[str, Any] | None = None
+
+    if action == "add":
+        fields = _VALIDATORS[kind](fields_in)
+        _check_duplicates(kind, items, fields, None)
+        state = state or _DEFAULT_STATE[kind]
+        if state not in STATES[kind]:
+            raise ConfigItemError(f"estado inválido: {state}")
+        if lines and lines[-1].strip() == "":
+            lines.pop()
+        lines.append(_format(kind, fields, state, reason))
+        item_id = next(iter(fields.values()))
+    else:
+        item = _find(items, str(payload.get("id", "")))
+        before = item.to_json()
+        item_id = item.id
+        index = item.line - 1
+        if action == "delete":
+            del lines[index]
+        elif action == "update":
+            merged = {**item.fields, **{k: str(v) for k, v in fields_in.items()}}
+            fields = _VALIDATORS[kind](merged)
+            _check_duplicates(kind, items, fields, item)
+            keep_reason = reason
+            if not keep_reason and item.state == "quarantine":
+                keep_reason = item.reason
+            elif not keep_reason and item.reason.startswith("reativado: "):
+                # Editar uma fonte ativa não apaga a nota de reativação.
+                detail = item.reason.removeprefix("reativado: ")
+                keep_reason = f"reativado: {item.state_date}: {detail}"
+            lines[index] = _format(kind, fields, item.state, keep_reason)
+            item_id = next(iter(fields.values()))
+        elif action == "state":
+            if state not in STATES[kind]:
+                raise ConfigItemError(f"estado inválido: {state}")
+            if (
+                kind == "sources"
+                and state == "active"
+                and item.state != "active"
+                and not reason
+            ):
+                today = datetime.now(timezone.utc).astimezone().strftime("%Y-%m-%d")
+                reason = f"reativado: {today}: manual"
+            elif kind == "sources" and state == "active" and reason:
+                today = datetime.now(timezone.utc).astimezone().strftime("%Y-%m-%d")
+                reason = f"reativado: {today}: {reason}"
+            fields = dict(item.fields)
+            if kind == "blocked_hosts" and reason:
+                fields["note"] = reason
+            lines[index] = _format(kind, fields, state, reason)
+        else:
+            raise ConfigItemError(f"ação desconhecida: {action or '(vazia)'}")
+
+    _write_lines(path, lines)
+    after_items = parse_items(kind, lines)
+    after = next((i.to_json() for i in after_items if i.id == item_id), None)
+    _audit(
+        data_dir,
+        {
+            "kind": kind,
+            "action": action,
+            "id": item_id,
+            "actor": actor,
+            "before": before,
+            "after": after,
+        },
+    )
+    return {"ok": True, "kind": kind, "action": action, "id": item_id, "item": after}

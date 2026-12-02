@@ -1,0 +1,1 @@
+StreamWorks 1.20.0 traz o ícone novo, quadrado e igual em todas as telas, e uma biblioteca corrigida contra uma falha de segurança da guava. No servidor, as playlists ganharam recortes por país, idioma e gênero, e fontes, filtros e hosts bloqueados passam a ser editados item a item, sem reinstalar nada.

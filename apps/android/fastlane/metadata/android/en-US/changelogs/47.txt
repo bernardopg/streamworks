@@ -1,0 +1,1 @@
+StreamWorks 1.20.0 brings the new icon, square and identical on every screen, and a library patched against a guava security advisory. On the server, playlists gained cuts by country, language and genre, and sources, filters and blocked hosts are now edited item by item, with no redeploy.

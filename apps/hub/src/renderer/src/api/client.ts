@@ -617,6 +617,79 @@ export async function saveRuntimeSettings(env: Record<string, string>): Promise<
   return post('/api/runtime-settings', { env })
 }
 
+// ── Itens de configuração (fontes, hosts bloqueados e filtros) ───────────────
+
+export type ConfigItemKind = 'sources' | 'blocked_hosts' | 'filters'
+
+export interface ConfigItemStats {
+  valid?: number | null
+  invalid?: number | null
+  tested?: number | null
+  success_rate?: number | null
+  score?: number | null
+  fetch_status?: string | null
+  lines?: number | null
+}
+
+export interface ConfigItem {
+  id: string
+  line: number
+  state: string
+  reason: string
+  /** Data (AAAA-MM-DD) citada na nota do estado, quando existe. */
+  state_date: string
+  /** Estado gravado pela automação (quarentena ou bloqueio automático). */
+  auto: boolean
+  /** Última mudança feita pela UI, em ISO 8601. */
+  updated_at: string
+  updated_by: string
+  stats?: ConfigItemStats
+  name?: string
+  url?: string
+  group?: string
+  notes?: string
+  host?: string
+  note?: string
+  expires?: string
+  streams?: string
+  pattern?: string
+}
+
+export interface ConfigItemsResponse {
+  ok: boolean
+  kind: ConfigItemKind
+  file: string
+  states: string[]
+  counts: Record<string, number>
+  total: number
+  modified_at: string
+  items: ConfigItem[]
+  error?: string
+}
+
+export interface ConfigItemAction {
+  action: 'add' | 'update' | 'state' | 'delete'
+  id?: string
+  state?: string
+  reason?: string
+  fields?: Record<string, string>
+}
+
+export interface ConfigItemResult {
+  ok: boolean
+  id?: string
+  item?: ConfigItem | null
+  error?: string
+}
+
+export async function getConfigItems(kind: ConfigItemKind): Promise<ConfigItemsResponse> {
+  return get(`/api/config-items?kind=${kind}`)
+}
+
+export async function applyConfigItem(kind: ConfigItemKind, action: ConfigItemAction): Promise<ConfigItemResult> {
+  return post('/api/config-items', { kind, ...action })
+}
+
 export async function saveConfig(
   name: ConfigName,
   content: unknown,

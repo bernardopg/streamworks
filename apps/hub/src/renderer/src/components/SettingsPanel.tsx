@@ -2,6 +2,8 @@ import { useState, useEffect, useCallback } from 'react'
 import { getConfig, saveConfig } from '@/api/client'
 import type { ConfigName } from '@/api/client'
 import RuntimeSettingsForm from './RuntimeSettingsForm'
+import ConfigListPanel from './ConfigListPanel'
+import type { ConfigItemKind } from '@/api/client'
 import DeviceTokensPanel from './DeviceTokensPanel'
 import { deferEffect } from '@/lib/deferEffect'
 
@@ -244,6 +246,23 @@ function DesktopSettings() {
   )
 }
 
+/** Lista de itens por padrão; o editor de texto fica como modo avançado. */
+function ConfigItemsTab({ kind, backendReady }: { kind: ConfigItemKind; backendReady: boolean }) {
+  const [raw, setRaw] = useState(false)
+  return (
+    <div className="space-y-4">
+      {raw
+        ? <ConfigEditor config={kind} format="text" backendReady={backendReady} />
+        : <ConfigListPanel kind={kind} backendReady={backendReady} />}
+      <div className="border-t border-white/5 pt-3">
+        <button type="button" onClick={() => setRaw(value => !value)} className="btn-ghost min-h-11 text-xs">
+          {raw ? 'Voltar para a lista' : 'Editar como texto (avançado)'}
+        </button>
+      </div>
+    </div>
+  )
+}
+
 export default function SettingsPanel({ backendReady }: Props) {
   const [tab, setTab] = useState<Tab>('ajustes')
   const current = TABS.find(t => t.id === tab)!
@@ -252,7 +271,7 @@ export default function SettingsPanel({ backendReady }: Props) {
     <section className="mx-[var(--page-pad)] my-5 space-y-5 desktop:my-7">
       <header>
         <h1 className="text-xl font-black tracking-tight text-ink-50">Configurações</h1>
-        <p className="text-sm text-ink-500">Edite a config do pipeline, fontes e filtros. Alterações gravam direto nos arquivos (com backup).</p>
+        <p className="text-sm text-ink-500">Ajustes do pipeline, fontes, filtros e hosts bloqueados. As mudanças valem no próximo run, sem deploy, e cada arquivo guarda um backup.</p>
       </header>
 
       <div className="rounded-2xl border border-white/10 bg-[#0A0A14]/88 shadow-card backdrop-blur-2xl">
@@ -278,7 +297,9 @@ export default function SettingsPanel({ backendReady }: Props) {
               ? <DesktopSettings />
               : tab === 'aparelhos'
                 ? <DeviceTokensPanel backendReady={backendReady} />
-                : current.config && <ConfigEditor config={current.config} format={current.format} backendReady={backendReady} />}
+                : current.config === 'sources' || current.config === 'filters' || current.config === 'blocked_hosts'
+                  ? <ConfigItemsTab key={current.config} kind={current.config} backendReady={backendReady} />
+                  : current.config && <ConfigEditor config={current.config} format={current.format} backendReady={backendReady} />}
         </div>
       </div>
     </section>

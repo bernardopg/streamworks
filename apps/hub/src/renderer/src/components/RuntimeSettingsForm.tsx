@@ -33,8 +33,11 @@ function Field({ setting, value, base, onChange }: {
   if (setting.kind === 'bool') {
     const checked = overridden ? isTrue(value) : isTrue(base)
     control = (
-      <input id={id} type="checkbox" checked={checked} className="h-5 w-5 accent-violet-500"
-        onChange={e => onChange(e.target.checked ? '1' : '0')} />
+      <label className={`relative inline-flex h-7 w-12 flex-shrink-0 cursor-pointer items-center rounded-full transition ${checked ? 'bg-violet-500' : 'bg-white/10'}`}>
+        <input id={id} type="checkbox" role="switch" checked={checked} className="sr-only"
+          onChange={e => onChange(e.target.checked ? '1' : '0')} />
+        <span className={`h-5 w-5 rounded-full bg-white shadow transition-transform ${checked ? 'translate-x-6' : 'translate-x-1'}`} />
+      </label>
     )
   } else if (setting.kind === 'choice') {
     control = (
@@ -61,6 +64,12 @@ function Field({ setting, value, base, onChange }: {
         </label>
         <p className="mt-0.5 font-mono text-[10px] text-ink-500">{setting.key}</p>
         {setting.help && <p className="mt-1 text-xs text-ink-500">{setting.help}</p>}
+        <p className="mt-1 text-[11px] text-ink-600">
+          {overridden
+            ? `Definido aqui${base ? `; o .env diz ${base}` : ''}.`
+            : base ? `Herdado do .env: ${base}.` : 'Sem ajuste: vale o padrão do código.'}
+          {setting.minimum != null && setting.maximum != null && ` Entre ${setting.minimum} e ${setting.maximum}.`}
+        </p>
         {error && <p className="mt-1 text-xs text-red-300">{error}</p>}
       </div>
       <div className="flex items-center gap-2">
@@ -80,6 +89,7 @@ export default function RuntimeSettingsForm({ backendReady }: { backendReady: bo
   const [draft, setDraft] = useState<Record<string, string>>({})
   const [saving, setSaving] = useState(false)
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null)
+  const [query, setQuery] = useState('')
 
   const load = useCallback(async () => {
     if (!backendReady) return
@@ -96,10 +106,14 @@ export default function RuntimeSettingsForm({ backendReady }: { backendReady: bo
   useEffect(() => deferEffect(load), [load])
 
   const groups = useMemo(() => {
+    const needle = query.trim().toLowerCase()
     const out = new Map<string, RuntimeSetting[]>()
-    for (const s of data?.settings ?? []) out.set(s.group, [...(out.get(s.group) ?? []), s])
+    for (const s of data?.settings ?? []) {
+      if (needle && !`${s.label} ${s.key} ${s.help} ${s.group}`.toLowerCase().includes(needle)) continue
+      out.set(s.group, [...(out.get(s.group) ?? []), s])
+    }
     return [...out]
-  }, [data])
+  }, [data, query])
 
   const dirty = data != null && JSON.stringify(Object.entries(draft).filter(([, v]) => v !== '').sort())
     !== JSON.stringify(Object.entries(data.values).sort())
@@ -151,17 +165,31 @@ export default function RuntimeSettingsForm({ backendReady }: { backendReady: bo
           msg.ok ? 'border-emerald-400/20 bg-emerald-400/[0.06] text-emerald-200' : 'border-red-400/20 bg-red-400/[0.06] text-red-300'
         }`}>{msg.text}</div>
       )}
-      {groups.map(([group, settings]) => (
-        <section key={group} className="rounded-xl border border-white/10 bg-white/[0.025] px-4">
-          <h3 className="pt-3 text-[11px] font-bold uppercase tracking-wider text-ink-500">{group}</h3>
-          <div className="divide-y divide-white/5">
-            {settings.map(s => (
-              <Field key={s.key} setting={s} value={draft[s.key] ?? ''} base={data.base[s.key]}
-                onChange={v => setDraft(prev => ({ ...prev, [s.key]: v }))} />
-            ))}
-          </div>
-        </section>
-      ))}
+      <input type="search" value={query} onChange={e => setQuery(e.target.value)}
+        placeholder="Buscar ajuste por nome ou chave" aria-label="Buscar ajuste" className={`${inputClass} min-h-11`} />
+      {groups.length === 0 && (
+        <p className="rounded-xl border border-dashed border-white/10 px-4 py-8 text-center text-sm text-ink-500">Nenhum ajuste para esta busca.</p>
+      )}
+      {groups.map(([group, settings]) => {
+        const adjusted = settings.filter(s => (draft[s.key] ?? '') !== '').length
+        return (
+          <details key={group} open className="group rounded-xl border border-white/10 bg-white/[0.025] px-4">
+            <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 py-2 [&::-webkit-details-marker]:hidden">
+              <h3 className="text-[11px] font-bold uppercase tracking-wider text-ink-400">{group}</h3>
+              <span className="text-[11px] text-ink-500">
+                {adjusted > 0 ? `${adjusted} de ${settings.length} ajustados` : `${settings.length} ${settings.length === 1 ? 'ajuste' : 'ajustes'}`}
+                <span className="ml-2 inline-block transition-transform group-open:rotate-180" aria-hidden="true">▾</span>
+              </span>
+            </summary>
+            <div className="divide-y divide-white/5 border-t border-white/5">
+              {settings.map(s => (
+                <Field key={s.key} setting={s} value={draft[s.key] ?? ''} base={data.base[s.key]}
+                  onChange={v => setDraft(prev => ({ ...prev, [s.key]: v }))} />
+              ))}
+            </div>
+          </details>
+        )
+      })}
     </div>
   )
 }

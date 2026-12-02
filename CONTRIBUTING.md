@@ -7,6 +7,9 @@ Ao participar, siga o [Código de Conduta](CODE_OF_CONDUCT.md) e não inclua
 playlists, credenciais, URLs privadas, keystores ou dados pessoais no Git.
 Vulnerabilidades devem seguir a [Política de Segurança](SECURITY.md).
 
+Issues, discussões e pull requests em inglês são bem-vindos (*English is
+welcome*); a documentação é mantida em português do Brasil.
+
 ## Antes de começar
 
 1. Pesquise as [issues existentes](https://github.com/bernardopg/streamworks/issues).
@@ -64,6 +67,9 @@ cd ../android
 ## Pull requests
 
 - Explique o problema, a solução, os riscos e como a mudança foi testada.
+- Funcionalidade nova entra com testes automatizados no mesmo pull request;
+  correção de bug entra com o teste que reproduz a falha. O gate de cobertura
+  (93% no Python) reprova código novo sem teste.
 - Relacione a issue correspondente e atualize documentação e changelog quando
   houver impacto para usuários.
 - Inclua capturas somente quando ajudarem a revisar uma mudança visual.

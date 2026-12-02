@@ -317,6 +317,7 @@ from iptv_playback_headers import playback_headers
 from iptv_vod_catalog import VodCatalog  # noqa: E402
 import hub_guide  # noqa: E402
 import device_tokens  # noqa: E402
+import config_entities  # noqa: E402
 import hub_preferences  # noqa: E402
 import runtime_settings  # noqa: E402
 from control_room_overview import operations_overview, preset_catalog  # noqa: E402
@@ -3336,6 +3337,7 @@ _MUTATING_PATHS = {
     "/api/validate",
     "/api/cancel",
     "/api/config/save",
+    "/api/config-items",
     "/api/runtime-settings",
     "/api/run-history/activate",
     "/api/preferences",
@@ -5934,6 +5936,29 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                 )
                 return
 
+            if parsed.path == "/api/config-items":
+                query = parse_qs(parsed.query)
+                kind = query.get("kind", [""])[0].strip()
+                if query.get("audit", [""])[0] == "1":
+                    json_response(
+                        self,
+                        {
+                            "ok": True,
+                            "kind": kind,
+                            "changes": config_entities.read_audit(DATA_DIR, kind),
+                        },
+                        cache_control="no-store",
+                    )
+                    return
+                result = _config_items_payload(kind)
+                json_response(
+                    self,
+                    result,
+                    status=200 if result["ok"] else 400,
+                    cache_control="no-store",
+                )
+                return
+
             if parsed.path.startswith("/api/config/"):
                 name = parsed.path[len("/api/config/") :].strip("/")
                 json_response(self, _config_payload(name))
@@ -6206,6 +6231,22 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                     json_response(self, result, status=200 if result["ok"] else 400)
                     return
 
+                if parsed.path == "/api/config-items":
+                    try:
+                        result = config_entities.apply(
+                            str(payload.get("kind", "")).strip(),
+                            CONFIG_DIR,
+                            payload,
+                            data_dir=DATA_DIR,
+                        )
+                    except config_entities.ConfigItemError as exc:
+                        json_response(
+                            self, {"ok": False, "error": str(exc)}, status=400
+                        )
+                        return
+                    json_response(self, result)
+                    return
+
                 if parsed.path == "/api/config/save":
                     name = str(payload.get("name", "")).strip()
                     result = _save_config(
@@ -6261,6 +6302,46 @@ def _kodi_build_root() -> Path:
             str(Path.home() / "git-clones" / "xbmc" / "addons-omega"),
         )
     ).expanduser()
+
+
+def _source_run_stats() -> dict[str, dict[str, object]]:
+    """Resultado do último run por fonte: validação e download.
+
+    Lido do ``latest.json`` a cada chamada (o arquivo muda a cada run). O
+    ranking usa o nome da fonte como aparece no ``sources.txt``.
+    """
+    try:
+        stats = json.loads(LATEST_STATS_FILE.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    result: dict[str, dict[str, object]] = {}
+    validation = stats.get("validation") if isinstance(stats, dict) else None
+    ranking = validation.get("source_ranking") if isinstance(validation, dict) else []
+    for row in ranking if isinstance(ranking, list) else []:
+        if isinstance(row, dict) and row.get("source"):
+            result[str(row["source"])] = {
+                key: row.get(key)
+                for key in ("valid", "invalid", "tested", "success_rate", "score")
+            }
+    fetch = stats.get("fetch") if isinstance(stats, dict) else []
+    for row in fetch if isinstance(fetch, list) else []:
+        if isinstance(row, dict) and row.get("name"):
+            entry = result.setdefault(str(row["name"]), {})
+            entry["fetch_status"] = row.get("status")
+            entry["lines"] = row.get("lines")
+    return result
+
+
+def _config_items_payload(kind: str) -> dict:
+    try:
+        return config_entities.list_items(
+            kind,
+            CONFIG_DIR,
+            data_dir=DATA_DIR,
+            stats=_source_run_stats() if kind == "sources" else None,
+        )
+    except config_entities.ConfigItemError as exc:
+        return {"ok": False, "error": str(exc)}
 
 
 def _config_payload(name: str) -> dict:

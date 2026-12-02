@@ -1,0 +1,444 @@
+"""Fontes, hosts bloqueados e filtros como itens editáveis."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+import config_entities as ce
+import control_room_server as crs
+from test_control_room_http_contracts import payload, request, server_for
+
+SOURCES = """# name|url|group|notes
+# ════════ BRASIL ════════
+
+iptv-org-br|https://raw.githubusercontent.com/iptv-org/iptv/master/streams/br.m3u|country/br/official|BRASIL abertos
+br-pluto|https://example.org/br_pluto.m3u|country/br/fast|Pluto (reativado 2026-09-04: amostra 4/12 ok)
+# br-tenorio|https://example.org/t.m3u|country/br/community|tenorio (quarentena: 2% valido, cofre 12 2026-05-20)
+# br-velho|https://example.org/velho.m3u|country/br/community|desligada à mão
+# só um comentário qualquer
+"""
+HOSTS = """# Hosts bloqueados na etapa normalize.
+# Uma entrada por linha; comentario inline com '#'.
+
+xown.site                # 663 streams, 0% ok
+www.goodiptv.club  # auto: colapso 759->1 (2026-09-05 expira 2026-09-19)
+# liberado.example.com  # voltou a responder
+10.16.100.202
+"""
+FILTERS = """# Regex patterns usados para remover lixo
+example\\.com
+#off test\\s*stream
+"""
+
+
+@pytest.fixture()
+def cfg(tmp_path: Path) -> Path:
+    (tmp_path / "sources.txt").write_text(SOURCES, encoding="utf-8")
+    (tmp_path / "blocked_hosts.txt").write_text(HOSTS, encoding="utf-8")
+    (tmp_path / "filters.txt").write_text(FILTERS, encoding="utf-8")
+    return tmp_path
+
+
+def _by_id(result: dict) -> dict[str, dict]:
+    return {item["id"]: item for item in result["items"]}
+
+
+def test_sources_are_parsed_with_state_reason_and_date(cfg: Path) -> None:
+    result = ce.list_items("sources", cfg)
+    items = _by_id(result)
+    assert list(items) == ["iptv-org-br", "br-pluto", "br-tenorio", "br-velho"]
+    assert result["counts"] == {"active": 2, "quarantine": 1, "disabled": 1}
+    assert result["total"] == 4 and result["modified_at"]
+    assert items["iptv-org-br"]["group"] == "country/br/official"
+    pluto = items["br-pluto"]
+    assert pluto["state"] == "active" and pluto["state_date"] == "2026-09-04"
+    assert pluto["reason"] == "reativado: amostra 4/12 ok" and pluto["notes"] == "Pluto"
+    tenorio = items["br-tenorio"]
+    assert tenorio["state"] == "quarantine" and tenorio["auto"] is True
+    assert tenorio["state_date"] == "2026-05-20" and tenorio["notes"] == "tenorio"
+    assert items["br-velho"]["state"] == "disabled"
+
+
+def test_stacked_state_notes_do_not_leak_into_the_description(tmp_path: Path) -> None:
+    (tmp_path / "sources.txt").write_text(
+        "# br-billy|https://example.org/b.m3u|country/br/community|Billy "
+        "(reativado 2026-10-23: amostra 3/12 ok) "
+        "(quarentena: 6% valido, cofre 12 2026-10-30)\n",
+        encoding="utf-8",
+    )
+    item = ce.list_items("sources", tmp_path)["items"][0]
+    assert item["notes"] == "Billy" and item["state"] == "quarantine"
+    assert item["state_date"] == "2026-10-30"
+    ce.apply(
+        "sources", tmp_path, {"action": "state", "id": "br-billy", "state": "active"}
+    )
+    line = (tmp_path / "sources.txt").read_text(encoding="utf-8").strip()
+    assert line.startswith("br-billy|") and line.count("(") == 1
+    assert "(reativado 20" in line and line.endswith(": manual)")
+
+
+def test_hosts_and_filters_are_parsed(cfg: Path) -> None:
+    hosts = _by_id(ce.list_items("blocked_hosts", cfg))
+    assert list(hosts) == [
+        "xown.site",
+        "www.goodiptv.club",
+        "liberado.example.com",
+        "10.16.100.202",
+    ]
+    assert hosts["xown.site"]["streams"] == "663"
+    auto = hosts["www.goodiptv.club"]
+    assert auto["auto"] is True and auto["expires"] == "2026-09-19"
+    assert auto["state_date"] == "2026-09-05"
+    assert hosts["liberado.example.com"]["state"] == "ignored"
+    filters = ce.list_items("filters", cfg)
+    assert filters["counts"] == {"active": 1, "disabled": 1}
+    assert _by_id(filters)["test\\s*stream"]["state"] == "disabled"
+
+
+def test_missing_file_and_unknown_kind(tmp_path: Path) -> None:
+    empty = ce.list_items("filters", tmp_path)
+    assert empty["items"] == [] and empty["modified_at"] == ""
+    with pytest.raises(ce.ConfigItemError, match="desconhecido"):
+        ce.list_items("epgs", tmp_path)
+    assert ce.read_audit(tmp_path) == []
+
+
+def test_add_update_state_and_delete_keep_the_rest_of_the_file(
+    cfg: Path, tmp_path: Path
+) -> None:
+    data = tmp_path / "data"
+    added = ce.apply(
+        "sources",
+        cfg,
+        {
+            "action": "add",
+            "fields": {
+                "name": "br-nova",
+                "url": "https://example.org/nova.m3u",
+                "group": "country/br/community",
+                "notes": "  lista   nova ",
+            },
+        },
+        data_dir=data,
+    )
+    assert added["item"]["notes"] == "lista nova" and added["item"]["state"] == "active"
+    text = (cfg / "sources.txt").read_text(encoding="utf-8")
+    assert text.startswith("# name|url|group|notes\n# ════════ BRASIL ════════\n")
+    assert "# só um comentário qualquer\n" in text
+    assert text.endswith(
+        "br-nova|https://example.org/nova.m3u|country/br/community|lista nova\n"
+    )
+    assert (cfg / "sources.txt.bak").read_text(encoding="utf-8") == SOURCES
+
+    ce.apply(
+        "sources",
+        cfg,
+        {"action": "update", "id": "br-pluto", "fields": {"notes": "Pluto TV"}},
+        data_dir=data,
+    )
+    pluto = _by_id(ce.list_items("sources", cfg, data_dir=data))["br-pluto"]
+    # Editar não apaga a nota de reativação.
+    assert pluto["notes"] == "Pluto TV" and pluto["state_date"] == "2026-09-04"
+    assert pluto["updated_at"] and pluto["updated_by"] == "ui"
+
+    quarantined = ce.apply(
+        "sources",
+        cfg,
+        {"action": "state", "id": "br-nova", "state": "quarantine", "reason": "fora"},
+        data_dir=data,
+    )
+    assert quarantined["item"]["state"] == "quarantine"
+    assert quarantined["item"]["reason"].startswith("fora 20")
+    line = (cfg / "sources.txt").read_text(encoding="utf-8").splitlines()[-1]
+    assert line.startswith("# br-nova|") and "(quarentena: fora 20" in line
+
+    revived = ce.apply(
+        "sources", cfg, {"action": "state", "id": "br-tenorio", "state": "active"}
+    )
+    assert revived["item"]["state"] == "active"
+    assert revived["item"]["reason"] == "reativado: manual"
+    with_reason = ce.apply(
+        "sources",
+        cfg,
+        {"action": "state", "id": "br-velho", "state": "active", "reason": "voltou"},
+    )
+    assert with_reason["item"]["reason"] == "reativado: voltou"
+    disabled = ce.apply(
+        "sources", cfg, {"action": "state", "id": "br-velho", "state": "disabled"}
+    )
+    assert disabled["item"]["state"] == "disabled"
+
+    ce.apply("sources", cfg, {"action": "delete", "id": "br-nova"}, data_dir=data)
+    assert "br-nova" not in _by_id(ce.list_items("sources", cfg))
+    audit = ce.read_audit(data, "sources")
+    assert [record["action"] for record in audit] == [
+        "delete",
+        "state",
+        "update",
+        "add",
+    ]
+    assert audit[0]["after"] is None and audit[0]["before"]["id"] == "br-nova"
+    assert ce.read_audit(data, "filters") == []
+    assert len(ce.read_audit(data, limit=2)) == 2
+
+
+def test_hosts_and_filters_operations(cfg: Path) -> None:
+    added = ce.apply(
+        "blocked_hosts",
+        cfg,
+        {
+            "action": "add",
+            "fields": {"host": "https://Ruim.Example.com:8080/x", "note": "morto # ok"},
+        },
+    )
+    assert added["id"] == "ruim.example.com"
+    assert added["item"]["note"] == "morto ok" and added["item"]["state"] == "blocked"
+    bare = ce.apply(
+        "blocked_hosts", cfg, {"action": "add", "fields": {"host": "sem.nota.tv"}}
+    )
+    assert bare["item"]["note"] == ""
+    ignored = ce.apply(
+        "blocked_hosts",
+        cfg,
+        {"action": "state", "id": "xown.site", "state": "ignored", "reason": "testar"},
+    )
+    assert ignored["item"]["state"] == "ignored" and ignored["item"]["note"] == "testar"
+    assert "# xown.site  # testar" in (cfg / "blocked_hosts.txt").read_text("utf-8")
+    back = ce.apply(
+        "blocked_hosts", cfg, {"action": "state", "id": "xown.site", "state": "blocked"}
+    )
+    assert back["item"]["state"] == "blocked"
+
+    ce.apply("filters", cfg, {"action": "add", "fields": {"pattern": "placeholder"}})
+    off = ce.apply(
+        "filters", cfg, {"action": "state", "id": "placeholder", "state": "disabled"}
+    )
+    assert off["item"]["state"] == "disabled"
+    assert "#off placeholder\n" in (cfg / "filters.txt").read_text("utf-8")
+    renamed = ce.apply(
+        "filters",
+        cfg,
+        {"action": "update", "id": "placeholder", "fields": {"pattern": "sample"}},
+    )
+    assert renamed["id"] == "sample" and renamed["item"]["state"] == "disabled"
+
+
+@pytest.mark.parametrize(
+    ("kind", "payload_", "message"),
+    [
+        (
+            "sources",
+            {"action": "add", "fields": {"name": "x y", "url": "https://a/b"}},
+            "nome inválido",
+        ),
+        (
+            "sources",
+            {"action": "add", "fields": {"name": "ok", "url": "ftp://a/b"}},
+            "http://",
+        ),
+        (
+            "sources",
+            {
+                "action": "add",
+                "fields": {
+                    "name": "ok",
+                    "url": "https://github.com/a/b/blob/main/x.m3u",
+                },
+            },
+            "raw",
+        ),
+        (
+            "sources",
+            {"action": "add", "fields": {"name": "ok", "url": "https://a/b|c"}},
+            "não pode conter",
+        ),
+        (
+            "sources",
+            {
+                "action": "add",
+                "fields": {"name": "ok", "url": "https://a/b", "group": "a b"},
+            },
+            "grupo inválido",
+        ),
+        (
+            "sources",
+            {"action": "add", "fields": {"name": "br-pluto", "url": "https://novo/x"}},
+            "já existe",
+        ),
+        (
+            "sources",
+            {
+                "action": "add",
+                "fields": {"name": "outra", "url": "https://example.org/br_pluto.m3u"},
+            },
+            "já usa esta URL",
+        ),
+        (
+            "sources",
+            {
+                "action": "add",
+                "state": "blocked",
+                "fields": {"name": "ok", "url": "https://a/b"},
+            },
+            "estado inválido",
+        ),
+        (
+            "sources",
+            {"action": "state", "id": "br-pluto", "state": "x"},
+            "estado inválido",
+        ),
+        ("sources", {"action": "update", "id": "nao-existe"}, "não encontrado"),
+        ("sources", {"action": "explodir", "id": "br-pluto"}, "ação desconhecida"),
+        ("sources", {"id": "br-pluto"}, "ação desconhecida"),
+        (
+            "blocked_hosts",
+            {"action": "add", "fields": {"host": "sem ponto"}},
+            "host inválido",
+        ),
+        (
+            "blocked_hosts",
+            {"action": "add", "fields": {"host": "xown.site"}},
+            "já existe",
+        ),
+        ("filters", {"action": "add", "fields": {"pattern": ""}}, "vazia"),
+        ("filters", {"action": "add", "fields": {"pattern": "#x"}}, "'#'"),
+        ("filters", {"action": "add", "fields": {"pattern": "a\nb"}}, "uma linha"),
+        (
+            "filters",
+            {"action": "add", "fields": {"pattern": "(aberto"}},
+            "regular inválida",
+        ),
+        ("epgs", {"action": "add"}, "desconhecido"),
+    ],
+)
+def test_invalid_operations_are_rejected_without_touching_the_file(
+    cfg: Path, kind: str, payload_: dict, message: str
+) -> None:
+    before = {
+        name: (cfg / name).read_text(encoding="utf-8") for name in ce.FILES.values()
+    }
+    with pytest.raises(ce.ConfigItemError, match=message):
+        ce.apply(kind, cfg, payload_)
+    after = {
+        name: (cfg / name).read_text(encoding="utf-8") for name in ce.FILES.values()
+    }
+    assert after == before
+
+
+def test_github_blob_check_compares_the_exact_host(cfg: Path) -> None:
+    """Só github.com recusa /blob/; domínio parecido ou citado no caminho passa."""
+    for index, url in enumerate(
+        [
+            "https://github.com.exemplo.net/a/blob/x.m3u",
+            "https://exemplo.net/github.com/a/blob/x.m3u",
+            "https://raw.githubusercontent.com/a/b/main/blob/x.m3u",
+        ]
+    ):
+        ce.apply(
+            "sources",
+            cfg,
+            {"action": "add", "fields": {"name": f"ok-{index}", "url": url}},
+        )
+    with pytest.raises(ce.ConfigItemError, match="raw"):
+        ce.apply(
+            "sources",
+            cfg,
+            {
+                "action": "add",
+                "fields": {
+                    "name": "pagina",
+                    "url": "https://WWW.GitHub.com/a/b/blob/m/x.m3u",
+                },
+            },
+        )
+
+
+def test_duplicate_lines_stay_editable_and_bad_audit_lines_are_skipped(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "filters.txt").write_text("a\na\n", encoding="utf-8")
+    assert [item["id"] for item in ce.list_items("filters", tmp_path)["items"]] == [
+        "a",
+        "a@2",
+    ]
+    ce.apply("filters", tmp_path, {"action": "delete", "id": "a@2"})
+    assert (tmp_path / "filters.txt").read_text(encoding="utf-8") == "a\n"
+    data = tmp_path / "data"
+    data.mkdir()
+    (data / ce.AUDIT_FILE).write_text('lixo\n[1]\n{"kind": "filters", "id": "a"}\n')
+    assert ce.read_audit(data) == [{"kind": "filters", "id": "a"}]
+
+
+def test_write_failure_leaves_no_temp_file(cfg: Path, monkeypatch) -> None:
+    def boom(*_args, **_kwargs):
+        raise OSError("disco cheio")
+
+    monkeypatch.setattr(ce.os, "replace", boom)
+    with pytest.raises(OSError, match="disco cheio"):
+        ce.apply("filters", cfg, {"action": "add", "fields": {"pattern": "novo"}})
+    assert [path.name for path in cfg.glob(".filters.txt.*")] == []
+
+
+def test_stats_are_joined_by_id(cfg: Path) -> None:
+    result = ce.list_items(
+        "sources", cfg, stats={"br-pluto": {"success_rate": 81.5, "valid": 40}}
+    )
+    items = _by_id(result)
+    assert items["br-pluto"]["stats"] == {"success_rate": 81.5, "valid": 40}
+    assert "stats" not in items["iptv-org-br"]
+
+
+def test_config_items_http_endpoints(cfg: Path, monkeypatch, tmp_path: Path) -> None:
+    data = tmp_path / "data"
+    stats_file = tmp_path / "latest.json"
+    stats_file.write_text(
+        json.dumps(
+            {
+                "validation": {
+                    "source_ranking": [
+                        {"source": "br-pluto", "valid": 9, "success_rate": 90.0},
+                        "lixo",
+                    ]
+                },
+                "fetch": [{"name": "br-pluto", "status": "ok", "lines": 30}, 3],
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(crs, "CONFIG_DIR", cfg)
+    monkeypatch.setattr(crs, "DATA_DIR", data)
+    monkeypatch.setattr(crs, "LATEST_STATS_FILE", stats_file)
+    with server_for() as (port, _store):
+        listed = payload(request(port, "GET", "/api/config-items?kind=sources")[2])
+        pluto = next(item for item in listed["items"] if item["id"] == "br-pluto")
+        assert pluto["stats"]["success_rate"] == 90.0
+        assert pluto["stats"]["fetch_status"] == "ok" and pluto["stats"]["lines"] == 30
+        status, _, body = request(port, "GET", "/api/config-items?kind=epgs")
+        assert status == 400 and payload(body)["ok"] is False
+
+        body_ = {"kind": "filters", "action": "add", "fields": {"pattern": "novo"}}
+        assert request(port, "POST", "/api/config-items", body_)[0] == 401
+        saved = payload(
+            request(port, "POST", "/api/config-items", body_, token=True)[2]
+        )
+        assert saved["ok"] is True and saved["item"]["pattern"] == "novo"
+        status, _, body = request(
+            port,
+            "POST",
+            "/api/config-items",
+            {"kind": "filters", "action": "add", "fields": {"pattern": "("}},
+            token=True,
+        )
+        assert status == 400 and "regular inválida" in payload(body)["error"]
+        audit = payload(
+            request(port, "GET", "/api/config-items?kind=filters&audit=1")[2]
+        )
+        assert [change["id"] for change in audit["changes"]] == ["novo"]
+
+    stats_file.write_text("{quebrado", encoding="utf-8")
+    assert crs._source_run_stats() == {}
+    stats_file.write_text("[]", encoding="utf-8")
+    assert crs._source_run_stats() == {}

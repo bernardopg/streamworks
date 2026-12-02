@@ -18,6 +18,31 @@ Altere pela GUI (`streamworks desktop → Configurações`) ou diretamente no ed
 
 ---
 
+## Edição pela interface
+
+Em **Operações → Configurações** do Hub, as abas Fontes, Filtros e Hosts
+bloqueados mostram cada linha como um item, com estado, motivo, data e, nas
+fontes, a taxa de sucesso e o download do último run. Dá para buscar, filtrar
+por estado, ordenar, adicionar, editar num card, ligar ou desligar, pôr em
+quarentena e apagar (com confirmação e desfazer). O texto cru continua
+disponível em "Editar como texto (avançado)".
+
+Os arquivos continuam sendo a fonte: a interface reescreve só a linha do item,
+preserva cabeçalhos e comentários, guarda um `.bak` e registra cada mudança em
+`data/config_audit.jsonl`. O pipeline, o scheduler e o bot do Telegram leem
+esses arquivos a cada uso, então a mudança vale no próximo run e no próximo
+comando, sem recriar contêiner.
+
+| Lista | Estados | Como fica no arquivo |
+| --- | --- | --- |
+| Fontes | ativa, quarentena, desligada | linha normal; `# linha (quarentena: motivo data)`; `# linha` |
+| Hosts bloqueados | bloqueado, liberado | `host  # motivo`; `# host  # motivo` |
+| Filtros | ativo, desligado | `regex`; `#off regex` |
+
+API: `GET /api/config-items?kind=sources|blocked_hosts|filters` (com
+`audit=1` devolve o histórico) e `POST /api/config-items` com `action`
+(`add`, `update`, `state` ou `delete`), atrás do token de controle.
+
 ## `config/sources.txt`
 
 Fontes diretas baixadas pelo fetch.

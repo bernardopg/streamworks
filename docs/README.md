@@ -35,6 +35,7 @@ contém somente instalação, visão geral e comandos de entrada.
 
 - [Como contribuir](../CONTRIBUTING.md) — ambiente, testes e pull requests.
 - [Política de segurança](../SECURITY.md) — versões suportadas e reporte privado.
+- [OpenSSF Best Practices](reference/openssf-best-practices.md) — respostas e evidências dos critérios do selo.
 - [Código de Conduta](../CODE_OF_CONDUCT.md) — comportamento e aplicação.
 - [Changelog](../CHANGELOG.md) — histórico em Keep a Changelog e SemVer.
 - [Licença MIT](../LICENSE) — termos de uso e distribuição.
