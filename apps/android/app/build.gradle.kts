@@ -187,3 +187,30 @@ dependencies {
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 }
+
+// Versões corrigidas para dependências transitivas com advisory aberto.
+// - guava: o media3-common traz 33.3.1-android para dentro do APK (alerta #9).
+// - androidLintTool: o lint do AGP roda com guava, Bouncy Castle,
+//   commons-lang3 e httpclient antigos (alertas #1, #2, #5, #6 e #7). Não vai
+//   para o APK, mas aparece no grafo de dependências.
+// As constraints só sobem versões; o classpath de build tem o mesmo ajuste em
+// ../build.gradle.kts.
+dependencies {
+    constraints {
+        implementation("com.google.guava:guava:33.8.0-android") {
+            because("GHSA de guava <= 33.7.1 (alerta Dependabot #9)")
+        }
+        listOf(
+            "com.google.guava:guava:33.8.0-jre",
+            "org.bouncycastle:bcprov-jdk18on:1.87",
+            "org.bouncycastle:bcpkix-jdk18on:1.87",
+            "org.bouncycastle:bcutil-jdk18on:1.87",
+            "org.apache.commons:commons-lang3:3.22.0",
+            "org.apache.httpcomponents:httpclient:4.5.14",
+        ).forEach { coordinate ->
+            add("androidLintTool", coordinate) {
+                because("advisories nas dependências do lint do AGP")
+            }
+        }
+    }
+}
