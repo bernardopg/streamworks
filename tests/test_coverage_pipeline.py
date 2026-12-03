@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import runpy
 import sqlite3
 import sys
@@ -535,11 +536,15 @@ def test_dedup_keeps_unreadable_duplicate(tmp_path, monkeypatch):
         return real_stat(self, *args, **kwargs)
 
     monkeypatch.setattr(Path, "stat", stat)
+    # No 3.11 ``Path.is_file`` passa por ``Path.stat`` e a falha vazaria antes
+    # do hash; no 3.14 ele usa ``os.path.isfile``. Fixar o 3.14 nos dois deixa
+    # o erro só no ``stat`` do perdedor, que é o ramo sob teste.
+    monkeypatch.setattr(Path, "is_file", lambda self: os.path.isfile(self))
     stats = pipeline._dedup_fetch_manifest(manifest)
     assert stats["duplicate_files_skipped"] == 0
     assert stats["duplicate_groups"] == []
     # O perdedor ilegível fica no disco e segue apontando para o próprio arquivo.
-    assert second.exists()
+    assert os.path.exists(second)
     assert manifest[1]["file"] == str(second)
 
 
