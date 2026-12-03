@@ -482,7 +482,9 @@ def test_module_bootstrap_adds_src_and_trusts_the_tailnet_host(monkeypatch) -> N
     monkeypatch.setenv("STREAMWORKS_TAILNET_HOSTNAME", " Host.Tailnet.ts.net ")
     namespace = runpy.run_path(crs.__file__, run_name="crs_bootstrap")
     assert sys.path[0] == src
-    assert "host.tailnet.ts.net" in namespace["_LOCAL_ORIGIN_HOSTS"]
+    # Igualdade de conjuntos: o env acrescenta exatamente o host normalizado.
+    added = namespace["_LOCAL_ORIGIN_HOSTS"] - crs._LOCAL_ORIGIN_HOSTS
+    assert added == {"host.tailnet.ts.net"}
 
     # Como script, o guard ``__main__`` entrega o controle ao ``main()``.
     monkeypatch.setattr(sys, "argv", ["control_room_server.py", "--help"])
