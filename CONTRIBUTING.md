@@ -69,7 +69,10 @@ cd ../android
 - Explique o problema, a solução, os riscos e como a mudança foi testada.
 - Funcionalidade nova entra com testes automatizados no mesmo pull request;
   correção de bug entra com o teste que reproduz a falha. O gate de cobertura
-  (93% no Python) reprova código novo sem teste.
+  (93% no Python) reprova código novo sem teste. A cobertura de todos os
+  componentes, os pisos e como medir localmente estão em
+  [COVERAGE.md](COVERAGE.md); o plano de testes e as tarefas, em
+  [`.tasks/`](.tasks/PLANNING.md).
 - Relacione a issue correspondente e atualize documentação e changelog quando
   houver impacto para usuários.
 - Inclua capturas somente quando ajudarem a revisar uma mudança visual.

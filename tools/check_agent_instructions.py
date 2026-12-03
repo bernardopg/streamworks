@@ -37,6 +37,14 @@ POINTERS = (
 CURSOR_RULES = ROOT / ".cursor" / "rules" / "streamworks.mdc"
 REQUIRED_FRONTMATTER = ("alwaysApply:", "description:")
 
+# Skills do projeto: ficam em .agents/skills/ (lido por Codex, Gemini,
+# opencode e afins) e aparecem em .claude/skills/ por link simbólico. O
+# AGENTS.md cita cada uma, para que agentes sem suporte a skills também a
+# encontrem.
+SKILLS_DIR = ROOT / ".agents" / "skills"
+CLAUDE_SKILLS_DIR = ROOT / ".claude" / "skills"
+SKILL_PREFIX = "streamworks-"
+
 
 def _read(path: Path) -> str:
     try:
@@ -90,11 +98,33 @@ def _check_cursor_rule() -> list[str]:
     return errors
 
 
+def _check_skills() -> list[str]:
+    errors: list[str] = []
+    canonical = _read(CANONICAL)
+    for skill in sorted(SKILLS_DIR.glob(f"{SKILL_PREFIX}*/SKILL.md")):
+        name = skill.parent.name
+        rel = skill.relative_to(ROOT).as_posix()
+        match = re.match(r"^---\n(.*?)\n---\n", _read(skill), flags=re.DOTALL)
+        if match is None or f"name: {name}" not in match.group(1):
+            errors.append(f"{rel}: frontmatter sem 'name: {name}'")
+        elif "description:" not in match.group(1):
+            errors.append(f"{rel}: frontmatter sem description")
+        if rel not in canonical:
+            errors.append(f"{CANONICAL.name}: não cita {rel}")
+        link = CLAUDE_SKILLS_DIR / name
+        if not link.is_symlink() or link.resolve() != skill.parent.resolve():
+            errors.append(
+                f"{link.relative_to(ROOT)}: precisa ser link para {skill.parent.relative_to(ROOT)}"
+            )
+    return errors
+
+
 def main() -> int:
     errors = _check_canonical()
     for pointer in POINTERS:
         errors.extend(_check_pointer(pointer))
     errors.extend(_check_cursor_rule())
+    errors.extend(_check_skills())
     if errors:
         for error in errors:
             print(error, file=sys.stderr)

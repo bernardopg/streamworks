@@ -184,6 +184,7 @@ O índice completo fica em [docs/README.md](docs/README.md).
 
 - **Testes:** mais de 2.400 testes Python com cobertura de branches acima de
   93%, testes do Hub (Vitest e Playwright) e do Android (unidade e emulador).
+  O estado medido de cada componente está em [Cobertura](COVERAGE.md).
 - **Gate único:** nada entra no `main` sem o check `CI ok`, com lint, tipos,
   testes, auditoria de dependências, varredura de segredos e CodeQL.
 - **Fuzzing:** os parsers que leem texto de terceiros rodam sob Atheris.

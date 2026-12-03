@@ -16,3 +16,9 @@ Resumo do que ele fixa (o detalhe está lá):
 
 A tabela de gates por tipo de mudança, as armadilhas que já quebraram o pipeline
 e as convenções do projeto ficam em `AGENTS.md`.
+
+Cobertura e tarefas: o estado real de cobertura de todos os componentes está
+em `COVERAGE.md`; o processo para medir, aumentar cobertura e registrar bugs
+achados por teste é a skill `.agents/skills/streamworks-test-coverage/SKILL.md`;
+o planejamento (épicos, tarefas `COV-*`, sprints) vive em `.tasks/` e é
+validado por `python tools/tasks_check.py check`.

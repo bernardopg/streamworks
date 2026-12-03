@@ -1,0 +1,226 @@
+# Cobertura de todos os componentes, medida no `main` e publicada.
+#
+# Roda toda noite (se entrou commit desde o último relatório) e sob demanda.
+# Não roda em PR: o gate de merge continua no `ci.yml` (pytest com
+# `--cov-fail-under=93` e os pisos do Vitest). Aqui o objetivo é o retrato
+# completo, com componentes que o gate não mede (tools/, Electron main,
+# Android), e a catraca de `tools/coverage/floors.json`.
+#
+# Publica:
+# - o resumo na página do run;
+# - o artifact `coverage-site` (relatório HTML, summary.json, merged.lcov);
+# - o mesmo site no GitHub Pages, com os badges do COVERAGE.md, quando a
+#   variável do repositório `COVERAGE_PAGES` vale `true` (Pages com origem
+#   "GitHub Actions"). Nenhum job faz push com o GITHUB_TOKEN.
+name: Coverage
+
+on:
+  schedule:
+    - cron: "41 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: coverage
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  changes:
+    name: Commits novos
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+      base: ${{ steps.check.outputs.base }}
+    steps:
+      - name: Commit medido pelo último relatório
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          base=$(gh run list -R "$GITHUB_REPOSITORY" -w coverage.yml --branch main \
+            --status success --limit 1 --json headSha -q '.[0].headSha // empty')
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+          if [ "$EVENT" = schedule ] && [ "$base" = "$GITHUB_SHA" ]; then
+            echo "Cobertura de $GITHUB_SHA já publicada."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  python:
+    name: Python (src e tools)
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-python-env
+      - run: tools/coverage/coverage_python.sh coverage/python
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-python
+          path: coverage/python
+          retention-days: 14
+
+  hub:
+    name: Hub (React e Electron)
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-hub
+      - run: tools/coverage/coverage_hub.sh coverage/hub
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-hub
+          path: coverage/hub
+          retention-days: 14
+
+  android:
+    name: Android (unitários)
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-android
+      - run: tools/coverage/coverage_android.sh coverage/android
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-android
+          path: coverage/android
+          retention-days: 14
+
+  report:
+    name: Relatório
+    needs: [changes, python, hub, android]
+    if: >-
+      !cancelled() && (needs.python.result == 'success' || needs.hub.result == 'success'
+      || needs.android.result == 'success')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      ratchet: ${{ steps.ratchet.outcome }}
+      complete: ${{ steps.build.outputs.complete }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # A catraca das linhas alteradas compara com o commit do último relatório.
+          fetch-depth: 0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: coverage-*
+          path: coverage
+      # Um coletor que falhou fica fora do resumo, que diz qual faltou. Pages e
+      # badges só publicam uma execução completa.
+      - name: Montar relatório
+        id: build
+        env:
+          PYTHON_RESULT: ${{ needs.python.result }}
+          HUB_RESULT: ${{ needs.hub.result }}
+          ANDROID_RESULT: ${{ needs.android.result }}
+        run: |
+          reports=()
+          [ -f coverage/coverage-python/python.lcov ] && reports+=(coverage/coverage-python/python.lcov)
+          [ -f coverage/coverage-hub/lcov.info ] && reports+=(coverage/coverage-hub/lcov.info@apps/hub)
+          [ -f coverage/coverage-android/android-unit.xml ] && reports+=(coverage/coverage-android/android-unit.xml)
+          python3 tools/coverage/coverage_report.py coverage/site "${reports[@]}"
+          complete=false
+          if [ "$PYTHON_RESULT" = success ] && [ "$HUB_RESULT" = success ] \
+            && [ "$ANDROID_RESULT" = success ]; then
+            complete=true
+          fi
+          echo "complete=$complete" >> "$GITHUB_OUTPUT"
+          {
+            echo "## Cobertura"
+            echo
+            [ "$PYTHON_RESULT" = success ] || echo "> Python: $PYTHON_RESULT; números ausentes."
+            [ "$HUB_RESULT" = success ] || echo "> Hub: $HUB_RESULT; números ausentes."
+            [ "$ANDROID_RESULT" = success ] || echo "> Android: $ANDROID_RESULT; números ausentes."
+            cat coverage/site/summary.md
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Conferir pisos
+        id: ratchet
+        continue-on-error: true
+        env:
+          BASE_SHA: ${{ needs.changes.outputs.base }}
+        run: |
+          args=(check --floors tools/coverage/floors.json --summary coverage/site/summary.json
+            --lcov coverage/site/merged.lcov --json-out coverage/site/ratchet.json)
+          if [ -n "${BASE_SHA:-}" ] && git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+            args+=(--diff-base "${BASE_SHA}")
+          fi
+          python3 tools/coverage/coverage_ratchet.py "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-site
+          path: coverage/site
+          retention-days: 30
+      - name: Artifact do Pages
+        if: >-
+          github.ref == 'refs/heads/main' && vars.COVERAGE_PAGES == 'true'
+          && steps.build.outputs.complete == 'true'
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: coverage/site
+
+  pages:
+    name: Publicar no Pages
+    needs: report
+    if: >-
+      !cancelled() && needs.report.result == 'success' && needs.report.outputs.complete == 'true'
+      && github.ref == 'refs/heads/main' && vars.COVERAGE_PAGES == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Deploy no GitHub Pages
+        id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+  floors:
+    name: Pisos de cobertura
+    needs: [report, pages]
+    if: ${{ !cancelled() && needs.report.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Reprovar quando um componente caiu abaixo do piso
+        env:
+          RATCHET: ${{ needs.report.outputs.ratchet }}
+        run: |
+          case "$RATCHET" in
+            success) echo "Todos os componentes medidos estão no piso ou acima." ;;
+            skipped|"") echo "Pisos não conferidos: faltou um coletor." ;;
+            *)
+              echo "::error::Cobertura abaixo de um piso; o passo 'Conferir pisos' do job Relatório lista qual."
+              exit 1
+              ;;
+          esac

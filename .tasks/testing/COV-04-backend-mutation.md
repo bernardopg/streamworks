@@ -1,0 +1,32 @@
+---
+id: COV-04
+title: "Backend Python: manter 100% e medir força das asserções com mutação"
+status: To Do
+assignee: bernardopg
+parent: COV-00
+priority: Medium
+milestone: M2
+tags: [coverage, testing, python, mutation]
+related_tasks: [COV-05]
+last_updated: 2026-12-03
+---
+## Descrição
+
+`src/` está em 100% de linhas e branches desde o PR #33, mas cobertura não
+mede se o teste confere o resultado. Rodar teste de mutação (`mutmut`) nos
+módulos críticos — dedup/merge do catálogo, filtros, playlists, transcode,
+jobs — e fortalecer as asserções onde mutantes sobrevivem.
+
+## Passos de implementação
+
+- [ ] Adicionar `mutmut` às dependências de desenvolvimento (com hash, conforme AGENTS.md) e um script `tools/coverage/mutation_python.sh`.
+- [ ] Rodar nos módulos de catálogo e pipeline e listar mutantes sobreviventes por arquivo.
+- [ ] Escrever asserções que matem os mutantes relevantes; mutante equivalente fica justificado na tarefa.
+- [ ] Agendar a mutação como job manual/semanal (não no PR) com o relatório como artifact.
+- [ ] Registrar todo defeito achado em [BUGS.md](BUGS.md), corrigir a causa e manter o teste que o reproduz.
+
+## Critérios de aceite
+
+- [ ] `src/` continua em 100% de linhas e branches no workflow `Coverage`.
+- [ ] Taxa de mutantes mortos de pelo menos 85% nos módulos de catálogo e pipeline, com os sobreviventes justificados.
+- [ ] Cada defeito achado tem teste de regressão que falha sem a correção.
