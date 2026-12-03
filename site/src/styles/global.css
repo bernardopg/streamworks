@@ -129,6 +129,9 @@ h1, h2, h3 { font-family: var(--display); font-weight: 800; letter-spacing: -0.0
 .hero-shot { max-width: 1060px; margin: 0 auto; width: 100%; perspective: 1600px; }
 .hero-shot .frame { transform: rotateX(8deg); transform-origin: 50% 0; transition: transform .8s cubic-bezier(.2, .7, .2, 1); }
 .hero-shot .frame.in { transform: none; }
+/* A composição já traz as molduras dos aparelhos; as bordas se fundem ao fundo. */
+.hero-mockup { max-width: 1180px; }
+.hero-mockup img { width: 100%; height: auto; mask-image: radial-gradient(ellipse 72% 70% at 50% 48%, #000 62%, transparent 100%); -webkit-mask-image: radial-gradient(ellipse 72% 70% at 50% 48%, #000 62%, transparent 100%); }
 
 .frame { margin: 0; border-radius: var(--radius); border: 1px solid var(--line-2); background: linear-gradient(180deg, rgba(255,255,255,0.06), rgba(255,255,255,0.02)); padding: 0 6px 6px; box-shadow: var(--shadow); overflow: hidden; }
 .frame img { border-radius: 12px; width: 100%; }
@@ -185,6 +188,16 @@ h1, h2, h3 { font-family: var(--display); font-weight: 800; letter-spacing: -0.0
 .frame-phone { max-width: 340px; margin: 0 auto; border-radius: 34px; padding: 10px !important; }
 .frame-phone img { border-radius: 26px; }
 @keyframes fade { from { opacity: 0; transform: translateY(6px); } }
+
+/* ---------- vitrine do player ---------- */
+.showcase { display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px; }
+.showcase-item { margin: 0; border-radius: 24px; overflow: hidden; border: 1px solid var(--line); background: var(--bg-2); box-shadow: var(--shadow); transition: border-color .3s, transform .3s; }
+.showcase-item:hover { border-color: rgba(168, 85, 247, 0.4); transform: translateY(-3px); }
+.showcase-item.wide { grid-column: span 2; }
+.showcase-item img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 10; object-fit: cover; }
+.showcase-item figcaption { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; padding: 18px 24px 22px; border-top: 1px solid var(--line); }
+.showcase-item strong { font: 700 18px var(--display); color: var(--text); }
+.showcase-item span { color: var(--muted); font-size: 15px; }
 
 /* ---------- plataformas ---------- */
 .platforms { display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px; }
@@ -410,7 +423,10 @@ pre code { padding: 0; border: 0; background: none; color: #d6f5dc; font-size: i
   .topbar-inner { padding: 0 16px; gap: 12px; }
   .hero { padding: 64px 16px 24px; gap: 40px; }
   .section { padding: 88px 16px 0; }
-  .features, .releases, .doc-links, .doc-cards, .downloads, .download-notes, .platforms, .stack { grid-template-columns: 1fr; }
+  .features, .releases, .doc-links, .doc-cards, .downloads, .download-notes, .platforms, .stack, .showcase { grid-template-columns: 1fr; }
+  .showcase-item.wide { grid-column: auto; }
+  .showcase-item figcaption { padding: 14px 16px 18px; }
+  .hero-mockup img { mask-image: none; -webkit-mask-image: none; }
   .stats { grid-template-columns: repeat(2, 1fr); padding: 0 16px; }
   .stats div:last-child { grid-column: span 2; }
   .feature, .stack-group, .release { padding: 22px; }

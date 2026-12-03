@@ -16,9 +16,17 @@ import webArt from "../assets/art/platform-web.webp";
 import androidArt from "../assets/art/platform-android.webp";
 import serverArt from "../assets/art/platform-server.webp";
 import shotVisao from "../../../docs/assets/screenshots/control-room-visao.png";
-import shotFontes from "../../../docs/assets/screenshots/control-room-fontes.png";
-import shotHistorico from "../../../docs/assets/screenshots/control-room-historico.png";
-import shotCelular from "../../../docs/assets/screenshots/control-room-celular.png";
+import shotPlayer from "../../../docs/assets/screenshots/hub-player.png";
+import shotCinema from "../../../docs/assets/screenshots/hub-cinema.png";
+import shotFilme from "../../../docs/assets/screenshots/hub-filme.png";
+import shotAoVivo from "../../../docs/assets/screenshots/hub-ao-vivo.png";
+import shotAndroid from "../../../docs/assets/screenshots/android-player.png";
+import shotPwa from "../../../docs/assets/screenshots/pwa-celular-inicio.png";
+import mockTelas from "../../../docs/assets/mockups/todas-as-telas.webp";
+import mockHub from "../../../docs/assets/mockups/hub-desktop.webp";
+import mockCinema from "../../../docs/assets/mockups/cinema.webp";
+import mockAoVivo from "../../../docs/assets/mockups/ao-vivo.webp";
+import mockAndroid from "../../../docs/assets/mockups/android.webp";
 
 const releases = parseReleases(changelog, 3, 4);
 const [latest] = releases;
@@ -33,13 +41,13 @@ const stats = [
 
 const features = [
   {
-    icon: "check",
-    tone: "violet",
-    title: "Só canais que tocam",
+    icon: "play",
+    tone: "teal",
+    title: "Ao vivo e Cinema",
     items: [
-      "Validação em estágios: HTTP, manifesto e decodificação real com FFmpeg.",
-      "Cada falha tem motivo registrado.",
-      "Hosts instáveis descansam em quarentena e voltam sozinhos.",
+      "Canais lineares, filmes e séries em catálogos separados.",
+      "Capas, sinopse, elenco, temporadas e episódios.",
+      "Continue assistindo de onde parou, em qualquer tela.",
     ],
   },
   {
@@ -53,6 +61,16 @@ const features = [
     ],
   },
   {
+    icon: "check",
+    tone: "violet",
+    title: "Só canais que tocam",
+    items: [
+      "Validação em estágios: HTTP, manifesto e decodificação real com FFmpeg.",
+      "Cada falha tem motivo registrado.",
+      "Hosts instáveis descansam em quarentena e voltam sozinhos.",
+    ],
+  },
+  {
     icon: "list",
     tone: "green",
     title: "Organizado de verdade",
@@ -60,16 +78,6 @@ const features = [
       "Deduplicação e identidade de canal.",
       "150+ grupos, país, idioma, gênero e logos conferidos.",
       "Guia de programação e playlists prontas por seção.",
-    ],
-  },
-  {
-    icon: "play",
-    tone: "teal",
-    title: "Ao vivo e Cinema",
-    items: [
-      "Canais lineares, filmes e séries em catálogos separados.",
-      "Publicação independente para cada um.",
-      "Capas, temporadas e episódios no Hub e no Android.",
     ],
   },
   {
@@ -96,33 +104,84 @@ const features = [
 
 const shots = [
   {
-    id: "visao",
-    tab: "Visão geral",
-    src: shotVisao,
-    alt: "Resumo do último run, funil do catálogo e tempo por etapa",
-    caption: "Resumo do último run, funil do catálogo e tempo gasto em cada etapa.",
+    id: "player",
+    tab: "Player",
+    src: shotPlayer,
+    alt: "Player do Hub desktop tocando um filme em tela cheia, com barra de progresso e controles",
+    caption: "O player do Hub: filme sob demanda com progresso salvo, tela cheia e picture-in-picture.",
   },
   {
-    id: "fontes",
-    tab: "Fontes",
-    src: shotFontes,
-    alt: "Ranking de fontes com taxa de sucesso e motivos de falha",
-    caption: "Ranking de fontes: quanto cada lista contribui e por que os streams falham.",
+    id: "cinema",
+    tab: "Cinema",
+    src: shotCinema,
+    alt: "Grade de filmes do Cinema no Hub, com busca por Aventura e filtros de país e gênero",
+    caption: "Cinema: milhares de filmes e séries com capa, nota, busca e filtros por país e gênero.",
   },
   {
-    id: "historico",
-    tab: "Histórico",
-    src: shotHistorico,
-    alt: "Histórico de taxa de sucesso, streams válidos e falhas ao longo dos runs",
-    caption: "Histórico de cada run: taxa de sucesso, streams válidos, fontes e logos.",
+    id: "filme",
+    tab: "Filme",
+    src: shotFilme,
+    alt: "Ficha de um filme com pôster, notas do IMDb e do Rotten Tomatoes, sinopse, direção e elenco",
+    caption: "A ficha de cada filme: sinopse, notas, gêneros, direção e elenco, com um botão para assistir.",
   },
   {
-    id: "celular",
-    tab: "No celular",
-    src: shotCelular,
-    alt: "Control room aberta no celular",
-    caption: "A mesma control room, responsiva, no celular.",
+    id: "ao-vivo",
+    tab: "Ao vivo",
+    src: shotAoVivo,
+    alt: "Grade de canais ao vivo em destaque, com logos, qualidade e número de fontes",
+    caption: "Canais ao vivo por categoria, com qualidade, país e quantas fontes passaram no teste.",
+  },
+  {
+    id: "android",
+    tab: "Android",
+    src: shotAndroid,
+    alt: "App Android tocando um canal ao vivo, com a lista de fontes disponíveis",
+    caption: "O app Android nativo tocando ao vivo, com as fontes alternativas a um toque.",
     phone: true,
+  },
+  {
+    id: "pwa",
+    tab: "No iPhone",
+    src: shotPwa,
+    alt: "A interface do Hub como PWA no iPhone, com continuar assistindo e canais recentes",
+    caption: "A mesma interface como PWA no Safari do iPhone, servida pela sua rede local.",
+    phone: true,
+  },
+  {
+    id: "control-room",
+    tab: "Control room",
+    src: shotVisao,
+    alt: "Control room: resumo do último run, funil do catálogo e tempo por etapa",
+    caption: "Nos bastidores, a control room mostra o funil do catálogo e o tempo de cada etapa.",
+  },
+];
+
+const showcase = [
+  {
+    src: mockHub,
+    wide: true,
+    title: "Hub desktop",
+    text: "Player, Cinema, canais ao vivo e favoritos numa janela só, no Linux, no Windows e no macOS.",
+    alt: "Notebook com o Cinema do Hub aberto na busca por Aventura e, ao fundo, a grade de canais em destaque",
+  },
+  {
+    src: mockCinema,
+    title: "Cinema",
+    text: "Ficha completa de cada filme e série, e o mesmo catálogo no celular.",
+    alt: "Ficha do filme A Noite dos Mortos-Vivos no Hub, ao lado do Cinema no Android e no iPhone",
+  },
+  {
+    src: mockAoVivo,
+    title: "Ao vivo",
+    text: "Na TV, no tablet ou no celular: o canal que você escolheu, com as fontes que passaram no teste.",
+    alt: "TV tocando um canal ao vivo, tablet com a grade de Esportes e celular Android com os canais de esporte",
+  },
+  {
+    src: mockAndroid,
+    wide: true,
+    title: "Android e Android TV",
+    text: "App nativo em Kotlin e Compose: início, grade por esporte, player, ficha de filme e fontes alternativas.",
+    alt: "Cinco telas do app Android lado a lado: início, esportes, player ao vivo, ficha de filme e canal",
   },
 ];
 
@@ -205,7 +264,7 @@ const inlineCode = (text: string) =>
 
 <Base
   title="StreamWorks · Da fonte ao player, só o que funciona"
-  description="Junte suas listas de streaming, teste cada canal de verdade e assista no desktop, no navegador, no iPhone, no Android e na TV. Local-first, sem conta e de código aberto."
+  description="Assista canais ao vivo, filmes e séries no desktop, no navegador, no iPhone, no Android e na TV, com cada canal testado de verdade antes de chegar ao player. Local-first, sem conta e de código aberto."
   bodyClass="home"
 >
   <section class="hero">
@@ -221,9 +280,9 @@ const inlineCode = (text: string) =>
       </a>
       <h1>Da fonte ao player.<br /><span class="grad">Só o que funciona.</span></h1>
       <p class="lead">
-        O StreamWorks junta as suas listas de streaming, testa cada canal de verdade e entrega um catálogo limpo no
-        computador, no navegador, no iPhone, no Android e na TV. Tudo roda na sua máquina: sem conta, sem nuvem e sem
-        telemetria.
+        Canais ao vivo, filmes e séries num player só, no computador, no navegador, no iPhone, no Android e na TV. O
+        StreamWorks junta as suas listas, testa cada canal de verdade e só mostra o que toca. Tudo roda na sua máquina:
+        sem conta, sem nuvem e sem telemetria.
       </p>
       <div class="cta-row">
         <a class="btn btn-primary" href="#baixar"><Icon name="download" />Baixar grátis</a>
@@ -237,12 +296,14 @@ const inlineCode = (text: string) =>
         }
       </ul>
     </div>
-    <div class="hero-shot">
-      <Screen
-        src={shotVisao}
-        alt="Control room do StreamWorks: resumo do último run, funil do catálogo e tempo por etapa"
-        bar="Control room · visão geral"
-        eager
+    <div class="hero-shot hero-mockup">
+      <Image
+        src={mockTelas}
+        alt="O player do StreamWorks no notebook tocando um filme, a PWA no iPhone e o app Android tocando um canal ao vivo"
+        widths={[800, 1400, 2400]}
+        sizes="(max-width: 1200px) 100vw, 1180px"
+        loading="eager"
+        fetchpriority="high"
       />
     </div>
   </section>
@@ -256,6 +317,35 @@ const inlineCode = (text: string) =>
         </div>
       ))
     }
+  </section>
+
+  <section class="section" id="assistir">
+    <header class="section-head" data-reveal>
+      <p class="eyebrow">Para assistir</p>
+      <h2>O player do StreamWorks, em cada tela</h2>
+      <p>
+        Ao vivo, filmes e séries com a mesma cara no computador, no navegador e no Android. O que você começa numa tela
+        continua na outra.
+      </p>
+    </header>
+    <div class="showcase">
+      {
+        showcase.map((s) => (
+          <figure class:list={["showcase-item", { wide: s.wide }]} data-reveal>
+            <Image
+              src={s.src}
+              alt={s.alt}
+              widths={s.wide ? [800, 1400, 2400] : [600, 1100]}
+              sizes={s.wide ? "(max-width: 1200px) 100vw, 1160px" : "(max-width: 900px) 100vw, 580px"}
+            />
+            <figcaption>
+              <strong>{s.title}</strong>
+              <span>{s.text}</span>
+            </figcaption>
+          </figure>
+        ))
+      }
+    </div>
   </section>
 
   <section class="section" id="recursos">
@@ -288,7 +378,7 @@ const inlineCode = (text: string) =>
 
   <section class="section split" id="como-funciona">
     <div class="split-copy" data-reveal>
-      <p class="eyebrow">Como funciona</p>
+      <p class="eyebrow">Bastidores · como funciona</p>
       <h2>Cinco passos, um catálogo limpo</h2>
       <ol class="steps">
         <li>
@@ -315,9 +405,12 @@ const inlineCode = (text: string) =>
 
   <section class="section" id="capturas">
     <header class="section-head" data-reveal>
-      <p class="eyebrow">Por dentro</p>
-      <h2>Tudo à vista, em tempo real</h2>
-      <p>A control room mostra o estado do catálogo, de onde vem cada canal e o que mudou entre um run e outro.</p>
+      <p class="eyebrow">Capturas reais</p>
+      <h2>Do player à control room</h2>
+      <p>
+        Telas do Hub desktop, do app Android num Moto G7 e da PWA no iPhone, com o catálogo de verdade. A control room
+        fecha a galeria: é onde se vê o pipeline que alimenta tudo isso.
+      </p>
     </header>
     <div class="gallery" data-gallery>
       <div class="gallery-tabs" role="tablist" aria-label="Capturas de tela">

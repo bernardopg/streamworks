@@ -28,7 +28,12 @@ externo. Tudo roda na sua máquina ou no seu servidor: sem conta, sem nuvem e
 sem telemetria.
 
 <div align="center">
-  <img src="docs/assets/screenshots/control-room-visao.png" alt="Control room: resumo do último run, funil do catálogo e tempo por etapa" width="92%" />
+  <img src="docs/assets/mockups/todas-as-telas.webp" alt="O player do StreamWorks no notebook tocando um filme, a PWA no iPhone e o app Android tocando um canal ao vivo" width="92%" />
+</div>
+
+<div align="center">
+  <img src="docs/assets/mockups/cinema.webp" alt="Ficha de filme no Hub, ao lado do Cinema no Android e no iPhone" width="45%" />
+  <img src="docs/assets/mockups/android.webp" alt="Cinco telas do app Android: início, esportes, player ao vivo, ficha de filme e canal" width="45%" />
 </div>
 
 ## Por que usar
