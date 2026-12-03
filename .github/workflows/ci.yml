@@ -147,6 +147,8 @@ jobs:
       # validada no build.gradle.kts, onde a propriedade é lida.
       - run: python tools/check_android_release_config.py
       - run: python tools/check_agent_instructions.py
+      # Planejamento em .tasks/: schema, referências, WIP e quadros gerados.
+      - run: python tools/tasks_check.py check
 
   ruff:
     name: Ruff

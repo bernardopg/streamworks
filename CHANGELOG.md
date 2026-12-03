@@ -25,6 +25,15 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   conferem o efeito de cada ramo (log, estado, arquivo, resposta HTTP). Os
   ramos que nenhuma entrada alcançava saíram do código, cada um com um
   comentário que explica por quê. O piso do CI continua em 93%.
+- Cobertura de todos os componentes medida e publicada: `COVERAGE.md` com o
+  estado real (pipeline, Control Room, `tools/`, Hub React, Electron,
+  Android, relatório estático), coletores em `tools/coverage/`, workflow
+  noturno `Coverage` com relatório, badges no GitHub Pages e pisos por
+  componente com catraca de 80% nas linhas alteradas.
+- Planejamento versionado em `.tasks/` (roadmap, sprints, épico `COV-00` com
+  as lacunas de cobertura e os testes reais do app completo), validado por
+  `tools/tasks_check.py` no CI, e skill `streamworks-test-coverage` para
+  qualquer agente.
 
 ## [1.20.0] - 2026-12-01
 

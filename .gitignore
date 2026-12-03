@@ -7,6 +7,8 @@ node_modules/
 dist/
 build/
 coverage/
+# Coletores de cobertura versionados (a saída deles continua em coverage/).
+!tools/coverage/
 
 # Environment files
 .env
@@ -60,9 +62,19 @@ headroom_memory.db
 
 /playlists/
 .gitnexus/
-.claude/
+# Configuração local de agentes fica fora; as skills do projeto
+# (`streamworks-*`) são versionadas para qualquer agente/provider.
+.claude/*
+!.claude/skills/
+.claude/skills/*
+!.claude/skills/streamworks-*
 .claude-flow/
-.agents/
+/*/**/.claude/
+/*/**/.agents/
+.agents/*
+!.agents/skills/
+.agents/skills/*
+!.agents/skills/streamworks-*/
 .swarm/
 .mcp.json
 

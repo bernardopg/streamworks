@@ -17,6 +17,7 @@ removidos junto com o GitLab CI. Os workflows ficam em `.github/workflows/`:
     scorecard.yml            OpenSSF Scorecard na aba Security
     automerge.yml            auto-merge dos PRs do mantenedor e do Dependabot
     fuzz.yml                 fuzzing dos parsers M3U com Atheris; em PR e semanal
+    coverage.yml             cobertura de todos os componentes; noturno, relatório e Pages
   actions/                   setup compartilhado (Python, Hub, Android)
   ci-images/Dockerfile       pins por digest das imagens de ferramenta
   ci-tools/                  ferramentas Python do CI instaladas por hash
@@ -34,6 +35,19 @@ removidos junto com o GitLab CI. Os workflows ficam em `.github/workflows/`:
 | Tag `vMAJOR.MINOR.PATCH` | `Release`: o `CI` inteiro via `workflow_call`, pacotes, checksums assinados, GitHub Release e AUR |
 | `workflow_dispatch` de `Release` no `main` | ensaio completo da release, assinando com as chaves reais, sem publicar |
 | Toda segunda 03:00 (São Paulo) | `Auditoria`, `CodeQL` e `Scorecard` contra o `main` parado |
+| Toda noite 03:41 (São Paulo) e `workflow_dispatch` | `Coverage` no `main`, se entrou commit desde o último relatório completo |
+
+O `Coverage` não é gate de merge: o PR continua barrado pelo
+`--cov-fail-under=93` do `pytest` e pelos limites do Vitest no `ci.yml`. Ele
+mede todos os componentes com os coletores de `tools/coverage/` (Python,
+Hub React/Electron e Android JVM), monta o relatório (`coverage-site`, com
+`summary.json`, `merged.lcov` e HTML), confere os pisos de
+`tools/coverage/floors.json` e a catraca de 80% nas linhas alteradas desde o
+último relatório, e fica vermelho quando um componente cai abaixo do piso. O
+site e os badges do `COVERAGE.md` vão para o GitHub Pages só quando a variável
+do repositório `COVERAGE_PAGES` vale `true` e o Pages usa a origem "GitHub
+Actions"; nenhum job faz push com o `GITHUB_TOKEN`. Detalhes em
+[`COVERAGE.md`](../COVERAGE.md).
 
 O job `ci-ok` agrega todos os jobs do `ci.yml` e é o único check exigido pela
 proteção do `main`. Assim, adicionar ou renomear um job não exige mexer na

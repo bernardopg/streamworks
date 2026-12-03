@@ -125,6 +125,60 @@ a suíte na **3.14**. Vale o piso: não use sintaxe ou tipagem indisponível em 
 | `pyproject.toml`, `CHANGELOG.md`, versão | `tools/check_release_metadata.py`                                       |
 | `apps/android/**`                        | `./gradlew testDebugUnitTest lintDebug assembleDebug --no-daemon`       |
 | `config/*.txt`                           | `python tools/ci/check_sources.py` (quando aplicável)                   |
+| `.tasks/**`                              | `python tools/tasks_check.py check` (rode `sync` antes)                 |
+| `tools/coverage/**`, `coverage.yml`      | `shellcheck`, `ruff`, o coletor alterado e `coverage_ratchet.py` local  |
+
+## Cobertura de testes
+
+O estado real da cobertura de **todos** os componentes (pipeline, Control
+Room, `tools/`, Hub React, Electron main/preload, Android, relatório estático)
+está em [`COVERAGE.md`](COVERAGE.md). O gate do PR continua sendo o
+`--cov-fail-under=93` sobre `src/` e os limites do `apps/hub/vitest.config.ts`;
+o workflow `.github/workflows/coverage.yml` mede tudo toda noite no `main`,
+publica relatório e badges e confere os pisos.
+
+Qualquer agente, de qualquer provider, que for medir ou aumentar cobertura,
+trabalhar numa tarefa `COV-*` ou investigar defeito achado por teste segue a
+skill [`.agents/skills/streamworks-test-coverage/SKILL.md`](.agents/skills/streamworks-test-coverage/SKILL.md)
+(também em `.claude/skills/`). Regras que valem mesmo sem abrir a skill:
+
+- Meça com os coletores de `tools/coverage/` (`coverage_python.sh`,
+  `coverage_hub.sh`, `coverage_android.sh`, `coverage_report.py`), no SHA que
+  você cita. Relatório focado diagnostica; só o completo prova meta.
+- Teste afirma efeito observável (retorno, arquivo, SQLite, HTTP, evento,
+  texto visível, exit code). Executar a linha sem conferir nada não conta.
+- Pisos de `tools/coverage/floors.json` só sobem (0,5 ponto abaixo do medido).
+  Nunca desça um piso, nunca exclua arquivo de produção e nunca reduza o
+  denominador para atingir meta sem motivo escrito no PR.
+- Linha de produção nova ou alterada precisa de pelo menos 80% de cobertura
+  (`coverage_ratchet.py --diff-base`).
+- Defeito achado por teste vai para [`.tasks/testing/BUGS.md`](.tasks/testing/BUGS.md),
+  para a tarefa dona e para a memória Headroom, com teste de regressão que
+  falha sem a correção.
+- Fontes, EPG e streams de teste são sintéticos; nada de backend de produção,
+  credencial, URL de fonte ou dado do homelab em teste, log copiado ou
+  registro versionado.
+
+## Tarefas (`.tasks/`)
+
+O planejamento versionado vive em [`.tasks/`](.tasks/PLANNING.md): Scrumban
+solo, sprints de duas semanas, WIP de 2 tarefas `In Progress` por sprint e
+hierarquia roadmap → milestone → épico → tarefa.
+
+- Entrada: [`.tasks/PLANNING.md`](.tasks/PLANNING.md) (método, Definition of
+  Ready/Done, rituais), [`.tasks/ROADMAP.md`](.tasks/ROADMAP.md) e o sprint
+  atual em `.tasks/sprints/`.
+- Tarefa é `.tasks/<área>/<ID>-<slug>.md` com front matter validado por
+  `.tasks/task.schema.json` e seções Descrição, Passos de implementação,
+  Critérios de aceite e Notas. O plano de testes está em
+  `.tasks/testing/` (épico `COV-00`).
+- Ao trabalhar numa tarefa: marque os checklists com evidência, ajuste
+  `status` e `last_updated`, rode `python tools/tasks_check.py sync` e depois
+  `check`. Os quadros entre `<!-- board:begin -->` são gerados; não os edite
+  à mão. O CI reprova quadro desatualizado.
+- `Done` só depois do merge no `main` com o `CI ok` verde.
+- O repositório é público: o backlog operacional (homelab, deploy, fontes
+  reais) continua no `TODO.md` local, que não é versionado.
 
 ## Convenções do repositório
 
@@ -155,5 +209,7 @@ a suíte na **3.14**. Vale o piso: não use sintaxe ou tipagem indisponível em 
    cobertura.
 3. Se mexeu em `apps/hub`, rode `npm run build` — `build-hub` depende de
    `eslint`, `typescript` e `vitest`.
-4. No resumo final, liste os comandos executados e o resultado. Não declare
+4. Se a mudança fecha passo ou critério de uma tarefa de `.tasks/`, atualize a
+   tarefa e rode `python tools/tasks_check.py sync && python tools/tasks_check.py check`.
+5. No resumo final, liste os comandos executados e o resultado. Não declare
    sucesso sem ter visto o exit code 0.

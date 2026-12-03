@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "description": "Pisos de cobertura de linhas por componente. Nunca descem sozinhos: sobem à mão, no PR que aumenta a cobertura, 0,5 ponto abaixo do valor medido (linhas que dependem de tempo variam entre execuções). min_lines impede que um denominador menor suba a média. O componente dashboard fica sem piso até a COV-11 instrumentá-lo.",
+  "source_summary": {
+    "commit": "2a033d51b9cb",
+    "generated": "2026-12-03",
+    "how": "medição local com tools/coverage/coverage_{python,hub,android}.sh e coverage_report.py"
+  },
+  "components": {
+    "pipeline": {
+      "min_percent": 99.5,
+      "target_percent": 100.0,
+      "min_lines": 12721
+    },
+    "control-room": {
+      "min_percent": 99.5,
+      "target_percent": 100.0,
+      "min_lines": 3420
+    },
+    "tools": {
+      "min_percent": 77.3,
+      "target_percent": 90.0,
+      "min_lines": 4606
+    },
+    "hub-ui": {
+      "min_percent": 92.8,
+      "target_percent": 95.0,
+      "min_lines": 3564
+    },
+    "hub-electron": {
+      "min_percent": 23.8,
+      "target_percent": 80.0,
+      "min_lines": 1183
+    },
+    "android": {
+      "min_percent": 22.4,
+      "target_percent": 60.0,
+      "min_lines": 5396
+    }
+  },
+  "changed_production_lines": {
+    "min_percent": 80.0
+  }
+}

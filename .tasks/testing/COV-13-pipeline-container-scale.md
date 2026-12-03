@@ -1,0 +1,35 @@
+---
+id: COV-13
+title: "Pipeline completo em container com fixtures de escala e limite de memória"
+status: To Do
+assignee: bernardopg
+parent: COV-00
+priority: High
+milestone: M3
+tags: [testing, integration, docker, pipeline, memory]
+related_tasks: [COV-12]
+last_updated: 2026-12-03
+---
+## Descrição
+
+Os testes do pipeline rodam funções isoladas com dados pequenos. O OOM em
+produção (2026-12) só aparece com centenas de milhares de entradas VOD e o
+container com memória limitada. Rodar a imagem Docker real contra fontes
+sintéticas servidas localmente, no tamanho de produção, medindo pico de RSS e
+tempo, com limite que reprova regressão.
+
+## Passos de implementação
+
+- [ ] Gerador de fontes sintéticas (M3U live e VOD, EPG XMLTV) com tamanho configurável e conteúdo determinístico.
+- [ ] Servidor HTTP local que serve as fontes com latência, erros 5xx e respostas truncadas configuráveis.
+- [ ] Rodar o `compose.yml` com limite de memória igual ao do homelab e coletar pico de RSS (cgroup) e duração por etapa.
+- [ ] Conferir as saídas: playlists, banco, relatório e eventos batem com o esperado para a entrada sintética.
+- [ ] Exercitar os scripts shell do container (entrypoint, `tools/docker/*.sh`) nesse fluxo.
+- [ ] Job semanal/manual no GHA com o relatório de memória como artifact.
+- [ ] Registrar todo defeito achado em [BUGS.md](BUGS.md), corrigir a causa e manter o teste que o reproduz.
+
+## Critérios de aceite
+
+- [ ] Run com fixture de escala de produção termina abaixo do limite de memória definido, e o teste reprova acima dele.
+- [ ] Fonte com erro ou truncada não derruba o run e aparece no relatório.
+- [ ] Cada defeito achado tem teste de regressão que falha sem a correção.
