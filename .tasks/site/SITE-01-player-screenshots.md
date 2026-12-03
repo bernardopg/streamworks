@@ -35,7 +35,7 @@ como o "como funciona", não como a vitrine.
 - [x] Hub, PWA e Android aparecem em pelo menos uma captura cada.
 - [x] Nenhuma captura expõe URL de fonte, token, IP ou nome de host real. Os nomes de fontes privadas e o endereço do backend foram apagados, e o resultado foi conferido tela a tela.
 - [x] `cd site && bun install && npm test && npm run build` passa, com links e imagens conferidos pelo `check-dist`. Resultado em 2026-12-03: 24 testes, 27 páginas, `dist/ ok`.
-- [ ] Site publicado pelo workflow `Site` e conferido no ar em 1440 px e 390 px sem rolagem horizontal. O build local foi conferido nas duas larguras (`scrollWidth` igual à largura da janela); falta conferir no ar depois do merge.
+- [x] Site publicado pelo workflow `Site` e conferido no ar em 1440 px e 390 px sem rolagem horizontal. Workflow `Site` verde em `3c27f2b` (PR #39). No ar em 2026-12-03: `scrollWidth` igual à largura da janela nas duas larguras, galeria abrindo em "Player" com 7 abas, seção `#assistir` presente e nenhuma imagem quebrada.
 
 ## Notas
 
