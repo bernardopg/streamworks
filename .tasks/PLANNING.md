@@ -61,6 +61,7 @@ seções `## Descrição`, `## Passos de implementação` (checklist),
 | Pasta | Prefixo | Conteúdo |
 |---|---|---|
 | `testing/` | `COV` | Plano de cobertura, testes reais do app, bugs achados e inventário |
+| `site/` | `SITE` | Site público em `site/`: conteúdo, capturas e publicação |
 
 Área nova ganha pasta e prefixo próprios (`hub/`, `HUB`; `android/`, `AND`;
 `pipeline/`, `PIPE`) quando a primeira tarefa dela entrar.
