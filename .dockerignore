@@ -1,5 +1,6 @@
 .git
 .tokensave
+.codegraph
 graphify-out
 .venv
 __pycache__
@@ -12,13 +13,18 @@ __pycache__
 htmlcov
 build
 dist
-# data/ e cópias dela (ex.: data.obsoleto-AAAA-MM-DD): uma cópia de 44 GB fora
-# daqui fez o build mandar o contexto inteiro e encher o disco do homelab.
+# data/, playlists/, logs/ e cópias deles (ex.: data.obsoleto-AAAA-MM-DD): uma
+# cópia de 44 GB fora daqui fez o build mandar o contexto inteiro e encher o
+# disco do homelab; a de playlists/ tinha 35 GB.
 data
 data.*
 data-*
 logs
+logs.*
+logs-*
 playlists
+playlists.*
+playlists-*
 apps/hub/node_modules
 apps/hub/out
 apps/hub/dist
