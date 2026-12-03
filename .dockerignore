@@ -12,7 +12,11 @@ __pycache__
 htmlcov
 build
 dist
+# data/ e cópias dela (ex.: data.obsoleto-AAAA-MM-DD): uma cópia de 44 GB fora
+# daqui fez o build mandar o contexto inteiro e encher o disco do homelab.
 data
+data.*
+data-*
 logs
 playlists
 apps/hub/node_modules
@@ -25,11 +29,17 @@ apps/android/**/build
 .claude
 .agents
 .headroom
+.gitlab-ci-local
 *.db
 *.sqlite
 *.sqlite3
 *.jks
-.env
-*.env
+# Segredos em qualquer pasta (deploy/docker/.env, cópias .env.bak-*). O
+# Dockerfile faz COPY do contexto inteiro: o que não estiver aqui entra na
+# imagem. Só os exemplos versionados passam.
+**/.env
+**/.env.*
+**/*.env
+!**/.env.example
 deploy/docker/runner/config/*
 !deploy/docker/runner/config/config.toml.example
