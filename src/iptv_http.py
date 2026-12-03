@@ -807,7 +807,9 @@ class AsyncHttpClient:
                 headers["Authorization"] = job.authorization
             if job.max_bytes > 0:
                 headers["Range"] = f"bytes=0-{job.max_bytes - 1}"
-            for attempt in range(self.retries + 1):
+            # A última tentativa sempre sai pelo ``break`` (``attempt >= retries``).
+            attempt = 0
+            while True:
                 try:
                     async with self._session.get(
                         job.url, headers=headers, allow_redirects=True
@@ -820,23 +822,17 @@ class AsyncHttpClient:
                             job.target.parent.mkdir(parents=True, exist_ok=True)
                             written = 0
                             with temporary.open("wb") as handle:
-                                async for chunk in response.content.iter_chunked(
-                                    64 * 1024
-                                ):
-                                    remaining = (
-                                        job.max_bytes - written
-                                        if job.max_bytes
-                                        else len(chunk)
-                                    )
-                                    if (
-                                        job.max_bytes and remaining <= 0
-                                    ):  # pragma: no cover
+                                # Laço explícito em vez de ``async for``: o
+                                # limite corta o último pedaço e o fim do corpo
+                                # (``b""``) encerra a leitura sem estado extra.
+                                while True:
+                                    chunk = await response.content.read(64 * 1024)
+                                    if not chunk:
                                         break
-                                    piece = (
-                                        chunk[:remaining] if job.max_bytes else chunk
-                                    )
-                                    handle.write(piece)
-                                    written += len(piece)
+                                    if job.max_bytes:
+                                        chunk = chunk[: job.max_bytes - written]
+                                    handle.write(chunk)
+                                    written += len(chunk)
                                     if job.max_bytes and written >= job.max_bytes:
                                         break
                             temporary.replace(job.target)
@@ -865,6 +861,7 @@ class AsyncHttpClient:
                 ):
                     break
                 await asyncio.sleep(0.04 * (2**attempt) + random.uniform(0, 0.02))
+                attempt += 1
             return HttpDownloadResult(
                 job.key,
                 False,

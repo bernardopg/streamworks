@@ -12,6 +12,7 @@ import functools
 import hashlib
 import html
 import ipaddress
+import itertools
 import json
 import os
 import re
@@ -638,6 +639,12 @@ DEFAULT_STREAM_VAULT = _env_flag("IPTV_STREAM_VAULT", True)
 # o Cinema lê o ``vod.db`` do pipeline VOD. Em 2026-10-18 eram 2,59 M das 5,97 M
 # origens por run e ~37 min de daily/full (persistência + estrutura renderizada).
 DEFAULT_CATALOG_PERSIST_VOD = _env_flag("IPTV_CATALOG_PERSIST_VOD", False)
+# O merge separa o VOD por entrada e o grava em streaming num arquivo ao lado do
+# master, com dedup por hash de 8 bytes. Em 2026-12-02 o VOD era 92% das 1,57 M
+# entradas do daily e as fulls com 3,89 M morreram por OOM (7 GB+ no merge só
+# para guardar representantes e origens). Com o inventário VOD no catálogo
+# ligado o merge volta ao caminho integral, que precisa das origens VOD.
+DEFAULT_MERGE_SPLIT_VOD = _env_flag("IPTV_MERGE_SPLIT_VOD", True)
 DEFAULT_HOST_CIRCUIT_THRESHOLD = int(
     os.environ.get("IPTV_HOST_CIRCUIT_THRESHOLD", "12")
 )
@@ -1968,8 +1975,9 @@ class SourceSpec:
     discovered: bool = False
 
 
-@dataclass
+@dataclass(slots=True)
 class Entry:
+    # ``slots`` corta ~30% da memória por entrada; o merge chega a milhões.
     source: str
     source_url: str
     source_group: str
@@ -2551,9 +2559,8 @@ def source_reliability(runs: int = 10, min_total: int = 20) -> list[dict[str, ob
             by_source.setdefault(int(sid), {})[int(rn)] = 100.0 * int(ok) / int(total)
     result: list[dict[str, object]] = []
     for sid, per_run in by_source.items():
+        # Toda fonte em ``by_source`` nasce com ao menos uma taxa.
         rates = [per_run[rn] for rn in sorted(per_run)]  # rn=1 é o mais recente
-        if not rates:
-            continue
         half = len(rates) // 2
         # metade recente vs antiga; sem metade cheia o trend fica 0.
         trend = (
@@ -3697,13 +3704,10 @@ def build_display_name(entry: Entry) -> str:
     )
     parts = [title]
     group = entry.attrs.get("group-title") or entry.source_group
+    # Grupo contido no título não se repete; título vazio só ocorre sem URL.
     if group and group.lower() not in title.lower():
         parts.append(group)
-    seen: list[str] = []
-    for part in parts:
-        if part and part not in seen:
-            seen.append(part)
-    return " • ".join(seen)
+    return " • ".join(part for part in parts if part)
 
 
 def escape_attr(value: str) -> str:
@@ -3743,6 +3747,7 @@ def render_extinf(entry: Entry, rich: bool = False) -> str:
 
 
 _PARSE_PROGRESS_EVERY = 100_000  # reportar a cada N entradas em arquivos grandes
+_NORMALIZE_PROGRESS_EVERY = 250_000  # idem para o normalize
 
 
 def _parse_m3u_file(
@@ -4182,6 +4187,54 @@ def iter_playlist_files(root: Path) -> Iterable[Path]:
     yield from sorted(p for p in root.rglob("*.m3u") if p.is_file())
 
 
+def _write_playlist_header(
+    fh: Any,
+    title: str,
+    subtitle: str,
+    extra_comments: list[str] | None = None,
+    epg_groups: Iterable[str] | None = None,
+) -> None:
+    epg_urls = load_epg_urls(epg_groups)
+    if epg_urls:
+        epg_attr = ",".join(epg_urls)
+        fh.write(f'#EXTM3U url-tvg="{epg_attr}" x-tvg-url="{epg_attr}"\n')
+    else:
+        fh.write("#EXTM3U\n")
+    fh.write(f"# GENERATED: {now_iso()}\n")
+    if (run := current_pipeline_run()) is not None:
+        fh.write(f"# RUN_ID: {run.run_id}\n")
+    fh.write(f"# TITLE: {title}\n")
+    fh.write(f"# SUBTITLE: {subtitle}\n")
+    for epg_url in epg_urls:
+        fh.write(f"# EPG: {epg_url}\n")
+    for comment in extra_comments or []:
+        fh.write(f"# {comment}\n")
+    fh.write("\n")
+
+
+def _write_playlist_entry(
+    fh: Any, entry: Entry, *, rich_titles: bool, current_section: str | None
+) -> str:
+    """Grava uma entrada; devolve a seção corrente para a próxima chamada."""
+    section = f"{entry.source_group} / {entry.source}"
+    if section != current_section:
+        fh.write(f"# === {section} ===\n")
+    playback_meta = [
+        meta
+        for meta in entry.extra
+        if meta.startswith(("#EXTVLCOPT", "#KODIPROP", "#EXTGRP"))
+    ]
+    for meta in entry.extra:
+        if not meta.startswith(("#EXTINF:", "#EXTVLCOPT", "#KODIPROP", "#EXTGRP")):
+            fh.write(f"{meta}\n")
+    fh.write((entry.catalog_extinf or render_extinf(entry, rich=rich_titles)) + "\n")
+    # VLC/Kodi associam opções ao item quando ficam entre EXTINF e URL.
+    for meta in playback_meta:
+        fh.write(f"{meta}\n")
+    fh.write(entry.url + "\n\n")
+    return section
+
+
 @observed_operation("playlist.serialize")
 def write_playlist(
     path: Path,
@@ -4194,47 +4247,14 @@ def write_playlist(
 ) -> None:
     """Serializa lista M3U, opcionalmente limitando os grupos EPG do cabeçalho."""
     ensure_parent(path)
-    epg_urls = load_epg_urls(epg_groups)
     with path.open("w", encoding="utf-8") as fh:
-        if epg_urls:
-            epg_attr = ",".join(epg_urls)
-            fh.write(f'#EXTM3U url-tvg="{epg_attr}" x-tvg-url="{epg_attr}"\n')
-        else:
-            fh.write("#EXTM3U\n")
-        fh.write(f"# GENERATED: {now_iso()}\n")
-        if (run := current_pipeline_run()) is not None:
-            fh.write(f"# RUN_ID: {run.run_id}\n")
-        fh.write(f"# TITLE: {title}\n")
-        fh.write(f"# SUBTITLE: {subtitle}\n")
-        for epg_url in epg_urls:
-            fh.write(f"# EPG: {epg_url}\n")
-        for comment in extra_comments or []:
-            fh.write(f"# {comment}\n")
-        fh.write("\n")
-        current_section = None
+        _write_playlist_header(fh, title, subtitle, extra_comments, epg_groups)
+        current_section: str | None = None
         ordinal = 0
         for ordinal, entry in enumerate(entries, 1):
-            section = f"{entry.source_group} / {entry.source}"
-            if section != current_section:
-                fh.write(f"# === {section} ===\n")
-                current_section = section
-            playback_meta = [
-                meta
-                for meta in entry.extra
-                if meta.startswith(("#EXTVLCOPT", "#KODIPROP", "#EXTGRP"))
-            ]
-            for meta in entry.extra:
-                if not meta.startswith(
-                    ("#EXTINF:", "#EXTVLCOPT", "#KODIPROP", "#EXTGRP")
-                ):
-                    fh.write(f"{meta}\n")
-            fh.write(
-                (entry.catalog_extinf or render_extinf(entry, rich=rich_titles)) + "\n"
+            current_section = _write_playlist_entry(
+                fh, entry, rich_titles=rich_titles, current_section=current_section
             )
-            # VLC/Kodi associam opções ao item quando ficam entre EXTINF e URL.
-            for meta in playback_meta:
-                fh.write(f"{meta}\n")
-            fh.write(entry.url + "\n\n")
             if ordinal == 1 or ordinal % 1000 == 0:
                 advance_run_progress(ordinal)
         advance_run_progress(ordinal, ordinal)
@@ -4420,9 +4440,10 @@ def _discover_extract_links(
     page = html.unescape(page)
     found: set[str] = set()
     for match in DISCOVERY_RE.finditer(page):
+        # O padrão termina na extensão (ou query), então o ``rstrip`` nunca
+        # esvazia o candidato.
         candidate = match.group(0).rstrip(').,;]}">')
-        if candidate:
-            found.add(_discover_normalize_url(candidate))
+        found.add(_discover_normalize_url(candidate))
     for href in HREF_RE.findall(page):
         absolute = urljoin(seed.url, href)
         if re.search(r"\.(?:m3u8?|pls)(?:\?|$)", absolute, re.I):
@@ -5506,6 +5527,10 @@ def _write_vod_inventory(path: Path, entries: list[Entry]) -> bool:
                     for line in source:
                         if not line.strip():
                             break
+                    else:
+                        # Sem a linha em branco que separa cabeçalho e corpo o
+                        # modelo está truncado; reescrever é o único caminho seguro.
+                        raise OSError("modelo de inventário VOD sem corpo")
                     shutil.copyfileobj(source, target)
             except OSError:
                 # Cache é opcional; uma leitura parcial exige reescrever tudo.
@@ -5593,6 +5618,70 @@ def load_source_aliases(
     return aliases
 
 
+VOD_MERGED_NAME = "vod-merged.m3u"
+
+
+class _VodMergeSpill:
+    """VOD do merge em disco: dedup por hash e escrita na ordem de chegada.
+
+    O representante VOD é o primeiro visto (o linear segue o ranking por
+    completude). Nada de VOD fica em memória além de 8 bytes por identidade:
+    ~200 MB para 4 M de entradas, contra ~1,7 KB por entrada no caminho linear.
+    """
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self._tmp = path.with_name(path.name + ".tmp")
+        ensure_parent(self._tmp)
+        self._handle = self._tmp.open("w", encoding="utf-8")
+        _write_playlist_header(
+            self._handle,
+            "IPTV Master VOD",
+            "VOD separado no merge; o normalize o lê junto do master",
+        )
+        self._section: str | None = None
+        self._seen: set[bytes] = set()
+        self.entries_in = 0
+        self.kept = 0
+        self.duplicates = 0
+
+    def offer(self, entry: Entry, identity_key: str) -> bool:
+        """Grava a entrada se a identidade é nova; ``False`` para duplicata."""
+        self.entries_in += 1
+        key = hashlib.blake2b(
+            identity_key.encode("utf-8", "surrogatepass"), digest_size=8
+        ).digest()
+        if key in self._seen:
+            self.duplicates += 1
+            return False
+        self._seen.add(key)
+        self._section = _write_playlist_entry(
+            self._handle, entry, rich_titles=False, current_section=self._section
+        )
+        self.kept += 1
+        return True
+
+    def close(self) -> None:
+        """Fecha o arquivo temporário e libera os hashes; idempotente."""
+        self._handle.close()
+        self._seen.clear()
+
+    def commit(self) -> None:
+        self.close()
+        self._tmp.replace(self.path)
+
+    def discard(self) -> None:
+        self.close()
+        self._tmp.unlink(missing_ok=True)
+
+    def report(self) -> dict[str, int]:
+        return {
+            "entries_in": self.entries_in,
+            "kept": self.kept,
+            "duplicates": self.duplicates,
+        }
+
+
 @pipeline_stage
 @observed_operation("merge")
 def merge_playlists(
@@ -5636,82 +5725,103 @@ def merge_playlists(
     duplicates_by_host: dict[str, int] = {}
     query_endpoints: dict[str, set[str]] = {}
     file_stats: list[dict[str, object]] = []
+    vod_sidecar = CURRENT_DIR / VOD_MERGED_NAME
+    spill = (
+        _VodMergeSpill(vod_sidecar)
+        if DEFAULT_MERGE_SPLIT_VOD and not DEFAULT_CATALOG_PERSIST_VOD
+        else None
+    )
 
     feedback(f"merge: {len(files)} arquivos em {input_root}")
-    for i, file in enumerate(files, 1):
-        source = SourceSpec(
-            file.stem, str(file), file.parent.name, "raw download", "fetch"
-        )
-        parsed_count = 0
-        capped = False
-        for ordinal, entry in enumerate(
-            iter_playlist_file(
-                file,
-                source,
-            ),
-            1,
-        ):
-            if (
-                DEFAULT_SOURCE_MAX_ENTRIES
-                and parsed_count >= DEFAULT_SOURCE_MAX_ENTRIES
+    try:
+        for i, file in enumerate(files, 1):
+            source = SourceSpec(
+                file.stem, str(file), file.parent.name, "raw download", "fetch"
+            )
+            parsed_count = 0
+            capped = False
+            for ordinal, entry in enumerate(
+                iter_playlist_file(
+                    file,
+                    source,
+                ),
+                1,
             ):
-                capped = True
-                break
-            parsed_count += 1
-            identity = canonicalize_stream_url(entry.url)
-            host = (urlparse(identity.canonical_url).hostname or "").casefold()
-            # Hosts explicitamente negados (ou fora de allowlist explícita)
-            # preservam variantes; a igualdade literal ainda colapsa.
-            collapse_allowed = host not in denylist and (
-                not allowlist or host in allowlist
-            )
-            identity_key = (
-                identity.cache_key if collapse_allowed else f"literal:{entry.url}"
-            )
-            origins.append((entry, ordinal))
-            if entry.url in seen_literal:
-                literal_duplicates += 1
-            seen_literal.add(entry.url)
-            endpoint = identity.canonical_url.split("?", 1)[0]
-            query_endpoints.setdefault(endpoint, set()).add(identity.canonical_url)
-            previous = candidates.get(identity_key)
-            if previous is not None:
-                aliases = source_aliases.setdefault(identity_key, {previous[1].source})
-                aliases.add(entry.source)
-                canonical_duplicates += 1
-                duplicates_by_host[host or "unknown"] = (
-                    duplicates_by_host.get(host or "unknown", 0) + 1
+                if (
+                    DEFAULT_SOURCE_MAX_ENTRIES
+                    and parsed_count >= DEFAULT_SOURCE_MAX_ENTRIES
+                ):
+                    capped = True
+                    break
+                parsed_count += 1
+                identity = canonicalize_stream_url(entry.url)
+                host = (urlparse(identity.canonical_url).hostname or "").casefold()
+                # Hosts explicitamente negados (ou fora de allowlist explícita)
+                # preservam variantes; a igualdade literal ainda colapsa.
+                collapse_allowed = host not in denylist and (
+                    not allowlist or host in allowlist
                 )
-            # Primeira rodada não possui saúde histórica; completude e campos
-            # estáveis tornam a seleção independente da ordem de chegada.
-            rank: tuple[object, ...] = (
-                -(len(entry.attrs) + len(entry.extra)),
-                entry.source.casefold(),
-                entry.title.casefold(),
-                entry.url,
-                ordinal,
-            )
-            if previous is None or rank < previous[0]:
+                identity_key = (
+                    identity.cache_key if collapse_allowed else f"literal:{entry.url}"
+                )
+                if spill is not None and classify_vod(entry) is not None:
+                    if spill.offer(entry, identity_key):
+                        kept_by_source_url[entry.source_url] += 1
+                    continue
+                origins.append((entry, ordinal))
+                if entry.url in seen_literal:
+                    literal_duplicates += 1
+                seen_literal.add(entry.url)
+                endpoint = identity.canonical_url.split("?", 1)[0]
+                query_endpoints.setdefault(endpoint, set()).add(identity.canonical_url)
+                previous = candidates.get(identity_key)
                 if previous is not None:
-                    kept_by_source_url[previous[1].source_url] -= 1
-                candidates[identity_key] = (rank, entry)
-                kept_by_source_url[entry.source_url] += 1
-        # Métrica incremental: varrer todos os candidatos para cada arquivo
-        # seria O(arquivos × entradas), justamente a forma do catálogo amplo.
-        kept = kept_by_source_url[str(file)]
-        stat: dict[str, object] = {
-            "file": str(file),
-            "parsed": parsed_count,
-            "kept": kept,
-        }
-        if capped:
-            stat["capped_at"] = DEFAULT_SOURCE_MAX_ENTRIES
-        file_stats.append(stat)
-        advance_run_progress(i, len(files))
-        if i == 1 or i % 100 == 0 or i == len(files):
-            feedback(
-                f"merge: {i}/{len(files)} arquivos processados, {len(candidates)} entradas únicas"
-            )
+                    aliases = source_aliases.setdefault(
+                        identity_key, {previous[1].source}
+                    )
+                    aliases.add(entry.source)
+                    canonical_duplicates += 1
+                    duplicates_by_host[host or "unknown"] = (
+                        duplicates_by_host.get(host or "unknown", 0) + 1
+                    )
+                # Primeira rodada não possui saúde histórica; completude e campos
+                # estáveis tornam a seleção independente da ordem de chegada.
+                rank: tuple[object, ...] = (
+                    -(len(entry.attrs) + len(entry.extra)),
+                    entry.source.casefold(),
+                    entry.title.casefold(),
+                    entry.url,
+                    ordinal,
+                )
+                if previous is None or rank < previous[0]:
+                    if previous is not None:
+                        kept_by_source_url[previous[1].source_url] -= 1
+                    candidates[identity_key] = (rank, entry)
+                    kept_by_source_url[entry.source_url] += 1
+            # Métrica incremental: varrer todos os candidatos para cada arquivo
+            # seria O(arquivos × entradas), justamente a forma do catálogo amplo.
+            kept = kept_by_source_url[str(file)]
+            stat: dict[str, object] = {
+                "file": str(file),
+                "parsed": parsed_count,
+                "kept": kept,
+            }
+            if capped:
+                stat["capped_at"] = DEFAULT_SOURCE_MAX_ENTRIES
+            file_stats.append(stat)
+            advance_run_progress(i, len(files))
+            if i == 1 or i % 100 == 0 or i == len(files):
+                vod_note = f", {spill.kept} VOD em disco" if spill is not None else ""
+                feedback(
+                    f"merge: {i}/{len(files)} arquivos processados, "
+                    f"{len(candidates)} entradas únicas{vod_note}"
+                )
+    except BaseException:
+        if spill is not None:
+            spill.discard()
+        raise
+    if spill is not None:
+        spill.close()
 
     entries = [entry for _rank, entry in candidates.values()]
     with operation_phase("merge.sort"):
@@ -5733,6 +5843,16 @@ def merge_playlists(
             rich_titles=False,
             extra_comments=[f"INPUT_ROOT: {input_root}"],
         )
+    # O VOD só troca junto com o master: dry-run mantém o par vigente.
+    if spill is not None:
+        if dry_run:
+            spill.discard()
+        else:
+            spill.commit()
+    elif not dry_run:
+        # Sem separação o master já traz o VOD; um arquivo de execução
+        # anterior duplicaria o VOD no normalize.
+        vod_sidecar.unlink(missing_ok=True)
 
     alias_rows = 0
     if not dry_run:
@@ -5756,6 +5876,11 @@ def merge_playlists(
         "source_files": file_stats,
         "output": "" if dry_run else str(master_current),
     }
+    if spill is not None:
+        report["vod"] = {
+            **spill.report(),
+            "output": "" if dry_run else str(vod_sidecar),
+        }
     attach_run_metadata(report)
     (report_dir := REPORTS_DIR / today).mkdir(parents=True, exist_ok=True)
     (report_dir / "merge.json").write_text(
@@ -5774,7 +5899,9 @@ def merge_playlists(
     dedup_report = attach_run_metadata(
         {
             "schema": "iptv-dedup/v1",
-            "input_entries": len(origins),
+            "input_entries": len(origins)
+            + (spill.entries_in if spill is not None else 0),
+            "vod": spill.report() if spill is not None else None,
             "literal_duplicates": literal_duplicates,
             "canonical_duplicates_removed": canonical_duplicates,
             "canonical_unique": len(entries),
@@ -5890,9 +6017,10 @@ def _record_rendered_structure(playlist: Path) -> None:
                     count = cached["count"]
                     # O parser anexa o header à primeira entrada. Atualize só
                     # ela para não carregar data/run_id da geração anterior.
-                    first = next(iter_playlist_file(playlist, source), None)
-                    if first is not None:
-                        catalog.record_entry(run, first, 1)
+                    # ``copy_entry_origins`` só aceita ``count >= 1`` e o digest
+                    # é o mesmo daquela geração: a primeira entrada existe.
+                    first = next(iter_playlist_file(playlist, source))
+                    catalog.record_entry(run, first, 1)
                     advance_run_progress(count, count)
                 else:
                     catalog.preload_identity_caches(variants=True)
@@ -6007,10 +6135,26 @@ def normalize_playlist(input_file: Path | None = None) -> dict:
         )
     blocked_hosts = load_blocked_hosts()
     feedback(f"normalize: lendo {input_file}")
-    entry_iter = iter_playlist_file(
+    entry_iter: Iterable[Entry] = iter_playlist_file(
         input_file,
         SourceSpec(input_file.stem, str(input_file), "current", "master", "merge"),
     )
+    # O merge grava o VOD ao lado do master (``DEFAULT_MERGE_SPLIT_VOD``). Os
+    # dois seguem pelo mesmo filtro, dedup e partição, como se fossem um só.
+    vod_sidecar = input_file.with_name(VOD_MERGED_NAME)
+    vod_input: Path | None = None
+    if input_file.name == "master.m3u" and vod_sidecar.is_file():
+        vod_input = vod_sidecar
+        feedback(f"normalize: lendo VOD separado no merge {vod_input}")
+        entry_iter = itertools.chain(
+            entry_iter,
+            iter_playlist_file(
+                vod_input,
+                SourceSpec(
+                    vod_input.stem, str(vod_input), "current", "master-vod", "merge"
+                ),
+            ),
+        )
     feedback("normalize: aplicando filtros em streaming...")
     seen: set[str] = set()
     normalized: list[Entry] = []
@@ -6021,7 +6165,7 @@ def normalize_playlist(input_file: Path | None = None) -> dict:
     invalid_logos_removed = 0
     canonical_groups_applied = 0
     canonical_group_counts: dict[str, int] = {}
-    _norm_milestone = 250_000
+    _norm_milestone = _NORMALIZE_PROGRESS_EVERY
 
     for i, entry in enumerate(entry_iter, 1):
         total_in = i
@@ -6089,11 +6233,13 @@ def normalize_playlist(input_file: Path | None = None) -> dict:
             if m.startswith("#EXTVLCOPT") or m.startswith("#KODIPROP")
         ]
         normalized.append(entry)
-        if i == _norm_milestone:
+        # ``>=``: a entrada exata do marco pode ter sido descartada antes daqui,
+        # e com ``==`` todo o progresso restante sumia do log.
+        if i >= _norm_milestone:
             feedback(
                 f"normalize: {i:,} entradas processadas, mantidas={len(normalized):,} descartadas={dropped:,}"
             )
-            _norm_milestone += 250_000
+            _norm_milestone += _NORMALIZE_PROGRESS_EVERY
 
     feedback(
         f"normalize: {len(normalized):,} entradas mantidas, {dropped:,} descartadas "
@@ -6204,6 +6350,7 @@ def normalize_playlist(input_file: Path | None = None) -> dict:
     report = {
         "today": today,
         "input": str(input_file),
+        "vod_input": str(vod_input) if vod_input is not None else "",
         "output": str(normalized_current),
         "entries_in": total_in,
         "entries_out": len(normalized),
@@ -6499,9 +6646,10 @@ def validate_stream_timed(
         pass
     if max_retries is not None:
         attempts = 1 + max(0, max_retries)
-    ok, detail = False, "not_attempted"
+    attempts = max(1, attempts)
     retries_used = 0
-    for attempt in range(max(1, attempts)):
+    attempt = 0
+    while True:
         probe_kwargs: dict[str, Any] = {
             "auth": auth,
             "limiter": limiter,
@@ -6516,7 +6664,9 @@ def validate_stream_timed(
             user_agent,
             **probe_kwargs,
         )
-        if ok or attempt + 1 >= max(1, attempts) or not _is_transient_for_retry(detail):
+        attempt += 1
+        # A última tentativa sempre sai pelo ``break`` (``attempt >= attempts``).
+        if ok or attempt >= attempts or not _is_transient_for_retry(detail):
             break
         retries_used += 1
     if retries_used:
@@ -7254,9 +7404,11 @@ def scan_logos(input_file: Path | None = None) -> dict[str, object]:
             ):
                 coverage_row = bucket[key]
                 coverage_row["accessible"] += 1
+                # Cada entrada sem logo somou 1 em ``inaccessible`` ou em
+                # ``not_tested`` deste mesmo balde; um dos dois ainda tem saldo.
                 if coverage_row["inaccessible"]:
                     coverage_row["inaccessible"] -= 1
-                elif coverage_row["not_tested"]:
+                else:
                     coverage_row["not_tested"] -= 1
         if reused_from_sibling:
             feedback(
@@ -7269,10 +7421,11 @@ def scan_logos(input_file: Path | None = None) -> dict[str, object]:
     # encontro ainda persistimos uma observação por URL (para alimentar o
     # cache); nos runs seguintes, uma amostra por host basta para auditoria.
     host_results: dict[str, dict[str, LogoResult]] = {}
+    # Toda candidata passou por ``normalize_logo_reference`` (exige host) e foi
+    # resolvida acima: o scanner devolve um resultado por URL pedida.
     for _entry, url, _origin, _priority in candidate_rows:
         host = (urlparse(url).hostname or "").casefold()
-        if host and url in results:
-            host_results.setdefault(host, {})[url] = results[url]
+        host_results.setdefault(host, {})[url] = results[url]
 
     zero_access_hosts = {
         host
@@ -8036,9 +8189,9 @@ def _host_balanced_batches(
             else:
                 del grouped[host]
         pass_index += 1
-    for batch in buckets:
-        if batch:
-            yield batch
+    # ``num_batches`` nunca passa do número de entradas e cada entrada vai
+    # para o lote menor: nenhum lote sai vazio.
+    yield from buckets
 
 
 def _validation_resource_snapshot(
@@ -8830,14 +8983,12 @@ def validate_playlist(
         # fase ativa sem gastar timeouts de ffmpeg. Host recuperado (cooldown
         # vencido) não é propagado; as sondas de meia-abertura da fase ativa
         # continuam reavaliando. Full-validation (breaker off) não herda nada.
-        inherited = 0
-        for host in preflight_controller.open_hosts():
-            if host not in tripped_hosts:
-                tripped_hosts.add(host)
-                inherited += 1
-        if inherited:
+        # ``tripped_hosts`` ainda está vazio aqui e ``open_hosts`` não repete
+        # hosts, então tudo que vier do preflight é herança nova.
+        tripped_hosts.update(preflight_controller.open_hosts())
+        if tripped_hosts:
             feedback(
-                f"validate: circuit-breaker herdou {inherited} hosts com "
+                f"validate: circuit-breaker herdou {len(tripped_hosts)} hosts com "
                 "circuito aberto do preflight"
             )
     max_inflight = max(1, max(1, workers) * max(1, DEFAULT_VALIDATION_INFLIGHT_FACTOR))
@@ -9629,9 +9780,8 @@ def validate_playlist(
 
     stage_metrics: dict[str, dict[str, float | int]] = {}
     for stage, values in http_stage_durations.items():
+        # Cada estágio só entra no dicionário junto com sua primeira duração.
         ordered = sorted(values)
-        if not ordered:
-            continue
         p95_index = min(len(ordered) - 1, int((len(ordered) - 1) * 0.95))
         stage_metrics[stage] = {
             "count": http_stage_counts.get(stage, 0),
@@ -9910,8 +10060,11 @@ def validate_playlist(
 
     # P4-FEAT-019: análise de QoS por stream (latência + histórico) e clustering
     # em tiers. Isolada em iptv_qos para manter validate_playlist focado.
+    # ``pipeline_stage`` envolve o validate inteiro numa execução, então há
+    # sempre um run ativo aqui; os resumos levam o mesmo ``run_id``.
     active_run = current_pipeline_run()
-    run_id = active_run.run_id if active_run is not None else ""
+    assert active_run is not None
+    run_id = active_run.run_id
     qos_summary: dict[str, Any] = {}
     try:
         import iptv_qos
@@ -9922,8 +10075,7 @@ def validate_playlist(
             latency_map=latency_map,
             reports_dir=REPORTS_DIR,
         )
-        if run_id:
-            qos_summary["run_id"] = run_id
+        qos_summary["run_id"] = run_id
         iptv_qos.write_qos_report(qos_summary, today, REPORTS_DIR)
         qos_playlist = iptv_qos.write_qos_playlist(
             qos_summary,
@@ -9954,8 +10106,7 @@ def validate_playlist(
             reports_dir=REPORTS_DIR,
             archive_dir=ARCHIVE_DIR,
         )
-        if run_id:
-            predictions_summary["run_id"] = run_id
+        predictions_summary["run_id"] = run_id
         iptv_predictive.write_prediction_report(predictions_summary, today, REPORTS_DIR)
         at_risk_playlist = iptv_predictive.write_at_risk_playlist(
             predictions_summary,
@@ -9983,8 +10134,7 @@ def validate_playlist(
             today=today,
             results=results,
         )
-        if run_id:
-            live_guide_summary["run_id"] = run_id
+        live_guide_summary["run_id"] = run_id
         iptv_live.write_live_guide_report(live_guide_summary, today, REPORTS_DIR)
         live_playlist = iptv_live.write_live_playlist(
             live_guide_summary,
@@ -10008,10 +10158,9 @@ def validate_playlist(
     # relatórios próprios neste mesmo diretório. Em disco basta o resumo com o
     # ponteiro; o dicionário devolvido segue completo para o chamador.
     on_disk = dict(report)
+    # Os três resumos são sempre dicionários (vazios quando o estágio falha).
     for key in ("qos", "predictions", "live_guide"):
-        value = on_disk.get(key)
-        if isinstance(value, dict):
-            on_disk[key] = compact_daily_report(value, key=key)
+        on_disk[key] = compact_daily_report(on_disk[key], key=key)
     (report_dir / "validation.json").write_text(
         json.dumps(on_disk, ensure_ascii=False, indent=2), encoding="utf-8"
     )
@@ -11691,11 +11840,10 @@ def build_stats(report_date: str | None = None) -> dict:
     )
     performance = stats["performance"]
     performance["cohort"] = cohort
-    baseline = performance.get("baseline")
-    if isinstance(baseline, dict):
-        baseline["scope"] = (
-            "legacy_partial" if cohort["run_kind"] == "partial" else comparison_scope
-        )
+    # ``_performance_summary`` sempre devolve o baseline como dicionário.
+    performance["baseline"]["scope"] = (
+        "legacy_partial" if cohort["run_kind"] == "partial" else comparison_scope
+    )
     source_health = stats["source_health"]
     current_point = {
         "run_id": performance_run_id,
@@ -12705,17 +12853,15 @@ def _run_daily_in_workspace(
     # O dashboard só é final depois que o diretório legado foi sincronizado e o
     # contexto deixou de apontar ao staging temporário.
     final_stats = build_stats(str(report.get("report_date") or run.started_at[:10]))
-    durations = report.get("stage_durations_seconds", {})
-    if isinstance(durations, dict):
-        final_stats["stage_durations_seconds"] = durations
-        timings = report.get("stage_timings", {})
-        if isinstance(timings, dict):
-            final_stats["stage_timings"] = timings
-        run_history = _record_stage_durations(run.run_id, durations)
-        final_stats["run_history"] = [
-            {key: value for key, value in row.items() if key != "source_ranking"}
-            for row in run_history[-60:]
-        ]
+    # ``_daily_refresh_in_run`` sempre grava os dois dicionários de duração.
+    durations = report["stage_durations_seconds"]
+    final_stats["stage_durations_seconds"] = durations
+    final_stats["stage_timings"] = report["stage_timings"]
+    run_history = _record_stage_durations(run.run_id, durations)
+    final_stats["run_history"] = [
+        {key: value for key, value in row.items() if key != "source_ranking"}
+        for row in run_history[-60:]
+    ]
     report["stats"] = final_stats
     report["dashboard"] = str(render_dashboard(final_stats))
     _write_daily_report(report)
@@ -13039,10 +13185,9 @@ def _catalog_representative_entries(
             row["export_url_ref"],
             row["authorization_fingerprint"],
         )
-        url = urls.get(fingerprint)
-        if url is None:
-            # A variante não pode ser emitida sem uma URL local exata.
-            continue
+        # ``rows`` só traz variantes validadas neste run, e todas já passaram
+        # pela checagem ``missing_urls`` acima: a URL local exata existe.
+        url = urls[fingerprint]
         attrs = _catalog_json_attrs(row["raw_attrs_json"])
         stored_attrs = dict(attrs)
         resolved_attrs = (attribute_urls or {}).get(fingerprint, {})
@@ -13094,10 +13239,13 @@ def _catalog_representative_entries(
             f"catálogo sem proveniência exportável: missing_refs={len(absent)}"
         )
 
-    # Espelha normalize_playlist: defaults de atributos, extras aceitos e
-    # dedupe canônico. A seleção já veio da regra de merge acima.
-    normalized: dict[str, tuple[tuple[object, ...], Entry]] = {}
-    for rank, entry, _fingerprint in candidates.values():
+    # Espelha normalize_playlist: defaults de atributos e extras aceitos. O
+    # dedupe canônico já aconteceu acima: ``candidates`` usa a mesma chave
+    # canônica e guarda só o representante estável de menor ``rank`` (o
+    # antigo ``setdefault`` dependia da ordem das variantes no SQLite e podia
+    # descartar uma origem estruturalmente mais completa).
+    entries: list[Entry] = []
+    for _rank, entry, _fingerprint in candidates.values():
         entry.attrs.setdefault("group-title", entry.source_group or "sem-grupo")
         entry.attrs.setdefault("tvg-name", entry.title)
         entry.extra = [
@@ -13105,14 +13253,7 @@ def _catalog_representative_entries(
             for value in entry.extra
             if value.startswith("#EXTVLCOPT") or value.startswith("#KODIPROP")
         ]
-        identity_key = canonicalize_stream_url(entry.url).cache_key
-        normalized_previous = normalized.get(identity_key)
-        # A normalização canônica deve usar o mesmo representante estável do
-        # merge; ``setdefault`` dependia da ordem das variantes no SQLite e
-        # podia descartar uma origem estruturalmente mais completa.
-        if normalized_previous is None or rank < normalized_previous[0]:
-            normalized[identity_key] = (rank, entry)
-    entries = [entry for _rank, entry in normalized.values()]
+        entries.append(entry)
     entries.sort(
         key=lambda entry: (
             entry.source_group,

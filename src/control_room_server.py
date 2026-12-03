@@ -2332,12 +2332,9 @@ class ChannelStore:
                 # Destaque raw: para cada canal em destaque, junta todas as
                 # variantes (mesmo nome-base) vindas dos pools raw de origem.
                 feat_base = {_channel_base_name(ch["title"]) for ch in featured[:24]}
-                dest_raw: list[dict] = []
-                dest_seen: set[str] = set()
-                for ch in featured[:24]:
-                    if ch["id"] not in dest_seen:
-                        dest_raw.append(ch)
-                        dest_seen.add(ch["id"])
+                # ``featured`` já é deduplicado por id (``featured_seen``).
+                dest_raw: list[dict] = list(featured[:24])
+                dest_seen: set[str] = {ch["id"] for ch in dest_raw}
                 for cat in (
                     "esportes",
                     "noticias",
@@ -3459,8 +3456,7 @@ def _authorized_mutation(handler: BaseHTTPRequestHandler, path: str) -> bool:
 
 
 def _authorized_private_read(handler: BaseHTTPRequestHandler, path: str) -> bool:
-    if path not in _PRIVATE_READ_PATHS:
-        return True
+    """Autoriza uma leitura de ``_PRIVATE_READ_PATHS`` (únicas rotas que chamam)."""
     scope = _DEVICE_SCOPED_PATHS.get(path)
     if scope and _device_authorized(handler, scope):
         return True
@@ -4161,24 +4157,17 @@ def hls_proxy_response(
         )
         return
 
-    if is_hls_manifest(final_url, content_type, raw):
-        raw = relay.rewrite_manifest(raw, final_url)
-        content_type = "application/vnd.apple.mpegurl"
-        status = HTTPStatus.OK
-        content_range = None
-        accept_ranges = None
-
+    # Só chega aqui o que ``_looks_like_hls_manifest`` aceitou (URL .m3u8/.m3u
+    # ou Content-Type HLS), e isso já basta para ``is_hls_manifest``: o corpo
+    # lido é sempre um manifest, servido inteiro (200, sem Range) e reescrito.
+    raw = relay.rewrite_manifest(raw, final_url)
     try:
-        handler.send_response(status)
-        handler.send_header("Content-Type", content_type)
+        handler.send_response(HTTPStatus.OK)
+        handler.send_header("Content-Type", "application/vnd.apple.mpegurl")
         handler.send_header("Content-Length", str(len(raw)))
         handler.send_header("Cache-Control", "no-store")
         _send_cors_headers(handler)
         handler.send_header("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS")
-        if content_range:
-            handler.send_header("Content-Range", content_range)
-        if accept_ranges:
-            handler.send_header("Accept-Ranges", accept_ranges)
         handler.end_headers()
         handler.wfile.write(raw)
     except (BrokenPipeError, ConnectionResetError):

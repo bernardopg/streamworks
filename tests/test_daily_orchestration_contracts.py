@@ -248,7 +248,8 @@ def test_daily_refresh_worker_override_and_audit_failures(
     monkeypatch.setattr(
         pipeline, "feedback", lambda message, **_kw: logs.append(message)
     )
-    for workers in ("abc", "7"):
+    # Vazio (só espaços) é ausência de override: vale o preset sem aviso.
+    for workers in ("abc", "7", "  "):
         run = PipelineRun.create([])
         _install_stage_fakes(monkeypatch, run.run_id, coherent=False)
         monkeypatch.setattr(
@@ -288,6 +289,8 @@ def test_daily_refresh_worker_override_and_audit_failures(
         "workers", seen[0]["workers"]
     )
     assert seen[1]["workers"] == 7
+    assert seen[2]["workers"] == seen[0]["workers"]
+    assert sum("IPTV_PRESET_WORKERS inválido" in line for line in logs) == 1
     assert any("IPTV_PRESET_WORKERS inválido" in line for line in logs)
     assert any("Full candidate gate" in line for line in logs)
     assert any("Full quality gate" in line for line in logs)
@@ -308,3 +311,33 @@ def test_daily_refresh_enforcing_candidate_gate_blocks(
     with pytest.raises(RuntimeError, match="Full candidate gate"):
         with pipeline_run(run):
             _daily_refresh_in_run(run, project_env["current"])
+
+
+def test_daily_refresh_skips_logo_scan_when_disabled(project_env, monkeypatch) -> None:
+    run = PipelineRun.create([])
+    _install_stage_fakes(monkeypatch, run.run_id, coherent=True)
+    scanned: list[object] = []
+    monkeypatch.setattr(pipeline, "scan_logos", scanned.append)
+    monkeypatch.setattr(pipeline, "DEFAULT_LOGO_SCAN", False)
+
+    with pipeline_run(run):
+        report = _daily_refresh_in_run(run, project_env["current"])
+
+    assert scanned == []
+    assert "logos" not in report
+    assert "logos" not in report["stage_durations_seconds"]
+
+
+def test_daily_cli_summary_ignores_missing_snapshot_fields() -> None:
+    summary = pipeline.daily_cli_summary(
+        {
+            "run_id": "r1",
+            "status": "completed",
+            "stats": {"metrics": {"valid": 3}},
+            "snapshot": {"run_id": "r1", "pointer": None, "artifacts": 2},
+        }
+    )
+    assert summary["snapshot"] == {"run_id": "r1", "artifacts": 2}
+    assert summary["metrics"] == {"valid": 3}
+    bare = pipeline.daily_cli_summary({"snapshot": "snap-r1", "stats": None})
+    assert bare == {"run_id": "", "status": "", "metrics": {}, "snapshot": {}}
