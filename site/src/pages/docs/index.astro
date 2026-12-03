@@ -1,0 +1,40 @@
+---
+import Base from "../../layouts/Base.astro";
+import { docUrl, navigation } from "../../lib/navigation.ts";
+---
+
+<Base
+  title="Documentação · StreamWorks"
+  description="Instalação, plataformas, configuração e operação de um servidor StreamWorks."
+  bodyClass="docs-home"
+>
+  <section class="docs-hero">
+    <p class="eyebrow">Documentação</p>
+    <h1>Tudo sobre o StreamWorks</h1>
+    <p class="lead">
+      Instalação, plataformas, configuração e operação de um servidor. Os guias são os mesmos do repositório,
+      publicados a cada mudança no <code>main</code>.
+    </p>
+    <button class="search-hero" type="button" data-search-open>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"
+        ></path></svg>
+      Buscar em toda a documentação <kbd>/</kbd>
+    </button>
+  </section>
+  <div class="doc-cards">
+    {
+      navigation.map((group) => (
+        <section class="doc-card">
+          <h2>{group.section}</h2>
+          <ul>
+            {group.items.map((item) => (
+              <li>
+                <a href={docUrl(item.slug)}>{item.title}</a>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))
+    }
+  </div>
+</Base>

@@ -1,0 +1,44 @@
+---
+import { Image } from "astro:assets";
+import type { ImageMetadata } from "astro";
+
+// Captura de tela dentro de uma moldura de janela (ou de celular).
+interface Props {
+  src: ImageMetadata;
+  alt: string;
+  caption?: string;
+  bar?: string;
+  phone?: boolean;
+  eager?: boolean;
+  id?: string;
+  role?: "tabpanel";
+  labelledby?: string;
+  hidden?: boolean;
+}
+
+const { src, alt, caption, bar, phone = false, eager = false, id, role, labelledby, hidden = false } = Astro.props;
+const widths = phone ? [360, 600] : [800, 1600];
+const sizes = phone ? "(max-width: 700px) 70vw, 360px" : "(max-width: 1200px) 100vw, 1100px";
+---
+
+<figure class:list={["frame", { "frame-phone": phone }]} id={id} role={role} aria-labelledby={labelledby} hidden={hidden}>
+  {
+    bar && (
+      <div class="frame-bar" aria-hidden="true">
+        <i />
+        <i />
+        <i />
+        <span>{bar}</span>
+      </div>
+    )
+  }
+  <Image
+    src={src}
+    alt={alt}
+    widths={widths}
+    sizes={sizes}
+    loading={eager ? "eager" : "lazy"}
+    fetchpriority={eager ? "high" : undefined}
+  />
+  {caption && <figcaption>{caption}</figcaption>}
+</figure>

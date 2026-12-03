@@ -124,6 +124,7 @@ a suíte na **3.14**. Vale o piso: não use sintaxe ou tipagem indisponível em 
 | `requirements-*.txt`, `deploy/docker/`   | hashes regenerados, `pip install --require-hashes` (job `docker-deps`)  |
 | `pyproject.toml`, `CHANGELOG.md`, versão | `tools/check_release_metadata.py`                                       |
 | `apps/android/**`                        | `./gradlew testDebugUnitTest lintDebug assembleDebug --no-daemon`       |
+| `site/**`, `docs/**`, `README.md`        | `cd site && bun install && npm test && npm run build`                   |
 | `config/*.txt`                           | `python tools/ci/check_sources.py` (quando aplicável)                   |
 | `.tasks/**`                              | `python tools/tasks_check.py check` (rode `sync` antes)                 |
 | `tools/coverage/**`, `coverage.yml`      | `shellcheck`, `ruff`, o coletor alterado e `coverage_ratchet.py` local  |
@@ -191,6 +192,8 @@ hierarquia roadmap → milestone → épico → tarefa.
   Não reintroduza `package-lock.json`.
 - `apps/android/`: cliente nativo Kotlin/Compose, independente do backend.
 - `src/`: pipeline, CLI e `control_room_server.py`.
+- `site/`: site público em Astro (streamworks.bebitterbebetter.com.br). Lê os
+  documentos do repositório no build; não copie Markdown para dentro dele.
 - `docs/architecture/overview.md`: mapa canônico do projeto.
 - Comentários e docs em pt-BR; preserve o _porquê_ das decisões já registradas.
 - Preserve os fallbacks de playback de `docs/architecture/playback.md`.

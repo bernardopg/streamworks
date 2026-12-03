@@ -1,0 +1,66 @@
+---
+import logo from "../../../assets/brand/streamworks-logo-dark.svg?url";
+import { parseReleases } from "../lib/changelog.ts";
+import { REPO_URL } from "../lib/site.ts";
+import changelog from "../../../CHANGELOG.md?raw";
+
+const [latest] = parseReleases(changelog, 1);
+const year = new Date().getFullYear();
+const columns = [
+  {
+    title: "Produto",
+    links: [
+      ["Recursos", "/#recursos"],
+      ["Plataformas", "/#plataformas"],
+      ["Baixar", "/#baixar"],
+      ["Novidades", "/docs/changelog/"],
+    ],
+  },
+  {
+    title: "Documentação",
+    links: [
+      ["Visão geral", "/docs/visao-geral/"],
+      ["Arquitetura", "/docs/arquitetura/"],
+      ["Stack Docker", "/docs/docker/"],
+      ["Comandos", "/docs/comandos/"],
+    ],
+  },
+  {
+    title: "Projeto",
+    links: [
+      ["GitHub", REPO_URL],
+      ["Releases", `${REPO_URL}/releases`],
+      ["Segurança", "/docs/seguranca/"],
+      ["Contribuir", "/docs/contribuir/"],
+    ],
+  },
+];
+---
+
+<footer class="footer">
+  <div class="footer-inner">
+    <div class="footer-brand">
+      <img src={logo} alt="StreamWorks" width="190" height="40" />
+      <p>
+        Streaming local-first, da fonte ao player. O StreamWorks não hospeda nem distribui conteúdo: ele organiza e
+        testa as listas que você configura.
+      </p>
+      <p class="footer-version">Versão atual <span class="mono">v{latest.version}</span> · Licença MIT</p>
+    </div>
+    <nav class="footer-cols" aria-label="Rodapé">
+      {
+        columns.map((col) => (
+          <div>
+            <p>{col.title}</p>
+            {col.links.map(([label, href]) => (
+              <a href={href} rel={href.startsWith("http") ? "noopener" : undefined}>
+                {label}
+              </a>
+            ))}
+          </div>
+        ))
+      }
+    </nav>
+  </div>
+  <p class="footer-legal">© {year} StreamWorks · Código aberto sob licença MIT · Feito para rodar na sua máquina.</p>
+</footer>

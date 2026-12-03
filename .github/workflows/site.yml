@@ -1,0 +1,285 @@
+# Site público: https://streamworks.bebitterbebetter.com.br
+#
+# O build (Astro, em site/) lê os documentos direto do repositório (README,
+# docs/, CHANGELOG...), então qualquer mudança neles republica o site. O gate
+# de PR é o job `site` do ci.yml; aqui só se publica o que já está no `main`.
+#
+# Deploy: confere o caminho remoto -> backup -> rsync --delete -> smoke test ->
+# rollback automático para o backup se o smoke test falhar. O caminho só é
+# aceito se for a raiz do subdomínio com o marcador `.streamworks-site-root`,
+# para uma variável errada nunca sincronizar por cima de outro site da conta.
+#
+# Merges feitos com GITHUB_TOKEN (automerge, Dependabot) não disparam
+# workflows. O agendamento diário cobre esses casos e não republica quando o
+# `revision.txt` do site já é o commit atual.
+name: Site
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - site/**
+      - docs/**
+      - assets/brand/**
+      - README.md
+      - CHANGELOG.md
+      - COVERAGE.md
+      - CONTRIBUTING.md
+      - SECURITY.md
+      - .tasks/ROADMAP.md
+      - .github/workflows/site.yml
+      - .github/actions/setup-site/**
+  schedule:
+    - cron: "30 9 * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Publicar mesmo que o site já esteja neste commit
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  DEFAULT_SITE_URL: https://streamworks.bebitterbebetter.com.br
+
+jobs:
+  build:
+    name: Build do site
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      publish: ${{ steps.live.outputs.publish }}
+    steps:
+      - name: Revisão publicada
+        id: live
+        env:
+          SITE_URL: ${{ vars.SITE_URL || env.DEFAULT_SITE_URL }}
+          SHA: ${{ github.sha }}
+          EVENT: ${{ github.event_name }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          set -euo pipefail
+          live=$(curl -fsS --max-time 20 "$SITE_URL/revision.txt?v=$SHA" 2>/dev/null || true)
+          if [ "$EVENT" = schedule ] && [ "$live" = "$SHA" ]; then
+            echo "O site já está em ${SHA:0:7}; nada a publicar."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          elif [ "$EVENT" = workflow_dispatch ] && [ "$FORCE" != true ] && [ "$live" = "$SHA" ]; then
+            echo "O site já está em ${SHA:0:7}; use force para republicar."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - if: steps.live.outputs.publish == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - if: steps.live.outputs.publish == 'true'
+        uses: ./.github/actions/setup-site
+
+      - name: Testes
+        if: steps.live.outputs.publish == 'true'
+        working-directory: site
+        run: npm test
+
+      # astro check, build e conferência de links e âncoras internos em dist/.
+      - name: Build
+        if: steps.live.outputs.publish == 'true'
+        working-directory: site
+        env:
+          SITE_URL: ${{ vars.SITE_URL || env.DEFAULT_SITE_URL }}
+        run: npm run build
+
+      - name: Revisão
+        if: steps.live.outputs.publish == 'true'
+        env:
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          printf '%s\n' "$SHA" > site/dist/revision.txt
+          echo "Site: $(find site/dist -type f | wc -l) arquivos, $(du -sh site/dist | cut -f1)"
+
+      - if: steps.live.outputs.publish == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: site
+          path: site/dist
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14
+
+  hostinger:
+    name: Deploy na Hostinger
+    needs: build
+    if: needs.build.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # Nunca cancelado no meio: um rsync interrompido deixaria o site misturado.
+    concurrency:
+      group: hostinger-site
+      cancel-in-progress: false
+    environment:
+      name: hostinger-site
+      url: ${{ vars.SITE_URL }}
+    env:
+      SITE_URL: ${{ vars.SITE_URL }}
+      REMOTE_PATH: ${{ vars.HOSTINGER_SITE_PATH }}
+      MARKER: .streamworks-site-root
+      BACKUP_DIR: backups/streamworks-site
+      BACKUPS_TO_KEEP: "5"
+      SHA: ${{ github.sha }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: site
+          path: _site
+
+      - name: Configurar SSH
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.HOSTINGER_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.HOSTINGER_KNOWN_HOSTS }}
+          HOST: ${{ vars.HOSTINGER_HOST }}
+          PORT: ${{ vars.HOSTINGER_PORT }}
+          USERNAME: ${{ vars.HOSTINGER_USER }}
+        run: |
+          set -euo pipefail
+          for name in SSH_PRIVATE_KEY KNOWN_HOSTS HOST PORT USERNAME SITE_URL REMOTE_PATH; do
+            test -n "${!name}" || { echo "::error::$name não está definido no ambiente hostinger-site"; exit 1; }
+          done
+          # Só a raiz deste subdomínio, nunca a de um site ou de outro subdomínio.
+          [[ "$REMOTE_PATH" =~ ^/home/[a-z0-9]+/domains/[a-z0-9.-]+/public_html/streamworks$ ]] \
+            || { echo "::error::HOSTINGER_SITE_PATH recusado: $REMOTE_PATH"; exit 1; }
+          umask 077
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          cat > ~/.ssh/config <<EOF
+          Host hostinger
+            HostName $HOST
+            Port $PORT
+            User $USERNAME
+            IdentityFile ~/.ssh/deploy_key
+            IdentitiesOnly yes
+            BatchMode yes
+            StrictHostKeyChecking yes
+            ServerAliveInterval 30
+            ConnectTimeout 20
+            ConnectionAttempts 3
+          EOF
+          # A rota runner -> Hostinger às vezes cai por alguns minutos. Nada
+          # mudou no servidor ainda, então repetir é seguro.
+          for attempt in 1 2 3 4 5; do
+            if ssh hostinger true; then exit 0; fi
+            echo "::warning::SSH indisponível (tentativa $attempt/5); nova tentativa em 30 s"
+            sleep 30
+          done
+          echo "::error::sem acesso SSH à Hostinger"
+          exit 1
+
+      - name: Conferir a raiz remota
+        run: |
+          set -euo pipefail
+          # shellcheck disable=SC2029 # expandido no runner de propósito
+          ssh hostinger "set -eu; test -d '$REMOTE_PATH'; test -f '$REMOTE_PATH/$MARKER'; \
+            test \"\$(realpath '$REMOTE_PATH')\" = '$REMOTE_PATH'"
+          echo "Raiz remota conferida: $REMOTE_PATH"
+
+      - name: Backup do site no ar
+        id: backup
+        run: |
+          set -euo pipefail
+          archive="$BACKUP_DIR/site-$(date -u +%Y%m%dT%H%M%SZ).tgz"
+          # shellcheck disable=SC2029
+          ssh hostinger "set -e; mkdir -p ~/$BACKUP_DIR; tar -czf ~/$archive -C '$REMOTE_PATH' .; \
+            ls -1t ~/$BACKUP_DIR/site-*.tgz | tail -n +$((BACKUPS_TO_KEEP + 1)) | xargs -r rm --"
+          echo "archive=$archive" >> "$GITHUB_OUTPUT"
+          echo "Backup: ~/$archive"
+
+      - name: rsync
+        id: rsync
+        run: |
+          set -euo pipefail
+          # --delay-updates: os arquivos novos só entram no lugar no fim.
+          # Filtros P: o marcador e o diretório do ACME sobrevivem ao --delete.
+          for attempt in 1 2 3; do
+            if rsync -rltz --checksum --delete --delay-updates --chmod=D755,F644 --stats \
+                --filter="P $MARKER" --filter='P .well-known/' \
+                _site/ "hostinger:$REMOTE_PATH/"; then
+              exit 0
+            fi
+            echo "::warning::rsync falhou (tentativa $attempt/3); nova tentativa em 20 s"
+            sleep 20
+          done
+          exit 1
+
+      - name: Smoke test
+        id: smoke
+        run: |
+          set -euo pipefail
+          check() { # <caminho> <status esperado> [texto]
+            local body code
+            body=$(mktemp)
+            code=$(curl -s -o "$body" -w '%{http_code}' --retry 3 --retry-all-errors "$SITE_URL$1?v=$SHA")
+            [ "$code" = "$2" ] || { echo "::error::$1 respondeu $code, esperado $2"; return 1; }
+            if [ -n "${3:-}" ] && ! grep -qF -- "$3" "$body"; then
+              echo "::error::$1 não contém '$3'"; return 1
+            fi
+            echo "ok  $1 ($code)"
+          }
+          check /revision.txt 200 "$SHA"
+          check / 200 "Da fonte ao player"
+          check /docs/ 200 "Tudo sobre o StreamWorks"
+          check /docs/visao-geral/ 200 "Visão geral"
+          check /docs/changelog/ 200 "Novidades"
+          check /search-index.json 200 "/docs/hub/"
+          check /sitemap-index.xml 200
+          check "/$MARKER" 403
+          check /esta-pagina-nao-existe/ 404 "Este canal saiu do ar"
+          location=$(curl -s -o /dev/null -w '%{redirect_url}' "${SITE_URL/https:/http:}/")
+          [[ "$location" == https://* ]] || { echo "::error::HTTP não redireciona para HTTPS ($location)"; exit 1; }
+          echo "ok  http -> https"
+
+      - name: Voltar ao backup
+        if: failure() && steps.rsync.outcome != 'skipped' && steps.backup.outputs.archive != ''
+        env:
+          ARCHIVE: ${{ steps.backup.outputs.archive }}
+        run: |
+          set -euo pipefail
+          # shellcheck disable=SC2029
+          ssh hostinger "set -e; tmp=\$(mktemp -d); tar -xzf ~/$ARCHIVE -C \$tmp; \
+            rsync -rlt --delete --filter='P .well-known/' \$tmp/ '$REMOTE_PATH/'; rm -rf \$tmp"
+          echo "::error::o deploy falhou; o site voltou ao backup ~/$ARCHIVE"
+
+      - name: Resumo
+        if: always()
+        env:
+          ARCHIVE: ${{ steps.backup.outputs.archive }}
+          RSYNC: ${{ steps.rsync.outcome }}
+          SMOKE: ${{ steps.smoke.outcome }}
+        run: |
+          {
+            echo "### Deploy do site na Hostinger"
+            echo "| Item | Valor |"
+            echo "| --- | --- |"
+            echo "| Commit | \`${SHA:0:7}\` |"
+            echo "| Backup | \`~/${ARCHIVE:-nenhum}\` |"
+            echo "| rsync | $RSYNC |"
+            echo "| Smoke test | $SMOKE |"
+            echo "| Site | $SITE_URL |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Apagar a chave SSH
+        if: always()
+        run: rm -f ~/.ssh/deploy_key ~/.ssh/config ~/.ssh/known_hosts

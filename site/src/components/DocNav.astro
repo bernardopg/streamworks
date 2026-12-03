@@ -1,0 +1,33 @@
+---
+import { docUrl, navigation } from "../lib/navigation.ts";
+
+interface Props {
+  current?: string;
+}
+
+const { current } = Astro.props;
+---
+
+<aside class="doc-nav" aria-label="Documentação">
+  <button class="doc-nav-toggle" type="button" aria-expanded="false" aria-controls="doc-nav-list">
+    Navegar na documentação
+  </button>
+  <div class="doc-nav-list" id="doc-nav-list">
+    {
+      navigation.map((group) => (
+        <div class="nav-group">
+          <p>{group.section}</p>
+          <ul>
+            {group.items.map((item) => (
+              <li>
+                <a href={docUrl(item.slug)} aria-current={item.slug === current ? "page" : undefined}>
+                  {item.title}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))
+    }
+  </div>
+</aside>

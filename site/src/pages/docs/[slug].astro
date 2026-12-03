@@ -1,0 +1,77 @@
+---
+import { getCollection, render } from "astro:content";
+import Base from "../../layouts/Base.astro";
+import DocNav from "../../components/DocNav.astro";
+import { bySlug, docs, docUrl } from "../../lib/navigation.ts";
+import { describe } from "../../lib/text.ts";
+import { REPO_BRANCH, REPO_URL } from "../../lib/site.ts";
+
+export async function getStaticPaths() {
+  const entries = await getCollection("docs");
+  return entries.map((entry) => ({ params: { slug: entry.id }, props: { entry } }));
+}
+
+const { entry } = Astro.props;
+const doc = bySlug.get(entry.id)!;
+const { Content, headings } = await render(entry);
+const toc = headings.filter((h) => h.depth === 2 || h.depth === 3);
+const index = docs.indexOf(doc);
+const prev = docs[index - 1];
+const next = docs[index + 1];
+const description = describe(entry.body ?? "") || `${doc.title}: documentação do StreamWorks.`;
+---
+
+<Base title={`${doc.title} · StreamWorks`} description={description} bodyClass="doc-page">
+  <div class="doc-layout">
+    <DocNav current={doc.slug} />
+    <article class="doc">
+      <nav class="crumbs" aria-label="Trilha">
+        <a href="/docs/">Documentação</a><span aria-hidden="true">/</span><span>{doc.section}</span>
+      </nav>
+      <h1>{doc.title}</h1>
+      <div class="prose">
+        <Content />
+      </div>
+      <footer class="doc-foot">
+        <a class="edit" href={`${REPO_URL}/edit/${REPO_BRANCH}/${doc.source}`} rel="noopener">
+          Editar esta página no GitHub
+        </a>
+        <span class="mono">{doc.source}</span>
+      </footer>
+      <nav class="pager" aria-label="Paginação">
+        {
+          prev && (
+            <a class="prev" href={docUrl(prev.slug)}>
+              <span>Anterior</span>
+              {prev.title}
+            </a>
+          )
+        }
+        {
+          next && (
+            <a class="next" href={docUrl(next.slug)}>
+              <span>Próximo</span>
+              {next.title}
+            </a>
+          )
+        }
+      </nav>
+    </article>
+    <aside class="doc-toc" aria-label="Nesta página">
+      <p>Nesta página</p>
+      {
+        toc.length ? (
+          <ol>
+            {toc.map((h) => (
+              <li class={`toc-${h.depth}`}>
+                <a href={`#${h.slug}`}>{h.text}</a>
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <p class="toc-empty">Página curta, sem seções.</p>
+        )
+      }
+    </aside>
+  </div>
+</Base>

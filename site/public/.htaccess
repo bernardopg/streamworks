@@ -1,0 +1,39 @@
+# Site do StreamWorks (Apache da Hostinger). Gerado pelo build do Astro em
+# site/; o deploy copia dist/ inteiro, então edite este arquivo em site/public.
+Options -Indexes
+DirectorySlash On
+ErrorDocument 404 /404.html
+RewriteEngine On
+RewriteCond %{HTTPS} off
+RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+# Arquivos ocultos (o marcador do deploy, por exemplo) não são servidos.
+RedirectMatch 403 ^/\.(?!well-known/)
+
+# Endereços curtos para a última release assinada no GitHub.
+Redirect 302 /download https://github.com/bernardopg/streamworks/releases/latest
+Redirect 302 /release-key.asc https://github.com/bernardopg/streamworks/releases/latest/download/StreamWorks-release-key.asc
+
+<IfModule mod_headers.c>
+  Header always set Strict-Transport-Security "max-age=31536000"
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set Referrer-Policy "strict-origin-when-cross-origin"
+  Header always set Permissions-Policy "camera=(), microphone=(), geolocation=(), interest-cohort=()"
+  # style-src-attr: o realce de código (Shiki) colore cada token com style="".
+  Header always set Content-Security-Policy "default-src 'self'; img-src 'self' data:; style-src 'self'; style-src-attr 'unsafe-inline'; font-src 'self'; script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+  # Arquivos em _assets/ têm hash no nome: podem ficar em cache para sempre.
+  <If "%{REQUEST_URI} =~ m#^/_assets/#">
+    Header set Cache-Control "public, max-age=31536000, immutable"
+  </If>
+  <FilesMatch "\.(woff2|ico|png|svg|webp)$">
+    Header set Cache-Control "public, max-age=604800"
+  </FilesMatch>
+  <FilesMatch "\.(html|json|xml)$">
+    Header set Cache-Control "public, max-age=300, must-revalidate"
+  </FilesMatch>
+</IfModule>
+<IfModule mod_deflate.c>
+  AddOutputFilterByType DEFLATE text/html text/css application/javascript application/json image/svg+xml application/xml
+</IfModule>
+AddType font/woff2 .woff2
+AddType image/webp .webp
+AddType image/svg+xml .svg

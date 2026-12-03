@@ -52,6 +52,15 @@ Porta a normalização e categorização essenciais para Kotlin. O catálogo é
 gravado atomicamente no dispositivo, favoritos e histórico são locais, e o
 Media3 seleciona HLS, MPEG-TS, DASH claro ou mídia progressiva.
 
+### Site público (`site`)
+
+Site estático em Astro, publicado em
+<https://streamworks.bebitterbebetter.com.br> pelo workflow `site.yml`. A
+página inicial lê a versão e os destaques do `CHANGELOG.md`, e as páginas de
+documentação são os próprios Markdown do repositório (lista em
+`site/src/lib/navigation.ts`), com links relativos reescritos para o site ou
+para o GitHub. Não é outra interface do produto: só apresenta o projeto.
+
 ## Fluxo de dados
 
 ```text

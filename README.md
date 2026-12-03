@@ -12,6 +12,7 @@
 </p>
 
 <p>
+  <a href="https://streamworks.bebitterbebetter.com.br"><b>Site</b></a> ·
   <a href="#instalação"><b>Instalar</b></a> ·
   <a href="#como-funciona"><b>Como funciona</b></a> ·
   <a href="docs/README.md"><b>Documentação</b></a> ·
