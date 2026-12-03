@@ -5,6 +5,12 @@ snapshot completo publicado pelo Control Room; se o Hub não estiver disponível
 baixa as fontes diretamente, normaliza e agrupa canais no dispositivo. Em ambos
 os casos mantém cache atômico e reproduz pelo Media3.
 
+<p align="center">
+  <img src="../assets/screenshots/android-inicio.png" alt="Tela inicial do app Android com continuar assistindo e destaques" width="30%" />
+  <img src="../assets/screenshots/android-esportes.png" alt="Grade de canais de esporte no app Android, agrupados por emissora" width="30%" />
+  <img src="../assets/screenshots/android-player.png" alt="Player do app Android tocando um canal ao vivo, com as fontes disponíveis" width="30%" />
+</p>
+
 ## Modos conectado e standalone
 
 O app tem dois modos e degrada de um para o outro sozinho:

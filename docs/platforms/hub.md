@@ -5,6 +5,10 @@ pessoa estava vendo (continuar assistindo, recentes e favoritos) e uma faixa
 com as superfícies TV/Desktop, Web/iOS, Android/TV e Operações/CLI. Todas levam
 à mesma identidade e ao mesmo catálogo.
 
+<p align="center">
+  <img src="../assets/screenshots/hub-cinema.png" alt="Cinema do Hub: grade de filmes com busca por Aventura e filtros de país e gênero" width="92%" />
+</p>
+
 ## Abrir
 
 ```bash
@@ -38,6 +42,10 @@ notifica quando os serviços ficam prontos e encerra processos filhos ao sair.
 - Minimizar deixa o player num canto e devolve o teclado à biblioteca;
   Picture-in-Picture usa o suporte nativo do Chromium/Safari.
 - Filmes e episódios retomam da posição salva (a partir de 30 s e até 95%).
+
+<p align="center">
+  <img src="../assets/screenshots/hub-player.png" alt="Player do Hub tocando um filme sob demanda com barra de progresso e controles" width="92%" />
+</p>
 
 ## Dados pessoais e guia
 
