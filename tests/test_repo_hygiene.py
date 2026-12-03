@@ -44,4 +44,5 @@ def test_dockerignore_keeps_secrets_and_data_copies_out_of_the_image() -> None:
     }
 
     assert {"**/.env", "**/.env.*", "**/*.env", "!**/.env.example"} <= patterns
-    assert {"data", "data.*", "data-*"} <= patterns
+    for base in ("data", "playlists", "logs"):
+        assert {base, f"{base}.*", f"{base}-*"} <= patterns
