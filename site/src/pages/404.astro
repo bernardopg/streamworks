@@ -1,0 +1,17 @@
+---
+import Base from "../layouts/Base.astro";
+import mark from "../../../assets/brand/streamworks-mark.svg?url";
+---
+
+<Base title="Página não encontrada · StreamWorks" description="A página que você procurou não existe ou mudou de endereço.">
+  <section class="notfound">
+    <img src={mark} alt="" width="96" height="96" />
+    <p class="eyebrow">Erro 404</p>
+    <h1>Este canal saiu do ar</h1>
+    <p class="lead">A página que você procurou não existe ou mudou de endereço.</p>
+    <div class="cta-row center">
+      <a class="btn btn-primary" href="/">Voltar ao início</a>
+      <a class="btn btn-ghost" href="/docs/">Abrir a documentação</a>
+    </div>
+  </section>
+</Base>

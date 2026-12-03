@@ -1,0 +1,581 @@
+---
+import { Image } from "astro:assets";
+import Base from "../layouts/Base.astro";
+import Icon from "../components/Icon.astro";
+import Screen from "../components/Screen.astro";
+import { formatDate, parseReleases, releaseAnchor } from "../lib/changelog.ts";
+import { downloads, releaseUrl } from "../lib/downloads.ts";
+import { REPO_URL } from "../lib/site.ts";
+import changelog from "../../../CHANGELOG.md?raw";
+
+import hero from "../assets/art/hero.webp";
+import pipeline from "../assets/art/pipeline.webp";
+import privacy from "../assets/art/privacy.webp";
+import desktopArt from "../assets/art/platform-desktop.webp";
+import webArt from "../assets/art/platform-web.webp";
+import androidArt from "../assets/art/platform-android.webp";
+import serverArt from "../assets/art/platform-server.webp";
+import shotVisao from "../../../docs/assets/screenshots/control-room-visao.png";
+import shotFontes from "../../../docs/assets/screenshots/control-room-fontes.png";
+import shotHistorico from "../../../docs/assets/screenshots/control-room-historico.png";
+import shotCelular from "../../../docs/assets/screenshots/control-room-celular.png";
+
+const releases = parseReleases(changelog, 3, 4);
+const [latest] = releases;
+
+const stats = [
+  ["3", "estágios de validação por stream"],
+  ["150+", "grupos normalizados"],
+  ["4", "ambientes, um catálogo"],
+  ["2.400+", "testes automatizados"],
+  ["0", "contas, anúncios ou rastreadores"],
+];
+
+const features = [
+  {
+    icon: "check",
+    tone: "violet",
+    title: "Só canais que tocam",
+    items: [
+      "Validação em estágios: HTTP, manifesto e decodificação real com FFmpeg.",
+      "Cada falha tem motivo registrado.",
+      "Hosts instáveis descansam em quarentena e voltam sozinhos.",
+    ],
+  },
+  {
+    icon: "screen",
+    tone: "cyan",
+    title: "Um catálogo, todas as telas",
+    items: [
+      "Hub desktop, PWA para navegador e iPhone.",
+      "App nativo para Android e Android TV.",
+      "Playlists <code>.m3u</code> para Kodi, TiviMate, VLC e afins.",
+    ],
+  },
+  {
+    icon: "list",
+    tone: "green",
+    title: "Organizado de verdade",
+    items: [
+      "Deduplicação e identidade de canal.",
+      "150+ grupos, país, idioma, gênero e logos conferidos.",
+      "Guia de programação e playlists prontas por seção.",
+    ],
+  },
+  {
+    icon: "play",
+    tone: "teal",
+    title: "Ao vivo e Cinema",
+    items: [
+      "Canais lineares, filmes e séries em catálogos separados.",
+      "Publicação independente para cada um.",
+      "Capas, temporadas e episódios no Hub e no Android.",
+    ],
+  },
+  {
+    icon: "chart",
+    tone: "violet",
+    title: "Operação visível",
+    items: [
+      "Control room com funil, motivos de falha e ranking de fontes.",
+      "Histórico de cada run e tempo por etapa.",
+      "Alertas e comandos pelo Telegram.",
+    ],
+  },
+  {
+    icon: "shield",
+    tone: "cyan",
+    title: "Seu, do começo ao fim",
+    items: [
+      "Local-first: o catálogo mora no seu disco.",
+      "Código aberto sob licença MIT.",
+      "Releases assinadas, SBOM e atestação SLSA.",
+    ],
+  },
+] as const;
+
+const shots = [
+  {
+    id: "visao",
+    tab: "Visão geral",
+    src: shotVisao,
+    alt: "Resumo do último run, funil do catálogo e tempo por etapa",
+    caption: "Resumo do último run, funil do catálogo e tempo gasto em cada etapa.",
+  },
+  {
+    id: "fontes",
+    tab: "Fontes",
+    src: shotFontes,
+    alt: "Ranking de fontes com taxa de sucesso e motivos de falha",
+    caption: "Ranking de fontes: quanto cada lista contribui e por que os streams falham.",
+  },
+  {
+    id: "historico",
+    tab: "Histórico",
+    src: shotHistorico,
+    alt: "Histórico de taxa de sucesso, streams válidos e falhas ao longo dos runs",
+    caption: "Histórico de cada run: taxa de sucesso, streams válidos, fontes e logos.",
+  },
+  {
+    id: "celular",
+    tab: "No celular",
+    src: shotCelular,
+    alt: "Control room aberta no celular",
+    caption: "A mesma control room, responsiva, no celular.",
+    phone: true,
+  },
+];
+
+const platforms = [
+  {
+    art: desktopArt,
+    title: "Hub desktop",
+    text: "Player, catálogo, favoritos e control room numa janela só.",
+    tags: ["Linux", "Windows", "macOS"],
+    cmd: "streamworks",
+    href: "/docs/hub/",
+    link: "Guia do Hub",
+  },
+  {
+    art: webArt,
+    title: "Navegador, iPhone e iPad",
+    text: "A mesma interface como PWA na sua rede local, instalável na tela inicial.",
+    tags: ["Safari", "Chromium", "Firefox"],
+    cmd: "streamworks web",
+    href: "/docs/web-ios/",
+    link: "Guia web e iOS",
+  },
+  {
+    art: androidArt,
+    title: "Android e Android TV",
+    text: "App nativo com controle remoto, favoritos e histórico locais. Funciona sozinho ou ligado ao seu servidor.",
+    tags: ["Android 8+", "Google TV", "Fire TV"],
+    cmd: "APK na release",
+    href: "/docs/android/",
+    link: "Guia Android",
+  },
+  {
+    art: serverArt,
+    title: "Servidor e players externos",
+    text: "Pipeline agendado, gateway de playlists e bot do Telegram em contêineres. Qualquer player que leia <code>.m3u</code>.",
+    tags: ["Docker", "Kodi", "TiviMate", "VLC"],
+    cmd: "docker compose up -d",
+    href: "/docs/docker/",
+    link: "Stack Docker",
+  },
+];
+
+const principles = [
+  ["Uma implementação por capacidade", "Um entrypoint público, <code>streamworks</code>, para tudo."],
+  ["Mesma interface no desktop e na web", "Renderer, tipos e testes compartilhados."],
+  ["Local-first e seguro por padrão", "O backend recusa mutações sem token."],
+  ["Android independente", "O catálogo salvo abre sem a estação desktop."],
+  ["Publicação atômica", "O catálogo anterior fica no ar até o novo terminar bem."],
+  ["Reprodutível", "Dependências por hash, actions por SHA, imagens por digest."],
+];
+
+const stack = [
+  ["Pipeline e backend", ["Python 3.11+", "aiohttp", "FFmpeg", "SQLite", "rich"]],
+  [
+    "Hub desktop e web",
+    ["Electron", "React", "TypeScript", "Tailwind CSS", "Vite", "hls.js", "mpegts.js", "dash.js"],
+  ],
+  ["Android e TV", ["Kotlin", "Jetpack Compose", "Material 3", "Media3", "Coil", "kotlinx.serialization"]],
+  [
+    "Qualidade e entrega",
+    ["pytest", "Vitest", "Playwright", "Atheris", "GitHub Actions", "CodeQL", "Docker", "CycloneDX", "SLSA"],
+  ],
+] as const;
+
+const docLinks = [
+  ["Instalar e começar", "Visão geral, instalação e primeiros passos.", "/docs/visao-geral/"],
+  ["Arquitetura", "Componentes, fluxo de dados e princípios.", "/docs/arquitetura/"],
+  ["Configurar", "Fontes, filtros, perfis e variáveis.", "/docs/configuracao/"],
+  ["Comandos", "Toda a CLI <code>streamworks</code>.", "/docs/comandos/"],
+  ["Rodar um servidor", "Stack Docker, agendamento e gateway.", "/docs/docker/"],
+  ["Playback", "Formatos, fallbacks e transcode.", "/docs/playback/"],
+];
+
+/** Crases do changelog viram <code>, com o resto escapado. */
+const inlineCode = (text: string) =>
+  text
+    .replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`)
+    .replace(/`([^`]+)`/g, "<code>$1</code>");
+---
+
+<Base
+  title="StreamWorks · Da fonte ao player, só o que funciona"
+  description="Junte suas listas de streaming, teste cada canal de verdade e assista no desktop, no navegador, no iPhone, no Android e na TV. Local-first, sem conta e de código aberto."
+  bodyClass="home"
+>
+  <section class="hero">
+    <div class="hero-art" aria-hidden="true">
+      <Image src={hero} alt="" widths={[960, 1672]} sizes="100vw" loading="eager" fetchpriority="high" />
+    </div>
+    <div class="hero-inner">
+      <a class="pill pill-release" href={`/docs/changelog/#${releaseAnchor(latest)}`}>
+        <span class="dot" aria-hidden="true"></span>
+        <span class="mono">v{latest.version}</span> lançada em
+        <time datetime={latest.date}>{formatDate(latest.date)}</time>
+        <span aria-hidden="true">→</span>
+      </a>
+      <h1>Da fonte ao player.<br /><span class="grad">Só o que funciona.</span></h1>
+      <p class="lead">
+        O StreamWorks junta as suas listas de streaming, testa cada canal de verdade e entrega um catálogo limpo no
+        computador, no navegador, no iPhone, no Android e na TV. Tudo roda na sua máquina: sem conta, sem nuvem e sem
+        telemetria.
+      </p>
+      <div class="cta-row">
+        <a class="btn btn-primary" href="#baixar"><Icon name="download" />Baixar grátis</a>
+        <a class="btn btn-ghost" href="/docs/visao-geral/">Ler a documentação</a>
+      </div>
+      <ul class="pills" aria-label="Destaques">
+        {
+          ["Local-first", "Sem conta", "Sem telemetria", "Código aberto · MIT", "Releases assinadas"].map((p) => (
+            <li class="pill">{p}</li>
+          ))
+        }
+      </ul>
+    </div>
+    <div class="hero-shot">
+      <Screen
+        src={shotVisao}
+        alt="Control room do StreamWorks: resumo do último run, funil do catálogo e tempo por etapa"
+        bar="Control room · visão geral"
+        eager
+      />
+    </div>
+  </section>
+
+  <section class="stats" aria-label="Em números">
+    {
+      stats.map(([n, label]) => (
+        <div>
+          <strong>{n}</strong>
+          <span>{label}</span>
+        </div>
+      ))
+    }
+  </section>
+
+  <section class="section" id="recursos">
+    <header class="section-head" data-reveal>
+      <p class="eyebrow">Por que usar</p>
+      <h2>Um catálogo que você confia, em todas as telas</h2>
+      <p>
+        Listas de streaming envelhecem rápido. O StreamWorks faz o trabalho chato de conferir, organizar e publicar, e
+        mostra o porquê de cada decisão.
+      </p>
+    </header>
+    <div class="features">
+      {
+        features.map((f) => (
+          <article class="feature" data-reveal>
+            <div class={`feature-icon ${f.tone}`} aria-hidden="true">
+              <Icon name={f.icon} />
+            </div>
+            <h3>{f.title}</h3>
+            <ul>
+              {f.items.map((item) => (
+                <li set:html={item} />
+              ))}
+            </ul>
+          </article>
+        ))
+      }
+    </div>
+  </section>
+
+  <section class="section split" id="como-funciona">
+    <div class="split-copy" data-reveal>
+      <p class="eyebrow">Como funciona</p>
+      <h2>Cinco passos, um catálogo limpo</h2>
+      <ol class="steps">
+        <li>
+          <strong>Você cadastra as fontes.</strong> O StreamWorks não hospeda conteúdo: ele lê as listas que você configura.
+        </li>
+        <li>
+          <strong>O pipeline baixa, junta e normaliza.</strong> Duplicatas viram um canal só, com país, gênero, idioma e logo.
+        </li>
+        <li><strong>A validação testa cada stream</strong> e registra por que cada um falhou.</li>
+        <li><strong>A publicação é atômica.</strong> Um run só substitui o catálogo se terminar bem.</li>
+        <li><strong>Os clientes leem o mesmo catálogo:</strong> Hub, PWA, Android e players externos.</li>
+      </ol>
+      <a class="link-arrow" href="/docs/arquitetura/">Ver a arquitetura completa →</a>
+    </div>
+    <figure class="split-art" data-reveal>
+      <Image
+        src={pipeline}
+        alt="Ilustração do fluxo: fontes entram, passam pela validação e seguem para as telas"
+        widths={[600, 1100]}
+        sizes="(max-width: 900px) 100vw, 50vw"
+      />
+    </figure>
+  </section>
+
+  <section class="section" id="capturas">
+    <header class="section-head" data-reveal>
+      <p class="eyebrow">Por dentro</p>
+      <h2>Tudo à vista, em tempo real</h2>
+      <p>A control room mostra o estado do catálogo, de onde vem cada canal e o que mudou entre um run e outro.</p>
+    </header>
+    <div class="gallery" data-gallery>
+      <div class="gallery-tabs" role="tablist" aria-label="Capturas de tela">
+        {
+          shots.map((s, i) => (
+            <button
+              role="tab"
+              type="button"
+              id={`tab-${s.id}`}
+              aria-selected={i === 0 ? "true" : "false"}
+              aria-controls={`shot-${s.id}`}
+              tabindex={i === 0 ? undefined : -1}
+            >
+              {s.tab}
+            </button>
+          ))
+        }
+      </div>
+      {
+        shots.map((s, i) => (
+          <Screen
+            src={s.src}
+            alt={s.alt}
+            caption={s.caption}
+            phone={s.phone}
+            id={`shot-${s.id}`}
+            role="tabpanel"
+            labelledby={`tab-${s.id}`}
+            hidden={i !== 0}
+          />
+        ))
+      }
+    </div>
+  </section>
+
+  <section class="section" id="plataformas">
+    <header class="section-head" data-reveal>
+      <p class="eyebrow">Plataformas</p>
+      <h2>Um comando, quatro ambientes</h2>
+      <p>
+        Desktop e web compartilham a mesma interface. O Android é nativo e abre o catálogo salvo mesmo sem o computador
+        por perto.
+      </p>
+    </header>
+    <div class="platforms">
+      {
+        platforms.map((p) => (
+          <article class="platform" data-reveal>
+            <Image class="platform-art" src={p.art} alt="" widths={[480, 900]} sizes="(max-width: 700px) 100vw, 50vw" />
+            <div class="platform-body">
+              <h3>{p.title}</h3>
+              <p set:html={p.text} />
+              <ul class="pills small">
+                {p.tags.map((t) => (
+                  <li class="pill">{t}</li>
+                ))}
+              </ul>
+              <code class="cmd">{p.cmd}</code>
+              <a class="link-arrow" href={p.href}>
+                {p.link} →
+              </a>
+            </div>
+          </article>
+        ))
+      }
+    </div>
+  </section>
+
+  <section class="section download" id="baixar">
+    <Image class="download-art" src={hero} alt="" widths={[960]} sizes="100vw" aria-hidden="true" />
+    <header class="section-head">
+      <p class="eyebrow">Baixar</p>
+      <h2>StreamWorks <span class="mono grad">v{latest.version}</span></h2>
+      <p>
+        Lançada em <time datetime={latest.date}>{formatDate(latest.date)}</time>. Os pacotes de desktop já trazem o
+        runtime do backend.
+      </p>
+    </header>
+    <div class="downloads">
+      {
+        downloads(latest.version).map((d) => (
+          <a class:list={["dl", { primary: d.primary }]} href={d.url} rel="noopener">
+            <span class="dl-platform">{d.platform}</span>
+            <span class="dl-label">{d.label}</span>
+            <span class="dl-detail" set:html={d.detail} />
+            <span class="dl-arrow" aria-hidden="true">
+              ↓
+            </span>
+          </a>
+        ))
+      }
+    </div>
+    <div class="download-notes">
+      <div>
+        <h3>Arch Linux</h3>
+        <pre><code>yay -S streamworks-bin</code></pre>
+      </div>
+      <div>
+        <h3>A partir do código</h3>
+        <pre><code>{`git clone ${REPO_URL}.git
+cd streamworks && python -m pip install -e .
+streamworks doctor && streamworks`}</code></pre>
+      </div>
+      <div>
+        <h3>Confira o que baixou</h3>
+        <p>Cada release publica <code>SHA256SUMS</code> assinado, SBOM CycloneDX e atestação de proveniência.</p>
+        <a class="link-arrow" href="/docs/ci-cd-e-releases/">Como verificar →</a>
+      </div>
+    </div>
+    <p class="download-all">
+      <a href={releaseUrl()} rel="noopener">Todos os arquivos da release no GitHub →</a>
+    </p>
+  </section>
+
+  <section class="section principles" id="principios">
+    <div class="principles-grid">
+      <div data-reveal>
+        <p class="eyebrow">Premissas</p>
+        <h2>O que o StreamWorks assume</h2>
+        <ul class="checklist">
+          <li><strong>Você traz as fontes.</strong> O projeto não hospeda, vende nem distribui conteúdo.</li>
+          <li><strong>Sua máquina é o servidor.</strong> Um notebook, um mini PC ou um homelab bastam.</li>
+          <li><strong>A rede é sua.</strong> A PWA e o gateway rodam na LAN; nada passa por terceiros.</li>
+          <li><strong>Listas quebram.</strong> Por isso tudo é testado de novo a cada run.</li>
+        </ul>
+      </div>
+      <div data-reveal>
+        <p class="eyebrow">Princípios</p>
+        <h2>Como ele é construído</h2>
+        <ol class="principle-list">
+          {
+            principles.map(([title, text], i) => (
+              <li>
+                <span>{String(i + 1).padStart(2, "0")}</span>
+                <div>
+                  <strong>{title}</strong>
+                  <Fragment set:html={text} />
+                </div>
+              </li>
+            ))
+          }
+        </ol>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="tecnologias">
+    <header class="section-head" data-reveal>
+      <p class="eyebrow">Tecnologias</p>
+      <h2>Pouca dependência, ferramentas maduras</h2>
+      <p>
+        Cada camada usa o mínimo necessário, e todas passam pelo mesmo gate de CI antes de chegar ao <code>main</code>.
+      </p>
+    </header>
+    <div class="stack">
+      {
+        stack.map(([title, items]) => (
+          <div class="stack-group" data-reveal>
+            <h3>{title}</h3>
+            <ul class="pills">
+              {items.map((t) => (
+                <li class="pill">{t}</li>
+              ))}
+            </ul>
+          </div>
+        ))
+      }
+    </div>
+  </section>
+
+  <section class="section quality">
+    <div class="quality-grid">
+      <figure class="split-art" data-reveal>
+        <Image
+          src={privacy}
+          alt="Ilustração de um cofre de dados local protegido"
+          widths={[600, 1100]}
+          sizes="(max-width: 900px) 100vw, 50vw"
+        />
+      </figure>
+      <div data-reveal>
+        <p class="eyebrow">Qualidade e segurança</p>
+        <h2>Feito para durar</h2>
+        <ul class="checklist">
+          <li>
+            <strong>Gate único.</strong> Nada entra no <code>main</code> sem o check <code>CI ok</code>: lint, tipos, testes,
+            auditoria e varredura de segredos.
+          </li>
+          <li>
+            <strong>Cobertura medida.</strong> Mais de 93% de branches no backend, com o estado de cada componente publicado.
+          </li>
+          <li><strong>Fuzzing.</strong> Os parsers que leem texto de terceiros rodam sob Atheris.</li>
+          <li>
+            <strong>Cadeia de suprimentos.</strong> SBOM e proveniência em cada release, assinatura com chave pública.
+          </li>
+        </ul>
+        <div class="cta-row">
+          <a class="btn btn-ghost" href="/docs/seguranca/">Política de segurança</a>
+          <a class="btn btn-ghost" href="/docs/cobertura/">Cobertura de testes</a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="novidades">
+    <header class="section-head" data-reveal>
+      <p class="eyebrow">Novidades</p>
+      <h2>O que mudou nas últimas versões</h2>
+    </header>
+    <div class="releases">
+      {
+        releases.map((r) => (
+          <article class="release" data-reveal>
+            <header>
+              <span class="pill pill-version">v{r.version}</span>
+              <time datetime={r.date}>{formatDate(r.date)}</time>
+            </header>
+            <ul>
+              {r.highlights.map((h) => (
+                <li set:html={inlineCode(h)} />
+              ))}
+            </ul>
+            <a class="more" href={`/docs/changelog/#${releaseAnchor(r)}`}>
+              Ver tudo desta versão →
+            </a>
+          </article>
+        ))
+      }
+    </div>
+    <p class="center"><a class="btn btn-ghost" href="/docs/changelog/">Changelog completo</a></p>
+  </section>
+
+  <section class="section" id="docs">
+    <header class="section-head" data-reveal>
+      <p class="eyebrow">Documentação</p>
+      <h2>Comece por onde fizer sentido</h2>
+    </header>
+    <div class="doc-links">
+      {
+        docLinks.map(([title, text, href]) => (
+          <a href={href} data-reveal>
+            <strong>{title}</strong>
+            <span set:html={text} />
+          </a>
+        ))
+      }
+    </div>
+  </section>
+
+  <section class="final-cta">
+    <Image src={pipeline} alt="" widths={[960]} sizes="100vw" aria-hidden="true" />
+    <div>
+      <h2>Seu catálogo, do seu jeito.</h2>
+      <p>Grátis, aberto e sem conta. Instale em minutos.</p>
+      <div class="cta-row center">
+        <a class="btn btn-primary" href="#baixar">Baixar v{latest.version}</a>
+        <a class="btn btn-ghost" href={REPO_URL} rel="noopener">Ver no GitHub</a>
+      </div>
+    </div>
+  </section>
+</Base>

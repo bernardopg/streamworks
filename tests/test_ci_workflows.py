@@ -261,6 +261,7 @@ def test_dependabot_covers_every_manifest_and_keeps_renovate_rules() -> None:
         ("pip", "/deploy/docker"),
         ("pip", "/.github/ci-tools"),
         ("bun", "/apps/hub"),
+        ("bun", "/site"),
         ("gradle", "/apps/android"),
         ("github-actions", "/"),
         ("github-actions", "/.github/actions/*"),
@@ -270,7 +271,11 @@ def test_dependabot_covers_every_manifest_and_keeps_renovate_rules() -> None:
     ):
         assert expected in covered, expected
 
-    bun = next(u for u in updates if u["package-ecosystem"] == "bun")
+    bun = next(
+        u
+        for u in updates
+        if u["package-ecosystem"] == "bun" and u["directory"] == "/apps/hub"
+    )
     assert {
         "dependency-name": "typescript",
         "update-types": ["version-update:semver-major"],

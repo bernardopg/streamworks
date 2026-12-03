@@ -110,6 +110,27 @@ updates:
         dependency-type: production
         update-types: [minor, patch]
 
+  - package-ecosystem: bun
+    directory: /site
+    schedule:
+      interval: weekly
+      day: monday
+      time: "03:00"
+      timezone: America/Sao_Paulo
+    open-pull-requests-limit: 4
+    labels: [dependencies, site]
+    cooldown:
+      default-days: 7
+      semver-major-days: 14
+    ignore:
+      # O `astro check` (@astrojs/check) ainda não roda com TypeScript 7.
+      # DESTRAVAR quando o Astro suportar: remover esta regra.
+      - dependency-name: typescript
+        update-types: [version-update:semver-major]
+    groups:
+      site:
+        patterns: ["*"]
+        update-types: [minor, patch]
   - package-ecosystem: gradle
     directory: /apps/android
     schedule:

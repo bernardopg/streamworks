@@ -36,6 +36,7 @@ removidos junto com o GitLab CI. Os workflows ficam em `.github/workflows/`:
 | `workflow_dispatch` de `Release` no `main` | ensaio completo da release, assinando com as chaves reais, sem publicar |
 | Toda segunda 03:00 (São Paulo) | `Auditoria`, `CodeQL` e `Scorecard` contra o `main` parado |
 | Toda noite 03:41 (São Paulo) e `workflow_dispatch` | `Coverage` no `main`, se entrou commit desde o último relatório completo |
+| Push no `main` que toca o site ou os documentos, todo dia 06:30 (São Paulo) e `workflow_dispatch` | `Site`: build do Astro e deploy na Hostinger, se o site no ar não estiver no commit atual |
 
 O `Coverage` não é gate de merge: o PR continua barrado pelo
 `--cov-fail-under=93` do `pytest` e pelos limites do Vitest no `ci.yml`. Ele
@@ -338,6 +339,28 @@ assinatura do AppImage devem validar com
 `packaging/keys/streamworks-release-key.asc`. Se o job falhar depois de criar
 a release, a reexecução só completa os assets que faltam (`gh release upload
 --clobber`), nunca cria outra release para a mesma tag.
+
+## Site público
+
+O `site.yml` publica `site/dist` (Astro) em
+<https://streamworks.bebitterbebetter.com.br>. O PR já passa pelo job `site`
+do `ci.yml` (testes, `astro check`, build e conferência de links internos em
+`dist/`); o workflow só repete o build no `main` e envia o resultado.
+
+O deploy roda no ambiente `hostinger-site`, que precisa de:
+
+| Tipo | Nome | Valor |
+| --- | --- | --- |
+| Secret | `HOSTINGER_SSH_KEY` | chave SSH privada de deploy |
+| Secret | `HOSTINGER_KNOWN_HOSTS` | linha do `ssh-keyscan` do servidor |
+| Variável | `HOSTINGER_HOST`, `HOSTINGER_PORT`, `HOSTINGER_USER` | acesso SSH |
+| Variável | `HOSTINGER_SITE_PATH` | `/home/<usuário>/domains/<domínio>/public_html/streamworks` |
+| Variável | `SITE_URL` | `https://streamworks.bebitterbebetter.com.br` |
+
+A raiz remota precisa existir e conter o marcador vazio
+`.streamworks-site-root`; sem ele o job recusa sincronizar. Cada deploy faz
+backup em `~/backups/streamworks-site` (guarda 5), sincroniza com
+`rsync --delete`, roda um smoke test e, se ele falhar, volta ao backup.
 
 ## Secrets
 

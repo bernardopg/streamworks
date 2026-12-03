@@ -384,6 +384,22 @@ jobs:
           path: apps/hub/out/
           retention-days: 7
 
+  site:
+    name: Site público
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-site
+      - run: npm test
+        working-directory: site
+      # astro check, build e conferência de links e âncoras internos em dist/.
+      # Quebra quando um documento do repositório some ou muda de nome.
+      - run: npm run build
+        working-directory: site
+
   portable-python:
     name: Python portátil
     needs: [pytest]
@@ -555,6 +571,7 @@ jobs:
       - vitest
       - hub-e2e
       - build-hub
+      - site
       - portable-python
       - docker-deps
       - android-debug

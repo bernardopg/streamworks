@@ -80,6 +80,7 @@ headroom_memory.db
 
 /apps/hub/out/
 /apps/hub/dist/
+/site/.astro/
 /apps/android/.kotlin/
 *.tsbuildinfo
 ruvector.db
