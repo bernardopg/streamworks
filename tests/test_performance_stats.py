@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 import iptv_pipeline
 
 
@@ -270,3 +272,83 @@ def test_comparison_history_relaxes_until_scope_has_min_runs() -> None:
     )
     assert scope == "compatible_egress"
     assert [row["run_id"] for row in selected] == ["same-egress"]
+
+
+@pytest.mark.parametrize(
+    ("fetch_total", "fetch_failed", "expected"),
+    [
+        # 3 de 20 (15%): crítico.
+        (20, 3, "critical"),
+        # 3 de 629 (0,5%): volume absoluto basta para aviso.
+        (629, 3, "warning"),
+        # 1 de 10 (10%): poucas falhas, mas proporção alta, é aviso.
+        (10, 1, "warning"),
+        # 1 de 629: ruído, sem alerta.
+        (629, 1, None),
+    ],
+)
+def test_fetch_failures_alert_by_volume_and_share(
+    fetch_total: int, fetch_failed: int, expected: str | None
+) -> None:
+    performance = iptv_pipeline._performance_summary(
+        today="2026-07-21",
+        metrics={"validated_entries": 100, "checked_entries": 200},
+        history=[],
+        source_health={"fetch_total": fetch_total, "fetch_failed": fetch_failed},
+    )
+    levels = [
+        alert["level"]
+        for alert in performance["alerts"]
+        if alert["code"] == "source_fetch_failures"
+    ]
+    assert levels == ([expected] if expected else [])
+
+
+def test_operational_run_compares_against_previous_run_ranking(
+    project_env, monkeypatch
+) -> None:
+    import json
+
+    monkeypatch.setenv("STREAMWORKS_RUN_KIND", "daily")
+    monkeypatch.setenv("STREAMWORKS_RUN_PRESET", "balanced")
+    monkeypatch.setenv("STREAMWORKS_EGRESS_ID", "lan")
+    folder = project_env["reports"] / iptv_pipeline.today_str()
+    folder.mkdir(parents=True, exist_ok=True)
+
+    def write_validation(valid: int) -> None:
+        ranking = [
+            {"source": "a", "total": 10, "tested": 10, "valid": valid},
+        ]
+        (folder / "validation.json").write_text(
+            json.dumps(
+                {
+                    "run_id": f"run-{valid}",
+                    "valid": valid,
+                    "total_checked": 10,
+                    "source_ranking": ranking,
+                }
+            ),
+            encoding="utf-8",
+        )
+
+    outputs = []
+    for valid in (8, 4):
+        write_validation(valid)
+        outputs.append(iptv_pipeline.build_stats())
+
+    second = outputs[1]
+    # Run operacional: o baseline vem só do histórico persistido da coorte, não
+    # do fallback legado por data.
+    assert second["performance"]["baseline"]["runs"] == 1
+    assert second["performance"]["baseline"]["scope"] != "legacy_partial"
+    # O ranking anterior vem do ponto persistido do run anterior.
+    top = second["source_health"]["top_contributors"][0]
+    assert (top["previous_valid"], top["valid_delta"]) == (8, -4)
+
+
+def test_performance_points_without_run_id_accumulate(project_env) -> None:
+    first = iptv_pipeline._record_performance_run({"date": "2026-07-20", "valid": 1})
+    second = iptv_pipeline._record_performance_run({"date": "2026-07-20", "valid": 2})
+    assert len(first) == 1
+    # Sem run_id não há como identificar o ponto: nada é substituído.
+    assert [row["valid"] for row in second] == [1, 2]

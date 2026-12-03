@@ -251,9 +251,8 @@ def _parse_filter(line: str, number: int) -> Item | None:
     disabled = raw.startswith(FILTER_OFF_PREFIX)
     if raw.startswith("#") and not disabled:
         return None
+    # ``raw`` já vem sem espaço nas pontas, então o padrão nunca fica vazio.
     pattern = raw[len(FILTER_OFF_PREFIX) :].strip() if disabled else raw
-    if not pattern:
-        return None
     return Item(
         id=pattern,
         line=number,

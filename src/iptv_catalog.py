@@ -2392,13 +2392,3 @@ class CatalogStore:
                 for url in by_key.get(key, []):
                     result[url] = value
         return result
-
-    def fresh_logo_observations(
-        self, urls: Iterable[str], now: str | None = None
-    ) -> dict[str, dict[str, object]]:
-        """Retorna somente observações ainda válidas, para evitar novo GET."""
-        return {
-            url: value
-            for url, value in self.latest_logo_observations(urls, now=now).items()
-            if value.get("fresh")
-        }

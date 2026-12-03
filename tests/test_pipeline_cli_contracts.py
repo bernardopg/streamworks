@@ -149,6 +149,17 @@ def test_parser_validate_presets_proxy_and_cache(monkeypatch, tmp_path: Path) ->
     assert any("preset=fast" in message for message in messages)
     assert any("proxy SOCKS/Tor ativo" in message for message in messages)
 
+    # Sem preset e sem proxy: os valores da linha de comando seguem intactos e
+    # nenhum aviso de preset ou de Tor é emitido.
+    calls.clear()
+    messages.clear()
+    monkeypatch.setattr(iptv_pipeline, "is_socks_proxy_configured", lambda: False)
+    args = parser.parse_args(["validate", "--workers", "3", "--timeout", "4"])
+    args.func(args)
+    assert calls[0][0][1:3] == (4, 3)
+    assert calls[0][1] == {"use_cache": True}
+    assert messages == []
+
 
 def test_parser_discover_profile_daily_and_dashboard(
     monkeypatch, tmp_path: Path
@@ -165,6 +176,8 @@ def test_parser_discover_profile_daily_and_dashboard(
     )
     assert args.func(args) == {"args": [8, 2]}
     assert profile.exists()
+    args = parser.parse_args(["discover", "--max-links", "5", "--workers", "1"])
+    assert args.func(args) == {"args": [5, 1]}
 
     monkeypatch.setattr(
         iptv_pipeline,

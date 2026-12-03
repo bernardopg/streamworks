@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from types import SimpleNamespace
 
@@ -162,7 +163,7 @@ def test_catalog_direct_export_matches_legacy_contract_and_keeps_m3u_extras(
         assert json.loads(origin["raw_extra_json"])[2] == "#EXTGRP:grupo legado"
         assert origin["raw_source_notes"] == "raw download"
 
-    legacy = iptv_pipeline.Entry(**{**entry.__dict__})
+    legacy = dataclasses.replace(entry)
     legacy.attrs.setdefault("group-title", legacy.source_group)
     legacy.attrs.setdefault("tvg-name", legacy.title)
     legacy.extra = [
@@ -375,6 +376,13 @@ def test_catalog_activate_keeps_only_one_rollback_pointer(project_env, monkeypat
     payload = json.loads(active.read_text(encoding="utf-8"))
     assert payload["previous_pointer"]["run_id"] == "previous"
     assert "previous_pointer" not in payload["previous_pointer"]
+
+    # Ponteiro ativo corrompido (não é objeto JSON): não há rollback a guardar.
+    active.write_text(json.dumps(["corrompido"]), encoding="utf-8")
+    iptv_pipeline.catalog_activate(run_id)
+    payload = json.loads(active.read_text(encoding="utf-8"))
+    assert payload["run_id"] == run_id
+    assert payload["previous_pointer"] == {}
 
 
 def test_daily_cli_accepts_validation_preset_and_discovery_skip():

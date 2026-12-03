@@ -7,6 +7,25 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Corrigido
+
+- Pipeline: o merge deixa de guardar o VOD em memória. Cada entrada VOD é
+  identificada no próprio merge e gravada em `vod-merged.m3u`, ao lado do
+  `master.m3u`, com dedup por hash de 8 bytes; o normalize lê os dois
+  arquivos. Em 2026-12-02 três runs no homelab morreram por OOM (`rc=137`)
+  com 1,57 M e 3,89 M entradas, 92% delas VOD. O `master.m3u` passa a trazer
+  só os canais lineares, e o VOD fica com o primeiro representante visto
+  (o linear mantém o ranking por completude). `IPTV_MERGE_SPLIT_VOD=0`
+  restaura o caminho anterior.
+- `Entry` usa `slots`, o que reduz a memória por entrada.
+
+### Alterado
+
+- Cobertura do backend (`src/`) em 100% de linhas e branches. Os testes novos
+  conferem o efeito de cada ramo (log, estado, arquivo, resposta HTTP). Os
+  ramos que nenhuma entrada alcançava saíram do código, cada um com um
+  comentário que explica por quê. O piso do CI continua em 93%.
+
 ## [1.20.0] - 2026-12-01
 
 ### Adicionado
