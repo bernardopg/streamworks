@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+<!-- Atalhos estáticos existem a partir do Android 7.1 (API 25). No 7.0
+     (minSdk 24) o lançador ignora este arquivo; tools:targetApi cala o
+     UnusedAttribute sem esconder outros avisos. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    tools:targetApi="n_mr1">
     <shortcut
         android:shortcutId="favorites"
         android:enabled="true"

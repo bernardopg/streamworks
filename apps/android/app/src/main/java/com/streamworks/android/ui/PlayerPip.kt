@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.PictureInPictureParams
 import android.os.Build
 import android.util.Rational
+import androidx.annotation.RequiresApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
@@ -16,6 +17,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import com.streamworks.android.player.PipState
 
+// PiP com parâmetros só existe a partir do Android 8 (API 26). No Android 7.x
+// (minSdk 24) o player apenas pausa ao sair; as funções abaixo viram no-op.
+@RequiresApi(Build.VERSION_CODES.O)
 fun createPipParams(autoEnter: Boolean = false): PictureInPictureParams {
     val builder = PictureInPictureParams.Builder()
         .setAspectRatio(Rational(16, 9))
@@ -27,12 +31,12 @@ fun createPipParams(autoEnter: Boolean = false): PictureInPictureParams {
 }
 
 fun updatePipEligibility(activity: Activity?, eligible: Boolean) {
-    if (activity == null) return
+    if (activity == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
     activity.setPictureInPictureParams(createPipParams(autoEnter = eligible))
 }
 
 fun enterPip(activity: Activity?) {
-    if (activity == null) return
+    if (activity == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
     runCatching { activity.enterPictureInPictureMode(createPipParams()) }
 }
 

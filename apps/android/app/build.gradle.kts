@@ -74,7 +74,10 @@ android {
 
     defaultConfig {
         applicationId = "com.streamworks.android"
-        minSdk = 26
+        // Android 7.0 (API 24): caixas de TV baratas (RK322x, Amlogic S905)
+        // ainda saem de fábrica com 7.x. Plano e riscos em
+        // docs/platforms/android-tv-plan.md; o lint NewApi barra regressões.
+        minSdk = 24
         targetSdk = 37
         versionCode = 47
         versionName = "1.20.0"

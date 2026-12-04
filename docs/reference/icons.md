@@ -125,7 +125,7 @@ cd apps/android && ./gradlew installDebug
 
 ```text
 res/
-  mipmap-anydpi/
+  mipmap-anydpi-v26/
     ic_launcher.xml           adaptive: background + foreground + monochrome
     ic_launcher_round.xml     idem (round mask)
   mipmap-mdpi/                PNG fallback 48×48 (API < 26)
@@ -141,9 +141,12 @@ res/
     colors.xml                   ic_launcher_background = #07070D
 ```
 
-### Por que `mipmap-anydpi` sem `-v33`
+### Por que `mipmap-anydpi-v26` e sem `-v33`
 
-O diretório `mipmap-anydpi` atende todas as APIs 26+ e inclui `<monochrome>`.
+O diretório `mipmap-anydpi-v26` atende todas as APIs 26+ e inclui
+`<monochrome>`. O sufixo `-v26` passou a ser obrigatório com o `minSdk` 24
+(Android 7.0): sem ele o `aapt2` recusa `<adaptive-icon>`, que só existe a
+partir da API 26.
 Antes existia `mipmap-anydpi-v33` que sobrescrevia o ícone na API 33+
 **removendo** o monochrome — um bug que quebrava themed icons no Android 13+,
 exatamente a plataforma que os introduziu. O lint suppression
@@ -154,7 +157,8 @@ remover o `-v33` inteiro.
 
 Sem os PNGs em `mipmap-{density}`, dispositivos pré-Android 8.0 (API < 26)
 não suportam adaptive icons e ficam sem ícone de launcher ou usam o ícone
-padrão do sistema. Os PNGs são a única fonte do ícone nessas versões.
+padrão do sistema. Os PNGs são a única fonte do ícone nessas versões, que o
+app suporta desde o Android 7.0 (`minSdk` 24).
 
 ## Validação
 
