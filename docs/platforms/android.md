@@ -78,7 +78,9 @@ a VPN do telefone não é compartilhada com a televisão. Não há suporte unive
 DLNA/Miracast ou espelhamento nesta implementação.
 
 Escopo das correções, pendências e aceitação física em
-[Revisão do Android](android-review.md).
+[Revisão do Android](android-review.md). Controle remoto (D-pad), Android 7.x
+e caixas de TV com 1 GB têm plano próprio em
+[Android 7+ e Android TV](android-tv-plan.md).
 
 ## Stack
 
@@ -123,9 +125,22 @@ cd apps/android
 ```
 
 Use JDK 26 ou superior (validação local com JDK 27); o source/target Java do
-projeto é 26. Target SDK 37, minSdk 26.
+projeto é 26. Target SDK 37, minSdk 24 (Android 7.0). O bytecode Java 26 vira
+dex compatível com a API 24 no D8; o que o 7.x não tem são APIs da biblioteca
+(`java.time`, `List.of` etc.), e o lint `NewApi` reprova o uso delas. PiP só
+existe a partir da API 26 e é desligado abaixo disso. O aparelho não roda JDK:
+a tabela "Qual Java roda no aparelho" em [Android 7+ e Android TV](android-tv-plan.md)
+separa JDK de build, nível de bytecode e biblioteca Java de cada versão do
+Android. Direção visual e metas de desempenho do app em
+[Design do app Android](android-design.md).
 
 APK: `apps/android/app/build/outputs/apk/debug/app-debug.apk`.
+
+Aparelhos de teste: Moto G7 (celular) e caixa MXQ Pro 4K 5G (TV), por ADB
+USB, depois rede, e só então emulador, um por vez. Procedimento completo,
+inclusive o painel de aparelhos do T3 Code, na skill
+[`streamworks-android-devices`](../../.agents/skills/streamworks-android-devices/SKILL.md);
+`tools/android_device.sh status` mostra o que responde agora.
 
 Com dados pessoais, prefira instalação `adb install -r` dos dois APKs e
 `am instrument` direto. Uma rodada de `connectedDebugAndroidTest` desinstalou o
