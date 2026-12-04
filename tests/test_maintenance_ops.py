@@ -400,6 +400,77 @@ def test_apply_logo_overrides_fills_only_missing_logo(project_env):
     assert 'tvg-logo="https://logo.example/b.png"' in profile
 
 
+def test_apply_logo_overrides_streams_files_without_loading_them(
+    project_env, monkeypatch
+):
+    """Regressão do OOM de 2026-12-04: o master inteiro não pode ir à memória."""
+    current = project_env["current"]
+    functional = current / "functional.m3u"
+    functional.write_text(
+        "#EXTM3U\n"
+        "#EXTINF:-1,Sem Logo\n"
+        "#EXTVLCOPT:http-user-agent=Teste\n"
+        "\n"
+        "https://stream.example/b.m3u8\n"
+        "https://orfao.example/sem-extinf.m3u8\n"
+        '#EXTINF:-1 tvg-logo="https://morta.example/x.png",Logo Morta\n'
+        "https://stream.example/x.m3u8\n"
+        "#EXTINF:-1,Sem URL no fim\n",
+        encoding="utf-8",
+    )
+    untouched = current / "vod-normalized.m3u"
+    untouched.write_text(
+        "#EXTM3U\n#EXTINF:-1,Filme\nhttps://vod.example/filme.mp4\n",
+        encoding="utf-8",
+    )
+    os.utime(untouched, (1_000_000, 1_000_000))
+    untouched_inode = untouched.stat().st_ino
+    real_read_text = type(functional).read_text
+
+    def forbid_whole_playlist(self, *args, **kwargs):
+        if self.suffix == ".m3u":
+            raise AssertionError(f"leitura integral proibida: {self.name}")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(type(functional), "read_text", forbid_whole_playlist)
+
+    changed = iptv_pipeline._apply_logo_overrides(
+        {
+            "https://stream.example/b.m3u8": "https://logo.example/b.png",
+            "https://stream.example/x.m3u8": "https://logo.example/x.png",
+            "https://orfao.example/sem-extinf.m3u8": "https://logo.example/o.png",
+        },
+        replace_existing={"https://stream.example/x.m3u8"},
+    )
+    monkeypatch.undo()
+
+    assert changed == 2
+    assert functional.read_text(encoding="utf-8") == (
+        "#EXTM3U\n"
+        '#EXTINF:-1 tvg-logo="https://logo.example/b.png",Sem Logo\n'
+        "#EXTVLCOPT:http-user-agent=Teste\n"
+        "\n"
+        "https://stream.example/b.m3u8\n"
+        "https://orfao.example/sem-extinf.m3u8\n"
+        '#EXTINF:-1 tvg-logo="https://logo.example/x.png",Logo Morta\n'
+        "https://stream.example/x.m3u8\n"
+        "#EXTINF:-1,Sem URL no fim\n"
+    )
+    # Arquivo sem nenhuma adoção não é reescrito: VOD de gigabytes fica intacto.
+    assert untouched.stat().st_mtime == 1_000_000
+    assert untouched.stat().st_ino == untouched_inode
+    assert not list(current.glob(".*.logos.tmp"))
+
+
+def test_apply_logo_overrides_without_overrides_reads_nothing(project_env):
+    playlist = project_env["current"] / "functional.m3u"
+    playlist.write_text("#EXTM3U\n#EXTINF:-1,A\nhttps://a.example/1.ts\n")
+    os.utime(playlist, (1_000_000, 1_000_000))
+
+    assert iptv_pipeline._apply_logo_overrides({}) == 0
+    assert playlist.stat().st_mtime == 1_000_000
+
+
 def test_normalize_removes_malformed_logo_and_keeps_valid_logo(project_env):
     master = project_env["current"] / "master.m3u"
     master.write_text(
