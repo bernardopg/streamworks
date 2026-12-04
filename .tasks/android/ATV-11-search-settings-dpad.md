@@ -1,0 +1,29 @@
+---
+id: ATV-11
+title: "Busca, conexão com o servidor e configurações com o D-pad"
+status: To Do
+assignee: bernardopg
+parent: ATV-00
+priority: Medium
+milestone: M4
+tags: [android, tv, ui]
+related_tasks: [ATV-03, ATV-10]
+last_updated: 2026-12-04
+---
+## Descrição
+
+Busca, "Conectar servidor", diagnóstico e ajustes foram feitos para toque.
+Na TV, campos de texto precisam abrir o teclado do sistema pelo D-pad, listas
+precisam de foco previsível e não pode haver alvo pequeno sem foco.
+
+## Passos de implementação
+
+- [ ] Busca: campo focável abre o teclado do sistema; resultados em fileiras; voz só quando `RecognizerIntent` existir.
+- [ ] "Conectar servidor": URL e token digitáveis pelo controle, com colar via celular fora do escopo.
+- [ ] Configurações e diagnóstico navegáveis em lista, com foco inicial e voltar hierárquico.
+- [ ] Auditoria de alvos sem foco (ícones sem `clickable`/`focusable`).
+
+## Critérios de aceite
+
+- [ ] Buscar um canal, conectar um servidor e mudar um ajuste só com o controle no emulador TV.
+- [ ] Nenhum elemento acionável sem foco visível.

@@ -1,0 +1,32 @@
+---
+id: PIPE-03
+title: "Fontes de VOD e de stream separadas, com cadência e saúde próprias"
+status: To Do
+assignee: bernardopg
+parent: PIPE-00
+priority: High
+milestone: M5
+tags: [pipeline, sources, vod, hub]
+related_tasks: [PIPE-01, PIPE-04, CFG-04]
+last_updated: 2026-12-04
+---
+## Descrição
+
+O daily/full linear baixa e processa listas que são quase só filmes e séries.
+Separar as fontes por tipo para o linear não carregar o VOD e o VOD ganhar
+cadência, limites e quarentena próprios.
+
+## Passos de implementação
+
+- [ ] Contar por arquivo `linear` e `vod` em `source_files` no merge.
+- [ ] `streamworks sources classify` (relatório) e `--apply` (move as linhas, com backup), no padrão de `apply_quarantine`: ≥ 90% VOD vira fonte VOD.
+- [ ] `config/sources-vod.txt` no mesmo formato de `sources.txt`; o daily/full baixa só `sources.txt`, o job de VOD só `sources-vod.txt`.
+- [ ] Saúde e quarentena do VOD pelas taxas de `vod-validated`, com limites próprios em `suggest_quarantine*`.
+- [ ] Hub, Configurações → Fontes: coluna e filtro "Tipo" (stream/VOD/misto) e criação no arquivo certo.
+- [ ] Descoberta: fonte nova classificada pelo primeiro fetch, não pelo nome.
+
+## Critérios de aceite
+
+- [ ] Run linear não baixa fonte classificada como VOD; job de VOD não baixa fonte linear.
+- [ ] Classificação reproduzível com fixture sintética; `--apply` idempotente com backup.
+- [ ] Gates Python e Hub verdes.
