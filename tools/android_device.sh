@@ -54,7 +54,8 @@ Uso: tools/android_device.sh <comando> [phone|tv] [argumentos]
   emulator up <alvo> [--force]     liga a AVD do alvo (recusa se houver outro
                                    emulador ou se o aparelho físico responder)
   emulator down                    desliga os emuladores do StreamWorks
-  install <alvo> [apk]             adb install -r (nunca desinstala)
+  install <alvo> [apk...]          install -r -t (nunca desinstala); no Android 7
+                                   usa push + pm install
   open <alvo>                      abre o app
   keys <alvo> <tecla>...           up down left right ok back home menu play
                                    chup chdown info guide ou KEYCODE cru
@@ -211,6 +212,33 @@ emulator_down() {
     done
 }
 
+install_apk() {
+    # install_apk <serial> <apk>: atualiza sem desinstalar (-r) e aceita APK
+    # de teste (-t). No Android 7 o `adb install` em streaming fica parado
+    # para sempre (visto em 2026-12-04 no emulador API 24): lá o APK vai por
+    # push + pm install, e o resultado vem do texto ("Success"), porque o
+    # pm antigo sai 0 mesmo quando falha.
+    [ -f "$2" ] || die "APK não encontrado: $2"
+    sdk=$("$ADB" -s "$1" shell getprop ro.build.version.sdk | tr -d '\r')
+    if [ "${sdk:-0}" -lt 26 ]; then
+        tmp="/data/local/tmp/streamworks-install.apk"
+        "$ADB" -s "$1" push "$2" "$tmp" >/dev/null 2>&1 || die "falha ao copiar $2 para $1"
+        out=$("$ADB" -s "$1" shell pm install -r -t "$tmp" 2>&1 | tr -d '\r')
+        "$ADB" -s "$1" shell rm -f "$tmp" >/dev/null 2>&1 || true
+    else
+        out=$("$ADB" -s "$1" install -r -t "$2" 2>&1 | tr -d '\r')
+    fi
+    case "$out" in
+    *Success*) echo "instalado em $1: $2" ;;
+    *INSTALL_FAILED_UPDATE_INCOMPATIBLE*)
+        echo "$out" >&2
+        die "assinatura diferente da instalada. Desinstalar apaga os dados do app: peça ao dono." ;;
+    *)
+        echo "$out" >&2
+        die "falha ao instalar $2 em $1" ;;
+    esac
+}
+
 key_code() {
     case "$1" in
     up) echo DPAD_UP ;;
@@ -270,17 +298,11 @@ emulator)
 install)
     [ $# -ge 1 ] || die "install precisa do alvo"
     serial=$(need_serial "$1")
-    apk=${2:-apps/android/app/build/outputs/apk/debug/app-debug.apk}
-    [ -f "$apk" ] || die "APK não encontrado: $apk"
-    if ! out=$("$ADB" -s "$serial" install -r "$apk" 2>&1); then
-        echo "$out" >&2
-        case "$out" in
-        *INSTALL_FAILED_UPDATE_INCOMPATIBLE*)
-            die "assinatura diferente da instalada. Desinstalar apaga os dados do app: peça ao dono." ;;
-        *) die "falha ao instalar em $serial" ;;
-        esac
-    fi
-    echo "instalado em $serial"
+    shift
+    [ $# -ge 1 ] || set -- apps/android/app/build/outputs/apk/debug/app-debug.apk
+    for apk in "$@"; do
+        install_apk "$serial" "$apk"
+    done
     ;;
 open)
     [ $# -ge 1 ] || die "open precisa do alvo"

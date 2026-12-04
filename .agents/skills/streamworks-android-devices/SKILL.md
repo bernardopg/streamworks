@@ -93,7 +93,9 @@ Fora do T3 (Codex, terminal, CI), o mesmo fluxo roda só com o script:
 
 É o celular pessoal do dono. Regras:
 
-- Instale só com `install -r` (`tools/android_device.sh install phone`).
+- Instale só com `install -r` (`tools/android_device.sh install phone [apk...]`;
+  aceita o APK de testes junto, e no Android 7 usa `push` + `pm install`,
+  porque o `adb install` em streaming trava lá).
   **Nunca** desinstale, `pm clear` ou rode `connectedDebugAndroidTest`: o
   teardown desinstala o app e apaga favoritos, histórico e servidor salvo.
   Testes instrumentados: instale os dois APKs com `adb install -r -t` e rode
