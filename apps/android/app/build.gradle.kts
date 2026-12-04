@@ -96,6 +96,9 @@ android {
     buildTypes {
         debug {
             enableUnitTestCoverage = true
+            // Os testes instrumentados (D-pad, ficha, PiP) são os que exercitam
+            // a UI Compose; sem isto a cobertura só via a JVM (COV-10).
+            enableAndroidTestCoverage = true
         }
         release {
             isMinifyEnabled = true

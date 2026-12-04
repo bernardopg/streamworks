@@ -35,12 +35,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -70,9 +72,12 @@ fun HeroCarousel(
     var index by remember(pool) { mutableIntStateOf(0) }
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    // Com o D-pad, o foco dentro do herói (Assistir, favorito) congela o
+    // carrossel: sem isso o canal troca sob o foco e o OK abre outro canal.
+    var focusInside by remember { mutableStateOf(false) }
 
-    LaunchedEffect(pool, pressed) {
-        if (pressed || pool.size <= 1) return@LaunchedEffect
+    LaunchedEffect(pool, pressed, focusInside) {
+        if (pressed || focusInside || pool.size <= 1) return@LaunchedEffect
         while (true) {
             delay(5200)
             index = (index + 1) % pool.size
@@ -87,7 +92,10 @@ fun HeroCarousel(
             .fillMaxWidth()
             .aspectRatio(16f / 13f)
             .clip(RoundedCornerShape(bottomStart = 26.dp, bottomEnd = 26.dp))
-            .clickable(interactionSource = interaction, indication = null) {},
+            .onFocusChanged { focusInside = it.hasFocus }
+            // Pausa ao tocar sem ser focável: um clickable vazio aqui virava
+            // alvo de foco invisível no D-pad, que o OK não acionava.
+            .pressTracking(interaction),
     ) {
         Crossfade(targetState = current, animationSpec = tween(700), label = "hero") { g ->
             Box(Modifier.fillMaxSize()) {
@@ -168,6 +176,7 @@ fun HeroCarousel(
                         .clip(RoundedCornerShape(12.dp))
                         .neonGlow(SW.Violet, 12, 0.4f)
                         .background(SW.Violet)
+                        .focusHalo(12)
                         .clickable { haptic(); onPlay(current) }
                         .padding(horizontal = 22.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -182,6 +191,7 @@ fun HeroCarousel(
                         .size(44.dp)
                         .clip(CircleShape)
                         .glassSurface(22)
+                        .focusHalo(22)
                         .clickable { haptic(); onToggleFavorite(current) },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -229,9 +239,12 @@ fun HeroCompact(
     var index by remember(pool) { mutableIntStateOf(0) }
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    // Com o D-pad, o foco dentro do herói (Assistir, favorito) congela o
+    // carrossel: sem isso o canal troca sob o foco e o OK abre outro canal.
+    var focusInside by remember { mutableStateOf(false) }
 
-    LaunchedEffect(pool, pressed) {
-        if (pressed || pool.size <= 1) return@LaunchedEffect
+    LaunchedEffect(pool, pressed, focusInside) {
+        if (pressed || focusInside || pool.size <= 1) return@LaunchedEffect
         while (true) {
             delay(6000)
             index = (index + 1) % pool.size
@@ -246,7 +259,10 @@ fun HeroCompact(
             .fillMaxWidth()
             .aspectRatio(16f / 6.5f)
             .clip(RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp))
-            .clickable(interactionSource = interaction, indication = null) {},
+            .onFocusChanged { focusInside = it.hasFocus }
+            // Pausa ao tocar sem ser focável: um clickable vazio aqui virava
+            // alvo de foco invisível no D-pad, que o OK não acionava.
+            .pressTracking(interaction),
     ) {
         Crossfade(targetState = current, animationSpec = tween(500), label = "heroCompact") { g ->
             Box(Modifier.fillMaxSize()) {
@@ -325,6 +341,7 @@ fun HeroCompact(
                             .clip(RoundedCornerShape(10.dp))
                             .neonGlow(SW.Violet, 10, 0.35f)
                             .background(SW.Violet)
+                            .focusHalo(10)
                             .clickable { haptic(); onPlay(current) }
                             .padding(horizontal = 16.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -338,6 +355,7 @@ fun HeroCompact(
                             .size(38.dp)
                             .clip(CircleShape)
                             .glassSurface(19)
+                            .focusHalo(19)
                             .clickable { haptic(); onToggleFavorite(current) },
                         contentAlignment = Alignment.Center,
                     ) {

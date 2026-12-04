@@ -1,7 +1,7 @@
 ---
 id: ATV-04
 title: "Ficha do canal e overlays operáveis só com o D-pad"
-status: To Do
+status: In Progress
 assignee: bernardopg
 parent: ATV-00
 priority: High
@@ -20,15 +20,15 @@ Reproduzido na caixa de referência (2026-12-03) e no emulador API 24
 
 ## Passos de implementação
 
-- [ ] Teste instrumentado que falha hoje: abrir a ficha com OK e conferir que o foco está em "Assistir agora".
-- [ ] `FocusRequester` em "Assistir agora" com `requestFocus()` ao abrir.
-- [ ] `focusGroup()` + `focusProperties { onExit = { cancelFocusChange() } }` na coluna da ficha.
-- [ ] `BackHandler` fecha a ficha e devolve o foco ao cartão que a abriu.
-- [ ] Foco visível em favorito e nos chips de fontes (`VariantChip`).
+- [x] Testes instrumentados com teclas reais que falham no código antigo (4 de 6 falharam com o `HEAD` anterior): foco em "Assistir agora", setas presas na ficha, OK toca, favorito e fonte alternativa pelo controle.
+- [x] `FocusRequester` em "Assistir agora" com `requestFocus()` ao abrir, só com entrada D-pad/teclado.
+- [x] `focusGroup()` + `focusProperties { onExit = { cancelFocusChange() } }` na coluna da ficha; véu e corpo trocados de `clickable` vazio para `pointerInput` (o toque fora continua fechando: `touchOutsideClosesSheetButTouchInsideDoesNot`).
+- [x] `BackHandler` fecha a ficha e `OverlayFocusHost` devolve o foco ao cartão que a abriu, também dentro de `LazyRow` e depois do player (bug do foco indo ao menu registrado em `BUGS.md`).
+- [x] Foco visível em favorito e nos chips de fontes (`VariantChip`).
 - [ ] Mesma revisão em `PlayerSettingsSheet` (`ModalBottomSheet`), drawer e overlays de `RemoteHubScreen`.
 
 ## Critérios de aceite
 
-- [ ] OK no cartão abre a ficha com foco em "Assistir agora"; OK toca.
-- [ ] Setas não saem da ficha; voltar fecha e o foco volta ao mesmo cartão.
-- [ ] Teste de regressão verde no API 24 TV, com registro em `testing/BUGS.md`.
+- [x] OK no cartão abre a ficha com foco em "Assistir agora"; OK toca (teste e app real no emulador TV).
+- [x] Setas não saem da ficha; voltar fecha e o foco volta ao mesmo cartão (teste; app real: "Valparaiso Sporting" focado antes e depois).
+- [x] Regressão verde no API 24 TV (`OK (21 tests)` na suíte, `TvFocusTest` 3× seguidas sem falha) e no Moto G7; registros em `testing/BUGS.md`.

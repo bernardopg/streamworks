@@ -24,15 +24,16 @@ comportamento no celular. Matriz de SDK, Java e dependências no [plano](../../d
 - [x] `shortcuts.xml` com `tools:targetApi="n_mr1"`: atalhos estáticos só existem a partir da API 25, e o lint avisava `UnusedAttribute`.
 - [x] Confirmar que nenhuma dependência exige mais que a API 24 (manifest merger) e que o código não usa `java.time` (desugaring continua desligado).
 - [x] Instalar e abrir no emulador Android TV API 24; navegar com D-pad e sair com HOME sem crash.
-- [ ] Conferir num aparelho API 26+ que o PiP continua igual (entrar com HOME durante a reprodução).
-- [ ] Build release (`assembleRelease` com R8) instalado no emulador API 24: abre e toca.
+- [x] PiP em API 26+: `PipCompatTest` no Moto G7 (Android 15, USB) entra em PiP de verdade; no API 24 é no-op e `onUserLeaveHint` não quebra (2026-12-04).
+- [x] Build release (`assembleRelease` com R8, 6,3 MB) no emulador Android TV API 24: abre em 1,17 s, sincroniza o catálogo, o OK no herói abre o player, nenhum `FATAL EXCEPTION`.
+- [x] Bug achado no release: botão de PiP visível no Android 7 sem efeito. `isPipSupported` o esconde (`PipSupportTest`, `PipCompatTest`).
 
 ## Critérios de aceite
 
 - [x] `./gradlew testDebugUnitTest lintDebug assembleDebug --no-daemon` com exit 0 e nenhum `NewApi` (2026-12-04, JDK 27).
 - [x] Abre no emulador API 24 em menos de 1 s (`Displayed +660ms`) e monta o catálogo.
 - [x] Suíte instrumentada atual verde no emulador Android TV API 24 (`OK (10 tests)`, 2026-12-04).
-- [ ] PiP intacto em API 26+.
+- [x] PiP intacto em API 26+ (Moto G7, `OK (8 tests)` com `PipCompatTest`).
 - [x] Docs (`android.md`, `icons.md`, tabela de Java no plano) e site ("Android 7+") atualizados.
 - [ ] Merge no `main` com o `CI ok` verde.
 

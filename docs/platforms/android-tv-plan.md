@@ -133,9 +133,11 @@ Princípios:
   vai num `LocalFormFactor` (`PHONE`, `TABLET`, `TV`) ao lado do
   `LocalDeviceProfile` que já existe (tier `LOW`/`MID`/`HIGH`).
 - **Foco sempre visível.** Na TV, um `IndicationNodeFactory` na raiz
-  (`LocalIndication`) desenha, no item focado, escala 1,06, contorno branco
-  de 3 dp e véu claro, em vez do ripple de baixa opacidade, que some sobre
-  `SW.Surface`. No celular a indicação não muda.
+  (`LocalIndication`, `TvFocusIndication`) desenha um véu claro no item
+  focado, dentro do recorte do componente, em vez do ripple de baixa
+  opacidade, que some sobre `SW.Surface`; o `focusHalo` acrescenta o
+  contorno branco de 3 dp com o raio certo. No celular nada muda. A escala no
+  foco fica para os componentes do UX-02, onde a ordem com o `clip` é nossa.
 - **Foco previsível.** Toda tela define o foco inicial (`FocusRequester`),
   todo overlay prende o foco (`focusGroup` + `onExit` cancelado) e devolve
   o foco a quem o abriu, e cada fileira lembra o último item focado

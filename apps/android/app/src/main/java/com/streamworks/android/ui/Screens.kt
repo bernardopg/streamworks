@@ -126,7 +126,8 @@ fun StreamworksRoot(vm: CatalogViewModel, isInPip: Boolean = false) {
             .background(SW.appBackground),
     ) {
         val snap = snapshot
-        if (!isInPip) when (snap) {
+        // Ficha ou player abertos por cima: ao fechar, o foco volta ao cartão.
+        if (!isInPip) OverlayFocusHost(overlayOpen = details != null || nowPlaying != null) { when (snap) {
             null -> SyncScreen(
                 progress,
                 onRetry = vm::sync,
@@ -143,7 +144,7 @@ fun StreamworksRoot(vm: CatalogViewModel, isInPip: Boolean = false) {
                 catalogTokenConfigured,
                 endpointError,
             )
-        }
+        } }
 
         if (!isInPip) remoteDestination?.let { destination ->
             RemoteHubScreen(controlRoomUrl, destination == "operations", vm::closeRemote, vm::play)

@@ -8,7 +8,7 @@ priority: Medium
 milestone: M2
 tags: [coverage, testing, android, emulator]
 related_tasks: [COV-09, COV-14]
-last_updated: 2026-12-03
+last_updated: 2026-12-04
 ---
 ## Descrição
 
@@ -32,3 +32,5 @@ UI com `compose-ui-test` e juntar o relatório instrumentado ao unitário.
 - [ ] O componente `android` no `Coverage` soma unitário e instrumentado, com o piso recalibrado.
 - [ ] Cada tela principal tem teste Compose que confere conteúdo visível e navegação.
 - [ ] Cada defeito achado tem teste de regressão que falha sem a correção.
+
+Andamento (2026-12-04, com ATV-03/04): `enableAndroidTestCoverage = true` ligado no build debug. Medição local: `am instrument -e coverage true` no emulador TV API 24 e no Moto G7, `.ec` em `build/outputs/code_coverage/debugAndroidTest/connected/<aparelho>/` e `createDebugAndroidTestCoverageReport -x connectedDebugAndroidTest`: 32,4% das linhas só com instrumentados, 50,7% somando os unitários. Falta levar isso ao workflow `Coverage` (a catraca do CI ainda só vê a JVM).

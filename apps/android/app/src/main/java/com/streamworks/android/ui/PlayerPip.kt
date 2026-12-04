@@ -2,6 +2,8 @@ package com.streamworks.android.ui
 
 import android.app.Activity
 import android.app.PictureInPictureParams
+import android.content.Context
+import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Rational
 import androidx.annotation.RequiresApi
@@ -29,6 +31,20 @@ fun createPipParams(autoEnter: Boolean = false): PictureInPictureParams {
     }
     return builder.build()
 }
+
+/**
+ * PiP existe a partir do Android 8 (API 26) e só onde o aparelho declara
+ * `FEATURE_PICTURE_IN_PICTURE` (várias TVs e caixas não declaram). Fora disso
+ * o botão de PiP não aparece: no Android 7 ele não fazia nada.
+ */
+fun isPipSupported(sdkInt: Int, hasPipFeature: Boolean): Boolean =
+    sdkInt >= Build.VERSION_CODES.O && hasPipFeature
+
+fun isPipSupported(context: Context): Boolean =
+    isPipSupported(
+        Build.VERSION.SDK_INT,
+        context.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE),
+    )
 
 fun updatePipEligibility(activity: Activity?, eligible: Boolean) {
     if (activity == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return

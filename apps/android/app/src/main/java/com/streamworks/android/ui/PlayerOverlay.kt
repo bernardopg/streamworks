@@ -1,5 +1,13 @@
 package com.streamworks.android.ui
 
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalInputModeManager
 import android.app.Activity
 import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
@@ -133,6 +141,8 @@ fun PlayerOverlay(
     val haptic = rememberHaptics()
     val view = LocalView.current
     val activity = LocalActivity.current
+    val pipContext = LocalContext.current
+    val pipSupported = remember(pipContext) { isPipSupported(pipContext) }
     val rotation = remember(activity) { activity?.let { RotationController(it) } }
     // Paisagem é a tela cheia: o vídeo ocupa tudo sem precisar de botão.
     val immersive = landscape && !isInPip
@@ -231,7 +241,7 @@ fun PlayerOverlay(
                             landscape = immersive,
                             casting = casting,
                             onClose = onClose,
-                            onPip = if (casting) null else ({ enterPip(activity) }),
+                            onPip = if (casting || !pipSupported) null else ({ enterPip(activity) }),
                             onRotate = { rotation?.toggle(landscape) },
                             onSettings = { showSettings = true },
                             castButton = { CastRouteButton() },
@@ -453,6 +463,7 @@ private fun VariantChip(v: ChannelVariant, active: Boolean, onClick: () -> Unit)
             .clip(RoundedCornerShape(13.dp))
             .then(if (active) Modifier.neonGlow(SW.Violet, 13, 0.4f) else Modifier)
             .then(if (active) Modifier.background(SW.Violet, RoundedCornerShape(13.dp)) else Modifier.glassSurface(13))
+            .focusHalo(13)
             .clickable { haptic(); onClick() }
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp),
@@ -483,15 +494,23 @@ fun ChannelDetailSheet(
     onClose: () -> Unit,
 ) {
     val haptic = rememberHaptics()
+    // A ficha é desenhada sobre a grade, na mesma composição. Sem pedir o foco
+    // ela o deixava no cartão de trás: setas e OK agiam na tela escondida e
+    // "Assistir agora" não era acionável pelo controle (ATV-04). O pedido só
+    // vale com D-pad/teclado; no toque o clickable não é focável.
+    val playFocus = remember { FocusRequester() }
+    val inputMode = LocalInputModeManager.current
+    LaunchedEffect(group.key) {
+        if (inputMode.inputMode == InputMode.Keyboard) runCatching { playFocus.requestFocus() }
+    }
+    BackHandler(onBack = onClose)
     Box(
         Modifier
             .fillMaxSize()
             .background(Color(0xCC04040A))
-            .clickable(
-                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                indication = null,
-                onClick = onClose,
-            ),
+            // Toque fora fecha. Não usa clickable: o véu viraria alvo de foco
+            // invisível, e o OK nele fecharia a ficha sem querer.
+            .pointerInput(onClose) { detectTapGestures(onTap = { onClose() }) },
         contentAlignment = Alignment.BottomCenter,
     ) {
         Column(
@@ -501,11 +520,11 @@ fun ChannelDetailSheet(
                 .background(SW.Surface)
                 .safeAreaPadding()
                 .padding(20.dp)
-                .clickable(
-                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                    indication = null,
-                    onClick = {},
-                ),
+                // Toque na ficha não chega ao véu (que fecharia), sem ser focável.
+                .pointerInput(Unit) { detectTapGestures { } }
+                // O D-pad não sai da ficha enquanto ela estiver aberta.
+                .focusProperties { onExit = { cancelFocusChange() } }
+                .focusGroup(),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Box(
@@ -553,6 +572,8 @@ fun ChannelDetailSheet(
                         .clip(RoundedCornerShape(14.dp))
                         .neonGlow(SW.Violet, 14, 0.4f)
                         .background(SW.Violet, RoundedCornerShape(14.dp))
+                        .focusRequester(playFocus)
+                        .focusHalo(14)
                         .clickable { haptic(); onPlay() }
                         .padding(vertical = 14.dp),
                     horizontalArrangement = Arrangement.Center,
@@ -567,6 +588,7 @@ fun ChannelDetailSheet(
                         .size(52.dp)
                         .clip(CircleShape)
                         .glassSurface(26)
+                        .focusHalo(26)
                         .clickable { haptic(); onToggleFavorite() },
                     contentAlignment = Alignment.Center,
                 ) {

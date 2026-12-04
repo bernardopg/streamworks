@@ -34,3 +34,5 @@ completo (trilho, overscan, escala por largura, tipografia) no [plano](../../doc
 - [ ] Do herói ao canal tocando em ≤ 5 teclas, gravado no emulador e na caixa.
 - [ ] Herói parado enquanto focado; OK abre o canal mostrado.
 - [ ] Nenhuma tela do celular muda (snapshots).
+
+Andamento (2026-12-04, na ATV-03): o herói já pausa enquanto há foco dentro dele e o D-pad chega direto ao "Assistir". Falta o layout de TV e desligar o auto-avanço no tier `LOW`.
