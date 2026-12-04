@@ -24,6 +24,30 @@ A subida de `src/` para 100% (PR #33) não encontrou defeito de produto. Os
 testes novos cobriram ramos de erro, fallbacks e bootstrap que funcionavam como
 documentado.
 
+## Daily morria por OOM no fim da etapa de logos
+
+- Onde: `src/iptv_pipeline.py`, em `_apply_logo_overrides`.
+- Ambiente: produção em Docker, runner com 7 GiB de RAM e 7 GiB de swap,
+  Python 3.14. O daily de 2026-12-03 tinha 3,9 milhões de entradas entre
+  canais e VOD, depois da inclusão de novas fontes.
+- Esperado: a adoção de logos regravar as playlists correntes com memória
+  limitada. Observado: o processo passou de 13 GiB e o kernel o matou
+  (exit 137) depois de 31 h, sem publicar nada. O cliente seguiu com o
+  catálogo anterior.
+- Causa confirmada: cada `*.m3u` de `current/` era lido com `read_text`,
+  quebrado com `splitlines` e regravado com `join`, o que mantinha três cópias
+  do arquivo em memória. Uma reprodução com o `master.m3u` de produção
+  (650 MB) levou a RSS de 968 MB a 4,4 GB dentro dessa função.
+- Correção (2026-12-04): a função passou a ler em streaming. Uma primeira
+  passagem procura uma adoção, e só os arquivos com adoção são reescritos via
+  arquivo temporário e `os.replace`. Com o mesmo `master.m3u` e o
+  `vod-normalized.m3u`, o pico ficou em 69 MB. O teste
+  `test_apply_logo_overrides_streams_files_without_loading_them` falha sem a
+  correção, porque proíbe a leitura integral da playlist.
+- Limites: o preload de variantes do catálogo continua carregando todas as
+  variantes em memória (cerca de 0,7 GB com 5,4 milhões). Isso cabe hoje, mas
+  cresce com o catálogo.
+
 ## Teste de dedup dependia da versão do Python (defeito de teste)
 
 - Onde: `tests/test_coverage_pipeline.py`, teste de dedup com arquivo ilegível.

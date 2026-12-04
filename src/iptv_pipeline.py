@@ -40,7 +40,17 @@ from iptv_run_progress import advance as advance_run_progress
 from iptv_run_progress import observe_phase
 from iptv_quality import full_candidate_gate, full_quality_gate
 from iptv_report_archive import read_report_json
-from typing import Any, Callable, Generator, Iterable, Iterator, Mapping, TypeVar, cast
+from typing import (
+    Any,
+    Callable,
+    Generator,
+    Iterable,
+    Iterator,
+    Mapping,
+    TextIO,
+    TypeVar,
+    cast,
+)
 from urllib.parse import parse_qsl, unquote, urlencode, urljoin, urlparse, urlsplit
 
 from iptv_playback_headers import playback_headers, split_playback_url
@@ -6692,49 +6702,88 @@ def _apply_logo_overrides(
     podem substituí-la pelo fallback validado.
     """
     replace_existing = replace_existing or set()
+    if not overrides:
+        return 0
     targets = sorted(CURRENT_DIR.glob("*.m3u"))
     if PROFILE_CURRENT_DIR.is_dir():
         targets.extend(sorted(PROFILE_CURRENT_DIR.glob("*.m3u")))
     changed_total = 0
     for path in targets:
-        lines = path.read_text(encoding="utf-8", errors="replace").splitlines(
-            keepends=True
-        )
-        changed = 0
-        pending: int | None = None
-        for idx, line in enumerate(lines):
+        # Streaming linha a linha: ``read_text`` + ``splitlines`` + ``join``
+        # mantinham três cópias do arquivo em memória. Com o pool de
+        # 2026-12-03 (master e VOD com milhões de entradas) o processo passou
+        # de 13 GiB no fim dos logos e o daily morreu por OOM após 31 h.
+        # A primeira passagem só procura uma adoção; arquivo sem nenhuma
+        # (VOD, normalizado) não é reescrito.
+        if not _logo_override_lines(path, overrides, replace_existing, None):
+            continue
+        tmp = path.with_name(f".{path.name}.{os.getpid()}.logos.tmp")
+        try:
+            with tmp.open("w", encoding="utf-8", newline="") as out:
+                changed = _logo_override_lines(path, overrides, replace_existing, out)
+            os.replace(tmp, path)
+        finally:
+            tmp.unlink(missing_ok=True)
+        changed_total += changed
+    return changed_total
+
+
+def _logo_override_lines(
+    path: Path,
+    overrides: Mapping[str, str],
+    replace_existing: set[str],
+    out: TextIO | None,
+) -> int:
+    """Aplica as adoções de ``path`` em streaming, escrevendo em ``out``.
+
+    Sem ``out`` apenas detecta se existe ao menos uma adoção e para nela.
+    ``pending`` guarda o ``#EXTINF`` e as diretivas até a URL do stream,
+    única parte do arquivo que precisa ficar em memória.
+    """
+    changed = 0
+    pending: list[str] = []
+
+    def flush() -> None:
+        if out is not None:
+            out.writelines(pending)
+        pending.clear()
+
+    with path.open(encoding="utf-8", errors="replace") as handle:
+        for line in handle:
             stripped = line.strip()
             if stripped.startswith("#EXTINF:"):
-                pending = idx
+                flush()
+                pending.append(line)
                 continue
-            if not stripped or stripped.startswith("#"):
+            if not stripped or stripped.startswith("#") or not pending:
+                if pending:
+                    pending.append(line)
+                elif out is not None:
+                    out.write(line)
                 continue
-            if pending is not None:
-                logo = overrides.get(stripped)
-                if logo:
-                    if 'tvg-logo="' in lines[pending]:
-                        if stripped not in replace_existing:
-                            pending = None
-                            continue
-                        lines[pending] = re.sub(
+            logo = overrides.get(stripped)
+            extinf = pending[0]
+            if logo:
+                if 'tvg-logo="' in extinf:
+                    if stripped in replace_existing:
+                        pending[0] = re.sub(
                             r'\s+tvg-logo="[^"]*"',
                             f' tvg-logo="{escape_attr(logo)}"',
-                            lines[pending],
+                            extinf,
                             count=1,
                         )
                         changed += 1
-                    elif match := _EXTINF_HEAD_RE.match(lines[pending]):
-                        head, sep, rest = match.groups()
-                        glue = " " if sep == " " else ","
-                        lines[pending] = (
-                            f'{head} tvg-logo="{escape_attr(logo)}"{glue}{rest}'
-                        )
-                        changed += 1
-            pending = None
-        if changed:
-            path.write_text("".join(lines), encoding="utf-8")
-            changed_total += changed
-    return changed_total
+                elif match := _EXTINF_HEAD_RE.match(extinf):
+                    head, sep, rest = match.groups()
+                    glue = " " if sep == " " else ","
+                    pending[0] = f'{head} tvg-logo="{escape_attr(logo)}"{glue}{rest}'
+                    changed += 1
+                if changed and out is None:
+                    return changed
+            pending.append(line)
+            flush()
+    flush()
+    return changed
 
 
 _COUNTRY_NAME_TO_CODE = {
