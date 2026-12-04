@@ -62,6 +62,10 @@ seções `## Descrição`, `## Passos de implementação` (checklist),
 |---|---|---|
 | `testing/` | `COV` | Plano de cobertura, testes reais do app, bugs achados e inventário |
 | `site/` | `SITE` | Site público em `site/`: conteúdo, capturas e publicação |
+| `android/` | `ATV`, `UX` | App Android: Android 7+ e TV (`ATV`); design e desempenho de celular e TV (`UX`) |
+| `pipeline/` | `PIPE` | Pipeline: memória, tempo de validação, fontes e qualidade publicada |
+| `config/` | `CFG` | Configuração ao vivo: catálogo, recarga, segredos e UI de Configurações |
+| `hub/` | `HUB` | Hub desktop e PWA: player, iOS e distribuição |
 
 Área nova ganha pasta e prefixo próprios (`hub/`, `HUB`; `android/`, `AND`;
 `pipeline/`, `PIPE`) quando a primeira tarefa dela entrar.
@@ -116,6 +120,7 @@ python tools/tasks_check.py list --sprint S01          # quadro do sprint
 python tools/tasks_check.py list --milestone M2 --status "To Do"   # backlog do milestone
 ```
 
-Arquivos de planejamento (`PLANNING.md`, `ROADMAP.md`, `sprints/SNN.md`,
-`testing/README.md`, `testing/BUGS.md`, `testing/INVENTORY.md`) não começam com
-`<ID>-`, então o validador não os trata como tarefas.
+Arquivos de planejamento (`PLANNING.md`, `ROADMAP.md`, `BACKLOG.md`,
+`sprints/SNN.md`, `testing/README.md`, `testing/BUGS.md`,
+`testing/INVENTORY.md`) não começam com `<ID>-`, então o validador não os
+trata como tarefas.

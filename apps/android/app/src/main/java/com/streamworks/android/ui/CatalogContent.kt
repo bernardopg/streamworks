@@ -270,6 +270,7 @@ private fun SuggestionChip(label: String, onClick: () -> Unit) {
         modifier = Modifier
             .clip(RoundedCornerShape(12.dp))
             .glassSurface(12)
+            .focusHalo(12)
             .clickable { haptic(); onClick() }
             .padding(horizontal = 14.dp, vertical = 9.dp),
     )

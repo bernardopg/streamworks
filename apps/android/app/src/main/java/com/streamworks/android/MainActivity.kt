@@ -63,6 +63,8 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
             // Android 12+ entra automaticamente porque os parâmetros são
             // atualizados pelo root enquanto há mídia ativa.
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) return
+            // Android 7.x (minSdk 24) não tem PictureInPictureParams.
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
             runCatching {
                 enterPictureInPictureMode(createPipParams())
                 DiagnosticsLogger.log("player", "pip_requested")

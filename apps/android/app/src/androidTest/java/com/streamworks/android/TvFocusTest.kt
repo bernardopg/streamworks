@@ -1,0 +1,406 @@
+package com.streamworks.android
+
+import android.view.KeyEvent
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.streamworks.android.catalog.ChannelGroup
+import com.streamworks.android.catalog.ChannelVariant
+import com.streamworks.android.ui.ChannelDetailSheet
+import com.streamworks.android.ui.FormFactor
+import com.streamworks.android.ui.HeroCarousel
+import com.streamworks.android.ui.HeroCompact
+import com.streamworks.android.ui.LocalFormFactor
+import com.streamworks.android.ui.OverlayFocusHost
+import com.streamworks.android.ui.PosterCard
+import com.streamworks.android.ui.StreamworksTheme
+import com.streamworks.android.ui.TvFocusIndication
+import com.streamworks.android.ui.focusHalo
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * Uso real com controle remoto: as teclas entram pela janela da Activity
+ * (`Instrumentation.sendKeyDownUpSync`), como as do D-pad, e não por um atalho
+ * do Compose. Roda em qualquer emulador ou aparelho; o modo TV é forçado pelos
+ * mesmos CompositionLocals que o app usa na TV.
+ */
+@RunWith(AndroidJUnit4::class)
+class TvFocusTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private fun key(code: Int, times: Int = 1) {
+        repeat(times) {
+            InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(code)
+            compose.waitForIdle()
+        }
+    }
+
+    private fun variant(id: String, source: String) =
+        ChannelVariant(id = id, title = "Canal $id", url = "https://fixture.invalid/$id.m3u8", source = source, quality = "HD")
+
+    private fun group(key: String, name: String, vararg sources: String): ChannelGroup {
+        val variants = sources.mapIndexed { i, s -> variant("$key-$i", s) }
+        return ChannelGroup(
+            key = key,
+            display_name = name,
+            brand = name,
+            group = "Esportes",
+            variant_count = variants.size,
+            primary = variants.first(),
+            variants = variants,
+        )
+    }
+
+    @Composable
+    private fun Tv(content: @Composable () -> Unit) {
+        StreamworksTheme {
+            CompositionLocalProvider(
+                LocalFormFactor provides FormFactor.TV,
+                LocalIndication provides TvFocusIndication,
+            ) { content() }
+        }
+    }
+
+    @Composable
+    private fun FocusButton(label: String, onClick: () -> Unit = {}) {
+        Text(label, Modifier.padding(8.dp).focusHalo(8).clickable(onClick = onClick).padding(8.dp))
+    }
+
+    // ---- Herói --------------------------------------------------------------
+
+    @Test
+    fun dpadFromAboveLandsOnHeroPlayButtonNotOnAnInvisibleContainer() {
+        var played = ""
+        val items = listOf(group("um", "Canal Um", "a"), group("dois", "Canal Dois", "b"))
+        compose.setContent {
+            Tv {
+                Column {
+                    FocusButton("Topo")
+                    HeroCarousel(items, isFavorite = { false }, onPlay = { played = it.key }, onToggleFavorite = {}, modifier = Modifier.width(360.dp))
+                }
+            }
+        }
+        key(KeyEvent.KEYCODE_DPAD_DOWN) // entra no foco (Topo)
+        compose.onNodeWithText("Topo").assertIsFocused()
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        // Regressão: antes o foco parava no contêiner do herói (clickable vazio),
+        // sem destaque e sem ação no OK.
+        compose.onNode(isFocused()).assert(hasText("Assistir"))
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.runOnIdle { assertEquals("um", played) }
+    }
+
+    @Test
+    fun heroCarouselStopsRotatingWhileFocusIsInside() {
+        val items = listOf(group("um", "Canal Um", "a"), group("dois", "Canal Dois", "b"))
+        var played = ""
+        compose.setContent {
+            Tv {
+                Column {
+                    FocusButton("Topo")
+                    HeroCarousel(items, isFavorite = { false }, onPlay = { played = it.key }, onToggleFavorite = {}, modifier = Modifier.width(360.dp))
+                }
+            }
+        }
+        key(KeyEvent.KEYCODE_DPAD_DOWN, times = 2)
+        compose.onNode(isFocused()).assert(hasText("Assistir"))
+        compose.mainClock.autoAdvance = false
+        compose.mainClock.advanceTimeBy(12_000)
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        // Regressão: o carrossel trocava de canal sob o foco e o OK abria outro.
+        compose.onNodeWithText("Canal Um").assertExists()
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.runOnIdle { assertEquals("um", played) }
+    }
+
+    @Test
+    fun heroCarouselStillRotatesWithoutFocus() {
+        val items = listOf(group("um", "Canal Um", "a"), group("dois", "Canal Dois", "b"))
+        compose.setContent {
+            Tv { HeroCarousel(items, isFavorite = { false }, onPlay = {}, onToggleFavorite = {}, modifier = Modifier.width(360.dp)) }
+        }
+        compose.onNodeWithText("Canal Um").assertExists()
+        compose.mainClock.autoAdvance = false
+        compose.mainClock.advanceTimeBy(6_000)
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        compose.onNodeWithText("Canal Dois").assertExists()
+    }
+
+
+    @Test
+    fun holdingFingerOnHeroPausesRotationOnPhone() {
+        // Celular: dedo parado sobre o herói segura o carrossel (pressTracking,
+        // que substituiu o clickable vazio sem virar alvo de foco).
+        val items = listOf(group("um", "Canal Um", "a"), group("dois", "Canal Dois", "b"))
+        compose.setContent {
+            StreamworksTheme {
+                HeroCarousel(items, isFavorite = { false }, onPlay = {}, onToggleFavorite = {}, modifier = Modifier.width(360.dp))
+            }
+        }
+        compose.onNodeWithText("Canal Um").assertExists()
+        compose.onRoot().performTouchInput { down(androidx.compose.ui.geometry.Offset(centerX, 20f)) }
+        compose.mainClock.autoAdvance = false
+        compose.mainClock.advanceTimeBy(12_000)
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        compose.onNodeWithText("Canal Um").assertExists()
+        compose.onRoot().performTouchInput { up() }
+        compose.mainClock.autoAdvance = false
+        compose.mainClock.advanceTimeBy(7_000)
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        compose.onNodeWithText("Canal Dois").assertExists()
+    }
+
+    @Test
+    fun compactHeroIsReachableByDpadAndPausesWithFocus() {
+        var played = ""
+        val items = listOf(group("um", "Canal Um", "a"), group("dois", "Canal Dois", "b"))
+        compose.setContent {
+            Tv {
+                Column {
+                    FocusButton("Topo")
+                    HeroCompact(items, isFavorite = { false }, onPlay = { played = it.key }, onToggleFavorite = {}, modifier = Modifier.width(600.dp))
+                }
+            }
+        }
+        key(KeyEvent.KEYCODE_DPAD_DOWN, times = 2)
+        compose.onNode(isFocused()).assert(hasText("Assistir"))
+        compose.mainClock.autoAdvance = false
+        compose.mainClock.advanceTimeBy(13_000)
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.runOnIdle { assertEquals("um", played) }
+        key(KeyEvent.KEYCODE_DPAD_RIGHT)
+        compose.onNodeWithContentDescription("Favorito").assertIsFocused()
+    }
+
+    // ---- Ficha do canal -----------------------------------------------------
+
+    @Test
+    fun detailSheetTakesFocusTrapsDpadAndBackRestoresFocusToCard() {
+        val g = group("espn", "ESPN Fixture", "fonte-a", "fonte-b")
+        var open by mutableStateOf(false)
+        var closed = 0
+        compose.setContent {
+            Tv {
+                Box(Modifier.fillMaxSize()) {
+                    OverlayFocusHost(overlayOpen = open) {
+                        Column {
+                            FocusButton("Cartão A")
+                            FocusButton("Cartão B") { open = true }
+                        }
+                    }
+                    if (open) {
+                        ChannelDetailSheet(
+                            group = g,
+                            isFavorite = false,
+                            onPlay = {},
+                            onPlayVariant = {},
+                            onToggleFavorite = {},
+                            onClose = { closed++; open = false },
+                        )
+                    }
+                }
+            }
+        }
+        key(KeyEvent.KEYCODE_DPAD_DOWN, times = 2)
+        compose.onNodeWithText("Cartão B").assertIsFocused()
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.runOnIdle { assertTrue(open) }
+        // Regressão ATV-04: o foco ficava no cartão de trás.
+        compose.onNodeWithText("Assistir agora").assertIsFocused()
+
+        // Nenhuma seta tira o foco da ficha.
+        for (code in listOf(
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_LEFT,
+            KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_DOWN,
+            KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_UP,
+        )) {
+            key(code)
+            compose.onNodeWithText("Cartão A").assertIsNotFocused()
+            compose.onNodeWithText("Cartão B").assertIsNotFocused()
+            compose.onNode(isFocused()).assertExists()
+        }
+
+        // Voltar fecha a ficha e o foco volta ao cartão que a abriu.
+        key(KeyEvent.KEYCODE_BACK)
+        compose.runOnIdle {
+            assertFalse(open)
+            assertEquals(1, closed)
+        }
+        compose.onNodeWithText("Cartão B").assertIsFocused()
+    }
+
+    @Test
+    fun detailSheetPlayFavoriteAndAlternativeSourceWorkWithRemote() {
+        val g = group("espn", "ESPN Fixture", "fonte-a", "fonte-b")
+        var played = 0
+        var favorite = 0
+        var variantUrl = ""
+        compose.setContent {
+            Tv {
+                ChannelDetailSheet(
+                    group = g,
+                    isFavorite = false,
+                    onPlay = { played++ },
+                    onPlayVariant = { variantUrl = it },
+                    onToggleFavorite = { favorite++ },
+                    onClose = {},
+                )
+            }
+        }
+        // Abriu já em modo toque (sem tecla): a primeira seta entra na ficha.
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        compose.onNode(isFocused()).assertExists()
+        // Volta para "Assistir agora" e aciona.
+        compose.onNodeWithText("Assistir agora").let { node ->
+            var guard = 0
+            while (runCatching { node.assertIsFocused() }.isFailure && guard++ < 6) key(KeyEvent.KEYCODE_DPAD_UP)
+            node.assertIsFocused()
+        }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.runOnIdle { assertEquals(1, played) }
+
+        key(KeyEvent.KEYCODE_DPAD_RIGHT)
+        compose.onNodeWithContentDescription("Favorito").assertIsFocused()
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.runOnIdle { assertEquals(1, favorite) }
+
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        compose.onNode(isFocused()).assert(hasText("fonte-a").or(hasText("fonte-b")))
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.runOnIdle { assertTrue(variantUrl.startsWith("https://fixture.invalid/espn-")) }
+    }
+
+
+    @Test
+    fun backFromSheetReturnsFocusToSameCardInsideLazyRow() {
+        // Igual ao catálogo: PosterCard reais numa LazyRow. O foco tem que
+        // voltar ao cartão que abriu a ficha, não ao primeiro item da tela.
+        val groups = (1..6).map { group("c$it", "Canal $it", "fonte-$it") }
+        var opened by mutableStateOf<ChannelGroup?>(null)
+        compose.setContent {
+            Tv {
+                Box(Modifier.fillMaxSize()) {
+                    OverlayFocusHost(overlayOpen = opened != null) {
+                        Column {
+                            FocusButton("Menu")
+                            LazyRow {
+                                items(groups, key = { it.key }) { g ->
+                                    PosterCard(g, isFavorite = false, onClick = { opened = it }, onToggleFavorite = {})
+                                }
+                            }
+                        }
+                    }
+                    opened?.let { g ->
+                        ChannelDetailSheet(g, false, {}, {}, {}, onClose = { opened = null })
+                    }
+                }
+            }
+        }
+        key(KeyEvent.KEYCODE_DPAD_DOWN) // Menu
+        key(KeyEvent.KEYCODE_DPAD_DOWN) // primeiro cartão
+        key(KeyEvent.KEYCODE_DPAD_RIGHT, times = 2) // terceiro cartão
+        compose.onNode(isFocused()).assert(hasText("Canal 3"))
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.runOnIdle { assertEquals("c3", opened?.key) }
+        compose.onNodeWithText("Assistir agora").assertIsFocused()
+        key(KeyEvent.KEYCODE_BACK)
+        compose.runOnIdle { assertEquals(null, opened) }
+        // Regressão: o foco ia para o "Menu" (primeiro item da tela).
+        compose.onNode(isFocused()).assert(hasText("Canal 3"))
+        compose.onNodeWithText("Menu").assertIsNotFocused()
+    }
+
+
+    @Test
+    fun closingOverlayWithoutRememberedItemFocusesTheAreaInsteadOfNothing() {
+        // Overlay aberto de fora da área (ex.: atalho do lançador): não há
+        // cartão lembrado, e o foco não pode sumir; vai para a área.
+        var open by mutableStateOf(false)
+        compose.setContent {
+            Tv {
+                Column {
+                    FocusButton("Fora") { open = true }
+                    OverlayFocusHost(overlayOpen = open) {
+                        Column { FocusButton("Primeiro"); FocusButton("Segundo") }
+                    }
+                    if (open) FocusButton("Fechar overlay") { open = false }
+                }
+            }
+        }
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        compose.onNodeWithText("Fora").assertIsFocused()
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.runOnIdle { assertTrue(open) }
+        compose.onNodeWithText("Fechar overlay").performSemanticsAction(SemanticsActions.RequestFocus)
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.runOnIdle { assertFalse(open) }
+        compose.onNode(isFocused()).assert(hasText("Primeiro"))
+    }
+
+    // ---- Toque (celular): o véu continua fechando a ficha --------------------
+
+    @Test
+    fun touchOutsideClosesSheetButTouchInsideDoesNot() {
+        val g = group("espn", "ESPN Fixture", "fonte-a")
+        var closed = 0
+        compose.setContent {
+            StreamworksTheme {
+                ChannelDetailSheet(
+                    group = g,
+                    isFavorite = false,
+                    onPlay = {},
+                    onPlayVariant = {},
+                    onToggleFavorite = {},
+                    onClose = { closed++ },
+                )
+            }
+        }
+        compose.onNodeWithText("ESPN Fixture").performClick()
+        compose.runOnIdle { assertEquals(0, closed) }
+        compose.onRoot().performTouchInput { click(androidx.compose.ui.geometry.Offset(centerX, 8f)) }
+        compose.runOnIdle { assertEquals(1, closed) }
+    }
+}

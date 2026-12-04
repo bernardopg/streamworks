@@ -4,7 +4,10 @@ import android.app.ActivityManager
 import android.content.Context
 import android.os.Build
 import android.view.HapticFeedbackConstants
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -13,6 +16,8 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -99,11 +104,55 @@ fun Modifier.pressableScale(
     scale(s)
 }
 
+/**
+ * Contorno do item focado. No celular (teclado, acessibilidade) é um traço
+ * violeta discreto; na TV é branco e grosso, porque o D-pad é o único jeito de
+ * saber onde se está. `radius` deve ser o mesmo do `clip` do componente: o
+ * `border` desenha por dentro dos limites e acompanha os cantos.
+ */
 fun Modifier.focusHalo(radius: Int = 14): Modifier = composed {
     val focused = remember { mutableStateOf(false) }
-    onFocusChanged { focused.value = it.isFocused }
+    val tv = LocalFormFactor.current == FormFactor.TV
+    // Dentro de um OverlayFocusHost, o item lembra que foi o último focado,
+    // para o foco voltar a ele quando a ficha ou o player fecharem.
+    val memory = LocalFocusMemory.current
+    val requester = remember { FocusRequester() }
+    (if (memory != null) Modifier.focusRequester(requester) else Modifier)
+        .onFocusChanged {
+            focused.value = it.isFocused
+            if (memory != null) {
+                if (it.isFocused) {
+                    memory.last = requester
+                    memory.focused = requester
+                } else if (memory.focused === requester) {
+                    memory.focused = null
+                }
+            }
+        }
         .then(
-            if (focused.value) Modifier.border(1.5.dp, SW.VioletSoft, RoundedCornerShape(radius.dp))
-            else Modifier,
+            when {
+                !focused.value -> Modifier
+                tv -> Modifier.border(3.dp, androidx.compose.ui.graphics.Color.White, RoundedCornerShape(radius.dp))
+                else -> Modifier.border(1.5.dp, SW.VioletSoft, RoundedCornerShape(radius.dp))
+            },
         )
 }
+
+/**
+ * Emite `PressInteraction` para `interaction` ao tocar, **sem** tornar o
+ * componente focável nem clicável. Serve para contêineres que só precisam
+ * saber se estão sendo tocados (pausar um carrossel): um
+ * `clickable(indication = null) {}` vazio vira alvo de foco no D-pad, sem
+ * destaque e sem ação.
+ */
+fun Modifier.pressTracking(interaction: MutableInteractionSource): Modifier =
+    pointerInput(interaction) {
+        detectTapGestures(
+            onPress = { offset ->
+                val press = PressInteraction.Press(offset)
+                interaction.emit(press)
+                val released = tryAwaitRelease()
+                interaction.emit(if (released) PressInteraction.Release(press) else PressInteraction.Cancel(press))
+            },
+        )
+    }

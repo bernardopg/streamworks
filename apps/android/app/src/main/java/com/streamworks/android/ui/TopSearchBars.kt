@@ -137,6 +137,7 @@ private fun IconPill(
             .size(40.dp)
             .clip(CircleShape)
             .glassSurface(20)
+            .focusHalo(20)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {

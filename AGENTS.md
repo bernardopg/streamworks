@@ -160,6 +160,33 @@ skill [`.agents/skills/streamworks-test-coverage/SKILL.md`](.agents/skills/strea
   credencial, URL de fonte ou dado do homelab em teste, log copiado ou
   registro versionado.
 
+## Aparelhos Android de teste
+
+Qualquer agente que for instalar, abrir, navegar, capturar, medir ou depurar o
+app Android segue a skill
+[`.agents/skills/streamworks-android-devices/SKILL.md`](.agents/skills/streamworks-android-devices/SKILL.md)
+(também em `.claude/skills/`). Regras que valem mesmo sem abrir a skill:
+
+- **Celular de teste: Moto G7. TV de teste: caixa MXQ Pro 4K 5G** (Android
+  7.1.2, 1 GB). Seriais e endereços ficam fora do Git, em
+  `~/.config/streamworks/android-devices.env` (modelo em
+  `tools/android_devices.env.example`).
+- **Ordem de conexão: ADB por USB → ADB pela rede → emulador.**
+  `tools/android_device.sh resolve phone|tv` aplica a ordem.
+- **Um emulador por vez** (celular *ou* TV, de qualquer projeto): a máquina
+  não aguenta os dois com builds e testes. Compile antes de ligar o
+  emulador e desligue ao terminar (`tools/android_device.sh emulator down`).
+- **Na caixa MXQ, só teclas.** Toque injetado (`input tap`/`swipe`,
+  `agent-device press @ref`/coordenadas, `fill`, `scroll`) derruba o
+  `system_server` da ROM; use `agent-device tv-remote press` ou
+  `tools/android_device.sh keys`.
+- **O Moto G7 é pessoal:** só `install -r`; nunca desinstalar, `pm clear` ou
+  `connectedDebugAndroidTest` (o teardown apaga os dados do app).
+- No T3 Code, abra o aparelho no painel (`device_open`, `hostId: "local"`,
+  `deviceId` = serial) para o dono acompanhar a tela, e feche ao terminar.
+  Desempenho e memória só valem em aparelho físico, build release, com o
+  painel fechado.
+
 ## Tarefas (`.tasks/`)
 
 O planejamento versionado vive em [`.tasks/`](.tasks/PLANNING.md): Scrumban

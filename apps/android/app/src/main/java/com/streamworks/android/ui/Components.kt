@@ -197,6 +197,7 @@ fun PosterCard(
                     .size(28.dp)
                     .clip(CircleShape)
                     .background(Color(0x6606060B))
+                    .focusHalo(14)
                     .clickable { haptic(); onToggleFavorite(group) },
                 contentAlignment = Alignment.Center,
             ) {
@@ -281,6 +282,7 @@ fun SearchResultRow(
                 .size(38.dp)
                 .clip(CircleShape)
                 .background(Color(0x3306060B))
+                .focusHalo(19)
                 .clickable { haptic(); onToggleFavorite() },
             contentAlignment = Alignment.Center,
         ) {
@@ -297,6 +299,7 @@ fun SearchResultRow(
                 .clip(CircleShape)
                 .neonGlow(SW.Violet, 21, 0.35f)
                 .background(SW.Violet)
+                .focusHalo(21)
                 .clickable { haptic(); onClick() },
             contentAlignment = Alignment.Center,
         ) {

@@ -1,0 +1,30 @@
+---
+id: ATV-12
+title: "Distribuição para Android 7+ e TV: release, docs e site"
+status: To Do
+assignee: bernardopg
+parent: ATV-00
+priority: Medium
+milestone: M4
+tags: [android, tv, release, docs]
+related_tasks: [ATV-01, SITE-01]
+last_updated: 2026-12-04
+---
+## Descrição
+
+Decisão: APK único com `minSdk` 24 (um artefato, uma assinatura; o lint
+barra regressão), em vez de um flavor `legacy`. Falta comunicar e publicar.
+
+## Passos de implementação
+
+- [x] Decisão registrada no plano: APK único com `minSdk` 24.
+- [ ] `docs/platforms/android.md` e `android-distribution.md`: "Android 7.0 ou mais novo", caminho do Tailscale no 7.x e limites (sem PiP, sem Cast sem GMS).
+- [x] Site: tag "Android 7+" no card do Android (2026-12-04).
+- [ ] Banner do lançador conferido no Android TV e no Google TV.
+- [ ] CHANGELOG e release com o APK; versão nova.
+- [ ] Capturas da TV para o site (pendência da SITE-01).
+
+## Critérios de aceite
+
+- [ ] Release publicada com o APK que instala no API 24 e no API 37.
+- [ ] Site e docs sem menção a "Android 8+" (`site` com `npm test` e `npm run build` verdes).

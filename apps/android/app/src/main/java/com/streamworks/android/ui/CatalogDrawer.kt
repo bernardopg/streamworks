@@ -170,6 +170,7 @@ private fun DrawerItem(
                 if (active) Modifier.background(Color(0x24A78BFA)).border(1.dp, Color(0x40A78BFA), shape)
                 else Modifier,
             )
+            .focusHalo(12)
             .clickable { haptic(); onClick() }
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
