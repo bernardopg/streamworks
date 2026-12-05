@@ -1,0 +1,12 @@
+# retenção de artefatos, diária
+[Unit]
+Description=StreamWorks: retenção de artefatos, diária
+
+[Timer]
+OnCalendar=*-*-* 09:00
+# Laptop desligado ou suspenso no horário: roda ao voltar.
+Persistent=true
+Unit=streamworks-job@retention.service
+
+[Install]
+WantedBy=timers.target

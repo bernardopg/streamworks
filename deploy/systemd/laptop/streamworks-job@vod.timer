@@ -1,0 +1,12 @@
+# normalize e validação do VOD, semanal
+[Unit]
+Description=StreamWorks: normalize e validação do VOD, semanal
+
+[Timer]
+OnCalendar=Sun *-*-* 10:00
+# Laptop desligado ou suspenso no horário: roda ao voltar.
+Persistent=true
+Unit=streamworks-job@vod.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,12 @@
+# saúde das fontes, semanal
+[Unit]
+Description=StreamWorks: saúde das fontes, semanal
+
+[Timer]
+OnCalendar=Fri *-*-* 08:15
+# Laptop desligado ou suspenso no horário: roda ao voltar.
+Persistent=true
+Unit=streamworks-job@source-health.service
+
+[Install]
+WantedBy=timers.target

@@ -23,18 +23,27 @@ Memory is your first source of truth for anything not visible in the current con
 
 ## Ambiente operacional atual
 
-A produção do StreamWorks roda no Docker do **homelab** (`arch-legacy`, 2
-núcleos e 8 GiB de RAM, acessível por SSH na LAN) desde 2026-11-23, com o
-`deploy/docker/compose.yml` do checkout `~/iptv` de lá e um
-`compose.override.yml` local que reduz CPU, memória e concorrência. O droplet é
-histórico, e esta máquina de desenvolvimento não roda mais o pipeline. Antes de
-analisar runs ou testar fontes, confira no homelab os containers em execução e
-os bind mounts efetivos com `docker inspect`. O `config/` do pipeline vem de
-`STREAMWORKS_CONFIG_DIR` no `.env` do homelab (atualmente
-`/home/bitter/.local/share/streamworks-docker/config`), enquanto `data/`,
-`logs/` e `playlists/` são montados do checkout. Não trate `config/` do
-repositório como configuração efetiva. Testes de rede e reprodução devem usar o
-egress do container `streamworks-pipeline-runner-1` do homelab.
+Desde 2026-12-05 a operação tem dois papéis:
+
+- **Cálculo (esta máquina de desenvolvimento, 12 threads e 38 GB):** o pipeline
+  roda em Docker com `deploy/docker/compose.yml` + `compose.laptop.yml`,
+  disparado por timers do systemd do usuário (`deploy/systemd/laptop/`, que
+  chamam `tools/ci/laptop_job.sh`). Dados, playlists, logs e config mutável
+  ficam em `/mnt/devcache/streamworks/` (`STREAMWORKS_*_DIR` no
+  `deploy/docker/.env`, que não é versionado). O daily é só linear
+  (`IPTV_DAILY_VOD=0`); o VOD roda no job semanal.
+- **Publicação (homelab `arch-legacy`, Phenom II X2, 11 GB):** control-room,
+  gateway e unbound, com o checkout `~/iptv` e o `compose.override.yml` de lá.
+  scheduler e pipeline-runner ficam no profile `pipeline-host` e não sobem.
+  O homelab recebe os snapshots por `tools/ci/publish_to_host.sh`; tokens de
+  aparelho e preferências do Hub são dele.
+
+O homelab rodou o pipeline de 2026-11-23 a 2026-12-05. Ele não aguentou: o
+daily levava de 3h30 a 6h e caiu por OOM com 3,95 M entradas. O droplet é
+histórico. Antes de analisar runs ou testar fontes, confira os containers e os
+bind mounts efetivos com `docker inspect` na máquina certa. Não trate `config/`
+do repositório como configuração efetiva. Testes de rede e reprodução devem usar
+o egress da máquina de cálculo.
 
 Os jobs leem `.env` < `environment:` do compose (inclusive o override) < ajustes
 da UI; ajuste de capacidade do host vai no override, não no `.env`

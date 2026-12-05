@@ -655,6 +655,21 @@ DEFAULT_CATALOG_PERSIST_VOD = _env_flag("IPTV_CATALOG_PERSIST_VOD", False)
 # para guardar representantes e origens). Com o inventário VOD no catálogo
 # ligado o merge volta ao caminho integral, que precisa das origens VOD.
 DEFAULT_MERGE_SPLIT_VOD = _env_flag("IPTV_MERGE_SPLIT_VOD", True)
+
+
+def daily_includes_vod() -> bool:
+    """O daily normaliza e publica o VOD junto com os canais lineares?
+
+    ``IPTV_DAILY_VOD=0`` deixa o daily só linear: o VOD (3,5 M de 3,95 M
+    entradas em 2026-12-05) dominava merge, normalize e snapshot e derrubou
+    dailies por OOM. O merge continua separando o VOD em ``vod-merged.m3u``,
+    que o daily devolve a ``current/``, e o job semanal de VOD roda
+    ``normalize --vod-only`` antes de validar. Lido a cada chamada para que o
+    ambiente do job (e os testes) decidam.
+    """
+    return _env_flag("IPTV_DAILY_VOD", True)
+
+
 DEFAULT_HOST_CIRCUIT_THRESHOLD = int(
     os.environ.get("IPTV_HOST_CIRCUIT_THRESHOLD", "12")
 )
@@ -1777,17 +1792,25 @@ def _atomic_copy_file(source: Path, target: Path) -> None:
         tmp.unlink(missing_ok=True)
 
 
-def sync_legacy_current(snapshot_source: Path, legacy_current: Path) -> None:
-    """Atualiza arquivos legados após publicar snapshot; cada arquivo é atômico."""
-    for name in (
+def sync_legacy_current(
+    snapshot_source: Path, legacy_current: Path, *, include_vod: bool = True
+) -> None:
+    """Atualiza arquivos legados após publicar snapshot; cada arquivo é atômico.
+
+    Com o daily só linear (``include_vod=False``), o inventário VOD de
+    ``current/`` fica intacto e o ``vod-merged.m3u`` do merge do dia vai para
+    lá, como entrada do job semanal de VOD.
+    """
+    names = [
         "master.m3u",
         "normalized.m3u",
-        "vod-normalized.m3u",
         "functional.m3u",
         "qos_best.m3u",
         "at_risk.m3u",
         "live.m3u",
-    ):
+    ]
+    names.append("vod-normalized.m3u" if include_vod else VOD_MERGED_NAME)
+    for name in names:
         source = snapshot_source / name
         if source.is_file():
             _atomic_copy_file(source, legacy_current / name)
@@ -6128,10 +6151,22 @@ def partition_normalized_media(
 
 @pipeline_stage
 @observed_operation("normalize")
-def normalize_playlist(input_file: Path | None = None) -> dict:
-    """Aplica filtros/regex, rejeita esquemas não-media e dedup; gera `normalized.m3u`."""
+def normalize_playlist(
+    input_file: Path | None = None, *, scope: str | None = None
+) -> dict:
+    """Aplica filtros/regex, rejeita esquemas não-media e dedup; gera `normalized.m3u`.
+
+    ``scope``: ``"all"`` (lineares e VOD), ``"linear"`` (ignora o VOD do merge e
+    não grava ``vod-normalized.m3u``) ou ``"vod"`` (lê ``vod-merged.m3u`` e só
+    grava ``vod-normalized.m3u``). Sem valor, segue ``daily_includes_vod()``.
+    """
+    if scope is None:
+        scope = "all" if daily_includes_vod() else "linear"
+    if scope not in {"all", "linear", "vod"}:
+        raise ValueError(f"scope de normalize inválido: {scope}")
     today = report_date_str()
-    input_file = input_file or (CURRENT_DIR / "master.m3u")
+    default_input = VOD_MERGED_NAME if scope == "vod" else "master.m3u"
+    input_file = input_file or (CURRENT_DIR / default_input)
     if not input_file.exists():
         raise FileNotFoundError(f"playlist nao encontrada: {input_file}")
 
@@ -6153,7 +6188,7 @@ def normalize_playlist(input_file: Path | None = None) -> dict:
     # dois seguem pelo mesmo filtro, dedup e partição, como se fossem um só.
     vod_sidecar = input_file.with_name(VOD_MERGED_NAME)
     vod_input: Path | None = None
-    if input_file.name == "master.m3u" and vod_sidecar.is_file():
+    if scope == "all" and input_file.name == "master.m3u" and vod_sidecar.is_file():
         vod_input = vod_sidecar
         feedback(f"normalize: lendo VOD separado no merge {vod_input}")
         entry_iter = itertools.chain(
@@ -6280,6 +6315,13 @@ def normalize_playlist(input_file: Path | None = None) -> dict:
     normalized, vod_normalized, vod_partition = partition_normalized_media(
         all_normalized
     )
+    if scope == "linear":
+        # O VOD que ainda vier no master fica para o job de VOD; publicá-lo
+        # aqui deixaria um inventário parcial no lugar do completo.
+        vod_normalized = []
+    elif scope == "vod":
+        # Lineares perdidos no arquivo de VOD já estão no master do daily.
+        normalized = []
     feedback(
         f"normalize: streams={len(normalized):,} vod={len(vod_normalized):,} "
         f"(filmes={vod_partition['by_kind'].get('movie', 0):,} "
@@ -6298,8 +6340,10 @@ def normalize_playlist(input_file: Path | None = None) -> dict:
                     catalog.transaction(),
                     operation_phase("normalize.catalog_persist"),
                 ):
-                    populations = [("linear", normalized)]
-                    if DEFAULT_CATALOG_PERSIST_VOD:
+                    populations: list[tuple[str, list[Entry]]] = []
+                    if scope != "vod":
+                        populations.append(("linear", normalized))
+                    if DEFAULT_CATALOG_PERSIST_VOD and scope != "linear":
                         populations.append(("vod", vod_normalized))
                     for kind, population in populations:
                         suffix = "/vod" if kind == "vod" else ""
@@ -6325,41 +6369,48 @@ def normalize_playlist(input_file: Path | None = None) -> dict:
     vod_normalized_current = CURRENT_DIR / "vod-normalized.m3u"
     out_dir = NORMALIZED_DIR / today
     out_dir.mkdir(parents=True, exist_ok=True)
-    write_playlist(
-        normalized_current,
-        normalized,
-        "IPTV Normalized",
-        "Canais lineares organizados com nomes ricos e filtros aplicados",
-        rich_titles=True,
-    )
-    with operation_phase("normalize.vod_inventory"):
-        vod_reused = _write_vod_inventory(vod_normalized_current, vod_normalized)
+    vod_reused = 0
+    if scope != "vod":
+        write_playlist(
+            normalized_current,
+            normalized,
+            "IPTV Normalized",
+            "Canais lineares organizados com nomes ricos e filtros aplicados",
+            rich_titles=True,
+        )
+    if scope != "linear":
+        with operation_phase("normalize.vod_inventory"):
+            vod_reused = _write_vod_inventory(vod_normalized_current, vod_normalized)
     # Releia os artefatos já serializados: ``render_extinf`` pode enriquecer
     # título e atributos. Esta é a estrutura exata que o exportador direto
     # precisa reproduzir, sem recorrer ao snapshot de uma execução anterior.
-    _record_rendered_structure(normalized_current)
-    if DEFAULT_CATALOG_PERSIST_VOD:
+    if scope != "vod":
+        _record_rendered_structure(normalized_current)
+    if DEFAULT_CATALOG_PERSIST_VOD and scope != "linear":
         _record_rendered_structure(vod_normalized_current)
-    write_playlist(
-        out_dir / "normalized.m3u",
-        normalized,
-        "IPTV Normalized",
-        "Canais lineares organizados com nomes ricos e filtros aplicados",
-        rich_titles=True,
-        extra_comments=[f"INPUT: {input_file}", f"DROPPED: {dropped}"],
-    )
-    write_playlist(
-        out_dir / "vod-normalized.m3u",
-        vod_normalized,
-        "StreamWorks VOD Normalized",
-        "Filmes e séries separados do pipeline de canais lineares",
-        rich_titles=True,
-        extra_comments=[f"INPUT: {input_file}", f"VOD: {len(vod_normalized)}"],
-    )
+    if scope != "vod":
+        write_playlist(
+            out_dir / "normalized.m3u",
+            normalized,
+            "IPTV Normalized",
+            "Canais lineares organizados com nomes ricos e filtros aplicados",
+            rich_titles=True,
+            extra_comments=[f"INPUT: {input_file}", f"DROPPED: {dropped}"],
+        )
+    if scope != "linear":
+        write_playlist(
+            out_dir / "vod-normalized.m3u",
+            vod_normalized,
+            "StreamWorks VOD Normalized",
+            "Filmes e séries separados do pipeline de canais lineares",
+            rich_titles=True,
+            extra_comments=[f"INPUT: {input_file}", f"VOD: {len(vod_normalized)}"],
+        )
 
     report = {
         "today": today,
         "input": str(input_file),
+        "scope": scope,
         "vod_input": str(vod_input) if vod_input is not None else "",
         "output": str(normalized_current),
         "entries_in": total_in,
@@ -6385,10 +6436,12 @@ def normalize_playlist(input_file: Path | None = None) -> dict:
     attach_run_metadata(report)
     report_dir = REPORTS_DIR / today
     report_dir.mkdir(parents=True, exist_ok=True)
-    (report_dir / "normalize.json").write_text(
+    # O normalize do VOD roda no job semanal, com o daily do dia já gravado.
+    report_name = "normalize-vod.json" if scope == "vod" else "normalize.json"
+    (report_dir / report_name).write_text(
         json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
     )
-    record_run_stage("normalize", report)
+    record_run_stage("normalize_vod" if scope == "vod" else "normalize", report)
     return report
 
 
@@ -12874,14 +12927,29 @@ def _daily_refresh_in_run(
             if resolve_full_gate_mode() == "enforcing":
                 raise RuntimeError(message)
             feedback(f"{message} [gate_mode=audit: publicação segue]", level="warn")
+    include_vod = daily_includes_vod()
+    snapshot_artifacts = [
+        "master.m3u",
+        "normalized.m3u",
+        "functional.m3u",
+        "qos_best.m3u",
+        "at_risk.m3u",
+        "live.m3u",
+        "profiles",
+    ]
+    if include_vod:
+        snapshot_artifacts.insert(2, "vod-normalized.m3u")
     report["snapshot"] = publish_snapshot(
         run,
         source_dir=CURRENT_DIR,
         snapshots_dir=SNAPSHOTS_DIR,
         pointer_path=CURRENT_SNAPSHOT_POINTER,
         report_path=report_dir / "run.json",
+        # Daily só linear: o inventário VOD do staging é o da semana anterior,
+        # e copiá-lo (1+ GB) em cada snapshot só enchia o disco.
+        artifacts=snapshot_artifacts,
     )
-    sync_legacy_current(CURRENT_DIR, legacy_current)
+    sync_legacy_current(CURRENT_DIR, legacy_current, include_vod=include_vod)
     attach_run_metadata(report, status="published")
     return report
 
@@ -14184,11 +14252,15 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("normalize", help="filtra, deduplica e enriquece o master")
     p.add_argument("--input", default="")
+    p.add_argument(
+        "--vod-only",
+        action="store_true",
+        help="normaliza só o VOD separado no merge (vod-merged.m3u)",
+    )
     p.set_defaults(
-        func=lambda args: (
-            normalize_playlist(Path(args.input).expanduser())
-            if args.input
-            else normalize_playlist()
+        func=lambda args: normalize_playlist(
+            *([Path(args.input).expanduser()] if args.input else []),
+            **({"scope": "vod"} if args.vod_only else {}),
         )
     )
 
