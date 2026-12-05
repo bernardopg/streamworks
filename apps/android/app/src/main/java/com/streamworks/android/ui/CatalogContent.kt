@@ -92,8 +92,25 @@ fun LazyListScope.homeContent(
     syncing: Boolean,
     columns: Int,
     profile: DeviceProfile,
+    tv: Boolean = false,
+    heroInitialFocus: androidx.compose.runtime.MutableState<Boolean>? = null,
 ) {
     val hero = vm.heroItems(snap)
+
+    // Na TV o herói abre a tela, acima de favoritos e "continue assistindo",
+    // com o foco inicial no "Assistir" (ATV-05).
+    if (tv && heroInitialFocus != null && homeFocus == null && hero.isNotEmpty() && selectedCategory == null) {
+        item(key = "hero-tv") {
+            HeroTv(
+                items = hero,
+                isFavorite = { vm.isFavorite(it) },
+                onPlay = vm::play,
+                onToggleFavorite = { vm.toggleFavorite(it.primary.toChannel()) },
+                requestInitialFocus = heroInitialFocus,
+                modifier = Modifier.padding(horizontal = 18.dp),
+            )
+        }
+    }
 
     // 1. Chips de categoria PRIMEIRO (mais operacional)
     item(key = "chips") {
@@ -102,7 +119,7 @@ fun LazyListScope.homeContent(
             horizontalArrangement = Arrangement.spacedBy(9.dp),
         ) {
             item(key = "chip-all") {
-                CategoryChip("Todos", snap.categories.sumOf { it.count }, selectedCategory == null && homeFocus == null) {
+                CategoryChip("Todos", allChannelsCount(snap), selectedCategory == null && homeFocus == null) {
                     vm.selectCategory(null)
                 }
             }
@@ -183,7 +200,7 @@ fun LazyListScope.homeContent(
     }
 
     // 3. Hero compacto (ou cinematográfico no HIGH/tablet)
-    if (hero.isNotEmpty() && selectedCategory == null) {
+    if (!tv && hero.isNotEmpty() && selectedCategory == null) {
         item(key = "hero") {
             when {
                 profile.tier == DeviceTier.HIGH && columns > 1 -> {
@@ -216,8 +233,11 @@ fun LazyListScope.homeContent(
 
     val cats = if (selectedCategory == null) snap.categories
     else snap.categories.filter { it.slug == selectedCategory }
+    val homeRails = if (selectedCategory == null) vm.homeRails(snap) else snap.groupsByCategory
     for (cat in cats) {
-        val groups = snap.groupsByCategory[cat.slug].orEmpty()
+        val groups = homeRails[cat.slug].orEmpty()
+        // Na tela inicial, a fileira que ficou vazia sem os destaques some.
+        if (selectedCategory == null && groups.isEmpty()) continue
         val allSections = if (selectedCategory != null) vm.sectionsFor(cat.slug, groups) else listOf(cat.title to groups)
 
         if (selectedCategory != null && allSections.size > 1) {
@@ -397,3 +417,29 @@ fun LazyListScope.searchContent(
         )
     }
 }
+
+/**
+ * Contagem do chip "Todos": a mesma do cabeçalho. Somar as categorias contava
+ * várias vezes o canal que está em mais de uma (Destaque, Esportes, país...):
+ * na caixa, em 2026-12-05, o chip dizia 83066 com 46006 canais publicados.
+ */
+internal fun allChannelsCount(snap: CatalogSnapshot): Int =
+    if (snap.channelCount > 0) snap.channelCount else snap.categories.sumOf { it.count }
+
+/** Categoria cujos canais abrem a tela inicial (herói e primeira fileira). */
+internal const val FEATURED_SLUG = "destaque"
+
+/**
+ * Fileiras da tela inicial sem repetir os destaques. "Em Destaque" é montada
+ * com o topo de cada categoria, então Esportes, Notícias e Filmes começavam
+ * pelos mesmos canais da fileira de cima. A categoria aberta pelo chip
+ * continua completa; só a tela inicial tira as repetições.
+ */
+internal fun withoutFeaturedRepeats(groupsByCategory: Map<String, List<ChannelGroup>>): Map<String, List<ChannelGroup>> {
+    val featured = groupsByCategory[FEATURED_SLUG].orEmpty().mapTo(HashSet()) { it.key }
+    if (featured.isEmpty()) return groupsByCategory
+    return groupsByCategory.mapValues { (slug, groups) ->
+        if (slug == FEATURED_SLUG) groups else groups.filter { it.key !in featured }
+    }
+}
+

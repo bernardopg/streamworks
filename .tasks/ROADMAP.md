@@ -36,7 +36,7 @@ _Gerado do front matter por `python tools/tasks_check.py sync`. Não edite à m�
 | M1 — Cobertura medida e publicada | 0 | 3 | 1 | 0% |
 | M2 — Lacunas de unidade fechadas | 0 | 0 | 8 | 0% |
 | M3 — App completo testado de verdade | 0 | 0 | 5 | 0% |
-| M4 — App Android premium: Android 7+, TV e celular | 0 | 6 | 19 | 0% |
+| M4 — App Android premium: Android 7+, TV e celular | 0 | 12 | 13 | 0% |
 | M5 — Pipeline em memória limitada | 0 | 0 | 9 | 0% |
 | M6 — Configuração ao vivo | 0 | 1 | 7 | 0% |
 | M7 — Hub e PWA: plataforma e distribuição | 0 | 0 | 8 | 0% |

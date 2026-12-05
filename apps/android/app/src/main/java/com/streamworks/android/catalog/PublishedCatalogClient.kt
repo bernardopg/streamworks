@@ -3,15 +3,24 @@ package com.streamworks.android.catalog
 import com.streamworks.android.data.DiagnosticsLogger
 import com.streamworks.android.data.cancellationAware
 import com.streamworks.android.data.withCancellableResponse
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.decodeFromStream
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
+import java.io.InterruptedIOException
+import java.net.ConnectException
+import java.net.NoRouteToHostException
 import java.net.URI
+import java.net.UnknownHostException
 import java.security.MessageDigest
+import java.security.cert.CertificateException
 import java.util.UUID
+import java.util.concurrent.TimeUnit
+import javax.net.ssl.SSLException
 
 /**
  * T3-REPO: download e validação do catálogo publicado (v2 em chunks com
@@ -23,22 +32,58 @@ import java.util.UUID
  * dono do cache em disco, do progresso e da escolha entre publicado e fontes.
  */
 internal class PublishedCatalogClient(
-    private val httpClient: OkHttpClient,
+    httpClient: OkHttpClient,
     filesDir: File,
     private val baseUrl: () -> String,
     private val bearerToken: () -> String,
     private val currentSnapshot: () -> CatalogSnapshot?,
     private val onProgress: (SyncProgress) -> Unit,
     private val userAgent: String = DEFAULT_USER_AGENT,
+    connectTimeoutMs: Long = CONNECT_TIMEOUT_MS,
+    readTimeoutMs: Long = READ_TIMEOUT_MS,
+    private val totalDeadlineMs: Long = TOTAL_DEADLINE_MS,
 ) {
+    // ATV-07: servidor fora do ar não pode prender a sincronização. Conexão e
+    // leitura curtas acusam o servidor mudo em segundos; o teto total só corta
+    // download que se arrasta, porque o catálogo inteiro pode ser grande.
+    private val httpClient: OkHttpClient = httpClient.newBuilder()
+        .connectTimeout(connectTimeoutMs, TimeUnit.MILLISECONDS)
+        .readTimeout(readTimeoutMs, TimeUnit.MILLISECONDS)
+        .build()
     private val json = Json { ignoreUnknownKeys = true }
     private val chunkCacheDir = File(filesDir, "catalog-v2-chunks")
     private val manifestEtagPath = File(filesDir, "catalog-v2-manifest.etag")
 
+    /** Por que a última [fetch] com servidor configurado não trouxe catálogo. */
+    @Volatile
+    var lastFailure: String? = null
+        private set
+
+    @Volatile
+    private var lastError: Throwable? = null
+
     /** Busca somente um snapshot completo e limitado; qualquer falha preserva o fallback. */
     suspend fun fetch(): CatalogSnapshot? {
+        lastFailure = null
+        lastError = null
         if (baseUrl().isBlank()) return null
-        return fetchPublishedSnapshotV2() ?: fetchPublishedSnapshotV1()
+        var finished = false
+        val snapshot = withTimeoutOrNull(totalDeadlineMs) {
+            val v2 = fetchPublishedSnapshotV2()
+            // Sem rede até o servidor, o v1 no mesmo host só dobraria a espera.
+            val result = v2 ?: if (isUnreachable(lastError)) null else fetchPublishedSnapshotV1()
+            finished = true
+            result
+        }
+        if (snapshot == null) {
+            lastFailure = if (finished) serverFailureMessage(lastError) else serverFailureMessage(null, timedOut = true)
+            DiagnosticsLogger.log(
+                "catalog",
+                "published_snapshot_failed",
+                mapOf("endpoint_host" to safeHost(baseUrl()), "timed_out" to (!finished).toString()),
+            )
+        }
+        return snapshot
     }
 
     private fun requestBuilder(url: String, correlationId: String): Request.Builder {
@@ -53,6 +98,7 @@ internal class PublishedCatalogClient(
         return builder
     }
 
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
     private suspend fun fetchPublishedSnapshotV2(): CatalogSnapshot? {
         val base = baseUrl().trimEnd('/')
         val manifestUrl = "$base/api/catalog-v2/manifest"
@@ -96,8 +142,12 @@ internal class PublishedCatalogClient(
                         "chunk v2 excede limite"
                     }
                     val chunkFile = validatedChunkFile(base, manifest.run_id, descriptor, correlationId)
-                    val chunk = chunkFile.bufferedReader().use {
-                        json.decodeFromString<CatalogV2Chunk>(it.readText())
+                    // Streaming: o pedaço tem até 8 MiB, e lê-lo como String
+                    // dobrava isso em UTF-16 por cima do catálogo já na tela.
+                    // Na caixa de 1 GB (heap de 192 MB) isso deu OutOfMemoryError
+                    // na primeira sincronização de 42 mil canais (2026-12-05).
+                    val chunk = chunkFile.inputStream().buffered().use {
+                        json.decodeFromStream<CatalogV2Chunk>(it)
                     }
                     require(
                         chunk.contract == V2_CHUNK_CONTRACT &&
@@ -129,6 +179,7 @@ internal class PublishedCatalogClient(
             }
         }.getOrElse {
             if (it is CatalogAuthenticationException) throw it
+            lastError = it
             DiagnosticsLogger.logError(
                 "catalog",
                 "published_snapshot_v2_unavailable",
@@ -255,6 +306,7 @@ internal class PublishedCatalogClient(
             }
         }.getOrElse {
             if (it is CatalogAuthenticationException) throw it
+            lastError = it
             DiagnosticsLogger.logError(
                 "catalog",
                 "published_snapshot_unavailable",
@@ -284,6 +336,29 @@ internal class PublishedCatalogClient(
         runCatching { URI(url).host.orEmpty() }.getOrElse { "" }
 
     internal companion object {
+        const val CONNECT_TIMEOUT_MS = 8_000L
+        const val READ_TIMEOUT_MS = 12_000L
+        const val TOTAL_DEADLINE_MS = 180_000L
+
+        /** Falha de rede até o host (e não resposta ruim dele). */
+        fun isUnreachable(error: Throwable?): Boolean = when (error) {
+            is UnknownHostException, is ConnectException, is NoRouteToHostException -> true
+            // SocketTimeoutException é subclasse; o cancelamento de chamada também.
+            is InterruptedIOException -> true
+            else -> false
+        }
+
+        /** Mensagem curta para a tela, sem URL, host ou token. */
+        fun serverFailureMessage(error: Throwable?, timedOut: Boolean = false): String = when {
+            timedOut -> "O servidor não terminou de responder a tempo."
+            error is UnknownHostException -> "Endereço do servidor não encontrado."
+            error is ConnectException || error is NoRouteToHostException -> "O servidor recusou a conexão ou está fora do ar."
+            error is InterruptedIOException -> "O servidor não respondeu a tempo."
+            error is SSLException || error?.cause is CertificateException ->
+                "Certificado do servidor recusado. No Android 7, confira se ele é da Let's Encrypt ou de outra autoridade conhecida."
+            else -> "Servidor indisponível."
+        }
+
         const val DEFAULT_USER_AGENT =
             "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
 

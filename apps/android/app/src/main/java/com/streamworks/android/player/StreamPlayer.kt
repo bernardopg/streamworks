@@ -163,17 +163,26 @@ fun StreamPlayer(
 
 }
 
-private fun playbackErrorMessage(error: PlaybackException): String {
-    val name = error.errorCodeName
-    val cause = error.cause?.message
-    return when {
-        name.contains("DRM") ->
-            "Stream protegido por DRM sem servidor de licença acessível. Tente outra fonte."
-        name.contains("BEHIND_LIVE_WINDOW") ->
-            "Sinal ao vivo dessincronizado. Recarregue o canal."
-        name.contains("IO_NETWORK") || name.contains("TIMEOUT") ->
-            "Sem resposta da fonte. Verifique a conexão ou tente outra fonte."
-        cause != null -> "Falha na reprodução: $cause"
-        else -> "Falha na reprodução ($name)."
-    }
+private fun playbackErrorMessage(error: PlaybackException): String =
+    playbackErrorMessage(error.errorCodeName)
+
+/**
+ * Texto curto para quem está no sofá. O detalhe técnico (nome do código e
+ * causa) vai para o DiagnosticsLogger; antes a tela mostrava a mensagem crua
+ * do ExoPlayer, com a lista inteira de extratores (caixa MXQ, 2026-12-05).
+ */
+internal fun playbackErrorMessage(codeName: String): String = when {
+    codeName.contains("DRM") ->
+        "Stream protegido por DRM sem servidor de licença acessível. Tente outra fonte."
+    codeName.contains("BEHIND_LIVE_WINDOW") ->
+        "Sinal ao vivo dessincronizado. Recarregue o canal."
+    codeName.contains("IO_BAD_HTTP_STATUS") || codeName.contains("IO_NO_PERMISSION") ->
+        "A fonte recusou o pedido. Ela pode estar fora do ar ou exigir outro acesso. Tente outra fonte."
+    codeName.contains("IO_NETWORK") || codeName.contains("TIMEOUT") ->
+        "Sem resposta da fonte. Verifique a conexão ou tente outra fonte."
+    codeName.contains("PARSING") ->
+        "A fonte respondeu, mas não entregou vídeo. Tente outra fonte."
+    codeName.contains("DECODER") || codeName.contains("DECODING") ->
+        "Este aparelho não decodifica o formato desta fonte. Tente outra fonte."
+    else -> "Não foi possível reproduzir esta fonte ($codeName). Tente outra fonte."
 }

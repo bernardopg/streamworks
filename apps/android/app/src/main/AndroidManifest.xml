@@ -18,7 +18,12 @@
         android:name="android.software.leanback"
         android:required="false" />
 
+    <!-- largeHeap: caixas de TV de 1 GB dão 192 MB de heap por padrão, e o
+         catálogo publicado (42 mil canais) mais o que já está na tela não
+         cabia (OutOfMemoryError na MXQ em 2026-12-05). Com largeHeap a mesma
+         caixa dá 512 MB. -->
     <application
+        android:largeHeap="true"
         android:allowBackup="false"
         android:banner="@drawable/tv_banner"
         android:dataExtractionRules="@xml/data_extraction_rules"

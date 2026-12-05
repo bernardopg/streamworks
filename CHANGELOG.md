@@ -20,9 +20,41 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   `vod-merged.m3u` vai para `current/`. O job semanal de VOD roda
   `normalize --vod-only` antes de validar. Em 2026-12-05 o VOD era 3,5 M das
   3,95 M entradas do daily.
+- Android TV: player operado pelo controle remoto. OK mostra os controles,
+  cima/baixo e CH+/CH- trocam de canal com um banner, esquerda/direita
+  buscam no VOD (segurar acelera), Menu abre os ajustes e as teclas de mídia
+  funcionam. Girar a tela e os sliders de brilho e volume somem na TV.
+- Android TV: herói em layout de TV no topo da tela inicial, com foco inicial
+  em "Assistir", margem de overscan e confirmação antes de sair pelo voltar.
+  Nas caixas fracas (tier `LOW`), o destaque não troca sozinho.
+- Android 7.x: as raízes ISRG X1 e X2 da Let's Encrypt vêm embarcadas no
+  app, e servidores com certificado Let's Encrypt (inclusive o
+  `tailscale serve`) passam a conectar. Certificado recusado tem mensagem
+  própria.
 
 ### Corrigido
 
+- Android: as iniciais de reserva do logo ignoram palavras que começam com
+  pontuação ("ESPN (1080p)" aparecia como "E(") e a contagem de variantes
+  diz "1 fonte" em vez de "1 fonte(s)".
+- Android: o chip "Todos" mostrava a soma das categorias (83066), que conta
+  várias vezes o canal presente em mais de uma; agora mostra o mesmo número
+  do cabeçalho (46006). Na tela inicial, Esportes, Notícias e Filmes não
+  repetem mais os canais da fileira "Em Destaque".
+- Android: a falha de reprodução mostra um texto curto ("A fonte respondeu,
+  mas não entregou vídeo") em vez da mensagem crua do ExoPlayer com a lista
+  de extratores. O código do erro continua no log de diagnóstico.
+- Android TV: o voltar não fechava o player, nem na tela de erro, e o D-pad
+  não chegava aos controles nem aos botões de erro.
+- Android TV: caixas de 1 GB fechavam por falta de memória ao baixar o
+  catálogo publicado. Os pedaços agora são lidos em streaming, e o app pede
+  `largeHeap`.
+- Android TV: a tela "Conexões" não recebia foco, e não era possível
+  configurar o servidor só com o controle.
+- Android: com o servidor configurado fora do ar, o app esperava até 60 s
+  por chamada e depois reconstruía o catálogo das fontes embarcadas, com o
+  indicador girando. Agora ele avisa "Sem servidor · catálogo local de
+  <data>" em segundos e oferece "Tentar de novo".
 - Control-room: o catálogo do app tem orçamento garantido na montagem. As
   prateleiras nomeadas entram completas, cada canal leva no máximo 4 fontes
   (`IPTV_MOBILE_CATALOG_MAX_VARIANTS`) e a prateleira "todos" entra em ordem de
@@ -46,6 +78,17 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   cuja API quebraria o empacotamento.
 
 ### Alterado
+
+- Android TV: rolagem pelo controle mais leve na caixa de 1 GB (Mali-400).
+  No tier `LOW` o fundo do app, o véu do pôster e o fundo do herói viram
+  cor sólida. O cartão de canal da TV tem 180 dp, sem recorte arredondado,
+  sem botão de favorito e sem linha de subtítulo. Na caixa MXQ, o tempo de
+  GPU por quadro caiu de 22 ms para 11 ms no p50 e os quadros lentos de
+  100% para 48%.
+- Android TV: cada fileira lembra o último cartão focado (`focusRestorer`);
+  voltar a ela pelo D-pad devolve o foco a ele. No tier `LOW` os logos usam
+  RGB_565 quando não têm transparência e o cache de memória do Coil fica em
+  15% do heap.
 
 - Cobertura do backend (`src/`) em 100% de linhas e branches. Os testes novos
   conferem o efeito de cada ramo (log, estado, arquivo, resposta HTTP). Os

@@ -9,7 +9,20 @@ import android.view.OrientationEventListener
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.nativeKeyCode
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -77,7 +90,6 @@ import androidx.media3.common.Tracks
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
-private const val AUTO_HIDE_MS = 3_000L
 private const val DOUBLE_TAP_SEEK_MS = 10_000L
 // Janela live curta (playlist HLS de ~30 s) não vale uma barra de busca.
 private const val LIVE_DVR_MIN_MS = 120_000L
@@ -102,7 +114,16 @@ internal fun PlayerControls(
     onSettings: () -> Unit,
     castButton: @Composable () -> Unit,
     modifier: Modifier = Modifier,
+    onZap: ((Int) -> Unit)? = null,
 ) {
+    // Na TV não há toque: o player inteiro é operado pelas teclas (ATV-06).
+    val tv = LocalFormFactor.current == FormFactor.TV
+    val inputMode = LocalInputModeManager.current
+    val keyMode = tv || inputMode.inputMode == InputMode.Keyboard
+    val rootFocus = remember { FocusRequester() }
+    val playFocus = remember { FocusRequester() }
+    var rootFocused by remember { mutableStateOf(false) }
+    var focusPlayPending by remember { mutableStateOf(false) }
     var visible by remember { mutableStateOf(true) }
     var stamp by remember { mutableLongStateOf(0L) }
     val poke = { stamp += 1 }
@@ -139,9 +160,39 @@ internal fun PlayerControls(
     }
     LaunchedEffect(visible, stamp, playing) {
         if (visible && playing) {
-            delay(AUTO_HIDE_MS)
+            delay(if (tv) TV_CONTROLS_AUTO_HIDE_MS else TOUCH_CONTROLS_AUTO_HIDE_MS)
+            // O botão focado vai sair da árvore: o foco passa antes ao vídeo,
+            // senão ele se perde e as teclas seguintes não chegam ao player.
+            if (keyMode) runCatching { rootFocus.requestFocus() }
             visible = false
         }
+    }
+    // O botão de play só existe depois que os controles entram na árvore:
+    // pedir o foco no mesmo quadro do OK falhava em silêncio (visto na caixa).
+    LaunchedEffect(focusPlayPending, visible) {
+        if (!focusPlayPending || !visible) return@LaunchedEffect
+        repeat(3) {
+            androidx.compose.runtime.withFrameNanos { }
+            if (runCatching { playFocus.requestFocus() }.getOrDefault(false)) {
+                focusPlayPending = false
+                return@LaunchedEffect
+            }
+        }
+        // Carregando: o spinner ocupa o lugar do play; o foco fica no vídeo.
+        focusPlayPending = false
+    }
+    // O player abre por cima do catálogo, na mesma composição: sem pedir o
+    // foco, as setas continuavam andando pelos cartões escondidos atrás.
+    LaunchedEffect(Unit) {
+        if (keyMode) runCatching { rootFocus.requestFocus() }
+    }
+    // Voltar com os controles na tela só os esconde; sem eles, o voltar segue
+    // para o handler do app, que fecha o player e devolve o foco ao cartão.
+    // Na TV o BACK chega aqui pelo roteamento da raiz (StreamworksRoot), e não
+    // como "sair do foco" do Compose.
+    BackHandler(enabled = tv && visible) {
+        runCatching { rootFocus.requestFocus() }
+        visible = false
     }
     LaunchedEffect(notice) { if (notice != null) { delay(1600); notice = null } }
     LaunchedEffect(seekFlash) { if (seekFlash != null) { delay(650); seekFlash = null } }
@@ -161,9 +212,54 @@ internal fun PlayerControls(
         seekFlash = (delta > 0) to ((if (sameSide) previous!!.second else 0) + (delta / 1000).toInt().let { kotlin.math.abs(it) })
     }
 
+    fun togglePlay() {
+        if (player.isPlaying) player.pause() else {
+            if (player.playbackState == Player.STATE_IDLE) player.prepare()
+            if (player.playbackState == Player.STATE_ENDED) player.seekToDefaultPosition()
+            player.play()
+        }
+    }
+
+    fun showControls() {
+        visible = true
+        poke()
+        if (keyMode) focusPlayPending = true
+    }
+
     Box(
         modifier
             .fillMaxSize()
+            // Qualquer tecla com os controles na tela adia o auto-ocultar.
+            .onPreviewKeyEvent { if (visible) poke(); false }
+            .onKeyEvent { event ->
+                val action = playerKeyAction(
+                    keyCode = event.key.nativeKeyCode,
+                    navigating = visible && !rootFocused,
+                    seekable = seekable,
+                    canZap = onZap != null,
+                )
+                if (action == PlayerKeyAction.NONE) return@onKeyEvent false
+                // A ação dispara no ACTION_DOWN (inclusive nas repetições de
+                // tecla segurada); o ACTION_UP correspondente só é consumido.
+                if (event.type != KeyEventType.KeyDown) return@onKeyEvent true
+                val repeat = event.nativeKeyEvent.repeatCount
+                when (action) {
+                    PlayerKeyAction.SHOW_CONTROLS -> showControls()
+                    PlayerKeyAction.TOGGLE_PLAY -> { togglePlay(); visible = true; poke() }
+                    PlayerKeyAction.PLAY -> { if (!player.isPlaying) togglePlay(); poke() }
+                    PlayerKeyAction.PAUSE -> { player.pause(); visible = true; poke() }
+                    PlayerKeyAction.SEEK_BACK -> seekBy(-seekStepMs(repeat))
+                    PlayerKeyAction.SEEK_FORWARD -> seekBy(seekStepMs(repeat))
+                    PlayerKeyAction.CHANNEL_NEXT -> if (repeat == 0) onZap?.invoke(1)
+                    PlayerKeyAction.CHANNEL_PREVIOUS -> if (repeat == 0) onZap?.invoke(-1)
+                    PlayerKeyAction.OPEN_SETTINGS -> if (repeat == 0) { poke(); onSettings() }
+                    PlayerKeyAction.NONE -> Unit
+                }
+                true
+            }
+            .focusRequester(rootFocus)
+            .onFocusChanged { rootFocused = it.isFocused }
+            .focusable()
             .pointerInput(seekable) {
                 detectTapGestures(
                     onTap = { visible = !visible; poke() },
@@ -240,13 +336,11 @@ internal fun PlayerControls(
                                 .size(if (landscape) 64.dp else 56.dp)
                                 .clip(CircleShape)
                                 .background(Color(0x66000000))
+                                .focusRequester(playFocus)
+                                .focusHalo(if (landscape) 32 else 28)
                                 .clickable(enabled = player.isCommandAvailable(Player.COMMAND_PLAY_PAUSE)) {
                                     poke()
-                                    if (player.isPlaying) player.pause() else {
-                                        if (player.playbackState == Player.STATE_IDLE) player.prepare()
-                                        if (player.playbackState == Player.STATE_ENDED) player.seekToDefaultPosition()
-                                        player.play()
-                                    }
+                                    togglePlay()
                                 },
                             contentAlignment = Alignment.Center,
                         ) {
@@ -260,7 +354,9 @@ internal fun PlayerControls(
                         if (seekable) ControlIcon(Icons.Filled.Forward10, "Avançar 10 segundos", size = 30) { poke(); seekBy(DOUBLE_TAP_SEEK_MS) }
                     }
 
-                    if (!casting) {
+                    // Brilho e volume por arrasto não existem no controle remoto:
+                    // na TV o volume é o da própria TV e o brilho é do painel.
+                    if (!casting && !tv) {
                         val levelHeight = if (landscape) 150.dp else 96.dp
                         BrightnessLevel(Modifier.align(Alignment.CenterStart).padding(start = edge).height(levelHeight), poke)
                         VolumeLevel(Modifier.align(Alignment.CenterEnd).padding(end = edge).height(levelHeight), poke)
@@ -276,6 +372,7 @@ internal fun PlayerControls(
                                 Row(
                                     Modifier
                                         .clip(RoundedCornerShape(6.dp))
+                                        .focusHalo(6)
                                         .clickable(enabled = !atEdge) { poke(); player.seekToDefaultPosition() }
                                         .padding(horizontal = 4.dp, vertical = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -297,7 +394,8 @@ internal fun PlayerControls(
                             }
                             Spacer(Modifier.weight(1f))
                             onPip?.let { ControlIcon(Icons.Filled.PictureInPictureAlt, "Picture-in-picture", size = 22) { it() } }
-                            ControlIcon(Icons.Filled.ScreenRotation, if (landscape) "Girar para retrato" else "Girar para paisagem", size = 22) { poke(); onRotate() }
+                            // A TV não gira: o botão só confundiria o foco.
+                            if (!tv) ControlIcon(Icons.Filled.ScreenRotation, if (landscape) "Girar para retrato" else "Girar para paisagem", size = 22) { poke(); onRotate() }
                         }
                         if (seekable) {
                             SeekBar(position, buffered, duration, Modifier.padding(horizontal = 12.dp)) { target ->
@@ -334,7 +432,7 @@ private fun ControlIcon(
 ) {
     val haptic = rememberHaptics()
     Box(
-        Modifier.size(48.dp).clip(CircleShape).clickable { haptic(); onClick() },
+        Modifier.size(48.dp).clip(CircleShape).focusHalo(24).clickable { haptic(); onClick() },
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(size.dp))

@@ -3,5 +3,20 @@
     tools:ignore="InsecureBaseConfiguration">
     <!-- Catálogos M3U são definidos pelo operador e ainda incluem fontes HTTP.
          Playback e logos só aceitam HTTP(S); não é uma permissão para WebView. -->
-    <base-config cleartextTrafficPermitted="true" />
+    <base-config cleartextTrafficPermitted="true">
+        <!-- ATV-10: o Android 7.0 e o 7.1.0 não têm a ISRG Root X1, e nenhum
+             7.x tem a ISRG Root X2. Sem elas, servidores Let's Encrypt
+             (inclusive o `tailscale serve`, cadeia ECDSA até a X2) são
+             recusados. As raízes do sistema continuam valendo; estas só
+             somam. Conferidas em 2026-12-04 com https://letsencrypt.org/certificates/
+             e com o repositório de CAs do sistema (DER idêntico):
+             X1 SHA-256 96:BC:EC:06:26:49:76:F3:74:60:77:9A:CF:28:C5:A7:CF:E8:A3:C0:AA:E1:1A:8F:FC:EE:05:C0:BD:DF:08:C6 (vence em 2035-06-04)
+             X2 SHA-256 69:72:9B:8E:15:A8:6E:FC:17:7A:57:AF:B7:17:1D:FC:64:AD:D2:8C:2F:CA:8C:F1:50:7E:34:45:3C:CB:14:70 (vence em 2040-09-17)
+             O teste NetworkSecurityConfigTest prende as fingerprints. -->
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="@raw/isrg_root_x1" />
+            <certificates src="@raw/isrg_root_x2" />
+        </trust-anchors>
+    </base-config>
 </network-security-config>

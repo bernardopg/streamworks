@@ -216,3 +216,4 @@ private suspend fun returnFocus(target: FocusRequester?, memory: FocusMemory, gr
         }
     }
 }
+internal const val TV_EXIT_CONFIRM_MS = 3_000L

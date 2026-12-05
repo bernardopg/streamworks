@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.exclude
@@ -70,6 +71,7 @@ object SW {
     }
 
     // Fundo cinematográfico do app.
+    /** Fundo do app. Em aparelhos fracos, cor sólida (ver [appBackgroundFor]). */
     val appBackground = Brush.verticalGradient(
         0f to Color(0xFF12102A),
         0.32f to Ink,
@@ -133,11 +135,22 @@ fun StreamworksTheme(content: @Composable () -> Unit) {
  * em paisagem o furo da câmera cobria o começo dos títulos.
  */
 fun Modifier.safeAreaPadding(): Modifier = this.composed {
-    windowInsetsPadding(
+    val insets = windowInsetsPadding(
         androidx.compose.foundation.layout.WindowInsets.safeDrawing
             .exclude(androidx.compose.foundation.layout.WindowInsets.ime),
     )
+    // TV (ATV-05): margem de overscan das diretrizes 10-foot. Muitas TVs
+    // cortam as bordas do quadro, e a caixa não informa inset nenhum.
+    if (LocalFormFactor.current == FormFactor.TV) {
+        insets.padding(horizontal = TV_OVERSCAN_HORIZONTAL, vertical = TV_OVERSCAN_VERTICAL)
+    } else {
+        insets
+    }
 }
+
+/** Área segura da TV: 48 dp nas laterais, 27 dp em cima e embaixo (5% de 960×540). */
+val TV_OVERSCAN_HORIZONTAL = 48.dp
+val TV_OVERSCAN_VERTICAL = 27.dp
 
 /** Mesmo bitmap do `BrandMark` do Hub (icons/icon-512.png). */
 @Composable
@@ -150,3 +163,15 @@ fun BrandMark(size: androidx.compose.ui.unit.Dp, modifier: Modifier = Modifier) 
             .clip(RoundedCornerShape(size * 0.26f)),
     )
 }
+
+/**
+ * Pintura barata para GPU fraca (tier `LOW`). Na caixa MXQ (Mali-400), um
+ * quadro da tela inicial levava 22 ms só na GPU (p50; meta de 16,7 ms) e todos
+ * os quadros da rolagem atrasavam. Degradês são calculados por pixel na GPU;
+ * no LOW eles viram cor sólida: o fundo do app, o véu dos cartões, o fundo
+ * das iniciais e o fundo do herói. No celular nada muda.
+ */
+@Composable
+fun Modifier.appBackground(): Modifier =
+    if (LocalDeviceProfile.current.richBackdrop) background(SW.appBackground) else background(SW.Ink)
+

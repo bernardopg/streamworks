@@ -131,6 +131,8 @@ fun PlayerOverlay(
     isRelatedFavorite: (ChannelGroup) -> Boolean = { false },
     onToggleRelatedFavorite: (ChannelGroup) -> Unit = {},
     onPlayRelated: (ChannelGroup) -> Unit = {},
+    onZap: ((Int) -> Unit)? = null,
+    zapPosition: Pair<Int, Int>? = null,
 ) {
     var error by remember(currentUrl, reloadToken) { mutableStateOf<String?>(null) }
     var playerState by remember(currentUrl, reloadToken) { mutableStateOf(PlayerState.BUFFERING) }
@@ -156,7 +158,25 @@ fun PlayerOverlay(
     }
     DisposableEffect(rotation) { onDispose { rotation?.release() } }
     // Como no YouTube, voltar em paisagem sai da tela cheia antes de fechar.
-    BackHandler(enabled = immersive) { rotation?.toggle(landscape = true) }
+    // Na TV a tela é sempre "paisagem" e não gira: este handler engolia todo
+    // voltar e o player só fechava pelo HOME (achado na caixa em 2026-12-04).
+    val tv = LocalFormFactor.current == FormFactor.TV
+    BackHandler(enabled = immersive && !tv) { rotation?.toggle(landscape = true) }
+
+    // Banner do zapping: nome, logo e posição do canal novo por 3 s.
+    var zapBanner by remember { mutableStateOf(false) }
+    LaunchedEffect(zapBanner, group.key) {
+        if (zapBanner) {
+            kotlinx.coroutines.delay(ZAP_BANNER_MS)
+            zapBanner = false
+        }
+    }
+    val zap: ((Int) -> Unit)? = onZap?.let { zapTo -> { delta: Int -> zapBanner = true; zapTo(delta) } }
+
+    // Tela de erro: com o controle, o foco vai direto à ação principal.
+    val errorFocus = remember { FocusRequester() }
+    val inputMode = LocalInputModeManager.current
+    val keyMode = tv || inputMode.inputMode == InputMode.Keyboard
 
     val nextUrl: String? = remember(currentUrl, group) {
         nextVariantUrl(group, currentUrl)
@@ -192,7 +212,14 @@ fun PlayerOverlay(
     val subtitle = group.group.ifBlank { group.brand }
     val variant = group.variants.firstOrNull { it.url == currentUrl } ?: group.primary
 
-    Box(Modifier.fillMaxSize().background(if (immersive || isInPip) Color.Black else SW.Ink)) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(if (immersive || isInPip) Color.Black else SW.Ink)
+            // O catálogo continua composto atrás do player: o D-pad não sai daqui.
+            .focusProperties { onExit = { cancelFocusChange() } }
+            .focusGroup(),
+    ) {
         Column(Modifier.fillMaxSize()) {
             // Retrato: faixa preta sob a status bar/notch, vídeo 16:9 logo abaixo.
             Box(
@@ -245,10 +272,20 @@ fun PlayerOverlay(
                             onRotate = { rotation?.toggle(landscape) },
                             onSettings = { showSettings = true },
                             castButton = { CastRouteButton() },
+                            onZap = zap,
                         )
                     }
 
+                    if (zapBanner && !isInPip) ZapBanner(group, zapPosition, Modifier.align(Alignment.TopStart))
+
                     error?.let { msg ->
+                        LaunchedEffect(msg) {
+                            if (keyMode) {
+                                // Espera um quadro: os botões entram na árvore agora.
+                                androidx.compose.runtime.withFrameNanos { }
+                                runCatching { errorFocus.requestFocus() }
+                            }
+                        }
                         Column(
                             Modifier
                                 .fillMaxSize()
@@ -262,8 +299,18 @@ fun PlayerOverlay(
                             Text(msg, color = SW.TextSecondary, style = MaterialTheme.typography.bodyMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                             Spacer(Modifier.height(14.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                PlayerTextButton(Icons.Filled.Refresh, "Tentar de novo", primary = false) { haptic(); error = null; onRetry() }
-                                if (nextUrl != null) PlayerTextButton(Icons.Filled.PlayArrow, "Próxima fonte", primary = true) {
+                                PlayerTextButton(
+                                    Icons.Filled.Refresh,
+                                    "Tentar de novo",
+                                    primary = false,
+                                    modifier = if (nextUrl == null) Modifier.focusRequester(errorFocus) else Modifier,
+                                ) { haptic(); error = null; onRetry() }
+                                if (nextUrl != null) PlayerTextButton(
+                                    Icons.Filled.PlayArrow,
+                                    "Próxima fonte",
+                                    primary = true,
+                                    modifier = Modifier.focusRequester(errorFocus),
+                                ) {
                                     haptic(); error = null; onPickVariant(nextUrl)
                                 }
                                 PlayerTextButton(Icons.Filled.Close, "Fechar", primary = false) { onClose() }
@@ -366,11 +413,55 @@ private fun SectionLabel(text: String, accent: Color) {
 }
 
 @Composable
-private fun PlayerTextButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, primary: Boolean, onClick: () -> Unit) {
+private fun ZapBanner(group: ChannelGroup, position: Pair<Int, Int>?, modifier: Modifier) {
     Row(
-        Modifier
+        modifier
+            .safeAreaPadding()
+            .padding(16.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color(0xE60D0D18))
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        position?.let { (index, _) ->
+            Text("${index + 1}", color = SW.VioletSoft, style = MaterialTheme.typography.headlineSmall)
+        }
+        ChannelLogo(
+            logo = group.logo,
+            name = group.display_name,
+            fallbackKey = group.key,
+            modifier = Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)),
+            fallbackLogos = group.variants.map { it.logo },
+        )
+        Column {
+            Text(group.display_name, color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                listOfNotNull(
+                    group.group.ifBlank { null },
+                    position?.let { (index, total) -> "${index + 1} de $total" },
+                ).joinToString("  ·  "),
+                color = SW.TextMuted,
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlayerTextButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    primary: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier
             .clip(RoundedCornerShape(10.dp))
             .then(if (primary) Modifier.background(SW.Violet, RoundedCornerShape(10.dp)) else Modifier.glassSurface(10))
+            .focusHalo(10)
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -420,7 +511,7 @@ private fun PlayerSettingsSheet(
             }
             Spacer(Modifier.height(6.dp))
             Row(
-                Modifier.fillMaxWidth().clickable(onClick = onReport).padding(horizontal = 20.dp, vertical = 14.dp),
+                Modifier.fillMaxWidth().focusHalo(0).clickable(onClick = onReport).padding(horizontal = 20.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
@@ -444,7 +535,7 @@ private fun SheetHeading(text: String) {
 @Composable
 private fun SheetRow(label: String, selected: Boolean, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 12.dp),
+        Modifier.fillMaxWidth().focusHalo(0).clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -561,7 +652,7 @@ fun ChannelDetailSheet(
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
                         QualityBadge(group.quality)
-                        Text("${group.variant_count} fonte(s)", color = SW.TextFaint, style = MaterialTheme.typography.labelSmall)
+                        Text(sourcesLabel(group.variant_count), color = SW.TextFaint, style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }
