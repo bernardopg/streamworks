@@ -39,6 +39,11 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   (o linear mantém o ranking por completude). `IPTV_MERGE_SPLIT_VOD=0`
   restaura o caminho anterior.
 - `Entry` usa `slots`, o que reduz a memória por entrada.
+- Hub: `minimatch` fixado em `^11.0.10` (GHSA-3924-r96c-gp9w). O
+  GHSA-c6wh-w8c3-cv3g do `glob@7.2.3` fica como exceção em
+  `apps/hub/osv-scanner.toml`, com prazo até 2027-03-05: só o build do
+  instalador usa o glob 7 (asar e rimraf), e a única correção é a 14.0.6,
+  cuja API quebraria o empacotamento.
 
 ### Alterado
 
