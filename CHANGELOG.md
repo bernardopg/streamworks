@@ -34,6 +34,10 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- Android: as iniciais de reserva do logo ignoram palavras que começam com
+  pontuação ("ESPN (1080p)" aparecia como "E(") e a contagem de variantes
+  diz "1 fonte" em vez de "1 fonte(s)".
+
 - Android TV: o voltar não fechava o player, nem na tela de erro, e o D-pad
   não chegava aos controles nem aos botões de erro.
 - Android TV: caixas de 1 GB fechavam por falta de memória ao baixar o
@@ -57,6 +61,13 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - `Entry` usa `slots`, o que reduz a memória por entrada.
 
 ### Alterado
+
+- Android TV: rolagem pelo controle mais leve na caixa de 1 GB (Mali-400).
+  No tier `LOW` o fundo do app, o véu do pôster e o fundo do herói viram
+  cor sólida. O cartão de canal da TV tem 180 dp, sem recorte arredondado,
+  sem botão de favorito e sem linha de subtítulo. Na caixa MXQ, o tempo de
+  GPU por quadro caiu de 22 ms para 11 ms no p50 e os quadros lentos de
+  100% para 48%.
 
 - Cobertura do backend (`src/`) em 100% de linhas e branches. Os testes novos
   conferem o efeito de cada ramo (log, estado, arquivo, resposta HTTP). Os

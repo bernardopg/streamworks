@@ -652,7 +652,7 @@ fun ChannelDetailSheet(
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
                         QualityBadge(group.quality)
-                        Text("${group.variant_count} fonte(s)", color = SW.TextFaint, style = MaterialTheme.typography.labelSmall)
+                        Text(sourcesLabel(group.variant_count), color = SW.TextFaint, style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }

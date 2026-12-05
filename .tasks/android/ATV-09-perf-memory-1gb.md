@@ -1,7 +1,7 @@
 ---
 id: ATV-09
 title: "Fluidez e memória em 1 GB: Baseline Profile, recomposição e imagens"
-status: To Do
+status: In Progress
 assignee: bernardopg
 parent: ATV-00
 priority: Medium
@@ -18,11 +18,11 @@ Metas e alavancas no [plano](../../docs/platforms/android-tv-plan.md).
 
 ## Passos de implementação
 
-- [ ] Linha de base em release na caixa: `gfxinfo framestats`, `meminfo` (PSS) e `Displayed`.
+- [x] Linha de base em release na caixa: `gfxinfo framestats`, `meminfo` (PSS) e `Displayed`. Feito para a rolagem pelo D-pad (ver Notas); `Displayed` ainda não foi medido.
 - [ ] Usar o Baseline Profile de [UX-10](UX-10-baseline-profile-perf.md) acrescentando a jornada de foco pelo D-pad.
 - [ ] Cortar recomposição por tecla: chaves estáveis, lambdas lembradas, estado de foco/rolagem lido só em `graphicsLayer`.
 - [ ] Coil com tamanho do cartão, cache de memória limitado e `allowRgb565` no tier `LOW`.
-- [ ] Shimmer estático e gradientes pré-renderizados no `LOW`.
+- [ ] Shimmer estático e gradientes pré-renderizados no `LOW`. Feito: no `LOW` o fundo do app, o véu do pôster e o fundo do herói viram cor sólida. Falta o shimmer.
 - [ ] Medir o PSS com 30 mil canais; se passar de 200 MB, montar as fileiras sob demanda.
 
 ## Critérios de aceite
@@ -36,4 +36,22 @@ derrubava o app por `OutOfMemoryError` no heap padrão de 192 MB. Agora os
 pedaços são decodificados em streaming e o app usa `largeHeap`. Depois da
 troca, o heap ficou em 250 MB e o PSS em 300 MB. Meta desta tarefa: caber
 de novo em 192 MB sem `largeHeap`.
+
+Medição da rolagem pelo D-pad (2026-12-05, caixa MXQ, release com AOT,
+`gfxinfo framestats`). O gargalo era a GPU Mali-400, não a recomposição: a
+fase de emissão de comandos levava 22 ms no p50. O custo vinha do número
+de desenhos e dos recortes arredondados, não do preenchimento.
+
+| Etapa | Quadros lentos | GPU p50 | Total p50 / p90 |
+| --- | --- | --- | --- |
+| Linha de base | 100% | 22,4 ms | 34,5 / 73 ms |
+| Fundo e véus sólidos no `LOW` | — | 19,0 ms | — |
+| Cartão da TV sem recorte, sem botão de favorito | 73% | 15,5 ms | — |
+| Cartão da TV sem a linha de subtítulo | 68% | 14,2 ms | — |
+| Cartões de 180 dp (6 por linha em vez de 8) | 48% | 11,1 ms | 18,3 / 48 ms |
+
+O critério de aceite (≤ 10% e p90 ≤ 33 ms) ainda não foi atingido. O que
+resta é o p90: picos de 46 a 56 ms quando uma fileira nova entra na tela e
+carrega imagens. Próximas alavancas: Coil com o tamanho do cartão e
+`allowRgb565` no `LOW`, e Baseline Profile com a jornada do D-pad.
 

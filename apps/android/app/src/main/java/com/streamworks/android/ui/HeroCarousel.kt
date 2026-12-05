@@ -163,7 +163,7 @@ fun HeroCarousel(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 QualityBadge(current.quality)
                 Text(
-                    listOf(current.brand, "${current.variant_count} fonte(s)")
+                    listOf(current.brand, sourcesLabel(current.variant_count))
                         .filter { it.isNotBlank() }.joinToString("  ·  "),
                     color = SW.TextSecondary,
                     style = MaterialTheme.typography.bodyMedium,
@@ -329,7 +329,7 @@ fun HeroCompact(
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     QualityBadge(current.quality)
                     Text(
-                        listOf(current.brand, "${current.variant_count} fonte(s)")
+                        listOf(current.brand, sourcesLabel(current.variant_count))
                             .filter { it.isNotBlank() }.joinToString("  ·  "),
                         color = SW.TextSecondary,
                         style = MaterialTheme.typography.labelMedium,
@@ -486,7 +486,7 @@ fun HeroTv(
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     QualityBadge(current.quality)
                     Text(
-                        listOf(current.brand, current.group, "${current.variant_count} fonte(s)")
+                        listOf(current.brand, current.group, sourcesLabel(current.variant_count))
                             .filter { it.isNotBlank() }.distinct().joinToString("  ·  "),
                         color = SW.TextSecondary,
                         style = MaterialTheme.typography.bodyLarge,
@@ -560,6 +560,11 @@ fun HeroTv(
 
 @Composable
 private fun HeroTvBackdrop(g: ChannelGroup, brand: List<Color>, profile: DeviceProfile) {
+    if (!profile.richBackdrop) {
+        // LOW: superfície sólida, sem os dois degradês de tela cheia.
+        Box(Modifier.fillMaxSize().background(SW.Elevated))
+        return
+    }
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(brand.reversed())))
         if (profile.richBackdrop && g.logo.startsWith("http")) {

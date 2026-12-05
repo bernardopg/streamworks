@@ -142,7 +142,7 @@ fun StreamworksRoot(vm: CatalogViewModel, isInPip: Boolean = false) {
     Box(
         Modifier
             .fillMaxSize()
-            .background(SW.appBackground)
+            .appBackground()
             .then(if (tvRoot) Modifier.onPreviewKeyEvent(::routeTvBack) else Modifier),
     ) {
         val snap = snapshot

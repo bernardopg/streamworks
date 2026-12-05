@@ -50,10 +50,17 @@ import com.streamworks.android.catalog.ChannelGroup
 
 // ---- Logo / fallback -----------------------------------------------------
 
-private fun initials(name: String): String {
-    val words = name.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+/**
+ * Iniciais do cartão sem logo. Só palavras que começam com letra ou número
+ * contam: "ESPN (1080p)" virava "E(" e "Canal [HD]" virava "C[".
+ */
+internal fun initials(name: String): String {
+    val words = name.trim().split(Regex("\\s+")).filter { it.firstOrNull()?.isLetterOrDigit() == true }
     return words.take(2).joinToString("") { it.first().uppercase() }.ifBlank { "SW" }
 }
+
+/** "1 fonte" / "3 fontes": a contagem de variantes aparece no herói, na ficha e no player. */
+internal fun sourcesLabel(count: Int): String = if (count == 1) "1 fonte" else "$count fontes"
 
 internal fun orderedLogoCandidates(primary: String, fallbacks: List<String>): List<String> =
     (listOf(primary) + fallbacks)
@@ -67,8 +74,10 @@ fun ChannelLogo(
     fallbackKey: String,
     modifier: Modifier = Modifier,
     fallbackLogos: List<String> = emptyList(),
+    shape: androidx.compose.ui.graphics.Shape = androidx.compose.ui.graphics.RectangleShape,
 ) {
     val colors = SW.brandColors(fallbackKey)
+    val rich = LocalDeviceProfile.current.richBackdrop
     val logos = remember(logo, fallbackLogos) { orderedLogoCandidates(logo, fallbackLogos) }
     var activeIndex by remember(logos) { androidx.compose.runtime.mutableIntStateOf(0) }
     val activeLogo = logos.getOrNull(activeIndex)
@@ -80,7 +89,10 @@ fun ChannelLogo(
             Box(
                 Modifier
                     .fillMaxSize()
-                    .background(Brush.linearGradient(colors)),
+                    .then(
+                        if (rich) Modifier.background(Brush.linearGradient(colors), shape)
+                        else Modifier.background(colors.first(), shape),
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -114,8 +126,8 @@ fun ChannelLogo(
 fun QualityBadge(quality: String, modifier: Modifier = Modifier) {
     Box(
         modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(SW.Emerald.copy(alpha = 0.16f))
+            // Forma no fundo, sem recorte: o texto nunca toca os cantos.
+            .background(SW.Emerald.copy(alpha = 0.16f), RoundedCornerShape(6.dp))
             .padding(horizontal = 7.dp, vertical = 3.dp),
     ) {
         Text(quality, color = SW.Emerald, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
@@ -125,6 +137,13 @@ fun QualityBadge(quality: String, modifier: Modifier = Modifier) {
 // ---- Poster card ---------------------------------------------------------
 
 private val POSTER_W = 132.dp
+
+/**
+ * TV (ATV-05): cartões de 180 dp. Com 132 dp cabiam 9 por fileira e o logo
+ * ficava pequeno demais para ler a 3 metros; também eram 40 cartões a
+ * desenhar por quadro na GPU fraca da caixa.
+ */
+private val POSTER_W_TV = 180.dp
 
 @Composable
 fun PosterCard(
@@ -138,22 +157,32 @@ fun PosterCard(
     val pressed by interaction.collectIsPressedAsState()
     val haptic = rememberHaptics()
     val multi = group.variant_count > 1
+    // TV: cada cartão custava ~12 chamadas de desenho (recortes arredondados
+    // do pôster, dos selos e do botão de favorito). Com ~40 cartões na tela a
+    // Mali-400 da caixa gastava ~19 ms por quadro só na GPU. Aqui as formas
+    // vão no próprio fundo (sem recorte) e o favorito sai do cartão: no
+    // controle ele é marcado pela ficha, e o cartão só mostra o coração.
+    val tv = LocalFormFactor.current == FormFactor.TV
+    val posterShape = RoundedCornerShape(14.dp)
 
     Column(
         modifier
-            .width(POSTER_W)
+            .width(if (tv) POSTER_W_TV else POSTER_W)
             .pressableScale(interaction)
             .focusHalo(16)
-            .clickable(interactionSource = interaction, indication = null) { haptic(); onClick(group) },
+            .clickable(interactionSource = interaction, indication = null) { haptic(); onClick(group) }
+            // TV: o contorno de foco é desenhado na borda do cartão e cortava a
+            // primeira letra e a base do título.
+            .then(if (tv) Modifier.padding(start = 5.dp, end = 5.dp, top = 5.dp, bottom = 7.dp) else Modifier),
         verticalArrangement = Arrangement.spacedBy(7.dp),
     ) {
         Box(
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(16f / 10f)
-                .clip(RoundedCornerShape(14.dp))
+                .then(if (tv) Modifier else Modifier.clip(posterShape))
                 .then(if (pressed) Modifier.neonGlow(SW.Violet, 14, 0.5f) else Modifier)
-                .background(SW.Elevated),
+                .background(SW.Elevated, posterShape),
         ) {
             ChannelLogo(
                 group.logo,
@@ -161,9 +190,11 @@ fun PosterCard(
                 group.key,
                 Modifier.fillMaxSize(),
                 fallbackLogos = group.variants.map { it.logo },
+                shape = posterShape,
             )
-            // Véu inferior para legibilidade dos badges.
-            Box(
+            // Véu inferior para legibilidade dos badges. No LOW os badges já
+            // têm fundo próprio e o véu era um degradê a mais por cartão.
+            if (LocalDeviceProfile.current.richBackdrop) Box(
                 Modifier
                     .fillMaxSize()
                     .background(
@@ -182,15 +213,24 @@ fun PosterCard(
                     Modifier
                         .align(Alignment.BottomEnd)
                         .padding(7.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .glassSurface(6)
+                        .then(
+                            if (tv) Modifier.background(SW.GlassFillStrong, RoundedCornerShape(6.dp))
+                            else Modifier.clip(RoundedCornerShape(6.dp)).glassSurface(6),
+                        )
                         .padding(horizontal = 6.dp, vertical = 3.dp),
                 ) {
-                    Text("${group.variant_count} fontes", color = SW.TextSecondary, style = MaterialTheme.typography.labelSmall)
+                    Text(sourcesLabel(group.variant_count), color = SW.TextSecondary, style = MaterialTheme.typography.labelSmall)
                 }
             }
             // Favorito (ação secundária, canto superior).
-            Box(
+            if (tv) {
+                if (isFavorite) Icon(
+                    Icons.Filled.Favorite,
+                    contentDescription = "Favorito",
+                    tint = SW.Rose,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).size(16.dp),
+                )
+            } else Box(
                 Modifier
                     .align(Alignment.TopEnd)
                     .padding(6.dp)
@@ -216,7 +256,11 @@ fun PosterCard(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        Text(
+        // TV: a segunda linha repetia o nome em maiúsculas ("SBT NEWS") ou
+        // mostrava o id técnico da fonte ("br-m3u-cl"). Na tela de 3 metros é
+        // ruído, custa uma chamada de desenho por cartão e corta o título do
+        // cartão focado na última fileira visível.
+        if (!tv) Text(
             group.brand.ifBlank { group.primary.source.ifBlank { "StreamWorks" } },
             color = SW.TextMuted,
             style = MaterialTheme.typography.labelMedium,
@@ -262,7 +306,7 @@ fun SearchResultRow(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                listOf(group.brand, group.group, "${group.variant_count} fonte(s)")
+                listOf(group.brand, group.group, sourcesLabel(group.variant_count))
                     .filter { it.isNotBlank() }
                     .joinToString("  ·  "),
                 color = SW.TextMuted,
@@ -474,7 +518,7 @@ fun ShimmerRail(label: String) {
             userScrollEnabled = false,
         ) {
             items(5) {
-                Column(Modifier.width(POSTER_W), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Column(Modifier.width(if (LocalFormFactor.current == FormFactor.TV) POSTER_W_TV else POSTER_W), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     Box(Modifier.fillMaxWidth().aspectRatio(16f / 10f).clip(RoundedCornerShape(14.dp)).shimmer())
                     Box(Modifier.fillMaxWidth(0.8f).height(13.dp).clip(RoundedCornerShape(4.dp)).shimmer())
                     Box(Modifier.fillMaxWidth(0.5f).height(11.dp).clip(RoundedCornerShape(4.dp)).shimmer())

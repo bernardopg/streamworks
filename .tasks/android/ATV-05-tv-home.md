@@ -8,7 +8,7 @@ priority: High
 milestone: M4
 tags: [android, tv, ui, design]
 related_tasks: [ATV-03, ATV-09, UX-02, UX-04, UX-05]
-last_updated: 2026-12-04
+last_updated: 2026-12-05
 ---
 ## Descrição
 
@@ -42,3 +42,10 @@ confirmação de saída feitos e conferidos na caixa MXQ. Faltam o trilho
 lateral, a escala por largura, as fileiras 16:9 com EPG, o `focusRestorer`
 por fileira e as capturas antes e depois.
 
+
+Andamento (2026-12-05): o cartão de canal da TV passou a ter 180 dp (6 por
+fileira em 1280×720), sem botão de favorito (só o coração quando já é
+favorito) e sem a linha de subtítulo; o contorno de foco ganhou folga para
+não cortar o título. As iniciais de reserva ignoram palavras que começam
+com pontuação ("ESPN (1080p)" virava "E(") e a contagem diz "1 fonte" em
+vez de "1 fonte(s)". Medições na [ATV-09](ATV-09-perf-memory-1gb.md).

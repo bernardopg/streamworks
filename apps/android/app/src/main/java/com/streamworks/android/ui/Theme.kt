@@ -71,6 +71,7 @@ object SW {
     }
 
     // Fundo cinematográfico do app.
+    /** Fundo do app. Em aparelhos fracos, cor sólida (ver [appBackgroundFor]). */
     val appBackground = Brush.verticalGradient(
         0f to Color(0xFF12102A),
         0.32f to Ink,
@@ -162,3 +163,15 @@ fun BrandMark(size: androidx.compose.ui.unit.Dp, modifier: Modifier = Modifier) 
             .clip(RoundedCornerShape(size * 0.26f)),
     )
 }
+
+/**
+ * Pintura barata para GPU fraca (tier `LOW`). Na caixa MXQ (Mali-400), um
+ * quadro da tela inicial levava 22 ms só na GPU (p50; meta de 16,7 ms) e todos
+ * os quadros da rolagem atrasavam. Degradês são calculados por pixel na GPU;
+ * no LOW eles viram cor sólida: o fundo do app, o véu dos cartões, o fundo
+ * das iniciais e o fundo do herói. No celular nada muda.
+ */
+@Composable
+fun Modifier.appBackground(): Modifier =
+    if (LocalDeviceProfile.current.richBackdrop) background(SW.appBackground) else background(SW.Ink)
+
