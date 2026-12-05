@@ -1977,6 +1977,7 @@ class ChannelStore:
         self._country_curation_signature: tuple[int, int] = (0, 0)
         self._path: Path | None = None
         self._run_id: str | None = None
+        self._v2_build_lock = threading.Lock()
         self._v2_generations: collections.OrderedDict[str, dict[str, object]] = (
             collections.OrderedDict()
         )
@@ -2503,16 +2504,29 @@ class ChannelStore:
         }
 
     def published_catalog_v2(self) -> dict[str, object] | None:
-        payload = self.published_catalog_snapshot()
-        if payload is None:
-            return None
-        run_id = str(payload.get("run_id", ""))
+        # Geração já montada para o run vigente volta sem remontar o snapshot:
+        # com 134 mil canais, só montar o payload v1 custava 5–9 s por pedido
+        # do manifesto no host de publicação (2026-12-05).
+        self.refresh()
         with self._lock:
-            cached = self._v2_generations.get(run_id)
-            if cached is not None:
-                self._v2_generations.move_to_end(run_id)
+            current = self._run_id
+            cached = self._v2_generations.get(current) if current else None
+            if current and cached is not None:
+                self._v2_generations.move_to_end(current)
                 return cached
-        generation = _catalog_v2_generation(payload)
+        # Uma montagem por vez: aparelhos que pedem juntos esperam a primeira
+        # em vez de montar o mesmo catálogo em paralelo (CPU e RAM dobrados).
+        with self._v2_build_lock:
+            with self._lock:
+                current = self._run_id
+                cached = self._v2_generations.get(current) if current else None
+                if cached is not None:
+                    return cached
+            payload = self.published_catalog_snapshot()
+            if payload is None:
+                return None
+            run_id = str(payload.get("run_id", ""))
+            generation = _catalog_v2_generation(payload)
         with self._lock:
             self._v2_generations[run_id] = generation
             self._v2_generations.move_to_end(run_id)
