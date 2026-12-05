@@ -1,14 +1,14 @@
 ---
 id: ATV-11
 title: "Busca, conexão com o servidor e configurações com o D-pad"
-status: To Do
+status: In Progress
 assignee: bernardopg
 parent: ATV-00
 priority: Medium
 milestone: M4
 tags: [android, tv, ui]
 related_tasks: [ATV-03, ATV-10]
-last_updated: 2026-12-04
+last_updated: 2026-12-05
 ---
 ## Descrição
 
@@ -27,3 +27,10 @@ precisam de foco previsível e não pode haver alvo pequeno sem foco.
 
 - [ ] Buscar um canal, conectar um servidor e mudar um ajuste só com o controle no emulador TV.
 - [ ] Nenhum elemento acionável sem foco visível.
+
+Andamento (2026-12-05): a tela "Conexões" passou a receber o foco ao abrir
+e a prender o D-pad, com contorno de foco nos campos e botões. Com isso, a
+caixa MXQ foi configurada só com o controle. Falta sair de um campo de texto
+com a seta para baixo, que hoje exige voltar mais TAB, além da busca e do
+diagnóstico. Detalhes em [BUGS.md](../testing/BUGS.md).
+

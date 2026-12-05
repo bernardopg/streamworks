@@ -92,8 +92,25 @@ fun LazyListScope.homeContent(
     syncing: Boolean,
     columns: Int,
     profile: DeviceProfile,
+    tv: Boolean = false,
+    heroInitialFocus: androidx.compose.runtime.MutableState<Boolean>? = null,
 ) {
     val hero = vm.heroItems(snap)
+
+    // Na TV o herói abre a tela, acima de favoritos e "continue assistindo",
+    // com o foco inicial no "Assistir" (ATV-05).
+    if (tv && heroInitialFocus != null && homeFocus == null && hero.isNotEmpty() && selectedCategory == null) {
+        item(key = "hero-tv") {
+            HeroTv(
+                items = hero,
+                isFavorite = { vm.isFavorite(it) },
+                onPlay = vm::play,
+                onToggleFavorite = { vm.toggleFavorite(it.primary.toChannel()) },
+                requestInitialFocus = heroInitialFocus,
+                modifier = Modifier.padding(horizontal = 18.dp),
+            )
+        }
+    }
 
     // 1. Chips de categoria PRIMEIRO (mais operacional)
     item(key = "chips") {
@@ -183,7 +200,7 @@ fun LazyListScope.homeContent(
     }
 
     // 3. Hero compacto (ou cinematográfico no HIGH/tablet)
-    if (hero.isNotEmpty() && selectedCategory == null) {
+    if (!tv && hero.isNotEmpty() && selectedCategory == null) {
         item(key = "hero") {
             when {
                 profile.tier == DeviceTier.HIGH && columns > 1 -> {

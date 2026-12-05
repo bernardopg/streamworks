@@ -5,6 +5,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
+import mockwebserver3.SocketEffect
 import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -18,7 +19,12 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.security.MessageDigest
+import java.util.concurrent.TimeUnit
+import javax.net.ssl.SSLHandshakeException
 
 /**
  * T3-REPO: o cliente do catálogo publicado contra um servidor HTTP local.
@@ -299,5 +305,83 @@ class PublishedCatalogClientTest {
         assertEquals(limit, remaining.size)
         assertTrue(remaining.any { it.name == "${sha256(news)}.json" })
         assertFalse(remaining.any { it.name == "old0.json" })
+    }
+
+    // ---- ATV-07: servidor que não responde -------------------------------
+
+    @Test
+    fun silentServerFailsFastWithReasonAndSkipsV1() = runBlocking {
+        // Aceita a conexão e nunca responde: antes, o app esperava até 60 s por
+        // chamada (v2 e depois v1) com o indicador girando.
+        server.enqueue(MockResponse.Builder().onResponseStart(SocketEffect.Stall).build())
+        server.enqueue(MockResponse.Builder().onResponseStart(SocketEffect.Stall).build())
+        val client = PublishedCatalogClient(
+            httpClient = OkHttpClient(),
+            filesDir = tmp.root,
+            baseUrl = { server.url("/").toString().trimEnd('/') },
+            bearerToken = { "" },
+            currentSnapshot = { null },
+            onProgress = { progress += it },
+            readTimeoutMs = 300,
+        )
+        val started = System.nanoTime()
+        assertNull(client.fetch())
+        val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
+        assertTrue("levou $elapsedMs ms", elapsedMs < 5_000)
+        assertEquals("O servidor não respondeu a tempo.", client.lastFailure)
+        // Host mudo: o v1 no mesmo host não é tentado.
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun totalDeadlineCutsADownloadThatDragsOn() = runBlocking {
+        server.enqueue(
+            ok(manifest(descriptor("news", 0, chunk("news", 0))))
+                .newBuilder()
+                .throttleBody(1, 1, TimeUnit.SECONDS)
+                .build(),
+        )
+        val client = PublishedCatalogClient(
+            httpClient = OkHttpClient(),
+            filesDir = tmp.root,
+            baseUrl = { server.url("/").toString().trimEnd('/') },
+            bearerToken = { "" },
+            currentSnapshot = { null },
+            onProgress = { progress += it },
+            totalDeadlineMs = 500,
+        )
+        val started = System.nanoTime()
+        assertNull(client.fetch())
+        assertTrue(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started) < 5_000)
+        assertEquals("O servidor não terminou de responder a tempo.", client.lastFailure)
+    }
+
+    @Test
+    fun noFailureIsReportedWithoutServerOrAfterSuccess() = runBlocking {
+        val standalone = client(base = "")
+        assertNull(standalone.fetch())
+        assertNull(standalone.lastFailure)
+
+        val news = chunk("news", 0)
+        server.enqueue(ok(manifest(descriptor("news", 0, news))))
+        server.enqueue(ok(news))
+        val online = client()
+        assertNotNull(online.fetch())
+        assertNull(online.lastFailure)
+    }
+
+    @Test
+    fun failureMessagesNameTheCauseWithoutLeakingTheAddress() {
+        val msg = PublishedCatalogClient.Companion::serverFailureMessage
+        assertEquals("Endereço do servidor não encontrado.", msg(UnknownHostException("srv.example"), false))
+        assertEquals("O servidor recusou a conexão ou está fora do ar.", msg(ConnectException("x"), false))
+        assertEquals("O servidor não respondeu a tempo.", msg(SocketTimeoutException("x"), false))
+        assertTrue(msg(SSLHandshakeException("x"), false).startsWith("Certificado do servidor recusado"))
+        assertEquals("Servidor indisponível.", msg(java.io.IOException("HTTP 500"), false))
+        assertEquals("Servidor indisponível.", msg(null, false))
+        assertFalse(msg(UnknownHostException("srv.example"), false).contains("srv.example"))
+        assertTrue(PublishedCatalogClient.isUnreachable(SocketTimeoutException()))
+        assertFalse(PublishedCatalogClient.isUnreachable(java.io.IOException("HTTP 500")))
+        assertFalse(PublishedCatalogClient.isUnreachable(null))
     }
 }

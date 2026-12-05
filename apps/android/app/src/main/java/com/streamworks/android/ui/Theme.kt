@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.exclude
@@ -133,11 +134,22 @@ fun StreamworksTheme(content: @Composable () -> Unit) {
  * em paisagem o furo da câmera cobria o começo dos títulos.
  */
 fun Modifier.safeAreaPadding(): Modifier = this.composed {
-    windowInsetsPadding(
+    val insets = windowInsetsPadding(
         androidx.compose.foundation.layout.WindowInsets.safeDrawing
             .exclude(androidx.compose.foundation.layout.WindowInsets.ime),
     )
+    // TV (ATV-05): margem de overscan das diretrizes 10-foot. Muitas TVs
+    // cortam as bordas do quadro, e a caixa não informa inset nenhum.
+    if (LocalFormFactor.current == FormFactor.TV) {
+        insets.padding(horizontal = TV_OVERSCAN_HORIZONTAL, vertical = TV_OVERSCAN_VERTICAL)
+    } else {
+        insets
+    }
 }
+
+/** Área segura da TV: 48 dp nas laterais, 27 dp em cima e embaixo (5% de 960×540). */
+val TV_OVERSCAN_HORIZONTAL = 48.dp
+val TV_OVERSCAN_VERTICAL = 27.dp
 
 /** Mesmo bitmap do `BrandMark` do Hub (icons/icon-512.png). */
 @Composable

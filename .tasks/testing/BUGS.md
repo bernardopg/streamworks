@@ -134,3 +134,94 @@ documentado.
   instala com `pm install -r -t`, conferindo "Success" no texto (o `pm`
   antigo sai 0 mesmo quando falha). Sem teste automatizado (script de
   operação); verificado instalando app e testes no API 24 e no Moto G7.
+
+## Na TV, o voltar não fechava o player, nem na tela de erro
+
+- Onde: `apps/android/.../ui/PlayerOverlay.kt`, no `BackHandler` de rotação.
+- Ambiente: caixa MXQ Pro 4K 5G (Android 7.1.2, 1 GB), build release.
+- Esperado: voltar esconde os controles e, sem eles, fecha o player. Observado:
+  nenhum voltar fechava o player, com vídeo ou na tela de erro. O usuário só
+  saía pelo HOME. Ao reabrir o app, ele voltava ao player, e da tela de erro
+  só se saía forçando a parada.
+- Causa confirmada: `immersive = landscape && !isInPip` é sempre verdadeiro
+  na TV, e o `BackHandler` que tira da tela cheia girando a tela engolia
+  todo voltar. Na TV a tela não gira.
+- Correção (2026-12-04, ATV-06): o handler de rotação fica desligado na TV.
+  Os controles ganharam um `BackHandler` próprio, que os esconde. Também na TV,
+  todo BACK vai direto ao `OnBackPressedDispatcher`: o Compose convertia o
+  BACK em `FocusDirection.Exit` quando havia item focado, o que engolia o
+  primeiro voltar e fazia a raiz pedir três toques para sair.
+  Verificado na caixa: voltar esconde os controles, depois fecha o player, e
+  na raiz pede confirmação. `PlayerKeysTest` cobre o mapa de teclas na JVM.
+- Limites: não há teste instrumentado do voltar. O emulador não roda junto
+  com a caixa, e o `connectedDebugAndroidTest` troca a assinatura do app.
+
+## Na TV, o D-pad não chegava ao player e os botões de erro não tinham foco
+
+- Onde: `apps/android/.../ui/PlayerControls.kt` e `PlayerOverlay.kt`.
+- Ambiente: caixa MXQ, build release.
+- Esperado: OK ou setas mostram os controles; na tela de erro, o foco está em
+  "Próxima fonte" ou "Tentar de novo". Observado: as setas andavam pelos
+  cartões do catálogo escondido atrás do player. Os botões de erro não
+  tinham contorno de foco nem recebiam o foco inicial.
+- Causa confirmada: o player é desenhado sobre o catálogo, na mesma
+  composição, e não pedia foco. O `PlayerTextButton` não tinha `focusHalo`.
+- Correção (2026-12-04, ATV-06): o player pede o foco ao abrir e prende o
+  D-pad (`focusProperties { onExit = cancelFocusChange() }`). O foco do
+  play/pausa é pedido só depois que os controles entram na árvore, porque no
+  mesmo quadro do OK o pedido falhava em silêncio. A tela de erro foca a ação
+  principal. Todos os botões do player e da folha de ajustes têm
+  `focusHalo`. Verificado na caixa por captura HDMI.
+
+## Servidor configurado fora do ar deixava o indicador girando por minutos
+
+- Onde: `apps/android/.../catalog/PublishedCatalogClient.kt` e
+  `CatalogRepository.sync`.
+- Ambiente: caixa MXQ e emulador API 24, servidor configurado e parado.
+- Esperado: dizer que o servidor falhou e seguir com o catálogo local.
+  Observado: o app esperava até 60 s por chamada, no v2 e depois no v1. Em
+  seguida reconstruía o catálogo das 88 fontes embarcadas, o que levava
+  minutos com o indicador girando e sem nenhuma mensagem.
+- Correção (2026-12-04, ATV-07): o prazo de conexão é de 8 s e o de leitura,
+  de 12 s, com teto total de 180 s. Host inalcançável não tenta o v1. Com
+  catálogo em cache, a sincronização para com `ServerUnavailableException`,
+  e um aviso mostra "Sem servidor · catálogo local de <data>" com "Tentar de
+  novo". O teste `silentServerFailsFastWithReasonAndSkipsV1` falha sem a
+  correção, porque espera erro em menos de 5 s e uma única requisição.
+- Limites: sem cache, o fallback para as fontes embarcadas continua igual.
+
+## Caixa de 1 GB caía ao baixar o catálogo publicado
+
+- Onde: `apps/android/.../catalog/PublishedCatalogClient.kt` (pedaços do
+  catálogo v2) e no `AndroidManifest.xml`.
+- Ambiente: caixa MXQ (Android 7.1.2, 1 GB), heap padrão de 192 MB, catálogo
+  publicado com 42.142 canais (113 pedaços, 60 MB de JSON).
+- Esperado: trocar o catálogo local pelo publicado. Observado:
+  `OutOfMemoryError` ("failed due to fragmentation") durante a decodificação,
+  e o app fechava.
+- Causa confirmada: cada pedaço (até 7,5 MB) era lido inteiro como `String`
+  (cerca de 15 MB em UTF-16) por cima do catálogo de 30 mil canais já na
+  tela, num heap de 192 MB com GC que não compacta.
+- Correção (2026-12-05): os pedaços são decodificados em streaming
+  (`decodeFromStream`), e o app pede `largeHeap`, o que nessa caixa sobe o
+  teto para 512 MB. Na caixa, o catálogo publicado carregou em 2 min 47 s,
+  com heap de 250 MB e PSS de 300 MB. Não há teste automatizado de memória;
+  os testes do cliente (`PublishedCatalogClientTest`) cobrem o resultado.
+- Limites: o catálogo publicado e o anterior ainda coexistem na memória
+  durante a troca. Reduzir isso é trabalho da ATV-09.
+
+## Tela "Conexões" inalcançável pelo controle
+
+- Onde: `apps/android/.../ui/Screens.kt` (overlay de configurações) e
+  `SyncScreen.kt` (`ControlRoomPanel`).
+- Ambiente: caixa MXQ, build release.
+- Esperado: chegar ao endereço e ao token pelo D-pad. Observado: nenhum item
+  recebia foco, e setas e TAB não faziam nada. Era impossível configurar o
+  servidor na TV sem toque.
+- Correção (2026-12-05, parte da ATV-11): a tela pede o foco ao abrir
+  (botão fechar), prende o D-pad e põe `focusHalo` nos campos e botões.
+  Verificado na caixa: URL e token gravados só com teclas.
+- Limites: num campo de texto de uma linha, a seta para baixo não sai do
+  campo, e com o teclado na tela as setas ficam com o teclado. Para ir ao
+  próximo campo é preciso fechar o teclado com voltar e usar TAB, ou
+  confirmar no teclado. Navegação por setas entre campos continua na ATV-11.

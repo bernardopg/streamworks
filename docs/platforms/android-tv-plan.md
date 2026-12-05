@@ -169,16 +169,23 @@ Player na TV:
 
 | Tecla | Ao vivo | VOD |
 | --- | --- | --- |
-| OK / Play-Pause | mostra controles / pausa | mostra controles / pausa |
-| Cima / Baixo (controles ocultos) | canal anterior / próximo da lista atual | mostra controles |
-| `CHANNEL_UP` / `CHANNEL_DOWN` | canal anterior / próximo | — |
+| OK / Play-Pause | mostra controles com foco no play / pausa | mostra controles / pausa |
+| Cima / Baixo (controles ocultos) | próximo / anterior da categoria do canal | mostra controles |
+| `CHANNEL_UP` / `CHANNEL_DOWN` | próximo / anterior (como o número do canal) | — |
 | Esquerda / Direita (controles ocultos) | mostra controles | −10 s / +10 s (segurar acelera) |
 | Menu | ajustes do player (fonte, legenda, áudio, qualidade) | idem |
 | `INFO` / `GUIDE` | painel do canal com EPG | detalhes do título |
 | Voltar | oculta controles; com controles ocultos, sai do player | idem |
 
 Controles somem após 4 s sem tecla. Troca de canal mostra um banner com
-número, logo e programa atual por 3 s.
+número, logo e posição na lista por 3 s (o programa atual entra com o EPG).
+
+Implementado na ATV-06 (2026-12-04), exceto `INFO`/`GUIDE`. O mapa vive em
+`PlayerKeys.kt` (`playerKeyAction`) e é testado na JVM. A lista de zapping é a
+categoria mais específica que contém o canal; um canal aberto por "Continue
+assistindo" é achado pelo id da variante. Na TV, todo BACK vai ao
+`OnBackPressedDispatcher`. Sem isso, o Compose o transformava em "sair do
+foco" quando havia item focado, e o voltar parecia não funcionar.
 
 Busca na TV: campo focável que abre o teclado do sistema (funciona com
 D-pad em todas as TVs testadas); resultados em fileiras. Busca por voz só

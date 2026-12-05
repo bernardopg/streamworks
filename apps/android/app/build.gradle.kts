@@ -186,6 +186,10 @@ dependencies {
     androidTestImplementation("androidx.test.ext:junit-ktx:1.3.0")
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("androidx.test:rules:1.7.0")
+    // ATV-10: servidor HTTPS local com CA de teste, no aparelho, para provar que
+    // as âncoras embarcadas não abrem confiança para qualquer CA.
+    androidTestImplementation("com.squareup.okhttp3:mockwebserver3:5.5.1")
+    androidTestImplementation("com.squareup.okhttp3:okhttp-tls:5.5.1")
     // ui-test-junit4 ainda puxa espresso 3.5, que chama InputManager.getInstance
     // (removido na API 37) e derruba todo teste instrumentado no emulador.
     androidTestImplementation("androidx.test.espresso:espresso-core:3.7.0")

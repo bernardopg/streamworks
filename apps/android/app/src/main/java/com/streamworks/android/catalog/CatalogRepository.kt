@@ -154,6 +154,13 @@ class CatalogRepository(private val context: Context) {
                 )
                 return@cancellationAware snap
             }
+            // ATV-07: com servidor configurado e fora do ar, o catálogo que já
+            // está na tela continua valendo. Reconstruir das fontes embarcadas
+            // aqui levava minutos (e ~200 MB numa caixa de 1 GB) com o
+            // indicador girando, sem nunca dizer que o servidor falhou.
+            publishedClient.lastFailure?.let { reason ->
+                if (_snapshot.value != null) throw ServerUnavailableException(reason)
+            }
             val sources = SourcesLoader.loadSources(context)
             val profiles = SourcesLoader.loadProfiles(context)
             val customFilters = SourcesLoader.loadFilters(context)
@@ -311,7 +318,11 @@ class CatalogRepository(private val context: Context) {
             )
             snap
             }.onFailure {
-                _progress.value = _progress.value.copy(phase = SyncPhase.ERROR, error = it.message)
+                _progress.value = _progress.value.copy(
+                    phase = SyncPhase.ERROR,
+                    error = it.message,
+                    serverUnavailable = it is ServerUnavailableException,
+                )
                 DiagnosticsLogger.logError("catalog", "sync_failed", it)
             }
         }
@@ -483,6 +494,9 @@ class CatalogRepository(private val context: Context) {
 
 enum class SyncPhase { IDLE, FETCHING, BUILDING, DONE, ERROR }
 
+/** Servidor configurado não respondeu; o catálogo local segue na tela. */
+class ServerUnavailableException(reason: String) : java.io.IOException(reason)
+
 data class SyncProgress(
     val phase: SyncPhase,
     val total: Int = 0,
@@ -490,6 +504,8 @@ data class SyncProgress(
     val ok: Int = 0,
     val failed: Int = 0,
     val error: String? = null,
+    /** Erro veio do servidor configurado, não das fontes. */
+    val serverUnavailable: Boolean = false,
 ) {
     val fraction: Float get() = if (total == 0) 0f else done.toFloat() / total
 

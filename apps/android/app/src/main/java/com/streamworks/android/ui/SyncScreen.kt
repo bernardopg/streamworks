@@ -132,6 +132,7 @@ fun SyncScreen(
                     .clip(RoundedCornerShape(13.dp))
                     .neonGlow(SW.Violet, 13, 0.4f)
                     .background(SW.Violet, RoundedCornerShape(13.dp))
+                    .focusHalo(13)
                     .clickable(onClick = onRetry)
                     .padding(horizontal = 22.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -180,6 +181,7 @@ internal fun ControlRoomPanel(
         Modifier
             .clip(RoundedCornerShape(12.dp))
             .background(SW.GlassFill, RoundedCornerShape(12.dp))
+            .focusHalo(12)
             .clickable { expanded = !expanded }
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -226,6 +228,8 @@ internal fun ControlRoomPanel(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
                     .background(SW.appBackground, RoundedCornerShape(10.dp))
+                    // Campo focado pelo D-pad precisa aparecer (ATV-11).
+                    .focusHalo(10)
                     .padding(horizontal = 12.dp, vertical = 12.dp),
             )
             Spacer(Modifier.height(10.dp))
@@ -258,12 +262,15 @@ internal fun ControlRoomPanel(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
                     .background(SW.appBackground, RoundedCornerShape(10.dp))
+                    // Campo focado pelo D-pad precisa aparecer (ATV-11).
+                    .focusHalo(10)
                     .padding(horizontal = 12.dp, vertical = 12.dp),
             )
             Spacer(Modifier.height(10.dp))
             Row(
                 Modifier
                     .fillMaxWidth()
+                    .focusHalo(6)
                     .clickable { allowCleartext = !allowCleartext },
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -290,6 +297,7 @@ internal fun ControlRoomPanel(
                     Modifier
                         .clip(RoundedCornerShape(11.dp))
                         .background(SW.Violet, RoundedCornerShape(11.dp))
+                        .focusHalo(11)
                         .clickable { onSave(draft, allowCleartext, tokenDraft) }
                         .padding(horizontal = 18.dp, vertical = 10.dp),
                 ) {
@@ -300,6 +308,7 @@ internal fun ControlRoomPanel(
                         Modifier
                             .clip(RoundedCornerShape(11.dp))
                             .background(SW.GlassFill, RoundedCornerShape(11.dp))
+                            .focusHalo(11)
                             .clickable { draft = ""; onClear() }
                             .padding(horizontal = 18.dp, vertical = 10.dp),
                     ) {
@@ -356,5 +365,73 @@ private fun ProgressBar(progress: SyncProgress) {
         CircularProgressIndicator(color = SW.VioletSoft, strokeWidth = 3.dp, modifier = Modifier.size(34.dp))
         Spacer(Modifier.height(14.dp))
         Text("Preparando…", color = SW.TextMuted, style = MaterialTheme.typography.labelLarge)
+    }
+}
+
+/**
+ * Rótulo do catálogo local quando o servidor falha: "de hoje, 14:05",
+ * "de ontem, 09:30" ou "de 02/12, 21:10". O fuso vem do aparelho.
+ */
+internal fun localCatalogLabel(
+    builtAt: Long,
+    now: Long = System.currentTimeMillis(),
+    zone: java.util.TimeZone = java.util.TimeZone.getDefault(),
+): String {
+    val built = java.util.Calendar.getInstance(zone).apply { timeInMillis = builtAt }
+    val today = java.util.Calendar.getInstance(zone).apply { timeInMillis = now }
+    val time = "%02d:%02d".format(built.get(java.util.Calendar.HOUR_OF_DAY), built.get(java.util.Calendar.MINUTE))
+    val sameYear = built.get(java.util.Calendar.YEAR) == today.get(java.util.Calendar.YEAR)
+    val dayDiff = today.get(java.util.Calendar.DAY_OF_YEAR) - built.get(java.util.Calendar.DAY_OF_YEAR)
+    return when {
+        sameYear && dayDiff == 0 -> "de hoje, $time"
+        sameYear && dayDiff == 1 -> "de ontem, $time"
+        else -> "de %02d/%02d, %s".format(
+            built.get(java.util.Calendar.DAY_OF_MONTH),
+            built.get(java.util.Calendar.MONTH) + 1,
+            time,
+        )
+    }
+}
+
+/**
+ * Aviso no topo do catálogo quando a última sincronização falhou (ATV-07).
+ * Sem ele, o servidor fora do ar só aparecia como um indicador girando.
+ */
+@Composable
+fun SyncErrorBanner(progress: SyncProgress, builtAt: Long, onRetry: () -> Unit) {
+    val title = if (progress.serverUnavailable) {
+        "Sem servidor · catálogo local ${localCatalogLabel(builtAt)}"
+    } else {
+        "A atualização falhou · catálogo ${localCatalogLabel(builtAt)}"
+    }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 18.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(SW.Rose.copy(alpha = 0.10f), RoundedCornerShape(14.dp))
+            .padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = SW.TextPrimary, style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            progress.error?.let {
+                Text(it, color = SW.Rose, style = MaterialTheme.typography.labelMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        Row(
+            Modifier
+                .clip(RoundedCornerShape(11.dp))
+                .background(SW.Violet, RoundedCornerShape(11.dp))
+                .focusHalo(11)
+                .clickable(onClick = onRetry)
+                .padding(horizontal = 14.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(Icons.Filled.Refresh, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+            Text("Tentar de novo", color = Color.White, style = MaterialTheme.typography.labelLarge)
+        }
     }
 }

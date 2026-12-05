@@ -7,7 +7,33 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Adicionado
+
+- Android TV: player operado pelo controle remoto. OK mostra os controles,
+  cima/baixo e CH+/CH- trocam de canal com um banner, esquerda/direita
+  buscam no VOD (segurar acelera), Menu abre os ajustes e as teclas de mídia
+  funcionam. Girar a tela e os sliders de brilho e volume somem na TV.
+- Android TV: herói em layout de TV no topo da tela inicial, com foco inicial
+  em "Assistir", margem de overscan e confirmação antes de sair pelo voltar.
+  Nas caixas fracas (tier `LOW`), o destaque não troca sozinho.
+- Android 7.x: as raízes ISRG X1 e X2 da Let's Encrypt vêm embarcadas no
+  app, e servidores com certificado Let's Encrypt (inclusive o
+  `tailscale serve`) passam a conectar. Certificado recusado tem mensagem
+  própria.
+
 ### Corrigido
+
+- Android TV: o voltar não fechava o player, nem na tela de erro, e o D-pad
+  não chegava aos controles nem aos botões de erro.
+- Android TV: caixas de 1 GB fechavam por falta de memória ao baixar o
+  catálogo publicado. Os pedaços agora são lidos em streaming, e o app pede
+  `largeHeap`.
+- Android TV: a tela "Conexões" não recebia foco, e não era possível
+  configurar o servidor só com o controle.
+- Android: com o servidor configurado fora do ar, o app esperava até 60 s
+  por chamada e depois reconstruía o catálogo das fontes embarcadas, com o
+  indicador girando. Agora ele avisa "Sem servidor · catálogo local de
+  <data>" em segundos e oferece "Tentar de novo".
 
 - Pipeline: o merge deixa de guardar o VOD em memória. Cada entrada VOD é
   identificada no próprio merge e gravada em `vod-merged.m3u`, ao lado do
