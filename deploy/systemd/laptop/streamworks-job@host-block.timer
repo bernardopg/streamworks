@@ -1,0 +1,12 @@
+# bloqueio de hosts mortos, diário
+[Unit]
+Description=StreamWorks: bloqueio de hosts mortos, diário
+
+[Timer]
+OnCalendar=*-*-* 20:00
+# Laptop desligado ou suspenso no horário: roda ao voltar.
+Persistent=true
+Unit=streamworks-job@host-block.service
+
+[Install]
+WantedBy=timers.target

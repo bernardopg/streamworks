@@ -1,0 +1,155 @@
+#!/usr/bin/env bash
+# Publica o resultado do pipeline da máquina de cálculo no host de publicação.
+#
+# Desde 2026-12-05 o pipeline roda no laptop e o homelab só serve (control-room,
+# gateway). Este script é idempotente e roda depois de cada job que muda o
+# catálogo e por timer, a cada poucos minutos:
+#
+# 1. gera o pipeline-status.json local (tools/ci/publish_status.py, só stdlib);
+# 2. se o snapshot apontado por playlists/current.json não está no host, copia a
+#    pasta para um nome temporário e a renomeia (o host nunca vê meio snapshot);
+# 3. sincroniza os arquivos legados de playlists/current/ que o control-room lê
+#    (--delay-updates: todos trocam no fim), vod-current.json, relatórios
+#    recentes, performance_history.json e a configuração mutável;
+# 4. troca o ponteiro current.json por último, com rename atômico;
+# 5. mantém no host só os N snapshots mais novos, nunca o apontado;
+# 6. em toda chamada, envia o dashboard (status, stats) e o estado da fila.
+#
+# Fila de runs: o Hub e o control-room do host enfileiram pedidos em
+# data/pipeline-queue/pending/. A cada chamada eles vêm para cá (e saem de lá),
+# onde o pipeline-runner os executa; current.json e history/ voltam ao host
+# para a página Operações mostrar o run real.
+#
+# O que é do host fica lá: tokens de aparelho, preferências do Hub, cache de
+# logos do proxy e catalog.db não são tocados. O catalog.db (15 GB) só
+# enriquece metadados no control-room e continua no laptop.
+#
+# Configuração no .env do compose (deploy/docker/.env), sem segredos:
+#   STREAMWORKS_PUBLISH_HOST         alias SSH do host de publicação (obrigatório)
+#   STREAMWORKS_PUBLISH_ROOT         raiz no host com data/ e playlists/ (ex.: iptv)
+#   STREAMWORKS_PUBLISH_CONFIG_DIR   config/ montada no control-room do host
+#   STREAMWORKS_PUBLISH_KEEP_SNAPSHOTS  snapshots mantidos no host (padrão 3)
+set -euo pipefail
+
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+ENV_FILE="${STREAMWORKS_ENV_FILE:-${REPO}/deploy/docker/.env}"
+
+# Lê só as chaves necessárias: o .env também guarda tokens, que não devem
+# entrar no ambiente deste processo nem nos argumentos do rsync.
+env_value() {
+  local key="$1" line
+  line="$(grep -E "^${key}=" "$ENV_FILE" | tail -n 1 || true)"
+  line="${line#*=}"
+  line="${line%\"}"
+  line="${line#\"}"
+  printf '%s' "$line"
+}
+
+HOST="${STREAMWORKS_PUBLISH_HOST:-$(env_value STREAMWORKS_PUBLISH_HOST)}"
+REMOTE_ROOT="${STREAMWORKS_PUBLISH_ROOT:-$(env_value STREAMWORKS_PUBLISH_ROOT)}"
+REMOTE_CONFIG="${STREAMWORKS_PUBLISH_CONFIG_DIR:-$(env_value STREAMWORKS_PUBLISH_CONFIG_DIR)}"
+KEEP="${STREAMWORKS_PUBLISH_KEEP_SNAPSHOTS:-$(env_value STREAMWORKS_PUBLISH_KEEP_SNAPSHOTS)}"
+KEEP="${KEEP:-3}"
+DATA_DIR="$(env_value STREAMWORKS_DATA_DIR)"
+PLAYLISTS_DIR="$(env_value STREAMWORKS_PLAYLISTS_DIR)"
+CONFIG_DIR="$(env_value STREAMWORKS_CONFIG_DIR)"
+
+if [ -z "$HOST" ] || [ -z "$REMOTE_ROOT" ] || [ -z "$DATA_DIR" ] || [ -z "$PLAYLISTS_DIR" ]; then
+  echo "publish_to_host: defina STREAMWORKS_PUBLISH_HOST/ROOT e os diretórios no ${ENV_FILE}" >&2
+  exit 2
+fi
+if ! [[ "$KEEP" =~ ^[1-9][0-9]*$ ]]; then
+  echo "publish_to_host: STREAMWORKS_PUBLISH_KEEP_SNAPSHOTS inválido: ${KEEP}" >&2
+  exit 2
+fi
+
+LOCAL_ROOT="$(dirname "$DATA_DIR")"
+SSH=(ssh -o BatchMode=yes -o ConnectTimeout=10)
+RSYNC=(rsync -a --partial -e "ssh -o BatchMode=yes -o ConnectTimeout=10 -c aes128-gcm@openssh.com")
+LOCK="${XDG_RUNTIME_DIR:-/tmp}/streamworks-publish.lock"
+
+exec 9>"$LOCK"
+if ! flock -n 9; then
+  echo "publish_to_host: outra publicação em andamento"
+  exit 0
+fi
+
+stamp() { date '+%Y-%m-%d %H:%M:%S'; }
+
+# 1. Status local (lê /proc, run-state e logs da raiz local).
+if [ -d "${LOCAL_ROOT}/data" ] && [ -d "${LOCAL_ROOT}/logs" ]; then
+  python3 "${REPO}/tools/ci/publish_status.py" --root "$LOCAL_ROOT" >/dev/null ||
+    echo "$(stamp) publish_status falhou; segue com o dashboard anterior" >&2
+fi
+
+# 0. Pedidos de run feitos no host passam para o runner local.
+mkdir -p "${DATA_DIR}/pipeline-queue/pending"
+"${RSYNC[@]}" --remove-source-files --include '*.json' --exclude '*' \
+  "${HOST}:${REMOTE_ROOT}/data/pipeline-queue/pending/" "${DATA_DIR}/pipeline-queue/pending/" ||
+  echo "$(stamp) não foi possível ler a fila do host" >&2
+
+pointer_run() {
+  python3 -c 'import json,sys; print(json.load(sys.stdin).get("run_id", ""))' 2>/dev/null || true
+}
+
+LOCAL_RUN="$(pointer_run <"${PLAYLISTS_DIR}/current.json")"
+REMOTE_RUN="$("${SSH[@]}" "$HOST" "cat '${REMOTE_ROOT}/playlists/current.json' 2>/dev/null" | pointer_run)"
+
+if [ -n "$LOCAL_RUN" ] && [ "$LOCAL_RUN" != "$REMOTE_RUN" ]; then
+  if ! [[ "$LOCAL_RUN" =~ ^[A-Za-z0-9-]+$ ]]; then
+    echo "publish_to_host: run_id inesperado no ponteiro: ${LOCAL_RUN}" >&2
+    exit 1
+  fi
+  SNAP_LOCAL="${PLAYLISTS_DIR}/snapshots/${LOCAL_RUN}"
+  if [ ! -d "$SNAP_LOCAL" ]; then
+    echo "publish_to_host: snapshot ${LOCAL_RUN} apontado mas ausente em ${SNAP_LOCAL}" >&2
+    exit 1
+  fi
+  REMOTE_SNAPS="${REMOTE_ROOT}/playlists/snapshots"
+  echo "$(stamp) publicando snapshot ${LOCAL_RUN} (host tinha ${REMOTE_RUN:-nenhum})"
+
+  # 2. Snapshot imutável: pasta temporária e rename.
+  "${SSH[@]}" "$HOST" "mkdir -p '${REMOTE_SNAPS}'"
+  "${RSYNC[@]}" --delete "${SNAP_LOCAL}/" "${HOST}:${REMOTE_SNAPS}/.incoming-${LOCAL_RUN}/"
+  "${SSH[@]}" "$HOST" "cd '${REMOTE_SNAPS}' && if [ -d '${LOCAL_RUN}' ]; then rm -rf '.incoming-${LOCAL_RUN}'; else mv '.incoming-${LOCAL_RUN}' '${LOCAL_RUN}'; fi"
+
+  # 3. Arquivos legados que o control-room lê. Os grandes que ele não usa
+  # (master, inventários VOD brutos) ficam no laptop.
+  "${RSYNC[@]}" --delay-updates --delete \
+    --exclude 'master.m3u' --exclude 'vod-merged.m3u' --exclude 'vod-normalized.m3u' \
+    --exclude '.*' \
+    "${PLAYLISTS_DIR}/current/" "${HOST}:${REMOTE_ROOT}/playlists/current/"
+  if [ -f "${PLAYLISTS_DIR}/vod-current.json" ]; then
+    "${RSYNC[@]}" "${PLAYLISTS_DIR}/vod-current.json" "${HOST}:${REMOTE_ROOT}/playlists/vod-current.json"
+  fi
+  # Relatórios: os dois dias mais recentes e os arquivos da raiz (adoção etc.).
+  mapfile -t recent < <(find "${DATA_DIR}/reports" -mindepth 1 -maxdepth 1 -type d -name '20*' -printf '%f\n' | sort | tail -n 2)
+  for day in "${recent[@]}"; do
+    "${RSYNC[@]}" "${DATA_DIR}/reports/${day}/" "${HOST}:${REMOTE_ROOT}/data/reports/${day}/"
+  done
+  find "${DATA_DIR}/reports" -maxdepth 1 -type f -print0 |
+    xargs -0 -r -I{} "${RSYNC[@]}" {} "${HOST}:${REMOTE_ROOT}/data/reports/"
+  if [ -f "${DATA_DIR}/performance_history.json" ]; then
+    "${RSYNC[@]}" "${DATA_DIR}/performance_history.json" "${HOST}:${REMOTE_ROOT}/data/"
+  fi
+  if [ -n "$REMOTE_CONFIG" ] && [ -n "$CONFIG_DIR" ] && [ -d "$CONFIG_DIR" ]; then
+    "${RSYNC[@]}" --exclude '*.bak*' "${CONFIG_DIR}/" "${HOST}:${REMOTE_CONFIG}/"
+  fi
+
+  # 4. Ponteiro por último, atômico.
+  "${RSYNC[@]}" "${PLAYLISTS_DIR}/current.json" "${HOST}:${REMOTE_ROOT}/playlists/.current.json.incoming"
+  "${SSH[@]}" "$HOST" "mv '${REMOTE_ROOT}/playlists/.current.json.incoming' '${REMOTE_ROOT}/playlists/current.json'"
+
+  # 5. Retenção no host: os KEEP mais novos, nunca o apontado.
+  "${SSH[@]}" "$HOST" "cd '${REMOTE_SNAPS}' && ls -1t | grep -v '^\\.' | grep -vx '${LOCAL_RUN}' | tail -n +${KEEP} | xargs -r rm -rf --"
+  echo "$(stamp) snapshot ${LOCAL_RUN} publicado"
+fi
+
+# 6. Dashboard, status e estado da fila: pequenos, vão sempre.
+if [ -d "${DATA_DIR}/dashboard" ]; then
+  "${RSYNC[@]}" "${DATA_DIR}/dashboard/" "${HOST}:${REMOTE_ROOT}/data/dashboard/"
+fi
+if [ -d "${DATA_DIR}/pipeline-queue" ]; then
+  "${RSYNC[@]}" --exclude 'pending/' --exclude 'running/' \
+    "${DATA_DIR}/pipeline-queue/" "${HOST}:${REMOTE_ROOT}/data/pipeline-queue/"
+fi

@@ -146,3 +146,94 @@ def test_normalize_ignores_sidecar_for_other_inputs(project_env):
 
     assert report["vod_input"] == ""
     assert report["vod_entries"] == 0
+
+
+# --- Daily só linear (IPTV_DAILY_VOD=0) e normalize do VOD no job semanal ----
+
+
+def test_linear_daily_ignores_vod_and_vod_job_normalizes_it(project_env, monkeypatch):
+    monkeypatch.setattr(pipeline, "DEFAULT_CATALOG_PERSIST_VOD", False)
+    monkeypatch.setattr(pipeline, "DEFAULT_MERGE_SPLIT_VOD", True)
+    monkeypatch.setenv("IPTV_DAILY_VOD", "0")
+    _raw("a", LIVE.format(n=1) + MOVIE.format(n=1) + MOVIE.format(n=2))
+    vod_current = pipeline.CURRENT_DIR / "vod-normalized.m3u"
+    # Inventário da semana anterior: o daily linear não pode tocá-lo.
+    vod_current.write_text("#EXTM3U\n# inventario anterior\n", encoding="utf-8")
+
+    with pipeline.pipeline_run():
+        pipeline.merge_playlists()
+        daily = pipeline.normalize_playlist()
+
+    assert daily["scope"] == "linear"
+    # Só o master entra: o VOD separado no merge fica de fora.
+    assert daily["entries_in"] == 1
+    assert daily["vod_entries"] == 0
+    assert daily["vod_input"] == ""
+    assert _urls(pipeline.CURRENT_DIR / "normalized.m3u") == [
+        "https://live1.example/canal.m3u8"
+    ]
+    assert vod_current.read_text(encoding="utf-8") == "#EXTM3U\n# inventario anterior\n"
+    report_dir = pipeline.REPORTS_DIR / pipeline.report_date_str()
+    assert not (
+        pipeline.NORMALIZED_DIR / pipeline.report_date_str() / "vod-normalized.m3u"
+    ).exists()
+
+    normalized_before = (pipeline.CURRENT_DIR / "normalized.m3u").read_text(
+        encoding="utf-8"
+    )
+    with pipeline.pipeline_run():
+        weekly = pipeline.normalize_playlist(scope="vod")
+
+    assert weekly["scope"] == "vod"
+    assert weekly["entries_in"] == 2
+    assert weekly["entries_out"] == 0
+    assert _urls(vod_current) == [
+        "https://vod.example/movie/u/p/1.mp4",
+        "https://vod.example/movie/u/p/2.mp4",
+    ]
+    # O normalize do VOD não reescreve os lineares nem o relatório do daily.
+    assert (pipeline.CURRENT_DIR / "normalized.m3u").read_text(
+        encoding="utf-8"
+    ) == normalized_before
+    assert json.loads((report_dir / "normalize.json").read_text())["scope"] == "linear"
+    assert json.loads((report_dir / "normalize-vod.json").read_text())["scope"] == "vod"
+
+
+def test_default_daily_keeps_vod_and_scope_is_validated(project_env, monkeypatch):
+    monkeypatch.delenv("IPTV_DAILY_VOD", raising=False)
+    assert pipeline.daily_includes_vod() is True
+    monkeypatch.setenv("IPTV_DAILY_VOD", "off")
+    assert pipeline.daily_includes_vod() is False
+    (pipeline.CURRENT_DIR / "master.m3u").write_text(
+        "#EXTM3U\n" + LIVE.format(n=1), encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match="scope"):
+        pipeline.normalize_playlist(scope="tudo")
+
+
+def test_linear_publish_hands_vod_merged_to_current(tmp_path):
+    snapshot = tmp_path / "staging"
+    snapshot.mkdir()
+    for name in ("normalized.m3u", pipeline.VOD_MERGED_NAME, "vod-normalized.m3u"):
+        (snapshot / name).write_text(f"#EXTM3U\n# {name} novo\n", encoding="utf-8")
+    legacy = tmp_path / "current"
+    legacy.mkdir()
+    (legacy / "vod-normalized.m3u").write_text(
+        "#EXTM3U\n# inventario\n", encoding="utf-8"
+    )
+
+    pipeline.sync_legacy_current(snapshot, legacy, include_vod=False)
+
+    assert (
+        (legacy / pipeline.VOD_MERGED_NAME)
+        .read_text(encoding="utf-8")
+        .endswith("novo\n")
+    )
+    assert (legacy / "vod-normalized.m3u").read_text(
+        encoding="utf-8"
+    ) == "#EXTM3U\n# inventario\n"
+
+    pipeline.sync_legacy_current(snapshot, legacy)
+    assert (
+        (legacy / "vod-normalized.m3u").read_text(encoding="utf-8").endswith("novo\n")
+    )

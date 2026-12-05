@@ -1,0 +1,18 @@
+# Job do pipeline StreamWorks na máquina de cálculo (laptop). Instância = job:
+# daily, full, vod, source-health, host-block, retention, backup, watchdog,
+# publish. Instalação em docs/operations/docker-local.md ("Laptop como runner").
+[Unit]
+Description=StreamWorks: job %i do pipeline
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=%h/development/streamworks/tools/ci/laptop_job.sh %i
+# Só o cliente docker herda estes valores; o peso de CPU do container vem do
+# cpu_shares do compose.laptop.yml.
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+# Daily e full passam de horas; o systemd não deve matá-los.
+TimeoutStartSec=infinity

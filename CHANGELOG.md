@@ -7,6 +7,20 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Adicionado
+
+- Operação: o pipeline pode rodar numa máquina de cálculo e publicar num host
+  separado. `deploy/docker/compose.laptop.yml` e os timers do systemd do
+  usuário (`deploy/systemd/laptop/`) disparam os jobs por
+  `tools/ci/laptop_job.sh`. `tools/ci/publish_to_host.sh` leva o snapshot ao
+  host com rename atômico e troca o `current.json` por último. Desde
+  2026-12-05 o laptop calcula e o homelab só publica.
+- Pipeline: `IPTV_DAILY_VOD=0` deixa o daily só linear. O normalize ignora o
+  VOD separado no merge, o snapshot não copia mais o inventário VOD e o
+  `vod-merged.m3u` vai para `current/`. O job semanal de VOD roda
+  `normalize --vod-only` antes de validar. Em 2026-12-05 o VOD era 3,5 M das
+  3,95 M entradas do daily.
+
 ### Corrigido
 
 - Pipeline: o merge deixa de guardar o VOD em memória. Cada entrada VOD é

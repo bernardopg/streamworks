@@ -1,0 +1,12 @@
+# watchdog do pipeline
+[Unit]
+Description=StreamWorks: watchdog do pipeline
+
+[Timer]
+OnCalendar=*-*-* 09,21:00
+# Laptop desligado ou suspenso no horário: roda ao voltar.
+Persistent=true
+Unit=streamworks-job@watchdog.service
+
+[Install]
+WantedBy=timers.target
