@@ -48,6 +48,23 @@ PROFILES_PATH = ROOT / "config" / "profiles.json"
 SNAPSHOT_CLIENT_MAX_BYTES = 64 * 1024 * 1024
 SNAPSHOT_BUDGET_WARN_BYTES = 48 * 1024 * 1024
 SNAPSHOT_BUDGET_BLOCK_BYTES = 56 * 1024 * 1024
+# Orçamento do catálogo móvel, garantido na montagem. Em 2026-12-05 o daily
+# publicou 134 mil canais e o snapshot foi a 144 MiB, sendo 134 MiB na
+# prateleira "todos" (canais sem categoria). O Android recusou o catálogo
+# inteiro e a caixa de TV de 1 GB caía por OOM com 60 MB. As prateleiras
+# nomeadas entram completas; "todos" recebe os melhores grupos até o
+# orçamento. O catálogo integral continua em /api/channel-groups (Hub).
+MOBILE_CATALOG_BUDGET_BYTES = (
+    max(1, int(os.environ.get("IPTV_MOBILE_CATALOG_BUDGET_MIB", "40"))) * 1024 * 1024
+)
+CATCH_ALL_CATEGORY = "todos"
+# Fontes por canal no catálogo móvel. Canais FAST chegam a 504 variantes
+# (uma por feed regional) e cada uma pesa ~1 KB no JSON; o app só usa algumas
+# como reserva quando a fonte falha. As variantes já vêm ordenadas por
+# qualidade, então ficam as melhores.
+MOBILE_CATALOG_MAX_VARIANTS = max(
+    1, int(os.environ.get("IPTV_MOBILE_CATALOG_MAX_VARIANTS", "4"))
+)
 
 # Campos que o cliente móvel declara em ChannelGroup/ChannelVariant
 # (apps/android/.../catalog/Models.kt). Tudo fora disso era serializado,
@@ -91,15 +108,94 @@ def _snapshot_variant(variant: object) -> object:
     return {k: v for k, v in variant.items() if k in SNAPSHOT_VARIANT_FIELDS}
 
 
-def _snapshot_group(group: dict) -> dict:
-    """Reduz um grupo ao contrato que o cliente móvel realmente lê."""
+def _snapshot_group(group: dict, max_variants: int | None = None) -> dict:
+    """Reduz um grupo ao contrato que o cliente móvel realmente lê.
+
+    Com ``max_variants``, ficam as primeiras variantes (as de melhor
+    qualidade) e a principal, e ``variant_count``/``qualities`` passam a
+    descrever o que o cliente recebe.
+    """
     out = {k: v for k, v in group.items() if k in SNAPSHOT_GROUP_FIELDS}
     if "primary" in out:
         out["primary"] = _snapshot_variant(out["primary"])
     variants = out.get("variants")
     if isinstance(variants, list):
-        out["variants"] = [_snapshot_variant(v) for v in variants]
+        kept = variants
+        if max_variants is not None and len(variants) > max_variants:
+            kept = variants[:max_variants]
+            primary = group.get("primary")
+            primary_id = primary.get("id") if isinstance(primary, dict) else None
+            if primary_id is not None and all(
+                not isinstance(v, dict) or v.get("id") != primary_id for v in kept
+            ):
+                kept = [*kept[:-1], primary]
+            out["variant_count"] = len(kept)
+            out["qualities"] = sorted(
+                {str(v.get("quality", "")) for v in kept if isinstance(v, dict)},
+                key=lambda q: -_QUALITY_RANK.get(q, 0),
+            )
+        out["variants"] = [_snapshot_variant(v) for v in kept]
     return out
+
+
+def _snapshot_json_bytes(value: object) -> int:
+    """Bytes do valor na serialização dos chunks v2 (a que o cliente baixa)."""
+    return len(
+        json.dumps(
+            value, ensure_ascii=False, separators=(",", ":"), sort_keys=True
+        ).encode("utf-8")
+    )
+
+
+def _catch_all_rank(group: dict) -> tuple[int, int, int, str]:
+    """Ordem de entrada na prateleira "todos": melhores primeiro, determinística.
+
+    Ter uma fonte de reserva conta (o canal resiste à queda de uma), mas a
+    partir de duas não: cada variante custa ~1 KB, e priorizar quem tem oito
+    deixava a prateleira com 4 mil canais em vez de 15 mil no mesmo orçamento.
+    Depois vêm qualidade e logo (o cartão sem logo é o mais pobre na TV). A
+    chave desempata para o mesmo run gerar o mesmo catálogo.
+    """
+    variants = group.get("variant_count")
+    count = min(variants, 2) if isinstance(variants, int) else 0
+    quality = _QUALITY_RANK.get(str(group.get("quality", "")), 0)
+    has_logo = 1 if group.get("logo") else 0
+    return (-count, -quality, -has_logo, str(group.get("key", "")))
+
+
+def _budget_mobile_catalog(
+    groups_by_category: dict[str, list[dict]], budget_bytes: int
+) -> tuple[dict[str, list[dict]], dict[str, int]]:
+    """Corta só a prateleira "todos" para o catálogo caber em ``budget_bytes``.
+
+    Devolve as categorias (na ordem original, "todos" reordenada por
+    qualidade quando cortada) e um resumo com o que ficou de fora.
+    """
+    catch_all = groups_by_category.get(CATCH_ALL_CATEGORY)
+    named_bytes = sum(
+        _snapshot_json_bytes(groups)
+        for category, groups in groups_by_category.items()
+        if category != CATCH_ALL_CATEGORY
+    )
+    total = len(catch_all) if isinstance(catch_all, list) else 0
+    stats = {"budget_bytes": budget_bytes, "catch_all_total": total}
+    if not isinstance(catch_all, list) or (
+        named_bytes + _snapshot_json_bytes(catch_all) <= budget_bytes
+    ):
+        stats["catch_all_published"] = total
+        return groups_by_category, stats
+    remaining = budget_bytes - named_bytes
+    kept: list[dict] = []
+    for group in sorted(catch_all, key=_catch_all_rank):
+        size = _snapshot_json_bytes(group) + 1
+        if size > remaining:
+            break
+        kept.append(group)
+        remaining -= size
+    stats["catch_all_published"] = len(kept)
+    budgeted = dict(groups_by_category)
+    budgeted[CATCH_ALL_CATEGORY] = kept
+    return budgeted, stats
 
 
 def _catalog_v2_generation(payload: dict[str, object]) -> dict[str, object]:
@@ -2431,10 +2527,16 @@ class ChannelStore:
             ):
                 return None
 
-            groups_by_category = {
-                category: [_snapshot_group(group) for group in groups]
-                for category, groups in self._by_category_groups.items()
-            }
+            groups_by_category, budget = _budget_mobile_catalog(
+                {
+                    category: [
+                        _snapshot_group(group, MOBILE_CATALOG_MAX_VARIANTS)
+                        for group in groups
+                    ]
+                    for category, groups in self._by_category_groups.items()
+                },
+                MOBILE_CATALOG_BUDGET_BYTES,
+            )
             brands_by_category = {
                 category: _brand_facets(groups)
                 for category, groups in groups_by_category.items()
@@ -2447,13 +2549,24 @@ class ChannelStore:
                     if channel.get("source")
                 }
             )
+            # Com "todos" cortada, o app mostra quantos canais ele de fato tem.
+            published_ids = {
+                str(variant.get("id"))
+                for groups in groups_by_category.values()
+                for group in groups
+                for variant in (group.get("variants") or [])
+                if isinstance(variant, dict)
+            }
+            omitted = budget["catch_all_total"] - budget["catch_all_published"]
+            channel_count = len(published_ids) if omitted else len(self._channels)
             return {
                 "contract": "streamworks_catalog_snapshot_v1",
                 "run_id": self._run_id,
+                "mobile_budget": budget,
                 "snapshot": {
                     "builtAt": int(self._mtime * 1000),
                     "sourceCount": source_count,
-                    "channelCount": len(self._channels),
+                    "channelCount": channel_count,
                     "categories": list(self._categories),
                     "groupsByCategory": groups_by_category,
                     "brandsByCategory": brands_by_category,
