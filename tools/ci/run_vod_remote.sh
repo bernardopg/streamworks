@@ -175,6 +175,18 @@ PIPELINE_STATUS="ok"
 ERROR_DETAIL=""
 
 echo "" | tee -a "$LOG_FILE"
+# Daily só linear (IPTV_DAILY_VOD=0): o merge do daily deixa o VOD em
+# current/vod-merged.m3u e este job o normaliza antes de validar. Se o arquivo
+# não for mais novo que o inventário, o inventário vigente segue valendo.
+CURRENT_PLAYLISTS="${ROOT}/playlists/current"
+if [ -f "${CURRENT_PLAYLISTS}/vod-merged.m3u" ] &&
+  [ "${CURRENT_PLAYLISTS}/vod-merged.m3u" -nt "${CURRENT_PLAYLISTS}/vod-normalized.m3u" ]; then
+  echo "── [vod-normalize] $(now '+%H:%M:%S') ──" | tee -a "$LOG_FILE"
+  if ! "$PYTHON" "$ROOT/streamworks" cli normalize --vod-only >>"$LOG_FILE" 2>&1; then
+    echo "⚠️ normalize do VOD falhou; segue com o inventário anterior" | tee -a "$LOG_FILE"
+  fi
+fi
+
 echo "── [vod] $(now '+%H:%M:%S') ──" | tee -a "$LOG_FILE"
 if "$PYTHON" "$ROOT/streamworks" cli vod "${VOD_ARGS[@]}" >>"$LOG_FILE" 2>&1; then
   echo "✅ vod concluído" | tee -a "$LOG_FILE"

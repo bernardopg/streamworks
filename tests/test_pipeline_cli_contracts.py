@@ -250,3 +250,13 @@ def test_operational_commands_are_reachable_from_the_shipped_entrypoint() -> Non
         "epgs",
     ):
         assert command in choices, f"{command} não chega ao entrypoint"
+
+
+def test_parser_routes_vod_only_normalize(monkeypatch):
+    calls: list[tuple[tuple, dict]] = []
+    monkeypatch.setattr(
+        iptv_pipeline, "normalize_playlist", lambda *a, **k: calls.append((a, k)) or {}
+    )
+    args = iptv_pipeline.build_parser().parse_args(["normalize", "--vod-only"])
+    args.func(args)
+    assert calls == [((), {"scope": "vod"})]

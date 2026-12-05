@@ -116,6 +116,61 @@ dailies saudáveis, 29% numa full, 40-74% com o homelab sobrecarregado.
 - `STREAMWORKS_HOST_BLOCK_APPLY=0` e `STREAMWORKS_SOURCE_HEALTH_APPLY=0`
   forçam o modo relatório à mão (o revive de fontes continua).
 
+## Laptop como runner, homelab como publicação (desde 2026-12-05)
+
+O homelab (Phenom II X2 de 2009, 2 núcleos, 11 GB) rodou o pipeline de
+2026-11-23 a 2026-12-05 e não aguentou o catálogo de 3,95 M entradas: daily de
+3h30 a 6h, pressão de memória "full" em 26% do tempo, OOM do container e quatro
+dailies seguidos sem publicar. O papel de cada máquina passou a ser:
+
+| Máquina | Papel | Serviços |
+| --- | --- | --- |
+| Laptop (este host) | cálculo | `unbound`, jobs por timer, `telegram-bot`, `pipeline-runner` |
+| Homelab | publicação 24 h | `control-room`, `gateway`, `unbound` |
+
+No laptop:
+
+- **Override:** `compose.laptop.yml` põe o `scheduler` (o cron) e o par
+  `control-room`/`gateway` em profiles que não sobem. Os jobs usam peso de CPU
+  baixo (`cpu_shares: 256`), então o uso interativo vence quando há disputa.
+- **Dados:** em `/mnt/devcache/streamworks/{data,playlists,logs,config}`
+  (`STREAMWORKS_*_DIR` no `.env`). O devcache é recriável e fica fora dos
+  snapshots do Timeshift; o backup semanal (`backup_state.sh`) continua valendo.
+- **Agenda:** timers do systemd do usuário em `deploy/systemd/laptop/`, com
+  `Persistent=true`: o job perdido com o laptop desligado roda ao religar. Cada
+  timer chama `tools/ci/laptop_job.sh <job>`, que faz `docker compose run` do
+  `scheduler` com o script que o cron usava. Locks, notificações e relatórios
+  não mudam.
+- **Configuração:** com `docker compose run`, o `.env` é a configuração efetiva
+  dos jobs, porque não há snapshot do ambiente do compose. É lá que ficam
+  `IPTV_WORKERS=56` (o patamar medido neste host em 2026-09: 702 streams/min,
+  contra 341 com 48) e `IPTV_DAILY_VOD=0`.
+- **Daily só linear:** o merge continua separando o VOD em `vod-merged.m3u`,
+  que o daily devolve a `current/`. O job semanal de VOD roda antes
+  `normalize --vod-only`. Os snapshots do daily não levam mais o inventário VOD.
+- **Publicação:** `tools/ci/publish_to_host.sh` roda depois de daily, full e
+  VOD, e a cada 5 minutos pelo timer `publish`. Ele copia o snapshot novo para
+  um nome temporário no host e o renomeia. Depois sincroniza o que o
+  control-room lê, troca o `current.json` por último e mantém três snapshots no
+  host. Tokens de aparelho, preferências do Hub e o `catalog.db` não são
+  tocados; o `catalog.db` fica no laptop.
+
+Instalação dos timers:
+
+```bash
+mkdir -p ~/.config/systemd/user
+ln -sf "$PWD"/deploy/systemd/laptop/streamworks-job@* ~/.config/systemd/user/
+systemctl --user daemon-reload
+for t in daily full vod source-health host-block retention backup watchdog publish; do
+  systemctl --user enable --now "streamworks-job@${t}.timer"
+done
+loginctl enable-linger "$USER"   # timers rodam sem sessão aberta
+```
+
+Rodar um job na mão: `systemctl --user start streamworks-job@daily.service`
+(log em `journalctl --user -u streamworks-job@daily`). Para devolver o pipeline
+ao homelab, desligue os timers aqui e suba lá com `--profile pipeline-host`.
+
 ## Serviços
 
 | Serviço | Função |

@@ -1,0 +1,12 @@
+# daily só linear, todo dia
+[Unit]
+Description=StreamWorks: daily só linear, todo dia
+
+[Timer]
+OnCalendar=*-*-* 04:00
+# Laptop desligado ou suspenso no horário: roda ao voltar.
+Persistent=true
+Unit=streamworks-job@daily.service
+
+[Install]
+WantedBy=timers.target

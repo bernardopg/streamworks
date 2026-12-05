@@ -1,0 +1,12 @@
+# backup do estado, semanal
+[Unit]
+Description=StreamWorks: backup do estado, semanal
+
+[Timer]
+OnCalendar=Sun *-*-* 14:00
+# Laptop desligado ou suspenso no horário: roda ao voltar.
+Persistent=true
+Unit=streamworks-job@backup.service
+
+[Install]
+WantedBy=timers.target

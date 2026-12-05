@@ -1,0 +1,29 @@
+# Papel "cálculo" na máquina de desenvolvimento (12 threads, 38 GB, NVMe).
+#
+# Desde 2026-12-05 o pipeline roda aqui e o homelab só publica (control-room,
+# gateway, unbound). O compose.yml já é dimensionado para esta máquina; este
+# override só muda o papel:
+#
+# - nada de cron no container: os jobs são timers do systemd do usuário
+#   (deploy/systemd/laptop/) que chamam tools/ci/laptop_job.sh, e este faz
+#   "docker compose run" do serviço scheduler com o script do job;
+# - control-room e gateway não sobem aqui (quem serve o catálogo é o host de
+#   publicação, alimentado por tools/ci/publish_to_host.sh);
+# - peso de CPU baixo: com disputa, o uso interativo da máquina vence; sem
+#   disputa o pipeline usa os 10 núcleos do limite.
+#
+# Uso: docker compose -f compose.yml -f compose.laptop.yml ...
+# Detalhes em docs/operations/docker-local.md, "Laptop como runner".
+services:
+  scheduler:
+    profiles: ["laptop-jobs"]
+    cpu_shares: 256
+    # O healthcheck do compose.yml procura o cron, que não roda nos jobs.
+    healthcheck:
+      disable: true
+  pipeline-runner:
+    cpu_shares: 256
+  control-room:
+    profiles: ["publish-host"]
+  gateway:
+    profiles: ["publish-host"]

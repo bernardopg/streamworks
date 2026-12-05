@@ -2351,11 +2351,15 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("normalize", help="filtra, deduplica e enriquece o master")
     p.add_argument("--input", default="")
+    p.add_argument(
+        "--vod-only",
+        action="store_true",
+        help="normaliza só o VOD separado no merge (vod-merged.m3u)",
+    )
     p.set_defaults(
-        func=lambda args: (
-            normalize_playlist(Path(args.input).expanduser())
-            if args.input
-            else normalize_playlist()
+        func=lambda args: normalize_playlist(
+            *([Path(args.input).expanduser()] if args.input else []),
+            **({"scope": "vod"} if args.vod_only else {}),
         )
     )
 
