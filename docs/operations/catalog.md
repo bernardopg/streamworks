@@ -201,6 +201,36 @@ ponteiro atual, preserve os arquivos para diagnóstico e execute uma nova rotina
 somente após corrigir a causa; não copie manualmente arquivos parciais para
 `playlists/current/`.
 
+## Catálogo móvel com orçamento fixo
+
+O catálogo que o app Android baixa (`/api/catalog-snapshot` e
+`/api/catalog-v2/*`) é um recorte do catálogo publicado, com tamanho garantido
+na montagem pelo control-room:
+
+- **prateleiras nomeadas** (Esportes, Notícias, Filmes e Séries etc.):
+  entram completas;
+- **fontes por canal:** no máximo `IPTV_MOBILE_CATALOG_MAX_VARIANTS` (padrão
+  4, as de melhor qualidade, mais a principal). Canais FAST chegavam a 504
+  variantes, de cerca de 1 KB cada;
+- **prateleira "todos"** (os canais sem categoria): entra em ordem de
+  qualidade até fechar `IPTV_MOBILE_CATALOG_BUDGET_MIB` (padrão 40). A ordem
+  vem primeiro do número de fontes, saturado em 2 (ter reserva conta), depois
+  da qualidade, depois de ter logo, e a chave desempata.
+
+O catálogo integral continua em `/api/channel-groups`, que o Hub usa. O
+resumo do corte vai em `mobile_budget` na resposta v1, e `channelCount`
+passa a contar os canais que o app recebe.
+
+Motivo: em 2026-12-05 o daily publicou 134 mil canais e o snapshot móvel foi
+a 144 MiB, sendo 134 MiB só em "todos". O app recusou o catálogo inteiro
+(teto de 64 MiB), e a caixa de TV de 1 GB já caía por falta de memória com
+60 MB. Com o orçamento, o mesmo run vira 41 MiB: as prateleiras nomeadas
+completas e 17,6 mil de 78 mil grupos em "todos", todos com duas fontes ou
+mais e logo.
+
+Passo seguinte, se o catálogo seguir crescendo: o app baixar "todos" sob
+demanda, por página (os chunks v2 já são paginados), e buscar no servidor.
+
 ## Rollback da geração servida aos clientes
 
 `catalog-rollback` desfaz a troca de modo do catálogo. Ele **não** muda o que

@@ -23,6 +23,13 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- Control-room: o catálogo do app tem orçamento garantido na montagem. As
+  prateleiras nomeadas entram completas, cada canal leva no máximo 4 fontes
+  (`IPTV_MOBILE_CATALOG_MAX_VARIANTS`) e a prateleira "todos" entra em ordem de
+  qualidade até 40 MiB (`IPTV_MOBILE_CATALOG_BUDGET_MIB`). O run de
+  2026-12-05, com 134 mil canais, gerava 144 MiB, e o Android recusava o
+  catálogo inteiro. O catálogo completo continua no Hub.
+
 - Pipeline: o merge deixa de guardar o VOD em memória. Cada entrada VOD é
   identificada no próprio merge e gravada em `vod-merged.m3u`, ao lado do
   `master.m3u`, com dedup por hash de 8 bytes; o normalize lê os dois

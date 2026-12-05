@@ -143,6 +143,16 @@ if [ -n "$LOCAL_RUN" ] && [ "$LOCAL_RUN" != "$REMOTE_RUN" ]; then
   # 5. Retenção no host: os KEEP mais novos, nunca o apontado.
   "${SSH[@]}" "$HOST" "cd '${REMOTE_SNAPS}' && ls -1t | grep -v '^\\.' | grep -vx '${LOCAL_RUN}' | tail -n +${KEEP} | xargs -r rm -rf --"
   echo "$(stamp) snapshot ${LOCAL_RUN} publicado"
+
+  # 5b. Aquece o catálogo v2: o control-room o monta em memória no primeiro
+  # pedido, e com 134 mil canais o host leva ~3 min. Sem isto, o primeiro
+  # aparelho a sincronizar estoura o prazo e mostra "servidor indisponível".
+  # O token vem do .env do próprio host e não sai de lá.
+  # shellcheck disable=SC2016
+  "${SSH[@]}" "$HOST" 'tok=$(grep -E "^IPTV_CATALOG_READ_TOKENS=" "'"${REMOTE_ROOT}"'/deploy/docker/.env" | cut -d= -f2- | tr -d "\"" | cut -d, -f1);
+    curl -s -o /dev/null -w "catálogo v2 aquecido: HTTP %{http_code} em %{time_total}s\n" --max-time 900 \
+      -H "Authorization: Bearer ${tok}" http://127.0.0.1:8472/api/catalog-v2/manifest' ||
+    echo "$(stamp) não foi possível aquecer o catálogo v2" >&2
 fi
 
 # 6. Dashboard, status e estado da fila: pequenos, vão sempre.
