@@ -3,7 +3,7 @@
 Description=StreamWorks: validação completa semanal
 
 [Timer]
-OnCalendar=Sat *-*-* 10:00
+OnCalendar=Wed *-*-* 12:00
 # Laptop desligado ou suspenso no horário: roda ao voltar.
 Persistent=true
 Unit=streamworks-job@full.service
