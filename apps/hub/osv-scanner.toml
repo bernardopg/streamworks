@@ -1,0 +1,18 @@
+# Exceções do OSV-Scanner para o bun.lock do Hub. O scanner lê este arquivo
+# por estar no mesmo diretório do lockfile. Cada exceção leva o motivo e um
+# prazo (`ignoreUntil`); vencido o prazo, o job volta a reprovar e a decisão é
+# revista.
+
+[[IgnoredVulns]]
+id = "GHSA-c6wh-w8c3-cv3g"
+ignoreUntil = 2027-03-05
+reason = """
+glob 7.2.3 só entra no build do instalador: @electron/asar 3.4.1 (fixado por
+app-builder-lib 26.18.0) e rimraf 2.6.3 (temp, via electron-winstaller). A
+linha 7 não tem correção; a primeira versão corrigida é a 14.0.6, que trocou
+a API de callback que o asar usa em promisify(glob.glob) e o rimraf chama
+direto. Forçar o glob 14 por override quebraria o empacotamento. A falha
+exige um `ignore` absoluto com chaves no caminho de `root`/`cwd`, o que não
+acontece nos caminhos fixos do build. Rever quando o electron-builder trocar
+o asar 3.
+"""

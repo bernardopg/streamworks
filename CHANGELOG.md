@@ -37,7 +37,6 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Android: as iniciais de reserva do logo ignoram palavras que começam com
   pontuação ("ESPN (1080p)" aparecia como "E(") e a contagem de variantes
   diz "1 fonte" em vez de "1 fonte(s)".
-
 - Android TV: o voltar não fechava o player, nem na tela de erro, e o D-pad
   não chegava aos controles nem aos botões de erro.
 - Android TV: caixas de 1 GB fechavam por falta de memória ao baixar o
@@ -49,6 +48,12 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   por chamada e depois reconstruía o catálogo das fontes embarcadas, com o
   indicador girando. Agora ele avisa "Sem servidor · catálogo local de
   <data>" em segundos e oferece "Tentar de novo".
+- Control-room: o catálogo do app tem orçamento garantido na montagem. As
+  prateleiras nomeadas entram completas, cada canal leva no máximo 4 fontes
+  (`IPTV_MOBILE_CATALOG_MAX_VARIANTS`) e a prateleira "todos" entra em ordem de
+  qualidade até 40 MiB (`IPTV_MOBILE_CATALOG_BUDGET_MIB`). O run de
+  2026-12-05, com 134 mil canais, gerava 144 MiB, e o Android recusava o
+  catálogo inteiro. O catálogo completo continua no Hub.
 
 - Pipeline: o merge deixa de guardar o VOD em memória. Cada entrada VOD é
   identificada no próprio merge e gravada em `vod-merged.m3u`, ao lado do
@@ -59,6 +64,11 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   (o linear mantém o ranking por completude). `IPTV_MERGE_SPLIT_VOD=0`
   restaura o caminho anterior.
 - `Entry` usa `slots`, o que reduz a memória por entrada.
+- Hub: `minimatch` fixado em `^11.0.10` (GHSA-3924-r96c-gp9w). O
+  GHSA-c6wh-w8c3-cv3g do `glob@7.2.3` fica como exceção em
+  `apps/hub/osv-scanner.toml`, com prazo até 2027-03-05: só o build do
+  instalador usa o glob 7 (asar e rimraf), e a única correção é a 14.0.6,
+  cuja API quebraria o empacotamento.
 
 ### Alterado
 
