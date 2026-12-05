@@ -35,6 +35,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -373,7 +374,11 @@ fun CategoryRail(
             Box(Modifier.size(4.dp, 17.dp).clip(RoundedCornerShape(2.dp)).background(accent))
             Text(title, color = SW.TextPrimary, style = MaterialTheme.typography.titleLarge)
         }
+        // Na TV, voltar a uma fileira pelo D-pad devolve o foco ao último
+        // cartão dela, não ao que estiver mais perto na vertical.
+        val tv = LocalFormFactor.current == FormFactor.TV
         LazyRow(
+            modifier = if (tv) Modifier.focusRestorer() else Modifier,
             contentPadding = PaddingValues(horizontal = 18.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {

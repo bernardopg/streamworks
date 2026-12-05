@@ -25,7 +25,7 @@ completo (trilho, overscan, escala por largura, tipografia) no [plano](../../doc
 - [ ] Escala de medidas e tipografia derivada da largura (960 dp e 1280 dp com o mesmo enquadramento).
 - [x] Herói em layout de TV (`HeroTv`): logo à direita, texto e ações à esquerda, no topo da tela. O auto-avanço pausa com foco e fica desligado no tier `LOW`, onde também não há crossfade (`heroAutoAdvance`).
 - [ ] Fileiras horizontais (`LazyRow`) de cartões 16:9 com "agora/a seguir" quando houver EPG; cartão focado sempre inteiro na tela.
-- [ ] Foco inicial no "Assistir" do herói; cada fileira lembra o último item (`focusRestorer`). Feito: o foco inicial vai ao "Assistir", uma vez por sessão, sem roubar o foco quando a lista rola. Falta o `focusRestorer` por fileira.
+- [x] Foco inicial no "Assistir" do herói; cada fileira lembra o último item (`focusRestorer`). O foco inicial vai ao "Assistir", uma vez por sessão, sem roubar o foco quando a lista rola. Conferido na caixa em 2026-12-05: descer para Esportes, andar três cartões e subir devolve o foco ao cartão de antes em "Em Destaque".
 - [x] Voltar na raiz pede confirmação ("Aperte voltar de novo para sair", 3 s). Com uma categoria aberta, o voltar volta a "Todos".
 - [ ] Capturas antes/depois em 960×540 e 1280×720 dp.
 
@@ -49,3 +49,10 @@ favorito) e sem a linha de subtítulo; o contorno de foco ganhou folga para
 não cortar o título. As iniciais de reserva ignoram palavras que começam
 com pontuação ("ESPN (1080p)" virava "E(") e a contagem diz "1 fonte" em
 vez de "1 fonte(s)". Medições na [ATV-09](ATV-09-perf-memory-1gb.md).
+
+Andamento (2026-12-05, depois do catálogo com orçamento): na tela inicial
+as fileiras não repetem os canais de "Em Destaque", e o chip "Todos" mostra
+os canais publicados (46006), não a soma das categorias (83066). Faltam o
+trilho lateral, a escala por largura, as fileiras 16:9 com EPG e as
+capturas antes e depois.
+

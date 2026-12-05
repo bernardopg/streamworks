@@ -16,6 +16,11 @@ import com.streamworks.android.ui.LocalDeviceProfile
 import com.streamworks.android.ui.StreamworksRoot
 import com.streamworks.android.ui.StreamworksTheme
 import com.streamworks.android.ui.resolveDeviceProfile
+import com.streamworks.android.ui.DeviceTier
+import coil3.ImageLoader
+import coil3.compose.setSingletonImageLoaderFactory
+import coil3.memory.MemoryCache
+import coil3.request.allowRgb565
 
 @Composable
 fun StreamworksApp(
@@ -27,6 +32,8 @@ fun StreamworksApp(
         BoxWithConstraints {
             val context = LocalContext.current
             val profile = resolveDeviceProfile(context, maxWidth.value.toInt())
+            val lowTier = profile.tier == DeviceTier.LOW
+            setSingletonImageLoaderFactory { ctx -> logoImageLoader(ctx, lowTier) }
             // Na TV todo clickable ganha um véu de foco visível para o D-pad;
             // no celular a indicação do tema (ripple) continua a mesma.
             val formFactor = remember(context) { resolveFormFactor(context) }
@@ -49,3 +56,20 @@ fun StreamworksApp(
         }
     }
 }
+
+
+/**
+ * No tier LOW (caixa MXQ, Mali-400, 1 GB) os logos usam RGB_565 quando não
+ * têm transparência, o que corta pela metade o bitmap que vai para a GPU a
+ * cada fileira nova, e o cache de memória fica em 15% do heap em vez de 25%.
+ */
+private fun logoImageLoader(context: coil3.PlatformContext, lowTier: Boolean): ImageLoader =
+    ImageLoader.Builder(context)
+        .apply {
+            if (lowTier) {
+                allowRgb565(true)
+                memoryCache { MemoryCache.Builder().maxSizePercent(context, 0.15).build() }
+            }
+        }
+        .build()
+

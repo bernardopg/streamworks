@@ -238,6 +238,22 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
         DiagnosticsLogger.log("ui", "search_closed")
     }
 
+    private var homeRailsFor: CatalogSnapshot? = null
+    private var homeRailsCache: Map<String, List<ChannelGroup>> = emptyMap()
+
+    /**
+     * Fileiras da tela inicial sem os canais já mostrados em "Em Destaque".
+     * Guardado por snapshot: filtrar dezenas de milhares de grupos a cada
+     * recomposição pesa na caixa de 1 GB.
+     */
+    fun homeRails(snap: CatalogSnapshot): Map<String, List<ChannelGroup>> {
+        if (homeRailsFor !== snap) {
+            homeRailsCache = withoutFeaturedRepeats(snap.groupsByCategory)
+            homeRailsFor = snap
+        }
+        return homeRailsCache
+    }
+
     /** Itens do hero = grupos da categoria "destaque". */
     fun heroItems(snap: CatalogSnapshot): List<ChannelGroup> =
         snap.groupsByCategory["destaque"].orEmpty()

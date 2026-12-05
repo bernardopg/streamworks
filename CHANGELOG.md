@@ -37,6 +37,13 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Android: as iniciais de reserva do logo ignoram palavras que começam com
   pontuação ("ESPN (1080p)" aparecia como "E(") e a contagem de variantes
   diz "1 fonte" em vez de "1 fonte(s)".
+- Android: o chip "Todos" mostrava a soma das categorias (83066), que conta
+  várias vezes o canal presente em mais de uma; agora mostra o mesmo número
+  do cabeçalho (46006). Na tela inicial, Esportes, Notícias e Filmes não
+  repetem mais os canais da fileira "Em Destaque".
+- Android: a falha de reprodução mostra um texto curto ("A fonte respondeu,
+  mas não entregou vídeo") em vez da mensagem crua do ExoPlayer com a lista
+  de extratores. O código do erro continua no log de diagnóstico.
 - Android TV: o voltar não fechava o player, nem na tela de erro, e o D-pad
   não chegava aos controles nem aos botões de erro.
 - Android TV: caixas de 1 GB fechavam por falta de memória ao baixar o
@@ -78,6 +85,10 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   sem botão de favorito e sem linha de subtítulo. Na caixa MXQ, o tempo de
   GPU por quadro caiu de 22 ms para 11 ms no p50 e os quadros lentos de
   100% para 48%.
+- Android TV: cada fileira lembra o último cartão focado (`focusRestorer`);
+  voltar a ela pelo D-pad devolve o foco a ele. No tier `LOW` os logos usam
+  RGB_565 quando não têm transparência e o cache de memória do Coil fica em
+  15% do heap.
 
 - Cobertura do backend (`src/`) em 100% de linhas e branches. Os testes novos
   conferem o efeito de cada ramo (log, estado, arquivo, resposta HTTP). Os
