@@ -364,3 +364,110 @@ def test_catalog_v2_concurrent_requests_build_once(monkeypatch):
     second.join(5)
     assert builds == ["r1"]
     assert [r["run_id"] for r in results] == ["r1", "r1"]
+
+
+# --- Orçamento do catálogo móvel ---------------------------------------------
+
+
+def _group(key: str, *, variants: int = 1, quality: str = "SD", logo: str = "") -> dict:
+    return {
+        "key": key,
+        "display_name": key,
+        "quality": quality,
+        "logo": logo,
+        "variant_count": variants,
+        "variants": [
+            {"id": f"{key}-{i}", "url": f"https://x.invalid/{key}/{i}"}
+            for i in range(variants)
+        ],
+    }
+
+
+def test_mobile_budget_keeps_small_catalog_untouched():
+    groups = {"noticias": [_group("a")], "todos": [_group("b"), _group("c")]}
+    budgeted, stats = crs._budget_mobile_catalog(groups, 10 * 1024 * 1024)
+    assert budgeted is groups
+    assert stats == {
+        "budget_bytes": 10 * 1024 * 1024,
+        "catch_all_total": 2,
+        "catch_all_published": 2,
+    }
+
+
+def test_mobile_budget_cuts_only_catch_all_and_keeps_the_best():
+    named = [_group(f"n{i}") for i in range(3)]
+    catch_all = [_group(f"t{i:03d}") for i in range(200)]
+    catch_all.append(_group("popular", variants=6))
+    catch_all.append(_group("fhd", quality="FHD", logo="https://x.invalid/l.png"))
+    groups = {"noticias": named, "todos": catch_all}
+    named_bytes = crs._snapshot_json_bytes(named)
+    budget = named_bytes + crs._snapshot_json_bytes(catch_all) // 3
+
+    budgeted, stats = crs._budget_mobile_catalog(groups, budget)
+
+    # Prateleira nomeada inteira; "todos" cortada e dentro do orçamento.
+    assert budgeted["noticias"] == named
+    kept = budgeted["todos"]
+    assert 0 < len(kept) < len(catch_all)
+    assert named_bytes + crs._snapshot_json_bytes(kept) <= budget
+    assert stats["catch_all_total"] == len(catch_all)
+    assert stats["catch_all_published"] == len(kept)
+    # Mais fontes primeiro, depois qualidade; o resto em ordem de chave.
+    assert [g["key"] for g in kept[:2]] == ["popular", "fhd"]
+    assert [g["key"] for g in kept[2:5]] == ["t000", "t001", "t002"]
+    # Determinístico: mesmo run, mesmo catálogo.
+    assert crs._budget_mobile_catalog(groups, budget)[0]["todos"] == kept
+
+
+def test_mobile_budget_without_catch_all_category():
+    groups = {"noticias": [_group("a")]}
+    budgeted, stats = crs._budget_mobile_catalog(groups, 1)
+    assert budgeted is groups
+    assert stats["catch_all_total"] == 0
+
+
+def test_mobile_budget_one_byte_short_keeps_every_group_that_fits():
+    named = [_group("n")]
+    catch_all = [_group("a"), _group("b")]
+    budget = crs._snapshot_json_bytes(named) + crs._snapshot_json_bytes(catch_all) - 1
+    budgeted, stats = crs._budget_mobile_catalog(
+        {"noticias": named, "todos": catch_all}, budget
+    )
+    # Os colchetes da lista são o byte que falta; todos os grupos cabem.
+    assert [g["key"] for g in budgeted["todos"]] == ["a", "b"]
+    assert stats["catch_all_published"] == 2
+
+
+def test_snapshot_group_caps_variants_and_keeps_primary():
+    variants = [
+        {"id": f"v{i}", "quality": q, "url": f"https://x.invalid/{i}", "catalog": {}}
+        for i, q in enumerate(["FHD", "HD", "HD", "SD", "SD", "SD"])
+    ]
+    group = {
+        "key": "k",
+        "variant_count": 6,
+        "qualities": ["FHD", "HD", "SD"],
+        "primary": variants[5],
+        "variants": variants,
+        "logo_candidates": ["x"],
+    }
+
+    capped = crs._snapshot_group(group, 3)
+
+    # Melhores primeiro; a principal entra no lugar da última se ficaria fora.
+    assert [v["id"] for v in capped["variants"]] == ["v0", "v1", "v5"]
+    assert capped["variant_count"] == 3
+    assert capped["qualities"] == ["FHD", "HD", "SD"]
+    assert "catalog" not in capped["variants"][0]
+    assert "logo_candidates" not in capped
+    # Principal já entre as melhores: nada é trocado.
+    group["primary"] = variants[1]
+    assert [v["id"] for v in crs._snapshot_group(group, 3)["variants"]] == [
+        "v0",
+        "v1",
+        "v2",
+    ]
+    # Sem teto, o grupo segue íntegro.
+    uncapped = crs._snapshot_group(group)
+    assert uncapped["variant_count"] == 6
+    assert len(uncapped["variants"]) == 6
