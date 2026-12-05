@@ -7,6 +7,8 @@ antes de servir a playlist ao cliente.
 
 from __future__ import annotations
 
+import threading
+
 import errno
 import hashlib
 import json
@@ -196,11 +198,18 @@ def test_catalog_metadata_swallows_catalog_failures(snapshot_env, monkeypatch):
 def test_catalog_v2_generation_is_cached_and_bounded_by_run(monkeypatch):
     store = crs.ChannelStore()
     runs = ["r1", "r1", "r2", "r3"]
-    monkeypatch.setattr(
-        crs.ChannelStore,
-        "published_catalog_snapshot",
-        lambda _self: {"run_id": runs.pop(0) if runs else "r3", "groups": []},
-    )
+
+    def fake_refresh(self):
+        self._run_id = runs.pop(0) if runs else "r3"
+
+    snapshots: list[str] = []
+
+    def fake_snapshot(self):
+        snapshots.append(str(self._run_id))
+        return {"run_id": self._run_id, "groups": []}
+
+    monkeypatch.setattr(crs.ChannelStore, "refresh", fake_refresh)
+    monkeypatch.setattr(crs.ChannelStore, "published_catalog_snapshot", fake_snapshot)
     generated: list[str] = []
 
     def fake_generation(payload):
@@ -212,6 +221,8 @@ def test_catalog_v2_generation_is_cached_and_bounded_by_run(monkeypatch):
     assert store.published_catalog_v2()["run_id"] == "r1"
     assert store.published_catalog_v2()["run_id"] == "r1"
     assert generated == ["r1"]
+    # Run já montado: o manifesto não remonta o snapshot v1 (5–9 s no host).
+    assert snapshots == ["r1"]
 
     store.published_catalog_v2()
     store.published_catalog_v2()
@@ -314,3 +325,42 @@ def test_main_reraises_bind_errors_that_are_not_port_in_use(monkeypatch):
 def test_process_rss_is_reported_in_mib(monkeypatch):
     monkeypatch.setattr(crs.sys, "platform", "linux")
     assert crs._process_rss_mib() > 0
+
+
+def test_catalog_v2_concurrent_requests_build_once(monkeypatch):
+    store = crs.ChannelStore()
+    monkeypatch.setattr(
+        crs.ChannelStore, "refresh", lambda self: setattr(self, "_run_id", "r1")
+    )
+    monkeypatch.setattr(
+        crs.ChannelStore,
+        "published_catalog_snapshot",
+        lambda self: {"run_id": "r1", "groups": []},
+    )
+    started = threading.Event()
+    release = threading.Event()
+    builds: list[str] = []
+
+    def slow_generation(payload):
+        builds.append(str(payload["run_id"]))
+        started.set()
+        release.wait(5)
+        return {"run_id": payload["run_id"], "chunks": {}}
+
+    monkeypatch.setattr(crs, "_catalog_v2_generation", slow_generation)
+    results: list[object] = []
+    first = threading.Thread(
+        target=lambda: results.append(store.published_catalog_v2())
+    )
+    first.start()
+    assert started.wait(5)
+    # Segundo aparelho chega com a montagem em curso: espera e reaproveita.
+    second = threading.Thread(
+        target=lambda: results.append(store.published_catalog_v2())
+    )
+    second.start()
+    release.set()
+    first.join(5)
+    second.join(5)
+    assert builds == ["r1"]
+    assert [r["run_id"] for r in results] == ["r1", "r1"]
