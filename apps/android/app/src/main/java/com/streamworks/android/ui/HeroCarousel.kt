@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -42,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -381,5 +383,202 @@ fun HeroCompact(
                 }
             }
         }
+    }
+}
+
+// ---- Hero da TV (10-foot) -------------------------------------------------
+
+/** Proporção do herói da TV: ~330 dp de altura em 1280 dp, ~240 dp em 960 dp. */
+internal const val TV_HERO_ASPECT = 3.6f
+
+/**
+ * Auto-avanço do herói: nunca no tier `LOW` (a caixa de 1 GB gasta quadros
+ * no crossfade e o canal troca sob o olhar de quem lê), nunca com foco ou
+ * toque dentro dele e só com mais de um destaque (ATV-05).
+ */
+internal fun heroAutoAdvance(tier: DeviceTier, poolSize: Int, focusInside: Boolean, pressed: Boolean): Boolean =
+    tier != DeviceTier.LOW && poolSize > 1 && !focusInside && !pressed
+
+/**
+ * Herói da TV (ATV-05): texto e ações à esquerda, logo à direita, largura
+ * inteira da área segura. No celular o [HeroCompact] espremia logo e texto
+ * numa coluna e alinhava tudo à direita, com o meio vazio na tela de 16:9.
+ *
+ * `requestInitialFocus` é consumido uma vez: o D-pad começa no "Assistir"
+ * em vez do botão de menu, sem roubar o foco quando a lista rola e o item
+ * volta à composição.
+ */
+@Composable
+fun HeroTv(
+    items: List<ChannelGroup>,
+    isFavorite: (String) -> Boolean,
+    onPlay: (ChannelGroup) -> Unit,
+    onToggleFavorite: (ChannelGroup) -> Unit,
+    requestInitialFocus: androidx.compose.runtime.MutableState<Boolean>,
+    modifier: Modifier = Modifier,
+) {
+    if (items.isEmpty()) return
+    val profile = LocalDeviceProfile.current
+    val pool = remember(items) { items.take(5) }
+    var index by remember(pool) { mutableIntStateOf(0) }
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    var focusInside by remember { mutableStateOf(false) }
+    val playFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+
+    LaunchedEffect(pool, pressed, focusInside, profile.tier) {
+        if (!heroAutoAdvance(profile.tier, pool.size, focusInside, pressed)) return@LaunchedEffect
+        while (true) {
+            delay(7000)
+            index = (index + 1) % pool.size
+        }
+    }
+    LaunchedEffect(Unit) {
+        if (requestInitialFocus.value) {
+            requestInitialFocus.value = false
+            androidx.compose.runtime.withFrameNanos { }
+            runCatching { playFocus.requestFocus() }
+        }
+    }
+
+    val current = pool[index.coerceIn(0, pool.lastIndex)]
+    val brand = SW.brandColors(current.key)
+
+    Box(
+        modifier
+            .fillMaxWidth()
+            .aspectRatio(TV_HERO_ASPECT)
+            .clip(RoundedCornerShape(22.dp))
+            .onFocusChanged { focusInside = it.hasFocus }
+            .pressTracking(interaction),
+    ) {
+        // No LOW não há crossfade: troca seca, sem compor duas camadas.
+        if (profile.tier == DeviceTier.LOW) {
+            HeroTvBackdrop(current, brand, profile)
+        } else {
+            Crossfade(targetState = current, animationSpec = tween(500), label = "heroTv") { g ->
+                HeroTvBackdrop(g, SW.brandColors(g.key), profile)
+            }
+        }
+
+        Row(
+            Modifier.fillMaxSize().padding(horizontal = 36.dp, vertical = 24.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(32.dp),
+        ) {
+            Column(
+                Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    "EM DESTAQUE",
+                    color = SW.VioletSoft,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    current.display_name,
+                    color = SW.TextPrimary,
+                    style = MaterialTheme.typography.displaySmall,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    QualityBadge(current.quality)
+                    Text(
+                        listOf(current.brand, current.group, "${current.variant_count} fonte(s)")
+                            .filter { it.isNotBlank() }.distinct().joinToString("  ·  "),
+                        color = SW.TextSecondary,
+                        style = MaterialTheme.typography.bodyLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(SW.Violet)
+                            .focusRequester(playFocus)
+                            .focusHalo(12)
+                            .clickable { onPlay(current) }
+                            .padding(horizontal = 26.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+                        Text("Assistir", color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    }
+                    Box(
+                        Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .glassSurface(24)
+                            .focusHalo(24)
+                            .clickable { onToggleFavorite(current) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        val fav = isFavorite(current.primary.id)
+                        Icon(
+                            if (fav) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                            contentDescription = "Favorito",
+                            tint = if (fav) SW.Rose else SW.TextPrimary,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                }
+                if (pool.size > 1) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    pool.forEachIndexed { i, _ ->
+                        Box(
+                            Modifier
+                                .size(if (i == index) 22.dp else 7.dp, 3.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(if (i == index) SW.VioletSoft else SW.TextFaint),
+                        )
+                    }
+                }
+            }
+            Box(
+                Modifier
+                    .fillMaxHeight()
+                    .aspectRatio(1f)
+                    .clip(RoundedCornerShape(20.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                ChannelLogo(
+                    current.logo,
+                    current.display_name,
+                    current.key,
+                    Modifier.fillMaxSize(),
+                    fallbackLogos = current.variants.map { it.logo },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HeroTvBackdrop(g: ChannelGroup, brand: List<Color>, profile: DeviceProfile) {
+    Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(brand.reversed())))
+        if (profile.richBackdrop && g.logo.startsWith("http")) {
+            AsyncImage(
+                model = g.logo,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize().blur(profile.heroBlurRadius.dp),
+            )
+        }
+        // Texto à esquerda sobre fundo escuro; a cor da marca aparece à direita.
+        Box(
+            Modifier.fillMaxSize().background(
+                Brush.horizontalGradient(
+                    0f to SW.Ink,
+                    0.45f to Color(0xCC06060B),
+                    1f to Color(0x3306060B),
+                ),
+            ),
+        )
     }
 }

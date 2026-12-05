@@ -26,7 +26,7 @@ internal object ServerReachability {
             continuation.invokeOnCancellation { call.cancel() }
             call.enqueue(object : Callback {
                 override fun onFailure(call: Call, e: IOException) {
-                    continuation.resume("Servidor não alcançado · verifique DNS, VPN e endereço")
+                    continuation.resume(serverFailureLabel(e))
                 }
                 override fun onResponse(call: Call, response: Response) {
                     response.use { continuation.resume(serverResponseLabel(it.code)) }
@@ -42,4 +42,15 @@ internal fun serverResponseLabel(code: Int): String = when (code) {
     401, 403 -> "Servidor respondeu HTTP $code · autenticação/permissão necessária"
     in 300..399 -> "Servidor respondeu HTTP $code · confirme o endereço sem redirecionamento"
     else -> "Servidor respondeu HTTP $code · serviço indisponível ou rota incorreta"
+}
+
+/**
+ * Falha antes de qualquer resposta. Certificado recusado ganha mensagem
+ * própria (ATV-10): no Android 7 a causa costuma ser a raiz que falta, e
+ * "verifique DNS e VPN" mandava o usuário procurar no lugar errado.
+ */
+internal fun serverFailureLabel(error: IOException): String = when (error) {
+    is javax.net.ssl.SSLException ->
+        "Certificado do servidor recusado · use um certificado de autoridade conhecida (ex.: Let's Encrypt)"
+    else -> "Servidor não alcançado · verifique DNS, VPN e endereço"
 }

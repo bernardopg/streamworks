@@ -7,6 +7,7 @@ import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.material3.DrawerValue
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import kotlinx.coroutines.launch
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
@@ -64,6 +65,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalView
 import androidx.media3.exoplayer.ExoPlayer
@@ -97,6 +104,18 @@ fun StreamworksRoot(vm: CatalogViewModel, isInPip: Boolean = false) {
     val remoteDestination by vm.remoteDestination.collectAsStateWithLifecycle()
     val playback = rememberPlaybackController()
     val activity = LocalActivity.current
+    val tvRoot = LocalFormFactor.current == FormFactor.TV
+    val backDispatcher = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+    // TV: o BACK vai sempre para os BackHandlers, em ordem. Sem isto o
+    // Compose transforma o BACK em "sair do foco" (FocusDirection.Exit)
+    // quando há item focado: o primeiro voltar sumia sem efeito visível, na
+    // raiz eram precisos três para sair e, no player, o foco saía do botão
+    // em vez de esconder os controles (visto na caixa em 2026-12-04).
+    fun routeTvBack(event: androidx.compose.ui.input.key.KeyEvent): Boolean {
+        if (event.key != androidx.compose.ui.input.key.Key.Back) return false
+        if (event.type == androidx.compose.ui.input.key.KeyEventType.KeyUp) backDispatcher?.onBackPressed()
+        return true
+    }
 
     BackHandler(enabled = !isInPip && nowPlaying != null) {
         playback.stopAndClear()
@@ -123,7 +142,8 @@ fun StreamworksRoot(vm: CatalogViewModel, isInPip: Boolean = false) {
     Box(
         Modifier
             .fillMaxSize()
-            .background(SW.appBackground),
+            .background(SW.appBackground)
+            .then(if (tvRoot) Modifier.onPreviewKeyEvent(::routeTvBack) else Modifier),
     ) {
         val snap = snapshot
         // Ficha ou player abertos por cima: ao fechar, o foco volta ao cartão.
@@ -143,6 +163,7 @@ fun StreamworksRoot(vm: CatalogViewModel, isInPip: Boolean = false) {
                 controlRoomUrl,
                 catalogTokenConfigured,
                 endpointError,
+                overlayOpen = details != null || nowPlaying != null || remoteDestination != null,
             )
         } }
 
@@ -170,6 +191,9 @@ fun StreamworksRoot(vm: CatalogViewModel, isInPip: Boolean = false) {
                     ?.toList()
                     ?: emptyList()
             }
+            // Zapping (ATV-06): cima/baixo e CH+/CH- andam pela categoria do canal.
+            val zapList = remember(req.group.key, snap) { zapCandidates(snap?.groupsByCategory, req.group) }
+            val zapIndex = zapIndex(zapList, req.group)
             PlayerOverlay(
                 controller = playback.require(),
                 isInPip = isInPip,
@@ -184,6 +208,10 @@ fun StreamworksRoot(vm: CatalogViewModel, isInPip: Boolean = false) {
                 isRelatedFavorite = { g -> favorites.any { it.id == g.primary.id } },
                 onToggleRelatedFavorite = { g -> vm.toggleFavorite(g.primary.toChannel()) },
                 onPlayRelated = { g -> vm.play(g) },
+                onZap = if (zapList.isEmpty()) null else ({ delta ->
+                    zapTarget(zapList, req.group, delta)?.let(vm::play)
+                }),
+                zapPosition = if (zapIndex >= 0) zapIndex to zapList.size else null,
             )
         }
     }
@@ -199,6 +227,7 @@ private fun CatalogScreen(
     controlRoomUrl: String,
     catalogTokenConfigured: Boolean,
     endpointError: String?,
+    overlayOpen: Boolean = false,
 ) {
     val selectedCategory by vm.selectedCategory.collectAsStateWithLifecycle()
     val selectedSection by vm.selectedSection.collectAsStateWithLifecycle()
@@ -224,6 +253,25 @@ private fun CatalogScreen(
     val syncing = progress.phase == SyncPhase.FETCHING || progress.phase == SyncPhase.BUILDING
     val columns = LocalDeviceProfile.current.posterColumns
     val profile = LocalDeviceProfile.current
+    val tv = LocalFormFactor.current == FormFactor.TV
+    // Consumido pelo herói da TV na primeira vez que ele aparece (ATV-05).
+    val heroInitialFocus = rememberSaveable { mutableStateOf(true) }
+
+    // Raiz da TV (ATV-05): voltar com uma categoria aberta volta a "Todos";
+    // sem nada aberto, pede um segundo voltar antes de sair do app. Os
+    // handlers deste nível são registrados depois dos do player e da ficha,
+    // então todos exigem que nenhum overlay esteja aberto, senão o voltar
+    // agiria no catálogo escondido atrás do player.
+    var exitArmed by remember { mutableStateOf(false) }
+    LaunchedEffect(exitArmed) {
+        if (exitArmed) {
+            kotlinx.coroutines.delay(TV_EXIT_CONFIRM_MS)
+            exitArmed = false
+        }
+    }
+    BackHandler(enabled = tv && !overlayOpen && !exitArmed) {
+        if (selectedCategory != null) vm.selectCategory(null) else exitArmed = true
+    }
     ModalNavigationDrawer(
         drawerState = drawer,
         gesturesEnabled = !searchOpen && !settingsOpen,
@@ -243,7 +291,7 @@ private fun CatalogScreen(
         },
     ) {
     Box(Modifier.fillMaxSize()) {
-        BackHandler(enabled = homeFocus != null) { vm.selectCategory(null) }
+        BackHandler(enabled = !overlayOpen && homeFocus != null) { vm.selectCategory(null) }
         PullToRefreshBox(
             isRefreshing = syncing,
             onRefresh = vm::sync,
@@ -271,8 +319,16 @@ private fun CatalogScreen(
             )
             }
 
+            if (!searchOpen && progress.phase == SyncPhase.ERROR) item(key = "sync-error") {
+                SyncErrorBanner(progress, snap.builtAt, onRetry = vm::sync)
+            }
+
             if (!searchOpen) {
-                homeContent(vm, snap, selectedCategory, selectedSection, homeFocus, favorites, history, syncing, columns, profile)
+                homeContent(
+                    vm, snap, selectedCategory, selectedSection, homeFocus, favorites, history, syncing, columns, profile,
+                    tv = tv,
+                    heroInitialFocus = heroInitialFocus,
+                )
             } else {
                 searchContent(vm, query, qualityFilter, searchHistory, searchResults)
             }
@@ -292,19 +348,32 @@ private fun CatalogScreen(
                 onClose = vm::closeSearch,
             )
         }
-        BackHandler(enabled = searchOpen, onBack = vm::closeSearch)
+        BackHandler(enabled = !overlayOpen && searchOpen, onBack = vm::closeSearch)
 
         AnimatedVisibility(
             visible = settingsOpen,
             enter = fadeIn() + slideInVertically { it / 4 },
             exit = fadeOut() + slideOutVertically { it / 4 },
         ) {
+            // ATV-11: a tela de conexões é desenhada sobre o catálogo. Sem
+            // pedir o foco e sem prendê-lo, as setas andavam pelos cartões
+            // escondidos e nada aqui era alcançável pelo controle.
+            val settingsFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+            val settingsInput = androidx.compose.ui.platform.LocalInputModeManager.current
+            LaunchedEffect(Unit) {
+                if (tv || settingsInput.inputMode == androidx.compose.ui.input.InputMode.Keyboard) {
+                    androidx.compose.runtime.withFrameNanos { }
+                    runCatching { settingsFocus.requestFocus() }
+                }
+            }
             Box(
                 Modifier
                     .fillMaxSize()
                     .background(SW.Ink)
                     .safeAreaPadding()
                     .imePadding()
+                    .focusProperties { onExit = { cancelFocusChange() } }
+                    .focusGroup()
                     .verticalScroll(rememberScrollState())
                     .padding(24.dp),
             ) {
@@ -331,6 +400,8 @@ private fun CatalogScreen(
                                 .size(44.dp)
                                 .clip(CircleShape)
                                 .background(SW.GlassFill)
+                                .focusRequester(settingsFocus)
+                                .focusHalo(22)
                                 .clickable { settingsOpen = false },
                             contentAlignment = Alignment.Center,
                         ) {
@@ -355,8 +426,25 @@ private fun CatalogScreen(
                 }
             }
         }
-        BackHandler(enabled = settingsOpen) { settingsOpen = false }
-        BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
+        BackHandler(enabled = !overlayOpen && settingsOpen) { settingsOpen = false }
+        BackHandler(enabled = !overlayOpen && drawer.isOpen) { scope.launch { drawer.close() } }
+
+        AnimatedVisibility(
+            visible = exitArmed,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.BottomCenter).safeAreaPadding().padding(bottom = 12.dp),
+        ) {
+            Text(
+                "Aperte voltar de novo para sair",
+                color = SW.TextPrimary,
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(androidx.compose.ui.graphics.Color(0xE60D0D18))
+                    .padding(horizontal = 18.dp, vertical = 10.dp),
+            )
+        }
     }
     }
 }

@@ -1,7 +1,7 @@
 ---
 id: ATV-05
 title: "Tela inicial 10-foot: trilho de navegação, herói e fileiras"
-status: To Do
+status: In Progress
 assignee: bernardopg
 parent: ATV-00
 priority: High
@@ -21,12 +21,12 @@ completo (trilho, overscan, escala por largura, tipografia) no [plano](../../doc
 
 - [ ] Usar os componentes e tokens do design system v2 ([UX-02](UX-02-design-system-v2.md)) na densidade `tv`; nada de componente exclusivo da TV sem motivo.
 - [ ] Trilho de navegação lateral na TV (Início, Ao vivo, Filmes, Séries, Favoritos, Buscar, Configurações), recolhido em ícones e expandido com foco.
-- [ ] Área segura: 48 dp nas laterais e 27 dp em cima e embaixo; fundos podem sangrar.
+- [x] Área segura: 48 dp nas laterais e 27 dp em cima e embaixo, aplicada no `safeAreaPadding` só na TV.
 - [ ] Escala de medidas e tipografia derivada da largura (960 dp e 1280 dp com o mesmo enquadramento).
-- [ ] Herói em layout de TV (imagem à direita, texto e ações à esquerda); auto-avanço pausado com foco e desligado no tier `LOW`.
+- [x] Herói em layout de TV (`HeroTv`): logo à direita, texto e ações à esquerda, no topo da tela. O auto-avanço pausa com foco e fica desligado no tier `LOW`, onde também não há crossfade (`heroAutoAdvance`).
 - [ ] Fileiras horizontais (`LazyRow`) de cartões 16:9 com "agora/a seguir" quando houver EPG; cartão focado sempre inteiro na tela.
-- [ ] Foco inicial no "Assistir" do herói; cada fileira lembra o último item (`focusRestorer`).
-- [ ] Voltar na raiz pede confirmação ("Aperte voltar de novo para sair").
+- [ ] Foco inicial no "Assistir" do herói; cada fileira lembra o último item (`focusRestorer`). Feito: o foco inicial vai ao "Assistir", uma vez por sessão, sem roubar o foco quando a lista rola. Falta o `focusRestorer` por fileira.
+- [x] Voltar na raiz pede confirmação ("Aperte voltar de novo para sair", 3 s). Com uma categoria aberta, o voltar volta a "Todos".
 - [ ] Capturas antes/depois em 960×540 e 1280×720 dp.
 
 ## Critérios de aceite
@@ -36,3 +36,9 @@ completo (trilho, overscan, escala por largura, tipografia) no [plano](../../doc
 - [ ] Nenhuma tela do celular muda (snapshots).
 
 Andamento (2026-12-04, na ATV-03): o herói já pausa enquanto há foco dentro dele e o D-pad chega direto ao "Assistir". Falta o layout de TV e desligar o auto-avanço no tier `LOW`.
+
+Andamento (2026-12-04, PR da ATV-06/07/10): herói de TV, área segura e
+confirmação de saída feitos e conferidos na caixa MXQ. Faltam o trilho
+lateral, a escala por largura, as fileiras 16:9 com EPG, o `focusRestorer`
+por fileira e as capturas antes e depois.
+
