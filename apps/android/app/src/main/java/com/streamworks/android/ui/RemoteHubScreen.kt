@@ -2,143 +2,544 @@ package com.streamworks.android.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.lifecycle.repeatOnLifecycle
 import coil3.compose.AsyncImage
 import com.streamworks.android.catalog.ChannelGroup
 import com.streamworks.android.data.VodTitle
 
+/**
+ * Cinema e Estatísticas, as duas telas que leem o servidor além do catálogo.
+ * Só leitura: o app não dispara operações do pipeline.
+ */
 @Composable
-internal fun RemoteHubScreen(base: String, operations: Boolean, onClose: () -> Unit, onPlay: (ChannelGroup) -> Unit) {
+internal fun RemoteHubScreen(
+    base: String,
+    destination: String,
+    onClose: () -> Unit,
+    onPlay: (ChannelGroup) -> Unit,
+    active: Boolean = true,
+) {
     val vm: RemoteHubViewModel = viewModel()
     val state by vm.state.collectAsStateWithLifecycle()
-    LaunchedEffect(base, operations) { vm.connect(base, operations) }
+    LaunchedEffect(base, destination) { vm.connect(base, destination) }
     DisposableEffect(vm) { onDispose { vm.disconnect() } }
-    // Poll somente enquanto a tela de operações estiver STARTED.
-    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(vm, base, operations, lifecycle) {
-        if (operations && base.isNotBlank()) lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
-            while (true) { kotlinx.coroutines.delay(5000); vm.refreshStatus() }
+    // Com o player por cima, esta tela fica parada embaixo: não toma o voltar
+    // nem prende o foco. Antes o voltar do player fechava o Cinema inteiro.
+    // Estatísticas: o foco começa no "Voltar", que existe desde o primeiro
+    // quadro; os blocos só aparecem depois de ~1 MB de resposta.
+    val statsBack = remember { FocusRequester() }
+    CompositionLocalProvider(LocalRemoteActive provides active) {
+        FocusTrap(Modifier.fillMaxSize().appBackground(), initial = if (destination == "stats") statsBack else null) {
+            if (destination == "stats") {
+                BackHandler(enabled = active, onBack = onClose)
+                StatsScreen(state, onRetry = vm::loadStats, onClose = onClose, backFocus = statsBack)
+            } else {
+                CinemaScreen(state, vm, onClose, onPlay)
+            }
         }
     }
-    BackHandler { if (!operations && state.series != null) vm.load() else onClose() }
-    Column(Modifier.fillMaxSize().background(SW.Ink).safeAreaPadding().imePadding().padding(horizontal = 18.dp)) {
-        Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(if (operations) "Operações" else "Cinema", color = SW.TextPrimary, style = MaterialTheme.typography.headlineMedium)
-                Text(if (operations) "Controle da sua máquina" else "Filmes, séries e programas", color = SW.TextMuted)
-            }
-            TextButton(onClick = onClose) { Text("Fechar") }
+}
+
+/** Falso enquanto o player está aberto por cima do Cinema ou das Estatísticas. */
+internal val LocalRemoteActive = staticCompositionLocalOf { true }
+
+/**
+ * Tela desenhada por cima do catálogo: prende o foco e o traz para dentro.
+ * Sem isto, na TV as setas andavam pelos cartões escondidos da tela inicial
+ * (caixa MXQ, 2026-12-05), como na tela de Conexões (ATV-11). O pedido de foco
+ * se repete por alguns quadros porque os itens de listas lazy ainda não
+ * existem no primeiro quadro.
+ */
+@Composable
+internal fun FocusTrap(modifier: Modifier = Modifier, initial: FocusRequester? = null, content: @Composable () -> Unit) {
+    val root = remember { FocusRequester() }
+    val keyboard = wantsInitialFocus()
+    val active = LocalRemoteActive.current
+    // Também ao voltar do player: o foco retorna para cá.
+    LaunchedEffect(active) {
+        // No toque o foco inicial só desenharia o contorno sem motivo.
+        if (!keyboard || !active) return@LaunchedEffect
+        repeat(FOCUS_TRAP_FRAMES) {
+            withFrameNanos { }
+            if (initial != null && runCatching { initial.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
+            if (initial == null && runCatching { root.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
         }
-        state.error?.let { Text(it, color = SW.Rose, modifier = Modifier.padding(vertical = 8.dp)) }
-        if (operations) OperationsContent(state, vm) else CinemaContent(state, vm, onPlay)
+        runCatching { root.requestFocus() }
+    }
+    Box(
+        modifier
+            .focusRequester(root)
+            .focusProperties {
+                canFocus = active
+                onExit = { if (active) cancelFocusChange() }
+            }
+            .focusGroup(),
+    ) { content() }
+}
+
+/** Foco inicial só na TV ou com teclado/D-pad em uso, como na tela de Conexões. */
+@Composable
+internal fun wantsInitialFocus(): Boolean =
+    LocalFormFactor.current == FormFactor.TV ||
+        androidx.compose.ui.platform.LocalInputModeManager.current.inputMode == androidx.compose.ui.input.InputMode.Keyboard
+
+/** Quadros de tentativa para o foco inicial (~0,5 s a 60 Hz). */
+internal const val FOCUS_TRAP_FRAMES = 30
+
+/** Cabeçalho das telas de servidor: voltar, título e subtítulo. */
+@Composable
+internal fun ScreenHeader(title: String, subtitle: String, onBack: () -> Unit, backFocus: FocusRequester? = null, trailing: @Composable () -> Unit = {}) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        RoundAction(Icons.AutoMirrored.Filled.ArrowBack, "Voltar", onBack, modifier = backFocus?.let { Modifier.focusRequester(it) } ?: Modifier)
+        Column(Modifier.weight(1f)) {
+            Text(title, color = SW.TextPrimary, style = MaterialTheme.typography.headlineMedium, maxLines = 1)
+            Text(subtitle, color = SW.TextMuted, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        trailing()
     }
 }
 
 @Composable
-internal fun ColumnScope.CinemaContent(state: RemoteHubState, vm: RemoteHubViewModel, onPlay: (ChannelGroup) -> Unit) {
-    var query by remember { mutableStateOf("") }
+internal fun RoundAction(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .size(44.dp)
+            .background(SW.GlassFillStrong, RoundedCornerShape(22.dp))
+            .focusHalo(22)
+            .clickable(interactionSource = null, indication = null, onClickLabel = label, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { Icon(icon, contentDescription = label, tint = SW.TextPrimary, modifier = Modifier.size(22.dp)) }
+}
+
+/** Chip de seleção (abas do Cinema, temporadas): mesma linguagem dos chips de categoria. */
+@Composable
+internal fun SelectChip(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .background(if (selected) SW.Violet else SW.GlassFill, RoundedCornerShape(10.dp))
+            .focusHalo(10)
+            .clickable(interactionSource = null, indication = null, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 9.dp),
+    ) {
+        Text(label, color = if (selected) Color.White else SW.TextSecondary, style = MaterialTheme.typography.labelLarge, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
+    }
+}
+
+@Composable
+internal fun StateMessage(text: String, actionLabel: String?, onAction: () -> Unit, color: Color = SW.TextSecondary) {
+    val focus = remember { FocusRequester() }
+    Column(Modifier.fillMaxWidth().padding(vertical = 40.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Text(text, color = color, style = MaterialTheme.typography.bodyLarge)
+        if (actionLabel != null) {
+            Box(
+                Modifier
+                    .focusRequester(focus)
+                    .background(SW.Violet, RoundedCornerShape(12.dp))
+                    .focusHalo(12)
+                    .clickable(interactionSource = null, indication = null, onClick = onAction)
+                    .padding(horizontal = 22.dp, vertical = 11.dp),
+            ) { Text(actionLabel, color = Color.White, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold) }
+            // Na TV o foco precisa cair no botão, ou o D-pad fica sem alvo.
+            LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+        }
+    }
+}
+
+internal fun tmdbImage(path: String, size: String): String? =
+    path.takeIf { it.startsWith('/') }?.let { "https://image.tmdb.org/t/p/$size$it" }
+
+internal fun VodTitle.displayTitle(): String = meta?.title?.ifBlank { title } ?: title
+
+/** "2021 · Ação, Drama" (ou o gênero da fonte quando não há metadados). */
+internal fun VodTitle.subtitleLine(): String {
+    val year = year ?: meta?.year
+    val genres = meta?.genres.orEmpty().take(2).joinToString(", ").ifBlank { genre }
+    return listOfNotNull(year?.toString(), genres.ifBlank { null }).joinToString(" · ")
+}
+
+private val CINEMA_TABS = listOf("movies" to "Filmes", "series" to "Séries", "recordings" to "Programas")
+
+@Composable
+internal fun CinemaScreen(state: RemoteHubState, vm: RemoteHubViewModel, onClose: () -> Unit, onPlay: (ChannelGroup) -> Unit) {
+    val tv = LocalFormFactor.current == FormFactor.TV
     var detail by remember { mutableStateOf<VodTitle?>(null) }
-    if (state.series == null) {
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(listOf("movies" to "Filmes", "series" to "Séries", "recordings" to "Programas")) { (kind, title) ->
-                FilterChip(selected = kind == state.kind, onClick = { vm.load(kind, query) }, label = { Text(title) })
-            }
+    // Ao fechar a ficha, o foco volta ao pôster que a abriu (senão a grade
+    // fica sem nada focado e o controle "some" na TV).
+    var returnId by remember { mutableStateOf<String?>(null) }
+    val returnFocus = remember { FocusRequester() }
+    val firstTab = remember { FocusRequester() }
+    val keyboardFocus = wantsInitialFocus()
+    LaunchedEffect(detail == null, state.series == null, state.items.isNotEmpty()) {
+        if (!keyboardFocus || detail != null || returnId == null || state.items.isEmpty()) return@LaunchedEffect
+        repeat(FOCUS_TRAP_FRAMES) {
+            withFrameNanos { }
+            if (runCatching { returnFocus.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(query, { query = it }, label = { Text("Buscar no Cinema") }, singleLine = true, modifier = Modifier.weight(1f))
-            TextButton(onClick = { vm.load(query = query) }) { Text("Buscar") }
-        }
-    } else {
-        TextButton(onClick = { vm.load() }) { Text("Voltar às séries") }
-        Text(state.series.title, color = SW.TextPrimary, style = MaterialTheme.typography.titleLarge)
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(state.seasons) { season ->
-                FilterChip(selected = state.season == season.season, onClick = { vm.episodes(state.series, season.season) }, label = { Text("Temporada ${season.season}") })
-            }
+        // O pôster saiu da tela (lista recarregada): o foco vai para a primeira aba.
+        runCatching { firstTab.requestFocus() }
+    }
+    var searchOpen by remember { mutableStateOf(false) }
+    val searchButton = remember { FocusRequester() }
+    // O campo de busca focado sai da tela ao fechar: o foco volta ao botão.
+    var searchWasOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(searchOpen) {
+        if (searchOpen) { searchWasOpen = true; return@LaunchedEffect }
+        if (!searchWasOpen || !keyboardFocus) return@LaunchedEffect
+        repeat(FOCUS_TRAP_FRAMES) {
+            withFrameNanos { }
+            if (runCatching { searchButton.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
         }
     }
-    state.message?.let { Text(it, color = SW.TextMuted, modifier = Modifier.padding(vertical = 8.dp)) }
-    if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 8.dp))
-    if (!state.loading && state.items.isEmpty()) {
-        Text("Nenhum título disponível para esta seleção.", color = SW.TextSecondary, modifier = Modifier.padding(vertical = 24.dp))
-        OutlinedButton(onClick = { state.series?.let { vm.episodes(it, state.season) } ?: vm.load() }) { Text("Tentar novamente") }
+    var query by remember { mutableStateOf(state.query) }
+    BackHandler(enabled = LocalRemoteActive.current) {
+        when {
+            detail != null -> detail = null
+            searchOpen -> { searchOpen = false; if (state.query.isNotBlank()) { query = ""; vm.load(query = "") } }
+            state.series != null -> vm.load()
+            else -> onClose()
+        }
     }
-    LazyVerticalGrid(GridCells.Adaptive(148.dp), modifier = Modifier.weight(1f), contentPadding = PaddingValues(vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        items(state.items, key = { it.id }) { item ->
-            Card(onClick = { if (state.kind == "series" && state.series == null) vm.episodes(item) else detail = item }, colors = CardDefaults.cardColors(containerColor = SW.Elevated)) {
-                Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).background(SW.Surface), contentAlignment = Alignment.Center) {
-                    Text(item.title.take(1), color = SW.TextMuted, style = MaterialTheme.typography.displayLarge)
-                    val poster = item.meta?.poster_path.orEmpty()
-                    AsyncImage(model = if (poster.startsWith('/')) "https://image.tmdb.org/t/p/w342$poster" else item.logo, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+    val keyboard = wantsInitialFocus()
+    LaunchedEffect(Unit) {
+        if (!keyboard) return@LaunchedEffect
+        repeat(FOCUS_TRAP_FRAMES) {
+            withFrameNanos { }
+            if (runCatching { firstTab.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
+        }
+    }
+
+    Column(Modifier.fillMaxSize().safeAreaPadding().imePadding().padding(horizontal = 18.dp)) {
+        val series = state.series
+        if (series == null) {
+            ScreenHeader(
+                "Cinema",
+                if (state.total > 0) "${formatCountShort(state.total)} títulos · filmes, séries e programas" else "Filmes, séries e programas",
+                onClose,
+            ) { RoundAction(if (searchOpen) Icons.Filled.Close else Icons.Filled.Search, if (searchOpen) "Fechar busca" else "Buscar", {
+                if (searchOpen && state.query.isNotBlank()) { query = ""; vm.load(query = "") }
+                searchOpen = !searchOpen
+            }, Modifier.focusRequester(searchButton)) }
+            if (searchOpen) {
+                val field = remember { FocusRequester() }
+                OutlinedTextField(
+                    query, { query = it },
+                    label = { Text("Buscar em ${CINEMA_TABS.first { it.first == state.kind }.second.lowercase()}") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { vm.load(query = query) }),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp).focusRequester(field),
+                )
+                LaunchedEffect(Unit) { runCatching { field.requestFocus() } }
+            }
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
+                items(CINEMA_TABS) { (kind, title) ->
+                    SelectChip(title, kind == state.kind, { vm.load(kind, query) }, if (kind == CINEMA_TABS.first().first) Modifier.focusRequester(firstTab) else Modifier)
                 }
-                Text(item.meta?.title?.ifBlank { item.title } ?: item.title, modifier = Modifier.padding(10.dp), maxLines = 2, overflow = TextOverflow.Ellipsis, color = SW.TextPrimary, style = MaterialTheme.typography.titleSmall)
-                Text(if (state.series != null) "Episódio ${item.episode ?: "—"}" else "${item.year ?: item.meta?.year ?: "—"}  ${item.genre}", modifier = Modifier.padding(start = 10.dp, end = 10.dp, bottom = 12.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, color = SW.TextMuted)
+            }
+        } else {
+            ScreenHeader(series.displayTitle(), series.subtitleLine().ifBlank { "Série" }, { vm.load() })
+            if (state.seasons.size > 1) LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
+                items(state.seasons) { season ->
+                    SelectChip("Temporada ${season.season}", state.season == season.season, { vm.episodes(series, season.season) })
+                }
             }
         }
+        if (state.loading && state.items.isEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 8.dp), color = SW.Violet)
+        state.error?.let { StateMessage(it, "Tentar novamente", { series?.let { s -> vm.episodes(s, state.season) } ?: vm.load() }, SW.Rose) }
+        if (state.error == null && !state.loading && state.items.isEmpty()) {
+            StateMessage(state.message ?: if (state.query.isNotBlank()) "Nada encontrado para \"${state.query}\"." else "Nenhum título disponível aqui.", "Tentar novamente", { vm.load() })
+        }
+        val firstEpisode = remember { FocusRequester() }
+        // Ao abrir a série, o pôster some e o foco iria junto: vai para o 1º episódio.
+        LaunchedEffect(series?.id, state.season, state.items.isNotEmpty()) {
+            if (!keyboardFocus || series == null || state.items.isEmpty() || detail != null) return@LaunchedEffect
+            repeat(FOCUS_TRAP_FRAMES) {
+                withFrameNanos { }
+                if (runCatching { firstEpisode.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
+            }
+        }
+        val firstId = state.items.firstOrNull()?.id
+        val focusFor: (VodTitle) -> Modifier = {
+            when {
+                it.id == returnId -> Modifier.focusRequester(returnFocus)
+                series != null && it.id == firstId -> Modifier.focusRequester(firstEpisode)
+                else -> Modifier
+            }
+        }
+        if (series != null) EpisodeGrid(state, focusFor, onOpen = { returnId = it.id; detail = it }) else PosterGrid(state, vm, focusFor, onOpen = { item ->
+            returnId = item.id
+            if (state.kind == "series") vm.episodes(item) else detail = item
+        })
     }
-    if (state.series == null) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        TextButton(onClick = { vm.load(offset = (state.offset - 40).coerceAtLeast(0)) }, enabled = !state.loading && state.offset > 0) { Text("Anterior") }
-        Text("${state.offset + if (state.items.isEmpty()) 0 else 1}–${state.offset + state.items.size} de ${state.total}", color = SW.TextMuted, modifier = Modifier.padding(top = 12.dp))
-        TextButton(onClick = { vm.load(offset = state.offset + 40) }, enabled = !state.loading && state.offset + state.items.size < state.total) { Text("Próxima") }
+    // A ficha fica aberta durante a reprodução: ao sair do player, volta-se a ela.
+    detail?.let { item -> VodDetail(item, onPlay = { onPlay(item.toPlaybackGroup()) }, onClose = { detail = null }) }
+}
+
+/** "8,2 mil" para o subtítulo; o número exato não ajuda a 3 metros. */
+internal fun formatCountShort(value: Int): String = when {
+    value >= 1000 -> "%.1f mil".format(value / 1000.0).replace('.', ',').replace(",0 mil", " mil")
+    else -> value.toString()
+}
+
+@Composable
+private fun androidx.compose.foundation.layout.ColumnScope.PosterGrid(state: RemoteHubState, vm: RemoteHubViewModel, focusFor: (VodTitle) -> Modifier, onOpen: (VodTitle) -> Unit) {
+    val tv = LocalFormFactor.current == FormFactor.TV
+    val grid = rememberLazyGridState()
+    // Rolagem contínua: perto do fim da grade, pede a próxima página.
+    LaunchedEffect(grid, state.kind, state.query) {
+        snapshotFlow { grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
+            .collect { last -> if (last >= grid.layoutInfo.totalItemsCount - 12) vm.loadMore() }
     }
-    detail?.let { item ->
-        AlertDialog(onDismissRequest = { detail = null }, title = { Text(item.meta?.title?.ifBlank { item.title } ?: item.title) },
-            text = { Text(item.meta?.overview?.ifBlank { "${item.genre} · ${item.source}" } ?: "${item.genre} · ${item.source}", modifier = Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) },
-            confirmButton = { TextButton(enabled = item.url.startsWith("http://") || item.url.startsWith("https://"), onClick = { detail = null; onPlay(item.toPlaybackGroup()) }) { Text("Assistir") } },
-            dismissButton = { TextButton(onClick = { detail = null }) { Text("Voltar") } })
+    LazyVerticalGrid(
+        GridCells.Adaptive(if (tv) 150.dp else 108.dp),
+        state = grid,
+        modifier = Modifier.weight(1f),
+        contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (tv) 18.dp else 12.dp),
+        verticalArrangement = Arrangement.spacedBy(if (tv) 20.dp else 16.dp),
+    ) {
+        items(state.items, key = { it.id }) { item -> VodPoster(item, onOpen, focusFor(item)) }
+        if (state.loading && state.items.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+            LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 8.dp), color = SW.Violet)
+        }
     }
 }
 
 @Composable
-internal fun ColumnScope.OperationsContent(state: RemoteHubState, vm: RemoteHubViewModel) {
-    var token by remember { mutableStateOf("") }
-    var confirmation by remember { mutableStateOf<String?>(null) }
-    LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
-        item {
-            Text(if (state.status?.running == true) "Job em execução" else if (state.status != null) "Sem job em execução" else "Consultando servidor…", color = SW.TextPrimary, style = MaterialTheme.typography.titleLarge)
-            state.status?.let { Text("${it.kind} ${it.preset} · saída ${it.exitcode ?: "—"}", color = SW.TextMuted) }
-            TextButton(onClick = vm::refreshStatus) { Text("Atualizar estado") }
-            Text("Token de controle separado do catálogo, protegido e vinculado a esta máquina.", color = SW.TextMuted)
-            OutlinedTextField(token, { token = it }, label = { Text(if (state.tokenConfigured) "Token configurado · substituir" else "Token de controle") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
-            Row {
-                TextButton(onClick = { vm.saveControlToken(token); token = "" }, enabled = token.isNotBlank()) { Text("Salvar token") }
-                if (state.tokenConfigured) TextButton(onClick = vm::clearControlToken) { Text("Remover token") }
+private fun VodPoster(item: VodTitle, onOpen: (VodTitle) -> Unit, modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(12.dp)
+    Column(
+        modifier
+            .focusHalo(14)
+            // Só o contorno, como no cartão da tela inicial: o véu do foco
+            // deixava o título embaixo do pôster turvo na TV.
+            .clickable(interactionSource = null, indication = null) { onOpen(item) }
+            .padding(4.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box(
+            Modifier.fillMaxWidth().aspectRatio(2f / 3f).background(SW.Elevated, shape),
+            contentAlignment = Alignment.Center,
+        ) {
+            val poster = tmdbImage(item.meta?.poster_path.orEmpty(), "w342") ?: item.logo.takeIf { it.startsWith("http") }
+            if (poster == null) {
+                Text((item.displayTitle().firstOrNull { it.isLetterOrDigit() } ?: '?').uppercase(), color = SW.TextFaint, style = MaterialTheme.typography.displayMedium, fontWeight = FontWeight.Bold)
+            } else {
+                AsyncImage(poster, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().background(SW.Elevated, shape))
             }
-            state.message?.let { Text(it, color = SW.Emerald) }
-            if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (item.season_count > 0) Box(
+                Modifier.align(Alignment.BottomStart).padding(6.dp).background(SW.Ink.copy(alpha = 0.82f), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 3.dp),
+            ) { Text(if (item.season_count == 1) "1 temporada" else "${item.season_count} temporadas", color = SW.TextSecondary, style = MaterialTheme.typography.labelSmall) }
         }
-        items(listOf("validate" to "Validação rápida", "update" to "Executar pipeline completo", "fetch" to "Baixar fontes", "merge" to "Mesclar fontes", "normalize" to "Normalizar", "profiles" to "Gerar perfis", "archive" to "Arquivar", "dashboard" to "Gerar dashboard")) { (action, label) ->
-            OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = { confirmation = action }, enabled = state.tokenConfigured && !state.loading && state.status?.running != true) { Text(label) }
-        }
-        if (state.status?.running == true) item {
-            OutlinedButton(onClick = { confirmation = "cancel" }, enabled = state.tokenConfigured && state.status.job_id.isNotBlank() && !state.loading) { Text("Cancelar job") }
-        }
-        item { Text("Log do servidor", color = SW.TextPrimary, style = MaterialTheme.typography.titleMedium) }
-        items(state.status?.log.orEmpty().takeLast(100)) { line -> Text(line, color = SW.TextMuted, style = MaterialTheme.typography.bodySmall) }
-    }
-    confirmation?.let { action ->
-        AlertDialog(onDismissRequest = { confirmation = null }, title = { Text("Confirmar operação remota") },
-            text = { Text("A operação '$action' alterará o estado do serviço na sua máquina. Deseja continuar?") },
-            confirmButton = { TextButton(onClick = { confirmation = null; vm.operate(action) }) { Text("Executar") } },
-            dismissButton = { TextButton(onClick = { confirmation = null }) { Text("Não executar") } })
+        Text(item.displayTitle(), color = SW.TextPrimary, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.heightIn(min = 36.dp))
+        item.subtitleLine().takeIf { it.isNotBlank() }?.let { Text(it, color = SW.TextMuted, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
     }
 }
+
+@Composable
+private fun androidx.compose.foundation.layout.ColumnScope.EpisodeGrid(state: RemoteHubState, focusFor: (VodTitle) -> Modifier, onOpen: (VodTitle) -> Unit) {
+    val tv = LocalFormFactor.current == FormFactor.TV
+    LazyVerticalGrid(
+        GridCells.Adaptive(if (tv) 300.dp else 260.dp),
+        modifier = Modifier.weight(1f),
+        contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        items(state.items, key = { it.id }) { ep ->
+            Row(
+                focusFor(ep)
+                    .fillMaxWidth()
+                    .background(SW.Elevated, RoundedCornerShape(12.dp))
+                    .focusHalo(12)
+                    .clickable(interactionSource = null, indication = null) { onOpen(ep) }
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text("E%02d".format(ep.episode ?: 0), color = SW.VioletSoft, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(episodeLabel(ep, state.series?.displayTitle().orEmpty()), color = SW.TextPrimary, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = SW.TextMuted, modifier = Modifier.size(20.dp))
+            }
+        }
+    }
+}
+
+/** Ficha do título: fundo, pôster, sinopse e "Assistir" já focado no controle. */
+@Composable
+private fun VodDetail(item: VodTitle, onPlay: () -> Unit, onClose: () -> Unit) {
+    val tv = LocalFormFactor.current == FormFactor.TV
+    val playFocus = remember { FocusRequester() }
+    val playable = item.url.startsWith("http://") || item.url.startsWith("https://")
+    FocusTrap(Modifier.fillMaxSize().background(SW.Ink).clickable(enabled = false) {}, initial = playFocus) {
+        val backdrop = tmdbImage(item.meta?.backdrop_path.orEmpty(), "w780")
+        if (backdrop != null) {
+            // Tela parada: uma imagem e um véu custam pouco até na Mali-400. No
+            // LOW o véu é sólido (sem degradê), como no resto do app.
+            AsyncImage(backdrop, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            Box(
+                Modifier.fillMaxSize().then(
+                    if (LocalDeviceProfile.current.richBackdrop) Modifier.background(Brush.horizontalGradient(0f to SW.Ink, 0.55f to SW.Ink.copy(alpha = 0.88f), 1f to SW.Ink.copy(alpha = 0.35f)))
+                    else Modifier.background(SW.Ink.copy(alpha = 0.82f)),
+                ),
+            )
+        }
+        val poster = tmdbImage(item.meta?.poster_path.orEmpty(), "w342")
+        val heading: @Composable () -> Unit = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(item.displayTitle(), color = SW.TextPrimary, style = if (tv) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                item.subtitleLine().takeIf { it.isNotBlank() }?.let { Text(it, color = SW.TextSecondary, style = MaterialTheme.typography.titleSmall) }
+                item.episode?.let { Text("Temporada ${item.season ?: 1} · episódio $it", color = SW.TextMuted, style = MaterialTheme.typography.labelLarge) }
+            }
+        }
+        val actions: @Composable (Modifier) -> Unit = { mod ->
+            Row(mod, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    Modifier
+                        .then(if (tv) Modifier else Modifier.weight(1f))
+                        .focusRequester(playFocus)
+                        .background(if (playable) SW.Violet else SW.GlassFill, RoundedCornerShape(12.dp))
+                        .focusHalo(12)
+                        .clickable(interactionSource = null, indication = null, enabled = playable, onClick = onPlay)
+                        .padding(horizontal = 22.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                ) {
+                    Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+                    Text(if (playable) "Assistir" else "Indisponível", color = Color.White, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                }
+                Box(
+                    Modifier
+                        .background(SW.GlassFill, RoundedCornerShape(12.dp))
+                        .focusHalo(12)
+                        .clickable(interactionSource = null, indication = null, onClick = onClose)
+                        .padding(horizontal = 22.dp, vertical = 12.dp),
+                ) { Text("Voltar", color = SW.TextPrimary, style = MaterialTheme.typography.labelLarge) }
+            }
+        }
+        val overview: @Composable () -> Unit = {
+            Text(
+                item.meta?.overview.orEmpty().ifBlank { "Sem sinopse." },
+                color = SW.TextSecondary, style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.widthIn(max = 640.dp),
+            )
+        }
+        val posterImage: @Composable (Modifier) -> Unit = { mod ->
+            if (poster != null) AsyncImage(
+                poster, contentDescription = null, contentScale = ContentScale.Crop,
+                modifier = mod.aspectRatio(2f / 3f).background(SW.Elevated, RoundedCornerShape(14.dp)),
+            )
+        }
+        if (tv) {
+            Row(
+                Modifier.fillMaxSize().safeAreaPadding().padding(horizontal = 18.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(32.dp),
+            ) {
+                posterImage(Modifier.width(220.dp))
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    heading()
+                    actions(Modifier.padding(vertical = 6.dp))
+                    overview()
+                }
+            }
+        } else {
+            // Celular: em coluna, com botões e sinopse na largura toda. Lado a
+            // lado a sinopse ficava numa faixa estreita e sobrava meia tela.
+            Column(
+                Modifier.fillMaxSize().safeAreaPadding().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.Bottom) {
+                    posterImage(Modifier.width(128.dp))
+                    Box(Modifier.weight(1f)) { heading() }
+                }
+                actions(Modifier.fillMaxWidth())
+                overview()
+                Spacer(Modifier.height(12.dp))
+            }
+        }
+    }
+}
+
+/**
+ * "#blackAF S01E02" na lista da própria série só repete o nome: fica o que
+ * sobra depois de tirar o nome da série e o código SxxEyy, ou "Episódio N".
+ */
+internal fun episodeLabel(ep: VodTitle, seriesTitle: String): String {
+    var label = ep.displayTitle()
+    if (seriesTitle.isNotBlank()) label = label.replace(seriesTitle, "", ignoreCase = true)
+    label = label.replace(Regex("(?i)\\bS\\d{1,2}\\s*E\\d{1,3}\\b"), "")
+        .trim(' ', '-', '–', ':', '·', '|', '.')
+        .trim()
+    return label.ifBlank { "Episódio ${ep.episode ?: "?"}" }
+}
+

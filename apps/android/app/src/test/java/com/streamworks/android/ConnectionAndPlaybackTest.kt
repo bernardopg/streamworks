@@ -19,7 +19,7 @@ class ConnectionAndPlaybackTest {
     @Test
     fun hubRoutesPreservePrefixAndRestrictDestinations() {
         assertEquals("https://machine.ts.net/app/#/cinema", remoteHubUrl("https://machine.ts.net/", "cinema"))
-        assertEquals("http://192.168.1.2:8080/sw/app/#/operations", remoteHubUrl("http://192.168.1.2:8080/sw", "operations"))
+        assertNull(remoteHubUrl("http://192.168.1.2:8080/sw", "operations"))
         assertEquals("https://host/app/#/hub", remoteHubUrl("https://host", "hub"))
         assertNull(remoteHubUrl("https://host", "javascript:alert(1)"))
         assertNull(remoteHubUrl("", "cinema"))

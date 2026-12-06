@@ -64,9 +64,12 @@ fun deviceConnections(context: Context) = callbackFlow {
     }
 }.distinctUntilChanged()
 
-/** URLs do Hub preservam o prefixo configurado e nunca recebem o token do catálogo. */
+/**
+ * URLs do Hub preservam o prefixo configurado e nunca recebem o token do catálogo.
+ * Operações do pipeline não abrem a partir do app.
+ */
 fun remoteHubUrl(base: String, destination: String): String? {
-    if (destination !in setOf("hub", "cinema", "operations")) return null
+    if (destination !in setOf("hub", "cinema")) return null
     return ControlRoomEndpoint.normalize(base, allowCleartext = true).getOrNull()
         ?.let { "$it/app/#/$destination" }
 }

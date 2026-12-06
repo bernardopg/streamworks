@@ -10,12 +10,13 @@ import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
-import okhttp3.MediaType.Companion.toMediaType
 import java.util.concurrent.TimeUnit
 
 @Serializable
-data class VodMeta(val title: String = "", val poster_path: String = "", val overview: String = "", val year: Int? = null, val genres: List<String> = emptyList())
+data class VodMeta(
+    val title: String = "", val poster_path: String = "", val backdrop_path: String = "",
+    val overview: String = "", val year: Int? = null, val genres: List<String> = emptyList(),
+)
 @Serializable
 data class VodTitle(
     val id: String, val title: String, val url: String = "", val source: String = "", val logo: String = "",
@@ -29,28 +30,32 @@ data class VodPage(val ok: Boolean = false, val available: Boolean = false, val 
 data class VodSeason(val season: Int, val episode_count: Int = 0)
 @Serializable
 data class VodEpisodes(val ok: Boolean = false, val available: Boolean = false, val seasons: List<VodSeason> = emptyList(), val items: List<VodTitle> = emptyList())
-@Serializable
-data class OperationStatus(val ok: Boolean = false, val running: Boolean = false, val job_id: String = "", val preset: String = "", val kind: String = "", val log: List<String> = emptyList(), val exitcode: Int? = null)
-
-/** API nativa: origem fixa, respostas limitadas, cancelamento e credencial só de controle. */
-class RemoteHubClient(base: String, private val controlToken: () -> String = { "" }) {
+/**
+ * API nativa só de leitura (Cinema e Estatísticas): origem fixa, respostas
+ * limitadas e cancelamento. Pelo gateway essas rotas exigem o mesmo bearer do
+ * catálogo; o app não dispara operações no servidor.
+ */
+class RemoteHubClient(base: String, private val catalogToken: () -> String = { "" }) {
     private val baseUrl = ControlRoomEndpoint.normalize(base, allowCleartext = true).getOrThrow().toHttpUrl()
     private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true }
     private val client = OkHttpClient.Builder().callTimeout(20, TimeUnit.SECONDS)
         .followRedirects(false).followSslRedirects(false).build()
 
-    private suspend fun request(path: String, params: Map<String, String> = emptyMap(), payload: String? = null): String = withContext(Dispatchers.IO) {
+    private suspend fun request(
+        path: String,
+        params: Map<String, String> = emptyMap(),
+        maxBytes: Int = 8 * 1024 * 1024,
+        checkOk: Boolean = true,
+    ): String = withContext(Dispatchers.IO) {
         val url = baseUrl.newBuilder().addPathSegments(path.removePrefix("/"))
         params.forEach { (key, value) -> url.addQueryParameter(key, value) }
         val builder = Request.Builder().url(url.build())
-        if (payload != null) {
-            val token = validatedHttpToken(controlToken())
-            require(token.isNotBlank()) { "Configure um token de controle; o token de catálogo não autoriza operações." }
-            builder.header("X-IPTV-Control-Token", token).post(payload.toRequestBody("application/json".toMediaType()))
+        validatedHttpToken(catalogToken()).takeIf { it.isNotBlank() }?.let {
+            builder.header("Authorization", "Bearer $it")
         }
         client.withCancellableResponse(builder.build()) {
             check(it.isSuccessful) { when (it.code) {
-                401, 403 -> "Servidor recusou a autenticação/permissão (HTTP ${it.code})"
+                401, 403 -> "Servidor recusou a credencial deste aparelho (HTTP ${it.code})"
                 404 -> "Rota não disponível neste servidor (HTTP 404)"
                 else -> "Servidor respondeu HTTP ${it.code}"
             } }
@@ -60,13 +65,15 @@ class RemoteHubClient(base: String, private val controlToken: () -> String = { "
                 while (true) {
                     val count = input.read(buffer)
                     if (count < 0) break
-                    check(output.size() + count <= 8 * 1024 * 1024) { "Resposta excede o limite de 8 MiB" }
+                    check(output.size() + count <= maxBytes) { "Resposta excede o limite de ${maxBytes / (1024 * 1024)} MiB" }
                     output.write(buffer, 0, count)
                 }
             }
             val text = output.toByteArray().toString(Charsets.UTF_8)
-            val objectValue = json.decodeFromString<JsonObject>(text)
-            check(objectValue["ok"]?.jsonPrimitive?.booleanOrNull == true) { "Resposta recusada ou incompatível" }
+            if (checkOk) {
+                val objectValue = json.decodeFromString<JsonObject>(text)
+                check(objectValue["ok"]?.jsonPrimitive?.booleanOrNull == true) { "Resposta recusada ou incompatível" }
+            }
             text
         }
     }
@@ -79,18 +86,11 @@ class RemoteHubClient(base: String, private val controlToken: () -> String = { "
         require(id.matches(Regex("[A-Za-z0-9_-]{1,128}"))) { "Identificador de série inválido" }
         return json.decodeFromString(request("api/vod/series/$id/episodes", if (season == null) emptyMap() else mapOf("season" to season.toString())))
     }
-    suspend fun status(): OperationStatus = json.decodeFromString(request("api/validate/status"))
-    suspend fun operation(action: String, jobId: String = ""): JsonObject {
-        require(action in ACTIONS) { "Operação não suportada" }
-        val payload = when (action) {
-            "validate" -> "{\"preset\":\"fast\"}"
-            "cancel" -> {
-                require(jobId.isNotBlank()) { "Não há job ativo para cancelar" }
-                json.encodeToString(mapOf("job_id" to jobId))
-            }
-            else -> "{}"
-        }
-        return json.decodeFromString(request("api/$action", payload = payload))
+    /** Resultados dos pipelines e saúde das fontes; a resposta inteira tem ~1 MB. */
+    suspend fun stats(): PipelineStats {
+        val raw = request("api/stats", maxBytes = 16 * 1024 * 1024, checkOk = false)
+        val envelope = json.decodeFromString<StatsEnvelope>(raw)
+        check(envelope.ok) { "Resposta recusada ou incompatível" }
+        return checkNotNull(envelope.stats) { "O servidor ainda não publicou estatísticas" }
     }
-    companion object { val ACTIONS = setOf("validate", "update", "fetch", "merge", "normalize", "profiles", "archive", "dashboard", "cancel") }
 }

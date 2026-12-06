@@ -77,6 +77,7 @@ fun ChannelLogo(
     modifier: Modifier = Modifier,
     fallbackLogos: List<String> = emptyList(),
     shape: androidx.compose.ui.graphics.Shape = androidx.compose.ui.graphics.RectangleShape,
+    imagePadding: PaddingValues = PaddingValues(10.dp),
 ) {
     val colors = SW.brandColors(fallbackKey)
     val rich = LocalDeviceProfile.current.richBackdrop
@@ -118,7 +119,7 @@ fun ChannelLogo(
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(10.dp),
+                    .padding(imagePadding),
                 onState = { state ->
                     logoLoaded = state is AsyncImagePainter.State.Success
                     if (state is AsyncImagePainter.State.Error) activeIndex += 1
@@ -132,6 +133,8 @@ fun ChannelLogo(
 
 @Composable
 fun QualityBadge(quality: String, modifier: Modifier = Modifier) {
+    // Sem qualidade conhecida (títulos do Cinema), a pílula verde ficava vazia.
+    if (quality.isBlank()) return
     Box(
         modifier
             // Forma no fundo, sem recorte: o texto nunca toca os cantos.
@@ -145,6 +148,9 @@ fun QualityBadge(quality: String, modifier: Modifier = Modifier) {
 // ---- Poster card ---------------------------------------------------------
 
 private val POSTER_W = 132.dp
+
+/** Altura reservada aos selos (qualidade, fontes) na base do pôster. */
+private val POSTER_BADGE_BAND = 32.dp
 
 /**
  * TV (ATV-05): cartões de 216 dp, 5 por fileira. Com 132 dp cabiam 9 e o logo
@@ -203,6 +209,9 @@ fun PosterCard(
                 Modifier.fillMaxSize(),
                 fallbackLogos = remember(group.variants) { group.variants.map { it.logo } },
                 shape = posterShape,
+                // Faixa livre embaixo para os selos: logos largos ("desimpedidos",
+                // "NSports") ficavam por baixo do "SD" e do "N fontes".
+                imagePadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = POSTER_BADGE_BAND),
             )
             // Véu inferior para legibilidade dos badges. No LOW os badges já
             // têm fundo próprio e o véu era um degradê a mais por cartão.
@@ -273,7 +282,7 @@ fun PosterCard(
         // ruído, custa uma chamada de desenho por cartão e corta o título do
         // cartão focado na última fileira visível.
         if (!tv) Text(
-            group.brand.ifBlank { group.primary.source.ifBlank { "StreamWorks" } },
+            group.brand.ifBlank { group.group }.ifBlank { "StreamWorks" },
             color = SW.TextMuted,
             style = MaterialTheme.typography.labelMedium,
             maxLines = 1,

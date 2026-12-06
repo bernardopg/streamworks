@@ -75,57 +75,79 @@ class RemoteHubContractsTest {
     }
 
     @Test
-    fun nativeApiPaginatesAndKeepsControlCredentialOffReads() = runBlocking {
+    fun nativeApiPaginatesWithCatalogBearerAndNeverSendsControlToken() = runBlocking {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         var path = ""
+        var method = ""
         var control: String? = null
+        var bearer: String? = null
         server.createContext("/") { exchange ->
             path = exchange.requestURI.toString()
+            method = exchange.requestMethod
             control = exchange.requestHeaders.getFirst("X-IPTV-Control-Token")
+            bearer = exchange.requestHeaders.getFirst("Authorization")
             val payload = """{"ok":true,"available":true,"total":42,"items":[{"id":"x","title":"Filme","url":"https://media/film.mp4","headers":{"Referer":"https://media"}}]}""".toByteArray()
             exchange.sendResponseHeaders(200, payload.size.toLong())
             exchange.responseBody.use { it.write(payload) }
         }
         server.start()
         try {
-            val api = RemoteHubClient("http://127.0.0.1:${server.address.port}/prefix") { "control-secret" }
+            val api = RemoteHubClient("http://127.0.0.1:${server.address.port}/prefix") { "device-token" }
             val page = api.titles("movies", "ação & série", 40)
             assertTrue(path.startsWith("/prefix/api/vod/movies?"))
             assertTrue(path.contains("offset=40"))
             assertTrue(path.contains("limit=40"))
             assertEquals("https://media", page.items.single().headers["Referer"])
+            // Pelo gateway o Cinema exige o bearer do aparelho; o app só lê.
+            assertEquals("GET", method)
+            assertEquals("Bearer device-token", bearer)
             assertNull(control)
         } finally { server.stop(0) }
     }
 
     @Test
-    fun nativeWritesUseControlTokenAndRefuseUnsupportedActions() = runBlocking {
+    fun statsReadsTheSubsetTheScreenUsesAndRejectsRefusals() = runBlocking {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        var requests = 0
-        var method = ""
-        var header: String? = null
-        var body = ""
+        // "generated" é booleano no servidor; o app não depende dele.
+        var body = """{"ok":true,"generated":true,"stats":{"today":"2026-12-05","metrics":{"published_entries":134518,"validated_entries":133781},
+            "history":[{"date":"2026-12-05","valid":133781,"success_rate":54.57,"unknown":{"deep":[1,2]}}],
+            "source_health":{"fetch_total":1782,"fetch_ok":1747,"fetch_success_pct":98.04,
+            "regressions":[{"source":"s1","valid":732,"valid_delta":-247}]},
+            "stage_durations_seconds":{"validate":31192.4}},"latest_validation":{"source_ranking":[{"source":"a"}]}}"""
         server.createContext("/") { exchange ->
-            requests++
-            method = exchange.requestMethod
-            header = exchange.requestHeaders.getFirst("X-IPTV-Control-Token")
-            body = exchange.requestBody.bufferedReader().readText()
-            val payload = """{"ok":true}""".toByteArray()
+            val payload = body.toByteArray()
             exchange.sendResponseHeaders(200, payload.size.toLong())
             exchange.responseBody.use { it.write(payload) }
         }
         server.start()
         try {
-            val base = "http://127.0.0.1:${server.address.port}"
-            val api = RemoteHubClient(base) { "test-control-secret" }
-            api.operation("validate")
-            assertEquals("POST", method)
-            assertEquals("test-control-secret", header)
-            assertTrue(body.contains("fast"))
-            try { api.operation("delete-all"); fail() } catch (_: IllegalArgumentException) { }
-            try { RemoteHubClient(base).operation("update"); fail() } catch (_: IllegalArgumentException) { }
-            assertEquals(1, requests)
+            val api = RemoteHubClient("http://127.0.0.1:${server.address.port}") { "" }
+            val stats = api.stats()
+            assertEquals(134518L, stats.metrics.published_entries)
+            assertEquals(54.57, stats.history.single().success_rate, 0.001)
+            assertEquals(-247L, stats.source_health!!.regressions.single().valid_delta)
+            assertEquals(31192.4, stats.stage_durations_seconds.getValue("validate"), 0.001)
+            body = """{"ok":false}"""
+            assertTrue(runCatching { api.stats() }.isFailure)
+            body = """{"ok":true}"""
+            assertEquals("O servidor ainda não publicou estatísticas", runCatching { api.stats() }.exceptionOrNull()?.message)
         } finally { server.stop(0) }
+    }
+
+    @Test
+    fun statsFormattingIsPtBrAndLocaleIndependent() {
+        assertEquals("134.518", com.streamworks.android.data.formatCount(134518))
+        assertEquals("-247", com.streamworks.android.data.formatCount(-247))
+        assertEquals("999", com.streamworks.android.data.formatCount(999))
+        assertEquals("8h40", com.streamworks.android.data.formatDuration(31192.4))
+        assertEquals("1h00", com.streamworks.android.data.formatDuration(3590.0))
+        assertEquals("40 min", com.streamworks.android.data.formatDuration(2394.84))
+        assertEquals("50 s", com.streamworks.android.data.formatDuration(50.49))
+        assertEquals("1 min", com.streamworks.android.data.formatDuration(59.6))
+        assertEquals("05/12", com.streamworks.android.ui.shortDate("2026-12-05"))
+        assertEquals("8,2 mil", com.streamworks.android.ui.formatCountShort(8204))
+        assertEquals("8 mil", com.streamworks.android.ui.formatCountShort(8000))
+        assertEquals("950", com.streamworks.android.ui.formatCountShort(950))
     }
 
     @Test

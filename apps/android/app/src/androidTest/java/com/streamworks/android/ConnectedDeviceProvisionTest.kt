@@ -28,21 +28,15 @@ class ConnectedDeviceProvisionTest {
             val config = Json.parseToJsonElement(input.readText()).jsonObject
             val base = config.getValue("base").jsonPrimitive.content
             val catalog = config.getValue("catalog").jsonPrimitive.content
-            val control = config.getValue("control").jsonPrimitive.content
-            // Testa o caminho privado pelo Wi-Fi/VPN, não pelo reverse USB.
-            val api = RemoteHubClient(base)
+            // Testa o caminho privado pelo Wi-Fi/VPN, não pelo reverse USB. Pelo
+            // gateway, Cinema e Estatísticas exigem o mesmo bearer do catálogo.
+            val api = RemoteHubClient(base) { catalog }
             assertTrue(api.titles("movies", "", 0).items.any { it.url.isNotBlank() })
             assertTrue(api.titles("series", "", 0).available)
-            assertTrue(api.status().ok)
-            // ID impossível de coincidir com um job real: comprova autorização
-            // sem iniciar, interromper ou alterar nenhuma operação de produção.
-            val authorization = runCatching {
-                RemoteHubClient(base, controlToken = { control })
-                    .operation("cancel", "!provision-auth-check!")
-            }.exceptionOrNull()
-            assertTrue(authorization?.message == "Servidor respondeu HTTP 409")
+            assertTrue(api.stats().metrics.published_entries > 0)
+            // Sem bearer, o gateway recusa: o app nunca lê VOD aberto pela internet.
+            assertTrue(runCatching { RemoteHubClient(base).titles("movies", "", 0) }.isFailure)
             assertTrue(CatalogCredentialStore(context).save(catalog).isSuccess)
-            assertTrue(CatalogCredentialStore(context, control = true, scope = base).save(control).isSuccess)
             assertTrue(ControlRoomEndpoint(context).save(base, allowCleartext = false).isSuccess)
             val repo = CatalogRepository(context)
             repo.loadCached()

@@ -46,7 +46,7 @@ class NativePlaybackTest {
                 if (show) {
                     val playback = rememberPlaybackController()
                     var selected by remember { mutableStateOf<ChannelGroup?>(null) }
-                    if (selected == null) RemoteHubScreen(base, false, {}, { selected = it })
+                    if (selected == null) RemoteHubScreen(base, "cinema", {}, { selected = it })
                     else {
                         val group = selected!!
                         val controller = playback.require()
