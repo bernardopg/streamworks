@@ -417,7 +417,16 @@ Use o hostname `https://<maquina>.<tailnet>.ts.net` e mantenha os mesmos paths:
 /catalog/api/catalog-snapshot
 /catalog/api/catalog-v2/manifest
 /catalog/api/catalog-v2/chunks/<id>
+/catalog/api/preferences          (GET/POST, bearer do aparelho)
+/catalog/api/vod/*                (GET: Cinema do app)
+/catalog/api/stats                (GET: Estatísticas do app)
 ```
+
+As duas últimas são abertas na LAN (o Hub as lê sem token), mas pelo gateway
+o Caddy grava `X-StreamWorks-Gateway: 1` por cima do que vier do cliente, e o
+control-room passa a exigir o mesmo bearer do catálogo: os títulos de VOD
+trazem URLs de stream com credencial da fonte. Operações, aparelhos e o resto
+da API não passam pelo gateway.
 
 Nesta instalação o endpoint público é
 `https://archlinux.<tailnet>.ts.net`; o certificado Let's Encrypt e as rotas de

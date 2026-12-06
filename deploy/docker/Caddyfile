@@ -48,6 +48,26 @@
 		}
 	}
 
+	# Leituras do app que não são o catálogo: Cinema (VOD) e Estatísticas. Pelo
+	# Funnel elas ficariam públicas, e os títulos de VOD trazem URLs de stream
+	# com credencial da fonte. O cabeçalho do gateway, gravado aqui por cima do
+	# que vier do cliente, faz o control-room exigir o bearer do aparelho, como
+	# no catálogo. Só GET; cookie e token de controle não passam.
+	@app_read {
+		path /catalog/api/vod/* /catalog/api/stats
+		method GET
+	}
+	handle @app_read {
+		uri strip_prefix /catalog
+		reverse_proxy control-room:8472 {
+			header_up Host 127.0.0.1:8472
+			header_up X-StreamWorks-Gateway 1
+			header_up -Cookie
+			header_up -X-IPTV-Control-Token
+			header_up -Origin
+		}
+	}
+
 	handle /healthz {
 		respond "ok" 200
 	}
