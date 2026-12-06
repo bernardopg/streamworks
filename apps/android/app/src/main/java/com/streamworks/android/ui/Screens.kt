@@ -94,6 +94,12 @@ import com.streamworks.android.player.rememberPlaybackController
 @Composable
 fun StreamworksRoot(vm: CatalogViewModel, isInPip: Boolean = false) {
     val snapshot by vm.snapshot.collectAsStateWithLifecycle()
+    // Abertura a frio medida pelo sistema ("Fully drawn" no logcat e nas
+    // métricas do Play): conta até a tela inicial ter canais, não só a activity.
+    val fullyDrawnActivity = androidx.activity.compose.LocalActivity.current
+    androidx.compose.runtime.LaunchedEffect(snapshot != null) {
+        if (snapshot != null) runCatching { fullyDrawnActivity?.reportFullyDrawn() }
+    }
     val progress by vm.progress.collectAsStateWithLifecycle()
     val nowPlaying by vm.nowPlaying.collectAsStateWithLifecycle()
     val details by vm.details.collectAsStateWithLifecycle()

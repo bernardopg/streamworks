@@ -21,6 +21,7 @@ import coil3.ImageLoader
 import coil3.compose.setSingletonImageLoaderFactory
 import coil3.memory.MemoryCache
 import coil3.request.allowRgb565
+import kotlinx.coroutines.Dispatchers
 
 @Composable
 fun StreamworksApp(
@@ -67,6 +68,12 @@ private fun logoImageLoader(context: coil3.PlatformContext, lowTier: Boolean): I
     ImageLoader.Builder(context)
         .apply {
             if (lowTier) {
+                // A cadeia de interceptadores (chave, cache de memória,
+                // mapeamento) rodava no Main.immediate a cada logo de cada
+                // cartão novo; na caixa de 1 GB isso atrasava o quadro.
+                interceptorCoroutineContext(Dispatchers.Default)
+                decoderCoroutineContext(Dispatchers.Default.limitedParallelism(1))
+                fetcherCoroutineContext(Dispatchers.IO.limitedParallelism(2))
                 allowRgb565(true)
                 memoryCache { MemoryCache.Builder().maxSizePercent(context, 0.15).build() }
             }

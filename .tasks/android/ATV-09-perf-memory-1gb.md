@@ -18,18 +18,18 @@ Metas e alavancas no [plano](../../docs/platforms/android-tv-plan.md).
 
 ## Passos de implementação
 
-- [x] Linha de base em release na caixa: `gfxinfo framestats`, `meminfo` (PSS) e `Displayed`. Feito para a rolagem pelo D-pad (ver Notas); `Displayed` ainda não foi medido.
+- [x] Linha de base em release na caixa: `gfxinfo framestats`, `meminfo` (PSS) e `Displayed`. Rolagem pelo D-pad, PSS e abertura a frio (`Displayed` e `Fully drawn`) medidos; ver Notas.
 - [ ] Usar o Baseline Profile de [UX-10](UX-10-baseline-profile-perf.md) acrescentando a jornada de foco pelo D-pad.
-- [ ] Cortar recomposição por tecla: chaves estáveis, lambdas lembradas, estado de foco/rolagem lido só em `graphicsLayer`.
+- [ ] Cortar recomposição por tecla: chaves estáveis, lambdas lembradas, estado de foco/rolagem lido só em `graphicsLayer`. Feito em parte: o cartão da TV não compõe mais escala e brilho de toque, e o logo que chega é lido só no desenho.
 - [x] Coil com tamanho do cartão, cache de memória limitado e `allowRgb565` no tier `LOW`. O Coil 3 já decodifica no tamanho do layout; no `LOW` o loader usa RGB_565 e 15% do heap.
 - [ ] Shimmer estático e gradientes pré-renderizados no `LOW`. Feito: no `LOW` o fundo do app, o véu do pôster e o fundo do herói viram cor sólida. Falta o shimmer.
 - [x] Medir o PSS com 30 mil canais; se passar de 200 MB, montar as fileiras sob demanda. Com o catálogo publicado de 46 mil canais (orçamento de 40 MiB), o PSS da tela inicial ficou em 157 MB.
 
 ## Critérios de aceite
 
-- [ ] Na sequência de teclas do plano: ≤ 10% de quadros lentos e p90 ≤ 33 ms, em release, na caixa.
-- [ ] PSS ≤ 200 MB na tela inicial com o catálogo carregado.
-- [ ] Abertura a frio ≤ 1,5 s; celular sem regressão de abertura.
+- [ ] Na sequência de teclas do plano: ≤ 10% de quadros lentos e p90 ≤ 33 ms, em release, na caixa. p90 atingido (31–32 ms no `gfxinfo`); quadros lentos em 37–40%.
+- [x] PSS ≤ 200 MB na tela inicial com o catálogo carregado. 157 MB com 46 mil canais (2026-12-05).
+- [ ] Abertura a frio ≤ 1,5 s; celular sem regressão de abertura. Na caixa: ~17 s → 1,8 s (`Fully drawn`). O celular não foi medido.
 
 Medição (2026-12-05, caixa MXQ): o catálogo publicado de 42 mil canais
 derrubava o app por `OutOfMemoryError` no heap padrão de 192 MB. Agora os
@@ -66,4 +66,44 @@ Android 7 o prefetch fora do quadro também estoura o prazo. RGB_565 não
 mudou o p90 de forma mensurável. A medição varia ~10 pontos entre corridas.
 O caminho que resta é baratear a composição do cartão (menos nós e textos
 por `PosterCard`) e medir com o Baseline Profile.
+
+Rodada de 2026-12-05 à noite (caixa MXQ, release com AOT `speed`, três
+corridas por medição somadas, mesma jornada do D-pad). Linha de base do
+`main` no mesmo estado da caixa: p90 de 51,6 ms e 17% dos quadros acima de
+33 ms.
+
+| Mudança | p90 | > 33 ms | GPU p50 |
+| --- | --- | --- | --- |
+| `main` | 51,6 ms | 17% | 11,2 ms |
+| Coil no `LOW` com 1 thread de decodificação e 2 de download | 47,5 ms | 22% | 11,6 ms |
+| Cartões de 216 dp na TV (5 por fileira em vez de 6) | 36–41 ms | 14–15% | 9,1 ms |
+| Sem regravar o cache de 41 MiB quando o servidor responde 304 | 33,1–33,5 ms | 11% | 7,6–8,0 ms |
+
+No `gfxinfo`, o p90 ficou em 31–32 ms nas seis corridas finais.
+
+Abertura a frio, medida pelo `Fully drawn` (o app chama `reportFullyDrawn`
+quando a tela inicial tem canais): ~17 s → 1,8 s. A abertura lia os 41 MiB
+do `catalog.json` antes de mostrar qualquer coisa. Agora o app abre com
+`catalog-home.json`, um recorte de 30 canais por categoria, e troca para o
+completo em segundo plano. A leitura do cache roda em paralelo com o
+Keystore. A activity aparece em 1,1 s; o resto é a primeira composição da
+tela inicial. Com 12 canais por categoria a abertura não mudou.
+
+Testado e descartado: camada própria por cartão (`graphicsLayer`), sem
+efeito na gravação; adiar o `AsyncImage` um quadro; iniciais e cadeia de
+interceptadores do Coil fora da thread principal, ambos sem efeito
+mensurável no p90 (as iniciais ficaram, porque evitam medir texto à toa).
+Sem o logo, o p90 caía para 35 ms: o custo restante está no desenho e no
+envio dos bitmaps à Mali-400.
+
+Armadilhas de medição: o `cmd package compile -m speed` pode falhar
+calado, e o app interpretado mede 4 vezes pior; confira
+`dumpsys package dexopt`. O UniTV aberto em segundo plano consumia 24% de
+CPU e 254 MB. A caixa grava só avisos (`persist.log.tag=W`); para ler
+`Displayed`/`Fully drawn`, use `setprop log.tag.ActivityManager I` e
+desfaça depois.
+
+Falta para fechar: quadros lentos ≤ 10% (hoje 37–40%, com a GPU da Mali-400
+em ~8 ms por quadro e a gravação de ~11 ms quando uma fileira nova entra),
+abertura de 1,8 s para 1,5 s e a abertura no celular.
 

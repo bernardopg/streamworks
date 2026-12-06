@@ -110,7 +110,7 @@ internal class PublishedCatalogClient(
             httpClient.withCancellableResponse(builder.build()) responseBlock@{ response ->
                 if (response.code in setOf(401, 403)) throw CatalogAuthenticationException()
                 if (response.code == 304) {
-                    return@responseBlock currentSnapshot()?.takeIf { it.origin == "published" }
+                    return@responseBlock currentSnapshot()?.takeIf { it.origin == "published" && !it.partial }
                 }
                 if (response.code in setOf(404, 406, 501, 503)) return@responseBlock null
                 if (!response.isSuccessful) throw IOException("manifesto v2 respondeu HTTP ${response.code}")

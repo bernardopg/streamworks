@@ -79,6 +79,13 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Alterado
 
+- Android TV: na caixa MXQ (Mali-400, 1 GB) a tela inicial abre em 1,8 s em
+  vez de ~17 s. O app lê primeiro um recorte de 30 canais por categoria
+  (`catalog-home.json`) e o catálogo completo em segundo plano. Quando o
+  servidor responde 304, o cache de 41 MiB não é mais regravado a cada
+  abertura. O cartão da TV tem 216 dp (5 por fileira) e não compõe efeitos
+  de toque. O p90 da rolagem pelo controle caiu de 52 para 33 ms.
+
 - Android TV: rolagem pelo controle mais leve na caixa de 1 GB (Mali-400).
   No tier `LOW` o fundo do app, o véu do pôster e o fundo do herói viram
   cor sólida. O cartão de canal da TV tem 180 dp, sem recorte arredondado,
