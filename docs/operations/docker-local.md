@@ -217,6 +217,13 @@ está livre, todo run `daily`/`full` ainda `running` é fechado como
 tocado. Sem isso, o watchdog acusava "Pipeline diário ficou preso em estado
 running" (caso do run `0c58c3bd` de 2026-09-28).
 
+Na máquina de cálculo o `scheduler` não sobe como serviço, então quem faz
+esse reconcile é o bot: a cada 5 min ele confere os ponteiros `latest-daily`,
+`latest-full` e `latest-vod`. Run `running` há mais de 10 min com o lock livre
+é fechado como `interrupted` e gera um aviso único no Telegram (chave
+`interrupted:<run_id>`). Foi o caso do VOD semanal de 2026-12-06, que morreu
+com o disco de dados e ficou "running" sem ninguém avisar.
+
 Estados terminais são `completed`, `failed`, `skipped` e `interrupted`. O Hub e
 o watchdog preferem esse estado estruturado. O fallback legado da full considera
 somente logs com marcador explícito de sucesso/falha; um log de cooldown ou
@@ -244,6 +251,17 @@ A Bot API não aceita chave idempotente: se o servidor aceitar e a conexão expi
 antes da resposta, o retry ainda pode duplicar — essa ambiguidade não pode ser
 eliminada no cliente. Mensagens de progresso/fim incluem o `run_id` para
 correlação com os arquivos acima.
+
+O andamento de um run é uma mensagem só: o bot a envia uma vez, com som, e
+depois troca o texto a cada 10 min (`editMessageText`), com a hora da última
+atualização. Aviso de processo sem avanço por 30 min é mensagem nova, com som.
+Se a edição for recusada (mensagem apagada), o bot manda outra, silenciosa.
+
+O `/agenda` e o "Próximo agendado" do `/status` leem
+`data/run-state/schedule.json`, que `tools/ci/laptop_job.sh` regrava a cada
+chamada com o próximo disparo de cada timer (`tools/ci/schedule_snapshot.py`).
+Sem snapshot com menos de 26 h, o bot cai para o cron do contêiner, que é a
+agenda certa onde o `scheduler` roda como serviço.
 
 Auditoria rápida:
 

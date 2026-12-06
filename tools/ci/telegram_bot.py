@@ -31,6 +31,7 @@ from zoneinfo import ZoneInfo
 
 from bot_commands import CommandResult, run_command, run_locked_command
 from pipeline_queue import enqueue_job
+from run_state import reconcile_orphans
 from telegram_outbox import drain as drain_outbox
 from telegram_outbox import enqueue as enqueue_outbox
 
@@ -62,6 +63,10 @@ SOURCES_TXT = ROOT / "config" / "sources.txt"
 STATS_JSON = ROOT / "data" / "dashboard" / "stats.json"
 PIPELINE_STATUS_JSON = ROOT / "data" / "dashboard" / "pipeline-status.json"
 CRON_FILE = Path(os.environ.get("STREAMWORKS_CRON_FILE", "/etc/cron.d/streamworks"))
+# Na máquina de cálculo os jobs são timers do systemd do usuário, que o
+# contêiner não enxerga: tools/ci/laptop_job.sh grava aqui o próximo disparo.
+SCHEDULE_FILE = ROOT / "data" / "run-state" / "schedule.json"
+SCHEDULE_MAX_AGE = 26 * 3600
 PIPELINE_QUEUE_STATE = ROOT / "data" / "pipeline-queue" / "current.json"
 VOD_ENRICH_STATE = ROOT / "data" / "run-state" / "latest-vod-enrich.json"
 VOD_METADATA_DB = ROOT / "data" / "cache" / "vod_metadata.db"
@@ -120,6 +125,16 @@ LAST_PROGRESS_NOTIFICATION = 0.0
 LAST_PROGRESS_SIGNATURE = ""
 LAST_PROGRESS_SAMPLE: tuple[float, str, int, int] | None = None
 LAST_PROGRESS_RUN = ""
+# Mensagem de andamento do run em curso: o bot a edita em vez de mandar uma
+# nova a cada 10 min (eram ~80 mensagens por dia de daily).
+LAST_PROGRESS_MESSAGE_ID = 0
+LAST_PROGRESS_MESSAGE_RUN = ""
+ORPHAN_CHECK_SECONDS = 5 * 60
+ORPHAN_GRACE_SECONDS = 10 * 60
+LAST_ORPHAN_CHECK = 0.0
+LOGS_MAX_LINES = 200
+LOGS_MAX_CHARS = 3500
+CALLBACK_DATA_MAX_BYTES = 64
 
 
 def load_env() -> dict[str, str]:
@@ -162,17 +177,45 @@ def _audit_send(status: str, kind: str, text: str) -> None:
         print(f"auditoria Telegram indisponível: {exc}", flush=True)
 
 
-def send(text: str, buttons: list[list[dict]] | None = None) -> None:
+def send(
+    text: str, buttons: list[list[dict]] | None = None, *, silent: bool = False
+) -> int:
+    """Envia e devolve o ``message_id`` (0 quando a resposta não o traz)."""
     # Sem parse_mode: logs e nomes de canais contêm caracteres que quebram Markdown
     payload: dict = {"chat_id": CHAT_ID, "text": text[:4000]}
     if buttons:
         payload["reply_markup"] = {"inline_keyboard": buttons}
+    if silent:
+        payload["disable_notification"] = True
     try:
-        api_call("sendMessage", payload)
+        response = api_call("sendMessage", payload)
     except Exception:
         _audit_send("falha", "bot", text)
         raise
     _audit_send("aceito", "bot", text)
+    result = response.get("result") if isinstance(response, dict) else None
+    message_id = result.get("message_id") if isinstance(result, dict) else None
+    return message_id if isinstance(message_id, int) else 0
+
+
+def edit(message_id: int, text: str) -> bool:
+    """Troca o texto de uma mensagem do bot; False quando o Telegram recusa.
+
+    Recusa esperada: mensagem apagada pelo usuário ou texto idêntico. Queda de
+    rede sobe como exceção, para o heartbeat tentar de novo no próximo ciclo.
+    """
+    try:
+        api_call(
+            "editMessageText",
+            {"chat_id": CHAT_ID, "message_id": message_id, "text": text[:4000]},
+        )
+    except urllib.error.HTTPError as exc:
+        exc.close()
+        if exc.code in {400, 403}:
+            return False
+        raise
+    _audit_send("editado", "bot", text)
+    return True
 
 
 def answer_callback(callback_id: str, text: str = "") -> None:
@@ -733,6 +776,24 @@ def _latest_vod_log() -> Path | None:
     )
 
 
+RUN_STATUS_LABELS = {
+    "completed": "concluído",
+    "failed": "falhou",
+    "interrupted": "interrompido",
+    "skipped": "pulado",
+    "running": "em execução",
+}
+
+
+def _run_status_label(state: dict, *, alive: bool) -> str:
+    status = str(state.get("status") or "desconhecido")
+    if status == "running" and not alive:
+        # Processo morto sem trap (queda de energia, disco removido): o estado
+        # fica "running" até o reconcile.
+        return "interrompido (sem estado final)"
+    return RUN_STATUS_LABELS.get(status, status)
+
+
 def cmd_vodstatus() -> str:
     state = _read_json(ROOT / "data" / "run-state" / "latest-vod.json")
     pointer = _read_json(ROOT / "playlists" / "vod-current.json")
@@ -742,7 +803,7 @@ def cmd_vodstatus() -> str:
     if running:
         lines.append("🔄 Validação em execução")
     elif state:
-        lines.append(f"Último status: {state.get('status', 'desconhecido')}")
+        lines.append(f"Último status: {_run_status_label(state, alive=False)}")
     else:
         lines.append("Nenhuma execução VOD registrada ainda.")
     if state:
@@ -911,6 +972,16 @@ def cmd_status() -> str:
     )
 
 
+JOB_LABELS = {
+    "daily": "🚀 pipeline diário",
+    "full": "🧪 full-validation",
+    "vod": "🎬 pipeline VOD",
+    "watchdog": "🩺 watchdog",
+    "source-health": "📡 saúde das fontes",
+    "host-block": "🚫 bloqueio de hosts",
+    "retention": "🧹 retenção",
+    "backup": "💾 backup",
+}
 CRON_LABELS = {
     "run_pipeline_remote.sh": "🚀 pipeline diário",
     "run_full_validation_remote.sh": "🧪 full-validation",
@@ -945,10 +1016,40 @@ def _scheduled_jobs() -> list[tuple[str, str, str, str]]:
     return jobs
 
 
+def _timer_runs(now: datetime) -> list[str] | None:
+    """Próximo disparo de cada timer do systemd; None sem snapshot recente."""
+    snapshot = _read_json(SCHEDULE_FILE)
+    try:
+        generated = datetime.fromisoformat(str(snapshot["generated_at"]))
+        if (now - generated).total_seconds() > SCHEDULE_MAX_AGE:
+            return None
+    except (KeyError, TypeError, ValueError):
+        return None
+    rows: list[tuple[datetime, str]] = []
+    for job in snapshot.get("jobs") or []:
+        if not isinstance(job, dict):
+            continue
+        label = JOB_LABELS.get(str(job.get("job")))
+        try:
+            when = datetime.fromisoformat(str(job.get("next")))
+        except ValueError:
+            continue
+        if label and when.tzinfo is not None and when > now:
+            rows.append((when.astimezone(PIPELINE_ZONE), label))
+    return [
+        f"{WEEKDAYS[when.weekday()]} {when:%d/%m %H:%M} — {label}"
+        for when, label in sorted(rows)
+    ]
+
+
 def next_scheduled_runs(limit: int = 5, now: datetime | None = None) -> list[str]:
-    """Próximas execuções agendadas, lidas do cron do contêiner scheduler."""
+    """Próximas execuções: timers do systemd quando há snapshot, senão o cron."""
+    current = now or datetime.now(PIPELINE_ZONE)
+    timers = _timer_runs(current)
+    if timers is not None:
+        return timers[:limit]
     jobs = _scheduled_jobs()
-    cursor = (now or datetime.now(PIPELINE_ZONE)).replace(second=0, microsecond=0)
+    cursor = current.replace(second=0, microsecond=0)
     found: list[str] = []
     for _ in range(8 * 24 * 60):
         cursor += timedelta(minutes=1)
@@ -970,11 +1071,19 @@ def next_scheduled_runs(limit: int = 5, now: datetime | None = None) -> list[str
 def cmd_agenda() -> str:
     upcoming = next_scheduled_runs(limit=8)
     if not upcoming:
-        return f"🗓️ Agenda indisponível: {CRON_FILE} não encontrado."
+        return (
+            "🗓️ Agenda indisponível: sem snapshot dos timers "
+            f"({SCHEDULE_FILE.name}) e sem {CRON_FILE}."
+        )
+    source = (
+        "timers do systemd, próximo disparo de cada job"
+        if _timer_runs(datetime.now(PIPELINE_ZONE)) is not None
+        else "cron do contêiner"
+    )
     return (
         f"🗓️ Próximas execuções ({PIPELINE_ZONE.key})\n\n"
         + "\n".join(f"• {row}" for row in upcoming)
-        + "\n\nDisparo manual: /trigger ou /full."
+        + f"\n\nFonte: {source}.\nDisparo manual: /trigger ou /full."
     )
 
 
@@ -1017,7 +1126,7 @@ def preset_menu(kind: str) -> tuple[str, list]:
         usage = "Texto: /full <preset> [force] (force ignora o cooldown de 6h)."
     else:
         title = "🚀 Pipeline diário — escolha o preset"
-        detail = "Fetch, validação com cache e publicação; o mesmo run da 00:00."
+        detail = "Fetch, validação com cache e publicação; o mesmo run agendado."
         usage = "Texto: /trigger <preset>."
     text = (
         f"{title}\n\n{detail}\n"
@@ -1115,8 +1224,13 @@ def _load_progress_state() -> None:
         LAST_PROGRESS_NOTIFICATION, \
         LAST_PROGRESS_SIGNATURE, \
         LAST_PROGRESS_SAMPLE, \
-        LAST_PROGRESS_RUN
+        LAST_PROGRESS_RUN, \
+        LAST_PROGRESS_MESSAGE_ID, \
+        LAST_PROGRESS_MESSAGE_RUN
     state = _read_json(PROGRESS_STATE_FILE)
+    message_id = state.get("message_id")
+    LAST_PROGRESS_MESSAGE_ID = message_id if isinstance(message_id, int) else 0
+    LAST_PROGRESS_MESSAGE_RUN = str(state.get("message_run", ""))
     try:
         LAST_PROGRESS_NOTIFICATION = float(state.get("notified_at", 0.0))
         LAST_PROGRESS_SIGNATURE = str(state.get("signature", ""))
@@ -1139,6 +1253,8 @@ def _save_progress_state() -> None:
         "notified_at": LAST_PROGRESS_NOTIFICATION,
         "signature": LAST_PROGRESS_SIGNATURE,
         "sample": list(LAST_PROGRESS_SAMPLE) if LAST_PROGRESS_SAMPLE else None,
+        "message_id": LAST_PROGRESS_MESSAGE_ID,
+        "message_run": LAST_PROGRESS_MESSAGE_RUN,
     }
     temporary = PROGRESS_STATE_FILE.with_suffix(".tmp")
     try:
@@ -1150,8 +1266,27 @@ def _save_progress_state() -> None:
         print(f"estado do heartbeat indisponível: {exc}", flush=True)
 
 
+def _progress_run_key() -> str:
+    """Identidade do run em curso, para saber de quem é a mensagem de andamento."""
+    queued = _queued_job()
+    if queued.get("id"):
+        return f"queue:{queued['id']}"
+    scheduled = _scheduled_run()
+    if scheduled:
+        return f"run:{scheduled['id']}"
+    vod = _read_json(ROOT / "data" / "run-state" / "latest-vod.json")
+    if vod.get("status") == "running" and vod.get("run_id"):
+        return f"run:{vod['run_id']}"
+    log = _latest_run_log()
+    return f"log:{log.name}" if log else ""
+
+
 def maybe_send_progress_update() -> None:
-    global LAST_PROGRESS_NOTIFICATION, LAST_PROGRESS_SIGNATURE
+    global \
+        LAST_PROGRESS_NOTIFICATION, \
+        LAST_PROGRESS_SIGNATURE, \
+        LAST_PROGRESS_MESSAGE_ID, \
+        LAST_PROGRESS_MESSAGE_RUN
     now = time.time()
     if (
         not pipeline_running()
@@ -1160,37 +1295,107 @@ def maybe_send_progress_update() -> None:
     ):
         return
     message, signature = _run_progress()
-    if signature == LAST_PROGRESS_SIGNATURE:
+    run_key = _progress_run_key()
+    stalled = signature == LAST_PROGRESS_SIGNATURE
+    if stalled:
         if now - LAST_PROGRESS_NOTIFICATION < 3 * PROGRESS_NOTIFY_SECONDS:
             return
-        message = f"⚠️ Processo ativo sem novo avanço confirmado\n\n{message}"
+        # Aviso de travamento é mensagem nova e com som; o andamento seguinte
+        # abre outra mensagem abaixo dele em vez de sobrescrever o aviso.
+        send(f"⚠️ Processo ativo sem novo avanço confirmado\n\n{message}")
+        LAST_PROGRESS_MESSAGE_ID = 0
     else:
         estimate = _estimate_remaining(signature, now)
         if estimate:
             message = f"{message}\n{estimate}"
-        message = f"⏳ Andamento do run\n\n{message}\n\n/status para atalhos"
-    send(message)
+        stamp = datetime.fromtimestamp(now, tz=DISPLAY_ZONE)
+        message = (
+            f"⏳ Andamento do run\n\n{message}\n\n"
+            f"Atualizado às {stamp:%H:%M} · /status para atalhos"
+        )
+        same_run = bool(LAST_PROGRESS_MESSAGE_ID) and (
+            run_key == LAST_PROGRESS_MESSAGE_RUN
+        )
+        if not (same_run and edit(LAST_PROGRESS_MESSAGE_ID, message)):
+            # A 1ª mensagem de um run avisa; as seguintes só trocam o texto.
+            LAST_PROGRESS_MESSAGE_ID = send(message, silent=same_run)
+            LAST_PROGRESS_MESSAGE_RUN = run_key
     # Uma falha da Bot API não pode consumir a janela nem suprimir o retry.
     LAST_PROGRESS_NOTIFICATION = now
     LAST_PROGRESS_SIGNATURE = signature
     _save_progress_state()
 
 
+def _orphan_candidates(now: float) -> list[tuple[str, Path]]:
+    """(tipo, lock) dos ponteiros ``running`` velhos o bastante para conferir."""
+    found = []
+    for kind, lock in (
+        ("daily", PIPELINE_LOCK),
+        ("full", PIPELINE_LOCK),
+        ("vod", VOD_LOCK),
+    ):
+        state = _read_json(ROOT / "data" / "run-state" / f"latest-{kind}.json")
+        if state.get("status") != "running":
+            continue
+        try:
+            age = now - datetime.fromisoformat(str(state.get("started_at"))).timestamp()
+        except ValueError:
+            continue
+        # A folga cobre o intervalo entre gravar "running" e o processo firmar.
+        if age >= ORPHAN_GRACE_SECONDS:
+            found.append((kind, lock))
+    return found
+
+
+def maybe_notify_interrupted() -> None:
+    """Fecha e avisa runs que morreram sem estado final.
+
+    Queda de energia, disco removido ou ``docker kill`` não disparam o trap do
+    script, então ninguém mandava a mensagem de fim: em 2026-12-06 o VOD
+    semanal morreu com o disco e o /vodstatus seguiu dizendo "running". O
+    reconcile só fecha o run quando o lock está livre, ou seja, sem processo.
+    """
+    global LAST_ORPHAN_CHECK
+    now = time.time()
+    if now - LAST_ORPHAN_CHECK < ORPHAN_CHECK_SECONDS:
+        return
+    LAST_ORPHAN_CHECK = now
+    for kind, lock in _orphan_candidates(now):
+        if _lock_busy(lock) is not False:
+            continue
+        for run_id in reconcile_orphans(ROOT, lock, (kind,)):
+            state = _read_json(ROOT / "data" / "run-state" / f"run-{run_id}.json")
+            started = html.escape(str(state.get("started_at") or "?"))
+            enqueue_outbox(
+                ROOT,
+                text=(
+                    f"⚠️ <b>{html.escape(JOB_LABELS.get(kind, kind))} interrompido</b>\n\n"
+                    f"Run <code>{html.escape(run_id)}</code>, iniciado em {started}, "
+                    "parou sem gravar o estado final (processo encerrado à força ou "
+                    "máquina desligada). Nada foi publicado por ele.\n\n"
+                    "/status mostra o estado atual; /agenda, o próximo disparo."
+                ),
+                event_key=f"interrupted:{run_id}",
+            )
+
+
 def cmd_logs(arg: str) -> str:
-    n = int(arg) if arg.isdigit() else 20
+    n = min(int(arg), LOGS_MAX_LINES) if arg.isdigit() and int(arg) > 0 else 20
     log = _latest_run_log() if pipeline_running() else today_log()
     if log is None or not log.exists():
         log = MANUAL_LOG
     if not log.exists():
         return "Nenhum log disponível."
-    return f"📜 {log.name} (últimas {n}):\n\n{sh(f'tail -n {n} {log}').output}"
+    output = sh(f"tail -n {n} {log}").output
+    if len(output) > LOGS_MAX_CHARS:
+        # O Telegram corta em 4096; sem isto sumiam justamente as linhas novas.
+        output = "…\n" + output[-LOGS_MAX_CHARS:].partition("\n")[2]
+    return f"📜 {log.name} (últimas {n}):\n\n{output}"
 
 
 def cmd_count() -> str:
-    mtime = "—"
-    if FUNCTIONAL.exists():
-        mtime = time.strftime("%d/%m %H:%M", time.localtime(FUNCTIONAL.stat().st_mtime))
-    return f"📺 {functional_count()} streams funcionais (playlist de {mtime})"
+    mtime = _mtime_label(FUNCTIONAL) if FUNCTIONAL.exists() else "—"
+    return f"📺 {functional_count():,} streams funcionais (playlist de {mtime})"
 
 
 def cmd_disk() -> str:
@@ -1264,16 +1469,19 @@ def cmd_catalog() -> str:
     active = _read_json(ACTIVE_POINTER)
     promotion = _read_json(PROMOTION_POINTER)
     active_canaries = _active_chain_count(active)
-    lines = [
-        "🗂️ Catálogo",
-        "",
-        f"Modo: {active.get('mode', '?')} ({active.get('status', '?')})",
-        f"Run ativo: {active.get('run_id', '—')}",
-        f"Canários active: {active_canaries}/7 "
-        f"({'pronto' if active_canaries >= 7 else 'observando'})",
-        f"Promoção: {promotion.get('status', '—')} "
-        f"(run {promotion.get('run_id', '—')})",
-    ]
+    lines = ["🗂️ Catálogo", ""]
+    if active:
+        lines += [
+            f"Modo: {active.get('mode', '?')} ({active.get('status', '?')})",
+            f"Run ativo: {active.get('run_id', '—')}",
+            f"Canários active: {active_canaries}/7 "
+            f"({'pronto' if active_canaries >= 7 else 'observando'})",
+        ]
+    else:
+        lines.append(f"Ponteiro ativo: ausente ({ACTIVE_POINTER.name}).")
+    lines.append(
+        f"Promoção: {promotion.get('status', '—')} (run {promotion.get('run_id', '—')})"
+    )
     if pipeline_running():
         lines.append("\n🟢 pipeline rodando — gate de cutover fica para depois.")
         return "\n".join(lines)
@@ -1294,6 +1502,21 @@ def cmd_catalog() -> str:
     except (json.JSONDecodeError, ValueError):
         lines.append("Gate: indisponível agora.")
     return "\n".join(lines)
+
+
+def _action_buttons(prefix: str, icon: str, names: list[str]) -> tuple[list, list[str]]:
+    """Botões de ação e os nomes que não cabem no ``callback_data`` (64 bytes).
+
+    Cortar o nome no meio fazia o toque procurar uma fonte que não existe.
+    """
+    buttons, too_long = [], []
+    for name in names:
+        data = f"{prefix}:{name}"
+        if len(data.encode("utf-8")) > CALLBACK_DATA_MAX_BYTES:
+            too_long.append(name)
+        elif len(buttons) < 8:
+            buttons.append([{"text": f"{icon} {name}", "callback_data": data}])
+    return buttons, too_long
 
 
 def _parse_json(result: CommandResult) -> dict | None:
@@ -1320,14 +1543,13 @@ def cmd_quarantine() -> tuple[str, list | None]:
     if not names:
         return "✅ Nenhuma fonte candidata a quarentena agora.", None
     # F3: um toque comenta a fonte em sources.txt, sem abrir shell no contêiner.
-    buttons = [
-        [{"text": f"🚧 {name}", "callback_data": f"qnt:{name}"[:64]}]
-        for name in names[:8]
-    ]
+    buttons, too_long = _action_buttons("qnt", "🚧", names)
     text = "🚧 Candidatas a quarentena — toque para aplicar:\n" + "\n".join(
         f"• {name}" for name in names
     )
-    return text, buttons
+    if too_long or len(names) > len(buttons):
+        text += "\n\nSem botão para todas: /quarantine apply aplica a lista inteira."
+    return text, buttons or None
 
 
 def cmd_quarantine_apply() -> tuple[str, None]:
@@ -1401,14 +1623,13 @@ def cmd_hosts() -> tuple[str, list | None]:
     if not hosts:
         return "✅ Nenhum host 100% morto no momento. /blockhosts aplica em lote.", None
     # F3: um toque bloqueia o host em blocked_hosts.txt.
-    buttons = [
-        [{"text": f"🚫 {host}", "callback_data": f"blk:{host}"[:64]}]
-        for host in hosts[:8]
-    ]
+    buttons, too_long = _action_buttons("blk", "🚫", hosts)
     text = "🚫 Hosts 100% mortos — toque para bloquear:\n" + "\n".join(
         f"• {host}" for host in hosts
     )
-    return text, buttons
+    if too_long or len(hosts) > len(buttons):
+        text += "\n\nSem botão para todos: /blockhosts bloqueia a lista inteira."
+    return text, buttons or None
 
 
 def handle_callback(data: str) -> tuple[str, list | None]:
@@ -1516,7 +1737,7 @@ HELP = (
     "👀 Acompanhar\n"
     "/status — execução, etapa, ETA e saúde (com atalhos)\n"
     "/logs [n] — últimas n linhas do log ativo (padrão 20)\n"
-    "/agenda — próximas execuções do cron\n"
+    "/agenda — próximas execuções agendadas\n"
     "/vodstatus — VOD: snapshot e fichas TMDB\n"
     "/report — métricas do último pipeline\n\n"
     "📦 Catálogo e fontes\n"
@@ -1765,6 +1986,7 @@ def main() -> None:
                 drain_outbox(ROOT, TOKEN, str(CHAT_ID))
                 maybe_send_progress_update()
                 maybe_notify_enrich()
+                maybe_notify_interrupted()
             except (OSError, ValueError) as exc:
                 print(f"notificação adiada: {type(exc).__name__}", flush=True)
             resp = api_call(
@@ -1807,7 +2029,13 @@ def main() -> None:
                     except Exception as exc:  # noqa: BLE001 — bot não pode morrer por callback
                         reply = f"❌ Erro na ação {data}: {exc}"
                     # O toast só confirma o toque; a resposta completa vem na mensagem.
-                    answer_callback(callback.get("id", ""), reply.splitlines()[0])
+                    try:
+                        answer_callback(callback.get("id", ""), reply.splitlines()[0])
+                    except urllib.error.HTTPError as exc:
+                        # Botão de mensagem antiga: o Telegram recusa o toast
+                        # (400), mas a ação já rodou e a resposta precisa sair.
+                        exc.close()
+                        print(f"toast recusado: HTTP {exc.code}", flush=True)
                     send(reply, buttons)
                     continue
                 msg = update.get("message") or {}

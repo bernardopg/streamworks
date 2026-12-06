@@ -22,6 +22,20 @@ COMPOSE=(
   -f "${REPO}/deploy/docker/compose.laptop.yml"
 )
 
+# Agenda dos timers para o /agenda do bot: ele roda em contêiner e não enxerga
+# o systemd do usuário. Falha aqui nunca impede o job.
+write_schedule() {
+  local data_dir
+  data_dir="$(grep -E '^STREAMWORKS_DATA_DIR=' "${REPO}/deploy/docker/.env" 2>/dev/null | tail -n 1 | cut -d= -f2- | tr -d '"')"
+  if [ -z "$data_dir" ] || [ ! -d "${data_dir}/run-state" ]; then
+    return 0
+  fi
+  systemctl --user list-timers 'streamworks-job@*' --all --output=json 2>/dev/null |
+    python3 "${REPO}/tools/ci/schedule_snapshot.py" "${data_dir}/run-state/schedule.json" ||
+    echo "agenda dos timers não gravada" >&2
+}
+write_schedule
+
 job="${1:-}"
 slot=""
 publish_after=0

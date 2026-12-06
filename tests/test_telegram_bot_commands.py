@@ -557,7 +557,7 @@ def test_progress_send_failure_does_not_consume_notification_window(
     monkeypatch.setattr(bot, "_run_progress", lambda: ("progresso", "fetch:1:10"))
     monkeypatch.setattr(bot.time, "time", lambda: 1000.0)
     monkeypatch.setattr(
-        bot, "send", lambda _text: (_ for _ in ()).throw(TimeoutError())
+        bot, "send", lambda _text, **_k: (_ for _ in ()).throw(TimeoutError())
     )
     bot.LAST_PROGRESS_NOTIFICATION = 0.0
     bot.LAST_PROGRESS_SIGNATURE = ""
@@ -1118,3 +1118,365 @@ def test_main_alerts_once_and_recovers_with_health(bot, monkeypatch, capsys) -> 
     output = capsys.readouterr().out
     assert output.count("Telegram indisponível") == 1
     assert "poll falhou (network, 3x)" in output
+
+
+def test_progress_edits_one_message_per_run(bot, monkeypatch) -> None:
+    clock = {"now": 10_000.0}
+    progress = {"value": ("etapa 1", "fetch:1:10")}
+    calls: list[tuple[str, dict]] = []
+
+    def api_call(method, payload, timeout=60):
+        calls.append((method, payload))
+        return {"ok": True, "result": {"message_id": 77}}
+
+    monkeypatch.setattr(bot, "api_call", api_call)
+    monkeypatch.setattr(bot, "pipeline_running", lambda: True)
+    monkeypatch.setattr(bot, "_terminal_run_observed", lambda: False)
+    monkeypatch.setattr(bot, "_run_progress", lambda: progress["value"])
+    monkeypatch.setattr(bot, "_progress_run_key", lambda: "run:a")
+    monkeypatch.setattr(bot.time, "time", lambda: clock["now"])
+
+    bot.maybe_send_progress_update()
+    assert calls[-1][0] == "sendMessage"
+    assert "disable_notification" not in calls[-1][1]
+    assert "Atualizado às" in calls[-1][1]["text"]
+
+    clock["now"] += bot.PROGRESS_NOTIFY_SECONDS
+    progress["value"] = ("etapa 2", "fetch:5:10")
+    bot.maybe_send_progress_update()
+    assert calls[-1][0] == "editMessageText"
+    assert calls[-1][1]["message_id"] == 77 and "etapa 2" in calls[-1][1]["text"]
+    assert len(calls) == 2  # nenhuma mensagem nova
+
+    # O estado sobrevive a um restart do bot.
+    bot.LAST_PROGRESS_MESSAGE_ID = 0
+    bot._load_progress_state()
+    assert bot.LAST_PROGRESS_MESSAGE_ID == 77
+    assert bot.LAST_PROGRESS_MESSAGE_RUN == "run:a"
+
+    # Travado por 30 min: aviso novo, com som, e o andamento seguinte abre
+    # outra mensagem silenciosa em vez de sobrescrever o aviso.
+    clock["now"] += 3 * bot.PROGRESS_NOTIFY_SECONDS
+    bot.maybe_send_progress_update()
+    assert calls[-1][0] == "sendMessage"
+    assert "sem novo avanço" in calls[-1][1]["text"]
+    assert "disable_notification" not in calls[-1][1]
+    clock["now"] += bot.PROGRESS_NOTIFY_SECONDS
+    progress["value"] = ("etapa 3", "fetch:9:10")
+    bot.maybe_send_progress_update()
+    assert calls[-1][0] == "sendMessage" and "etapa 3" in calls[-1][1]["text"]
+
+    # Run novo: mensagem nova e com som.
+    monkeypatch.setattr(bot, "_progress_run_key", lambda: "run:b")
+    clock["now"] += bot.PROGRESS_NOTIFY_SECONDS
+    progress["value"] = ("outro run", "fetch:1:20")
+    bot.maybe_send_progress_update()
+    assert calls[-1][0] == "sendMessage"
+    assert "disable_notification" not in calls[-1][1]
+
+
+def test_progress_falls_back_to_new_message_when_edit_is_refused(
+    bot, monkeypatch
+) -> None:
+    calls: list[str] = []
+
+    def api_call(method, payload, timeout=60):
+        calls.append(method)
+        if method == "editMessageText":
+            raise bot.urllib.error.HTTPError("u", 400, "Bad Request", None, None)
+        return {"ok": True, "result": {"message_id": 91}}
+
+    monkeypatch.setattr(bot, "api_call", api_call)
+    monkeypatch.setattr(bot, "pipeline_running", lambda: True)
+    monkeypatch.setattr(bot, "_terminal_run_observed", lambda: False)
+    monkeypatch.setattr(bot, "_run_progress", lambda: ("etapa", "fetch:2:10"))
+    monkeypatch.setattr(bot, "_progress_run_key", lambda: "run:a")
+    bot.LAST_PROGRESS_NOTIFICATION = 0.0
+    bot.LAST_PROGRESS_SIGNATURE = ""
+    bot.LAST_PROGRESS_MESSAGE_ID = 5
+    bot.LAST_PROGRESS_MESSAGE_RUN = "run:a"
+
+    bot.maybe_send_progress_update()
+
+    assert calls == ["editMessageText", "sendMessage"]
+    assert bot.LAST_PROGRESS_MESSAGE_ID == 91
+
+
+def test_edit_reraises_server_errors_and_send_tolerates_odd_response(
+    bot, monkeypatch
+) -> None:
+    def failing(method, payload, timeout=60):
+        raise bot.urllib.error.HTTPError("u", 502, "Bad Gateway", None, None)
+
+    monkeypatch.setattr(bot, "api_call", failing)
+    with pytest.raises(bot.urllib.error.HTTPError):
+        bot.edit(1, "x")
+    monkeypatch.setattr(bot, "api_call", lambda *_a, **_k: {"ok": True})
+    assert bot.send("x", silent=True) == 0
+
+
+def test_progress_run_key_prefers_queue_then_pointers_then_log(bot) -> None:
+    assert bot._progress_run_key() == ""
+    log = bot.ROOT / "logs" / "pipeline-2026-12-06.log"
+    log.write_text("x", encoding="utf-8")
+    assert bot._progress_run_key() == "log:pipeline-2026-12-06.log"
+    state = bot.ROOT / "data" / "run-state"
+    state.mkdir(parents=True)
+    (state / "latest-vod.json").write_text(
+        json.dumps({"status": "running", "run_id": "v1"}), encoding="utf-8"
+    )
+    assert bot._progress_run_key() == "run:v1"
+    (state / "latest-daily.json").write_text(
+        json.dumps({"status": "running", "run_id": "d1"}), encoding="utf-8"
+    )
+    assert bot._progress_run_key() == "run:d1"
+    bot.PIPELINE_QUEUE_STATE.parent.mkdir(parents=True)
+    bot.PIPELINE_QUEUE_STATE.write_text(
+        json.dumps({"id": "q1", "status": "pending"}), encoding="utf-8"
+    )
+    assert bot._progress_run_key() == "queue:q1"
+
+
+def test_interrupted_run_is_closed_and_announced_once(bot, monkeypatch) -> None:
+    monkeypatch.setattr(bot, "VOD_LOCK", bot.ROOT / "vod.lock")
+    state = bot.ROOT / "data" / "run-state"
+    state.mkdir(parents=True)
+    old = "2026-12-06T15:00:04+00:00"
+    payload = {
+        "run_id": "vod-1",
+        "kind": "vod",
+        "status": "running",
+        "started_at": old,
+        "updated_at": old,
+    }
+    (state / "run-vod-1.json").write_text(json.dumps(payload), encoding="utf-8")
+    (state / "latest-vod.json").write_text(json.dumps(payload), encoding="utf-8")
+    # Recém-iniciado e com data ilegível ficam de fora.
+    (state / "latest-daily.json").write_text(
+        json.dumps(
+            {
+                "run_id": "d",
+                "kind": "daily",
+                "status": "running",
+                "started_at": datetime.now(timezone.utc).isoformat(),
+            }
+        ),
+        encoding="utf-8",
+    )
+    (state / "latest-full.json").write_text(
+        json.dumps({"run_id": "f", "status": "running", "started_at": "lixo"}),
+        encoding="utf-8",
+    )
+    assert "interrompido (sem estado final)" in bot.cmd_vodstatus()
+    queued: list[dict] = []
+    monkeypatch.setattr(
+        bot, "enqueue_outbox", lambda _root, **kwargs: queued.append(kwargs)
+    )
+
+    bot.LAST_ORPHAN_CHECK = 0.0
+    bot.maybe_notify_interrupted()
+    bot.maybe_notify_interrupted()  # dentro do intervalo: não confere de novo
+
+    assert len(queued) == 1
+    assert queued[0]["event_key"] == "interrupted:vod-1"
+    assert "pipeline VOD interrompido" in queued[0]["text"]
+    assert json.loads((state / "latest-vod.json").read_text())["status"] == (
+        "interrupted"
+    )
+    assert "Último status: interrompido" in bot.cmd_vodstatus()
+    assert json.loads((state / "latest-daily.json").read_text())["status"] == "running"
+
+
+def test_interrupted_check_leaves_live_run_alone(bot, monkeypatch) -> None:
+    lock = bot.ROOT / "vod.lock"
+    monkeypatch.setattr(bot, "VOD_LOCK", lock)
+    state = bot.ROOT / "data" / "run-state"
+    state.mkdir(parents=True)
+    payload = {
+        "run_id": "vod-2",
+        "kind": "vod",
+        "status": "running",
+        "started_at": "2026-12-06T15:00:04+00:00",
+    }
+    (state / "run-vod-2.json").write_text(json.dumps(payload), encoding="utf-8")
+    (state / "latest-vod.json").write_text(json.dumps(payload), encoding="utf-8")
+    queued: list[dict] = []
+    monkeypatch.setattr(
+        bot, "enqueue_outbox", lambda _root, **kwargs: queued.append(kwargs)
+    )
+    bot.LAST_ORPHAN_CHECK = 0.0
+    with lock.open("a") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        bot.maybe_notify_interrupted()
+    assert queued == []
+    assert json.loads((state / "latest-vod.json").read_text())["status"] == "running"
+
+
+def test_agenda_prefers_fresh_systemd_snapshot(bot) -> None:
+    bot.CRON_FILE = bot.ROOT / "streamworks.cron"
+    bot.CRON_FILE.write_text(
+        "0 0 * * * streamworks /opt/streamworks/tools/ci/run_pipeline_remote.sh\n",
+        encoding="utf-8",
+    )
+    now = datetime(2026, 12, 6, 20, 30, tzinfo=bot.PIPELINE_ZONE)
+    bot.SCHEDULE_FILE.parent.mkdir(parents=True)
+
+    def snapshot(generated: str) -> None:
+        bot.SCHEDULE_FILE.write_text(
+            json.dumps(
+                {
+                    "generated_at": generated,
+                    "jobs": [
+                        {"job": "daily", "next": "2026-12-07T07:00:00+00:00"},
+                        {"job": "watchdog", "next": "2026-12-07T00:00:00+00:00"},
+                        {"job": "publish", "next": "2026-12-06T23:35:00+00:00"},
+                        {"job": "vod", "next": "2026-12-06T15:00:00+00:00"},
+                        {"job": "full", "next": "lixo"},
+                        {"job": "backup", "next": "2026-12-13T14:00:00"},
+                        "lixo",
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+
+    snapshot("2026-12-06T23:25:00+00:00")
+    # Só os jobs com rótulo, com data futura e fuso; em ordem.
+    assert bot.next_scheduled_runs(limit=5, now=now) == [
+        "dom 06/12 21:00 — 🩺 watchdog",
+        "seg 07/12 04:00 — 🚀 pipeline diário",
+    ]
+    snapshot(datetime.now(timezone.utc).isoformat())
+    assert "timers do systemd" in bot.cmd_agenda()
+
+    # Snapshot velho ou ilegível: volta ao cron do contêiner.
+    snapshot("2026-12-01T00:00:00+00:00")
+    assert bot.next_scheduled_runs(limit=1, now=now) == [
+        "seg 07/12 00:00 — 🚀 pipeline diário"
+    ]
+    assert "cron do contêiner" in bot.cmd_agenda()
+    bot.SCHEDULE_FILE.write_text('{"generated_at": 5}', encoding="utf-8")
+    assert bot._timer_runs(now) is None
+
+
+def test_logs_keep_the_newest_lines_and_cap_the_request(bot, monkeypatch) -> None:
+    bot.MANUAL_LOG.write_text("x\n", encoding="utf-8")
+    commands: list[str] = []
+    body = "\n".join(f"linha {i:04d} {'y' * 60}" for i in range(200))
+
+    def sh(cmd, timeout=30):
+        commands.append(cmd)
+        return CommandResult(stdout=body)
+
+    monkeypatch.setattr(bot, "sh", sh)
+    monkeypatch.setattr(bot, "pipeline_running", lambda: False)
+
+    reply = bot.cmd_logs("99999")
+
+    assert f"tail -n {bot.LOGS_MAX_LINES} " in commands[0]
+    assert "linha 0199" in reply and "linha 0000" not in reply
+    assert len(reply) < 4000
+    assert "últimas 20" in bot.cmd_logs("0")
+
+
+def test_action_buttons_skip_names_that_do_not_fit_callback_data(
+    bot, monkeypatch
+) -> None:
+    long_name = "br-" + "fonte-muito-longa-" * 5
+    names = [long_name, "curta", *(f"f{i}" for i in range(10))]
+    monkeypatch.setattr(
+        bot,
+        "streamworks_cli_locked",
+        lambda *_a, **_k: CommandResult(
+            stdout=json.dumps({"sources": [{"name": name} for name in names]})
+        ),
+    )
+
+    text, buttons = bot.cmd_quarantine()
+
+    data = [row[0]["callback_data"] for row in buttons]
+    assert data[0] == "qnt:curta" and len(data) == 8
+    assert all(len(item.encode()) <= 64 for item in data)
+    assert long_name in text and "/quarantine apply" in text
+
+    monkeypatch.setattr(
+        bot,
+        "streamworks_cli_locked",
+        lambda *_a, **_k: CommandResult(
+            stdout=json.dumps({"hosts": [{"host": "h" * 80}]})
+        ),
+    )
+    text, buttons = bot.cmd_hosts()
+    assert buttons is None and "/blockhosts" in text
+
+
+def test_catalog_without_active_pointer_and_count_format(bot, monkeypatch) -> None:
+    monkeypatch.setattr(bot, "pipeline_running", lambda: True)
+    catalog = bot.cmd_catalog()
+    assert "Ponteiro ativo: ausente" in catalog and "Modo:" not in catalog
+    monkeypatch.setattr(bot, "functional_count", lambda: 135324)
+    assert "135,324 streams funcionais (playlist de —)" in bot.cmd_count()
+
+
+def test_stale_callback_toast_does_not_drop_the_reply(bot, monkeypatch) -> None:
+    updates = iter(
+        [
+            {
+                "result": [
+                    {
+                        "update_id": 1,
+                        "callback_query": {
+                            "id": "cb",
+                            "data": "cmd:count",
+                            "message": {"chat": {"id": 123}},
+                        },
+                    }
+                ]
+            }
+        ]
+    )
+
+    def api_call(method, payload, timeout=60):
+        if method == "getUpdates":
+            try:
+                return next(updates)
+            except StopIteration:
+                raise KeyboardInterrupt from None
+        if method == "answerCallbackQuery":
+            raise bot.urllib.error.HTTPError("u", 400, "query is too old", None, None)
+        return {"ok": True, "result": {"message_id": 1}}
+
+    sent: list[str] = []
+    monkeypatch.setattr(bot, "api_call", api_call)
+    monkeypatch.setattr(
+        bot, "send", lambda text, buttons=None, **_k: sent.append(text) or 1
+    )
+    monkeypatch.setattr(bot, "drain_outbox", lambda *_a, **_k: 0)
+    with pytest.raises(KeyboardInterrupt):
+        bot.main()
+    assert any("streams funcionais" in item for item in sent)
+
+
+def test_schedule_snapshot_builds_and_writes(tmp_path: Path, monkeypatch) -> None:
+    import schedule_snapshot
+
+    now = datetime(2026, 12, 6, 23, 0, tzinfo=timezone.utc)
+    timers = [
+        {"unit": "streamworks-job@daily.timer", "next": 1796626800000000},
+        {"unit": "streamworks-job@full.timer", "next": 0},
+        {"unit": "streamworks-job@vod.timer", "next": None},
+        {"unit": "outro.timer", "next": 1796626800000000},
+        "lixo",
+    ]
+    built = schedule_snapshot.build(timers, now)
+    assert built["jobs"] == [{"job": "daily", "next": "2026-12-07T07:00:00+00:00"}]
+    assert built["generated_at"] == "2026-12-06T23:00:00+00:00"
+    assert schedule_snapshot.build({"x": 1}, now)["jobs"] == []
+
+    target = tmp_path / "schedule.json"
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(timers)))
+    assert schedule_snapshot.main(["x", str(target)]) == 0
+    assert json.loads(target.read_text())["jobs"][0]["job"] == "daily"
+    monkeypatch.setattr(sys, "stdin", io.StringIO("não é json"))
+    assert schedule_snapshot.main(["x", str(target)]) == 1
+    assert schedule_snapshot.main(["x"]) == 2

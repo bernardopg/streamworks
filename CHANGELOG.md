@@ -69,6 +69,28 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- Guia (`/api/guide`): montar o índice com as 60 fontes XMLTV levava cerca
+  de 15 min com um núcleo do homelab preso, porque as datas de todos os programas eram
+  convertidas com `strptime` antes de saber se o canal interessava. O canal
+  agora é decidido primeiro e as datas têm caminho rápido: 273 s de CPU viram
+  32 s na máquina de desenvolvimento. Os downloads saem quatro por vez.
+- Guia: canal sem `tvg-id` idêntico ao do XMLTV casa pela chave normalizada do
+  id ou do `display-name`. Com o catálogo de 2026-12-06, as entradas com guia
+  passaram de 6.542 para 9.837.
+- Guia: quando todos os guias falham, a nova tentativa vem em 15 min, não em
+  6 h.
+- Bot do Telegram: `/agenda` e o "Próximo agendado" mostravam o cron do
+  contêiner (daily à 00:00), mas na máquina de cálculo quem agenda são os
+  timers do systemd (daily às 04:00). `laptop_job.sh` grava a agenda real em
+  `data/run-state/schedule.json`.
+- Bot do Telegram: run morto sem estado final (queda de energia, disco
+  removido) ficava "running" para sempre e ninguém era avisado. O bot fecha o
+  run como `interrupted` e manda um aviso.
+- Bot do Telegram: `/logs` com muitas linhas perdia as mais novas no corte de
+  4096 caracteres; botão de quarentena ou bloqueio com nome acima de 64 bytes
+  era cortado e falhava; toque em botão de mensagem antiga executava a ação e
+  não respondia; `/catalog` mostrava "Modo: ? (?)" sem o ponteiro ativo.
+
 - Android: no tier `LOW` (caixas de 1 GB) o placeholder de carregamento é
   uma cor sólida; o brilho animado redesenhava cada cartão a cada quadro
   enquanto o catálogo carregava.
@@ -119,6 +141,10 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   cuja API quebraria o empacotamento.
 
 ### Alterado
+
+- Bot do Telegram: o andamento de um run é uma mensagem só, editada a cada
+  10 min, em vez de uma mensagem nova por atualização (eram cerca de 80 por
+  dia). O aviso de processo sem avanço continua sendo mensagem nova.
 
 - Android: Cinema refeito para TV e celular. Grade de pôsteres com rolagem
   contínua, ficha com fundo, sinopse e "Assistir" já focado, episódios sem

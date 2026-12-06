@@ -1,4 +1,4 @@
-"""Guia "agora / a seguir" do Hub a partir dos XMLTV de `config/epgs.txt`.
+"""Guia "agora / a seguir" do Hub e do app a partir dos XMLTV de `config/epgs.txt`.
 
 O pipeline só usa os EPGs no cabeçalho `url-tvg` das playlists; o Hub não
 tinha guia nenhum. Este módulo baixa os XMLTV em segundo plano, lê em
@@ -14,11 +14,14 @@ from __future__ import annotations
 
 import gzip
 import io
+import re
 import threading
 import time
+import unicodedata
 import xml.etree.ElementTree as ElementTree
 from bisect import bisect_right
 from collections.abc import Callable, Iterable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import IO, cast
@@ -32,7 +35,12 @@ WINDOW_BEFORE_SECONDS = 2 * 3600
 WINDOW_AFTER_SECONDS = 18 * 3600
 #: Guias comunitários chegam a ~30 MB sem compressão; acima disso, desiste.
 MAX_DOWNLOAD_BYTES = 64 * 1024 * 1024
-DOWNLOAD_TIMEOUT_SECONDS = 60
+DOWNLOAD_TIMEOUT_SECONDS = 30
+#: Downloads simultâneos. O parse segue em série, na ordem de `epgs.txt`.
+FETCH_PARALLEL = 4
+#: Sem nenhum guia indexado e com erro de download, tenta de novo em 15 min em
+#: vez de ficar 6 h vazio por causa de uma queda de rede.
+RETRY_SECONDS = 15 * 60
 MAX_IDS_PER_REQUEST = 200
 TITLE_LIMIT = 160
 DESCRIPTION_LIMIT = 280
@@ -56,24 +64,66 @@ class Programme:
         return data
 
 
+_QUALITY_TOKEN = re.compile(
+    r"\b(?:uhd|fhd|hd|sd|4k|hevc|h265|1080p?|720p?|576p?|480p?)\b"
+)
+_NOT_ALNUM = re.compile(r"[^a-z0-9]+")
+#: Chaves curtas ("tv", "a1") casariam canais sem relação.
+_MIN_KEY_LENGTH = 3
+
+
+def guide_key(text: str) -> str:
+    """Forma comparável de um id ou nome de canal, sem acento, caixa e qualidade.
+
+    `TyC Sports.ar`, `TyCSports.ar` e `tyc sports.ar` viram `tycsportsar`. O
+    sufixo de país fica na chave, então `canal5.mx` não casa com `canal5.sv`.
+    """
+    plain = unicodedata.normalize("NFKD", text or "")
+    plain = plain.encode("ascii", "ignore").decode("ascii").lower()
+    key = _NOT_ALNUM.sub("", _QUALITY_TOKEN.sub(" ", plain))
+    return key if len(key) >= _MIN_KEY_LENGTH else ""
+
+
+def _offset_seconds(offset: str) -> float | None:
+    """`+0100`/`-0330` sem passar pelo `strptime`, que é o gargalo do parse."""
+    if len(offset) == 5 and offset[0] in "+-" and offset[1:].isdigit():
+        seconds = int(offset[1:3]) * 3600 + int(offset[3:5]) * 60
+        return float(-seconds if offset[0] == "-" else seconds)
+    try:
+        parsed = datetime.strptime(offset, "%z").utcoffset()
+    except ValueError:
+        return None
+    return parsed.total_seconds() if parsed is not None else None
+
+
 def parse_xmltv_time(value: str) -> float | None:
     """`20261101143000 +0000` (fuso opcional; sem fuso vale UTC) → epoch."""
     text = (value or "").strip()
     if len(text) < 14:
         return None
     stamp, _, offset = text.partition(" ")
+    digits = stamp[:14]
+    if not digits.isdigit():
+        return None
     try:
-        moment = datetime.strptime(stamp[:14], "%Y%m%d%H%M%S")
+        moment = datetime(
+            int(digits[0:4]),
+            int(digits[4:6]),
+            int(digits[6:8]),
+            int(digits[8:10]),
+            int(digits[10:12]),
+            int(digits[12:14]),
+            tzinfo=timezone.utc,
+        )
     except ValueError:
         return None
+    shift = 0.0
     if offset:
-        try:
-            moment = datetime.strptime(f"{stamp[:14]} {offset}", "%Y%m%d%H%M%S %z")
-        except ValueError:
+        parsed = _offset_seconds(offset.strip())
+        if parsed is None:
             return None
-    else:
-        moment = moment.replace(tzinfo=timezone.utc)
-    return moment.timestamp()
+        shift = parsed
+    return moment.timestamp() - shift
 
 
 def _clip(text: str | None, limit: int) -> str:
@@ -87,37 +137,74 @@ def parse_xmltv(
     *,
     window_start: float,
     window_end: float,
+    wanted_keys: set[str] | frozenset[str] | None = None,
+    aliases: dict[str, str] | None = None,
 ) -> dict[str, list[Programme]]:
-    """Lê `<programme>` em streaming, filtrando por canal e janela de tempo."""
+    """Lê `<programme>` em streaming, filtrando por canal e janela de tempo.
+
+    Um canal entra quando o id dele está em `wanted_ids` ou quando a chave
+    (`guide_key`) do id ou de um `display-name` está em `wanted_keys`. Os ids
+    do catálogo raramente batem letra por letra com os do guia. `aliases`
+    recebe chave → id do guia para os canais que tiveram programa.
+
+    O canal é decidido antes das datas: a maior parte de um guia é de canal
+    fora do catálogo, e converter as datas de todos custava minutos de CPU.
+    """
     found: dict[str, list[Programme]] = {}
+    accepted: dict[str, bool] = {}
+    keys_of: dict[str, set[str]] = {}
+
+    def accept(channel: str, names: Iterable[str] = ()) -> bool:
+        keys = {key for key in map(guide_key, (channel, *names)) if key}
+        keys_of[channel] = keys
+        decision = (
+            wanted_ids is None
+            or channel in wanted_ids
+            or bool(wanted_keys and not keys.isdisjoint(wanted_keys))
+        )
+        accepted[channel] = decision
+        return decision
+
     for _event, element in ElementTree.iterparse(stream, events=("end",)):
         if element.tag != "programme":
             if element.tag == "channel":
+                channel = (element.get("id") or "").strip().lower()
+                if channel:
+                    accept(
+                        channel,
+                        [item.text or "" for item in element.iter("display-name")],
+                    )
                 element.clear()
             continue
         channel = (element.get("channel") or "").strip().lower()
-        start = parse_xmltv_time(element.get("start", ""))
-        stop = parse_xmltv_time(element.get("stop", ""))
-        if (
-            channel
-            and (wanted_ids is None or channel in wanted_ids)
-            and start is not None
-            and stop is not None
-            and stop > start
-            and stop >= window_start
-            and start <= window_end
-        ):
-            title = _clip(element.findtext("title"), TITLE_LIMIT)
-            if title:
-                found.setdefault(channel, []).append(
-                    Programme(
-                        start,
-                        stop,
-                        title,
-                        _clip(element.findtext("desc"), DESCRIPTION_LIMIT),
+        wanted = accepted.get(channel) if channel else False
+        if wanted is None:
+            wanted = accept(channel)
+        if wanted:
+            start = parse_xmltv_time(element.get("start", ""))
+            stop = parse_xmltv_time(element.get("stop", ""))
+            if (
+                start is not None
+                and stop is not None
+                and stop > start
+                and stop >= window_start
+                and start <= window_end
+            ):
+                title = _clip(element.findtext("title"), TITLE_LIMIT)
+                if title:
+                    found.setdefault(channel, []).append(
+                        Programme(
+                            start,
+                            stop,
+                            title,
+                            _clip(element.findtext("desc"), DESCRIPTION_LIMIT),
+                        )
                     )
-                )
         element.clear()
+    if aliases is not None:
+        for channel in found:
+            for key in keys_of.get(channel, ()):
+                aliases.setdefault(key, channel)
     return found
 
 
@@ -157,7 +244,9 @@ class GuideIndex:
         self._lock = threading.Lock()
         self._programmes: dict[str, list[Programme]] = {}
         self._starts: dict[str, list[float]] = {}
+        self._aliases: dict[str, str] = {}
         self._built_at = 0.0
+        self._refresh_after = REFRESH_SECONDS
         self._loading = False
         self._errors: list[str] = []
 
@@ -177,25 +266,51 @@ class GuideIndex:
 
     def ensure_fresh(self) -> None:
         with self._lock:
-            stale = self._clock() - self._built_at >= REFRESH_SECONDS
+            stale = self._clock() - self._built_at >= self._refresh_after
             if self._loading or not stale:
                 return
             self._loading = True
         self._start_thread(self.rebuild)
 
+    def _fetch_all(self, urls: list[str]) -> Iterable[tuple[str, bytes | Exception]]:
+        """Baixa em paralelo e entrega na ordem declarada, um lote por vez.
+
+        O lote limita a memória: cada guia chega a dezenas de MB e o parse, que
+        é em série, é mais lento que o download.
+        """
+
+        def fetch(url: str) -> tuple[str, bytes | Exception]:
+            try:
+                return url, self._fetch(url)
+            except Exception as exc:  # um guia ruim não derruba os outros
+                return url, exc
+
+        with ThreadPoolExecutor(
+            max_workers=FETCH_PARALLEL, thread_name_prefix="hub-guide-fetch"
+        ) as pool:
+            for start in range(0, len(urls), FETCH_PARALLEL):
+                yield from pool.map(fetch, urls[start : start + FETCH_PARALLEL])
+
     def rebuild(self) -> None:
         now = self._clock()
         wanted = {str(item).strip().lower() for item in self._wanted_ids() if item}
+        wanted_keys = {key for key in map(guide_key, wanted) if key}
         merged: dict[str, list[Programme]] = {}
+        aliases: dict[str, str] = {}
         errors: list[str] = []
         try:
-            for url in self._urls():
+            for url, raw in self._fetch_all(list(self._urls())):
+                if isinstance(raw, Exception):
+                    errors.append(f"{_safe_host(url)}: {type(raw).__name__}")
+                    continue
                 try:
                     found = parse_xmltv(
-                        _open_guide(self._fetch(url)),
+                        _open_guide(raw),
                         wanted or None,
                         window_start=now - WINDOW_BEFORE_SECONDS,
                         window_end=now + WINDOW_AFTER_SECONDS,
+                        wanted_keys=wanted_keys,
+                        aliases=aliases,
                     )
                 except Exception as exc:  # um guia ruim não derruba os outros
                     errors.append(f"{_safe_host(url)}: {type(exc).__name__}")
@@ -215,7 +330,15 @@ class GuideIndex:
                     channel: [item.start for item in items]
                     for channel, items in indexed.items()
                 }
+                self._aliases = {
+                    key: channel
+                    for key, channel in aliases.items()
+                    if channel in indexed
+                }
                 self._built_at = now
+                self._refresh_after = (
+                    RETRY_SECONDS if errors and not indexed else REFRESH_SECONDS
+                )
                 self._loading = False
                 self._errors = errors
 
@@ -225,6 +348,9 @@ class GuideIndex:
         with self._lock:
             for raw_id in ids:
                 channel = str(raw_id).strip().lower()
+                if channel not in self._programmes:
+                    # Sem id idêntico, vale o canal do guia de mesma chave.
+                    channel = self._aliases.get(guide_key(channel), "")
                 programmes = self._programmes.get(channel)
                 if not programmes:
                     continue

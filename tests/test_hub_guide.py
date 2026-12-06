@@ -66,6 +66,9 @@ def make_index(urls, fetch, *, wanted=("globo.br",), clock=lambda: NOW):
         ("2026110115", None),
         ("2026x101150000 +0000", None),
         ("20261101150000 +zz", None),
+        ("20261101160000 +01:00", NOW),
+        ("20261101150000 Z", NOW),
+        ("20261301150000 +0000", None),
     ],
 )
 def test_parse_xmltv_time(value, expected) -> None:
@@ -132,6 +135,144 @@ def test_without_catalog_ids_every_channel_is_indexed() -> None:
     index, _ = make_index(["u"], lambda _u: XMLTV, wanted=())
     index.rebuild()
     assert "Outro.br" in index.lookup(["Outro.br"])
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("TyC Sports.ar", "tycsportsar"),
+        ("TyCSports.ar", "tycsportsar"),
+        ("BR - HBO Family HD", "brhbofamily"),
+        ("Música Ação [FHD]", "musicaacao"),
+        ("TV", ""),
+        ("", ""),
+    ],
+)
+def test_guide_key(text, expected) -> None:
+    assert hub_guide.guide_key(text) == expected
+
+
+ALIAS_XMLTV = b"""<?xml version="1.0" encoding="UTF-8"?>
+<tv>
+  <channel id="TyCSports.ar"><display-name>TyC Sports</display-name></channel>
+  <channel id="CAAJ3400006QE"><display-name>The Red Green Channel</display-name></channel>
+  <channel id="Canal5.sv"><display-name>Canal 5</display-name></channel>
+  <channel id="Vazio.br"><display-name>Canal Vazio</display-name></channel>
+  <channel id=""><display-name>Sem id</display-name></channel>
+  <programme channel="TyCSports.ar" start="20261101140000 +0000" stop="20261101160000 +0000">
+    <title>Futebol</title>
+  </programme>
+  <programme channel="CAAJ3400006QE" start="20261101140000 +0000" stop="20261101160000 +0000">
+    <title>Red Green</title>
+  </programme>
+  <programme channel="Canal5.sv" start="20261101140000 +0000" stop="20261101160000 +0000">
+    <title>Noticiero</title>
+  </programme>
+  <programme channel="SemDeclaracao.br" start="20261101140000 +0000" stop="20261101160000 +0000">
+    <title>Sem channel</title>
+  </programme>
+  <programme channel="" start="20261101140000 +0000" stop="20261101160000 +0000">
+    <title>Sem canal</title>
+  </programme>
+</tv>
+"""
+
+
+def test_lookup_matches_catalog_ids_by_normalized_key() -> None:
+    index, _ = make_index(
+        ["u"],
+        lambda _u: ALIAS_XMLTV,
+        wanted=(
+            "tyc sports.ar",
+            "theredgreenchannel",
+            "canal5.mx",
+            "sem declaracao.br",
+            "canalvazio",
+        ),
+    )
+    index.rebuild()
+
+    guide = index.lookup(
+        [
+            "TyC Sports.ar",
+            "theredgreenchannel",
+            "canal5.mx",
+            "Sem Declaracao.br",
+            "canalvazio",
+        ]
+    )
+
+    # A resposta volta na chave que o cliente mandou.
+    assert guide["TyC Sports.ar"]["now"]["title"] == "Futebol"
+    # Casou pelo display-name: o id do guia é um código opaco.
+    assert guide["theredgreenchannel"]["now"]["title"] == "Red Green"
+    # Programa de canal sem <channel> declarado casa pelo próprio id.
+    assert guide["Sem Declaracao.br"]["now"]["title"] == "Sem channel"
+    # País diferente não casa, e canal sem programa não vira apelido.
+    assert "canal5.mx" not in guide and "canalvazio" not in guide
+    assert index.status()["channels"] == 3
+
+
+def test_parse_skips_dates_of_channels_outside_the_catalog(monkeypatch) -> None:
+    parsed: list[str] = []
+    real = hub_guide.parse_xmltv_time
+    monkeypatch.setattr(
+        hub_guide,
+        "parse_xmltv_time",
+        lambda value: (parsed.append(value), real(value))[1],
+    )
+
+    found = hub_guide.parse_xmltv(
+        io.BytesIO(ALIAS_XMLTV),
+        {"tycsports.ar"},
+        window_start=NOW - 7200,
+        window_end=NOW + 7200,
+    )
+
+    assert set(found) == {"tycsports.ar"}
+    assert len(parsed) == 2  # início e fim do único programa aceito
+
+
+def test_all_guides_failing_retries_sooner() -> None:
+    clock = {"now": NOW}
+    calls: list[str] = []
+
+    def fetch(url):
+        calls.append(url)
+        if clock["now"] == NOW:
+            raise OSError("sem rede")
+        return XMLTV
+
+    index, started = make_index(["a", "b"], fetch, clock=lambda: clock["now"])
+    index.ensure_fresh()
+    assert index.status()["errors"] == ["guia: OSError", "guia: OSError"]
+    assert index.status()["channels"] == 0
+
+    clock["now"] = NOW + hub_guide.RETRY_SECONDS - 1
+    index.ensure_fresh()
+    assert len(started) == 1  # ainda dentro da espera curta
+    clock["now"] = NOW + hub_guide.RETRY_SECONDS
+    index.ensure_fresh()
+    assert len(started) == 2 and index.status()["channels"] == 1
+
+    clock["now"] += hub_guide.RETRY_SECONDS  # com guia indexado volta às 6 h
+    index.ensure_fresh()
+    assert len(started) == 2
+
+
+def test_parallel_fetch_keeps_declared_preference_and_reports_bad_xml() -> None:
+    urls = [f"https://g{i}.test/x.xml" for i in range(1, 7)]
+
+    def fetch(url):
+        if "g1." in url:
+            return b"<tv><programme"
+        return XMLTV.replace(b"Jornal", f"Guia {url[9]}".encode())
+
+    index, _ = make_index(urls, fetch)
+    index.rebuild()
+
+    assert index.lookup(["globo.br"])["globo.br"]["now"]["title"] == "Guia 2 da Tarde"
+    assert index.status()["errors"] == ["g1.test: ParseError"]
 
 
 def test_download_guide_limits_size(monkeypatch) -> None:
