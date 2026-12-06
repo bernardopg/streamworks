@@ -2,8 +2,8 @@ package com.streamworks.android.data
 
 import com.streamworks.android.catalog.ChannelGroup
 import kotlinx.serialization.Serializable
-import java.time.Instant
-import java.time.ZoneId
+import java.util.Calendar
+import java.util.TimeZone
 
 /**
  * Guia de programação (EPG) do canal tocando: recorte de `/api/guide`, que
@@ -71,12 +71,15 @@ internal fun programmeProgress(programme: GuideProgramme, nowSeconds: Long): Flo
     return ((nowSeconds - programme.start).toFloat() / length).coerceIn(0f, 1f)
 }
 
-/** "21:30" no fuso do aparelho. */
-internal fun formatClock(epochSeconds: Long, zone: ZoneId = ZoneId.systemDefault()): String {
-    val time = Instant.ofEpochSecond(epochSeconds).atZone(zone)
-    return "%02d:%02d".format(time.hour, time.minute)
+/**
+ * "21:30" no fuso do aparelho. Usa `java.util`: `java.time` só existe do
+ * Android 8 (API 26) em diante, e o app instala no 7.0.
+ */
+internal fun formatClock(epochSeconds: Long, zone: TimeZone = TimeZone.getDefault()): String {
+    val time = Calendar.getInstance(zone).apply { timeInMillis = epochSeconds * 1000 }
+    return "%02d:%02d".format(time.get(Calendar.HOUR_OF_DAY), time.get(Calendar.MINUTE))
 }
 
 /** "21:30 – 22:15". */
-internal fun programmeWindow(programme: GuideProgramme, zone: ZoneId = ZoneId.systemDefault()): String =
+internal fun programmeWindow(programme: GuideProgramme, zone: TimeZone = TimeZone.getDefault()): String =
     "${formatClock(programme.start, zone)} – ${formatClock(programme.stop, zone)}"

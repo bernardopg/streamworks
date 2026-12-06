@@ -19,7 +19,7 @@ import com.streamworks.android.ui.guideStatusText
 import com.streamworks.android.ui.playerKeyAction
 import com.sun.net.httpserver.HttpServer
 import java.net.InetSocketAddress
-import java.time.ZoneId
+import java.util.TimeZone
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -75,10 +75,12 @@ class GuideTest {
         assertEquals(1f, programmeProgress(programme, 9_999), 0f)
         assertEquals(0f, programmeProgress(GuideProgramme("x", 2_000, 2_000), 2_000), 0f)
         assertEquals(0f, programmeProgress(GuideProgramme("x", 3_000, 2_000), 2_500), 0f)
-        val zone = ZoneId.of("America/Sao_Paulo")
+        val zone = TimeZone.getTimeZone("America/Sao_Paulo")
         // 2026-12-06 21:05:00 -03 = 1796601900
         assertEquals("21:05", formatClock(1_796_601_900, zone))
         assertEquals("21:05 – 22:00", programmeWindow(GuideProgramme("x", 1_796_601_900, 1_796_605_200), zone))
+        // Outro fuso, para o teste não depender do fuso da máquina.
+        assertEquals("00:05", formatClock(1_796_601_900, TimeZone.getTimeZone("UTC")))
     }
 
     @Test
