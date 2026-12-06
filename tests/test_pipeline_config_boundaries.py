@@ -229,6 +229,45 @@ def test_catalog_shadow_degrades_inherited_active_mode(project_env, monkeypatch)
     assert any("operando como shadow" in message for message in warnings)
 
 
+def test_load_epg_specs_reads_urls_from_environment(project_env, monkeypatch):
+    config = project_env["config"]
+    (config / "epgs.txt").write_text(
+        "guia-tracked|https://epg.test/guide.xml|country/br\n", encoding="utf-8"
+    )
+    warnings: list[str] = []
+    monkeypatch.setattr(
+        pip,
+        "feedback",
+        lambda message, level="info": warnings.append(message),
+    )
+    monkeypatch.setenv(
+        "STREAMWORKS_EPG_URLS",
+        "https://epg.test/guide.xml https://epg.env/a.xml "
+        "ftp://user:segredo@epg.env/b.xml https://epg.env/a.xml",
+    )
+
+    specs = pip.load_epg_specs()
+
+    assert [(spec.name, spec.url, spec.group) for spec in specs] == [
+        ("guia-tracked", "https://epg.test/guide.xml", "country/br"),
+        ("env-epg-02", "https://epg.env/a.xml", "env"),
+    ]
+    assert len(warnings) == 1
+    assert "entrada 3 ignorada" in warnings[0]
+    assert "segredo" not in warnings[0]
+    assert pip.load_epg_urls(["country/br"]) == ["https://epg.test/guide.xml"]
+
+
+def test_load_epg_specs_ignores_empty_environment(project_env, monkeypatch):
+    config = project_env["config"]
+    (config / "epgs.txt").write_text(
+        "guia-tracked|https://epg.test/guide.xml\n", encoding="utf-8"
+    )
+    monkeypatch.setenv("STREAMWORKS_EPG_URLS", "   ")
+
+    assert [spec.url for spec in pip.load_epg_specs()] == ["https://epg.test/guide.xml"]
+
+
 def test_load_epg_specs_deduplicates_local_against_tracked(project_env):
     config = project_env["config"]
     (config / "epgs.txt").write_text(

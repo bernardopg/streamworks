@@ -16,6 +16,9 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Android TV: teclado do próprio app na busca do catálogo e do Cinema. Em
   caixas sem teclado Leanback o teclado de toque do sistema não se opera pelo
   D-pad, e não havia como digitar com o controle.
+- Pipeline: `STREAMWORKS_EPG_URLS` no `.env` do host acrescenta guias XMLTV
+  (URLs separadas por espaço) sem gravar a credencial em arquivo de `config/`.
+  Eles entram no grupo `env`, fora dos perfis que escolhem `epg_groups`.
 - Planejamento: desenho da plataforma de addons
   (`docs/architecture/addons.md`) e épico ADD-00 com 14 tarefas: addons por
   URL em protocolo compatível com o do Stremio, listas M3U e contas Xtream do

@@ -1945,6 +1945,27 @@ def load_epg_specs() -> list[SourceSpec]:
             if spec.url and spec.url not in seen:
                 seen.add(spec.url)
                 specs.append(spec)
+    # Guias vindos do ambiente, para o segredo ficar só no ``.env`` do host
+    # (``deploy/docker/.env`` nos contêineres, ``EnvironmentFile=`` no systemd).
+    # ``STREAMWORKS_EPG_URLS``: URLs http(s) separadas por espaço, numa linha
+    # só, porque ``EnvironmentFile=`` não aceita valor de várias linhas. Ex.:
+    #   STREAMWORKS_EPG_URLS='https://h/a.xml https://h/b.xml'
+    # O grupo ``env`` deixa esses guias fora de perfis com ``epg_groups``. O
+    # aviso de entrada inválida não traz a URL: ela pode carregar credencial.
+    env_urls = os.environ.get("STREAMWORKS_EPG_URLS", "").split()
+    if env_urls:
+        seen = {spec.url for spec in specs}
+        for idx, url in enumerate(env_urls, 1):
+            if reason := _validate_epg_url(url):
+                feedback(
+                    f"STREAMWORKS_EPG_URLS: entrada {idx} ignorada ({reason})",
+                    level="warn",
+                )
+                continue
+            if url in seen:
+                continue
+            seen.add(url)
+            specs.append(SourceSpec(name=f"env-epg-{idx:02d}", url=url, group="env"))
     return specs
 
 
