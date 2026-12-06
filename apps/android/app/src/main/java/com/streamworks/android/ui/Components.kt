@@ -35,6 +35,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -86,17 +87,23 @@ fun ChannelLogo(
     var logoLoaded by remember(activeLogo) { mutableStateOf(false) }
     Box(modifier, contentAlignment = Alignment.Center) {
         // Camada de fallback: gradiente de marca + iniciais — some assim que a logo real carrega.
-        if (!hasLogo || !logoLoaded) {
+        // O estado é lido só no desenho: cada logo que chegava recompunha o
+        // cartão, dezenas de vezes por fileira nova na caixa de 1 GB.
+        run {
             Box(
                 Modifier
                     .fillMaxSize()
+                    .drawWithContent { if (!hasLogo || !logoLoaded) drawContent() }
                     .then(
                         if (rich) Modifier.background(Brush.linearGradient(colors), shape)
                         else Modifier.background(colors.first(), shape),
                     ),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
+                // No LOW as iniciais só entram quando não há logo para tentar:
+                // medir o texto custava ~1,8 ms por cartão na caixa MXQ, gasto
+                // em cada cartão novo só para sumir quando o logo chegava.
+                if (rich || !hasLogo) Text(
                     initials(name),
                     color = Color.White.copy(alpha = 0.92f),
                     style = MaterialTheme.typography.headlineMedium,
@@ -140,11 +147,12 @@ fun QualityBadge(quality: String, modifier: Modifier = Modifier) {
 private val POSTER_W = 132.dp
 
 /**
- * TV (ATV-05): cartões de 180 dp. Com 132 dp cabiam 9 por fileira e o logo
+ * TV (ATV-05): cartões de 216 dp, 5 por fileira. Com 132 dp cabiam 9 e o logo
  * ficava pequeno demais para ler a 3 metros; também eram 40 cartões a
- * desenhar por quadro na GPU fraca da caixa.
+ * desenhar por quadro na GPU fraca da caixa. De 180 para 216 dp o p90 da
+ * rolagem na caixa MXQ caiu de ~48 para ~38 ms (ATV-09).
  */
-private val POSTER_W_TV = 180.dp
+private val POSTER_W_TV = 216.dp
 
 @Composable
 fun PosterCard(
@@ -155,7 +163,6 @@ fun PosterCard(
     modifier: Modifier = Modifier,
 ) {
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
     val haptic = rememberHaptics()
     val multi = group.variant_count > 1
     // TV: cada cartão custava ~12 chamadas de desenho (recortes arredondados
@@ -165,11 +172,15 @@ fun PosterCard(
     // controle ele é marcado pela ficha, e o cartão só mostra o coração.
     val tv = LocalFormFactor.current == FormFactor.TV
     val posterShape = RoundedCornerShape(14.dp)
+    // Escala e brilho de toque só existem no celular. Na TV eram dois estados
+    // e uma animação compostos por cartão sem efeito visível pelo controle, e
+    // a composição de uma fileira nova é o que atrasa o quadro na caixa.
+    val pressed = if (tv) false else interaction.collectIsPressedAsState().value
 
     Column(
         modifier
             .width(if (tv) POSTER_W_TV else POSTER_W)
-            .pressableScale(interaction)
+            .then(if (tv) Modifier else Modifier.pressableScale(interaction))
             .focusHalo(16)
             .clickable(interactionSource = interaction, indication = null) { haptic(); onClick(group) }
             // TV: o contorno de foco é desenhado na borda do cartão e cortava a
@@ -190,7 +201,7 @@ fun PosterCard(
                 group.display_name,
                 group.key,
                 Modifier.fillMaxSize(),
-                fallbackLogos = group.variants.map { it.logo },
+                fallbackLogos = remember(group.variants) { group.variants.map { it.logo } },
                 shape = posterShape,
             )
             // Véu inferior para legibilidade dos badges. No LOW os badges já

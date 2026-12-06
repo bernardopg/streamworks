@@ -52,6 +52,14 @@ class CatalogRepository(private val context: Context) {
     private val json = Json { ignoreUnknownKeys = true }
     private val cachePath = File(context.filesDir, "catalog.json")
     private val cacheFile = AtomicFile(cachePath)
+    /**
+     * Recorte da tela inicial (ATV-09): as primeiras [HOME_SLICE_GROUPS] de
+     * cada categoria. Ler o catálogo.json inteiro (41 MiB, 46 mil canais)
+     * levava ~17 s na caixa MXQ antes de mostrar qualquer coisa; o recorte
+     * abre a tela inicial e o completo entra em seguida.
+     */
+    private val homeSlicePath = File(context.filesDir, "catalog-home.json")
+    private val homeSliceFile = AtomicFile(homeSlicePath)
     private val syncMutex = Mutex()
     private val endpoint = ControlRoomEndpoint(context)
     private val credentialStore = CatalogCredentialStore(context)
@@ -94,11 +102,17 @@ class CatalogRepository(private val context: Context) {
     @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
     suspend fun loadCached(): Boolean = withContext(Dispatchers.IO) {
         if (!cachePath.exists()) return@withContext false
+        loadHomeSlice()
         runCatching {
             val snap = cacheFile.openRead().buffered().use { input ->
                 json.decodeFromStream<CatalogSnapshot>(input)
             }
             _snapshot.value = snap
+            // Cache de versão anterior, sem recorte: grava agora para a próxima abertura.
+            if (!homeSlicePath.exists()) {
+                runCatching { writeAtomic(homeSliceFile, homeSliceOf(snap)) }
+                    .onFailure { DiagnosticsLogger.logError("catalog", "home_slice_write_failed", it) }
+            }
             DiagnosticsLogger.log(
                 "catalog",
                 "cache_loaded",
@@ -113,6 +127,19 @@ class CatalogRepository(private val context: Context) {
             DiagnosticsLogger.logError("catalog", "cache_load_failed", it)
             false
         }
+    }
+
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    private fun loadHomeSlice() {
+        if (!homeSlicePath.exists() || _snapshot.value != null) return
+        runCatching {
+            val slice = homeSliceFile.openRead().buffered().use { input ->
+                json.decodeFromStream<CatalogSnapshot>(input)
+            }
+            // Outra thread pode ter publicado o completo enquanto o recorte era lido.
+            if (_snapshot.value == null) _snapshot.value = slice.copy(partial = true)
+            DiagnosticsLogger.log("catalog", "home_slice_loaded", mapOf("run_id" to slice.runId))
+        }.onFailure { DiagnosticsLogger.logError("catalog", "home_slice_failed", it) }
     }
 
     /**
@@ -135,7 +162,9 @@ class CatalogRepository(private val context: Context) {
             val effectiveConcurrency = (concurrency ?: defaultConcurrency()).coerceIn(1, 6)
             cancellationAware {
             fetchPublishedSnapshot()?.let { snap ->
-                writeCached(snap)
+                // HTTP 304 devolve o próprio snapshot da tela: regravar os 41 MiB
+                // a cada abertura disputava a CPU da caixa com a rolagem.
+                if (snap !== _snapshot.value) writeCached(snap)
                 _snapshot.value = snap
                 _progress.value = SyncProgress(
                     phase = SyncPhase.DONE,
@@ -441,14 +470,24 @@ class CatalogRepository(private val context: Context) {
 
     @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
     private fun writeCached(snapshot: CatalogSnapshot) {
-        val stream = cacheFile.startWrite()
+        // O recorte sai antes e volta depois do completo: se a gravação parar
+        // no meio, a abertura nunca mostra um recorte de outra geração.
+        homeSliceFile.delete()
+        writeAtomic(cacheFile, snapshot)
+        runCatching { writeAtomic(homeSliceFile, homeSliceOf(snapshot)) }
+            .onFailure { DiagnosticsLogger.logError("catalog", "home_slice_write_failed", it) }
+    }
+
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    private fun writeAtomic(file: AtomicFile, snapshot: CatalogSnapshot) {
+        val stream = file.startWrite()
         try {
             // Serialização incremental evita duplicar o catálogo como String
             // UTF-16 e ByteArray; a gravação continua atômica.
             json.encodeToStream(snapshot, stream)
-            cacheFile.finishWrite(stream)
+            file.finishWrite(stream)
         } catch (error: Exception) {
-            cacheFile.failWrite(stream)
+            file.failWrite(stream)
             throw error
         }
     }
@@ -513,3 +552,15 @@ data class SyncProgress(
         fun idle() = SyncProgress(SyncPhase.IDLE)
     }
 }
+
+/** Canais por categoria no recorte da tela inicial: as fileiras visíveis e alguns passos à direita. */
+internal const val HOME_SLICE_GROUPS = 30
+
+/** Recorte da tela inicial: mesmas categorias e contagens, só o começo de cada fileira. */
+internal fun homeSliceOf(snapshot: CatalogSnapshot): CatalogSnapshot =
+    snapshot.copy(
+        groupsByCategory = snapshot.groupsByCategory.mapValues { (_, groups) -> groups.take(HOME_SLICE_GROUPS) },
+        brandsByCategory = emptyMap(),
+        partial = false,
+    )
+

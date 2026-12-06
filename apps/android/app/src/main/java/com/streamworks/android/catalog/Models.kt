@@ -99,6 +99,12 @@ data class CatalogSnapshot(
     val runId: String = "",
     /** `published` vem do Hub; `embedded` é o fallback standalone. */
     val origin: String = "embedded",
+    /**
+     * Recorte da tela inicial lido do cache enquanto o catálogo completo ainda
+     * carrega. Não vai para o disco: o recorte em si é gravado sem ele.
+     */
+    @kotlinx.serialization.Transient
+    val partial: Boolean = false,
 )
 
 @Serializable

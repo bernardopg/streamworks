@@ -16,6 +16,7 @@ import com.streamworks.android.data.PreferencesDecision
 import com.streamworks.android.data.PreferencesDocument
 import com.streamworks.android.data.PreferencesSyncClient
 import com.streamworks.android.data.PreferencesUnauthorized
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -262,8 +263,11 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         syncJob = viewModelScope.launch {
+            // O cache não depende da credencial: lido em paralelo com o
+            // Keystore, que no Android 7 da caixa MXQ atrasava a tela inicial.
+            val cached = async { repo.loadCached() }
             repo.catalogCredentials.refresh()
-            repo.loadCached()
+            cached.await()
             // Mesmo com cache, atualiza em segundo plano para não perpetuar listas obsoletas.
             repo.sync()
         }
