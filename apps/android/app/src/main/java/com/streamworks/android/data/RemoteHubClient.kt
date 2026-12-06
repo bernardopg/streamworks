@@ -86,6 +86,12 @@ class RemoteHubClient(base: String, private val catalogToken: () -> String = { "
         require(id.matches(Regex("[A-Za-z0-9_-]{1,128}"))) { "Identificador de série inválido" }
         return json.decodeFromString(request("api/vod/series/$id/episodes", if (season == null) emptyMap() else mapOf("season" to season.toString())))
     }
+    /** "Agora" e "a seguir" dos `tvg_id` pedidos; o servidor limita a 200 ids. */
+    suspend fun guide(ids: List<String>): GuideEnvelope {
+        require(ids.isNotEmpty() && ids.size <= 200) { "Lista de canais do guia inválida" }
+        require(ids.none { ',' in it || it.isBlank() || it.length > 128 }) { "Identificador de canal inválido" }
+        return json.decodeFromString(request("api/guide", mapOf("ids" to ids.joinToString(",")), maxBytes = 1024 * 1024))
+    }
     /** Resultados dos pipelines e saúde das fontes; a resposta inteira tem ~1 MB. */
     suspend fun stats(): PipelineStats {
         val raw = request("api/stats", maxBytes = 16 * 1024 * 1024, checkOk = false)

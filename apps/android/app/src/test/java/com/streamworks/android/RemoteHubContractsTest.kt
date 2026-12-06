@@ -135,6 +135,64 @@ class RemoteHubContractsTest {
     }
 
     @Test
+    fun statsCarryEveryNumberTheScreenShows() = runBlocking {
+        // Resposta sintética com todos os blocos da tela: alertas, cartões,
+        // histórico, etapas e as três listas de fontes.
+        val body = """{"ok":true,"stats":{"today":"2026-12-06",
+            "metrics":{"sources_total":1782,"normalized_entries":390963,"validated_entries":133607,"published_entries":135324,
+              "live_channels":46701,"fresh_success_rate":34.17,"logos_accessible":8000,"validation_cache_hit_pct":61.5},
+            "history":[{"date":"2026-12-05","run_id":"r1","valid":133781,"total":411000,"success_rate":32.5},
+                       {"date":"2026-12-06","run_id":"r2","valid":133607,"total":390963,"success_rate":34.2}],
+            "performance":{"status":"degraded","quality_score":90,"alerts":[{"level":"warning","message":"24/1782 fontes falharam no fetch"}]},
+            "source_health":{"fetch_total":1782,"fetch_ok":1747,"fetch_failed":24,"fetch_success_pct":98.04,"zero_valid":12,
+              "top_contributors":[{"source":"fixture-a","valid":44416,"success_rate":90.1}],
+              "regressions":[{"source":"fixture-b","valid":10,"success_rate":5.0,"valid_delta":-779}],
+              "gains":[{"source":"fixture-c","valid":2000,"success_rate":73.0,"valid_delta":1021}]},
+            "stage_durations_seconds":{"fetch":43.2,"epgs":5.0,"validate":31192.4}}}"""
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { exchange ->
+            val payload = body.toByteArray()
+            exchange.sendResponseHeaders(200, payload.size.toLong())
+            exchange.responseBody.use { it.write(payload) }
+        }
+        server.start()
+        try {
+            val stats = RemoteHubClient("http://127.0.0.1:${server.address.port}") { "" }.stats()
+            assertEquals("2026-12-06", stats.today)
+            with(stats.metrics) {
+                assertEquals(1782L, sources_total)
+                assertEquals(390963L, normalized_entries)
+                assertEquals(133607L, validated_entries)
+                assertEquals(135324L, published_entries)
+                assertEquals(46701L, live_channels)
+                assertEquals(34.17, fresh_success_rate, 0.001)
+                assertEquals(8000L, logos_accessible)
+                assertEquals(61.5, validation_cache_hit_pct, 0.001)
+            }
+            assertEquals(listOf("r1", "r2"), stats.history.map { it.run_id })
+            assertEquals(411000L, stats.history.first().total)
+            assertEquals("2026-12-06", stats.history.last().date)
+            val performance = stats.performance!!
+            assertEquals("degraded", performance.status)
+            assertEquals(90, performance.quality_score)
+            assertEquals("warning" to "24/1782 fontes falharam no fetch", performance.alerts.single().let { it.level to it.message })
+            val health = stats.source_health!!
+            assertEquals(listOf(1782, 1747, 24, 12), listOf(health.fetch_total, health.fetch_ok, health.fetch_failed, health.zero_valid))
+            assertEquals(98.04, health.fetch_success_pct, 0.001)
+            assertEquals("fixture-a", health.top_contributors.single().source)
+            assertEquals(44416L, health.top_contributors.single().valid)
+            assertEquals(90.1, health.top_contributors.single().success_rate, 0.001)
+            assertNull(health.top_contributors.single().valid_delta)
+            assertEquals(-779L, health.regressions.single().valid_delta)
+            assertEquals(1021L, health.gains.single().valid_delta)
+            // As etapas saem na ordem em que rodam, e só as que o servidor mediu.
+            val stages = com.streamworks.android.data.STAGE_LABELS.mapNotNull { (key, label) -> stats.stage_durations_seconds[key]?.let { label to it } }
+            assertEquals(listOf("Baixar fontes", "Guias (EPG)", "Validar streams"), stages.map { it.first })
+            assertEquals("8h41", com.streamworks.android.data.formatDuration(stages.sumOf { it.second }))
+        } finally { server.stop(0) }
+    }
+
+    @Test
     fun statsFormattingIsPtBrAndLocaleIndependent() {
         assertEquals("134.518", com.streamworks.android.data.formatCount(134518))
         assertEquals("-247", com.streamworks.android.data.formatCount(-247))

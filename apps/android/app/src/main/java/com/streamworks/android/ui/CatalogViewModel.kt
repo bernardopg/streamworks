@@ -10,6 +10,10 @@ import com.streamworks.android.catalog.ChannelGroup
 import com.streamworks.android.catalog.SyncPhase
 import com.streamworks.android.catalog.SyncProgress
 import com.streamworks.android.data.DiagnosticsLogger
+import com.streamworks.android.data.GuideInfo
+import com.streamworks.android.data.RemoteHubClient
+import com.streamworks.android.data.guideIds
+import com.streamworks.android.data.pickGuide
 import com.streamworks.android.data.DiagnosticsShare
 import com.streamworks.android.data.UserPrefs
 import com.streamworks.android.data.PreferencesDecision
@@ -110,6 +114,23 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     val preferencesSync: StateFlow<String?> = _preferencesSync.asStateFlow()
     private val preferencesMutex = Mutex()
     private var preferencesBlockedForToken = false
+
+    /**
+     * "Agora" e "a seguir" do canal, para o painel INFO/GUIDE do player. Sem
+     * servidor ou sem `tvg_id` não há pedido: o guia é montado só no servidor.
+     */
+    suspend fun guideFor(group: ChannelGroup): GuideInfo {
+        val base = controlRoomUrl.value
+        val ids = guideIds(group)
+        if (base.isBlank() || ids.isEmpty()) return GuideInfo.Unavailable
+        return try {
+            pickGuide(RemoteHubClient(base) { repo.catalogCredentials.bearerToken() }.guide(ids), ids)
+        } catch (error: kotlinx.coroutines.CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            GuideInfo.Failed(error.message ?: "Não foi possível carregar o guia")
+        }
+    }
 
     /**
      * Sincroniza favoritos e recentes com o Hub pelo gateway (`<base>/api/preferences`)

@@ -151,6 +151,9 @@ internal fun wantsInitialFocus(): Boolean =
 /** Quadros de tentativa para o foco inicial (~0,5 s a 60 Hz). */
 internal const val FOCUS_TRAP_FRAMES = 30
 
+/** Pausa entre a última tecla do teclado da TV e a busca no servidor. */
+internal const val TV_SEARCH_DEBOUNCE_MS = 700L
+
 /** Cabeçalho das telas de servidor: voltar, título e subtítulo. */
 @Composable
 internal fun ScreenHeader(title: String, subtitle: String, onBack: () -> Unit, backFocus: FocusRequester? = null, trailing: @Composable () -> Unit = {}) {
@@ -248,6 +251,7 @@ internal fun CinemaScreen(state: RemoteHubState, vm: RemoteHubViewModel, onClose
         runCatching { firstTab.requestFocus() }
     }
     var searchOpen by remember { mutableStateOf(false) }
+    val tvSearch = LocalFormFactor.current == FormFactor.TV
     val searchButton = remember { FocusRequester() }
     // O campo de busca focado sai da tela ao fechar: o foco volta ao botão.
     var searchWasOpen by remember { mutableStateOf(false) }
@@ -288,7 +292,23 @@ internal fun CinemaScreen(state: RemoteHubState, vm: RemoteHubViewModel, onClose
                 if (searchOpen && state.query.isNotBlank()) { query = ""; vm.load(query = "") }
                 searchOpen = !searchOpen
             }, Modifier.focusRequester(searchButton)) }
-            if (searchOpen) {
+            if (searchOpen && tvSearch) {
+                // Na TV: teclado do app (o do sistema pode não ter D-pad) e
+                // busca disparada com uma pausa, porque não há tecla "buscar".
+                Text(
+                    query.ifEmpty { "Buscar em ${CINEMA_TABS.first { it.first == state.kind }.second.lowercase()}" },
+                    color = if (query.isEmpty()) SW.TextMuted else SW.TextPrimary,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp).background(SW.GlassFill, RoundedCornerShape(12.dp)).padding(horizontal = 14.dp, vertical = 10.dp),
+                )
+                TvKeyboard(query, { query = it }, Modifier.fillMaxWidth().padding(bottom = 10.dp))
+                LaunchedEffect(query) {
+                    if (query == state.query) return@LaunchedEffect
+                    kotlinx.coroutines.delay(TV_SEARCH_DEBOUNCE_MS)
+                    vm.load(query = query)
+                }
+            } else if (searchOpen) {
                 val field = remember { FocusRequester() }
                 OutlinedTextField(
                     query, { query = it },

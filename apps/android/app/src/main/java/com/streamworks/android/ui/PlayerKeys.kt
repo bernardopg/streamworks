@@ -19,6 +19,8 @@ enum class PlayerKeyAction {
     CHANNEL_PREVIOUS,
     CHANNEL_NEXT,
     OPEN_SETTINGS,
+    /** Painel do canal com o guia (teclas INFO e GUIDE). */
+    OPEN_INFO,
 }
 
 /** Passo de busca do D-pad: 10 s, e segurar a tecla acelera até 60 s. */
@@ -28,6 +30,9 @@ internal const val PLAYER_SEEK_MAX_STEP_MS = 60_000L
 /** Controles somem depois de 4 s sem tecla na TV; 3 s no toque. */
 internal const val TV_CONTROLS_AUTO_HIDE_MS = 4_000L
 internal const val TOUCH_CONTROLS_AUTO_HIDE_MS = 3_000L
+
+/** Painel do canal (INFO/GUIDE) some sozinho depois de 8 s. */
+internal const val INFO_PANEL_MS = 8_000L
 
 /** Banner do canal depois de um zapping. */
 internal const val ZAP_BANNER_MS = 3_000L
@@ -60,6 +65,7 @@ fun playerKeyAction(
         KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_MEDIA_PREVIOUS ->
             return if (canZap) PlayerKeyAction.CHANNEL_PREVIOUS else PlayerKeyAction.NONE
         KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_SETTINGS -> return PlayerKeyAction.OPEN_SETTINGS
+        KeyEvent.KEYCODE_INFO, KeyEvent.KEYCODE_GUIDE -> return PlayerKeyAction.OPEN_INFO
     }
     if (navigating) return PlayerKeyAction.NONE
     return when (keyCode) {

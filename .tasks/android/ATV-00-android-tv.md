@@ -18,16 +18,16 @@ celular. Desenho, medições e ordem no [plano](../../docs/platforms/android-tv-
 
 ## Passos de implementação
 
-- [ ] [ATV-01](ATV-01-api24-compat.md): Compatibilidade com Android 7.0 (minSdk 24): build, lint e instalação
+- [x] [ATV-01](ATV-01-api24-compat.md): Compatibilidade com Android 7.0 (minSdk 24): build, lint e instalação
 - [ ] [ATV-02](ATV-02-emulator-ci-gate.md): Emulador Android TV API 24 e gate de CI para o piso de compatibilidade
-- [ ] [ATV-03](ATV-03-tv-mode-focus.md): Modo TV e destaque de foco visível em todas as telas
+- [x] [ATV-03](ATV-03-tv-mode-focus.md): Modo TV e destaque de foco visível em todas as telas
 - [ ] [ATV-04](ATV-04-detail-sheet-focus.md): Ficha do canal e overlays operáveis só com o D-pad
 - [ ] [ATV-05](ATV-05-tv-home.md): Tela inicial 10-foot: trilho de navegação, herói e fileiras
 - [ ] [ATV-06](ATV-06-tv-player-remote.md): Player com controle remoto: zapping, busca, ajustes e teclas de mídia
-- [ ] [ATV-07](ATV-07-sync-timeout.md): Sincronização com prazo: sem spinner eterno quando o servidor não responde
+- [x] [ATV-07](ATV-07-sync-timeout.md): Sincronização com prazo: sem spinner eterno quando o servidor não responde
 - [ ] [ATV-08](ATV-08-weak-hw-playback.md): Reprodução em hardware fraco: decodificador, resolução e buffers
 - [ ] [ATV-09](ATV-09-perf-memory-1gb.md): Fluidez e memória em 1 GB: Baseline Profile, recomposição e imagens
-- [ ] [ATV-10](ATV-10-tls-android7.md): HTTPS do servidor no Android 7.x: raízes Let's Encrypt embarcadas
+- [x] [ATV-10](ATV-10-tls-android7.md): HTTPS do servidor no Android 7.x: raízes Let's Encrypt embarcadas
 - [ ] [ATV-11](ATV-11-search-settings-dpad.md): Busca, conexão com o servidor e configurações com o D-pad
 - [ ] [ATV-12](ATV-12-distribution-android7.md): Distribuição para Android 7+ e TV: release, docs e site
 

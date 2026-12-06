@@ -115,6 +115,7 @@ internal fun PlayerControls(
     castButton: @Composable () -> Unit,
     modifier: Modifier = Modifier,
     onZap: ((Int) -> Unit)? = null,
+    onInfo: (() -> Unit)? = null,
 ) {
     // Na TV não há toque: o player inteiro é operado pelas teclas (ATV-06).
     val tv = LocalFormFactor.current == FormFactor.TV
@@ -253,6 +254,7 @@ internal fun PlayerControls(
                     PlayerKeyAction.CHANNEL_NEXT -> if (repeat == 0) onZap?.invoke(1)
                     PlayerKeyAction.CHANNEL_PREVIOUS -> if (repeat == 0) onZap?.invoke(-1)
                     PlayerKeyAction.OPEN_SETTINGS -> if (repeat == 0) { poke(); onSettings() }
+                    PlayerKeyAction.OPEN_INFO -> if (repeat == 0) onInfo?.invoke()
                     PlayerKeyAction.NONE -> Unit
                 }
                 true

@@ -1,14 +1,14 @@
 ---
 id: ATV-07
 title: "Sincronização com prazo: sem spinner eterno quando o servidor não responde"
-status: In Progress
+status: Done
 assignee: bernardopg
 parent: ATV-00
 priority: High
 milestone: M4
 tags: [android, tv, sync, bug]
 related_tasks: [ATV-09, ATV-10]
-last_updated: 2026-12-04
+last_updated: 2026-12-06
 ---
 ## Descrição
 

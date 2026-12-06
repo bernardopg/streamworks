@@ -1,0 +1,150 @@
+package com.streamworks.android.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+
+/**
+ * Teclado do próprio app para a TV (ATV-11). Caixas sem o teclado Leanback
+ * abrem o teclado de toque do Android (LatinIME), que não se navega pelo
+ * D-pad: na caixa MXQ a busca abria e não havia como digitar com o controle.
+ * Aqui cada tecla é um alvo com foco; as regras ficam em funções puras.
+ */
+internal sealed interface TvKey {
+    data class Text(val value: String) : TvKey
+    data object Space : TvKey
+    data object Backspace : TvKey
+    data object Clear : TvKey
+    data object Shift : TvKey
+    data object Symbols : TvKey
+}
+
+internal enum class TvKeyboardLayout {
+    /** Busca: letras minúsculas, dígitos, espaço, apagar e limpar. */
+    SEARCH,
+    /** Endereço e token: maiúsculas e página de símbolos. */
+    FULL,
+}
+
+internal const val TV_KEYBOARD_MAX_LENGTH = 512
+private const val SYMBOLS_1 = ":/.-_@?=&%"
+private const val SYMBOLS_2 = "+~#!\$*,;'()"
+
+/** Linhas do teclado no estado pedido; a última linha traz as teclas de ação. */
+internal fun tvKeyboardRows(layout: TvKeyboardLayout, shifted: Boolean = false, symbols: Boolean = false): List<List<TvKey>> {
+    fun chars(text: String) = text.map { TvKey.Text(if (shifted) it.uppercase() else it.toString()) }
+    val actions = buildList<TvKey> {
+        if (layout == TvKeyboardLayout.FULL) { add(TvKey.Shift); add(TvKey.Symbols) }
+        add(TvKey.Space); add(TvKey.Backspace); add(TvKey.Clear)
+    }
+    if (layout == TvKeyboardLayout.FULL && symbols) {
+        return listOf("1234567890".map { TvKey.Text(it.toString()) }, SYMBOLS_1.map { TvKey.Text(it.toString()) }, SYMBOLS_2.map { TvKey.Text(it.toString()) }, actions)
+    }
+    return listOf("1234567890".map { TvKey.Text(it.toString()) }, chars("qwertyuiop"), chars("asdfghjkl"), chars("zxcvbnm"), actions)
+}
+
+/** Texto depois da tecla. `Shift` e `Symbols` só mudam o estado do teclado. */
+internal fun applyTvKey(text: String, key: TvKey, maxLength: Int = TV_KEYBOARD_MAX_LENGTH): String = when (key) {
+    is TvKey.Text -> if (text.length + key.value.length <= maxLength) text + key.value else text
+    // Um espaço no começo ou dois seguidos não ajudam nenhuma busca nem endereço.
+    TvKey.Space -> if (text.isEmpty() || text.endsWith(" ") || text.length >= maxLength) text else "$text "
+    // Apaga um caractere inteiro, inclusive par substituto (emoji colado antes).
+    TvKey.Backspace -> if (text.isEmpty()) text else text.substring(0, text.offsetByCodePoints(text.length, -1))
+    TvKey.Clear -> ""
+    TvKey.Shift, TvKey.Symbols -> text
+}
+
+internal fun tvKeyLabel(key: TvKey, symbols: Boolean): String = when (key) {
+    is TvKey.Text -> key.value
+    TvKey.Space -> "espaço"
+    TvKey.Backspace -> "apagar"
+    TvKey.Clear -> "limpar"
+    TvKey.Shift -> "Aa"
+    TvKey.Symbols -> if (symbols) "abc" else "#+="
+}
+
+internal fun tvKeyDescription(key: TvKey, symbols: Boolean): String = when (key) {
+    is TvKey.Text -> key.value
+    TvKey.Space -> "Espaço"
+    TvKey.Backspace -> "Apagar"
+    TvKey.Clear -> "Limpar tudo"
+    TvKey.Shift -> "Maiúsculas"
+    TvKey.Symbols -> if (symbols) "Letras" else "Símbolos"
+}
+
+@Composable
+internal fun TvKeyboard(
+    text: String,
+    onTextChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    layout: TvKeyboardLayout = TvKeyboardLayout.SEARCH,
+    requestInitialFocus: Boolean = true,
+) {
+    var shifted by remember { mutableStateOf(false) }
+    var symbols by remember { mutableStateOf(false) }
+    val current by rememberUpdatedState(text)
+    val first = remember { FocusRequester() }
+    // A primeira tecla só existe depois da composição: o pedido se repete por
+    // alguns quadros, como nas outras telas abertas por cima do catálogo.
+    LaunchedEffect(requestInitialFocus) {
+        if (!requestInitialFocus) return@LaunchedEffect
+        repeat(FOCUS_TRAP_FRAMES) {
+            androidx.compose.runtime.withFrameNanos { }
+            if (runCatching { first.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
+        }
+    }
+    Column(modifier.testTag("tv-keyboard"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        tvKeyboardRows(layout, shifted, symbols).forEachIndexed { rowIndex, row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
+                row.forEachIndexed { index, key ->
+                    val wide = key !is TvKey.Text
+                    val active = (key == TvKey.Shift && shifted) || (key == TvKey.Symbols && symbols)
+                    Box(
+                        Modifier
+                            .weight(if (key == TvKey.Space) 3f else if (wide) 1.6f else 1f)
+                            .height(40.dp)
+                            .then(if (rowIndex == 0 && index == 0) Modifier.focusRequester(first) else Modifier)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (active) SW.Violet else SW.GlassFill, RoundedCornerShape(10.dp))
+                            .focusHalo(10)
+                            .semantics { contentDescription = tvKeyDescription(key, symbols) }
+                            .clickable {
+                                when (key) {
+                                    TvKey.Shift -> shifted = !shifted
+                                    TvKey.Symbols -> symbols = !symbols
+                                    else -> onTextChange(applyTvKey(current, key))
+                                }
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(tvKeyLabel(key, symbols), color = SW.TextPrimary, style = if (wide) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleMedium, maxLines = 1)
+                    }
+                }
+            }
+        }
+    }
+}

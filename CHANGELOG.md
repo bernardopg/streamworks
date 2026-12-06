@@ -9,6 +9,19 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Adicionado
 
+- Android TV: as teclas `INFO` e `GUIDE` abrem o painel do canal no player,
+  com categoria, qualidade, fonte, posição na lista e o programa de agora e o
+  seguinte. O guia vem do servidor por `/catalog/api/guide`, que pelo gateway
+  exige o bearer do aparelho, como o Cinema e as Estatísticas.
+- Android TV: teclado do próprio app na busca do catálogo e do Cinema. Em
+  caixas sem teclado Leanback o teclado de toque do sistema não se opera pelo
+  D-pad, e não havia como digitar com o controle.
+- Planejamento: desenho da plataforma de addons
+  (`docs/architecture/addons.md`) e épico ADD-00 com 14 tarefas: addons por
+  URL em protocolo compatível com o do Stremio, listas M3U e contas Xtream do
+  usuário, servidores remotos, debrid e motor de torrent no servidor. Nada
+  disso está implementado.
+
 - Android: tela Estatísticas (último run, histórico, etapas e saúde das
   fontes, só leitura) no lugar de Operações; o app não dispara mais operações
   do pipeline nem guarda token de controle.
@@ -44,6 +57,12 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- Android: no tier `LOW` (caixas de 1 GB) o placeholder de carregamento é
+  uma cor sólida; o brilho animado redesenhava cada cartão a cada quadro
+  enquanto o catálogo carregava.
+- Testes: lógica do guia, do teclado da TV e a decodificação completa das
+  estatísticas cobertas na JVM. O Android unitário tinha caído para 22,11%,
+  abaixo do piso de 22,4% do workflow `Coverage`.
 - Android: as iniciais de reserva do logo ignoram palavras que começam com
   pontuação ("ESPN (1080p)" aparecia como "E(") e a contagem de variantes
   diz "1 fonte" em vez de "1 fonte(s)".

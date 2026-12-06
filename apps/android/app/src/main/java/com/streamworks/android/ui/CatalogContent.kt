@@ -323,7 +323,12 @@ fun LazyListScope.searchContent(
     qualityFilter: String?,
     searchHistory: List<String>,
     search: SearchResults,
+    tv: Boolean = false,
 ) {
+    // Na TV a busca digita pelo teclado do app: o do sistema pode não ter D-pad.
+    if (tv) item(key = "search-tv-keyboard") {
+        TvKeyboard(query, vm::setQuery, Modifier.fillMaxWidth().padding(horizontal = 18.dp))
+    }
     if (query.isBlank()) {
         if (searchHistory.isNotEmpty()) {
             item(key = "search-recent-head") {
@@ -412,7 +417,9 @@ fun LazyListScope.searchContent(
         SearchResultRow(
             group = g,
             isFavorite = vm.isFavorite(g.primary.id),
-            onClick = { vm.openDetails(g) },
+            // Na TV não há a tecla "buscar" do teclado do sistema: o termo
+            // entra no histórico quando um resultado é aberto.
+            onClick = { if (tv) vm.submitSearch(); vm.openDetails(g) },
             onToggleFavorite = { vm.toggleFavorite(g.primary.toChannel()) },
         )
     }

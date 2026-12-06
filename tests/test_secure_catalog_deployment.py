@@ -38,7 +38,7 @@ def test_docker_gateway_marks_app_reads_and_drops_control_credentials() -> None:
     config = (ROOT / "deploy/docker/Caddyfile").read_text(encoding="utf-8")
     start = config.index("@app_read {")
     block = config[start : config.index("handle /healthz", start)]
-    assert "path /catalog/api/vod/* /catalog/api/stats" in block
+    assert "path /catalog/api/vod/* /catalog/api/stats /catalog/api/guide" in block
     assert "method GET" in block
     assert "header_up X-StreamWorks-Gateway 1" in block
     for removed in ("-Cookie", "-X-IPTV-Control-Token", "-Origin"):

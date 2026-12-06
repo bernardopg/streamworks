@@ -218,6 +218,7 @@ fun StreamworksRoot(vm: CatalogViewModel, isInPip: Boolean = false) {
                     zapTarget(zapList, req.group, delta)?.let(vm::play)
                 }),
                 zapPosition = if (zapIndex >= 0) zapIndex to zapList.size else null,
+                loadGuide = vm::guideFor,
             )
         }
     }
@@ -336,7 +337,7 @@ private fun CatalogScreen(
                     heroInitialFocus = heroInitialFocus,
                 )
             } else {
-                searchContent(vm, query, qualityFilter, searchHistory, searchResults)
+                searchContent(vm, query, qualityFilter, searchHistory, searchResults, tv = tv)
             }
         }
         }
@@ -352,6 +353,7 @@ private fun CatalogScreen(
                 onQueryChange = vm::setQuery,
                 onSubmit = vm::submitSearch,
                 onClose = vm::closeSearch,
+                readOnly = tv,
             )
         }
         BackHandler(enabled = !overlayOpen && searchOpen, onBack = vm::closeSearch)

@@ -14,8 +14,15 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 
-/** Brilho diagonal animado — placeholder de carregamento (sem spinner cru). */
+/**
+ * Brilho diagonal animado — placeholder de carregamento (sem spinner cru).
+ *
+ * No tier `LOW` (caixa de 1 GB, GPU GLES 2) o placeholder é uma cor sólida: o
+ * gradiente animado redesenhava cada cartão a cada quadro justamente enquanto
+ * o catálogo carregava, o momento em que a CPU está mais ocupada (ATV-09).
+ */
 fun Modifier.shimmer(): Modifier = composed {
+    if (!LocalDeviceProfile.current.richBackdrop) return@composed background(SW.Elevated)
     val transition = rememberInfiniteTransition(label = "shimmer")
     val x by transition.animateFloat(
         initialValue = -700f,
