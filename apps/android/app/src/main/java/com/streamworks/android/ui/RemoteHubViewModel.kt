@@ -6,7 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.streamworks.android.catalog.ChannelGroup
 import com.streamworks.android.catalog.ChannelVariant
 import com.streamworks.android.data.CatalogCredentialStore
-import com.streamworks.android.data.OperationStatus
+import com.streamworks.android.data.PipelineStats
 import com.streamworks.android.data.RemoteHubClient
 import com.streamworks.android.data.VodTitle
 import com.streamworks.android.data.VodSeason
@@ -20,36 +20,29 @@ data class RemoteHubState(
     val kind: String = "movies", val query: String = "", val offset: Int = 0, val total: Int = 0,
     val loading: Boolean = false, val error: String? = null, val items: List<VodTitle> = emptyList(),
     val series: VodTitle? = null, val seasons: List<VodSeason> = emptyList(), val season: Int? = null,
-    val status: OperationStatus? = null, val tokenConfigured: Boolean = false, val message: String? = null,
+    val stats: PipelineStats? = null, val message: String? = null,
 )
 
 class RemoteHubViewModel(app: Application) : AndroidViewModel(app) {
     private val mutable = MutableStateFlow(RemoteHubState())
     val state = mutable.asStateFlow()
     private var client: RemoteHubClient? = null
-    private var credentials: CatalogCredentialStore? = null
     private var job: Job? = null
-    private var endpoint = ""
 
-    fun connect(base: String, operations: Boolean) {
+    /** `stats` abre Estatísticas; qualquer outro destino abre o Cinema. */
+    fun connect(base: String, destination: String) {
         job?.cancel()
         client = null
-        credentials = null
-        endpoint = base
         mutable.value = RemoteHubState()
         if (base.isBlank()) {
-            mutable.value = mutable.value.copy(error = "Configure a máquina em Conexões para acessar Cinema e Operações.")
+            mutable.value = mutable.value.copy(error = "Configure o servidor em Conexões para ver o Cinema e as Estatísticas.")
             return
         }
-        val store = CatalogCredentialStore(getApplication(), control = true, scope = base)
-        credentials = store
+        // Mesmo bearer do catálogo: pelo gateway, VOD e estatísticas exigem a credencial do aparelho.
+        val store = CatalogCredentialStore(getApplication())
         client = try { RemoteHubClient(base) { store.bearerToken() } }
-        catch (_: Exception) { mutable.value = mutable.value.copy(error = "Endereço da máquina inválido"); return }
-        viewModelScope.launch {
-            store.refresh()
-            if (endpoint == base) mutable.value = mutable.value.copy(tokenConfigured = store.configured.value)
-        }
-        if (operations) refreshStatus() else load()
+        catch (_: Exception) { mutable.value = mutable.value.copy(error = "Endereço do servidor inválido"); return }
+        if (destination == "stats") loadStats() else load()
     }
     fun disconnect() { job?.cancel(); job = null }
     fun load(kind: String = state.value.kind, query: String = state.value.query, offset: Int = 0) {
@@ -59,8 +52,26 @@ class RemoteHubViewModel(app: Application) : AndroidViewModel(app) {
         job = viewModelScope.launch {
             try {
                 val page = api.titles(kind, query, offset)
-                mutable.value = state.value.copy(items = page.items, total = page.total, loading = false,
+                mutable.value = state.value.copy(items = withoutRepeatedTitles(emptyList(), page.items), total = page.total, loading = false,
                     message = if (!page.available) "O servidor ainda não publicou um catálogo VOD." else null)
+            } catch (error: CancellationException) { throw error }
+            catch (error: Exception) { failed(error) }
+        }
+    }
+    /** Próxima página do Cinema, emendada na grade (rolagem contínua, sem "Próxima"). */
+    fun loadMore() {
+        val api = client ?: return
+        val current = state.value
+        if (current.loading || current.series != null || current.items.size >= current.total) return
+        val offset = current.items.size
+        mutable.value = current.copy(loading = true, error = null)
+        job = viewModelScope.launch {
+            try {
+                val page = api.titles(current.kind, current.query, offset)
+                mutable.value = state.value.copy(
+                    items = state.value.items + withoutRepeatedTitles(state.value.items, page.items),
+                    total = page.total, offset = offset, loading = false,
+                )
             } catch (error: CancellationException) { throw error }
             catch (error: Exception) { failed(error) }
         }
@@ -77,32 +88,13 @@ class RemoteHubViewModel(app: Application) : AndroidViewModel(app) {
             catch (error: Exception) { failed(error) }
         }
     }
-    fun refreshStatus() {
+    fun loadStats() {
         val api = client ?: return
-        if (job?.isActive == true) return
-        job = viewModelScope.launch {
-            try { mutable.value = state.value.copy(status = api.status(), error = null) }
-            catch (error: CancellationException) { throw error }
-            catch (error: Exception) { failed(error) }
-        }
-    }
-    fun saveControlToken(token: String) = viewModelScope.launch {
-        val store = credentials ?: return@launch
-        store.save(token).onSuccess { mutable.value = state.value.copy(tokenConfigured = true, error = null, message = "Token de controle configurado para esta máquina") }
-            .onFailure { failed(it) }
-    }
-    fun clearControlToken() = viewModelScope.launch {
-        credentials?.clear()?.onSuccess { mutable.value = state.value.copy(tokenConfigured = false, message = "Token de controle removido") }?.onFailure { failed(it) }
-    }
-    fun operate(action: String) {
-        val api = client ?: return
-        if (job?.isActive == true) return
+        job?.cancel()
         mutable.value = state.value.copy(loading = true, error = null)
         job = viewModelScope.launch {
-            try {
-                api.operation(action, state.value.status?.job_id.orEmpty())
-                mutable.value = state.value.copy(status = api.status(), loading = false, message = "Solicitação enviada; acompanhe o estado do job abaixo")
-            } catch (error: CancellationException) { throw error }
+            try { mutable.value = state.value.copy(stats = api.stats(), loading = false) }
+            catch (error: CancellationException) { throw error }
             catch (error: Exception) { failed(error) }
         }
     }
@@ -112,6 +104,24 @@ class RemoteHubViewModel(app: Application) : AndroidViewModel(app) {
 }
 
 fun VodTitle.toPlaybackGroup(): ChannelGroup {
-    val variant = ChannelVariant(id = "vod:$id", title = title, url = url, source = source, logo = logo, quality = quality, headers = headers)
-    return ChannelGroup(key = "vod:$id", display_name = meta?.title?.ifBlank { title } ?: title, brand = "Cinema", group = "Cinema", primary = variant, variants = listOf(variant), variant_count = 1)
+    // O histórico ("Continue assistindo") guarda a variante: título traduzido e
+    // pôster no lugar do nome cru da fonte e das iniciais.
+    val name = displayTitle()
+    val poster = tmdbImage(meta?.poster_path.orEmpty(), "w185") ?: logo
+    val variant = ChannelVariant(id = "vod:$id", title = name, url = url, source = source, logo = poster, group = "Cinema", quality = quality, headers = headers)
+    return ChannelGroup(key = "vod:$id", display_name = name, brand = "", logo = poster, group = "Cinema", quality = quality, primary = variant, variants = listOf(variant), variant_count = 1)
 }
+
+/**
+ * O mesmo filme chega de várias fontes ("#Comvocê: Volume 2" duas vezes, lado a
+ * lado). Na grade fica o primeiro de cada título e ano; as outras fontes não
+ * somem do servidor, só deixam de repetir o pôster.
+ */
+internal fun withoutRepeatedTitles(existing: List<VodTitle>, page: List<VodTitle>): List<VodTitle> {
+    val seen = existing.mapTo(HashSet()) { it.titleKey() }
+    return page.filter { seen.add(it.titleKey()) }
+}
+
+private fun VodTitle.titleKey(): String =
+    (meta?.title?.ifBlank { title } ?: title).lowercase().filter { it.isLetterOrDigit() } + "|" + (year ?: meta?.year ?: "")
+

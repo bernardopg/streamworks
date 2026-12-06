@@ -174,7 +174,7 @@ fun StreamworksRoot(vm: CatalogViewModel, isInPip: Boolean = false) {
         } }
 
         if (!isInPip) remoteDestination?.let { destination ->
-            RemoteHubScreen(controlRoomUrl, destination == "operations", vm::closeRemote, vm::play)
+            RemoteHubScreen(controlRoomUrl, destination, vm::closeRemote, vm::play, active = nowPlaying == null && details == null)
         }
 
         if (!isInPip) details?.let { g ->
@@ -290,7 +290,7 @@ private fun CatalogScreen(
                 onRecents = { navigate(vm::showRecents) },
                 onConnection = { navigate { settingsOpen = true } },
                 onCinema = { navigate { vm.openRemote("cinema") } },
-                onOperations = { navigate { vm.openRemote("operations") } },
+                onStats = { navigate { vm.openRemote("stats") } },
                 onSync = { navigate(vm::sync) },
                 onDiagnostics = { navigate(vm::exportDiagnostics) },
             )

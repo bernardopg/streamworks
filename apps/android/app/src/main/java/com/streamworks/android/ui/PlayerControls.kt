@@ -290,10 +290,19 @@ internal fun PlayerControls(
         AnimatedVisibility(visible = visible || !playWhenReady, enter = fadeIn(), exit = fadeOut()) {
             Box(Modifier.fillMaxSize().background(Color(0x8C000000))) {
                 // Em paisagem a câmera/notch fica na lateral: os controles respeitam a área segura.
+                // Na TV vale a margem de overscan do app (48/27 dp): sem ela o
+                // título, o tempo e a barra de progresso ficavam colados na borda
+                // e eram cortados em TVs com overscan (caixa MXQ, 2026-12-05).
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .then(if (landscape) Modifier.windowInsetsPadding(WindowInsets.safeDrawing) else Modifier),
+                        .then(
+                            when {
+                                tv -> Modifier.safeAreaPadding()
+                                landscape -> Modifier.windowInsetsPadding(WindowInsets.safeDrawing)
+                                else -> Modifier
+                            },
+                        ),
                 ) {
                     Row(
                         Modifier.align(Alignment.TopStart).fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
@@ -328,7 +337,7 @@ internal fun PlayerControls(
                         horizontalArrangement = Arrangement.spacedBy(if (landscape) 56.dp else 36.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        if (seekable) ControlIcon(Icons.Filled.Replay10, "Voltar 10 segundos", size = 30) { poke(); seekBy(-DOUBLE_TAP_SEEK_MS) }
+                        if (seekable) ControlIcon(Icons.Filled.Replay10, "Voltar 10 segundos", size = if (tv) 36 else 30) { poke(); seekBy(-DOUBLE_TAP_SEEK_MS) }
                         // Carregando: o spinner do player ocupa o centro, como no YouTube.
                         // Pausado em buffering, o play continua disponível.
                         if (buffering && playWhenReady) Spacer(Modifier.size(if (landscape) 64.dp else 56.dp)) else Box(
@@ -351,7 +360,7 @@ internal fun PlayerControls(
                                 modifier = Modifier.size(if (landscape) 40.dp else 34.dp),
                             )
                         }
-                        if (seekable) ControlIcon(Icons.Filled.Forward10, "Avançar 10 segundos", size = 30) { poke(); seekBy(DOUBLE_TAP_SEEK_MS) }
+                        if (seekable) ControlIcon(Icons.Filled.Forward10, "Avançar 10 segundos", size = if (tv) 36 else 30) { poke(); seekBy(DOUBLE_TAP_SEEK_MS) }
                     }
 
                     // Brilho e volume por arrasto não existem no controle remoto:
@@ -432,7 +441,7 @@ private fun ControlIcon(
 ) {
     val haptic = rememberHaptics()
     Box(
-        Modifier.size(48.dp).clip(CircleShape).focusHalo(24).clickable { haptic(); onClick() },
+        Modifier.size(if (size > 30) 56.dp else 48.dp).clip(CircleShape).focusHalo(if (size > 30) 28 else 24).clickable { haptic(); onClick() },
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(size.dp))

@@ -9,6 +9,10 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Adicionado
 
+- Android: tela Estatísticas (último run, histórico, etapas e saúde das
+  fontes, só leitura) no lugar de Operações; o app não dispara mais operações
+  do pipeline nem guarda token de controle.
+
 - Gateway: o app lê o Cinema (`/catalog/api/vod/*`) e as Estatísticas
   (`/catalog/api/stats`) pelo mesmo endereço do catálogo. Pelo gateway essas
   rotas exigem o bearer do aparelho (o Caddy grava `X-StreamWorks-Gateway`),
@@ -84,6 +88,16 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   cuja API quebraria o empacotamento.
 
 ### Alterado
+
+- Android: Cinema refeito para TV e celular. Grade de pôsteres com rolagem
+  contínua, ficha com fundo, sinopse e "Assistir" já focado, episódios sem
+  repetir o nome da série, título repetido entre fontes uma vez só. Na TV o
+  foco entra na tela, volta ao pôster ao fechar a ficha e ao botão de busca
+  ao fechar a busca; o voltar do player retorna à ficha. Controles do player,
+  gaveta e telas novas respeitam a margem de overscan da TV.
+- Android: os selos de qualidade e de fontes não cobrem mais o logo do
+  cartão; a variante aparece como "Fonte 1", "Fonte 2" em vez do id da fonte,
+  e o histórico e os favoritos não mostram o id da fonte como subtítulo.
 
 - Android TV: na caixa MXQ (Mali-400, 1 GB) a tela inicial abre em 1,8 s em
   vez de ~17 s. O app lê primeiro um recorte de 30 canais por categoria

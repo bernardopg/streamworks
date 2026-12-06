@@ -20,7 +20,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BugReport
-import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.ChildCare
 import androidx.compose.material.icons.filled.Church
 import androidx.compose.material.icons.filled.Dns
@@ -86,14 +86,25 @@ internal fun CatalogDrawer(
     onHome: () -> Unit, onCategory: (String) -> Unit, onFavorites: () -> Unit,
     onRecents: () -> Unit, onConnection: () -> Unit, onSync: () -> Unit,
     onDiagnostics: () -> Unit,
-    onCinema: () -> Unit = {}, onOperations: () -> Unit = {},
+    onCinema: () -> Unit = {}, onStats: () -> Unit = {},
 ) {
+    // TV: a gaveta encosta na borda da tela; o conteúdo respeita a mesma área
+    // segura de overscan do resto do app (48 dp nas laterais, 27 dp em cima e
+    // embaixo), ou a TV corta o cabeçalho e o primeiro item.
+    val tv = LocalFormFactor.current == FormFactor.TV
     ModalDrawerSheet(
         drawerContainerColor = Color(0xFA07070D),
         drawerShape = RoundedCornerShape(topEnd = 20.dp, bottomEnd = 20.dp),
-        modifier = Modifier.width(300.dp),
+        modifier = Modifier.width(if (tv) 340.dp else 300.dp),
     ) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 14.dp)) {
+        Column(
+            Modifier
+                .verticalScroll(rememberScrollState())
+                .then(
+                    if (tv) Modifier.padding(start = 40.dp, end = 12.dp, top = 27.dp, bottom = 27.dp)
+                    else Modifier.padding(horizontal = 12.dp, vertical = 14.dp),
+                ),
+        ) {
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -114,7 +125,7 @@ internal fun CatalogDrawer(
             Spacer(Modifier.height(14.dp))
             DrawerItem(Icons.Filled.Home, "Início", active = selectedCategory == null && homeFocus == null, onClick = onHome)
             DrawerItem(Icons.Filled.Theaters, "Cinema", onClick = onCinema)
-            DrawerItem(Icons.Filled.Build, "Operações", onClick = onOperations)
+            DrawerItem(Icons.Filled.Insights, "Estatísticas", onClick = onStats)
 
             SectionTitle("Pessoal")
             DrawerItem(Icons.Filled.Favorite, "Favoritos", active = homeFocus == HomeFocus.FAVORITES, onClick = onFavorites)

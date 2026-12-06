@@ -57,20 +57,24 @@ autorização de controle sem disparar jobs. Protocolo e limites na revisão aba
 Em LAN, o backend aceita apenas clientes de ranges privados, loopback,
 link-local e Tailscale, e endpoints mutáveis exigem token. A produção operacional
 é o Docker local; a política do gateway efetivamente usado determina quais rotas
-estão acessíveis remotamente. O token de leitura do catálogo não autoriza
-operações de controle. HTTP simples é aceito porque parte das fontes IPTV ainda
+estão acessíveis remotamente. O app não tem token de controle nem envia
+operações. HTTP simples é aceito porque parte das fontes IPTV ainda
 não oferece HTTPS.
 
 ### Navegação e conexão com a máquina
 
-O menu lateral reúne categorias, favoritos, recentes, Cinema, Operações e
+O menu lateral reúne categorias, favoritos, recentes, Cinema, Estatísticas e
 conexões. Configure a URL-base da máquina (LAN ou Tailscale) e teste `/api/status`.
-Cinema oferece busca/paginação, filmes, séries, temporadas/episódios e programas
-gravados no player nativo. Operações tem estado/log e ações com confirmação,
-autorizadas por token separado e vinculado ao servidor. Atalhos ao Hub no
-navegador continuam disponíveis sem tokens; a política do gateway determina o
-acesso. URL salva, catálogo e resposta HTTP não comprovam saúde de containers.
-No Android 17, conceda a permissão LAN solicitada para servidores locais.
+Cinema oferece busca, rolagem contínua, filmes, séries, temporadas/episódios e
+programas gravados no player nativo, com pôster e sinopse do TMDB; o mesmo
+filme vindo de várias fontes aparece uma vez. Estatísticas mostra, só para
+leitura, o último run, o histórico, a duração das etapas e a saúde das fontes
+(`/api/stats`). O app não dispara operações do pipeline: isso fica no Hub, na
+CLI e no bot. Pelo gateway, Cinema e Estatísticas usam o mesmo bearer do
+catálogo (ver `docs/operations/docker-local.md`). Atalhos ao Hub no navegador
+continuam disponíveis sem tokens; a política do gateway determina o acesso.
+URL salva, catálogo e resposta HTTP não comprovam saúde de containers. No
+Android 17, conceda a permissão LAN solicitada para servidores locais.
 
 A indicação de VPN vem do Android e não confirma login no Tailscale. Google Cast
 exige Play Services e receptor compatível que consiga alcançar a URL do vídeo;

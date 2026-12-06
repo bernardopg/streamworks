@@ -335,7 +335,7 @@ fun PlayerOverlay(
                     Column(Modifier.weight(1f)) {
                         Text(group.display_name, color = SW.TextPrimary, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text(
-                            listOf(subtitle, variant.source.ifBlank { "origem não informada" }, variant.quality).filter { it.isNotBlank() }.joinToString("  ·  "),
+                            listOf(subtitle, variantName(group.variants, variant), variant.quality).filter { it.isNotBlank() }.joinToString("  ·  "),
                             color = SW.TextMuted,
                             style = MaterialTheme.typography.labelMedium,
                             maxLines = 1,
@@ -357,7 +357,7 @@ fun PlayerOverlay(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         items(group.variants, key = { it.id + it.url }) { v: ChannelVariant ->
-                            VariantChip(v, active = v.url == currentUrl) { onPickVariant(v.url) }
+                            VariantChip(v, variantName(group.variants, v), active = v.url == currentUrl) { onPickVariant(v.url) }
                         }
                     }
                 }
@@ -493,7 +493,7 @@ private fun PlayerSettingsSheet(
             SheetHeading("Fonte")
             group.variants.forEach { v ->
                 SheetRow(
-                    "${v.source.ifBlank { "fonte" }} · ${v.quality}",
+                    listOf(variantName(group.variants, v), v.quality).filter { it.isNotBlank() }.joinToString(" · "),
                     selected = v.url == currentUrl,
                 ) { onPickVariant(v.url) }
             }
@@ -547,7 +547,7 @@ private fun SheetRow(label: String, selected: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun VariantChip(v: ChannelVariant, active: Boolean, onClick: () -> Unit) {
+private fun VariantChip(v: ChannelVariant, name: String, active: Boolean, onClick: () -> Unit) {
     val haptic = rememberHaptics()
     Column(
         Modifier
@@ -560,7 +560,7 @@ private fun VariantChip(v: ChannelVariant, active: Boolean, onClick: () -> Unit)
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         Text(
-            v.source.ifBlank { "fonte" },
+            name,
             color = if (active) Color.White else SW.TextSecondary,
             style = MaterialTheme.typography.labelLarge,
             maxLines = 1,
@@ -644,6 +644,7 @@ fun ChannelDetailSheet(
                     Text(
                         listOf(group.brand, group.group)
                             .filter { it.isNotBlank() }
+                            .distinctBy { it.lowercase() }
                             .joinToString("  ·  "),
                         color = SW.TextMuted,
                         style = MaterialTheme.typography.labelMedium,
@@ -695,10 +696,20 @@ fun ChannelDetailSheet(
                 Text("Fontes disponíveis", color = SW.TextPrimary, style = MaterialTheme.typography.titleMedium)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(group.variants, key = { it.id + it.url }) { v ->
-                        VariantChip(v, active = false) { onPlayVariant(v.url) }
+                        VariantChip(v, variantName(group.variants, v), active = false) { onPlayVariant(v.url) }
                     }
                 }
             }
         }
     }
 }
+
+/**
+ * "Fonte 1", "Fonte 2": nome da variante para quem assiste. O id da fonte
+ * ("br-tenorioabs") é do pipeline e continua nas Estatísticas e no log.
+ */
+internal fun variantName(variants: List<ChannelVariant>, variant: ChannelVariant): String {
+    val index = variants.indexOfFirst { it.url == variant.url && it.id == variant.id }
+    return if (index < 0) "Fonte" else "Fonte ${index + 1}"
+}
+

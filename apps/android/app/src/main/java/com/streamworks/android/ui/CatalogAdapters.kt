@@ -100,7 +100,9 @@ fun Channel.asGroup(): ChannelGroup {
     return ChannelGroup(
         key = id,
         display_name = title,
-        brand = source.ifBlank { title },
+        // O histórico e os favoritos não guardam a marca; o id da fonte
+        // ("br-xkzin-vod-01") aparecia como subtítulo na ficha e no cartão.
+        brand = "",
         logo = logo,
         group = group,
         quality = quality,

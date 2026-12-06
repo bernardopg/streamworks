@@ -71,7 +71,7 @@ internal fun ConnectionPanel(
                 Text("Favoritos: $it", color = SW.TextSecondary, style = MaterialTheme.typography.bodySmall)
             }
             Text("Hub no navegador · autenticação própria do servidor", color = SW.TextMuted, style = MaterialTheme.typography.labelMedium)
-            for ((route, label) in listOf("hub" to "Estado do servidor", "cinema" to "Cinema · filmes, séries e programas", "operations" to "Operações e validações")) {
+            for ((route, label) in listOf("hub" to "Estado do servidor", "cinema" to "Cinema · filmes, séries e programas")) {
                 OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = {
                     remoteHubUrl(base, route)?.let { openExternal(context, Intent(Intent.ACTION_VIEW, it.toUri())) }
                 }) { Text(label) }

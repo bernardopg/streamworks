@@ -8,7 +8,7 @@ priority: High
 milestone: M4
 tags: [android, tv, ui, design]
 related_tasks: [ATV-03, ATV-09, UX-02, UX-04, UX-05]
-last_updated: 2026-12-05
+last_updated: 2026-12-06
 ---
 ## Descrição
 
@@ -56,3 +56,10 @@ os canais publicados (46006), não a soma das categorias (83066). Faltam o
 trilho lateral, a escala por largura, as fileiras 16:9 com EPG e as
 capturas antes e depois.
 
+
+Andamento (2026-12-06): Cinema e a nova tela Estatísticas conferidos na caixa
+MXQ pelo controle: o foco entra nas telas, volta ao pôster ao fechar a ficha e
+ao botão de busca ao fechar a busca; o voltar do player retorna à ficha. A
+gaveta e os controles do player respeitam a margem de overscan. Os selos do
+cartão ficam numa faixa abaixo do logo. Celular conferido no emulador (o
+Moto G7 não estava conectado).
