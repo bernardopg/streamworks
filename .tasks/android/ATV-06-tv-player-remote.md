@@ -21,7 +21,7 @@ teclas no [plano](../../docs/platforms/android-tv-plan.md).
 - [x] OK/Play-Pause: OK mostra os controles com o foco no play/pausa; a tecla Play-Pause pausa e mostra; controles somem após 4 s sem tecla (`TV_CONTROLS_AUTO_HIDE_MS`).
 - [x] Ao vivo: cima/baixo e `CHANNEL_UP`/`CHANNEL_DOWN` trocam de canal na categoria mais específica do canal, com banner de número, logo e posição por 3 s. O programa (EPG) fica para quando houver EPG no cliente.
 - [x] VOD: esquerda/direita buscam ±10 s, segurar acelera até 60 s (`seekStepMs`). Testado na JVM; na caixa só houve canal ao vivo.
-- [ ] Menu abre os ajustes (fonte, legenda, áudio, qualidade); `INFO`/`GUIDE` abre o painel do canal com EPG. Feito: `MENU` abre os ajustes. `INFO`/`GUIDE` implementado em 2026-12-06 (`ChannelInfoPanel`, guia por `/catalog/api/guide` com o bearer do aparelho, `GuideTest`); falta conferir num aparelho.
+- [ ] Menu abre os ajustes (fonte, legenda, áudio, qualidade); `INFO`/`GUIDE` abre o painel do canal com EPG. Feito: `MENU` abre os ajustes. `INFO`/`GUIDE` implementado em 2026-12-06 (`ChannelInfoPanel`, guia por `/catalog/api/guide` com o bearer do aparelho, `GuideTest`); conferido na caixa MXQ em 2026-12-06 (build release): `INFO` abre, some em 8 s e fecha com voltar. `GUIDE` não chega ao app nessa ROM (tecla global do sistema). Falta ver o guia preenchido, que depende do deploy do gateway.
 - [x] Voltar oculta controles; sem controles, sai do player e devolve o foco ao cartão. Na tela de erro, voltar fecha. Conferido na caixa MXQ em 2026-12-04.
 - [x] Esconder na TV o que não faz sentido (girar tela, sliders de brilho e volume, PiP no 7.x).
 - [x] Testes do mapa de teclas com códigos sintéticos (`PlayerKeysTest`, 12 casos): `playerKeyAction`, aceleração da busca e lista de zapping.
@@ -42,5 +42,15 @@ registrada em [BUGS.md](../testing/BUGS.md). Na TV, o BACK vai direto ao
 Andamento (2026-12-06): o painel do canal não recebe foco, some em 8 s e
 fecha com voltar. O guia vem do servidor (`/api/guide`, "agora" e "a
 seguir" por `tvg_id`); sem servidor ou sem `tvg_id` o painel mostra só a
-identificação do canal. O código ainda não foi compilado nem visto num
-aparelho: o disco de build da máquina de desenvolvimento estava desconectado.
+identificação do canal.
+
+Conferência na caixa MXQ (2026-12-06, build release): `INFO` abre o painel
+com categoria, qualidade, fonte e posição; ele some sozinho em 8 s e o
+voltar fecha só o painel, sem sair do player. O guia veio como "Rota não
+disponível neste servidor (HTTP 404)", o esperado enquanto o gateway do
+homelab não libera `/catalog/api/guide`. `GUIDE` não chega ao app: a ROM o
+registra como tecla global (`dumpsys window policy` mostra `KEYCODE_GUIDE`
+entregue a `com.google.android.tv`), então nessa caixa só `INFO` abre o
+painel. O teclado da TV digitou na busca do catálogo e na do Cinema; a
+primeira fileira ficava cortada pela barra de busca do catálogo e ganhou
+folga no topo.

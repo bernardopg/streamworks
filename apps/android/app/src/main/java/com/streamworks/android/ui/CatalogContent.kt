@@ -327,7 +327,8 @@ fun LazyListScope.searchContent(
 ) {
     // Na TV a busca digita pelo teclado do app: o do sistema pode não ter D-pad.
     if (tv) item(key = "search-tv-keyboard") {
-        TvKeyboard(query, vm::setQuery, Modifier.fillMaxWidth().padding(horizontal = 18.dp))
+        // A barra de busca cobre os primeiros dp da lista; sem a folga ela corta a 1ª fileira.
+            TvKeyboard(query, vm::setQuery, Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 14.dp))
     }
     if (query.isBlank()) {
         if (searchHistory.isNotEmpty()) {
