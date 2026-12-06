@@ -55,7 +55,9 @@ def test_entry_headers_are_sanitized_and_fingerprinted() -> None:
 def test_write_playlist_places_playback_options_between_extinf_and_url(
     tmp_path: Path, monkeypatch
 ) -> None:
-    monkeypatch.setattr(iptv_pipeline, "load_epg_urls", lambda _groups=None: [])
+    monkeypatch.setattr(
+        iptv_pipeline, "load_epg_urls", lambda _groups=None, **_kwargs: []
+    )
     path = tmp_path / "ordered.m3u"
     entry = _entry(extra=["# source comment", "#EXTVLCOPT:http-user-agent=UA"])
 

@@ -1950,8 +1950,10 @@ def load_epg_specs() -> list[SourceSpec]:
     # ``STREAMWORKS_EPG_URLS``: URLs http(s) separadas por espaço, numa linha
     # só, porque ``EnvironmentFile=`` não aceita valor de várias linhas. Ex.:
     #   STREAMWORKS_EPG_URLS='https://h/a.xml https://h/b.xml'
-    # O grupo ``env`` deixa esses guias fora de perfis com ``epg_groups``. O
-    # aviso de entrada inválida não traz a URL: ela pode carregar credencial.
+    # O grupo ``env`` deixa esses guias fora de perfis com ``epg_groups``, e
+    # ``load_epg_urls(publishable=True)`` tira do cabeçalho da playlist os que
+    # têm credencial. O aviso de entrada inválida não traz a URL pelo mesmo
+    # motivo.
     env_urls = os.environ.get("STREAMWORKS_EPG_URLS", "").split()
     if env_urls:
         seen = {spec.url for spec in specs}
@@ -1983,8 +1985,28 @@ def _validate_epg_url(url: str) -> str | None:
     return None
 
 
-def load_epg_urls(groups: Iterable[str] | None = None) -> list[str]:
-    """Retorna EPGs válidos, opcionalmente limitados a grupos exatos."""
+def _epg_url_has_credential(url: str) -> bool:
+    """Diz se a URL do guia carrega usuário, senha ou token."""
+    parsed = urlparse(url)
+    if parsed.username is not None or parsed.password is not None:
+        return True
+    return any(
+        _TOKEN_QUERY_KEY.search(key)
+        for key, _value in parse_qsl(parsed.query, keep_blank_values=True)
+    )
+
+
+def load_epg_urls(
+    groups: Iterable[str] | None = None, *, publishable: bool = False
+) -> list[str]:
+    """Retorna EPGs válidos, opcionalmente limitados a grupos exatos.
+
+    ``publishable=True`` deixa de fora os guias com credencial na URL
+    (``xmltv.php?username=...&password=...`` de painel Xtream, por exemplo).
+    É o que o cabeçalho da playlist usa: a playlist sai da máquina, e quem a
+    recebesse levaria junto a conta do guia. O ``/api/guide`` e a validação
+    continuam lendo todos, porque baixam o guia no servidor.
+    """
     selected = (
         {str(group).strip().lower() for group in groups if str(group).strip()}
         if groups is not None
@@ -1997,6 +2019,8 @@ def load_epg_urls(groups: Iterable[str] | None = None) -> list[str]:
             continue
         url = spec.url
         if not url or url in seen:
+            continue
+        if publishable and _epg_url_has_credential(url):
             continue
         reason = _validate_epg_url(url)
         if reason:
@@ -4248,7 +4272,7 @@ def _write_playlist_header(
     extra_comments: list[str] | None = None,
     epg_groups: Iterable[str] | None = None,
 ) -> None:
-    epg_urls = load_epg_urls(epg_groups)
+    epg_urls = load_epg_urls(epg_groups, publishable=True)
     if epg_urls:
         epg_attr = ",".join(epg_urls)
         fh.write(f'#EXTM3U url-tvg="{epg_attr}" x-tvg-url="{epg_attr}"\n')

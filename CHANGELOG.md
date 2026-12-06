@@ -19,6 +19,7 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Pipeline: `STREAMWORKS_EPG_URLS` no `.env` do host acrescenta guias XMLTV
   (URLs separadas por espaço) sem gravar a credencial em arquivo de `config/`.
   Eles entram no grupo `env`, fora dos perfis que escolhem `epg_groups`.
+
 - Planejamento: desenho da plataforma de addons
   (`docs/architecture/addons.md`) e épico ADD-00 com 14 tarefas: addons por
   URL em protocolo compatível com o do Stremio, listas M3U e contas Xtream do
@@ -57,6 +58,14 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   app, e servidores com certificado Let's Encrypt (inclusive o
   `tailscale serve`) passam a conectar. Certificado recusado tem mensagem
   própria.
+
+### Segurança
+
+- Playlists: o cabeçalho `url-tvg` e as linhas `# EPG:` não levam mais guia
+  com credencial na URL (usuário e senha, `password=`, `token=` e afins), venha
+  ele de `config/epgs.local.txt` ou de `STREAMWORKS_EPG_URLS`. Antes a conta do
+  guia saía junto com a playlist. O guia do Hub e do app (`/api/guide`) segue
+  usando esses guias, porque quem os baixa é o servidor.
 
 ### Corrigido
 
