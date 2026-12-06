@@ -1,6 +1,24 @@
 name: streamworks
 
+# Sem rotação o json-file cresce sem teto: o control-room registra cada
+# requisição e o host de publicação fica meses no ar.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+# Serviços de borda não precisam de capability nem de setuid: rodam em porta
+# alta e sem trocar de usuário. scheduler e pipeline-runner ficam de fora
+# porque o cron e o gosu trocam de usuário.
+x-hardening: &hardening
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+
 x-streamworks: &streamworks
+  logging: *logging
   build:
     context: ../..
     dockerfile: deploy/docker/Dockerfile
@@ -56,7 +74,7 @@ x-streamworks: &streamworks
 
 services:
   control-room:
-    <<: *streamworks
+    <<: [*streamworks, *hardening]
     command:
       - /opt/streamworks/.venv/bin/python
       - /opt/streamworks/src/control_room_server.py
@@ -166,6 +184,8 @@ services:
     mem_limit: 512m
 
   gateway:
+    <<: *hardening
+    logging: *logging
     image: caddy:2.11.9-alpine
     env_file:
       - .env
@@ -191,6 +211,7 @@ services:
     # Resolvedor recursivo proprio: sem forwarder publico, logo sem cota nem
     # rate-limit de terceiro. Tag fixa e igual ao upstream NLnet Labs 1.26.2.
     image: madnuttah/unbound:1.26.2-0
+    logging: *logging
     volumes:
       - ./unbound.conf:/usr/local/unbound/unbound.conf:ro
     networks:
