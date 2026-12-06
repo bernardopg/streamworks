@@ -87,9 +87,11 @@ def server_for(store=None, mpv=None):
         server.server_close()
 
 
-def request(port, method, path, payload=None, *, token=False, bearer=None, raw=None):
+def request(
+    port, method, path, payload=None, *, token=False, bearer=None, raw=None, extra=None
+):
     connection = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
-    headers = {"Host": f"127.0.0.1:{port}"}
+    headers = {"Host": f"127.0.0.1:{port}", **(extra or {})}
     if token:
         headers[crs.CONTROL_TOKEN_HEADER] = crs.CONTROL_TOKEN
     if bearer is not None:
@@ -512,6 +514,34 @@ class TestLiveEndpointsContract:
                 request(port, "GET", "/api/catalog-snapshot", bearer="old-token")[0]
                 == 401
             )
+
+    def test_gateway_app_reads_require_catalog_token(self, monkeypatch):
+        """VOD e estatísticas pelo gateway (Funnel) exigem o bearer do aparelho.
+
+        Os títulos de VOD trazem URLs de stream com credencial da fonte; na LAN
+        o Hub continua lendo sem token.
+        """
+        monkeypatch.setattr(crs, "CATALOG_AUTH_MODE", "required")
+        monkeypatch.setattr(crs, "CATALOG_READ_TOKENS", ("valid-token",))
+        monkeypatch.setattr(crs, "shutil_which", lambda _binary: None)
+        monkeypatch.setattr(crs, "kodi_status", lambda: {"kodi_binary": ""})
+        gateway = {crs.GATEWAY_HEADER: "1"}
+
+        with server_for() as (port, _):
+            for path in ("/api/vod/movies?limit=1", "/api/stats"):
+                status, _, body = request(port, "GET", path, extra=gateway)
+                assert status == 401, path
+                assert b"credencial de catalogo" in body
+                assert request(port, "GET", path, extra=gateway, bearer="bad")[0] == 401
+                ok = request(port, "GET", path, extra=gateway, bearer="valid-token")
+                assert ok[0] == 200, path
+                # Sem o cabeçalho do gateway (LAN, Hub), a leitura segue aberta.
+                assert request(port, "GET", path)[0] == 200, path
+            # Outro valor no cabeçalho não conta como gateway.
+            other = {crs.GATEWAY_HEADER: "0"}
+            assert request(port, "GET", "/api/stats", extra=other)[0] == 200
+            # Rotas fora da lista seguem abertas mesmo pelo gateway.
+            assert request(port, "GET", "/api/state", extra=gateway)[0] == 200
 
 
 if __name__ == "__main__":

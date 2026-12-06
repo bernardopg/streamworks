@@ -3616,8 +3616,24 @@ def _authorized_control(handler: BaseHTTPRequestHandler) -> bool:
     return True
 
 
+#: Cabeçalho que o gateway (Caddy) grava em todo pedido que encaminha. O valor
+#: do cliente é sobrescrito lá, então ele só chega aqui vindo do gateway.
+GATEWAY_HEADER = "X-StreamWorks-Gateway"
+#: Leituras do app que só exigem credencial quando chegam pelo gateway: na LAN
+#: o Hub as usa sem token, mas pelo Funnel elas ficariam públicas, e os títulos
+#: de VOD trazem URLs de stream com credencial da fonte.
+GATEWAY_PROTECTED_PREFIXES = ("/api/vod/", "/api/stats")
+
+
+def _catalog_read_protected(handler: BaseHTTPRequestHandler, path: str) -> bool:
+    if path.startswith(("/api/catalog-snapshot", "/api/catalog-v2/")):
+        return True
+    via_gateway = getattr(handler, "headers", {}).get(GATEWAY_HEADER, "") == "1"
+    return via_gateway and path.startswith(GATEWAY_PROTECTED_PREFIXES)
+
+
 def _authorized_catalog_read(handler: BaseHTTPRequestHandler, path: str) -> bool:
-    if not path.startswith(("/api/catalog-snapshot", "/api/catalog-v2/")):
+    if not _catalog_read_protected(handler, path):
         return True
     if CATALOG_AUTH_MODE == "local-open":
         return True

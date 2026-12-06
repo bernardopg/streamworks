@@ -9,6 +9,12 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Adicionado
 
+- Gateway: o app lê o Cinema (`/catalog/api/vod/*`) e as Estatísticas
+  (`/catalog/api/stats`) pelo mesmo endereço do catálogo. Pelo gateway essas
+  rotas exigem o bearer do aparelho (o Caddy grava `X-StreamWorks-Gateway`),
+  porque os títulos de VOD trazem URLs de stream com credencial da fonte; na
+  LAN o Hub continua lendo sem token.
+
 - Operação: o pipeline pode rodar numa máquina de cálculo e publicar num host
   separado. `deploy/docker/compose.laptop.yml` e os timers do systemd do
   usuário (`deploy/systemd/laptop/`) disparam os jobs por

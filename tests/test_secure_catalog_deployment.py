@@ -34,6 +34,19 @@ def test_caddy_only_proxies_catalog_read_contract() -> None:
     assert "/catalog/api/*" not in config
 
 
+def test_docker_gateway_marks_app_reads_and_drops_control_credentials() -> None:
+    config = (ROOT / "deploy/docker/Caddyfile").read_text(encoding="utf-8")
+    start = config.index("@app_read {")
+    block = config[start : config.index("handle /healthz", start)]
+    assert "path /catalog/api/vod/* /catalog/api/stats" in block
+    assert "method GET" in block
+    assert "header_up X-StreamWorks-Gateway 1" in block
+    for removed in ("-Cookie", "-X-IPTV-Control-Token", "-Origin"):
+        assert f"header_up {removed}" in block
+    # Nunca um curinga que exponha o resto da API (operações, devices).
+    assert "/catalog/api/*" not in config
+
+
 def test_control_room_service_is_loopback_and_auth_gated() -> None:
     unit = (ROOT / "tools/ci/streamworks-control-room.service").read_text(
         encoding="utf-8"
