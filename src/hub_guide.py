@@ -544,8 +544,16 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _safe_host(url: str) -> str:
-    # URLs de guia credenciado (epgs.local.txt) levam usuário/senha na query.
-    return urlparse(url).hostname or "guia"
+    """Rótulo do guia para a lista de erros, que vai na resposta do `/api/guide`.
+
+    Guia credenciado (usuário no endereço ou parâmetros na URL, como os
+    `xmltv.php?username=...` de `epgs.local.txt`) não mostra nem o host: quem
+    tem só um token de leitura não precisa saber qual painel o dono assina.
+    """
+    parsed = urlparse(url)
+    if parsed.username is not None or parsed.query:
+        return "guia privado"
+    return parsed.hostname or "guia"
 
 
 if __name__ == "__main__":

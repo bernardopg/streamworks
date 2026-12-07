@@ -116,7 +116,14 @@ def test_first_guide_wins_and_bad_guides_are_reported() -> None:
     )
     index.rebuild()
     assert index.lookup(["globo.br"])["globo.br"]["now"]["title"] == "Jornal da Tarde"
-    assert index.status()["errors"] == ["quebrado.test: OSError"]
+    # O guia com credencial na URL não mostra nem o host.
+    assert index.status()["errors"] == ["guia privado: OSError"]
+
+
+def test_safe_host_hides_credentialed_guides() -> None:
+    assert hub_guide._safe_host("https://u:p@painel.test/guia.xml") == "guia privado"
+    assert hub_guide._safe_host("https://epg.test/guia.xml.gz") == "epg.test"
+    assert hub_guide._safe_host("guia.xml") == "guia"
 
 
 def test_lookup_between_programmes_and_before_first() -> None:
