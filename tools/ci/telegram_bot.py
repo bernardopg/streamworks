@@ -272,6 +272,19 @@ def _scheduled_run() -> dict:
     return {}
 
 
+def _running_pointer(log: Path) -> dict:
+    """Ponteiro ``running`` do tipo de run a que o log pertence, se houver."""
+    kind = (
+        "vod"
+        if log.name.startswith("vod-runner")
+        else "full"
+        if log.name.startswith("full-validation")
+        else "daily"
+    )
+    row = _read_json(ROOT / "data" / "run-state" / f"latest-{kind}.json")
+    return row if row.get("status") == "running" and row.get("run_id") else {}
+
+
 def _terminal_run_observed() -> bool:
     """Retorna terminalidade estruturada para cessar heartbeat imediatamente."""
     queue = _read_json(PIPELINE_QUEUE_STATE)
@@ -651,14 +664,20 @@ def _run_progress() -> tuple[str, str]:
     lines = [f"🔄 {label} em execução"]
     if queued.get("id"):
         lines.append(f"Run: {queued['id']}")
-    preset = queued.get("preset") if queue_is_running else None
+    # Run agendado: o cabeçalho do log (preset e início) sai da cauda lida
+    # depois de ~1h30 de validação, e a mensagem passava a dizer "Preset:
+    # detectando…" sem o tempo total. O ponteiro do run tem os dois.
+    pointer = {} if queue_is_running else _running_pointer(log)
+    preset = queued.get("preset") if queue_is_running else pointer.get("preset")
     lines.append(f"Preset: {preset or (presets[-1] if presets else 'detectando…')}")
     started = None
-    if queue_is_running and queued.get("started_at"):
-        try:
-            started = datetime.fromisoformat(str(queued["started_at"]))
-        except (TypeError, ValueError):
-            pass
+    started_raw = queued.get("started_at") if queue_is_running else None
+    for candidate in (started_raw, pointer.get("started_at")):
+        if started is None and candidate:
+            try:
+                started = datetime.fromisoformat(str(candidate))
+            except (TypeError, ValueError):
+                pass
     started = started or _started_at(text)
     if started:
         elapsed = (datetime.now(started.tzinfo) - started).total_seconds()

@@ -7,7 +7,7 @@ import importlib
 import io
 import json
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -1324,13 +1324,13 @@ def test_agenda_prefers_fresh_systemd_snapshot(bot) -> None:
     now = datetime(2026, 12, 6, 20, 30, tzinfo=bot.PIPELINE_ZONE)
     bot.SCHEDULE_FILE.parent.mkdir(parents=True)
 
-    def snapshot(generated: str) -> None:
+    def snapshot(generated: str, daily: str = "2026-12-07T07:00:00+00:00") -> None:
         bot.SCHEDULE_FILE.write_text(
             json.dumps(
                 {
                     "generated_at": generated,
                     "jobs": [
-                        {"job": "daily", "next": "2026-12-07T07:00:00+00:00"},
+                        {"job": "daily", "next": daily},
                         {"job": "watchdog", "next": "2026-12-07T00:00:00+00:00"},
                         {"job": "publish", "next": "2026-12-06T23:35:00+00:00"},
                         {"job": "vod", "next": "2026-12-06T15:00:00+00:00"},
@@ -1349,8 +1349,12 @@ def test_agenda_prefers_fresh_systemd_snapshot(bot) -> None:
         "dom 06/12 21:00 — 🩺 watchdog",
         "seg 07/12 04:00 — 🚀 pipeline diário",
     ]
-    snapshot(datetime.now(timezone.utc).isoformat())
-    assert "timers do systemd" in bot.cmd_agenda()
+    # cmd_agenda usa o relógio de verdade: o próximo disparo é relativo a ele.
+    # Com as datas fixas acima, este teste passou a falhar em 2026-12-07.
+    real_now = datetime.now(timezone.utc)
+    snapshot(real_now.isoformat(), (real_now + timedelta(hours=3)).isoformat())
+    agenda = bot.cmd_agenda()
+    assert "timers do systemd" in agenda and "pipeline diário" in agenda
 
     # Snapshot velho ou ilegível: volta ao cron do contêiner.
     snapshot("2026-12-01T00:00:00+00:00")
@@ -1483,3 +1487,43 @@ def test_schedule_snapshot_builds_and_writes(tmp_path: Path, monkeypatch) -> Non
     monkeypatch.setattr(sys, "stdin", io.StringIO("não é json"))
     assert schedule_snapshot.main(["x", str(target)]) == 1
     assert schedule_snapshot.main(["x"]) == 2
+
+
+def test_scheduled_run_keeps_preset_and_elapsed_without_log_header(bot) -> None:
+    # Cauda do log sem o cabeçalho: só as linhas de progresso.
+    log = bot.ROOT / "logs" / "pipeline-2026-12-07.log"
+    log.write_text(
+        "[info] validate: 300/1000 (30.0%) valid=200 invalid=100 [ativos 50/400]\n",
+        encoding="utf-8",
+    )
+    message, _ = bot._run_progress()
+    assert "Preset: detectando…" in message and "Tempo total" not in message
+
+    state = bot.ROOT / "data" / "run-state"
+    state.mkdir(parents=True)
+    started = datetime.now(timezone.utc) - timedelta(hours=2, minutes=5)
+    (state / "latest-daily.json").write_text(
+        json.dumps(
+            {
+                "run_id": "d1",
+                "status": "running",
+                "preset": "sweet-full",
+                "started_at": started.isoformat(),
+            }
+        ),
+        encoding="utf-8",
+    )
+    # Ponteiro de outro tipo não empresta os dados.
+    (state / "latest-vod.json").write_text(
+        json.dumps({"run_id": "v1", "status": "running", "preset": "vod"}),
+        encoding="utf-8",
+    )
+    message, _ = bot._run_progress()
+    assert "Preset: sweet-full" in message
+    assert "Tempo total: 2h05m" in message
+
+    vod_log = bot.ROOT / "logs" / "vod-runner-20261207-000000.log"
+    vod_log.write_text("[info] validate: 1/2 (50.0%) valid=1 invalid=0\n")
+    assert bot._running_pointer(vod_log)["run_id"] == "v1"
+    full_log = bot.ROOT / "logs" / "full-validation-runner-x.log"
+    assert bot._running_pointer(full_log) == {}

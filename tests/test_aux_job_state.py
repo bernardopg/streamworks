@@ -250,6 +250,55 @@ def test_watchdog_warns_and_reschedules_deferred_job(tmp_path: Path) -> None:
     assert marker.exists(), "o job adiado deve ser relançado em segundo plano"
 
 
+def test_watchdog_in_ephemeral_container_hands_reschedule_to_the_host(
+    tmp_path: Path,
+) -> None:
+    root = _fake_root(tmp_path)
+    marker = tmp_path / "relaunched"
+    fake = root / "tools" / "ci" / "retention_remote.sh"
+    fake.write_text(f"#!/usr/bin/env bash\ntouch {marker}\n", encoding="utf-8")
+    fake.chmod(0o755)
+    run_state.record_aux(root, job="retention", status="deferred_lock")
+
+    output = subprocess.run(
+        ["bash", str(_watchdog_section(tmp_path)), str(root)],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+        env={**os.environ, "STREAMWORKS_JOB_EPHEMERAL": "1"},
+    ).stdout
+
+    assert "reagendado: retention (pelo agendador do host)" in output
+    pending = root / "data" / "run-state" / "aux-reschedule.list"
+    assert pending.read_text(encoding="utf-8") == "retention\n"
+    time.sleep(0.5)
+    assert not marker.exists(), "no contêiner de um job só nada roda em segundo plano"
+
+
+def test_watchdog_ignores_library_progress_lines(tmp_path: Path) -> None:
+    script = (CI_TOOLS / "watchdog.sh").read_text(encoding="utf-8")
+    start = script.index('CRITICAL_ALERTS=""')
+    end = script.index("\n}\n", script.index("add_classified() {")) + 3
+    probe = tmp_path / "classify.sh"
+    probe.write_text(
+        "set -euo pipefail\n"
+        + script[start:end]
+        + 'add_classified "[info] parse: functional.m3u — 100,000 entradas lidas..."\n'
+        + 'add_classified "<6>[info] parse: functional.m3u — 100,000 entradas lidas..."\n'
+        + 'add_classified "[debug] detalhe"\n'
+        + "add_classified \"Fonte 'x' QUEBROU (0/10 streams).\"\n"
+        + "add_classified \"Fonte 'y' voltou ao normal.\"\n"
+        + 'printf "W=%sR=%s" "$WARNING_ALERTS" "$RECOVERY_NOTES"\n',
+        encoding="utf-8",
+    )
+    output = subprocess.run(
+        ["bash", str(probe)], capture_output=True, text=True, check=True, timeout=30
+    ).stdout
+    assert "entradas lidas" not in output and "detalhe" not in output
+    assert "QUEBROU" in output and "voltou ao normal" in output
+
+
 def test_watchdog_reschedule_can_be_disabled(tmp_path: Path) -> None:
     root = _fake_root(tmp_path)
     marker = tmp_path / "relaunched"

@@ -86,4 +86,11 @@ describe('ChannelLogo', () => {
     expect(screen.queryByAltText('ESPN HD')).not.toBeInTheDocument()
     expect(container.querySelector('.p-1')).not.toBeNull()
   })
+
+  it('não quebra com canal sem logo', () => {
+    const bare = { id: 'x', title: 'Sem Logo', url: 'http://x', group: 'G', source: 's', quality: 'HD', tvg_id: 'x', logo_candidates: [undefined] } as unknown as Channel
+    const { container } = render(<ChannelLogo channel={bare} />)
+    expect(container.querySelector('img')).toBeNull()
+    expect(container.textContent).not.toBe('')
+  })
 })

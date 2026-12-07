@@ -18,6 +18,26 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- Hub web (PWA): abria em branco quando o documento de preferências trazia um
+  canal sem `logo`, o que acontecia assim que o app Android sincronizava um
+  canal sem logo. O Hub completa os campos que faltam, e o Android passa a
+  enviá-los sempre.
+- Hub desktop: a sincronização da playlist remota recusava respostas acima de
+  64 MiB e ficava com a playlist antiga. A `functional.m3u` publicada tem
+  86 MB; o teto passa a 256 MiB.
+- Publicação: o snapshot do VOD (`manifest.json` e `vod.db`) vai para o host
+  antes do ponteiro, em toda chamada. Antes só o ponteiro era copiado, junto
+  com o próximo snapshot linear: o VOD levava horas para aparecer e o
+  control-room o servia pelo caminho de reserva, sem conferir o hash.
+- Watchdog: na máquina de cálculo, o job auxiliar "reagendado" nunca rodava,
+  porque o processo em segundo plano morria com o contêiner. O relançamento
+  passa a ser feito pelo `laptop_job.sh`.
+- Watchdog: linhas de progresso das bibliotecas ("[info] parse: ... 100,000
+  entradas lidas...") deixam de virar aviso no Telegram.
+- Bot do Telegram: em run agendado longo, o andamento passava a mostrar
+  "Preset: detectando…" e perdia o tempo total quando o cabeçalho saía da
+  cauda do log. Os dois vêm agora do estado do run.
+
 - Android: "Testar conexão" pedia `/api/status`, que o gateway não expõe, e
   respondia HTTP 404 pelo homelab mesmo com tudo funcionando. Agora pede o
   manifesto do catálogo com o token do aparelho e diz se o servidor liberou
