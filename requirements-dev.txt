@@ -1,6 +1,6 @@
 # Dependências de desenvolvimento — não necessárias em produção
 # Instalar: pip install -r requirements-dev.txt
-coverage==7.17.5
+coverage==7.18.0
 mypy==2.4.1
 ruff==0.17.6
 pytest==9.2.0
