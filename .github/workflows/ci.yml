@@ -529,7 +529,7 @@ jobs:
           adb install -r -t \
             apps/android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
           adb shell am instrument -w \
-            com.streamworks.android.test/androidx.test.runner.AndroidJUnitRunner |
+            com.streamworks.android.debug.test/androidx.test.runner.AndroidJUnitRunner |
             tee instrumentation.log
           # `am instrument` sai 0 mesmo com teste reprovado, então o resultado
           # vem do log. `INSTRUMENTATION_CODE` só existe no formato cru (`-r`);

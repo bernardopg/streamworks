@@ -75,7 +75,8 @@ ou emulador. Use sempre que o dono puder querer acompanhar.
    como `emulator-NNNN`. A resposta traz o caminho do `agent-device` preso
    àquele aparelho: use exatamente esse caminho.
 4. Pelo `agent-device`: abrir o app, teclas, toques (só celular), texto,
-   capturas e gravações. Primeiro `open com.streamworks.android`.
+   capturas e gravações. Primeiro `open com.streamworks.android.debug`
+   (debug) ou `open com.streamworks.android` (release).
 5. `device_screenshot` só para olhar; prova vai para arquivo com
    `agent-device screenshot <arquivo>` ou `record`.
 6. Pelo `adb` (ou pelo script): build, instalação, logs, `dumpsys`,
@@ -91,7 +92,15 @@ Fora do T3 (Codex, terminal, CI), o mesmo fluxo roda só com o script:
 
 ## 5. Celular: Moto G7
 
-É o celular pessoal do dono. Regras:
+É o celular pessoal do dono. Tem os dois builds lado a lado, cada um com
+dados e token de aparelho próprios:
+
+| Build | Pacote | Nome na gaveta | Uso |
+| --- | --- | --- | --- |
+| release publicado | `com.streamworks.android` | StreamWorks | uso diário do dono; medições |
+| debug | `com.streamworks.android.debug` | StreamWorks Dev | desenvolvimento e testes instrumentados |
+
+Regras:
 
 - Instale só com `install -r` (`tools/android_device.sh install phone [apk...]`;
   aceita o APK de testes junto, e no Android 7 usa `push` + `pm install`,
@@ -99,9 +108,11 @@ Fora do T3 (Codex, terminal, CI), o mesmo fluxo roda só com o script:
   **Nunca** desinstale, `pm clear` ou rode `connectedDebugAndroidTest`: o
   teardown desinstala o app e apaga favoritos, histórico e servidor salvo.
   Testes instrumentados: instale os dois APKs com `adb install -r -t` e rode
-  `am instrument -w` direto.
-- `INSTALL_FAILED_UPDATE_INCOMPATIBLE` (release × debug têm assinaturas
-  diferentes): pare e pergunte ao dono antes de desinstalar.
+  `am instrument -w com.streamworks.android.debug.test/androidx.test.runner.AndroidJUnitRunner`
+  direto. Eles só tocam o debug; o release do dono fica intacto.
+- `INSTALL_FAILED_UPDATE_INCOMPATIBLE` (mesmo pacote, outra assinatura: por
+  exemplo o debug do CI sobre o debug local): pare e pergunte ao dono antes
+  de desinstalar.
 - Não abra nem capture outros apps; captura fora do StreamWorks pode mostrar
   dado pessoal e nunca vai para o Git.
 - Toque, `fill` e gestos do `agent-device` são permitidos.
@@ -135,7 +146,8 @@ valem sempre:
 - O painel do T3 gasta CPU e memória da caixa (1 GB). **Feche o painel antes
   de medir** desempenho ou memória; medição com painel aberto não vale.
 - Depois de instalar um APK para medir, compile AOT como o `box.sh install`:
-  `adb shell cmd package compile -m speed -f com.streamworks.android`.
+  `adb shell cmd package compile -m speed -f com.streamworks.android`
+  (release; no debug, `com.streamworks.android.debug`).
 - Caixa travou: siga "Quando a box trava" no `TESTING.md` (rede cai sozinha
   e volta; ADB por USB funciona mesmo com o boot em loop).
 
@@ -183,6 +195,7 @@ tools/android_device.sh open tv
 Em build release, painel do T3 fechado, aparelho físico:
 
 ```bash
+export STREAMWORKS_APP_ID=com.streamworks.android   # release
 tools/android_device.sh gfx tv reset
 tools/android_device.sh keys tv down down right right right right left left left left up up
 tools/android_device.sh gfx tv dump      # quadros lentos e p50/p90/p95

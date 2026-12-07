@@ -310,7 +310,7 @@ avdmanager create avd -n streamworks-atv-api24 \
 #             hw.gpu.mode=swiftshader_indirect vm.heapSize=192
 emulator -avd streamworks-atv-api24 -no-window -no-audio -no-snapshot -port 5584
 adb -s emulator-5584 install -r app/build/outputs/apk/debug/app-debug.apk
-adb -s emulator-5584 shell am start -n com.streamworks.android/.MainActivity
+adb -s emulator-5584 shell am start -n com.streamworks.android.debug/com.streamworks.android.MainActivity
 adb -s emulator-5584 shell input keyevent DPAD_DOWN DPAD_CENTER BACK
 adb -s emulator-5584 exec-out screencap -p > tela.png
 ```

@@ -41,8 +41,10 @@ class ConnectionAndPlaybackTest {
 
     @Test
     fun serverStatusDistinguishesAuthenticationRedirectsAndErrors() {
-        assertTrue(serverResponseLabel(200).contains("operações"))
+        assertTrue(serverResponseLabel(200).contains("liberado"))
         for (code in listOf(401, 403)) assertTrue(serverResponseLabel(code).contains("permissão"))
+        // Com o token do aparelho enviado, 401/403 é recusa dele, não falta de token.
+        for (code in listOf(401, 403)) assertTrue(serverResponseLabel(code, sentToken = true).contains("recusado"))
         assertTrue(serverResponseLabel(302).contains("redirecionamento"))
         for (code in listOf(404, 500, 503)) assertTrue(serverResponseLabel(code).contains("indisponível"))
     }
@@ -67,9 +69,37 @@ class ConnectionAndPlaybackTest {
         try {
             val result = ServerReachability.check("http://127.0.0.1:${server.address.port}/prefix")
             assertTrue(result.contains("redirecionamento"))
-            assertEquals("/prefix/api/status", path)
+            // Rota que existe no Control Room direto e atrás do gateway
+            // (/catalog/...); /api/status dava 404 pelo homelab.
+            assertEquals("/prefix/api/catalog-v2/manifest", path)
             assertEquals("GET", method)
             assertEquals(1, requests)
+            assertNull(authorization)
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun reachabilitySendsDeviceTokenAndReportsRejection() = runBlocking {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        var path = ""
+        var authorization: String? = null
+        server.createContext("/") { exchange ->
+            path = exchange.requestURI.path
+            authorization = exchange.requestHeaders.getFirst("Authorization")
+            val code = if (authorization == "Bearer swd_valido") 200 else 401
+            exchange.sendResponseHeaders(code, -1)
+            exchange.close()
+        }
+        server.start()
+        try {
+            val base = "http://127.0.0.1:${server.address.port}/catalog"
+            assertTrue(ServerReachability.check(base, "swd_valido").contains("liberado"))
+            assertEquals("/catalog/api/catalog-v2/manifest", path)
+            assertEquals("Bearer swd_valido", authorization)
+            assertTrue(ServerReachability.check(base, "swd_revogado").contains("recusado"))
+            assertTrue(ServerReachability.check(base).contains("exige token"))
             assertNull(authorization)
         } finally {
             server.stop(0)

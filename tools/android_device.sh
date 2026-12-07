@@ -27,7 +27,11 @@ PHONE_AVD="streamworks-api37"
 TV_USB_SERIAL=""
 TV_NET=""
 TV_AVD="streamworks-atv-api24"
-APP_ID="com.streamworks.android"
+# Release e debug convivem no aparelho: o debug tem applicationIdSuffix
+# ".debug". STREAMWORKS_APP_ID escolhe o pacote; sem ela, vale o debug quando
+# instalado (ciclo de desenvolvimento) e o release nos outros casos.
+RELEASE_APP_ID="com.streamworks.android"
+DEBUG_APP_ID="com.streamworks.android.debug"
 # Portas pares acima das que o T3 Code usa a partir de 5554.
 PHONE_EMULATOR_PORT=5582
 TV_EMULATOR_PORT=5584
@@ -45,6 +49,17 @@ die() {
     exit 1
 }
 
+app_id() {
+    # app_id <serial>: pacote alvo de open, logs, mem e gfx.
+    if [ -n "${STREAMWORKS_APP_ID:-}" ]; then
+        printf '%s' "$STREAMWORKS_APP_ID"
+    elif "$ADB" -s "$1" shell pm path "$DEBUG_APP_ID" 2>/dev/null | grep -q '^package:'; then
+        printf '%s' "$DEBUG_APP_ID"
+    else
+        printf '%s' "$RELEASE_APP_ID"
+    fi
+}
+
 usage() {
     cat <<'EOF'
 Uso: tools/android_device.sh <comando> [phone|tv] [argumentos]
@@ -56,7 +71,7 @@ Uso: tools/android_device.sh <comando> [phone|tv] [argumentos]
   emulator down                    desliga os emuladores do StreamWorks
   install <alvo> [apk...]          install -r -t (nunca desinstala); no Android 7
                                    usa push + pm install
-  open <alvo>                      abre o app
+  open <alvo>                      abre o app (debug se instalado; ver abaixo)
   keys <alvo> <tecla>...           up down left right ok back home menu play
                                    chup chdown info guide ou KEYCODE cru
   shot <alvo> <arquivo.png>        captura de tela
@@ -65,6 +80,9 @@ Uso: tools/android_device.sh <comando> [phone|tv] [argumentos]
   gfx <alvo> reset|dump            dumpsys gfxinfo (quadros lentos e percentis)
 
 STREAMWORKS_DEVICE=<serial> força o aparelho em qualquer comando.
+open, logs, mem e gfx usam o debug (com.streamworks.android.debug) quando ele
+está instalado e o release nos outros casos; STREAMWORKS_APP_ID=<pacote> força
+um deles (medições valem só no release: com.streamworks.android).
 EOF
 }
 
@@ -307,7 +325,7 @@ install)
 open)
     [ $# -ge 1 ] || die "open precisa do alvo"
     serial=$(need_serial "$1")
-    "$ADB" -s "$serial" shell am start -W -n "$APP_ID/.MainActivity"
+    "$ADB" -s "$serial" shell am start -W -n "$(app_id "$serial")/com.streamworks.android.MainActivity"
     ;;
 keys)
     [ $# -ge 2 ] || die "keys precisa do alvo e de pelo menos uma tecla"
@@ -326,7 +344,7 @@ shot)
 logs)
     [ $# -ge 1 ] || die "logs precisa do alvo"
     serial=$(need_serial "$1")
-    pid=$("$ADB" -s "$serial" shell pidof "$APP_ID" 2>/dev/null | tr -d '\r' || true)
+    pid=$("$ADB" -s "$serial" shell pidof "$(app_id "$serial")" 2>/dev/null | tr -d '\r' || true)
     if [ -n "$pid" ]; then
         "$ADB" -s "$serial" logcat -d --pid="$pid"
     else
@@ -336,14 +354,15 @@ logs)
 mem)
     [ $# -ge 1 ] || die "mem precisa do alvo"
     serial=$(need_serial "$1")
-    "$ADB" -s "$serial" shell dumpsys meminfo "$APP_ID"
+    "$ADB" -s "$serial" shell dumpsys meminfo "$(app_id "$serial")"
     ;;
 gfx)
     [ $# -ge 2 ] || die "use: gfx <alvo> reset|dump"
     serial=$(need_serial "$1")
+    app=$(app_id "$serial")
     case "$2" in
-    reset) "$ADB" -s "$serial" shell dumpsys gfxinfo "$APP_ID" reset >/dev/null && echo "gfxinfo zerado" ;;
-    dump) "$ADB" -s "$serial" shell dumpsys gfxinfo "$APP_ID" ;;
+    reset) "$ADB" -s "$serial" shell dumpsys gfxinfo "$app" reset >/dev/null && echo "gfxinfo zerado" ;;
+    dump) "$ADB" -s "$serial" shell dumpsys gfxinfo "$app" ;;
     *) die "use: gfx <alvo> reset|dump" ;;
     esac
     ;;

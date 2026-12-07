@@ -95,6 +95,14 @@ android {
 
     buildTypes {
         debug {
+            // Pacote próprio para o debug conviver com o release no mesmo
+            // aparelho (Moto G7: release do dia a dia e debug de
+            // desenvolvimento). Assinaturas diferentes no mesmo pacote fazem o
+            // `install -r` falhar com INSTALL_FAILED_UPDATE_INCOMPATIBLE, e
+            // desinstalar apaga favoritos, histórico e token. Nome e atalhos
+            // do debug ficam em src/debug/res.
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
             enableUnitTestCoverage = true
             // Os testes instrumentados (D-pad, ficha, PiP) são os que exercitam
             // a UI Compose; sem isto a cobertura só via a JVM (COV-10).

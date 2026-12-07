@@ -23,7 +23,10 @@ pipelines ou validações de produção; os demais containers não foram reinici
   ajustes roláveis e teclado com insets.
 - Rede/VPN por callbacks; abertura do Tailscale instalado ou configurações VPN.
   VPN ativa **não** confirma autenticação no Tailscale.
-- Probe limitado de `/api/status`, sem credenciais/redirects. Endpoint salvo,
+- Probe limitado do manifesto do catálogo (`/api/catalog-v2/manifest`), sem
+  redirects e só com o token do próprio aparelho, para o mesmo endereço a que
+  a sincronização já o envia. `/api/status` não passa pelo gateway e dava 404
+  pelo homelab mesmo com tudo certo (corrigido em 2026-12-07). Endpoint salvo,
   cache remoto, resposta HTTP e saúde de containers continuam estados distintos.
 - Atalhos externos ao Hub permanecem disponíveis, sem tokens na URL.
 
@@ -120,7 +123,7 @@ adb reverse tcp:8472 tcp:8472
 adb shell am instrument -w \
   -e fixtureUrl http://127.0.0.1:8765 \
   -e serverUrl http://127.0.0.1:8472 \
-  com.streamworks.android.test/androidx.test.runner.AndroidJUnitRunner
+  com.streamworks.android.debug.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
 Confira `OK (7 tests)`; o exit code do comando de instrumentação sozinho não

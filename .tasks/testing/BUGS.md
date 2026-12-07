@@ -253,3 +253,23 @@ documentado.
   estatísticas em `RemoteHubContractsTest`). O número precisa ser conferido
   no próximo run do `Coverage`.
 
+
+## "Testar conexão" do Android dava HTTP 404 pelo gateway
+
+- Onde: `apps/android/app/src/main/java/com/streamworks/android/data/ServerReachability.kt`,
+  em `ServerReachability.check`.
+- Ambiente: Moto G7 (Android 15) com o release 1.21.0, endereço do homelab
+  pelo Tailscale (`/catalog` atrás do gateway Caddy), 2026-12-07.
+- Esperado: o botão confirmar que o servidor responde e aceita o aparelho.
+  Observado: "Servidor respondeu HTTP 404 · serviço indisponível ou rota
+  incorreta" com o catálogo sincronizando normalmente. O usuário era levado a
+  achar que o endereço estava errado.
+- Causa confirmada: a sonda pedia `/api/status`, que o gateway não expõe
+  (traz o log de atualização). Só o Control Room direto na LAN a respondia.
+- Correção (2026-12-07): a sonda pede `/api/catalog-v2/manifest`, presente
+  nos dois caminhos, com o token do próprio aparelho, e distingue "liberado"
+  de "token recusado". Regressão em `ConnectionAndPlaybackTest`
+  (`reachabilityUsesReadOnlyRouteWithoutCredentialsOrRedirects` confere a
+  rota; `reachabilitySendsDeviceTokenAndReportsRejection` confere o token).
+- Limites: o release publicado (1.21.0) segue com a sonda antiga até a
+  próxima versão.
