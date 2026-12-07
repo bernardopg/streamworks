@@ -58,6 +58,23 @@ object PreferencesDocument {
     }.getOrNull()
 
     /**
+     * Canal no formato que o Hub lê. O serializador omite campo no valor
+     * padrão, e o Hub web trata estes campos como texto obrigatório: um canal
+     * sem logo chegava sem `logo` e derrubava a PWA de todos os aparelhos que
+     * compartilham o documento.
+     */
+    internal fun encodeChannel(channel: Channel): JsonObject {
+        val encoded = json.encodeToJsonElement(channel).jsonObject
+        return buildJsonObject {
+            HUB_TEXT_FIELDS.forEach { name -> put(name, encoded[name] ?: JsonPrimitive("")) }
+            put("quality", encoded["quality"] ?: JsonPrimitive(channel.quality))
+            encoded.forEach { (name, value) -> if (name !in HUB_TEXT_FIELDS && name != "quality") put(name, value) }
+        }
+    }
+
+    private val HUB_TEXT_FIELDS = listOf("id", "title", "url", "logo", "group", "source", "tvg_id")
+
+    /**
      * Documento a enviar: preserva `vod_progress`, campos extras e a chave de
      * grupo (`key`)/`addedAt` dos favoritos que o Hub já conhecia.
      */
@@ -69,7 +86,7 @@ object PreferencesDocument {
             val known = previous[channel.id]
             buildJsonObject {
                 put("key", known?.get("key") ?: JsonPrimitive(channel.id))
-                put("channel", json.encodeToJsonElement(channel))
+                put("channel", encodeChannel(channel))
                 put("addedAt", known?.get("addedAt") ?: JsonPrimitive(updatedAt))
             }
         }
@@ -80,7 +97,7 @@ object PreferencesDocument {
             if (base?.containsKey("vod_progress") != true) put("vod_progress", JsonObject(emptyMap()))
             put("updated_at", updatedAt)
             put("favorites", JsonArray(favoriteEntries))
-            put("history", JsonArray(history.take(MAX_HISTORY).map { json.encodeToJsonElement(it) }))
+            put("history", JsonArray(history.take(MAX_HISTORY).map(::encodeChannel)))
         }
     }
 

@@ -578,13 +578,16 @@ def test_remote_playlist_sync_rejects_invalid_or_oversized_response(
     assert "não é M3U" in crs._sync_remote_playlist_once({})
     assert target.read_bytes() == b"#EXTM3U\nold\n"
 
+    # O catálogo publicado passou de 64 MiB em 2026-12: o teto precisa de folga.
+    assert crs.REMOTE_PLAYLIST_MAX_BYTES >= 128 * 1024 * 1024
+    monkeypatch.setattr(crs, "REMOTE_PLAYLIST_MAX_BYTES", 2 * 1024 * 1024)
     oversized = b"#EXTM3U\n" + b"x" * crs.REMOTE_PLAYLIST_MAX_BYTES
     monkeypatch.setattr(
         crs,
         "urlopen",
         lambda *_args, **_kwargs: _RemotePlaylistResponse(oversized),
     )
-    assert "excede 64 MiB" in crs._sync_remote_playlist_once({})
+    assert "excede 2 MiB" in crs._sync_remote_playlist_once({})
     assert target.read_bytes() == b"#EXTM3U\nold\n"
 
 

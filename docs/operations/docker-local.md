@@ -154,6 +154,16 @@ No laptop:
   control-room lê, troca o `current.json` por último e mantém três snapshots no
   host. Tokens de aparelho, preferências do Hub e o `catalog.db` não são
   tocados; o `catalog.db` fica no laptop.
+- **VOD:** em toda chamada, se o `vod-current.json` daqui aponta para um run
+  que o host não tem, a publicação copia `manifest.json` e `vod.db` para
+  `playlists/vod-snapshots/<run_id>` e só então troca o ponteiro. O
+  control-room confere o banco pelo hash do manifesto; sem a pasta ele cai no
+  `playlists/current/vod.db` e responde `run_id: "legacy"` em
+  `/api/vod/summary`, que é o sinal de que algo ficou para trás.
+- **Jobs adiados:** o watchdog roda num contêiner de um job só. Quando ele
+  quer relançar retenção, auto-block, source-health ou backup adiados pelo
+  lock, grava o pedido em `data/run-state/aux-reschedule.list`, e
+  `laptop_job.sh` dispara a unit do job (`streamworks-job@<job>.service`).
 - **Guia de programação:** o job `guide` (timer a cada 6 h) baixa os XMLTV de
   `epgs.txt`, monta o índice "agora / a seguir" dos canais de
   `current/functional.m3u` e o grava em `data/guide/index.json.gz`; a

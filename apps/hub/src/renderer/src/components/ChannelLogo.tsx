@@ -58,7 +58,8 @@ function logoSrc(logo: string): string {
 function uniqueLogos(channel: Channel): string[] {
   const seen = new Set<string>()
   return [channel.logo, ...(channel.logo_candidates ?? [])]
-    .map(logo => logo.trim())
+    // Canal vindo de outro cliente pode chegar sem `logo`; ver completeChannel.
+    .map(logo => (typeof logo === 'string' ? logo.trim() : ''))
     .filter(logo => {
       if (!logo || seen.has(logo)) return false
       seen.add(logo)

@@ -273,3 +273,57 @@ documentado.
   rota; `reachabilitySendsDeviceTokenAndReportsRejection` confere o token).
 - Limites: o release publicado (1.21.0) segue com a sonda antiga até a
   próxima versão.
+
+## PWA abria em branco depois que o app Android sincronizava um canal sem logo
+
+- Onde: `apps/hub/src/renderer/src/components/ChannelLogo.tsx`, em
+  `uniqueLogos`, e `apps/android/.../data/PreferencesSync.kt`, em
+  `PreferencesDocument.build`.
+- Ambiente: PWA servida pelo control-room em Docker, Chromium headless;
+  app Android 1.21.0 num celular físico.
+- Esperado x observado: a PWA devia abrir com os favoritos e recentes
+  compartilhados. Ela abria em branco, sem erro de rede, para todo aparelho
+  que usa o mesmo documento de preferências.
+- Causa confirmada: o Android serializa `Channel` omitindo campo no valor
+  padrão, então um canal sem logo ia para `/api/preferences` sem `logo`. O Hub
+  trata o campo como texto obrigatório e fazia `logo.trim()` em `undefined`
+  no primeiro render, o que derrubava a árvore inteira do React.
+- Correção (2026-12-07): o Hub completa os campos de texto e a qualidade ao
+  ler o documento e o `ChannelLogo` aceita valor ausente
+  (`library.test.ts`, "completa canais vindos de outro cliente";
+  `ChannelLogo.test.tsx`, "não quebra com canal sem logo"). O Android passa a
+  enviar sempre os campos (`PreferencesSyncTest`,
+  `buildAlwaysSendsTheTextFieldsTheHubRequires`).
+- Limites que continuam: o servidor segue tratando o documento como opaco; um
+  terceiro cliente que escreva outro formato depende da tolerância do Hub.
+
+## Hub desktop parava de atualizar a playlist quando ela passava de 64 MiB
+
+- Onde: `src/control_room_server.py`, em `_sync_remote_playlist_once`.
+- Ambiente: Hub Electron 1.21.0 com o backend embarcado, Linux.
+- Esperado x observado: a sincronização da playlist remota devia trazer o
+  catálogo do dia. Com a `functional.m3u` em 86 MB ela recusava a resposta
+  ("excede 64 MiB") e o Hub seguia com a playlist antiga, sem aviso na tela.
+- Causa confirmada: teto fixo de 64 MiB, definido quando a playlist tinha
+  9 MB.
+- Correção (2026-12-07): teto de 256 MiB
+  (`test_control_room_server.py`, teste da playlist remota, confere a folga).
+- Limites que continuam: a playlist é lida inteira em memória; o Hub desktop
+  só recebe os canais ao vivo por esse caminho, não o Cinema.
+
+## Watchdog dizia "reagendado" e o job nunca rodava na máquina de cálculo
+
+- Onde: `tools/ci/watchdog.sh`, seção 4d, e `tools/ci/laptop_job.sh`.
+- Ambiente: jobs por timer do systemd, cada um num contêiner de um job só.
+- Esperado x observado: job auxiliar adiado pelo lock devia ser relançado. O
+  watchdog registrava "reagendado: source-health" a cada 12 h e o job não
+  rodava; o aviso "adiado pelo lock" se repetiu por três dias.
+- Causa confirmada: o relançamento era um processo em segundo plano dentro do
+  contêiner do watchdog, que morre quando o watchdog termina.
+- Correção (2026-12-07): no contêiner de um job só o pedido vai para
+  `data/run-state/aux-reschedule.list` e `laptop_job.sh` dispara a unit do
+  job (`test_aux_job_state.py`,
+  `test_watchdog_in_ephemeral_container_hands_reschedule_to_the_host`).
+- Limites que continuam: a leitura do arquivo em `laptop_job.sh` não tem
+  teste automatizado; foi conferida à mão.
+

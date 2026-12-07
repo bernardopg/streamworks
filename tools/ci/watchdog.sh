@@ -68,6 +68,12 @@ add_alert() {
 
 add_classified() {
   local line="$1"
+  # Linha de progresso das bibliotecas do pipeline ("[info] parse: ... 100,000
+  # entradas lidas...") chega pelo stderr dos vigias e não é alerta: com a
+  # playlist acima de 100 mil entradas ela virava um aviso em todo watchdog.
+  case "$line" in
+    "[info] "*|"[debug] "*|"<"[0-9]">["*) return 0 ;;
+  esac
   # Fora de locale UTF-8, `${line,,}` só converte ASCII: "CRÍTICA" vira
   # "crÍtica". Até 2026-12 o cron rodava sem LANG e o alerta "Saúde do catálogo
   # CRÍTICA" saía como aviso; o padrão cobre as duas formas.
@@ -324,9 +330,18 @@ if AUX_ISSUES="$(timeout "$CHECK_TIMEOUT" "${ROOT}/.venv/bin/python" \
     if [ "$aux_reschedule" = "1" ] && [ "$RESCHEDULE_AUX" = "1" ] \
       && [ -x "${ROOT}/tools/ci/${aux_script}" ] \
       && ! pgrep -f "tools/ci/${aux_script}" >/dev/null; then
-      setsid nohup "${ROOT}/tools/ci/${aux_script}" \
-        >>"${ROOT}/logs/${aux_job}.log" 2>&1 </dev/null &
-      echo "$(date '+%F %T') reagendado: ${aux_job} (${aux_script})"
+      if [ "${STREAMWORKS_JOB_EPHEMERAL:-0}" = "1" ]; then
+        # Contêiner de um job só (laptop_job.sh): um processo em segundo plano
+        # morre quando este watchdog termina e o "reagendado" nunca rodava (o
+        # source-health ficou adiado de 2026-12-04 a 2026-12-07). O pedido vai
+        # para um arquivo e quem relança é o agendador do host.
+        printf '%s\n' "$aux_job" >>"${ROOT}/data/run-state/aux-reschedule.list"
+        echo "$(date '+%F %T') reagendado: ${aux_job} (pelo agendador do host)"
+      else
+        setsid nohup "${ROOT}/tools/ci/${aux_script}" \
+          >>"${ROOT}/logs/${aux_job}.log" 2>&1 </dev/null &
+        echo "$(date '+%F %T') reagendado: ${aux_job} (${aux_script})"
+      fi
     fi
     if [ "$aux_severity" = "critical" ]; then
       add_critical "$aux_message"

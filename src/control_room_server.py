@@ -6741,7 +6741,10 @@ def _remote_playlist_settings() -> tuple[str, int]:
     return "", 15
 
 
-REMOTE_PLAYLIST_MAX_BYTES = 64 * 1024 * 1024
+#: A functional.m3u publicada passou de 64 MiB em 2026-12 (86 MB, 136 mil
+#: entradas) e o Hub desktop recusava a sincronização em silêncio, ficando com
+#: a playlist antiga. O teto existe só para barrar resposta absurda.
+REMOTE_PLAYLIST_MAX_BYTES = 256 * 1024 * 1024
 REMOTE_STATUS_MAX_BYTES = 1024 * 1024
 
 #: Timeout de cada tentativa da sincronização da playlist remota. Uma tentativa
@@ -6937,7 +6940,8 @@ def _sync_remote_playlist_once(state: dict[str, str]) -> str:
         tries = len(REMOTE_PLAYLIST_TIMEOUTS)
         return f"falha de rede: {last_error} ({tries} tentativas)"
     if len(body) > REMOTE_PLAYLIST_MAX_BYTES:
-        return "resposta excede 64 MiB — playlist local mantida"
+        limit_mib = REMOTE_PLAYLIST_MAX_BYTES // (1024 * 1024)
+        return f"resposta excede {limit_mib} MiB — playlist local mantida"
     if not body.lstrip().startswith(b"#EXTM3U"):
         return "resposta não é M3U — playlist local mantida"
     target = CURRENT_DIR / "functional.m3u"

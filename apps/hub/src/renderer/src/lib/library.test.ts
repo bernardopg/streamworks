@@ -43,6 +43,22 @@ describe('library', () => {
     expect(library.loadLibrary()).toEqual(library.EMPTY_LIBRARY)
   })
 
+  it('completa canais vindos de outro cliente sem os campos de texto', () => {
+    // O app Android omite campo vazio: canal sem logo chega sem `logo`.
+    const bare = { id: 'x', url: 'http://x/x', quality: 'HD', logo_candidates: ['a', 3] } as unknown as Channel
+    const state = library.fromDocument({
+      updated_at: 9,
+      favorites: [{ key: 'K', channel: bare, addedAt: 1 }],
+      history: [bare, { id: 'y', logo: null, logo_candidates: 'x' } as unknown as Channel],
+      vod_progress: { v: { channel: bare, position: 10, duration: 100, updatedAt: 1 } },
+    })
+    const filled = { id: 'x', url: 'http://x/x', quality: 'HD', title: '', logo: '', group: '', source: '', tvg_id: '', logo_candidates: ['a'] }
+    expect(state.favorites[0].channel).toEqual(filled)
+    expect(state.history[0]).toEqual(filled)
+    expect(state.history[1]).toEqual({ id: 'y', title: '', url: '', logo: '', group: '', source: '', tvg_id: '', quality: 'SD' })
+    expect(state.vodProgress.v.channel.logo).toBe('')
+  })
+
   it('converte para o documento do backend e de volta', () => {
     const state = library.toggleFavorite(library.EMPTY_LIBRARY, channelToGroup(channel('a')), 5)
     const document = library.toDocument(state)

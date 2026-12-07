@@ -151,4 +151,23 @@ class PreferencesSyncClientTest {
             server.stop(0)
         }
     }
+
+    @Test
+    fun buildAlwaysSendsTheTextFieldsTheHubRequires() {
+        // Canal sem logo, grupo, fonte e tvg_id: o serializador omitiria todos.
+        val bare = Channel(id = "c9", title = "Sem Logo", url = "http://x/9")
+        val document = PreferencesDocument.build(null, 5L, listOf(bare), listOf(bare))
+        val favorite = document["favorites"]!!.jsonArray.single().jsonObject["channel"]!!.jsonObject
+        val recent = document["history"]!!.jsonArray.single().jsonObject
+        listOf(favorite, recent).forEach { channel ->
+            listOf("id", "title", "url", "logo", "group", "source", "tvg_id").forEach { field ->
+                assertTrue("$field ausente", channel[field]?.jsonPrimitive?.isString == true)
+            }
+            assertEquals("", channel["logo"]!!.jsonPrimitive.content)
+            assertEquals("SD", channel["quality"]!!.jsonPrimitive.content)
+            assertEquals("http://x/9", channel["url"]!!.jsonPrimitive.content)
+        }
+        // E o que o app lê de volta continua sendo o mesmo canal.
+        assertEquals(listOf("c9"), PreferencesDocument.parse(document).history.map { it.id })
+    }
 }

@@ -9,10 +9,12 @@
 # 2. se o snapshot apontado por playlists/current.json não está no host, copia a
 #    pasta para um nome temporário e a renomeia (o host nunca vê meio snapshot);
 # 3. sincroniza os arquivos legados de playlists/current/ que o control-room lê
-#    (--delay-updates: todos trocam no fim), vod-current.json, relatórios
+#    (--delay-updates: todos trocam no fim), relatórios
 #    recentes, performance_history.json e a configuração mutável;
 # 4. troca o ponteiro current.json por último, com rename atômico;
 # 5. mantém no host só os N snapshots mais novos, nunca o apontado;
+# 5c. em toda chamada, publica o snapshot do VOD quando ele mudou: manifesto e
+#    vod.db para vod-snapshots/<run_id> e só então o ponteiro vod-current.json;
 # 6. em toda chamada, envia o dashboard (status, stats), o estado da fila e o
 #    índice do guia de programação (data/guide/index.json.gz).
 #
@@ -120,9 +122,6 @@ if [ -n "$LOCAL_RUN" ] && [ "$LOCAL_RUN" != "$REMOTE_RUN" ]; then
     --exclude 'master.m3u' --exclude 'vod-merged.m3u' --exclude 'vod-normalized.m3u' \
     --exclude '.*' \
     "${PLAYLISTS_DIR}/current/" "${HOST}:${REMOTE_ROOT}/playlists/current/"
-  if [ -f "${PLAYLISTS_DIR}/vod-current.json" ]; then
-    "${RSYNC[@]}" "${PLAYLISTS_DIR}/vod-current.json" "${HOST}:${REMOTE_ROOT}/playlists/vod-current.json"
-  fi
   # Relatórios: os dois dias mais recentes e os arquivos da raiz (adoção etc.).
   mapfile -t recent < <(find "${DATA_DIR}/reports" -mindepth 1 -maxdepth 1 -type d -name '20*' -printf '%f\n' | sort | tail -n 2)
   for day in "${recent[@]}"; do
@@ -154,6 +153,40 @@ if [ -n "$LOCAL_RUN" ] && [ "$LOCAL_RUN" != "$REMOTE_RUN" ]; then
     curl -s -o /dev/null -w "catálogo v2 aquecido: HTTP %{http_code} em %{time_total}s\n" --max-time 900 \
       -H "Authorization: Bearer ${tok}" http://127.0.0.1:8472/api/catalog-v2/manifest' ||
     echo "$(stamp) não foi possível aquecer o catálogo v2" >&2
+fi
+
+# 5c. Snapshot do VOD. O control-room só confia no vod.db da pasta
+# vod-snapshots/<run_id>, conferido pelo hash do manifesto; sem a pasta ele cai
+# no playlists/current/vod.db ("run_id: legacy"), sem garantia de que o banco
+# servido é o publicado. Até 2026-12-07 só o ponteiro era copiado, e só junto
+# com um snapshot linear novo: o VOD das 04:18 chegou ao host às 08:49.
+# Vão o manifesto e o banco; o vod.m3u do snapshot (300 MB) ninguém lê no host.
+VOD_POINTER="${PLAYLISTS_DIR}/vod-current.json"
+if [ -f "$VOD_POINTER" ]; then
+  LOCAL_VOD="$(pointer_run <"$VOD_POINTER")"
+  REMOTE_VOD="$("${SSH[@]}" "$HOST" "cat '${REMOTE_ROOT}/playlists/vod-current.json' 2>/dev/null" | pointer_run)"
+  VOD_LOCAL="${PLAYLISTS_DIR}/vod-snapshots/${LOCAL_VOD}"
+  REMOTE_VODS="${REMOTE_ROOT}/playlists/vod-snapshots"
+  if ! [[ "$LOCAL_VOD" =~ ^[A-Za-z0-9-]+$ ]]; then
+    echo "$(stamp) ponteiro do VOD sem run_id válido; VOD não publicado" >&2
+  elif [ ! -f "${VOD_LOCAL}/vod.db" ] || [ ! -f "${VOD_LOCAL}/manifest.json" ]; then
+    echo "$(stamp) snapshot VOD ${LOCAL_VOD} incompleto em ${VOD_LOCAL}; VOD não publicado" >&2
+  elif [ "$LOCAL_VOD" != "$REMOTE_VOD" ] ||
+    ! "${SSH[@]}" "$HOST" "test -f '${REMOTE_VODS}/${LOCAL_VOD}/vod.db'"; then
+    echo "$(stamp) publicando VOD ${LOCAL_VOD} (host tinha ${REMOTE_VOD:-nenhum})"
+    "${SSH[@]}" "$HOST" "mkdir -p '${REMOTE_VODS}/.incoming-${LOCAL_VOD}'"
+    "${RSYNC[@]}" "${VOD_LOCAL}/manifest.json" "${VOD_LOCAL}/vod.db" \
+      "${HOST}:${REMOTE_VODS}/.incoming-${LOCAL_VOD}/"
+    "${SSH[@]}" "$HOST" "cd '${REMOTE_VODS}' && rm -rf '${LOCAL_VOD}' && mv '.incoming-${LOCAL_VOD}' '${LOCAL_VOD}'"
+    # Ponteiro por último, atômico: o control-room nunca vê ponteiro sem banco.
+    "${RSYNC[@]}" "$VOD_POINTER" "${HOST}:${REMOTE_ROOT}/playlists/.vod-current.json.incoming"
+    # O touch vem depois do rename: o control-room relê o ponteiro quando o
+    # mtime muda, e o rsync -a preserva o mtime de origem. Sem isso, republicar
+    # o mesmo ponteiro (pasta que faltava) não tirava o host do modo "legacy".
+    "${SSH[@]}" "$HOST" "mv '${REMOTE_ROOT}/playlists/.vod-current.json.incoming' '${REMOTE_ROOT}/playlists/vod-current.json' && touch '${REMOTE_ROOT}/playlists/vod-current.json'"
+    "${SSH[@]}" "$HOST" "cd '${REMOTE_VODS}' && ls -1t | grep -v '^\\.' | grep -vx '${LOCAL_VOD}' | tail -n +${KEEP} | xargs -r rm -rf --"
+    echo "$(stamp) VOD ${LOCAL_VOD} publicado"
+  fi
 fi
 
 # 6. Dashboard, status e estado da fila: pequenos, vão sempre.

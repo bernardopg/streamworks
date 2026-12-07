@@ -92,7 +92,28 @@ rc=0
   --user streamworks \
   --name "streamworks-job-${job}" \
   -e "STREAMWORKS_RUN_SLOT=${slot:-$job}" \
+  -e STREAMWORKS_JOB_EPHEMERAL=1 \
   scheduler "${command[@]}" || rc=$?
+
+# Jobs auxiliares que o watchdog pediu para relançar: o contêiner dele acaba
+# junto com ele, então o relançamento é daqui, pela unit do próprio job.
+if [ "$job" = watchdog ]; then
+  data_dir="$(grep -E '^STREAMWORKS_DATA_DIR=' "${REPO}/deploy/docker/.env" 2>/dev/null | tail -n 1 | cut -d= -f2- | tr -d '"')"
+  pending="${data_dir}/run-state/aux-reschedule.list"
+  if [ -n "$data_dir" ] && [ -f "$pending" ]; then
+    mapfile -t aux_jobs < <(sort -u "$pending")
+    rm -f "$pending"
+    for aux in "${aux_jobs[@]}"; do
+      case "$aux" in
+        retention | source-health | host-block | backup)
+          systemctl --user start --no-block "streamworks-job@${aux}.service" ||
+            echo "não foi possível relançar ${aux}" >&2
+          ;;
+        *) echo "pedido de relançamento ignorado: ${aux}" >&2 ;;
+      esac
+    done
+  fi
+fi
 
 if [ "$publish_after" -eq 1 ]; then
   # Publicar é idempotente: sem snapshot novo, só o status vai ao host.

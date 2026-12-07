@@ -57,16 +57,40 @@ function isChannel(value: unknown): value is Channel {
     && typeof (value as Channel).id === 'string' && Boolean((value as Channel).id)
 }
 
+const CHANNEL_TEXT_FIELDS = ['title', 'url', 'logo', 'group', 'source', 'tvg_id'] as const
+
+/**
+ * Completa os campos de texto que o tipo `Channel` promete.
+ *
+ * O documento de `/api/preferences` também é escrito pelo app Android, que
+ * omite campo vazio (canal sem logo chega sem `logo`). Um `undefined` ali
+ * derrubava a interface inteira no primeiro `.trim()`, e a PWA abria em
+ * branco para todos os aparelhos que compartilham o documento.
+ */
+function completeChannel(channel: Channel): Channel {
+  const fixed: Channel = { ...channel }
+  for (const field of CHANNEL_TEXT_FIELDS) {
+    if (typeof fixed[field] !== 'string') fixed[field] = ''
+  }
+  // O Android também omite a qualidade quando ela é a padrão dele.
+  if (typeof fixed.quality !== 'string') fixed.quality = 'SD'
+  if (!Array.isArray(fixed.logo_candidates)) delete fixed.logo_candidates
+  else fixed.logo_candidates = fixed.logo_candidates.filter(item => typeof item === 'string')
+  return fixed
+}
+
 function sanitize(raw: Partial<LibraryState> | null | undefined): LibraryState {
   const favorites = Array.isArray(raw?.favorites)
-    ? raw.favorites.filter(entry => entry && typeof entry.key === 'string' && entry.key && isChannel(entry.channel))
+    ? raw.favorites
+      .filter(entry => entry && typeof entry.key === 'string' && entry.key && isChannel(entry.channel))
+      .map(entry => ({ ...entry, channel: completeChannel(entry.channel) }))
     : []
-  const history = Array.isArray(raw?.history) ? raw.history.filter(isChannel) : []
+  const history = Array.isArray(raw?.history) ? raw.history.filter(isChannel).map(completeChannel) : []
   const vodProgress: Record<string, VodProgress> = {}
   if (raw?.vodProgress && typeof raw.vodProgress === 'object') {
     for (const [id, entry] of Object.entries(raw.vodProgress)) {
       if (entry && isChannel(entry.channel) && Number.isFinite(entry.position) && Number.isFinite(entry.duration)) {
-        vodProgress[id] = entry
+        vodProgress[id] = { ...entry, channel: completeChannel(entry.channel) }
       }
     }
   }
