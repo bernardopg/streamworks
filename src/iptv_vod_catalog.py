@@ -145,6 +145,12 @@ class VodCatalog:
             ]
         return facets
 
+    def available(self) -> bool:
+        """Há um catálogo VOD local (snapshot verificado ou o banco legado)."""
+        self._refresh()
+        with self._lock:
+            return self._database is not None
+
     def summary(self) -> dict[str, Any]:
         connection = self._connect()
         if connection is None:
