@@ -64,7 +64,9 @@ não oferece HTTPS.
 ### Navegação e conexão com a máquina
 
 O menu lateral reúne categorias, favoritos, recentes, Cinema, Estatísticas e
-conexões. Configure a URL-base da máquina (LAN ou Tailscale) e teste `/api/status`.
+conexões. Configure a URL-base da máquina (LAN ou Tailscale) e o token de
+aparelho; "Testar conexão" pede o manifesto do catálogo com esse token e diz
+se o servidor liberou ou recusou o aparelho.
 Cinema oferece busca, rolagem contínua, filmes, séries, temporadas/episódios e
 programas gravados no player nativo, com pôster e sinopse do TMDB; o mesmo
 filme vindo de várias fontes aparece uma vez. Estatísticas mostra, só para
@@ -195,9 +197,14 @@ Instalação no dispositivo conectado:
 
 ```bash
 adb install -r apps/android/app/build/outputs/apk/debug/app-debug.apk
-adb shell am force-stop com.streamworks.android
-adb shell monkey -p com.streamworks.android 1
+adb shell am force-stop com.streamworks.android.debug
+adb shell monkey -p com.streamworks.android.debug 1
 ```
+
+O debug usa o pacote `com.streamworks.android.debug` (nome "StreamWorks
+Dev") e convive com o release (`com.streamworks.android`) no mesmo aparelho.
+Cada um tem os próprios dados e o próprio token de aparelho. O APK de testes
+instrumentados é `com.streamworks.android.debug.test`.
 
 ### Emulador local
 
@@ -239,7 +246,7 @@ segundos travados, caminho final (`hls`/`ts`) e erros recuperados no logcat
 ```bash
 adb shell am instrument -w -e class com.streamworks.android.LiveSoakTest \
   -e soakSeconds 90 -e liveChannels "$(base64 -w0 canais.json)" \
-  com.streamworks.android.test/androidx.test.runner.AndroidJUnitRunner
+  com.streamworks.android.debug.test/androidx.test.runner.AndroidJUnitRunner
 adb logcat -d -s LiveSoak:I
 ```
 

@@ -24,10 +24,13 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.streamworks.android.catalog.CatalogSnapshot
 import com.streamworks.android.catalog.SyncProgress
+import com.streamworks.android.data.CatalogCredentialStore
 import com.streamworks.android.data.DeviceConnection
 import com.streamworks.android.data.catalogConnectionLabel
 import com.streamworks.android.data.deviceConnections
 import com.streamworks.android.data.remoteHubUrl
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 internal fun ConnectionPanel(
@@ -44,7 +47,9 @@ internal fun ConnectionPanel(
     var serverResult by remember(base) { mutableStateOf<String?>(null) }
     LaunchedEffect(base, checking) {
         if (checking) {
-            serverResult = ServerReachability.check(base)
+            // Token lido fora da thread principal (Keystore); nunca exibido.
+            val bearer = withContext(Dispatchers.IO) { CatalogCredentialStore(context).bearerToken() }
+            serverResult = ServerReachability.check(base, bearer)
             checking = false
         }
     }

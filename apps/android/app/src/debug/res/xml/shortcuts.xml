@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Atalhos estáticos existem a partir do Android 7.1 (API 25). No 7.0
+     (minSdk 24) o lançador ignora este arquivo; tools:targetApi cala o
+     UnusedAttribute sem esconder outros avisos.
+     Cópia de src/main/res/xml/shortcuts.xml com o pacote do debug
+     (applicationIdSuffix ".debug"); tests/test_android_debug_variant.py
+     reprova se as duas divergirem em outra coisa. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    tools:targetApi="n_mr1">
+    <shortcut
+        android:shortcutId="favorites"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/sc_fav_short"
+        android:shortcutLongLabel="@string/sc_fav_long">
+        <intent
+            android:action="com.streamworks.android.OPEN_FAVORITES"
+            android:targetPackage="com.streamworks.android.debug"
+            android:targetClass="com.streamworks.android.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="sports"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/sc_sports_short"
+        android:shortcutLongLabel="@string/sc_sports_long">
+        <intent
+            android:action="com.streamworks.android.OPEN_CATEGORY"
+            android:targetPackage="com.streamworks.android.debug"
+            android:targetClass="com.streamworks.android.MainActivity">
+            <extra android:name="category" android:value="esportes" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="recent"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/sc_recent_short"
+        android:shortcutLongLabel="@string/sc_recent_long">
+        <intent
+            android:action="com.streamworks.android.OPEN_RECENTS"
+            android:targetPackage="com.streamworks.android.debug"
+            android:targetClass="com.streamworks.android.MainActivity" />
+    </shortcut>
+</shortcuts>

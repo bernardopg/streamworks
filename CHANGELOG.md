@@ -7,6 +7,22 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Alterado
+
+- Android: o build debug passa a usar o pacote `com.streamworks.android.debug`
+  ("StreamWorks Dev") e convive com o release no mesmo aparelho, cada um com
+  os próprios dados e o próprio token de aparelho. Antes, release e debug
+  disputavam o mesmo pacote com assinaturas diferentes, e trocar de um para o
+  outro exigia desinstalar e perder favoritos, histórico e token. O runner de
+  instrumentação agora é `com.streamworks.android.debug.test`.
+
+### Corrigido
+
+- Android: "Testar conexão" pedia `/api/status`, que o gateway não expõe, e
+  respondia HTTP 404 pelo homelab mesmo com tudo funcionando. Agora pede o
+  manifesto do catálogo com o token do aparelho e diz se o servidor liberou
+  ou recusou o aparelho.
+
 ## [1.21.0] - 2026-12-06
 
 ### Adicionado

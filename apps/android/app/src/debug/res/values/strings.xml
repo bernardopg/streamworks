@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Nome do build debug na gaveta de apps, para não confundir com o release. -->
+    <string name="app_name">StreamWorks Dev</string>
+</resources>

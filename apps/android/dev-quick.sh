@@ -4,6 +4,10 @@
 
 set -euo pipefail
 
+# Pacote do build debug (applicationIdSuffix ".debug"); o release é
+# com.streamworks.android e convive com ele no aparelho.
+APP_ID="com.streamworks.android.debug"
+
 case "${1:-help}" in
   install)
     echo "Instalando app..."
@@ -12,8 +16,8 @@ case "${1:-help}" in
     # medido no moto g7, o arranque a frio cai de ~3,4 s para ~1,2 s e o jank de
     # ~4,5% para ~1,2%. Cada `adb install` descarta a compilação; repetir sempre.
     echo "Pré-compilando dex (dexopt)..."
-    adb shell cmd package compile -m speed -f com.streamworks.android
-    adb shell am start -n com.streamworks.android/.MainActivity
+    adb shell cmd package compile -m speed -f "$APP_ID"
+    adb shell am start -n "$APP_ID"/com.streamworks.android.MainActivity
     echo "App instalado e iniciado!"
     ;;
   logs)
@@ -22,8 +26,8 @@ case "${1:-help}" in
     ;;
   restart)
     echo "Reiniciando app..."
-    adb shell am force-stop com.streamworks.android
-    adb shell am start -n com.streamworks.android/.MainActivity
+    adb shell am force-stop "$APP_ID"
+    adb shell am start -n "$APP_ID"/com.streamworks.android.MainActivity
     echo "App reiniciado!"
     ;;
   status)
@@ -31,28 +35,28 @@ case "${1:-help}" in
     adb devices
     echo ""
     echo "=== Versão instalada ==="
-    adb shell dumpsys package com.streamworks.android | grep versionName || echo "App não instalado"
+    adb shell dumpsys package "$APP_ID" | grep versionName || echo "App não instalado"
     echo ""
     echo "=== Uso de memória ==="
-    adb shell dumpsys meminfo com.streamworks.android | grep -E "TOTAL|Activities" || echo "App não está rodando"
+    adb shell dumpsys meminfo "$APP_ID" | grep -E "TOTAL|Activities" || echo "App não está rodando"
     echo ""
     echo "=== Estado do dexopt (status=run-from-apk significa arranque lento) ==="
-    adb shell dumpsys package dexopt | grep -A2 "\[com.streamworks.android\]" | grep "status=" || true
+    adb shell dumpsys package dexopt | grep -A2 "\[$APP_ID\]" | grep "status=" || true
     ;;
   bench)
     echo "=== Arranque a frio e jank (3 execuções) ==="
     for _ in 1 2 3; do
-      adb shell am force-stop com.streamworks.android
+      adb shell am force-stop "$APP_ID"
       sleep 2
-      adb shell am start -W -n com.streamworks.android/.MainActivity | grep TotalTime
+      adb shell am start -W -n "$APP_ID"/com.streamworks.android.MainActivity | grep TotalTime
       sleep 10
-      adb shell dumpsys gfxinfo com.streamworks.android |
+      adb shell dumpsys gfxinfo "$APP_ID" |
         grep -E "Janky frames:|99th percentile"
     done
     ;;
   clean)
     echo "Limpando dados do app..."
-    adb shell pm clear com.streamworks.android
+    adb shell pm clear "$APP_ID"
     echo "Dados limpos!"
     ;;
   *)

@@ -14,7 +14,9 @@
 
 set -euo pipefail
 
-PKG="com.streamworks.android"
+# Release por padrão (bateria e memória só valem nele); o debug é
+# com.streamworks.android.debug.
+PKG="${STREAMWORKS_APP_ID:-com.streamworks.android}"
 duration="${1:-300}"
 out="${2:-android_resource_probe.json}"
 
