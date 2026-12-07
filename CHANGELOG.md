@@ -7,6 +7,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [1.21.0] - 2026-12-06
+
 ### Adicionado
 
 - Android TV: as teclas `INFO` e `GUIDE` abrem o painel do canal no player,
@@ -2342,7 +2344,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Primeira release pública do StreamWorks Hub, pipeline Python e aplicativo
   Android/Android TV.
 
-[Não lançado]: https://github.com/bernardopg/streamworks/compare/v1.20.0...main
+[Não lançado]: https://github.com/bernardopg/streamworks/compare/v1.21.0...main
+[1.21.0]: https://github.com/bernardopg/streamworks/releases/tag/v1.21.0
 [1.20.0]: https://github.com/bernardopg/streamworks/releases/tag/v1.20.0
 [1.15.0]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.15.0
 [1.14.0]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.14.0

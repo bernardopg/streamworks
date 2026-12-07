@@ -1,0 +1,1 @@
+StreamWorks 1.21.0 brings the app to the TV for real: everything works from the remote, search has its own keyboard and, in the player, the INFO key opens the channel panel with what is on now and next. The programme guide covers more channels and answers right away, and the Statistics screen shows the last run and the health of the sources.
