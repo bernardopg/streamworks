@@ -59,7 +59,21 @@ variante, são resolvidos por `GET /api/channel-groups/lookup?keys=` e migrados.
 índice é montado sob demanda a partir de `config/epgs.txt` (e
 `epgs.local.txt`), guarda só os canais do catálogo numa janela de 2 h para trás
 e 18 h para frente, e é refeito a cada 6 h; enquanto indexa, a resposta traz
-`ready: false`.
+`ready: false`. Os guias são baixados quatro por vez e lidos em série, na ordem
+do arquivo, que é a preferência: o primeiro guia que cobre um canal vence. Se
+todos falharem, a nova tentativa vem em 15 min.
+
+Onde há uma máquina de cálculo separada, ela monta o índice
+(`python src/hub_guide.py build`) e publica `data/guide/index.json.gz`; o
+control-room adota o arquivo enquanto ele tiver menos de 12 h e não baixa
+nada. Detalhes em `docs/operations/docker-local.md`.
+
+O `tvg-id` do catálogo raramente é idêntico ao id do guia (`tyc sports.ar`
+contra `TyCSports.ar`). Sem id idêntico, o canal casa pela chave normalizada
+(`hub_guide.guide_key`: sem acento, caixa, pontuação e marca de qualidade) do
+id ou de um `display-name` do guia. O sufixo de país fica na chave, então
+`canal5.mx` não casa com `canal5.sv`. A resposta volta sempre na chave que o
+cliente enviou.
 
 `GET /api/channel-groups?compact=1` omite `primary` quando ela é a primeira
 variante, os logos candidatos das variantes secundárias e a ficha de auditoria

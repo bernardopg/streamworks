@@ -1,6 +1,7 @@
 package com.streamworks.android.ui
 
 import androidx.compose.foundation.focusGroup
+import com.streamworks.android.data.GuideInfo
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -133,6 +134,7 @@ fun PlayerOverlay(
     onPlayRelated: (ChannelGroup) -> Unit = {},
     onZap: ((Int) -> Unit)? = null,
     zapPosition: Pair<Int, Int>? = null,
+    loadGuide: (suspend (ChannelGroup) -> GuideInfo)? = null,
 ) {
     var error by remember(currentUrl, reloadToken) { mutableStateOf<String?>(null) }
     var playerState by remember(currentUrl, reloadToken) { mutableStateOf(PlayerState.BUFFERING) }
@@ -172,6 +174,21 @@ fun PlayerOverlay(
         }
     }
     val zap: ((Int) -> Unit)? = onZap?.let { zapTo -> { delta: Int -> zapBanner = true; zapTo(delta) } }
+
+    // Painel do canal (INFO/GUIDE): a tecla alterna; some sozinho e não toma
+    // o foco. O guia é pedido a cada abertura, porque "agora" muda com a hora.
+    var showInfo by remember { mutableStateOf(false) }
+    var guideInfo by remember(group.key) { mutableStateOf<GuideInfo?>(null) }
+    var infoNow by remember { mutableStateOf(System.currentTimeMillis() / 1000) }
+    LaunchedEffect(showInfo, group.key) {
+        if (!showInfo) return@LaunchedEffect
+        infoNow = System.currentTimeMillis() / 1000
+        guideInfo = null
+        guideInfo = loadGuide?.invoke(group) ?: GuideInfo.Unavailable
+        kotlinx.coroutines.delay(INFO_PANEL_MS)
+        showInfo = false
+    }
+    BackHandler(enabled = showInfo) { showInfo = false }
 
     // Tela de erro: com o controle, o foco vai direto à ação principal.
     val errorFocus = remember { FocusRequester() }
@@ -273,10 +290,20 @@ fun PlayerOverlay(
                             onSettings = { showSettings = true },
                             castButton = { CastRouteButton() },
                             onZap = zap,
+                            onInfo = { showInfo = !showInfo },
                         )
                     }
 
-                    if (zapBanner && !isInPip) ZapBanner(group, zapPosition, Modifier.align(Alignment.TopStart))
+                    if (zapBanner && !isInPip && !showInfo) ZapBanner(group, zapPosition, Modifier.align(Alignment.TopStart))
+                    if (showInfo && !isInPip && error == null) ChannelInfoPanel(
+                        group = group,
+                        quality = variant.quality,
+                        sourceName = if (group.variants.size > 1) variantName(group.variants, variant) else null,
+                        position = zapPosition,
+                        guide = guideInfo,
+                        nowSeconds = infoNow,
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    )
 
                     error?.let { msg ->
                         LaunchedEffect(msg) {

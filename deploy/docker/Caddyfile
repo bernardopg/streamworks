@@ -48,13 +48,14 @@
 		}
 	}
 
-	# Leituras do app que não são o catálogo: Cinema (VOD) e Estatísticas. Pelo
+	# Leituras do app que não são o catálogo: Cinema (VOD), Estatísticas e o guia
+	# (EPG) do canal tocando. Pelo
 	# Funnel elas ficariam públicas, e os títulos de VOD trazem URLs de stream
 	# com credencial da fonte. O cabeçalho do gateway, gravado aqui por cima do
 	# que vier do cliente, faz o control-room exigir o bearer do aparelho, como
 	# no catálogo. Só GET; cookie e token de controle não passam.
 	@app_read {
-		path /catalog/api/vod/* /catalog/api/stats
+		path /catalog/api/vod/* /catalog/api/stats /catalog/api/guide
 		method GET
 	}
 	handle @app_read {

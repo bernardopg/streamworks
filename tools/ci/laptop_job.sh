@@ -11,7 +11,10 @@
 # publicação; o timer streamworks-job@publish repete a publicação a cada poucos
 # minutos, o que cobre também os runs disparados pelo bot.
 #
-# Uso: laptop_job.sh <daily|full|vod|source-health|host-block|retention|backup|watchdog|publish>
+# O job "guide" monta aqui o índice do guia de programação (dezenas de XMLTV,
+# trabalho de CPU) e a publicação o leva ao host, que só o carrega.
+#
+# Uso: laptop_job.sh <daily|full|vod|guide|source-health|host-block|retention|backup|watchdog|publish>
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -22,8 +25,23 @@ COMPOSE=(
   -f "${REPO}/deploy/docker/compose.laptop.yml"
 )
 
+# Agenda dos timers para o /agenda do bot: ele roda em contêiner e não enxerga
+# o systemd do usuário. Falha aqui nunca impede o job.
+write_schedule() {
+  local data_dir
+  data_dir="$(grep -E '^STREAMWORKS_DATA_DIR=' "${REPO}/deploy/docker/.env" 2>/dev/null | tail -n 1 | cut -d= -f2- | tr -d '"')"
+  if [ -z "$data_dir" ] || [ ! -d "${data_dir}/run-state" ]; then
+    return 0
+  fi
+  systemctl --user list-timers 'streamworks-job@*' --all --output=json 2>/dev/null |
+    python3 "${REPO}/tools/ci/schedule_snapshot.py" "${data_dir}/run-state/schedule.json" ||
+    echo "agenda dos timers não gravada" >&2
+}
+write_schedule
+
 job="${1:-}"
 slot=""
+script=""
 publish_after=0
 case "$job" in
   daily)
@@ -41,6 +59,9 @@ case "$job" in
     slot="weekly-vod"
     publish_after=1
     ;;
+  guide)
+    publish_after=1
+    ;;
   source-health) script="source_health_remote.sh" ;;
   host-block) script="host_block_remote.sh" ;;
   retention) script="retention_remote.sh" ;;
@@ -48,7 +69,7 @@ case "$job" in
   watchdog) script="watchdog.sh" ;;
   publish) exec "${REPO}/tools/ci/publish_to_host.sh" ;;
   *)
-    echo "uso: $0 <daily|full|vod|source-health|host-block|retention|backup|watchdog|publish>" >&2
+    echo "uso: $0 <daily|full|vod|guide|source-health|host-block|retention|backup|watchdog|publish>" >&2
     exit 2
     ;;
 esac
@@ -56,12 +77,22 @@ esac
 # O DNS dos jobs é o unbound da stack (172.28.0.53); sobe se não estiver.
 "${COMPOSE[@]}" up -d --no-build unbound >/dev/null
 
+if [ "$job" = guide ]; then
+  command=(
+    /opt/streamworks/.venv/bin/python /opt/streamworks/src/hub_guide.py build
+    --playlist /opt/streamworks/playlists/current/functional.m3u
+    --output /opt/streamworks/data/guide/index.json.gz
+  )
+else
+  command=("/opt/streamworks/tools/ci/${script}")
+fi
+
 rc=0
 "${COMPOSE[@]}" run --rm --no-deps -T \
   --user streamworks \
   --name "streamworks-job-${job}" \
   -e "STREAMWORKS_RUN_SLOT=${slot:-$job}" \
-  scheduler "/opt/streamworks/tools/ci/${script}" || rc=$?
+  scheduler "${command[@]}" || rc=$?
 
 if [ "$publish_after" -eq 1 ]; then
   # Publicar é idempotente: sem snapshot novo, só o status vai ao host.

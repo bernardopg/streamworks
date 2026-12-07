@@ -1,14 +1,14 @@
 ---
 id: ATV-03
 title: "Modo TV e destaque de foco visível em todas as telas"
-status: In Progress
+status: Done
 assignee: bernardopg
 parent: ATV-00
 priority: High
 milestone: M4
 tags: [android, tv, ui, focus]
 related_tasks: [ATV-04, ATV-05]
-last_updated: 2026-12-04
+last_updated: 2026-12-06
 ---
 ## Descrição
 

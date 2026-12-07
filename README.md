@@ -73,6 +73,8 @@ Os pacotes já trazem o runtime Python do backend.
 Baixe o `.apk` na
 [última release](https://github.com/bernardopg/streamworks/releases/latest)
 e instale. O app funciona sozinho ou conectado ao catálogo do seu servidor.
+Na TV ele é operado só pelo controle remoto, com teclado próprio na busca e
+o guia de programação no player.
 Detalhes em [Android](docs/platforms/android.md).
 
 </td>

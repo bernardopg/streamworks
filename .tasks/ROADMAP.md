@@ -1,6 +1,6 @@
 # Roadmap do StreamWorks
 
-Atualizado em 2026-12-04. Método e regras em [PLANNING.md](PLANNING.md); o
+Atualizado em 2026-12-06. Método e regras em [PLANNING.md](PLANNING.md); o
 backlog inteiro, priorizado e com o plano de ação por sprint, está em
 [BACKLOG.md](BACKLOG.md).
 
@@ -12,8 +12,8 @@ por vez:
   usuário (M1–M3). A cobertura é o instrumento de medida, não a meta em si.
 - **Produto:** app Android premium no celular e na TV, do Android 7 em
   diante e operável pelo controle remoto (M4), pipeline que
-  cabe em memória limitada (M5), configuração ao vivo (M6) e pendências do
-  Hub e do PWA (M7).
+  cabe em memória limitada (M5), configuração ao vivo (M6), pendências do
+  Hub e do PWA (M7) e addons e provedores do usuário (M8).
 
 O backlog operacional (deploy no homelab, fontes, medições de produção) fica
 no `TODO.md` local, fora do repositório público.
@@ -36,10 +36,11 @@ _Gerado do front matter por `python tools/tasks_check.py sync`. Não edite à m�
 | M1 — Cobertura medida e publicada | 0 | 3 | 1 | 0% |
 | M2 — Lacunas de unidade fechadas | 0 | 0 | 8 | 0% |
 | M3 — App completo testado de verdade | 0 | 0 | 5 | 0% |
-| M4 — App Android premium: Android 7+, TV e celular | 0 | 12 | 13 | 0% |
+| M4 — App Android premium: Android 7+, TV e celular | 4 | 8 | 13 | 16% |
 | M5 — Pipeline em memória limitada | 0 | 0 | 9 | 0% |
 | M6 — Configuração ao vivo | 0 | 1 | 7 | 0% |
 | M7 — Hub e PWA: plataforma e distribuição | 0 | 0 | 8 | 0% |
+| M8 — Addons, provedores do usuário e servidores remotos | 0 | 0 | 15 | 0% |
 
 | Sprint | Datas | Done | In Progress | Progresso |
 |---|---|---|---|---|
@@ -101,3 +102,11 @@ ampliado e validação final do épico. Tarefas: COV-12 a COV-16.
 ([HUB-03](hub/HUB-03-live-validating-origin.md)), que entra no primeiro
 sprint com folga por ser risco de playback. Épico
 [HUB-00](hub/HUB-00-hub-pwa-platforms.md).
+
+## M8 — Addons, provedores do usuário e servidores remotos
+
+**Depois do M4.** O usuário instala addons por URL (protocolo compatível com o
+do Stremio), acrescenta listas M3U e contas Xtream, liga servidores remotos
+(Jellyfin, Plex, NAS) e resolve torrents por debrid ou pelo motor do servidor.
+Desenho em [addons.md](../docs/architecture/addons.md); épico
+[ADD-00](addons/ADD-00-addons-platform.md). Tarefas: ADD-01 a ADD-14.

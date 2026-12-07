@@ -279,15 +279,23 @@ def test_comparison_history_relaxes_until_scope_has_min_runs() -> None:
     [
         # 3 de 20 (15%): crítico.
         (20, 3, "critical"),
-        # 3 de 629 (0,5%): volume absoluto basta para aviso.
-        (629, 3, "warning"),
+        # 3 de 629 (0,5%): número absoluto não avisa mais, só a proporção.
+        (629, 3, None),
+        # 24 de 1782 (1,3%): o caso que deixava o catálogo sempre "degradado".
+        (1782, 24, None),
+        # 3 de 100 (3%): no limite, é aviso.
+        (100, 3, "warning"),
+        # 54 de 1782 (3,03%): aviso.
+        (1782, 54, "warning"),
         # 1 de 10 (10%): poucas falhas, mas proporção alta, é aviso.
         (10, 1, "warning"),
         # 1 de 629: ruído, sem alerta.
         (629, 1, None),
+        # Sem fetch nenhum não há proporção.
+        (0, 0, None),
     ],
 )
-def test_fetch_failures_alert_by_volume_and_share(
+def test_fetch_failures_alert_by_share(
     fetch_total: int, fetch_failed: int, expected: str | None
 ) -> None:
     performance = iptv_pipeline._performance_summary(

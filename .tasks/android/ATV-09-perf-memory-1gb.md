@@ -8,7 +8,7 @@ priority: Medium
 milestone: M4
 tags: [android, tv, performance, memory]
 related_tasks: [ATV-05, ATV-08, UX-10]
-last_updated: 2026-12-05
+last_updated: 2026-12-06
 ---
 ## Descrição
 
@@ -22,7 +22,7 @@ Metas e alavancas no [plano](../../docs/platforms/android-tv-plan.md).
 - [ ] Usar o Baseline Profile de [UX-10](UX-10-baseline-profile-perf.md) acrescentando a jornada de foco pelo D-pad.
 - [ ] Cortar recomposição por tecla: chaves estáveis, lambdas lembradas, estado de foco/rolagem lido só em `graphicsLayer`. Feito em parte: o cartão da TV não compõe mais escala e brilho de toque, e o logo que chega é lido só no desenho.
 - [x] Coil com tamanho do cartão, cache de memória limitado e `allowRgb565` no tier `LOW`. O Coil 3 já decodifica no tamanho do layout; no `LOW` o loader usa RGB_565 e 15% do heap.
-- [ ] Shimmer estático e gradientes pré-renderizados no `LOW`. Feito: no `LOW` o fundo do app, o véu do pôster e o fundo do herói viram cor sólida. Falta o shimmer.
+- [ ] Shimmer estático e gradientes pré-renderizados no `LOW`. Feito: no `LOW` o fundo do app, o véu do pôster e o fundo do herói viram cor sólida. Em 2026-12-06 o shimmer do `LOW` virou cor sólida (`Shimmer.kt`); falta medir na caixa.
 - [x] Medir o PSS com 30 mil canais; se passar de 200 MB, montar as fileiras sob demanda. Com o catálogo publicado de 46 mil canais (orçamento de 40 MiB), o PSS da tela inicial ficou em 157 MB.
 
 ## Critérios de aceite

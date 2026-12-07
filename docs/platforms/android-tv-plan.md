@@ -180,16 +180,20 @@ Player na TV:
 Controles somem após 4 s sem tecla. Troca de canal mostra um banner com
 número, logo e posição na lista por 3 s (o programa atual entra com o EPG).
 
-Implementado na ATV-06 (2026-12-04), exceto `INFO`/`GUIDE`. O mapa vive em
+Implementado na ATV-06 (2026-12-04); `INFO`/`GUIDE` entrou em 2026-12-06 como um
+painel que não recebe foco, com "agora" e "a seguir" vindos de
+`/catalog/api/guide`. O mapa vive em
 `PlayerKeys.kt` (`playerKeyAction`) e é testado na JVM. A lista de zapping é a
 categoria mais específica que contém o canal; um canal aberto por "Continue
 assistindo" é achado pelo id da variante. Na TV, todo BACK vai ao
 `OnBackPressedDispatcher`. Sem isso, o Compose o transformava em "sair do
 foco" quando havia item focado, e o voltar parecia não funcionar.
 
-Busca na TV: campo focável que abre o teclado do sistema (funciona com
-D-pad em todas as TVs testadas); resultados em fileiras. Busca por voz só
-quando `RecognizerIntent` existir (não existe sem GMS), senão o botão some.
+Busca na TV: teclado do próprio app (`TvKeyboard`), com uma tecla por alvo de
+foco. O plano original era abrir o teclado do sistema, mas a caixa de
+referência só tem o teclado de toque (LatinIME), que o D-pad não opera
+(2026-12-06). Resultados em lista abaixo do teclado. Busca por voz só quando
+`RecognizerIntent` existir (não existe sem GMS), senão o botão some.
 
 Visual moderno e leve:
 

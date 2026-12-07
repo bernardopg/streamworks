@@ -17,6 +17,14 @@ ser classificada como degradada quando fontes ou hosts perdem muitos streams.
 | `fonte voltou ao normal` | Streak de recuperação confirmado | Nenhuma ação se a fonte continua ativa. |
 | `fonte em quarentena REVIVEU` | Sonda repetida passou | Revise e reative manualmente em `sources.txt`. |
 | `host ... caiu` | Queda relevante de streams funcionais do host | Investigue origem, DNS, token e circuit breaker. |
+| `Andamento do run` | Etapa, contadores e estimativa do run em curso. É uma mensagem só, editada a cada 10 min, com a hora da última atualização | Nenhuma; `/status` traz os atalhos. |
+| `Processo ativo sem novo avanço confirmado` | 30 min sem mudança nos contadores. Mensagem nova, com som | Veja `/logs` antes de intervir. |
+| `... interrompido` | O run morreu sem gravar o estado final (queda de energia, disco removido, `docker kill`). O bot o fecha como `interrupted` | Nada foi publicado por ele; rode de novo ou espere o próximo agendado (`/agenda`). |
+
+O catálogo aparece como "degradado" por falha de fetch quando 3% ou mais das
+fontes falham, e como crítico com pelo menos 3 falhas e 10%. O número absoluto
+sozinho não avisa: com milhares de fontes descobertas automaticamente, sempre
+há algumas fora do ar.
 
 O notificador usa HTML escapado, confirma HTTP 2xx e `ok: true` da Bot API
 antes de registrar `logs/telegram-sent.log`; falhas de entrega retornam exit não

@@ -8,7 +8,7 @@ priority: Medium
 milestone: M4
 tags: [android, tv, ui]
 related_tasks: [ATV-03, ATV-10]
-last_updated: 2026-12-05
+last_updated: 2026-12-06
 ---
 ## Descrição
 
@@ -18,7 +18,7 @@ precisam de foco previsível e não pode haver alvo pequeno sem foco.
 
 ## Passos de implementação
 
-- [ ] Busca: campo focável abre o teclado do sistema; resultados em fileiras; voz só quando `RecognizerIntent` existir.
+- [ ] Busca: campo focável abre o teclado do sistema; resultados em fileiras; voz só quando `RecognizerIntent` existir. Mudou em 2026-12-06: na TV a busca do catálogo e a do Cinema usam o teclado do próprio app (`TvKeyboard`), porque o teclado do sistema da caixa não se navega pelo D-pad. Falta conferir num aparelho; voz não foi feita.
 - [ ] "Conectar servidor": URL e token digitáveis pelo controle, com colar via celular fora do escopo.
 - [ ] Configurações e diagnóstico navegáveis em lista, com foco inicial e voltar hierárquico.
 - [ ] Auditoria de alvos sem foco (ícones sem `clickable`/`focusable`).
@@ -34,3 +34,9 @@ caixa MXQ foi configurada só com o controle. Falta sair de um campo de texto
 com a seta para baixo, que hoje exige voltar mais TAB, além da busca e do
 diagnóstico. Detalhes em [BUGS.md](../testing/BUGS.md).
 
+Andamento (2026-12-06): na caixa MXQ a busca abria o teclado de toque
+(LatinIME, o único instalado além do Pinyin) e o D-pad não digitava nem saía
+do campo. Registrado em [BUGS.md](../testing/BUGS.md). O `TvKeyboard` tem
+também o layout completo (maiúsculas e símbolos) para o endereço e o token
+de "Conexões", que ainda usam o campo do sistema. A instalação por QR e
+código (ADD-05) é o caminho para não digitar token no controle.

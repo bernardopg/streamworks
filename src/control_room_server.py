@@ -3622,7 +3622,7 @@ GATEWAY_HEADER = "X-StreamWorks-Gateway"
 #: Leituras do app que só exigem credencial quando chegam pelo gateway: na LAN
 #: o Hub as usa sem token, mas pelo Funnel elas ficariam públicas, e os títulos
 #: de VOD trazem URLs de stream com credencial da fonte.
-GATEWAY_PROTECTED_PREFIXES = ("/api/vod/", "/api/stats")
+GATEWAY_PROTECTED_PREFIXES = ("/api/vod/", "/api/stats", "/api/guide")
 
 
 def _catalog_read_protected(handler: BaseHTTPRequestHandler, path: str) -> bool:
@@ -3939,6 +3939,8 @@ def _guide_index(store: ChannelStore) -> hub_guide.GuideIndex:
                 load_epg_urls,
                 store.tvg_ids,
                 fetch=lambda url: hub_guide.download_guide(url, USER_AGENT),
+                # Índice pronto vindo da máquina de cálculo; ver hub_guide.
+                snapshot_path=DATA_DIR / "guide" / "index.json.gz",
             )
         return _GUIDE_INDEX
 

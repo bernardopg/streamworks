@@ -306,7 +306,7 @@ def test_instrumentation_preserves_playlist_bytes(tmp_path, monkeypatch):
     run = PipelineRun(run_id="run", started_at="now", config_hash="hash")
     monkeypatch.setattr(pipeline, "current_pipeline_run", lambda: run)
     monkeypatch.setattr(pipeline, "DATA_DIR", tmp_path / "data")
-    monkeypatch.setattr(pipeline, "load_epg_urls", lambda groups=None: [])
+    monkeypatch.setattr(pipeline, "load_epg_urls", lambda groups=None, **_kwargs: [])
     monkeypatch.setattr(pipeline, "now_iso", lambda: "fixed-time")
     original = pipeline.operation_phase
     output = tmp_path / "output.m3u"

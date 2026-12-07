@@ -1,14 +1,14 @@
 ---
 id: ATV-01
 title: "Compatibilidade com Android 7.0 (minSdk 24): build, lint e instalação"
-status: In Progress
+status: Done
 assignee: bernardopg
 parent: ATV-00
 priority: High
 milestone: M4
 tags: [android, tv, compat]
 related_tasks: [ATV-02]
-last_updated: 2026-12-04
+last_updated: 2026-12-06
 ---
 ## Descrição
 
@@ -35,7 +35,7 @@ comportamento no celular. Matriz de SDK, Java e dependências no [plano](../../d
 - [x] Suíte instrumentada atual verde no emulador Android TV API 24 (`OK (10 tests)`, 2026-12-04).
 - [x] PiP intacto em API 26+ (Moto G7, `OK (8 tests)` com `PipCompatTest`).
 - [x] Docs (`android.md`, `icons.md`, tabela de Java no plano) e site ("Android 7+") atualizados.
-- [ ] Merge no `main` com o `CI ok` verde.
+- [x] Merge no `main` com o `CI ok` verde (PR #42 em 2026-12-04; `CI` verde no `main` em `6a4a113`).
 
 ## Notas
 

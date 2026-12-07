@@ -225,3 +225,31 @@ documentado.
   campo, e com o teclado na tela as setas ficam com o teclado. Para ir ao
   próximo campo é preciso fechar o teclado com voltar e usar TAB, ou
   confirmar no teclado. Navegação por setas entre campos continua na ATV-11.
+
+## Busca na TV sem como digitar pelo controle
+
+- Onde: `apps/android/.../ui/TopSearchBars.kt` (`SearchBar`) e a busca do
+  Cinema em `RemoteHubScreen.kt`.
+- Ambiente: caixa MXQ (Android 7.1.2), build release do `main` em 2026-12-06.
+- Esperado: digitar um termo com o D-pad. Observado: o campo abre o teclado
+  de toque do sistema (LatinIME), que não tem navegação por teclas; as setas
+  não digitam e a seta para baixo não sai do campo.
+- Causa: a caixa não tem teclado Leanback, só LatinIME e Pinyin. O app
+  dependia do teclado do sistema.
+- Correção (2026-12-06, parte da ATV-11): na TV o campo é só leitura e a
+  digitação é pelo `TvKeyboard`, um teclado do próprio app em que cada tecla
+  recebe foco. Regras cobertas por `TvKeyboardTest`.
+- Limites: ainda não verificado num aparelho. "Conexões" (endereço e token)
+  continua com o campo do sistema.
+
+## Cobertura do Android abaixo do piso no `main`
+
+- Onde: workflow `Coverage`, job "Pisos de cobertura", commit `6a4a113`.
+- Observado: Android unitário em 22,11% (1458 de 6595 linhas), piso de 22,4%.
+  As telas novas de Estatísticas e Cinema entraram sem teste na JVM
+  proporcional; o gate do PR não mede o Android.
+- Correção (2026-12-06): testes novos de lógica que roda na JVM
+  (`GuideTest`, `TvKeyboardTest` e a decodificação completa das
+  estatísticas em `RemoteHubContractsTest`). O número precisa ser conferido
+  no próximo run do `Coverage`.
+

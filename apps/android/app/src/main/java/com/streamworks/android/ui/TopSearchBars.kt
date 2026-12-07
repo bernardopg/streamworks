@@ -153,6 +153,7 @@ fun SearchBar(
     onQueryChange: (String) -> Unit,
     onSubmit: () -> Unit,
     onClose: () -> Unit,
+    readOnly: Boolean = false,
 ) {
     Row(
         Modifier
@@ -173,7 +174,16 @@ fun SearchBar(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Icon(Icons.Filled.Search, contentDescription = null, tint = SW.VioletSoft, modifier = Modifier.size(20.dp))
-            androidx.compose.foundation.text.BasicTextField(
+            // Na TV o texto vem do teclado do app (TvKeyboard): um campo editável
+            // abriria o teclado de toque do sistema, que o D-pad não opera.
+            if (readOnly) Text(
+                query.ifEmpty { "Buscar canal, marca ou fonte" },
+                color = if (query.isEmpty()) SW.TextMuted else SW.TextPrimary,
+                style = MaterialTheme.typography.bodyLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            ) else androidx.compose.foundation.text.BasicTextField(
                 value = query,
                 onValueChange = onQueryChange,
                 singleLine = true,
@@ -189,7 +199,7 @@ fun SearchBar(
                     inner()
                 },
             )
-            if (query.isNotEmpty()) {
+            if (query.isNotEmpty() && !readOnly) {
                 Icon(
                     Icons.Filled.Close,
                     contentDescription = "Limpar",
@@ -202,7 +212,7 @@ fun SearchBar(
             "Cancelar",
             color = SW.VioletSoft,
             style = MaterialTheme.typography.labelLarge,
-            modifier = Modifier.clickable(onClick = onClose).padding(6.dp),
+            modifier = Modifier.clip(RoundedCornerShape(8.dp)).focusHalo(8).clickable(onClick = onClose).padding(6.dp),
         )
     }
 }

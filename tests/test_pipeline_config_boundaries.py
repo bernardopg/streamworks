@@ -229,6 +229,81 @@ def test_catalog_shadow_degrades_inherited_active_mode(project_env, monkeypatch)
     assert any("operando como shadow" in message for message in warnings)
 
 
+def test_load_epg_specs_reads_urls_from_environment(project_env, monkeypatch):
+    config = project_env["config"]
+    (config / "epgs.txt").write_text(
+        "guia-tracked|https://epg.test/guide.xml|country/br\n", encoding="utf-8"
+    )
+    warnings: list[str] = []
+    monkeypatch.setattr(
+        pip,
+        "feedback",
+        lambda message, level="info": warnings.append(message),
+    )
+    monkeypatch.setenv(
+        "STREAMWORKS_EPG_URLS",
+        "https://epg.test/guide.xml https://epg.env/a.xml "
+        "ftp://user:segredo@epg.env/b.xml https://epg.env/a.xml",
+    )
+
+    specs = pip.load_epg_specs()
+
+    assert [(spec.name, spec.url, spec.group) for spec in specs] == [
+        ("guia-tracked", "https://epg.test/guide.xml", "country/br"),
+        ("env-epg-02", "https://epg.env/a.xml", "env"),
+    ]
+    assert len(warnings) == 1
+    assert "entrada 3 ignorada" in warnings[0]
+    assert "segredo" not in warnings[0]
+    assert pip.load_epg_urls(["country/br"]) == ["https://epg.test/guide.xml"]
+
+
+def test_playlist_header_never_carries_credentialed_epg(
+    project_env, monkeypatch, tmp_path
+):
+    config = project_env["config"]
+    (config / "epgs.txt").write_text(
+        "guia-aberto|https://epg.test/guide.xml|country/br\n", encoding="utf-8"
+    )
+    (config / "epgs.local.txt").write_text(
+        "painel|https://painel.test/xmltv.php?username=u&password=segredo"
+        "|country/br\n"
+        "basic|https://u:segredo@painel.test/guide.xml|country/br\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv(
+        "STREAMWORKS_EPG_URLS",
+        "https://epg.env/a.xml?token=segredo https://epg.env/aberto.xml",
+    )
+    output = tmp_path / "saida.m3u"
+
+    with output.open("w", encoding="utf-8") as fh:
+        pip._write_playlist_header(fh, "Lista", "Teste")
+    header = output.read_text(encoding="utf-8")
+
+    assert "segredo" not in header
+    assert (
+        '#EXTM3U url-tvg="https://epg.test/guide.xml,https://epg.env/aberto.xml"'
+        in header
+    )
+    assert "# EPG: https://epg.env/aberto.xml" in header
+    # O guia do servidor e a validação continuam vendo os credenciados.
+    assert len(pip.load_epg_urls()) == 5
+    assert pip.load_epg_urls(["country/br"], publishable=True) == [
+        "https://epg.test/guide.xml"
+    ]
+
+
+def test_load_epg_specs_ignores_empty_environment(project_env, monkeypatch):
+    config = project_env["config"]
+    (config / "epgs.txt").write_text(
+        "guia-tracked|https://epg.test/guide.xml\n", encoding="utf-8"
+    )
+    monkeypatch.setenv("STREAMWORKS_EPG_URLS", "   ")
+
+    assert [spec.url for spec in pip.load_epg_specs()] == ["https://epg.test/guide.xml"]
+
+
 def test_load_epg_specs_deduplicates_local_against_tracked(project_env):
     config = project_env["config"]
     (config / "epgs.txt").write_text(

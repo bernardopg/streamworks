@@ -240,6 +240,23 @@ name|url|group|notes
 - Linhas comentadas com `#` ficam documentadas mas não entram nas playlists
 - Os defaults incluem guias dedicados do Brasil e Portugal, o guia comunitário
   global do iptv-org, Pluto Brasil, M3UPT e o EPG oficial do TDTChannels.
+- A ordem do arquivo é a preferência do guia "agora / a seguir" do Hub e do
+  app: o primeiro guia que cobre um canal vence.
+
+### Guias com credencial
+
+Guia que leva usuário, senha ou token na URL (o `xmltv.php?username=...` de
+um painel Xtream, por exemplo) não vai em `epgs.txt`, que é versionado. Há
+dois lugares para ele:
+
+- `config/epgs.local.txt`, no mesmo formato, ignorado pelo Git;
+- a variável `STREAMWORKS_EPG_URLS` no `.env` do host, com as URLs separadas
+  por espaço numa linha só. Esses guias entram no grupo `env`.
+
+Esses guias alimentam o `/api/guide`, que é baixado pelo servidor, mas **não
+entram no cabeçalho `url-tvg` nem nas linhas `# EPG:` das playlists**: a
+playlist sai da máquina e levaria a conta junto. Na lista de erros do guia
+eles aparecem como "guia privado", sem o host.
 
 ### Exemplos
 

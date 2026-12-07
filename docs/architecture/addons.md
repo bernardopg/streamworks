@@ -1,0 +1,172 @@
+# Addons: provedores externos de catálogo, streams, legendas e servidores
+
+Estado: **desenho aprovado para implementação, nada implementado**. As tarefas
+estão no épico [ADD-00](../../.tasks/addons/ADD-00-addons-platform.md).
+
+O StreamWorks hoje tem um catálogo só: o que o pipeline publica (ao vivo e VOD).
+Este documento define como o usuário acrescenta provedores próprios, do jeito
+que Stremio, Kodi e os players de IPTV (TiviMate, IPTV Smarters e afins)
+permitem, sem transformar o app num executor de código de terceiros.
+
+## O que os apps de referência fazem
+
+| App | Como se estende | O que aproveitamos | O que não copiamos |
+| --- | --- | --- | --- |
+| Stremio | Addon é um serviço HTTP com `manifest.json` e recursos `catalog`, `meta`, `stream` e `subtitles`; instala-se por URL; a coleção de addons segue a conta | O protocolo (subconjunto compatível), a instalação por URL, a ficha com lista de streams por fonte | Catálogo central de addons da comunidade dentro do app |
+| Kodi | Addon é código Python dentro do processo, distribuído por repositórios zip com dependências | Tipos de extensão (vídeo, PVR, legendas, metadados) e a ideia de repositório como lista de addons | Executar código de terceiros no app; skins |
+| Players IPTV (TiviMate, IPTV Smarters, similares) | Não têm addons: aceitam várias listas M3U, contas Xtream Codes, portais Stalker e guias XMLTV | Provedores embutidos de lista, conta e guia, com catch-up e várias listas ao mesmo tempo | Painéis de revenda |
+| Plex, Jellyfin, Emby | Servidor de mídia remoto com API própria | Conectores de servidor remoto (biblioteca, progresso, transcodificação do servidor) | Reimplementar o servidor |
+| Clientes debrid e de torrent (Real-Debrid, AllDebrid, Premiumize, TorBox, TorrServer) | Resolvem um `infoHash` em link HTTPS ou em stream HTTP local | Resolvedor de `infoHash` plugável: debrid primeiro, motor de torrent como alternativa | Busca de torrents embutida |
+
+## Decisões
+
+1. **Addon é um serviço HTTP, nunca código dentro do app.** Vale para o Hub, o
+   PWA e o Android. Motivos: o Android não roda Python, a caixa de 1 GB não
+   aguenta um interpretador, e código de terceiros no processo é o maior risco
+   de segurança dos apps de referência.
+2. **Protocolo compatível com o do Stremio, com extensões nossas.** Um addon
+   que funciona no Stremio instala aqui para `catalog`, `meta`, `stream` e
+   `subtitles`. Extensões ficam em chaves com prefixo `streamworks` e são
+   opcionais: `live` (canais ao vivo com `tvg_id`) e `epg` (agora/a seguir).
+3. **Dois hospedeiros, uma biblioteca de regras.** No modo com servidor, o
+   Control Room guarda os addons e agrega as respostas (o aparelho fala só com
+   o gateway). No modo standalone do Android, o app chama os addons direto. As
+   regras de validação são as mesmas e têm os mesmos vetores de teste nos dois.
+4. **O app não distribui addons de terceiros nem lista de addons.** O usuário
+   instala por URL, QR ou código de pareamento. O que um addon entrega é
+   responsabilidade de quem o instalou; o app mostra esse aviso na instalação.
+5. **Torrent não toca direto no aparelho na primeira versão.** `infoHash` é
+   resolvido no servidor: debrid configurado pelo usuário, ou o motor de torrent
+   do servidor (ADD-08), que expõe HTTP com `Range`. O aparelho só reproduz
+   HTTP. Motor no Android fica para depois de medido na caixa de 1 GB.
+6. **Addon do Kodi não roda aqui.** A ponte com o Kodi continua sendo a
+   existente (`docs/integrations/kodi.md`): M3U e XMLTV publicados e "abrir no
+   Kodi". Um addon de vídeo do Kodi para o StreamWorks é tarefa à parte (ADD-13).
+
+## Contrato
+
+### Manifesto
+
+`GET <base>/manifest.json`, até 256 KiB, JSON UTF-8. Campos lidos:
+
+| Campo | Regra |
+| --- | --- |
+| `id` | obrigatório, `[A-Za-z0-9._-]{3,128}`; identifica o addon na instalação e no cache |
+| `version` | obrigatório, semver |
+| `name`, `description`, `logo` | texto limitado (80 / 500 caracteres); `logo` só `https` |
+| `resources` | lista de `catalog`, `meta`, `stream`, `subtitles`, na forma curta ou com `types` e `idPrefixes` |
+| `types` | `movie`, `series`, `channel`, `tv`; tipo desconhecido é ignorado, não reprova |
+| `catalogs` | `type`, `id`, `name`, `extra` (`search`, `genre`, `skip`) |
+| `idPrefixes` | filtra para qual id o addon é consultado (`tt`, `tmdb:`, próprio) |
+| `behaviorHints` | `configurable`, `configurationRequired`, `adult`, `p2p` |
+| `streamworks.live`, `streamworks.epg` | extensões opcionais (abaixo) |
+
+Manifesto inválido não instala. Mudança de `id` numa atualização é tratada
+como addon novo.
+
+### Recursos
+
+| Recurso | Caminho | Resposta lida |
+| --- | --- | --- |
+| Catálogo | `/catalog/{type}/{id}.json`, `/catalog/{type}/{id}/{extra}.json` | `metas[]`: `id`, `type`, `name`, `poster`, `posterShape`, `releaseInfo`, `genres`, `description` |
+| Ficha | `/meta/{type}/{id}.json` | `meta` com `videos[]` (`id`, `title`, `season`, `episode`, `released`, `thumbnail`) |
+| Streams | `/stream/{type}/{id}.json` | `streams[]`, um dos campos: `url`, `infoHash` (+ `fileIdx`, `sources`), `externalUrl`, `ytId`; mais `name`, `title`/`description`, `subtitles[]`, `behaviorHints` (`notWebReady`, `bingeGroup`, `proxyHeaders.request`, `videoSize`, `filename`) |
+| Legendas | `/subtitles/{type}/{id}.json` | `subtitles[]`: `id`, `url`, `lang` |
+| Ao vivo (extensão) | `/streamworks/live.json` | `channels[]`: `id`, `name`, `logo`, `group`, `tvg_id`, `streams[]` |
+| Guia (extensão) | `/streamworks/epg/{ids}.json` | mesmo formato de `/api/guide` (`now`, `next`) |
+
+Tratamento de cada tipo de stream:
+
+| Stream | Tratamento |
+| --- | --- |
+| `url` (HTTP, HLS, DASH) | toca no player nativo; `proxyHeaders.request` passa por `StreamHeaders.sanitize` (mesma lista de cabeçalhos permitidos do catálogo) |
+| `infoHash` | vai ao resolvedor (ADD-07/ADD-08); sem resolvedor, aparece desabilitado com o motivo |
+| `externalUrl` | abre fora do app (navegador ou app do sistema), com confirmação |
+| `ytId` | abre no app do YouTube quando existir; senão é ocultado |
+
+### Onde ficam os dados
+
+| Modo | Registro de addons | Segredos |
+| --- | --- | --- |
+| Com servidor | SQLite `data/addons.db` (addon, URL, manifesto, ordem, estado, saúde) | URL de addon com token e chaves debrid são segredo: mesma guarda de CFG-03, nunca em log, API ou HTML |
+| Standalone (Android) | arquivo no armazenamento interno do app | `EncryptedSharedPreferences`/Keystore, como a credencial do catálogo |
+
+### API do Control Room (modo com servidor)
+
+Todas atrás do bearer do aparelho quando chegam pelo gateway.
+
+| Rota | Função |
+| --- | --- |
+| `GET /api/addons` | lista instalados, sem URL de configuração nem segredo |
+| `POST /api/addons` | instala por URL (controle); `PATCH`/`DELETE /api/addons/{id}` habilita, ordena, remove |
+| `GET /api/addons/catalogs` | fileiras disponíveis (addon, tipo, id, nome) |
+| `GET /api/addons/catalog/{addon}/{type}/{id}` | uma fileira, paginada, com cache |
+| `GET /api/addons/meta/{type}/{id}` | ficha: primeiro addon que responder, na ordem do usuário |
+| `GET /api/addons/streams/{type}/{id}` | streams de todos os addons habilitados, em paralelo, com prazo por addon; cada item diz de qual addon veio |
+| `GET /api/addons/subtitles/{type}/{id}` | legendas agregadas |
+| `POST /api/addons/resolve` | resolve `infoHash` em URL tocável (debrid ou motor de torrent) |
+
+## Segurança
+
+- **SSRF:** o Control Room busca URLs que o usuário digitou. Só `https` (ou
+  `http` para hosts explicitamente permitidos pelo dono), sem redirecionamento
+  para outra origem, resolução de DNS conferida contra faixas privadas,
+  loopback, link-local e o tailnet, a menos que o host esteja na lista de
+  permitidos. O aparelho em modo standalone aplica a mesma regra.
+- **Limites:** prazo por addon (5 s catálogo, 10 s streams), tamanho por
+  resposta (256 KiB manifesto, 2 MiB demais), no máximo 32 addons, 500 itens por
+  página, 200 streams por título.
+- **Sem execução:** nada de `eval`, WebView com a página do addon ou HTML do
+  addon renderizado. A configuração (`/configure`) abre no navegador do sistema
+  e volta por URL/QR.
+- **Texto de addon é dado:** nomes e descrições são texto puro, com limite e
+  sem marcação.
+- **Cabeçalhos:** só os permitidos por `StreamHeaders`; `Authorization`,
+  `Host` e `Cookie` de outra origem nunca são repassados.
+- **Privacidade:** o app avisa que o addon vê o IP de quem consulta (o do
+  servidor no modo com servidor) e o id do título pedido. Com `p2p`, avisa que
+  o IP do servidor entra no enxame.
+- **Adulto:** addon com `behaviorHints.adult` fica oculto até o dono liberar.
+
+## Limites legais e de produto
+
+O sistema é neutro quanto ao conteúdo, como um navegador ou um cliente de
+torrent. O projeto não publica, recomenda nem embute addons de terceiros, e a
+documentação e os testes usam só addons sintéticos. Fontes que a operadora ou
+a lei bloqueiam não ganham contorno no app.
+
+## Componentes a construir
+
+| # | Componente | Onde | Tarefa |
+| --- | --- | --- | --- |
+| 1 | Contrato, validador de manifesto e vetores de teste | `src/addons/`, `apps/android/.../addons/` | ADD-01 |
+| 2 | Registro, instalação, saúde e cache no servidor | Control Room, `data/addons.db` | ADD-02 |
+| 3 | Agregador de catálogo, ficha, streams e legendas | Control Room, gateway | ADD-03 |
+| 4 | Tela de Addons e fileiras no Hub/PWA | `apps/hub` | ADD-04 |
+| 5 | Addons no Android e na TV (com servidor e standalone), instalação por QR/código | `apps/android` | ADD-05 |
+| 6 | Seletor de streams e legendas externas no player | Hub e Android | ADD-06 |
+| 7 | Resolvedores debrid | Control Room | ADD-07 |
+| 8 | Motor de torrent no servidor (HTTP com `Range`) | contêiner próprio | ADD-08 |
+| 9 | Provedores embutidos: lista M3U, conta Xtream Codes, portal Stalker, guia XMLTV | Android standalone e Control Room | ADD-09 |
+| 10 | Servidores remotos: Jellyfin/Emby, Plex, WebDAV e SMB (NAS) | Control Room e Android | ADD-10 |
+| 11 | Progresso e listas: Trakt/SIMKL e sincronização entre aparelhos | Control Room, Hub, Android | ADD-11 |
+| 12 | SDK e addon de exemplo (o próprio catálogo do StreamWorks como addon) | `tools/addon-sdk/`, docs | ADD-12 |
+| 13 | Ponte com o Kodi: addon de vídeo que consome o StreamWorks | repositório do addon | ADD-13 |
+| 14 | Testes de contrato, fuzzing, E2E e documentação de uso | tudo | ADD-14 |
+
+Ordem: 1 → 2 → 3 → 5 e 4 → 6 → 9 → 7 → 8 → 10 → 11 → 12 → 13, com a 14
+acompanhando cada uma. O caminho mínimo útil é 1, 2, 3, 5 e 6: instalar um
+addon por URL e tocar um stream `url` dele na TV.
+
+## Dependências e pré-requisitos
+
+- **CFG-03** (segredos fora de texto cru) antes de ADD-07, que guarda chaves debrid.
+- **UX-06** (página de detalhes) e **UX-08** (player) definem onde o seletor de
+  streams e as legendas aparecem; ADD-06 usa esses componentes.
+- **ATV-11** (texto com o D-pad) antes da instalação por URL na TV; o
+  pareamento por QR/código dispensa digitar a URL no controle.
+- Motor de torrent: o homelab é x86-64-v1 (Phenom II, sem SSSE3/SSE4.1) com
+  pouca memória; o binário precisa ser testado lá, com `mem_limit`, ou rodar na
+  máquina de cálculo. Disco de cache no SSD, não nos HDDs SMR do NAS.
+- Media3: legendas externas entram por `MediaItem.SubtitleConfiguration`;
+  conferir WebVTT e SRT no Android 7.

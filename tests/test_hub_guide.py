@@ -66,6 +66,9 @@ def make_index(urls, fetch, *, wanted=("globo.br",), clock=lambda: NOW):
         ("2026110115", None),
         ("2026x101150000 +0000", None),
         ("20261101150000 +zz", None),
+        ("20261101160000 +01:00", NOW),
+        ("20261101150000 Z", NOW),
+        ("20261301150000 +0000", None),
     ],
 )
 def test_parse_xmltv_time(value, expected) -> None:
@@ -113,7 +116,14 @@ def test_first_guide_wins_and_bad_guides_are_reported() -> None:
     )
     index.rebuild()
     assert index.lookup(["globo.br"])["globo.br"]["now"]["title"] == "Jornal da Tarde"
-    assert index.status()["errors"] == ["quebrado.test: OSError"]
+    # O guia com credencial na URL não mostra nem o host.
+    assert index.status()["errors"] == ["guia privado: OSError"]
+
+
+def test_safe_host_hides_credentialed_guides() -> None:
+    assert hub_guide._safe_host("https://u:p@painel.test/guia.xml") == "guia privado"
+    assert hub_guide._safe_host("https://epg.test/guia.xml.gz") == "epg.test"
+    assert hub_guide._safe_host("guia.xml") == "guia"
 
 
 def test_lookup_between_programmes_and_before_first() -> None:
@@ -132,6 +142,293 @@ def test_without_catalog_ids_every_channel_is_indexed() -> None:
     index, _ = make_index(["u"], lambda _u: XMLTV, wanted=())
     index.rebuild()
     assert "Outro.br" in index.lookup(["Outro.br"])
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("TyC Sports.ar", "tycsportsar"),
+        ("TyCSports.ar", "tycsportsar"),
+        ("BR - HBO Family HD", "brhbofamily"),
+        ("Música Ação [FHD]", "musicaacao"),
+        ("TV", ""),
+        ("", ""),
+    ],
+)
+def test_guide_key(text, expected) -> None:
+    assert hub_guide.guide_key(text) == expected
+
+
+ALIAS_XMLTV = b"""<?xml version="1.0" encoding="UTF-8"?>
+<tv>
+  <channel id="TyCSports.ar"><display-name>TyC Sports</display-name></channel>
+  <channel id="CAAJ3400006QE"><display-name>The Red Green Channel</display-name></channel>
+  <channel id="Canal5.sv"><display-name>Canal 5</display-name></channel>
+  <channel id="Vazio.br"><display-name>Canal Vazio</display-name></channel>
+  <channel id=""><display-name>Sem id</display-name></channel>
+  <programme channel="TyCSports.ar" start="20261101140000 +0000" stop="20261101160000 +0000">
+    <title>Futebol</title>
+  </programme>
+  <programme channel="CAAJ3400006QE" start="20261101140000 +0000" stop="20261101160000 +0000">
+    <title>Red Green</title>
+  </programme>
+  <programme channel="Canal5.sv" start="20261101140000 +0000" stop="20261101160000 +0000">
+    <title>Noticiero</title>
+  </programme>
+  <programme channel="SemDeclaracao.br" start="20261101140000 +0000" stop="20261101160000 +0000">
+    <title>Sem channel</title>
+  </programme>
+  <programme channel="" start="20261101140000 +0000" stop="20261101160000 +0000">
+    <title>Sem canal</title>
+  </programme>
+</tv>
+"""
+
+
+def test_lookup_matches_catalog_ids_by_normalized_key() -> None:
+    index, _ = make_index(
+        ["u"],
+        lambda _u: ALIAS_XMLTV,
+        wanted=(
+            "tyc sports.ar",
+            "theredgreenchannel",
+            "canal5.mx",
+            "sem declaracao.br",
+            "canalvazio",
+        ),
+    )
+    index.rebuild()
+
+    guide = index.lookup(
+        [
+            "TyC Sports.ar",
+            "theredgreenchannel",
+            "canal5.mx",
+            "Sem Declaracao.br",
+            "canalvazio",
+        ]
+    )
+
+    # A resposta volta na chave que o cliente mandou.
+    assert guide["TyC Sports.ar"]["now"]["title"] == "Futebol"
+    # Casou pelo display-name: o id do guia é um código opaco.
+    assert guide["theredgreenchannel"]["now"]["title"] == "Red Green"
+    # Programa de canal sem <channel> declarado casa pelo próprio id.
+    assert guide["Sem Declaracao.br"]["now"]["title"] == "Sem channel"
+    # País diferente não casa, e canal sem programa não vira apelido.
+    assert "canal5.mx" not in guide and "canalvazio" not in guide
+    assert index.status()["channels"] == 3
+
+
+def test_parse_skips_dates_of_channels_outside_the_catalog(monkeypatch) -> None:
+    parsed: list[str] = []
+    real = hub_guide.parse_xmltv_time
+    monkeypatch.setattr(
+        hub_guide,
+        "parse_xmltv_time",
+        lambda value: (parsed.append(value), real(value))[1],
+    )
+
+    found = hub_guide.parse_xmltv(
+        io.BytesIO(ALIAS_XMLTV),
+        {"tycsports.ar"},
+        window_start=NOW - 7200,
+        window_end=NOW + 7200,
+    )
+
+    assert set(found) == {"tycsports.ar"}
+    assert len(parsed) == 2  # início e fim do único programa aceito
+
+
+def test_all_guides_failing_retries_sooner() -> None:
+    clock = {"now": NOW}
+    calls: list[str] = []
+
+    def fetch(url):
+        calls.append(url)
+        if clock["now"] == NOW:
+            raise OSError("sem rede")
+        return XMLTV
+
+    index, started = make_index(["a", "b"], fetch, clock=lambda: clock["now"])
+    index.ensure_fresh()
+    assert index.status()["errors"] == ["guia: OSError", "guia: OSError"]
+    assert index.status()["channels"] == 0
+
+    clock["now"] = NOW + hub_guide.RETRY_SECONDS - 1
+    index.ensure_fresh()
+    assert len(started) == 1  # ainda dentro da espera curta
+    clock["now"] = NOW + hub_guide.RETRY_SECONDS
+    index.ensure_fresh()
+    assert len(started) == 2 and index.status()["channels"] == 1
+
+    clock["now"] += hub_guide.RETRY_SECONDS  # com guia indexado volta às 6 h
+    index.ensure_fresh()
+    assert len(started) == 2
+
+
+def test_parallel_fetch_keeps_declared_preference_and_reports_bad_xml() -> None:
+    urls = [f"https://g{i}.test/x.xml" for i in range(1, 7)]
+
+    def fetch(url):
+        if "g1." in url:
+            return b"<tv><programme"
+        return XMLTV.replace(b"Jornal", f"Guia {url[9]}".encode())
+
+    index, _ = make_index(urls, fetch)
+    index.rebuild()
+
+    assert index.lookup(["globo.br"])["globo.br"]["now"]["title"] == "Guia 2 da Tarde"
+    assert index.status()["errors"] == ["g1.test: ParseError"]
+
+
+def test_prebuilt_snapshot_is_adopted_instead_of_building(tmp_path) -> None:
+    playlist = tmp_path / "functional.m3u"
+    playlist.write_text(
+        '#EXTM3U\n#EXTINF:-1 tvg-id="Globo.br" group-title="Brasil",Globo\n'
+        "http://stream.test/1\n"
+        '#EXTINF:-1 tvg-id="" group-title="Brasil",Sem id\nhttp://stream.test/2\n'
+        "#EXTINF:-1,Sem atributo\nhttp://stream.test/3\n",
+        encoding="utf-8",
+    )
+    output = tmp_path / "guide" / "index.json.gz"
+
+    status = hub_guide.build_snapshot(
+        playlist,
+        output,
+        urls=lambda: ["https://quebrado.test/x.xml", "https://epg.test/a.xml"],
+        fetch=lambda url: (
+            XMLTV if "epg.test" in url else (_ for _ in ()).throw(OSError("off"))
+        ),
+        clock=lambda: NOW,
+    )
+    assert status["channels"] == 1 and status["errors"] == ["quebrado.test: OSError"]
+    built_at = hub_guide.read_snapshot(output).built_at
+
+    # O servidor adota o arquivo e não baixa nem monta nada.
+    clock = {"now": NOW}
+    fetched: list[str] = []
+    started: list[object] = []
+    index = hub_guide.GuideIndex(
+        lambda: ["https://epg.test/a.xml"],
+        lambda: ["globo.br"],
+        fetch=lambda url: (fetched.append(url), XMLTV)[1],
+        clock=lambda: clock["now"],
+        start_thread=lambda target: (started.append(target), target()),
+        snapshot_path=output,
+    )
+    hub_guide.os.utime(output, (built_at, built_at))
+    clock["now"] = built_at + 60
+    index.ensure_fresh()
+    index.ensure_fresh()  # mesmo mtime: não relê
+    assert started == [] and fetched == []
+    assert index.status()["channels"] == 1
+    assert index.status()["errors"] == ["quebrado.test: OSError"]
+    assert index.status()["built_at"] == int(built_at)
+
+    # Índice velho (máquina de cálculo fora do ar): o servidor volta a montar.
+    clock["now"] = built_at + hub_guide.SNAPSHOT_MAX_AGE_SECONDS
+    index.ensure_fresh()
+    assert len(started) == 1 and fetched == ["https://epg.test/a.xml"]
+    assert index.status()["built_at"] == int(clock["now"])
+
+    # Um arquivo mais antigo do que o índice local não o substitui.
+    hub_guide.os.utime(output, (built_at + 5, built_at + 5))
+    index.ensure_fresh()
+    assert index.status()["built_at"] == int(clock["now"])
+
+
+def test_snapshot_keeps_previous_file_when_nothing_was_indexed(tmp_path) -> None:
+    playlist = tmp_path / "functional.m3u"
+    playlist.write_text('#EXTINF:-1 tvg-id="globo.br",Globo\nhttp://s/1\n')
+    output = tmp_path / "index.json.gz"
+    output.write_bytes(b"anterior")
+
+    status = hub_guide.build_snapshot(
+        playlist,
+        output,
+        urls=lambda: ["https://epg.test/a.xml"],
+        fetch=lambda _url: (_ for _ in ()).throw(OSError("off")),
+    )
+
+    assert status["channels"] == 0
+    assert output.read_bytes() == b"anterior"
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        b"nao e gzip",
+        gzip.compress(b"nao e json"),
+        gzip.compress(b'{"schema": "outro/v1"}'),
+        gzip.compress(b'{"schema": "streamworks-guide/v1", "built_at": 1}'),
+        gzip.compress(
+            b'{"schema": "streamworks-guide/v1", "built_at": 1, "errors": [],'
+            b' "aliases": {}, "programmes": {"a": [[1, 2]]}}'
+        ),
+        gzip.compress(b"[1, 2]"),
+    ],
+)
+def test_invalid_snapshot_falls_back_to_local_build(tmp_path, content) -> None:
+    path = tmp_path / "index.json.gz"
+    path.write_bytes(content)
+    assert hub_guide.read_snapshot(path) is None
+    started: list[object] = []
+    index = hub_guide.GuideIndex(
+        lambda: ["u"],
+        lambda: ["globo.br"],
+        fetch=lambda _u: XMLTV,
+        clock=lambda: NOW,
+        start_thread=lambda target: (started.append(target), target()),
+        snapshot_path=path,
+    )
+    index.ensure_fresh()
+    assert len(started) == 1 and index.status()["channels"] == 1
+    # Sem arquivo também monta sozinho.
+    missing = hub_guide.GuideIndex(
+        lambda: ["u"],
+        lambda: ["globo.br"],
+        fetch=lambda _u: XMLTV,
+        clock=lambda: NOW,
+        start_thread=lambda target: target(),
+        snapshot_path=tmp_path / "ausente.json.gz",
+    )
+    missing.ensure_fresh()
+    assert missing.status()["channels"] == 1
+
+
+def test_build_command_writes_index_and_reports(tmp_path, monkeypatch, capsys) -> None:
+    import iptv_pipeline
+
+    playlist = tmp_path / "functional.m3u"
+    playlist.write_text('#EXTINF:-1 tvg-id="globo.br",Globo\nhttp://s/1\n')
+    output = tmp_path / "index.json.gz"
+    urls = ["https://quebrado.test/x.xml", "https://epg.test/a.xml"]
+    monkeypatch.setattr(iptv_pipeline, "load_epg_urls", lambda: urls)
+    monkeypatch.setattr(
+        hub_guide,
+        "download_guide",
+        lambda url, _agent: (
+            XMLTV if "epg.test" in url else (_ for _ in ()).throw(OSError("off"))
+        ),
+    )
+    real_build = hub_guide.build_snapshot
+    monkeypatch.setattr(
+        hub_guide,
+        "build_snapshot",
+        lambda *args, **kwargs: real_build(*args, **kwargs, clock=lambda: NOW),
+    )
+    arguments = ["build", "--playlist", str(playlist), "--output", str(output)]
+
+    assert hub_guide.main(arguments) == 0
+    assert hub_guide.read_snapshot(output) is not None
+    out = capsys.readouterr().out
+    assert "guia: 1 canais indexados" in out
+    assert "1 guias com erro (quebrado.test: OSError)" in out
+
+    monkeypatch.setattr(iptv_pipeline, "load_epg_urls", lambda: [])
+    assert hub_guide.main(arguments) == 1
+    assert "0 guias com erro\n" in capsys.readouterr().out
 
 
 def test_download_guide_limits_size(monkeypatch) -> None:

@@ -9,6 +9,23 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Adicionado
 
+- Android TV: as teclas `INFO` e `GUIDE` abrem o painel do canal no player,
+  com categoria, qualidade, fonte, posição na lista e o programa de agora e o
+  seguinte. O guia vem do servidor por `/catalog/api/guide`, que pelo gateway
+  exige o bearer do aparelho, como o Cinema e as Estatísticas.
+- Android TV: teclado do próprio app na busca do catálogo e do Cinema. Em
+  caixas sem teclado Leanback o teclado de toque do sistema não se opera pelo
+  D-pad, e não havia como digitar com o controle.
+- Pipeline: `STREAMWORKS_EPG_URLS` no `.env` do host acrescenta guias XMLTV
+  (URLs separadas por espaço) sem gravar a credencial em arquivo de `config/`.
+  Eles entram no grupo `env`, fora dos perfis que escolhem `epg_groups`.
+
+- Planejamento: desenho da plataforma de addons
+  (`docs/architecture/addons.md`) e épico ADD-00 com 14 tarefas: addons por
+  URL em protocolo compatível com o do Stremio, listas M3U e contas Xtream do
+  usuário, servidores remotos, debrid e motor de torrent no servidor. Nada
+  disso está implementado.
+
 - Android: tela Estatísticas (último run, histórico, etapas e saúde das
   fontes, só leitura) no lugar de Operações; o app não dispara mais operações
   do pipeline nem guarda token de controle.
@@ -42,8 +59,50 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   `tailscale serve`) passam a conectar. Certificado recusado tem mensagem
   própria.
 
+### Segurança
+
+- Playlists: o cabeçalho `url-tvg` e as linhas `# EPG:` não levam mais guia
+  com credencial na URL (usuário e senha, `password=`, `token=` e afins), venha
+  ele de `config/epgs.local.txt` ou de `STREAMWORKS_EPG_URLS`. Antes a conta do
+  guia saía junto com a playlist. O guia do Hub e do app (`/api/guide`) segue
+  usando esses guias, porque quem os baixa é o servidor.
+
 ### Corrigido
 
+- Guia (`/api/guide`): montar o índice com as 60 fontes XMLTV levava cerca
+  de 15 min com um núcleo do homelab preso, porque as datas de todos os programas eram
+  convertidas com `strptime` antes de saber se o canal interessava. O canal
+  agora é decidido primeiro e as datas têm caminho rápido: 273 s de CPU viram
+  32 s na máquina de desenvolvimento. Os downloads saem quatro por vez.
+- Guia: canal sem `tvg-id` idêntico ao do XMLTV casa pela chave normalizada do
+  id ou do `display-name`. Com o catálogo de 2026-12-06, as entradas com guia
+  passaram de 6.542 para 9.837.
+- Guia: quando todos os guias falham, a nova tentativa vem em 15 min, não em
+  6 h.
+- Guia: o índice passa a ser montado na máquina de cálculo (job `guide`, a
+  cada 6 h) e publicado em `data/guide/index.json.gz`. O host de publicação só
+  carrega o arquivo: mesmo com o parse mais rápido, o Phenom do homelab levava
+  13 min para montá-lo. Sem arquivo recente, o control-room monta sozinho.
+- Bot do Telegram: `/agenda` e o "Próximo agendado" mostravam o cron do
+  contêiner (daily à 00:00), mas na máquina de cálculo quem agenda são os
+  timers do systemd (daily às 04:00). `laptop_job.sh` grava a agenda real em
+  `data/run-state/schedule.json`.
+- Bot do Telegram: run morto sem estado final (queda de energia, disco
+  removido) ficava "running" para sempre e ninguém era avisado. O bot fecha o
+  run como `interrupted` e manda um aviso.
+- Site: caminho ou variável longa em `code` no meio do texto empurrava a
+  página para o lado no celular em quatro páginas da documentação.
+- Bot do Telegram: `/logs` com muitas linhas perdia as mais novas no corte de
+  4096 caracteres; botão de quarentena ou bloqueio com nome acima de 64 bytes
+  era cortado e falhava; toque em botão de mensagem antiga executava a ação e
+  não respondia; `/catalog` mostrava "Modo: ? (?)" sem o ponteiro ativo.
+
+- Android: no tier `LOW` (caixas de 1 GB) o placeholder de carregamento é
+  uma cor sólida; o brilho animado redesenhava cada cartão a cada quadro
+  enquanto o catálogo carregava.
+- Testes: lógica do guia, do teclado da TV e a decodificação completa das
+  estatísticas cobertas na JVM. O Android unitário tinha caído para 22,11%,
+  abaixo do piso de 22,4% do workflow `Coverage`.
 - Android: as iniciais de reserva do logo ignoram palavras que começam com
   pontuação ("ESPN (1080p)" aparecia como "E(") e a contagem de variantes
   diz "1 fonte" em vez de "1 fonte(s)".
@@ -88,6 +147,14 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   cuja API quebraria o empacotamento.
 
 ### Alterado
+
+- Saúde do catálogo: o aviso de falha de fetch passa a valer só pela
+  proporção, a partir de 3% das fontes. Antes bastavam 3 falhas em número
+  absoluto, e com cerca de 1,8 mil fontes o catálogo aparecia "degradado" todo
+  dia no Hub, no bot e no watchdog. O crítico continua em 3 falhas e 10%.
+- Bot do Telegram: o andamento de um run é uma mensagem só, editada a cada
+  10 min, em vez de uma mensagem nova por atualização (eram cerca de 80 por
+  dia). O aviso de processo sem avanço continua sendo mensagem nova.
 
 - Android: Cinema refeito para TV e celular. Grade de pôsteres com rolagem
   contínua, ficha com fundo, sinopse e "Assistir" já focado, episódios sem

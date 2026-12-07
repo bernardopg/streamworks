@@ -516,7 +516,7 @@ class TestLiveEndpointsContract:
             )
 
     def test_gateway_app_reads_require_catalog_token(self, monkeypatch):
-        """VOD e estatísticas pelo gateway (Funnel) exigem o bearer do aparelho.
+        """VOD, estatísticas e guia pelo gateway exigem o bearer do aparelho.
 
         Os títulos de VOD trazem URLs de stream com credencial da fonte; na LAN
         o Hub continua lendo sem token.
@@ -525,10 +525,13 @@ class TestLiveEndpointsContract:
         monkeypatch.setattr(crs, "CATALOG_READ_TOKENS", ("valid-token",))
         monkeypatch.setattr(crs, "shutil_which", lambda _binary: None)
         monkeypatch.setattr(crs, "kodi_status", lambda: {"kodi_binary": ""})
+        monkeypatch.setattr(
+            crs, "_guide_payload", lambda _store, ids: {"ok": True, "guide": {}}
+        )
         gateway = {crs.GATEWAY_HEADER: "1"}
 
         with server_for() as (port, _):
-            for path in ("/api/vod/movies?limit=1", "/api/stats"):
+            for path in ("/api/vod/movies?limit=1", "/api/stats", "/api/guide?ids=a"):
                 status, _, body = request(port, "GET", path, extra=gateway)
                 assert status == 401, path
                 assert b"credencial de catalogo" in body

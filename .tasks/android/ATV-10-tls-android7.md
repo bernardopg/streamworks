@@ -1,14 +1,14 @@
 ---
 id: ATV-10
 title: "HTTPS do servidor no Android 7.x: raízes Let's Encrypt embarcadas"
-status: In Progress
+status: Done
 assignee: bernardopg
 parent: ATV-00
 priority: High
 milestone: M4
 tags: [android, tv, network, tls]
 related_tasks: [ATV-07]
-last_updated: 2026-12-05
+last_updated: 2026-12-06
 ---
 ## Descrição
 
