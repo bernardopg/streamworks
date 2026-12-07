@@ -146,6 +146,10 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Alterado
 
+- Saúde do catálogo: o aviso de falha de fetch passa a valer só pela
+  proporção, a partir de 3% das fontes. Antes bastavam 3 falhas em número
+  absoluto, e com cerca de 1,8 mil fontes o catálogo aparecia "degradado" todo
+  dia no Hub, no bot e no watchdog. O crítico continua em 3 falhas e 10%.
 - Bot do Telegram: o andamento de um run é uma mensagem só, editada a cada
   10 min, em vez de uma mensagem nova por atualização (eram cerca de 80 por
   dia). O aviso de processo sem avanço continua sendo mensagem nova.

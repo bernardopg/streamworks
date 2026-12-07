@@ -11466,7 +11466,10 @@ def _performance_summary(
             "source_fetch_failures",
             f"{fetch_failed}/{fetch_total} fontes falharam no fetch",
         )
-    elif fetch_failed and (fetch_failed >= 3 or fetch_fail_pct >= 3):
+    elif fetch_fail_pct >= 3:
+        # Só a proporção conta: com ~1,8 mil fontes (a maioria descoberta
+        # automaticamente) sempre há mais de 3 falhas, e o aviso por número
+        # absoluto deixava o catálogo "degradado" todos os dias.
         add_alert(
             "warning",
             "source_fetch_failures",

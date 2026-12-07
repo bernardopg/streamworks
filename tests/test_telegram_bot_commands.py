@@ -26,6 +26,9 @@ def bot(tmp_path: Path, monkeypatch):
     (tmp_path / "logs").mkdir()
     monkeypatch.setenv("STREAMWORKS_ROOT", str(tmp_path))
     monkeypatch.setenv("STREAMWORKS_PIPELINE_LOCK", str(tmp_path / "pipeline.lock"))
+    # Sem isto o lock do VOD cai em /run/lock, ilegível fora do contêiner, e o
+    # bot recorre ao pgrep: os testes falhavam com um VOD real rodando no host.
+    monkeypatch.setenv("STREAMWORKS_VOD_LOCK", str(tmp_path / "vod.lock"))
     sys.modules.pop("telegram_bot", None)
     module = importlib.import_module("telegram_bot")
     yield module
