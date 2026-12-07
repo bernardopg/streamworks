@@ -21,6 +21,7 @@ import shotCinema from "../../../docs/assets/screenshots/hub-cinema.png";
 import shotFilme from "../../../docs/assets/screenshots/hub-filme.png";
 import shotAoVivo from "../../../docs/assets/screenshots/hub-ao-vivo.png";
 import shotAndroid from "../../../docs/assets/screenshots/android-player.png";
+import shotAndroidTv from "../../../docs/assets/screenshots/android-tv-inicio.png";
 import shotPwa from "../../../docs/assets/screenshots/pwa-celular-inicio.png";
 import mockTelas from "../../../docs/assets/mockups/todas-as-telas.webp";
 import mockHub from "../../../docs/assets/mockups/hub-desktop.webp";
@@ -138,6 +139,13 @@ const shots = [
     alt: "App Android tocando um canal ao vivo, com a lista de fontes disponíveis",
     caption: "O app Android nativo tocando ao vivo, com as fontes alternativas a um toque.",
     phone: true,
+  },
+  {
+    id: "android-tv",
+    tab: "Na TV",
+    src: shotAndroidTv,
+    alt: "Tela inicial do app Android na TV, com o canal em destaque focado pelo controle remoto",
+    caption: "Na TV, tudo pelo controle remoto: foco visível, teclado próprio na busca e o guia de programação no player.",
   },
   {
     id: "pwa",
@@ -408,7 +416,7 @@ const inlineCode = (text: string) =>
       <p class="eyebrow">Capturas reais</p>
       <h2>Do player à control room</h2>
       <p>
-        Telas do Hub desktop, do app Android num Moto G7 e da PWA no iPhone, com o catálogo de verdade. A control room
+        Telas do Hub desktop, do app Android num Moto G7 e numa caixa de TV, e da PWA no iPhone, com o catálogo de verdade. A control room
         fecha a galeria: é onde se vê o pipeline que alimenta tudo isso.
       </p>
     </header>

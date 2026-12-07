@@ -90,6 +90,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Bot do Telegram: run morto sem estado final (queda de energia, disco
   removido) ficava "running" para sempre e ninguém era avisado. O bot fecha o
   run como `interrupted` e manda um aviso.
+- Site: caminho ou variável longa em `code` no meio do texto empurrava a
+  página para o lado no celular em quatro páginas da documentação.
 - Bot do Telegram: `/logs` com muitas linhas perdia as mais novas no corte de
   4096 caracteres; botão de quarentena ou bloqueio com nome acima de 64 bytes
   era cortado e falhava; toque em botão de mensagem antiga executava a ação e

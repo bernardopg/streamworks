@@ -86,6 +86,46 @@ Escopo das correções, pendências e aceitação física em
 e caixas de TV com 1 GB têm plano próprio em
 [Android 7+ e Android TV](android-tv-plan.md).
 
+## Android TV
+
+Na TV o app abre em modo de controle remoto: o foco anda pelo D-pad, com
+contorno no item focado, e nada depende de toque. Ele entra pelo launcher
+Leanback e roda a partir do Android 7.0, inclusive em caixas de 1 GB.
+
+<p align="center">
+  <img src="../assets/screenshots/android-tv-inicio.png" alt="Tela inicial do app na TV, com o canal em destaque focado pelo controle remoto" width="48%" />
+  <img src="../assets/screenshots/android-tv-busca.png" alt="Busca na TV com o teclado do próprio app e os resultados para cnn" width="48%" />
+</p>
+<p align="center">
+  <img src="../assets/screenshots/android-tv-guia.png" alt="Painel do canal no player da TV, com o programa de agora, a barra de progresso e o próximo" width="48%" />
+</p>
+
+| Tecla | No player |
+| --- | --- |
+| OK | mostra os controles |
+| Esquerda / direita | busca, quando o conteúdo permite |
+| Cima / baixo, `CH+` / `CH-`, próxima / anterior | troca de canal |
+| Play/pause, play, pause, avançar, retroceder | o que o nome diz |
+| `MENU` | ajustes: fonte, áudio e legenda |
+| `INFO` | painel do canal |
+| Voltar | fecha o painel, depois os controles, depois o player |
+
+- **Painel do canal:** categoria, qualidade, fonte em uso, posição na lista
+  e o programa de agora e o seguinte. Some sozinho em 8 s. O guia vem do
+  servidor (`/catalog/api/guide`, com o bearer do aparelho); sem servidor ou
+  sem guia para o canal, o painel mostra só a identificação.
+- **Busca:** o catálogo e o Cinema usam um teclado do próprio app. Em caixas
+  sem teclado Leanback, o teclado de toque do sistema não se opera pelo D-pad.
+- **`GUIDE`:** o app também a aceita, mas em várias ROMs de TV ela é tecla
+  global do sistema e nunca chega ao app. Na caixa de teste só `INFO` abre o
+  painel.
+- **Aparelhos fracos:** fundos com desfoque e o brilho animado dos
+  carregamentos são trocados por versões estáticas.
+
+O endereço e o token do servidor ainda são digitados no campo de texto do
+sistema; em caixa sem teclado Leanback, use um teclado USB ou o `adb`.
+Histórico das decisões em [Android 7+ e Android TV](android-tv-plan.md).
+
 ## Stack
 
 - Kotlin, Jetpack Compose e Material 3.

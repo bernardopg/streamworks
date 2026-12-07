@@ -445,3 +445,7 @@ pre code { padding: 0; border: 0; background: none; color: #d6f5dc; font-size: i
   .reveal { opacity: 1; transform: none; }
   .hero-shot .frame { transform: none; }
 }
+
+/* Caminho ou variável longa em `code` no meio do texto não quebrava e
+   empurrava a página para o lado no celular. */
+.prose :not(pre) > code { overflow-wrap: anywhere; }
