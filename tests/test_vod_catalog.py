@@ -20,8 +20,10 @@ import sqlite3
 from pathlib import Path
 
 from iptv_pipeline import Entry
+import pytest
+
 from iptv_vod import build_vod_database
-from iptv_vod_catalog import VOD_SNAPSHOT_CONTRACT, VodCatalog, _fold
+from iptv_vod_catalog import ADULT_GENRE, VOD_SNAPSHOT_CONTRACT, VodCatalog, _fold
 
 
 def _entry(
@@ -443,3 +445,57 @@ def test_built_database_indexes_urls(tmp_path: Path) -> None:
             )
         }
     assert "idx_items_url" in names
+
+
+def test_adult_genres_only_show_when_chosen_on_purpose(tmp_path: Path) -> None:
+    database = tmp_path / "vod.db"
+    build_vod_database(
+        [
+            _entry(
+                "https://vod.example/movie/a.mp4",
+                title="#14",
+                attrs={"genre": "XXX_RUS"},
+            ),
+            _entry(
+                "https://vod.example/movie/b.mp4",
+                title="Noite (2020)",
+                attrs={"genre": "FILMES | XXX ADULTOS"},
+            ),
+            _entry(
+                "https://vod.example/movie/c.mp4",
+                title="Noite Feliz",
+                attrs={"genre": "Ação"},
+            ),
+        ],
+        database,
+        run_id="run-adulto",
+    )
+    catalog = VodCatalog(tmp_path / "ausente.json", database)
+    genres = {row["value"] for row in catalog.summary()["genres"]}
+    adult = sorted(genre for genre in genres if ADULT_GENRE.search(genre))
+    assert len(adult) == 2
+
+    # Lista padrão e busca: só o que não é adulto.
+    assert [item["title"] for item in catalog.movies()["items"]] == ["Noite Feliz"]
+    assert catalog.movies(query="noite")["total"] == 1
+    # Escolher o gênero mostra o conteúdo dele.
+    assert catalog.movies(genre=adult[0])["total"] == 1
+    assert catalog.recordings()["total"] == 0
+    assert catalog.series()["total"] == 0
+
+
+@pytest.mark.parametrize(
+    ("genre", "adult"),
+    [
+        ("XXX_movies_OLD", True),
+        ("FILMES | XXX ADULTOS", True),
+        ("FILMES PORNO", True),
+        ("Filmes +18", True),
+        ("Eróticos", True),
+        ("Ação", False),
+        ("Filmes 1080p", False),
+        ("Documentários", False),
+    ],
+)
+def test_adult_genre_pattern(genre: str, adult: bool) -> None:
+    assert bool(ADULT_GENRE.search(genre)) is adult

@@ -17,6 +17,8 @@ from test_control_room_server import _FakeStore, _MemoryWriter, _ProxyHandler
 
 ROOT = Path(__file__).resolve().parents[1]
 PLAYLIST_URL = "https://hub.test/p/segredo/playlists/functional.m3u"
+# O conftest desliga a API remota em toda a suíte; aqui ela é o assunto.
+_REAL_REMOTE_API_URL = crs._remote_api_url
 
 
 class _Response:
@@ -39,6 +41,7 @@ def remote(tmp_path, monkeypatch):
     config = tmp_path / "config"
     config.mkdir()
     monkeypatch.setattr(crs, "CONFIG_DIR", config)
+    monkeypatch.setattr(crs, "_remote_api_url", _REAL_REMOTE_API_URL)
     monkeypatch.setattr(crs, "_REMOTE_GUIDE_CACHE", {})
     state: dict[str, object] = {"urls": [], "reply": {"ok": True}}
 
@@ -278,3 +281,12 @@ def test_gateway_serves_cinema_and_guide_next_to_the_private_playlist() -> None:
         assert f"header_up {removed}" in block
     # Nunca um curinga que exponha operações ou tokens de aparelho.
     assert "/p/{$PLAYLIST_TOKEN}/api/*" not in config
+
+
+def test_gateway_can_read_the_dashboard_without_other_capabilities() -> None:
+    # data/ no host é 0700: com cap_drop ALL e nada mais, o dashboard dava 403.
+    compose = (ROOT / "deploy/docker/compose.yml").read_text(encoding="utf-8")
+    start = compose.index("\n  gateway:\n")
+    block = compose[start : compose.index("\n  unbound:\n", start)]
+    assert "<<: *hardening" in block
+    assert "cap_add:\n      - DAC_READ_SEARCH" in block

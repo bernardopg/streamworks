@@ -84,6 +84,9 @@ export default function CinemaPanel({ onPlay }: Props) {
   const [summaryRetry, setSummaryRetry] = useState(0)
   const [tab, setTab] = useState<Tab>('movies')
   const [movies, setMovies] = useState<VodItem[]>([])
+  // Itens já pedidos ao servidor nesta lista (base da paginação).
+  const fetchedRef = useRef(0)
+  const [fetched, setFetched] = useState(0)
   const [recordings, setRecordings] = useState<VodItem[]>([])
   const [series, setSeries] = useState<VodSeries[]>([])
   const [selectedSeries, setSelectedSeries] = useState<VodSeries | null>(null)
@@ -147,22 +150,23 @@ export default function CinemaPanel({ onPlay }: Props) {
     else setLoading(true)
     setError('')
     try {
-      const currentLength = tab === 'movies'
-        ? movies.length
-        : (tab === 'recordings' ? recordings.length : series.length)
-      const offset = append ? currentLength : 0
+      // O deslocamento é o que o servidor já entregou, não o que está em tela:
+      // títulos repetidos são recolhidos na grade.
+      const offset = append ? fetchedRef.current : 0
       const options = { q: debouncedQuery, country, genre, limit: 60, offset }
       const response = tab === 'movies'
         ? await fetchVodMovies(options)
         : (tab === 'recordings' ? await fetchVodRecordings(options) : await fetchVodSeries(options))
       if (requestId !== listRequestRef.current) return
       if (!response.available) throw new Error('O catálogo VOD ainda não está disponível.')
+      fetchedRef.current = offset + response.items.length
+      setFetched(fetchedRef.current)
       if (tab === 'series') {
         const next = response.items as VodSeries[]
-        setSeries(previous => append ? [...previous, ...next] : next)
+        setSeries(previous => withoutRepeatedTitles(append ? previous : [], next))
       } else {
         const next = response.items as VodItem[]
-        const update = (previous: VodItem[]) => append ? [...previous, ...next] : next
+        const update = (previous: VodItem[]) => withoutRepeatedTitles(append ? previous : [], next)
         if (tab === 'movies') setMovies(update)
         else setRecordings(update)
       }
@@ -175,7 +179,7 @@ export default function CinemaPanel({ onPlay }: Props) {
         setLoadingMore(false)
       }
     }
-  }, [country, debouncedQuery, genre, movies.length, recordings.length, series.length, tab])
+  }, [country, debouncedQuery, genre, tab])
 
   useEffect(() => deferEffect(() => load(false)), [tab, debouncedQuery, country, genre]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -277,7 +281,7 @@ export default function CinemaPanel({ onPlay }: Props) {
                 : (tab === 'movies' ? movies : recordings).map(item => <PosterCard key={item.id} item={item} onClick={() => tab === 'movies' ? setSelectedMovie(item) : onPlay(asChannel(item, 'recording'))} />)}
             </div>
             {visible === 0 && <div className="py-20 text-center text-sm text-ink-500">Nenhum título encontrado com estes filtros.</div>}
-            {visible < total && (
+            {fetched < total && (
               <div className="mt-9 flex justify-center">
                 <button disabled={loadingMore} onClick={() => void load(true)} className="min-h-11 rounded-xl border border-amber-300/25 bg-amber-300/10 px-6 text-sm font-black text-amber-200 transition hover:bg-amber-300/20 disabled:opacity-50">
                   {loadingMore ? 'Carregando…' : 'Carregar mais'}
@@ -319,9 +323,28 @@ function TabButton({ active, onClick, icon, children }: { active: boolean; onCli
   return <button onClick={onClick} className={`flex min-h-10 items-center gap-2 rounded-lg px-4 text-sm font-black transition ${active ? 'bg-amber-300 text-black' : 'text-ink-500 hover:text-white'}`}>{icon}{children}</button>
 }
 
+/**
+ * O mesmo título chega de várias fontes ("#Comvocê: Volume 2" cinco vezes, lado
+ * a lado). Na grade fica o primeiro de cada título e ano; as outras fontes
+ * continuam no servidor, só deixam de repetir a capa. Mesma regra do app Android.
+ */
+export function withoutRepeatedTitles<T extends { title: string; year?: number | null; meta?: VodMeta | null }>(existing: T[], page: T[]): T[] {
+  const key = (item: T) => `${(item.meta?.title || item.title).toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')}|${item.year ?? item.meta?.year ?? ''}`
+  const seen = new Set(existing.map(key))
+  const fresh = page.filter(item => {
+    const itemKey = key(item)
+    if (seen.has(itemKey)) return false
+    seen.add(itemKey)
+    return true
+  })
+  return [...existing, ...fresh]
+}
+
 function PosterImage({ logo, title, meta, sizes = POSTER_SIZES }: { logo: string; title: string; meta?: VodMeta | null; sizes?: string }) {
   const poster = meta?.poster_path ?? ''
-  const sources = [poster && tmdbImage(poster, 'w500'), logo].filter(Boolean)
+  // Logo em http puro é barrado pela CSP do Hub (img-src só aceita https):
+  // tentar carregá-lo só gerava erro no console antes de cair na inicial.
+  const sources = [poster && tmdbImage(poster, 'w500'), logo.startsWith('https://') ? logo : ''].filter(Boolean)
   const [index, setIndex] = useState(0)
   const src = sources[index]
   if (!src) return <div className="flex h-full items-center justify-center bg-[radial-gradient(circle_at_top,#292536,#0a0a10_68%)] text-4xl font-black text-white/15">{title.slice(0, 1)}</div>

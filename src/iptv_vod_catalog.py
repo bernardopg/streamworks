@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import sqlite3
 import threading
 import unicodedata
@@ -14,6 +15,11 @@ from iptv_playback_headers import sanitize_playback_headers
 from iptv_vod_metadata import audio_flag, lookup_cached, match_key
 
 VOD_SNAPSHOT_CONTRACT = "streamworks_vod_snapshot_v1"
+#: Grupos que as fontes usam para conteúdo adulto ("XXX_RUS", "FILMES | XXX
+#: ADULTOS", "FILMES PORNO"). Casa pelo gênero declarado, não pelo título.
+ADULT_GENRE = re.compile(
+    r"xxx|adult|porn|erotic|er[oó]tic|hentai|\+ ?18|18 ?\+", re.IGNORECASE
+)
 
 
 def _fold(value: str) -> str:
@@ -204,18 +210,37 @@ class VodCatalog:
             connection.close()
 
     @staticmethod
+    def _adult_genres(connection: sqlite3.Connection, table: str) -> list[str]:
+        """Gêneros de conteúdo adulto presentes nesta geração do catálogo."""
+        rows = connection.execute(
+            f"SELECT DISTINCT genre FROM {table} WHERE genre<>''"
+        ).fetchall()
+        return sorted(row[0] for row in rows if ADULT_GENRE.search(str(row[0])))
+
+    @classmethod
     def _where(
+        cls,
         *,
         query: str = "",
         country: str = "",
         genre: str = "",
         kind: str | None = None,
+        connection: sqlite3.Connection | None = None,
+        table: str = "items",
     ) -> tuple[str, list[object]]:
         clauses: list[str] = []
         params: list[object] = []
         if kind:
             clauses.append("kind=?")
             params.append(kind)
+        # Conteúdo adulto só aparece quando o gênero é escolhido de propósito:
+        # a lista é alfabética e os títulos adultos abriam a primeira tela do
+        # Cinema, no Hub e na TV.
+        if connection is not None and not genre:
+            hidden = cls._adult_genres(connection, table)
+            if hidden:
+                clauses.append(f"genre NOT IN ({','.join('?' * len(hidden))})")
+                params.extend(hidden)
         if query:
             clauses.append("title_search LIKE ?")
             params.append(f"%{_fold(query)}%")
@@ -241,7 +266,11 @@ class VodCatalog:
             return {"available": False, "total": 0, "items": []}
         try:
             where, params = self._where(
-                query=query, country=country, genre=genre, kind="movie"
+                query=query,
+                country=country,
+                genre=genre,
+                kind="movie",
+                connection=connection,
             )
             total = int(
                 connection.execute(
@@ -278,7 +307,11 @@ class VodCatalog:
             return {"available": False, "total": 0, "items": []}
         try:
             where, params = self._where(
-                query=query, country=country, genre=genre, kind="recording"
+                query=query,
+                country=country,
+                genre=genre,
+                kind="recording",
+                connection=connection,
             )
             total = int(
                 connection.execute(
@@ -314,7 +347,13 @@ class VodCatalog:
         if connection is None:
             return {"available": False, "total": 0, "items": []}
         try:
-            where, params = self._where(query=query, country=country, genre=genre)
+            where, params = self._where(
+                query=query,
+                country=country,
+                genre=genre,
+                connection=connection,
+                table="series",
+            )
             total = int(
                 connection.execute(
                     f"SELECT COUNT(*) FROM series WHERE {where}", params

@@ -47,7 +47,7 @@ export default function RemoteStatusPanel({ backendReady, backendState }: {
       setStatus({
         ok: false,
         configured: true,
-        error: error instanceof Error ? error.message : 'Falha ao consultar o droplet',
+        error: error instanceof Error ? error.message : 'Falha ao consultar o servidor remoto',
       })
     } finally {
       setLoading(false)
@@ -107,12 +107,12 @@ export default function RemoteStatusPanel({ backendReady, backendState }: {
       <section className="mb-5 rounded-2xl border border-amber-400/20 bg-amber-400/[0.05] p-5" aria-label="Status remoto indisponível">
         <div className="flex items-center justify-between gap-3">
           <div>
-            <div className="text-[10px] font-black uppercase tracking-[0.2em] text-amber-300">DigitalOcean</div>
+            <div className="text-[10px] font-black uppercase tracking-[0.2em] text-amber-300">Servidor remoto</div>
             <h2 className="mt-1 text-lg font-black text-white">Status remoto indisponível</h2>
           </div>
           <button type="button" onClick={() => void refresh()} className="btn-ghost text-xs">Tentar novamente</button>
         </div>
-        <p className="mt-2 text-sm text-ink-400">{status?.error || 'Aguardando configuração do droplet.'}</p>
+        <p className="mt-2 text-sm text-ink-400">{status?.error || 'Aguardando a configuração da playlist remota.'}</p>
       </section>
     )
   }
@@ -132,15 +132,15 @@ export default function RemoteStatusPanel({ backendReady, backendState }: {
   }[tone]
 
   return (
-    <section className={`mb-5 rounded-2xl border p-5 ${toneClass}`} aria-label="Status do droplet DigitalOcean">
+    <section className={`mb-5 rounded-2xl border p-5 ${toneClass}`} aria-label="Status do servidor remoto">
       <div className="flex flex-col gap-4 desktop:flex-row desktop:items-start desktop:justify-between">
         <div>
           <div className="flex items-center gap-2 text-[10px] font-black uppercase tracking-[0.2em] text-sky-200">
             <span className={`h-2 w-2 rounded-full ${dotClass}`} />
-            DigitalOcean · {status.host || 'streamworks-pipeline'}
+            Servidor remoto · {status.host || 'streamworks'}
           </div>
           <h2 className="mt-1.5 text-xl font-black text-white">
-            {job ? jobLabel(job) : 'Droplet pronto'}
+            {job ? jobLabel(job) : 'Servidor pronto'}
           </h2>
           <p className="mt-1 text-xs text-ink-400">
             {job?.status === 'running'

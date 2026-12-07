@@ -449,6 +449,8 @@ Use o hostname `https://<maquina>.<tailnet>.ts.net` e mantenha os mesmos paths:
 ```text
 /p/<PLAYLIST_TOKEN>/playlists/functional.m3u
 /p/<PLAYLIST_TOKEN>/dashboard/
+/p/<PLAYLIST_TOKEN>/api/vod/*     (GET: Cinema do Hub desktop)
+/p/<PLAYLIST_TOKEN>/api/guide     (GET: guia do Hub desktop)
 /catalog/api/catalog-snapshot
 /catalog/api/catalog-v2/manifest
 /catalog/api/catalog-v2/chunks/<id>

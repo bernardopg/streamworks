@@ -185,6 +185,12 @@ services:
 
   gateway:
     <<: *hardening
+    # O Caddy roda como root no contêiner, e data/ no host é 0700 do usuário do
+    # StreamWorks. Sem nenhuma capability ele não atravessa a pasta e o
+    # dashboard (/p/<token>/dashboard/*) responde 403: foi o que o cap_drop ALL
+    # causou em 2026-12-06. DAC_READ_SEARCH devolve só a leitura.
+    cap_add:
+      - DAC_READ_SEARCH
     logging: *logging
     image: caddy:2.11.9-alpine
     env_file:

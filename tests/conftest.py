@@ -42,6 +42,11 @@ def _control_room_state_is_disposable(tmp_path_factory, monkeypatch):
     monkeypatch.setattr(crs, "SNAPSHOTS_DIR", root / "snapshots")
     monkeypatch.setattr(crs, "CURRENT_SNAPSHOT_POINTER", root / "current.json")
     monkeypatch.setattr(crs, "REPORTS_DIR", root / "reports")
+    # A API remota (Cinema e guia do servidor) sai da playlist configurada em
+    # config/gui_settings.json, que é local e não é versionado: com uma URL
+    # real ali, os testes de /api/vod e /api/guide iam à rede. Quem testa a
+    # API remota devolve a função original (tests/test_hub_remote_api.py).
+    monkeypatch.setattr(crs, "_remote_api_url", lambda _path, _query="": "")
 
 
 @pytest.fixture(autouse=True)

@@ -63,6 +63,15 @@ e 18 h para frente, e é refeito a cada 6 h; enquanto indexa, a resposta traz
 do arquivo, que é a preferência: o primeiro guia que cobre um canal vence. Se
 todos falharem, a nova tentativa vem em 15 min.
 
+No Hub desktop, o backend embutido só tem a playlist de canais. Com a playlist
+remota configurada (`.../p/<token>/playlists/functional.m3u`), ele busca o
+Cinema e o guia no mesmo servidor, em `.../p/<token>/api/vod/*` e
+`.../p/<token>/api/guide`. O guia do servidor fica em cache por 1 min por lista
+de ids. Qualquer falha cai no que há localmente: Cinema "indisponível" e o
+guia montado com os XMLTV do pacote. O catálogo em tela é conferido a cada
+minuto (a cada 4 s enquanto está vazio), então a primeira sincronização e o
+catálogo novo de cada dia aparecem sem reabrir o app.
+
 Onde há uma máquina de cálculo separada, ela monta o índice
 (`python src/hub_guide.py build`) e publica `data/guide/index.json.gz`; o
 control-room adota o arquivo enquanto ele tiver menos de 12 h e não baixa
