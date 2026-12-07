@@ -1,0 +1,13 @@
+# índice do guia de programação, a cada 6 h
+[Unit]
+Description=StreamWorks: índice do guia de programação, a cada 6 h
+
+[Timer]
+# O índice guarda 18 h para frente e o host o aceita por 12 h.
+OnCalendar=*-*-* 01,07,13,19:30
+# Laptop desligado ou suspenso no horário: roda ao voltar.
+Persistent=true
+Unit=streamworks-job@guide.service
+
+[Install]
+WantedBy=timers.target

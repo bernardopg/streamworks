@@ -63,6 +63,11 @@ e 18 h para frente, e é refeito a cada 6 h; enquanto indexa, a resposta traz
 do arquivo, que é a preferência: o primeiro guia que cobre um canal vence. Se
 todos falharem, a nova tentativa vem em 15 min.
 
+Onde há uma máquina de cálculo separada, ela monta o índice
+(`python src/hub_guide.py build`) e publica `data/guide/index.json.gz`; o
+control-room adota o arquivo enquanto ele tiver menos de 12 h e não baixa
+nada. Detalhes em `docs/operations/docker-local.md`.
+
 O `tvg-id` do catálogo raramente é idêntico ao id do guia (`tyc sports.ar`
 contra `TyCSports.ar`). Sem id idêntico, o canal casa pela chave normalizada
 (`hub_guide.guide_key`: sem acento, caixa, pontuação e marca de qualidade) do

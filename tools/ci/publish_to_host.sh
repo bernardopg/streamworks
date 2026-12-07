@@ -13,7 +13,8 @@
 #    recentes, performance_history.json e a configuração mutável;
 # 4. troca o ponteiro current.json por último, com rename atômico;
 # 5. mantém no host só os N snapshots mais novos, nunca o apontado;
-# 6. em toda chamada, envia o dashboard (status, stats) e o estado da fila.
+# 6. em toda chamada, envia o dashboard (status, stats), o estado da fila e o
+#    índice do guia de programação (data/guide/index.json.gz).
 #
 # Fila de runs: o Hub e o control-room do host enfileiram pedidos em
 # data/pipeline-queue/pending/. A cada chamada eles vêm para cá (e saem de lá),
@@ -158,6 +159,12 @@ fi
 # 6. Dashboard, status e estado da fila: pequenos, vão sempre.
 if [ -d "${DATA_DIR}/dashboard" ]; then
   "${RSYNC[@]}" "${DATA_DIR}/dashboard/" "${HOST}:${REMOTE_ROOT}/data/dashboard/"
+fi
+# Índice do guia de programação, montado aqui pelo job "guide": o rsync troca
+# o arquivo por rename, então o control-room nunca lê meio índice.
+if [ -f "${DATA_DIR}/guide/index.json.gz" ]; then
+  "${SSH[@]}" "$HOST" "mkdir -p '${REMOTE_ROOT}/data/guide'"
+  "${RSYNC[@]}" "${DATA_DIR}/guide/index.json.gz" "${HOST}:${REMOTE_ROOT}/data/guide/"
 fi
 if [ -d "${DATA_DIR}/pipeline-queue" ]; then
   "${RSYNC[@]}" --exclude 'pending/' --exclude 'running/' \

@@ -154,6 +154,13 @@ No laptop:
   control-room lê, troca o `current.json` por último e mantém três snapshots no
   host. Tokens de aparelho, preferências do Hub e o `catalog.db` não são
   tocados; o `catalog.db` fica no laptop.
+- **Guia de programação:** o job `guide` (timer a cada 6 h) baixa os XMLTV de
+  `epgs.txt`, monta o índice "agora / a seguir" dos canais de
+  `current/functional.m3u` e o grava em `data/guide/index.json.gz`; a
+  publicação o leva ao host. O control-room só carrega esse arquivo. Montar o
+  índice no homelab prendia um núcleo por 13 a 15 min a cada 6 h; aqui leva
+  cerca de 1 min. Se o arquivo passar de 12 h (laptop fora do ar), o
+  control-room volta a montar o índice sozinho.
 
 Instalação dos timers:
 
@@ -161,7 +168,7 @@ Instalação dos timers:
 mkdir -p ~/.config/systemd/user
 ln -sf "$PWD"/deploy/systemd/laptop/streamworks-job@* ~/.config/systemd/user/
 systemctl --user daemon-reload
-for t in daily full vod source-health host-block retention backup watchdog publish; do
+for t in daily full vod guide source-health host-block retention backup watchdog publish; do
   systemctl --user enable --now "streamworks-job@${t}.timer"
 done
 loginctl enable-linger "$USER"   # timers rodam sem sessão aberta

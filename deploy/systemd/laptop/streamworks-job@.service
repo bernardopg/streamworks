@@ -1,6 +1,6 @@
 # Job do pipeline StreamWorks na máquina de cálculo (laptop). Instância = job:
-# daily, full, vod, source-health, host-block, retention, backup, watchdog,
-# publish. Instalação em docs/operations/docker-local.md ("Laptop como runner").
+# daily, full, vod, guide, source-health, host-block, retention, backup,
+# watchdog, publish. Instalação em docs/operations/docker-local.md ("Laptop como runner").
 [Unit]
 Description=StreamWorks: job %i do pipeline
 After=network-online.target

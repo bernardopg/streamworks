@@ -275,6 +275,155 @@ def test_parallel_fetch_keeps_declared_preference_and_reports_bad_xml() -> None:
     assert index.status()["errors"] == ["g1.test: ParseError"]
 
 
+def test_prebuilt_snapshot_is_adopted_instead_of_building(tmp_path) -> None:
+    playlist = tmp_path / "functional.m3u"
+    playlist.write_text(
+        '#EXTM3U\n#EXTINF:-1 tvg-id="Globo.br" group-title="Brasil",Globo\n'
+        "http://stream.test/1\n"
+        '#EXTINF:-1 tvg-id="" group-title="Brasil",Sem id\nhttp://stream.test/2\n'
+        "#EXTINF:-1,Sem atributo\nhttp://stream.test/3\n",
+        encoding="utf-8",
+    )
+    output = tmp_path / "guide" / "index.json.gz"
+
+    status = hub_guide.build_snapshot(
+        playlist,
+        output,
+        urls=lambda: ["https://quebrado.test/x.xml", "https://epg.test/a.xml"],
+        fetch=lambda url: (
+            XMLTV if "epg.test" in url else (_ for _ in ()).throw(OSError("off"))
+        ),
+        clock=lambda: NOW,
+    )
+    assert status["channels"] == 1 and status["errors"] == ["quebrado.test: OSError"]
+    built_at = hub_guide.read_snapshot(output).built_at
+
+    # O servidor adota o arquivo e não baixa nem monta nada.
+    clock = {"now": NOW}
+    fetched: list[str] = []
+    started: list[object] = []
+    index = hub_guide.GuideIndex(
+        lambda: ["https://epg.test/a.xml"],
+        lambda: ["globo.br"],
+        fetch=lambda url: (fetched.append(url), XMLTV)[1],
+        clock=lambda: clock["now"],
+        start_thread=lambda target: (started.append(target), target()),
+        snapshot_path=output,
+    )
+    hub_guide.os.utime(output, (built_at, built_at))
+    clock["now"] = built_at + 60
+    index.ensure_fresh()
+    index.ensure_fresh()  # mesmo mtime: não relê
+    assert started == [] and fetched == []
+    assert index.status()["channels"] == 1
+    assert index.status()["errors"] == ["quebrado.test: OSError"]
+    assert index.status()["built_at"] == int(built_at)
+
+    # Índice velho (máquina de cálculo fora do ar): o servidor volta a montar.
+    clock["now"] = built_at + hub_guide.SNAPSHOT_MAX_AGE_SECONDS
+    index.ensure_fresh()
+    assert len(started) == 1 and fetched == ["https://epg.test/a.xml"]
+    assert index.status()["built_at"] == int(clock["now"])
+
+    # Um arquivo mais antigo do que o índice local não o substitui.
+    hub_guide.os.utime(output, (built_at + 5, built_at + 5))
+    index.ensure_fresh()
+    assert index.status()["built_at"] == int(clock["now"])
+
+
+def test_snapshot_keeps_previous_file_when_nothing_was_indexed(tmp_path) -> None:
+    playlist = tmp_path / "functional.m3u"
+    playlist.write_text('#EXTINF:-1 tvg-id="globo.br",Globo\nhttp://s/1\n')
+    output = tmp_path / "index.json.gz"
+    output.write_bytes(b"anterior")
+
+    status = hub_guide.build_snapshot(
+        playlist,
+        output,
+        urls=lambda: ["https://epg.test/a.xml"],
+        fetch=lambda _url: (_ for _ in ()).throw(OSError("off")),
+    )
+
+    assert status["channels"] == 0
+    assert output.read_bytes() == b"anterior"
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        b"nao e gzip",
+        gzip.compress(b"nao e json"),
+        gzip.compress(b'{"schema": "outro/v1"}'),
+        gzip.compress(b'{"schema": "streamworks-guide/v1", "built_at": 1}'),
+        gzip.compress(
+            b'{"schema": "streamworks-guide/v1", "built_at": 1, "errors": [],'
+            b' "aliases": {}, "programmes": {"a": [[1, 2]]}}'
+        ),
+        gzip.compress(b"[1, 2]"),
+    ],
+)
+def test_invalid_snapshot_falls_back_to_local_build(tmp_path, content) -> None:
+    path = tmp_path / "index.json.gz"
+    path.write_bytes(content)
+    assert hub_guide.read_snapshot(path) is None
+    started: list[object] = []
+    index = hub_guide.GuideIndex(
+        lambda: ["u"],
+        lambda: ["globo.br"],
+        fetch=lambda _u: XMLTV,
+        clock=lambda: NOW,
+        start_thread=lambda target: (started.append(target), target()),
+        snapshot_path=path,
+    )
+    index.ensure_fresh()
+    assert len(started) == 1 and index.status()["channels"] == 1
+    # Sem arquivo também monta sozinho.
+    missing = hub_guide.GuideIndex(
+        lambda: ["u"],
+        lambda: ["globo.br"],
+        fetch=lambda _u: XMLTV,
+        clock=lambda: NOW,
+        start_thread=lambda target: target(),
+        snapshot_path=tmp_path / "ausente.json.gz",
+    )
+    missing.ensure_fresh()
+    assert missing.status()["channels"] == 1
+
+
+def test_build_command_writes_index_and_reports(tmp_path, monkeypatch, capsys) -> None:
+    import iptv_pipeline
+
+    playlist = tmp_path / "functional.m3u"
+    playlist.write_text('#EXTINF:-1 tvg-id="globo.br",Globo\nhttp://s/1\n')
+    output = tmp_path / "index.json.gz"
+    urls = ["https://quebrado.test/x.xml", "https://epg.test/a.xml"]
+    monkeypatch.setattr(iptv_pipeline, "load_epg_urls", lambda: urls)
+    monkeypatch.setattr(
+        hub_guide,
+        "download_guide",
+        lambda url, _agent: (
+            XMLTV if "epg.test" in url else (_ for _ in ()).throw(OSError("off"))
+        ),
+    )
+    real_build = hub_guide.build_snapshot
+    monkeypatch.setattr(
+        hub_guide,
+        "build_snapshot",
+        lambda *args, **kwargs: real_build(*args, **kwargs, clock=lambda: NOW),
+    )
+    arguments = ["build", "--playlist", str(playlist), "--output", str(output)]
+
+    assert hub_guide.main(arguments) == 0
+    assert hub_guide.read_snapshot(output) is not None
+    out = capsys.readouterr().out
+    assert "guia: 1 canais indexados" in out
+    assert "1 guias com erro (quebrado.test: OSError)" in out
+
+    monkeypatch.setattr(iptv_pipeline, "load_epg_urls", lambda: [])
+    assert hub_guide.main(arguments) == 1
+    assert "0 guias com erro\n" in capsys.readouterr().out
+
+
 def test_download_guide_limits_size(monkeypatch) -> None:
     class Response(io.BytesIO):
         def __enter__(self):

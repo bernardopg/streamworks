@@ -976,6 +976,7 @@ JOB_LABELS = {
     "daily": "🚀 pipeline diário",
     "full": "🧪 full-validation",
     "vod": "🎬 pipeline VOD",
+    "guide": "📺 guia de programação",
     "watchdog": "🩺 watchdog",
     "source-health": "📡 saúde das fontes",
     "host-block": "🚫 bloqueio de hosts",

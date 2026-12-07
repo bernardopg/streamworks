@@ -79,6 +79,10 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   passaram de 6.542 para 9.837.
 - Guia: quando todos os guias falham, a nova tentativa vem em 15 min, não em
   6 h.
+- Guia: o índice passa a ser montado na máquina de cálculo (job `guide`, a
+  cada 6 h) e publicado em `data/guide/index.json.gz`. O host de publicação só
+  carrega o arquivo: mesmo com o parse mais rápido, o Phenom do homelab levava
+  13 min para montá-lo. Sem arquivo recente, o control-room monta sozinho.
 - Bot do Telegram: `/agenda` e o "Próximo agendado" mostravam o cron do
   contêiner (daily à 00:00), mas na máquina de cálculo quem agenda são os
   timers do systemd (daily às 04:00). `laptop_job.sh` grava a agenda real em

@@ -3939,6 +3939,8 @@ def _guide_index(store: ChannelStore) -> hub_guide.GuideIndex:
                 load_epg_urls,
                 store.tvg_ids,
                 fetch=lambda url: hub_guide.download_guide(url, USER_AGENT),
+                # Índice pronto vindo da máquina de cálculo; ver hub_guide.
+                snapshot_path=DATA_DIR / "guide" / "index.json.gz",
             )
         return _GUIDE_INDEX
 
