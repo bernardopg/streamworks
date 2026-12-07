@@ -1,0 +1,1 @@
+StreamWorks 1.21.1 fixes favourites and recents sync with the Hub: a channel without a logo left the web version blank on every device. The Test connection button now works through a remote server and tells whether the device was accepted or refused.

@@ -7,8 +7,12 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [1.21.1] - 2026-12-07
+
 ### Alterado
 
+- Dependências: Gradle 9.9.3 no wrapper do Android; ESLint 10.16.0 e PostCSS
+  8.5.34 no Hub (só desenvolvimento).
 - Android: o build debug passa a usar o pacote `com.streamworks.android.debug`
   ("StreamWorks Dev") e convive com o release no mesmo aparelho, cada um com
   os próprios dados e o próprio token de aparelho. Antes, release e debug
@@ -2380,7 +2384,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Primeira release pública do StreamWorks Hub, pipeline Python e aplicativo
   Android/Android TV.
 
-[Não lançado]: https://github.com/bernardopg/streamworks/compare/v1.21.0...main
+[Não lançado]: https://github.com/bernardopg/streamworks/compare/v1.21.1...main
+[1.21.1]: https://github.com/bernardopg/streamworks/releases/tag/v1.21.1
 [1.21.0]: https://github.com/bernardopg/streamworks/releases/tag/v1.21.0
 [1.20.0]: https://github.com/bernardopg/streamworks/releases/tag/v1.20.0
 [1.15.0]: https://gitlab.com/bernardopg/streamworks/-/releases/v1.15.0

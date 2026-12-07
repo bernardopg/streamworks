@@ -1,0 +1,1 @@
+StreamWorks 1.21.1 corrige a sincronização de favoritos e recentes com o Hub: um canal sem logo deixava a versão web em branco em todos os aparelhos. O botão Testar conexão agora funciona pelo servidor remoto e diz se o aparelho foi liberado ou recusado.
