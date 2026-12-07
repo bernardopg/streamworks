@@ -18,7 +18,7 @@ from typing import Sequence
 
 
 APP_NAME = "StreamWorks Hub"
-APP_VERSION = "1.20.0"
+APP_VERSION = "1.21.0"
 DEFAULT_PORT = 8472
 STALE_DESKTOP_FILES = (
     "iptv-control-room.desktop",

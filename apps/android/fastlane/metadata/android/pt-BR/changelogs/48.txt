@@ -1,0 +1,1 @@
+StreamWorks 1.21.0 leva o app à TV de verdade: tudo pelo controle remoto, com teclado próprio na busca e, no player, a tecla INFO abre o painel do canal com o programa de agora e o próximo. O guia de programação cobre mais canais e responde na hora, e a tela Estatísticas mostra o último run e a saúde das fontes.
