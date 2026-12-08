@@ -7,6 +7,16 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Corrigido
+
+- Addons: uma rajada de falhas no mesmo meio minuto conta como uma. Seis
+  fileiras pedidas juntas com o DNS lento pausavam um addon saudável por 15
+  minutos (aconteceu com o Cinemeta no homelab).
+- Addons: prazo por addon de 8 s para catálogo e ficha e 12 s para streams e
+  legendas (eram 5 s e 10 s). O prazo inclui o DNS.
+- Addons: `python src/addon_registry.py` gere o registro sem o pipeline
+  instalado. `streamworks addons` não roda no contêiner de publicação.
+
 ## [1.22.0] - 2026-12-08
 
 ### Adicionado

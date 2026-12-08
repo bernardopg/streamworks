@@ -59,6 +59,15 @@ de URL (o teclado do app não tem os sinais de uma URL): instale pelo celular
 ou pelo Hub e o addon aparece na TV na hora, porque o registro é do servidor.
 Escopo é fixado na emissão: para mudar, revogue o token e emita outro.
 
+No servidor de publicação em Docker, o contêiner `control-room` não tem o
+pipeline instalado e `streamworks addons` não roda nele. Use o módulo do
+registro, que só depende da biblioteca padrão:
+
+```bash
+docker compose exec control-room python src/addon_registry.py add https://addon.exemplo/manifest.json
+docker compose exec control-room python src/addon_registry.py list
+```
+
 Os títulos aparecem em **Cinema**, na seção "Dos seus addons". A ordem da
 lista em Configurações define quem responde primeiro na ficha.
 
@@ -95,7 +104,9 @@ e os aparelhos guarda os seus.
 - O addon vê o endereço IP do servidor do StreamWorks e o título consultado.
 - Só `https`. Endereço de rede interna, loopback e tailnet são recusados.
 - Addon marcado como adulto fica oculto até você liberar em Configurações.
-- Cinco falhas seguidas pausam o addon por 15 minutos; a lista mostra o motivo.
+- Cinco falhas seguidas pausam o addon por 15 minutos; a lista mostra o
+  motivo. Falhas no mesmo meio minuto contam como uma, para uma tela que pede
+  várias fileiras de uma vez não pausar um addon por causa de um soluço.
 - Até 32 addons, 500 itens por página e 200 streams por título.
 
 ### Addon na rede local

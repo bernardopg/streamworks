@@ -1,7 +1,7 @@
 """Agregador de addons: o aparelho faz um pedido, o servidor consulta todos.
 
-Cada addon habilitado é consultado em paralelo, com prazo próprio (5 s para
-catálogo e ficha, 10 s para streams e legendas). A resposta é parcial quando
+Cada addon habilitado é consultado em paralelo, com prazo próprio (8 s para
+catálogo e ficha, 12 s para streams e legendas). A resposta é parcial quando
 um addon falha ou estoura o prazo, e diz qual foi. Respostas boas ficam em
 cache no disco pelo tempo que o addon pedir em ``Cache-Control``, limitado a
 um teto por recurso.
@@ -30,8 +30,10 @@ import addon_fetch
 from addon_contract import AddonContractError
 from addon_registry import Addon, AddonNotFound, AddonRegistry
 
-CATALOG_TIMEOUT_SECONDS = 5.0
-STREAM_TIMEOUT_SECONDS = 10.0
+# O prazo inclui o DNS. Com 5 s, a primeira consulta a um host novo num
+# resolvedor frio (unbound do homelab) estourava sozinha.
+CATALOG_TIMEOUT_SECONDS = 8.0
+STREAM_TIMEOUT_SECONDS = 12.0
 #: ``(padrão, teto)`` do cache em segundos, por recurso.
 CACHE_TTL = {
     "catalog": (900, 3600),

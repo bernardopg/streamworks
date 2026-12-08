@@ -19,6 +19,7 @@ from typing import Any
 import addon_contract
 import addon_fetch
 import addon_hub
+import addon_registry
 import control_room_server as crs
 import iptv_ops
 import pytest
@@ -642,16 +643,27 @@ def test_health_circuit_opens_after_five_failures(tmp_path: Path, net: FakeNet) 
     registry = AddonRegistry(tmp_path, fetch=net, clock=lambda: now[0])
     key = registry.install(BASE)["id"]
 
-    for _ in range(4):
+    def fail(category: str, times: int) -> None:
+        for _ in range(times):
+            now[0] += 31  # fora da janela: cada falha conta
+            registry.record_failure(key, category)
+
+    # Uma rajada (seis fileiras pedidas juntas, DNS lento) conta como uma falha.
+    for _ in range(6):
         registry.record_failure(key, "timeout")
     listed = registry.public_list()[0]
-    assert listed["health"] == "degraded" and listed["failures"] == 4
+    assert listed["health"] == "degraded" and listed["failures"] == 1
     assert listed["last_error_message"] == "o addon não respondeu a tempo"
+
+    fail("timeout", 3)
+    assert registry.public_list()[0]["failures"] == 4
     registry.record_success(key)
     assert registry.public_list()[0]["health"] == "ok"
+    # Depois de uma resposta boa, a falha seguinte conta de imediato.
+    registry.record_failure(key, "http_500")
+    assert registry.public_list()[0]["failures"] == 1
 
-    for _ in range(5):
-        registry.record_failure(key, "http_500")
+    fail("http_500", 4)
     assert registry.public_list()[0]["health"] == "paused"
     assert registry.get(key).circuit_open(now[0])
     now[0] += 15 * 60 + 1
@@ -1070,9 +1082,10 @@ def test_cache_respects_the_addon_and_the_ceiling(tmp_path: Path, net: FakeNet) 
 
 
 def test_paused_and_adult_addons_stay_out(
-    hub: addon_hub.AddonHub, net: FakeNet
+    hub: addon_hub.AddonHub, net: FakeNet, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     fast, slow = _install_two(hub, net)
+    monkeypatch.setattr(addon_registry, "FAILURE_WINDOW_SECONDS", -1)
     for _ in range(5):
         hub.registry.record_failure(fast, "http_500")
 
@@ -1285,6 +1298,65 @@ def test_device_with_the_addons_scope_can_manage_addons(
     block = caddy[caddy.index("@device_addons {") : caddy.index("@app_read {")]
     assert "method POST" in block and "header_up -X-IPTV-Control-Token" in block
     assert "header_up -Cookie" in block and "header_up X-StreamWorks-Gateway 1" in block
+
+
+def test_registry_command_line_runs_without_the_pipeline(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    net: FakeNet,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    net.add(BASE, manifest())
+    real = addon_registry.AddonRegistry
+    monkeypatch.setattr(
+        addon_registry, "AddonRegistry", lambda data_dir: real(data_dir, fetch=net)
+    )
+
+    def run(*args: str) -> tuple[int, str, str]:
+        code = addon_registry.main([*args, "--data-dir", str(tmp_path)])
+        captured = capsys.readouterr()
+        return code, captured.out, captured.err
+
+    code, out, _ = run("add", BASE)
+    key = json.loads(out)["id"]
+    assert code == 0 and SECRET not in out
+    assert json.loads(run("disable", key)[1])["enabled"] is False
+    assert json.loads(run("enable", key)[1])["enabled"] is True
+    assert json.loads(run("refresh", key)[1])["id"] == key
+    assert [row["id"] for row in json.loads(run("list")[1])] == [key]
+    assert json.loads(run("remove", key)[1]) == {"removed": key}
+    code, out, err = run("remove", key)
+    assert (code, out) == (1, "") and "não instalado" in err
+    code, _, err = run("add", "ftp://x")
+    assert code == 1 and "recusado" in err
+
+
+def test_database_from_the_first_release_is_migrated(tmp_path: Path) -> None:
+    import sqlite3
+
+    connection = sqlite3.connect(tmp_path / "addons.db")
+    try:
+        connection.execute(
+            "CREATE TABLE addons (key TEXT PRIMARY KEY, url TEXT NOT NULL, "
+            "manifest TEXT NOT NULL, position INTEGER NOT NULL, "
+            "enabled INTEGER NOT NULL DEFAULT 1, "
+            "adult_allowed INTEGER NOT NULL DEFAULT 0, installed_at INTEGER NOT NULL, "
+            "checked_at INTEGER NOT NULL, failures INTEGER NOT NULL DEFAULT 0, "
+            "circuit_until INTEGER NOT NULL DEFAULT 0, "
+            "last_error TEXT NOT NULL DEFAULT '')"
+        )
+        connection.execute(
+            "INSERT INTO addons (key, url, manifest, position, installed_at, "
+            "checked_at) VALUES ('org.exemplo.antigo', ?, '{}', 0, 1, 1)",
+            (BASE,),
+        )
+        connection.commit()
+    finally:
+        connection.close()
+    registry = AddonRegistry(tmp_path, clock=lambda: 1_000_000.0)
+    registry.record_failure("org.exemplo.antigo", "timeout")
+    assert registry.get("org.exemplo.antigo").failures == 1
+    assert registry.public_list()[0]["health"] == "degraded"
 
 
 def test_addon_hub_is_built_once_per_data_dir(

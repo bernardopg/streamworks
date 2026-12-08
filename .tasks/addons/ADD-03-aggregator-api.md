@@ -38,3 +38,8 @@ contrato hoje está em `tests/test_addons.py`, com e sem token de controle.
 Stream `url` para a rede interna volta indisponível (`stream_url_allowed`).
 
 2026-12-08: resta só mover o contrato das rotas para `tests/test_catalog_contracts.py`.
+
+2026-12-08 (validação no homelab): os prazos passaram a 8 s e 12 s. Com 5 s,
+a primeira consulta a um host novo com o resolvedor frio estourava, e seis
+fileiras pedidas juntas somavam cinco falhas de uma vez e pausavam o addon.
+Falhas no mesmo meio minuto agora contam como uma (`FAILURE_WINDOW_SECONDS`).
