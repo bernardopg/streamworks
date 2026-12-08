@@ -470,7 +470,8 @@ function TitleDrawer({ item, onClose, onPlay, onPlayChannel }: { item: VodItem; 
           {meta?.imdb_id && (
             <AddonSources
               quiet
-              heading="Mais fontes nos seus addons"
+              heading="Mais fontes"
+              excludeUrl={item.url}
               type="movie"
               id={meta.imdb_id}
               alt={meta.tmdb_id ? [`tmdb:${meta.tmdb_id}`] : []}

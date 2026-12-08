@@ -6324,7 +6324,13 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
 
             if parsed.path == "/api/addons" or parsed.path.startswith("/api/addons/"):
                 addon_status, addon_body = addon_hub.handle_get(
-                    _addon_hub(), parsed.path, parse_qs(parsed.query)
+                    _addon_hub(),
+                    parsed.path,
+                    parse_qs(parsed.query),
+                    # Título de addon com id do IMDb ganha as fontes do VOD.
+                    local_streams=addon_export.CatalogExport(
+                        vod_store, store, metadata_db=vod_store.metadata_db
+                    ).bridged_streams,
                 )
                 # O player sonda o stream pelo servidor, que só aceita URL
                 # conhecida: as que o agregador liberou entram na lista.

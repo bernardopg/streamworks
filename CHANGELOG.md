@@ -19,6 +19,12 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   streams. Para título com id do IMDb na ficha, o addon também responde nos
   títulos catalogados por outro addon. O painel de Aparelhos mostra a URL ao
   emitir o token.
+- Título de addon com id do IMDb lista também as fontes do próprio catálogo.
+  Abrir no Cinema um filme ou episódio que um addon de catálogo trouxe mostra
+  primeiro os streams do VOD do StreamWorks, quando ele tem o título. Vale no
+  Hub, no Android e na TV. Na ficha de um título do catálogo, "Mais fontes"
+  passa a mostrar as outras cópias do mesmo título (outra qualidade ou
+  áudio).
 
 ### Alterado
 

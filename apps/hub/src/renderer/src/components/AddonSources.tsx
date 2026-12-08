@@ -26,6 +26,8 @@ interface Props {
   heading?: string
   /** Sem addon para o título, a seção some em vez de avisar. */
   quiet?: boolean
+  /** URL que a ficha já toca pelo botão principal; não entra na lista. */
+  excludeUrl?: string
   /**
    * `variants`: os outros streams que tocam, para o player oferecer a troca de
    * fonte e cair no próximo quando o escolhido falha.
@@ -105,7 +107,7 @@ export function streamChannel(stream: AddonStream, title: SourceTitle, subtitles
   }
 }
 
-export default function AddonSources({ type, id, alt, title, heading = 'Streams', quiet = false, onPlay, onSubtitles }: Props) {
+export default function AddonSources({ type, id, alt, title, heading = 'Streams', quiet = false, excludeUrl, onPlay, onSubtitles }: Props) {
   const [streams, setStreams] = useState<AddonStream[] | null>(null)
   const [reports, setReports] = useState<AddonReport[]>([])
   const [shared, setShared] = useState<AddonSubtitle[]>([])
@@ -118,7 +120,8 @@ export default function AddonSources({ type, id, alt, title, heading = 'Streams'
     const others = altKey ? altKey.split('\n') : []
     fetchAddonStreams(type, id, controller.signal, others)
       .then(res => {
-        setStreams(res.streams ?? [])
+        // Na ficha de um título do catálogo, a fonte que o botão já toca não se repete.
+        setStreams((res.streams ?? []).filter(stream => !excludeUrl || stream.url !== excludeUrl))
         setReports(res.addons ?? [])
         setHidden(res.hidden_adult ?? 0)
       })
@@ -127,7 +130,7 @@ export default function AddonSources({ type, id, alt, title, heading = 'Streams'
       .then(res => setShared(res.subtitles ?? []))
       .catch(() => { /* sem legendas: o título toca do mesmo jeito */ })
     return () => controller.abort()
-  }, [type, id, altKey])
+  }, [type, id, altKey, excludeUrl])
 
   const names = useMemo(() => Object.fromEntries(reports.map(report => [report.id, report.name])), [reports])
   const sharedTracks = useMemo(() => subtitleTracks([], shared, names), [shared, names])
