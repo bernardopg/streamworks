@@ -6199,6 +6199,23 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                 json_response(self, runtime_settings.payload(CONFIG_DIR))
                 return
 
+            if parsed.path == "/api/addons/subtitle":
+                track_status, track_text = addon_hub.subtitle_response(
+                    _addon_hub(), parse_qs(parsed.query)
+                )
+                if track_status == HTTPStatus.OK:
+                    _write_binary_response(
+                        self,
+                        track_text.encode("utf-8"),
+                        content_type="text/vtt; charset=utf-8",
+                        cache_control="private, max-age=3600",
+                    )
+                else:
+                    json_response(
+                        self, {"ok": False, "error": track_text}, status=track_status
+                    )
+                return
+
             if parsed.path == "/api/addons" or parsed.path.startswith("/api/addons/"):
                 addon_status, addon_body = addon_hub.handle_get(
                     _addon_hub(), parsed.path, parse_qs(parsed.query)

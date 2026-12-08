@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Clapperboard, Film, Layers3, Play, Search, Star, Tv2, X } from 'lucide-react'
 import { fetchVodEpisodes, fetchVodMovies, fetchVodRecordings, fetchVodSeries, fetchVodSummary } from '@/api/client'
-import type { Channel, VodItem, VodMeta, VodSeries, VodSummary } from '@/types'
+import type { Channel, SubtitleTrack, VodItem, VodMeta, VodSeries, VodSummary } from '@/types'
 import { countryFlag, countryName } from '@/lib/country'
 import { formatPlaybackClock } from '@/lib/format'
 import { useAppContext } from '@/context/AppContext'
 import type { VodProgress } from '@/lib/library'
 import FilterDropdown from './FilterDropdown'
 import AddonShelf from './AddonShelf'
+import AddonSources from './AddonSources'
 import { deferEffect } from '@/lib/deferEffect'
 
 interface Props {
@@ -300,7 +301,7 @@ export default function CinemaPanel({ onPlay }: Props) {
         Capas, sinopses e fichas técnicas: <a href="https://www.themoviedb.org" target="_blank" rel="noreferrer" className="text-ink-500 underline-offset-2 hover:underline">TMDB</a>. Este produto usa a API do TMDB, mas não é endossado nem certificado pelo TMDB.
       </p>
 
-      {selectedMovie && <TitleDrawer item={selectedMovie} onClose={() => setSelectedMovie(null)} onPlay={() => { setSelectedMovie(null); onPlay(asChannel(selectedMovie, 'movie')) }} />}
+      {selectedMovie && <TitleDrawer item={selectedMovie} onClose={() => setSelectedMovie(null)} onPlay={subtitles => { setSelectedMovie(null); onPlay({ ...asChannel(selectedMovie, 'movie'), subtitles }) }} onPlayChannel={channel => { setSelectedMovie(null); onPlay(channel) }} />}
       {selectedSeries && <SeriesDrawer series={selectedSeries} onClose={() => setSelectedSeries(null)} onPlay={item => { setSelectedSeries(null); onPlay(asChannel(item, 'episode')) }} />}
     </div>
   )
@@ -448,10 +449,12 @@ function Backdrop({ meta }: { meta?: VodMeta | null }) {
   return <div className="relative aspect-video max-h-72 w-full overflow-hidden"><img src={tmdbImage(meta.backdrop_path, 'w1280')} alt="" className="h-full w-full object-cover" /><div className="absolute inset-0 bg-gradient-to-t from-[#0b0b12] via-[#0b0b12]/30 to-transparent" /></div>
 }
 
-function TitleDrawer({ item, onClose, onPlay }: { item: VodItem; onClose: () => void; onPlay: () => void }) {
+function TitleDrawer({ item, onClose, onPlay, onPlayChannel }: { item: VodItem; onClose: () => void; onPlay: (subtitles?: SubtitleTrack[]) => void; onPlayChannel: (channel: Channel) => void }) {
   const dialogRef = useDrawer(onClose)
   const meta = item.meta
   const title = meta?.title || item.title
+  // Legendas que os addons do usuário têm para este título (pelo id do IMDb).
+  const [subtitles, setSubtitles] = useState<SubtitleTrack[]>([])
   return (
     <div className="pt-safe pb-safe pr-safe fixed inset-0 z-50 flex justify-end bg-black/70 backdrop-blur-sm" onMouseDown={event => { if (event.currentTarget === event.target) onClose() }}>
       <aside ref={dialogRef} role="dialog" aria-modal="true" aria-label={`Detalhes de ${title}`} tabIndex={-1} className="relative h-full w-full max-w-2xl overflow-y-auto border-l border-white/10 bg-[#0b0b12] shadow-2xl">
@@ -459,9 +462,22 @@ function TitleDrawer({ item, onClose, onPlay }: { item: VodItem; onClose: () => 
         <Backdrop meta={meta} />
         <div className={`relative flex items-end gap-5 px-5 ${meta?.backdrop_path ? '-mt-24' : 'pt-5'}`}><div className="aspect-[2/3] w-28 flex-shrink-0 overflow-hidden rounded-lg shadow-[0_18px_50px_rgba(0,0,0,.6)] sm:w-36"><PosterImage logo={item.logo} title={title} meta={meta} sizes="144px" /></div><div className="min-w-0 flex-1 pb-1 pr-12"><div className="text-[10px] font-black uppercase tracking-[0.22em] text-amber-300">Filme</div><h2 className="mt-1 text-2xl font-black leading-tight sm:text-3xl">{title}</h2>{meta?.original_title && meta.original_title !== title && <div className="mt-1 text-xs text-ink-500">{meta.original_title}</div>}</div></div>
         <div className="space-y-6 p-5">
-          <button onClick={onPlay} className="flex min-h-12 items-center gap-2 rounded-xl bg-amber-300 px-6 text-sm font-black text-black transition hover:bg-amber-200"><Play size={18} fill="currentColor" />Assistir{item.quality && <span className="ml-1 rounded bg-black/15 px-1.5 py-0.5 font-mono text-[10px]">{item.quality}</span>}</button>
+          <button onClick={() => onPlay(subtitles.length ? subtitles : undefined)} className="flex min-h-12 items-center gap-2 rounded-xl bg-amber-300 px-6 text-sm font-black text-black transition hover:bg-amber-200"><Play size={18} fill="currentColor" />Assistir{item.quality && <span className="ml-1 rounded bg-black/15 px-1.5 py-0.5 font-mono text-[10px]">{item.quality}</span>}</button>
+          {subtitles.length > 0 && <p className="-mt-3 text-[11px] text-ink-500">{subtitles.length === 1 ? '1 legenda dos seus addons' : `${subtitles.length} legendas dos seus addons`} no player.</p>}
           <MetaDetails meta={meta} audio={item.audio} accent="amber" />
           {!meta && <p className="text-sm text-ink-500">{[item.year, item.genre].filter(Boolean).join(' · ') || 'Sem ficha técnica para este título.'}</p>}
+          {meta?.imdb_id && (
+            <AddonSources
+              quiet
+              heading="Mais fontes nos seus addons"
+              type="movie"
+              id={meta.imdb_id}
+              alt={meta.tmdb_id ? [`tmdb:${meta.tmdb_id}`] : []}
+              title={{ id: meta.imdb_id, name: title, poster: tmdbImage(meta.poster_path, 'w342') || item.logo, genre: item.genre, kind: 'movie' }}
+              onPlay={onPlayChannel}
+              onSubtitles={setSubtitles}
+            />
+          )}
         </div>
       </aside>
     </div>

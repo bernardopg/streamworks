@@ -19,6 +19,14 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   mostra addons.
 - `tools/addon_sdk/example_addon.py`: addon de exemplo que serve uma pasta de
   vídeos, para quem quer escrever um addon.
+- Hub, player: legendas externas dos addons (SRT e WebVTT), com menu de
+  línguas; a escolhida vale para o próximo título. Valem também para os
+  filmes do Cinema próprio.
+- Hub, Cinema: a ficha de um filme do catálogo próprio mostra "Mais fontes
+  nos seus addons", consultando cada addon pelo id do IMDb ou do TMDB.
+- Addons: streams ordenados (o que toca primeiro, da melhor qualidade para a
+  pior), com selo de qualidade e de áudio. Fonte com cara de conteúdo adulto
+  fica oculta.
 
 ### Corrigido
 

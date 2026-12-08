@@ -1,15 +1,23 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fetchAddonCatalog, fetchAddonCatalogs, fetchAddonMeta, fetchAddonStreams, searchAddons } from '@/api/client'
-import type { AddonCatalogRow, AddonItem, AddonStream } from '@/api/client'
-import AddonShelf, { formatSize, streamChannel, streamQuality } from './AddonShelf'
+import { fetchAddonCatalog, fetchAddonCatalogs, fetchAddonMeta, searchAddons } from '@/api/client'
+import type { AddonCatalogRow, AddonItem } from '@/api/client'
+import AddonShelf from './AddonShelf'
 
 vi.mock('@/api/client', () => ({
   fetchAddonCatalogs: vi.fn(),
   fetchAddonCatalog: vi.fn(),
   fetchAddonMeta: vi.fn(),
-  fetchAddonStreams: vi.fn(),
   searchAddons: vi.fn(),
+}))
+
+// A lista de fontes tem teste próprio (AddonSources.test.tsx).
+vi.mock('./AddonSources', () => ({
+  default: (props: { type: string; id: string; title: { name: string; kind: string }; onPlay: (channel: unknown) => void }) => (
+    <div data-testid="addon-sources" data-type={props.type} data-id={props.id} data-title={`${props.title.name}|${props.title.kind}`}>
+      <button onClick={() => props.onPlay({ id: 'stub' })}>stub fonte</button>
+    </div>
+  ),
 }))
 
 const row: AddonCatalogRow = {
@@ -38,26 +46,10 @@ const item: AddonItem = {
   runtime: '',
 }
 
-const stream: AddonStream = {
-  kind: 'url',
-  name: 'Sintético 1080p',
-  title: '<script>alert(1)</script>',
-  headers: { Referer: 'https://cdn.exemplo.invalid/' },
-  not_web_ready: true,
-  filename: '',
-  size: 3 * 1024 ** 3,
-  url: 'https://cdn.exemplo.invalid/um.m3u8',
-  addon: 'org.exemplo.um',
-  addon_name: 'Addon Um',
-  playable: true,
-  reason: '',
-}
-
 function ready(...catalogs: AddonCatalogRow[]) {
   vi.mocked(fetchAddonCatalogs).mockResolvedValue({ ok: true, catalogs })
   vi.mocked(fetchAddonCatalog).mockResolvedValue({ ok: true, items: [item], has_more: false })
   vi.mocked(fetchAddonMeta).mockResolvedValue({ ok: false, meta: null })
-  vi.mocked(fetchAddonStreams).mockResolvedValue({ ok: true, streams: [], addons: [] })
 }
 
 describe('AddonShelf', () => {
@@ -142,54 +134,25 @@ describe('AddonShelf', () => {
     expect(await screen.findByText('Destaques')).toBeInTheDocument()
   })
 
-  it('abre a ficha, lista streams por addon e toca só o que é url', async () => {
+  it('abre a ficha do filme e pede as fontes do título', async () => {
     ready(row)
     vi.mocked(fetchAddonMeta).mockResolvedValue({ ok: true, meta: { ...item, background: 'https://img.exemplo.invalid/fundo.jpg', videos: [] } })
-    vi.mocked(fetchAddonStreams).mockResolvedValue({
-      ok: true,
-      streams: [
-        stream,
-        { ...stream, kind: 'infoHash', name: '', title: '', url: undefined, playable: false, reason: 'torrent precisa de um resolvedor', size: null, not_web_ready: false },
-        { ...stream, kind: 'externalUrl', name: 'Loja', title: '', url: undefined, external_url: 'https://loja.exemplo.invalid/t', playable: false, size: 5 * 1024 ** 2, not_web_ready: false, addon: 'org.exemplo.dois', addon_name: 'Addon Dois' },
-        { ...stream, kind: 'ytId', name: 'Trailer', title: '', url: undefined, yt_id: 'abcDEF123_-', playable: false, size: null, not_web_ready: false, addon: 'org.exemplo.dois', addon_name: 'Addon Dois' },
-      ],
-      addons: [
-        { id: 'org.exemplo.um', name: 'Addon Um', status: 'ok', message: '', count: 2 },
-        { id: 'org.exemplo.lento', name: 'Lento', status: 'timeout', message: 'o addon não respondeu a tempo', count: 0 },
-      ],
-    })
     const onPlay = vi.fn()
     render(<AddonShelf onPlay={onPlay} />)
     fireEvent.click(await screen.findByRole('button', { name: 'Abrir Filme <i>Um</i>' }))
 
     const dialog = await screen.findByRole('dialog', { name: 'Detalhes de Filme <i>Um</i>' })
     expect(dialog).toHaveTextContent('2024 · IMDb 7.5 · Drama')
-    expect(await screen.findByText('<script>alert(1)</script>')).toBeInTheDocument()
-    expect(dialog.querySelector('script')).toBeNull()
-    expect(screen.getByText('3.0 GB · pode não tocar no navegador')).toBeInTheDocument()
-    expect(screen.getByText('torrent precisa de um resolvedor')).toBeInTheDocument()
-    expect(screen.getByText('Indisponível')).toBeInTheDocument()
-    expect(screen.getByText('5 MB')).toBeInTheDocument()
-    const links = screen.getAllByRole('link', { name: 'Abrir fora' })
-    expect(links.map(link => link.getAttribute('href'))).toEqual([
-      'https://loja.exemplo.invalid/t',
-      'https://www.youtube.com/watch?v=abcDEF123_-',
-    ])
-    expect(links[0]).toHaveAttribute('rel', 'noreferrer noopener')
-    expect(screen.getByText('Sem resposta: Lento (o addon não respondeu a tempo).')).toBeInTheDocument()
-
-    fireEvent.click(screen.getByRole('button', { name: 'Assistir Sintético 1080p' }))
-    expect(onPlay).toHaveBeenCalledWith(expect.objectContaining({
-      id: 'addon:org.exemplo.um:sx:1',
-      url: 'https://cdn.exemplo.invalid/um.m3u8',
-      headers: { Referer: 'https://cdn.exemplo.invalid/' },
-      quality: 'FHD',
-      source: 'Addon Um',
-    }))
+    const sources = await screen.findByTestId('addon-sources')
+    expect(sources).toHaveAttribute('data-type', 'movie')
+    expect(sources).toHaveAttribute('data-id', 'sx:1')
+    expect(sources).toHaveAttribute('data-title', 'Filme <i>Um</i>|movie')
+    fireEvent.click(screen.getByRole('button', { name: 'stub fonte' }))
+    expect(onPlay).toHaveBeenCalledWith({ id: 'stub' })
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
-  it('em série, escolhe temporada e episódio antes de pedir streams', async () => {
+  it('em série, escolhe temporada e episódio antes de pedir as fontes', async () => {
     const series = { ...item, id: 'sx:9', type: 'series', name: 'Série Nove', poster: '' }
     ready({ ...row, type: 'series' })
     vi.mocked(fetchAddonCatalog).mockResolvedValue({ ok: true, items: [series] })
@@ -205,28 +168,21 @@ describe('AddonShelf', () => {
         ],
       },
     })
-    vi.mocked(fetchAddonStreams).mockResolvedValue({ ok: true, streams: [{ ...stream, headers: {} }], addons: [] })
-    const onPlay = vi.fn()
-    render(<AddonShelf onPlay={onPlay} />)
+    render(<AddonShelf onPlay={vi.fn()} />)
     fireEvent.click(await screen.findByRole('button', { name: 'Abrir Série Nove' }))
 
     expect(await screen.findByText('Piloto')).toBeInTheDocument()
-    expect(fetchAddonStreams).not.toHaveBeenCalled()
+    expect(screen.queryByTestId('addon-sources')).not.toBeInTheDocument()
     expect(screen.getAllByRole('listitem').map(node => node.textContent)).toEqual(['1Piloto', '2Segundo'])
     expect(screen.getByRole('button', { name: 'Especiais' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'T2' }))
     fireEvent.click(await screen.findByText('Episódio 1'))
-    await waitFor(() => expect(fetchAddonStreams).toHaveBeenCalledWith('series', 'sx:9:2:1', expect.any(AbortSignal)))
-    fireEvent.click(await screen.findByRole('button', { name: 'Assistir Sintético 1080p' }))
-    expect(onPlay).toHaveBeenCalledWith(expect.objectContaining({
-      id: 'addon:org.exemplo.um:sx:9:2:1',
-      title: 'Série Nove · T2E1',
-      headers: undefined,
-      catalog: expect.objectContaining({ kind: 'episode' }),
-    }))
+    const sources = await screen.findByTestId('addon-sources')
+    expect(sources).toHaveAttribute('data-id', 'sx:9:2:1')
+    expect(sources).toHaveAttribute('data-title', 'Série Nove · T2E1|episode')
   })
 
-  it('avisa quando a série não tem episódios e quando os streams falham', async () => {
+  it('avisa quando a série não tem episódios e fecha por Esc, botão e fundo', async () => {
     const series = { ...item, id: 'sx:9', type: 'series', name: 'Série Nove' }
     ready({ ...row, type: 'series' })
     vi.mocked(fetchAddonCatalog).mockResolvedValue({ ok: true, items: [series, item] })
@@ -238,41 +194,14 @@ describe('AddonShelf', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
 
     vi.mocked(fetchAddonMeta).mockRejectedValue(new Error('HTTP 502'))
-    vi.mocked(fetchAddonStreams).mockRejectedValue(new Error('HTTP 502'))
     fireEvent.click(screen.getByRole('button', { name: 'Abrir Filme <i>Um</i>' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('HTTP 502')
+    expect(await screen.findByTestId('addon-sources')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Fechar título' }))
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 
-    vi.mocked(fetchAddonStreams).mockResolvedValue({ ok: true, streams: [], addons: [] })
     fireEvent.click(screen.getByRole('button', { name: 'Abrir Filme <i>Um</i>' }))
-    expect(await screen.findByText('Nenhum addon habilitado tem stream para este título.')).toBeInTheDocument()
+    await screen.findByRole('dialog')
     await act(async () => { fireEvent.mouseDown(screen.getByRole('dialog').parentElement!) })
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-  })
-})
-
-describe('helpers de stream', () => {
-  it('deduz a qualidade pelo texto do addon', () => {
-    expect(streamQuality('Fonte 2160p HDR')).toBe('4K')
-    expect(streamQuality('4K DV')).toBe('4K')
-    expect(streamQuality('WEB 1080p')).toBe('FHD')
-    expect(streamQuality('DVD 480p')).toBe('SD')
-    expect(streamQuality('720p')).toBe('HD')
-    expect(streamQuality('')).toBe('HD')
-  })
-
-  it('formata tamanhos', () => {
-    expect(formatSize(null)).toBe('')
-    expect(formatSize(1024)).toBe('1 MB')
-    expect(formatSize(700 * 1024 ** 2)).toBe('700 MB')
-    expect(formatSize(2.5 * 1024 ** 3)).toBe('2.5 GB')
-  })
-
-  it('monta o canal do player sem cabeçalhos vazios', () => {
-    const channel = streamChannel({ ...stream, headers: {}, url: undefined }, { ...item, genres: [] })
-    expect(channel.url).toBe('')
-    expect(channel.headers).toBeUndefined()
-    expect(channel.catalog).toEqual(expect.objectContaining({ kind: 'movie', genre: '' }))
   })
 })

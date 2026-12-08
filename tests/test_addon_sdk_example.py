@@ -32,6 +32,11 @@ def media(tmp_path: Path) -> Path:
     (folder / "lista.m3u8").write_text("#EXTM3U\n", encoding="utf-8")
     (folder / "vazio.mp4").write_bytes(b"")
     (folder / "notas.txt").write_text("não é vídeo", encoding="utf-8")
+    cue = "1\n00:00:01,000 --> 00:00:03,000\nOlá\n"
+    (folder / "Filme.Um_2024.pt.srt").write_text(cue, encoding="utf-8")
+    (folder / "Filme.Um_2024.srt").write_text(cue, encoding="utf-8")
+    (folder / "Filme.Um_2024.final-cut.vtt").write_text("WEBVTT\n", encoding="utf-8")
+    (folder / "Filme.Um_20245.srt").write_text(cue, encoding="utf-8")
     (folder / "sub" / "seg0.ts").write_bytes(b"segmento")
     (tmp_path / "fora.mp4").write_bytes(b"fora da pasta")
     return folder
@@ -84,6 +89,17 @@ def test_installed_through_the_real_fetch_and_played(
         assert stream["url"] == f"{addon_url}/media/Filme.Um_2024.mp4"
         assert hub.streams("movie", "pasta:inexistente")["streams"] == []
         assert hub.meta("movie", "pasta:inexistente")["ok"] is False
+
+        # As legendas ao lado do vídeo chegam ao player já em WebVTT.
+        assert [(item["lang"], item["label"]) for item in stream["subtitles"]] == [
+            ("und", "UND"),
+            ("pt", "Português"),
+            ("und", "UND"),
+        ]
+        track = stream["subtitles"][1]
+        assert hub.subtitle_vtt(track["url"]) == (
+            "WEBVTT\n\n1\n00:00:01.000 --> 00:00:03.000\nOlá\n"
+        )
 
         status, headers, body = _get(stream["url"], Range="bytes=10-19")
         assert status == 206 and body == bytes(range(10, 20))
@@ -145,6 +161,7 @@ def test_routes_and_json_shape(addon_url: str, media: Path) -> None:
         assert example_addon.route(library, missing) is None
         assert _get(f"{addon_url}{missing}")[0] == 404
     assert example_addon.Library(media / "nao-existe", "").files() == {}
+    assert example_addon.Library(media / "nao-existe", "").subtitles("a.mp4") == []
     assert example_addon.parse_extra("&a=1&b") == {"a": "1", "b": ""}
     # Nome que vira vazio depois da limpeza cai no nome do arquivo.
     assert example_addon.title("___.mp4") == "___.mp4"

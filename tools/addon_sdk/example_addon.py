@@ -17,6 +17,9 @@ Rotas (as mesmas de qualquer addon, ``docs/architecture/addons.md``):
 - ``/catalog/movie/pasta.json`` e ``/catalog/movie/pasta/search=<texto>.json``
 - ``/meta/movie/<id>.json`` e ``/stream/movie/<id>.json``
 - ``/media/<arquivo>``: o vídeo, com ``Range`` para o player poder avançar.
+
+Legenda: um ``.srt`` ou ``.vtt`` com o mesmo nome do vídeo vai junto do stream
+(``Filme.mp4`` + ``Filme.pt.srt``; sem a língua no nome, vale ``und``).
 """
 
 from __future__ import annotations
@@ -33,6 +36,8 @@ from urllib.parse import quote, unquote, urlsplit
 
 ADDON_ID = "org.streamworks.exemplo.pasta"
 VIDEO_SUFFIXES = {".mp4", ".mkv", ".webm", ".mov", ".m4v", ".ts", ".m3u8"}
+SUBTITLE_SUFFIXES = {".srt", ".vtt"}
+_LANG_RE = re.compile(r"^[A-Za-z]{2,3}(?:-[A-Za-z]{2})?$")
 _RANGE_RE = re.compile(r"^bytes=(\d*)-(\d*)$")
 _CHUNK = 256 * 1024
 
@@ -82,6 +87,30 @@ class Library:
             return {}
         return {content_id(name): name for name in names}
 
+    def subtitles(self, name: str) -> list[dict[str, str]]:
+        """Legendas ao lado do vídeo: ``<nome>.srt`` ou ``<nome>.<língua>.srt``."""
+        stem = Path(name).stem
+        found: list[dict[str, str]] = []
+        try:
+            siblings = sorted(path.name for path in self.media_dir.iterdir())
+        except OSError:
+            return found
+        for sibling in siblings:
+            path = Path(sibling)
+            if path.suffix.lower() not in SUBTITLE_SUFFIXES:
+                continue
+            if path.stem != stem and not path.stem.startswith(stem + "."):
+                continue
+            lang = path.stem[len(stem) + 1 :]
+            found.append(
+                {
+                    "id": sibling,
+                    "url": f"{self.public_url}/media/{quote(sibling)}",
+                    "lang": lang if _LANG_RE.fullmatch(lang) else "und",
+                }
+            )
+        return found
+
     def preview(self, item_id: str, name: str) -> dict[str, object]:
         return {"id": item_id, "type": "movie", "name": title(name)}
 
@@ -109,6 +138,7 @@ class Library:
                     "url": f"{self.public_url}/media/{quote(name)}",
                     "name": "Arquivo local",
                     "title": name,
+                    "subtitles": self.subtitles(name),
                     "behaviorHints": {
                         "filename": name,
                         "videoSize": path.stat().st_size,

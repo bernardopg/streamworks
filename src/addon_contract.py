@@ -49,6 +49,107 @@ _LANG_RE = re.compile(r"^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})?$")
 _CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]+")
 
 
+_QUALITY_RULES = (
+    ("4K", re.compile(r"\b(?:2160p?|4k|uhd)\b", re.IGNORECASE)),
+    ("FHD", re.compile(r"\b(?:1080p?|fhd|full\s?hd)\b", re.IGNORECASE)),
+    ("HD", re.compile(r"\b(?:720p?|hd)\b", re.IGNORECASE)),
+    ("SD", re.compile(r"\b(?:480p?|360p?|sd|dvd(?:rip)?|cam)\b", re.IGNORECASE)),
+)
+QUALITY_RANK = {"4K": 4, "FHD": 3, "HD": 2, "SD": 1, "": 0}
+_AUDIO_RULES = (
+    ("dual", re.compile(r"\b(?:dual|multi)\b", re.IGNORECASE)),
+    ("dub", re.compile(r"\b(?:dub(?:lado)?|pt-?br|portugu[eê]se?s?)\b", re.IGNORECASE)),
+    ("leg", re.compile(r"\b(?:leg(?:endado)?|sub(?:bed|s)?)\b", re.IGNORECASE)),
+)
+#: Extensões que o navegador não toca direto; o Hub tenta a transcodificação.
+_NOT_WEB_SUFFIXES = (".mkv", ".avi", ".flv", ".wmv", ".divx", ".ts", ".m2ts")
+#: Addon de torrent devolve arquivo falso com nome de filme recente, às vezes
+#: pornografia. Fonte com esta cara só aparece em addon adulto liberado.
+_ADULT_RE = re.compile(
+    r"\bxxx\b|\bporn|\bhentai\b|onlyfans|brazzers|bangbros|naughty ?america"
+    r"|reality ?kings|\bblacked\b|\btushy\b|xvideos|xhamster|\berotic|\ber[oó]tic"
+    r"|sexo expl[ií]cito|\bnsfw\b|\b18\+",
+    re.IGNORECASE,
+)
+_LANGUAGE_LABELS = {
+    "pt": "Português",
+    "por": "Português",
+    "pob": "Português",
+    "pt-br": "Português",
+    "en": "Inglês",
+    "eng": "Inglês",
+    "es": "Espanhol",
+    "spa": "Espanhol",
+    "fr": "Francês",
+    "fre": "Francês",
+    "fra": "Francês",
+    "it": "Italiano",
+    "ita": "Italiano",
+    "de": "Alemão",
+    "ger": "Alemão",
+    "deu": "Alemão",
+    "ja": "Japonês",
+    "jpn": "Japonês",
+    "ko": "Coreano",
+    "kor": "Coreano",
+}
+_LANGUAGE_ORDER = ("Português", "Inglês", "Espanhol")
+_SRT_TIME_RE = re.compile(r"(\d{1,2}:\d{2}:\d{2}),(\d{1,3})")
+_SUBTITLE_MARKUP_RE = re.compile(r"\{\\[^}]*\}|</?font[^>]*>", re.IGNORECASE)
+SUBTITLE_MAX_BYTES = 2 * 1024 * 1024
+
+
+def stream_quality(text: str) -> str:
+    """``4K``, ``FHD``, ``HD``, ``SD`` ou vazio, pelo texto que o addon escreveu."""
+    for label, pattern in _QUALITY_RULES:
+        if pattern.search(text):
+            return label
+    return ""
+
+
+def stream_audio(text: str) -> str:
+    """``dual``, ``dub``, ``leg`` ou vazio."""
+    for label, pattern in _AUDIO_RULES:
+        if pattern.search(text):
+            return label
+    return ""
+
+
+def looks_adult(stream: Mapping[str, Any]) -> bool:
+    text = " ".join(
+        str(stream.get(key) or "")
+        for key in ("name", "title", "filename", "url", "external_url")
+    )
+    return bool(_ADULT_RE.search(text))
+
+
+def language_label(code: str) -> str:
+    return _LANGUAGE_LABELS.get(code.lower(), code.upper())
+
+
+def language_rank(code: str) -> int:
+    label = language_label(code)
+    return _LANGUAGE_ORDER.index(label) if label in _LANGUAGE_ORDER else 99
+
+
+def subtitle_to_vtt(raw: bytes) -> str:
+    """Legenda SRT ou WebVTT como WebVTT, que é o que o ``<track>`` aceita."""
+    if len(raw) > SUBTITLE_MAX_BYTES:
+        raise AddonContractError("legenda maior que o limite")
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = raw.decode("cp1252", errors="replace")
+    text = text.replace("\x00", "").replace("\r\n", "\n").replace("\r", "\n").strip()
+    if "-->" not in text:
+        raise AddonContractError("o arquivo não é uma legenda SRT ou WebVTT")
+    text = _SUBTITLE_MARKUP_RE.sub("", text)
+    if text.startswith("WEBVTT"):
+        return text + "\n"
+    body = _SRT_TIME_RE.sub(lambda m: f"{m.group(1)}.{m.group(2).ljust(3, '0')}", text)
+    return "WEBVTT\n\n" + body + "\n"
+
+
 class AddonContractError(ValueError):
     """Manifesto ou pedido recusado; a mensagem (pt-BR) vai para o usuário."""
 
@@ -452,6 +553,7 @@ def _parse_subtitle(item: object) -> dict[str, str] | None:
         "id": clean_text(_scalar_text(item.get("id")), 128) or url,
         "url": url,
         "lang": lang.strip().lower(),
+        "label": language_label(lang.strip()),
     }
 
 
@@ -513,8 +615,15 @@ def parse_stream(item: object) -> dict[str, Any] | None:
         "size": _small_int(hints.get("videoSize"), maximum=2**50),
         "subtitles": _subtitle_list(item.get("subtitles")),
     }
+    described = f"{stream['name']} {stream['title']} {stream['filename']}"
+    stream["quality"] = stream_quality(described)
+    stream["audio"] = stream_audio(described)
     if kind == "url":
         stream["url"] = _http_url(item.get("url"))
+        path = stream["url"].split("?", 1)[0].split("#", 1)[0].lower()
+        stream["web_ready"] = not (
+            stream["not_web_ready"] or path.endswith(_NOT_WEB_SUFFIXES)
+        )
     elif kind == "infoHash":
         stream["info_hash"] = str(item["infoHash"]).lower()
         stream["file_idx"] = _small_int(item.get("fileIdx"))
