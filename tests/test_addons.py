@@ -1200,6 +1200,66 @@ def test_control_room_routes_require_the_right_credential(
         instance.close()
 
 
+def test_device_with_the_addons_scope_can_manage_addons(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, net: FakeNet
+) -> None:
+    import device_tokens
+
+    net.add(BASE, manifest())
+    monkeypatch.setattr(crs, "DATA_DIR", tmp_path)
+    registry = AddonRegistry(tmp_path, fetch=net)
+    instance = addon_hub.AddonHub(registry, fetch=net, stream_guard=lambda _url: True)
+    monkeypatch.setattr(crs, "_ADDON_HUB", (tmp_path, instance))
+    _reader, reader = device_tokens.create(tmp_path, "tv")
+    _manager, manager = device_tokens.create(
+        tmp_path, "celular", ("catalog", "preferences", "addons")
+    )
+    key = "org.exemplo.sintetico"
+    try:
+        with server_for() as (port, _store):
+            # O token padrão do aparelho só lê.
+            status, _, _ = request(
+                port, "POST", "/api/addons", {"url": BASE}, bearer=reader
+            )
+            assert status == 401
+            status, _, data = request(port, "GET", "/api/addons", bearer=reader)
+            assert status == 200 and json.loads(data)["can_manage"] is False
+
+            status, _, data = request(
+                port, "POST", "/api/addons", {"url": BASE}, bearer=manager
+            )
+            assert status == 200 and json.loads(data)["addon"]["id"] == key
+            assert SECRET not in data.decode()
+            status, _, data = request(port, "GET", "/api/addons", bearer=manager)
+            assert json.loads(data)["can_manage"] is True
+            for path, body in [
+                ("/api/addons/update", {"id": key, "enabled": False}),
+                ("/api/addons/refresh", {"id": key}),
+                ("/api/addons/remove", {"id": key}),
+            ]:
+                assert request(port, "POST", path, body, bearer=reader)[0] == 401
+                assert request(port, "POST", path, body, bearer=manager)[0] == 200
+            # O escopo vale só para addons: nenhuma outra escrita abre.
+            assert request(port, "POST", "/api/stop", {}, bearer=manager)[0] == 401
+            assert request(port, "GET", "/api/devices", bearer=manager)[0] == 401
+            # Sem credencial nenhuma, e com o token de controle do Hub.
+            status, _, data = request(port, "GET", "/api/addons")
+            assert json.loads(data)["can_manage"] is False
+            status, _, data = request(port, "GET", "/api/addons", token=True)
+            assert json.loads(data)["can_manage"] is True
+            # Só a lista leva o campo.
+            status, _, data = request(port, "GET", "/api/addons/catalogs", token=True)
+            assert "can_manage" not in json.loads(data)
+    finally:
+        instance.close()
+    assert "addons" in device_tokens.SCOPES
+    assert "addons" not in device_tokens.DEFAULT_SCOPES
+    caddy = (Path(crs.ROOT) / "deploy/docker/Caddyfile").read_text(encoding="utf-8")
+    block = caddy[caddy.index("@device_addons {") : caddy.index("@app_read {")]
+    assert "method POST" in block and "header_up -X-IPTV-Control-Token" in block
+    assert "header_up -Cookie" in block and "header_up X-StreamWorks-Gateway 1" in block
+
+
 def test_addon_hub_is_built_once_per_data_dir(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

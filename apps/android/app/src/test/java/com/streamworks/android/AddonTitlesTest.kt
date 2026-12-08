@@ -8,6 +8,10 @@ import com.streamworks.android.data.AddonSubtitle
 import com.streamworks.android.data.AddonSubtitleStore
 import com.streamworks.android.data.registerSubtitles
 import com.streamworks.android.data.AddonVideo
+import com.streamworks.android.data.InstalledAddon
+import com.streamworks.android.data.looksLikeAddonUrl
+import com.streamworks.android.ui.addonHealthLabel
+import com.streamworks.android.ui.addonSummary
 import com.streamworks.android.data.MAX_ADDON_VARIANTS
 import com.streamworks.android.data.RemoteHubClient
 import com.streamworks.android.data.VodTitle
@@ -136,6 +140,69 @@ class AddonTitlesTest {
         assertTrue(AddonSubtitleStore.forVariant("v0").isEmpty())
         assertEquals(1, AddonSubtitleStore.forVariant("v79").size)
         AddonSubtitleStore.clear()
+    }
+
+    @Test
+    fun managementWritesUseTheDeviceBearerAndSurfaceTheServerReason() = runBlocking {
+        val seen = mutableListOf<Triple<String, String, String>>()
+        var bearer: String? = null
+        var refuse = false
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { exchange ->
+            val sent = exchange.requestBody.readBytes().toString(Charsets.UTF_8)
+            seen += Triple(exchange.requestMethod, exchange.requestURI.rawPath, sent)
+            bearer = exchange.requestHeaders.getFirst("Authorization")
+            val (code, body) = when {
+                exchange.requestMethod == "GET" -> 200 to """{"ok":true,"can_manage":true,"limits":{"addons":32},"addons":[{"id":"org.exemplo.um","name":"Addon Um","version":"1.0.0","enabled":true,"health":"paused","catalogs":2,"resources":["catalog","stream","outro"],"p2p":true,"adult":true,"last_error_message":"o addon não respondeu a tempo"}]}"""
+                refuse && exchange.requestURI.rawPath.endsWith("/remove") -> 401 to """{"ok":false,"error":"token de controle ausente ou invalido"}"""
+                refuse -> 400 to """{"ok":false,"error":"manifesto com id inválido"}"""
+                else -> 200 to """{"ok":true}"""
+            }
+            val payload = body.toByteArray()
+            exchange.sendResponseHeaders(code, payload.size.toLong())
+            exchange.responseBody.use { it.write(payload) }
+        }
+        server.start()
+        try {
+            val api = RemoteHubClient("http://127.0.0.1:${server.address.port}/catalog") { "device-token" }
+            val installed = api.addonsInstalled()
+            assertTrue(installed.can_manage)
+            val addon = installed.addons.single()
+            assertEquals("Em pausa", addonHealthLabel(addon))
+            assertEquals("Desabilitado", addonHealthLabel(addon.copy(enabled = false)))
+            assertEquals("Com falhas", addonHealthLabel(addon.copy(health = "degraded")))
+            assertEquals("Respondendo", addonHealthLabel(addon.copy(health = "ok")))
+            assertEquals("catálogo · streams · outro · 2 fileiras · P2P · adulto", addonSummary(addon))
+            assertEquals("1 fileira", addonSummary(InstalledAddon("x", catalogs = 1)))
+            assertEquals("", addonSummary(InstalledAddon("x")))
+
+            api.addonInstall(" stremio://addon.exemplo.invalid/manifest.json ")
+            api.addonSetEnabled("org.exemplo.um", false)
+            api.addonRemove("org.exemplo.um")
+            assertEquals("Bearer device-token", bearer)
+            assertEquals(
+                listOf(
+                    Triple("GET", "/catalog/api/addons", ""),
+                    Triple("POST", "/catalog/api/addons", """{"url":"stremio://addon.exemplo.invalid/manifest.json"}"""),
+                    Triple("POST", "/catalog/api/addons/update", """{"id":"org.exemplo.um","enabled":false}"""),
+                    Triple("POST", "/catalog/api/addons/remove", """{"id":"org.exemplo.um"}"""),
+                ),
+                seen,
+            )
+            // A recusa do servidor chega com o motivo; credencial sem escopo, com a mensagem do app.
+            refuse = true
+            assertEquals("manifesto com id inválido", runCatching { api.addonInstall("https://addon.exemplo.invalid/manifest.json") }.exceptionOrNull()?.message)
+            assertEquals("Servidor recusou a credencial deste aparelho (HTTP 401)", runCatching { api.addonRemove("org.exemplo.um") }.exceptionOrNull()?.message)
+            // URL que não é de addon nem sai do aparelho.
+            val before = seen.size
+            for (bad in listOf("", "addon.exemplo.invalid", "ftp://addon.exemplo.invalid/x", "https://a b.invalid/manifest.json", "https://x")) {
+                assertFalse(looksLikeAddonUrl(bad))
+                assertTrue(runCatching { api.addonInstall(bad) }.isFailure)
+            }
+            assertTrue(runCatching { api.addonSetEnabled("a/b", true) }.isFailure)
+            assertEquals(before, seen.size)
+            assertTrue(looksLikeAddonUrl("http://nas.lan:7000/manifest.json"))
+        } finally { server.stop(0) }
     }
 
     @Test

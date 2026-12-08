@@ -292,6 +292,7 @@ private fun CatalogScreen(
                 onConnection = { navigate { settingsOpen = true } },
                 onCinema = { navigate { vm.openRemote("cinema") } },
                 onStats = { navigate { vm.openRemote("stats") } },
+                onAddons = { navigate { vm.openRemote("addons") } },
                 onSync = { navigate(vm::sync) },
                 onDiagnostics = { navigate(vm::exportDiagnostics) },
             )

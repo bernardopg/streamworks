@@ -1,0 +1,166 @@
+package com.streamworks.android.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.streamworks.android.data.InstalledAddon
+import com.streamworks.android.data.looksLikeAddonUrl
+
+/*
+ * ADD-05: gestão dos addons do servidor pelo aparelho. Ver a lista é de
+ * qualquer aparelho pareado; instalar, habilitar e remover exige o escopo
+ * "addons" na credencial, que o dono marca ao emitir o token no Hub. Na TV
+ * não há campo de URL: o teclado do app não tem os sinais de uma URL, e o
+ * addon instalado pelo celular ou pelo Hub aparece aqui na hora, porque o
+ * registro é do servidor.
+ */
+
+internal fun addonHealthLabel(addon: InstalledAddon): String = when {
+    !addon.enabled -> "Desabilitado"
+    addon.health == "paused" -> "Em pausa"
+    addon.health == "degraded" -> "Com falhas"
+    else -> "Respondendo"
+}
+
+internal fun addonSummary(addon: InstalledAddon): String {
+    val names = mapOf("catalog" to "catálogo", "meta" to "fichas", "stream" to "streams", "subtitles" to "legendas")
+    val parts = addon.resources.map { names[it] ?: it }.toMutableList()
+    if (addon.catalogs > 0) parts += if (addon.catalogs == 1) "1 fileira" else "${addon.catalogs} fileiras"
+    if (addon.p2p) parts += "P2P"
+    if (addon.adult) parts += "adulto"
+    return parts.joinToString(" · ")
+}
+
+@Composable
+internal fun AddonsScreen(state: RemoteHubState, vm: RemoteHubViewModel, onClose: () -> Unit, backFocus: FocusRequester? = null) {
+    val tv = LocalFormFactor.current == FormFactor.TV
+    var url by remember { mutableStateOf("") }
+    // Remover pede uma segunda confirmação no mesmo botão.
+    var confirming by remember { mutableStateOf<String?>(null) }
+    Column(Modifier.fillMaxSize().safeAreaPadding().imePadding().padding(horizontal = 18.dp)) {
+        ScreenHeader(
+            "Addons",
+            if (state.addons.isEmpty()) "Catálogos, streams e legendas de serviços que você instala"
+            else if (state.addons.size == 1) "1 addon no servidor" else "${state.addons.size} addons no servidor",
+            onClose,
+            backFocus,
+        )
+        if (state.loading && state.addons.isEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 8.dp), color = SW.Violet)
+        state.error?.let { StateMessage(it, "Tentar novamente", vm::loadAddons, SW.Rose) }
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.widthIn(max = 760.dp)) {
+                    Text(
+                        "O StreamWorks não distribui nem recomenda addons. O que um addon entrega é responsabilidade de quem o instalou. O addon vê o endereço IP do servidor e o título consultado.",
+                        color = SW.TextMuted, style = MaterialTheme.typography.bodySmall,
+                    )
+                    when {
+                        state.error != null -> Unit
+                        !state.canManageAddons -> Text(
+                            "Este aparelho só lê os addons. Para instalar ou remover por aqui, emita o token dele no Hub (Configurações → Aparelhos) com a opção de addons.",
+                            color = SW.TextSecondary, style = MaterialTheme.typography.bodyMedium,
+                        )
+                        tv -> Text(
+                            "Para instalar, use o celular ou o Hub: o addon aparece aqui na hora, porque fica no servidor.",
+                            color = SW.TextSecondary, style = MaterialTheme.typography.bodyMedium,
+                        )
+                        else -> {
+                            OutlinedTextField(
+                                url, { url = it },
+                                label = { Text("URL do addon (https://…/manifest.json)") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
+                                keyboardActions = KeyboardActions(onDone = { if (looksLikeAddonUrl(url)) { vm.installAddon(url); url = "" } }),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            AddonAction(
+                                if (state.addonBusy) "Aguarde…" else "Instalar",
+                                enabled = !state.addonBusy && looksLikeAddonUrl(url),
+                                primary = true,
+                            ) { vm.installAddon(url); url = "" }
+                        }
+                    }
+                    state.addonNotice?.let { Text(it, color = SW.VioletSoft, style = MaterialTheme.typography.bodyMedium) }
+                    if (state.error == null && !state.loading && state.addons.isEmpty()) {
+                        Text("Nenhum addon instalado no servidor.", color = SW.TextSecondary, style = MaterialTheme.typography.titleSmall)
+                    }
+                }
+            }
+            items(state.addons, key = { it.id }) { addon ->
+                Column(
+                    Modifier.fillMaxWidth().widthIn(max = 760.dp).background(SW.GlassFill, RoundedCornerShape(14.dp)).padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(addon.name.ifBlank { addon.id }, color = SW.TextPrimary, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                        if (addon.version.isNotBlank()) Text("v${addon.version}", color = SW.TextMuted, style = MaterialTheme.typography.labelSmall)
+                        Text(addonHealthLabel(addon), color = if (addon.enabled && addon.health == "ok") SW.Emerald else SW.Rose, style = MaterialTheme.typography.labelMedium)
+                    }
+                    if (addon.description.isNotBlank()) Text(addon.description, color = SW.TextSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    addonSummary(addon).takeIf { it.isNotBlank() }?.let { Text(it, color = SW.TextMuted, style = MaterialTheme.typography.labelMedium) }
+                    if (addon.health != "ok" && addon.last_error_message.isNotBlank()) Text("Última falha: ${addon.last_error_message}.", color = SW.Rose, style = MaterialTheme.typography.labelMedium)
+                    if (state.canManageAddons) Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 4.dp)) {
+                        AddonAction(if (addon.enabled) "Desabilitar" else "Habilitar", enabled = !state.addonBusy) {
+                            confirming = null
+                            vm.setAddonEnabled(addon.id, !addon.enabled)
+                        }
+                        AddonAction(if (confirming == addon.id) "Confirmar remoção" else "Remover", enabled = !state.addonBusy, danger = true) {
+                            if (confirming == addon.id) { confirming = null; vm.removeAddon(addon.id) } else confirming = addon.id
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AddonAction(label: String, enabled: Boolean, primary: Boolean = false, danger: Boolean = false, onClick: () -> Unit) {
+    val fill = when {
+        !enabled -> SW.GlassFill
+        primary -> SW.Violet
+        else -> SW.Elevated
+    }
+    Text(
+        label,
+        color = if (danger && enabled) SW.Rose else Color.White.copy(alpha = if (enabled) 1f else 0.5f),
+        style = MaterialTheme.typography.labelLarge,
+        fontWeight = FontWeight.Bold,
+        modifier = Modifier
+            .background(fill, RoundedCornerShape(12.dp))
+            .focusHalo(12)
+            .clickable(interactionSource = null, indication = null, enabled = enabled, onClick = onClick)
+            .padding(horizontal = 18.dp, vertical = 11.dp),
+    )
+}

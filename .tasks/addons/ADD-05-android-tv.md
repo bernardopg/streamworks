@@ -17,7 +17,7 @@ No celular e na TV, com o controle. Com servidor o app usa o agregador; standalo
 ## Passos de implementação
 
 - [ ] `addons/AddonRepository`: fonte com servidor (agregador) e fonte local (registro cifrado no aparelho).
-- [ ] Tela Addons na gaveta: lista, estado, habilitar, remover; tudo com foco visível e operável pelo D-pad.
+- [x] Tela Addons na gaveta: lista, estado, habilitar, remover; tudo com foco visível e operável pelo D-pad. — `AddonsScreen.kt`, no modo com servidor. Escrita exige o escopo `addons` do token do aparelho.
 - [ ] Instalar na TV sem digitar: a TV mostra um QR e um código curto; o celular (ou o Hub) envia a URL para o aparelho pelo servidor.
 - [ ] Instalar no celular: colar URL, ler QR e abrir links `streamworks://addon` e `stremio://`.
 - [x] Fileiras dos addons no Cinema e ficha com streams; `infoHash` sem resolvedor aparece desabilitado com o motivo. — aba Addons do Cinema (`AddonTitles.kt`, `RemoteHubViewModel.playAddon`): as fileiras viram uma grade; os streams tocáveis entram como fontes do título, e quando nada toca a ficha mostra o motivo que o servidor deu.
@@ -42,3 +42,16 @@ Faltam o registro local (standalone), a tela de gestão, a instalação por QR e
 código, o validador Kotlin do contrato e as legendas (ADD-06). Achado de
 navegação, anterior a esta tarefa: com a grade vazia, "baixo" a partir do
 botão Buscar pula as abas e vai para "Tentar novamente".
+
+2026-12-08 (gestão): o aparelho instala, habilita e remove addons pelo
+servidor quando o token tem o escopo `addons` (`device_tokens.SCOPES`,
+`_DEVICE_SCOPED_PATHS`, bloco `@device_addons` no Caddyfile). No emulador de
+celular (API 37), com um token de escopo `addons` num servidor isolado:
+instalou o addon de exemplo por URL, desabilitou, habilitou e removeu com
+confirmação. No emulador de TV (API 24), só com teclas: a tela abre pela
+gaveta, lista o addon e volta. Não conferido: os botões de gestão na TV com
+um token de escopo `addons` (colar o token na TV depende da ATV-11) e os
+aparelhos físicos. Instalar na TV sem digitar (QR e código) deixou de ser
+necessário no modo com servidor, porque o registro é do servidor; continua
+valendo para o standalone. Colar a URL no celular está feito; ler QR e abrir
+links `streamworks://addon` e `stremio://` não.

@@ -96,10 +96,13 @@ internal fun RemoteHubScreen(
     // quadro; os blocos só aparecem depois de ~1 MB de resposta.
     val statsBack = remember { FocusRequester() }
     CompositionLocalProvider(LocalRemoteActive provides active) {
-        FocusTrap(Modifier.fillMaxSize().appBackground(), initial = if (destination == "stats") statsBack else null) {
+        FocusTrap(Modifier.fillMaxSize().appBackground(), initial = if (destination == "stats" || destination == "addons") statsBack else null) {
             if (destination == "stats") {
                 BackHandler(enabled = active, onBack = onClose)
                 StatsScreen(state, onRetry = vm::loadStats, onClose = onClose, backFocus = statsBack)
+            } else if (destination == "addons") {
+                BackHandler(enabled = active, onBack = onClose)
+                AddonsScreen(state, vm, onClose = onClose, backFocus = statsBack)
             } else {
                 CinemaScreen(state, vm, onClose, onPlay)
             }

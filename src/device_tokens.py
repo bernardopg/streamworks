@@ -7,7 +7,9 @@ foi um token **por aparelho**:
 
 - cada aparelho recebe um segredo próprio (``swd_`` + 256 bits aleatórios),
   mostrado uma única vez; o servidor guarda só o SHA-256;
-- escopos fechados: ``catalog`` (snapshot/v2) e ``preferences``;
+- escopos fechados: ``catalog`` (snapshot/v2), ``preferences`` e ``addons``
+  (instalar e remover addons pelo aparelho; fora do padrão, o dono marca ao
+  emitir o token);
 - revogar um aparelho não afeta os outros nem o token de controle;
 - ``last_used_at`` é gravado no máximo uma vez por hora por aparelho, para uma
   leitura de catálogo não virar escrita em disco.
@@ -32,7 +34,7 @@ from typing import Any
 FILE_NAME = "device-tokens.json"
 SCHEMA = "streamworks-device-tokens/v1"
 TOKEN_PREFIX = "swd_"
-SCOPES = frozenset({"catalog", "preferences"})
+SCOPES = frozenset({"catalog", "preferences", "addons"})
 DEFAULT_SCOPES = ("catalog", "preferences")
 MAX_DEVICES = 64
 LAST_USED_RESOLUTION_SECONDS = 3600

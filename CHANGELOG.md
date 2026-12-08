@@ -26,6 +26,12 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Addons: streams ordenados (o que toca primeiro, da melhor qualidade para a
   pior), com selo de qualidade e de áudio. Fonte com cara de conteúdo adulto
   fica oculta.
+- Android e Android TV: tela Addons no menu lateral, com os addons do
+  servidor e a saúde de cada um. Com o escopo `addons` no token do aparelho,
+  o celular instala por URL e os dois habilitam, desabilitam e removem.
+- Tokens de aparelho: escopo `addons`, fora do padrão. No Hub, marque "Este
+  aparelho pode instalar e remover addons" ao emitir o token; na CLI,
+  `--scope addons`. Sem ele o aparelho continua só lendo.
 - Hub: os streams de addon que tocam entram no player como fontes do mesmo
   título. O painel de fontes troca entre eles, e quando um falha o player
   tenta o próximo sozinho.

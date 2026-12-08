@@ -9,7 +9,9 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import java.util.concurrent.TimeUnit
 
 @Serializable
@@ -49,16 +51,26 @@ class RemoteHubClient(base: String, private val catalogToken: () -> String = { "
         maxBytes: Int = 8 * 1024 * 1024,
         checkOk: Boolean = true,
         segments: List<String> = emptyList(),
+        body: String? = null,
     ): String = withContext(Dispatchers.IO) {
         val url = baseUrl.newBuilder().addPathSegments(path.removePrefix("/"))
         // Ids de addon têm ":" e outros sinais: cada um entra como um segmento codificado.
         segments.forEach { url.addPathSegment(it) }
         params.forEach { (key, value) -> url.addQueryParameter(key, value) }
         val builder = Request.Builder().url(url.build())
+        body?.let { builder.post(it.toRequestBody("application/json".toMediaType())) }
         validatedHttpToken(catalogToken()).takeIf { it.isNotBlank() }?.let {
             builder.header("Authorization", "Bearer $it")
         }
         client.withCancellableResponse(builder.build()) {
+            // Numa escrita recusada, o servidor explica o motivo em pt-BR
+            // ("manifesto com id inválido"): vale mais que o código HTTP.
+            if (body != null && it.code in 400..499 && it.code != 401 && it.code != 403) {
+                val reason = runCatching {
+                    json.decodeFromString<JsonObject>(it.body.string().take(4096))["error"]?.jsonPrimitive?.content
+                }.getOrNull()
+                check(reason.isNullOrBlank()) { reason.orEmpty() }
+            }
             check(it.isSuccessful) { when (it.code) {
                 401, 403 -> "Servidor recusou a credencial deste aparelho (HTTP ${it.code})"
                 404 -> "Rota não disponível neste servidor (HTTP 404)"
@@ -118,6 +130,29 @@ class RemoteHubClient(base: String, private val catalogToken: () -> String = { "
     suspend fun addonStreams(type: String, id: String): List<AddonStream> {
         requireAddonPart(type, "Tipo"); requireAddonPart(id, "Id")
         return json.decodeFromString<AddonStreams>(request("api/addons/streams", maxBytes = ADDON_MAX_BYTES, segments = listOf(type, id))).streams
+    }
+
+    /** Addons instalados no servidor e se este aparelho pode geri-los. */
+    suspend fun addonsInstalled(): AddonsInstalled =
+        json.decodeFromString(request("api/addons", maxBytes = ADDON_MAX_BYTES))
+
+    private fun jsonBody(vararg pairs: Pair<String, kotlinx.serialization.json.JsonElement>): String =
+        JsonObject(mapOf(*pairs)).toString()
+
+    /** Instala pelo servidor. Exige o escopo "addons" na credencial do aparelho. */
+    suspend fun addonInstall(url: String) {
+        require(looksLikeAddonUrl(url)) { "Cole a URL do manifesto do addon (https://…/manifest.json)" }
+        request("api/addons", body = jsonBody("url" to kotlinx.serialization.json.JsonPrimitive(url.trim())))
+    }
+
+    suspend fun addonSetEnabled(id: String, enabled: Boolean) {
+        requireAddonPart(id, "Id")
+        request("api/addons/update", body = jsonBody("id" to kotlinx.serialization.json.JsonPrimitive(id), "enabled" to kotlinx.serialization.json.JsonPrimitive(enabled)))
+    }
+
+    suspend fun addonRemove(id: String) {
+        requireAddonPart(id, "Id")
+        request("api/addons/remove", body = jsonBody("id" to kotlinx.serialization.json.JsonPrimitive(id)))
     }
 
     /** Legendas que os addons de legenda têm para o título; servidor antigo responde 404. */

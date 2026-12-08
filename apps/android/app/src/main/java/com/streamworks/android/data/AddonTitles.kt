@@ -97,6 +97,24 @@ fun List<AddonStream>.registerSubtitles(group: ChannelGroup, shared: List<AddonS
 @Serializable
 data class AddonStreams(val ok: Boolean = false, val streams: List<AddonStream> = emptyList())
 
+/** Addon instalado no servidor, como a gestão o mostra. A URL dele nunca chega ao aparelho. */
+@Serializable
+data class InstalledAddon(
+    val id: String, val name: String = "", val description: String = "", val version: String = "",
+    val enabled: Boolean = true, val health: String = "ok", val adult: Boolean = false, val p2p: Boolean = false,
+    val catalogs: Int = 0, val resources: List<String> = emptyList(), val last_error_message: String = "",
+)
+/** `can_manage`: a credencial deste aparelho tem o escopo "addons". */
+@Serializable
+data class AddonsInstalled(val ok: Boolean = false, val addons: List<InstalledAddon> = emptyList(), val can_manage: Boolean = false)
+
+/** URL que o usuário colou: o que o servidor aceita, incluindo o `stremio://` dos sites de addon. */
+fun looksLikeAddonUrl(raw: String): Boolean {
+    val value = raw.trim()
+    if (value.length !in 12..4096 || value.any { it.isWhitespace() || it.isISOControl() }) return false
+    return value.startsWith("https://") || value.startsWith("http://") || value.startsWith("stremio://")
+}
+
 /** `(tipo, id)` do título de addon, ou `null` quando o título é do VOD próprio. */
 fun VodTitle.addonRef(): Pair<String, String>? {
     if (!id.startsWith(ADDON_ID_PREFIX)) return null

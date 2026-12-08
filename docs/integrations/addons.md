@@ -21,7 +21,8 @@ entrega é responsabilidade de quem o instalou.
 | Legendas de addon no player (SRT e WebVTT) | Hub (desktop e PWA), também para os filmes do Cinema próprio; Android e Android TV nos títulos de addon |
 | Trocar de stream no player e cair no próximo quando um falha | Hub, Android e Android TV: os streams que tocam são as fontes do título |
 | Aba Addons no Cinema do app Android e da TV, com o servidor | Android e Android TV: grade, busca, séries e reprodução com troca de fonte |
-| Instalar addon pelo app Android, e addons sem servidor | ainda não ([ADD-05](../../.tasks/addons/ADD-05-android-tv.md)) |
+| Gerir addons pelo app Android (instalar por URL, habilitar, remover) | celular; a TV lista, habilita e remove. Exige o escopo `addons` no token do aparelho |
+| Addons sem servidor (standalone) e instalação por QR | ainda não ([ADD-05](../../.tasks/addons/ADD-05-android-tv.md)) |
 | Torrents (`infoHash`): debrid ou motor no servidor | ainda não (ADD-07 e ADD-08); o stream aparece como indisponível |
 
 ## Instalar
@@ -41,6 +42,22 @@ streamworks addons enable <id>
 streamworks addons refresh <id>
 streamworks addons remove <id>
 ```
+
+### Pelo aparelho Android
+
+O app tem a tela **Addons** no menu lateral. Todo aparelho pareado vê a
+lista. Para instalar, habilitar e remover por ali, o token do aparelho
+precisa do escopo `addons`, que não vem no token padrão:
+
+- no Hub, em Configurações → Aparelhos, marque "Este aparelho pode instalar
+  e remover addons" ao emitir o token;
+- ou, na linha de comando: `streamworks device-token create --label celular
+  --scope catalog --scope preferences --scope addons`.
+
+No celular, cole a URL do manifesto e toque em Instalar. Na TV não há campo
+de URL (o teclado do app não tem os sinais de uma URL): instale pelo celular
+ou pelo Hub e o addon aparece na TV na hora, porque o registro é do servidor.
+Escopo é fixado na emissão: para mudar, revogue o token e emita outro.
 
 Os títulos aparecem em **Cinema**, na seção "Dos seus addons". A ordem da
 lista em Configurações define quem responde primeiro na ficha.
