@@ -7,6 +7,13 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Corrigido
+
+- Addons: a ponte de id do IMDb para o catálogo próprio confere o ano. A
+  chave do título não tem o ano, então um homônimo de outra década podia
+  aparecer como fonte de um título de addon. Ano conhecido dos dois lados e
+  mais de um de diferença deixa o título de fora.
+
 ## [1.23.0] - 2026-12-08
 
 ### Adicionado
