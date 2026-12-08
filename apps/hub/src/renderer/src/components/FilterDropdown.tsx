@@ -82,7 +82,7 @@ export default function FilterDropdown({
           aria-haspopup="listbox"
           aria-expanded={open}
           aria-controls={listId}
-          className="flex min-h-9 items-center gap-1.5 rounded-xl px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-violet-500/40 sm:min-h-10 sm:gap-2 sm:py-2"
+          className="flex min-h-9 items-center gap-1.5 rounded-xl px-3 py-1.5 touch:min-h-11 focus:outline-none focus:ring-2 focus:ring-violet-500/40 sm:min-h-10 sm:gap-2 sm:py-2"
         >
           {/* No celular "Todos" some: "País ▾" já diz que não há filtro e os
               três filtros cabem numa linha de 375 pt. */}

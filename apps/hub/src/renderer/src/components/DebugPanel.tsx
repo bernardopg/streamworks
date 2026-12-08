@@ -143,7 +143,7 @@ export default function DebugPanel(): React.JSX.Element {
           <button
             key={lvl}
             onClick={() => setFilter(lvl)}
-            className={`rounded-full border px-3 py-1 text-[11px] font-bold uppercase tracking-wider transition ${
+            className={`rounded-full border px-3 py-1 text-[11px] font-bold uppercase tracking-wider transition touch:min-h-11 ${
               filter === lvl
                 ? 'border-violet-400/40 bg-violet-400/15 text-violet-100'
                 : 'border-white/10 bg-white/[0.03] text-ink-500 hover:bg-white/[0.06]'

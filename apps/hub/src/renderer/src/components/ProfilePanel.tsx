@@ -127,7 +127,7 @@ export default function ProfilePanel({
               <button onClick={saveName} className="btn-ghost text-xs text-violet-200">Salvar</button>
             </div>
           ) : (
-            <button onClick={() => setEditing(true)} className="group flex items-center gap-2 text-left">
+            <button onClick={() => setEditing(true)} className="group flex items-center gap-2 text-left touch:min-h-11">
               <h1 className="text-2xl font-black tracking-tight text-ink-50">{name.trim() || 'Você'}</h1>
               <span className="touch-visible-actions text-xs text-ink-500 opacity-100 transition sm:opacity-0 sm:group-hover:opacity-100">editar</span>
             </button>
@@ -161,7 +161,7 @@ export default function ProfilePanel({
               const hidden = hiddenSidebarCategories.includes(category.slug)
               const custom = customSidebarCategories.find(item => `custom-${item.id}` === category.slug)
               return (
-                <div key={category.slug} className="flex min-h-11 items-center gap-2 rounded-xl border border-white/[0.06] bg-black/20 px-2.5">
+                <div key={category.slug} className="flex min-h-11 flex-wrap items-center gap-x-2 gap-y-1 rounded-xl py-0.5 border border-white/[0.06] bg-black/20 px-2.5">
                   {editingCategory === category.slug ? (
                     <input
                       value={editingCategoryTitle}
@@ -172,32 +172,36 @@ export default function ProfilePanel({
                       }}
                       autoFocus
                       aria-label={`Novo nome de ${category.title}`}
-                      className="min-w-0 flex-1 rounded-lg border border-violet-400/30 bg-black/40 px-2.5 py-1.5 text-sm text-ink-100 outline-none"
+                      className="min-w-[7rem] flex-1 rounded-lg border border-violet-400/30 bg-black/40 px-2.5 py-1.5 text-sm text-ink-100 outline-none"
                     />
                   ) : (
-                    <span className={`min-w-0 flex-1 truncate text-sm font-medium ${hidden ? 'text-ink-500 line-through' : 'text-ink-200'}`}>{category.title}</span>
+                    <span className={`min-w-[7rem] flex-1 truncate text-sm font-medium ${hidden ? 'text-ink-500 line-through' : 'text-ink-200'}`}>{category.title}</span>
                   )}
-                  <button disabled={index === 0} onClick={() => onMoveSidebarCategory?.(category.slug, -1)} className="flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition hover:bg-white/5 hover:text-ink-200 disabled:opacity-20" aria-label={`Mover ${category.title} para cima`}><ChevronUp size={15} /></button>
-                  <button disabled={index === sidebarCategories.length - 1} onClick={() => onMoveSidebarCategory?.(category.slug, 1)} className="flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition hover:bg-white/5 hover:text-ink-200 disabled:opacity-20" aria-label={`Mover ${category.title} para baixo`}><ChevronDown size={15} /></button>
-                  <button
-                    onClick={() => onSidebarVisibilityChange?.(category.slug, hidden)}
-                    className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${hidden ? 'text-ink-500 hover:bg-white/5 hover:text-ink-300' : 'text-violet-300 hover:bg-violet-400/10'}`}
-                    aria-label={hidden ? `Mostrar ${category.title}` : `Ocultar ${category.title}`}
-                    title={hidden ? 'Mostrar no menu' : 'Ocultar do menu'}
-                  >
-                    {hidden ? <EyeOff size={16} /> : <Eye size={16} />}
-                  </button>
-                  {editingCategory === category.slug ? (
-                    <>
-                      <button onClick={saveCategoryRename} disabled={!editingCategoryTitle.trim()} className="flex h-8 w-8 items-center justify-center rounded-lg text-emerald-300 transition hover:bg-emerald-400/10 disabled:opacity-30" aria-label={`Salvar nome de ${category.title}`}><Check size={15} /></button>
-                      <button onClick={() => setEditingCategory(null)} className="flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition hover:bg-white/5 hover:text-ink-200" aria-label="Cancelar renomeação"><X size={15} /></button>
-                    </>
-                  ) : (
-                    <button onClick={() => startCategoryRename(category)} className="flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition hover:bg-white/5 hover:text-violet-200" aria-label={`Renomear ${category.title}`} title="Renomear"><Pencil size={14} /></button>
-                  )}
-                  {custom && (
-                    <button onClick={() => onRemoveSidebarCategory?.(custom.id)} className="flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition hover:bg-red-500/10 hover:text-red-300" aria-label={`Excluir categoria ${category.title}`} title="Excluir"><X size={15} /></button>
-                  )}
+                  {/* No celular estreito os botões descem para a linha de baixo,
+                      em vez de espremer o nome até virar reticências. */}
+                  <div className="ml-auto flex items-center gap-2">
+                    <button disabled={index === 0} onClick={() => onMoveSidebarCategory?.(category.slug, -1)} className="flex h-8 w-8 items-center justify-center rounded-lg touch:h-11 touch:w-11 text-ink-500 transition hover:bg-white/5 hover:text-ink-200 disabled:opacity-20" aria-label={`Mover ${category.title} para cima`}><ChevronUp size={15} /></button>
+                    <button disabled={index === sidebarCategories.length - 1} onClick={() => onMoveSidebarCategory?.(category.slug, 1)} className="flex h-8 w-8 items-center justify-center rounded-lg touch:h-11 touch:w-11 text-ink-500 transition hover:bg-white/5 hover:text-ink-200 disabled:opacity-20" aria-label={`Mover ${category.title} para baixo`}><ChevronDown size={15} /></button>
+                    <button
+                      onClick={() => onSidebarVisibilityChange?.(category.slug, hidden)}
+                      className={`flex h-8 w-8 items-center justify-center rounded-lg touch:h-11 touch:w-11 transition ${hidden ? 'text-ink-500 hover:bg-white/5 hover:text-ink-300' : 'text-violet-300 hover:bg-violet-400/10'}`}
+                      aria-label={hidden ? `Mostrar ${category.title}` : `Ocultar ${category.title}`}
+                      title={hidden ? 'Mostrar no menu' : 'Ocultar do menu'}
+                    >
+                      {hidden ? <EyeOff size={16} /> : <Eye size={16} />}
+                    </button>
+                    {editingCategory === category.slug ? (
+                      <>
+                        <button onClick={saveCategoryRename} disabled={!editingCategoryTitle.trim()} className="flex h-8 w-8 items-center justify-center rounded-lg touch:h-11 touch:w-11 text-emerald-300 transition hover:bg-emerald-400/10 disabled:opacity-30" aria-label={`Salvar nome de ${category.title}`}><Check size={15} /></button>
+                        <button onClick={() => setEditingCategory(null)} className="flex h-8 w-8 items-center justify-center rounded-lg touch:h-11 touch:w-11 text-ink-500 transition hover:bg-white/5 hover:text-ink-200" aria-label="Cancelar renomeação"><X size={15} /></button>
+                      </>
+                    ) : (
+                      <button onClick={() => startCategoryRename(category)} className="flex h-8 w-8 items-center justify-center rounded-lg touch:h-11 touch:w-11 text-ink-500 transition hover:bg-white/5 hover:text-violet-200" aria-label={`Renomear ${category.title}`} title="Renomear"><Pencil size={14} /></button>
+                    )}
+                    {custom && (
+                      <button onClick={() => onRemoveSidebarCategory?.(custom.id)} className="flex h-8 w-8 items-center justify-center rounded-lg touch:h-11 touch:w-11 text-ink-500 transition hover:bg-red-500/10 hover:text-red-300" aria-label={`Excluir categoria ${category.title}`} title="Excluir"><X size={15} /></button>
+                    )}
+                  </div>
                 </div>
               )
             })}
@@ -227,7 +231,7 @@ export default function ProfilePanel({
                     key={category.slug}
                     onClick={() => setCustomSources(previous => selected ? previous.filter(slug => slug !== category.slug) : [...previous, category.slug])}
                     aria-pressed={selected}
-                    className={`rounded-full border px-3 py-1 text-[11px] font-semibold transition ${selected ? 'border-violet-400/30 bg-violet-400/15 text-violet-100' : 'border-white/10 bg-white/[0.025] text-ink-500 hover:text-ink-300'}`}
+                    className={`rounded-full border px-3 py-1 text-[11px] font-semibold transition touch:min-h-11 ${selected ? 'border-violet-400/30 bg-violet-400/15 text-violet-100' : 'border-white/10 bg-white/[0.025] text-ink-500 hover:text-ink-300'}`}
                   >
                     {category.title}
                   </button>
@@ -263,7 +267,7 @@ export default function ProfilePanel({
               <div key={ch.id} className="flex items-center gap-3 rounded-lg px-2 py-1.5 hover:bg-white/[0.03]">
                 <span className="flex-1 truncate text-sm text-ink-200">{ch.title}</span>
                 <span className="text-[11px] text-ink-500">{ch.group}</span>
-                <button onClick={() => removeHistory(ch.id)} className="text-ink-500 hover:text-red-300" aria-label={`Remover ${ch.title} do histórico`}><X size={14} aria-hidden="true" /></button>
+                <button onClick={() => removeHistory(ch.id)} className="-m-2 flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg text-ink-500 hover:text-red-300 touch:h-11 touch:w-11" aria-label={`Remover ${ch.title} do histórico`}><X size={14} aria-hidden="true" /></button>
               </div>
             ))}
           </div>
