@@ -1,0 +1,177 @@
+import { useEffect, useMemo, useState } from 'react'
+import { ExternalLink, Play } from 'lucide-react'
+import { fetchAddonStreams, fetchAddonSubtitles } from '@/api/client'
+import type { AddonReport, AddonStream, AddonSubtitle } from '@/api/client'
+import type { Channel, SubtitleTrack } from '@/types'
+
+// ADD-03/ADD-06: os streams que os addons do usuário têm para um título,
+// agrupados por addon, com as legendas que eles oferecem. Serve à ficha de um
+// título de addon e à ficha do Cinema próprio (pelo id do IMDb).
+
+export interface SourceTitle {
+  /** Id que identifica o que toca: o do filme ou o do episódio. */
+  id: string
+  name: string
+  poster: string
+  genre: string
+  kind: 'movie' | 'episode'
+}
+
+interface Props {
+  type: string
+  id: string
+  /** Outros ids do mesmo título (`tmdb:603`). */
+  alt?: string[]
+  title: SourceTitle
+  heading?: string
+  /** Sem addon para o título, a seção some em vez de avisar. */
+  quiet?: boolean
+  onPlay: (channel: Channel) => void
+  onSubtitles?: (tracks: SubtitleTrack[]) => void
+}
+
+const AUDIO_LABEL: Record<string, string> = { dub: 'Dublado', leg: 'Legendado', dual: 'Dual áudio' }
+
+function message(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+export function formatSize(bytes: number | null): string {
+  if (!bytes) return ''
+  const gib = bytes / 1024 ** 3
+  return gib >= 1 ? `${gib.toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1024 ** 2))} MB`
+}
+
+/** Legendas do stream primeiro, depois as dos addons de legenda, sem repetir. */
+export function subtitleTracks(stream: AddonSubtitle[], shared: AddonSubtitle[], names: Record<string, string>): SubtitleTrack[] {
+  const seen = new Set<string>()
+  const tracks: SubtitleTrack[] = []
+  for (const subtitle of [...stream, ...shared]) {
+    if (seen.has(subtitle.url)) continue
+    seen.add(subtitle.url)
+    tracks.push({
+      url: subtitle.track,
+      lang: subtitle.lang,
+      label: subtitle.label,
+      source: subtitle.addon ? names[subtitle.addon] ?? '' : '',
+    })
+  }
+  return tracks
+}
+
+export function streamChannel(stream: AddonStream, title: SourceTitle, subtitles: SubtitleTrack[] = []): Channel {
+  const quality = stream.quality || 'HD'
+  return {
+    id: `addon:${stream.addon}:${title.id}`,
+    title: title.name,
+    url: stream.url ?? '',
+    headers: Object.keys(stream.headers).length ? stream.headers : undefined,
+    logo: title.poster,
+    group: 'Addons',
+    source: stream.addon_name,
+    quality,
+    tvg_id: title.id,
+    subtitles: subtitles.length ? subtitles : undefined,
+    catalog: {
+      country: '',
+      language: '',
+      kind: title.kind,
+      genre: title.genre,
+      quality,
+      validation_status: 'ok',
+    },
+  }
+}
+
+export default function AddonSources({ type, id, alt, title, heading = 'Streams', quiet = false, onPlay, onSubtitles }: Props) {
+  const [streams, setStreams] = useState<AddonStream[] | null>(null)
+  const [reports, setReports] = useState<AddonReport[]>([])
+  const [shared, setShared] = useState<AddonSubtitle[]>([])
+  const [hidden, setHidden] = useState(0)
+  const [error, setError] = useState('')
+  const altKey = (alt ?? []).join('\n')
+
+  useEffect(() => {
+    const controller = new AbortController()
+    const others = altKey ? altKey.split('\n') : []
+    fetchAddonStreams(type, id, controller.signal, others)
+      .then(res => {
+        setStreams(res.streams ?? [])
+        setReports(res.addons ?? [])
+        setHidden(res.hidden_adult ?? 0)
+      })
+      .catch(e => { if (!controller.signal.aborted) { setStreams([]); setError(message(e)) } })
+    fetchAddonSubtitles(type, id, controller.signal, others)
+      .then(res => setShared(res.subtitles ?? []))
+      .catch(() => { /* sem legendas: o título toca do mesmo jeito */ })
+    return () => controller.abort()
+  }, [type, id, altKey])
+
+  const names = useMemo(() => Object.fromEntries(reports.map(report => [report.id, report.name])), [reports])
+  const sharedTracks = useMemo(() => subtitleTracks([], shared, names), [shared, names])
+  useEffect(() => { onSubtitles?.(sharedTracks) }, [sharedTracks]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const grouped = useMemo(() => {
+    const groups = new Map<string, { name: string; streams: AddonStream[] }>()
+    for (const stream of streams ?? []) {
+      const group = groups.get(stream.addon) ?? { name: stream.addon_name, streams: [] }
+      group.streams.push(stream)
+      groups.set(stream.addon, group)
+    }
+    return [...groups.entries()]
+  }, [streams])
+  const failed = reports.filter(report => report.status !== 'ok')
+
+  if (quiet && !error && (streams === null || (streams.length === 0 && failed.length === 0))) return null
+
+  return (
+    <div>
+      <h3 className="mb-2 text-xs font-black uppercase tracking-wider text-ink-200">{heading}</h3>
+      {streams === null && <p className="text-sm text-ink-500">Consultando os addons…</p>}
+      {error && <p role="alert" className="text-sm text-red-200">{error}</p>}
+      {streams !== null && streams.length === 0 && !error && <p className="text-sm text-ink-500">Nenhum addon habilitado tem stream para este título.</p>}
+      {grouped.map(([key, group]) => (
+        <div key={key} className="mb-4">
+          <div className="mb-1.5 text-[11px] font-bold text-ink-500">{group.name}</div>
+          <ul className="space-y-1.5">
+            {group.streams.map((stream, index) => (
+              <StreamRow
+                key={`${key}-${index}`}
+                stream={stream}
+                onPlay={() => onPlay(streamChannel(stream, title, subtitleTracks(stream.subtitles ?? [], shared, names)))}
+              />
+            ))}
+          </ul>
+        </div>
+      ))}
+      {sharedTracks.length > 0 && <p className="text-[11px] text-ink-500">{sharedTracks.length === 1 ? '1 legenda disponível' : `${sharedTracks.length} legendas disponíveis`} no player.</p>}
+      {hidden > 0 && <p className="text-[11px] text-ink-500">{hidden === 1 ? '1 fonte com cara de conteúdo adulto foi ocultada.' : `${hidden} fontes com cara de conteúdo adulto foram ocultadas.`}</p>}
+      {failed.length > 0 && <p className="text-[11px] text-amber-200/70">Sem resposta: {failed.map(report => `${report.name} (${report.message})`).join('; ')}.</p>}
+    </div>
+  )
+}
+
+function StreamRow({ stream, onPlay }: { stream: AddonStream; onPlay: () => void }) {
+  const details = [formatSize(stream.size), stream.playable && stream.web_ready === false ? 'pode precisar de conversão' : ''].filter(Boolean).join(' · ')
+  const external = stream.kind === 'externalUrl'
+    ? stream.external_url
+    : stream.kind === 'ytId' ? `https://www.youtube.com/watch?v=${stream.yt_id}` : ''
+  return (
+    <li className="flex items-center gap-3 rounded-xl border border-white/[0.08] bg-white/[0.03] p-2.5">
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="truncate text-sm font-bold text-ink-50">{stream.name || (stream.kind === 'infoHash' ? 'Torrent' : 'Stream')}</span>
+          {stream.quality && <span className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[10px] font-bold text-ink-100">{stream.quality}</span>}
+          {stream.audio && <span className="rounded bg-violet-400/15 px-1.5 py-0.5 text-[10px] font-bold text-violet-200">{AUDIO_LABEL[stream.audio]}</span>}
+        </div>
+        {stream.title && <div className="line-clamp-3 whitespace-pre-line text-xs text-ink-400">{stream.title}</div>}
+        {(details || stream.reason) && <div className="mt-0.5 text-[11px] text-ink-500">{stream.reason || details}</div>}
+      </div>
+      {stream.playable
+        ? <button onClick={onPlay} aria-label={`Assistir ${stream.name || 'stream'}`} className="flex min-h-10 flex-shrink-0 items-center gap-1.5 rounded-lg bg-violet-400 px-3 text-xs font-black text-black transition hover:bg-violet-300"><Play size={14} fill="currentColor" />Assistir</button>
+        : external
+          ? <a href={external} target="_blank" rel="noreferrer noopener" className="flex min-h-10 flex-shrink-0 items-center gap-1.5 rounded-lg border border-white/15 px-3 text-xs font-black text-ink-100 transition hover:bg-white/10"><ExternalLink size={14} />Abrir fora</a>
+          : <span className="flex-shrink-0 rounded-lg border border-white/10 px-2.5 py-1.5 text-[11px] font-bold text-ink-500">Indisponível</span>}
+    </li>
+  )
+}

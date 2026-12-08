@@ -1,14 +1,14 @@
 ---
 id: ADD-06
 title: "Seletor de streams e legendas externas no player"
-status: To Do
+status: In Progress
 assignee: bernardopg
 parent: ADD-00
 priority: Medium
 milestone: M8
 tags: [addons, player]
 related_tasks: [ADD-03, UX-06, UX-08]
-last_updated: 2026-12-06
+last_updated: 2026-12-08
 ---
 ## Descrição
 
@@ -16,7 +16,7 @@ Vários addons devolvem dezenas de streams por título. O usuário precisa escol
 
 ## Passos de implementação
 
-- [ ] Ordenação padrão: tocável antes de P2P, qualidade, idioma preferido, addon na ordem do usuário.
+- [x] Ordenação padrão: tocável antes de P2P, qualidade, idioma preferido, addon na ordem do usuário. — servidor: tocável, externo, torrent; depois qualidade. Idioma preferido ainda não entra na ordem.
 - [ ] Troca de stream dentro do player (mesmo painel da troca de fonte) e fallback automático para o próximo quando um falha.
 - [ ] Legendas externas dos addons: Android por `MediaItem.SubtitleConfiguration` (SRT e WebVTT), Hub por `<track>`/mpv.
 - [ ] Preferências de idioma de áudio e legenda; lembrar o `bingeGroup` para o próximo episódio.
@@ -31,3 +31,9 @@ Vários addons devolvem dezenas de streams por título. O usuário precisa escol
 ## Notas
 
 Desenho, decisões e limites em [addons.md](../../docs/architecture/addons.md).
+
+2026-12-08: no Hub, legendas externas dos addons funcionam (`SubtitleControl`,
+proxy `/api/addons/subtitle` que converte SRT, UTF-8 ou Latin-1, para WebVTT) e a
+língua escolhida é lembrada. Conferido na PWA com o addon de exemplo. Faltam o
+Android, a troca de stream dentro do player, o fallback automático, o
+`bingeGroup` e o progresso de títulos de addon.

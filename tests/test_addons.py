@@ -306,7 +306,12 @@ def test_catalog_meta_and_subtitles_drop_invalid_items() -> None:
         }
     )
     assert subtitles == [
-        {"id": "7", "url": "https://s.exemplo.invalid/a.vtt", "lang": "por"}
+        {
+            "id": "7",
+            "url": "https://s.exemplo.invalid/a.vtt",
+            "lang": "por",
+            "label": "Português",
+        }
     ]
 
 
@@ -777,11 +782,172 @@ def test_streams_to_the_internal_network_are_not_playable(
         result = hub.streams("movie", "sx:1")
     finally:
         hub.close()
-    assert [stream["playable"] for stream in result["streams"]] == [False, False, True]
-    assert "rede interna" in result["streams"][0]["reason"]
+    # O que toca vem primeiro.
+    assert [stream["playable"] for stream in result["streams"]] == [True, False, False]
+    assert "rede interna" in result["streams"][1]["reason"]
     assert len(seen) == 2  # uma checagem por host
     assert addon_hub.playable_urls(result) == ["https://cdn.exemplo.invalid/ok.m3u8"]
     assert addon_hub.playable_urls({"streams": None}) == []
+
+
+def test_stream_hints_from_the_addon_text() -> None:
+    def parsed(**fields: Any) -> dict[str, Any]:
+        stream = addon_contract.parse_stream(
+            {"url": "https://cdn.exemplo.invalid/a.mp4", **fields}
+        )
+        assert stream is not None
+        return stream
+
+    assert parsed(name="Fonte 2160p HDR")["quality"] == "4K"
+    assert parsed(title="WEB-DL 1080p Dublado")["quality"] == "FHD"
+    assert parsed(title="WEB-DL 1080p Dublado")["audio"] == "dub"
+    assert parsed(name="720p DUAL")["audio"] == "dual"
+    assert parsed(name="HDTV legendado")["audio"] == "leg"
+    assert parsed(name="DVDRip")["quality"] == "SD"
+    assert parsed(name="Fonte")["quality"] == "" and parsed(name="Fonte")["audio"] == ""
+    assert parsed()["web_ready"] is True
+    assert parsed(url="https://cdn.exemplo.invalid/a.MKV?x=1")["web_ready"] is False
+    assert parsed(behaviorHints={"notWebReady": True})["web_ready"] is False
+    assert addon_contract.looks_adult(parsed(title="Filme XXX 1080p"))
+    assert not addon_contract.looks_adult(parsed(title="Sexta-feira 13"))
+    assert addon_contract.language_label("POB") == "Português"
+    assert addon_contract.language_label("tlh") == "TLH"
+    assert addon_contract.language_rank("eng") < addon_contract.language_rank("jpn")
+
+
+def test_streams_are_ranked_and_adult_looking_ones_hidden(
+    tmp_path: Path, net: FakeNet
+) -> None:
+    net.add(
+        BASE,
+        manifest(),
+        **{
+            "stream/movie/tt1.json": {
+                "streams": [
+                    {
+                        "infoHash": "ABCDEF0123456789ABCDEF0123456789ABCDEF01",
+                        "name": "4K",
+                    },
+                    {"url": "https://cdn.exemplo.invalid/a.mp4", "name": "720p"},
+                    {"externalUrl": "https://loja.exemplo.invalid/t", "name": "Loja"},
+                    {"url": "https://cdn.exemplo.invalid/b.mp4", "name": "2160p"},
+                    {"url": "https://cdn.exemplo.invalid/c.mp4", "name": "XXX 1080p"},
+                    {"url": "https://cdn.exemplo.invalid/d.mp4", "name": "1080p"},
+                ]
+            }
+        },
+    )
+    registry = AddonRegistry(tmp_path, fetch=net)
+    hub = addon_hub.AddonHub(registry, fetch=net, stream_guard=lambda _url: True)
+    try:
+        key = registry.install(BASE)["id"]
+        result = hub.streams("movie", "tt1")
+        assert [stream["name"] for stream in result["streams"]] == [
+            "2160p",
+            "1080p",
+            "720p",
+            "Loja",
+            "4K",
+        ]
+        assert result["hidden_adult"] == 1
+        # Addon adulto liberado pelo dono mostra tudo.
+        net.add(BASE, manifest(behaviorHints={"adult": True}))
+        registry.refresh(key)
+        registry.update(key, adult_allowed=True)
+        again = hub.streams("movie", "tt1")
+        assert again["hidden_adult"] == 0 and len(again["streams"]) == 6
+    finally:
+        hub.close()
+
+
+def test_each_addon_gets_the_id_it_understands(tmp_path: Path, net: FakeNet) -> None:
+    imdb, tmdb = "https://imdb.exemplo.invalid", "https://tmdb.exemplo.invalid"
+    net.add(
+        imdb,
+        manifest(id="org.exemplo.imdb", catalogs=[], idPrefixes=["tt"]),
+        **{
+            "stream/movie/tt603.json": {
+                "streams": [{"url": "https://cdn.exemplo.invalid/imdb.mp4"}]
+            },
+            "subtitles/movie/tt603.json": {
+                "subtitles": [
+                    {"url": "https://s.exemplo.invalid/en.srt", "lang": "eng"},
+                    {"url": "https://s.exemplo.invalid/pt.srt", "lang": "pob"},
+                ]
+            },
+        },
+    )
+    net.add(
+        tmdb,
+        manifest(id="org.exemplo.tmdb", catalogs=[], idPrefixes=["tmdb:"]),
+        **{
+            "stream/movie/tmdb:603.json": {
+                "streams": [{"url": "https://cdn.exemplo.invalid/tmdb.mp4"}]
+            }
+        },
+    )
+    registry = AddonRegistry(tmp_path, fetch=net)
+    hub = addon_hub.AddonHub(registry, fetch=net, stream_guard=lambda _url: True)
+    try:
+        registry.install(imdb)
+        registry.install(tmdb)
+        result = hub.streams("movie", "tt603", ("tmdb:603",))
+        assert [stream["url"].rsplit("/", 1)[1] for stream in result["streams"]] == [
+            "imdb.mp4",
+            "tmdb.mp4",
+        ]
+        # Sem o id alternativo, o addon de TMDB nem é consultado.
+        assert len(hub.streams("movie", "tt603")["addons"]) == 1
+        with pytest.raises(AddonContractError):
+            hub.streams("movie", "tt603", ("a/b",))
+
+        subtitles = hub.subtitles("movie", "tt603", ("tmdb:603",))["subtitles"]
+        assert [item["label"] for item in subtitles] == ["Português", "Inglês"]
+        track = subtitles[0]["track"]
+        assert (
+            track == "/api/addons/subtitle?url=https%3A%2F%2Fs.exemplo.invalid%2Fpt.srt"
+        )
+
+        net.routes["https://s.exemplo.invalid/pt.srt"] = (
+            b"1\r\n00:00:01,5 --> 00:00:02,250\r\n<font color='red'>Ol\xe1</font>{\\an8}\r\n"
+        )
+        vtt = hub.subtitle_vtt("https://s.exemplo.invalid/pt.srt")
+        assert vtt == "WEBVTT\n\n1\n00:00:01.500 --> 00:00:02.250\nOl\u00e1\n"
+        get = addon_hub.subtitle_response
+        assert get(hub, {"url": ["https://s.exemplo.invalid/pt.srt"]}) == (200, vtt)
+        # Só legenda que o agregador entregou; o resto não é buscado.
+        assert get(hub, {"url": ["https://outro.exemplo.invalid/x.srt"]})[0] == 404
+        assert get(hub, {})[0] == 404
+        status, message = get(hub, {"url": ["https://s.exemplo.invalid/en.srt"]})
+        assert (status, message) == (502, "o addon respondeu HTTP 404")
+        net.routes["https://s.exemplo.invalid/en.srt"] = b"<html>pagina de erro</html>"
+        assert get(hub, {"url": ["https://s.exemplo.invalid/en.srt"]})[0] == 502
+        status, _body = addon_hub.handle_get(
+            hub, "/api/addons/streams/movie/tt603", {"alt": ["tmdb:603"]}
+        )
+        assert status == 200 and len(_body["streams"]) == 2
+    finally:
+        hub.close()
+
+
+def test_subtitle_conversion_and_memory_bound(
+    hub: addon_hub.AddonHub, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    vtt = addon_contract.subtitle_to_vtt(
+        "\ufeffWEBVTT\n\n00:01.000 --> 00:02.000\nOi".encode()
+    )
+    assert vtt == "WEBVTT\n\n00:01.000 --> 00:02.000\nOi\n"
+    with pytest.raises(AddonContractError, match="limite"):
+        addon_contract.subtitle_to_vtt(b"x" * (addon_contract.SUBTITLE_MAX_BYTES + 1))
+    with pytest.raises(AddonContractError, match="não é uma legenda"):
+        addon_contract.subtitle_to_vtt(b"")
+    monkeypatch.setattr(addon_hub, "_MAX_SUBTITLE_URLS", 2)
+    for name in ("a", "b", "a", "c"):
+        hub._track({"url": f"https://s.exemplo.invalid/{name}.srt"})
+    assert list(hub._subtitle_urls) == [
+        "https://s.exemplo.invalid/a.srt",
+        "https://s.exemplo.invalid/c.srt",
+    ]
 
 
 def test_stream_url_guard() -> None:
@@ -982,6 +1148,9 @@ def test_control_room_routes_require_the_right_credential(
             }
         },
     )
+    net.routes["https://s.exemplo.invalid/pt.srt"] = (
+        b"00:00:01,000 --> 00:00:02,000\nOi"
+    )
     remembered: list[str] = []
     monkeypatch.setattr(
         crs.HlsRelay, "remember", lambda _self, url: remembered.append(url)
@@ -1010,6 +1179,15 @@ def test_control_room_routes_require_the_right_credential(
             # O stream liberado passa a ser aceito pela sonda do player.
             assert remembered == ["https://cdn.exemplo.invalid/um.m3u8"]
             assert request(port, "GET", "/api/addons/nada")[0] == 404
+            # Legenda: WebVTT para a que o agregador entregou, 404 para o resto.
+            track = instance._track({"url": "https://s.exemplo.invalid/pt.srt"})
+            status, headers, data = request(port, "GET", track["track"])
+            assert status == 200 and headers["Content-Type"].startswith("text/vtt")
+            assert data.decode() == "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nOi\n"
+            status, _, data = request(
+                port, "GET", "/api/addons/subtitle?url=https%3A%2F%2Fx.invalid%2Fa"
+            )
+            assert status == 404 and json.loads(data)["ok"] is False
             status, _, _ = request(
                 port,
                 "POST",

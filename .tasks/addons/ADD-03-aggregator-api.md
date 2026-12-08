@@ -8,7 +8,7 @@ priority: High
 milestone: M8
 tags: [addons, control-room]
 related_tasks: [ADD-02]
-last_updated: 2026-12-07
+last_updated: 2026-12-08
 ---
 ## Descrição
 
@@ -19,7 +19,7 @@ O aparelho faz um pedido e o servidor consulta os addons habilitados em paralelo
 - [x] `GET /api/addons/catalogs`, `/catalog/{addon}/{type}/{id}`, `/meta/{type}/{id}`, `/streams/{type}/{id}`, `/subtitles/{type}/{id}`. — mais `GET /api/addons/search?q=`.
 - [x] Prazo por addon (5 s catálogo, 10 s streams); resposta parcial diz quais addons falharam ou estouraram o prazo. — `_fan_out`; cada resposta traz `addons[]` com o estado de cada um.
 - [x] Filtro por `types` e `idPrefixes` antes de consultar; ordem do usuário preservada. — `addon_contract.supports`.
-- [ ] Ponte de ids: título do VOD próprio (TMDB) consultável em addons que usam `tt…` (IMDb) quando o id existir.
+- [x] Ponte de ids: título do VOD próprio (TMDB) consultável em addons que usam `tt…` (IMDb) quando o id existir. — `?alt=` em `streams` e `subtitles`; a ficha do Cinema manda `tt…` e `tmdb:…`.
 - [x] Limites: 500 itens por página, 200 streams por título, 2 MiB por resposta de addon.
 
 ## Critérios de aceite
@@ -36,3 +36,5 @@ Desenho, decisões e limites em [addons.md](../../docs/architecture/addons.md).
 VOD próprio e o contrato das rotas em `tests/test_catalog_contracts.py`; o
 contrato hoje está em `tests/test_addons.py`, com e sem token de controle.
 Stream `url` para a rede interna volta indisponível (`stream_url_allowed`).
+
+2026-12-08: resta só mover o contrato das rotas para `tests/test_catalog_contracts.py`.

@@ -761,12 +761,25 @@ export interface AddonMeta extends AddonItem {
   videos: AddonVideo[]
 }
 
+export interface AddonSubtitle {
+  url: string
+  lang: string
+  label: string
+  /** Caminho do proxy que entrega a legenda em WebVTT. */
+  track: string
+  addon?: string
+}
+
 export interface AddonStream {
   kind: 'url' | 'infoHash' | 'externalUrl' | 'ytId'
   name: string
   title: string
   headers: Record<string, string>
   not_web_ready: boolean
+  quality: '4K' | 'FHD' | 'HD' | 'SD' | ''
+  audio: 'dual' | 'dub' | 'leg' | ''
+  web_ready?: boolean
+  subtitles: AddonSubtitle[]
   filename: string
   size: number | null
   url?: string
@@ -842,10 +855,28 @@ export async function fetchAddonMeta(type: string, id: string, signal?: AbortSig
   return get(addonPath('meta', type, id), signal)
 }
 
+function alternates(ids: string[]): string {
+  const params = new URLSearchParams()
+  for (const id of ids) params.append('alt', id)
+  const query = params.toString()
+  return query ? `?${query}` : ''
+}
+
+/** `alt`: outros ids do mesmo título (`tmdb:603`), para addons que não usam o primeiro. */
 export async function fetchAddonStreams(
   type: string,
   id: string,
   signal?: AbortSignal,
-): Promise<{ ok: boolean; streams: AddonStream[]; addons: AddonReport[] }> {
-  return get(addonPath('streams', type, id), signal)
+  alt: string[] = [],
+): Promise<{ ok: boolean; streams: AddonStream[]; addons: AddonReport[]; hidden_adult?: number }> {
+  return get(`${addonPath('streams', type, id)}${alternates(alt)}`, signal)
+}
+
+export async function fetchAddonSubtitles(
+  type: string,
+  id: string,
+  signal?: AbortSignal,
+  alt: string[] = [],
+): Promise<{ ok: boolean; subtitles: AddonSubtitle[] }> {
+  return get(`${addonPath('subtitles', type, id)}${alternates(alt)}`, signal)
 }

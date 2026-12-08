@@ -17,9 +17,10 @@ entrega é responsabilidade de quem o instalou.
 | Ficha do título, temporadas e episódios | Hub (desktop e PWA) |
 | Tocar stream `url` (HTTP, HLS, DASH) no player do Hub | Hub (desktop e PWA) |
 | Abrir `externalUrl` e YouTube fora do app | Hub (desktop e PWA) |
+| Fontes dos addons na ficha de um filme do Cinema próprio | Hub (desktop e PWA), pelo id do IMDb ou do TMDB |
+| Legendas de addon no player (SRT e WebVTT) | Hub (desktop e PWA), também para os filmes do Cinema próprio |
 | Addons no app Android e na TV | ainda não ([ADD-05](../../.tasks/addons/ADD-05-android-tv.md)) |
 | Torrents (`infoHash`): debrid ou motor no servidor | ainda não (ADD-07 e ADD-08); o stream aparece como indisponível |
-| Legendas de addon no player | ainda não (ADD-06); a API já as agrega |
 
 ## Instalar
 
@@ -40,8 +41,24 @@ streamworks addons remove <id>
 ```
 
 Os títulos aparecem em **Cinema**, na seção "Dos seus addons". A ordem da
-lista em Configurações define quem responde primeiro na ficha e a ordem dos
-streams.
+lista em Configurações define quem responde primeiro na ficha.
+
+Na ficha, os streams vêm ordenados: primeiro o que toca no player, da melhor
+qualidade para a pior; depois o que abre fora do app; por último os torrents.
+Cada stream mostra a qualidade e o áudio (dublado, legendado, dual) quando o
+addon informa. Fonte com cara de conteúdo adulto fica oculta, a menos que o
+addon seja adulto e esteja liberado.
+
+A ficha de um filme do **Cinema próprio** ganha "Mais fontes nos seus
+addons" quando o título tem ficha do TMDB: o servidor pergunta a cada addon
+pelo id que ele entende (`tt…` do IMDb ou `tmdb:…`).
+
+### Legendas
+
+Com um addon de legendas instalado, o player mostra o botão **Legendas**
+para títulos de addon e para os filmes do Cinema próprio. O servidor baixa a
+legenda, converte SRT para WebVTT e a entrega ao player; a língua escolhida
+vale para o próximo título que a tiver.
 
 ## Onde ficam os dados
 
@@ -75,7 +92,9 @@ proxy do player.
 
 [`tools/addon_sdk/example_addon.py`](../../tools/addon_sdk/example_addon.py)
 é um addon completo em um arquivo, sem dependências: serve os vídeos de uma
-pasta com catálogo, busca, ficha e stream com `Range`.
+pasta com catálogo, busca, ficha e stream com `Range`. Um `.srt` ou `.vtt`
+com o mesmo nome do vídeo (`Filme.mp4` + `Filme.pt.srt`) vai junto como
+legenda.
 
 ```bash
 python tools/addon_sdk/example_addon.py --media-dir ~/Videos --port 7000

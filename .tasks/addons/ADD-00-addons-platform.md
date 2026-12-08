@@ -20,7 +20,7 @@ nem distribui addons. Desenho em [addons.md](../../docs/architecture/addons.md).
 ## Passos de implementação
 
 - [ ] [ADD-01](ADD-01-contract-manifest.md): Contrato de addons: manifesto, recursos e vetores de teste
-- [ ] [ADD-02](ADD-02-registry-install.md): Registro de addons no servidor: instalar, ordenar, saúde e cache
+- [x] [ADD-02](ADD-02-registry-install.md): Registro de addons no servidor: instalar, ordenar, saúde e cache
 - [ ] [ADD-03](ADD-03-aggregator-api.md): Agregador: catálogo, ficha, streams e legendas de todos os addons
 - [ ] [ADD-04](ADD-04-hub-ui.md): Hub e PWA: tela de Addons, fileiras e ficha com streams
 - [ ] [ADD-05](ADD-05-android-tv.md): Android e TV: addons com servidor e standalone, instalação por QR e código

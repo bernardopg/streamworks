@@ -1,14 +1,14 @@
 ---
 id: ADD-02
 title: "Registro de addons no servidor: instalar, ordenar, saúde e cache"
-status: In Progress
+status: Done
 assignee: bernardopg
 parent: ADD-00
 priority: High
 milestone: M8
 tags: [addons, control-room]
 related_tasks: [ADD-01, CFG-03]
-last_updated: 2026-12-07
+last_updated: 2026-12-08
 ---
 ## Descrição
 
@@ -35,3 +35,5 @@ O Control Room guarda os addons instalados e responde por eles. URL de addon con
 Desenho, decisões e limites em [addons.md](../../docs/architecture/addons.md).
 
 2026-12-07: implementado. Fecha como `Done` depois do merge com o `CI ok`.
+
+2026-12-08: mergeado no PR #60 com o `CI ok` verde.

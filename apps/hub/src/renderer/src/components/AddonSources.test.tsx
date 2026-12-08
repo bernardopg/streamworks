@@ -1,0 +1,160 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { fetchAddonStreams, fetchAddonSubtitles } from '@/api/client'
+import type { AddonStream, AddonSubtitle } from '@/api/client'
+import AddonSources, { formatSize, streamChannel, subtitleTracks } from './AddonSources'
+import type { SourceTitle } from './AddonSources'
+
+vi.mock('@/api/client', () => ({
+  fetchAddonStreams: vi.fn(),
+  fetchAddonSubtitles: vi.fn(),
+}))
+
+const title: SourceTitle = { id: 'tt1', name: 'Filme Um', poster: 'https://img.exemplo.invalid/um.jpg', genre: 'Drama', kind: 'movie' }
+
+const subtitle: AddonSubtitle = {
+  url: 'https://s.exemplo.invalid/pt.srt',
+  lang: 'por',
+  label: 'Português',
+  track: '/api/addons/subtitle?url=pt',
+  addon: 'org.exemplo.legendas',
+}
+
+const stream: AddonStream = {
+  kind: 'url',
+  name: 'Sintético',
+  title: '<script>alert(1)</script>',
+  headers: { Referer: 'https://cdn.exemplo.invalid/' },
+  not_web_ready: true,
+  quality: 'FHD',
+  audio: 'dub',
+  web_ready: false,
+  subtitles: [{ ...subtitle, url: 'https://s.exemplo.invalid/inline.vtt', track: '/api/addons/subtitle?url=inline', label: 'Inglês', lang: 'eng', addon: undefined }],
+  filename: '',
+  size: 3 * 1024 ** 3,
+  url: 'https://cdn.exemplo.invalid/um.m3u8',
+  addon: 'org.exemplo.um',
+  addon_name: 'Addon Um',
+  playable: true,
+  reason: '',
+}
+
+describe('AddonSources', () => {
+  beforeEach(() => {
+    vi.resetAllMocks()
+    vi.mocked(fetchAddonSubtitles).mockResolvedValue({ ok: true, subtitles: [] })
+  })
+
+  it('lista streams por addon, toca só o que é url e leva as legendas', async () => {
+    vi.mocked(fetchAddonStreams).mockResolvedValue({
+      ok: true,
+      hidden_adult: 2,
+      streams: [
+        stream,
+        { ...stream, kind: 'infoHash', name: '', title: '', url: undefined, playable: false, reason: 'torrent precisa de um resolvedor', size: null, quality: '', audio: '', subtitles: [] },
+        { ...stream, kind: 'externalUrl', name: 'Loja', title: '', url: undefined, external_url: 'https://loja.exemplo.invalid/t', playable: false, size: 5 * 1024 ** 2, quality: '', audio: '', subtitles: [], addon: 'org.exemplo.dois', addon_name: 'Addon Dois' },
+        { ...stream, kind: 'ytId', name: 'Trailer', title: '', url: undefined, yt_id: 'abcDEF123_-', playable: false, size: null, quality: '', audio: '', subtitles: [], addon: 'org.exemplo.dois', addon_name: 'Addon Dois' },
+      ],
+      addons: [
+        { id: 'org.exemplo.um', name: 'Addon Um', status: 'ok', message: '', count: 2 },
+        { id: 'org.exemplo.legendas', name: 'Legendas', status: 'ok', message: '', count: 0 },
+        { id: 'org.exemplo.lento', name: 'Lento', status: 'timeout', message: 'o addon não respondeu a tempo', count: 0 },
+      ],
+    })
+    vi.mocked(fetchAddonSubtitles).mockResolvedValue({ ok: true, subtitles: [subtitle] })
+    const onPlay = vi.fn()
+    const onSubtitles = vi.fn()
+    const { container } = render(<AddonSources type="movie" id="tt1" alt={['tmdb:1']} title={title} onPlay={onPlay} onSubtitles={onSubtitles} />)
+
+    expect(screen.getByText('Consultando os addons…')).toBeInTheDocument()
+    expect(await screen.findByText('<script>alert(1)</script>')).toBeInTheDocument()
+    expect(container.querySelector('script')).toBeNull()
+    expect(fetchAddonStreams).toHaveBeenCalledWith('movie', 'tt1', expect.any(AbortSignal), ['tmdb:1'])
+    expect(fetchAddonSubtitles).toHaveBeenCalledWith('movie', 'tt1', expect.any(AbortSignal), ['tmdb:1'])
+    expect(screen.getByText('FHD')).toBeInTheDocument()
+    expect(screen.getByText('Dublado')).toBeInTheDocument()
+    expect(screen.getByText('3.0 GB · pode precisar de conversão')).toBeInTheDocument()
+    expect(screen.getByText('torrent precisa de um resolvedor')).toBeInTheDocument()
+    expect(screen.getByText('Indisponível')).toBeInTheDocument()
+    expect(screen.getByText('5 MB')).toBeInTheDocument()
+    const links = screen.getAllByRole('link', { name: 'Abrir fora' })
+    expect(links.map(link => link.getAttribute('href'))).toEqual([
+      'https://loja.exemplo.invalid/t',
+      'https://www.youtube.com/watch?v=abcDEF123_-',
+    ])
+    expect(links[0]).toHaveAttribute('rel', 'noreferrer noopener')
+    expect(await screen.findByText('1 legenda disponível no player.')).toBeInTheDocument()
+    expect(screen.getByText('2 fontes com cara de conteúdo adulto foram ocultadas.')).toBeInTheDocument()
+    expect(screen.getByText('Sem resposta: Lento (o addon não respondeu a tempo).')).toBeInTheDocument()
+    await waitFor(() => expect(onSubtitles).toHaveBeenLastCalledWith([
+      { url: '/api/addons/subtitle?url=pt', lang: 'por', label: 'Português', source: 'Legendas' },
+    ]))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Assistir Sintético' }))
+    expect(onPlay).toHaveBeenCalledWith(expect.objectContaining({
+      id: 'addon:org.exemplo.um:tt1',
+      url: 'https://cdn.exemplo.invalid/um.m3u8',
+      headers: { Referer: 'https://cdn.exemplo.invalid/' },
+      quality: 'FHD',
+      source: 'Addon Um',
+      subtitles: [
+        { url: '/api/addons/subtitle?url=inline', lang: 'eng', label: 'Inglês', source: '' },
+        { url: '/api/addons/subtitle?url=pt', lang: 'por', label: 'Português', source: 'Legendas' },
+      ],
+    }))
+  })
+
+  it('avisa quando não há stream e quando a consulta falha', async () => {
+    vi.mocked(fetchAddonStreams).mockResolvedValue({ ok: true, streams: [], addons: [], hidden_adult: 1 })
+    const first = render(<AddonSources type="movie" id="tt1" title={title} onPlay={vi.fn()} />)
+    expect(await screen.findByText('Nenhum addon habilitado tem stream para este título.')).toBeInTheDocument()
+    expect(screen.getByText('1 fonte com cara de conteúdo adulto foi ocultada.')).toBeInTheDocument()
+    first.unmount()
+
+    vi.mocked(fetchAddonStreams).mockRejectedValue(new Error('HTTP 502'))
+    vi.mocked(fetchAddonSubtitles).mockRejectedValue(new Error('HTTP 502'))
+    render(<AddonSources type="movie" id="tt2" title={title} onPlay={vi.fn()} />)
+    expect(await screen.findByRole('alert')).toHaveTextContent('HTTP 502')
+  })
+
+  it('em modo discreto some quando nenhum addon atende o título', async () => {
+    vi.mocked(fetchAddonStreams).mockResolvedValue({ ok: true, streams: [], addons: [] })
+    vi.mocked(fetchAddonSubtitles).mockResolvedValue({ ok: true, subtitles: [subtitle, { ...subtitle, url: 'https://s.exemplo.invalid/en.srt', track: '/api/addons/subtitle?url=en' }] })
+    const onSubtitles = vi.fn()
+    const { container, rerender } = render(<AddonSources quiet heading="Mais fontes" type="movie" id="tt1" title={title} onPlay={vi.fn()} onSubtitles={onSubtitles} />)
+    await waitFor(() => expect(onSubtitles).toHaveBeenLastCalledWith(expect.arrayContaining([expect.objectContaining({ lang: 'por' })])))
+    expect(container).toBeEmptyDOMElement()
+
+    // Addon que falhou aparece mesmo no modo discreto.
+    vi.mocked(fetchAddonStreams).mockResolvedValue({
+      ok: true, streams: [], addons: [{ id: 'a', name: 'Lento', status: 'timeout', message: 'o addon não respondeu a tempo', count: 0 }],
+    })
+    rerender(<AddonSources quiet heading="Mais fontes" type="movie" id="tt2" title={title} onPlay={vi.fn()} />)
+    expect(await screen.findByText('Mais fontes')).toBeInTheDocument()
+    expect(screen.getByText('2 legendas disponíveis no player.')).toBeInTheDocument()
+  })
+})
+
+describe('helpers de fonte', () => {
+  it('formata tamanhos', () => {
+    expect(formatSize(null)).toBe('')
+    expect(formatSize(1024)).toBe('1 MB')
+    expect(formatSize(700 * 1024 ** 2)).toBe('700 MB')
+    expect(formatSize(2.5 * 1024 ** 3)).toBe('2.5 GB')
+  })
+
+  it('monta o canal do player sem cabeçalhos nem legendas vazios', () => {
+    const channel = streamChannel({ ...stream, headers: {}, url: undefined, quality: '' }, { ...title, kind: 'episode', genre: '' })
+    expect(channel.url).toBe('')
+    expect(channel.headers).toBeUndefined()
+    expect(channel.subtitles).toBeUndefined()
+    expect(channel.quality).toBe('HD')
+    expect(channel.catalog).toEqual(expect.objectContaining({ kind: 'episode', genre: '' }))
+  })
+
+  it('junta legendas sem repetir a mesma URL', () => {
+    const tracks = subtitleTracks([subtitle], [subtitle, { ...subtitle, url: 'https://s.exemplo.invalid/b.srt', addon: 'desconhecido' }], {})
+    expect(tracks.map(track => track.source)).toEqual(['', ''])
+    expect(tracks).toHaveLength(2)
+  })
+})

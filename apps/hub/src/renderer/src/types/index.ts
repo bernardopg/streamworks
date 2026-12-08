@@ -11,6 +11,16 @@ export interface CatalogMetadata {
   logo_status?: string;
 }
 
+/** Legenda externa já convertida pelo servidor (ADD-06). */
+export interface SubtitleTrack {
+  /** Caminho no backend (`/api/addons/subtitle?url=…`). */
+  url: string;
+  lang: string;
+  label: string;
+  /** De onde veio, para distinguir duas legendas da mesma língua. */
+  source?: string;
+}
+
 export interface Channel {
   id: string;
   title: string;
@@ -30,6 +40,8 @@ export interface Channel {
   catalog?: CatalogMetadata;
   /** Categorias do backend às quais o canal pertence. */
   categories?: string[];
+  /** Legendas externas do título (addons). */
+  subtitles?: SubtitleTrack[];
 }
 
 export interface VodItem {

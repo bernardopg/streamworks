@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ExternalLink, Play, Puzzle, Search, X } from 'lucide-react'
-import { fetchAddonCatalog, fetchAddonCatalogs, fetchAddonMeta, fetchAddonStreams, searchAddons } from '@/api/client'
-import type { AddonCatalogRow, AddonItem, AddonMeta, AddonReport, AddonStream, AddonVideo } from '@/api/client'
+import { Puzzle, Search, X } from 'lucide-react'
+import { fetchAddonCatalog, fetchAddonCatalogs, fetchAddonMeta, searchAddons } from '@/api/client'
+import type { AddonCatalogRow, AddonItem, AddonMeta, AddonVideo } from '@/api/client'
 import type { Channel } from '@/types'
 import { deferEffect } from '@/lib/deferEffect'
+import AddonSources from './AddonSources'
 
 // ADD-04/ADD-06: o que os addons do usuário entregam aparece no Cinema como
 // fileiras; a ficha lista os streams por addon. Todo texto de addon é texto
@@ -20,45 +21,6 @@ const TYPE_LABEL: Record<string, string> = { movie: 'Filme', series: 'Série', c
 
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
-}
-
-export function streamQuality(text: string): Channel['quality'] {
-  if (/\b(2160p?|4k|uhd)\b/i.test(text)) return '4K'
-  if (/\b1080p?\b|\bfhd\b/i.test(text)) return 'FHD'
-  if (/\b(480p?|360p?|sd)\b/i.test(text)) return 'SD'
-  return 'HD'
-}
-
-export function formatSize(bytes: number | null): string {
-  if (!bytes) return ''
-  const gib = bytes / 1024 ** 3
-  return gib >= 1 ? `${gib.toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1024 ** 2))} MB`
-}
-
-export function streamChannel(stream: AddonStream, item: AddonItem, video?: AddonVideo): Channel {
-  const quality = streamQuality(`${stream.name} ${stream.title} ${stream.filename}`)
-  const episode = video && video.season != null && video.episode != null
-    ? ` · T${video.season}E${video.episode}`
-    : ''
-  return {
-    id: `addon:${stream.addon}:${video?.id ?? item.id}`,
-    title: `${item.name}${episode}`,
-    url: stream.url ?? '',
-    headers: Object.keys(stream.headers).length ? stream.headers : undefined,
-    logo: item.poster,
-    group: 'Addons',
-    source: stream.addon_name,
-    quality,
-    tvg_id: video?.id ?? item.id,
-    catalog: {
-      country: '',
-      language: '',
-      kind: video ? 'episode' : 'movie',
-      genre: item.genres[0] ?? '',
-      quality,
-      validation_status: 'ok',
-    },
-  }
 }
 
 export default function AddonShelf({ onPlay }: Props) {
@@ -203,9 +165,6 @@ function AddonTitleDrawer({ item, onClose, onPlay }: { item: AddonItem; onClose:
   const [meta, setMeta] = useState<AddonMeta | null>(null)
   const [video, setVideo] = useState<AddonVideo | null>(null)
   const [season, setSeason] = useState<number | null>(null)
-  const [streams, setStreams] = useState<AddonStream[] | null>(null)
-  const [reports, setReports] = useState<AddonReport[]>([])
-  const [error, setError] = useState('')
   const isSeries = item.type === 'series'
   const shown = meta ?? item
 
@@ -232,21 +191,6 @@ function AddonTitleDrawer({ item, onClose, onPlay }: { item: AddonItem; onClose:
   }, [item])
 
   const target = isSeries ? video?.id : item.id
-  useEffect(() => {
-    if (!target) return undefined
-    const controller = new AbortController()
-    fetchAddonStreams(item.type, target, controller.signal)
-      .then(res => { setStreams(res.streams ?? []); setReports(res.addons ?? []) })
-      .catch(e => { if (!controller.signal.aborted) { setStreams([]); setError(message(e)) } })
-    return () => controller.abort()
-  }, [item.type, target])
-
-  const pickVideo = (entry: AddonVideo) => {
-    setStreams(null)
-    setReports([])
-    setError('')
-    setVideo(entry)
-  }
 
   const seasons = useMemo(() => {
     const found = new Set<number>()
@@ -259,17 +203,6 @@ function AddonTitleDrawer({ item, onClose, onPlay }: { item: AddonItem; onClose:
       .sort((a, b) => (a.episode ?? 0) - (b.episode ?? 0)),
     [meta, season, seasons.length],
   )
-  const grouped = useMemo(() => {
-    const groups = new Map<string, { name: string; streams: AddonStream[] }>()
-    for (const stream of streams ?? []) {
-      const group = groups.get(stream.addon) ?? { name: stream.addon_name, streams: [] }
-      group.streams.push(stream)
-      groups.set(stream.addon, group)
-    }
-    return [...groups.entries()]
-  }, [streams])
-  const failed = reports.filter(report => report.status !== 'ok')
-
   return (
     <div className="pt-safe pb-safe pr-safe fixed inset-0 z-50 flex justify-end bg-black/70 backdrop-blur-sm" onMouseDown={event => { if (event.currentTarget === event.target) onClose() }}>
       <aside ref={dialogRef} role="dialog" aria-modal="true" aria-label={`Detalhes de ${shown.name}`} tabIndex={-1} className="relative h-full w-full max-w-2xl overflow-y-auto border-l border-white/10 bg-[#0b0b12] shadow-2xl">
@@ -299,7 +232,7 @@ function AddonTitleDrawer({ item, onClose, onPlay }: { item: AddonItem; onClose:
               <ul className="max-h-64 space-y-1 overflow-y-auto">
                 {episodes.map(entry => (
                   <li key={entry.id}>
-                    <button onClick={() => pickVideo(entry)} aria-pressed={video?.id === entry.id} className={`flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm transition ${video?.id === entry.id ? 'bg-violet-400/15 text-white' : 'text-ink-300 hover:bg-white/5'}`}>
+                    <button onClick={() => setVideo(entry)} aria-pressed={video?.id === entry.id} className={`flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm transition ${video?.id === entry.id ? 'bg-violet-400/15 text-white' : 'text-ink-300 hover:bg-white/5'}`}>
                       <span className="w-8 flex-shrink-0 font-mono text-xs text-ink-500">{entry.episode ?? '–'}</span>
                       <span className="min-w-0 flex-1 truncate">{entry.title || `Episódio ${entry.episode ?? ''}`}</span>
                     </button>
@@ -309,46 +242,23 @@ function AddonTitleDrawer({ item, onClose, onPlay }: { item: AddonItem; onClose:
             </div>
           )}
 
-          {(!isSeries || video) && (
-            <div>
-              <h3 className="mb-2 text-xs font-black uppercase tracking-wider text-ink-200">Streams</h3>
-              {streams === null && <p className="text-sm text-ink-500">Consultando os addons…</p>}
-              {error && <p role="alert" className="text-sm text-red-200">{error}</p>}
-              {streams !== null && streams.length === 0 && !error && <p className="text-sm text-ink-500">Nenhum addon habilitado tem stream para este título.</p>}
-              {grouped.map(([key, group]) => (
-                <div key={key} className="mb-4">
-                  <div className="mb-1.5 text-[11px] font-bold text-ink-500">{group.name}</div>
-                  <ul className="space-y-1.5">
-                    {group.streams.map((stream, index) => <StreamRow key={`${key}-${index}`} stream={stream} onPlay={() => onPlay(streamChannel(stream, shown, video ?? undefined))} />)}
-                  </ul>
-                </div>
-              ))}
-              {failed.length > 0 && <p className="text-[11px] text-amber-200/70">Sem resposta: {failed.map(report => `${report.name} (${report.message})`).join('; ')}.</p>}
-            </div>
+          {target && (
+            <AddonSources
+              key={target}
+              type={item.type}
+              id={target}
+              title={{
+                id: target,
+                name: video && video.season != null && video.episode != null ? `${shown.name} · T${video.season}E${video.episode}` : shown.name,
+                poster: shown.poster,
+                genre: shown.genres[0] ?? '',
+                kind: video ? 'episode' : 'movie',
+              }}
+              onPlay={onPlay}
+            />
           )}
         </div>
       </aside>
     </div>
-  )
-}
-
-function StreamRow({ stream, onPlay }: { stream: AddonStream; onPlay: () => void }) {
-  const details = [formatSize(stream.size), stream.not_web_ready ? 'pode não tocar no navegador' : ''].filter(Boolean).join(' · ')
-  const external = stream.kind === 'externalUrl'
-    ? stream.external_url
-    : stream.kind === 'ytId' ? `https://www.youtube.com/watch?v=${stream.yt_id}` : ''
-  return (
-    <li className="flex items-center gap-3 rounded-xl border border-white/[0.08] bg-white/[0.03] p-2.5">
-      <div className="min-w-0 flex-1">
-        <div className="truncate text-sm font-bold text-ink-50">{stream.name || (stream.kind === 'infoHash' ? 'Torrent' : 'Stream')}</div>
-        {stream.title && <div className="line-clamp-3 whitespace-pre-line text-xs text-ink-400">{stream.title}</div>}
-        {(details || stream.reason) && <div className="mt-0.5 text-[11px] text-ink-500">{stream.reason || details}</div>}
-      </div>
-      {stream.playable
-        ? <button onClick={onPlay} aria-label={`Assistir ${stream.name || 'stream'}`} className="flex min-h-10 flex-shrink-0 items-center gap-1.5 rounded-lg bg-violet-400 px-3 text-xs font-black text-black transition hover:bg-violet-300"><Play size={14} fill="currentColor" />Assistir</button>
-        : external
-          ? <a href={external} target="_blank" rel="noreferrer noopener" className="flex min-h-10 flex-shrink-0 items-center gap-1.5 rounded-lg border border-white/15 px-3 text-xs font-black text-ink-100 transition hover:bg-white/10"><ExternalLink size={14} />Abrir fora</a>
-          : <span className="flex-shrink-0 rounded-lg border border-white/10 px-2.5 py-1.5 text-[11px] font-bold text-ink-500">Indisponível</span>}
-    </li>
   )
 }

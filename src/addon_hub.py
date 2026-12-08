@@ -23,7 +23,7 @@ from collections.abc import Callable, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor, wait
 from http import HTTPStatus
 from typing import Any
-from urllib.parse import unquote
+from urllib.parse import quote, unquote
 
 import addon_contract
 import addon_fetch
@@ -56,6 +56,7 @@ _TORRENT_REASON = (
 )
 _PRIVATE_REASON = "endereço de rede interna; libere o host no servidor para tocar"
 _MAX_WORKERS = 8
+_MAX_SUBTITLE_URLS = 4000
 
 Response = tuple[int, dict[str, Any]]
 
@@ -76,6 +77,8 @@ class AddonHub:
         self._pool: ThreadPoolExecutor | None = None
         self._pool_lock = threading.Lock()
         self._refreshing = threading.Lock()
+        self._subtitle_lock = threading.Lock()
+        self._subtitle_urls: dict[str, None] = {}
 
     def close(self) -> None:
         with self._pool_lock:
@@ -161,8 +164,12 @@ class AddonHub:
         content_type: str,
         content_id: str,
         extras: Mapping[str, Mapping[str, str]] | None = None,
+        ids: Mapping[str, str] | None = None,
     ) -> list[tuple[Addon, str, Any]]:
-        """Consulta ``addons`` em paralelo; devolve ``(addon, status, dado)``."""
+        """Consulta ``addons`` em paralelo; devolve ``(addon, status, dado)``.
+
+        ``ids`` troca o id pedido a cada addon (um usa ``tt…``, outro ``tmdb:``).
+        """
         now = self._clock()
         futures: dict[str, Future[Any]] = {}
         for addon in addons:
@@ -173,7 +180,7 @@ class AddonHub:
                 addon,
                 resource,
                 content_type,
-                content_id,
+                (ids or {}).get(addon.key, content_id),
                 (extras or {}).get(addon.key),
             )
         if futures:
@@ -355,23 +362,37 @@ class AddonHub:
         return {"ok": True, "query": text, "rows": rows}
 
     def _supporting(
-        self, resource: str, content_type: str, content_id: str
-    ) -> list[Addon]:
+        self,
+        resource: str,
+        content_type: str,
+        content_id: str,
+        alternates: tuple[str, ...] = (),
+    ) -> tuple[list[Addon], dict[str, str]]:
+        """Addons que atendem o título e o id que cada um entende.
+
+        O mesmo título tem ids diferentes conforme o addon (``tt…`` do IMDb,
+        ``tmdb:…``). Cada addon recebe o primeiro candidato que declara aceitar.
+        """
         if content_type not in addon_contract.TYPES:
             raise AddonContractError("tipo de conteúdo desconhecido")
-        if not addon_contract.valid_content_id(content_id):
+        candidates = [content_id, *alternates]
+        if not all(addon_contract.valid_content_id(item) for item in candidates):
             raise AddonContractError("id de conteúdo inválido")
-        return [
-            addon
-            for addon in self.registry.active()
-            if addon_contract.supports(
-                addon.manifest, resource, content_type, content_id
-            )
-        ]
+        addons: list[Addon] = []
+        chosen: dict[str, str] = {}
+        for addon in self.registry.active():
+            for candidate in candidates:
+                if addon_contract.supports(
+                    addon.manifest, resource, content_type, candidate
+                ):
+                    addons.append(addon)
+                    chosen[addon.key] = candidate
+                    break
+        return addons, chosen
 
     def meta(self, content_type: str, content_id: str) -> dict[str, Any]:
         """Ficha: o primeiro addon, na ordem do usuário, que tiver uma."""
-        addons = self._supporting("meta", content_type, content_id)
+        addons, _ids = self._supporting("meta", content_type, content_id)
         reports: list[dict[str, Any]] = []
         found: dict[str, Any] | None = None
         for addon, status, meta in self._fan_out(
@@ -382,11 +403,24 @@ class AddonHub:
                 found = {**meta, "addon": addon.key}
         return {"ok": found is not None, "meta": found, "addons": reports}
 
-    def streams(self, content_type: str, content_id: str) -> dict[str, Any]:
-        addons = self._supporting("stream", content_type, content_id)
+    def _track(self, subtitle: Mapping[str, Any]) -> dict[str, Any]:
+        """Legenda com o caminho do proxy que a converte para WebVTT."""
+        url = str(subtitle["url"])
+        with self._subtitle_lock:
+            self._subtitle_urls.pop(url, None)
+            self._subtitle_urls[url] = None
+            while len(self._subtitle_urls) > _MAX_SUBTITLE_URLS:
+                self._subtitle_urls.pop(next(iter(self._subtitle_urls)))
+        return {**subtitle, "track": "/api/addons/subtitle?url=" + quote(url, safe="")}
+
+    def streams(
+        self, content_type: str, content_id: str, alternates: tuple[str, ...] = ()
+    ) -> dict[str, Any]:
+        addons, ids = self._supporting("stream", content_type, content_id, alternates)
         reports: list[dict[str, Any]] = []
         streams: list[dict[str, Any]] = []
         guarded: dict[str, bool] = {}
+        hidden_adult = 0
 
         def reachable(url: str) -> bool:
             # Uma checagem (e um DNS) por host, não por stream.
@@ -396,12 +430,16 @@ class AddonHub:
             return guarded[origin]
 
         for addon, status, found in self._fan_out(
-            addons, "stream", content_type, content_id
+            addons, "stream", content_type, content_id, ids=ids
         ):
             reports.append(self._report(addon, status, len(found or [])))
+            adult_addon = bool(addon.manifest.get("adult")) and addon.adult_allowed
             for stream in found or []:
                 if len(streams) >= addon_contract.MAX_STREAMS:
                     break
+                if not adult_addon and addon_contract.looks_adult(stream):
+                    hidden_adult += 1
+                    continue
                 reason = _TORRENT_REASON if stream["kind"] == "infoHash" else ""
                 playable = stream["kind"] == "url"
                 if playable and not reachable(stream["url"]):
@@ -409,29 +447,69 @@ class AddonHub:
                 streams.append(
                     {
                         **stream,
+                        "subtitles": [
+                            self._track(item) for item in stream["subtitles"]
+                        ],
                         "addon": addon.key,
                         "addon_name": addon.manifest.get("name") or addon.key,
                         "playable": playable,
                         "reason": reason,
                     }
                 )
-        return {"ok": True, "streams": streams, "addons": reports}
+        # O que toca vem primeiro, da melhor qualidade para a pior; dentro do
+        # mesmo nível vale a ordem dos addons e a que cada addon escolheu.
+        streams.sort(
+            key=lambda item: (
+                0 if item["playable"] else 2 if item["kind"] == "infoHash" else 1,
+                -addon_contract.QUALITY_RANK.get(item["quality"], 0),
+            )
+        )
+        return {
+            "ok": True,
+            "streams": streams,
+            "addons": reports,
+            "hidden_adult": hidden_adult,
+        }
 
-    def subtitles(self, content_type: str, content_id: str) -> dict[str, Any]:
-        addons = self._supporting("subtitles", content_type, content_id)
+    def subtitles(
+        self, content_type: str, content_id: str, alternates: tuple[str, ...] = ()
+    ) -> dict[str, Any]:
+        addons, ids = self._supporting(
+            "subtitles", content_type, content_id, alternates
+        )
         reports: list[dict[str, Any]] = []
         subtitles: list[dict[str, Any]] = []
         seen: set[str] = set()
         for addon, status, found in self._fan_out(
-            addons, "subtitles", content_type, content_id
+            addons, "subtitles", content_type, content_id, ids=ids
         ):
             reports.append(self._report(addon, status, len(found or [])))
             for subtitle in found or []:
                 if subtitle["url"] in seen or len(subtitles) >= 200:
                     continue
                 seen.add(subtitle["url"])
-                subtitles.append({**subtitle, "addon": addon.key})
+                subtitles.append({**self._track(subtitle), "addon": addon.key})
+        subtitles.sort(key=lambda item: addon_contract.language_rank(item["lang"]))
         return {"ok": True, "subtitles": subtitles, "addons": reports}
+
+    def subtitle_vtt(self, url: str) -> str:
+        """Baixa uma legenda que o agregador entregou e devolve WebVTT.
+
+        Só URL que saiu de uma resposta daqui: a rota não vira proxy aberto.
+        """
+        with self._subtitle_lock:
+            known = url in self._subtitle_urls
+        if not known:
+            raise AddonNotFound(url)
+        try:
+            body, _max_age = self._fetch(
+                url,
+                limit=addon_contract.SUBTITLE_MAX_BYTES,
+                timeout=STREAM_TIMEOUT_SECONDS,
+            )
+        except addon_fetch.AddonFetchError as exc:
+            raise AddonContractError(addon_fetch.error_message(exc.category)) from exc
+        return addon_contract.subtitle_to_vtt(body)
 
 
 def playable_urls(payload: Mapping[str, Any]) -> list[str]:
@@ -442,6 +520,16 @@ def playable_urls(payload: Mapping[str, Any]) -> list[str]:
         for stream in (streams if isinstance(streams, list) else [])
         if stream.get("playable") and stream.get("kind") == "url"
     ]
+
+
+def subtitle_response(hub: AddonHub, query: Mapping[str, list[str]]) -> tuple[int, str]:
+    """``GET /api/addons/subtitle?url=``: a legenda em WebVTT, ou o erro."""
+    try:
+        return HTTPStatus.OK, hub.subtitle_vtt(_first(query, "url"))
+    except AddonNotFound:
+        return HTTPStatus.NOT_FOUND, "legenda desconhecida"
+    except AddonContractError as exc:
+        return HTTPStatus.BAD_GATEWAY, str(exc)
 
 
 def _first(query: Mapping[str, list[str]], name: str) -> str:
@@ -476,9 +564,13 @@ def handle_get(hub: AddonHub, path: str, query: Mapping[str, list[str]]) -> Resp
                 genre=_first(query, "genre"),
                 skip=skip,
             )
-        if len(parts) == 3 and parts[0] in {"meta", "streams", "subtitles"}:
-            method = getattr(hub, parts[0])
-            return HTTPStatus.OK, method(parts[1], parts[2])
+        if len(parts) == 3 and parts[0] == "meta":
+            return HTTPStatus.OK, hub.meta(parts[1], parts[2])
+        if len(parts) == 3 and parts[0] in {"streams", "subtitles"}:
+            # ``alt`` traz os outros ids do mesmo título (``tmdb:603``).
+            alternates = tuple(item.strip() for item in query.get("alt") or [])[:4]
+            method = hub.streams if parts[0] == "streams" else hub.subtitles
+            return HTTPStatus.OK, method(parts[1], parts[2], alternates)
     except AddonNotFound:
         return _error(HTTPStatus.NOT_FOUND, "addon ou catálogo não encontrado")
     except AddonContractError as exc:

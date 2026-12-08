@@ -16,6 +16,7 @@ const loadDashjs = () => import('dashjs')
 import ChannelLogo from './ChannelLogo'
 import QualityBadge from './QualityBadge'
 import SeekBar from './SeekBar'
+import SubtitleControl from './SubtitleControl'
 import { proxyUrl, hlsTsProxyUrl, hlsTranscodeProxyUrl, fetchChannels, apiPlay, isElectron } from '@/api/client'
 import { probeStream } from '@/lib/streamProbe'
 import { formatPlaybackClock } from '@/lib/format'
@@ -1584,6 +1585,7 @@ export default function VideoPlayer({
                       <Undo2 size={18} />
                     </button>
                   )}
+                  <SubtitleControl videoRef={videoRef} tracks={channel.subtitles} />
                   {hlsLevels.length > 1 && (
                     <div className="hidden items-center gap-1 sm:flex">
                       <button

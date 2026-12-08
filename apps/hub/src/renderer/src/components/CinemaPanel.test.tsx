@@ -15,6 +15,14 @@ vi.mock('@/api/client', () => ({
 
 // As fileiras de addons têm teste próprio (AddonShelf.test.tsx).
 vi.mock('./AddonShelf', () => ({ default: () => <div data-testid="addon-shelf" /> }))
+vi.mock('./AddonSources', () => ({
+  default: (props: { id: string; alt?: string[]; onPlay: (channel: unknown) => void; onSubtitles?: (tracks: unknown[]) => void }) => (
+    <div data-testid="addon-sources" data-id={props.id} data-alt={(props.alt ?? []).join(',')}>
+      <button onClick={() => props.onSubtitles?.([{ url: '/api/addons/subtitle?url=x', lang: 'por', label: 'Português' }])}>stub legendas</button>
+      <button onClick={() => props.onPlay({ id: 'addon:x:tt1', title: 'Do addon' })}>stub fonte</button>
+    </div>
+  ),
+}))
 
 const movie = {
   id: 'vod_1',
@@ -180,6 +188,39 @@ describe('CinemaPanel', () => {
     fireEvent.click(card)
     fireEvent.click(await screen.findByRole('button', { name: /assistir/i }))
     expect(onPlay).toHaveBeenCalledWith(expect.objectContaining({ logo: 'https://image.tmdb.org/t/p/w342/poster.jpg' }))
+  })
+
+  it('consulta os addons pelo id do IMDb e leva as legendas ao player', async () => {
+    vi.mocked(api.fetchVodMovies).mockResolvedValue({
+      ok: true, available: true, total: 1, offset: 0, limit: 60,
+      items: [{ ...movie, meta: tmdbMeta }],
+    })
+    const onPlay = vi.fn()
+    render(<CinemaPanel onPlay={onPlay} />)
+
+    fireEvent.click(await screen.findByRole('button', { name: /filme teste/i }))
+    const sources = await screen.findByTestId('addon-sources')
+    expect(sources).toHaveAttribute('data-id', 'tt001')
+    expect(sources).toHaveAttribute('data-alt', `tmdb:${tmdbMeta.tmdb_id}`)
+
+    // Sem legendas, o filme próprio toca como antes.
+    fireEvent.click(screen.getByRole('button', { name: /^assistir/i }))
+    expect(onPlay).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'vod_1', subtitles: undefined }))
+
+    fireEvent.click(await screen.findByRole('button', { name: /filme teste/i }))
+    fireEvent.click(await screen.findByRole('button', { name: 'stub legendas' }))
+    expect(await screen.findByText('1 legenda dos seus addons no player.')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /^assistir/i }))
+    expect(onPlay).toHaveBeenLastCalledWith(expect.objectContaining({
+      id: 'vod_1',
+      subtitles: [{ url: '/api/addons/subtitle?url=x', lang: 'por', label: 'Português' }],
+    }))
+
+    // Fonte do addon escolhida na ficha fecha o drawer e vai ao player.
+    fireEvent.click(await screen.findByRole('button', { name: /filme teste/i }))
+    fireEvent.click(await screen.findByRole('button', { name: 'stub fonte' }))
+    expect(onPlay).toHaveBeenLastCalledWith({ id: 'addon:x:tt1', title: 'Do addon' })
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
   it('mostra ficha da série com temporadas do TMDB', async () => {

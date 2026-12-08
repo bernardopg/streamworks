@@ -109,7 +109,15 @@ Todas atrás do bearer do aparelho quando chegam pelo gateway.
 | `GET /api/addons/catalog/{addon}/{type}/{id}` | uma fileira, paginada, com cache |
 | `GET /api/addons/meta/{type}/{id}` | ficha: primeiro addon que responder, na ordem do usuário |
 | `GET /api/addons/streams/{type}/{id}` | streams de todos os addons habilitados, em paralelo, com prazo por addon; cada item diz de qual addon veio |
-| `GET /api/addons/subtitles/{type}/{id}` | legendas agregadas |
+| `GET /api/addons/subtitles/{type}/{id}` | legendas agregadas, com o caminho do proxy de cada uma |
+| `GET /api/addons/subtitle?url=` | uma legenda que o agregador entregou, convertida para WebVTT (2 MiB); outra URL responde 404 |
+
+`streams` e `subtitles` aceitam `?alt=<id>` (repetível): os outros ids do
+mesmo título. Cada addon recebe o primeiro id que declara aceitar, o que liga
+um título do VOD próprio (TMDB) a addons que usam `tt…` (IMDb). Os streams
+saem ordenados (tocável, depois externo, depois torrent; dentro de cada
+grupo, da melhor qualidade para a pior) e trazem `quality`, `audio` e
+`web_ready`, lidos do texto do addon.
 | `POST /api/addons/resolve` | resolve `infoHash` em URL tocável (debrid ou motor de torrent); ainda não existe (ADD-07/ADD-08) |
 
 Módulos: `src/addon_contract.py` (validação, sem rede), `src/addon_fetch.py`
@@ -143,6 +151,11 @@ Módulos: `src/addon_contract.py` (validação, sem rede), `src/addon_fetch.py`
   servidor no modo com servidor) e o id do título pedido. Com `p2p`, avisa que
   o IP do servidor entra no enxame.
 - **Adulto:** addon com `behaviorHints.adult` fica oculto até o dono liberar.
+  Stream com cara de conteúdo adulto (addons de torrent devolvem arquivos
+  falsos com nome de filme recente) é descartado, e a resposta diz quantos
+  foram, salvo em addon adulto liberado.
+- **Legenda:** o player desenha as falas como texto puro, sem a marcação do
+  arquivo; o navegador só carrega e cronometra.
 
 ## Limites legais e de produto
 
