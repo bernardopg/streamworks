@@ -1,0 +1,1 @@
+StreamWorks 1.22.0 brings add-ons: with add-ons installed on your server, the Cinema gains an Add-ons tab, the streams that play become sources of the same title, and add-on subtitles show in the player. The new Add-ons screen lists them, and installs or removes them when the device token allows it. The player now draws subtitles, which never appeared before.

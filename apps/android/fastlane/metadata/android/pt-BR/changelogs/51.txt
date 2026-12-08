@@ -1,0 +1,1 @@
+StreamWorks 1.22.0 traz addons: com addons instalados no servidor, o Cinema ganha a aba Addons, os streams que tocam viram fontes do mesmo título e as legendas dos addons aparecem no player. A nova tela Addons lista os addons e, quando o token do aparelho permite, instala e remove. O player passa a desenhar legendas, que antes nunca apareciam.

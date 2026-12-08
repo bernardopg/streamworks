@@ -7,6 +7,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [1.22.0] - 2026-12-08
+
 ### Adicionado
 
 - Addons: o usuário instala por URL um addon compatível com o protocolo do
@@ -2465,7 +2467,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Primeira release pública do StreamWorks Hub, pipeline Python e aplicativo
   Android/Android TV.
 
-[Não lançado]: https://github.com/bernardopg/streamworks/compare/v1.21.2...main
+[Não lançado]: https://github.com/bernardopg/streamworks/compare/v1.22.0...main
+[1.22.0]: https://github.com/bernardopg/streamworks/releases/tag/v1.22.0
 [1.21.2]: https://github.com/bernardopg/streamworks/releases/tag/v1.21.2
 [1.21.1]: https://github.com/bernardopg/streamworks/releases/tag/v1.21.1
 [1.21.0]: https://github.com/bernardopg/streamworks/releases/tag/v1.21.0

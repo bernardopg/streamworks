@@ -79,8 +79,8 @@ android {
         // docs/platforms/android-tv-plan.md; o lint NewApi barra regressões.
         minSdk = 24
         targetSdk = 37
-        versionCode = 50
-        versionName = "1.21.2"
+        versionCode = 51
+        versionName = "1.22.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // URL opcional do Control Room na LAN. Sem ela, o app continua
         // standalone e sincroniza as fontes embarcadas.
