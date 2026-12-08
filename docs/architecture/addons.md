@@ -1,7 +1,11 @@
 # Addons: provedores externos de catálogo, streams, legendas e servidores
 
-Estado: **desenho aprovado para implementação, nada implementado**. As tarefas
-estão no épico [ADD-00](../../.tasks/addons/ADD-00-addons-platform.md).
+Estado: **caminho com servidor implementado no Hub** (contrato, registro,
+agregador, tela de Addons e fileiras no Cinema, desde a 1.22.0). Faltam o
+Android, os resolvedores de torrent, as legendas no player e os provedores
+embutidos. As tarefas estão no épico
+[ADD-00](../../.tasks/addons/ADD-00-addons-platform.md); o guia de uso é
+[integrations/addons.md](../integrations/addons.md).
 
 O StreamWorks hoje tem um catálogo só: o que o pipeline publica (ao vivo e VOD).
 Este documento define como o usuário acrescenta provedores próprios, do jeito
@@ -98,21 +102,33 @@ Todas atrás do bearer do aparelho quando chegam pelo gateway.
 | Rota | Função |
 | --- | --- |
 | `GET /api/addons` | lista instalados, sem URL de configuração nem segredo |
-| `POST /api/addons` | instala por URL (controle); `PATCH`/`DELETE /api/addons/{id}` habilita, ordena, remove |
+| `POST /api/addons` | instala por URL (controle) |
+| `POST /api/addons/update`, `/remove`, `/refresh` | habilita, ordena, libera adulto, remove e relê o manifesto (controle). O Control Room só fala `GET` e `POST`, como em `/api/devices/revoke` |
+| `GET /api/addons/search?q=` | busca em todo catálogo que declara `search` |
 | `GET /api/addons/catalogs` | fileiras disponíveis (addon, tipo, id, nome) |
 | `GET /api/addons/catalog/{addon}/{type}/{id}` | uma fileira, paginada, com cache |
 | `GET /api/addons/meta/{type}/{id}` | ficha: primeiro addon que responder, na ordem do usuário |
 | `GET /api/addons/streams/{type}/{id}` | streams de todos os addons habilitados, em paralelo, com prazo por addon; cada item diz de qual addon veio |
 | `GET /api/addons/subtitles/{type}/{id}` | legendas agregadas |
-| `POST /api/addons/resolve` | resolve `infoHash` em URL tocável (debrid ou motor de torrent) |
+| `POST /api/addons/resolve` | resolve `infoHash` em URL tocável (debrid ou motor de torrent); ainda não existe (ADD-07/ADD-08) |
+
+Módulos: `src/addon_contract.py` (validação, sem rede), `src/addon_fetch.py`
+(busca com guarda de SSRF), `src/addon_registry.py` (SQLite) e
+`src/addon_hub.py` (agregador e rotas).
 
 ## Segurança
 
 - **SSRF:** o Control Room busca URLs que o usuário digitou. Só `https` (ou
-  `http` para hosts explicitamente permitidos pelo dono), sem redirecionamento
+  `http` para hosts explicitamente permitidos pelo dono, em
+  `STREAMWORKS_ADDON_ALLOWED_HOSTS`), sem redirecionamento
   para outra origem, resolução de DNS conferida contra faixas privadas,
   loopback, link-local e o tailnet, a menos que o host esteja na lista de
-  permitidos. O aparelho em modo standalone aplica a mesma regra.
+  permitidos. A conexão usa o endereço já conferido, então uma segunda
+  resposta de DNS não desvia o pedido. O aparelho em modo standalone aplica a
+  mesma regra.
+- **Stream para a rede interna:** o player pede ao servidor para sondar e, às
+  vezes, retransmitir o stream. Um stream `url` cujo host não é público nem
+  liberado volta como indisponível e não entra na lista da sonda e do proxy.
 - **Limites:** prazo por addon (5 s catálogo, 10 s streams), tamanho por
   resposta (256 KiB manifesto, 2 MiB demais), no máximo 32 addons, 500 itens por
   página, 200 streams por título.

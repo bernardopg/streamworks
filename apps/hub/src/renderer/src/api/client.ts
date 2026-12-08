@@ -696,3 +696,156 @@ export async function saveConfig(
 ): Promise<{ ok: boolean; name?: string; bytes?: number; error?: string }> {
   return post('/api/config/save', { name, content })
 }
+
+// ── Addons (ADD-02/ADD-03) ─────────────────────────────────────────────────
+// O servidor guarda a URL de cada addon e nunca a devolve: aqui só chegam
+// nome, estado e o que o addon entrega.
+
+export interface AddonRecord {
+  id: string
+  name: string
+  description: string
+  version: string
+  logo: string
+  types: string[]
+  resources: string[]
+  catalogs: number
+  adult: boolean
+  p2p: boolean
+  configurable: boolean
+  position: number
+  enabled: boolean
+  adult_allowed: boolean
+  health: 'ok' | 'degraded' | 'paused'
+  failures: number
+  last_error_message: string
+}
+
+export interface AddonCatalogRow {
+  addon: string
+  addon_name: string
+  type: string
+  id: string
+  name: string
+  search: boolean
+  search_only: boolean
+  genres: string[]
+  paged: boolean
+}
+
+export interface AddonItem {
+  id: string
+  type: string
+  name: string
+  poster: string
+  poster_shape: 'poster' | 'landscape' | 'square'
+  background: string
+  release_info: string
+  genres: string[]
+  description: string
+  imdb_rating: string
+  runtime: string
+  addon?: string
+}
+
+export interface AddonVideo {
+  id: string
+  title: string
+  season: number | null
+  episode: number | null
+  released: string
+  thumbnail: string
+}
+
+export interface AddonMeta extends AddonItem {
+  videos: AddonVideo[]
+}
+
+export interface AddonStream {
+  kind: 'url' | 'infoHash' | 'externalUrl' | 'ytId'
+  name: string
+  title: string
+  headers: Record<string, string>
+  not_web_ready: boolean
+  filename: string
+  size: number | null
+  url?: string
+  external_url?: string
+  yt_id?: string
+  addon: string
+  addon_name: string
+  playable: boolean
+  reason: string
+}
+
+export interface AddonReport {
+  id: string
+  name: string
+  status: string
+  message: string
+  count: number
+}
+
+type AddonResult = { ok: boolean; addon?: AddonRecord; error?: string }
+
+export async function fetchAddons(signal?: AbortSignal): Promise<{ ok: boolean; addons: AddonRecord[]; limits: { addons: number } }> {
+  return get('/api/addons', signal)
+}
+
+export async function installAddon(url: string): Promise<AddonResult> {
+  return post('/api/addons', { url })
+}
+
+export async function updateAddon(
+  id: string,
+  changes: { enabled?: boolean; adult_allowed?: boolean; position?: number },
+): Promise<AddonResult> {
+  return post('/api/addons/update', { id, ...changes })
+}
+
+export async function removeAddon(id: string): Promise<{ ok: boolean; error?: string }> {
+  return post('/api/addons/remove', { id })
+}
+
+export async function refreshAddon(id: string): Promise<AddonResult> {
+  return post('/api/addons/refresh', { id })
+}
+
+export async function fetchAddonCatalogs(signal?: AbortSignal): Promise<{ ok: boolean; catalogs: AddonCatalogRow[] }> {
+  return get('/api/addons/catalogs', signal)
+}
+
+function addonPath(...parts: string[]): string {
+  return `/api/addons/${parts.map(encodeURIComponent).join('/')}`
+}
+
+export async function fetchAddonCatalog(
+  row: Pick<AddonCatalogRow, 'addon' | 'type' | 'id'>,
+  opts: { skip?: number; genre?: string } = {},
+  signal?: AbortSignal,
+): Promise<{ ok: boolean; items: AddonItem[]; has_more?: boolean; next_skip?: number; error?: string }> {
+  const params = new URLSearchParams()
+  if (opts.skip) params.set('skip', String(opts.skip))
+  if (opts.genre) params.set('genre', opts.genre)
+  const query = params.toString()
+  return get(`${addonPath('catalog', row.addon, row.type, row.id)}${query ? `?${query}` : ''}`, signal)
+}
+
+export async function searchAddons(
+  text: string,
+  signal?: AbortSignal,
+): Promise<{ ok: boolean; rows: (Pick<AddonCatalogRow, 'addon' | 'addon_name' | 'type' | 'id' | 'name'> & { items: AddonItem[] })[] }> {
+  return get(`/api/addons/search?q=${encodeURIComponent(text)}`, signal)
+}
+
+export async function fetchAddonMeta(type: string, id: string, signal?: AbortSignal): Promise<{ ok: boolean; meta: AddonMeta | null }> {
+  return get(addonPath('meta', type, id), signal)
+}
+
+export async function fetchAddonStreams(
+  type: string,
+  id: string,
+  signal?: AbortSignal,
+): Promise<{ ok: boolean; streams: AddonStream[]; addons: AddonReport[] }> {
+  return get(addonPath('streams', type, id), signal)
+}

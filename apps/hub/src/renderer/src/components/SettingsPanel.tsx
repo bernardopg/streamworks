@@ -5,13 +5,14 @@ import RuntimeSettingsForm from './RuntimeSettingsForm'
 import ConfigListPanel from './ConfigListPanel'
 import type { ConfigItemKind } from '@/api/client'
 import DeviceTokensPanel from './DeviceTokensPanel'
+import AddonsPanel from './AddonsPanel'
 import { deferEffect } from '@/lib/deferEffect'
 
 interface Props {
   backendReady: boolean
 }
 
-type Tab = 'ajustes' | 'geral' | 'fontes' | 'filtros' | 'bloqueados' | 'player' | 'desktop' | 'aparelhos'
+type Tab = 'ajustes' | 'geral' | 'fontes' | 'filtros' | 'bloqueados' | 'player' | 'desktop' | 'aparelhos' | 'addons'
 
 const TABS: { id: Tab; label: string; config?: ConfigName; format: 'json' | 'text' }[] = [
   { id: 'ajustes', label: 'Ajustes', format: 'json' },
@@ -22,6 +23,7 @@ const TABS: { id: Tab; label: string; config?: ConfigName; format: 'json' | 'tex
   { id: 'player', label: 'Player', format: 'text' },
   { id: 'desktop', label: 'Desktop', format: 'text' },
   { id: 'aparelhos', label: 'Aparelhos', format: 'text' },
+  { id: 'addons', label: 'Addons', format: 'text' },
 ]
 
 const PLAYER_KEYS = {
@@ -297,6 +299,8 @@ export default function SettingsPanel({ backendReady }: Props) {
               ? <DesktopSettings />
               : tab === 'aparelhos'
                 ? <DeviceTokensPanel backendReady={backendReady} />
+                : tab === 'addons'
+                ? <AddonsPanel backendReady={backendReady} />
                 : current.config === 'sources' || current.config === 'filters' || current.config === 'blocked_hosts'
                   ? <ConfigItemsTab key={current.config} kind={current.config} backendReady={backendReady} />
                   : current.config && <ConfigEditor config={current.config} format={current.format} backendReady={backendReady} />}

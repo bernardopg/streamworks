@@ -7,6 +7,26 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Adicionado
+
+- Addons: o usuário instala por URL um addon compatível com o protocolo do
+  Stremio (catálogo, ficha, streams e legendas). No Hub, Configurações →
+  Addons instala, ordena, habilita e remove; o Cinema mostra as fileiras e a
+  busca dos addons e a ficha lista os streams por addon. Stream `url` toca no
+  player; `infoHash` aparece como indisponível até existir um resolvedor. O
+  servidor guarda os addons em `data/addons.db`, nunca devolve a URL e recusa
+  endereço de rede interna. CLI: `streamworks addons`. O app Android ainda não
+  mostra addons.
+- `tools/addon_sdk/example_addon.py`: addon de exemplo que serve uma pasta de
+  vídeos, para quem quer escrever um addon.
+
+### Corrigido
+
+- Hub: para canal sem logo, o servidor oferecia até sete nomes de arquivo
+  adivinhados no repositório público de logos, e a maioria não existe (a tela
+  de Notícias fazia 85 pedidos que falhavam). Agora ele confere o nome contra
+  o índice real do repositório e só oferece o que existe.
+
 ## [1.21.2] - 2026-12-07
 
 ### Adicionado

@@ -35,6 +35,7 @@ export const navigation: DocSection[] = [
         slug: "android-distribuicao",
       },
       { title: "Kodi", source: "docs/integrations/kodi.md", slug: "kodi" },
+      { title: "Addons", source: "docs/integrations/addons.md", slug: "addons" },
     ],
   },
   {

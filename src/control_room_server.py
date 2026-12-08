@@ -413,6 +413,8 @@ from iptv_playback_headers import playback_headers
 from iptv_logo import TvLogoIndex, load_tv_logo_index  # noqa: E402
 from iptv_vod_catalog import VodCatalog  # noqa: E402
 import hub_guide  # noqa: E402
+import addon_hub  # noqa: E402
+from addon_registry import AddonRegistry  # noqa: E402
 import device_tokens  # noqa: E402
 import config_entities  # noqa: E402
 import hub_preferences  # noqa: E402
@@ -3530,6 +3532,8 @@ _MUTATING_PATHS = {
     "/api/preferences",
     "/api/devices",
     "/api/devices/revoke",
+    # Instalar, alterar e remover addon: só com o token de controle.
+    *addon_hub.POST_PATHS,
     *_PIPELINE_ENDPOINTS,
 }
 #: Leituras com dados pessoais (favoritos guardam URLs com credenciais): exigem
@@ -3685,7 +3689,7 @@ GATEWAY_HEADER = "X-StreamWorks-Gateway"
 #: Leituras do app que só exigem credencial quando chegam pelo gateway: na LAN
 #: o Hub as usa sem token, mas pelo Funnel elas ficariam públicas, e os títulos
 #: de VOD trazem URLs de stream com credencial da fonte.
-GATEWAY_PROTECTED_PREFIXES = ("/api/vod/", "/api/stats", "/api/guide")
+GATEWAY_PROTECTED_PREFIXES = ("/api/vod/", "/api/stats", "/api/guide", "/api/addons")
 
 
 def _catalog_read_protected(handler: BaseHTTPRequestHandler, path: str) -> bool:
@@ -5641,6 +5645,19 @@ def _terminate_current_job() -> None:
         pass
 
 
+_ADDON_HUB_LOCK = threading.Lock()
+_ADDON_HUB: tuple[Path, addon_hub.AddonHub] | None = None
+
+
+def _addon_hub() -> addon_hub.AddonHub:
+    """Agregador de addons do ``DATA_DIR`` atual (um por processo)."""
+    global _ADDON_HUB
+    with _ADDON_HUB_LOCK:
+        if _ADDON_HUB is None or _ADDON_HUB[0] != DATA_DIR:
+            _ADDON_HUB = (DATA_DIR, addon_hub.AddonHub(AddonRegistry(DATA_DIR)))
+        return _ADDON_HUB[1]
+
+
 def _vod_catalog() -> VodCatalog:
     return VodCatalog(
         ROOT / "playlists" / "vod-current.json",
@@ -6182,6 +6199,19 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                 json_response(self, runtime_settings.payload(CONFIG_DIR))
                 return
 
+            if parsed.path == "/api/addons" or parsed.path.startswith("/api/addons/"):
+                addon_status, addon_body = addon_hub.handle_get(
+                    _addon_hub(), parsed.path, parse_qs(parsed.query)
+                )
+                # O player sonda o stream pelo servidor, que só aceita URL
+                # conhecida: as que o agregador liberou entram na lista.
+                for stream_url in addon_hub.playable_urls(addon_body):
+                    relay.remember(stream_url)
+                json_response(
+                    self, addon_body, status=addon_status, cache_control="no-store"
+                )
+                return
+
             if parsed.path == "/api/guide":
                 ids = parse_qs(parsed.query).get("ids", [""])[0]
                 # O servidor da playlist remota tem os guias completos e o
@@ -6448,6 +6478,15 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                         self,
                         {"ok": ok, "message": msg},
                         status=int(cancel_status),
+                    )
+                    return
+
+                if parsed.path in addon_hub.POST_PATHS:
+                    addon_status, addon_body = addon_hub.handle_post(
+                        _addon_hub(), parsed.path, payload
+                    )
+                    json_response(
+                        self, addon_body, status=addon_status, cache_control="no-store"
                     )
                     return
 

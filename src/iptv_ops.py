@@ -78,6 +78,8 @@ from iptv_vod_metadata import enrich_from_env  # noqa: E402
 from iptv_source_triage import format_summary, run_source_triage  # noqa: E402
 from iptv_report_archive import report_series  # noqa: E402
 import device_tokens  # noqa: E402
+from addon_contract import AddonContractError  # noqa: E402
+from addon_registry import AddonNotFound, AddonRegistry  # noqa: E402
 from iptv_pipeline import (  # noqa: E402
     CONFIG_DIR,
     DATA_DIR,
@@ -1471,6 +1473,27 @@ def _cmd_source_triage(args: argparse.Namespace) -> dict[str, Any] | str:
     return {key: value for key, value in report.items() if key != "sources"}
 
 
+def _cmd_addons(args: argparse.Namespace) -> dict[str, Any]:
+    """ADD-02: instala, lista e altera addons no registro do servidor."""
+    registry = AddonRegistry(DATA_DIR)
+    try:
+        if args.action == "add":
+            return {"addon": registry.install(args.target or "")}
+        if args.action == "remove":
+            registry.remove(args.target or "")
+            return {"removed": args.target}
+        if args.action in {"enable", "disable"}:
+            enabled = args.action == "enable"
+            return {"addon": registry.update(args.target or "", enabled=enabled)}
+        if args.action == "refresh":
+            return {"addon": registry.refresh(args.target or "")}
+    except AddonNotFound as exc:
+        raise SystemExit(f"addon não instalado: {exc}") from exc
+    except AddonContractError as exc:
+        raise SystemExit(f"addon recusado: {exc}") from exc
+    return {"addons": registry.public_list()}
+
+
 def _cmd_device_token(args: argparse.Namespace) -> dict[str, Any]:
     """HUB-F5-ANDROID: emite, lista e revoga credenciais por aparelho."""
     if args.action == "create":
@@ -2111,6 +2134,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="ignora runs em que a fonte teve menos variantes que isto (padrão: 20)",
     )
     p.set_defaults(func=_cmd_source_reliability)
+
+    p = sub.add_parser(
+        "addons",
+        help="ADD-02: addons instalados por URL (protocolo do Stremio)",
+    )
+    p.add_argument(
+        "action", choices=["list", "add", "remove", "enable", "disable", "refresh"]
+    )
+    p.add_argument("target", nargs="?", help="URL do addon (add) ou id (demais)")
+    p.set_defaults(func=_cmd_addons)
 
     p = sub.add_parser(
         "device-token",

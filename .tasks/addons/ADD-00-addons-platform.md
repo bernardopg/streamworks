@@ -1,13 +1,13 @@
 ---
 id: ADD-00
 title: "Épico: addons, provedores do usuário, torrents e servidores remotos"
-status: To Do
+status: In Progress
 assignee: bernardopg
 priority: High
 milestone: M8
 tags: [epic, addons]
 related_tasks: [ADD-01, ADD-14]
-last_updated: 2026-12-06
+last_updated: 2026-12-07
 ---
 ## Descrição
 

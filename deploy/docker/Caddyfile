@@ -55,7 +55,7 @@
 	# que vier do cliente, faz o control-room exigir o bearer do aparelho, como
 	# no catálogo. Só GET; cookie e token de controle não passam.
 	@app_read {
-		path /catalog/api/vod/* /catalog/api/stats /catalog/api/guide
+		path /catalog/api/vod/* /catalog/api/stats /catalog/api/guide /catalog/api/addons /catalog/api/addons/*
 		method GET
 	}
 	handle @app_read {

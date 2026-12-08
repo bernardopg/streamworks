@@ -7,6 +7,7 @@ import { formatPlaybackClock } from '@/lib/format'
 import { useAppContext } from '@/context/AppContext'
 import type { VodProgress } from '@/lib/library'
 import FilterDropdown from './FilterDropdown'
+import AddonShelf from './AddonShelf'
 import { deferEffect } from '@/lib/deferEffect'
 
 interface Props {
@@ -193,16 +194,17 @@ export default function CinemaPanel({ onPlay }: Props) {
     return logo ? { src: logo.logo, backdrop: false } : null
   }, [movies, recordings, series, tab])
 
+  // Sem VOD próprio, o Cinema ainda mostra o que os addons do usuário entregam.
   if (summaryError) {
-    return <CinemaUnavailable error={summaryError} onRetry={() => {
+    return <div className="min-h-full bg-[#08080d] pb-16 text-white"><AddonShelf onPlay={onPlay} /><CinemaUnavailable error={summaryError} onRetry={() => {
       setSummaryLoading(true)
       setSummaryError('')
       setSummaryRetry(value => value + 1)
-    }} />
+    }} /></div>
   }
 
   if (!summaryLoading && !summary.available) {
-    return <CinemaUnavailable />
+    return <div className="min-h-full bg-[#08080d] pb-16 text-white"><AddonShelf onPlay={onPlay} /><CinemaUnavailable /></div>
   }
 
   return (
@@ -239,6 +241,8 @@ export default function CinemaPanel({ onPlay }: Props) {
           </div>
         </section>
       )}
+
+      <AddonShelf onPlay={onPlay} />
 
       <section className="mx-auto max-w-[1600px] px-[var(--page-pad)] py-5 sm:py-7">
         <div className="mb-6 flex flex-col gap-4 border-b border-white/10 pb-6">
@@ -518,5 +522,5 @@ function PosterSkeleton() {
 }
 
 function CinemaUnavailable({ error, onRetry }: { error?: string; onRetry?: () => void }) {
-  return <div className="flex min-h-full items-center justify-center px-6"><div className="max-w-md text-center"><Clapperboard size={54} className="mx-auto mb-5 text-amber-300/45" /><h1 className="text-2xl font-black text-white">{error ? 'Cinema indisponível' : 'Cinema em preparação'}</h1><p className="mt-3 text-sm leading-relaxed text-ink-500">{error ? `Não foi possível consultar o catálogo: ${error}` : 'A playlist VOD ainda está sendo validada. Quando a primeira geração terminar, filmes e séries aparecerão aqui automaticamente.'}</p>{onRetry ? <button onClick={onRetry} className="mt-5 min-h-11 rounded-xl border border-amber-300/25 bg-amber-300/10 px-5 text-sm font-black text-amber-200 transition hover:bg-amber-300/20">Tentar novamente</button> : <code className="mt-5 inline-block rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-xs text-amber-200">streamworks vod</code>}</div></div>
+  return <div className="flex min-h-[60vh] items-center justify-center px-6 py-10"><div className="max-w-md text-center"><Clapperboard size={54} className="mx-auto mb-5 text-amber-300/45" /><h1 className="text-2xl font-black text-white">{error ? 'Cinema indisponível' : 'Cinema em preparação'}</h1><p className="mt-3 text-sm leading-relaxed text-ink-500">{error ? `Não foi possível consultar o catálogo: ${error}` : 'A playlist VOD ainda está sendo validada. Quando a primeira geração terminar, filmes e séries aparecerão aqui automaticamente.'}</p>{onRetry ? <button onClick={onRetry} className="mt-5 min-h-11 rounded-xl border border-amber-300/25 bg-amber-300/10 px-5 text-sm font-black text-amber-200 transition hover:bg-amber-300/20">Tentar novamente</button> : <code className="mt-5 inline-block rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-xs text-amber-200">streamworks vod</code>}</div></div>
 }

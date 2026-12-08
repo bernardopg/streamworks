@@ -1,0 +1,152 @@
+{
+  "schema": "streamworks-addon-vectors/v1",
+  "streams": [
+    {
+      "name": "url https",
+      "kind": "url",
+      "stream": {
+        "url": "https://cdn.exemplo.invalid/filme.m3u8",
+        "name": "Sintético\n1080p",
+        "title": "Filme <b>de</b> teste",
+        "behaviorHints": {
+          "notWebReady": true,
+          "bingeGroup": "g1",
+          "filename": "filme.mkv",
+          "videoSize": 1234567,
+          "proxyHeaders": {
+            "request": {
+              "User-Agent": "Teste/1",
+              "Authorization": "Bearer x",
+              "Host": "outro",
+              "Referer": "https://cdn.exemplo.invalid/"
+            }
+          }
+        },
+        "subtitles": [
+          {
+            "id": "1",
+            "url": "https://cdn.exemplo.invalid/pt.vtt",
+            "lang": "pt-BR"
+          },
+          {
+            "url": "ftp://x/y.srt",
+            "lang": "en"
+          },
+          {
+            "url": "https://cdn.exemplo.invalid/xx.vtt",
+            "lang": "idioma inválido"
+          }
+        ]
+      },
+      "expect": {
+        "name": "Sintético 1080p",
+        "title": "Filme <b>de</b> teste",
+        "headers": {
+          "User-Agent": "Teste/1",
+          "Referer": "https://cdn.exemplo.invalid/"
+        },
+        "not_web_ready": true,
+        "size": 1234567,
+        "subtitles": 1
+      }
+    },
+    {
+      "name": "url http",
+      "kind": "url",
+      "stream": {
+        "url": "http://cdn.exemplo.invalid/filme.mp4",
+        "description": "Descrição no lugar do título"
+      },
+      "expect": {
+        "name": "",
+        "title": "Descrição no lugar do título",
+        "headers": {},
+        "not_web_ready": false,
+        "size": null,
+        "subtitles": 0
+      }
+    },
+    {
+      "name": "infoHash hex",
+      "kind": "infoHash",
+      "stream": {
+        "infoHash": "ABCDEF0123456789ABCDEF0123456789ABCDEF01",
+        "fileIdx": 2
+      }
+    },
+    {
+      "name": "infoHash base32",
+      "kind": "infoHash",
+      "stream": {
+        "infoHash": "abcdefghijklmnopqrstuvwxyz234567"
+      }
+    },
+    {
+      "name": "externalUrl",
+      "kind": "externalUrl",
+      "stream": {
+        "externalUrl": "https://loja.exemplo.invalid/titulo"
+      }
+    },
+    {
+      "name": "ytId",
+      "kind": "ytId",
+      "stream": {
+        "ytId": "abcDEF123_-"
+      }
+    },
+    {
+      "name": "url vence infoHash",
+      "kind": "url",
+      "stream": {
+        "url": "https://cdn.exemplo.invalid/a.mp4",
+        "infoHash": "ABCDEF0123456789ABCDEF0123456789ABCDEF01"
+      }
+    },
+    {
+      "name": "esquema javascript",
+      "kind": "",
+      "stream": {
+        "url": "javascript:alert(1)"
+      }
+    },
+    {
+      "name": "esquema file",
+      "kind": "",
+      "stream": {
+        "url": "file:///etc/passwd"
+      }
+    },
+    {
+      "name": "url com espaço",
+      "kind": "",
+      "stream": {
+        "url": "https://cdn.exemplo.invalid/a b.mp4"
+      }
+    },
+    {
+      "name": "infoHash curto",
+      "kind": "",
+      "stream": {
+        "infoHash": "abc123"
+      }
+    },
+    {
+      "name": "ytId longo",
+      "kind": "",
+      "stream": {
+        "ytId": "abcDEF123_-extra"
+      }
+    },
+    {
+      "name": "vazio",
+      "kind": "",
+      "stream": {}
+    },
+    {
+      "name": "não é objeto",
+      "kind": "",
+      "stream": "https://cdn.exemplo.invalid/a.mp4"
+    }
+  ]
+}

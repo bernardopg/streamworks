@@ -1,0 +1,1063 @@
+"""ADD-01..ADD-03: contrato, busca com guarda de SSRF, registro e agregador.
+
+Tudo aqui é sintético: o addon de teste é um dicionário de respostas ou um
+servidor HTTP local. Nenhum addon real, URL de fonte ou credencial.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import stat
+import threading
+import time
+from collections.abc import Iterator
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+
+import addon_contract
+import addon_fetch
+import addon_hub
+import control_room_server as crs
+import iptv_ops
+import pytest
+from addon_contract import AddonContractError
+from addon_fetch import AddonFetchError
+from addon_registry import AddonNotFound, AddonRegistry
+from test_control_room_http_contracts import request, server_for
+
+VECTORS = Path(__file__).parent / "fixtures" / "addons"
+BASE = "https://addon.exemplo.invalid/cfg-SEGREDO123"
+SECRET = "SEGREDO123"
+
+
+def manifest(**changes: Any) -> dict[str, Any]:
+    data: dict[str, Any] = {
+        "id": "org.exemplo.sintetico",
+        "version": "1.0.0",
+        "name": "Addon Sintético",
+        "resources": ["catalog", "meta", "stream", "subtitles"],
+        "types": ["movie", "series"],
+        "catalogs": [
+            {
+                "type": "movie",
+                "id": "destaques",
+                "name": "Destaques",
+                "extra": [
+                    {"name": "search"},
+                    {"name": "genre", "options": ["Ação"]},
+                    {"name": "skip"},
+                ],
+            },
+            {
+                "type": "series",
+                "id": "busca",
+                "name": "Busca",
+                "extra": [{"name": "search", "isRequired": True}],
+            },
+        ],
+    }
+    data.update(changes)
+    return data
+
+
+class FakeNet:
+    """Addons sintéticos: ``url -> resposta`` (dict, bytes, exceção ou função)."""
+
+    def __init__(self) -> None:
+        self.routes: dict[str, Any] = {}
+        self.calls: list[str] = []
+        self.max_age: int | None = None
+
+    def add(self, base: str, document: dict[str, Any], **resources: Any) -> None:
+        self.routes[f"{base}/manifest.json"] = document
+        for path, body in resources.items():
+            self.routes[f"{base}/{path}"] = body
+
+    def __call__(
+        self, url: str, *, limit: int, timeout: float
+    ) -> tuple[bytes, int | None]:
+        self.calls.append(url)
+        body = self.routes.get(url, AddonFetchError("http_404"))
+        if callable(body):
+            body = body()
+        if isinstance(body, Exception):
+            raise body
+        raw = body if isinstance(body, bytes) else json.dumps(body).encode()
+        return raw, self.max_age
+
+
+@pytest.fixture
+def net() -> FakeNet:
+    return FakeNet()
+
+
+@pytest.fixture
+def hub(tmp_path: Path, net: FakeNet) -> Iterator[addon_hub.AddonHub]:
+    registry = AddonRegistry(tmp_path, fetch=net)
+    instance = addon_hub.AddonHub(registry, fetch=net, stream_guard=lambda _url: True)
+    yield instance
+    instance.close()
+
+
+# -- contrato -----------------------------------------------------------------
+
+
+def _vectors(name: str, key: str) -> list[dict[str, Any]]:
+    return json.loads((VECTORS / name).read_text(encoding="utf-8"))[key]
+
+
+@pytest.mark.parametrize(
+    "vector",
+    _vectors("manifest_vectors.json", "manifests"),
+    ids=lambda vector: vector["name"],
+)
+def test_manifest_vectors(vector: dict[str, Any]) -> None:
+    if not vector["valid"]:
+        with pytest.raises(AddonContractError, match=vector["error"]):
+            addon_contract.parse_manifest(vector["manifest"])
+        return
+    parsed = addon_contract.parse_manifest(json.dumps(vector["manifest"]))
+    expect = vector["expect"]
+    assert parsed["id"] == expect["id"]
+    assert len(parsed["catalogs"]) == expect["catalogs"]
+    assert [item["name"] for item in parsed["resources"]] == expect["resources"]
+    assert (parsed["adult"], parsed["p2p"], parsed["configurable"]) == (
+        expect["adult"],
+        expect["p2p"],
+        expect["configurable"],
+    )
+
+
+@pytest.mark.parametrize(
+    "vector",
+    _vectors("stream_vectors.json", "streams"),
+    ids=lambda vector: vector["name"],
+)
+def test_stream_vectors(vector: dict[str, Any]) -> None:
+    assert addon_contract.classify_stream(vector["stream"]) == vector["kind"]
+    parsed = addon_contract.parse_stream(vector["stream"])
+    if not vector["kind"]:
+        assert parsed is None
+        return
+    assert parsed is not None and parsed["kind"] == vector["kind"]
+    expect = vector.get("expect")
+    if expect:
+        assert parsed["name"] == expect["name"]
+        assert parsed["title"] == expect["title"]
+        assert parsed["headers"] == expect["headers"]
+        assert parsed["not_web_ready"] is expect["not_web_ready"]
+        assert parsed["size"] == expect["size"]
+        assert len(parsed["subtitles"]) == expect["subtitles"]
+
+
+def test_manifest_size_and_shape_limits() -> None:
+    padding = "x" * addon_contract.MANIFEST_MAX_BYTES
+    with pytest.raises(AddonContractError, match="maior que o limite"):
+        addon_contract.parse_manifest(json.dumps(manifest(description=padding)))
+    with pytest.raises(AddonContractError, match="JSON válido"):
+        addon_contract.parse_manifest(b"\xff\xfe")
+    with pytest.raises(AddonContractError, match="objeto JSON"):
+        addon_contract.parse_manifest("[]")
+    parsed = addon_contract.parse_manifest(manifest(description="a\x00b   c" * 200))
+    assert len(parsed["description"]) == 500 and "\x00" not in parsed["description"]
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        (f"{BASE}/manifest.json", BASE),
+        (f"{BASE}/", BASE),
+        (
+            "stremio://Addon.Exemplo.invalid/manifest.json",
+            "https://addon.exemplo.invalid",
+        ),
+        ("https://addon.exemplo.invalid:443/x", "https://addon.exemplo.invalid/x"),
+        ("http://lan.exemplo.invalid:7000", "http://lan.exemplo.invalid:7000"),
+        ("https://[2001:db8::1]:8443/a", "https://[2001:db8::1]:8443/a"),
+    ],
+)
+def test_normalize_base_url(raw: str, expected: str) -> None:
+    assert addon_contract.normalize_base_url(raw) == expected
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        None,
+        "",
+        "ftp://addon.exemplo.invalid",
+        "https://",
+        "https://user:senha@addon.exemplo.invalid",
+        "https://addon.exemplo.invalid/a?token=1",
+        "https://addon.exemplo.invalid/a#x",
+        "https://addon.exemplo.invalid/a b",
+        "https://addon.exemplo.invalid:99999",
+        "https://" + "a" * 5000,
+    ],
+)
+def test_normalize_base_url_refuses(raw: object) -> None:
+    with pytest.raises(AddonContractError):
+        addon_contract.normalize_base_url(raw)
+
+
+def test_resource_url_and_support_rules() -> None:
+    url = addon_contract.resource_url(
+        BASE, "catalog", "movie", "top", {"search": "a b/c", "skip": "100", "x": "1"}
+    )
+    assert url == f"{BASE}/catalog/movie/top/search=a%20b%2Fc&skip=100.json"
+    assert (
+        addon_contract.resource_url(BASE, "stream", "series", "tt1:2:3")
+        == f"{BASE}/stream/series/tt1:2:3.json"
+    )
+    for args in [
+        ("eval", "movie", "x"),
+        ("stream", "radio", "x"),
+        ("stream", "movie", "a/b"),
+    ]:
+        with pytest.raises(AddonContractError):
+            addon_contract.resource_url(BASE, *args)
+
+    parsed = addon_contract.parse_manifest(
+        manifest(
+            resources=[
+                {"name": "stream", "types": ["movie"], "idPrefixes": ["tt"]},
+                "meta",
+            ],
+            idPrefixes=["sx:"],
+        )
+    )
+    assert addon_contract.supports(parsed, "stream", "movie", "tt123")
+    assert not addon_contract.supports(parsed, "stream", "movie", "sx:1")
+    assert not addon_contract.supports(parsed, "stream", "series", "tt123")
+    assert addon_contract.supports(parsed, "meta", "series", "sx:1")
+    assert not addon_contract.supports(parsed, "meta", "series", "tt1")
+    assert not addon_contract.supports(parsed, "subtitles", "movie", "tt1")
+    open_manifest = addon_contract.parse_manifest(manifest())
+    assert addon_contract.supports(open_manifest, "stream", "movie", "qualquer")
+
+
+def test_catalog_meta_and_subtitles_drop_invalid_items() -> None:
+    items = addon_contract.parse_catalog(
+        {
+            "metas": [
+                {
+                    "id": "sx:1",
+                    "type": "movie",
+                    "name": "Um",
+                    "poster": "http://x/p.jpg",
+                },
+                {
+                    "id": "sx:2",
+                    "type": "movie",
+                    "name": "Dois",
+                    "poster": "https://img.exemplo.invalid/p.jpg",
+                    "posterShape": "landscape",
+                    "releaseInfo": 2024,
+                    "imdbRating": 7.5,
+                    "genres": ["Drama", "Drama", 3],
+                },
+                {"id": "sx:1", "type": "movie", "name": "Repetido"},
+                {"id": "a/b", "type": "movie", "name": "Id com barra"},
+                {"id": "sx:3", "type": "radio", "name": "Tipo estranho"},
+                {"id": "sx:4", "type": "movie"},
+                "lixo",
+            ]
+        }
+    )
+    assert [item["id"] for item in items] == ["sx:1", "sx:2"]
+    assert items[0]["poster"] == "" and items[0]["poster_shape"] == "poster"
+    assert items[1]["release_info"] == "2024" and items[1]["imdb_rating"] == "7.5"
+    assert items[1]["genres"] == ["Drama"]
+    assert addon_contract.parse_catalog({"metas": "x"}) == []
+
+    meta = addon_contract.parse_meta(
+        {
+            "meta": {
+                "id": "sx:9",
+                "type": "series",
+                "name": "Série",
+                "videos": [
+                    {"id": "sx:9:1:1", "title": "Piloto", "season": 1, "episode": 1},
+                    {"id": "sx:9:1:1", "title": "Repetido"},
+                    {"id": "sx:9:1:2", "name": "Dois", "season": True, "episode": -1},
+                    {"title": "sem id"},
+                    7,
+                ],
+            }
+        }
+    )
+    assert meta is not None and [video["id"] for video in meta["videos"]] == [
+        "sx:9:1:1",
+        "sx:9:1:2",
+    ]
+    assert meta["videos"][1]["title"] == "Dois" and meta["videos"][1]["season"] is None
+    assert addon_contract.parse_meta({"meta": None}) is None
+
+    subtitles = addon_contract.parse_subtitles(
+        {
+            "subtitles": [
+                {"id": 7, "url": "https://s.exemplo.invalid/a.vtt", "lang": "POR"},
+                {"url": "https://s.exemplo.invalid/a.vtt", "lang": "por"},
+                {"url": "https://s.exemplo.invalid/b.vtt"},
+                "x",
+            ]
+        }
+    )
+    assert subtitles == [
+        {"id": "7", "url": "https://s.exemplo.invalid/a.vtt", "lang": "por"}
+    ]
+
+
+def test_parsers_survive_garbage() -> None:
+    """Fuzz barato: nenhuma entrada estranha vira exceção não tratada."""
+    garbage: list[Any] = [
+        None,
+        0,
+        True,
+        "",
+        [],
+        {},
+        [[]],
+        {"a": {"b": []}},
+        "x" * 300,
+        {"url": 3},
+        {"id": []},
+        float("nan"),
+    ]
+    keys = ["id", "type", "name", "url", "infoHash", "resources", "catalogs", "extra"]
+    for value in garbage:
+        for key in keys:
+            document = {key: value, "metas": [value, {key: value}], "meta": value}
+            document.update(streams=[value, {key: value}], subtitles=[{key: value}])
+            assert isinstance(addon_contract.parse_catalog(document), list)
+            assert isinstance(addon_contract.parse_streams(document), list)
+            assert isinstance(addon_contract.parse_subtitles(document), list)
+            addon_contract.parse_meta(document)
+            try:
+                addon_contract.parse_manifest(manifest(**{key: value}))
+            except AddonContractError:
+                pass
+    limited = addon_contract.parse_streams(
+        {"streams": [{"url": f"https://c.exemplo.invalid/{n}"} for n in range(300)]}
+    )
+    assert len(limited) == addon_contract.MAX_STREAMS
+
+
+# -- rede ---------------------------------------------------------------------
+
+
+def _resolver(*addresses: str):
+    return lambda _host, _port: list(addresses)
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        "127.0.0.1",
+        "10.0.0.5",
+        "192.168.1.9",
+        "169.254.1.1",
+        "100.64.0.7",
+        "::1",
+        "fd00::1",
+    ],
+)
+def test_private_addresses_are_blocked(address: str) -> None:
+    with pytest.raises(AddonFetchError) as error:
+        addon_fetch.checked_address(
+            "https://addon.exemplo.invalid/x",
+            allowed=frozenset(),
+            resolver=_resolver("93.184.216.34", address),
+        )
+    assert error.value.category == "blocked"
+
+
+def test_checked_address_rules() -> None:
+    public = _resolver("93.184.216.34")
+    assert addon_fetch.checked_address(
+        "https://addon.exemplo.invalid/x", allowed=frozenset(), resolver=public
+    ) == ("addon.exemplo.invalid", 443, "93.184.216.34", True)
+    # ``::ffff:10.0.0.1`` é rede privada disfarçada de IPv6.
+    for url, resolver in [
+        ("http://addon.exemplo.invalid/x", public),
+        ("ftp://addon.exemplo.invalid/x", public),
+        ("https:///x", public),
+        ("https://addon.exemplo.invalid:99999/x", public),
+        ("https://addon.exemplo.invalid/x", _resolver("::ffff:10.0.0.1")),
+        ("https://addon.exemplo.invalid/x", _resolver("não é ip")),
+    ]:
+        with pytest.raises(AddonFetchError) as error:
+            addon_fetch.checked_address(url, allowed=frozenset(), resolver=resolver)
+        assert error.value.category == "blocked"
+
+    def failing(_host: str, _port: int) -> list[str]:
+        raise OSError("sem dns")
+
+    for resolver in (failing, _resolver()):
+        with pytest.raises(AddonFetchError) as error:
+            addon_fetch.checked_address(
+                "https://addon.exemplo.invalid/x",
+                allowed=frozenset(),
+                resolver=resolver,
+            )
+        assert error.value.category == "network"
+    # Host liberado pelo dono: http e rede privada passam.
+    assert addon_fetch.checked_address(
+        "http://nas.lan:7000/x",
+        allowed=frozenset({"nas.lan"}),
+        resolver=_resolver("10.0.0.5"),
+    ) == ("nas.lan", 7000, "10.0.0.5", False)
+
+
+def test_allowed_hosts_and_cache_control(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("STREAMWORKS_ADDON_ALLOWED_HOSTS", " NAS.lan, 127.0.0.1  outro ")
+    assert addon_fetch.allowed_hosts() == {"nas.lan", "127.0.0.1", "outro"}
+    assert addon_fetch.allowed_hosts("") == frozenset()
+    assert addon_fetch.parse_max_age(None) is None
+    assert addon_fetch.parse_max_age("public") is None
+    assert addon_fetch.parse_max_age("public, max-age=120") == 120
+    assert addon_fetch.parse_max_age("no-store, max-age=120") == 0
+    assert addon_fetch.error_message("http_503") == "o addon respondeu HTTP 503"
+    assert (
+        addon_fetch.error_message("desconhecida")
+        == addon_fetch.ERROR_MESSAGES["network"]
+    )
+    assert addon_fetch._resolve("127.0.0.1", 80) == ["127.0.0.1"]
+
+
+class _AddonHandler(BaseHTTPRequestHandler):
+    def log_message(self, *_args: object) -> None:
+        return
+
+    def do_GET(self) -> None:
+        if self.path == "/redirect-out":
+            self.send_response(302)
+            self.send_header("Location", "http://outro.exemplo.invalid/x")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        if self.path.startswith("/hop"):
+            count = int(self.path[4:] or 0)
+            target = "/manifest.json" if count == 0 else f"/hop{count - 1}"
+            self.send_response(302)
+            self.send_header("Location", target)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        if self.path == "/missing":
+            self.send_error(404)
+            return
+        if self.path == "/slow":
+            time.sleep(0.5)
+        body = b"x" * 5000 if self.path == "/big" else json.dumps(manifest()).encode()
+        self.send_response(200)
+        self.send_header("Cache-Control", "max-age=60")
+        if self.path != "/stream":
+            self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+@pytest.fixture
+def local_addon() -> Iterator[str]:
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _AddonHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{server.server_address[1]}"
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()
+
+
+def test_fetch_against_a_local_synthetic_addon(local_addon: str) -> None:
+    allowed = frozenset({"127.0.0.1"})
+
+    def get(path: str, **kwargs: Any) -> tuple[bytes, int | None]:
+        options = {"limit": 4096, "timeout": 5.0, "allowed": allowed, **kwargs}
+        return addon_fetch.fetch(f"{local_addon}{path}", **options)
+
+    body, max_age = get("/manifest.json?x=1")
+    assert json.loads(body)["id"] == "org.exemplo.sintetico" and max_age == 60
+    # Redirecionamento na mesma origem é seguido; para outra origem, recusado.
+    assert json.loads(get("/hop1")[0])["id"] == "org.exemplo.sintetico"
+    for path, category, kwargs in [
+        ("/redirect-out", "redirect", {}),
+        ("/hop9", "redirect", {}),
+        ("/missing", "http_404", {}),
+        ("/big", "too_large", {}),
+        ("/stream", "too_large", {"limit": 10}),
+        ("/slow", "timeout", {"timeout": 0.1}),
+        ("/manifest.json", "blocked", {"allowed": frozenset()}),
+    ]:
+        with pytest.raises(AddonFetchError) as error:
+            get(path, **kwargs)
+        assert error.value.category == category, path
+
+    ticks = iter([0.0, 10.0])
+    with pytest.raises(AddonFetchError) as error:
+        get("/manifest.json", clock=lambda: next(ticks))
+    assert error.value.category == "timeout"
+    slow_clock = iter([0.0, 0.0, 99.0])
+    with pytest.raises(AddonFetchError) as error:
+        get("/manifest.json", clock=lambda: next(slow_clock))
+    assert error.value.category == "timeout"
+    with pytest.raises(AddonFetchError) as error:
+        addon_fetch.fetch(
+            "http://127.0.0.1:1/x", limit=10, timeout=2.0, allowed=allowed
+        )
+    assert error.value.category == "network"
+
+
+# -- registro -----------------------------------------------------------------
+
+
+def test_install_persists_and_never_exposes_the_url(
+    tmp_path: Path, net: FakeNet
+) -> None:
+    net.add(BASE, manifest())
+    registry = AddonRegistry(tmp_path, fetch=net, clock=lambda: 1_000_000.0)
+
+    installed = registry.install(f"{BASE}/manifest.json")
+
+    assert installed["id"] == "org.exemplo.sintetico" and installed["enabled"] is True
+    assert installed["health"] == "ok" and installed["catalogs"] == 2
+    assert SECRET not in json.dumps(registry.public_list())
+    assert stat.S_IMODE(registry.db_path.stat().st_mode) == 0o600
+    # Outro processo (reinício) enxerga o mesmo estado.
+    reopened = AddonRegistry(tmp_path, fetch=net)
+    assert reopened.get("org.exemplo.sintetico").url == BASE
+    # Reinstalar com outra configuração troca a URL e mantém a posição.
+    other = "https://addon.exemplo.invalid/cfg-OUTRO"
+    net.add(other, manifest(version="1.1.0"))
+    assert registry.install(other)["version"] == "1.1.0"
+    assert [addon.url for addon in registry.all()] == [other]
+
+
+def test_install_refuses_bad_addons_with_portuguese_messages(
+    tmp_path: Path, net: FakeNet
+) -> None:
+    registry = AddonRegistry(tmp_path, fetch=net)
+    with pytest.raises(AddonContractError, match="HTTP 404"):
+        registry.install(BASE)
+    net.routes[f"{BASE}/manifest.json"] = AddonFetchError("blocked")
+    with pytest.raises(AddonContractError, match="bloqueado") as error:
+        registry.install(BASE)
+    assert SECRET not in str(error.value)
+    net.add(BASE, manifest(id="x"))
+    with pytest.raises(AddonContractError, match="id inválido"):
+        registry.install(BASE)
+    assert registry.all() == []
+
+    for index in range(addon_contract.MAX_ADDONS):
+        base = f"https://addon.exemplo.invalid/{index}"
+        net.add(base, manifest(id=f"org.exemplo.n{index}"))
+        registry.install(base)
+    net.add(BASE, manifest())
+    with pytest.raises(AddonContractError, match="limite de 32"):
+        registry.install(BASE)
+
+
+def test_update_order_remove_and_refresh(tmp_path: Path, net: FakeNet) -> None:
+    registry = AddonRegistry(tmp_path, fetch=net)
+    for name in ("a", "b", "c"):
+        base = f"https://addon.exemplo.invalid/{name}"
+        net.add(base, manifest(id=f"org.exemplo.{name}"))
+        registry.install(base)
+    order = lambda: [addon.key[-1] for addon in registry.all()]  # noqa: E731
+
+    registry.update("org.exemplo.c", position=0)
+    assert order() == ["c", "a", "b"]
+    registry.update("org.exemplo.c", position=99)
+    assert order() == ["a", "b", "c"]
+    assert registry.update("org.exemplo.a", enabled=False)["enabled"] is False
+    assert [addon.key[-1] for addon in registry.active()] == ["b", "c"]
+
+    # Adulto fica fora das agregações até o dono liberar.
+    net.add(
+        "https://addon.exemplo.invalid/b",
+        manifest(id="org.exemplo.b", behaviorHints={"adult": True}),
+    )
+    assert registry.refresh("org.exemplo.b")["adult"] is True
+    assert [addon.key[-1] for addon in registry.active()] == ["c"]
+    registry.update("org.exemplo.b", adult_allowed=True)
+    assert [addon.key[-1] for addon in registry.active()] == ["b", "c"]
+
+    # Manifesto que troca de id vira addon novo, desabilitado.
+    net.add("https://addon.exemplo.invalid/c", manifest(id="org.exemplo.z"))
+    renamed = registry.refresh("org.exemplo.c")
+    assert renamed["id"] == "org.exemplo.z" and renamed["enabled"] is False
+    with pytest.raises(AddonNotFound):
+        registry.get("org.exemplo.c")
+
+    registry.remove("org.exemplo.a")
+    assert order() == ["b", "z"]
+    for call in (
+        lambda: registry.remove("org.exemplo.a"),
+        lambda: registry.update("nada", enabled=True),
+        lambda: registry.refresh("nada"),
+    ):
+        with pytest.raises(AddonNotFound):
+            call()
+
+
+def test_health_circuit_opens_after_five_failures(tmp_path: Path, net: FakeNet) -> None:
+    now = [1_000_000.0]
+    net.add(BASE, manifest())
+    registry = AddonRegistry(tmp_path, fetch=net, clock=lambda: now[0])
+    key = registry.install(BASE)["id"]
+
+    for _ in range(4):
+        registry.record_failure(key, "timeout")
+    listed = registry.public_list()[0]
+    assert listed["health"] == "degraded" and listed["failures"] == 4
+    assert listed["last_error_message"] == "o addon não respondeu a tempo"
+    registry.record_success(key)
+    assert registry.public_list()[0]["health"] == "ok"
+
+    for _ in range(5):
+        registry.record_failure(key, "http_500")
+    assert registry.public_list()[0]["health"] == "paused"
+    assert registry.get(key).circuit_open(now[0])
+    now[0] += 15 * 60 + 1
+    assert registry.public_list()[0]["health"] == "degraded"
+    # Habilitar de novo zera a contagem.
+    assert registry.update(key, enabled=True)["health"] == "ok"
+
+    assert registry.stale() == []
+    now[0] += 24 * 3600 + 1
+    assert registry.stale() == [key]
+
+
+# -- agregador ----------------------------------------------------------------
+
+
+def _install_two(hub: addon_hub.AddonHub, net: FakeNet) -> tuple[str, str]:
+    fast = "https://rapido.exemplo.invalid/cfg-SEGREDO123"
+    slow = "https://lento.exemplo.invalid"
+    net.add(
+        fast,
+        manifest(id="org.exemplo.rapido", name="Rápido"),
+        **{
+            "catalog/movie/destaques.json": {
+                "metas": [{"id": "sx:1", "type": "movie", "name": "Filme Um"}]
+            },
+            "catalog/movie/destaques/search=filme.json": {
+                "metas": [{"id": "sx:1", "type": "movie", "name": "Filme Um"}]
+            },
+            "catalog/series/busca/search=filme.json": {"metas": []},
+            "meta/movie/sx:1.json": {
+                "meta": {"id": "sx:1", "type": "movie", "name": "Filme Um"}
+            },
+            "stream/movie/sx:1.json": {
+                "streams": [
+                    {"url": "https://cdn.exemplo.invalid/um.m3u8", "name": "1080p"},
+                    {"infoHash": "ABCDEF0123456789ABCDEF0123456789ABCDEF01"},
+                ]
+            },
+            "subtitles/movie/sx:1.json": {
+                "subtitles": [{"url": "https://s.exemplo.invalid/pt.vtt", "lang": "pt"}]
+            },
+        },
+    )
+    net.add(
+        slow,
+        manifest(id="org.exemplo.lento", name="Lento", catalogs=[]),
+        **{
+            "stream/movie/sx:1.json": AddonFetchError("timeout"),
+            "meta/movie/sx:1.json": b"isto nao e json",
+            "subtitles/movie/sx:1.json": {
+                "subtitles": [
+                    {"url": "https://s.exemplo.invalid/pt.vtt", "lang": "pt"},
+                    {"url": "https://s.exemplo.invalid/en.vtt", "lang": "en"},
+                ]
+            },
+        },
+    )
+    hub.registry.install(slow)
+    hub.registry.install(fast)
+    return "org.exemplo.rapido", "org.exemplo.lento"
+
+
+def test_streams_are_partial_when_one_addon_fails(
+    hub: addon_hub.AddonHub, net: FakeNet
+) -> None:
+    fast, slow = _install_two(hub, net)
+
+    result = hub.streams("movie", "sx:1")
+
+    assert [stream["kind"] for stream in result["streams"]] == ["url", "infoHash"]
+    first, torrent = result["streams"]
+    assert first["addon"] == fast and first["addon_name"] == "Rápido"
+    assert first["playable"] is True and first["reason"] == ""
+    assert torrent["playable"] is False and "resolvedor" in torrent["reason"]
+    reports = {report["id"]: report for report in result["addons"]}
+    assert reports[slow]["status"] == "timeout" and reports[slow]["count"] == 0
+    assert reports[slow]["message"] == "o addon não respondeu a tempo"
+    assert reports[fast] == {
+        "id": fast,
+        "name": "Rápido",
+        "status": "ok",
+        "message": "",
+        "count": 2,
+    }
+    assert SECRET not in json.dumps(result)
+    assert hub.registry.get(slow).failures == 1
+
+    # Lixo no lugar de JSON não derruba a ficha: vale o addon seguinte.
+    meta = hub.meta("movie", "sx:1")
+    assert meta["ok"] is True and meta["meta"]["addon"] == fast
+    assert {report["id"]: report["status"] for report in meta["addons"]} == {
+        slow: "invalid",
+        fast: "ok",
+    }
+    subtitles = hub.subtitles("movie", "sx:1")
+    assert [item["lang"] for item in subtitles["subtitles"]] == ["pt", "en"]
+    assert hub.meta("movie", "sx:404")["ok"] is False
+    for call in (
+        lambda: hub.streams("radio", "sx:1"),
+        lambda: hub.streams("movie", "a/b"),
+    ):
+        with pytest.raises(AddonContractError):
+            call()
+
+
+def test_slow_addon_does_not_hold_the_answer(
+    hub: addon_hub.AddonHub, net: FakeNet, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fast, slow = _install_two(hub, net)
+    release = threading.Event()
+
+    def hang() -> dict[str, Any]:
+        release.wait(5)
+        return {"streams": []}
+
+    net.routes["https://lento.exemplo.invalid/stream/movie/sx:1.json"] = hang
+    monkeypatch.setitem(addon_hub._TIMEOUTS, "stream", -0.8)
+    started = time.monotonic()
+    try:
+        result = hub.streams("movie", "sx:1")
+    finally:
+        release.set()
+    assert time.monotonic() - started < 2
+    reports = {report["id"]: report["status"] for report in result["addons"]}
+    assert reports == {slow: "timeout", fast: "ok"}
+    assert len(result["streams"]) == 2
+
+
+def test_streams_to_the_internal_network_are_not_playable(
+    tmp_path: Path, net: FakeNet
+) -> None:
+    net.add(
+        BASE,
+        manifest(),
+        **{
+            "stream/movie/sx:1.json": {
+                "streams": [
+                    {"url": "http://192.168.0.1/admin.mp4"},
+                    {"url": "http://192.168.0.1/outro.mp4"},
+                    {"url": "https://cdn.exemplo.invalid/ok.m3u8"},
+                ]
+            }
+        },
+    )
+    seen: list[str] = []
+
+    def guard(url: str) -> bool:
+        seen.append(url)
+        return "192.168" not in url
+
+    registry = AddonRegistry(tmp_path, fetch=net)
+    hub = addon_hub.AddonHub(registry, fetch=net, stream_guard=guard)
+    try:
+        registry.install(BASE)
+        result = hub.streams("movie", "sx:1")
+    finally:
+        hub.close()
+    assert [stream["playable"] for stream in result["streams"]] == [False, False, True]
+    assert "rede interna" in result["streams"][0]["reason"]
+    assert len(seen) == 2  # uma checagem por host
+    assert addon_hub.playable_urls(result) == ["https://cdn.exemplo.invalid/ok.m3u8"]
+    assert addon_hub.playable_urls({"streams": None}) == []
+
+
+def test_stream_url_guard() -> None:
+    public, private = _resolver("93.184.216.34"), _resolver("10.0.0.7")
+    check = addon_fetch.stream_url_allowed
+    assert check(
+        "http://cdn.exemplo.invalid/a.ts", allowed=frozenset(), resolver=public
+    )
+    assert not check("http://nas.lan/a.mp4", allowed=frozenset(), resolver=private)
+    assert check(
+        "http://nas.lan/a.mp4", allowed=frozenset({"nas.lan"}), resolver=private
+    )
+    assert not check(
+        "ftp://cdn.exemplo.invalid/a", allowed=frozenset(), resolver=public
+    )
+    assert not check("http://x:99999/a", allowed=frozenset(), resolver=public)
+    assert not check("http://x/a", allowed=frozenset(), resolver=_resolver())
+
+    def failing(_host: str, _port: int) -> list[str]:
+        raise OSError("sem dns")
+
+    assert not check("https://x/a", allowed=frozenset(), resolver=failing)
+
+
+def test_catalogs_rows_search_and_paging(hub: addon_hub.AddonHub, net: FakeNet) -> None:
+    fast, _slow = _install_two(hub, net)
+
+    rows = hub.catalogs()["catalogs"]
+    assert [(row["addon"], row["id"], row["search_only"]) for row in rows] == [
+        (fast, "destaques", False),
+        (fast, "busca", True),
+    ]
+    assert rows[0]["genres"] == ["Ação"] and rows[0]["paged"] is True
+
+    page = hub.catalog(fast, "movie", "destaques")
+    assert page["ok"] is True and page["items"][0]["addon"] == fast
+    assert page["has_more"] is True and page["next_skip"] == 1
+    # A segunda leitura vem do cache em disco, sem novo pedido.
+    calls = len(net.calls)
+    assert hub.catalog(fast, "movie", "destaques")["items"] == page["items"]
+    assert len(net.calls) == calls
+
+    missing = hub.catalog(fast, "movie", "destaques", genre="Ação", skip=100)
+    assert missing["ok"] is False and missing["error"] == "o addon respondeu HTTP 404"
+    with pytest.raises(AddonContractError, match="só responde a uma busca"):
+        hub.catalog(fast, "series", "busca")
+    with pytest.raises(AddonNotFound):
+        hub.catalog(fast, "movie", "inexistente")
+    hub.registry.update(fast, enabled=False)
+    with pytest.raises(AddonNotFound):
+        hub.catalog(fast, "movie", "destaques")
+    hub.registry.update(fast, enabled=True)
+
+    found = hub.search("  filme ")
+    assert found["query"] == "filme"
+    assert [(row["id"], len(row["items"])) for row in found["rows"]] == [
+        ("destaques", 1)
+    ]
+    with pytest.raises(AddonContractError, match="curta"):
+        hub.search("a")
+
+
+def test_cache_respects_the_addon_and_the_ceiling(tmp_path: Path, net: FakeNet) -> None:
+    now = [1_000_000.0]
+    registry = AddonRegistry(tmp_path, fetch=net, clock=lambda: now[0])
+    hub = addon_hub.AddonHub(
+        registry, fetch=net, clock=lambda: now[0], stream_guard=lambda _url: True
+    )
+    try:
+        fast, _slow = _install_two(hub, net)
+        url = "https://rapido.exemplo.invalid/cfg-SEGREDO123/stream/movie/sx:1.json"
+
+        net.max_age = 0
+        hub.streams("movie", "sx:1")
+        hub.streams("movie", "sx:1")
+        assert net.calls.count(url) == 2  # no-store: sem cache
+        net.max_age = 10**8
+        hub.streams("movie", "sx:1")
+        now[0] += 3599
+        hub.streams("movie", "sx:1")
+        assert net.calls.count(url) == 3
+        now[0] += 2  # passou do teto de 1 h
+        hub.streams("movie", "sx:1")
+        assert net.calls.count(url) == 4
+        cached = list(registry.cache_dir(fast).glob("*.json"))
+        assert cached and SECRET not in "".join(
+            path.read_text(encoding="utf-8") for path in cached
+        )
+        registry.remove(fast)
+        assert not registry.cache_dir(fast).exists()
+    finally:
+        hub.close()
+
+
+def test_paused_and_adult_addons_stay_out(
+    hub: addon_hub.AddonHub, net: FakeNet
+) -> None:
+    fast, slow = _install_two(hub, net)
+    for _ in range(5):
+        hub.registry.record_failure(fast, "http_500")
+
+    result = hub.streams("movie", "sx:1")
+    reports = {report["id"]: report["status"] for report in result["addons"]}
+    assert reports[fast] == "circuit" and result["streams"] == []
+    assert hub.catalogs()["catalogs"] == []
+    assert hub.search("filme")["rows"] == []
+    paused = hub.catalog(fast, "movie", "destaques")
+    assert paused["ok"] is False and "pausa" in paused["error"]
+
+    net.add(
+        "https://lento.exemplo.invalid",
+        manifest(id=slow, behaviorHints={"adult": True}),
+    )
+    hub.registry.refresh(slow)
+    assert [report["id"] for report in hub.streams("movie", "sx:1")["addons"]] == [fast]
+
+
+def test_stale_manifests_refresh_in_background(tmp_path: Path, net: FakeNet) -> None:
+    now = [1_000_000.0]
+    registry = AddonRegistry(tmp_path, fetch=net, clock=lambda: now[0])
+    hub = addon_hub.AddonHub(
+        registry, fetch=net, clock=lambda: now[0], stream_guard=lambda _url: True
+    )
+    try:
+        fast, slow = _install_two(hub, net)
+        now[0] += 25 * 3600
+        net.add(
+            "https://rapido.exemplo.invalid/cfg-SEGREDO123",
+            manifest(id=fast, version="2.0.0"),
+        )
+        net.routes["https://lento.exemplo.invalid/manifest.json"] = AddonFetchError(
+            "timeout"
+        )
+        assert len(hub.installed()["addons"]) == 2
+    finally:
+        hub.close()
+    assert registry.get(fast).manifest["version"] == "2.0.0"
+    assert registry.get(slow).last_error == "invalid"
+
+
+# -- rotas --------------------------------------------------------------------
+
+
+def test_route_handlers(hub: addon_hub.AddonHub, net: FakeNet) -> None:
+    net.add(BASE, manifest(), **{"stream/movie/sx:1.json": {"streams": []}})
+    get, post = addon_hub.handle_get, addon_hub.handle_post
+
+    status, body = post(hub, "/api/addons", {"url": BASE})
+    assert status == 200 and body["addon"]["id"] == "org.exemplo.sintetico"
+    key = body["addon"]["id"]
+    assert get(hub, "/api/addons", {})[1]["addons"][0]["id"] == key
+    assert get(hub, "/api/addons/catalogs", {})[1]["catalogs"][0]["id"] == "destaques"
+    assert get(hub, "/api/addons/streams/movie/sx%3A1", {})[1]["streams"] == []
+    assert get(hub, "/api/addons/meta/movie/sx:1", {})[1]["ok"] is False
+    assert get(hub, "/api/addons/subtitles/movie/sx:1", {})[1]["subtitles"] == []
+    status, body = get(
+        hub, f"/api/addons/catalog/{key}/movie/destaques", {"skip": ["abc"], "q": ["x"]}
+    )
+    assert status == 200 and body["ok"] is False
+    assert get(hub, "/api/addons/search", {"q": ["a"]})[0] == 400
+    assert get(hub, "/api/addons/search", {"q": ["filme"]})[1]["rows"] == []
+    assert get(hub, f"/api/addons/catalog/{key}/movie/nada", {})[0] == 404
+    assert get(hub, "/api/addons/streams/radio/x", {})[0] == 400
+    assert get(hub, "/api/addons/outra/coisa", {})[0] == 404
+
+    assert post(hub, "/api/addons", [])[0] == 400
+    assert post(hub, "/api/addons", {"url": "ftp://x"})[0] == 400
+    assert post(hub, "/api/addons/update", {})[0] == 400
+    assert post(hub, "/api/addons/update", {"id": key})[0] == 400
+    assert post(hub, "/api/addons/update", {"id": "nada", "enabled": False})[0] == 404
+    status, body = post(
+        hub,
+        "/api/addons/update",
+        {"id": key, "enabled": False, "adult_allowed": True, "position": 0},
+    )
+    assert status == 200 and body["addon"]["enabled"] is False
+    assert body["addon"]["adult_allowed"] is True
+    # ``True`` não é uma posição.
+    assert post(hub, "/api/addons/update", {"id": key, "position": True})[0] == 400
+    assert post(hub, "/api/addons/refresh", {"id": key})[1]["addon"]["id"] == key
+    assert post(hub, "/api/addons/remove", {"id": key}) == (
+        200,
+        {"ok": True, "id": key},
+    )
+    assert post(hub, "/api/addons/remove", {"id": key})[0] == 404
+    assert post(hub, "/api/addons/outra", {"id": key})[0] == 404
+
+
+def test_control_room_routes_require_the_right_credential(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, net: FakeNet
+) -> None:
+    net.add(
+        BASE,
+        manifest(),
+        **{
+            "stream/movie/sx:1.json": {
+                "streams": [{"url": "https://cdn.exemplo.invalid/um.m3u8"}]
+            }
+        },
+    )
+    remembered: list[str] = []
+    monkeypatch.setattr(
+        crs.HlsRelay, "remember", lambda _self, url: remembered.append(url)
+    )
+    monkeypatch.setattr(crs, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(crs, "_ADDON_HUB", None)
+    monkeypatch.setattr(crs.addon_hub.addon_fetch, "fetch", net)
+    registry = AddonRegistry(tmp_path, fetch=net)
+    instance = addon_hub.AddonHub(registry, fetch=net, stream_guard=lambda _url: True)
+    monkeypatch.setattr(crs, "_ADDON_HUB", (tmp_path, instance))
+    try:
+        with server_for() as (port, _store):
+            # Escrita só com o token de controle.
+            assert request(port, "POST", "/api/addons", {"url": BASE})[0] == 401
+            status, headers, data = request(
+                port, "POST", "/api/addons", {"url": BASE}, token=True
+            )
+            assert status == 200 and headers["Cache-Control"] == "no-store"
+            assert SECRET not in data.decode()
+            # Na LAN a leitura é livre; pelo gateway exige o bearer do aparelho.
+            status, _, data = request(port, "GET", "/api/addons")
+            assert status == 200 and SECRET not in data.decode()
+            assert json.loads(data)["addons"][0]["id"] == "org.exemplo.sintetico"
+            status, _, data = request(port, "GET", "/api/addons/streams/movie/sx:1")
+            assert status == 200 and json.loads(data)["ok"] is True
+            # O stream liberado passa a ser aceito pela sonda do player.
+            assert remembered == ["https://cdn.exemplo.invalid/um.m3u8"]
+            assert request(port, "GET", "/api/addons/nada")[0] == 404
+            status, _, _ = request(
+                port,
+                "POST",
+                "/api/addons/remove",
+                {"id": "org.exemplo.sintetico"},
+                token=True,
+            )
+            assert status == 200
+    finally:
+        instance.close()
+
+
+def test_addon_hub_is_built_once_per_data_dir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(crs, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(crs, "_ADDON_HUB", None)
+    first = crs._addon_hub()
+    assert crs._addon_hub() is first and first.registry.data_dir == tmp_path
+    monkeypatch.setattr(crs, "DATA_DIR", tmp_path / "outro")
+    assert crs._addon_hub() is not first
+    assert "/api/addons" in crs._MUTATING_PATHS
+    assert "/api/addons" in crs.GATEWAY_PROTECTED_PREFIXES
+
+
+def test_addons_command(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, net: FakeNet
+) -> None:
+    net.add(BASE, manifest())
+    monkeypatch.setattr(iptv_ops, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(
+        iptv_ops, "AddonRegistry", lambda data_dir: AddonRegistry(data_dir, fetch=net)
+    )
+
+    def run(action: str, target: str | None = None) -> dict[str, Any]:
+        return iptv_ops._cmd_addons(argparse.Namespace(action=action, target=target))
+
+    added = run("add", BASE)
+    key = added["addon"]["id"]
+    assert SECRET not in json.dumps(added)
+    assert run("disable", key)["addon"]["enabled"] is False
+    assert run("enable", key)["addon"]["enabled"] is True
+    assert run("refresh", key)["addon"]["id"] == key
+    assert [row["id"] for row in run("list")["addons"]] == [key]
+    assert run("remove", key) == {"removed": key}
+    with pytest.raises(SystemExit, match="não instalado"):
+        run("remove", key)
+    with pytest.raises(SystemExit, match="recusado"):
+        run("add", "ftp://x")
+    parsed = iptv_ops.build_parser().parse_args(["addons", "add", BASE])
+    assert parsed.func is iptv_ops._cmd_addons and parsed.target == BASE

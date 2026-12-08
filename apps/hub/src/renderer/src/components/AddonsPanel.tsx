@@ -1,0 +1,179 @@
+import { useCallback, useEffect, useState } from 'react'
+import { ArrowDown, ArrowUp, Puzzle, RefreshCw, Trash2 } from 'lucide-react'
+import { fetchAddons, installAddon, refreshAddon, removeAddon, updateAddon } from '@/api/client'
+import type { AddonRecord } from '@/api/client'
+import { deferEffect } from '@/lib/deferEffect'
+
+// ADD-04: addon é um serviço HTTP que o usuário instala por URL (protocolo do
+// Stremio). O servidor guarda a URL; esta tela só vê nome, estado e saúde.
+
+const HEALTH: Record<AddonRecord['health'], { label: string; tone: string }> = {
+  ok: { label: 'Respondendo', tone: 'border-emerald-400/30 bg-emerald-500/10 text-emerald-200' },
+  degraded: { label: 'Com falhas', tone: 'border-amber-400/30 bg-amber-500/10 text-amber-200' },
+  paused: { label: 'Em pausa', tone: 'border-red-400/30 bg-red-500/10 text-red-200' },
+}
+
+const RESOURCE_LABEL: Record<string, string> = {
+  catalog: 'catálogo',
+  meta: 'fichas',
+  stream: 'streams',
+  subtitles: 'legendas',
+}
+
+function message(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+export default function AddonsPanel({ backendReady }: { backendReady: boolean }) {
+  const [addons, setAddons] = useState<AddonRecord[]>([])
+  const [limit, setLimit] = useState(32)
+  const [url, setUrl] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [loaded, setLoaded] = useState(false)
+
+  const load = useCallback(async () => {
+    if (!backendReady) return
+    try {
+      const res = await fetchAddons()
+      setAddons(res.addons ?? [])
+      setLimit(res.limits?.addons ?? 32)
+      setLoaded(true)
+    } catch (e) {
+      setError(message(e))
+    }
+  }, [backendReady])
+
+  useEffect(() => deferEffect(load), [load])
+
+  const run = async (action: () => Promise<{ ok: boolean; error?: string }>, done?: string) => {
+    setBusy(true)
+    setError(null)
+    setNotice(null)
+    try {
+      const res = await action()
+      if (!res.ok) throw new Error(res.error ?? 'O servidor recusou o pedido')
+      if (done) setNotice(done)
+      await load()
+      return true
+    } catch (e) {
+      setError(message(e))
+      return false
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const install = async () => {
+    const target = url.trim()
+    if (!target) return
+    if (await run(() => installAddon(target), 'Addon instalado.')) setUrl('')
+  }
+
+  return (
+    <div className="max-w-3xl space-y-5">
+      <div className="space-y-2 text-xs leading-relaxed text-ink-500">
+        <p>
+          Addon é um serviço na internet que acrescenta catálogos, fichas, streams e legendas.
+          Cole a URL do manifesto de um addon compatível com o protocolo do Stremio.
+          Os títulos aparecem no Cinema.
+        </p>
+        <p className="rounded-xl border border-amber-300/20 bg-amber-300/[0.06] p-3 text-amber-100/90">
+          O StreamWorks não distribui nem recomenda addons. O que um addon entrega é responsabilidade
+          de quem o instalou. O addon vê o endereço IP deste servidor e o título que você consulta.
+        </p>
+      </div>
+
+      <form className="flex flex-wrap items-end gap-2" onSubmit={event => { event.preventDefault(); void install() }}>
+        <label className="flex min-w-[16rem] flex-1 flex-col gap-1 text-[11px] font-bold uppercase tracking-wider text-ink-500">
+          URL do addon
+          <input
+            value={url}
+            maxLength={4096}
+            type="url"
+            inputMode="url"
+            autoComplete="off"
+            spellCheck={false}
+            onChange={event => setUrl(event.target.value)}
+            placeholder="https://…/manifest.json"
+            className="min-h-11 rounded-lg border border-white/10 bg-black/30 px-3 text-sm font-normal normal-case tracking-normal text-ink-100 outline-none focus:border-violet-400/50 focus:ring-2 focus:ring-violet-400/20"
+          />
+        </label>
+        <button
+          type="submit"
+          disabled={busy || !url.trim() || !backendReady || addons.length >= limit}
+          className="min-h-11 rounded-lg bg-violet-500 px-4 text-sm font-bold text-white transition hover:bg-violet-400 disabled:opacity-50"
+        >
+          {busy ? 'Aguarde…' : 'Instalar'}
+        </button>
+      </form>
+
+      {error && <p role="alert" className="rounded-lg border border-red-400/20 bg-red-500/10 px-3 py-2 text-xs text-red-200">{error}</p>}
+      {notice && <p role="status" className="rounded-lg border border-emerald-400/20 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-200">{notice}</p>}
+
+      {loaded && addons.length === 0 && (
+        <div className="flex flex-col items-center gap-2 rounded-2xl border border-dashed border-white/10 px-4 py-10 text-center">
+          <Puzzle size={26} className="text-ink-500" />
+          <p className="text-sm font-bold text-ink-200">Nenhum addon instalado</p>
+          <p className="text-xs text-ink-500">Instale o primeiro pela URL acima.</p>
+        </div>
+      )}
+
+      <ul className="space-y-2" aria-label="Addons instalados">
+        {addons.map((addon, index) => {
+          const health = HEALTH[addon.health] ?? HEALTH.ok
+          const hiddenAdult = addon.adult && !addon.adult_allowed
+          return (
+            <li key={addon.id} className={`rounded-2xl border border-white/10 bg-white/[0.03] p-3 transition ${addon.enabled ? '' : 'opacity-60'}`}>
+              <div className="flex flex-wrap items-start gap-3">
+                <div className="flex h-11 w-11 flex-shrink-0 items-center justify-center overflow-hidden rounded-xl border border-white/10 bg-black/40">
+                  {addon.logo
+                    ? <img src={addon.logo} alt="" loading="lazy" className="h-full w-full object-contain" />
+                    : <Puzzle size={20} className="text-ink-500" />}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="truncate text-sm font-black text-ink-50">{addon.name}</h3>
+                    <span className="font-mono text-[10px] text-ink-500">v{addon.version}</span>
+                    <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${health.tone}`}>{health.label}</span>
+                    {addon.p2p && <span className="rounded-full border border-sky-400/30 bg-sky-500/10 px-2 py-0.5 text-[10px] font-bold text-sky-200" title="Entrega torrents: o IP do servidor entra no enxame">P2P</span>}
+                    {addon.adult && <span className="rounded-full border border-pink-400/30 bg-pink-500/10 px-2 py-0.5 text-[10px] font-bold text-pink-200">Adulto</span>}
+                  </div>
+                  {addon.description && <p className="mt-1 line-clamp-2 text-xs text-ink-400">{addon.description}</p>}
+                  <p className="mt-1 text-[11px] text-ink-500">
+                    {addon.resources.map(name => RESOURCE_LABEL[name] ?? name).join(' · ')}
+                    {addon.catalogs > 0 && ` · ${addon.catalogs} ${addon.catalogs === 1 ? 'fileira' : 'fileiras'}`}
+                  </p>
+                  {addon.health !== 'ok' && addon.last_error_message && (
+                    <p className="mt-1 text-[11px] text-amber-200/80">Última falha: {addon.last_error_message}.</p>
+                  )}
+                  {hiddenAdult && <p className="mt-1 text-[11px] text-pink-200/80">Oculto até você liberar conteúdo adulto.</p>}
+                </div>
+                <div className="flex flex-wrap items-center gap-1">
+                  <button type="button" aria-label={`Subir ${addon.name}`} disabled={busy || index === 0} onClick={() => void run(() => updateAddon(addon.id, { position: index - 1 }))} className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 text-ink-300 transition hover:bg-white/10 disabled:opacity-30"><ArrowUp size={15} /></button>
+                  <button type="button" aria-label={`Descer ${addon.name}`} disabled={busy || index === addons.length - 1} onClick={() => void run(() => updateAddon(addon.id, { position: index + 1 }))} className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 text-ink-300 transition hover:bg-white/10 disabled:opacity-30"><ArrowDown size={15} /></button>
+                  <button type="button" aria-label={`Atualizar ${addon.name}`} disabled={busy} onClick={() => void run(() => refreshAddon(addon.id), 'Manifesto atualizado.')} className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 text-ink-300 transition hover:bg-white/10 disabled:opacity-30"><RefreshCw size={15} /></button>
+                  <button type="button" aria-label={`Remover ${addon.name}`} disabled={busy} onClick={() => void run(() => removeAddon(addon.id), 'Addon removido.')} className="flex h-9 w-9 items-center justify-center rounded-lg border border-red-400/20 text-red-300 transition hover:bg-red-500/10 disabled:opacity-30"><Trash2 size={15} /></button>
+                </div>
+              </div>
+              <div className="mt-3 flex flex-wrap gap-4 border-t border-white/5 pt-3 text-xs text-ink-300">
+                <label className="flex cursor-pointer items-center gap-2">
+                  <input type="checkbox" checked={addon.enabled} disabled={busy} onChange={event => void run(() => updateAddon(addon.id, { enabled: event.target.checked }))} className="h-4 w-4 accent-violet-500" />
+                  Habilitado
+                </label>
+                {addon.adult && (
+                  <label className="flex cursor-pointer items-center gap-2">
+                    <input type="checkbox" checked={addon.adult_allowed} disabled={busy} onChange={event => void run(() => updateAddon(addon.id, { adult_allowed: event.target.checked }))} className="h-4 w-4 accent-pink-500" />
+                    Liberar conteúdo adulto
+                  </label>
+                )}
+              </div>
+            </li>
+          )
+        })}
+      </ul>
+      {addons.length > 0 && <p className="text-[11px] text-ink-500">{addons.length} de {limit} addons. A ordem da lista define quem responde primeiro.</p>}
+    </div>
+  )
+}

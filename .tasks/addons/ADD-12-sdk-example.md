@@ -1,14 +1,14 @@
 ---
 id: ADD-12
 title: "SDK e addon de exemplo: o catálogo do StreamWorks como addon"
-status: To Do
+status: In Progress
 assignee: bernardopg
 parent: ADD-00
 priority: Low
 milestone: M8
 tags: [addons, docs, sdk]
 related_tasks: [ADD-03]
-last_updated: 2026-12-06
+last_updated: 2026-12-07
 ---
 ## Descrição
 
@@ -17,7 +17,7 @@ Quem quiser escrever um addon precisa de um modelo e de um verificador. O própr
 ## Passos de implementação
 
 - [ ] `streamworks addons check <url>`: valida manifesto e respostas e aponta o que o app vai ignorar.
-- [ ] Addon de exemplo em Python (stdlib + `aiohttp`) servindo um catálogo sintético; base dos testes de contrato.
+- [x] Addon de exemplo em Python (stdlib + `aiohttp`) servindo um catálogo sintético; base dos testes de contrato. — `tools/addon_sdk/example_addon.py`, só stdlib: serve uma pasta de vídeos.
 - [ ] Exportador: o catálogo do Control Room exposto como addon (com o token do aparelho na URL), para uso em outros clientes compatíveis.
 - [ ] Guia em `docs/` e no site: como escrever, hospedar e instalar um addon; modelo de `manifest.json`.
 
@@ -30,3 +30,7 @@ Quem quiser escrever um addon precisa de um modelo e de um verificador. O própr
 ## Notas
 
 Desenho, decisões e limites em [addons.md](../../docs/architecture/addons.md).
+
+2026-12-07: o exemplo existe e é instalado de ponta a ponta em
+`tests/test_addon_sdk_example.py`. Guia em `docs/integrations/addons.md`.
+Faltam o verificador (`addons check`) e o exportador do catálogo.
