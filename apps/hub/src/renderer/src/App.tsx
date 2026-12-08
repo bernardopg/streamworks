@@ -1,11 +1,12 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import { AlertTriangle, CircleDashed, Heart, History } from 'lucide-react'
 import { fetchBackendState, fetchCategories, fetchChannelGroups, fetchCategoryBrands } from '@/api/client'
-import type { BackendStateResponse, Category, Channel, ChannelGroup, ChannelVariant, PlayerState } from '@/types'
+import type { BackendStateResponse, CategoriesResponse, Category, Channel, ChannelGroup, ChannelVariant, PlayerState } from '@/types'
 import { channelToGroup } from '@/lib/groups'
 import { AppContext } from '@/context/AppContext'
 import type { AppContextValue } from '@/context/AppContext'
 import { useLibrary } from '@/hooks/useLibrary'
+import { catalogSignature, useCatalogWatch } from '@/hooks/useCatalogWatch'
 import { useFavoriteGroups } from '@/hooks/useFavoriteGroups'
 import Sidebar, { SYSTEM_SLUGS } from '@/components/Sidebar'
 import CategoryRow from '@/components/CategoryRow'
@@ -92,6 +93,8 @@ export default function App() {
   const playerRef = useRef(player)
   const [searchOpen, setSearchOpen] = useState(false)
   const [backendReady, setBackendReady] = useState(false)
+  // Identidade do catálogo em tela; `useCatalogWatch` compara com o backend.
+  const catalogSignatureRef = useRef<string | null>(null)
   const [backendBootstrapComplete, setBackendBootstrapComplete] = useState(false)
   const [backendState, setBackendState] = useState<BackendStateResponse | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -179,6 +182,7 @@ export default function App() {
             const res = await fetchCategories(controller.signal)
             if (controller.signal.aborted) return
             if (res.ok) {
+              catalogSignatureRef.current = catalogSignature(res)
               setCategories(sortCategories(res.categories))
               setBackendBootstrapComplete(true)
               return
@@ -472,16 +476,23 @@ export default function App() {
     setSidebarOpen(false)
   }, [])
 
-  const refreshCatalog = useCallback(() => {
+  const applyCatalog = useCallback((res: CategoriesResponse) => {
+    catalogSignatureRef.current = catalogSignature(res)
     requestedCategorySlugs.current.clear()
     setCategoryData(new Map())
     setFullBrands({})
-    void fetchCategories().then(res => {
-      if (!res.ok) return
-      setCategories(sortCategories(res.categories))
-      void refreshBackendState()
-    }).catch(() => {})
+    setCategories(sortCategories(res.categories))
+    void refreshBackendState()
   }, [refreshBackendState])
+
+  const refreshCatalog = useCallback(() => {
+    void fetchCategories().then(res => {
+      if (res.ok) applyCatalog(res)
+    }).catch(() => {})
+  }, [applyCatalog])
+
+  const readCatalogSignature = useCallback(() => catalogSignatureRef.current, [])
+  useCatalogWatch(backendReady, readCatalogSignature, applyCatalog)
 
   const allSidebarCategories = [
     ...(favorites.length > 0 ? [{ ...VIRTUAL_FAVORITES, count: favorites.length }] : []),

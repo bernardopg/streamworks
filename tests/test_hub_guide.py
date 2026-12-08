@@ -431,6 +431,27 @@ def test_build_command_writes_index_and_reports(tmp_path, monkeypatch, capsys) -
     assert "0 guias com erro\n" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize(
+    "title", ["No Data", "no data", "Sem informação", "N/A", "TBA", "---"]
+)
+def test_placeholder_programmes_are_not_indexed(title) -> None:
+    guide = XMLTV.replace("  Jornal   da Tarde ".encode(), title.encode())
+    index, _ = make_index(["u"], lambda _u: guide)
+    index.rebuild()
+    # O programa fictício some; o próximo de verdade continua.
+    entry = index.lookup(["globo.br"])["globo.br"]
+    assert "now" not in entry and entry["next"]["title"] == "Novela"
+
+
+def test_real_titles_that_resemble_placeholders_are_kept() -> None:
+    guide = XMLTV.replace(b"  Jornal   da Tarde ", b"No Data Left Behind")
+    index, _ = make_index(["u"], lambda _u: guide)
+    index.rebuild()
+    assert index.lookup(["globo.br"])["globo.br"]["now"]["title"] == (
+        "No Data Left Behind"
+    )
+
+
 def test_download_guide_limits_size(monkeypatch) -> None:
     class Response(io.BytesIO):
         def __enter__(self):

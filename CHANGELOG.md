@@ -7,6 +7,40 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Adicionado
+
+- Hub desktop: Cinema e guia de programação vindos do servidor. O Hub lê os
+  dois pela mesma URL privada da playlist remota (`/p/<token>/api/vod/*` e
+  `/p/<token>/api/guide` no gateway), sem credencial nova e sem baixar o banco
+  de VOD. Sem servidor configurado, ou com ele fora do ar, segue o que há na
+  máquina.
+
+### Alterado
+
+- Cinema: conteúdo adulto só aparece quando o gênero é escolhido de
+  propósito. A lista é alfabética, e esses títulos abriam a primeira tela no
+  Hub e na TV.
+- Hub, Cinema: o mesmo título vindo de várias fontes aparece uma vez na
+  grade, como no app Android.
+- Hub, Operações: o painel do servidor remoto deixa de se chamar
+  "DigitalOcean".
+
+### Corrigido
+
+- Hub: no primeiro uso o catálogo ficava vazio até reabrir o app, porque as
+  categorias eram lidas uma vez, antes de a playlist remota chegar. O Hub
+  passa a acompanhar o catálogo do backend e também pega o de cada dia sem
+  reiniciar.
+- Proxy de logos: as capas do TMDB e os logos dos favoritos, recentes e
+  "continuar assistindo" levavam 403 por não estarem no catálogo de canais.
+- Gateway: o dashboard (`/p/<token>/dashboard/*`) respondia 403 desde o
+  `cap_drop: ALL`, porque `data/` é 0700 no host. O Hub mostrava "Status
+  remoto indisponível". O gateway ganha só `DAC_READ_SEARCH`.
+- Guia: programa fictício de guia sem dados ("No Data") não aparece mais como
+  "Agora No Data".
+- Hub, Cinema: logo em `http://` de série era barrado pela CSP e enchia o
+  console de erros.
+
 ## [1.21.1] - 2026-12-07
 
 ### Alterado

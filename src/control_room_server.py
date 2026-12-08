@@ -30,7 +30,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.error import HTTPError, URLError
-from urllib.parse import parse_qs, quote, unquote, urljoin, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlencode, urljoin, urlparse
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -3757,6 +3757,69 @@ def _write_logo_proxy_cache(url: str, data: bytes, content_type: str) -> None:
         return
 
 
+#: CDN de imagens do TMDB: capas do Cinema. O "continuar assistindo" guarda a
+#: capa como logo do item, e ela passava pelo proxy como logo de canal.
+_TRUSTED_ARTWORK_HOSTS = frozenset({"image.tmdb.org"})
+_PREFERENCE_LOGOS_LOCK = threading.Lock()
+_PREFERENCE_LOGOS: tuple[float, frozenset[str]] = (-1.0, frozenset())
+
+
+def _is_trusted_artwork_url(url: str) -> bool:
+    parsed = urlparse(url)
+    return (
+        parsed.scheme == "https"
+        and parsed.hostname in _TRUSTED_ARTWORK_HOSTS
+        and parsed.path.startswith("/t/p/")
+    )
+
+
+def _preference_logo_urls() -> frozenset[str]:
+    """Logos dos favoritos, recentes e progresso de VOD salvos no Hub.
+
+    Um favorito feito em outro aparelho, ou num catálogo anterior, pode ter um
+    logo que o catálogo de hoje não tem mais; o proxy o recusava e o cartão
+    ficava sem imagem. O documento só é gravado por cliente autorizado e o
+    download continua barrando rede privada e o que não é imagem.
+    """
+    global _PREFERENCE_LOGOS
+    path = hub_preferences.path_for(DATA_DIR)
+    try:
+        mtime = path.stat().st_mtime
+    except OSError:
+        return frozenset()
+    with _PREFERENCE_LOGOS_LOCK:
+        if _PREFERENCE_LOGOS[0] == mtime:
+            return _PREFERENCE_LOGOS[1]
+    document = hub_preferences.load(DATA_DIR)
+    channels: list[object] = []
+    favorites = document.get("favorites")
+    for entry in favorites if isinstance(favorites, list) else []:
+        if isinstance(entry, dict):
+            channels.append(entry.get("channel"))
+    history = document.get("history")
+    channels.extend(history if isinstance(history, list) else [])
+    progress = document.get("vod_progress")
+    for entry in progress.values() if isinstance(progress, dict) else []:
+        if isinstance(entry, dict):
+            channels.append(entry.get("channel"))
+    urls: set[str] = set()
+    for channel in channels:
+        if not isinstance(channel, dict):
+            continue
+        candidates = channel.get("logo_candidates")
+        for raw in (
+            channel.get("logo"),
+            *(candidates if isinstance(candidates, list) else []),
+        ):
+            normalized = normalize_logo_url(raw) if isinstance(raw, str) else ""
+            if normalized:
+                urls.add(normalized)
+    found = frozenset(urls)
+    with _PREFERENCE_LOGOS_LOCK:
+        _PREFERENCE_LOGOS = (mtime, found)
+    return found
+
+
 def _logo_proxy_response(
     handler: BaseHTTPRequestHandler, store: ChannelStore, url: str
 ) -> None:
@@ -3767,7 +3830,11 @@ def _logo_proxy_response(
         _log_http_event(handler, "logo_proxy", status=400, reason="invalid_url")
         _safe_send_error(handler, HTTPStatus.BAD_REQUEST, "invalid url")
         return
-    if not store.logo_allowed(url):
+    if not (
+        store.logo_allowed(url)
+        or _is_trusted_artwork_url(url)
+        or url in _preference_logo_urls()
+    ):
         _log_http_event(
             handler,
             "logo_proxy",
@@ -5713,6 +5780,15 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                 )
                 return
 
+            if parsed.path.startswith("/api/vod/") and not vod_store.available():
+                # Sem catálogo VOD nesta máquina (Hub desktop), o Cinema vem do
+                # servidor da playlist remota. Sem servidor, segue o fluxo
+                # local, que responde "indisponível".
+                remote_vod = _remote_api_json(parsed.path, parsed.query)
+                if remote_vod is not None:
+                    json_response(self, remote_vod, cache_control="no-cache")
+                    return
+
             if parsed.path == "/api/vod/summary":
                 json_response(
                     self,
@@ -6045,8 +6121,15 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
 
             if parsed.path == "/api/guide":
                 ids = parse_qs(parsed.query).get("ids", [""])[0]
+                # O servidor da playlist remota tem os guias completos e o
+                # índice já montado; o guia local é o que sobra sem ele.
+                remote_guide = _remote_guide_payload(ids)
                 json_response(
-                    self, _guide_payload(store, ids), cache_control="no-cache"
+                    self,
+                    remote_guide
+                    if remote_guide is not None
+                    else _guide_payload(store, ids),
+                    cache_control="no-cache",
                 )
                 return
 
@@ -6780,6 +6863,82 @@ def _remote_status_url() -> str:
         return ""
     status_path = parsed.path[: -len(suffix)] + "/dashboard/pipeline-status.json"
     return parsed._replace(path=status_path, query="", fragment="").geturl()
+
+
+#: Respostas do Cinema e do guia são páginas de até 200 itens; 8 MiB sobra.
+REMOTE_API_MAX_BYTES = 8 * 1024 * 1024
+REMOTE_API_TIMEOUT = 20
+#: O guia é consultado a cada troca de tela; a resposta do servidor vale 1 min.
+REMOTE_GUIDE_TTL_SECONDS = 60.0
+_REMOTE_GUIDE_CACHE: dict[str, tuple[float, dict[str, object]]] = {}
+_REMOTE_GUIDE_LOCK = threading.Lock()
+
+
+def _remote_api_url(path: str, query: str = "") -> str:
+    """URL da API do servidor que publica a playlist remota, ou vazio.
+
+    A playlist privada fica em ``.../p/<token>/playlists/functional.m3u``; o
+    gateway serve o Cinema e o guia ao lado, em ``.../p/<token>/api/``. O Hub
+    desktop não tem snapshot de VOD nem os guias do servidor, então lê os dois
+    de lá com a credencial que já possui.
+    """
+    playlist_url, _ = _remote_playlist_settings()
+    parsed = urlparse(playlist_url)
+    suffix = "/playlists/functional.m3u"
+    if parsed.scheme not in {"http", "https"} or not parsed.path.endswith(suffix):
+        return ""
+    if not path.startswith("/api/"):
+        return ""
+    base_path = parsed.path[: -len(suffix)]
+    return parsed._replace(path=base_path + path, query=query, fragment="").geturl()
+
+
+def _remote_api_json(path: str, query: str = "") -> dict[str, object] | None:
+    """GET JSON na API remota; None quando não há servidor ou ele não respondeu.
+
+    Qualquer falha devolve None para o chamador cair no que tem localmente: o
+    Hub nunca fica pior por ter um servidor configurado.
+    """
+    url = _remote_api_url(path, query)
+    if not url:
+        return None
+    request = Request(
+        url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"}
+    )
+    try:
+        with urlopen(request, timeout=REMOTE_API_TIMEOUT) as resp:
+            body = resp.read(REMOTE_API_MAX_BYTES + 1)
+    except HTTPError as exc:
+        exc.close()
+        return None
+    except (URLError, OSError, TimeoutError):
+        return None
+    if len(body) > REMOTE_API_MAX_BYTES:
+        return None
+    try:
+        payload = json.loads(body)
+    except (ValueError, UnicodeDecodeError):
+        return None
+    return payload if isinstance(payload, dict) and payload.get("ok") is True else None
+
+
+def _remote_guide_payload(raw_ids: str) -> dict[str, object] | None:
+    """Guia do servidor para estes ids, com cache curto por lista de ids."""
+    if not _remote_api_url("/api/guide"):
+        return None
+    now = time.monotonic()
+    with _REMOTE_GUIDE_LOCK:
+        cached = _REMOTE_GUIDE_CACHE.get(raw_ids)
+        if cached is not None and now - cached[0] < REMOTE_GUIDE_TTL_SECONDS:
+            return cached[1]
+    payload = _remote_api_json("/api/guide", urlencode({"ids": raw_ids}))
+    if payload is None or not isinstance(payload.get("guide"), dict):
+        return None
+    with _REMOTE_GUIDE_LOCK:
+        if len(_REMOTE_GUIDE_CACHE) >= 256:
+            _REMOTE_GUIDE_CACHE.clear()
+        _REMOTE_GUIDE_CACHE[raw_ids] = (now, payload)
+    return payload
 
 
 def _remote_status_payload() -> dict[str, object]:

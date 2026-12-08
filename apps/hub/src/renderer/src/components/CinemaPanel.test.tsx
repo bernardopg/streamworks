@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import CinemaPanel from './CinemaPanel'
+import CinemaPanel, { withoutRepeatedTitles } from './CinemaPanel'
 import * as api from '@/api/client'
 import { AppContext } from '@/context/AppContext'
 import { makeAppContext } from '../../test/appContext'
@@ -301,5 +301,19 @@ describe('CinemaPanel', () => {
     render(<CinemaPanel onPlay={vi.fn()} />)
     expect(await screen.findByRole('button', { name: /série teste/i })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /^filmes$/i })).not.toBeInTheDocument()
+  })
+
+  it('recolhe títulos repetidos sem perder a paginação e ignora logo em http puro', () => {
+    const item = (id: string, title: string, year: number | null, extra: Record<string, unknown> = {}) => ({ id, title, year, ...extra })
+    const first = withoutRepeatedTitles([], [
+      item('1', '#Comvocê: Volume 2', 2021),
+      item('2', '#ComVocê: Volume 2', 2021),
+      item('3', '#Comvocê: Volume 2', 2019),
+      item('4', 'Outro nome', 2021, { meta: { title: '#Comvocê: Volume 2' } }),
+    ])
+    expect(first.map(entry => entry.id)).toEqual(['1', '3'])
+    // A página seguinte não repete o que já está na grade.
+    const second = withoutRepeatedTitles(first, [item('5', '#comvoce: volume 2', 2021), item('6', 'Natal', null)])
+    expect(second.map(entry => entry.id)).toEqual(['1', '3', '5', '6'])
   })
 })

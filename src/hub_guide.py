@@ -84,6 +84,13 @@ _QUALITY_TOKEN = re.compile(
     r"\b(?:uhd|fhd|hd|sd|4k|hevc|h265|1080p?|720p?|576p?|480p?)\b"
 )
 _NOT_ALNUM = re.compile(r"[^a-z0-9]+")
+#: Alguns guias preenchem o canal sem programação com um programa fictício
+#: ("No Data"). Mostrar "Agora No Data" é pior do que não mostrar guia.
+_PLACEHOLDER_TITLE = re.compile(
+    r"no data|no information|no programme? (?:data|info(?:rmation)?)( available)?"
+    r"|sem (?:informa[cç][aã]o|programa[cç][aã]o|dados)|to be announced|tba|n/?a|-+",
+    re.IGNORECASE,
+)
 #: Chaves curtas ("tv", "a1") casariam canais sem relação.
 _MIN_KEY_LENGTH = 3
 
@@ -207,7 +214,7 @@ def parse_xmltv(
                 and start <= window_end
             ):
                 title = _clip(element.findtext("title"), TITLE_LIMIT)
-                if title:
+                if title and not _PLACEHOLDER_TITLE.fullmatch(title):
                     found.setdefault(channel, []).append(
                         Programme(
                             start,

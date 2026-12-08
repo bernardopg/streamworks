@@ -69,6 +69,28 @@
 		}
 	}
 
+	# Hub desktop: Cinema (VOD) e guia pela mesma URL privada da playlist. Quem
+	# tem o token do caminho já lê tudo o que está em playlists/current,
+	# inclusive o vod.db, então estas rotas não expõem nada novo: só entregam o
+	# mesmo conteúdo em forma de API, sem o Hub baixar um banco de 470 MB. Só
+	# GET destas duas rotas. O cabeçalho do gateway é removido porque aqui quem
+	# autoriza é o token do caminho, não o bearer do aparelho.
+	@playlist_api {
+		path /p/{$PLAYLIST_TOKEN}/api/vod/* /p/{$PLAYLIST_TOKEN}/api/guide
+		method GET
+	}
+	handle @playlist_api {
+		uri strip_prefix /p/{$PLAYLIST_TOKEN}
+		reverse_proxy control-room:8472 {
+			header_up Host 127.0.0.1:8472
+			header_up -X-StreamWorks-Gateway
+			header_up -Authorization
+			header_up -Cookie
+			header_up -X-IPTV-Control-Token
+			header_up -Origin
+		}
+	}
+
 	handle /healthz {
 		respond "ok" 200
 	}
