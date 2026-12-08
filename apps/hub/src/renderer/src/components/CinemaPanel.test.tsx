@@ -16,10 +16,10 @@ vi.mock('@/api/client', () => ({
 // As fileiras de addons têm teste próprio (AddonShelf.test.tsx).
 vi.mock('./AddonShelf', () => ({ default: () => <div data-testid="addon-shelf" /> }))
 vi.mock('./AddonSources', () => ({
-  default: (props: { id: string; alt?: string[]; onPlay: (channel: unknown) => void; onSubtitles?: (tracks: unknown[]) => void }) => (
+  default: (props: { id: string; alt?: string[]; onPlay: (channel: unknown, variants?: unknown[]) => void; onSubtitles?: (tracks: unknown[]) => void }) => (
     <div data-testid="addon-sources" data-id={props.id} data-alt={(props.alt ?? []).join(',')}>
       <button onClick={() => props.onSubtitles?.([{ url: '/api/addons/subtitle?url=x', lang: 'por', label: 'Português' }])}>stub legendas</button>
-      <button onClick={() => props.onPlay({ id: 'addon:x:tt1', title: 'Do addon' })}>stub fonte</button>
+      <button onClick={() => props.onPlay({ id: 'addon:x:tt1', title: 'Do addon' }, [{ id: 'addon:x:tt1#1' }])}>stub fonte</button>
     </div>
   ),
 }))
@@ -219,7 +219,8 @@ describe('CinemaPanel', () => {
     // Fonte do addon escolhida na ficha fecha o drawer e vai ao player.
     fireEvent.click(await screen.findByRole('button', { name: /filme teste/i }))
     fireEvent.click(await screen.findByRole('button', { name: 'stub fonte' }))
-    expect(onPlay).toHaveBeenLastCalledWith({ id: 'addon:x:tt1', title: 'Do addon' })
+    // As outras fontes do título seguem junto, para o player trocar entre elas.
+    expect(onPlay).toHaveBeenLastCalledWith({ id: 'addon:x:tt1', title: 'Do addon' }, [{ id: 'addon:x:tt1#1' }])
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 

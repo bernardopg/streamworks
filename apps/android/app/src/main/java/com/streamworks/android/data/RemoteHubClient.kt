@@ -120,6 +120,16 @@ class RemoteHubClient(base: String, private val catalogToken: () -> String = { "
         return json.decodeFromString<AddonStreams>(request("api/addons/streams", maxBytes = ADDON_MAX_BYTES, segments = listOf(type, id))).streams
     }
 
+    /** Legendas que os addons de legenda têm para o título; servidor antigo responde 404. */
+    suspend fun addonSubtitles(type: String, id: String): List<AddonSubtitle> {
+        requireAddonPart(type, "Tipo"); requireAddonPart(id, "Id")
+        return json.decodeFromString<AddonSubtitles>(request("api/addons/subtitles", maxBytes = ADDON_MAX_BYTES, segments = listOf(type, id))).subtitles
+    }
+
+    /** URL do proxy que entrega em WebVTT uma legenda que o servidor listou. */
+    fun subtitleProxyUrl(original: String): String =
+        baseUrl.newBuilder().addPathSegments("api/addons/subtitle").addQueryParameter("url", original).build().toString()
+
     /** "Agora" e "a seguir" dos `tvg_id` pedidos; o servidor limita a 200 ids. */
     suspend fun guide(ids: List<String>): GuideEnvelope {
         require(ids.isNotEmpty() && ids.size <= 200) { "Lista de canais do guia inválida" }

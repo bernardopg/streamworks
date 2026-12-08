@@ -326,9 +326,15 @@ internal fun PlayerControls(
                             poke()
                             if (textGroups.isEmpty()) notice = "Sem legendas nesta fonte"
                             else {
-                                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-                                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, captionsOn).build()
-                                notice = if (captionsOn) "Legendas desativadas" else "Legendas ativadas"
+                                val parameters = player.trackSelectionParameters.buildUpon()
+                                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, captionsOn)
+                                // Legenda externa não vem marcada como padrão: ligar escolhe a
+                                // primeira (o servidor manda português na frente).
+                                if (!captionsOn && textGroups.none { it.isSelected }) {
+                                    parameters.setOverrideForType(androidx.media3.common.TrackSelectionOverride(textGroups.first().mediaTrackGroup, 0))
+                                }
+                                player.trackSelectionParameters = parameters.build()
+                                notice = if (captionsOn) "Legendas desativadas" else "Legendas ativadas: ${textGroups.first().getTrackFormat(0).label ?: "padrão"}"
                             }
                         }
                         ControlIcon(Icons.Filled.Settings, "Configurações do player") { poke(); onSettings() }

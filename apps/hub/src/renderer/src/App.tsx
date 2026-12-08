@@ -551,7 +551,7 @@ export default function App() {
                 continueWatching={library.continueWatching}
               />
             ) : activeCategory === CINEMA_SLUG ? (
-              <CinemaPanel onPlay={openPlayer} />
+              <CinemaPanel onPlay={(channel, variants) => openPlayer(channel, 'inline', variants)} />
             ) : activeCategory === PLAYLISTS_SLUG ? (
               <PlaylistsPanel backendReady={backendReady} />
             ) : activeCategory === OPERATIONS_SLUG ? (

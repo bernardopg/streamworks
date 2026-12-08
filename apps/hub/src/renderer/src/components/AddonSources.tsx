@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { ExternalLink, Play } from 'lucide-react'
 import { fetchAddonStreams, fetchAddonSubtitles } from '@/api/client'
 import type { AddonReport, AddonStream, AddonSubtitle } from '@/api/client'
-import type { Channel, SubtitleTrack } from '@/types'
+import type { Channel, ChannelVariant, SubtitleTrack } from '@/types'
 
 // ADD-03/ADD-06: os streams que os addons do usuário têm para um título,
 // agrupados por addon, com as legendas que eles oferecem. Serve à ficha de um
@@ -26,7 +26,11 @@ interface Props {
   heading?: string
   /** Sem addon para o título, a seção some em vez de avisar. */
   quiet?: boolean
-  onPlay: (channel: Channel) => void
+  /**
+   * `variants`: os outros streams que tocam, para o player oferecer a troca de
+   * fonte e cair no próximo quando o escolhido falha.
+   */
+  onPlay: (channel: Channel, variants?: ChannelVariant[]) => void
   onSubtitles?: (tracks: SubtitleTrack[]) => void
 }
 
@@ -57,6 +61,24 @@ export function subtitleTracks(stream: AddonSubtitle[], shared: AddonSubtitle[],
     })
   }
   return tracks
+}
+
+/**
+ * Os streams que tocam, como fontes do mesmo título. Cada um tem id próprio: o
+ * player marca por id as fontes que já falharam antes de tentar a seguinte.
+ */
+export function streamVariants(streams: AddonStream[], title: SourceTitle, shared: AddonSubtitle[], names: Record<string, string>): Map<AddonStream, ChannelVariant> {
+  const variants = new Map<AddonStream, ChannelVariant>()
+  for (const stream of streams) {
+    if (!stream.playable || !stream.url) continue
+    const index = variants.size
+    variants.set(stream, {
+      ...streamChannel(stream, title, subtitleTracks(stream.subtitles ?? [], shared, names)),
+      id: `addon:${title.id}#${index}`,
+      label: [stream.addon_name, stream.name].filter(Boolean).join(' · '),
+    })
+  }
+  return variants
 }
 
 export function streamChannel(stream: AddonStream, title: SourceTitle, subtitles: SubtitleTrack[] = []): Channel {
@@ -121,6 +143,14 @@ export default function AddonSources({ type, id, alt, title, heading = 'Streams'
     return [...groups.entries()]
   }, [streams])
   const failed = reports.filter(report => report.status !== 'ok')
+  const variants = useMemo(() => streamVariants(streams ?? [], title, shared, names), [streams, title, shared, names])
+  const play = (stream: AddonStream) => {
+    const chosen = variants.get(stream)
+    if (!chosen) return
+    const all = [...variants.values()]
+    // O escolhido primeiro: se falhar, o player segue pela ordem do servidor.
+    onPlay(chosen, all.length > 1 ? [chosen, ...all.filter(variant => variant !== chosen)] : undefined)
+  }
 
   if (quiet && !error && (streams === null || (streams.length === 0 && failed.length === 0))) return null
 
@@ -138,7 +168,7 @@ export default function AddonSources({ type, id, alt, title, heading = 'Streams'
               <StreamRow
                 key={`${key}-${index}`}
                 stream={stream}
-                onPlay={() => onPlay(streamChannel(stream, title, subtitleTracks(stream.subtitles ?? [], shared, names)))}
+                onPlay={() => play(stream)}
               />
             ))}
           </ul>

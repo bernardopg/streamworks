@@ -44,11 +44,56 @@ data class AddonMeta(
 @Serializable
 data class AddonMetaEnvelope(val ok: Boolean = false, val meta: AddonMeta? = null)
 @Serializable
+data class AddonSubtitle(val url: String, val lang: String = "", val label: String = "")
+@Serializable
+data class AddonSubtitles(val ok: Boolean = false, val subtitles: List<AddonSubtitle> = emptyList())
+@Serializable
 data class AddonStream(
     val kind: String = "", val name: String = "", val title: String = "", val url: String = "", val quality: String = "",
     val audio: String = "", val headers: Map<String, String> = emptyMap(), val addon_name: String = "",
-    val playable: Boolean = false, val reason: String = "",
+    val playable: Boolean = false, val reason: String = "", val subtitles: List<AddonSubtitle> = emptyList(),
 )
+
+/** Legenda externa pronta para o player: URL do proxy do servidor, que entrega WebVTT. */
+data class ExternalSubtitle(val url: String, val lang: String, val label: String)
+
+/**
+ * Legendas das fontes que estão para tocar, por id de variante. O modelo de
+ * canal espelha o contrato do catálogo e não carrega legendas; o player as
+ * busca aqui ao abrir a fonte.
+ */
+object AddonSubtitleStore {
+    private const val MAX_ENTRIES = 64
+    private val entries = LinkedHashMap<String, List<ExternalSubtitle>>()
+
+    @Synchronized
+    fun put(variantId: String, subtitles: List<ExternalSubtitle>) {
+        entries.remove(variantId)
+        if (subtitles.isEmpty()) return
+        entries[variantId] = subtitles
+        while (entries.size > MAX_ENTRIES) entries.remove(entries.keys.first())
+    }
+
+    @Synchronized
+    fun forVariant(variantId: String): List<ExternalSubtitle> = entries[variantId].orEmpty()
+
+    @Synchronized
+    fun clear() = entries.clear()
+}
+
+/**
+ * Legendas de cada fonte: as do próprio stream primeiro, depois as dos addons
+ * de legenda, sem repetir. `proxy` monta a URL do servidor para cada uma.
+ */
+fun List<AddonStream>.registerSubtitles(group: ChannelGroup, shared: List<AddonSubtitle>, proxy: (String) -> String) {
+    val playable = filter { it.playable && (it.url.startsWith("http://") || it.url.startsWith("https://")) }.take(MAX_ADDON_VARIANTS)
+    group.variants.forEachIndexed { index, variant ->
+        val own = playable.getOrNull(index)?.subtitles.orEmpty()
+        val tracks = (own + shared).distinctBy { it.url }.take(MAX_SUBTITLES_PER_SOURCE)
+            .map { ExternalSubtitle(proxy(it.url), it.lang, it.label.ifBlank { it.lang.uppercase() }) }
+        AddonSubtitleStore.put(variant.id, tracks)
+    }
+}
 @Serializable
 data class AddonStreams(val ok: Boolean = false, val streams: List<AddonStream> = emptyList())
 
@@ -131,4 +176,5 @@ fun List<AddonStream>.unplayableReason(): String =
         ?: if (isEmpty()) "Nenhum addon tem stream para este título." else "Os streams deste título só abrem fora do app."
 
 const val MAX_ADDON_VARIANTS = 12
+const val MAX_SUBTITLES_PER_SOURCE = 24
 const val MAX_ADDON_ROWS = 8

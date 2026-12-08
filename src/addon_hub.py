@@ -447,8 +447,15 @@ class AddonHub:
                 streams.append(
                     {
                         **stream,
+                        # Português na frente: é a que o player liga primeiro.
                         "subtitles": [
-                            self._track(item) for item in stream["subtitles"]
+                            self._track(item)
+                            for item in sorted(
+                                stream["subtitles"],
+                                key=lambda sub: addon_contract.language_rank(
+                                    sub["lang"]
+                                ),
+                            )
                         ],
                         "addon": addon.key,
                         "addon_name": addon.manifest.get("name") or addon.key,

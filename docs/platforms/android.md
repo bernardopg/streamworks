@@ -74,7 +74,8 @@ instalados (no Hub, em Configurações → Addons), o Cinema ganha a aba
 **Addons**: a grade junta as fileiras dos addons, a busca consulta todos, e
 "Assistir" pede os streams ao servidor e toca o melhor, com os demais como
 fontes do mesmo título no player (`MENU` troca; se um falha, entra o
-próximo). Série de addon abre temporadas e episódios como as do catálogo. O
+próximo). O botão de legendas do player liga a legenda que o addon traz, em
+português quando houver. Série de addon abre temporadas e episódios como as do catálogo. O
 app só lê: instalar e remover addon é no Hub. Estatísticas mostra, só para
 leitura, o último run, o histórico, a duração das etapas e a saúde das fontes
 (`/api/stats`). O app não dispara operações do pipeline: isso fica no Hub, na

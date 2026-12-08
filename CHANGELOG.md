@@ -26,6 +26,11 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Addons: streams ordenados (o que toca primeiro, da melhor qualidade para a
   pior), com selo de qualidade e de áudio. Fonte com cara de conteúdo adulto
   fica oculta.
+- Hub: os streams de addon que tocam entram no player como fontes do mesmo
+  título. O painel de fontes troca entre eles, e quando um falha o player
+  tenta o próximo sozinho.
+- Android e Android TV: legendas dos addons no player. O botão de legendas
+  liga a primeira (português na frente).
 - Android e Android TV: aba Addons no Cinema quando o servidor tem addons.
   A grade junta as fileiras, a busca consulta todos os addons, e os streams
   que tocam entram no player como fontes do mesmo título. Instalar e remover
@@ -33,6 +38,9 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- Android e Android TV: o player não desenhava legenda nenhuma. O botão de
+  legendas ligava a faixa, mas a superfície de vídeo não mostrava as falas,
+  nem as embutidas no stream.
 - Hub: para canal sem logo, o servidor oferecia até sete nomes de arquivo
   adivinhados no repositório público de logos, e a maioria não existe (a tela
   de Notícias fazia 85 pedidos que falhavam). Agora ele confere o nome contra

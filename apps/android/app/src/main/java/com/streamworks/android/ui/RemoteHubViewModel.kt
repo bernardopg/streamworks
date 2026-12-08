@@ -14,6 +14,7 @@ import com.streamworks.android.data.AddonCatalogRow
 import com.streamworks.android.data.AddonMeta
 import com.streamworks.android.data.MAX_ADDON_ROWS
 import com.streamworks.android.data.addonRef
+import com.streamworks.android.data.registerSubtitles
 import com.streamworks.android.data.episodes
 import com.streamworks.android.data.seasons
 import com.streamworks.android.data.toPlaybackGroup
@@ -136,6 +137,11 @@ class RemoteHubViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val streams = api.addonStreams(type, id)
                 val group = streams.toPlaybackGroup(item, name)
+                if (group != null) {
+                    // Sem legendas o título toca do mesmo jeito.
+                    val shared = try { api.addonSubtitles(type, id) } catch (error: CancellationException) { throw error } catch (_: Exception) { emptyList() }
+                    streams.registerSubtitles(group, shared, api::subtitleProxyUrl)
+                }
                 mutable.value = state.value.copy(resolving = false, notice = if (group == null) streams.unplayableReason() else null)
                 group?.let(onReady)
             } catch (error: CancellationException) { throw error }

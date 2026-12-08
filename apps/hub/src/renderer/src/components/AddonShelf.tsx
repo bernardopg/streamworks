@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Puzzle, Search, X } from 'lucide-react'
 import { fetchAddonCatalog, fetchAddonCatalogs, fetchAddonMeta, searchAddons } from '@/api/client'
 import type { AddonCatalogRow, AddonItem, AddonMeta, AddonVideo } from '@/api/client'
-import type { Channel } from '@/types'
+import type { Channel, ChannelVariant } from '@/types'
 import { deferEffect } from '@/lib/deferEffect'
 import AddonSources from './AddonSources'
 
@@ -11,7 +11,7 @@ import AddonSources from './AddonSources'
 // puro (o React escapa), e só `url` toca dentro do app.
 
 interface Props {
-  onPlay: (channel: Channel) => void
+  onPlay: (channel: Channel, variants?: ChannelVariant[]) => void
 }
 
 type Row = Pick<AddonCatalogRow, 'addon' | 'addon_name' | 'type' | 'id' | 'name'> & { paged?: boolean }
@@ -80,7 +80,7 @@ export default function AddonShelf({ onPlay }: Props) {
             : (results ?? []).map(row => <ShelfRow key={`${row.addon}/${row.type}/${row.id}`} row={row} initial={row.items} onSelect={setSelected} />)
       ) : rows.map(row => <ShelfRow key={`${row.addon}/${row.type}/${row.id}`} row={row} onSelect={setSelected} />)}
 
-      {selected && <AddonTitleDrawer item={selected} onClose={() => setSelected(null)} onPlay={channel => { setSelected(null); onPlay(channel) }} />}
+      {selected && <AddonTitleDrawer item={selected} onClose={() => setSelected(null)} onPlay={(channel, variants) => { setSelected(null); onPlay(channel, variants) }} />}
     </section>
   )
 }
@@ -160,7 +160,7 @@ function ShelfCard({ item, onClick }: { item: AddonItem; onClick: () => void }) 
   )
 }
 
-function AddonTitleDrawer({ item, onClose, onPlay }: { item: AddonItem; onClose: () => void; onPlay: (channel: Channel) => void }) {
+function AddonTitleDrawer({ item, onClose, onPlay }: { item: AddonItem; onClose: () => void; onPlay: (channel: Channel, variants?: ChannelVariant[]) => void }) {
   const dialogRef = useRef<HTMLElement>(null)
   const [meta, setMeta] = useState<AddonMeta | null>(null)
   const [video, setVideo] = useState<AddonVideo | null>(null)
