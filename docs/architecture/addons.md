@@ -157,6 +157,12 @@ das leituras locais (sem token). O token do caminho nunca entra no log de
 pedidos, a resposta leva `Access-Control-Allow-Origin: *` (a credencial é o
 caminho, não cookie) e gênero adulto não é servido.
 
+A mesma ponte serve ao agregador: `GET /api/addons/streams/{type}/{id}` põe
+na frente da lista as fontes do VOD para o id pedido (ou um dos `alt`), com
+`addon: "streamworks"`. Assim um título que veio de um addon de catálogo toca
+pelo catálogo da casa quando ele tem o título. Essas fontes não passam pela
+guarda de rede interna, que existe para URL de terceiro.
+
 ## Segurança
 
 - **SSRF:** o Control Room busca URLs que o usuário digitou. Só `https` (ou

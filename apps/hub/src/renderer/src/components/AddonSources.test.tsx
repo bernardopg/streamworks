@@ -159,6 +159,27 @@ describe('AddonSources', () => {
     expect(await screen.findByText('Mais fontes')).toBeInTheDocument()
     expect(screen.getByText('2 legendas disponíveis no player.')).toBeInTheDocument()
   })
+
+  it('não repete a fonte que a ficha já toca', async () => {
+    const house = { ...stream, addon: 'streamworks', addon_name: 'StreamWorks', subtitles: [] }
+    vi.mocked(fetchAddonStreams).mockResolvedValue({
+      ok: true,
+      streams: [house, { ...house, url: 'https://cdn.exemplo.invalid/copia-4k.mkv', quality: '4K' }],
+      addons: [{ id: 'streamworks', name: 'StreamWorks', status: 'ok', message: '', count: 2 }],
+    })
+    const onPlay = vi.fn()
+    const { container, rerender } = render(<AddonSources quiet heading="Mais fontes" excludeUrl={stream.url} type="movie" id="tt1" title={title} onPlay={onPlay} />)
+    expect(await screen.findByText('StreamWorks')).toBeInTheDocument()
+    const buttons = screen.getAllByRole('button')
+    expect(buttons).toHaveLength(1)
+    fireEvent.click(buttons[0])
+    expect(onPlay).toHaveBeenCalledWith(expect.objectContaining({ url: 'https://cdn.exemplo.invalid/copia-4k.mkv' }), undefined)
+
+    // Só a própria fonte: em modo discreto a seção some.
+    vi.mocked(fetchAddonStreams).mockResolvedValue({ ok: true, streams: [house], addons: [] })
+    rerender(<AddonSources quiet heading="Mais fontes" excludeUrl={stream.url} type="movie" id="tt3" title={title} onPlay={onPlay} />)
+    await waitFor(() => expect(container).toBeEmptyDOMElement())
+  })
 })
 
 describe('helpers de fonte', () => {

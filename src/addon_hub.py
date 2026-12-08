@@ -57,6 +57,11 @@ _TORRENT_REASON = (
     "torrent precisa de um resolvedor (debrid ou motor), ainda indisponível"
 )
 _PRIVATE_REASON = "endereço de rede interna; libere o host no servidor para tocar"
+#: Como as fontes do próprio catálogo aparecem na lista de streams.
+LOCAL_KEY = "streamworks"
+LOCAL_NAME = "StreamWorks"
+#: ``(tipo, ids do título) -> streams`` no formato do protocolo.
+LocalStreams = Callable[[str, tuple[str, ...]], list[dict[str, Any]]]
 _MAX_WORKERS = 8
 _MAX_SUBTITLE_URLS = 4000
 
@@ -416,13 +421,51 @@ class AddonHub:
         return {**subtitle, "track": "/api/addons/subtitle?url=" + quote(url, safe="")}
 
     def streams(
-        self, content_type: str, content_id: str, alternates: tuple[str, ...] = ()
+        self,
+        content_type: str,
+        content_id: str,
+        alternates: tuple[str, ...] = (),
+        *,
+        local: LocalStreams | None = None,
     ) -> dict[str, Any]:
+        """Streams de todos os addons e, com ``local``, do próprio catálogo.
+
+        ``local`` devolve as fontes do VOD publicado para os ids do título
+        (ponte de id externo). Elas entram primeiro: mesma qualidade, a fonte
+        da casa fica na frente. Não passam pela guarda de rede interna, que
+        existe para URL de terceiro; o catálogo já é tocado pelo player.
+        """
         addons, ids = self._supporting("stream", content_type, content_id, alternates)
         reports: list[dict[str, Any]] = []
         streams: list[dict[str, Any]] = []
         guarded: dict[str, bool] = {}
         hidden_adult = 0
+        if local is not None:
+            for raw in local(content_type, (content_id, *alternates)):
+                own = addon_contract.parse_stream(raw)
+                if own is None or own["kind"] != "url" or not own["url"]:
+                    continue
+                if len(streams) >= addon_contract.MAX_STREAMS:
+                    break
+                streams.append(
+                    {
+                        **own,
+                        "addon": LOCAL_KEY,
+                        "addon_name": LOCAL_NAME,
+                        "playable": True,
+                        "reason": "",
+                    }
+                )
+            if streams:
+                reports.append(
+                    {
+                        "id": LOCAL_KEY,
+                        "name": LOCAL_NAME,
+                        "status": "ok",
+                        "message": "",
+                        "count": len(streams),
+                    }
+                )
 
         def reachable(url: str) -> bool:
             # Uma checagem (e um DNS) por host, não por stream.
@@ -550,7 +593,13 @@ def _error(status: int, message: str) -> Response:
     return status, {"ok": False, "error": message}
 
 
-def handle_get(hub: AddonHub, path: str, query: Mapping[str, list[str]]) -> Response:
+def handle_get(
+    hub: AddonHub,
+    path: str,
+    query: Mapping[str, list[str]],
+    *,
+    local_streams: LocalStreams | None = None,
+) -> Response:
     """Rotas de leitura ``/api/addons*``."""
     parts = [unquote(part) for part in path.strip("/").split("/")[2:]]
     try:
@@ -578,8 +627,11 @@ def handle_get(hub: AddonHub, path: str, query: Mapping[str, list[str]]) -> Resp
         if len(parts) == 3 and parts[0] in {"streams", "subtitles"}:
             # ``alt`` traz os outros ids do mesmo título (``tmdb:603``).
             alternates = tuple(item.strip() for item in query.get("alt") or [])[:4]
-            method = hub.streams if parts[0] == "streams" else hub.subtitles
-            return HTTPStatus.OK, method(parts[1], parts[2], alternates)
+            if parts[0] == "subtitles":
+                return HTTPStatus.OK, hub.subtitles(parts[1], parts[2], alternates)
+            return HTTPStatus.OK, hub.streams(
+                parts[1], parts[2], alternates, local=local_streams
+            )
     except AddonNotFound:
         return _error(HTTPStatus.NOT_FOUND, "addon ou catálogo não encontrado")
     except AddonContractError as exc:

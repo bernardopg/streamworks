@@ -460,6 +460,22 @@ class CatalogExport:
             return {"streams": [_vod_stream(copy) for copy in copies]}
         return None
 
+    def bridged_streams(
+        self, content_type: str, ids: tuple[str, ...]
+    ) -> list[dict[str, Any]]:
+        """Fontes do VOD para um título conhecido por id externo.
+
+        ``ids`` são os ids do mesmo título (o pedido e os alternativos); vale
+        o primeiro do IMDb que achar fonte. É o que o agregador usa para pôr o
+        catálogo da casa na lista de streams de um título de addon.
+        """
+        for item_id in ids:
+            imdb = _IMDB_RE.fullmatch(item_id)
+            found = self._imdb_streams(content_type, imdb) if imdb else []
+            if found:
+                return found
+        return []
+
     def _imdb_streams(
         self, content_type: str, imdb: re.Match[str]
     ) -> list[dict[str, Any]]:

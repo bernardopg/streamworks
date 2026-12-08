@@ -18,6 +18,8 @@ entrega é responsabilidade de quem o instalou.
 | Tocar stream `url` (HTTP, HLS, DASH) no player do Hub | Hub (desktop e PWA) |
 | Abrir `externalUrl` e YouTube fora do app | Hub (desktop e PWA) |
 | Fontes dos addons na ficha de um filme do Cinema próprio | Hub (desktop e PWA), pelo id do IMDb ou do TMDB |
+| Fontes do catálogo próprio num título de addon | Hub, Android e Android TV: título com id do IMDb que o VOD do StreamWorks também tem lista as fontes da casa primeiro |
+| O catálogo do StreamWorks em outro app compatível | servidor: [como usar](#usar-o-catálogo-do-streamworks-em-outro-app) |
 | Legendas de addon no player (SRT e WebVTT) | Hub (desktop e PWA), também para os filmes do Cinema próprio; Android e Android TV nos títulos de addon |
 | Trocar de stream no player e cair no próximo quando um falha | Hub, Android e Android TV: os streams que tocam são as fontes do título |
 | Aba Addons no Cinema do app Android e da TV, com o servidor | Android e Android TV: grade, busca, séries e reprodução com troca de fonte |

@@ -43,3 +43,5 @@ Stream `url` para a rede interna volta indisponível (`stream_url_allowed`).
 a primeira consulta a um host novo com o resolvedor frio estourava, e seis
 fileiras pedidas juntas somavam cinco falhas de uma vez e pausavam o addon.
 Falhas no mesmo meio minuto agora contam como uma (`FAILURE_WINDOW_SECONDS`).
+
+2026-12-08: `streams` passou a incluir as fontes do próprio VOD para ids do IMDb (`local_streams`, ponte de `addon_export`), na frente das de addon. Testes em `tests/test_addon_export.py`.

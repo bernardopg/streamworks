@@ -754,9 +754,6 @@ def test_exported_addon_installs_in_the_aggregator(
     assert [row["items"][0]["name"] for row in found] == ["Comédia Nacional (2024)"]
 
 
-# -- rota e autorização ------------------------------------------------------
-
-
 @pytest.fixture
 def served(
     vod: VodCatalog, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -765,6 +762,129 @@ def served(
     monkeypatch.setattr(crs, "DATA_DIR", tmp_path)
     monkeypatch.setattr(crs, "CATALOG_AUTH_MODE", "required")
     return tmp_path, LiveStore()
+
+
+# -- fontes do catálogo na lista de streams do agregador --------------------
+
+
+def test_bridged_streams_use_the_first_imdb_id_with_sources(
+    export: addon_export.CatalogExport,
+) -> None:
+    found = export.bridged_streams("movie", ("tmdb:10", "tt9999999", MOVIE_IMDB))
+    assert len(found) == 2
+    assert export.bridged_streams("movie", ("tmdb:10", "streamworks:movie:x")) == []
+    assert export.bridged_streams("series", (f"{SERIES_IMDB}:1:2",))[0]["url"] == (
+        "https://vod.example/s/show-s01e02.mp4"
+    )
+
+
+def test_aggregator_lists_the_house_sources_first(
+    export: addon_export.CatalogExport,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    addon_base = "https://addon.exemplo.invalid"
+    routes = {
+        f"{addon_base}/manifest.json": {
+            "id": "org.exemplo.fontes",
+            "version": "1.0.0",
+            "name": "Fontes",
+            "resources": ["stream"],
+            "types": ["movie"],
+            "idPrefixes": ["tt"],
+        },
+        f"{addon_base}/stream/movie/{MOVIE_IMDB}.json": {
+            "streams": [
+                {"url": "https://cdn.exemplo.invalid/filme-4k.mp4", "name": "4K"},
+                {"infoHash": "a" * 40, "name": "1080p"},
+            ]
+        },
+    }
+
+    def fetch(url: str, *, limit: int, timeout: float) -> tuple[bytes, int | None]:
+        if url not in routes:
+            raise AddonFetchError("http_404")
+        return json.dumps(routes[url]).encode(), None
+
+    registry = AddonRegistry(tmp_path / "data", fetch=fetch)
+    # A guarda de rede interna recusa tudo: vale só para URL de terceiro.
+    hub = addon_hub.AddonHub(registry, fetch=fetch, stream_guard=lambda _url: False)
+    try:
+        registry.install(addon_base)
+        result = hub.streams("movie", MOVIE_IMDB, local=export.bridged_streams)
+        order = [(s["addon"], s["quality"], s["playable"]) for s in result["streams"]]
+        assert order == [
+            ("streamworks", "4K", True),
+            ("streamworks", "", True),
+            ("org.exemplo.fontes", "4K", False),
+            ("org.exemplo.fontes", "FHD", False),
+        ]
+        house = result["streams"][0]
+        assert house["addon_name"] == "StreamWorks" and house["reason"] == ""
+        assert house["url"] == "http://vod.example/movie/acao-4k.mkv"
+        assert house["audio"] == "dub" and house["web_ready"] is False
+        assert result["addons"][0] == {
+            "id": "streamworks",
+            "name": "StreamWorks",
+            "status": "ok",
+            "message": "",
+            "count": 2,
+        }
+        assert addon_hub.playable_urls(result) == [
+            "http://vod.example/movie/acao-4k.mkv",
+            "https://vod.example/movie/acao.mp4",
+        ]
+
+        # Sem fonte na casa não há linha do StreamWorks no relatório.
+        other = hub.streams("movie", "tt9999999", local=export.bridged_streams)
+        assert [report["id"] for report in other["addons"]] == ["org.exemplo.fontes"]
+
+        # O que não é URL tocável fica de fora, e o teto de streams vale.
+        def odd(_type: str, _ids: tuple[str, ...]) -> list[dict[str, Any]]:
+            return [
+                {"nada": True},
+                {"infoHash": "b" * 40},
+                {"url": "ftp://vod.example/x.mp4"},
+                {"url": "https://vod.example/a.mp4"},
+                {"url": "https://vod.example/b.mp4"},
+            ]
+
+        monkeypatch.setattr(addon_contract, "MAX_STREAMS", 1)
+        capped = hub.streams("movie", "tt9999999", local=odd)
+        assert [s["url"] for s in capped["streams"]] == ["https://vod.example/a.mp4"]
+    finally:
+        hub.close()
+
+
+def test_streams_route_adds_the_house_sources(
+    served: tuple[Path, LiveStore], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data_dir, store = served
+    registry = AddonRegistry(data_dir)
+    instance = addon_hub.AddonHub(registry)
+    monkeypatch.setattr(crs, "_ADDON_HUB", (data_dir, instance))
+    try:
+        with server_for(store) as (port, _store):
+            status, _headers, data = request(
+                port, "GET", f"/api/addons/streams/series/{SERIES_IMDB}:1:1"
+            )
+            body = json.loads(data)
+            assert status == 200
+            assert [s["addon"] for s in body["streams"]] == ["streamworks"] * 2
+            # Liberadas para a sonda e o proxy do player, como as de addon.
+            status, _headers, data = request(
+                port, "GET", "/api/addons/streams/movie/tmdb:1?alt=" + MOVIE_IMDB
+            )
+            assert status == 200 and len(json.loads(data)["streams"]) == 2
+            status, _headers, data = request(
+                port, "GET", "/api/addons/subtitles/movie/" + MOVIE_IMDB
+            )
+            assert status == 200 and json.loads(data)["subtitles"] == []
+    finally:
+        instance.close()
+
+
+# -- rota e autorização ------------------------------------------------------
 
 
 GATEWAY = {"X-StreamWorks-Gateway": "1"}
