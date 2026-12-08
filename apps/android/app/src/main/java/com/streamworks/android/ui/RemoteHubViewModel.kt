@@ -12,6 +12,7 @@ import com.streamworks.android.data.VodTitle
 import com.streamworks.android.data.VodSeason
 import com.streamworks.android.data.AddonCatalogRow
 import com.streamworks.android.data.AddonMeta
+import com.streamworks.android.data.InstalledAddon
 import com.streamworks.android.data.MAX_ADDON_ROWS
 import com.streamworks.android.data.addonRef
 import com.streamworks.android.data.registerSubtitles
@@ -39,6 +40,11 @@ data class RemoteHubState(
     val resolving: Boolean = false,
     /** Por que o título da ficha não tocou (nenhum stream, só torrent...). */
     val notice: String? = null,
+    /** Gestão (ADD-05): os addons do servidor e se este aparelho pode mexer neles. */
+    val addons: List<InstalledAddon> = emptyList(),
+    val canManageAddons: Boolean = false,
+    val addonBusy: Boolean = false,
+    val addonNotice: String? = null,
 )
 
 class RemoteHubViewModel(app: Application) : AndroidViewModel(app) {
@@ -63,8 +69,46 @@ class RemoteHubViewModel(app: Application) : AndroidViewModel(app) {
         val store = CatalogCredentialStore(getApplication())
         client = try { RemoteHubClient(base) { store.bearerToken() } }
         catch (_: Exception) { mutable.value = mutable.value.copy(error = "Endereço do servidor inválido"); return }
-        if (destination == "stats") loadStats() else { load(); discoverAddons() }
+        when (destination) {
+            "stats" -> loadStats()
+            "addons" -> loadAddons()
+            else -> { load(); discoverAddons() }
+        }
     }
+
+    fun loadAddons() {
+        val api = client ?: return
+        job?.cancel()
+        mutable.value = state.value.copy(loading = true, error = null)
+        job = viewModelScope.launch {
+            try {
+                val result = api.addonsInstalled()
+                mutable.value = state.value.copy(addons = result.addons, canManageAddons = result.can_manage, loading = false)
+            } catch (error: CancellationException) { throw error }
+            catch (error: Exception) { failed(error) }
+        }
+    }
+
+    /** Uma escrita de gestão, seguida da lista atualizada; a falha vira aviso na tela. */
+    private fun manageAddons(done: String, action: suspend (RemoteHubClient) -> Unit) {
+        val api = client ?: return
+        if (state.value.addonBusy) return
+        mutable.value = state.value.copy(addonBusy = true, addonNotice = null)
+        viewModelScope.launch {
+            val notice = try { action(api); done } catch (error: CancellationException) { throw error }
+                catch (error: Exception) { error.message ?: "O servidor recusou o pedido" }
+            val result = try { api.addonsInstalled() } catch (error: CancellationException) { throw error } catch (_: Exception) { null }
+            mutable.value = state.value.copy(
+                addonBusy = false, addonNotice = notice,
+                addons = result?.addons ?: state.value.addons,
+                canManageAddons = result?.can_manage ?: state.value.canManageAddons,
+            )
+        }
+    }
+    fun installAddon(url: String) = manageAddons("Addon instalado.") { it.addonInstall(url) }
+    fun setAddonEnabled(id: String, enabled: Boolean) =
+        manageAddons(if (enabled) "Addon habilitado." else "Addon desabilitado.") { it.addonSetEnabled(id, enabled) }
+    fun removeAddon(id: String) = manageAddons("Addon removido.") { it.addonRemove(id) }
 
     /** Servidor sem addons, ou anterior à 1.22, só não mostra a aba. */
     private fun discoverAddons() {

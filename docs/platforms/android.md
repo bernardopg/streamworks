@@ -76,7 +76,10 @@ instalados (no Hub, em Configurações → Addons), o Cinema ganha a aba
 fontes do mesmo título no player (`MENU` troca; se um falha, entra o
 próximo). O botão de legendas do player liga a legenda que o addon traz, em
 português quando houver. Série de addon abre temporadas e episódios como as do catálogo. O
-app só lê: instalar e remover addon é no Hub. Estatísticas mostra, só para
+menu lateral tem a tela **Addons**, com os addons do servidor e a saúde de
+cada um. Com o escopo `addons` no token do aparelho, ela também instala por
+URL (no celular), habilita, desabilita e remove; sem ele, só lista. Ver
+[Addons](../integrations/addons.md). Estatísticas mostra, só para
 leitura, o último run, o histórico, a duração das etapas e a saúde das fontes
 (`/api/stats`). O app não dispara operações do pipeline: isso fica no Hub, na
 CLI e no bot. Pelo gateway, Cinema e Estatísticas usam o mesmo bearer do

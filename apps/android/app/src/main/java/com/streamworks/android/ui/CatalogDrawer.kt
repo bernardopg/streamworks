@@ -20,6 +20,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BugReport
+import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.ChildCare
 import androidx.compose.material.icons.filled.Church
@@ -86,7 +87,7 @@ internal fun CatalogDrawer(
     onHome: () -> Unit, onCategory: (String) -> Unit, onFavorites: () -> Unit,
     onRecents: () -> Unit, onConnection: () -> Unit, onSync: () -> Unit,
     onDiagnostics: () -> Unit,
-    onCinema: () -> Unit = {}, onStats: () -> Unit = {},
+    onCinema: () -> Unit = {}, onStats: () -> Unit = {}, onAddons: () -> Unit = {},
 ) {
     // TV: a gaveta encosta na borda da tela; o conteúdo respeita a mesma área
     // segura de overscan do resto do app (48 dp nas laterais, 27 dp em cima e
@@ -126,6 +127,7 @@ internal fun CatalogDrawer(
             DrawerItem(Icons.Filled.Home, "Início", active = selectedCategory == null && homeFocus == null, onClick = onHome)
             DrawerItem(Icons.Filled.Theaters, "Cinema", onClick = onCinema)
             DrawerItem(Icons.Filled.Insights, "Estatísticas", onClick = onStats)
+            DrawerItem(Icons.Filled.Extension, "Addons", onClick = onAddons)
 
             SectionTitle("Pessoal")
             DrawerItem(Icons.Filled.Favorite, "Favoritos", active = homeFocus == HomeFocus.FAVORITES, onClick = onFavorites)

@@ -3542,7 +3542,12 @@ _PRIVATE_READ_PATHS = {"/api/preferences", "/api/devices"}
 #: HUB-F5-ANDROID: rotas que também aceitam o bearer de um aparelho com o
 #: escopo indicado. Gestão de aparelhos (/api/devices*) continua só com o
 #: token de controle.
-_DEVICE_SCOPED_PATHS = {"/api/preferences": "preferences"}
+_DEVICE_SCOPED_PATHS = {
+    "/api/preferences": "preferences",
+    # ADD-05: instalar, alterar e remover addon pelo aparelho, só com o
+    # escopo "addons", que não vem no token padrão.
+    **dict.fromkeys(addon_hub.POST_PATHS, "addons"),
+}
 
 
 def _split_host(value: str) -> str:
@@ -3655,6 +3660,23 @@ def _authorized_private_read(handler: BaseHTTPRequestHandler, path: str) -> bool
     if scope and _device_authorized(handler, scope):
         return True
     return _authorized_control(handler)
+
+
+def _can_manage_addons(handler: BaseHTTPRequestHandler) -> bool:
+    """Quem pede pode instalar e remover addons? (sem responder erro)
+
+    A interface usa a resposta para mostrar ou esconder os controles; quem
+    decide de fato é ``_authorized_mutation`` em cada escrita.
+    """
+    if _device_authorized(handler, "addons"):
+        return True
+    headers = getattr(handler, "headers", {})
+    if not _is_local_origin(headers.get("Origin", "")):
+        return False
+    return any(
+        token and secrets.compare_digest(token, CONTROL_TOKEN)
+        for token in (headers.get(CONTROL_TOKEN_HEADER, ""), _cookie_token(handler))
+    )
 
 
 def _authorized_control(handler: BaseHTTPRequestHandler) -> bool:
@@ -6224,6 +6246,8 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                 # conhecida: as que o agregador liberou entram na lista.
                 for stream_url in addon_hub.playable_urls(addon_body):
                     relay.remember(stream_url)
+                if parsed.path == "/api/addons" and addon_status == HTTPStatus.OK:
+                    addon_body["can_manage"] = _can_manage_addons(self)
                 json_response(
                     self, addon_body, status=addon_status, cache_control="no-store"
                 )

@@ -7,6 +7,12 @@ import { deferEffect } from '@/lib/deferEffect'
 // token próprio (catálogo + favoritos/recentes), mostrado uma única vez e
 // revogável sem afetar os demais nem o token de controle desta interface.
 
+const SCOPE_LABEL: Record<string, string> = {
+  catalog: 'catálogo',
+  preferences: 'favoritos e recentes',
+  addons: 'gerir addons',
+}
+
 function when(seconds: number | null): string {
   if (!seconds) return 'nunca'
   return new Date(seconds * 1000).toLocaleString('pt-BR')
@@ -15,6 +21,9 @@ function when(seconds: number | null): string {
 export default function DeviceTokensPanel({ backendReady }: { backendReady: boolean }) {
   const [devices, setDevices] = useState<DeviceRecord[]>([])
   const [label, setLabel] = useState('')
+  // Escopo "addons": fora do padrão; o dono marca para o aparelho poder
+  // instalar e remover addons (ADD-05).
+  const [manageAddons, setManageAddons] = useState(false)
   const [issued, setIssued] = useState<{ label: string; token: string } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -40,10 +49,11 @@ export default function DeviceTokensPanel({ backendReady }: { backendReady: bool
     setError(null)
     setCopied(false)
     try {
-      const res = await createDevice(name)
+      const res = await createDevice(name, manageAddons ? ['catalog', 'preferences', 'addons'] : undefined)
       if (!res.ok || !res.token) throw new Error(res.error ?? 'Falha ao emitir o token')
       setIssued({ label: name, token: res.token })
       setLabel('')
+      setManageAddons(false)
       await load()
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
@@ -100,6 +110,10 @@ export default function DeviceTokensPanel({ backendReady }: { backendReady: bool
             className="rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-sm font-normal normal-case tracking-normal text-ink-100"
           />
         </label>
+        <label className="flex min-h-11 w-full cursor-pointer items-center gap-2 text-xs text-ink-300 sm:order-last">
+          <input type="checkbox" checked={manageAddons} onChange={event => setManageAddons(event.target.checked)} className="h-4 w-4 accent-violet-500" />
+          Este aparelho pode instalar e remover addons
+        </label>
         <button
           type="submit"
           disabled={busy || !label.trim() || !backendReady}
@@ -135,7 +149,7 @@ export default function DeviceTokensPanel({ backendReady }: { backendReady: bool
             <div>
               <div className="text-sm font-bold text-ink-100">{device.label}</div>
               <div className="text-[11px] text-ink-500">
-                {device.scopes.join(' + ')} · último uso {when(device.last_used_at)}
+                {device.scopes.map(scope => SCOPE_LABEL[scope] ?? scope).join(' + ')} · último uso {when(device.last_used_at)}
               </div>
             </div>
             <button

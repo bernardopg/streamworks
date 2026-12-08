@@ -103,6 +103,7 @@ Todas atrás do bearer do aparelho quando chegam pelo gateway.
 | --- | --- |
 | `GET /api/addons` | lista instalados, sem URL de configuração nem segredo |
 | `POST /api/addons` | instala por URL (controle) |
+| `GET /api/addons` → `can_manage` | diz se quem pede pode instalar e remover: token de controle, ou bearer de aparelho com o escopo `addons` |
 | `POST /api/addons/update`, `/remove`, `/refresh` | habilita, ordena, libera adulto, remove e relê o manifesto (controle). O Control Room só fala `GET` e `POST`, como em `/api/devices/revoke` |
 | `GET /api/addons/search?q=` | busca em todo catálogo que declara `search` |
 | `GET /api/addons/catalogs` | fileiras disponíveis (addon, tipo, id, nome) |
@@ -119,6 +120,11 @@ saem ordenados (tocável, depois externo, depois torrent; dentro de cada
 grupo, da melhor qualidade para a pior) e trazem `quality`, `audio` e
 `web_ready`, lidos do texto do addon.
 | `POST /api/addons/resolve` | resolve `infoHash` em URL tocável (debrid ou motor de torrent); ainda não existe (ADD-07/ADD-08) |
+
+As quatro rotas de escrita aceitam o token de controle ou o bearer de um
+aparelho com o escopo `addons` (`device_tokens.SCOPES`), que fica fora do
+token padrão: o dono o marca ao emitir. Pelo gateway elas chegam em
+`POST /catalog/api/addons*`, sem cookie nem token de controle.
 
 Módulos: `src/addon_contract.py` (validação, sem rede), `src/addon_fetch.py`
 (busca com guarda de SSRF), `src/addon_registry.py` (SQLite) e

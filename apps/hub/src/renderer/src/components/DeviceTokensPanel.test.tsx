@@ -30,8 +30,26 @@ describe('DeviceTokensPanel', () => {
     })
     render(<DeviceTokensPanel backendReady={true} />)
     expect(await screen.findByText('TV da sala')).toBeInTheDocument()
-    expect(screen.getByText(/último uso nunca/)).toBeInTheDocument()
+    expect(screen.getByText(/catálogo \+ favoritos e recentes · último uso nunca/)).toBeInTheDocument()
     expect(screen.getByText('Revogados: Antigo')).toBeInTheDocument()
+  })
+
+  it('emite token com o escopo de addons só quando o dono marca', async () => {
+    vi.mocked(listDevices).mockResolvedValue({ ok: true, devices: [{ ...active, scopes: ['catalog', 'preferences', 'addons', 'novo'] }] })
+    vi.mocked(createDevice).mockResolvedValue({ ok: true, device: active, token: 'swd_segredo' })
+    render(<DeviceTokensPanel backendReady={true} />)
+    expect(await screen.findByText(/catálogo \+ favoritos e recentes \+ gerir addons \+ novo/)).toBeInTheDocument()
+
+    const box = screen.getByLabelText('Este aparelho pode instalar e remover addons')
+    fireEvent.change(screen.getByLabelText('Nome do aparelho'), { target: { value: 'Celular' } })
+    fireEvent.click(box)
+    fireEvent.click(screen.getByRole('button', { name: 'Emitir token' }))
+    await waitFor(() => expect(createDevice).toHaveBeenCalledWith('Celular', ['catalog', 'preferences', 'addons']))
+    // A marca não fica para o próximo aparelho.
+    await waitFor(() => expect(box).not.toBeChecked())
+    fireEvent.change(screen.getByLabelText('Nome do aparelho'), { target: { value: 'TV' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Emitir token' }))
+    await waitFor(() => expect(createDevice).toHaveBeenLastCalledWith('TV', undefined))
   })
 
   it('emite token uma vez, copia e permite fechar', async () => {
@@ -47,7 +65,7 @@ describe('DeviceTokensPanel', () => {
 
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent('swd_segredo')
-    expect(createDevice).toHaveBeenCalledWith('Pixel')
+    expect(createDevice).toHaveBeenCalledWith('Pixel', undefined)
     fireEvent.click(screen.getByRole('button', { name: 'Copiar' }))
     await waitFor(() => expect(writeText).toHaveBeenCalledWith('swd_segredo'))
     expect(await screen.findByRole('button', { name: 'Copiado' })).toBeInTheDocument()
