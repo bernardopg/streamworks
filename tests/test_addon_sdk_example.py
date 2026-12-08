@@ -146,7 +146,8 @@ def test_routes_and_json_shape(addon_url: str, media: Path) -> None:
         assert _get(f"{addon_url}{missing}")[0] == 404
     assert example_addon.Library(media / "nao-existe", "").files() == {}
     assert example_addon.parse_extra("&a=1&b") == {"a": "1", "b": ""}
-    assert example_addon.title("...mp4") == "...mp4"
+    # Nome que vira vazio depois da limpeza cai no nome do arquivo.
+    assert example_addon.title("___.mp4") == "___.mp4"
 
 
 def test_main_refuses_a_missing_folder_and_serves(
