@@ -1,0 +1,1 @@
+StreamWorks 1.23.0: um título de addon agora mostra também as fontes do seu próprio catálogo, e o servidor passa a oferecer o catálogo como addon para outros apps compatíveis.

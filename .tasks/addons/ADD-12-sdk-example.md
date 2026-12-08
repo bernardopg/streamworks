@@ -1,7 +1,7 @@
 ---
 id: ADD-12
 title: "SDK e addon de exemplo: o catálogo do StreamWorks como addon"
-status: In Progress
+status: Done
 assignee: bernardopg
 parent: ADD-00
 priority: Low
