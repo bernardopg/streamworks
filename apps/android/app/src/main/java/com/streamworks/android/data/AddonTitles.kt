@@ -103,6 +103,7 @@ data class InstalledAddon(
     val id: String, val name: String = "", val description: String = "", val version: String = "",
     val enabled: Boolean = true, val health: String = "ok", val adult: Boolean = false, val p2p: Boolean = false,
     val catalogs: Int = 0, val resources: List<String> = emptyList(), val last_error_message: String = "",
+    val configurable: Boolean = false,
 )
 /** ADD-09: addon que é uma lista do usuário (M3U ou conta Xtream), com as contagens. */
 @Serializable

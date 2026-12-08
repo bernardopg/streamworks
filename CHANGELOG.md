@@ -25,6 +25,10 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   link só preenche o campo, e instalar continua sendo um toque.
 - Android: validador do contrato de addon em Kotlin, com os mesmos vetores e
   mensagens do servidor (base do modo sem servidor).
+- Android (celular): links `streamworks://addon?url=…` e `stremio://…`, inclusive
+  por QR lido pela câmera, abrem a tela Addons com a URL no campo. Addon que pede
+  configuração mostra "Abrir página de configuração" (navegador), e o
+  configurável ganha "Configurar".
 
 ### Alterado
 

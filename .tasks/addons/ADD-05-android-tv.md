@@ -19,7 +19,7 @@ No celular e na TV, com o controle. Com servidor o app usa o agregador; standalo
 - [ ] `addons/AddonRepository`: fonte com servidor (agregador) e fonte local (registro cifrado no aparelho).
 - [x] Tela Addons na gaveta: lista, estado, habilitar, remover; tudo com foco visível e operável pelo D-pad. — `AddonsScreen.kt`, no modo com servidor. Escrita exige o escopo `addons` do token do aparelho.
 - [ ] Instalar na TV sem digitar: a TV mostra um QR e um código curto; o celular (ou o Hub) envia a URL para o aparelho pelo servidor.
-- [ ] Instalar no celular: colar URL, ler QR e abrir links `streamworks://addon` e `stremio://`.
+- [x] Instalar no celular: colar URL, ler QR e abrir links `streamworks://addon` e `stremio://`. — `AddonLink.kt` e filtros de intent na `MainActivity`; o QR é lido pela câmera do sistema, que abre o link. O link só preenche o campo. Addon com `configurationRequired` mostra "Abrir página de configuração" (navegador) e o configurável ganha "Configurar".
 - [x] Fileiras dos addons no Cinema e ficha com streams; `infoHash` sem resolvedor aparece desabilitado com o motivo. — aba Addons do Cinema (`AddonTitles.kt`, `RemoteHubViewModel.playAddon`): as fileiras viram uma grade; os streams tocáveis entram como fontes do título, e quando nada toca a ficha mostra o motivo que o servidor deu.
 - [ ] Orçamento na caixa de 1 GB: fileiras paginadas, imagens no mesmo `ImageLoader` de baixo consumo.
 
@@ -55,3 +55,9 @@ aparelhos físicos. Instalar na TV sem digitar (QR e código) deixou de ser
 necessário no modo com servidor, porque o registro é do servidor; continua
 valendo para o standalone. Colar a URL no celular está feito; ler QR e abrir
 links `streamworks://addon` e `stremio://` não.
+
+2026-12-08: links de instalação no celular. `streamworks://addon?url=…` e
+`stremio://…` abrem a tela Addons com a URL preenchida. Conferido no
+emulador com addon sintético: link por `am start`, instalação recusada com a
+página de configuração, página aberta no Chrome, link da página de volta ao
+app, instalado, "Configurar" trazendo a página atual, título tocando.

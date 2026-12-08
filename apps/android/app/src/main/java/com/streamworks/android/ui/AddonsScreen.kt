@@ -36,6 +36,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.runtime.collectAsState
+import androidx.compose.foundation.layout.FlowRow
+import com.streamworks.android.data.AddonLink
 import com.streamworks.android.data.InstalledAddon
 import com.streamworks.android.data.looksLikeAddonUrl
 import com.streamworks.android.data.looksLikeListUrl
@@ -74,6 +78,13 @@ internal fun addonSummary(addon: InstalledAddon): String {
 internal fun AddonsScreen(state: RemoteHubState, vm: RemoteHubViewModel, onClose: () -> Unit, backFocus: FocusRequester? = null) {
     val tv = LocalFormFactor.current == FormFactor.TV
     var url by remember { mutableStateOf("") }
+    // Link `streamworks://addon` ou `stremio://` que abriu o app: preenche o
+    // campo, e instalar continua sendo um toque (ADD-05).
+    val link by AddonLink.flow.collectAsState()
+    LaunchedEffect(link) {
+        if (!tv) AddonLink.take()?.let { url = it; vm.addonLinkReceived() }
+    }
+    val uriHandler = LocalUriHandler.current
     // Remover pede uma segunda confirmação no mesmo botão.
     var confirming by remember { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxSize().safeAreaPadding().imePadding().padding(horizontal = 18.dp)) {
@@ -121,6 +132,17 @@ internal fun AddonsScreen(state: RemoteHubState, vm: RemoteHubViewModel, onClose
                         }
                     }
                     state.addonNotice?.let { Text(it, color = SW.VioletSoft, style = MaterialTheme.typography.bodyMedium) }
+                    state.addonConfigureUrl?.takeIf { !tv }?.let { page ->
+                        // A página é HTML do addon: abre no navegador, nunca dentro do app.
+                        Text(
+                            "A página do addon abre no navegador. Depois de salvar, use o botão de instalar no StreamWorks que ela oferecer, ou copie a URL do manifesto e cole acima" +
+                                if (state.addonConfigureNeeded) "." else ": a URL nova substitui a configuração atual.",
+                            color = SW.TextSecondary, style = MaterialTheme.typography.bodySmall,
+                        )
+                        AddonAction("Abrir página de configuração", enabled = true, primary = true) {
+                            runCatching { uriHandler.openUri(page) }
+                        }
+                    }
                     if (state.error == null && !state.loading && state.addons.isEmpty()) {
                         Text("Nenhum addon instalado no servidor.", color = SW.TextSecondary, style = MaterialTheme.typography.titleSmall)
                     }
@@ -146,13 +168,17 @@ internal fun AddonsScreen(state: RemoteHubState, vm: RemoteHubViewModel, onClose
                         addonSummary(addon).takeIf { it.isNotBlank() }?.let { Text(it, color = SW.TextMuted, style = MaterialTheme.typography.labelMedium) }
                     }
                     if (addon.health != "ok" && addon.last_error_message.isNotBlank()) Text("Última falha: ${addon.last_error_message}.", color = SW.Rose, style = MaterialTheme.typography.labelMedium)
-                    if (state.canManageAddons) Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 4.dp)) {
+                    if (state.canManageAddons) FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
                         AddonAction(if (addon.enabled) "Desabilitar" else "Habilitar", enabled = !state.addonBusy) {
                             confirming = null
                             vm.setAddonEnabled(addon.id, !addon.enabled)
                         }
                         AddonAction(if (confirming == addon.id) "Confirmar remoção" else "Remover", enabled = !state.addonBusy, danger = true) {
                             if (confirming == addon.id) { confirming = null; vm.removeAddon(addon.id) } else confirming = addon.id
+                        }
+                        if (addon.configurable && list == null && !tv) AddonAction("Configurar", enabled = !state.addonBusy) {
+                            confirming = null
+                            vm.configureAddon(addon.id)
                         }
                     }
                 }
