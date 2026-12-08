@@ -42,6 +42,11 @@ export interface Channel {
   categories?: string[];
   /** Legendas externas do título (addons). */
   subtitles?: SubtitleTrack[];
+  /**
+   * Chave do "continuar assistindo" quando difere do id: título de addon é o
+   * mesmo (`addon:tipo:id`) qualquer que seja o addon ou o stream que tocou.
+   */
+  progress_key?: string;
 }
 
 export interface VodItem {

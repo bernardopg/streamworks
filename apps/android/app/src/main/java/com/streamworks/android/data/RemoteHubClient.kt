@@ -132,9 +132,14 @@ class RemoteHubClient(base: String, private val catalogToken: () -> String = { "
         return json.decodeFromString<AddonMetaEnvelope>(request("api/addons/meta", maxBytes = ADDON_MAX_BYTES, checkOk = false, segments = listOf(type, id))).meta
     }
 
-    suspend fun addonStreams(type: String, id: String): List<AddonStream> {
+    /** `audio` (`dub`/`leg`) e `binge` (grupo do episódio anterior) mudam só a ordem. */
+    suspend fun addonStreams(type: String, id: String, audio: String = "", binge: String = ""): List<AddonStream> {
         requireAddonPart(type, "Tipo"); requireAddonPart(id, "Id")
-        return json.decodeFromString<AddonStreams>(request("api/addons/streams", maxBytes = ADDON_MAX_BYTES, segments = listOf(type, id))).streams
+        val params = buildMap {
+            if (audio in setOf("dub", "leg")) put("audio", audio)
+            if (binge.isNotBlank() && binge.length <= 120) put("binge", binge)
+        }
+        return json.decodeFromString<AddonStreams>(request("api/addons/streams", params = params, maxBytes = ADDON_MAX_BYTES, segments = listOf(type, id))).streams
     }
 
     /** Addons instalados no servidor e se este aparelho pode geri-los. */

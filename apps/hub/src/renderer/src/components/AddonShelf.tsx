@@ -262,6 +262,7 @@ function AddonTitleDrawer({ item, onClose, onPlay }: { item: AddonItem; onClose:
                 genre: shown.genres[0] ?? '',
                 kind: video ? 'episode' : 'movie',
               }}
+              series={isSeries ? item.id : undefined}
               onPlay={onPlay}
             />
           )}

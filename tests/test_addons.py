@@ -904,6 +904,64 @@ def test_streams_are_ranked_and_adult_looking_ones_hidden(
         hub.close()
 
 
+def test_streams_follow_the_audio_preference_and_the_previous_binge_group(
+    tmp_path: Path, net: FakeNet
+) -> None:
+    def stream(name: str, group: str = "") -> dict[str, Any]:
+        hints = {"bingeGroup": group} if group else {}
+        url = f"https://cdn.exemplo.invalid/{len(name)}-{group or 'x'}.mp4"
+        return {"url": url, "name": name, "behaviorHints": hints}
+
+    net.add(
+        BASE,
+        manifest(),
+        **{
+            "stream/series/sx:1:1:2.json": {
+                "streams": [
+                    stream("1080p Legendado", "rel-a"),
+                    stream("1080p Dublado", "rel-b"),
+                    stream("720p Dual", "rel-c"),
+                    stream("1080p"),
+                ]
+            }
+        },
+    )
+    registry = AddonRegistry(tmp_path, fetch=net)
+    hub = addon_hub.AddonHub(registry, fetch=net, stream_guard=lambda _url: True)
+    get = addon_hub.handle_get
+    path = "/api/addons/streams/series/sx:1:1:2"
+
+    def names(query: dict[str, list[str]]) -> list[str]:
+        status, body = get(hub, path, query)
+        assert status == 200
+        return [item["name"] for item in body["streams"]]
+
+    try:
+        registry.install(BASE)
+        # Sem preferência: qualidade e a ordem do addon.
+        assert names({}) == ["1080p Legendado", "1080p Dublado", "1080p", "720p Dual"]
+        # Áudio decide só dentro da mesma qualidade; dual serve aos dois.
+        assert names({"audio": ["dub"]}) == [
+            "1080p Dublado",
+            "1080p Legendado",
+            "1080p",
+            "720p Dual",
+        ]
+        assert names({"audio": ["leg"]})[:2] == ["1080p Legendado", "1080p Dublado"]
+        # Valor desconhecido é ignorado.
+        assert names({"audio": ["xx"]}) == names({})
+        # O grupo do episódio anterior vem antes até de qualidade melhor.
+        assert names({"binge": ["rel-c"], "audio": ["dub"]})[:2] == [
+            "720p Dual",
+            "1080p Dublado",
+        ]
+        status, body = get(hub, path, {"binge": ["rel-b"]})
+        assert body["streams"][0]["binge_group"] == "rel-b"
+        assert names({"binge": ["nenhum"]}) == names({})
+    finally:
+        hub.close()
+
+
 def test_each_addon_gets_the_id_it_understands(tmp_path: Path, net: FakeNet) -> None:
     imdb, tmdb = "https://imdb.exemplo.invalid", "https://tmdb.exemplo.invalid"
     net.add(

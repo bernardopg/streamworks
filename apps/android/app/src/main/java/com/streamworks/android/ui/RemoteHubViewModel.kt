@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.streamworks.android.catalog.ChannelGroup
 import com.streamworks.android.catalog.ChannelVariant
 import com.streamworks.android.data.AddonNeedsConfiguration
+import com.streamworks.android.data.AddonPreferences
 import com.streamworks.android.data.CatalogCredentialStore
 import com.streamworks.android.data.PipelineStats
 import com.streamworks.android.data.RemoteHubClient
@@ -52,11 +53,14 @@ data class RemoteHubState(
     /** Página de configuração a abrir no navegador; `addonConfigureNeeded`: a instalação esperou por ela. */
     val addonConfigureUrl: String? = null,
     val addonConfigureNeeded: Boolean = false,
+    /** Áudio preferido nos streams de addon: "", "dub" ou "leg". */
+    val addonAudio: String = "",
 )
 
 class RemoteHubViewModel(app: Application) : AndroidViewModel(app) {
-    private val mutable = MutableStateFlow(RemoteHubState())
+    private val mutable = MutableStateFlow(RemoteHubState(addonAudio = AddonPreferences(app).audio))
     val state = mutable.asStateFlow()
+    private val addonPrefs = AddonPreferences(app)
     private var client: RemoteHubClient? = null
     private var job: Job? = null
     private var addonRows: List<AddonCatalogRow> = emptyList()
@@ -209,10 +213,14 @@ class RemoteHubViewModel(app: Application) : AndroidViewModel(app) {
         val (type, id) = item.addonRef() ?: return
         resolveJob?.cancel()
         mutable.value = state.value.copy(resolving = true, notice = null)
+        // Episódio: o grupo (release) do episódio anterior da série vem primeiro.
+        val series = state.value.series?.takeIf { item.episode != null }?.addonRef()?.second.orEmpty()
         resolveJob = viewModelScope.launch {
             try {
-                val streams = api.addonStreams(type, id)
+                val streams = api.addonStreams(type, id, audio = addonPrefs.audio, binge = if (series.isBlank()) "" else addonPrefs.bingeGroup(series))
                 val group = streams.toPlaybackGroup(item, name)
+                streams.firstOrNull { it.playable && it.url == group?.primary?.url }?.binge_group
+                    ?.let { addonPrefs.rememberBingeGroup(series, it) }
                 if (group != null) {
                     // Sem legendas o título toca do mesmo jeito.
                     val shared = try { api.addonSubtitles(type, id) } catch (error: CancellationException) { throw error } catch (_: Exception) { emptyList() }
@@ -227,6 +235,12 @@ class RemoteHubViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
     fun clearNotice() { resolveJob?.cancel(); mutable.value = state.value.copy(resolving = false, notice = null) }
+
+    /** ADD-06: áudio preferido nos streams de addon ("", "dub" ou "leg"). */
+    fun setAddonAudio(value: String) {
+        addonPrefs.audio = value
+        mutable.value = state.value.copy(addonAudio = addonPrefs.audio)
+    }
 
     fun episodes(series: VodTitle, season: Int? = null) {
         val api = client ?: return

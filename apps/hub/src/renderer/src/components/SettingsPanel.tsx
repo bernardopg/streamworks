@@ -8,6 +8,8 @@ import DeviceTokensPanel from './DeviceTokensPanel'
 import AddonsPanel from './AddonsPanel'
 import { deferEffect } from '@/lib/deferEffect'
 import { ADDON_LINK_EVENT, peekAddonLink } from '@/lib/addonLink'
+import { audioPreference, setAudioPreference } from '@/lib/addonPreferences'
+import type { AudioPreference } from '@/lib/addonPreferences'
 
 interface Props {
   backendReady: boolean
@@ -146,10 +148,12 @@ function PlayerSettings() {
   const [volume, setVolume] = useState(() => Number(localStorage.getItem(PLAYER_KEYS.volume) ?? '1'))
   const [muted, setMuted] = useState(() => localStorage.getItem(PLAYER_KEYS.muted) === '1')
   const [name, setName] = useState(() => localStorage.getItem(PLAYER_KEYS.displayName) ?? '')
+  const [audio, setAudio] = useState<AudioPreference>(audioPreference)
 
   useEffect(() => { localStorage.setItem(PLAYER_KEYS.volume, String(volume)) }, [volume])
   useEffect(() => { localStorage.setItem(PLAYER_KEYS.muted, muted ? '1' : '0') }, [muted])
   useEffect(() => { localStorage.setItem(PLAYER_KEYS.displayName, name) }, [name])
+  useEffect(() => { setAudioPreference(audio) }, [audio])
 
   return (
     <div className="max-w-md space-y-5">
@@ -168,6 +172,16 @@ function PlayerSettings() {
         <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-ink-500">Nome de exibição</label>
         <input value={name} onChange={e => setName(e.target.value)} placeholder="Você"
           className="w-full rounded-lg border border-white/10 bg-black/40 px-3 py-2 text-sm text-ink-200 outline-none focus:border-violet-400/40" />
+      </div>
+      <div>
+        <label htmlFor="addon-audio" className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-ink-500">Áudio preferido nos addons</label>
+        <select id="addon-audio" value={audio} onChange={e => setAudio(e.target.value as AudioPreference)}
+          className="w-full rounded-lg border border-white/10 bg-black/40 px-3 py-2 text-sm text-ink-200 outline-none focus:border-violet-400/40 touch:min-h-11">
+          <option value="">Indiferente</option>
+          <option value="dub">Dublado</option>
+          <option value="leg">Legendado</option>
+        </select>
+        <p className="mt-1 text-[11px] text-ink-500">Na mesma qualidade, os streams com esse áudio vêm primeiro (dual áudio serve aos dois).</p>
       </div>
       <p className="text-[11px] text-ink-500">Preferências do player ficam no navegador (localStorage), aplicadas na próxima reprodução.</p>
     </div>

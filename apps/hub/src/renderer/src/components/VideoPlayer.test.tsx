@@ -1476,6 +1476,21 @@ describe('VideoPlayer - zapping, mini-player e continuar assistindo', () => {
     expect(saveVodProgress).toHaveBeenCalledTimes(2)
   })
 
+  it('título de addon retoma e grava pela chave do título, não pelo stream', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const saveVodProgress = vi.fn()
+    const vodProgressFor = vi.fn().mockReturnValue({ channel: channel(), position: 900, duration: 3600, updatedAt: 1 })
+    const stream = channel({ id: 'addon:tt9#1', progress_key: 'addon:movie:tt9', url: 'http://example.test/tt9.m3u8', catalog: { kind: 'movie' } })
+    await startHls({ channel: stream, context: { vodProgressFor, saveVodProgress } })
+    expect(vodProgressFor).toHaveBeenCalledWith('addon:movie:tt9')
+    const video = getVideo()
+    Object.defineProperty(video, 'duration', { configurable: true, value: 3600 })
+    fireEvent(video, new Event('loadedmetadata'))
+    expect(video.currentTime).toBe(900)
+    fireEvent(video, new Event('pause'))
+    expect(saveVodProgress).toHaveBeenCalledWith({ ...stream, id: 'addon:movie:tt9' }, 900, 3600)
+  })
+
   it('não retoma perto do fim nem sem duração conhecida', async () => {
     const movie = channel({ id: 'quase', url: 'http://example.test/quase.m3u8', catalog: { kind: 'episode' } })
     const saveVodProgress = vi.fn()

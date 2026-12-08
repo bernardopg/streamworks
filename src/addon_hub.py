@@ -433,8 +433,15 @@ class AddonHub:
         alternates: tuple[str, ...] = (),
         *,
         local: LocalStreams | None = None,
+        audio: str = "",
+        binge: str = "",
     ) -> dict[str, Any]:
         """Streams de todos os addons e, com ``local``, do próprio catálogo.
+
+        ``audio`` (``dub`` ou ``leg``) é a preferência de áudio do usuário, e
+        ``binge`` o ``bingeGroup`` do episódio anterior da mesma série: o
+        stream do mesmo grupo vem antes, para o próximo episódio sair da mesma
+        fonte (mesmo release, mesma qualidade, mesmo idioma).
 
         ``local`` devolve as fontes do VOD publicado para os ids do título
         (ponte de id externo). Elas entram primeiro: mesma qualidade, a fonte
@@ -514,12 +521,15 @@ class AddonHub:
                         "reason": reason,
                     }
                 )
-        # O que toca vem primeiro, da melhor qualidade para a pior; dentro do
-        # mesmo nível vale a ordem dos addons e a que cada addon escolheu.
+        # O que toca vem primeiro; depois o mesmo grupo do episódio anterior,
+        # a melhor qualidade e o áudio preferido. Dentro do mesmo nível vale a
+        # ordem dos addons e a que cada addon escolheu.
         streams.sort(
             key=lambda item: (
                 0 if item["playable"] else 2 if item["kind"] == "infoHash" else 1,
+                0 if binge and item.get("binge_group") == binge else 1,
                 -addon_contract.QUALITY_RANK.get(item["quality"], 0),
+                0 if not audio or item.get("audio") in {audio, "dual"} else 1,
             )
         )
         return {
@@ -635,8 +645,14 @@ def handle_get(
             alternates = tuple(item.strip() for item in query.get("alt") or [])[:4]
             if parts[0] == "subtitles":
                 return HTTPStatus.OK, hub.subtitles(parts[1], parts[2], alternates)
+            audio = _first(query, "audio")
             return HTTPStatus.OK, hub.streams(
-                parts[1], parts[2], alternates, local=local_streams
+                parts[1],
+                parts[2],
+                alternates,
+                local=local_streams,
+                audio=audio if audio in {"dub", "leg"} else "",
+                binge=addon_contract.clean_text(_first(query, "binge"), 120),
             )
     except AddonNotFound:
         return _error(HTTPStatus.NOT_FOUND, "addon ou catálogo não encontrado")

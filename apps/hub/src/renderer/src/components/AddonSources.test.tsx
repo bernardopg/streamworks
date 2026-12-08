@@ -69,7 +69,7 @@ describe('AddonSources', () => {
     expect(screen.getByText('Consultando os addons…')).toBeInTheDocument()
     expect(await screen.findByText('<script>alert(1)</script>')).toBeInTheDocument()
     expect(container.querySelector('script')).toBeNull()
-    expect(fetchAddonStreams).toHaveBeenCalledWith('movie', 'tt1', expect.any(AbortSignal), ['tmdb:1'])
+    expect(fetchAddonStreams).toHaveBeenCalledWith('movie', 'tt1', expect.any(AbortSignal), ['tmdb:1'], { audio: '', binge: '' })
     expect(fetchAddonSubtitles).toHaveBeenCalledWith('movie', 'tt1', expect.any(AbortSignal), ['tmdb:1'])
     expect(screen.getByText('FHD')).toBeInTheDocument()
     expect(screen.getByText('Dublado')).toBeInTheDocument()
@@ -203,5 +203,32 @@ describe('helpers de fonte', () => {
     const tracks = subtitleTracks([subtitle], [subtitle, { ...subtitle, url: 'https://s.exemplo.invalid/b.srt', addon: 'desconhecido' }], {})
     expect(tracks.map(track => track.source)).toEqual(['', ''])
     expect(tracks).toHaveLength(2)
+  })
+
+  it('episódio de série: pede o grupo do anterior e o áudio preferido, e lembra o grupo que tocou', async () => {
+    localStorage.setItem('iptv_addon_audio', 'dub')
+    localStorage.setItem('iptv_addon_binge_v1', JSON.stringify({ sx1: { group: 'rel-a', at: 1 } }))
+    vi.mocked(fetchAddonStreams).mockResolvedValue({
+      ok: true,
+      streams: [
+        { ...stream, name: 'Mesmo release', binge_group: 'rel-a' },
+        { ...stream, name: 'Outro release', binge_group: 'rel-b', url: 'https://cdn.exemplo.invalid/b.m3u8' },
+      ],
+      addons: [{ id: 'org.exemplo.um', name: 'Addon Um', status: 'ok', message: '', count: 2 }],
+    })
+    const onPlay = vi.fn()
+    const episode: SourceTitle = { ...title, id: 'sx1:1:2', kind: 'episode' }
+    render(<AddonSources type="series" id="sx1:1:2" title={episode} series="sx1" onPlay={onPlay} />)
+    expect(await screen.findByText('Mesma fonte do episódio anterior')).toBeInTheDocument()
+    expect(screen.getAllByText('Mesma fonte do episódio anterior')).toHaveLength(1)
+    expect(fetchAddonStreams).toHaveBeenCalledWith('series', 'sx1:1:2', expect.any(AbortSignal), [], { audio: 'dub', binge: 'rel-a' })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Assistir Outro release' }))
+    const [chosen, variants] = onPlay.mock.calls[0]
+    // Progresso do título: o mesmo para qualquer stream.
+    expect(chosen.progress_key).toBe('addon:episode:sx1:1:2')
+    expect(variants.every((variant: { progress_key?: string }) => variant.progress_key === 'addon:episode:sx1:1:2')).toBe(true)
+    expect(JSON.parse(localStorage.getItem('iptv_addon_binge_v1') ?? '{}').sx1.group).toBe('rel-b')
+    localStorage.clear()
   })
 })

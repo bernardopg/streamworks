@@ -305,6 +305,28 @@ describe('CinemaPanel', () => {
     expect(await screen.findByRole('button', { name: /filme teste/i })).toBeInTheDocument()
   })
 
+  it('sem catálogo próprio, ainda mostra continuar assistindo dos títulos de addon', async () => {
+    vi.mocked(api.fetchVodSummary).mockResolvedValue({
+      ok: true, available: false, movies: 0, series: 0, recordings: 0, episodes: 0,
+      countries: [], genres: [],
+    })
+    const onPlay = vi.fn()
+    const addonTitle = {
+      channel: { id: 'addon:movie:tt9', title: 'Filme do addon', url: 'u', logo: '', group: 'Addons', source: 'Addon', quality: 'HD' as const, tvg_id: 'tt9', catalog: { kind: 'movie' } },
+      position: 600,
+      duration: 3600,
+      updatedAt: 1,
+    }
+    render(
+      <AppContext.Provider value={makeAppContext({ continueWatching: [addonTitle] })}>
+        <CinemaPanel onPlay={onPlay} />
+      </AppContext.Provider>,
+    )
+    expect(await screen.findByText('Cinema em preparação')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Continuar Filme do addon' }))
+    expect(onPlay).toHaveBeenCalledWith(addonTitle.channel)
+  })
+
   it('esconde abas vazias, filtra por país e gênero e mostra continuar assistindo', async () => {
     const onPlay = vi.fn()
     const resumed = {

@@ -24,7 +24,7 @@ nem distribui addons. Desenho em [addons.md](../../docs/architecture/addons.md).
 - [x] [ADD-03](ADD-03-aggregator-api.md): Agregador: catálogo, ficha, streams e legendas de todos os addons
 - [x] [ADD-04](ADD-04-hub-ui.md): Hub e PWA: tela de Addons, fileiras e ficha com streams
 - [ ] [ADD-05](ADD-05-android-tv.md): Android e TV: addons com servidor e standalone, instalação por QR e código
-- [ ] [ADD-06](ADD-06-stream-picker-subtitles.md): Seletor de streams e legendas externas no player
+- [x] [ADD-06](ADD-06-stream-picker-subtitles.md): Seletor de streams e legendas externas no player
 - [ ] [ADD-07](ADD-07-debrid-resolvers.md): Resolvedores debrid para `infoHash`
 - [ ] [ADD-08](ADD-08-torrent-engine.md): Motor de torrent no servidor: stream HTTP com Range
 - [ ] [ADD-09](ADD-09-builtin-providers.md): Provedores embutidos: lista M3U, conta Xtream Codes, portal Stalker e guia XMLTV

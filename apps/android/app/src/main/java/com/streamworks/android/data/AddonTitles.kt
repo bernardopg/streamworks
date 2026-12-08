@@ -52,6 +52,8 @@ data class AddonStream(
     val kind: String = "", val name: String = "", val title: String = "", val url: String = "", val quality: String = "",
     val audio: String = "", val headers: Map<String, String> = emptyMap(), val addon_name: String = "",
     val playable: Boolean = false, val reason: String = "", val subtitles: List<AddonSubtitle> = emptyList(),
+    /** `behaviorHints.bingeGroup`: streams do mesmo release entre episódios. */
+    val binge_group: String = "",
 )
 
 /** Legenda externa pronta para o player: URL do proxy do servidor, que entrega WebVTT. */

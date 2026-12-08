@@ -962,7 +962,9 @@ export default function VideoPlayer({
   }, [channel.id, mode])
 
   // Continuar assistindo: retoma filmes/episódios e grava a posição.
-  const resumeAt = isVod ? vodProgressFor(channel.id)?.position : undefined
+  // Título de addon: a chave é do título (`addon:tipo:id`), não do stream.
+  const progressKey = channel.progress_key ?? channel.id
+  const resumeAt = isVod ? vodProgressFor(progressKey)?.position : undefined
   useEffect(() => {
     const video = videoRef.current
     if (!video || !isVod) return
@@ -974,7 +976,7 @@ export default function VideoPlayer({
     }
     const save = () => {
       if (Number.isFinite(video.duration) && video.duration > 0 && video.currentTime > 0) {
-        saveVodProgress(channel, video.currentTime, video.duration)
+        saveVodProgress(progressKey === channel.id ? channel : { ...channel, id: progressKey }, video.currentTime, video.duration)
       }
     }
     video.addEventListener('loadedmetadata', resume)
