@@ -13,6 +13,7 @@ entrega é responsabilidade de quem o instalou.
 | Recurso | Estado |
 | --- | --- |
 | Instalar por URL, ordenar, habilitar, remover | Hub (desktop e PWA) e CLI |
+| Addon que pede configuração (`/configure`) e link `streamworks://addon` | Hub (desktop e PWA): [como funciona](#addon-que-pede-configuração) |
 | Fileiras de catálogo e busca no Cinema | Hub (desktop e PWA) |
 | Ficha do título, temporadas e episódios | Hub (desktop e PWA) |
 | Tocar stream `url` (HTTP, HLS, DASH) no player do Hub | Hub (desktop e PWA) |
@@ -34,6 +35,31 @@ No Hub: **Configurações → Addons**, cole a URL do manifesto
 (`https://…/manifest.json`) e escolha **Instalar**. O esquema `stremio://`
 dos sites de addon também é aceito. Addon que pede configuração entrega uma
 URL própria depois de configurado no site dele; é essa URL que se instala.
+
+### Addon que pede configuração
+
+Quando o manifesto declara `configurationRequired`, a URL de base não
+entrega nada: o Hub não instala e mostra **Abrir página de configuração**.
+A página do addon abre no navegador do sistema (no Electron) ou em outra aba
+(na PWA), nunca dentro do app, porque é HTML de terceiro. Depois de salvar,
+cole a URL do manifesto que a página gerar e toque em **Instalar**.
+
+Addon instalado que declara `configurable` ganha o botão **Configurar**
+(ícone de engrenagem): ele abre a página já com a configuração atual, e a
+URL nova, instalada por cima, substitui a anterior. Essa URL costuma levar
+token, por isso só sai para quem pode gerir addons (token de controle do Hub
+ou aparelho com o escopo `addons`).
+
+### Link de instalação
+
+Um link preenche o campo de instalação; instalar continua sendo um toque, depois
+de conferir o endereço:
+
+- `streamworks://addon?url=<URL do manifesto, codificada>` abre o Hub desktop
+  instalado pelo pacote (AUR, AppImage, deb). É o link que uma página de
+  configuração pode oferecer no lugar do `stremio://`.
+- `https://<servidor>/app/#/install-addon/<URL codificada>` faz o mesmo na
+  PWA, inclusive por QR.
 
 Pela linha de comando, na máquina que roda o servidor:
 

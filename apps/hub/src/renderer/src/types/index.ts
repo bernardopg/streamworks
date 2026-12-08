@@ -525,6 +525,8 @@ declare global {
       getServerLogs: () => Promise<LogEntry[]>;
       clearServerLogs: () => Promise<{ ok: boolean }>;
       onServerLog: (cb: (entry: LogEntry) => void) => () => void;
+      takeAddonLink?: () => Promise<string | null>;
+      onAddonLink?: (cb: () => void) => () => void;
       controlToken: string;
       platform: string;
     };

@@ -27,6 +27,7 @@ import { deferEffect } from '@/lib/deferEffect'
 import { CINEMA_SLUG, OPERATIONS_SLUG, PLAYLISTS_SLUG, parseRoute, routeHash } from '@/lib/routes'
 import type { OperationsTab } from '@/lib/routes'
 import PlaylistsPanel from '@/components/PlaylistsPanel'
+import { ADDON_SETTINGS_HASH, addonUrlFromHash, stashAddonLink } from '@/lib/addonLink'
 
 interface CategoryData {
   category: Category
@@ -456,6 +457,14 @@ export default function App() {
 
   useEffect(() => {
     const syncRoute = () => {
+      // Link de instalação de addon: guarda a URL e abre Configurações; o
+      // usuário confere e instala lá.
+      const addonLink = addonUrlFromHash(window.location.hash)
+      if (addonLink) {
+        stashAddonLink(addonLink)
+        window.location.replace(ADDON_SETTINGS_HASH)
+        return
+      }
       const route = parseRoute(window.location.hash)
       setActiveCategory(route.slug)
       setOperationsTab(route.tab)
@@ -464,10 +473,25 @@ export default function App() {
     }
     window.addEventListener('hashchange', syncRoute)
     window.addEventListener('popstate', syncRoute)
+    if (addonUrlFromHash(window.location.hash)) syncRoute()
     return () => {
       window.removeEventListener('hashchange', syncRoute)
       window.removeEventListener('popstate', syncRoute)
     }
+  }, [])
+
+  useEffect(() => {
+    const bridge = window.electron
+    if (!bridge?.takeAddonLink) return undefined
+    const pull = () => {
+      void bridge.takeAddonLink?.().then(url => {
+        if (!url) return
+        stashAddonLink(url)
+        window.location.hash = ADDON_SETTINGS_HASH
+      }).catch(() => undefined)
+    }
+    pull()
+    return bridge.onAddonLink?.(pull)
   }, [])
 
   const selectBrand = useCallback((slug: string, brand: string) => {

@@ -22,6 +22,13 @@ contextBridge.exposeInMainWorld("electron", {
     // Retorna unsubscribe para o renderer remover no cleanup do effect.
     return () => ipcRenderer.removeListener("server:log", listener);
   },
+  // ADD-04: link `streamworks://addon` recebido pelo sistema.
+  takeAddonLink: () => ipcRenderer.invoke("addon:take-link"),
+  onAddonLink: (cb: () => void) => {
+    const listener = (): void => cb();
+    ipcRenderer.on("addon:link", listener);
+    return () => ipcRenderer.removeListener("addon:link", listener);
+  },
   controlToken: process.env.IPTV_CONTROL_TOKEN ?? "",
   platform: process.platform,
 });

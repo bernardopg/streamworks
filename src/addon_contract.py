@@ -258,6 +258,14 @@ def manifest_url(base_url: str) -> str:
     return f"{base_url}/manifest.json"
 
 
+def configure_url(base_url: str) -> str:
+    """Página de configuração do addon (``behaviorHints.configurable``).
+
+    Ela abre no navegador do sistema, nunca dentro do app: é HTML de terceiro.
+    """
+    return f"{base_url}/configure"
+
+
 def resource_url(
     base_url: str,
     resource: str,

@@ -7,6 +7,7 @@ import type { ConfigItemKind } from '@/api/client'
 import DeviceTokensPanel from './DeviceTokensPanel'
 import AddonsPanel from './AddonsPanel'
 import { deferEffect } from '@/lib/deferEffect'
+import { ADDON_LINK_EVENT, peekAddonLink } from '@/lib/addonLink'
 
 interface Props {
   backendReady: boolean
@@ -266,7 +267,13 @@ function ConfigItemsTab({ kind, backendReady }: { kind: ConfigItemKind; backendR
 }
 
 export default function SettingsPanel({ backendReady }: Props) {
-  const [tab, setTab] = useState<Tab>('ajustes')
+  // Link de addon recebido abre direto na aba Addons.
+  const [tab, setTab] = useState<Tab>(() => (peekAddonLink() ? 'addons' : 'ajustes'))
+  useEffect(() => {
+    const open = () => setTab('addons')
+    window.addEventListener(ADDON_LINK_EVENT, open)
+    return () => window.removeEventListener(ADDON_LINK_EVENT, open)
+  }, [])
   const current = TABS.find(t => t.id === tab)!
 
   return (

@@ -17,6 +17,14 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Android: o celular também adiciona a lista ou a conta, na tela Addons do
   menu lateral (token do aparelho com o escopo `addons`). O card da lista
   mostra quantos canais, filmes e séries ela tem e o erro da última releitura.
+- Addons que pedem configuração: o Hub não instala a URL de base de um addon
+  com `configurationRequired` e oferece a página `/configure` dele, que abre no
+  navegador do sistema. Addon instalado com `configurable` ganha o botão
+  Configurar. A URL gerada volta por colar, pelo link `streamworks://addon?url=…`
+  (Hub desktop instalado pelo pacote) ou por `#/install-addon/<url>` na PWA; o
+  link só preenche o campo, e instalar continua sendo um toque.
+- Android: validador do contrato de addon em Kotlin, com os mesmos vetores e
+  mensagens do servidor (base do modo sem servidor).
 
 ### Alterado
 

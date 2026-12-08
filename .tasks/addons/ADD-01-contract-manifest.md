@@ -1,7 +1,7 @@
 ---
 id: ADD-01
 title: "Contrato de addons: manifesto, recursos e vetores de teste"
-status: In Progress
+status: Done
 assignee: bernardopg
 parent: ADD-00
 priority: High
@@ -19,13 +19,13 @@ Define o que é um addon válido e como cada resposta é lida, com as mesmas reg
 - [x] Módulo `src/addons/contract.py`: validação de `manifest.json` (id, versão, recursos, tipos, catálogos, `idPrefixes`, `behaviorHints`), limites de tamanho e de texto. — feito em `src/addon_contract.py` (o `src/` é de módulos planos).
 - [x] Leitura tolerante de `catalog`, `meta`, `stream` e `subtitles`: campo desconhecido é ignorado; item inválido é descartado sem derrubar a resposta. — `parse_catalog`, `parse_meta`, `parse_streams`, `parse_subtitles`.
 - [x] Classificação de stream (`url`, `infoHash`, `externalUrl`, `ytId`) e saneamento de `proxyHeaders` pela lista de cabeçalhos permitidos. — `classify_stream` e `sanitize_playback_headers`.
-- [ ] Mesmas regras em `apps/android/.../addons/AddonContract.kt`.
-- [ ] Vetores de teste em JSON (`tests/fixtures/addons/`) lidos pelos testes Python e Kotlin; nenhum dado de addon real.
+- [x] Mesmas regras em `apps/android/.../addons/AddonContract.kt`. — manifesto, catálogos, recursos, `behaviorHints`, classificação e leitura de stream, legendas e cabeçalhos pela mesma lista (`StreamHeaders`).
+- [x] Vetores de teste em JSON (`tests/fixtures/addons/`) lidos pelos testes Python e Kotlin; nenhum dado de addon real. — `AddonContractVectorsTest.kt` lê os mesmos arquivos que `tests/test_addons.py`.
 - [x] Guarda de SSRF compartilhada: esquema, redirecionamento, faixas privadas, loopback, link-local e tailnet. — lado Python em `src/addon_fetch.py`; o Kotlin fica com a ADD-05.
 
 ## Critérios de aceite
 
-- [ ] Os dois validadores aceitam e rejeitam exatamente os mesmos vetores.
+- [x] Os dois validadores aceitam e rejeitam exatamente os mesmos vetores. — 12 manifestos e 14 streams, com as mesmas mensagens de recusa.
 - [x] Manifesto de 257 KiB, id inválido, `logo` em `http` e redirecionamento para outra origem são recusados com mensagem em pt-BR. — `tests/test_addons.py` e `tests/fixtures/addons/manifest_vectors.json`.
 - [x] Fuzz do parser de manifesto e de streams sem exceção não tratada. — `test_parsers_survive_garbage`; fuzzing contínuo fica na ADD-14.
 
@@ -44,3 +44,6 @@ Cinemeta redirecionam para um CDN em outro host: o redirecionamento passa a
 ser seguido (três saltos), com cada salto conferido como o primeiro. O
 critério "logo em http e redirecionamento para outra origem são recusados"
 deixou de valer nesses dois pontos.
+
+2026-12-08: validador Kotlin (`apps/android/app/src/main/java/com/streamworks/android/addons/AddonContract.kt`)
+com os mesmos vetores e mensagens do Python. Quem o usa é o modo standalone (ADD-05).

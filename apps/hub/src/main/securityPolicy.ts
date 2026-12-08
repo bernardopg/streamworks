@@ -1,6 +1,7 @@
 export const IPC_UNTRUSTED_ORIGIN = 'ERR_IPC_UNTRUSTED_ORIGIN'
 
 export const TRUSTED_IPC_CHANNELS = [
+  'addon:take-link',
   'logs:clear',
   'logs:get',
   'mpv:check',

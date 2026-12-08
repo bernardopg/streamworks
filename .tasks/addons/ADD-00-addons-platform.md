@@ -19,10 +19,10 @@ nem distribui addons. Desenho em [addons.md](../../docs/architecture/addons.md).
 
 ## Passos de implementação
 
-- [ ] [ADD-01](ADD-01-contract-manifest.md): Contrato de addons: manifesto, recursos e vetores de teste
+- [x] [ADD-01](ADD-01-contract-manifest.md): Contrato de addons: manifesto, recursos e vetores de teste
 - [x] [ADD-02](ADD-02-registry-install.md): Registro de addons no servidor: instalar, ordenar, saúde e cache
-- [ ] [ADD-03](ADD-03-aggregator-api.md): Agregador: catálogo, ficha, streams e legendas de todos os addons
-- [ ] [ADD-04](ADD-04-hub-ui.md): Hub e PWA: tela de Addons, fileiras e ficha com streams
+- [x] [ADD-03](ADD-03-aggregator-api.md): Agregador: catálogo, ficha, streams e legendas de todos os addons
+- [x] [ADD-04](ADD-04-hub-ui.md): Hub e PWA: tela de Addons, fileiras e ficha com streams
 - [ ] [ADD-05](ADD-05-android-tv.md): Android e TV: addons com servidor e standalone, instalação por QR e código
 - [ ] [ADD-06](ADD-06-stream-picker-subtitles.md): Seletor de streams e legendas externas no player
 - [ ] [ADD-07](ADD-07-debrid-resolvers.md): Resolvedores debrid para `infoHash`

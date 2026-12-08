@@ -1,11 +1,13 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { createAddonList, fetchAddons, installAddon, refreshAddon, removeAddon, updateAddon } from '@/api/client'
+import { configureAddon, createAddonList, fetchAddons, installAddon, refreshAddon, removeAddon, updateAddon } from '@/api/client'
+import { stashAddonLink } from '@/lib/addonLink'
 import type { AddonListInfo, AddonRecord } from '@/api/client'
 import AddonsPanel from './AddonsPanel'
 
 vi.mock('@/api/client', () => ({
   fetchAddons: vi.fn(),
+  configureAddon: vi.fn(),
   createAddonList: vi.fn(),
   installAddon: vi.fn(),
   updateAddon: vi.fn(),
@@ -103,6 +105,55 @@ describe('AddonsPanel', () => {
     fireEvent.change(screen.getByLabelText('Senha'), { target: { value: 'segredo' } })
     fireEvent.click(screen.getByRole('button', { name: 'Adicionar' }))
     expect(await screen.findByText('Conta adicionada.')).toBeInTheDocument()
+  })
+
+  it('addon que exige configuração não instala e mostra a página dele como link', async () => {
+    listed()
+    const page = 'https://addon.exemplo.invalid/configure'
+    vi.mocked(installAddon).mockResolvedValue({ ok: false, error: 'precisa ser configurado', configure_url: page })
+    render(<AddonsPanel backendReady={true} />)
+    await screen.findByText('Nenhum addon instalado')
+    fireEvent.change(screen.getByLabelText('URL do addon'), { target: { value: 'https://addon.exemplo.invalid/manifest.json' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Instalar' }))
+    const link = await screen.findByRole('link', { name: 'Abrir página de configuração' })
+    // Abre fora do app (navegador do sistema no Electron, outra aba na PWA).
+    expect(link).toHaveAttribute('href', page)
+    expect(link).toHaveAttribute('target', '_blank')
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer')
+    expect(screen.getByText('Este addon precisa ser configurado antes.')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('URL do addon')).toHaveValue('')
+  })
+
+  it('addon configurável ganha o botão Configurar, que traz a página atual', async () => {
+    listed({ ...addon, configurable: true }, second)
+    vi.mocked(configureAddon).mockResolvedValue({ ok: true, configure_url: 'https://addon.exemplo.invalid/cfg/configure' })
+    render(<AddonsPanel backendReady={true} />)
+    await screen.findByText('Addon Um')
+    expect(screen.queryByRole('button', { name: 'Configurar Addon Dois' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Configurar Addon Um' }))
+    const link = await screen.findByRole('link', { name: 'Abrir página de configuração' })
+    expect(link).toHaveAttribute('href', 'https://addon.exemplo.invalid/cfg/configure')
+    expect(configureAddon).toHaveBeenCalledWith('org.exemplo.um')
+    expect(screen.getByText(/substitui a configuração atual/)).toBeInTheDocument()
+
+    vi.mocked(configureAddon).mockResolvedValue({ ok: false, error: 'este addon não tem página de configuração' })
+    fireEvent.click(screen.getByRole('button', { name: 'Configurar Addon Um' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('não tem página de configuração')
+    expect(screen.queryByRole('link', { name: 'Abrir página de configuração' })).not.toBeInTheDocument()
+  })
+
+  it('link de addon recebido preenche o campo sem instalar', async () => {
+    listed()
+    const url = 'https://addon.exemplo.invalid/cfg/manifest.json'
+    stashAddonLink(url)
+    render(<AddonsPanel backendReady={true} />)
+    expect(await screen.findByText(/Link de addon recebido/)).toBeInTheDocument()
+    expect(screen.getByLabelText('URL do addon')).toHaveValue(url)
+    expect(installAddon).not.toHaveBeenCalled()
+    // Outro link com a tela aberta substitui o campo.
+    act(() => stashAddonLink('https://outro.exemplo.invalid/manifest.json'))
+    expect(screen.getByLabelText('URL do addon')).toHaveValue('https://outro.exemplo.invalid/manifest.json')
   })
 
   it('mostra o estado vazio e o aviso de responsabilidade', async () => {

@@ -58,7 +58,7 @@
 	# emitir o token; o token padrão só lê. Cookie e token de controle não
 	# passam, como nas preferências.
 	@device_addons {
-		path /catalog/api/addons /catalog/api/addons/update /catalog/api/addons/remove /catalog/api/addons/refresh /catalog/api/addons/lists
+		path /catalog/api/addons /catalog/api/addons/update /catalog/api/addons/remove /catalog/api/addons/refresh /catalog/api/addons/configure /catalog/api/addons/lists
 		method POST
 	}
 	handle @device_addons {

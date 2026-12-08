@@ -25,7 +25,7 @@ import iptv_ops
 import pytest
 from addon_contract import AddonContractError
 from addon_fetch import AddonFetchError
-from addon_registry import AddonNotFound, AddonRegistry
+from addon_registry import AddonNeedsConfiguration, AddonNotFound, AddonRegistry
 from test_control_room_http_contracts import request, server_for
 
 VECTORS = Path(__file__).parent / "fixtures" / "addons"
@@ -1179,6 +1179,54 @@ def test_route_handlers(hub: addon_hub.AddonHub, net: FakeNet) -> None:
     )
     assert post(hub, "/api/addons/remove", {"id": key})[0] == 404
     assert post(hub, "/api/addons/outra", {"id": key})[0] == 404
+
+
+def test_addon_that_needs_configuration_is_not_installed(
+    hub: addon_hub.AddonHub, net: FakeNet
+) -> None:
+    """``configurationRequired``: a URL de base não entrega nada; o app recebe
+    a página de configuração para abrir no navegador e não instala.
+    """
+    bare = "https://addon.exemplo.invalid"
+    net.add(
+        bare,
+        manifest(behaviorHints={"configurable": True, "configurationRequired": True}),
+    )
+    with pytest.raises(AddonNeedsConfiguration) as caught:
+        hub.registry.install(bare + "/manifest.json")
+    assert caught.value.configure_url == "https://addon.exemplo.invalid/configure"
+    assert hub.registry.all() == []
+
+    status, body = addon_hub.handle_post(hub, "/api/addons", {"url": bare})
+    assert status == 200 and body["ok"] is False
+    assert body["configure_url"] == "https://addon.exemplo.invalid/configure"
+    assert "configurado" in body["error"]
+    assert hub.registry.all() == []
+
+    # A URL que a página gera (configuração no caminho) instala normalmente.
+    net.add(BASE, manifest(behaviorHints={"configurable": True}))
+    status, body = addon_hub.handle_post(hub, "/api/addons", {"url": BASE})
+    assert status == 200 and body["addon"]["configurable"] is True
+
+
+def test_configure_returns_the_page_of_an_installed_addon(
+    hub: addon_hub.AddonHub, net: FakeNet
+) -> None:
+    post = addon_hub.handle_post
+    key = "org.exemplo.sintetico"
+    net.add(BASE, manifest(behaviorHints={"configurable": True}))
+    post(hub, "/api/addons", {"url": BASE})
+    status, body = post(hub, "/api/addons/configure", {"id": key})
+    assert status == 200
+    # Leva a configuração atual: a página abre já preenchida.
+    assert body == {"ok": True, "configure_url": BASE + "/configure"}
+    assert post(hub, "/api/addons/configure", {"id": "nada"})[0] == 404
+    assert post(hub, "/api/addons/configure", {})[0] == 400
+
+    net.add(BASE, manifest())
+    post(hub, "/api/addons/refresh", {"id": key})
+    status, body = post(hub, "/api/addons/configure", {"id": key})
+    assert status == 400 and "não tem página de configuração" in body["error"]
 
 
 def test_control_room_routes_require_the_right_credential(

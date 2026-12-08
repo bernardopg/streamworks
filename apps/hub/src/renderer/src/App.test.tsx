@@ -378,6 +378,34 @@ describe('App', () => {
     expect(window.location.hash).toBe('#/operations')
   })
 
+  it('link de instalação de addon guarda a URL e abre Configurações', async () => {
+    const url = 'https://addon.exemplo.invalid/cfg/manifest.json'
+    window.history.replaceState(null, '', `#/install-addon/${encodeURIComponent(url)}`)
+    render(<App />)
+    expect(await screen.findByText('Settings panel')).toBeInTheDocument()
+    expect(window.location.hash).toBe('#/operations/settings')
+    expect(sessionStorage.getItem('streamworks.pendingAddonUrl')).toBe(url)
+    sessionStorage.clear()
+  })
+
+  it('no Electron, o link streamworks://addon do sistema chega pelo bridge', async () => {
+    const url = 'https://addon.exemplo.invalid/cfg/manifest.json'
+    let notify: () => void = () => undefined
+    const takeAddonLink = vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(url)
+    window.electron = {
+      ...window.electron,
+      takeAddonLink,
+      onAddonLink: (cb: () => void) => { notify = cb; return () => undefined },
+    } as Window['electron']
+    render(<App />)
+    await waitFor(() => expect(takeAddonLink).toHaveBeenCalledTimes(1))
+    expect(window.location.hash).toBe('#/hub')
+    act(() => notify())
+    await waitFor(() => expect(window.location.hash).toBe('#/operations/settings'))
+    expect(sessionStorage.getItem('streamworks.pendingAddonUrl')).toBe(url)
+    sessionStorage.clear()
+  })
+
   it('recarregar numa página de sistema ou numa aba de Operações volta para ela', async () => {
     window.history.replaceState(null, '', '#/operations/debug')
     const { unmount } = render(<App />)

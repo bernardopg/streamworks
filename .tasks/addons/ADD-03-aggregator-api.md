@@ -1,7 +1,7 @@
 ---
 id: ADD-03
 title: "Agregador: catálogo, ficha, streams e legendas de todos os addons"
-status: In Progress
+status: Done
 assignee: bernardopg
 parent: ADD-00
 priority: High
@@ -26,7 +26,7 @@ O aparelho faz um pedido e o servidor consulta os addons habilitados em paralelo
 
 - [x] Com um addon lento e um rápido, a resposta chega no prazo com os streams do rápido e o lento marcado. — `test_slow_addon_does_not_hold_the_answer`.
 - [x] Addon que devolve lixo não derruba a agregação. — `test_streams_are_partial_when_one_addon_fails`.
-- [ ] Contrato das rotas coberto em `tests/test_catalog_contracts.py`, com e sem o cabeçalho do gateway.
+- [x] Contrato das rotas coberto em `tests/test_catalog_contracts.py`, com e sem o cabeçalho do gateway. — `TestAddonRoutesContract`: toda leitura aberta na LAN e só com token de aparelho pelo gateway; escrita só com token de controle ou escopo `addons`.
 
 ## Notas
 
@@ -38,6 +38,9 @@ contrato hoje está em `tests/test_addons.py`, com e sem token de controle.
 Stream `url` para a rede interna volta indisponível (`stream_url_allowed`).
 
 2026-12-08: resta só mover o contrato das rotas para `tests/test_catalog_contracts.py`.
+
+2026-12-08: contrato das rotas em `tests/test_catalog_contracts.py`
+(`TestAddonRoutesContract`), inclusive `POST /api/addons/configure`.
 
 2026-12-08 (validação no homelab): os prazos passaram a 8 s e 12 s. Com 5 s,
 a primeira consulta a um host novo com o resolvedor frio estourava, e seis

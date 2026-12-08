@@ -799,7 +799,8 @@ export interface AddonReport {
   count: number
 }
 
-type AddonResult = { ok: boolean; addon?: AddonRecord; error?: string }
+/** `configure_url`: o addon precisa ser configurado antes (`configurationRequired`). */
+type AddonResult = { ok: boolean; addon?: AddonRecord; error?: string; configure_url?: string }
 
 /** ADD-09: addon que é uma lista do usuário (M3U ou conta Xtream). */
 export interface AddonListInfo {
@@ -846,6 +847,11 @@ export async function removeAddon(id: string): Promise<{ ok: boolean; error?: st
 
 export async function refreshAddon(id: string): Promise<AddonResult> {
   return post('/api/addons/refresh', { id })
+}
+
+/** Página de configuração de um addon instalado (abre no navegador). */
+export async function configureAddon(id: string): Promise<{ ok: boolean; configure_url?: string; error?: string }> {
+  return post('/api/addons/configure', { id })
 }
 
 export async function fetchAddonCatalogs(signal?: AbortSignal): Promise<{ ok: boolean; catalogs: AddonCatalogRow[] }> {
