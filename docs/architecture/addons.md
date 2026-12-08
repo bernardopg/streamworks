@@ -1,9 +1,10 @@
 # Addons: provedores externos de catálogo, streams, legendas e servidores
 
-Estado: **caminho com servidor implementado no Hub** (contrato, registro,
-agregador, tela de Addons e fileiras no Cinema, desde a 1.22.0). Faltam o
-Android, os resolvedores de torrent, as legendas no player e os provedores
-embutidos. As tarefas estão no épico
+Estado: **caminho com servidor implementado** no Hub, no Android e na TV
+(contrato, registro, agregador, tela de Addons, fileiras no Cinema, seletor
+de fontes e legendas, desde a 1.22.0), mais o verificador e o catálogo
+exportado como addon. Faltam os resolvedores de torrent, os provedores
+embutidos e o modo standalone do Android. As tarefas estão no épico
 [ADD-00](../../.tasks/addons/ADD-00-addons-platform.md); o guia de uso é
 [integrations/addons.md](../integrations/addons.md).
 
@@ -130,6 +131,32 @@ Módulos: `src/addon_contract.py` (validação, sem rede), `src/addon_fetch.py`
 (busca com guarda de SSRF), `src/addon_registry.py` (SQLite) e
 `src/addon_hub.py` (agregador e rotas).
 
+## O catálogo como addon (exportador)
+
+O caminho inverso: `src/addon_export.py` responde o protocolo com o catálogo
+publicado, em `GET /addon/<token>/…` (pelo gateway, `/catalog/addon/<token>/…`).
+
+| Recurso | Origem |
+| --- | --- |
+| `manifest.json` | catálogos conforme o que existe: `streamworks-movies`, `streamworks-series` (VOD) e `streamworks-live` (canais), com `search`, `genre` e `skip` |
+| `catalog` | `VodCatalog.movies`/`series` e `ChannelStore.get_channel_groups`, 100 por página |
+| `meta` | filme e série com a ficha do cache TMDB; série com um vídeo por episódio; canal com o grupo |
+| `stream` | a URL do catálogo, com `proxyHeaders` e `notWebReady`; canal entrega uma por variante; episódio repetido no catálogo vira vários streams |
+
+Ids próprios têm o prefixo `streamworks:` (`movie:`, `series:`, `episode:`,
+`tv:`). O recurso `stream` também declara `tt`: quando a ficha de um título
+do VOD tem o id do IMDb, o addon responde nos títulos catalogados por outro
+addon (`tt…` para filme, `tt…:temporada:episódio` para série). A ponte acha a
+chave do título no cache de fichas (`keys_for_imdb`) e os títulos por ela
+(`VodCatalog.titles_matching`).
+
+Autorização: clientes do protocolo não mandam cabeçalho, então o token do
+aparelho vai no caminho e precisa do escopo `catalog`, porque as respostas
+trazem as mesmas URLs de stream de `/api/vod/*`. Fora do gateway vale a regra
+das leituras locais (sem token). O token do caminho nunca entra no log de
+pedidos, a resposta leva `Access-Control-Allow-Origin: *` (a credencial é o
+caminho, não cookie) e gênero adulto não é servido.
+
 ## Segurança
 
 - **SSRF:** o Control Room busca URLs que o usuário digitou. Só `https` (ou
@@ -186,7 +213,7 @@ a lei bloqueiam não ganham contorno no app.
 | 9 | Provedores embutidos: lista M3U, conta Xtream Codes, portal Stalker, guia XMLTV | Android standalone e Control Room | ADD-09 |
 | 10 | Servidores remotos: Jellyfin/Emby, Plex, WebDAV e SMB (NAS) | Control Room e Android | ADD-10 |
 | 11 | Progresso e listas: Trakt/SIMKL e sincronização entre aparelhos | Control Room, Hub, Android | ADD-11 |
-| 12 | SDK e addon de exemplo (o próprio catálogo do StreamWorks como addon) | `tools/addon-sdk/`, docs | ADD-12 |
+| 12 | SDK, addon de exemplo, verificador e o catálogo do StreamWorks como addon | `tools/addon_sdk/`, `src/addon_check.py`, `src/addon_export.py`, docs | ADD-12 |
 | 13 | Ponte com o Kodi: addon de vídeo que consome o StreamWorks | repositório do addon | ADD-13 |
 | 14 | Testes de contrato, fuzzing, E2E e documentação de uso | tudo | ADD-14 |
 

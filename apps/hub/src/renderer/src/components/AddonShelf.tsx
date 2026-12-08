@@ -18,6 +18,8 @@ type Row = Pick<AddonCatalogRow, 'addon' | 'addon_name' | 'type' | 'id' | 'name'
 
 const MAX_ROWS = 12
 const TYPE_LABEL: Record<string, string> = { movie: 'Filme', series: 'Série', channel: 'Canal', tv: 'TV' }
+// Addons repetem o nome da fileira entre tipos ("Popular" de filmes e de séries).
+const ROW_TYPE_LABEL: Record<string, string> = { movie: 'Filmes', series: 'Séries', channel: 'Canais', tv: 'TV' }
 
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -120,7 +122,7 @@ function ShelfRow({ row, initial, onSelect }: { row: Row; initial?: AddonItem[];
     <div className="mb-5">
       <h3 className="mb-2 flex items-baseline gap-2 text-xs font-black uppercase tracking-wider text-ink-200">
         {row.name}
-        <span className="font-normal normal-case tracking-normal text-ink-500">{row.addon_name}</span>
+        <span className="font-normal normal-case tracking-normal text-ink-500">{ROW_TYPE_LABEL[row.type] ?? row.type} · {row.addon_name}</span>
       </h3>
       {error
         ? <p className="flex items-center gap-3 py-3 text-xs text-amber-200/80">{error}<button onClick={() => void load(0)} className="rounded-lg border border-white/15 px-2.5 py-1 text-[11px] font-bold text-ink-100 hover:bg-white/10">Tentar de novo</button></p>
