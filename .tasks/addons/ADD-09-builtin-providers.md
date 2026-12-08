@@ -16,10 +16,10 @@ O que todo player de IPTV aceita: o usuário cola a própria lista ou conta. Ent
 
 ## Passos de implementação
 
-- [ ] Lista M3U por URL ou arquivo, várias ao mesmo tempo, com atualização agendada e `M3uParser` existente.
-- [ ] Conta Xtream Codes (`player_api.php`): ao vivo, filmes, séries, EPG curto e catch-up (`timeshift`).
+- [x] Lista M3U por URL ou arquivo, várias ao mesmo tempo, com atualização agendada e `M3uParser` existente. — servidor: `ListStore.add`/`add_file`, até 8 listas, releitura a cada 12 h (arquivo não se relê). Envio por `POST /api/addons/lists/upload`, gravado em disco aos poucos.
+- [x] Conta Xtream Codes (`player_api.php`): ao vivo, filmes, séries, EPG curto e catch-up (`timeshift`). — lista `m3u_plus`; guia pelo `xmltv.php`; arquivo por `get_live_streams` (`tv_archive`); programas anteriores na ficha do canal, tocando pela URL `timeshift` no fuso do painel (`server_info.time_now`).
 - [ ] Portal Stalker/MAG (MAC + URL), atrás de uma interface própria e desligado até ser testado com um portal sintético.
-- [ ] Guia XMLTV do usuário somado ao guia do servidor; mapeamento por `tvg_id`.
+- [x] Guia XMLTV do usuário somado ao guia do servidor; mapeamento por `tvg_id`. — `ListStore.guide_lookup` (dois índices `hub_guide.GuideIndex`: agora/depois e dias passados dos canais com arquivo); `/api/guide` completa o que o guia do servidor não tem, também pelo id do canal da lista.
 - [ ] Credenciais cifradas no aparelho; no servidor, segredo (CFG-03). URLs com usuário e senha nunca em log. — servidor feito: a URL fica só em `data/addon_lists.db` (0600) e não sai em API, log ou erro. Falta o aparelho (standalone).
 - [ ] Limites para a caixa de 1 GB: listas grandes em streaming, sem carregar tudo em memória. — servidor feito: pico de 1,7 MB de memória na carga, igual com 10 mil, 40 mil e 200 mil entradas (medido em 2026-12-08; `tests/test_addon_lists.py` confere dois tamanhos). Falta o leitor do aparelho.
 
@@ -47,3 +47,10 @@ da lista mostra o resumo ("Lista M3U · 1 canal · 2 filmes · 1 série") e o
 erro da última releitura. Validado no emulador contra um servidor isolado e
 uma lista sintética: lista adicionada pelo app e filme da lista tocando no
 player. A TV continua sem o formulário (lista, habilita e remove).
+
+2026-12-08: envio de arquivo, guia XMLTV das listas e catch-up da conta
+Xtream, no servidor e no Hub. Conferido na PWA com um painel Xtream
+sintético (lista, `player_api.php`, `xmltv.php`, ao vivo e `timeshift` em
+TS): arquivo e conta adicionados, canal ao vivo com "agora/a seguir" no
+player, três programas anteriores na ficha e um deles tocando. Faltam o
+portal Stalker e o modo standalone no aparelho.

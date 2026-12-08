@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   apiArchive,
+  createAddonList,
+  uploadAddonList,
   apiDashboard,
   apiFetch,
   apiKodiInstallAddon,
@@ -98,6 +100,19 @@ describe('api client', () => {
         body: JSON.stringify({ name: 'filters', content: 'linha1\n' }),
       },
     )
+  })
+
+  it('envia a lista como arquivo cru, com nome e guia na consulta', async () => {
+    window.electron = { controlToken: 'secret-token' } as Window['electron']
+    fetchMock.mockResolvedValue(okJson({ ok: true }))
+    const file = new Blob(['#EXTM3U'])
+    await createAddonList({ kind: 'file', name: 'Minha lista', file: file as File, guide: 'https://g.exemplo.invalid/epg.xml' })
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://127.0.0.1:8472/api/addons/lists/upload?name=Minha+lista&guide=https%3A%2F%2Fg.exemplo.invalid%2Fepg.xml',
+      expect.objectContaining({ method: 'POST', body: file, headers: expect.objectContaining({ 'X-IPTV-Control-Token': 'secret-token' }) }),
+    )
+    await uploadAddonList({ name: 'Sem guia', file })
+    expect(fetchMock.mock.calls[1][0]).toBe('http://127.0.0.1:8472/api/addons/lists/upload?name=Sem+guia')
   })
 
   it('propaga somente o token opaco em todos os modos Electron', () => {

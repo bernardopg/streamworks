@@ -259,6 +259,8 @@ class GuideIndex:
         clock: Callable[[], float] = time.time,
         start_thread: Callable[[Callable[[], None]], None] | None = None,
         snapshot_path: Path | None = None,
+        window_before: float = WINDOW_BEFORE_SECONDS,
+        window_after: float = WINDOW_AFTER_SECONDS,
     ) -> None:
         self._urls = urls
         self._wanted_ids = wanted_ids
@@ -272,10 +274,14 @@ class GuideIndex:
         self._built_at = 0.0
         self._refresh_after = REFRESH_SECONDS
         self._snapshot_path = snapshot_path
+        # O guia das listas do usuário guarda dias para trás (catch-up).
+        self._window_before = window_before
+        self._window_after = window_after
         self._snapshot_mtime = 0.0
         self._snapshot_built_at = 0.0
         self._loading = False
         self._errors: list[str] = []
+        self._built = threading.Event()
 
     @staticmethod
     def _daemon_thread(target: Callable[[], None]) -> None:
@@ -335,6 +341,18 @@ class GuideIndex:
                 },
             }
 
+    def wait_ready(self, timeout: float) -> bool:
+        """Espera a primeira montagem terminar; ``True`` se já há índice."""
+        with self._lock:
+            if self._built_at > 0:
+                return True
+        return self._built.wait(timeout)
+
+    def invalidate(self) -> None:
+        """Força remontar no próximo uso (a lista de canais ou de guias mudou)."""
+        with self._lock:
+            self._built_at = 0.0
+
     def ensure_fresh(self) -> None:
         if self._adopt_snapshot():
             return
@@ -380,8 +398,8 @@ class GuideIndex:
                     found = parse_xmltv(
                         _open_guide(raw),
                         wanted or None,
-                        window_start=now - WINDOW_BEFORE_SECONDS,
-                        window_end=now + WINDOW_AFTER_SECONDS,
+                        window_start=now - self._window_before,
+                        window_end=now + self._window_after,
                         wanted_keys=wanted_keys,
                         aliases=aliases,
                     )
@@ -414,6 +432,19 @@ class GuideIndex:
                 )
                 self._loading = False
                 self._errors = errors
+            self._built.set()
+
+    def programmes(self, channel_id: str, start: float, end: float) -> list[Programme]:
+        """Programas de um canal entre ``start`` e ``end`` (para o catch-up)."""
+        channel = channel_id.strip().lower()
+        with self._lock:
+            if channel not in self._programmes:
+                channel = self._aliases.get(guide_key(channel), "")
+            return [
+                item
+                for item in self._programmes.get(channel, [])
+                if item.start >= start and item.stop <= end
+            ]
 
     def lookup(self, ids: Iterable[str]) -> dict[str, dict[str, object]]:
         now = self._clock()

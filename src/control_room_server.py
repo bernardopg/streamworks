@@ -19,6 +19,7 @@ import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import unicodedata
@@ -30,7 +31,15 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.error import HTTPError, URLError
-from urllib.parse import parse_qs, quote, unquote, urlencode, urljoin, urlparse
+from urllib.parse import (
+    ParseResult,
+    parse_qs,
+    quote,
+    unquote,
+    urlencode,
+    urljoin,
+    urlparse,
+)
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -3547,6 +3556,8 @@ _MUTATING_PATHS = {
     "/api/devices/revoke",
     # Instalar, alterar e remover addon: só com o token de controle.
     *_ADDON_POST_PATHS,
+    # Lista por arquivo: corpo grande, só pela LAN com o token do Hub.
+    addon_lists.UPLOAD_PATH,
     *_PIPELINE_ENDPOINTS,
 }
 #: Leituras com dados pessoais (favoritos guardam URLs com credenciais): exigem
@@ -4123,11 +4134,15 @@ def _guide_payload(store: ChannelStore, raw_ids: str) -> dict[str, object]:
     ids = [item for item in raw_ids.split(",") if item.strip()]
     index = _guide_index(store)
     index.ensure_fresh()
-    return {
-        "ok": True,
-        **index.status(),
-        "guide": index.lookup(ids[: hub_guide.MAX_IDS_PER_REQUEST]),
-    }
+    guide = index.lookup(ids[: hub_guide.MAX_IDS_PER_REQUEST])
+    # ADD-09: o que o guia do servidor não cobre vem do guia das listas do
+    # usuário (canais de lista chegam como ``lista:<chave>:tv:<id>``).
+    missing = [
+        item for item in ids[: hub_guide.MAX_IDS_PER_REQUEST] if item not in guide
+    ]
+    if missing and _ADDON_HUB is not None:
+        guide.update(_addon_lists().guide_lookup(missing))
+    return {"ok": True, **index.status(), "guide": guide}
 
 
 def json_response(
@@ -6477,6 +6492,34 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                 content_encoding=encoding,
             )
 
+        def _addon_list_upload(self, parsed: ParseResult, size: int) -> None:
+            """Lista M3U enviada como arquivo, gravada em disco aos poucos."""
+            if size <= 0 or size > addon_lists.LIST_MAX_BYTES:
+                self._body_consumed = size <= 0
+                json_response(
+                    self,
+                    {"ok": False, "error": "envie um arquivo de até 256 MB"},
+                    status=HTTPStatus.REQUEST_ENTITY_TOO_LARGE
+                    if size > 0
+                    else HTTPStatus.BAD_REQUEST,
+                )
+                return
+            query = {key: values[0] for key, values in parse_qs(parsed.query).items()}
+            with tempfile.TemporaryFile() as body:
+                remaining = size
+                while remaining > 0:
+                    chunk = self.rfile.read(min(1024 * 1024, remaining))
+                    if not chunk:
+                        break
+                    body.write(chunk)
+                    remaining -= len(chunk)
+                self._body_consumed = True
+                body.seek(0)
+                status, payload = addon_lists.handle_upload(
+                    _addon_lists(), _addon_hub(), query, body
+                )
+            json_response(self, payload, status=status, cache_control="no-store")
+
         def do_POST(self) -> None:
             if not _request_host_allowed(self):
                 _log_http_event(self, "forbidden", method="POST", reason="host")
@@ -6486,6 +6529,9 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
             if not _authorized_mutation(self, parsed.path):
                 return
             size = int(self.headers.get("Content-Length", "0") or 0)
+            if parsed.path == addon_lists.UPLOAD_PATH:
+                self._addon_list_upload(parsed, size)
+                return
             raw = self.rfile.read(size) if size > 0 else b"{}"
             self._body_consumed = True
             try:

@@ -174,6 +174,9 @@ function AddonTitleDrawer({ item, onClose, onPlay }: { item: AddonItem; onClose:
   const [video, setVideo] = useState<AddonVideo | null>(null)
   const [season, setSeason] = useState<number | null>(null)
   const isSeries = item.type === 'series'
+  // Canal ao vivo; os "vídeos" de um canal são os programas que já passaram
+  // (catch-up da conta Xtream), tocados pela URL de arquivo do painel.
+  const isLive = item.type === 'tv' || item.type === 'channel'
   const shown = meta ?? item
 
   useEffect(() => {
@@ -198,7 +201,8 @@ function AddonTitleDrawer({ item, onClose, onPlay }: { item: AddonItem; onClose:
     return () => controller.abort()
   }, [item])
 
-  const target = isSeries ? video?.id : item.id
+  const target = isSeries ? video?.id : isLive && video ? video.id : item.id
+  const pastShows = isLive ? meta?.videos ?? [] : []
 
   const seasons = useMemo(() => {
     const found = new Set<number>()
@@ -250,17 +254,42 @@ function AddonTitleDrawer({ item, onClose, onPlay }: { item: AddonItem; onClose:
             </div>
           )}
 
+          {pastShows.length > 0 && (
+            <div>
+              <h3 className="mb-2 text-xs font-black uppercase tracking-wider text-ink-200">Programas anteriores</h3>
+              <ul className="max-h-64 space-y-1 overflow-y-auto">
+                <li>
+                  <button onClick={() => setVideo(null)} aria-pressed={video === null} className={`flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm transition ${video === null ? 'bg-violet-400/15 text-white' : 'text-ink-300 hover:bg-white/5'}`}>
+                    <span className="w-20 flex-shrink-0 font-mono text-xs text-emerald-300">Ao vivo</span>
+                    <span className="min-w-0 flex-1 truncate">Agora</span>
+                  </button>
+                </li>
+                {pastShows.map(entry => (
+                  <li key={entry.id}>
+                    <button onClick={() => setVideo(entry)} aria-pressed={video?.id === entry.id} className={`flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm transition ${video?.id === entry.id ? 'bg-violet-400/15 text-white' : 'text-ink-300 hover:bg-white/5'}`}>
+                      <span className="w-20 flex-shrink-0 font-mono text-xs text-ink-500">{airedAt(entry.released)}</span>
+                      <span className="min-w-0 flex-1 truncate">{entry.title}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
           {target && (
             <AddonSources
               key={target}
               type={item.type}
               id={target}
+              heading={isLive ? (video ? 'Programa anterior' : 'Ao vivo') : undefined}
               title={{
                 id: target,
-                name: video && video.season != null && video.episode != null ? `${shown.name} · T${video.season}E${video.episode}` : shown.name,
+                name: video && video.season != null && video.episode != null
+                  ? `${shown.name} · T${video.season}E${video.episode}`
+                  : video && isLive ? `${shown.name} · ${video.title}` : shown.name,
                 poster: shown.poster,
                 genre: shown.genres[0] ?? '',
-                kind: video ? 'episode' : 'movie',
+                kind: video ? 'episode' : isLive ? 'live' : 'movie',
               }}
               series={isSeries ? item.id : undefined}
               onPlay={onPlay}
@@ -270,4 +299,13 @@ function AddonTitleDrawer({ item, onClose, onPlay }: { item: AddonItem; onClose:
       </aside>
     </div>
   )
+}
+
+/** "qua 20:00": dia e hora locais de um programa que já passou. */
+export function airedAt(released: string): string {
+  const date = new Date(released)
+  if (Number.isNaN(date.getTime())) return ''
+  const day = date.toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '')
+  const hour = date.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+  return `${day} ${hour}`
 }
