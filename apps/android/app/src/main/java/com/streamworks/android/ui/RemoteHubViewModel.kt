@@ -19,6 +19,9 @@ import com.streamworks.android.data.InstalledAddon
 import com.streamworks.android.data.MAX_ADDON_ROWS
 import com.streamworks.android.data.addonRef
 import com.streamworks.android.data.registerSubtitles
+import com.streamworks.android.data.subtitlesFor
+import com.streamworks.android.data.AddonBackend
+import com.streamworks.android.addons.LocalAddonBackend
 import com.streamworks.android.data.episodes
 import com.streamworks.android.data.seasons
 import com.streamworks.android.data.toPlaybackGroup
@@ -55,6 +58,10 @@ data class RemoteHubState(
     val addonConfigureNeeded: Boolean = false,
     /** Áudio preferido nos streams de addon: "", "dub" ou "leg". */
     val addonAudio: String = "",
+    /** Sem servidor: addons e listas no aparelho (ADD-05). */
+    val standalone: Boolean = false,
+    /** Standalone: addons e listas podem usar a rede da casa e o tailnet. */
+    val allowLocal: Boolean = false,
 )
 
 class RemoteHubViewModel(app: Application) : AndroidViewModel(app) {
@@ -62,6 +69,8 @@ class RemoteHubViewModel(app: Application) : AndroidViewModel(app) {
     val state = mutable.asStateFlow()
     private val addonPrefs = AddonPreferences(app)
     private var client: RemoteHubClient? = null
+    /** Addons do servidor ou, sem servidor, do próprio aparelho (ADD-05). */
+    private var addonApi: AddonBackend? = null
     private var job: Job? = null
     private var addonRows: List<AddonCatalogRow> = emptyList()
     private var addonMeta: AddonMeta? = null
@@ -71,15 +80,26 @@ class RemoteHubViewModel(app: Application) : AndroidViewModel(app) {
     fun connect(base: String, destination: String) {
         job?.cancel()
         client = null
-        mutable.value = RemoteHubState()
+        addonApi = null
+        addonRows = emptyList()
+        mutable.value = RemoteHubState(addonAudio = addonPrefs.audio)
         if (base.isBlank()) {
-            mutable.value = mutable.value.copy(error = "Configure o servidor em Conexões para ver o Cinema e as Estatísticas.")
+            // Standalone: os addons e as listas ficam no aparelho; VOD do
+            // servidor e estatísticas não existem sem servidor.
+            addonApi = LocalAddonBackend.get(getApplication())
+            mutable.value = mutable.value.copy(standalone = true, kind = "addons", allowLocal = addonPrefs.allowLocal)
+            when (destination) {
+                "stats" -> mutable.value = mutable.value.copy(error = "Configure o servidor em Conexões para ver as Estatísticas.")
+                "addons" -> loadAddons()
+                else -> { mutable.value = mutable.value.copy(hasAddons = true); load("addons") }
+            }
             return
         }
         // Mesmo bearer do catálogo: pelo gateway, VOD e estatísticas exigem a credencial do aparelho.
         val store = CatalogCredentialStore(getApplication())
         client = try { RemoteHubClient(base) { store.bearerToken() } }
         catch (_: Exception) { mutable.value = mutable.value.copy(error = "Endereço do servidor inválido"); return }
+        addonApi = client
         when (destination) {
             "stats" -> loadStats()
             "addons" -> loadAddons()
@@ -88,7 +108,7 @@ class RemoteHubViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun loadAddons() {
-        val api = client ?: return
+        val api = addonApi ?: return
         job?.cancel()
         mutable.value = state.value.copy(loading = true, error = null)
         job = viewModelScope.launch {
@@ -101,8 +121,8 @@ class RemoteHubViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Uma escrita de gestão, seguida da lista atualizada; a falha vira aviso na tela. */
-    private fun manageAddons(done: String, action: suspend (RemoteHubClient) -> Unit) {
-        val api = client ?: return
+    private fun manageAddons(done: String, action: suspend (AddonBackend) -> Unit) {
+        val api = addonApi ?: return
         if (state.value.addonBusy) return
         mutable.value = state.value.copy(addonBusy = true, addonNotice = null, addonConfigureUrl = null)
         viewModelScope.launch {
@@ -123,7 +143,7 @@ class RemoteHubViewModel(app: Application) : AndroidViewModel(app) {
     fun installAddon(url: String) = manageAddons("Addon instalado.") { it.addonInstall(url) }
     /** Busca a página de configuração de um addon instalado para abrir no navegador. */
     fun configureAddon(id: String) {
-        val api = client ?: return
+        val api = addonApi ?: return
         if (state.value.addonBusy) return
         mutable.value = state.value.copy(addonBusy = true, addonNotice = null, addonConfigureUrl = null)
         viewModelScope.launch {
@@ -148,7 +168,7 @@ class RemoteHubViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Servidor sem addons, ou anterior à 1.22, só não mostra a aba. */
     private fun discoverAddons() {
-        val api = client ?: return
+        val api = addonApi ?: return
         viewModelScope.launch {
             val rows = try { api.addonCatalogs().catalogs } catch (error: CancellationException) { throw error } catch (_: Exception) { emptyList() }
             addonRows = rows
@@ -156,8 +176,9 @@ class RemoteHubViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
     fun disconnect() { job?.cancel(); job = null }
-    fun load(kind: String = state.value.kind, query: String = state.value.query, offset: Int = 0) {
-        val api = client ?: return
+    fun load(requested: String = state.value.kind, query: String = state.value.query, offset: Int = 0) {
+        val api = addonApi ?: return
+        val kind = if (client == null) "addons" else requested
         job?.cancel()
         addonMeta = null
         mutable.value = state.value.copy(kind = kind, query = query, offset = offset, series = null, seasons = emptyList(), items = emptyList(), total = 0, loading = true, error = null, notice = null)
@@ -166,10 +187,12 @@ class RemoteHubViewModel(app: Application) : AndroidViewModel(app) {
                 if (kind == "addons") {
                     val items = addonTitles(api, query)
                     mutable.value = state.value.copy(items = items, total = items.size, loading = false,
-                        message = if (items.isEmpty() && query.isBlank()) "Os addons do servidor não responderam agora." else null)
+                        message = if (items.isNotEmpty() || query.isNotBlank()) null
+                            else if (state.value.standalone) "Instale um addon ou adicione sua lista em Addons, no menu."
+                            else "Os addons do servidor não responderam agora.")
                     return@launch
                 }
-                val page = api.titles(kind, query, offset)
+                val page = (client ?: return@launch).titles(kind, query, offset)
                 mutable.value = state.value.copy(items = withoutRepeatedTitles(emptyList(), page.items), total = page.total, loading = false,
                     message = if (!page.available) "O servidor ainda não publicou um catálogo VOD." else null)
             } catch (error: CancellationException) { throw error }
@@ -195,9 +218,10 @@ class RemoteHubViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
     /** Fileiras dos addons numa grade só; com busca, o que cada addon achou. */
-    private suspend fun addonTitles(api: RemoteHubClient, query: String): List<VodTitle> = kotlinx.coroutines.coroutineScope {
+    private suspend fun addonTitles(api: AddonBackend, query: String): List<VodTitle> = kotlinx.coroutines.coroutineScope {
         val found = if (query.trim().length >= 2) api.addonSearch(query).rows.flatMap { it.items }
-        else addonRows.filter { !it.search_only }.take(MAX_ADDON_ROWS)
+        // Standalone não passa por discoverAddons: as fileiras vêm aqui.
+        else addonRows.ifEmpty { api.addonCatalogs().catalogs.also { addonRows = it } }.filter { !it.search_only }.take(MAX_ADDON_ROWS)
             // Um addon fora do ar não derruba os outros: a fileira dele vem vazia.
             .map { row -> async { try { api.addonCatalog(row).items } catch (error: CancellationException) { throw error } catch (_: Exception) { emptyList() } } }
             .awaitAll().flatten()
@@ -209,7 +233,7 @@ class RemoteHubViewModel(app: Application) : AndroidViewModel(app) {
      * como fontes do mesmo título (troca e queda automática já são do player).
      */
     fun playAddon(item: VodTitle, name: String, onReady: (ChannelGroup) -> Unit) {
-        val api = client ?: return
+        val api = addonApi ?: return
         val (type, id) = item.addonRef() ?: return
         resolveJob?.cancel()
         mutable.value = state.value.copy(resolving = true, notice = null)
@@ -224,7 +248,8 @@ class RemoteHubViewModel(app: Application) : AndroidViewModel(app) {
                 if (group != null) {
                     // Sem legendas o título toca do mesmo jeito.
                     val shared = try { api.addonSubtitles(type, id) } catch (error: CancellationException) { throw error } catch (_: Exception) { emptyList() }
-                    streams.registerSubtitles(group, shared, api::subtitleProxyUrl)
+                    val tracks = try { api.subtitleTracks(streams.subtitlesFor(group, shared)) } catch (error: CancellationException) { throw error } catch (_: Exception) { emptyMap() }
+                    streams.registerSubtitles(group, shared, tracks::get)
                 }
                 mutable.value = state.value.copy(resolving = false, notice = if (group == null) streams.unplayableReason() else null)
                 group?.let(onReady)
@@ -236,6 +261,12 @@ class RemoteHubViewModel(app: Application) : AndroidViewModel(app) {
     }
     fun clearNotice() { resolveJob?.cancel(); mutable.value = state.value.copy(resolving = false, notice = null) }
 
+    /** Standalone: liberar addons, listas e streams na rede da casa e no tailnet. */
+    fun setAllowLocal(value: Boolean) {
+        addonPrefs.allowLocal = value
+        mutable.value = state.value.copy(allowLocal = addonPrefs.allowLocal)
+    }
+
     /** ADD-06: áudio preferido nos streams de addon ("", "dub" ou "leg"). */
     fun setAddonAudio(value: String) {
         addonPrefs.audio = value
@@ -243,7 +274,7 @@ class RemoteHubViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun episodes(series: VodTitle, season: Int? = null) {
-        val api = client ?: return
+        val api = addonApi ?: return
         job?.cancel()
         mutable.value = state.value.copy(series = series, season = season, items = emptyList(), loading = true, error = null)
         job = viewModelScope.launch {
@@ -259,7 +290,7 @@ class RemoteHubViewModel(app: Application) : AndroidViewModel(app) {
                         message = if (items.isEmpty()) "O addon não listou episódios desta série." else null)
                     return@launch
                 }
-                val result = api.episodes(series.id, season)
+                val result = (client ?: return@launch).episodes(series.id, season)
                 mutable.value = state.value.copy(items = result.items, seasons = result.seasons, total = result.items.size, loading = false)
             } catch (error: CancellationException) { throw error }
             catch (error: Exception) { failed(error) }

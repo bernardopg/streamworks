@@ -93,7 +93,7 @@ internal fun AddonsScreen(state: RemoteHubState, vm: RemoteHubViewModel, onClose
         ScreenHeader(
             "Addons",
             if (state.addons.isEmpty()) "Catálogos, streams e legendas de serviços que você instala"
-            else if (state.addons.size == 1) "1 addon no servidor" else "${state.addons.size} addons no servidor",
+            else (if (state.addons.size == 1) "1 addon" else "${state.addons.size} addons") + if (state.standalone) " neste aparelho" else " no servidor",
             onClose,
             backFocus,
         )
@@ -103,7 +103,9 @@ internal fun AddonsScreen(state: RemoteHubState, vm: RemoteHubViewModel, onClose
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.widthIn(max = 760.dp)) {
                     Text(
-                        "O StreamWorks não distribui nem recomenda addons. O que um addon entrega é responsabilidade de quem o instalou. O addon vê o endereço IP do servidor e o título consultado.",
+                        "O StreamWorks não distribui nem recomenda addons. O que um addon entrega é responsabilidade de quem o instalou. " +
+                            if (state.standalone) "Sem servidor, o addon vê o endereço IP deste aparelho e o título consultado."
+                            else "O addon vê o endereço IP do servidor e o título consultado.",
                         color = SW.TextMuted, style = MaterialTheme.typography.bodySmall,
                     )
                     // ADD-06: vale para a ordem dos streams em todo título de addon.
@@ -119,7 +121,7 @@ internal fun AddonsScreen(state: RemoteHubState, vm: RemoteHubViewModel, onClose
                             "Este aparelho só lê os addons. Para instalar ou remover por aqui, emita o token dele no Hub (Configurações → Aparelhos) com a opção de addons.",
                             color = SW.TextSecondary, style = MaterialTheme.typography.bodyMedium,
                         )
-                        tv -> Text(
+                        tv && !state.standalone -> Text(
                             "Para instalar, use o celular ou o Hub: o addon aparece aqui na hora, porque fica no servidor.",
                             color = SW.TextSecondary, style = MaterialTheme.typography.bodyMedium,
                         )
@@ -138,6 +140,17 @@ internal fun AddonsScreen(state: RemoteHubState, vm: RemoteHubViewModel, onClose
                                 primary = true,
                             ) { vm.installAddon(url); url = "" }
                             ListForm(state, vm)
+                            if (state.standalone) {
+                                // Sem servidor no meio, o aparelho fala direto com o addon e a lista.
+                                Text(
+                                    "Sem servidor: addons, listas e senhas ficam neste aparelho, cifrados. Rede da casa e tailnet ficam bloqueadas até você liberar.",
+                                    color = SW.TextMuted, style = MaterialTheme.typography.bodySmall,
+                                )
+                                AddonAction(
+                                    if (state.allowLocal) "Rede local liberada" else "Liberar rede local",
+                                    enabled = true, primary = state.allowLocal,
+                                ) { vm.setAllowLocal(!state.allowLocal) }
+                            }
                         }
                     }
                     state.addonNotice?.let { Text(it, color = SW.VioletSoft, style = MaterialTheme.typography.bodyMedium) }
@@ -153,7 +166,7 @@ internal fun AddonsScreen(state: RemoteHubState, vm: RemoteHubViewModel, onClose
                         }
                     }
                     if (state.error == null && !state.loading && state.addons.isEmpty()) {
-                        Text("Nenhum addon instalado no servidor.", color = SW.TextSecondary, style = MaterialTheme.typography.titleSmall)
+                        Text(if (state.standalone) "Nenhum addon instalado neste aparelho." else "Nenhum addon instalado no servidor.", color = SW.TextSecondary, style = MaterialTheme.typography.titleSmall)
                     }
                 }
             }

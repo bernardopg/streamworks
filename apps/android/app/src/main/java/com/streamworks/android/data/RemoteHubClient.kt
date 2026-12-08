@@ -41,7 +41,7 @@ data class VodEpisodes(val ok: Boolean = false, val available: Boolean = false, 
  */
 private const val ADDON_MAX_BYTES = 4 * 1024 * 1024
 
-class RemoteHubClient(base: String, private val catalogToken: () -> String = { "" }) {
+class RemoteHubClient(base: String, private val catalogToken: () -> String = { "" }) : AddonBackend {
     private val baseUrl = ControlRoomEndpoint.normalize(base, allowCleartext = true).getOrThrow().toHttpUrl()
     private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true }
     private val client = OkHttpClient.Builder().callTimeout(20, TimeUnit.SECONDS)
@@ -113,27 +113,27 @@ class RemoteHubClient(base: String, private val catalogToken: () -> String = { "
         require(value.isNotBlank() && value.length <= 256 && '/' !in value && value.none { it.isISOControl() }) { "$what de addon inválido" }
 
     /** Fileiras que os addons instalados no servidor oferecem. Servidor antigo responde 404. */
-    suspend fun addonCatalogs(): AddonCatalogs =
+    override suspend fun addonCatalogs(): AddonCatalogs =
         json.decodeFromString(request("api/addons/catalogs", maxBytes = ADDON_MAX_BYTES))
 
-    suspend fun addonCatalog(row: AddonCatalogRow): AddonPage {
+    override suspend fun addonCatalog(row: AddonCatalogRow): AddonPage {
         listOf(row.addon to "Id", row.type to "Tipo", row.id to "Catálogo").forEach { (value, what) -> requireAddonPart(value, what) }
         // `ok: false` aqui é "este addon falhou", não erro do servidor: a fileira some.
         return json.decodeFromString(request("api/addons/catalog", maxBytes = ADDON_MAX_BYTES, checkOk = false, segments = listOf(row.addon, row.type, row.id)))
     }
 
-    suspend fun addonSearch(query: String): AddonSearch {
+    override suspend fun addonSearch(query: String): AddonSearch {
         require(query.trim().length in 2..200) { "Busca curta demais" }
         return json.decodeFromString(request("api/addons/search", mapOf("q" to query.trim()), maxBytes = ADDON_MAX_BYTES))
     }
 
-    suspend fun addonMeta(type: String, id: String): AddonMeta? {
+    override suspend fun addonMeta(type: String, id: String): AddonMeta? {
         requireAddonPart(type, "Tipo"); requireAddonPart(id, "Id")
         return json.decodeFromString<AddonMetaEnvelope>(request("api/addons/meta", maxBytes = ADDON_MAX_BYTES, checkOk = false, segments = listOf(type, id))).meta
     }
 
     /** `audio` (`dub`/`leg`) e `binge` (grupo do episódio anterior) mudam só a ordem. */
-    suspend fun addonStreams(type: String, id: String, audio: String = "", binge: String = ""): List<AddonStream> {
+    override suspend fun addonStreams(type: String, id: String, audio: String, binge: String): List<AddonStream> {
         requireAddonPart(type, "Tipo"); requireAddonPart(id, "Id")
         val params = buildMap {
             if (audio in setOf("dub", "leg")) put("audio", audio)
@@ -143,14 +143,14 @@ class RemoteHubClient(base: String, private val catalogToken: () -> String = { "
     }
 
     /** Addons instalados no servidor e se este aparelho pode geri-los. */
-    suspend fun addonsInstalled(): AddonsInstalled =
+    override suspend fun addonsInstalled(): AddonsInstalled =
         json.decodeFromString(request("api/addons", maxBytes = ADDON_MAX_BYTES))
 
     private fun jsonBody(vararg pairs: Pair<String, kotlinx.serialization.json.JsonElement>): String =
         JsonObject(mapOf(*pairs)).toString()
 
     /** Instala pelo servidor. Exige o escopo "addons" na credencial do aparelho. */
-    suspend fun addonInstall(url: String) {
+    override suspend fun addonInstall(url: String) {
         require(looksLikeAddonUrl(url)) { "Cole a URL do manifesto do addon (https://…/manifest.json)" }
         val answer = json.decodeFromString<JsonObject>(
             request("api/addons", body = jsonBody("url" to kotlinx.serialization.json.JsonPrimitive(url.trim())), checkOk = false),
@@ -164,7 +164,7 @@ class RemoteHubClient(base: String, private val catalogToken: () -> String = { "
     }
 
     /** Página de configuração de um addon instalado (leva a configuração atual). */
-    suspend fun addonConfigure(id: String): String {
+    override suspend fun addonConfigure(id: String): String {
         requireAddonPart(id, "Id")
         val answer = json.decodeFromString<JsonObject>(
             request("api/addons/configure", body = jsonBody("id" to kotlinx.serialization.json.JsonPrimitive(id))),
@@ -178,7 +178,7 @@ class RemoteHubClient(base: String, private val catalogToken: () -> String = { "
         }
 
     /** ADD-09: lista M3U do usuário. O servidor a baixa e a instala como addon. */
-    suspend fun addonListCreate(name: String, url: String) {
+    override suspend fun addonListCreate(name: String, url: String) {
         require(name.trim().length in 1..60) { "Dê um nome à lista" }
         require(looksLikeListUrl(url)) { "Cole a URL da lista (http://… ou https://…)" }
         request(
@@ -192,7 +192,7 @@ class RemoteHubClient(base: String, private val catalogToken: () -> String = { "
     }
 
     /** ADD-09: conta Xtream. A senha vai como digitada; o servidor monta a lista da conta. */
-    suspend fun addonAccountCreate(name: String, server: String, username: String, password: String) {
+    override suspend fun addonAccountCreate(name: String, server: String, username: String, password: String) {
         require(name.trim().length in 1..60) { "Dê um nome à conta" }
         require(looksLikeListUrl(server)) { "Informe o servidor da conta (http://servidor:porta)" }
         require(username.isNotBlank() && password.isNotEmpty()) { "Informe usuário e senha da conta" }
@@ -208,21 +208,24 @@ class RemoteHubClient(base: String, private val catalogToken: () -> String = { "
         )
     }
 
-    suspend fun addonSetEnabled(id: String, enabled: Boolean) {
+    override suspend fun addonSetEnabled(id: String, enabled: Boolean) {
         requireAddonPart(id, "Id")
         request("api/addons/update", body = jsonBody("id" to kotlinx.serialization.json.JsonPrimitive(id), "enabled" to kotlinx.serialization.json.JsonPrimitive(enabled)))
     }
 
-    suspend fun addonRemove(id: String) {
+    override suspend fun addonRemove(id: String) {
         requireAddonPart(id, "Id")
         request("api/addons/remove", body = jsonBody("id" to kotlinx.serialization.json.JsonPrimitive(id)))
     }
 
     /** Legendas que os addons de legenda têm para o título; servidor antigo responde 404. */
-    suspend fun addonSubtitles(type: String, id: String): List<AddonSubtitle> {
+    override suspend fun addonSubtitles(type: String, id: String): List<AddonSubtitle> {
         requireAddonPart(type, "Tipo"); requireAddonPart(id, "Id")
         return json.decodeFromString<AddonSubtitles>(request("api/addons/subtitles", maxBytes = ADDON_MAX_BYTES, segments = listOf(type, id))).subtitles
     }
+
+    override suspend fun subtitleTracks(originals: List<AddonSubtitle>): Map<String, String> =
+        originals.associate { it.url to subtitleProxyUrl(it.url) }
 
     /** URL do proxy que entrega em WebVTT uma legenda que o servidor listou. */
     fun subtitleProxyUrl(original: String): String =

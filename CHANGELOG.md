@@ -9,6 +9,10 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Adicionado
 
+- Android sem servidor: addons, listas M3U e contas Xtream instalados no
+  próprio aparelho, com a URL e a senha cifradas pelo Keystore, a rede da casa
+  bloqueada até o usuário liberar e as legendas de addon baixadas para o cache
+  em UTF-8.
 - Listas do usuário: envio de arquivo `.m3u` pelo Hub, guia XMLTV (o
   `url-tvg` da lista, um endereço informado ou o `xmltv.php` da conta Xtream)
   somado ao guia do servidor, e programas anteriores (catch-up) dos canais

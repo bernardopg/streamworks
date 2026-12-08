@@ -28,6 +28,7 @@ import androidx.media3.extractor.text.SubtitleExtractor
 import com.streamworks.android.data.CatalogCredentialStore
 import com.streamworks.android.data.ControlRoomEndpoint
 import com.streamworks.android.data.ExternalSubtitle
+import com.streamworks.android.addons.LocalAddonBackend
 import com.streamworks.android.data.validatedHttpToken
 import androidx.media3.session.MediaSession
 import okhttp3.OkHttpClient
@@ -329,15 +330,19 @@ class PlaybackController(context: Context) {
         val server = ControlRoomEndpoint(appContext).url.value
         val token = runCatching { validatedHttpToken(CatalogCredentialStore(appContext).bearerToken()) }.getOrDefault("")
         val parsers = DefaultSubtitleParserFactory()
-        val sources = subtitles.filter { StreamHeaders.sameOrigin(server, it.url) }.map { subtitle ->
+        // Standalone (ADD-05): a legenda já foi baixada, em UTF-8, para o cache do app.
+        val cached = java.io.File(appContext.cacheDir, LocalAddonBackend.SUBTITLE_DIR).toURI().toString()
+        val sources = subtitles.filter { StreamHeaders.sameOrigin(server, it.url) || it.url.startsWith(cached) }.map { subtitle ->
+            val local = subtitle.url.startsWith(cached)
             val format = Format.Builder()
-                .setSampleMimeType(MimeTypes.TEXT_VTT)
+                .setSampleMimeType(if (local && subtitle.url.endsWith(".srt")) MimeTypes.APPLICATION_SUBRIP else MimeTypes.TEXT_VTT)
                 .setLanguage(subtitle.lang)
                 .setLabel(subtitle.label)
                 .build()
             val http = OkHttpDataSource.Factory(okHttp).setUserAgent(UA)
             if (token.isNotBlank()) http.setDefaultRequestProperties(mapOf("Authorization" to "Bearer $token"))
-            ProgressiveMediaSource.Factory(http, ExtractorsFactory { arrayOf(SubtitleExtractor(parsers.create(format), format)) })
+            val source: androidx.media3.datasource.DataSource.Factory = if (local) androidx.media3.datasource.FileDataSource.Factory() else http
+            ProgressiveMediaSource.Factory(source, ExtractorsFactory { arrayOf(SubtitleExtractor(parsers.create(format), format)) })
                 .createMediaSource(MediaItem.fromUri(subtitle.url))
         }
         return if (sources.isEmpty()) main else MergingMediaSource(main, *sources.toTypedArray())
