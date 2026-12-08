@@ -1,0 +1,1 @@
+StreamWorks 1.22.1 makes add-ons steadier: a burst of slow answers no longer pauses a healthy add-on, and the server reaches add-ons faster on networks with slow IPv6.
