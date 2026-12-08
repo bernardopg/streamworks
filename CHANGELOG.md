@@ -7,6 +7,13 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Adicionado
+
+- `streamworks addons check <url>` (e `python src/addon_registry.py check`):
+  confere um addon sem instalar. Diz se ele instalaria, o que o StreamWorks
+  ignora nele e, com uma amostra de cada recurso, quantos itens foram
+  aceitos.
+
 ## [1.22.1] - 2026-12-08
 
 ### Corrigido

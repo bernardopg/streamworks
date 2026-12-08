@@ -1364,6 +1364,133 @@ def test_database_from_the_first_release_is_migrated(tmp_path: Path) -> None:
     assert registry.public_list()[0]["health"] == "degraded"
 
 
+def test_check_reports_what_the_app_accepts_and_ignores(
+    net: FakeNet, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import addon_check
+
+    document = manifest(
+        logo="http://addon.exemplo.invalid/logo.png",
+        types=["movie", "series", "podcast"],
+        resources=["catalog", "meta", "stream", "subtitles", "addon_catalog"],
+        behaviorHints={"adult": True, "p2p": True, "configurationRequired": True},
+    )
+    document["catalogs"].append(
+        {
+            "type": "movie",
+            "id": "agenda",
+            "extra": [{"name": "dia", "isRequired": True}],
+        }
+    )
+    net.add(
+        BASE,
+        document,
+        **{
+            "catalog/movie/destaques.json": {
+                "metas": [
+                    {"id": "sx:1", "type": "movie", "name": "Filme Um"},
+                    {"id": "a/b", "type": "movie", "name": "Id inválido"},
+                ]
+            },
+            "meta/movie/sx:1.json": {
+                "meta": {"id": "sx:1", "type": "movie", "name": "Filme Um"}
+            },
+            "stream/movie/sx:1.json": {
+                "streams": [
+                    {"infoHash": "ABCDEF0123456789ABCDEF0123456789ABCDEF01"},
+                    {"externalUrl": "https://loja.exemplo.invalid/t"},
+                    {"url": "javascript:alert(1)"},
+                ]
+            },
+            "subtitles/movie/sx:1.json": b"isto nao e json",
+        },
+    )
+
+    report = addon_check.check_addon(f"{BASE}/manifest.json", fetch=net)
+
+    assert report["ok"] is True and report["id"] == "org.exemplo.sintetico"
+    assert report["catalogs"] == 2
+    assert report["notes"] == [
+        "recursos ignorados: addon_catalog",
+        "tipos ignorados: podcast",
+        "1 catálogo(s) ignorado(s): tipo desconhecido ou parâmetro obrigatório "
+        "que o app não preenche",
+        "logo ignorado: só https",
+        "marcado como adulto: fica oculto até o dono liberar",
+        "declara P2P: torrents não tocam sem um resolvedor",
+        "exige configuração: instale a URL que o site do addon gera",
+        "nenhum stream toca no app: só torrent ou link externo",
+    ]
+    checks = {entry["resource"]: entry for entry in report["checks"]}
+    assert checks["catalog"]["detail"] == "1 de 2 item(ns) aceito(s)"
+    assert checks["meta"] == {
+        "resource": "meta",
+        "target": "movie/sx:1",
+        "status": "ok",
+        "detail": "0 episódio(s)",
+    }
+    assert checks["stream"]["kinds"] == {"infoHash": 1, "externalUrl": 1}
+    assert checks["stream"]["detail"] == "2 de 3 item(ns) aceito(s)"
+    assert checks["subtitles"]["status"] == "falhou"
+    assert SECRET not in json.dumps(report)
+
+    # Addon que não instalaria: o motivo, em pt-BR, e nenhum outro pedido.
+    assert addon_check.check_addon("ftp://x", fetch=net) == {
+        "ok": False,
+        "notes": [],
+        "checks": [],
+        "error": "a URL do addon precisa começar com https://",
+    }
+    missing = addon_check.check_addon("https://outro.exemplo.invalid", fetch=net)
+    assert missing["ok"] is False and missing["error"] == "o addon respondeu HTTP 404"
+
+    # Só catálogos de busca, catálogo vazio e ficha ausente.
+    search_only = "https://busca.exemplo.invalid"
+    net.add(search_only, manifest(catalogs=[document["catalogs"][1]]))
+    notes = addon_check.check_addon(search_only, fetch=net)["notes"]
+    assert notes == [
+        "todos os catálogos pedem busca: nenhuma fileira",
+        "sem título de amostra: ficha, streams e legendas não foram testados",
+    ]
+    empty = "https://vazio.exemplo.invalid"
+    net.add(
+        empty,
+        manifest(resources=["catalog", "meta"]),
+        **{
+            "catalog/movie/destaques.json": {"metas": []},
+        },
+    )
+    report = addon_check.check_addon(empty, fetch=net)
+    assert report["checks"][0]["status"] == "vazio"
+    only_meta = "https://ficha.exemplo.invalid"
+    net.add(
+        only_meta,
+        manifest(resources=["catalog", "meta"]),
+        **{
+            "catalog/movie/destaques.json": {
+                "metas": [{"id": "sx:1", "type": "movie", "name": "Filme Um"}]
+            },
+            "meta/movie/sx:1.json": {"meta": None},
+            "catalog/movie/destaques2.json": b"\xff",
+        },
+    )
+    report = addon_check.check_addon(only_meta, fetch=net)
+    assert [entry["status"] for entry in report["checks"]] == ["ok", "vazio"]
+    assert (
+        addon_check._raw_object(b"\xff") == {} and addon_check._raw_object(b"[]") == {}
+    )
+
+    # Pela linha de comando: sai 0 quando instalaria, 1 quando não.
+    monkeypatch.setattr(addon_check.addon_fetch, "fetch", net)
+    monkeypatch.setattr(addon_check.check_addon, "__kwdefaults__", {"fetch": net})
+    assert addon_registry.main(["check", BASE]) == 0
+    assert json.loads(capsys.readouterr().out)["id"] == "org.exemplo.sintetico"
+    assert addon_registry.main(["check", "ftp://x"]) == 1
+    assert json.loads(capsys.readouterr().out)["ok"] is False
+    args = argparse.Namespace(action="check", target=BASE)
+    assert iptv_ops._cmd_addons(args)["id"] == "org.exemplo.sintetico"
+
+
 def test_addon_hub_is_built_once_per_data_dir(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

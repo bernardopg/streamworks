@@ -379,9 +379,10 @@ def main(argv: list[str] | None = None) -> int:
         prog="addon_registry", description="Addons instalados neste servidor."
     )
     parser.add_argument(
-        "action", choices=["list", "add", "remove", "enable", "disable", "refresh"]
+        "action",
+        choices=["list", "add", "remove", "enable", "disable", "refresh", "check"],
     )
-    parser.add_argument("target", nargs="?", default="", help="URL (add) ou id")
+    parser.add_argument("target", nargs="?", default="", help="URL (add, check) ou id")
     parser.add_argument(
         "--data-dir",
         type=Path,
@@ -389,6 +390,13 @@ def main(argv: list[str] | None = None) -> int:
         help="diretório de dados do servidor (padrão: data/ do checkout)",
     )
     args = parser.parse_args(argv)
+    if args.action == "check":
+        # Só confere: nada é gravado e o addon não é instalado.
+        import addon_check
+
+        report = addon_check.check_addon(args.target)
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+        return 0 if report["ok"] else 1
     registry = AddonRegistry(args.data_dir)
     try:
         result: Any
