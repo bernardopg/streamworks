@@ -78,6 +78,7 @@ from iptv_vod_metadata import enrich_from_env  # noqa: E402
 from iptv_source_triage import format_summary, run_source_triage  # noqa: E402
 from iptv_report_archive import report_series  # noqa: E402
 import device_tokens  # noqa: E402
+import addon_check  # noqa: E402
 from addon_contract import AddonContractError  # noqa: E402
 from addon_registry import AddonNotFound, AddonRegistry  # noqa: E402
 from iptv_pipeline import (  # noqa: E402
@@ -1475,6 +1476,8 @@ def _cmd_source_triage(args: argparse.Namespace) -> dict[str, Any] | str:
 
 def _cmd_addons(args: argparse.Namespace) -> dict[str, Any]:
     """ADD-02: instala, lista e altera addons no registro do servidor."""
+    if args.action == "check":
+        return addon_check.check_addon(args.target or "")
     registry = AddonRegistry(DATA_DIR)
     try:
         if args.action == "add":
@@ -2140,9 +2143,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="ADD-02: addons instalados por URL (protocolo do Stremio)",
     )
     p.add_argument(
-        "action", choices=["list", "add", "remove", "enable", "disable", "refresh"]
+        "action",
+        choices=["list", "add", "remove", "enable", "disable", "refresh", "check"],
     )
-    p.add_argument("target", nargs="?", help="URL do addon (add) ou id (demais)")
+    p.add_argument("target", nargs="?", help="URL do addon (add, check) ou id (demais)")
     p.set_defaults(func=_cmd_addons)
 
     p = sub.add_parser(

@@ -121,6 +121,21 @@ STREAMWORKS_ADDON_ALLOWED_HOSTS="nas.lan 192.168.0.20"
 A mesma lista libera os streams que esse addon entrega para a sonda e o
 proxy do player.
 
+## Conferir um addon
+
+Antes de instalar, ou para entender por que um addon não mostra o que devia:
+
+```bash
+streamworks addons check https://addon.exemplo/manifest.json
+# no contêiner de publicação:
+docker compose exec control-room python src/addon_registry.py check https://addon.exemplo/manifest.json
+```
+
+O relatório diz se o addon instalaria, o que o StreamWorks ignora nele
+(recursos, tipos e catálogos que o app não usa, logo fora de `https`) e, com
+uma amostra de cada recurso, quantos itens o addon mandou e quantos foram
+aceitos. Nada é gravado: o addon não é instalado.
+
 ## Escrever um addon
 
 [`tools/addon_sdk/example_addon.py`](../../tools/addon_sdk/example_addon.py)
