@@ -442,9 +442,9 @@ class _AddonHandler(BaseHTTPRequestHandler):
         if self.path.startswith("/to/"):
             # Outro host e outra porta: um salto para fora desta origem.
             self.send_response(307)
-            self.send_header(
-                "Location", f"http://localhost:{self.path[4:]}/manifest.json"
-            )
+            # Só dígitos entram no cabeçalho: nada do pedido vai cru para ele.
+            port = int(self.path[4:])
+            self.send_header("Location", f"http://localhost:{port}/manifest.json")
             self.send_header("Content-Length", "0")
             self.end_headers()
             return
