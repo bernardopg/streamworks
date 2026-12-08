@@ -144,7 +144,7 @@ Módulos: `src/addon_contract.py` (validação, sem rede), `src/addon_fetch.py`
 - **Stream para a rede interna:** o player pede ao servidor para sondar e, às
   vezes, retransmitir o stream. Um stream `url` cujo host não é público nem
   liberado volta como indisponível e não entra na lista da sonda e do proxy.
-- **Limites:** prazo por addon (5 s catálogo, 10 s streams), tamanho por
+- **Limites:** prazo por addon (8 s catálogo, 12 s streams), tamanho por
   resposta (256 KiB manifesto, 2 MiB demais), no máximo 32 addons, 500 itens por
   página, 200 streams por título.
 - **Sem execução:** nada de `eval`, WebView com a página do addon ou HTML do

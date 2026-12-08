@@ -6,7 +6,12 @@ banco (arquivo 0600) e nunca sai por :meth:`AddonRegistry.list`, por log ou por
 mensagem de erro.
 
 Saúde: cinco falhas seguidas tiram o addon das agregações por 15 minutos
-(circuito). Uma resposta boa zera a contagem.
+(circuito). Uma resposta boa zera a contagem. Falhas no mesmo meio minuto
+contam como uma: uma tela pede várias fileiras de uma vez, e um DNS lento
+derrubava todas juntas, pausando um addon saudável (homelab, 2026-12-08).
+
+Linha de comando sem dependências, para o contêiner do servidor, que não tem
+o pipeline instalado: ``python src/addon_registry.py list|add|remove|...``.
 """
 
 from __future__ import annotations
@@ -17,6 +22,7 @@ import json
 import os
 import shutil
 import sqlite3
+import sys
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -31,6 +37,7 @@ from addon_contract import AddonContractError
 DB_NAME = "addons.db"
 CACHE_DIR = "addons"
 FAILURES_TO_OPEN = 5
+FAILURE_WINDOW_SECONDS = 30
 CIRCUIT_SECONDS = 15 * 60
 MANIFEST_TTL_SECONDS = 24 * 3600
 MANIFEST_TIMEOUT_SECONDS = 10.0
@@ -49,7 +56,8 @@ CREATE TABLE IF NOT EXISTS addons (
     checked_at INTEGER NOT NULL,
     failures INTEGER NOT NULL DEFAULT 0,
     circuit_until INTEGER NOT NULL DEFAULT 0,
-    last_error TEXT NOT NULL DEFAULT ''
+    last_error TEXT NOT NULL DEFAULT '',
+    failed_at INTEGER NOT NULL DEFAULT 0
 )
 """
 
@@ -164,6 +172,15 @@ class AddonRegistry:
             try:
                 if not self._ready:
                     connection.execute(_SCHEMA)
+                    columns = {
+                        row["name"]
+                        for row in connection.execute("PRAGMA table_info(addons)")
+                    }
+                    if "failed_at" not in columns:  # banco criado pela 1.22.0
+                        connection.execute(
+                            "ALTER TABLE addons ADD COLUMN failed_at "
+                            "INTEGER NOT NULL DEFAULT 0"
+                        )
                     self._ready = True
                 yield connection
                 connection.commit()
@@ -288,8 +305,8 @@ class AddonRegistry:
         with self._connect() as connection:
             if enabled is not None:
                 connection.execute(
-                    "UPDATE addons SET enabled = ?, failures = 0, circuit_until = 0 "
-                    "WHERE key = ?",
+                    "UPDATE addons SET enabled = ?, failures = 0, circuit_until = 0, "
+                    "failed_at = 0 WHERE key = ?",
                     (int(enabled), key),
                 )
             if adult_allowed is not None:
@@ -326,8 +343,8 @@ class AddonRegistry:
     def record_success(self, key: str) -> None:
         with self._connect() as connection:
             connection.execute(
-                "UPDATE addons SET failures = 0, circuit_until = 0, last_error = '' "
-                "WHERE key = ? AND (failures != 0 OR last_error != '')",
+                "UPDATE addons SET failures = 0, circuit_until = 0, last_error = '', "
+                "failed_at = 0 WHERE key = ? AND (failures != 0 OR last_error != '')",
                 (key,),
             )
 
@@ -335,12 +352,66 @@ class AddonRegistry:
         now = int(self._clock())
         with self._connect() as connection:
             connection.execute(
-                "UPDATE addons SET failures = failures + 1, last_error = ? "
-                "WHERE key = ?",
-                (category[:40], key),
+                "UPDATE addons SET last_error = ? WHERE key = ?", (category[:40], key)
+            )
+            # Uma rajada de falhas (várias fileiras pedidas juntas) conta uma vez.
+            connection.execute(
+                "UPDATE addons SET failures = failures + 1, failed_at = ? "
+                "WHERE key = ? AND failed_at <= ?",
+                (now, key, now - FAILURE_WINDOW_SECONDS),
             )
             connection.execute(
                 "UPDATE addons SET circuit_until = ? WHERE key = ? AND failures >= ? "
                 "AND circuit_until <= ?",
                 (now + CIRCUIT_SECONDS, key, FAILURES_TO_OPEN, now),
             )
+
+
+def main(argv: list[str] | None = None) -> int:
+    """``python src/addon_registry.py``: gestão do registro sem o pipeline.
+
+    O contêiner de publicação não tem as dependências do pipeline, então
+    ``streamworks addons`` não roda lá; este módulo só usa a biblioteca padrão.
+    """
+    import argparse
+
+    parser = argparse.ArgumentParser(
+        prog="addon_registry", description="Addons instalados neste servidor."
+    )
+    parser.add_argument(
+        "action", choices=["list", "add", "remove", "enable", "disable", "refresh"]
+    )
+    parser.add_argument("target", nargs="?", default="", help="URL (add) ou id")
+    parser.add_argument(
+        "--data-dir",
+        type=Path,
+        default=Path(__file__).resolve().parents[1] / "data",
+        help="diretório de dados do servidor (padrão: data/ do checkout)",
+    )
+    args = parser.parse_args(argv)
+    registry = AddonRegistry(args.data_dir)
+    try:
+        result: Any
+        if args.action == "add":
+            result = registry.install(args.target)
+        elif args.action == "remove":
+            registry.remove(args.target)
+            result = {"removed": args.target}
+        elif args.action in {"enable", "disable"}:
+            result = registry.update(args.target, enabled=args.action == "enable")
+        elif args.action == "refresh":
+            result = registry.refresh(args.target)
+        else:
+            result = registry.public_list()
+    except AddonNotFound:
+        print(f"addon não instalado: {args.target}", file=sys.stderr)
+        return 1
+    except AddonContractError as exc:
+        print(f"addon recusado: {exc}", file=sys.stderr)
+        return 1
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
