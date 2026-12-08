@@ -20,13 +20,13 @@ O que todo player de IPTV aceita: o usuário cola a própria lista ou conta. Ent
 - [x] Conta Xtream Codes (`player_api.php`): ao vivo, filmes, séries, EPG curto e catch-up (`timeshift`). — lista `m3u_plus`; guia pelo `xmltv.php`; arquivo por `get_live_streams` (`tv_archive`); programas anteriores na ficha do canal, tocando pela URL `timeshift` no fuso do painel (`server_info.time_now`).
 - [ ] Portal Stalker/MAG (MAC + URL), atrás de uma interface própria e desligado até ser testado com um portal sintético.
 - [x] Guia XMLTV do usuário somado ao guia do servidor; mapeamento por `tvg_id`. — `ListStore.guide_lookup` (dois índices `hub_guide.GuideIndex`: agora/depois e dias passados dos canais com arquivo); `/api/guide` completa o que o guia do servidor não tem, também pelo id do canal da lista.
-- [ ] Credenciais cifradas no aparelho; no servidor, segredo (CFG-03). URLs com usuário e senha nunca em log. — servidor feito: a URL fica só em `data/addon_lists.db` (0600) e não sai em API, log ou erro. Falta o aparelho (standalone).
-- [ ] Limites para a caixa de 1 GB: listas grandes em streaming, sem carregar tudo em memória. — servidor feito: pico de 1,7 MB de memória na carga, igual com 10 mil, 40 mil e 200 mil entradas (medido em 2026-12-08; `tests/test_addon_lists.py` confere dois tamanhos). Falta o leitor do aparelho.
+- [x] Credenciais cifradas no aparelho; no servidor, segredo (CFG-03). URLs com usuário e senha nunca em log. — servidor: a URL fica só em `data/addon_lists.db` (0600) e não sai em API, log ou erro. Aparelho: a URL da lista e da conta ficam em `LocalAddonRegistry` (`EncryptedSharedPreferences`, chave no Keystore); a tela recebe só nome e contagens.
+- [ ] Limites para a caixa de 1 GB: listas grandes em streaming, sem carregar tudo em memória. — servidor feito: pico de 1,7 MB de memória na carga, igual com 10 mil, 40 mil e 200 mil entradas (medido em 2026-12-08; `tests/test_addon_lists.py` confere dois tamanhos). Aparelho: `LocalListStore` lê linha a linha (linha com teto de 64 KB) e grava canais, filmes e episódios em arquivos na área privada; consultar é ler o arquivo do tipo pedido. Falta medir na caixa.
 
 ## Critérios de aceite
 
 - [ ] Adicionar uma lista M3U e uma conta Xtream sintéticas pelo celular e pela TV e tocar um canal de cada.
-- [ ] Remover o provedor apaga os canais, o cache e a credencial.
+- [x] Remover o provedor apaga os canais, o cache e a credencial. — servidor: `forget`; aparelho: `addonRemove` apaga o registro e o diretório da lista (`LocalAddonBackendTest`).
 - [ ] Lista com 200 mil entradas sintéticas não estoura a memória na caixa.
 
 ## Notas
@@ -54,3 +54,7 @@ sintético (lista, `player_api.php`, `xmltv.php`, ao vivo e `timeshift` em
 TS): arquivo e conta adicionados, canal ao vivo com "agora/a seguir" no
 player, três programas anteriores na ficha e um deles tocando. Faltam o
 portal Stalker e o modo standalone no aparelho.
+
+2026-12-08: listas no aparelho, sem servidor. Conta Xtream sintética
+adicionada no emulador de celular e canal ao vivo tocando. No aparelho ainda
+não há guia nem catch-up (só pelo servidor). Falta a TV e a caixa de 1 GB.

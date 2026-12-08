@@ -15,6 +15,11 @@ import androidx.core.content.edit
 class AddonPreferences(private val prefs: SharedPreferences) {
     constructor(context: Context) : this(context.getSharedPreferences("streamworks_addon_prefs", Context.MODE_PRIVATE))
 
+    /** Standalone: addons, listas e streams na rede da casa ou no tailnet (http e IP privado). */
+    var allowLocal: Boolean
+        get() = prefs.getBoolean(ALLOW_LOCAL, false)
+        set(value) = prefs.edit { putBoolean(ALLOW_LOCAL, value) }
+
     var audio: String
         get() = prefs.getString(AUDIO, "").orEmpty().takeIf { it in AUDIO_CHOICES } ?: ""
         set(value) = prefs.edit { putString(AUDIO, value.takeIf { it in AUDIO_CHOICES } ?: "") }
@@ -43,6 +48,7 @@ class AddonPreferences(private val prefs: SharedPreferences) {
         val AUDIO_CHOICES = listOf("", "dub", "leg")
         const val MAX_SERIES = 100
         private const val AUDIO = "audio"
+        private const val ALLOW_LOCAL = "allow_local"
         private const val SUBTITLE = "subtitle_lang"
         private const val BINGE = "binge:"
         private const val BINGE_AT = "binge_at:"

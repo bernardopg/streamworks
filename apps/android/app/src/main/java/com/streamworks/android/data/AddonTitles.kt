@@ -87,14 +87,22 @@ object AddonSubtitleStore {
  * Legendas de cada fonte: as do próprio stream primeiro, depois as dos addons
  * de legenda, sem repetir. `proxy` monta a URL do servidor para cada uma.
  */
-fun List<AddonStream>.registerSubtitles(group: ChannelGroup, shared: List<AddonSubtitle>, proxy: (String) -> String) {
+fun List<AddonStream>.registerSubtitles(group: ChannelGroup, shared: List<AddonSubtitle>, proxy: (String) -> String?) {
     val playable = filter { it.playable && (it.url.startsWith("http://") || it.url.startsWith("https://")) }.take(MAX_ADDON_VARIANTS)
     group.variants.forEachIndexed { index, variant ->
         val own = playable.getOrNull(index)?.subtitles.orEmpty()
         val tracks = (own + shared).distinctBy { it.url }.take(MAX_SUBTITLES_PER_SOURCE)
-            .map { ExternalSubtitle(proxy(it.url), it.lang, it.label.ifBlank { it.lang.uppercase() }) }
+            .mapNotNull { subtitle -> proxy(subtitle.url)?.let { ExternalSubtitle(it, subtitle.lang, subtitle.label.ifBlank { subtitle.lang.uppercase() }) } }
         AddonSubtitleStore.put(variant.id, tracks)
     }
+}
+
+/** As legendas que [registerSubtitles] vai usar, na ordem, sem repetir. */
+fun List<AddonStream>.subtitlesFor(group: ChannelGroup, shared: List<AddonSubtitle>): List<AddonSubtitle> {
+    val playable = filter { it.playable && (it.url.startsWith("http://") || it.url.startsWith("https://")) }.take(MAX_ADDON_VARIANTS)
+    return group.variants.indices.flatMap { index ->
+        (playable.getOrNull(index)?.subtitles.orEmpty() + shared).distinctBy { it.url }.take(MAX_SUBTITLES_PER_SOURCE)
+    }.distinctBy { it.url }
 }
 @Serializable
 data class AddonStreams(val ok: Boolean = false, val streams: List<AddonStream> = emptyList())

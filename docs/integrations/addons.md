@@ -26,7 +26,8 @@ entrega é responsabilidade de quem o instalou.
 | Trocar de stream no player e cair no próximo quando um falha | Hub, Android e Android TV: os streams que tocam são as fontes do título |
 | Aba Addons no Cinema do app Android e da TV, com o servidor | Android e Android TV: grade, busca, séries e reprodução com troca de fonte |
 | Gerir addons pelo app Android (instalar por URL, habilitar, remover) | celular; a TV lista, habilita e remove. Exige o escopo `addons` no token do aparelho |
-| Addons sem servidor (standalone) e instalação por QR | ainda não ([ADD-05](../../.tasks/addons/ADD-05-android-tv.md)) |
+| Addons sem servidor (standalone) | sim, no Android: [veja abaixo](#android-sem-servidor) |
+| Instalação na TV por QR ou código | ainda não ([ADD-05](../../.tasks/addons/ADD-05-android-tv.md)) |
 | Torrents (`infoHash`): debrid ou motor no servidor | ainda não (ADD-07 e ADD-08); o stream aparece como indisponível |
 
 ## Instalar
@@ -276,3 +277,23 @@ Instale `http://<host>:7000/manifest.json` com o host liberado como acima. O
 contrato de cada resposta (campos lidos, limites e o que é descartado) está
 em [Addons: arquitetura](../architecture/addons.md#contrato), e os vetores
 em `tests/fixtures/addons/` mostram o que é aceito e o que é recusado.
+
+## Android sem servidor
+
+Sem servidor configurado (Conexões → **Usar standalone**), o app fala direto
+com os addons e as listas:
+
+- **Addons**, no menu, instala addon pela URL e adiciona lista M3U ou conta
+  Xtream, como faria no servidor. O Cinema mostra só a aba **Addons**.
+- A URL do addon e a da lista (com usuário e senha) ficam no aparelho,
+  cifradas pelo Android Keystore. Os canais da lista ficam em arquivos na área
+  privada do app, lidos aos poucos: uma lista grande não ocupa a memória.
+- A rede da casa e o tailnet ficam bloqueados (`localhost`, `.local`, IP
+  privado, inclusive por redirecionamento) até você tocar em **Liberar rede
+  local**. Addon exige `https`, a não ser com a rede local liberada; lista e
+  stream aceitam `http`.
+- Legendas de addon são baixadas para o cache, convertidas para UTF-8, e lidas
+  de arquivo pelo player (no máximo oito por título, português primeiro).
+- O addon vê o endereço IP do aparelho, não o do servidor.
+- Guia e programas anteriores (catch-up) das listas só existem pelo servidor.
+

@@ -1,0 +1,293 @@
+package com.streamworks.android.addons
+
+import com.streamworks.android.data.AddonCatalogRow
+import com.streamworks.android.data.AddonNeedsConfiguration
+import com.streamworks.android.data.AddonStream
+import com.streamworks.android.data.AddonSubtitle
+import com.streamworks.android.data.MemoryPreferences
+import java.io.File
+import java.net.InetAddress
+import java.nio.file.Files
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.runBlocking
+import mockwebserver3.Dispatcher
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import mockwebserver3.RecordedRequest
+import okio.Buffer
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Before
+import org.junit.Test
+
+/** Addon e lista sintéticos num servidor local; nada de addon de terceiro. */
+class LocalAddonBackendTest {
+    private val server = MockWebServer()
+    private var allowLocal = true
+    /** O addon sintético está em 127.0.0.1: a rede do teste sempre o alcança. */
+    private var netAlwaysLocal = false
+    private lateinit var registry: LocalAddonRegistry
+    private lateinit var root: File
+    private lateinit var backend: LocalAddonBackend
+    private var now = 1_000_000L
+
+    private fun manifest(id: String = "org.exemplo.sintetico", configurationRequired: Boolean = false, adult: Boolean = false) = """
+        {"id":"$id","version":"1.0.0","name":"Sintético","description":"Addon de teste",
+         "types":["movie","series"],"resources":["catalog","meta","stream","subtitles"],"idPrefixes":["sx"],
+         "catalogs":[{"type":"movie","id":"destaques","name":"Destaques","extra":[{"name":"search"},{"name":"skip"}]},
+                     {"type":"movie","id":"so-busca","name":"Busca","extra":[{"name":"search","isRequired":true}]},
+                     {"type":"movie","id":"por-genero","name":"Gênero","extra":[{"name":"genre","isRequired":true}]}],
+         "behaviorHints":{"configurable":true,"configurationRequired":$configurationRequired,"adult":$adult}}
+    """.trimIndent()
+
+    private val list = """
+        #EXTM3U
+        #EXTINF:-1 group-title="Abertos",Canal Um
+        http://live.exemplo.invalid/um.ts
+        #EXTINF:-1 group-title="Filmes",Filme Dublado 1080p
+        http://vod.exemplo.invalid/movie/u/p/1.mp4
+        #EXTINF:-1 group-title="Séries",Série X S01E01
+        http://vod.exemplo.invalid/series/u/p/11.mp4
+        #EXTINF:-1 group-title="Séries",Série X S01E01 720p
+        http://vod.exemplo.invalid/series/u/p/11b.mp4
+    """.trimIndent()
+
+    private fun json(body: String) = MockResponse.Builder().code(200).body(body).build()
+
+    @Before
+    fun start() {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.url.encodedPath
+                val base = server.url("/").toString().trimEnd('/')
+                return when {
+                    path == "/addon/manifest.json" -> json(manifest())
+                    path == "/cfg/manifest.json" -> json(manifest("org.exemplo.cfg", configurationRequired = true))
+                    path == "/adulto/manifest.json" -> json(manifest("org.exemplo.adulto", adult = true))
+                    path == "/addon/catalog/movie/destaques.json" -> json("""{"metas":[{"id":"sx:1","type":"movie","name":"Filme Um","releaseInfo":2024},{"id":"sx:1","type":"movie","name":"Repetido"}]}""")
+                    path == "/addon/catalog/movie/destaques/search=um.json" -> json("""{"metas":[{"id":"sx:1","type":"movie","name":"Filme Um"}]}""")
+                    path.startsWith("/addon/catalog/movie/so-busca/") -> json("""{"metas":[]}""")
+                    path == "/addon/meta/series/sx:9.json" -> json("""{"meta":{"id":"sx:9","type":"series","name":"Série Nove","videos":[{"id":"sx:9:1:1","title":"Piloto","season":1,"episode":1},{"id":"sx:9:1:1"}]}}""")
+                    path == "/addon/stream/movie/sx:1.json" -> json(
+                        """{"streams":[
+                          {"name":"Sintético","title":"Filme 720p LEG","url":"https://cdn.exemplo.invalid/a.mp4","behaviorHints":{"bingeGroup":"rel-b"}},
+                          {"name":"Sintético","title":"Filme 1080p DUB","url":"https://cdn.exemplo.invalid/b.mp4","subtitles":[{"id":"1","url":"$base/legenda.srt","lang":"por"}],"behaviorHints":{"bingeGroup":"rel-a"}},
+                          {"name":"Sintético","title":"Torrent 4K","infoHash":"${"a".repeat(40)}"},
+                          {"name":"Sintético","title":"Rede da casa","url":"http://192.168.0.10/c.mp4"},
+                          {"name":"Sintético","title":"Filme XXX","url":"https://cdn.exemplo.invalid/d.mp4"}
+                        ]}""",
+                    )
+                    path == "/addon/subtitles/movie/sx:1.json" -> json("""{"subtitles":[{"id":"e","url":"$base/legenda-en.vtt","lang":"eng"},{"id":"p","url":"$base/legenda.srt","lang":"por"}]}""")
+                    path == "/legenda.srt" -> MockResponse.Builder().code(200)
+                        .body(Buffer().write("1\n00:00:01,000 --> 00:00:02,000\nAção\n".toByteArray(Charsets.ISO_8859_1))).build()
+                    path == "/legenda-en.vtt" -> json("WEBVTT\n\n00:01.000 --> 00:02.000\nAction\n")
+                    path == "/lista.m3u" -> json(list)
+                    path == "/get.php" -> json(list)
+                    path == "/vazia.m3u" -> json("#EXTM3U\n")
+                    path == "/volta" -> MockResponse.Builder().code(302).addHeader("Location", "http://10.0.0.1/x").build()
+                    path == "/grande" -> json("x".repeat(300_000))
+                    else -> MockResponse.Builder().code(404).build()
+                }
+            }
+        }
+        server.start()
+        root = Files.createTempDirectory("addons").toFile()
+        registry = LocalAddonRegistry(MemoryPreferences())
+        backend = LocalAddonBackend(
+            registry = registry,
+            lists = LocalListStore(File(root, "listas")) { now },
+            net = AddonNet({ allowLocal || netAlwaysLocal }),
+            allowLocal = { allowLocal },
+            subtitleDir = File(root, "legendas"),
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+            clock = { now },
+        )
+    }
+
+    @After
+    fun stop() {
+        server.close()
+        root.deleteRecursively()
+    }
+
+    private fun url(path: String) = server.url(path).toString()
+
+    @Test
+    fun installsBrowsesAndSortsStreamsLikeTheServer() = runBlocking {
+        backend.addonInstall(url("/addon/manifest.json"))
+        val installed = backend.addonsInstalled()
+        assertTrue(installed.can_manage)
+        assertEquals("Sintético", installed.addons.single().name)
+        assertTrue(installed.addons.single().configurable)
+        // A URL do addon não chega à tela.
+        assertFalse(installed.toString().contains(server.hostName + ":" + server.port))
+
+        val rows = backend.addonCatalogs().catalogs
+        assertEquals(listOf("destaques" to false, "so-busca" to true), rows.map { it.id to it.search_only })
+        val page = backend.addonCatalog(rows[0])
+        assertEquals(listOf("Filme Um"), page.items.map { it.name })
+        assertEquals("2024", page.items[0].release_info)
+        assertEquals(listOf("Filme Um"), backend.addonSearch("um").rows.flatMap { r -> r.items.map { it.name } })
+
+        val meta = backend.addonMeta("series", "sx:9")!!
+        assertEquals(listOf("Piloto"), meta.videos.map { it.title })
+        assertNull(backend.addonMeta("movie", "tt1"))
+
+        val streams = backend.addonStreams("movie", "sx:1", audio = "dub", binge = "rel-b")
+        // Adulto some; torrent e rede da casa ficam, sem tocar, no fim.
+        assertEquals(listOf("Filme 720p LEG", "Filme 1080p DUB", "Rede da casa", "Torrent 4K"), streams.map { it.title })
+        allowLocal = false
+        netAlwaysLocal = true
+        val blocked = backend.addonStreams("movie", "sx:1", audio = "dub", binge = "")
+        assertEquals(listOf("Filme 1080p DUB", "Filme 720p LEG", "Torrent 4K", "Rede da casa"), blocked.map { it.title })
+        assertEquals(LocalAddonBackend.PRIVATE_REASON, blocked.last().reason)
+        assertEquals(LocalAddonBackend.TORRENT_REASON, blocked[2].reason)
+        assertEquals("Português", blocked[0].subtitles.single().label)
+    }
+
+    @Test
+    fun subtitlesAreDownloadedAsUtf8FilesPortugueseFirst() = runBlocking {
+        backend.addonInstall(url("/addon/manifest.json"))
+        val shared = backend.addonSubtitles("movie", "sx:1")
+        assertEquals(listOf("por", "eng"), shared.map { it.lang })
+        val tracks = backend.subtitleTracks(shared + AddonSubtitle(url("/nao-existe.srt"), "es"))
+        assertEquals(2, tracks.size)
+        val srt = File(java.net.URI(tracks.getValue(url("/legenda.srt"))))
+        assertTrue(srt.name.endsWith(".srt"))
+        assertTrue(srt.readText().contains("Ação"))
+        assertTrue(tracks.getValue(url("/legenda-en.vtt")).endsWith(".vtt"))
+        assertEquals("Ação", LocalAddonBackend.decodeSubtitle(byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()) + "Ação".toByteArray()))
+    }
+
+    @Test
+    fun configurationAdultAndManagement() = runBlocking {
+        try {
+            backend.addonInstall(url("/cfg/manifest.json"))
+            fail("addon que exige configuração não instala")
+        } catch (error: AddonNeedsConfiguration) {
+            assertEquals(url("/cfg/configure"), error.configureUrl)
+        }
+        backend.addonInstall(url("/adulto/manifest.json"))
+        // Adulto instalado fica de fora até ser liberado.
+        assertTrue(backend.addonCatalogs().catalogs.isEmpty())
+        backend.addonInstall(url("/addon/manifest.json"))
+        assertEquals(url("/addon/configure"), backend.addonConfigure("org.exemplo.sintetico"))
+        backend.addonSetEnabled("org.exemplo.sintetico", false)
+        assertTrue(backend.addonCatalogs().catalogs.isEmpty())
+        assertEquals(AddonCatalogRow("x", "movie", "y").let { backend.addonCatalog(it).error }, "addon não instalado")
+        backend.addonRemove("org.exemplo.sintetico")
+        assertEquals(listOf("org.exemplo.adulto"), backend.addonsInstalled().addons.map { it.id })
+        try { backend.addonRemove("nada"); fail() } catch (_: AddonContractException) {}
+        try { backend.addonConfigure("nada"); fail() } catch (_: AddonContractException) {}
+    }
+
+    @Test
+    fun listAndXtreamAccountLiveOnTheDevice() = runBlocking {
+        backend.addonListCreate("Minha lista", url("/lista.m3u"))
+        val base = server.url("/").toString().trimEnd('/')
+        backend.addonAccountCreate("Conta", base, "u", "s&nha")
+        assertTrue(server.takeRequest().url.encodedPath == "/lista.m3u")
+        val account = server.takeRequest().url
+        assertEquals("/get.php", account.encodedPath)
+        assertEquals("s&nha", account.queryParameter("password"))
+        assertEquals("m3u_plus", account.queryParameter("type"))
+
+        val installed = backend.addonsInstalled()
+        assertEquals(setOf("m3u", "xtream"), installed.lists.values.map { it.kind }.toSet())
+        assertEquals(1, installed.lists.values.first().series)
+        // A senha não sai do registro cifrado.
+        assertFalse(installed.toString().contains("s&nha"))
+        val rows = backend.addonCatalogs().catalogs.filter { it.addon_name == "Minha lista" }
+        assertEquals(listOf("canais", "filmes", "series"), rows.map { it.id })
+        val channel = backend.addonCatalog(rows[0]).items.single()
+        val streams = backend.addonStreams("tv", channel.id, "", "")
+        assertEquals("http://live.exemplo.invalid/um.ts", streams.single().url)
+        assertTrue(streams.single().playable)
+        val series = backend.addonCatalog(rows[2]).items.single()
+        val meta = backend.addonMeta("series", series.id)!!
+        assertEquals(1, meta.videos.size)
+        val copies = backend.addonStreams("series", meta.videos[0].id, "", "")
+        assertEquals(2, copies.size)
+        assertEquals("HD", copies.first { it.url.endsWith("11b.mp4") }.quality)
+        assertEquals("dub", backend.addonStreams("movie", backend.addonCatalog(rows[1]).items.single().id, "", "").single().audio)
+        // A lista e a conta trazem o mesmo canal: uma fileira de cada.
+        assertEquals(listOf("Canal Um", "Canal Um"), backend.addonSearch("canal").rows.map { it.items.single().name })
+        assertTrue(backend.addonSubtitles("tv", channel.id).isEmpty())
+        assertNull(backend.addonMeta("tv", "lista:0123456789:tv:0000000000000000"))
+
+        // Releitura em segundo plano depois de 12 horas.
+        now += LocalAddonBackend.REFRESH_MILLIS + 1
+        val before = server.requestCount
+        backend.addonCatalogs()
+        repeat(50) { if (server.requestCount < before + 2) Thread.sleep(20) }
+        assertTrue(server.requestCount >= before + 2)
+
+        val id = installed.lists.keys.first()
+        backend.addonRemove(id)
+        assertEquals(1, backend.addonsInstalled().lists.size)
+        try {
+            backend.addonListCreate("Vazia", url("/vazia.m3u"))
+            fail("lista vazia")
+        } catch (_: AddonContractException) {}
+        assertEquals(1, backend.addonsInstalled().lists.size)
+        try { backend.addonListCreate("", url("/lista.m3u")); fail() } catch (_: IllegalArgumentException) {}
+        try { backend.addonAccountCreate("C", "$base/caminho", "u", "p"); fail() } catch (_: IllegalArgumentException) {}
+        try { backend.addonAccountCreate("C", base, "", "p"); fail() } catch (_: IllegalArgumentException) {}
+    }
+
+    @Test
+    fun theNetworkGuardBlocksTheHouseUnlessAllowed() = runBlocking {
+        allowLocal = false
+        for (target in listOf(url("/addon/manifest.json"), "https://127.0.0.1/manifest.json", "https://[::1]/m", "https://tv.local/m")) {
+            try {
+                backend.addonInstall(target)
+                fail("rede local bloqueada: $target")
+            } catch (error: AddonNetException) {
+                assertEquals("blocked", error.category)
+            }
+        }
+        allowLocal = true
+        val net = AddonNet({ allowLocal })
+        allowLocal = false
+        // Redirecionamento para a rede da casa também é barrado.
+        try { AddonNet({ false }, resolver = { listOf(InetAddress.getByName("203.0.113.5")) }).check("http://x.invalid/") ; fail() } catch (error: AddonNetException) { assertEquals("blocked", error.category) }
+        allowLocal = true
+        try { net.get(url("/volta"), 1000); fail() } catch (error: AddonNetException) { assertTrue(error.category in setOf("blocked", "network", "timeout")) }
+        try { net.get(url("/grande"), 1000); fail() } catch (error: AddonNetException) { assertEquals("too_large", error.category) }
+        try { net.get(url("/nada"), 1000); fail() } catch (error: AddonNetException) { assertEquals("http_404", error.category) }
+        try { net.check("ftp://x"); fail() } catch (error: AddonNetException) { assertEquals("invalid", error.category) }
+        try { net.check("https://u:p@x.invalid/"); fail() } catch (error: AddonNetException) { assertEquals("invalid", error.category) }
+        for (address in listOf("127.0.0.1", "10.1.2.3", "192.168.1.1", "172.16.0.1", "100.64.0.1", "169.254.1.1", "0.0.0.0", "fd00::1", "::1", "::ffff:192.168.1.1")) {
+            assertTrue(address, AddonNet.isPrivate(InetAddress.getByName(address)))
+        }
+        for (address in listOf("203.0.113.5", "8.8.8.8", "2001:db8::1")) assertFalse(address, AddonNet.isPrivate(InetAddress.getByName(address)))
+        assertTrue(AddonNet.isLocalHost("LOCALHOST."))
+        assertFalse(AddonNet.isLocalHost("addon.exemplo.invalid"))
+        assertFalse(AddonNet.isLocalHost("203.0.113.5"))
+    }
+
+    @Test
+    fun helpersMatchTheServer() {
+        assertEquals("Português", LocalAddonBackend.languageLabel("pt-BR"))
+        assertEquals(99, LocalAddonBackend.languageRank("xx"))
+        assertNull(LocalAddonBackend.listRef("sx:1"))
+        assertNull(LocalAddonBackend.listRef("lista:0123456789:radio:0000000000000000"))
+        assertEquals(Triple("0123456789", "ep", "0000000000000000"), LocalAddonBackend.listRef("lista:0123456789:ep:0000000000000000"))
+        val sorted = LocalAddonBackend.sortStreams(
+            listOf(
+                AddonStream(title = "a", quality = "HD", audio = "leg", playable = true),
+                AddonStream(title = "b", quality = "HD", audio = "dub", playable = true),
+                AddonStream(title = "c", quality = "4K", playable = false),
+            ),
+            audio = "dub", binge = "",
+        )
+        assertEquals(listOf("b", "a", "c"), sorted.map { it.title })
+        try { LocalAddonBackend.listUrl("nada"); fail() } catch (_: IllegalArgumentException) {}
+    }
+}

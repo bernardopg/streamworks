@@ -16,7 +16,7 @@ No celular e na TV, com o controle. Com servidor o app usa o agregador; standalo
 
 ## Passos de implementação
 
-- [ ] `addons/AddonRepository`: fonte com servidor (agregador) e fonte local (registro cifrado no aparelho).
+- [x] `addons/AddonRepository`: fonte com servidor (agregador) e fonte local (registro cifrado no aparelho). — interface `data/AddonBackend` com duas implementações: `RemoteHubClient` (servidor) e `addons/LocalAddonBackend` (registro `EncryptedSharedPreferences`, rede por `AddonNet` com a guarda de rede da casa, ordem de streams e filtro adulto do servidor).
 - [x] Tela Addons na gaveta: lista, estado, habilitar, remover; tudo com foco visível e operável pelo D-pad. — `AddonsScreen.kt`, no modo com servidor. Escrita exige o escopo `addons` do token do aparelho.
 - [ ] Instalar na TV sem digitar: a TV mostra um QR e um código curto; o celular (ou o Hub) envia a URL para o aparelho pelo servidor.
 - [x] Instalar no celular: colar URL, ler QR e abrir links `streamworks://addon` e `stremio://`. — `AddonLink.kt` e filtros de intent na `MainActivity`; o QR é lido pela câmera do sistema, que abre o link. O link só preenche o campo. Addon com `configurationRequired` mostra "Abrir página de configuração" (navegador) e o configurável ganha "Configurar".
@@ -26,7 +26,7 @@ No celular e na TV, com o controle. Com servidor o app usa o agregador; standalo
 ## Critérios de aceite
 
 - [ ] Na caixa MXQ, só com o controle: instalar por código, abrir um título e tocar um stream `url`.
-- [ ] Standalone (sem servidor) instala e toca o mesmo addon sintético.
+- [x] Standalone (sem servidor) instala e toca o mesmo addon sintético. — 2026-12-08, emulador de celular API 37: addon de exemplo recusado com a rede local bloqueada, instalado depois de liberar, filme tocando (PLAYING).
 - [ ] `testDebugUnitTest lintDebug assembleDebug` verdes; testes instrumentados da tela com addon sintético local.
 - [ ] PSS e quadros lentos na caixa sem regressão frente à linha de base da ATV-09.
 
@@ -61,3 +61,11 @@ links `streamworks://addon` e `stremio://` não.
 emulador com addon sintético: link por `am start`, instalação recusada com a
 página de configuração, página aberta no Chrome, link da página de volta ao
 app, instalado, "Configurar" trazendo a página atual, título tocando.
+
+2026-12-08: modo standalone no Android. Sem servidor configurado, o Cinema
+mostra só a aba Addons e a tela Addons instala addon, lista M3U e conta Xtream
+no próprio aparelho. Legendas de addon são baixadas para o cache em UTF-8 e
+lidas de arquivo pelo player. A guarda de rede barra `localhost`, `.local`,
+IP literal privado (que não passa pelo `Dns` do OkHttp) e redirecionamento
+para a rede da casa até o usuário liberar. Falta instalar na TV sem digitar
+(código e QR), conferir na caixa MXQ e medir PSS.

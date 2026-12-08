@@ -248,7 +248,8 @@ internal fun CinemaScreen(state: RemoteHubState, vm: RemoteHubViewModel, onClose
     val firstTab = remember { FocusRequester() }
     val keyboardFocus = wantsInitialFocus()
     // A aba Addons só existe quando o servidor tem addons com catálogo.
-    val tabs = if (state.hasAddons) CINEMA_TABS + ADDONS_TAB else CINEMA_TABS
+    // Standalone: sem servidor não há VOD publicado; só os addons e as listas do aparelho.
+    val tabs = if (state.standalone) listOf(ADDONS_TAB) else if (state.hasAddons) CINEMA_TABS + ADDONS_TAB else CINEMA_TABS
     val tabTitle = (tabs.firstOrNull { it.first == state.kind } ?: CINEMA_TABS.first()).second.lowercase()
     LaunchedEffect(detail == null, state.series == null, state.items.isNotEmpty()) {
         if (!keyboardFocus || detail != null || returnId == null || state.items.isEmpty()) return@LaunchedEffect

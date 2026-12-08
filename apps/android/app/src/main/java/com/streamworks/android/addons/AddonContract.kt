@@ -9,6 +9,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.longOrNull
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /**
  * ADD-01: contrato de addon (protocolo do Stremio) no aparelho.
@@ -67,11 +68,29 @@ data class AddonStream(
     val ytId: String = "",
 )
 
+data class AddonPreview(
+    val id: String,
+    val type: String,
+    val name: String,
+    val poster: String = "",
+    val releaseInfo: String = "",
+    val genres: List<String> = emptyList(),
+    val description: String = "",
+)
+
+data class AddonMetaVideo(val id: String, val title: String, val season: Int?, val episode: Int?, val released: String)
+
+data class AddonFullMeta(val preview: AddonPreview, val videos: List<AddonMetaVideo>)
+
 object AddonContract {
     const val MANIFEST_MAX_BYTES = 256 * 1024
     const val MAX_URL_LENGTH = 4096
     const val MAX_CATALOGS = 100
     const val MAX_SUBTITLES = 200
+    const val RESPONSE_MAX_BYTES = 2 * 1024 * 1024
+    const val MAX_PAGE_ITEMS = 500
+    const val MAX_VIDEOS = 5000
+    const val MAX_STREAMS = 200
     val RESOURCES = listOf("catalog", "meta", "stream", "subtitles")
     val TYPES = listOf("movie", "series", "channel", "tv")
     val CATALOG_EXTRAS = listOf("search", "genre", "skip")
@@ -164,6 +183,125 @@ object AddonContract {
             ytId = if (kind == "ytId") item["ytId"].string().orEmpty() else "",
         )
     }
+
+    /** Base do addon a partir do que o usuário colou (manifesto, base ou `stremio://`). */
+    fun normalizeBaseUrl(raw: String): String {
+        var candidate = raw.trim()
+        if (candidate.isEmpty() || candidate.length > MAX_URL_LENGTH) throw AddonContractException("URL do addon vazia ou longa demais")
+        if (controlRe.containsMatchIn(candidate) || ' ' in candidate) throw AddonContractException("URL do addon com caractere inválido")
+        if (candidate.lowercase().startsWith("stremio://")) candidate = "https://" + candidate.substring("stremio://".length)
+        val url = candidate.toHttpUrlOrNull()
+            ?: throw AddonContractException("a URL do addon precisa começar com https://")
+        if (url.username.isNotEmpty() || url.password.isNotEmpty()) throw AddonContractException("URL do addon não pode ter usuário e senha")
+        if (url.encodedQuery != null || url.encodedFragment != null) throw AddonContractException("URL do addon não pode ter consulta nem fragmento")
+        var path = url.encodedPath
+        if (path.endsWith("/manifest.json")) path = path.removeSuffix("/manifest.json")
+        path = path.trimEnd('/')
+        val default = if (url.scheme == "https") 443 else 80
+        val host = if (':' in url.host) "[${url.host}]" else url.host
+        val port = if (url.port == default) "" else ":${url.port}"
+        return "${url.scheme}://$host$port$path"
+    }
+
+    fun manifestUrl(base: String) = "$base/manifest.json"
+    fun configureUrl(base: String) = "$base/configure"
+
+    /** `<base>/<recurso>/<tipo>/<id>[/<extra>].json`, como o servidor monta. */
+    fun resourceUrl(base: String, resource: String, type: String, id: String, extra: Map<String, String> = emptyMap()): String {
+        if (resource !in RESOURCES) throw AddonContractException("recurso de addon desconhecido")
+        if (type !in TYPES) throw AddonContractException("tipo de conteúdo desconhecido")
+        val safe = validContentId(JsonPrimitive(id)).ifEmpty { throw AddonContractException("id de conteúdo inválido") }
+        val pairs = extra.filter { (name, value) -> name in CATALOG_EXTRAS && value.isNotEmpty() }
+            .map { (name, value) -> "${quote(name)}=${quote(value)}" }
+        val tail = if (pairs.isEmpty()) "" else "/" + pairs.joinToString("&")
+        return "$base/$resource/$type/${quote(safe, ":")}$tail.json"
+    }
+
+    /** Percent-encoding do `urllib.parse.quote` (letras, números, `_.-~` e o que vier em `safe`). */
+    private fun quote(value: String, safe: String = ""): String = buildString {
+        for (byte in value.toByteArray(Charsets.UTF_8)) {
+            val char = (byte.toInt() and 0xff).toChar()
+            if (char.isLetterOrDigit() && char.code < 128 || char in "_.-~" || char in safe) append(char)
+            else append('%').append("%02X".format(byte.toInt() and 0xff))
+        }
+    }
+
+    /** O addon declara atender `resource` para este tipo e id? */
+    fun supports(manifest: AddonManifest, resource: String, type: String, id: String): Boolean {
+        val item = manifest.resources.firstOrNull { it.name == resource } ?: return false
+        val types = item.types.ifEmpty { manifest.types }
+        if (type !in types) return false
+        val prefixes = item.idPrefixes ?: manifest.idPrefixes ?: return true
+        return prefixes.any { id.startsWith(it) }
+    }
+
+    fun parseCatalog(raw: String): List<AddonPreview> {
+        val metas = loadObject(raw, RESPONSE_MAX_BYTES)["metas"] as? JsonArray ?: return emptyList()
+        val seen = mutableSetOf<Pair<String, String>>()
+        return metas.asSequence().mapNotNull(::parsePreview)
+            .filter { seen.add(it.type to it.id) }
+            .take(MAX_PAGE_ITEMS).toList()
+    }
+
+    /** Ficha do título; `null` quando o addon não a tem. */
+    fun parseMeta(raw: String): AddonFullMeta? {
+        val meta = loadObject(raw, RESPONSE_MAX_BYTES)["meta"] as? JsonObject ?: return null
+        val preview = parsePreview(meta) ?: return null
+        val seen = mutableSetOf<String>()
+        val videos = (meta["videos"] as? JsonArray).orEmpty().asSequence()
+            .mapNotNull { it as? JsonObject }
+            .mapNotNull { item ->
+                val id = validContentId(item["id"])
+                if (id.isEmpty() || !seen.add(id)) return@mapNotNull null
+                AddonMetaVideo(
+                    id = id,
+                    title = cleanText(item["title"].takeIf { it.truthy() } ?: item["name"], 200),
+                    season = smallInt(item["season"], 100_000)?.toInt(),
+                    episode = smallInt(item["episode"], 100_000)?.toInt(),
+                    released = cleanText(item["released"], 40),
+                )
+            }
+            .take(MAX_VIDEOS).toList()
+        return AddonFullMeta(preview, videos)
+    }
+
+    fun parseSubtitles(raw: String): List<AddonSubtitle> = subtitleList(loadObject(raw, RESPONSE_MAX_BYTES)["subtitles"])
+
+    private fun parsePreview(item: JsonElement?): AddonPreview? {
+        if (item !is JsonObject) return null
+        val type = item["type"].string()?.takeIf { it in TYPES } ?: return null
+        val id = validContentId(item["id"])
+        val name = cleanText(item["name"], 200)
+        if (id.isEmpty() || name.isEmpty()) return null
+        return AddonPreview(
+            id = id,
+            type = type,
+            name = name,
+            poster = httpsUrl(item["poster"]),
+            releaseInfo = cleanText(item["releaseInfo"].scalar(), 40),
+            genres = stringList(item["genres"], 12, 40),
+            description = cleanText(item["description"], 2000),
+        )
+    }
+
+    private val qualityRules = listOf(
+        "4K" to Regex("\\b(?:2160p?|4k|uhd)\\b", RegexOption.IGNORE_CASE),
+        "FHD" to Regex("\\b(?:1080p?|fhd|full\\s?hd)\\b", RegexOption.IGNORE_CASE),
+        "HD" to Regex("\\b(?:720p?|hd)\\b", RegexOption.IGNORE_CASE),
+        "SD" to Regex("\\b(?:480p?|360p?|sd|dvd(?:rip)?|cam)\\b", RegexOption.IGNORE_CASE),
+    )
+    private val audioRules = listOf(
+        "dual" to Regex("\\b(?:dual|multi)\\b", RegexOption.IGNORE_CASE),
+        "dub" to Regex("\\b(?:dub(?:lado)?|pt-?br|portugu[eê]se?s?)\\b", RegexOption.IGNORE_CASE),
+        "leg" to Regex("\\b(?:leg(?:endado)?|sub(?:bed|s)?)\\b", RegexOption.IGNORE_CASE),
+    )
+    val QUALITY_RANK = mapOf("4K" to 4, "FHD" to 3, "HD" to 2, "SD" to 1)
+
+    /** `4K`, `FHD`, `HD`, `SD` ou vazio, pelo texto que o addon escreveu. */
+    fun streamQuality(text: String): String = qualityRules.firstOrNull { it.second.containsMatchIn(text) }?.first.orEmpty()
+
+    /** `dual`, `dub`, `leg` ou vazio. */
+    fun streamAudio(text: String): String = audioRules.firstOrNull { it.second.containsMatchIn(text) }?.first.orEmpty()
 
     fun parseStreams(raw: String): List<AddonStream> {
         val streams = loadObject(raw, 2 * 1024 * 1024)["streams"] as? JsonArray ?: return emptyList()
