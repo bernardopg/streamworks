@@ -22,7 +22,7 @@ const RESOURCE_LABEL: Record<string, string> = {
   subtitles: 'legendas',
 }
 
-const LIST_KIND: Record<AddonListInfo['kind'], string> = { m3u: 'Lista M3U', xtream: 'Conta Xtream' }
+const LIST_KIND: Record<AddonListInfo['kind'], string> = { m3u: 'Lista M3U', xtream: 'Conta Xtream', file: 'Arquivo M3U' }
 
 function listSummary(info: AddonListInfo): string {
   const parts = [
@@ -30,7 +30,10 @@ function listSummary(info: AddonListInfo): string {
     [info.movies, 'filme', 'filmes'],
     [info.series, 'série', 'séries'],
   ] as const
-  return parts.filter(([count]) => count > 0).map(([count, one, many]) => `${count.toLocaleString('pt-BR')} ${count === 1 ? one : many}`).join(' · ')
+  const counts = parts.filter(([count]) => count > 0).map(([count, one, many]) => `${count.toLocaleString('pt-BR')} ${count === 1 ? one : many}`)
+  if (info.guide) counts.push('com guia')
+  if (info.catchup) counts.push(`${info.catchup.toLocaleString('pt-BR')} ${info.catchup === 1 ? 'canal' : 'canais'} com programas anteriores`)
+  return counts.join(' · ')
 }
 
 function message(error: unknown): string {
@@ -167,7 +170,7 @@ export default function AddonsPanel({ backendReady }: { backendReady: boolean })
       <AddonListForm
         disabled={!backendReady || addons.length >= limit}
         busy={busy}
-        onSubmit={input => run(() => createAddonList(input), input.kind === 'xtream' ? 'Conta adicionada.' : 'Lista adicionada.')}
+        onSubmit={input => run(() => createAddonList(input), input.kind === 'xtream' ? 'Conta adicionada.' : input.kind === 'file' ? 'Lista enviada.' : 'Lista adicionada.')}
       />
 
       {configure && (

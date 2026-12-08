@@ -14,14 +14,24 @@ tratam a lista como qualquer addon: habilitar, ordenar, remover, buscar.
   (``get.php?…&type=m3u_plus``): ao vivo, filmes e séries numa leitura só.
 - A URL da lista costuma carregar usuário e senha. Ela fica só no banco
   (modo 0600) e nunca volta em API, log ou mensagem de erro.
+- A lista também pode chegar como arquivo (``POST /api/addons/lists/upload``);
+  sem URL, ela só muda quando o arquivo é enviado de novo.
+- Guia XMLTV da lista: o ``url-tvg`` do cabeçalho, o endereço que o usuário
+  informou ou, na conta Xtream, o ``xmltv.php`` do painel. Ele se soma ao guia
+  do servidor em ``/api/guide`` pelo ``tvg-id`` do canal.
+- Catch-up da conta Xtream: canal com arquivo (``tv_archive`` do
+  ``player_api.php``) lista os programas que já passaram, e cada um toca pela
+  URL ``timeshift`` do painel.
 
 Só biblioteca padrão: o contêiner de publicação não tem o pipeline.
 """
 
 from __future__ import annotations
 
+import calendar
 import contextlib
 import hashlib
+import io
 import json
 import os
 import re
@@ -40,13 +50,14 @@ from urllib.parse import parse_qsl, quote, unquote, urlsplit
 import addon_contract
 import addon_fetch
 import addon_hub
+import hub_guide
 from addon_contract import AddonContractError
 from iptv_playback_headers import playback_headers, split_playback_url
 
 DB_NAME = "addon_lists.db"
 BASE = "internal://lista"
 ADDON_PREFIX = "lista."
-KINDS = ("m3u", "xtream")
+KINDS = ("m3u", "xtream", "file")
 MAX_LISTS = 8
 MAX_ITEMS = 300_000
 LIST_MAX_BYTES = 256 * 1024 * 1024
@@ -66,6 +77,17 @@ _EPISODE_RE = re.compile(
     re.IGNORECASE,
 )
 _KEY_RE = re.compile(r"^[a-f0-9]{10}$")
+_CHANNEL_ID_RE = re.compile(r"lista:([a-f0-9]{10}):tv:([0-9a-f]{16})")
+_CATCHUP_RE = re.compile(r"([0-9a-f]{16}):cu:(\d{9,11}):(\d{1,3})")
+#: Id do stream na URL de um canal Xtream (``/live/u/p/123.ts`` ou ``/u/p/123``).
+_STREAM_REF_RE = re.compile(r"/(\d{1,12})(?:\.[A-Za-z0-9]{1,5})?$")
+GUIDE_MAX_BYTES = 96 * 1024 * 1024
+GUIDE_TIMEOUT_SECONDS = 90.0
+#: Até onde o catch-up olha para trás, qualquer que seja o arquivo do painel.
+MAX_ARCHIVE_DAYS = 7
+MAX_CATCHUP = 200
+CATCHUP_WAIT_SECONDS = 15.0
+_TVG_ID_LIMIT = 200
 
 #: ``tipo do protocolo -> (tipo no banco, id do catálogo, nome da fileira)``.
 _CATALOGS = {
@@ -85,7 +107,9 @@ CREATE TABLE IF NOT EXISTS lists (
     live INTEGER NOT NULL DEFAULT 0,
     movies INTEGER NOT NULL DEFAULT 0,
     series INTEGER NOT NULL DEFAULT 0,
-    last_error TEXT NOT NULL DEFAULT ''
+    last_error TEXT NOT NULL DEFAULT '',
+    guide_url TEXT NOT NULL DEFAULT '',
+    time_offset INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS items (
     list_key TEXT NOT NULL,
@@ -102,12 +126,23 @@ CREATE TABLE IF NOT EXISTS items (
     season INTEGER,
     episode INTEGER,
     position INTEGER NOT NULL,
+    tvg_id TEXT NOT NULL DEFAULT '',
+    stream_ref TEXT NOT NULL DEFAULT '',
+    archive_days INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (list_key, id)
 );
 CREATE INDEX IF NOT EXISTS items_kind ON items(list_key, kind, position);
 CREATE INDEX IF NOT EXISTS items_series
     ON items(list_key, series_id, season, episode);
 """
+#: Colunas que entraram depois da primeira versão do banco.
+_MIGRATIONS = (
+    ("lists", "guide_url", "TEXT NOT NULL DEFAULT ''"),
+    ("lists", "time_offset", "INTEGER NOT NULL DEFAULT 0"),
+    ("items", "tvg_id", "TEXT NOT NULL DEFAULT ''"),
+    ("items", "stream_ref", "TEXT NOT NULL DEFAULT ''"),
+    ("items", "archive_days", "INTEGER NOT NULL DEFAULT 0"),
+)
 
 #: Falha ao baixar a lista, em pt-BR. As mensagens dos addons não servem:
 #: falam em "addon" e em ``http`` sem permissão, que para lista é aceito.
@@ -181,6 +216,50 @@ def xtream_url(server: object, username: object, password: object) -> str:
     )
 
 
+def xtream_account(url: str) -> tuple[str, str, str] | None:
+    """``(raiz, usuário, senha)`` da lista de uma conta Xtream, ou ``None``."""
+    parsed = urlsplit(url)
+    if not parsed.path.endswith("/get.php"):
+        return None
+    query = dict(parse_qsl(parsed.query))
+    user, secret = query.get("username", ""), query.get("password", "")
+    if not user or not secret:
+        return None
+    return f"{parsed.scheme}://{parsed.netloc}", user, secret
+
+
+def xtream_guide_url(url: str) -> str:
+    """O guia XMLTV que o painel publica para a conta (``xmltv.php``)."""
+    account = xtream_account(url)
+    if account is None:
+        return ""
+    root, user, secret = account
+    return (
+        f"{root}/xmltv.php?username={quote(user, safe='')}"
+        f"&password={quote(secret, safe='')}"
+    )
+
+
+def _first_guide(value: str | None) -> str:
+    """O primeiro endereço ``http(s)`` de um ``url-tvg`` (às vezes vem uma lista)."""
+    for candidate in re.split(r"[,\s]+", value or ""):
+        try:
+            return list_url(candidate)
+        except AddonContractError:
+            continue
+    return ""
+
+
+def guide_url(value: object) -> str:
+    """Endereço do guia XMLTV que o usuário informou (vazio é aceito)."""
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return ""
+    try:
+        return list_url(value)
+    except AddonContractError as exc:
+        raise AddonContractError("endereço do guia inválido") from exc
+
+
 def _extinf(line: str) -> tuple[dict[str, str], str]:
     """Atributos e título de uma linha ``#EXTINF``."""
     attrs: dict[str, str] = {}
@@ -193,17 +272,24 @@ def _extinf(line: str) -> tuple[dict[str, str], str]:
     return attrs, title
 
 
-def parse_m3u(lines: Iterable[str]) -> Iterator[dict[str, Any]]:
+def parse_m3u(
+    lines: Iterable[str], header: dict[str, str] | None = None
+) -> Iterator[dict[str, Any]]:
     """Itens de uma lista M3U, um por vez, sem montar a lista na memória.
 
     Linha que não é ``#EXTINF`` seguida de URL ``http(s)`` é ignorada: lista
     de usuário vem com cabeçalho de painel, linhas em branco e lixo.
+    ``header`` recebe os atributos do ``#EXTM3U`` (``url-tvg``, ``x-tvg-url``).
     """
     pending: tuple[dict[str, str], str] | None = None
     extra: list[str] = []
     for raw in lines:
         line = raw.strip()
         if not line:
+            continue
+        if line.startswith("#EXTM3U"):
+            if header is not None:
+                header.update(_extinf(line)[0])
             continue
         if line.startswith("#EXTINF"):
             pending, extra = _extinf(line), []
@@ -231,6 +317,8 @@ def parse_m3u(lines: Iterable[str]) -> Iterator[dict[str, Any]]:
             episode = _EPISODE_RE.match(name)
             kind = "episode" if episode else "movie"
         logo = attrs.get("tvg-logo", "")
+        ref = _STREAM_REF_RE.search(urlsplit(url).path) if kind == "tv" else None
+        archive = attrs.get("catchup-days") or attrs.get("tvg-rec") or ""
         item: dict[str, Any] = {
             "id": _digest(url),
             "kind": kind,
@@ -243,6 +331,11 @@ def parse_m3u(lines: Iterable[str]) -> Iterator[dict[str, Any]]:
             "series": "",
             "season": None,
             "episode": None,
+            "tvg_id": addon_contract.clean_text(attrs.get("tvg-id"), _TVG_ID_LIMIT),
+            "stream_ref": ref.group(1) if ref else "",
+            "archive_days": min(int(archive), MAX_ARCHIVE_DAYS)
+            if archive.isdigit()
+            else 0,
         }
         if episode:
             series = addon_contract.clean_text(episode.group("name"), 200)
@@ -264,6 +357,7 @@ class ListStore:
         *,
         download: Downloader | None = None,
         clock: Callable[[], float] = time.time,
+        start_thread: Callable[[Callable[[], None]], None] | None = None,
     ) -> None:
         self.data_dir = data_dir
         self.db_path = data_dir / DB_NAME
@@ -274,6 +368,11 @@ class ListStore:
         self._reloading: set[str] = set()
         #: Chamado com o id do addon depois de uma releitura (limpar cache).
         self.on_reload: Callable[[str], object] | None = None
+        self._start_thread = start_thread
+        # Guias das listas: agora/depois de todos os canais e, à parte, os dias
+        # passados só dos canais com catch-up (a janela longa pesa).
+        self._now_guide: hub_guide.GuideIndex | None = None
+        self._archive_guide: hub_guide.GuideIndex | None = None
 
     # -- armazenamento -----------------------------------------------------
 
@@ -293,6 +392,16 @@ class ListStore:
                 os.close(descriptor)
                 with contextlib.closing(sqlite3.connect(self.db_path)) as setup:
                     setup.executescript(_SCHEMA)
+                    for table, column, definition in _MIGRATIONS:
+                        present = {
+                            row[1]
+                            for row in setup.execute(f"PRAGMA table_info({table})")
+                        }
+                        if column not in present:
+                            setup.execute(
+                                f"ALTER TABLE {table} ADD COLUMN {column} {definition}"
+                            )
+                    setup.commit()
                 self._ready = True
         connection = sqlite3.connect(self.db_path, timeout=30)
         connection.row_factory = sqlite3.Row
@@ -329,6 +438,12 @@ class ListStore:
         """Por id de addon: tipo, contagens e saúde. Nunca a URL."""
         with self._connect() as connection:
             rows = connection.execute("SELECT * FROM lists").fetchall()
+            archive = dict(
+                connection.execute(
+                    "SELECT list_key, COUNT(*) FROM items WHERE kind = 'tv' "
+                    "AND archive_days > 0 GROUP BY list_key"
+                ).fetchall()
+            )
         return {
             self.addon_id(row["key"]): {
                 "kind": row["kind"],
@@ -337,14 +452,16 @@ class ListStore:
                 "series": row["series"],
                 "refreshed_at": row["refreshed_at"],
                 "error": error_message(row["last_error"]) if row["last_error"] else "",
+                # Só se há guia: o endereço leva a credencial da conta.
+                "guide": bool(row["guide_url"]),
+                "catchup": archive.get(row["key"], 0),
             }
             for row in rows
         }
 
     # -- carga --------------------------------------------------------------
 
-    def add(self, kind: object, name: object, url: str) -> str:
-        """Baixa e guarda uma lista nova; devolve a chave. Falha não deixa nada."""
+    def _new(self, kind: object, name: object, url: str, guide: str) -> str:
         if kind not in KINDS:
             raise AddonContractError("tipo de lista desconhecido")
         label = addon_contract.clean_text(name, 60)
@@ -357,10 +474,29 @@ class ListStore:
         key = secrets.token_hex(5)
         with self._connect() as connection:
             connection.execute(
-                "INSERT INTO lists (key, kind, name, url, created_at) "
-                "VALUES (?, ?, ?, ?, ?)",
-                (key, kind, label, url, int(self._clock())),
+                "INSERT INTO lists (key, kind, name, url, created_at, guide_url) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (key, kind, label, url, int(self._clock()), guide),
             )
+        return key
+
+    def add_file(self, name: object, raw: BinaryIO, guide: str = "") -> str:
+        """Guarda uma lista enviada como arquivo; devolve a chave."""
+        key = self._new("file", name, "", guide)
+        try:
+            self._store(key, raw)
+        except AddonContractError:
+            self.forget(self.addon_id(key))
+            raise
+        self._guide_dirty()
+        return key
+
+    def add(self, kind: object, name: object, url: str, guide: str = "") -> str:
+        """Baixa e guarda uma lista nova; devolve a chave. Falha não deixa nada."""
+        if kind == "file":
+            raise AddonContractError("lista por arquivo vai pelo envio do arquivo")
+        # A conta Xtream publica o próprio guia; o usuário pode trocar.
+        key = self._new(kind, name, url, guide or xtream_guide_url(url))
         try:
             self._load(key, url)
         except addon_fetch.AddonFetchError as exc:
@@ -376,6 +512,10 @@ class ListStore:
         row = self._row(key)
         if row is None:
             raise AddonContractError("lista não encontrada")
+        if row["kind"] == "file":
+            raise AddonContractError(
+                "lista enviada por arquivo: envie o arquivo de novo para atualizar"
+            )
         try:
             self._load(key, row["url"])
         except addon_fetch.AddonFetchError as exc:
@@ -401,6 +541,73 @@ class ListStore:
             )
             raw.seek(0)
             self._store(key, raw)
+        account = xtream_account(url)
+        if account is not None:
+            self._xtream_archive(key, account)
+        self._guide_dirty()
+
+    def _xtream_archive(self, key: str, account: tuple[str, str, str]) -> None:
+        """Dias de arquivo (catch-up) de cada canal, pela API da conta.
+
+        Falha aqui não derruba a lista: sem a API, os canais tocam ao vivo.
+        """
+        root, user, secret = account
+        base = (
+            f"{root}/player_api.php?username={quote(user, safe='')}"
+            f"&password={quote(secret, safe='')}"
+        )
+        self._xtream_clock(key, base)
+        api = f"{base}&action=get_live_streams"
+        archive: list[tuple[int, str, str]] = []
+        try:
+            with tempfile.TemporaryFile() as raw:
+                self._download(
+                    api, raw, limit=LIST_MAX_BYTES, timeout=DOWNLOAD_TIMEOUT_SECONDS
+                )
+                raw.seek(0)
+                streams = json.load(raw)
+        except (addon_fetch.AddonFetchError, ValueError, UnicodeDecodeError):
+            return
+        for stream in streams if isinstance(streams, list) else []:
+            if not isinstance(stream, dict) or str(stream.get("tv_archive")) != "1":
+                continue
+            ref = str(stream.get("stream_id", ""))
+            try:
+                days = int(stream.get("tv_archive_duration") or 0)
+            except (TypeError, ValueError):
+                days = 0
+            if ref.isdigit() and days > 0:
+                archive.append((min(days, MAX_ARCHIVE_DAYS), key, ref))
+        with self._connect() as connection:
+            connection.executemany(
+                "UPDATE items SET archive_days = ? WHERE list_key = ? "
+                "AND kind = 'tv' AND stream_ref = ?",
+                archive,
+            )
+
+    def _xtream_clock(self, key: str, base: str) -> None:
+        """Diferença entre o relógio do painel e o UTC, para a URL do catch-up.
+
+        A URL ``timeshift`` leva o horário no fuso do painel; a API diz a hora
+        local dele em ``server_info.time_now``. Arredonda a 15 minutos.
+        """
+        try:
+            with tempfile.TemporaryFile() as raw:
+                self._download(base, raw, limit=1024 * 1024, timeout=30.0)
+                raw.seek(0)
+                info = json.load(raw)
+            local = time.strptime(
+                str(info["server_info"]["time_now"]), "%Y-%m-%d %H:%M:%S"
+            )
+        except (addon_fetch.AddonFetchError, ValueError, KeyError, TypeError):
+            return
+        offset = calendar.timegm(local) - self._clock()
+        rounded = int(round(offset / 900.0)) * 900
+        if abs(rounded) <= 14 * 3600:
+            with self._connect() as connection:
+                connection.execute(
+                    "UPDATE lists SET time_offset = ? WHERE key = ?", (rounded, key)
+                )
 
     def _store(self, key: str, raw: BinaryIO) -> None:
         # ``readline`` com teto: um arquivo sem quebra de linha não vira uma
@@ -409,6 +616,7 @@ class ListStore:
             chunk.decode("utf-8", "replace")
             for chunk in iter(lambda: raw.readline(_MAX_LINE), b"")
         )
+        header: dict[str, str] = {}
         counts = {"tv": 0, "movie": 0}
         series: set[str] = set()
         position = 0
@@ -420,13 +628,13 @@ class ListStore:
                 connection.executemany(
                     "INSERT OR IGNORE INTO items (list_key, id, kind, name, "
                     "name_search, grp, logo, url, headers, series_id, series, "
-                    "season, episode, position) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "season, episode, position, tvg_id, stream_ref, archive_days) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     batch,
                 )
                 batch.clear()
 
-            for item in parse_m3u(lines):
+            for item in parse_m3u(lines, header):
                 if position >= MAX_ITEMS:
                     break
                 position += 1
@@ -450,6 +658,9 @@ class ListStore:
                         item["season"],
                         item["episode"],
                         position,
+                        item["tvg_id"],
+                        item["stream_ref"],
+                        item["archive_days"],
                     )
                 )
                 if len(batch) >= _BATCH:
@@ -464,6 +675,13 @@ class ListStore:
                 "series = ?, last_error = '' WHERE key = ?",
                 (int(self._clock()), counts["tv"], counts["movie"], len(series), key),
             )
+            # Guia anunciado pela própria lista, se o usuário não deu outro.
+            announced = _first_guide(header.get("url-tvg") or header.get("x-tvg-url"))
+            if announced:
+                connection.execute(
+                    "UPDATE lists SET guide_url = ? WHERE key = ? AND guide_url = ''",
+                    (announced, key),
+                )
 
     def forget(self, addon_id: object) -> bool:
         """Apaga a lista, os itens e a URL com a credencial."""
@@ -475,11 +693,15 @@ class ListStore:
             removed = connection.execute(
                 "DELETE FROM lists WHERE key = ?", (key,)
             ).rowcount
+        self._guide_dirty()
         return bool(removed)
 
     def _refresh_if_stale(self, row: sqlite3.Row) -> None:
         key = row["key"]
-        if self._clock() - row["refreshed_at"] < REFRESH_SECONDS:
+        if (
+            row["kind"] == "file"
+            or self._clock() - row["refreshed_at"] < REFRESH_SECONDS
+        ):
             return
         with self._lock:
             if key in self._reloading:
@@ -496,6 +718,177 @@ class ListStore:
                     self._reloading.discard(key)
 
         threading.Thread(target=work, name="addon-list-reload", daemon=True).start()
+
+    # -- guia ---------------------------------------------------------------
+
+    def _guide_fetch(self, url: str) -> bytes:
+        buffer = io.BytesIO()
+        self._download(
+            url, buffer, limit=GUIDE_MAX_BYTES, timeout=GUIDE_TIMEOUT_SECONDS
+        )
+        return buffer.getvalue()
+
+    def _guide_urls(self) -> list[str]:
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT guide_url FROM lists WHERE guide_url <> '' "
+                "GROUP BY guide_url ORDER BY MIN(created_at)"
+            ).fetchall()
+        return [row[0] for row in rows]
+
+    def _guide_ids(self, archive: bool) -> list[str]:
+        sql = "SELECT DISTINCT tvg_id FROM items WHERE kind = 'tv' AND tvg_id <> ''"
+        if archive:
+            sql += " AND archive_days > 0"
+        with self._connect() as connection:
+            return [row[0] for row in connection.execute(sql).fetchall()]
+
+    def _guides(self) -> tuple[hub_guide.GuideIndex, hub_guide.GuideIndex]:
+        """Os dois índices, criados no primeiro uso.
+
+        Sem canal com ``tvg-id`` não há guia a baixar: um índice sem canais
+        pedidos aceitaria o guia inteiro na memória.
+        """
+        with self._lock:
+            if self._now_guide is None or self._archive_guide is None:
+                self._now_guide = hub_guide.GuideIndex(
+                    lambda: self._guide_urls() if self._guide_ids(False) else [],
+                    lambda: self._guide_ids(False),
+                    fetch=self._guide_fetch,
+                    clock=self._clock,
+                    start_thread=self._start_thread,
+                )
+                self._archive_guide = hub_guide.GuideIndex(
+                    lambda: self._guide_urls() if self._guide_ids(True) else [],
+                    lambda: self._guide_ids(True),
+                    fetch=self._guide_fetch,
+                    clock=self._clock,
+                    start_thread=self._start_thread,
+                    window_before=MAX_ARCHIVE_DAYS * 86400,
+                    window_after=0,
+                )
+            return self._now_guide, self._archive_guide
+
+    def _guide_dirty(self) -> None:
+        with self._lock:
+            indexes = [self._now_guide, self._archive_guide]
+        for index in indexes:
+            if index is not None:
+                index.invalidate()
+
+    def guide_lookup(self, ids: Iterable[str]) -> dict[str, dict[str, object]]:
+        """Agora e depois dos canais das listas, pelo guia delas.
+
+        Aceita o id do canal no protocolo (``lista:<chave>:tv:<id>``), que vira
+        o ``tvg-id`` da lista, e ``tvg-id`` cru.
+        """
+        wanted = [str(item) for item in ids][: hub_guide.MAX_IDS_PER_REQUEST]
+        if not wanted:
+            return {}
+        with self._connect() as connection:
+            if not connection.execute(
+                "SELECT 1 FROM lists WHERE guide_url <> '' LIMIT 1"
+            ).fetchone():
+                return {}
+            targets: dict[str, str] = {}
+            for raw in wanted:
+                match = _CHANNEL_ID_RE.fullmatch(raw)
+                if match is None:
+                    targets[raw] = raw
+                    continue
+                row = connection.execute(
+                    "SELECT tvg_id FROM items WHERE list_key = ? AND id = ? "
+                    "AND kind = 'tv'",
+                    (match.group(1), match.group(2)),
+                ).fetchone()
+                if row and row[0]:
+                    targets[raw] = row[0]
+        now_guide = self._guides()[0]
+        now_guide.ensure_fresh()
+        found = now_guide.lookup(set(targets.values()))
+        return {raw: found[tvg] for raw, tvg in targets.items() if tvg in found}
+
+    def _catchup(
+        self, key: str, item: sqlite3.Row, content_id: str
+    ) -> list[dict[str, Any]]:
+        """Programas que já passaram num canal com arquivo, do mais novo ao mais velho."""
+        listing = self._row(key)
+        if (
+            listing is None
+            or not item["archive_days"]
+            or not item["stream_ref"]
+            or not item["tvg_id"]
+            or xtream_account(listing["url"]) is None
+        ):
+            return []
+        archive = self._guides()[1]
+        archive.ensure_fresh()
+        # Na primeira ficha depois de ligar, o índice ainda está montando.
+        archive.wait_ready(CATCHUP_WAIT_SECONDS)
+        now = self._clock()
+        programmes = archive.programmes(
+            item["tvg_id"], now - item["archive_days"] * 86400, now
+        )
+        videos = []
+        for programme in sorted(programmes, key=lambda p: p.start, reverse=True):
+            minutes = max(1, int(round((programme.stop - programme.start) / 60)))
+            videos.append(
+                {
+                    "id": f"{content_id}:cu:{int(programme.start)}:{minutes}",
+                    "title": programme.title,
+                    "released": time.strftime(
+                        "%Y-%m-%dT%H:%M:%SZ", time.gmtime(programme.start)
+                    ),
+                    "overview": programme.description,
+                }
+            )
+            if len(videos) >= MAX_CATCHUP:
+                break
+        return videos
+
+    def _catchup_stream(self, listing: sqlite3.Row, own: str) -> dict[str, Any] | None:
+        """O stream ``timeshift`` de um programa que já passou."""
+        match = _CATCHUP_RE.fullmatch(own)
+        account = xtream_account(listing["url"])
+        if match is None or account is None:
+            return None
+        item_id, start, minutes = (
+            match.group(1),
+            int(match.group(2)),
+            int(match.group(3)),
+        )
+        with self._connect() as connection:
+            item = connection.execute(
+                "SELECT name, stream_ref, archive_days FROM items "
+                "WHERE list_key = ? AND kind = 'tv' AND id = ?",
+                (listing["key"], item_id),
+            ).fetchone()
+        now = self._clock()
+        if (
+            item is None
+            or not item["stream_ref"]
+            or not 0 < minutes <= 600
+            or not now - item["archive_days"] * 86400 <= start <= now
+        ):
+            return None
+        root, user, secret = account
+        stamp = time.strftime(
+            "%Y-%m-%d:%H-%M", time.gmtime(start + listing["time_offset"])
+        )
+        url = (
+            f"{root}/timeshift/{quote(user, safe='')}/{quote(secret, safe='')}/"
+            f"{minutes}/{stamp}/{item['stream_ref']}.ts"
+        )
+        return {
+            "streams": [
+                {
+                    "url": url,
+                    "name": listing["name"],
+                    "title": f"{item['name']} · programa anterior",
+                    "behaviorHints": {"notWebReady": True},
+                }
+            ]
+        }
 
     # -- protocolo ----------------------------------------------------------
 
@@ -655,16 +1048,22 @@ class ListStore:
         kind = _CATALOGS.get(content_type, ("",))[0]
         if not own or not kind:
             return None
-        with self._connect() as connection:
-            if kind != "episode":
+        if kind != "episode":
+            with self._connect() as connection:
                 row = connection.execute(
-                    "SELECT id, name, logo, grp FROM items "
-                    "WHERE list_key = ? AND kind = ? AND id = ?",
+                    "SELECT id, name, logo, grp, tvg_id, stream_ref, archive_days "
+                    "FROM items WHERE list_key = ? AND kind = ? AND id = ?",
                     (key, kind, own),
                 ).fetchone()
-                if row is None:
-                    return None
-                return {"meta": self._preview(key, content_type, row)}
+            if row is None:
+                return None
+            preview = self._preview(key, content_type, row)
+            if kind == "tv":
+                videos = self._catchup(key, row, content_id)
+                if videos:
+                    preview["videos"] = videos
+            return {"meta": preview}
+        with self._connect() as connection:
             episodes = connection.execute(
                 "SELECT id, name, series, logo, grp, season, episode FROM items "
                 "WHERE list_key = ? AND kind = 'episode' AND series_id = ? "
@@ -713,6 +1112,8 @@ class ListStore:
         kind = _CATALOGS.get(content_type, ("",))[0]
         if not own or not kind:
             return None
+        if kind == "tv" and ":cu:" in own:
+            return self._catchup_stream(listing, own)
         with self._connect() as connection:
             if kind != "episode":
                 rows = connection.execute(
@@ -756,6 +1157,8 @@ class ListStore:
 
 
 POST_PATH = "/api/addons/lists"
+#: Lista enviada como arquivo: corpo cru, nome e guia na consulta.
+UPLOAD_PATH = "/api/addons/lists/upload"
 
 
 def create(lists: ListStore, payload: object) -> str:
@@ -763,13 +1166,14 @@ def create(lists: ListStore, payload: object) -> str:
     if not isinstance(payload, dict):
         raise AddonContractError("corpo inválido")
     kind = payload.get("kind")
+    guide = guide_url(payload.get("guide"))
     if kind == "xtream":
         url = xtream_url(
             payload.get("server"), payload.get("username"), payload.get("password")
         )
     else:
         url = list_url(payload.get("url"))
-    return lists.add(kind, payload.get("name"), url)
+    return lists.add(kind, payload.get("name"), url, guide)
 
 
 def handle_post(
@@ -807,3 +1211,22 @@ def handle_post(
     if key and path == "/api/addons/remove" and status == HTTPStatus.OK:
         lists.forget(addon_id)
     return status, body
+
+
+def handle_upload(
+    lists: ListStore,
+    hub: addon_hub.AddonHub,
+    query: dict[str, str],
+    body: BinaryIO,
+) -> Response:
+    """``POST /api/addons/lists/upload?name=…&guide=…`` com o arquivo no corpo."""
+    try:
+        key = lists.add_file(query.get("name"), body, guide_url(query.get("guide")))
+    except AddonContractError as exc:
+        return HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)}
+    try:
+        addon = hub.registry.install(lists.base_url(key), internal=True)
+    except AddonContractError as exc:
+        lists.forget(lists.addon_id(key))
+        return HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)}
+    return HTTPStatus.OK, {"ok": True, "addon": addon}

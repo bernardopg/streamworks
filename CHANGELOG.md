@@ -9,6 +9,11 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Adicionado
 
+- Listas do usuário: envio de arquivo `.m3u` pelo Hub, guia XMLTV (o
+  `url-tvg` da lista, um endereço informado ou o `xmltv.php` da conta Xtream)
+  somado ao guia do servidor, e programas anteriores (catch-up) dos canais
+  com arquivo na conta Xtream, tocando pela URL `timeshift` do painel. Canal
+  de lista toca como ao vivo, com o programa atual e o próximo no player.
 - Lista M3U e conta Xtream do usuário, como addon. Em Configurações → Addons
   há o quadro "Sua lista ou conta": cole a URL da lista, ou o servidor, o
   usuário e a senha da conta. Canais, filmes e séries aparecem no Cinema, em

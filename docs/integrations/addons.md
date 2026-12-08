@@ -147,9 +147,10 @@ conteúdo entra como um addon, com a mesma gestão (habilitar, ordenar,
 remover).
 
 1. Em **Configurações → Addons**, no quadro **Sua lista ou conta**, escolha
-   **Lista M3U** ou **Conta Xtream**.
-2. Dê um nome. Para a lista, cole a URL. Para a conta, informe o servidor
-   (`http://servidor:porta`), o usuário e a senha.
+   **Lista M3U**, **Arquivo** ou **Conta Xtream**.
+2. Dê um nome. Para a lista, cole a URL; para o arquivo, escolha o `.m3u` no
+   computador; para a conta, informe o servidor (`http://servidor:porta`), o
+   usuário e a senha. Lista e arquivo aceitam um guia XMLTV opcional.
 3. **Adicionar.** O servidor baixa a lista na hora; uma lista grande leva até
    um minuto.
 
@@ -169,9 +170,12 @@ remove a lista, mas não a cria.
 | Credencial | A URL da lista (com usuário e senha) fica só no banco do servidor, com permissão restrita, e não volta em API, log ou mensagem de erro. Remover a lista apaga os itens e a credencial |
 | Endereço | `http` é aceito (é o comum em listas) em servidor público. Servidor na rede local precisa estar em `STREAMWORKS_ADDON_ALLOWED_HOSTS`, como [addon na rede local](#addon-na-rede-local) |
 | Conteúdo adulto | Grupos com nome de conteúdo adulto ficam fora das fileiras e dos filtros |
-| Conta Xtream | Entra pela lista que o painel publica para a conta (`get.php`, formato `m3u_plus`). Guia curto e catch-up da API da conta ainda não são lidos |
+| Conta Xtream | Entra pela lista que o painel publica para a conta (`get.php`, formato `m3u_plus`). Um link `get.php` colado como lista M3U é tratado como conta |
+| Arquivo | Enviado pelo Hub na LAN (até 256 MB), gravado no servidor aos poucos. Não é relido: para atualizar, envie de novo. Pelo gateway o envio não passa |
+| Guia | O `url-tvg` do cabeçalho da lista, o endereço informado no formulário ou, na conta Xtream, o `xmltv.php` do painel. Ele se soma ao guia do servidor pelo `tvg-id` do canal: o player mostra o programa atual e o próximo. Só canais com `tvg-id` entram, e o endereço do guia (que leva a credencial) não sai do servidor |
+| Programas anteriores (catch-up) | Na conta Xtream, canal com arquivo (`tv_archive` no `player_api.php`, até 7 dias) lista na ficha os programas que já passaram, pelo guia. Cada um toca pela URL `timeshift` do painel, no fuso que o próprio painel informa |
 
-Ainda não há envio de arquivo `.m3u`, portal Stalker nem guia XMLTV próprio
+Ainda não há portal Stalker
 ([ADD-09](../../.tasks/addons/ADD-09-builtin-providers.md)).
 
 ## Onde ficam os dados

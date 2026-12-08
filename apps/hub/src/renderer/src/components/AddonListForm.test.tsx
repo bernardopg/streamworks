@@ -52,4 +52,28 @@ describe('AddonListForm', () => {
     rerender(<AddonListForm disabled={false} busy={true} onSubmit={onSubmit} />)
     expect(screen.getByRole('button', { name: 'Baixando…' })).toBeDisabled()
   })
+
+  it('envia o arquivo da lista com o guia opcional e limpa a escolha', async () => {
+    const onSubmit = vi.fn().mockResolvedValue(true)
+    render(<AddonListForm disabled={false} busy={false} onSubmit={onSubmit} />)
+    fireEvent.click(screen.getByRole('radio', { name: 'Arquivo' }))
+    expect(screen.getByText(/envie de novo/)).toBeInTheDocument()
+    fill('Nome', 'Arquivo')
+    expect(screen.getByRole('button', { name: 'Adicionar' })).toBeDisabled()
+    const file = new File(['#EXTM3U'], 'lista.m3u', { type: 'audio/x-mpegurl' })
+    fireEvent.change(screen.getByLabelText('Arquivo da lista'), { target: { files: [file] } })
+    fill('Guia XMLTV (opcional)', ' https://guia.exemplo.invalid/epg.xml ')
+    fireEvent.click(screen.getByRole('button', { name: 'Adicionar' }))
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith({ kind: 'file', name: 'Arquivo', file, guide: 'https://guia.exemplo.invalid/epg.xml' }))
+    await waitFor(() => expect(screen.getByLabelText('Guia XMLTV (opcional)')).toHaveValue(''))
+  })
+
+  it('conta Xtream não pede guia: vem do painel', () => {
+    render(<AddonListForm disabled={false} busy={true} onSubmit={vi.fn()} />)
+    fireEvent.click(screen.getByRole('radio', { name: 'Conta Xtream' }))
+    expect(screen.queryByLabelText('Guia XMLTV (opcional)')).not.toBeInTheDocument()
+    expect(screen.getByText(/programas anteriores/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('radio', { name: 'Arquivo' }))
+    expect(screen.getByRole('button', { name: 'Enviando…' })).toBeDisabled()
+  })
 })

@@ -15,7 +15,8 @@ export interface SourceTitle {
   name: string
   poster: string
   genre: string
-  kind: 'movie' | 'episode'
+  /** `live`: canal ao vivo (guia no player, sem progresso). */
+  kind: 'movie' | 'episode' | 'live'
 }
 
 interface Props {
@@ -107,7 +108,9 @@ export function streamChannel(stream: AddonStream, title: SourceTitle, subtitles
     catalog: {
       country: '',
       language: '',
-      kind: title.kind,
+      // O player trata `linear` como ao vivo: guia pelo id do canal, sem
+      // "continuar assistindo".
+      kind: title.kind === 'live' ? 'linear' : title.kind,
       genre: title.genre,
       quality,
       validation_status: 'ok',

@@ -516,3 +516,33 @@ def test_guide_index_factory_and_store_ids(monkeypatch) -> None:
     assert crs._guide_index(store) is index
     monkeypatch.setattr(hub_guide, "download_guide", lambda url, ua: (url, ua))
     assert index._fetch("https://epg.test/x") == ("https://epg.test/x", crs.USER_AGENT)
+
+
+def test_wait_ready_and_invalidate_and_programmes_window() -> None:
+    now = 1_800_000_000.0
+    started: list[object] = []
+    xml = (
+        '<tv><programme channel="um.br" start="20270115060000 +0000" '
+        'stop="20270115070000 +0000"><title>Cedo</title></programme></tv>'
+    ).encode()
+    index = hub_guide.GuideIndex(
+        lambda: ["http://g.exemplo.invalid/a.xml"],
+        lambda: ["um.br"],
+        fetch=lambda _url: xml,
+        clock=lambda: now,
+        start_thread=started.append,
+        window_before=4 * 3600,
+        window_after=0,
+    )
+    # Ninguém montou ainda: a espera devolve falso no prazo.
+    assert index.wait_ready(0.01) is False
+    index.ensure_fresh()
+    assert len(started) == 1
+    index.rebuild()
+    assert index.wait_ready(0.01) is True
+    shows = index.programmes("UM.BR", now - 4 * 3600, now)
+    assert [show.title for show in shows] == ["Cedo"]
+    assert index.programmes("outro", now - 4 * 3600, now) == []
+    index.invalidate()
+    index.ensure_fresh()
+    assert len(started) == 2

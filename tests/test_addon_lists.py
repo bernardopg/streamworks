@@ -10,6 +10,7 @@ import io
 import json
 import stat
 import threading
+import time
 import tracemalloc
 from collections.abc import Iterator
 from pathlib import Path
@@ -29,7 +30,7 @@ from addon_registry import AddonNotFound, AddonRegistry
 from test_addons import local_addon  # noqa: F401  (fixture)
 from test_catalog_contracts import request, server_for
 
-LIST_URL = "http://painel.exemplo.invalid/get.php?username=u&password=segredo"
+LIST_URL = "http://painel.exemplo.invalid/lista.m3u?token=segredo"
 SECRET = "segredo"
 
 M3U = """#EXTM3U url-tvg="http://guia.exemplo.invalid/epg.xml"
@@ -63,14 +64,19 @@ class FakeDownload:
     def __init__(self, body: str | bytes | Exception = M3U) -> None:
         self.body = body
         self.calls: list[str] = []
+        #: Respostas por trecho da URL (API Xtream, guia); o resto é ``body``.
+        self.routes: dict[str, str | bytes | Exception] = {}
 
     def __call__(
         self, url: str, target: BinaryIO, *, limit: int, timeout: float
     ) -> None:
         self.calls.append(url)
-        if isinstance(self.body, Exception):
-            raise self.body
-        data = self.body.encode() if isinstance(self.body, str) else self.body
+        body = next(
+            (value for part, value in self.routes.items() if part in url), self.body
+        )
+        if isinstance(body, Exception):
+            raise body
+        data = body.encode() if isinstance(body, str) else body
         target.write(data)
 
 
@@ -219,6 +225,9 @@ def test_add_stores_the_list_privately(
             "series": 2,
             "refreshed_at": 1_800_000_000,
             "error": "",
+            # O ``url-tvg`` do cabeçalho virou o guia da lista.
+            "guide": True,
+            "catchup": 0,
         }
     }
     # A URL com a credencial nunca sai.
@@ -557,27 +566,287 @@ def test_a_list_is_created_and_used_like_an_addon(
     assert hidden["streams"] == []
 
 
-def test_xtream_account_becomes_a_list(
+XTREAM_ROOT = "http://painel.exemplo.invalid:8080"
+XTREAM_M3U = """#EXTM3U
+#EXTINF:-1 tvg-id="um.br" group-title="Abertos",Canal Um
+http://painel.exemplo.invalid:8080/live/u/segredo/101.ts
+#EXTINF:-1 tvg-id="dois.br" group-title="Abertos",Canal Dois
+http://painel.exemplo.invalid:8080/u/segredo/102
+"""
+
+
+def _xmltv(now: float) -> str:
+    def stamp(seconds: float) -> str:
+        return time.strftime("%Y%m%d%H%M%S +0000", time.gmtime(seconds))
+
+    shows = [
+        (now - 4 * 86400, now - 4 * 86400 + 3600, "Velho demais"),
+        (now - 7200, now - 3600, "Jornal da Manhã"),
+        (now - 3600, now + 3600, "Programa Atual"),
+        (now + 3600, now + 7200, "Depois"),
+    ]
+    body = "".join(
+        f'<programme channel="um.br" start="{stamp(a)}" stop="{stamp(b)}">'
+        f"<title>{title}</title><desc>Sinopse de {title}</desc></programme>"
+        for a, b, title in shows
+    )
+    return f'<?xml version="1.0"?><tv><channel id="um.br"/>{body}</tv>'
+
+
+def test_xtream_account_has_guide_catchup_and_the_panel_clock(
+    tmp_path: Path, clock: Clock
+) -> None:
+    now = clock.now
+    download = FakeDownload(XTREAM_M3U)
+    # O painel está 3 h atrás do UTC; o canal 101 tem 3 dias de arquivo.
+    local_now = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(now - 3 * 3600))
+    download.routes = {
+        "action=get_live_streams": json.dumps(
+            [
+                {"stream_id": 101, "tv_archive": 1, "tv_archive_duration": "3"},
+                {"stream_id": 102, "tv_archive": 0},
+                {"stream_id": "x", "tv_archive": 1, "tv_archive_duration": 2},
+                {"stream_id": 103, "tv_archive": 1, "tv_archive_duration": "nada"},
+                "lixo",
+            ]
+        ),
+        "player_api.php": json.dumps({"server_info": {"time_now": local_now}}),
+        "xmltv.php": _xmltv(now),
+    }
+    lists = ListStore(
+        tmp_path, download=download, clock=clock, start_thread=lambda job: job()
+    )
+    payload = {
+        "kind": "xtream",
+        "name": "Conta",
+        "server": XTREAM_ROOT,
+        "username": "u",
+        "password": SECRET,
+    }
+    key = addon_lists.create(lists, payload)
+    account = "username=u&password=segredo"
+    assert download.calls == [
+        f"{XTREAM_ROOT}/get.php?{account}&type=m3u_plus&output=ts",
+        f"{XTREAM_ROOT}/player_api.php?{account}",
+        f"{XTREAM_ROOT}/player_api.php?{account}&action=get_live_streams",
+    ]
+    public = lists.public()[lists.addon_id(key)]
+    assert public["kind"] == "xtream" and public["guide"] is True
+    assert public["catchup"] == 1
+    assert SECRET not in json.dumps(public)
+
+    channels = get(lists, key, "catalog/tv/canais.json")["metas"]
+    one, two = (item["id"] for item in channels)
+    # Guia: o id do canal no protocolo vira o tvg-id da lista.
+    guide = lists.guide_lookup(
+        [one, two, "um.br", "lista:0000000000:tv:0000000000000000"]
+    )
+    assert guide[one]["now"]["title"] == "Programa Atual"
+    assert guide[one]["next"]["title"] == "Depois"
+    assert guide["um.br"] == guide[one]
+    assert two not in guide
+    assert f"{XTREAM_ROOT}/xmltv.php?{account}" in download.calls
+
+    # Catch-up: só o que já terminou, dentro do arquivo, mais novo primeiro.
+    meta = get(lists, key, f"meta/tv/{one}.json")["meta"]
+    assert [video["title"] for video in meta["videos"]] == ["Jornal da Manhã"]
+    video = meta["videos"][0]
+    assert video["released"] == time.strftime(
+        "%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - 7200)
+    )
+    assert video["overview"] == "Sinopse de Jornal da Manhã"
+    assert "videos" not in get(lists, key, f"meta/tv/{two}.json")["meta"]
+    streams = get(lists, key, f"stream/tv/{video['id']}.json")["streams"]
+    stamp = time.strftime("%Y-%m-%d:%H-%M", time.gmtime(now - 7200 - 3 * 3600))
+    assert streams[0]["url"] == f"{XTREAM_ROOT}/timeshift/u/segredo/60/{stamp}/101.ts"
+    assert streams[0]["behaviorHints"] == {"notWebReady": True}
+    # Fora do arquivo, minutos absurdos ou id torto: não há stream.
+    for bad in (
+        f"{one}:cu:{int(now - 5 * 86400)}:60",
+        f"{one}:cu:{int(now - 7200)}:900",
+        f"{one}:cu:{int(now + 600)}:60",
+        f"{two}:cu:{int(now - 7200)}:60",
+        f"{one}:cu:abc:60",
+    ):
+        assert lists.respond(key, ["stream", "tv", f"{bad}.json"])[0] == 404, bad
+
+    # A lista sai: o guia dela some junto.
+    assert lists.forget(lists.addon_id(key))
+    assert lists.guide_lookup([one, "um.br"]) == {}
+
+
+def test_xtream_api_failures_keep_the_list(tmp_path: Path, clock: Clock) -> None:
+    download = FakeDownload(XTREAM_M3U)
+    download.routes = {
+        "action=get_live_streams": '{"não é": "lista"}',
+        "player_api.php": json.dumps({"server_info": {"time_now": "ontem"}}),
+    }
+    lists = ListStore(tmp_path, download=download, clock=clock)
+    key = lists.add("xtream", "Conta", f"{XTREAM_ROOT}/get.php?username=u&password=p")
+    assert lists.public()[lists.addon_id(key)]["catchup"] == 0
+    download.routes = {"player_api.php": AddonFetchError("timeout")}
+    lists.reload(key)
+    # Painel com relógio a mais de 14 h do UTC: ignorado.
+    download.routes = {
+        "action=get_live_streams": "[]",
+        "player_api.php": json.dumps(
+            {
+                "server_info": {
+                    "time_now": time.strftime(
+                        "%Y-%m-%d %H:%M:%S", time.gmtime(clock.now + 20 * 3600)
+                    )
+                }
+            }
+        ),
+    }
+    lists.reload(key)
+    with lists._connect() as connection:
+        assert connection.execute("SELECT time_offset FROM lists").fetchone()[0] == 0
+    # Sem usuário e senha na URL não é conta.
+    assert addon_lists.xtream_account(f"{XTREAM_ROOT}/get.php?username=u") is None
+    assert addon_lists.xtream_guide_url(LIST_URL) == ""
+
+
+def test_guide_from_the_header_the_user_or_nothing(
+    tmp_path: Path, clock: Clock
+) -> None:
+    download = FakeDownload(
+        M3U.replace(
+            'url-tvg="http://guia.exemplo.invalid/epg.xml"',
+            'url-tvg="ftp://x, http://guia.exemplo.invalid/a.xml"',
+        )
+    )
+    lists = ListStore(
+        tmp_path, download=download, clock=clock, start_thread=lambda job: job()
+    )
+    from_header = lists.add("m3u", "Cabeçalho", LIST_URL)
+    mine = lists.add(
+        "m3u", "Minha", LIST_URL, "https://meu.exemplo.invalid/guia.xml.gz"
+    )
+    with lists._connect() as connection:
+        rows = dict(connection.execute("SELECT key, guide_url FROM lists").fetchall())
+    assert rows[from_header] == "http://guia.exemplo.invalid/a.xml"
+    assert rows[mine] == "https://meu.exemplo.invalid/guia.xml.gz"
+    assert addon_lists.guide_url("  ") == "" and addon_lists.guide_url(None) == ""
+    with pytest.raises(AddonContractError, match="guia"):
+        addon_lists.guide_url("javascript:alert(1)")
+    with pytest.raises(AddonContractError, match="guia"):
+        addon_lists.create(
+            lists, {"kind": "m3u", "name": "x", "url": LIST_URL, "guide": "ftp://x"}
+        )
+    # Guia que não baixa: o índice registra o erro e a consulta só fica vazia.
+    download.routes = {
+        "guia.exemplo.invalid": AddonFetchError("timeout"),
+        "meu.exemplo.invalid": AddonFetchError("timeout"),
+    }
+    assert lists.guide_lookup(["um.br"]) == {}
+    assert lists.guide_lookup([]) == {}
+
+
+def test_a_list_without_tvg_ids_downloads_no_guide(
+    tmp_path: Path, clock: Clock
+) -> None:
+    body = '#EXTM3U url-tvg="http://guia.exemplo.invalid/epg.xml"\n#EXTINF:-1,Sem id\nhttp://live.exemplo.invalid/a.ts\n'
+    download = FakeDownload(body)
+    lists = ListStore(
+        tmp_path, download=download, clock=clock, start_thread=lambda job: job()
+    )
+    key = lists.add("m3u", "Sem ids", LIST_URL)
+    channel = get(lists, key, "catalog/tv/canais.json")["metas"][0]["id"]
+    assert lists.guide_lookup([channel, "um.br"]) == {}
+    # Um guia sem canal pedido aceitaria o arquivo inteiro: nem é baixado.
+    assert download.calls == [LIST_URL]
+
+
+def test_file_upload_becomes_a_list(
     lists: ListStore, hub: addon_hub.AddonHub, download: FakeDownload
 ) -> None:
-    status, body = post(
-        lists,
-        hub,
-        "/api/addons/lists",
-        {
-            "kind": "xtream",
-            "name": "Conta",
-            "server": "http://painel.exemplo.invalid:8080",
-            "username": "u",
-            "password": SECRET,
-        },
+    status, body = addon_lists.handle_upload(
+        lists, hub, {"name": "Arquivo"}, io.BytesIO(M3U.encode())
     )
     assert status == 200
-    assert download.calls == [
-        "http://painel.exemplo.invalid:8080/get.php?username=u&password=segredo"
-        "&type=m3u_plus&output=ts"
-    ]
-    assert lists.public()[body["addon"]["id"]]["kind"] == "xtream"
+    addon_id = body["addon"]["id"]
+    assert download.calls == []
+    info = lists.public()[addon_id]
+    assert info["kind"] == "file" and info["live"] == 3 and info["guide"] is True
+    key = lists.key_of(addon_id)
+    # Sem URL não há releitura: o usuário envia o arquivo de novo.
+    with pytest.raises(AddonContractError, match="envie o arquivo de novo"):
+        lists.reload(key)
+    status, refreshed = post(lists, hub, "/api/addons/refresh", {"id": addon_id})
+    assert status == 502 and "arquivo" in refreshed["error"]
+    with lists._connect() as connection:
+        connection.execute("UPDATE lists SET refreshed_at = 0")
+    get(lists, key, "manifest.json")  # velha, mas não tenta baixar
+    assert download.calls == []
+    for query, data, message in [
+        ({"name": ""}, M3U.encode(), "nome"),
+        ({"name": "Vazio"}, b"#EXTM3U\n", "canais"),
+        ({"name": "Guia", "guide": "ftp://x"}, M3U.encode(), "guia"),
+    ]:
+        status, failed = addon_lists.handle_upload(lists, hub, query, io.BytesIO(data))
+        assert status == 400 and message in failed["error"], query
+    assert len(lists.public()) == 1
+    with pytest.raises(AddonContractError, match="arquivo"):
+        lists.add("file", "x", LIST_URL)
+
+
+def test_old_database_gains_the_new_columns(tmp_path: Path, clock: Clock) -> None:
+    import sqlite3
+
+    with sqlite3.connect(tmp_path / addon_lists.DB_NAME) as old:
+        old.executescript(
+            "CREATE TABLE lists (key TEXT PRIMARY KEY, kind TEXT NOT NULL, name TEXT NOT NULL, "
+            "url TEXT NOT NULL, created_at INTEGER NOT NULL, refreshed_at INTEGER NOT NULL DEFAULT 0, "
+            "live INTEGER NOT NULL DEFAULT 0, movies INTEGER NOT NULL DEFAULT 0, "
+            "series INTEGER NOT NULL DEFAULT 0, last_error TEXT NOT NULL DEFAULT '');"
+            "CREATE TABLE items (list_key TEXT NOT NULL, id TEXT NOT NULL, kind TEXT NOT NULL, "
+            "name TEXT NOT NULL, name_search TEXT NOT NULL, grp TEXT NOT NULL DEFAULT '', "
+            "logo TEXT NOT NULL DEFAULT '', url TEXT NOT NULL, headers TEXT NOT NULL DEFAULT '{}', "
+            "series_id TEXT NOT NULL DEFAULT '', series TEXT NOT NULL DEFAULT '', season INTEGER, "
+            "episode INTEGER, position INTEGER NOT NULL, PRIMARY KEY (list_key, id));"
+        )
+    old.close()
+    lists = ListStore(tmp_path, download=FakeDownload(), clock=clock)
+    key = lists.add("m3u", "Depois da migração", LIST_URL)
+    assert lists.public()[lists.addon_id(key)]["guide"] is True
+
+
+def test_upload_route_needs_the_control_token(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lists = ListStore(tmp_path, download=FakeDownload(), clock=Clock())
+    registry = AddonRegistry(tmp_path, fetch=lists.wrap(addon_fetch.fetch))
+    hub = addon_hub.AddonHub(
+        registry, fetch=lists.wrap(addon_fetch.fetch), stream_guard=lambda _url: True
+    )
+    monkeypatch.setattr(crs, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(crs, "_ADDON_HUB", (tmp_path, hub))
+    monkeypatch.setattr(crs, "_ADDON_LISTS", lists, raising=False)
+    monkeypatch.setattr(crs, "_addon_lists", lambda: lists)
+    _, manager = device_tokens.create(tmp_path, "celular", ("catalog", "addons"))
+    path = "/api/addons/lists/upload?name=Arquivo%20da%20LAN"
+    try:
+        with server_for() as (port, _store):
+            assert request(port, "POST", path, raw=M3U.encode())[0] == 401
+            # Corpo grande não passa pelo gateway: nem o aparelho com escopo.
+            assert (
+                request(port, "POST", path, raw=M3U.encode(), bearer=manager)[0] == 401
+            )
+            status, headers, data = request(
+                port, "POST", path, raw=M3U.encode(), token=True
+            )
+            assert status == 200 and headers["Cache-Control"] == "no-store"
+            assert json.loads(data)["addon"]["name"] == "Arquivo da LAN"
+            assert request(port, "POST", path, raw=b"", token=True)[0] == 400
+            monkeypatch.setattr(addon_lists, "LIST_MAX_BYTES", 10)
+            assert request(port, "POST", path, raw=M3U.encode(), token=True)[0] == 413
+            status, _, data = request(port, "GET", "/api/addons")
+            assert any(
+                item["kind"] == "file" for item in json.loads(data)["lists"].values()
+            )
+    finally:
+        hub.close()
 
 
 def test_create_reports_errors_and_cleans_up(
@@ -832,3 +1101,43 @@ def test_items_beyond_the_limit_are_left_out(
     key = lists.add("m3u", "Cortada", LIST_URL)
     info = lists.public()[f"lista.{key}"]
     assert info["live"] + info["movies"] + info["series"] == 3
+
+
+def test_api_guide_adds_the_lists_guide(
+    tmp_path: Path, clock: Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class ServerGuide:
+        def ensure_fresh(self) -> None:
+            pass
+
+        def status(self) -> dict[str, object]:
+            return {"ready": True}
+
+        def lookup(self, ids: list[str]) -> dict[str, dict[str, object]]:
+            return {
+                item: {"now": {"title": "Do servidor"}}
+                for item in ids
+                if item == "servidor.br"
+            }
+
+    download = FakeDownload(XTREAM_M3U)
+    download.routes = {
+        "xmltv.php": _xmltv(clock.now),
+        "player_api.php": AddonFetchError("timeout"),
+    }
+    lists = ListStore(
+        tmp_path, download=download, clock=clock, start_thread=lambda job: job()
+    )
+    key = lists.add("xtream", "Conta", f"{XTREAM_ROOT}/get.php?username=u&password=p")
+    channel = get(lists, key, "catalog/tv/canais.json")["metas"][0]["id"]
+    monkeypatch.setattr(crs, "_guide_index", lambda _store: ServerGuide())
+    monkeypatch.setattr(crs, "_ADDON_HUB", None)
+    payload = crs._guide_payload(None, f"servidor.br,{channel}")  # type: ignore[arg-type]
+    # Sem addons no servidor, só o guia do servidor.
+    assert list(payload["guide"]) == ["servidor.br"]
+    monkeypatch.setattr(crs, "_ADDON_HUB", (tmp_path, object()))
+    monkeypatch.setattr(crs, "_addon_lists", lambda: lists)
+    payload = crs._guide_payload(None, f"servidor.br,{channel}")  # type: ignore[arg-type]
+    guide = payload["guide"]
+    assert guide["servidor.br"]["now"]["title"] == "Do servidor"
+    assert guide[channel]["now"]["title"] == "Programa Atual"

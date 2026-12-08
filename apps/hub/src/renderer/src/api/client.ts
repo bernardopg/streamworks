@@ -806,17 +806,22 @@ type AddonResult = { ok: boolean; addon?: AddonRecord; error?: string; configure
 
 /** ADD-09: addon que é uma lista do usuário (M3U ou conta Xtream). */
 export interface AddonListInfo {
-  kind: 'm3u' | 'xtream'
+  kind: 'm3u' | 'xtream' | 'file'
   live: number
   movies: number
   series: number
   refreshed_at: number
   error: string
+  /** A lista tem guia XMLTV (o endereço leva credencial e não sai do servidor). */
+  guide?: boolean
+  /** Canais com catch-up (programas anteriores) da conta Xtream. */
+  catchup?: number
 }
 
 export type AddonListInput =
-  | { kind: 'm3u'; name: string; url: string }
+  | { kind: 'm3u'; name: string; url: string; guide?: string }
   | { kind: 'xtream'; name: string; server: string; username: string; password: string }
+  | { kind: 'file'; name: string; file: File; guide?: string }
 
 export async function fetchAddons(signal?: AbortSignal): Promise<{
   ok: boolean
@@ -829,7 +834,21 @@ export async function fetchAddons(signal?: AbortSignal): Promise<{
 
 /** O servidor baixa a lista antes de responder: pode levar um minuto. */
 export async function createAddonList(input: AddonListInput): Promise<AddonResult> {
+  if (input.kind === 'file') return uploadAddonList(input)
   return post('/api/addons/lists', input)
+}
+
+/** Lista enviada como arquivo: o corpo é o próprio arquivo, sem JSON. */
+export async function uploadAddonList(input: { name: string; file: Blob; guide?: string }): Promise<AddonResult> {
+  const params = new URLSearchParams({ name: input.name })
+  if (input.guide) params.set('guide', input.guide)
+  const res = await fetch(`${apiBase()}/api/addons/lists/upload?${params}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'audio/x-mpegurl', ...controlHeaders() },
+    credentials: 'include',
+    body: input.file,
+  })
+  return decodeResponse<AddonResult>(res)
 }
 
 export async function installAddon(url: string): Promise<AddonResult> {

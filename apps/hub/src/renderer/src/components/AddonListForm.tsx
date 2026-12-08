@@ -22,20 +22,32 @@ export default function AddonListForm({ disabled, busy, onSubmit }: Props) {
   const [server, setServer] = useState('')
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
+  const [file, setFile] = useState<File | null>(null)
+  const [guide, setGuide] = useState('')
+  // Recria o <input type=file> para limpar a escolha depois de enviar.
+  const [fileKey, setFileKey] = useState(0)
 
-  const filled = name.trim() && (kind === 'm3u' ? url.trim() : server.trim() && username.trim() && password)
+  const filled = name.trim() && (
+    kind === 'm3u' ? url.trim() : kind === 'file' ? file : server.trim() && username.trim() && password
+  )
 
   const submit = async () => {
     if (!filled) return
+    const extra = guide.trim() ? { guide: guide.trim() } : {}
     const input: AddonListInput = kind === 'm3u'
-      ? { kind, name: name.trim(), url: url.trim() }
-      : { kind, name: name.trim(), server: server.trim(), username: username.trim(), password }
+      ? { kind, name: name.trim(), url: url.trim(), ...extra }
+      : kind === 'file' && file
+        ? { kind, name: name.trim(), file, ...extra }
+        : { kind: 'xtream', name: name.trim(), server: server.trim(), username: username.trim(), password }
     if (await onSubmit(input)) {
       setName('')
       setUrl('')
       setServer('')
       setUsername('')
       setPassword('')
+      setFile(null)
+      setGuide('')
+      setFileKey(value => value + 1)
     }
   }
 
@@ -44,26 +56,42 @@ export default function AddonListForm({ disabled, busy, onSubmit }: Props) {
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="text-xs font-black uppercase tracking-wider text-ink-200">Sua lista ou conta</h3>
         <div role="radiogroup" aria-label="Tipo" className="ml-auto flex rounded-lg border border-white/10 p-0.5 text-xs">
-          {([['m3u', 'Lista M3U'], ['xtream', 'Conta Xtream']] as const).map(([value, label]) => (
+          {([['m3u', 'Lista M3U'], ['file', 'Arquivo'], ['xtream', 'Conta Xtream']] as const).map(([value, label]) => (
             <button key={value} type="button" role="radio" aria-checked={kind === value} onClick={() => setKind(value)} className={`rounded-md px-3 py-1.5 font-bold transition ${kind === value ? 'bg-violet-500 text-white' : 'text-ink-400 hover:text-ink-100'}`}>{label}</button>
           ))}
         </div>
       </div>
       <p className="text-xs leading-relaxed text-ink-500">
         Canais, filmes e séries da sua lista aparecem no Cinema, em Addons, e na busca.
-        O servidor baixa a lista agora e a relê a cada 12 horas.
+        {kind === 'file'
+          ? ' O arquivo fica no servidor; para atualizar, envie de novo.'
+          : ' O servidor baixa a lista agora e a relê a cada 12 horas.'}
+        {kind === 'xtream' && ' O guia e os programas anteriores (catch-up) vêm do painel da conta.'}
       </p>
       <div className="flex flex-wrap items-end gap-2">
         <label className={LABEL}>
           Nome
           <input value={name} maxLength={60} autoComplete="off" onChange={event => setName(event.target.value)} placeholder="Ex.: Minha lista" className={FIELD} />
         </label>
-        {kind === 'm3u' ? (
+        {kind === 'm3u' && (
           <label className={`${LABEL} min-w-[16rem]`}>
             URL da lista
             <input value={url} maxLength={2000} type="url" inputMode="url" autoComplete="off" spellCheck={false} onChange={event => setUrl(event.target.value)} placeholder="http://…/lista.m3u" className={FIELD} />
           </label>
-        ) : (
+        )}
+        {kind === 'file' && (
+          <label className={`${LABEL} min-w-[16rem]`}>
+            Arquivo da lista
+            <input key={fileKey} type="file" accept=".m3u,.m3u8,audio/x-mpegurl,application/vnd.apple.mpegurl,text/plain" onChange={event => setFile(event.target.files?.[0] ?? null)} className={`${FIELD} py-2 file:mr-3 file:rounded-md file:border-0 file:bg-white/10 file:px-2 file:py-1 file:text-ink-100`} />
+          </label>
+        )}
+        {kind !== 'xtream' && (
+          <label className={`${LABEL} min-w-[16rem]`}>
+            Guia XMLTV (opcional)
+            <input value={guide} maxLength={2000} type="url" inputMode="url" autoComplete="off" spellCheck={false} onChange={event => setGuide(event.target.value)} placeholder="Se a lista não trouxer um" className={FIELD} />
+          </label>
+        )}
+        {kind === 'xtream' && (
           <>
             <label className={`${LABEL} min-w-[16rem]`}>
               Servidor
@@ -80,7 +108,7 @@ export default function AddonListForm({ disabled, busy, onSubmit }: Props) {
           </>
         )}
         <button type="submit" disabled={disabled || busy || !filled} className="min-h-11 rounded-lg bg-violet-500 px-4 text-sm font-bold text-white transition hover:bg-violet-400 disabled:opacity-50">
-          {busy ? 'Baixando…' : 'Adicionar'}
+          {busy ? (kind === 'file' ? 'Enviando…' : 'Baixando…') : 'Adicionar'}
         </button>
       </div>
     </form>

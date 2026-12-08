@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fetchAddonCatalog, fetchAddonCatalogs, fetchAddonMeta, searchAddons } from '@/api/client'
 import type { AddonCatalogRow, AddonItem } from '@/api/client'
-import AddonShelf from './AddonShelf'
+import AddonShelf, { airedAt } from './AddonShelf'
 
 vi.mock('@/api/client', () => ({
   fetchAddonCatalogs: vi.fn(),
@@ -189,6 +189,39 @@ describe('AddonShelf', () => {
     const sources = await screen.findByTestId('addon-sources')
     expect(sources).toHaveAttribute('data-id', 'sx:9:2:1')
     expect(sources).toHaveAttribute('data-title', 'Série Nove · T2E1|episode')
+  })
+
+  it('canal ao vivo toca como ao vivo e lista os programas anteriores (catch-up)', async () => {
+    const channel = { ...item, id: 'lista:0123456789:tv:abcdef0123456789', type: 'tv', name: 'Canal Um', poster: '' }
+    ready({ ...row, type: 'tv' })
+    vi.mocked(fetchAddonCatalog).mockResolvedValue({ ok: true, items: [channel] })
+    vi.mocked(fetchAddonMeta).mockResolvedValue({
+      ok: true,
+      meta: {
+        ...channel,
+        videos: [
+          { id: `${channel.id}:cu:1800000000:60`, title: 'Jornal da Manhã', season: null, episode: null, released: '2027-01-15T08:00:00Z', thumbnail: '' },
+          { id: `${channel.id}:cu:1799990000:30`, title: 'Sem hora', season: null, episode: null, released: 'nada', thumbnail: '' },
+        ],
+      },
+    })
+    render(<AddonShelf onPlay={vi.fn()} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Abrir Canal Um' }))
+    const live = await screen.findByTestId('addon-sources')
+    expect(live).toHaveAttribute('data-id', channel.id)
+    expect(live).toHaveAttribute('data-title', 'Canal Um|live')
+    expect(await screen.findByText('Programas anteriores')).toBeInTheDocument()
+    fireEvent.click(screen.getByText('Jornal da Manhã'))
+    const past = await screen.findByTestId('addon-sources')
+    expect(past).toHaveAttribute('data-id', `${channel.id}:cu:1800000000:60`)
+    expect(past).toHaveAttribute('data-title', 'Canal Um · Jornal da Manhã|episode')
+    fireEvent.click(screen.getByText('Agora'))
+    expect(await screen.findByTestId('addon-sources')).toHaveAttribute('data-id', channel.id)
+  })
+
+  it('airedAt mostra dia e hora locais e ignora data inválida', () => {
+    expect(airedAt('2027-01-15T08:00:00Z')).toMatch(/\d{2}:\d{2}$/)
+    expect(airedAt('nada')).toBe('')
   })
 
   it('avisa quando a série não tem episódios e fecha por Esc, botão e fundo', async () => {
