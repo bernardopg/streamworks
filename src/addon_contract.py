@@ -400,9 +400,9 @@ def parse_manifest(raw: bytes | str | Mapping[str, Any]) -> dict[str, Any]:
     version = data.get("version")
     if not isinstance(version, str) or not _SEMVER_RE.fullmatch(version):
         raise AddonContractError("manifesto com versão inválida (esperado 1.2.3)")
+    # Logo fora de https é só descartado: addons oficiais ainda o publicam em
+    # http, e recusar a instalação por causa de uma imagem não protege ninguém.
     raw_logo = data.get("logo")
-    if isinstance(raw_logo, str) and raw_logo.strip() and not _https_url(raw_logo):
-        raise AddonContractError("o logo do addon precisa ser uma URL https")
     types = _known_types(data.get("types"))
     resources = _parse_resources(data.get("resources"), types)
     catalogs = _parse_catalogs(data.get("catalogs"))

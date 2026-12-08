@@ -8,7 +8,9 @@ O Control Room busca URLs que o usuário digitou, então cada pedido passa por:
   CGNAT/tailnet, multicast ou reservado é recusado, salvo host liberado. A
   conexão usa o endereço conferido, então uma segunda resposta de DNS não
   desvia o pedido (rebinding);
-- redirecionamento só para a mesma origem, no máximo três vezes;
+- redirecionamento seguido no máximo três vezes, e cada salto passa pelas
+  mesmas checagens do primeiro (catálogos de addons oficiais redirecionam
+  para um CDN em outro host);
 - limite de tamanho e prazo total, não só por leitura.
 
 A falha sai como :class:`AddonFetchError` com uma categoria curta. A URL nunca
@@ -37,7 +39,7 @@ ERROR_MESSAGES = {
     "blocked": "endereço do addon bloqueado (rede privada ou http sem permissão)",
     "timeout": "o addon não respondeu a tempo",
     "too_large": "a resposta do addon passou do limite de tamanho",
-    "redirect": "o addon redirecionou para outro endereço",
+    "redirect": "o addon redirecionou vezes demais",
     "network": "não foi possível conectar ao addon",
     "invalid": "o addon respondeu algo que não é o esperado",
     "circuit": "addon em pausa depois de falhas seguidas",
@@ -87,8 +89,8 @@ def _public_address(raw: str) -> bool:
 
 def checked_address(
     url: str, *, allowed: frozenset[str], resolver: Resolver = _resolve
-) -> tuple[str, int, str, bool]:
-    """Confere a URL e devolve ``(host, porta, endereço, tls)`` para conectar."""
+) -> tuple[str, int, list[str], bool]:
+    """Confere a URL e devolve ``(host, porta, endereços, tls)`` para conectar."""
     try:
         parsed = urlsplit(url)
         port = parsed.port
@@ -110,7 +112,7 @@ def checked_address(
         raise AddonFetchError("network")
     if not trusted and not all(_public_address(address) for address in addresses):
         raise AddonFetchError("blocked")
-    return host, port, addresses[0], tls
+    return host, port, addresses, tls
 
 
 def stream_url_allowed(
@@ -142,29 +144,45 @@ def stream_url_allowed(
     return bool(addresses) and all(_public_address(address) for address in addresses)
 
 
+def _connect_any(
+    addresses: list[str], port: int, timeout: float | None
+) -> socket.socket:
+    """Conecta no primeiro endereço conferido que responder.
+
+    Um host com IPv6 anunciado e sem rota (comum em rede doméstica) falhava
+    no primeiro endereço mesmo tendo IPv4 bom.
+    """
+    failure: OSError = OSError("sem endereço para conectar")
+    for address in addresses:
+        try:
+            return socket.create_connection((address, port), timeout)
+        except OSError as exc:
+            failure = exc
+    raise failure
+
+
 class _PinnedHTTPConnection(http.client.HTTPConnection):
-    def __init__(self, host: str, port: int, address: str, timeout: float) -> None:
+    def __init__(
+        self, host: str, port: int, addresses: list[str], timeout: float
+    ) -> None:
         super().__init__(host, port, timeout=timeout)
-        self._address = address
+        self._addresses = addresses
 
     def connect(self) -> None:
-        self.sock = socket.create_connection((self._address, self.port), self.timeout)
+        self.sock = _connect_any(self._addresses, self.port, self.timeout)
 
 
 class _PinnedHTTPSConnection(http.client.HTTPSConnection):
-    def __init__(self, host: str, port: int, address: str, timeout: float) -> None:
+    def __init__(
+        self, host: str, port: int, addresses: list[str], timeout: float
+    ) -> None:
         self._tls = ssl.create_default_context()
         super().__init__(host, port, timeout=timeout, context=self._tls)
-        self._address = address
+        self._addresses = addresses
 
     def connect(self) -> None:  # pragma: no cover - TLS real; coberto pelo E2E
-        raw = socket.create_connection((self._address, self.port), self.timeout)
+        raw = _connect_any(self._addresses, self.port, self.timeout)
         self.sock = self._tls.wrap_socket(raw, server_hostname=self.host)
-
-
-def _origin(url: str) -> tuple[str, str, int | None]:
-    parsed = urlsplit(url)
-    return parsed.scheme, (parsed.hostname or "").lower(), parsed.port
 
 
 def parse_max_age(cache_control: str | None) -> int | None:
@@ -192,7 +210,7 @@ def fetch(
     deadline = clock() + timeout
     current = url
     for _hop in range(MAX_REDIRECTS + 1):
-        host, port, address, tls = checked_address(
+        host, port, addresses, tls = checked_address(
             current, allowed=hosts, resolver=resolver
         )
         remaining = deadline - clock()
@@ -203,9 +221,9 @@ def fetch(
         if parsed.query:
             target += f"?{parsed.query}"
         connection: http.client.HTTPConnection = (
-            _PinnedHTTPSConnection(host, port, address, remaining)
+            _PinnedHTTPSConnection(host, port, addresses, remaining)
             if tls
-            else _PinnedHTTPConnection(host, port, address, remaining)
+            else _PinnedHTTPConnection(host, port, addresses, remaining)
         )
         try:
             connection.request(
@@ -219,10 +237,9 @@ def fetch(
             )
             response = connection.getresponse()
             if response.status in {301, 302, 303, 307, 308}:
-                location = urljoin(current, response.getheader("Location") or "")
-                if _origin(location) != _origin(current):
-                    raise AddonFetchError("redirect")
-                current = location
+                # O destino é conferido no próximo giro como qualquer URL:
+                # https, DNS público e conexão no endereço conferido.
+                current = urljoin(current, response.getheader("Location") or "")
                 continue
             if response.status != 200:
                 raise AddonFetchError(f"http_{response.status}")

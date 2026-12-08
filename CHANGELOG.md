@@ -46,6 +46,10 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- Addons: addon com logo em `http` deixava de instalar (caso do OpenSubtitles
+  oficial); o logo agora é só descartado. Catálogo que redireciona para
+  outro host (caso do Cinemeta) falhava; o redirecionamento passa a ser
+  seguido, com cada salto conferido como o primeiro.
 - Android e Android TV: o player não desenhava legenda nenhuma. O botão de
   legendas ligava a faixa, mas a superfície de vídeo não mostrava as falas,
   nem as embutidas no stream.

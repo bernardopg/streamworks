@@ -72,7 +72,8 @@
         ],
         "adult": false,
         "p2p": false,
-        "configurable": true
+        "configurable": true,
+        "logo": "https://addon.exemplo.invalid/logo.png"
       }
     },
     {
@@ -584,8 +585,8 @@
       "error": "versão inválida"
     },
     {
-      "name": "logo em http",
-      "valid": false,
+      "name": "logo em http é descartado, não recusa o addon",
+      "valid": true,
       "manifest": {
         "id": "org.exemplo.sintetico",
         "version": "1.0.0",
@@ -643,7 +644,20 @@
           "configurable": true
         }
       },
-      "error": "https"
+      "expect": {
+        "id": "org.exemplo.sintetico",
+        "catalogs": 2,
+        "resources": [
+          "catalog",
+          "meta",
+          "stream",
+          "subtitles"
+        ],
+        "adult": false,
+        "p2p": false,
+        "configurable": true,
+        "logo": ""
+      }
     },
     {
       "name": "sem recursos",
