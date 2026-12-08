@@ -3,6 +3,7 @@ import { ExternalLink, Play } from 'lucide-react'
 import { fetchAddonStreams, fetchAddonSubtitles } from '@/api/client'
 import type { AddonReport, AddonStream, AddonSubtitle } from '@/api/client'
 import type { Channel, ChannelVariant, SubtitleTrack } from '@/types'
+import { addonProgressKey, audioPreference, bingeGroupFor, rememberBingeGroup } from '@/lib/addonPreferences'
 
 // ADD-03/ADD-06: os streams que os addons do usuário têm para um título,
 // agrupados por addon, com as legendas que eles oferecem. Serve à ficha de um
@@ -28,6 +29,11 @@ interface Props {
   quiet?: boolean
   /** URL que a ficha já toca pelo botão principal; não entra na lista. */
   excludeUrl?: string
+  /**
+   * Id da série, quando o título é um episódio: o `bingeGroup` do stream que
+   * tocar fica lembrado para o próximo episódio sair da mesma fonte.
+   */
+  series?: string
   /**
    * `variants`: os outros streams que tocam, para o player oferecer a troca de
    * fonte e cair no próximo quando o escolhido falha.
@@ -77,6 +83,8 @@ export function streamVariants(streams: AddonStream[], title: SourceTitle, share
     variants.set(stream, {
       ...streamChannel(stream, title, subtitleTracks(stream.subtitles ?? [], shared, names)),
       id: `addon:${title.id}#${index}`,
+      // O progresso é do título, não do stream: troca de fonte retoma do ponto.
+      progress_key: addonProgressKey(title.kind, title.id),
       label: [stream.addon_name, stream.name].filter(Boolean).join(' · '),
     })
   }
@@ -107,18 +115,20 @@ export function streamChannel(stream: AddonStream, title: SourceTitle, subtitles
   }
 }
 
-export default function AddonSources({ type, id, alt, title, heading = 'Streams', quiet = false, excludeUrl, onPlay, onSubtitles }: Props) {
+export default function AddonSources({ type, id, alt, title, heading = 'Streams', quiet = false, excludeUrl, series, onPlay, onSubtitles }: Props) {
   const [streams, setStreams] = useState<AddonStream[] | null>(null)
   const [reports, setReports] = useState<AddonReport[]>([])
   const [shared, setShared] = useState<AddonSubtitle[]>([])
   const [hidden, setHidden] = useState(0)
   const [error, setError] = useState('')
   const altKey = (alt ?? []).join('\n')
+  // Lido uma vez por título: tocar um stream não reordena a lista aberta.
+  const [binge] = useState(() => (series ? bingeGroupFor(series) : ''))
 
   useEffect(() => {
     const controller = new AbortController()
     const others = altKey ? altKey.split('\n') : []
-    fetchAddonStreams(type, id, controller.signal, others)
+    fetchAddonStreams(type, id, controller.signal, others, { audio: audioPreference(), binge })
       .then(res => {
         // Na ficha de um título do catálogo, a fonte que o botão já toca não se repete.
         setStreams((res.streams ?? []).filter(stream => !excludeUrl || stream.url !== excludeUrl))
@@ -130,7 +140,7 @@ export default function AddonSources({ type, id, alt, title, heading = 'Streams'
       .then(res => setShared(res.subtitles ?? []))
       .catch(() => { /* sem legendas: o título toca do mesmo jeito */ })
     return () => controller.abort()
-  }, [type, id, altKey, excludeUrl])
+  }, [type, id, altKey, excludeUrl, binge])
 
   const names = useMemo(() => Object.fromEntries(reports.map(report => [report.id, report.name])), [reports])
   const sharedTracks = useMemo(() => subtitleTracks([], shared, names), [shared, names])
@@ -150,6 +160,7 @@ export default function AddonSources({ type, id, alt, title, heading = 'Streams'
   const play = (stream: AddonStream) => {
     const chosen = variants.get(stream)
     if (!chosen) return
+    if (series && stream.binge_group) rememberBingeGroup(series, stream.binge_group)
     const all = [...variants.values()]
     // O escolhido primeiro: se falhar, o player segue pela ordem do servidor.
     onPlay(chosen, all.length > 1 ? [chosen, ...all.filter(variant => variant !== chosen)] : undefined)
@@ -171,6 +182,7 @@ export default function AddonSources({ type, id, alt, title, heading = 'Streams'
               <StreamRow
                 key={`${key}-${index}`}
                 stream={stream}
+                sameRelease={Boolean(binge) && stream.binge_group === binge}
                 onPlay={() => play(stream)}
               />
             ))}
@@ -184,7 +196,7 @@ export default function AddonSources({ type, id, alt, title, heading = 'Streams'
   )
 }
 
-function StreamRow({ stream, onPlay }: { stream: AddonStream; onPlay: () => void }) {
+function StreamRow({ stream, sameRelease, onPlay }: { stream: AddonStream; sameRelease: boolean; onPlay: () => void }) {
   const details = [formatSize(stream.size), stream.playable && stream.web_ready === false ? 'pode precisar de conversão' : ''].filter(Boolean).join(' · ')
   const external = stream.kind === 'externalUrl'
     ? stream.external_url
@@ -196,6 +208,7 @@ function StreamRow({ stream, onPlay }: { stream: AddonStream; onPlay: () => void
           <span className="truncate text-sm font-bold text-ink-50">{stream.name || (stream.kind === 'infoHash' ? 'Torrent' : 'Stream')}</span>
           {stream.quality && <span className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[10px] font-bold text-ink-100">{stream.quality}</span>}
           {stream.audio && <span className="rounded bg-violet-400/15 px-1.5 py-0.5 text-[10px] font-bold text-violet-200">{AUDIO_LABEL[stream.audio]}</span>}
+          {sameRelease && <span className="rounded bg-emerald-400/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-200">Mesma fonte do episódio anterior</span>}
         </div>
         {stream.title && <div className="line-clamp-3 whitespace-pre-line text-xs text-ink-400">{stream.title}</div>}
         {(details || stream.reason) && <div className="mt-0.5 text-[11px] text-ink-500">{stream.reason || details}</div>}

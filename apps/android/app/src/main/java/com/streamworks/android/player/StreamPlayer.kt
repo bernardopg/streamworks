@@ -77,6 +77,7 @@ fun StreamPlayer(
     headers: Map<String, String> = emptyMap(),
     resumePlayback: Boolean = false,
     subtitles: List<com.streamworks.android.data.ExternalSubtitle> = emptyList(),
+    progressKey: String? = null,
 ) {
     val activePlayer = controller.activePlayer
     val mediaStartedAtMs = remember(url, reloadToken) { SystemClock.elapsedRealtime() }
@@ -96,7 +97,7 @@ fun StreamPlayer(
             "media_loading",
             mapOf("title" to title, "subtitle" to subtitle, "url_hash" to url.hashCode().toString()),
         )
-        controller.setMedia(url, title, subtitle, reloadToken = reloadToken, headers = headers, resumePlayback = resumePlayback, subtitles = subtitles)
+        controller.setMedia(url, title, subtitle, reloadToken = reloadToken, headers = headers, resumePlayback = resumePlayback, subtitles = subtitles, progressKey = progressKey)
         // Um pedido idempotente não emite outro READY: preserve o estado real
         // ao recriar a superfície em vez de deixar um spinner artificial.
         when (controller.activePlayer.playbackState) {

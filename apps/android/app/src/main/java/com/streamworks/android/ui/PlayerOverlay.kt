@@ -256,7 +256,9 @@ fun PlayerOverlay(
                         reloadToken = reloadToken,
                         headers = variant.headers,
                         subtitles = com.streamworks.android.data.AddonSubtitleStore.forVariant(variant.id),
-                        resumePlayback = group.primary.id.startsWith("vod:"),
+                        resumePlayback = group.primary.id.startsWith("vod:") || group.key.startsWith(com.streamworks.android.data.ADDON_ID_PREFIX),
+                        // Addon: o grupo é o título (`addon:tipo:id`), o mesmo para todas as fontes.
+                        progressKey = group.key.takeIf { it.startsWith(com.streamworks.android.data.ADDON_ID_PREFIX) },
                         onState = { playerState = it; if (it != PlayerState.ERROR) error = null },
                         onError = { error = it },
                         modifier = Modifier.fillMaxSize(),

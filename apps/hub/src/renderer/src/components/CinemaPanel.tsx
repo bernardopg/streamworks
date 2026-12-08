@@ -198,7 +198,7 @@ export default function CinemaPanel({ onPlay }: Props) {
 
   // Sem VOD próprio, o Cinema ainda mostra o que os addons do usuário entregam.
   if (summaryError) {
-    return <div className="min-h-full bg-[#08080d] pb-16 text-white"><AddonShelf onPlay={onPlay} /><CinemaUnavailable error={summaryError} onRetry={() => {
+    return <div className="min-h-full bg-[#08080d] pb-16 text-white"><ResumeRow entries={resumable} onPlay={onPlay} /><AddonShelf onPlay={onPlay} /><CinemaUnavailable error={summaryError} onRetry={() => {
       setSummaryLoading(true)
       setSummaryError('')
       setSummaryRetry(value => value + 1)
@@ -206,7 +206,8 @@ export default function CinemaPanel({ onPlay }: Props) {
   }
 
   if (!summaryLoading && !summary.available) {
-    return <div className="min-h-full bg-[#08080d] pb-16 text-white"><AddonShelf onPlay={onPlay} /><CinemaUnavailable /></div>
+    // Sem catálogo próprio, os títulos de addon ainda retomam de onde pararam.
+    return <div className="min-h-full bg-[#08080d] pb-16 text-white"><ResumeRow entries={resumable} onPlay={onPlay} /><AddonShelf onPlay={onPlay} /><CinemaUnavailable /></div>
   }
 
   return (
@@ -235,14 +236,7 @@ export default function CinemaPanel({ onPlay }: Props) {
         </div>
       </section>
 
-      {resumable.length > 0 && (
-        <section className="mx-auto max-w-[1600px] px-[var(--page-pad)] pt-6" aria-label="Continuar assistindo">
-          <h2 className="mb-3 text-sm font-black text-white">Continuar assistindo</h2>
-          <div className="flex gap-3 overflow-x-auto pb-2">
-            {resumable.slice(0, 12).map(entry => <ResumePoster key={entry.channel.id} entry={entry} onPlay={() => onPlay(entry.channel)} />)}
-          </div>
-        </section>
-      )}
+      <ResumeRow entries={resumable} onPlay={onPlay} />
 
       <AddonShelf onPlay={onPlay} />
 
@@ -305,6 +299,18 @@ export default function CinemaPanel({ onPlay }: Props) {
       {selectedMovie && <TitleDrawer item={selectedMovie} onClose={() => setSelectedMovie(null)} onPlay={subtitles => { setSelectedMovie(null); onPlay({ ...asChannel(selectedMovie, 'movie'), subtitles }) }} onPlayChannel={(channel, variants) => { setSelectedMovie(null); onPlay(channel, variants) }} />}
       {selectedSeries && <SeriesDrawer series={selectedSeries} onClose={() => setSelectedSeries(null)} onPlay={item => { setSelectedSeries(null); onPlay(asChannel(item, 'episode')) }} />}
     </div>
+  )
+}
+
+function ResumeRow({ entries, onPlay }: { entries: VodProgress[]; onPlay: (channel: Channel) => void }) {
+  if (entries.length === 0) return null
+  return (
+    <section className="mx-auto max-w-[1600px] px-[var(--page-pad)] pt-6" aria-label="Continuar assistindo">
+      <h2 className="mb-3 text-sm font-black text-white">Continuar assistindo</h2>
+      <div className="flex gap-3 overflow-x-auto pb-2">
+        {entries.slice(0, 12).map(entry => <ResumePoster key={entry.channel.id} entry={entry} onPlay={() => onPlay(entry.channel)} />)}
+      </div>
+    </section>
   )
 }
 

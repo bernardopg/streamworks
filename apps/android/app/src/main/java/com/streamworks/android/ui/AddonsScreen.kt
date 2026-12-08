@@ -40,6 +40,8 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.layout.FlowRow
 import com.streamworks.android.data.AddonLink
+import com.streamworks.android.data.AddonPreferences
+import com.streamworks.android.data.audioPreferenceLabel
 import com.streamworks.android.data.InstalledAddon
 import com.streamworks.android.data.looksLikeAddonUrl
 import com.streamworks.android.data.looksLikeListUrl
@@ -104,6 +106,13 @@ internal fun AddonsScreen(state: RemoteHubState, vm: RemoteHubViewModel, onClose
                         "O StreamWorks não distribui nem recomenda addons. O que um addon entrega é responsabilidade de quem o instalou. O addon vê o endereço IP do servidor e o título consultado.",
                         color = SW.TextMuted, style = MaterialTheme.typography.bodySmall,
                     )
+                    // ADD-06: vale para a ordem dos streams em todo título de addon.
+                    Text("Áudio preferido", color = SW.TextSecondary, style = MaterialTheme.typography.labelLarge)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AddonPreferences.AUDIO_CHOICES.forEach { choice ->
+                            AddonAction(audioPreferenceLabel(choice), enabled = true, primary = state.addonAudio == choice) { vm.setAddonAudio(choice) }
+                        }
+                    }
                     when {
                         state.error != null -> Unit
                         !state.canManageAddons -> Text(

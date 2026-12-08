@@ -211,6 +211,28 @@ class AddonTitlesTest {
     }
 
     @Test
+    fun streamsAskForTheAudioPreferenceAndThePreviousBingeGroup() = runBlocking {
+        val queries = mutableListOf<String?>()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { exchange ->
+            queries += exchange.requestURI.rawQuery
+            val body = """{"ok":true,"streams":[{"kind":"url","url":"https://cdn.exemplo.invalid/a.mp4","playable":true,"binge_group":"rel-a"}]}""".toByteArray()
+            exchange.sendResponseHeaders(200, body.size.toLong())
+            exchange.responseBody.use { it.write(body) }
+        }
+        server.start()
+        try {
+            val api = RemoteHubClient("http://127.0.0.1:${server.address.port}/catalog") { "device-token" }
+            assertEquals("rel-a", api.addonStreams("series", "sx1:1:2", audio = "dub", binge = "rel-a").single().binge_group)
+            api.addonStreams("movie", "tt1", audio = "xx", binge = "b".repeat(200))
+            api.addonStreams("movie", "tt1")
+            assertEquals(listOf("audio=dub&binge=rel-a", null, null), queries)
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
     fun addonLinksOnlyYieldTheManifestUrl() {
         val manifest = "https://addon.exemplo.invalid/cfg/manifest.json"
         val encoded = java.net.URLEncoder.encode(manifest, "UTF-8")

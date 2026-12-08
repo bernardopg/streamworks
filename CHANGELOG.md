@@ -29,6 +29,11 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   por QR lido pela câmera, abrem a tela Addons com a URL no campo. Addon que pede
   configuração mostra "Abrir página de configuração" (navegador), e o
   configurável ganha "Configurar".
+- Addons: áudio preferido (dublado ou legendado) na ordem dos streams, o
+  release do episódio anterior primeiro no próximo episódio (`bingeGroup`),
+  progresso por título (`addon:tipo:id`, a troca de fonte retoma do ponto) e
+  "Continuar assistindo" no Cinema também sem catálogo VOD próprio. No Android,
+  o botão de legenda passa pelas línguas e lembra a última.
 
 ### Alterado
 

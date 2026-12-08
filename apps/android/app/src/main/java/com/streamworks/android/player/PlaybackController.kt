@@ -142,8 +142,11 @@ class PlaybackController(context: Context) {
     private var liveTsReopens = 0
     private val progressStore = PlaybackProgress(appContext)
     private var resumable = false
+    // ADD-06: título de addon guarda o progresso pela chave do título
+    // (`addon:tipo:id`), não pela URL: outra fonte do mesmo filme retoma do ponto.
+    private var currentProgressKey: String? = null
     private fun saveProgress() {
-        val url = currentUrl ?: return
+        val url = currentProgressKey ?: currentUrl ?: return
         // Não sobrescreve o ponto anterior com o zero transitório de outro item
         // ou do receiver enquanto o destino ainda está carregando.
         val state = activePlayer.playbackState
@@ -200,7 +203,7 @@ class PlaybackController(context: Context) {
 
     fun setMedia(
         url: String, title: String, subtitle: String, reloadToken: Long = 0, headers: Map<String, String> = emptyMap(),
-        resumePlayback: Boolean = false, subtitles: List<ExternalSubtitle> = emptyList(),
+        resumePlayback: Boolean = false, subtitles: List<ExternalSubtitle> = emptyList(), progressKey: String? = null,
     ) {
         val cleanHeaders = StreamHeaders.sanitize(headers)
         if (!shouldReplaceMedia(url, reloadToken, currentUrl, currentReloadToken, activePlayer.mediaItemCount > 0) && cleanHeaders == currentHeaders) return
@@ -217,6 +220,7 @@ class PlaybackController(context: Context) {
             activePlayer.clearMediaItems()
         }
         currentUrl = url
+        currentProgressKey = progressKey?.takeIf { resumePlayback }
         currentReloadToken = reloadToken
         resumable = resumePlayback
         val metadata = MediaMetadata.Builder()
@@ -229,7 +233,7 @@ class PlaybackController(context: Context) {
         fallbackTsUrl = hlsCandidate?.let { url }
         load(hlsCandidate ?: url, metadata)
         appContext.startService(android.content.Intent(appContext, MediaPlaybackService::class.java))
-        if (resumable) activePlayer.seekTo(progressStore.read(url))
+        if (resumable) activePlayer.seekTo(progressStore.read(currentProgressKey ?: url))
     }
 
     private fun load(playUrl: String, metadata: MediaMetadata) {
@@ -377,6 +381,7 @@ class PlaybackController(context: Context) {
     fun stopAndClear() {
         saveProgress()
         resumable = false
+        currentProgressKey = null
         currentItem = null
         currentUrl = null
         currentReloadToken = 0

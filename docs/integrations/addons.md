@@ -124,6 +124,22 @@ vale para o próximo título que a tiver.
 No Android e na TV, o botão de legendas do player liga a primeira legenda do
 título (português vem na frente). Ainda não há escolha entre várias línguas.
 
+## Áudio, legenda, próximo episódio e progresso
+
+- **Áudio preferido:** em Ajustes → Player (Hub) ou na tela Addons (Android),
+  escolha Dublado ou Legendado. Na mesma qualidade, os streams com esse áudio
+  vêm primeiro; dual áudio serve aos dois. O servidor ordena (`?audio=`).
+- **Próximo episódio da mesma fonte:** o `bingeGroup` do stream que tocou um
+  episódio fica lembrado por série. No episódio seguinte, o stream do mesmo
+  grupo vem primeiro, com o selo "Mesma fonte do episódio anterior" no Hub
+  (`?binge=`).
+- **Legenda:** o Hub lembra a língua escolhida no menu de legendas. No Android,
+  o botão de legenda liga na última língua usada e, a cada toque, passa para a
+  próxima até desligar; na TV ele é alcançado com OK e ↑.
+- **Progresso:** o ponto em que você parou é do título (`addon:tipo:id`), não da
+  fonte: trocar de fonte ou abrir por outro addon retoma do mesmo ponto. No
+  Hub, o título aparece em "Continuar assistindo" no Cinema.
+
 ## Sua lista M3U ou conta Xtream
 
 O que todo player de IPTV aceita: você cola a sua lista ou a sua conta e o

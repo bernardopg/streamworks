@@ -137,6 +137,9 @@ internal fun PlayerControls(
     var buffered by remember(player) { mutableLongStateOf(0L) }
     var live by remember(player) { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+    // Legenda em que a volta do botão começou (ADD-06).
+    var captionStart by remember(player) { mutableIntStateOf(0) }
     var seekFlash by remember { mutableStateOf<Pair<Boolean, Int>?>(null) }
 
     DisposableEffect(player) {
@@ -326,15 +329,24 @@ internal fun PlayerControls(
                             poke()
                             if (textGroups.isEmpty()) notice = "Sem legendas nesta fonte"
                             else {
+                                // ADD-06: cada toque passa para a próxima língua e, depois da
+                                // última, desliga. Ligar começa pela língua escolhida da última vez
+                                // (o servidor manda português na frente quando não há escolha).
+                                val prefs = com.streamworks.android.data.AddonPreferences(context)
+                                val languages = textGroups.map { it.getTrackFormat(0).language.orEmpty() }
+                                val current = textGroups.indexOfFirst { it.isSelected }.takeIf { captionsOn && it >= 0 }
+                                if (current == null) captionStart = com.streamworks.android.data.captionStart(languages, prefs.subtitleLanguage)
+                                val next = com.streamworks.android.data.nextCaption(languages.size, current, captionStart)
                                 val parameters = player.trackSelectionParameters.buildUpon()
-                                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, captionsOn)
-                                // Legenda externa não vem marcada como padrão: ligar escolhe a
-                                // primeira (o servidor manda português na frente).
-                                if (!captionsOn && textGroups.none { it.isSelected }) {
-                                    parameters.setOverrideForType(androidx.media3.common.TrackSelectionOverride(textGroups.first().mediaTrackGroup, 0))
+                                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, next == null)
+                                if (next != null) {
+                                    parameters.setOverrideForType(androidx.media3.common.TrackSelectionOverride(textGroups[next].mediaTrackGroup, 0))
+                                    prefs.subtitleLanguage = languages[next]
                                 }
                                 player.trackSelectionParameters = parameters.build()
-                                notice = if (captionsOn) "Legendas desativadas" else "Legendas ativadas: ${textGroups.first().getTrackFormat(0).label ?: "padrão"}"
+                                notice = if (next == null) "Legendas desativadas"
+                                    else "Legenda: ${textGroups[next].getTrackFormat(0).label ?: languages[next].ifBlank { "padrão" }}" +
+                                        if (textGroups.size > 1) " (${next + 1} de ${textGroups.size})" else ""
                             }
                         }
                         ControlIcon(Icons.Filled.Settings, "Configurações do player") { poke(); onSettings() }

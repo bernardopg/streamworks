@@ -789,6 +789,8 @@ export interface AddonStream {
   addon_name: string
   playable: boolean
   reason: string
+  /** `behaviorHints.bingeGroup`: streams do mesmo release entre episódios. */
+  binge_group?: string
 }
 
 export interface AddonReport {
@@ -898,8 +900,13 @@ export async function fetchAddonStreams(
   id: string,
   signal?: AbortSignal,
   alt: string[] = [],
+  prefer: { audio?: string; binge?: string } = {},
 ): Promise<{ ok: boolean; streams: AddonStream[]; addons: AddonReport[]; hidden_adult?: number }> {
-  return get(`${addonPath('streams', type, id)}${alternates(alt)}`, signal)
+  const params = new URLSearchParams(alternates(alt).slice(1))
+  if (prefer.audio) params.set('audio', prefer.audio)
+  if (prefer.binge) params.set('binge', prefer.binge)
+  const query = params.toString()
+  return get(`${addonPath('streams', type, id)}${query ? `?${query}` : ''}`, signal)
 }
 
 export async function fetchAddonSubtitles(
