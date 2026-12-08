@@ -13,9 +13,19 @@ const tracks: SubtitleTrack[] = [
 
 class FakeTrack extends EventTarget {
   mode = 'disabled'
-  activeCues: { text: string }[] | null = null
+  activeCues: { text: string; getCueAsHTML?: () => DocumentFragment }[] | null = null
+  /** Falas como o navegador as entrega: a marcação do WebVTT já analisada. */
   speak(...texts: string[]) {
-    this.activeCues = texts.map(text => ({ text }))
+    this.activeCues = texts.map(text => ({
+      text,
+      getCueAsHTML: () => {
+        const fragment = document.createDocumentFragment()
+        const holder = document.createElement('span')
+        holder.innerHTML = text
+        fragment.append(...holder.childNodes)
+        return fragment
+      },
+    }))
     this.dispatchEvent(new Event('cuechange'))
   }
 }
@@ -100,12 +110,17 @@ describe('SubtitleControl', () => {
     fireEvent.click(screen.getByRole('menuitemradio', { name: /Português/ }))
     expect(screen.queryByTestId('subtitle-overlay')).not.toBeInTheDocument()
 
-    act(() => fake(0).speak('<i>Olá</i>', '  ', '<script>alert(1)</script>mundo'))
+    act(() => fake(0).speak('<i>Olá</i>', '  ', '<b>mundo</b>'))
     const overlay = screen.getByTestId('subtitle-overlay')
     expect(overlay.parentElement).toBe(video.parentElement)
     // A marcação sai; o que sobra é texto, nunca elemento.
-    expect(overlay).toHaveTextContent('Olá alert(1)mundo')
-    expect(overlay.querySelector('i, script')).toBeNull()
+    expect(overlay).toHaveTextContent('Olá mundo')
+    expect(overlay.querySelector('i, b')).toBeNull()
+
+    // Navegador sem `getCueAsHTML`: o texto cru aparece literal, sem virar elemento.
+    act(() => { fake(0).activeCues = [{ text: '<script>alert(1)</script>cru' }]; fake(0).dispatchEvent(new Event('cuechange')) })
+    expect(screen.getByTestId('subtitle-overlay')).toHaveTextContent('<script>alert(1)</script>cru')
+    expect(screen.getByTestId('subtitle-overlay').querySelector('script')).toBeNull()
 
     act(() => fake(0).speak())
     expect(screen.queryByTestId('subtitle-overlay')).not.toBeInTheDocument()

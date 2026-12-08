@@ -27,12 +27,16 @@ function storeLabel(label: string): void {
   } catch { /* armazenamento indisponível: a escolha vale só nesta sessão */ }
 }
 
-/** Texto das falas ativas, sem a marcação de estilo do WebVTT (`<i>`, `<c.cor>`). */
+/**
+ * Texto das falas ativas, sem a marcação de estilo do WebVTT (`<i>`, `<c.cor>`).
+ * Quem tira a marcação é o analisador do próprio navegador (`getCueAsHTML`);
+ * o resultado é só o texto, e o React o escreve como texto.
+ */
 function activeLines(track: TextTrack | undefined): string[] {
   const cues = track?.activeCues
   if (!cues) return []
   return (Array.from(cues) as VTTCue[])
-    .map(cue => String(cue.text ?? '').replace(/<[^>]*>/g, '').trim())
+    .map(cue => (typeof cue.getCueAsHTML === 'function' ? cue.getCueAsHTML().textContent ?? '' : String(cue.text ?? '')).trim())
     .filter(Boolean)
 }
 
