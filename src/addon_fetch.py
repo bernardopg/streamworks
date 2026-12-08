@@ -31,6 +31,7 @@ from urllib.parse import urljoin, urlsplit
 
 USER_AGENT = "StreamWorks-addons/1"
 MAX_REDIRECTS = 3
+CONNECT_ATTEMPT_SECONDS = 3.0
 _CHUNK = 64 * 1024
 _MAX_AGE_RE = re.compile(r"(?:^|[,\s])max-age\s*=\s*(\d{1,9})", re.IGNORECASE)
 
@@ -112,7 +113,11 @@ def checked_address(
         raise AddonFetchError("network")
     if not trusted and not all(_public_address(address) for address in addresses):
         raise AddonFetchError("blocked")
-    return host, port, addresses, tls
+    # IPv4 primeiro: em rede com IPv6 anunciado e lento, cada pedido levava
+    # 1,2 s contra 0,2 s (notebook do dono, 2026-12-08). A ordem dentro de
+    # cada família é a do resolvedor.
+    ordered = sorted(addresses, key=lambda address: ":" in address)
+    return host, port, ordered, tls
 
 
 def stream_url_allowed(
@@ -153,11 +158,18 @@ def _connect_any(
     no primeiro endereço mesmo tendo IPv4 bom.
     """
     failure: OSError = OSError("sem endereço para conectar")
+    # Com mais de um endereço, nenhum pode gastar o prazo inteiro sozinho.
+    attempt = timeout
+    if timeout is not None and len(addresses) > 1:
+        attempt = min(timeout, CONNECT_ATTEMPT_SECONDS)
     for address in addresses:
         try:
-            return socket.create_connection((address, port), timeout)
+            connection = socket.create_connection((address, port), attempt)
         except OSError as exc:
             failure = exc
+            continue
+        connection.settimeout(timeout)
+        return connection
     raise failure
 
 

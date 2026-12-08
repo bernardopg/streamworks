@@ -411,6 +411,11 @@ def test_checked_address_rules() -> None:
                 resolver=resolver,
             )
         assert error.value.category == "network"
+    # IPv4 vem antes de IPv6, na ordem do resolvedor dentro de cada família.
+    mixed = _resolver("2606:4700::1", "93.184.216.34", "2606:4700::2", "93.184.216.35")
+    assert addon_fetch.checked_address(
+        "https://addon.exemplo.invalid/x", allowed=frozenset(), resolver=mixed
+    )[2] == ["93.184.216.34", "93.184.216.35", "2606:4700::1", "2606:4700::2"]
     # Host liberado pelo dono: http e rede privada passam.
     assert addon_fetch.checked_address(
         "http://nas.lan:7000/x",
