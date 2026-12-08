@@ -1,0 +1,1 @@
+StreamWorks 1.21.2 deixa o Cinema mais limpo: conteúdo adulto só aparece quando o gênero é escolhido no filtro, e o guia não mostra mais "Agora No Data" em canais sem programação. No desktop, o Hub passa a ter o Cinema e o guia do servidor.
