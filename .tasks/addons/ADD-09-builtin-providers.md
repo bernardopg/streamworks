@@ -38,5 +38,12 @@ Xtream (pela lista `m3u_plus` da conta) viram addon interno
 (`src/addon_lists.py`, `POST /api/addons/lists`): ao vivo, filmes e séries,
 com releitura a cada 12 h. O Android e a TV já mostram e tocam o conteúdo
 pela aba Addons, lido do servidor. Faltam: envio de arquivo, guia curto e
-catch-up da API Xtream, portal Stalker, guia XMLTV, o formulário no Android
-e o modo standalone.
+catch-up da API Xtream, portal Stalker, guia XMLTV e o modo standalone.
+
+2026-12-08: formulário no celular. A tela Addons do app Android tem o quadro
+"Sua lista ou conta" (lista M3U ou conta Xtream), que chama o mesmo
+`POST /api/addons/lists` com o token do aparelho (escopo `addons`); o card
+da lista mostra o resumo ("Lista M3U · 1 canal · 2 filmes · 1 série") e o
+erro da última releitura. Validado no emulador contra um servidor isolado e
+uma lista sintética: lista adicionada pelo app e filme da lista tocando no
+player. A TV continua sem o formulário (lista, habilita e remove).

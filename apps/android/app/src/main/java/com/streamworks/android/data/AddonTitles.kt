@@ -104,9 +104,33 @@ data class InstalledAddon(
     val enabled: Boolean = true, val health: String = "ok", val adult: Boolean = false, val p2p: Boolean = false,
     val catalogs: Int = 0, val resources: List<String> = emptyList(), val last_error_message: String = "",
 )
-/** `can_manage`: a credencial deste aparelho tem o escopo "addons". */
+/** ADD-09: addon que é uma lista do usuário (M3U ou conta Xtream), com as contagens. */
 @Serializable
-data class AddonsInstalled(val ok: Boolean = false, val addons: List<InstalledAddon> = emptyList(), val can_manage: Boolean = false)
+data class AddonListInfo(
+    val kind: String = "m3u", val live: Int = 0, val movies: Int = 0, val series: Int = 0, val error: String = "",
+)
+/** `can_manage`: a credencial deste aparelho tem o escopo "addons". `lists`: quais addons são listas do usuário. */
+@Serializable
+data class AddonsInstalled(
+    val ok: Boolean = false, val addons: List<InstalledAddon> = emptyList(), val can_manage: Boolean = false,
+    val lists: Map<String, AddonListInfo> = emptyMap(),
+)
+
+/** "Lista M3U · 1.200 canais · 3 filmes": o que a gestão mostra no lugar da descrição do addon. */
+fun AddonListInfo.summary(): String {
+    fun count(value: Int, one: String, many: String) =
+        if (value > 0) "${"%,d".format(java.util.Locale("pt", "BR"), value)} ${if (value == 1) one else many}" else null
+    val source = if (kind == "xtream") "Conta Xtream" else "Lista M3U"
+    return listOfNotNull(source, count(live, "canal", "canais"), count(movies, "filme", "filmes"), count(series, "série", "séries"))
+        .joinToString(" · ")
+}
+
+/** URL de lista ou de servidor de conta: `http(s)`, sem espaço. O servidor confere o resto. */
+fun looksLikeListUrl(raw: String): Boolean {
+    val value = raw.trim()
+    if (value.length !in 10..2000 || value.any { it.isWhitespace() || it.isISOControl() }) return false
+    return value.startsWith("https://") || value.startsWith("http://")
+}
 
 /** URL que o usuário colou: o que o servidor aceita, incluindo o `stremio://` dos sites de addon. */
 fun looksLikeAddonUrl(raw: String): Boolean {

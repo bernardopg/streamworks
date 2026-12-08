@@ -44,6 +44,8 @@ class RemoteHubClient(base: String, private val catalogToken: () -> String = { "
     private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true }
     private val client = OkHttpClient.Builder().callTimeout(20, TimeUnit.SECONDS)
         .followRedirects(false).followSslRedirects(false).build()
+    // Criar uma lista faz o servidor baixá-la antes de responder (até 3 min).
+    private val patientClient by lazy { client.newBuilder().callTimeout(200, TimeUnit.SECONDS).build() }
 
     private suspend fun request(
         path: String,
@@ -52,6 +54,7 @@ class RemoteHubClient(base: String, private val catalogToken: () -> String = { "
         checkOk: Boolean = true,
         segments: List<String> = emptyList(),
         body: String? = null,
+        patient: Boolean = false,
     ): String = withContext(Dispatchers.IO) {
         val url = baseUrl.newBuilder().addPathSegments(path.removePrefix("/"))
         // Ids de addon têm ":" e outros sinais: cada um entra como um segmento codificado.
@@ -62,7 +65,7 @@ class RemoteHubClient(base: String, private val catalogToken: () -> String = { "
         validatedHttpToken(catalogToken()).takeIf { it.isNotBlank() }?.let {
             builder.header("Authorization", "Bearer $it")
         }
-        client.withCancellableResponse(builder.build()) {
+        (if (patient) patientClient else client).withCancellableResponse(builder.build()) {
             // Numa escrita recusada, o servidor explica o motivo em pt-BR
             // ("manifesto com id inválido"): vale mais que o código HTTP.
             if (body != null && it.code in 400..499 && it.code != 401 && it.code != 403) {
@@ -143,6 +146,37 @@ class RemoteHubClient(base: String, private val catalogToken: () -> String = { "
     suspend fun addonInstall(url: String) {
         require(looksLikeAddonUrl(url)) { "Cole a URL do manifesto do addon (https://…/manifest.json)" }
         request("api/addons", body = jsonBody("url" to kotlinx.serialization.json.JsonPrimitive(url.trim())))
+    }
+
+    /** ADD-09: lista M3U do usuário. O servidor a baixa e a instala como addon. */
+    suspend fun addonListCreate(name: String, url: String) {
+        require(name.trim().length in 1..60) { "Dê um nome à lista" }
+        require(looksLikeListUrl(url)) { "Cole a URL da lista (http://… ou https://…)" }
+        request(
+            "api/addons/lists", patient = true,
+            body = jsonBody(
+                "kind" to kotlinx.serialization.json.JsonPrimitive("m3u"),
+                "name" to kotlinx.serialization.json.JsonPrimitive(name.trim()),
+                "url" to kotlinx.serialization.json.JsonPrimitive(url.trim()),
+            ),
+        )
+    }
+
+    /** ADD-09: conta Xtream. A senha vai como digitada; o servidor monta a lista da conta. */
+    suspend fun addonAccountCreate(name: String, server: String, username: String, password: String) {
+        require(name.trim().length in 1..60) { "Dê um nome à conta" }
+        require(looksLikeListUrl(server)) { "Informe o servidor da conta (http://servidor:porta)" }
+        require(username.isNotBlank() && password.isNotEmpty()) { "Informe usuário e senha da conta" }
+        request(
+            "api/addons/lists", patient = true,
+            body = jsonBody(
+                "kind" to kotlinx.serialization.json.JsonPrimitive("xtream"),
+                "name" to kotlinx.serialization.json.JsonPrimitive(name.trim()),
+                "server" to kotlinx.serialization.json.JsonPrimitive(server.trim()),
+                "username" to kotlinx.serialization.json.JsonPrimitive(username.trim()),
+                "password" to kotlinx.serialization.json.JsonPrimitive(password),
+            ),
+        )
     }
 
     suspend fun addonSetEnabled(id: String, enabled: Boolean) {

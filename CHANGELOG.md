@@ -14,6 +14,9 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   usuário e a senha da conta. Canais, filmes e séries aparecem no Cinema, em
   Addons, e na busca, no Hub, no Android e na TV. A lista é relida a cada 12
   horas; a URL com a credencial fica só no servidor e some ao remover.
+- Android: o celular também adiciona a lista ou a conta, na tela Addons do
+  menu lateral (token do aparelho com o escopo `addons`). O card da lista
+  mostra quantos canais, filmes e séries ela tem e o erro da última releitura.
 
 ### Alterado
 
