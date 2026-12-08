@@ -57,7 +57,7 @@ permitem, sem transformar o app num executor de código de terceiros.
 | --- | --- |
 | `id` | obrigatório, `[A-Za-z0-9._-]{3,128}`; identifica o addon na instalação e no cache |
 | `version` | obrigatório, semver |
-| `name`, `description`, `logo` | texto limitado (80 / 500 caracteres); `logo` só `https` |
+| `name`, `description`, `logo` | texto limitado (80 / 500 caracteres); `logo` fora de `https` é descartado |
 | `resources` | lista de `catalog`, `meta`, `stream`, `subtitles`, na forma curta ou com `types` e `idPrefixes` |
 | `types` | `movie`, `series`, `channel`, `tv`; tipo desconhecido é ignorado, não reprova |
 | `catalogs` | `type`, `id`, `name`, `extra` (`search`, `genre`, `skip`) |
@@ -134,8 +134,9 @@ Módulos: `src/addon_contract.py` (validação, sem rede), `src/addon_fetch.py`
 
 - **SSRF:** o Control Room busca URLs que o usuário digitou. Só `https` (ou
   `http` para hosts explicitamente permitidos pelo dono, em
-  `STREAMWORKS_ADDON_ALLOWED_HOSTS`), sem redirecionamento
-  para outra origem, resolução de DNS conferida contra faixas privadas,
+  `STREAMWORKS_ADDON_ALLOWED_HOSTS`), redirecionamento seguido no máximo
+  três vezes e com cada salto conferido como o primeiro (os catálogos do
+  Cinemeta redirecionam para um CDN), resolução de DNS conferida contra faixas privadas,
   loopback, link-local e o tailnet, a menos que o host esteja na lista de
   permitidos. A conexão usa o endereço já conferido, então uma segunda
   resposta de DNS não desvia o pedido. O aparelho em modo standalone aplica a

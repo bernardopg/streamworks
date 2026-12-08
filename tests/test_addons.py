@@ -128,6 +128,8 @@ def test_manifest_vectors(vector: dict[str, Any]) -> None:
         expect["p2p"],
         expect["configurable"],
     )
+    if "logo" in expect:
+        assert parsed["logo"] == expect["logo"]
 
 
 @pytest.mark.parametrize(
@@ -383,7 +385,7 @@ def test_checked_address_rules() -> None:
     public = _resolver("93.184.216.34")
     assert addon_fetch.checked_address(
         "https://addon.exemplo.invalid/x", allowed=frozenset(), resolver=public
-    ) == ("addon.exemplo.invalid", 443, "93.184.216.34", True)
+    ) == ("addon.exemplo.invalid", 443, ["93.184.216.34"], True)
     # ``::ffff:10.0.0.1`` é rede privada disfarçada de IPv6.
     for url, resolver in [
         ("http://addon.exemplo.invalid/x", public),
@@ -413,7 +415,7 @@ def test_checked_address_rules() -> None:
         "http://nas.lan:7000/x",
         allowed=frozenset({"nas.lan"}),
         resolver=_resolver("10.0.0.5"),
-    ) == ("nas.lan", 7000, "10.0.0.5", False)
+    ) == ("nas.lan", 7000, ["10.0.0.5"], False)
 
 
 def test_allowed_hosts_and_cache_control(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -437,6 +439,15 @@ class _AddonHandler(BaseHTTPRequestHandler):
         return
 
     def do_GET(self) -> None:
+        if self.path.startswith("/to/"):
+            # Outro host e outra porta: um salto para fora desta origem.
+            self.send_response(307)
+            # Só dígitos entram no cabeçalho: nada do pedido vai cru para ele.
+            port = int(self.path[4:])
+            self.send_header("Location", f"http://localhost:{port}/manifest.json")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         if self.path == "/redirect-out":
             self.send_response(302)
             self.send_header("Location", "http://outro.exemplo.invalid/x")
@@ -487,10 +498,17 @@ def test_fetch_against_a_local_synthetic_addon(local_addon: str) -> None:
 
     body, max_age = get("/manifest.json?x=1")
     assert json.loads(body)["id"] == "org.exemplo.sintetico" and max_age == 60
-    # Redirecionamento na mesma origem é seguido; para outra origem, recusado.
+    # Redirecionamento é seguido, e cada salto é conferido como o primeiro:
+    # para outra origem liberada passa; para host não liberado, é bloqueado.
     assert json.loads(get("/hop1")[0])["id"] == "org.exemplo.sintetico"
+    port = local_addon.rsplit(":", 1)[1]
+    both = frozenset({"127.0.0.1", "localhost"})
+    assert (
+        json.loads(get(f"/to/{port}", allowed=both)[0])["id"] == "org.exemplo.sintetico"
+    )
     for path, category, kwargs in [
-        ("/redirect-out", "redirect", {}),
+        (f"/to/{port}", "blocked", {}),
+        ("/redirect-out", "blocked", {}),
         ("/hop9", "redirect", {}),
         ("/missing", "http_404", {}),
         ("/big", "too_large", {}),
@@ -515,6 +533,15 @@ def test_fetch_against_a_local_synthetic_addon(local_addon: str) -> None:
             "http://127.0.0.1:1/x", limit=10, timeout=2.0, allowed=allowed
         )
     assert error.value.category == "network"
+    # Primeiro endereço sem resposta (IPv6 sem rota): vale o seguinte.
+    body, _ = addon_fetch.fetch(
+        f"{local_addon}/manifest.json",
+        limit=4096,
+        timeout=5.0,
+        allowed=allowed,
+        resolver=lambda _host, _port: ["127.0.0.2", "127.0.0.1"],
+    )
+    assert json.loads(body)["id"] == "org.exemplo.sintetico"
 
 
 # -- registro -----------------------------------------------------------------

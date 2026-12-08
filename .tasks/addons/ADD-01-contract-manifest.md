@@ -36,3 +36,11 @@ Desenho, decisões e limites em [addons.md](../../docs/architecture/addons.md).
 2026-12-07: lado Python pronto e coberto (97% nos quatro módulos). Vetores em
 `tests/fixtures/addons/` ainda são lidos só pelo Python: o validador Kotlin
 (`AddonContract.kt`) e a leitura dos mesmos vetores entram com a ADD-05.
+
+2026-12-08 (add-ons reais): duas regras do desenho não resistiram aos addons
+oficiais. O OpenSubtitles publica o logo em `http`: recusar a instalação por
+isso não protege ninguém, então o logo é só descartado. Os catálogos do
+Cinemeta redirecionam para um CDN em outro host: o redirecionamento passa a
+ser seguido (três saltos), com cada salto conferido como o primeiro. O
+critério "logo em http e redirecionamento para outra origem são recusados"
+deixou de valer nesses dois pontos.
