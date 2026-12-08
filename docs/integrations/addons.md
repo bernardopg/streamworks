@@ -18,7 +18,7 @@ entrega é responsabilidade de quem o instalou.
 | Tocar stream `url` (HTTP, HLS, DASH) no player do Hub | Hub (desktop e PWA) |
 | Abrir `externalUrl` e YouTube fora do app | Hub (desktop e PWA) |
 | Fontes dos addons na ficha de um filme do Cinema próprio | Hub (desktop e PWA), pelo id do IMDb ou do TMDB |
-| Lista M3U ou conta Xtream do usuário, como addon | servidor e Hub (desktop e PWA): [como adicionar](#sua-lista-m3u-ou-conta-xtream). Aparece também no Android e na TV, que ainda não têm o formulário |
+| Lista M3U ou conta Xtream do usuário, como addon | servidor, Hub (desktop e PWA) e celular Android: [como adicionar](#sua-lista-m3u-ou-conta-xtream). Aparece também na TV, que ainda não tem o formulário |
 | Fontes do catálogo próprio num título de addon | Hub, Android e Android TV: título com id do IMDb que o VOD do StreamWorks também tem lista as fontes da casa primeiro |
 | O catálogo do StreamWorks em outro app compatível | servidor: [como usar](#usar-o-catálogo-do-streamworks-em-outro-app) |
 | Legendas de addon no player (SRT e WebVTT) | Hub (desktop e PWA), também para os filmes do Cinema próprio; Android e Android TV nos títulos de addon |
@@ -110,6 +110,10 @@ remover).
 Os canais, filmes e séries aparecem no Cinema, em **Addons** (uma fileira de
 cada), e na busca dos addons. No Android e na TV eles aparecem na aba
 **Addons** do Cinema, lidos do mesmo servidor.
+
+No celular Android o mesmo quadro fica na tela **Addons** do menu lateral
+e exige o escopo `addons` no token do aparelho. A TV mostra, habilita e
+remove a lista, mas não a cria.
 
 | Regra | Detalhe |
 | --- | --- |

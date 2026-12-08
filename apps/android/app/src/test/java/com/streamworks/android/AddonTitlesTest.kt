@@ -8,7 +8,10 @@ import com.streamworks.android.data.AddonSubtitle
 import com.streamworks.android.data.AddonSubtitleStore
 import com.streamworks.android.data.registerSubtitles
 import com.streamworks.android.data.AddonVideo
+import com.streamworks.android.data.AddonListInfo
 import com.streamworks.android.data.InstalledAddon
+import com.streamworks.android.data.looksLikeListUrl
+import com.streamworks.android.data.summary
 import com.streamworks.android.data.looksLikeAddonUrl
 import com.streamworks.android.ui.addonHealthLabel
 import com.streamworks.android.ui.addonSummary
@@ -202,6 +205,62 @@ class AddonTitlesTest {
             assertTrue(runCatching { api.addonSetEnabled("a/b", true) }.isFailure)
             assertEquals(before, seen.size)
             assertTrue(looksLikeAddonUrl("http://nas.lan:7000/manifest.json"))
+        } finally { server.stop(0) }
+    }
+
+    @Test
+    fun userListsAreCreatedThroughTheServerAndSummarised() = runBlocking {
+        val seen = mutableListOf<Pair<String, String>>()
+        var refuse = false
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { exchange ->
+            val sent = exchange.requestBody.readBytes().toString(Charsets.UTF_8)
+            seen += exchange.requestURI.rawPath to sent
+            val (code, body) = when {
+                exchange.requestMethod == "GET" -> 200 to """{"ok":true,"can_manage":true,"addons":[{"id":"lista.0123456789","name":"Minha lista","version":"1.0.0"}],"lists":{"lista.0123456789":{"kind":"m3u","live":1200,"movies":1,"series":0,"refreshed_at":1800000000,"error":"a lista demorou demais para baixar"}}}"""
+                refuse -> 400 to """{"ok":false,"error":"endereço da lista bloqueado (rede privada)"}"""
+                else -> 200 to """{"ok":true}"""
+            }
+            val payload = body.toByteArray()
+            exchange.sendResponseHeaders(code, payload.size.toLong())
+            exchange.responseBody.use { it.write(payload) }
+        }
+        server.start()
+        try {
+            val api = RemoteHubClient("http://127.0.0.1:${server.address.port}/catalog") { "device-token" }
+            val info = api.addonsInstalled().lists.getValue("lista.0123456789")
+            assertEquals("Lista M3U · 1.200 canais · 1 filme", info.summary())
+            assertEquals("a lista demorou demais para baixar", info.error)
+            assertEquals("Conta Xtream · 1 canal · 2 filmes · 3 séries", AddonListInfo("xtream", 1, 2, 3).summary())
+            assertEquals("Lista M3U", AddonListInfo().summary())
+            // Servidor anterior à ADD-09 não manda `lists`.
+            assertTrue(com.streamworks.android.data.AddonsInstalled().lists.isEmpty())
+
+            api.addonListCreate(" Minha lista ", " http://painel.exemplo.invalid/lista.m3u ")
+            api.addonAccountCreate("Conta", "http://painel.exemplo.invalid:8080", " u ", " com espaço ")
+            assertEquals(
+                listOf(
+                    "/catalog/api/addons/lists" to """{"kind":"m3u","name":"Minha lista","url":"http://painel.exemplo.invalid/lista.m3u"}""",
+                    "/catalog/api/addons/lists" to """{"kind":"xtream","name":"Conta","server":"http://painel.exemplo.invalid:8080","username":"u","password":" com espaço "}""",
+                ),
+                seen.drop(1),
+            )
+            refuse = true
+            assertEquals(
+                "endereço da lista bloqueado (rede privada)",
+                runCatching { api.addonListCreate("x", "http://10.0.0.9/l.m3u") }.exceptionOrNull()?.message,
+            )
+            // O que não é lista nem conta não sai do aparelho.
+            val before = seen.size
+            assertTrue(runCatching { api.addonListCreate("", "http://painel.exemplo.invalid/l.m3u") }.isFailure)
+            assertTrue(runCatching { api.addonListCreate("x", "painel.exemplo.invalid") }.isFailure)
+            assertTrue(runCatching { api.addonAccountCreate("", "http://painel.exemplo.invalid", "u", "p") }.isFailure)
+            assertTrue(runCatching { api.addonAccountCreate("x", "painel", "u", "p") }.isFailure)
+            assertTrue(runCatching { api.addonAccountCreate("x", "http://painel.exemplo.invalid", " ", "p") }.isFailure)
+            assertTrue(runCatching { api.addonAccountCreate("x", "http://painel.exemplo.invalid", "u", "") }.isFailure)
+            assertEquals(before, seen.size)
+            for (bad in listOf("", "ftp://x.exemplo.invalid/l", "http://a b.invalid/l.m3u", "http://x")) assertFalse(looksLikeListUrl(bad))
+            assertTrue(looksLikeListUrl("https://painel.exemplo.invalid/get.php?username=u&password=p"))
         } finally { server.stop(0) }
     }
 

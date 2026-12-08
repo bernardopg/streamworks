@@ -12,6 +12,7 @@ import com.streamworks.android.data.VodTitle
 import com.streamworks.android.data.VodSeason
 import com.streamworks.android.data.AddonCatalogRow
 import com.streamworks.android.data.AddonMeta
+import com.streamworks.android.data.AddonListInfo
 import com.streamworks.android.data.InstalledAddon
 import com.streamworks.android.data.MAX_ADDON_ROWS
 import com.streamworks.android.data.addonRef
@@ -42,6 +43,8 @@ data class RemoteHubState(
     val notice: String? = null,
     /** Gestão (ADD-05): os addons do servidor e se este aparelho pode mexer neles. */
     val addons: List<InstalledAddon> = emptyList(),
+    /** Quais addons são listas do usuário (id do addon -> contagens). */
+    val addonLists: Map<String, AddonListInfo> = emptyMap(),
     val canManageAddons: Boolean = false,
     val addonBusy: Boolean = false,
     val addonNotice: String? = null,
@@ -83,7 +86,7 @@ class RemoteHubViewModel(app: Application) : AndroidViewModel(app) {
         job = viewModelScope.launch {
             try {
                 val result = api.addonsInstalled()
-                mutable.value = state.value.copy(addons = result.addons, canManageAddons = result.can_manage, loading = false)
+                mutable.value = state.value.copy(addons = result.addons, addonLists = result.lists, canManageAddons = result.can_manage, loading = false)
             } catch (error: CancellationException) { throw error }
             catch (error: Exception) { failed(error) }
         }
@@ -101,14 +104,19 @@ class RemoteHubViewModel(app: Application) : AndroidViewModel(app) {
             mutable.value = state.value.copy(
                 addonBusy = false, addonNotice = notice,
                 addons = result?.addons ?: state.value.addons,
+                addonLists = result?.lists ?: state.value.addonLists,
                 canManageAddons = result?.can_manage ?: state.value.canManageAddons,
             )
         }
     }
     fun installAddon(url: String) = manageAddons("Addon instalado.") { it.addonInstall(url) }
+    fun addList(name: String, url: String) = manageAddons("Lista adicionada.") { it.addonListCreate(name, url) }
+    fun addAccount(name: String, server: String, username: String, password: String) =
+        manageAddons("Conta adicionada.") { it.addonAccountCreate(name, server, username, password) }
     fun setAddonEnabled(id: String, enabled: Boolean) =
         manageAddons(if (enabled) "Addon habilitado." else "Addon desabilitado.") { it.addonSetEnabled(id, enabled) }
-    fun removeAddon(id: String) = manageAddons("Addon removido.") { it.addonRemove(id) }
+    fun removeAddon(id: String) =
+        manageAddons(if (id in state.value.addonLists) "Lista removida, com a credencial." else "Addon removido.") { it.addonRemove(id) }
 
     /** Servidor sem addons, ou anterior à 1.22, só não mostra a aba. */
     private fun discoverAddons() {

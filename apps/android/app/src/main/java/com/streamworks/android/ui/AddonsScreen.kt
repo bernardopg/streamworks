@@ -21,6 +21,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,10 +33,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.streamworks.android.data.InstalledAddon
 import com.streamworks.android.data.looksLikeAddonUrl
+import com.streamworks.android.data.looksLikeListUrl
+import com.streamworks.android.data.summary
 
 /*
  * ADD-05: gestão dos addons do servidor pelo aparelho. Ver a lista é de
@@ -44,6 +48,10 @@ import com.streamworks.android.data.looksLikeAddonUrl
  * não há campo de URL: o teclado do app não tem os sinais de uma URL, e o
  * addon instalado pelo celular ou pelo Hub aparece aqui na hora, porque o
  * registro é do servidor.
+ *
+ * ADD-09: a lista M3U e a conta Xtream do usuário entram pelo mesmo caminho
+ * (o servidor baixa a lista e a instala como addon), no celular. A senha não
+ * fica no aparelho: vai uma vez ao servidor e o campo é limpo.
  */
 
 internal fun addonHealthLabel(addon: InstalledAddon): String = when {
@@ -109,6 +117,7 @@ internal fun AddonsScreen(state: RemoteHubState, vm: RemoteHubViewModel, onClose
                                 enabled = !state.addonBusy && looksLikeAddonUrl(url),
                                 primary = true,
                             ) { vm.installAddon(url); url = "" }
+                            ListForm(state, vm)
                         }
                     }
                     state.addonNotice?.let { Text(it, color = SW.VioletSoft, style = MaterialTheme.typography.bodyMedium) }
@@ -122,13 +131,20 @@ internal fun AddonsScreen(state: RemoteHubState, vm: RemoteHubViewModel, onClose
                     Modifier.fillMaxWidth().widthIn(max = 760.dp).background(SW.GlassFill, RoundedCornerShape(14.dp)).padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
+                    // Lista do usuário: tipo e contagens no lugar da versão e da descrição do addon interno.
+                    val list = state.addonLists[addon.id]
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(addon.name.ifBlank { addon.id }, color = SW.TextPrimary, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                        if (addon.version.isNotBlank()) Text("v${addon.version}", color = SW.TextMuted, style = MaterialTheme.typography.labelSmall)
+                        if (list == null && addon.version.isNotBlank()) Text("v${addon.version}", color = SW.TextMuted, style = MaterialTheme.typography.labelSmall)
                         Text(addonHealthLabel(addon), color = if (addon.enabled && addon.health == "ok") SW.Emerald else SW.Rose, style = MaterialTheme.typography.labelMedium)
                     }
-                    if (addon.description.isNotBlank()) Text(addon.description, color = SW.TextSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    addonSummary(addon).takeIf { it.isNotBlank() }?.let { Text(it, color = SW.TextMuted, style = MaterialTheme.typography.labelMedium) }
+                    if (list != null) {
+                        Text(list.summary(), color = SW.TextSecondary, style = MaterialTheme.typography.bodySmall)
+                        if (list.error.isNotBlank()) Text("Não foi possível reler a lista: ${list.error}. O conteúdo anterior continua valendo.", color = SW.Rose, style = MaterialTheme.typography.labelMedium)
+                    } else {
+                        if (addon.description.isNotBlank()) Text(addon.description, color = SW.TextSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        addonSummary(addon).takeIf { it.isNotBlank() }?.let { Text(it, color = SW.TextMuted, style = MaterialTheme.typography.labelMedium) }
+                    }
                     if (addon.health != "ok" && addon.last_error_message.isNotBlank()) Text("Última falha: ${addon.last_error_message}.", color = SW.Rose, style = MaterialTheme.typography.labelMedium)
                     if (state.canManageAddons) Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 4.dp)) {
                         AddonAction(if (addon.enabled) "Desabilitar" else "Habilitar", enabled = !state.addonBusy) {
@@ -141,6 +157,59 @@ internal fun AddonsScreen(state: RemoteHubState, vm: RemoteHubViewModel, onClose
                     }
                 }
             }
+        }
+    }
+}
+
+/** Sua lista ou conta: o servidor baixa a lista e ela vira um addon. Só no celular. */
+@Composable
+private fun ListForm(state: RemoteHubState, vm: RemoteHubViewModel) {
+    var account by remember { mutableStateOf(false) }
+    var name by remember { mutableStateOf("") }
+    var url by remember { mutableStateOf("") }
+    var server by remember { mutableStateOf("") }
+    var username by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    // Os campos ficam se o servidor recusar; só o que deu certo limpa (inclusive a senha).
+    LaunchedEffect(state.addonNotice) {
+        if (state.addonNotice == "Lista adicionada." || state.addonNotice == "Conta adicionada.") {
+            name = ""; url = ""; server = ""; username = ""; password = ""
+        }
+    }
+    val ready = name.isNotBlank() && if (account) looksLikeListUrl(server) && username.isNotBlank() && password.isNotEmpty() else looksLikeListUrl(url)
+    Column(
+        Modifier.fillMaxWidth().padding(top = 8.dp).background(SW.GlassFill, RoundedCornerShape(14.dp)).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text("Sua lista ou conta", color = SW.TextPrimary, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+        Text(
+            "Canais, filmes e séries da sua lista aparecem no Cinema, em Addons. O servidor baixa a lista agora e a relê a cada 12 horas.",
+            color = SW.TextMuted, style = MaterialTheme.typography.bodySmall,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            AddonAction("Lista M3U", enabled = !state.addonBusy, primary = !account) { account = false }
+            AddonAction("Conta Xtream", enabled = !state.addonBusy, primary = account) { account = true }
+        }
+        OutlinedTextField(name, { name = it.take(60) }, label = { Text("Nome") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        if (account) {
+            OutlinedTextField(
+                server, { server = it }, label = { Text("Servidor (http://servidor:porta)") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(username, { username = it }, label = { Text("Usuário") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(
+                password, { password = it }, label = { Text("Senha") }, singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth(),
+            )
+        } else {
+            OutlinedTextField(
+                url, { url = it }, label = { Text("URL da lista (http://…)") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        AddonAction(if (state.addonBusy) "Baixando…" else "Adicionar", enabled = !state.addonBusy && ready, primary = true) {
+            if (account) vm.addAccount(name, server, username, password) else vm.addList(name, url)
         }
     }
 }
