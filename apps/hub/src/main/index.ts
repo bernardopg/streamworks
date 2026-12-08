@@ -45,6 +45,7 @@ import {
   isDamagedVideo,
 } from "./damagedVideo";
 import { BOOT_ID, emitEvent, setEventsRoot } from "./events";
+import { ADDON_LINK_SCHEME, findAddonLink } from "./addonLink";
 import {
   initialWindowBounds,
   loadWindowPreferences,
@@ -324,6 +325,17 @@ function handleTrustedIpc(
 }
 
 let mainWindow: BrowserWindow | null = null;
+// ADD-04: link `streamworks://addon?url=…` que chegou e o renderer ainda não
+// pegou (app aberto pelo link, ou janela ainda carregando).
+let pendingAddonLink: string | null = findAddonLink(process.argv);
+
+function deliverAddonLink(url: string | null): void {
+  if (!url) return;
+  pendingAddonLink = url;
+  // Só o aviso vai por evento; a URL sai por `addon:take-link`, que confere a
+  // origem do renderer como os demais canais.
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("addon:link");
+}
 let pythonServer: ChildProcess | null = null;
 let cachedMpvPath: string | null | undefined;
 let cachedFfmpegPath: string | null | undefined;
@@ -1648,11 +1660,22 @@ const hasSingleInstanceLock = app.requestSingleInstanceLock();
 if (!hasSingleInstanceLock) {
   app.quit();
 } else {
-  app.on("second-instance", () => {
+  app.on("second-instance", (_event, argv) => {
+    if (app.isReady()) showMainWindow();
+    deliverAddonLink(findAddonLink(argv));
+  });
+  // macOS entrega o link por evento, não pelos argumentos.
+  app.on("open-url", (event, url) => {
+    event.preventDefault();
+    deliverAddonLink(findAddonLink([url]));
     if (app.isReady()) showMainWindow();
   });
 
   app.whenReady().then(() => {
+    // Em desenvolvimento o executável é o Electron genérico: registrar o
+    // esquema apontaria o sistema para ele. O pacote (AUR, AppImage, deb)
+    // registra pelo arquivo .desktop e aqui.
+    if (app.isPackaged) app.setAsDefaultProtocolClient(ADDON_LINK_SCHEME);
     loadDesktopWindowPreferences();
     setupIptvProtocol();
     startPythonServer();
@@ -1844,6 +1867,12 @@ handleTrustedIpc("stream:probe", async (_event, url: string, input: unknown) => 
     playbackUrl: playbackUrl ?? undefined,
     playbackContext: result.ok ? playbackContexts.create(headers) : undefined,
   };
+});
+
+handleTrustedIpc("addon:take-link", () => {
+  const url = pendingAddonLink;
+  pendingAddonLink = null;
+  return url;
 });
 
 handleTrustedIpc("shell:open", async (_event, url: string) => {

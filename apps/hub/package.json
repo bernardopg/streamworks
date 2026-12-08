@@ -75,6 +75,14 @@
     "executableName": "streamworks-hub",
     "artifactName": "StreamWorks-Hub-${version}-${arch}.${ext}",
     "compression": "normal",
+    "protocols": [
+      {
+        "name": "Link de addon do StreamWorks",
+        "schemes": [
+          "streamworks"
+        ]
+      }
+    ],
     "extraResources": [
       {
         "from": "../../build/python-runtime/python",

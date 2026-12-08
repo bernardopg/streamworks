@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { AppContext } from '@/context/AppContext'
 import type { Channel } from '@/types'
@@ -117,6 +117,18 @@ describe('DebugPanel', () => {
 })
 
 describe('SettingsPanel', () => {
+  it('link de addon pendente abre direto na aba Addons', async () => {
+    sessionStorage.setItem('streamworks.pendingAddonUrl', 'https://addon.exemplo.invalid/manifest.json')
+    const { unmount } = render(<SettingsPanel backendReady={false} />)
+    expect(screen.getByText(/não distribui nem recomenda addons/)).toBeInTheDocument()
+    unmount()
+    sessionStorage.clear()
+    render(<SettingsPanel backendReady={false} />)
+    expect(screen.queryByText(/não distribui nem recomenda addons/)).not.toBeInTheDocument()
+    act(() => { window.dispatchEvent(new Event('streamworks:addon-link')) })
+    expect(screen.getByText(/não distribui nem recomenda addons/)).toBeInTheDocument()
+  })
+
   it('monta com abas e carrega config de texto', async () => {
     render(<SettingsPanel backendReady={true} />)
     expect(screen.getByText('Configurações')).toBeInTheDocument()

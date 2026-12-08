@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
-import { ArrowDown, ArrowUp, Puzzle, RefreshCw, Trash2 } from 'lucide-react'
-import { createAddonList, fetchAddons, installAddon, refreshAddon, removeAddon, updateAddon } from '@/api/client'
+import { ArrowDown, ArrowUp, ExternalLink, Puzzle, RefreshCw, Settings2, Trash2 } from 'lucide-react'
+import { configureAddon, createAddonList, fetchAddons, installAddon, refreshAddon, removeAddon, updateAddon } from '@/api/client'
 import type { AddonListInfo, AddonRecord } from '@/api/client'
 import AddonListForm from './AddonListForm'
 import { deferEffect } from '@/lib/deferEffect'
+import { ADDON_LINK_EVENT, takeAddonLink } from '@/lib/addonLink'
 
 // ADD-04: addon é um serviço HTTP que o usuário instala por URL (protocolo do
 // Stremio). O servidor guarda a URL; esta tela só vê nome, estado e saúde.
@@ -45,6 +46,9 @@ export default function AddonsPanel({ backendReady }: { backendReady: boolean })
   const [notice, setNotice] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [loaded, setLoaded] = useState(false)
+  // Página de configuração do addon: vai como link (abre no navegador do
+  // sistema), nunca dentro do app. `needed` = a instalação esperou por ela.
+  const [configure, setConfigure] = useState<{ url: string; name?: string; needed: boolean } | null>(null)
 
   const load = useCallback(async () => {
     if (!backendReady) return
@@ -60,6 +64,21 @@ export default function AddonsPanel({ backendReady }: { backendReady: boolean })
   }, [backendReady])
 
   useEffect(() => deferEffect(load), [load])
+
+  // Link de instalação (rota `#/install-addon/…` ou `streamworks://addon`):
+  // preenche o campo; instalar continua sendo um toque do usuário.
+  useEffect(() => {
+    const pull = () => {
+      const link = takeAddonLink()
+      if (!link) return
+      setUrl(link)
+      setConfigure(null)
+      setNotice('Link de addon recebido. Confira o endereço e toque em Instalar.')
+    }
+    pull()
+    window.addEventListener(ADDON_LINK_EVENT, pull)
+    return () => window.removeEventListener(ADDON_LINK_EVENT, pull)
+  }, [])
 
   const run = async (action: () => Promise<{ ok: boolean; error?: string }>, done?: string) => {
     setBusy(true)
@@ -82,7 +101,29 @@ export default function AddonsPanel({ backendReady }: { backendReady: boolean })
   const install = async () => {
     const target = url.trim()
     if (!target) return
-    if (await run(() => installAddon(target), 'Addon instalado.')) setUrl('')
+    setConfigure(null)
+    let needsConfiguration = false
+    const done = await run(async () => {
+      const res = await installAddon(target)
+      if (!res.ok && res.configure_url) {
+        needsConfiguration = true
+        setConfigure({ url: res.configure_url, needed: true })
+        return { ok: true }
+      }
+      return res
+    })
+    if (!done) return
+    setUrl('')
+    if (!needsConfiguration) setNotice('Addon instalado.')
+  }
+
+  const openConfigure = async (addon: AddonRecord) => {
+    setConfigure(null)
+    await run(async () => {
+      const res = await configureAddon(addon.id)
+      if (res.ok && res.configure_url) setConfigure({ url: res.configure_url, name: addon.name, needed: false })
+      return res
+    })
   }
 
   return (
@@ -129,6 +170,27 @@ export default function AddonsPanel({ backendReady }: { backendReady: boolean })
         onSubmit={input => run(() => createAddonList(input), input.kind === 'xtream' ? 'Conta adicionada.' : 'Lista adicionada.')}
       />
 
+      {configure && (
+        <div role="status" className="space-y-2 rounded-xl border border-violet-400/25 bg-violet-500/10 p-3 text-xs leading-relaxed text-violet-100">
+          <p className="font-bold">
+            {configure.needed ? 'Este addon precisa ser configurado antes.' : `Configurar ${configure.name}`}
+          </p>
+          <p className="text-violet-100/80">
+            A página do addon abre no navegador. Depois de salvar, copie a URL do manifesto que ela gerar
+            (links <span className="font-mono">stremio://</span> também valem), cole no campo acima e toque em Instalar
+            {configure.needed ? '.' : ': a URL nova substitui a configuração atual.'}
+          </p>
+          <a
+            href={configure.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-violet-500 px-4 text-sm font-bold text-white transition hover:bg-violet-400"
+          >
+            <ExternalLink size={15} aria-hidden="true" />
+            Abrir página de configuração
+          </a>
+        </div>
+      )}
       {error && <p role="alert" className="rounded-lg border border-red-400/20 bg-red-500/10 px-3 py-2 text-xs text-red-200">{error}</p>}
       {notice && <p role="status" className="rounded-lg border border-emerald-400/20 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-200">{notice}</p>}
 
@@ -179,10 +241,13 @@ export default function AddonsPanel({ backendReady }: { backendReady: boolean })
                   {hiddenAdult && <p className="mt-1 text-[11px] text-pink-200/80">Oculto até você liberar conteúdo adulto.</p>}
                 </div>
                 <div className="flex flex-wrap items-center gap-1">
-                  <button type="button" aria-label={`Subir ${addon.name}`} disabled={busy || index === 0} onClick={() => void run(() => updateAddon(addon.id, { position: index - 1 }))} className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 text-ink-300 transition hover:bg-white/10 disabled:opacity-30"><ArrowUp size={15} /></button>
-                  <button type="button" aria-label={`Descer ${addon.name}`} disabled={busy || index === addons.length - 1} onClick={() => void run(() => updateAddon(addon.id, { position: index + 1 }))} className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 text-ink-300 transition hover:bg-white/10 disabled:opacity-30"><ArrowDown size={15} /></button>
-                  <button type="button" aria-label={`Atualizar ${addon.name}`} disabled={busy} onClick={() => void run(() => refreshAddon(addon.id), list ? 'Lista relida.' : 'Manifesto atualizado.')} className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 text-ink-300 transition hover:bg-white/10 disabled:opacity-30"><RefreshCw size={15} /></button>
-                  <button type="button" aria-label={`Remover ${addon.name}`} disabled={busy} onClick={() => void run(() => removeAddon(addon.id), list ? 'Lista removida, com a credencial.' : 'Addon removido.')} className="flex h-9 w-9 items-center justify-center rounded-lg border border-red-400/20 text-red-300 transition hover:bg-red-500/10 disabled:opacity-30"><Trash2 size={15} /></button>
+                  <button type="button" aria-label={`Subir ${addon.name}`} disabled={busy || index === 0} onClick={() => void run(() => updateAddon(addon.id, { position: index - 1 }))} className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 text-ink-300 transition hover:bg-white/10 disabled:opacity-30 touch:h-11 touch:w-11"><ArrowUp size={15} /></button>
+                  <button type="button" aria-label={`Descer ${addon.name}`} disabled={busy || index === addons.length - 1} onClick={() => void run(() => updateAddon(addon.id, { position: index + 1 }))} className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 text-ink-300 transition hover:bg-white/10 disabled:opacity-30 touch:h-11 touch:w-11"><ArrowDown size={15} /></button>
+                  {addon.configurable && !list && (
+                    <button type="button" aria-label={`Configurar ${addon.name}`} disabled={busy} onClick={() => void openConfigure(addon)} className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 text-ink-300 transition hover:bg-white/10 disabled:opacity-30 touch:h-11 touch:w-11"><Settings2 size={15} /></button>
+                  )}
+                  <button type="button" aria-label={`Atualizar ${addon.name}`} disabled={busy} onClick={() => void run(() => refreshAddon(addon.id), list ? 'Lista relida.' : 'Manifesto atualizado.')} className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 text-ink-300 transition hover:bg-white/10 disabled:opacity-30 touch:h-11 touch:w-11"><RefreshCw size={15} /></button>
+                  <button type="button" aria-label={`Remover ${addon.name}`} disabled={busy} onClick={() => void run(() => removeAddon(addon.id), list ? 'Lista removida, com a credencial.' : 'Addon removido.')} className="flex h-9 w-9 items-center justify-center rounded-lg border border-red-400/20 text-red-300 transition hover:bg-red-500/10 disabled:opacity-30 touch:h-11 touch:w-11"><Trash2 size={15} /></button>
                 </div>
               </div>
               <div className="mt-3 flex flex-wrap gap-4 border-t border-white/5 pt-3 text-xs text-ink-300">

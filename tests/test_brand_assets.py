@@ -106,6 +106,12 @@ def test_every_packaging_path_shows_the_same_comment() -> None:
     # `desktop.entry.Comment` seria descartado pelo electron-builder; deixá-lo
     # no manifesto só cria a impressão de que o campo é configurável ali.
     assert "Comment" not in package["build"]["linux"]["desktop"]["entry"]
+    # ADD-04: o pacote abre os links `streamworks://addon?url=…` do navegador.
+    assert _desktop_field(aur, "MimeType") == "x-scheme-handler/streamworks;"
+    assert _desktop_field(aur, "Exec") == "streamworks-hub %u"
+    assert _desktop_field(aur, "TryExec") == "streamworks-hub"
+    schemes = [s for item in package["build"]["protocols"] for s in item["schemes"]]
+    assert schemes == ["streamworks"]
 
 
 def test_local_index_theme_declares_every_installed_directory(tmp_path: Path) -> None:

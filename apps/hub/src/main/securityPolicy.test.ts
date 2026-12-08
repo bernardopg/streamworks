@@ -41,6 +41,7 @@ describe('securityPolicy', () => {
     expect(production).toContain("frame-ancestors 'none'")
     expect(contentSecurityPolicy(true)).toContain("script-src 'self' 'unsafe-inline'")
     expect(TRUSTED_IPC_CHANNELS).toEqual([
+      'addon:take-link',
       'logs:clear',
       'logs:get',
       'mpv:check',

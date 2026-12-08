@@ -66,6 +66,20 @@ class AddonNotFound(LookupError):
     """Id de addon que não está instalado."""
 
 
+class AddonNeedsConfiguration(AddonContractError):
+    """Manifesto com ``configurationRequired``: a URL é a do addon ainda sem
+    configuração, que não entrega nada. Quem instala precisa abrir a página
+    de configuração e voltar com a URL que ela gerar.
+    """
+
+    def __init__(self, configure_url: str) -> None:
+        super().__init__(
+            "este addon precisa ser configurado: abra a página de configuração "
+            "e cole aqui a URL que ela gerar"
+        )
+        self.configure_url = configure_url
+
+
 @dataclass(frozen=True)
 class Addon:
     key: str
@@ -239,6 +253,9 @@ class AddonRegistry:
         """
         base_url = str(url) if internal else addon_contract.normalize_base_url(url)
         manifest = self._load_manifest(base_url)
+        if manifest.get("configuration_required") and not internal:
+            # A URL digitada é do próprio usuário: devolvê-la não vaza nada.
+            raise AddonNeedsConfiguration(addon_contract.configure_url(base_url))
         now = int(self._clock())
         encoded = json.dumps(manifest, ensure_ascii=False, sort_keys=True)
         with self._connect() as connection:
@@ -266,6 +283,19 @@ class AddonRegistry:
                 )
         self.clear_cache(manifest["id"])
         return self.get(manifest["id"]).public(self._clock())
+
+    def configure_url(self, key: str) -> str:
+        """Página de configuração de um addon instalado.
+
+        A URL leva a configuração atual (às vezes com token), por isso só sai
+        para quem pode gerir addons, e a página abre no navegador do sistema.
+        """
+        addon = self.get(key)
+        if addon.url.startswith(
+            addon_contract.INTERNAL_SCHEME
+        ) or not addon.manifest.get("configurable"):
+            raise AddonContractError("este addon não tem página de configuração")
+        return addon_contract.configure_url(addon.url)
 
     def refresh(self, key: str) -> dict[str, Any]:
         """Relê o manifesto. Id diferente vira addon novo, desabilitado."""

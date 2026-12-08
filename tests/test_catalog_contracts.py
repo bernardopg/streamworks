@@ -547,5 +547,141 @@ class TestLiveEndpointsContract:
             assert request(port, "GET", "/api/state", extra=gateway)[0] == 200
 
 
+class TestAddonRoutesContract:
+    """Rotas ``/api/addons*``: na LAN a leitura é livre; pelo gateway, só com o
+    token do aparelho. Escrita exige o token de controle ou o escopo ``addons``.
+    """
+
+    KEY = "org.exemplo.sintetico"
+    #: rota de leitura -> campo que o Hub e o Android leem na resposta
+    READS = {
+        "/api/addons": "addons",
+        "/api/addons/catalogs": "catalogs",
+        "/api/addons/catalog/org.exemplo.sintetico/movie/destaques": "items",
+        "/api/addons/meta/movie/sx:1": "meta",
+        "/api/addons/streams/movie/sx:1": "streams",
+        "/api/addons/subtitles/movie/sx:1": "subtitles",
+        "/api/addons/search?q=sint": "rows",
+    }
+
+    @pytest.fixture
+    def addon_server(self, tmp_path, monkeypatch):
+        import addon_hub
+        import device_tokens
+        from addon_registry import AddonRegistry
+        from test_addons import BASE, FakeNet, manifest
+
+        net = FakeNet()
+        net.add(
+            BASE,
+            manifest(),
+            **{
+                "catalog/movie/destaques.json": {
+                    "metas": [{"id": "sx:1", "type": "movie", "name": "Sintético"}]
+                },
+                "catalog/series/busca/search=sint.json": {"metas": []},
+                "meta/movie/sx:1.json": {
+                    "meta": {"id": "sx:1", "type": "movie", "name": "Sintético"}
+                },
+                "stream/movie/sx:1.json": {
+                    "streams": [{"url": "https://cdn.exemplo.invalid/um.m3u8"}]
+                },
+                "subtitles/movie/sx:1.json": {
+                    "subtitles": [
+                        {
+                            "id": "pt",
+                            "lang": "por",
+                            "url": "https://s.exemplo.invalid/a.srt",
+                        }
+                    ]
+                },
+            },
+        )
+        monkeypatch.setattr(crs, "DATA_DIR", tmp_path)
+        monkeypatch.setattr(crs, "CATALOG_AUTH_MODE", "required")
+        monkeypatch.setattr(crs, "CATALOG_READ_TOKENS", ())
+        monkeypatch.setattr(crs.HlsRelay, "remember", lambda _self, _url: None)
+        registry = AddonRegistry(tmp_path, fetch=net)
+        registry.install(BASE)
+        hub = addon_hub.AddonHub(registry, fetch=net, stream_guard=lambda _url: True)
+        monkeypatch.setattr(crs, "_ADDON_HUB", (tmp_path, hub))
+        _, reader = device_tokens.create(tmp_path, "tv")
+        _, manager = device_tokens.create(
+            tmp_path, "celular", ("catalog", "preferences", "addons")
+        )
+        try:
+            with server_for() as (port, _store):
+                yield port, reader, manager
+        finally:
+            hub.close()
+
+    def test_reads_are_open_on_the_lan_and_need_a_device_token_via_gateway(
+        self, addon_server
+    ):
+        port, reader, _manager = addon_server
+        gateway = {crs.GATEWAY_HEADER: "1"}
+        for path, field in self.READS.items():
+            status, headers, lan = request(port, "GET", path)
+            assert status == 200, path
+            assert headers["Content-Type"].startswith("application/json"), path
+            body = payload(lan)
+            assert body["ok"] is True and field in body, path
+            assert "SEGREDO123" not in lan.decode(), path
+
+            assert request(port, "GET", path, extra=gateway)[0] == 401, path
+            assert request(port, "GET", path, extra=gateway, bearer="x")[0] == 401
+            status, _, data = request(port, "GET", path, extra=gateway, bearer=reader)
+            assert status == 200, path
+            assert field in payload(data), path
+        # Rota desconhecida sob o prefixo: 404 dos dois lados, depois da credencial.
+        assert request(port, "GET", "/api/addons/nada")[0] == 404
+        assert request(port, "GET", "/api/addons/nada", extra=gateway)[0] == 401
+
+    def test_writes_need_the_control_token_or_the_addons_scope(self, addon_server):
+        port, reader, manager = addon_server
+        gateway = {crs.GATEWAY_HEADER: "1"}
+        writes = [
+            ("/api/addons/refresh", {"id": self.KEY}),
+            ("/api/addons/update", {"id": self.KEY, "enabled": True}),
+        ]
+        for path, body in writes:
+            assert request(port, "POST", path, body)[0] == 401, path
+            assert request(port, "POST", path, body, bearer=reader)[0] == 401, path
+            for extra in (None, gateway):
+                status, headers, _ = request(
+                    port, "POST", path, body, bearer=manager, extra=extra
+                )
+                assert status == 200, path
+                assert headers["Cache-Control"] == "no-store", path
+            assert request(port, "POST", path, body, token=True)[0] == 200, path
+        # Listas do usuário: mesma regra; corpo inválido só depois da credencial.
+        lists = "/api/addons/lists"
+        assert request(port, "POST", lists, {"kind": "x"}, bearer=reader)[0] == 401
+        status, _, data = request(
+            port, "POST", lists, {"kind": "x"}, bearer=manager, extra=gateway
+        )
+        assert status == 400 and payload(data)["ok"] is False
+        # Página de configuração: leva a URL com a configuração, então só sai
+        # para quem gere addons (aqui o addon não é configurável: 400 depois da
+        # credencial).
+        configure = "/api/addons/configure"
+        assert request(port, "POST", configure, {"id": self.KEY})[0] == 401
+        assert (
+            request(port, "POST", configure, {"id": self.KEY}, bearer=reader)[0] == 401
+        )
+        status, _, data = request(
+            port, "POST", configure, {"id": self.KEY}, bearer=manager, extra=gateway
+        )
+        assert status == 400 and "configure_url" not in payload(data)
+        # O escopo ``addons`` não abre a remoção pelo leitor nem outras escritas.
+        assert (
+            request(
+                port, "POST", "/api/addons/remove", {"id": self.KEY}, bearer=reader
+            )[0]
+            == 401
+        )
+        assert request(port, "POST", "/api/stop", {}, bearer=manager)[0] == 401
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])

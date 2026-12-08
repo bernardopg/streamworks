@@ -28,7 +28,7 @@ from urllib.parse import quote, unquote
 import addon_contract
 import addon_fetch
 from addon_contract import AddonContractError
-from addon_registry import Addon, AddonNotFound, AddonRegistry
+from addon_registry import Addon, AddonNeedsConfiguration, AddonNotFound, AddonRegistry
 
 # O prazo inclui o DNS. Com 5 s, a primeira consulta a um host novo num
 # resolvedor frio (unbound do homelab) estourava sozinha.
@@ -651,6 +651,7 @@ POST_PATHS = (
     "/api/addons/update",
     "/api/addons/remove",
     "/api/addons/refresh",
+    "/api/addons/configure",
 )
 
 
@@ -684,6 +685,18 @@ def handle_post(hub: AddonHub, path: str, payload: object) -> Response:
             return HTTPStatus.OK, {"ok": True, "id": key}
         if path == "/api/addons/refresh":
             return HTTPStatus.OK, {"ok": True, "addon": registry.refresh(key)}
+        if path == "/api/addons/configure":
+            return HTTPStatus.OK, {
+                "ok": True,
+                "configure_url": registry.configure_url(key),
+            }
+    except AddonNeedsConfiguration as exc:
+        # Resultado esperado, não falha: o app abre a página e espera a URL nova.
+        return HTTPStatus.OK, {
+            "ok": False,
+            "error": str(exc),
+            "configure_url": exc.configure_url,
+        }
     except AddonNotFound:
         return _error(HTTPStatus.NOT_FOUND, "addon não instalado")
     except AddonContractError as exc:
