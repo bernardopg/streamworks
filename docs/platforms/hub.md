@@ -26,6 +26,7 @@ notifica quando os serviços ficam prontos e encerra processos filhos ao sair.
 - Hub: continuar assistindo, recentes, favoritos e plataformas.
 - **Ao vivo** (`#/live/*`): destaques, categorias, países, marcas, busca e player de canais lineares.
 - **Cinema** (`#/cinema`): filmes, séries, temporadas, episódios, países e gêneros vindos do snapshot VOD independente, com pôster, backdrop e ficha técnica do TMDB quando `vod-enrich` já rodou.
+- **Addons**: em Configurações → Addons instala-se um addon por URL (protocolo do Stremio); as fileiras e a busca dele aparecem no Cinema, em "Dos seus addons", e a ficha lista os streams por addon. Guia em [Addons](../integrations/addons.md).
 - Pessoal: favoritos, recentes e perfil.
 - **Operações**: visão geral (VPN, cron, integrações, últimos runs e fila),
   validação com card por preset e benchmark, pipeline, estatísticas, insights,

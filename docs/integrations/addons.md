@@ -1,0 +1,87 @@
+# Addons
+
+Addon é um serviço na internet que acrescenta catálogos, fichas, streams e
+legendas ao StreamWorks. O protocolo é o mesmo do Stremio: um addon que
+funciona lá instala aqui pela mesma URL. O desenho completo, com as regras de
+segurança, está em [Addons: arquitetura](../architecture/addons.md).
+
+O StreamWorks não distribui, recomenda nem embute addons. O que um addon
+entrega é responsabilidade de quem o instalou.
+
+## O que já funciona
+
+| Recurso | Estado |
+| --- | --- |
+| Instalar por URL, ordenar, habilitar, remover | Hub (desktop e PWA) e CLI |
+| Fileiras de catálogo e busca no Cinema | Hub (desktop e PWA) |
+| Ficha do título, temporadas e episódios | Hub (desktop e PWA) |
+| Tocar stream `url` (HTTP, HLS, DASH) no player do Hub | Hub (desktop e PWA) |
+| Abrir `externalUrl` e YouTube fora do app | Hub (desktop e PWA) |
+| Addons no app Android e na TV | ainda não ([ADD-05](../../.tasks/addons/ADD-05-android-tv.md)) |
+| Torrents (`infoHash`): debrid ou motor no servidor | ainda não (ADD-07 e ADD-08); o stream aparece como indisponível |
+| Legendas de addon no player | ainda não (ADD-06); a API já as agrega |
+
+## Instalar
+
+No Hub: **Configurações → Addons**, cole a URL do manifesto
+(`https://…/manifest.json`) e escolha **Instalar**. O esquema `stremio://`
+dos sites de addon também é aceito. Addon que pede configuração entrega uma
+URL própria depois de configurado no site dele; é essa URL que se instala.
+
+Pela linha de comando, na máquina que roda o servidor:
+
+```bash
+streamworks addons add https://addon.exemplo/manifest.json
+streamworks addons list
+streamworks addons disable <id>
+streamworks addons enable <id>
+streamworks addons refresh <id>
+streamworks addons remove <id>
+```
+
+Os títulos aparecem em **Cinema**, na seção "Dos seus addons". A ordem da
+lista em Configurações define quem responde primeiro na ficha e a ordem dos
+streams.
+
+## Onde ficam os dados
+
+O servidor guarda os addons em `data/addons.db` (arquivo `0600`). A URL de um
+addon configurado costuma carregar um token: ela fica só nesse banco e não
+aparece na API, nos logs nem na interface. Cada máquina com servidor tem o
+próprio registro: o Hub desktop guarda os dele, e o servidor que atende a PWA
+e os aparelhos guarda os seus.
+
+## Privacidade e limites
+
+- O addon vê o endereço IP do servidor do StreamWorks e o título consultado.
+- Só `https`. Endereço de rede interna, loopback e tailnet são recusados.
+- Addon marcado como adulto fica oculto até você liberar em Configurações.
+- Cinco falhas seguidas pausam o addon por 15 minutos; a lista mostra o motivo.
+- Até 32 addons, 500 itens por página e 200 streams por título.
+
+### Addon na rede local
+
+Um addon próprio em `http` ou em endereço interno precisa ser liberado no
+servidor, pelo nome do host ou IP, separados por vírgula ou espaço:
+
+```bash
+STREAMWORKS_ADDON_ALLOWED_HOSTS="nas.lan 192.168.0.20"
+```
+
+A mesma lista libera os streams que esse addon entrega para a sonda e o
+proxy do player.
+
+## Escrever um addon
+
+[`tools/addon_sdk/example_addon.py`](../../tools/addon_sdk/example_addon.py)
+é um addon completo em um arquivo, sem dependências: serve os vídeos de uma
+pasta com catálogo, busca, ficha e stream com `Range`.
+
+```bash
+python tools/addon_sdk/example_addon.py --media-dir ~/Videos --port 7000
+```
+
+Instale `http://<host>:7000/manifest.json` com o host liberado como acima. O
+contrato de cada resposta (campos lidos, limites e o que é descartado) está
+em [Addons: arquitetura](../architecture/addons.md#contrato), e os vetores
+em `tests/fixtures/addons/` mostram o que é aceito e o que é recusado.

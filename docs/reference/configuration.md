@@ -97,6 +97,14 @@ Então no sources.txt:
 minha-fonte|https://servidor.tv/lista.m3u|brasil|autenticada via env
 ```
 
+### Addons
+
+Os addons instalados ficam em `data/addons.db`, não em `config/`. A única
+variável é `STREAMWORKS_ADDON_ALLOWED_HOSTS`: hosts (nome ou IP, separados
+por vírgula ou espaço) que o servidor aceita em `http` e em rede interna,
+para um addon próprio na LAN. Sem ela, só addons `https` em endereço público.
+Guia em [Addons](../integrations/addons.md).
+
 ### Exemplos
 
 ```

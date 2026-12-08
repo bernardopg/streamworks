@@ -13,6 +13,9 @@ vi.mock('@/api/client', () => ({
   fetchVodEpisodes: vi.fn(),
 }))
 
+// As fileiras de addons têm teste próprio (AddonShelf.test.tsx).
+vi.mock('./AddonShelf', () => ({ default: () => <div data-testid="addon-shelf" /> }))
+
 const movie = {
   id: 'vod_1',
   title: 'Filme Teste',

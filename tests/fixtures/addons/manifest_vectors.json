@@ -1,0 +1,731 @@
+{
+  "schema": "streamworks-addon-vectors/v1",
+  "manifests": [
+    {
+      "name": "completo",
+      "valid": true,
+      "manifest": {
+        "id": "org.exemplo.sintetico",
+        "version": "1.0.0",
+        "name": "Addon Sintético",
+        "description": "Catálogo de teste.",
+        "logo": "https://addon.exemplo.invalid/logo.png",
+        "resources": [
+          "catalog",
+          "meta",
+          "stream",
+          "subtitles"
+        ],
+        "types": [
+          "movie",
+          "series"
+        ],
+        "catalogs": [
+          {
+            "type": "movie",
+            "id": "destaques",
+            "name": "Destaques",
+            "extra": [
+              {
+                "name": "search"
+              },
+              {
+                "name": "genre",
+                "options": [
+                  "Ação",
+                  "Drama"
+                ]
+              },
+              {
+                "name": "skip"
+              }
+            ]
+          },
+          {
+            "type": "series",
+            "id": "busca",
+            "name": "Busca de séries",
+            "extra": [
+              {
+                "name": "search",
+                "isRequired": true
+              }
+            ]
+          }
+        ],
+        "idPrefixes": [
+          "sx:",
+          "tt"
+        ],
+        "behaviorHints": {
+          "configurable": true
+        }
+      },
+      "expect": {
+        "id": "org.exemplo.sintetico",
+        "catalogs": 2,
+        "resources": [
+          "catalog",
+          "meta",
+          "stream",
+          "subtitles"
+        ],
+        "adult": false,
+        "p2p": false,
+        "configurable": true
+      }
+    },
+    {
+      "name": "recursos na forma longa",
+      "valid": true,
+      "manifest": {
+        "id": "org.exemplo.sintetico",
+        "version": "1.0.0",
+        "name": "Addon Sintético",
+        "description": "Catálogo de teste.",
+        "logo": "https://addon.exemplo.invalid/logo.png",
+        "resources": [
+          {
+            "name": "stream",
+            "types": [
+              "movie"
+            ],
+            "idPrefixes": [
+              "tt"
+            ]
+          },
+          "meta",
+          {
+            "name": "desconhecido"
+          },
+          7
+        ],
+        "types": [
+          "movie",
+          "series"
+        ],
+        "idPrefixes": [
+          "sx:",
+          "tt"
+        ],
+        "behaviorHints": {
+          "configurable": true
+        }
+      },
+      "expect": {
+        "id": "org.exemplo.sintetico",
+        "catalogs": 0,
+        "resources": [
+          "stream",
+          "meta"
+        ],
+        "adult": false,
+        "p2p": false,
+        "configurable": true
+      }
+    },
+    {
+      "name": "catálogo sem recurso declarado ganha catalog",
+      "valid": true,
+      "manifest": {
+        "id": "org.exemplo.sintetico",
+        "version": "1.0.0",
+        "name": "Addon Sintético",
+        "description": "Catálogo de teste.",
+        "logo": "https://addon.exemplo.invalid/logo.png",
+        "resources": [
+          "stream"
+        ],
+        "types": [
+          "movie",
+          "series"
+        ],
+        "catalogs": [
+          {
+            "type": "movie",
+            "id": "destaques",
+            "name": "Destaques",
+            "extra": [
+              {
+                "name": "search"
+              },
+              {
+                "name": "genre",
+                "options": [
+                  "Ação",
+                  "Drama"
+                ]
+              },
+              {
+                "name": "skip"
+              }
+            ]
+          },
+          {
+            "type": "series",
+            "id": "busca",
+            "name": "Busca de séries",
+            "extra": [
+              {
+                "name": "search",
+                "isRequired": true
+              }
+            ]
+          }
+        ],
+        "idPrefixes": [
+          "sx:",
+          "tt"
+        ],
+        "behaviorHints": {
+          "configurable": true
+        }
+      },
+      "expect": {
+        "id": "org.exemplo.sintetico",
+        "catalogs": 2,
+        "resources": [
+          "catalog",
+          "stream"
+        ],
+        "adult": false,
+        "p2p": false,
+        "configurable": true
+      }
+    },
+    {
+      "name": "tipo desconhecido é ignorado",
+      "valid": true,
+      "manifest": {
+        "id": "org.exemplo.sintetico",
+        "version": "1.0.0",
+        "name": "Addon Sintético",
+        "description": "Catálogo de teste.",
+        "logo": "https://addon.exemplo.invalid/logo.png",
+        "resources": [
+          "catalog",
+          "meta",
+          "stream",
+          "subtitles"
+        ],
+        "types": [
+          "movie",
+          "podcast"
+        ],
+        "catalogs": [
+          {
+            "type": "movie",
+            "id": "destaques",
+            "name": "Destaques",
+            "extra": [
+              {
+                "name": "search"
+              },
+              {
+                "name": "genre",
+                "options": [
+                  "Ação",
+                  "Drama"
+                ]
+              },
+              {
+                "name": "skip"
+              }
+            ]
+          },
+          {
+            "type": "series",
+            "id": "busca",
+            "name": "Busca de séries",
+            "extra": [
+              {
+                "name": "search",
+                "isRequired": true
+              }
+            ]
+          }
+        ],
+        "idPrefixes": [
+          "sx:",
+          "tt"
+        ],
+        "behaviorHints": {
+          "adult": true,
+          "p2p": true
+        }
+      },
+      "expect": {
+        "id": "org.exemplo.sintetico",
+        "catalogs": 2,
+        "resources": [
+          "catalog",
+          "meta",
+          "stream",
+          "subtitles"
+        ],
+        "adult": true,
+        "p2p": true,
+        "configurable": false
+      }
+    },
+    {
+      "name": "catálogo com extra obrigatório desconhecido é descartado",
+      "valid": true,
+      "manifest": {
+        "id": "org.exemplo.sintetico",
+        "version": "1.0.0",
+        "name": "Addon Sintético",
+        "description": "Catálogo de teste.",
+        "logo": "https://addon.exemplo.invalid/logo.png",
+        "resources": [
+          "catalog",
+          "meta",
+          "stream",
+          "subtitles"
+        ],
+        "types": [
+          "movie",
+          "series"
+        ],
+        "catalogs": [
+          {
+            "type": "movie",
+            "id": "calendario",
+            "name": "Calendário",
+            "extra": [
+              {
+                "name": "calendarVideosIds",
+                "isRequired": true
+              }
+            ]
+          },
+          {
+            "type": "movie",
+            "id": "ok",
+            "extraSupported": [
+              "search",
+              "outro"
+            ],
+            "extraRequired": []
+          },
+          {
+            "type": "podcast",
+            "id": "x"
+          },
+          "lixo"
+        ],
+        "idPrefixes": [
+          "sx:",
+          "tt"
+        ],
+        "behaviorHints": {
+          "configurable": true
+        }
+      },
+      "expect": {
+        "id": "org.exemplo.sintetico",
+        "catalogs": 1,
+        "resources": [
+          "catalog",
+          "meta",
+          "stream",
+          "subtitles"
+        ],
+        "adult": false,
+        "p2p": false,
+        "configurable": true
+      }
+    },
+    {
+      "name": "id curto demais",
+      "valid": false,
+      "manifest": {
+        "id": "ab",
+        "version": "1.0.0",
+        "name": "Addon Sintético",
+        "description": "Catálogo de teste.",
+        "logo": "https://addon.exemplo.invalid/logo.png",
+        "resources": [
+          "catalog",
+          "meta",
+          "stream",
+          "subtitles"
+        ],
+        "types": [
+          "movie",
+          "series"
+        ],
+        "catalogs": [
+          {
+            "type": "movie",
+            "id": "destaques",
+            "name": "Destaques",
+            "extra": [
+              {
+                "name": "search"
+              },
+              {
+                "name": "genre",
+                "options": [
+                  "Ação",
+                  "Drama"
+                ]
+              },
+              {
+                "name": "skip"
+              }
+            ]
+          },
+          {
+            "type": "series",
+            "id": "busca",
+            "name": "Busca de séries",
+            "extra": [
+              {
+                "name": "search",
+                "isRequired": true
+              }
+            ]
+          }
+        ],
+        "idPrefixes": [
+          "sx:",
+          "tt"
+        ],
+        "behaviorHints": {
+          "configurable": true
+        }
+      },
+      "error": "id inválido"
+    },
+    {
+      "name": "id com barra",
+      "valid": false,
+      "manifest": {
+        "id": "org/exemplo",
+        "version": "1.0.0",
+        "name": "Addon Sintético",
+        "description": "Catálogo de teste.",
+        "logo": "https://addon.exemplo.invalid/logo.png",
+        "resources": [
+          "catalog",
+          "meta",
+          "stream",
+          "subtitles"
+        ],
+        "types": [
+          "movie",
+          "series"
+        ],
+        "catalogs": [
+          {
+            "type": "movie",
+            "id": "destaques",
+            "name": "Destaques",
+            "extra": [
+              {
+                "name": "search"
+              },
+              {
+                "name": "genre",
+                "options": [
+                  "Ação",
+                  "Drama"
+                ]
+              },
+              {
+                "name": "skip"
+              }
+            ]
+          },
+          {
+            "type": "series",
+            "id": "busca",
+            "name": "Busca de séries",
+            "extra": [
+              {
+                "name": "search",
+                "isRequired": true
+              }
+            ]
+          }
+        ],
+        "idPrefixes": [
+          "sx:",
+          "tt"
+        ],
+        "behaviorHints": {
+          "configurable": true
+        }
+      },
+      "error": "id inválido"
+    },
+    {
+      "name": "id ausente",
+      "valid": false,
+      "manifest": {
+        "version": "1.0.0",
+        "name": "Addon Sintético",
+        "description": "Catálogo de teste.",
+        "logo": "https://addon.exemplo.invalid/logo.png",
+        "resources": [
+          "catalog",
+          "meta",
+          "stream",
+          "subtitles"
+        ],
+        "types": [
+          "movie",
+          "series"
+        ],
+        "catalogs": [
+          {
+            "type": "movie",
+            "id": "destaques",
+            "name": "Destaques",
+            "extra": [
+              {
+                "name": "search"
+              },
+              {
+                "name": "genre",
+                "options": [
+                  "Ação",
+                  "Drama"
+                ]
+              },
+              {
+                "name": "skip"
+              }
+            ]
+          },
+          {
+            "type": "series",
+            "id": "busca",
+            "name": "Busca de séries",
+            "extra": [
+              {
+                "name": "search",
+                "isRequired": true
+              }
+            ]
+          }
+        ],
+        "idPrefixes": [
+          "sx:",
+          "tt"
+        ],
+        "behaviorHints": {
+          "configurable": true
+        }
+      },
+      "error": "id inválido"
+    },
+    {
+      "name": "versão fora de semver",
+      "valid": false,
+      "manifest": {
+        "id": "org.exemplo.sintetico",
+        "version": "1.0",
+        "name": "Addon Sintético",
+        "description": "Catálogo de teste.",
+        "logo": "https://addon.exemplo.invalid/logo.png",
+        "resources": [
+          "catalog",
+          "meta",
+          "stream",
+          "subtitles"
+        ],
+        "types": [
+          "movie",
+          "series"
+        ],
+        "catalogs": [
+          {
+            "type": "movie",
+            "id": "destaques",
+            "name": "Destaques",
+            "extra": [
+              {
+                "name": "search"
+              },
+              {
+                "name": "genre",
+                "options": [
+                  "Ação",
+                  "Drama"
+                ]
+              },
+              {
+                "name": "skip"
+              }
+            ]
+          },
+          {
+            "type": "series",
+            "id": "busca",
+            "name": "Busca de séries",
+            "extra": [
+              {
+                "name": "search",
+                "isRequired": true
+              }
+            ]
+          }
+        ],
+        "idPrefixes": [
+          "sx:",
+          "tt"
+        ],
+        "behaviorHints": {
+          "configurable": true
+        }
+      },
+      "error": "versão inválida"
+    },
+    {
+      "name": "logo em http",
+      "valid": false,
+      "manifest": {
+        "id": "org.exemplo.sintetico",
+        "version": "1.0.0",
+        "name": "Addon Sintético",
+        "description": "Catálogo de teste.",
+        "logo": "http://addon.exemplo.invalid/logo.png",
+        "resources": [
+          "catalog",
+          "meta",
+          "stream",
+          "subtitles"
+        ],
+        "types": [
+          "movie",
+          "series"
+        ],
+        "catalogs": [
+          {
+            "type": "movie",
+            "id": "destaques",
+            "name": "Destaques",
+            "extra": [
+              {
+                "name": "search"
+              },
+              {
+                "name": "genre",
+                "options": [
+                  "Ação",
+                  "Drama"
+                ]
+              },
+              {
+                "name": "skip"
+              }
+            ]
+          },
+          {
+            "type": "series",
+            "id": "busca",
+            "name": "Busca de séries",
+            "extra": [
+              {
+                "name": "search",
+                "isRequired": true
+              }
+            ]
+          }
+        ],
+        "idPrefixes": [
+          "sx:",
+          "tt"
+        ],
+        "behaviorHints": {
+          "configurable": true
+        }
+      },
+      "error": "https"
+    },
+    {
+      "name": "sem recursos",
+      "valid": false,
+      "manifest": {
+        "id": "org.exemplo.sintetico",
+        "version": "1.0.0",
+        "name": "Addon Sintético",
+        "description": "Catálogo de teste.",
+        "logo": "https://addon.exemplo.invalid/logo.png",
+        "types": [
+          "movie",
+          "series"
+        ],
+        "catalogs": [
+          {
+            "type": "movie",
+            "id": "destaques",
+            "name": "Destaques",
+            "extra": [
+              {
+                "name": "search"
+              },
+              {
+                "name": "genre",
+                "options": [
+                  "Ação",
+                  "Drama"
+                ]
+              },
+              {
+                "name": "skip"
+              }
+            ]
+          },
+          {
+            "type": "series",
+            "id": "busca",
+            "name": "Busca de séries",
+            "extra": [
+              {
+                "name": "search",
+                "isRequired": true
+              }
+            ]
+          }
+        ],
+        "idPrefixes": [
+          "sx:",
+          "tt"
+        ],
+        "behaviorHints": {
+          "configurable": true
+        }
+      },
+      "error": "recursos"
+    },
+    {
+      "name": "nenhum recurso conhecido",
+      "valid": false,
+      "manifest": {
+        "id": "org.exemplo.sintetico",
+        "version": "1.0.0",
+        "name": "Addon Sintético",
+        "description": "Catálogo de teste.",
+        "logo": "https://addon.exemplo.invalid/logo.png",
+        "resources": [
+          "addon_catalog"
+        ],
+        "types": [
+          "movie",
+          "series"
+        ],
+        "idPrefixes": [
+          "sx:",
+          "tt"
+        ],
+        "behaviorHints": {
+          "configurable": true
+        }
+      },
+      "error": "sem recurso"
+    }
+  ]
+}

@@ -180,7 +180,7 @@ A referência completa está em [Comandos](docs/reference/commands.md).
 | Para | Leia |
 | --- | --- |
 | Entender o projeto | [Arquitetura](docs/architecture/overview.md) · [Playback e fallbacks](docs/architecture/playback.md) |
-| Usar em cada plataforma | [Hub desktop](docs/platforms/hub.md) · [Web e iOS](docs/platforms/web-ios.md) · [Android](docs/platforms/android.md) · [Kodi](docs/integrations/kodi.md) |
+| Usar em cada plataforma | [Hub desktop](docs/platforms/hub.md) · [Web e iOS](docs/platforms/web-ios.md) · [Android](docs/platforms/android.md) · [Kodi](docs/integrations/kodi.md) · [Addons](docs/integrations/addons.md) |
 | Configurar | [Configuração](docs/reference/configuration.md) · [Comandos](docs/reference/commands.md) |
 | Operar um servidor | [Stack Docker](docs/operations/docker-local.md) · [Catálogo e snapshots](docs/operations/catalog.md) · [Control room](docs/operations/control-room.md) · [Observabilidade e Telegram](docs/operations/observability.md) |
 | Publicar e auditar | [CI/CD e releases](docs/ci-cd-release.md) · [Política de segurança](SECURITY.md) |

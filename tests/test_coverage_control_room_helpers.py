@@ -55,7 +55,15 @@ def test_dazn_sports_spellings_share_the_dazn_brand(title: str) -> None:
 
 
 def test_logo_candidates_cover_every_country_when_the_limit_allows() -> None:
-    candidates = crs._logo_candidates_for_channel({"title": "Canal Xyz"}, limit=100)
+    from iptv_logo import TvLogoIndex
+
+    index = TvLogoIndex.from_paths(
+        f"countries/{country}/canal-xyz-{suffix}.png"
+        for country, suffix in crs._TV_LOGO_COUNTRIES
+    )
+    candidates = crs._logo_candidates_for_channel(
+        {"title": "Canal Xyz"}, limit=100, index=index
+    )
     assert len(candidates) == len(set(candidates))
     assert len(candidates) == len(crs._TV_LOGO_COUNTRIES)
 
