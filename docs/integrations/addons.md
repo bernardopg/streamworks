@@ -18,6 +18,7 @@ entrega é responsabilidade de quem o instalou.
 | Tocar stream `url` (HTTP, HLS, DASH) no player do Hub | Hub (desktop e PWA) |
 | Abrir `externalUrl` e YouTube fora do app | Hub (desktop e PWA) |
 | Fontes dos addons na ficha de um filme do Cinema próprio | Hub (desktop e PWA), pelo id do IMDb ou do TMDB |
+| Lista M3U ou conta Xtream do usuário, como addon | servidor e Hub (desktop e PWA): [como adicionar](#sua-lista-m3u-ou-conta-xtream). Aparece também no Android e na TV, que ainda não têm o formulário |
 | Fontes do catálogo próprio num título de addon | Hub, Android e Android TV: título com id do IMDb que o VOD do StreamWorks também tem lista as fontes da casa primeiro |
 | O catálogo do StreamWorks em outro app compatível | servidor: [como usar](#usar-o-catálogo-do-streamworks-em-outro-app) |
 | Legendas de addon no player (SRT e WebVTT) | Hub (desktop e PWA), também para os filmes do Cinema próprio; Android e Android TV nos títulos de addon |
@@ -92,6 +93,36 @@ vale para o próximo título que a tiver.
 
 No Android e na TV, o botão de legendas do player liga a primeira legenda do
 título (português vem na frente). Ainda não há escolha entre várias línguas.
+
+## Sua lista M3U ou conta Xtream
+
+O que todo player de IPTV aceita: você cola a sua lista ou a sua conta e o
+conteúdo entra como um addon, com a mesma gestão (habilitar, ordenar,
+remover).
+
+1. Em **Configurações → Addons**, no quadro **Sua lista ou conta**, escolha
+   **Lista M3U** ou **Conta Xtream**.
+2. Dê um nome. Para a lista, cole a URL. Para a conta, informe o servidor
+   (`http://servidor:porta`), o usuário e a senha.
+3. **Adicionar.** O servidor baixa a lista na hora; uma lista grande leva até
+   um minuto.
+
+Os canais, filmes e séries aparecem no Cinema, em **Addons** (uma fileira de
+cada), e na busca dos addons. No Android e na TV eles aparecem na aba
+**Addons** do Cinema, lidos do mesmo servidor.
+
+| Regra | Detalhe |
+| --- | --- |
+| O que é canal, filme ou série | Pelo endereço e pelo nome: `/movie/`, `/series/` ou arquivo de vídeo é filme; com `S01E02` no nome é episódio, agrupado pela série. O resto é canal |
+| Atualização | A lista é relida a cada 12 horas, quando alguém a usa, e pelo botão de atualizar. Se a releitura falha, o conteúdo anterior continua valendo e o painel mostra o motivo |
+| Limites | 8 listas, 300 mil itens e 256 MB por lista. A lista é lida aos poucos: carregar 200 mil entradas usa a mesma memória que carregar 10 mil |
+| Credencial | A URL da lista (com usuário e senha) fica só no banco do servidor, com permissão restrita, e não volta em API, log ou mensagem de erro. Remover a lista apaga os itens e a credencial |
+| Endereço | `http` é aceito (é o comum em listas) em servidor público. Servidor na rede local precisa estar em `STREAMWORKS_ADDON_ALLOWED_HOSTS`, como [addon na rede local](#addon-na-rede-local) |
+| Conteúdo adulto | Grupos com nome de conteúdo adulto ficam fora das fileiras e dos filtros |
+| Conta Xtream | Entra pela lista que o painel publica para a conta (`get.php`, formato `m3u_plus`). Guia curto e catch-up da API da conta ainda não são lidos |
+
+Ainda não há envio de arquivo `.m3u`, portal Stalker nem guia XMLTV próprio
+([ADD-09](../../.tasks/addons/ADD-09-builtin-providers.md)).
 
 ## Onde ficam os dados
 

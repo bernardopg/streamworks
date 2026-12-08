@@ -131,6 +131,33 @@ Módulos: `src/addon_contract.py` (validação, sem rede), `src/addon_fetch.py`
 (busca com guarda de SSRF), `src/addon_registry.py` (SQLite) e
 `src/addon_hub.py` (agregador e rotas).
 
+## Provedores embutidos: listas do usuário
+
+Lista M3U e conta Xtream entram como **addon interno** (`src/addon_lists.py`).
+O registro guarda o addon com a base `internal://lista/<chave>`; a busca HTTP
+do agregador é embrulhada por `ListStore.wrap`, que atende essas URLs do
+banco, no mesmo protocolo (manifesto, catálogo, ficha e stream). Por isso o
+agregador, a tela de Addons, as fileiras do Cinema e o Android não sabem a
+diferença: a lista habilita, ordena, busca e remove como qualquer addon.
+
+- **Carga:** `addon_fetch.download` grava a lista em arquivo temporário (256
+  MB no máximo, `http` aceito em host público, mesmas checagens de DNS e de
+  redirecionamento); `parse_m3u` lê linha a linha e o SQLite
+  `data/addon_lists.db` recebe lotes de 2 mil numa transação. Quem lê durante
+  a carga vê a versão anterior; lista vazia ou falha desfaz tudo.
+- **Releitura:** a cada 12 horas, em segundo plano, quando a lista é usada, e
+  por `POST /api/addons/refresh`. Falha guarda o motivo e mantém o conteúdo.
+- **Conta Xtream:** vira a URL `get.php?…&type=m3u_plus` da conta.
+- **Segredo:** a URL fica só no banco (0600). `GET /api/addons` devolve em
+  `lists` o tipo, as contagens e o erro de releitura, nunca a URL.
+- **Página conhecida:** addon interno serve 100 itens por página, então o
+  agregador sabe que página incompleta é a última.
+
+`POST /api/addons/lists` (`{kind: "m3u", name, url}` ou `{kind: "xtream",
+name, server, username, password}`) cria a lista e a instala. Aceita o token
+de controle ou o bearer de aparelho com o escopo `addons`, como as outras
+escritas. Remover o addon apaga os itens e a credencial.
+
 ## O catálogo como addon (exportador)
 
 O caminho inverso: `src/addon_export.py` responde o protocolo com o catálogo

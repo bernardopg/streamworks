@@ -801,8 +801,32 @@ export interface AddonReport {
 
 type AddonResult = { ok: boolean; addon?: AddonRecord; error?: string }
 
-export async function fetchAddons(signal?: AbortSignal): Promise<{ ok: boolean; addons: AddonRecord[]; limits: { addons: number } }> {
+/** ADD-09: addon que é uma lista do usuário (M3U ou conta Xtream). */
+export interface AddonListInfo {
+  kind: 'm3u' | 'xtream'
+  live: number
+  movies: number
+  series: number
+  refreshed_at: number
+  error: string
+}
+
+export type AddonListInput =
+  | { kind: 'm3u'; name: string; url: string }
+  | { kind: 'xtream'; name: string; server: string; username: string; password: string }
+
+export async function fetchAddons(signal?: AbortSignal): Promise<{
+  ok: boolean
+  addons: AddonRecord[]
+  limits: { addons: number }
+  lists?: Record<string, AddonListInfo>
+}> {
   return get('/api/addons', signal)
+}
+
+/** O servidor baixa a lista antes de responder: pode levar um minuto. */
+export async function createAddonList(input: AddonListInput): Promise<AddonResult> {
+  return post('/api/addons/lists', input)
 }
 
 export async function installAddon(url: string): Promise<AddonResult> {

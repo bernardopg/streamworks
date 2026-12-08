@@ -93,6 +93,14 @@ describe('AddonShelf', () => {
     expect(screen.queryByRole('button', { name: 'Mais' })).not.toBeInTheDocument()
   })
 
+  it('não repete o tipo quando a fileira já tem esse nome', async () => {
+    ready({ ...row, id: 'filmes', name: 'Filmes', addon_name: 'Minha lista' })
+    vi.mocked(fetchAddonCatalog).mockResolvedValue({ ok: true, items: [item], has_more: false })
+    render(<AddonShelf onPlay={vi.fn()} />)
+    expect(await screen.findByText('Minha lista')).toBeInTheDocument()
+    expect(screen.queryByText('Filmes · Minha lista')).not.toBeInTheDocument()
+  })
+
   it('mostra a falha de uma fileira e tenta de novo', async () => {
     ready(row)
     vi.mocked(fetchAddonCatalog)

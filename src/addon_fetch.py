@@ -27,6 +27,7 @@ import socket
 import ssl
 import time
 from collections.abc import Callable
+from typing import BinaryIO
 from urllib.parse import urljoin, urlsplit
 
 USER_AGENT = "StreamWorks-addons/1"
@@ -89,9 +90,17 @@ def _public_address(raw: str) -> bool:
 
 
 def checked_address(
-    url: str, *, allowed: frozenset[str], resolver: Resolver = _resolve
+    url: str,
+    *,
+    allowed: frozenset[str],
+    resolver: Resolver = _resolve,
+    allow_http: bool = False,
 ) -> tuple[str, int, list[str], bool]:
-    """Confere a URL e devolve ``(host, porta, endereços, tls)`` para conectar."""
+    """Confere a URL e devolve ``(host, porta, endereços, tls)`` para conectar.
+
+    ``allow_http`` aceita ``http`` em host público (lista M3U do usuário, que
+    quase sempre é ``http``); rede privada continua só para host liberado.
+    """
     try:
         parsed = urlsplit(url)
         port = parsed.port
@@ -101,7 +110,7 @@ def checked_address(
     if parsed.scheme not in {"http", "https"} or not host:
         raise AddonFetchError("blocked")
     trusted = host in allowed
-    if parsed.scheme == "http" and not trusted:
+    if parsed.scheme == "http" and not (trusted or allow_http):
         raise AddonFetchError("blocked")
     tls = parsed.scheme == "https"
     port = port or (443 if tls else 80)
@@ -208,22 +217,25 @@ def parse_max_age(cache_control: str | None) -> int | None:
     return int(match.group(1)) if match else None
 
 
-def fetch(
+def _get(
     url: str,
+    sink: Callable[[bytes], object],
     *,
     limit: int,
     timeout: float,
-    allowed: frozenset[str] | None = None,
-    resolver: Resolver = _resolve,
-    clock: Callable[[], float] = time.monotonic,
-) -> tuple[bytes, int | None]:
-    """``GET url`` e devolve ``(corpo, max_age)`` dentro do prazo e do limite."""
+    allowed: frozenset[str] | None,
+    resolver: Resolver,
+    clock: Callable[[], float],
+    allow_http: bool,
+    accept: str,
+) -> int | None:
+    """``GET url`` entregando o corpo a ``sink``; devolve o ``max-age``."""
     hosts = allowed_hosts() if allowed is None else allowed
     deadline = clock() + timeout
     current = url
     for _hop in range(MAX_REDIRECTS + 1):
         host, port, addresses, tls = checked_address(
-            current, allowed=hosts, resolver=resolver
+            current, allowed=hosts, resolver=resolver, allow_http=allow_http
         )
         remaining = deadline - clock()
         if remaining <= 0:
@@ -243,7 +255,7 @@ def fetch(
                 target,
                 headers={
                     "User-Agent": USER_AGENT,
-                    "Accept": "application/json",
+                    "Accept": accept,
                     "Accept-Encoding": "identity",
                 },
             )
@@ -258,7 +270,6 @@ def fetch(
             declared = response.getheader("Content-Length") or ""
             if declared.isdigit() and int(declared) > limit:
                 raise AddonFetchError("too_large")
-            chunks: list[bytes] = []
             total = 0
             while True:
                 if clock() > deadline:
@@ -269,8 +280,8 @@ def fetch(
                 total += len(chunk)
                 if total > limit:
                     raise AddonFetchError("too_large")
-                chunks.append(chunk)
-            return b"".join(chunks), parse_max_age(response.getheader("Cache-Control"))
+                sink(chunk)
+            return parse_max_age(response.getheader("Cache-Control"))
         except TimeoutError as exc:
             raise AddonFetchError("timeout") from exc
         except (OSError, http.client.HTTPException) as exc:
@@ -278,3 +289,58 @@ def fetch(
         finally:
             connection.close()
     raise AddonFetchError("redirect")
+
+
+def fetch(
+    url: str,
+    *,
+    limit: int,
+    timeout: float,
+    allowed: frozenset[str] | None = None,
+    resolver: Resolver = _resolve,
+    clock: Callable[[], float] = time.monotonic,
+) -> tuple[bytes, int | None]:
+    """``GET url`` e devolve ``(corpo, max_age)`` dentro do prazo e do limite."""
+    chunks: list[bytes] = []
+    max_age = _get(
+        url,
+        chunks.append,
+        limit=limit,
+        timeout=timeout,
+        allowed=allowed,
+        resolver=resolver,
+        clock=clock,
+        allow_http=False,
+        accept="application/json",
+    )
+    return b"".join(chunks), max_age
+
+
+def download(
+    url: str,
+    target: BinaryIO,
+    *,
+    limit: int,
+    timeout: float,
+    allowed: frozenset[str] | None = None,
+    resolver: Resolver = _resolve,
+    clock: Callable[[], float] = time.monotonic,
+) -> None:
+    """``GET url`` gravando em ``target``, sem guardar o corpo na memória.
+
+    Para a lista M3U do usuário, que passa de 100 MB e quase sempre é
+    ``http``: vale ``http`` em host público, com as mesmas checagens de DNS,
+    redirecionamento, tamanho e prazo de :func:`fetch`. Um redirecionamento
+    no meio não deixa lixo: só a resposta 200 escreve.
+    """
+    _get(
+        url,
+        target.write,
+        limit=limit,
+        timeout=timeout,
+        allowed=allowed,
+        resolver=resolver,
+        clock=clock,
+        allow_http=True,
+        accept="*/*",
+    )

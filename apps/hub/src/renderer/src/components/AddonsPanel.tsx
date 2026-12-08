@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ArrowDown, ArrowUp, Puzzle, RefreshCw, Trash2 } from 'lucide-react'
-import { fetchAddons, installAddon, refreshAddon, removeAddon, updateAddon } from '@/api/client'
-import type { AddonRecord } from '@/api/client'
+import { createAddonList, fetchAddons, installAddon, refreshAddon, removeAddon, updateAddon } from '@/api/client'
+import type { AddonListInfo, AddonRecord } from '@/api/client'
+import AddonListForm from './AddonListForm'
 import { deferEffect } from '@/lib/deferEffect'
 
 // ADD-04: addon é um serviço HTTP que o usuário instala por URL (protocolo do
@@ -20,12 +21,24 @@ const RESOURCE_LABEL: Record<string, string> = {
   subtitles: 'legendas',
 }
 
+const LIST_KIND: Record<AddonListInfo['kind'], string> = { m3u: 'Lista M3U', xtream: 'Conta Xtream' }
+
+function listSummary(info: AddonListInfo): string {
+  const parts = [
+    [info.live, 'canal', 'canais'],
+    [info.movies, 'filme', 'filmes'],
+    [info.series, 'série', 'séries'],
+  ] as const
+  return parts.filter(([count]) => count > 0).map(([count, one, many]) => `${count.toLocaleString('pt-BR')} ${count === 1 ? one : many}`).join(' · ')
+}
+
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
 export default function AddonsPanel({ backendReady }: { backendReady: boolean }) {
   const [addons, setAddons] = useState<AddonRecord[]>([])
+  const [lists, setLists] = useState<Record<string, AddonListInfo>>({})
   const [limit, setLimit] = useState(32)
   const [url, setUrl] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -38,6 +51,7 @@ export default function AddonsPanel({ backendReady }: { backendReady: boolean })
     try {
       const res = await fetchAddons()
       setAddons(res.addons ?? [])
+      setLists(res.lists ?? {})
       setLimit(res.limits?.addons ?? 32)
       setLoaded(true)
     } catch (e) {
@@ -109,6 +123,12 @@ export default function AddonsPanel({ backendReady }: { backendReady: boolean })
         </button>
       </form>
 
+      <AddonListForm
+        disabled={!backendReady || addons.length >= limit}
+        busy={busy}
+        onSubmit={input => run(() => createAddonList(input), input.kind === 'xtream' ? 'Conta adicionada.' : 'Lista adicionada.')}
+      />
+
       {error && <p role="alert" className="rounded-lg border border-red-400/20 bg-red-500/10 px-3 py-2 text-xs text-red-200">{error}</p>}
       {notice && <p role="status" className="rounded-lg border border-emerald-400/20 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-200">{notice}</p>}
 
@@ -124,6 +144,7 @@ export default function AddonsPanel({ backendReady }: { backendReady: boolean })
         {addons.map((addon, index) => {
           const health = HEALTH[addon.health] ?? HEALTH.ok
           const hiddenAdult = addon.adult && !addon.adult_allowed
+          const list = lists[addon.id]
           return (
             <li key={addon.id} className={`rounded-2xl border border-white/10 bg-white/[0.03] p-3 transition ${addon.enabled ? '' : 'opacity-60'}`}>
               <div className="flex flex-wrap items-start gap-3">
@@ -135,16 +156,23 @@ export default function AddonsPanel({ backendReady }: { backendReady: boolean })
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <h3 className="truncate text-sm font-black text-ink-50">{addon.name}</h3>
-                    <span className="font-mono text-[10px] text-ink-500">v{addon.version}</span>
+                    {list
+                      ? <span className="rounded-full border border-violet-400/30 bg-violet-500/10 px-2 py-0.5 text-[10px] font-bold text-violet-200">{LIST_KIND[list.kind] ?? 'Lista'}</span>
+                      : <span className="font-mono text-[10px] text-ink-500">v{addon.version}</span>}
                     <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${health.tone}`}>{health.label}</span>
                     {addon.p2p && <span className="rounded-full border border-sky-400/30 bg-sky-500/10 px-2 py-0.5 text-[10px] font-bold text-sky-200" title="Entrega torrents: o IP do servidor entra no enxame">P2P</span>}
                     {addon.adult && <span className="rounded-full border border-pink-400/30 bg-pink-500/10 px-2 py-0.5 text-[10px] font-bold text-pink-200">Adulto</span>}
                   </div>
-                  {addon.description && <p className="mt-1 line-clamp-2 text-xs text-ink-400">{addon.description}</p>}
-                  <p className="mt-1 text-[11px] text-ink-500">
-                    {addon.resources.map(name => RESOURCE_LABEL[name] ?? name).join(' · ')}
-                    {addon.catalogs > 0 && ` · ${addon.catalogs} ${addon.catalogs === 1 ? 'fileira' : 'fileiras'}`}
-                  </p>
+                  {list
+                    ? <p className="mt-1 text-xs text-ink-400">{listSummary(list)}</p>
+                    : addon.description && <p className="mt-1 line-clamp-2 text-xs text-ink-400">{addon.description}</p>}
+                  {!list && (
+                    <p className="mt-1 text-[11px] text-ink-500">
+                      {addon.resources.map(name => RESOURCE_LABEL[name] ?? name).join(' · ')}
+                      {addon.catalogs > 0 && ` · ${addon.catalogs} ${addon.catalogs === 1 ? 'fileira' : 'fileiras'}`}
+                    </p>
+                  )}
+                  {list?.error && <p className="mt-1 text-[11px] text-amber-200/80">Não foi possível reler a lista: {list.error}. O conteúdo anterior continua valendo.</p>}
                   {addon.health !== 'ok' && addon.last_error_message && (
                     <p className="mt-1 text-[11px] text-amber-200/80">Última falha: {addon.last_error_message}.</p>
                   )}
@@ -153,8 +181,8 @@ export default function AddonsPanel({ backendReady }: { backendReady: boolean })
                 <div className="flex flex-wrap items-center gap-1">
                   <button type="button" aria-label={`Subir ${addon.name}`} disabled={busy || index === 0} onClick={() => void run(() => updateAddon(addon.id, { position: index - 1 }))} className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 text-ink-300 transition hover:bg-white/10 disabled:opacity-30"><ArrowUp size={15} /></button>
                   <button type="button" aria-label={`Descer ${addon.name}`} disabled={busy || index === addons.length - 1} onClick={() => void run(() => updateAddon(addon.id, { position: index + 1 }))} className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 text-ink-300 transition hover:bg-white/10 disabled:opacity-30"><ArrowDown size={15} /></button>
-                  <button type="button" aria-label={`Atualizar ${addon.name}`} disabled={busy} onClick={() => void run(() => refreshAddon(addon.id), 'Manifesto atualizado.')} className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 text-ink-300 transition hover:bg-white/10 disabled:opacity-30"><RefreshCw size={15} /></button>
-                  <button type="button" aria-label={`Remover ${addon.name}`} disabled={busy} onClick={() => void run(() => removeAddon(addon.id), 'Addon removido.')} className="flex h-9 w-9 items-center justify-center rounded-lg border border-red-400/20 text-red-300 transition hover:bg-red-500/10 disabled:opacity-30"><Trash2 size={15} /></button>
+                  <button type="button" aria-label={`Atualizar ${addon.name}`} disabled={busy} onClick={() => void run(() => refreshAddon(addon.id), list ? 'Lista relida.' : 'Manifesto atualizado.')} className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 text-ink-300 transition hover:bg-white/10 disabled:opacity-30"><RefreshCw size={15} /></button>
+                  <button type="button" aria-label={`Remover ${addon.name}`} disabled={busy} onClick={() => void run(() => removeAddon(addon.id), list ? 'Lista removida, com a credencial.' : 'Addon removido.')} className="flex h-9 w-9 items-center justify-center rounded-lg border border-red-400/20 text-red-300 transition hover:bg-red-500/10 disabled:opacity-30"><Trash2 size={15} /></button>
                 </div>
               </div>
               <div className="mt-3 flex flex-wrap gap-4 border-t border-white/5 pt-3 text-xs text-ink-300">

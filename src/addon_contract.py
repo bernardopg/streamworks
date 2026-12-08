@@ -40,6 +40,11 @@ RESOURCES = ("catalog", "meta", "stream", "subtitles")
 TYPES = ("movie", "series", "channel", "tv")
 CATALOG_EXTRAS = ("search", "genre", "skip")
 STREAM_KINDS = ("url", "infoHash", "externalUrl", "ytId")
+#: Base dos addons internos (listas do usuário) e a página que eles servem.
+#: O protocolo não diz o tamanho da página de um addon de fora; o dos
+#: internos é conhecido, então o agregador sabe quando a fileira acabou.
+INTERNAL_SCHEME = "internal://"
+INTERNAL_PAGE_SIZE = 100
 
 _ID_RE = re.compile(r"^[A-Za-z0-9._-]{3,128}$")
 _SEMVER_RE = re.compile(r"^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]{1,64})?$")
