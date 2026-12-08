@@ -413,6 +413,7 @@ from iptv_playback_headers import playback_headers
 from iptv_logo import TvLogoIndex, load_tv_logo_index  # noqa: E402
 from iptv_vod_catalog import VodCatalog  # noqa: E402
 import hub_guide  # noqa: E402
+import addon_export  # noqa: E402
 import addon_hub  # noqa: E402
 from addon_registry import AddonRegistry  # noqa: E402
 import device_tokens  # noqa: E402
@@ -3472,6 +3473,14 @@ def _user_agent_label(user_agent: str) -> str:
     return "unknown"
 
 
+_PATH_TOKEN_RE = re.compile(r"/addon/[^/\s?]+")
+
+
+def _redact_path_token(text: str) -> str:
+    """Tira do log o token que o addon exportado carrega no caminho."""
+    return _PATH_TOKEN_RE.sub("/addon/[token]", text)
+
+
 def _log_http_event(
     handler: BaseHTTPRequestHandler, event: str, **fields: object
 ) -> None:
@@ -3485,7 +3494,7 @@ def _log_http_event(
         "client": _client_ip(handler),
         "host": headers.get("Host", ""),
         "origin": headers.get("Origin", ""),
-        "path": parsed.path,
+        "path": _redact_path_token(parsed.path),
         "ua": _user_agent_label(user_agent),
     }
     if headers.get("X-Forwarded-For"):
@@ -3495,7 +3504,7 @@ def _log_http_event(
     if user_agent:
         payload["user_agent"] = _safe_log_value(user_agent)
     for key, value in fields.items():
-        payload[key] = _safe_log_value(value)
+        payload[key] = _redact_path_token(str(_safe_log_value(value)))
     sys.stderr.write(
         "[http] " + json.dumps(payload, ensure_ascii=False, sort_keys=True) + "\n"
     )
@@ -3618,6 +3627,11 @@ def _send_cors_headers(handler: BaseHTTPRequestHandler) -> None:
 
 
 def _set_control_cookie(handler: BaseHTTPRequestHandler) -> None:
+    # O cookie é da PWA servida por este servidor. Pedido que veio pelo
+    # gateway é de aparelho ou de cliente de fora: até 2026-12-08 o 401 do
+    # catálogo saía pelo Funnel com o token de controle no ``Set-Cookie``.
+    if getattr(handler, "headers", {}).get(GATEWAY_HEADER, ""):
+        return
     handler.send_header(
         "Set-Cookie",
         f"{CONTROL_TOKEN_COOKIE}={CONTROL_TOKEN}; Path=/; SameSite=Lax; HttpOnly",
@@ -5688,6 +5702,73 @@ def _vod_catalog() -> VodCatalog:
     )
 
 
+def _addon_export_authorized(handler: BaseHTTPRequestHandler, token: str) -> bool:
+    """O token do caminho libera o addon exportado? (sem responder erro)
+
+    Mesma regra das leituras do VOD: na LAN, sem gateway, o Hub lê sem
+    credencial e o segmento do token é só um marcador. Pelo gateway vale o
+    token de um aparelho ativo com o escopo ``catalog``, porque as respostas
+    trazem as mesmas URLs de stream de ``/api/vod/*``.
+    """
+    via_gateway = getattr(handler, "headers", {}).get(GATEWAY_HEADER, "") == "1"
+    if not via_gateway or CATALOG_AUTH_MODE == "local-open":
+        return True
+    if CATALOG_AUTH_MODE != "required":
+        return False
+    try:
+        return device_tokens.verify(DATA_DIR, token, "catalog") is not None
+    except OSError:
+        return False
+
+
+def _serve_addon_export(
+    handler: BaseHTTPRequestHandler,
+    path: str,
+    vod_store: VodCatalog,
+    store: ChannelStore,
+) -> None:
+    """``/addon/<token>/…``: o catálogo publicado no protocolo de addons."""
+    split = addon_export.split_path(path)
+    status: int
+    body: dict[str, object]
+    if split is None:
+        status, body = HTTPStatus.NOT_FOUND, {"err": "recurso desconhecido"}
+    elif not _addon_export_authorized(handler, split[0]):
+        status, body = HTTPStatus.UNAUTHORIZED, {"err": "token inválido"}
+    else:
+        status, body = addon_export.handle(
+            addon_export.CatalogExport(
+                vod_store, store, metadata_db=vod_store.metadata_db
+            ),
+            split[1],
+        )
+    raw = json.dumps(body, ensure_ascii=False).encode("utf-8")
+    compressed = len(raw) >= _GZIP_MIN_BYTES and _accepts_gzip(handler)
+    if compressed:
+        raw = gzip.compress(raw, compresslevel=5)
+    handler.send_response(status)
+    handler.send_header("Content-Type", "application/json; charset=utf-8")
+    handler.send_header("Content-Length", str(len(raw)))
+    if compressed:
+        handler.send_header("Content-Encoding", "gzip")
+        handler.send_header("Vary", "Accept-Encoding")
+    # O catálogo muda a cada run; cinco minutos poupam o cliente sem prender
+    # uma geração antiga. ``private`` porque a URL carrega o token.
+    handler.send_header(
+        "Cache-Control",
+        "private, max-age=300" if status == HTTPStatus.OK else "no-store",
+    )
+    # Clientes do protocolo rodam em navegador de outra origem; a credencial
+    # é o caminho, não cookie, então ``*`` não abre nada além do que o token
+    # já abre. O cookie de controle não é gravado aqui.
+    handler.send_header("Access-Control-Allow-Origin", "*")
+    try:
+        handler.end_headers()
+        handler.wfile.write(raw)
+    except (BrokenPipeError, ConnectionResetError):
+        return
+
+
 #: Conexão ociosa entre pedidos fecha depois disto (cada uma prende uma thread).
 _KEEPALIVE_IDLE_SECONDS = 15
 _STREAMING_PATH_PREFIXES = ("/hls-proxy", "/stream")
@@ -5838,6 +5919,9 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                 self.send_error(HTTPStatus.FORBIDDEN, "forbidden")
                 return
             parsed = urlparse(self.path)
+            if parsed.path.startswith("/addon/"):
+                _serve_addon_export(self, parsed.path, vod_store, store)
+                return
             if not _authorized_catalog_read(self, parsed.path):
                 return
             if parsed.path == "/api/state":

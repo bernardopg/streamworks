@@ -16,6 +16,9 @@
 		file_server
 	}
 
+	# Nenhuma rota do gateway devolve cookie (`header_down -Set-Cookie`): o
+	# control-room grava o cookie do token de controle para a PWA da LAN, e ele
+	# não pode sair por aqui.
 	@catalog_read path \
  /catalog/api/catalog-snapshot \
  /catalog/api/catalog-v2/manifest \
@@ -24,6 +27,7 @@
 		uri strip_prefix /catalog
 		reverse_proxy control-room:8472 {
 			header_up Host 127.0.0.1:8472
+			header_down -Set-Cookie
 		}
 	}
 
@@ -42,6 +46,7 @@
 		}
 		reverse_proxy control-room:8472 {
 			header_up Host 127.0.0.1:8472
+			header_down -Set-Cookie
 			header_up -Cookie
 			header_up -X-IPTV-Control-Token
 			header_up -Origin
@@ -63,6 +68,7 @@
 		}
 		reverse_proxy control-room:8472 {
 			header_up Host 127.0.0.1:8472
+			header_down -Set-Cookie
 			header_up X-StreamWorks-Gateway 1
 			header_up -Cookie
 			header_up -X-IPTV-Control-Token
@@ -84,7 +90,30 @@
 		uri strip_prefix /catalog
 		reverse_proxy control-room:8472 {
 			header_up Host 127.0.0.1:8472
+			header_down -Set-Cookie
 			header_up X-StreamWorks-Gateway 1
+			header_up -Cookie
+			header_up -X-IPTV-Control-Token
+			header_up -Origin
+		}
+	}
+
+	# ADD-12: o catálogo publicado como addon, para clientes compatíveis com o
+	# protocolo (manifest.json, catalog, meta, stream). Esses clientes não
+	# mandam cabeçalho de autorização, então o token do aparelho vai no caminho
+	# e o control-room o confere (escopo "catalog"). Só GET; o Authorization do
+	# cliente não passa, para o caminho ser a única credencial.
+	@addon_export {
+		path /catalog/addon/*
+		method GET
+	}
+	handle @addon_export {
+		uri strip_prefix /catalog
+		reverse_proxy control-room:8472 {
+			header_up Host 127.0.0.1:8472
+			header_down -Set-Cookie
+			header_up X-StreamWorks-Gateway 1
+			header_up -Authorization
 			header_up -Cookie
 			header_up -X-IPTV-Control-Token
 			header_up -Origin
@@ -105,6 +134,7 @@
 		uri strip_prefix /p/{$PLAYLIST_TOKEN}
 		reverse_proxy control-room:8472 {
 			header_up Host 127.0.0.1:8472
+			header_down -Set-Cookie
 			header_up -X-StreamWorks-Gateway
 			header_up -Authorization
 			header_up -Cookie

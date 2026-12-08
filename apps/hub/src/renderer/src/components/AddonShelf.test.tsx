@@ -82,6 +82,7 @@ describe('AddonShelf', () => {
 
     expect(await screen.findByRole('button', { name: 'Abrir Filme <i>Um</i>' })).toBeInTheDocument()
     expect(screen.getByText('Destaques')).toBeInTheDocument()
+    expect(screen.getByText('Filmes · Addon Um')).toBeInTheDocument()
     expect(screen.queryByText('Só busca')).not.toBeInTheDocument()
     expect(fetchAddonCatalog).toHaveBeenCalledTimes(1)
 

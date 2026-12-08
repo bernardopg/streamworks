@@ -374,6 +374,96 @@ class VodCatalog:
         finally:
             connection.close()
 
+    _ITEM_COLUMNS = (
+        "SELECT id,kind,title,series_id,season,episode,year,country,language,"
+        "genre,quality,logo,url,source"
+    )
+
+    def item(self, item_id: str) -> dict[str, Any] | None:
+        """Um filme, episódio ou gravação pelo id, com a ficha quando houver."""
+        connection = self._connect()
+        if connection is None:
+            return None
+        try:
+            row = connection.execute(
+                self._ITEM_COLUMNS
+                + self._header_column(connection)
+                + "FROM items WHERE id=?",
+                (item_id,),
+            ).fetchone()
+            if row is None:
+                return None
+            return self._with_meta([row], str(row["kind"]))[0]
+        finally:
+            connection.close()
+
+    def series_videos(self, series_id: str) -> dict[str, Any] | None:
+        """A série com todos os episódios, de todas as temporadas."""
+        connection = self._connect()
+        if connection is None:
+            return None
+        try:
+            series = connection.execute(
+                "SELECT id,title,year,country,language,genre,logo,episode_count,"
+                "season_count FROM series WHERE id=?",
+                (series_id,),
+            ).fetchone()
+            if series is None:
+                return None
+            rows = connection.execute(
+                self._ITEM_COLUMNS
+                + self._header_column(connection)
+                + "FROM items WHERE series_id=? ORDER BY COALESCE(season,1),"
+                "COALESCE(episode,999999),title_search,id",
+                (series_id,),
+            ).fetchall()
+            return {
+                "series": self._with_meta([series], "series")[0],
+                "items": [self._with_headers(row) for row in rows],
+            }
+        finally:
+            connection.close()
+
+    def titles_matching(
+        self, kind: str, key: str, *, limit: int = 400
+    ) -> list[dict[str, Any]]:
+        """Filmes (ou séries) cujo título casa com a chave ``key`` da ficha.
+
+        A chave é a de ``match_key`` (título dobrado, sem ano, qualidade e
+        pontuação), a mesma do cache de fichas. O banco não a guarda, então a
+        maior palavra da chave filtra por ``LIKE`` e a comparação exata é feita
+        aqui. Serve à ponte de id externo (IMDb) para título do catálogo.
+        """
+        words = sorted(key.split(), key=len, reverse=True)
+        if not words:
+            return []
+        connection = self._connect()
+        if connection is None:
+            return []
+        try:
+            if kind == "series":
+                rows = connection.execute(
+                    "SELECT id,title,year,country,language,genre,logo,"
+                    "episode_count,season_count FROM series "
+                    "WHERE title_search LIKE ? ORDER BY title_search,id LIMIT ?",
+                    (f"%{words[0]}%", limit),
+                ).fetchall()
+            else:
+                rows = connection.execute(
+                    self._ITEM_COLUMNS
+                    + self._header_column(connection)
+                    + "FROM items WHERE kind='movie' AND title_search LIKE ? "
+                    "ORDER BY title_search,id LIMIT ?",
+                    (f"%{words[0]}%", limit),
+                ).fetchall()
+            return [
+                self._with_headers(row)
+                for row in rows
+                if match_key(str(row["title"]))[0] == key
+            ]
+        finally:
+            connection.close()
+
     def episodes(self, series_id: str, *, season: int | None = None) -> dict[str, Any]:
         connection = self._connect()
         if connection is None:

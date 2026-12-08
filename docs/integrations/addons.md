@@ -121,6 +121,43 @@ STREAMWORKS_ADDON_ALLOWED_HOSTS="nas.lan 192.168.0.20"
 A mesma lista libera os streams que esse addon entrega para a sonda e o
 proxy do player.
 
+## Usar o catálogo do StreamWorks em outro app
+
+O próprio servidor é um addon. Um app compatível com o protocolo (Stremio e
+derivados, ou outro StreamWorks) enxerga os filmes, as séries e os canais ao
+vivo do seu catálogo instalando:
+
+```text
+https://<gateway>/catalog/addon/<token do aparelho>/manifest.json
+```
+
+1. Em **Configurações → Aparelhos**, emita um token só para esse app. O
+   painel mostra a URL pronta com o token.
+2. Cole a URL no outro app, onde ele pede o endereço do addon.
+
+O addon entrega três catálogos (**StreamWorks · Filmes**, **Séries** e **Ao
+vivo**, com busca e filtro de gênero), a ficha com a sinopse quando o
+catálogo a tem, e os streams de cada título. Para filmes e séries que o
+catálogo reconhece pelo id do IMDb, ele também responde nos títulos que
+outro addon catalogou: a fonte do StreamWorks aparece na lista de streams
+daquele título.
+
+O que saber antes de usar:
+
+- **A URL é a credencial.** Esses apps não mandam cabeçalho de autorização,
+  então o token vai no caminho. Quem tem a URL lê o catálogo, com as URLs de
+  stream como o app Android as recebe. Alguns apps guardam a lista de addons
+  na conta deles, na nuvem: use um token só para isso e revogue-o em
+  **Aparelhos** quando parar de usar.
+- O token precisa do escopo de catálogo (o padrão). Revogado, o addon passa a
+  responder 401.
+- Títulos de gênero adulto não entram.
+- Na mesma máquina do servidor, sem gateway, `http://127.0.0.1:8472/addon/local/manifest.json`
+  responde sem token, como as outras leituras locais.
+- O player é o do outro app: os recursos do player do StreamWorks (troca
+  automática de fonte, proxy para o navegador) não vão junto. Stream que não
+  é MP4 por `https` sai marcado como não tocável em navegador.
+
 ## Conferir um addon
 
 Antes de instalar, ou para entender por que um addon não mostra o que devia:

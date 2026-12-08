@@ -129,6 +129,11 @@ export default function DeviceTokensPanel({ backendReady }: { backendReady: bool
             Token de <strong>{issued.label}</strong>. Ele não será mostrado de novo: copie agora.
           </p>
           <code className="block break-all rounded bg-black/40 p-2 text-xs text-ink-100">{issued.token}</code>
+          <p className="text-xs leading-relaxed text-ink-400">
+            Para ver este catálogo em outro app compatível com addons, instale nele{' '}
+            <code className="break-all text-ink-300">https://&lt;gateway&gt;/catalog/addon/{issued.token}/manifest.json</code>.
+            Emita um token só para esse app: a URL fica guardada nele.
+          </p>
           <div className="flex gap-2">
             <button type="button" onClick={() => void copy()} className="rounded-lg border border-white/15 px-3 py-1.5 text-xs text-ink-100">
               {copied ? 'Copiado' : 'Copiar'}

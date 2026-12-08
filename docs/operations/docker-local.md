@@ -457,6 +457,7 @@ Use o hostname `https://<maquina>.<tailnet>.ts.net` e mantenha os mesmos paths:
 /catalog/api/preferences          (GET/POST, bearer do aparelho)
 /catalog/api/vod/*                (GET: Cinema do app)
 /catalog/api/stats                (GET: Estatísticas do app)
+/catalog/addon/<token>/*          (GET: o catálogo como addon, token do aparelho no caminho)
 ```
 
 As duas últimas são abertas na LAN (o Hub as lê sem token), mas pelo gateway
@@ -464,6 +465,13 @@ o Caddy grava `X-StreamWorks-Gateway: 1` por cima do que vier do cliente, e o
 control-room passa a exigir o mesmo bearer do catálogo: os títulos de VOD
 trazem URLs de stream com credencial da fonte. Operações, aparelhos e o resto
 da API não passam pelo gateway.
+
+Nenhuma rota do gateway devolve cookie (`header_down -Set-Cookie`). O
+control-room grava o cookie do token de controle para a PWA da LAN e não o
+grava em pedido que chega com o cabeçalho do gateway; até a 1.22.1 o 401 do
+catálogo saía pelo gateway com esse cookie. Ele não era aceito de volta por
+ali (o gateway remove `Cookie` e `X-IPTV-Control-Token` de todo pedido), mas
+não devia sair.
 
 Nesta instalação o endpoint público é
 `https://archlinux.<tailnet>.ts.net`; o certificado Let's Encrypt e as rotas de

@@ -65,6 +65,7 @@ describe('DeviceTokensPanel', () => {
 
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent('swd_segredo')
+    expect(alert).toHaveTextContent('https://<gateway>/catalog/addon/swd_segredo/manifest.json')
     expect(createDevice).toHaveBeenCalledWith('Pixel', undefined)
     fireEvent.click(screen.getByRole('button', { name: 'Copiar' }))
     await waitFor(() => expect(writeText).toHaveBeenCalledWith('swd_segredo'))

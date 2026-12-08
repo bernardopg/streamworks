@@ -13,6 +13,26 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   confere um addon sem instalar. Diz se ele instalaria, o que o StreamWorks
   ignora nele e, com uma amostra de cada recurso, quantos itens foram
   aceitos.
+- O catálogo do StreamWorks como addon: um app compatível com o protocolo
+  instala `https://<gateway>/catalog/addon/<token do aparelho>/manifest.json`
+  e enxerga filmes, séries e canais ao vivo, com busca, gênero, ficha e
+  streams. Para título com id do IMDb na ficha, o addon também responde nos
+  títulos catalogados por outro addon. O painel de Aparelhos mostra a URL ao
+  emitir o token.
+
+### Alterado
+
+- Hub: as fileiras de addon no Cinema mostram o tipo ("Filmes · Cinemeta"),
+  porque addons repetem o nome da fileira entre filmes e séries.
+
+### Segurança
+
+- O gateway não devolve mais o cookie do token de controle. Toda resposta
+  JSON do Control Room o gravava, inclusive o 401 do catálogo que sai pelo
+  gateway. O cookie não era aceito de volta por ali, mas não devia sair. O
+  control-room deixa de gravá-lo em pedido vindo do gateway e o Caddy remove
+  `Set-Cookie` de todas as rotas. Quem fixa `IPTV_CONTROL_TOKEN` deve
+  trocá-lo depois de atualizar.
 
 ## [1.22.1] - 2026-12-08
 
