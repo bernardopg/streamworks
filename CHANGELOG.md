@@ -12,6 +12,9 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Addons: uma rajada de falhas no mesmo meio minuto conta como uma. Seis
   fileiras pedidas juntas com o DNS lento pausavam um addon saudável por 15
   minutos (aconteceu com o Cinemeta no homelab).
+- Addons: o servidor conecta primeiro por IPv4 e não deixa um endereço que
+  não responde gastar o prazo inteiro. Em rede com IPv6 lento, cada pedido
+  levava 1,2 s em vez de 0,2 s e as fileiras do Cinema estouravam o prazo.
 - Addons: prazo por addon de 8 s para catálogo e ficha e 12 s para streams e
   legendas (eram 5 s e 10 s). O prazo inclui o DNS.
 - Addons: `python src/addon_registry.py` gere o registro sem o pipeline
