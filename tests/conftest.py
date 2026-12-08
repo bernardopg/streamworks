@@ -47,6 +47,16 @@ def _control_room_state_is_disposable(tmp_path_factory, monkeypatch):
     # real ali, os testes de /api/vod e /api/guide iam à rede. Quem testa a
     # API remota devolve a função original (tests/test_hub_remote_api.py).
     monkeypatch.setattr(crs, "_remote_api_url", lambda _path, _query="": "")
+    # O índice do tv-logos vem da API do GitHub; teste que precisa dele passa
+    # ``index=`` ou devolve a função original.
+    from iptv_logo import TvLogoIndex
+
+    monkeypatch.setattr(crs, "_TV_LOGO_INDEX", (0.0, None))
+    monkeypatch.setattr(
+        crs,
+        "load_tv_logo_index",
+        lambda *_args, **_kwargs: TvLogoIndex.empty(source="test"),
+    )
 
 
 @pytest.fixture(autouse=True)

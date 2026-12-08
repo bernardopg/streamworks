@@ -410,6 +410,7 @@ from iptv_catalog import (
     title_country,
 )  # noqa: E402
 from iptv_playback_headers import playback_headers
+from iptv_logo import TvLogoIndex, load_tv_logo_index  # noqa: E402
 from iptv_vod_catalog import VodCatalog  # noqa: E402
 import hub_guide  # noqa: E402
 import device_tokens  # noqa: E402
@@ -1291,8 +1292,68 @@ def _append_unique(values: list[str], value: str) -> None:
         values.append(normalized)
 
 
-def _logo_candidates_for_channel(channel: dict, *, limit: int = 8) -> list[str]:
-    """Ordered logo fallbacks: playlist logo first, then curated public logo DBs."""
+#: O índice vem da árvore do repositório público; uma falha (sem rede, limite
+#: da API) é lembrada por uma hora para a carga do catálogo não esperar de novo.
+_TV_LOGO_INDEX_REFRESH_SECONDS = 86_400
+_TV_LOGO_INDEX_RETRY_SECONDS = 3_600
+_TV_LOGO_INDEX_TIMEOUT_SECONDS = 5
+_TV_LOGO_INDEX_LOCK = threading.Lock()
+_TV_LOGO_INDEX: tuple[float, TvLogoIndex | None] = (0.0, None)
+_TV_LOGO_PATHS: tuple[TvLogoIndex | None, frozenset[str]] = (None, frozenset())
+
+
+def _tv_logo_index() -> TvLogoIndex:
+    """Arquivos que existem no ``tv-logos``, com cache em disco e em memória.
+
+    Sem ele o servidor oferecia até sete nomes de arquivo adivinhados por
+    canal sem logo, e a maioria não existe: cada cartão gerava uma fila de
+    502 no proxy antes de cair na inicial.
+    """
+    global _TV_LOGO_INDEX
+    now = time.monotonic()
+    with _TV_LOGO_INDEX_LOCK:
+        loaded_at, cached = _TV_LOGO_INDEX
+        if cached is not None:
+            ttl = (
+                _TV_LOGO_INDEX_REFRESH_SECONDS
+                if cached.entries
+                else _TV_LOGO_INDEX_RETRY_SECONDS
+            )
+            if now - loaded_at < ttl:
+                return cached
+        index = load_tv_logo_index(
+            DATA_DIR / "cache" / "tv_logos_index.json",
+            timeout_seconds=_TV_LOGO_INDEX_TIMEOUT_SECONDS,
+        )
+        _TV_LOGO_INDEX = (now, index)
+        return index
+
+
+def _tv_logo_paths(index: TvLogoIndex) -> frozenset[str]:
+    global _TV_LOGO_PATHS
+    if _TV_LOGO_PATHS[0] is index:
+        return _TV_LOGO_PATHS[1]
+    paths = frozenset(
+        path.removeprefix("countries/")
+        for slugs in index.by_country_slug.values()
+        for found in slugs.values()
+        for path in found
+    )
+    _TV_LOGO_PATHS = (index, paths)
+    return paths
+
+
+def _logo_candidates_for_channel(
+    channel: dict, *, limit: int = 8, index: TvLogoIndex | None = None
+) -> list[str]:
+    """Ordered logo fallbacks: playlist logo first, then curated public logo DBs.
+
+    Só entra candidato que o índice do ``tv-logos`` confirma. Sem índice
+    (primeira carga sem rede), ficam as dicas curadas e nenhum palpite.
+    """
+    if index is None:
+        index = _tv_logo_index()
+    known = _tv_logo_paths(index) if index.entries else None
     candidates: list[str] = []
     _append_unique(candidates, channel.get("logo", ""))
 
@@ -1313,19 +1374,21 @@ def _logo_candidates_for_channel(channel: dict, *, limit: int = 8) -> list[str]:
 
     for name in normalized_names:
         for path in _TV_LOGO_HINTS.get(name, ()):
-            _append_unique(candidates, _tv_logo_url(path))
+            if known is None or path in known:
+                _append_unique(candidates, _tv_logo_url(path))
 
+    if known is None:
+        return candidates[:limit]
     for name in normalized_names[:2]:
         slug = _logo_slug(name)
         if not slug:
             continue
         compact = re.sub(r"-(\d+)$", r"\1", slug)
         for country, suffix in _TV_LOGO_COUNTRIES:
-            _append_unique(candidates, _tv_logo_url(f"{country}/{slug}-{suffix}.png"))
-            if compact != slug:
-                _append_unique(
-                    candidates, _tv_logo_url(f"{country}/{compact}-{suffix}.png")
-                )
+            for stem in dict.fromkeys((slug, compact)):
+                path = f"{country}/{stem}-{suffix}.png"
+                if path in known:
+                    _append_unique(candidates, _tv_logo_url(path))
             if len(candidates) >= limit:
                 return candidates[:limit]
     return candidates[:limit]

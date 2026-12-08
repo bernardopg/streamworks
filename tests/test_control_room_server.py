@@ -17,6 +17,7 @@ from urllib.request import Request, urlopen
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 import control_room_server as crs  # noqa: E402
+from iptv_logo import TvLogoIndex  # noqa: E402
 from control_room_server import (  # noqa: E402
     CONTROL_TOKEN,
     CONTROL_TOKEN_HEADER,
@@ -1087,8 +1088,15 @@ def test_logo_candidates_include_curated_and_generated_fallbacks() -> None:
         "tvg_id": "ESPN2.br",
     }
 
-    curated = _logo_candidates_for_channel(curated_channel)
-    generated = _logo_candidates_for_channel(generated_channel)
+    index = TvLogoIndex.from_paths(
+        [
+            "countries/brazil/espn-4-br.png",
+            "countries/brazil/espn-2-br.png",
+            "countries/brazil/espn2-br.png",
+        ]
+    )
+    curated = _logo_candidates_for_channel(curated_channel, index=index)
+    generated = _logo_candidates_for_channel(generated_channel, index=index)
 
     assert curated[0].endswith("/brazil/espn-4-br.png")
     assert generated[0].endswith("/brazil/espn-2-br.png")
@@ -1097,6 +1105,58 @@ def test_logo_candidates_include_curated_and_generated_fallbacks() -> None:
         in generated
     )
     assert all("/countries/" in candidate for candidate in [*curated, *generated])
+
+
+def test_logo_candidates_only_offer_files_the_index_confirms() -> None:
+    channel = {"title": "ESPN 2 HD", "logo": "", "tvg_id": "ESPN2.br"}
+    index = TvLogoIndex.from_paths(["countries/portugal/espn-2-pt.png"])
+
+    assert _logo_candidates_for_channel(channel, index=index) == [
+        "https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/portugal/espn-2-pt.png"
+    ]
+    # Dica curada que saiu do repositório também deixa de ser oferecida.
+    stale_hint = {"title": "Globo HD", "logo": "", "tvg_id": ""}
+    assert _logo_candidates_for_channel(stale_hint, index=index) == []
+
+
+def test_logo_candidates_without_index_keep_hints_and_drop_guesses() -> None:
+    empty = TvLogoIndex.empty(source="test")
+
+    hinted = _logo_candidates_for_channel({"title": "Globo HD"}, index=empty)
+    guessed = _logo_candidates_for_channel({"title": "Canal Xyz"}, index=empty)
+
+    assert hinted == [
+        "https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/brazil/globo-br.png"
+    ]
+    assert guessed == []
+
+
+def test_tv_logo_index_is_loaded_once_and_failures_are_retried_later(
+    monkeypatch, tmp_path: Path
+) -> None:
+    calls: list[Path] = []
+    loaded = TvLogoIndex.from_paths(["countries/brazil/globo-br.png"])
+    results = [TvLogoIndex.empty(error="URLError"), loaded]
+    clock = [1000.0]
+
+    def fake_load(path: Path, **_kwargs: object) -> TvLogoIndex:
+        calls.append(path)
+        return results[min(len(calls), len(results)) - 1]
+
+    monkeypatch.setattr(crs, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(crs, "load_tv_logo_index", fake_load)
+    monkeypatch.setattr(crs, "_TV_LOGO_INDEX", (0.0, None))
+    monkeypatch.setattr(crs.time, "monotonic", lambda: clock[0])
+
+    assert crs._tv_logo_index().entries == 0
+    assert crs._tv_logo_index().entries == 0
+    assert calls == [tmp_path / "cache" / "tv_logos_index.json"]
+
+    clock[0] += crs._TV_LOGO_INDEX_RETRY_SECONDS + 1
+    assert crs._tv_logo_index() is loaded
+    clock[0] += crs._TV_LOGO_INDEX_RETRY_SECONDS + 1
+    assert crs._tv_logo_index() is loaded
+    assert len(calls) == 2
 
 
 def test_channel_store_logo_allowed_accepts_logo_candidates(monkeypatch) -> None:
